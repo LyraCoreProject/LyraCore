@@ -3786,6 +3786,12 @@ pub(crate) mod tests {
                 (E_QUEST_COMPLETE, T_SELF, 0, 0, quest, 0),
                 "credit {credit}"
             );
+            let (kind, target, period, child, _, _) = effect(credit, 2);
+            assert_eq!(
+                (kind, target, period, child),
+                (A_PERIODIC_SELF_TRIGGER, T_TARGET_ENEMY, 600_000, 19614),
+                "credit {credit}"
+            );
         }
     }
 

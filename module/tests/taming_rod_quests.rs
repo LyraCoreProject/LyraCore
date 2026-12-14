@@ -5,8 +5,9 @@ mod support;
 use lyracore_package_delta::{fixture_ids::SCENARIO_QUESTGIVER_ENTRY, packed_spell_effect_id};
 use lyracore_shared::quest::quest_role;
 use lyracore_shared::spell::taxonomy::{
-    A_CONTROL, A_PERIODIC_TRIGGER, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CHANNELED, E_DAMAGE,
-    E_QUEST_COMPLETE, M_CHARM, P_MECHANIC, P_RAW, T_SELF, T_TARGET_ENEMY,
+    A_CONTROL, A_PERIODIC_SELF_TRIGGER, A_PERIODIC_TRIGGER, CAST_FLAG_ALWAYS_HIT,
+    CAST_FLAG_CHANNELED, E_DAMAGE, E_QUEST_COMPLETE, E_SCRIPTED, M_CHARM, P_MECHANIC, P_RAW,
+    T_SELF, T_TARGET_ENEMY,
 };
 use serde_json::json;
 use support::{number, ReducerConnection, Row, Standalone};
@@ -429,6 +430,45 @@ fn a_taming_rod_channel_that_runs_its_course_charms_the_beast_and_meets_the_ques
     if let Err(error) = hunter.turn_in(giver) {
         panic!("the quest is complete after the channel, but its turn-in failed: {error}");
     }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_rod_credit_aura_despawns_its_holder_on_the_first_pulse() {
+    let mut hunter = hunter("taming-rod-despawn");
+    hunter.take_quest();
+    let boar = hunter.wild_boar_at(25);
+    // Compress the imported ten-minute period to four seconds.
+    seed_spell(&hunter.shard, 19614, "Despawn Caster", &[]);
+    seed_effect(
+        &hunter.shard,
+        19614,
+        0,
+        &[("kind", &E_SCRIPTED), ("target", &T_SELF)],
+    );
+    seed_effect(
+        &hunter.shard,
+        CREDIT,
+        2,
+        &[
+            ("kind", &A_PERIODIC_SELF_TRIGGER),
+            ("target", &T_TARGET_ENEMY),
+            ("period_ms", &4_000),
+            ("trigger_spell", &19614),
+        ],
+    );
+    hunter.cast_at(ROD, boar);
+    hunter.advance_seconds(3);
+    assert_eq!(hunter.charmed(), [boar]);
+    hunter.advance_seconds(4);
+    assert!(hunter.charmed().is_empty());
+    assert!(hunter
+        .shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE guid = {boar}"
+        ))
+        .is_empty());
+    assert!(hunter.has_quest_event());
 }
 
 #[test]
