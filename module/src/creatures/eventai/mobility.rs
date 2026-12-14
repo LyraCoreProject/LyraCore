@@ -1957,6 +1957,7 @@ pub(crate) fn verify_summon_expiry_boundaries_for_debug(
         entry,
         &replacement_location,
         &summoner,
+        false,
     );
     super::edges::eventai_on_summoned(ctx, caster.guid, replaced_guid, entry);
     let replacement = ctx
