@@ -252,15 +252,3 @@ description = "Turning in the Dusty Rug quest does not bring nearby captured far
 path = "module/src/quest.rs"
 symbol = "start_giver_script"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/hillsbrad_foothills/hillsbrad_foothills.cpp:61-162 go_dusty_rug. LyraCore daa2fe6e9 RewardAftermath runs a generic hook and skips giver scripts for objects. No sequence links 1728, 1729, 1730 and 2284."
-
-[[known_gaps]]
-description = "Rewarding a mapped corrupted plant quest does not replace the plant with its cleansed counterpart and remove that counterpart when the original returns."
-path = "module/src/quest.rs"
-symbol = "start_giver_script"
-evidence = "vmangos d9173eca src/scripts/kalimdor/felwood/felwood.cpp:515-604 go_corrupted_plant. LyraCore daa2fe6e9 GameObject rewards skip giver scripts and lack the paired entries, such as 164885 to 164881. The source mapping omits 174597."
-
-[[known_gaps]]
-description = "Turning in A Broken Trap does not mark the repair complete and replace the broken trap with a fixed trap for twelve hours."
-path = "module/src/quest.rs"
-symbol = "start_giver_script"
-evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:798-816 go_broken_trap. LyraCore daa2fe6e9 Quest 1193 has no completion script ID. Object rewards lack the exchange of 179485 for 179512."

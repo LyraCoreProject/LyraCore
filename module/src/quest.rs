@@ -1,4 +1,5 @@
 pub(crate) mod named;
+pub(crate) mod replacements;
 
 use crate::actor::{ActionRefusal, ActionRefusalKind};
 use lyracore_shared::condition::Unavailable;
@@ -2043,6 +2044,9 @@ impl RewardAftermath {
             GiverKind::GameObject(1767) if self.tmpl.entry == 553 => {
                 named::grave(ctx, self.giver_guid);
                 true
+            }
+            GiverKind::GameObject(_) => {
+                replacements::reward(ctx, self.giver_guid, self.character_guid, self.tmpl.entry)
             }
             GiverKind::Creature(entry) => {
                 crate::game_events::war_effort::reward_collector(

@@ -74,7 +74,8 @@ pub(crate) fn data(ctx: &ReducerContext, map: u32, instance: u64, f: u32) -> Opt
     if map == 429 && matches!(f, 6 | 15) {
         return super::dungeons::dire_maul::tribute::data(ctx, instance, f);
     }
-    if (map == 43 && f == 4)
+    if (map == 429 && f == 7)
+        || (map == 43 && f == 4)
         || (map == 109 && matches!(f, 8 | 10))
         || (map == super::dungeons::scarlet_monastery::MAP && f == 2)
         || (map == super::dungeons::blackfathom::MAP && matches!(f, 11 | 12))

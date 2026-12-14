@@ -29,6 +29,9 @@ pub(crate) fn creator(ctx: &ReducerContext, guid: u64) -> u64 {
         .game_script_object()
         .guid()
         .find(guid)
+        // An object summoner tracks its replacement for cleanup but cannot be
+        // the unit in GAMEOBJECT_CREATED_BY (WorldObject::SummonGameObject).
+        .filter(|row| !is_gameobject_guid(row.owner_guid))
         .map_or(0, |row| row.owner_guid)
 }
 
