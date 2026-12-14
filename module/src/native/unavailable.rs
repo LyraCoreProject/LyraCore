@@ -31,6 +31,10 @@ fn is_obsolete(opcode: u32) -> bool {
     matches!(
         opcode,
         CMSG_WORLD_TELEPORT_OPCODE
+            | CMSG_DBLOOKUP_OPCODE
+            | CMSG_QUERY_OBJECT_POSITION_OPCODE
+            | CMSG_QUERY_OBJECT_ROTATION_OPCODE
+            | CMSG_ITEM_QUERY_MULTIPLE_OPCODE
             | CMSG_ZONE_MAP_OPCODE
             | CMSG_TAXICLEARALLNODES_OPCODE
             | CMSG_TAXIENABLEALLNODES_OPCODE
@@ -219,6 +223,20 @@ pub(super) fn is_ignored(msg: &ClientOpcodeMessage) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn obsolete_world_queries_are_discarded() {
+        for opcode in [0x0002, 0x0004, 0x0006, 0x0057, CMSG_ZONE_MAP_OPCODE] {
+            assert!(is_obsolete(opcode));
+        }
+    }
+
+    #[test]
+    fn obsolete_operator_commands_are_discarded() {
+        for opcode in [0x0227, 0x02B2, 0x02B5] {
+            assert!(is_obsolete(opcode));
+        }
+    }
 
     #[test]
     fn ticket_administration_is_discarded_before_decoding() {

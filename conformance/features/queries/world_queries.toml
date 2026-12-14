@@ -10,6 +10,7 @@ scenarios = ["world_queries"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/unavailable.rs", function = "obsolete_world_queries_are_discarded", rung = "unit" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "gameobject_queries_keep_icons_and_signed_words_before_gameplay_packing", rung = "unit" },
     { path = "module/src/native/query.rs", function = "gameobject_query_restores_gathering_chests_and_sanitizes_invalid_types", rung = "unit" },
     { path = "crates/lyracore-protocol/src/world.rs", function = "gameobject_query_carries_all_24_build_5875_data_words", rung = "codec" },
