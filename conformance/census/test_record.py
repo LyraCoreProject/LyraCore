@@ -3,10 +3,16 @@ from tempfile import TemporaryDirectory
 from pathlib import Path
 from unittest.mock import patch
 
-from run import group_cases, isolate, split_chain
+from run import group_cases, isolate, rejected_cases, split_chain
 
 
 class Packs(unittest.TestCase):
+    def test_single_session_rejection_is_distinct_from_transport_failure(self):
+        name = "census_chain_109_1339"
+        self.assertEqual(rejected_cases([name], "Error: Reference Server observations do not satisfy the scenario"), {name})
+        self.assertFalse(rejected_cases([name], f"connection lost\nFAIL {name}"))
+        self.assertEqual(rejected_cases([name, "other"], f"FAIL scenarios/{name}.toml"), {name})
+
     def test_locations_are_distinct_and_resume_without_moving(self):
         with TemporaryDirectory() as root, patch("run.D", Path(root)):
             cases = Path(root) / "cases"
