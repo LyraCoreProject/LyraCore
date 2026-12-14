@@ -1989,31 +1989,25 @@ fn a_pet_leaves_the_battleground_with_its_owner_when_the_match_ends() {
     }
 
     shard.assert_call("debug_end_battleground", &[&instance_id.to_string(), "1"]);
-    // Two minutes to leave, then the creature cycle's pet pass, which runs every four seconds.
+    // Both pets leave with their owners. Only the sessionless owner has arrived yet.
     advance(&shard, 126);
     assert!(player(&shard, guid).is_none() && player(&shard, FILLED).is_none());
     assert_pet_beside(&shard, FILLED);
-    assert_eq!(
-        place(&shard, pet_of(guid)).1,
-        instance_id,
-        "a pet waits inside while its owner is between maps"
-    );
-    assert_eq!(
-        battlegrounds(&shard).len(),
-        1,
-        "the battleground outlives the pet that waits in it"
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE guid = {}",
+            pet_of(guid)
+        ))
+        .is_empty());
+    assert!(
+        battlegrounds(&shard).is_empty(),
+        "the world port no longer holds the Instance"
     );
 
     connection
         .call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
         .unwrap();
-    advance(&shard, 6);
     assert_pet_beside(&shard, guid);
-    assert_eq!(
-        battlegrounds(&shard),
-        [],
-        "the battleground goes once no pet stands in it"
-    );
 }
 
 /// vmangos `ByteBuffer::appendPackGUID`: a mask of the non-zero bytes, then those bytes.
@@ -2600,7 +2594,21 @@ fn inside_a_battleground_a_character_cannot_leave_or_convert_its_group() {
     let (mut connection, guid) = entered_session(&shard);
     stage(&shard, MEMBER, 1);
     stage_group(&shard, guid, &[MEMBER]);
-    let groups = |shard: &Standalone| shard.query_rows("SELECT group_type FROM game_group");
+    let groups = |shard: &Standalone| {
+        shard.query_rows("SELECT group_type FROM game_group WHERE group_type = 0")
+    };
+    let raid = shard.query_rows(&format!(
+        "SELECT raid_id FROM game_battleground_player WHERE character_guid = {guid}"
+    ))[0]["raid_id"]
+        .clone();
+    assert_ne!(raid, "0");
+    let raid_row = || {
+        shard.query_rows(&format!(
+            "SELECT group_type, loot_method FROM game_group WHERE group_id = {raid}"
+        ))
+    };
+    assert_eq!(raid_row()[0]["group_type"], "1");
+    assert_eq!(raid_row()[0]["loot_method"], "3");
 
     receive(&mut connection, CMSG_GROUP_RAID_CONVERT, &[]);
     receive(&mut connection, CMSG_GROUP_DISBAND, &[]);
@@ -2617,6 +2625,10 @@ fn inside_a_battleground_a_character_cannot_leave_or_convert_its_group() {
     receive(&mut connection, CMSG_GROUP_DISBAND, &[]);
 
     assert!(groups(&shard).is_empty(), "outside, it leaves its Group");
+    assert!(
+        raid_row().is_empty(),
+        "the last departure removes the temporary raid"
+    );
 }
 
 #[test]

@@ -212,6 +212,7 @@ pub mod idx {
     pub const CORPSE_BYTES_2: u16 = 33;
     pub const CORPSE_GUILD: u16 = 34;
     pub const CORPSE_FLAGS: u16 = 35;
+    pub const CORPSE_DYNAMIC_FLAGS: u16 = 36;
 }
 
 /// A run of GUID fields: `count` GUIDs from `first`, each `stride` words after the last.

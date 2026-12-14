@@ -2107,6 +2107,12 @@ impl RewardAftermath {
                 replacements::reward(ctx, self.giver_guid, self.character_guid, self.tmpl.entry)
             }
             GiverKind::Creature(entry) => {
+                crate::battleground::reward_quest(
+                    ctx,
+                    self.character_guid,
+                    self.giver_guid,
+                    self.tmpl.entry,
+                );
                 if (*entry, self.tmpl.entry) == (8579, 8181) {
                     crate::creatures::ignatz::accept(
                         ctx,

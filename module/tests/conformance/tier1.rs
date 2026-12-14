@@ -1107,6 +1107,9 @@ pub(super) fn seed_battleground_world(
     // the human outfit and replace the shared axe with its full template.
     seed_start_outfits(shard, &BTreeSet::from([2]))?;
     seed_warrior_world(shard, scenario)?;
+    for statement in super::battleground_world::warrior_world() {
+        shard.assert_sql(statement);
+    }
     seed_statements(shard, super::battleground_world::STATEMENTS)?;
     seed_warsong_effects(shard);
     shard.assert_call(

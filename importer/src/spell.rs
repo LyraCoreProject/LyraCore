@@ -1387,8 +1387,8 @@ fn push_spell_effect_rows(
             } else {
                 effect_id - 87
             }
-        } else if kind == E_SCRIPTED && matches!(effect_id, 77 | 84 | 91) {
-            // Preserve Script Effect for Relay dispatch, Stuck for safe recall, and Unused for immunity.
+        } else if kind == E_SCRIPTED && matches!(effect_id, 77 | 84 | 91 | 116) {
+            // Keep script dispatch, safe recall, immunity and battleground corpse skinning distinct.
             effect_id
         } else if matches!(kind, A_FLAG | A_CONTROL)
             // Minor Tremor names this source, not every kind of power tick.
@@ -1963,6 +1963,8 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
             T_TARGET_ANY
         }
         E_SCRIPTED if s.id == 3488 && matches!(s.effect[i], 41 | 1) => T_SELF,
+        // Battleground opening tracks and checks the dead unit or released body across the cast.
+        E_SCRIPTED if s.effect[i] == 116 => T_SELF,
         // The player places the explosives. The mark is resolved as a spell focus at cast time.
         E_SCRIPTED if s.id == 19250 && i == 0 && target_a == 38 => T_SELF,
         E_SCRIPTED if matches!(s.id, 1122 | 24670) && s.effect[i] == 112 => T_SELF,
@@ -6623,6 +6625,23 @@ pub(crate) mod tests {
             T_AREA_ENEMY
         );
         assert_eq!(resolve_instant_params(E_DISTRACT, 0, 0), (0, P_NONE));
+    }
+
+    #[test]
+    fn skin_player_corpse_keeps_the_insignia_dispatch_marker() {
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![Spell {
+            id: 22027,
+            effect: [116, 0, 0],
+            implicit_target_a: [25, 0, 0],
+            ..Default::default()
+        }];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let effect = first_effect(&rows, 22027);
+        assert_eq!(
+            (effect.kind, effect.p1, effect.target),
+            (E_SCRIPTED, 116, T_SELF)
+        );
     }
 
     #[test]

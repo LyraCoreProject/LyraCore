@@ -1090,9 +1090,10 @@ fn the_instance_removal_dies_with_the_source_copy_and_is_not_carried() {
     );
 }
 
-const OLD_BLOBS_MAY_LACK: [&str; 35] = [
+const OLD_BLOBS_MAY_LACK: [&str; 36] = [
     "game_auction_bid_hold",
     "game_auction_hold",
+    "game_battleground_port_pet",
     "game_buyback_item",
     "game_buyback_state",
     "game_character_account_data",
@@ -1266,6 +1267,7 @@ fn a_filled_old_payload_covers_every_transport_arm() {
         ("game_item_instance", count),
         ("game_auction_bid_hold", count),
         ("game_auction_hold", count),
+        ("game_battleground_port_pet", count),
         ("game_buyback_item", count),
         ("game_buyback_state", count),
         ("game_character_account_data", count),

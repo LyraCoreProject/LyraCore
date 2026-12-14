@@ -67,7 +67,7 @@ fn hello(
         )?,
     };
     crate::creatures::eventai::movement::pause_for_interaction(ctx, &npc);
-    if npc.entry == crate::gameobject::darrowshire::JOSEPH {
+    if npc.entry == crate::gameobject::darrowshire::JOSEPH && npc.owner_guid != 0 {
         crate::spell::interrupt_on_npc_interaction(ctx, guid);
         scripted_menu(ctx, connection, npc.guid, 0, 3861, [])?;
         crate::gameobject::darrowshire::reunion::greet(ctx, guid, npc);
@@ -134,6 +134,35 @@ pub(super) fn prepare(
 ) -> Result<(), Refusal> {
     let guid = actor.guid;
     crate::spell::interrupt_on_npc_interaction(ctx, guid);
+    if let Some((text, _, lines)) = crate::battleground::armor_menu(ctx, guid, npc) {
+        let options: Vec<_> = lines
+            .into_iter()
+            .map(|text| codec::GossipOptionView {
+                row_id: codec::SYNTHESIZED_ROW_ID,
+                icon: 0,
+                text,
+                action: gossip_option::GOSSIP,
+                action_menu_id: gossip_option::CLOSE_MENU,
+                cond_type: 0,
+                cond_value1: 0,
+                cond_value2: 0,
+            })
+            .collect();
+        let quests = codec::quest_menu_items(&super::quest::evaluations(ctx, npc.guid, guid));
+        return publish(
+            ctx,
+            connection,
+            guid,
+            Menu {
+                guid: npc.guid,
+                root: 0,
+                source: text,
+            },
+            text,
+            quests,
+            &options,
+        );
+    }
     if let Some(line) = res_fixer(npc.entry) {
         return scripted_menu(ctx, connection, npc.guid, 0, 6440, [line]);
     }
@@ -967,6 +996,22 @@ fn select(
     };
     crate::creatures::eventai::movement::pause_for_interaction(ctx, &target);
     if row_id == codec::SYNTHESIZED_ROW_ID && action == gossip_option::GOSSIP {
+        if matches!(target.entry, 13257 | 13176) && target.map_id == 30 {
+            let Some((greeting, progress, _)) = crate::battleground::armor_menu(ctx, guid, &target)
+            else {
+                return Ok(());
+            };
+            if source != greeting {
+                return Ok(());
+            }
+            if index == 0 {
+                return scripted_menu(ctx, connection, npc, 0, progress, [])
+                    .map_err(|reason| reason.to_string());
+            }
+            clear_menu(ctx, connection).map_err(|reason| reason.to_string())?;
+            crate::battleground::upgrade_armor(ctx, guid, &target, source);
+            return Ok(());
+        }
         if target.map_id == 30
             && matches!(target.entry, 13176 | 13257 | 13179..=13181 | 13437..=13439 | 12096 | 12097 | 13441 | 13577)
         {

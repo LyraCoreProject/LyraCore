@@ -248,9 +248,18 @@ pub(super) fn parse(
     dump: &(impl TableRows + ?Sized),
     table: &str,
 ) -> Result<HashMap<u64, Vec<LootDrop>>> {
+    parse_selected(dump, table, |_| true)
+}
+
+pub(super) fn parse_selected(
+    dump: &(impl TableRows + ?Sized),
+    table: &str,
+    keep: impl Fn(u64) -> bool,
+) -> Result<HashMap<u64, Vec<LootDrop>>> {
     let forbidden = super::forbidden_items(dump)?;
     let mut refs = read(dump, "reference_loot_template", &forbidden)?;
     let mut templates = read(dump, table, &forbidden)?;
+    templates.retain(|&entry, _| keep(entry));
     let conditional_reference = |templates: &Templates| {
         templates
             .values()

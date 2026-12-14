@@ -975,6 +975,7 @@ pub(crate) fn apply_player_login(
     }
     crate::instance::reconcile_instance_removal(ctx, character_guid);
     crate::creatures::restore_hunter_pet(ctx, character_guid);
+    crate::battleground::restore_port_pet(ctx, character_guid);
     if entry == WorldEntry::WorldPort || refused {
         crate::pvp::landed(ctx, character_guid);
     }
@@ -1274,6 +1275,7 @@ fn finish_logout(
     keep_corpse: bool,
     departure: CharacterDeparture,
 ) {
+    crate::gm::end_mode(ctx, guid);
     crate::world::end_spells_before_leaving(ctx, guid);
     crate::combat::disengage(ctx, guid);
     crate::trade::cancel_trade_for(ctx, guid);
@@ -1303,7 +1305,9 @@ pub fn on_disconnect(ctx: &ReducerContext) {
 
 #[cfg(test)]
 mod tests {
-    use super::{accrue_played_on_persist, persisted_gm_playtest, played_at_update, RUN_SPEED_BP_1X};
+    use super::{
+        accrue_played_on_persist, persisted_gm_playtest, played_at_update, RUN_SPEED_BP_1X,
+    };
 
     #[test]
     fn missing_race_class_start_refuses_creation_without_trying_human_warrior() {

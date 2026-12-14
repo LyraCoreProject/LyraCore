@@ -600,6 +600,7 @@ fn world_object_creates(cases: &mut Vec<(String, Packet)>) {
             bytes_1: 0x0102_0304,
             bytes_2: 0x0506_0708,
             is_bones: false,
+            insignia: false,
             guild_id: 7,
             hide_helm: true,
             hide_cloak: false,

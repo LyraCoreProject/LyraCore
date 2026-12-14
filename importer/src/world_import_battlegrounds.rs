@@ -170,6 +170,26 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
         .collect::<Result<_>>()?;
     let (templates, unknown_templates) = template_rows(dump, &facing)?;
 
+    // BattleGround::GetPlayerSkinRefLootId names a reference directly.
+    let loot_ids: BTreeSet<u64> = templates
+        .iter()
+        .filter_map(|template| match template.get("player_loot_id") {
+            Some(crate::load::Value::Int(id)) if *id > 0 => Some(*id as u64),
+            _ => None,
+        })
+        .collect();
+    let mut loot = Vec::new();
+    if !loot_ids.is_empty() {
+        let drops = super::vmangos_loot::parse_selected(dump, "reference_loot_template", |id| {
+            loot_ids.contains(&id)
+        })?;
+        for id in loot_ids {
+            for item in drops.get(&id).into_iter().flatten() {
+                loot.push(item.row(loot.len() as u64 + 1, "loot_id", id));
+            }
+        }
+    }
+
     let battlemasters: Vec<Row> = parse_table(dump, "battlemaster_entry")?
         .iter()
         .map(|row| {
@@ -268,7 +288,7 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
     let mut missing_texts: BTreeSet<u32> = shared::warsong::text::ALL
         .into_iter()
         .chain(shared::arathi::text::ALL)
-        .chain([7335, 7336, 10638, 10639, 10640])
+        .chain([7335, 7336, 8718, 8719, 8723, 9130, 10638, 10639, 10640])
         .collect();
     let mut texts = Vec::new();
     for row in parse_table(dump, "broadcast_text")?.iter() {
@@ -308,13 +328,17 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
             {"code": "battleground_text_missing", "classification": "unsupported", "occurrences": missing_texts.len()},
         ],
     });
-    let row_count =
-        (templates.len() + battlemasters.len() + spawns.len() + entrances.len() + texts.len())
-            as u64;
+    let row_count = (templates.len()
+        + loot.len()
+        + battlemasters.len()
+        + spawns.len()
+        + entrances.len()
+        + texts.len()) as u64;
     let load = |table, rows| TableLoad::new(FAMILY, table, rows);
     Ok(DumpPlan {
         loads: vec![
             load("game_battleground_template", templates),
+            load("game_battleground_loot", loot),
             load("game_battlemaster", battlemasters),
             load("game_battleground_spawn", spawns),
             load("game_battleground_entrance", entrances),

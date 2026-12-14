@@ -289,6 +289,7 @@ macro_rules! loot_rows {
 
 loot_rows!(
     crate::mail_reward::MailLoot,
+    crate::battleground::tables::BattlegroundLoot,
     CreatureLoot,
     GamePickpocketLoot,
     GameObjectLoot,
@@ -1098,6 +1099,7 @@ pub(crate) fn refuse(refusal: LootRefusal, detail: &str) -> LootRefusal {
 
 pub(crate) enum LootSource {
     Corpse(Box<WorldEntity>),
+    Bones,
     GameObject,
     Item,
 }
@@ -1154,6 +1156,18 @@ fn reach_through(
             [at.x, at.y, at.z],
             LootSource::Corpse(Box::new(corpse)),
         )
+    } else if let Some(bones) = ctx
+        .db
+        .game_corpse()
+        .guid()
+        .find(source_guid)
+        .filter(|body| body.is_bones && body.insignia)
+    {
+        (
+            (bones.map_id, bones.instance_id),
+            [bones.x, bones.y, bones.z],
+            LootSource::Bones,
+        )
     } else if let Some(go) = ctx
         .db
         .game_gameobject()
@@ -1193,7 +1207,9 @@ fn reach_through(
             distance_sq <= crate::npc_interaction::INTERACTION_RANGE_SQ
                 || crate::gameobject::fishing::remote_loot(ctx, looter_guid, source_guid)
         }
-        LootSource::Item => distance_sq <= crate::npc_interaction::INTERACTION_RANGE_SQ,
+        LootSource::Item | LootSource::Bones => {
+            distance_sq <= crate::npc_interaction::INTERACTION_RANGE_SQ
+        }
     };
     if !in_reach {
         return Err(refuse(
@@ -1239,7 +1255,7 @@ fn corpse_reached(
 ) -> Result<(WorldEntity, WorldEntity), LootRefusal> {
     match reached {
         (looter, LootSource::Corpse(corpse)) => Ok((looter, *corpse)),
-        (_, LootSource::GameObject | LootSource::Item) => Err(refuse(
+        (_, LootSource::GameObject | LootSource::Item | LootSource::Bones) => Err(refuse(
             LootRefusal::NoLootSource,
             "Loot Source is not a creature corpse",
         )),
@@ -1307,7 +1323,7 @@ pub(crate) fn claim_money(
             corpse.update(ctx);
             (amount, nearby_group_members(ctx, &looter))
         }
-        LootSource::GameObject => (
+        LootSource::GameObject | LootSource::Bones => (
             take_purse(ctx, source_guid)?,
             nearby_group_members(ctx, &looter),
         ),
@@ -1366,7 +1382,7 @@ fn pay_money(ctx: &ReducerContext, mut looter: WorldEntity, amount: u32, recipie
 // vmangos HandleLootMoneyOpcode shares a corpse's or chest's money with the Group members that
 // WorldObject::IsWithinLootXPDist accepts.
 fn nearby_group_members(ctx: &ReducerContext, looter: &WorldEntity) -> Vec<u64> {
-    let Some(member) = crate::group::group_of(ctx, looter.guid) else {
+    let Some(member) = crate::group::active_group_of(ctx, looter.guid) else {
         return Vec::new();
     };
     let entities = ctx.db.game_world_entity();
@@ -1559,6 +1575,36 @@ fn take_purse(ctx: &ReducerContext, source_guid: u64) -> Result<u32, LootRefusal
     let amount = std::mem::take(&mut purse.money);
     purses.source_guid().update(purse);
     Ok(amount)
+}
+
+// Player::SendLoot, HIGHGUID_CORPSE, at the default money drop rate.
+fn insignia_copper(level: u32, roll: u32) -> u32 {
+    (roll as f32 * 0.016 * (level as f32 / 5.76).powf(2.5)) as u32
+}
+
+pub(crate) fn stock_insignia(ctx: &ReducerContext, source: u64, level: u32, loot_id: u32) {
+    use crate::battleground::tables::game_battleground_loot;
+    let copper = insignia_copper(level, 50 + source_draw(ctx, source) % 101);
+    stock_purse(ctx, source, 0, (copper, copper));
+    if loot_id != 0 {
+        let rows = ctx
+            .db
+            .game_battleground_loot()
+            .by_loot()
+            .filter(loot_id)
+            .map(LootRow::from);
+        // Everyone can loot the bones. Check quest eligibility when a viewer opens them.
+        let mut conditions = LootConditions::new(ctx, None, &[]);
+        let winners = roll_loot_rows(ctx, source, rows, &mut conditions);
+        insert_corpse_rows(
+            ctx,
+            source,
+            winners,
+            &[],
+            UnneededQuestDrop::KeepShared,
+            &mut conditions,
+        );
+    }
 }
 
 /// Rolls a Loot Source's money and replaces whatever purse it held.
@@ -1770,6 +1816,13 @@ mod tests {
         assert_eq!(row(0, 3).stack_range(), (3, 3));
         assert_eq!(row(4, 3).stack_range(), (3, 3));
         assert_eq!(row(0, 0).stack_range(), (1, 1));
+    }
+
+    #[test]
+    fn insignia_money_uses_the_victims_level_and_both_ends_of_the_roll() {
+        assert_eq!(insignia_copper(10, 100), 6);
+        assert_eq!(insignia_copper(60, 50), 280);
+        assert_eq!(insignia_copper(60, 150), 840);
     }
 
     #[test]

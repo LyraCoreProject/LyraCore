@@ -319,14 +319,13 @@ quest catalogue and their local quest-giver relations.
 
 ## Battlegrounds family
 
-`--family battlegrounds` reads what vmangos `BattleGroundMgr` loads and writes five tables through
+`--family battlegrounds` reads what vmangos `BattleGroundMgr` loads and writes six tables through
 the Row Loader; [Battlegrounds](schema.md#battlegrounds) describes them.
 
 The source tables are listed in `importer/src/world_import_battlegrounds.rs`. A battleground
 type id other than 1, 2 or 3 is the finding `battleground_template_unknown_type`; a missing
-broadcast text is `battleground_text_missing`. Only the text ids in
-`lyracore_shared::battleground::warsong::text` and `arathi::text` are read; Arathi Basin's node
-lines are vmangos `mangos_string` rows, which the Module writes itself.
+broadcast text is `battleground_text_missing`. The family imports Warsong Gulch and Arathi Basin text ids, Alterac Valley herald and
+armorer lines, and the server strings used in node announcements.
 
 A link row names a source spawn guid and a Battleground Event, its `event1` and `event2`. The
 importer keeps a link as vmangos `LoadBattleEventIndexes` does: both events set, and a
@@ -340,7 +339,10 @@ on a battleground map whose template is a trap with a spell, radius 0 and cooldo
 how vmangos `GameObject::Update` tells a buff from the other traps there. Arathi Basin has no buff
 spawns: its rules make the fifteen buffs vmangos `BattleGroundAB::SetupBattleGround` adds.
 
-The family replaces all five tables on each import and stamps `battlegrounds` in
+For each nonzero `player_loot_id`, the family expands the selected `reference_loot_template`
+through the same parser as creature loot.
+
+The family replaces all six tables on each import and stamps `battlegrounds` in
 `game_import_meta`. No Package claims its rows, so it has no Package stage. Start positions and
 graveyards are `game_graveyard` ids from the `dbc` family.
 

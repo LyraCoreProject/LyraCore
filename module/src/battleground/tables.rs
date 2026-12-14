@@ -27,6 +27,22 @@ pub struct BattlegroundTemplate {
     pub player_loot_id: u32,
 }
 
+/// Expanded player corpse reference drops, keyed by BattlegroundTemplate::player_loot_id.
+#[table(accessor = game_battleground_loot, index(accessor = by_loot, btree(columns = [loot_id])))]
+pub struct BattlegroundLoot {
+    #[primary_key]
+    pub id: u64,
+    pub loot_id: u32,
+    pub item_entry: u32,
+    pub chance_bp: u32,
+    pub count: u32,
+    pub group_id: u32,
+    pub quest_only: bool,
+    pub min_count: u32,
+    pub condition_id: u32,
+    pub equal_chance: bool,
+}
+
 #[table(accessor = game_battlemaster)]
 pub struct Battlemaster {
     #[primary_key]
@@ -250,6 +266,7 @@ pub struct Battleground {
 /// A Character that an invitation admitted to a battleground, with its scoreboard row.
 #[table(
     accessor = game_battleground_player,
+    index(accessor = by_raid, btree(columns = [raid_id])),
     index(accessor = by_instance, btree(columns = [instance_id]))
 )]
 #[derive(Clone)]
@@ -289,6 +306,13 @@ pub struct BattlegroundPlayer {
     /// The appointment survives changes to the player's original party.
     #[default(false)]
     pub raid_leader: bool,
+    #[default(0u32)]
+    pub spirit_heal_entry: u32,
+    #[default(0u32)]
+    pub spirit_heal_spell: u32,
+    /// The temporary Group of the side while entered. Zero during the port.
+    #[default(0u64)]
+    pub raid_id: u64,
 }
 
 crate::character_owned!(delete, fn sweep_delete_game_battleground_player(ctx, character_guid) {
@@ -296,6 +320,25 @@ crate::character_owned!(delete, fn sweep_delete_game_battleground_player(ctx, ch
 });
 // A battleground runs on one Shard; a Character that leaves the Shard leaves the battleground.
 crate::character_owned!(not_transported, fn sweep_transfer_game_battleground_player());
+
+/// A living summoned pet removed for a world port. Hunter pets have their own save.
+#[table(accessor = game_battleground_port_pet)]
+pub struct PortPet {
+    #[primary_key]
+    pub character_guid: u64,
+    pub entry: u32,
+    pub creating_spell: u32,
+    pub health: u32,
+    pub power: u32,
+}
+
+crate::character_owned!(delete, fn sweep_delete_game_battleground_port_pet(ctx, character_guid) {
+    ctx.db.game_battleground_port_pet().character_guid().delete(character_guid);
+});
+crate::character_owned!(transfer, fn sweep_transfer_game_battleground_port_pet(ctx, character_guid, io) {
+    table = game_battleground_port_pet,
+    primary_key = character_guid,
+});
 
 /// One scoreboard row as it stood when the battleground ended, which MSG_PVP_LOG_DATA shows until
 /// the battleground goes.
@@ -346,6 +389,7 @@ pub struct BattlegroundOpening {
     #[unique]
     pub scheduled_id: u64,
     pub instance_id: u64,
+    /// A GameObject for open-lock, or the victim’s corpse GUID for insignia removal.
     pub go_guid: u64,
 }
 
@@ -374,7 +418,7 @@ pub struct BattlegroundObject {
     pub is_gameobject: bool,
     /// The copy's creature or GameObject identity in the Instance.
     pub copy: u64,
-    /// A spirit guide begins a new 30-second cycle when its event shows it.
+    /// A spirit guide begins a new 30-second cycle when the creature spawns.
     #[default(0i64)]
     pub heal_due_micros: i64,
 }
@@ -451,6 +495,8 @@ pub struct AlteracNode {
     pub variant: u8,
     pub permanent_owner: u8,
     pub capture_due_micros: i64,
+    #[default(0u8)]
+    pub defender_tier: u8,
 }
 
 #[table(accessor = game_alterac_valley)]
@@ -466,6 +512,12 @@ pub struct AlteracValley {
     pub dead_commanders: u8,
     pub captain_buff: Vec<i64>,
     pub snivvle_spoke: bool,
+    #[default(None::<Vec<u32>>)]
+    pub quest_counts: Option<Vec<u32>>,
+    #[default(0u8)]
+    pub alliance_armor: u8,
+    #[default(0u8)]
+    pub horde_armor: u8,
 }
 
 /// Drives every battleground and queue deadline; it exists only while one is pending.
@@ -486,6 +538,7 @@ pub fn tick_battlegrounds(ctx: &ReducerContext, _tick: BattlegroundTick) {
 
 crate::outside_table_catalog!(
     game_battleground_template,
+    game_battleground_loot,
     game_battlemaster,
     game_battleground_spawn,
     game_battleground_entrance,
@@ -496,6 +549,7 @@ crate::outside_table_catalog!(
     game_battleground_wait,
     game_battleground,
     game_battleground_player,
+    game_battleground_port_pet,
     game_battleground_score,
     game_battleground_opening,
     game_battleground_object,

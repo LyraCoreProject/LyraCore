@@ -4,7 +4,6 @@ use super::LootRefusal;
 use crate::game_corpse_loot;
 use crate::game_gameobject;
 use crate::game_group;
-use crate::game_group_member;
 use crate::game_item_template;
 use crate::game_player_skill;
 use crate::game_world_entity;
@@ -401,7 +400,7 @@ fn insert_roll_rows(
         promotion_source: ctx.database_identity(),
         group_id: recipients
             .first()
-            .and_then(|guid| crate::group::group_of(ctx, *guid))
+            .and_then(|guid| crate::group::active_group_of(ctx, *guid))
             .map_or(0, |member| member.group_id),
     });
     let votes = ctx.db.game_loot_roll_vote();
@@ -766,14 +765,11 @@ pub(crate) fn force_resolve_rolls_for_disband(
 /// vmangos `Group::RemoveMember`: a member who leaves a Group that stays loses its vote on the
 /// Group's open Loot Rolls; a leave that disbands the Group leaves the votes to the disband.
 pub(crate) fn drop_departed_votes(ctx: &ReducerContext, group_id: u64, character_guid: u64) {
-    let staying = ctx
-        .db
-        .game_group_member()
-        .by_group()
-        .filter(&group_id)
+    let staying = crate::group::members_of(ctx, group_id)
+        .into_iter()
         .filter(|member| member.character_guid != character_guid)
         .count();
-    if staying < 2 {
+    if staying < 2 && crate::battleground::raid::members(ctx, group_id).is_empty() {
         return;
     }
     let open: Vec<u64> = ctx
@@ -821,7 +817,7 @@ fn designee_release_frees_rows(releaser_loot_method: Option<u8>) -> bool {
 }
 
 pub(super) fn current_group(ctx: &ReducerContext, character_guid: u64) -> Option<Group> {
-    let member = crate::group::group_of(ctx, character_guid)?;
+    let member = crate::group::active_group_of(ctx, character_guid)?;
     ctx.db.game_group().group_id().find(member.group_id)
 }
 
@@ -892,7 +888,7 @@ pub(crate) fn apply_master_give(
         .find(target_guid)
         .filter(|target| target.is_player())
         .ok_or(LootRefusal::RecipientUnavailable)?;
-    if crate::group::group_of(ctx, target_guid)
+    if crate::group::active_group_of(ctx, target_guid)
         .is_none_or(|member| member.group_id != group.group_id)
         || (target.map_id, target.instance_id) != (master.map_id, master.instance_id)
         || target.player_flags & PLAYER_FLAGS_NO_PLAY_TIME != 0
