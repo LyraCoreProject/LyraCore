@@ -379,6 +379,44 @@ fn check_entry(
     map_id: u32,
     instance_id: Option<u64>,
 ) -> Result<(), EntryRefusal> {
+    let alive = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(character_guid)
+        .is_some_and(|entrant| !entrant.dead);
+    check_entry_as(ctx, character_guid, map_id, instance_id, alive)
+}
+
+/// vmangos `WorldSession::HandlePlayerLogin` adds a Character to the run it was saved in through
+/// `DungeonMap::CanEnter`, so a full run, or a raid whose encounter its Group fights, refuses it.
+pub(crate) fn login_refused(ctx: &ReducerContext, character: &crate::Character) -> bool {
+    let run = character.pending_instance_id;
+    run != 0
+        && is_dungeon_map(character.map_id)
+        && ctx
+            .db
+            .game_instance()
+            .instance_id()
+            .find(run)
+            .is_some_and(|instance| instance.map_id == character.map_id)
+        && check_entry_as(
+            ctx,
+            character.guid,
+            character.map_id,
+            Some(run),
+            !character.pending_ghost,
+        )
+        .is_err()
+}
+
+fn check_entry_as(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    map_id: u32,
+    instance_id: Option<u64>,
+    alive: bool,
+) -> Result<(), EntryRefusal> {
     use crate::encounter::{game_encounter_state, ENCOUNTER_IN_PROGRESS};
     let Some(map) = ctx.db.game_map().id().find(map_id) else {
         return Ok(());
@@ -416,10 +454,6 @@ fn check_entry(
         return Ok(());
     };
     let entities = ctx.db.game_world_entity();
-    let alive = entities
-        .guid()
-        .find(character_guid)
-        .is_some_and(|entrant| !entrant.dead);
     let fighting = entities
         .by_cell()
         .filter((map_id, id))
