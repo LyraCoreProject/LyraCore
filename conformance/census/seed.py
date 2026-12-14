@@ -28,12 +28,13 @@ def statements(path):
                     fields.append(target if target == "base_standing" and n == 1 else f"{target}_{n}")
                     values.append(row[f"{source}{n}"])
             yield f"INSERT INTO game_faction ({','.join(fields)}) VALUES ({','.join(map(str, values))})"
-    if level > 1:
-        key = 65792 + level
-        stats = db.execute("SELECT str,agi,sta,inte,spi FROM player_levelstats WHERE race=1 AND class=1 AND level=?", (level,)).fetchone()
+    race = {"human": 1, "orc": 2}[scenario["fixtures"][0]["race"]]
+    if level > 1 or race == 2:
+        key = (race << 16) + 256 + level
+        stats = db.execute("SELECT str,agi,sta,inte,spi FROM player_levelstats WHERE race=? AND class=1 AND level=?", (race, level)).fetchone()
         health = db.execute("SELECT basehp FROM player_classlevelstats WHERE class=1 AND level=?", (level,)).fetchone()[0]
         yield f"DELETE FROM game_level_stats WHERE race_class_level = {key}"
-        yield f"INSERT INTO game_level_stats (race_class_level,race,class,level,strength,agility,stamina,intellect,spirit) VALUES ({key},1,1,{level},{','.join(map(str, stats))})"
+        yield f"INSERT INTO game_level_stats (race_class_level,race,class,level,strength,agility,stamina,intellect,spirit) VALUES ({key},{race},1,{level},{','.join(map(str, stats))})"
         yield f"DELETE FROM game_class_level_stats WHERE class_level = {256+level}"
         yield f"INSERT INTO game_class_level_stats (class_level,class,level,base_health,base_mana) VALUES ({256+level},1,{level},{health},0)"
     yield f"""INSERT INTO game_quest_template (entry,min_level,quest_level,title,reward_money,reward_xp,zone_or_sort,rew_rep_faction_1,rew_rep_value_1,rew_rep_faction_2,rew_rep_value_2,next_quest_id,reward_money_max_level,quest_type)

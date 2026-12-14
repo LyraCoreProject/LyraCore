@@ -1,6 +1,7 @@
 """Generate collection turn-ins where the GM can supply all required stacks."""
 from generate import db, latest, emit, prefix, rows, spawn, step, write
 import sqlite3
+from ordinary import player_race
 
 
 def collection(q, giver, end):
@@ -8,6 +9,7 @@ def collection(q, giver, end):
     needs = [(q[f"ReqItemId{i}"], q[f"ReqItemCount{i}"]) for i in range(1, 5) if q[f"ReqItemId{i}"]]
     level = min(60, max(1, q["MinLevel"]))
     body = prefix(level, needs).replace('class = "mage"', 'class = "warrior"')
+    body = body.replace('race = "human"', f'race = "{player_race(giver)}"')
     body = body.replace("[[fixtures]]", '''[rules.character_scope]
 name = "collection_player"
 reason = "Keep the quest log, balances and inventory links."

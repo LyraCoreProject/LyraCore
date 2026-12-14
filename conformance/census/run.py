@@ -4,6 +4,7 @@ import hashlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,7 +25,8 @@ def group_cases(todo, size):
             yield name
             continue
         data = tomllib.loads((D / "cases" / f"{name}.toml").read_text())
-        group = (data["fixtures"][0]["level"] - 1) // 5
+        player = data["fixtures"][0]
+        group = player["race"], (player["level"] - 1) // 5
         groups.setdefault(group, []).append(int(name.split("_")[2]))
     for group in groups.values():
         for i in range(0, len(group), size):
@@ -33,6 +35,21 @@ def group_cases(todo, size):
                 yield f"census_quest_{members[0]}_delivery"
             else:
                 yield combine(members)
+
+
+def split_chain(name, messages):
+    members = [int(q) for q in name.split("_")[2:]]
+    rejected = {int(q) for q in re.findall(r'"checkpoint": "q(\d+)_', messages)}
+    survivors = [q for q in members if q not in rejected]
+    if len(survivors) == len(members):
+        middle = len(members) // 2
+        groups = [members[:middle], members[middle:]]
+    else:
+        groups = [survivors]
+        for q in rejected.intersection(members):
+            case = D / "cases" / f"census_quest_{q}_delivery.toml"
+            (D / "recordings" / f"{case.stem}.{digest(case)}").write_text(name)
+    return [combine(g) if len(g) > 1 else f"census_quest_{g[0]}_delivery" for g in groups if g]
 
 
 def record(count, lanes, size, family):
@@ -51,6 +68,8 @@ def record(count, lanes, size, family):
             ids = [r["id"] for r in read("collection.tsv")]
         todo = []
         for name in ids:
+            if (D / "exchange/pack" / f"{name}.toml").exists():
+                continue
             if name in os.getenv("CENSUS_IN_FLIGHT", "").split():
                 continue
             tag = digest(D / "cases" / f"{name}.toml")
@@ -70,7 +89,7 @@ def record(count, lanes, size, family):
                     break
                 batch = [n for n in batch if not (D / "traces" / f"{n}.json").exists()]
                 if not batch:
-                    return []
+                    return
                 path = log / f"{time.time_ns()}.log"
             messages = path.read_text()
             verified = 0
@@ -80,20 +99,19 @@ def record(count, lanes, size, family):
                     verified += 1
                 elif f"FAIL scenarios/{name}.toml" in messages:
                     if name.startswith("census_chain_"):
-                        retry.extend(f"census_quest_{q}_delivery" for q in name.split("_")[2:])
+                        retry.extend(split_chain(name, messages))
                     tag = digest(D / "cases" / f"{name}.toml")
                     (log / f"{name}.{tag}").write_text(path.name)
             print(path.name, verified, "verified of", len(batch), flush=True)
             if rc and not verified and "FAIL scenarios/" not in messages:
                 raise SystemExit("Argus transport failed. Check " + str(path))
-            return retry
-
+            if retry:
+                worker(retry)
 
         with ThreadPoolExecutor(max_workers=lanes) as pool:
             pending = list(group_cases(todo[:count], size))
-            while pending:
-                batches = [pending[i:i+8] for i in range(0, len(pending), 8)]
-                pending = [case for retry in pool.map(worker, batches) for case in retry]
+            batches = [pending[i:i+8] for i in range(0, len(pending), 8)]
+            list(pool.map(worker, batches))
 
 
 def replay(nightly):
