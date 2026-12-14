@@ -301,7 +301,7 @@ pub(crate) fn select_gate(
     npc: &crate::WorldEntity,
     selection: &Selection,
     source: OptionSource,
-) -> Result<u32, String> {
+) -> Result<(u32, Visibility), String> {
     let Selection {
         row_id: option_row_id,
         menu_id: source_menu_id,
@@ -326,7 +326,7 @@ pub(crate) fn select_gate(
         ) {
             return Err("gossip service is no longer available".into());
         }
-        return Ok(0);
+        return Ok((0, Visibility::Normal));
     }
     let (action, target_menu, kind, value1, value2) = if source_menu_id != 0 {
         if matches!(source, OptionSource::Unchecked)
@@ -372,13 +372,15 @@ pub(crate) fn select_gate(
     }
     // Player::OnGossipSelect uses the prepared item. Keep the explicit import
     // lock and Doom'rel's encounter guard even for an already displayed line.
-    if matches!(source, OptionSource::Unchecked)
+    let visibility = if matches!(source, OptionSource::Unchecked)
         || kind == lyracore_shared::constants::gossip_condition::NEVER
         || npc.entry == crate::encounter::blackrock_depths::DOOMREL
     {
-        condition_gate(ctx, actor, npc, (kind, value1, value2))?;
-    }
-    Ok(target_menu)
+        condition_gate(ctx, actor, npc, (kind, value1, value2))?
+    } else {
+        Visibility::Normal
+    };
+    Ok((target_menu, visibility))
 }
 
 /// Aura::HandlePeriodicTriggerSpell restores the template, even after a scripted menu change.
@@ -455,12 +457,63 @@ fn condition_check<'a>(
         .source(crate::condition::Party::Unit(npc.guid))
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Visibility {
+    Normal,
+    GameMaster,
+}
+
+impl Visibility {
+    pub(crate) const MARKER: &'static str = " (GM mode is ON)";
+
+    pub(crate) fn mark(self, text: &mut String) {
+        if self == Self::GameMaster {
+            // LANG_GM_ON (332), default session language.
+            text.push_str(Self::MARKER);
+        }
+    }
+}
+
+pub(crate) fn option_visibility(
+    kind: u32,
+    result: Result<bool, lyracore_shared::condition::Unavailable>,
+    game_master: impl FnOnce() -> bool,
+) -> Result<Visibility, String> {
+    use lyracore_shared::constants::gossip_condition::NEVER;
+    match result {
+        Ok(true) => Ok(Visibility::Normal),
+        Ok(false) if kind != NEVER && game_master() => Ok(Visibility::GameMaster),
+        Ok(false) => Err("gossip option is no longer available".into()),
+        Err(reason) => Err(format!(
+            "gossip option condition is unavailable: {reason:?}"
+        )),
+    }
+}
+
+#[test]
+fn only_failed_evaluable_conditions_get_the_gm_marker() {
+    use lyracore_shared::constants::gossip_condition::{NEVER, REFERENCE};
+    let mut text = String::from("Enter");
+    option_visibility(REFERENCE, Ok(true), || true)
+        .unwrap()
+        .mark(&mut text);
+    assert_eq!(text, "Enter");
+    option_visibility(REFERENCE, Ok(false), || true)
+        .unwrap()
+        .mark(&mut text);
+    assert_eq!(text, "Enter (GM mode is ON)");
+    assert!(option_visibility(REFERENCE, Ok(false), || false).is_err());
+    assert!(option_visibility(NEVER, Ok(false), || true).is_err());
+    let unavailable = lyracore_shared::condition::Unavailable::Fact(34);
+    assert!(option_visibility(REFERENCE, Err(unavailable), || true).is_err());
+}
+
 pub(crate) fn condition_gate(
     ctx: &ReducerContext,
     actor: &crate::WorldEntity,
     npc: &crate::WorldEntity,
     option: (u32, u32, u32),
-) -> Result<(), String> {
+) -> Result<Visibility, String> {
     // Check the imported operands as well as the id before using the instance script.
     if npc.entry == crate::encounter::blackrock_depths::DOOMREL
         && option
@@ -483,16 +536,15 @@ pub(crate) fn condition_gate(
         )
     {
         return crate::encounter::blackrock_depths::challenge_available(ctx, npc)
-            .then_some(())
+            .then_some(Visibility::Normal)
             .ok_or_else(|| "Doom'rel is unavailable for a challenge".into());
     }
-    match condition_check(ctx, actor, npc).evaluate_option(option) {
-        Ok(true) => Ok(()),
-        Ok(false) => Err("gossip option is no longer available".into()),
-        Err(reason) => Err(format!(
-            "gossip option condition is unavailable: {reason:?}"
-        )),
-    }
+    use lyracore_shared::constants::gossip_condition::GAMEOBJECT;
+    option_visibility(
+        option.0,
+        condition_check(ctx, actor, npc).evaluate_option(option),
+        || option.0 != GAMEOBJECT && crate::auth::is_game_master(ctx, actor.guid),
+    )
 }
 
 /// vmangos `Player::GetGossipTextId`: highest satisfied condition id wins, the earlier row on a tie.
@@ -726,7 +778,7 @@ pub(crate) fn apply_selection(
     source: OptionSource,
     code: String,
 ) -> Result<u32, String> {
-    let target_menu = select_gate(ctx, actor, npc, &selection, source)?;
+    let (target_menu, _) = select_gate(ctx, actor, npc, &selection, source)?;
     let character_guid = actor.guid;
     let npc_guid = npc.guid;
     crate::hooks::fire_on_gossip_select(

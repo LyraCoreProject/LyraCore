@@ -72,6 +72,7 @@ fn fixture(name: &str) -> (Standalone, String) {
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    shard.assert_call("set_gm_level", &[r#""Tester""#, "0"]);
     shard.assert_sql(&format!(
         "UPDATE game_quest_template SET repeatable = false WHERE entry = {SCENARIO_QUEST}"
     ));
