@@ -3820,7 +3820,13 @@ fn summon_creature(
 ) -> Result<(), String> {
     if let Some(limit) = summon.limit {
         let center = search_center(ctx, run, summoner_guid)?.position;
-        if summon_limit_reached(ctx, run, center, &summon.spawn, limit) {
+        if summon_limit_reached(
+            ctx,
+            (run.map_id, run.instance_id),
+            center,
+            &summon.spawn,
+            limit,
+        ) {
             return Err(format!(
                 "relay summon of {} is at its limit of {}",
                 summon.spawn.entry, limit.count
@@ -3855,9 +3861,61 @@ fn summon_creature(
     .map(|_| ())
 }
 
+/// EventAI command 10 with SWAP_FINAL and TARGET_SELF. Pick the circle once,
+/// then count and place relative to that same object, even when it is at capacity.
+pub(super) fn summon_at_random_object(
+    ctx: &ReducerContext,
+    actor: u64,
+    rule: super::model::RandomObjectSummon,
+    choice: u64,
+) -> bool {
+    let Some(source) = script_unit(ctx, actor) else {
+        return false;
+    };
+    let scope = (source.map_id, source.instance_id);
+    let objects = objects_in_range(ctx, scope, SearchCenter::unit(ctx, &source), rule.object);
+    if objects.is_empty() {
+        return false;
+    }
+    let guid = objects[choice as usize % objects.len()];
+    let Some(object) = ctx.db.game_gameobject().guid().find(guid) else {
+        return false;
+    };
+    let center = crate::world::Position {
+        x: object.x,
+        y: object.y,
+        z: object.z,
+        orientation: object.orientation,
+    };
+    let spawn = RelaySpawnCreature {
+        entry: rule.entry,
+        despawn_ms: rule.lifetime_ms,
+        x: 0.,
+        y: 0.,
+        z: 0.,
+        orientation: 0.,
+        active: false,
+        run_by_default: false,
+    };
+    let limit = RelaySummonLimit {
+        count: rule.count,
+        distance_yd: rule.radius,
+        temporary_only: true,
+        count_dead: false,
+    };
+    !summon_limit_reached(ctx, scope, center, &spawn, limit)
+        && place_summon(
+            ctx,
+            guid,
+            &spawn,
+            super::mobility::SummonDespawn::TimedOrDead,
+        )
+        .is_ok()
+}
+
 fn summon_limit_reached(
     ctx: &ReducerContext,
-    run: &RelayRun,
+    (map_id, instance_id): (u32, u64),
     center: crate::world::Position,
     spawn: &RelaySpawnCreature,
     limit: RelaySummonLimit,
@@ -3866,26 +3924,25 @@ fn summon_limit_reached(
         limit.distance_yd,
         distance_sq(center.point(), (spawn.x, spawn.y, spawn.z)).sqrt(),
     );
-    let found =
-        crate::helpers::entities_near(ctx, run.map_id, run.instance_id, center.x, center.y, radius)
-            .into_iter()
-            .filter(|candidate| {
-                !candidate.is_player()
-                    && candidate.entry == spawn.entry
-                    && (limit.count_dead || !candidate.dead)
-                    && crate::world::position(ctx, candidate).dist_sq(&center) <= radius * radius
-                    && (!limit.temporary_only
-                        || super::mobility::is_temporary_summon(ctx, candidate.guid))
-            })
-            .count();
+    let found = crate::helpers::entities_near(ctx, map_id, instance_id, center.x, center.y, radius)
+        .into_iter()
+        .filter(|candidate| {
+            !candidate.is_player()
+                && candidate.entry == spawn.entry
+                && (limit.count_dead || !candidate.dead)
+                && crate::world::position(ctx, candidate).dist_sq(&center) <= radius * radius
+                && (!limit.temporary_only
+                    || super::mobility::is_temporary_summon(ctx, candidate.guid))
+        })
+        .count();
     if found >= limit.count as usize || !limit.count_dead {
         return found >= limit.count as usize;
     }
     use super::mobility::game_creature_ai_summon_expiry;
     use crate::game_creature_spawn;
     let in_range = |s: &crate::CreatureSpawn| {
-        s.instance_id == run.instance_id
-            && s.map_id == run.map_id
+        s.instance_id == instance_id
+            && s.map_id == map_id
             && distance_sq(center.point(), (s.x, s.y, s.z)) <= radius * radius
     };
     let waiting = ctx
@@ -3903,7 +3960,7 @@ fn summon_limit_reached(
                 .db
                 .game_creature_spawn()
                 .by_entry_map()
-                .filter((spawn.entry, run.map_id))
+                .filter((spawn.entry, map_id))
                 .filter(in_range)
                 .filter(|s| {
                     !crate::time::is_never(ctx, s.respawn_at)
@@ -4999,7 +5056,8 @@ pub(crate) fn reap_unused_definitions(ctx: &ReducerContext) {
         .flat_map(|rule| rule.instructions)
         .filter_map(|instruction| match instruction {
             super::CreatureInstruction::StartRelay(start) => Some(start.catalogue_version),
-            super::CreatureInstruction::RunningSummon(start) => Some(start.catalogue_version),
+            super::CreatureInstruction::RunningSummon(start)
+            | super::CreatureInstruction::ScriptedSummon(start) => Some(start.catalogue_version),
             super::CreatureInstruction::StartForAll(start) => Some(start.catalogue_version),
             _ => None,
         })

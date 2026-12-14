@@ -1053,7 +1053,12 @@ impl Source {
         let summon_commands = self.scripts.values().flat_map(|commands| commands.iter().enumerate())
             .filter(|(_, command)| command.kind == 10)
             .map(|(step, command)| {
-                let result = self.compile_command(command, &mut Compiled::default(), templates);
+                // Encounter hooks can translate a command in its event context (Fenrus).
+                let result = if used_commands.contains(&command.id) {
+                    Ok(())
+                } else {
+                    self.compile_command(command, &mut Compiled::default(), templates).map(drop)
+                };
                 serde_json::json!({"script_id": command.id, "step": step, "supported": result.is_ok(),
                     "emitted": result.is_ok() && used_commands.contains(&command.id), "reason": result.err()})
             }).collect::<Vec<_>>();
@@ -1640,6 +1645,42 @@ impl Source {
         if c.flags & !31 != 0 {
             return Err("command-flags".into());
         }
+        if c.kind == 10 && a != 0 && !super::fixture_id(a) && templates.contains(&u64::from(a)) {
+            if c.target == 29
+                && c.flags & 7 == 6
+                && c.ints == [8, 0, -1, 1]
+                && c.position == [0.0; 4]
+                && e != 0
+            {
+                // FindScriptFinalTargets swaps the random object into the source slot
+                // before TARGET_SELF. Both placement and UNIQUE_TEMP use that object.
+                let [object, radius] = c.target_params;
+                if object == 0 || radius == 0 || !self.world.gameobject_templates.contains(&object)
+                {
+                    return Err(unsupported());
+                }
+                compiled.templates.insert(u64::from(a));
+                return Ok(format!(
+                    "spawn-at-random-object:{object}:{radius}:{a}:{b}:{}:{e}",
+                    d.max(1)
+                ));
+            }
+            if c.target == 10
+                && c.flags & 7 == 0
+                && c.target_params != [0, 0]
+                && c.ints[0..3] == [0, 0, 0]
+                && d == 0
+                && e == 0
+                && c.position == [0.0; 4]
+            {
+                let target = delayed::creature_selection(self, templates, c)?;
+                let despawn = delayed::despawn_rule(c.ints[3]).ok_or_else(unsupported)?;
+                compiled
+                    .templates
+                    .extend([u64::from(a), u64::from(c.target_params[0])]);
+                return Ok(format!("spawn-at-actor:{a}:{target}:{b}:{despawn}"));
+            }
+        }
         if matches!(c.kind, 57 | 58) {
             // The final source is the actor unless the script swaps in a selected unit.
             let source = match (c.flags & 3, c.target, c.target_params) {
@@ -1972,25 +2013,23 @@ impl Source {
                 Ok(format!("kill-credit:{a}:{policy}"))
             }
             // Fixed-position summons with no attack target. UNIQUE_TEMP counts
-            // living temporary creatures. SET_RUN starts a script on the new unit.
+            // living temporary creatures. SET_RUN is independent of the child script.
             10 if actor
                 && a != 0
                 && c.flags & 7 == 0
                 && c.position[..3] != [0.0; 3]
                 && templates.contains(&u64::from(a))
                 && !super::fixture_id(a)
-                && matches!(c.ints, [8, 0, -1, 1] | [1, 1..=i32::MAX, -1, 10]) =>
+                && c.ints[0..2] != [0, 0] =>
             {
                 let suffix = match c.ints {
                     [8, 0, -1, 1] if e > 0 => format!("limit:{}:{e}", d.max(1)),
-                    [1, id, -1, 10]
+                    [run @ (0 | 1), id @ 1..=i32::MAX, -1, 1 | 10]
                         if no_extra && ScriptTable::Generic.relay_id(id as u32).is_some() =>
                     {
                         compiled.relays.insert(id as u32);
-                        format!(
-                            "run-script:{id}:{}",
-                            super::RELAY_CATALOGUE_VERSION_PLACEHOLDER
-                        )
+                        let mode = if run == 1 { "run-script" } else { "script" };
+                        format!("{mode}:{id}:{}", super::RELAY_CATALOGUE_VERSION_PLACEHOLDER)
                     }
                     _ => return Err(unsupported()),
                 };
@@ -4205,6 +4244,105 @@ mod tests {
         assert!(plan.definition_rows[0].ends_with("flee:1150"));
         assert_eq!(manifest["limitations"], serde_json::json!([]));
         assert_eq!(plan.broadcast_rows.len(), 1);
+    }
+
+    #[test]
+    fn horde_laborer_seeks_assistance_with_the_flee_emote() {
+        let mut source = source();
+        source.broadcasts.insert(
+            1150,
+            Broadcast {
+                row: crate::load::Row::new()
+                    .with("id", 1150u32)
+                    .with("male_text", "flee"),
+                supported: true,
+            },
+        );
+        let mut compiled = Compiled::default();
+        assert_eq!(
+            source
+                .compile_command(&step(47, [1, 0, 0, 0]), &mut compiled, &HashSet::new())
+                .unwrap(),
+            "seek-assistance:1150"
+        );
+        assert!(compiled.texts.contains(&1150));
+    }
+
+    #[test]
+    fn direct_summons_keep_the_selected_defender_and_the_swapped_circle() {
+        let mut source = source();
+        let templates = HashSet::from([11288, 11289, 8438]);
+        let mut compiled = Compiled::default();
+        let mut defender = step(10, [11288, 40000, 0, 0]);
+        defender.target = 10;
+        defender.target_params = [11289, 20];
+        defender.ints[3] = 2;
+        assert_eq!(
+            source
+                .compile_command(&defender, &mut compiled, &templates)
+                .unwrap(),
+            "spawn-at-actor:11288:target.nearby-creature.11289.20:40000:timed-or-corpse"
+        );
+        let mut keeper = step(10, [8438, 300000, 4, 100]);
+        keeper.target = 29;
+        keeper.target_params = [148998, 50];
+        keeper.flags = 6;
+        keeper.ints = [8, 0, -1, 1];
+        assert!(source
+            .compile_command(&keeper, &mut compiled, &templates)
+            .is_err());
+        source.world.gameobject_templates.insert(148998);
+        assert_eq!(
+            source
+                .compile_command(&keeper, &mut compiled, &templates)
+                .unwrap(),
+            "spawn-at-random-object:148998:50:8438:300000:4:100"
+        );
+        keeper.flags = 4;
+        assert!(source
+            .compile_command(&keeper, &mut compiled, &templates)
+            .is_err());
+    }
+
+    #[test]
+    fn direct_summons_pin_child_scripts_without_losing_guards_or_abort_flags() {
+        for (entry, id, flags, run, mode, guard) in [
+            (2062, 45205, 8, 0, "script", 0),
+            (5043, 504301, 0, 1, "run-script", 0),
+            (8497, 850214, 0, 0, "script", 8509),
+        ] {
+            let mut source = source();
+            let mut summon = step(10, [entry, 240000, 0, 0]);
+            summon.position = [-396.638, 1511.03, 18.952, 4.66003];
+            summon.ints = [run, id, -1, 1];
+            summon.flags = flags;
+            summon.condition = guard;
+            source.evaluable.insert(guard);
+            source.scripts.insert(10, vec![summon]);
+            source.events.push(event([10, 0, 0]));
+            let entries = HashSet::from([100, u64::from(entry)]);
+            assert!(source
+                .assemble(&entries, &entries)
+                .0
+                .definition_rows
+                .is_empty());
+            source.delayed.insert(
+                "generic_scripts",
+                BTreeMap::from([(id as u32, vec![step(63, [452, 0, 0, 0])])]),
+            );
+            let (plan, manifest) = source.assemble(&entries, &entries);
+            let version = crate::eventai::encoded_catalogue_version(&plan.relay_definition_rows);
+            assert!(plan.definition_rows[0].ends_with(&format!(
+                "summon:{entry}:1:self:timed-or-dead:{mode}:{id}:{version}"
+            )));
+            assert_eq!(manifest["summon_commands"][0]["emitted"], true);
+            if flags == 8 {
+                assert!(plan.definition_rows[0].contains("lists:0:1:0,"));
+            }
+            if guard != 0 {
+                assert!(plan.definition_rows[0].contains(":8509,script:"));
+            }
+        }
     }
 
     #[test]

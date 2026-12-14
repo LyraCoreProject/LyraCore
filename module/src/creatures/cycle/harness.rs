@@ -2683,6 +2683,7 @@ impl EventAiWorld for Scenario {
         entry: u32,
         location: &SummonLocation,
         summoner: &EventAiUnit,
+        _at_contact: bool,
     ) {
         let at = Point {
             x: location.x,

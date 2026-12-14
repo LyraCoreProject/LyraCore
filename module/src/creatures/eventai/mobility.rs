@@ -240,7 +240,10 @@ pub(super) fn execute<W: EventAiWorld>(
             summon(world, context, rule.summon, choice, None)
         }
         CreatureInstruction::RunningSummon(rule) => {
-            summon(world, context, rule.summon, choice, Some(rule))
+            summon(world, context, rule.summon, choice, Some((rule, true)))
+        }
+        CreatureInstruction::ScriptedSummon(rule) => {
+            summon(world, context, rule.summon, choice, Some((rule, false)))
         }
         CreatureInstruction::RuledSummon(instruction) => {
             summon(world, context, *instruction, choice, None)
@@ -369,6 +372,10 @@ fn spawn_at_actor<W: EventAiWorld>(
         return ActionResult::Refused;
     }
     let selected_target = super::combat::unit_target(world, context, target, None, choice);
+    // A failed script target lookup cancels the step. An empty attack list alone does not.
+    if matches!(target, InstructionTarget::CreatureTarget(_)) && selected_target.is_none() {
+        return ActionResult::Refused;
+    }
     let sequence = world.eventai_claim_summon_sequence(lifetime_ms);
     let Some(guid) = summon_guid(creature_entry, sequence) else {
         world.eventai_release_summon_sequence(sequence);
@@ -386,7 +393,7 @@ fn spawn_at_actor<W: EventAiWorld>(
         lifetime_ms,
         despawn,
     };
-    world.eventai_place_summon(sequence, guid, creature_entry, &location, &summoner);
+    world.eventai_place_summon(sequence, guid, creature_entry, &location, &summoner, true);
     if target != InstructionTarget::SelfActor {
         if let Some(target_guid) = selected_target {
             world.eventai_engage_summon(guid, target_guid);
@@ -897,7 +904,7 @@ fn summon<W: EventAiWorld>(
     context: &EventContext,
     instruction: RuledSummonInstruction,
     choice: u64,
-    running: Option<&super::model::RunningSummon>,
+    script: Option<(&super::model::RunningSummon, bool)>,
 ) -> ActionResult {
     let RuledSummonInstruction {
         creature_entry,
@@ -932,12 +939,14 @@ fn summon<W: EventAiWorld>(
         world.eventai_release_summon_sequence(sequence);
         return ActionResult::Refused;
     }
-    world.eventai_place_summon(sequence, guid, creature_entry, &location, &summoner);
-    if let Some(script) = running {
-        world.apply_eventai_movement(
-            guid,
-            super::MovementOperation::SetWalking(super::model::WalkingMode::RunByDefault),
-        );
+    world.eventai_place_summon(sequence, guid, creature_entry, &location, &summoner, false);
+    if let Some((script, run_by_default)) = script {
+        if run_by_default {
+            world.apply_eventai_movement(
+                guid,
+                super::MovementOperation::SetWalking(super::model::WalkingMode::RunByDefault),
+            );
+        }
         let provided = super::combat::unit_target(
             world,
             context,
@@ -1007,7 +1016,15 @@ pub(super) fn place_summon(
     entry: u32,
     location: &SummonLocation,
     summoner: &EventAiUnit,
+    at_contact: bool,
 ) {
+    // CreatureCreatePos measures CONTACT_DISTANCE between the two models.
+    let contact = at_contact.then(|| {
+        let radius = crate::pass::unit(ctx, summoner.guid).map_or(0.389, |unit| {
+            crate::combat::reach::bounding_radius(ctx, &unit)
+        });
+        (summoner.orientation, radius)
+    });
     place_summon_entity(
         ctx,
         sequence,
@@ -1019,7 +1036,7 @@ pub(super) fn place_summon(
             map_id: summoner.map_id,
             instance_id: summoner.instance_id,
             faction_template: summoner.faction_template,
-            contact: None,
+            contact,
         },
         SummonKind::Temporary,
     );
@@ -1030,7 +1047,7 @@ struct Summoner {
     map_id: u32,
     instance_id: u64,
     faction_template: u32,
-    contact: Option<f32>,
+    contact: Option<(f32, f32)>,
 }
 
 enum SummonKind {
@@ -1045,10 +1062,10 @@ fn place_at_contact(
     entity: &mut crate::WorldEntity,
     home: &mut CreaturePathPoint,
     location: &SummonLocation,
-    angle: f32,
+    (angle, source_radius): (f32, f32),
 ) {
     // CreatureCreatePos::SelectFinalPoint uses the created model's bounding radius.
-    let radius = 0.389 + 0.5 + crate::combat::reach::bounding_radius(ctx, entity);
+    let radius = source_radius + 0.5 + crate::combat::reach::bounding_radius(ctx, entity);
     for step in 0..8 {
         let direction = angle + step as f32 * std::f32::consts::FRAC_PI_4;
         let x = location.x + radius * direction.cos();
@@ -1122,8 +1139,8 @@ fn place_summon_entity(
         y: location.y,
         z: location.z,
     };
-    if let Some(angle) = summoner.contact {
-        place_at_contact(ctx, &mut entity, &mut home, location, angle);
+    if let Some(contact) = summoner.contact {
+        place_at_contact(ctx, &mut entity, &mut home, location, contact);
     }
     if !matches!(kind, SummonKind::Temporary | SummonKind::Scripted(_)) {
         entity.owner_guid = summoner.guid;
@@ -1403,7 +1420,7 @@ pub(crate) fn place_object_summon(
         let angle = go.orientation + location.orientation;
         (location.x, location.y, location.z, location.orientation) =
             (go.x, go.y, go.z, go.orientation);
-        Some(angle)
+        Some((angle, 0.389))
     } else {
         None
     };

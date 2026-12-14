@@ -1531,6 +1531,76 @@ fn every_random_emote_choice_reaches_the_player() {
 }
 
 #[test]
+fn a_councilman_starts_the_map_event_script_without_forcing_a_run() {
+    let child = CreatureInstruction::ScriptedSummon(RunningSummon {
+        summon: RuledSummonInstruction {
+            creature_entry: GUARDIAN_ENTRY,
+            summon_location_id: 7,
+            target: InstructionTarget::SelfActor,
+            despawn: crate::creatures::eventai::mobility::SummonDespawn::TimedOrDead,
+        },
+        relay_id: 45205,
+        catalogue_version: 42,
+    });
+    let mut scenario = world()
+        .eventai_template(GUARDIAN_ENTRY)
+        .eventai_summon(7, point(2.), 0., 240_000)
+        .rolls([0])
+        .eventai_native_definition(definition(
+            EventAiSubject::Entry(ENTRY),
+            1,
+            InstructionSelection::All,
+            vec![child],
+        ));
+    dispatch(&mut scenario, CREATURE);
+    let guid = scenario.eventai_summoned_guids()[0];
+    let starts = scenario.eventai_relay_starts.borrow();
+    assert_eq!(starts.len(), 1);
+    let (id, source, target, _) = starts[0];
+    assert_eq!((id, source, target), (45205, guid, TARGET));
+    assert!(scenario
+        .movement_intent(guid)
+        .and_then(|intent| intent.walking)
+        .is_none());
+    assert!(scenario.fights.borrow().is_empty());
+}
+
+#[test]
+fn spectral_betrayer_requires_and_attacks_the_selected_defender() {
+    use crate::creatures::eventai::relay::{RelayNearby, RelaySubject};
+    for (entry, expected) in [(ENTRY, 1), (OTHER_GUARDIAN_ENTRY, 0)] {
+        let mut scenario = world()
+            .eventai_template(GUARDIAN_ENTRY)
+            .eventai_native_definition(definition(
+                EventAiSubject::Entry(ENTRY),
+                1,
+                InstructionSelection::All,
+                vec![CreatureInstruction::SpawnAtActor(SpawnAtActorInstruction {
+                    creature_entry: GUARDIAN_ENTRY,
+                    target: InstructionTarget::CreatureTarget(RelaySubject::NearbyCreature(
+                        RelayNearby {
+                            entry,
+                            radius_yd: 20,
+                        },
+                    )),
+                    lifetime_ms: 40_000,
+                })],
+            ));
+        dispatch(&mut scenario, CREATURE);
+        let summons = scenario.eventai_summoned_guids();
+        assert_eq!(summons.len(), expected);
+        assert_eq!(scenario.fights.borrow().len(), expected);
+        if expected == 1 {
+            let fights = scenario.fights.borrow();
+            assert_eq!(
+                (fights[0].attacker, fights[0].victim),
+                (summons[0], CREATURE)
+            );
+        }
+    }
+}
+
+#[test]
 fn a_summon_without_a_current_opponent_still_appears_for_the_player() {
     let mut scenario = world()
         .eventai_template(GUARDIAN_ENTRY)

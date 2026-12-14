@@ -273,7 +273,8 @@ fn validate_definition_dependencies(
                         }
                         (start.catalogue_version, start.relay_ids.as_slice())
                     }
-                    CreatureInstruction::RunningSummon(start) => (
+                    CreatureInstruction::RunningSummon(start)
+                    | CreatureInstruction::ScriptedSummon(start) => (
                         start.catalogue_version,
                         std::slice::from_ref(&start.relay_id),
                     ),
@@ -1386,18 +1387,21 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
                         radius: nonzero_u32(b, "summon radius")?,
                     },
                 )),
-                ("run-script", "timed-combat-or-corpse") => {
+                ("run-script" | "script", "timed-combat-or-corpse" | "timed-or-dead") => {
                     let catalogue_version = parse_u64(b)?;
                     if catalogue_version == 0 {
                         return Err("summon needs a relay catalogue".into());
                     }
-                    Ok(CreatureInstruction::RunningSummon(
-                        super::model::RunningSummon {
-                            summon,
-                            relay_id: nonzero_u32(a, "summon relay")?,
-                            catalogue_version,
-                        },
-                    ))
+                    let script = super::model::RunningSummon {
+                        summon,
+                        relay_id: nonzero_u32(a, "summon relay")?,
+                        catalogue_version,
+                    };
+                    Ok(if *mode == "run-script" {
+                        CreatureInstruction::RunningSummon(script)
+                    } else {
+                        CreatureInstruction::ScriptedSummon(script)
+                    })
                 }
                 _ => Err("unsupported summon options".into()),
             }
@@ -1411,6 +1415,18 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
                 despawn: SummonDespawn::from_name(despawn)?,
             }))
         }
+        ["spawn-at-random-object", object, range, entry, lifetime, count, radius] => Ok(
+            CreatureInstruction::RandomObjectSummon(super::model::RandomObjectSummon {
+                object: super::relay::RelayNearby {
+                    entry: nonzero_u32(object, "summoning object")?,
+                    radius_yd: nonzero_u32(range, "object search radius")?,
+                },
+                entry: nonzero_u32(entry, "summon entry")?,
+                lifetime_ms: parse_u32(lifetime)?,
+                count: nonzero_u32(count, "summon count")?,
+                radius: nonzero_u32(radius, "summon radius")?,
+            }),
+        ),
         ["spawn-at-actor", entry, target, lifetime] => Ok(CreatureInstruction::SpawnAtActor(
             parse_spawn_at_actor(entry, target, lifetime)?,
         )),
@@ -1938,7 +1954,7 @@ fn parse_spawn_at_actor(
 ) -> Result<SpawnAtActorInstruction, String> {
     Ok(SpawnAtActorInstruction {
         creature_entry: nonzero_u32(entry, "spawn creature entry")?,
-        target: parse_target(target)?,
+        target: parse_script_target(target, false)?,
         lifetime_ms: parse_u32(lifetime)?,
     })
 }
@@ -3624,6 +3640,39 @@ mod tests {
         assert!(parse_instruction("random-emote:11.18.4.21.22").is_err());
         assert!(parse_instruction("set-react-state:3").is_err());
         assert!(parse_instruction("no-effect:missing-text-template:0").is_err());
+    }
+
+    #[test]
+    fn direct_summon_selectors_and_child_movement_survive_decoding() {
+        let CreatureInstruction::RandomObjectSummon(rule) =
+            parse_instruction("spawn-at-random-object:148998:50:8438:300000:4:100").unwrap()
+        else {
+            panic!("expected a gameobject summoner")
+        };
+        assert_eq!(
+            (
+                rule.object.entry,
+                rule.object.radius_yd,
+                rule.entry,
+                rule.lifetime_ms,
+                rule.count,
+                rule.radius
+            ),
+            (148998, 50, 8438, 300000, 4, 100)
+        );
+        assert!(parse_instruction("spawn-at-random-object:148998:50:8438:300000:0:100").is_err());
+        assert!(
+            matches!(parse_instruction("spawn-at-actor:11288:target.nearby-creature.11289.20:40000:timed-or-corpse").unwrap(),
+            CreatureInstruction::RuledSpawnAtActor(spawn) if matches!(spawn.target, InstructionTarget::CreatureTarget(_)))
+        );
+        assert!(
+            matches!(parse_instruction("summon:2062:1:self:timed-or-dead:script:45205:42").unwrap(),
+            CreatureInstruction::ScriptedSummon(rule) if rule.relay_id == 45205)
+        );
+        assert!(
+            matches!(parse_instruction("summon:5043:1:self:timed-or-dead:run-script:504301:42").unwrap(),
+            CreatureInstruction::RunningSummon(rule) if rule.relay_id == 504301)
+        );
     }
 
     #[test]

@@ -170,7 +170,16 @@ pub(crate) trait EventAiWorld {
         entry: u32,
         location: &SummonLocation,
         summoner: &EventAiUnit,
+        at_contact: bool,
     );
+    fn eventai_summon_at_random_object(
+        &mut self,
+        _actor: u64,
+        _rule: super::model::RandomObjectSummon,
+        _choice: u64,
+    ) -> bool {
+        false
+    }
     fn eventai_engage_summon(&mut self, summon_guid: u64, target_guid: u64);
     fn eventai_map_unit(
         &self,
@@ -1045,9 +1054,13 @@ fn execute_guarded_instruction<W: EventAiWorld>(
         | CreatureInstruction::CallForHelp(_) => {
             super::combat::execute(world, context, instruction, linked_choice)
         }
+        CreatureInstruction::RandomObjectSummon(rule) => action_outcome(
+            world.eventai_summon_at_random_object(context.creature_guid, *rule, linked_choice),
+        ),
         CreatureInstruction::Summon(_)
         | CreatureInstruction::SpawnAtActor(_)
         | CreatureInstruction::LimitedSummon(_)
+        | CreatureInstruction::ScriptedSummon(_)
         | CreatureInstruction::RunningSummon(_)
         | CreatureInstruction::RuledSummon(_)
         | CreatureInstruction::RuledSpawnAtActor(_)
@@ -1795,7 +1808,10 @@ pub(super) fn instruction_uses_linked_choice(instruction: &CreatureInstruction) 
             random_target(start.target)
                 || matches!(start.target, super::InstructionTarget::NearbyRelaySource(_))
         }
-        CreatureInstruction::StartRelay(_) | CreatureInstruction::RunningSummon(_) => true,
+        CreatureInstruction::RandomObjectSummon(_)
+        | CreatureInstruction::StartRelay(_)
+        | CreatureInstruction::ScriptedSummon(_)
+        | CreatureInstruction::RunningSummon(_) => true,
         CreatureInstruction::LimitedSummon(_) => false,
         CreatureInstruction::FleeForAssist
         | CreatureInstruction::FleeWithText(_)
@@ -2837,9 +2853,21 @@ impl EventAiWorld for DatabaseWorld<'_> {
         entry: u32,
         location: &SummonLocation,
         summoner: &EventAiUnit,
+        at_contact: bool,
     ) {
-        super::mobility::place_summon(self.ctx, sequence, guid, entry, location, summoner);
+        super::mobility::place_summon(
+            self.ctx, sequence, guid, entry, location, summoner, at_contact,
+        );
         super::edges::eventai_on_summoned(self.ctx, summoner.guid, guid, entry);
+    }
+
+    fn eventai_summon_at_random_object(
+        &mut self,
+        actor: u64,
+        rule: super::model::RandomObjectSummon,
+        choice: u64,
+    ) -> bool {
+        super::relay::summon_at_random_object(self.ctx, actor, rule, choice)
     }
 
     fn eventai_engage_summon(&mut self, summon_guid: u64, target_guid: u64) {

@@ -976,6 +976,8 @@ pub enum CreatureInstruction {
     TaxiPath(ScriptTaxi),
     SendScriptEvent(ScriptEventSend),
     SetLethalFloorPercent(u8),
+    RandomObjectSummon(RandomObjectSummon),
+    ScriptedSummon(RunningSummon),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1021,6 +1023,15 @@ pub struct FollowInstruction {
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LimitedSummon {
     pub summon: RuledSummonInstruction,
+    pub count: u32,
+    pub radius: u32,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RandomObjectSummon {
+    pub object: super::relay::RelayNearby,
+    pub entry: u32,
+    pub lifetime_ms: u32,
     pub count: u32,
     pub radius: u32,
 }
