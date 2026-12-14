@@ -1316,10 +1316,25 @@ symbol = "template_findings"
 evidence = "Compatibility Manifest creatures.static-behavior; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template.static_flags1 and static_flags2 at each entry's highest patch up to 10, counted per bit by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureDefines.h CreatureStaticFlags and CreatureStaticFlags2, Creature::Update and Unit::UpdateSpeed."
 
 [[known_gaps]]
-description = "Remaining creatures.template-behavior flags_extra gaps by source bit include NO_LEASH_EVADE 2, NO_UNREACHABLE_EVADE 2, NO_MOVEMENT_PAUSE 6, ALWAYS_RUN 9, INVISIBLE 32 (the creature is shown to Characters), GIGANTIC_AOI 8, INFINITE_AOI 2, NO_THREAT_LIST 18, NO_TARGET 19 (read in part), ONLY_VISIBLE_TO_FRIENDLY 2, CAN_ASSIST 58."
+description = "Remaining creatures.template-behavior flags_extra gaps by source bit include NO_UNREACHABLE_EVADE 2, NO_MOVEMENT_PAUSE 6, GIGANTIC_AOI 8, INFINITE_AOI 2, NO_THREAT_LIST 18, NO_TARGET 19 (read in part), ONLY_VISIBLE_TO_FRIENDLY 2, CAN_ASSIST 58. NO_LEASH_EVADE, ALWAYS_RUN and INVISIBLE are read."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "Compatibility Manifest creatures.template-behavior; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template flags_extra at each entry's highest patch up to 10, counted per bit by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureDefines.h CreatureFlagsExtra, Totem.cpp Totem::Update."
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "no_leash_evade_always_run_and_invisible_extra_flags_import_as_unit_traits"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/ctx.rs"
+function = "an_always_run_creature_runs_its_idle_movement_unless_a_script_says_walk"
+rung = "unit"
+
+[[tests]]
+path = "module/src/aoi.rs"
+function = "an_invisible_trigger_creature_is_concealed_like_a_stealthed_unit"
+rung = "unit"
 
 [[known_gaps]]
 description = "A template the Reference Server makes passive, by extra flag NO_TARGET (19) or static flag IGNORE_COMBAT (16), 35 in all, attacks nothing that comes near but still fights back when something attacks it. The Reference Server's passive creature does neither."
