@@ -163,12 +163,6 @@ symbol = "WorldSession::HandleListInventoryOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "The pinned World Editor cannot set or clear vendor and loot conditions."
-path = "module/src/operator_content.rs"
-symbol = "check_condition"
-evidence = "Meld d076cc69 internal/vmangos/lyraitems.go ReadLyraVendor and lyraVendorEdit omit condition_id. The Shop tab can still change stock while preserving existing conditions. The Operator API exposes setConditionalVendorOffers, LootRow and SkinRow for explicit conditions."
-
-[[known_gaps]]
 description = "vendor_transactions buys unlimited offers and does not measure limited stock or restock."
 path = "module/tests/conformance/buy_in_slot.rs"
 symbol = "vendor_stock_both_buy_opcodes_share_stock_and_refuse_atomically"

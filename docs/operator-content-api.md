@@ -151,8 +151,8 @@ the imported mapping. Package Deltas can claim `wrapped_gift` on `game_item_temp
 
 There is no item delete. Instances, loot, quests and vendors can refer to an item.
 
-The World Editor’s `setVendorOffers` takes `item_entry` and `max_count`. It preserves an existing condition, rejects ambiguous duplicates and gives new offers condition zero.
-Each `setConditionalVendorOffers` offer requires `item_entry: u32`, `max_count: u32` and `condition_id: u32`.
+The legacy `setVendorOffers` edit takes `item_entry` and `max_count`. It preserves an existing condition, rejects ambiguous duplicates and gives new offers condition zero.
+The World Editor uses `setConditionalVendorOffers`. Each offer requires `item_entry: u32`, `max_count: u32` and `condition_id: u32`.
 Vendor and loot editors must send the current condition ID to keep it, another ID from
 `game_gossip_condition` to replace it, or zero to clear it. Unknown nonzero IDs refuse the batch.
 When updating an older editor, include this field even for unconditional rows.

@@ -139,7 +139,7 @@ pub struct VendorOffers {
     pub offers: Vec<VendorOffer>,
 }
 
-// Meld's pinned Shop tab sends only these two columns. Keep its edit shape and
+// Older Meld builds send only these two columns. Keep its edit shape and
 // carry the old condition through a stock change when it is unambiguous.
 #[derive(SpacetimeType, Clone)]
 pub struct ShopOffer {
