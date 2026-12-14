@@ -112,6 +112,7 @@ fn create_spell_rows(dump: &impl TableRows) -> Result<(Vec<Row>, Vec<Row>, usize
 /// vmangos `ObjectMgr::LoadPetLevelInfo`: one row per pet entry and level from 1 to 255.
 fn level_stat_rows(dump: &impl TableRows) -> Result<Vec<Row>> {
     let mut rows = BTreeMap::new();
+    let mut authored = HashSet::new();
     for row in dump
         .columns(
             "pet_levelstats",
@@ -136,6 +137,7 @@ fn level_stat_rows(dump: &impl TableRows) -> Result<Vec<Row>> {
         if !(1..=255).contains(&level) {
             continue;
         }
+        authored.insert(entry);
         let id = (u64::from(entry) << 8) | u64::from(level);
         rows.insert(
             id,
@@ -155,7 +157,112 @@ fn level_stat_rows(dump: &impl TableRows) -> Result<Vec<Row>> {
                 .with("damage_max", row.number::<f32>("dmg_max")?),
         );
     }
+    add_class_levels(dump, &authored, &mut rows)?;
     Ok(rows.into_values().collect())
+}
+
+/// Pet::InitStatsForLevel reads the owner's level, even outside the wild template's
+/// range. Only entries with no PetLevelInfo use the class curve.
+fn add_class_levels(
+    dump: &impl TableRows,
+    authored: &HashSet<u32>,
+    rows: &mut BTreeMap<u64, Row>,
+) -> Result<()> {
+    const SUMMON_PET: u32 = 56;
+    let effects = [
+        "effect1",
+        "effect2",
+        "effect3",
+        "effectMiscValue1",
+        "effectMiscValue2",
+        "effectMiscValue3",
+    ];
+    let mut missing = HashSet::new();
+    for spell in dump.columns("spell_template", &effects)?.iter() {
+        for (kind, misc) in effects[..3].iter().zip(&effects[3..]) {
+            if spell.number::<u32>(kind)? == SUMMON_PET {
+                let entry = spell.number::<i32>(misc)?;
+                if entry > 1 && !authored.contains(&(entry as u32)) {
+                    missing.insert(entry as u32);
+                }
+            }
+        }
+    }
+    let mut templates = BTreeMap::new();
+    if !missing.is_empty() {
+        let columns = [
+            "entry",
+            "unit_class",
+            "health_multiplier",
+            "mana_multiplier",
+            "armor_multiplier",
+            "damage_multiplier",
+            "damage_variance",
+        ];
+        for template in dump.columns("creature_template", &columns)?.iter() {
+            let entry = template.number::<u32>("entry")?;
+            if missing.contains(&entry) {
+                templates.insert(entry, Some(template.clone()));
+            }
+        }
+    }
+    // Hunter pets are warriors and ignore all template multipliers.
+    if !authored.contains(&1) {
+        templates.insert(1, None);
+    }
+    let levels = dump.rows("creature_classlevelstats")?;
+    for (entry, template) in templates {
+        let factor = |column: &str, default: f32| -> Result<f32> {
+            let Some(template) = &template else {
+                return Ok(default);
+            };
+            let value = template.number::<f32>(column)?;
+            anyhow::ensure!(
+                value.is_finite() && value >= 0.0,
+                "invalid {entry}.{column}"
+            );
+            Ok(value)
+        };
+        let class = template
+            .as_ref()
+            .map(|t| t.number::<u32>("unit_class"))
+            .transpose()?
+            .unwrap_or(1);
+        let health = factor("health_multiplier", 1.0)?;
+        let mana = factor("mana_multiplier", 0.0)?;
+        let armor = factor("armor_multiplier", 1.0)?;
+        let damage = factor("damage_multiplier", 0.0)?;
+        let variance = factor("damage_variance", 0.0)?;
+        anyhow::ensure!(variance <= 1.0, "invalid {entry}.damage_variance");
+        for base in levels.iter() {
+            let level = base.number::<u32>("level")?;
+            if base.number::<u32>("class")? != class || !(1..=255).contains(&level) {
+                continue;
+            }
+            let stat = |column| base.number::<i32>(column).map(|n| n.max(1) as u32);
+            let average = base.number::<f32>("melee_damage")? * damage;
+            let spread = average * variance;
+            let id = (u64::from(entry) << 8) | u64::from(level);
+            rows.insert(
+                id,
+                Row::new()
+                    .with("id", id)
+                    .with("entry", entry)
+                    .with("level", level)
+                    .with("health", (stat("health")? as f32 * health) as u32)
+                    .with("mana", (base.number::<f32>("mana")?.abs() * mana) as u32)
+                    .with("armor", (base.number::<f32>("armor")? * armor) as u32)
+                    .with("intellect", stat("intellect")?)
+                    .with("spirit", stat("spirit")?)
+                    .with("strength", stat("strength")?)
+                    .with("agility", stat("agility")?)
+                    .with("stamina", stat("stamina")?)
+                    .with("damage_min", average - spread)
+                    .with("damage_max", average + spread),
+            );
+        }
+    }
+    Ok(())
 }
 
 /// vmangos `Unit::AddPetAura` runs only from `Aura::HandleAuraDummy` and `Spell::EffectDummy`:
@@ -324,7 +431,7 @@ pub(crate) mod tests {
 
     const INTEGER: &str = "INTEGER";
 
-    const SPELL_COLUMNS: [(&str, &str); 12] = [
+    const SPELL_COLUMNS: [(&str, &str); 15] = [
         ("entry", INTEGER),
         ("build", INTEGER),
         ("effect1", INTEGER),
@@ -334,6 +441,9 @@ pub(crate) mod tests {
         ("effectApplyAuraName2", INTEGER),
         ("effectApplyAuraName3", INTEGER),
         ("effectTriggerSpell1", INTEGER),
+        ("effectMiscValue1", INTEGER),
+        ("effectMiscValue2", INTEGER),
+        ("effectMiscValue3", INTEGER),
         ("effectImplicitTargetA1", INTEGER),
         ("effectImplicitTargetA2", INTEGER),
         ("effectImplicitTargetA3", INTEGER),
@@ -507,6 +617,24 @@ pub(crate) mod tests {
                 ],
             },
             FixtureTable {
+                name: "creature_classlevelstats",
+                columns: &[
+                    ("class", INTEGER),
+                    ("level", INTEGER),
+                    ("health", INTEGER),
+                    ("mana", INTEGER),
+                    ("armor", INTEGER),
+                    ("melee_damage", "REAL"),
+                    ("strength", INTEGER),
+                    ("agility", INTEGER),
+                    ("stamina", INTEGER),
+                    ("intellect", INTEGER),
+                    ("spirit", INTEGER),
+                ],
+                key: &["class", "level"],
+                rows: &[],
+            },
+            FixtureTable {
                 name: "pet_levelstats",
                 columns: &[
                     ("entry", INTEGER),
@@ -599,6 +727,31 @@ pub(crate) mod tests {
             serde_json::from_str(plan.world_source_manifest.as_ref().unwrap()).unwrap();
         assert_eq!(manifest["findings"][0]["code"], "pets.missing-spell");
         assert_eq!(manifest["findings"][0]["occurrences"], 1);
+    }
+
+    #[test]
+    fn missing_pet_entries_use_the_owner_level_and_only_summons_take_multipliers() {
+        let source = pet_source();
+        let connection = source.fixture_connection();
+        connection.pragma_update(None, "query_only", false).unwrap();
+        connection
+            .execute_batch(
+                "ALTER TABLE creature_template ADD COLUMN unit_class INTEGER DEFAULT 1;
+                 ALTER TABLE creature_template ADD COLUMN health_multiplier REAL DEFAULT 1.5;
+                 ALTER TABLE creature_template ADD COLUMN mana_multiplier REAL DEFAULT 0.5;
+                 ALTER TABLE creature_template ADD COLUMN armor_multiplier REAL DEFAULT 0.75;
+                 ALTER TABLE creature_template ADD COLUMN damage_multiplier REAL DEFAULT 2;
+                 ALTER TABLE creature_template ADD COLUMN damage_variance REAL DEFAULT 0.25;
+                 UPDATE spell_template SET effect2=56, effectMiscValue2=1201,
+                    effect3=56, effectMiscValue3=416 WHERE entry=3110;
+                 INSERT INTO creature_classlevelstats VALUES (1,20,101,50,80,10,23,24,25,26,27);",
+            )
+            .unwrap();
+        let rows = crate::load::texts(&level_stat_rows(&source).unwrap());
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[0], "id=276,entry=1,level=20,health=101,mana=0,armor=80,intellect=26,spirit=27,strength=23,agility=24,stamina=25,damage_min=0,damage_max=0");
+        assert!(rows[1].contains("entry=416,level=20,health=400,mana=643"));
+        assert_eq!(rows[3], "id=307476,entry=1201,level=20,health=151,mana=25,armor=60,intellect=26,spirit=27,strength=23,agility=24,stamina=25,damage_min=15,damage_max=25");
     }
 
     /// One load of every table the `pets` family builds, each with rows.

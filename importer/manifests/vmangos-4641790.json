@@ -684,13 +684,16 @@
     "creature_classlevelstats": {
       "columns": {
         "integer": [
+          "agility",
           "armor",
           "class",
           "health",
           "intellect",
           "level",
           "mana",
-          "spirit"
+          "spirit",
+          "stamina",
+          "strength"
         ],
         "real": [
           "melee_damage"
@@ -2673,14 +2676,18 @@
     "pet_levelstats": {
       "columns": {
         "integer": [
+          "agility",
           "armor",
           "entry",
           "health",
           "intellect",
           "level",
           "mana",
-          "spirit"
-        ]
+          "spirit",
+          "stamina",
+          "strength"
+        ],
+        "real": ["dmg_max", "dmg_min"]
       },
       "locked_rows": 483
     },
