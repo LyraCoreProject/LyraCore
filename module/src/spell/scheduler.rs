@@ -1322,6 +1322,9 @@ fn fire_self_trigger(ctx: &ReducerContext, aura: &Aura) {
         return;
     }
     crate::encounter::dungeons::naxxramas::thaddius::periodic(ctx, &unit, aura.spell_id);
+    if aura.spell_id == 1010 && !super::warlock::reapply_idiocy(ctx, aura.caster_guid, unit.guid) {
+        return;
+    }
     if aura.spell_id == 23170
         && !bronze_stuns(|max| super::rolls::integer_roll(ctx, unit.guid, max))
     {

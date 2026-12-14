@@ -2611,6 +2611,12 @@ fn apply_restore_effect(
             EffectHit::none()
         }
         E_ENERGIZE => energize(ctx, e, caster_guid, target_guid, points, |_, _| {}),
+        E_CONVERT_RESOURCE if crate::spell::warlock::is_life_tap(e.spell_id) => {
+            if e.effect_index == 0 {
+                crate::spell::warlock::life_tap(ctx, caster_guid, hdr, e, points);
+            }
+            EffectHit::none()
+        }
         E_CONVERT_RESOURCE => {
             convert_health_to_power(ctx, caster_guid, points);
             EffectHit::none()

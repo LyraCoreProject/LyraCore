@@ -37,7 +37,7 @@ pub(super) fn child(spell: u32) -> Option<Summon> {
         21968 => Guardian(13743),
         22392 => Wild(14101, None),
         23419 => Wild(14662, Some(1)),
-        23426 => Infernal,
+        1122 | 23426 | 24670 => Infernal,
         24101..=24108 => Object(
             [
                 180206, 180209, 180208, 180207, 180210, 180211, 180214, 180213,
@@ -244,11 +244,22 @@ pub(super) fn place(
         }
         Summon::Infernal => {
             let lifetime = if duration == 0 { 3_600_000 } else { duration };
-            let at = location(ctx, &unit, lifetime, SummonDespawn::TimedCombatOrDead);
-            place_temporary_summon(ctx, &unit, 14668, at).map(|guid| {
+            let mut at = location(ctx, &unit, lifetime, SummonDespawn::TimedCombatOrDead);
+            let inferno = matches!(effect.spell_id, 1122 | 24670);
+            let entry = if inferno {
+                let Some((x, y, z)) = dest else { return };
+                (at.x, at.y, at.z) = (x, y, z);
+                effect.p0 as u32
+            } else {
+                14668
+            };
+            place_temporary_summon(ctx, &unit, entry, at).map(|guid| {
                 if let Some(mut demon) = ctx.db.game_world_entity().guid().find(guid) {
                     demon.level = unit.level;
                     demon.update(ctx);
+                    if inferno {
+                        crate::spell::warlock::inferno(ctx, caster, guid, unit.level as u8);
+                    }
                 }
             })
         }
