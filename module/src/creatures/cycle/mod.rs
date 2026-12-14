@@ -727,6 +727,7 @@ pub(crate) struct Panicked {
     pub source_at: Option<Point>,
     pub confusion_origin: Option<Point>,
     pub applied_micros: u64,
+    pub fear_started_micros: u64,
     pub leg_started_micros: Option<u64>,
     pub frozen: bool,
 }
@@ -2806,11 +2807,10 @@ fn fear<W: FearSink + IdleSink>(w: &mut W, tick: &TickContext) -> usize {
     panicked.dedup_by_key(|c| c.guid);
     let visited = panicked.len();
     for c in panicked {
-        // Replace a pre-fear leg immediately, then let each forced leg land.
-        if c.frozen
-            || c.leg_started_micros
-                .is_some_and(|start| start >= c.applied_micros)
-        {
+        // Aura age decides which caster wins. Only time free to flee counts
+        // toward the initial flight, and a leg begun under Judgement is voluntary.
+        let started = c.fear_started_micros.max(c.applied_micros);
+        if c.frozen || c.leg_started_micros.is_some_and(|start| start >= started) {
             continue;
         }
         let (target, gait) = match c.confusion_origin {
@@ -2822,7 +2822,7 @@ fn fear<W: FearSink + IdleSink>(w: &mut W, tick: &TickContext) -> usize {
                 feared_flee_step(
                     (c.at.x, c.at.y),
                     c.source_at.map(|s| (s.x, s.y)),
-                    tick.now_micros.saturating_sub(c.applied_micros),
+                    tick.now_micros.saturating_sub(started),
                     w.roll(),
                     w.roll(),
                 ),

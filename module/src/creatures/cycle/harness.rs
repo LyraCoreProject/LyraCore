@@ -194,6 +194,7 @@ struct Scenario {
     run_toggles: Vec<u64>,
     confusion_origins: HashMap<u64, Point>,
     escape_retries: HashMap<u64, u64>,
+    fear_released_at: HashMap<u64, u64>,
     engaged: RefCell<HashSet<u64>>,
     formations: HashMap<u64, (u64, f32, f32)>,
     formation_resets: HashMap<u64, Point>,
@@ -4635,6 +4636,11 @@ impl FearSink for Scenario {
                     at: self.drawn_of(guid, c),
                     source_at: self.unit(caster).map(|(at, _)| at),
                     applied_micros,
+                    fear_started_micros: self
+                        .fear_released_at
+                        .get(&guid)
+                        .copied()
+                        .unwrap_or(applied_micros),
                     leg_started_micros: self
                         .legs
                         .borrow()
@@ -8531,6 +8537,27 @@ fn a_feared_creature_is_moved_by_fear_and_by_nothing_else() {
         leg[0].dest
     );
     assert_eq!(w.victims(), [(WOLF, HUNTER)], "fear does not disengage");
+}
+
+#[test]
+fn releasing_a_held_fear_replaces_voluntary_motion_with_the_initial_flight() {
+    let mut w = wolf_fighting(p(15.0, 0.0, 10.0))
+        .feared_by(WOLF, HUNTER)
+        .flying(
+            WOLF,
+            p(0.0, 0.0, 10.0),
+            p(10.0, 0.0, 10.0),
+            SETTLED + 4_500_000,
+            LEG_MS,
+        )
+        .rolls([u32::MAX / 2, 0]);
+    w.advance_clock(5_000_000);
+    w.fear_released_at.insert(WOLF, w.now_micros.get());
+    run_once(&mut w);
+
+    let flight = w.effects()[0];
+    assert_eq!(flight.start, p(5.0, 0.0, 10.0));
+    assert!(near(flight.dest, p(-17.4, 0.0, 10.0), 0.001));
 }
 
 #[test]

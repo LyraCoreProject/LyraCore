@@ -3448,6 +3448,8 @@ pub struct CreatureControlMotion {
     pub y: f32,
     pub z: f32,
     pub retry_micros: u64,
+    #[default(0u64)]
+    pub fear_started_micros: u64,
 }
 
 crate::outside_table_catalog!(game_creature_control_motion);
@@ -3477,6 +3479,9 @@ impl FearSink for CtxWorld<'_> {
                 let confused = a.eff_p0 == M_POLY;
                 let c = tick::control_mover(self.ctx, a.target_guid, scope, confused)?;
                 if !confused && crate::spell::prevents_fleeing(self.ctx, c.guid) {
+                    // HandlePreventFleeing ends this generator. Releasing the held
+                    // aura starts another initial flight, even after a failed path.
+                    motions.aura_id().delete(a.id);
                     return None;
                 }
                 let at = self.point_of(&c);
@@ -3487,6 +3492,7 @@ impl FearSink for CtxWorld<'_> {
                         y: at.y,
                         z: at.z,
                         retry_micros: 0,
+                        fear_started_micros: if confused { 0 } else { now },
                     })
                 });
                 Some(Panicked {
@@ -3503,6 +3509,7 @@ impl FearSink for CtxWorld<'_> {
                         z: state.z,
                     }),
                     applied_micros: a.applied_at.to_micros_since_unix_epoch().max(0) as u64,
+                    fear_started_micros: state.fear_started_micros,
                     leg_started_micros: legs.guid().find(c.guid).map(|leg| leg.start_micros),
                     frozen: now < state.retry_micros || self.movement_blocked(c.guid),
                 })
