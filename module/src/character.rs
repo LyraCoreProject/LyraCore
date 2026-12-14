@@ -674,6 +674,13 @@ pub(crate) fn apply_player_login(
         // Expiring worn equipment can change the saved Character before we build the entity.
         character = crate::helpers::character_by_guid(ctx, character_guid).unwrap_or(character);
     }
+    if entry == WorldEntry::Login && replaced.is_none() {
+        crate::items::resume_temporary_enchantments_after_offline(
+            ctx,
+            character_guid,
+            character.last_logout_micros,
+        );
+    }
     if entry == WorldEntry::Login
         && character.health > 0
         && !character.pending_ghost

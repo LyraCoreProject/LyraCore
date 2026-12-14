@@ -91,6 +91,7 @@ pub use rules::weapon_subclass;
 pub(crate) use tables::{equipped_items, item_in_slot, item_is_broken, items_in_slots};
 pub(crate) use temporary_enchantment::{
     enchant_item_temporarily, forget_item as forget_temporary_enchantment,
+    resume_after_offline as resume_temporary_enchantments_after_offline,
     spend_charge as spend_temporary_enchantment_charge, temporary_enchant_id,
     temporary_enchantment,
 };
