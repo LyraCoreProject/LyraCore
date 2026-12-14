@@ -352,7 +352,7 @@ fn insert_with_start(
         online: false,
         money: 0,
         rested_xp: 0,
-        last_logout_micros: 0,
+        last_logout_micros: crate::time::now(ctx).to_micros_since_unix_epoch() as u64,
         home_map: sp.map_id,
         home_zone: sp.zone_id,
         home_x: sp.x,
