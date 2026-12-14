@@ -641,8 +641,6 @@ fn reset_party_matching(ctx: &ReducerContext, group_id: u64) -> Option<Bucket> {
 pub(crate) fn party_joined(ctx: &ReducerContext, group_id: u64, character_guid: u64, class: u8) {
     if let Some(bucket) = reset_party_matching(ctx, group_id) {
         upsert_seeker(ctx, character_guid, bucket, class, group_id);
-    } else {
-        remove_solo_seeker(ctx, character_guid);
     }
 }
 

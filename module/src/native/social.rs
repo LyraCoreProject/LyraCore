@@ -11,7 +11,7 @@ use spacetimedb::{ConnectionId, ReducerContext, Table};
 
 use super::{
     directory::game_character_profile,
-    game_native_player, game_native_world_connection,
+    game_native_player,
     realm_party::{game_party_character, PartyCharacter},
     who::{WhoCandidate, WhoFilter},
     NativeWorldConnection, Rollback, Unhandled,
@@ -33,19 +33,8 @@ pub(super) fn receive(
     let id = connection.connection_id;
     let handled: Result<(), Rollback> = match message {
         ClientOpcodeMessage::CMSG_WHO(request) => {
-            let race = actor()?.race();
-            let now = crate::time::now(ctx).to_micros_since_unix_epoch();
-            if now < connection.who_until_micros {
-                return Ok(());
-            }
-            ctx.db
-                .game_native_world_connection()
-                .connection_id()
-                .update(NativeWorldConnection {
-                    who_until_micros: now + 1_000_000,
-                    ..connection.clone()
-                });
-            who(ctx, id, race, &request)?;
+            let actor = actor()?;
+            who(ctx, id, actor.race(), actor.account_id, &request)?;
             Ok(())
         }
         ClientOpcodeMessage::CMSG_FRIEND_LIST => {
@@ -516,11 +505,17 @@ fn who(
     ctx: &ReducerContext,
     connection: ConnectionId,
     race: u8,
+    account_id: u64,
     request: &CMSG_WHO,
 ) -> Result<(), Rollback> {
-    let Some(filter) = WhoFilter::from_request(race, request) else {
+    let Some(mut filter) = WhoFilter::from_request(race, request) else {
         return Ok(());
     };
+    if crate::auth::gm_level(ctx, account_id) > 0
+        || crate::package_config::enabled(ctx, "social", "AllowTwoSide.WhoList")
+    {
+        filter.allow_both_teams();
+    }
     if super::realm_communication::who(ctx, connection, &filter)? {
         return Ok(());
     }
@@ -528,9 +523,18 @@ fn who(
         .into_iter()
         .map(|(_, view)| view)
         .collect::<Vec<_>>();
-    let (opcode, body) = codec::build_who_response_counted(&matches, matches.len() as u32);
+    let total = who_total(ctx.db.game_native_player().count(), matches.len());
+    let (opcode, body) = codec::build_who_response_counted(&matches, total);
     super::send_raw(ctx, connection, opcode, body, false);
     Ok(())
+}
+
+fn who_total(online: u64, matched: usize) -> u32 {
+    if online > codec::WHO_LISTED as u64 {
+        u32::try_from(online).unwrap_or(u32::MAX)
+    } else {
+        matched as u32
+    }
 }
 
 pub(super) fn who_matches(
@@ -608,6 +612,13 @@ mod tests {
                 class: 1,
             },
         )
+    }
+
+    #[test]
+    fn who_total_switches_to_population_above_the_list_limit() {
+        assert_eq!(who_total(49, 2), 2);
+        assert_eq!(who_total(50, 2), 50);
+        assert_eq!(who_total(100, 0), 100);
     }
 
     #[test]

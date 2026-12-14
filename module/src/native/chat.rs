@@ -340,6 +340,11 @@ pub(super) fn receive(
                 crate::realm_chat::level_setting(ctx, "ChatStrictLinkChecking.Severity", 2),
             )
         {
+            if !chat.message.is_empty()
+                && crate::realm_chat::level_setting(ctx, "ChatStrictLinkChecking.Kick", 0) != 0
+            {
+                super::disconnect(ctx, connection.connection_id);
+            }
             return Ok(());
         }
     }

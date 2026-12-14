@@ -475,7 +475,9 @@ fn invite(
     if is_banned(ctx, channel.channel_id, target) {
         return Err(ChannelRefusal::PlayerInviteBanned);
     }
-    if team_for_race(request.target_race) != team {
+    if team_for_race(request.target_race) != team
+        && !crate::package_config::enabled(ctx, "channels", "AllowTwoSide.Interaction.Channel")
+    {
         return Err(ChannelRefusal::InviteWrongFaction);
     }
     if !request.target_ignores_actor {
