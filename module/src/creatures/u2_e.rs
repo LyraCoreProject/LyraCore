@@ -1,4 +1,5 @@
-//! Named creature callbacks from vmangos d9173eca, Wailing Caverns and Naxxramas.
+//! Named creature callbacks from vmangos d9173eca, Wailing Caverns, Naxxramas and Kalimdor.
+pub(crate) mod peon;
 use super::ahnqiraj::cast;
 use super::TickScope;
 use crate::{
@@ -23,6 +24,7 @@ pub struct CreatureReaction {
     pub creature_guid: u64,
     pub instance_id: u64,
     pub due_ms: u64,
+    pub peon: peon::Peon,
     pub origin_x: f32,
     pub origin_y: f32,
     pub origin_z: f32,
@@ -35,6 +37,7 @@ fn arm(ctx: &ReducerContext, unit: &WorldEntity, due_ms: u64) {
         creature_guid: unit.guid,
         instance_id: unit.instance_id,
         due_ms,
+        peon: peon::Peon::Sleeping,
         origin_x: origin.x,
         origin_y: origin.y,
         origin_z: origin.z,
@@ -47,6 +50,15 @@ pub(super) fn forget(ctx: &ReducerContext, guid: u64) {
 
 fn ectoplasm(entry: u32) -> bool {
     matches!(entry, 3640 | 5776..=5778)
+}
+
+pub(super) fn spawned(ctx: &ReducerContext, unit: &WorldEntity) {
+    if unit.entry == peon::ENTRY {
+        forget(ctx, unit.guid);
+        arm(ctx, unit, 0);
+    } else {
+        reset(ctx, unit);
+    }
 }
 
 pub(super) fn reset(ctx: &ReducerContext, unit: &WorldEntity) {
@@ -105,11 +117,19 @@ fn check_shackles(ctx: &ReducerContext, unit: &WorldEntity) {
     }
 }
 
-pub(super) fn spell_hit(ctx: &ReducerContext, unit: &WorldEntity, id: u32, school: u32) {
+pub(super) fn spell_hit(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    caster: u64,
+    id: u32,
+    school: u32,
+) {
     if unit.dead || unit.is_player() {
         return;
     }
-    if unit.entry == GUARDIAN && unit.map_id == 533 && SHACKLES.contains(&id) {
+    if unit.entry == peon::ENTRY {
+        peon::hit(ctx, unit, caster, id);
+    } else if unit.entry == GUARDIAN && unit.map_id == 533 && SHACKLES.contains(&id) {
         check_shackles(ctx, unit);
     } else if ectoplasm(unit.entry) {
         let locked = ctx
@@ -235,6 +255,10 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
             forget(ctx, guid);
             continue;
         };
+        if unit.entry == peon::ENTRY {
+            peon::update(ctx, row, unit, now);
+            continue;
+        }
         if ectoplasm(unit.entry) {
             if now >= row.due_ms {
                 reset(ctx, &unit);

@@ -281,7 +281,7 @@ crate::creatures::death_talon::reset(ctx,&creature);
     crate::creatures::ahnqiraj::created(ctx, &creature);
     crate::creatures::twins::reset(ctx, &creature);
     crate::creatures::vekniss::reset(ctx, &creature);
-    crate::creatures::u2_e::reset(ctx, &creature);
+    crate::creatures::u2_e::spawned(ctx, &creature);
     aq_trash::reset(ctx, &creature);
     // Creature::LoadFromDB and AddToWorld set the initial state before OnSpawn scripts.
     if let Some(spawn) = ctx.db.game_creature_spawn().guid().find(payload.guid) {
@@ -693,6 +693,7 @@ pub(crate) fn movement_inform(
             dungeons::sunken_temple::hakkar::arrived(ctx, &creature);
         }
         dungeons::maraudon::arrived(ctx, &creature, point);
+        crate::creatures::u2_e::peon::arrived(ctx, &creature, point);
         crate::creatures::scarlet_trainees::arrived(ctx, &creature, point);
         crate::creatures::maws::arrived(ctx, &creature, point);
         crate::creatures::magrami::arrived(ctx, &creature, point);
@@ -764,7 +765,7 @@ pub(crate) fn eventai_on_spell_hit(
         }
         crate::creatures::ahnqiraj::spell_hit(ctx, &target, spell_id);
         crate::creatures::viscidus::spell_hit(ctx, &target, school_mask);
-        crate::creatures::u2_e::spell_hit(ctx, &target, spell_id, school_mask);
+        crate::creatures::u2_e::spell_hit(ctx, &target, caster_guid, spell_id, school_mask);
         if target.map_id == 70 && target.instance_id != 0 {
             dungeons::uldaman::spell_hit(ctx, &target, caster_guid, spell_id);
         }
