@@ -469,6 +469,7 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (10902..=10905, "npc_andorhal_tower")
             | (1449, "npc_witch_doctor_unbagwa")
             | (2530, "mob_yenniku")
+            | (12296 | 12298, "npc_sickly_critter")
             | (2164, "npc_rabid_thistle_bear")
             | (11836, "npc_rabid_thistle_bear")
             | (6090, "npc_bartleby")
@@ -1934,6 +1935,10 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&1449) {
         entries.extend([1511, 1514, 1516]);
     }
+    if entries.contains(&12296) || entries.contains(&12298) {
+        // The caster's team determines the cured entry, regardless of species.
+        entries.extend([12297, 12299]);
+    }
     if entries.contains(&2164) {
         entries.extend([11836]);
     }
@@ -2791,6 +2796,8 @@ pub(crate) mod tests {
             (10906, "npc_andorhal_tower", true),
             (1449, "npc_witch_doctor_unbagwa", false),
             (2530, "mob_yenniku", false),
+            (12296, "npc_sickly_critter", false),
+            (12298, "npc_sickly_critter", false),
             (2164, "npc_rabid_thistle_bear", false),
             (11836, "npc_rabid_thistle_bear", false),
             (6090, "npc_bartleby", false),

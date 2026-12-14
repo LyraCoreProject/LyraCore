@@ -2130,18 +2130,6 @@ symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 1220101 command 15, rule 1220101, refused eventai.command:15:source-target-swap. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 12296 Sickly Gazelle: missing despawn or emote, presentation or state, quest credit; vmangos C++ AI `npc_sickly_critter`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2373 `npc_sickly_critter` (GetAI_npc_sickly_critter). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 12298 Sickly Deer: missing despawn or emote, presentation or state, quest credit; vmangos C++ AI `npc_sickly_critter`. Bucket 2: C++ script_name. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2373 `npc_sickly_critter` (GetAI_npc_sickly_critter). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 12347 Enraged Reef Crawler: missing movement or combat controls; Refused translation: `eventai.condition:187`. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"

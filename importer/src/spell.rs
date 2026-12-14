@@ -1877,7 +1877,7 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
             T_TARGET_ANY
         }
         E_SCRIPTED if s.id == 25003 && s.effect[i] == 41 && target_a == 47 => T_SELF,
-        E_SCRIPTED if s.id == 27662 && i == 0 && target_a == 25 => T_TARGET_ANY,
+        E_SCRIPTED if matches!(s.id, 19512 | 27662) && i == 0 && target_a == 25 => T_TARGET_ANY,
         E_KNOCK_BACK if s.id == 28337 && target_a == 25 => T_TARGET_ANY,
         E_DUEL | E_CAST_FRIEND_OR_FOE => T_TARGET_ANY,
         _ => target,
@@ -3131,6 +3131,14 @@ pub(crate) mod tests {
                 (E_SUMMON_CRITTER, T_SELF, P_ENTRY, entry)
             );
         }
+    }
+
+    #[test]
+    fn apply_salve_selects_the_hit_unit_even_when_it_is_neutral() {
+        let salve = temporary_enchantment_effect(
+            "UPDATE spell_template SET entry=19512, effect1=3, effectImplicitTargetA1=25, effect2=0",
+        );
+        assert_eq!((salve.kind, salve.target), (E_SCRIPTED, T_TARGET_ANY));
     }
 
     #[test]
