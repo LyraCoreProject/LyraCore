@@ -1163,20 +1163,15 @@ fn arm_route_clock(
     point_index: usize,
     flyer: &WorldEntity,
 ) {
-    let viewer_cell = ctx
-        .db
-        .game_aoi_viewer()
-        .guid()
-        .find(flyer.guid)
-        .map(|viewer| viewer.cell);
-    let Some(sight) = crate::aoi::flight_sight(ctx, flyer) else {
+    let viewer = ctx.db.game_aoi_viewer().guid().find(flyer.guid);
+    let Some(sight) = crate::aoi::flight_sight(ctx, flyer, viewer.as_ref()) else {
         return;
     };
     let due = started_micros.saturating_add(route.next_due_micros(
         elapsed_micros,
         point_index,
         flyer.cell,
-        viewer_cell,
+        viewer.map(|viewer| viewer.cell),
         &sight,
     ));
     let wait = due
@@ -2653,14 +2648,10 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_stormwind_flight_checks_rest_at_the_first_zone_tick_in_elwynn() {
-        use lyracore_shared::terrain::cell_index;
-        use taxi_geometry::{AREA_CELLS, NODES, POINTS};
-
-        let mut points = POINTS;
-        points[0].1 = NODES[0].1;
-        let route = flown(
+    fn stormwind_route() -> FlownRoute {
+        let mut points = taxi_geometry::POINTS;
+        points[0].1 = taxi_geometry::NODES[0].1;
+        flown(
             points
                 .into_iter()
                 .enumerate()
@@ -2671,7 +2662,35 @@ mod tests {
                     ..point(id, 6, index as u32, 0)
                 })
                 .collect(),
-        );
+        )
+    }
+
+    #[test]
+    fn the_sentinel_hill_observer_enters_sight_between_cell_and_zone_checks() {
+        let route = stormwind_route();
+        let [x, y, _] = taxi_geometry::NODES[1].1;
+        let elapsed = 70_000_000;
+        let pos = route.position(elapsed).unwrap();
+        let cell = cell_id_at(pos.x, pos.y);
+        let without_observer =
+            route.next_due_micros(elapsed, pos.point_index, cell, Some(cell), &[]);
+        assert!(without_observer > 70_200_000);
+        let radii = 2.0 * 0.306; // Both Characters use the male human display.
+        for flying_viewer in [false, true] {
+            let peer =
+                crate::aoi::FlightSight::new(x as f32, y as f32, radii, flying_viewer, false);
+            assert!(!peer.crosses(pos.x, pos.y));
+            let next = route.next_due_micros(elapsed, pos.point_index, cell, Some(cell), &[peer]);
+            assert_eq!(next, 70_200_000);
+        }
+    }
+
+    #[test]
+    fn the_stormwind_flight_checks_rest_at_the_first_zone_tick_in_elwynn() {
+        use lyracore_shared::terrain::cell_index;
+        use taxi_geometry::AREA_CELLS;
+
+        let route = stormwind_route();
         let zone = |elapsed| {
             let pos = route.position(elapsed).unwrap();
             let cell = (cell_index(pos.x).unwrap(), cell_index(pos.y).unwrap());
