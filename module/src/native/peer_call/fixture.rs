@@ -201,6 +201,7 @@ pub fn debug_queue_peer_call_before_channel(
             | CallKind::WhoQuery
             | CallKind::CharacterFacts
             | CallKind::Transfer
+            | CallKind::Preferences
             | CallKind::Battleground
             | CallKind::GameEvent
             | CallKind::Honor

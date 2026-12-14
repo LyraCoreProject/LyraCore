@@ -101,6 +101,7 @@ pub(super) fn abandon(ctx: &ReducerContext, connection_id: ConnectionId) {
         return;
     }
     handoffs.connection_id().delete(connection_id);
+    super::preferences::forget_logout(ctx, connection_id);
     super::realm_shard::cancel_selection(ctx, connection_id);
     if let Some(guid) = handoff.character_guid {
         super::realm_communication::drop_parked(ctx, guid, connection_id);

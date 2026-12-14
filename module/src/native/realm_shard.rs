@@ -16,6 +16,7 @@ use spacetimedb::{
 
 use super::directory::{self, game_character_directory, game_map_owner};
 use super::handoff::NativeHandoff;
+use super::preference_sync::{self, Snapshot};
 use super::{
     game_native_cipher, game_native_world_connection, NativeActive, NativeWorldConnection,
     NativeWorldState, Rollback,
@@ -82,6 +83,10 @@ pub(super) fn store_account(ctx: &ReducerContext, account: &[u8]) -> Result<Acco
 // from peers predating locale negotiation. Non-default locales carry a tagged envelope.
 const LOCALIZED_SESSION: &[u8] = b"LYRA-LOCALE\x01";
 pub(super) fn session_blob(ctx: &ReducerContext, session: &Session) -> Vec<u8> {
+    Snapshot::capture(ctx, session.account_id).wrap(&localized_session(ctx, session))
+}
+
+fn localized_session(ctx: &ReducerContext, session: &Session) -> Vec<u8> {
     let locale = crate::auth::account_locale(ctx, session.account_id);
     // The low bits remain the DBC locale. Windows sessions keep the existing envelope.
     let locale = locale | (u8::from(crate::auth::mac_client(ctx, session.account_id)) << 7);
@@ -106,11 +111,14 @@ pub(super) struct SessionParts<'a> {
     locale: u8,
     mac: bool,
     history: Option<(u64, u64)>,
+    preferences: Option<Snapshot>,
     pub bytes: &'a [u8],
 }
 
 pub(super) fn session_parts(session: &[u8]) -> SessionParts<'_> {
+    let (preferences, session) = Snapshot::split(session);
     let mut parts = SessionParts {
+        preferences,
         locale: 0,
         mac: false,
         history: None,
@@ -142,6 +150,9 @@ pub(super) fn store_session(ctx: &ReducerContext, session: &[u8]) -> Result<(), 
     use super::game_native_player;
     let parts = session_parts(session);
     let session: Session = super::peer_call::decode(parts.bytes)?;
+    if let Some(snapshot) = parts.preferences {
+        snapshot.install(ctx, session.account_id)?;
+    }
     crate::auth::set_account_locale(ctx, session.account_id, parts.locale, parts.mac);
     if let Some((played, since)) = parts.history {
         if ctx
@@ -175,7 +186,7 @@ pub struct SelectionRequest {
     pub selection_id: u64,
 }
 
-fn relay_selection(
+pub(super) fn relay_selection(
     ctx: &ReducerContext,
     connection_id: ConnectionId,
     world: spacetimedb::Identity,
@@ -458,7 +469,8 @@ pub(crate) fn account_changed(ctx: &ReducerContext, account_id: u64) {
             id: 0,
             database: remote::Identity(world),
             account: blob(&account),
-            session: session_blob(ctx, &session),
+            // Authentication changes must not overwrite in-flight World preferences.
+            session: localized_session(ctx, &session),
         };
         if let Err(oversized) = crate::peer::queue(ctx.db.game_account_update(), update) {
             spacetimedb::log::error!("Account {account_id} is not updated on {world}: {oversized}");
@@ -476,6 +488,10 @@ pub fn idc_selection_request(
     selection_id: u64,
 ) -> Result<(), String> {
     require_sender(ctx, realm_shard(ctx))?;
+    if opcode == lyracore_protocol::codec::CMSG_UPDATE_ACCOUNT_DATA_OPCODE {
+        let account: Account = super::peer_call::decode(&account)?;
+        return super::preferences::apply_late(ctx, account.id, &body);
+    }
     if opcode == CMSG_PLAYER_LOGIN_OPCODE {
         // The refused login is only a request to recheck the stored name.
         // Never install the older Account snapshot from that request.
@@ -690,15 +706,49 @@ pub(super) fn return_to_selection(
     let Some(realm) = realm_shard(ctx) else {
         return Ok(());
     };
+    ctx.db
+        .game_native_return_pending()
+        .insert(NativeReturnPending { connection_id });
+    if preference_sync::pending(ctx, connection_id) {
+        return Ok(());
+    }
+    queue_return(ctx, connection_id, server_seed, account_id, realm)
+}
+
+pub(super) fn resume_return(ctx: &ReducerContext, connection_id: ConnectionId, account_id: u64) {
+    let Some(connection) = at_selection(ctx, connection_id) else {
+        return;
+    };
+    if let Some(realm) = realm_shard(ctx) {
+        if queue_return(
+            ctx,
+            connection_id,
+            connection.server_seed,
+            account_id,
+            realm,
+        )
+        .is_ok()
+        {
+            return;
+        }
+    }
+    report_closed(ctx, connection_id, account_id);
+    super::disconnect(ctx, connection_id);
+}
+
+fn queue_return(
+    ctx: &ReducerContext,
+    connection_id: ConnectionId,
+    server_seed: u32,
+    account_id: u64,
+    realm: Identity,
+) -> Result<(), String> {
     let cipher = ctx
         .db
         .game_native_cipher()
         .connection_id()
         .find(connection_id)
         .ok_or("world proof is missing")?;
-    ctx.db
-        .game_native_return_pending()
-        .insert(NativeReturnPending { connection_id });
     crate::peer::queue(
         ctx.db.game_return_to_selection(),
         ReturnToSelection {
@@ -752,6 +802,9 @@ pub(super) fn closing(ctx: &ReducerContext, connection_id: ConnectionId) {
     else {
         return;
     };
+    if preference_sync::defer_close(ctx, connection_id) {
+        return;
+    }
     if let NativeWorldState::InWorld(NativeActive { account_id, .. }) = connection.state {
         report_closed(ctx, connection_id, account_id);
     }
@@ -840,6 +893,7 @@ pub fn idc_return_to_selection(
     {
         return Err("World Session belongs to another World Shard".into());
     }
+    super::preferences::remember_logout(ctx, connection_id, away.character_guid);
     super::chat::end_whispers(ctx, away.character_guid);
     super::battleground::route::away_ended(ctx, away.character_guid, away.world);
     crate::meeting_stone::remove_solo_seeker(ctx, away.character_guid);

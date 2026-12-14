@@ -979,6 +979,8 @@ Character keeps the row, so a rerun of the migration does not recreate the Chara
 
 `game_mail_migration` is private, keyed by `<label>/<source mail id>/<source item guid>`, and names
 the Mail it created. Deleting the Mail keeps the row.
+`game_preference_migration` records the source label, owner and section in a private key so a
+rerun leaves later edits and erasures intact.
 `game_contact_migration` is private and keyed by the owner's `<label>/<source guid>`. It marks a
 contact list as applied, so removed contacts stay removed after a rerun.
 `game_guild_migration` is private, keyed by `<label>/<source guild id>`, and names the Guild it
@@ -1004,14 +1006,16 @@ transaction, and login clears them.
 keeps across logins: the ammunition ranged attacks spend (`PLAYER_AMMO_ID`), the action bar toggles
 (byte 2 of `PLAYER_FIELD_BYTES`) and the reputation factions marked inactive. A Character with none
 has no row, and Transfer carries it. `game_account_tutorial` (`module/src/tutorial.rs`) holds the
-Account's eight tutorial words; each Shard keeps its own, so a split Realm shows a hint again on a
-Shard that never saw it dismissed.
+Account's eight tutorial words on the Realm Shard.
 
 `game_account_data` and `game_character_account_data` (`module/src/account_data.rs`) hold the
 account data a client saves with CMSG_UPDATE_ACCOUNT_DATA, as the uncompressed text of each section:
 the global settings, bindings and macros (types 0, 2 and 4) per Account, the others per Character.
-Transfer carries the Character's row. Each Shard keeps its own Account row, as with the tutorial
-words.
+Transfer carries the Character's row. On a split Realm the World Session inherits the Realm's
+global sections and tutorial words on entry and carries them through Transfer. Peer Call 69 writes
+changes back. `game_pending_preferences` tracks the last write per connection so logout waits
+for it. At selection, the Realm uses `game_native_recent_logout` to route late Character sections
+to their World until the next authenticated selection request.
 
 `game_chat_channel` is one Chat Channel, keyed by team and lowercase name, with the creator's
 spelling, owner, password and flags. `game_chat_channel_member` is one Channel Membership; its `id`

@@ -15,6 +15,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
+lyracore-protocol.workspace = true
 lyracore-shared.workspace = true
 mysql = { version = "26", default-features = false, features = ["minimal-rust", "rustls-tls-ring"] }
 serde = { version = "1", features = ["derive"] }
@@ -22,7 +23,6 @@ serde_json = "1"
 
 
 [dev-dependencies]
-lyracore-protocol.workspace = true
 wow_srp = "0.7"
 
 [lints]

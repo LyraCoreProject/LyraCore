@@ -172,8 +172,11 @@ pub(crate) fn backfill(ctx: &ReducerContext) -> u64 {
         .iter()
         .map(|character| (character.guid, character.account_id))
         .collect();
+    let standalone = crate::peer::role(ctx).is_none();
     for (guid, account_id) in characters {
-        accounts.insert(account_id);
+        if standalone {
+            accounts.insert(account_id);
+        }
         if ammo(ctx, guid) != 0 {
             continue;
         }
@@ -181,6 +184,15 @@ pub(crate) fn backfill(ctx: &ReducerContext) -> u64 {
             set_ammo(ctx, guid, entry);
             written += 1;
         }
+    }
+    if crate::peer::world_shard(ctx).is_some() {
+        use crate::native::directory::game_character_directory;
+        accounts.extend(
+            ctx.db
+                .game_character_directory()
+                .iter()
+                .map(|row| row.account_id),
+        );
     }
     for account_id in accounts {
         if !crate::tutorial::has_row(ctx, account_id) {

@@ -503,6 +503,14 @@ money.
 purse rows. An older destination refuses the new manifest, so update both Shards before moving
 active World Sessions.
 
+### Split Realm preferences
+
+Upgrade every World and the Realm together before reopening login and Transfer. The Session
+envelope now carries the Realm's global sections and tutorial words. Older receivers cannot
+read it. Back up any preexisting World-only preferences before upgrading. The first entry
+replaces the World's cached values with the Realm's values, including empty sections.
+There is no automatic merge of conflicting World copies.
+
 ### Account data migration
 
 `game_account_data` and `game_character_account_data` are new tables, so World Sessions stay
@@ -525,9 +533,10 @@ Character or open the Shard to gameplay. Without it every existing Character sto
 shooting, because a ranged attack spends only the chosen ammunition and no Character has one, and
 every Account sees each tutorial hint again. The repair makes each Character without a client state
 row choose the carried projectile it would have shot, a launcher-fitting one first, and marks every
-hint seen for each Account that owns a Character. A Shard keeps its own tutorial rows, so the repair
-marks the hints seen on each Shard separately. It runs once: the `client_state_backfill` stamp in
-`game_import_meta` stops a second run, which would choose again the ammunition a Character put away.
+hint seen for each Account that owns a Character. On a split Realm the Realm Shard uses its
+Character directory for tutorials and World Shards repair ammunition. The `client_state_backfill`
+stamp in `game_import_meta` stops a second run, which would choose again the ammunition a
+Character put away.
 Delete the stamp only to run the backfill again on purpose.
 
 Nothing else moves from before the publish. A Character keeps no marked-inactive faction or action

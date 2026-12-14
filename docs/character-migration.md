@@ -59,6 +59,9 @@ The reducers are Operator-only and refuse on a Shard with a Shard role.
 - `migrate_character(migration)` resolves the Account the same way, then writes one Character. Each
   call is one transaction. A refusal names the first bad value and leaves no Account, Character or
   record.
+- `migrate_tutorials` and `migrate_account_data` apply the tutorial words and each saved section
+  once after Character creation. The tool splits a section across two hex arguments to keep each
+  below the command line limit. A rerun leaves subsequent client edits and erasures intact.
 
 `game_character_migration` is private and keyed by `<source>/<source guid>`. The source label is 1
 to 64 ASCII letters, digits, hyphens or underscores. A second call with a recorded key returns
@@ -83,7 +86,7 @@ rerun never brings back a Character that its player deleted.
 | Spells | Kept. A spell that is a talent rank becomes a talent row at its highest rank instead; world entry relearns the rank spell. Spent points cannot exceed the level's points. |
 | Skills, action buttons | Kept. First login adds a missing combat skill at the level cap, as for any existing Character. Buttons are 0 to 119. |
 | Ammunition, action bar toggles | The chosen ammunition (`ammo_id`) and the extra action bars (`action_bars`) are kept. |
-| Tutorials | Not carried. A migrated Account shows every tutorial hint again. |
+| Tutorials and client settings | vmangos brings all eight tutorial words and the global settings, bindings and macros per Account, even without a Character. The other sections follow each migrated Character. Older plans and cmangos sources leave these preferences alone. |
 | Reputation | Earned standing is added to the Character's base standing, the faction's Faction.dbc slot for its race and class, and the at-war and inactive flags are kept. The faction must have a reputation index. A faction that is neither visible nor away from its base stays behind and starts from its Faction.dbc default flags. |
 | Quests | Rewarded quests and up to 20 quest log entries. A rewarded quest that cannot be repeated stays out of the log. Only a timed quest keeps its deadline. Kill and GameObject counters restart at zero, because the catalogue does not keep each objective's source slot; item objectives count the inventory as usual. |
 | Hunter pet | The active Hunter pet keeps its creature, name, rename right, level, XP, loyalty and happiness (capped at 1,000,000). Its care clock starts at migration. Only a Hunter may bring one, and the creature must be an imported beast. Only the active pet migrates, so stabled pets are reported and stay behind. It keeps the spells this Realm has, with their autocast state, and its saved bar; a bar that is not ten buttons in known states arrives as a new bar, and a button for a spell the pet does not know arrives empty. It keeps its react state and the cost and time of its last untraining. It keeps running spell cooldowns and saved Aura effects for imported spells. Positive Auras pause while away and negative ones age from the source save time. A caster that cannot be resolved arrives as unknown. An Aura keeps its cast Item link when that Item travels in the Hunter's inventory. Summoned pets such as Warlock demons do not migrate. |

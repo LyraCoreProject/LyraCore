@@ -354,8 +354,8 @@ fn finish(ctx: &ReducerContext, connection: NativeWorldConnection) -> Result<(),
             state: NativeWorldState::CharacterSelection { account_id },
             ..connection
         });
+    super::preferences::remember_logout(ctx, connection_id, character_guid);
     if crate::peer::realm_shard(ctx).is_none() {
-        super::preferences::remember_logout(ctx, connection_id, character_guid);
         for message in codec::logout_sequence() {
             super::send(ctx, connection_id, message, false)?;
         }

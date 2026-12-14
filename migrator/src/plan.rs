@@ -354,11 +354,27 @@ pub(crate) struct Finding {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PreferenceOwner {
+    Account(MigratedAccount),
+    Character(u64),
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct Preferences {
+    pub(crate) owner: PreferenceOwner,
+    pub(crate) tutorials: Option<[u32; 8]>,
+    pub(crate) sections: std::collections::BTreeMap<u8, Vec<u8>>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct Plan {
     pub(crate) format_version: u32,
     pub(crate) source: String,
     pub(crate) accounts: Vec<MigratedAccount>,
     pub(crate) characters: Vec<CharacterMigration>,
+    #[serde(default)]
+    pub(crate) preferences: Vec<Preferences>,
     #[serde(default)]
     pub(crate) honor_victims: std::collections::BTreeMap<u64, Vec<crate::read::MigratedVictim>>,
     pub(crate) letters: Vec<LetterMigration>,
@@ -454,10 +470,18 @@ pub(crate) fn build(
 ) -> Plan {
     let mut findings = Vec::new();
     let mut report = Findings(&mut findings);
+    let mut preferences = Vec::new();
     let mut migrated_accounts: HashMap<u64, MigratedAccount> = HashMap::new();
     for account in accounts {
         let subject = format!("Account {}", account.username);
         if let Some(migrated) = migrated_account(catalogue, account, &subject, &mut report) {
+            if account.tutorials.is_some() || !account.sections.is_empty() {
+                preferences.push(Preferences {
+                    owner: PreferenceOwner::Account(migrated.clone()),
+                    tutorials: account.tutorials,
+                    sections: account.sections.clone(),
+                });
+            }
             migrated_accounts.insert(account.id, migrated);
         }
     }
@@ -527,6 +551,13 @@ pub(crate) fn build(
     let mut letters = Vec::new();
     let mut restorations = Vec::new();
     for character in recipients {
+        if !character.sections.is_empty() {
+            preferences.push(Preferences {
+                owner: PreferenceOwner::Character(character.guid),
+                tutorials: None,
+                sections: character.sections.clone(),
+            });
+        }
         let victims: Vec<_> = character
             .victims
             .iter()
@@ -573,6 +604,7 @@ pub(crate) fn build(
         source: source.to_string(),
         accounts,
         characters: planned,
+        preferences,
         honor_victims,
         letters,
         restorations,
@@ -1450,6 +1482,8 @@ mod tests {
             verifier_hex: "0102".to_string(),
             gm_level: 0,
             ban: None,
+            tutorials: None,
+            sections: Default::default(),
         }
     }
 
@@ -1496,6 +1530,7 @@ mod tests {
             watched_faction: -1,
             ammo_id: 0,
             action_bars: 0,
+            sections: Default::default(),
             honor: Default::default(),
             victims: Vec::new(),
             taxi_mask: vec![0b110],
@@ -1538,6 +1573,27 @@ mod tests {
             &[character],
             &[],
         )
+    }
+
+    #[test]
+    fn account_preferences_survive_a_plan_round_trip_without_a_character() {
+        let mut source = account();
+        source.tutorials = Some([u32::MAX; 8]);
+        source.sections.insert(4, vec![0, 255]);
+        let plan = build("vmangos-main", &catalogue(), &[source], &[], &[]);
+        let mut json = serde_json::to_value(plan).unwrap();
+        let plan: Plan = serde_json::from_value(json.clone()).unwrap();
+        let [preferences] = &plan.preferences[..] else {
+            panic!("expected one Account")
+        };
+        assert_eq!(preferences.tutorials, Some([u32::MAX; 8]));
+        assert_eq!(preferences.sections[&4], [0, 255]);
+        assert!(
+            matches!(&preferences.owner,PreferenceOwner::Account(account) if account.username == "MIGRANT")
+        );
+        json.as_object_mut().unwrap().remove("preferences");
+        let old: Plan = serde_json::from_value(json).unwrap();
+        assert!(old.preferences.is_empty());
     }
 
     #[test]

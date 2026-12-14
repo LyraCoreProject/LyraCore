@@ -295,6 +295,94 @@ pub fn migrate_account(ctx: &ReducerContext, account: MigratedAccount) -> Result
     migrated_account(ctx, account).map(|_| ())
 }
 
+// Keep each section's receipt even when the player later erases the section.
+#[table(accessor = game_preference_migration)]
+pub struct PreferenceMigration {
+    #[primary_key]
+    pub source_key: String,
+}
+
+fn first_preference(ctx: &ReducerContext, source_key: String) -> bool {
+    let receipts = ctx.db.game_preference_migration();
+    if receipts.source_key().find(&source_key).is_some() {
+        return false;
+    }
+    receipts.insert(PreferenceMigration { source_key });
+    true
+}
+
+#[reducer]
+pub fn migrate_tutorials(
+    ctx: &ReducerContext,
+    source: String,
+    account: MigratedAccount,
+    flags: Vec<u32>,
+) -> Result<(), String> {
+    require_operator(ctx)?;
+    require_single_shard(ctx)?;
+    let flags = flags
+        .try_into()
+        .map_err(|_| "expected eight tutorial words")?;
+    let account = migrated_account(ctx, account)?;
+    if first_preference(
+        ctx,
+        format!("{}/tutorials", source_key(&source, account.id)?),
+    ) {
+        crate::tutorial::store(ctx, account.id, flags);
+    }
+    Ok(())
+}
+
+#[derive(SpacetimeType)]
+pub enum PreferenceOwner {
+    Account(MigratedAccount),
+    Character(u64),
+}
+
+#[reducer]
+pub fn migrate_account_data(
+    ctx: &ReducerContext,
+    source: String,
+    owner: PreferenceOwner,
+    data_type: u8,
+    first: Vec<u8>,
+    second: Vec<u8>,
+) -> Result<(), String> {
+    use lyracore_protocol::codec;
+    require_operator(ctx)?;
+    require_single_shard(ctx)?;
+    let mut data = first;
+    data.extend(second);
+    if data_type >= codec::ACCOUNT_DATA_TYPES
+        || codec::is_account_wide(data_type) != matches!(&owner, PreferenceOwner::Account(_))
+        || data.is_empty()
+        || data.len() > u16::MAX as usize
+    {
+        return Err("invalid account data section".into());
+    }
+    match owner {
+        PreferenceOwner::Account(account) => {
+            let account = migrated_account(ctx, account)?;
+            if first_preference(
+                ctx,
+                format!("{}/account/{data_type}", source_key(&source, account.id)?),
+            ) {
+                crate::account_data::save_global(ctx, account.id, data_type, data);
+            }
+        }
+        PreferenceOwner::Character(guid) => {
+            if first_preference(
+                ctx,
+                format!("{}/character/{data_type}", source_key(&source, guid)?),
+            ) {
+                let character = migrated_character(ctx, &source, guid)?;
+                crate::account_data::save(ctx, character.guid, data_type, data);
+            }
+        }
+    }
+    Ok(())
+}
+
 #[reducer]
 pub fn migrate_character(
     ctx: &ReducerContext,
