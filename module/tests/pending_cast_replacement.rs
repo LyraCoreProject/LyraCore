@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use lyracore_package_delta::fixture_ids::{PROFESSION_TRAINER_ENTRY, TEST_WOLF_ENTRY};
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::guid;
-use lyracore_shared::spell::taxonomy::{A_FLAG, T_SELF};
+use lyracore_shared::spell::taxonomy::{A_FLAG, E_SANCTUARY, T_SELF};
 use support::Standalone;
 
 const PLAYER_GUID: u64 = 1;
@@ -136,6 +136,55 @@ fn permanent_feign_death_interrupts_a_hostile_cast_at_the_creature() {
     assert!(
         casts_for(&pending_casts(&standalone), PLAYER_GUID).is_empty(),
         "the Character's Mana Burn at the feigning wolf is interrupted"
+    );
+}
+
+const SANCTUARY: u32 = 14093;
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_sanctuary_stops_the_hostile_cast_at_its_target() {
+    let mut standalone = Standalone::start("sanctuary-interrupt");
+    standalone.publish_module();
+    standalone.assert_call("debug_spawn_player_entity", &["1"]);
+    standalone
+        .assert_sql("UPDATE game_spell SET cast_time_ms = 60000, gcd_ms = 0 WHERE spell_id = 8129");
+    // Vanished (14093) as the spell import shapes it: one self sanctuary effect.
+    standalone.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &SANCTUARY),
+            ("name", &"Vanished"),
+            ("gcd_ms", &0),
+        ],
+    );
+    standalone.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(SANCTUARY, 0)),
+            ("spell_id", &SANCTUARY),
+            ("kind", &E_SANCTUARY),
+            ("target", &T_SELF),
+        ],
+    );
+
+    cast_at(&standalone, TEST_WOLF_GUID, PLAYER_GUID, [0.0, 0.0, 0.0]);
+    only_cast_for(&pending_casts(&standalone), TEST_WOLF_GUID);
+
+    standalone.assert_call(
+        "debug_cast_spell_at",
+        &[
+            &PLAYER_GUID.to_string(),
+            &SANCTUARY.to_string(),
+            &PLAYER_GUID.to_string(),
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    assert!(
+        casts_for(&pending_casts(&standalone), TEST_WOLF_GUID).is_empty(),
+        "vmangos EffectSanctuary interrupts the wolf's Mana Burn at the Character"
     );
 }
 
