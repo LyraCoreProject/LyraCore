@@ -127,6 +127,11 @@ impl DeliveredSpell {
         }
     }
 
+    // PaladinHammerOfWrathScript changes the crit source only. Keep the ranged hit table.
+    fn uses_melee_crit(self) -> bool {
+        crate::spell::bonuses::hammer_of_wrath(self.spell_id)
+    }
+
     /// The spell as the attacker delivers it.
     fn cast_by(self, attacker: &WorldEntity) -> Self {
         Self {
@@ -437,7 +442,11 @@ pub(crate) fn attack_table_for(
         }
         AttackType::Ranged => (
             crate::skill::effective_ranged_weapon_skill(ctx, attacker),
-            effective_ranged_crit_bp(ctx, attacker),
+            if spell.is_some_and(DeliveredSpell::uses_melee_crit) {
+                effective_crit_bp(ctx, attacker)
+            } else {
+                effective_ranged_crit_bp(ctx, attacker)
+            },
         ),
     };
     let school_mask = match (spell, attack_type) {
@@ -888,6 +897,14 @@ mod tests {
         let table = attack_table(&cast);
         assert_eq!([table.miss, table.dodge, table.parry], [800, 0, 0]);
         assert_eq!(table.partial_block, 0);
+    }
+
+    #[test]
+    fn hammer_ranks_take_melee_crit_on_the_ranged_table() {
+        for id in [24239, 24274, 24275] {
+            assert!(DeliveredSpell::cast(&Spell::blank(id, "Hammer")).uses_melee_crit());
+        }
+        assert!(!DeliveredSpell::cast(&Spell::blank(75, "Auto Shot")).uses_melee_crit());
     }
 
     #[test]

@@ -147,10 +147,16 @@ pub(crate) fn effective_max_health(
 ) -> u32 {
     let health = crate::spell::rederive_pool(base, unit.stamina, stamina, hp_from_stamina);
     let gear = crate::items::equipped_stat_bonus(ctx, unit.guid, crate::items::EquipStat::Health);
-    let endurance = crate::spell::auras_on(ctx, unit.guid)
-        .find(|a| is_endurance(a.spell_id, a.eff_kind))
-        .map_or(0, |a| a.amount);
-    total_health(health, gear, endurance)
+    let mut flat = gear;
+    let mut endurance = 0;
+    for aura in crate::spell::auras_on(ctx, unit.guid) {
+        if is_endurance(aura.spell_id, aura.eff_kind) {
+            endurance = aura.amount;
+        } else if crate::spell::temporary_health(aura.spell_id, aura.eff_kind) {
+            flat = flat.saturating_add(aura.amount);
+        }
+    }
+    total_health(health, flat, endurance)
 }
 
 // Player::UpdateMaxHealth applies TOTAL_PCT after stamina and flat bonuses.

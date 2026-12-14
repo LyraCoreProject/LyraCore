@@ -46,9 +46,48 @@ fn deep_wounds_scales_the_average_before_dividing_into_four_ticks() {
 
 #[test]
 fn swing_time_uses_the_interval_at_the_last_swing_and_handles_clock_wrap() {
+    let remaining = |now, last_ms, interval_ms, current| {
+        empty_clock().wait_ms(
+            Hand::Main,
+            HandStamp {
+                last_ms,
+                interval_ms,
+            },
+            || current,
+            now,
+        )
+    };
     assert_eq!(remaining(1500, 1000, 2000, 3000), 1500);
     assert_eq!(remaining(1500, 1000, 0, 3000), 2500);
     assert_eq!(remaining(1500, 0, 2000, 3000), 0);
     assert_eq!(remaining(3000, 1000, 2000, 3000), 0);
     assert_eq!(remaining(10, u32::MAX - 9, 100, 0), 80);
+}
+
+fn empty_clock() -> SwingClock {
+    SwingClock {
+        character_guid: 1,
+        main_hand_ms: 0,
+        off_hand_ms: 0,
+        ranged_ms: 0,
+        main_hand_interval_ms: 0,
+        off_hand_interval_ms: 0,
+        ranged_interval_ms: 0,
+    }
+}
+
+#[test]
+fn deep_wounds_compares_carried_hands_even_without_an_active_victim() {
+    let unit = WorldEntity::blank(1, 0, 0, [0.0; 4]);
+    let mut clock = empty_clock();
+    clock.main_hand_ms = 1000;
+    clock.main_hand_interval_ms = 2000;
+    let idle = HandStamp::default();
+    assert!(wound_uses_offhand(&clock, 1500, idle, idle, &unit));
+    let newer = HandStamp {
+        last_ms: 1200,
+        interval_ms: 2000,
+    };
+    assert!(!wound_uses_offhand(&clock, 1500, idle, newer, &unit));
+    assert!(!wound_uses_offhand(&clock, 3000, idle, idle, &unit));
 }
