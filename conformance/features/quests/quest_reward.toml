@@ -15,6 +15,7 @@ scenarios = [
   "quest_tammra_sapling",
   "quest_zamek",
 ]
+known_gaps = []
 prerequisites = ["Quest templates, objectives, giver relations and reward item templates are imported."]
 
 [vmangos]
@@ -24,6 +25,11 @@ symbol = "WorldSession::HandleQuestgiverChooseRewardOpcode"
 
 [real_client]
 status = "unverified"
+
+[[tests]]
+path = "module/src/gameobject/lifecycle/dusty_rug.rs"
+function = "farmers_stop_on_their_side_of_the_keg_and_smoke_appears_one_yard_above"
+rung = "unit"
 
 [[tests]]
 path = "module/tests/conformance/quest_reward_spell.rs"
@@ -246,9 +252,3 @@ rung = "durable_module"
 path = "module/tests/conformance/quest_reward_spell.rs"
 function = "login_requires_the_first_rank_and_only_upgrades_a_known_specialization"
 rung = "durable_module"
-
-[[known_gaps]]
-description = "Turning in the Dusty Rug quest does not bring nearby captured farmers to the tainted keg, create smoke and kill the gathered farmers."
-path = "module/src/quest.rs"
-symbol = "start_giver_script"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/hillsbrad_foothills/hillsbrad_foothills.cpp:61-162 go_dusty_rug. LyraCore daa2fe6e9 RewardAftermath runs a generic hook and skips giver scripts for objects. No sequence links 1728, 1729, 1730 and 2284."

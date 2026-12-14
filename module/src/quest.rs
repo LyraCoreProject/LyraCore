@@ -2203,6 +2203,10 @@ impl RewardAftermath {
                 crate::creatures::silithus::calling(ctx, self.giver_guid);
                 true
             }
+            GiverKind::GameObject(1728) if self.tmpl.entry == 524 => {
+                crate::gameobject::lifecycle::dusty_rug::start(ctx, self.giver_guid);
+                true
+            }
             GiverKind::GameObject(1767) if self.tmpl.entry == 553 => {
                 named::grave(ctx, self.giver_guid);
                 true

@@ -1,5 +1,6 @@
 //! Named GameObject AI runs independently of activation, summon and respawn deadlines.
 use super::*;
+pub(crate) mod dusty_rug;
 mod fireworks;
 mod positions;
 mod rifts;
@@ -36,6 +37,10 @@ pub enum ObjectAction {
     Finale(dreadsteed::Finale),
     Darrowshire(darrowshire::Battle),
     Pawn(pawn::PawnScene),
+    GatherFarmers,
+    KneelFarmer(Vec<u64>),
+    KegSmoke(Vec<u64>),
+    RugCooldown,
 }
 
 #[table(accessor = game_gameobject_ai_timer, index(accessor = by_due, btree(columns = [due_micros])))]
@@ -434,6 +439,10 @@ pub(crate) fn advance(ctx: &ReducerContext, now: u64) -> usize {
                     action == ObjectAction::Firecracker,
                 );
             }
+            ObjectAction::GatherFarmers => dusty_rug::gather(ctx, &object),
+            ObjectAction::KneelFarmer(group) => dusty_rug::kneel(ctx, &object, group),
+            ObjectAction::KegSmoke(group) => dusty_rug::finish(ctx, &object, group),
+            ObjectAction::RugCooldown => {}
             ObjectAction::Foulweald(_) => {
                 schedule(ctx, guid, ObjectAction::FoulwealdWait, 10_000_001);
             }
