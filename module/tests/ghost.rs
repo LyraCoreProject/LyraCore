@@ -15,6 +15,30 @@ fn fixture(name: &str, race: u8) -> Standalone {
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    shard.insert_row(
+        "game_map",
+        &[("id", &0), ("map_type", &0), ("name", &"Eastern Kingdoms")],
+    );
+    // The seed has only a warrior start. The resurrecting priest also starts in Northshire.
+    use lyracore_shared::constants::start_human_warrior as start;
+    shard.insert_row(
+        "game_start_position",
+        &[
+            (
+                "race_class",
+                &lyracore_package_delta::packed_race_class_id(start::RACE, 5),
+            ),
+            ("race", &start::RACE),
+            ("class", &5),
+            ("map_id", &start::MAP_ID),
+            ("zone_id", &start::ZONE_ID),
+            ("x", &start::X),
+            ("y", &start::Y),
+            ("z", &start::Z),
+            ("orientation", &start::ORIENTATION),
+            ("display_id", &49),
+        ],
+    );
     shard.assert_sql(&format!(
         "UPDATE game_character SET race = {race} WHERE guid = 1"
     ));
@@ -1306,6 +1330,8 @@ fn a_ghost_chooses_a_spirit_healer_in_reach_and_pays_its_penalties() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn falling_below_the_void_threshold_halves_current_health_and_returns_to_the_graveyard() {
     let shard = fixture("movement-void", 1);
+    // The seeded account is a GM and exempt from void damage.
+    shard.assert_sql("UPDATE game_account SET gm_level = 0 WHERE username = 'TEST'");
     shard.insert_row(
         "game_graveyard",
         &[
