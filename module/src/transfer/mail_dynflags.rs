@@ -79,7 +79,7 @@ pub(super) fn import(ctx: &ReducerContext, payload: &mut Vec<TableRows>) -> Resu
         .collect();
     let mut dynflags: BTreeMap<u64, _> = decode_rows::<MailDynFlags>(&flags, &mut outcome)
         .into_iter()
-        .map(|row| (row.mail_id, row.dynflags))
+        .map(|row| (row.mail_id, row.dynflags.with_crafter(row.crafter_guid)))
         .collect();
     let mut deadlines: BTreeMap<_, _> = decode_rows::<MailReadDeadline>(&limits, &mut outcome)
         .into_iter()

@@ -23,7 +23,7 @@ use crate::{
         AuctionOperationReceipt,
     },
     game_item_instance,
-    items::dynflags::DynFlags,
+    items::dynflags::{DynFlags, StoredFlags},
     mail_text::game_item_text,
     peer::{realm_shard, require_sender},
     remote_bindings::peer as remote,
@@ -49,6 +49,12 @@ pub enum Request {
 
 impl Request {
     fn list(listing: ListingRequest, dynflags: Option<DynFlags>, creator_guid: u64) -> Self {
+        let creator_guid = if listing.text.is_none() {
+            dynflags.map_or(creator_guid, |f| f.crafter_guid)
+        } else {
+            creator_guid
+        };
+        let dynflags = dynflags.map(DynFlags::stored);
         if creator_guid != 0 {
             return Self::ListSigned(SignedListing {
                 listing,
@@ -74,8 +80,20 @@ impl Request {
     fn into_listing(self) -> Option<(ListingRequest, Option<DynFlags>)> {
         match self {
             Self::List(listing) => Some((listing, None)),
-            Self::ListFlagged(flagged) => Some((flagged.listing, Some(flagged.dynflags))),
-            Self::ListSigned(signed) => Some((signed.listing, signed.dynflags)),
+            Self::ListFlagged(flagged) => {
+                Some((flagged.listing, Some(flagged.dynflags.with_crafter(0))))
+            }
+            Self::ListSigned(signed) => {
+                let crafter = if signed.listing.text.is_none() {
+                    signed.creator_guid
+                } else {
+                    0
+                };
+                Some((
+                    signed.listing,
+                    signed.dynflags.map(|f| f.with_crafter(crafter)),
+                ))
+            }
             Self::Query(_)
             | Self::UsableQuery(_)
             | Self::RepeatListing(_)
@@ -821,12 +839,14 @@ fn list(
     operation: u64,
     guid: u64,
     ListingRequest { mut receipt, text }: ListingRequest,
-    dynflags: Option<DynFlags>,
+    dynflags: Option<StoredFlags>,
     creator_guid: u64,
 ) -> Result<Answer, String> {
     if receipt.actor_guid != guid || receipt.operation_id != operation {
         return Err("Listing owner changed".into());
     }
+    let crafter = if text.is_none() { creator_guid } else { 0 };
+    let dynflags = dynflags.map(|f| f.with_crafter(crafter));
     receipt.item_text_id = import_text(ctx, receipt.item_text_id, text, creator_guid)?;
     Ok(Answer::Listed(auctions::realm::accept_listing(
         ctx, receipt, dynflags,
@@ -1281,13 +1301,13 @@ pub struct ListingRequest {
 #[derive(SpacetimeType)]
 pub struct FlaggedListing {
     listing: ListingRequest,
-    dynflags: DynFlags,
+    dynflags: StoredFlags,
 }
 
 #[derive(SpacetimeType)]
 pub struct SignedListing {
     listing: ListingRequest,
-    dynflags: Option<DynFlags>,
+    dynflags: Option<StoredFlags>,
     creator_guid: u64,
 }
 

@@ -11,6 +11,8 @@ use crate::{BuybackEntry, HunterPet, ItemInstance};
 
 const FORMATS: &[(&str, &str)] = &[
     ("game_item_instance", "game_item_instance@bank-position-1"),
+    ("game_item_dynflags", "game_item_dynflags@crafter-1"),
+    ("game_mail_dynflags", "game_mail_dynflags@crafter-1"),
     (
         "game_character_buyback",
         "game_character_buyback@random-property-1",
@@ -71,6 +73,12 @@ pub(super) fn prepare(payload: &[TableRows]) -> Result<Vec<TableRows>, String> {
                 "game_item_instance" => upgrade::<LegacyItemInstance, ItemInstance>(&entry.rows),
                 "game_character_buyback" => {
                     upgrade::<LegacyBuybackEntry, BuybackEntry>(&entry.rows)
+                }
+                "game_item_dynflags" => {
+                    upgrade::<LegacyItemFlags, crate::items::dynflags::ItemDynFlags>(&entry.rows)
+                }
+                "game_mail_dynflags" => {
+                    upgrade::<LegacyMailFlags, crate::mail::MailDynFlags>(&entry.rows)
                 }
                 "game_mail" => upgrade::<LegacyMail, Mail>(&entry.rows),
                 "game_mail_escrow" => upgrade::<RewardHeaderMailEscrow, MailEscrow>(&entry.rows),
@@ -527,3 +535,67 @@ impl From<PresenceHunterPet> for HunterPet {
 #[cfg(test)]
 #[path = "legacy_item_rows_tests.rs"]
 mod tests;
+
+#[derive(SpacetimeType)]
+struct LegacyItemFlags {
+    item_guid: u64,
+    owner_guid: u64,
+    unlocked: bool,
+    wrapped_entry: u32,
+    wrapped_unlocked: bool,
+    gift_creator_guid: u64,
+}
+
+impl From<LegacyItemFlags> for crate::items::dynflags::ItemDynFlags {
+    fn from(row: LegacyItemFlags) -> Self {
+        Self {
+            item_guid: row.item_guid,
+            owner_guid: row.owner_guid,
+            unlocked: row.unlocked,
+            wrapped_entry: row.wrapped_entry,
+            wrapped_unlocked: row.wrapped_unlocked,
+            gift_creator_guid: row.gift_creator_guid,
+            crafter_guid: 0,
+        }
+    }
+}
+
+#[derive(SpacetimeType)]
+struct LegacyMailFlags {
+    mail_id: u64,
+    dynflags: crate::items::dynflags::StoredFlags,
+}
+
+impl From<LegacyMailFlags> for crate::mail::MailDynFlags {
+    fn from(row: LegacyMailFlags) -> Self {
+        Self {
+            mail_id: row.mail_id,
+            dynflags: row.dynflags,
+            crafter_guid: 0,
+        }
+    }
+}
+
+#[test]
+fn unsigned_escrow_gifts_keep_the_wrapper_without_implying_a_crafter() {
+    use spacetimedb::sats::bsatn;
+    let rows = bsatn::to_vec(&vec![LegacyItemFlags {
+        item_guid: 5,
+        owner_guid: 6,
+        unlocked: false,
+        wrapped_entry: 7,
+        wrapped_unlocked: true,
+        gift_creator_guid: 8,
+    }])
+    .unwrap();
+    let mut payload = prepare(&[TableRows {
+        table: "game_item_dynflags".into(),
+        rows,
+    }])
+    .unwrap();
+    let flags: Vec<crate::items::dynflags::ItemDynFlags> =
+        bsatn::from_slice(&payload[0].rows).unwrap();
+    assert_eq!((flags[0].gift_creator_guid, flags[0].crafter_guid), (8, 0));
+    mark_current(&mut payload);
+    assert_eq!(prepare(&payload).unwrap()[0].rows, payload[0].rows);
+}

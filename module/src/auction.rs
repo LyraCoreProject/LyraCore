@@ -63,7 +63,9 @@ pub struct Auction {
 pub struct AuctionDynFlags {
     #[primary_key]
     pub listing_operation_id: u64,
-    pub dynflags: DynFlags,
+    pub dynflags: crate::items::dynflags::StoredFlags,
+    #[default(0)]
+    pub crafter_guid: u64,
 }
 crate::outside_table_catalog!(game_auction_dynflags);
 
@@ -72,7 +74,7 @@ fn listed_dynflags(ctx: &ReducerContext, listing_operation_id: u64) -> Option<Dy
         .game_auction_dynflags()
         .listing_operation_id()
         .find(listing_operation_id)
-        .map(|row| row.dynflags)
+        .map(|row| row.dynflags.with_crafter(row.crafter_guid))
 }
 
 fn close_listing(ctx: &ReducerContext, auction_id: u32, listing_operation_id: u64) {
@@ -1177,7 +1179,8 @@ fn insert_active_auction(ctx: &ReducerContext, listing: &PreparedListing) -> u32
     if let Some(dynflags) = listing.snapshot.dynflags {
         ctx.db.game_auction_dynflags().insert(AuctionDynFlags {
             listing_operation_id: listing.request.operation_id,
-            dynflags,
+            dynflags: dynflags.stored(),
+            crafter_guid: dynflags.crafter_guid,
         });
     }
     auction.id

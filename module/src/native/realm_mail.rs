@@ -6,7 +6,7 @@ use spacetimedb::{
 use super::directory::{self, game_character_directory, game_character_profile};
 use super::peer_call::{self, Answer, Outcome};
 use crate::{
-    items::dynflags::DynFlags,
+    items::dynflags::{DynFlags, StoredFlags},
     mail::{self, Mail},
     mail_text::{self, game_item_text},
     peer::{is_peer, realm_shard, require_sender, world_shard, OversizedMessage},
@@ -23,14 +23,14 @@ pub struct MailParcel {
 #[derive(SpacetimeType)]
 pub struct FlaggedParcel {
     pub parcel: MailParcel,
-    pub dynflags: DynFlags,
+    pub dynflags: StoredFlags,
 }
 
 #[derive(SpacetimeType)]
 pub struct IdentifiedParcel {
     pub parcel: MailParcel,
     pub item_guid: u64,
-    pub dynflags: Option<DynFlags>,
+    pub dynflags: Option<StoredFlags>,
 }
 
 #[derive(SpacetimeType)]
@@ -58,6 +58,12 @@ impl Message {
         dynflags: Option<DynFlags>,
         creator_guid: u64,
     ) -> Self {
+        let creator_guid = if parcel.text.is_none() {
+            dynflags.map_or(creator_guid, |f| f.crafter_guid)
+        } else {
+            creator_guid
+        };
+        let dynflags = dynflags.map(DynFlags::stored);
         if item_guid != 0 || creator_guid != 0 {
             let item = IdentifiedParcel {
                 parcel,
@@ -97,10 +103,27 @@ impl Message {
     fn into_parts(self) -> (MailParcel, u64, Option<DynFlags>, u64) {
         match self {
             Self::Parcel(parcel) => (parcel, 0, None, 0),
-            Self::FlaggedParcel(flagged) => (flagged.parcel, 0, Some(flagged.dynflags), 0),
-            Self::IdentifiedParcel(item) => (item.parcel, item.item_guid, item.dynflags, 0),
+            Self::FlaggedParcel(flagged) => {
+                (flagged.parcel, 0, Some(flagged.dynflags.with_crafter(0)), 0)
+            }
+            Self::IdentifiedParcel(item) => (
+                item.parcel,
+                item.item_guid,
+                item.dynflags.map(|f| f.with_crafter(0)),
+                0,
+            ),
             Self::SignedParcel(SignedParcel { item, creator_guid }) => {
-                (item.parcel, item.item_guid, item.dynflags, creator_guid)
+                let crafter = if item.parcel.text.is_none() {
+                    creator_guid
+                } else {
+                    0
+                };
+                (
+                    item.parcel,
+                    item.item_guid,
+                    item.dynflags.map(|f| f.with_crafter(crafter)),
+                    creator_guid,
+                )
             }
         }
     }
@@ -166,7 +189,7 @@ fn decode(bytes: &[u8]) -> Result<Message, String> {
     if rest.is_empty() {
         return Ok(Message::Parcel(parcel));
     }
-    if let Ok(flags) = peer_call::decode::<DynFlags>(rest) {
+    if let Ok(flags) = peer_call::decode::<StoredFlags>(rest) {
         return Ok(Message::FlaggedParcel(FlaggedParcel {
             parcel,
             dynflags: flags,
@@ -482,6 +505,17 @@ mod tests {
             },
             text: None,
         };
+
+        let crafted = DynFlags {
+            crafter_guid: 84,
+            ..dynflags
+        };
+        let mut product = parcel();
+        product.text = None;
+        product.mail.item_text_id = 0;
+        let sent = Message::new(product, 22, Some(crafted), 0);
+        let restored = decode(&encode(&sent)).unwrap().into_parts();
+        assert_eq!((restored.1, restored.2), (22, Some(crafted)));
 
         let waited = decode(&encode(&Message::new(parcel(), 0, Some(dynflags), 0))).unwrap();
         assert_eq!(waited.into_parts().2, Some(dynflags));
