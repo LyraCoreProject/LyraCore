@@ -490,6 +490,25 @@ fn whole(id: u32, conditions: &crate::conditions::Conditions) -> Option<String> 
         .then(|| format!("condition.{id}"))
 }
 
+// SpellModMgr creates missing spell_mod entries within the template store's bounds.
+// Effect overrides alone cannot create spells. Keep this projection in sync with
+// SpellMods::custom_templates without loading all the effect fields for EventAI.
+fn eventai_spells(
+    source: &(impl TableRows + ?Sized),
+    templates: impl Iterator<Item = u32>,
+) -> Result<BTreeSet<u32>> {
+    let mut spells: BTreeSet<_> = templates.collect();
+    if let Some(&highest) = spells.last() {
+        for row in source.columns("spell_mod", &["Id"])?.iter() {
+            let id = row.number::<u32>("Id")?;
+            if id <= highest {
+                spells.insert(id);
+            }
+        }
+    }
+    Ok(spells)
+}
+
 impl Source {
     pub(crate) fn read(source: &(impl TableRows + ?Sized)) -> Result<Self> {
         let mut events = Vec::new();
@@ -554,7 +573,7 @@ impl Source {
                 ))
             })
             .collect::<Result<std::collections::HashMap<_, _>>>()?;
-        let spells = ranges.keys().copied().collect::<BTreeSet<_>>();
+        let spells = eventai_spells(source, ranges.keys().copied())?;
         let mut guardian_entries = BTreeMap::new();
         if spells.contains(&5200) {
             for row in source
@@ -3296,6 +3315,53 @@ mod tests {
                 "flags {flags}"
             );
         }
+    }
+
+    #[test]
+    fn direct_casts_accept_custom_spells_within_the_template_store() {
+        let database = crate::vmangos_spell::fixture();
+        database
+            .fixture_connection()
+            .execute_batch(
+                "INSERT INTO spell_mod (Id) VALUES (33007),(33020),(33021),(33029),(33393);
+                 INSERT INTO spell_effect_mod (Id,EffectIndex) VALUES (33030,0);",
+            )
+            .unwrap();
+        let mut source = source();
+        source.spells = eventai_spells(&database, [42, 33392].into_iter()).unwrap();
+        assert_eq!(
+            source.spells,
+            BTreeSet::from([42, 33007, 33020, 33021, 33029, 33392])
+        );
+        for (spell, flags, force) in [(33007, 7, 1), (33020, 7, 1), (33021, 7, 1), (33029, 3, 0)] {
+            let mut cast = step(15, [spell, flags, 0, 0]);
+            cast.flags = 4;
+            assert_eq!(
+                source
+                    .compile_command(&cast, &mut Compiled::default(), &HashSet::new())
+                    .unwrap(),
+                format!("cast:{spell}:self:1:triggered:actor:selected:0:0:0:0:0:{force}")
+            );
+        }
+    }
+
+    #[test]
+    fn direct_faction_changes_restore_on_combat_stop() {
+        let mut source = source();
+        source.factions.extend([97, 754]);
+        let compile = |longs| {
+            source.compile_command(&step(22, longs), &mut Compiled::default(), &HashSet::new())
+        };
+        for faction in [97, 754] {
+            for flags in [2, 3] {
+                assert_eq!(
+                    compile([faction, flags, 0, 0]).unwrap(),
+                    format!("faction-until-combat-stop:{faction}")
+                );
+            }
+        }
+        assert!(compile([98, 2, 0, 0]).is_err());
+        assert!(compile([97, 2, 1, 0]).is_err());
     }
 
     #[test]
