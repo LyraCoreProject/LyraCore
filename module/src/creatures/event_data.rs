@@ -84,6 +84,10 @@ pub(crate) fn wear_at_spawn(
     };
     let worn = creature_data_worn(ctx, source_guid(&spawn));
     if let Some(template) = worn_template(ctx, &worn, entity.entry) {
+        let mount = spawn.rest_mount(&template);
+        if mount != entity.mount_display_id {
+            super::rest::remember_event_mount(ctx, entity.guid, mount);
+        }
         super::presentation::take_template(ctx, entity, &template);
         entity.leave_rest();
         entity.take_rest(&spawn, &template, |spell_id| {
