@@ -1512,3 +1512,59 @@ fn sentry_point_guards_salute_three_seconds_into_the_visit() {
     assert_eq!(salutes.len(), 1);
     assert_eq!(salutes[0]["sender_guid"], guard.to_string());
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_instance_chest_checks_loot_against_its_original_spawn() {
+    use lyracore_package_delta::packed_gameobject_spawn_guid;
+    let shard = realm("condition-chest-copy");
+    let copy = packed_gameobject_spawn_guid(931_080);
+    let source = packed_gameobject_spawn_guid(931_081);
+    shard.assert_call(
+        "debug_spawn_gameobject",
+        &[
+            "931080", "3", "0", "0", "36", "100", "100", "100", "931082", "0", "0", "0",
+        ],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject SET instance_id = 7 WHERE guid = {copy}"
+    ));
+    shard.assert_sql(
+        "UPDATE game_world_entity SET map_id = 36, instance_id = 7, x = 100, y = 100, z = 100 WHERE guid = 1",
+    );
+    shard.insert_row(
+        "game_gameobject_copy",
+        &[
+            ("guid", &copy),
+            ("source_guid", &source),
+            ("instance_id", &7u64),
+        ],
+    );
+    for (id, item, spawn) in [
+        (931_083u32, FIXTURE_JERKY, 931_081),
+        (931_084, FIXTURE_BLADE, 931_080),
+    ] {
+        insert_condition(&shard, id, ConditionKind::SpawnGuid, [spawn, 0]);
+        shard.insert_row(
+            "game_gameobject_loot",
+            &[
+                ("id", &u64::from(id)),
+                ("loot_id", &931_082u32),
+                ("item_entry", &item),
+                ("chance_bp", &10_000u32),
+                ("count", &1u32),
+                ("condition_id", &id),
+            ],
+        );
+    }
+    shard.assert_call("debug_use_gameobject", &["1", &copy.to_string()]);
+    let take = |item| {
+        let slot = shard.query_rows(&format!(
+            "SELECT slot FROM game_corpse_loot WHERE corpse_guid = {copy} AND item_entry = {item}"
+        ))[0]["slot"]
+            .clone();
+        outcome(&shard, "debug_take_loot", &["1", &copy.to_string(), &slot])
+    };
+    take(FIXTURE_BLADE).expect_err("the copy guid is not a spawn");
+    take(FIXTURE_JERKY).expect("the source spawn matches");
+}

@@ -17,6 +17,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conditions.rs", function = "an_instance_chest_checks_loot_against_its_original_spawn", rung = "durable_module" },
     { path = "importer/src/world_import_items_tests.rs", function = "vmangos_items_select_versions_join_vendor_templates_and_exclude_forbidden_offers", rung = "unit" },
     { path = "module/tests/conformance/loot_refusals.rs", function = "round_robin_release_reveals_the_other_needers_saved_quest_slot", rung = "durable_module" },
     { path = "module/tests/conformance/item_loot.rs", function = "a_later_chest_opener_keeps_the_original_offset_and_a_personal_quest_claim", rung = "durable_module" },
@@ -68,12 +69,6 @@ description = "The Module settles ordinary conditional drops at fill when the co
 path = "module/src/loot/conditions.rs"
 symbol = "LootConditions::viewers"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 LootMgr.cpp LootItem::AllowedForPlayer, asked at each view by LootView::WriteLoot and at take by LootHandler.cpp:158; docs/schema.md#conditions."
-
-[[known_gaps]]
-description = "CONDITION_SPAWN_GUID (52) asks for the source's World Source guid, which an Instance copy of a GameObject does not keep, so it fails there; 68 conditions in the World Source are of that kind."
-path = "module/src/condition.rs"
-symbol = "gameobject_spawn_guid"
-evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10, because local imports are paused; the next Compatibility Manifest confirms it."
 
 [[known_gaps]]
 description = "Not yet compared field by field with world_loot; the implementer measures it with tier 1."
