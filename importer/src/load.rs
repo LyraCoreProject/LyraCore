@@ -1286,6 +1286,7 @@ mod tests {
         ("spellmeta", "game_spell_enchant_charges"),
         ("spellmeta", "game_spell_learn"),
         ("spellmeta", "game_spell_proc_event"),
+        ("spellmeta", "game_spell_script_target"),
         ("spellmeta", "game_spell_target_position"),
         ("spellmeta", "game_spell_threat"),
         ("trainers", "game_trainer_greeting"),

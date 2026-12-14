@@ -203,12 +203,19 @@ pub struct BattlegroundQueuePlayer {
     /// When its World Session ended; 0 while it holds one.
     pub offline_since_micros: i64,
     pub reminded: bool,
+    /// Only the accepting World Session can consume this invitation at Transfer import.
+    #[default(None::<spacetimedb::Identity>)]
+    pub admitted_from: Option<spacetimedb::Identity>,
+    #[default(0u128)]
+    pub admitted_connection: u128,
+    #[default(0i64)]
+    pub admitted_until_micros: i64,
 }
 
 crate::character_owned!(delete, fn sweep_delete_game_battleground_queue_player(ctx, character_guid) {
     super::queue::forget_character(ctx, character_guid);
 });
-// A Battleground Queue belongs to its Shard; a Character that leaves the Shard leaves its queues.
+// Queue places stay on the match host across Transfers.
 crate::character_owned!(not_transported, fn sweep_transfer_game_battleground_queue_player());
 
 /// The last waits of one side of one queue, for the average the client shows.

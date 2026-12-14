@@ -118,7 +118,7 @@ pub(super) fn safe_loc(
         })
 }
 
-fn start_position(
+pub(super) fn start_position(
     ctx: &ReducerContext,
     template: &BattlegroundTemplate,
     side: Side,
@@ -484,27 +484,13 @@ fn revive(ctx: &ReducerContext, character_guid: u64) {
     }
 }
 
-/// A refused teleport must roll back the whole answer, including any departure or taxi stop.
-pub(super) fn admit(
-    ctx: &ReducerContext,
+pub(super) fn entrant(
     battleground: &Battleground,
-    template: &BattlegroundTemplate,
-    group: &BattlegroundQueueGroup,
+    side: Side,
     row: &BattlegroundQueuePlayer,
-) -> Result<bool, crate::actor::ActionRefusal> {
-    let guid = row.character_guid;
-    let Some(side) = Side::from_index(group.side) else {
-        return Ok(false);
-    };
-    let Some(start) = start_position(ctx, template, side) else {
-        spacetimedb::log::error!(
-            "battleground type {} has no start position for its {side:?} side",
-            template.kind
-        );
-        return Ok(false);
-    };
-    let player = BattlegroundPlayer {
-        character_guid: guid,
+) -> BattlegroundPlayer {
+    BattlegroundPlayer {
+        character_guid: row.character_guid,
         instance_id: battleground.instance_id,
         side: side.index(),
         raid_slot: RaidSlot::default().wire(),
@@ -530,7 +516,35 @@ pub(super) fn admit(
         raid_leader: false,
         spirit_heal_entry: 0,
         spirit_heal_spell: 0,
+    }
+}
+
+pub(crate) fn prepare_transfer(ctx: &ReducerContext, guid: u64) {
+    revive(ctx, guid);
+    crate::taxi::end_flight(ctx, guid);
+    crate::away::end_afk(ctx, guid);
+}
+
+/// A refused teleport must roll back the whole answer, including any departure or taxi stop.
+pub(super) fn admit(
+    ctx: &ReducerContext,
+    battleground: &Battleground,
+    template: &BattlegroundTemplate,
+    group: &BattlegroundQueueGroup,
+    row: &BattlegroundQueuePlayer,
+) -> Result<bool, crate::actor::ActionRefusal> {
+    let guid = row.character_guid;
+    let Some(side) = Side::from_index(group.side) else {
+        return Ok(false);
     };
+    let Some(start) = start_position(ctx, template, side) else {
+        spacetimedb::log::error!(
+            "battleground type {} has no start position for its {side:?} side",
+            template.kind
+        );
+        return Ok(false);
+    };
+    let player = entrant(battleground, side, row);
     revive(ctx, guid);
     crate::taxi::end_flight(ctx, guid);
     notify::status(

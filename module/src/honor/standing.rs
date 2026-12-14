@@ -10,15 +10,8 @@ const BRACKET_SHARES: [f32; 14] = [
     0.003,
 ];
 
-/// Whether a weekly pass ranks: a Shard of a split Realm holds part of each team and withholds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Standings {
-    Ranked,
-    Withheld,
-}
-
 /// One Character's week, as the weekly pass reads it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Contender {
     pub(crate) character_guid: u64,
     pub(crate) team: u32,
@@ -28,7 +21,7 @@ pub(crate) struct Contender {
     pub(crate) rank_points: f32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Outcome {
     /// The place in the team's standings, from 1; 0 for a Character below the kill minimum.
     pub(crate) standing: u32,
@@ -149,24 +142,8 @@ pub(crate) fn idle(rank_points: f32, rate: f32) -> Outcome {
     }
 }
 
-/// vmangos `DoMaintenance` for one week. A withheld pass ranks nobody.
-pub(crate) fn settle(
-    contenders: &[Contender],
-    standings: Standings,
-    config: &HonorConfig,
-) -> BTreeMap<u64, Outcome> {
-    if standings == Standings::Withheld {
-        return contenders
-            .iter()
-            .map(|contender| {
-                let unranked = Outcome {
-                    standing: 0,
-                    rank_points: contender.rank_points,
-                };
-                (contender.character_guid, unranked)
-            })
-            .collect();
-    }
+/// vmangos `DoMaintenance` for one week.
+pub(crate) fn settle(contenders: &[Contender], config: &HonorConfig) -> BTreeMap<u64, Outcome> {
     let mut outcomes = BTreeMap::new();
     let mut teams: BTreeMap<u32, Vec<&Contender>> = BTreeMap::new();
     for contender in contenders {
@@ -211,7 +188,7 @@ mod tests {
     const HORDE: u32 = 67;
 
     fn ranked(contenders: &[Contender]) -> BTreeMap<u64, Outcome> {
-        settle(contenders, Standings::Ranked, &HonorConfig::default())
+        settle(contenders, &HonorConfig::default())
     }
 
     fn contender(character_guid: u64, team: u32, honorable_kills: u32, honor: u32) -> Contender {
@@ -286,30 +263,6 @@ mod tests {
             }
         );
         assert_eq!(outcomes[&2].standing, 1);
-    }
-
-    #[test]
-    fn a_withheld_pass_gives_no_standing_and_changes_no_rank_points() {
-        let ranked_before = Contender {
-            rank_points: 10_000.0,
-            ..contender(1, ALLIANCE, 20, 1000)
-        };
-        let idle_week = Contender {
-            rank_points: 4000.0,
-            ..contender(2, ALLIANCE, 0, 0)
-        };
-        let outcomes = settle(
-            &[ranked_before, idle_week, contender(3, HORDE, 15, 900)],
-            Standings::Withheld,
-            &HonorConfig::default(),
-        );
-        let unranked = |rank_points| Outcome {
-            standing: 0,
-            rank_points,
-        };
-        assert_eq!(outcomes[&1], unranked(10_000.0));
-        assert_eq!(outcomes[&2], unranked(4000.0));
-        assert_eq!(outcomes[&3], unranked(0.0));
     }
 
     #[test]

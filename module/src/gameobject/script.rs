@@ -408,7 +408,12 @@ impl ObjectSummon {
     pub(crate) fn place(self, ctx: &ReducerContext, source: u64) -> Result<(), String> {
         // CreatureEventAI only overrides JustSummoned(Creature*). Both base
         // GameObject overloads are empty. A GO must not fire the creature edge.
-        self.place_from(ctx, source, [0.0; 4], true).map(drop)
+        self.place_for_cast(ctx, source).map(drop)
+    }
+
+    pub(crate) fn place_for_cast(self, ctx: &ReducerContext, source: u64) -> Result<u64, String> {
+        self.place_from(ctx, source, [0.0; 4], true)
+            .map(|go| client_id(ctx, &go))
     }
 
     pub(super) fn place_rotated(

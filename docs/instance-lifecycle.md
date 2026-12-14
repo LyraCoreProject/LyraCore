@@ -198,13 +198,24 @@ nearest node its side holds, else to its side's start graveyard, and a ghost wai
 guide that goes is released again. Holding four or five nodes gives the Control quests' event
 credit. The rules make fifteen buffs, three a node, and show one a node when the gates open.
 
-Battlegrounds run only on a Realm of one Shard. `battleground::offered` is false on a Shard that
-has a Realm Shard, and every battleground request there answers as it did before battlegrounds
-existed: empty lists, queue slots, scoreboards and positions, and "Battlegrounds are not available
-on this realm." A queue and its battleground live in one Shard's tables, while the Characters of
-one bracket stand on several World Shards, and an Instance Shard hosts only dungeon Instance
-Leases. Lifting this needs the queue on the Realm Shard and a Transfer into the battleground's
-Shard.
+On a split Realm, assign all offered battleground maps (30, 489 and 529) to the same World
+Shard with `operator_set_map_owner` on the Realm and every World. That host needs Instance
+populations, the battlegrounds Import Family and the maps' World Source. The other Worlds need
+the queue templates, battlemasters and entrances. With no map assignments the single default
+World runs the queue locally. Conflicting battleground owners disable the offer.
+
+The Character's World checks the battlemaster or portal. Peer Call 68 takes the request through
+the Realm, which checks the World Session and supplies the original Group's roster and eligibility
+from its party reports. The map owner runs the shared queue and all matches. This keeps each
+Character's slots, invitations, switches and running match capacity in one transaction. The Realm
+routes remote queue updates to the current World Session and reports when a session ends.
+
+An accepted remote invitation reserves its seat for a World Port for up to 60 seconds. The host
+sends the side's start to the accepting World Session. Transfer import checks the source World,
+connection, Character, map, Instance and deadline before exchanging the seat for participation.
+A refused port releases the reservation and keeps the invitation until its original deadline.
+The normal World Port acknowledgement joins the raid. Leaving uses the queue's return map and
+the existing Transfer route back to its owner.
 
 ## Dedicated Instance Shard
 

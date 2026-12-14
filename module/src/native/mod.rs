@@ -65,6 +65,7 @@ pub(crate) mod realm_auction;
 mod realm_communication;
 pub(crate) mod realm_events;
 pub(crate) mod realm_guild;
+pub(crate) mod realm_honor;
 pub(crate) mod realm_mail;
 pub(crate) mod realm_party;
 pub(crate) mod realm_petition;
@@ -139,7 +140,9 @@ pub(crate) fn payment_pending(ctx: &ReducerContext, guid: u64) -> bool {
 
 /// Whether a Realm transaction must settle on this Shard before the Character may leave it.
 pub(crate) fn realm_result_pending(ctx: &ReducerContext, guid: u64) -> bool {
-    realm_petition::pending(ctx, guid) || realm_auction::pending(ctx, guid)
+    realm_petition::pending(ctx, guid)
+        || realm_auction::pending(ctx, guid)
+        || realm_honor::pending(ctx, guid)
 }
 
 pub(crate) fn has_world_session(ctx: &ReducerContext, guid: u64) -> bool {

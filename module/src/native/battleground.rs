@@ -1,3 +1,5 @@
+pub(crate) mod route;
+
 use lyracore_protocol::{
     codec::{self, BattlefieldStatus, BattlegroundChat},
     messages::vanilla::{
@@ -9,7 +11,7 @@ use lyracore_protocol::{
 use lyracore_shared::battleground::{self as shared, group_join};
 use lyracore_shared::constants::{npc_flags, type_mask};
 use lyracore_shared::group::RosterPayload;
-use spacetimedb::{ConnectionId, ReducerContext};
+use spacetimedb::{reducer, table, ConnectionId, ReducerContext, ScheduleAt, Table, Timestamp};
 
 use super::{Rollback, Unhandled};
 use crate::battleground::tables::BattlegroundTemplate;
@@ -31,13 +33,21 @@ fn unavailable() -> Packet {
 }
 
 pub(crate) fn announce(ctx: &ReducerContext, recipient: Option<u64>, message: &str) {
-    let recipients =
-        recipient.map_or_else(|| super::world_session_characters(ctx), |guid| vec![guid]);
     for line in message.lines() {
-        let packet = system_line(line);
-        for &guid in &recipients {
-            super::send_raw_to_character(ctx, guid, packet.opcode, packet.body.clone());
+        if let Some(guid) = recipient {
+            let packet = system_line(line);
+            route::reply(ctx, guid, packet.opcode, packet.body);
+        } else {
+            announce_local(ctx, line);
+            route::announce(ctx, line);
         }
+    }
+}
+
+fn announce_local(ctx: &ReducerContext, line: &str) {
+    let packet = system_line(line);
+    for guid in super::world_session_characters(ctx) {
+        super::send_raw_to_character(ctx, guid, packet.opcode, packet.body.clone());
     }
 }
 
@@ -85,7 +95,7 @@ fn unoffered(message: &ClientOpcodeMessage) -> Option<Vec<Packet>> {
     })
 }
 
-fn refuse(ctx: &ReducerContext, connection: ConnectionId, guid: u64, refusal: JoinRefusal) {
+fn refuse(ctx: &ReducerContext, guid: u64, refusal: JoinRefusal) {
     if refusal.names_deserter() {
         group_joined(ctx, guid, group_join::DESERTERS);
     }
@@ -99,7 +109,7 @@ fn refuse(ctx: &ReducerContext, connection: ConnectionId, guid: u64, refusal: Jo
                 0,
             ),
         )));
-        super::send_raw(ctx, connection, packet.opcode, packet.body, false);
+        route::reply(ctx, guid, packet.opcode, packet.body);
     }
 }
 
@@ -119,7 +129,7 @@ fn join(
     if let Err(refusal) =
         crate::battleground::join(ctx, guid, map_id, wanted_instance, as_group, source)
     {
-        refuse(ctx, connection, guid, refusal);
+        refuse(ctx, guid, refusal);
     }
 }
 
@@ -263,7 +273,16 @@ pub(super) fn receive(
                 send_all(ctx, connection, unoffered);
             } else {
                 let enters = request.action.as_int() == 1;
-                crate::battleground::answer_invitation(ctx, guid, map_id, enters)?;
+                if !route::submit(
+                    ctx,
+                    guid,
+                    route::Action::Port(route::Port {
+                        map: map_id,
+                        enter: enters,
+                    }),
+                ) {
+                    crate::battleground::answer_invitation(ctx, guid, map_id, enters)?;
+                }
             }
         }
         ClientOpcodeMessage::CMSG_LEAVE_BATTLEFIELD(request) => {
@@ -271,9 +290,18 @@ pub(super) fn receive(
             crate::battleground::request_leave(ctx, guid, request.map.as_int());
         }
         ClientOpcodeMessage::CMSG_BATTLEFIELD_STATUS => {
-            for slot in crate::battleground::statuses(ctx, guid) {
-                status(ctx, guid, &slot);
-            }
+            let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+            ctx.db
+                .game_battlefield_status_request()
+                .insert(BattlefieldStatusRequest {
+                    id: 0,
+                    scheduled_at: crate::time::schedule_time(
+                        ctx,
+                        Timestamp::from_micros_since_unix_epoch(next_session_update(now)),
+                    ),
+                    connection_id: connection,
+                    character_guid: guid,
+                });
         }
         ClientOpcodeMessage::MSG_PVP_LOG_DATA => scoreboard(ctx, guid),
         ClientOpcodeMessage::MSG_BATTLEGROUND_PLAYER_POSITIONS => {
@@ -337,25 +365,60 @@ pub(super) fn enter(ctx: &ReducerContext, guid: u64, entry: crate::character::Wo
     if !crate::battleground::offered(ctx) {
         return;
     }
-    if entry == crate::character::WorldEntry::Login {
+    if entry == crate::character::WorldEntry::Login
+        && !route::submit(ctx, guid, route::Action::Login)
+    {
         crate::battleground::session_began(ctx, guid);
     }
     crate::battleground::arrived(ctx, guid);
 }
 
+// WorldRunnable targets 50 ms per World::Update. WorldSession handles the
+// request on that pass, so measure queue age and invitation time when it runs.
+fn next_session_update(now: i64) -> i64 {
+    const PERIOD: i64 = 50_000;
+    now.saturating_add(PERIOD - now.rem_euclid(PERIOD))
+}
+
+#[table(accessor = game_battlefield_status_request, scheduled(answer_battlefield_status))]
+pub struct BattlefieldStatusRequest {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub scheduled_at: ScheduleAt,
+    pub connection_id: ConnectionId,
+    pub character_guid: u64,
+}
+
+#[reducer]
+pub fn answer_battlefield_status(ctx: &ReducerContext, request: BattlefieldStatusRequest) {
+    if !crate::time::scheduler_authorized(ctx)
+        || !super::world_session(ctx, request.character_guid)
+            .is_some_and(|player| player.connection_id == request.connection_id)
+    {
+        return;
+    }
+    if route::submit(ctx, request.character_guid, route::Action::Status) {
+        return;
+    }
+    for slot in crate::battleground::statuses(ctx, request.character_guid) {
+        status(ctx, request.character_guid, &slot);
+    }
+}
+
 pub(crate) fn status(ctx: &ReducerContext, guid: u64, slot: &BattlefieldStatus) {
     let (opcode, body) = codec::build_battlefield_status(slot);
-    super::send_raw_to_character(ctx, guid, opcode, body);
+    route::reply(ctx, guid, opcode, body);
 }
 
 pub(crate) fn status_none(ctx: &ReducerContext, guid: u64, queue_slot: u8) {
     let (opcode, body) = codec::build_battlefield_status_none(u32::from(queue_slot));
-    super::send_raw_to_character(ctx, guid, opcode, body);
+    route::reply(ctx, guid, opcode, body);
 }
 
 pub(crate) fn group_joined(ctx: &ReducerContext, guid: u64, result: i32) {
     let (opcode, body) = codec::build_group_joined_battleground(result);
-    super::send_raw_to_character(ctx, guid, opcode, body);
+    route::reply(ctx, guid, opcode, body);
 }
 
 /// SMSG_BATTLEFIELD_LIST; `battlemaster_guid` is the Character's own at an entrance.
@@ -365,6 +428,16 @@ pub(crate) fn list(
     battlemaster_guid: u64,
     template: &BattlegroundTemplate,
 ) {
+    if route::submit(
+        ctx,
+        guid,
+        route::Action::List(route::List {
+            map: template.map_id,
+            npc: battlemaster_guid,
+        }),
+    ) {
+        return;
+    }
     let Some((bracket, instances)) = crate::battleground::listing(ctx, guid, template) else {
         return;
     };
@@ -467,6 +540,15 @@ pub(crate) fn roster_left(ctx: &ReducerContext, guid: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn queue_status_uses_the_next_session_update_even_on_a_tick_boundary() {
+        let joined = 1_000_000;
+        let due = next_session_update(joined + 2_000_000);
+        assert_eq!((due - joined) / 1000, 2050);
+        assert_eq!(next_session_update(due - 1), due);
+        assert_eq!(next_session_update(due - 49_999), due);
+    }
 
     #[test]
     fn list_join_and_port_ignore_non_battleground_maps() {

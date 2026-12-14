@@ -117,6 +117,7 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
         load("game_enchant_proc_rate", enchant_rates),
         load("game_spell_enchant_charges", enchant_charges),
         load("game_spell_threat", threats),
+        load("game_spell_script_target", script_targets(source, known)?),
         load("game_spell_target_position", positions),
         load("game_spell_cone", cones),
     ];
@@ -156,6 +157,29 @@ fn book_successors(links: &[(u32, u32)]) -> Result<Vec<Row>> {
                 .with("successor_spell_id", next)
         })
         .collect())
+}
+
+// Spell::SetTargetMap checks the entry, type and inverse mask for areas.
+// conditionId is only evaluated by the single-target CheckScriptTargeting path.
+fn script_targets(source: &impl TableRows, known: impl Fn(u32) -> bool) -> Result<Vec<Row>> {
+    let mut targets = Vec::new();
+    for row in source.rows("spell_script_target")?.iter() {
+        let spell: u32 = row.number("entry")?;
+        let kind: u8 = row.number("type")?;
+        let entry: u32 = row.number("targetEntry")?;
+        let mask: u32 = row.number("inverseEffectMask")?;
+        if spell != 0 && known(spell) && kind <= 3 && (entry != 0 || matches!(kind, 0 | 3)) {
+            targets.push(
+                Row::new()
+                    .with("id", targets.len() as u64 + 1)
+                    .with("spell_id", spell)
+                    .with("target_type", kind)
+                    .with("target_entry", entry)
+                    .with("inverse_effect_mask", mask),
+            );
+        }
+    }
+    Ok(targets)
 }
 
 /// vmangos `SpellMgr::LoadSpellTargetPositions`: one place for each spell.
@@ -433,11 +457,30 @@ pub(crate) mod tests {
             INSERT INTO spell_enchant_charges VALUES (20,40);
             CREATE TABLE spell_threat (entry INTEGER,threat REAL,multiplier REAL,inverse_effect_mask INTEGER,build_min INTEGER,build_max INTEGER,PRIMARY KEY(entry,build_min,build_max));
             INSERT INTO spell_threat VALUES (10,20.5,2.25,2,0,5875),(20,99.0,1.0,0,0,5000);
+            CREATE TABLE spell_script_target (entry INTEGER,type INTEGER,targetEntry INTEGER,inverseEffectMask INTEGER,build_min INTEGER,build_max INTEGER,PRIMARY KEY(entry,type,targetEntry));
+            INSERT INTO spell_script_target VALUES (30,1,11054,2,0,5875),(30,2,6172,1,0,5000),(30,3,0,4,5875,6000);
             CREATE TABLE spell_target_position (id INTEGER,target_map INTEGER,target_position_x REAL,target_position_y REAL,target_position_z REAL,target_orientation REAL,build_min INTEGER,build_max INTEGER,PRIMARY KEY(id,target_map));
             INSERT INTO spell_target_position VALUES (30,249,-52.5,-277.75,-92.75,1.75,0,5875),(40,1,1.0,2.0,3.0,0.0,0,5000);
             CREATE TABLE spell_cone (entry INTEGER PRIMARY KEY,cone_degrees INTEGER);
             INSERT INTO spell_cone VALUES (20,-120);").unwrap();
         WorldSource::fixture(connection)
+    }
+
+    #[test]
+    fn script_targets_keep_active_entries_and_inverse_masks() {
+        let source = fixture();
+        crate::vmangos_profile::SourceProfile::load()
+            .unwrap()
+            .check_table(source.fixture_connection(), "spell_script_target")
+            .unwrap();
+        let plan = plan(&source).unwrap();
+        assert_eq!(
+            crate::load::loaded_text(&plan.loads, "game_spell_script_target"),
+            [
+                "id=1,spell_id=30,target_type=1,target_entry=11054,inverse_effect_mask=2",
+                "id=2,spell_id=30,target_type=3,target_entry=0,inverse_effect_mask=4",
+            ]
+        );
     }
 
     #[test]

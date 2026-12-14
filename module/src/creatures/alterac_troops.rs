@@ -1203,8 +1203,8 @@ pub(crate) fn select(
 
 fn assault_order(entry: u32, s: &AlteracSupplies) -> Option<u32> {
     match entry {
-        12096 if s.alliance_irondeep >= 280 && s.alliance_coldtooth >= 70 => Some(9050),
-        12097 if s.horde_irondeep >= 70 && s.horde_coldtooth >= 280 => Some(9050),
+        12096 if s.alliance_irondeep >= 280 || s.alliance_coldtooth >= 70 => Some(9050),
+        12097 if s.horde_irondeep >= 70 || s.horde_coldtooth >= 280 => Some(9050),
         13441 if s.wolves >= 25 && s.ram_hides >= 25 => Some(8903),
         13577 if s.rams >= 25 && s.wolf_hides >= 25 => Some(8903),
         _ => None,
@@ -1370,23 +1370,42 @@ pub(crate) fn call_boss(
 }
 
 #[test]
-fn assault_resources_stay_with_their_side_and_require_both_contributions() {
+fn either_mine_funds_ground_orders_at_its_own_sides_price() {
     let mut s = AlteracSupplies {
-        alliance_irondeep: 280,
-        alliance_coldtooth: 60,
-        horde_coldtooth: 280,
+        alliance_irondeep: 279,
+        alliance_coldtooth: 69,
+        horde_irondeep: 69,
+        horde_coldtooth: 279,
+        ..Default::default()
+    };
+    for entry in [12096, 12097] {
+        assert_eq!(assault_order(entry, &s), None);
+    }
+    s.alliance_coldtooth += 1;
+    s.horde_irondeep += 1;
+    for entry in [12096, 12097] {
+        assert_eq!(assault_order(entry, &s), Some(9050));
+    }
+    s.alliance_coldtooth = 0;
+    s.horde_irondeep = 0;
+    s.alliance_irondeep += 1;
+    s.horde_coldtooth += 1;
+    for entry in [12096, 12097] {
+        assert_eq!(assault_order(entry, &s), Some(9050));
+    }
+}
+
+#[test]
+fn cavalry_requires_both_contributions_from_the_same_side() {
+    let mut s = AlteracSupplies {
         wolves: 25,
         wolf_hides: 25,
         ..Default::default()
     };
-    for entry in [12096, 12097, 13441, 13577] {
-        assert_eq!(assault_order(entry, &s), None);
-    }
-    s.alliance_coldtooth += 10;
+    assert_eq!(assault_order(13441, &s), None);
+    assert_eq!(assault_order(13577, &s), None);
     s.ram_hides = 25;
-    assert_eq!(assault_order(12096, &s), Some(9050));
     assert_eq!(assault_order(13441, &s), Some(8903));
-    assert_eq!(assault_order(12097, &s), None);
     assert_eq!(assault_order(13577, &s), None);
 }
 

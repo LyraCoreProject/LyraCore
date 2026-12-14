@@ -493,6 +493,10 @@ pub const SMSG_SPELLLOGEXECUTE_OPCODE: u16 = 0x024C;
 /// Heal and energize use their dedicated packets after build 1.9.4.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ExecuteLog {
+    DurabilityDamage {
+        guid: u64,
+        item: u32,
+    },
     Item(u32),
     Target {
         effect: u32,
@@ -517,6 +521,7 @@ pub enum ExecuteLog {
 impl ExecuteLog {
     fn effect(self) -> u32 {
         match self {
+            Self::DurabilityDamage { .. } => 111,
             Self::Item(_) => 24,
             Self::Target { effect, .. } => effect,
             Self::PowerDrain { .. } => 8,
@@ -527,6 +532,11 @@ impl ExecuteLog {
 
     fn append(self, body: &mut Vec<u8>) {
         match self {
+            Self::DurabilityDamage { guid, item } => {
+                body.extend(guid.to_le_bytes());
+                body.extend(item.to_le_bytes());
+                body.extend(u32::MAX.to_le_bytes());
+            }
             Self::Item(item) => body.extend(item.to_le_bytes()),
             Self::Target { guid, .. } => body.extend(guid.to_le_bytes()),
             Self::PowerDrain {
@@ -811,6 +821,47 @@ const VICTIMSTATE_IS_IMMUNE: u8 = 7;
 mod tests {
     use super::*;
     use wow_world_messages::vanilla::{HitInfo, SpellSchool};
+
+    #[test]
+    fn execute_log_writes_durability_sentinels_and_full_object_guids() {
+        let guid = 0xf110_1234_5678_9abc;
+        let body = build_execute_log(
+            1,
+            7,
+            &[
+                (2, ExecuteLog::Target { effect: 76, guid }),
+                (0, ExecuteLog::DurabilityDamage { guid: 3, item: 42 }),
+                (
+                    0,
+                    ExecuteLog::DurabilityDamage {
+                        guid: 4,
+                        item: u32::MAX,
+                    },
+                ),
+            ],
+        );
+        let mut expected = vec![1, 1];
+        for word in [
+            7u32,
+            2,
+            111,
+            2,
+            3,
+            0,
+            42,
+            u32::MAX,
+            4,
+            0,
+            u32::MAX,
+            u32::MAX,
+            76,
+            1,
+        ] {
+            expected.extend(word.to_le_bytes());
+        }
+        expected.extend(guid.to_le_bytes());
+        assert_eq!(body, expected);
+    }
 
     #[test]
     fn execute_log_groups_happiness_drain_and_pet_dismissal_by_effect_index() {

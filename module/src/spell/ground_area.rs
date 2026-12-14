@@ -720,17 +720,23 @@ fn admits(ctx: &ReducerContext, caster: &WorldEntity, unit: &WorldEntity, helpfu
     {
         return false;
     }
-    if !helpful {
-        // `area_may_harm` refuses a Character in godmode.
-        return crate::combat::area_may_harm(ctx, caster, unit);
-    }
     let owner_guid = if caster.owner_guid != 0 {
         caster.owner_guid
     } else {
         caster.guid
     };
-    !(unit.is_player() && unit.godmode && unit.guid != owner_guid)
-        && crate::combat::area_may_help(ctx, caster, unit)
+    if unit.guid != owner_guid
+        && unit.is_player()
+        && (unit.player_flags & lyracore_shared::constants::player_flags::GM != 0
+            || unit.gm_invisible)
+    {
+        return false;
+    }
+    if helpful {
+        crate::combat::area_may_help(ctx, caster, unit)
+    } else {
+        crate::combat::area_may_harm(ctx, caster, unit)
+    }
 }
 
 /// vmangos checks the line from the DynamicObject to the unit for a Character's area only.

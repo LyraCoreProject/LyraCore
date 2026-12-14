@@ -384,6 +384,7 @@ fn give_up(ctx: &ReducerContext, away: &NativeAway) {
         away.account_id
     );
     super::chat::end_whispers(ctx, away.character_guid);
+    super::battleground::route::away_ended(ctx, away.character_guid, away.world);
     crate::meeting_stone::remove_solo_seeker(ctx, away.character_guid);
     ctx.db
         .game_native_away()

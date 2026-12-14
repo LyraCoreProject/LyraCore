@@ -127,10 +127,8 @@ pub(crate) fn drop_resource(ctx: &ReducerContext, guid: u64) {
     cast(ctx, &player, DROP);
 }
 
-pub(crate) fn place_mound(ctx: &ReducerContext, guid: u64, duration_ms: u32) {
-    let Some(player) = ctx.db.game_world_entity().guid().find(guid) else {
-        return;
-    };
+pub(crate) fn place_mound(ctx: &ReducerContext, guid: u64, duration_ms: u32) -> Option<u64> {
+    let player = ctx.db.game_world_entity().guid().find(guid)?;
     let mound = gameobject::script::ObjectSummon {
         entry: 181597,
         seconds: duration_ms / 1000,
@@ -141,8 +139,12 @@ pub(crate) fn place_mound(ctx: &ReducerContext, guid: u64, duration_ms: u32) {
     };
     // EffectSummonObjectWild leaves the mound in the world when its caster logs out.
     let at = crate::world::position(ctx, &player);
-    if let Err(error) = mound.place_at(ctx, (player.map_id, player.instance_id), at, 0, [0.0; 4]) {
-        spacetimedb::log::warn!("Silithyst mound failed: {error}");
+    match mound.place_at(ctx, (player.map_id, player.instance_id), at, 0, [0.0; 4]) {
+        Ok(go) => Some(gameobject::script::client_id(ctx, &go)),
+        Err(error) => {
+            spacetimedb::log::warn!("Silithyst mound failed: {error}");
+            None
+        }
     }
 }
 

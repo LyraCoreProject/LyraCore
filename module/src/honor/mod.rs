@@ -12,7 +12,6 @@ use lyracore_shared::faction;
 use spacetimedb::{table, ReducerContext, ScheduleAt, SpacetimeType, Table, TimeDuration};
 
 use crate::{game_aura, game_world_entity, CreatureTemplate, WorldEntity};
-use standing::Standings;
 
 const DAY_SECS: u64 = 86_400;
 // vmangos `Unit::Update` forgets the damage a unit took once 60 s pass without more.
@@ -124,7 +123,7 @@ pub struct CityProtector {
 crate::character_owned!(delete, fn sweep_delete_game_city_protector(ctx, character_guid) {
     ctx.db.game_city_protector().character_guid().delete(character_guid);
 });
-// A split Realm withholds standings and titles.
+// The Realm announces the same winners on every World Shard.
 crate::character_owned!(not_transported, fn sweep_transfer_game_city_protector());
 
 fn set_city_title(ctx: &ReducerContext, guid: u64, race: u8) {
@@ -139,7 +138,7 @@ fn with_title(bytes: u32, race: u8) -> u32 {
     (bytes & 0xFF00_FFFF) | u32::from(race) << 16
 }
 
-fn assign_city_titles(ctx: &ReducerContext, mut winners: BTreeMap<u8, (u32, u64)>) {
+pub(crate) fn assign_city_titles(ctx: &ReducerContext, mut winners: BTreeMap<u8, (u32, u64)>) {
     let titles = ctx.db.game_city_protector();
     for race in 1..=8 {
         let next = winners.remove(&race).map(|(_, guid)| guid);
@@ -198,7 +197,7 @@ impl HonorConfig {
     }
 
     // tm_wday starts on Sunday. Unix day zero was a Thursday.
-    fn week_start(&self, day: u32) -> u32 {
+    pub(crate) fn week_start(&self, day: u32) -> u32 {
         day.saturating_sub((day % 7 + 11 - u32::from(self.maintenance_day)) % 7)
     }
 
@@ -340,18 +339,10 @@ impl CharacterHonor {
         self.week_dishonorable_kills = self.week_dishonorable_kills.saturating_add(1);
     }
 
-    /// vmangos `FlushRankPoints`: the open week becomes last week; a ranked missed week decays.
-    fn close_week(
-        &mut self,
-        outcome: standing::Outcome,
-        start_day: u32,
-        standings: Standings,
-        decay: f32,
-    ) {
-        let missed_weeks = (start_day.saturating_sub(self.week_start_day) / 7).saturating_sub(1);
-        self.highest_rank = rank::highest(self.highest_rank, rank::rank_of(outcome.rank_points));
-        self.rank_points = outcome.rank_points;
-        self.standing = outcome.standing;
+    /// Rotate counters at snapshot time so kills during the Realm round belong to the new week.
+    fn open_week(&mut self, start_day: u32) {
+        let missed_weeks = missed(self.week_start_day, start_day);
+        self.standing = 0;
         self.stored_honorable_kills = self
             .stored_honorable_kills
             .saturating_add(self.week_honorable_kills);
@@ -364,16 +355,38 @@ impl CharacterHonor {
         self.week_dishonorable_kills = 0;
         self.week_honor = 0;
         if missed_weeks > 0 {
-            self.standing = 0;
             self.last_week_honorable_kills = 0;
             self.last_week_honor = 0;
         }
-        if standings == Standings::Ranked {
-            for _ in 0..missed_weeks.min(MAX_IDLE_WEEKS) {
-                self.rank_points = standing::idle(self.rank_points, decay).rank_points;
+        self.week_start_day = start_day;
+    }
+
+    fn award(&mut self, award: Award) {
+        let cost = (award.previous_points - self.rank_points).max(0.0);
+        self.highest_rank =
+            rank::highest(self.highest_rank, rank::rank_of(award.outcome.rank_points));
+        self.rank_points = award.outcome.rank_points;
+        self.standing = award.outcome.standing;
+        if award.missed > 0 {
+            self.standing = 0;
+            for _ in 0..award.missed.min(MAX_IDLE_WEEKS) {
+                self.rank_points = standing::idle(self.rank_points, award.decay).rank_points;
             }
         }
-        self.week_start_day = start_day;
+        self.rank_points = (self.rank_points - cost).max(0.0);
+    }
+
+    #[cfg(test)]
+    fn close_week(&mut self, outcome: standing::Outcome, start_day: u32, decay: f32) {
+        let award = Award {
+            guid: self.character_guid,
+            previous_points: self.rank_points,
+            missed: missed(self.week_start_day, start_day),
+            outcome,
+            decay,
+        };
+        self.open_week(start_day);
+        self.award(award);
     }
 
     fn view(&self) -> HonorView {
@@ -892,13 +905,12 @@ pub fn roll_honor(ctx: &ReducerContext, due: HonorRollSchedule) {
         return;
     };
     let start_day = config.week_start(day);
-    let ended = ctx
-        .db
-        .game_character_honor()
-        .by_week()
-        .filter(..start_day)
-        .collect();
-    roll(ctx, ended, day, &config);
+    if crate::peer::role(ctx).is_none() {
+        close_weeks(ctx, ended(ctx, start_day, false), day, &config);
+    } else if config.week_start(armed.rolled_day) < start_day {
+        crate::native::realm_honor::request(ctx, day, config, false);
+    }
+    refresh(ctx, day);
     // The last write: docs/danger-zones.md "Taxi route clock migration" says why a trap needs it.
     schedule.scheduled_id().update(HonorRollSchedule {
         scheduled_at: roll_interval(ctx),
@@ -907,9 +919,7 @@ pub fn roll_honor(ctx: &ReducerContext, due: HonorRollSchedule) {
     });
 }
 
-/// Closes the Honor Week of `ended`, then sends each World Session its Honor tab for `day`.
-fn roll(ctx: &ReducerContext, ended: Vec<CharacterHonor>, day: u32, config: &HonorConfig) {
-    close_weeks(ctx, ended, day, config);
+fn refresh(ctx: &ReducerContext, day: u32) {
     let honors = ctx.db.game_character_honor();
     for character_guid in crate::native::world_session_characters(ctx) {
         if let Some(row) = honors.character_guid().find(character_guid) {
@@ -919,60 +929,149 @@ fn roll(ctx: &ReducerContext, ended: Vec<CharacterHonor>, day: u32, config: &Hon
     }
 }
 
-/// A Shard with a role holds part of a split Realm, so its weekly pass withholds standings.
-fn standings(ctx: &ReducerContext) -> Standings {
-    if crate::peer::role(ctx).is_some() {
-        Standings::Withheld
-    } else {
-        Standings::Ranked
-    }
+fn missed(week: u32, start: u32) -> u32 {
+    (start.saturating_sub(week) / 7).saturating_sub(1)
 }
 
-/// The weekly pass over `rows`; a row whose Character is not resident here waits for the next.
-fn close_weeks(ctx: &ReducerContext, rows: Vec<CharacterHonor>, day: u32, config: &HonorConfig) {
-    if rows.is_empty() {
-        return;
-    }
-    let standings = standings(ctx);
-    let mut races = BTreeMap::new();
-    let start_day = config.week_start(day);
-    let contenders: Vec<standing::Contender> = rows
+#[derive(SpacetimeType, Clone, Copy)]
+pub(crate) struct Score {
+    contender: standing::Contender,
+    race: u8,
+    previous_place: u32,
+    missed: u32,
+}
+
+#[derive(SpacetimeType, Clone, Copy)]
+pub(crate) struct Award {
+    guid: u64,
+    previous_points: f32,
+    outcome: standing::Outcome,
+    missed: u32,
+    decay: f32,
+}
+
+pub(crate) type Winners = BTreeMap<u8, (u32, u64)>;
+
+pub(crate) fn rank_week(scores: &[Score], config: &HonorConfig) -> (BTreeMap<u64, Award>, Winners) {
+    let mut contenders = scores
         .iter()
-        .filter_map(|row| {
-            let character = crate::helpers::character_by_guid(ctx, row.character_guid)?;
-            if config.city_protector && standings == Standings::Ranked {
-                races.insert(row.character_guid, character.race);
-            }
-            Some(standing::Contender {
+        .map(|score| score.contender)
+        .collect::<Vec<_>>();
+    // LoadWeeklyScores reads in GUID order. A transfer or page arrival order
+    // must not change which of two equal scores is listed first.
+    contenders.sort_by_key(|contender| contender.character_guid);
+    let outcomes = standing::settle(&contenders, config);
+    let mut winners = Winners::new();
+    let mut awards = BTreeMap::new();
+    for score in scores {
+        let guid = score.contender.character_guid;
+        let outcome = outcomes[&guid];
+        // SetCityRanks reads the standing before the last FlushRankPoints.
+        let place = match score.missed {
+            0 => score.previous_place,
+            1 => outcome.standing,
+            _ => 0,
+        };
+        if config.city_protector && place > 0 {
+            let candidate = (place, guid);
+            let best = winners.entry(score.race).or_insert(candidate);
+            *best = (*best).min(candidate);
+        }
+        awards.insert(
+            guid,
+            Award {
+                guid,
+                previous_points: score.contender.rank_points,
+                outcome,
+                missed: score.missed,
+                decay: config.decay,
+            },
+        );
+    }
+    (awards, winners)
+}
+
+impl Score {
+    pub(crate) fn guid(&self) -> u64 {
+        self.contender.character_guid
+    }
+
+    fn of(ctx: &ReducerContext, row: &CharacterHonor, start: u32) -> Option<Self> {
+        let character = crate::helpers::character_by_guid(ctx, row.character_guid)?;
+        Some(Self {
+            race: character.race,
+            previous_place: row.standing,
+            missed: missed(row.week_start_day, start),
+            contender: standing::Contender {
                 character_guid: row.character_guid,
                 team: faction::team_for_race(character.race),
                 level: u32::from(character.level),
                 honorable_kills: row.week_honorable_kills,
                 honor: row.week_honor,
                 rank_points: row.rank_points,
-            })
+            },
         })
-        .collect();
-    let outcomes = standing::settle(&contenders, standings, config);
-    let mut winners = BTreeMap::new();
-    for row in rows {
-        if let Some(outcome) = outcomes.get(&row.character_guid) {
-            if let Some(&race) = races.get(&row.character_guid) {
-                // SetCityRanks reads the standing before the last FlushRankPoints.
-                // When catching up, the first flush is followed by idle weeks.
-                let place = match start_day.saturating_sub(row.week_start_day) / 7 {
-                    0 | 1 => row.standing,
-                    2 => outcome.standing,
-                    _ => 0,
-                };
-                if place > 0 {
-                    let candidate = (place, row.character_guid);
-                    let best = winners.entry(race).or_insert(candidate);
-                    *best = (*best).min(candidate);
-                }
-            }
+    }
+}
+
+fn ended(ctx: &ReducerContext, start: u32, force: bool) -> Vec<CharacterHonor> {
+    let honors = ctx.db.game_character_honor();
+    if force {
+        honors.iter().collect()
+    } else {
+        honors.by_week().filter(..start).collect()
+    }
+}
+
+pub(crate) fn transferring(ctx: &ReducerContext, start: u32, force: bool) -> bool {
+    ended(ctx, start, force)
+        .iter()
+        .any(|row| crate::transfer::is_in_transit(ctx, row.character_guid))
+}
+
+pub(crate) fn snapshot(ctx: &ReducerContext, start: u32, day: u32, force: bool) -> Vec<Score> {
+    let mut scores = Vec::new();
+    for row in ended(ctx, start, force) {
+        if let Some(score) = Score::of(ctx, &row, start) {
+            scores.push(score);
             let mut row = row.on(day);
-            row.close_week(*outcome, start_day, standings, config.decay);
+            row.open_week(start);
+            save(ctx, &mut row);
+        }
+    }
+    scores
+}
+
+pub(crate) fn pay(ctx: &ReducerContext, start: u32, awards: Vec<Award>) {
+    for award in awards {
+        if let Some(mut row) = ctx
+            .db
+            .game_character_honor()
+            .character_guid()
+            .find(award.guid)
+            .filter(|row| row.week_start_day == start)
+        {
+            row.award(award);
+            commit(ctx, row);
+        }
+    }
+}
+
+fn close_weeks(ctx: &ReducerContext, rows: Vec<CharacterHonor>, day: u32, config: &HonorConfig) {
+    if rows.is_empty() {
+        return;
+    }
+    let start = config.week_start(day);
+    let scores = rows
+        .iter()
+        .filter_map(|row| Score::of(ctx, row, start))
+        .collect::<Vec<_>>();
+    let (awards, winners) = rank_week(&scores, config);
+    for row in rows {
+        if let Some(award) = awards.get(&row.character_guid) {
+            let mut row = row.on(day);
+            row.open_week(start);
+            row.award(*award);
             save(ctx, &mut row);
         }
     }
@@ -1013,9 +1112,14 @@ pub(crate) fn debug_roll_day(ctx: &ReducerContext) {
 /// Runs the weekly pass now over every Character, whenever its week began.
 #[cfg(feature = "debug_reducers")]
 pub(crate) fn debug_roll_week(ctx: &ReducerContext) {
-    let rows = ctx.db.game_character_honor().iter().collect();
     let config = HonorConfig::load(ctx);
-    roll(ctx, rows, config.day(crate::time::now_secs(ctx)), &config);
+    let day = config.day(crate::time::now_secs(ctx));
+    if crate::peer::role(ctx).is_some() {
+        crate::native::realm_honor::request(ctx, day, config, true);
+    } else {
+        close_weeks(ctx, ended(ctx, 0, true), day, &config);
+        refresh(ctx, day);
+    }
 }
 
 #[cfg(test)]
@@ -1239,7 +1343,7 @@ mod tests {
             standing: 4,
             rank_points: 5200.0,
         };
-        row.close_week(outcome, WEDNESDAY + 7, Standings::Ranked, 0.2);
+        row.close_week(outcome, WEDNESDAY + 7, 0.2);
         assert_eq!((row.rank_points, row.standing), (5200.0, 4));
         assert_eq!(row.highest_rank, 7);
         assert_eq!(
@@ -1272,7 +1376,7 @@ mod tests {
             rank_points: 10_000.0,
         };
         // Three weeks ended: the kills count for the first, the next two only decay.
-        row.close_week(outcome, WEDNESDAY + 21, Standings::Ranked, 0.2);
+        row.close_week(outcome, WEDNESDAY + 21, 0.2);
         // 10000 - 2000 / 2 = 9000, then 9000 - 1800 / 2 = 8100.
         assert_eq!((row.rank_points, row.standing), (8100.0, 0));
         assert_eq!(row.highest_rank, 8);
@@ -1281,35 +1385,72 @@ mod tests {
     }
 
     #[test]
-    fn a_withheld_week_rolls_the_counters_and_leaves_rank_points_alone() {
-        let mut row = row();
-        row.rank_points = 10_000.0;
-        row.highest_rank = 8;
-        row.standing = 3;
-        row.week_honorable_kills = 20;
-        row.week_dishonorable_kills = 1;
-        row.week_honor = 3000;
-        let contender = standing::Contender {
-            character_guid: row.character_guid,
-            team: 469,
-            level: 60,
-            honorable_kills: row.week_honorable_kills,
-            honor: row.week_honor,
-            rank_points: row.rank_points,
+    fn a_realm_pool_combines_worlds_before_ranking_and_selecting_city_protectors() {
+        let score = |guid, race, kills, honor, points, place| Score {
+            contender: standing::Contender {
+                character_guid: guid,
+                team: faction::team_for_race(race),
+                level: 60,
+                honorable_kills: kills,
+                honor,
+                rank_points: points,
+            },
+            race,
+            previous_place: place,
+            missed: 0,
         };
-        let outcome = standing::settle(&[contender], Standings::Withheld, &HonorConfig::default())
-            [&row.character_guid];
-        // Three weeks ended on a Shard of a split Realm: none of them pays or decays.
-        row.close_week(outcome, WEDNESDAY + 21, Standings::Withheld, 0.2);
-        assert_eq!((row.rank_points, row.standing), (10_000.0, 0));
-        assert_eq!(row.highest_rank, 8);
+        let east = [score(1, 1, 20, 400, 0.0, 2), score(3, 2, 15, 500, 0.0, 1)];
+        let west = [
+            score(2, 1, 20, 1000, 0.0, 4),
+            score(4, 1, 14, 2000, 10000.0, 0),
+        ];
+        let config = HonorConfig {
+            city_protector: true,
+            ..HonorConfig::default()
+        };
+        let (awards, titles) = rank_week(&[west, east].concat(), &config);
+        for (guid, place, points) in [
+            (1, 2, 640.0),
+            (2, 1, 5000.0),
+            (3, 1, 3000.0),
+            (4, 0, 9000.0),
+        ] {
+            let outcome = awards[&guid].outcome;
+            assert_eq!((outcome.standing, outcome.rank_points), (place, points));
+        }
+        assert_eq!(titles[&1], (2, 1));
+        assert_eq!(titles[&2], (1, 3));
+    }
+
+    #[test]
+    fn a_realm_award_preserves_kills_and_rank_losses_after_the_snapshot() {
+        let mut row = row();
+        row.rank_points = 10000.0;
+        row.week_honorable_kills = 20;
+        row.week_honor = 3000;
+        row.open_week(WEDNESDAY + 7);
+        row.add_honorable_kill(100);
+        row.add_dishonorable_kill(30.0);
+        row.award(Award {
+            guid: row.character_guid,
+            previous_points: 10000.0,
+            missed: 0,
+            decay: 0.2,
+            outcome: standing::Outcome {
+                standing: 1,
+                rank_points: 11000.0,
+            },
+        });
+        assert_eq!((row.rank_points, row.standing), (10970.0, 1));
+        assert_eq!((row.week_honorable_kills, row.week_honor), (1, 100));
         assert_eq!(
-            (row.stored_honorable_kills, row.stored_dishonorable_kills),
+            (row.last_week_honorable_kills, row.last_week_honor),
+            (20, 3000)
+        );
+        assert_eq!(
+            (row.stored_honorable_kills, row.week_dishonorable_kills),
             (20, 1)
         );
-        assert_eq!((row.last_week_honorable_kills, row.last_week_honor), (0, 0));
-        assert_eq!((row.week_honorable_kills, row.week_honor), (0, 0));
-        assert_eq!(row.week_start_day, WEDNESDAY + 21);
     }
 
     #[test]
