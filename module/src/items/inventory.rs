@@ -1876,6 +1876,7 @@ mod tests {
         assert!(super::conjured_items_expired(1_999_999, 902_000_000));
     }
 
+    use super::limited_to_another_place;
     use super::{
         equip_slot, free_slots_for, is_bank_slot, is_carried_slot, off_hand_after_move,
         valid_dest_slot, ItemRefusal, BACKPACK_SLOT_END, BANK_SLOT_END_INCL, BANK_SLOT_START,
