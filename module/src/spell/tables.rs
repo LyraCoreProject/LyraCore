@@ -1013,7 +1013,8 @@ pub(crate) struct AuraProjections {
 impl AuraProjections {
     pub(crate) fn of(spell_id: u32, kind: u8, parameter: i32) -> Self {
         Self {
-            vitals: crate::modifiers::moves_vitals(kind, parameter),
+            vitals: crate::modifiers::moves_vitals(kind, parameter)
+                || super::temporary_health(spell_id, kind),
             endurance: crate::stats::is_endurance(spell_id, kind),
             sheet: crate::modifiers::moves_sheet(spell_id, kind, parameter),
             mount: crate::mount::mount_aura_moves_mount(kind, parameter),

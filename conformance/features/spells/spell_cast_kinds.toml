@@ -2632,11 +2632,10 @@ path = "module/src/spell/presentation.rs"
 symbol = "transform_template"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:2644-2700. At build 5875 its transform has misc value zero. Core c16fa4b8f importer/src/spell.rs:437 treats it as a creature entry and presentation.rs:24-65 looks up a template without this selection."
 
-[[known_gaps]]
-description = "The Last Stand 12976 and Gift of Life 23782 child Auras lack their matching current health gain and loss, leaving a living target at least one health on removal. Gift of Life also omits the 23783 heal for 15% of the increased maximum."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:4874-4893. See also 4914-4936. Independent of the parent casts, Core c16fa4b8f importer/src/spell_kind.rs:121 maps aura 34 to A_MOD_HEALTH_POWER. targeting.rs:1752 stores it and tables.rs:815-826 plus modifiers/stats.rs:127-131 do not project that kind into vitals."
+[[tests]]
+path = "module/src/spell/scripted_aura.rs"
+function = "temporary_health_is_spent_before_the_maximum_falls_and_never_revives"
+rung = "unit"
 
 [[tests]]
 path = "module/src/gameobject/lifecycle.rs"
