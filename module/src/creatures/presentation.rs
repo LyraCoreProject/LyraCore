@@ -13,16 +13,16 @@ use crate::{
 };
 pub(crate) use lyracore_shared::constants::unit_flags::SCRIPT_UNIT_FLAGS;
 use lyracore_shared::constants::unit_flags::{
-    IMMUNE_TO_NPC, IMMUNE_TO_PLAYER, NOT_ATTACKABLE_1, NOT_SELECTABLE, PACIFIED, SPAWNING, STUNNED,
+    IMMUNE_TO_NPC, IMMUNE_TO_PLAYER, NOT_ATTACKABLE_1, NOT_SELECTABLE, PACIFIED, PLUS_MOB,
+    SPAWNING, STUNNED,
 };
 use lyracore_shared::item::item_class;
 
 // vmangos `DEFAULT_WORLD_OBJECT_SIZE`, which a display without an addon row keeps.
 const DEFAULT_BOUNDING_RADIUS_YD: f32 = 0.389;
 
-const RAJAXX_CLIENT_PROJECTION: u32 = 0x0000_0040;
 // Stun is a live flag shared with Aura handling. A later projection must not restore it.
-const PRESENTATION_UNIT_FLAGS: u32 = (SCRIPT_UNIT_FLAGS & !STUNNED) | RAJAXX_CLIENT_PROJECTION;
+const PRESENTATION_UNIT_FLAGS: u32 = SCRIPT_UNIT_FLAGS & !STUNNED;
 
 /// Shows the virtual equipment of three item entries on a creature; entry 0 clears a slot.
 pub(crate) fn equip_swap(
@@ -328,6 +328,29 @@ pub struct CreaturePresentation {
     pub not_attackable_1: FlagOverride,
     #[default(FlagOverride::Base)]
     pub pacified: FlagOverride,
+    #[default(FlagOverride::Base)]
+    pub plus_mob: FlagOverride,
+    #[default(None::<Vec<Option<i32>>>)]
+    pub resistance_fields: Option<Vec<Option<i32>>>,
+}
+
+impl CreaturePresentation {
+    fn write_resistance(&mut self, school: u8, value: i32) -> bool {
+        if !(2..=6).contains(&school) {
+            return false;
+        }
+        self.resistance_fields.get_or_insert_with(|| vec![None; 7])[usize::from(school)] =
+            Some(value);
+        true
+    }
+
+    pub(crate) fn resistance(&self, school: usize) -> Option<i32> {
+        self.resistance_fields
+            .as_ref()?
+            .get(school)
+            .copied()
+            .flatten()
+    }
 }
 
 #[table(accessor = game_creature_relay_temporary_faction)]
@@ -345,6 +368,7 @@ fn corpse_field_write(instruction: CreaturePresentationInstruction) -> bool {
         instruction,
         SetMaxMana(_)
             | SetAttackPower(_)
+            | SetResistance(_)
             | EmptyMana
             | SetNpcFlags { .. }
             | ModifyNpcFlags(_)
@@ -406,6 +430,14 @@ pub(crate) fn apply_eventai_instruction(
     };
     let mut state = presentation_state(ctx, creature_guid, lifecycle_id, definition_revision);
     match instruction {
+        CreaturePresentationInstruction::FactionUntilCombatStop { faction_template } => {
+            return apply_relay_faction(ctx, creature_guid, faction_template, true).is_ok();
+        }
+        CreaturePresentationInstruction::SetResistance(field) => {
+            if !state.write_resistance(field.school, field.value) {
+                return false;
+            }
+        }
         CreaturePresentationInstruction::FactionUntilHome { faction_template } => {
             return faction_until_home(ctx, creature_guid, faction_template).is_ok();
         }
@@ -450,7 +482,10 @@ pub(crate) fn apply_eventai_instruction(
         }
         CreaturePresentationInstruction::ModifyNpcFlags(change) => {
             let super::eventai::RelayFlagChange { flags, operation } = change;
-            if flags == 0 || flags & !(3 | lyracore_shared::constants::npc_flags::VENDOR) != 0 {
+            if flags == 0 {
+                return true;
+            }
+            if flags & !lyracore_shared::constants::npc_flags::SCRIPT_NPC_FLAGS != 0 {
                 return false;
             }
             state.npc_flags_override = Some(apply_relay_flags(entity.npc_flags, flags, operation));
@@ -465,7 +500,11 @@ pub(crate) fn apply_eventai_instruction(
             crate::EncounterEquip::clear_main_hand(ctx, creature_guid);
         }
         CreaturePresentationInstruction::ModifyUnitFlags(change) => {
-            if change.flags == 0 || change.flags & !SCRIPT_UNIT_FLAGS != 0 {
+            // Rift Spawn 649204 passes zero. SetFlag succeeds without changing the field.
+            if change.flags == 0 {
+                return true;
+            }
+            if change.flags & !SCRIPT_UNIT_FLAGS != 0 {
                 return false;
             }
             modify_unit_flags(
@@ -553,6 +592,8 @@ fn presentation_state(
             default_mount_override: None,
             not_attackable_1: FlagOverride::Base,
             pacified: FlagOverride::Base,
+            plus_mob: FlagOverride::Base,
+            resistance_fields: None,
         })
 }
 
@@ -1110,6 +1151,7 @@ fn modify_unit_flags(
     let next = apply_relay_flags(current, flags, operation);
     for (bit, slot) in [
         (SPAWNING, &mut state.not_attackable),
+        (PLUS_MOB, &mut state.plus_mob),
         (NOT_ATTACKABLE_1, &mut state.not_attackable_1),
         (IMMUNE_TO_PLAYER, &mut state.immune_to_players),
         (IMMUNE_TO_NPC, &mut state.immune_to_creatures),
@@ -1216,9 +1258,9 @@ fn project_unit_flags(current: u32, base: u32, state: &CreaturePresentation) -> 
     flags = apply_flag_override(flags, PACIFIED, state.pacified);
     flags = apply_flag_override(flags, NOT_SELECTABLE, state.not_selectable);
     if state.rajaxx_client_projection {
-        flags |= RAJAXX_CLIENT_PROJECTION;
+        flags |= PLUS_MOB;
     }
-    flags
+    apply_flag_override(flags, PLUS_MOB, state.plus_mob)
 }
 
 fn apply_flag_override(flags: u32, bit: u32, override_state: FlagOverride) -> u32 {
@@ -1375,6 +1417,8 @@ mod tests {
             default_mount_override: None,
             not_attackable_1: FlagOverride::Base,
             pacified: FlagOverride::Base,
+            plus_mob: FlagOverride::Base,
+            resistance_fields: None,
         }
     }
 
@@ -1526,6 +1570,32 @@ mod tests {
         assert!(crate::combat::targetable_by((0, true), (PACIFIED, false)));
         modify_unit_flags(&mut state, held, 131970, RelayFlagOperation::Remove);
         assert_eq!(project_unit_flags(held, 131970, &state), IN_COMBAT);
+    }
+
+    #[test]
+    fn wyrmguard_field_writes_replace_only_the_named_resistance() {
+        let mut state = presentation();
+        assert_eq!(state.resistance(2), None);
+        assert!(state.write_resistance(2, 302));
+        assert!(state.write_resistance(6, 306));
+        assert!(state.write_resistance(2, 0));
+        assert_eq!(state.resistance(2), Some(0));
+        assert_eq!(state.resistance(3), None);
+        assert_eq!(state.resistance(6), Some(306));
+        assert!(!state.write_resistance(7, 0));
+    }
+
+    #[test]
+    fn emberseers_mixed_mask_projects_rank_immunity_and_selection_together() {
+        let mut state = presentation();
+        let mask = 33554752;
+        modify_unit_flags(&mut state, 0, mask, RelayFlagOperation::Add);
+        assert_eq!(
+            project_unit_flags(0, 0, &state),
+            PLUS_MOB | IMMUNE_TO_PLAYER | NOT_SELECTABLE
+        );
+        modify_unit_flags(&mut state, mask, mask, RelayFlagOperation::Toggle);
+        assert_eq!(project_unit_flags(mask, mask, &state), 0);
     }
 
     #[test]

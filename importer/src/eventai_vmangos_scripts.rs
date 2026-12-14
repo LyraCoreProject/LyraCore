@@ -3527,10 +3527,13 @@ mod tests {
             command.flags = SWAP_INITIAL;
             assert!(compile(&command).is_err());
         }
+        let percent = step(52, [1, 1, 0, 0]);
+        assert_eq!(compile(&percent).unwrap(), "lethal-floor-percent:1");
+        assert!(compiled(&source, &[percent]).is_err());
         for invalid in [
             step(51, [3, 0, 0, 0]),
             step(52, [2, 0, 0, 0]),
-            step(52, [1, 1, 0, 0]),
+            step(52, [101, 1, 0, 0]),
             step(88, [4, 0, 0, 0]),
             step(88, [256, 0, 0, 0]),
         ] {

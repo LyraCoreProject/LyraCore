@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use spacetimedb::{reducer, ReducerContext, Table};
 
 use super::mobility::SummonDespawn;
+use super::presentation::ScriptResistance;
 use super::stored::game_creature_ai_script_policy;
 use super::{
     AiEventKind, AuraStackCondition, CallForHelpInstruction, CastInstruction,
@@ -1549,6 +1550,13 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
                 angle_degrees: parse_i32(angle)?,
             },
         )),
+        ["lethal-floor-percent", percent] => {
+            let percent = parse_u8(percent)?;
+            if percent > 100 {
+                return Err("health threshold exceeds 100%".into());
+            }
+            Ok(CreatureInstruction::SetLethalFloorPercent(percent))
+        }
         ["lethal-floor", enabled] => Ok(CreatureInstruction::SetLethalDamageFloor(
             SetLethalDamageFloorInstruction {
                 enabled: match *enabled {
@@ -1569,6 +1577,11 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
         ["threat-all", percent] => Ok(CreatureInstruction::ScaleAllThreat(
             ScaleAllThreatInstruction {
                 percent: parse_i32(percent)?,
+            },
+        )),
+        ["faction-until-combat-stop", faction] => Ok(CreatureInstruction::Presentation(
+            CreaturePresentationInstruction::FactionUntilCombatStop {
+                faction_template: nonzero_u32(faction, "faction")?,
             },
         )),
         ["faction-until-home", faction] => Ok(CreatureInstruction::Presentation(
@@ -1627,7 +1640,7 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
         )),
         ["modify-unit-flags", mask, op] => {
             let flags = parse_u32(mask)?;
-            if flags == 0 || flags & !crate::creatures::presentation::SCRIPT_UNIT_FLAGS != 0 {
+            if flags & !crate::creatures::presentation::SCRIPT_UNIT_FLAGS != 0 {
                 return Err("invalid script unit flags".into());
             }
             Ok(CreatureInstruction::Presentation(
@@ -1639,8 +1652,8 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
         }
         ["npc-flags", flags, operation] => {
             let flags = parse_u32(flags)?;
-            if flags == 0 || flags & !3 != 0 {
-                return Err("NPC flags must name gossip or quests".into());
+            if flags & !lyracore_shared::constants::npc_flags::SCRIPT_NPC_FLAGS != 0 {
+                return Err("invalid script NPC flags".into());
             }
             let operation = match *operation {
                 "add" => super::RelayFlagOperation::Add,
@@ -1659,6 +1672,8 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
             CreaturePresentationInstruction::SetNpcFlags {
                 flags: match *flags {
                     "clear" => NpcFlagsProjection::Clear,
+                    "gossip" => NpcFlagsProjection::Gossip,
+                    "quest" => NpcFlagsProjection::QuestGiver,
                     "gossip-and-quest" => NpcFlagsProjection::GossipAndQuest,
                     value => return Err(format!("unknown NPC flag projection: {value}")),
                 },
@@ -1667,6 +1682,18 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
         ["set-fly", enabled] => Ok(CreatureInstruction::Presentation(
             CreaturePresentationInstruction::SetFly(parse_bool(enabled)?),
         )),
+        ["resistance", school, value] => {
+            let school = parse_u8(school)?;
+            if !(2..=6).contains(&school) {
+                return Err("expected a school from fire through arcane".into());
+            }
+            Ok(CreatureInstruction::Presentation(
+                CreaturePresentationInstruction::SetResistance(ScriptResistance {
+                    school,
+                    value: parse_i32(value)?,
+                }),
+            ))
+        }
         ["max-mana", max] => Ok(CreatureInstruction::Presentation(
             CreaturePresentationInstruction::SetMaxMana(parse_u32(max)?),
         )),
@@ -3162,6 +3189,40 @@ mod tests {
             CreatureInstruction::Presentation(CreaturePresentationInstruction::RestoreFaction)
         ));
         assert!(parse_instruction("faction:0").is_err());
+    }
+
+    #[test]
+    fn direct_fields_decode_only_named_schools_and_flags() {
+        assert_eq!(
+            parse_instruction("resistance:6:306").unwrap(),
+            CreatureInstruction::Presentation(CreaturePresentationInstruction::SetResistance(
+                ScriptResistance {
+                    school: 6,
+                    value: 306,
+                }
+            ))
+        );
+        for encoded in [
+            "resistance:2:0",
+            "modify-unit-flags:0:add",
+            "modify-unit-flags:33554752:add",
+            "npc-flags:4:remove",
+            "npc-flags:gossip",
+            "npc-flags:quest",
+            "faction-until-combat-stop:754",
+            "lethal-floor-percent:1",
+        ] {
+            assert!(parse_instruction(encoded).is_ok(), "{encoded}");
+        }
+        for encoded in [
+            "resistance:1:1",
+            "resistance:7:1",
+            "lethal-floor-percent:101",
+            "modify-unit-flags:4:add",
+            "npc-flags:8:add",
+        ] {
+            assert!(parse_instruction(encoded).is_err(), "{encoded}");
+        }
     }
 
     #[test]

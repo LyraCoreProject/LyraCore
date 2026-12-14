@@ -2,7 +2,7 @@ use super::{encode_definition, pack_definition_batches, EventAiPlan};
 use crate::dump::TableRows;
 use crate::world_source::Row;
 use anyhow::{ensure, Context, Result};
-use lyracore_shared::constants::unit_flags::SCRIPT_UNIT_FLAGS;
+use lyracore_shared::constants::{npc_flags::SCRIPT_NPC_FLAGS, unit_flags::SCRIPT_UNIT_FLAGS};
 use lyracore_shared::eventai::ScriptTable;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -1792,15 +1792,14 @@ impl Source {
                 flags: c.flags & 8,
                 ..c.clone()
             };
-            let action =
-                if c.kind == 4 && a == 46 && b != 0 && b & !SCRIPT_UNIT_FLAGS == 0 && d <= 2 {
-                    format!(
-                        "modify-unit-flags:{b}:{}",
-                        ["toggle", "add", "remove"][d as usize]
-                    )
-                } else {
-                    self.compile_command(&local, compiled, templates)?
-                };
+            let action = if c.kind == 4 && a == 46 && b & !SCRIPT_UNIT_FLAGS == 0 && d <= 2 {
+                format!(
+                    "modify-unit-flags:{b}:{}",
+                    ["toggle", "add", "remove"][d as usize]
+                )
+            } else {
+                self.compile_command(&local, compiled, templates)?
+            };
             return Ok(format!("as:{source}:{action}"));
         }
         let friendly_cast = c.friendly_cast();
@@ -1840,7 +1839,13 @@ impl Source {
                 _ => Err(unsupported()),
             };
         }
-        let target = if friendly_cast {
+        // d9173eca ScriptCommand_ModifyFlags and ScriptCommand_SetPhase read only source.
+        // Infantry 1518402 selects its victim and Zul'Farrak 727602/728602 select spawn
+        // 81524 without swapping it in.
+        let source_only = c.flags & 7 == 0 && matches!((c.kind, c.target), (4, 1) | (44..=46, 11));
+        let target = if source_only {
+            "provided".to_owned()
+        } else if friendly_cast {
             let [range, argument] = c.target_params;
             let initial = if c.flags & 1 != 0 { "swap." } else { "" };
             format!("friendly.{initial}{}.{range}.{argument}", c.target)
@@ -1863,7 +1868,7 @@ impl Source {
         } else {
             c.target()?
         };
-        let actor = c.target == 0 && c.flags & 3 == 0;
+        let actor = source_only || (c.target == 0 && c.flags & 3 == 0);
         let no_extra = d == 0 && e == 0;
         match c.kind {
             0 => {
@@ -1888,18 +1893,22 @@ impl Source {
             }
             2 if actor => match (a, b) {
                 (147, 0) => Ok("npc-flags:clear".into()),
+                (147, 1) => Ok("npc-flags:gossip".into()),
+                (147, 2) => Ok("npc-flags:quest".into()),
                 (147, 3) => Ok("npc-flags:gossip-and-quest".into()),
+                // d9173eca UpdateFields.h FIELD_UNIT_FIELD_RESISTANCES_02 through _06.
+                (157..=161, value) => Ok(format!("resistance:{}:{}", a - 155, value as i32)),
                 (29, max) => Ok(format!("max-mana:{max}")),
                 (165, ap) => Ok(format!("attack-power:{ap}")),
                 (23, 0) => Ok("mana:empty".into()),
                 (37, 0) => Ok("virtual-main-hand:clear".into()),
                 _ => Err(unsupported()),
             },
-            4 if actor && a == 147 && b != 0 && b & !3 == 0 && d <= 2 => Ok(format!(
+            4 if actor && a == 147 && b & !SCRIPT_NPC_FLAGS == 0 && d <= 2 => Ok(format!(
                 "npc-flags:{b}:{}",
                 ["toggle", "add", "remove"][d as usize]
             )),
-            4 if actor && a == 46 && b != 0 && b & !SCRIPT_UNIT_FLAGS == 0 && d <= 2 => {
+            4 if actor && a == 46 && b & !SCRIPT_UNIT_FLAGS == 0 && d <= 2 => {
                 let flag = match b {
                     _ if d == 0 => return Ok(format!("modify-unit-flags:{b}:toggle")),
                     2 => "not-attackable",
@@ -2032,6 +2041,10 @@ impl Source {
             20 if actor && a == 15 => c.follow(),
             20 if actor => Ok(format!("idle:{}", c.idle_movement()?)),
             22 if actor && a == 0 => Ok("restore-faction".into()),
+            // CreatureDefines.h TEMPFACTION_RESTORE_COMBAT_STOP (243401 and 981606).
+            22 if actor && matches!(b, 2 | 3) && no_extra && self.factions.contains(&a) => {
+                Ok(format!("faction-until-combat-stop:{a}"))
+            }
             22 if actor && matches!(b, 4 | 5) && no_extra && self.factions.contains(&a) => {
                 Ok(format!("faction-until-home:{a}"))
             }
@@ -2083,7 +2096,12 @@ impl Source {
             49 if c.target <= 1 && a == 0 => Ok("zone-combat-refresh".into()),
             50 if c.target <= 1 => Ok(format!("help:{}", c.help_radius()?)),
             51 if c.target <= 1 && a <= 2 => Ok(format!("sheath:{a}")),
-            52 if c.target <= 1 && b == 0 && a <= 1 => Ok(format!(
+            // d9173eca ScriptCommand_Invincibility tests isPercent for truth, including
+            // Miss Danna's UINT32_MAX. Zero disables either form of the threshold.
+            52 if actor && b != 0 && (1..=100).contains(&a) => {
+                Ok(format!("lethal-floor-percent:{a}"))
+            }
+            52 if c.target <= 1 && (a == 0 || (b == 0 && a == 1)) => Ok(format!(
                 "lethal-floor:{}",
                 if a == 1 { "on" } else { "off" }
             )),
@@ -2444,7 +2462,8 @@ impl Command {
             _ => false,
         };
         swapped
-            && (matches!(self.kind, 5 | 34 | 42 | 43 | 52 | 55 | 60 | 67 | 73)
+            && (matches!(self.kind, 5 | 34 | 42 | 43 | 55 | 60 | 67 | 73)
+                || (self.kind == 52 && (self.longs[0] == 0 || self.longs[1] == 0))
                 || (self.kind == 0 && self.target == 0)
                 || (self.kind == 4 && matches!(self.longs[0], 46 | 147))
                 || (self.kind == 1 && self.ints[0] == 0 && self.longs[1] == 0)
@@ -3623,6 +3642,45 @@ mod tests {
     }
 
     #[test]
+    fn direct_field_phase_and_health_commands_keep_world_source_operands() {
+        let mut source = source();
+        source.factions.extend([97, 754]);
+        let compile = |c: Command| {
+            source
+                .compile_command(&c, &mut Compiled::default(), &HashSet::new())
+                .unwrap()
+        };
+        for school in 2..=6 {
+            for value in [0, 300 + school] {
+                let mut field = step(2, [155 + school, value, 0, 0]);
+                field.flags = 4;
+                assert_eq!(compile(field), format!("resistance:{school}:{value}"));
+            }
+        }
+        let mut infantry = step(4, [46, 512, 2, 0]);
+        infantry.target = 1;
+        assert_eq!(compile(infantry), "unit-flags:clear:immune-to-creatures");
+        let mut phase = step(44, [1, 0, 0, 0]);
+        phase.target = 11;
+        phase.target_params = [81524, 0];
+        assert_eq!(compile(phase), "phase:1");
+        for (kind, longs, expected) in [
+            (4, [46, 33554752, 1, 0], "modify-unit-flags:33554752:add"),
+            (4, [46, 0, 1, 0], "modify-unit-flags:0:add"),
+            (4, [147, 4, 2, 0], "npc-flags:4:remove"),
+            (2, [147, 1, 0, 0], "npc-flags:gossip"),
+            (2, [147, 2, 0, 0], "npc-flags:quest"),
+            (22, [97, 2, 0, 0], "faction-until-combat-stop:97"),
+            (22, [754, 2, 0, 0], "faction-until-combat-stop:754"),
+            (52, [1, 1, 0, 0], "lethal-floor-percent:1"),
+            (52, [1, u32::MAX, 0, 0], "lethal-floor-percent:1"),
+            (52, [0, 1, 0, 0], "lethal-floor:off"),
+        ] {
+            assert_eq!(compile(step(kind, longs)), expected);
+        }
+    }
+
+    #[test]
     fn random_phase_zero_is_a_choice_only_in_the_first_two_slots() {
         let source = source();
         let mut compiled = Compiled::default();
@@ -4499,7 +4557,9 @@ mod tests {
         assert!(!plan.definition_rows[0].contains("rajaxx-spawn-protection"));
         source.scripts.insert(10, vec![step(4, [46, 832, 1, 0])]);
         let (plan, _) = source.assemble(&HashSet::from([15341]), &HashSet::from([15341]));
-        assert!(plan.definition_rows.is_empty());
+        assert_eq!(plan.definition_rows.len(), 1);
+        assert!(plan.definition_rows[0].contains("modify-unit-flags:832:add"));
+        assert!(!plan.definition_rows[0].contains("rajaxx-spawn-protection"));
     }
 }
 

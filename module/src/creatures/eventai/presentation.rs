@@ -48,6 +48,12 @@ pub struct ScriptDisplay {
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScriptResistance {
+    pub school: u8,
+    pub value: i32,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CreaturePresentationInstruction {
     SetFaction { faction_template: u32 },
     ShowTemplateDisplay { template_entry: u32 },
@@ -78,4 +84,6 @@ pub enum CreaturePresentationInstruction {
     SetAttackPower(u32),
     SetFly(bool),
     Appearance(super::relay::DirectAppearance),
+    SetResistance(ScriptResistance),
+    FactionUntilCombatStop { faction_template: u32 },
 }

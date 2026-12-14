@@ -6,24 +6,30 @@ pub(super) fn execute<W: EventAiWorld>(
     context: &EventContext,
     instruction: &CreatureInstruction,
 ) -> ActionResult {
-    match instruction {
-        CreatureInstruction::SetLethalDamageFloor(floor) => {
-            // A relay can set the floor before the first EventAI state row exists.
-            let revision = world.eventai_definition(context.creature_guid).revision;
-            if world.eventai_set_lethal_damage_floor(context.creature_guid, revision, floor.enabled)
-            {
-                ActionResult::Applied
-            } else {
-                ActionResult::Refused
-            }
+    let guid = context.creature_guid;
+    let threshold = match instruction {
+        CreatureInstruction::SetLethalDamageFloor(floor) => u32::from(floor.enabled),
+        CreatureInstruction::SetLethalFloorPercent(percent) => {
+            let Some(unit) = world.eventai_unit(guid) else {
+                return ActionResult::Refused;
+            };
+            // d9173eca ScriptCommand_Invincibility snapshots max health at execution.
+            unit.max_health.wrapping_mul(u32::from(*percent)) / 100
         }
         CreatureInstruction::ForceDeath => {
-            if world.eventai_force_death(context.creature_guid) {
+            return if world.eventai_force_death(guid) {
                 ActionResult::Applied
             } else {
                 ActionResult::Refused
-            }
+            };
         }
-        _ => ActionResult::Unsupported,
+        _ => return ActionResult::Unsupported,
+    };
+    // A relay can set the floor before the first EventAI state row exists.
+    let revision = world.eventai_definition(guid).revision;
+    if world.eventai_set_lethal_damage_floor(guid, revision, threshold) {
+        ActionResult::Applied
+    } else {
+        ActionResult::Refused
     }
 }

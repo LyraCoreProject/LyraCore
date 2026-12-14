@@ -200,8 +200,26 @@ fn unit_gear_terms(ctx: &ReducerContext, unit_guid: u64, school_mask: u8) -> Res
     gear_terms(school_mask, crate::items::resistance_items(ctx, unit_guid))
 }
 
-/// The signed Aura and gear resistance of a school, before any floor at zero.
+// d9173eca ScriptCommand_FieldSet writes the final UNIT_FIELD_RESISTANCES value,
+// including explicit zero. Both spell rolls and field reads must see the same replacement.
+fn scripted_resistance(ctx: &ReducerContext, guid: u64, school_mask: u8) -> Option<i32> {
+    use crate::creatures::presentation::game_creature_presentation;
+    let index = school_index(school_mask)?;
+    if index < 2 {
+        return None;
+    }
+    ctx.db
+        .game_creature_presentation()
+        .creature_guid()
+        .find(guid)?
+        .resistance(index)
+}
+
+/// The signed resistance of a school, before any floor at zero.
 pub(crate) fn resistance_bonus(ctx: &ReducerContext, unit_guid: u64, school_mask: u8) -> i32 {
+    if let Some(value) = scripted_resistance(ctx, unit_guid, school_mask) {
+        return value;
+    }
     unit_gear_terms(ctx, unit_guid, school_mask)
         .with_auras(school_mask, aura_amounts(ctx, unit_guid))
         .resolve_school(school_mask, EntityArmor::None)
@@ -238,6 +256,11 @@ fn resistance_with(
     school_mask: u8,
     auras: impl IntoIterator<Item = AuraAmount>,
 ) -> u32 {
+    if !unit.is_player() {
+        if let Some(value) = scripted_resistance(ctx, unit.guid, school_mask) {
+            return value.max(0) as u32;
+        }
+    }
     let mut terms = unit_gear_terms(ctx, unit.guid, school_mask).with_auras(school_mask, auras);
     if terms.intellect_pct != 0 && school_mask == RESIST_ARMOR && unit.is_player() {
         terms.intellect = super::effective_stat(ctx, unit, STAT_INT);

@@ -975,6 +975,7 @@ pub enum CreatureInstruction {
     CreatureGroup(super::relay::DirectGroup),
     TaxiPath(ScriptTaxi),
     SendScriptEvent(ScriptEventSend),
+    SetLethalFloorPercent(u8),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]

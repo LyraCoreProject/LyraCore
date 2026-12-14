@@ -276,7 +276,7 @@ struct Scenario {
     eventai_movement: RefCell<HashMap<u64, ScenarioMovement>>,
     eventai_paths: RefCell<HashMap<(u32, u32, u32), Vec<Waypoint>>>,
     eventai_summon_expiry: RefCell<HashMap<u64, ScenarioSummonExpiry>>,
-    eventai_lethal_floors: RefCell<HashMap<u64, DefinitionRevision>>,
+    eventai_lethal_floors: RefCell<HashMap<u64, (DefinitionRevision, u32)>>,
     eventai_forced_deaths: RefCell<Vec<u64>>,
     eventai_forced_despawns: RefCell<Vec<(u64, u32)>>,
     eventai_ai_events: RefCell<Vec<(u64, u64, eventai::AiEventKind, u32)>>,
@@ -519,7 +519,10 @@ impl Scenario {
     }
 
     fn eventai_lethal_floor(&self, guid: u64) -> Option<DefinitionRevision> {
-        self.eventai_lethal_floors.borrow().get(&guid).copied()
+        self.eventai_lethal_floors
+            .borrow()
+            .get(&guid)
+            .map(|(revision, _)| *revision)
     }
 
     fn eventai_forced_deaths(&self) -> Vec<u64> {
@@ -2116,7 +2119,7 @@ impl EventAiWorld for Scenario {
         self.eventai_rule_state.borrow_mut().remove(&creature_guid);
         self.eventai_lethal_floors
             .borrow_mut()
-            .retain(|guid, owner| *guid != creature_guid || *owner == revision);
+            .retain(|guid, (owner, _)| *guid != creature_guid || *owner == revision);
         self.eventai_movement.borrow_mut().remove(&creature_guid);
         let mut states = self.eventai_creature_state.borrow_mut();
         let state = states.entry(creature_guid).or_default();
@@ -3154,17 +3157,17 @@ impl EventAiWorld for Scenario {
         &mut self,
         creature_guid: u64,
         revision: DefinitionRevision,
-        enabled: bool,
+        threshold: u32,
     ) -> bool {
         if !self.creatures.borrow().contains_key(&creature_guid)
             || self.corpses.borrow().contains(&creature_guid)
         {
             return false;
         }
-        if enabled {
+        if threshold != 0 {
             self.eventai_lethal_floors
                 .borrow_mut()
-                .insert(creature_guid, revision);
+                .insert(creature_guid, (revision, threshold));
         } else {
             self.eventai_lethal_floors
                 .borrow_mut()
@@ -3174,8 +3177,10 @@ impl EventAiWorld for Scenario {
     }
 
     fn eventai_lethal_self_damage(&mut self, guid: u64) -> bool {
-        if self.eventai_lethal_floor(guid).is_some() {
-            self.creatures.borrow_mut().get_mut(&guid).unwrap().health = 1;
+        if let Some(&(_, threshold)) = self.eventai_lethal_floors.borrow().get(&guid) {
+            let mut creatures = self.creatures.borrow_mut();
+            let unit = creatures.get_mut(&guid).unwrap();
+            unit.health = unit.health.min(threshold);
             return true;
         }
         self.eventai_force_death(guid)
