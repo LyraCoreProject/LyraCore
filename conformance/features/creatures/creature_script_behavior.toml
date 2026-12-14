@@ -43,6 +43,11 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "object_options_credit_the_player_without_reversing_later_commands", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "object_option_checks_the_players_condition_before_reversing_quest_credit", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "wrenix_conjures_keep_the_apparatus_as_the_triggered_cast_target", rung = "unit" },
+    { path = "module/tests/quest_gossip_scripts.rs", function = "a_delayed_remove_aura_uses_the_player_after_the_initial_swap", rung = "durable_module" },
+    { path = "module/tests/gossip_options.rs", function = "object_option_uses_the_object_for_range_and_the_player_for_conjured_items", rung = "durable_module" },
     { path = "importer/src/load.rs", function = "navigation_mesh_bytes_use_the_some_variant_and_length_prefix", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "spewed_larva_arrival_only_binds_the_maraudon_waypoint", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "fathom_stone_guards_both_the_unique_summon_and_aquanis_start", rung = "unit" },
