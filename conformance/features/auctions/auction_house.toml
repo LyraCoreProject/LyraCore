@@ -9,6 +9,9 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["auction_house"]
 prerequisites = []
 tests = [
+    { path = "module/tests/auction_expiry.rs", function = "scheduled_bid_expiry_settles_once_and_a_callback_replay_is_a_no_op", rung = "durable_module" },
+    { path = "module/tests/conformance/auction_offered_item.rs", function = "both_inventory_auctioneers_can_list_in_stormwind", rung = "durable_module" },
+    { path = "module/tests/conformance/auction_offered_item.rs", function = "another_character_on_the_account_counts_toward_the_market_limit", rung = "durable_module" },
     { path = "module/src/native/auction.rs", function = "usable_search_checks_race_life_effective_skill_honor_and_standing", rung = "unit" },
     { path = "module/src/native/auction.rs", function = "usable_fist_weapons_require_fist_skill_even_with_unarmed_skill", rung = "unit" },
     { path = "module/src/native/realm_auction.rs", function = "usable_queries_append_a_variant_and_keep_legacy_viewers_readable", rung = "unit" },
@@ -68,12 +71,6 @@ reason = "LyraCore lists only from an unequipped carried slot and does not run t
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/AuctionHouseHandler.cpp"
 
 [[known_gaps]]
-description = "The inventory fixture lacks the faction and Auction House rows needed by auctioneers 8670 and 8719. The sell step returns a database error and no Auction ID for later steps."
-path = "module/tests/conformance/tier1.rs"
-symbol = "seed_inventory_world"
-evidence = "auction_house sell on modified 61d0a64b2, auction:database and no earlier reply named the auction_id. At 867dc2487 auction_house_for_interaction requires faction template 12 and house 1. vmangos d9173eca AuctionHouseHandler.cpp 230."
-
-[[known_gaps]]
 description = "Auction text search uses the imported name and random property suffix. It cannot select translations or change suffix order for the viewer’s locale."
 path = "module/src/native/auction.rs"
 symbol = "page_for"
@@ -92,19 +89,7 @@ symbol = "expire_auction"
 evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 1435-1463 schedules or settles individual expirations. insert_active_auction takes a prepared Listing and the importer has no auctionhousebot source. World.cpp:2001-2008 calls AuctionHouseBotMgr::Update. AuctionHouse/AuctionHouseBotMgr.cpp:22-116,118-180 loads prices and stacks, counts all listings and posts with owner zero. The bot defaults off."
 
 [[known_gaps]]
-description = "Two Characters on one Account can each post a local Listing in the same house even when the intended account limit is one. With Auction.AccountConcurrentLimit set to one, vmangos refuses the second with a system message and AUCTION_ERR_DATABASE."
-path = "module/src/auction.rs"
-symbol = "prepare_from_source"
-evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 916-948 and prepare_listing at 1687-1727 validate the item, terms and funds without counting Account listings. Handlers/AuctionHouseHandler.cpp:273-279 checks GetAccountAuctionCount before charging. AuctionHouse/AuctionHouseMgr.h:141 and AuctionHouseMgr.cpp:71-76 index by owner Account. World.cpp:538 defaults the limit to zero."
-
-[[known_gaps]]
 description = "Local Auction listings and bids have no trial restriction. vmangos refuses both for a trial-restricted Account with AUCTION_ERR_RESTRICTED_ACCOUNT."
 path = "module/src/native/auction.rs"
 symbol = "receive"
 evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 125-168 sends local requests through module/src/auction/native.rs list and bid without trial status. Handlers/AuctionHouseHandler.cpp:255-259,420-424 checks HasTrialRestrictions before either operation."
-
-[[known_gaps]]
-description = "A local Auction sold at expiry generates Mail and notices without a separate sale record pairing the original item GUID and count with seller, winner and price. vmangos writes a Bid transaction when transaction logging is enabled."
-path = "module/src/auction.rs"
-symbol = "complete_expiry"
-evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 1402-1431 settles the sale and closes the Listing. AuctionHouse/AuctionHouseMgr.cpp:640-661 AuctionHouseObject::Update emits Bid through World.cpp:3151-3178 World::LogTransaction when LogsDB.Transactions is enabled."

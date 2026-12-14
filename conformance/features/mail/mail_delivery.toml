@@ -12,6 +12,7 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/src/mail.rs", function = "mail_spam_excerpt_stops_before_a_split_character_and_escapes_chat_controls", rung = "unit" },
     { path = "module/tests/mail_delivery.rs", function = "mail_spam_counts_accounts_and_drops_a_new_recipient_before_charging", rung = "durable_module" },
     { path = "module/tests/mail_delivery.rs", function = "mail_logs_gifts_at_send_and_cod_at_collection_without_extending_expiry", rung = "durable_module" },
     { path = "module/src/mail.rs", function = "cod_tag_uses_the_highest_account_level_and_a_strict_threshold", rung = "unit" },
@@ -97,7 +98,7 @@ symbol = "delivery_subject"
 evidence = "vmangos d9173eca Handlers/MailHandler.cpp:168-170 checks GetAccountMaxLevel. CharacterProfile in module/src/native/directory.rs carries the Account ID without the level."
 
 [[known_gaps]]
-description = "MailSpam counts distinct recipient Accounts on the sending Shard. A sender using Characters on different Shards can exceed a Realm-wide limit. The staff report reaches local GMs and identifies both Characters but lacks the vmangos log link and message excerpt."
+description = "MailSpam counts distinct recipient Accounts on the sending Shard. A sender using Characters on different Shards can exceed a Realm-wide limit. Local GMs see both Characters and a message excerpt, but no log ID for the full message."
 path = "module/src/mail.rs"
 symbol = "allow_send"
-evidence = "vmangos d9173eca AccountMgr.cpp:512-530 stores one history per Account. Handlers/MailHandler.cpp:330-353 logs message details and reports the log ID to GMs. LyraCore stores game_mail_contact on the sending Shard and reports through native/mail.rs report_to_staff."
+evidence = "vmangos d9173eca AccountMgr.cpp:512-530 stores one history per Account. Handlers/MailHandler.cpp:330-353 logs message details and reports the log ID to GMs. LyraCore stores game_mail_contact on the sending Shard and reports through native/mail.rs notify_staff."

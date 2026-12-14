@@ -19,13 +19,58 @@ impl From<AuctionRefusal> for BidRefusal {
     }
 }
 
+pub(crate) enum ListingRefusal {
+    Auction(AuctionRefusal),
+    AccountLimit,
+}
+
+impl From<AuctionRefusal> for ListingRefusal {
+    fn from(refusal: AuctionRefusal) -> Self {
+        Self::Auction(refusal)
+    }
+}
+
+fn at_account_limit(ctx: &ReducerContext, seller: u64, house: u32) -> Result<bool, AuctionRefusal> {
+    use crate::game_character;
+    use crate::package_config::game_package_config;
+    use lyracore_shared::auction::market_of;
+
+    let limit = ctx
+        .db
+        .game_package_config()
+        .by_package_key()
+        .filter(("auction", "Auction.AccountConcurrentLimit"))
+        .next()
+        .and_then(|row| row.value.parse::<u32>().ok())
+        .unwrap_or(0);
+    if limit == 0 {
+        return Ok(false);
+    }
+    let account = crate::helpers::character_by_guid(ctx, seller)
+        .ok_or(AuctionRefusal::Database)?
+        .account_id;
+    let auctions = ctx.db.game_auction();
+    let mut remaining = limit;
+    for owner in ctx.db.game_character().by_account().filter(account) {
+        for row in auctions.by_owner().filter(owner.guid) {
+            if market_of(row.house) == market_of(house) {
+                remaining -= 1;
+                if remaining == 0 {
+                    return Ok(true);
+                }
+            }
+        }
+    }
+    Ok(false)
+}
+
 pub(crate) fn list(
     ctx: &ReducerContext,
     seller_guid: u64,
     auctioneer_guid: u64,
     item_guid: u64,
     terms: ListingTerms,
-) -> Result<u32, AuctionRefusal> {
+) -> Result<u32, ListingRefusal> {
     let house = auction_house_for_interaction(ctx, seller_guid, auctioneer_guid)
         .ok_or(AuctionRefusal::Database)?;
     if ctx.db.game_item_instance().guid().find(item_guid).is_none() {
@@ -51,6 +96,9 @@ pub(crate) fn list(
             return Ok(receipt.auction_id);
         }
     }
+    if at_account_limit(ctx, seller_guid, house.id)? {
+        return Err(ListingRefusal::AccountLimit);
+    }
     let operation_id = *crate::auth::reserve_guids(ctx, 1, u64::MAX)
         .map_err(|_| AuctionRefusal::Database)?
         .start();
@@ -64,6 +112,7 @@ pub(crate) fn list(
             terms,
         },
     )
+    .map_err(Into::into)
 }
 
 // Returns the accepted price, which can be below the offer at buyout.

@@ -10,6 +10,10 @@ fn scheduled_bid_expiry_settles_once_and_a_callback_replay_is_a_no_op() {
     standalone.assert_call("claim_operator", &[]);
     standalone.assert_call("install_guid_range", &["0"]);
     standalone.clear_schedule("game_event_reaper_schedule");
+    standalone.assert_call(
+        "set_package_config",
+        &["\"auction\"", "\"LogsDB.Transactions\"", "\"true\"", "true"],
+    );
     standalone.assert_call("debug_stage_auction_expiry_fixture", &[]);
 
     standalone.wait_until_call_succeeds("debug_verify_auction_expiry_fixture", &[]);
@@ -20,6 +24,21 @@ fn scheduled_bid_expiry_settles_once_and_a_callback_replay_is_a_no_op() {
     ] {
         standalone.assert_call(reducer, &[]);
     }
+
+    let sales = standalone.query_rows("SELECT * FROM game_auction_sale");
+    assert_eq!(
+        sales.len(),
+        1,
+        "neither unsold nor replayed auctions log a sale"
+    );
+    let sale = &sales[0];
+    assert_eq!(sale["auction_id"], "5090060");
+    assert_eq!(sale["seller_guid"], "5090060");
+    assert_eq!(sale["winner_guid"], "5090061");
+    assert_eq!(sale["item_guid"], "5090063");
+    assert_eq!(sale["item_entry"], "5090060");
+    assert_eq!(sale["item_count"], "2");
+    assert_eq!(sale["price"], "201");
 
     standalone.assert_call("debug_stage_legacy_auction_mail_fixture", &[]);
 

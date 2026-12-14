@@ -117,11 +117,20 @@ fn firing(mail: &Mail, due: Timestamp, now: Timestamp, deadline: Option<Timestam
     }
 }
 
+// OldMailsReturner skips online recipients until a later half-hour pass.
+fn expiry_action(action: Firing, now: Timestamp, online: impl FnOnce() -> bool) -> Firing {
+    if matches!(action, Firing::Expire(_)) && online() {
+        Firing::Rearm(now + spacetimedb::TimeDuration::from_micros(1_801 * MICROS_PER_SEC))
+    } else {
+        action
+    }
+}
+
 fn delivery(mail: &Mail) -> Timestamp {
     Timestamp::from_micros_since_unix_epoch(mail.deliver_micros)
 }
 
-fn capped_expiry(mail: &Mail, deadline: Option<Timestamp>) -> Timestamp {
+pub(crate) fn capped_expiry(mail: &Mail, deadline: Option<Timestamp>) -> Timestamp {
     let expires = expires_at(mail);
     deadline.map_or(expires, |cap| cap.min(expires))
 }
@@ -247,12 +256,11 @@ pub(crate) fn fire(ctx: &ReducerContext, timer: &MailTimer) {
         ScheduleAt::Time(at) => crate::time::scheduled_time(ctx, at),
         ScheduleAt::Interval(_) => crate::time::now(ctx),
     };
-    match firing(
-        &mail,
-        due,
-        crate::time::now(ctx),
-        read_deadline(ctx, mail.id),
-    ) {
+    let now = crate::time::now(ctx);
+    let action = firing(&mail, due, now, read_deadline(ctx, mail.id));
+    match expiry_action(action, now, || {
+        crate::native::has_world_session(ctx, mail.recipient_guid)
+    }) {
         Firing::Rearm(at) => arm(ctx, mail.id, at),
         Firing::Deliver { expires } => {
             arrive(ctx, mail.recipient_guid);
@@ -445,8 +453,25 @@ mod tests {
         assert_eq!(
             firing(&m, at(SENT + 3 * DAY), at(SENT + 3 * DAY), None),
             Firing::Rearm(at(end)),
-            "a paid cash on delivery price gives the letter its 30 days"
+            "an early timer without a deadline waits for normal expiry"
         );
+    }
+
+    #[test]
+    fn online_recipients_keep_expired_letters_until_a_pass_after_logout() {
+        let now = at(SENT + 31 * DAY);
+        for letter in [
+            mail(MailSender::Character(1)),
+            with_item(MailSender::Character(1)),
+        ] {
+            let action = firing(&letter, expires_at(&letter), now, None);
+            let retry = now + spacetimedb::TimeDuration::from_micros(1_801 * MICROS_PER_SEC);
+            assert_eq!(expiry_action(action, now, || true), Firing::Rearm(retry));
+            assert_eq!(
+                expiry_action(firing(&letter, retry, retry, None), retry, || false),
+                Firing::Expire(expiry_of(&letter))
+            );
+        }
     }
 
     #[test]

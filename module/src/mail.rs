@@ -512,12 +512,23 @@ pub(crate) fn delivered_mail(ctx: &ReducerContext, mail_id: u64) -> Option<Mail>
         .find(mail_id)
         .filter(|m| m.is_delivered(crate::time::now(ctx)))
 }
-pub(crate) fn has_unread(ctx: &ReducerContext, recipient_guid: u64) -> bool {
+pub(crate) fn inbox(ctx: &ReducerContext, recipient_guid: u64) -> impl Iterator<Item = Mail> + '_ {
+    let now = crate::time::now(ctx);
     ctx.db
         .game_mail()
         .by_recipient()
-        .filter(&recipient_guid)
-        .any(|m| !m.was_read && m.is_delivered(crate::time::now(ctx)))
+        .filter(recipient_guid)
+        .filter(move |mail| {
+            mail.is_delivered(now)
+                && crate::mail_timer::capped_expiry(
+                    mail,
+                    crate::mail_timer::read_deadline(ctx, mail.id),
+                ) > now
+        })
+}
+
+pub(crate) fn has_unread(ctx: &ReducerContext, recipient_guid: u64) -> bool {
+    inbox(ctx, recipient_guid).any(|mail| !mail.was_read)
 }
 #[cfg(feature = "debug_reducers")]
 #[spacetimedb::reducer]
@@ -658,6 +669,14 @@ pub struct MailContact {
 }
 crate::outside_table_catalog!(game_mail_contact);
 
+// MailHandler takes the first 30 bytes. Keep valid UTF-8 and prevent a sender
+// from inserting client formatting or additional lines in a staff message.
+fn spam_excerpt(body: &str) -> String {
+    body[..body.floor_char_boundary(30)]
+        .replace(char::is_control, " ")
+        .replace('|', "||")
+}
+
 fn allow_send(
     ctx: &ReducerContext,
     sender_guid: u64,
@@ -697,12 +716,14 @@ fn allow_send(
         .count()
         == limit
     {
-        crate::native::mail::report_to_staff(
+        let report = format!(
+            "[ChatSpam] Mail limit reached for character {sender_guid} sending to character {}",
+            mail.recipient_guid
+        );
+        spacetimedb::log::warn!("{report}");
+        crate::native::mail::notify_staff(
             ctx,
-            format!(
-                "[ChatSpam] Mail limit reached for character {sender_guid} sending to character {}",
-                mail.recipient_guid
-            ),
+            format!("{report} (\"{}...\")", spam_excerpt(&mail.body)),
         );
         return Ok(false);
     }
@@ -949,7 +970,11 @@ pub(crate) fn apply_mark_read(
     recipient_guid: u64,
     mail_id: u64,
 ) -> Result<(), crate::Refusal> {
-    let row = delivered_mail(ctx, mail_id)
+    let row = ctx
+        .db
+        .game_mail()
+        .id()
+        .find(mail_id)
         .filter(|m| m.recipient_guid == recipient_guid)
         .ok_or_else(|| lyracore_shared::mail::NOT_YOUR_MAIL.to_string())?;
     crate::mail_timer::mark_read(ctx, &row);
@@ -1436,6 +1461,14 @@ mod tests {
             0,
             "a character letter arrives at once"
         );
+    }
+
+    #[test]
+    fn mail_spam_excerpt_stops_before_a_split_character_and_escapes_chat_controls() {
+        let prefix = "a".repeat(29);
+        assert_eq!(spam_excerpt(&format!("{prefix}øtail")), prefix);
+        assert_eq!(spam_excerpt("|Hitem:1\nend"), "||Hitem:1 end");
+        assert_eq!(spam_excerpt(&"a".repeat(31)), "a".repeat(30));
     }
 
     #[test]

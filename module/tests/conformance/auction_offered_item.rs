@@ -520,3 +520,125 @@ fn auction_search_filters_and_orders_before_paging_and_counts_bidder_refreshes()
         3,
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn another_character_on_the_account_counts_toward_the_market_limit() {
+    let (shard, guid, account, auctioneer) = auction_fixture("auction-account-limit");
+    shard.assert_call(
+        "create_character",
+        &[&account, "\"Alt\"", "1", "1", "0", "0", "0", "0", "0", "0"],
+    );
+    let alt =
+        shard.query_rows("SELECT guid FROM game_character WHERE name = 'Alt'")[0]["guid"].clone();
+    shard.assert_call(
+        "set_package_config",
+        &[
+            "\"auction\"",
+            "\"Auction.AccountConcurrentLimit\"",
+            "\"1\"",
+            "true",
+        ],
+    );
+    let mut connection = enter(&shard, guid);
+    shard.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE owner_guid = {guid}"
+    ));
+    let grant = || {
+        shard.assert_call(
+            "debug_grant_item",
+            &[&guid.to_string(), &FIXTURE_BLADE.to_string(), "1"],
+        );
+        shard.query_rows(&format!(
+            "SELECT guid FROM game_item_instance WHERE owner_guid = {guid}"
+        ))[0]["guid"]
+            .parse::<u64>()
+            .unwrap()
+    };
+    let first = sell_item_body(auctioneer, grant());
+    request(&mut connection, CMSG_AUCTION_SELL_ITEM, first.clone());
+    assert_eq!(shard.query_rows("SELECT id FROM game_auction").len(), 1);
+    let before = money(&shard, guid);
+    let replay = request(&mut connection, CMSG_AUCTION_SELL_ITEM, first);
+    assert!(replay
+        .iter()
+        .any(|(op, body)| *op == SMSG_AUCTION_COMMAND_RESULT && body[8..] == [0; 4]));
+    shard.assert_sql(&format!(
+        "UPDATE game_auction SET owner_guid = {alt} WHERE owner_guid = {guid}"
+    ));
+    let item = grant();
+    let replies = request(
+        &mut connection,
+        CMSG_AUCTION_SELL_ITEM,
+        sell_item_body(auctioneer, item),
+    );
+    let message = b"You have reached the limit of active auctions on your account.";
+    assert!(replies
+        .iter()
+        .any(|(op, body)| *op == 0x96 && body.windows(message.len()).any(|w| w == message)));
+    assert!(replies.contains(&(
+        SMSG_AUCTION_COMMAND_RESULT,
+        vec![0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0]
+    )));
+    assert_eq!(money(&shard, guid), before);
+    assert_eq!(shard.query_rows("SELECT id FROM game_auction").len(), 1);
+    assert_eq!(
+        shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_item_instance WHERE guid = {item}"
+            ))
+            .len(),
+        1
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn both_inventory_auctioneers_can_list_in_stormwind() {
+    let (shard, guid, _) = fixture("auction-inventory-world");
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    for statement in super::inventory_world::STATEMENTS {
+        shard.assert_sql(statement);
+    }
+    shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET money = {SELLER_MONEY} WHERE guid = {guid}"
+    ));
+    let mut connection = enter(&shard, guid);
+    shard.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE owner_guid = {guid}"
+    ));
+    for entry in ["8670", "8719"] {
+        shard.assert_call("debug_spawn_at_feet", &[&guid.to_string(), entry, "2.0"]);
+        let npc = shard.query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {entry}"
+        ))[0]["guid"]
+            .parse::<u64>()
+            .unwrap();
+        shard.assert_call(
+            "debug_grant_item",
+            &[&guid.to_string(), &FIXTURE_BLADE.to_string(), "1"],
+        );
+        let item = shard.query_rows(&format!(
+            "SELECT guid FROM game_item_instance WHERE owner_guid = {guid}"
+        ))[0]["guid"]
+            .parse::<u64>()
+            .unwrap();
+        let packets = request(
+            &mut connection,
+            CMSG_AUCTION_SELL_ITEM,
+            sell_item_body(npc, item),
+        );
+        let listing = shard.query_rows(&format!(
+            "SELECT id FROM game_auction WHERE house = 1 AND item_guid = {item}"
+        ));
+        assert_eq!(listing.len(), 1, "auctioneer {entry}: {packets:?}");
+        let mut ok = listing[0]["id"]
+            .parse::<u32>()
+            .unwrap()
+            .to_le_bytes()
+            .to_vec();
+        ok.extend([0; 8]);
+        assert!(packets.contains(&(SMSG_AUCTION_COMMAND_RESULT, ok)));
+    }
+}
