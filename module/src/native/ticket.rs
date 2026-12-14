@@ -1,6 +1,7 @@
 //! GM tickets: the ticket window's requests and the Operator reducers that answer a ticket. See
 //! docs/schema.md#gm-tickets-modulesrcnativeticketrs.
 
+pub(crate) mod review;
 use lyracore_protocol::{
     codec::{self, GmTicketResult, GmTicketView},
     messages::vanilla::{
@@ -8,6 +9,7 @@ use lyracore_protocol::{
         SMSG_QUERY_TIME_RESPONSE,
     },
 };
+use review::game_gm_ticket_review;
 use spacetimedb::{log, reducer, table, ConnectionId, ReducerContext, SpacetimeType, Table};
 
 use super::{game_native_world_connection, EncodeFailure, Rollback, Unhandled};
@@ -73,7 +75,7 @@ pub enum TicketCloser {
     Operator(spacetimedb::Identity),
 }
 
-/// Shard-local notification opt-in. Never grants GM authority.
+/// Character notification opt-in. Never grants GM authority.
 #[table(accessor = game_gm_ticket_listener)]
 pub struct GmTicketListener {
     #[primary_key]
@@ -123,7 +125,13 @@ crate::outside_table_catalog!(
 
 crate::character_owned!(delete, fn sweep_delete_game_gm_ticket(ctx, character_guid) {
     ctx.db.game_gm_ticket().character_guid().delete(character_guid);
+});
+crate::character_owned!(delete, fn sweep_delete_game_gm_ticket_listener(ctx, character_guid) {
     ctx.db.game_gm_ticket_listener().character_guid().delete(character_guid);
+});
+crate::character_owned!(transfer, fn sweep_transfer_game_gm_ticket_listener(ctx, character_guid, io) {
+    table = game_gm_ticket_listener,
+    primary_key = character_guid,
 });
 crate::character_owned!(transfer, fn sweep_transfer_game_gm_ticket(ctx, character_guid, io) {
     crate::transfer::move_rows(
@@ -354,7 +362,10 @@ fn ticket_packet(ctx: &ReducerContext, ticket: Option<&GmTicket>) -> (u16, Vec<u
     let oldest_open = oldest_open(ctx.db.game_gm_ticket().iter());
     let last_change = system(ctx).last_change_micros;
     let message = displayed(ticket);
+    let review = review::get(ctx, ticket.character_guid);
     codec::build_gm_ticket(Some(GmTicketView {
+        escalation: review.status,
+        viewed: review.viewed,
         message: &message,
         category: ticket.category,
         modified_age: age(ticket.modified_at_micros),
@@ -558,6 +569,10 @@ fn open_ticket(ctx: &ReducerContext, character_name: &str) -> Result<GmTicket, S
 
 fn archive(ctx: &ReducerContext, ticket: GmTicket, closed_by: TicketCloser) {
     ctx.db
+        .game_gm_ticket_review()
+        .character_guid()
+        .delete(ticket.character_guid);
+    ctx.db
         .game_gm_ticket()
         .character_guid()
         .delete(ticket.character_guid);
@@ -595,7 +610,12 @@ pub fn complete_gm_ticket(
     if answer.len() > codec::MAX_GMTICKET_BODY || answer.contains('\0') {
         return Err("a GM answer is NUL-free text no longer than a ticket request".into());
     }
-    let mut ticket = open_ticket(ctx, &character_name)?;
+    let ticket = open_ticket(ctx, &character_name)?;
+    complete(ctx, ticket, answer);
+    Ok(())
+}
+
+fn complete(ctx: &ReducerContext, mut ticket: GmTicket, answer: String) {
     ticket.answer = Some(answer);
     let ticket = ctx.db.game_gm_ticket().character_guid().update(ticket);
     let guid = ticket.character_guid;
@@ -614,11 +634,7 @@ pub fn complete_gm_ticket(
     );
     // The immediate answer shows the previous queue change. Later reads count from this one.
     record_change(ctx);
-    log::info!(
-        "complete_gm_ticket: {character_name} ticket {}",
-        ticket.ticket_number
-    );
-    Ok(())
+    log::info!("complete_gm_ticket: {guid} ticket {}", ticket.ticket_number);
 }
 
 /// vmangos `GMTickets.Enable` and `GMTickets.MinLevel`, for this Shard.

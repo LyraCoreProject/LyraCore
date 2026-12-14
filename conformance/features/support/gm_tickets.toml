@@ -10,6 +10,8 @@ scenarios = ["gm_tickets"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/ticket/review.rs", function = "unassigning_an_escalated_ticket_returns_it_to_the_escalation_queue", rung = "unit" },
+    { path = "module/src/native/ticket/review.rs", function = "ticket_navigation_skips_gaps_and_never_wraps", rung = "unit" },
     { path = "module/src/native/ticket.rs", function = "translated_ticket_notices_keep_name_category_and_number", rung = "unit" },
     { path = "module/tests/gm_tickets.rs", function = "a_bad_replacement_closes_the_answer_only_when_the_queue_is_enabled", rung = "durable_module" },
     { path = "module/tests/gm_tickets.rs", function = "only_an_enabled_online_game_master_receives_ticket_events", rung = "durable_module" },
@@ -39,19 +41,19 @@ symbol = "WorldSession::HandleGMTicketCreateOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "Online GMs receive creation, edit and abandonment notices only on their own Shard. The Operator enables them per Character. Unlike vmangos saved GM flags, this setting does not travel with the Character and a GM cannot toggle it in game."
+description = "Ticket notification preferences now transfer with the Character and can be toggled in game. Creation, edit and abandonment notices still reach only local GMs."
 path = "module/src/native/ticket.rs"
 symbol = "set_gm_ticket_notifications"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Commands/TicketCommands.cpp"
 
 [[known_gaps]]
-description = "A GM-level Account has no .ticket dot-commands in game: none of the 24 command handlers in vmangos TicketCommands.cpp is offered. The Operator reducers and spacetime sql are the only way to a ticket."
+description = "Local .ticket commands do not yet support reload, resetting the number allocator, or the full translated command output and GM broadcasts."
 path = "module/src/gm.rs"
 symbol = "parse_gm_command"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Commands/TicketCommands.cpp"
 
 [[known_gaps]]
-description = "A ticket has no assigned, viewed, escalated or comment state, so SMSG_GMTICKET_GETTICKET always reports it as not escalated and not opened by a GM. 15 of the 24 command handlers in vmangos TicketCommands.cpp have no counterpart even through the Operator: AssignTo, UnAssign, Comment, Escalate, ListEscalated, ListClosed, DeleteById, Reset, ResponseReset, ResponseAppend, ResponseAppendLn, Counter, Next, Previous and Reload."
+description = "Open tickets carry assignment, escalation, comments, response drafts and viewed state. Archived tickets still lose their review details and the admin security threshold is fixed."
 path = "module/src/native/ticket.rs"
 symbol = "ticket_packet"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Commands/TicketCommands.cpp"

@@ -1090,7 +1090,7 @@ fn the_instance_removal_dies_with_the_source_copy_and_is_not_carried() {
     );
 }
 
-const OLD_BLOBS_MAY_LACK: [&str; 33] = [
+const OLD_BLOBS_MAY_LACK: [&str; 35] = [
     "game_auction_bid_hold",
     "game_auction_hold",
     "game_buyback_item",
@@ -1108,6 +1108,8 @@ const OLD_BLOBS_MAY_LACK: [&str; 33] = [
     "game_drunk_sobering",
     "game_fatigue_state",
     "game_gm_ticket",
+    "game_gm_ticket_listener",
+    "game_gm_ticket_review",
     "game_group_join_reset",
     "game_group_target_icon",
     "game_guild_fee_hold",
@@ -1279,6 +1281,8 @@ fn a_filled_old_payload_covers_every_transport_arm() {
         ("game_drunk_sobering", count),
         ("game_fatigue_state", count),
         ("game_gm_ticket", count),
+        ("game_gm_ticket_listener", count),
+        ("game_gm_ticket_review", count),
         ("game_group_join_reset", count),
         ("game_group_target_icon", count),
         ("game_guild_fee_hold", count),

@@ -433,7 +433,21 @@ pub(super) fn receive(
                     return Ok(());
                 }
                 // Commands are local even when the Realm Shard owns the chat audience.
+                let (verb, args) = command_parts(&chat.message[1..]);
                 let reply = match command {
+                    None if route == CommandRoute::DotSay
+                        && verb.eq_ignore_ascii_case("ticket") =>
+                    {
+                        let Some(account) = connection.state.account_id() else {
+                            return Ok(());
+                        };
+                        Some(super::ticket::review::command(
+                            ctx,
+                            guid,
+                            crate::auth::gm_level(ctx, account),
+                            args,
+                        ))
+                    }
                     None if route == CommandRoute::DotSay
                         && is_staff_whispers(&chat.message[1..]) =>
                     {
