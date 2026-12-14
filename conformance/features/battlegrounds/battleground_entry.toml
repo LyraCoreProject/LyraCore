@@ -249,12 +249,6 @@ symbol = "grant_removed"
 evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_entry accept, departure stream missing 20 packets with opcode 170. vmangos d9173eca Player.cpp:4189 Player::DestroyForPlayer."
 
 [[known_gaps]]
-description = "The Warsong Gulch fixture places the Alliance start over four yards from the recorded start. The Horde start also differs in all three coordinates."
-path = "conformance/support/battleground_world.rs"
-symbol = "STATEMENTS"
-evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_entry accept and battleground_state accept_h1, opcode 62. Fixture rows 769 and 770 give x = 1523.81 and 933.331. The vmangos d9173eca Golden Traces give 1519.530273 and 933.331482."
-
-[[known_gaps]]
 description = "On a world port the client gets Account data times and two proficiency packets that vmangos omits. The clock precedes the action buttons and factions, and the rest and bind packets follow them. vmangos sends rest and bind first and the clock after factions."
 path = "crates/lyracore-protocol/src/codec/entity.rs"
 symbol = "login_sequence_messages"

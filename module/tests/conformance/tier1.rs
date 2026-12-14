@@ -1075,7 +1075,12 @@ fn seed_battleground_world(
     scenario: &wire_client::scenario::Scenario,
 ) -> Result<()> {
     seed_warrior_world(shard, scenario)?;
-    seed_statements(shard, super::battleground_world::STATEMENTS)
+    seed_statements(shard, super::battleground_world::STATEMENTS)?;
+    shard.assert_call(
+        "debug_put_terrain_cells",
+        &["489", &super::battleground_world::start_cells()],
+    );
+    Ok(())
 }
 
 fn seed_pet_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
