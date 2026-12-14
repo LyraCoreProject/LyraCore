@@ -2123,7 +2123,7 @@ fn periodic_child(
 ) -> Option<u32> {
     use lyracore_shared::{packing::power_type, spell::taxonomy::SPELL_FAMILY_DRUID};
     match script {
-        4086 | 4087 if roll() < chance.max(0) as u32 => Some(24406),
+        4086 | 4087 => (roll() < chance.max(0) as u32).then_some(24406),
         4533 if family == SPELL_FAMILY_DRUID && flags & 0x10 != 0 => match power {
             power_type::MANA => Some(28722),
             power_type::RAGE => Some(28723),

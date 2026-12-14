@@ -261,7 +261,7 @@ fn send_login_sequence(
     entry: crate::character::WorldEntry,
     redirect: bool,
     opening_race: Option<u8>,
-) -> Result<bool, String> {
+) -> Result<Option<u32>, String> {
     let guid = entity.guid;
     let learned = crate::spell::active_spells(ctx, guid);
     let reputations = crate::reputation::initial_factions(
@@ -308,7 +308,7 @@ fn send_login_sequence(
         let (opcode, body) = codec::build_trigger_cinematic(sequence);
         super::send_raw(ctx, connection_id, opcode, body, false);
     }
-    Ok(cinematic.is_some())
+    Ok(cinematic)
 }
 
 pub(super) fn enter_character(
@@ -379,7 +379,7 @@ pub(super) fn enter_character(
         .filter(guid)
         .map(|skill| skill.view(ctx))
         .collect::<Vec<_>>();
-    let cinematic_active = send_login_sequence(
+    let cinematic = send_login_sequence(
         ctx,
         connection.connection_id,
         account_id,
@@ -477,7 +477,7 @@ pub(super) fn enter_character(
         teleport_counter,
         entity.zone_id,
         release_timer,
-        cinematic_active,
+        cinematic.is_some(),
     );
     if let Some(sequence) = cinematic {
         super::environment::start_camera(ctx, connection_id, guid, sequence);

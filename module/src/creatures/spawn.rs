@@ -658,22 +658,6 @@ pub(crate) fn insert_creature_entity(ctx: &ReducerContext, entity: WorldEntity) 
     reason = "a spawn places the row it inserts"
 )]
 pub(crate) fn try_insert_creature_entity(ctx: &ReducerContext, mut entity: WorldEntity) -> bool {
-    let Some(worn) = super::event_data::wear_at_spawn(ctx, &mut entity) else {
-        spacetimedb::log::warn!(
-            "creature {} cannot spawn with a missing event display addon",
-            entity.guid
-        );
-        return false;
-    };
-    super::regional_ai::prepare_summon(&mut entity);
-    if entity.owner_guid == 0 && !entity.has_trait(constants::creature_traits::ALWAYS_RUN) {
-        entity.movement_flags |= lyracore_shared::movement_flags::WALK_MODE;
-    }
-    // vmangos `Pet::InitStatsForLevel`: a 1.12 pet or guardian swings physical, whatever school its
-    // template names.
-    if entity.owner_guid != 0 {
-        entity.melee_school = 0;
-    }
     if let Some(floor) = crate::vmap::floor_z(
         ctx,
         entity.map_id,
@@ -684,12 +668,23 @@ pub(crate) fn try_insert_creature_entity(ctx: &ReducerContext, mut entity: World
     ) {
         entity.z = entity.z.max(floor);
     }
-    insert_at_chosen_height(ctx, entity);
+    insert_at_chosen_height(ctx, entity)
 }
 
 // Totem::Create has already adjusted the ground position for a swimming owner.
-pub(super) fn insert_at_chosen_height(ctx: &spacetimedb::ReducerContext, mut entity: WorldEntity) {
-    let worn = super::event_data::wear_at_spawn(ctx, &mut entity);
+#[expect(
+    clippy::disallowed_fields,
+    reason = "publish the initial spawn position"
+)]
+pub(super) fn insert_at_chosen_height(ctx: &ReducerContext, mut entity: WorldEntity) -> bool {
+    let Some(worn) = super::event_data::wear_at_spawn(ctx, &mut entity) else {
+        spacetimedb::log::warn!(
+            "creature {} cannot spawn with a missing event display addon",
+            entity.guid
+        );
+        return false;
+    };
+    super::regional_ai::prepare_summon(&mut entity);
     if entity.owner_guid == 0 && !entity.has_trait(constants::creature_traits::ALWAYS_RUN) {
         entity.movement_flags |= lyracore_shared::movement_flags::WALK_MODE;
     }
