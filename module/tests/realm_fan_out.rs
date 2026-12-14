@@ -127,17 +127,6 @@ impl Realm {
                 &SPEAKER.to_string(),
             ],
         );
-        self.shard.insert_row_database(
-            &self.realm,
-            "game_guild_rank",
-            &[
-                ("id", &0u64),
-                ("guild_id", &guild),
-                ("rank_id", &0u32),
-                ("name", &"Member"),
-                ("rights", &u32::MAX),
-            ],
-        );
         self.call(
             &self.realm,
             "debug_seat_guild_members",
@@ -426,29 +415,11 @@ fn a_guild_and_an_officer_line_reach_each_listener_once_and_skip_an_ignorer_and_
             ("is_ignore", &true),
         ],
     );
-    // debug_report_guild publishes the guild and repairs its missing ranks.
-    // Replace the entire list, including the fixture's extra leader row.
+    // Use the default Member rank. Replacing ranks across transactions
+    // lets rank recovery restore Officer rights between inserts.
     realm.shard.assert_sql_database(
         &realm.realm,
-        "DELETE FROM game_guild_rank WHERE guild_id = 71",
-    );
-    for rank in 0..lyracore_shared::guild::MIN_RANKS as u32 {
-        let rights = if rank == 0 { u32::MAX } else { 0x0043 };
-        realm.shard.insert_row_database(
-            &realm.realm,
-            "game_guild_rank",
-            &[
-                ("id", &0u64),
-                ("guild_id", &71u32),
-                ("rank_id", &rank),
-                ("name", &format!("Member {rank}")),
-                ("rights", &rights),
-            ],
-        );
-    }
-    realm.shard.assert_sql_database(
-        &realm.realm,
-        "UPDATE game_guild_member SET rank_id = 1 WHERE character_guid = 400002",
+        "UPDATE game_guild_member SET rank_id = 3 WHERE character_guid = 400002",
     );
     let mut wire = realm.listen(0);
     realm.say(GUILD, "guild");
