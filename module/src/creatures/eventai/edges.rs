@@ -847,7 +847,6 @@ pub(crate) fn movement_inform(
         crate::creatures::festival::arrived(ctx, &creature, point);
         crate::gameobject::darrowshire::arrived(ctx, &creature, point);
         crate::creatures::onyxia::arrived(ctx, &creature, point);
-        crate::gameobject::foulweald::arrived(ctx, &creature, point);
         crate::gameobject::deadmines::overseer_arrived(ctx, &creature, point);
     }
     let kind = EventKind::OnMovementInform(arrival);
@@ -884,7 +883,6 @@ pub(crate) fn eventai_on_spell_hit(
     crate::creatures::spirit_shade::hit(ctx, caster_guid, spell_id);
     crate::creatures::ouro::hit(ctx, caster_guid, target_guid, spell_id);
     if let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) {
-        crate::gameobject::foulweald::hit(ctx, &target, spell_id);
         crate::creatures::training_dummy::hit(ctx, &target, caster_guid);
         crate::creatures::minion_casts::spell_hit(ctx, &target, spell_id);
         crate::creatures::silithus::hit(ctx, caster_guid, &target, spell_id);

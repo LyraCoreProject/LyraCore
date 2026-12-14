@@ -493,11 +493,10 @@ path = "module/tests/taming_rod_quests.rs"
 function = "a_channel_without_an_aura_credits_each_hit_creature_once_at_completion"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Summon Karang's Banner (20737) lacks the Foulweald Totem Mound's start check. An idle mound sends two Enraged Foulweald (12921) to the mound in vmangos and refuses another start during the defense."
-path = "module/src/spell/send_event.rs"
-symbol = "send"
-evidence = "vmangos d9173eca src/scripts/kalimdor/ashenvale/ashenvale.cpp:479–501,684–692 event_king_of_the_foulweald. The handler overrides event_scripts 6721, whose timed summons omit 12921."
+[[tests]]
+path = "module/src/gameobject/foulweald.rs"
+function = "the_banner_starts_two_attackers_only_when_the_mound_is_idle"
+rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/u2_d.rs"

@@ -1915,6 +1915,11 @@ fn run_spell_effects(
     let mut dr = crate::spell::stacking::DrHits::new(hdr, effects, aura_triggered);
     let queued = queues_next_swing(effects);
     let delayed = batching || hdr.speed_yps > 0.0;
+    let object = if ordinary_object(effects) {
+        resolved_object(ctx, request).ok()
+    } else {
+        None
+    };
     let mut flights = SpellFlights::new(hdr, request, triggered, aura_triggered, batching);
     crate::native::aura::relay_scope(ctx, || {
         // HandleDelayedSpellLaunch visits every GO unit once, including immune misses.
@@ -1929,6 +1934,16 @@ fn run_spell_effects(
                 continue;
             }
             if selected_effect.is_some_and(|index| e.effect_index != index) {
+                continue;
+            }
+            // Object events have no unit target. Route the resolved object once,
+            // before falling back to the per-unit effect loop.
+            if e.target == lyracore_shared::spell::taxonomy::T_GAMEOBJECT
+                && e.kind == lyracore_shared::spell::taxonomy::E_SEND_EVENT
+            {
+                if let Some(go) = &object {
+                    crate::spell::send_event::send(ctx, caster_guid, go.guid, 0, e);
+                }
                 continue;
             }
             if crate::encounter::dungeons::blackrock_spire::rookery::freeze(
@@ -2183,9 +2198,6 @@ fn run_spell_effects(
         crate::threat::add_table_threat(ctx, caster_guid, hdr.spell_id, &landed);
     }
     if hdr.cast_flags & CAST_FLAG_RANGED_AUTO_REPEAT == 0 {
-        let object = ordinary_object(effects)
-            .then(|| resolved_object(ctx, request).ok())
-            .flatten();
         if hdr.channelled() {
             crate::quest::channel::begin(ctx, caster_guid, hdr, &landed, object.as_ref());
         } else if let Some(object) = object {

@@ -12,7 +12,7 @@ use crate::creatures::{
     tick::CreaturePathPoint,
     SummonLocation,
 };
-use crate::{game_world_entity, spell, WorldEntity};
+use crate::{game_world_entity, spell};
 use spacetimedb::ReducerContext;
 
 const MOUND: u32 = 178206;
@@ -81,21 +81,35 @@ pub(crate) fn start(ctx: &ReducerContext, target: u64) {
     else {
         return;
     };
-    if ctx
+    let busy = ctx
         .db
         .game_gameobject_ai_timer()
         .go_guid()
         .find(target)
-        .is_some()
-    {
+        .is_some();
+    let Some([first, second]) =
+        opening_wave(busy, |slot| summon(ctx, &mound, ENRAGED, slot).unwrap_or(0))
+    else {
         return;
-    }
-    let [first, second] = [0, 1].map(|slot| summon(ctx, &mound, ENRAGED, slot).unwrap_or(0));
+    };
     lifecycle::schedule(
         ctx,
         target,
         ObjectAction::Foulweald(vec![first, second]),
         170_000_001,
+    );
+}
+
+fn opening_wave(busy: bool, summon: impl FnMut(usize) -> u64) -> Option<[u64; 2]> {
+    (!busy).then(|| [0, 1].map(summon))
+}
+
+#[test]
+fn the_banner_starts_two_attackers_only_when_the_mound_is_idle() {
+    assert_eq!(opening_wave(false, |slot| 21 + slot as u64), Some([21, 22]));
+    assert_eq!(
+        opening_wave(true, |_| panic!("a second banner must not spawn attackers")),
+        None
     );
 }
 
@@ -172,50 +186,10 @@ pub(super) fn chief(ctx: &ReducerContext, mound: &GameObject) {
     lifecycle::schedule(ctx, mound.guid, ObjectAction::FoulwealdEnd, 120_000_001);
 }
 
-pub(super) fn end(ctx: &ReducerContext, mound: &GameObject) {
+pub(crate) fn end(ctx: &ReducerContext, mound: &GameObject) {
     lifecycle::cancel(ctx, mound.guid);
     if let Some(go) = banner(ctx, mound) {
         let _ = remove_from_script(ctx, &go);
-    }
-}
-
-pub(crate) fn arrived(ctx: &ReducerContext, unit: &WorldEntity, point: u32) {
-    if unit.entry != ENRAGED || point != 1 || unit.dead || crate::combat::is_engaged(ctx, unit.guid)
-    {
-        return;
-    }
-    let at = crate::world::position(ctx, unit);
-    let Some(go) = nearest_object(
-        ctx.db
-            .game_gameobject()
-            .by_template_scope()
-            .filter((BANNER, unit.map_id, unit.instance_id))
-            .filter(|go| !go.despawned),
-        [at.x, at.y, at.z],
-        1.5,
-    ) else {
-        return;
-    };
-    let mut request = spell::CastRequest::new(unit.guid, 20786, unit.level as u8, 0);
-    request.dest = Some((go.x, go.y, go.z));
-    let _ = spell::begin_cast(ctx, &request, spell::CreatureSpellCasterAdmission::Living);
-    crate::encounter::dungeons::dialogue::say_by_guid(ctx, unit.guid, 8398);
-}
-
-pub(crate) fn hit(ctx: &ReducerContext, unit: &WorldEntity, spell: u32) {
-    if spell != 20783 || unit.entry != ENRAGED {
-        return;
-    }
-    let at = crate::world::position(ctx, unit);
-    if let Some(mound) = nearest_object(
-        ctx.db
-            .game_gameobject()
-            .by_template_scope()
-            .filter((MOUND, unit.map_id, unit.instance_id)),
-        [at.x, at.y, at.z],
-        3.0,
-    ) {
-        end(ctx, &mound);
     }
 }
 
