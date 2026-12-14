@@ -10,6 +10,8 @@ scenarios = ["guild_petitions"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/guild/petition.rs", function = "offer_target_reports_standing_even_without_a_charter", rung = "unit" },
+    { path = "module/src/native/debug/projection.rs", function = "fresh_charter_projection_replays_the_petition_number_on_the_charter_only", rung = "unit" },
     { path = "module/tests/petition_reconcile.rs", function = "a_charter_purchase_reports_npc_receipt_and_queries_by_petition_id", rung = "durable_module" },
 ]
 
@@ -39,15 +41,3 @@ description = "The high word of a new charter or copied letter GUID is 0x4000800
 path = "module/src/items/guids.rs"
 symbol = "allocate_item_guids"
 evidence = "guild_petitions step buy_charter and mail_delivery step keep_text, packet 169, objects[0].values.field_1 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:121 and src/game/Handlers/MailHandler.cpp:853 HandleMailCreateTextItem."
-
-[[known_gaps]]
-description = "The charter owner sees petition number 1 in item field 22, but a fresh projection shows 0. This fails client_view_consistency in all five guild scenarios."
-path = "module/src/native/debug/projection.rs"
-symbol = "item_projection"
-evidence = "guild_petitions and guild_membership, guild_roster, guild_authority and guild_emblem, recipient 2, item 4611826755915743314 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:125-130 ITEM_FIELD_ENCHANTMENT."
-
-[[known_gaps]]
-description = "With separate World and Realm shards, World silently drops an offer for a missing charter before Realm can report that the online target is already in a guild or invited."
-path = "module/src/native/realm_petition.rs"
-symbol = "receive"
-evidence = "vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:340-372 HandleOfferPetitionOpcode checks target standing before possession. World checks holds_charter before realm_guild::submit."

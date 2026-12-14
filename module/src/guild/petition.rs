@@ -316,10 +316,22 @@ pub(crate) fn offer_target(
     actor_team: u32,
     request: &GuildPetitionOffer,
 ) -> Result<(), GuildRefusal> {
-    if request.target_team != actor_team {
+    offer_standing(
+        actor_team,
+        request.target_team,
+        guild_standing(ctx, request.target_guid),
+    )
+}
+
+fn offer_standing(
+    actor_team: u32,
+    target_team: u32,
+    standing: GuildStanding,
+) -> Result<(), GuildRefusal> {
+    if target_team != actor_team {
         return Err(GuildRefusal::NotAllied);
     }
-    standing_gate(guild_standing(ctx, request.target_guid))
+    standing_gate(standing)
 }
 
 pub(crate) fn offer(
@@ -672,4 +684,21 @@ mod tests {
             .collect();
         assert_eq!(joining, [5_090_511, 5_090_513]);
     }
+}
+
+#[test]
+fn offer_target_reports_standing_even_without_a_charter() {
+    assert_eq!(
+        offer_standing(1, 2, GuildStanding::Member),
+        Err(GuildRefusal::NotAllied)
+    );
+    assert_eq!(
+        offer_standing(1, 1, GuildStanding::Member),
+        Err(GuildRefusal::AlreadyInGuild)
+    );
+    assert_eq!(
+        offer_standing(1, 1, GuildStanding::Invited),
+        Err(GuildRefusal::AlreadyInvited)
+    );
+    assert_eq!(offer_standing(1, 1, GuildStanding::Unaffiliated), Ok(()));
 }
