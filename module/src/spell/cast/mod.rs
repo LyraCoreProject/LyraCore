@@ -17,10 +17,10 @@ pub(crate) use resolve::{
     begin_loaded_cast, cast_aura_triggered, cast_from_trap, cast_judgement_reward,
     cast_periodic_trigger, cast_triggered, cast_unseen_on_self, charge_spell_cost,
     check_cast_start_gates, check_list_cast_gates, clear_dead_callback_cast_admission,
-    complete_cast, global_cooldown_end, is_area_spell, record_spell_cooldown, refund_avoided_cost,
-    resolve_cast, start_creature_spell, start_list_spell, start_spell_cooldown, CastRequest,
-    CreatureSpellCasterAdmission, CreatureSpellStart, CreatureSpellStartMode, CreatureSpellTarget,
-    LoadedSpell,
+    complete_cast, global_cooldown_end, is_area_effect, is_area_spell, record_spell_cooldown,
+    refund_avoided_cost, resolve_cast, start_creature_spell, start_list_spell,
+    start_spell_cooldown, CastRequest, CreatureSpellCasterAdmission, CreatureSpellStart,
+    CreatureSpellStartMode, CreatureSpellTarget, LoadedSpell,
 };
 pub(super) use scripted_effect::start_self;
 #[cfg(feature = "debug_reducers")]

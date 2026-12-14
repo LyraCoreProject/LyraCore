@@ -571,6 +571,14 @@ Publish the Module before importing with the updated Importer. The new private
 to populate it from `creature_linking` and `creature_linking_template`. Until then followers
 spawn independently. Plan for downtime because the reimport despawns every live creature.
 
+### Linked creature aggro migration
+
+The new private `game_creature_aggro_link` table starts empty, so no publish disconnects anyone.
+Reimport the `creatures` family to fill it from the aggro bits of `creature_linking`; until then
+a linked creature does not follow its partner into a fight. The same reimport sets the
+`NO_LEASH_EVADE`, `ALWAYS_RUN` and `INVISIBLE` traits from `flags_extra`; a live creature takes
+them at its next respawn.
+
 ### Creature call for help migration
 
 `game_creature_template` gains `call_for_help_range`, END-appended with default 5.0, vmangos's

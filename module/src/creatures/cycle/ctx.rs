@@ -829,11 +829,12 @@ impl IdleSink for CtxWorld<'_> {
             .is_some_and(|template| template.traits & constants::creature_traits::CAN_FLY != 0)
     }
     fn idle_gait(&self, guid: u64, default: Gait) -> Gait {
-        match eventai::movement::intent(self.ctx, guid).map(|intent| intent.walking) {
-            Some(AuthoredWalkingMode::RunByDefault) if default == Gait::Walk => Gait::Run,
-            Some(AuthoredWalkingMode::WalkByDefault) if default == Gait::Run => Gait::Walk,
-            _ => default,
-        }
+        idle_gait_for(
+            eventai::movement::intent(self.ctx, guid).map(|intent| intent.walking),
+            crate::pass::unit(self.ctx, guid)
+                .is_some_and(|unit| unit.has_trait(constants::creature_traits::ALWAYS_RUN)),
+            default,
+        )
     }
     fn home_of(&self, guid: u64) -> Option<Home> {
         home_of(self.ctx, guid)
@@ -1487,6 +1488,17 @@ impl CastSink for CtxWorld<'_> {
     }
 }
 
+/// An authored run or walk default wins; otherwise vmangos `SetWalk(!ALWAYS_RUN)` at spawn and in
+/// the random and cyclic movement generators runs a CREATURE_FLAG_EXTRA_ALWAYS_RUN creature.
+fn idle_gait_for(walking: Option<AuthoredWalkingMode>, always_run: bool, default: Gait) -> Gait {
+    match walking {
+        Some(AuthoredWalkingMode::RunByDefault) => Gait::Run,
+        Some(AuthoredWalkingMode::WalkByDefault) => Gait::Walk,
+        _ if always_run => Gait::Run,
+        _ => default,
+    }
+}
+
 fn list_slot(row: &CreatureSpellListSlot) -> ListSlot {
     ListSlot {
         spell_id: row.spell_id,
@@ -1734,6 +1746,29 @@ fn dismounts(effect: &crate::SpellEffect) -> bool {
         && effect.p0 == MOUNT
 }
 
+/// vmangos `SpellEntry::IsTargetPowerTypeValid`: a spell whose every effect burns, drains or leeches
+/// a power the target lacks has nothing to do. Effect 8 with another power imports as scripted.
+fn target_power_type_valid(effects: &[crate::SpellEffect], target_power: u8) -> bool {
+    use lyracore_shared::packing::power_type::{HAPPINESS, MANA};
+    use lyracore_shared::spell::taxonomy::{
+        A_PERIODIC_ENERGIZE, E_DRAIN_HAPPINESS, E_DRAIN_MANA, E_POWER_BURN,
+    };
+    effects.is_empty()
+        || effects.iter().any(|effect| {
+            let needs = match effect.kind {
+                // The importer drops the power type of effect 62; the Module burns mana only.
+                E_POWER_BURN | E_DRAIN_MANA => MANA,
+                E_DRAIN_HAPPINESS => HAPPINESS,
+                // A negative p1 marks SPELL_AURA_PERIODIC_MANA_LEECH; p0 holds its power type.
+                A_PERIODIC_ENERGIZE if effect.p1 < 0 => {
+                    return effect.p0 == i32::from(target_power)
+                }
+                _ => return true,
+            };
+            needs == target_power
+        })
+}
+
 /// The checks vmangos `Creature::TryToCast` makes unless the cast carries `CF_FORCE_CAST`.
 pub(crate) fn unforced_cast_refused(
     ctx: &ReducerContext,
@@ -1762,6 +1797,8 @@ pub(crate) fn unforced_cast_refused(
     let charms_its_only_enemy = effects.iter().any(crate::spell::charm::is_charm_effect)
         && crate::threat::threat_list_len(ctx, caster.guid) == 1;
     immune
+        || (!crate::spell::cast::is_area_effect(effects)
+            && !target_power_type_valid(effects, target.power_type()))
         || (target.mount_display_id == 0 && effects.iter().any(dismounts))
         || charms_its_only_enemy
         || effects.iter().any(|effect| {
@@ -2375,6 +2412,7 @@ impl SpellListSink for CtxWorld<'_> {
         {
             return;
         }
+        let held_before = stored.as_ref().is_some_and(|row| row.holds_position);
         let state = CreatureSpellListState {
             creature_guid: caster.guid,
             list_id: caster.list_id,
@@ -2391,6 +2429,13 @@ impl SpellListSink for CtxWorld<'_> {
             states.creature_guid().update(state);
         } else {
             states.insert(state);
+        }
+        if let Some(enabled) = spell_list::melee_toggled(
+            held_before,
+            timers.holds_position,
+            eventai::melee_enabled(self.ctx, caster.guid),
+        ) {
+            crate::native::combat::melee_toggled(self.ctx, caster.guid, enabled);
         }
     }
 }
@@ -3078,6 +3123,23 @@ impl CreatureWorld for CtxWorld<'_> {
 mod spell_target_tests {
     use super::*;
 
+    #[test]
+    fn an_always_run_creature_runs_its_idle_movement_unless_a_script_says_walk() {
+        use AuthoredWalkingMode::{Inherit, RunByDefault, WalkByDefault};
+        assert_eq!(idle_gait_for(None, true, Gait::Walk), Gait::Run);
+        assert_eq!(idle_gait_for(Some(Inherit), true, Gait::Walk), Gait::Run);
+        assert_eq!(idle_gait_for(None, false, Gait::Walk), Gait::Walk);
+        assert_eq!(idle_gait_for(None, false, Gait::Run), Gait::Run);
+        assert_eq!(
+            idle_gait_for(Some(WalkByDefault), true, Gait::Run),
+            Gait::Walk
+        );
+        assert_eq!(
+            idle_gait_for(Some(RunByDefault), false, Gait::Walk),
+            Gait::Run
+        );
+    }
+
     fn body(x: f32, z: f32) -> MeleeBody {
         MeleeBody {
             x,
@@ -3087,6 +3149,43 @@ mod spell_target_tests {
             is_character: false,
             moving: false,
         }
+    }
+
+    #[test]
+    fn a_spell_that_only_drains_or_burns_mana_has_nothing_to_do_on_a_target_without_mana() {
+        use lyracore_shared::packing::power_type::{ENERGY, HAPPINESS, MANA, RAGE};
+        use lyracore_shared::spell::taxonomy::{
+            A_PERIODIC_ENERGIZE, E_DAMAGE, E_DRAIN_HAPPINESS, E_DRAIN_MANA, E_POWER_BURN,
+        };
+        let effect = |kind: u8, p0: i32, p1: i32| crate::SpellEffect {
+            kind,
+            p0,
+            p1,
+            ..crate::SpellEffect::blank(1, 0)
+        };
+        let mana_burn = [effect(E_POWER_BURN, 0, 50)];
+        assert!(target_power_type_valid(&mana_burn, MANA));
+        assert!(!target_power_type_valid(&mana_burn, RAGE));
+        let drain_mana = [effect(E_DRAIN_MANA, 0, 100)];
+        assert!(!target_power_type_valid(&drain_mana, ENERGY));
+        assert!(target_power_type_valid(
+            &[effect(E_DRAIN_HAPPINESS, 0, 0)],
+            HAPPINESS
+        ));
+        let mana_leech = [effect(A_PERIODIC_ENERGIZE, i32::from(MANA), -1)];
+        assert!(target_power_type_valid(&mana_leech, MANA));
+        assert!(!target_power_type_valid(&mana_leech, RAGE));
+        // A periodic energize restores power and asks nothing of the target.
+        assert!(target_power_type_valid(
+            &[effect(A_PERIODIC_ENERGIZE, i32::from(MANA), 0)],
+            RAGE
+        ));
+        // Any other effect gives the spell something to do.
+        assert!(target_power_type_valid(
+            &[effect(E_POWER_BURN, 0, 50), effect(E_DAMAGE, 0, 0)],
+            RAGE
+        ));
+        assert!(target_power_type_valid(&[], RAGE));
     }
 
     #[test]

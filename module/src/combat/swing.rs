@@ -57,7 +57,10 @@ fn leash_pass(ctx: &ReducerContext) {
         let Some(attacker) = entities.guid().find(atk.attacker_guid) else {
             continue;
         };
-        if attacker.is_player() {
+        // vmangos `Creature::IsOutOfThreatArea` is false for NO_LEASH_EVADE.
+        if attacker.is_player()
+            || attacker.has_trait(lyracore_shared::constants::creature_traits::NO_LEASH_EVADE)
+        {
             continue;
         }
         let Some(target) = entities.guid().find(atk.target_guid) else {

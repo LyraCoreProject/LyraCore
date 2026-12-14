@@ -1072,6 +1072,7 @@ mod tests {
         ("creature-ai", "game_creature_ai_broadcast_text"),
         ("creature-ai", "game_creature_ai_summon"),
         ("creature-ai", "game_quest_event_requirement"),
+        ("creatures", "game_creature_aggro_link"),
         ("creatures", "game_creature_defense"),
         ("creatures", "game_creature_display"),
         ("creatures", "game_creature_equipment"),
