@@ -102,7 +102,6 @@ impl WorldEntity {
             && self.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
             && old.as_ref().is_some_and(|before| {
                 before.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
-                    && super::Position::stored(before) != super::Position::stored(&self)
             })
         {
             crate::transport::creature_moved(ctx, &self);

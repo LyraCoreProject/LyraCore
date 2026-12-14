@@ -103,14 +103,12 @@ impl CreatureSpline {
         now: crate::transport::timetable::Pose,
     ) {
         self.transform(|world| now.carry(previous.relative(world)));
-        (self.grid_x, self.grid_y) = spatial::grid_cell(self.sx, self.sy);
-        self.cell = spatial::grid_cell_id(self.grid_x, self.grid_y);
-        ctx.db.game_creature_spline().guid().update(self);
+        self.repair_cell(ctx);
     }
 
-    #[cfg(feature = "debug_reducers")]
     pub(crate) fn repair_cell(mut self, ctx: &ReducerContext) {
-        self.cell = lyracore_shared::spatial::grid_cell_id(self.grid_x, self.grid_y);
+        (self.grid_x, self.grid_y) = spatial::grid_cell(self.sx, self.sy);
+        self.cell = spatial::grid_cell_id(self.grid_x, self.grid_y);
         // Repairing an index must not restart the client's current spline.
         ctx.db.game_creature_spline().guid().update(self);
     }
