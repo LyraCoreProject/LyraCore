@@ -1472,7 +1472,7 @@ fn push_spell_effect_rows(
             || (kind == A_PERIODIC_ENERGIZE
                 && matches!(
                     AuraMod::from_int(s.effect_aura[i]),
-                    Ok(AuraMod::PeriodicEnergize | AuraMod::PowerBurnMana)
+                    Ok(AuraMod::PeriodicEnergize)
                 ))
             || (kind == A_MOD_SPEED && s.effect_aura[i] == AuraMod::ModDecreaseSpeed as u32)
         {
@@ -6155,7 +6155,8 @@ pub(crate) mod tests {
                 "{spell}: {aura}"
             );
         }
-        assert!(!equip_aura_supported(52, 0, [2, 0, 0]));
+        assert!(equip_aura_supported(52, 0, [2, 0, 0]));
+        assert!(!equip_aura_supported(52, 0, [4, 0, 0]));
         assert!(!equip_aura_supported(85, 3, [u32::MAX, 0, 0]));
     }
 
