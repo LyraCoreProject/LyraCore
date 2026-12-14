@@ -2433,11 +2433,10 @@ path = "module/src/spell/cast/scripted_effect/threat.rs"
 symbol = "arcane_vacuum"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp EffectTeleUnitsFaceCaster uses GetClosePoint. src/game/Objects/Object.cpp:2742-2800 checks occupied positions and line of sight when DetectPosCollision is enabled. The Module projects the two bounding radii and snaps the height without that search."
 
-[[known_gaps]]
-description = "Deep Wounds (12162, 12850, 12868) compares the active attack timers but does not include carried swing stamps after a target switch."
-path = "module/src/spell/cast/scripted_effect/custom.rs"
-symbol = "weapon_range"
-evidence = "vmangos d9173eca SpellEffects.cpp:742 compares both attack timers. The Module uses the active melee row. combat/swing_clock.rs also carries hand timers across changes of victim."
+[[tests]]
+path = "module/src/spell/cast/scripted_effect/custom_tests.rs"
+function = "deep_wounds_compares_carried_hands_even_without_an_active_victim"
+rung = "unit"
 
 [[known_gaps]]
 description = "Crystal Prison (23019) lacks the caster’s world mask, creating spell ID and spawn animation. When no respawn is armed, the prison and creature use the spawn delay or the default creature respawn delay."

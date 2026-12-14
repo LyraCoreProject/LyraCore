@@ -1,9 +1,10 @@
 //! Spell::EffectDummy children whose base points depend on the units at impact.
 use spacetimedb::{log, ReducerContext};
 
+use crate::combat::swing_clock::{Hand, HandStamp, SwingClock};
 use crate::combat::{self, reach::combat_reach};
 use crate::spell::cast::LoadedSpell;
-use crate::{game_melee_attack, WorldEntity};
+use crate::{game_melee_attack, MeleeAttack, WorldEntity};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Effect {
@@ -128,12 +129,15 @@ fn wound_tick(rank: u8, (min, max): (u32, u32)) -> i32 {
     (average * (f32::from(rank) * 0.2) / 4.0) as i32
 }
 
-fn remaining(now: u32, last: u32, interval: u32, current: u32) -> u32 {
-    if last == 0 {
-        return 0;
-    }
-    let duration = if interval == 0 { current } else { interval };
-    duration.saturating_sub(now.wrapping_sub(last))
+fn wound_uses_offhand(
+    clock: &SwingClock,
+    now: u64,
+    main: HandStamp,
+    off: HandStamp,
+    unit: &WorldEntity,
+) -> bool {
+    clock.wait_ms(Hand::Main, main, || unit.swing_time_ms, now)
+        > clock.wait_ms(Hand::Off, off, || unit.off_hand_swing_time_ms, now)
 }
 
 fn weapon_range(ctx: &ReducerContext, unit: &WorldEntity) -> (u32, u32) {
@@ -141,23 +145,25 @@ fn weapon_range(ctx: &ReducerContext, unit: &WorldEntity) -> (u32, u32) {
     let Some(off) = combat::equipped_offhand_weapon_damage(ctx, unit.guid) else {
         return main();
     };
-    let Some(attack) = ctx.db.game_melee_attack().attacker_guid().find(unit.guid) else {
-        return main();
-    };
-    let now = crate::time::now_ms_u32(ctx);
-    let main_ms = remaining(
-        now,
-        attack.last_swing_ms,
-        attack.swing_interval_ms,
-        unit.swing_time_ms,
-    );
-    let off_ms = remaining(
-        now,
-        attack.last_offhand_swing_ms,
-        attack.offhand_swing_interval_ms,
-        unit.off_hand_swing_time_ms,
-    );
-    if attack.ranged_spell_id == 0 && main_ms > off_ms {
+    let melee = ctx
+        .db
+        .game_melee_attack()
+        .attacker_guid()
+        .find(unit.guid)
+        .filter(|attack| attack.ranged_spell_id == 0);
+    if wound_uses_offhand(
+        &SwingClock::of(ctx, unit.guid),
+        crate::time::now_ms(ctx),
+        melee
+            .as_ref()
+            .map(MeleeAttack::swing_stamp)
+            .unwrap_or_default(),
+        melee
+            .as_ref()
+            .map(MeleeAttack::offhand_stamp)
+            .unwrap_or_default(),
+        unit,
+    ) {
         combat::swing::offhand_swing_range(ctx, unit, off)
     } else {
         main()
