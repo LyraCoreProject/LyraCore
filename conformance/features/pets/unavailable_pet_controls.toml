@@ -108,3 +108,8 @@ rung = "durable_module"
 path = "module/src/creatures/pet_spell.rs"
 function = "swapping_follow_and_attack_survives_a_lone_command_and_preserves_family_passives"
 rung = "unit"
+
+[[tests]]
+path = "module/src/world/simulation.rs"
+function = "a_new_hunter_has_no_energy_tick_during_silent_pet_commands"
+rung = "unit"

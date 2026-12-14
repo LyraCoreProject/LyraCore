@@ -87,7 +87,7 @@ pub const STATEMENTS: &[&str] = &[
     "DELETE FROM game_spell WHERE spell_id = 17223",
     "DELETE FROM game_spell_effect WHERE spell_id = 17223",
     "INSERT INTO game_spell (spell_id,name,power_type,cost,cast_time_ms,gcd_ms,cooldown_ms,range_yd,duration_ms,school_mask,dispel_type,mechanic,max_stacks,aura_interrupt,attributes,spell_level,max_level,is_negative,cast_flags,stances,family_name,family_flags,proc_flags,proc_chance,proc_charges,max_duration_ms,custom_flags,min_target_level,single_target_key,duration_index,damage_class,gcd_category,interrupt_flags,channel_interrupt_flags,prevention_type,attributes_ex,attributes_ex_2,visual_id) VALUES (17223,'Fixture spell 17223',0,0,0,0,0,0,4294967295,1,0,0,0,0,262608,0,0,false,0,0,0,0,0,101,0,4294967295,0,0,0,21,0,0,0,0,0,0,0,0)",
-    // Natural Armor, rank 1. Five percent of base armor before the agility contribution.
+    // Tamed Pet Passive (DND). Five percent of base armor before the agility contribution.
     "INSERT INTO game_spell_effect (id,spell_id,effect_index,kind,base_points,die_sides,per_level,period_ms,target,radius_yd,chain_targets,trigger_spell,effect_mechanic,p0,p0_kind,p1,script_id,enters_combat,points_per_combo,bonus_coefficient) VALUES (68893,17223,1,161,5,1,0.0,0,0,0.0,0,0,0,1,2,2,0,false,0.0,0.0)",
     "DELETE FROM game_skill_ability WHERE id = 9632",
     "INSERT INTO game_skill_ability (id,spell_id,skill_line,race_mask,class_mask,min_skill,acquire_method,gray,green,training_points) VALUES (9632,17223,208,0,0,1,2,0,0,0)",
