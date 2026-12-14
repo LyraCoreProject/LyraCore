@@ -5,6 +5,16 @@ use spacetimedb::ReducerContext;
 use crate::spell::{auras_on, shed_auras, CastGateRefusal, CastRefusalReason, A_PERIODIC_HEAL};
 use crate::{game_spell, Aura, SpellEffect};
 
+// CastCustomSpell receives bp0 only. Older templates put the armor aura
+// in slot one, where its imported points must survive both forms.
+pub(crate) fn enrage_points(dire_bear: bool, index: u8, imported: i32) -> i32 {
+    match (index, dire_bear) {
+        (0, true) => -16,
+        (0, false) => -27,
+        _ => imported,
+    }
+}
+
 const SWIFTMEND: u32 = 18562;
 const REJUVENATION: u64 = 0x10;
 const REGROWTH: u64 = 0x40;

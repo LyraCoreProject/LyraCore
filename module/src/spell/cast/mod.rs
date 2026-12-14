@@ -1,5 +1,7 @@
 pub(super) mod cooldown;
 pub(super) mod depth;
+#[cfg(test)]
+pub(crate) use druid::enrage_points;
 mod druid;
 mod encounter;
 mod execute;
