@@ -511,6 +511,9 @@ pub(crate) trait EngageSink {
     fn line_of_sight(&self, looker: u64, eye: Option<Point>, at: Point) -> bool;
     fn sensor_radius(&self, creature: u64) -> f32;
     fn in_stoneform(&self, creature: u64) -> bool;
+    fn feigns_death(&self, _player: u64) -> bool {
+        false
+    }
     fn can_wake_gargoyle(&self, player: u64) -> bool;
     fn can_spawn_ouro(&self, player: u64) -> bool;
     fn spawn_ouro(&mut self, spawner: u64);
@@ -1326,6 +1329,10 @@ fn nearest_noticed<W: EngageSink>(
             p.map_id == s.map_id && p.instance_id == s.instance_id && Some(p.guid) != s.victim
         })
         .filter_map(|p| {
+            let minion = s.map_id == 429 && s.entry == 11460;
+            if minion && (!p.is_player || s.victim.is_some()) {
+                return None;
+            }
             // boss_heiganAI::MoveInLineOfSight ignores units beyond the room entrance.
             if s.entry == crate::encounter::dungeons::naxxramas::HEIGAN_ENTRY && p.at.x > 2825.0 {
                 return None;
@@ -1346,7 +1353,14 @@ fn nearest_noticed<W: EngageSink>(
                         tuned,
                         s.detect_range_mod + p.detected_range_mod,
                     );
+                    let guardian =
+                        s.map_id == 531 && s.entry == 15233 && s.victim.is_none() && p.is_player;
+                    if guardian && w.feigns_death(p.guid) {
+                        return None;
+                    }
                     let sight = match s.map_id {
+                        _ if minion => Some(30.0),
+                        _ if guardian => Some(50.0),
                         30 => super::alterac_command::sight(s.entry),
                         533 if s.entry == 16236 => Some(19.0),
                         _ => None,
@@ -1376,7 +1390,7 @@ fn nearest_noticed<W: EngageSink>(
                     let excess_z = (s.at.z - p.at.z).abs() - 3.0 - p.bounding_radius;
                     if s.react_state != crate::creatures::CreatureReactState::Aggressive
                         || d2 >= radius * radius
-                        || (!(s.flying || s.guard && p.is_player)
+                        || (!(minion || guardian || s.flying || s.guard && p.is_player)
                             && excess_z > 0.0
                             && excess_z
                                 > *sensor_radius.get_or_insert_with(|| w.sensor_radius(s.guid)))

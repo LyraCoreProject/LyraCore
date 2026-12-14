@@ -154,14 +154,7 @@ pub(super) fn update(ctx: &ReducerContext, scope: &super::TickScope) {
             .find(player)
             .is_some_and(|p| crate::helpers::in_same_partition(&p, unit.map_id, unit.instance_id));
         unit.update(ctx);
-        let sickness = ctx
-            .db
-            .game_aura()
-            .by_target()
-            .filter(&guid)
-            .filter(|a| a.spell_id == 19502)
-            .collect();
-        crate::spell::shed_auras(ctx, sickness);
+        remove_aura(ctx, guid, 19502);
         if local {
             crate::quest::on_creature_spell_hit(ctx, player, guid, APPLY_SALVE);
         }
@@ -187,4 +180,102 @@ fn salve_cures_by_team_after_the_delay_and_keeps_the_original_despawn() {
             assert!(SalveCure::begin(&unit, &player, 2000).is_none());
         }
     }
+}
+
+pub(super) fn remove_aura(ctx: &ReducerContext, guid: u64, spell: u32) {
+    let rows = ctx
+        .db
+        .game_aura()
+        .by_target()
+        .filter(&guid)
+        .filter(|a| a.spell_id == spell)
+        .collect();
+    crate::spell::shed_auras(ctx, rows);
+}
+
+fn minions() -> impl Iterator<Item = SummonLocation> {
+    [
+        (258.87, -356.773, -106.255, 4.93928),
+        (261.65, -358.587, -105.996, 5.88176),
+        (260.443, -357.273, -106.288, 3.56047),
+        (261.335, -354.319, -105.331, 1.44862),
+        (263.817, -354.068, -105.126, 6.02139),
+        (252.266, -365.229, -109.915, 4.20624),
+        (254.409, -365.498, -109.99, 1.8675),
+        (253.869, -362.235, -108.675, 0.331613),
+        (255.764, -362.91, -108.83, 5.09636),
+        (258.411, -360.927, -107.782, 4.88692),
+        (250.652, -370.499, -112.237, 4.20624),
+        (253.022, -371.107, -112.171, 1.8675),
+        (250.207, -372.675, -112.839, 0.331613),
+        (252.79, -372.777, -112.676, 5.09636),
+        (251.389, -374.372, -113.371, 4.88692),
+    ]
+    .into_iter()
+    .map(|(x, y, z, orientation)| SummonLocation {
+        x,
+        y,
+        z,
+        orientation,
+        lifetime_ms: 20_000,
+        despawn: SummonDespawn::TimedOrDead,
+    })
+}
+
+pub(super) fn alzzin_wave(ctx: &ReducerContext, guid: u64, victim: u64) {
+    let Some(boss) = ctx.db.game_world_entity().guid().find(guid) else {
+        return;
+    };
+    if let Err(error) = crate::encounter::open_door(ctx, 177220, boss.instance_id) {
+        spacetimedb::log::warn!("Alzzin's Crumble Wall: {error}");
+    }
+    super::call_for_help(ctx, guid, victim, Some(166.0));
+    for at in minions() {
+        if let Ok(add) = place_temporary_summon(ctx, &boss, 11460, at) {
+            super::eventai::movement::follow(
+                ctx,
+                add,
+                &boss,
+                super::eventai::FollowInstruction {
+                    offset_bits: 2.0f32.to_bits(),
+                    angle_bits: 0,
+                    random_angle: true,
+                },
+            );
+            crate::combat::arm_creature_engagement(ctx, add, victim, true);
+        }
+    }
+}
+
+#[test]
+fn alzzin_calls_fifteen_short_lived_minions_from_the_tunnel() {
+    let adds: Vec<_> = minions().collect();
+    assert_eq!(adds.len(), 15);
+    assert_eq!((adds[0].x, adds[0].y), (258.87, -356.773));
+    assert_eq!((adds[14].x, adds[14].y), (251.389, -374.372));
+    assert!(adds
+        .iter()
+        .all(|at| at.lifetime_ms == 20_000 && at.despawn == SummonDespawn::TimedOrDead));
+}
+
+pub(super) fn reset_alzzin(ctx: &ReducerContext, unit: &WorldEntity) {
+    if unit.entry == 11492 && unit.map_id == 429 && unit.instance_id != 0 && !unit.dead {
+        super::ahnqiraj::cast(
+            ctx,
+            unit,
+            22128,
+            unit.guid,
+            crate::spell::CreatureSpellStartMode::Direct,
+        );
+    }
+}
+
+pub(super) fn inside_room(x: f32, y: f32, z: f32) -> bool {
+    (x - 274.844).hypot(y + 427.251).hypot(z + 119.962) < 40.0
+}
+
+#[test]
+fn alzzin_leash_measures_three_dimensions_from_the_channel_point() {
+    assert!(inside_room(262.298, -445.57, -119.962));
+    assert!(!inside_room(274.844, -427.251, -79.9));
 }

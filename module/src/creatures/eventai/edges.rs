@@ -279,6 +279,7 @@ crate::creatures::death_talon::reset(ctx,&creature);
     crate::creatures::cycle::gargoyle::at_home(ctx, &creature, true);
     crate::creatures::ahnqiraj::created(ctx, &creature);
     crate::creatures::twins::reset(ctx, &creature);
+    crate::creatures::u2_d::reset_alzzin(ctx, &creature);
     crate::creatures::vekniss::reset(ctx, &creature);
     aq_trash::reset(ctx, &creature);
     // Creature::LoadFromDB and AddToWorld set the initial state before OnSpawn scripts.
@@ -1010,6 +1011,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     crate::creatures::dark_touched::reset(ctx, &creature);
     crate::creatures::wyrmthalak::reset(ctx, &creature);
     crate::creatures::clockwork::on_evade(ctx, &creature);
+    crate::creatures::u2_d::reset_alzzin(ctx, &creature);
     crate::creatures::vekniss::reset(ctx, &creature);
     if crate::creatures::maws::reset(ctx, &creature) {
         return None;

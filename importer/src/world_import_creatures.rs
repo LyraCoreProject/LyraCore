@@ -469,6 +469,7 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (10902..=10905, "npc_andorhal_tower")
             | (1449, "npc_witch_doctor_unbagwa")
             | (2530, "mob_yenniku")
+            | (11460, "npc_alzzins_minion")
             | (12296 | 12298, "npc_sickly_critter")
             | (2164, "npc_rabid_thistle_bear")
             | (11836, "npc_rabid_thistle_bear")
@@ -1877,6 +1878,9 @@ pub(super) fn include_summoned_speakers(entries: &mut HashSet<u64>) {
 
 /// Include summoned creatures even when they have no world spawn in the slice.
 fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -> Result<()> {
+    if entries.contains(&11492) {
+        entries.insert(11460);
+    }
     if entries.contains(&11583) {
         entries.insert(14668); // Nefarian's Warlock class call casts Summon Infernals twice.
     }
@@ -2370,6 +2374,7 @@ pub(crate) mod tests {
             (12818, HashSet::from([12818, 3921, 3922, 3926])),
             (4484, HashSet::from([4484, 3879, 3893, 3898, 3899, 3900])),
             (1449, HashSet::from([1449, 1511, 1514, 1516])),
+            (11492, HashSet::from([11492, 11460])),
             (11583, HashSet::from([11583, 14668])),
             (12296, HashSet::from([12296, 12297, 12299])),
             (12298, HashSet::from([12298, 12297, 12299])),
@@ -2843,6 +2848,7 @@ pub(crate) mod tests {
             (10906, "npc_andorhal_tower", true),
             (1449, "npc_witch_doctor_unbagwa", false),
             (2530, "mob_yenniku", false),
+            (11460, "npc_alzzins_minion", false),
             (12296, "npc_sickly_critter", false),
             (12298, "npc_sickly_critter", false),
             (2164, "npc_rabid_thistle_bear", false),
