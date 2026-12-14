@@ -1905,7 +1905,10 @@ impl SpellListSink for CtxWorld<'_> {
                 if c.entry == crate::creatures::ahnqiraj::MOAM {
                     named = named.filter(|_| crate::creatures::ahnqiraj::moam(&c));
                 }
-                if matches!(c.entry, crate::creatures::ahnqiraj::MOAM | 11487) {
+                if matches!(
+                    c.entry,
+                    crate::creatures::ahnqiraj::MOAM | 11487 | super::lorik::ENTRY
+                ) {
                     if let Some(moam) = &mut named {
                         moam.mana = c.power;
                         moam.max_mana = c.max_power;

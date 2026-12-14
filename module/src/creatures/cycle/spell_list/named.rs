@@ -9,9 +9,11 @@ mod depths;
 mod dire_maul;
 mod eastern;
 mod emberstrife;
+mod fairbanks;
 pub(in crate::creatures) mod gargoyle;
 mod gordok_brute;
 mod kalimdor;
+pub(in crate::creatures) mod lorik;
 mod moira;
 mod molten_core;
 mod nightmare;
@@ -44,7 +46,16 @@ enum Condition {
     PauseOutsideRange,
     HealingTouch,
     Melee,
-    ReplaceAtHealthOrTimeout { pct: u32, slot: usize, text: u32 },
+    ReplaceAtHealthOrTimeout {
+        pct: u32,
+        slot: usize,
+        text: u32,
+    },
+    /// A one-shot DoScriptText once health is at most `pct`; Reset rearms it.
+    SayAtHealth {
+        pct: u32,
+        text: u32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -178,6 +189,8 @@ impl Named {
             .or_else(|| (entry == 7800).then_some(thermaplugg::ACTIONS))
             .or_else(|| (entry == 13282).then_some(noxxion::ACTIONS))
             .or_else(|| (entry == gordok_brute::ENTRY).then_some(gordok_brute::ACTIONS))
+            .or_else(|| (entry == lorik::ENTRY).then_some(lorik::ACTIONS))
+            .or_else(|| (entry == fairbanks::ENTRY).then_some(fairbanks::ACTIONS))
             .or_else(|| uldaman::actions(entry))?;
         let victim_distance = if actions.iter().any(|a| a.within_yd.is_some()) {
             distance()
@@ -207,6 +220,10 @@ impl Named {
             noxxion::update(w, caster, &mut timers, now);
         } else if self.entry == angerforge::ENTRY {
             angerforge::update(self, w, caster, &mut timers, now);
+        } else if self.entry == lorik::ENTRY {
+            lorik::update(self, w, caster, &mut timers, now);
+        } else if self.entry == fairbanks::ENTRY {
+            fairbanks::update(self, w, caster, &mut timers, now);
         } else if self.entry == 7800 {
             thermaplugg::update(self, w, caster, &mut timers, now);
         } else if matches!(self.entry, 15324 | 15335) {
@@ -339,6 +356,16 @@ impl Named {
                     }
                     continue;
                 }
+                Condition::SayAtHealth { pct, text } => {
+                    if ready != u64::MAX
+                        && u64::from(self.health) * 100
+                            <= u64::from(self.max_health) * u64::from(pct)
+                    {
+                        w.list_text(caster.guid, text);
+                        timers.ready_ms[index] = u64::MAX;
+                    }
+                    continue;
+                }
                 Condition::HealthAtMost(pct)
                     if self.health == 0
                         || u64::from(self.health) * 100
@@ -373,7 +400,7 @@ impl Named {
                 phalanx::ENTRY | 9018 | 9499 | 9938 => {
                     phalanx::strict(action, caster.timers.is_none())
                 }
-                4863 | 8400 | 11439 | 12225 => true,
+                4863 | 8400 | 8983 | 11439 | 12225 => true,
                 // Dispel starts ready. Shadowform and Psychic Scream have no countdown.
                 12339 => {
                     action.slot.initial_ms.0 != 0
@@ -442,7 +469,8 @@ impl Named {
                 (11261, 18103) => w.scale_victim_threat(caster, -100),
                 // Ramstein's Knockout drops the victim's threat only when it starts.
                 (10439, 17307) => w.scale_victim_threat(caster, -100),
-                (11261, 8269) | (12464, 22428) => w.list_text(caster.guid, 7797),
+                // Grizzle emotes only after a successful Frenzy, like Krastinov.
+                (11261 | 9028, 8269) | (12464, 22428) => w.list_text(caster.guid, 7797),
                 _ => {}
             }
             timers.ready_ms[index] = if action.condition == Condition::HealingTouch
@@ -465,6 +493,7 @@ impl Named {
                         | Condition::HealingTouch
                         | Condition::PauseOutsideRange
                         | Condition::ReplaceAtHealthOrTimeout { .. }
+                        | Condition::SayAtHealth { .. }
                 )
         }) {
             timers.next_pass_ms = timers.ready_ms.iter().copied().min().unwrap_or(now);
