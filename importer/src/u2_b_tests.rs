@@ -1,5 +1,5 @@
 use super::*;
-use crate::eventai::vmangos::tests::{source, step};
+use crate::eventai::vmangos::tests::{event, source, step};
 
 #[test]
 fn stormwind_patrol_speech_survives_the_formation_and_equipment_steps() {
@@ -137,4 +137,156 @@ fn wildhammer_message_keeps_falstads_speech_and_flags_the_caster() {
     assert!(script.steps[2].ends_with("source>optional-selected,refresh-pvp"));
     flag.longs[0] = 0;
     assert!(compile(flag).is_err());
+}
+
+fn register(source: &mut Source, table: ScriptTable, id: u32, commands: Vec<Command>) {
+    source
+        .delayed
+        .entry(table.source_table())
+        .or_default()
+        .insert(id, commands);
+    if table != ScriptTable::Generic {
+        source.world.roots.insert((table, id));
+    }
+}
+
+#[test]
+fn each_pit_boss_sends_the_drinking_spell_to_its_own_crew() {
+    for (quest, text, entry, child) in [(1120, 8242, 4430, 443001), (1121, 8244, 4429, 442901)] {
+        let mut source = source();
+        source.spells.insert(20436);
+        let mut shout = step(1, [22, 0, 0, 0]);
+        shout.delay = 1;
+        let mut say = speech(&mut source, text);
+        say.delay = 1;
+        let mut send = step(68, [child, 2, entry, 100]);
+        send.delay = 2;
+        register(
+            &mut source,
+            ScriptTable::QuestEnd,
+            quest,
+            vec![shout, say, send],
+        );
+        let mut drink = step(15, [20436, 0, 0, 0]);
+        drink.flags = TARGET_SELF;
+        register(&mut source, ScriptTable::Generic, child, vec![drink]);
+        let entries = HashSet::from([u64::from(entry)]);
+        let (plan, _) = source.assemble(&entries, &entries);
+        assert!(plan.scripts.contains(&(ScriptTable::QuestEnd, quest)));
+        let rows = plan.relay_definition_rows.join("\n");
+        assert!(rows.contains(&format!(
+            "2000,0,5,source>optional-selected,start-for-all:{child}:2:{entry}:100"
+        )));
+        assert!(rows.contains("source>source,cast-options:20436:0:0:0:0:0"));
+    }
+}
+
+#[test]
+fn oox_ambushers_attack_their_own_map_event_source() {
+    for (path, text, entry, child, quest, delay, lifetime, position) in [
+        (
+            778441,
+            3821,
+            5617,
+            64803,
+            648,
+            0,
+            60000,
+            [-7486.41, -4791.55, 10.54, 3.26],
+        ),
+        (
+            780731,
+            3822,
+            5254,
+            276703,
+            2767,
+            3,
+            30000,
+            [-4428.33, 2080.24, 47.43, 3.87],
+        ),
+    ] {
+        let mut source = source();
+        let mut summon = step(10, [entry, lifetime, 0, 0]);
+        summon.delay = delay;
+        summon.ints = [0, child, -1, 1];
+        summon.position = position;
+        let say = speech(&mut source, text);
+        register(
+            &mut source,
+            ScriptTable::CreatureMovement,
+            path,
+            vec![say, summon],
+        );
+        let mut attack = step(26, [0; 4]);
+        attack.target = 22;
+        attack.target_params = [quest, 0];
+        register(
+            &mut source,
+            ScriptTable::Generic,
+            child as u32,
+            vec![attack],
+        );
+        let entries = HashSet::from([u64::from(entry)]);
+        let (plan, _) = source.assemble(&entries, &entries);
+        assert!(plan
+            .scripts
+            .contains(&(ScriptTable::CreatureMovement, path)));
+        let rows = plan.relay_definition_rows.join("\n");
+        assert!(rows.contains(&format!("summon:{entry}:{lifetime}:")));
+        assert!(rows.contains(&format!("source>map-event-source:{quest},attack-start")));
+    }
+}
+
+#[test]
+fn balos_surrenders_at_twenty_percent_before_speaking() {
+    let mut source = source();
+    let mut surrender = event([508901, 0, 0]);
+    surrender.id = 508901;
+    surrender.entry = 5089;
+    surrender.kind = 2;
+    surrender.params = [20, 1, 0, 0];
+    source.event_ai_entries.insert(5089);
+    source.events.push(surrender);
+    let say = speech(&mut source, 1756);
+    source.scripts.insert(
+        508901,
+        vec![
+            step(18, [120000, 0, 0, 0]),
+            step(73, [0; 4]),
+            step(22, [35, 1, 0, 0]),
+            say,
+        ],
+    );
+    let entries = HashSet::from([5089]);
+    let (plan, _) = source.assemble(&entries, &entries);
+    assert!(plan.definition_rows[0].contains("508901,health:1:20,"));
+    assert!(plan.definition_rows[0]
+        .ends_with("force-despawn:120000+combat-stop:self+faction:35+speak:say:provided:1756"));
+}
+
+#[test]
+fn serpentis_encounter_tracks_aggro_evade_and_death_in_wailing_caverns() {
+    let mut source = source();
+    source.source_maps.insert(3673, BTreeSet::from([43]));
+    source.event_ai_entries.insert(3673);
+    for (id, trigger, state) in [(367303, 4, 1), (367302, 7, 0), (367304, 6, 3)] {
+        let mut change = event([id, 0, 0]);
+        change.id = id.into();
+        change.entry = 3673;
+        change.kind = trigger;
+        source.events.push(change);
+        source.scripts.insert(id, vec![step(37, [3, state, 0, 0])]);
+    }
+    let entries = HashSet::from([3673]);
+    let (plan, _) = source.assemble(&entries, &entries);
+    for (trigger, signal) in [
+        ("aggro", "begin"),
+        ("evade", "reset"),
+        ("death:always", "complete"),
+    ] {
+        assert!(plan.definition_rows[0].contains(&format!(",{trigger},")));
+        assert!(plan.definition_rows[0].contains(&format!(
+            "notify-encounter:wailing-caverns-serpentis:{signal}"
+        )));
+    }
 }
