@@ -78,10 +78,25 @@ pub(super) fn list(
         })
         .collect();
     let greetings = ctx.db.game_trainer_greeting();
-    let greeting = greetings
+    let mut greeting = greetings
         .trainer_entry()
         .find(trainer.entry)
         .or_else(|| greetings.trainer_entry().find(0));
+    if let Some(row) = greeting.as_mut() {
+        use lyracore_shared::constants::localized_text::{SYSTEM, TRAINER};
+        let (field, entry) = if row.trainer_entry == 0 {
+            (SYSTEM, 51)
+        } else {
+            (TRAINER, row.trainer_entry)
+        };
+        super::locale::apply(
+            ctx,
+            super::locale::viewer(ctx, guid),
+            field,
+            entry,
+            &mut row.greeting,
+        );
+    }
     Ok(super::send(
         ctx,
         connection,

@@ -10,6 +10,7 @@ scenarios = ["chat_messages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/world_import_locales.rs", function = "quest_two_and_greetings_keep_independent_translations", rung = "unit" },
     { path = "module/src/native/chat/links.rs", function = "strict_links_close_every_sequence_and_check_item_colors_names_and_properties", rung = "unit" },
     { path = "module/src/native/save.rs", function = "player_save_observes_the_twenty_second_window_and_staff_bypass", rung = "unit" },
     { path = "module/src/native/chat.rs", function = "personal_xp_rates_obey_both_bounds_and_leave_the_world_command_alone", rung = "unit" },
@@ -89,12 +90,6 @@ description = "Help covers the stock player command tree only. A player asking a
 path = "module/src/native/chat.rs"
 symbol = "player_help"
 evidence = "vmangos d9173eca src/game/Chat/Chat.cpp:1327 loads command overrides. ShowHelpForCommand at 2117 resolves topics before ShowHelpForSubCommands at 2081 filters available entries. The cached 4641790 command table has no player help overrides."
-
-[[known_gaps]]
-description = "The .server motd reply uses English system strings regardless of client locale."
-path = "module/src/native/chat.rs"
-symbol = "server_motd"
-evidence = "vmangos d9173eca src/game/Commands/ServerCommands.cpp:318 HandleServerMotdCommand uses LANG_MOTD_CURRENT. src/game/World.cpp appends GetPatchName() at configuration load. src/mangosd/mangosd.conf.dist.in defaults to WowPatch 10 and Welcome to World of Warcraft!"
 
 [[known_gaps]]
 description = "Players cannot invoke .start or .unstuck through chat. The former casts Stuck (7355) outside combat and taxi flight. The latter checks level, combat, battleground, taxi, cooldown and corpse state, casts Undying Soul for a living player, and gives a ghost resurrection sickness, a cooldown when the spell exists and a graveyard teleport with faction fallback."

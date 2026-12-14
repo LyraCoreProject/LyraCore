@@ -10,6 +10,7 @@ scenarios = ["readable_pages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/world_import_locales.rs", function = "quest_two_and_greetings_keep_independent_translations", rung = "unit" },
     { path = "crates/lyracore-protocol/src/world.rs", function = "goober_page_is_word_seven_of_the_template_query", rung = "unit" },
     { path = "module/tests/page_text.rs", function = "a_page_query_answers_every_page_of_the_chain_in_order", rung = "durable_module" },
     { path = "module/tests/page_text.rs", function = "a_missing_page_reads_as_item_page_missing_and_ends_the_chain", rung = "durable_module" },
@@ -28,12 +29,6 @@ symbol = "WorldSession::HandlePageTextQueryOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "A page reads in English for every client. vmangos HandlePageTextQueryOpcode replaces the text with `locales_page_text` for a session whose locale index is above 0, and the Module imports no `locales_page_text` and keeps no session locale."
-path = "module/src/native/query.rs"
-symbol = "page_text"
-evidence = "Census on the pinned World Source: locales_page_text holds 1,238 rows, 579 of them with a loc1 text."
 
 [[known_gaps]]
 description = "Not yet compared field by field with readable_pages; the implementer measures it with tier 1."

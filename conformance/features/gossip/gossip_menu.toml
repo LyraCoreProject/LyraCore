@@ -15,6 +15,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/world_import_locales.rs", function = "quest_two_and_greetings_keep_independent_translations", rung = "unit" },
     { path = "module/tests/gossip_options.rs", function = "object_gossip_checks_directional_reactions_and_nearby_players", rung = "durable_module" },
     { path = "module/src/creatures/riggle.rs", function = "crew_keeps_gossip_and_only_offers_before_the_first_reward", rung = "unit" },
     { path = "module/src/creatures/riggle.rs", function = "only_the_first_reward_records_a_time_and_earns_a_yell", rung = "unit" },
@@ -139,12 +140,6 @@ description = "Gossip option labels do not follow the session locale. vmangos us
 path = "module/src/native/gossip.rs"
 symbol = "send_menu"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp:12090-12110 Player::PrepareGossipMenu reads GetSessionDbLocaleIndex. At e5550d70a native/gossip.rs:85-155,202-220 uses the stored option text with a gender substitution only."
-
-[[known_gaps]]
-description = "Map markers sent by gossip directions keep the base label in every locale. For example, menu 435 option 1 points to Stormwind Bank, which vmangos labels Bank von Stormwind for German clients."
-path = "module/src/native/gossip.rs"
-symbol = "mark_point_of_interest"
-evidence = "vmangos d9173eca src/game/GossipDef.cpp:253 PlayerMenu::SendPointOfInterest uses a nonempty session translation from locales_points_of_interest (entry 47, icon_name_loc3). importer/src/world_import_gossip.rs:230 points_of_interest imports only icon_name and module/src/native/gossip.rs:222 mark_point_of_interest sends point.name in SMSG_GOSSIP_POI."
 
 [[known_gaps]]
 description = "Sight checks for condition 37 use the shared navigation ray without model-specific eye heights. Condition 39 treats GameObjects as stationary, including moving platforms."

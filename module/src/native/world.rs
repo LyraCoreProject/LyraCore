@@ -735,6 +735,7 @@ pub(super) fn receive(
     if opcode == codec::CMSG_PAGE_TEXT_QUERY_OPCODE {
         return Ok(super::query::page_text(
             ctx,
+            player.locale,
             connection.connection_id,
             body,
         )?);
