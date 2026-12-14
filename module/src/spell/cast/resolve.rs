@@ -3431,7 +3431,7 @@ pub(crate) fn is_area_spell(ctx: &ReducerContext, spell_id: u32) -> bool {
     is_area_effect(&effects)
 }
 
-fn is_area_effect(effects: &[SpellEffect]) -> bool {
+pub(crate) fn is_area_effect(effects: &[SpellEffect]) -> bool {
     effects.iter().any(|effect| {
         matches!(
             effect.target,
