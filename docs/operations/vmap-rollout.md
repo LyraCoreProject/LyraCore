@@ -4,9 +4,9 @@ Run this checklist when a native Realm first gets exact collision geometry (vmap
 generation. It is a maintenance operation with a human approval gate. Keep `game_config.vmap_enabled`
 false while importing and checking. A successful import is data, not permission to change gameplay.
 
-New Realms seed world-model checks on. Existing Realms keep their stored setting and a missing
-row still disables checks. Before the first import or a replacement, record the current setting,
-turn it off with `debug_set_vmap_enabled false` during maintenance and verify it is off before
+New Realms start with checks off and `vmap_enable_on_first_approval` set. Existing Realms
+keep their stored setting and a missing row still disables checks. Before the first import or a replacement, record the current setting,
+turn it off with `set_vmap_enabled false` during maintenance and verify it is off before
 applying geometry. Leave it off through the probes and approval below.
 
 ## Before you start
@@ -61,7 +61,7 @@ applying geometry. Leave it off through the probes and approval below.
 ## Probe
 
 `debug_vmap_ray`, `debug_floor_probe` and `debug_vmap_area_info` read active geometry and do not
-need `vmap_enabled`. Do not use `debug_set_vmap_enabled true` as a shortcut. It enables the behavior
+need `vmap_enabled`. Do not use `set_vmap_enabled true` as a shortcut. It enables the behavior
 under acceptance.
 
 - Pick a ray that crosses a WMO wall and a point on an elevated model floor above different
@@ -98,6 +98,16 @@ Before imported Deadmines acceptance, import the approved DOOR and BUTTON models
 
 1. A human reviewer approves the generation and probe evidence and the maintenance window. Capture
    the approval, command, time and prior value of `vmap_enabled`.
+   On a new Realm the Operator submits the reviewed active generation IDs for all maps in one
+   call. Replace the example IDs with those recorded above.
+
+   ```bash
+   spacetime call --server "$SPACETIME_SERVER" lyracore -- approve_initial_vmap_import '[7001,7002,7003]'
+   ```
+
+   This enables checks once and clears `vmap_enable_on_first_approval`. Pending imports,
+   an empty set or a changed generation list prevent approval. On existing Realms and subsequent
+   imports, restore the recorded setting with `set_vmap_enabled` after approval.
 2. With a disposable 1.12.1 client Character, check collision at the chosen wall and elevated
    floor, then normal movement and line of sight nearby. Record Character, map, coordinates, client
    build, expected and observed result, and the log window.

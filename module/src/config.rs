@@ -74,6 +74,9 @@ pub struct ServerConfig {
     pub corpse_reclaim_delay_pve: bool,
     #[default(true)]
     pub corpse_reclaim_delay_pvp: bool,
+    // Only a freshly seeded Realm opts in. Never infer consent from a missing legacy row.
+    #[default(false)]
+    pub vmap_enable_on_first_approval: bool,
 }
 
 /// Only init seeds the shipped Realm settings. A missing row on an existing
@@ -84,7 +87,7 @@ pub(crate) fn server_config(ctx: &ReducerContext) -> ServerConfig {
         .id()
         .find(0)
         .unwrap_or_else(|| ServerConfig {
-            vmap_enabled: false,
+            vmap_enable_on_first_approval: false,
             ..initial_server_config()
         })
 }
@@ -96,7 +99,8 @@ pub(crate) fn initial_server_config() -> ServerConfig {
         nav_enabled: true,
         hosts_instances: true,
         bots_idle: false,
-        vmap_enabled: true,
+        vmap_enabled: false,
+        vmap_enable_on_first_approval: true,
         nav_coverage_enabled: false,
         movement_height_checks_enabled: false,
         characters_per_realm: 10,
@@ -116,9 +120,10 @@ pub(crate) fn initial_server_config() -> ServerConfig {
 }
 
 #[test]
-fn a_new_realm_enables_world_model_checks_but_not_movement_height_enforcement() {
+fn a_new_realm_waits_for_approval_before_enabling_world_model_checks() {
     let config = initial_server_config();
-    assert!(config.vmap_enabled);
+    assert!(!config.vmap_enabled);
+    assert!(config.vmap_enable_on_first_approval);
     assert!(!config.movement_height_checks_enabled);
     assert!(!config.nav_coverage_enabled);
 }
