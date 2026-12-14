@@ -353,6 +353,7 @@ pub(super) fn enter_character(
         if crate::peer::realm_shard(ctx).is_none() {
             super::chat::begin_whispers(ctx, guid, account.gm_level);
         }
+        crate::xp::clear_personal_rate(ctx, guid);
         super::motion_permit::login(ctx, connection_id);
     }
 

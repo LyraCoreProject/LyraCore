@@ -196,6 +196,7 @@ pub(crate) fn award_hunter_pet_kill_progression(
         } if pet.level <= non_grey_top_level => xp,
         crate::xp::PetKillXp::Party { .. } => 0,
     };
+    let award = crate::xp::pet_personal_award(ctx, owner_guid, award);
     if !earns_kill_progress(pet.level, owner.level, award) {
         return;
     }

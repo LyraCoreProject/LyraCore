@@ -10,6 +10,9 @@ scenarios = ["chat_messages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/chat.rs", function = "personal_xp_rates_obey_both_bounds_and_leave_the_world_command_alone", rung = "unit" },
+    { path = "module/src/xp.rs", function = "play_limits_reduce_xp_before_personal_rates_and_rest", rung = "unit" },
+    { path = "module/tests/conformance/chat_emotes.rs", function = "personal_xp_is_bounded_and_expires_on_a_fresh_login", rung = "durable_module" },
     { path = "module/tests/conformance/chat_emotes.rs", function = "trial_whispers_require_the_recipient_to_allow_the_sender", rung = "durable_module" },
     { path = "module/tests/conformance/chat_emotes.rs", function = "verification_unlocks_public_chat_without_changing_private_channels", rung = "durable_module" },
     { path = "module/tests/conformance/chat_emotes.rs", function = "invalid_chat_links_disconnect_only_when_configured", rung = "durable_module" },
@@ -96,12 +99,6 @@ description = "The .save command acknowledges each invocation against durable li
 path = "module/src/native/chat.rs"
 symbol = "receive"
 evidence = "vmangos d9173eca src/game/Commands/CharacterCommands.cpp:1241 HandleSaveCommand conditionally calls SaveToDB. Core module/src/character.rs persist_entity closes the played-time span on departure."
-
-[[known_gaps]]
-description = "Players cannot set their own XP multiplier with .modify xprate within configured personal bounds. Core's GM .xprate sets a world value. Both personal bounds default to 1 in vmangos."
-path = "module/src/gm.rs"
-symbol = "apply_gm_command"
-evidence = "Core gm.rs:236-255,276-284 rejects ordinary callers and writes XpRate to game_world_config. vmangos d9173eca src/game/Chat/Chat.cpp:630,1795-1809,1884 resolves and checks the player command leaf. src/game/Commands/CharacterCommands.cpp:62 HandleModifyXpRateCommand sets the caller's rate. src/game/World.cpp:510-511 sets defaults."
 
 [[known_gaps]]
 description = "Players cannot invoke .start or .unstuck through chat. The former casts Stuck (7355) outside combat and taxi flight. The latter checks level, combat, battleground, taxi, cooldown and corpse state, casts Undying Soul for a living player, and gives a ghost resurrection sickness, a cooldown when the spell exists and a graveyard teleport with faction fallback."
