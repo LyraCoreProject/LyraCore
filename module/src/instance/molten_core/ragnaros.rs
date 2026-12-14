@@ -29,6 +29,7 @@ pub enum RagnarosPhase {
     Submerged(u64),
     Emerging,
     Summoning(u8),
+    Surrender(u8),
 }
 
 #[table(accessor = game_ragnaros_phase, index(accessor = by_due, btree(columns = [due_ms])))]
@@ -217,6 +218,85 @@ fn player_in_reach(ctx: &ReducerContext, boss: &WorldEntity, ranked: &[(u64, i64
     })
 }
 
+pub(super) fn friendly(ctx: &ReducerContext, guid: u64) {
+    use crate::creatures::presentation::{apply_relay_faction, apply_relay_unit_flags};
+    let _ = apply_relay_faction(ctx, guid, 1080, false);
+    let _ = apply_relay_unit_flags(
+        ctx,
+        guid,
+        0x100,
+        crate::creatures::eventai::RelayFlagOperation::Add,
+    );
+}
+
+pub(super) fn offer_gossip(ctx: &ReducerContext, guid: u64) {
+    let _ = crate::creatures::presentation::apply_relay_npc_flags(
+        ctx,
+        guid,
+        1,
+        crate::creatures::eventai::RelayFlagOperation::Add,
+    );
+}
+
+pub(super) fn surrender(ctx: &ReducerContext, domo: &WorldEntity) {
+    let now = time::now_ms(ctx);
+    let _ = crate::creatures::presentation::apply_relay_unit_flags(
+        ctx,
+        domo.guid,
+        0x100,
+        crate::creatures::eventai::RelayFlagOperation::Add,
+    );
+    let timers = ctx.db.game_ragnaros_phase();
+    timers.instance_id().delete(domo.instance_id);
+    timers.insert(RagnarosTimer {
+        phase: RagnarosPhase::Surrender(0),
+        due_ms: u64::MAX,
+        ..RagnarosTimer::surface(domo.guid, domo.instance_id, now, true)
+    });
+}
+
+fn defeat_step(ctx: &ReducerContext, mut domo: WorldEntity, step: u8) -> Option<u64> {
+    use crate::encounter::dungeons::dialogue::say_by_guid;
+    let guid = domo.guid;
+    match step {
+        0 => {
+            friendly(ctx, guid);
+            say_by_guid(ctx, guid, 7561);
+            Some(7701)
+        }
+        1 => {
+            say_by_guid(ctx, guid, 7567);
+            Some(8601)
+        }
+        2 => {
+            say_by_guid(ctx, guid, 7568);
+            Some(17601)
+        }
+        3 => {
+            reactions::cast(ctx, &domo, 19484, guid, Direct);
+            Some(1511)
+        }
+        4 => {
+            use crate::creatures::leg;
+            let at = super::CHAMBER;
+            crate::native::spell::send_spell_go(ctx, guid, 19527, guid);
+            leg::stop(ctx, &mut domo);
+            domo.leg_ends_ms = 0;
+            domo.place(at.x, at.y, at.z, crate::world::MoveClock::Unchanged)
+                .unexplored();
+            domo.turn(at.orientation);
+            let domo = domo.update(ctx);
+            leg::park_facing(ctx, &domo, at.orientation);
+            crate::aoi::refresh_entity(ctx, guid);
+            Some(101)
+        }
+        _ => {
+            offer_gossip(ctx, guid);
+            None
+        }
+    }
+}
+
 // boss_majordomoAI::OnScriptEventHappened and DomoEvent. The instance timer
 // belongs to Executus until Elemental Fire, then Ragnaros can start his own fight.
 pub(crate) fn begin_summoning(ctx: &ReducerContext, domo: &WorldEntity, player: u64) {
@@ -365,6 +445,57 @@ fn dialogue_step(ctx: &ReducerContext, domo: &WorldEntity, step: u8) {
     }
 }
 
+pub(crate) fn reached_home(ctx: &ReducerContext, guid: u64) {
+    let timers = ctx.db.game_ragnaros_phase();
+    if let Some(mut row) = timers
+        .creature_guid()
+        .find(guid)
+        .filter(|row| row.phase == RagnarosPhase::Surrender(0) && row.due_ms == u64::MAX)
+    {
+        row.due_ms = time::now_ms(ctx) + 2401;
+        timers.creature_guid().update(row);
+    }
+}
+
+fn update_majordomo(ctx: &ReducerContext, mut row: RagnarosTimer, now: u64, mut elapsed: u8) {
+    let timers = ctx.db.game_ragnaros_phase();
+    let Some(domo) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(row.creature_guid)
+        .filter(|unit| {
+            unit.entry == 12018
+                && unit.map_id == MAP
+                && unit.instance_id == row.instance_id
+                && !unit.dead
+        })
+    else {
+        timers.creature_guid().delete(row.creature_guid);
+        return;
+    };
+    if matches!(row.phase, RagnarosPhase::Surrender(_)) {
+        let Some(delay) = defeat_step(ctx, domo, elapsed) else {
+            timers.creature_guid().delete(row.creature_guid);
+            return;
+        };
+        row.phase = RagnarosPhase::Surrender(elapsed + 1);
+        row.due_ms = now + delay;
+    } else {
+        if domo.faction_template == 1080 {
+            elapsed += 1;
+            dialogue_step(ctx, &domo, elapsed);
+        }
+        if elapsed == 76 {
+            timers.creature_guid().delete(row.creature_guid);
+            return;
+        }
+        row.phase = RagnarosPhase::Summoning(elapsed);
+        row.due_ms = now + 1001;
+    }
+    timers.creature_guid().update(row);
+}
+
 pub(crate) fn update(ctx: &ReducerContext, scope: &TickScope) {
     let now = time::now_ms(ctx);
     let timers = ctx.db.game_ragnaros_phase();
@@ -375,33 +506,8 @@ pub(crate) fn update(ctx: &ReducerContext, scope: &TickScope) {
         .filter(|row| scope.owns(row.creature_guid, row.instance_id))
         .collect();
     for mut row in due {
-        if let RagnarosPhase::Summoning(mut elapsed) = row.phase {
-            let Some(domo) = ctx
-                .db
-                .game_world_entity()
-                .guid()
-                .find(row.creature_guid)
-                .filter(|unit| {
-                    unit.entry == 12018
-                        && unit.map_id == MAP
-                        && unit.instance_id == row.instance_id
-                        && !unit.dead
-                })
-            else {
-                timers.creature_guid().delete(row.creature_guid);
-                continue;
-            };
-            if domo.faction_template == 1080 {
-                elapsed += 1;
-                dialogue_step(ctx, &domo, elapsed);
-            }
-            if elapsed == 76 {
-                timers.creature_guid().delete(row.creature_guid);
-            } else {
-                row.phase = RagnarosPhase::Summoning(elapsed);
-                row.due_ms = now + 1001;
-                timers.creature_guid().update(row);
-            }
+        if let RagnarosPhase::Summoning(elapsed) | RagnarosPhase::Surrender(elapsed) = row.phase {
+            update_majordomo(ctx, row, now, elapsed);
             continue;
         }
         let Some(boss) = ctx
@@ -419,7 +525,9 @@ pub(crate) fn update(ctx: &ReducerContext, scope: &TickScope) {
             continue;
         }
         match row.phase {
-            RagnarosPhase::Summoning(_) => unreachable!("handled before boss combat"),
+            RagnarosPhase::Summoning(_) | RagnarosPhase::Surrender(_) => {
+                unreachable!("handled before boss combat")
+            }
             RagnarosPhase::Surface(first) => {
                 let ranked = crate::threat::ranked(ctx, boss.guid);
                 if now < row.due_ms {

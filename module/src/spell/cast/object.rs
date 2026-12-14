@@ -45,6 +45,7 @@ fn wild_summon(
     [x, y, z, orientation]: [f32; 4],
 ) -> Option<(u32, SummonLocation)> {
     let entry = match spell_id {
+        17646 => 11262,
         28344 => 16136,
         _ => return None,
     };
@@ -80,10 +81,42 @@ pub(crate) fn summon(ctx: &ReducerContext, object: &GameObject, id: u32) {
         .as_ref()
         .is_some_and(|h| CastOrigin::Triggered.sends_launch(h));
     launch(ctx, object, id, object.guid, visible);
-    if let Err(error) = mobility::place_object_summon(ctx, object, entry, location) {
+    if let Err(error) = mobility::place_object_spell_summon(ctx, object, entry, location, id) {
         spacetimedb::log::warn!("GameObject spell {id}: {error}");
     }
     resolved(ctx, object.guid, id, object.guid);
+}
+
+// An environmental trap casts at its own position. Inserting the spawner
+// synchronously invokes instance_onyxia_lair::OnObjectCreate.
+pub(crate) fn hatch(ctx: &ReducerContext, egg: &GameObject, target: u64) {
+    use crate::{game_spell, gameobject::script::ObjectSummon};
+    let Some(header) = ctx.db.game_spell().spell_id().find(17647) else {
+        return;
+    };
+    launch(
+        ctx,
+        egg,
+        17647,
+        target,
+        CastOrigin::Triggered.sends_launch(&header),
+    );
+    let spawner = ObjectSummon {
+        entry: 176510,
+        seconds: if header.duration_ms == u32::MAX {
+            0
+        } else {
+            header.duration_ms / 1000
+        },
+        x_bits: 0,
+        y_bits: 0,
+        z_bits: 0,
+        orientation_bits: 0,
+    };
+    if let Err(error) = spawner.place(ctx, egg.guid) {
+        spacetimedb::log::warn!("Onyxia egg {}: {error}", egg.guid);
+    }
+    resolved(ctx, egg.guid, 17647, target);
 }
 
 /// The object has already selected a single unit target. There is no
@@ -157,4 +190,18 @@ fn the_invasion_circle_spell_summons_one_shard_at_the_casting_object() {
     );
     assert!(matches!(location.despawn, SummonDespawn::WithCorpse));
     assert!(wild_summon(28345, 0, point).is_none());
+}
+
+#[test]
+fn whelp_spell_summons_at_the_spawner_with_its_spell_duration() {
+    let at = [-13., 22., 45., 1.5];
+    let (entry, location) = wild_summon(17646, 60000, at).unwrap();
+    assert_eq!(entry, 11262);
+    assert_eq!(
+        [location.x, location.y, location.z, location.orientation],
+        at
+    );
+    assert_eq!(location.lifetime_ms, 60000);
+    assert_eq!(location.despawn, SummonDespawn::TimedDeath);
+    assert!(wild_summon(17647, 60000, at).is_none());
 }

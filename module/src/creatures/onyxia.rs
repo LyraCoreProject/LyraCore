@@ -18,9 +18,7 @@ use crate::spell::{
     self,
     CreatureSpellStartMode::{self, Direct, Triggered},
 };
-use crate::{
-    game_melee_attack, game_spell, game_world_entity, threat, time, world, GameObject, WorldEntity,
-};
+use crate::{game_melee_attack, game_world_entity, threat, time, world, GameObject, WorldEntity};
 use spacetimedb::{log, table, ReducerContext, SpacetimeType, Table};
 
 const MAP: u32 = 249;
@@ -210,29 +208,7 @@ pub(crate) fn created(ctx: &ReducerContext, go: &GameObject) {
     if !spawner(go.map_id, go.instance_id, go.template_entry) {
         return;
     }
-    // Spell 17646 has one SUMMON_WILD at destination. A GO has no Unit caster.
-    let Some(spell) = ctx.db.game_spell().spell_id().find(17646) else {
-        return;
-    };
-    if let Err(e) = mobility::place_object_summon(
-        ctx,
-        go,
-        WHELP,
-        SummonLocation {
-            x: go.x,
-            y: go.y,
-            z: go.z,
-            orientation: go.orientation,
-            lifetime_ms: spell.duration_ms,
-            despawn: if spell.duration_ms == 0 {
-                SummonDespawn::WithCorpse
-            } else {
-                SummonDespawn::TimedDeath
-            },
-        },
-    ) {
-        log::warn!("Onyxia whelp spawner {}: {e}", go.guid);
-    }
+    spell::cast::object::summon(ctx, go, 17646);
 }
 
 fn cast(

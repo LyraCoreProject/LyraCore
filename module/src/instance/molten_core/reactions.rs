@@ -108,6 +108,7 @@ pub(crate) fn guard_died(ctx: &ReducerContext, domo: &WorldEntity) {
         })
         .map(|guard| guard.guid)
         .collect();
+    super::guard_count(ctx, domo, guards.len());
     guard_spells(
         &guards,
         |guard| spell::has_aura(ctx, guard, IMMUNITY),
@@ -115,6 +116,10 @@ pub(crate) fn guard_died(ctx: &ReducerContext, domo: &WorldEntity) {
             cast(ctx, domo, spell, guard, mode);
         },
     );
+    if let [last] = guards.as_slice() {
+        crate::encounter::dungeons::dialogue::say_by_guid(ctx, domo.guid, 8545);
+        cast(ctx, domo, 21090, *last, Triggered);
+    }
 }
 
 fn guard_spells(

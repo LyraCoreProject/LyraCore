@@ -2137,6 +2137,10 @@ pub(super) fn include_summoned_speakers(entries: &mut HashSet<u64>) {
 
 /// Include summoned creatures even when they have no world spawn in the slice.
 fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -> Result<()> {
+    if entries.contains(&10363) {
+        entries.extend([10601, 10602, 10584]); // Challenge to Urok.
+        entries.extend([10258, 10683, 10264]); // Father Flame waves and Solakar.
+    }
     if entries.contains(&11492) {
         entries.insert(11460);
     }

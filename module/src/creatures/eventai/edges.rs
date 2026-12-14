@@ -796,6 +796,7 @@ pub(crate) fn movement_inform(
         return false;
     };
     if let super::MovementInform::Waypoint(point) = arrival {
+        crate::encounter::blackrock_depths::grimstone_arrived(ctx, &creature, point);
         if demetria::arrived(ctx, &creature, point) {
             return true;
         }
@@ -1405,6 +1406,7 @@ pub(crate) fn eventai_arrived_home(
     }
     super::saurfang::ready(ctx, creature_guid);
     dungeons::temple::twin_home(ctx, creature_guid);
+    crate::instance::molten_core::ragnaros::reached_home(ctx, creature_guid);
     crate::creatures::simone::reached_home(ctx, creature_guid);
     crate::creatures::didier::reached_home(ctx, creature_guid);
     crate::creatures::magrami::reached_home(ctx, creature_guid);

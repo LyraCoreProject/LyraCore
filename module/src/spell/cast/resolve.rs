@@ -2386,7 +2386,7 @@ impl LoadedSpell {
 }
 
 /// Preserve a triggered spell's destination or cast item without taking another charge.
-pub(super) fn cast_trigger_request(
+pub(crate) fn cast_trigger_request(
     ctx: &ReducerContext,
     request: &CastRequest,
 ) -> Result<(), String> {

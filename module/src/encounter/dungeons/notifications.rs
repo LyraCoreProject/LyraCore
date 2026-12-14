@@ -22,6 +22,7 @@ pub enum InstanceAction {
     CloseSquare,
     Scepter(u8),
     Nefarius(u8),
+    Rookery(u8),
 }
 
 #[table(accessor = game_instance_action, scheduled(advance_instance_action),
@@ -78,7 +79,7 @@ fn cancel(ctx: &ReducerContext, instance: u64, action: InstanceAction) {
     }
 }
 
-fn arm(ctx: &ReducerContext, instance: u64, action: InstanceAction, ms: i64) {
+pub(super) fn arm(ctx: &ReducerContext, instance: u64, action: InstanceAction, ms: i64) {
     cancel(ctx, instance, action);
     let now = crate::time::now(ctx);
     let due = now
@@ -748,6 +749,7 @@ pub fn advance_instance_action(ctx: &ReducerContext, timer: InstanceTimer) {
         .delete(timer.scheduled_id);
     let instance = timer.instance_id;
     let map = match timer.action {
+        InstanceAction::Rookery(_) => blackrock_spire::MAP,
         InstanceAction::Spirit(_) => 230,
         InstanceAction::Scepter(_) | InstanceAction::Nefarius(_) => 469,
         _ => 329,
@@ -756,6 +758,9 @@ pub fn advance_instance_action(ctx: &ReducerContext, timer: InstanceTimer) {
         return;
     }
     let result = match timer.action {
+        InstanceAction::Rookery(wave) => {
+            return blackrock_spire::rookery::advance(ctx, instance, wave)
+        }
         InstanceAction::Spirit(rune) => spirit(ctx, instance, rune),
         InstanceAction::Scepter(step) => return scepter(ctx, instance, step),
         InstanceAction::Nefarius(step) => nefarius(ctx, instance, step),

@@ -716,6 +716,10 @@ pub(super) fn apply(
 ) -> bool {
     use Outcome::*;
     let caster = script_caster(e.spell_id, e.effect_index, immediate, original);
+    if e.spell_id == 27517 && e.kind == E_SCRIPTED {
+        crate::encounter::blackrock_depths::begin_theldren(ctx, original);
+        return true;
+    }
     if matches!(e.spell_id, 126 | 6272 | 11403)
         && e.kind == E_SCRIPTED
         && e.p0_kind == lyracore_shared::spell::taxonomy::P_ENTRY

@@ -32,6 +32,8 @@ pub enum ObjectAction {
     Suppression,
     Rift(rifts::Rift),
     Fireworks(fireworks::Show),
+    Urok(urok::Challenge),
+    Finale(dreadsteed::Finale),
 }
 
 #[table(accessor = game_gameobject_ai_timer, index(accessor = by_due, btree(columns = [due_micros])))]
@@ -77,6 +79,9 @@ fn beacon_timer(entry: u32) -> Option<(ObjectAction, u64)> {
 
 pub(super) fn shown(ctx: &ReducerContext, object: &GameObject, respawning: bool) {
     crate::quest::replacements::returned(ctx, object);
+    if object.template_entry == urok::BANNER {
+        return urok::start(ctx, object);
+    }
     if let Some((action, delay)) = beacon_timer(object.template_entry) {
         schedule(ctx, object.guid, action, delay);
         return;
@@ -125,11 +130,17 @@ pub(super) fn shown(ctx: &ReducerContext, object: &GameObject, respawning: bool)
 }
 
 pub(super) fn cancel(ctx: &ReducerContext, guid: u64) {
-    ctx.db.game_gameobject_ai_timer().go_guid().delete(guid);
+    let timers = ctx.db.game_gameobject_ai_timer();
+    if let Some(timer) = timers.go_guid().find(guid) {
+        timers.go_guid().delete(guid);
+        if let ObjectAction::Urok(mut challenge) = timer.action {
+            challenge.clear(ctx);
+        }
+    }
 }
 
 pub(super) fn schedule(ctx: &ReducerContext, guid: u64, action: ObjectAction, delay: u64) {
-    let due_micros = now_micros(ctx) + delay;
+    let due_micros = now_micros(ctx).saturating_add(delay);
     let timers = ctx.db.game_gameobject_ai_timer();
     // Multiple firecracker uses can only bring the first pending despawn forward.
     if let Some(old) = timers.go_guid().find(guid) {
@@ -413,6 +424,8 @@ pub(crate) fn advance(ctx: &ReducerContext, now: u64) -> usize {
             ObjectAction::FoulwealdWait => foulweald::chief(ctx, &object),
             ObjectAction::FoulwealdEnd => foulweald::end(ctx, &object),
             ObjectAction::ScarabGong(stage) => scarab::advance(ctx, &object, stage),
+            ObjectAction::Urok(state) => state.open(ctx, &object),
+            ObjectAction::Finale(stage) => dreadsteed::finale(ctx, &object, stage),
             ObjectAction::Dreadsteed(ritual) => dreadsteed::advance(ctx, &object, ritual),
             ObjectAction::RitualAura(player) => dreadsteed::refresh(ctx, &object, player),
             ObjectAction::Suppression => pulse(ctx, object),

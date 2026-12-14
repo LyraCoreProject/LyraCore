@@ -34,7 +34,9 @@ pub(super) fn child(spell: u32) -> Option<Summon> {
         // Summon Voidwalkers triggers the other two spells itself. All three
         // summon a single guardian at radius zero.
         15092..=15094 => Guardian(8996),
+        16447 => Object(175584),
         16710 => Wild(10776, Some(1)),
+        17647 => Object(176510),
         20494 | 20495 => Object(177704),
         21544 => Wild(13378, Some(0)),
         21565 => Wild(13416, Some(0)),
@@ -129,6 +131,10 @@ pub(super) fn place(
     let duration = spell.duration_ms;
     let result = match summon {
         Summon::Object(entry) => {
+            let mut position = crate::world::position(ctx, &unit);
+            if let Some((x, y, z)) = dest.filter(|_| matches!(effect.spell_id, 16447 | 17647)) {
+                (position.x, position.y, position.z) = (x, y, z);
+            }
             let object = ObjectSummon {
                 entry,
                 seconds: object_seconds(effect.spell_id, duration),

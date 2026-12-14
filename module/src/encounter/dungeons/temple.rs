@@ -1,4 +1,5 @@
 //! Temple of Ahn'Qiraj, vMaNGOS d9173eca boss_skeram.cpp and boss_cthun.cpp.
+mod stomach;
 use super::*;
 use crate::creatures::{
     eventai::{
@@ -30,6 +31,8 @@ pub enum TemplePhase {
     Beam,
     Glare,
     Cooling,
+    Emerge,
+    Body(stomach::Body),
 }
 
 #[table(accessor = game_temple_fight, index(accessor = by_due, btree(columns = [due_ms])))]
@@ -63,6 +66,7 @@ pub struct CthunWhispers {
 crate::outside_table_catalog!(game_cthun_whispers);
 
 pub(super) fn start_whispers(ctx: &ReducerContext, unit: &WorldEntity) {
+    stomach::reset(ctx, unit);
     let rows = ctx.db.game_cthun_whispers();
     if let Some(mut timer) = rows.instance_id().find(unit.instance_id) {
         timer.creature_guid = unit.guid;
@@ -134,10 +138,17 @@ fn whispers(ctx: &ReducerContext, scope: &TickScope, now: u64) {
     }
 }
 
+pub(super) fn eye_died(ctx: &ReducerContext, instance: u64) {
+    stomach::begin(ctx, instance);
+}
+
 pub(crate) fn forget(ctx: &ReducerContext, guid: u64) {
     let rows = ctx.db.game_temple_fight();
     if let Some(row) = rows.creature_guid().find(guid) {
         rows.creature_guid().delete(guid);
+        if let TemplePhase::Body(body) = row.phase {
+            stomach::clear(ctx, body, row.instance_id);
+        }
         for image in row.images {
             if ctx
                 .db
@@ -207,6 +218,10 @@ pub(super) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
                 .delete(unit.guid);
         }
         return;
+    }
+    if unit.entry == CTHUN_ENTRY && !engaged && !unit.dead {
+        forget(ctx, unit.guid);
+        stomach::reset(ctx, unit);
     }
     if !matches!(unit.entry, PROPHET | EYE) {
         return;
@@ -489,7 +504,7 @@ fn eye_step(phase: TemplePhase, start: impl FnOnce() -> bool) -> (TemplePhase, u
         }
         Glare => (Cooling, 1000),
         Cooling => (Beam, 45000),
-        Split(_) => unreachable!(),
+        Split(_) | Emerge | Body(_) => unreachable!(),
     }
 }
 
@@ -504,6 +519,10 @@ pub struct CthunExit {
     pub instance_id: u64,
     pub outside_since_ms: Option<u64>,
     pub did_knockback: bool,
+    #[default(0u64)]
+    pub acid_due_ms: u64,
+    #[default(0u64)]
+    pub entered_ms: u64,
 }
 crate::outside_table_catalog!(game_cthun_exit);
 crate::character_owned!(delete, fn sweep_delete_game_cthun_exit(ctx, character_guid) {
@@ -538,7 +557,7 @@ impl CthunExit {
 }
 
 fn knockback(ctx: &ReducerContext, player: &WorldEntity) {
-    if get_encounter_state(ctx, player.instance_id, CTHUN) == ENCOUNTER_DONE {
+    if get_encounter_state(ctx, player.instance_id, super::CTHUN) == ENCOUNTER_DONE {
         return;
     }
     let [x, y, z] = exit_center(ctx, 100.22);
@@ -582,12 +601,19 @@ pub(crate) fn stomach_trigger(ctx: &ReducerContext, player: &WorldEntity, trigge
         [angle(), angle()],
     );
     if world::leap(ctx, player.guid, AQ, player.instance_id, pose).is_ok() {
+        let entered = exits
+            .character_guid()
+            .find(player.guid)
+            .filter(|r| r.instance_id == player.instance_id)
+            .map_or(0, |r| r.entered_ms);
         exits.character_guid().delete(player.guid);
         exits.insert(CthunExit {
             character_guid: player.guid,
             instance_id: player.instance_id,
             outside_since_ms: None,
             did_knockback: false,
+            acid_due_ms: 0,
+            entered_ms: entered,
         });
     }
 }
@@ -600,15 +626,39 @@ fn update_exits(ctx: &ReducerContext, scope: &TickScope, now: u64) {
         .collect::<Vec<_>>()
     {
         let guid = exit.character_guid;
-        let Some(player) = ctx.db.game_world_entity().guid().find(guid).filter(|unit| {
-            !unit.dead
-                && unit.map_id == AQ
-                && unit.instance_id == exit.instance_id
-                && world::position(ctx, unit).z > 0.0
-        }) else {
+        let Some(player) =
+            ctx.db.game_world_entity().guid().find(guid).filter(|unit| {
+                !unit.dead && unit.map_id == AQ && unit.instance_id == exit.instance_id
+            })
+        else {
             exits.character_guid().delete(guid);
             continue;
         };
+        if world::position(ctx, &player).z <= 0.0 {
+            if exit.acid_due_ms != 0 && now > exit.acid_due_ms {
+                if let Some(boss) = ctx
+                    .db
+                    .game_world_entity()
+                    .by_entry()
+                    .filter(CTHUN_ENTRY)
+                    .find(|u| !u.dead && u.map_id == AQ && u.instance_id == exit.instance_id)
+                {
+                    let _ = spell::cast_triggered(
+                        ctx,
+                        boss.guid,
+                        DIGESTIVE_ACID,
+                        boss.level as u8,
+                        guid,
+                    );
+                }
+                exit.acid_due_ms += 5000;
+                exits.character_guid().update(exit);
+            }
+            continue;
+        }
+        if exit.entered_ms != 0 && now.saturating_sub(exit.entered_ms) <= 4000 {
+            continue;
+        }
         if let Some(since) = exit.outside_since_ms {
             if exit.take_knockback() {
                 knockback(ctx, &player);
@@ -648,6 +698,10 @@ pub(crate) fn update(ctx: &ReducerContext, scope: &TickScope) {
             forget(ctx, guid);
             continue;
         };
+        if boss.entry == CTHUN_ENTRY {
+            stomach::advance(ctx, &boss, row, now);
+            continue;
+        }
         if !attacks::is_engaged(ctx, guid) {
             combat(ctx, &boss, false);
             continue;
@@ -733,6 +787,8 @@ mod tests {
             instance_id: 7,
             outside_since_ms: None,
             did_knockback: false,
+            acid_due_ms: 0,
+            entered_ms: 0,
         };
         assert!(exit.take_knockback());
         exit.outside_since_ms = Some(500);

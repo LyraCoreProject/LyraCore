@@ -11,6 +11,7 @@ pub(crate) mod ossirian;
 pub(crate) mod razorfen_downs;
 pub(crate) mod scarab;
 pub(crate) mod script;
+pub(crate) mod urok;
 pub(crate) use script::{
     sweep_delete_game_world_object_mask, sweep_transfer_game_world_object_mask,
 };
@@ -3037,7 +3038,7 @@ fn use_resolved_gameobject(
     {
         return Err("gameobject is not interactive".to_string());
     }
-    if tmpl.type_id == go_type::GENERIC {
+    if tmpl.type_id == go_type::GENERIC && go.template_entry != urok::BANNER {
         if scripted {
             script::queue_deactivation(ctx, go.guid, 0);
             return Ok(false);
@@ -3056,6 +3057,14 @@ fn use_resolved_gameobject(
     let player = user.is_player();
     let name = settings.as_ref().map_or("", |s| s.script_name.as_str());
     // GameObjectAI::OnUse runs before the mounted check and the player's GOHello hook.
+    if go.template_entry == urok::BANNER {
+        urok::strike(ctx, &go, &user);
+        return Ok(false);
+    }
+    if go.template_entry == 175245 && go.map_id == 229 {
+        crate::encounter::dungeons::blackrock_spire::rookery::start(ctx, go.instance_id);
+        return Ok(false);
+    }
     if name == "go_suppression" && go.map_id == 469 && go.instance_id != 0 {
         lifecycle::suppress(ctx, go);
         return Ok(false);
@@ -3639,6 +3648,7 @@ crate::game_hook!(on_creature_death, fn object_boss_died(ctx, payload) {
         razorfen_downs::died(ctx, payload.instance_id, payload.entry);
     }
     foulweald::died(ctx, payload.creature_guid, payload.entry);
+    urok::died(ctx, payload.creature_guid, payload.entry);
     ossirian::reset(ctx, payload.instance_id, payload.entry);
 });
 
