@@ -24,6 +24,8 @@ const CAST_MISS_BLOCK: &str = "5";
 // A charge spends only after the watch Aura has aged past the tick that applied it.
 const ONE_TICK: &str = "1";
 const WATCH_CHARGES: u8 = 3;
+// Sixteen 50 ms ticks cover the attacker's next 800 ms victim proc update.
+const VICTIM_PROC_TICKS: &str = "16";
 const DURATION_MS: u32 = 600_000;
 // vmangos SpellDefines.h ProcFlags and ProcFlagsEx.
 const TAKEN_MELEE_SPELL_HIT: u32 = 0x20;
@@ -173,6 +175,7 @@ fn assert_full_block_charges(name: &str, proc_ex: Option<u32>) {
     assert_eq!(logs[0]["damage"], "0", "the wolf blocks the whole strike");
     assert!(number(&logs[0], "blocked_amount") > 0, "{logs:?}");
     assert_eq!(health(&standalone, wolf), WOLF_HEALTH);
+    standalone.assert_call("debug_advance_roll_batch", &[VICTIM_PROC_TICKS]);
     assert_eq!(
         watch_charges(&standalone, wolf),
         Some(WATCH_CHARGES - u8::from(proc_ex == Some(PROC_EX_BLOCK))),

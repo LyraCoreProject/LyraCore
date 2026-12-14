@@ -88,7 +88,8 @@ fn retaliation_neither_strikes_nor_spends_while_its_warrior_is_stunned() {
             &PLAYER.to_string(),
         ],
     );
-    advance(&standalone);
+    // Let the 400 ms control batch apply the stun before the hit.
+    standalone.assert_call("debug_advance_roll_batch", &["8"]);
 
     hit_player(&standalone, wolf);
 
@@ -161,7 +162,7 @@ fn retaliation_strikes_back_at_a_melee_ability_hit() {
             &PLAYER.to_string(),
         ],
     );
-    advance(&standalone);
+    settle_victim_procs(&standalone);
 
     assert!(health(&standalone, wolf) < WOLF_HEALTH, "the strike lands");
     assert_eq!(charges(&standalone), Some(CHARGES - 1));
@@ -207,7 +208,8 @@ fn stage(standalone: &mut Standalone, wolf_at: WolfAt) -> u64 {
     standalone.assert_call("debug_equip_weapon", &["1", &FIXTURE_BLADE.to_string()]);
     insert_retaliation(standalone);
     standalone.assert_call("debug_force_cast", &["1", &RETALIATION.to_string()]);
-    advance(standalone);
+    // Age Retaliation past the instant it was applied.
+    standalone.assert_call("debug_advance_virtual_clock", &["50000"]);
     wolf
 }
 
@@ -263,9 +265,9 @@ fn insert_retaliation(standalone: &Standalone) {
     );
 }
 
-// A proc never fires off an Aura applied in the same virtual instant.
-fn advance(standalone: &Standalone) {
-    standalone.assert_call("debug_advance_virtual_clock", &["50000"]);
+// Damage queues the victim's procs on the attacker's next 800 ms update.
+fn settle_victim_procs(standalone: &Standalone) {
+    standalone.assert_call("debug_advance_roll_batch", &["16"]);
 }
 
 fn hit_player(standalone: &Standalone, wolf: u64) {
@@ -273,7 +275,7 @@ fn hit_player(standalone: &Standalone, wolf: u64) {
         "debug_apply_damage",
         &[&PLAYER.to_string(), "1", &wolf.to_string()],
     );
-    advance(standalone);
+    settle_victim_procs(standalone);
 }
 
 fn health(standalone: &Standalone, guid: u64) -> u32 {
