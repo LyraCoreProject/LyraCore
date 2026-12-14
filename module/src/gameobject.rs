@@ -1896,13 +1896,12 @@ pub(crate) fn respawn(ctx: &ReducerContext, mut object: GameObject) {
         .game_gameobject_unlocked()
         .go_guid()
         .delete(object.guid);
-    let kind = ctx
+    let template = ctx
         .db
         .game_gameobject_template()
         .entry()
-        .find(object.template_entry)
-        .map(|t| t.type_id);
-    if let Some(kind @ (go_type::DOOR | go_type::BUTTON)) = kind {
+        .find(object.template_entry);
+    if let Some(kind @ (go_type::DOOR | go_type::BUTTON)) = template.as_ref().map(|t| t.type_id) {
         clear_activation(ctx, &mut object, kind);
     } else {
         object.state = 0;
@@ -1910,6 +1909,26 @@ pub(crate) fn respawn(ctx: &ReducerContext, mut object: GameObject) {
     object.despawned = false;
     object.respawn_at_micros = 0;
     object.update(ctx);
+    // vmangos Update adds a PvP banner with a Slow Open lock back with a reset packet to everyone.
+    if template.is_some_and(|t| has_slow_open_lock(ctx, t.lock_id)) {
+        crate::native::object::reset_state(ctx, object.guid);
+    }
+}
+
+/// vmangos tests `lock->Index[1] == LOCKTYPE_SLOW_OPEN`.
+fn has_slow_open_lock(ctx: &ReducerContext, lock_id: u32) -> bool {
+    lock_id != 0
+        && ctx
+            .db
+            .game_lock()
+            .by_lock()
+            .filter(&lock_id)
+            .any(|row| is_slow_open_slot(&row))
+}
+
+fn is_slow_open_slot(row: &GameLock) -> bool {
+    const LOCKTYPE_SLOW_OPEN: u32 = 17;
+    row.index == 1 && row.kind == LOCK_KIND_LOCKTYPE && row.property == LOCKTYPE_SLOW_OPEN
 }
 
 /// The world spawn `object` stands for: itself, or the spawn an Instance copied it from.
@@ -3618,6 +3637,22 @@ mod tests {
         assert_eq!(lock_slot(&locks, 1, 2), None);
         assert_eq!(lock_slot(&locks, 2, 1), None);
         assert_eq!(lock_slot(&locks, 0, 99), None);
+    }
+
+    #[test]
+    fn only_the_second_lock_slot_naming_slow_open_marks_a_banner() {
+        let slot = |index, kind, property| GameLock {
+            id: 1,
+            lock_id: 9,
+            index,
+            kind,
+            property,
+            required_skill: 0,
+        };
+        assert!(is_slow_open_slot(&slot(1, LOCK_KIND_LOCKTYPE, 17)));
+        assert!(!is_slow_open_slot(&slot(0, LOCK_KIND_LOCKTYPE, 17)));
+        assert!(!is_slow_open_slot(&slot(1, LOCK_KIND_LOCKTYPE, 5)));
+        assert!(!is_slow_open_slot(&slot(1, LOCK_KIND_ITEM, 17)));
     }
 
     #[test]
