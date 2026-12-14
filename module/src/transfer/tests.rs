@@ -1090,7 +1090,7 @@ fn the_instance_removal_dies_with_the_source_copy_and_is_not_carried() {
     );
 }
 
-const OLD_BLOBS_MAY_LACK: [&str; 32] = [
+const OLD_BLOBS_MAY_LACK: [&str; 33] = [
     "game_auction_bid_hold",
     "game_auction_hold",
     "game_buyback_item",
