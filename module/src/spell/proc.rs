@@ -574,6 +574,58 @@ pub(crate) fn run_proc_pass(
     );
 }
 
+// Unit::ProcSkillsAndReactives awards practice even when the weapon roll never
+// reaches DealDamage. Landed attacks already roll for skill in apply_hit.
+fn avoided_practice_hand(
+    hit: &Hit,
+    outcome: AttackOutcome,
+    header: Option<&Spell>,
+) -> Option<HitSource> {
+    if !matches!(
+        outcome,
+        AttackOutcome::Miss | AttackOutcome::Dodge | AttackOutcome::Parry | AttackOutcome::Resist
+    ) {
+        return None;
+    }
+    if hit.spell_id != 0 && header?.equipped_item_class != i32::from(item_class::WEAPON) {
+        return None;
+    }
+    match hit.source {
+        HitSource::MeleeSpell => Some(HitSource::MainHand),
+        hand if hand.is_weapon() => Some(hand),
+        _ => None,
+    }
+}
+
+fn practice_avoided_attack(
+    ctx: &ReducerContext,
+    attacker_guid: u64,
+    target_guid: u64,
+    hit: &Hit,
+    outcome: AttackOutcome,
+) {
+    let header = (hit.spell_id != 0)
+        .then(|| ctx.db.game_spell().spell_id().find(hit.spell_id))
+        .flatten();
+    let Some(hand) = avoided_practice_hand(hit, outcome, header.as_ref()) else {
+        return;
+    };
+    let units = ctx.db.game_world_entity();
+    let (Some(attacker), Some(target)) = (
+        units.guid().find(attacker_guid),
+        units.guid().find(target_guid),
+    ) else {
+        return;
+    };
+    if attacker.is_player() && crate::loot::tag::controlling_character(ctx, target_guid).is_none() {
+        crate::skill::gain_weapon_skill(ctx, &attacker, hand);
+    } else if target.is_player()
+        && crate::loot::tag::controlling_character(ctx, attacker_guid).is_none()
+    {
+        crate::skill::gain_defense_skill(ctx, &target, &attacker);
+    }
+}
+
 /// The proc pass of a weapon swing or ability that dealt no damage: missed, resisted, dodged, parried,
 /// fully blocked or fully absorbed. `dealt` is the damage that landed and `absorbed` the damage
 /// absorbs took; a landed hit has had its pass already.
@@ -586,6 +638,7 @@ pub(crate) fn run_unlanded_proc_pass(
     (dealt, absorbed): (u32, u32),
 ) {
     if let Some(result) = unlanded_result(outcome, hit, dealt, absorbed) {
+        practice_avoided_attack(ctx, attacker_guid, target_guid, hit, outcome);
         fire_aura_procs(
             ctx,
             attacker_guid,
@@ -2111,6 +2164,28 @@ mod tests {
 
     fn swing(source: HitSource) -> Hit {
         Hit::weapon(source, false)
+    }
+
+    #[test]
+    fn avoided_attacks_practice_the_rolled_weapon_but_immunity_and_landed_hits_do_not() {
+        use AttackOutcome::*;
+        for outcome in [Miss, Dodge, Parry, Resist] {
+            for hand in [HitSource::MainHand, HitSource::OffHand, HitSource::Ranged] {
+                assert!(avoided_practice_hand(&swing(hand), outcome, None) == Some(hand));
+            }
+        }
+        for outcome in [Normal, Crit, Immune, Evade, Glancing, Crushing, Block] {
+            assert!(avoided_practice_hand(&swing(HitSource::MainHand), outcome, None).is_none());
+        }
+        let mut hdr = proc_header();
+        let hit = Hit::spell(HitSource::MeleeSpell, 123, false);
+        hdr.equipped_item_class = -1;
+        assert!(avoided_practice_hand(&hit, Dodge, Some(&hdr)).is_none());
+        hdr.equipped_item_class = i32::from(item_class::WEAPON);
+        assert!(matches!(
+            avoided_practice_hand(&hit, Dodge, Some(&hdr)),
+            Some(HitSource::MainHand)
+        ));
     }
 
     #[test]

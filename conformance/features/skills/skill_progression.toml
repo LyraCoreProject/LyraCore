@@ -10,6 +10,7 @@ scenarios = ["skill_enchant_bracer"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/spell/proc.rs", function = "avoided_attacks_practice_the_rolled_weapon_but_immunity_and_landed_hits_do_not", rung = "unit" },
     { path = "module/src/skill.rs", function = "skinning_scales_with_level_elite_rank_and_skill_steps", rung = "unit" },
     { path = "module/src/skill.rs", function = "crafting_uses_inclusive_difficulty_bands", rung = "unit" },
     { path = "module/src/skill.rs", function = "defense_practice_scales_from_grey_level_to_five_levels_above", rung = "unit" },
@@ -28,12 +29,6 @@ symbol = "Player::UpdateCombatSkills"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "A miss, dodge or parry gives no weapon or defense practice. vmangos lets these outcomes roll for skill gains against eligible opponents."
-path = "module/src/combat/damage.rs"
-symbol = "apply_hit"
-evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:8834 Unit::ProcSkillsAndReactives includes PROC_EX_MISS, PROC_EX_DODGE and PROC_EX_PARRY in the UpdateCombatSkills mask. Both Module gain calls are in apply_hit after the zero-damage return."
 
 [[known_gaps]]
 description = "Crafting can raise a primary profession past 100 or a secondary skill past 150 on an unverified ordinary account. With RestrictUnverifiedAccounts enabled, vmangos blocks these gains even when the trained cap is higher."
