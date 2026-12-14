@@ -76,6 +76,7 @@ const REPLAY_BATCH: usize = 512;
 /// this Realm, or became one again, receives the Realm Shard's whole state. A Group goes with the
 /// Group Characters of its members.
 pub(crate) fn report_everything(ctx: &ReducerContext, world: Identity) {
+    super::realm_events::replay(ctx, world);
     let replays = ctx.db.game_peer_report_replay();
     replays.peer().delete(world);
     replays.insert(PeerReportReplay {

@@ -1553,8 +1553,9 @@ fn populate_instance(
         ctx.db.game_creature_spawn().insert(copy);
         copy_spawn_waypoints(ctx, spawn.guid, copied_guid, &mut next_waypoint_id)?;
         if let Some(entity) = entity {
-            crate::creatures::insert_creature_entity(ctx, entity);
-            spawned += 1;
+            spawned += u32::from(crate::creatures::spawn::try_insert_creature_entity(
+                ctx, entity,
+            ));
         }
     }
 

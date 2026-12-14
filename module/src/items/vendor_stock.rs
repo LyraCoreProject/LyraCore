@@ -22,7 +22,7 @@ pub fn native_vendor_stock_runtime(ctx: &ReducerContext, runtime_id: u128) -> Re
     for row in stock.iter().collect::<Vec<_>>() {
         stock.key().delete(row.key);
     }
-    runtime.id().delete(0);
+    let restarting = runtime.id().delete(0);
     runtime.insert(VendorStockRuntime { id: 0, runtime_id });
     // Native Host supplies the same runtime token on every Shard attachment. Only a new
     // process starts a fresh queue clock, as in the reference TicketMgr constructor.
@@ -31,8 +31,10 @@ pub fn native_vendor_stock_runtime(ctx: &ReducerContext, runtime_id: u128) -> Re
     crate::native::admission::reset_statistics(ctx);
     crate::instance::blackwing_lair::restart(ctx);
     crate::instance::molten_core::restart(ctx);
+    if restarting {
+        crate::game_events::restart(ctx);
+    }
     crate::native::ticket::record_change(ctx);
-    crate::game_events::announce_resumed(ctx);
     crate::guild::recover_ranks(ctx);
     crate::pvp::silithyst::reset(ctx);
     crate::pvp::plaguelands::reset(ctx);

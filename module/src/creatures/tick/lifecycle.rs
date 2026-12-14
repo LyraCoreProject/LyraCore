@@ -633,11 +633,11 @@ fn start_new_life(ctx: &ReducerContext, guid: u64, forced: bool) -> Option<Creat
         // Only change the pose of this life, never the authored spawn.
         place_in_formation(ctx, &mut spawn);
     }
-    super::spawn::insert_creature_entity(
+    super::spawn::try_insert_creature_entity(
         ctx,
         build_creature_entity(ctx, &spawn, &tmpl, ctx.random(), spawn.instance_id),
-    );
-    Some(spawn)
+    )
+    .then_some(spawn)
 }
 
 /// The open-world spawn a population or Instance copy stands for, or the spawn itself.

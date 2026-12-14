@@ -30,6 +30,7 @@ scenarios = [
   "game_events",
 ]
 prerequisites = []
+known_gaps = []
 tests = [
     { path = "module/src/game_events.rs", function = "event_equipment_draws_weighted_whole_sets", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "active_and_reversed_event_conditions_guard_quest_end_and_creature_commands", rung = "unit" },
@@ -37,6 +38,14 @@ tests = [
     { path = "importer/src/world_import_game_events.rs", function = "event_equipment_preserves_weighted_choices_and_model", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "midsummer_guards_the_bonfire_despawn_and_all_six_capital_trap_relays", rung = "unit" },
     { path = "importer/src/creature_population.rs", function = "only_defined_nonzero_duration_events_gate_spawns_even_outside_the_patch", rung = "unit" },
+    { path = "module/src/game_events.rs", function = "campaigns_take_the_shortest_script_or_calendar_delay_plus_one_second", rung = "unit" },
+    { path = "module/src/game_events/invasions.rs", function = "rifts_consume_fifty_kills_or_an_hour_once_and_stop_at_boss", rung = "unit" },
+    { path = "module/src/game_events/war_effort.rs", function = "automatic_stock_caps_each_goal_and_piles_follow_the_latest_transport_day", rung = "unit" },
+    { path = "module/src/native/realm_events.rs", function = "a_transfer_refusal_reroutes_the_letter_until_one_world_accepts", rung = "unit" },
+    { path = "module/src/native/realm_events.rs", function = "a_clear_fences_delayed_starts_and_breaks_simultaneous_holds_consistently", rung = "unit" },
+    { path = "importer/src/dbc.rs", function = "an_event_display_uses_the_native_model_multiplier_before_gender_selection", rung = "unit" },
+    { path = "module/src/game_events.rs", function = "a_resumed_event_announces_once_at_restart", rung = "unit" },
+    { path = "module/src/game_events.rs", function = "restart_returns_forced_starts_and_stops_to_the_calendar", rung = "unit" },
     { path = "module/tests/game_events.rs", function = "a_running_instances_copy_of_an_event_object_follows_the_event", rung = "durable_module" },
     { path = "module/tests/quest_gossip_scripts.rs", function = "quest_hello_runs_the_greeting_for_gossip_and_lists_but_skips_a_single_quest", rung = "durable_module" },
     { path = "module/tests/conformance/quest_turn_in.rs", function = "a_collector_counts_only_paid_supplies_and_cheers_after_the_completion_popup", rung = "durable_module" },
@@ -52,6 +61,7 @@ tests = [
     { path = "module/src/game_events/war_effort.rs", function = "the_gong_opens_the_gate_and_times_the_end_of_battle", rung = "unit" },
     { path = "module/tests/game_events.rs", function = "enabled_campaigns_start_and_advance_without_operator_holds", rung = "durable_module" },
     { path = "module/tests/game_events.rs", function = "holding_a_holiday_controls_its_hourly_show", rung = "durable_module" },
+    { path = "module/src/game_events/scourge/cities.rs", function = "undercity_elite_guardians_answer_both_leader_and_minion_sight", rung = "unit" },
     { path = "module/src/game_events/scourge/cities.rs", function = "each_capital_waits_past_its_deadline_and_for_the_previous_leader_to_leave", rung = "unit" },
     { path = "module/src/game_events/scourge/cities.rs", function = "missing_flameshockers_leave_a_gap_in_the_five_yard_ring", rung = "unit" },
     { path = "module/src/game_events/scourge.rs", function = "defense_requires_an_empty_zone_and_a_strictly_elapsed_attack_timer", rung = "unit" },
@@ -220,33 +230,3 @@ id = "event_mail_queue_is_durable_and_per_pass"
 result = "A Game Event start queues one mailing per mail row in a table and each minute pass sends at most 500 letters of the queue, oldest mailing first, to the recipients in guid order. The mailing copies its mail row's values, so a restart, a publish or an import of new mail rows leaves it as it was, and a recipient's race and quest reward are read when its letter's turn comes. The Reference Server's MassMailMgr sends MASS_MAILER_SEND_PER_TICK letters every world tick from a list in memory and reads its recipients when the event starts. On orderly shutdown, Master::Run (src/mangosd/Master.cpp) calls MassMailMgr::Update(true) to drain queued recipients. An abrupt stop can lose pending work. Both close the recipients at the start (a Character created later gets no letter) and let a stop leave the queued letters to go out."
 reason = "A start on a large Realm must not write every letter in one reducer; a queue in a table can resume delivery even after an abrupt stop. The Reference Server's default MassMailer.SendPerTick is 10 letters per 50 ms tick, about 12,000 a minute, 24 times 500: 10,000 recipients take about 50 seconds there and about 20 minutes here."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Mail/MassMailMgr.cpp"
-
-[[known_gaps]]
-description = "Event displays use the imported display scale, falling back to 1 when the reach catalogue has no row. They omit the CreatureModelData scale multiplier and accept a display without an addon, where the Reference Server fails InitEntry. None of the 576 creature data rows in the pinned World Source names a display."
-path = "module/src/creatures/event_data.rs"
-symbol = "wear_display"
-evidence = "vmangos d9173eca Objects/Creature.cpp:383-407,727-731, Objects/Unit.cpp:9351-9362 and ObjectMgr.cpp:1821-1838. Immutable mangos.sqlite count of game_event_creature_data rows with nonzero display_id is zero."
-
-[[known_gaps]]
-description = "Outdoor Scourge victories follow the minute event pass. The reference requests a pass every 20 seconds. Capital attacks check for nearby guards periodically and lack additional Flameshocker waves near civilians who can summon guards. Elemental rifts advance by time or saved kills but do not summon invaders. The invasion loot delays count minute passes, so they can differ from the reference update cadence. War Effort lacks the gong interaction, configurable automatic contributions, supply pile updates and battle broadcasts."
-path = "module/src/game_events.rs"
-symbol = "resolved_state"
-evidence = "vmangos HardcodedEvents.cpp ElementalInvasion, DragonsOfNightmare, ScourgeInvasionEvent and WarEffortEvent, scripts/world/scourge_invasion.cpp PallidHorrorAI and SelectRandomFlameshockerSpawnTarget, scripts/world/elemental_invasions.cpp and world_event_wareffort.cpp."
-
-[[known_gaps]]
-description = "An Operator start or stop holds on the Shard that took it; other Shards of the Realm follow their own calendar or holds."
-path = "module/src/game_events.rs"
-symbol = "debug_event_start"
-evidence = "vmangos GameEventMgr::StartEvent runs for the whole world server at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
-
-[[known_gaps]]
-description = "Each Shard follows its own event starts, so a Character that changes Shard can get an event's start letter twice or not at all: a Transfer under way while the two Shards' passes see the start, a Transfer that ends while a mailing is queued, or two Shards with different Operator holds, can mail it from both or neither. The Reference Server is one world server that mails each Character once per start."
-path = "module/src/game_events/mail.rs"
-symbol = "held_characters"
-evidence = "vmangos GameEventMgr::ApplyNewEvent and MassMailMgr::AddMassMailTask at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
-
-[[known_gaps]]
-description = "An Operator start or stop of a scheduled Game Event survives restart and continues to override the calendar until cleared. vmangos reevaluates the configured schedule on startup, so a forced start outside the scheduled window can lapse at restart."
-path = "module/src/game_events.rs"
-symbol = "hold"
-evidence = "vmangos d9173eca src/game/GameEventMgr.cpp:72-113,673-695,725-745 GameEventMgr::StartEvent and StopEvent adjust in-memory dates. Initialize and Update use the prior active list for resume only after CheckOneGameEvent succeeds. hold stores game_event_override and Calendar::load passes it to event_state ahead of the calendar."

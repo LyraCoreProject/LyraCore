@@ -207,8 +207,13 @@ fn display_reaches(
 ) -> Vec<crate::load::Row> {
     models
         .iter()
-        .filter(|(_, model)| model.bounding_radius > 0.0)
         .map(|(display, model)| {
+            // Even an addon without dimensions authorizes Creature::InitEntry.
+            let (reach, radius) = if model.bounding_radius > 0.0 {
+                (model.combat_reach, model.bounding_radius)
+            } else {
+                (1.5, 1.5)
+            };
             let scale = scales
                 .get(display)
                 .copied()
@@ -216,9 +221,9 @@ fn display_reaches(
                 .unwrap_or(1.0);
             crate::load::Row::new()
                 .with("display_id", *display)
-                .with("combat_reach", model.combat_reach)
+                .with("combat_reach", reach)
                 .with("display_scale", scale)
-                .with("bounding_radius", model.bounding_radius)
+                .with("bounding_radius", radius)
                 .with(
                     "collision_height",
                     heights.get(display).copied().unwrap_or(2.0),
@@ -4585,7 +4590,7 @@ pub(crate) mod tests {
         let scales = HashMap::from([(59, 1.35)]);
         assert_eq!(
             crate::load::texts(&display_reaches(&models, &scales, &HashMap::from([(59, 2.4)]))),
-            ["display_id=59,combat_reach=4.05,display_scale=1.35,bounding_radius=0.9747,collision_height=2.4"]
+            ["display_id=59,combat_reach=4.05,display_scale=1.35,bounding_radius=0.9747,collision_height=2.4", "display_id=60,combat_reach=1.5,display_scale=1,bounding_radius=1.5,collision_height=2"]
         );
     }
 

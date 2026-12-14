@@ -63,6 +63,7 @@ pub(crate) mod query;
 pub(crate) mod quest;
 pub(crate) mod realm_auction;
 mod realm_communication;
+pub(crate) mod realm_events;
 pub(crate) mod realm_guild;
 pub(crate) mod realm_mail;
 pub(crate) mod realm_party;

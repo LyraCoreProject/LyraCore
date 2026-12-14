@@ -1121,13 +1121,13 @@ pub(crate) struct DisplayGeometry {
 
 // Unit::GetScaleForDisplayId and UpdateModelData use the model behind the display.
 fn display_geometry(scale: f32, model: f32, height: f32) -> (f32, f32) {
-    let native = scale * model;
+    let native = display_scale(scale, Some(model));
     let collision = if model > 0.0 && height > 0.0 {
         height / model
     } else {
         2.0
     };
-    (if native > 0.0 { native } else { 1.0 }, collision)
+    (native, collision)
 }
 
 pub(crate) fn load_display_geometry(data_dir: &str) -> Result<DisplayGeometry> {
@@ -1137,17 +1137,17 @@ pub(crate) fn load_display_geometry(data_dir: &str) -> Result<DisplayGeometry> {
     let models: CreatureModelData = read_table(&mut chain)?;
     let mut geometry = DisplayGeometry::default();
     for row in displays.rows() {
-        let (scale, height) =
-            models
-                .get(row.model)
-                .map_or((row.creature_model_scale, 2.0), |model| {
-                    // CreatureModelDatafmt reads column 15 as collisionHeight. wow_dbc labels it mount_height.
-                    display_geometry(
-                        row.creature_model_scale,
-                        model.model_scale,
-                        model.mount_height,
-                    )
-                });
+        let (scale, height) = models.get(row.model).map_or(
+            (display_scale(row.creature_model_scale, None), 2.0),
+            |model| {
+                // CreatureModelDatafmt reads column 15 as collisionHeight. wow_dbc labels it mount_height.
+                display_geometry(
+                    row.creature_model_scale,
+                    model.model_scale,
+                    model.mount_height,
+                )
+            },
+        );
         geometry.scales.insert(row.id.id, scale);
         geometry.heights.insert(row.id.id, height);
     }
@@ -1160,14 +1160,25 @@ fn collision_height_is_normalized_by_the_client_model_scale() {
     assert_eq!(display_geometry(1.0, 0.0, 5.0), (1.0, 2.0));
 }
 
-pub fn load_display_scales(data_dir: &str) -> Result<HashMap<u32, f32>> {
-    let mut chain = open_chain(Path::new(data_dir))?;
-    let cdi: CreatureDisplayInfo = read_table(&mut chain)?;
-    let mut scales = HashMap::with_capacity(cdi.rows().len());
-    for row in cdi.rows() {
-        scales.insert(row.id.id, row.creature_model_scale);
+// Unit::GetScaleForDisplayId validates the product, including a zero model scale.
+fn display_scale(display: f32, model: Option<f32>) -> f32 {
+    let scale = display * model.unwrap_or(1.0);
+    if scale > 0.0 {
+        scale
+    } else {
+        1.0
     }
-    Ok(scales)
+}
+
+#[test]
+fn an_event_display_uses_the_native_model_multiplier_before_gender_selection() {
+    assert_eq!(display_scale(1.5, Some(0.5)), 0.75);
+    assert_eq!(display_scale(1.5, None), 1.5);
+    assert_eq!(display_scale(1.5, Some(0.0)), 1.0);
+}
+
+pub fn load_display_scales(data_dir: &str) -> Result<HashMap<u32, f32>> {
+    Ok(load_display_geometry(data_dir)?.scales)
 }
 
 #[cfg(test)]
