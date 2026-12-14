@@ -80,7 +80,7 @@ mod checks {
         let source = tests::spawn_source(
             "INSERT INTO creature (guid,id) VALUES (1,5090042),(2,5090042),(3,5090042);",
             "INSERT INTO creature_addon (guid,display_id,equipment_id) VALUES (1,89,0),(2,0,80),(3,0,-1);
-             INSERT INTO creature_display_info_addon VALUES (89,5875,1,0,0.5,1.5),(100,5875,0,0,1,1.5);
+             INSERT INTO creature_display_info_addon (display_id,build,gender,display_id_other_gender,bounding_radius,combat_reach) VALUES (89,5875,1,0,0.5,1.5),(100,5875,0,0,1,1.5);
              INSERT INTO item_template (entry, inventory_type) VALUES (2711,13);
              INSERT INTO creature_equip_template (entry,item1) VALUES (80,2711);");
         let mut findings = Findings::new();
