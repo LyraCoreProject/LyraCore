@@ -241,6 +241,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
     }
     crate::creatures::chicken::reset(ctx, &creature);
     crate::creatures::faulk::reset(ctx, &creature);
+    tapoke::friend_reset(ctx, &creature);
     if matches!(creature.entry, 12920 | 12939) {
         crate::creatures::triage::forget(ctx, payload.guid);
     }
@@ -965,6 +966,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     }
     crate::creatures::chicken::reset(ctx, &creature);
     crate::creatures::jeevee::reset(ctx, &creature);
+    tapoke::friend_reset(ctx, &creature);
     if creature.entry == crate::creatures::plucky::ENTRY && !creature.dead {
         crate::creatures::plucky::reset(ctx, creature_guid);
     }

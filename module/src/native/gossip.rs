@@ -150,6 +150,11 @@ pub(super) fn prepare(
     if npc.entry == emissary::ENTRY {
         return emissary::hello(ctx, connection, npc.guid);
     }
+    if let Some(text) = crate::creatures::screecher_spirit::hello_text(npc.entry) {
+        scripted_menu(ctx, connection, npc.guid, 0, text, std::iter::empty())?;
+        crate::creatures::screecher_spirit::talked(ctx, guid, npc);
+        return Ok(());
+    }
     if let Some((text, line)) = zulfarrak::greeting(ctx, npc)
         .or_else(|| darkshore_follow::greeting(ctx, npc, guid))
         .or_else(|| plucky::greeting(ctx, npc, guid))

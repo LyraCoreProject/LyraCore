@@ -158,6 +158,29 @@ pub(super) fn aggro(ctx: &ReducerContext, unit: &WorldEntity, target: u64) {
     combat::arm_creature_engagement(ctx, friend, target, false);
 }
 
+/// npc_slims_friendAI::Reset casts its Poison Proc aura, untriggered, at spawn and on evade.
+fn reset_spell(entry: u32) -> Option<u32> {
+    (entry == FRIEND).then_some(3616)
+}
+
+pub(crate) fn friend_reset(ctx: &ReducerContext, unit: &WorldEntity) {
+    let Some(spell_id) = reset_spell(unit.entry).filter(|_| !unit.dead) else {
+        return;
+    };
+    let _ = spell::start_creature_spell(
+        ctx,
+        spell::CreatureSpellStart {
+            caster_guid: unit.guid,
+            caster_level: unit.level as u8,
+            spell_id,
+            mode: spell::CreatureSpellStartMode::Direct,
+            target: spell::CreatureSpellTarget::Unit(unit.guid),
+            interrupt_previous: false,
+            admission: spell::CreatureSpellCasterAdmission::Living,
+        },
+    );
+}
+
 // DamageTaken tests the health *before* the hit. An exactly lethal hit alone does not qualify.
 fn yields(health: u32, maximum: u32, damage: u32) -> bool {
     damage > health || u64::from(health) * 5 < u64::from(maximum)
@@ -277,6 +300,13 @@ pub(super) fn pause(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_slims_friend_recasts_poison_proc_on_reset() {
+        assert_eq!(reset_spell(4971), Some(3616));
+        assert_eq!(reset_spell(ENTRY), None);
+        assert_eq!(reset_spell(MIKHAIL), None);
+    }
 
     #[test]
     fn mikhail_searches_strictly_inside_twenty_yards_between_surfaces() {

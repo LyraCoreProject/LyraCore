@@ -1242,6 +1242,16 @@ path = "module/src/creatures/venture_co.rs"
 function = "each_venture_target_answers_only_its_rogue_attack"
 rung = "unit"
 
+[[tests]]
+path = "module/src/creatures/screecher_spirit.rs"
+function = "only_the_screecher_spirit_replaces_its_menu_with_text_2039"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/tapoke.rs"
+function = "only_slims_friend_recasts_poison_proc_on_reset"
+rung = "unit"
+
 [[known_gaps]]
 description = "Lunar Festival displays cast at insertion, so observers may see coalesced movement."
 path = "module/src/creatures/festival.rs"
@@ -1589,12 +1599,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/dustwallow_marsh/dustwallow_marsh.cpp:759 `npc_lady_jaina_proudmoore` (GetAI_npc_lady_jaina_proudmoore, GossipHello_npc_lady_jaina_proudmoore, GossipSelect_npc_lady_jaina_proudmoore). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 4971 Slim's Friend: missing casts, despawn or emote; vmangos C++ AI `npc_slims_friend`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/wetlands/wetlands.cpp:525 `npc_slims_friend` (GetAI_npc_slims_friend). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 5045 Private Hallan: missing casts. Bucket 1: EventAI rule LyraCore refuses; generic_scripts the importer refuses. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -1736,12 +1740,6 @@ description = "Creature 8497 Nightmare Suppressor: missing speech; Refused trans
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 849701 command 0, rule 849701, refused eventai.event:29:parameters; generic_scripts 850214 command 0, rule 844004, refused eventai.command-condition:8509; generic_scripts 850216 command 0, rule 844004, refused eventai.command-condition:8509; generic_scripts 850218 command 0, rule 844004, refused eventai.command-condition:8509. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 8612 Screecher Spirit: missing casts; vmangos C++ AI `npc_screecher_spirit`. Bucket 2: C++ script_name hooks. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name hooks: src/scripts/kalimdor/feralas/feralas.cpp:970 `npc_screecher_spirit` (GossipHello_npc_screecher_spirit). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 8776 Emerald Dragon Whelp: missing casts; vmangos C++ AI `npc_emerald_dragon_whelp`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
