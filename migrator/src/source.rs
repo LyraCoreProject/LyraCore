@@ -25,6 +25,7 @@ pub(crate) enum ColumnType {
     Integer,
     Float,
     Text,
+    Blob,
 }
 
 impl ColumnType {
@@ -32,6 +33,7 @@ impl ColumnType {
         match data_type {
             "tinyint" | "smallint" | "mediumint" | "int" | "bigint" => Some(Self::Integer),
             "float" | "double" | "decimal" => Some(Self::Float),
+            "blob" | "longblob" | "tinyblob" | "mediumblob" => Some(Self::Blob),
             "char" | "varchar" | "tinytext" | "text" | "mediumtext" | "longtext" => {
                 Some(Self::Text)
             }
@@ -46,6 +48,7 @@ pub(crate) enum Value {
     Int(i64),
     Float(f64),
     Text(String),
+    Blob(Vec<u8>),
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -85,6 +88,13 @@ impl Row {
             Value::Text(value) => Ok(value.clone()),
             Value::Null => Ok(String::new()),
             other => bail!("column {column} holds {other:?}, not text"),
+        }
+    }
+
+    pub(crate) fn blob(&self, column: &str) -> Result<&[u8]> {
+        match self.value(column)? {
+            Value::Blob(bytes) => Ok(bytes),
+            _ => bail!("column {column} does not hold a blob"),
         }
     }
 
@@ -145,6 +155,7 @@ pub(crate) mod fake {
                 let default = match kind {
                     ColumnType::Integer => Value::Int(0),
                     ColumnType::Float => Value::Float(0.0),
+                    ColumnType::Blob => Value::Blob(Vec::new()),
                     ColumnType::Text => Value::Text(String::new()),
                 };
                 row.insert(name.clone(), default);

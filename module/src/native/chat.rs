@@ -476,7 +476,7 @@ pub(super) fn receive(
                         let Some(account_id) = connection.state.account_id() else {
                             return Ok(());
                         };
-                        crate::account_data::clear(ctx, account_id);
+                        super::preferences::clear_account_data(ctx, account_id, guid);
                         Some("Saved account data cleared.".into())
                     }
                     Some(PlayerCommand::PersonalXpRate(raw)) => Some(modify_xp(ctx, guid, raw)),

@@ -112,6 +112,7 @@ fn write_plan(args: Args, shard: &Shard) -> Result<()> {
         "--characters",
     )?)?;
     read::check_characters_profile(&mut characters_db, dialect)?;
+    read::read_account_preferences(&mut characters_db, dialect, &mut accounts)?;
     let account_ids: Vec<u64> = accounts.iter().map(|account| account.id).collect();
     let characters = read::read_characters(&mut characters_db, dialect, &account_ids)?;
     let guilds = read::read_guilds(&mut characters_db, dialect)?;
@@ -161,6 +162,15 @@ fn write_private(path: &str, contents: &str) -> std::io::Result<()> {
     }
 }
 
+fn section_argument(bytes: &[u8]) -> Result<String> {
+    use std::fmt::Write;
+    let mut hex = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(&mut hex, "{byte:02x}")?;
+    }
+    Ok(serde_json::to_string(&hex)?)
+}
+
 fn apply(path: &str, shard: &Shard) -> Result<()> {
     let plan: Plan = serde_json::from_str(
         &std::fs::read_to_string(path).with_context(|| format!("read {path}"))?,
@@ -190,6 +200,41 @@ fn apply(path: &str, shard: &Shard) -> Result<()> {
                     "refused: Character {} ({}): {refusal}",
                     character.name, character.source_guid
                 );
+            }
+        }
+    }
+    for preferences in &plan.preferences {
+        let who = match &preferences.owner {
+            plan::PreferenceOwner::Character(guid) if failed.contains(guid) => continue,
+            plan::PreferenceOwner::Character(guid) => format!("Character {guid}"),
+            plan::PreferenceOwner::Account(account) => {
+                if let Some(flags) = preferences.tutorials {
+                    let args = [
+                        serde_json::to_string(&plan.source)?,
+                        serde_json::to_string(account)?,
+                        serde_json::to_string(&flags)?,
+                    ];
+                    if let Err(refusal) = shard.call_with("migrate_tutorials", &args)? {
+                        refusals += 1;
+                        eprintln!("refused: tutorials of {}: {refusal}", account.username);
+                    }
+                }
+                format!("Account {}", account.username)
+            }
+        };
+        for (kind, data) in &preferences.sections {
+            // A 65535-byte section encoded as SATS hex plus quotes exceeds Linux's argv limit.
+            let (first, second) = data.split_at(data.len() / 2);
+            let args = [
+                serde_json::to_string(&plan.source)?,
+                serde_json::to_string(&preferences.owner)?,
+                kind.to_string(),
+                section_argument(first)?,
+                section_argument(second)?,
+            ];
+            if let Err(refusal) = shard.call_with("migrate_account_data", &args)? {
+                refusals += 1;
+                eprintln!("refused: section {kind} of {who}: {refusal}");
             }
         }
     }

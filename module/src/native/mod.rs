@@ -56,6 +56,7 @@ pub(crate) mod peer_call;
 pub(crate) mod pet;
 pub(crate) mod petition;
 pub(crate) mod play_time;
+mod preference_sync;
 mod preferences;
 pub(crate) mod progression;
 pub(crate) mod pvp;
@@ -848,9 +849,12 @@ fn receive(
     match connection.state {
         NativeWorldState::AwaitingProof => Ok(authenticate(ctx, connection, opcode, &body)?),
         NativeWorldState::CharacterSelection { account_id } => {
-            if transfer::pending(ctx, connection_id)
-                || (realm_shard::returning(ctx, connection_id) && opcode != codec::CMSG_PING_OPCODE)
-            {
+            if transfer::pending(ctx, connection_id) {
+                return Ok(());
+            }
+            if realm_shard::returning(ctx, connection_id) && opcode != codec::CMSG_PING_OPCODE {
+                // The Host may still deliver the last writes here until it sees the Handoff.
+                preferences::at_selection(ctx, connection_id, account_id, opcode, &body);
                 return Ok(());
             }
             select(ctx, connection, account_id, opcode, body)

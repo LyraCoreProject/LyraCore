@@ -5,7 +5,7 @@ use anyhow::{bail, Context, Result};
 use crate::plan::{MigratedPetAura, MigratedPetCooldown};
 use crate::source::{ColumnType, Filter, Row, SourceDatabase, SourceKind};
 
-use ColumnType::{Float, Integer, Text};
+use ColumnType::{Blob, Float, Integer, Text};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Ban {
@@ -22,6 +22,8 @@ pub(crate) struct LegacyAccount {
     pub(crate) verifier_hex: String,
     pub(crate) gm_level: u8,
     pub(crate) ban: Option<Ban>,
+    pub(crate) tutorials: Option<[u32; 8]>,
+    pub(crate) sections: BTreeMap<u8, Vec<u8>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -224,6 +226,7 @@ pub(crate) struct LegacyCharacter {
     pub(crate) watched_faction: i64,
     pub(crate) ammo_id: u32,
     pub(crate) action_bars: u8,
+    pub(crate) sections: BTreeMap<u8, Vec<u8>>,
     pub(crate) honor: MigratedHonor,
     pub(crate) victims: Vec<MigratedVictim>,
     pub(crate) taxi_mask: Vec<u32>,
@@ -291,6 +294,7 @@ pub(crate) struct Restoration {
 
 pub(crate) struct Dialect {
     deleted_items: bool,
+    preferences: bool,
     honor: bool,
     appearance: Appearance,
     character_flags: CharacterFlags,
@@ -339,6 +343,7 @@ pub(crate) struct Dialect {
 
 const VMANGOS: Dialect = Dialect {
     deleted_items: true,
+    preferences: true,
     honor: true,
     appearance: Appearance::Columns,
     character_flags: CharacterFlags::CharacterFlags,
@@ -406,6 +411,7 @@ const VMANGOS: Dialect = Dialect {
 
 const CMANGOS: Dialect = Dialect {
     deleted_items: false,
+    preferences: false,
     honor: false,
     appearance: Appearance::PlayerBytes,
     character_flags: CharacterFlags::LogoutResting,
@@ -767,6 +773,20 @@ impl Dialect {
                 ],
             ));
         }
+        if self.preferences {
+            let mut columns = vec![("account", Integer)];
+            columns.extend(TUTORIALS.map(|column| (column, Integer)));
+            tables.push(("character_tutorial", columns));
+            for (table, key) in [
+                ("account_data", "account"),
+                ("character_account_data", "guid"),
+            ] {
+                tables.push((
+                    table,
+                    vec![(key, Integer), ("type", Integer), ("data", Blob)],
+                ));
+            }
+        }
         if self.deleted_items {
             tables.push((
                 "character_deleted_items",
@@ -901,6 +921,8 @@ pub(crate) fn read_accounts(
                 verifier_hex: row.text("v")?,
                 gm_level: row.number("gmlevel")?,
                 ban: bans.remove(&id),
+                tutorials: None,
+                sections: BTreeMap::new(),
             })
         })
         .collect()
@@ -976,6 +998,63 @@ pub(crate) fn read_guilds(
         });
     }
     Ok(guilds)
+}
+
+const TUTORIALS: [&str; 8] = [
+    "tut0", "tut1", "tut2", "tut3", "tut4", "tut5", "tut6", "tut7",
+];
+
+pub(crate) fn read_account_preferences(
+    database: &mut dyn SourceDatabase,
+    dialect: &Dialect,
+    accounts: &mut [LegacyAccount],
+) -> Result<()> {
+    if dialect.preferences {
+        for account in accounts {
+            let filter = Filter::Equals("account", account.id);
+            if let Some(row) = database
+                .select("character_tutorial", &TUTORIALS, filter)?
+                .last()
+            {
+                let mut words = [0; 8];
+                for (word, column) in words.iter_mut().zip(TUTORIALS) {
+                    *word = row.number(column)?;
+                }
+                account.tutorials = Some(words);
+            }
+            account.sections = read_sections(database, filter, true)?;
+        }
+    }
+    Ok(())
+}
+
+fn read_sections(
+    database: &mut dyn SourceDatabase,
+    filter: Filter,
+    global: bool,
+) -> Result<BTreeMap<u8, Vec<u8>>> {
+    use lyracore_protocol::codec;
+    let table = if global {
+        "account_data"
+    } else {
+        "character_account_data"
+    };
+    let mut sections = BTreeMap::new();
+    for row in database.select(table, &["type", "data"], filter)? {
+        let Ok(kind) = u8::try_from(row.int("type")?) else {
+            continue;
+        };
+        if kind < codec::ACCOUNT_DATA_TYPES && codec::is_account_wide(kind) == global {
+            let data = row.blob("data")?;
+            if !data.is_empty() {
+                if data.len() > u16::MAX as usize {
+                    bail!("{table} section {kind} exceeds the client limit");
+                }
+                sections.insert(kind, data.to_vec());
+            }
+        }
+    }
+    Ok(sections)
 }
 
 // Characters unlinked from their Account by a source deletion have account 0 and are skipped.
@@ -1145,6 +1224,11 @@ fn read_character(
         watched_faction: row.int(dialect.watched_faction)?,
         ammo_id: row.number(dialect.ammo_id)?,
         action_bars: row.number(dialect.action_bars)?,
+        sections: if dialect.preferences {
+            read_sections(database, by_guid, false)?
+        } else {
+            BTreeMap::new()
+        },
         honor,
         victims,
         taxi_mask: row.words(dialect.taxi_mask)?,
@@ -1648,6 +1732,68 @@ pub(crate) mod tests {
                 last.duration_ms
             ),
             (2, 17, 3000, 4000)
+        );
+    }
+
+    #[test]
+    fn vmangos_tutorials_follow_the_account_in_word_order() {
+        let mut db = source(SourceKind::Vmangos);
+        let dialect = Dialect::of(SourceKind::Vmangos);
+        db.row("account", &[("id", Value::Int(17))]);
+        db.row(
+            "character_tutorial",
+            &[("account", Value::Int(7)), ("tut0", Value::Int(3))],
+        );
+        db.row(
+            "character_tutorial",
+            &[
+                ("account", Value::Int(17)),
+                ("tut1", Value::Int(17)),
+                ("tut7", Value::Int(0x8000_0000)),
+            ],
+        );
+        let mut accounts = read_accounts(&mut db, dialect, 0).unwrap();
+        read_account_preferences(&mut db, dialect, &mut accounts).unwrap();
+        assert_eq!(
+            accounts[0].tutorials,
+            Some([0, 17, 0, 0, 0, 0, 0, 0x8000_0000])
+        );
+    }
+
+    #[test]
+    fn vmangos_sections_keep_binary_data_only_in_their_own_scope() {
+        let mut db = source(SourceKind::Vmangos);
+        let dialect = Dialect::of(SourceKind::Vmangos);
+        db.row("account", &[("id", Value::Int(17))]);
+        db.row(
+            "characters",
+            &[("account", Value::Int(17)), ("guid", Value::Int(42))],
+        );
+        for (table, key, id) in [
+            ("account_data", "account", 17),
+            ("character_account_data", "guid", 42),
+        ] {
+            for kind in [4, 5, 8, 256] {
+                db.row(
+                    table,
+                    &[
+                        (key, Value::Int(id)),
+                        ("type", Value::Int(kind)),
+                        ("data", Value::Blob(vec![0xff, 0, id as u8])),
+                    ],
+                );
+            }
+        }
+        let mut accounts = read_accounts(&mut db, dialect, 0).unwrap();
+        read_account_preferences(&mut db, dialect, &mut accounts).unwrap();
+        let characters = read_characters(&mut db, dialect, &[17]).unwrap();
+        assert_eq!(
+            accounts[0].sections,
+            BTreeMap::from([(4, vec![0xff, 0, 17])])
+        );
+        assert_eq!(
+            characters[0].sections,
+            BTreeMap::from([(5, vec![0xff, 0, 42])])
         );
     }
 

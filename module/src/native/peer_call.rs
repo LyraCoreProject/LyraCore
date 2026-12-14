@@ -61,10 +61,11 @@ pub(crate) enum CallKind {
     GameEvent = 62,
     Honor = 63,
     Battleground = 68,
+    Preferences = 69,
 }
 
 impl CallKind {
-    const ALL: [Self; 21] = [
+    const ALL: [Self; 22] = [
         Self::PackageCreation,
         Self::PackageGuild,
         Self::PackageRelocation,
@@ -84,6 +85,7 @@ impl CallKind {
         Self::GameEvent,
         Self::Honor,
         Self::Battleground,
+        Self::Preferences,
         Self::AreaAlert,
         Self::SoloKill,
     ];
@@ -265,6 +267,7 @@ fn apply(ctx: &ReducerContext, kind: u16, payload: &[u8]) -> Result<(), String> 
         CallKind::Mail => realm_mail::apply(ctx, decode(payload)?),
         CallKind::Transfer => transfer_call::apply(ctx, decode(payload)?),
         CallKind::Honor => super::realm_honor::apply(ctx, decode(payload)?),
+        CallKind::Preferences => super::preference_sync::apply(ctx, decode(payload)?),
         CallKind::Battleground => super::battleground::route::apply(ctx, decode(payload)?),
         CallKind::GameEvent => realm_events::apply(ctx, decode(payload)?),
         CallKind::TransferResolve => transfer_resolve::apply(ctx, decode(payload)?),
@@ -398,6 +401,10 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
             Err(error) => error,
         },
         Some(CallKind::Honor) => return super::realm_honor::answered(outcome),
+        Some(CallKind::Preferences) => match decode(&call.payload) {
+            Ok(update) => return super::preference_sync::answered(ctx, update),
+            Err(error) => error,
+        },
         Some(CallKind::Battleground) => match decode(&call.payload) {
             Ok(message) => {
                 return super::battleground::route::answered(ctx, target, message, outcome)
@@ -476,6 +483,9 @@ fn subject(call: &PeerCall) -> String {
         }
         Some(CallKind::GameEvent) => {
             decode::<realm_events::Message>(&call.payload).map(|message| message.subject())
+        }
+        Some(CallKind::Preferences) => {
+            decode::<super::preference_sync::Update>(&call.payload).map(|update| update.subject())
         }
         Some(CallKind::Battleground) => {
             decode::<super::battleground::route::Message>(&call.payload)
@@ -715,6 +725,11 @@ mod tests {
                 CallKind::Honor,
                 layout::<crate::native::realm_honor::Message>(),
                 "<Start:(day:U32,config:(id:U8,maintenance_day:U8,timezone_hours:I8,minimum_kills:U8,decay:F32,pool_size_per_faction:U32,city_protector:Bool),force:Bool)|Prepare:(round:U64,day:U32,start:U32,force:Bool)|Ready:U64|Collect:U64|Scores:(round:U64,index:U32,total:U32,scores:[(contender:(character_guid:U64,team:U32,level:U32,honorable_kills:U32,honor:U32,rank_points:F32),race:U8,previous_place:U32,missed:U32)])|Awards:(round:U64,index:U32,awards:[(guid:U64,previous_points:F32,outcome:(standing:U32,rank_points:F32),missed:U32,decay:F32)],titles:<some:[(race:U8,guid:U64)]|none:()>)|Paid:U64>",
+            ),
+            (
+                CallKind::Preferences,
+                layout::<crate::native::preference_sync::Update>(),
+                "(account:U64,guid:U64,connection:U128,revision:U64,change:<Tutorials:[U32]|Global:(data_type:U8,data:[U8])|Clear:()>)",
             ),
             (
                 CallKind::Battleground,

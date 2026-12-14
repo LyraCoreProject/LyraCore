@@ -10,6 +10,12 @@ scenarios = ["account_preferences"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/preference_sync.rs", function = "a_global_snapshot_rejects_duplicate_and_character_sections", rung = "unit" },
+    { path = "migrator/src/read.rs", function = "vmangos_tutorials_follow_the_account_in_word_order", rung = "unit" },
+    { path = "migrator/src/read.rs", function = "vmangos_sections_keep_binary_data_only_in_their_own_scope", rung = "unit" },
+    { path = "migrator/src/plan.rs", function = "account_preferences_survive_a_plan_round_trip_without_a_character", rung = "unit" },
+    { path = "module/src/native/preference_sync.rs", function = "session_snapshot_carries_global_sections_and_tutorials_even_on_reset", rung = "unit" },
+    { path = "module/src/native/preferences.rs", function = "a_forwarded_logout_update_only_writes_the_last_characters_own_sections", rung = "unit" },
     { path = "module/tests/client_preferences.rs", function = "late_account_data_updates_end_at_character_enumeration", rung = "durable_module" },
     { path = "module/tests/client_preferences.rs", function = "a_dismissed_tutorial_stays_dismissed_for_every_character_of_the_account", rung = "durable_module" },
     { path = "module/tests/client_preferences.rs", function = "clearing_and_resetting_the_tutorials_mark_every_hint_seen_or_unseen", rung = "durable_module" },
@@ -26,27 +32,3 @@ symbol = "WorldSession::HandleRequestAccountData"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "A Character Migration does not carry the Account's tutorial words: the migrator does not read `character_tutorial` (keyed by account, `tut0` to `tut7`), so a migrated Account shows every tutorial again."
-path = "migrator/src/read.rs"
-symbol = "LegacyCharacter"
-evidence = "vmangos WorldSession::LoadTutorialsData reads `character_tutorial`; the migrator reads no table of it."
-
-[[known_gaps]]
-description = "A Character Migration does not carry saved account data: the migrator does not read `account_data` or `character_account_data`, so a migrated client keeps only its local settings."
-path = "migrator/src/read.rs"
-symbol = "LegacyCharacter"
-evidence = "vmangos WorldSession::LoadGlobalAccountData and LoadAccountData read `account_data` and `character_account_data`; the migrator reads neither."
-
-[[known_gaps]]
-description = "A split Realm keeps the tutorial words and the global account data on each World Shard, not on the Realm Shard that owns the Account. A hint dismissed or a global macro saved on one World Shard is missing on another until its client sends it there. The one-time repair after a publish marks every hint seen on each World Shard separately, so each Shard needs the repair."
-path = "module/src/tutorial.rs"
-symbol = "AccountTutorial"
-evidence = "Design: game_account_tutorial is a World Shard table keyed by the Realm's Account id; nothing replicates it over IDC."
-
-[[known_gaps]]
-description = "On a split Realm, account-data updates after logout are lost when the World Shard returns the client to Character selection on the Realm Shard."
-path = "module/src/native/logout.rs"
-symbol = "finish"
-evidence = "vmangos d9173eca WorldSession.cpp:580-605,867,1019-1054 accepts updates for the last Character until the next STATUS_AUTHED request. Only a local return to selection retains the last GUID. The split Realm return does not carry it or forward updates to the World Shard."

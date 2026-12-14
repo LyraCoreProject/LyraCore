@@ -4,9 +4,11 @@
 use std::cell::Cell;
 
 use lyracore_protocol::{codec, messages::vanilla::opcodes::ServerOpcodeMessage};
-use spacetimedb::{table, ConnectionId, ReducerContext, Table};
+use spacetimedb::{sats::bsatn, table, ConnectionId, ReducerContext, SpacetimeType, Table};
 
+use super::preference_sync::{self, Change};
 use super::Rollback;
+use crate::account_data::AccountDataSection;
 
 /// The client can finish writing preferences after its Character has left the world.
 #[table(accessor = game_native_recent_logout)]
@@ -19,6 +21,7 @@ pub struct RecentLogout {
 crate::outside_table_catalog!(game_native_recent_logout);
 
 pub(super) fn remember_logout(ctx: &ReducerContext, connection_id: ConnectionId, last_guid: u64) {
+    forget_logout(ctx, connection_id);
     ctx.db.game_native_recent_logout().insert(RecentLogout {
         connection_id,
         last_guid,
@@ -51,10 +54,50 @@ pub(super) fn at_selection(
             else {
                 return;
             };
-            if crate::helpers::character_by_guid(ctx, last.last_guid)
+            let Some((data_type, data)) = codec::parse_update_account_data(body) else {
+                return;
+            };
+            let guid = last.last_guid;
+            if crate::peer::world_shard(ctx).is_some() {
+                let Some(world) = super::directory::character_world(ctx, account_id, guid) else {
+                    return;
+                };
+                if codec::is_account_wide(data_type) {
+                    crate::account_data::save_global(ctx, account_id, data_type, data);
+                    return;
+                }
+                // Use the selection stream so the next enumeration cannot pass this write.
+                let late = LateSection {
+                    guid,
+                    section: AccountDataSection { data_type, data },
+                };
+                if let Err(error) = super::realm_shard::relay_selection(
+                    ctx,
+                    connection_id,
+                    world,
+                    account_id,
+                    opcode,
+                    bsatn::to_vec(&late).expect("a section encodes"),
+                    0,
+                ) {
+                    spacetimedb::log::warn!("Cannot forward a late account data update: {error}");
+                }
+            } else if crate::helpers::character_by_guid(ctx, guid)
                 .is_some_and(|character| character.account_id == account_id)
             {
-                update_account_data(ctx, last.last_guid, body);
+                if codec::is_account_wide(data_type) && crate::peer::realm_shard(ctx).is_some() {
+                    preference_sync::publish_returning(
+                        ctx,
+                        connection_id,
+                        account_id,
+                        guid,
+                        AccountDataSection {
+                            data_type,
+                            data: data.clone(),
+                        },
+                    );
+                }
+                crate::account_data::save(ctx, guid, data_type, data);
             }
         }
         codec::CMSG_CHAR_CREATE_OPCODE
@@ -69,10 +112,61 @@ pub(super) fn at_selection(
     }
 }
 
+#[derive(SpacetimeType)]
+struct LateSection {
+    guid: u64,
+    section: AccountDataSection,
+}
+
+impl LateSection {
+    fn belongs_to(&self, account_id: u64, owner: Option<u64>) -> bool {
+        owner == Some(account_id)
+            && self.section.data_type < codec::ACCOUNT_DATA_TYPES
+            && !codec::is_account_wide(self.section.data_type)
+            && self.section.data.len() <= u16::MAX as usize
+    }
+}
+
+pub(super) fn apply_late(ctx: &ReducerContext, account_id: u64, body: &[u8]) -> Result<(), String> {
+    let late: LateSection = super::peer_call::decode(body)?;
+    let owner =
+        crate::helpers::character_by_guid(ctx, late.guid).map(|character| character.account_id);
+    if !late.belongs_to(account_id, owner) {
+        return Err("invalid late Character preference".into());
+    }
+    crate::account_data::save(ctx, late.guid, late.section.data_type, late.section.data);
+    Ok(())
+}
+
+pub(super) fn clear_account_data(ctx: &ReducerContext, account_id: u64, guid: u64) {
+    crate::account_data::clear(ctx, account_id);
+    preference_sync::publish(ctx, guid, Change::Clear);
+}
+
 fn update_account_data(ctx: &ReducerContext, guid: u64, body: &[u8]) {
     // vmangos drops a section it cannot read and keeps the World Session.
     if let Some((data_type, data)) = codec::parse_update_account_data(body) {
+        if codec::is_account_wide(data_type) && crate::peer::realm_shard(ctx).is_some() {
+            preference_sync::publish(
+                ctx,
+                guid,
+                Change::Global(AccountDataSection {
+                    data_type,
+                    data: data.clone(),
+                }),
+            );
+        }
         crate::account_data::save(ctx, guid, data_type, data);
+    }
+}
+
+fn publish_tutorials(ctx: &ReducerContext, guid: u64, account: u64) {
+    if crate::peer::realm_shard(ctx).is_some() {
+        preference_sync::publish(
+            ctx,
+            guid,
+            Change::Tutorials(crate::tutorial::flags(ctx, account).to_vec()),
+        );
     }
 }
 
@@ -115,6 +209,7 @@ pub(super) fn receive(
             let flag = u32::from_le_bytes(body.try_into().map_err(|_| "invalid tutorial flag")?);
             let account = super::available_character(ctx, guid)?.account_id;
             crate::tutorial::dismiss(ctx, account, flag);
+            publish_tutorials(ctx, guid, account);
         }
         codec::CMSG_TUTORIAL_CLEAR_OPCODE | codec::CMSG_TUTORIAL_RESET_OPCODE => {
             if !body.is_empty() {
@@ -126,6 +221,7 @@ pub(super) fn receive(
             } else {
                 crate::tutorial::reset(ctx, account);
             }
+            publish_tutorials(ctx, guid, account);
         }
         codec::CMSG_SET_ACTIONBAR_TOGGLES_OPCODE => {
             let [action_bars] = body else {
@@ -177,4 +273,26 @@ pub(super) fn receive(
         _ => return Err("invalid preference opcode".into()),
     }
     Ok(())
+}
+
+#[test]
+fn a_forwarded_logout_update_only_writes_the_last_characters_own_sections() {
+    let mut late = LateSection {
+        guid: 42,
+        section: AccountDataSection {
+            data_type: 5,
+            data: Vec::new(),
+        },
+    };
+    let bytes = bsatn::to_vec(&late).unwrap();
+    let decoded: LateSection = super::peer_call::decode(&bytes).unwrap();
+    assert_eq!(decoded.guid, 42);
+    assert!(decoded.belongs_to(7, Some(7)));
+    assert!(decoded.section.data.is_empty());
+    assert!(!decoded.belongs_to(7, Some(8)));
+    assert!(!decoded.belongs_to(7, None));
+    for kind in [0, 2, 4, 8] {
+        late.section.data_type = kind;
+        assert!(!late.belongs_to(7, Some(7)));
+    }
 }

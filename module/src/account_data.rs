@@ -26,7 +26,7 @@ pub struct CharacterAccountData {
     pub sections: Vec<AccountDataSection>,
 }
 
-fn account_sections(ctx: &ReducerContext, account_id: u64) -> Vec<AccountDataSection> {
+pub(crate) fn account_sections(ctx: &ReducerContext, account_id: u64) -> Vec<AccountDataSection> {
     ctx.db
         .game_account_data()
         .account_id()
@@ -96,26 +96,46 @@ pub(crate) fn clear(ctx: &ReducerContext, account_id: u64) {
     }
 }
 
-/// vmangos `WorldSession::SetAccountData`; empty `data` erases the section.
-pub(crate) fn save(ctx: &ReducerContext, character_guid: u64, data_type: u8, data: Vec<u8>) {
-    let mut sections = sections_for(ctx, character_guid, data_type);
+pub(crate) fn replace_global(
+    ctx: &ReducerContext,
+    account_id: u64,
+    sections: Vec<AccountDataSection>,
+) {
+    let rows = ctx.db.game_account_data();
+    rows.account_id().delete(account_id);
+    if !sections.is_empty() {
+        rows.insert(AccountData {
+            account_id,
+            sections,
+        });
+    }
+}
+
+fn changed(
+    mut sections: Vec<AccountDataSection>,
+    data_type: u8,
+    data: Vec<u8>,
+) -> Vec<AccountDataSection> {
     sections.retain(|section| section.data_type != data_type);
     if !data.is_empty() {
         sections.push(AccountDataSection { data_type, data });
     }
+    sections
+}
+
+pub(crate) fn save_global(ctx: &ReducerContext, account_id: u64, data_type: u8, data: Vec<u8>) {
+    let sections = changed(account_sections(ctx, account_id), data_type, data);
+    replace_global(ctx, account_id, sections);
+}
+
+/// vmangos `WorldSession::SetAccountData`; empty `data` erases the section.
+pub(crate) fn save(ctx: &ReducerContext, character_guid: u64, data_type: u8, data: Vec<u8>) {
     if codec::is_account_wide(data_type) {
-        let Some(account_id) = account_of(ctx, character_guid) else {
-            return;
-        };
-        let rows = ctx.db.game_account_data();
-        rows.account_id().delete(account_id);
-        if !sections.is_empty() {
-            rows.insert(AccountData {
-                account_id,
-                sections,
-            });
+        if let Some(account_id) = account_of(ctx, character_guid) {
+            save_global(ctx, account_id, data_type, data);
         }
     } else {
+        let sections = changed(character_sections(ctx, character_guid), data_type, data);
         let rows = ctx.db.game_character_account_data();
         rows.character_guid().delete(character_guid);
         if !sections.is_empty() {

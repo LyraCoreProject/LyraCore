@@ -42,7 +42,7 @@ fn with_flag(mut words: [u32; WORDS], flag: u32) -> [u32; WORDS] {
 }
 
 /// Keeps a row only while a hint is dismissed.
-fn store(ctx: &ReducerContext, account_id: u64, words: [u32; WORDS]) {
+pub(crate) fn store(ctx: &ReducerContext, account_id: u64, words: [u32; WORDS]) {
     let rows = ctx.db.game_account_tutorial();
     let held = rows.account_id().find(account_id).is_some();
     let row = AccountTutorial {

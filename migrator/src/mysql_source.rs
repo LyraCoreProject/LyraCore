@@ -71,7 +71,9 @@ impl SourceDatabase for MysqlDatabase {
                 columns
                     .iter()
                     .zip(values)
-                    .map(|(column, value)| Ok(((*column).to_string(), value_of(column, value)?)))
+                    .map(|(column, value)| {
+                        Ok(((*column).to_string(), value_of(table, column, value)?))
+                    })
                     .collect::<Result<HashMap<_, _>>>()
                     .map(Row)
             })
@@ -79,7 +81,7 @@ impl SourceDatabase for MysqlDatabase {
     }
 }
 
-fn value_of(column: &str, value: mysql::Value) -> Result<Value> {
+fn value_of(table: &str, column: &str, value: mysql::Value) -> Result<Value> {
     Ok(match value {
         mysql::Value::NULL => Value::Null,
         mysql::Value::Int(value) => Value::Int(value),
@@ -91,6 +93,11 @@ fn value_of(column: &str, value: mysql::Value) -> Result<Value> {
         ),
         mysql::Value::Float(value) => Value::Float(f64::from(value)),
         mysql::Value::Double(value) => Value::Float(value),
+        mysql::Value::Bytes(bytes)
+            if column == "data" && matches!(table, "account_data" | "character_account_data") =>
+        {
+            Value::Blob(bytes)
+        }
         mysql::Value::Bytes(bytes) => Value::Text(
             String::from_utf8(bytes).with_context(|| format!("column {column} is not UTF-8"))?,
         ),
