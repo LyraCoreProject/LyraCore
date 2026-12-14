@@ -353,20 +353,8 @@ impl Caravan {
                 self.faction(ctx, true);
                 self.stage = CaravanStage::Travel;
             }
-            CaravanStage::Ambush => {
-                // Death wakes us immediately. Timed summons can also expire.
-                self.enemies.retain(|&id| {
-                    ctx.db
-                        .game_world_entity()
-                        .guid()
-                        .find(id)
-                        .is_some_and(|u| !u.dead)
-                });
-                if !self.enemies.is_empty() {
-                    return Some(1000);
-                }
-                self.stage = CaravanStage::Travel;
-            }
+            // Only SummonedCreatureJustDied releases the ambush pause.
+            CaravanStage::Ambush => return Some(60000),
             CaravanStage::Travel => {}
         }
         if cork.in_combat() || super::eventai::movement::returning_home(ctx, self.cork) {
