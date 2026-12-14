@@ -3207,12 +3207,6 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_thaddius.cpp:185-233 npc_tesla_coil. LyraCore daa2fe6e9 records creatures.script without installing the callback."
 
-[[known_gaps]]
-description = "Casting Awaken Peon (19938) on a sleeping Lazy Peon does not grant kill credit for quest 5441 or send the peon to work at a nearby lumber pile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/durotar/durotar.cpp:76-86,108-144,175-183 (LazyPeons). Patch 10 quest 5441 requires five credits for 10556 with ReqSpellCast1 = 0."
-
 [[tests]]
 path = "module/src/creatures/ignatz.rs"
 function = "ignatz_credits_only_the_first_incomplete_escape_at_the_last_stop"
@@ -3750,4 +3744,9 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/u2_e.rs"
 function = "creeping_doom_engages_the_charmer_or_owner_at_zero_threat"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/peon.rs"
+function = "awaken_requires_sleep_and_work_starts_only_on_arrival"
 rung = "unit"
