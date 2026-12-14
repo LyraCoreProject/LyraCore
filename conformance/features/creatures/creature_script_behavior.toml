@@ -255,6 +255,7 @@ tests = [
     { path = "module/src/encounter/dungeons/uldaman.rs", function = "annora_checks_three_dimensional_distance_from_her_hiding_place", rung = "unit" },
     { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "uldaman_threat_switches_on_refusal_and_only_slumber_repeats", rung = "unit" },
     { path = "module/tests/raid_lockout.rs", function = "blackwing_progress_survives_restart_until_raid_reset", rung = "durable_module" },
+    { path = "module/src/creatures/stratholme_named/anastari.rs", function = "anastari_releases_below_a_quarter_or_on_aura_loss_and_only_restores_survivors", rung = "unit" },
     { path = "module/src/instance/stratholme/residents.rs", function = "crystal_scans_take_two_seconds_and_blaster_tags_take_five", rung = "unit" },
     { path = "module/src/instance/stratholme/residents.rs", function = "only_the_first_eligible_blaster_hit_claims_a_soul", rung = "unit" },
     { path = "module/src/instance/stratholme/residents.rs", function = "a_tagged_citizen_rolls_four_independent_souls", rung = "unit" },
@@ -779,12 +780,6 @@ description = "Blastmaster Emi Shortfuse's gossip does not start or restart the 
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca npc_blastmaster_emi_shortfuse src/scripts/eastern_kingdoms/dun_morogh/gnomeregan/gnomeregan.cpp:165-174,265-270,411-463,630-645. Patch 10 creature_template 7998. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
-description = "Baroness Anastari lacks the possession cycle that makes her untargetable and restores a surviving player’s saved health percentage when health drops below 25% or possession ends."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_baroness_anastari.cpp:116-137,200-221 boss_baroness_anastari (10436). Possess 17244. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
 
 [[known_gaps]]
 description = "Squire Rowe lacks the quest-gated readiness option that launches a flare and summons mounted Windsor for the requesting player."

@@ -402,6 +402,7 @@ fn resolve_attack(
     if crate::encounter::dungeons::maraudon::hidden(&attacker)
         || crate::encounter::dungeons::scholomance::paused(&attacker)
         || crate::creatures::renataki::hidden(&attacker)
+        || crate::creatures::stratholme_named::anastari::hidden(&attacker)
     {
         return Some(attacker);
     }

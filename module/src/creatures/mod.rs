@@ -120,7 +120,7 @@ pub(crate) mod silithus_summons;
 mod shahram;
 pub(crate) mod simone;
 pub(crate) mod spirit_shade;
-mod stratholme_named;
+pub(crate) mod stratholme_named;
 pub(crate) mod terenthis;
 pub(crate) mod tervosh;
 pub(crate) mod tick;

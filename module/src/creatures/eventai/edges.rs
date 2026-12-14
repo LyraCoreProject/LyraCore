@@ -1054,6 +1054,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
         return None;
     }
     crate::creatures::renataki::reset(ctx, &creature);
+    crate::creatures::stratholme_named::anastari::reset(ctx, creature.entry, creature.guid);
     crate::creatures::mandokir::reset(ctx, &creature);
     crate::creatures::arlokk::reset(ctx, &creature);
     crate::creatures::venoxis::reset(ctx, &creature);
@@ -1161,6 +1162,7 @@ pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntit
         return;
     }
     crate::creatures::renataki::reset(ctx, creature);
+    crate::creatures::stratholme_named::anastari::reset(ctx, creature.entry, creature.guid);
     crate::creatures::mandokir::reset(ctx, creature);
     crate::creatures::arlokk::reset(ctx, creature);
     crate::creatures::venoxis::reset(ctx, creature);
@@ -1533,6 +1535,7 @@ pub(crate) fn reset_creature_lifecycle(ctx: &ReducerContext, creature_guid: u64)
     crate::creatures::wing_buffet::forget(ctx, creature_guid);
     crate::creatures::maws::forget(ctx, creature_guid);
     crate::creatures::renataki::forget(ctx, creature_guid);
+    crate::creatures::stratholme_named::anastari::forget(ctx, creature_guid);
     crate::creatures::mandokir::forget(ctx, creature_guid);
     crate::creatures::arlokk::forget(ctx, creature_guid);
     crate::creatures::ruins::forget(ctx, creature_guid);

@@ -240,6 +240,7 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     super::triage::update(ctx, &tick.scope);
     super::wing_buffet::update(ctx, &tick.scope);
     super::renataki::update(ctx, &tick.scope);
+    super::stratholme_named::anastari::update(ctx, &tick.scope);
     super::mandokir::update(ctx, &tick.scope);
     super::arlokk::update(ctx, &tick.scope);
     super::venoxis::update(ctx, &tick.scope);
