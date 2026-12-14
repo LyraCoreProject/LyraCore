@@ -2215,12 +2215,6 @@ symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 301775 command 20, rule 301775, refused eventai.command-condition:1678805; creature_ai_scripts 301776 command 20, rule 301776, refused eventai.command-condition:1678805. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 14469 Niby the Almighty: missing casts, despawn or emote, movement or combat controls, presentation or state, speech; Refused translation: `eventai.script:14469:command:20:parameters`. Bucket 1: EventAI rule LyraCore refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 14469 command 15, rule 1446901, refused eventai.script:14469:command:20:parameters; generic_scripts 14469 command 1, rule 1446901, refused eventai.script:14469:command:20:parameters; generic_scripts 14469 command 20 (waypoint at 25 seconds and follow at 26 seconds), rule 1446901, refused eventai.script:14469:command:20:parameters; generic_scripts 14469 command 3, rule 1446901, refused eventai.script:14469:command:20:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 14484 Injured Peasant: missing movement or combat controls, speech; vmangos C++ AI `npc_eris_havenfire_peasant`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
