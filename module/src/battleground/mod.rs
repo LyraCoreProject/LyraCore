@@ -5,6 +5,7 @@ use spacetimedb::{ReducerContext, Table};
 
 use crate::game_world_entity;
 
+mod alterac;
 mod arathi;
 mod battle;
 mod debug;
@@ -16,6 +17,7 @@ pub(crate) mod spells;
 pub(crate) mod tables;
 mod warsong;
 
+pub(crate) use alterac::{blocks_respawn, creature_died};
 pub(crate) use battle::{leave, resurrection_declined, Departure};
 pub(crate) use opening::{complete as complete_opening, start as start_opening};
 pub(crate) use queue::{JoinRefusal, JoinSource};
@@ -259,6 +261,10 @@ pub(crate) fn object_used(
     crate::mount::dismount(ctx, character_guid);
     if !battle::can_use_objects(ctx, &player) {
         return false;
+    }
+    // Snowfall’s neutral goober dispatches through its object spell after opening.
+    if battleground.kind == shared::ALTERAC_VALLEY && object.template_entry == 180418 {
+        return true;
     }
     if let Some(rules) = rules::of(battleground.kind) {
         rules.object_used(ctx, &battleground, &player, object);

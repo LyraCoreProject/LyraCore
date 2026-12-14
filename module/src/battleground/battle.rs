@@ -52,7 +52,7 @@ pub(super) fn players(ctx: &ReducerContext, instance_id: u64) -> Vec<Battlegroun
         .collect()
 }
 
-fn entered(ctx: &ReducerContext, instance_id: u64) -> Vec<BattlegroundPlayer> {
+pub(super) fn entered(ctx: &ReducerContext, instance_id: u64) -> Vec<BattlegroundPlayer> {
     players(ctx, instance_id)
         .into_iter()
         .filter(|player| player.entered)
@@ -77,7 +77,7 @@ pub(super) fn held_places(ctx: &ReducerContext, battleground: &Battleground) -> 
     held
 }
 
-fn objects(ctx: &ReducerContext, instance_id: u64) -> Vec<BattlegroundObject> {
+pub(super) fn objects(ctx: &ReducerContext, instance_id: u64) -> Vec<BattlegroundObject> {
     ctx.db
         .game_battleground_object()
         .by_instance()
@@ -85,7 +85,11 @@ fn objects(ctx: &ReducerContext, instance_id: u64) -> Vec<BattlegroundObject> {
         .collect()
 }
 
-fn event_objects(ctx: &ReducerContext, instance_id: u64, event: u8) -> Vec<BattlegroundObject> {
+pub(super) fn event_objects(
+    ctx: &ReducerContext,
+    instance_id: u64,
+    event: u8,
+) -> Vec<BattlegroundObject> {
     ctx.db
         .game_battleground_object()
         .by_event()
@@ -351,6 +355,11 @@ pub(super) fn create(
             client_instance += 1;
         }
     }
+    let initial = if template.kind == shared::ALTERAC_VALLEY {
+        super::alterac::INITIAL_SCORE
+    } else {
+        0
+    };
     let battleground = table.insert(Battleground {
         instance_id,
         kind: template.kind,
@@ -367,8 +376,8 @@ pub(super) fn create(
         short_handed_micros: 0,
         short_handed_left_ms: 0,
         next_resurrection_micros: 0,
-        alliance_score: 0,
-        horde_score: 0,
+        alliance_score: initial,
+        horde_score: initial,
         holiday_at_creation: rewards::holiday(ctx, template.kind),
     });
     bind_objects(ctx, template.map_id, instance_id);
@@ -499,6 +508,8 @@ pub(super) fn admit(
         bonus_honor: 0,
         objective_1: 0,
         objective_2: 0,
+        towers_assaulted: 0,
+        towers_defended: 0,
         return_map: row.return_map,
         return_x: row.return_x,
         return_y: row.return_y,
@@ -904,6 +915,9 @@ pub(super) fn end(ctx: &ReducerContext, battleground: &Battleground, winner: Opt
         return;
     };
     let now = now_micros(ctx);
+    if battleground.kind == shared::ALTERAC_VALLEY {
+        super::alterac::end_rewards(ctx, &battleground, now);
+    }
     battleground.status = status::WAIT_LEAVE as u8;
     battleground.ended_micros = now;
     battleground.winner = winner.map_or(shared::WINNER_NONE, Side::winner_byte);
@@ -984,6 +998,8 @@ fn live_scores(ctx: &ReducerContext, instance_id: u64) -> Vec<BattlegroundScore>
             bonus_honor: row.bonus_honor,
             objective_1: row.objective_1,
             objective_2: row.objective_2,
+            towers_assaulted: row.towers_assaulted,
+            towers_defended: row.towers_defended,
         })
         .collect()
 }
@@ -1475,7 +1491,19 @@ pub(crate) fn scoreboard(
             honorable_kills: row.honorable_kills,
             deaths: row.deaths,
             bonus_honor: row.bonus_honor,
-            extra: vec![row.objective_1, row.objective_2],
+            extra: if battleground.kind == shared::ALTERAC_VALLEY {
+                vec![
+                    row.objective_1,
+                    row.objective_2,
+                    row.towers_assaulted,
+                    row.towers_defended,
+                    0,
+                    0,
+                    0,
+                ]
+            } else {
+                vec![row.objective_1, row.objective_2]
+            },
         })
         .collect();
     Some((ended.then_some(battleground.winner), scores))
@@ -1703,7 +1731,7 @@ pub(super) fn tick(ctx: &ReducerContext, mut battleground: Battleground, now: i6
     let Some(template) = super::template(ctx, battleground.kind) else {
         return;
     };
-    // Both maps update objectives before BattleGround::Update checks for too few players.
+    // Update objectives before BattleGround::Update checks for too few players.
     // A flag return or a resource tick can change the score or end the match.
     if u32::from(battleground.status) == status::IN_PROGRESS {
         if let Some(rules) = rules::of(battleground.kind) {
@@ -1714,13 +1742,20 @@ pub(super) fn tick(ctx: &ReducerContext, mut battleground: Battleground, now: i6
             battleground = current;
         }
     }
+    if battleground.kind == shared::ALTERAC_VALLEY
+        && u32::from(battleground.status) == status::WAIT_JOIN
+    {
+        super::alterac::preparing(ctx, &battleground, now);
+    }
     let before = battleground.clone();
     match u32::from(battleground.status) {
         status::WAIT_JOIN if battleground.prepared_micros != 0 => {
             prepare(ctx, &mut battleground, now);
         }
         status::IN_PROGRESS => {
-            if check_short_handed(ctx, &mut battleground, &template, now) {
+            if battleground.kind != shared::ALTERAC_VALLEY
+                && check_short_handed(ctx, &mut battleground, &template, now)
+            {
                 return;
             }
             if gates_due(&battleground, now) {
@@ -1893,6 +1928,8 @@ mod tests {
             bonus_honor: 0,
             objective_1: 0,
             objective_2: 0,
+            towers_assaulted: 0,
+            towers_defended: 0,
             return_map: 0,
             return_x: 0.0,
             return_y: 0.0,

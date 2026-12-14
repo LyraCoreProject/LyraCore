@@ -273,6 +273,9 @@ fn kill_creature_with_attribution(
         );
     }
     crate::creatures::finish_death_dispatch(ctx, target_guid, killer);
+    if victim_map == 30 {
+        crate::battleground::creature_died(ctx, victim_instance, target_guid, reward_source);
+    }
     // Clear the Loot Tag only after every synchronous death callback has observed it.
     crate::loot::tag::clear(ctx, target_guid);
     // A failed egg phase can start a new life on this GUID immediately.
