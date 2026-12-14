@@ -217,6 +217,7 @@ pub(crate) fn resume_after_offline(ctx: &ReducerContext, owner: u64, last_logout
         row.scheduled_at = crate::time::schedule_time(ctx, row.expires_at);
         enchantments.scheduled_id().update(row);
     }
+    super::equipped::forget(owner);
 }
 
 #[reducer]
