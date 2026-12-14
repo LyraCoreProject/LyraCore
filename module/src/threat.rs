@@ -1076,7 +1076,7 @@ pub(crate) fn engage_without_threat(ctx: &ReducerContext, creature_guid: u64, so
             current_victim: false,
         });
     }
-    crate::combat::enter_combat(ctx, creature_guid);
+    crate::combat::enter_combat_with(ctx, creature_guid, source_guid);
     crate::combat::enter_combat(ctx, source_guid);
 }
 

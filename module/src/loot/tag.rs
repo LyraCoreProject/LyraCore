@@ -434,6 +434,23 @@ fn reward_candidates(tagger: u64, members: impl Iterator<Item = u64>) -> BTreeSe
     members.chain([tagger]).collect()
 }
 
+/// Creature::GetLootRecipient followed by the recipient's current Group.
+/// A surviving tag Group keeps the loot even if its original tagger left.
+pub(crate) fn loot_recipient_party(ctx: &ReducerContext, creature_guid: u64) -> Vec<u64> {
+    let Some(guid) = tagger(ctx, creature_guid) else {
+        return Vec::new();
+    };
+    let group = living_tag_group(ctx, creature_guid).or_else(|| current_group_id(ctx, guid));
+    if let Some(group) = group {
+        crate::group::members_of(ctx, group)
+            .into_iter()
+            .map(|m| m.character_guid)
+            .collect()
+    } else {
+        vec![guid]
+    }
+}
+
 fn tagger(ctx: &ReducerContext, creature_guid: u64) -> Option<u64> {
     ctx.db
         .game_creature_quest_tap()

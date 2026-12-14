@@ -102,8 +102,8 @@ fn no_owner_threat_suppresses_player_combat_and_creature_retaliation() {
 /// HostileReference::addThreat independently lists the source's owner at zero threat.
 pub(super) fn enter_hit_combat(ctx: &ReducerContext, attacker: u64, victim: u64) {
     use crate::game_creature_template;
-    enter_combat(ctx, attacker);
-    enter_combat(ctx, victim);
+    enter_combat_with(ctx, attacker, victim);
+    enter_combat_with(ctx, victim, attacker);
     for (guid, enemy, attacking) in [(attacker, victim, true), (victim, attacker, false)] {
         let Some(unit) =
             crate::pass::unit(ctx, guid).filter(|u| u.owner_guid != 0 && !u.is_player())
@@ -150,6 +150,10 @@ pub(super) fn enter_hit_combat(ctx: &ReducerContext, attacker: u64, victim: u64)
 }
 
 pub(crate) fn enter_combat(ctx: &ReducerContext, guid: u64) {
+    enter_combat_with(ctx, guid, 0);
+}
+
+pub(crate) fn enter_combat_with(ctx: &ReducerContext, guid: u64, opponent: u64) {
     let entities = ctx.db.game_world_entity();
     let Some(mut e) = entities.guid().find(guid) else {
         return;
@@ -166,6 +170,20 @@ pub(crate) fn enter_combat(ctx: &ReducerContext, guid: u64) {
     e.unit_flags |= lyracore_shared::constants::unit_flags::IN_COMBAT;
     let is_player = e.is_player();
     if !already && !is_player {
+        // The creature tick also enters combat from an existing attack or threat row.
+        let enemy = if opponent != 0 {
+            Some(opponent)
+        } else {
+            ctx.db
+                .game_melee_attack()
+                .attacker_guid()
+                .find(guid)
+                .map(|attack| attack.target_guid)
+                .or_else(|| crate::threat::top_threat_target(ctx, guid))
+        };
+        if let Some(enemy) = enemy {
+            crate::reputation::enter_war(ctx, &e, enemy);
+        }
         super::leash::remember_start(ctx, &e);
         e.leave_rest();
         crate::creatures::training_dummy::engage(ctx, &e);
@@ -295,7 +313,7 @@ pub(crate) fn answer_creature_help(ctx: &ReducerContext, creature_guid: u64, tar
 }
 
 fn join_fight(ctx: &ReducerContext, creature_guid: u64, target_guid: u64) {
-    enter_combat(ctx, creature_guid);
+    enter_combat_with(ctx, creature_guid, target_guid);
     enter_combat(ctx, target_guid);
     crate::hooks::fire_on_aggro(
         ctx,
@@ -398,7 +416,7 @@ pub(crate) fn engage_passive_creature(ctx: &ReducerContext, creature_guid: u64, 
     }
     let entering = creature.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT == 0;
     crate::threat::add_threat(ctx, creature_guid, source_guid, 0);
-    enter_combat(ctx, creature_guid);
+    enter_combat_with(ctx, creature_guid, source_guid);
     enter_combat(ctx, source_guid);
     if entering {
         assist_group(ctx, creature_guid, source_guid);

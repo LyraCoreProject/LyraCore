@@ -55,8 +55,8 @@ pub use engage::AttackStart;
 pub(crate) use engage::{
     answer_creature_assistance, answer_creature_help, apply_start_attack,
     apply_start_ranged_attack, arm_creature_engagement, break_own_attacks, disarm_changed,
-    disengage, disengage_keeping_tag, engage_passive_creature, enter_combat, is_engaged,
-    is_hostile_target, may_harm, may_help, refresh_leash, relation, request_attack,
+    disengage, disengage_keeping_tag, engage_passive_creature, enter_combat, enter_combat_with,
+    is_engaged, is_hostile_target, may_harm, may_help, refresh_leash, relation, request_attack,
     resume_creature_engagement, start_melee_attack, stop_attack_for, stop_combat_with_pets,
     stop_duel_combat, suspend_hostile_references, sweep_delete_game_combat_check_schedule,
     sweep_transfer_game_combat_check_schedule, validate_attack_target, weapon_changed,

@@ -11,6 +11,7 @@ impl WorldEntity {
         crate::gameobject::script::forget_mask(ctx, guid);
         if lyracore_shared::guid::high(guid) == 0 {
             crate::creatures::mini_pet::remove(ctx, guid);
+            crate::reputation::forget_session(ctx, guid);
             crate::pvp::forget_contested(ctx, guid);
             crate::ghost::cancel_release(ctx, guid);
             super::clear_fall(ctx, guid);
@@ -127,6 +128,9 @@ impl WorldEntity {
                 crate::loot::tag::reset_damage(ctx, entity.guid);
             }
             if entity.is_player() {
+                if old.in_combat() && !entity.in_combat() {
+                    crate::reputation::clear_temporary_wars(ctx, entity.guid);
+                }
                 crate::combat::activate_character_regeneration(ctx, &old, &entity);
                 crate::combat::character_moved(ctx, &old, &entity);
                 crate::hunter_trap::character_changed(ctx, &old, &entity);

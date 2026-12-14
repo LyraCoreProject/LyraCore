@@ -105,3 +105,13 @@ fn ashbringer_sends_the_scarlet_rank_then_clears_the_list() {
     assert_eq!(applied.body, [1, 0, 0, 0, 56, 0, 0, 0, 7, 0, 0, 0]);
     assert_eq!(super::bounded(reaction_message(None)).body, [0; 4]);
 }
+
+pub(crate) fn visible(ctx: &ReducerContext, guid: u64, index: i32) {
+    super::send_raw_to_character(ctx, guid, 0x0123, index.to_le_bytes().to_vec());
+}
+
+pub(crate) fn at_war(ctx: &ReducerContext, guid: u64, index: i32, war: bool) {
+    let mut body = index.to_le_bytes().to_vec();
+    body.push(if war { 2 } else { 0 });
+    super::send_raw_to_character(ctx, guid, 0x0313, body);
+}

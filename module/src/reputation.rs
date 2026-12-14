@@ -1,5 +1,11 @@
 pub(crate) mod ashbringer;
+mod session;
+pub(crate) use session::{
+    clear_temporary_wars, enter_war, forget_session, reveal, selected,
+    sweep_delete_game_reputation_session, sweep_transfer_game_reputation_session,
+};
 
+use crate::native::pvp::remote_kill::{self, ReputationReward};
 use lyracore_shared::faction::{team_for_race, TEAM_ALLIANCE, TEAM_HORDE};
 use spacetimedb::{table, Identity, ReducerContext, Table};
 
@@ -222,6 +228,7 @@ pub(crate) fn initial_factions(
     login: bool,
 ) -> Vec<(i32, i32, u8)> {
     let (race, class) = race_and_class(ctx, character_guid);
+    session::take_pending(ctx, character_guid);
     let inactive = crate::client_state::inactive_factions(ctx, character_guid);
     let mut rows = ctx
         .db
@@ -697,13 +704,71 @@ pub(crate) fn reward_kill(
     if !entitlement.pays() {
         return;
     }
-    for character_guid in entitlement
-        .recipients
-        .iter()
-        .copied()
-        .chain(entitlement.fallen_guids())
+    for &guid in &entitlement.recipients {
+        pay_kill(ctx, guid, &reward, victim.level);
+    }
+    for guid in entitlement.fallen_guids() {
+        award_group_member(
+            ctx,
+            guid,
+            ReputationReward::Kill {
+                entry: victim.entry,
+                level: victim.level,
+            },
+        );
+    }
+}
+
+pub(crate) fn award_group_member(ctx: &ReducerContext, guid: u64, reward: ReputationReward) {
+    if ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .is_some_and(|unit| unit.is_player())
     {
-        pay_kill(ctx, character_guid, &reward, victim.level);
+        pay_group_member(ctx, guid, reward);
+    } else {
+        remote_kill::send_reputation(ctx, guid, reward);
+    }
+}
+
+fn rajaxx_gains(base: i32, helper: i32, survivors: u32) -> impl Iterator<Item = i32> {
+    [base; 3]
+        .into_iter()
+        .chain(std::iter::repeat_n(helper, survivors as usize))
+}
+
+#[test]
+fn rajaxx_pays_three_separate_gains_and_one_per_survivor() {
+    assert_eq!(
+        rajaxx_gains(50, 45, 2).collect::<Vec<_>>(),
+        [50, 50, 50, 45, 45]
+    );
+    assert_eq!(rajaxx_gains(33, 30, 0).collect::<Vec<_>>(), [33; 3]);
+}
+
+pub(crate) fn pay_group_member(ctx: &ReducerContext, guid: u64, reward: ReputationReward) {
+    match reward {
+        ReputationReward::Kill { entry, level } => {
+            if let Some(row) = ctx
+                .db
+                .game_creature_onkill_reputation()
+                .creature_entry()
+                .find(entry)
+            {
+                pay_kill(ctx, guid, &row, level);
+            }
+        }
+        ReputationReward::Rajaxx {
+            base,
+            helper,
+            survivors,
+        } => {
+            for amount in rajaxx_gains(base, helper, survivors) {
+                change_standing(ctx, guid, 609, amount, true);
+            }
+        }
     }
 }
 
@@ -767,11 +832,47 @@ fn change_standing(
     }
     // SetReputation applies the template first, but SendState leads with the primary faction.
     if let Some(own) = write_standing(ctx, character_guid, faction_id, amount) {
-        sent.retain(|&(index, _)| index != own.0);
-        sent.sort_by_key(|&(index, _)| index);
-        sent.insert(0, own);
+        let pending = session::take_pending(ctx, character_guid);
+        if pending != 0 {
+            for row in ctx
+                .db
+                .game_player_reputation()
+                .by_character()
+                .filter(character_guid)
+            {
+                if (0..64).contains(&row.reputation_index)
+                    && pending & (1 << row.reputation_index) != 0
+                {
+                    sent.push((row.reputation_index, earned_standing(ctx, &row)));
+                }
+            }
+        }
+        order_standings(&mut sent, own, pending);
         crate::native::reputation::standings_changed(ctx, character_guid, &sent);
     }
+}
+
+fn order_standings(sent: &mut Vec<SentStanding>, own: SentStanding, mut pending: u64) {
+    // An inactive toggle on a default-visible faction may have no earned row.
+    while pending != 0 {
+        sent.push((pending.trailing_zeros() as i32, 0));
+        pending &= pending - 1;
+    }
+    sent.retain(|&(index, _)| index != own.0);
+    sent.sort_by_key(|&(index, _)| index);
+    sent.dedup_by_key(|entry| entry.0);
+    sent.insert(0, own);
+}
+
+#[test]
+fn pending_preferences_join_spillover_once_with_current_earned_standing() {
+    let mut sent = vec![(4, 80), (2, -12)];
+    order_standings(
+        &mut sent,
+        (5, 100),
+        (1 << 5) | (1 << 4) | (1 << 2) | (1 << 1),
+    );
+    assert_eq!(sent, [(5, 100), (1, 0), (2, -12), (4, 80)]);
 }
 
 /// Gives each `reputation_spillover_template` faction its share if the rank there allows it.
@@ -847,12 +948,12 @@ fn write_standing(
         Some(row) => (row, true),
         None => (new_row(ctx, character_guid, &faction, &state)?, false),
     };
+    row.reputation_index = faction.reputation_index;
+    session::show(ctx, &mut row, &state);
     let old = row.standing;
     let new = clamped_standing(old.saturating_add(amount));
     row.standing = new;
-    row.reputation_index = faction.reputation_index;
     // vmangos SetOneFactionReputation lists the faction and declares war at Hostile or below.
-    row.visible = true;
     row.at_war = state.flags(Some(&row)) & AT_WAR != 0;
     let sent = (
         row.reputation_index,
@@ -896,7 +997,7 @@ fn new_row(
         standing: clamped_standing(state.base),
         reputation_index: faction.reputation_index,
         at_war: state.defaults & AT_WAR != 0,
-        visible: true,
+        visible: state.defaults & VISIBLE != 0,
     })
 }
 
@@ -920,37 +1021,39 @@ pub(crate) fn apply_set_faction_at_war(
     else {
         return;
     };
-    let state = CharacterFaction::read(ctx, player.guid, &faction);
-    let row = stored_row(ctx, player.guid, faction.faction_id);
-    let flags = state.live_flags(row.as_ref());
+    set_war(ctx, player.guid, &faction, at_war);
+}
+
+fn war_allowed(flags: u32, earned: i32, at_war: bool) -> bool {
     let mut declared = flags;
+    declare_war(&mut declared, earned);
+    flags & (HIDDEN | INVISIBLE_FORCED) == 0
+        && (flags & AT_WAR != 0) != at_war
+        && (!at_war || declared & AT_WAR != 0)
+}
+
+fn set_war(ctx: &ReducerContext, guid: u64, faction: &Faction, at_war: bool) -> bool {
+    let state = CharacterFaction::read(ctx, guid, faction);
+    let row = stored_row(ctx, guid, faction.faction_id);
+    let flags = state.live_flags(row.as_ref());
     let standing = row.as_ref().map_or(state.base, |row| row.standing);
-    declare_war(&mut declared, standing.saturating_sub(state.base));
-    if flags & (HIDDEN | INVISIBLE_FORCED) != 0
-        || (flags & AT_WAR != 0) == at_war
-        || (at_war && declared & AT_WAR == 0)
-    {
-        return;
+    if !war_allowed(flags, standing.saturating_sub(state.base), at_war) {
+        return false;
     }
     if let Some(mut row) = row {
         row.at_war = at_war;
-        row.reputation_index = reputation_index as i32;
+        row.reputation_index = faction.reputation_index;
         row.update(ctx);
-        return;
+    } else {
+        let Some(mut row) = new_row(ctx, guid, faction, &state) else {
+            return false;
+        };
+        row.at_war = at_war;
+        row.visible = false;
+        PlayerReputation::insert(ctx, row);
     }
-    PlayerReputation::insert(
-        ctx,
-        PlayerReputation {
-            id: 0,
-            character_guid: player.guid,
-            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
-            faction_id: faction.faction_id,
-            standing: clamped_standing(state.base),
-            reputation_index: reputation_index as i32,
-            at_war,
-            visible: false,
-        },
-    );
+    session::mark_pending(ctx, guid, faction.reputation_index);
+    true
 }
 
 /// vmangos `HandleSetFactionInactiveOpcode` and `ReputationMgr::SetInactive`: the client shows the
@@ -975,7 +1078,9 @@ pub(crate) fn apply_set_faction_inactive(
     if inactive && !may_be_inactive(state.flags(row.as_ref())) {
         return;
     }
-    crate::client_state::set_inactive(ctx, character_guid, faction.faction_id, inactive);
+    if crate::client_state::set_inactive(ctx, character_guid, faction.faction_id, inactive) {
+        session::mark_pending(ctx, character_guid, faction.reputation_index);
+    }
 }
 
 pub(crate) fn apply_set_watched_faction(
