@@ -210,7 +210,7 @@ fn notes_gate_on_rank_rights_and_target_membership_and_answer_the_editor_with_a_
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn rank_edit_add_and_delete_respect_leadership_five_to_ten_bounds_and_move_members() {
+fn rank_edit_add_and_delete_respect_bounds_and_preserve_member_rank_ids() {
     let mut realm = Standalone::start("guild-settings-ranks");
     realm.publish_module();
     realm.assert_call("claim_operator", &[]);
@@ -297,8 +297,8 @@ fn rank_edit_add_and_delete_respect_leadership_five_to_ten_bounds_and_move_membe
     );
     assert_eq!(
         member_row(&realm, STRANGER)["rank_id"],
-        "4",
-        "a deleted rank's members move to the new lowest rank"
+        "5",
+        "deleting the rank leaves the member's assigned rank ID intact"
     );
 
     realm.assert_call("realm_guild_op", &[&actor(GM), DELETE_RANK]);

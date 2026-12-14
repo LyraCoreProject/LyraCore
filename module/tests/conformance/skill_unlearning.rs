@@ -303,7 +303,7 @@ fn learning_a_profession_rank_directly_grants_its_cap_and_abilities() {
             ),
             ("spell_id", &EXPERT_SPELL),
             ("kind", &lyracore_shared::spell::taxonomy::E_SKILL),
-            ("p0", &ALCHEMY),
+            ("p_0", &ALCHEMY),
             ("base_points", &3),
         ],
     );

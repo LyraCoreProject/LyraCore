@@ -463,13 +463,7 @@ impl World {
     }
 
     fn send_purchase(&self, wire: &mut ReducerConnection, vendor: u64, name: &str) {
-        let mut body = vendor.to_le_bytes().to_vec();
-        body.extend(0u32.to_le_bytes());
-        body.extend(0u64.to_le_bytes());
-        body.extend(name.as_bytes());
-        body.push(0);
-        body.extend([0u8; 51]);
-        send(wire, CMSG_PETITION_BUY, body);
+        send(wire, CMSG_PETITION_BUY, charter_purchase_body(vendor, name));
     }
 
     fn charters(&self) -> usize {
@@ -1402,4 +1396,45 @@ fn an_accepted_invite_and_raid_convert_answer_success_and_a_refused_invite_repla
         party_result("", 0),
         "an accepted Raid Convert",
     );
+}
+
+fn charter_purchase_body(vendor: u64, name: &str) -> Vec<u8> {
+    let mut body = vendor.to_le_bytes().to_vec();
+    body.extend(0u32.to_le_bytes());
+    body.extend(0u64.to_le_bytes());
+    body.extend(name.as_bytes());
+    body.push(0);
+    body.extend([0u8; 51]);
+    body
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_charter_purchase_reports_npc_receipt_and_queries_by_petition_id() {
+    let mut shard = Standalone::start("charter-receipt-query");
+    shard.publish_module();
+    let world = with_character(shard);
+    let mut wire = world.log_in();
+    let vendor = world.charter_vendor();
+    let body = charter_purchase_body(vendor, "Night Watch");
+    wire.call("native_world_receive", json!([CMSG_PETITION_BUY, body]))
+        .unwrap();
+    let push = wire
+        .drain_packets()
+        .into_iter()
+        .find(|packet| packet.opcode == Some(0x166))
+        .unwrap();
+    assert_eq!(&push.body[8..12], &1u32.to_le_bytes());
+    let petitions = world
+        .shard
+        .query_rows("SELECT petition_id, charter_item_guid FROM game_guild_petition");
+    let id: u32 = number(&petitions[0], "petition_id");
+    let charter: u64 = number(&petitions[0], "charter_item_guid");
+    let mut query = |id: u32, charter: u64| {
+        let mut body = id.to_le_bytes().to_vec();
+        body.extend(charter.to_le_bytes());
+        send(&mut wire, 0x1c6, body).contains(&0x1c7)
+    };
+    assert!(query(id, 0));
+    assert!(!query(0, charter));
 }

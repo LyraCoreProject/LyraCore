@@ -437,4 +437,56 @@ fn booty_bay_dismounts_an_arriving_rider_and_refuses_the_mount() {
         "Booty Bay must refuse the mount cast"
     );
     assert!(mount_auras(&shard).is_empty());
+
+    // A quest's start spell reaches cast_triggered outside the ordinary mount cast gate.
+    const QUEST: u32 = 5_143_900;
+    let giver_entry = lyracore_package_delta::fixture_ids::SCENARIO_QUESTGIVER_ENTRY;
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &[RIDER, &giver_entry.to_string(), "2"],
+    );
+    let giver = shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {giver_entry}"
+        ))
+        .into_iter()
+        .map(|row| number::<u64>(&row, "guid"))
+        .max()
+        .unwrap();
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET npc_flags = 2, faction_template = 35 WHERE guid = {giver}"
+    ));
+    shard.insert_row(
+        "game_quest_template",
+        &[
+            ("entry", &QUEST),
+            ("min_level", &1),
+            ("quest_level", &1),
+            ("title", &"Riding lesson"),
+        ],
+    );
+    shard.insert_row(
+        "game_creature_quest",
+        &[
+            ("id", &QUEST),
+            ("creature_entry", &giver_entry),
+            ("quest_entry", &QUEST),
+            ("role", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_quest_acceptance",
+        &[
+            ("quest_entry", &QUEST),
+            ("start_spell", &FIXTURE_MOUNT_SPELL),
+        ],
+    );
+    shard.assert_call(
+        "debug_accept_quest",
+        &[RIDER, &giver.to_string(), &QUEST.to_string()],
+    );
+    assert!(
+        mount_auras(&shard).is_empty(),
+        "a triggered mount also obeys the area restriction"
+    );
 }
