@@ -123,12 +123,16 @@ fn mobilize(
     Some(guid)
 }
 
-fn set_duty(ctx: &ReducerContext, guid: u64, mobilized: bool) {
-    let (flags, immunity) = if mobilized {
+fn duty_flags(mobilized: bool) -> (NpcFlagsProjection, RelayFlagOperation) {
+    if mobilized {
         (NpcFlagsProjection::Clear, RelayFlagOperation::Remove)
     } else {
         (NpcFlagsProjection::Base, RelayFlagOperation::Add)
-    };
+    }
+}
+
+fn set_duty(ctx: &ReducerContext, guid: u64, mobilized: bool) {
+    let (flags, immunity) = duty_flags(mobilized);
     presentation::apply_eventai_instruction(
         ctx,
         guid,
@@ -224,4 +228,16 @@ fn only_mobilized_dodds_loses_his_combat_faction_on_return_home() {
     assert!(on_combat_duty(&unit));
     unit.entry = PAIGE;
     assert!(!on_combat_duty(&unit));
+}
+
+#[test]
+fn dodds_stops_offering_quests_and_loses_npc_immunity_only_on_duty() {
+    assert_eq!(
+        duty_flags(true),
+        (NpcFlagsProjection::Clear, RelayFlagOperation::Remove)
+    );
+    assert_eq!(
+        duty_flags(false),
+        (NpcFlagsProjection::Base, RelayFlagOperation::Add)
+    );
 }

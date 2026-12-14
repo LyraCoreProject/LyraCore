@@ -1442,6 +1442,16 @@ path = "importer/src/u2_b_tests.rs"
 function = "gerard_sends_theresa_on_her_route_and_answers_when_she_kneels"
 rung = "unit"
 
+[[tests]]
+path = "module/src/creatures/stitches/blomberg.rs"
+function = "dodds_stops_offering_quests_and_loses_npc_immunity_only_on_duty"
+rung = "unit"
+
+[[tests]]
+path = "module/src/areatrigger/named.rs"
+function = "huldar_in_combat_blocks_a_second_ambush_even_if_miran_is_idle"
+rung = "unit"
+
 [[known_gaps]]
 description = "Lunar Festival displays cast at insertion, so observers may see coalesced movement."
 path = "module/src/creatures/festival.rs"
@@ -1650,22 +1660,10 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/duskwood/duskwood.cpp:758 `commander_felstrom` (GetAI_commanderFelstrom). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 888 Watcher Dodds: missing presentation or state; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/duskwood/duskwood.cpp:204 `NPC_WATCHER_DODDS`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 1284 Archbishop Benedictus: missing flee or help; Refused translation: `eventai.command:16:parameters`. Bucket 1: static flag CALLS_GUARDS. Alliance starter profile."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 1, static flag CALLS_GUARDS: creature_template 1284 static_flags1. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 2057 Huldar: missing presentation or state; No vmangos EventAI. Bucket 2: C++ names the entry. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/loch_modan/loch_modan.cpp:132 `NPC_HULDAR`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 2319 Syndicate Wizard: missing movement or combat controls; Refused translation: `eventai.command:3:movement-options`, `eventai.condition:2319`. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."
