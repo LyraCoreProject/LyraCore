@@ -486,6 +486,9 @@ pub enum RelayInstruction {
     MoveHome,
     InterruptDelayedCasts(u32),
     Follow(super::FollowInstruction),
+    JoinPatrol(super::FollowInstruction),
+    LeavePatrol,
+    RefreshPvp,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1563,6 +1566,11 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["interrupt-casts", spell, "delayed"] => {
             Ok(RelayInstruction::InterruptDelayedCasts(parse_u32(spell)?))
         }
+        ["join-patrol", offset, angle] if *angle != "random" => Ok(RelayInstruction::JoinPatrol(
+            super::loader::parse_follow(offset, angle)?,
+        )),
+        ["refresh-pvp"] => Ok(RelayInstruction::RefreshPvp),
+        ["leave-patrol"] => Ok(RelayInstruction::LeavePatrol),
         ["follow", offset, angle] => Ok(RelayInstruction::Follow(super::loader::parse_follow(
             offset, angle,
         )?)),
@@ -2605,6 +2613,26 @@ fn apply_leaf_for_pair(
         RelayInstruction::InterruptDelayedCasts(spell_id) => {
             live_unit_in_run(ctx, run, guid)?;
             crate::spell::interrupt_scripted(ctx, guid, *spell_id, true);
+            Ok(())
+        }
+        RelayInstruction::JoinPatrol(offset) => crate::creatures::u2_b::join(
+            ctx,
+            live_unit_in_run(ctx, run, guid)?,
+            live_unit_in_run(ctx, run, target_guid)?,
+            *offset,
+        ),
+        RelayInstruction::RefreshPvp => {
+            let player = [target_guid, guid]
+                .into_iter()
+                .filter_map(|id| live_unit_in_run(ctx, run, id).ok())
+                .find(|unit| unit.is_player())
+                .ok_or("refresh-pvp needs a player")?;
+            // The same five-minute refresh as accepting a PvP quest, without combat.
+            crate::pvp::accepted_pvp_quest(ctx, player.guid);
+            Ok(())
+        }
+        RelayInstruction::LeavePatrol => {
+            crate::creatures::u2_b::forget(ctx, guid);
             Ok(())
         }
         RelayInstruction::Follow(follow) => {
@@ -4086,6 +4114,29 @@ fn parse_f32(value: &str) -> Result<f32, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stormwind_patrol_commands_preserve_the_leader_and_fixed_offset() {
+        let step = parse_step("0,0,3,creature-guid:79817>source,join-patrol:2.19769:1.9").unwrap();
+        assert_eq!(step.participants.source, RelaySubject::CreatureGuid(79817));
+        assert_eq!(step.participants.target, RelaySubject::Source);
+        let RelayInstruction::JoinPatrol(offset) = step.instruction else {
+            panic!("expected a formation slot");
+        };
+        assert_eq!(f32::from_bits(offset.offset_bits), 2.19769);
+        assert_eq!(f32::from_bits(offset.angle_bits), 1.9);
+        assert!(!offset.random_angle);
+        assert!(parse_instruction("join-patrol:1:random").is_err());
+        assert!(parse_instruction("join-patrol:-1:0").is_err());
+        assert_eq!(
+            parse_instruction("leave-patrol").unwrap(),
+            RelayInstruction::LeavePatrol
+        );
+        assert_eq!(
+            parse_instruction("refresh-pvp").unwrap(),
+            RelayInstruction::RefreshPvp
+        );
+    }
 
     fn step(offset_ms: u32, instruction: RelayInstruction) -> RelayStep {
         RelayStep {

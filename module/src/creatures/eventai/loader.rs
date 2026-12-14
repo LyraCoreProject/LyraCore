@@ -1347,6 +1347,9 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
                 percent: parse_threat_percent(percent)?,
             },
         )),
+        ["restore-faction"] => Ok(CreatureInstruction::Presentation(
+            CreaturePresentationInstruction::RestoreFaction,
+        )),
         ["faction", faction_template] => {
             let faction_template = parse_u32(faction_template)?;
             if faction_template == 0 {
@@ -2726,6 +2729,15 @@ mod tests {
             ))
         ));
         assert!(parse_instruction("script-display:morph:template:0").is_err());
+    }
+
+    #[test]
+    fn restoring_a_temporary_faction_is_distinct_from_assigning_zero() {
+        assert!(matches!(
+            parse_instruction("restore-faction").unwrap(),
+            CreatureInstruction::Presentation(CreaturePresentationInstruction::RestoreFaction)
+        ));
+        assert!(parse_instruction("faction:0").is_err());
     }
 
     #[test]

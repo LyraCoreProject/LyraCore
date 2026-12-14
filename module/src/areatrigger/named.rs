@@ -135,7 +135,7 @@ impl Entrant<'_> {
         if crate::creatures::miran::escorting(self.ctx, miran.guid) {
             return false;
         }
-        if miran.in_combat() || huldar.in_combat() {
+        if ambush_in_progress(&huldar, &miran) {
             return true;
         }
         let Some(saean) = self.creature(1380, Some(60.0)) else {
@@ -444,4 +444,21 @@ pub(super) fn run(ctx: &ReducerContext, player: &WorldEntity, trigger: &GameArea
         _ => {}
     }
     false
+}
+
+fn ambush_in_progress(huldar: &WorldEntity, miran: &WorldEntity) -> bool {
+    huldar.in_combat() || miran.in_combat()
+}
+
+#[test]
+fn huldar_in_combat_blocks_a_second_ambush_even_if_miran_is_idle() {
+    use lyracore_shared::constants::unit_flags::IN_COMBAT;
+    let mut huldar = WorldEntity::blank(1, 0, 0, [0.0; 4]);
+    let mut miran = WorldEntity::blank(2, 0, 0, [0.0; 4]);
+    assert!(!ambush_in_progress(&huldar, &miran));
+    huldar.unit_flags |= IN_COMBAT;
+    assert!(ambush_in_progress(&huldar, &miran));
+    huldar.unit_flags &= !IN_COMBAT;
+    miran.unit_flags |= IN_COMBAT;
+    assert!(ambush_in_progress(&huldar, &miran));
 }

@@ -1377,6 +1377,106 @@ path = "module/src/encounter/dungeons/naxxramas/patchwerk.rs"
 function = "patchwerk_strikes_every_1200_ms_and_summons_after_three_misses"
 rung = "unit"
 
+[[tests]]
+path = "importer/src/u2_b_tests.rs"
+function = "stormwind_patrol_speech_survives_the_formation_and_equipment_steps"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_b_tests.rs"
+function = "justin_dismisses_both_followers_before_their_delayed_walks"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_b.rs"
+function = "stormwind_patrol_slots_preserve_each_offset_without_linking_combat"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_b_tests.rs"
+function = "wildhammer_message_keeps_falstads_speech_and_flags_the_caster"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_b_tests.rs"
+function = "each_pit_boss_sends_the_drinking_spell_to_its_own_crew"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_b_tests.rs"
+function = "oox_ambushers_attack_their_own_map_event_source"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_b_tests.rs"
+function = "balos_surrenders_at_twenty_percent_before_speaking"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_b_tests.rs"
+function = "serpentis_encounter_tracks_aggro_evade_and_death_in_wailing_caverns"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_b_tests.rs"
+function = "thorsen_reopens_quest_giving_after_the_agents_die"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_b_tests.rs"
+function = "valve_summons_keep_the_quest_guard_and_address_the_user"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_b_creatures.rs"
+function = "razormane_hunters_do_not_follow_or_assist_themselves"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_b_tests.rs"
+function = "caldwells_point_arrival_orders_hallan_to_fire_at_reethe"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_b_tests.rs"
+function = "gerard_sends_theresa_on_her_route_and_answers_when_she_kneels"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/stitches/blomberg.rs"
+function = "dodds_stops_offering_quests_and_loses_npc_immunity_only_on_duty"
+rung = "unit"
+
+[[tests]]
+path = "module/src/areatrigger/named.rs"
+function = "huldar_in_combat_blocks_a_second_ambush_even_if_miran_is_idle"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_b_creatures.rs"
+function = "scoped_routes_keep_only_their_own_ambush_templates"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_b_tests.rs"
+function = "michael_garrett_calls_two_felbats_to_attack_his_opponent"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_b_tests.rs"
+function = "norman_clucks_and_grants_credit_on_the_quest_emote"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/eventai/relay.rs"
+function = "stormwind_patrol_commands_preserve_the_leader_and_fixed_offset"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/eventai/loader.rs"
+function = "restoring_a_temporary_faction_is_distinct_from_assigning_zero"
+rung = "unit"
+
 [[known_gaps]]
 description = "Lunar Festival displays cast at insertion, so observers may see coalesced movement."
 path = "module/src/creatures/festival.rs"
@@ -1555,58 +1655,16 @@ symbol = "into_template"
 evidence = "module/src/operator_content/creatures.rs into_template copies the columns from the stored row; crates/lyracore-package-delta/src/claim_columns.rs lists them for game_creature_template and game_creature_spawn."
 
 [[known_gaps]]
-description = "Creature 738 Private Thorsen: missing speech; Refused translation: `eventai.command:22:parameters`. Bucket 1: EventAI rule LyraCore refuses; creature_movement_scripts the importer refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses, creature_movement_scripts the importer refuses: creature_ai_scripts 73802 command 0, rule 73802, refused eventai.command:22:parameters; creature_movement_scripts 224323 command 0, refused command:61:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 771 Commander Felstrom: missing despawn or emote; vmangos C++ AI `commander_felstrom`. Bucket 2: C++ script_name. Alliance starter profile."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/duskwood/duskwood.cpp:758 `commander_felstrom` (GetAI_commanderFelstrom). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 888 Watcher Dodds: missing presentation or state; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/duskwood/duskwood.cpp:204 `NPC_WATCHER_DODDS`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 1284 Archbishop Benedictus: missing flee or help; Refused translation: `eventai.command:16:parameters`. Bucket 1: static flag CALLS_GUARDS. Alliance starter profile."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 1, static flag CALLS_GUARDS: creature_template 1284 static_flags1. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 1368 Justin: missing speech; No vmangos EventAI for the missing behavior categories. Bucket 1: creature_movement_scripts the importer refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, creature_movement_scripts the importer refuses: creature_movement_scripts 7981502 command 0, refused command:78:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 1370 Brandon: missing movement or combat controls; No vmangos EventAI. Bucket 1: creature_movement_scripts the importer refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, creature_movement_scripts the importer refuses: creature_movement_scripts 7981501 command 3, refused command:79:parameters; creature_movement_scripts 7981530 command 3, refused command:79:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 1371 Roman: missing movement or combat controls; No vmangos EventAI. Bucket 1: creature_movement_scripts the importer refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, creature_movement_scripts the importer refuses: creature_movement_scripts 7981501 command 3, refused command:79:parameters; creature_movement_scripts 7981530 command 3, refused command:79:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 1478 Aedis Brom: missing speech; No vmangos EventAI for the missing behavior categories. Bucket 1: creature_movement_scripts the importer refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, creature_movement_scripts the importer refuses: creature_movement_scripts 147803 command 0, refused command:78:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 2057 Huldar: missing presentation or state; No vmangos EventAI. Bucket 2: C++ names the entry. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/loch_modan/loch_modan.cpp:132 `NPC_HULDAR`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 2319 Syndicate Wizard: missing movement or combat controls; Refused translation: `eventai.command:3:movement-options`, `eventai.condition:2319`. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."
@@ -1619,24 +1677,6 @@ description = "Creature 2675 Explosive Sheep: missing casts; vmangos C++ AI `npc
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2383 `npc_explosive_sheep` (GetAI_npc_explosive_sheep). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 3265 Razormane Hunter: missing movement or combat controls; No vmangos EventAI for the missing behavior categories. Bucket 1: creature_groups. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, creature_groups: creature_groups leader 20301 flags 0x3; creature_groups leader 20302 flags 0x3; creature_groups leader 20303 flags 0x3; creature_groups leader 20304 flags 0x3; creature_groups leader 20305 flags 0x3; creature_groups leader 20306 flags 0x3; 3 more. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 3284 Venture Co. Drudger: missing speech; No vmangos EventAI for the missing behavior categories. Bucket 1: generic_scripts the importer refuses. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, generic_scripts the importer refuses: generic_scripts 407201 command 0, refused no-translated-event-starts-script. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 3285 Venture Co. Peon: missing speech; No vmangos EventAI for the missing behavior categories. Bucket 1: generic_scripts the importer refuses. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, generic_scripts the importer refuses: generic_scripts 407201 command 0, refused no-translated-event-starts-script. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 3513 Miss Danna: missing movement or combat controls; Refused translation: `eventai.command:52:parameters`. Bucket 1: EventAI rule LyraCore refuses. Alliance starter profile."
@@ -1656,28 +1696,16 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/the_barrens/wailing_caverns/instance_wailing_caverns.cpp:74 `case 3671`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
-[[known_gaps]]
-description = "Creature 3673 Lord Serpentis: missing phase or HP rules; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Instance population 43, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/the_barrens/wailing_caverns/instance_wailing_caverns.cpp:71 `case 3673`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
 [[tests]]
 path = "module/src/encounter/dungeons/scarlet_monastery.rs"
 function = "the_abbot_joins_mograines_six_assisting_entries"
 rung = "unit"
 
 [[known_gaps]]
-description = "Creature 4429 Goblin Pit Crewman: missing casts; No vmangos EventAI. Bucket 1: generic_scripts the importer refuses. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, generic_scripts the importer refuses: generic_scripts 442901 command 15, refused no-translated-event-starts-script. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 4430 Gnome Pit Crewman: missing casts; No vmangos EventAI. Bucket 1: generic_scripts the importer refuses. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, generic_scripts the importer refuses: generic_scripts 443001 command 15, refused no-translated-event-starts-script. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+description = "Creature 3673 Lord Serpentis: EventAI imports the aggro, evade and death notifications, and the dungeon death hook counts him toward the four Fanglords. His aggro and evade notifications still have no handler to update instance field 3."
+path = "module/src/encounter.rs"
+symbol = "notify"
+evidence = "World Source creature_ai_scripts 367303 and 367302 set field 3 to 1 and 0. At 45925a88a, encounter/conditions.rs field omits WailingCavernsSerpentis, and encounter/dungeons/wailing_caverns.rs died handles completion only."
 
 [[known_gaps]]
 description = "Creature 4490 Grenka Bloodscreech: missing casts; vmangos C++ AI `npc_grenka_bloodscreech`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
@@ -1686,28 +1714,10 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/thousand_needles/thousand_needles.cpp:544 `npc_grenka_bloodscreech` (GetAI_npc_grenka_bloodscreech). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 4551 Michael Garrett: missing casts. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/world/scourge_invasion.h:241 `NPC_MICHAEL_GARRETT`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 4968 Lady Jaina Proudmoore: missing casts, phase or HP rules; vmangos C++ AI `npc_lady_jaina_proudmoore`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/dustwallow_marsh/dustwallow_marsh.cpp:759 `npc_lady_jaina_proudmoore` (GetAI_npc_lady_jaina_proudmoore, GossipHello_npc_lady_jaina_proudmoore, GossipSelect_npc_lady_jaina_proudmoore). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 5045 Private Hallan: missing casts. Bucket 1: EventAI rule LyraCore refuses; generic_scripts the importer refuses. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses, generic_scripts the importer refuses: generic_scripts 12739 command 15, refused no-translated-event-starts-script; generic_scripts 12739 command 15, rule 504601, refused eventai.event:29:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 5089 Balos Jacken: missing movement or combat controls, phase or HP rules, presentation or state, speech; Refused translation: `eventai.command:73:parameters`. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 508901 command 73, rule 508901, refused eventai.command:73:parameters; creature_ai_events 508901, refused eventai.command:73:parameters; creature_ai_scripts 508901 command 22, rule 508901, refused eventai.command:73:parameters; creature_ai_scripts 508901 command 0, rule 508901, refused eventai.command:73:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 5184 Theramore Sentry: missing speech; Refused translation: `eventai.event:29:parameters`. Bucket 1: generic_scripts the importer refuses. Outside current starter and Deadmines checks."
@@ -1716,40 +1726,10 @@ symbol = "plan"
 evidence = "Bucket 1, generic_scripts the importer refuses: generic_scripts 132401 command 0, refused command:73:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 5254 Woodpaw Mystic: missing movement or combat controls; No vmangos EventAI for the missing behavior categories. Bucket 1: generic_scripts the importer refuses. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, generic_scripts the importer refuses: generic_scripts 276703 command 26, refused target:22. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 5393 Quartermaster Lungertz: missing flee or help; No vmangos EventAI. Bucket 1: static flag CALLS_GUARDS. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 1, static flag CALLS_GUARDS: creature_template 5393 static_flags1. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 5617 Wastewander Shadow Mage: missing movement or combat controls; No vmangos EventAI for the missing behavior categories. Bucket 1: generic_scripts the importer refuses. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, generic_scripts the importer refuses: generic_scripts 64803 command 26, refused target:22. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 5635 Falstad Wildhammer: missing speech; No vmangos EventAI. Bucket 1: event_scripts the importer refuses. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, event_scripts the importer refuses: event_scripts 8608 command 0, refused command:86:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 5696 Gerard Abernathy: missing despawn or emote, presentation or state, speech; Refused translation: `eventai.command-condition:5696`. Bucket 1: EventAI rule LyraCore refuses; creature_movement_scripts the importer refuses. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses, creature_movement_scripts the importer refuses: generic_scripts 569602 command 1, rule 569602, refused eventai.command-condition:5696; creature_movement_scripts 569702 command 35, refused command:19:parameters; generic_scripts 569602 command 35, rule 569602, refused eventai.command-condition:5696; creature_movement_scripts 569702 command 0, refused command:19:parameters; generic_scripts 569602 command 0, rule 569602, refused eventai.command-condition:5696; generic_scripts 569603 command 0, rule 569602, refused eventai.command-condition:5696; 1 more. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 5697 Theresa: missing despawn or emote, movement or combat controls, presentation or state; No vmangos EventAI. Bucket 1: EventAI rule LyraCore refuses; generic_scripts the importer refuses. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses, generic_scripts the importer refuses: generic_scripts 569602 command 1, refused command:19:parameters; generic_scripts 569602 command 1, rule 569602, refused eventai.command-condition:5696; generic_scripts 569602 command 60, refused command:19:parameters; generic_scripts 569602 command 60, rule 569602, refused eventai.command-condition:5696; generic_scripts 569602 command 19, refused command:19:parameters; generic_scripts 569602 command 19, rule 569602, refused eventai.command-condition:5696. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 5715 Hukku: missing movement or combat controls; Refused translation: `eventai.encounter-binding:5715:5`. Bucket 2: C++ names the entry. Instance population 109, encounter support unverified."
@@ -1786,12 +1766,6 @@ description = "Creature 6557 Primal Ooze: missing despawn or emote, presentation
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:366 `NPC_PRIMAL_OOZE`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 6741 Innkeeper Norman: missing despawn or emote. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/world/scourge_invasion.h:243 `NPC_INNKEEPER_NORMAN`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Ironaya’s first Arcing Smash is immediately eligible. The reference script leaves its initial delay undefined."

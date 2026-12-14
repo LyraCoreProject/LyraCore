@@ -72,4 +72,5 @@ pub enum CreaturePresentationInstruction {
     SetGossipMenu { menu_id: u32 },
     GameObject(super::relay::EventAiGameObject),
     ModifyUnitFlags(super::RelayFlagChange),
+    RestoreFaction,
 }
