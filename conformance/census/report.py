@@ -145,7 +145,10 @@ def report(run):
         diffs = checkpoints(row["comparison"]["differences"], entry)
         keys = {sig for d in diffs if (sig := signature(d)) and not fractional_gain(name, entry, d)}
         for violation in row.get("properties", []):
-            keys.add(("property", "-", violation["property"]))
+            if violation["property"] == "client_view_consistency" and violation.get("field") == 199:
+                keys.add(("client_view_consistency", 169, "field_199"))
+            else:
+                keys.add(("property", "-", violation["property"]))
         for key in keys:
             clusters[key].add(case_id)
         results.append((case_id, entry, "fail" if keys else "pass", len(keys), len(diffs)))
@@ -157,6 +160,14 @@ def report(run):
         lyra = "module/src/native/quest.rs::" + location
         vm = "src/game/Handlers/QuestHandler.cpp"
         lead = "inspect"
+        if op == 169 and field == "field_199":
+            lyra = "module/src/native/view.rs::quest_slot"
+            vm = "src/game/Objects/Player.cpp:12870"
+            lead = "Fresh projection includes item counts absent from the client quest log"
+        if op == 169 and field.endswith(("field_536", "field_537")):
+            lyra = "module/src/native/quest.rs::choose_reward"
+            vm = "src/game/Objects/Player.cpp:13088"
+            lead = "Core clears the backpack slot before assigning the replacement reward"
         if op == 292:
             lyra = "module/src/reputation.rs::scaled_gain"
             vm = "src/game/Objects/Player.cpp:6351 (CalculateReputationGain)"
