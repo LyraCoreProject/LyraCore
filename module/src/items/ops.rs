@@ -518,7 +518,8 @@ pub(crate) fn apply_item_use(
     apply_item_use_on(ctx, player_guid, slot, None, ItemUseTarget::User)?.into_result()
 }
 
-/// Native use must commit a new binding even when the spell is refused.
+/// Native use must commit a new binding, an ended Aura or a later slot's cast even when the first
+/// spell is refused.
 pub(crate) enum ItemUseOutcome {
     Cast,
     Shapeshifted(u32),
@@ -654,8 +655,8 @@ pub(crate) fn apply_item_use_on(
     }
     match cast_item_spells(ctx, &player, &inst, &tmpl, target) {
         Ok(()) => Ok(ItemUseOutcome::Cast),
-        Err(reason) if binds => Ok(ItemUseOutcome::BoundRefusal(reason)),
-        Err(reason) => Err(reason),
+        Err((reason, committed)) if binds || committed => Ok(ItemUseOutcome::BoundRefusal(reason)),
+        Err((reason, _)) => Err(reason),
     }
 }
 
@@ -665,13 +666,41 @@ fn cast_item_spells(
     inst: &ItemInstance,
     tmpl: &ItemTemplate,
     target: ItemUseTarget,
-) -> Result<(), ItemRefusal> {
-    let player_guid = player.guid;
+) -> Result<(), (ItemRefusal, bool)> {
     let mut spells = on_use_spells(tmpl);
     // CastItemUseSpell skips unknown spell entries without counting them as casts.
     let first = spells
         .find_map(|id| crate::spell::LoadedSpell::load(ctx, id).ok())
-        .ok_or(ItemRefusal::NotRightNow)?;
+        .ok_or((ItemRefusal::NotRightNow, false))?;
+    // Each slot is its own Spell in vmangos: a refused first cast does not stop the later slots.
+    // The flag says the refusal must still commit what the use already did.
+    let mut committed = crate::spell::break_auras_on_item_use(ctx, player.guid, &first.header);
+    let first_cast = cast_first_item_spell(ctx, player, inst, tmpl, target, &first);
+    for id in spells {
+        let Ok(spell) = crate::spell::LoadedSpell::load(ctx, id) else {
+            continue;
+        };
+        committed |= crate::spell::break_auras_on_item_use(ctx, player.guid, &spell.header);
+        let request = target.request(player, inst, &spell);
+        match spell.trigger_item_use(ctx, &request, inst.entry) {
+            Ok(()) => committed = true,
+            Err(reason) => {
+                spacetimedb::log::debug!("item {} trigger {id} refused: {reason}", inst.entry);
+            }
+        }
+    }
+    first_cast.map_err(|reason| (reason, committed))
+}
+
+fn cast_first_item_spell(
+    ctx: &ReducerContext,
+    player: &crate::WorldEntity,
+    inst: &ItemInstance,
+    tmpl: &ItemTemplate,
+    target: ItemUseTarget,
+    first: &crate::spell::LoadedSpell,
+) -> Result<(), ItemRefusal> {
+    let player_guid = player.guid;
     let spell_id = first.header.spell_id;
     // Energize restores rage or energy on non-mana classes, allowing out-of-combat preloading.
     let restores_power = first.effects.iter().any(|effect| {
@@ -706,12 +735,12 @@ fn cast_item_spells(
             format!("item {} cannot target itself", inst.guid),
         ));
     }
-    let mut request = target.request(player, inst, &first);
+    let mut request = target.request(player, inst, first);
     request.cooldown_category = Some(category);
     crate::spell::begin_loaded_cast(
         ctx,
         &request,
-        &first,
+        first,
         crate::spell::CreatureSpellCasterAdmission::Living,
     )
     .map_err(|detail| {
@@ -735,18 +764,6 @@ fn cast_item_spells(
         };
         refuse(refusal, detail)
     })?;
-
-    // Player::CastItemUseSpell triggers later slots. Only the direct cast spends
-    // the item (Spell::TakeCastItem), even if it consumed the last copy.
-    for id in spells {
-        let Ok(spell) = crate::spell::LoadedSpell::load(ctx, id) else {
-            continue;
-        };
-        let request = target.request(player, inst, &spell);
-        if let Err(reason) = spell.trigger_item_use(ctx, &request, inst.entry) {
-            spacetimedb::log::debug!("item {} trigger {id} refused: {reason}", inst.entry);
-        }
-    }
     Ok(())
 }
 
