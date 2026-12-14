@@ -565,6 +565,7 @@ pub mod localized_text {
     pub const GREETING_OBJECT: u32 = 24;
     pub const PROPERTY_SUFFIX: u32 = 26;
     pub const SYSTEM_DEFAULT: u32 = 27;
+    pub const SPELL_NAME: u32 = 28;
     pub const GOSSIP: u32 = 25;
 
     // ObjectMgr::LoadGossipMenuItemsLocales uses MAKE_PAIR32(menu_id, id).
