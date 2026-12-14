@@ -70,6 +70,15 @@ pub(crate) fn talent_points(ctx: &ReducerContext, guid: u64, level: u32) {
     super::send_raw_to_character(ctx, guid, opcode, body);
 }
 
+pub(crate) fn talent_reset(ctx: &ReducerContext, entity: &crate::WorldEntity, old_money: u32) {
+    if super::has_world_session(ctx, entity.guid) {
+        let points = unspent_talent_points(ctx, entity.guid, entity.level);
+        let (opcode, body) = codec::build_talent_reset_values(entity.guid, points, entity.money);
+        super::send_raw_to_character(ctx, entity.guid, opcode, body);
+        super::quest::money_changed(ctx, entity.guid, old_money, entity.money);
+    }
+}
+
 pub(super) fn unspent_talent_points(ctx: &ReducerContext, guid: u64, level: u32) -> u32 {
     let spent = ctx
         .db

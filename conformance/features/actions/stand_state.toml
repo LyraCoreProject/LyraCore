@@ -25,12 +25,6 @@ symbol = "aura_apply"
 evidence = "At b3de96a6a, world.rs:1135 reads the flag and the stand_state test sets it through SQL. vmangos d9173eca SpellAuras.cpp:6808–6809,6900–6901 sets it on application and clears it when the last such Aura ends."
 
 [[known_gaps]]
-description = "Applying a seated Aura to a standing Character leaves the Character standing. A repeated stand request then leaves the Aura active."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "aura_apply"
-evidence = "vmangos d9173eca SpellAuras.cpp:6805–6806 seats the target for AURA_INTERRUPT_STANDING_CANCELS. At b3de96a6a, aura_apply leaves posture unchanged and world.rs set_stand_state returns early for the same posture."
-
-[[known_gaps]]
 description = "Cancelling logout can stand a seated Character without removing Auras that end on standing."
 path = "module/src/native/logout.rs"
 symbol = "show_logging_out"

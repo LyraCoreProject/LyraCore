@@ -152,6 +152,30 @@ fn weapon_skillup_chance_bp(current: u32, level: u32, intellect: u32) -> u32 {
     (percent.clamp(0.0, 100.0) * 100.0).round() as u32
 }
 
+pub(crate) fn gain_crafting_skill(
+    ctx: &ReducerContext,
+    guid: u64,
+    line: u32,
+    yellow: u32,
+    gray: u32,
+) {
+    roll_skill_point(ctx, guid, line, |current| {
+        crafting_chance_bp(current, yellow, gray)
+    });
+}
+
+fn crafting_chance_bp(current: u32, yellow: u32, gray: u32) -> u32 {
+    if current >= gray {
+        0
+    } else if current >= yellow.midpoint(gray) {
+        2_500
+    } else if current >= yellow {
+        7_500
+    } else {
+        10_000
+    }
+}
+
 pub(crate) fn skillup_chance_bp(current: u32, orange: u32, gray: u32) -> u32 {
     if gray <= orange {
         return 10_000;
@@ -1425,6 +1449,15 @@ mod tests {
             "profession cap 75 must exceed the level-1 combat cap (5)"
         );
         assert_eq!(next_skill(5, cap), Some(6));
+    }
+
+    #[test]
+    fn crafting_uses_inclusive_difficulty_bands() {
+        for (skill, chance) in [(59, 10_000), (60, 7_500), (69, 7_500), (70, 2_500), (81, 0)] {
+            assert_eq!(crafting_chance_bp(skill, 60, 81), chance);
+        }
+        assert_eq!(crafting_chance_bp(60, 60, 60), 0);
+        assert_eq!(crafting_chance_bp(50, 60, 30), 0);
     }
 
     #[test]

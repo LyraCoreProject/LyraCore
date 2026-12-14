@@ -646,9 +646,7 @@ pub(super) fn request(
             .map_err(|refusal| wire::refused(refusal.as_tag().into(), reply))
     };
     match message {
-        C::CMSG_PETITION_QUERY(request) => {
-            Ok(wire::view(ctx, request.petition.guid()).map(|view| wire::query(&view)))
-        }
+        C::CMSG_PETITION_QUERY(request) => Ok(wire::query_response(ctx, &request)),
         C::CMSG_PETITION_SHOW_SIGNATURES(request) => {
             Ok(if guild::member(ctx, actor.guid).is_none() {
                 wire::view(ctx, request.item.guid()).map(|view| wire::signatures(&view))

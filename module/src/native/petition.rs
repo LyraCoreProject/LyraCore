@@ -159,8 +159,8 @@ pub(super) fn receive(
             let Some(_) = local(ctx, guid)? else {
                 return forward(C::CMSG_PETITION_QUERY(request));
             };
-            if let Some(petition) = view(ctx, request.petition.guid()) {
-                super::send(ctx, id, query(&petition), false)?;
+            if let Some(packet) = query_response(ctx, &request) {
+                super::send(ctx, id, packet, false)?;
             }
         }
         C::CMSG_PETITION_SHOW_SIGNATURES(request) => {
@@ -428,9 +428,30 @@ pub(super) fn view(ctx: &ReducerContext, charter: u64) -> Option<codec::Petition
         .game_guild_petition()
         .charter_item_guid()
         .find(charter)?;
-    Some(codec::PetitionView {
+    Some(petition_view(ctx, petition))
+}
+
+pub(super) fn query_response(
+    ctx: &ReducerContext,
+    request: &lyracore_protocol::messages::vanilla::CMSG_PETITION_QUERY,
+) -> Option<ServerOpcodeMessage> {
+    resolve_query(request, |id| {
+        let petition = ctx.db.game_guild_petition().petition_id().find(id)?;
+        Some(query(&petition_view(ctx, petition)))
+    })
+}
+
+fn resolve_query<T>(
+    request: &lyracore_protocol::messages::vanilla::CMSG_PETITION_QUERY,
+    by_id: impl FnOnce(u32) -> Option<T>,
+) -> Option<T> {
+    by_id(request.guild_id)
+}
+
+fn petition_view(ctx: &ReducerContext, petition: GuildPetition) -> codec::PetitionView {
+    codec::PetitionView {
         petition_id: petition.petition_id,
-        charter_item_guid: charter,
+        charter_item_guid: petition.charter_item_guid,
         owner_guid: petition.owner_guid,
         name: petition.name,
         signers: ctx
@@ -440,7 +461,7 @@ pub(super) fn view(ctx: &ReducerContext, charter: u64) -> Option<codec::Petition
             .filter(petition.petition_id)
             .map(|signature| signature.signer_guid)
             .collect(),
-    })
+    }
 }
 
 pub(crate) fn event(ctx: &ReducerContext, event: &GuildEvent) {
@@ -534,5 +555,23 @@ pub(super) fn replay(ctx: &ReducerContext, guid: u64, connection: ConnectionId) 
         } else {
             crate::ItemInstance::delete(ctx, item.guid);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_petition_query_resolves_the_id_even_without_a_charter_guid() {
+        let mut request = lyracore_protocol::messages::vanilla::CMSG_PETITION_QUERY {
+            guild_id: 37,
+            petition: Guid::new(0),
+        };
+        let lookup = |id| (id == 37).then_some("Night Watch");
+        assert_eq!(resolve_query(&request, lookup), Some("Night Watch"));
+        request.guild_id = 0;
+        request.petition = Guid::new(37);
+        assert_eq!(resolve_query(&request, lookup), None);
     }
 }

@@ -575,6 +575,13 @@ pub(super) fn skill_field(slot: u8) -> Option<u16> {
     (slot < idx::SKILL_SLOTS).then_some(idx::PLAYER_SKILL_INFO_1_1 + slot * 3)
 }
 
+pub fn build_talent_reset_values(guid: u64, points: u32, money: u32) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields.set_u32(idx::PLAYER_CHARACTER_POINTS1, points);
+        fields.set_u32(idx::PLAYER_FIELD_COINAGE, money);
+    })
+}
+
 pub fn build_talent_points_values(guid: u64, points: u32) -> (u16, Vec<u8>) {
     values(guid, |fields| {
         fields.set_u32(idx::PLAYER_CHARACTER_POINTS1, points);

@@ -124,8 +124,8 @@ fn recipe_skill(ctx: &ReducerContext, spell_id: u32) -> Option<(u32, u32, u32)> 
 }
 
 pub(crate) fn gain_recipe_skill(ctx: &ReducerContext, caster_guid: u64, spell_id: u32) {
-    if let Some((line, green, gray)) = recipe_skill(ctx, spell_id) {
-        crate::skill::gain_profession_skill(ctx, caster_guid, line, green, gray);
+    if let Some((line, yellow, gray)) = recipe_skill(ctx, spell_id) {
+        crate::skill::gain_crafting_skill(ctx, caster_guid, line, yellow, gray);
     }
 }
 
@@ -1842,6 +1842,9 @@ fn place_aura_with_dr(
         .insert_from_item(ctx, source_item)
         .id
     };
+    if hdr.aura_interrupt & crate::spell::control::BREAK_ON_STANDING != 0 {
+        crate::world::sit_for_aura(ctx, target_guid);
+    }
     if let Some(hit) = dr {
         hit.placed(ctx, aura_id);
     } else if refreshing {
