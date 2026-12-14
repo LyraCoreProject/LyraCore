@@ -8,6 +8,7 @@ dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["world_entry"]
 deliberate_deviations = []
+known_gaps = []
 prerequisites = []
 tests = [
     { path = "module/tests/rest_world_port.rs", function = "first_login_credits_time_since_creation", rung = "durable_module" },
@@ -21,7 +22,8 @@ tests = [
     { path = "module/src/native/logout.rs", function = "a_gm_freeze_denies_logout_after_combat_and_falling_checks", rung = "unit" },
     { path = "module/src/native/world.rs", function = "login_clamps_only_player_guids", rung = "unit" },
     { path = "module/src/native/world.rs", function = "motd_skips_empty_segments_and_keeps_spaces", rung = "unit" },
-    { path = "module/src/native/world.rs", function = "real_duration_counts_whole_seconds_and_stops_at_zero", rung = "unit" },
+    { path = "module/src/items/lifetime.rs", function = "real_duration_counts_whole_seconds_and_stops_at_zero", rung = "unit" },
+    { path = "module/src/items/lifetime.rs", function = "login_replays_the_saved_play_time_then_counts_down_whole_seconds", rung = "unit" },
     { path = "module/src/native/world.rs", function = "rest_and_bind_precede_tutorials_and_clock_follows_factions", rung = "unit" },
 ]
 
@@ -32,9 +34,3 @@ symbol = "WorldSession::HandlePlayerLoginOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Login replays real-time item durations, but items that tick only during play lack saved remaining time for SMSG_ITEM_TIME_UPDATE."
-path = "module/src/native/world.rs"
-symbol = "replay_item_details"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:11602-11616,11916-11920,19189-19190 and Objects/Item.cpp:1096-1106. Module item instances record creation time only and replay_item_details uses ITEM_FLAG_REAL_DURATION."

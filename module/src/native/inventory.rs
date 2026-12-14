@@ -249,6 +249,9 @@ pub(crate) fn item_restored(ctx: &ReducerContext, item: &ItemInstance, new_slot:
     create_item(&view, &mut packets);
     if new_slot {
         slot(ctx, item, &view, &mut packets);
+        if let Some(message) = super::world::item_time_update(ctx, item.guid) {
+            packets.push(packet(message));
+        }
     }
     if item.slot <= 18 {
         armor_and_resistances(ctx, item.owner_guid, &mut packets);
@@ -307,6 +310,9 @@ pub(crate) fn item_changed(
             let view = super::view::item(ctx, row);
             create_item(&view, &mut packets);
             slot(ctx, row, &view, &mut packets);
+            if let Some(message) = super::world::item_time_update(ctx, row.guid) {
+                packets.push(packet(message));
+            }
             if let Some(push) = push {
                 gain(ctx, row, row.stack_count, false, push, &mut packets);
             }

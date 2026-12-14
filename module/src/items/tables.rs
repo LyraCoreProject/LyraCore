@@ -288,7 +288,7 @@ impl ItemInstance {
 
     /// Inserts a stack split off the character's own, without the item push or quest toast.
     pub(crate) fn insert_split(ctx: &ReducerContext, row: Self) -> Self {
-        Self::insert_stack(ctx, row, None)
+        Self::insert_stack(ctx, row, None, None)
     }
 
     pub(super) fn insert_as(ctx: &ReducerContext, row: Self, source: Option<ItemPush>) -> Self {
@@ -313,15 +313,25 @@ impl ItemInstance {
                 },
             );
         }
-        let row = Self::insert_stack(ctx, row, source);
+        let row = Self::insert_stack(ctx, row, source, None);
         delivery_changed(ctx, &row, DeliveryChange::Added(row.stack_count));
         row
     }
 
-    fn insert_stack(ctx: &ReducerContext, row: Self, source: Option<ItemPush>) -> Self {
+    pub(super) fn split_from(ctx: &ReducerContext, row: Self, original: u64) {
+        Self::insert_stack(ctx, row, None, Some(original));
+    }
+
+    fn insert_stack(
+        ctx: &ReducerContext,
+        row: Self,
+        source: Option<ItemPush>,
+        original: Option<u64>,
+    ) -> Self {
         let row = ctx.db.game_item_instance().insert(row);
         super::equipped::forget(row.owner_guid);
         crate::native::query::discovery::mark(ctx, row.entry);
+        super::lifetime::inserted(ctx, &row, original.unwrap_or(row.guid));
         crate::native::inventory::item_changed(ctx, None, Some(&row), source);
         written(ctx, None, Some(&row));
         row
@@ -388,6 +398,9 @@ impl ItemInstance {
         let previous = items.guid().find(self.guid);
         let row = items.guid().update(self);
         forget_owners(previous.as_ref(), &row);
+        if let Some(old) = &previous {
+            super::lifetime::changed(ctx, old, &row);
+        }
         crate::native::inventory::item_changed(ctx, previous.as_ref(), Some(&row), source);
         written(ctx, previous.as_ref(), Some(&row));
         (row, previous)
@@ -422,6 +435,7 @@ impl ItemInstance {
         let row = ctx.db.game_item_instance().insert(self);
         super::equipped::forget(row.owner_guid);
         crate::native::query::discovery::mark(ctx, row.entry);
+        super::lifetime::inserted(ctx, &row, row.guid);
         crate::native::inventory::item_restored(ctx, &row, true, row.stack_count);
         delivery_changed(ctx, &row, DeliveryChange::Added(row.stack_count));
         written(ctx, None, Some(&row));
@@ -464,6 +478,7 @@ impl ItemInstance {
         if let Some(row) = &previous {
             super::equipped::forget(row.owner_guid);
         }
+        super::lifetime::forget(ctx, guid);
         super::forget_temporary_enchantment(ctx, guid);
         super::spell_charges::forget_item(ctx, guid);
         super::dynflags::forget_item(ctx, guid);

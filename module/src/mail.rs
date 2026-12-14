@@ -408,7 +408,7 @@ pub(crate) fn insert_letter(ctx: &ReducerContext, letter: Letter) -> u64 {
     insert_letter_with_guid(ctx, 0, letter).expect("a generated attachment has no GUID conflict")
 }
 
-fn insert_letter_with_guid(
+pub(crate) fn insert_letter_with_guid(
     ctx: &ReducerContext,
     item_guid: u64,
     letter: Letter,

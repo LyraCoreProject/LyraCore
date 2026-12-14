@@ -834,6 +834,43 @@ fn first_login(entry: WorldEntry, played_total_secs: u32) -> bool {
     entry == WorldEntry::Login && played_total_secs == 0
 }
 
+fn world_entry_entity(
+    ctx: &ReducerContext,
+    character: &Character,
+    entry: WorldEntry,
+) -> WorldEntity {
+    // Resolve the landing zone first. A transport or a reaped instance may have moved us.
+    if !character.pending_ghost {
+        let zone = crate::terrain::zone_id_at(ctx, character.map_id, character.x, character.y)
+            .unwrap_or(character.zone_id);
+        crate::items::destroy_zone_limited_items(
+            ctx,
+            character.guid,
+            character.map_id,
+            zone,
+            entry == WorldEntry::Login,
+        );
+    }
+    let mut entity = build_player_entity(ctx, character);
+    if crate::transport::passenger_on_map(ctx, &entity).is_some() {
+        entity.movement_flags |= lyracore_shared::movement_flags::ON_TRANSPORT;
+    }
+    if entry == WorldEntry::Login {
+        crate::taxi::prepare_world_entry(ctx, &mut entity);
+    }
+    if character.pending_ghost {
+        let (dead, health, player_flags, unit_bytes_1) =
+            crate::ghost::ghost_restored_fields(entity.player_flags, entity.unit_bytes_1);
+        entity.dead = dead;
+        entity.health = health;
+        entity.player_flags = player_flags;
+        entity.unit_bytes_1 = unit_bytes_1;
+    }
+    crate::away::at_world_entry(ctx, &mut entity, entry);
+    crate::pvp::enter_world(ctx, character, &mut entity, entry == WorldEntry::WorldPort);
+    entity
+}
+
 /// Returns whether this login qualifies for the opening cinematic.
 pub(crate) fn apply_player_login(
     ctx: &ReducerContext,
@@ -873,14 +910,11 @@ pub(crate) fn apply_player_login(
         character = chars.guid().find(character_guid).unwrap_or(character);
     }
 
-    if entry == WorldEntry::Login
-        && replaced.is_none()
-        && crate::items::expire_conjured_items(ctx, character_guid, character.last_logout_micros)
-    {
-        // Expiring worn equipment can change the saved Character before we build the entity.
-        character = crate::helpers::character_by_guid(ctx, character_guid).unwrap_or(character);
-    }
+    let mut removed =
+        entry == WorldEntry::Login && crate::items::remove_unknown_items(ctx, character_guid);
     if entry == WorldEntry::Login && replaced.is_none() {
+        removed |=
+            crate::items::expire_conjured_items(ctx, character_guid, character.last_logout_micros);
         crate::spell::tables::resume_saved_auras(ctx, character_guid);
         crate::items::resume_temporary_enchantments_after_offline(
             ctx,
@@ -888,21 +922,11 @@ pub(crate) fn apply_player_login(
             character.last_logout_micros,
         );
     }
-    if entry == WorldEntry::Login
-        && character.health > 0
-        && !character.pending_ghost
-        && crate::items::destroy_zone_limited_items(
-            ctx,
-            character_guid,
-            character.map_id,
-            character.zone_id,
-            true,
-        )
-    {
+    removed |= crate::items::lifetime::resume(ctx, character_guid);
+    if removed {
         character = crate::helpers::character_by_guid(ctx, character_guid).unwrap_or(character);
     }
     if entry == WorldEntry::Login {
-        crate::quest::recount_deliveries_at_login(ctx, character_guid);
         crate::battleground::restore_at_login(ctx, &mut character);
     }
     let refused = restore_reaped_instance(ctx, &mut character, entry)?;
@@ -923,25 +947,7 @@ pub(crate) fn apply_player_login(
             crate::time::now(ctx).to_micros_since_unix_epoch(),
         );
     }
-    let mut entity = build_player_entity(ctx, &character);
-    if crate::transport::passenger_on_map(ctx, &entity).is_some() {
-        entity.movement_flags |= lyracore_shared::movement_flags::ON_TRANSPORT;
-    }
-    if entry == WorldEntry::Login {
-        crate::taxi::prepare_world_entry(ctx, &mut entity);
-    }
-    if character.pending_ghost {
-        let (dead, health, player_flags, unit_bytes_1) =
-            crate::ghost::ghost_restored_fields(entity.player_flags, entity.unit_bytes_1);
-        entity.dead = dead;
-        entity.health = health;
-        entity.player_flags = player_flags;
-        entity.unit_bytes_1 = unit_bytes_1;
-    } else {
-        crate::ghost::restore_body(ctx, &mut entity);
-    }
-    crate::away::at_world_entry(ctx, &mut entity, entry);
-    crate::pvp::enter_world(ctx, &character, &mut entity, entry == WorldEntry::WorldPort);
+    let entity = world_entry_entity(ctx, &character, entry);
     let (entered_map, entered_run) = (entity.map_id, entity.instance_id);
     if entered_run != 0 {
         crate::instance::load_raid(ctx, entered_map, entered_run)?;
@@ -984,6 +990,11 @@ pub(crate) fn apply_player_login(
         character.class,
         skill_start,
     );
+
+    if entry == WorldEntry::Login {
+        crate::items::check_saved_slots(ctx, character_guid)?;
+        crate::quest::recount_deliveries_at_login(ctx, character_guid);
+    }
 
     crate::native::aura::relay_scope(ctx, || {
         crate::talent::apply_learned_talents(ctx, character.guid, character.level as u32);
@@ -1380,6 +1391,7 @@ fn finish_logout(
     keep_corpse: bool,
     departure: CharacterDeparture,
 ) {
+    crate::items::lifetime::pause_owner(ctx, guid);
     crate::gm::end_mode(ctx, guid);
     crate::world::end_spells_before_leaving(ctx, guid);
     crate::combat::disengage(ctx, guid);

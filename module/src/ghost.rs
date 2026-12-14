@@ -229,6 +229,11 @@ pub(crate) fn finish_resurrection(ctx: &ReducerContext, guid: u64) {
         // vmangos `Player::ResurrectPlayer` runs `UpdateZone`, which a ghost's movement skips here.
         let at = crate::world::position(ctx, &character);
         let area = crate::terrain::area_at(ctx, character.map_id, at.x, at.y);
+        crate::world::apply_zone_transition(
+            ctx,
+            &mut character,
+            area.as_ref().map(crate::terrain::zone_of),
+        );
         crate::pvp::update_area(ctx, &mut character, area.as_ref());
         character.update(ctx);
     }

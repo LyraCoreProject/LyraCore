@@ -146,9 +146,32 @@ impl WorldEntity {
             if show {
                 crate::native::visibility::entity_changed(ctx, &old, &entity);
             }
+            // Removing equipment can rewrite vitals. Commit the move first and return the
+            // refreshed body so callers cannot overwrite the effects of losing a worn item.
+            if entity.is_player()
+                && check_location_limits(&old, &entity)
+                && crate::items::destroy_zone_limited_items(
+                    ctx,
+                    entity.guid,
+                    entity.map_id,
+                    entity.zone_id,
+                    false,
+                )
+            {
+                return ctx
+                    .db
+                    .game_world_entity()
+                    .guid()
+                    .find(entity.guid)
+                    .unwrap_or(entity);
+            }
         }
         entity
     }
+}
+
+fn check_location_limits(old: &WorldEntity, new: &WorldEntity) -> bool {
+    !new.dead && (old.dead || old.zone_id != new.zone_id || old.map_id != new.map_id)
 }
 
 const BACKFILL_BATCH_SIZE: usize = 512;
@@ -175,6 +198,24 @@ pub(crate) fn backfill_simulation(ctx: &ReducerContext) -> bool {
 mod tests {
     use super::*;
     use lyracore_shared::packing::power_type;
+
+    #[test]
+    fn location_limits_apply_on_live_moves_and_revival_even_in_the_same_zone() {
+        let mut old = entity();
+        let mut new = entity();
+        new.zone_id += 1;
+        assert!(check_location_limits(&old, &new));
+        new.dead = true;
+        assert!(!check_location_limits(&old, &new));
+        old.dead = true;
+        old.zone_id = new.zone_id;
+        new.dead = false;
+        assert!(check_location_limits(&old, &new));
+        old.dead = false;
+        assert!(!check_location_limits(&old, &new));
+        new.map_id += 1;
+        assert!(check_location_limits(&old, &new));
+    }
 
     fn entity() -> WorldEntity {
         let mut entity = crate::helpers::tests::entity(7, 0, 0, 0, 0);
