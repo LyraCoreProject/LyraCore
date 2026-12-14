@@ -1714,7 +1714,6 @@ impl DynamicObject {
         crate::aoi::dynamic_object_changed(ctx, &object, true);
     }
 
-    #[cfg(feature = "debug_reducers")]
     pub(crate) fn repair_cell(mut self, ctx: &ReducerContext) {
         self.cell = self.position_cell();
         let object = ctx.db.game_dynamic_object().guid().update(self);

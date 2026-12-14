@@ -253,6 +253,17 @@ pub struct GameAreaTrigger {
     pub script_name: String,
 }
 
+#[table(accessor = game_cinematic_waypoint, index(accessor = by_sequence, btree(columns = [sequence])))]
+pub struct CinematicWaypoint {
+    #[primary_key]
+    pub key: u64,
+    pub sequence: u32,
+    pub timer: u32,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+}
+
 #[table(accessor = game_tavern_area_trigger, public)]
 pub struct GameTavernAreaTrigger {
     #[primary_key]

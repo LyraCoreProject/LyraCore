@@ -443,7 +443,10 @@ impl AoiViewer {
     fn switch_view(&mut self, focus: u64, active: bool, body: i64, remote: i64) {
         self.focus = focus;
         self.remote = active && focus != 0;
-        self.cell = if self.remote { remote } else { body };
+        *self = Self {
+            cell: if self.remote { remote } else { body },
+            ..self.clone()
+        };
     }
 }
 
@@ -470,6 +473,27 @@ pub(crate) fn set_camera(ctx: &ReducerContext, guid: u64, focus: u64) -> bool {
         .guid()
         .find(guid)
         .is_some_and(|viewer| switch(ctx, viewer, focus, true))
+}
+
+pub(crate) fn cinematic_view(ctx: &ReducerContext, guid: u64, remote_cell: Option<i64>) {
+    let Some(viewer) = ctx.db.game_aoi_viewer().guid().find(guid) else {
+        return;
+    };
+    let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
+        return;
+    };
+    let next = AoiViewer {
+        remote: remote_cell.is_some(),
+        cell: remote_cell.unwrap_or(unit.cell),
+        ..AoiViewer::of(&unit)
+    };
+    if viewer != next {
+        if viewer.focus != 0 {
+            crate::native::charm::far_sight(ctx, guid, 0);
+        }
+        ctx.db.game_aoi_viewer().guid().update(next.clone());
+        refresh_viewer(ctx, &next);
+    }
 }
 
 pub(crate) fn use_camera(ctx: &ReducerContext, guid: u64, active: bool) {
@@ -559,13 +583,9 @@ fn update_focus(ctx: &ReducerContext, body: &WorldEntity) -> Option<i64> {
     }
     (object.x, object.y) = ahead(body);
     object.z = body.z;
-    let changed = object.cell != object.position_cell();
-    object.cell = object.position_cell();
-    let object = ctx.db.game_dynamic_object().guid().update(object);
-    if changed {
-        dynamic_object_changed(ctx, &object, false);
-    }
-    Some(object.cell)
+    let cell = object.position_cell();
+    object.repair_cell(ctx);
+    Some(cell)
 }
 
 fn follow_cameras(ctx: &ReducerContext, target: u64, subject: Option<&WorldEntity>) {
@@ -578,7 +598,7 @@ fn follow_cameras(ctx: &ReducerContext, target: u64, subject: Option<&WorldEntit
             continue;
         };
         if viewer.remote && viewer.cell != unit.cell {
-            viewer.cell = unit.cell;
+            viewer.switch_view(target, true, unit.cell, unit.cell);
             viewers.guid().update(viewer.clone());
             refresh_viewer(ctx, &viewer);
         }
@@ -594,7 +614,16 @@ pub(crate) fn entity_changed(
     if let Some(previous) = viewers.guid().find(entity.guid) {
         if entity.is_player() {
             let mut viewer = AoiViewer::of(ctx, entity);
-            if previous.focus != 0 {
+            if previous.remote
+                && previous.focus == 0
+                && (previous.map_id, previous.instance_id) == (entity.map_id, entity.instance_id)
+            {
+                viewer = AoiViewer {
+                    cell: previous.cell,
+                    remote: true,
+                    ..viewer
+                };
+            } else if previous.focus != 0 {
                 let target = if previous.focus == focus_guid(entity.guid) {
                     update_focus(ctx, entity)
                 } else {

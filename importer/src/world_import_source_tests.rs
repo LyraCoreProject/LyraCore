@@ -315,6 +315,8 @@ fn globals_source() -> WorldSource {
              INSERT INTO locales_areatrigger VALUES (45,NULL,'Clé requise','',NULL,NULL,NULL,NULL,'Ключ');
              CREATE TABLE areatrigger_teleport (id INTEGER, patch INTEGER, name TEXT, message TEXT, required_level INTEGER, required_condition INTEGER, target_map INTEGER, target_position_x REAL, target_position_y REAL, target_position_z REAL, target_orientation REAL, PRIMARY KEY (id, patch));
              INSERT INTO areatrigger_teleport VALUES (45,0,' Scarlet Monastery ','Bring a key.',20,42,1,3.5,-4.25,5.75,1.5);
+             CREATE TABLE cinematic_waypoints (cinematic INTEGER, timer INTEGER, position_x REAL, position_y REAL, position_z REAL, PRIMARY KEY (cinematic,timer));
+             INSERT INTO cinematic_waypoints VALUES (81,0,10.0,20.0,30.0);
              CREATE TABLE areatrigger_tavern (id INTEGER, patch_min INTEGER, PRIMARY KEY (id, patch_min));
              INSERT INTO areatrigger_tavern VALUES (71,0);
              CREATE TABLE faction (id INTEGER, build INTEGER, team INTEGER, PRIMARY KEY (id, build));
