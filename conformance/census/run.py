@@ -158,13 +158,15 @@ def record(count, lanes, size, family):
             list(pool.map(worker, batches))
 
 
-def replay(nightly):
+def replay():
     with lock("replay"):
-        if nightly:
-            subprocess.run(["git", "fetch", "origin", "implementation/unified-gameplay"], cwd=CORE, check=True)
-            subprocess.run(["git", "restore", "conformance/run", "module/tests/conformance/tier1.rs"], cwd=CORE, check=True)
-            subprocess.run(["git", "switch", "--detach", "origin/implementation/unified-gameplay"], cwd=CORE, check=True)
-        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=CORE, text=True).strip()
+        branch = "implementation/unified-gameplay"
+        ref = f"refs/remotes/origin/{branch}"
+        subprocess.run(["git", "fetch", "origin", f"+refs/heads/{branch}:{ref}"], cwd=CORE, check=True)
+        revision = subprocess.check_output(["git", "rev-parse", ref], cwd=CORE, text=True).strip()
+        subprocess.run(["git", "restore", "conformance/run", "module/tests/conformance/tier1.rs"], cwd=CORE, check=True)
+        subprocess.run(["git", "switch", "--detach", revision], cwd=CORE, check=True)
+        print("Pinned Core", revision, flush=True)
         recipe = hashlib.sha256(b"".join((HERE / f).read_bytes() for f in ("seed.py", "replay.py", "build.sh"))).hexdigest()[:10]
         run = D / "runs" / (datetime.now(timezone.utc).strftime("%Y%m%d") + "-" + revision[:12] + "-" + recipe)
         run.mkdir(exist_ok=True, parents=True)
@@ -206,4 +208,4 @@ if __name__ == "__main__":
     if args.action == "record":
         record(args.count, args.lanes, args.pack, args.family)
     else:
-        replay(args.action == "nightly")
+        replay()

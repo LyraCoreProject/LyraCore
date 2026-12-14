@@ -115,6 +115,25 @@ def signature(d):
     return d["rule"], d["opcode"] or "-", ".".join(path) or "-"
 
 
+def baseline_comparison(completed, traces):
+    base = HERE / "baseline/44b43e962"
+    with (base / "traces.tsv").open() as source:
+        hashes = {r["id"]: r["trace_sha256"] for r in csv.DictReader(source, delimiter="\t")}
+    same = {name for name, _, digest, *_ in traces if hashes.get(name) == digest}
+    with (base / "results.tsv").open() as source:
+        old = {r["scenario"]: r["verdict"] for r in csv.DictReader(source, delimiter="\t")
+               if r["verdict"] in ("pass", "fail")}
+    pairs = [(old[name], verdict) for name, _, verdict, *_ in completed
+             if name in old and name.split("/")[0] in same]
+    fixed = pairs.count(("fail", "pass"))
+    lost = pairs.count(("pass", "fail"))
+    before = sum(a == "pass" for a, _ in pairs)
+    return (f"Of {len(old)} completed transactions in the [44b43e962 baseline](baseline/44b43e962/clusters.md), "
+            f"{len(pairs)} have a verdict on the identical trace in this run. "
+            f"Passes on those traces went from {before} to {before + fixed - lost}. "
+            f"{fixed} changed from fail to pass and {lost} from pass to fail.")
+
+
 def report(run):
     revision = (run / "revision").read_text().strip()
     traces = [reference(p.stem) for p in sorted((D / "traces").glob("census_*.json"))]
@@ -203,6 +222,8 @@ def report(run):
     (HERE / "clusters.md").write_text(f"""# Ordinary quest transactions
 
 **{headline}** This is the measured subset on LyraCore `{revision}`. It does not estimate all gameplay.
+
+{baseline_comparison(completed, traces)}
 
 | Stage | Count |
 |---|---:|
