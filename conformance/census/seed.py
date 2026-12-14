@@ -11,6 +11,23 @@ def statements(path):
     db.row_factory = sqlite3.Row
     q = db.execute("SELECT * FROM quest_template WHERE entry=? AND patch<=10 ORDER BY patch DESC LIMIT 1", (quest,)).fetchone()
     level = scenario["fixtures"][0]["level"]
+    # Humans start with Diplomacy. The minimal Tier 1 spell rows omit its passive effect.
+    yield "DELETE FROM game_spell WHERE spell_id = 20599"
+    yield "DELETE FROM game_spell_effect WHERE spell_id = 20599"
+    yield "INSERT INTO game_spell (spell_id,name,power_type,cost,cast_time_ms,gcd_ms,cooldown_ms,range_yd,duration_ms,school_mask,dispel_type,mechanic,max_stacks,aura_interrupt,attributes,spell_level,max_level,is_negative) VALUES (20599,'Diplomacy',0,0,0,0,0,0,0,1,0,0,0,0,80,0,0,false)"
+    yield "INSERT INTO game_spell_effect (id,spell_id,effect_index,kind,base_points,die_sides,per_level,period_ms,target,radius_yd,chain_targets,trigger_spell,effect_mechanic,p0,p0_kind,p1,script_id) VALUES (82396,20599,0,190,10,1,0.0,0,0,0.0,0,0,0,0,0,156,0)"
+    for faction in {q["RewRepFaction1"], q["RewRepFaction2"]} - {0, 72}:
+        row = db.execute("SELECT * FROM faction WHERE id=? AND build<=5875 ORDER BY build DESC LIMIT 1", (faction,)).fetchone()
+        if row and row["reputation_list_id"] >= 0:
+            yield f"DELETE FROM game_faction WHERE faction_id = {faction}"
+            fields = ["faction_id", "reputation_index"]
+            values = [faction, row["reputation_list_id"]]
+            for source, target in [("base_rep_value", "base_standing"), ("base_rep_race_mask", "base_race_mask"),
+                                   ("base_rep_class_mask", "base_class_mask"), ("reputation_flags", "reputation_flags")]:
+                for n in range(1, 5):
+                    fields.append(target if target == "base_standing" and n == 1 else f"{target}_{n}")
+                    values.append(row[f"{source}{n}"])
+            yield f"INSERT INTO game_faction ({','.join(fields)}) VALUES ({','.join(map(str, values))})"
     if level > 1:
         key = 65792 + level
         stats = db.execute("SELECT str,agi,sta,inte,spi FROM player_levelstats WHERE race=1 AND class=1 AND level=?", (level,)).fetchone()
@@ -27,6 +44,24 @@ def statements(path):
     for prefix in ("OfferRewardEmote", "OfferRewardEmoteDelay"):
         values.extend(q[f"{prefix}{i}"] for i in range(1, 5))
     yield f"INSERT INTO game_quest_emote (quest_entry,incomplete_emote,complete_emote,offer_reward_emote_1,offer_reward_emote_2,offer_reward_emote_3,offer_reward_emote_4,offer_reward_delay_1,offer_reward_delay_2,offer_reward_delay_3,offer_reward_delay_4) VALUES ({quest},{','.join(map(str, values))})"
+    if path.stem.endswith("_collection"):
+        for prefix, size in [("ReqItem", 4), ("RewItem", 4), ("RewChoiceItem", 6)]:
+            for i in range(1, size+1):
+                entry = q[f"{prefix}Id{i}"]
+                if not entry:
+                    continue
+                count = q[f"{prefix}Count{i}"]
+                item = db.execute("SELECT * FROM item_template WHERE entry=? AND patch<=10 ORDER BY patch DESC LIMIT 1", (entry,)).fetchone()
+                if not item:
+                    raise ValueError(f"missing quest item {entry}")
+                yield f"DELETE FROM game_item_template WHERE entry = {entry}"
+                yield f"INSERT INTO game_item_template (entry,class,subclass,name,display_id,quality,inventory_type,item_level,required_level,max_durability,buy_price,sell_price,max_stack,damage_min,damage_max,delay_ms,max_count) VALUES ({entry},{item['class']},{item['subclass']},'Item {entry}',{item['display_id']},{item['quality']},{item['inventory_type']},{item['item_level']},{item['required_level']},0,{item['buy_price']},{item['sell_price']},{max(1,item['stackable'])},0.0,0.0,0,{max(0,item['max_count'])})"
+                if prefix == "ReqItem":
+                    yield f"INSERT INTO game_quest_objective (id,quest_entry,obj_index,kind,target_entry,required_count) VALUES ({500+i},{quest},{i-1},1,{entry},{count})"
+                elif prefix == "RewItem":
+                    yield f"INSERT INTO game_quest_reward_item (id,quest_entry,item_entry,count) VALUES ({500+i},{quest},{entry},{count})"
+                else:
+                    yield f"INSERT INTO game_quest_reward_choice (id,quest_entry,choice_index,item_entry,count) VALUES ({500+i},{quest},{i-1},{entry},{count})"
     npcs = {f["id"]: f["entry"] for f in scenario["fixtures"] if f["verb"] == "creature"}
     for entry in npcs.values():
         if entry in {66, 197, 295, 1977, 6774, 9499, 11188}:
@@ -49,6 +84,21 @@ def statements(path):
             return
         yield f"INSERT INTO game_quest_template (entry,min_level,quest_level,title,reward_money,reward_xp) VALUES ({following},{link['MinLevel']},{max(0, link['QuestLevel'])},'Next quest',{max(0, link['RewOrReqMoney'])},{link['RewXP']})"
         yield f"INSERT INTO game_quest_text (quest_entry,details,objectives,offer_reward_text,request_items_text) VALUES ({following},'Details','Objectives','Reward','Request')"
+        for prefix, size in (("RewChoiceItem", 6), ("RewItem", 4)):
+            for i in range(1, size + 1):
+                item = link[f"{prefix}Id{i}"]
+                if not item:
+                    continue
+                count = link[f"{prefix}Count{i}"]
+                display = db.execute("SELECT display_id FROM item_template WHERE entry=? AND patch<=10 ORDER BY patch DESC LIMIT 1", (item,)).fetchone()
+                if display:
+                    yield f"DELETE FROM game_item_template WHERE entry = {item}"
+                    yield f"INSERT INTO game_item_template (entry,class,subclass,name,display_id,quality,inventory_type,item_level,required_level,max_durability,buy_price,sell_price,max_stack,damage_min,damage_max,delay_ms) VALUES ({item},0,0,'Reward',{display[0]},1,0,1,0,0,0,0,1,0.0,0.0,0)"
+                key = following * 10 + i + 100000
+                if prefix == "RewChoiceItem":
+                    yield f"INSERT INTO game_quest_reward_choice (id,quest_entry,choice_index,item_entry,count) VALUES ({key},{following},{i-1},{item},{count})"
+                else:
+                    yield f"INSERT INTO game_quest_reward_item (id,quest_entry,item_entry,count) VALUES ({key},{following},{item},{count})"
     if following != 433 or finish != 1977:
         yield f"INSERT INTO game_creature_quest (id,creature_entry,quest_entry,role) VALUES (9002,{finish},{following},0)"
 
