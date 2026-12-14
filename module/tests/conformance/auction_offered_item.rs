@@ -520,3 +520,74 @@ fn auction_search_filters_and_orders_before_paging_and_counts_bidder_refreshes()
         3,
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn another_character_on_the_account_counts_toward_the_market_limit() {
+    let (shard, guid, account, auctioneer) = auction_fixture("auction-account-limit");
+    shard.assert_call(
+        "create_character",
+        &[&account, "\"Alt\"", "1", "1", "0", "0", "0", "0", "0", "0"],
+    );
+    let alt =
+        shard.query_rows("SELECT guid FROM game_character WHERE name = 'Alt'")[0]["guid"].clone();
+    shard.assert_call(
+        "set_package_config",
+        &[
+            "\"auction\"",
+            "\"Auction.AccountConcurrentLimit\"",
+            "\"1\"",
+            "true",
+        ],
+    );
+    let mut connection = enter(&shard, guid);
+    shard.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE owner_guid = {guid}"
+    ));
+    let grant = || {
+        shard.assert_call(
+            "debug_grant_item",
+            &[&guid.to_string(), &FIXTURE_BLADE.to_string(), "1"],
+        );
+        shard.query_rows(&format!(
+            "SELECT guid FROM game_item_instance WHERE owner_guid = {guid}"
+        ))[0]["guid"]
+            .parse::<u64>()
+            .unwrap()
+    };
+    let first = sell_item_body(auctioneer, grant());
+    request(&mut connection, CMSG_AUCTION_SELL_ITEM, first.clone());
+    assert_eq!(shard.query_rows("SELECT id FROM game_auction").len(), 1);
+    let before = money(&shard, guid);
+    let replay = request(&mut connection, CMSG_AUCTION_SELL_ITEM, first);
+    assert!(replay
+        .iter()
+        .any(|(op, body)| *op == SMSG_AUCTION_COMMAND_RESULT && body[8..] == [0; 4]));
+    shard.assert_sql(&format!(
+        "UPDATE game_auction SET owner_guid = {alt} WHERE owner_guid = {guid}"
+    ));
+    let item = grant();
+    let replies = request(
+        &mut connection,
+        CMSG_AUCTION_SELL_ITEM,
+        sell_item_body(auctioneer, item),
+    );
+    let message = b"You have reached the limit of active auctions on your account.";
+    assert!(replies
+        .iter()
+        .any(|(op, body)| *op == 0x96 && body.windows(message.len()).any(|w| w == message)));
+    assert!(replies.contains(&(
+        SMSG_AUCTION_COMMAND_RESULT,
+        vec![0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0]
+    )));
+    assert_eq!(money(&shard, guid), before);
+    assert_eq!(shard.query_rows("SELECT id FROM game_auction").len(), 1);
+    assert_eq!(
+        shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_item_instance WHERE guid = {item}"
+            ))
+            .len(),
+        1
+    );
+}

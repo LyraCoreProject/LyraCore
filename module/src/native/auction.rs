@@ -188,15 +188,27 @@ pub(super) fn receive(
                 },
             )
             .map_err(|refusal| {
-                Rollback::reply(
+                use auctions::native::ListingRefusal;
+                let failed = |reason| {
                     command(
                         0,
                         Action::Started {
-                            result2: result_two(refusal),
+                            result2: result_two(reason),
                         },
+                    )
+                };
+                match refusal {
+                    ListingRefusal::Auction(reason) => Rollback::reply(failed(reason), reason.as_tag()),
+                    ListingRefusal::AccountLimit => Rollback::messages(
+                        [
+                            ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(codec::build_gm_system_message(
+                                "You have reached the limit of active auctions on your account.".into(),
+                            ))),
+                            failed(AuctionRefusal::Database),
+                        ],
+                        "auction account limit",
                     ),
-                    refusal.as_tag(),
-                )
+                }
             })?;
             command(
                 auction_id,
