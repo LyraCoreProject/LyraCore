@@ -37,6 +37,7 @@ pub(super) fn child(spell: u32) -> Option<Summon> {
         16447 => Object(175584),
         16710 => Wild(10776, Some(1)),
         17647 => Object(176510),
+        18987 => Object(crate::gameobject::darrowshire::BUNDLE),
         20494 | 20495 => Object(177704),
         21544 => Wild(13378, Some(0)),
         21565 => Wild(13416, Some(0)),
@@ -493,6 +494,7 @@ mod tests {
 
     #[test]
     fn wild_objects_keep_the_tribute_entries_and_ice_block_lifetime() {
+        assert_eq!(child(18987), Some(Object(177526)));
         assert_eq!(child(20494), Some(Object(177704)));
         assert_eq!(child(20495), child(20494));
         assert_eq!(object_seconds(20494, 30_999), 30);

@@ -50,6 +50,10 @@ pub struct ScriptObject {
     pub owner_guid: u64,
     #[unique]
     pub guid: u64,
+    // SpellEffects.cpp, EffectTransmitted. A portal remembers its creator's
+    // group even if the creator later leaves this map.
+    #[default(0u64)]
+    pub owner_group: u64,
 }
 
 #[table(accessor = game_script_object_flags)]
@@ -271,6 +275,47 @@ pub(crate) fn creator(ctx: &ReducerContext, guid: u64) -> u64 {
         .map_or(0, |row| row.owner_guid)
 }
 
+fn party_access(
+    user: u64,
+    owner: u64,
+    present_player: Option<bool>,
+    current: Option<u64>,
+    user_group: Option<u64>,
+    saved: u64,
+) -> bool {
+    match present_player {
+        Some(true) => user == owner || current.is_some() && current == user_group,
+        Some(false) => false,
+        None => saved != 0 && user_group == Some(saved),
+    }
+}
+
+pub(super) fn party_member(
+    ctx: &ReducerContext,
+    user: &crate::WorldEntity,
+    go: &GameObject,
+) -> bool {
+    let Some(source) = ctx.db.game_script_object().guid().find(go.guid) else {
+        return false;
+    };
+    let owner = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(source.owner_guid)
+        .filter(|u| crate::helpers::in_same_partition(u, go.map_id, go.instance_id));
+    let group = |guid| crate::group::group_of(ctx, guid).map(|member| member.group_id);
+    user.is_player()
+        && party_access(
+            user.guid,
+            source.owner_guid,
+            owner.as_ref().map(|u| u.is_player()),
+            owner.and_then(|u| group(u.guid)),
+            group(user.guid),
+            source.owner_group,
+        )
+}
+
 pub(super) fn forget(ctx: &ReducerContext, guid: u64) {
     forget_mask(ctx, guid);
     clear_flags(ctx, guid);
@@ -287,6 +332,8 @@ pub(crate) fn remove_owned(ctx: &ReducerContext, owner: u64) {
         .game_script_object()
         .by_owner()
         .filter(owner)
+        // A transmitted party portal has its own finite lifetime.
+        .filter(|row| row.owner_group == 0)
         .map(|row| row.guid)
         .collect();
     for guid in guids {
@@ -450,8 +497,22 @@ impl ObjectSummon {
         // Beacon AI clears ownership and owns expiry, even if the placing player leaves.
         let beacon = lyracore_shared::battleground::alterac_beacon(self.entry).is_some();
         let owner_guid = if beacon { 0 } else { owner_guid };
+        let owner_group = if owner_guid != 0
+            && self.seconds > 0
+            && ctx
+                .db
+                .game_gameobject_template()
+                .entry()
+                .find(self.entry)
+                .is_some_and(|t| t.type_id == go_type::SPELLCASTER)
+        {
+            crate::group::group_of(ctx, owner_guid).map_or(0, |member| member.group_id)
+        } else {
+            0
+        };
         let objects = ctx.db.game_script_object();
         let mut row = objects.insert(ScriptObject {
+            owner_group,
             id: 0,
             owner_guid,
             guid: 0,
@@ -472,7 +533,9 @@ impl ObjectSummon {
             orientation: position.orientation,
             state: 0,
             created_at: crate::time::now(ctx),
-            respawn_at_micros: if beacon {
+            respawn_at_micros: if self.entry == super::darrowshire::BUNDLE {
+                now_micros(ctx) + 900_000_000
+            } else if beacon {
                 0
             } else {
                 self.deadline(now_micros(ctx))
@@ -581,6 +644,17 @@ impl SpawnAnimation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn party_spellcasters_consult_the_saved_group_only_after_the_owner_leaves() {
+        assert!(party_access(1, 1, Some(true), None, None, 0));
+        assert!(party_access(2, 1, Some(true), Some(8), Some(8), 7));
+        assert!(!party_access(2, 1, Some(true), Some(8), Some(7), 7));
+        assert!(!party_access(2, 1, Some(false), None, Some(7), 7));
+        assert!(party_access(2, 1, None, None, Some(7), 7));
+        assert!(!party_access(2, 1, None, None, Some(8), 7));
+        assert!(!party_access(2, 0, None, None, None, 0));
+    }
 
     #[test]
     fn a_summons_world_mask_requires_a_shared_bit() {

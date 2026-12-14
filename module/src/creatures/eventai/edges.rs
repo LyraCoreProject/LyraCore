@@ -844,6 +844,7 @@ pub(crate) fn movement_inform(
         crate::creatures::redpath::arrived(ctx, &creature, point);
         breen::arrived(ctx, &creature, point);
         crate::creatures::festival::arrived(ctx, &creature, point);
+        crate::gameobject::darrowshire::arrived(ctx, &creature, point);
         crate::gameobject::foulweald::arrived(ctx, &creature, point);
         crate::gameobject::deadmines::overseer_arrived(ctx, &creature, point);
     }

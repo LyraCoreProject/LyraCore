@@ -8,6 +8,7 @@ dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["gameobject_world"]
 prerequisites = []
+known_gaps = []
 tests = [
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "named_lifecycle_scripts_do_not_count_as_unsupported", rung = "unit" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "static_and_pooled_objects_retain_active_and_respawn_flags", rung = "unit" },
@@ -17,6 +18,9 @@ tests = [
     { path = "module/src/gameobject/lifecycle/fireworks.rs", function = "speakers_cheer_at_the_edges_and_fire_ten_big_rockets_after_midnight", rung = "unit" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "vmangos_gameobjects_select_versions_and_keep_disabled_spawns_hidden", rung = "unit" },
     { path = "module/src/creatures/dire_maul_reactions.rs", function = "fixed_trap_only_catches_slipkik_inside_two_surface_yards", rung = "unit" },
+    { path = "module/src/gameobject/darrowshire/reunion.rs", function = "joseph_stops_a_yard_beyond_both_models_without_backtracking", rung = "unit" },
+    { path = "module/src/gameobject/darrowshire.rs", function = "darrowshire_advances_only_on_its_own_horgus_and_protects_the_scripted_corruption", rung = "unit" },
+    { path = "module/src/gameobject/lifecycle.rs", function = "bells_read_local_time_one_second_after_the_event_starts", rung = "unit" },
     { path = "module/src/gameobject/environment.rs", function = "charged_summons_search_units_and_only_hostile_players_spring_mines", rung = "unit" },
     { path = "module/src/spell/cast/object.rs", function = "the_invasion_circle_spell_summons_one_shard_at_the_casting_object", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/gameobject.rs", function = "quest_chest_activation_is_private_to_each_create_and_can_be_cleared_in_view", rung = "unit" },
@@ -124,15 +128,3 @@ id = "chest_without_respawn_time"
 result = "A looted chest whose spawn and template have no positive respawn time, or that stands in an Instance, stays despawned until the Instance or the World Source reloads. The Reference Server keeps a world chest with a zero respawn delay in place and lets it be opened again at once, and respawns an Instance chest after its respawn delay."
 reason = "A zero-delay chest that refills the moment it is looted hands out unlimited loot. Instance chests keep the rule they had before chests respawned: their loot comes back with the next Instance."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp"
-
-[[known_gaps]]
-description = "Bells count strikes using the Realm Clock UTC hour. A reference server configured for another local time zone can strike a different count."
-path = "module/src/gameobject/lifecycle.rs"
-symbol = "check_bell"
-evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:213-252 checks event activity on AI updates and reads localtime. check_bell now rechecks event 78 while waiting and consumes the trigger once per appearance, but still derives the hour directly from Unix time."
-
-[[known_gaps]]
-description = "The Relic Bundle does not stage the Battle of Darrowshire, from the first defenders through Horgus and Redpath’s corruption to Joseph Redpath’s appearance."
-path = "module/src/gameobject.rs"
-symbol = "GameObjectTemplate"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/eastern_plaguelands.cpp:1004-1535 (go_darrowshire_trigger). Spell 18987 creates 177526. The Module has no update or summoned-death handler for the bundle, and importer/src/world_import.rs gameobject_template_rows carries no such AI."

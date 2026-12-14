@@ -369,11 +369,6 @@ pub(crate) fn select_targets(
     if crate::spell::ground_area::places_area(e) {
         return Vec::new();
     }
-    // The suppression device has already enumerated its area. Each environmental
-    // cast uses its recipient as the surrogate caster, independent of faction.
-    if e.spell_id == 22247 && selection.sight_from_dest {
-        return vec![explicit];
-    }
     if e.spell_id == 6497 && e.effect_index == 0 {
         // Feed Sarilus Effect is the periodic heal cast by his servant.
         let entities = ctx.db.game_world_entity();
@@ -2174,7 +2169,7 @@ pub(crate) fn apply_effect(
         | EffectKind::QuestComplete
         | EffectKind::AddHonor
         | EffectKind::Reputation => {
-            apply_character_effect(ctx, e, hdr, caster_guid, target_guid, points)
+            apply_character_effect(ctx, e, hdr, caster_guid, target_guid, points, dest)
         }
         // Learning sets skills. The attack table reads Parry and Block from the active spellbook.
         EffectKind::SetStance | EffectKind::Skill | EffectKind::Parry | EffectKind::Block => {
@@ -3322,6 +3317,7 @@ fn apply_character_effect(
     caster_guid: u64,
     target_guid: u64,
     points: i32,
+    dest: Option<(f32, f32, f32)>,
 ) -> EffectHit {
     match e.kind {
         E_RESURRECT => {
@@ -3436,7 +3432,7 @@ fn apply_character_effect(
             EffectHit::none()
         }
         E_SUMMON_OBJECT => {
-            crate::summoning_ritual::place(ctx, caster_guid, e.spell_id, e.p0.max(0) as u32);
+            crate::summoning_ritual::place(ctx, caster_guid, hdr, e, dest);
             EffectHit::none()
         }
         E_SUMMON_PLAYER => {

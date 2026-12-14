@@ -2861,6 +2861,16 @@ fn vmangos_creature_entries(
     if args.scope.contains_map(409) {
         entries.extend([12018, 11663, 11664]); // Majordomo and his guards.
     }
+    // Scripted scenes need their speakers and armies even without local spawn rows.
+    if args.scope.contains(0, 1493.53, -3695.01, 80.1347) {
+        entries.extend([10936, 10937, 10938, 10939, 10944, 10945, 10946, 10947]);
+        entries.extend(10948..=10954);
+    }
+    if args.scope.contains(1, -8029.301, 1534.612, 2.609) {
+        entries.extend([
+            15378, 15379, 15380, 15381, 15382, 15414, 15421, 15422, 15423, 15424, 15454,
+        ]);
+    }
     // Chest scripts summon these creatures without a static placement.
     if args.scope.contains_map(48) {
         entries.insert(12876); // Fathom Stone summons Baron Aquanis.

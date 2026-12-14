@@ -265,6 +265,7 @@ fn with_module_credit_quests(
     sources.extend([4261, 5203]); // Arei and Arko’narin in Felwood.
     sources.extend([4770, 4904]); // Pao’ka and Lakota grant group credit on arrival.
     sources.extend([8447, 8736]); // Keeper Remulos in Moonglade.
+    sources.insert(8519); // Anachronos recovers the second scepter fragment.
     sources.insert(7046); // Celebras completes the ritual after the tome is read.
     sources.insert(2936); // go_table_theka grants event credit at the Tablet of Theka.
     let columns = [

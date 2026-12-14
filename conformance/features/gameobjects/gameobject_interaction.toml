@@ -19,6 +19,11 @@ deliberate_deviations = []
 prerequisites = []
 tests = [
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "use_requirements_include_disabled_placements_for_script_loads", rung = "unit" },
+    { path = "module/src/summoning_ritual.rs", function = "a_portal_stops_short_of_the_wall_without_backtracking_through_its_owner", rung = "unit" },
+    { path = "module/src/gameobject/casting.rs", function = "object_uses_start_normally_and_only_costed_traps_skip_their_windup", rung = "unit" },
+    { path = "module/src/gameobject/script.rs", function = "party_spellcasters_consult_the_saved_group_only_after_the_owner_leaves", rung = "unit" },
+    { path = "module/src/gameobject.rs", function = "lever_and_chair_sight_starts_at_current_collision_height_unless_overlapping", rung = "unit" },
+    { path = "module/src/gameobject/pawn.rs", function = "pawn_starts_only_at_the_tear_without_a_nearby_controller", rung = "unit" },
     { path = "module/src/gameobject/dreadsteed.rs", function = "repaired_nodes_refresh_the_ritual_player_from_their_actual_caster", rung = "unit" },
     { path = "module/src/gameobject/dreadsteed.rs", function = "jeevee_sets_the_bell_wheel_and_candle_before_the_circle_opens", rung = "unit" },
     { path = "module/src/native/object.rs", function = "binding_names_the_stone_and_servant_without_a_unit_caster", rung = "unit" },
@@ -118,24 +123,6 @@ description = "The recordings show a seated Character, a goober activation, a qu
 path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "wire-harness 46d6173 gameobject_chair, gameobject_goober, gameobject_questgiver and gameobject_chest. See also https://github.com/LyraCoreProject/wire-harness/pull/61"
-
-[[known_gaps]]
-description = "Lever and chair visibility use the standard eye height instead of the Character’s current collision height."
-path = "module/src/gameobject.rs"
-symbol = "reachable_go"
-evidence = "reachable_go uses LOS_EYE_HEIGHT for static sight checks. vmangos d9173eca GameObject.cpp:1441-1449,1515-1533 calls IsWithinLOSInMap for levers and chairs."
-
-[[known_gaps]]
-description = "Environmental and linked traps, goobers and spellcasters use triggered casts through the user. Object attribution, cast times and owner-dependent effects can differ. Party-only spellcasters cannot recover a departed owner’s saved group."
-path = "module/src/gameobject.rs"
-symbol = "cast_object_spell"
-evidence = "vmangos d9173eca GameObject.cpp:1284-1319,1487-1514 selects the nearest trap and casts through the owner or object, counting uses against GetCharges(). GameObject.cpp:1798-1835,1987-2026 also casts from the object and checks the saved group. cast_object_spell sets the destination and uses the interacting unit as caster."
-
-[[known_gaps]]
-description = "Accepting A Pawn on the Eternal Board at the Crystalline Tear does not summon Anachronos the Ancient and start the scene for the accepting Character when no controller is within 180 yards."
-path = "module/src/quest.rs"
-symbol = "start_giver_script"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/silithus.cpp:2023-2045 go_crystalline_tear. LyraCore daa2fe6e9 skips GameObject givers and has no 8519 acceptance hook for 15381. The quest has no StartScript."
 
 [[known_gaps]]
 description = "The Scarlet Cannon creates and activates a temporary Cannonball. Its damage and targets with the imported Cannon Fire spell remain unverified."

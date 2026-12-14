@@ -311,6 +311,14 @@ impl ScriptedMove {
         self.start_facing(ctx, creature_guid, None)
     }
 
+    pub(crate) fn fly(&self, ctx: &ReducerContext, creature_guid: u64) -> Result<(), String> {
+        if let Some(mut unit) = ctx.db.game_world_entity().guid().find(creature_guid) {
+            super::presentation::set_fly(&mut unit, true);
+            unit.update(ctx);
+        }
+        self.start_with_options(ctx, creature_guid, None, 0x08 | 0x40)
+    }
+
     pub(crate) fn start_facing(
         &self,
         ctx: &ReducerContext,

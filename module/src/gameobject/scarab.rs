@@ -57,12 +57,13 @@ pub(crate) fn reward(ctx: &ReducerContext, guid: u64, player: u64) -> bool {
     if count != 0 {
         return true;
     }
+    let scene = nearby_creature(ctx, &gong, 15381, 180.0);
+    let interrupted = scene.is_some_and(|actor| super::pawn::abort(ctx, actor));
     let [Some(_), Some(_), Some(barrier)] = OPENING.map(|(entry, _, _)| gate(ctx, &gong, entry))
     else {
         return true;
     };
-    let scene = nearby_creature(ctx, &gong, 15381, 180.0);
-    if let Some(actor) = scene {
+    if let Some(actor) = scene.filter(|_| !interrupted) {
         crate::creatures::despawn_creature_entity(ctx, actor);
     }
     let Some(ms) = delay(count, scene.is_some(), barrier.state == 1) else {
