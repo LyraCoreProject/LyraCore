@@ -472,11 +472,10 @@ path = "module/src/spell/scheduler.rs"
 function = "percent_damage_uses_the_current_maximum_and_truncates_whole_points"
 rung = "unit"
 
-[[known_gaps]]
-description = "Set bonus 26127 still lacks its OverrideClassScripts (112) behavior."
-path = "module/src/items/set_bonus.rs"
-symbol = "reconcile"
-evidence = "The pinned ItemSet.dbc audit identified 26127. The class script handlers for set bonuses 28716 and 28744 do not cover it."
+[[tests]]
+path = "importer/src/spell.rs"
+function = "enigma_blizzard_keeps_the_override_without_granting_pushback_resistance"
+rung = "unit"
 
 [[tests]]
 path = "module/tests/bag_families.rs"

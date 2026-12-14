@@ -1769,7 +1769,7 @@ fn resolve_effect_kind(
         } else if aura == AuraMod::OverrideClassScripts
             && matches!(
                 s.effect_misc_value[i],
-                2388..=2390 | 4086 | 4087 | 4533 | 4537
+                2388..=2390 | 4086 | 4087 | 4235 | 4533 | 4537
             )
         {
             A_FLAG
@@ -7454,6 +7454,24 @@ pub(crate) mod tests {
                 lyracore_shared::spell::taxonomy::PERIODIC_POWER_BURN + 50
             )
         );
+    }
+
+    #[test]
+    fn enigma_blizzard_keeps_the_override_without_granting_pushback_resistance() {
+        // Spell::DelayedChannel reads only spell mod 9 and aura 149. The pinned
+        // core has no handler for script 4235, despite the tooltip on 26127.
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![Spell {
+            id: 26127,
+            effect: [6, 0, 0],
+            effect_aura: [112, 0, 0],
+            effect_misc_value: [4235, 0, 0],
+            implicit_target_a: [1, 0, 0],
+            ..Default::default()
+        }];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let effect = &rows.effects[0];
+        assert_eq!((effect.kind, effect.p0, effect.p1), (A_FLAG, 4235, 112));
     }
 
     #[test]
