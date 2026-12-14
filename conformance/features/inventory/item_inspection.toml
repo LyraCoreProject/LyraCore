@@ -10,6 +10,8 @@ scenarios = ["item_inspection"]
 deliberate_deviations = []
 prerequisites = []
 
+known_gaps = []
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/MiscHandler.cpp"
@@ -17,12 +19,6 @@ symbol = "WorldSession::HandleInspectOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Inspection can refuse an otherwise attackable opponent during the brief protection after Vanish."
-path = "module/src/inspect.rs"
-symbol = "apply_inspect"
-evidence = "vmangos d9173eca Unit.cpp:6140 checks detection and SpellEffects.cpp:4610 grants one second without detection when no guard is involved. module/src/spell/sanctuary.rs disengages the player without tracking this interval."
 
 [[tests]]
 path = "module/src/inspect.rs"
@@ -37,4 +33,9 @@ rung = "unit"
 [[tests]]
 path = "module/src/inspect.rs"
 function = "inspection_requires_an_in_range_player_the_inspector_cannot_attack"
+rung = "unit"
+
+[[tests]]
+path = "module/src/inspect.rs"
+function = "vanish_permits_inspection_only_until_detection_resumes"
 rung = "unit"

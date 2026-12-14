@@ -15,8 +15,13 @@ pub(crate) fn item_guid_exists(ctx: &ReducerContext, guid: u64) -> bool {
 }
 
 const ITEM_PREFIX: u64 = lyracore_shared::guid::compose(lyracore_shared::guid::ITEM, 0);
-const FORMAT_BIT: u64 = 1 << 47;
-const MAX_LOW_ID: u64 = FORMAT_BIT - 1;
+// Keep the old tagged namespace reserved for items already in circulation.
+// Ordinary counters occupy only the low word, as in ObjectGuid(HIGHGUID_ITEM, counter).
+const MAX_LOW_ID: u64 = (1 << 47) - 1;
+
+fn item_guid(id: u64) -> u64 {
+    ITEM_PREFIX | id
+}
 
 // The shared GUID Range never rewinds, even after items are deleted.
 pub(crate) fn allocate_item_guids(ctx: &ReducerContext, count: usize) -> Result<Vec<u64>, String> {
@@ -24,7 +29,7 @@ pub(crate) fn allocate_item_guids(ctx: &ReducerContext, count: usize) -> Result<
         return Ok(Vec::new());
     }
     let ids = crate::auth::reserve_guids(ctx, count as u64, MAX_LOW_ID)?;
-    let guids: Vec<u64> = ids.map(|id| ITEM_PREFIX | FORMAT_BIT | id).collect();
+    let guids: Vec<u64> = ids.map(item_guid).collect();
     if let Some(guid) = guids.iter().find(|guid| item_guid_exists(ctx, **guid)) {
         return Err(format!("ITEM_GUID_CONFLICT: item {guid}"));
     }
@@ -33,4 +38,14 @@ pub(crate) fn allocate_item_guids(ctx: &ReducerContext, count: usize) -> Result<
 
 pub(crate) fn next_item_guid(ctx: &ReducerContext) -> Result<u64, String> {
     Ok(allocate_item_guids(ctx, 1)?[0])
+}
+
+#[test]
+fn ordinary_item_counters_keep_the_reference_high_word_without_aliasing_wide_ranges() {
+    for id in [1, 999_999_999, u32::MAX as u64] {
+        assert_eq!(item_guid(id) >> 32, 0x4000_0000);
+        assert_eq!(item_guid(id) as u32 as u64, id);
+    }
+    assert_ne!(item_guid(1), item_guid((1 << 32) + 1));
+    assert_ne!(item_guid(MAX_LOW_ID), ITEM_PREFIX | (1 << 47) | MAX_LOW_ID);
 }

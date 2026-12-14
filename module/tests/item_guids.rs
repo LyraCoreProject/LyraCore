@@ -59,7 +59,7 @@ fn legacy_items_keep_their_identity_and_no_longer_control_new_grants() {
         .unwrap()["guid"]
         .parse()
         .unwrap();
-    assert_eq!(fresh >> 47, 0x8001);
+    assert_eq!(fresh >> 32, 0x4000_0000);
     assert!(fresh & ((1 << 47) - 1) < 1_000_000_000);
     shard.assert_call("debug_move_item", &["1", "23", "25"]);
     let moved =
@@ -164,7 +164,7 @@ fn finish(source: &Standalone, destination: &Standalone, id: &str) {
 fn transfer_refuses_legacy_collision_then_preserves_both_formats_on_round_trip() {
     let source = fixture("item-guid-transfer-source");
     source.assert_call("debug_grant_item", &["1", &FIXTURE_BLADE.to_string(), "1"]);
-    let legacy = 0x4000_0000_0000_0117u64;
+    let legacy = 0x4000_8000_0000_0117u64;
     source.assert_sql(&format!(
         "UPDATE game_item_instance SET guid = {legacy} WHERE owner_guid = 1"
     ));
@@ -329,7 +329,7 @@ fn item_and_character_creation_share_exhaustion_without_changing_partial_stacks(
         shard.query_rows("SELECT guid FROM game_item_instance WHERE owner_guid = 1 AND slot = 24");
     assert_eq!(
         issued[0]["guid"],
-        (0x4000_8000_0000_0000u64 | 999_999_999).to_string()
+        (0x4000_0000_0000_0000u64 | 999_999_999).to_string()
     );
     shard.assert_sql("DELETE FROM game_item_instance WHERE owner_guid = 1");
     assert!(!shard
@@ -492,7 +492,7 @@ fn a_high_range_character_arrives_and_receives_items_from_the_destinations_own_r
     ));
     assert_eq!(after.len(), before.len() + 1);
     assert!(before.iter().all(|row| after.contains(row)));
-    let fresh = (0x4000_8000_0000_0000u64 | (mark + 1)).to_string();
+    let fresh = (0x4000_0000_0000_0000u64 | (mark + 1)).to_string();
     assert!(after.iter().any(|row| row["guid"] == fresh));
     let back = freeze_character(&destination, "5090174", &traveler);
     source.assert_call(
@@ -542,7 +542,7 @@ fn a_local_legacy_collision_refuses_without_replacing_either_owners_items() {
     let mark: u64 = shard.query_rows("SELECT high_water FROM game_guid_allocator")[0]["high_water"]
         .parse()
         .unwrap();
-    let collision = 0x4000_8000_0000_0000u64 | (mark + 1);
+    let collision = 0x4000_0000_0000_0000u64 | (mark + 1);
     shard.assert_sql(&format!(
         "UPDATE game_item_instance SET guid = {collision} WHERE owner_guid = 16777217"
     ));

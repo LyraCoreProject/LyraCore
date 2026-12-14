@@ -78,6 +78,7 @@ pub(crate) fn wrap_item(
             owner_guid,
             unlocked: false,
             wrapped_entry: item.entry,
+            crafter_guid: flags.as_ref().map_or(0, |f| f.crafter_guid),
             wrapped_unlocked: flags.is_some_and(|flags| flags.unlocked),
             gift_creator_guid: owner_guid,
         },

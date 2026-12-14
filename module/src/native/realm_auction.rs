@@ -1718,6 +1718,7 @@ mod tests {
             text: Some("Hello".into()),
         };
         let flags = DynFlags {
+            crafter_guid: 0,
             unlocked: false,
             wrapped_entry: 8383,
             wrapped_unlocked: false,
