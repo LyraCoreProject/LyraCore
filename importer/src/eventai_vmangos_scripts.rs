@@ -1462,7 +1462,7 @@ mod tests {
         );
     }
 
-    fn script_conditions(source: &mut Source, rows: &str) {
+    pub(super) fn script_conditions(source: &mut Source, rows: &str) {
         let db = crate::world_source::fixture_sql(&format!(
             "CREATE TABLE conditions (condition_entry INTEGER PRIMARY KEY, type INTEGER,
              value1 INTEGER, value2 INTEGER, value3 INTEGER, value4 INTEGER, flags INTEGER);
@@ -1471,7 +1471,7 @@ mod tests {
         (source.predicates, source.evaluable) = super::super::predicates(&db).unwrap();
     }
 
-    fn launch_script(id: u32) -> Command {
+    pub(super) fn launch_script(id: u32) -> Command {
         let mut start = step(39, [id, 0, 0, 0]);
         start.ints[0] = 100;
         start
@@ -3665,7 +3665,12 @@ mod tests {
         );
     }
 
-    fn aimed(kind: u32, longs: [u32; 4], target: (u32, [u32; 2]), flags: u32) -> Command {
+    pub(super) fn aimed(
+        kind: u32,
+        longs: [u32; 4],
+        target: (u32, [u32; 2]),
+        flags: u32,
+    ) -> Command {
         Command {
             target: target.0,
             target_params: target.1,
