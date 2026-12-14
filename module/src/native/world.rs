@@ -327,48 +327,30 @@ pub(super) fn enter_character(
     );
     super::environment::enter_zone(ctx, connection.connection_id, &live);
     replay_item_details(ctx, connection.connection_id, &items)?;
-    ctx.db
-        .game_native_world_connection()
-        .connection_id()
-        .update(NativeWorldConnection {
-            state: NativeWorldState::InWorld(NativeActive {
-                account_id,
-                character_guid: guid,
-            }),
-            ..connection
-        });
-    super::admission::entered(ctx, connection.connection_id);
-    ctx.db.game_native_player().insert(NativePlayer {
-        locale: crate::auth::account_locale(ctx, account_id),
-        connection_id: connection.connection_id,
-        character_guid: guid,
-        account_id,
-        open_loot: 0,
-        gossip_menu: None,
-        gossip_root_menu_id: 0,
-        teleport: None,
+    let connection_id = connection.connection_id;
+    open_world_session(
+        ctx,
+        connection,
+        NativeActive {
+            account_id,
+            character_guid: guid,
+        },
         teleport_counter,
-        zone_id: entity.zone_id,
-        teleport_started_micros: 0,
-        teleport_origin: None,
-        movement_orders: (teleport_counter != 0)
-            .then(|| super::movement_orders::MovementOrders::arriving(teleport_counter)),
-        pending_spline: None,
-        current_banker_guid: 0,
+        entity.zone_id,
         release_timer,
-        cinematic_active: cinematic.is_some(),
-    });
+        cinematic.is_some(),
+    );
 
     if entry == crate::character::WorldEntry::Login {
         if crate::peer::realm_shard(ctx).is_none() {
             super::chat::begin_whispers(ctx, guid, account.gm_level);
         }
-        super::motion_permit::login(ctx, connection.connection_id);
+        super::motion_permit::login(ctx, connection_id);
     }
 
     // Relays find the Character through its `game_native_player` row, so they follow its insert.
     for grant in grants {
-        super::visibility::create(ctx, connection.connection_id, &grant, false)?;
+        super::visibility::create(ctx, connection_id, &grant, false)?;
     }
     if entry == crate::character::WorldEntry::Login {
         crate::taxi::resume_flight(ctx, guid)?;
@@ -377,7 +359,7 @@ pub(super) fn enter_character(
         crate::transport::rejoin(ctx, guid);
     }
     crate::breath::update_environment(ctx, &live);
-    replay_features(ctx, connection.connection_id, account_id, guid, entry)?;
+    replay_features(ctx, connection_id, account_id, guid, entry)?;
     super::play_time::enter(ctx, account_id);
     crate::pvp::plaguelands::enter(ctx, &live);
     crate::pvp::silithyst::enter(ctx, &live);
@@ -391,13 +373,7 @@ pub(super) fn enter_character(
     {
         if let Some(movement) = super::transport::passenger_movement(ctx, &live) {
             let packet = passenger_heartbeat(guid, &movement);
-            super::send_raw(
-                ctx,
-                connection.connection_id,
-                packet.opcode,
-                packet.body,
-                false,
-            );
+            super::send_raw(ctx, connection_id, packet.opcode, packet.body, false);
         }
     }
     if reaped == super::instance_shard::ReapedReturn::Refuge {
@@ -428,6 +404,49 @@ fn camera_reset(
     Some(super::bounded(ServerOpcodeMessage::SMSG_STANDSTATE_UPDATE(
         codec::build_stand_state_update(state),
     )))
+}
+
+fn open_world_session(
+    ctx: &ReducerContext,
+    connection: NativeWorldConnection,
+    active: NativeActive,
+    teleport_counter: u32,
+    zone_id: u32,
+    release_timer: bool,
+    cinematic_active: bool,
+) {
+    let account_id = active.account_id;
+    let guid = active.character_guid;
+    ctx.db
+        .game_native_world_connection()
+        .connection_id()
+        .update(NativeWorldConnection {
+            state: NativeWorldState::InWorld(active),
+            ..connection
+        });
+    super::admission::entered(ctx, connection.connection_id);
+    ctx.db.game_native_player().insert(NativePlayer {
+        locale: crate::auth::account_locale(ctx, account_id),
+        connection_id: connection.connection_id,
+        character_guid: guid,
+        account_id,
+        open_loot: 0,
+        gossip_menu: None,
+        gossip_root_menu_id: 0,
+        teleport: None,
+        teleport_counter,
+        zone_id,
+        teleport_started_micros: 0,
+        teleport_origin: None,
+        movement_orders: (teleport_counter != 0)
+            .then(|| super::movement_orders::MovementOrders::arriving(teleport_counter)),
+        pending_spline: None,
+        confirmed_speeds: None,
+        movement_tail: None,
+        current_banker_guid: 0,
+        release_timer,
+        cinematic_active,
+    });
 }
 
 /// Keep the second login-only action bar after SendInitialPacketsBeforeAddToMap.
@@ -1082,26 +1101,38 @@ fn movement_receipt(
     if mover != guid && !super::motion_permit::is_confirmed_mover(ctx, guid, mover) {
         return Ok(());
     }
+    let pending_spline = player
+        .pending_spline
+        .as_ref()
+        .is_some_and(|leg| leg.mover == mover);
     let Some(change) = super::movement_orders::consume(ctx, player, mover, opcode, message) else {
         return Ok(());
     };
     let entity = crate::helpers::live_entity(ctx, mover)?;
     // A valid order still changes speed when its accompanying pose is stale or off-map.
     // Several rates can be acknowledged in one client tick.
-    let rejected_speed = matches!(change, super::movement_orders::MovementChange::Speed(_))
-        && !crate::world::valid_movement(entity.last_move_ms, &movement);
+    let speed = matches!(change, super::movement_orders::MovementChange::Speed(_));
+    if speed {
+        use crate::game_creature_spline;
+        let leg = ctx.db.game_creature_spline().guid().find(mover);
+        if crate::world::leg_in_flight(&entity, leg.as_ref(), crate::time::now_micros(ctx))
+            || crate::taxi::is_in_flight(ctx, mover)
+        {
+            if let Some((opcode, body)) = change.final_packet(mover) {
+                super::visibility::broadcast(ctx, mover, opcode, body, true);
+            }
+            return Ok(());
+        }
+    }
+    let rejected_speed =
+        speed && (pending_spline || !crate::world::valid_movement(entity.last_move_ms, &movement));
     if rejected_speed
         || (entity.dead
             && entity.player_flags & lyracore_shared::constants::player_flags::GHOST == 0)
     {
         let mut info = if rejected_speed {
-            let flags = entity.movement_flags
-                & (lyracore_shared::movement_flags::STEERING
-                    | lyracore_shared::movement_flags::ROOT
-                    | lyracore_shared::movement_flags::WALK_MODE);
-            let mut stored = codec::ClientMovement::from_flags(flags).info().clone();
-            stored.timestamp = entity.last_move_ms;
-            stored
+            let tail = super::world_session(ctx, guid).and_then(|player| player.movement_tail);
+            super::movement_orders::stored_info(ctx, &entity, tail.as_ref())
         } else {
             movement.info().clone()
         };

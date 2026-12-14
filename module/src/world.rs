@@ -1055,6 +1055,15 @@ fn apply_movement(
     let (grid_x, grid_y) = (mover.grid_x, mover.grid_y);
     mover.orientation = o;
     mover.movement_flags = movement_flags::corrected(movement.flags());
+    crate::native::movement_orders::remember(
+        ctx,
+        relay_body
+            .as_ref()
+            .map_or(mover.guid, |relay| relay.sender_guid),
+        mover.guid,
+        old_flags,
+        movement,
+    );
     let rose = mover.rise_on_move(mover.movement_flags);
     let mover_guid = mover.guid;
     let map_id = mover.map_id;

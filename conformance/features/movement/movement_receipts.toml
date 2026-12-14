@@ -30,11 +30,10 @@ symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
 
-[[known_gaps]]
-description = "The Module issues run, backward run and swim orders. It can decode walk, backward swim and turn rate acknowledgements but has no matching order producers for those rates. Aura speeds affect gameplay and CREATE replay before acknowledgement. A rejected pose can also lose optional movement fields from the observer speed packet."
+[[tests]]
 path = "module/src/native/movement_orders.rs"
-symbol = "force_speed"
-evidence = "Source reading at d9173eca. MovementHandler.cpp HandleForceSpeedChangeAckOpcodes applies the confirmed rate with SetSpeedRateReal and MovementPacketSender.cpp SendSpeedChangeToObservers uses the mover's current MovementInfo or a spline packet during server motion."
+function = "six_forced_rates_wait_for_confirmation_and_preserve_the_last_accepted_pose_tail"
+rung = "unit"
 
 [[tests]]
 path = "module/src/native/movement_orders.rs"

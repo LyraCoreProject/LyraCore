@@ -85,6 +85,13 @@ pub(crate) fn effective_move_speed(ctx: &ReducerContext, guid: u64, base: f32) -
                 .map(|unit| unit.mount_display_id != 0)
         });
     }
+    if let Some(run) = crate::native::movement_orders::confirmed(
+        ctx,
+        guid,
+        lyracore_protocol::codec::ObservedSpeed::Run,
+    ) {
+        return base * (run / lyracore_shared::constants::speeds::RUN);
+    }
     run_speed(base, aura_amounts(ctx, guid))
 }
 
