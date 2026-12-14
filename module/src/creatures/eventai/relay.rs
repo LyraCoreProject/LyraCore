@@ -492,6 +492,7 @@ pub enum RelayInstruction {
     SetPvp(bool),
     FollowEscort(bool),
     RestoreFaction,
+    FactionUntilHome(u32),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1154,19 +1155,22 @@ fn validate_definition_dependencies(
                         }
                     }
                 }
-                RelayInstruction::SetFaction(faction)
+                RelayInstruction::SetFaction(RelayFaction {
+                    faction_template, ..
+                })
+                | RelayInstruction::FactionUntilHome(faction_template)
                     if ctx
                         .db
                         .game_faction_template()
                         .id()
-                        .find(faction.faction_template)
+                        .find(*faction_template)
                         .is_none() =>
                 {
                     return Err(missing_dependency(
                         definition,
                         step,
                         "faction_template",
-                        faction.faction_template,
+                        *faction_template,
                     ));
                 }
                 RelayInstruction::CreateItem(item)
@@ -1880,6 +1884,9 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["set-active", enabled] => Ok(RelayInstruction::SetActive(RelayEnabled {
             enabled: parse_bool(enabled)?,
         })),
+        ["faction-until-home", faction] => Ok(RelayInstruction::FactionUntilHome(nonzero_u32(
+            faction, "faction",
+        )?)),
         ["restore-faction"] => Ok(RelayInstruction::RestoreFaction),
         ["set-faction", faction, restoration] => Ok(RelayInstruction::SetFaction(RelayFaction {
             faction_template: parse_u32(faction)?,
@@ -3041,6 +3048,9 @@ fn apply_leaf_for_pair(
         .ok_or_else(|| format!("cannot start waypoints for {guid}")),
         RelayInstruction::SetMovement(movement) => {
             super::movement::apply_relay_idle(ctx, guid, movement.idle, movement.forced)
+        }
+        RelayInstruction::FactionUntilHome(faction) => {
+            crate::creatures::presentation::faction_until_home(ctx, guid, *faction)
         }
         RelayInstruction::RestoreFaction => {
             use crate::creatures::presentation::game_creature_relay_temporary_faction;

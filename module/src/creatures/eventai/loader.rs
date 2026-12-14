@@ -1355,6 +1355,11 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
                 percent: parse_threat_percent(percent)?,
             },
         )),
+        ["faction-until-home", faction] => Ok(CreatureInstruction::Presentation(
+            CreaturePresentationInstruction::FactionUntilHome {
+                faction_template: nonzero_u32(faction, "faction")?,
+            },
+        )),
         ["restore-faction"] => Ok(CreatureInstruction::Presentation(
             CreaturePresentationInstruction::RestoreFaction,
         )),

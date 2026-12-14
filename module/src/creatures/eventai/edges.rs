@@ -1210,6 +1210,7 @@ pub(crate) fn eventai_arrived_home(
 ) {
     crate::creatures::patrol::resume(ctx, creature_guid);
     // vmangos `HomeMovementGenerator::Finalize` restores the rest state before `JustReachedHome`.
+    crate::creatures::presentation::restore_temporary_faction(ctx, creature_guid, true);
     crate::creatures::rest::take_back(ctx, creature_guid);
     crate::creatures::magrami::reached_home(ctx, creature_guid);
     crate::creatures::u2_e::naxx::reached_home(ctx, creature_guid);

@@ -1682,7 +1682,10 @@ impl Source {
             20 if actor && a == 2 => Ok(c.movement_waypoints()),
             20 if actor && a == 15 => c.follow(),
             20 if actor => Ok(format!("idle:{}", c.idle_movement()?)),
-            22 if actor && c.longs == [0; 4] => Ok("restore-faction".into()),
+            22 if actor && a == 0 => Ok("restore-faction".into()),
+            22 if actor && matches!(b, 4 | 5) && no_extra && self.factions.contains(&a) => {
+                Ok(format!("faction-until-home:{a}"))
+            }
             22 if actor && a != 0 && b <= 1 && no_extra => Ok(format!("faction:{a}")),
             23 | 24 if actor => {
                 let (instruction, entry) = c.display_change(templates)?;
