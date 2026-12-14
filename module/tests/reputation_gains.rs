@@ -593,3 +593,30 @@ fn standing(shard: &Standalone, guid: u64, faction_id: u32) -> Option<i32> {
         .first()
         .map(|row| number(row, "standing"))
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_raid_corpse_pays_distant_group_members_only_in_the_same_dungeon_copy() {
+    use lyracore_shared::constants::creature_traits::CORPSE_RAID;
+
+    let (shard, account) = realm("reputation-raid-corpse");
+    let killer = character(&shard, &account, "Killer", HUMAN);
+    let far = character(&shard, &account, "Far", HUMAN);
+    let other = character(&shard, &account, "Other", HUMAN);
+    spawn(&shard, killer);
+    spawn_beside(&shard, far, killer, 500.0);
+    spawn_beside(&shard, other, killer, 3.0);
+    reward(&shard, false, (FIRST, 40, EXALTED, 0), NOTHING);
+    group(&shard, &[killer, far, other]);
+    let wolf = tagged_wolf(&shard, killer, &[killer, far, other], Some(GROUP));
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET traits = {CORPSE_RAID} WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    for (guid, instance) in [(wolf, 1), (killer, 1), (far, 1), (other, 2)] {
+        shard.assert_sql(&format!("UPDATE game_world_entity SET map_id = 36, instance_id = {instance} WHERE guid = {guid}"));
+    }
+    kill(&shard, killer, wolf);
+    assert_eq!(standing(&shard, killer, FIRST), Some(40));
+    assert_eq!(standing(&shard, far, FIRST), Some(40));
+    assert_eq!(standing(&shard, other, FIRST), None);
+}
