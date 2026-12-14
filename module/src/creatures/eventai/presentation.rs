@@ -76,4 +76,5 @@ pub enum CreaturePresentationInstruction {
     FactionUntilHome { faction_template: u32 },
     SetMaxMana(u32),
     SetAttackPower(u32),
+    SetFly(bool),
 }

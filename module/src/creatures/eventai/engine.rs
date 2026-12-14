@@ -200,6 +200,7 @@ pub(crate) trait EventAiWorld {
         &mut self,
         guid: u64,
         state: crate::creatures::pet::ScriptPetCommand,
+        target: u64,
     ) -> bool;
     fn eventai_remove_guardians(&mut self, summoner_guid: u64, creature_entry: u32) -> bool;
     fn eventai_set_lethal_damage_floor(
@@ -882,7 +883,12 @@ fn execute_guarded_instruction<W: EventAiWorld>(
             }
         }
         CreatureInstruction::SetCommandState(state) => {
-            action_outcome(world.eventai_set_command_state(context.creature_guid, *state))
+            let target = context
+                .event_target_guid
+                .or(context.invoker_guid)
+                .or(context.current_target_guid)
+                .unwrap_or(0);
+            action_outcome(world.eventai_set_command_state(context.creature_guid, *state, target))
         }
         CreatureInstruction::SetReactState(react) => {
             if world.eventai_set_react_state(context.creature_guid, react.state) {
@@ -2586,8 +2592,9 @@ impl EventAiWorld for DatabaseWorld<'_> {
         &mut self,
         guid: u64,
         state: crate::creatures::pet::ScriptPetCommand,
+        target: u64,
     ) -> bool {
-        crate::creatures::pet::script_command(self.ctx, guid, state)
+        crate::creatures::pet::script_command(self.ctx, guid, state, target)
     }
 
     fn eventai_remove_guardians(&mut self, summoner_guid: u64, creature_entry: u32) -> bool {

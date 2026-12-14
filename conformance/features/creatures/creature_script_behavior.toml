@@ -43,6 +43,8 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/presentation.rs", function = "script_flight_changes_both_flight_bits_without_losing_walk_mode", rung = "unit" },
+    { path = "module/src/creatures/eventai/loader.rs", function = "pet_attack_and_dismiss_match_in_direct_and_delayed_commands", rung = "unit" },
     { path = "module/src/creatures/eventai/loader.rs", function = "theramore_sentry_returns_after_three_hundred_seconds_not_milliseconds", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "mathredis_replaces_gossip_with_questgiver_and_back", rung = "unit" },
     { path = "module/src/creatures/presentation.rs", function = "valthalak_death_allows_attack_power_and_immunity_writes", rung = "unit" },
@@ -715,12 +717,6 @@ symbol = "place"
 evidence = "World Source 46417908, patch 10. 68 rows, including both Spectral Lockbox objects in quest_start_scripts 2701. vmangos d9173eca Map::ScriptCommand_SummonObject and WorldObject::SummonGameObject in Objects/Object.cpp."
 
 [[known_gaps]]
-description = "Script command 77 (SCRIPT_COMMAND_SET_FLY) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 9 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
-
-[[known_gaps]]
 description = "Script command 78 (SCRIPT_COMMAND_JOIN_CREATURE_GROUP) is refused by both the EventAI and delayed script compilers."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
@@ -767,12 +763,6 @@ description = "Both compilers translate command 87 for doors and buttons selecte
 path = "module/src/gameobject.rs"
 symbol = "reset_from_relay_in"
 evidence = "World Source 46417908, patch 10. Four rows name a spawn and five search by entry, including gossip script 575 for the dwarf hologram within ten yards. See vmangos d9173eca Map::ScriptCommand_ResetDoorOrButton and GameObject::ResetDoorOrButton."
-
-[[known_gaps]]
-description = "Both compilers support command 88 Stay and Follow. Attack and Dismiss remain unsupported."
-path = "module/src/creatures/pet.rs"
-symbol = "script_command"
-evidence = "World Source 46417908, patch 10. Eight creature_ai_scripts rows use Stay. generic_scripts has Stay in 4 and Follow in 866802 and 993701. Common Kitten 993701 stays on spawn, changes entry at four seconds, then addresses its owner and follows at five seconds. See vmangos d9173eca Map::ScriptCommand_SetCommandState and Unit::HandlePetCommand, importer/src/vmangos_spell.rs guardian_entry and the Common Kitten compiler test."
 
 [[known_gaps]]
 description = "Both compilers support command 89 by GameObject spawn or nearby entry. Delayed scripts check the target before the source. The animation packet uses the same Shard guid as the object create, which omits the entry bits checked by the Aurora’s Book trace."

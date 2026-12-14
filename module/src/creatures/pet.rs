@@ -348,6 +348,8 @@ pub(crate) fn apply_pet_command(
 pub enum ScriptPetCommand {
     Stay,
     Follow,
+    Attack,
+    Dismiss,
 }
 
 impl ScriptPetCommand {
@@ -355,6 +357,8 @@ impl ScriptPetCommand {
         match value {
             "stay" => Ok(Self::Stay),
             "follow" => Ok(Self::Follow),
+            "attack" => Ok(Self::Attack),
+            "dismiss" => Ok(Self::Dismiss),
             _ => Err(format!("invalid pet command: {value}")),
         }
     }
@@ -362,7 +366,12 @@ impl ScriptPetCommand {
 
 /// Map::ScriptCommand_SetCommandState fails only for a missing or non-creature source.
 /// Unit::HandlePetCommand ignores creatures without CharmInfo or a present owner.
-pub(crate) fn script_command(ctx: &ReducerContext, guid: u64, state: ScriptPetCommand) -> bool {
+pub(crate) fn script_command(
+    ctx: &ReducerContext,
+    guid: u64,
+    state: ScriptPetCommand,
+    target: u64,
+) -> bool {
     let entities = ctx.db.game_world_entity();
     let Some(pet) = entities.guid().find(guid).filter(|unit| !unit.is_player()) else {
         return false;
@@ -376,9 +385,38 @@ pub(crate) fn script_command(ctx: &ReducerContext, guid: u64, state: ScriptPetCo
     let id = match state {
         ScriptPetCommand::Stay => CMD_STAY,
         ScriptPetCommand::Follow => CMD_FOLLOW,
+        ScriptPetCommand::Attack => CMD_ATTACK,
+        ScriptPetCommand::Dismiss => CMD_DISMISS,
     };
     let guardian = super::guardian::is_guardian(ctx, guid);
     if guardian || commanded(ctx, &owner, guid).is_some() {
+        if id == CMD_ATTACK || id == CMD_DISMISS {
+            if guardian {
+                // Guardians share no command bar with the owner's primary pet.
+                if id == CMD_DISMISS {
+                    super::despawn_creature_entity(ctx, guid);
+                } else if let Some(unit) = entities.guid().find(target) {
+                    if let Some(reason) = attack_refusal(ctx, &owner, guid, &unit, true) {
+                        crate::native::pet::attack_failed(ctx, owner.guid, reason);
+                    } else {
+                        take_victim(ctx, guid, target);
+                        super::cycle::start_pet_chase(ctx, &pet, target);
+                        crate::native::pet::attack_started(ctx, owner.guid, guid, false);
+                    }
+                } else {
+                    crate::native::pet::attack_failed(ctx, owner.guid, AttackRefusal::Missing);
+                }
+            } else {
+                command(
+                    ctx,
+                    &owner,
+                    pet,
+                    (u32::from(ACT_COMMAND) << 24) | u32::from(id),
+                    target,
+                );
+            }
+            return true;
+        }
         let orders = (!guardian).then(|| current_orders(ctx, pet.owner_guid));
         movement_order(ctx, pet, id, orders);
     }

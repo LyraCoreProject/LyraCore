@@ -18,6 +18,7 @@ pub const FALLING_FAR: u32 = 0x4000;
 // SWIMMING also applies at the surface; combine it with the liquid height.
 pub const SWIMMING: u32 = 0x0020_0000;
 pub const SPLINE_ELEVATION: u32 = 0x0400_0000;
+pub const MOVED: u32 = 0x0080_0000;
 pub const FLYING: u32 = 0x0100_0000;
 pub const ON_TRANSPORT: u32 = 0x0200_0000;
 pub const WATER_WALK: u32 = 0x1000_0000;

@@ -1003,6 +1003,7 @@ impl Compiling<'_> {
                 }
                 Ok(format!("follow-escort:{a}"))
             }
+            77 if a <= 1 => Ok(format!("set-fly:{a}")),
             86 if a <= 1 => Ok(format!("set-pvp:{a}")),
             88 => Ok(format!("creature-control:{}", c.command_state()?)),
             68 | 90 | 92 => {
@@ -1036,7 +1037,7 @@ impl Compiling<'_> {
             // the GameObject into the summoner slot and keep the player as target.
             2 | 4 | 10 | 15 if self.actor.kind() == Kind::GameObject => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
-            1 | 5 | 6 | 8 | 10 | 35 | 73 | 74 | 90 if self.actor.kind().is_unit() => {}
+            1 | 5 | 6 | 8 | 10 | 35 | 73 | 74 | 77 | 90 if self.actor.kind().is_unit() => {}
             5 | 6 | 8 | 10 | 35 | 73 | 74 => return Err(self.refused("source-kind")),
             _ => self.creature_acts()?,
         }
@@ -3094,6 +3095,8 @@ mod tests {
             (56, 0, "remove-guardians:0", "remove-guardians:0"),
             (88, 0, "command-state:stay", "command-state:stay"),
             (88, 1, "command-state:follow", "command-state:follow"),
+            (88, 2, "command-state:attack", "command-state:attack"),
+            (88, 3, "command-state:dismiss", "command-state:dismiss"),
         ] {
             let mut command = step(kind, [value, 0, 0, 0]);
             command.position[0] = 17.0;
@@ -3110,7 +3113,7 @@ mod tests {
             step(51, [3, 0, 0, 0]),
             step(52, [2, 0, 0, 0]),
             step(52, [1, 1, 0, 0]),
-            step(88, [2, 0, 0, 0]),
+            step(88, [4, 0, 0, 0]),
             step(88, [256, 0, 0, 0]),
         ] {
             assert!(compile(&invalid).is_err());
