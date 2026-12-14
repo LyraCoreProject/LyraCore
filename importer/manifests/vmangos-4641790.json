@@ -2354,6 +2354,16 @@
       },
       "locked_rows": 2677
     },
+    "item_required_target": {
+      "columns": {
+        "integer": [
+          "entry",
+          "target_entry",
+          "type"
+        ]
+      },
+      "locked_rows": 37
+    },
     "item_template": {
       "columns": {
         "integer": [
