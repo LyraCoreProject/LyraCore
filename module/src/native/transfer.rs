@@ -579,7 +579,7 @@ fn import_arrival(ctx: &ReducerContext, arrival: Arrival) -> Result<(), String> 
     let account_row: crate::auth::Account = peer_call::decode(&account)
         .map_err(|error| format!("the Import's Account does not decode: {error}"))?;
     let session_row: crate::auth::Session =
-        peer_call::decode(super::realm_shard::session_parts(&adoption.session).2)
+        peer_call::decode(super::realm_shard::session_parts(&adoption.session).bytes)
             .map_err(|error| format!("the Import's Session does not decode: {error}"))?;
     let decoded: transfer::ExportBlob = peer_call::decode(&blob)
         .map_err(|error| format!("the Import's export blob does not decode: {error}"))?;

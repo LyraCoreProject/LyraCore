@@ -85,23 +85,74 @@ pub(super) fn session_blob(ctx: &ReducerContext, session: &Session) -> Vec<u8> {
     // The low bits remain the DBC locale. Windows sessions keep the existing envelope.
     let locale = locale | (u8::from(crate::auth::mac_client(ctx, session.account_id)) << 7);
     let bytes = blob(session);
+    if let Some((played, since)) = super::play_time::history(ctx, session.account_id) {
+        return [
+            LOCALIZED_SESSION,
+            &[locale | 0x40],
+            &played.to_le_bytes(),
+            &since.to_le_bytes(),
+            &bytes,
+        ]
+        .concat();
+    }
     if locale == 0 {
         return bytes;
     }
     [LOCALIZED_SESSION, &[locale], bytes.as_slice()].concat()
 }
 
-pub(super) fn session_parts(session: &[u8]) -> (u8, bool, &[u8]) {
-    match session.strip_prefix(LOCALIZED_SESSION) {
-        Some([tag, bytes @ ..]) if tag & 0x7f <= 8 => (tag & 0x7f, tag & 0x80 != 0, bytes),
-        _ => (0, false, session),
+pub(super) struct SessionParts<'a> {
+    locale: u8,
+    mac: bool,
+    history: Option<(u64, u64)>,
+    pub bytes: &'a [u8],
+}
+
+pub(super) fn session_parts(session: &[u8]) -> SessionParts<'_> {
+    let mut parts = SessionParts {
+        locale: 0,
+        mac: false,
+        history: None,
+        bytes: session,
+    };
+    if let Some([tag, rest @ ..]) = session.strip_prefix(LOCALIZED_SESSION) {
+        if tag & 0x3f > 8 {
+            return parts;
+        }
+        parts.bytes = if tag & 0x40 != 0 {
+            let Some((played, rest)) = rest.split_first_chunk::<8>() else {
+                return parts;
+            };
+            let Some((since, rest)) = rest.split_first_chunk::<8>() else {
+                return parts;
+            };
+            parts.history = Some((u64::from_le_bytes(*played), u64::from_le_bytes(*since)));
+            rest
+        } else {
+            rest
+        };
+        parts.locale = tag & 0x3f;
+        parts.mac = tag & 0x80 != 0;
     }
+    parts
 }
 
 pub(super) fn store_session(ctx: &ReducerContext, session: &[u8]) -> Result<(), String> {
-    let (locale, mac, bytes) = session_parts(session);
-    let session: Session = super::peer_call::decode(bytes)?;
-    crate::auth::set_account_locale(ctx, session.account_id, locale, mac);
+    use super::game_native_player;
+    let parts = session_parts(session);
+    let session: Session = super::peer_call::decode(parts.bytes)?;
+    crate::auth::set_account_locale(ctx, session.account_id, parts.locale, parts.mac);
+    if let Some((played, since)) = parts.history {
+        if ctx
+            .db
+            .game_native_player()
+            .account_id()
+            .find(session.account_id)
+            .is_none()
+        {
+            super::play_time::inherit(ctx, session.account_id, played, since);
+        }
+    }
     let sessions = ctx.db.game_session();
     sessions.account_id().delete(session.account_id);
     sessions.insert(session);
@@ -795,6 +846,7 @@ pub(super) fn drop_away(
             && away.world.or_else(|| world_shard(ctx)) == Some(world)
             && arrival.is_none_or(|arrival| arrival == away.arrival)
     }) {
+        super::play_time::leave(ctx, account_id);
         super::chat::end_whispers(ctx, away.character_guid);
         crate::meeting_stone::remove_solo_seeker(ctx, away.character_guid);
         aways.account_id().delete(account_id);
@@ -1168,10 +1220,14 @@ mod tests {
     #[test]
     fn session_preferences_preserve_the_inner_transfer_payload() {
         let bytes = [17, 23, 29];
-        assert_eq!(session_parts(&bytes), (0, false, &bytes[..]));
+        assert_eq!(session_parts(&bytes).bytes, &bytes);
         for (tag, locale, mac) in [(2, 2, false), (128, 0, true), (131, 3, true)] {
             let wrapped = [LOCALIZED_SESSION, &[tag], &bytes].concat();
-            assert_eq!(session_parts(&wrapped), (locale, mac, &bytes[..]));
+            let parts = session_parts(&wrapped);
+            assert_eq!(
+                (parts.locale, parts.mac, parts.bytes),
+                (locale, mac, &bytes[..])
+            );
         }
     }
 

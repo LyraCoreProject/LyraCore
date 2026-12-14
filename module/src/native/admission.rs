@@ -93,6 +93,7 @@ pub(super) fn request(
     if let Some(previous) = ctx.db.game_native_admission().account_id().find(account_id) {
         super::disconnect(ctx, previous.connection_id);
     }
+    super::play_time::session_started(ctx, account_id);
     ctx.db.game_native_admission().insert(NativeAdmission {
         ticket: 0,
         connection_id,
