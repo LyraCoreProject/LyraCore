@@ -118,8 +118,25 @@ impl AoiViewer {
         if !self.in_sight(entity, concealment) {
             return false;
         }
+        if self.guid == entity.guid || !entity.is_player() {
+            return true;
+        }
+        let Some(viewer) = ctx.db.game_world_entity().guid().find(self.guid) else {
+            return false;
+        };
+        if viewer.is_flying() || entity.is_flying() {
+            let held = player_grant(ctx, self.guid, entity.guid).is_some();
+            let limit = flight_range(viewer.is_flying(), held, player_radii(ctx, &viewer, entity));
+            if !within_flight_range(viewer.x - entity.x, viewer.y - entity.y, limit) {
+                return false;
+            }
+        }
+        self.detects(ctx, entity)
+    }
+
+    fn detects(&self, ctx: &ReducerContext, entity: &WorldEntity) -> bool {
         let released = entity.player_flags & GHOST != 0;
-        if self.guid == entity.guid || !entity.is_player() || (!self.is_ghost && !released) {
+        if !self.is_ghost && !released {
             return true;
         }
         if crate::group::same_group(ctx, self.guid, entity.guid) {
@@ -169,8 +186,11 @@ impl AoiViewer {
 
     fn in_sight(&self, entity: &WorldEntity, concealment: Concealment) -> bool {
         self.contains(entity.map_id, entity.instance_id, entity.cell)
-            && (self.guid == entity.guid
-                || (!concealment.stealthed && (self.is_ghost || !concealment.from_living)))
+            && (self.guid == entity.guid || self.can_see(concealment))
+    }
+
+    fn can_see(&self, concealment: Concealment) -> bool {
+        !concealment.stealthed && (self.is_ghost || !concealment.from_living)
     }
 
     fn contains(&self, map_id: u32, instance_id: u64, cell: i64) -> bool {
@@ -189,6 +209,111 @@ impl AoiViewer {
             && x.abs_diff(other_x) <= span as u32
             && y.abs_diff(other_y) <= span as u32
     }
+}
+
+// WorldObject::IsWithinVisibilityDistanceOf uses horizontal distance. A passenger
+// keeps all subjects for the object grey distance, a ground viewer for the unit one.
+fn flight_range(flying_viewer: bool, held: bool, radii: f32) -> f32 {
+    let grey = match (held, flying_viewer) {
+        (false, _) => 0.0,
+        (true, true) => 10.0,
+        (true, false) => 1.0,
+    };
+    lyracore_shared::spatial::DEFAULT_VISIBILITY_RADIUS + grey + radii
+}
+
+fn within_flight_range(dx: f32, dy: f32, limit: f32) -> bool {
+    dx * dx + dy * dy < limit * limit
+}
+
+fn player_radii(ctx: &ReducerContext, a: &WorldEntity, b: &WorldEntity) -> f32 {
+    use crate::combat::reach::bounding_radius;
+    bounding_radius(ctx, a) + bounding_radius(ctx, b)
+}
+
+fn player_grant(ctx: &ReducerContext, viewer: u64, subject: u64) -> Option<AoiGrant> {
+    ctx.db
+        .game_aoi_grant()
+        .by_viewer()
+        .filter((viewer, WORLD_ENTITY, subject))
+        .next()
+}
+
+pub(crate) struct FlightSight {
+    x: f32,
+    y: f32,
+    limit: f32,
+    held: bool,
+}
+
+impl FlightSight {
+    pub(crate) fn crosses(&self, x: f32, y: f32) -> bool {
+        within_flight_range(x - self.x, y - self.y, self.limit) != self.held
+    }
+}
+
+/// The sight boundary can fall inside a cell. Reconcile both directions and give
+/// the route clock the next boundaries, so it can skip ticks between crossings.
+pub(crate) fn flight_sight(ctx: &ReducerContext, flyer: &WorldEntity) -> Option<Vec<FlightSight>> {
+    let viewers = ctx.db.game_aoi_viewer();
+    let passenger = viewers.guid().find(flyer.guid);
+    let mut boundaries = Vec::new();
+    if viewers.count() <= u64::from(passenger.is_some()) {
+        return Some(boundaries);
+    }
+    // Include the grey distance, both bounding radii and viewer cell jitter.
+    for cell in cells_within(flyer.cell, KEEP_HALF_SPAN) {
+        let key = (flyer.map_id, flyer.instance_id, cell);
+        for observer in viewers
+            .by_cell()
+            .filter(key)
+            .filter(|v| v.guid != flyer.guid)
+        {
+            let Some(peer) = ctx.db.game_world_entity().guid().find(observer.guid) else {
+                continue;
+            };
+            let radii = player_radii(ctx, flyer, &peer);
+            let dx = flyer.x - peer.x;
+            let dy = flyer.y - peer.y;
+            let mut reconcile = |viewer: &AoiViewer, subject: &WorldEntity, flying: bool| {
+                let existing = player_grant(ctx, viewer.guid, subject.guid);
+                let range = flight_range(flying, existing.is_some(), radii);
+                let inside = within_flight_range(dx, dy, range);
+                match (existing, inside) {
+                    (Some(row), false) => revoke(ctx, &row),
+                    (None, true) => {
+                        if !viewer.can_see(Concealment::of(ctx, subject))
+                            || !viewer.detects(ctx, subject)
+                        {
+                            return true;
+                        }
+                        if !grant(ctx, viewer.guid, WORLD_ENTITY, subject.guid, false) {
+                            return false;
+                        }
+                    }
+                    _ => {}
+                }
+                boundaries.push(FlightSight {
+                    x: peer.x,
+                    y: peer.y,
+                    limit: flight_range(flying, inside, radii),
+                    held: inside,
+                });
+                true
+            };
+            // A failed CREATE disconnects its viewer.
+            if !reconcile(&observer, flyer, peer.is_flying()) {
+                continue;
+            }
+            if passenger
+                .as_ref()
+                .is_some_and(|viewer| !reconcile(viewer, &peer, true))
+            {
+                return None;
+            }
+        }
+    }
+    Some(boundaries)
 }
 
 fn near_ghost_corpse(corpse: [f32; 3], subject: [f32; 3]) -> bool {
@@ -267,7 +392,10 @@ pub(crate) fn entity_changed(
             };
             let jitter =
                 moved == viewer && near_cell(previous.cell, entity.x, entity.y, AOI_HYSTERESIS_YD);
-            if previous != viewer && !jitter {
+            if old.is_some_and(|old| old.is_flying() && !entity.is_flying()) {
+                viewers.guid().update(viewer.clone());
+                refresh_viewer(ctx, &viewer);
+            } else if previous != viewer && !jitter {
                 viewers.guid().update(viewer.clone());
                 if moved == viewer {
                     shift_viewer(ctx, &previous, &viewer);
@@ -287,6 +415,7 @@ pub(crate) fn entity_changed(
         Some(old)
             if old.map_id == entity.map_id
                 && old.instance_id == entity.instance_id
+                && (!old.is_flying() || entity.is_flying())
                 && old.npc_flags == entity.npc_flags
                 && (old.player_flags ^ entity.player_flags) & GHOST == 0
                 && (!entity.is_player() || old.dead == entity.dead) =>
@@ -753,6 +882,31 @@ fn revoke(ctx: &ReducerContext, grant: &AoiGrant) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn taxi_sight_checks_the_circle_in_both_directions_and_keeps_distinct_grey_distances() {
+        let radii = 0.389 + 0.389;
+        for flying in [false, true] {
+            let limit = flight_range(flying, false, radii);
+            assert!(within_flight_range(60.0, 80.0, limit));
+            assert!(!within_flight_range(80.0, 80.0, limit));
+            assert!(!within_flight_range(100.0 + radii, 0.0, limit));
+        }
+        let mut sight = FlightSight {
+            x: 200.0,
+            y: 0.0,
+            limit: flight_range(false, false, radii),
+            held: false,
+        };
+        assert!(!sight.crosses(98.0, 0.0));
+        assert!(sight.crosses(100.0, 0.0));
+        sight.held = true;
+        sight.limit = flight_range(false, true, radii);
+        assert!(sight.crosses(98.0, 0.0));
+        sight.limit = flight_range(true, true, radii);
+        assert!(!sight.crosses(98.0, 0.0));
+        assert!(sight.crosses(89.0, 0.0));
+    }
 
     #[test]
     fn object_distance_extends_the_map_range_without_extending_its_grey_distance() {

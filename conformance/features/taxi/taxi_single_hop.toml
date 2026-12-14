@@ -192,11 +192,16 @@ description = "The b38526fa imported-world audit exposes passenger_update_delive
 path = "module/src/native/world.rs"
 symbol = "enter_character"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/CharacterHandler.cpp"
-[[known_gaps]]
-description = "LyraCore grants the AOI as a square of five 50 yd cells, so a viewer sees up to 150 yd where vmangos stops at 100 yd. The late observer gets the passenger's CREATE about 2 s early and some 70 yd up the route, and the passenger gets the observer's early too."
-path = "crates/lyracore-shared/src/spatial.rs"
-symbol = "BOX_HALF_SPAN"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/GridNotifiers.cpp"
+
+[[tests]]
+path = "module/src/aoi.rs"
+function = "taxi_sight_checks_the_circle_in_both_directions_and_keeps_distinct_grey_distances"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/native_conformance.rs"
+function = "a_new_viewer_receives_the_current_taxi_spline"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "The passenger receives the PLAYER_FLAGS update 1192 ms early on the flight with a late observer. The delivery tolerance is 1150 ms."
