@@ -680,6 +680,29 @@ fn model_extents_values_carry_the_bounding_radius_and_combat_reach_in_yards() {
 }
 
 #[test]
+fn a_peer_main_hand_update_matches_a_fresh_create_after_login_recovery() {
+    use crate::codec::{build_peer_create_object, EntityView};
+    let player = EntityView {
+        guid: 1,
+        type_mask: lyracore_shared::constants::type_mask::PLAYER,
+        unit_bytes_0: lyracore_shared::packing::unit_bytes_0(1, 1, 0, 1),
+        hidden_energy: 100,
+        ..Default::default()
+    };
+    let initial = build_peer_create_object(&player, &[worn_item(15, 1, 25, 0)]).unwrap();
+    let mut client: std::collections::BTreeMap<_, _> = initial.sent_fields().into_iter().collect();
+    assert_eq!(client[&440], 25);
+    for gear in [vec![], vec![worn_item(15, 2, 12282, 0)]] {
+        let item = gear.first().cloned().unwrap_or_default();
+        client.extend(sent_raw(&build_visible_item_values(1, 15, &item).unwrap()).fields);
+        let fresh = build_peer_create_object(&player, &gear).unwrap();
+        for field in [26, 440] {
+            assert_eq!(client[&field], fresh.field_value(field));
+        }
+    }
+}
+
+#[test]
 fn visible_item_values_render_and_clear_equipment_slots_only() {
     let sword = ItemInstanceView {
         random_property_id: 117,
