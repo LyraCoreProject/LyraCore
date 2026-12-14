@@ -200,7 +200,7 @@ impl Stage {
 }
 
 // A native player row is unique per Account, so the second looter needs its own.
-fn provision_second(shard: &Standalone) -> u64 {
+pub(super) fn provision_second(shard: &Standalone) -> u64 {
     let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
     shard.assert_call(
         "provision_account",
