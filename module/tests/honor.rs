@@ -865,6 +865,12 @@ fn realm(name: &str) -> (Standalone, String) {
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
+    // Orcs share the seeded Human home. Without its continent, login attempts
+    // to repair the bind from an Orc starting position the fixture lacks.
+    shard.insert_row(
+        "game_map",
+        &[("id", &0), ("map_type", &0), ("name", &"Eastern Kingdoms")],
+    );
     let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
     shard.assert_call(
         "provision_account",
