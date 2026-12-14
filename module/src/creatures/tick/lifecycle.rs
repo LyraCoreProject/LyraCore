@@ -322,16 +322,25 @@ pub(crate) fn respawn_on_evade(ctx: &ReducerContext, member: &WorldEntity) {
     }
 }
 
+// BattleGround::CanBeSpawned: at this pin a creature has at most one event.
+// battle::show_creature removes a hidden copy's corpse and disarms its spawn,
+// so only an active copy can have a pending death deadline.
+fn group_respawn_pending(
+    now: Timestamp,
+    spawn_deadline: Timestamp,
+    corpse: Option<&CreatureCorpseTimer>,
+    disabled: impl FnOnce(Timestamp) -> bool,
+) -> bool {
+    let deadline = corpse.map_or(spawn_deadline, |timer| timer.respawn_at);
+    deadline > now && !disabled(deadline)
+}
+
 fn respawn_group(
     ctx: &ReducerContext,
     member: &CreatureSpawn,
     slot: &CreatureFormation,
     next_waypoint_id: &mut Option<u64>,
 ) {
-    // Battleground event membership is not imported. Do not bypass its spawn permission.
-    if lyracore_shared::battleground::kind_of_map(member.map_id).is_some() {
-        return;
-    }
     let groups = ctx.db.game_creature_formation();
     let peers = groups
         .by_leader()
@@ -350,10 +359,9 @@ fn respawn_group(
             }
             // During corpse decay the pending respawn belongs to the corpse timer.
             let corpse = timers.creature_guid().find(peer.guid);
-            let deadline = corpse
-                .as_ref()
-                .map_or(peer.respawn_at, |timer| timer.respawn_at);
-            if deadline <= now || crate::time::is_never(ctx, deadline) {
+            if !group_respawn_pending(now, peer.respawn_at, corpse.as_ref(), |deadline| {
+                crate::time::is_never(ctx, deadline)
+            }) {
                 continue;
             }
             if let Some(mut timer) = corpse {
@@ -656,6 +664,19 @@ mod tests {
 
     fn normal(base_secs: u32) -> CreatureCorpseTimer {
         CreatureCorpseTimer::new(1, at(0), 300, base_secs, false)
+    }
+
+    #[test]
+    fn battleground_groups_revive_active_corpses_and_waiting_copies_but_not_hidden_copies() {
+        let off = at(i64::from(u32::MAX) * 1000);
+        let pending = |deadline, corpse| {
+            group_respawn_pending(at(1000), deadline, corpse, |time| time == off)
+        };
+        let corpse = normal(60);
+        assert!(pending(off, Some(&corpse)));
+        assert!(pending(corpse.respawn_at, None));
+        assert!(!pending(off, None));
+        assert!(!pending(at(1000), None));
     }
 
     #[test]
