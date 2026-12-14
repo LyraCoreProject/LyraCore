@@ -531,6 +531,7 @@ pub(super) fn detach(ctx: &ReducerContext, player: &NativePlayer, departure: Cha
     }
     super::clear_audience(ctx, connection_id);
     super::member_stats::stop(ctx, connection_id);
+    super::mail::close(ctx, connection_id);
     super::logout::stop(ctx, connection_id);
     super::teleport::restore_origin(ctx, guid, player.teleport_origin);
     ctx.db

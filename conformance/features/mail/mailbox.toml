@@ -31,12 +31,6 @@ symbol = "receive"
 evidence = "mailbox step list_letter; vmangos d9173eca src/game/Handlers/MailHandler.cpp:720 HandleGetMailList (Opcodes.cpp:662)"
 
 [[known_gaps]]
-description = "With two unread delivered letters, marking the same one read twice leaves the next-mail query reporting unread Mail. vmangos can report none until the count is refreshed."
-path = "module/src/mail.rs"
-symbol = "has_unread"
-evidence = "Static comparison at e5550d70a against vmangos d9173eca. apply_mark_read updates only an unread row and has_unread scans delivered rows. MailHandler.cpp 435-455 WorldSession::HandleMailMarkAsRead decrements even for an already read letter. MasterPlayer.h 72-73 stores that count for HandleQueryNextMailTime at MailHandler.cpp 903-910."
-
-[[known_gaps]]
 description = "For offline recipients, several expired letters can all return to their senders before the next vmangos mail sweep. LyraCore schedules each letter separately. The running vmangos server checks after more than 30 minutes since the last pass, defers while queries are pending and selects only the configured batch, five letters by default."
 path = "module/src/mail_timer.rs"
 symbol = "fire_mail_timer"
