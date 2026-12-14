@@ -1423,8 +1423,9 @@ fn a_possessed_character_flees_and_stops_when_the_fear_ends() {
     let mut priest = charmer("possessed-fear");
     let rival = priest.rival();
     let scarer = priest.boar(8, CHARM_LEVEL_CAP);
+    let flagged = flags(&priest.unit(rival)) | PVP;
     priest.shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET faction_template = {ENEMY_FACTION}, godmode = false WHERE guid = {rival}"
+        "UPDATE game_world_entity SET faction_template = {ENEMY_FACTION}, unit_flags = {flagged}, godmode = false WHERE guid = {rival}"
     ));
     priest.shard.assert_sql(&format!(
         "UPDATE game_spell SET attributes = 0 WHERE spell_id = {POSSESS}"
