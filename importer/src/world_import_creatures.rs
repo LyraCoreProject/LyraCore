@@ -1849,6 +1849,7 @@ fn formations(
 /// Creature templates and EventAI broadcasts must agree about scripted speakers.
 /// These summons have no local placement to bring them into a scoped import.
 pub(super) fn include_summoned_speakers(entries: &mut HashSet<u64>) {
+    u2_b_creatures::include_route_summons(entries);
     if entries.contains(&10162) {
         entries.insert(11583); // Victor Nefarius summons Nefarian.
     }
@@ -2162,6 +2163,9 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
     }))?);
     Ok(plan)
 }
+
+#[path = "u2_b_creatures.rs"]
+mod u2_b_creatures;
 
 #[cfg(test)]
 pub(crate) mod tests {

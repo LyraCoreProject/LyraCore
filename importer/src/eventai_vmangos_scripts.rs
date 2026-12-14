@@ -665,6 +665,20 @@ fn compile_with_roles(
             target: &target,
         };
         let instruction = match (table, id, command.kind, command.longs, command.flags) {
+            // Placing Message to the Wildhammer. The focus is a GameObject,
+            // so the player for UpdatePvP(true, true) is the spell caster.
+            (ScriptTable::Event, 8608, 86, [1, 0, 0, 0], 0) if command.target == 0 => {
+                "refresh-pvp".into()
+            }
+            (ScriptTable::CreatureMovement, 7981502 | 147803, 78, [1, 0, 0, 0], SWAP_FINAL)
+                if command.target == 11 =>
+            {
+                let [distance, _, _, angle] = command.position;
+                format!("join-patrol:{distance}:{angle}")
+            }
+            (ScriptTable::CreatureMovement, 7981501 | 7981530 | 147894, 79, [0, 0, 0, 0], 0) => {
+                "leave-patrol".into()
+            }
             (ScriptTable::CreatureMovement, 384911 | 385012, 37, [1, 3, 0, 0], 0) => {
                 source.encounter_command(id / 100, command)?
             }
@@ -989,6 +1003,9 @@ impl Compiling<'_> {
             20 if a == 7 && self.target.kind() == Kind::Creature => {}
             // Sethir's generic script swaps the original speaker back from the target slot.
             0 if matches!(self.actor, Party::Target(Kind::Unit)) => {}
+            // ScriptCommand_SummonCreature accepts a WorldObject. The valves swap
+            // the GameObject into the summoner slot and keep the player as target.
+            10 if self.actor.kind() == Kind::GameObject => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
             1 | 5 | 8 | 10 | 35 | 70 | 73 | 74 | 83 if self.actor.kind().is_unit() => {}
             5 | 8 | 10 | 35 | 70 | 73 | 74 | 83 => return Err(self.refused("source-kind")),
@@ -1206,6 +1223,10 @@ impl Compiling<'_> {
         ))
     }
 }
+
+#[cfg(test)]
+#[path = "u2_b_tests.rs"]
+mod u2_b_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1441,7 +1462,7 @@ mod tests {
         );
     }
 
-    fn script_conditions(source: &mut Source, rows: &str) {
+    pub(super) fn script_conditions(source: &mut Source, rows: &str) {
         let db = crate::world_source::fixture_sql(&format!(
             "CREATE TABLE conditions (condition_entry INTEGER PRIMARY KEY, type INTEGER,
              value1 INTEGER, value2 INTEGER, value3 INTEGER, value4 INTEGER, flags INTEGER);
@@ -1450,7 +1471,7 @@ mod tests {
         (source.predicates, source.evaluable) = super::super::predicates(&db).unwrap();
     }
 
-    fn launch_script(id: u32) -> Command {
+    pub(super) fn launch_script(id: u32) -> Command {
         let mut start = step(39, [id, 0, 0, 0]);
         start.ints[0] = 100;
         start
@@ -3644,7 +3665,12 @@ mod tests {
         );
     }
 
-    fn aimed(kind: u32, longs: [u32; 4], target: (u32, [u32; 2]), flags: u32) -> Command {
+    pub(super) fn aimed(
+        kind: u32,
+        longs: [u32; 4],
+        target: (u32, [u32; 2]),
+        flags: u32,
+    ) -> Command {
         Command {
             target: target.0,
             target_params: target.1,
