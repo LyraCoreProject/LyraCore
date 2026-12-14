@@ -1,4 +1,4 @@
-use crate::creatures::tick::CreaturePathPoint;
+use crate::creatures::tick::{game_creature_corpse_timer, CreaturePathPoint};
 use crate::CreatureAiState;
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
 
@@ -37,6 +37,16 @@ pub struct CreatureAiSummonExpiry {
     /// Elemental slot or NO_TOTEM_SLOT for an unslotted totem. Other summons store None.
     #[default(None::<u8>)]
     pub totem_slot: Option<u8>,
+    #[default(false)]
+    pub paused: bool,
+    #[default(0.0f32)]
+    pub home_orientation: f32,
+    /// Only while DEAD between RemoveCorpse and Creature::Update.
+    #[default(None::<crate::CreatureSpawn>)]
+    pub waiting: Option<crate::CreatureSpawn>,
+    #[index(btree)]
+    #[default(0u32)]
+    pub waiting_entry: u32,
 }
 
 /// What ends a temporary summon: a vmangos `TempSummonType`, ruled by `TemporarySummon::Update`.
@@ -48,7 +58,7 @@ pub enum SummonDespawn {
     TimedOutOfCombat,
     TimedCombatOrDead,
     TimedCombatOrCorpse,
-    /// A corpse vmangos leaves to decay: it goes at its time, once its loot is settled.
+    /// Compatibility with a corpse already counting down at upgrade.
     Corpse,
     /// vmangos CORPSE_DESPAWN: no time and no corpse.
     AtDeath,
@@ -67,8 +77,7 @@ pub enum SummonDespawn {
 pub(crate) struct SummonCheck {
     pub dead: bool,
     pub engaged: bool,
-    /// An open Loot Roll or a withheld item on the corpse.
-    pub loot_open: bool,
+    pub paused: bool,
     /// How long this creature's corpse lies.
     pub corpse_ms: u32,
     pub lifetime_ms: u32,
@@ -100,48 +109,58 @@ impl SummonDespawn {
         let SummonCheck {
             dead,
             engaged,
-            loot_open,
+            paused,
             corpse_ms,
             lifetime_ms,
             remaining_ms,
             elapsed_ms,
         } = check;
-        let mut counted = remaining_ms.saturating_sub(elapsed_ms);
-        if self == Self::Corpse && dead {
-            counted = counted.min(corpse_ms);
+        if paused {
+            return Some((self, remaining_ms));
         }
-        let stays = |remaining_ms| (remaining_ms != 0).then_some((self, remaining_ms));
-        let corpse = |time_ms: u32| Some((Self::Corpse, time_ms.min(corpse_ms).max(1)));
-        let out_of_combat = || {
-            summon_lifetime_after(engaged, lifetime_ms, remaining_ms, elapsed_ms)
-                .map(|remaining_ms| (self, remaining_ms))
-        };
-        // vmangos holds the summon at the end of its time until it leaves combat.
-        let through_combat = || {
-            if counted == 0 && engaged {
-                Some((self, 0))
-            } else {
-                stays(counted)
+        let counted = remaining_ms.saturating_sub(elapsed_ms);
+        let stays = |ms| (ms != 0).then_some((self, ms));
+        if dead {
+            return match self {
+                Self::AtDeath | Self::TimedOrCorpse | Self::TimedCombatOrCorpse => None,
+                Self::Corpse => stays(counted.min(corpse_ms)),
+                Self::Timed
+                | Self::TimedOutOfCombat
+                | Self::CorpseTimed
+                | Self::TimedCombatOrDead => stays(counted),
+                Self::TimedOrDead | Self::WithCorpse => Some((self, corpse_ms)),
+                Self::Manual | Self::TimedDeath => Some((self, remaining_ms)),
+            };
+        }
+        match self {
+            Self::Corpse | Self::Timed => stays(counted),
+            Self::AtDeath | Self::CorpseTimed | Self::WithCorpse | Self::Manual => {
+                Some((self, remaining_ms))
             }
-        };
-        match (self, dead) {
-            (Self::Corpse, _) if counted == 0 && loot_open => Some((self, 0)),
-            (Self::Corpse, _) | (Self::Timed, false) => stays(counted),
-            (Self::TimedOrCorpse | Self::TimedCombatOrCorpse | Self::AtDeath, true) => None,
-            (Self::TimedOrDead | Self::WithCorpse | Self::Manual | Self::TimedDeath, true) => {
-                corpse(corpse_ms)
+            Self::TimedDeath => Some((self, counted)),
+            Self::TimedOrCorpse | Self::TimedOrDead | Self::TimedOutOfCombat => {
+                summon_lifetime_after(engaged, lifetime_ms, remaining_ms, elapsed_ms)
+                    .map(|ms| (self, ms))
             }
-            (Self::Timed | Self::TimedOutOfCombat, true) if counted == 0 => None,
-            (Self::Timed | Self::TimedOutOfCombat, true) => corpse(counted),
-            (Self::TimedCombatOrDead | Self::CorpseTimed, true) => corpse(lifetime_ms),
-            (Self::AtDeath | Self::CorpseTimed | Self::WithCorpse | Self::Manual, false) => {
-                Some((self, 0))
-            }
-            (Self::TimedDeath, false) => Some((self, counted)),
-            (Self::TimedOrCorpse | Self::TimedOrDead | Self::TimedOutOfCombat, false) => {
-                out_of_combat()
-            }
-            (Self::TimedCombatOrDead | Self::TimedCombatOrCorpse, false) => through_combat(),
+            Self::TimedCombatOrDead | Self::TimedCombatOrCorpse if engaged => Some((self, counted)),
+            Self::TimedCombatOrDead | Self::TimedCombatOrCorpse => stays(counted),
+        }
+    }
+
+    // TemporarySummon::Update runs before Creature::Update. The other types
+    // unconditionally unsummon in DEAD, even when command 71 made respawn due.
+    fn survives_removal(self) -> bool {
+        matches!(
+            self,
+            Self::Manual | Self::CorpseTimed | Self::Timed | Self::TimedOutOfCombat
+        )
+    }
+
+    fn respawn_secs(self, lifetime_ms: u32) -> u32 {
+        if lifetime_ms != 0 && matches!(self, Self::Manual | Self::Timed | Self::TimedOutOfCombat) {
+            lifetime_ms / 1000
+        } else {
+            25
         }
     }
 }
@@ -355,6 +374,10 @@ fn spawn_at_actor<W: EventAiWorld>(
         world.eventai_release_summon_sequence(sequence);
         return ActionResult::Refused;
     };
+    if world.eventai_spawner_guid(guid).is_some() || world.eventai_unit(guid).is_some() {
+        world.eventai_release_summon_sequence(sequence);
+        return ActionResult::Refused;
+    }
     let location = SummonLocation {
         x: summoner.x,
         y: summoner.y,
@@ -546,6 +569,97 @@ pub(crate) fn scripted_react_state(ctx: &ReducerContext, creature_guid: u64) -> 
     }
 }
 
+/// Map::ScriptCommand_RespawnCreature calls SetDeathState(JUST_DIED) directly.
+/// This clears combat and auras without awarding a kill or running Unit::Kill.
+fn just_died(ctx: &ReducerContext, mut unit: crate::WorldEntity) -> Option<crate::WorldEntity> {
+    if unit.dead {
+        return Some(unit);
+    }
+    let guid = unit.guid;
+    crate::creatures::leg::stop(ctx, &mut unit);
+    unit.dead = true;
+    unit.health = 0;
+    unit.target_guid = 0;
+    unit.npc_flags = 0;
+    unit.update(ctx);
+    crate::combat::disengage(ctx, guid);
+    crate::combo::forget(ctx, guid);
+    crate::spell::break_channel(ctx, guid);
+    crate::spell::remove_auras_on_death(ctx, guid);
+    ctx.db.game_world_entity().guid().find(guid)
+}
+
+fn respawn_dynamic(
+    ctx: &ReducerContext,
+    guid: u64,
+    scope: (u32, u64),
+    even_alive: bool,
+) -> Result<(), String> {
+    let table = ctx.db.game_creature_ai_summon_expiry();
+    if let Some(mut timer) = table.creature_guid().find(guid) {
+        if let Some(spawn) = timer
+            .waiting
+            .as_mut()
+            .filter(|s| (s.map_id, s.instance_id) == scope)
+        {
+            spawn.respawn_at = crate::time::now(ctx);
+            rearm(ctx, timer, 1);
+            return Ok(());
+        }
+    }
+    let entity = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .filter(|u| !u.is_player() && (u.map_id, u.instance_id) == scope && (u.dead || even_alive))
+        .ok_or_else(|| format!("cannot respawn creature {guid}"))?;
+    // Pet::SetDeathState keeps the owner's active pet and applies the happiness cost once.
+    if !entity.dead
+        && entity.owner_guid != 0
+        && !lyracore_shared::instance::BATTLEGROUND_MAPS.contains(&entity.map_id)
+    {
+        use crate::creatures::pet_care::{modify_happiness, HAPPINESS_BAND};
+        modify_happiness(ctx, guid, -(HAPPINESS_BAND as i32));
+    }
+    let flags = entity.npc_flags;
+    let Some(mut unit) = just_died(ctx, entity) else {
+        return Ok(());
+    };
+    if let Some(timer) = temporary_timer(ctx, guid) {
+        if timer.despawn.survives_removal() {
+            wait_for_respawn(ctx, timer, &unit, crate::time::now(ctx));
+        } else {
+            crate::creatures::despawn_creature_entity(ctx, guid);
+        }
+        return Ok(());
+    }
+    crate::creatures::reset_creature_lifecycle(ctx, guid);
+    crate::loot::reap_corpse_loot_family(ctx, guid);
+    ctx.db
+        .game_creature_corpse_timer()
+        .creature_guid()
+        .delete(guid);
+    unit.npc_flags = flags;
+    unit.dynamic_flags = 0;
+    unit.unit_flags &= !lyracore_shared::constants::unit_flags::STUNNED;
+    unit.health = unit.max_health;
+    unit.power = unit.max_power;
+    unit.dead = false;
+    let unit = unit.update(ctx);
+    crate::hooks::fire_on_creature_spawn(
+        ctx,
+        &crate::hooks::CreatureSpawnPayload {
+            guid,
+            entry: unit.entry,
+            x: unit.x,
+            y: unit.y,
+            z: unit.z,
+        },
+    );
+    Ok(())
+}
+
 /// Creature::Respawn removes the old life and makes the normal spawn tick due now.
 /// A GUID can still address its spawn after the corpse has decayed.
 pub(crate) fn respawn(
@@ -558,12 +672,14 @@ pub(crate) fn respawn(
     use crate::game_creature_spawn;
     let spawns = ctx.db.game_creature_spawn();
     let local = |s: &crate::CreatureSpawn| s.map_id == map_id && s.instance_id == instance_id;
-    let mut spawn = spawns
+    let Some(mut spawn) = spawns
         .guid()
         .find(guid)
         .filter(local)
         .or_else(|| spawns.by_source_guid().filter(guid).find(local))
-        .ok_or_else(|| format!("respawn creature {guid} has no local spawn"))?;
+    else {
+        return respawn_dynamic(ctx, guid, (map_id, instance_id), even_alive);
+    };
     if let Some(entity) = ctx.db.game_world_entity().guid().find(spawn.guid) {
         if entity.is_player() || entity.map_id != map_id || entity.instance_id != instance_id {
             return Err(format!("invalid creature for respawn {}", spawn.guid));
@@ -571,6 +687,7 @@ pub(crate) fn respawn(
         if !entity.dead && !even_alive {
             return Err(format!("cannot respawn living creature {}", spawn.guid));
         }
+        let _ = just_died(ctx, entity);
         crate::creatures::despawn_creature_entity(ctx, spawn.guid);
     }
     spawn.despawn_at = crate::time::timer_never(ctx);
@@ -590,11 +707,14 @@ pub(crate) fn force_despawn(
 fn despawn_now(ctx: &ReducerContext, guid: u64, respawn_secs: u32) {
     use crate::game_creature_spawn;
     crate::creatures::despawn_creature_entity(ctx, guid);
-    if respawn_secs == 0 {
-        return;
-    }
     let spawns = ctx.db.game_creature_spawn();
     if let Some(mut spawn) = spawns.guid().find(guid) {
+        let respawn_secs = if respawn_secs == 0 {
+            let (_, delay) = spawn.respawn_delays(ctx.random(), ctx.random());
+            spawn.population_delay(delay, || crate::native::vendor_session_population(ctx))
+        } else {
+            respawn_secs
+        };
         spawn.despawn_at = crate::time::timer_never(ctx);
         spawn.respawn_at = crate::time::now(ctx)
             .checked_add(TimeDuration::from_micros(
@@ -618,6 +738,16 @@ pub(crate) fn schedule_despawn(
         .find(creature_guid)
         .filter(|entity| !entity.is_player())
         .ok_or_else(|| format!("forced-despawn creature {creature_guid} is unavailable"))?;
+    // TemporarySummon::UnSummon(delay) replaces the countdown and still pauses under charm.
+    if delay_ms > 0 {
+        if let Some(mut timer) = temporary_timer(ctx, creature_guid) {
+            timer.despawn = SummonDespawn::Timed;
+            timer.remaining_ms = delay_ms;
+            timer.last_checked_ms = crate::time::now_ms(ctx);
+            rearm(ctx, timer, next_check_ms(delay_ms));
+            return Ok(());
+        }
+    }
     // Allow the death event to finish removing auras before teardown.
     let delay_ms = delay_ms.max(u32::from(unit.dead));
     if delay_ms == 0 {
@@ -732,6 +862,16 @@ pub(crate) fn ranged_posture(ctx: &ReducerContext, creature_guid: u64) -> Option
 }
 
 pub(crate) fn drop_summon_expiry(ctx: &ReducerContext, creature_guid: u64) {
+    if waiting_summon(ctx, creature_guid).is_some()
+        && ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(creature_guid)
+            .is_some()
+    {
+        return;
+    }
     ctx.db
         .game_creature_ai_summon_expiry()
         .creature_guid()
@@ -788,7 +928,7 @@ fn summon<W: EventAiWorld>(
         world.eventai_release_summon_sequence(sequence);
         return ActionResult::Refused;
     };
-    if world.eventai_unit(guid).is_some() {
+    if world.eventai_spawner_guid(guid).is_some() || world.eventai_unit(guid).is_some() {
         world.eventai_release_summon_sequence(sequence);
         return ActionResult::Refused;
     }
@@ -842,6 +982,10 @@ pub(super) fn claim_summon_sequence(ctx: &ReducerContext, lifetime_ms: u32) -> u
             remaining_ms: lifetime_ms,
             last_checked_ms: crate::time::now_ms(ctx),
             life_seq: 0,
+            paused: false,
+            home_orientation: 0.0,
+            waiting: None,
+            waiting_entry: 0,
             guardian_faction: None,
             totem_slot: None,
             despawn: SummonDespawn::TimedOrCorpse,
@@ -947,6 +1091,7 @@ fn place_summon_entity(
         }
         // Capture the claim id before re-insertion can assign a different lifetime-check id.
         expiry.life_seq = sequence;
+        expiry.home_orientation = location.orientation;
         expiry.despawn = location.despawn;
         expiry_table.scheduled_id().update(expiry);
     }
@@ -1047,22 +1192,15 @@ pub(super) fn is_temporary_summon(ctx: &ReducerContext, creature_guid: u64) -> b
 
 pub(super) fn place_relay_summon(
     ctx: &ReducerContext,
-    relay_id: u32,
     summoner_guid: u64,
     entry: u32,
     location: SummonLocation,
     active: bool,
     run_by_default: bool,
 ) -> Result<u64, String> {
-    let guid = if let Some(summoner) = ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(summoner_guid)
-        .filter(|unit| {
-            !unit.dead
-                || crate::encounter::dungeons::shadowfang::summons_voidwalker(relay_id, unit, entry)
-        }) {
+    let guid = if let Some(summoner) =
+        super::relay::script_unit(ctx, summoner_guid).filter(|unit| !unit.dead || !unit.is_player())
+    {
         place_temporary_summon(ctx, &summoner, entry, location)?
     } else {
         let object = ctx
@@ -1306,7 +1444,8 @@ fn create_summon(
         release_summon_sequence(ctx, sequence);
         return Err("summon sequence is unavailable".to_string());
     };
-    if ctx.db.game_world_entity().guid().find(guid).is_some() {
+    if ctx.db.game_world_entity().guid().find(guid).is_some() || waiting_summon(ctx, guid).is_some()
+    {
         release_summon_sequence(ctx, sequence);
         return Err(format!("summon guid {guid} is already live"));
     }
@@ -1346,6 +1485,200 @@ fn schedule_after(ctx: &ReducerContext, delay_ms: u32) -> ScheduleAt {
     crate::time::schedule_time(ctx, fire_at)
 }
 
+fn rearm(ctx: &ReducerContext, mut expiry: CreatureAiSummonExpiry, delay_ms: u32) {
+    let table = ctx.db.game_creature_ai_summon_expiry();
+    table.scheduled_id().delete(expiry.scheduled_id);
+    expiry.scheduled_id = 0;
+    expiry.scheduled_at = schedule_after(ctx, delay_ms.max(1));
+    table.insert(expiry);
+}
+
+fn temporary_timer(ctx: &ReducerContext, guid: u64) -> Option<CreatureAiSummonExpiry> {
+    ctx.db
+        .game_creature_ai_summon_expiry()
+        .creature_guid()
+        .find(guid)
+        .filter(|row| {
+            row.guardian_faction.is_none() && row.totem_slot.is_none() && row.waiting.is_none()
+        })
+}
+
+pub(super) fn waiting_summon(ctx: &ReducerContext, guid: u64) -> Option<crate::CreatureSpawn> {
+    ctx.db
+        .game_creature_ai_summon_expiry()
+        .creature_guid()
+        .find(guid)?
+        .waiting
+}
+
+fn wait_for_respawn(
+    ctx: &ReducerContext,
+    mut expiry: CreatureAiSummonExpiry,
+    unit: &crate::WorldEntity,
+    due: spacetimedb::Timestamp,
+) {
+    let home = ctx
+        .db
+        .game_creature_ai_summon_origin()
+        .creature_guid()
+        .find(unit.guid)
+        .and_then(|origin| origin.home);
+    let (x, y, z) = home.map_or((unit.x, unit.y, unit.z), |p| (p.x, p.y, p.z));
+    let mut spawn = crate::CreatureSpawn::temporary(
+        ctx,
+        unit.guid,
+        unit.entry,
+        unit.map_id,
+        unit.instance_id,
+        [x, y, z, expiry.home_orientation],
+    );
+    spawn.respawn_at = due;
+    expiry.waiting_entry = unit.entry;
+    expiry.waiting = Some(spawn);
+    expiry.paused = false;
+    // The same summon still occupies its guid and counts towards UNIQUE_TEMP.
+    rearm(ctx, expiry, 1);
+    crate::creatures::despawn_creature_entity(ctx, unit.guid);
+}
+
+fn resume_summon(
+    ctx: &ReducerContext,
+    mut expiry: CreatureAiSummonExpiry,
+    spawn: crate::CreatureSpawn,
+) {
+    let now = crate::time::now_ms(ctx);
+    let ticking = matches!(
+        expiry.despawn,
+        SummonDespawn::Timed | SummonDespawn::TimedOutOfCombat
+    );
+    if ticking {
+        expiry.remaining_ms = expiry.remaining_ms.saturating_sub(
+            now.saturating_sub(expiry.last_checked_ms)
+                .min(u64::from(u32::MAX)) as u32,
+        );
+        if expiry.remaining_ms == 0 {
+            drop_summon_expiry(ctx, spawn.guid);
+            return;
+        }
+    }
+    expiry.last_checked_ms = now;
+    let wait = spawn.respawn_at.to_micros_since_unix_epoch()
+        - crate::time::now(ctx).to_micros_since_unix_epoch();
+    if wait > 0 {
+        let delay = ((wait + 999) / 1000).min(i64::from(u32::MAX)) as u32;
+        let delay = if ticking {
+            delay.min(expiry.remaining_ms)
+        } else {
+            delay
+        };
+        expiry.waiting = Some(spawn);
+        rearm(ctx, expiry, delay);
+        return;
+    }
+    let Some(template) = ctx.db.game_creature_template().entry().find(spawn.entry) else {
+        drop_summon_expiry(ctx, spawn.guid);
+        return;
+    };
+    expiry.waiting_entry = 0;
+    let delay = next_check_ms(expiry.remaining_ms);
+    rearm(ctx, expiry, delay);
+    let unit = crate::creatures::build_creature_entity(
+        ctx,
+        &spawn,
+        &template,
+        ctx.random(),
+        spawn.instance_id,
+    );
+    crate::creatures::insert_creature_entity(ctx, unit);
+}
+
+/// Pause exactly at Aura application and resume at removal, including charms shorter than a check.
+pub(crate) fn charm_changed(ctx: &ReducerContext, guid: u64, paused: bool) {
+    let Some(mut timer) = temporary_timer(ctx, guid) else {
+        return;
+    };
+    if timer.paused == paused {
+        return;
+    }
+    let now = crate::time::now_ms(ctx);
+    if paused
+        && !matches!(
+            timer.despawn,
+            SummonDespawn::CorpseTimed
+                | SummonDespawn::Manual
+                | SummonDespawn::WithCorpse
+                | SummonDespawn::AtDeath
+        )
+    {
+        timer.remaining_ms = timer.remaining_ms.saturating_sub(
+            now.saturating_sub(timer.last_checked_ms)
+                .min(u64::from(u32::MAX)) as u32,
+        );
+    }
+    timer.last_checked_ms = now;
+    timer.paused = paused;
+    let delay = if paused { u32::MAX } else { 1 };
+    rearm(ctx, timer, delay);
+}
+
+pub(super) fn combat_changed(ctx: &ReducerContext, guid: u64) {
+    let Some(mut timer) = temporary_timer(ctx, guid) else {
+        return;
+    };
+    if timer.paused {
+        return;
+    }
+    if matches!(
+        timer.despawn,
+        SummonDespawn::TimedOutOfCombat | SummonDespawn::TimedOrDead | SummonDespawn::TimedOrCorpse
+    ) {
+        timer.remaining_ms = timer.lifetime_ms;
+        timer.last_checked_ms = crate::time::now_ms(ctx);
+    }
+    rearm(ctx, timer, 1);
+}
+
+pub(crate) fn begin_corpse(ctx: &ReducerContext, guid: u64) -> Option<u32> {
+    let mut timer = temporary_timer(ctx, guid)?;
+    let secs = timer.despawn.respawn_secs(timer.lifetime_ms);
+    if timer.despawn == SummonDespawn::TimedCombatOrDead {
+        timer.remaining_ms = timer.lifetime_ms;
+    }
+    if matches!(
+        timer.despawn,
+        SummonDespawn::TimedCombatOrDead | SummonDespawn::CorpseTimed
+    ) {
+        timer.last_checked_ms = crate::time::now_ms(ctx);
+    }
+    rearm(ctx, timer, 1);
+    Some(secs)
+}
+
+pub(crate) fn corpse_changed(ctx: &ReducerContext, guid: u64) {
+    if let Some(timer) = temporary_timer(ctx, guid) {
+        rearm(ctx, timer, 1);
+    }
+}
+
+/// TemporarySummon::SaveToDB is empty. Native Host calls this once per process and Shard.
+pub(crate) fn clear_on_restart(ctx: &ReducerContext) {
+    let table = ctx.db.game_creature_ai_summon_expiry();
+    let guids: Vec<_> = table
+        .iter()
+        .filter(|row| row.guardian_faction.is_none() && row.totem_slot.is_none())
+        .map(|row| row.creature_guid)
+        .collect();
+    for guid in guids {
+        table.creature_guid().delete(guid);
+        // Map unload does not run OnSummonedDespawn scripts in the new process.
+        ctx.db
+            .game_creature_ai_summon_origin()
+            .creature_guid()
+            .delete(guid);
+        crate::creatures::despawn_creature_entity(ctx, guid);
+    }
+}
+
 #[reducer]
 pub fn expire_eventai_summon(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
     if !crate::time::scheduler_authorized(ctx) {
@@ -1362,8 +1695,13 @@ fn apply_summon_expiry(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
     if current.creature_guid != expiry.creature_guid || current.life_seq != expiry.life_seq {
         return;
     }
+    let mut expiry = current;
     // Remove only this check before rearming; an obsolete callback must not remove its successor.
     expiries.scheduled_id().delete(expiry.scheduled_id);
+    if let Some(spawn) = expiry.waiting.take() {
+        resume_summon(ctx, expiry, spawn);
+        return;
+    }
     let Some(creature) = ctx.db.game_world_entity().guid().find(expiry.creature_guid) else {
         crate::creatures::reset_creature_lifecycle(ctx, expiry.creature_guid);
         return;
@@ -1400,19 +1738,19 @@ fn apply_summon_expiry(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
         && crate::combat::is_engaged(ctx, expiry.creature_guid);
     // A live target dummy uses TimedDeath even in combat. Guardian death
     // replaces this timer with the independent pet corpse clock below.
+    let corpse_ms = if creature.dead && expiry.guardian_faction.is_none() {
+        crate::creatures::corpse_remaining_ms(ctx, creature.guid)
+    } else {
+        0
+    };
     let fate = if expiry.guardian_faction.is_none()
         || (!creature.dead && expiry.despawn == SummonDespawn::TimedDeath)
     {
         expiry.despawn.after(SummonCheck {
             dead: creature.dead,
             engaged,
-            loot_open: creature.dead
-                && crate::creatures::corpse_loot_is_open(ctx, expiry.creature_guid),
-            corpse_ms: if creature.dead {
-                crate::creatures::corpse_remaining_ms(ctx, creature.guid)
-            } else {
-                0
-            },
+            paused: expiry.paused,
+            corpse_ms,
             lifetime_ms: expiry.lifetime_ms,
             remaining_ms: expiry.remaining_ms,
             elapsed_ms,
@@ -1430,26 +1768,66 @@ fn apply_summon_expiry(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
         despawn_temporary_summon(ctx, expiry.creature_guid);
         return;
     };
-    let delay_ms = if engaged || remaining_ms == 0 {
-        SUMMON_CHECK_MS
+    expiry.despawn = despawn;
+    expiry.remaining_ms = remaining_ms;
+    expiry.last_checked_ms = now_ms;
+    let guid = creature.guid;
+    if creature.dead && expiry.guardian_faction.is_none() && !totem && corpse_ms == 0 {
+        if despawn.survives_removal() {
+            let due = ctx
+                .db
+                .game_creature_corpse_timer()
+                .creature_guid()
+                .find(guid)
+                .map_or(crate::time::now(ctx), |row| row.respawn_at);
+            wait_for_respawn(ctx, expiry, &creature, due);
+        } else {
+            despawn_temporary_summon(ctx, guid);
+        }
+        return;
+    }
+    // Death, looting, combat and charm transitions rearm the next deadline.
+    // Only pets and totems poll for owner loss and changes in distance.
+    let mut delay_ms = if totem || expiry.guardian_faction.is_some() {
+        if remaining_ms == 0 {
+            SUMMON_CHECK_MS
+        } else {
+            next_check_ms(remaining_ms)
+        }
+    } else if expiry.paused
+        || remaining_ms == 0
+        || (!creature.dead
+            && matches!(
+                despawn,
+                SummonDespawn::Manual
+                    | SummonDespawn::AtDeath
+                    | SummonDespawn::CorpseTimed
+                    | SummonDespawn::WithCorpse
+            ))
+        || (engaged
+            && matches!(
+                despawn,
+                SummonDespawn::TimedOrDead
+                    | SummonDespawn::TimedOrCorpse
+                    | SummonDespawn::TimedOutOfCombat
+            ))
+    {
+        u32::MAX
     } else {
-        next_check_ms(remaining_ms)
+        remaining_ms
     };
-    expiries.insert(CreatureAiSummonExpiry {
-        scheduled_id: 0,
-        scheduled_at: schedule_after(ctx, delay_ms),
-        creature_guid: expiry.creature_guid,
-        lifetime_ms: expiry.lifetime_ms,
-        remaining_ms,
-        last_checked_ms: now_ms,
-        life_seq: expiry.life_seq,
-        guardian_faction: expiry.guardian_faction,
-        totem_slot: expiry.totem_slot,
-        despawn,
-    });
+    if creature.dead && expiry.guardian_faction.is_none() {
+        delay_ms = delay_ms.min(corpse_ms.max(1));
+    }
+    let kill = !expiry.paused
+        && despawn == SummonDespawn::TimedDeath
+        && remaining_ms == 0
+        && !engaged
+        && !creature.dead;
+    rearm(ctx, expiry, delay_ms);
     // After the next check is stored: a death command can despawn the summon and drop it.
-    if despawn == SummonDespawn::TimedDeath && remaining_ms == 0 && !engaged && !creature.dead {
-        crate::combat::force_creature_death(ctx, expiry.creature_guid);
+    if kill {
+        crate::combat::force_creature_death(ctx, guid);
     }
 }
 
@@ -1604,7 +1982,7 @@ mod tests {
         SummonCheck {
             dead,
             engaged,
-            loot_open: false,
+            paused: false,
             corpse_ms: CORPSE_MS,
             lifetime_ms: LIFETIME_MS,
             remaining_ms,
@@ -1613,32 +1991,43 @@ mod tests {
     }
 
     #[test]
-    fn a_summon_that_waits_for_its_despawn_keeps_its_corpse_for_the_corpse_time() {
-        use SummonDespawn::{Corpse, TimedCombatOrDead, TimedOrDead};
-        let died = check(true, false, 4_000);
-        assert_eq!(TimedOrDead.after(died), Some((Corpse, CORPSE_MS)));
-        // vmangos TIMED_COMBAT_OR_DEAD starts its time again at death.
-        assert_eq!(TimedCombatOrDead.after(died), Some((Corpse, CORPSE_MS)));
-        let short = SummonCheck {
-            lifetime_ms: 10_000,
-            ..died
-        };
-        assert_eq!(TimedCombatOrDead.after(short), Some((Corpse, 10_000)));
+    fn corpse_decay_and_the_summon_clock_are_independent() {
+        use SummonDespawn::*;
+        let dead = check(true, false, 4_000);
+        for rule in [WithCorpse, TimedOrDead] {
+            assert_eq!(rule.after(dead), Some((rule, CORPSE_MS)));
+        }
+        for rule in [Manual, TimedDeath] {
+            assert_eq!(rule.after(dead), Some((rule, 4000)));
+        }
+        for rule in [CorpseTimed, TimedCombatOrDead, Timed, TimedOutOfCombat] {
+            assert_eq!(rule.after(dead), Some((rule, 3500)));
+            assert_eq!(rule.after(check(true, false, 500)), None);
+        }
+        assert!(Manual.survives_removal());
+        assert!(CorpseTimed.survives_removal());
+        assert!(!WithCorpse.survives_removal());
+        assert_eq!(Manual.respawn_secs(32001), 32);
+        assert_eq!(Manual.respawn_secs(0), 25);
+        assert_eq!(CorpseTimed.respawn_secs(32001), 25);
+    }
 
-        let lies = check(true, false, CORPSE_MS);
-        assert_eq!(Corpse.after(lies), Some((Corpse, CORPSE_MS - 500)));
-        let skinned = SummonCheck {
-            corpse_ms: 0,
-            ..lies
-        };
-        assert_eq!(Corpse.after(skinned), None);
-        let over = check(true, false, 500);
-        assert_eq!(Corpse.after(over), None);
-        let rolling = SummonCheck {
-            loot_open: true,
-            ..over
-        };
-        assert_eq!(Corpse.after(rolling), Some((Corpse, 0)));
+    #[test]
+    fn charm_freezes_both_time_and_combat_resets() {
+        use SummonDespawn::*;
+        for rule in [
+            Timed,
+            TimedDeath,
+            TimedOrDead,
+            TimedOrCorpse,
+            TimedCombatOrDead,
+        ] {
+            let held = SummonCheck {
+                paused: true,
+                ..check(false, true, 250)
+            };
+            assert_eq!(rule.after(held), Some((rule, 250)));
+        }
     }
 
     #[test]
@@ -1654,54 +2043,20 @@ mod tests {
     }
 
     #[test]
-    fn a_timed_summon_goes_at_its_time_alive_or_dead() {
-        use SummonDespawn::{Corpse, Timed, TimedOutOfCombat};
-        assert_eq!(Timed.after(check(false, true, 4_000)), Some((Timed, 3_500)));
-        assert_eq!(Timed.after(check(false, true, 500)), None);
-        // Its corpse stays only for what is left of its time.
+    fn a_corpse_timer_carries_unused_time_across_lives() {
+        use SummonDespawn::CorpseTimed;
         assert_eq!(
-            Timed.after(check(true, false, 4_000)),
-            Some((Corpse, 3_500))
-        );
-        assert_eq!(Timed.after(check(true, false, 500)), None);
-        assert_eq!(
-            Timed.after(check(true, false, LIFETIME_MS)),
-            Some((Corpse, CORPSE_MS))
+            CorpseTimed.after(check(false, false, 3000)),
+            Some((CorpseTimed, 3000))
         );
         assert_eq!(
-            TimedOutOfCombat.after(check(true, false, 4_000)),
-            Some((Corpse, 3_500))
+            CorpseTimed.after(check(true, false, 3000)),
+            Some((CorpseTimed, 2500))
         );
-    }
-
-    #[test]
-    fn a_summon_with_no_time_waits_for_its_death() {
-        use SummonDespawn::{AtDeath, Corpse, CorpseTimed, Manual, WithCorpse};
-        for rule in [AtDeath, CorpseTimed, WithCorpse, Manual] {
-            for engaged in [false, true] {
-                assert_eq!(
-                    rule.after(check(false, engaged, 500)),
-                    Some((rule, 0)),
-                    "{rule:?}"
-                );
-            }
-        }
-        let died = check(true, false, 0);
-        assert_eq!(AtDeath.after(died), None);
-        for rule in [WithCorpse, Manual] {
-            assert_eq!(rule.after(died), Some((Corpse, CORPSE_MS)), "{rule:?}");
-        }
-        let short = SummonCheck {
-            lifetime_ms: 10_000,
-            ..died
-        };
-        assert_eq!(CorpseTimed.after(short), Some((Corpse, 10_000)));
-        // A creature that despawns instantly keeps no corpse for its summon to wait on.
-        let no_corpse = SummonCheck {
-            corpse_ms: 0,
-            ..died
-        };
-        assert_eq!(WithCorpse.after(no_corpse), Some((Corpse, 1)));
+        assert_eq!(
+            CorpseTimed.after(check(false, false, 2500)),
+            Some((CorpseTimed, 2500))
+        );
     }
 
     #[test]
@@ -1723,7 +2078,7 @@ mod tests {
 
     #[test]
     fn a_summon_that_dies_at_its_time_counts_it_in_and_out_of_combat() {
-        use SummonDespawn::{Corpse, TimedDeath};
+        use SummonDespawn::TimedDeath;
         for engaged in [false, true] {
             assert_eq!(
                 TimedDeath.after(check(false, engaged, 4_000)),
@@ -1736,7 +2091,7 @@ mod tests {
         }
         assert_eq!(
             TimedDeath.after(check(true, false, 0)),
-            Some((Corpse, CORPSE_MS))
+            Some((TimedDeath, 0))
         );
     }
 

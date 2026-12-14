@@ -1025,3 +1025,77 @@ fn a_script_emote_of_zero_clears_the_state_a_creature_holds() {
         "the creature kept its emote state"
     );
 }
+
+// vmangos d9173eca Map::FindScriptInitialTargets keeps resolving the static guid in DEAD.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_hidden_source_summons_and_its_script_continues_on_the_respawn() {
+    let (shard, npc) = stage("quest-script-hidden-source");
+    quest_scripts(&shard, ACCEPT_SCRIPT, 0);
+    let at = shard
+        .query_rows(&format!(
+            "SELECT x, y, z FROM game_world_entity WHERE guid = {npc}"
+        ))
+        .remove(0);
+    let steps = format!(
+        "0,0,0,source>source,failure-policy:abort\
+         ~0,0,1,source>optional-selected,despawn-source:0:60\
+         ~0,0,2,source>optional-selected,summon:{SCENARIO_QUESTGIVER_ENTRY}:37000:0:0:{}:{}:{}:0:timed:0:0:0:0:0:0\
+         ~0,0,3,source>optional-selected,respawn-creature:0\
+         ~4000,0,4,source>optional-selected,set-stand-state:7",
+        at["x"],at["y"],at["z"]
+    );
+    load_scripts(&shard, &[(ScriptTable::QuestStart, ACCEPT_SCRIPT, steps)]);
+    accept(&shard, npc);
+    assert!(poll_until(POLL_TIMEOUT, || expiries(&shard, 37000).len() == 1));
+    assert!(poll_until(POLL_TIMEOUT, || dead(&shard, &npc.to_string())
+        == Some(false)
+        && stand_state(&shard, npc) == 7));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn command_71_recreates_a_manual_summon_and_keeps_its_script() {
+    let (shard, npc) = stage("quest-script-respawn-manual");
+    let child = (
+        ScriptTable::Generic,
+        SUMMON_SCRIPT,
+        "0,0,0,source>source,failure-policy:abort\
+         ~0,0,1,source>optional-selected,set-stand-state:7\
+         ~0,0,2,source>optional-selected,respawn-creature:1\
+         ~3000,0,3,source>optional-selected,set-stand-state:1"
+            .to_owned(),
+    );
+    let [guid] = script_summons(
+        &shard,
+        npc,
+        [Summon {
+            script: SUMMON_SCRIPT,
+            ..Summon::new(60000, "manual")
+        }],
+        &[child],
+    );
+    let id = guid.parse().unwrap();
+    assert!(poll_until(POLL_TIMEOUT, || dead(&shard, &guid)
+        == Some(false)
+        && stand_state(&shard, id) == 0));
+    assert_stands(
+        &shard,
+        id,
+        1,
+        "the same script must continue after JUST_ALIVED",
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn only_a_new_host_runtime_clears_an_untimed_temporary_summon() {
+    let (shard, npc) = stage("quest-script-host-runtime");
+    shard.assert_call("native_vendor_stock_runtime", &["91"]);
+    let [guid] = script_summons(&shard, npc, [Summon::new(0, "with-corpse")], &[]);
+    shard.assert_call("native_vendor_stock_runtime", &["91"]);
+    assert_eq!(dead(&shard, &guid), Some(false));
+    shard.assert_call("native_vendor_stock_runtime", &["92"]);
+    assert_eq!(dead(&shard, &guid), None);
+    assert!(expiries(&shard, 0).is_empty());
+}

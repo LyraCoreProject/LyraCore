@@ -28,6 +28,9 @@ pub(crate) trait EventAiWorld {
     fn eventai_creature_state(&self, creature_guid: u64) -> CreatureState;
     fn eventai_rule_state(&self, creature_guid: u64, rule_id: u64) -> Option<RuleState>;
     fn eventai_unit(&self, guid: u64) -> Option<EventAiUnit>;
+    fn credit_source(&self, guid: u64) -> Option<EventAiUnit> {
+        self.eventai_unit(guid)
+    }
     fn eventai_bounding_radius(&self, guid: u64) -> Option<f32>;
     fn eventai_spawner_guid(&self, creature_guid: u64) -> Option<u64>;
     /// The living units in the cells around `center`; callers check the distance.
@@ -138,6 +141,9 @@ pub(crate) trait EventAiWorld {
         request: EventAiQuestCredit,
         credit_context: EventAiQuestCreditContext,
     ) -> QuestCreditOutcome;
+    fn seek_assistance(&mut self, _guid: u64) -> bool {
+        false
+    }
     fn stamp_eventai_rout(&mut self, creature_guid: u64, ends_ms: u32);
     fn set_eventai_ranged_posture(&mut self, creature_guid: u64, distance_yd: f32, angle_rad: f32);
     fn apply_eventai_movement(
@@ -709,15 +715,11 @@ fn evaluate_rule<W: EventAiWorld>(
 fn flee_with_text<W: EventAiWorld>(
     world: &mut W,
     context: &EventContext,
+    instruction: &CreatureInstruction,
     text: u32,
     linked_choice: u64,
 ) -> ActionResult {
-    let result = super::combat::execute(
-        world,
-        context,
-        &CreatureInstruction::FleeForAssist,
-        linked_choice,
-    );
+    let result = super::combat::execute(world, context, instruction, linked_choice);
     if result == ActionResult::Applied {
         // A delayed script's selected target need not be the creature's victim.
         let victim = world.eventai_victim(context.creature_guid);
@@ -798,8 +800,11 @@ fn execute_guarded_instruction<W: EventAiWorld>(
                 .unwrap_or(0);
             action_outcome(world.eventai_move_to(context.creature_guid, selected, *step))
         }
+        CreatureInstruction::FleeForAssist => {
+            flee_with_text(world, context, instruction, 1150, linked_choice)
+        }
         CreatureInstruction::FleeWithText(text) => {
-            flee_with_text(world, context, *text, linked_choice)
+            flee_with_text(world, context, instruction, *text, linked_choice)
         }
         CreatureInstruction::Speak(speech) => {
             let Some((speaker, target)) = script_pair(speech.target) else {
@@ -908,7 +913,6 @@ fn execute_guarded_instruction<W: EventAiWorld>(
         | CreatureInstruction::Emote(_)
         | CreatureInstruction::TargetedEmote(_)
         | CreatureInstruction::RandomEmote(_)
-        | CreatureInstruction::FleeForAssist
         | CreatureInstruction::CallForHelp(_) => {
             super::combat::execute(world, context, instruction, linked_choice)
         }
@@ -1853,6 +1857,10 @@ impl EventAiWorld for DatabaseWorld<'_> {
             })
     }
 
+    fn credit_source(&self, guid: u64) -> Option<EventAiUnit> {
+        super::relay::script_unit(self.ctx, guid).map(|source| unit_of(self.ctx, &source))
+    }
+
     fn eventai_unit(&self, guid: u64) -> Option<EventAiUnit> {
         self.ctx
             .db
@@ -2218,7 +2226,16 @@ impl EventAiWorld for DatabaseWorld<'_> {
             .game_melee_attack()
             .attacker_guid()
             .find(creature_guid)
-            .filter(|_| !crate::spell::prevents_fleeing(self.ctx, creature_guid))
+            .filter(|_| {
+                !crate::spell::prevents_fleeing(self.ctx, creature_guid)
+                    && !crate::spell::feigns_death(self.ctx, creature_guid)
+                    && !crate::spell::auras_on(self.ctx, creature_guid).any(|a| {
+                        a.eff_p0 == crate::spell::M_POLY
+                            && crate::spell::flees_or_confuses(a.eff_kind, a.eff_p0, a.eff_p1)
+                    })
+                    && crate::spell::charm::possessor_of(self.ctx, creature_guid).is_none()
+                    && !crate::creatures::distraction::active(self.ctx, creature_guid)
+            })
             .map(|fight| fight.rout_ends_ms)
     }
 
@@ -2525,7 +2542,14 @@ impl EventAiWorld for DatabaseWorld<'_> {
         .is_ok()
     }
 
+    fn seek_assistance(&mut self, guid: u64) -> bool {
+        crate::creatures::assistance::seek(self.ctx, guid)
+    }
+
     fn stamp_eventai_rout(&mut self, creature_guid: u64, ends_ms: u32) {
+        if crate::spell::is_casting_a_spell_movement_ends(self.ctx, creature_guid) {
+            crate::spell::interrupt_cast(self.ctx, creature_guid);
+        }
         let melee = self.ctx.db.game_melee_attack();
         if let Some(mut fight) = melee.attacker_guid().find(creature_guid) {
             // A chase already in flight must not consume the timed flee.

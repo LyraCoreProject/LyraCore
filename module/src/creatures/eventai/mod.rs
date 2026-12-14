@@ -97,8 +97,8 @@ pub(crate) use presentation::{
 };
 
 pub(crate) use relay::{
-    cancel_relay_runs_for_instance, cancel_relay_runs_for_new_life, cancel_relay_runs_for_source,
-    start_script,
+    cancel_relay_arrivals, cancel_relay_runs_for_instance, cancel_relay_runs_for_source,
+    script_unit, start_script,
 };
 #[cfg(feature = "debug_reducers")]
 pub(crate) use relay::{

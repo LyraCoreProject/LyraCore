@@ -24,6 +24,7 @@ pub enum RelayCreatureControl {
     ScaleAllThreat(super::ScaleAllThreatInstruction),
     FleeWithText(u32),
     LethalSelfDamage,
+    SeekAssistance,
 }
 
 impl RelayCreatureControl {
@@ -83,6 +84,7 @@ impl RelayCreatureControl {
                 value.parse().map_err(|_| "invalid phase increment")?,
             )),
             "zone-combat" => Ok(Self::ZoneCombat(enabled()?)),
+            "seek-assistance" if number()? == 1150 => Ok(Self::SeekAssistance),
             "flee" if number()? != 0 => Ok(Self::FleeWithText(number()?)),
             "help" => Ok(Self::CallForHelp(number()?)),
             "sheath" if number()? <= 2 => Ok(Self::Sheath(number()? as u8)),
@@ -128,6 +130,7 @@ impl RelayCreatureControl {
             }
             Self::ZoneCombat(true) => CreatureInstruction::ZoneCombat,
             Self::ZoneCombat(false) => CreatureInstruction::ZoneCombatRefresh,
+            Self::SeekAssistance => CreatureInstruction::FleeForAssist,
             Self::FleeWithText(text) => CreatureInstruction::FleeWithText(text),
             Self::CallForHelp(radius_yd) => {
                 CreatureInstruction::CallForHelp(super::CallForHelpInstruction { radius_yd })

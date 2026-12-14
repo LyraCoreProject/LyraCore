@@ -636,6 +636,9 @@ fn land(ctx: &ReducerContext, hold: Hold, aura: &Aura) {
         bar_spells: Vec::new(),
         heartbeat_due_ms,
     });
+    if charm.kind == AURA_MOD_CHARM {
+        crate::creatures::eventai::mobility::charm_changed(ctx, unit.guid, true);
+    }
     if hold != Hold::PetPossession {
         unit.faction_template = charmer.faction_template;
     }
@@ -706,6 +709,9 @@ fn mind_exhaustion(hold: Hold, entry: u32) -> bool {
 
 /// Restores the unit; `turns_on_charmer` makes a freed creature attack its former charmer.
 fn lift(ctx: &ReducerContext, charm: &Charm, turns_on_charmer: bool) {
+    if charm.kind == AURA_MOD_CHARM {
+        crate::creatures::eventai::mobility::charm_changed(ctx, charm.charmed_guid, false);
+    }
     ctx.db
         .game_charm()
         .charmed_guid()

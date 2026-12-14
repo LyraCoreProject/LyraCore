@@ -1278,7 +1278,7 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
             target, false,
         )?)),
         ["flee", text] => Ok(CreatureInstruction::FleeWithText(parse_u32(text)?)),
-        ["flee"] => Ok(CreatureInstruction::FleeForAssist),
+        ["flee"] | ["seek-assistance", "1150"] => Ok(CreatureInstruction::FleeForAssist),
         ["help", radius] => Ok(CreatureInstruction::CallForHelp(CallForHelpInstruction {
             radius_yd: parse_u32(radius)?,
         })),

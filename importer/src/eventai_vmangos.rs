@@ -1532,7 +1532,7 @@ impl Source {
         Ok(joined(&ids))
     }
 
-    fn flee(&self, texts: &mut BTreeSet<u32>) -> Result<String, String> {
+    fn flee(&self, seek: bool, texts: &mut BTreeSet<u32>) -> Result<String, String> {
         if !self
             .broadcasts
             .get(&1150)
@@ -1541,7 +1541,12 @@ impl Source {
             return Err("broadcast-dependency".into());
         }
         texts.insert(1150);
-        Ok("flee:1150".into())
+        Ok(if seek {
+            "seek-assistance:1150"
+        } else {
+            "flee:1150"
+        }
+        .into())
     }
 
     fn compile_command(
@@ -1984,7 +1989,7 @@ impl Source {
                 _ => format!("phase-inc-checked:-{a}"),
             }),
             45 | 46 if actor => c.random_phase(),
-            47 if actor && a == 0 => self.flee(&mut compiled.texts),
+            47 if actor && a <= 1 => self.flee(a != 0, &mut compiled.texts),
             48 if actor && target == "self" && c.longs == [100, 1, 0, 0] => {
                 Ok("lethal-self-damage".into())
             }

@@ -300,3 +300,105 @@ fn flees_from(
             bounding_radius(ctx, victim),
         )
 }
+
+// Internal MovePoint completion consumed before EventAI sees scripted point ids.
+pub(crate) const ASSISTANCE_POINT: u32 = u32::MAX - 47;
+
+fn nearest(choices: impl Iterator<Item = (f32, u64)>) -> Option<u64> {
+    choices
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+        .map(|(_, guid)| guid)
+}
+
+/// vmangos d9173eca Creature::DoFleeToGetAssistance and NearestAssistCreatureInCreatureRangeCheck.
+pub(crate) fn seek(ctx: &ReducerContext, guid: u64) -> bool {
+    use crate::game_melee_attack;
+    let entities = ctx.db.game_world_entity();
+    let Some(caller) = entities.guid().find(guid) else {
+        return false;
+    };
+    let Some(victim) = ctx
+        .db
+        .game_melee_attack()
+        .attacker_guid()
+        .find(guid)
+        .and_then(|fight| entities.guid().find(fight.target_guid))
+    else {
+        return false;
+    };
+    let at = crate::world::position(ctx, &caller);
+    let size = bounding_radius(ctx, &caller);
+    let choices = called_neighbours(ctx, &caller, &victim, 30.0, Kin::SameFactionTemplate);
+    let Some(helper) = nearest(
+        choices
+            .iter()
+            .filter(|n| answers_against(ctx, n) && !crate::spell::charm::is_charmed(ctx, n.guid))
+            .map(|n| {
+                (
+                    (crate::world::position(ctx, n).dist_sq(&at).sqrt()
+                        - size
+                        - bounding_radius(ctx, n))
+                    .max(0.0),
+                    n.guid,
+                )
+            }),
+    )
+    .and_then(|id| entities.guid().find(id)) else {
+        return false;
+    };
+    if crate::spell::is_casting_a_spell_movement_ends(ctx, guid) {
+        crate::spell::interrupt_cast(ctx, guid);
+    }
+    let Some(mut caller) = entities.guid().find(guid) else {
+        return false;
+    };
+    let destination = crate::world::position(ctx, &helper);
+    if at.dist_sq(&destination) <= f32::EPSILON {
+        arrived(ctx, caller);
+        return true;
+    }
+    caller.target_guid = 0;
+    caller.update(ctx);
+    super::leg::ScriptedMove {
+        to: destination.point(),
+        run: true,
+        travel_ms: 0,
+        pathfinding: true,
+        inform_point: Some(ASSISTANCE_POINT),
+    }
+    .start(ctx, guid)
+    .is_ok()
+}
+
+/// AssistanceMovementGenerator::Finalize calls the pack at the destination, then waits.
+pub(crate) fn arrived(ctx: &ReducerContext, mut caller: WorldEntity) {
+    use super::distraction::{game_creature_distraction, CreatureDistraction};
+    use crate::game_melee_attack;
+    let Some(fight) = ctx.db.game_melee_attack().attacker_guid().find(caller.guid) else {
+        return;
+    };
+    if caller.dead {
+        return;
+    }
+    let guid = caller.guid;
+    caller.unit_bytes_1 &= !0xff;
+    caller.target_guid = fight.target_guid;
+    caller.update(ctx);
+    call_assistance(ctx, guid, fight.target_guid);
+    super::distraction::clear(ctx, guid);
+    ctx.db
+        .game_creature_distraction()
+        .insert(CreatureDistraction {
+            creature_guid: guid,
+            ends_ms: crate::time::now_ms(ctx) + (ASSISTANCE_DELAY_MICROS / 1000) as u64,
+        });
+}
+
+#[test]
+fn assistance_runs_to_the_nearest_eligible_body_or_falls_back_to_flight() {
+    assert_eq!(
+        nearest([(24.0, 5), (4.0, 9), (12.0, 2)].into_iter()),
+        Some(9)
+    );
+    assert_eq!(nearest(std::iter::empty()), None);
+}

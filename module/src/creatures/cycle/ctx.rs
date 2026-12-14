@@ -240,6 +240,13 @@ impl<'a> CtxWorld<'a> {
         let victim = self.ctx.db.game_world_entity().guid().find(target)?;
         let now_micros = crate::time::now_micros(self.ctx);
         let leg = self.leg_of(&c);
+        if distraction::active(self.ctx, c.guid)
+            || leg.as_ref().is_some_and(|s| {
+                s.inform_point == Some(crate::creatures::assistance::ASSISTANCE_POINT)
+            })
+        {
+            return None;
+        }
         if crate::creatures::u2_c::approaching_protectors(
             c.entry,
             leg.as_ref().and_then(|s| s.inform_point),

@@ -86,15 +86,6 @@ pub(crate) fn portal(ctx: &ReducerContext, target: u64) -> bool {
     true
 }
 
-// Script 9536 runs fourteen seconds after its summoner dies.
-pub(crate) fn summons_voidwalker(relay_id: u32, boss: &WorldEntity, entry: u32) -> bool {
-    relay_id == 9536
-        && boss.map_id == SHADOWFANG
-        && boss.instance_id != 0
-        && boss.entry == 4274
-        && entry == 4627
-}
-
 fn release_delay(id: u32, respawn_secs: u32, dx: f32, dy: f32, dz: f32) -> Option<TimeDuration> {
     (patrol(respawn_secs) == Some(id) && dx * dx + dy * dy + dz * dz <= 400.0 * 400.0)
         .then(|| TimeDuration::from_micros(6_000_000))

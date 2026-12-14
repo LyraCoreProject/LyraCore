@@ -174,7 +174,15 @@ fn write_chat_event(
     if lyracore_shared::chat::broadcast_chat::is_zone_wide(chat_type) {
         let at = crate::world::position(ctx, &sender);
         sender.zone_id = crate::terrain::zone_id_at(ctx, sender.map_id, at.x, at.y).unwrap_or(0);
-        sender = sender.update(ctx);
+        if ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(sender.guid)
+            .is_some()
+        {
+            sender = sender.update(ctx);
+        }
     }
     let event = ctx.db.game_chat_event_live().insert(ChatEvent {
         id: 0,

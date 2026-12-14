@@ -95,6 +95,12 @@ pub(crate) fn arm_corpse(ctx: &ReducerContext, creature: &WorldEntity) {
         }
         _ => (corpse_delay_secs(rank), 25),
     };
+    let summon_delay = crate::creatures::eventai::mobility::begin_corpse(ctx, creature.guid);
+    let base_secs = if base_secs == 25 {
+        summon_delay.unwrap_or(base_secs)
+    } else {
+        base_secs
+    };
     let mut timer = CreatureCorpseTimer::new(
         creature.guid,
         now,
@@ -131,16 +137,13 @@ pub(crate) fn corpse_looted(ctx: &ReducerContext, guid: u64) {
     {
         return;
     }
-    let previous = timer.decay_at;
     timer.loot(crate::time::now(ctx), corpse.skinned);
     let spawns = ctx.db.game_creature_spawn();
     if let Some(mut spawn) = spawns.guid().find(guid) {
         spawn.despawn_at = timer.spawn_deadline();
         spawns.guid().update(spawn);
-    } else if timer.decay_at > previous
-        && (timer.rank_secs, timer.base_secs) == stitches::WATCHMAN_DELAYS_SECS
-    {
-        stitches::refresh_watchman_decay(ctx, guid);
+    } else {
+        crate::creatures::eventai::mobility::corpse_changed(ctx, guid);
     }
     timers.creature_guid().update(timer);
 }
@@ -595,7 +598,7 @@ fn respawn(
 
 fn start_new_life(ctx: &ReducerContext, guid: u64, forced: bool) -> Option<CreatureSpawn> {
     crate::combat::clear_lethal_damage_floor(ctx, guid);
-    crate::creatures::cancel_relay_runs_for_new_life(ctx, guid);
+    crate::creatures::cancel_relay_arrivals(ctx, guid);
     let spawns = ctx.db.game_creature_spawn();
     let mut spawn = spawns.guid().find(guid)?;
     spawn.despawn_at = crate::time::timer_never(ctx);

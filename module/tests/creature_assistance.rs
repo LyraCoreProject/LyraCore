@@ -533,3 +533,43 @@ fn a_members_respawn_brings_back_the_dead_leader_but_leaves_living_peers_alone()
         );
     }
 }
+
+// vmangos d9173eca Creature::DoFleeToGetAssistance and AssistanceMovementGenerator::Finalize.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_fleeing_caller_runs_to_the_nearest_helper_then_waits_for_the_call() {
+    let shard = stage("creature-seek-assistance");
+    let mut clock = Clock::new(&shard);
+    faction(&shard, 9001, RESPONDS);
+    set_call_for_help_range(&shard, 10.0);
+    let rules = lyracore_shared::eventai::encode_definition(
+        &format!("entry:{TEST_WOLF_ENTRY}"),
+        "900001,aggro,100,4294967295,once,all,ordinary,any-posture,seek-assistance:1150",
+    );
+    shard.assert_call("import_creature_ai_definitions", &[&rules]);
+    let caller = wolf(&shard, CALLER_HOME_X, 9001);
+    let farther = wolf(&shard, 59.0, 9001);
+    let helper = wolf(&shard, FRIEND_X, 9001);
+    stage_hit(&shard, &caller);
+    clock.advance(IMPACT_MICROS);
+    let leg = shard
+        .query_rows(&format!(
+            "SELECT dx, dur_ms FROM game_creature_spline WHERE guid = {caller}"
+        ))
+        .remove(0);
+    assert!((leg["dx"].parse::<f32>().unwrap() - FRIEND_X).abs() < 0.1);
+    clock.advance(leg["dur_ms"].parse::<i64>().unwrap() * 1000 + 250_000);
+    assert_eq!(victim_of(&shard, &helper), None);
+    assert!((drawn_x(&shard, &caller) - FRIEND_X).abs() < 0.1);
+    assert_eq!(
+        shard
+            .query_rows(&format!(
+                "SELECT ends_ms FROM game_creature_distraction WHERE creature_guid = {caller}"
+            ))
+            .len(),
+        1
+    );
+    clock.advance(ASSISTANCE_DELAY_MICROS);
+    assert_eq!(victim_of(&shard, &helper).as_deref(), Some("1"));
+    assert_eq!(victim_of(&shard, &farther), None);
+}

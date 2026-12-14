@@ -526,7 +526,7 @@ pub(super) fn execute<W: EventAiWorld>(
                 ActionResult::Refused
             }
         }
-        CreatureInstruction::FleeForAssist => {
+        CreatureInstruction::FleeForAssist | CreatureInstruction::FleeWithText(_) => {
             if world
                 .eventai_unit(context.creature_guid)
                 .is_none_or(|actor| actor.dead || actor.is_player)
@@ -536,12 +536,16 @@ pub(super) fn execute<W: EventAiWorld>(
             let Some(rout_ends_ms) = world.eventai_rout_ends_ms(context.creature_guid) else {
                 return ActionResult::Refused;
             };
-            if !rout_window_open(context.now_ms as u32, rout_ends_ms) {
-                world.stamp_eventai_rout(
-                    context.creature_guid,
-                    rout_close_ms(context.now_ms as u32, SCRIPT_FLEE_MS),
-                );
+            if rout_window_open(context.now_ms as u32, rout_ends_ms)
+                || (matches!(instruction, CreatureInstruction::FleeForAssist)
+                    && world.seek_assistance(context.creature_guid))
+            {
+                return ActionResult::Applied;
             }
+            world.stamp_eventai_rout(
+                context.creature_guid,
+                rout_close_ms(context.now_ms as u32, SCRIPT_FLEE_MS),
+            );
             ActionResult::Applied
         }
         CreatureInstruction::CallForHelp(help) => call_for_help(world, context, help.radius_yd),
