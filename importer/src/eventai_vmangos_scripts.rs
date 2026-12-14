@@ -878,11 +878,13 @@ fn compile_with_roles(
             script.scheduled += usize::from(offset != 0);
         }
         // QuestExplored accepts the player on either side. Keep the authored pair for
-        // the guard, then use the creature as the distance origin for native credit.
+        // the guard, then use the non-player as the distance origin for native credit.
         let (actor, target, pair) = if command.kind == 7
-            && matches!(actor.kind(), Kind::Character | Kind::Unit)
-            && target.kind() == Kind::Creature
-        {
+            && matches!(
+                (actor.kind(), target.kind()),
+                (Kind::Character | Kind::Unit, Kind::Creature)
+                    | (Kind::Character, Kind::GameObject)
+            ) {
             let credit = format!("{}>{}", target.acts(), actor.acts());
             (target, actor, credit)
         } else {
@@ -1108,11 +1110,15 @@ impl Compiling<'_> {
                 }
                 // ScriptCommand_CastSpell accepts SpellCaster objects. Naga Beam
                 // and the Arathi Cannon both cast on the selected object itself.
-                if !(self.actor == self.target
+                let object_visual = self.actor == self.target
                     && self.actor.kind() == Kind::GameObject
                     && matches!(a, 4170 | 19473)
-                    && b == 0)
-                {
+                    && b == 0;
+                let conjure = self.actor.kind() == Kind::Character
+                    && self.target.kind() == Kind::GameObject
+                    && lyracore_shared::eventai::is_object_conjure(a)
+                    && b == 2;
+                if !object_visual && !conjure {
                     self.unit_target()?;
                 }
                 Ok(format!(
@@ -1311,10 +1317,9 @@ impl Compiling<'_> {
             26 if self.actor.kind() == Kind::Any => {}
             0 if self.actor.kind().is_unit() => {}
             0 | 2 | 4 | 15 if self.actor.kind() == Kind::GameObject => {}
+            7 if self.actor.kind() == Kind::GameObject && self.target.kind() == Kind::Character => {
+            }
             // ScriptCommand_SummonCreature accepts any WorldObject.
-            7 if self.actor.kind() == Kind::GameObject
-                && b == 0
-                && self.target.kind() == Kind::Character => {}
             10 => {}
             // A creature or a Character can interrupt spells, grant credit, turn or stop combat.
             1 | 5 | 6 | 8 | 14 | 15 | 35 | 57 | 58 | 73 | 74 | 77 | 90
@@ -4065,6 +4070,108 @@ mod tests {
                 compiled_for(&source, ScriptTable::QuestEnd, step(4, [147, mask, 2, 0])).unwrap(),
                 format!("source>optional-selected,modify-npc-flags:{mask}:remove")
             );
+        }
+    }
+
+    #[test]
+    fn object_options_credit_the_player_without_reversing_later_commands() {
+        let mut source = source();
+        let table = ScriptTable::Gossip;
+        for text in 9446..=9448 {
+            spoken(&mut source, text);
+        }
+        for (id, quest, distance) in [
+            (2177, 4285, 50),
+            (2178, 4287, 50),
+            (2179, 4288, 50),
+            (574301, 7482, 0),
+            (574302, 7481, 0),
+        ] {
+            source.world.gossip.object_options.insert(id);
+            source.quests.insert(quest);
+            let mut commands = vec![step(7, [quest, distance, 0, 0])];
+            if distance == 0 {
+                let mut start = step(61, [quest, 20, 0, 0]);
+                start.delay = 1;
+                start.flags = ABORT_ON_FAILURE;
+                commands.push(start);
+                for (delay, text, angle) in [
+                    (2, 0, 0.7),
+                    (4, 9446, 0.0),
+                    (7, 9447, 0.0),
+                    (13, 9448, 0.0),
+                    (20, 0, 3.07178),
+                ] {
+                    let (kind, mode) = if text == 0 { (35, 1) } else { (0, 0) };
+                    let mut lorekeeper =
+                        aimed(kind, [mode, 0, 0, 0], (10, [14368, 20]), SWAP_FINAL);
+                    lorekeeper.delay = delay;
+                    lorekeeper.ints[0] = text;
+                    lorekeeper.position[3] = angle;
+                    commands.push(lorekeeper);
+                }
+            }
+            let script =
+                compile_script(&source, &HashSet::from([14368]), table, id, &commands).unwrap();
+            assert_eq!(script.quests, BTreeSet::from([quest]));
+            assert_eq!(
+                script.steps[1],
+                format!("0,0,1,selected>source,creature-control:script-quest-event:{quest}:{distance}:0")
+            );
+            if distance == 0 {
+                assert_eq!(
+                    script.steps[3],
+                    format!(
+                        "1000,0,3,source>optional-selected,map-event:61:{quest}:20:0:0:0:0:0:0"
+                    )
+                );
+                assert_eq!(script.texts, BTreeSet::from([9446, 9447, 9448]));
+                assert!(script
+                    .steps
+                    .last()
+                    .unwrap()
+                    .contains("nearby-creature:14368:20>source,face-orientation:"));
+            }
+        }
+    }
+
+    #[test]
+    fn object_option_checks_the_players_condition_before_reversing_quest_credit() {
+        let mut source = source();
+        source.world.gossip.object_options.insert(5);
+        source.evaluable.insert(985);
+        let mut command = step(7, [41, 50, 0, 0]);
+        command.condition = 985;
+        assert_eq!(
+            compiled_for(&source, ScriptTable::Gossip, command).unwrap(),
+            "source>optional-selected,skip-unless:985~selected>source,creature-control:script-quest-event:41:50:0"
+        );
+    }
+
+    #[test]
+    fn wrenix_conjures_keep_the_apparatus_as_the_triggered_cast_target() {
+        let mut source = source();
+        source.spells.extend([9977, 9949]);
+        for (id, spell) in [(52401, 9977), (52402, 9949)] {
+            // Menu 524 is shared by creature 7166 and game object 123311.
+            source.world.gossip.creature.insert(id);
+            source.world.gossip.object_options.insert(id);
+            let cast = |spell, flags| {
+                compile_script(
+                    &source,
+                    &HashSet::new(),
+                    ScriptTable::Gossip,
+                    id,
+                    &[step(15, [spell, flags, 0, 0])],
+                )
+            };
+            assert_eq!(
+                cast(spell, 2).unwrap().steps[1],
+                format!("0,0,1,source>optional-selected,cast-options:{spell}:1:0:0:0:0")
+            );
+            for rejected in [cast(42, 2), cast(spell, 0)] {
+                assert!(matches!(rejected, Err(reason) if reason == "command:15:target-kind"));
+            }
         }
     }
 

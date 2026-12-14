@@ -3486,15 +3486,17 @@ fn apply_leaf_for_pair(
             super::mobility::change_state(ctx, guid, |state| state.phase = phase);
             Ok(())
         }
-        // Freed from the Hive grants group credit from the hive itself. At zero
-        // distance ScriptCommand_QuestExplored needs no unit as its range origin.
         RelayInstruction::CreatureControl(RelayCreatureControl::ScriptQuestEvent(request))
-            if request.distance_yd == 0 && crate::gameobject::is_gameobject_guid(guid) =>
+            if crate::gameobject::is_gameobject_guid(guid) =>
         {
-            live_gameobject_in_run(ctx, run, guid)?;
+            let object = live_gameobject_in_run(ctx, run, guid)?;
             let player = live_unit_in_run(ctx, run, target_guid)?;
-            (crate::quest::apply_script_event(ctx, *request, guid, Some(player.guid))
-                == crate::quest::QuestCreditOutcome::Applied)
+            (crate::quest::apply_script_event(
+                ctx,
+                *request,
+                crate::quest::ScriptQuestOrigin::Object(&object),
+                Some(player.guid),
+            ) == crate::quest::QuestCreditOutcome::Applied)
                 .then_some(())
                 .ok_or_else(|| "object quest credit refused".into())
         }
@@ -3594,7 +3596,19 @@ fn apply_leaf_for_pair(
                 return crate::spell::cast_from_trap(ctx, &request);
             }
             let source = live_unit_in_run(ctx, run, guid)?;
-            live_unit_in_run(ctx, run, target_guid)?;
+            // Wrenix's triggered CREATE_ITEM spells require the apparatus to still
+            // exist, but the player casting the spell receives the item.
+            let target_guid = if source.is_player()
+                && crate::gameobject::is_gameobject_guid(target_guid)
+                && lyracore_shared::eventai::is_object_conjure(cast.spell_id)
+                && cast.start_mode == super::SpellStartMode::Triggered
+            {
+                live_gameobject_in_run(ctx, run, target_guid)?;
+                guid
+            } else {
+                live_unit_in_run(ctx, run, target_guid)?;
+                target_guid
+            };
             // ScriptCommands.cpp:632-645 uses CastSpell directly for a player.
             // Only creatures go through TryToCast's extra targeting checks.
             if source.is_player() {

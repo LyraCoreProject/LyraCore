@@ -1,6 +1,12 @@
 /// vmangos SpellAuraDefines.h TOTAL_AURAS. Zero matches any incoming spell.
 pub const TOTAL_AURAS: u32 = 193;
 
+/// Wrenix's apparatus is the explicit spell target. Both spells create an item for the caster.
+#[must_use]
+pub fn is_object_conjure(spell: u32) -> bool {
+    matches!(spell, 9977 | 9949)
+}
+
 const DEFINITION_REVISION_DOMAIN: &[u8] = b"lyracore-eventai-definition-v1";
 
 /// The revision the Module checks on `{subject}@{revision}@{rules}` before it loads a definition.
