@@ -368,6 +368,8 @@ fn finish_near(
     crate::breath::update_environment(ctx, &entity);
     crate::pvp::recheck_zone(ctx, entity.guid);
     let taxi_landing = matches!(player.teleport, Some(NativeTeleport::TaxiLanding { .. }));
+    // The final spline relocation and begin_landing share one Realm clock tick.
+    let landing_ms = (player.teleport_started_micros.max(0) / 1000) as u32;
     player.teleport = None;
     player.teleport_started_micros = 0;
     let connection_id = player.connection_id;
@@ -383,12 +385,17 @@ fn finish_near(
     }
     // MSG_MOVE_TELEPORT has packed GUID and MovementInfo without an acknowledgement counter.
     // vmangos `ExecuteTeleportNear` sends it before and after it relocates the mover.
-    for _ in 0..2 {
+    let mut before = packet.body.clone();
+    if taxi_landing {
+        // After the packed GUID, MovementInfo starts with flags and then the timestamp.
+        before[counter_offset + 4..counter_offset + 8].copy_from_slice(&landing_ms.to_le_bytes());
+    }
+    for body in [before, packet.body] {
         super::visibility::broadcast(
             ctx,
             entity.guid,
             codec::MSG_MOVE_TELEPORT_OPCODE,
-            packet.body.clone(),
+            body,
             true,
         );
     }

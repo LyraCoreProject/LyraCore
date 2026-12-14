@@ -702,6 +702,30 @@ fn a_three_node_route_pays_each_leg_on_entry_and_lands_at_the_last_node() {
     assert_eq!((flights(&shard), money(&shard)), (0, 1000 - 25 - 30));
     assert_eq!(position(&shard), (x + 2.0 * HOP_YARDS, node_y));
     assert_eq!(onward_legs(&shard), 0);
+
+    let rows = shard.query_rows(
+        "SELECT teleport_counter, teleport_started_micros FROM game_native_player WHERE character_guid = 1",
+    );
+    let counter: u32 = number(&rows[0], "teleport_counter");
+    let started: i64 = number(&rows[0], "teleport_started_micros");
+    let mut ack = 1u64.to_le_bytes().to_vec();
+    ack.extend(counter.to_le_bytes());
+    ack.extend(0u32.to_le_bytes());
+    let result = wire
+        .call("native_world_receive", json!([0xc7, ack]))
+        .unwrap();
+    let stamps: Vec<_> = result
+        .packets()
+        .iter()
+        .filter(|p| p.opcode == Some(0xc5))
+        .map(|p| {
+            assert_eq!(p.body[..2], [1, 1]);
+            u32::from_le_bytes(p.body[6..10].try_into().unwrap())
+        })
+        .collect();
+    let now = 1_800_000_000_000u64 + 5000;
+    assert!(started > 0 && (started / 1000) < now as i64);
+    assert_eq!(stamps, [(started / 1000) as u32, now as u32]);
 }
 
 #[test]
