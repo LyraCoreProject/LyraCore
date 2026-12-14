@@ -15,16 +15,20 @@ deliberate_deviations = [
 prerequisites = []
 
 [[known_gaps]]
-description = "The Duel flag's create block lacks CREATED_BY, FACTION and LEVEL and sends its rotation as a separate values update."
-path = "crates/lyracore-protocol/src/codec/gameobject.rs"
-symbol = "build_gameobject_create_object"
-evidence = "Scenario duel_response, step challenge (update fields 6, 20 and 22 of the flag). vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDuel."
-
-[[known_gaps]]
 description = "When the countdown ends the initiator gets Duel team 1 and the challenged Character 2. The recorded trace has the opposite. vmangos gives 1 to whichever player updates first, so this is update order and not a game rule: match it or record a deliberate deviation."
 path = "module/src/native/duel.rs"
 symbol = "participant"
 evidence = "Scenario duel_response, step accept (field 188). vmangos d9173eca src/game/Objects/Player.cpp:17248-17263 (UpdateDuelFlag)."
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/duel.rs"
+function = "the_flag_create_carries_its_creator_faction_level_and_rotation"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/spell.rs"
+function = "a_duel_loser_begs_without_start_and_names_itself_in_go"
+rung = "unit"
 
 [[tests]]
 path = "module/src/duel.rs"
@@ -129,9 +133,3 @@ description = "The Duel flag's GUID high word and the high word of PLAYER_DUEL_A
 path = "module/src/duel.rs"
 symbol = "duel_flag_guid"
 evidence = "LyraCore 867dc2487 duel.rs:339-342 uses DUEL_FLAG_BAND. Observed on the modified branch at 20676413a1. vmangos d9173eca SpellEffects.cpp::EffectDuel creates the flag from its entry and a map-local GUID. Compare fields 1 and 189 at challenge and challenge_two in https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/duel_response.toml"
-
-[[known_gaps]]
-description = "On forfeit, both duelists receive an extra SMSG_SPELL_START for Beg (7267). Its SMSG_SPELL_GO omits the loser as the explicit unit target."
-path = "module/src/native/spell.rs"
-symbol = "launch_messages"
-evidence = "Observed on the modified branch at 20676413a1. LyraCore 867dc2487 duel.rs:604-615 triggers Beg on the loser. native/spell.rs:421-455 sends START and codec/combat.rs:293-317 omits self targets. vmangos d9173eca DuelHandler.cpp:50-68 and Spell.cpp:3481-3489. See forfeit in https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/duel_response.toml"
