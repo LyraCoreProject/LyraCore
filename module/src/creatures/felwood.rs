@@ -23,7 +23,7 @@ use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, SpacetimeType, Tab
 const AREI: u32 = 9598;
 const CAPTURED: u32 = 11016;
 const ARMED: u32 = 11018;
-const TREY: u32 = 11141;
+pub(super) const TREY: u32 = 11141;
 const ANCIENT_SPIRIT: u32 = 4261;
 const RESCUE: u32 = 5203;
 
@@ -534,12 +534,7 @@ fn reached(
                 .game_world_entity()
                 .guid()
                 .find(row.trey)
-                .is_some_and(|u| {
-                    !u.dead
-                        && u.entry == TREY
-                        && u.map_id == unit.map_id
-                        && u.instance_id == unit.instance_id
-                })
+                .is_some_and(|u| super::u2_c::trey_target(unit, &u))
             {
                 crate::combat::arm_creature_engagement(ctx, actor, row.trey, true);
             }
