@@ -10,6 +10,7 @@ scenarios = ["chat_messages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/realm_party.rs", function = "chat_during_login_targets_the_assigned_connection_before_presence_arrives", rung = "unit" },
     { path = "module/src/native/chat/recovery.rs", function = "recovery_commands_distinguish_flight_combat_corpses_and_released_ghosts", rung = "unit" },
     { path = "module/src/native/chat/info.rs", function = "gm_and_server_commands_keep_their_shortest_unambiguous_prefixes", rung = "unit" },
     { path = "importer/src/world_import_locales.rs", function = "quest_two_and_greetings_keep_independent_translations", rung = "unit" },
@@ -70,12 +71,6 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): CMSG_CHAT_FILTERED (https://samwhosung.github.io/benilla-re/op/0x331.html) has a client send site at 0x49ab87 that vmangos ignores, as LyraCore does."
-
-[[known_gaps]]
-description = "On a split Realm, a party, raid, guild or officer line spoken during a login can miss the Character. From world_entry_answered writing the new World Session's away record until the World Shard's presence report lands on the Realm Shard after adoption, the Realm Shard addresses the connection it was last told of: a login on a new connection gets none of these lines, and a re-entry from character selection on the same connection gets party and raid lines (parked until adoption) but not guild and officer lines, since counts_online is false until presence arrives. vmangos links the Group and finds the guild member from HandlePlayerLogin on, so it delivers them (Group::BroadcastPacket, Group.cpp:1485; Guild::BroadcastToGuild, Guild.cpp:613)."
-path = "module/src/native/realm_communication.rs"
-symbol = "fan_out"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
 
 [[known_gaps]]
 description = "Help covers the stock player command tree only. A player asking about a staff-only command may receive a different response. Core does not load command help overrides or RBAC grants."

@@ -445,6 +445,16 @@ fn session_ended(previous: Option<&PartyCharacter>, current: &PartyCharacter) ->
     !current.online || previous.is_some_and(|old| old.connection != current.connection)
 }
 
+// A transfer changes the reporting World while the same connection stays online.
+// Publish the new stats, but do not replay login side effects on the destination.
+fn presence_changed(previous: Option<&PartyCharacter>, current: &PartyCharacter) -> bool {
+    previous.is_none_or(|old| {
+        old.online != current.online
+            || old.connection != current.connection
+            || (current.connection == 0 && old.world != current.world)
+    })
+}
+
 /// Stores admitted presence and reports what it changed, unless an equal or newer revision is
 /// stored.
 pub(super) fn record_presence(
@@ -458,11 +468,7 @@ pub(super) fn record_presence(
     {
         return Ok(());
     }
-    let presence_changed = previous.as_ref().is_none_or(|old| {
-        old.online != character.online
-            || old.connection != character.connection
-            || old.world != character.world
-    });
+    let presence_changed = presence_changed(previous.as_ref(), &character);
     if session_ended(previous.as_ref(), &character) {
         group::end_invitations(ctx, character.guid);
     }
@@ -1838,6 +1844,22 @@ pub(super) fn is_realm_chat(kind: u8) -> bool {
     )
 }
 
+// The Realm has already assigned the connection before the World can report
+// presence. Address that session so fan_out can park the line until adoption.
+fn chat_recipient(
+    entry: directory::CharacterDirectory,
+    away: super::realm_shard::NativeAway,
+) -> Option<super::realm_communication::Participant> {
+    (entry.account_id == away.account_id
+        && entry.guid == away.character_guid
+        && away.world == Some(entry.world))
+    .then_some(super::realm_communication::Participant {
+        account_id: entry.account_id,
+        connection: away.connection_id.to_u128(),
+        guid: entry.guid,
+    })
+}
+
 pub(crate) fn relay_chat(ctx: &ReducerContext, line: &crate::realm_chat::RealmChatLine) {
     if world_shard(ctx).is_none() || !is_realm_chat(line.kind) {
         return;
@@ -1864,12 +1886,13 @@ pub(crate) fn relay_chat(ctx: &ReducerContext, line: &crate::realm_chat::RealmCh
         .recipients
         .iter()
         .filter_map(|&guid| {
-            let character = ctx.db.game_party_character().guid().find(guid)?;
-            Some(super::realm_communication::Participant {
-                account_id: character.account_id,
-                connection: character.connection,
-                guid,
-            })
+            let entry = ctx.db.game_character_directory().guid().find(guid)?;
+            let away = ctx
+                .db
+                .game_native_away()
+                .account_id()
+                .find(entry.account_id)?;
+            chat_recipient(entry, away)
         })
         .collect();
     super::realm_communication::fan_out(
@@ -2051,6 +2074,41 @@ mod tests {
             revision: 150,
             world,
         }
+    }
+
+    #[test]
+    fn chat_during_login_targets_the_assigned_connection_before_presence_arrives() {
+        let entry = || directory::CharacterDirectory {
+            guid: 7,
+            account_id: 3,
+            world: shard(1),
+        };
+        let away = |guid, connection| super::super::realm_shard::NativeAway {
+            account_id: 3,
+            connection_id: ConnectionId::from_u128(connection),
+            world: Some(shard(1)),
+            character_guid: guid,
+            arrival: 2,
+        };
+        for connection in [42, 43] {
+            let recipient = chat_recipient(entry(), away(7, connection)).unwrap();
+            assert_eq!((recipient.guid, recipient.connection), (7, connection));
+        }
+        assert!(chat_recipient(entry(), away(8, 43)).is_none());
+    }
+
+    #[test]
+    fn a_new_world_on_the_same_connection_does_not_reannounce_the_roster_or_friend() {
+        use super::super::social::friend_presence_changed;
+        let old = report(true, shard(1), 42);
+        let moved = report(true, shard(2), 42);
+        assert!(!presence_changed(Some(&old), &moved));
+        assert!(!friend_presence_changed(Some(&old), &moved));
+        let logout = report(false, shard(2), 42);
+        assert!(presence_changed(Some(&moved), &logout));
+        assert!(friend_presence_changed(Some(&moved), &logout));
+        assert!(presence_changed(Some(&old), &report(true, shard(2), 43)));
+        assert!(presence_changed(None, &moved));
     }
 
     #[test]
