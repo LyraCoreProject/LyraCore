@@ -211,6 +211,17 @@ fn go_targets(ctx: &ReducerContext, event: &SpellCastEvent) -> GoTargets {
     }
 }
 
+pub(super) const HEARTHSTONE: u32 = 6948;
+
+pub(super) fn bind_packets(innkeeper: u64, player: u64) -> [Packet; 2] {
+    const BIND: u32 = 3286;
+    let go = codec::build_spell_go(innkeeper, BIND, player, None);
+    [
+        message(ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(go))),
+        item_creation_log_message(innkeeper, BIND, &[HEARTHSTONE]),
+    ]
+}
+
 fn item_creation_log_message(caster: u64, spell: u32, items: &[u32]) -> Packet {
     let logs = items
         .iter()
@@ -1121,6 +1132,27 @@ mod tests {
                 &101u32.to_le_bytes(),
                 &1u32.to_le_bytes(),
                 &117u32.to_le_bytes(),
+            ]
+            .concat()
+        );
+    }
+
+    #[test]
+    fn innkeeper_casts_bind_and_logs_the_hearthstone_effect() {
+        let [go, log] = bind_packets(51, 3);
+        assert_eq!(go.opcode, 0x0132);
+        assert_eq!(&go.body[..10], &[1, 51, 1, 51, 0xd6, 0x0c, 0, 0, 0, 1]);
+        assert_eq!(&go.body[11..19], &3u64.to_le_bytes());
+        assert_eq!(log.opcode, 0x024c);
+        assert_eq!(
+            log.body,
+            [
+                &[1, 51][..],
+                &3286u32.to_le_bytes(),
+                &1u32.to_le_bytes(),
+                &24u32.to_le_bytes(),
+                &1u32.to_le_bytes(),
+                &6948u32.to_le_bytes(),
             ]
             .concat()
         );

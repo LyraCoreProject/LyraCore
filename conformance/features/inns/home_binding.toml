@@ -25,12 +25,6 @@ symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
 
-[[known_gaps]]
-description = "LyraCore does not cast the bind spell 3286, so the bind sends no SMSG_SPELL_GO and no SMSG_SPELLLOGEXECUTE."
-path = "module/src/native/gossip.rs"
-symbol = "receive"
-evidence = "Scenario home_binding step bind; vmangos d9173eca src/game/Handlers/NPCHandler.cpp:496 SendBindPoint."
-
 [[tests]]
 path = "module/src/transfer/harness.rs"
 function = "bind_subarea_and_fractional_rest_survive_transfer_with_legacy_zone_fallback"
@@ -45,3 +39,8 @@ rung = "codec"
 path = "crates/lyracore-protocol/src/codec/char.rs"
 function = "player_bound_is_the_innkeeper_guid_then_the_area"
 rung = "codec"
+
+[[tests]]
+path = "module/src/native/spell.rs"
+function = "innkeeper_casts_bind_and_logs_the_hearthstone_effect"
+rung = "unit"
