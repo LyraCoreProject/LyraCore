@@ -2088,15 +2088,12 @@ impl Source {
             18 if actor && no_extra => Ok(format!("force-despawn:{a}:{b}")),
             // The target selection never changes the source without a swap.
             19 if c.flags & !(4 | 8) == 0 => self.equipment(c),
-            20 if a == 19 && actor && c.flags == 0 && b == 0 && d <= 100 && e == 0 => {
-                let yards = c.position[0];
-                if yards.fract() != 0.0 || !(1.0..u32::MAX as f32).contains(&yards) {
-                    return Err(unsupported());
-                }
-                Ok(format!("distance-from-target:{yards}:{d}"))
+            20 if actor && (a != 19 || c.flags == 0) && matches!(a, 6 | 7 | 19) => {
+                c.targeted_motion()
             }
             20 if actor && a == 2 => Ok(c.movement_waypoints()),
             20 if actor && a == 15 => c.follow(),
+            20 if actor && e == 0 => Ok(format!("push-idle:{}", c.idle_movement()?)),
             20 if actor => Ok(format!("idle:{}", c.idle_movement()?)),
             22 if actor && a == 0 => Ok("restore-faction".into()),
             // CreatureDefines.h TEMPFACTION_RESTORE_COMBAT_STOP (243401 and 981606).
@@ -2365,8 +2362,13 @@ impl Command {
     // ScriptCommand_SetMovementType calls MoveWaypoint(intParam, 0, 0, 0, 0, boolParam).
     // The default path searches by spawn first and then by creature entry.
     fn movement_waypoints(&self) -> String {
-        let [_, repeat, point, _] = self.longs;
-        format!("start-waypoints:0:{point}:0:{}:0:0", u8::from(repeat != 0))
+        let [_, repeat, point, clear] = self.longs;
+        let action = if clear == 0 {
+            "push-waypoints"
+        } else {
+            "start-waypoints"
+        };
+        format!("{action}:0:{point}:0:{}:0:0", u8::from(repeat != 0))
     }
 
     fn start_waypoints(&self) -> std::result::Result<String, String> {
@@ -2381,8 +2383,7 @@ impl Command {
         ))
     }
 
-    /// Map::ScriptCommand_SetMovementType and RandomMovementGenerator. Both clear modes
-    /// replace the active idle motion. Zero uses the spawn's wander distance around home
+    /// Map::ScriptCommand_SetMovementType and RandomMovementGenerator. Zero uses the spawn's wander distance around home
     /// or the generator's initial five yards around the current position.
     fn idle_movement(&self) -> std::result::Result<String, String> {
         let radius = self.position[0];
@@ -2398,6 +2399,26 @@ impl Command {
                     radius as u32
                 };
                 Ok(format!("random-{anchor}:{yards}"))
+            }
+            _ => Err("command:20:parameters".into()),
+        }
+    }
+
+    fn targeted_motion(&self) -> std::result::Result<String, String> {
+        let [offset, _, _, angle] = self.position;
+        match self.longs {
+            [6, victim @ (0 | 1), _, _]
+                if offset.is_finite() && offset >= 0.0 && angle.is_finite() =>
+            {
+                Ok(format!("chase:{victim}:{offset}:{angle}"))
+            }
+            [7, 0, 0, 0] => Ok("move-home".into()),
+            [19, 0, mana, 0]
+                if mana <= 100
+                    && offset.fract() == 0.0
+                    && (1.0..u32::MAX as f32).contains(&offset) =>
+            {
+                Ok(format!("distance-from-target:{offset}:{mana}"))
             }
             _ => Err("command:20:parameters".into()),
         }
@@ -3723,7 +3744,7 @@ mod tests {
                 &delayed::Scripts::compile(&source, &templates),
             )
             .unwrap();
-        assert_eq!(encoded, "780802,movement-inform:point:1,100,4294967295,once,lists:0:1:,script:0:0:always,idle:random-current:10");
+        assert_eq!(encoded, "780802,movement-inform:point:1,100,4294967295,once,lists:0:1:,script:0:0:always,push-idle:random-current:10");
     }
 
     #[test]

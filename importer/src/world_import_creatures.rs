@@ -1325,7 +1325,8 @@ fn waypoints(
                         .with("wait_ms", node.wait_ms)
                         .with("orientation", node.orientation)
                         .with("wander_yd", node.wander_yd)
-                        .with("script_id", node.script_id),
+                        .with("script_id", node.script_id)
+                        .with("special_path", node.special_path),
                 );
             }
         }
@@ -1355,7 +1356,8 @@ fn waypoints(
                     .with("wait_ms", row.number::<u32>("waittime")?)
                     .with("orientation", 100.0f32)
                     .with("wander_yd", 0.0f32)
-                    .with("script_id", 0u32),
+                    .with("script_id", 0u32)
+                    .with("special_path", 0u32),
             );
         }
     }
@@ -3901,6 +3903,7 @@ pub(crate) mod tests {
         .unwrap();
         let scripted = crate::load::loaded_text(&loads, "game_creature_script_waypoint");
         assert_eq!(scripted.len(), 6);
+        assert!(scripted[2].contains("special_path=90"));
         assert!(scripted[1].contains("origin=1,owner=1,point=2,x=10,y=20,z=30,wait_ms=5000,orientation=1.5,wander_yd=3,script_id=7"));
         assert!(scripted[3].contains("origin=3,owner=90,point=0,"));
         let guid = world_guid(10, 1);

@@ -16,6 +16,8 @@ pub(crate) struct Course {
     path: Option<CreaturePath>,
     back_off_from: u64,
     inform_point: Option<u32>,
+    flying: bool,
+    ignore_ground: bool,
     held_until_landed: bool,
     final_facing: Option<f32>,
 }
@@ -29,6 +31,8 @@ impl Course {
             path: None,
             back_off_from: 0,
             inform_point: None,
+            flying: false,
+            ignore_ground: false,
             held_until_landed: false,
             final_facing: None,
         }
@@ -51,6 +55,11 @@ impl Course {
     /// Stamps `leg_ends_ms`, so the creature's idle passes leave the leg alone until it lands.
     pub(crate) fn held_until_landed(mut self, held: bool) -> Self {
         self.held_until_landed = held;
+        self
+    }
+
+    pub(super) fn authored_path(mut self) -> Self {
+        self.ignore_ground = true;
         self
     }
 
@@ -136,6 +145,8 @@ pub(crate) fn begin(ctx: &ReducerContext, mover: &mut WorldEntity, course: Cours
         .map_or((x, y), |point| (point.x, point.y));
     CreatureSpline {
         run: course.run,
+        flying: course.flying,
+        ignore_ground: course.ignore_ground,
         facing: course.final_facing.is_some(),
         facing_angle: course.final_facing.unwrap_or_default(),
         path: course.path,
@@ -281,6 +292,17 @@ impl ScriptedMove {
         creature_guid: u64,
         facing: Option<f32>,
     ) -> Result<(), String> {
+        // Other scripted callers historically requested an exact destination.
+        self.start_with_options(ctx, creature_guid, facing, 0x40)
+    }
+
+    pub(super) fn start_with_options(
+        &self,
+        ctx: &ReducerContext,
+        creature_guid: u64,
+        facing: Option<f32>,
+        options: u32,
+    ) -> Result<(), String> {
         use lyracore_shared::movement_path;
         let (x, y, z) = self.to;
         let Some(PointMover { mover, speed, flat }) =
@@ -291,7 +313,7 @@ impl ScriptedMove {
         let from = (mover.x, mover.y, mover.z);
         let distance = flat.hypot(z - mover.z);
         let route = (self.pathfinding && flat > f32::EPSILON)
-            .then(|| route_to(ctx, &mover, self.to))
+            .then(|| route_to(ctx, &mover, self.to, options))
             .flatten();
         // vmangos turns the travel time into a speed, so a path longer than the line takes longer.
         let duration_ms = scripted_duration_ms(
@@ -306,6 +328,8 @@ impl ScriptedMove {
             Some(points) => path_course(ctx, mover.map_id, &points, duration_ms, self.run),
             None => Course::straight(self.to, duration_ms, self.run),
         };
+        course.flying = options & 0x08 != 0;
+        course.ignore_ground = options & 0x40 != 0;
         course.inform_point = self.inform_point;
         start(
             ctx,
@@ -433,22 +457,96 @@ fn scripted_duration_ms(
     (ms as u32).max(1)
 }
 
-/// The Route Path from the mover to `to`, when navigation finds one that arrives there.
+/// PathInfo::BuildPointPath retains a shortfall unless MOVE_FORCE_DESTINATION
+/// requests the exact endpoint. A distant forced destination uses a shortcut.
+fn finish_route(
+    from: (f32, f32, f32),
+    to: (f32, f32, f32),
+    mut points: Vec<(f32, f32, f32)>,
+    options: u32,
+) -> Option<Vec<(f32, f32, f32)>> {
+    use lyracore_shared::movement_path::distance;
+    if options & 0x80 != 0 {
+        let mut previous = from;
+        let count = points
+            .iter()
+            .take_while(|&&(x, y, z)| {
+                let gentle = (z - previous.2).abs() <= (x - previous.0).hypot(y - previous.1);
+                previous = (x, y, z);
+                gentle
+            })
+            .count();
+        points.truncate(count);
+    }
+    if options & 0x40 != 0 {
+        let last = points.last_mut()?;
+        if distance(*last, to).powi(2) >= 0.3 * distance(from, to).powi(2) {
+            return None;
+        }
+        *last = to;
+    } else if points.is_empty() {
+        // A blocked move still finalizes its generator and reports the point once.
+        points.push(from);
+    }
+    Some(points)
+}
+
 fn route_to(
     ctx: &ReducerContext,
     mover: &WorldEntity,
     to: (f32, f32, f32),
+    options: u32,
 ) -> Option<Vec<(f32, f32, f32)>> {
-    let route = crate::nav::route_path(
-        ctx,
-        mover.map_id,
-        mover.instance_id,
-        (mover.x, mover.y, mover.z),
-        to,
-        0.0,
-    );
-    (route.step.status == crate::nav::RouteStatus::Complete && arrives(&route.points, to))
-        .then_some(route.points)
+    use lyracore_shared::movement_path;
+    let from = (mover.x, mover.y, mover.z);
+    let clear = |a, b| crate::nav::route_segment_clear(ctx, mover.map_id, mover.instance_id, a, b);
+    let mut points = Vec::new();
+    let mut start = from;
+    // A navigation query is capped at the length of one normal walking leg.
+    // Continue at the last vertex while the route advances toward the goal.
+    loop {
+        let route = crate::nav::route_path(ctx, mover.map_id, mover.instance_id, start, to, 0.0);
+        let Some(&last) = route.points.last() else {
+            break;
+        };
+        let done = arrives(&route.points, to)
+            || route.step.clipping.is_some()
+            || movement_path::distance(last, to) >= movement_path::distance(start, to)
+            || movement_path::length(start, &route.points) < movement_path::MAX_DISTANCE - 0.1;
+        points.extend(route.points);
+        if done || points.len() >= movement_path::MAX_POINTS {
+            break;
+        }
+        start = last;
+    }
+    let points = finish_route(from, to, points, options)?;
+    let mut path = Vec::new();
+    let mut start = from;
+    let mut remaining = points.as_slice();
+    while !remaining.is_empty() && path.len() < movement_path::MAX_POINTS {
+        let next =
+            if options & 0x100 != 0 || remaining.len() > movement_path::MAX_POINTS - path.len() {
+                remaining
+                    .iter()
+                    .rposition(|&point| clear(start, point))
+                    .unwrap_or(0)
+            } else {
+                0
+            };
+        start = remaining[next];
+        path.push(start);
+        remaining = &remaining[next + 1..];
+    }
+    if options & 0x08 != 0 {
+        return Some(path);
+    }
+    movement_path::wire_points(&path).or_else(|| {
+        if options & 0x40 != 0 {
+            None
+        } else {
+            Some(vec![path[0]])
+        }
+    })
 }
 
 fn arrives(points: &[(f32, f32, f32)], to: (f32, f32, f32)) -> bool {
@@ -628,13 +726,15 @@ impl Origin {
             path: None,
             back_off_from: 0,
             inform_point: None,
+            flying: false,
+            ignore_ground: false,
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{next_spline_id, place_stopped, scripted_duration_ms};
+    use super::{finish_route, next_spline_id, place_stopped, scripted_duration_ms};
     use crate::creatures::cycle::{Point, Stop};
     use crate::world::MoveClock;
     use crate::WorldEntity;
@@ -718,5 +818,27 @@ mod tests {
         // Without a travel time the mover's own speed sets it.
         assert_eq!(scripted_duration_ms(0, 2.5, 10.0, None), 4_000);
         assert_eq!(scripted_duration_ms(0, 2.5, 10.0, Some(15.0)), 6_000);
+    }
+
+    #[test]
+    fn incomplete_script_routes_stop_short_or_force_only_the_final_segment() {
+        let from = (0.0, 0.0, 0.0);
+        let to = (10.0, 0.0, 0.0);
+        let bend = (3.0, 1.0, 0.0);
+        let near = (9.0, 0.0, 0.0);
+        assert_eq!(
+            finish_route(from, to, vec![bend, near], 0),
+            Some(vec![bend, near])
+        );
+        assert_eq!(
+            finish_route(from, to, vec![bend, near], 0x40),
+            Some(vec![bend, to])
+        );
+        assert_eq!(finish_route(from, to, vec![bend], 0x40), None);
+        assert_eq!(
+            finish_route(from, to, vec![bend, (4.0, 1.0, 2.0)], 0x80),
+            Some(vec![bend])
+        );
+        assert_eq!(finish_route(from, to, vec![], 0), Some(vec![from]));
     }
 }

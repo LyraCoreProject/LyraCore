@@ -71,6 +71,11 @@ pub struct CreatureSpline {
     /// Only a MovePoint leg reports its id (including zero) on successful landing.
     #[default(None::<u32>)]
     pub inform_point: Option<u32>,
+    #[default(false)]
+    pub flying: bool,
+    /// Authored splines and forced destinations may cross unwalkable terrain.
+    #[default(false)]
+    pub ignore_ground: bool,
 }
 
 impl CreatureSpline {

@@ -4,7 +4,7 @@ use super::{
     relay_runs, RelayMove, RelaySubject, SearchCenter, OBJECT_RADIUS,
 };
 use crate::creatures::eventai::{model::PointMove, movement};
-use crate::{game_gameobject, game_world_entity, WorldEntity};
+use crate::{game_creature_template, game_gameobject, game_world_entity, WorldEntity};
 use spacetimedb::ReducerContext;
 
 type Point = (f32, f32, f32);
@@ -56,6 +56,7 @@ impl PointMove {
             facing: self.facing.map(f32::from_bits),
             travel_ms: self.travel_ms,
             pathfinding: self.pathfinding,
+            route_options: self.route_options,
         }
         .start(ctx, guid, target, self.inform_point, &mut state)
     }
@@ -108,6 +109,199 @@ fn anchor(ctx: &ReducerContext, actor: &WorldEntity, guid: u64) -> Option<(Point
         .map(|go| ((go.x, go.y, go.z), OBJECT_RADIUS))
 }
 
+fn roll(state: &mut u64) -> f32 {
+    let (value, next) = next_random(*state);
+    *state = next;
+    (value >> 40) as f32 / 16_777_216.0
+}
+
+fn airborne(center: Point, radius: f32, state: &mut u64) -> Point {
+    let (sin, cos) = (roll(state) * std::f32::consts::TAU).sin_cos();
+    let u = 2.0 * roll(state) - 1.0;
+    let range = roll(state) * radius;
+    let flat = range * (1.0 - u * u).sqrt();
+    (
+        center.0 + flat * cos,
+        center.1 + flat * sin,
+        center.2 + range * u,
+    )
+}
+
+fn swim_depth(z: f32, ground: f32, surface: f32, radius: f32) -> Option<f32> {
+    let mut low = z - 0.7 * radius;
+    if low < ground {
+        low = ground + 0.5;
+    }
+    (low <= surface - 2.0).then_some(low.max(z))
+}
+
+fn can_fly(ctx: &ReducerContext, actor: &WorldEntity) -> bool {
+    ctx.db
+        .game_creature_template()
+        .entry()
+        .find(actor.entry)
+        .is_some_and(|template| {
+            template.traits & lyracore_shared::constants::creature_traits::CAN_FLY != 0
+        })
+}
+
+fn random_position(
+    ctx: &ReducerContext,
+    actor: &WorldEntity,
+    center: Point,
+    radius: f32,
+    state: &mut u64,
+) -> Point {
+    let (map, instance) = (actor.map_id, actor.instance_id);
+    let (x, y, z) = center;
+    let visible = |to: Point| {
+        let Some([hx, hy, hz]) =
+            crate::vmap::los_ray(ctx, map, instance, [x, y, z], [to.0, to.1, to.2])
+        else {
+            return to;
+        };
+        let distance = lyracore_shared::movement_path::distance(center, (hx, hy, hz));
+        let t = 1.0 - 0.5 / distance.max(0.5);
+        (x + (hx - x) * t, y + (hy - y) * t, z + (hz - z) * t)
+    };
+    if can_fly(ctx, actor) {
+        return visible(airborne(center, radius, state));
+    }
+    // UNIT_FLAG_USE_SWIM_ANIMATION distinguishes swimmers from bottom walkers.
+    if actor.unit_flags & 0x8000 != 0 {
+        if let Some(surface) =
+            crate::terrain::liquid_level_at(ctx, map, x, y).filter(|&level| z <= level)
+        {
+            let (sin, cos) = (roll(state) * std::f32::consts::TAU).sin_cos();
+            let distance = roll(state) * radius;
+            let (sx, sy) = (x + distance * cos, y + distance * sin);
+            let floor = crate::terrain::snap_z(ctx, map, instance, sx, sy, z);
+            if let Some(depth) = swim_depth(z, floor, surface, radius) {
+                return visible((sx, sy, depth));
+            }
+        }
+    }
+    let distance = radius * roll(state);
+    let mut angle = roll(state) * std::f32::consts::TAU;
+    if crate::nav::nav_enabled(ctx) {
+        // Lyra stores equal-area walk cells. Sample a walkable direction inside
+        // the disk, then cast the opposite ray at the independently rolled radius.
+        for _ in 0..16 {
+            let range = radius * roll(state).sqrt();
+            let (sin, cos) = angle.sin_cos();
+            if crate::nav::walkable(ctx, map, x + range * cos, y + range * sin) != Some(false) {
+                angle += std::f32::consts::PI;
+                break;
+            }
+            angle = roll(state) * std::f32::consts::TAU;
+        }
+    }
+    let (sin, cos) = angle.sin_cos();
+    let point = |d: f32| {
+        let (tx, ty) = (x + d * cos, y + d * sin);
+        (
+            tx,
+            ty,
+            crate::terrain::snap_z(ctx, map, instance, tx, ty, z),
+        )
+    };
+    let clear = |to| crate::nav::route_segment_clear(ctx, map, instance, center, to);
+    let mut dest = point(distance);
+    if crate::nav::nav_enabled(ctx) && !clear(dest) {
+        let (mut lo, mut hi) = (0.0, distance);
+        for _ in 0..12 {
+            let mid = (lo + hi) * 0.5;
+            if clear(point(mid)) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        dest = point((lo - 0.5).max(0.0));
+    }
+    if actor.unit_flags & 0x8000 != 0 {
+        if let Some(surface) = crate::terrain::liquid_level_at(ctx, map, x, y) {
+            let floor = crate::terrain::snap_z(ctx, map, instance, x, y, z);
+            if floor <= surface {
+                dest.2 = (dest.2 + roll(state) * radius * 0.5).clamp(floor, surface);
+            }
+        }
+    }
+    dest
+}
+
+fn near_position(
+    ctx: &ReducerContext,
+    actor: &WorldEntity,
+    center: Point,
+    radius: f32,
+    gap: f32,
+    angle: f32,
+) -> Point {
+    use std::f32::consts::{PI, TAU};
+    let (map, instance) = (actor.map_id, actor.instance_id);
+    let (x, y, z) = center;
+    let size = if radius > 0.0 { radius } else { OBJECT_RADIUS };
+    let distance = radius + gap;
+    let flying = can_fly(ctx, actor);
+    let at = |delta: f32| {
+        let (sin, cos) = (angle + delta).sin_cos();
+        let (tx, ty) = (x + distance * cos, y + distance * sin);
+        let floor = crate::terrain::snap_z(ctx, map, instance, tx, ty, z);
+        let tz = if flying { floor.max(z) } else { floor };
+        (tx, ty, tz)
+    };
+    let first = at(0.0);
+    if distance <= 0.0 {
+        return first;
+    }
+    let mut occupied = Vec::new();
+    for unit in crate::helpers::area_candidates(ctx, map, instance, x, y, distance + size) {
+        if unit.guid == actor.guid {
+            continue;
+        }
+        let pos = crate::world::position(ctx, &unit);
+        let (dx, dy) = (pos.x - x, pos.y - y);
+        let d = dx.hypot(dy);
+        if d == 0.0 || (d - distance).abs() > size {
+            continue;
+        }
+        let offset = (dy.atan2(dx) - angle + PI).rem_euclid(TAU) - PI;
+        let half = (gap / (d + size + crate::combat::reach::bounding_radius(ctx, &unit)))
+            .clamp(-1.0, 1.0)
+            .acos();
+        occupied.push((offset, half));
+    }
+    let visible = |p| crate::nav::has_los(ctx, map, instance, center, p);
+    let free = |delta: f32| {
+        occupied
+            .iter()
+            .all(|&(a, w)| ((a - delta + PI).rem_euclid(TAU) - PI).abs() + 1e-5 >= w)
+    };
+    if free(0.0) && visible(first) {
+        return first;
+    }
+    let mut turns = Vec::new();
+    for &(a, w) in &occupied {
+        turns.extend([a - w, a + w]);
+    }
+    let step = (gap / (gap + 2.0 * size)).clamp(-1.0, 1.0).acos();
+    for i in 1..=64 {
+        let turn = step * i as f32;
+        if turn > PI {
+            break;
+        }
+        turns.extend([turn, -turn]);
+    }
+    turns.sort_by(|a, b| a.abs().total_cmp(&b.abs()));
+    turns
+        .into_iter()
+        .filter(|&turn| free(turn))
+        .map(at)
+        .find(|&p| visible(p))
+        .unwrap_or(first)
+}
+
 impl RelayMove {
     pub(super) fn start(
         self,
@@ -133,28 +327,24 @@ impl RelayMove {
             } else {
                 None
             };
-            to = self
-                .destination(crate::world::position(ctx, &actor).point(), target, state)
-                .ok_or("missing point move target on this map")?;
-            let snap =
-                || crate::terrain::snap_z(ctx, actor.map_id, actor.instance_id, to.0, to.1, to.2);
-            match self.coordinates {
-                MoveCoordinates::AroundTarget | MoveCoordinates::TowardMover => to.2 = snap(),
+            let from = crate::world::position(ctx, &actor).point();
+            to = match self.coordinates {
                 MoveCoordinates::Random(bits) if f32::from_bits(bits) >= 0.1 => {
-                    let center = (self.x, self.y, self.z);
-                    to.2 = snap();
-                    if !crate::nav::route_segment_clear(
-                        ctx,
-                        actor.map_id,
-                        actor.instance_id,
-                        center,
-                        to,
-                    ) {
-                        to = center;
-                    }
+                    random_position(ctx, &actor, to, f32::from_bits(bits), state)
                 }
-                _ => {}
-            }
+                MoveCoordinates::AroundTarget | MoveCoordinates::TowardMover => {
+                    let (center, radius) = target.ok_or("missing point move target on this map")?;
+                    let angle = if self.coordinates == MoveCoordinates::AroundTarget {
+                        roll(state) * std::f32::consts::TAU
+                    } else {
+                        (from.1 - center.1).atan2(from.0 - center.0)
+                    };
+                    near_position(ctx, &actor, center, radius, self.x, angle)
+                }
+                _ => self
+                    .destination(from, target, state)
+                    .ok_or("missing point move target on this map")?,
+            };
         }
         crate::creatures::leg::ScriptedMove {
             to,
@@ -163,7 +353,7 @@ impl RelayMove {
             pathfinding: self.pathfinding,
             inform_point,
         }
-        .start_facing(ctx, guid, self.facing)
+        .start_with_options(ctx, guid, self.facing, self.route_options)
     }
 
     fn destination(
@@ -172,11 +362,6 @@ impl RelayMove {
         target: Option<(Point, f32)>,
         state: &mut u64,
     ) -> Option<Point> {
-        let mut roll = || {
-            let (value, next) = next_random(*state);
-            *state = next;
-            (value >> 40) as f32 / 16_777_216.0
-        };
         let center = (self.x, self.y, self.z);
         let ((x, y, z), distance) = match self.coordinates {
             MoveCoordinates::Fixed => return Some(center),
@@ -203,10 +388,10 @@ impl RelayMove {
                     return Some(center);
                 }
                 // Map::GetWalkRandomPosition samples radius linearly, then direction.
-                (center, radius * roll())
+                (center, radius * roll(state))
             }
         };
-        let angle = roll() * std::f32::consts::TAU;
+        let angle = roll(state) * std::f32::consts::TAU;
         Some((x + distance * angle.cos(), y + distance * angle.sin(), z))
     }
 
@@ -238,6 +423,22 @@ impl RelayMove {
             "random" => MoveCoordinates::Random(finite(orientation)?.to_bits()),
             _ => MoveCoordinates::Fixed,
         };
+        let mut modifiers = route.split('+');
+        let pathfinding = match modifiers.next() {
+            Some("path") => true,
+            Some("straight") => false,
+            _ => return Err(format!("unknown relay move route: {route}")),
+        };
+        let mut route_options = 0;
+        for option in modifiers {
+            route_options |= match option {
+                "fly" => 0x08,
+                "force" if pathfinding => 0x40,
+                "gentle" if pathfinding => 0x80,
+                "line" if pathfinding => 0x100,
+                _ => return Err(format!("unknown move option: {option}")),
+            };
+        }
         Ok(Self {
             coordinates,
             forced,
@@ -251,11 +452,8 @@ impl RelayMove {
                 facing => Some(finite(facing)?),
             },
             travel_ms: parse_u32(travel_ms)?,
-            pathfinding: match *route {
-                "path" => true,
-                "straight" => false,
-                route => return Err(format!("unknown relay move route: {route}")),
-            },
+            pathfinding,
+            route_options,
         })
     }
 }
@@ -313,5 +511,24 @@ mod tests {
         assert!(((x - 4012.0).hypot(y + 3418.92) - expected).abs() < 0.001);
         assert_eq!(z, 117.294);
         assert_eq!(state, next_random(next).1);
+    }
+    #[test]
+    fn path_modifiers_survive_relay_decoding() {
+        let step = decode("run:1:2:3:none:0:path+fly+force+gentle+line");
+        assert!(step.pathfinding);
+        assert_eq!(step.route_options, 0x1c8);
+    }
+
+    #[test]
+    fn flying_points_use_a_sphere_and_swimming_points_keep_bottom_clearance() {
+        let mut state = 123;
+        let center = (1.0, 2.0, 3.0);
+        let point = airborne(center, 5.0, &mut state);
+        assert_ne!(point.2, center.2);
+        assert!(lyracore_shared::movement_path::distance(center, point) <= 5.0);
+        assert_eq!(state, next_random(next_random(next_random(123).1).1).1);
+        assert_eq!(swim_depth(3.0, 4.0, 8.0, 5.0), Some(4.5));
+        assert_eq!(swim_depth(3.0, 4.0, 6.0, 5.0), None);
+        assert_eq!(swim_depth(3.0, -1.0, 8.0, 5.0), Some(3.0));
     }
 }

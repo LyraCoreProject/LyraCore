@@ -374,6 +374,11 @@ pub(crate) trait IdleSink {
     fn sleeping_returns(&self, active: &HashSet<u64>, scope: &TickScope) -> HashSet<u64>;
     fn route_of(&self, guid: u64) -> Vec<Waypoint>;
     fn script_repeat(&self, guid: u64) -> Option<bool>;
+    fn finish_script_path(&mut self, guid: u64);
+    fn script_leg_active(&self, guid: u64) -> bool;
+    fn launch_script_waypoint(&mut self, _guid: u64, _to: Point) -> bool {
+        false
+    }
     fn patrol_paused(&self, _guid: u64) -> bool {
         false
     }
@@ -395,6 +400,7 @@ pub(crate) trait IdleSink {
         default
     }
     fn home_of(&self, guid: u64) -> Option<Home>;
+    fn home_facing(&self, guid: u64) -> Option<f32>;
     fn return_home_of(&self, guid: u64) -> Option<Home> {
         self.home_of(guid)
     }
@@ -653,6 +659,7 @@ pub(crate) trait PursuitSink {
     fn pursuits(&self, scope: &TickScope) -> Vec<Pursuit>;
     fn start_running(&mut self, guid: u64);
     fn authored_ranged_posture(&self, guid: u64) -> Option<(f32, f32)>;
+    fn scripted_chase(&self, guid: u64) -> Option<(u64, f32, f32, f32)>;
     fn combat_movement_enabled(&self, _guid: u64) -> bool {
         true
     }
@@ -945,7 +952,11 @@ fn advance_legs<W: MotionSink>(w: &mut W, tick: &TickContext) -> usize {
             w.drop_leg(leg.guid);
             continue;
         }
-        if leg.start == leg.dest && leg.waypoints.is_empty() {
+        if leg.start == leg.dest
+            && leg.waypoints.is_empty()
+            && leg.inform_point.is_none()
+            && leg.dur_ms == 0
+        {
             w.drop_leg(leg.guid);
             visited += 1;
             continue;
@@ -1031,13 +1042,20 @@ fn patrol<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, active: &Hash
         {
             continue;
         }
+        // Keep the last point live through its wait, scripts and movement inform.
+        if c.wp_target == 0 && w.script_repeat(c.guid) == Some(false) {
+            w.finish_script_path(c.guid);
+            continue;
+        }
         let mut route = w.route_of(c.guid);
         if route.is_empty() || (route.len() == 1 && w.script_repeat(c.guid).is_none()) {
             continue;
         }
         route.sort_unstable_by_key(|wp| wp.id);
         if let Some(to) = patrol_destination(w, tick, &c, &route) {
-            walk_toward_waypoint(w, tick, &c, to);
+            if w.script_repeat(c.guid).is_none() || !w.launch_script_waypoint(c.guid, to) {
+                walk_toward_waypoint(w, tick, &c, to);
+            }
         }
     }
     visited
@@ -1100,7 +1118,7 @@ fn patrol_destination<W: IdleSink + MotionSink>(
             script_id: here.script_id,
         },
     );
-    if here.source_point != 0
+    if (here.source_point != 0 || w.script_repeat(c.guid).is_some())
         && w.movement_inform(c.guid, MovementInform::Waypoint(here.source_point))
     {
         return None;
@@ -1861,7 +1879,10 @@ fn chase_one<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     if c.sessile {
         return;
     }
-    if c.leg.as_ref().is_some_and(LegInFlight::distancing) {
+    if c.leg
+        .as_ref()
+        .is_some_and(|leg| leg.distancing() || leg.inform_point.is_some())
+    {
         return;
     }
     // Movement-sensitive casts can come from outside the Spell List.
@@ -1881,6 +1902,35 @@ fn chase_one<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     let gap_sq = dist_sq(c.at, c.victim_at);
     if gap_sq > CHASE_LEASH_SQ {
         return;
+    }
+    if let Some((target, offset, angle, radii)) = w.scripted_chase(c.guid) {
+        // ChaseMovementGenerator::_lostTarget never changes the attack victim.
+        if target != c.victim {
+            return;
+        }
+        if offset > 0.0 {
+            if let Some((x, y)) = super::eventai::movement::follow_point(
+                c.at,
+                c.victim_at,
+                c.victim_orientation,
+                radii,
+                crate::combat::is_translating(c.victim_movement_flags) || c.leg.is_some(),
+                offset,
+                angle,
+            ) {
+                commit_chase_leg(
+                    w,
+                    &c,
+                    Point {
+                        x,
+                        y,
+                        z: c.victim_at.z,
+                    },
+                    0.0,
+                );
+            }
+            return;
+        }
     }
     if c.chase_distance > 0.0 {
         hold_at_chase_distance(w, &c, gap_sq);
@@ -2170,6 +2220,9 @@ fn idle_movement<W: IdleSink + MotionSink + PursuitSink>(
             w.clear_pending_facing(c.guid);
             continue;
         }
+        if leg_in_flight(tick.now_ms, c.leg_ends_ms) && w.script_leg_active(c.guid) {
+            continue;
+        }
         if let Some(target) = w.follow_target_at(c.guid) {
             follow_authored(w, tick, &c, target);
             continue;
@@ -2319,7 +2372,7 @@ fn return_home<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, c: &Idle
     } else if w.leg_parked(c.guid) {
         // A stop written earlier this firing is the creature's one movement row.
     } else if !walk_home(w, tick, c, home) {
-        w.teleport(c.guid, home.at);
+        w.teleport_facing(c.guid, home.at, w.home_facing(c.guid));
     }
 }
 
@@ -2336,7 +2389,12 @@ fn walk_home<W: IdleSink>(w: &mut W, tick: &TickContext, c: &IdleCreature, home:
         gait: Gait::Run,
         hold_until_landed: false,
     };
-    w.commit_leg(c.guid, leg);
+    let facing = if leg.to == (home.at.x, home.at.y) {
+        w.home_facing(c.guid)
+    } else {
+        None
+    };
+    w.commit_oriented_leg(c.guid, leg, facing);
     true
 }
 

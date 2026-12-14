@@ -296,30 +296,21 @@ pub(super) fn execute<W: EventAiWorld>(
             let angle = super::movement::bearing(target.x - actor.x, target.y - actor.y);
             applied(world.eventai_turn(guid, angle, true))
         }
-        CreatureInstruction::DistanceFromTarget(distance) => {
-            let guid = context.creature_guid;
-            if distance.min_mana_pct != 0 {
-                let Some(actor) = world.eventai_unit(guid) else {
-                    return ActionResult::Refused;
-                };
-                // Unit::GetPowerPercent returns 100 for a missing mana pool.
-                if actor.power_type == lyracore_shared::packing::power_type::MANA
-                    && u64::from(actor.power) * 100
-                        < u64::from(actor.max_power) * u64::from(distance.min_mana_pct)
-                {
-                    return ActionResult::Refused;
-                }
-            }
-            let Some(target) = super::combat::unit_target(
+        CreatureInstruction::MoveHome => applied(world.eventai_move_home(context.creature_guid)),
+        CreatureInstruction::DistanceFromTarget(_) | CreatureInstruction::Chase(_) => {
+            let target = super::combat::unit_target(
                 world,
                 context,
                 InstructionTarget::ProvidedTarget,
                 None,
                 choice,
-            ) else {
-                return ActionResult::Refused;
-            };
-            applied(world.eventai_distance_from(guid, target, distance.distance_yd as f32))
+            );
+            applied(targeted_motion(
+                world,
+                context.creature_guid,
+                target,
+                instruction,
+            ))
         }
         CreatureInstruction::Movement(operation) => {
             applied(world.apply_eventai_movement(context.creature_guid, *operation))
@@ -350,6 +341,38 @@ pub(super) fn execute<W: EventAiWorld>(
             applied(world.apply_eventai_movement(context.creature_guid, operation))
         }
         _ => ActionResult::Unsupported,
+    }
+}
+
+pub(super) fn targeted_motion<W: EventAiWorld>(
+    world: &mut W,
+    guid: u64,
+    target: Option<u64>,
+    instruction: &CreatureInstruction,
+) -> bool {
+    match instruction {
+        CreatureInstruction::DistanceFromTarget(distance) => {
+            let Some(actor) = world.eventai_unit(guid) else {
+                return false;
+            };
+            if actor.power_type == lyracore_shared::packing::power_type::MANA
+                && u64::from(actor.power) * 100
+                    < u64::from(actor.max_power) * u64::from(distance.min_mana_pct)
+            {
+                return false;
+            }
+            target.is_some_and(|target| {
+                world.eventai_distance_from(guid, target, distance.distance_yd as f32)
+            })
+        }
+        CreatureInstruction::Chase(chase) => {
+            let victim = world.eventai_victim(guid);
+            let Some(target) = (if chase.victim { victim } else { target }) else {
+                return false;
+            };
+            world.eventai_chase(guid, target, chase.motion)
+        }
+        _ => false,
     }
 }
 

@@ -42,6 +42,8 @@ pub struct CreatureScriptWaypoint {
     pub orientation: f32,
     pub wander_yd: f32,
     pub script_id: u32,
+    #[default(0u32)]
+    pub special_path: u32,
 }
 
 crate::outside_table_catalog!(game_creature_script_waypoint);
@@ -473,10 +475,19 @@ pub(crate) fn base_home(
     let radius = intent.and_then(|i| i.default_wander_yd);
     Some(Home {
         at,
-        wanders: radius.is_some()
-            || spawn
-                .as_ref()
-                .is_some_and(|s| s.movement_type == super::MOVEMENT_RANDOM),
+        wanders: intent.and_then(|i| i.default_idle).map_or_else(
+            || {
+                spawn
+                    .as_ref()
+                    .is_some_and(|s| s.movement_type == super::MOVEMENT_RANDOM)
+            },
+            |idle| {
+                matches!(
+                    idle,
+                    super::eventai::IdleMovementIntent::RandomAroundHomePosition(_)
+                )
+            },
+        ),
         wander_yd: radius.map_or_else(|| spawn.map_or(5.0, |s| s.wander_distance), |r| r as f32),
     })
 }

@@ -141,6 +141,14 @@ struct ScenarioSummonExpiry {
     summoner_guid: u64,
 }
 
+#[derive(Clone, Copy)]
+struct ScenarioIdle {
+    idle: Option<IdleMovementIntent>,
+    anchor: Option<Point>,
+    repeat: Option<bool>,
+    cursor: u64,
+}
+
 #[derive(Clone, Copy, Default)]
 struct ScenarioMovement {
     creature_entry: u32,
@@ -149,7 +157,10 @@ struct ScenarioMovement {
     idle: Option<IdleMovementIntent>,
     anchor: Option<Point>,
     home: Option<Point>,
+    home_facing: Option<f32>,
     default_wander_yd: Option<u32>,
+    default_idle: Option<IdleMovementIntent>,
+    bottom: Option<ScenarioIdle>,
     patrol_paused: bool,
     script_repeat: Option<bool>,
     combat_movement: Option<bool>,
@@ -221,6 +232,7 @@ struct Scenario {
     auras: RefCell<HashSet<(u64, u32)>>,
     casting: RefCell<HashMap<u64, u32>>,
     channeling: RefCell<HashMap<u64, u32>>,
+    chases: RefCell<HashMap<u64, (u64, eventai::FollowInstruction)>>,
     followed: RefCell<HashMap<u64, (u64, eventai::FollowInstruction)>>,
     slowed: RefCell<HashSet<u64>>,
     sessile: RefCell<HashSet<u64>>,
@@ -2468,13 +2480,28 @@ impl EventAiWorld for Scenario {
         intent.map_id = creature.map_id;
         intent.instance_id = creature.instance_id;
         match operation {
+            MovementOperation::PushIdle(_) | MovementOperation::PushWaypoints(_) => {
+                intent.bottom.get_or_insert(ScenarioIdle {
+                    idle: current.idle,
+                    anchor: current.anchor,
+                    repeat: current.script_repeat,
+                    cursor: creature.wp_target,
+                });
+            }
+            MovementOperation::ReplaceIdle(_) | MovementOperation::StartWaypoints(_) => {
+                intent.bottom = None
+            }
+            _ => {}
+        }
+        match operation {
             MovementOperation::SetHome(home) => {
                 let at = self.drawn(creature_guid);
-                intent.home = home
-                    .resolve([at.x, at.y, at.z, creature.orientation])
-                    .map(|h| h.point());
+                let pose = home.resolve([at.x, at.y, at.z, creature.orientation]);
+                intent.home = pose.map(|h| h.point());
+                intent.home_facing = pose.map(|h| f32::from_bits(h.facing));
             }
             MovementOperation::ReplaceIdle(idle)
+            | MovementOperation::PushIdle(idle)
             | MovementOperation::SetDefault(eventai::DefaultMovement { idle, .. }) => {
                 if let IdleMovementIntent::Patrol(patrol) = idle {
                     let exists = if patrol.path_id == 0 {
@@ -2486,17 +2513,34 @@ impl EventAiWorld for Scenario {
                             patrol.path_id,
                         ))
                     };
-                    if !exists {
+                    if !exists && matches!(operation, MovementOperation::ReplaceIdle(_)) {
                         return false;
                     }
                 }
-                if matches!(operation, MovementOperation::SetDefault(_)) {
-                    intent.default_wander_yd = match idle {
-                        IdleMovementIntent::RandomAroundHomePosition(random) => {
-                            Some(random.radius_yd)
-                        }
-                        _ => None,
-                    };
+                if let MovementOperation::SetDefault(default) = operation {
+                    intent.default_idle = Some(idle);
+                    if let IdleMovementIntent::RandomAroundHomePosition(random) = idle {
+                        intent.default_wander_yd = Some(random.radius_yd);
+                    }
+                    let same = current.idle.is_some_and(|active| {
+                        std::mem::discriminant(&active) == std::mem::discriminant(&idle)
+                    });
+                    if !self.returning_home(creature_guid)
+                        && current.idle.is_some()
+                        && (!same || !default.always_replace)
+                    {
+                        intent.bottom = (!same).then_some(ScenarioIdle {
+                            idle: Some(idle),
+                            anchor: None,
+                            repeat: None,
+                            cursor: 0,
+                        });
+                        self.eventai_movement
+                            .borrow_mut()
+                            .insert(creature_guid, intent);
+                        return true;
+                    }
+                    intent.bottom = None;
                 }
                 intent.script_repeat = None;
                 intent.idle = Some(idle);
@@ -2504,19 +2548,25 @@ impl EventAiWorld for Scenario {
                     .then(|| self.drawn(creature_guid));
                 intent.patrol_paused = false;
             }
-            MovementOperation::StartWaypoints(start) => {
+            MovementOperation::StartWaypoints(start) | MovementOperation::PushWaypoints(start) => {
                 let routes = self.routes.borrow();
-                let Some(route) = routes.get(&creature_guid) else {
-                    return false;
-                };
+                let route = routes
+                    .get(&creature_guid)
+                    .map(Vec::as_slice)
+                    .unwrap_or_default();
                 let Some((_, _, cursor)) = eventai::movement::script_start(
                     start.origin,
                     start.guid,
                     start.entry,
                     start.point,
-                    |_, _| route.iter().map(|wp| (wp.id as u32, wp.id)),
+                    |_, _| route.iter().map(|wp| (wp.source_point, wp.id)),
                 ) else {
-                    return false;
+                    intent.idle = Some(IdleMovementIntent::Stationary);
+                    intent.script_repeat = None;
+                    self.eventai_movement
+                        .borrow_mut()
+                        .insert(creature_guid, intent);
+                    return true;
                 };
                 let mut creatures = self.creatures.borrow_mut();
                 let actor = creatures.get_mut(&creature_guid).unwrap();
@@ -2601,6 +2651,42 @@ impl EventAiWorld for Scenario {
         }
         let at = self.drawn(guid);
         PursuitSink::face(self, guid, at, angle);
+        true
+    }
+
+    fn eventai_chase(
+        &mut self,
+        guid: u64,
+        target: u64,
+        motion: eventai::FollowInstruction,
+    ) -> bool {
+        if self.eventai_unit(target).is_none() {
+            return false;
+        }
+        self.chases.borrow_mut().insert(guid, (target, motion));
+        true
+    }
+
+    fn eventai_move_home(&mut self, guid: u64) -> bool {
+        if let Some(intent) = self.eventai_movement.borrow_mut().get_mut(&guid) {
+            if let Some(ScenarioIdle {
+                idle,
+                anchor,
+                repeat,
+                cursor,
+            }) = intent.bottom.take()
+            {
+                intent.idle = idle;
+                intent.anchor = anchor;
+                intent.script_repeat = repeat;
+                self.creatures
+                    .borrow_mut()
+                    .get_mut(&guid)
+                    .unwrap()
+                    .wp_target = cursor;
+            }
+        }
+        self.begin_return(guid);
         true
     }
 
@@ -3485,6 +3571,12 @@ impl IdleSink for Scenario {
         }
         home.map(Home::spawn_idle)
     }
+    fn home_facing(&self, guid: u64) -> Option<f32> {
+        if self.formation_reset(guid).is_some() || self.patrol_progress(guid).reached != 0 {
+            return None;
+        }
+        self.movement_intent(guid)?.home_facing
+    }
     fn return_home_of(&self, guid: u64) -> Option<Home> {
         let mut home = self.homes.borrow().get(&guid).copied();
         if let Some(intent) = self.movement_intent(guid) {
@@ -3504,6 +3596,30 @@ impl IdleSink for Scenario {
     }
     fn script_repeat(&self, guid: u64) -> Option<bool> {
         self.movement_intent(guid)?.script_repeat
+    }
+    fn script_leg_active(&self, guid: u64) -> bool {
+        self.legs
+            .borrow()
+            .iter()
+            .any(|s| s.guid == guid && (s.inform_point.is_some() || s.back_off_from != 0))
+    }
+    fn finish_script_path(&mut self, guid: u64) {
+        let reached = self.patrol_progress(guid).reached;
+        let mut movement = self.eventai_movement.borrow_mut();
+        let intent = movement.get_mut(&guid).unwrap();
+        if let Some(wp) = self
+            .routes
+            .borrow()
+            .get(&guid)
+            .and_then(|route| route.iter().find(|wp| wp.id == reached))
+        {
+            intent.home = (wp.at.x.abs() > 0.1).then_some(wp.at);
+            intent.home_facing = wp.facing;
+        }
+        intent.script_repeat = None;
+        intent.bottom = None;
+        intent.idle = intent.default_idle;
+        self.patrols.borrow_mut().remove(&guid);
     }
     fn patrol_paused(&self, guid: u64) -> bool {
         self.movement_intent(guid)
@@ -3632,13 +3748,6 @@ impl IdleSink for Scenario {
         if let Some(facing) = step.facing {
             let at = self.at(guid).at;
             PursuitSink::face(self, guid, at, facing);
-        }
-        if step.cursor == 0 && self.script_repeat(guid) == Some(false) {
-            self.eventai_movement
-                .borrow_mut()
-                .get_mut(&guid)
-                .unwrap()
-                .idle = Some(IdleMovementIntent::Stationary);
         }
         self.patrols.borrow_mut().insert(guid, step.progress);
         if step.script_id != 0 {
@@ -4377,6 +4486,15 @@ impl PursuitSink for Scenario {
                 })
             })
             .collect()
+    }
+    fn scripted_chase(&self, guid: u64) -> Option<(u64, f32, f32, f32)> {
+        let (target, motion) = *self.chases.borrow().get(&guid)?;
+        Some((
+            target,
+            f32::from_bits(motion.offset_bits),
+            f32::from_bits(motion.angle_bits),
+            self.eventai_bounding_radius(guid)? + self.eventai_bounding_radius(target)?,
+        ))
     }
     fn authored_ranged_posture(&self, guid: u64) -> Option<(f32, f32)> {
         self.eventai_creature_state
