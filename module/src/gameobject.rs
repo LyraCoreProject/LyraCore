@@ -516,6 +516,7 @@ impl GameObject {
                         crate::creatures::eventai::scourge::circle(ctx, &object, false);
                     }
                     lifecycle::cancel(ctx, object.guid);
+                    script::clear_flags(ctx, object.guid);
                     chest::clear(ctx, object.guid);
                 } else {
                     lifecycle::shown(ctx, &object, old.respawn_at_micros != 0);
@@ -2835,7 +2836,7 @@ fn use_resolved_gameobject(
     const GO_FLAG_NO_INTERACT: u32 = 0x10;
     use crate::encounter::dungeons::blackfathom;
     if !scripted
-        && (tmpl.flags & GO_FLAG_NO_INTERACT != 0
+        && (script::flags(ctx, go.guid, tmpl.flags) & GO_FLAG_NO_INTERACT != 0
             || named_use::anub_door_used(ctx, &go)
             || blackfathom::lit(ctx, &go))
     {

@@ -1422,7 +1422,10 @@ impl Source {
         if matches!(c.kind, 12 | 13 | 87) {
             return delayed::direct_object_command(self, templates, c);
         }
-        if matches!(c.kind, 9 | 80..=82) || (c.kind == 89 && c.target == 13) {
+        if (matches!(c.kind, 2 | 4) && a == 9)
+            || matches!(c.kind, 9 | 80..=82)
+            || (c.kind == 89 && c.target == 13)
+        {
             return delayed::eventai_gameobject(self, templates, c);
         }
         // The practicing guard stops itself, then the victim captured for the same action.

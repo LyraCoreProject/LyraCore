@@ -906,7 +906,7 @@ fn modify_unit_flags(
     }
 }
 
-fn apply_relay_flags(current: u32, flags: u32, operation: RelayFlagOperation) -> u32 {
+pub(crate) fn apply_relay_flags(current: u32, flags: u32, operation: RelayFlagOperation) -> u32 {
     match operation {
         RelayFlagOperation::Add => current | flags,
         RelayFlagOperation::Remove => current & !flags,

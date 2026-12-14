@@ -514,6 +514,9 @@ pub(super) fn eventai_gameobject(
     command: &Command,
 ) -> Result<String, String> {
     let (actor, target) = parties(source, imported, None, command)?;
+    if matches!(command.kind, 2 | 4) && actor.kind() != Kind::GameObject {
+        return Err(format!("command:{}:source-kind", command.kind));
+    }
     let subject = match (&target, &actor) {
         (
             Party::Found {
@@ -543,6 +546,11 @@ fn gameobject_command(source: &Source, command: &Command) -> Result<String, Stri
             "respawn-gameobject:{}:{}",
             crate::world_import::go_guid(value),
             seconds.max(5)
+        )),
+        2 if value == 9 => Ok(format!("set-go-flags:{seconds}")),
+        4 if value == 9 && command.longs[2] <= 2 => Ok(format!(
+            "modify-go-flags:{seconds}:{}",
+            ["toggle", "add", "remove"][command.longs[2] as usize]
         )),
         89 => command.custom_animation(),
         80 if value <= 2 => Ok(format!("set-go-state:{value}")),
@@ -814,6 +822,9 @@ impl Compiling<'_> {
                     movement
                 })
             }
+            2 | 4 if a == 9 && self.actor.kind() == Kind::GameObject => {
+                gameobject_command(source, c)
+            }
             4 if d <= 2 => {
                 let (field, named) = match a {
                     46 => ("unit", super::SCRIPT_UNIT_FLAGS),
@@ -1015,7 +1026,7 @@ impl Compiling<'_> {
             0 if matches!(self.actor, Party::Target(Kind::Unit)) => {}
             // ScriptCommand_SummonCreature accepts a WorldObject. The valves swap
             // the GameObject into the summoner slot and keep the player as target.
-            10 | 15 if self.actor.kind() == Kind::GameObject => {}
+            2 | 4 | 10 | 15 if self.actor.kind() == Kind::GameObject => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
             1 | 5 | 6 | 8 | 10 | 35 | 73 | 74 | 90 if self.actor.kind().is_unit() => {}
             5 | 6 | 8 | 10 | 35 | 73 | 74 => return Err(self.refused("source-kind")),
@@ -1293,6 +1304,31 @@ mod tests {
         assert!(compiled_for(&source, ScriptTable::GameObject, flee.clone()).is_err());
         flee.longs[0] = 1;
         assert!(compiled(&source, &[flee]).is_err());
+    }
+
+    #[test]
+    fn jarven_and_the_altars_change_only_the_selected_objects_flags() {
+        let mut source = source();
+        for (entry, radius, kind, mask, mode, wire) in [
+            (270, 10, 4, 16, 1, "modify-go-flags:16:add"),
+            (270, 10, 4, 16, 2, "modify-go-flags:16:remove"),
+            (103016, 150, 4, 16, 2, "modify-go-flags:16:remove"),
+            (177404, 30, 2, 0, 0, "set-go-flags:0"),
+        ] {
+            source.world.object_types.insert(entry, (5, 0));
+            let command = aimed(kind, [9, mask, mode, 0], (13, [entry, radius]), SWAP_FINAL);
+            let subject = format!("nearby-gameobject:{entry}:{radius}");
+            assert_eq!(
+                source
+                    .compile_command(&command, &mut Default::default(), &HashSet::new())
+                    .unwrap(),
+                format!("gameobject:{subject}>{wire}")
+            );
+            assert_eq!(
+                compiled(&source, &[command]).unwrap(),
+                [format!("{subject}>source,{wire}")]
+            );
+        }
     }
 
     #[test]
