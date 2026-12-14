@@ -315,20 +315,27 @@ impl DarkshoreFollow {
     }
 }
 
+fn failed_follow(entry: u32, leader: impl FnOnce() -> Option<u64>) -> Option<(u64, u32)> {
+    // Threshwackonator starts without a follow quest and must be killed for Revenge.
+    if entry != KERLONIAN {
+        return None;
+    }
+    Some((leader()?, SLEEPER))
+}
+
 pub(super) fn died(ctx: &ReducerContext, guid: u64) {
     let Some(row) = ctx.db.game_darkshore_follow().creature_guid().find(guid) else {
         return;
     };
     forget(ctx, guid);
-    if let Some(player) = ctx
+    if let Some((player, quest)) = ctx
         .db
         .game_world_entity()
         .guid()
         .find(guid)
-        .filter(|u| u.entry == KERLONIAN)
-        .and_then(|u| row.leader(ctx, &u))
+        .and_then(|u| failed_follow(u.entry, || row.leader(ctx, &u)))
     {
-        quest::fail_script_group(ctx, player, SLEEPER);
+        quest::fail_script_group(ctx, player, quest);
     }
 }
 
@@ -372,6 +379,13 @@ mod tests {
             sleep_ms: 10_000,
             stage: DarkshoreStage::Following,
         }
+    }
+
+    #[test]
+    fn only_a_resolved_kerlonian_leader_can_fail_the_group_on_death() {
+        assert_eq!(failed_follow(KERLONIAN, || Some(5)), Some((5, 5321)));
+        assert_eq!(failed_follow(KERLONIAN, || None), None);
+        assert_eq!(failed_follow(THRESHWACKONATOR, || unreachable!()), None);
     }
 
     #[test]

@@ -1,6 +1,7 @@
-//! Map::ScriptCommand_StartScriptForAll (68). Each match starts an independent
+//! Script starts for nearby objects (68), groups (90) and zones (92). Each starts an independent
 //! generic script on the next map update, keeping the command's final target.
 use super::{nonzero_u32, parse_u32, queue_script, visit_objects, SearchCenter, OBJECT_RADIUS};
+use crate::{game_creature_spawn, game_world_entity};
 use spacetimedb::ReducerContext;
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -9,6 +10,14 @@ enum ScriptObjectKind {
     Units,
     Creatures,
     Players,
+    Group,
+    Zone(ScriptZone),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+struct ScriptZone {
+    id: u32,
+    with_pets: bool,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -29,8 +38,21 @@ impl StartForAll {
             "1" => ScriptObjectKind::Units,
             "2" => ScriptObjectKind::Creatures,
             "3" => ScriptObjectKind::Players,
+            "group" if entry == "0" && radius == "0" => ScriptObjectKind::Group,
+            "zone" if matches!(radius, "0" | "1") => ScriptObjectKind::Zone(ScriptZone {
+                id: nonzero_u32(entry, "zone")?,
+                with_pets: radius == "1",
+            }),
             _ => return Err("invalid start-for-all object type".into()),
         };
+        if matches!(kind, ScriptObjectKind::Group | ScriptObjectKind::Zone(_)) {
+            return Ok(Self {
+                relay_id,
+                kind,
+                entry: 0,
+                radius: 0,
+            });
+        }
         Ok(Self {
             relay_id,
             kind,
@@ -56,12 +78,33 @@ impl StartForAll {
         self,
         ctx: &ReducerContext,
         scope: (u32, u64),
+        actor: u64,
         center: SearchCenter,
         target: u64,
         catalogue_version: u64,
     ) -> Result<(), String> {
         let mut sources = Vec::new();
-        if self.kind == ScriptObjectKind::GameObjects {
+        if self.kind == ScriptObjectKind::Group {
+            sources = group_sources(ctx, actor, scope)?;
+        } else if let ScriptObjectKind::Zone(ScriptZone { id, with_pets }) = self.kind {
+            for player in ctx.db.game_world_entity().by_entry().filter(0u32) {
+                if !player.is_player()
+                    || (player.map_id, player.instance_id) != scope
+                    || player.zone_id != id
+                    || crate::transfer::is_in_transit(ctx, player.guid)
+                {
+                    continue;
+                }
+                sources.push(player.guid);
+                if with_pets {
+                    if let Some(pet) = crate::creatures::pet::pet_of(ctx, player.guid)
+                        .filter(|pet| (pet.map_id, pet.instance_id) == scope)
+                    {
+                        sources.push(pet.guid);
+                    }
+                }
+            }
+        } else if self.kind == ScriptObjectKind::GameObjects {
             visit_objects(ctx, scope, &center, self.radius as f32, |object| {
                 if self.matches(ScriptObjectKind::GameObjects, object.template_entry)
                     && self.contains(&center, object.x, object.y, OBJECT_RADIUS)
@@ -96,7 +139,12 @@ impl StartForAll {
                 }
             }
         }
-        sources.sort_unstable();
+        if !matches!(
+            self.kind,
+            ScriptObjectKind::Group | ScriptObjectKind::Zone(_)
+        ) {
+            sources.sort_unstable();
+        }
         for source in sources {
             queue_script(ctx, self.relay_id, source, target, Some(catalogue_version))?;
         }
@@ -104,9 +152,112 @@ impl StartForAll {
     }
 }
 
+fn group_sources(ctx: &ReducerContext, actor: u64, scope: (u32, u64)) -> Result<Vec<u64>, String> {
+    use crate::creatures::patrol::game_creature_formation;
+
+    let units = ctx.db.game_world_entity();
+    let unit = units
+        .guid()
+        .find(actor)
+        .ok_or("group script needs a unit")?;
+    let mut sources = vec![actor];
+    if unit.is_player() {
+        if let Some(slot) = crate::group::group_of(ctx, actor) {
+            for member in crate::group::members_of(ctx, slot.group_id) {
+                let guid = member.character_guid;
+                if guid != actor
+                    && units
+                        .guid()
+                        .find(guid)
+                        .is_some_and(|peer| (peer.map_id, peer.instance_id) == scope)
+                    && !crate::transfer::is_in_transit(ctx, guid)
+                {
+                    sources.push(guid);
+                }
+            }
+        }
+    } else if let Some(spawn) = ctx.db.game_creature_spawn().guid().find(actor) {
+        if crate::creatures::students::unlinked(ctx, &spawn) {
+            return Ok(sources);
+        }
+        let source = crate::creatures::source_of(&spawn);
+        let groups = ctx.db.game_creature_formation();
+        let leader = groups
+            .source_guid()
+            .find(source)
+            .map_or(source, |row| row.leader_guid);
+        let members = groups.by_leader().filter(leader).map(|row| row.source_guid);
+        for peer in group_peers(source, leader, members) {
+            // ScriptCommand_StartScriptOnGroup has no alive check. A corpse still
+            // in this instance can run a child, including a respawn command.
+            let guid = super::local_creature(ctx, scope, peer);
+            if units
+                .guid()
+                .find(guid)
+                .is_some_and(|member| group_member(&member, scope))
+            {
+                sources.push(guid);
+            }
+        }
+    }
+    Ok(sources)
+}
+
+fn group_member(member: &crate::WorldEntity, scope: (u32, u64)) -> bool {
+    !member.is_player() && (member.map_id, member.instance_id) == scope
+}
+
+fn group_peers(source: u64, leader: u64, members: impl Iterator<Item = u64>) -> Vec<u64> {
+    let mut peers: Vec<_> = members
+        .filter(|&guid| guid != source && guid != leader)
+        .collect();
+    peers.sort_unstable();
+    if source != leader {
+        peers.insert(0, leader);
+    }
+    peers
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn group_scripts_can_reach_corpses_only_in_the_original_instance() {
+        let mut member = crate::WorldEntity::blank(3, 509, 12, [0.; 4]);
+        member.dead = true;
+        assert!(group_member(&member, (509, 12)));
+        assert!(!group_member(&member, (509, 13)));
+        assert!(!group_member(&member, (0, 12)));
+    }
+
+    #[test]
+    fn group_runs_the_original_leader_before_other_members_and_never_repeats_the_source() {
+        let members = || [9, 4, 1, 7].into_iter();
+        assert_eq!(group_peers(4, 9, members()), [9, 1, 7]);
+        assert_eq!(group_peers(9, 9, members()), [1, 4, 7]);
+        assert_eq!(
+            StartForAll::parse("5", "group", "0", "0").unwrap().kind,
+            ScriptObjectKind::Group
+        );
+    }
+
+    #[test]
+    fn zone_starts_keep_pet_inclusion_separate_from_the_zone_id() {
+        for flag in ["0", "1"] {
+            assert_eq!(
+                StartForAll::parse("21002", "zone", "1637", flag)
+                    .unwrap()
+                    .kind,
+                ScriptObjectKind::Zone(ScriptZone {
+                    id: 1637,
+                    with_pets: flag == "1"
+                })
+            );
+        }
+        assert!(StartForAll::parse("21002", "zone", "0", "1").is_err());
+        assert!(StartForAll::parse("21002", "zone", "1637", "2").is_err());
+    }
 
     #[test]
     fn units_include_players_and_creatures_and_entry_zero_is_a_wildcard() {

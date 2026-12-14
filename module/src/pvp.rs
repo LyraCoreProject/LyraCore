@@ -516,6 +516,10 @@ pub(crate) fn take_off(ctx: &ReducerContext, character: &mut WorldEntity) {
     if character.player_flags & player_flags::PVP_DESIRED != 0 {
         return;
     }
+    clear_flag(ctx, character);
+}
+
+fn clear_flag(ctx: &ReducerContext, character: &mut WorldEntity) {
     set_flag(ctx, character, false);
     ctx.db
         .game_pvp_flag_timer()
@@ -742,6 +746,17 @@ pub fn expire_pvp_flag(ctx: &ReducerContext, timer: PvpFlagTimer) {
     }
     set_flag(ctx, &mut character, false);
     character.update(ctx);
+}
+
+/// Script command 86 overrides the countdown but leaves the player's PvP preference alone.
+pub(crate) fn script_flag(ctx: &ReducerContext, mut player: WorldEntity, enabled: bool) {
+    if enabled {
+        let held = hold(ctx, player.guid);
+        refresh(ctx, &mut player, held);
+    } else {
+        clear_flag(ctx, &mut player);
+    }
+    player.update(ctx);
 }
 
 /// Player::AddQuest refreshes the PvP flag without starting PvP combat.

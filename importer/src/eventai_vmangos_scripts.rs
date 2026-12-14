@@ -627,15 +627,19 @@ fn compile_with_roles(
             policy = Some(aborts);
         }
         // A GUID-only command needs the map even when a swap left the actor empty.
-        let pair = if matches!(command.kind, 81 | 82)
-            && command.longs[0] != 0
-            && command.target == 0
-            && command.condition == 0
-        {
-            "source>optional-selected".to_owned()
-        } else {
-            format!("{}>{}", actor.acts(), target.is_acted_on())
-        };
+        let pair =
+            if command.kind == 92 && command.condition == 0 && matches!(actor, Party::Target(_)) {
+                // The zone command only needs the map and final target. A waypoint has no invoker.
+                format!("source>{}", target.is_acted_on())
+            } else if matches!(command.kind, 81 | 82)
+                && command.longs[0] != 0
+                && command.target == 0
+                && command.condition == 0
+            {
+                "source>optional-selected".to_owned()
+            } else {
+                format!("{}>{}", actor.acts(), target.is_acted_on())
+            };
         // vmangos `Map::ScriptsProcess` checks a command's condition on its final source and
         // target, and a failed condition fails the command; the guard shares the failure-policy
         // step's place.
@@ -665,11 +669,6 @@ fn compile_with_roles(
             target: &target,
         };
         let instruction = match (table, id, command.kind, command.longs, command.flags) {
-            // Placing Message to the Wildhammer. The focus is a GameObject,
-            // so the player for UpdatePvP(true, true) is the spell caster.
-            (ScriptTable::Event, 8608, 86, [1, 0, 0, 0], 0) if command.target == 0 => {
-                "refresh-pvp".into()
-            }
             (ScriptTable::CreatureMovement, 7981502 | 147803, 78, [1, 0, 0, 0], SWAP_FINAL)
                 if command.target == 11 =>
             {
@@ -825,6 +824,7 @@ impl Compiling<'_> {
                 ))
             }
             5 => source.interrupt_casts(c),
+            6 => c.teleport(),
             7 if d <= 1 && e == 0 && source.quests.contains(&a) => {
                 self.unit_target()?;
                 script.quests.insert(a);
@@ -874,7 +874,8 @@ impl Compiling<'_> {
             20 => Ok(format!("set-movement:{}:inherit", c.idle_movement()?)),
             21 if a <= 1 => Ok(format!("set-active:{a}")),
             // vmangos TemporaryFactionFlags: 1 restores at respawn, 2 when combat stops.
-            22 if a != 0 && b <= 3 && no_extra => {
+            22 if a == 0 => Ok("restore-faction".into()),
+            22 if b <= 3 && no_extra => {
                 if !source.factions.contains(&a) {
                     return Err(self.refused("faction-template"));
                 }
@@ -952,10 +953,7 @@ impl Compiling<'_> {
             }
             71 => Ok(format!("respawn-creature:{}", u8::from(a != 0))),
             70 if source.quests.contains(&a) => Ok(format!("creature-control:fail-quest:{a}")),
-            83 => {
-                self.unit_target()?;
-                Ok("creature-control:talk-credit".into())
-            }
+            83 => Ok("creature-control:talk-credit".into()),
             72 | 75 => {
                 self.unit_target()?;
                 Ok(if c.kind == 72 {
@@ -975,8 +973,15 @@ impl Compiling<'_> {
             60 => c.start_waypoints(),
             80..=82 => gameobject_command(source, c),
             84 => source.set_gossip_menu(a),
+            93 if a <= 1 => {
+                if a == 1 {
+                    self.unit_target()?;
+                }
+                Ok(format!("follow-escort:{a}"))
+            }
+            86 if a <= 1 => Ok(format!("set-pvp:{a}")),
             88 => Ok(format!("creature-control:{}", c.command_state()?)),
-            68 => {
+            68 | 90 | 92 => {
                 let instruction = source.start_for_all(c, self.imported)?;
                 script.dependencies.push(a);
                 script.scheduled += 1;
@@ -998,7 +1003,7 @@ impl Compiling<'_> {
         match c.kind {
             // Object commands check their own participants. Termination accepts any source.
             9 | 11..=13 | 16 | 17 | 31 | 32 | 54 | 61..=66 | 68 | 69 | 76 | 80..=82 | 87 | 89 => {}
-            41 => {}
+            41 | 70 | 83 | 86 | 92 => {}
             33 | 34 if self.target.kind() == Kind::Creature => {}
             20 if a == 7 && self.target.kind() == Kind::Creature => {}
             // Sethir's generic script swaps the original speaker back from the target slot.
@@ -1007,8 +1012,8 @@ impl Compiling<'_> {
             // the GameObject into the summoner slot and keep the player as target.
             10 if self.actor.kind() == Kind::GameObject => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
-            1 | 5 | 8 | 10 | 35 | 70 | 73 | 74 | 83 if self.actor.kind().is_unit() => {}
-            5 | 8 | 10 | 35 | 70 | 73 | 74 | 83 => return Err(self.refused("source-kind")),
+            1 | 5 | 6 | 8 | 10 | 35 | 73 | 74 | 90 if self.actor.kind().is_unit() => {}
+            5 | 6 | 8 | 10 | 35 | 73 | 74 => return Err(self.refused("source-kind")),
             _ => self.creature_acts()?,
         }
         Ok(instruction)
@@ -2429,6 +2434,31 @@ mod tests {
     }
 
     #[test]
+    fn talk_and_failure_accept_object_pairs_swaps_and_selected_players() {
+        let source = source();
+        for (kind, id, wire) in [(83, 0, "talk-credit"), (70, 41, "fail-quest:41")] {
+            let mut command = step(kind, [id, 0, 0, 0]);
+            let direct = |c: &Command| {
+                source.compile_command(c, &mut super::super::Compiled::default(), &HashSet::new())
+            };
+            for (flags, pair) in [
+                (0, "source>optional-selected"),
+                (SWAP_INITIAL, "selected>source"),
+            ] {
+                command.flags = flags;
+                assert_eq!(direct(&command).unwrap(), wire);
+                assert_eq!(
+                    compiled_for(&source, ScriptTable::GameObject, command.clone()).unwrap(),
+                    format!("{pair},creature-control:{wire}")
+                );
+            }
+            command.flags = 0;
+            command.target = 1;
+            assert_eq!(direct(&command).unwrap(), format!("{wire}:opponent"));
+        }
+    }
+
+    #[test]
     fn both_compilers_keep_failure_and_talk_separate_from_event_credit() {
         let source = source();
         let mut native = super::super::Compiled::default();
@@ -2772,6 +2802,67 @@ mod tests {
                 && row.contains("source>source,skip-unless:117")
                 && row.contains("source>source,set-movement:random-home:8:inherit")
         }));
+    }
+
+    #[test]
+    fn wildhammer_message_keeps_falstads_line_and_flags_the_player() {
+        let mut source = source();
+        spoken(&mut source, 10009);
+        source.world.creature_spawns.insert(92849, 5635);
+        let mut line = step(0, [0; 4]);
+        line.ints[0] = 10009;
+        line.target = 11;
+        line.target_params = [92849, 0];
+        line.flags = SWAP_FINAL;
+        let flag = step(86, [1, 0, 0, 0]);
+        let script = compile_script(
+            &source,
+            &HashSet::from([5635]),
+            ScriptTable::Event,
+            8608,
+            &[line, flag.clone()],
+        )
+        .unwrap();
+        assert!(script
+            .steps
+            .iter()
+            .any(|s| s.ends_with(">source,talk:10009")));
+        assert!(script
+            .steps
+            .iter()
+            .any(|s| s.ends_with("source>optional-selected,set-pvp:1")));
+        let direct = source
+            .compile_command(
+                &flag,
+                &mut super::super::Compiled::default(),
+                &HashSet::new(),
+            )
+            .unwrap();
+        assert_eq!(direct, "set-pvp:1:provided");
+    }
+
+    #[test]
+    fn teleport_keeps_the_source_pose_and_refuses_unsupported_options() {
+        let source = source();
+        let mut c = step(6, [0; 4]);
+        c.position = [2942.58, -1390.09, 167.421, 4.2586];
+        let direct = |c: &Command| {
+            source.compile_command(c, &mut super::super::Compiled::default(), &HashSet::new())
+        };
+        assert_eq!(
+            direct(&c).unwrap(),
+            "teleport:0:2942.58:-1390.09:167.421:4.2586"
+        );
+        c.longs[0] = 409;
+        c.flags = SWAP_INITIAL;
+        assert_eq!(
+            compiled_for(&source, ScriptTable::Gossip, c.clone()).unwrap(),
+            "selected>source,teleport:409:2942.58:-1390.09:167.421:4.2586"
+        );
+        c.flags = 0;
+        c.longs[1] = 1;
+        assert!(direct(&c).is_err());
+        assert!(compiled(&source, &[c]).is_err());
     }
 
     #[test]
@@ -4603,6 +4694,104 @@ mod tests {
         assert!(relay.contains("5000,0,9,source>source-owner,talk:5940"));
         assert!(relay
             .contains("5000,0,11,source>optional-selected,creature-control:command-state:follow"));
+    }
+
+    #[test]
+    fn mist_starts_following_and_clears_the_escort_before_respawning_on_failure() {
+        let mut source = source();
+        source.evaluable.extend([3519, 6303]);
+        source.factions.insert(10);
+        source.quests.insert(938);
+        let mut start = step(61, [938, 540, 0, 0]);
+        start.flags = ABORT_ON_FAILURE;
+        start.ints = [3519, 93801, 6303, 93802];
+        let follow = step(93, [1, 0, 0, 0]);
+        let commands = [
+            start,
+            step(22, [10, 1, 0, 0]),
+            step(4, [46, 512, 2, 0]),
+            step(4, [147, 2, 2, 0]),
+            follow.clone(),
+        ];
+        let entries = HashSet::from([100]);
+        let start =
+            compile_script(&source, &entries, ScriptTable::QuestStart, 938, &commands).unwrap();
+        assert!(start
+            .steps
+            .last()
+            .unwrap()
+            .ends_with("source>optional-selected,follow-escort:1"));
+        let failure = [
+            step(70, [938, 0, 0, 0]),
+            step(93, [0; 4]),
+            step(4, [46, 768, 1, 0]),
+            step(4, [147, 2, 1, 0]),
+            step(22, [0; 4]),
+            step(71, [1, 0, 0, 0]),
+        ];
+        let end = compile_script(&source, &entries, ScriptTable::Generic, 93802, &failure).unwrap();
+        assert!(end.steps[2].ends_with(",follow-escort:0"));
+        assert!(end.steps[5].ends_with(",restore-faction"));
+        assert!(end.steps[6].ends_with(",respawn-creature:1"));
+        assert_eq!(
+            source
+                .compile_command(&follow, &mut super::super::Compiled::default(), &entries)
+                .unwrap(),
+            "follow-escort:1"
+        );
+    }
+
+    #[test]
+    fn group_starts_pin_the_child_and_reject_missing_or_weighted_scripts() {
+        let mut source = source();
+        let mut start = step(90, [5, 0, 0, 0]);
+        start.ints[0] = 100;
+        let table = ScriptTable::CreatureMovement;
+        assert_eq!(
+            compiled_for(&source, table, start.clone()).unwrap(),
+            "source>optional-selected,start-for-all:5:group:0:0"
+        );
+        source.scripts.insert(10, vec![start.clone()]);
+        source.events.push(event([10, 0, 0]));
+        let entries = HashSet::from([100]);
+        assert!(source
+            .assemble(&entries, &entries)
+            .0
+            .definition_rows
+            .is_empty());
+        source.delayed.insert(
+            "generic_scripts",
+            BTreeMap::from([(5, vec![step(34, [1, 0, 0, 0])])]),
+        );
+        let (plan, _) = source.assemble(&entries, &entries);
+        let version = crate::eventai::encoded_catalogue_version(&plan.relay_definition_rows);
+        assert!(plan.definition_rows[0]
+            .contains(&format!("start-for-all:5:group:0:0:provided:{version}")));
+        start.ints[0] = 50;
+        assert!(compiled_for(&source, table, start).is_err());
+    }
+
+    #[test]
+    fn dragonslayer_keeps_the_speaker_as_target_even_without_a_waypoint_invoker() {
+        let mut source = source();
+        let mut start = step(92, [21002, 1637, 1, 0]);
+        start.flags = SWAP_INITIAL;
+        assert_eq!(
+            compiled_for(&source, ScriptTable::CreatureMovement, start.clone()).unwrap(),
+            "source>source,start-for-all:21002:zone:1637:1"
+        );
+        start.flags = 0;
+        source.scripts.insert(10, vec![start]);
+        source.events.push(event([10, 0, 0]));
+        source.spells.insert(22888);
+        source.delayed.insert(
+            "generic_scripts",
+            BTreeMap::from([(21002, vec![step(74, [22888, 0, 0, 0])])]),
+        );
+        let entries = HashSet::from([100]);
+        let (plan, _) = source.assemble(&entries, &entries);
+        assert!(plan.definition_rows[0].contains("start-for-all:21002:zone:1637:1:provided:"));
+        assert!(plan.relay_definition_rows[0].contains("add-aura:22888:0"));
     }
 
     #[test]

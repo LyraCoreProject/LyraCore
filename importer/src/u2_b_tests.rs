@@ -135,8 +135,10 @@ fn wildhammer_message_keeps_falstads_speech_and_flags_the_caster() {
     let script = compile(flag.clone()).unwrap();
     let guid = crate::world_import::world_guid(5635, 92849);
     assert!(script.steps[1].ends_with(&format!("creature-guid:{guid}>source,talk:10009")));
-    assert!(script.steps[2].ends_with("source>optional-selected,refresh-pvp"));
+    assert!(script.steps[2].ends_with("source>optional-selected,set-pvp:1"));
     flag.longs[0] = 0;
+    assert!(compile(flag.clone()).unwrap().steps[2].ends_with("source>optional-selected,set-pvp:0"));
+    flag.longs[0] = 2;
     assert!(compile(flag).is_err());
 }
 
