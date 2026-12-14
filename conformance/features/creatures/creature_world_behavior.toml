@@ -1329,6 +1329,11 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/u2_c.rs"
+function = "each_of_the_eight_skeletal_packs_rolls_four_independent_summons"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_c.rs"
 function = "argelmach_resumes_pursuit_only_after_the_aggro_point_lands"
 rung = "unit"
 
@@ -1980,12 +1985,6 @@ rung = "unit"
 path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
 function = "murkdeep_flees_before_attacking_once_below_fifteen_percent_per_fight"
 rung = "unit"
-
-[[known_gaps]]
-description = "Creature 10390 Skeletal Guardian: missing phase or HP rules; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Instance population 329, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_dathrohan_balnazzar.cpp:48 `NPC_SKEL_GUARDIAN`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 10416 Bile Spewer: missing speech; Refused translation: `eventai.encounter-binding:10416:4`. Bucket 2: C++ names the entry. Instance population 329, encounter support unverified."
