@@ -331,3 +331,53 @@ fn slow_fall_hover_and_swimming_discard_the_earlier_peak() {
         assert_eq!(health(&shard), full);
     }
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_fall_between_decks_uses_relative_height_only_on_the_same_ship() {
+    use lyracore_shared::guid::{compose, MO_TRANSPORT};
+    use lyracore_shared::movement_flags::{FALLING_FAR, ON_TRANSPORT};
+
+    let (shard, at) = fixture("movement-fall-decks");
+    shard
+        .assert_sql("UPDATE game_world_entity SET health = 1000, max_health = 1000 WHERE guid = 1");
+    shard.insert_row(
+        "game_transport_passenger",
+        &[("character_guid", &1u64), ("transport_entry", &42u32)],
+    );
+    let deck = |entry, height: f32, falling, time| {
+        let flags = ON_TRANSPORT | if falling { FALLING_FAR } else { 0 };
+        let mut body = flags.to_le_bytes().to_vec();
+        body.resize(24, 0);
+        body.extend(compose(MO_TRANSPORT, entry).to_le_bytes());
+        for v in [0.0, 0.0, height, 0.0] {
+            body.extend(v.to_le_bytes());
+        }
+        body.extend(1229u32.to_le_bytes());
+        let opcode = if falling { HEARTBEAT } else { FALL_LAND };
+        send_move(
+            &shard,
+            opcode,
+            &serde_json::json!(body).to_string(),
+            at,
+            0.0,
+            time,
+        );
+    };
+    deck(42, 20.0, true, 1);
+    deck(43, 3.0, false, 2);
+    assert_eq!(health(&shard), 1000);
+    deck(42, 20.0, true, 3);
+    deck(42, 3.0, false, 4);
+    assert_eq!(health(&shard), 937);
+    deck(42, 20.0, true, 5);
+    send_move(
+        &shard,
+        FALL_LAND,
+        &landing_body(1229),
+        [at[0], at[1], -20.0],
+        0.0,
+        6,
+    );
+    assert_eq!(health(&shard), 937);
+}

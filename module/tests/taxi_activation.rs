@@ -702,6 +702,30 @@ fn a_three_node_route_pays_each_leg_on_entry_and_lands_at_the_last_node() {
     assert_eq!((flights(&shard), money(&shard)), (0, 1000 - 25 - 30));
     assert_eq!(position(&shard), (x + 2.0 * HOP_YARDS, node_y));
     assert_eq!(onward_legs(&shard), 0);
+
+    let rows = shard.query_rows(
+        "SELECT teleport_counter, teleport_started_micros FROM game_native_player WHERE character_guid = 1",
+    );
+    let counter: u32 = number(&rows[0], "teleport_counter");
+    let started: i64 = number(&rows[0], "teleport_started_micros");
+    let mut ack = 1u64.to_le_bytes().to_vec();
+    ack.extend(counter.to_le_bytes());
+    ack.extend(0u32.to_le_bytes());
+    let result = wire
+        .call("native_world_receive", json!([0xc7, ack]))
+        .unwrap();
+    let stamps: Vec<_> = result
+        .packets()
+        .iter()
+        .filter(|p| p.opcode == Some(0xc5))
+        .map(|p| {
+            assert_eq!(p.body[..2], [1, 1]);
+            u32::from_le_bytes(p.body[6..10].try_into().unwrap())
+        })
+        .collect();
+    let now = 1_800_000_000_000u64 + 5000;
+    assert!(started > 0 && (started / 1000) < now as i64);
+    assert_eq!(stamps, [(started / 1000) as u32, now as u32]);
 }
 
 #[test]
@@ -1947,4 +1971,78 @@ fn dismount_reports_flight_without_interrupting_the_taxi() {
     assert!(reply.body.ends_with(b"Cannot do that while flying.\0\0"));
     assert!(lines.next().is_none());
     assert_eq!(flights(&shard), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_summon_response_stops_the_taxi_and_takes_the_latest_offer() {
+    let (shard, mut wire, master) = stage("taxi-summon", 1000);
+    let rows = shard.query_rows("SELECT map_id FROM game_world_entity WHERE guid = 1");
+    let map = &rows[0]["map_id"];
+    for (summoner, x) in [("2", "10"), ("3", "20")] {
+        shard.assert_call(
+            "debug_offer_summon",
+            &["1", summoner, map, "0", x, "30", "40"],
+        );
+    }
+    assert_eq!(replies(&activate(&mut wire, &master)), [status(0)]);
+    assert_eq!(flights(&shard), 1);
+    wire.call("native_world_receive", json!([0x2ac, 2u64.to_le_bytes()]))
+        .unwrap();
+    assert_eq!(flights(&shard), 0);
+    for table in [
+        "game_summon_offer",
+        "game_taxi_passenger_spline",
+        "game_taxi_flight_schedule",
+        "game_taxi_flight_leg",
+    ] {
+        assert!(shard
+            .query_rows(&format!("SELECT * FROM {table}"))
+            .is_empty());
+    }
+    let rows = shard.query_rows("SELECT x, y, z FROM game_world_entity WHERE guid = 1");
+    assert_eq!(support::position(&rows[0]), (20.0, 30.0, 40.0));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_refused_battleground_summon_spends_the_offer() {
+    let (shard, mut wire, _) = stage("summon-refused", 1000);
+    shard.assert_call(
+        "debug_offer_summon",
+        &["1", "2", "489", "1", "10", "20", "30"],
+    );
+    wire.call("native_world_receive", json!([0x2ac, 2u64.to_le_bytes()]))
+        .unwrap();
+    assert!(shard
+        .query_rows("SELECT * FROM game_summon_offer")
+        .is_empty());
+    let rows = shard.query_rows("SELECT map_id FROM game_world_entity WHERE guid = 1");
+    assert_ne!(rows[0]["map_id"], "489");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn mount_flourish_includes_the_rider_and_observers_even_on_foot() {
+    let (_shard, mut wire, master) = stage("mount-flourish", 1000);
+    for mounted in [false, true] {
+        if mounted {
+            assert_eq!(replies(&activate(&mut wire, &master)), [status(0)]);
+        }
+        let result = wire
+            .call("native_world_receive", json!([0x171, []]))
+            .unwrap();
+        let mut replies = result.packets().iter().filter(|p| p.opcode == Some(0x172));
+        let packet = replies.next().unwrap();
+        assert_eq!(packet.body, 1u64.to_le_bytes());
+        assert_eq!(
+            packet.audience,
+            lyracore_test_support::NativeAudience::Aoi {
+                layer: 0,
+                entity_guid: 1,
+                exclude_connection: None,
+            }
+        );
+        assert!(replies.next().is_none());
+    }
 }

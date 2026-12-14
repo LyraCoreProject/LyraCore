@@ -93,6 +93,31 @@ path = "module/tests/conformance/item_loot.rs"
 function = "walking_keeps_an_opened_item_window"
 rung = "durable_module"
 
+[[tests]]
+path = "native-host/src/feed.rs"
+function = "all_observers_receive_every_queued_heartbeat"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/motion_relay.rs"
+function = "the_motion_permit_ends_with_root_stun_death_and_teleport_and_returns_after_them"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/movement_interrupts.rs"
+function = "a_fall_between_decks_uses_relative_height_only_on_the_same_ship"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/ghost.rs"
+function = "falling_below_the_void_threshold_halves_current_health_and_returns_to_the_graveyard"
+rung = "durable_module"
+
+[[tests]]
+path = "native-host/src/motion.rs"
+function = "a_void_crossing_always_reaches_the_module"
+rung = "unit"
+
 [[known_gaps]]
 description = "Stock-client use of MSG_MOVE_TELEPORT, CMSG_MOVE_START_SWIM_CHEAT, CMSG_MOVE_STOP_SWIM_CHEAT is unverified; vmangos marks them unhandled. Check whether the client sends any of them and what result to preserve."
 path = "module/src/native/mod.rs"
@@ -101,37 +126,13 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 needs_real_client = true
 
 [[known_gaps]]
-description = "A feared or confused Character keeps its Motion Permit, so the Native Host relays that Character's own movement packets to nearby clients. vmangos drops a movement packet while the server moves the mover."
-path = "module/src/native/motion_permit.rs"
-symbol = "refresh"
-evidence = "Source reading, not measured. At d9173eca, MovementHandler.cpp WorldSession::HandleMovementOpcodes returns without relaying when GetConfirmedMover() finds no mover or the mover's movespline is not Finalized(), which a fear or confuse keeps running. LyraCore: refresh withdraws the permit through free_mover, which asks spell::is_movement_blocked, and modifiers::holds_in_place matches only stun, root and polymorph; a charmed or possessed Character has no mover of its own and loses the permit. Found in PR 1444."
-
-[[known_gaps]]
 description = "Ten patch-10 creature spawns use cyclic spline patrols. The importer emits patrol paths only for waypoint movement type 2, so those type 3 spawns do not follow their authored loops."
 path = "importer/src/world_import_creatures.rs"
 symbol = "waypoints"
 evidence = "Patch-10 creature.movement_type = 3; vmangos d9173eca src/game/Movement/CyclicMovementGenerator.cpp CyclicMovementGenerator<Creature>::_setTargetLocation."
 
 [[known_gaps]]
-description = "LyraCore skips every landing aboard a Transport. vmangos can damage a Character who falls between decks of the same Transport and skips a fall that changes Transport or leaves one."
-path = "module/src/world.rs"
-symbol = "update_fall"
-evidence = "Source reading at d9173eca. Player.cpp Player::HandleFall compares both transport guids and ONTRANSPORT flags and uses relative Z aboard. update_fall excludes a landing when either movement report carries ON_TRANSPORT."
-
-[[known_gaps]]
 description = "A Character falling through terrain has no recall to its last safe position. vmangos attempts one when falling far more than 100 yards below terrain or below Z 250 in Warsong Gulch."
 path = "module/src/world.rs"
 symbol = "apply_movement"
 evidence = "Source reading at d9173eca. MovementHandler.cpp WorldSession::HandleMoverRelocation saves a position while free to move. Player.h Player::UndermapRecall requires a valid position within 100 horizontal yards and no pending teleport."
-
-[[known_gaps]]
-description = "Below Z -500 LyraCore has no automatic graveyard return or void damage. vmangos sends a non-GM to the graveyard and first hits a living Character for half its current health, or all of it in a battleground."
-path = "module/src/world.rs"
-symbol = "apply_movement"
-evidence = "Source reading at d9173eca. MovementHandler.cpp WorldSession::HandleMoverRelocation calls EnvironmentalDamage(DAMAGE_FALL_TO_VOID) and RepopAtGraveyard. apply_movement delegates fall damage to update_fall, which requires MSG_MOVE_FALL_LAND."
-
-[[known_gaps]]
-description = "Distant viewers receive fewer ordinary movement heartbeats. With known positions the Native Host relays every second one beyond 40 yards and every fourth beyond 80 yards, while vmangos sends each queued heartbeat to all eligible listeners."
-path = "native-host/src/feed.rs"
-symbol = "heartbeat_stride"
-evidence = "vmangos d9173eca src/game/Handlers/MovementHandler.cpp:394-404 forwards movement through Objects/Object.cpp:2319-2332. With broadcasting enabled PacketBroadcast/PlayerBroadcaster.h:37-42 excludes heartbeats from skipping and PlayerBroadcaster.cpp:52-103 sends to each listener except the excluded GUID. Core c16fa4b8f feed.rs:123-127,266-277,305-316,476-502 samples by distance except for significant heading or flag changes."

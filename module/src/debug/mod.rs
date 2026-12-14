@@ -715,7 +715,8 @@ pub fn debug_accept_summon(
     character_guid: u64,
     summoner_guid: u64,
 ) -> Result<(), String> {
-    crate::summoning_ritual::accept(ctx, character_guid, summoner_guid).map_err(String::from)
+    let _ = summoner_guid; // The client echoes it, but the active offer decides the destination.
+    crate::summoning_ritual::accept(ctx, character_guid).map_err(String::from)
 }
 
 #[reducer]

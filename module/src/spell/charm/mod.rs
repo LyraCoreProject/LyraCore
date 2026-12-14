@@ -316,10 +316,10 @@ pub(crate) fn possessor_of(ctx: &ReducerContext, unit_guid: u64) -> Option<u64> 
         .map(|charm| charm.charmer_guid)
 }
 
-/// vmangos `Unit::UpdateControl`: a possessed unit that flees or is confused is moved by the
-/// Realm, not by its possessor's client.
+/// vmangos moves a fleeing or confused Character or possessed creature on the server.
 pub(crate) fn moves_on_its_own(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
-    unit.unit_flags & POSSESSED != 0 && crate::spell::is_fleeing_or_confused(ctx, unit.guid)
+    (unit.is_player() || unit.unit_flags & POSSESSED != 0)
+        && crate::spell::is_fleeing_or_confused(ctx, unit.guid)
 }
 
 fn roots(aura: &Aura) -> bool {
@@ -381,11 +381,12 @@ pub(crate) fn control_auras_changed(
         }
         // `FearMovementGenerator::Finalize` gives a Character its client back, which a charm or
         // possession that ended during the fear took (`native::charm::lifted`).
-        None if taken == Some(false)
+        None if taken.is_some()
             && lyracore_shared::guid::high(unit_guid) == 0
             && mover_of(ctx, unit_guid) == Mover::Itself =>
         {
-            crate::native::charm::client_control(ctx, unit_guid, unit_guid, true);
+            crate::native::motion_permit::refresh_character(ctx, unit_guid);
+            crate::native::charm::client_control(ctx, unit_guid, unit_guid, taken == Some(false));
         }
         _ => {}
     }

@@ -643,23 +643,13 @@ fn offer(
     crate::native::summon::offered(ctx, &offer, summoner.zone_id);
 }
 
-/// The target accepts `summoner_guid`'s Summon Offer, as vmangos `HandleSummonResponseOpcode`.
-pub(crate) fn accept(
-    ctx: &ReducerContext,
-    target_guid: u64,
-    summoner_guid: u64,
-) -> Result<(), ActionRefusal> {
+/// HandleSummonResponseOpcode accepts the current offer even if the packet names an older one.
+pub(crate) fn accept(ctx: &ReducerContext, target_guid: u64) -> Result<(), ActionRefusal> {
     let offers = ctx.db.game_summon_offer();
     let offer = offers
         .target_guid()
         .find(target_guid)
-        .filter(|offer| offer.summoner_guid == summoner_guid)
-        .ok_or_else(|| {
-            ActionRefusal::new(
-                ActionRefusalKind::MissingTarget,
-                "no Summon Offer from that Character",
-            )
-        })?;
+        .ok_or_else(|| ActionRefusal::new(ActionRefusalKind::MissingTarget, "no Summon Offer"))?;
     // vmangos SummonIfPossible ignores a lapsed offer; deleting it must not roll back.
     if offer.expires_at < crate::time::now(ctx) {
         offers.target_guid().delete(target_guid);
@@ -672,18 +662,15 @@ pub(crate) fn accept(
             "a dead Character or one in combat cannot accept a summon",
         ));
     }
+    let orientation = crate::world::position(ctx, &target).orientation;
+    crate::taxi::end_flight(ctx, target_guid);
     offers.target_guid().delete(target_guid);
     crate::world::teleport(
         ctx,
         target_guid,
         offer.map_id,
         offer.instance_id,
-        [
-            offer.x,
-            offer.y,
-            offer.z,
-            crate::world::position(ctx, &target).orientation,
-        ],
+        [offer.x, offer.y, offer.z, orientation],
     )
 }
 
