@@ -708,6 +708,71 @@ pub struct RelayStep {
     pub instruction: RelayInstruction,
 }
 
+// Frozen steps column from 859c7257. Even appending a variant can grow a sum
+// beyond SpacetimeDB's in-place migration limit. Keep the shared payloads
+// stable and add new commands and selectors only to the runtime enums.
+#[derive(spacetimedb::SpacetimeType, Clone)]
+pub enum LegacyRelaySubject {
+    Source,
+    Selected,
+    CreatureGuid(u64),
+    GameObjectGuid(u64),
+    NearbyCreature(RelayNearby),
+    NearbyGameObject(RelayNearby),
+    AllNearbyCreatures(RelayNearby),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone)]
+pub struct LegacyRelayParticipants {
+    pub source: LegacyRelaySubject,
+    pub target: LegacyRelaySubject,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone)]
+pub struct LegacyRelayTerminate {
+    pub subject: LegacyRelaySubject,
+    pub when: RelayTerminateWhen,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone)]
+pub enum LegacyRelayInstruction {
+    Talk(RelayTalk),
+    Emote(RelayEmote),
+    MoveTo(RelayMoveTo),
+    SpawnCreature(RelaySpawnCreature),
+    ActivateObject(RelayActivateObject),
+    CastSpell(RelayCastSpell),
+    DespawnSource(RelayDelay),
+    SetMovement(RelaySetMovement),
+    SetActive(RelayEnabled),
+    SetFaction(RelayFaction),
+    SetRun(RelayEnabled),
+    AttackStart,
+    SetStandState(RelayStandState),
+    ModifyNpcFlags(RelayFlagChange),
+    TerminateInvocation(LegacyRelayTerminate),
+    PauseWaypoints(RelayEnabled),
+    SendAiEvent(RelayAiEvent),
+    SetFacing(RelayFacing),
+    MoveDynamic(RelayDynamicMove),
+    DespawnGameObject(RelayDelay),
+    SetEquipment(RelayEquipment),
+    UpdateCreatureTemplate(RelayTemplateUpdate),
+    ModifyUnitFlags(RelayFlagChange),
+    SetGossipMenu(RelayGossipMenu),
+    SetWorldState(RelayWorldState),
+    StartRelay(RelayStart),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone)]
+pub struct LegacyRelayStep {
+    pub offset_ms: u32,
+    pub command_priority: u32,
+    pub source_order: u32,
+    pub participants: LegacyRelayParticipants,
+    pub instruction: LegacyRelayInstruction,
+}
+
 #[table(
     accessor = game_creature_ai_relay_definition,
     index(accessor = by_relay, btree(columns = [relay_id]))
@@ -722,7 +787,28 @@ pub struct RelayDefinition {
     pub current: bool,
     pub concurrency: RelayConcurrency,
     pub lifetime: RelayLifetime,
-    pub steps: Vec<RelayStep>,
+    pub steps: Vec<LegacyRelayStep>,
+    #[default(None::<Vec<u8>>)]
+    pub steps_bsatn_v1: Option<Vec<u8>>,
+}
+
+impl RelayDefinition {
+    // BSATN uses positional fields and variant tags. The legacy enums are exact
+    // prefixes of v1, including the subject nested inside TerminateInvocation.
+    // Keep v1 append-only, or introduce a new decoder before changing its layout.
+    fn execution_steps(&self) -> Result<Vec<RelayStep>, String> {
+        let legacy;
+        let bytes = match &self.steps_bsatn_v1 {
+            Some(bytes) => bytes,
+            None => {
+                legacy = spacetimedb::sats::bsatn::to_vec(&self.steps)
+                    .map_err(|e| format!("cannot encode legacy relay {}: {e}", self.relay_id))?;
+                &legacy
+            }
+        };
+        crate::world_rows::decode_rows(bytes)
+            .map_err(|e| format!("cannot decode relay {}: {e}", self.relay_id))
+    }
 }
 
 #[table(
@@ -806,26 +892,21 @@ pub fn import_creature_ai_relay_definitions(
 }
 
 fn load_definition_catalogue(ctx: &ReducerContext, packed: &str) -> Result<(), String> {
-    let mut definitions = packed
-        .lines()
-        .filter(|line| !line.is_empty())
-        .map(parse_definition)
-        .collect::<Result<Vec<_>, _>>()?;
     let table = ctx.db.game_creature_ai_relay_definition();
+    let mut definitions = Vec::new();
     let mut graph = std::collections::BTreeMap::new();
-    for definition in &definitions {
-        if graph
-            .insert(definition.relay_id, definition.steps.clone())
-            .is_some()
-        {
+    for line in packed.lines().filter(|line| !line.is_empty()) {
+        let (definition, steps) = parse_definition(line)?;
+        if graph.insert(definition.relay_id, steps).is_some() {
             return Err(format!(
                 "relay definition {} appears twice in the candidate graph",
                 definition.relay_id
             ));
         }
+        definitions.push(definition);
     }
     validate_definition_graph(&graph)?;
-    validate_definition_dependencies(ctx, &definitions)?;
+    validate_definition_dependencies(ctx, &definitions, &graph)?;
     let catalogue_version = encoded_catalogue_version(&definitions);
     for definition in &mut definitions {
         definition.catalogue_version = catalogue_version;
@@ -949,9 +1030,10 @@ pub(crate) fn replace_scripts_for_debug(ctx: &ReducerContext, scripts: &str) -> 
 fn validate_definition_dependencies(
     ctx: &ReducerContext,
     definitions: &[RelayDefinition],
+    graph: &std::collections::BTreeMap<u32, Vec<RelayStep>>,
 ) -> Result<(), String> {
     for definition in definitions {
-        for step in &definition.steps {
+        for step in &graph[&definition.relay_id] {
             let require_broadcast = |id: u32| {
                 if ctx
                     .db
@@ -1429,7 +1511,7 @@ fn validate_step_capability(relay_id: u32, step: &RelayStep) -> Result<(), Strin
     }
 }
 
-fn parse_definition(line: &str) -> Result<RelayDefinition, String> {
+fn parse_definition(line: &str) -> Result<(RelayDefinition, Vec<RelayStep>), String> {
     let fields = line.splitn(5, '@').collect::<Vec<_>>();
     if fields.len() != 5 {
         return Err(format!("relay definition needs five fields: {line}"));
@@ -1466,7 +1548,9 @@ fn parse_definition(line: &str) -> Result<RelayDefinition, String> {
             "relay {relay_id} version mismatch: supplied={version} expected={expected}"
         ));
     }
-    Ok(RelayDefinition {
+    let encoded = spacetimedb::sats::bsatn::to_vec(&steps)
+        .map_err(|e| format!("cannot encode relay {relay_id}: {e}"))?;
+    let definition = RelayDefinition {
         id: 0,
         relay_id,
         version,
@@ -1474,8 +1558,10 @@ fn parse_definition(line: &str) -> Result<RelayDefinition, String> {
         current: true,
         concurrency,
         lifetime,
-        steps,
-    })
+        steps: Vec::new(),
+        steps_bsatn_v1: Some(encoded),
+    };
+    Ok((definition, steps))
 }
 
 fn parse_step(encoded: &str) -> Result<RelayStep, String> {
@@ -2239,7 +2325,8 @@ fn advance_run(ctx: &ReducerContext, run_id: u64) -> Result<(), String> {
         })?;
     let now_ms = crate::time::now_ms(ctx);
     let start_ms = run.started_at.to_micros_since_unix_epoch().max(0) as u64 / 1000;
-    while let Some(step) = definition.steps.get(run.next_step as usize) {
+    let steps = definition.execution_steps()?;
+    while let Some(step) = steps.get(run.next_step as usize) {
         let due_ms = start_ms.saturating_add(u64::from(step.offset_ms));
         if due_ms > now_ms {
             run.due_at = Timestamp::from_micros_since_unix_epoch(
@@ -4314,8 +4401,69 @@ mod tests {
             current: true,
             concurrency: RelayConcurrency::Parallel,
             lifetime: RelayLifetime::MapOrInstance,
-            steps: vec![emote(0)],
+            steps: Vec::new(),
+            steps_bsatn_v1: Some(spacetimedb::sats::bsatn::to_vec(&vec![emote(0)]).unwrap()),
         }
+    }
+
+    #[test]
+    fn pinned_legacy_steps_keep_their_indices_and_nested_subjects_after_reload() {
+        let mut old = definition(1, 10, 100);
+        old.current = false;
+        old.steps_bsatn_v1 = None;
+        let nearby = RelayNearby {
+            entry: 42,
+            radius_yd: 30,
+        };
+        let first = LegacyRelayStep {
+            offset_ms: 0,
+            command_priority: 1,
+            source_order: 2,
+            participants: LegacyRelayParticipants {
+                source: LegacyRelaySubject::CreatureGuid(99),
+                target: LegacyRelaySubject::Selected,
+            },
+            instruction: LegacyRelayInstruction::TerminateInvocation(LegacyRelayTerminate {
+                subject: LegacyRelaySubject::AllNearbyCreatures(nearby),
+                when: RelayTerminateWhen::Missing,
+            }),
+        };
+        let delayed = LegacyRelayStep {
+            offset_ms: 500,
+            source_order: 3,
+            instruction: LegacyRelayInstruction::StartRelay(RelayStart { relay_id: 2 }),
+            ..first.clone()
+        };
+        old.steps = vec![first, delayed];
+        assert!(definition_is_retained(
+            &old,
+            &std::collections::HashSet::from([100])
+        ));
+        let steps = old.execution_steps().unwrap();
+        assert_eq!(steps.len(), 2);
+        assert_eq!(steps[0].participants.source, RelaySubject::CreatureGuid(99));
+        assert_eq!(steps[0].participants.target, RelaySubject::Selected);
+        assert_eq!(
+            steps[0].instruction,
+            RelayInstruction::TerminateInvocation(RelayTerminate {
+                subject: RelaySubject::AllNearbyCreatures(nearby),
+                when: RelayTerminateWhen::Missing,
+            })
+        );
+        assert_eq!(step_key(&steps[1]), (500, 1, 3));
+        assert_eq!(steps[1].instruction, nested(2).instruction);
+    }
+
+    #[test]
+    fn imported_steps_round_trip_extended_selectors_and_commands() {
+        let packed = "0,0,1,source>selected-random-creature:100:30,join-patrol:2:1~500,0,2,source>source,leave-patrol";
+        let version = encoded_definition_version("1", "parallel", "map-or-instance", packed);
+        let (mut row, steps) =
+            parse_definition(&format!("1@{version}@parallel@map-or-instance@{packed}")).unwrap();
+        assert!(row.steps.is_empty());
+        assert_eq!(row.execution_steps().unwrap(), steps);
+        row.steps_bsatn_v1.as_mut().unwrap().push(0);
+        assert!(row.execution_steps().is_err());
     }
 
     #[test]
