@@ -295,9 +295,14 @@ impl Training {
     /// vmangos `Pet::LearnPetPassives`: the passive spells a pet's skill lines grant with the
     /// skill. They are applied at each build and never stored.
     fn family_passives(&self, ctx: &ReducerContext) -> Vec<u32> {
-        self.abilities
+        let mut learned: Vec<_> = self
+            .abilities
             .iter()
             .filter(|row| row.acquire_method == LEARNED_WITH_THE_SKILL)
+            .collect();
+        learned.sort_unstable_by_key(|row| row.id);
+        learned
+            .into_iter()
             .map(|row| row.spell_id)
             .filter(|&spell_id| {
                 ctx.db
@@ -596,19 +601,67 @@ pub(crate) fn untrain(
     Ok(())
 }
 
-/// vmangos `Pet::LearnPetPassives`: the passives a pet knows from its skill lines, in skill line
-/// ability order. vmangos never saves them, so they stay off the stored bar.
+/// vmangos `Pet::LearnPetPassives`: the passives a pet knows from its skill lines, in spell
+/// book order. vmangos never saves them, so they stay off the stored bar.
 pub(crate) fn family_passives(ctx: &ReducerContext, pet: &WorldEntity) -> Vec<u32> {
-    Training::of(ctx, pet).family_passives(ctx)
+    passive_book_order(Training::of(ctx, pet).family_passives(ctx))
 }
 
-/// vmangos `Pet::LearnPetPassives` and `Pet::CastPetAuras`: a built pet takes its family's
-/// passives and the Aura of each owner pet Aura spell its owner holds.
-pub(super) fn apply_passives(ctx: &ReducerContext, pet: &WorldEntity) {
+// DBCStores builds an unordered set in SkillLineAbility order. LearnPetPassives
+// inserts its iteration into PetSpellMap, another unordered container. For the
+// small family books the reference libstdc++ starts with 13 buckets. A new key
+// precedes its bucket, or the whole list for a previously unused bucket.
+fn passive_book_order(mut spells: Vec<u32>) -> Vec<u32> {
+    for _ in 0..2 {
+        let mut ordered = Vec::with_capacity(spells.len());
+        for spell in spells {
+            if !ordered.contains(&spell) {
+                let index = ordered
+                    .iter()
+                    .position(|id| id % 13 == spell % 13)
+                    .unwrap_or(0);
+                ordered.insert(index, spell);
+            }
+        }
+        spells = ordered;
+    }
+    spells
+}
+
+/// The first owner CREATE already includes the Hunter pet's passive stat bonuses.
+pub(crate) fn prepare_hunter_passives(ctx: &ReducerContext, pet: WorldEntity) -> WorldEntity {
+    if !super::pet_power::is_character_pet(&pet)
+        || !matches!(
+            super::live_pet_kind(ctx, pet.guid),
+            super::PetKind::Hunter { .. }
+        )
+    {
+        return pet;
+    }
+    apply_family_passives(ctx, &pet);
+    ctx.db
+        .game_world_entity()
+        .guid()
+        .find(pet.guid)
+        .unwrap_or(pet)
+}
+
+fn apply_family_passives(ctx: &ReducerContext, pet: &WorldEntity) {
     let level = pet.level as u8;
     for spell_id in family_passives(ctx, pet) {
         crate::spell::apply_spell_auras(ctx, spell_id, pet.guid, level, 1);
     }
+}
+
+/// vmangos Pet::CastPetAuras also applies the owner's pet Auras after the build.
+pub(super) fn apply_passives(ctx: &ReducerContext, pet: &WorldEntity) {
+    if !matches!(
+        super::live_pet_kind(ctx, pet.guid),
+        super::PetKind::Hunter { .. }
+    ) {
+        apply_family_passives(ctx, pet);
+    }
+    let level = pet.level as u8;
     let mut held: Vec<u32> = crate::spell::auras_on(ctx, pet.owner_guid)
         .map(|aura| aura.spell_id)
         .collect();
@@ -769,6 +822,15 @@ mod tests {
         assert_eq!(balance, 19);
         assert_eq!(progress_points(balance, (22, 4), (22, 3)), -3);
         assert_eq!(progress_points(-7, (0, 0), (20, 3)), -7);
+    }
+
+    #[test]
+    fn wolf_family_passives_match_the_recorded_stable_and_action_bar_order() {
+        let spells = vec![8875, 17223, 19580, 19581, 19582, 19589, 19591, 20782, 20784];
+        assert_eq!(
+            super::passive_book_order(spells),
+            [8875, 17223, 19589, 19580, 19581, 19582, 19591, 20782, 20784]
+        );
     }
 
     #[test]

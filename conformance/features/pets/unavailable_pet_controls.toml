@@ -7,7 +7,6 @@ replies = ["0x0179"]
 dependencies = []
 required_rungs = ["durable_module", "tier1", "conformance_audit", "real_client"]
 scenarios = ["unavailable_pet_controls"]
-deliberate_deviations = []
 prerequisites = []
 
 [vmangos]
@@ -23,8 +22,19 @@ path = "migrator/src/read.rs"
 function = "pet_migration_reads_only_its_deadlines_and_masked_aura_effects"
 rung = "unit"
 
+[[deliberate_deviations]]
+id = "pet_cooldowns_follow_the_client_reader"
+result = "SMSG_PET_SPELLS uses a u8 cooldown count and u16 cooldown spell IDs. vmangos writes u16 and u32 respectively."
+reason = "The 1.12.1 client handler 0x4bd990 reads 12 bytes per cooldown. Known spells precede this list and retain their full 32-bit values."
+source = "https://github.com/samwhosung/benilla-re/blob/1a97971/systems/ui/petbar.md#L106-L111"
+
+[[tests]]
+path = "module/src/creatures/pet_training.rs"
+function = "wolf_family_passives_match_the_recorded_stable_and_action_bar_order"
+rung = "unit"
+
 [[known_gaps]]
-description = "Not yet compared field by field with unavailable_pet_controls; the implementer measures it with tier 1."
+description = "Recheck known spell order and the unexpected lone_command update against the Tier 1 recording."
 path = "module/src/native/pet.rs"
 symbol = "set_action"
 evidence = "Scenario unavailable_pet_controls step swap_buttons. vmangos d9173eca src/game/Handlers/PetHandler.cpp:203 WorldSession::HandlePetSetAction."

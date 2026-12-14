@@ -341,8 +341,11 @@ pub(crate) fn agility_armor(pet: &WorldEntity) -> u32 {
 
 /// vmangos `Pet::InitStatsForLevel`: a Hunter pet's swing from its level and attack time alone.
 fn hunter_pet_base_swing(level: u32, attack_time_ms: u32) -> (f32, f32) {
-    let scale = level as f32 * 1.05 * attack_time_ms as f32 / 2_000.0;
-    (scale * 1.15, scale * 1.45)
+    // Pet::InitStatsForLevel evaluates the unsuffixed literals in double precision.
+    let damage = |factor: f64| {
+        (f64::from(level) * factor * 1.05 * f64::from(attack_time_ms) / 2_000.0) as f32
+    };
+    (damage(1.15), damage(1.45))
 }
 
 /// vmangos `Pet::UpdateAttackPowerAndDamage`: a pet's attack power before its Auras.

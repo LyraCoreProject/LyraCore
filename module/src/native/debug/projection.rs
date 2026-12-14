@@ -271,6 +271,11 @@ fn entity_projection(
                 None => codec::build_peer_create_object(&view, &items),
             }
             .map_err(|error| error.to_string())?;
+            if viewer == entity.owner_guid {
+                if let Some(pet) = native::pet::replay_of(ctx, &entity) {
+                    pet.apply_initial_fields(ctx, &mut create);
+                }
+            }
             if let Some(words) = &explored {
                 codec::set_create_explored_zones(&mut create, words);
             }

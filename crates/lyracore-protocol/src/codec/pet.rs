@@ -209,6 +209,24 @@ pub fn build_pet_sheet_values(pet: &PetSheetView) -> (u16, Vec<u8>) {
     build_values_update_raw(pet.pet_guid, &fields)
 }
 
+/// The initial owner CREATE includes the saved pet fields alongside its active focus pool.
+pub fn apply_hunter_pet_fields(
+    create: &mut super::ObjectCreate,
+    pet: &HunterPetProtocolView,
+    base_health: u32,
+    tame_spell: u32,
+) {
+    let fields = create.fields_mut();
+    for (index, value) in owner_fields(pet) {
+        fields.set_u32(index, value);
+    }
+    fields
+        .set_u32(idx::UNIT_BASE_HEALTH, base_health)
+        .set_u32(idx::UNIT_CREATED_BY_SPELL, tame_spell)
+        .set_u32(idx::UNIT_MAXPOWER1 + 1, 1000)
+        .set_u32(idx::UNIT_MAXPOWER1 + 3, 100);
+}
+
 pub fn apply_pet_sheet(create: &mut super::ObjectCreate, pet: &PetSheetView) {
     set_pet_sheet(create.fields_mut(), pet);
 }
@@ -281,6 +299,39 @@ mod tests {
             next_level_xp: 4_500,
             happiness: 166_500,
             loyalty_level: 2,
+        }
+    }
+
+    #[test]
+    fn hunter_create_preserves_the_renamed_identity_and_the_taming_spell() {
+        let pet = hunter_pet();
+        let view = crate::codec::EntityView {
+            guid: pet.live_pet_guid,
+            entry: pet.creature_entry,
+            type_mask: 9,
+            health: 40,
+            max_health: 50,
+            unit_bytes_0: 0x0202_0100,
+            power: 76,
+            max_power: 100,
+            scale_x: 0.7,
+            run_speed: 8.,
+            ..Default::default()
+        };
+        let mut create = crate::codec::build_peer_create_object(&view, &[]).unwrap();
+        apply_hunter_pet_fields(&mut create, &pet, 42, 13481);
+        for (index, value) in [
+            (25, 76),
+            (27, 166500),
+            (30, 1000),
+            (32, 100),
+            (33, 1050000),
+            (139, 0x1234),
+            (140, 1700000000),
+            (146, 13481),
+            (163, 42),
+        ] {
+            assert_eq!(create.field_value(index), value, "field {index}");
         }
     }
 

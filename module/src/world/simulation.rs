@@ -79,6 +79,7 @@ impl WorldEntity {
             entity.instance_id,
             entity.cell,
         );
+        let entity = crate::creatures::pet_training::prepare_hunter_passives(ctx, entity);
         crate::aoi::entity_changed(ctx, None, &entity);
         crate::spell::area_aura::entered_world(ctx, entity.guid);
         if entity.is_player() {

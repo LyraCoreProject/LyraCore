@@ -1639,6 +1639,7 @@ impl Arrival<'_> {
             saved_health: 0,
             saved_power: 0,
             stable_slot: crate::creatures::hunter_pet::CURRENT_PET,
+            tame_spell: 0,
         });
         crate::creatures::pet_spell::store_migrated_bar(
             self.ctx,

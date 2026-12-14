@@ -345,6 +345,7 @@ mod tests {
             saved_health: 0,
             saved_power: 0,
             stable_slot: slot,
+            tame_spell: 0,
         }
     }
 
