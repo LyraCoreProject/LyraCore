@@ -263,7 +263,7 @@ pub struct BattlegroundPlayer {
     pub queue_slot: u8,
     /// False from the invitation's acceptance until the Character stands in the battleground.
     pub entered: bool,
-    /// When it arrived; the earliest arrival of a side leads its Battleground Raid.
+    /// Arrival order breaks ties when the raid needs a new leader.
     pub entered_micros: i64,
     pub awaits_resurrection: bool,
     pub killing_blows: u32,
@@ -286,6 +286,9 @@ pub struct BattlegroundPlayer {
     pub towers_assaulted: u32,
     #[default(0u32)]
     pub towers_defended: u32,
+    /// The appointment survives changes to the player's original party.
+    #[default(false)]
+    pub raid_leader: bool,
 }
 
 crate::character_owned!(delete, fn sweep_delete_game_battleground_player(ctx, character_guid) {
