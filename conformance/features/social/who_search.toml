@@ -43,23 +43,21 @@ path = "module/src/native/who.rs"
 function = "a_two_side_request_keeps_the_other_search_filters"
 rung = "unit"
 
-[[known_gaps]]
-description = "On a split Realm, a filtered who reply can report a different population than vmangos. vmangos shows the number of Characters online on the server once more than 49 are online, whatever the filters matched. LyraCore shows the number of Characters that matched the filters, across the responding World Shards."
-path = "crates/lyracore-protocol/src/codec/social.rs"
-symbol = "build_who_response_counted"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MiscHandler.cpp#L218-L222"
+[[tests]]
+path = "module/tests/peer_communication.rs"
+function = "a_capped_who_counts_nonmatching_sessions_and_lists_both_shards"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/native/social.rs"
+function = "a_filtered_battleground_zone_only_lists_the_requesters_instance"
+rung = "unit"
 
 [[known_gaps]]
-description = "Who can list globally invisible Characters and same-faction staff above the visibility limit. vmangos checks global visibility for every requester and applies the staff limit to ordinary players."
+description = "Who applies the shipped staff limit and Account ranks. A separate invisibility rank or missing requester Account on another World Shard can still change visibility."
 path = "module/src/native/social.rs"
 symbol = "who_matches"
 evidence = "Static comparison at e5550d70a module/src/native/social.rs:476 with vmangos d9173eca src/game/Handlers/MiscHandler.cpp:106-115, src/game/Handlers/MiscHandler.cpp:130-132."
-
-[[known_gaps]]
-description = "A Who zone filter for the requester’s current battleground can include players in other instances of that battleground. vmangos requires a matching instance for that zone."
-path = "module/src/native/who.rs"
-symbol = "matches"
-evidence = "Static comparison at e5550d70a module/src/native/who.rs:52 with vmangos d9173eca src/game/Handlers/MiscHandler.cpp:162-178."
 
 [[known_gaps]]
 description = "Who search terms match only the stored area name. vmangos selects the requester’s localized area name before matching terms."

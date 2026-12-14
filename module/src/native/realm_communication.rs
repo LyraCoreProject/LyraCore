@@ -538,9 +538,14 @@ fn answer_query(ctx: &ReducerContext, query_id: u64, request: Request) -> Result
     require_sender(ctx, realm_shard(ctx))?;
     let mut characters = match request.command {
         Command::Who(query) => {
-            let matches = super::social::who_matches(ctx, &query.filter())
-                .into_iter()
-                .filter_map(|(guid, view)| candidate(ctx, guid, view));
+            let matches = super::social::who_matches(
+                ctx,
+                request.actor.guid,
+                request.actor.account_id,
+                &query.filter(),
+            )
+            .into_iter()
+            .filter_map(|(guid, view)| candidate(ctx, guid, view));
             #[cfg(feature = "package_test_fixture")]
             let matches = matches.chain(super::peer_call::fixture::who_crowd(ctx));
             matches.collect::<Vec<_>>()
@@ -700,7 +705,9 @@ fn finish(ctx: &ReducerContext, query: RealmQuery, tally: RealmQueryTally) {
                     zone_id: character.zone,
                 })
                 .collect::<Vec<_>>();
-            let matched = (views.len() as u32).saturating_add(tally.unlisted);
+            // The Realm has one away record per World Session, including players
+            // excluded by the filters and players on a World that did not answer.
+            let matched = super::social::who_total(ctx.db.game_native_away().count(), views.len());
             let (opcode, body) = codec::build_who_response_counted(&views, matched);
             #[cfg(feature = "package_test_fixture")]
             super::peer_call::fixture::who_settled(ctx, query_id, actor.guid, &body);
