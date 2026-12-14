@@ -627,15 +627,19 @@ fn compile_with_roles(
             policy = Some(aborts);
         }
         // A GUID-only command needs the map even when a swap left the actor empty.
-        let pair = if matches!(command.kind, 81 | 82)
-            && command.longs[0] != 0
-            && command.target == 0
-            && command.condition == 0
-        {
-            "source>optional-selected".to_owned()
-        } else {
-            format!("{}>{}", actor.acts(), target.is_acted_on())
-        };
+        let pair =
+            if command.kind == 92 && command.condition == 0 && matches!(actor, Party::Target(_)) {
+                // The zone command only needs the map and final target. A waypoint has no invoker.
+                format!("source>{}", target.is_acted_on())
+            } else if matches!(command.kind, 81 | 82)
+                && command.longs[0] != 0
+                && command.target == 0
+                && command.condition == 0
+            {
+                "source>optional-selected".to_owned()
+            } else {
+                format!("{}>{}", actor.acts(), target.is_acted_on())
+            };
         // vmangos `Map::ScriptsProcess` checks a command's condition on its final source and
         // target, and a failed condition fails the command; the guard shares the failure-policy
         // step's place.
@@ -962,7 +966,7 @@ impl Compiling<'_> {
             80..=82 => gameobject_command(source, c),
             84 => source.set_gossip_menu(a),
             88 => Ok(format!("creature-control:{}", c.command_state()?)),
-            68 => {
+            68 | 90 | 92 => {
                 let instruction = source.start_for_all(c, self.imported)?;
                 script.dependencies.push(a);
                 script.scheduled += 1;
@@ -984,13 +988,13 @@ impl Compiling<'_> {
         match c.kind {
             // Object commands check their own participants. Termination accepts any source.
             9 | 11..=13 | 16 | 17 | 31 | 32 | 54 | 61..=66 | 68 | 69 | 76 | 80..=82 | 87 | 89 => {}
-            41 => {}
+            41 | 92 => {}
             33 | 34 if self.target.kind() == Kind::Creature => {}
             20 if a == 7 && self.target.kind() == Kind::Creature => {}
             // Sethir's generic script swaps the original speaker back from the target slot.
             0 if matches!(self.actor, Party::Target(Kind::Unit)) => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
-            1 | 5 | 8 | 10 | 35 | 70 | 73 | 74 | 83 if self.actor.kind().is_unit() => {}
+            1 | 5 | 8 | 10 | 35 | 70 | 73 | 74 | 83 | 90 if self.actor.kind().is_unit() => {}
             5 | 8 | 10 | 35 | 70 | 73 | 74 | 83 => return Err(self.refused("source-kind")),
             _ => self.creature_acts()?,
         }
@@ -4577,6 +4581,59 @@ mod tests {
         assert!(relay.contains("5000,0,9,source>source-owner,talk:5940"));
         assert!(relay
             .contains("5000,0,11,source>optional-selected,creature-control:command-state:follow"));
+    }
+
+    #[test]
+    fn group_starts_pin_the_child_and_reject_missing_or_weighted_scripts() {
+        let mut source = source();
+        let mut start = step(90, [5, 0, 0, 0]);
+        start.ints[0] = 100;
+        let table = ScriptTable::CreatureMovement;
+        assert_eq!(
+            compiled_for(&source, table, start.clone()).unwrap(),
+            "source>optional-selected,start-for-all:5:group:0:0"
+        );
+        source.scripts.insert(10, vec![start.clone()]);
+        source.events.push(event([10, 0, 0]));
+        let entries = HashSet::from([100]);
+        assert!(source
+            .assemble(&entries, &entries)
+            .0
+            .definition_rows
+            .is_empty());
+        source.delayed.insert(
+            "generic_scripts",
+            BTreeMap::from([(5, vec![step(34, [1, 0, 0, 0])])]),
+        );
+        let (plan, _) = source.assemble(&entries, &entries);
+        let version = crate::eventai::encoded_catalogue_version(&plan.relay_definition_rows);
+        assert!(plan.definition_rows[0]
+            .contains(&format!("start-for-all:5:group:0:0:provided:{version}")));
+        start.ints[0] = 50;
+        assert!(compiled_for(&source, table, start).is_err());
+    }
+
+    #[test]
+    fn dragonslayer_keeps_the_speaker_as_target_even_without_a_waypoint_invoker() {
+        let mut source = source();
+        let mut start = step(92, [21002, 1637, 1, 0]);
+        start.flags = SWAP_INITIAL;
+        assert_eq!(
+            compiled_for(&source, ScriptTable::CreatureMovement, start.clone()).unwrap(),
+            "source>source,start-for-all:21002:zone:1637:1"
+        );
+        start.flags = 0;
+        source.scripts.insert(10, vec![start]);
+        source.events.push(event([10, 0, 0]));
+        source.spells.insert(22888);
+        source.delayed.insert(
+            "generic_scripts",
+            BTreeMap::from([(21002, vec![step(74, [22888, 0, 0, 0])])]),
+        );
+        let entries = HashSet::from([100]);
+        let (plan, _) = source.assemble(&entries, &entries);
+        assert!(plan.definition_rows[0].contains("start-for-all:21002:zone:1637:1:provided:"));
+        assert!(plan.relay_definition_rows[0].contains("add-aura:22888:0"));
     }
 
     #[test]

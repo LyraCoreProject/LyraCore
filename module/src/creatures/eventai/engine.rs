@@ -2602,6 +2602,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
             .queue(
                 self.ctx,
                 (actor.map_id, actor.instance_id),
+                source,
                 super::relay::SearchCenter::unit(self.ctx, &actor),
                 target,
                 catalogue_version,

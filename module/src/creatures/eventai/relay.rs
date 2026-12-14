@@ -2731,6 +2731,7 @@ fn apply_leaf_for_pair(
         RelayInstruction::StartForAll(start) => start.queue(
             ctx,
             (run.map_id, run.instance_id),
+            guid,
             search_center(ctx, run, guid)?,
             target_guid,
             run.catalogue_version,

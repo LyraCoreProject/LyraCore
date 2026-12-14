@@ -989,9 +989,10 @@ impl Source {
                         != Some("always")
                 {
                     // These instructions evaluate guards after resolving their participants.
-                    let resolves_pair = matches!(command.kind, 0 | 39 | 61..=66 | 68 | 69)
-                        || command.extra_creature_action()
-                        || (command.kind == 15 && command.flags & !(4 | 8) == 0);
+                    let resolves_pair =
+                        matches!(command.kind, 0 | 39 | 61..=66 | 68 | 69 | 90 | 92)
+                            || command.extra_creature_action()
+                            || (command.kind == 15 && command.flags & !(4 | 8) == 0);
                     if (!resolves_pair && (command.target != 0 || command.flags & !8 != 0))
                         || !self.evaluable.contains(&command.condition)
                     {
@@ -1032,13 +1033,13 @@ impl Source {
                     compile_summon(command, &mut compiled)?
                 } else if command.kind == 37 {
                     self.encounter_command(event.entry, command)?
-                } else if matches!(command.kind, 39 | 68) {
+                } else if matches!(command.kind, 39 | 68 | 90 | 92) {
                     let target = if matches!(command.target, 10 | 11 | 24) {
                         delayed::creature_selection(self, templates, command)?
                     } else {
                         command.relay_target()?
                     };
-                    let start = if command.kind == 68 {
+                    let start = if command.kind != 39 {
                         let instruction = self.start_for_all(command, templates)?;
                         compiled.relays.insert(command.longs[0]);
                         instruction
@@ -1092,6 +1093,28 @@ impl Source {
 
     fn start_for_all(&self, command: &Command, templates: &HashSet<u64>) -> Result<String, String> {
         let [id, kind, entry, radius] = command.longs;
+        if command.kind == 90 || command.kind == 92 {
+            if ScriptTable::Generic.relay_id(id).is_none() || super::fixture_id(id) {
+                return Err(format!("command:{}:script", command.kind));
+            }
+            if command.kind == 90 {
+                // All authored groups choose one guaranteed script. Never roll per member.
+                if delayed::choices(command)?
+                    .iter()
+                    .any(|&choice| choice != id)
+                {
+                    return Err("command:90:weighted-choice".into());
+                }
+                return Ok(format!("start-for-all:{id}:group:0:0"));
+            }
+            if kind == 0 {
+                return Err("command:92:zone".into());
+            }
+            return Ok(format!(
+                "start-for-all:{id}:zone:{kind}:{}",
+                u8::from(entry != 0)
+            ));
+        }
         if ScriptTable::Generic.relay_id(id).is_none()
             || super::fixture_id(id)
             || radius == 0

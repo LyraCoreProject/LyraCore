@@ -43,6 +43,10 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/eventai/relay/start_for_all.rs", function = "zone_starts_keep_pet_inclusion_separate_from_the_zone_id", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay/start_for_all.rs", function = "group_runs_the_original_leader_before_other_members_and_never_repeats_the_source", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "dragonslayer_keeps_the_speaker_as_target_even_without_a_waypoint_invoker", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "group_starts_pin_the_child_and_reject_missing_or_weighted_scripts", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "selarin_walks_and_speaks_to_terenthis_on_both_escort_rewards", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "falfindel_walks_once_and_the_forest_spirits_repeat_the_default_path", rung = "unit" },
     { path = "module/src/creatures/battle_standards.rs", function = "standards_keep_owner_flags_and_cast_the_captured_template_spell_after_the_visual", rung = "unit" },
@@ -753,22 +757,10 @@ symbol = "compile_command"
 evidence = "World Source 46417908, patch 10. All 83 rows are delayed. 75 select a GameObject guid, including 29 with final swap. Eight generic_scripts rows select a creature with target type 10 and require an object source for playback. See vmangos d9173eca Map::ScriptCommand_PlayCustomAnim and ScriptMgr.cpp animation bounds."
 
 [[known_gaps]]
-description = "Script command 90 (SCRIPT_COMMAND_START_SCRIPT_ON_GROUP) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 14 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
-
-[[known_gaps]]
 description = "Script command 91 (SCRIPT_COMMAND_LOAD_CREATURE_SPAWN) is refused by both the EventAI and delayed script compilers."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 19 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
-
-[[known_gaps]]
-description = "Script command 92 (SCRIPT_COMMAND_START_SCRIPT_ON_ZONE) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 5 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
 description = "Script command 93 (SCRIPT_COMMAND_FOLLOW_ESCORT) is refused by both the EventAI and delayed script compilers."
