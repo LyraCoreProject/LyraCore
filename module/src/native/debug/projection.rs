@@ -410,6 +410,7 @@ pub fn debug_native_project(
             .by_viewer()
             .filter(viewer)
             .find(|grant| grant.entity_guid == guid);
+        let mut client_guid = guid;
         let (body_hex, extra_hex, object_type, owner_guid) = if let Some(grant) = grant {
             match grant.layer {
                 crate::aoi::WORLD_ENTITY => {
@@ -423,6 +424,7 @@ pub fn debug_native_project(
                         .find(guid)
                         .ok_or("projected GameObject is missing")?;
                     let view = native::object::view(ctx, &object)?;
+                    client_guid = view.guid;
                     let active = (view.type_id == lyracore_shared::constants::go_type::CHEST)
                         .then(|| native::object::quest_chest(ctx, viewer, view.template_entry));
                     let (body, extra) = encoded(
@@ -524,7 +526,7 @@ pub fn debug_native_project(
         };
         let same_raid = crate::group::same_group(ctx, viewer, owner_guid);
         table.insert(NativeConformanceProjection {
-            guid,
+            guid: client_guid,
             object_type,
             owner_guid,
             same_raid,

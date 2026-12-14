@@ -1418,7 +1418,6 @@ fn selling_from_an_equipped_bag_clears_the_container_link_and_keeps_identity() {
     assert_eq!(projections[&bag].fields.get(&50).copied().unwrap_or(0), 0);
     assert_eq!(projections[&guid].fields[&624], item as u32);
     assert_eq!(sold_rows(&shard, guid)[0]["item_guid"], item.to_string());
-    assert!(super::properties::run(transport.batches())
-        .unwrap()
-        .is_empty());
+    let violations = super::properties::run(transport.batches()).unwrap();
+    assert!(violations.is_empty(), "{violations:#?}");
 }
