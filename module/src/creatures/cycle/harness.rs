@@ -2910,7 +2910,12 @@ impl EventAiWorld for Scenario {
         true
     }
 
-    fn eventai_set_command_state(&mut self, guid: u64, state: pet::ScriptPetCommand) -> bool {
+    fn eventai_set_command_state(
+        &mut self,
+        guid: u64,
+        state: pet::ScriptPetCommand,
+        target: u64,
+    ) -> bool {
         if !self.creatures.borrow().contains_key(&guid) {
             return false;
         }
@@ -2922,6 +2927,22 @@ impl EventAiWorld for Scenario {
                         PetOrder::Stay(self.drawn_of(guid, &self.creatures.borrow()[&guid]))
                     }
                     pet::ScriptPetCommand::Follow => PetOrder::Follow,
+                    pet::ScriptPetCommand::Attack => {
+                        let owner = self.pet_owners.borrow()[&guid];
+                        if target != 0 {
+                            self.pet_bars
+                                .borrow_mut()
+                                .entry(owner)
+                                .or_insert((PetOrder::Follow, PetReact::Defensive, 0))
+                                .2 = target;
+                        }
+                        return true;
+                    }
+                    pet::ScriptPetCommand::Dismiss => {
+                        self.creatures.borrow_mut().remove(&guid);
+                        self.pet_owners.borrow_mut().remove(&guid);
+                        return true;
+                    }
                 },
             );
         }

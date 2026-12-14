@@ -455,6 +455,7 @@ pub(crate) fn apply_eventai_instruction(
             state.npc_flags_override = Some(apply_relay_flags(entity.npc_flags, flags, operation));
         }
         CreaturePresentationInstruction::SetCreatureMount { .. }
+        | CreaturePresentationInstruction::SetFly(_)
         | CreaturePresentationInstruction::SetMaxMana(_)
         | CreaturePresentationInstruction::SetAttackPower(_)
         | CreaturePresentationInstruction::EmptyMana => {}
@@ -566,6 +567,15 @@ fn apply_display(
     }
 }
 
+pub(super) fn set_fly(unit: &mut crate::WorldEntity, enabled: bool) {
+    use lyracore_shared::movement_flags::{FLYING, MOVED};
+    if enabled {
+        unit.movement_flags |= FLYING | MOVED;
+    } else {
+        unit.movement_flags &= !(FLYING | MOVED);
+    }
+}
+
 // vmangos changes a mount or mana once, so a later override leaves what happened since.
 fn apply_once(entity: &mut crate::WorldEntity, instruction: CreaturePresentationInstruction) {
     match instruction {
@@ -578,6 +588,7 @@ fn apply_once(entity: &mut crate::WorldEntity, instruction: CreaturePresentation
         }
         CreaturePresentationInstruction::EmptyMana => entity.power = 0,
         // SetUInt32Value changes only the named field, leaving current mana intact.
+        CreaturePresentationInstruction::SetFly(enabled) => set_fly(entity, enabled),
         CreaturePresentationInstruction::SetMaxMana(max) => entity.max_power = max,
         CreaturePresentationInstruction::SetAttackPower(ap) => entity.sheet_ap_base = ap,
         _ => {}
@@ -1089,6 +1100,16 @@ fn apply_flag_override(flags: u32, bit: u32, override_state: FlagOverride) -> u3
 mod tests {
     use super::*;
     use lyracore_shared::item::item_class::{ARMOR, WEAPON};
+
+    #[test]
+    fn script_flight_changes_both_flight_bits_without_losing_walk_mode() {
+        let mut unit = crate::WorldEntity::blank(7, 0, 0, [0.; 4]);
+        unit.movement_flags = 0x100;
+        apply_once(&mut unit, CreaturePresentationInstruction::SetFly(true));
+        assert_eq!(unit.movement_flags, 0x0180_0100);
+        apply_once(&mut unit, CreaturePresentationInstruction::SetFly(false));
+        assert_eq!(unit.movement_flags, 0x100);
+    }
 
     #[test]
     fn obsidian_nullifier_resets_maximum_mana_without_refilling_it() {

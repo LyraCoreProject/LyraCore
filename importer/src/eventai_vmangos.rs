@@ -1813,6 +1813,7 @@ impl Source {
             34 | 67 if actor => c.home_or_default_movement(),
             60 if actor => c.start_waypoints(),
             76 if actor => self.summon_object(c),
+            77 if c.target <= 1 && a <= 1 => Ok(format!("set-fly:{a}")),
             84 if c.target <= 1 => self.set_gossip_menu(a),
             93 if actor && a <= 1 && c.flags & 4 == 0 => Ok(format!("follow-escort:{a}")),
             86 if a <= 1 => Ok(format!("set-pvp:{a}:{target}")),
@@ -2047,6 +2048,8 @@ impl Command {
         match self.longs[0] {
             0 => Ok("command-state:stay".into()),
             1 => Ok("command-state:follow".into()),
+            2 => Ok("command-state:attack".into()),
+            3 => Ok("command-state:dismiss".into()),
             _ => Err("command:88:parameters".into()),
         }
     }

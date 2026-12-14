@@ -490,7 +490,11 @@ fn build_unit_create_object(
     };
     let movement = CreateMovement::living(
         is_self,
-        entity.movement_flags & super::movement_info::SIMPLE_MOVE_MASK | spline_flag,
+        entity.movement_flags
+            & (super::movement_info::SIMPLE_MOVE_MASK
+                | lyracore_shared::movement_flags::FLYING
+                | lyracore_shared::movement_flags::MOVED)
+            | spline_flag,
         entity.last_move_ms,
         Vector3d {
             x: entity.x,

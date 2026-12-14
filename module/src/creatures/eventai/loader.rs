@@ -1454,6 +1454,9 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
                 },
             },
         )),
+        ["set-fly", enabled] => Ok(CreatureInstruction::Presentation(
+            CreaturePresentationInstruction::SetFly(parse_bool(enabled)?),
+        )),
         ["max-mana", max] => Ok(CreatureInstruction::Presentation(
             CreaturePresentationInstruction::SetMaxMana(parse_u32(max)?),
         )),
@@ -2983,6 +2986,25 @@ mod tests {
     }
 
     #[test]
+    fn pet_attack_and_dismiss_match_in_direct_and_delayed_commands() {
+        use crate::creatures::eventai::relay_control::RelayCreatureControl;
+        use crate::creatures::pet::ScriptPetCommand::*;
+        for (name, action) in [("attack", Attack), ("dismiss", Dismiss)] {
+            let expected = CreatureInstruction::SetCommandState(action);
+            assert_eq!(
+                parse_instruction(&format!("command-state:{name}")).unwrap(),
+                expected
+            );
+            assert_eq!(
+                RelayCreatureControl::parse(&["command-state", name])
+                    .unwrap()
+                    .instruction(),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn relay_and_eventai_combat_controls_decode_to_the_same_instructions() {
         use crate::creatures::eventai::relay_control::RelayCreatureControl;
         for (native, relay) in [
@@ -3007,7 +3029,7 @@ mod tests {
                 RelayCreatureControl::parse(&relay).unwrap().instruction()
             );
         }
-        assert!(parse_instruction("command-state:attack").is_err());
+        assert!(parse_instruction("command-state:unknown").is_err());
         assert!(RelayCreatureControl::parse(&["command-state", "2"]).is_err());
         assert!(RelayCreatureControl::parse(&["zone-combat", "2"]).is_err());
         assert!(RelayCreatureControl::parse(&["help", "-1"]).is_err());

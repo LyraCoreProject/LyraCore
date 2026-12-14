@@ -495,6 +495,7 @@ pub enum RelayInstruction {
     FactionUntilHome(u32),
     SetNpcFlags(crate::creatures::presentation::NpcFlagsProjection),
     DespawnAndReturn(super::model::ScriptDespawn),
+    SetFly(bool),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1800,6 +1801,7 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
             crate::gameobject::script::animation_id(id)?,
         )),
         ["follow-escort", enabled] => Ok(RelayInstruction::FollowEscort(parse_bool(enabled)?)),
+        ["set-fly", enabled] => Ok(RelayInstruction::SetFly(parse_bool(enabled)?)),
         ["set-pvp", enabled] => Ok(RelayInstruction::SetPvp(parse_bool(enabled)?)),
         ["meeting-stone", area] => Ok(RelayInstruction::MeetingStone(super::loader::nonzero_u32(
             area,
@@ -2692,6 +2694,12 @@ fn apply_leaf_for_pair(
                     event.event_id, event.command
                 )
             }),
+        RelayInstruction::SetFly(enabled) => {
+            let mut unit = live_unit_in_run(ctx, run, guid)?;
+            crate::creatures::presentation::set_fly(&mut unit, *enabled);
+            unit.update(ctx);
+            Ok(())
+        }
         RelayInstruction::SetPvp(enabled) => {
             crate::pvp::script_flag(ctx, player()?, *enabled);
             Ok(())
