@@ -705,12 +705,6 @@ symbol = "CreatureAI::UpdateAI"
 status = "unverified"
 
 [[known_gaps]]
-description = "eventai.script full-world at most 38, alliance-single at most 25: an EventAI rule is dropped when a generic script it starts is refused. Of the 159 generic scripts EventAI starts the compiler keeps 78."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_event"
-evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest eventai.script confirms it. conformance/vmangos-port-census/creature-ai.md holds the 48 and 25 before the change; the rules dropped for another reason first are not modelled."
-
-[[known_gaps]]
 description = "Delayed script translation still refuses encounter-specific command 37 writes in creature_movement_scripts 54127, gameobject_scripts 32686 and event_scripts 2228, 2268 and 8175. Scripts also depend on the shared condition evaluator and the complete child script graph. All 119 event IDs have candidate starters when custom spell effects are included. A starter alone does not establish that the script runs."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
@@ -721,9 +715,3 @@ description = "A quest, gossip or generic script is refused whole for a command 
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "Row counts of the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot over the scripts quest_template, gossip_menu_option and gossip_menu name; docs/data-ingestion.md#script-tables lists what is translated. The kept counts predate the selector changes. See vmangos d9173eca Map::FindScriptFinalTargets, GetTargetByType, WorldObject::FindRandomCreature and WorldObject::FindRandomGameObject."
-
-[[known_gaps]]
-description = "The eventai.command aggregate remains open pending a full-world and alliance-single compatibility manifest. Direct command 47 with seekAssistance still fails translation."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_event"
-evidence = "The previous upper bounds were 456 full-world and 107 alliance-single. World Source creature_ai_scripts has 41 distinct script IDs with newly handled operands, including 20 resistance writes (1246003–1246012 and 1246103–1246112), three flag changes (649204, 981601, 1518402), two phase selections (727602, 728602), two combat-stop factions (243401, 981606) and 14 percentage thresholds. Script IDs do not count imported event rules. See vmangos d9173eca src/game/Maps/ScriptCommands.cpp ScriptCommand_FieldSet, ModifyFlags, SetPhase, SetFaction, Invincibility and Flee. Horde Laborer 1471802 requests assistance."
