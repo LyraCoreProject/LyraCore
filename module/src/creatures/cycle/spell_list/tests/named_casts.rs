@@ -1726,3 +1726,26 @@ fn high_priestess_heals_the_emperor_only_while_he_is_hurt() {
     assert_eq!(f.casts.last(), Some(&(CREATURE, 15586, FRIEND)));
     assert_eq!(f.cast_spells(), [15654, 10934, 15587, 10934, 15586]);
 }
+
+#[test]
+fn gordok_brute_trades_bruising_blow_for_backhand_once_it_enrages_below_thirty_percent() {
+    let mut f = fight(11441, 50, 4.0);
+    f.pass(T0);
+    assert_eq!(f.cast_spells(), [18072]);
+    f.pass(T0 + 5001);
+    assert_eq!(f.cast_spells(), [18072]);
+    f.casting.borrow_mut().insert(VICTIM);
+    f.pass(T0 + 6001);
+    assert_eq!(f.cast_spells(), [18072, 22572, 15615, 18072]);
+    f.casting.borrow_mut().clear();
+    actor(&mut f, 11441, 29, 4.0);
+    f.pass(T0 + 6002);
+    assert_eq!(f.brute_enrages, [CREATURE]);
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 15716, CREATURE)));
+    f.passes([T0 + 9002, T0 + 20_000]);
+    assert_eq!(f.brute_enrages.len(), 1);
+    let spells = f.cast_spells();
+    assert!(spells[5..].contains(&6253));
+    assert!(!spells[5..].contains(&22572));
+    assert_eq!(spells.iter().filter(|&&s| s == 15716).count(), 1);
+}

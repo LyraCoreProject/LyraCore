@@ -138,6 +138,8 @@ pub(crate) trait SpellListSink {
     }
     /// vmangos `addThreatDirectly` on a player still in the caster's map.
     fn restore_threat(&mut self, _caster: u64, _target: u64, _amount: i64) {}
+    /// The Gordok Brute puts its club away and emotes as it enrages.
+    fn gordok_brute_enrage(&mut self, _guid: u64) {}
     /// A living unit below full health.
     fn list_unit_hurt(&self, _guid: u64) -> bool {
         false
@@ -629,6 +631,7 @@ mod tests {
         flees: Vec<u64>,
         victim_threat: i64,
         hurt: HashSet<u64>,
+        brute_enrages: Vec<u64>,
         restored_threat: Vec<(u64, u64, i64)>,
         scarabs: Vec<(u64, u32, u32, u64)>,
     }
@@ -794,6 +797,9 @@ mod tests {
         }
         fn list_unit_hurt(&self, guid: u64) -> bool {
             self.hurt.contains(&guid)
+        }
+        fn gordok_brute_enrage(&mut self, guid: u64) {
+            self.brute_enrages.push(guid);
         }
         fn restore_threat(&mut self, caster: u64, target: u64, amount: i64) {
             self.restored_threat.push((caster, target, amount));

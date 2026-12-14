@@ -10,6 +10,7 @@ mod dire_maul;
 mod eastern;
 mod emberstrife;
 pub(in crate::creatures) mod gargoyle;
+mod gordok_brute;
 mod kalimdor;
 mod moira;
 mod molten_core;
@@ -176,6 +177,7 @@ impl Named {
             .or_else(|| (entry == angerforge::ENTRY).then_some(angerforge::ACTIONS))
             .or_else(|| (entry == 7800).then_some(thermaplugg::ACTIONS))
             .or_else(|| (entry == 13282).then_some(noxxion::ACTIONS))
+            .or_else(|| (entry == gordok_brute::ENTRY).then_some(gordok_brute::ACTIONS))
             .or_else(|| uldaman::actions(entry))?;
         let victim_distance = if actions.iter().any(|a| a.within_yd.is_some()) {
             distance()
@@ -214,6 +216,8 @@ impl Named {
         } else if matches!(self.entry, 10323 | 10418) {
             // The Crimson Guardsman flees once below 15 percent, as Murkdeep does.
             self.update_murkdeep(w, caster, &mut timers, now);
+        } else if self.entry == gordok_brute::ENTRY {
+            gordok_brute::update(self, w, caster, &mut timers, now);
         } else if self.entry == moira::ENTRY {
             moira::update(self, w, caster, &mut timers, now);
         } else if self.entry == emberstrife::ENTRY {

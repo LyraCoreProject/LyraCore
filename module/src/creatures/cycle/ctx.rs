@@ -2098,6 +2098,9 @@ impl SpellListSink for CtxWorld<'_> {
             }
         }
     }
+    fn gordok_brute_enrage(&mut self, guid: u64) {
+        crate::creatures::dire_maul_brute::enrage(self.ctx, guid);
+    }
     fn list_unit_hurt(&self, guid: u64) -> bool {
         self.ctx
             .db
