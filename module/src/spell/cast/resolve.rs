@@ -2017,6 +2017,8 @@ fn run_spell_effects(
                 }
                 let alive = is_alive(ctx, t);
                 let points = crate::combo::effect_points(ctx, hdr, e, caster_guid, t, points);
+                let points =
+                    crate::spell::spell_modifier::effect_points(ctx, caster_guid, hdr, e, points);
                 // Damage is rolled and combined at launch. Other deferred effects
                 // check the target's current resistance when the missile arrives.
                 if e.kind == E_DAMAGE && super::targeting::effect_resisted(ctx, t, hdr, e) {

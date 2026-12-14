@@ -348,6 +348,26 @@ pub(crate) fn scripted_melee_bonuses(
     ((done + bonus) * damage_taken_multiplier(ctx, target, hdr.school_mask)).max(0.0)
 }
 
+// SpellCaster::SpellDamageBonusDone uses the original damage, including
+// the vanilla Idol of the Moon divisors, before adding spell power.
+fn relic_damage(
+    family: u8,
+    flags: u64,
+    script: i32,
+    bonus: i32,
+    points: f32,
+    ticks: Option<u32>,
+) -> f32 {
+    match (family, script) {
+        (11, 4418) if flags & 2_416_967_680 != 0 => bonus as f32,
+        (11, 4554) if flags & 3 != 0 => bonus as f32,
+        (7, 4555) if flags & 2 != 0 => {
+            (bonus as f32 * points / (100.0 * ticks.unwrap_or(8).max(1) as f32)).trunc()
+        }
+        _ => 0.0,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn damage_done(
     ctx: &ReducerContext,
@@ -412,6 +432,27 @@ fn damage_done(
     let versus = CreatureBonus::of(ctx, caster, target);
     let mut damage =
         points + power as f32 * coefficient + versus.spell_flat(melee_bonuses, coefficient);
+    if !melee_bonuses && matches!(hdr.family_name, 7 | 11) {
+        let owner = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(caster)
+            .map_or(0, |unit| unit.owner_guid);
+        let ticks = periodic.then(|| hdr.duration_ms / effect.period_ms.max(1));
+        for aura in auras_on(ctx, if owner == 0 { caster } else { owner })
+            .filter(|a| a.eff_kind == super::A_FLAG && a.eff_p1 == 112)
+        {
+            damage += relic_damage(
+                hdr.family_name,
+                hdr.family_flags,
+                aura.eff_p0,
+                amount(&aura),
+                points,
+                ticks,
+            );
+        }
+    }
     for aura in auras_on(ctx, caster).filter(|aura| {
         aura.eff_kind == A_MOD_DAMAGE_DONE_PCT
             && (aura.eff_p0 & i32::from(hdr.school_mask) != 0 || (seal && aura.eff_p0 & 1 != 0))
@@ -634,6 +675,16 @@ fn healing_script(family: u8, flags: u64, script: i32, points: i32) -> i32 {
 }
 
 pub(crate) fn scripted_healing(ctx: &ReducerContext, hdr: &Spell, caster: u64) -> i32 {
+    // The importer collapses the Flash of Light child into the parent heal.
+    if hdr.family_name == 10 && hdr.family_flags & 0x4000_0000 != 0 {
+        let mut light = false;
+        let mut divinity = false;
+        for aura in auras_on(ctx, caster) {
+            light |= aura.spell_id == 28851;
+            divinity |= aura.spell_id == 28853;
+        }
+        return i32::from(light) * 83 + i32::from(divinity) * 53;
+    }
     if !matches!(hdr.family_name, 7 | 11) {
         return 0;
     }
@@ -788,6 +839,15 @@ pub(crate) fn spell_coefficient(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn relics_distinguish_shocks_lightning_and_the_two_moonfire_divisors() {
+        assert_eq!(relic_damage(11, 3, 4554, 33, 100., None), 33.);
+        assert_eq!(relic_damage(11, 0x100000, 4418, 30, 100., None), 30.);
+        assert_eq!(relic_damage(11, 3, 4418, 30, 100., None), 0.);
+        assert_eq!(relic_damage(7, 2, 4555, 17, 100., None), 2.);
+        assert_eq!(relic_damage(7, 2, 4555, 17, 100., Some(4)), 4.);
+    }
+
     #[test]
     fn rejuvenation_divides_the_relic_bonus_over_four_ticks_and_lesser_wave_gets_it_once() {
         assert_eq!(healing_script(7, 16, 4415, 50), 12);

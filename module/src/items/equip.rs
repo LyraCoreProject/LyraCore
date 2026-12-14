@@ -167,6 +167,22 @@ pub(crate) fn restore(ctx: &ReducerContext, guid: u64) {
     super::set_bonus::reconcile(ctx, guid);
 }
 
+// The two non-aura equip spells in build 5875. A repair or form change
+// must not repeat the well event or award another quest credit.
+fn casts_on_equip(spell: u32, changed_item: Option<u64>, item: u64) -> bool {
+    matches!(spell, 4977 | 17816) && changed_item == Some(item)
+}
+
+#[test]
+fn well_cleansing_and_sharp_dresser_trigger_only_on_the_equipped_item() {
+    for spell in [4977, 17816] {
+        assert!(casts_on_equip(spell, Some(1), 1));
+        assert!(!casts_on_equip(spell, None, 1));
+        assert!(!casts_on_equip(spell, Some(2), 1));
+    }
+    assert!(!casts_on_equip(24392, Some(1), 1));
+}
+
 fn reconcile_item(ctx: &ReducerContext, guid: u64, changed_item: Option<u64>, restoring: bool) {
     crate::native::aura::relay_scope(ctx, || {
         let Some(entity) = ctx.db.game_world_entity().guid().find(guid) else {
@@ -226,7 +242,18 @@ fn reconcile_item(ctx: &ReducerContext, guid: u64, changed_item: Option<u64>, re
         crate::spell::shed_auras(ctx, removed);
         for ((item, _), header) in desired {
             if !entity.dead || (restoring && header.equip_passive()) {
-                crate::spell::apply_item_auras(ctx, &header, guid, entity.level as u8, item);
+                if casts_on_equip(header.spell_id, changed_item, item) {
+                    let mut request = crate::spell::CastRequest::new(
+                        guid,
+                        header.spell_id,
+                        entity.level as u8,
+                        guid,
+                    );
+                    request.cast_item = Some(item);
+                    let _ = crate::spell::cast::resolve::cast_trigger_request(ctx, &request);
+                } else {
+                    crate::spell::apply_item_auras(ctx, &header, guid, entity.level as u8, item);
+                }
             }
         }
     });

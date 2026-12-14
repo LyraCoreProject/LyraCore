@@ -1576,22 +1576,26 @@ fn push_spell_effect_rows(
             points_per_combo: s.effect_points_per_combo[i],
             bonus_coefficient: spell_bonus_coefficient(s, dbc, i, kind),
             modifier_mask_high,
-            equip_supported: (effect_id == 6 || (effect_id == 35 && matches!(s.effect_aura[i], 13 | 29 | 57 | 85 | 135)))
+            equip_supported: (effect_id == 6 || (effect_id == 35 && matches!(s.effect_aura[i], 4 | 13 | 29 | 57 | 85 | 135)))
                 && s.implicit_target_a[i] == 1
                 && s.implicit_target_b[i] == 0
                 && (equip_aura_supported(s.effect_aura[i], s.effect_misc_value[i], s.equipment)
                     || (period_ms > 0 && matches!(s.effect_aura[i], 3 | 8 | 64 | 89))
                     || (kind == A_PROC_TRIGGER && (trigger_spell != 0 || matches!(s.id, 27522 | 31255)))
                     || kind == A_PROC_DAMAGE
-                    || (kind == A_FLAG && p1 == 112 && matches!((p0, s.family_name,s.effect_item_type[i]),(4415,7,16)|(3736,11,128)))
+                    || (kind == A_FLAG && p1 == 112 && matches!(
+                        (p0, s.family_name, s.effect_item_type[i]),
+                        (4415, 7, 16) | (3736, 11, 128) | (4418, 11, 2_416_967_680)
+                            | (4554, 11, 3) | (4555, 7, 2)
+                    ))
                     || (kind == A_FLAG && p1 == 109 && trigger_spell != 0
                         && s.family_name != 0 && (p0 != 0 || modifier_mask_high != 0))
                     || (matches!(kind, A_SPELLMOD_FLAT | A_SPELLMOD_PCT)
-                        && matches!(p0, 0 | 4..=7 | 9..=11 | 14 | 18 | 22 | 24 | 27)
+                        && matches!(p0, 0 | 1 | 3..=12 | 14 | 18 | 22 | 24 | 27)
                         && s.family_name != 0 && (p1 != 0 || modifier_mask_high != 0))
                     || (kind == A_PERIODIC_SELF_TRIGGER && trigger_spell != 0 && period_ms > 0)
-                    // Twisting Nether and the Twilight medallion and ring have scripted dummy auras.
-                    || (matches!(s.id, 23701 | 24748 | 24782) && s.effect_aura[i] == AuraMod::Dummy as u32)
+                    // Preserve the audited dummy holders, including those tested by other spells.
+                    || (matches!(s.id, 16372 | 17619 | 17670 | 22683 | 23701 | 24748 | 24782 | 27539 | 28847 | 28849 | 28851 | 28853) && s.effect_aura[i] == AuraMod::Dummy as u32)
                     // AshbringerAuraScript uses the holder even though faction 529 stays inert.
                     || (s.id == 28282 && i == 0 && s.effect_aura[i] == AuraMod::ForceReaction as u32)),
         });
@@ -1770,7 +1774,7 @@ fn resolve_effect_kind(
         } else if aura == AuraMod::OverrideClassScripts
             && matches!(
                 s.effect_misc_value[i],
-                2388..=2390 | 3736 | 4086 | 4087 | 4235 | 4415 | 4533 | 4537
+                2388..=2390 | 3736 | 4086 | 4087 | 4235 | 4415 | 4418 | 4533 | 4537 | 4554 | 4555
             )
         {
             A_FLAG
@@ -6096,7 +6100,7 @@ pub(crate) mod tests {
     fn equip_review_the_source_aura_census_enables_only_audited_consumers() {
         let cases = [
             (3, 19307, 99, 0, (6, 1, 0), false),
-            (4, 16372, 0, 0, (6, 1, 0), false),
+            (4, 16372, 0, 0, (6, 1, 0), true),
             (8, 5707, 9, 0, (6, 1, 0), false),
             (13, 7685, 3, 4, (6, 1, 0), true),
             (14, 5102, -2, 1, (6, 1, 0), true),
@@ -6359,12 +6363,15 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn equip_healing_scripts_require_their_matching_family_and_mask() {
+    fn equip_relic_scripts_require_their_matching_family_and_mask() {
         for (id, script, family, mask, enabled) in [
             (27853, 4415, 7, 16, true),
             (27855, 3736, 11, 128, true),
             (28856, 3736, 11, 128, true),
             (23572, 3736, 11, 192, false),
+            (27859, 4418, 11, 2_416_967_680, true),
+            (28854, 4555, 7, 2, true),
+            (28857, 4554, 11, 3, true),
         ] {
             let mut dbc = fixture_tables();
             dbc.spells = vec![Spell {
@@ -6558,6 +6565,10 @@ pub(crate) mod tests {
             (107, 0, 11, 1_u64 << 40, true),
             (108, 0, 9, 0, false),
             (108, 0, 2, 1, false),
+            (107, 0, 1, 64, true),
+            (107, 0, 3, 512, true),
+            (107, 0, 8, 32768, true),
+            (107, 0, 12, 2048, true),
         ] {
             dbc.spells = vec![Spell {
                 id: 900001,
@@ -6847,6 +6858,21 @@ pub(crate) mod tests {
         let (rows, coverage, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
         assert_eq!(first_effect(&rows, 20474).kind, E_SCRIPTED);
         assert_eq!(coverage.unmapped_effect.get(&3), Some(&1));
+    }
+
+    #[test]
+    fn source_dummy_holders_include_the_cloak_relics_and_party_disguises() {
+        for id in [
+            16372, 17619, 17670, 22683, 23701, 24748, 24782, 27539, 28847, 28849, 28851, 28853,
+        ] {
+            let origin = if matches!(id, 24748 | 24782) { 35 } else { 6 };
+            let effect = equip_review_effect(id, 4, 0, 0, (origin, 1, 0));
+            assert_eq!(
+                (effect.kind, effect.equip_supported),
+                (A_FLAG, true),
+                "{id}"
+            );
+        }
     }
 
     #[test]
