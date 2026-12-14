@@ -552,6 +552,10 @@ fn a_stable_master_request_ends_a_flagged_channel_and_aura_and_a_banker_request_
     f.request(CMSG_BANKER_ACTIVATE, None);
     assert_eq!(held(&f), [DISGUISE, CHANNEL]);
 
+    // The deliberate refusal policy rolls back the interaction interrupt.
+    f.set_money(0);
+    assert_eq!(f.results(CMSG_BUY_STABLE_SLOT, None), [ERR_MONEY]);
+    assert_eq!(held(&f), [DISGUISE, CHANNEL]);
     assert!(f.list().is_some());
     assert_eq!(held(&f), [0u32; 0]);
 }
