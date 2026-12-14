@@ -1417,6 +1417,11 @@ path = "importer/src/u2_b_tests.rs"
 function = "serpentis_encounter_tracks_aggro_evade_and_death_in_wailing_caverns"
 rung = "unit"
 
+[[tests]]
+path = "importer/src/u2_b_tests.rs"
+function = "thorsen_reopens_quest_giving_after_the_agents_die"
+rung = "unit"
+
 [[known_gaps]]
 description = "Lunar Festival displays cast at insertion, so observers may see coalesced movement."
 path = "module/src/creatures/festival.rs"
@@ -1617,12 +1622,6 @@ description = "The Operator Content API cannot set a creature's rest state or th
 path = "module/src/operator_content/creatures.rs"
 symbol = "into_template"
 evidence = "module/src/operator_content/creatures.rs into_template copies the columns from the stored row; crates/lyracore-package-delta/src/claim_columns.rs lists them for game_creature_template and game_creature_spawn."
-
-[[known_gaps]]
-description = "Creature 738 Private Thorsen: missing speech; Refused translation: `eventai.command:22:parameters`. Bucket 1: EventAI rule LyraCore refuses; creature_movement_scripts the importer refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses, creature_movement_scripts the importer refuses: creature_ai_scripts 73802 command 0, rule 73802, refused eventai.command:22:parameters; creature_movement_scripts 224323 command 0, refused command:61:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 771 Commander Felstrom: missing despawn or emote; vmangos C++ AI `commander_felstrom`. Bucket 2: C++ script_name. Alliance starter profile."

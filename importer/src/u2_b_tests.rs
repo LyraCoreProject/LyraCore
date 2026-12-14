@@ -290,3 +290,76 @@ fn serpentis_encounter_tracks_aggro_evade_and_death_in_wailing_caverns() {
         )));
     }
 }
+
+#[test]
+fn thorsen_reopens_quest_giving_after_the_agents_die() {
+    let mut source = source();
+    source.evaluable.extend([738, 775]);
+    let mut start = step(61, [738, 600, 0, 0]);
+    start.delay = 1;
+    start.ints[2] = 738;
+    let mut call = speech(&mut source, 23);
+    call.delay = 2;
+    let mut ambush = vec![start, call];
+    for (path, position) in [
+        (77501, [-11511.1, -445.023, 41.4481, 1.03381]),
+        (77502, [-11508.2, -442.857, 41.6781, 2.53693]),
+    ] {
+        let mut summon = step(10, [775, 300000, 0, 0]);
+        summon.delay = 2;
+        summon.ints = [3, path, -1, 1];
+        summon.position = position;
+        ambush.push(summon);
+        let mut walk = step(60, [3, 0, 0, 0]);
+        walk.ints[1] = path;
+        register(
+            &mut source,
+            ScriptTable::Generic,
+            path as u32,
+            vec![walk, step(63, [738, 0, 0, 0])],
+        );
+    }
+    let mut edit = step(69, [738, 0, 0, 0]);
+    edit.delay = 5;
+    edit.ints = [775, 73801, 738, 0];
+    ambush.push(edit);
+    register(&mut source, ScriptTable::CreatureMovement, 224323, ambush);
+    register(
+        &mut source,
+        ScriptTable::Generic,
+        73801,
+        vec![step(44, [1, 0, 0, 0])],
+    );
+
+    source.event_ai_entries.insert(738);
+    let mut rescued = event([73802, 0, 0]);
+    rescued.entry = 738;
+    rescued.id = 73802;
+    rescued.kind = 1;
+    rescued.inverse_phases = 1;
+    rescued.flags = 1;
+    rescued.params = [1000, 1000, 60000, 60000];
+    source.events.push(rescued);
+    let thanks = speech(&mut source, 100);
+    source.scripts.insert(
+        73802,
+        vec![
+            thanks,
+            step(22, [0; 4]),
+            step(4, [147, 2, 1, 0]),
+            step(44, [0; 4]),
+        ],
+    );
+    let entries = HashSet::from([738, 775]);
+    let (plan, _) = source.assemble(&entries, &entries);
+    assert!(plan
+        .scripts
+        .contains(&(ScriptTable::CreatureMovement, 224323)));
+    let rows = plan.relay_definition_rows.join("\n");
+    assert!(rows.contains("map-event:69:738:0:0:0:775:73801:738:0"));
+    assert!(rows.contains("creature-control:phase:1"));
+    assert!(plan.definition_rows[0]
+        .contains("73802,timer-ooc:1000:1000,100,4294967294,repeat:60000:60000"));
+    assert!(plan.definition_rows[0]
+        .ends_with("speak:say:provided:100+restore-faction+npc-flags:2:add+phase:0"));
+}
