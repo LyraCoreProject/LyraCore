@@ -1083,7 +1083,12 @@ fn push_spell_header_row(
         proc_chance,
         proc_charges,
         max_duration_ms,
-        custom_flags: s.custom_flags,
+        custom_flags: s.custom_flags
+            | if s.aura_interrupt_flags & 0x40 != 0 {
+                lyracore_shared::spell_custom::BREAK_ON_DISMOUNT
+            } else {
+                0
+            },
         min_target_level: s.min_target_level,
         single_target_key: s.single_target_key,
         form_mask: s.shapeshift_mask | crate::spell_form::form_entry_chance_mask(s.id),

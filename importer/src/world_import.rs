@@ -3269,6 +3269,9 @@ fn vmangos_creature_ai(
     args: &WorldImportArgs,
 ) -> Result<(eventai::EventAiPlan, serde_json::Value)> {
     let mut source = eventai::vmangos::Source::read(dump)?;
+    if let Some(client) = args.dbc.as_deref() {
+        source.validate_displays(&dbc::load_display_scales(client)?);
+    }
     let templates = dump
         .columns("creature_template", &["entry"])?
         .iter()

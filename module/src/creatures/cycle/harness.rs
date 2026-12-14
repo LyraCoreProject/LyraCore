@@ -2127,6 +2127,54 @@ impl EventAiWorld for Scenario {
             .phase = phase;
     }
 
+    fn eventai_appearance(
+        &mut self,
+        source: u64,
+        selected: u64,
+        condition: u32,
+        step: eventai::relay::DirectAppearance,
+    ) -> bool {
+        use eventai::relay::{AppearanceAction, RelaySubject};
+        let resolve = |subject| match subject {
+            RelaySubject::Source => Some(source),
+            RelaySubject::Selected | RelaySubject::OptionalSelected => Some(selected),
+            _ => None,
+        };
+        let (Some(actor), Some(target)) = (
+            resolve(step.participants.source),
+            resolve(step.participants.target),
+        ) else {
+            return false;
+        };
+        if condition != 0
+            && !self.eventai_condition_holds(actor, (target != 0).then_some(target), condition)
+        {
+            return false;
+        }
+        let Some(unit) = step
+            .action
+            .unit(actor, target, |guid| self.eventai_unit(guid))
+        else {
+            return false;
+        };
+        let guid = unit.guid;
+        let instruction = match step.action {
+            AppearanceAction::Equipment(change) => {
+                CreaturePresentationInstruction::SetEquipment(change)
+            }
+            AppearanceAction::Display(change) => {
+                CreaturePresentationInstruction::ScriptDisplay(change)
+            }
+        };
+        let state = self.eventai_creature_state(guid);
+        self.apply_eventai_presentation(
+            guid,
+            state.lifecycle_id,
+            state.definition_revision,
+            instruction,
+        )
+    }
+
     fn apply_eventai_presentation(
         &mut self,
         creature_guid: u64,
@@ -2134,10 +2182,17 @@ impl EventAiWorld for Scenario {
         revision: DefinitionRevision,
         instruction: CreaturePresentationInstruction,
     ) -> bool {
-        if self.corpses.borrow().contains(&creature_guid)
-            || self.pet_owners.borrow().contains_key(&creature_guid)
-            || !self.creatures.borrow().contains_key(&creature_guid)
-        {
+        let Some(unit) = self.eventai_unit(creature_guid) else {
+            return false;
+        };
+        let allowed = match instruction {
+            CreaturePresentationInstruction::SetEquipment(_) => !unit.is_player,
+            CreaturePresentationInstruction::ScriptDisplay(change) => {
+                !unit.dead || change.action != eventai::ScriptDisplayAction::Morph
+            }
+            _ => !unit.dead && !unit.is_player && unit.owner_guid == 0,
+        };
+        if !allowed {
             return false;
         }
         self.eventai_presentation.borrow_mut().push((

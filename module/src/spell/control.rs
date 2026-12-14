@@ -671,6 +671,26 @@ pub(crate) fn interrupt_on_npc_interaction(ctx: &ReducerContext, unit_guid: u64)
     );
 }
 
+pub(crate) fn interrupt_on_script_mount(ctx: &ReducerContext, guid: u64, mounting: bool) {
+    if mounting {
+        if has_aura(ctx, guid, crate::pvp::silithyst::CARRY) {
+            crate::pvp::silithyst::drop_resource(ctx, guid);
+        }
+        interrupt_channels(ctx, guid, |spell| {
+            spell.channel_interrupt_flags & 0x20000 != 0
+        });
+    } else {
+        interrupt_channels(ctx, guid, |spell| spell.channel_interrupt_flags & 0x40 != 0);
+    }
+    break_matching_auras(ctx, auras_on(ctx, guid), 0, |spell| {
+        if mounting {
+            spell.aura_interrupt & BREAK_ON_MOUNT != 0
+        } else {
+            spell.custom_flags & lyracore_shared::spell_custom::BREAK_ON_DISMOUNT != 0
+        }
+    });
+}
+
 pub(crate) fn interrupt_on_animation(ctx: &ReducerContext, unit_guid: u64) {
     interrupt_channel_and_auras(
         ctx,

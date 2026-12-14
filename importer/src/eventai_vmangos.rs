@@ -650,6 +650,21 @@ impl Source {
         })
     }
 
+    // ScriptMgr rejects an unknown raw display before either script compiler sees the row.
+    pub(crate) fn validate_displays(&mut self, displays: &std::collections::HashMap<u32, f32>) {
+        for table in std::iter::once(&mut self.scripts).chain(self.delayed.values_mut()) {
+            for commands in table.values_mut() {
+                commands.retain(|command| {
+                    let [id, raw, ..] = command.longs;
+                    !matches!(command.kind, 23 | 24)
+                        || id == 0
+                        || raw == 0
+                        || displays.contains_key(&id)
+                });
+            }
+        }
+    }
+
     pub(crate) fn set_script_world(&mut self, world: ScriptWorld) {
         self.world = world;
     }
@@ -1120,7 +1135,7 @@ impl Source {
                         != Some("always")
                 {
                     // These instructions evaluate guards after resolving their participants.
-                    let resolves_pair = matches!(command.kind, 0 | 38 | 39 | 61..=66 | 68 | 69 | 70 | 78 | 79 | 90..=92)
+                    let resolves_pair = matches!(command.kind, 0 | 19 | 23 | 24 | 38 | 39 | 61..=66 | 68 | 69 | 70 | 78 | 79 | 90..=92)
                         || command.extra_creature_action()
                         || command.friendly_cast()
                         || (command.kind == 15 && command.flags & !(4 | 8) == 0);
@@ -1609,6 +1624,21 @@ impl Source {
                 c.flags & 7,
                 c.instance_write()?
             ));
+        }
+        if matches!(c.kind, 19 | 23 | 24)
+            && (c.flags & 3 != 0
+                || c.condition != 0
+                || (c.kind == 24 && c.flags & 8 != 0)
+                || (c.target != 0 && c.kind != 19))
+        {
+            let action = if c.kind == 19 {
+                self.equipment(c)?
+            } else {
+                let (action, entry) = c.display_change(templates)?;
+                compiled.templates.extend(entry);
+                action
+            };
+            return delayed::direct_appearance(self, templates, c, &action);
         }
         if c.kind == 3 && c.flags & 3 == 0 {
             return delayed::direct_move(self, templates, c);

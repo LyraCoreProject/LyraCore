@@ -1966,6 +1966,122 @@ fn parse_selector(encoded: &str, delayed: bool) -> Result<RelaySubject, String> 
     }
 }
 
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AppearanceAction {
+    Display(super::ScriptDisplay),
+    Equipment(RelayEquipment),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DirectAppearance {
+    pub participants: RelayParticipants,
+    pub action: AppearanceAction,
+    pub abort: bool,
+}
+
+impl DirectAppearance {
+    pub(super) fn parse(encoded: &str) -> Result<Self, String> {
+        let (abort, rest) = encoded.split_once(':').ok_or("missing appearance policy")?;
+        let (pair, instruction) = rest.split_once('/').ok_or("missing appearance action")?;
+        let action = match parse_instruction(instruction)? {
+            RelayInstruction::ScriptDisplay(display) => AppearanceAction::Display(display),
+            RelayInstruction::SetEquipment(change) => AppearanceAction::Equipment(change),
+            _ => return Err("expected a display or equipment command".into()),
+        };
+        Ok(Self {
+            participants: parse_participants(pair)?,
+            action,
+            abort: parse_bool(abort)?,
+        })
+    }
+
+    pub(super) fn apply(
+        self,
+        ctx: &ReducerContext,
+        source: u64,
+        selected: u64,
+        condition: u32,
+    ) -> Result<(), String> {
+        let actor = crate::helpers::live_entity(ctx, source)?;
+        // Resolve the same final pair as a delayed step without scheduling a run.
+        let run = RelayRun {
+            id: 0,
+            relay_id: 0,
+            definition_id: 0,
+            definition_version: 0,
+            catalogue_version: 0,
+            next_step: 0,
+            started_at: crate::time::now(ctx),
+            due_at: crate::time::now(ctx),
+            map_id: actor.map_id,
+            instance_id: actor.instance_id,
+            source_guid: source,
+            selected_guid: selected,
+            saved_random_state: 0,
+            concurrency: RelayConcurrency::Parallel,
+            lifetime: RelayLifetime::MapOrInstance,
+            parent_run_id: 0,
+            source_life_seq: 0,
+            failure_policy: Some(if self.abort {
+                RelayFailurePolicy::Abort
+            } else {
+                RelayFailurePolicy::Continue
+            }),
+        };
+        if condition != 0 {
+            let (source, target, holds) = check_condition(ctx, &run, self.participants, condition)?;
+            if !holds {
+                return Err("appearance condition failed".into());
+            }
+            return self.action.apply(ctx, &run, source, target);
+        }
+        for (source, target) in resolve_participants(ctx, &run, self.participants)? {
+            self.action.apply(ctx, &run, source, target)?;
+        }
+        Ok(())
+    }
+}
+
+impl AppearanceAction {
+    // A dead unit still occupies the source slot. Only a missing or non-unit
+    // source lets command 23 try the other participant.
+    pub(crate) fn unit<T>(
+        self,
+        source: u64,
+        target: u64,
+        lookup: impl Fn(u64) -> Option<T>,
+    ) -> Option<T> {
+        lookup(source).or_else(|| match self {
+            Self::Display(change) if change.action == super::ScriptDisplayAction::Morph => {
+                lookup(target)
+            }
+            _ => None,
+        })
+    }
+
+    fn apply(
+        self,
+        ctx: &ReducerContext,
+        run: &RelayRun,
+        source: u64,
+        target: u64,
+    ) -> Result<(), String> {
+        use crate::creatures::presentation;
+        let unit = self
+            .unit(source, target, |guid| live_unit_in_run(ctx, run, guid).ok())
+            .ok_or("appearance command needs a unit")?;
+        match self {
+            Self::Equipment(change) => presentation::apply_equipment(ctx, &unit, change),
+            Self::Display(display) => presentation::script_display(
+                ctx,
+                &unit,
+                display,
+                run.failure_policy == Some(RelayFailurePolicy::Abort),
+            ),
+        }
+    }
+}
+
 fn parse_participants(encoded: &str) -> Result<RelayParticipants, String> {
     let Some((source, target)) = encoded.split_once('>') else {
         return Err(format!("relay participants need source>target: {encoded}"));
@@ -3547,8 +3663,7 @@ fn apply_leaf_for_pair(
             true,
         ),
         RelayInstruction::SetEquipment(equipment) => {
-            let creature = crate::helpers::live_entity(ctx, guid)?;
-            crate::creatures::presentation::apply_equipment(ctx, &creature, *equipment)
+            AppearanceAction::Equipment(*equipment).apply(ctx, run, guid, target_guid)
         }
         RelayInstruction::ModifyUnitFlags(change) => {
             crate::creatures::presentation::apply_relay_unit_flags(
@@ -3581,7 +3696,7 @@ fn apply_leaf_for_pair(
             super::mobility::set_active_object(ctx, guid, active.enabled)
         }
         RelayInstruction::ScriptDisplay(display) => {
-            crate::creatures::presentation::apply_relay_display(ctx, guid, *display)
+            AppearanceAction::Display(*display).apply(ctx, run, guid, target_guid)
         }
         RelayInstruction::UpdateCreatureTemplate(update) => {
             super::mobility::script_update_entry(ctx, guid, update.entry)

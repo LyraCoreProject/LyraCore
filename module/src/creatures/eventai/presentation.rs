@@ -77,4 +77,5 @@ pub enum CreaturePresentationInstruction {
     SetMaxMana(u32),
     SetAttackPower(u32),
     SetFly(bool),
+    Appearance(super::relay::DirectAppearance),
 }

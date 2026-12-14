@@ -1094,3 +1094,51 @@ fn native_presentation_instructions_reach_the_creature_world_seam_in_order() {
         expected.as_slice()
     );
 }
+
+#[test]
+fn equipment_can_change_on_a_dead_pet_but_never_on_a_character() {
+    let mut world = scenario().pet(808, TARGET, point(1.0));
+    world.corpses.borrow_mut().insert(808);
+    let change = CreaturePresentationInstruction::SetEquipment(relay::RelayEquipment {
+        reset_default: false,
+        main_hand: 2705,
+        off_hand: -1,
+        ranged: 0,
+    });
+    let state = world.eventai_creature_state(808);
+    assert!(world.apply_eventai_presentation(
+        808,
+        state.lifecycle_id,
+        state.definition_revision,
+        change
+    ));
+    assert!(!world.apply_eventai_presentation(
+        TARGET,
+        state.lifecycle_id,
+        state.definition_revision,
+        change
+    ));
+    assert_eq!(world.eventai_presentation.borrow()[0].3, change);
+}
+
+#[test]
+fn morph_falls_back_to_the_character_only_when_the_source_is_not_a_unit() {
+    let mut world = scenario();
+    let step = relay::DirectAppearance {
+        participants: relay::RelayParticipants {
+            source: relay::RelaySubject::OptionalSelected,
+            target: relay::RelaySubject::Source,
+        },
+        action: relay::AppearanceAction::Display(ScriptDisplay {
+            action: ScriptDisplayAction::Morph,
+            id: 89,
+            from_template: false,
+        }),
+        abort: true,
+    };
+    assert!(world.eventai_appearance(TARGET, 0, 0, step));
+    assert_eq!(world.eventai_presentation.borrow()[0].0, TARGET);
+    world.corpses.borrow_mut().insert(CREATURE);
+    assert!(!world.eventai_appearance(TARGET, CREATURE, 0, step));
+    assert_eq!(world.eventai_presentation.borrow().len(), 1);
+}

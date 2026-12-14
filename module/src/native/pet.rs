@@ -193,6 +193,17 @@ fn pet_reaction(pet: u64, summon_roll: Option<u32>, reason: PetTalkReason) -> Se
     }
 }
 
+/// ScriptCommand_Morph and Unit::Mount refresh walk before run.
+pub(crate) fn display_speed_changed(ctx: &ReducerContext, guid: u64, walk: f32, run: f32) {
+    for message in [
+        codec::build_spline_walk_speed(guid, walk),
+        codec::build_spline_speed(guid, codec::ObservedSpeed::Run, run),
+    ] {
+        let packet = super::bounded(message);
+        super::visibility::broadcast(ctx, guid, packet.opcode, packet.body, false);
+    }
+}
+
 /// vmangos FollowMovementGenerator::_updateSpeed order: run, walk, then swim.
 pub(crate) fn speed_changed(ctx: &ReducerContext, pet: u64, run: f32, walk: f32, swim: f32) {
     use codec::ObservedSpeed::{Run, Swim};
