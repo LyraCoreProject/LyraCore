@@ -3177,12 +3177,6 @@ path = "module/src/encounter/dungeons/naxxramas/sapphiron.rs"
 function = "sapphiron_blizzard_skips_top_threat_and_remembers_its_own_targets"
 rung = "unit"
 
-[[known_gaps]]
-description = "A Tesla Coil does not interrupt its chain and repeatedly shock the nearest player on its threat list when its linked add moves more than 60 yards away."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_thaddius.cpp:185-233 npc_tesla_coil. LyraCore daa2fe6e9 records creatures.script without installing the callback."
-
 [[tests]]
 path = "module/src/creatures/ignatz.rs"
 function = "ignatz_credits_only_the_first_incomplete_escape_at_the_last_stop"
@@ -3745,4 +3739,9 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/u2_e/naxx.rs"
 function = "magnetic_pull_exchanges_both_tanks_threat_including_negative_deltas"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/naxx.rs"
+function = "tesla_coils_break_only_beyond_sixty_horizontal_yards_and_repeat_shock"
 rung = "unit"
