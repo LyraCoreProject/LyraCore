@@ -1,6 +1,7 @@
 //! vMaNGOS boss_heigan.cpp, instance_naxxramas.cpp and boss_kelthuzad.cpp.
 pub(crate) mod frostwyrm_lair;
 pub(crate) mod gothik;
+pub(crate) mod horsemen;
 pub(crate) mod sapphiron;
 
 use super::*;
@@ -287,6 +288,7 @@ impl HeiganTimer {
 pub(crate) fn clear(ctx: &ReducerContext, instance: u64) {
     frostwyrm_lair::clear(ctx, instance);
     gothik::clear(ctx, instance);
+    horsemen::clear(ctx, instance);
     sapphiron::clear(ctx, instance);
     clear_heigan(ctx, instance);
 }

@@ -278,6 +278,11 @@ path = "module/src/encounter/dungeons/naxxramas/frostwyrm_lair.rs"
 function = "the_exchange_alternates_speakers_and_opens_the_door_after_the_fifth_line"
 rung = "unit"
 
+[[tests]]
+path = "module/src/encounter/dungeons/naxxramas/horsemen.rs"
+function = "the_fourth_rider_death_completes_the_shared_counter"
+rung = "unit"
+
 [[known_gaps]]
 description = "The first Majordomo summon lacks the rune announcement. Defeating his guards does not trigger surrender or unlock the later summon in Ragnaros’s chamber."
 path = "module/src/instance/molten_core.rs"
@@ -295,12 +300,6 @@ description = "Blackwing Lair does not distinguish the Red Scepter Shard champio
 path = "module/src/encounter.rs"
 symbol = "EncounterBinding"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/instance_blackwing_lair.cpp:846-872 CheckConditionCriteriaMeet. LyraCore 9b976670f has no Scepter run status or champion GUID binding. The reference rejects both conditions when no champion was recorded."
-
-[[known_gaps]]
-description = "The Four Horsemen do not share a completion counter in Naxxramas. A wipe should reset the count and respawn fallen riders. The fourth death should activate the reward chest and remove nearby spirits."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:861-893 SetData TYPE_FOUR_HORSEMEN. LyraCore 9b976670f has no Naxxramas binding for the SPECIAL, FAIL and DONE transitions across the four riders."
 
 [[known_gaps]]
 description = "An Onyxia whelp spawner (176510) now summons a whelp at its location on creation. Egg proximity and spell 17647 still need to create the spawner, and the direct summon lacks the GameObject spell cast and created-by-spell attribution for 17646."

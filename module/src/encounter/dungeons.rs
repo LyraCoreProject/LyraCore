@@ -213,6 +213,9 @@ pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
     if unit.map_id == naxxramas::MAP && unit.entry == naxxramas::HEIGAN_ENTRY {
         naxxramas::combat(ctx, unit, engaged);
     }
+    if unit.map_id == naxxramas::MAP && naxxramas::horsemen::rider(unit.entry) {
+        return naxxramas::horsemen::combat(ctx, unit, engaged);
+    }
     if unit.map_id == zulgurub::MAP && unit.instance_id != 0 {
         zulgurub::creatures::combat(ctx, unit, engaged);
     }
@@ -391,6 +394,7 @@ fn death_event(entry: u32, authored: impl FnOnce() -> bool) -> Option<(u32, u32)
         naxxramas::sapphiron::ENTRY => Some((naxxramas::MAP, naxxramas::sapphiron::ID)),
         naxxramas::gothik::ENTRY => Some((naxxramas::MAP, naxxramas::gothik::ID)),
         naxxramas::HEIGAN_ENTRY => Some((naxxramas::MAP, naxxramas::HEIGAN)),
+        16062..=16065 => Some((naxxramas::MAP, naxxramas::horsemen::ID)),
         _ => scholomance::encounter(entry)
             .map(|id| (scholomance::MAP, id))
             .or_else(|| wailing_caverns::encounter(entry).map(|id| (wailing_caverns::MAP, id)))
@@ -469,6 +473,7 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
     match id {
         naxxramas::sapphiron::ID => naxxramas::sapphiron::died(ctx, &boss),
         naxxramas::gothik::ID => naxxramas::gothik::died(ctx, &boss),
+        naxxramas::horsemen::ID => naxxramas::horsemen::died(ctx, &boss),
         _ if map == naxxramas::MAP => naxxramas::died(ctx, &boss, id),
         _ if map == blackrock_spire::MAP => blackrock_spire::halycon_died(ctx, boss),
         _ if map == wailing_caverns::MAP => wailing_caverns::died(ctx, &boss, id),

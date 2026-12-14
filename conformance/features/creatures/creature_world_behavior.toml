@@ -1202,6 +1202,11 @@ path = "module/src/encounter/dungeons/dire_maul/tribute.rs"
 function = "only_guards_and_kromcrush_protest_betrayal"
 rung = "unit"
 
+[[tests]]
+path = "module/src/encounter/dungeons/naxxramas/horsemen.rs"
+function = "each_rider_repeats_its_own_mark_twelve_seconds_after_a_cast"
+rung = "unit"
+
 [[known_gaps]]
 description = "Lunar Festival displays cast at insertion, so observers may see coalesced movement."
 path = "module/src/creatures/festival.rs"
@@ -3170,10 +3175,10 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_faerlina.cpp:86-102,153-165,184-199 boss_faerlina. LyraCore daa2fe6e9 records creatures.script without installing the callback."
 
 [[known_gaps]]
-description = "The Four Horsemen do not repeat their individual Marks every 12 seconds after a successful cast and halve threat on each success."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_four_horsemen.cpp:375-390,398,506,609,712 boss_lady_blaumeux, boss_highlord_mograine, boss_thane_korthazz, boss_sir_zeliek. The shared AI applies the threat change after Marks 28832–28835. The spirit EventAI rows only control movement and combat pulses."
+description = "A Four Horsemen Mark that lands on a target already holding two or more stacks does not follow with Mark (28836) for 250, 1000 or 3000 damage at two, three or four stacks and 1000 per stack beyond."
+path = "module/src/encounter/dungeons/naxxramas/horsemen.rs"
+symbol = "cast_horseman_mark"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_four_horsemen.cpp:307-334 boss_four_horsemen_shared::SpellHitTarget. Marks 28832-28835 apply a dummy aura; the damage is the scripted CastCustomSpell."
 
 [[known_gaps]]
 description = "Shackling a fourth Guardian of Icecrown does not break Shackle Undead on all guardians within 130 yards."
