@@ -3,7 +3,7 @@
 mod alterac;
 pub(in crate::creatures) mod angerforge;
 pub(crate) mod aq_trash;
-mod arena;
+pub(in crate::creatures::cycle) mod arena;
 mod blackrock_spire;
 mod depths;
 mod dire_maul;
@@ -131,7 +131,7 @@ impl Action {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Named {
-    entry: u32,
+    pub(super) entry: u32,
     actions: &'static [Action],
     health: u32,
     max_health: u32,
@@ -403,7 +403,7 @@ impl Named {
             // Scripts using timer < diff leave zero for the next update on equality.
             let strict = match self.entry {
                 13236 | 13284 => matches!(action.slot.spell_id, 15786 | 12550),
-                15956 | 16049 | 16051 | 16053 | 16058 | 16059 => true,
+                9019 | 15956 | 16049 | 16051 | 16053 | 16055 | 16058 | 16059 => true,
                 phalanx::ENTRY | 9018 | 9499 | 9938 => {
                     phalanx::strict(action, caster.timers.is_none())
                 }
