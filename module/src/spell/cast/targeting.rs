@@ -3099,6 +3099,10 @@ fn apply_delegating_effect(
             }
             EffectHit::none()
         }
+        E_SCRIPTED if e.spell_id == 20178 && e.effect_index == 0 => {
+            crate::combat::swing::reckoning(ctx, target_guid);
+            EffectHit::none()
+        }
         E_SCRIPTED if e.spell_id == 24936 && e.effect_index == 0 => {
             control_tonk(ctx, caster_guid, level);
             EffectHit::none()

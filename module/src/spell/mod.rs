@@ -1,6 +1,7 @@
 pub(crate) mod area_aura;
 pub(crate) mod cast;
 pub(crate) mod chance_on_hit;
+mod cannibalize;
 mod channel_cost;
 pub(crate) mod charm;
 mod outcome;

@@ -314,6 +314,9 @@ pub(super) fn removed(ctx: &ReducerContext, aura: &Aura, cause: Shed) {
         }
     }
     if aura.effect_id & 3 == 0 {
+        if aura.spell_id == 20578 {
+            super::cannibalize::end(ctx, aura.target_guid);
+        }
         if let Some(child) = shadowmeld_child(aura.spell_id, || {
             ctx.db
                 .game_world_entity()
