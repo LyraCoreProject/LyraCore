@@ -942,6 +942,8 @@ fn not_enough_money_cancels_combat_before_status_3() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn only_a_paid_flight_dismisses_the_pet_and_clears_extra_attacks() {
+    use lyracore_package_delta::fixture_ids::FIXTURE_JERKY;
+
     const SUMMON: u32 = 5_090_399;
     let (shard, mut wire, master) = stage("taxi-activation-pet", FARE - 1);
     shard.insert_row(
@@ -965,6 +967,21 @@ fn only_a_paid_flight_dismisses_the_pet_and_clears_extra_attacks() {
         ],
     );
     shard.assert_call("debug_force_cast_at", &["1", &SUMMON.to_string(), "1"]);
+    // Pet::Unsummon reads the spell's current reagents at dismissal.
+    shard.insert_row(
+        "game_spell_reagent",
+        &[
+            ("id", &(u64::from(SUMMON) << 3)),
+            ("spell_id", &SUMMON),
+            ("item_entry", &FIXTURE_JERKY),
+            ("count", &2),
+        ],
+    );
+    let refunded = || {
+        shard.query_rows(&format!(
+            "SELECT stack_count FROM game_item_instance WHERE owner_guid = 1 AND entry = {FIXTURE_JERKY}"
+        ))
+    };
     shard.insert_row("game_extra_attack", &[("attacker_guid", &1), ("count", &2)]);
     let extra_attacks =
         || shard.query_rows("SELECT * FROM game_extra_attack WHERE attacker_guid = 1");
@@ -978,11 +995,13 @@ fn only_a_paid_flight_dismisses_the_pet_and_clears_extra_attacks() {
     assert_eq!(replies(&activate(&mut wire, &master)), [status(3)]);
     assert_eq!(live_pet().len(), 1);
     assert_eq!(extra_attacks().len(), 1);
+    assert!(refunded().is_empty());
 
     shard.assert_call("debug_set_money", &["1", &FARE.to_string()]);
     assert_eq!(replies(&activate(&mut wire, &master)), [status(0)]);
     assert!(live_pet().is_empty());
     assert!(extra_attacks().is_empty());
+    assert_eq!(refunded()[0]["stack_count"], "2");
 }
 
 #[test]

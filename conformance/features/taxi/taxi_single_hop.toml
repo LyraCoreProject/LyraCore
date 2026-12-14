@@ -204,8 +204,7 @@ path = "module/src/taxi.rs"
 symbol = "advance_taxi_flight"
 evidence = "taxi_single_hop__late_observer, flight, actor, passenger_zone_flags_delivery, 0x00A9 field_190. The vmangos d9173eca Golden Trace at harness 050b2854 has 11492 ms. The saved Tier 1 run at 5dccd16f8 with local changes has 10300 ms."
 
-[[known_gaps]]
-description = "Paid taxi takeoff dismisses the active pet but does not refund summoning reagents. The pet record lacks the creating spell needed to identify those reagents."
+[[tests]]
 path = "module/src/creatures/pet.rs"
-symbol = "summon_pet"
-evidence = "At d9173eca Player::ActivateTaxiPathTo calls RemovePet(PET_SAVE_REAGENTS). Pet::Unsummon in src/game/Objects/Pet.cpp reads UNIT_CREATED_BY_SPELL and returns each reagent that fits in the owner's inventory."
+function = "flight_refunds_try_each_summon_reagent_in_slot_order_even_after_a_full_bag"
+rung = "unit"

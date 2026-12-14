@@ -181,6 +181,9 @@ pub struct LivePetKind {
     // Zero arms a pre-upgrade pet on the next world update.
     #[default(0u64)]
     pub focus_due_ms: u64,
+    /// UNIT_CREATED_BY_SPELL. Hunter pets and older live rows have no known summon.
+    #[default(0u32)]
+    pub creating_spell: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -272,16 +275,22 @@ pub(crate) fn live_pet_kind(ctx: &ReducerContext, pet_guid: u64) -> PetKind {
     )
 }
 
-pub(crate) fn mark_summoned_pet(ctx: &ReducerContext, pet_guid: u64) {
-    mark_live_pet_kind(ctx, pet_guid, 0);
+pub(crate) fn mark_summoned_pet(ctx: &ReducerContext, pet_guid: u64, spell_id: u32) {
+    mark_live_pet_kind(ctx, pet_guid, 0, spell_id);
 }
 
-fn mark_live_pet_kind(ctx: &ReducerContext, pet_guid: u64, hunter_pet_id: u64) {
+fn mark_live_pet_kind(
+    ctx: &ReducerContext,
+    pet_guid: u64,
+    hunter_pet_id: u64,
+    creating_spell: u32,
+) {
     let table = ctx.db.game_live_pet_kind();
     table.pet_guid().delete(pet_guid);
     table.insert(LivePetKind {
         pet_guid,
         hunter_pet_id,
+        creating_spell,
         focus_due_ms: super::pet_power::next_focus(hunter_pet_id, crate::time::now_ms(ctx)),
     });
 }
@@ -995,7 +1004,7 @@ fn materialize(
     }
     let pet_guid = live.guid;
     super::spawn::insert_creature_entity(ctx, live);
-    mark_live_pet_kind(ctx, pet_guid, pet.pet_id);
+    mark_live_pet_kind(ctx, pet_guid, pet.pet_id, 0);
     if revive_percent.is_some() {
         crate::spell::warlock::clear_sacrifice(ctx, pet.owner_guid);
     }

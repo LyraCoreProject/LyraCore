@@ -730,6 +730,53 @@ pub(crate) fn dismiss_live_pet(ctx: &ReducerContext, owner_guid: u64) {
     }
 }
 
+/// vmangos Pet::Unsummon(PET_SAVE_REAGENTS) tries each slot independently.
+/// When bag space runs out, the order in Spell.dbc determines which items fit.
+fn refund_reagents<E>(
+    mut reagents: Vec<crate::SpellReagent>,
+    mut store: impl FnMut(u32, u32) -> Result<(), E>,
+) {
+    reagents.sort_unstable_by_key(|row| row.id);
+    for row in reagents {
+        if row.item_entry != 0 && row.count != 0 {
+            let _ = store(row.item_entry, row.count);
+        }
+    }
+}
+
+pub(crate) fn dismiss_for_flight(ctx: &ReducerContext, owner_guid: u64) {
+    use crate::{game_live_pet_kind, game_spell_reagent, items};
+
+    let Some(pet) = pet_of(ctx, owner_guid) else {
+        return;
+    };
+    if let Some(kind) = ctx
+        .db
+        .game_live_pet_kind()
+        .pet_guid()
+        .find(pet.guid)
+        .filter(|kind| kind.creating_spell != 0)
+    {
+        let reagents = ctx
+            .db
+            .game_spell_reagent()
+            .by_spell()
+            .filter(kind.creating_spell)
+            .collect();
+        refund_reagents(reagents, |entry, count| {
+            items::grant_item_as(
+                ctx,
+                owner_guid,
+                entry,
+                count,
+                None,
+                items::ItemPush::FROM_NPC,
+            )
+        });
+    }
+    despawn_pets(ctx, owner_guid);
+}
+
 /// Removes the live pet without dismissing it: a Hunter pet left marked out returns at world entry.
 pub(crate) fn despawn_pets_on_departure(ctx: &ReducerContext, owner_guid: u64) {
     if let Some(pet) = pet_of(ctx, owner_guid) {
@@ -833,7 +880,7 @@ pub(super) fn owner_faction(ctx: &ReducerContext, unit: &WorldEntity) -> Option<
         .map(|owner| owner.faction_template)
 }
 
-pub(crate) fn summon_pet(ctx: &ReducerContext, caster_guid: u64, entry: u32) {
+pub(crate) fn summon_pet(ctx: &ReducerContext, caster_guid: u64, entry: u32, spell_id: u32) {
     let entities = ctx.db.game_world_entity();
     let Some(caster) = entities.guid().find(caster_guid) else {
         return;
@@ -847,7 +894,7 @@ pub(crate) fn summon_pet(ctx: &ReducerContext, caster_guid: u64, entry: u32) {
             super::pet_stats::take_level(ctx, &mut pet, PetKind::Summoned, caster.level);
             let pet_guid = pet.guid;
             super::spawn::insert_creature_entity(ctx, pet);
-            super::mark_summoned_pet(ctx, pet_guid);
+            super::mark_summoned_pet(ctx, pet_guid, spell_id);
             crate::spell::warlock::clear_sacrifice(ctx, caster_guid);
             if let Some(pet) = entities.guid().find(pet_guid) {
                 super::pet_spell::pet_built(ctx, &pet);
@@ -1006,6 +1053,28 @@ pub(crate) fn despawn_pet(ctx: &ReducerContext, pet_guid: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flight_refunds_try_each_summon_reagent_in_slot_order_even_after_a_full_bag() {
+        let reagent = |slot: u64, item_entry, count| crate::SpellReagent {
+            id: (697 << 3) | slot,
+            spell_id: 697,
+            item_entry,
+            count,
+        };
+        let mut stored = Vec::new();
+        refund_reagents(
+            vec![reagent(5, 123, 2), reagent(0, 6265, 1), reagent(2, 456, 1)],
+            |entry, count| {
+                if entry == 456 {
+                    return Err("bag full");
+                }
+                stored.push((entry, count));
+                Ok(())
+            },
+        );
+        assert_eq!(stored, [(6265, 1), (123, 2)]);
+    }
 
     #[test]
     fn aggressive_sight_uses_strict_level_range_and_both_radii_for_height() {
