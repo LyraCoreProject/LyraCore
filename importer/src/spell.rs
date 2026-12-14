@@ -94,6 +94,7 @@ const ATTR_ON_NEXT_SWING_MASK: u32 = 0x0000_0404;
 const SCHOOL_MASK_PHYSICAL: u8 = 1;
 const EFFECT_INSTAKILL: i32 = 1;
 const EFFECT_SCHOOL_DAMAGE: i32 = 2;
+const EFFECT_HEALTH_LEECH: i32 = 9;
 const EFFECT_NORMALIZED_WEAPON_DAMAGE: i32 = 121;
 const EFFECT_WEAPON_PERCENT_DAMAGE: i32 = 31;
 const WEAPON_DAMAGE_FULL_PCT: i32 = 100;
@@ -367,6 +368,15 @@ fn leech_multiple_hundredths(multiple: f32) -> i32 {
     } else {
         100
     }
+}
+
+// Consume's leech: the Aura holder casts it with damage the Aura supplies.
+const CONSUME_LEECH: u32 = 25373;
+
+// `p1` of an `E_DAMAGE` row from SPELL_EFFECT_HEALTH_LEECH: vmangos `EffectHealthLeech` heals the
+// caster by the damage times this multiple, in hundredths. Unlike the Aura, zero heals nothing.
+fn health_leech_hundredths(multiple: f32) -> i32 {
+    ((multiple * 100.0).round() as i32).max(0)
 }
 
 fn soulstone_option_spell(aura_spell_id: u32) -> Option<i32> {
@@ -1358,6 +1368,8 @@ fn push_spell_effect_rows(
             || (kind == A_ABSORB && s.effect_aura[i] == MANA_SHIELD_AURA)
         {
             power_burn_ratio_bp(s.effect_multiple_values[i])
+        } else if kind == E_DAMAGE && effect_id == EFFECT_HEALTH_LEECH {
+            health_leech_hundredths(s.effect_multiple_values[i])
         } else if kind == A_PERIODIC_DAMAGE
             && (s.effect_aura[i] == AuraMod::PeriodicLeech as u32
                 || s.effect_aura[i] == AuraMod::PeriodicHealthFunnel as u32)
@@ -1670,6 +1682,9 @@ fn resolve_effect_kind(
             E_SCRIPTED
         } else if i == 0 && s.data_script == Some(DataScript::CastsBasePointsSpell) {
             E_TRIGGER
+        } else if effect_id == EFFECT_HEALTH_LEECH && s.id == CONSUME_LEECH {
+            // `periodic_child::consume` builds this damage at run time from its Aura.
+            E_SCRIPTED
         } else {
             instant_effect_to_kind(effect_id)
         };
@@ -6772,6 +6787,38 @@ pub(crate) mod tests {
         assert_eq!(p1(900_001), Some((A_PERIODIC_DAMAGE, 150)));
         assert_eq!(p1(900_002), Some((A_PERIODIC_DAMAGE, 0)));
         assert_eq!(p1(900_003), Some((A_PERIODIC_DAMAGE, 100)));
+    }
+
+    #[test]
+    fn a_health_leech_effect_imports_as_damage_carrying_its_multiple_in_p1() {
+        let spell = |id, effect, multiple| Spell {
+            id,
+            name: "Death Coil".into(),
+            effect: [effect, 0, 0],
+            effect_multiple_values: [multiple, 0.0, 0.0],
+            implicit_target_a: [6, 0, 0],
+            ..Default::default()
+        };
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![
+            spell(6789, EFFECT_HEALTH_LEECH, 1.0),
+            spell(11898, EFFECT_HEALTH_LEECH, 3.0),
+            // Patch 10860 has no multiple, so vmangos heals its caster nothing.
+            spell(10860, EFFECT_HEALTH_LEECH, 0.0),
+            spell(900_004, EFFECT_SCHOOL_DAMAGE, 1.0),
+        ];
+
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let p1 = |spell_id| {
+            rows.effects
+                .iter()
+                .find(|effect| effect.spell_id == spell_id)
+                .map(|effect| (effect.kind, effect.p1))
+        };
+        assert_eq!(p1(6789), Some((E_DAMAGE, 100)));
+        assert_eq!(p1(11898), Some((E_DAMAGE, 300)));
+        assert_eq!(p1(10860), Some((E_DAMAGE, 0)));
+        assert_eq!(p1(900_004), Some((E_DAMAGE, 0)));
     }
 
     #[test]

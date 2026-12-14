@@ -4,7 +4,8 @@ use wow_world_base::vanilla::AuraMod;
 
 pub fn instant_effect_to_kind(effect_id: i32) -> u8 {
     match effect_id {
-        2 | 31 => E_DAMAGE,
+        // Effect 9 (HEALTH_LEECH) also heals its caster; its `p1` carries the multiple.
+        2 | 9 | 31 => E_DAMAGE,
         17 | 58 | 121 => E_WEAPON_STRIKE,
         10 => E_HEAL,
         67 => E_HEAL_MAX_HEALTH,

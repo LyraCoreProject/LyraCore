@@ -64,6 +64,11 @@ impl<'a> SpellFlights<'a> {
             let roll = roll_spell_damage(ctx, e, hdr, caster_guid, unit, points, weapon_crit);
             impact.add_damage(roll.after_resist, roll.resisted, roll.blocked);
             impact.is_crit |= roll.is_crit;
+            // A health leech also heals its caster when the spell lands.
+            if e.p1 > 0 {
+                impact.effect_mask |= 1 << e.effect_index;
+                *impact.points_mut(e.effect_index) = points;
+            }
         } else {
             impact.effect_mask |= 1 << e.effect_index;
             *impact.points_mut(e.effect_index) = points;
@@ -326,6 +331,12 @@ fn apply_impact_effects(
             continue;
         }
         let points = impact.points(e.effect_index);
+        // The damage was rolled at launch and lands with the impact; only the leech heal is left.
+        if e.kind == E_DAMAGE {
+            super::targeting::leech_to_caster(ctx, header, e, caster_guid, target_guid, points);
+            landed |= 1 << e.effect_index;
+            continue;
+        }
         if e.kind == E_ENERGIZE {
             super::targeting::energize(
                 ctx,
