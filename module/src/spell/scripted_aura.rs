@@ -3,7 +3,7 @@ use lyracore_shared::constants::unit_flags;
 use spacetimedb::{log, ReducerContext};
 
 use super::{auras_on, cast_aura_triggered, cast_triggered, shed_auras, tables::Shed, A_FLAG};
-use crate::{game_spell_effect, game_world_entity, Aura, WorldEntity};
+use crate::{game_pending_cast, game_spell_effect, game_world_entity, Aura, WorldEntity};
 
 pub(super) fn cast(
     ctx: &ReducerContext,
@@ -126,6 +126,43 @@ pub(super) fn companions(a: u32, b: u32) -> bool {
         || linked_child(pair.0) == Some(pair.1)
 }
 
+// vmangos InterruptSpellsCastedOnMe searches this far for casters.
+const CAST_ON_ME_RANGE: f32 = 100.0;
+
+/// vmangos `Unit::InterruptSpellsCastedOnMe` with its default arguments: each unit within 100
+/// yards that is not friendly to `unit` stops a cast in progress or a channel aimed at it.
+pub(crate) fn interrupt_casts_on(ctx: &ReducerContext, unit: &WorldEntity) {
+    let nearby = crate::helpers::entities_near(
+        ctx,
+        unit.map_id,
+        unit.instance_id,
+        unit.x,
+        unit.y,
+        CAST_ON_ME_RANGE,
+    );
+    for other in nearby {
+        if other.guid == unit.guid
+            || crate::combat::relation(ctx, unit, &other) == crate::combat::Relation::Friendly
+        {
+            continue;
+        }
+        let casting = ctx
+            .db
+            .game_pending_cast()
+            .by_caster()
+            .filter(&other.guid)
+            .any(|cast| cast.target_guid == unit.guid);
+        if casting {
+            super::interrupt_cast(ctx, other.guid);
+        }
+        if super::channel_auras(ctx, other.guid)
+            .any(|aura| aura.target_guid == unit.guid || aura.channel_target == unit.guid)
+        {
+            super::break_channel(ctx, other.guid);
+        }
+    }
+}
+
 fn permanent_feign(unit: &mut WorldEntity, apply: bool) {
     use lyracore_shared::constants::unit_dynamic_flags;
     if apply {
@@ -208,6 +245,9 @@ pub(super) fn applied(ctx: &ReducerContext, spell: u32, caster: u64, target: u64
             clear(ctx, caster, spell);
         }
         29266 if units.guid().find(target).is_some_and(|u| !u.is_player()) => {
+            if let Some(unit) = units.guid().find(target) {
+                interrupt_casts_on(ctx, &unit);
+            }
             super::interrupt_cast(ctx, target);
             crate::combat::disengage_keeping_tag(ctx, target);
             crate::threat::clear_for_unit(ctx, target);
