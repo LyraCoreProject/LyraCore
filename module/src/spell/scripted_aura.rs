@@ -390,6 +390,8 @@ pub(super) fn removed(ctx: &ReducerContext, aura: &Aura, cause: Shed) {
 
 pub(super) fn period(spell: u32, kind: u8, index: u8) -> Option<u32> {
     match (spell, kind, index) {
+        (20556, A_FLAG, 0) => Some(1000),
+        (23410, A_FLAG, 0) => Some(5000),
         (6946 | 7057 | 16336, A_FLAG, 0) => Some(5000),
         (8067, A_FLAG, _) => Some(10000),
         (21094 | 23487, A_FLAG, _) => Some(5000),
@@ -468,6 +470,8 @@ pub(super) fn tick(ctx: &ReducerContext, aura: &Aura) {
         return;
     };
     match aura.spell_id {
+        20556 => return super::raid_scripts::trust(ctx, aura),
+        23410 => return super::raid_scripts::wild_magic(ctx, &unit),
         21094 | 23487 => {
             if separated(ctx, aura, &unit) {
                 let child = if aura.spell_id == 21094 { 21095 } else { 23492 };

@@ -2413,6 +2413,9 @@ pub(in crate::spell) fn cast_triggered_with_origin(
         &spell.effects,
         request.target_guid,
     )?;
+    if request.spell_id == 26656 {
+        crate::mount::check_battle_tank(ctx, &caster, true)?;
+    }
     if spell.effects.iter().any(|effect| effect.kind == A_MOUNTED) {
         crate::mount::check_mount_cast(ctx, &caster, &spell.header, true)?;
     }
@@ -3075,6 +3078,9 @@ impl GateCheck<'_> {
     }
 
     fn check_mount(&self) -> Result<(), CastGateRefusal> {
+        if self.spell.header.spell_id == 26656 {
+            crate::mount::check_battle_tank(self.ctx, self.caster, self.run.is_trigger_child())?;
+        }
         check_reindeer(self.ctx, self.caster.guid, self.spell.header.spell_id)?;
         // Mounts have their own ordered death, water and terrain checks.
         if !self.spell.effects.iter().any(|e| e.kind == A_MOUNTED) {

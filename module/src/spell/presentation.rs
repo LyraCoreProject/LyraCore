@@ -53,6 +53,19 @@ fn show_model(
     Some(entity.update(ctx))
 }
 
+fn wild_model(roll: u32) -> (u32, f32) {
+    ([1060, 4473, 7898][roll as usize], 1.0)
+}
+
+pub(super) fn wild_polymorph(ctx: &ReducerContext, guid: u64) {
+    if let Some(mut unit) = ctx.db.game_world_entity().guid().find(guid) {
+        let (display, scale) = wild_model(super::rolls::integer_roll(ctx, guid, 2));
+        unit.display_id = display;
+        unit.scale_x = base_scale(ctx, &unit).unwrap_or(1.0) * scale;
+        unit.update(ctx);
+    }
+}
+
 fn template_model(template: &CreatureTemplate) -> (u32, f32) {
     let scale = if template.scale > 0.0 {
         template.scale
@@ -152,6 +165,14 @@ fn base_scale(ctx: &ReducerContext, unit: &WorldEntity) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wild_polymorph_rolls_three_models_at_unit_scale() {
+        assert_eq!(
+            [0, 1, 2].map(wild_model),
+            [(1060, 1.0), (4473, 1.0), (7898, 1.0)]
+        );
+    }
 
     #[test]
     fn the_newest_negative_transform_stays_current_over_any_newer_positive_one() {

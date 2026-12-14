@@ -72,6 +72,36 @@ symbol = "Spell::cast"
 status = "unverified"
 
 [[tests]]
+path = "module/src/mount.rs"
+function = "black_battle_tank_allows_the_temple_and_triggered_mounts_in_dungeons"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/presentation.rs"
+function = "wild_polymorph_rolls_three_models_at_unit_scale"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/raid_scripts.rs"
+function = "wild_magic_allows_the_mage_but_excludes_dead_or_polymorphed_players"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/raid_scripts.rs"
+function = "golemagg_checks_trust_every_second_only_while_alive_in_combat"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/raid_scripts.rs"
+function = "paralyze_faces_the_boss_and_stops_short_of_obstructions"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/raid_scripts.rs"
+function = "shadow_flame_triggers_once_on_the_first_effect"
+rung = "unit"
+
+[[tests]]
 path = "module/src/spell/tonk.rs"
 function = "tonk_console_releases_only_an_active_player_pet"
 rung = "unit"
@@ -2320,18 +2350,6 @@ symbol = "place"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:2750-2755 sets UNIT_CREATED_BY_SPELL and :3636-3641 calls SetSpellId. Module place_temporary_summon and ObjectSummon::place_at carry lifetime and placement without that spell metadata."
 
 [[known_gaps]]
-description = "Nefarian’s Paralyze (23414) lacks the teleport that places each affected Character at a random angle up to five yards from the caster, limited by collision and facing back toward the caster."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_aura_effect"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_nefarian.cpp:634 spell_nefarian_class_call_rogue (registration 808). importer/src/vmangos_spell.rs:343-348 records this binding as unsupported and the generic effect lacks this rule."
-
-[[known_gaps]]
-description = "Wild Magic (23410) lacks the tick that interrupts a living, unpolymorphed mage’s non-melee cast and makes the mage cast Wild Polymorph (23603) on a random living, unpolymorphed Character within 60 yards."
-path = "importer/src/spell.rs"
-symbol = "resolve_effect_kind"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_nefarian.cpp:673 spell_nefarian_class_call_mage (registration 813). The importer maps the Aura without this callback."
-
-[[known_gaps]]
 description = "In Naxxramas, charges 28059 and 28084 do not set amplification stacks (29659 and 29660 respectively) to the number of other living players of matching polarity within 13 yards horizontally, or clear them at zero or on removal."
 path = "module/src/spell/scheduler.rs"
 symbol = "fire_self_trigger"
@@ -2366,12 +2384,6 @@ description = "Tentacle Call (26391) fails to summon 15901 in Stay mode with fol
 path = "importer/src/vmangos_spell.rs"
 symbol = "npc_guardian_entry"
 evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_vanquished_tentacle_of_cthun at 391 (VanquishedTentacleofCthunScript). The importer maps guardian effect 42 only for spell 5200."
-
-[[known_gaps]]
-description = "Summon Black Qiraji Battle Tank (26656) omits the silent dismount and cancellation when already mounted and the water, transport, map, area 35 and form restrictions."
-path = "module/src/mount.rs"
-symbol = "check_mount_cast"
-evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_summon_black_qiraji_battle_tank at 678 (SummonBlackQirajiBattleTankScript). The mount gate skips script effect 77 because it has no A_MOUNTED effect. vmangos exempts the Temple of Ahn’Qiraj from the map restriction."
 
 [[tests]]
 path = "module/src/combat/attack_table.rs"
@@ -2698,24 +2710,3 @@ description = "The summon from Chained Essence of Eranikus (12766) does not whis
 path = "module/src/spell/cast/scripted_effect/summon.rs"
 symbol = "place"
 evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp:326-336 implements spell_chained_essence_of_eranikus (registration at src/scripts/spells/spell_item.cpp:839). OnSummon chooses a text ID and calls MonsterWhisper. Build 5875 spell_template uses summon effect 41 in slot two. importer/src/spell.rs:1660-1691 has no special case for this summon and module/src/spell/cast/scripted_effect/summon.rs:103-237 has no whisper on placement."
-
-
-[[known_gaps]]
-description = "Golemagg's Trust Aura 20556 lacks its one-second check for a living caster in combat. It should cast 20553 on Core Ragers within 30 yards."
-path = "module/src/spell/scripted_aura.rs"
-symbol = "period"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_golemagg.cpp:364-390 implements spell_golemaggs_trust (registration at src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_golemagg.cpp:412). creature_template entry 11988 at patch 0 carries 20556. OnPeriodicDummy casts on each nearby Core Rager. module/src/spell/scripted_aura.rs:347-377 schedules no 20556 tick. module/src/creatures/cycle/spell_list/named/molten_core.rs:51-55 schedules 20553 on the caster every two seconds, a separate action also present in boss_golemagg.cpp at line 207."
-
-
-[[known_gaps]]
-description = "Wild Polymorph (23603) lacks the random choice of display 1060, 4473 or 7898 and transform scale 1 when its second effect lands."
-path = "module/src/spell/presentation.rs"
-symbol = "show_model"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_nefarian.cpp:737-771 implements spell_nefarian_polymorph (registration at src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_nefarian.cpp:818). OnAfterApply rolls the display. module/src/spell/presentation.rs:37-84 derives display and scale from the transform template, Form or native model. The 23410 gap covers casting Wild Polymorph."
-
-
-[[known_gaps]]
-description = "Shadow Flame 22992 omits the triggered cast of 22986 on its unit target when the first effect runs."
-path = "module/src/spell/scripted_aura.rs"
-symbol = "applied"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_nefarian.cpp:587-597 implements spell_nefarian_shadow_flame_passive (registration at src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_nefarian.cpp:798). The transition at boss_nefarian.cpp line 289 casts 22992 and OnEffectExecute casts 22986. module/src/spell/cast/scripted_effect.rs:91-328 has no 22992 outcome. module/src/spell/scripted_aura.rs:161-240 has no matching child on application."
