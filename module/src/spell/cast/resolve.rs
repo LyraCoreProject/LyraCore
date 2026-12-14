@@ -958,10 +958,12 @@ fn answer_whole_refusals(
         }
     }
     for &(target, mask) in landed {
-        if target != caster_guid
-            && proc::non_damaging_fear(spell, mask)
-            && !in_flight.contains(&target)
-        {
+        let raises_hit = if target == caster_guid {
+            crate::spell::sanctuary::is_vanish(hdr)
+        } else {
+            proc::non_damaging_fear(spell, mask)
+        };
+        if raises_hit && !in_flight.contains(&target) {
             raise(target, proc::PROC_EX_NORMAL_HIT);
         }
     }

@@ -338,6 +338,54 @@ path = "importer/src/dbc.rs"
 function = "item_set_bonuses_keep_each_spell_with_its_threshold_and_the_sets_skill"
 rung = "unit"
 
+# vmangos d9173eca UnitAuraProcHandler.cpp, Unit::HandleDummyAuraProc and
+# Spell.cpp, Spell::DoAllEffectOnTarget. The Twilight set supplies a gossip
+# condition instead (Conditions.cpp, CONDITION_AURA and 20240208163920_world.sql).
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "set_bonus_holders_roll_without_charges_and_cool_down_only_on_success"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc/set_bonus.rs"
+function = "clean_escape_requires_the_main_vanish_effect"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc/set_bonus.rs"
+function = "adaptive_warding_needs_mage_armor_and_uses_the_first_school"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc/set_bonus.rs"
+function = "oracle_heals_the_wearer_for_a_truncated_tenth_and_skips_zero"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc/set_bonus.rs"
+function = "dreamwalker_refunds_thirty_percent_of_healing_touch_base_cost"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc/set_bonus.rs"
+function = "holy_power_uses_the_heal_recipients_class"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc/set_bonus.rs"
+function = "vestments_of_faith_blesses_the_greater_heal_recipient"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/silithus_summons.rs"
+function = "twilight_set_aura_unlocks_wind_stones_with_the_required_accessories"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "twilight_accessories_grant_their_wind_stone_auras_on_equip"
+rung = "unit"
+
 [[deliberate_deviations]]
 id = "set_skill_checked_at_each_recount"
 result = "A set that requires a skill counts all its worn Items whenever the set is recounted, once the wearer has the skill rank, and a skill lost while the set is worn ends its bonuses at the next recount. The Reference Server checks the skill only as each Item is equipped, so Items worn before the rank was reached do not count until they are equipped again or the wearer logs in again, and RemoveItemsSetItem never checks the skill, so a bonus stays after the skill is lost until the wearer logs in again."
@@ -361,12 +409,6 @@ description = "Twelve set bonus spells still import inert effects for AddTargetT
 path = "module/src/items/set_bonus.rs"
 symbol = "reconcile"
 evidence = "The pinned World Source audit found 13 of 238 ItemSet.dbc bonus spells with inert effects. Ironweave Battlesuit (27733, build 5464) has only two effects, both aura 117, which aura_mod_to_kind now maps to A_FLAG."
-
-[[known_gaps]]
-description = "Seven set bonus spells are Dummy auras (aura 4) that vmangos scripts: 23582, 24746, 26169, 28719, 28764, 28789, 28809. LyraCore places the Aura and runs no script, so the bonus does nothing. Judgement of Light (28775) and Totemic Power (28823) have handlers."
-path = "module/src/items/set_bonus.rs"
-symbol = "reconcile"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp handles 23582, 26169, 28719, 28764, 28789 and 28809. module/src/spell/shaman.rs handles 28823 and src/scripts/spells/spell_paladin.cpp handles 28775, which module/src/spell/cast/judgement.rs follows."
 
 [[known_gaps]]
 description = "The item GUID high word is 0x40008000 in LyraCore and 0x40000000 in the Golden Trace, including references to a bag."

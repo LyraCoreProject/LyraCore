@@ -1,3 +1,5 @@
+mod set_bonus;
+
 use spacetimedb::{log, ReducerContext};
 
 use crate::items::equip_slot;
@@ -1206,7 +1208,8 @@ fn fire_holder(
 // vmangos starts the internal cooldown in TriggerProccedSpell: only a Proc row that fired starts it.
 fn starts_cooldown(holder: &[Aura], results: &[AuraProc]) -> bool {
     holder.iter().zip(results).any(|(row, result)| {
-        (is_proc_kind(row.eff_kind) || super::shaman::heal_proc(row)) && *result == AuraProc::Fired
+        (is_proc_kind(row.eff_kind) || super::shaman::heal_proc(row) || set_bonus::handles(row))
+            && *result == AuraProc::Fired
     })
 }
 
@@ -1240,6 +1243,9 @@ fn aura_proc(
     hit: &ProcHit,
 ) -> AuraProc {
     let raising_spell = hit.spell.map_or(0, |spell| spell.spell_id);
+    if set_bonus::handles(row) {
+        return set_bonus::fire(ctx, row, spell.family_name, counterparty_guid, hit);
+    }
     if spell.family_name == super::shaman::SHAMAN {
         if let Some(fired) = super::shaman::proc_cast(
             ctx,
@@ -1671,6 +1677,7 @@ fn takes_part(holder: &[Aura]) -> bool {
         holder.iter().any(|row| {
             is_proc_kind(row.eff_kind)
                 || class_script(row).is_some()
+                || set_bonus::handles(row)
                 || super::shaman::heal_proc(row)
                 || (row.eff_kind == A_FLAG
                     && (row.spell_id == crate::creatures::viscidus::FREEZE
@@ -1682,12 +1689,13 @@ fn takes_part(holder: &[Aura]) -> bool {
 // The direct E_HEAL path calls this before overheal is capped. Only opt in the
 // handlers that consume this event, including priest and item procs on non-shaman casts.
 fn direct_heal_proc(row: &Aura, family: u8) -> bool {
-    (family == super::shaman::SHAMAN && super::shaman::heal_proc(row))
+    set_bonus::on_heal(row)
+        || (family == super::shaman::SHAMAN && super::shaman::heal_proc(row))
         || (row.eff_kind == A_PROC_TRIGGER && row.spell_id == 26467)
         || class_script(row) == Some(ClassScript::CorruptedHealing)
 }
 
-pub(super) fn shaman_heal(
+pub(super) fn direct_heal(
     ctx: &ReducerContext,
     caster: u64,
     target: u64,
@@ -2439,7 +2447,7 @@ mod tests {
         }
     }
 
-    fn melee_hit() -> ProcHit {
+    pub(super) fn melee_hit() -> ProcHit {
         ProcHit {
             dealer_bits: PROC_FLAG_SUCCESSFUL_MELEE_HIT,
             victim_bits: PROC_FLAG_TAKEN_MELEE_HIT,
@@ -3299,6 +3307,29 @@ mod tests {
         assert_eq!((burn.stacks, burn.amount, burn.caster_guid), (5, 63, 42));
         assert_eq!(burn.next_tick_micros, 3_000_000);
         assert_eq!(burn.expires_at.to_micros_since_unix_epoch(), 5_000_000);
+    }
+
+    #[test]
+    fn set_bonus_holders_roll_without_charges_and_cool_down_only_on_success() {
+        for (id, family) in [
+            (23582, 8),
+            (26169, 6),
+            (28719, 7),
+            (28764, 0),
+            (28789, 10),
+            (28809, 6),
+        ] {
+            let holder = [aura(id, A_FLAG, 0)];
+            assert!(takes_part(&holder));
+            assert_eq!(
+                direct_heal_proc(&holder[0], family),
+                matches!(id, 26169 | 28719 | 28789 | 28809)
+            );
+            assert!(!starts_cooldown(&holder, &[AuraProc::Failed]));
+            assert!(starts_cooldown(&holder, &[AuraProc::Fired]));
+            assert!(!takes_part(&[aura(id, A_MOD_STAT, 0)]));
+        }
+        assert!(!takes_part(&[aura(24746, A_FLAG, 0)]));
     }
 
     #[test]

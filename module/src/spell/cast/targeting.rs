@@ -3386,7 +3386,7 @@ fn apply_heal(
         bonuses::round_damage(ctx, target_guid, scaled)
     };
     if !triggered {
-        crate::spell::proc::shaman_heal(ctx, caster_guid, target_guid, hdr, crit, scaled);
+        crate::spell::proc::direct_heal(ctx, caster_guid, target_guid, hdr, crit, scaled);
     }
     let healed = heal_unit(ctx, target_guid, scaled);
     crate::threat::add_spell_heal_threat(

@@ -1474,8 +1474,8 @@ fn push_spell_effect_rows(
                 && s.implicit_target_a[i] == 1
                 && s.implicit_target_b[i] == 0
                 && (equip_aura_supported(s.effect_aura[i], s.effect_misc_value[i], s.equipment)
-                    // Twisting Nether is an item passive checked at death.
-                    || (s.id == 23701 && s.effect_aura[i] == AuraMod::Dummy as u32)
+                    // Twisting Nether and the Twilight medallion and ring have scripted dummy auras.
+                    || (matches!(s.id, 23701 | 24748 | 24782) && s.effect_aura[i] == AuraMod::Dummy as u32)
                     // AshbringerAuraScript uses the holder even though faction 529 stays inert.
                     || (s.id == 28282 && i == 0 && s.effect_aura[i] == AuraMod::ForceReaction as u32)),
         });
@@ -6195,6 +6195,15 @@ pub(crate) mod tests {
         let (rows, coverage, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
         assert_eq!(first_effect(&rows, 20474).kind, E_SCRIPTED);
         assert_eq!(coverage.unmapped_effect.get(&3), Some(&1));
+    }
+
+    #[test]
+    fn twilight_accessories_grant_their_wind_stone_auras_on_equip() {
+        for id in [24748, 24782] {
+            let effect = equip_review_effect(id, AuraMod::Dummy as u32, 0, 0, (6, 1, 0));
+            assert_eq!(effect.kind, A_FLAG);
+            assert!(effect.equip_supported);
+        }
     }
 
     #[test]

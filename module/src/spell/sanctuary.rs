@@ -85,7 +85,7 @@ fn interrupt_attacks_on(ctx: &ReducerContext, unit: &WorldEntity) {
     }
 }
 
-fn is_vanish(spell: &Spell) -> bool {
+pub(super) fn is_vanish(spell: &Spell) -> bool {
     spell.family_name == SPELL_FAMILY_ROGUE && spell.family_flags & ROGUE_VANISH != 0
 }
 
