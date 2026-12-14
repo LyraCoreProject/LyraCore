@@ -3670,3 +3670,15 @@ rung = "unit"
 path = "module/src/creatures/u2_d.rs"
 function = "only_a_player_drawing_water_draws_three_toxicologists"
 rung = "unit"
+
+[[known_gaps]]
+description = "Viewers do not see a creature or other server-moved unit gain or lose Water Walk, Feather Fall or Hover. vmangos sends SMSG_SPLINE_MOVE_WATER_WALK or LAND_WALK, FEATHER_FALL or NORMAL_FALL, and SET_HOVER or UNSET_HOVER to every viewer. LyraCore sends these movement flags only to a Character's own client."
+path = "module/src/native/aura.rs"
+symbol = "fall_flags"
+evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:7225-7290 Unit::SetWaterWalking, SetFeatherFall and SetHover call MovementPacketSender::SendMovementFlagChangeToAll for a unit no player moves, and src/game/Movement/MovementPacketSender.cpp:399-447 picks the SMSG_SPLINE_MOVE_* opcode. LyraCore module/src/native/aura.rs:315-317 calls fall_flags only when own, and aura.rs:209 water_walk serves only a Character's ghost state."
+
+[[known_gaps]]
+description = "Proximity aggro has no 40-yard ceiling. A creature far above a Character's level can notice it at up to 45 yards (20-yard base plus the 25-level bonus). vmangos only checks creatures inside the 40-yard relocation notifier radius, so no creature aggroes from beyond 40 yards."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "aggro_radius"
+evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:10091 RelocationNotifyEvent visits within MaxCreaturesAttackRadius * Rate.Creature.Aggro; World.cpp:565 and mangosd.conf.dist.in:1528 MaxCreaturesAttackRadius = 40. LyraCore module/src/creatures/ai.rs:38-40,67-74 (BASE_AGGRO_RADIUS 20, MAX_LEVEL_BONUS 25, scan radius combat_active_radius) and module/src/creatures/cycle/mod.rs:1343 apply aggro_radius with no 40-yard cap."

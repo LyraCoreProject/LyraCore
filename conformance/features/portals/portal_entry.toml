@@ -44,3 +44,9 @@ description = "On a split Realm, logging out before acknowledging a portal trans
 path = "module/src/native/teleport.rs"
 symbol = "restore_origin"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/WorldSession.cpp#L727-L734"
+
+[[known_gaps]]
+description = "A refused area trigger teleport shows its base message in every client locale. vmangos uses the session locale's message from locales_areatrigger when one exists. LyraCore does not import locales_areatrigger, which has 48 rows, and sends the base text."
+path = "importer/src/world_import.rs"
+symbol = "build_areatrigger_teleport"
+evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:776-789 picks AreaTriggerLocale for GetSessionDbLocaleIndex, src/game/ObjectMgr.cpp:7828 loads locales_areatrigger. LyraCore importer/src/world_import.rs:298 build_areatrigger_teleport, module/src/areatrigger.rs:616-618 sends the check_entry message unchanged."

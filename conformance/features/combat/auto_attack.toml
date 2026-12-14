@@ -116,3 +116,32 @@ description = "Weapon skill bonuses, controlled units and target-side hit and cr
 path = "module/src/combat/attack_table.rs"
 symbol = "attack_table_for"
 evidence = "vmangos d9173eca SpellCaster.cpp RollMeleeOutcomeAgainst and Unit.cpp GetUnitCriticalChance. LyraCore attack_table_for reads attacker hit and school crit bonuses and character_controls checks the direct owner. The measured roll contexts are listed in docs/adr/0007-statistical-roll-conformance.md."
+[[known_gaps]]
+description = "A damaging rear swing from an uncontrolled creature never rolls the automatic Daze spell. vmangos uses the victim's level and defense and the attacker's melee skill, with a 40% cap."
+path = "module/src/combat/swing.rs"
+symbol = "fire_melee_swing"
+evidence = "LyraCore 9b976670f combat/swing.rs:836-970 passes facing to roll_swing but has no Daze roll or cast before reporting damage. vmangos d9173eca Unit.cpp:1655-1699,2265-2266 calls RollDazeOutcome before the swing packet and selects the race's Daze spell for a Character."
+
+[[known_gaps]]
+description = "A viewer entering range of a unit already swinging misses the melee attack flag and packed victim GUID in the CREATE movement block. Core can replay an attack start separately."
+path = "crates/lyracore-protocol/src/codec/update_object.rs"
+symbol = "CreateMovement::write"
+evidence = "vmangos d9173eca src/game/Objects/Object.cpp:328-329,577-588 sets UPDATEFLAG_MELEE_ATTACKING and writes the packed victim when the unit is melee attacking with a victim. Core c16fa4b8f codec/update_object.rs:95-132 writes only position, living, all and optional self flags for living units. native/visibility.rs:269 and native/combat.rs:288-304 handle a separate attack replay."
+
+[[known_gaps]]
+description = "When a Character's melee victim turns into an invalid target while the Character attacks, for example by becoming friendly or unattackable, vmangos stops the attack and sends the attacker SMSG_ATTACKSWING_CANT_ATTACK once, or SMSG_ATTACKSWING_DEADTARGET if the victim is dead. The client then shows the matching error. LyraCore deletes the attack without either swing error."
+path = "module/src/combat/swing.rs"
+symbol = "resolve_attack"
+evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:477-490 Unit::UpdateMeleeAttackingState handles ATTACK_RESULT_DEAD and ATTACK_RESULT_FRIENDLY_TARGET, and src/game/Objects/Player.cpp:1104-1110 returns FRIENDLY_TARGET when IsValidAttackTarget fails. LyraCore module/src/combat/swing.rs:401-408 deletes the attack on a dead victim or when may_harm fails, and module/src/native/combat.rs:262-272 sends only NOTINRANGE and BADFACING."
+
+[[known_gaps]]
+description = "Against the pinned World Source, the globals import fails before any rows load. build_dodge_per_agility reads player_dodge_per_agility, but importer/manifests/vmangos-4641790.json has no contract for that table, so SourceProfile::check_table refuses it as an unapproved source table. globals_loads propagates the error. The source has 440 rows, and Character dodge needs them."
+path = "importer/src/world_import.rs"
+symbol = "build_dodge_per_agility"
+evidence = "Static reading, not run. vmangos d9173eca src/game/ObjectMgr.cpp:5165 loads player_dodge_per_agility. LyraCore importer/src/world_import.rs:154-156 and :2726, importer/src/world_source.rs:280-309 read_rows calls profile.check_table, importer/src/vmangos_profile.rs:47-58 bails with 'unapproved source table' when the contract has no columns. The manifest lists player_crit_per_agility and lacks player_dodge_per_agility. Unit tests pass because WorldSource::fixture uses SourceProfile::fixture and its fixture schema."
+
+[[known_gaps]]
+description = "A world boss (rank 3) is treated as its template level in melee and spell hit rolls. vmangos treats a world boss as three levels above its opponent, whatever the template says. Its defense skill is (opponent level + 3) x 5, and the same level counts for spell hit against it. The 33 world-boss templates below level 63, and any world boss fought by a lower-level Character, therefore get different miss, dodge, parry, glancing and spell-miss chances."
+path = "module/src/skill.rs"
+symbol = "defense_skill"
+evidence = "vmangos d9173eca src/game/Objects/SpellCaster.cpp:70-84 GetLevelForTarget, SpellCaster.h:286 GetUnitMeleeSkill, SpellCaster.cpp:816-820 spell hit level difference; World.cpp:744 and mangosd.conf.dist.in:1536 WorldBossLevelDiff = 3. LyraCore module/src/skill.rs:364-366 returns skill_cap_for_level(target.level) for creatures, module/src/combat/attack_table.rs:474 passes target.level, module/src/spell/cast/targeting.rs:80-82 uses target.level; only skill.rs:109-116 (defense practice) adds 3. vmangos World Source creature_template has 33 rank 3 templates below level 63 (191 in all)."

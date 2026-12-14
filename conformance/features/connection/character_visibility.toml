@@ -490,3 +490,9 @@ description = "An otherwise visible hostile Character with an Invisibility Aura 
 path = "module/src/aoi.rs"
 symbol = "AoiViewer::sees_entity"
 evidence = "At d9173eca, Objects/Unit.cpp:6401-6414,6502-6538 checks shared invisibility types or detection against Aura strength and uses the viewer's drunk value for type 6. Objects/Player.cpp:777-808 decreases that value while sobering. At c16fa4b8f, importer/src/spell_kind.rs maps ModInvisibility to A_FLAG. aoi.rs:68-99 checks stealth and concealment from living viewers, and spell/tables.rs is_stealthed reads only A_STEALTH."
+
+[[known_gaps]]
+description = "Characters and creatures come into view within a square of 5 x 5 50-yard cells around the viewer's cell, about 100 to 150 yards depending on position, on every map. vmangos uses a circular radius: 100 yards on continents and in flight, 170 in instances and 180 in battlegrounds, with a 1-yard unit and 10-yard object grey margin before an object leaves view."
+path = "module/src/aoi.rs"
+symbol = "BOX_HALF_SPAN"
+evidence = "vmangos d9173eca src/game/World.cpp:832-867 visibility distances, src/game/Maps/Map.cpp:622 GetVisibilityDistance; mangosd.conf.dist.in:2597-2603 Visibility.Distance.Continents = 100, Instances = 170, BG = 180, InFlight = 100, Grey.Unit = 1, Grey.Object = 10. LyraCore crates/lyracore-shared/src/spatial.rs:5-7 GRID_CELL_SIZE 50, BOX_HALF_SPAN 2 and module/src/aoi.rs:173-189 compare cell indices only."

@@ -59,3 +59,9 @@ description = "The Module sweeps unanswered party invitations older than two min
 path = "module/src/group.rs"
 symbol = "sweep_expired"
 evidence = "module/src/lib.rs:301 INVITE_TTL_MICROS and module/src/gc.rs:39 reap_movement_events. vmangos d9173eca src/game/Group/Group.cpp:259-309 Group::AddInvite and Group::RemoveInvite, Handlers/GroupHandler.cpp:153-195 WorldSession::HandleGroupAcceptOpcode."
+
+[[known_gaps]]
+description = "A Character removed from a party gets no SMSG_GROUP_UNINVITE, and the members of a disbanded party get no SMSG_GROUP_DESTROYED. vmangos sends the removal notice to a kicked member and the disband notice to each member, before the empty group list. LyraCore sends only the empty group list."
+path = "module/src/native/party.rs"
+symbol = "group_event"
+evidence = "vmangos d9173eca src/game/Group/Group.cpp:449-451 Group::RemoveMember sends GroupUninviteNotification for GROUP_KICK, and Group.cpp:576-577 Group::Disband sends GroupDestroyed unless hideDestroy. LyraCore module/src/group.rs:1620-1634 pushes UNINVITED and DESTROYED, module/src/native/party.rs:616-622 answers DESTROYED with build_group_list_empty only, and party.rs:661 drops UNINVITED."
