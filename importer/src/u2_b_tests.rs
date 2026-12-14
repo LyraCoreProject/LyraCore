@@ -521,3 +521,63 @@ fn gerard_sends_theresa_on_her_route_and_answers_when_she_kneels() {
     assert!(rows.contains("source>optional-selected,set-stand-state:8"));
     assert!(rows.contains(&format!("creature-guid:{gerard}>source,talk:2011")));
 }
+
+#[test]
+fn michael_garrett_calls_two_felbats_to_attack_his_opponent() {
+    let mut source = source();
+    let mut aggro = event([455101, 0, 0]);
+    aggro.id = 455101;
+    aggro.entry = 4551;
+    source.event_ai_entries.insert(4551);
+    source.events.push(aggro);
+    let mut bat = step(10, [9521, 30000, 0, 0]);
+    bat.ints = [0, 0, 1, 1];
+    let call = speech(&mut source, 4561);
+    source.scripts.insert(455101, vec![bat.clone(), bat, call]);
+    let (plan, _) = source.assemble(&HashSet::from([4551]), &HashSet::from([4551, 9521]));
+    assert_eq!(plan.forced_template_entries, BTreeSet::from([9521]));
+    let summon = "spawn-at-actor:9521:opponent:30000:timed-or-dead";
+    assert!(
+        plan.definition_rows[0].ends_with(&format!("{summon}+{summon}+speak:say:provided:4561"))
+    );
+}
+
+#[test]
+fn norman_clucks_and_grants_credit_on_the_quest_emote() {
+    use crate::dump::TableRows;
+    let mut source = source();
+    script_conditions(&mut source, "(3696,9,8354,0,0,0,0)");
+    let db = crate::world_source::fixture_sql(
+        "CREATE TABLE broadcast_text (entry INTEGER PRIMARY KEY, male_text TEXT, female_text TEXT,
+            chat_type INTEGER, language_id INTEGER, sound_id INTEGER, emote_delay1 INTEGER,
+            emote_id1 INTEGER, emote_delay2 INTEGER, emote_id2 INTEGER, emote_delay3 INTEGER,
+            emote_id3 INTEGER);
+         INSERT INTO broadcast_text VALUES (10798,'Bawk, bawk, bawk!  Happy Hallow''s End, $n!','',0,0,0,0,19,0,0,0,0);",
+    );
+    let (id, line) = super::super::broadcast(&db.rows("broadcast_text").unwrap()[0]).unwrap();
+    source.broadcasts.insert(id, line);
+    let mut emote = event([674101, 0, 0]);
+    emote.id = 674101;
+    emote.entry = 6741;
+    emote.kind = 22;
+    emote.condition = 3696;
+    emote.params[0] = 22;
+    emote.flags = 1;
+    source.event_ai_entries.insert(6741);
+    source.events.push(emote);
+    let mut say = step(0, [0; 4]);
+    say.ints[0] = id as i32;
+    source
+        .scripts
+        .insert(674101, vec![step(8, [6741, 0, 0, 0]), say]);
+    let entries = HashSet::from([6741]);
+    let (plan, _) = source.assemble(&entries, &entries);
+    let rule = &plan.definition_rows[0];
+    assert!(rule.contains("receive-emote:22:always"));
+    assert!(rule.contains("quest-taken.8354"));
+    assert!(rule.ends_with("kill-credit:6741:selected-character+speak:say:provided:10798"));
+    assert_eq!(
+        plan.broadcast_rows[0].get("emote_id_1"),
+        Some(&crate::load::Value::Int(19))
+    );
+}

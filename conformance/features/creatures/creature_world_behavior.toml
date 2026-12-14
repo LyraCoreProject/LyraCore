@@ -1428,7 +1428,7 @@ function = "valve_summons_keep_the_quest_guard_and_address_the_user"
 rung = "unit"
 
 [[tests]]
-path = "importer/src/u2_b_formations.rs"
+path = "importer/src/u2_b_creatures.rs"
 function = "razormane_hunters_do_not_follow_or_assist_themselves"
 rung = "unit"
 
@@ -1450,6 +1450,21 @@ rung = "unit"
 [[tests]]
 path = "module/src/areatrigger/named.rs"
 function = "huldar_in_combat_blocks_a_second_ambush_even_if_miran_is_idle"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_b_creatures.rs"
+function = "scoped_routes_keep_only_their_own_ambush_templates"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_b_tests.rs"
+function = "michael_garrett_calls_two_felbats_to_attack_his_opponent"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_b_tests.rs"
+function = "norman_clucks_and_grants_credit_on_the_quest_emote"
 rung = "unit"
 
 [[known_gaps]]
@@ -1713,12 +1728,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/thousand_needles/thousand_needles.cpp:544 `npc_grenka_bloodscreech` (GetAI_npc_grenka_bloodscreech). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 4551 Michael Garrett: missing casts. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/world/scourge_invasion.h:241 `NPC_MICHAEL_GARRETT`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 4968 Lady Jaina Proudmoore: missing casts, phase or HP rules; vmangos C++ AI `npc_lady_jaina_proudmoore`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -1771,12 +1780,6 @@ description = "Creature 6557 Primal Ooze: missing despawn or emote, presentation
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:366 `NPC_PRIMAL_OOZE`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 6741 Innkeeper Norman: missing despawn or emote. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/world/scourge_invasion.h:243 `NPC_INNKEEPER_NORMAN`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Ironaya’s first Arcing Smash is immediately eligible. The reference script leaves its initial delay undefined."
