@@ -872,7 +872,7 @@ fn a_manual_fifth_member_keeps_the_party_queued_without_completion() {
         assert!(other_area.stone(ELSEWHERE).is_empty(), "{plane:?}");
         assert_eq!(
             seekers(&realm).get(&ELSEWHERE),
-            Some(&in_party(group, MAGE)),
+            Some(&alone(STOCKADE, ALLIANCE, MAGE)),
             "{plane:?}"
         );
 
@@ -882,7 +882,7 @@ fn a_manual_fifth_member_keeps_the_party_queued_without_completion() {
             assert!(same_area.stone(guid).is_empty(), "{plane:?}");
         }
         assert_eq!(queued_parties(&realm), [group], "{plane:?}");
-        assert_eq!(seekers(&realm)[&UNREAD], in_party(group, MAGE));
+        assert_eq!(seekers(&realm)[&UNREAD], alone(DEADMINES, ALLIANCE, 0));
 
         join_alone(&realm, INVITED, MAGE, DEADMINES);
         plane.invite(&realm, INVITER, INVITED);
@@ -897,6 +897,10 @@ fn a_manual_fifth_member_keeps_the_party_queued_without_completion() {
         let pass = heard(&realm, || join_alone(&realm, WAITING, MAGE, DEADMINES));
         assert!(pass.stone(LEADER).is_empty(), "{plane:?}");
         assert_eq!(queued_parties(&realm), [group], "{plane:?}");
+        let remaining = seekers(&realm);
+        assert_eq!(remaining[&INVITED], alone(DEADMINES, ALLIANCE, MAGE));
+        assert_eq!(remaining[&UNREAD], alone(DEADMINES, ALLIANCE, 0));
+        assert_eq!(remaining[&ELSEWHERE], alone(STOCKADE, ALLIANCE, MAGE));
     }
 }
 
