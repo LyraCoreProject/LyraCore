@@ -1,4 +1,5 @@
 schema_version = 1
+known_gaps = []
 id = "account_preferences"
 system = "connection"
 scope = "The client can save account preferences and tutorial flags and receive them on request."
