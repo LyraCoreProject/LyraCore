@@ -112,10 +112,18 @@ fn source_args(profile: &str) -> (WorldSource, WorldImportArgs) {
 }
 
 #[test]
-#[ignore = "requires LYRACORE_VMANGOS_SQLITE and LYRACORE_TEST_DBC"]
+#[ignore = "requires LYRACORE_VMANGOS_SQLITE"]
 fn pinned_globals_and_pets_plans_load_dodge_rates_and_owner_auras() {
-    let (source, mut args) = source_args("full-world");
-    args.family = Some("globals".into());
+    let path = std::env::var("LYRACORE_VMANGOS_SQLITE").unwrap();
+    let source = WorldSource::open(std::path::Path::new(&path)).unwrap();
+    let mut args = crate::cli::world_import_args([
+        "--dump",
+        &path,
+        "--family",
+        "globals",
+        "--world-profile",
+        "full-world",
+    ]);
     let globals = build_vmangos_plan(&source, &args).unwrap();
     let rates = crate::load::loaded_text(&globals.loads, "game_dodge_per_agility");
     assert_eq!(rates.len(), 9 * 60);
