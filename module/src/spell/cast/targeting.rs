@@ -3096,6 +3096,8 @@ fn apply_delegating_effect(
         E_SCRIPTED if lyracore_shared::trainer::teaches_pet(e.kind, e.target) => {
             if e.trigger_spell != 0 {
                 crate::creatures::pet_training::teach(ctx, target_guid, e.trigger_spell);
+            } else {
+                crate::creatures::pet_training::change_pet_aura(ctx, caster_guid, e.spell_id, true);
             }
             EffectHit::none()
         }

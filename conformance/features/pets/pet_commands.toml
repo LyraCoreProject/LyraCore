@@ -47,12 +47,6 @@ path = "module/src/creatures/pet_stats.rs"
 symbol = "refold_pools"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/StatSystem.cpp Creature::UpdateMaxHealth and Creature::UpdateMaxPower"
 
-[[known_gaps]]
-description = "An owner pet Aura whose owner spell is a dummy effect rather than a dummy Aura reaches no pet: the owner holds no Aura of it. vmangos Spell::EffectDummy gives the pet that is out its Aura when the owner casts it. 1 of the 23 spell_pet_auras rows is such a spell, Soul Link (19028, Aura 25228); the other 22 are dummy Auras and reach the pet."
-path = "module/src/creatures/pet_training.rs"
-symbol = "owner_aura_changed"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectDummy; World Source census at vmangos db 464179081673cfd240f7ffe7f0daf96bca0b5a70: spell_pet_auras against spell_template effect1..3 and effectApplyAuraName1..3 at the latest build up to 5875."
-
 [[tests]]
 path = "module/tests/pet_spells.rs"
 function = "an_autocast_bar_edit_preserves_the_ten_second_ally_refresh"

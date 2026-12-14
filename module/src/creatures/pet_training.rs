@@ -502,25 +502,30 @@ fn reaches(row: &PetOwnerAura, pet: &WorldEntity) -> bool {
 
 /// vmangos `Unit::AddPetAura` and `Unit::RemovePetAura` for the pet that is out.
 pub(crate) fn owner_aura_changed(ctx: &ReducerContext, aura: &crate::Aura, gained: bool) {
+    change_pet_aura(ctx, aura.target_guid, aura.spell_id, gained);
+}
+
+/// EffectDummy also grants a pet Aura without leaving an Aura on the owner (Soul Link).
+pub(crate) fn change_pet_aura(ctx: &ReducerContext, owner: u64, spell_id: u32, gained: bool) {
     // A Character's GUID has no high part.
-    if lyracore_shared::guid::high(aura.target_guid) != 0 {
+    if lyracore_shared::guid::high(owner) != 0 {
         return;
     }
     let rows: Vec<PetOwnerAura> = ctx
         .db
         .game_pet_owner_aura()
         .by_spell()
-        .filter(&aura.spell_id)
+        .filter(&spell_id)
         .collect();
     if rows.is_empty() {
         return;
     }
     // vmangos `Unit::RemovePetAura` reaches a dead pet too.
-    let Some(pet) = super::pet_of(ctx, aura.target_guid).filter(|pet| !gained || !pet.dead) else {
+    let Some(pet) = super::pet_of(ctx, owner).filter(|pet| !gained || !pet.dead) else {
         return;
     };
     // A spell with several Aura effects stays held until its last one goes.
-    if !gained && crate::spell::has_aura(ctx, aura.target_guid, aura.spell_id) {
+    if !gained && crate::spell::has_aura(ctx, owner, spell_id) {
         return;
     }
     let owed: Vec<u32> = rows
