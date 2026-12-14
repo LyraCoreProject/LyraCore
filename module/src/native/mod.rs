@@ -709,6 +709,9 @@ pub fn native_world_open(ctx: &ReducerContext, server_seed: u32) -> Result<(), S
     if connections.connection_id().find(connection_id).is_some() {
         return Err("native connection is already open".into());
     }
+    if connections.count() == 0 {
+        crate::weather::clear_forecasts(ctx);
+    }
     connections.insert(NativeWorldConnection {
         connection_id,
         server_seed,

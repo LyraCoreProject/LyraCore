@@ -5,7 +5,7 @@ use lyracore_protocol::{
 use spacetimedb::{ConnectionId, ReducerContext, Table};
 
 use super::game_native_player;
-use crate::{game_zone_weather, BreathRelayEvent, WorldEntity, ZoneWeather};
+use crate::{game_world_entity, BreathRelayEvent, WorldEntity, ZoneWeather};
 
 fn weather_packet(
     weather: codec::ZoneWeatherView,
@@ -36,17 +36,14 @@ pub(super) fn enter_zone(ctx: &ReducerContext, connection: ConnectionId, entity:
     crate::game_events::war_effort::append(ctx, &mut zone_states);
     let (opcode, body) = codec::build_initial_world_states(map, zone, &invasion, &zone_states);
     super::send_raw(ctx, connection, opcode, body, false);
-    let weather = ctx
-        .db
-        .game_zone_weather()
-        .zone_id()
-        .find(zone)
-        .map(|row| codec::ZoneWeatherView {
-            weather_type: row.weather_type,
-            intensity: row.intensity,
-        })
-        .unwrap_or_default();
-    let packet = weather_packet(weather, WeatherChangeType::Smooth);
+    let state = crate::weather::on_arrival(ctx, entity);
+    let packet = weather_packet(
+        codec::ZoneWeatherView {
+            weather_type: state.weather_type,
+            intensity: state.intensity,
+        },
+        WeatherChangeType::Smooth,
+    );
     super::send_raw(ctx, connection, packet.opcode, packet.body, false);
 }
 
@@ -75,7 +72,7 @@ pub(super) fn zone_changed(ctx: &ReducerContext, entity: &WorldEntity) {
     }
 }
 
-pub(crate) fn weather_changed(ctx: &ReducerContext, row: &ZoneWeather) {
+pub(crate) fn weather_changed(ctx: &ReducerContext, row: &ZoneWeather, scope: Option<u128>) {
     let packet = weather_packet(
         codec::ZoneWeatherView {
             weather_type: row.weather_type,
@@ -84,6 +81,17 @@ pub(crate) fn weather_changed(ctx: &ReducerContext, row: &ZoneWeather) {
         WeatherChangeType::Smooth,
     );
     for owner in ctx.db.game_native_player().by_zone().filter(row.zone_id) {
+        if let Some(key) = scope {
+            if !ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(owner.character_guid)
+                .is_some_and(|entity| crate::weather::scope(&entity) == key)
+            {
+                continue;
+            }
+        }
         super::send_raw(
             ctx,
             owner.connection_id,
