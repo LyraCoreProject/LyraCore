@@ -1303,11 +1303,10 @@ path = "module/src/creatures/spell_list.rs"
 symbol = "melee_enabled"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureAI::DoSpellsListCasts calls SetCombatMovement(true) and SetMeleeAttack(true) on the members Map::ScriptCommand_SetCombatMovement and ScriptCommand_SetMeleeAttack write, and the CreatureAI constructor clears m_bCombatMovement for CREATURE_STATIC_FLAG_SESSILE; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70: 614 templates have a main ranged slot, none of them a creature_ai_scripts or creature_spells_scripts row with command 42 or 43; commands 42 and 43 are also in generic_scripts 1, 4625, 9232, 14508, 14509 and 1450903, which only creature_ai_scripts rows start (command 39), and of the creatures that start them only the five named have a main ranged slot; template 6237 has static_flags1 bit 0x100 and list 62370."
 
-[[known_gaps]]
-description = "When the main ranged spell's hold stops or resumes a creature's swings, the Module sends no SMSG_ATTACKSTOP and no SMSG_ATTACKSTART. The Reference Server sends one each time the hold changes while the creature has a victim."
+[[tests]]
 path = "module/src/creatures/spell_list.rs"
-symbol = "melee_enabled"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureAI::SetMeleeAttack calls SendMeleeAttackStart or SendMeleeAttackStop; module/src/creatures/spell_list.rs melee_enabled only gates the swing."
+function = "a_hold_change_stops_or_resumes_swings_a_script_left_on"
+rung = "unit"
 
 [[known_gaps]]
 description = "The Module still omits some creatures.static-behavior flags. static_flags1: CORPSE_RAID 354, CREATOR_LOOT 7, NO_SPELL_DEFENSE 125 (the Reference Server's creature never resists a spell), COMBAT_PING 1, AQUATIC 37 and AMPHIBIOUS 6925 (where it may path), IGNORE_COMBAT 16 (read in part), ONLY_ATTACK_PVP_ENABLING 9, CALLS_GUARDS 2485, FLOATING 51, LARGE_AOI 356. static_flags2: FORCE_RAID_COMBAT 94, NO_OWNER_THREAT 7. Read: NO_WOUNDED_SLOWDOWN 283, NO_XP 4940, CAN_WIELD_LOOT 38, UNKILLABLE 227, SESSILE 247, NO_AUTOMATIC_REGEN 179, DESPAWN_INSTANTLY 132, NO_MELEE 217, NO_CRUSHING_BLOWS 112 and LOCK_TAPPERS_TO_RAID_ON_DEATH 119."
