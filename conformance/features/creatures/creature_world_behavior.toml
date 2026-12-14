@@ -2461,12 +2461,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/arena_challenge_ai.cpp:544 `npc_malgen_longspear` (GetAI_npc_malgen_longspear). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 16075 Kwee Q. Peddlefeet: missing casts; vmangos C++ AI `npc_kwee_peddlefeet`. Bucket 2: C++ script_name. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2388 `npc_kwee_peddlefeet` (GetAI_npc_kwee_peddlefeet, GossipHello_npc_kwee_peddlefeet, QuestRewarded_npc_kwee_peddlefeet). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 16232 Caravan Mule: missing casts; vmangos C++ AI `npc_caravan_mule`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
