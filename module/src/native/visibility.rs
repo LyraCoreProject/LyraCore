@@ -946,6 +946,7 @@ mod tests {
     fn departing_players_destroy_equipment_and_bags_but_no_backpack_items_for_peers() {
         let mut grant = AoiGrant {
             id: 1,
+            chest_active: None,
             viewer_guid: 1,
             layer: WORLD_ENTITY,
             entity_guid: 2,
