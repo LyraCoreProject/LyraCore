@@ -682,6 +682,7 @@ struct QuestEtl {
     texts: Vec<Row>,
     objectives: Vec<Row>,
     source_requirements: Vec<Row>,
+    presentation: Vec<Row>,
     cast_objectives: Vec<Row>,
     reward_items: Vec<Row>,
     reward_choices: Vec<Row>,
@@ -749,6 +750,7 @@ fn build_quests(
     let mut quest_text_rows: Vec<Row> = Vec::new();
     let mut objective_rows: Vec<Row> = Vec::new();
     let mut source_requirements = Vec::new();
+    let mut presentation = Vec::new();
     let mut reputation_objectives = Vec::new();
     let mut cast_objective_rows: Vec<Row> = Vec::new();
     let mut reward_item_rows: Vec<Row> = Vec::new();
@@ -915,6 +917,42 @@ fn build_quests(
                 .with("reward_spell", reward_spell)
                 .with("reward_spell_cast", reward_spell_cast)
                 .with("condition_id", row.number::<u32>(qt::REQUIRED_CONDITION)?),
+        );
+        presentation.push(
+            Row::new()
+                .with("quest_entry", entry)
+                .with("point_map_id", row.number::<u32>("PointMapId")?)
+                .with("point_x", row.number::<f32>("PointX")?)
+                .with("point_y", row.number::<f32>("PointY")?)
+                .with("point_opt", row.number::<u32>("PointOpt")?)
+                .with(
+                    "end_text",
+                    row.optional_text("EndText")?.unwrap_or_default(),
+                )
+                .with(
+                    "objective_text_1",
+                    row.optional_text("ObjectiveText1")?.unwrap_or_default(),
+                )
+                .with(
+                    "objective_text_2",
+                    row.optional_text("ObjectiveText2")?.unwrap_or_default(),
+                )
+                .with(
+                    "objective_text_3",
+                    row.optional_text("ObjectiveText3")?.unwrap_or_default(),
+                )
+                .with(
+                    "objective_text_4",
+                    row.optional_text("ObjectiveText4")?.unwrap_or_default(),
+                )
+                .with("emote_1", row.number::<u32>("DetailsEmote1")?)
+                .with("emote_delay_1", row.number::<u32>("DetailsEmoteDelay1")?)
+                .with("emote_2", row.number::<u32>("DetailsEmote2")?)
+                .with("emote_delay_2", row.number::<u32>("DetailsEmoteDelay2")?)
+                .with("emote_3", row.number::<u32>("DetailsEmote3")?)
+                .with("emote_delay_3", row.number::<u32>("DetailsEmoteDelay3")?)
+                .with("emote_4", row.number::<u32>("DetailsEmote4")?)
+                .with("emote_delay_4", row.number::<u32>("DetailsEmoteDelay4")?),
         );
         quest_text_rows.push(
             Row::new()
@@ -1115,6 +1153,7 @@ fn build_quests(
         texts: quest_text_rows,
         objectives: objective_rows,
         source_requirements,
+        presentation,
         cast_objectives: cast_objective_rows,
         reward_items: reward_item_rows,
         reward_choices: reward_choice_rows,
@@ -2714,6 +2753,7 @@ fn quest_loads(quests: QuestEtl, mail_loot: Vec<Row>) -> Vec<TableLoad> {
     vec![
         load("game_quest_template", quests.templates),
         load("game_quest_text", quests.texts),
+        load("game_quest_presentation", quests.presentation),
         load("game_quest_flags", quests.flags),
         load("game_quest_emote", quests.emotes),
         load("game_quest_greeting", quests.greetings),

@@ -1233,6 +1233,7 @@ mod tests {
         ("quests", "game_quest_no_spillover"),
         ("quests", "game_quest_objective"),
         ("quests", "game_quest_prerequisite"),
+        ("quests", "game_quest_presentation"),
         ("quests", "game_quest_reward_choice"),
         ("quests", "game_quest_reward_item"),
         ("quests", "game_quest_reward_mail"),
