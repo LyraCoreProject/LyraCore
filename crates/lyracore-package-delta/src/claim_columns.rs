@@ -406,6 +406,7 @@ const GAME_NPC_TEXT_SLOT: &[Column] = &[
     Column { name: "emote_id_2", ty: FieldType::U32, has_default: true },
     Column { name: "emote_delay_3", ty: FieldType::U32, has_default: true },
     Column { name: "emote_id_3", ty: FieldType::U32, has_default: true },
+    Column { name: "broadcast_id", ty: FieldType::U32, has_default: true },
 ];
 
 const GAME_CLASS_LEVEL_STATS: &[Column] = &[

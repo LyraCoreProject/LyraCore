@@ -161,11 +161,9 @@ pub fn debug_stage_auction_expiry_fixture(ctx: &ReducerContext) -> Result<(), St
     ] {
         use crate::game_character;
         let characters = ctx.db.game_character();
-        if characters.guid().find(recipient_guid).is_none() {
-            let mut recipient = characters
-                .guid()
-                .find(1)
-                .ok_or("missing seeded Character")?;
+        if crate::helpers::character_by_guid(ctx, recipient_guid).is_none() {
+            let mut recipient =
+                crate::helpers::character_by_guid(ctx, 1).ok_or("missing seeded Character")?;
             recipient.guid = recipient_guid;
             recipient.name = format!("AuctionFixture{recipient_guid}");
             characters.insert(recipient);

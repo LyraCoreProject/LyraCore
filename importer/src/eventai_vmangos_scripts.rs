@@ -2140,7 +2140,7 @@ mod tests {
         idle.params = [0, 0, 12000, 12000];
         let (_, compiled) = source.compile_event(&idle, &entries, &scripts).unwrap();
         assert_eq!(compiled.guards, [309]);
-        assert_eq!(compiled.instructions, ["force-despawn:0"]);
+        assert_eq!(compiled.instructions, ["pair:4:provided/force-despawn:0"]);
         let root = ScriptTable::QuestEnd.relay_id(9323).unwrap();
         assert_eq!(scripts.closure([root]).unwrap().len(), 7);
         let script = scripts.definitions[&root].encode(root);

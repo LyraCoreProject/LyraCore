@@ -399,7 +399,8 @@
         {"column":"emote_delay_2","defaultValue":0,"type":"u32"},
         {"column":"emote_id_2","defaultValue":0,"type":"u32"},
         {"column":"emote_delay_3","defaultValue":0,"type":"u32"},
-        {"column":"emote_id_3","defaultValue":0,"type":"u32"}
+        {"column":"emote_id_3","defaultValue":0,"type":"u32"},
+        {"column":"broadcast_id","defaultValue":0,"type":"u32"}
       ]
     },
     "game_class_level_stats": {

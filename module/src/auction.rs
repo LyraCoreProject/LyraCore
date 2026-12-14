@@ -1547,7 +1547,7 @@ pub fn expire_auction(ctx: &ReducerContext, schedule: AuctionExpiry) -> Result<(
 
 // A listing outlives either participant. Settle the other side independently.
 fn recipient_exists(ctx: &ReducerContext, guid: u64) -> bool {
-    use crate::{game_character, native::directory::game_character_directory};
+    use crate::native::directory::game_character_directory;
     if crate::peer::world_shard(ctx).is_some() {
         ctx.db
             .game_character_directory()
@@ -1555,7 +1555,7 @@ fn recipient_exists(ctx: &ReducerContext, guid: u64) -> bool {
             .find(guid)
             .is_some()
     } else {
-        ctx.db.game_character().guid().find(guid).is_some()
+        crate::helpers::character_by_guid(ctx, guid).is_some()
     }
 }
 
