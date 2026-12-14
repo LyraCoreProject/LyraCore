@@ -66,6 +66,17 @@ pub(super) fn apply(ctx: &ReducerContext, locale: u8, field: u32, entry: u32, ba
     }
 }
 
+pub(crate) fn system(ctx: &ReducerContext, guid: u64, id: u32) -> String {
+    use lyracore_shared::constants::localized_text::{SYSTEM, SYSTEM_DEFAULT};
+    let mut text = String::new();
+    apply(ctx, viewer(ctx, guid), SYSTEM, id, &mut text);
+    if text.is_empty() {
+        // The World Source's content_default is stored in the first column of its own row.
+        apply(ctx, 1, SYSTEM_DEFAULT, id, &mut text);
+    }
+    text
+}
+
 pub(super) fn lookup(ctx: &ReducerContext, locale: u8, id: u64) -> Option<String> {
     if locale == 0 || id == 0 {
         return None;

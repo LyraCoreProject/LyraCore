@@ -25,6 +25,24 @@ pub struct TemporaryEnchantment {
     pub expires_at: Timestamp,
     // Zero means no charge limit.
     pub charges: u32,
+    // vmangos d9173eca Item::SetEnchantment stores the duration word. Player::UpdateEnchantTime
+    // counts down a separate timer until removal, leaving the item field unchanged.
+    #[default(0u32)]
+    pub duration_ms: u32,
+}
+
+fn milliseconds(micros: i64) -> u32 {
+    (micros / 1000).clamp(0, i64::from(u32::MAX)) as u32
+}
+
+impl TemporaryEnchantment {
+    pub(crate) fn remaining_ms(&self, now: Timestamp) -> u32 {
+        milliseconds(
+            self.expires_at
+                .to_micros_since_unix_epoch()
+                .saturating_sub(now.to_micros_since_unix_epoch()),
+        )
+    }
 }
 
 crate::outside_table_catalog!(game_spell_enchant_charges, game_temporary_enchantment);
@@ -80,6 +98,7 @@ pub(crate) fn resume(ctx: &ReducerContext, item: &ItemInstance, paused: &PausedE
             enchant_id: paused.enchant_id,
             expires_at,
             charges: paused.charges,
+            duration_ms: milliseconds(paused.remaining_micros),
         });
     super::equipped::forget(item.owner_guid);
     super::properties::temporary_defense_changed(ctx, item, 0, paused.enchant_id);
@@ -89,6 +108,24 @@ pub(crate) fn resume(ctx: &ReducerContext, item: &ItemInstance, paused: &PausedE
 // Follows vmangos Spell::EffectEnchantItemTmp: the new enchantment replaces the old one.
 pub(crate) fn enchant_item_temporarily(
     ctx: &ReducerContext,
+    item: &ItemInstance,
+    spell_id: u32,
+    enchant_id: u32,
+    duration_ms: u32,
+) {
+    enchant_from(
+        ctx,
+        item.owner_guid,
+        item,
+        spell_id,
+        enchant_id,
+        duration_ms,
+    );
+}
+
+pub(crate) fn enchant_from(
+    ctx: &ReducerContext,
+    caster: u64,
     item: &ItemInstance,
     spell_id: u32,
     enchant_id: u32,
@@ -113,6 +150,7 @@ pub(crate) fn enchant_item_temporarily(
     }
     crate::native::inventory::enchantment_log(
         ctx,
+        caster,
         item,
         previous.as_ref().map_or(0, |old| old.enchant_id),
         enchant_id,
@@ -124,6 +162,7 @@ pub(crate) fn enchant_item_temporarily(
         item_guid: item.guid,
         enchant_id,
         expires_at,
+        duration_ms,
         charges,
     });
     super::equipped::forget(item.owner_guid);
@@ -225,6 +264,7 @@ pub(crate) fn resume_after_offline(ctx: &ReducerContext, owner: u64, last_logout
             .to_micros_since_unix_epoch()
             .saturating_sub(logout)
             .max(0);
+        row.duration_ms = milliseconds(remaining);
         row.expires_at = now
             .checked_add(TimeDuration::from_micros(remaining))
             .unwrap_or(now);

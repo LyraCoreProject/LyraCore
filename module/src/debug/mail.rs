@@ -483,3 +483,10 @@ pub fn debug_verify_mail_fixture_held(
         Err(format!("{recipient_guid} holding {subject} is not {held}"))
     }
 }
+
+#[reducer]
+pub fn debug_run_mail_sweep(ctx: &ReducerContext) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::mail_timer::return_old_mail(ctx, 0, 5);
+    Ok(())
+}

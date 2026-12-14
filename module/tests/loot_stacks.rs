@@ -162,7 +162,7 @@ fn an_operator_edited_one_to_three_row_drops_stacks_of_one_two_and_three() {
     );
     let edits = json!([{"setCreatureLoot": {"creature_entry": OPERATOR_BEAST_ENTRY, "rows": [
         {"item_entry": FIXTURE_JERKY, "chance_bp": 10_000, "min_count": 1, "count": 3,
-         "group_id": 0, "quest_only": false}
+         "group_id": 0, "quest_only": false, "condition_id": 0}
     ]}}]);
     shard.assert_call("operator_apply_creature_edits", &[&edits.to_string()]);
     let beasts = creatures_beside(&shard, "1", OPERATOR_BEAST_ENTRY, &[3.0, 4.0, 5.0]);

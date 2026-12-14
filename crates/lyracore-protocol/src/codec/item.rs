@@ -127,7 +127,7 @@ pub struct ItemInstanceView {
     pub spell_charges: [i32; 5],
 }
 
-/// A zero `enchantment` is an empty slot. `duration_ms` is the time left as the item is sent.
+/// A zero `enchantment` is an empty slot. `duration_ms` is the duration word stored on the item.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TemporaryEnchantmentView {
     pub enchantment: u32,
@@ -154,14 +154,14 @@ const RANDOM_PROPERTY_ENCHANT_ID_FIELDS: [u16; 3] = [
 /// The later spell charges words and the temporary and random property enchantments, which follow
 /// the CREATE in VALUES.
 pub fn build_item_followup_values(inst: &ItemInstanceView) -> Option<(u16, Vec<u8>)> {
-    let later_charges = &inst.spell_charges[1..];
-    if later_charges == [0; 4]
-        && inst.random_property_enchant_ids == [0; 3]
-        && inst.temporary_enchantment.enchantment == 0
-    {
-        return None;
-    }
     let mut mask = UpdateMaskValues::new();
+    set_item_followup_fields(&mut mask, inst);
+    (!mask.is_empty()).then(|| build_values_update_raw(inst.guid, &mask))
+}
+
+/// Fresh projections combine the same fields with container links and charter data.
+pub fn set_item_followup_fields(mask: &mut UpdateMaskValues, inst: &ItemInstanceView) {
+    let later_charges = &inst.spell_charges[1..];
     for (field, charge) in (idx::ITEM_SPELL_CHARGES + 1..)
         .zip(later_charges)
         .filter(|&(_, &charge)| charge != 0)
@@ -169,7 +169,7 @@ pub fn build_item_followup_values(inst: &ItemInstanceView) -> Option<(u16, Vec<u
         mask.set_u32(field, *charge as u32);
     }
     if inst.temporary_enchantment.enchantment != 0 {
-        set_temporary_enchantment(&mut mask, inst.temporary_enchantment);
+        set_temporary_enchantment(mask, inst.temporary_enchantment);
     }
     for (field, enchant_id) in RANDOM_PROPERTY_ENCHANT_ID_FIELDS
         .into_iter()
@@ -178,7 +178,6 @@ pub fn build_item_followup_values(inst: &ItemInstanceView) -> Option<(u16, Vec<u
     {
         mask.set_u32(field, enchant_id);
     }
-    Some(build_values_update_raw(inst.guid, &mask))
 }
 
 /// Marks only the `Some` words, as vmangos `Item::SetSpellCharges` marks one; none is `None`.

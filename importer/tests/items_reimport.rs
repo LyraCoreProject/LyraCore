@@ -143,7 +143,7 @@ fn populated(name: &str) -> (Standalone, PathBuf, String, String) {
     );
     edits(
         &shard,
-        json!([{"setVendorOffers": {"creature_entry": 620, "offers": [{"item_entry": OPERATOR_ITEM, "max_count": 0}]}}]),
+        json!([{"setConditionalVendorOffers": {"creature_entry": 620, "offers": [{"item_entry": OPERATOR_ITEM, "max_count": 0, "condition_id": 0}]}}]),
     );
     shard.assert_sql(&format!("INSERT INTO game_creature_loot (id,creature_entry,item_entry,chance_bp,count,group_id,quest_only,min_count) VALUES (20,620,{OPERATOR_ITEM},10000,1,0,false,0)"));
     (shard, path, first, second)

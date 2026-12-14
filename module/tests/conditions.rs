@@ -392,20 +392,20 @@ fn party_jerky(name: &str, carries: [bool; 2]) -> (u64, Vec<(u64, u32)>) {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_conditional_drop_is_reserved_for_the_one_party_member_it_holds_for() {
+fn a_conditional_drop_keeps_its_condition_when_one_member_qualifies() {
     let (_, rows) = party_jerky("condition-loot-first", [true, false]);
-    assert_eq!(rows, [(CHARACTER, 0)]);
-    let (second, rows) = party_jerky("condition-loot-second", [false, true]);
-    assert_eq!(rows, [(second, 0)]);
+    assert_eq!(rows, [(0, CARRIES_BLADE)]);
+    let (_, rows) = party_jerky("condition-loot-second", [false, true]);
+    assert_eq!(rows, [(0, CARRIES_BLADE)]);
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_conditional_drop_is_shared_when_it_holds_for_every_party_member_and_absent_when_for_none() {
+fn a_conditional_drop_keeps_its_condition_when_all_or_no_members_qualify() {
     let (_, rows) = party_jerky("condition-loot-all", [true, true]);
-    assert_eq!(rows, [(0, 0)]);
+    assert_eq!(rows, [(0, CARRIES_BLADE)]);
     let (_, rows) = party_jerky("condition-loot-none", [false, false]);
-    assert!(rows.is_empty(), "{rows:?}");
+    assert_eq!(rows, [(0, CARRIES_BLADE)]);
 }
 
 fn jerky_on(shard: &Standalone, corpse: u64) -> Vec<(u64, u32)> {
@@ -430,7 +430,7 @@ fn jerky_on(shard: &Standalone, corpse: u64) -> Vec<(u64, u32)> {
 /// looter, which vmangos checks for each looter and never at the roll.
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn an_ungrouped_drop_under_a_looter_aura_drops_only_while_the_looter_has_the_aura() {
+fn a_looter_can_gain_the_required_aura_after_the_kill() {
     // `debug_fill_aura_slots` gives buff slot 0 spell 9_000_000.
     const SLOT_ZERO_BUFF: u32 = 9_000_000;
     const HAS_BUFF: u32 = 931_050;
@@ -460,15 +460,25 @@ fn an_ungrouped_drop_under_a_looter_aura_drops_only_while_the_looter_has_the_aur
             "debug_kill_creature",
             &[&CHARACTER.to_string(), &wolf.to_string()],
         );
-        jerky_on(&shard, wolf)
+        wolf
     };
 
-    assert!(kill().is_empty(), "the looter has no Aura");
+    let wolf = kill();
+    assert_eq!(jerky_on(&shard, wolf), [(0, HAS_BUFF)]);
+    let take = || {
+        outcome(
+            &shard,
+            "debug_take_loot",
+            &[&CHARACTER.to_string(), &wolf.to_string(), "0"],
+        )
+    };
+    take().expect_err("the looter has no Aura");
     shard.assert_call(
         "debug_fill_aura_slots",
         &[&CHARACTER.to_string(), &CHARACTER.to_string(), "false", "1"],
     );
-    assert_eq!(kill(), [(0, 0)]);
+    take().expect("the Aura now allows the original drop");
+    assert!(jerky_on(&shard, wolf).is_empty());
 }
 
 /// A chest has no owner, as vmangos `TEAM_CROSSFACTION`: a Horde opener's fill still rolls the

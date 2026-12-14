@@ -688,7 +688,7 @@ fn a_row_under_a_loot_roll_shows_as_roll_ongoing_and_leaves_open_windows_when_wo
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_character_who_left_the_kill_group_cannot_loot_the_corpse_but_skins_it_once_emptied() {
+fn a_departed_member_can_skin_only_after_the_timer_expires() {
     let mut stage = stage("group-loot-leaver-skins");
     let (second, mut second_connection) = stage.second_looter();
     let group = group_with(&stage, &[second]);
@@ -725,11 +725,24 @@ fn a_character_who_left_the_kill_group_cannot_loot_the_corpse_but_skins_it_once_
     ));
     teach_skinning(&stage.shard, second);
     super::skinning::give_wolf_skinning_loot(&stage.shard, 10_000);
-    request(
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_creature_corpse_timer SET public_skinning_micros = 9000000000000000000 WHERE creature_guid = {}",
+        stage.corpse
+    ));
+    let mut refused = request(
         &mut second_connection,
         CMSG_LOOT,
         stage.corpse.to_le_bytes().into(),
     );
+    refused.retain(|(opcode, _)| *opcode != SMSG_MONSTER_MOVE);
+    assert_loot_error(&refused, stage.corpse, LOOT_ERROR_DIDNT_KILL);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_creature_corpse_timer SET public_skinning_micros = 0 WHERE creature_guid = {}",
+        stage.corpse
+    ));
+    assert_eq!(open_corpse_on(&mut second_connection, stage.corpse), [0]);
+    assert_eq!(carried_by(&stage.shard, second, 2318), 0);
+    take(&mut second_connection);
 
     let skinned = stage.shard.query_rows(&format!(
         "SELECT skinned FROM game_world_entity WHERE guid = {}",
@@ -1068,4 +1081,58 @@ fn a_missing_master_item_template_tells_both_players_and_keeps_the_row() {
     error.extend([0, 14]);
     assert!(delivered.contains(&(stage.connection.connection_id(), SMSG_LOOT_RESPONSE, error)));
     assert_eq!(stage.loot_rows(), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn corpse_money_pays_each_nearby_member_once_and_discards_the_remainder() {
+    use super::buy_in_slot::money;
+    const CMSG_LOOT_MONEY: u32 = 0x15e;
+    const SMSG_LOOT_MONEY_NOTIFY: u16 = 0x163;
+    const SMSG_LOOT_CLEAR_MONEY: u16 = 0x165;
+    let mut stage = stage("corpse-group-money");
+    let (second, other) = stage.second_looter();
+    let distant = third_looter(&stage);
+    let absent = 900_812u64;
+    group_with(&stage, &[second, distant, absent]);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = 12000.0 WHERE guid = {distant}"
+    ));
+    let corpse = stage.corpse;
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET money = 17 WHERE guid = {corpse}"
+    ));
+    let balances = || {
+        [stage.character, second, distant, corpse]
+            .map(|guid| money(&stage.shard, guid).parse::<u32>().unwrap())
+    };
+    let [a, b, c, _] = balances();
+    assert_eq!(open_corpse_on(&mut stage.connection, corpse), [0]);
+    let paid = exchange(&mut stage.connection, CMSG_LOOT_MONEY, vec![]);
+    assert_eq!(balances(), [a + 8, b + 8, c, 0]);
+    for member in [stage.connection.connection_id(), other.connection_id()] {
+        let shares: Vec<_> = paid
+            .iter()
+            .filter(|(to, op, _)| *to == member && *op == SMSG_LOOT_MONEY_NOTIFY)
+            .map(|(_, _, body)| body.as_slice())
+            .collect();
+        assert_eq!(shares, [8u32.to_le_bytes().as_slice()]);
+    }
+    let own = stage.connection.connection_id();
+    let notifications: Vec<_> = paid
+        .iter()
+        .filter(|(to, op, _)| {
+            *to == own && matches!(*op, SMSG_LOOT_CLEAR_MONEY | SMSG_LOOT_MONEY_NOTIFY)
+        })
+        .map(|(_, op, body)| (*op, body.as_slice()))
+        .collect();
+    assert_eq!(
+        notifications,
+        [
+            (SMSG_LOOT_CLEAR_MONEY, &[][..]),
+            (SMSG_LOOT_MONEY_NOTIFY, 8u32.to_le_bytes().as_slice())
+        ]
+    );
+    exchange(&mut stage.connection, CMSG_LOOT_MONEY, vec![]);
+    assert_eq!(balances(), [a + 8, b + 8, c, 0]);
 }

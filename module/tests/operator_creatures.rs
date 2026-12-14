@@ -93,7 +93,7 @@ fn row(shard: &Standalone, table: &str, guid: u64) -> Option<support::Row> {
 }
 
 fn loot() -> Value {
-    json!({"item_entry": 25, "chance_bp": 7500, "min_count": 1, "count": 2, "group_id": 1, "quest_only": false})
+    json!({"item_entry": 25, "chance_bp": 7500, "min_count": 1, "count": 2, "group_id": 1, "quest_only": false, "condition_id": 0})
 }
 
 #[test]

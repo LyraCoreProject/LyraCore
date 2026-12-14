@@ -19,6 +19,8 @@ pub struct CreatureCorpseTimer {
     pub base_secs: u32,
     pub respawn_at: Timestamp,
     pub decay_at: Timestamp,
+    #[default(0i64)]
+    pub public_skinning_micros: i64,
 }
 crate::outside_table_catalog!(game_creature_corpse_timer);
 
@@ -56,7 +58,12 @@ impl CreatureCorpseTimer {
             base_secs,
             respawn_at: after_ms(now, i64::from(base_secs) * 1_000),
             decay_at: after_ms(now, decay_ms),
+            public_skinning_micros: after_ms(now, 5000).to_micros_since_unix_epoch(),
         }
+    }
+
+    pub(crate) fn restart_skinning_timer(&mut self, now: Timestamp) {
+        self.public_skinning_micros = after_ms(now, 5000).to_micros_since_unix_epoch();
     }
 
     // Creature::AllLootRemovedFromCorpse with Rate.Corpse.Decay.Looted = 0.
@@ -776,6 +783,15 @@ mod tests {
 
     fn normal(base_secs: u32) -> CreatureCorpseTimer {
         CreatureCorpseTimer::new(1, at(0), 300, base_secs, false)
+    }
+
+    #[test]
+    fn skinning_opens_five_seconds_after_death_and_restarts_on_last_loot() {
+        let mut corpse = normal(60);
+        assert_eq!(corpse.public_skinning_micros, 5_000_000);
+        corpse.restart_skinning_timer(at(8000));
+        assert_eq!(corpse.public_skinning_micros, 13_000_000);
+        assert_eq!(corpse.decay_at, at(300_000));
     }
 
     #[test]

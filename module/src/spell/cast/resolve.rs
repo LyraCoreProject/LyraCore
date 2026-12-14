@@ -733,6 +733,35 @@ fn has_first_reagent(ctx: &ReducerContext, spell_id: u32) -> bool {
         .any(|reagent| reagent.id & 7 == 0)
 }
 
+pub(crate) enum TradeEnchant {
+    Picked,
+    Permanent(u32),
+    Temporary { enchant: u32, duration_ms: u32 },
+}
+
+fn check_trade_enchant(
+    temporary: bool,
+    item_level: u8,
+    base_level: u32,
+    attributes_ex_2: u32,
+    binds: bool,
+) -> Result<(), CastGateRefusal> {
+    const ENCHANT_OWN_ITEM_ONLY: u32 = 0x2000;
+    if !temporary && u32::from(item_level) < base_level {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::TargetLevelTooLow,
+            "item level below enchantment requirement",
+        ));
+    }
+    if attributes_ex_2 & ENCHANT_OWN_ITEM_ONLY != 0 || binds {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::NotTradeable,
+            "enchantment requires the caster's own item",
+        ));
+    }
+    Ok(())
+}
+
 fn trade_pick_lock(effect: &SpellEffect) -> bool {
     effect.kind == lyracore_shared::spell::taxonomy::E_OPEN_LOCK && effect.p0 == 1
 }
@@ -744,15 +773,17 @@ pub(crate) fn trade_spell(
     caster: &WorldEntity,
     spell_id: u32,
     item: &crate::ItemInstance,
+    cast_item: Option<u64>,
     commit: bool,
-) -> Result<Option<u32>, CastGateRefusal> {
+) -> Result<TradeEnchant, CastGateRefusal> {
+    use crate::game_item_enchantment;
     use lyracore_shared::spell::taxonomy::E_ENCHANT_ITEM;
     let invalid = || CastGateRefusal::other(CastRefusalReason::BadTargets, "invalid trade spell");
     if caster.dead
         || !caster.is_player()
         || item.owner_guid == caster.guid
         || !crate::items::is_carried_slot(item.slot)
-        || !crate::spell::knows_active_spell(ctx, caster.guid, spell_id)
+        || (cast_item.is_none() && !crate::spell::knows_active_spell(ctx, caster.guid, spell_id))
     {
         return Err(invalid());
     }
@@ -762,8 +793,10 @@ pub(crate) fn trade_spell(
     };
     let pick = trade_pick_lock(effect);
     let enchant = effect.p0.max(0) as u32;
+    let temporary = effect.kind == E_ENCHANT_ITEM_TEMPORARY;
+    let hdr = &spell.header;
     if !pick {
-        if effect.kind != E_ENCHANT_ITEM || !crate::items::is_known_enchant(ctx, enchant) {
+        if (!temporary && effect.kind != E_ENCHANT_ITEM) || enchant == 0 {
             return Err(invalid());
         }
         let template = ctx
@@ -772,7 +805,19 @@ pub(crate) fn trade_spell(
             .entry()
             .find(item.entry)
             .ok_or_else(invalid)?;
-        let hdr = &spell.header;
+        let enchantments = ctx.db.game_item_enchantment();
+        let by_enchant = enchantments.by_enchant();
+        let mut effects = by_enchant.filter(enchant).peekable();
+        if effects.peek().is_none() {
+            return Err(invalid());
+        }
+        check_trade_enchant(
+            temporary,
+            template.item_level,
+            hdr.base_level,
+            hdr.attributes_ex_2,
+            effects.any(|row| row.kind == lyracore_shared::item_property::SOULBIND),
+        )?;
         let fits = |mask: u32, value: u8| {
             mask == 0 || mask & 1u32.checked_shl(value.into()).unwrap_or(0) != 0
         };
@@ -786,10 +831,52 @@ pub(crate) fn trade_spell(
         }
     }
     let mut request = CastRequest::new(caster.guid, spell_id, caster.level as u8, caster.guid);
+    if !pick {
+        request.item_target = Some(item.guid);
+    }
+    request.cast_item = cast_item;
+    let source = request.owned_cast_item(ctx);
+    if cast_item.is_some() {
+        let source = source
+            .as_ref()
+            .filter(|item| crate::items::is_carried_slot(item.slot))
+            .ok_or_else(invalid)?;
+        let template = ctx
+            .db
+            .game_item_template()
+            .entry()
+            .find(source.entry)
+            .ok_or_else(invalid)?;
+        if !crate::items::equip::spells(&template).contains(&(spell_id, 0)) {
+            return Err(invalid());
+        }
+        crate::items::check_can_use(ctx, caster, &template).map_err(|_| invalid())?;
+        let category = crate::items::equip::use_category(&template, spell_id);
+        if !crate::items::equip::spell_ready(ctx, caster.guid, spell_id, category) {
+            return Err(CastGateRefusal::other(
+                CastRefusalReason::NotReady,
+                "trade item is on cooldown",
+            ));
+        }
+        request.cooldown_category = Some(category);
+        check_cast_item(ctx, &request)?;
+    }
     let origin = CastOrigin::Triggered;
-    if !commit {
-        // The direct lock gate only accepts the caster's own items. A trade
-        // resolves the partner's slot separately below.
+    if commit {
+        let reagents = CastReagents::of(ctx, caster, &request, origin);
+        take_reagents(ctx, caster, spell_id, &[], &reagents, None)?;
+        if let Some(source) = source {
+            super::cooldown::recovery(ctx, caster, hdr, request.cooldown_category, Some(&source))
+                .start(ctx, caster.guid, spell_id);
+            if !reagents.include_cast_item {
+                crate::items::take_cast_item(
+                    ctx,
+                    source.guid,
+                    crate::items::cast_item_use_of(ctx, source.guid),
+                );
+            }
+        }
+    } else {
         check_cast_gates(
             ctx,
             caster,
@@ -799,17 +886,39 @@ pub(crate) fn trade_spell(
         )?;
     }
     request.item_target = Some(item.guid);
-    if commit {
-        take_triggered_reagents(ctx, caster, &request, origin)?;
-    } else {
+    if !commit {
         // IgnoreItemRequirements needs to see the owner of the actual target.
         CastReagents::of(ctx, caster, &request, origin).check(ctx, caster, spell_id)?;
     }
     if pick {
         crate::items::pick_trade_lock(ctx, caster.guid, effect, item, commit)?;
-        return Ok(None);
+        return Ok(TradeEnchant::Picked);
     }
-    Ok(Some(enchant))
+    if temporary {
+        let draw = if commit {
+            crate::conformance_rolls::draw(
+                ctx,
+                crate::conformance_rolls::RollStream::Caster(caster.guid),
+            )
+        } else {
+            0
+        };
+        let seconds = effect_amount(
+            effect.base_points,
+            effect.die_sides,
+            effect.per_level,
+            caster.level,
+            hdr.spell_level,
+            hdr.max_level,
+            draw,
+        );
+        Ok(TradeEnchant::Temporary {
+            enchant,
+            duration_ms: (seconds.max(0) as u32).saturating_mul(1000),
+        })
+    } else {
+        Ok(TradeEnchant::Permanent(enchant))
+    }
 }
 
 /// Refuses a Triggered Cast whose reagents its caster lacks, and takes them otherwise.
@@ -5051,7 +5160,9 @@ fn check_item_target(
         .item_target
         .and_then(|guid| ctx.db.game_item_instance().guid().find(guid))
         .filter(|item| {
-            item.owner_guid == request.caster_guid && crate::items::is_carried_slot(item.slot)
+            crate::items::is_carried_slot(item.slot)
+                && (item.owner_guid == request.caster_guid
+                    || crate::trade::is_enchant_target(ctx, request.caster_guid, item))
         })
         .ok_or_else(missing)?;
     if heavy_kit {
@@ -5286,6 +5397,29 @@ mod ground_point_tests {
             assert!(check_hunter_reaction(&hunter, rank, 9, 4200).is_err());
         }
         assert!(check_hunter_reaction(&hunter, 2973, 8, 4200).is_ok());
+    }
+
+    #[test]
+    fn partner_enchants_check_binding_ownership_and_permanent_item_level() {
+        let check = |temporary, level, flags, binds| {
+            check_trade_enchant(temporary, level, 15, flags, binds).map_err(|error| error.reason)
+        };
+        assert_eq!(
+            check(false, 14, 0, false),
+            Err(CastRefusalReason::TargetLevelTooLow)
+        );
+        assert_eq!(check(true, 14, 0, false), Ok(()));
+        for temporary in [false, true] {
+            assert_eq!(check(temporary, 15, 0, false), Ok(()));
+            assert_eq!(
+                check(temporary, 15, 0x2000, false),
+                Err(CastRefusalReason::NotTradeable)
+            );
+            assert_eq!(
+                check(temporary, 15, 0, true),
+                Err(CastRefusalReason::NotTradeable)
+            );
+        }
     }
 
     #[test]

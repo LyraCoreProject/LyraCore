@@ -5,7 +5,6 @@ use crate::game_corpse_loot;
 use crate::game_gameobject;
 use crate::game_group;
 use crate::game_item_template;
-use crate::game_player_skill;
 use crate::game_world_entity;
 use crate::group::{loot_method, Group};
 use lyracore_shared::loot_roll::{event_kind as roll_event_kind, vote_kind};
@@ -134,10 +133,7 @@ pub(crate) fn pick_roll_winner(rolls: &[u8]) -> Option<usize> {
 // neither life nor reputation. The ammo check has the same requirements apart from
 // life and proficiency, so ignore death on this local snapshot only.
 fn can_roll_need_before_greed(ctx: &ReducerContext, guid: u64, item: &crate::ItemTemplate) -> bool {
-    use lyracore_shared::constants::armor_proficiency::{
-        MAIL_PASSIVE_SPELL_ID, PLATE_PASSIVE_SPELL_ID,
-    };
-    use lyracore_shared::item::{item_class, weapon_subclass, Proficiency};
+    use lyracore_shared::item::{item_class, weapon_subclass};
     let Some(mut user) = ctx.db.game_world_entity().guid().find(guid) else {
         return false;
     };
@@ -147,30 +143,11 @@ fn can_roll_need_before_greed(ctx: &ReducerContext, guid: u64, item: &crate::Ite
     }
     // ItemPrototype::GetProficiencySkill and Player::CanUseItem.
     let skill = match (item.class, item.subclass) {
-        (item_class::ARMOR, 1..=4 | 6) => {
-            let line = match item.subclass {
-                1 => 415, // Cloth
-                2 => 414, // Leather
-                3 => 413, // Mail
-                4 => 293, // Plate
-                _ => 433, // Shield
+        (item_class::ARMOR, subclass) => {
+            let Some(line) = crate::skill::armor_skill(subclass) else {
+                return true;
             };
-            if ctx
-                .db
-                .game_player_skill()
-                .by_character()
-                .filter(guid)
-                .any(|skill| skill.skill_line == line)
-            {
-                return crate::skill::skill_value(ctx, guid, line, false) > 0;
-            }
-            // Characters without seeded armor lines still use their class and passives.
-            return Proficiency::derive(
-                user.class(),
-                crate::spell::knows_spell(ctx, guid, PLATE_PASSIVE_SPELL_ID),
-                crate::spell::knows_spell(ctx, guid, MAIL_PASSIVE_SPELL_ID),
-            )
-            .can_equip(item.class, item.subclass);
+            line
         }
         (item_class::WEAPON, weapon_subclass::FISHING_POLE) => crate::skill::skill_line::FISHING,
         (item_class::WEAPON, 17) => 253, // Assassination
@@ -180,6 +157,39 @@ fn can_roll_need_before_greed(ctx: &ReducerContext, guid: u64, item: &crate::Ite
         _ => return true,
     };
     crate::skill::skill_value(ctx, guid, skill, false) > 0
+}
+
+// Unit::Kill visits leaders and assistants in join order, including those on other maps.
+pub(crate) fn replace_offline_master(ctx: &ReducerContext, group: &mut Group) -> bool {
+    let online = |guid| {
+        if crate::peer::world_shard(ctx).is_some() {
+            crate::native::realm_party::online(ctx, guid)
+        } else {
+            crate::online::is_online(ctx, guid, crate::online::Online::SessionOrBody)
+                || crate::native::pvp::remote_kill::report(ctx, guid)
+                    .is_some_and(|p| p.online && p.world != ctx.database_identity())
+        }
+    };
+    if group.loot_method != loot_method::MASTER || online(current_master(group)) {
+        return false;
+    }
+    let replacement = crate::group::roster_members(ctx, group.group_id)
+        .into_iter()
+        .filter(|member| crate::group::manages_raid(group, member))
+        .map(|member| member.character_guid)
+        .find(|&guid| online(guid));
+    set_replacement(group, replacement);
+    true
+}
+
+fn set_replacement(group: &mut Group, replacement: Option<u64>) {
+    if let Some(guid) = replacement {
+        group.master_looter_guid = guid;
+    } else {
+        group.master_looter_guid = 0;
+        group.loot_method = loot_method::GROUP;
+        group.loot_threshold = 2;
+    }
 }
 
 pub(crate) fn apply_group_loot_rules(
@@ -199,30 +209,10 @@ pub(crate) fn apply_group_loot_rules(
         return;
     };
 
-    // Unit::Kill replaces a missing master in roster order. Split Realm rosters
-    // are authoritative on the Realm Shard, not on the World Shard handling the kill.
-    let replace_master = group.loot_method == loot_method::MASTER
-        && crate::peer::world_shard(ctx).is_none()
-        && !crate::online::is_online(
-            ctx,
-            current_master(&group),
-            crate::online::Online::SessionOrBody,
-        );
+    let previous = current_master(&group);
+    let replace_master = replace_offline_master(ctx, &mut group);
     if replace_master {
-        let replacement = crate::group::roster_members(ctx, group_id)
-            .into_iter()
-            .filter(|member| crate::group::manages_raid(&group, member))
-            .map(|member| member.character_guid)
-            .find(|&guid| {
-                crate::online::is_online(ctx, guid, crate::online::Online::SessionOrBody)
-            });
-        if let Some(guid) = replacement {
-            group.master_looter_guid = guid;
-        } else {
-            group.master_looter_guid = 0;
-            group.loot_method = loot_method::GROUP;
-            group.loot_threshold = 2;
-        }
+        crate::native::realm_party::report_offline_master(ctx, group_id, previous);
     }
 
     let online: Vec<bool> = members
@@ -415,6 +405,60 @@ fn insert_roll_rows(
         });
     }
     roll.id
+}
+
+fn remaining_roll_ms(deadline: i64, now: i64) -> Option<u32> {
+    u32::try_from(deadline.saturating_sub(now) / 1000)
+        .ok()
+        .filter(|&ms| ms > 0)
+}
+
+pub(crate) fn reconnect(ctx: &ReducerContext, guid: u64) {
+    if !crate::package_config::enabled(ctx, "loot", "SendLootRollUponReconnect") {
+        return;
+    }
+    let Some(group) = current_group(ctx, guid) else {
+        return;
+    };
+    let entities = ctx.db.game_world_entity();
+    let Some(player) = entities.guid().find(guid) else {
+        return;
+    };
+    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+    for roll in ctx
+        .db
+        .game_loot_roll()
+        .iter()
+        .filter(|roll| !roll.resolved && roll.group_id == group.group_id)
+    {
+        let Some(ms) = remaining_roll_ms(roll.deadline_micros, now) else {
+            continue;
+        };
+        if !entities
+            .guid()
+            .find(roll.corpse_guid)
+            .is_some_and(|corpse| {
+                corpse.dead
+                    && (corpse.map_id, corpse.instance_id) == (player.map_id, player.instance_id)
+            })
+            || !ctx
+                .db
+                .game_loot_roll_vote()
+                .by_roll()
+                .filter(roll.id)
+                .any(|vote| vote.voter_guid == guid && !vote.voted)
+        {
+            continue;
+        }
+        let payload = lyracore_shared::loot_roll::encode_start(
+            roll.corpse_guid,
+            roll.slot,
+            roll.item_entry,
+            ms,
+            roll.random_property_id,
+        );
+        crate::group::push_event(ctx, guid, roll_event_kind::ROLL_START, 0, payload);
+    }
 }
 
 fn start_roll(
@@ -826,7 +870,7 @@ fn current_loot_method(ctx: &ReducerContext, character_guid: u64) -> Option<u8> 
 }
 
 /// vmangos `Group::GetLooterGuid` under master loot: the chosen master, else the leader.
-fn current_master(group: &Group) -> u64 {
+pub(crate) fn current_master(group: &Group) -> u64 {
     if group.master_looter_guid != 0 {
         group.master_looter_guid
     } else {
@@ -843,7 +887,12 @@ pub(crate) fn master_loot_list(
 ) -> Option<Vec<u64>> {
     let group =
         current_group(ctx, opener_guid).filter(|group| group.loot_method == loot_method::MASTER)?;
-    let corpse = ctx.db.game_world_entity().guid().find(corpse_guid)?;
+    let corpse = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(corpse_guid)
+        .filter(|corpse| !corpse.skinned)?;
     let recipients = super::tag::corpse_eligible_recipients(ctx, corpse_guid);
     let reach = super::LootRewardReach::of_corpse(ctx, &corpse);
     let entities = ctx.db.game_world_entity();
@@ -917,7 +966,7 @@ pub(crate) fn apply_master_give(
         let corpse = entities
             .guid()
             .find(corpse_guid)
-            .filter(|source| source.dead && !source.is_player())
+            .filter(|source| source.dead && !source.skinned && !source.is_player())
             .filter(|source| {
                 (source.map_id, source.instance_id) == (master.map_id, master.instance_id)
             })
@@ -1012,6 +1061,32 @@ mod tests {
             master_looter_guid,
             group_type: 0,
         }
+    }
+
+    #[test]
+    fn replacing_a_master_preserves_the_threshold_unless_no_manager_is_online() {
+        let mut group = group_mastered_by(1, 2);
+        group.loot_threshold = 4;
+        set_replacement(&mut group, Some(3));
+        assert_eq!(current_master(&group), 3);
+        assert_eq!(
+            (group.loot_method, group.loot_threshold),
+            (loot_method::MASTER, 4)
+        );
+        set_replacement(&mut group, None);
+        assert_eq!(group.master_looter_guid, 0);
+        assert_eq!(
+            (group.loot_method, group.loot_threshold),
+            (loot_method::GROUP, 2)
+        );
+    }
+
+    #[test]
+    fn reconnect_uses_remaining_whole_milliseconds_and_skips_expired_rolls() {
+        assert_eq!(remaining_roll_ms(60_000_000, 12_345_678), Some(47_654));
+        assert_eq!(remaining_roll_ms(1_000, 0), Some(1));
+        assert_eq!(remaining_roll_ms(999, 0), None);
+        assert_eq!(remaining_roll_ms(0, 10_000), None);
     }
 
     #[test]

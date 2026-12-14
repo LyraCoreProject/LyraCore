@@ -760,7 +760,9 @@ impl FinishSink for CtxShard<'_> {
         crate::bridge::detach_command_receipts_for_transfer(self.ctx, guid);
     }
     fn cascade_delete_character(&mut self, guid: u64, listing_holds: ListingHolds) {
+        crate::native::realm_party::remember_reward_corpse(self.ctx, guid);
         cascade_for_transfer(self.ctx, guid, listing_holds);
+        crate::native::realm_party::restore(self.ctx, guid);
     }
     fn record_shard(&mut self, guid: u64, map_id: u32, instance_id: u64) {
         crate::realm_core::record_shard(self.ctx, guid, map_id, instance_id);

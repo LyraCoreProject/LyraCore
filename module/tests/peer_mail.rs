@@ -387,7 +387,7 @@ fn a_parcel_the_realm_shard_cannot_run_waits_on_its_world_shard_and_lands_once()
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_letter_to_a_deleted_recipient_goes_back_to_its_sender_on_another_shard() {
+fn money_in_flight_to_a_deleted_recipient_is_discarded() {
     let room = Mailroom::start("mail-deleted-recipient");
     // The fixture letters come from Character 9000001.
     let sender = 9_000_001;
@@ -407,8 +407,13 @@ fn a_letter_to_a_deleted_recipient_goes_back_to_its_sender_on_another_shard() {
             ),
         ) == 1
     });
-    room.send_to(deleted, 40, "returned");
-    room.lands_once_to(&room.receiver, sender, "returned");
+    room.send_to(deleted, 40, "discarded");
+    room.eventually(30, "the parcel did not settle", || {
+        [&room.sender, &room.realm, &room.receiver]
+            .into_iter()
+            .all(|database| room.in_flight(database) == 0 && room.waiting(database) == 0)
+    });
+    assert_eq!(room.letters_to(&room.receiver, sender, "discarded"), 0);
 }
 
 #[test]

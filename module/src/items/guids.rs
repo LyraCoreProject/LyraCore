@@ -49,3 +49,12 @@ fn ordinary_item_counters_keep_the_reference_high_word_without_aliasing_wide_ran
     assert_ne!(item_guid(1), item_guid((1 << 32) + 1));
     assert_ne!(item_guid(MAX_LOW_ID), ITEM_PREFIX | (1 << 47) | MAX_LOW_ID);
 }
+
+#[test]
+fn copied_letters_use_the_classic_item_high_word_without_aliasing_legacy_items() {
+    let letter = item_guid(42);
+    assert_eq!(letter, 0x4000_0000_0000_002a);
+    let legacy = ITEM_PREFIX | (1 << 47) | 42;
+    assert_ne!(letter, legacy);
+    assert_ne!(letter, item_guid((1 << 32) + 42));
+}

@@ -1,3 +1,4 @@
+pub(crate) mod bot;
 pub(crate) mod native;
 pub(crate) mod realm;
 
@@ -77,7 +78,37 @@ fn listed_dynflags(ctx: &ReducerContext, listing_operation_id: u64) -> Option<Dy
         .map(|row| row.dynflags.with_crafter(row.crafter_guid))
 }
 
+#[table(accessor = game_auction_lock, index(accessor = by_deposit, btree(columns = [deposit_seconds])))]
+pub struct AuctionLock {
+    #[primary_key]
+    pub auction_id: u32,
+    pub address: u128,
+    pub deposit_seconds: i64,
+}
+crate::outside_table_catalog!(game_auction_lock);
+
+pub(crate) fn lock_listing(ctx: &ReducerContext, auction_id: u32, address: u128) {
+    if address != 0 {
+        ctx.db.game_auction_lock().insert(AuctionLock {
+            auction_id,
+            address,
+            deposit_seconds: crate::time::now(ctx).to_micros_since_unix_epoch() / 1_000_000,
+        });
+    }
+}
+
+pub(crate) fn available_for(lock: Option<AuctionLock>, address: u128) -> bool {
+    lock.is_none_or(|lock| lock.address == address)
+}
+
+fn unlock_before(now_seconds: i64) -> std::ops::RangeTo<i64> {
+    // World::Update visits the auction houses once a minute.
+    let last_update = now_seconds.div_euclid(60) * 60;
+    ..last_update - 5 * 60
+}
+
 fn close_listing(ctx: &ReducerContext, auction_id: u32, listing_operation_id: u64) {
+    ctx.db.game_auction_lock().auction_id().delete(auction_id);
     ctx.db.game_auction_expiry().auction_id().delete(auction_id);
     ctx.db.game_auction().id().delete(auction_id);
     ctx.db
@@ -1198,6 +1229,8 @@ impl LocalListingSink for CtxSource<'_> {
     fn commit_local(&mut self, listing: PreparedListing) -> u32 {
         consume_listing_value(self.ctx, &listing);
         let auction_id = insert_active_auction(self.ctx, &listing);
+        let session = crate::native::auction::search_session(self.ctx, listing.request.seller_guid);
+        lock_listing(self.ctx, auction_id, session.address);
         self.ctx
             .db
             .game_auction_operation_receipt()
@@ -1813,6 +1846,16 @@ pub(crate) fn sweep_expired(ctx: &ReducerContext) {
     crate::gc::reap_expired!(ctx, game_auction_notice, crate::EVENT_TTL_MICROS);
     if crate::peer::realm_shard(ctx).is_some() {
         return;
+    }
+    bot::update(ctx);
+    let locks = ctx.db.game_auction_lock();
+    let now = crate::time::now(ctx).to_micros_since_unix_epoch() / 1_000_000;
+    for lock in locks
+        .by_deposit()
+        .filter(unlock_before(now))
+        .collect::<Vec<_>>()
+    {
+        locks.auction_id().delete(lock.auction_id);
     }
     // The first scheduled sweep after restart handles invalid listings even
     // when their expiry is hours away. Both index ranges skip normal listings.

@@ -62,10 +62,12 @@ pub(crate) enum CallKind {
     Honor = 63,
     Battleground = 68,
     Preferences = 69,
+    /// A kill on a World Shard found the Group's master offline.
+    OfflineMaster = 70,
 }
 
 impl CallKind {
-    const ALL: [Self; 22] = [
+    const ALL: [Self; 23] = [
         Self::PackageCreation,
         Self::PackageGuild,
         Self::PackageRelocation,
@@ -88,6 +90,7 @@ impl CallKind {
         Self::Preferences,
         Self::AreaAlert,
         Self::SoloKill,
+        Self::OfflineMaster,
     ];
 
     fn of(kind: u16) -> Option<Self> {
@@ -272,6 +275,7 @@ fn apply(ctx: &ReducerContext, kind: u16, payload: &[u8]) -> Result<(), String> 
         CallKind::GameEvent => realm_events::apply(ctx, decode(payload)?),
         CallKind::TransferResolve => transfer_resolve::apply(ctx, decode(payload)?),
         CallKind::AreaAlert => super::pvp::apply_alert(ctx, decode(payload)?),
+        CallKind::OfflineMaster => realm_party::apply_offline_master(ctx, decode(payload)?),
         CallKind::SoloKill => super::pvp::remote_kill::apply(ctx, decode(payload)?),
     }
     .map_err(refused)
@@ -411,6 +415,12 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
             }
             Err(error) => error,
         },
+        Some(CallKind::OfflineMaster) => {
+            return match outcome {
+                Outcome::Undelivered(_) => Answer::Resend,
+                _ => Answer::Settled,
+            }
+        }
         Some(CallKind::SoloKill) => return super::pvp::remote_kill::answered(outcome),
         Some(CallKind::AreaAlert) => match decode(&call.payload) {
             Ok(message) => return super::pvp::alert_answered(ctx, message, outcome),
@@ -490,6 +500,9 @@ fn subject(call: &PeerCall) -> String {
         Some(CallKind::Battleground) => {
             decode::<super::battleground::route::Message>(&call.payload)
                 .map(|message| message.subject())
+        }
+        Some(CallKind::OfflineMaster) => {
+            decode::<realm_party::OfflineMaster>(&call.payload).map(|message| message.subject())
         }
         Some(CallKind::SoloKill) => decode::<super::pvp::remote_kill::SoloKill>(&call.payload)
             .map(|message| message.subject()),
@@ -742,6 +755,11 @@ mod tests {
                 "<Hold:(event_entry:U32,revision:U64,origin:(__identity__:U256),running:<some:Bool|none:()>,scripted:Bool)|StartMail:(id:U64,event_entry:U32,race_mask:U32,quest_entry:U32,mail_template_id:U32,sender_entry:U32)|Letter:(mail:(id:U64,event_entry:U32,race_mask:U32,quest_entry:U32,mail_template_id:U32,sender_entry:U32),recipient:U64)>",
             ),
             (
+                CallKind::OfflineMaster,
+                layout::<realm_party::OfflineMaster>(),
+                "(group_id:U64,previous:U64)",
+            ),
+            (
                 CallKind::SoloKill,
                 layout::<crate::native::pvp::remote_kill::SoloKill>(),
                 "(tagger:U64,connection:U128,victim:U64,entry:U32,level:U32,map_id:U32,instance_id:U64,traits:U32,no_kill_reward:Bool,share:F32,honorless:Bool)",
@@ -779,7 +797,7 @@ mod tests {
             (
                 CallKind::Communication,
                 layout::<realm_communication::Message>(),
-                "<Request:(actor:(account_id:U64,connection:U128,guid:U64),command:<Who:(team:U32,min_level:U8,max_level:U8,name:String,guild:String,races:U32,classes:U32,zones:[U32],search:[String])|Whisper:(speaker:(race:U8,chat_tag:U8),language:U32,message:String,target_name:String)>)|Query:(query_id:U64,request:(actor:(account_id:U64,connection:U128,guid:U64),command:<Who:(team:U32,min_level:U8,max_level:U8,name:String,guild:String,races:U32,classes:U32,zones:[U32],search:[String])|Whisper:(speaker:(race:U8,chat_tag:U8),language:U32,message:String,target_name:String)>))|Answer:(query_id:U64,characters:[(participant:(account_id:U64,connection:U128,guid:U64),name:String,guild:String,race:U8,class:U8,level:U8,zone:U32,ignores_speaker:Bool,away_kind:U8,away_message:String)],matched:U32)|HandBack:(fan_out_id:U64,recipient:(account_id:U64,connection:U128,guid:U64))|MutedWhisper:(actor:(account_id:U64,connection:U128,guid:U64),request:(speaker:(race:U8,chat_tag:U8),language:U32,message:String,target_name:String),seconds:I64)|StaffWhispers:(actor:(account_id:U64,connection:U128,guid:U64),change:<some:Bool|none:()>)|RedemptionRequest:()|RedemptionLine:()>",
+                "<Request:(actor:(account_id:U64,connection:U128,guid:U64),command:<Who:(team:U32,min_level:U8,max_level:U8,name:String,guild:String,races:U32,classes:U32,zones:[U32],search:[String])|Whisper:(speaker:(race:U8,chat_tag:U8),language:U32,message:String,target_name:String)>)|Query:(query_id:U64,request:(actor:(account_id:U64,connection:U128,guid:U64),command:<Who:(team:U32,min_level:U8,max_level:U8,name:String,guild:String,races:U32,classes:U32,zones:[U32],search:[String])|Whisper:(speaker:(race:U8,chat_tag:U8),language:U32,message:String,target_name:String)>))|Answer:(query_id:U64,characters:[(participant:(account_id:U64,connection:U128,guid:U64),name:String,guild:String,race:U8,class:U8,level:U8,zone:U32,ignores_speaker:Bool,away_kind:U8,away_message:String)],matched:U32)|HandBack:(fan_out_id:U64,recipient:(account_id:U64,connection:U128,guid:U64))|MutedWhisper:(actor:(account_id:U64,connection:U128,guid:U64),request:(speaker:(race:U8,chat_tag:U8),language:U32,message:String,target_name:String),seconds:I64)|StaffWhispers:(actor:(account_id:U64,connection:U128,guid:U64),change:<some:Bool|none:()>)|RedemptionRequest:()|RedemptionLine:()|Population:(revision:U64,active:U32)>",
             ),
             // Kind 11 carries these as bytes inside its messages, decoded as strictly.
             (
@@ -826,7 +844,7 @@ mod tests {
             (
                 CallKind::Mail,
                 layout::<realm_mail::Message>(),
-                "<Parcel:(mail:(id:U64,recipient_guid:U64,sender_guid:U64,subject:String,body:String,item_entry:U32,item_stack_count:U32,item_durability:U32,item_enchant_id:U32,item_soulbound:Bool,money:U32,cod:U32,was_read:Bool,created_at:(__timestamp_micros_since_unix_epoch__:I64),random_property_id:U32,sender_kind:U8,sender_entry:U32,check_flags:U32,mail_template_id:U32,deliver_micros:I64,item_text_id:U32),text:<some:String|none:()>)|FlaggedParcel:(parcel:(mail:(id:U64,recipient_guid:U64,sender_guid:U64,subject:String,body:String,item_entry:U32,item_stack_count:U32,item_durability:U32,item_enchant_id:U32,item_soulbound:Bool,money:U32,cod:U32,was_read:Bool,created_at:(__timestamp_micros_since_unix_epoch__:I64),random_property_id:U32,sender_kind:U8,sender_entry:U32,check_flags:U32,mail_template_id:U32,deliver_micros:I64,item_text_id:U32),text:<some:String|none:()>),dynflags:(unlocked:Bool,wrapped_entry:U32,wrapped_unlocked:Bool,gift_creator_guid:U64))|IdentifiedParcel:(parcel:(mail:(id:U64,recipient_guid:U64,sender_guid:U64,subject:String,body:String,item_entry:U32,item_stack_count:U32,item_durability:U32,item_enchant_id:U32,item_soulbound:Bool,money:U32,cod:U32,was_read:Bool,created_at:(__timestamp_micros_since_unix_epoch__:I64),random_property_id:U32,sender_kind:U8,sender_entry:U32,check_flags:U32,mail_template_id:U32,deliver_micros:I64,item_text_id:U32),text:<some:String|none:()>),item_guid:U64,dynflags:<some:(unlocked:Bool,wrapped_entry:U32,wrapped_unlocked:Bool,gift_creator_guid:U64)|none:()>)|SignedParcel:(item:(parcel:(mail:(id:U64,recipient_guid:U64,sender_guid:U64,subject:String,body:String,item_entry:U32,item_stack_count:U32,item_durability:U32,item_enchant_id:U32,item_soulbound:Bool,money:U32,cod:U32,was_read:Bool,created_at:(__timestamp_micros_since_unix_epoch__:I64),random_property_id:U32,sender_kind:U8,sender_entry:U32,check_flags:U32,mail_template_id:U32,deliver_micros:I64,item_text_id:U32),text:<some:String|none:()>),item_guid:U64,dynflags:<some:(unlocked:Bool,wrapped_entry:U32,wrapped_unlocked:Bool,gift_creator_guid:U64)|none:()>),creator_guid:U64)>",
+                "<Parcel:(mail:(id:U64,recipient_guid:U64,sender_guid:U64,subject:String,body:String,item_entry:U32,item_stack_count:U32,item_durability:U32,item_enchant_id:U32,item_soulbound:Bool,money:U32,cod:U32,was_read:Bool,created_at:(__timestamp_micros_since_unix_epoch__:I64),random_property_id:U32,sender_kind:U8,sender_entry:U32,check_flags:U32,mail_template_id:U32,deliver_micros:I64,item_text_id:U32),text:<some:String|none:()>)|FlaggedParcel:(parcel:(mail:(id:U64,recipient_guid:U64,sender_guid:U64,subject:String,body:String,item_entry:U32,item_stack_count:U32,item_durability:U32,item_enchant_id:U32,item_soulbound:Bool,money:U32,cod:U32,was_read:Bool,created_at:(__timestamp_micros_since_unix_epoch__:I64),random_property_id:U32,sender_kind:U8,sender_entry:U32,check_flags:U32,mail_template_id:U32,deliver_micros:I64,item_text_id:U32),text:<some:String|none:()>),dynflags:(unlocked:Bool,wrapped_entry:U32,wrapped_unlocked:Bool,gift_creator_guid:U64))|IdentifiedParcel:(parcel:(mail:(id:U64,recipient_guid:U64,sender_guid:U64,subject:String,body:String,item_entry:U32,item_stack_count:U32,item_durability:U32,item_enchant_id:U32,item_soulbound:Bool,money:U32,cod:U32,was_read:Bool,created_at:(__timestamp_micros_since_unix_epoch__:I64),random_property_id:U32,sender_kind:U8,sender_entry:U32,check_flags:U32,mail_template_id:U32,deliver_micros:I64,item_text_id:U32),text:<some:String|none:()>),item_guid:U64,dynflags:<some:(unlocked:Bool,wrapped_entry:U32,wrapped_unlocked:Bool,gift_creator_guid:U64)|none:()>)|SignedParcel:(item:(parcel:(mail:(id:U64,recipient_guid:U64,sender_guid:U64,subject:String,body:String,item_entry:U32,item_stack_count:U32,item_durability:U32,item_enchant_id:U32,item_soulbound:Bool,money:U32,cod:U32,was_read:Bool,created_at:(__timestamp_micros_since_unix_epoch__:I64),random_property_id:U32,sender_kind:U8,sender_entry:U32,check_flags:U32,mail_template_id:U32,deliver_micros:I64,item_text_id:U32),text:<some:String|none:()>),item_guid:U64,dynflags:<some:(unlocked:Bool,wrapped_entry:U32,wrapped_unlocked:Bool,gift_creator_guid:U64)|none:()>),creator_guid:U64)|Control:<Staff:String|Submit:(actor:(guid:U64,ownership:<some:(account_id:U64,generation:U64,request_nonce:U128)|none:()>),connection:<some:U128|none:()>,letter:(recipient_guid:U64,subject:String,body:String,money:U32,cod:U32,item_guid:U64),policy:(threshold:U32,expiry:U32,limit:U32),initial:<Send:()|Full:()|Missing:()|OtherTeam:()|Invalid:()|Trial:()|Suppress:()>)|Check:(id:U64,account:U64,recipient:<some:U64|none:()>)|Facts:(id:U64,level:U8,mailbox:<some:U32|none:()>)|Reply:(submission:(actor:(guid:U64,ownership:<some:(account_id:U64,generation:U64,request_nonce:U128)|none:()>),connection:<some:U128|none:()>,letter:(recipient_guid:U64,subject:String,body:String,money:U32,cod:U32,item_guid:U64),policy:(threshold:U32,expiry:U32,limit:U32),initial:<Send:()|Full:()|Missing:()|OtherTeam:()|Invalid:()|Trial:()|Suppress:()>),decision:<Send:()|Full:()|Missing:()|OtherTeam:()|Invalid:()|Trial:()|Suppress:()>)>>",
             ),
             (
                 CallKind::RealmReport,

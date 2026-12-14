@@ -1,4 +1,5 @@
 schema_version = 1
+known_gaps = []
 id = "world_loot"
 system = "loot"
 scope = "A loot source applies item conditions, counts and source type."
@@ -17,6 +18,11 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/loot/mod.rs", function = "shared_conditions_wait_for_the_viewer_but_personal_claims_snapshot_at_fill", rung = "unit" },
+    { path = "module/tests/conditions.rs", function = "a_conditional_drop_keeps_its_condition_when_one_member_qualifies", rung = "durable_module" },
+    { path = "module/tests/conditions.rs", function = "a_conditional_drop_keeps_its_condition_when_all_or_no_members_qualify", rung = "durable_module" },
+    { path = "module/tests/conditions.rs", function = "a_looter_can_gain_the_required_aura_after_the_kill", rung = "durable_module" },
+    { path = "module/tests/conformance/loot_refusals.rs", function = "a_solo_killers_saved_quest_drop_stays_listed_after_the_objective_fills", rung = "durable_module" },
     { path = "importer/src/world_import_loot_tests.rs", function = "sub_basis_point_drops_use_the_full_draw", rung = "unit" },
     { path = "importer/src/world_import_quests_tests.rs", function = "reward_mail_rolls_references_groups_conditions_and_stack_ranges", rung = "unit" },
     { path = "importer/src/world_import_quests_tests.rs", function = "source_items_do_not_consume_delivery_slots", rung = "unit" },
@@ -55,15 +61,3 @@ symbol = "LootTemplate::Process"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "The Module settles ordinary conditional drops at fill when the condition holds for all, one or none of the looters. A later change can leave a drop visible or keep it from appearing. For example, using the Ectoplasmic Distiller after the kill cannot restore a discarded drop. Chest rows and ordinary rows shared by some but not all looters keep their conditions. Quest drops save eligible viewers and recheck the condition on collection."
-path = "module/src/loot/conditions.rs"
-symbol = "LootConditions::viewers"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 LootMgr.cpp LootItem::AllowedForPlayer, asked at each view by LootView::WriteLoot and at take by LootHandler.cpp:158; docs/schema.md#conditions."
-
-[[known_gaps]]
-description = "Not yet compared field by field with world_loot; the implementer measures it with tier 1."
-path = "module/src/native/loot.rs"
-symbol = "receive"
-evidence = "world_loot against vmangos d9173eca, harness 050b2854. At take the modified branch aadacc983f sent 59 extra quest log fields. The comparison marked opcode 354 both missing and extra. At open_filled it omitted item 6655. The Golden Trace lists 6655 on both corpses despite the scenario comment. Main 867dc2487 has no Tier 1 test for this scenario. See LootHandler.cpp:43 HandleAutostoreLootItemOpcode and :341 HandleLootOpcode."

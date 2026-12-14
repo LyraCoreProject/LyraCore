@@ -926,6 +926,25 @@ fn pool_weights_check_the_catalogue_the_same_plan_loads_instead_of_the_shard() {
     assert!(require_weighted_properties(&[catalogue, weights(&[7])], unread).is_err());
 }
 
+const BOT_STOCK: &str =
+    "CREATE TABLE auctionhousebot (item INTEGER, stack INTEGER, bid INTEGER, buyout INTEGER);
+    INSERT INTO auctionhousebot VALUES (1000, 3, 100, 200), (1000, 1, 40, 90)";
+
+#[test]
+fn auction_bot_stock_keeps_separate_stack_and_price_choices_for_the_same_item() {
+    let source = item_source();
+    assert!(auction_bot_stock(&source).unwrap().rows.is_empty());
+    edit_source(&source, BOT_STOCK);
+    let stock = auction_bot_stock(&source).unwrap();
+    assert_eq!(
+        crate::load::loaded_text(&[stock], "game_auction_house_bot"),
+        [
+            "id=1,item=1000,stack=3,bid=100,buyout=200",
+            "id=2,item=1000,stack=1,bid=40,buyout=90",
+        ]
+    );
+}
+
 /// One load of every table the `items` family builds, each with rows.
 pub(crate) fn sample_loads() -> Vec<TableLoad> {
     let source = item_source();
@@ -947,6 +966,8 @@ pub(crate) fn sample_loads() -> Vec<TableLoad> {
         "INSERT INTO item_required_target VALUES (1000,1,100)",
     );
     loads.push(item_required_targets(&source, &HashSet::from([1000])).unwrap());
+    edit_source(&source, BOT_STOCK);
+    loads.push(auction_bot_stock(&source).unwrap());
     loads.push(page_text_load(&source).unwrap());
     loads
 }

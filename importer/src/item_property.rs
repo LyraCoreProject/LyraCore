@@ -168,7 +168,14 @@ fn catalogue_rows(
             .with("enchant_id_1", first)
             .with("enchant_id_2", second)
             .with("enchant_id_3", third)
-            .with("suffix", property.suffix.en_gb.as_str());
+            .with(
+                "suffix",
+                if property.suffix.en_gb.is_empty() {
+                    property.name.as_str()
+                } else {
+                    property.suffix.en_gb.as_str()
+                },
+            );
         if property_rows.insert(id, row).is_some() {
             bail!("duplicate Random Property {id}");
         }
@@ -221,6 +228,17 @@ fn catalogue_rows(
             effects.push(Effect {
                 index: 0,
                 kind: kind::UNKNOWN,
+                amount: 0,
+                spell_id: 0,
+                school_mask: 0,
+            });
+        }
+        // Three DBC slots occupy indices 0..192. Keep the enchantment's binding
+        // effect separate from the stat and proc effects they contribute.
+        if enchant.flags & 1 != 0 {
+            effects.push(Effect {
+                index: 192,
+                kind: kind::SOULBIND,
                 amount: 0,
                 spell_id: 0,
                 school_mask: 0,

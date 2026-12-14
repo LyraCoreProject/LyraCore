@@ -161,8 +161,8 @@ fn a_refused_item_batch_rolls_back_templates_vendors_and_success_logs() {
         json!([
             {"createItem": {"fields": fields}},
             {"updateItem": {"entry": 25, "fields": fields}},
-            {"setVendorOffers": {"creature_entry": VENDOR, "offers": [{"item_entry": FIRST_ITEM, "max_count": 0}]}},
-            {"setVendorOffers": {"creature_entry": VENDOR, "offers": [{"item_entry": 999999, "max_count": 0}]}}
+            {"setConditionalVendorOffers": {"creature_entry": VENDOR, "offers": [{"item_entry": FIRST_ITEM, "max_count": 0, "condition_id": 0}]}},
+            {"setConditionalVendorOffers": {"creature_entry": VENDOR, "offers": [{"item_entry": 999999, "max_count": 0, "condition_id": 0}]}}
         ]),
         "item edit 3",
     );
@@ -183,6 +183,12 @@ fn a_refused_item_batch_rolls_back_templates_vendors_and_success_logs() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn vendor_replacement_allocates_above_imported_ids_and_preserves_list_order() {
     let shard = realm("operator-items-vendor");
+    for id in [42, 43] {
+        shard.insert_row(
+            "game_gossip_condition",
+            &[("condition_id", &id), ("kind", &6)],
+        );
+    }
     shard.insert_row(
         "game_npc_vendor",
         &[
@@ -198,8 +204,9 @@ fn vendor_replacement_allocates_above_imported_ids_and_preserves_list_order() {
     );
     apply(
         &shard,
-        json!([{"setVendorOffers": {"creature_entry": VENDOR, "offers": [
-            {"item_entry": 50, "max_count": 3}, {"item_entry": 25, "max_count": 0}
+        json!([{"setConditionalVendorOffers": {"creature_entry": VENDOR, "offers": [
+            {"item_entry": 50, "max_count": 3, "condition_id": 0},
+            {"item_entry": 25, "max_count": 0, "condition_id": 42}
         ]}}]),
     );
     let mut rows = shard.query_rows(&format!(
@@ -228,12 +235,12 @@ fn vendor_replacement_allocates_above_imported_ids_and_preserves_list_order() {
             ("condition_id", &43),
         ],
     );
-    refusal(
+    apply(
         &shard,
-        json!([{"setVendorOffers": {"creature_entry": VENDOR, "offers": [
-            {"item_entry": 25, "max_count": 1}
+        json!([{"setConditionalVendorOffers": {"creature_entry": VENDOR, "offers": [
+            {"item_entry": 25, "max_count": 1, "condition_id": 43},
+            {"item_entry": 25, "max_count": 1, "condition_id": 42}
         ]}}]),
-        "vendor item 25 has multiple conditions",
     );
     let preserved = shard.query_rows(&format!(
         "SELECT condition_id FROM game_npc_vendor WHERE creature_entry = {VENDOR} AND item_entry = 25"
@@ -244,7 +251,7 @@ fn vendor_replacement_allocates_above_imported_ids_and_preserves_list_order() {
     }
     apply(
         &shard,
-        json!([{"setVendorOffers": {"creature_entry": VENDOR, "offers": []}}]),
+        json!([{"setConditionalVendorOffers": {"creature_entry": VENDOR, "offers": []}}]),
     );
     assert!(shard
         .query_rows(&format!(
@@ -257,10 +264,10 @@ fn vendor_replacement_allocates_above_imported_ids_and_preserves_list_order() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn vendor_refusals_preserve_the_old_offer_list() {
     let shard = realm("operator-items-vendor-refusal");
-    let offer = json!({"item_entry": 25, "max_count": 0});
+    let offer = json!({"item_entry": 25, "max_count": 0, "condition_id": 0});
     apply(
         &shard,
-        json!([{"setVendorOffers": {"creature_entry": VENDOR, "offers": [offer]}}]),
+        json!([{"setConditionalVendorOffers": {"creature_entry": VENDOR, "offers": [offer]}}]),
     );
     let query = format!("SELECT * FROM game_npc_vendor WHERE creature_entry = {VENDOR}");
     let before = shard.query_rows(&query);
@@ -273,7 +280,7 @@ fn vendor_refusals_preserve_the_old_offer_list() {
         (VENDOR, json!([offer, offer]), "duplicate vendor item 25"),
         (
             VENDOR,
-            json!([{"item_entry": 999999, "max_count": 0}]),
+            json!([{"item_entry": 999999, "max_count": 0, "condition_id": 0}]),
             "item 999999 does not exist",
         ),
         (
@@ -289,7 +296,7 @@ fn vendor_refusals_preserve_the_old_offer_list() {
     ] {
         refusal(
             &shard,
-            json!([{"setVendorOffers": {"creature_entry": entry, "offers": offers}}]),
+            json!([{"setConditionalVendorOffers": {"creature_entry": entry, "offers": offers}}]),
             reason,
         );
         assert_eq!(shard.query_rows(&query), before);
@@ -304,7 +311,7 @@ fn item_edits_survive_plain_publish() {
         &shard,
         json!([
             {"createItem": {"fields": fields(&shard)}},
-            {"setVendorOffers": {"creature_entry": VENDOR, "offers": [{"item_entry": FIRST_ITEM, "max_count": 0}]}}
+            {"setConditionalVendorOffers": {"creature_entry": VENDOR, "offers": [{"item_entry": FIRST_ITEM, "max_count": 0, "condition_id": 0}]}}
         ]),
     );
     let before = item(&shard, FIRST_ITEM).unwrap();

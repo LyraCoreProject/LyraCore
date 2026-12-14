@@ -135,7 +135,7 @@ pub struct CorpseLoot {
     pub withheld: bool,
     #[default(0)]
     pub random_property_id: u32,
-    // Quest claims keep their condition for collection. Ordinary rows can settle it at fill.
+    // Ordinary rows recheck at view and take. Quest claims recheck at collection.
     #[default(0)]
     pub condition_id: u32,
     // Loot::FillPlayerDependentLoot and Group::MasterLoot only ever set this mark.
@@ -462,7 +462,7 @@ impl CorpseLoot {
                 .game_world_entity()
                 .guid()
                 .find(self.corpse_guid)
-                .is_some_and(|source| source.dead)
+                .is_some_and(|source| source.dead && !source.skinned)
         {
             match rolls::current_group(ctx, viewer_guid) {
                 None => (false, 0),
@@ -735,11 +735,7 @@ pub(crate) fn insert_corpse_rows(
     let mut inserted = false;
     for (slot, winner) in ordinary.into_iter().chain(quests).enumerate() {
         let item_entry = winner.item_entry;
-        let viewers = conditions.viewers(winner.condition_id);
-        if viewers == conditions::Viewers::Nobody {
-            continue;
-        }
-        let copies = reservations(ctx, winner, looters, unneeded, &viewers, &mut next_slot);
+        let copies = reservations(ctx, winner, looters, unneeded, conditions, &mut next_slot);
         if copies.is_empty() {
             continue;
         }
@@ -757,15 +753,6 @@ pub(crate) fn insert_corpse_rows(
             }
         };
         for (reserved_for, claims) in copies {
-            let (reserved_for, condition_id) = match &viewers {
-                _ if winner.quest_only => (reserved_for, winner.condition_id),
-                conditions::Viewers::Only(only) if reserved_for == 0 => match only[..] {
-                    [one] => (one, 0),
-                    _ => (0, winner.condition_id),
-                },
-                conditions::Viewers::Each => (reserved_for, winner.condition_id),
-                _ => (reserved_for, 0),
-            };
             let row = CorpseLoot {
                 id: 0,
                 corpse_guid,
@@ -779,7 +766,7 @@ pub(crate) fn insert_corpse_rows(
                 under_threshold: false,
                 withheld: false,
                 random_property_id,
-                condition_id,
+                condition_id: winner.condition_id,
             };
             crate::native::query::discovery::mark(ctx, item_entry);
             let row = ctx.db.game_corpse_loot().insert(row);
@@ -796,6 +783,14 @@ pub(crate) fn insert_corpse_rows(
     inserted
 }
 
+fn claim_viewers(
+    quest: bool,
+    personal: bool,
+    snapshot: impl FnOnce() -> conditions::Viewers,
+) -> Option<conditions::Viewers> {
+    (quest || personal).then(snapshot)
+}
+
 // Loot::FillFFALoot gives each eligible looter a claim, even without a quest.
 // Loot::FillQuestLoot spends only that looter's remaining slots on needed quest items.
 fn reservations(
@@ -803,7 +798,7 @@ fn reservations(
     winner: LootDrop,
     looters: &[u64],
     unneeded: UnneededQuestDrop,
-    viewers: &conditions::Viewers,
+    conditions: &mut LootConditions,
     next_slot: &mut [u8],
 ) -> Vec<(u64, Vec<QuestSlot>)> {
     if looters.is_empty() {
@@ -817,13 +812,19 @@ fn reservations(
         return Vec::new();
     };
     let personal = item.item_flags & ITEM_FLAG_PARTY_LOOT != 0;
-    if !winner.quest_only && !personal {
-        return vec![(0, Vec::new())];
-    }
+    // Keep a shared drop even when nobody qualifies yet. Only personal and quest
+    // claims need a snapshot of the eligible looters at fill.
+    let viewers = match claim_viewers(winner.quest_only, personal, || {
+        conditions.viewers(winner.condition_id)
+    }) {
+        None => return vec![(0, Vec::new())],
+        Some(conditions::Viewers::Nobody) => return Vec::new(),
+        Some(viewers) => viewers,
+    };
     let mut copies = Vec::new();
     let mut shared = Vec::new();
     for (&viewer, slot) in looters.iter().zip(next_slot) {
-        if matches!(viewers, conditions::Viewers::Only(only) if !only.contains(&viewer)) {
+        if matches!(&viewers, conditions::Viewers::Only(only) if !only.contains(&viewer)) {
             continue;
         }
         if winner.quest_only {
@@ -1245,7 +1246,7 @@ pub(crate) fn reach_corpse(
     corpse_reached(reach(ctx, looter_guid, corpse_guid)?)
 }
 
-// Skinning asks only eligibility at the kill; the kill Group rule governs the loot alone.
+// Creature::IsSkinnableBy checks the current tap until the five-second timer expires.
 pub(crate) fn reach_corpse_to_skin(
     ctx: &ReducerContext,
     skinner_guid: u64,
@@ -1255,7 +1256,7 @@ pub(crate) fn reach_corpse_to_skin(
         ctx,
         skinner_guid,
         corpse_guid,
-        tag::corpse_eligibility,
+        tag::skin_access,
     )?)
 }
 
@@ -1338,6 +1339,8 @@ pub(crate) fn claim_money(
         ),
         LootSource::Item => (take_purse(ctx, source_guid)?, Vec::new()),
     };
+    // HandleLootMoneyOpcode clears every open window before sending any share.
+    crate::native::loot::clear_money(ctx, source_guid);
     pay_money(ctx, looter, amount, &recipients);
     refresh_lootable(ctx, source_guid);
     Ok(())
@@ -1511,6 +1514,25 @@ impl LootRewardReach {
         )
     }
 
+    fn includes_remote_corpse(&self, ctx: &ReducerContext, guid: u64) -> bool {
+        crate::native::realm_party::remote_reward_corpse(ctx, guid).is_some_and(|corpse| {
+            self.includes_body((corpse.map, corpse.instance), corpse.x, corpse.y)
+        })
+    }
+
+    fn includes_body(&self, partition: (u32, u64), x: f32, y: f32) -> bool {
+        self.includes_at(
+            partition,
+            CORPSE_BOUNDING_RADIUS,
+            &crate::world::Position {
+                x,
+                y,
+                z: 0.0,
+                orientation: 0.0,
+            },
+        )
+    }
+
     fn includes_corpse_of(&self, ctx: &ReducerContext, character_guid: u64) -> bool {
         ctx.db
             .game_corpse()
@@ -1518,17 +1540,7 @@ impl LootRewardReach {
             .find(crate::corpse::corpse_guid_for(character_guid))
             .filter(|corpse| !corpse.is_bones)
             .is_some_and(|corpse| {
-                let at = crate::world::Position {
-                    x: corpse.x,
-                    y: corpse.y,
-                    z: corpse.z,
-                    orientation: corpse.orientation,
-                };
-                self.includes_at(
-                    (corpse.map_id, corpse.instance_id),
-                    CORPSE_BOUNDING_RADIUS,
-                    &at,
-                )
+                self.includes_body((corpse.map_id, corpse.instance_id), corpse.x, corpse.y)
             })
     }
 
@@ -1681,6 +1693,14 @@ pub(crate) fn refresh_lootable(ctx: &ReducerContext, corpse_guid: u64) {
         0
     };
     if corpse.dynamic_flags & flag != want {
+        if want == 0 && corpse.dead && !corpse.skinned {
+            use crate::creatures::tick::game_creature_corpse_timer;
+            let timers = ctx.db.game_creature_corpse_timer();
+            if let Some(mut timer) = timers.creature_guid().find(corpse_guid) {
+                timer.restart_skinning_timer(crate::time::now(ctx));
+                timers.creature_guid().update(timer);
+            }
+        }
         corpse.dynamic_flags = (corpse.dynamic_flags & !flag) | want;
         corpse.update(ctx);
     }
@@ -1690,6 +1710,36 @@ pub(crate) fn refresh_lootable(ctx: &ReducerContext, corpse_guid: u64) {
 mod tests {
     use super::*;
     use crate::world::Position;
+
+    #[test]
+    fn shared_conditions_wait_for_the_viewer_but_personal_claims_snapshot_at_fill() {
+        use conditions::Viewers;
+        assert_eq!(
+            claim_viewers(false, false, || panic!("early condition check")),
+            None
+        );
+        for (quest, personal) in [(true, false), (false, true), (true, true)] {
+            assert_eq!(
+                claim_viewers(quest, personal, || Viewers::Nobody),
+                Some(Viewers::Nobody)
+            );
+        }
+    }
+
+    #[test]
+    fn a_transferred_ghost_counts_at_the_original_body_in_its_own_run() {
+        let reach = LootRewardReach {
+            map_id: 36,
+            instance_id: 7,
+            instance_wide: false,
+            world_boss: false,
+            corpse_radius: 0.5,
+            corpse_xy: (1.0, 2.0),
+        };
+        assert!(reach.includes_body((36, 7), 75.5, 2.0));
+        assert!(!reach.includes_body((36, 7), 76.0, 2.0));
+        assert!(!reach.includes_body((36, 8), 1.0, 2.0));
+    }
 
     #[test]
     fn a_raid_corpse_reaches_only_its_own_dungeon_instance() {

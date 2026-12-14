@@ -1329,3 +1329,21 @@ fn cancellation_decision_checks_owner_market_expiry_and_the_held_cut() {
         "a Cancellation never buys"
     );
 }
+
+#[test]
+fn fresh_listings_unlock_only_on_an_update_strictly_after_five_minutes() {
+    let locked = || {
+        Some(AuctionLock {
+            auction_id: 1,
+            address: 17,
+            deposit_seconds: 100,
+        })
+    };
+    assert!(available_for(locked(), 17));
+    assert!(!available_for(locked(), 18));
+    assert!(!unlock_before(400).contains(&100));
+    assert!(!unlock_before(401).contains(&100));
+    assert!(unlock_before(420).contains(&100));
+    assert!(!unlock_before(420).contains(&120));
+    assert!(available_for(None, 18));
+}

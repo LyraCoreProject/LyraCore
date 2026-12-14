@@ -14,6 +14,11 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/src/loot/mod.rs", function = "a_transferred_ghost_counts_at_the_original_body_in_its_own_run", rung = "unit" },
+    { path = "module/src/skill.rs", function = "armor_proficiencies_use_the_prototype_skill_lines", rung = "unit" },
+    { path = "module/src/loot/rolls.rs", function = "replacing_a_master_preserves_the_threshold_unless_no_manager_is_online", rung = "unit" },
+    { path = "module/src/loot/tag.rs", function = "a_tagger_in_corpse_range_unlocks_credit_for_unreleased_members_only", rung = "unit" },
+    { path = "module/src/loot/rolls.rs", function = "reconnect_uses_remaining_whole_milliseconds_and_skips_expired_rolls", rung = "unit" },
     { path = "module/src/loot/mod.rs", function = "a_raid_corpse_reaches_only_its_own_dungeon_instance", rung = "unit" },
     { path = "importer/src/world_import_creatures.rs", function = "corpse_raid_maps_to_a_template_trait", rung = "unit" },
     { path = "module/tests/conformance/group_loot.rs", function = "a_master_open_marks_below_threshold_items_even_after_the_threshold_falls", rung = "durable_module" },
@@ -78,27 +83,3 @@ path = "module/src/native/loot.rs"
 symbol = "master_list"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/LootMgr.cpp"
 needs_real_client = true
-
-[[known_gaps]]
-description = "Need Before Greed checks the effective armor skill when stored. For a missing armor line it still derives proficiency from class and passives because LyraCore does not seed those lines. vmangos rejects a missing skill."
-path = "module/src/loot/rolls.rs"
-symbol = "can_roll_need_before_greed"
-evidence = "vmangos d9173eca src/game/Group/Group.cpp Group::StartLootRoll, src/game/Objects/Player.cpp Player::CanUseItem(ItemPrototype const*, bool) and src/game/Objects/Item.cpp ItemPrototype::GetProficiencySkill. LyraCore skill.rs seeds combat skill lines without armor."
-
-[[known_gaps]]
-description = "On a split Realm, an offline master remains the looter at the kill. Standalone Groups replace the master with an online leader or assistant, or switch to Group Loot at Uncommon. A World Shard cannot make that change to the authoritative Realm roster."
-path = "module/src/loot/rolls.rs"
-symbol = "apply_group_loot_rules"
-evidence = "vmangos d9173eca src/game/Objects/Unit.cpp Unit::Kill replaces an offline master. LyraCore native/realm_party.rs owns roster changes on split Realms."
-
-[[known_gaps]]
-description = "On a split Realm, a dead Group member whose ghost has moved to another Shard gets no place among a corpse's looters, although its Corpse is in reach of the death; vmangos admits it through the Corpse. When that member is the tagger and no living member is in reach, the Group is not paid at all, so an unreleased dead member in reach also gets no quest credit and no reputation; vmangos finds the tagger online on any map and reaches it through its Corpse. An Instance is the usual case: 8,566 of the 53,149 spawns of creatures with loot or money at patch 10 are on a dungeon or raid map."
-path = "module/src/loot/tag.rs"
-symbol = "death_entitlement"
-evidence = "At d9173eca, LootMgr.cpp Loot::FillPlayerDependentLoot admits each in-world member that Player.cpp Player::IsAtGroupRewardDistance accepts, which reads the Corpse of a dead Character. Creature.cpp Creature::GetOriginalLootRecipient finds the tagger with ObjectAccessor::FindPlayer, and Group::RewardGroupAtKill pays when it is at that distance. death_entitlement takes each candidate from this Shard's game_world_entity, a Transfer moves no game_corpse row, and DeathEntitlement::pays needs the tagger in DeathEntitlement::fallen when no member is alive in reach. vmangos World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature (by id, patch_min and patch_max), creature_template loot_id and gold_max, and map_template map_type 1 or 2, each at patch 10."
-
-[[known_gaps]]
-description = "A voter who reconnects before voting receives no refreshed roll countdown. When SendLootRollUponReconnect is enabled and the Character is still online, vmangos resends each pending roll with the time remaining on the creature. The option defaults to off."
-path = "module/src/loot/rolls.rs"
-symbol = "start_roll"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/World.cpp:761, src/game/Handlers/CharacterHandler.cpp:701-703 WorldSession::HandlePlayerLogin and src/game/Group/Group.cpp:1043-1076 Group::SendLootStartRollsForPlayer. The Module emits ROLL_START only at roll creation."

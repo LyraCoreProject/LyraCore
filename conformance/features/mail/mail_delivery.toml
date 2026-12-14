@@ -12,6 +12,12 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/src/items/guids.rs", function = "copied_letters_use_the_classic_item_high_word_without_aliasing_legacy_items", rung = "unit" },
+    { path = "module/src/native/realm_mail.rs", function = "the_remote_mailbox_limit_precedes_team_and_attachment_errors", rung = "unit" },
+    { path = "module/src/native/realm_mail.rs", function = "excessive_cod_reaches_other_worlds_without_echoing_to_local_staff", rung = "unit" },
+    { path = "module/src/native/realm_mail.rs", function = "an_offline_alt_on_another_world_suppresses_the_cod_tag_at_the_threshold", rung = "unit" },
+    { path = "module/src/mail.rs", function = "a_mail_spam_report_identifies_the_full_message_without_exposing_the_body", rung = "unit" },
+    { path = "module/tests/peer_mail.rs", function = "money_in_flight_to_a_deleted_recipient_is_discarded", rung = "durable_module" },
     { path = "module/tests/client_strings.rs", function = "trial_mail_rejects_the_sender_and_offline_receiver_but_allows_staff_delivery", rung = "durable_module" },
     { path = "module/src/mail.rs", function = "mail_spam_excerpt_stops_before_a_split_character_and_escapes_chat_controls", rung = "unit" },
     { path = "module/tests/mail_delivery.rs", function = "mail_spam_counts_accounts_and_drops_a_new_recipient_before_charging", rung = "durable_module" },
@@ -45,7 +51,7 @@ tests = [
     { path = "module/tests/mail_delivery.rs", function = "taking_an_item_tops_up_a_partial_stack_when_no_slot_is_empty", rung = "durable_module" },
     { path = "module/tests/peer_mail.rs", function = "deleting_a_character_returns_its_priced_item_mail_to_a_sender_on_another_shard", rung = "durable_module" },
     { path = "module/src/mail.rs", function = "only_a_characters_priced_item_mail_goes_back_when_its_recipient_is_deleted", rung = "unit" },
-    { path = "module/src/mail.rs", function = "a_parcel_to_a_deleted_recipient_bounces_unless_it_is_a_cod_payment", rung = "unit" },
+    { path = "module/src/mail.rs", function = "a_parcel_in_flight_at_deletion_returns_only_a_priced_item_with_the_account_delay", rung = "unit" },
 ]
 
 [vmangos]
@@ -57,43 +63,7 @@ symbol = "WorldSession::HandleSendMail"
 status = "unverified"
 
 [[known_gaps]]
-description = "A send to a Character whose Mail another Shard holds never meets the Mail Limit. The sending Shard counts only its own Mail rows and routes the letter on, so a full mailbox on another Shard still receives it. Mail to a Character on the sending Shard is refused at the limit."
-path = "module/src/mail.rs"
-symbol = "mailbox_is_full"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L258-L264"
-
-[[known_gaps]]
-description = "A send asking more than 10,000 gold cash on delivery is logged and reported to online GMs on the sending Shard only. GMs on other Shards of the Realm miss the report."
-path = "module/src/native/mail.rs"
-symbol = "report_excessive_cod"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L161-L166"
-
-[[known_gaps]]
-description = "On a split Realm, a Mail still on its way when its recipient was deleted goes back to its sender at once when a Character sent it, it was not returned before and it is not a COD payment, whatever it carries. vmangos, which holds that Mail in the mailbox it deletes, returns it only with an item and a cash on delivery price, with the item delay described under `deletion_return_delay_follows_the_accounts`, and deletes any other with what it carries. The Realm Shard cannot tell it from a send made after the deletion, which vmangos refuses."
-path = "module/src/mail.rs"
-symbol = "bounces_from_deleted"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L4362-L4476"
-
-[[known_gaps]]
-description = "The copied letter has item GUID high word 0x40008000. The Golden Trace has 0x40000000."
-path = "module/src/items/guids.rs"
-symbol = "allocate_item_guids"
-evidence = "mail_delivery step keep_text, packet 169, objects[0].values.field_1 (tier 1 at 8bf0c62fe). vmangos d9173eca src/game/Handlers/MailHandler.cpp:853 HandleMailCreateTextItem."
-
-[[known_gaps]]
 description = "The mail_delivery scenario does not cover collecting money or an item from a letter, or cash on delivery: vmangos holds that Mail back for one hour (MailDelivery.Delay). A scenario needs a Fixture Verb that creates an already delivered Mail on both adapters, or a Reference Server with the delay at 0."
 path = "module/src/native/mail.rs"
 symbol = "receive"
 evidence = "vmangos d9173eca src/game/Handlers/MailHandler.cpp:553 HandleMailTakeItem and :679 HandleMailTakeMoney"
-
-[[known_gaps]]
-description = "The mail package setting Mails.COD.ForceTag.MaxLevel compares the highest Character level on the sending Shard. A higher level Character on another Shard of a split Realm cannot suppress the tag."
-path = "module/src/mail.rs"
-symbol = "delivery_subject"
-evidence = "vmangos d9173eca Handlers/MailHandler.cpp:168-170 checks GetAccountMaxLevel. CharacterProfile in module/src/native/directory.rs carries the Account ID without the level."
-
-[[known_gaps]]
-description = "MailSpam counts distinct recipient Accounts on the sending Shard. A sender using Characters on different Shards can exceed a Realm-wide limit. Local GMs see both Characters and a message excerpt, but no log ID for the full message."
-path = "module/src/mail.rs"
-symbol = "allow_send"
-evidence = "vmangos d9173eca AccountMgr.cpp:512-530 stores one history per Account. Handlers/MailHandler.cpp:330-353 logs message details and reports the log ID to GMs. LyraCore stores game_mail_contact on the sending Shard and reports through native/mail.rs notify_staff."

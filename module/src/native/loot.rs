@@ -71,7 +71,18 @@ fn loot_removed(slot: u8) -> Packet {
 
 /// Takes `slot` out of every Loot Window open on `source`, as vmangos `Loot::NotifyItemRemoved`.
 pub(crate) fn remove_from_windows(ctx: &ReducerContext, source: u64, slot: u8) {
-    let packet = loot_removed(slot);
+    notify_windows(ctx, source, loot_removed(slot));
+}
+
+pub(crate) fn clear_money(ctx: &ReducerContext, source: u64) {
+    notify_windows(
+        ctx,
+        source,
+        super::bounded(ServerOpcodeMessage::SMSG_LOOT_CLEAR_MONEY),
+    );
+}
+
+fn notify_windows(ctx: &ReducerContext, source: u64, packet: Packet) {
     for viewer in ctx.db.game_native_player().by_open_loot().filter(source) {
         super::send_raw(
             ctx,
@@ -468,8 +479,8 @@ pub(super) fn receive(
                 .guid()
                 .find(target)
                 .map_or(0, |row| row.money);
-            // An emptied corpse opens only to skin it, which asks eligibility at the kill alone.
-            let reached = if crate::loot::corpse_is_looted(ctx, target, money) {
+            let skinning = crate::loot::corpse_is_looted(ctx, target, money);
+            let reached = if skinning {
                 crate::loot::reach_corpse_to_skin(ctx, guid, target).map(drop)
             } else {
                 crate::loot::open_creature_corpse(ctx, guid, target)
@@ -480,11 +491,9 @@ pub(super) fn receive(
             // Player::SendLoot releases even a window on this same corpse. This can
             // free the round-robin turn before we compute the new listing.
             close_window(ctx, guid);
-            let items = items(ctx, target, guid);
             let master_list = master_list(ctx, guid, target);
-            let skinning = items.is_empty() && money == 0;
             if skinning {
-                if let Err(reason) = crate::professions::skin_corpse(ctx, guid, target) {
+                if let Err(reason) = crate::professions::open_skinning(ctx, guid, target) {
                     let (opcode, body) =
                         codec::build_loot_response_raw(target, codec::LOOT_TYPE_CORPSE, 0, &[]);
                     let replies = master_list.into_iter().chain([Packet { opcode, body }]);
@@ -499,6 +508,7 @@ pub(super) fn receive(
             } else {
                 codec::LOOT_TYPE_CORPSE
             };
+            let items = items(ctx, target, guid);
             show(ctx, connection, guid, target, loot_type, money, &items);
             if !skinning {
                 set_looting(ctx, guid, true);
@@ -522,14 +532,6 @@ pub(super) fn receive(
             // vmangos HandleLootMoneyOpcode answers no refusal.
             crate::loot::claim_money(ctx, guid, current)
                 .map_err(|reason| Rollback::silent(reason.as_tag()))?;
-            for viewer in ctx.db.game_native_player().by_open_loot().filter(current) {
-                super::send(
-                    ctx,
-                    viewer.connection_id,
-                    ServerOpcodeMessage::SMSG_LOOT_CLEAR_MONEY,
-                    false,
-                )?;
-            }
             Ok(())
         }
         ClientOpcodeMessage::CMSG_AUTOSTORE_LOOT_ITEM(c) => {

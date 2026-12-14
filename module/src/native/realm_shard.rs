@@ -948,6 +948,7 @@ pub(super) fn drop_away(
         super::battleground::route::away_ended(ctx, away.character_guid, away.world);
         crate::meeting_stone::remove_solo_seeker(ctx, away.character_guid);
         aways.account_id().delete(account_id);
+        super::session_population::changed(ctx);
         super::realm_guild::away_ended(ctx, &away);
         super::realm_communication::away_ended(ctx, away.character_guid);
     }

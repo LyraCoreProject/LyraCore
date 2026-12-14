@@ -3,6 +3,16 @@
   "name": "vmangos-4641790",
   "commit": "464179081673cfd240f7ffe7f0daf96bca0b5a70",
   "tables": {
+    "auctionhousebot": {
+      "columns": {
+        "integer": [
+          "bid",
+          "buyout",
+          "item",
+          "stack"
+        ]
+      }
+    },
     "area_template": {
       "columns": {
         "integer": [

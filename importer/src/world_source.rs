@@ -280,6 +280,10 @@ impl WorldSource {
     }
 
     fn selected_rows(&self, table: &str, projection: Option<&[&str]>) -> Result<Vec<Row>> {
+        // The optional bot has no stock on worlds without its source table.
+        if table == "auctionhousebot" && !self.connection.table_exists(None, table)? {
+            return Ok(Vec::new());
+        }
         let mut rows = read_rows(&self.connection, table, projection, &self.profile)?;
         if table == "spell_template" {
             // Small schema fixtures may model only the fields read by a dependency scan.

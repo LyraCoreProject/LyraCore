@@ -118,6 +118,10 @@ pub(crate) mod character_owned_tripwire {
             "The letter copies own the text. creator_guid is the original sender's signature and survives sender deletion. drop_letter_text releases counted copies.",
         ),
         (
+            &["game_deleted_mail_item"],
+            "Recovery records retain the original recipient guid after an unknown attachment is removed, including across Character deletion and Transfer",
+        ),
+        (
             &["game_mail_transaction", "game_auction_sale", "game_trade_transaction"],
             "Transaction logs retain participant guids across Character deletion and Transfer",
         ),

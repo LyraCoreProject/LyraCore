@@ -40,6 +40,7 @@ pub struct OfferSlot {
     pub random_property_id: u32,
     pub wrapped: bool,
     pub gift_creator_guid: u64,
+    pub creator_guid: u64,
     pub spell_charges: u32,
     pub lock_id: u32,
 }
@@ -49,7 +50,7 @@ pub fn encode_offer(gold: u32, slots: &[OfferSlot]) -> String {
         .iter()
         .map(|s| {
             format!(
-                "{},{},{},{},{},{},{},{},{},{},{},{}",
+                "{},{},{},{},{},{},{},{},{},{},{},{},{}",
                 s.trade_slot,
                 s.entry,
                 s.display_id,
@@ -61,7 +62,8 @@ pub fn encode_offer(gold: u32, slots: &[OfferSlot]) -> String {
                 u8::from(s.wrapped),
                 s.gift_creator_guid,
                 s.spell_charges,
-                s.lock_id
+                s.lock_id,
+                s.creator_guid
             )
         })
         .collect();
@@ -74,8 +76,8 @@ pub fn decode_offer(payload: &str) -> Option<(u32, Vec<OfferSlot>)> {
     let mut slots = Vec::new();
     for part in body.split(';').filter(|p| !p.is_empty()) {
         let f: Vec<&str> = part.split(',').collect();
-        // A trade event queued by an older Module has 7, 8 or 10 fields.
-        if !matches!(f.len(), 7 | 8 | 10 | 12) {
+        // A trade event queued by an older Module has 7, 8, 10 or 12 fields.
+        if !matches!(f.len(), 7 | 8 | 10 | 12 | 13) {
             return None;
         }
         slots.push(OfferSlot {
@@ -94,6 +96,7 @@ pub fn decode_offer(payload: &str) -> Option<(u32, Vec<OfferSlot>)> {
             },
             gift_creator_guid: f.get(9).map(|v| v.parse()).transpose().ok()?.unwrap_or(0),
             spell_charges: f.get(10).map(|v| v.parse()).transpose().ok()?.unwrap_or(0),
+            creator_guid: f.get(12).map(|v| v.parse()).transpose().ok()?.unwrap_or(0),
             lock_id: f.get(11).map(|v| v.parse()).transpose().ok()?.unwrap_or(0),
         });
     }
@@ -126,6 +129,7 @@ mod tests {
                 random_property_id: 117,
                 wrapped: false,
                 gift_creator_guid: 0,
+                creator_guid: 0,
                 spell_charges: 0,
                 lock_id: 0,
             },
@@ -140,6 +144,7 @@ mod tests {
                 random_property_id: 0,
                 wrapped: true,
                 gift_creator_guid: 4_294_967_297,
+                creator_guid: 7,
                 spell_charges: u32::MAX,
                 lock_id: 42,
             },

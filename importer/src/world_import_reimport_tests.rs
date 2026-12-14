@@ -591,7 +591,7 @@ fn an_operator_creature_authored_after_an_import_keeps_its_rows_through_a_reimpo
         .and_then(|load| load.rows.first())
         .map(|row| int(row.get("entry").unwrap()))
         .unwrap();
-    let loot = serde_json::json!({"item_entry": item.parse::<u32>().unwrap(), "chance_bp": 7500, "min_count": 1, "count": 2, "group_id": 1, "quest_only": false});
+    let loot = serde_json::json!({"item_entry": item.parse::<u32>().unwrap(), "chance_bp": 7500, "min_count": 1, "count": 2, "group_id": 1, "quest_only": false, "condition_id": 0});
     let edits = serde_json::json!([
         {"createCreature": {"fields": fields}},
         {"setCreatureDisplays": {"entry": entry, "displays": [

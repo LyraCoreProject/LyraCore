@@ -1224,6 +1224,7 @@ mod tests {
         ("gossip", "game_npc_text"),
         ("gossip", "game_npc_text_slot"),
         ("gossip", "game_point_of_interest"),
+        ("items", "game_auction_house_bot"),
         ("items", "game_creature_loot"),
         ("items", "game_item_property_weight"),
         ("items", "game_item_query"),

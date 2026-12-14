@@ -482,14 +482,14 @@ pub(crate) fn spell_charges_changed(
 }
 
 // Player::SendEnchantmentLog and WorldPackets::Item::EnchantmentLog::AppendBodyTo.
-// Temporary enchant targets currently belong to the caster.
 fn enchantment_messages(
+    caster: u64,
     owner: u64,
     entry: u32,
     old: u32,
     new: u32,
 ) -> impl Iterator<Item = (bool, Vec<u8>)> {
-    [(0, old, false), (owner, new, false), (owner, new, true)]
+    [(0, old, false), (caster, new, false), (caster, new, true)]
         .into_iter()
         .filter(|&(_, enchant, _)| enchant != 0)
         .map(move |(caster, enchant, peers)| {
@@ -503,9 +503,15 @@ fn enchantment_messages(
         })
 }
 
-pub(crate) fn enchantment_log(ctx: &ReducerContext, item: &ItemInstance, old: u32, new: u32) {
+pub(crate) fn enchantment_log(
+    ctx: &ReducerContext,
+    caster: u64,
+    item: &ItemInstance,
+    old: u32,
+    new: u32,
+) {
     const SMSG_ENCHANTMENTLOG: u16 = 471;
-    for (peers, body) in enchantment_messages(item.owner_guid, item.entry, old, new) {
+    for (peers, body) in enchantment_messages(caster, item.owner_guid, item.entry, old, new) {
         if peers {
             super::visibility::broadcast(ctx, item.owner_guid, SMSG_ENCHANTMENTLOG, body, true);
         } else {
@@ -518,7 +524,7 @@ pub(crate) fn temporary_enchantment_changed(ctx: &ReducerContext, item: &ItemIns
     if !super::has_world_session(ctx, item.owner_guid) {
         return;
     }
-    let temporary = super::view::item(ctx, item).temporary_enchantment;
+    let (temporary, remaining_seconds) = super::view::temporary_enchantment(ctx, item.guid);
     let (opcode, body) = codec::build_temporary_enchantment_values(item.guid, temporary);
     let mut packets = vec![Packet { opcode, body }];
     if temporary.enchantment != 0 {
@@ -526,7 +532,7 @@ pub(crate) fn temporary_enchantment_changed(ctx: &ReducerContext, item: &ItemIns
             Box::new(codec::build_item_enchant_time_update(
                 item.guid,
                 item.owner_guid,
-                temporary.duration_ms / 1000,
+                remaining_seconds,
             )),
         )));
     }
@@ -873,10 +879,8 @@ pub(super) fn receive(
                     c.targets.target_flags.get_unit(),
                 ) {
                     (Some(ItemTarget::Item { item }), _) => ItemUseTarget::Item(item.guid()),
-                    // The trade cast path currently accepts spellbook enchants. Never
-                    // redirect a trade slot to the user or run its secondary spells for free.
-                    (Some(ItemTarget::TradeItem { .. }), _) => {
-                        return Err(ItemRefusal::NotRightNow)
+                    (Some(ItemTarget::TradeItem { trade_item }), _) => {
+                        ItemUseTarget::Trade(trade_item.guid())
                     }
                     (_, Some(unit)) if unit.unit_target.guid() != 0 => {
                         ItemUseTarget::Unit(unit.unit_target.guid())
@@ -988,8 +992,16 @@ mod tests {
     }
 
     #[test]
+    fn trade_enchant_log_identifies_the_partner_as_caster() {
+        for (_, body) in enchantment_messages(9, 7, 25, 0, 40) {
+            assert_eq!(body[..8], 9u64.to_le_bytes());
+            assert_eq!(body[8..16], 7u64.to_le_bytes());
+        }
+    }
+
+    #[test]
     fn sharpening_logs_the_enchant_to_owner_and_observers() {
-        let messages: Vec<_> = enchantment_messages(7, 25, 0, 40).collect();
+        let messages: Vec<_> = enchantment_messages(7, 7, 25, 0, 40).collect();
         let mut body = vec![
             7, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 25, 0, 0, 0, 40, 0, 0, 0, 0,
         ];
@@ -1001,7 +1013,7 @@ mod tests {
 
     #[test]
     fn replacing_an_enchant_first_reports_the_fade_only_to_the_owner() {
-        let mut messages = enchantment_messages(7, 25, 40, 41);
+        let mut messages = enchantment_messages(7, 7, 25, 40, 41);
         assert_eq!(
             messages.next(),
             Some((
@@ -1009,7 +1021,7 @@ mod tests {
                 vec![0, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 25, 0, 0, 0, 40, 0, 0, 0, 0]
             ))
         );
-        assert!(messages.eq(enchantment_messages(7, 25, 0, 41)));
-        assert_eq!(enchantment_messages(7, 25, 40, 0).count(), 1);
+        assert!(messages.eq(enchantment_messages(7, 7, 25, 0, 41)));
+        assert_eq!(enchantment_messages(7, 7, 25, 40, 0).count(), 1);
     }
 }

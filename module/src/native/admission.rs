@@ -114,10 +114,14 @@ pub(super) fn request(
 }
 
 pub(super) fn remove(ctx: &ReducerContext, connection_id: ConnectionId) {
-    ctx.db
+    if ctx
+        .db
         .game_native_admission()
         .connection_id()
-        .delete(connection_id);
+        .delete(connection_id)
+    {
+        super::session_population::changed(ctx);
+    }
 }
 
 /// Whether a ticket of the Account waits in the Login Queue.
@@ -201,6 +205,7 @@ fn admits(limits: &NativeAdmissionLimits, active: u32, entering: u32, replacing:
 
 pub(crate) fn reset_statistics(ctx: &ReducerContext) {
     let mut state = limits(ctx);
+    super::session_population::changed(ctx);
     state.started_secs = crate::time::now_secs(ctx);
     state.peak_active = 0;
     state.peak_queued = 0;
@@ -321,6 +326,7 @@ fn drain(ctx: &ReducerContext, new_connection: Option<ConnectionId>) -> Result<(
             }
         }
     }
+    super::session_population::publish(ctx, active, false);
     limits.peak_active = limits.peak_active.max(active);
     limits.peak_queued = limits.peak_queued.max(position);
     save(ctx, limits);

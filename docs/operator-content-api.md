@@ -151,6 +151,14 @@ the imported mapping. Package Deltas can claim `wrapped_gift` on `game_item_temp
 
 There is no item delete. Instances, loot, quests and vendors can refer to an item.
 
+The World Editor’s `setVendorOffers` takes `item_entry` and `max_count`. It preserves an existing condition, rejects ambiguous duplicates and gives new offers condition zero.
+Each `setConditionalVendorOffers` offer requires `item_entry: u32`, `max_count: u32` and `condition_id: u32`.
+Vendor and loot editors must send the current condition ID to keep it, another ID from
+`game_gossip_condition` to replace it, or zero to clear it. Unknown nonzero IDs refuse the batch.
+When updating an older editor, include this field even for unconditional rows.
+The condition belongs to the individual [loot row](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/LootMgr.cpp#L149)
+or [vendor offer](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L18348).
+
 An empty `offers` list clears the vendor. `slot` is the zero-based list index. Vendor row IDs are
 explicit `max + 1` values, allocated before deleting the old rows. Imported explicit IDs do not
 advance SpacetimeDB's `auto_inc` sequence. `max_count = 0` means unlimited stock; a positive count
@@ -349,7 +357,7 @@ separate work.
 ## Item Refusals and limits
 
 Item edits refuse a missing update target, a Package Item Range entry, or a Fixture-Reserved item.
-Vendor replacement refuses a missing creature template, a missing item, or duplicate item entries.
+Vendor replacement refuses a missing creature template, a missing item, or duplicate pairs of item and condition.
 Vendor rows are not Package-claimable; offers may refer to Package or Fixture-Reserved items.
 A missing nonzero spell in any of the five spell slots is a Refusal. Range exhaustion is a Refusal.
 
@@ -473,7 +481,8 @@ nonzero, but the Operator must choose models that the client has. Gender and bou
 lookups use the display id across entries, so keep metadata for the same model consistent.
 
 `LootRow` has `item_entry: u32`, `chance_bp: u32`, `min_count: u32`, `count: u32`,
-`group_id: u32`, and `quest_only: bool`. `SkinRow` has the same fields except `quest_only`.
+`group_id: u32`, `condition_id: u32`, and `quest_only: bool`. `SkinRow` has the same fields except `quest_only`.
+Each loot row carries its own condition even when several rows share one item and group.
 Every field of a loot row is required. A dropped row gives a stack drawn evenly from `min_count`
 through `count`, as vmangos `LootItem` does. Send `min_count: 0` for a stack fixed at `count`, and
 send the imported row's `min_count` back to keep its range.

@@ -15,7 +15,7 @@ use lyracore_protocol::{
 use lyracore_shared::auction::{
     auction_notice, bid_increment, market_of, AuctionMarket, AuctionRefusal,
 };
-use spacetimedb::{ConnectionId, ReducerContext};
+use spacetimedb::{reducer, table, ConnectionId, ReducerContext, Table};
 
 use super::{Rollback, Unhandled};
 use crate::{
@@ -25,6 +25,58 @@ use crate::{
     reputation::game_player_reputation,
     skill::game_player_skill,
 };
+
+#[table(accessor = game_native_world_peer)]
+pub struct WorldPeer {
+    #[primary_key]
+    pub connection_id: ConnectionId,
+    pub address: u128,
+}
+crate::outside_table_catalog!(game_native_world_peer);
+
+#[reducer]
+pub fn native_world_peer(ctx: &ReducerContext, peer: String) -> Result<(), String> {
+    let connection_id = super::connection_id(ctx)?;
+    let ip = peer
+        .parse::<std::net::IpAddr>()
+        .map_err(|_| "invalid world address")?;
+    // Addresses only need equality across Worlds. Keep the literal out of the auction log.
+    let digest = blake3::hash(ip.to_canonical().to_string().as_bytes());
+    let address = u128::from_le_bytes(digest.as_bytes()[..16].try_into().unwrap());
+    ctx.db.game_native_world_peer().insert(WorldPeer {
+        connection_id,
+        address,
+    });
+    Ok(())
+}
+
+pub(super) fn forget_peer(ctx: &ReducerContext, connection: ConnectionId) {
+    ctx.db
+        .game_native_world_peer()
+        .connection_id()
+        .delete(connection);
+}
+
+#[derive(Default, spacetimedb::SpacetimeType)]
+pub(crate) struct SearchSession {
+    pub locale: u8,
+    pub address: u128,
+}
+
+pub(crate) fn search_session(ctx: &ReducerContext, guid: u64) -> SearchSession {
+    let Some(player) = super::world_session(ctx, guid) else {
+        return SearchSession::default();
+    };
+    SearchSession {
+        locale: player.locale,
+        address: ctx
+            .db
+            .game_native_world_peer()
+            .connection_id()
+            .find(player.connection_id)
+            .map_or(0, |peer| peer.address),
+    }
+}
 
 enum Query {
     Browse(codec::AuctionBrowseRequest),
@@ -358,7 +410,14 @@ fn page(
     };
     let usable = matches!(&query, Query::Browse(request) if request.usable_only);
     let (viewer, eligibility) = viewer(ctx, &user, usable);
-    page_for(ctx, &viewer, eligibility.as_ref(), house, query)
+    page_for(
+        ctx,
+        &viewer,
+        eligibility.as_ref(),
+        house,
+        query,
+        search_session(ctx, guid),
+    )
 }
 
 #[derive(spacetimedb::SpacetimeType)]
@@ -440,7 +499,12 @@ pub(super) fn viewer(
     (viewer, Some(eligibility))
 }
 
-fn matches_name(base: &str, search: &str, suffix: impl FnOnce() -> Option<String>) -> bool {
+fn matches_name(
+    locale: u8,
+    base: &str,
+    search: &str,
+    suffix: impl FnOnce() -> Option<String>,
+) -> bool {
     if search.is_empty() {
         return true;
     }
@@ -450,7 +514,16 @@ fn matches_name(base: &str, search: &str, suffix: impl FnOnce() -> Option<String
     let base = base.to_lowercase();
     base.contains(search)
         || suffix().is_some_and(|suffix| {
-            !suffix.is_empty() && format!("{base} {}", suffix.to_lowercase()).contains(search)
+            if suffix.is_empty() {
+                return false;
+            }
+            let suffix = suffix.to_lowercase();
+            match locale {
+                1 => format!("{suffix} {base}"),
+                4 | 5 => format!("{suffix}{base}"),
+                _ => format!("{base} {suffix}"),
+            }
+            .contains(search)
         })
 }
 
@@ -563,7 +636,21 @@ fn page_for(
     eligibility: Option<&Eligibility>,
     house: u32,
     query: Query,
+    session: SearchSession,
 ) -> (Vec<codec::AuctionView>, u32) {
+    use crate::auction::game_auction_lock;
+    use lyracore_shared::constants::localized_text::{ITEM, PROPERTY_SUFFIX};
+    let available = |id| {
+        auctions::available_for(
+            ctx.db.game_auction_lock().auction_id().find(id),
+            session.address,
+        )
+    };
+    // BuildListAuctionItems advances the unfiltered iterator before skipping locked rows.
+    let unfiltered = matches!(&query, Query::Browse(r) if r.name.is_empty()
+        && r.minimum_level.is_none() && r.maximum_level.is_none()
+        && r.item_class.is_none() && r.item_subclass.is_none() && r.quality.is_none()
+        && r.inventory_type.is_none() && !r.usable_only);
     let guid = viewer.guid;
     let (mut rows, offset) = match &query {
         Query::Browse(request) => {
@@ -624,11 +711,20 @@ fn page_for(
         let Query::Browse(request) = &query else {
             return true;
         };
+        if !unfiltered && !available(row.id) {
+            return false;
+        }
         ctx.db
             .game_item_template()
             .entry()
             .find(row.item_entry)
-            .is_some_and(|item| {
+            .is_some_and(|mut item| {
+                if !name.is_empty() {
+                    if item.name.is_empty() {
+                        return false;
+                    }
+                    super::locale::apply(ctx, session.locale, ITEM, row.item_entry, &mut item.name);
+                }
                 const CHEST: u32 = 5;
                 const ROBE: u8 = 20;
                 request.minimum_level.is_none_or(|minimum| {
@@ -658,7 +754,7 @@ fn page_for(
                                 base_standing,
                             )
                             && !known_recipe(ctx, viewer, &item)))
-                    && matches_name(&item.name, &name, || {
+                    && matches_name(session.locale, &item.name, &name, || {
                         if row.random_property_id == 0 {
                             return None;
                         }
@@ -666,7 +762,16 @@ fn page_for(
                             .game_item_random_property()
                             .property_id()
                             .find(row.random_property_id)
-                            .map(|property| property.suffix)
+                            .map(|mut property| {
+                                super::locale::apply(
+                                    ctx,
+                                    session.locale,
+                                    PROPERTY_SUFFIX,
+                                    row.random_property_id,
+                                    &mut property.suffix,
+                                );
+                                property.suffix
+                            })
                     })
             })
     });
@@ -679,6 +784,7 @@ fn page_for(
     (
         rows.into_iter()
             .skip(offset as usize)
+            .filter(|row| !unfiltered || available(row.id))
             .take(50)
             .map(|row| codec::AuctionView {
                 id: row.id,
@@ -812,6 +918,7 @@ pub(super) fn realm_page(
     house: u32,
     kind: u8,
     body: &[u8],
+    session: SearchSession,
 ) -> Result<ServerOpcodeMessage, String> {
     let query = match kind {
         0 => Query::Browse(codec::decode_auction_browse(body).map_err(|error| error.to_string())?),
@@ -821,7 +928,7 @@ pub(super) fn realm_page(
         2 => bidder_query(body)?,
         _ => return Err("unknown Listing query".into()),
     };
-    let (rows, total) = page_for(ctx, viewer, eligibility, house, query);
+    let (rows, total) = page_for(ctx, viewer, eligibility, house, query, session);
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
     Ok(match kind {
         0 => ServerOpcodeMessage::SMSG_AUCTION_LIST_RESULT(Box::new(
@@ -928,13 +1035,31 @@ mod tests {
     }
 
     #[test]
+    fn localized_property_search_observes_word_order_and_spacing() {
+        let suffix = || Some("곰의".to_owned());
+        assert!(matches_name(1, "검", "곰의 검", suffix));
+        assert!(!matches_name(1, "검", "검 곰의", suffix));
+        for locale in [4, 5] {
+            assert!(matches_name(locale, "劍", "熊之劍", || Some(
+                "熊之".into()
+            )));
+            assert!(!matches_name(locale, "劍", "熊之 劍", || Some(
+                "熊之".into()
+            )));
+        }
+        assert!(matches_name(2, "Épée", "épée de l’ours", || Some(
+            "de l’Ours".into()
+        )));
+    }
+
+    #[test]
     fn auction_name_search_includes_the_listed_property_suffix() {
         let suffix = || Some("of the Bear".to_owned());
-        assert!(matches_name("Blade", "blade of the", suffix));
-        assert!(matches_name("Blade", "bear", suffix));
-        assert!(!matches_name("Blade", "bear", || None));
-        assert!(!matches_name("", "bear", suffix));
-        assert!(matches_name("Blade", "lade", || panic!("base matched")));
+        assert!(matches_name(0, "Blade", "blade of the", suffix));
+        assert!(matches_name(0, "Blade", "bear", suffix));
+        assert!(!matches_name(0, "Blade", "bear", || None));
+        assert!(!matches_name(0, "", "bear", suffix));
+        assert!(matches_name(0, "Blade", "lade", || panic!("base matched")));
     }
 
     #[test]
