@@ -177,6 +177,7 @@ pub(crate) fn effective_crit_bp(ctx: &ReducerContext, attacker: &WorldEntity) ->
         ctx,
         attacker,
         crate::skill::effective_weapon_skill(ctx, attacker),
+        false,
     )
 }
 
@@ -185,6 +186,7 @@ pub(crate) fn effective_ranged_crit_bp(ctx: &ReducerContext, attacker: &WorldEnt
         ctx,
         attacker,
         crate::skill::effective_ranged_weapon_skill(ctx, attacker),
+        true,
     )
 }
 
@@ -192,8 +194,9 @@ fn crit_bp_for_weapon_skill(
     ctx: &ReducerContext,
     attacker: &WorldEntity,
     weapon_skill: u32,
+    ranged: bool,
 ) -> u32 {
-    let bonus = crate::modifiers::combat_field_bonus(ctx, attacker.guid, crate::spell::COMBAT_CRIT)
+    let bonus = crate::spell::bonuses::weapon_crit_bonus(ctx, attacker.guid, ranged)
         + crate::items::equipped_stat_bonus(ctx, attacker.guid, crate::items::EquipStat::Crit);
     if !attacker.is_player() {
         return (500 + bonus).clamp(0, 10_000) as u32;

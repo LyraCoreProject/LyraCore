@@ -2865,7 +2865,7 @@ Flattened defense enchantments contribute to the temporary skill bonus. Combat a
 | 47 ModParryPercent | 28 | unrestricted parry chance | Attack table only | 13665 |
 | 49 ModDodgePercent | 89 | dodge chance | Attack table only | 13669 |
 | 51 ModBlockPercent | 24 | block chance | Attack table only | 13674 |
-| 52 ModCritPercent | 384 | effective_crit_bp / effective_ranged_crit_bp and both wire fields; percent to basis points | Correct when unrestricted; weapon-restricted 9132 inert | 7597 |
+| 52 ModCritPercent | 384 | effective_crit_bp / effective_ranged_crit_bp and both wire fields; percent to basis points | Checks weapon subclass and source item for restricted effects such as 9132 | 7597 |
 | 54 ModHitChance | 192 | effective_miss_bp; percent to basis points | Correct | 15464 |
 | 55 ModSpellHitChance | 76 | spell hit before binary resistance | Enabled | 23727 |
 | 56 Transform | 7 | transform by creature entry | Requires a creature entry | 8299 |
@@ -2890,7 +2890,7 @@ Flattened defense enchantments contribute to the temporary skill bonus. Combat a
 | 131 ModRangedAttackPowerVersus | 39 | ranged AP by creature mask | Enabled | 14097 |
 | 135 ModHealingDone | 1017 | healing_power; flat healing by school mask | Correct | 7678 |
 | 138 ModMeleeHaste | 3 | melee swing speed | Enabled | 18065 |
-| 139 ForceReaction | 1 | faction reaction needs mechanics | Inert | 28282 |
+| 139 ForceReaction | 1 | Ashbringer forced reputation | Enabled | 28282 |
 | 140 ModRangedHaste | 1 | ranged swing speed | Enabled | 23674 |
 | 141 ModRangedAmmoHaste | 21 | ranged swing speed with ammunition | Enabled | 14824 |
 | 144 SafeFall | 2 | fall damage reduction | Enabled | 23409 |

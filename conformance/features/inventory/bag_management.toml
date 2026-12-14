@@ -167,7 +167,7 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 needs_real_client = true
 
 [[known_gaps]]
-description = "Equip still skips unscripted Dummy effects, TrackResources, OverrideClassScripts, ForceReaction, unsupported spell modifier operations or masks, transforms without a creature entry and triggers lacking required metadata. Weapon-restricted crit and area stat, spell-crit and damage effects remain inert. Avoidance bonuses affect attack rolls but lack full character sheet projection. Non-aura equip effects, a scenario and real-client checks remain open."
+description = "Equip still skips unscripted Dummy effects, TrackResources, OverrideClassScripts, unsupported spell modifier operations or masks, transforms without a creature entry and triggers lacking required metadata. Area stat, spell-crit and damage effects remain inert. Avoidance bonuses affect attack rolls but lack full character sheet projection. Non-aura equip effects, a scenario and real-client checks remain open."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "apply_item_auras"
 evidence = "Unsupported casts retain inert Aura holders and publish repair updates stale cast metadata automatically. Source-backed durable equip tests cover supported aura effects at ItemInstance writes and world entry. The 52-type source-to-consumer audit is in docs/schema.md#equip-aura-support; pinned vmangos Player::ApplyEquipSpell performs a triggered cast of the full spell."
@@ -470,6 +470,16 @@ rung = "unit"
 [[tests]]
 path = "module/src/spell/scheduler.rs"
 function = "percent_damage_uses_the_current_maximum_and_truncates_whole_points"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "missile_crit_keeps_its_weapon_filter_on_equip"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/bonuses.rs"
+function = "restricted_crit_matches_its_cast_weapon_and_never_counts_a_talent_twice"
 rung = "unit"
 
 [[tests]]

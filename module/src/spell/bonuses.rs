@@ -50,6 +50,52 @@ fn fits_weapon(ctx: &ReducerContext, guid: u64, slot: u8, header: &Spell) -> boo
                 != 0)
 }
 
+// Player::_ApplyWeaponDependentAuraCritMod shares the melee field between
+// hands. Only the weapon that supplied an item aura may activate it.
+fn crit_source_matches(source: u64, slot: u8, equipped: impl FnOnce() -> Option<u64>) -> bool {
+    if source == 0 {
+        slot != crate::items::equip_slot::OFFHAND
+    } else {
+        equipped() == Some(source)
+    }
+}
+
+pub(crate) fn weapon_crit_bonus(ctx: &ReducerContext, guid: u64, ranged: bool) -> i32 {
+    use crate::items::equip_slot::{MAINHAND, OFFHAND, RANGED};
+    let slots: &[u8] = if ranged {
+        &[RANGED]
+    } else {
+        &[MAINHAND, OFFHAND]
+    };
+    crate::modifiers::aura_total(ctx, guid, |aura| {
+        if aura.eff_kind != super::A_MOD_COMBAT || aura.eff_p0 != i32::from(super::COMBAT_CRIT) {
+            return false;
+        }
+        let Some(header) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
+            return true;
+        };
+        if header.equipped_item_class == -1 {
+            return true;
+        }
+        let source = aura.item_guid(ctx);
+        slots.iter().any(|&slot| {
+            crit_source_matches(source, slot, || {
+                crate::items::item_in_slot(ctx, guid, slot).map(|item| item.guid)
+            }) && fits_weapon(ctx, guid, slot, &header)
+        })
+    })
+}
+
+#[test]
+fn restricted_crit_matches_its_cast_weapon_and_never_counts_a_talent_twice() {
+    use crate::items::equip_slot::{MAINHAND, OFFHAND, RANGED};
+    assert!(crit_source_matches(0, MAINHAND, || None));
+    assert!(!crit_source_matches(0, OFFHAND, || Some(3)));
+    assert!(crit_source_matches(3, OFFHAND, || Some(3)));
+    assert!(!crit_source_matches(3, RANGED, || Some(4)));
+    assert!(crit_source_matches(4, RANGED, || Some(4)));
+}
+
 pub(crate) fn damage_power(ctx: &ReducerContext, guid: u64, school: u8) -> i32 {
     auras_on(ctx, guid)
         .filter(|aura| {
