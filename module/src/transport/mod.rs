@@ -280,6 +280,14 @@ pub fn cross_transport_map(ctx: &ReducerContext, fired: TransportCrossing) {
             .guid()
             .find(passenger.character_guid);
         match (entity, pose) {
+            // ShipTransport::TeleportTransport removes creatures. A pet can rejoin its
+            // owner on the destination map through the normal pet restaging pass.
+            (Some(mut entity), _) if !entity.is_player() => {
+                leave(ctx, entity.guid);
+                entity.movement_flags &= !ON_TRANSPORT;
+                crate::creatures::leg::park(ctx, &entity);
+                entity.update(ctx);
+            }
             (Some(entity), Some(pose))
                 if entity.map_id == fired.map_id && entity.instance_id == 0 =>
             {
@@ -491,6 +499,68 @@ pub(crate) fn passenger_moved(
         });
     }
     Some(reported)
+}
+
+pub(crate) fn different_transports(ctx: &ReducerContext, follower: u64, target: u64) -> bool {
+    let passengers = ctx.db.game_transport_passenger();
+    if passengers.count() == 0 {
+        return false;
+    }
+    let entry = |guid| {
+        passengers
+            .character_guid()
+            .find(guid)
+            .map(|p| p.transport_entry)
+    };
+    entry(follower) != entry(target)
+}
+
+fn follow_passenger(
+    follower: &mut WorldEntity,
+    target: [f32; 4],
+    aboard: Option<TransportPassenger>,
+) -> Option<TransportPassenger> {
+    let [x, y, z, orientation] = target;
+    follower.place(x, y, z, MoveClock::Unchanged).unexplored();
+    follower.turn(orientation);
+    follower.leg_ends_ms = 0;
+    follower.movement_flags &= !ON_TRANSPORT;
+    aboard.map(|passenger| {
+        follower.movement_flags |= ON_TRANSPORT;
+        TransportPassenger {
+            character_guid: follower.guid,
+            ..passenger
+        }
+    })
+}
+
+/// FollowMovementGenerator switches ships before it tests the distance to its target.
+pub(crate) fn transfer_follower(ctx: &ReducerContext, guid: u64, target: u64) {
+    let entities = ctx.db.game_world_entity();
+    let (Some(mut follower), Some(leader)) =
+        (entities.guid().find(guid), entities.guid().find(target))
+    else {
+        return;
+    };
+    if follower.is_player()
+        || follower.dead
+        || follower.instance_id != 0
+        || leader.instance_id != 0
+        || follower.map_id != leader.map_id
+        || crate::spell::charm::possessor_of(ctx, guid).is_some()
+        || crate::spell::is_movement_blocked(ctx, guid)
+    {
+        return;
+    }
+    let aboard = passenger_on_map(ctx, &leader);
+    let at = crate::world::position(ctx, &leader).pose();
+    if let Some(row) = follow_passenger(&mut follower, at, aboard) {
+        reboard(ctx, row);
+    } else {
+        leave(ctx, guid);
+    }
+    crate::creatures::leg::park(ctx, &follower);
+    follower.update(ctx);
 }
 
 pub(crate) fn take_just_boarded(ctx: &ReducerContext, guid: u64) -> bool {
@@ -721,6 +791,31 @@ fn carry(ctx: &ReducerContext, mut entity: WorldEntity, [x, y, z, orientation]: 
 #[cfg(test)]
 mod boarding_tests {
     use super::{ground_before, login_pose, Pose, ON_TRANSPORT};
+
+    #[test]
+    fn a_follower_boards_at_the_targets_offset_and_lands_with_it_ashore() {
+        let guid = lyracore_shared::guid::creature(101, 8);
+        let mut follower = crate::helpers::tests::entity(guid, 0, 0, 0, 0);
+        let rider = super::TransportPassenger {
+            character_guid: 7,
+            transport_entry: 42,
+            x: -1.0,
+            y: 2.0,
+            z: 3.0,
+            orientation: 0.5,
+        };
+        let at = [35.0, -45.0, 8.0, 1.0];
+        let deck = super::follow_passenger(&mut follower, at, Some(rider.clone())).unwrap();
+        assert_eq!(deck.character_guid, guid);
+        assert_eq!(deck.transport_entry, rider.transport_entry);
+        assert_eq!(super::offset(&deck), super::offset(&rider));
+        assert_ne!(follower.movement_flags & ON_TRANSPORT, 0);
+        assert_eq!(crate::world::Position::stored(&follower).pose(), at);
+        let pier = [37.0, -38.0, 6.0, 0.0];
+        assert!(super::follow_passenger(&mut follower, pier, None).is_none());
+        assert_eq!(follower.movement_flags & ON_TRANSPORT, 0);
+        assert_eq!(crate::world::Position::stored(&follower).pose(), pier);
+    }
 
     #[test]
     fn login_checks_saved_offsets_and_the_carried_world_position() {

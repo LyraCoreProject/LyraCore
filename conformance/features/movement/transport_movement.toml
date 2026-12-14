@@ -33,11 +33,10 @@ path = "crates/lyracore-protocol/src/codec/update_object/tests.rs"
 function = "a_transport_refresh_removes_one_packed_guid"
 rung = "codec"
 
-[[known_gaps]]
-description = "A following creature does not become a Passenger when its target boards. vmangos moves the follower aboard at the target offset and removes it when the target disembarks."
+[[tests]]
 path = "module/src/transport/mod.rs"
-symbol = "passenger_moved"
-evidence = "Source reading at d9173eca. TargetedMovementGenerator.cpp FollowMovementGenerator<T>::_setTargetLocation calls GenericTransport::AddFollowerToTransport and RemoveFollowerFromTransport. passenger_moved returns None for every non-player."
+function = "a_follower_boards_at_the_targets_offset_and_lands_with_it_ashore"
+rung = "unit"
 
 [[known_gaps]]
 description = "Viewers cannot place a creature's chase spline relative to a moving Transport. When the creature and its victim are already aboard, vmangos sends SMSG_MONSTER_MOVE_TRANSPORT with the Transport GUID and deck-relative movement. LyraCore sends ordinary SMSG_MONSTER_MOVE without the Transport GUID."
