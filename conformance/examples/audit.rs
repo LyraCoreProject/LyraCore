@@ -10,6 +10,9 @@ use wire_client::{
     trace::{Origin, Provenance, Sha256Digest, Trace},
 };
 
+#[path = "audit/melee.rs"]
+mod melee;
+
 #[path = "scoreboard/evidence.rs"]
 mod evidence;
 use evidence::{ratchet, Audit, BehaviorAudit, CandidateCapture, Report, ScenarioResult};
@@ -342,10 +345,18 @@ fn write_report(directory: &Path, output: &Path, date: &str) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
+        [mode, attacker, victim] if mode == "melee-replay" => {
+            println!("{}", melee::replay(attacker.parse()?, victim.parse()?, std::io::stdin().lock())?);
+            Ok(())
+        }
+        [mode, adapter, account, character, victim, swings] if mode == "melee-tcp" => {
+            println!("{}", melee::collect(adapter, account, character, victim.parse()?, swings.parse()?)?);
+            Ok(())
+        }
         [mode, directory] if mode == "export" => export(Path::new(directory)),
         [mode, directory, scenario] if mode == "check" => check(Path::new(directory), scenario),
         [mode, directory, output, date] if mode == "report" => write_report(Path::new(directory), Path::new(output), date),
-        _ => bail!("audit export DIRECTORY | check DIRECTORY SCENARIO | report DIRECTORY OUTPUT_DIRECTORY DATE; use conformance/audit"),
+        _ => bail!("audit melee-replay ATTACKER VICTIM | melee-tcp ADAPTER ACCOUNT CHARACTER VICTIM SWINGS | export DIRECTORY | check DIRECTORY SCENARIO | report DIRECTORY OUTPUT_DIRECTORY DATE; use conformance/audit"),
     }
 }
 

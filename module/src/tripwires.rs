@@ -299,7 +299,6 @@ pub(crate) mod character_owned_tripwire {
                 "game_pending_cast",
                 "game_pending_spell_impact",
                 "game_ranged_impact_schedule",
-                "game_resurrect_request",
                 "game_school_lockout",
                 "game_self_resurrect_option",
                 "game_spell_cd",
@@ -368,10 +367,6 @@ pub(crate) mod character_owned_tripwire {
         (
             &["game_character"],
             "the root Character row deleted directly after its dependent state",
-        ),
-        (
-            &["game_corpse"],
-            "the Character's corpse is deleted directly through its deterministic corpse guid",
         ),
         (
             &["game_world_entity"],

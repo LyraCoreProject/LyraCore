@@ -258,7 +258,7 @@ pub struct TransportPassenger {
     pub y: f32,
     pub z: f32,
     pub orientation: f32,
-    /// The ship pose at which a creature's world-space leg is stored.
+    /// The ship pose at which a server-driven world-space leg is stored.
     #[default(None::<DeckFrame>)]
     pub deck: Option<DeckFrame>,
 }
@@ -1078,6 +1078,25 @@ pub(crate) fn passenger_frame(ctx: &ReducerContext, unit: &WorldEntity) -> Optio
         DeckFrame::at_passenger([at.x, at.y, at.z, at.orientation], offset(&row))
     });
     Some(frame.pose(unit.map_id))
+}
+
+/// A confused passenger starts walking in the frame of its last stored position.
+pub(crate) fn control_deck(ctx: &ReducerContext, mover: &WorldEntity) -> Option<(u64, Pose)> {
+    let mut row = passenger(ctx, mover.guid)?;
+    let carrier = guid(row.transport_entry);
+    let deck = match row.deck {
+        Some(deck) => deck,
+        None => {
+            let deck = DeckFrame::at_passenger(stored_pose(mover), offset(&row));
+            row.deck = Some(deck);
+            ctx.db
+                .game_transport_passenger()
+                .character_guid()
+                .update(row);
+            deck
+        }
+    };
+    Some((carrier, deck.pose(mover.map_id)))
 }
 
 pub(crate) fn creature_deck(ctx: &ReducerContext, mover: u64, map_id: u32) -> Option<(u64, Pose)> {

@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use anyhow::{bail, Context, Result};
 
+use crate::plan::{MigratedPetAura, MigratedPetCooldown};
 use crate::source::{ColumnType, Filter, Row, SourceDatabase, SourceKind};
 
 use ColumnType::{Float, Integer, Text};
@@ -82,6 +83,9 @@ pub(crate) struct LegacyPet {
     /// What the pet's last untraining cost in copper, and when, in Unix seconds.
     pub(crate) untrain_cost: u32,
     pub(crate) untrained_at_secs: u64,
+    pub(crate) saved_at_secs: u64,
+    pub(crate) cooldowns: Vec<MigratedPetCooldown>,
+    pub(crate) auras: Vec<MigratedPetAura>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -312,6 +316,8 @@ pub(crate) struct Dialect {
     mail_sender: &'static str,
     mail_receiver: &'static str,
     mail_text: &'static str,
+    pet_saved_at: &'static str,
+    pet_aura: [&'static str; 12],
     pet_owner: &'static str,
     pet_type: &'static str,
     pet_xp: &'static str,
@@ -357,6 +363,21 @@ const VMANGOS: Dialect = Dialect {
     mail_sender: "sender_guid",
     mail_receiver: "receiver_guid",
     mail_text: "item_text_id",
+    pet_saved_at: "save_time",
+    pet_aura: [
+        "caster_guid",
+        "stacks",
+        "charges",
+        "base_points0",
+        "base_points1",
+        "base_points2",
+        "periodic_time0",
+        "periodic_time1",
+        "periodic_time2",
+        "max_duration",
+        "duration",
+        "effect_index_mask",
+    ],
     pet_owner: "owner_guid",
     pet_type: "pet_type",
     pet_xp: "xp",
@@ -408,6 +429,21 @@ const CMANGOS: Dialect = Dialect {
     mail_sender: "sender",
     mail_receiver: "receiver",
     mail_text: "itemTextId",
+    pet_saved_at: "savetime",
+    pet_aura: [
+        "caster_guid",
+        "stackcount",
+        "remaincharges",
+        "basepoints0",
+        "basepoints1",
+        "basepoints2",
+        "periodictime0",
+        "periodictime1",
+        "periodictime2",
+        "maxduration",
+        "remaintime",
+        "effIndexMask",
+    ],
     pet_owner: "owner",
     pet_type: "PetType",
     pet_xp: "exp",
@@ -662,6 +698,30 @@ impl Dialect {
             ("item_text", vec![("id", Integer), ("text", Text)]),
             ("character_pet", self.pet_columns()),
             (
+                "pet_spell_cooldown",
+                vec![("guid", Integer), ("spell", Integer), ("time", Integer)],
+            ),
+            (
+                "pet_aura",
+                [
+                    ("guid", Integer),
+                    ("spell", Integer),
+                    ("item_guid", Integer),
+                ]
+                .into_iter()
+                .chain(self.pet_aura.iter().enumerate().map(|(index, &name)| {
+                    (
+                        name,
+                        if (3..6).contains(&index) && self.pet_saved_at == "save_time" {
+                            Float
+                        } else {
+                            Integer
+                        },
+                    )
+                }))
+                .collect(),
+            ),
+            (
                 "pet_spell",
                 vec![("guid", Integer), ("spell", Integer), ("active", Integer)],
             ),
@@ -734,6 +794,7 @@ impl Dialect {
             ("id", Integer),
             ("entry", Integer),
             (self.pet_owner, Integer),
+            (self.pet_saved_at, Integer),
             (self.pet_type, Integer),
             ("level", Integer),
             (self.pet_xp, Integer),
@@ -1039,6 +1100,8 @@ fn read_character(
     } else {
         Default::default()
     };
+    // The plan preserves inventory order, including Items relocated on arrival.
+    let item_guids: Vec<_> = items.iter().map(|item| item.item_guid).collect();
     Ok(LegacyCharacter {
         guid,
         account: row.number("account")?,
@@ -1152,7 +1215,7 @@ fn read_character(
         } else {
             Vec::new()
         },
-        pets: read_pets(database, dialect, guid)?,
+        pets: read_pets(database, dialect, guid, &item_guids)?,
         contacts: database
             .select("character_social", &["friend", "flags"], by_guid)?
             .into_iter()
@@ -1173,6 +1236,7 @@ fn read_pets(
     database: &mut dyn SourceDatabase,
     dialect: &Dialect,
     guid: u64,
+    item_guids: &[u64],
 ) -> Result<Vec<LegacyPet>> {
     let columns: Vec<&str> = dialect
         .pet_columns()
@@ -1214,9 +1278,67 @@ fn read_pets(
             react: row.number(dialect.pet_react)?,
             untrain_cost: row.number(dialect.pet_untrain_cost)?,
             untrained_at_secs: row.number(dialect.pet_untrained_at)?,
+            saved_at_secs: row.number(dialect.pet_saved_at)?,
+            cooldowns: database
+                .select(
+                    "pet_spell_cooldown",
+                    &["spell", "time"],
+                    Filter::Equals("guid", id),
+                )?
+                .iter()
+                .map(|cd| {
+                    Ok(MigratedPetCooldown {
+                        spell_id: cd.number("spell")?,
+                        ready_at_secs: cd.number("time")?,
+                    })
+                })
+                .collect::<Result<_>>()?,
+            auras: read_pet_auras(database, dialect, id, item_guids)?,
         });
     }
     Ok(pets)
+}
+
+fn read_pet_auras(
+    database: &mut dyn SourceDatabase,
+    dialect: &Dialect,
+    id: u64,
+    item_guids: &[u64],
+) -> Result<Vec<MigratedPetAura>> {
+    let names = dialect.pet_aura;
+    let mut columns = names.to_vec();
+    columns.extend(["spell", "item_guid"]);
+    let mut auras = Vec::new();
+    for row in database.select("pet_aura", &columns, Filter::Equals("guid", id))? {
+        let mask = row.number::<u8>(names[11])?;
+        let caster_guid = row.int(names[0])? as u64;
+        // Pet::Create puts the durable pet number in the entry bits of HIGHGUID_PET.
+        let self_cast = caster_guid >> 48 == 0xf140 && (caster_guid >> 24) & 0xff_ffff == id;
+        let item = row.number::<u64>("item_guid")?;
+        let cast_item = item_guids
+            .iter()
+            .position(|&guid| guid == item)
+            .map_or(0, |i| i as u32 + 1);
+        for index in 0..3 {
+            if mask & (1 << index) == 0 {
+                continue;
+            }
+            auras.push(MigratedPetAura {
+                caster_guid,
+                self_cast,
+                cast_item,
+                spell_id: row.number("spell")?,
+                effect_index: index as u8,
+                amount: row.float(names[3 + index])?.round() as i32,
+                period_ms: row.number(names[6 + index])?,
+                stacks: row.int(names[1])?.clamp(1, 255) as u8,
+                charges: row.int(names[2])?.clamp(0, 255) as u8,
+                max_duration_ms: row.number(names[9])?,
+                duration_ms: row.number(names[10])?,
+            });
+        }
+    }
+    Ok(auras)
 }
 
 /// MaNGOS `CharmInfo::LoadPetActionBar`: ten `state action` pairs, or a new bar for anything else.
@@ -1461,6 +1583,67 @@ pub(crate) mod tests {
     use super::*;
     use crate::source::fake::FakeDatabase;
     use crate::source::Value;
+
+    #[test]
+    fn pet_migration_reads_only_its_deadlines_and_masked_aura_effects() {
+        use Value::{Float, Int};
+        let mut database = source(SourceKind::Vmangos);
+        database.row(
+            "character_pet",
+            &[
+                ("id", Int(8)),
+                ("owner_guid", Int(3)),
+                ("save_time", Int(100)),
+            ],
+        );
+        for id in [8, 9] {
+            database.row(
+                "pet_spell_cooldown",
+                &[("guid", Int(id)), ("spell", Int(123)), ("time", Int(155))],
+            );
+            database.row(
+                "pet_aura",
+                &[
+                    ("guid", Int(id)),
+                    ("caster_guid", Int(0xf140_0000_0800_0001u64 as i64)),
+                    ("item_guid", Int(42)),
+                    ("spell", Int(51)),
+                    ("effect_index_mask", Int(5)),
+                    ("base_points0", Float(-2.0)),
+                    ("base_points2", Float(17.0)),
+                    ("periodic_time2", Int(3000)),
+                    ("duration", Int(4000)),
+                ],
+            );
+        }
+        let pet = read_pets(&mut database, Dialect::of(SourceKind::Vmangos), 3, &[5, 42])
+            .unwrap()
+            .pop()
+            .unwrap();
+        assert_eq!(pet.saved_at_secs, 100);
+        assert_eq!(
+            pet.cooldowns,
+            vec![MigratedPetCooldown {
+                spell_id: 123,
+                ready_at_secs: 155
+            }]
+        );
+        assert_eq!(pet.auras.len(), 2);
+        assert_eq!(pet.auras[0].amount, -2);
+        assert!(pet.auras[0].self_cast);
+        assert_eq!(pet.auras[0].cast_item, 2);
+        assert_eq!(pet.auras[0].caster_guid, 0xf140_0000_0800_0001);
+        let last = pet.auras[1];
+        assert_eq!(
+            (
+                last.effect_index,
+                last.amount,
+                last.period_ms,
+                last.duration_ms
+            ),
+            (2, 17, 3000, 4000)
+        );
+    }
 
     #[test]
     fn a_saved_pet_bar_of_ten_pairs_packs_each_state_over_its_action() {

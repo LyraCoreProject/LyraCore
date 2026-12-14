@@ -93,6 +93,7 @@ fn update_one(ctx: &ReducerContext, mut ai: ActiveTotem, scope: Option<&TickScop
     };
     if scope.is_some_and(|scope| !scope.covers(unit.instance_id))
         || unit.dead
+        || crate::spell::charm::is_charmed(ctx, unit.guid)
         || crate::spell::is_non_melee_spell_casting(ctx, unit.guid)
     {
         return;

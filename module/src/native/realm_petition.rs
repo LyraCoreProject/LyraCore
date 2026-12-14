@@ -481,6 +481,7 @@ fn settle(ctx: &ReducerContext, guid: u64) {
     } else {
         reconcile(ctx, guid);
     }
+    crate::ghost::payment_settled(ctx, guid);
 }
 
 fn retry_later(ctx: &ReducerContext, guid: u64) {

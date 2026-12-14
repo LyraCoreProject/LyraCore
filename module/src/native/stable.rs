@@ -165,6 +165,24 @@ mod tests {
     }
 
     #[test]
+    fn stabling_clears_the_bar_and_owner_link_and_reports_success() {
+        use lyracore_protocol::codec;
+        let packet = super::super::bounded(result(StableResult::SuccessStable));
+        assert_eq!((packet.opcode, packet.body), (0x0273, vec![8]));
+        let clear = super::super::bounded(ServerOpcodeMessage::SMSG_PET_SPELLS(Box::new(
+            codec::build_pet_spells_clear(),
+        )));
+        assert_eq!((clear.opcode, clear.body), (0x0179, vec![0; 8]));
+        let (opcode, body) =
+            codec::build_owner_pet_values(10, 0, codec::PlayerFieldBytes::default());
+        assert_eq!(opcode, 0x00a9);
+        let updates = codec::values_mask::parse_values_updates(&body);
+        assert_eq!(updates.len(), 1);
+        assert_eq!(updates[0].guid, 10);
+        assert_eq!(updates[0].fields, [(8, 0), (9, 0), (1222, 0)]);
+    }
+
+    #[test]
     fn the_listing_names_the_stable_master_then_counts_pets_and_bought_slots() {
         let packet = super::super::bounded(listing(
             0xF130_0000_0000_0007,

@@ -1,5 +1,5 @@
 use crate::game_creature_ai_summon_expiry;
-use spacetimedb::ReducerContext;
+use spacetimedb::{ReducerContext, Table};
 
 use crate::spell::{CastGateRefusal, P_ENTRY, T_SELF};
 use crate::{game_creature_template, game_world_entity, WorldEntity};
@@ -66,6 +66,16 @@ fn guardians_of(
         .game_world_entity()
         .by_owner_guid()
         .filter(owner_guid)
+        .filter(move |entity| !crate::spell::charm::is_charmed(ctx, entity.guid))
+        .chain({
+            use crate::spell::charm::game_charm;
+            ctx.db
+                .game_charm()
+                .iter()
+                .filter(move |row| row.summoner_guid == owner_guid)
+                .filter_map(move |row| ctx.db.game_world_entity().guid().find(row.charmed_guid))
+                .collect::<Vec<_>>()
+        })
         .filter(move |entity| entity.entry == entry && is_guardian(ctx, entity.guid))
 }
 

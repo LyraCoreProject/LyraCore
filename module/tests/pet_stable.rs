@@ -237,7 +237,7 @@ impl Stable {
     }
 
     fn live_pet_level(&self) -> Option<u32> {
-        let pet = guid::character_pet(self.hunter);
+        let pet = support::live_pet_guid(&self.shard, self.hunter)?;
         self.shard
             .query_rows(&format!(
                 "SELECT level FROM game_world_entity WHERE guid = {pet}"
@@ -269,6 +269,7 @@ impl Stable {
 fn a_hunter_buys_a_slot_stables_its_pet_and_swaps_it_for_a_second_tame() {
     let mut stable = stable("pet-stable-swap");
     let first = stable.tame();
+    let original = support::live_pet_guid(&stable.shard, stable.hunter).unwrap();
     stable.shard.assert_sql(&format!(
         "UPDATE game_hunter_pet SET name = 'Fang', level = 12 WHERE owner_guid = {}",
         stable.hunter
@@ -336,7 +337,12 @@ fn a_hunter_buys_a_slot_stables_its_pet_and_swaps_it_for_a_second_tame() {
         ["x", "y", "orientation"].map(|field| number::<f32>(&rows[0], field))
     };
     let [x, y, facing] = pose(stable.hunter);
-    let [px, py, pet_facing] = pose(guid::character_pet(stable.hunter));
+    let retrieved = support::live_pet_guid(&stable.shard, stable.hunter).unwrap();
+    assert_ne!(
+        retrieved, original,
+        "retrieving the first pet allocates a new world GUID"
+    );
+    let [px, py, pet_facing] = pose(retrieved);
     let (sin, cos) = facing.sin_cos();
     assert!(((px - x) * cos + (py - y) * sin).abs() < 0.01);
     assert!((py - y) * cos - (px - x) * sin > 2.0);
@@ -482,7 +488,7 @@ fn a_stabled_pet_stays_stabled_through_logout_and_a_dead_one_unstables_without_a
     );
     assert_eq!(replies.iter().filter(|(op, _)| *op == 0x0179).count(), 1);
     use wire_client::decode::{self, Field};
-    let pet = guid::character_pet(stable.hunter);
+    let pet = support::live_pet_guid(&stable.shard, stable.hunter).unwrap();
     let strength: u64 = number(
         &stable.shard.query_rows(&format!(
             "SELECT strength FROM game_world_entity WHERE guid = {pet}"
@@ -519,7 +525,7 @@ fn a_stabled_pet_stays_stabled_through_logout_and_a_dead_one_unstables_without_a
         .iter()
         .filter(|(op, _)| *op == SMSG_UPDATE_OBJECT)
         .flat_map(|(_, body)| parse_values_updates(body))
-        .filter(|update| update.guid == guid::character_pet(stable.hunter))
+        .filter(|update| update.guid == pet)
         .flat_map(|update| update.fields)
         .filter(|(field, _)| *field == lyracore_protocol::codec::update_mask::idx::UNIT_STAT0)
         .count();

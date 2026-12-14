@@ -355,6 +355,7 @@ pub(crate) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
     if unit.instance_id == 0 || !script_enabled(ctx, unit.map_id) {
         return;
     }
+    crate::creatures::cycle::instance_creature_created(ctx, unit);
     match unit.map_id {
         230 => super::blackrock_depths::arena::created(ctx, unit),
         blackrock_spire::MAP if unit.entry == 9259 => blackrock_spire::bannok(ctx, unit),

@@ -1254,6 +1254,10 @@ fn apply_movement(
         return Ok(());
     }
 
+    if moved && mover.is_player() {
+        crate::creatures::cycle::stealth_relocated(ctx, &mover, old_flags);
+    }
+
     if let Some(relay_body) = relay_body {
         crate::native::visibility::motion(ctx, mover_guid, opcode, &relay_body);
     }

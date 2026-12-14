@@ -411,6 +411,22 @@ pub fn wait_for_event_rows(subscription: &TableSubscription, table: &str) -> Vec
     rows
 }
 
+/// Read the GUID from the world instead of predicting it from the durable owner.
+pub fn live_pet_guid(shard: &Standalone, owner: u64) -> Option<u64> {
+    use lyracore_shared::guid;
+    shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE owner_guid = {owner}"
+        ))
+        .iter()
+        .map(|row| number::<u64>(row, "guid"))
+        .find(|&unit| {
+            guid::high(unit) == guid::PET
+                && unit & guid::CHARACTER_PET_TAG != 0
+                && unit & (1 << 46) == 0
+        })
+}
+
 pub fn number<T: std::str::FromStr>(row: &Row, column: &str) -> T {
     row[column]
         .parse()

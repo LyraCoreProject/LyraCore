@@ -91,6 +91,26 @@ strictness and cost; differences remain findings.
 
 The crit, block and glancing findings assume the Tier 1 fixture matches the pinned inputs: agility 100, skill 300, unarmed.
 
+### TCP melee diagnostics
+
+For an already prepared, stationary pair on a local audit realm, run the audit example with
+`melee-tcp ADAPTER ACCOUNT CHARACTER VICTIM SWINGS`. Use `lyracore` or `vmangos`, a decimal
+victim GUID and a positive swing count. Supply the password on stdin. The collector waits for
+both poses, sends attack, requests stop after the requested count and includes any further
+swings received before the stop acknowledgement. Use `melee-replay ATTACKER VICTIM` with
+decimal GUIDs and one JSON `[opcode, [body bytes...]]` per stdin line for offline checks.
+Both paths decode world packet bodies and print diagnostic counts in the listed category order.
+
+The victim's forward vector dotted with the vector to the attacker distinguishes front from
+rear ([SpellCaster.cpp:553](https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/SpellCaster.cpp)).
+Missing, moving or ambiguous poses give `unknown`.
+[DamageStructs.h:117](https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/DamageStructs.h)
+defines LEFTSWING as 0x4. LyraCore sets it on offhand swings, including misses.
+The collector calls an absent bit `unmarked` to accommodate older captures.
+The collector separates marked swings before applying the pinned outcome classifier.
+It checks neither the full fixture nor the seed and sample requirements. These counts cannot
+clear `white_melee_sample` or establish stock-client behavior.
+
 ## Pinned second context: direct-damage spells
 
 A level-60 human mage (race 1, class 8) casts Scorch rank 1, spell 2948. Intellect is 125.

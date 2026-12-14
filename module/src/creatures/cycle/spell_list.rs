@@ -47,7 +47,8 @@ pub(crate) struct ListTimers {
     pub next_pass_ms: u64,
     /// When each slot may cast next, in slot order.
     pub ready_ms: Vec<u64>,
-    /// The main ranged spell's last cast started, so the creature neither chases nor swings.
+    /// Even when already stationary, an attempted main spell writes both AI switches.
+    pub main_attempted: bool,
     pub holds_position: bool,
     /// The cast-time spell the list last started; 0 when it started none.
     pub cast_spell_id: u32,
@@ -89,6 +90,9 @@ pub(crate) struct ListUnit {
 }
 
 pub(crate) trait SpellListSink {
+    fn arcing_remaining(&self, _guid: u64) -> u32 {
+        0
+    }
     fn alterac_special(&mut self, _guid: u64, _now: u64, _initial_whirlwind: Option<u64>) -> u64 {
         0
     }
@@ -217,7 +221,15 @@ pub(crate) trait SpellListSink {
 }
 
 pub(super) fn spell_lists<W: SpellListSink>(w: &mut W, scope: &TickScope, now_ms: u64) -> usize {
-    let mut casters = w.due_list_casters(scope, now_ms);
+    let casters = w.due_list_casters(scope, now_ms);
+    run_casters(w, casters, now_ms)
+}
+
+pub(super) fn run_casters<W: SpellListSink>(
+    w: &mut W,
+    mut casters: Vec<ListCaster>,
+    now_ms: u64,
+) -> usize {
     casters.sort_unstable_by_key(|c| c.guid);
     let visited = casters.len();
     for caster in casters {
@@ -243,6 +255,7 @@ pub(super) fn spell_lists<W: SpellListSink>(w: &mut W, scope: &TickScope, now_ms
             timers.next_pass_ms = due + PASS_INTERVAL_MS;
             due
         };
+        timers.main_attempted = false;
         if !caster.fleeing {
             run_pass(w, &caster, &mut timers, PassClock { pass_ms, now_ms });
         }
@@ -259,6 +272,7 @@ fn armed<W: SpellListSink>(w: &W, slots: &[ListSlot], now_ms: u64) -> ListTimers
             .iter()
             .map(|slot| now_ms + rolled(w, slot.initial_ms).saturating_sub(PASS_INTERVAL_MS))
             .collect(),
+        main_attempted: false,
         holds_position: false,
         cast_spell_id: 0,
         cast_ends_ms: 0,
@@ -328,6 +342,7 @@ fn run_pass<W: SpellListSink>(
             continue;
         }
         let main_ranged = slot.cast_flags & cast_flag::MAIN_RANGED_SPELL != 0;
+        timers.main_attempted |= main_ranged;
         match attempt(w, caster, slot, timers, pass_ms) {
             Attempt::Started { busy_ms } => {
                 cast_this_pass = slot.cast_flags & cast_flag::TRIGGERED == 0;
@@ -1077,6 +1092,21 @@ mod tests {
     }
 
     #[test]
+    fn list_wakes_between_movement_ticks_consume_each_deadline_once() {
+        let mut fight = Fight::of(vec![ListSlot {
+            repeat_ms: (0, 0),
+            ..slot(133)
+        }]);
+        fight.passes([T0, T0 + 500, T0 + 1000, T0 + 1200]);
+        assert_eq!(fight.cast_spells(), [133, 133]);
+        fight.passes([T0 + 1200, T0 + 1500, T0 + 2000]);
+        assert_eq!(fight.cast_spells(), [133, 133]);
+        fight.pass(T0 + 2400);
+        assert_eq!(fight.cast_spells(), [133, 133, 133]);
+        assert_eq!(fight.timers().next_pass_ms, T0 + 3600);
+    }
+
+    #[test]
     fn a_creature_ticked_every_half_second_casts_on_the_rhythm_of_its_due_passes() {
         // Passes due at 3,600 and 4,800 ms run at 4,000 and 5,000 ms; the slot is ready at 3,800.
         let mut fight = Fight::of(vec![ListSlot {
@@ -1307,6 +1337,22 @@ mod tests {
         assert!(fight.casts.is_empty());
         assert_eq!(fight.timers().ready_ms, [T0]);
         assert_eq!(fight.timers().next_pass_ms, T0 + 1_200);
+    }
+
+    #[test]
+    fn a_failed_first_main_spell_releases_script_and_sessile_defaults_only_on_attempt() {
+        let mut fight = Fight::of(vec![ListSlot {
+            cast_flags: cast_flag::MAIN_RANGED_SPELL,
+            probability: 50,
+            repeat_ms: (3600, 3600),
+            ..slot(133)
+        }])
+        .rolling([50]);
+        fight.pass(T0);
+        assert!(fight.timers().main_attempted);
+        assert!(!fight.timers().holds_position);
+        fight.pass(T0 + 1200);
+        assert!(!fight.timers().main_attempted);
     }
 
     #[test]

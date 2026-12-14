@@ -148,6 +148,28 @@ pub(crate) struct LetterMigration {
     pub(crate) deliver_secs: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct MigratedPetCooldown {
+    pub(crate) spell_id: u32,
+    pub(crate) ready_at_secs: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct MigratedPetAura {
+    /// One-based index in the migration inventory, or zero for no carried cast Item.
+    pub(crate) cast_item: u32,
+    pub(crate) self_cast: bool,
+    pub(crate) caster_guid: u64,
+    pub(crate) spell_id: u32,
+    pub(crate) effect_index: u8,
+    pub(crate) amount: i32,
+    pub(crate) period_ms: u32,
+    pub(crate) stacks: u8,
+    pub(crate) charges: u8,
+    pub(crate) max_duration_ms: i32,
+    pub(crate) duration_ms: i32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct MigratedHunterPet {
     pub(crate) creature_entry: u32,
@@ -171,6 +193,12 @@ pub(crate) struct MigratedHunterPet {
     pub(crate) untrain_cost: u32,
     #[serde(default)]
     pub(crate) untrained_at_secs: u64,
+    #[serde(default)]
+    pub(crate) saved_at_secs: u64,
+    #[serde(default)]
+    pub(crate) cooldowns: Vec<MigratedPetCooldown>,
+    #[serde(default)]
+    pub(crate) auras: Vec<MigratedPetAura>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -897,6 +925,23 @@ fn hunter_pet(
             react_state: pet.react,
             untrain_cost: pet.untrain_cost,
             untrained_at_secs: pet.untrained_at_secs,
+            saved_at_secs: pet.saved_at_secs,
+            cooldowns: kept(
+                &pet.cooldowns,
+                &catalogue.spells,
+                |cd| cd.spell_id,
+                subject,
+                "pet cooldowns",
+                report,
+            ),
+            auras: kept(
+                &pet.auras,
+                &catalogue.spells,
+                |aura| aura.spell_id,
+                subject,
+                "pet Auras",
+                report,
+            ),
         })
 }
 
@@ -2044,6 +2089,9 @@ mod tests {
             react: 0,
             untrain_cost: 5_000,
             untrained_at_secs: 1_700_000_000,
+            saved_at_secs: 0,
+            cooldowns: vec![],
+            auras: vec![],
         }
     }
 

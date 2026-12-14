@@ -423,8 +423,10 @@ pub(super) fn enter_character(
     );
     // A ghost may have crossed maps on release. Use the corpse's map on login.
     let release_timer = live.dead
-        && crate::corpse::resurrectable_corpse_map(ctx, guid)
-            .is_some_and(|map| !crate::instance::is_instanceable(ctx, map));
+        && crate::corpse::resurrectable_corpse_map(ctx, guid).map_or_else(
+            || crate::ghost::death(ctx, guid).is_some_and(|row| row.release_at.is_some()),
+            |map| !crate::instance::is_instanceable(ctx, map),
+        );
     codec::set_create_honor(
         &mut self_create,
         &crate::honor::view(ctx, guid),
@@ -954,7 +956,10 @@ pub(super) fn receive(
         return Ok(());
     }
     if let ClientOpcodeMessage::CMSG_FAR_SIGHT(request) = &message {
-        crate::spell::ground_area::view_focus(ctx, guid, request.operation.as_int() == 1);
+        let viewing = request.operation.as_int() == 1;
+        if !super::charm::view_possession(ctx, guid, viewing) {
+            crate::spell::ground_area::view_focus(ctx, guid, viewing);
+        }
         return Ok(());
     }
     if super::unavailable::is_ignored(&message) || super::charm::ignores(ctx, guid, &message) {

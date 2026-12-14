@@ -4455,21 +4455,7 @@ fn find_player(
 }
 
 fn instance_creature(ctx: &ReducerContext, actor: &crate::WorldEntity, key: u32) -> Option<u64> {
-    let entities = ctx.db.game_world_entity();
-    if let Some(guid) = crate::encounter::script::guid(ctx, actor.instance_id, key) {
-        return entities
-            .guid()
-            .find(guid)
-            .filter(|unit| {
-                !unit.is_player()
-                    && unit.map_id == actor.map_id
-                    && unit.instance_id == actor.instance_id
-            })
-            .map(|unit| unit.guid);
-    }
-    crate::creatures::cycle::instance_creature(actor, key, |entry| {
-        entities.by_entry().filter(entry)
-    })
+    crate::creatures::cycle::instance_target(ctx, actor, key)
 }
 
 fn local_creature(ctx: &ReducerContext, scope: (u32, u64), guid: u64) -> u64 {

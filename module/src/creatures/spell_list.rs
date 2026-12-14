@@ -1,6 +1,6 @@
 //! Spell List timers. Before changing them, read docs/schema.md#creature-spell-lists.
 
-use spacetimedb::{table, ReducerContext, Table};
+use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, Timestamp};
 
 use crate::{
     game_creature_cast, game_creature_spell, game_creature_spell_list,
@@ -22,9 +22,68 @@ pub struct CreatureSpellListState {
     pub cast_spell_id: u32,
     // When that cast ends, counted from its pass's due time.
     pub cast_ends_ms: u64,
+    // Commands 42 and 43 can release either half of the hold independently.
+    #[default(false)]
+    pub holds_melee: bool,
+    #[default(false)]
+    pub movement_released: bool,
 }
 
 crate::outside_table_catalog!(game_creature_spell_list_state);
+
+// A 1200 ms AI interval does not divide evenly into movement ticks. Only
+// engaged catalogue casters need a wake between ticks.
+#[table(accessor = game_creature_spell_list_wake, scheduled(wake_creature_spell_list))]
+pub struct CreatureSpellListWake {
+    #[primary_key]
+    #[auto_inc]
+    pub scheduled_id: u64,
+    pub scheduled_at: ScheduleAt,
+    #[unique]
+    pub actor: u64,
+}
+
+crate::outside_table_catalog!(game_creature_spell_list_wake);
+
+pub(super) fn arm(ctx: &ReducerContext, actor: u64, due_ms: u64) {
+    let wakes = ctx.db.game_creature_spell_list_wake();
+    wakes.actor().delete(actor);
+    let due = Timestamp::from_micros_since_unix_epoch((due_ms * 1000) as i64);
+    wakes.insert(CreatureSpellListWake {
+        scheduled_id: 0,
+        scheduled_at: crate::time::schedule_time(ctx, due),
+        actor,
+    });
+}
+
+pub(super) fn first_pass(ctx: &ReducerContext, actor: u64) {
+    let Some(unit) = ctx.db.game_world_entity().guid().find(actor) else {
+        return;
+    };
+    let state = ctx
+        .db
+        .game_creature_spell_list_state()
+        .creature_guid()
+        .find(actor);
+    if state.as_ref().is_none_or(|s| s.next_pass_ms == 0)
+        && list_of(ctx, &unit, state.as_ref(), false).is_some()
+    {
+        arm(ctx, actor, crate::time::now_ms(ctx));
+    }
+}
+
+#[reducer]
+pub fn wake_creature_spell_list(ctx: &ReducerContext, wake: CreatureSpellListWake) {
+    if crate::time::scheduler_authorized(ctx)
+        && ctx
+            .db
+            .game_creature_spell_list_wake()
+            .scheduled_id()
+            .delete(wake.scheduled_id)
+    {
+        crate::pass::run(ctx, || super::cycle::wake_list(ctx, wake.actor));
+    }
+}
 
 /// The Spell List `creature` casts from; none for a Character's pet or an authored Flat Cast.
 pub(crate) fn list_of(
@@ -54,7 +113,30 @@ pub(crate) fn list_of(
     (list != 0 && !has_flat_cast(ctx, creature.entry)).then_some(list)
 }
 
-fn list_exists(ctx: &ReducerContext, list_id: u32) -> bool {
+pub(crate) fn validate_slot(slot: &CreatureSpellListSlot) -> Result<(), String> {
+    use lyracore_shared::creature_spell_list::{
+        cast_flag, select_flag, SlotTarget, SLOTS_PER_LIST,
+    };
+    if slot.list_id == 0
+        || !(1..=SLOTS_PER_LIST).contains(&slot.slot)
+        || slot.id != u64::from(slot.list_id) * u64::from(SLOTS_PER_LIST) + u64::from(slot.slot) - 1
+        || !(1..=100).contains(&slot.probability)
+        || slot.initial_min_ms > slot.initial_max_ms
+        || slot.repeat_min_ms > slot.repeat_max_ms
+        || slot.cast_flags & !cast_flag::ALL != 0
+        || (matches!(slot.cast_target, 2..=7) && slot.target_param_1 & !select_flag::ALL != 0)
+        || SlotTarget::of(slot.cast_target, slot.target_param_1, slot.target_param_2)
+            == SlotTarget::Unsupported
+    {
+        return Err(format!(
+            "invalid creature spell list {} slot {} (row {})",
+            slot.list_id, slot.slot, slot.id
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn list_exists(ctx: &ReducerContext, list_id: u32) -> bool {
     list_id == 0
         || ctx
             .db
@@ -104,10 +186,20 @@ pub(crate) fn set_list(ctx: &ReducerContext, creature_guid: u64, list_id: u32) -
             next_pass_ms: 0,
             slot_ready_ms: Vec::new(),
             holds_position: false,
+            holds_melee: false,
+            movement_released: false,
             victim_unreachable_ms: 0,
             cast_spell_id: 0,
             cast_ends_ms: 0,
         });
+    }
+    if list_id == 0 {
+        ctx.db
+            .game_creature_spell_list_wake()
+            .actor()
+            .delete(creature_guid);
+    } else if crate::combat::is_engaged(ctx, creature_guid) {
+        arm(ctx, creature_guid, crate::time::now_ms(ctx));
     }
     true
 }
@@ -139,7 +231,41 @@ pub(crate) fn slots_of(ctx: &ReducerContext, list_id: u32) -> Vec<CreatureSpellL
 }
 
 /// vmangos `CreatureAI::OnCombatStop`: the next Engagement rolls the list's first delays again.
+// Ironaya's Reset clears the two threshold attacks but never writes Arcing_Timer.
+// Only UpdateAI with a victim consumes the remaining interval.
+fn arcing_remaining(ready: &[u64], now: u64) -> u32 {
+    ready.get(1).map_or(0, |deadline| {
+        deadline.saturating_sub(now).min(13_000) as u32
+    })
+}
+
+#[test]
+fn ironaya_preserves_the_unspent_smash_timer_across_evades() {
+    // The C++ constructor leaves the first value indeterminate. Use zero on a fresh spawn.
+    assert_eq!(arcing_remaining(&[], 0), 0);
+    assert_eq!(arcing_remaining(&[u64::MAX, 16000, u64::MAX], 5000), 11000);
+    assert_eq!(arcing_remaining(&[0, 16000, 0], 16001), 0);
+}
+
 pub(crate) fn end_engagement(ctx: &ReducerContext, creature_guid: u64) {
+    if crate::pass::unit(ctx, creature_guid).is_some_and(|c| c.entry == 7228 && !c.dead) {
+        if let Some(state) = ctx
+            .db
+            .game_creature_spell_list_state()
+            .creature_guid()
+            .find(creature_guid)
+            .filter(|s| s.list_id == 0)
+        {
+            let remaining = arcing_remaining(&state.slot_ready_ms, crate::time::now_ms(ctx));
+            super::eventai::mobility::change_state(ctx, creature_guid, |s| {
+                s.arcing_remaining_ms = remaining
+            });
+        }
+    }
+    ctx.db
+        .game_creature_spell_list_wake()
+        .actor()
+        .delete(creature_guid);
     ctx.db
         .game_creature_spell_list_state()
         .creature_guid()
@@ -175,7 +301,35 @@ pub(crate) fn is_casting(ctx: &ReducerContext, creature_guid: u64, spell_id: u32
 
 /// vmangos `CreatureAI::SetMeleeAttack`: a script or a held main ranged spell stops the swings.
 pub(crate) fn melee_enabled(ctx: &ReducerContext, creature_guid: u64) -> bool {
-    super::eventai::melee_enabled(ctx, creature_guid) && !holds_position(ctx, creature_guid)
+    super::eventai::melee_enabled(ctx, creature_guid)
+        && !ctx
+            .db
+            .game_creature_spell_list_state()
+            .creature_guid()
+            .find(creature_guid)
+            .is_some_and(|state| state.holds_melee)
+}
+
+pub(super) fn release_movement(ctx: &ReducerContext, guid: u64) -> bool {
+    let states = ctx.db.game_creature_spell_list_state();
+    let Some(mut row) = states.creature_guid().find(guid) else {
+        return false;
+    };
+    if !row.holds_position && row.movement_released {
+        return false;
+    }
+    row.holds_position = false;
+    row.movement_released = true;
+    states.creature_guid().update(row);
+    true
+}
+
+pub(super) fn release_melee(ctx: &ReducerContext, guid: u64) {
+    let states = ctx.db.game_creature_spell_list_state();
+    if let Some(mut row) = states.creature_guid().find(guid).filter(|r| r.holds_melee) {
+        row.holds_melee = false;
+        states.creature_guid().update(row);
+    }
 }
 
 /// vmangos `CreatureAI::SetMeleeAttack`: whether the main ranged spell's hold turning on or off
@@ -223,6 +377,28 @@ pub(crate) fn note_victim_unreachable(ctx: &ReducerContext, creature_guid: u64) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn authored_spell_list_slots_bind_their_key_and_delay_ranges() {
+        let mut slot = CreatureSpellListSlot {
+            list_id: 1250000,
+            slot: 8,
+            spell_id: 133,
+            probability: 100,
+            cast_target: 1,
+            ..crate::world_rows::defaulted(10000007)
+        };
+        assert!(validate_slot(&slot).is_ok());
+        slot.id += 1;
+        assert!(validate_slot(&slot).is_err());
+        slot.id -= 1;
+        slot.repeat_min_ms = 1;
+        assert!(validate_slot(&slot).is_err());
+        slot.repeat_max_ms = 2;
+        assert!(validate_slot(&slot).is_ok());
+        slot.slot = 9;
+        assert!(validate_slot(&slot).is_err());
+    }
 
     #[test]
     fn scripted_creatures_ignore_recovery_but_players_and_pets_still_check_it() {

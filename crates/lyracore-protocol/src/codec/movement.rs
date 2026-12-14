@@ -348,6 +348,34 @@ pub fn build_spline_move_root_raw(guid: u64, rooted: bool) -> (u16, Vec<u8>) {
     (if rooted { 0x031A } else { 0x0304 }, body)
 }
 
+/// Build 5875 spline flags carry a packed mover GUID without an acknowledgement counter.
+pub fn build_spline_aura_flag(guid: u64, aura: i32, enabled: bool) -> Option<(u16, Vec<u8>)> {
+    let opcode = match (aura, enabled) {
+        (104, true) => 777,
+        (104, false) => 778,
+        (105, true) => 773,
+        (105, false) => 774,
+        (106, true) => 775,
+        (106, false) => 776,
+        _ => return None,
+    };
+    let mut body = Vec::with_capacity(9);
+    super::values::write_packed_guid_u64(&mut body, guid);
+    Some((opcode, body))
+}
+
+#[test]
+fn server_mover_flags_send_only_the_packed_guid() {
+    for (aura, on, off) in [(104, 777, 778), (105, 773, 774), (106, 775, 776)] {
+        for (enabled, opcode) in [(true, on), (false, off)] {
+            assert_eq!(
+                build_spline_aura_flag(0xf130_0000_0000_0042, aura, enabled),
+                Some((opcode, vec![0xc1, 0x42, 0x30, 0xf1]))
+            );
+        }
+    }
+}
+
 pub fn build_move_water_walk(guid: u64, water_walk: bool, counter: u32) -> ServerOpcodeMessage {
     let guid = Guid::new(guid);
     if water_walk {

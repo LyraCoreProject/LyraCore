@@ -234,6 +234,7 @@ pub(crate) fn start(ctx: &ReducerContext, caster: &WorldEntity) {
     ) else {
         return;
     };
+    crate::encounter::script::remember(ctx, instance, SHADE, shade);
     // The importer omits PC immunity unless a translated command clears it.
     let _ = apply_relay_unit_flags(ctx, shade, 0x100, RelayFlagOperation::Add);
     let now = time::now_micros(ctx);
@@ -609,6 +610,7 @@ impl HakkarRitual {
                         }
                         let _ =
                             apply_relay_unit_flags(ctx, self.shade, 0x100, RelayFlagOperation::Add);
+                        crate::encounter::script::remember(ctx, self.instance, 8443, self.shade);
                         speak(ctx, self.shade, 4545);
                         speak(ctx, self.shade, 6254);
                     }

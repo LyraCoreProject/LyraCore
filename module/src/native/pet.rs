@@ -1,7 +1,7 @@
-use crate::creatures::pet::{commanded, AttackRefusal};
+use crate::creatures::pet::{commanded, last_pet_guid, AttackRefusal};
 use crate::creatures::pet_spell::{self, PetCastRefusal, PetCastRequest};
 use crate::creatures::pet_training::{self, UntrainRefusal};
-use crate::creatures::{pet_guid_for, PetSummonRefusal, PET_NAME_INVALID};
+use crate::creatures::{PetSummonRefusal, PET_NAME_INVALID};
 use lyracore_protocol::{
     codec,
     messages::vanilla::{
@@ -726,7 +726,7 @@ pub(super) fn replay_of(ctx: &ReducerContext, entity: &crate::WorldEntity) -> Op
             identity: None,
         });
     }
-    if entity.guid != pet_guid_for(entity.owner_guid) {
+    if entity.guid != last_pet_guid(ctx, entity.owner_guid) {
         return None;
     }
     let protocol = ctx
@@ -824,7 +824,7 @@ impl PetReplay {
     pub(super) fn owner_values(&self, ctx: &ReducerContext) -> (u16, Vec<u8>) {
         if self.charmed {
             codec::build_charm_values(self.owner, self.guid)
-        } else if self.guid == pet_guid_for(self.owner) {
+        } else if self.guid == last_pet_guid(ctx, self.owner) {
             let bytes = super::logout::held_player_field_bytes(ctx, self.owner);
             codec::build_owner_pet_values(self.owner, self.guid, bytes)
         } else {
@@ -846,7 +846,7 @@ pub(super) fn owner_link(ctx: &ReducerContext, owner: u64) -> Option<(u16, Vec<u
 }
 
 pub(super) fn removed(ctx: &ReducerContext, connection: ConnectionId, viewer: u64, guid: u64) {
-    if guid != pet_guid_for(viewer) {
+    if guid != last_pet_guid(ctx, viewer) {
         return;
     }
     let bytes = codec::PlayerFieldBytes {

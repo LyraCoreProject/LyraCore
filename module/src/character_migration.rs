@@ -129,6 +129,28 @@ pub struct MailMigrationRecord {
     pub migrated_at: Timestamp,
 }
 
+#[derive(SpacetimeType, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MigratedPetCooldown {
+    pub spell_id: u32,
+    pub ready_at_secs: u64,
+}
+
+#[derive(SpacetimeType, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MigratedPetAura {
+    /// One-based index in the migration inventory, or zero for no carried cast Item.
+    pub cast_item: u32,
+    pub self_cast: bool,
+    pub caster_guid: u64,
+    pub spell_id: u32,
+    pub effect_index: u8,
+    pub amount: i32,
+    pub period_ms: u32,
+    pub stacks: u8,
+    pub charges: u8,
+    pub max_duration_ms: i32,
+    pub duration_ms: i32,
+}
+
 #[derive(SpacetimeType, Clone, Debug, PartialEq, Eq)]
 pub struct MigratedHunterPet {
     pub creature_entry: u32,
@@ -147,6 +169,9 @@ pub struct MigratedHunterPet {
     /// What the pet's last untraining cost in copper, and when, in Unix seconds.
     pub untrain_cost: u32,
     pub untrained_at_secs: u64,
+    pub saved_at_secs: u64,
+    pub cooldowns: Vec<MigratedPetCooldown>,
+    pub auras: Vec<MigratedPetAura>,
 }
 
 #[derive(SpacetimeType, Clone, Copy, Debug, PartialEq, Eq)]
@@ -306,7 +331,7 @@ pub fn migrate_character(
         source: &migration.source,
         guid: character_guid,
     };
-    character.items(&migration.items, migration.bank_bag_slots)?;
+    let item_guids = character.items(&migration.items, migration.bank_bag_slots)?;
     character.skills(&migration.skills)?;
     character.spells_and_talents(&migration.spells, migration.level)?;
     character.reputations(&migration.reputations)?;
@@ -317,7 +342,7 @@ pub fn migrate_character(
     character.explored(&migration.explored_zones)?;
     character.taxi_nodes(&migration.taxi_nodes)?;
     if let Some(pet) = &migration.hunter_pet {
-        character.hunter_pet(pet, migration.class, migration.level)?;
+        character.hunter_pet(pet, migration.class, migration.level, &item_guids)?;
     }
     crate::native::directory::changed(ctx, account.id, character_guid, true);
     Ok(())
@@ -1050,13 +1075,15 @@ struct Arrival<'a> {
 }
 
 impl Arrival<'_> {
-    fn items(&self, items: &[MigratedItem], purchased: u8) -> Result<(), String> {
+    fn items(&self, items: &[MigratedItem], purchased: u8) -> Result<Vec<u64>, String> {
+        let mut guids = vec![0; items.len()];
         let mut occupied = HashSet::new();
         let mut displaced = Vec::new();
         let (outside_bags, inside_bags): (Vec<_>, Vec<_>) = items
             .iter()
-            .partition(|item| matches!(item.location, MigratedItemLocation::Slot(_)));
-        for item in outside_bags.into_iter().chain(inside_bags) {
+            .enumerate()
+            .partition(|(_, item)| matches!(item.location, MigratedItemLocation::Slot(_)));
+        for (index, item) in outside_bags.into_iter().chain(inside_bags) {
             match addressed_slot(item.location)? {
                 Some(slot) => {
                     if !occupied.insert(slot) {
@@ -1078,12 +1105,12 @@ impl Arrival<'_> {
                             },
                         )?;
                     }
-                    ItemInstance::insert_split(self.ctx, row);
+                    guids[index] = ItemInstance::insert_split(self.ctx, row).guid;
                 }
-                None => displaced.push(item),
+                None => displaced.push((index, item)),
             }
         }
-        for item in displaced {
+        for (index, item) in displaced {
             let template = checked_template(self.ctx, item.entry, item.stack_count)?;
             let slot = crate::items::first_free_storage_slot(self.ctx, self.guid, &template)
                 .ok_or_else(|| {
@@ -1093,9 +1120,9 @@ impl Arrival<'_> {
                     )
                 })?;
             let row = self.item(item, slot)?;
-            ItemInstance::insert_split(self.ctx, row);
+            guids[index] = ItemInstance::insert_split(self.ctx, row).guid;
         }
-        Ok(())
+        Ok(guids)
     }
 
     fn item(&self, item: &MigratedItem, slot: ItemSlot) -> Result<ItemInstance, String> {
@@ -1387,7 +1414,13 @@ impl Arrival<'_> {
     }
 
     // A Hunter pet's identity is keyed by its owner's guid; it arrives dismissed until Call Pet.
-    fn hunter_pet(&self, pet: &MigratedHunterPet, class: u8, level: u8) -> Result<(), String> {
+    fn hunter_pet(
+        &self,
+        pet: &MigratedHunterPet,
+        class: u8,
+        level: u8,
+        item_guids: &[u64],
+    ) -> Result<(), String> {
         if class != HUNTER_CLASS {
             return Err("only a Hunter arrives with a Hunter pet".to_string());
         }
@@ -1439,9 +1472,26 @@ impl Arrival<'_> {
             self.guid,
             self.guid,
             pet.creature_entry,
-            &pet.spells,
-            &pet.buttons,
+            pet,
         );
+        for aura in &pet.auras {
+            let caster = if aura.self_cast {
+                lyracore_shared::guid::character_pet(self.guid)
+            } else if aura.caster_guid != 0 && lyracore_shared::guid::high(aura.caster_guid) == 0 {
+                migrated_guid(self.ctx, self.source, aura.caster_guid)?.unwrap_or_default()
+            } else {
+                0
+            };
+            let item = aura
+                .cast_item
+                .checked_sub(1)
+                .and_then(|i| item_guids.get(i as usize))
+                .copied()
+                .unwrap_or_default();
+            crate::creatures::hunter_pet_aura::migrate(
+                self.ctx, self.guid, pet, caster, item, aura,
+            )?;
+        }
         crate::creatures::pet_training::store_migrated_state(
             self.ctx,
             self.guid,

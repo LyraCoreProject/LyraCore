@@ -213,6 +213,9 @@ pub enum Message {
     // Appended so queued kind 9 requests and queries retain their wire layout.
     MutedWhisper(MutedWhisper),
     StaffWhispers(StaffWhispers),
+    // The source delivers locally. The Realm forwards to every other World.
+    RedemptionRequest,
+    RedemptionLine,
 }
 
 #[derive(SpacetimeType)]
@@ -280,6 +283,7 @@ impl peer_call::Call for Message {
 
     fn subject(&self) -> String {
         match self {
+            Self::RedemptionRequest | Self::RedemptionLine => "Eranikus redemption".into(),
             Self::Request(request) => format!("request of Character {}", request.actor.guid),
             Self::StaffWhispers(call) => {
                 format!("whisper preference of Character {}", call.actor.guid)
@@ -359,8 +363,65 @@ pub struct WorldQueryAnswer {
     pub characters: Vec<u8>,
 }
 
+pub(crate) fn announce_redemption(ctx: &ReducerContext) {
+    redemption_line(ctx);
+    if let Some(realm) = realm_shard(ctx) {
+        peer_call::send(ctx, realm, &Message::RedemptionRequest);
+    }
+}
+
+fn redemption_line(ctx: &ReducerContext) {
+    use crate::game_creature_ai_broadcast_text;
+    let Some(line) = ctx.db.game_creature_ai_broadcast_text().id().find(11313u32) else {
+        return;
+    };
+    for player in super::world_session_characters(ctx) {
+        super::battleground::chat(
+            ctx,
+            player,
+            codec::BattlegroundChat::SystemNeutral,
+            0,
+            &line.male_text,
+        );
+    }
+}
+
+fn redemption_peers(
+    origin: Identity,
+    worlds: impl IntoIterator<Item = Identity>,
+    peer: impl Fn(Identity) -> bool,
+) -> Vec<Identity> {
+    worlds
+        .into_iter()
+        .filter(|w| *w != origin && peer(*w))
+        .collect()
+}
+
+#[test]
+fn redemption_reaches_other_connected_worlds_without_echoing_to_the_source() {
+    let [origin, other, offline] = [1, 2, 3].map(|n| Identity::from_byte_array([n; 32]));
+    assert_eq!(
+        redemption_peers(origin, [origin, other, offline], |id| id != offline),
+        [other]
+    );
+}
+
 pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String> {
     match message {
+        Message::RedemptionRequest => {
+            directory::require_world(ctx)?;
+            for world in redemption_peers(ctx.sender(), directory::worlds(ctx), |id| {
+                crate::peer::is_peer(ctx, id)
+            }) {
+                peer_call::send(ctx, world, &Message::RedemptionLine);
+            }
+            Ok(())
+        }
+        Message::RedemptionLine => {
+            require_sender(ctx, realm_shard(ctx))?;
+            redemption_line(ctx);
+            Ok(())
+        }
         Message::Request(request) => start_query(ctx, request, 0),
         Message::StaffWhispers(StaffWhispers { actor, change }) => {
             require_session(ctx, &actor)?;
@@ -407,6 +468,7 @@ pub(super) fn answered(
         return Answer::Settled;
     }
     match message {
+        Message::RedemptionRequest | Message::RedemptionLine => {}
         Message::Request(request) => tell_unavailable(ctx, &request.actor),
         Message::StaffWhispers(call) => tell_unavailable(ctx, &call.actor),
         Message::MutedWhisper(call) => tell_unavailable(ctx, &call.actor),

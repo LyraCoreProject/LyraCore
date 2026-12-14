@@ -135,7 +135,7 @@ crate::character_owned!(delete, fn sweep_delete_game_pet_bar(ctx, character_guid
     for id in bars {
         ctx.db.game_pet_bar().id().delete(id);
     }
-    forget_cooldowns(ctx, super::pet_guid_for(character_guid));
+    forget_cooldowns(ctx, super::pet::last_pet_guid(ctx,character_guid));
 });
 crate::character_owned!(transfer, fn sweep_transfer_game_pet_bar(ctx, character_guid, io) {
     crate::transfer::move_rows(
@@ -148,7 +148,7 @@ crate::character_owned!(transfer, fn sweep_transfer_game_pet_bar(ctx, character_
                 .filter(character_guid)
                 .map(|mut row| {
                     if row.last_out {
-                        row.save_cooldowns(ctx, super::pet_guid_for(character_guid));
+                        row.save_cooldowns(ctx, super::pet::last_pet_guid(ctx,character_guid));
                     }
                     row
                 })
@@ -572,7 +572,7 @@ pub(crate) fn demon_identity(
     pet: &WorldEntity,
 ) -> Option<(u32, String, u32)> {
     if pet.owner_guid == 0
-        || pet.guid != super::pet_guid_for(pet.owner_guid)
+        || pet.guid != super::pet::last_pet_guid(ctx, pet.owner_guid)
         || !matches!(pet.entry, 416 | 417 | 1860 | 1863)
     {
         return None;
@@ -825,28 +825,25 @@ impl PetBar {
     }
 }
 
-/// Only the last pet out uses the live GUID's cooldown rows. Save them before reusing it.
-fn take_cooldowns(ctx: &ReducerContext, pet: &WorldEntity) {
-    let owner = BarOwner::of(ctx, pet);
+/// Snapshot absolute deadlines before allocating a replacement world GUID.
+/// An existing bar also identifies owners whose last pet predates the GUID table.
+pub(super) fn retire_cooldowns(ctx: &ReducerContext, owner: u64, old: u64) -> bool {
     let bars = ctx.db.game_pet_bar();
-    let mut previous = None;
-    let mut current = None;
-    for row in bars.by_owner().filter(pet.owner_guid) {
-        if owner.owns(&row) {
-            if row.last_out {
-                return;
-            }
-            current = Some(row);
-        } else if row.last_out {
-            previous = Some(row);
+    let mut had_bar = false;
+    for mut row in bars.by_owner().filter(owner) {
+        had_bar = true;
+        if row.last_out {
+            row.save_cooldowns(ctx, old);
+            bars.id().update(row);
         }
     }
-    if let Some(mut row) = previous {
-        row.save_cooldowns(ctx, pet.guid);
-        bars.id().update(row);
-    }
-    forget_cooldowns(ctx, pet.guid);
-    if let Some(mut row) = current {
+    forget_cooldowns(ctx, old);
+    had_bar
+}
+
+fn take_cooldowns(ctx: &ReducerContext, pet: &WorldEntity) {
+    let bars = ctx.db.game_pet_bar();
+    if let Some(mut row) = stored(ctx, pet).filter(|row| !row.last_out) {
         let now = crate::time::now(ctx);
         for cd in row.cooldowns.take().unwrap_or_default() {
             if cd.active(now) && ctx.db.game_spell().spell_id().find(cd.spell_id).is_some() {
@@ -971,12 +968,26 @@ pub(crate) fn store_migrated_bar(
     owner_guid: u64,
     hunter_pet_id: u64,
     creature_entry: u32,
-    spells: &[u32],
-    buttons: &[u32],
+    pet: &crate::character_migration::MigratedHunterPet,
 ) {
-    let bar = Bar::migrated(spells, buttons, &|spell_id| {
+    let bar = Bar::migrated(&pet.spells, &pet.buttons, &|spell_id| {
         ctx.db.game_spell().spell_id().find(spell_id).is_some()
     });
+    let now = crate::time::now(ctx);
+    let cooldowns: Vec<_> = pet
+        .cooldowns
+        .iter()
+        .filter_map(|cd| {
+            let micros = i64::try_from(cd.ready_at_secs.checked_mul(1_000_000)?).ok()?;
+            let ready_at = spacetimedb::Timestamp::from_micros_since_unix_epoch(micros);
+            (ready_at > now).then_some(SavedPetCooldown {
+                spell_id: cd.spell_id,
+                ready_at,
+                category: 0,
+                category_ready_micros: 0,
+            })
+        })
+        .collect();
     ctx.db.game_pet_bar().insert(PetBar {
         id: 0,
         owner_guid,
@@ -985,7 +996,7 @@ pub(crate) fn store_migrated_bar(
         buttons: bar.buttons.to_vec(),
         spells: bar.spells,
         last_out: false,
-        cooldowns: None,
+        cooldowns: (!cooldowns.is_empty()).then_some(cooldowns),
         demon_name: String::new(),
         name_timestamp: 0,
     });
@@ -1113,7 +1124,7 @@ pub(super) fn forget_hunter_pet(ctx: &ReducerContext, owner_guid: u64, pet_id: u
         .collect();
     for (id, last_out) in bars {
         if last_out {
-            forget_cooldowns(ctx, super::pet_guid_for(owner_guid));
+            forget_cooldowns(ctx, super::pet::last_pet_guid(ctx, owner_guid));
         }
         ctx.db.game_pet_bar().id().delete(id);
     }
@@ -2081,6 +2092,38 @@ mod tests {
         assert!(!bar.set_autocast(PASSIVE, true));
         assert!(!bar.set_autocast(DASH, true));
         assert_eq!(bar.known(PASSIVE), Some(ACT_PASSIVE));
+    }
+
+    #[test]
+    fn swapping_follow_and_attack_survives_a_lone_command_and_preserves_family_passives() {
+        let mut bar = Bar::default()
+            .with_passives([8875, 17223, 19589, 19580, 19581, 19582, 19591, 20782, 20784]);
+        assert!(bar.set_actions(&[(0, 117_440_513), (1, 117_440_514)]));
+        let swapped = bar.clone();
+        assert!(!bar.set_actions(&[(3, 117_440_514)]));
+        assert_eq!(bar, swapped);
+        assert_eq!(
+            bar.buttons,
+            [
+                117_440_513,
+                117_440_514,
+                117_440_512,
+                2_164_260_864,
+                2_164_260_864,
+                2_164_260_864,
+                2_164_260_864,
+                100_663_298,
+                100_663_297,
+                100_663_296
+            ]
+        );
+        assert_eq!(
+            bar.spells,
+            [
+                16_786_091, 16_794_439, 16_796_805, 16_796_796, 16_796_797, 16_796_798, 16_796_807,
+                16_797_998, 16_798_000
+            ]
+        );
     }
 
     #[test]

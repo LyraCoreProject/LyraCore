@@ -536,15 +536,6 @@ fn operator_creature_fields(node: &Standalone) -> serde_json::Value {
                 "unit_class",
                 "civilian",
                 "racial_leader",
-                "mount_display_id",
-                "aura_1",
-                "aura_2",
-                "aura_3",
-                "aura_4",
-                "damage_school",
-                "immunity_flags",
-                "spawn_spell_id",
-                "traits",
                 "run_speed_rate",
                 "totem_spell_id",
                 "aggro_shortfall",
@@ -825,7 +816,7 @@ fn a_creature_spawn_reimport_replaces_every_spawn_and_starts_each_from_the_realm
         "operator_create_creature_spawn",
         &[
             "5090042",
-            r#"{"map_id":0,"x":4.0,"y":0.0,"z":0.0,"orientation":0.0,"movement_type":0,"respawn_secs":60}"#,
+            r#"{"map_id":0,"x":4.0,"y":0.0,"z":0.0,"orientation":0.0,"movement_type":0,"respawn_secs":60,"rest":null}"#,
         ],
     );
     assert_eq!(

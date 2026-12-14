@@ -1,4 +1,5 @@
 schema_version = 1
+known_gaps = []
 id = "creature_world_behavior"
 system = "creatures"
 scope = "A creature follows its source spawn, movement, cast and combat behavior."
@@ -40,6 +41,221 @@ id = "pool_replacement_comes_up_at_once"
 result = "A creature that takes a pool place comes up as soon as the place is its to fill: at once from a member a Game Event hides, at once into an empty place as an event stop returns it, and from a dead member at that member's respawn time. The Reference Server does so where a Character has the area loaded; elsewhere it saves a replacement a respawn time one respawn delay away. The place of a dead member is rolled as its corpse goes, not as it respawns, so a member an event returns between the two cannot win that roll. It is also rolled where no Character is near, while the Reference Server, if the area unloads first, brings the dead member itself back when it loads again."
 reason = "The Module has no unloaded areas, so a replacement has one timing: the one a Character who is there sees."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Pool/PoolManager.cpp"
+
+[[tests]]
+path = "module/src/creatures/spell_list.rs"
+function = "ironaya_preserves_the_unspent_smash_timer_across_evades"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/ctx/instance_target.rs"
+function = "instance_creation_preserves_warder_groups_and_guardian_order_across_respawns"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/ctx.rs"
+function = "creature_casts_require_the_imported_resource_for_burn_and_scripted_drain"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "list_wakes_between_movement_ticks_consume_each_deadline_once"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "a_failed_first_main_spell_releases_script_and_sessile_defaults_only_on_attempt"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/conditions.rs"
+function = "serpentis_notifications_use_native_field_three_for_aggro_and_evade"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "ironaya_rearms_arcing_smash_on_refusal_and_waits_past_thirteen_seconds"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/eventai_vmangos_scripts.rs"
+function = "nathanos_spell_list_leaves_half_the_yell_rolls_silent"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/eventai_vmangos_scripts.rs"
+function = "azuregos_arcane_vacuum_starts_its_broadcast"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/eventai_vmangos_scripts.rs"
+function = "enrage_lists_share_the_same_broadcast_script"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/eventai_vmangos_scripts.rs"
+function = "guardian_of_blizzard_overrides_the_broadcast_with_a_yell"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/eventai_vmangos_scripts.rs"
+function = "arugals_curse_addresses_the_selected_unit"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/eventai_vmangos_scripts.rs"
+function = "arugal_moves_around_the_thundershock_target_after_one_second"
+rung = "unit"
+
+[[tests]]
+path = "module/src/combat/leash.rs"
+function = "the_threat_boundary_excludes_the_radius_itself_on_either_axis"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/ctx.rs"
+function = "cyclic_splines_resume_at_the_first_unsent_vertex_and_wrap_to_the_start"
+rung = "unit"
+
+[[tests]]
+path = "module/src/operator_content.rs"
+function = "edited_patrol_keeps_arrival_actions"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/population.rs"
+function = "instance_pack_reroll_leaves_other_holders_in_place"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/spell_list.rs"
+function = "authored_spell_list_slots_bind_their_key_and_delay_ranges"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/rest.rs"
+function = "an_empty_addon_blocks_template_rest_reload"
+rung = "unit"
+
+[[tests]]
+path = "module/src/operator_content.rs"
+function = "placement_overrides_resources_and_rest_without_changing_identity"
+rung = "unit"
+
+[[tests]]
+path = "module/src/package_import/casts.rs"
+function = "package_lists_claim_links_by_entry_and_slots_by_packed_id"
+rung = "unit"
+
+[[tests]]
+path = "module/src/operator_content/creatures.rs"
+function = "template_edits_set_and_clear_rest_and_combat_fields"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "spawn_effect_preserves_its_landing_action_on_the_caster"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/rest.rs"
+function = "spawn_protection_lasts_until_landing_and_preserves_other_flags"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/creature.rs"
+function = "virtual_items_pack_the_low_byte_of_the_signed_material"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/presentation.rs"
+function = "virtual_weapons_choose_ammo_by_class_and_keep_the_thrown_display"
+rung = "unit"
+
+[[tests]]
+path = "module/src/loot/wielded.rs"
+function = "a_wielder_rerolls_only_a_body_without_items_or_money"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/rest.rs"
+function = "mini_pets_load_template_auras_without_a_rest_pose"
+rung = "unit"
+
+[[tests]]
+path = "module/src/nav/random.rs"
+function = "formation_ray_clips_at_the_wall_on_the_leaders_floor"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/eventai/edges.rs"
+function = "evade_returns_to_the_interrupted_route_at_its_original_height"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "stealth_relocation_warns_before_the_next_scheduled_scan"
+rung = "unit"
+
+[[tests]]
+path = "module/src/combat/leash.rs"
+function = "threat_area_extends_for_long_sight_and_expires_strictly_after_twelve_seconds"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "guards_notice_hostile_creatures_without_a_player_owner"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/guard_posts.rs"
+function = "ten_civilian_calls_exhaust_the_area_until_the_next_recharge"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "relocation_limits_normal_aggro_even_with_the_full_level_bonus"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/movement.rs"
+function = "server_mover_flags_send_only_the_packed_guid"
+rung = "unit"
+
+[[tests]]
+path = "module/src/threat.rs"
+function = "repeated_one_point_heals_accumulate_fractional_threat"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/spell.rs"
+function = "timed_cast_faces_the_explicit_target_then_returns_to_the_current_victim"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/visibility.rs"
+function = "service_flags_are_personal_and_preserve_unrelated_services"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "onyxia_breath_and_heated_ground_trigger_the_next_location_once"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/onyxia.rs"
+function = "flight_informs_distinguish_liftoff_and_landing_from_the_eight_air_points"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/realm_communication.rs"
+function = "redemption_reaches_other_connected_worlds_without_echoing_to_the_source"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/festival.rs"
+function = "lunar_display_waits_one_update_before_starting_the_fortune_timer"
+rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/redpath.rs"
@@ -2168,30 +2384,6 @@ path = "module/src/creatures/eventai/loader.rs"
 function = "restoring_a_temporary_faction_is_distinct_from_assigning_zero"
 rung = "unit"
 
-[[known_gaps]]
-description = "Lunar Festival displays cast at insertion, so observers may see coalesced movement."
-path = "module/src/creatures/festival.rs"
-symbol = "on_spawn"
-evidence = "vmangos d9173eca src/scripts/world/npcs_special.cpp:1191-1206 checks the nearby launcher on the first AI update."
-
-[[known_gaps]]
-description = "An Operator Content API waypoint edit writes points a patrol walks through: WaypointPoint carries no wait, facing, wander distance or script, so an edited route loses them."
-path = "module/src/operator_content.rs"
-symbol = "operator_set_creature_waypoints"
-evidence = "module/src/operator_content.rs WaypointPoint holds x, y and z; the World Source detail lives in game_creature_waypoint wait_ms, orientation, wander_yd and script_id."
-
-[[known_gaps]]
-description = "Formation movement and evade resets lack exact ground and walk-hit clipping from the leader to the slot."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "follow_formation"
-evidence = "Of 5781 creature_groups rows, formations imports retained same-map groups with option 0x01. Compare vmangos src/game/CreatureGroups.cpp AddMember and ComputeRelativePosition, src/game/Movement/WaypointMovementGenerator.cpp PatrolMovementGenerator::StartMove and GetResetPosition, and src/game/Objects/Creature.cpp AddToWorld. ObjectDefines.h sets DEFAULT_VISIBILITY_DISTANCE to 100 yards. Cycle tests formation_catch_up_measures_three_dimensions_to_the_drawn_leader, formation_member_turns_on_landing_even_after_the_leader_stops and formation_evade_samples_the_slot_once_even_when_already_at_spawn cover catch-up, final facing and the evade destination."
-
-[[known_gaps]]
-description = "A running Instance keeps the positions its creature pools rolled, including the packs selected by roots 4294 and 14007. The Reference Server rolls a member’s place again on respawn in every Instance. 36 of the 93 creature pools in the pinned World Source that hold more positions than their limit are on instance maps."
-path = "module/src/creatures/population.rs"
-symbol = "reroll_dead_members_place"
-evidence = "World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 pool_creature, pool_creature_template, pool_pool and creature.map at patch 10, counted by query. Root 4294 selects one of six packs of three or four on map 429. Root 14007 selects one of four packs of four on map 469. Compare vmangos PoolManager::UpdatePool and Creature::Update at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
-
 [[tests]]
 path = "importer/src/world_import_creatures.rs"
 function = "level_zero_keeps_catalogue_data_without_a_class_stat_lookup"
@@ -2297,45 +2489,15 @@ path = "module/src/native/gossip.rs"
 function = "both_res_fixers_offer_one_chat_action"
 rung = "unit"
 
-[[known_gaps]]
-description = "Package Deltas and the Operator Content API cannot author a Spell List: only the casts Import Family writes game_creature_spell_list and game_creature_spell_list_slot. An Operator or a Package changes what a list creature casts by giving its entry a Flat Cast row, which replaces the whole list for that entry."
-path = "module/src/creatures/spell_list.rs"
-symbol = "list_of"
-evidence = "module/src/world_rows/base_import.rs accepts both tables from the casts family only; crates/lyracore-package-delta/src/schema.rs has no Spell List table; module/src/operator_content/creatures.rs SetCreatureSpells and SetCreatureCast write game_creature_spell and game_creature_cast."
-
-[[known_gaps]]
-description = "A Spell List slot with target type 12 resolves a fixed creature key when exactly one creature of that entry is present in the caster’s map and Instance. The Module has no stored creation order or encounter-selected guid. It misses Uldaman’s ordered guardians and warders, Thekal’s resurrection target, Yeggeth’s shield target and explicitly assigned Shade and Avatar guids in Sunken Temple. It also cannot distinguish copies or follow a stored guid through an entry change. No slot uses type 12 at the pin."
-path = "module/src/creatures/cycle/ctx/instance_target.rs"
-symbol = "resolve"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 GetTargetByType reads GetData64(targetParam1) through the caster’s map. Compare GetData64 in instance_uldaman, instance_zulgurub, instance_ruins_of_ahnqiraj and instance_sunken_temple with the Module’s game_world_entity.by_entry lookup. World Source creature_spells has zero rows with 12 in castTarget_1 through castTarget_8."
-
-[[known_gaps]]
-description = "Creature::TryToCast refuses a non-area spell whose effects only burn, drain or leech a power the target lacks. The Module makes this check for mana burn, mana drain, happiness drain and periodic power leech. It misses SPELL_AURA_POWER_BURN_MANA (3 spells), which imports as a periodic energize, and effect 8 or 62 with a power other than mana (5 spells), which the importer turns into a scripted effect or a mana burn."
-path = "module/src/creatures/cycle/ctx.rs"
-symbol = "unforced_cast_refused"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::TryToCast (TIMED_FLEEING_MOTION_TYPE before the block under `if (!(uiCastFlags & CF_FORCE_CAST))`), Spell::CheckCast and SpellEntry::IsFromBehindOnlySpell, Unit::GetGuardianCountWithEntry; 12 slots and 154 command 15 rows of creature_ai_scripts, generic_scripts, gossip_scripts and creature_movement_scripts carry CF_FORCE_CAST and 49 slots summon a guardian at World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70; Map::ScriptCommand_CastSpell calls TryToCast for a creature source and a unit target."
-
 [[tests]]
 path = "module/src/creatures/cycle/ctx.rs"
 function = "a_spell_that_only_drains_or_burns_mana_has_nothing_to_do_on_a_target_without_mana"
 rung = "unit"
 
-[[known_gaps]]
-description = "A Spell List pass runs at the creature's next cycle firing, so a list cast starts up to 500 ms after the Reference Server's pass. The slot timers, the global cooldown, a school lockout and the end of a cast the list started count from the pass's due time, so a slot the Reference Server refuses for one of them at a pass is refused here. Everything else is read at the firing: an Aura, power, a position or an EventAI cast that changed in those 500 ms. A cast that starts late ends late, so it can still be in progress at a pass the Reference Server's cast had finished by, which costs that pass; a list cast interrupted before its end can hold back the one pass that fell due less than 500 ms before that end. The global cooldown a list cast starts runs from the due time, so an EventAI cast of the same creature finds it over up to 500 ms early."
-path = "module/src/creatures/cycle/spell_list.rs"
-symbol = "pass_time"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureAI::UpdateSpellsList (CREATURE_CASTING_DELAY 1200) runs from every world update; module/src/creatures/tick/cadence.rs MOVE_TICK_MICROS is 500,000; module/src/creatures/cycle/spell_list.rs was_casting; module/src/spell/cast/resolve.rs CastRequest::clock."
-
 [[tests]]
 path = "module/src/creatures/cycle/harness.rs"
 function = "a_movement_sensitive_cast_without_a_spell_list_stops_and_releases_a_chase"
 rung = "unit"
-
-[[known_gaps]]
-description = "The main ranged spell's hold and a script's combat-movement or melee switch are separate. In the Reference Server they are one flag pair, so a Spell List pass that fails turns chasing and swinging back on for a creature whose script (commands 42 and 43) had turned them off. At the pin no template with a main ranged slot has a script that turns either off. 5 such templates (2318, 3669, 4052, 5916, 7726) start generic script 1, which turns both on, from an EventAI rule that also changes the creature's Spell List with command 55; in the Reference Server that ends the hold until the next cast of the main ranged spell. The same flag holds a sessile creature in place, so the Reference Server starts Stockade Archer (6237), the one sessile template with a main ranged slot, chasing after a failed cast of that slot; the Module never moves a sessile creature in combat."
-path = "module/src/creatures/spell_list.rs"
-symbol = "melee_enabled"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureAI::DoSpellsListCasts calls SetCombatMovement(true) and SetMeleeAttack(true) on the members Map::ScriptCommand_SetCombatMovement and ScriptCommand_SetMeleeAttack write, and the CreatureAI constructor clears m_bCombatMovement for CREATURE_STATIC_FLAG_SESSILE; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70: 614 templates have a main ranged slot, none of them a creature_ai_scripts or creature_spells_scripts row with command 42 or 43; commands 42 and 43 are also in generic_scripts 1, 4625, 9232, 14508, 14509 and 1450903, which only creature_ai_scripts rows start (command 39), and of the creatures that start them only the five named have a main ranged slot; template 6237 has static_flags1 bit 0x100 and list 62370."
 
 [[tests]]
 path = "module/src/creatures/spell_list.rs"
@@ -2432,54 +2594,16 @@ path = "importer/src/world_import_creatures.rs"
 function = "a_template_carries_its_rest_and_behaviour_columns"
 rung = "unit"
 
-[[known_gaps]]
-description = "The Module summons totems with their template addon. Mini-pets remain unsupported, including the eight Summon Critter templates with default Auras (11325, 11326, 11327, 15186, 15361, 15429, 16069, 16445)."
-path = "module/src/creatures/rest.rs"
-symbol = "forgo_rest"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Totem::Create calls LoadCreatureAddon, Pet::Create calls LoadDefaultAuras for a MINI_PET alone and Spell::EffectSummonGuardian calls LoadCreatureAddon; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template rows of type 11 with auras, and spell_template effect 97 (Summon Critter) entries joined to creature_template.auras, by query."
-
-[[known_gaps]]
-description = "The Reference Server evades a creature however its fight ends: it removes Auras, sends the creature home and on arrival restores its rest state and runs its reached-home event. Where the Module's threat pass or a script does not evade a creature, because its victims die or leave or its combat time runs out, only a creature with a rest state, a changed combat pose or a reached waypoint returns and runs the arrival. No creature runs the rest of an evade there (the OnEvade script event, Aura removal), and other creatures get no reached-home event. A returning creature on a Route Path or under a script's movement goes to its spawn point, as after any Module evade, where the Reference Server returns it to the point that movement left."
-path = "module/src/creatures/eventai/edges.rs"
-symbol = "eventai_on_left_combat"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::OnLeaveCombat calls CreatureAI::EnterEvadeMode, which calls RemoveAurasAtReset and MotionMaster::MoveTargetedHome; HomeMovementGenerator::_setTargetLocation takes the current movement's reset position, else the spawn point, and Finalize calls LoadCreatureAddon(true) and JustReachedHome. module/src/creatures/eventai/edges.rs eventai_on_left_combat checks needs_rest_reset and left_its_path. module/src/creatures/patrol.rs return_point reads the last reached waypoint, scripted home, spawn or summon origin."
-
-[[known_gaps]]
-description = "A spawn whose creature_addon row names no rest state of its own is read as having no row, so it takes the new template's Auras when it takes another template in place, where the Reference Server leaves them. 44 of 3416 spawns with a row are such; no game_event_creature_data row and no creature_ai_scripts command 27 at the pin gives one of them another entry. The command 27 rows of the other script tables were not traced to spawns."
-path = "module/src/creatures/spawn.rs"
-symbol = "has_own_rest_state"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::UpdateEntry reloads the addon only without m_creatureDataAddon; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_addon, creature, game_event_creature_data and creature_ai_scripts, by query."
-
 [[tests]]
 path = "module/src/spell/presentation.rs"
 function = "the_newest_negative_transform_stays_current_over_any_newer_positive_one"
 rung = "unit"
-
-[[known_gaps]]
-description = "The Operator Content API cannot set a creature's rest state or the template columns behind it: SetCreatureTemplate keeps a template's mount, Auras, damage school, immunity flags, spawn spell and traits as they are and gives a new template none, and a spawn it places wanders 0 yards, respawns after its one delay, starts at full health and mana and has no rest state of its own. A Package Delta names every one of these columns."
-path = "module/src/operator_content/creatures.rs"
-symbol = "into_template"
-evidence = "module/src/operator_content/creatures.rs into_template copies the columns from the stored row; crates/lyracore-package-delta/src/claim_columns.rs lists them for game_creature_template and game_creature_spawn."
 
 [[tests]]
 path = "module/src/encounter/dungeons/scarlet_monastery.rs"
 function = "the_abbot_joins_mograines_six_assisting_entries"
 rung = "unit"
 
-[[known_gaps]]
-description = "Creature 3673 Lord Serpentis: EventAI imports the aggro, evade and death notifications, and the dungeon death hook counts him toward the four Fanglords. His aggro and evade notifications still have no handler to update instance field 3."
-path = "module/src/encounter.rs"
-symbol = "notify"
-evidence = "World Source creature_ai_scripts 367303 and 367302 set field 3 to 1 and 0. At 45925a88a, encounter/conditions.rs field omits WailingCavernsSerpentis, and encounter/dungeons/wailing_caverns.rs died handles completion only."
-
-[[known_gaps]]
-description = "Ironaya’s first Arcing Smash is immediately eligible. The reference script leaves its initial delay undefined."
-path = "module/src/creatures/cycle/spell_list/named/uldaman.rs"
-symbol = "IRONAYA"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/uldaman/boss_ironaya.cpp declares Arcing_Timer without an initializer. Reset leaves it untouched and UpdateAI sets it to 13000 after the first attempt."
-
-# Ukorz (7267) speaks when Weegli opens the door (zulfarrak.cpp:393-394).
-# Neither creature_spells 72670 nor EventAI 726701, 726705–726707 summons a creature.
 [[tests]]
 path = "importer/src/eventai_vmangos.rs"
 function = "zulfarrak_dialogue_follows_the_prisoners_antusul_and_ukorz_in_scope"
@@ -2544,24 +2668,6 @@ rung = "unit"
 path = "module/src/creatures/assistance.rs"
 function = "calls_include_both_bodies_and_exclude_exact_contact_at_the_limit"
 rung = "unit"
-
-[[known_gaps]]
-description = "A creature that wields its loot (CAN_WIELD_LOOT, 38 templates and 341 spawns at the pin, 34 of the templates with loot) rolls it as the Reference Server does, except in cases no row at the pin reaches. At the roll a grouped loot row with a team condition is allowed, where the Reference Server, rolling for no team, refuses it: the 34 loot tables hold 62 conditional rows, all ungrouped. A spawn roll with no item and no money is kept, where the Reference Server rolls again at death: every one of the 34 templates has gold_min above 0. A wielder that takes another template or loses its event equipment while dead rolls nothing, where the Reference Server rolls again into its corpse: no spawn of the 38 templates has game_event_creature_data. A spawn whose creature_addon names equipment wields nothing in the Reference Server: none of the 341 does. A creature that spawns dead wields nothing, where the Reference Server rolls its loot: none of the 341 spawns has SPAWN_FLAG_DEAD or health_percent 0."
-path = "module/src/loot/wielded.rs"
-symbol = "roll_wielded_loot"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::LoadDefaultEquipment, Creature::GenerateLootForBody, Unit::Kill and LootTemplate::LootGroup::Roll; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template static_flags1 bit 0x80, loot_id and gold_min at each entry's highest patch up to 10, creature rows of patch 10 by id, creature_loot_template rows of patch 10 by condition_id and groupid, game_event_creature_data and creature_addon equipment_id, and the spawns' spawn_flags and health_percent, by query."
-
-[[known_gaps]]
-description = "A creature's virtual equipment is only shown. In the Reference Server a weapon in the off hand makes the creature swing with it, Disarm fails on a creature that holds no weapon, a weapon-percent damage spell from a creature without a weapon deals its flat damage, and a creature's shot shows the projectile of its bow, gun or thrown weapon. A weapon changes neither its damage school, which comes from creature_template.damage_school, nor gives it a ranged auto-attack, in both servers."
-path = "module/src/combat/swing.rs"
-symbol = "resolve_offhand_swing"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Unit::HaveOffhandWeapon, Creature::CanBeDisarmed, Creature::HasWeapon, Spell::WriteAmmoToPacket and Creature::UpdateEntry (SetMeleeDamageSchool)."
-
-[[known_gaps]]
-description = "A virtual item's material byte in UNIT_VIRTUAL_ITEM_INFO is sent as 0, because the Module's item template keeps no material."
-path = "module/src/native/creature.rs"
-symbol = "shown_items"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::SetVirtualItem."
 
 [[tests]]
 path = "importer/src/world_import_creatures.rs"
@@ -2898,12 +3004,6 @@ path = "module/tests/load_rows.rs"
 function = "a_casts_clear_reloads_every_spell_list_row"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "A template's spawn spell is cast at once at each spawn and respawn, and never holds the creature unattackable. The Reference Server casts it with its cast time and holds UNIT_FLAG_SPAWNING until it lands. 32 templates name one of 9 spawn spells, all with the Spawn effect; 2 world spawns do."
-path = "module/src/creatures/rest.rs"
-symbol = "settle_at_spawn"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::CastSpawnSpell, called from Map::Add at a spawn and from Creature::Update at a respawn through the same Map::Add; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template.spawn_spell_id joined to spell_template, by query."
-
 [[tests]]
 path = "importer/src/world_import_creatures.rs"
 function = "a_template_carries_its_rest_and_behaviour_columns"
@@ -2913,12 +3013,6 @@ rung = "unit"
 path = "module/src/creatures/cycle/harness.rs"
 function = "watcher_jan_chases_at_the_template_run_rate"
 rung = "unit"
-
-[[known_gaps]]
-description = "The dedicated scenario covers proximity aggro. Other recordings show wander, patrols, casts and an evade. Cyclic spline patrol and the exact leash boundary remain unverified."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "wander_at_waypoint"
-evidence = "wire-harness 46d6173 creature_world_behavior step step_into_sight, bank_slot_purchase, instance_reset, eventai_range_corruption and evade_return. See the creature movement measure in conformance/movement_breadth.py."
 
 [[tests]]
 path = "module/tests/creature_assistance.rs"
@@ -3135,18 +3229,6 @@ path = "importer/src/spell.rs"
 function = "proximity_detection_keeps_level_limit_and_target_aura_types"
 rung = "unit"
 
-[[known_gaps]]
-description = "A Character who crosses the stealth warning band between proximity scans and stops before the next scan can miss the warning."
-path = "module/src/creatures/cycle/ctx.rs"
-symbol = "aggro_target"
-evidence = "vmangos d9173eca src/game/Maps/GridNotifiersImpl.h PlayerRelocationNotifier calls CallAIMoveLOS on relocation. The Module samples movement flags on arrival and on the proximity cadence."
-
-[[known_gaps]]
-description = "The Module can leash a creature even in a dungeon. After 15 seconds it checks whether the victim is over 30 yards from the refreshed anchor in the horizontal plane. vmangos exempts dungeons and checks that both creature and victim are outside the combat start radius in three dimensions more than 12 seconds after the last extension."
-path = "module/src/combat/swing.rs"
-symbol = "leash_pass"
-evidence = "Source comparison with vmangos d9173eca Objects/Creature.cpp:2796–2818 IsOutOfThreatArea. See module/src/combat/engage.rs:258–275 refresh_leash and module/src/combat/tables.rs:10–12."
-
 [[tests]]
 path = "module/src/creatures/eventai/edges.rs"
 function = "only_the_understudy_calls_for_help_on_aggro"
@@ -3171,12 +3253,6 @@ rung = "unit"
 path = "module/src/creatures/ignatz.rs"
 function = "ignatz_spots_the_plant_before_departing_and_finishes_picking_before_walking"
 rung = "unit"
-
-[[known_gaps]]
-description = "Eranikus’s redemption announcement reaches all local World Sessions. Split Realms still need delivery to other Shards."
-path = "module/src/creatures/remulos.rs"
-symbol = "redemption"
-evidence = "vmangos d9173eca src/scripts/kalimdor/moonglade/moonglade.cpp:1164-1177 (SendBroadcastTextToWorld)."
 
 [[tests]]
 path = "module/src/spell/cast/scripted_effect.rs"
@@ -3428,12 +3504,6 @@ path = "module/tests/paladin_judgements.rs"
 function = "a_critter_flees_without_attacking_then_evades_after_the_last_hit"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Onyxia flies straight timed legs. Takeoff and landing do not use pathfinding, MovementInform callbacks or explicit fly and levitate flags. Deep Breath and Heated Ground start their source spells, but the full directional damage chains remain unverified. Only player victims are recalled to the chamber."
-path = "module/src/creatures/onyxia.rs"
-symbol = "fight"
-evidence = "vmangos d9173eca src/scripts/kalimdor/dustwallow_marsh/onyxias_lair/boss_onyxia.cpp SummonPlayerIfOutOfReach, PhaseTwo, DoMovement, PhaseTransition, MovementInform and UpdateAI. The native encounter switches below 65% and below 40% once movement and breath permit, casts and removes 17131, resets threat on landing and starts whelp waves. OnyxianWhelpAI::Aggro enters zone combat and UpdateAI uses ordinary melee. World Source creature_template binds boss_onyxia to 10184 and npc_onyxian_whelp to 11262."
-
 [[tests]]
 path = "module/src/creatures/cycle/harness.rs"
 function = "confusion_walks_again_from_the_original_center_after_landing"
@@ -3464,18 +3534,6 @@ path = "module/src/creatures/cycle/harness.rs"
 function = "a_flying_wanderer_circles_at_spawn_height_and_resumes_after_landing"
 rung = "unit"
 
-[[known_gaps]]
-description = "A creature advertises the same NPC services to every viewer. vmangos hides the stable master flag from non-Hunters, the trainer flag from ineligible pupils and the flight master flag when the viewer can see a starting quest or receive a quest reward there."
-path = "module/src/native/visibility.rs"
-symbol = "creature_template_values"
-evidence = "vmangos d9173eca src/game/Objects/Object.cpp:702-750 Object::BuildValuesUpdate filters UNIT_NPC_FLAGS per recipient. Core c16fa4b8f native/view.rs:135 copies npc_flags unchanged. native/visibility.rs:212-234,297-305 varies only freshness, dynamic flags and health for unit CREATE, codec/entity.rs:448 writes the shared flags and native/visibility.rs:681-696 sends new.npc_flags on template changes."
-
-[[known_gaps]]
-description = "When a creature casts at a unit other than its melee victim, viewers miss the temporary UNIT_FIELD_TARGET change that makes it face the spell target and the restoration when the cast ends."
-path = "module/src/native/visibility.rs"
-symbol = "updates"
-evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:3477-3478,4334 sets and clears the override for eligible explicit channels and non-triggered timed casts. Objects/Creature.h:426-442 forces both words and Objects/Object.cpp:866-891 substitutes the casting GUID. Core c16fa4b8f native/view.rs:101 copies the ordinary target and native/visibility.rs:750-752 emits target values only on a change to that stored GUID."
-
 [[tests]]
 path = "module/src/threat.rs"
 function = "a_pets_owner_joins_the_threat_list_only_when_the_creature_can_target_it"
@@ -3486,18 +3544,6 @@ path = "module/src/threat.rs"
 function = "a_fleeing_confused_or_sapped_creature_takes_no_share_of_heal_threat"
 rung = "unit"
 
-[[known_gaps]]
-description = "Repeated small heals can generate no threat. With one enemy and no modifiers, each point of effective direct healing by a non-Paladin produces 0.5 threat in vmangos. Core truncates each share to an integer before accumulating it."
-path = "module/src/threat.rs"
-symbol = "threat_share"
-evidence = "Core c16fa4b8f threat_share:108-112 and add_assist_threat:641-644. vmangos d9173eca src/game/Spells/Spell.cpp:1360-1366, src/game/Threat/HostileRefManager.cpp threatAssist and src/game/Threat/ThreatManager.h HostileReference::getThreat preserve float values."
-
-[[known_gaps]]
-description = "Ratchet, Booty Bay, Gadgetzan and Everlook Bruisers (3502, 4624, 9460, 11190) can now defend friends and flight masters against Characters. Proximity sensing still omits hostile creatures without a Character controlling them and the separate accessibility check. The importer conservatively skips guard AI when a script name is present, even if the script supplies no AI."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "nearest_noticed"
-evidence = "vmangos d9173eca src/game/AI/GuardAI.cpp:38-81, GuardEventAI.cpp:34-82, CreatureAISelector.cpp:43-75 and Objects/Unit.h:553. IsTaxi tests UNIT_NPC_FLAG_FLIGHTMASTER. The Module senses Characters and their pets and charmed creatures. Only Characters get the extended defensive radius based on an active attack or contested flag. World Source creature_template at the highest patch through 10 gives all four Bruisers GuardAI, flags_extra 1024 and detection_range 18. Scout Tharr (14377) has GuardAI without that flag."
-
 [[tests]]
 path = "module/src/creatures/cycle/harness.rs"
 function = "a_guard_defends_friends_and_flight_masters_against_neutral_attackers"
@@ -3507,12 +3553,6 @@ rung = "unit"
 path = "importer/src/world_import_creatures.rs"
 function = "guard_selection_and_death_alerts_are_independent"
 rung = "unit"
-
-[[known_gaps]]
-description = "Civilian calls for guards lack the shared area budget and the outgoing response. vmangos starts with ten charges per configured area, spends one with a ten-second cooldown, recharges one per minute and can send a cry for help and summon a team-specific guard to attack. Unconfigured areas call the nearest guard."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "aggro_with_targets"
-evidence = "Core c16fa4b8f lines 1047-1077 only engage aggressive sensors. call_for_help:1425-1441 handles existing pursuits. vmangos d9173eca src/game/AI/BasicAI.cpp:50-88, src/game/GuardMgr.h:26-33 and GuardMgr.cpp:29-30,233-255,421-459 GuardMgr::Update and SummonGuard."
 
 [[tests]]
 path = "importer/src/world_import_creatures.rs"
@@ -3708,56 +3748,3 @@ rung = "unit"
 path = "module/src/creatures/u2_d.rs"
 function = "only_a_player_drawing_water_draws_three_toxicologists"
 rung = "unit"
-
-[[known_gaps]]
-description = "Viewers do not see a creature or other server-moved unit gain or lose Water Walk, Feather Fall or Hover. vmangos sends SMSG_SPLINE_MOVE_WATER_WALK or LAND_WALK, FEATHER_FALL or NORMAL_FALL, and SET_HOVER or UNSET_HOVER to every viewer. LyraCore sends these movement flags only to a Character's own client."
-path = "module/src/native/aura.rs"
-symbol = "fall_flags"
-evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:7225-7290 Unit::SetWaterWalking, SetFeatherFall and SetHover call MovementPacketSender::SendMovementFlagChangeToAll for a unit no player moves, and src/game/Movement/MovementPacketSender.cpp:399-447 picks the SMSG_SPLINE_MOVE_* opcode. LyraCore module/src/native/aura.rs:315-317 calls fall_flags only when own, and aura.rs:209 water_walk serves only a Character's ghost state."
-
-[[known_gaps]]
-description = "Proximity aggro has no 40-yard ceiling. A creature far above a Character's level can notice it at up to 45 yards (20-yard base plus the 25-level bonus). vmangos only checks creatures inside the 40-yard relocation notifier radius, so no creature aggroes from beyond 40 yards."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "aggro_radius"
-evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:10091 RelocationNotifyEvent visits within MaxCreaturesAttackRadius * Rate.Creature.Aggro; World.cpp:565 and mangosd.conf.dist.in:1528 MaxCreaturesAttackRadius = 40. LyraCore module/src/creatures/ai.rs:38-40,67-74 (BASE_AGGRO_RADIUS 20, MAX_LEVEL_BONUS 25, scan radius combat_active_radius) and module/src/creatures/cycle/mod.rs:1343 apply aggro_radius with no 40-yard cap."
-
-[[known_gaps]]
-description = "Nathanos Blightcaller's Spell List omits the 50% chance to yell text 7462 after casting spell 19096."
-path = "module/src/creatures/cycle/ctx.rs"
-symbol = "start_list_cast"
-evidence = "vmangos d9173eca src/game/AI/CreatureAI.cpp:165-168 starts the script on cast success. LyraCore importer/src/world_import_creatures.rs:1459-1482 keeps the ID. crates/lyracore-shared/src/eventai.rs:29-50 omits this table and module/src/creatures/cycle/ctx.rs:2388-2419 has no matching callback. World Source 46417908 creature_spells 118780 slot 5 spell 19096 invokes creature_spells_scripts 19096. Command 39 gives generic_scripts 19096 a weight of 50. That script runs command 0 with text 7462. src/game/Maps/ScriptCommands.cpp:1288-1325 rolls once from 1 to 100."
-
-
-[[known_gaps]]
-description = "Azuregos omits text 9071 when Arcane Vacuum starts."
-path = "module/src/creatures/cycle/ctx.rs"
-symbol = "start_list_cast"
-evidence = "vmangos d9173eca src/game/AI/CreatureAI.cpp:165-168 starts the script on cast success. LyraCore importer/src/world_import_creatures.rs:1459-1482 keeps the ID. crates/lyracore-shared/src/eventai.rs:29-50 omits this table and module/src/creatures/cycle/ctx.rs:2388-2419 has no matching callback. World Source 46417908 creature_spells 61090 slot 2 spell 21147 invokes creature_spells_scripts 21147. Command 0 uses text 9071. module/src/spell/cast/scripted_effect.rs:162 handles the threat effect separately."
-
-
-[[known_gaps]]
-description = "Spell Lists 40640, 44620 and 44630 omit text 7798 when Enrage starts."
-path = "module/src/creatures/cycle/ctx.rs"
-symbol = "start_list_cast"
-evidence = "vmangos d9173eca src/game/AI/CreatureAI.cpp:165-168 starts the script on cast success. LyraCore importer/src/world_import_creatures.rs:1459-1482 keeps the ID. crates/lyracore-shared/src/eventai.rs:29-50 omits this table and module/src/creatures/cycle/ctx.rs:2388-2419 has no matching callback. World Source 46417908 creature_spells 40640 slot 1 spell 3019, 44620 slot 1 spell 3019, 44630 slot 1 spell 3019 invoke creature_spells_scripts 3019. All three slots share command 0 with text 7798. The named reaction in module/src/creatures/naxx_hazards.rs:326 uses a different spell, 28747."
-
-
-[[known_gaps]]
-description = "Guardian of Blizzard omits text 2077 when its Spell List starts spell 5."
-path = "module/src/creatures/cycle/ctx.rs"
-symbol = "start_list_cast"
-evidence = "vmangos d9173eca src/game/AI/CreatureAI.cpp:165-168 starts the script on cast success. LyraCore importer/src/world_import_creatures.rs:1459-1482 keeps the ID. crates/lyracore-shared/src/eventai.rs:29-50 omits this table and module/src/creatures/cycle/ctx.rs:2388-2419 has no matching callback. World Source 46417908 creature_spells 57640 slot 1 spell 5 invokes creature_spells_scripts 57640. Command 0 uses chat type 1 and text 2077. src/game/Maps/ScriptCommands.cpp:41-68 passes the override to DoScriptText."
-
-
-[[known_gaps]]
-description = "Archmage Arugal omits text 6535 when Arugal's Curse starts."
-path = "module/src/creatures/cycle/ctx.rs"
-symbol = "start_list_cast"
-evidence = "vmangos d9173eca src/game/AI/CreatureAI.cpp:165-168 starts the script on cast success. LyraCore importer/src/world_import_creatures.rs:1459-1482 keeps the ID. crates/lyracore-shared/src/eventai.rs:29-50 omits this table and module/src/creatures/cycle/ctx.rs:2388-2419 has no matching callback. World Source 46417908 creature_spells 42750 slot 1 spell 7621 invokes creature_spells_scripts 7621. Command 0 sends text 6535 to the selected target through src/game/Maps/ScriptCommands.cpp:41-68."
-
-
-[[known_gaps]]
-description = "Archmage Arugal does not move to a point ten yards from the Thundershock target one second after starting the cast."
-path = "module/src/creatures/cycle/ctx.rs"
-symbol = "start_list_cast"
-evidence = "vmangos d9173eca src/game/AI/CreatureAI.cpp:165-168 starts the script on cast success. LyraCore importer/src/world_import_creatures.rs:1459-1482 keeps the ID. crates/lyracore-shared/src/eventai.rs:29-50 omits this table and module/src/creatures/cycle/ctx.rs:2388-2419 has no matching callback. World Source 46417908 creature_spells 42750 slot 2 spell 7803 invokes creature_spells_scripts 7803. Command 3 has delay 1, coordinate type 2 and x = 10. src/game/Maps/ScriptCommands.cpp:180-188 computes the point around the selected target."

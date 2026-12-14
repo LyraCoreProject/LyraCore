@@ -47,7 +47,13 @@ pub(crate) fn reflect(ctx: &ReducerContext, attacker_guid: u64, bearer_guid: u64
             Some(MISS_IMMUNE)
         } else if spell.negative()
             && spell.cast_flags & CAST_FLAG_MAGIC_HIT != 0
-            && crate::spell::cast::spell_misses(ctx, bearer.level as u8, attacker_guid, &spell)
+            && crate::spell::cast::spell_misses(
+                ctx,
+                bearer_guid,
+                bearer.level as u8,
+                attacker_guid,
+                &spell,
+            )
         {
             Some(MISS_RESIST)
         } else {

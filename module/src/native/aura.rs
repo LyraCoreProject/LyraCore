@@ -392,6 +392,23 @@ fn movement(
     }
     if own {
         fall_flags(ctx, guid, current, changed, &mut out);
+    } else if lyracore_shared::guid::is_unit(guid)
+        && crate::spell::charm::possessor_of(ctx, guid).is_none()
+    {
+        for kind in [
+            104,
+            crate::world::AURA_FEATHER_FALL,
+            crate::world::AURA_HOVER,
+        ] {
+            let matches = |a: &Aura| a.eff_kind == A_FLAG && a.eff_p1 == kind;
+            if changed.iter().any(|a| matches(a)) {
+                if let Some((opcode, body)) =
+                    codec::build_spline_aura_flag(guid, kind, current.iter().any(matches))
+                {
+                    out.push(Packet { opcode, body });
+                }
+            }
+        }
     }
     if !own && !lyracore_shared::guid::is_unit(guid) {
         if let Some(rates) =

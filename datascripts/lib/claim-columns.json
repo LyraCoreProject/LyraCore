@@ -326,6 +326,31 @@
         {"column":"condition_value","type":"u8"}
       ]
     },
+    "game_creature_spell_list": {
+      "keyColumns": ["creature_entry"],
+      "columns": [
+        {"column":"list_id","type":"u32"}
+      ]
+    },
+    "game_creature_spell_list_slot": {
+      "keyColumns": ["id"],
+      "columns": [
+        {"column":"list_id","type":"u32"},
+        {"column":"slot","type":"u8"},
+        {"column":"spell_id","type":"u32"},
+        {"column":"probability","type":"u8"},
+        {"column":"cast_target","type":"u8"},
+        {"column":"target_param_1","type":"u32"},
+        {"column":"target_param_2","type":"u32"},
+        {"column":"cast_flags","type":"u16"},
+        {"column":"initial_min_ms","type":"u32"},
+        {"column":"initial_max_ms","type":"u32"},
+        {"column":"repeat_min_ms","type":"u32"},
+        {"column":"repeat_max_ms","type":"u32"},
+        {"column":"script_id","type":"u32"},
+        {"column":"range_index","defaultValue":0,"type":"u32"}
+      ]
+    },
     "game_trainer_spell": {
       "keyColumns": ["id"],
       "columns": [
@@ -586,7 +611,8 @@
         {"column":"aura_2","defaultValue":0,"type":"u32"},
         {"column":"aura_3","defaultValue":0,"type":"u32"},
         {"column":"aura_4","defaultValue":0,"type":"u32"},
-        {"column":"visibility_mod","defaultValue":0.0,"type":"f32"}
+        {"column":"visibility_mod","defaultValue":0.0,"type":"f32"},
+        {"column":"has_addon","defaultValue":false,"type":"bool"}
       ]
     },
     "game_gameobject_template": {

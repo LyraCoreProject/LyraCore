@@ -594,13 +594,15 @@ identifier must fit 24 bits.
   Package-invented, so the band checks a loot row's own identifier. The four loot tables
   (pickpocket, gameobject or chest, skinning, fishing) share the band; each has its own primary-key
   space, so they cannot collide.
-- **Casts.** The loot shape: the owning creature is never Package-invented. `game_creature_cast` has
-  no band. Its key names a creature template, which no Package may invent, so every insert on it is
-  refused. Both tables hold a creature's Flat Cast. A creature whose entry has a row in either
+- **Casts.** `game_creature_cast` has no insert band. It and `game_creature_spell` hold a
+  creature's Flat Cast. A creature whose entry has a row in either
   casts from those rows and not from its imported [Spell List](schema.md#creature-spell-lists),
   so a `game_creature_spell` claim replaces the list of that creature. The `casts` import writes
   no `game_creature_cast` row, so an `update` claim on that table finds a row only where an
-  Operator set one. No Package can claim a Spell List.
+  Operator set one. A Package can update an existing `game_creature_spell_list` link or insert
+  one for a Package creature. It can update slots or insert `game_creature_spell_list_slot` rows
+  with packed ids in the Package Cast Range. The key is `list_id * 8 + slot - 1` for slots 1 through 8.
+  Apply the creature and spell templates before the casts.
 - **Trainers.** The loot shape. The curated trainer overrides at 5,200,000
   (`CURATED_TRAINER_ID_BASE`) are a reserved band this range clears, not a Package range.
 - **Gossip.** One band covers `game_npc_text`, `game_npc_text_slot`, `game_gossip_option`,

@@ -39,15 +39,6 @@ fn fields(shard: &Standalone) -> Value {
                     "unit_class",
                     "civilian",
                     "racial_leader",
-                    "mount_display_id",
-                    "aura_1",
-                    "aura_2",
-                    "aura_3",
-                    "aura_4",
-                    "damage_school",
-                    "immunity_flags",
-                    "spawn_spell_id",
-                    "traits",
                     "run_speed_rate",
                     "totem_spell_id",
                     "aggro_shortfall",
@@ -594,7 +585,7 @@ fn respawn_cap_refuses_the_whole_batch() {
     let spawn = row(&shard, "game_creature_spawn", CHICKEN).unwrap();
     let placement = json!({"map_id": number::<u32>(&spawn, "map_id"), "x": number::<f32>(&spawn, "x"),
         "y": number::<f32>(&spawn, "y"), "z": number::<f32>(&spawn, "z"), "orientation": 0.0,
-        "movement_type": 0, "respawn_secs": 120});
+        "movement_type": 0, "respawn_secs": 120, "rest": null});
     let edits = vec![json!({"createCreature": {"entry": 620, "placement": placement}}); CAP];
     for batch in edits.chunks(256) {
         shard.assert_call("operator_apply_spawn_edits", &[&json!(batch).to_string()]);

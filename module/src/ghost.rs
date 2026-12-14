@@ -33,20 +33,106 @@ pub(crate) fn cancel_release(ctx: &ReducerContext, guid: u64) {
         .delete(guid);
 }
 
-pub(crate) fn died(ctx: &ReducerContext, player: &mut WorldEntity) {
+// The body and an accepted offer must survive a World Port even before spirit release.
+#[table(accessor = game_character_death)]
+pub struct CharacterDeath {
+    #[primary_key]
+    pub character_guid: u64,
+    pub pvp: bool,
+    pub release_at: Option<spacetimedb::Timestamp>,
+    pub accepted: Option<OfferedVitals>,
+    pub(crate) graveyard: Option<crate::transfer::Destination>,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy)]
+pub struct OfferedVitals {
+    pub health: u32,
+    pub mana: u32,
+    pub offered_run: u64,
+}
+
+crate::character_owned!(delete, fn sweep_delete_game_character_death(ctx, character_guid) {
+    ctx.db.game_character_death().character_guid().delete(character_guid);
+});
+crate::character_owned!(transfer, fn sweep_transfer_game_character_death(ctx, character_guid, io) {
+    table = game_character_death,
+    primary_key = character_guid,
+});
+
+pub(crate) fn death(ctx: &ReducerContext, guid: u64) -> Option<CharacterDeath> {
+    ctx.db.game_character_death().character_guid().find(guid)
+}
+
+pub(crate) fn save_death(ctx: &ReducerContext, row: CharacterDeath) {
+    sweep_delete_game_character_death(ctx, row.character_guid);
+    ctx.db.game_character_death().insert(row);
+}
+
+impl CharacterDeath {
+    pub(crate) fn body(character_guid: u64, pvp: bool) -> Self {
+        Self {
+            character_guid,
+            pvp,
+            release_at: None,
+            accepted: None,
+            graveyard: None,
+        }
+    }
+}
+
+fn escalates(pvp: bool, enable_pve: bool, enable_pvp: bool) -> bool {
+    if pvp {
+        enable_pvp
+    } else {
+        enable_pve
+    }
+}
+
+fn escalation_enabled(ctx: &ReducerContext, pvp: bool) -> bool {
+    let config = crate::config::server_config(ctx);
+    escalates(
+        pvp,
+        config.corpse_reclaim_delay_pve,
+        config.corpse_reclaim_delay_pvp,
+    )
+}
+
+pub(crate) fn reclaim_delay(ctx: &ReducerContext, player: &WorldEntity, now: i64) -> i64 {
+    let pvp = death(ctx, player.guid).is_some_and(|row| row.pvp);
+    let expiry = if escalation_enabled(ctx, pvp) {
+        player.death_expire_micros
+    } else {
+        now
+    };
+    crate::corpse::reclaim_delay(expiry, now)
+}
+
+pub(crate) fn died(ctx: &ReducerContext, player: &mut WorldEntity, pvp: bool) {
+    let mut row = CharacterDeath::body(player.guid, pvp);
     let now = crate::time::now(ctx);
-    player.death_expire_micros =
-        crate::corpse::death_expiry(player.death_expire_micros, crate::corpse::reclaim_time(now));
+    if escalation_enabled(ctx, pvp) {
+        player.death_expire_micros = crate::corpse::death_expiry(
+            player.death_expire_micros,
+            crate::corpse::reclaim_time(now),
+        );
+    }
     if !crate::instance::is_instanceable(ctx, player.map_id) {
         let due = now + TimeDuration::from_micros(6 * 60 * 1_000_000);
-        ctx.db
-            .game_spirit_release_timer()
-            .insert(SpiritReleaseTimer {
-                scheduled_id: 0,
-                character_guid: player.guid,
-                scheduled_at: crate::time::schedule_time(ctx, due),
-            });
+        row.release_at = Some(due);
+        schedule_release(ctx, player.guid, due);
     }
+    save_death(ctx, row);
+}
+
+fn schedule_release(ctx: &ReducerContext, guid: u64, due: spacetimedb::Timestamp) {
+    cancel_release(ctx, guid);
+    ctx.db
+        .game_spirit_release_timer()
+        .insert(SpiritReleaseTimer {
+            scheduled_id: 0,
+            character_guid: guid,
+            scheduled_at: crate::time::schedule_time(ctx, due),
+        });
 }
 
 #[spacetimedb::reducer]
@@ -125,6 +211,7 @@ fn apply_ghost_form(ctx: &ReducerContext, character: &WorldEntity) {
 
 pub(crate) fn finish_resurrection(ctx: &ReducerContext, guid: u64) {
     cancel_release(ctx, guid);
+    sweep_delete_game_character_death(ctx, guid);
     let auras = ctx
         .db
         .game_aura()
@@ -169,7 +256,7 @@ pub(crate) fn do_repop(ctx: &ReducerContext, guid: u64) -> Result<(), crate::Ref
     );
     let now_micros = crate::corpse::reclaim_time(crate::time::now(ctx));
     cancel_release(ctx, guid);
-    let delay_micros = crate::corpse::reclaim_delay(player.death_expire_micros, now_micros);
+    let delay_micros = reclaim_delay(ctx, &player, now_micros);
 
     let (guild_id, hide_equipment_flags, worn_items) = crate::corpse::corpse_dress(ctx, &player);
     let corpse_guid = crate::corpse::corpse_guid_for(player.guid);
@@ -248,11 +335,100 @@ pub(crate) fn return_to_graveyard(
             if aboard {
                 crate::transport::leave(ctx, guid);
             }
+            // Login can route an offline Character to the saved graveyard even when
+            // there is no World Session left to start a Transfer at logout.
+            if !aboard
+                && player.dead
+                && gy.map != player.map_id
+                && (crate::native::payment_pending(ctx, guid)
+                    || crate::native::directory::transfer_target(ctx, gy.map).is_some())
+            {
+                let mut row = death(ctx, guid).unwrap_or_else(|| CharacterDeath::body(guid, false));
+                row.graveyard = Some(graveyard_destination(gy, instance_id));
+                save_death(ctx, row);
+            }
             spacetimedb::log::warn!("repop: {guid} graveyard teleport refused: {refusal}");
         }
     }
 
     Ok(())
+}
+
+fn graveyard_destination(
+    gy: graveyard::Graveyard,
+    instance_id: u64,
+) -> crate::transfer::Destination {
+    crate::transfer::Destination {
+        map_id: gy.map,
+        instance_id,
+        x: gy.x,
+        y: gy.y,
+        z: gy.z,
+        o: gy.o,
+    }
+}
+
+pub(crate) fn payment_settled(ctx: &ReducerContext, guid: u64) {
+    let Some(mut row) = death(ctx, guid) else {
+        return;
+    };
+    let Some(dest) = row.graveyard.take() else {
+        return;
+    };
+    if crate::native::realm_result_pending(ctx, guid)
+        || crate::native::is_teleporting(ctx, guid)
+        || !crate::native::has_world_session(ctx, guid)
+        || row.accepted.is_some()
+    {
+        return;
+    }
+    if teleport(
+        ctx,
+        guid,
+        dest.map_id,
+        dest.instance_id,
+        [dest.x, dest.y, dest.z, dest.o],
+    )
+    .is_ok()
+    {
+        save_death(ctx, row);
+    }
+}
+
+pub(crate) fn save_deferred_graveyard(ctx: &ReducerContext, guid: u64) -> bool {
+    use crate::game_character;
+    let Some(mut row) = death(ctx, guid) else {
+        return false;
+    };
+    let Some(destination) = row.graveyard.take() else {
+        return false;
+    };
+    let Some(mut character) = ctx.db.game_character().guid().find(guid) else {
+        return false;
+    };
+    character.relocate(destination);
+    character.zone_id =
+        crate::terrain::zone_id_at(ctx, destination.map_id, destination.x, destination.y)
+            .unwrap_or(0);
+    ctx.db.game_character().guid().update(character);
+    save_death(ctx, row);
+    true
+}
+
+pub(crate) fn restore_body(ctx: &ReducerContext, entity: &mut WorldEntity) {
+    if let Some(row) = death(ctx, entity.guid) {
+        restore_unreleased(entity, &row);
+        if let Some(due) = row.release_at {
+            schedule_release(ctx, entity.guid, due);
+        }
+    }
+}
+
+fn restore_unreleased(entity: &mut WorldEntity, row: &CharacterDeath) {
+    if row.character_guid == entity.guid {
+        entity.dead = true;
+        entity.health = 0;
+    }
 }
 
 pub(crate) fn ghost_restored_fields(player_flags: u32, unit_bytes_1: u32) -> (bool, u32, u32, u32) {
@@ -286,6 +462,10 @@ fn resurrection_sickness_micros(level: u32) -> Option<i64> {
     (level >= 11).then(|| i64::from(level.min(20) - 10) * MINUTE_MICROS)
 }
 
+fn different_graveyard(nearby: Option<u32>, corpse_grave: u32) -> bool {
+    nearby != Some(corpse_grave)
+}
+
 fn spirit_healer_destination(
     ctx: &ReducerContext,
     ghost: &WorldEntity,
@@ -306,10 +486,7 @@ fn spirit_healer_destination(
     )?;
     let at = crate::world::position(ctx, ghost);
     let nearby = graveyard::linked_graveyard(ctx, ghost.map_id, [at.x, at.y, at.z], ghost.race());
-    if nearby.is_some_and(|near| near.id == grave.id)
-        || crate::native::directory::transfer_destination(ctx, ghost.guid, grave.map_id, 0)
-            .is_some()
-    {
+    if !different_graveyard(nearby.map(|near| near.id), grave.id) {
         return None;
     }
     if grave.o == 0.0 {
@@ -373,6 +550,55 @@ fn apply_sickness(ctx: &ReducerContext, guid: u64, player_level: u32, race: u8) 
 #[cfg(test)]
 mod tests {
     use super::{ghost_restored_fields, resurrection_sickness_micros, spirit_res_health};
+
+    #[test]
+    fn a_spirit_healer_returns_a_ghost_to_a_different_corpse_graveyard() {
+        assert!(super::different_graveyard(Some(12), 19));
+        assert!(super::different_graveyard(None, 19));
+        assert!(!super::different_graveyard(Some(19), 19));
+    }
+
+    #[test]
+    fn an_unreleased_body_rebuilds_dead_after_a_world_port() {
+        let mut entity = crate::WorldEntity::blank(7, 1, 0, [0.; 4]);
+        entity.health = 1;
+        let row = super::CharacterDeath::body(7, false);
+        let bytes = crate::transfer::encode_rows(vec![row]).unwrap();
+        let mut result = Ok(());
+        let rows = crate::transfer::decode_rows::<super::CharacterDeath>(&bytes, &mut result);
+        result.unwrap();
+        super::restore_unreleased(&mut entity, &rows[0]);
+        assert!(entity.dead);
+        assert_eq!(entity.health, 0);
+        assert_eq!(entity.player_flags & super::player_flags::GHOST, 0);
+    }
+
+    #[test]
+    fn a_deferred_graveyard_preserves_the_outdoor_logout_destination() {
+        let grave = crate::graveyard::Graveyard {
+            map: 1,
+            x: 21.,
+            y: -32.,
+            z: 43.,
+            o: 1.5,
+        };
+        let destination = super::graveyard_destination(grave, 0);
+        assert_eq!((destination.map_id, destination.instance_id), (1, 0));
+        assert_eq!(
+            [destination.x, destination.y, destination.z, destination.o],
+            [21., -32., 43., 1.5]
+        );
+    }
+
+    #[test]
+    fn pve_and_pvp_reclaim_escalation_are_independent() {
+        for pve in [false, true] {
+            for pvp in [false, true] {
+                assert_eq!(super::escalates(false, pve, pvp), pve);
+                assert_eq!(super::escalates(true, pve, pvp), pvp);
+            }
+        }
+    }
 
     #[test]
     fn ghost_restored_fields_reapply_exactly_the_release_state_over_the_fresh_build() {

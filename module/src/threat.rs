@@ -114,11 +114,11 @@ fn heal_threat_per_point(healer_class: u8, delivery: HealDelivery) -> f32 {
     }
 }
 
-fn threat_share(threat: f32, creatures: usize) -> i64 {
+fn threat_share(threat: f32, creatures: usize) -> i128 {
     if creatures == 0 {
         return 0;
     }
-    (threat / creatures as f32) as i64
+    (f64::from(threat) * PARTS as f64 / creatures as f64).round() as i128
 }
 
 pub(crate) fn threat_after_reduction(current: i64, amount: i64) -> i64 {
@@ -133,6 +133,15 @@ const PARTS: i128 = 1_000_000;
 impl ThreatEntry {
     fn exact(&self) -> i128 {
         i128::from(self.threat) * PARTS + i128::from(self.millionths)
+    }
+
+    fn gain_parts(&mut self, amount: i128) {
+        let total = self
+            .exact()
+            .saturating_add(amount)
+            .clamp(0, i128::from(i64::MAX) * PARTS);
+        self.threat = (total / PARTS) as i64;
+        self.millionths = (total % PARTS) as u32;
     }
 
     pub(crate) fn scale(&mut self, percent: i32) {
@@ -167,6 +176,10 @@ fn forbids_threat(ctx: &ReducerContext, guid: u64) -> bool {
 }
 
 pub(crate) fn add_threat(ctx: &ReducerContext, creature_guid: u64, source_guid: u64, amount: i64) {
+    add_parts(ctx, creature_guid, source_guid, i128::from(amount) * PARTS);
+}
+
+fn add_parts(ctx: &ReducerContext, creature_guid: u64, source_guid: u64, amount: i128) {
     if returning_home(ctx, creature_guid) || forbids_threat(ctx, creature_guid) {
         return;
     }
@@ -174,7 +187,7 @@ pub(crate) fn add_threat(ctx: &ReducerContext, creature_guid: u64, source_guid: 
         log::warn!("add_threat: negative amount {amount} for creature {creature_guid} source {source_guid} (upstream bug?)");
         return;
     }
-    let amount = amount * source_threat_pct(ctx, source_guid) / 100;
+    let amount = amount.saturating_mul(i128::from(source_threat_pct(ctx, source_guid))) / 100;
     if amount > 0 {
         crate::loot::tag::record_first_threat(ctx, creature_guid, source_guid);
     }
@@ -201,40 +214,43 @@ pub(crate) fn credit_threat(
     amount: i64,
 ) {
     if !forbids_threat(ctx, creature_guid) {
-        credit_allowed_threat(ctx, creature_guid, source_guid, amount);
+        credit_allowed_threat(ctx, creature_guid, source_guid, i128::from(amount) * PARTS);
     }
 }
 
-fn credit_allowed_threat(ctx: &ReducerContext, creature_guid: u64, source_guid: u64, amount: i64) {
+fn credit_allowed_threat(ctx: &ReducerContext, creature_guid: u64, source_guid: u64, amount: i128) {
     let threats = ctx.db.game_threat();
-    if let Some(mut row) = threats
+    let mut row = threats
         .by_creature()
         .filter(&creature_guid)
         .find(|r| r.source_guid == source_guid)
-    {
-        row.threat = row.threat.saturating_add(amount);
-        threats.id().update(row);
-    } else {
-        // A first pull can establish the attack before it creates the hostile reference.
-        let initial = ctx
-            .db
-            .game_melee_attack()
-            .attacker_guid()
-            .find(creature_guid)
-            .is_some_and(|attack| attack.target_guid == source_guid)
-            && !threats
-                .by_creature()
-                .filter(&creature_guid)
-                .any(|row| row.current_victim);
-        threats.insert(ThreatEntry {
-            id: 0,
-            creature_guid,
-            source_guid,
-            threat: amount,
-            temporary_threat: 0,
-            millionths: 0,
-            current_victim: initial,
+        .unwrap_or_else(|| {
+            // A first pull can establish the attack before it creates the hostile reference.
+            let initial = ctx
+                .db
+                .game_melee_attack()
+                .attacker_guid()
+                .find(creature_guid)
+                .is_some_and(|attack| attack.target_guid == source_guid)
+                && !threats
+                    .by_creature()
+                    .filter(&creature_guid)
+                    .any(|row| row.current_victim);
+            ThreatEntry {
+                id: 0,
+                creature_guid,
+                source_guid,
+                threat: 0,
+                temporary_threat: 0,
+                millionths: 0,
+                current_victim: initial,
+            }
         });
+    row.gain_parts(amount);
+    if row.id == 0 {
+        threats.insert(row);
+    } else {
+        threats.id().update(row);
     }
     if amount >= 0 {
         list_owner_of(ctx, creature_guid, source_guid);
@@ -921,7 +937,7 @@ fn add_assist_threat(ctx: &ReducerContext, helper_guid: u64, helped_guid: u64, t
         } else {
             each
         };
-        add_threat(ctx, creature, helper_guid, share);
+        add_parts(ctx, creature, helper_guid, share);
     }
 }
 
@@ -1338,10 +1354,21 @@ mod tests {
     }
 
     #[test]
-    fn heal_threat_is_split_among_the_creatures_and_truncated() {
-        assert_eq!(threat_share(50.0, 1), 50);
-        assert_eq!(threat_share(50.0, 2), 25);
-        assert_eq!(threat_share(50.0, 4), 12);
+    fn repeated_one_point_heals_accumulate_fractional_threat() {
+        let mut row = ThreatEntry {
+            id: 0,
+            creature_guid: 1,
+            source_guid: 2,
+            threat: 0,
+            temporary_threat: 0,
+            millionths: 0,
+        };
+        let point = heal_threat_per_point(1, HealDelivery::Direct);
+        row.gain_parts(threat_share(point, 1));
+        assert_eq!((row.threat, row.millionths), (0, 500_000));
+        row.gain_parts(threat_share(point, 1));
+        assert_eq!((row.threat, row.millionths), (1, 0));
+        assert_eq!(threat_share(50.0, 4), 12 * PARTS + PARTS / 2);
         assert_eq!(threat_share(50.0, 0), 0);
         assert_eq!(threat_share(0.0, 3), 0);
     }

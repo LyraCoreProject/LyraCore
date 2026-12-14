@@ -52,7 +52,7 @@ pub const fn creature_spawn_id(guid: u64) -> u32 {
 // with an entry below 2^23.
 pub const CHARACTER_PET_TAG: u64 = 1 << 47;
 
-/// The live pet of the Character `owner_guid`. vmangos gives every pet HIGHGUID_PET.
+/// Initial Character pet key. Later world entries use a fresh Shard serial.
 #[must_use]
 pub const fn character_pet(owner_guid: u64) -> u64 {
     compose(PET, CHARACTER_PET_TAG | low(owner_guid))

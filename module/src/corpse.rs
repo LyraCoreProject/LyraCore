@@ -153,6 +153,18 @@ pub struct Corpse {
     pub insignia: bool,
 }
 
+// Carry the corpse with its owner, keeping the original map, run and release time.
+crate::character_owned!(delete, fn sweep_delete_game_corpse(ctx, character_guid) {
+    Corpse::delete(ctx, corpse_guid_for(character_guid));
+});
+crate::character_owned!(transfer, fn sweep_transfer_game_corpse(ctx, character_guid, io) {
+    crate::transfer::move_rows(ctx, io,
+        || ctx.db.game_corpse().guid().find(corpse_guid_for(character_guid))
+            .into_iter().collect::<Vec<_>>(),
+        |ctx, corpse| { corpse.insert(ctx); },
+    );
+});
+
 impl Corpse {
     pub(crate) fn position_cell(&self) -> i64 {
         let (x, y) = lyracore_shared::spatial::grid_cell(self.x, self.y);
@@ -237,7 +249,7 @@ pub(crate) fn apply_reclaim_corpse(
     let now = reclaim_time(crate::time::now(ctx));
     let elapsed = now - reclaim_time(corpse.created_at);
     // The delay advertised on release is an upper bound as the streak decays.
-    let delay = reclaim_delay(player.death_expire_micros, now).min(corpse.reclaim_delay_micros);
+    let delay = crate::ghost::reclaim_delay(ctx, &player, now).min(corpse.reclaim_delay_micros);
     if elapsed < delay {
         return Err("corpse reclaim delay not elapsed".into());
     }
@@ -278,7 +290,9 @@ pub(crate) fn revive_ghost_bound_for_corpse_map(
     character_guid: u64,
     map_id: u32,
 ) {
-    if !crate::instance::is_instanceable(ctx, map_id) {
+    if !crate::instance::is_instanceable(ctx, map_id)
+        || crate::ghost::death(ctx, character_guid).is_some_and(|row| row.accepted.is_some())
+    {
         return;
     }
     let Some(player) = ctx.db.game_world_entity().guid().find(character_guid) else {
@@ -359,6 +373,41 @@ mod tests {
         corpse_appearance_bytes, corpse_guid_for, death_expiry, guid, reclaim_delay,
         STREAK_RUNG_MICROS,
     };
+
+    #[test]
+    fn a_dungeon_corpse_keeps_its_map_run_and_release_time_across_transfer() {
+        assert!(crate::transfer::manifest()
+            .iter()
+            .any(|entry| entry.table == "game_corpse"));
+        let created_at = spacetimedb::Timestamp::from_micros_since_unix_epoch(1_000_000);
+        let corpse = super::Corpse {
+            guid: corpse_guid_for(7),
+            owner_guid: 7,
+            map_id: 409,
+            instance_id: 91,
+            x: 1.,
+            y: 2.,
+            z: 3.,
+            orientation: 4.,
+            cell: 0,
+            display_id: 1,
+            bytes_1: 0,
+            bytes_2: 0,
+            created_at,
+            reclaim_delay_micros: 30_000_000,
+            is_bones: false,
+            guild_id: 0,
+            hide_equipment_flags: 0,
+            worn_items: None,
+        };
+        let bytes = crate::transfer::encode_rows(vec![corpse]).unwrap();
+        let mut result = Ok(());
+        let rows = crate::transfer::decode_rows::<super::Corpse>(&bytes, &mut result);
+        result.unwrap();
+        assert_eq!((rows[0].map_id, rows[0].instance_id), (409, 91));
+        assert_eq!(rows[0].created_at, created_at);
+        assert!(!rows[0].is_bones);
+    }
 
     #[test]
     fn reclaim_includes_both_radii_but_excludes_the_outer_boundary() {

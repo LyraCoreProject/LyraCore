@@ -48,6 +48,8 @@ pub(crate) fn damage_taken(ctx: &ReducerContext, unit: &WorldEntity) {
             next_pass_ms: now,
             slot_ready_ms: vec![now + u64::from(ctx.random::<u32>() % 401), u64::MAX],
             holds_position: false,
+            holds_melee: false,
+            movement_released: false,
             victim_unreachable_ms: 0,
             cast_spell_id: 0,
             cast_ends_ms: 0,

@@ -131,6 +131,7 @@ cast_refusal_reasons! {
     Pacified = 63,
     OnlyMounted = 64,
     OnlyUnderwater = 65,
+    TargetNoWeapons = 66,
 }
 
 impl CastRefusalReason {

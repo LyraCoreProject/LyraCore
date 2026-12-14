@@ -2303,7 +2303,13 @@ fn hit_roll(
     spell: &LoadedSpell,
 ) -> AttackOutcome {
     let HitTable::Weapon { ranged } = table else {
-        return if super::targeting::spell_misses(ctx, level, target_guid, &spell.header) {
+        return if super::targeting::spell_misses(
+            ctx,
+            caster_guid,
+            level,
+            target_guid,
+            &spell.header,
+        ) {
             AttackOutcome::Miss
         } else {
             AttackOutcome::Normal
@@ -3900,6 +3906,20 @@ fn check_unit_target(
         target_guid,
         hdr.spell_id,
     )?;
+    if effects
+        .iter()
+        .any(|effect| effect.kind == lyracore_shared::spell::taxonomy::A_DISARM)
+        && other.as_ref().is_some_and(|target| {
+            !target.is_player()
+                && (!crate::creatures::presentation::has_weapon(ctx, target.guid, false)
+                    || crate::spell::is_disarmed(ctx, target.guid))
+        })
+    {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::TargetNoWeapons,
+            "target has no usable weapon",
+        ));
+    }
     check_gouge(ctx, hdr, caster, other.as_ref())
 }
 

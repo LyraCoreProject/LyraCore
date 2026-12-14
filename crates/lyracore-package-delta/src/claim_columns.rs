@@ -21,6 +21,8 @@ pub(crate) const fn columns(table: Table) -> &'static [Column] {
         Table::FishingLoot => GAME_FISHING_LOOT,
         Table::CreatureCast => GAME_CREATURE_CAST,
         Table::CreatureSpell => GAME_CREATURE_SPELL,
+        Table::CreatureSpellList => GAME_CREATURE_SPELL_LIST,
+        Table::CreatureSpellListSlot => GAME_CREATURE_SPELL_LIST_SLOT,
         Table::TrainerSpell => GAME_TRAINER_SPELL,
         Table::GossipMenu => GAME_GOSSIP_MENU,
         Table::GossipMenuProfile => GAME_GOSSIP_MENU_PROFILE,
@@ -346,6 +348,27 @@ const GAME_CREATURE_SPELL: &[Column] = &[
     Column { name: "condition_value", ty: FieldType::U8, has_default: false },
 ];
 
+const GAME_CREATURE_SPELL_LIST: &[Column] = &[
+    Column { name: "list_id", ty: FieldType::U32, has_default: false },
+];
+
+const GAME_CREATURE_SPELL_LIST_SLOT: &[Column] = &[
+    Column { name: "list_id", ty: FieldType::U32, has_default: false },
+    Column { name: "slot", ty: FieldType::U8, has_default: false },
+    Column { name: "spell_id", ty: FieldType::U32, has_default: false },
+    Column { name: "probability", ty: FieldType::U8, has_default: false },
+    Column { name: "cast_target", ty: FieldType::U8, has_default: false },
+    Column { name: "target_param_1", ty: FieldType::U32, has_default: false },
+    Column { name: "target_param_2", ty: FieldType::U32, has_default: false },
+    Column { name: "cast_flags", ty: FieldType::U16, has_default: false },
+    Column { name: "initial_min_ms", ty: FieldType::U32, has_default: false },
+    Column { name: "initial_max_ms", ty: FieldType::U32, has_default: false },
+    Column { name: "repeat_min_ms", ty: FieldType::U32, has_default: false },
+    Column { name: "repeat_max_ms", ty: FieldType::U32, has_default: false },
+    Column { name: "script_id", ty: FieldType::U32, has_default: false },
+    Column { name: "range_index", ty: FieldType::U32, has_default: true },
+];
+
 const GAME_TRAINER_SPELL: &[Column] = &[
     Column { name: "trainer_entry", ty: FieldType::U32, has_default: false },
     Column { name: "spell_id", ty: FieldType::U32, has_default: false },
@@ -569,6 +592,7 @@ const GAME_CREATURE_SPAWN: &[Column] = &[
     Column { name: "aura_3", ty: FieldType::U32, has_default: true },
     Column { name: "aura_4", ty: FieldType::U32, has_default: true },
     Column { name: "visibility_mod", ty: FieldType::F32, has_default: true },
+    Column { name: "has_addon", ty: FieldType::Bool, has_default: true },
 ];
 
 const GAME_GAMEOBJECT_TEMPLATE: &[Column] = &[

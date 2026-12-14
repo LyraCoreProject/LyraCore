@@ -42,7 +42,7 @@ pub(super) fn regenerate_due(ctx: &ReducerContext) -> usize {
 
 /// Whether `entity` is a Character's pet: not its guardian, totem or any other owned unit.
 pub(crate) fn is_character_pet(entity: &WorldEntity) -> bool {
-    entity.has_character_owner() && entity.guid == super::pet_guid_for(entity.owner_guid)
+    entity.has_character_owner() && super::pet::is_pet_guid(entity.guid, entity.owner_guid)
 }
 
 /// vmangos `Pet::LoadPetFromDB` and `CreateBaseAtCreature`: a Hunter pet shows a full focus pool.

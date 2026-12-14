@@ -60,6 +60,17 @@ pub(crate) fn event(ctx: &ReducerContext, row: &DuelEvent, active: bool) {
     }
 }
 
+// UpdateDuelFlag gives team 1 to the first update, the challenged player in duel_response.
+fn active_teams(initiator: u64, challenged: u64) -> [(u64, u32); 2] {
+    [(challenged, 1), (initiator, 2)]
+}
+
+#[test]
+fn countdown_assigns_the_recorded_duel_teams_independent_of_guid_order() {
+    assert_eq!(active_teams(3, 7), [(7, 1), (3, 2)]);
+    assert_eq!(active_teams(7, 3), [(3, 1), (7, 2)]);
+}
+
 fn participant(ctx: &ReducerContext, connection: ConnectionId, row: &DuelEvent, active: bool) {
     let send = |message| {
         let packet = super::bounded(message);
@@ -129,8 +140,9 @@ fn participant(ctx: &ReducerContext, connection: ConnectionId, row: &DuelEvent, 
             ));
         }
         event_kind::ACTIVE => {
-            values(row.initiator_guid, None, Some(1));
-            values(row.challenged_guid, None, Some(2));
+            for (guid, team) in active_teams(row.initiator_guid, row.challenged_guid) {
+                values(guid, None, Some(team));
+            }
         }
         event_kind::OUT_OF_BOUNDS => send(ServerOpcodeMessage::SMSG_DUEL_OUTOFBOUNDS),
         event_kind::IN_BOUNDS => send(ServerOpcodeMessage::SMSG_DUEL_INBOUNDS),

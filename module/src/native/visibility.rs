@@ -76,6 +76,7 @@ struct Shown {
 struct Variant {
     freshness: codec::CreateFreshness,
     dynamic_flags: u32,
+    npc_flags: u32,
     player_flags: u32,
     health: (u32, u32),
     initial_pet_sheet: bool,
@@ -242,6 +243,7 @@ impl Shown {
                     fresh
                 },
                 dynamic_flags: super::loot::dynamic_flags(ctx, &unit.entity, viewer),
+                npc_flags: visible_services(ctx, &unit.entity, viewer),
                 health: unit.health.to(viewer),
                 player_flags: unit.flags.to(viewer),
                 initial_pet_sheet: newly_added
@@ -270,6 +272,7 @@ impl Shown {
                     u32::from(active)
                 }),
                 player_flags: 0,
+                npc_flags: 0,
                 health: (0, 0),
                 initial_pet_sheet: false,
             },
@@ -345,6 +348,7 @@ impl Subject {
         let mut message = match self {
             Self::Unit(unit) => {
                 unit.view.dynamic_flags = variant.dynamic_flags;
+                unit.view.npc_flags = variant.npc_flags;
                 unit.view.player_flags = variant.player_flags;
                 (unit.view.health, unit.view.max_health) = variant.health;
                 let mut message = codec::build_peer_create_object(&unit.view, &unit.items)
@@ -709,6 +713,21 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
 
 fn send_update(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity, update: Update) {
     match update {
+        Update::Services => {
+            use crate::aoi::game_aoi_grant;
+            for grant in ctx
+                .db
+                .game_aoi_grant()
+                .by_subject()
+                .filter((WORLD_ENTITY, new.guid))
+            {
+                let viewer = grant.viewer_guid;
+                if !super::is_world_porting(ctx, viewer) {
+                    let (opcode, body) = template_packet(new, visible_services(ctx, new, viewer));
+                    super::send_raw_to_character(ctx, viewer, opcode, body);
+                }
+            }
+        }
         Update::Target => {
             let (opcode, body) =
                 codec::build_target_values(new.guid, super::spell::visible_target(ctx, new));
@@ -775,6 +794,7 @@ pub(crate) fn loot_flags(ctx: &ReducerContext, entity: &WorldEntity) {
 #[derive(Debug)]
 enum Update {
     Target,
+    Services,
     RunSpeed(f32),
     Values {
         opcode: u16,
@@ -819,10 +839,56 @@ fn swing_time_values(old: &WorldEntity, new: &WorldEntity) -> Option<(u16, Vec<u
         .then(|| codec::build_swing_time_values(new.guid, main_hand, off_hand))
 }
 
+fn service_flags(mut flags: u32, hunter: bool, pupil: bool, has_quest: bool) -> u32 {
+    use lyracore_shared::constants::npc_flags::*;
+    if !hunter {
+        flags &= !STABLEMASTER;
+    }
+    if !pupil {
+        flags &= !TRAINER;
+    }
+    if has_quest {
+        flags &= !TAXI;
+    }
+    flags
+}
+
+fn visible_services(ctx: &ReducerContext, unit: &WorldEntity, viewer: u64) -> u32 {
+    use lyracore_shared::constants::npc_flags::*;
+    let flags = unit.npc_flags;
+    if unit.is_player() || flags & (STABLEMASTER | TRAINER | TAXI) == 0 {
+        return flags;
+    }
+    let Some(actor) = crate::pass::unit(ctx, viewer) else {
+        return flags;
+    };
+    service_flags(
+        flags,
+        actor.class() == crate::creatures::hunter_pet::CLASS_HUNTER,
+        flags & TRAINER == 0 || crate::trainer::serves_pupil(ctx, &actor, unit).is_ok(),
+        flags & TAXI != 0 && super::quest::hides_flight_master(ctx, unit.guid, viewer),
+    )
+}
+
+#[test]
+fn service_flags_are_personal_and_preserve_unrelated_services() {
+    use lyracore_shared::constants::npc_flags::*;
+    let flags = STABLEMASTER | TRAINER | TAXI | VENDOR;
+    assert_eq!(service_flags(flags, true, true, false), flags);
+    assert_eq!(service_flags(flags, false, false, true), VENDOR);
+    assert_eq!(
+        service_flags(flags, true, false, true),
+        STABLEMASTER | VENDOR
+    );
+    assert_eq!(
+        service_flags(flags, false, true, false),
+        TRAINER | TAXI | VENDOR
+    );
+}
+
 /// A creature that takes another template in place sends its entry, scale, level, faction and NPC
 /// flags in one mask.
 fn creature_template_values(old: &WorldEntity, new: &WorldEntity) -> Option<(u16, Vec<u8>)> {
-    use lyracore_protocol::codec::update_mask::{idx, UpdateMaskValues};
     let changed = old.entry != new.entry
         || old.scale_x != new.scale_x
         || old.level != new.level
@@ -831,13 +897,18 @@ fn creature_template_values(old: &WorldEntity, new: &WorldEntity) -> Option<(u16
     if new.is_player() || !changed {
         return None;
     }
+    Some(template_packet(new, new.npc_flags))
+}
+
+fn template_packet(new: &WorldEntity, flags: u32) -> (u16, Vec<u8>) {
+    use lyracore_protocol::codec::update_mask::{idx, UpdateMaskValues};
     let mut mask = UpdateMaskValues::new();
     mask.set_u32(idx::OBJECT_ENTRY, new.entry)
         .set_f32(idx::OBJECT_SCALE_X, new.scale_x)
         .set_u32(idx::UNIT_LEVEL, new.level)
         .set_u32(idx::UNIT_FACTIONTEMPLATE, new.faction_template)
-        .set_u32(idx::UNIT_NPC_FLAGS, new.npc_flags);
-    Some(codec::build_values_update_raw(new.guid, &mask))
+        .set_u32(idx::UNIT_NPC_FLAGS, flags);
+    codec::build_values_update_raw(new.guid, &mask)
 }
 
 /// A Character's model: scale and display id in one mask. A creature's scale rides in
@@ -897,7 +968,6 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
         [
             power_values(old, new),
             swing_time_values(old, new),
-            creature_template_values(old, new),
             player_model_values(old, new),
         ]
         .into_iter()
@@ -909,6 +979,14 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
             new.guid,
             new.aura_state,
         )));
+    }
+    if let Some(packet) = creature_template_values(old, new) {
+        use lyracore_shared::constants::npc_flags::*;
+        out.push(if new.npc_flags & (TRAINER | STABLEMASTER | TAXI) != 0 {
+            Update::Services
+        } else {
+            values(packet)
+        });
     }
     // Mount display and TAXI_FLIGHT must reach the client in one mask.
     let taxi_flight_toggled = (old.unit_flags ^ new.unit_flags)

@@ -7,9 +7,7 @@ pub(crate) const RANGED_INITIAL_SHOT_MS: u32 = 500;
 pub(crate) const fn is_translating(movement_flags: u32) -> bool {
     movement_flags & lyracore_shared::movement_flags::MOVING != 0
 }
-pub(crate) const PURSUIT_WINDOW_MS: u32 = 15_000;
-pub(crate) const LEASH_RADIUS_SQ: f32 = 900.0;
-pub(crate) const COMBAT_BACKSTOP_SQ: f32 = 8100.0;
+pub(crate) const PURSUIT_WINDOW_MS: u32 = 12_000;
 pub const DEFAULT_ATTACK_TIME_MS: u32 = 2000;
 
 pub(crate) const CREATURE_MELEE_MIN: u32 = 1;

@@ -67,7 +67,7 @@ pub(super) fn modifier_owner(ctx: &ReducerContext, caster: &WorldEntity) -> Opti
         return Some(caster.guid);
     }
     if caster.owner_guid == 0
-        || !(crate::creatures::pet_guid_for(caster.owner_guid) == caster.guid
+        || !(crate::creatures::pet::is_pet_guid(caster.guid, caster.owner_guid)
             || crate::combat::is_totem(ctx, caster))
     {
         return None;

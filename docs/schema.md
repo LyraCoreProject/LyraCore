@@ -557,8 +557,9 @@ and the Auras of up to four spells. `game_creature_spawn` names a spawn's own an
 `creatures/rest.rs` owns it: a creature takes it as it spawns, loses its stand state, emote state
 and mount as it enters combat, and takes it back when its fight ends and it arrives home. A pet has
 none, and a rest spell that holds no Aura is not cast. A creature that takes another template in
-place takes that template's Auras only when its spawn names no rest state, and keeps the default
-mount of the template its spawn names.
+place takes that template's Auras only when its spawn has no addon or authored rest state.
+Reimport `creatures` to record even empty addons in `game_creature_spawn.has_addon`. The default
+mount still comes from the original template.
 
 Reimport `creatures` to populate `game_creature_template.totem_spell_id` and select TotemAI.
 Existing rows default to zero. A totem takes its spell when it spawns. A timed attack keeps
@@ -637,9 +638,11 @@ the ten bar buttons and the spells the pet knows, each packed as `action | state
 SMSG_PET_SPELLS carries. A Hunter pet's row is found by `hunter_pet_id`, so it follows the pet
 through dismissal, stabling and a Transfer and is deleted with the pet. A summoned pet's row has
 `hunter_pet_id` 0 and is found by its owner and `creature_entry`, as vmangos keeps one
-`character_pet` row per demon. A pet's cooldowns are `game_spell_cd` rows under its owner's pet
-GUID, which every pet of that owner shares; `last_out` marks the bar of the pet they belong to, the
-build of another pet deletes them, and so does deleting the Character. `game_pet_create_spell` and
+`character_pet` row per demon. The Shard keeps the last world GUID in `game_pet_world_guid` for corpse
+commands and cooldowns. Its first assignment can use the original owner key. Each later build
+takes a fresh serial. Before changing keys the Module saves active `game_spell_cd` deadlines on
+the bar marked `last_out` and clears the old rows. The incoming pet restores its own deadlines.
+The world GUID stays local to the Shard and is deleted with the Character. `game_pet_create_spell` and
 `game_pet_level_stats` (`module/src/creatures/catalogue.rs`) are imported by the `pets` family: the
 spells a pet of an entry knows at its first build, and a pet's health, mana, armor, five stats and,
 for a summoned pet, swing by entry and level, keyed `entry << 8 | level`; every Hunter pet reads
@@ -1616,7 +1619,8 @@ Each imported pool has a `game_creature_population` row. The `by_parent` index l
 of a population. Each child carries its own limit and its chance in the parent roll in basis points.
 An Instance rolls children before direct members and caches all winning assignments under the root
 population and Instance. A selected child uses one parent slot, including when its own roll misses.
-Reimport `creatures` to replace the former inactive definitions for nested packs.
+A member leaving at decay or taming rolls its place again in that Instance. A nested member
+releases its pack for a parent roll. The winning pack inherits the member's respawn deadline.
 
 ### GameObject pools
 
@@ -1792,8 +1796,8 @@ A pooled member whose `while_inactive` event runs is out of every roll of its po
 event excludes it: one tied to the absence of an unscheduled event shows and rolls like any other.
 When the event starts it leaves at once and another member takes its place, a creature at once and
 a GameObject after its respawn delay; the place stays empty when the roll gives it to no member.
-When the event stops, the member can take an empty place, and a full pool keeps its members. An
-open-world creature pool also rolls a place again as each member's corpse goes, and the winner comes
+When the event stops, the member can take an empty place, and a full pool keeps its members. A
+creature pool also rolls a place again as each member's corpse goes, and the winner comes
 up at that member's respawn time, so a returned member can win a place back. A creature pool tied to
 an event has no event pool row: its members carry the event's links, and the stop that hides one of
 them takes the whole pool down and drops its open-world selection, so the next start rolls it
@@ -2341,8 +2345,7 @@ A Spell List is a vmangos `creature_spells` row. The public `game_creature_spell
 slot's probability, target type and two parameters, cast flags, first and repeat delay ranges in
 milliseconds, script id and SpellRange.dbc index. Reimport `casts` to populate `range_index` on
 older slots. `lyracore_shared::creature_spell_list` names the flags and reads the
-target. Only the `casts` Import Family writes both tables; Package Deltas and the Operator Content
-API cannot. The private `game_creature_spell_list_state` (`module/src/creatures/spell_list.rs`)
+target. The `casts` import, Package Deltas and the Operator Content API write both tables. The private `game_creature_spell_list_state` (`module/src/creatures/spell_list.rs`)
 holds a creature's active list, when its next pass is due, when each slot
 may cast next, whether its main ranged spell holds it, and the cast-time spell it last started
 with the time that cast ends.
@@ -2363,13 +2366,12 @@ A Character's pet runs no list, as vmangos `PetAI` does not.
 The pass (`module/src/creatures/cycle/spell_list.rs`) follows vmangos
 `CreatureAI::UpdateSpellsList` and `DoSpellsListCasts`:
 
-- A pass is due every 1,200 ms from the creature's first cycle firing with a victim. The cycle
-  visits a creature every 500 ms, so a pass runs at the first firing on or after its due time and
-  counts as run at the due time. The due time is the clock of everything the list paces: the slot
-  timers, the global cooldown a list cast starts and the one its Gate reads, a school lockout, and
-  the end of a cast-time or channelled spell the list started. A pass that vmangos would refuse
-  at 1,200 ms is therefore refused, though it runs at 1,500 ms. The cast itself starts up to
-  500 ms after the due time. A creature a whole interval behind runs its pass at the present time.
+- Aggro and list replacement schedule an immediate pass. Each catalogue caster owns one
+  `game_creature_spell_list_wake` row for the next 1,200 ms deadline. Movement ticks also
+  check for overdue passes and distancing arrivals. Both paths read the same next deadline,
+  so a movement tick and a scheduled wake cannot spend it twice. The slot timers, global
+  cooldown, school lockout and cast end use the due time. A creature a whole interval
+  behind runs its pass at the present time. Combat stop cancels the wake.
 - The first pass rolls each slot's first delay. vmangos gives that pass a full interval of elapsed
   time, so a slot is ready 1,200 ms before its rolled delay and casts at the first pass from then.
   After a cast, or a failed chance roll, the slot is ready again after its rolled repeat delay.
@@ -2400,10 +2402,13 @@ slot's radius, else the spell's range, else 30 yards: any (16), injured (17, 18)
 which excludes Characters and Pets. Guardians count as Pets in both this search and
 `SELECT_FLAG_PET`. Totems and charmed creatures do not become Pets through ownership.
 
-Type 12 reads the first parameter as a key in the caster's Instance script. For a fixed creature
-key, the Module looks up the corresponding entry in `game_world_entity.by_entry` and requires
-exactly one creature on that map in that Instance. A missing or ambiguous key, or one that
-depends on creation order or encounter state, gives no target.
+Type 12 reads an Instance script key from the first parameter. Creature creation and explicit
+script assignments record GUIDs in `game_instance_script_guid`. A stored GUID survives an
+entry change and must still resolve in the caster's Instance. Existing runs without a stored
+fixed key can resolve a unique matching entry. Uldaman fills guardian and warder slots in
+creation order. Thekal checks living units feigning death in Lor'Khan, Zath, Thekal order.
+Yeggeth draws from members of his group that entered combat. The draw stays inside the list
+because the reference loop can advance past its end.
 
 Threat targets follow vmangos `SpellEntry::IsTargetInRange`. Ordinary ranges include the minimum
 and exclude the maximum, measured after subtracting both combat reaches. Combat range uses
@@ -2415,8 +2420,9 @@ Burrow uses its native handler, which also schedules the follow-up attack.
 
 `CF_MAIN_RANGED_SPELL` gives a caster its movement. When the slot's cast starts, the creature
 stops, faces its victim, and neither chases nor swings. When the cast is refused or its roll
-fails, the creature chases and swings again until a later pass casts. A script's own
-combat-movement or melee switch stays in force beside it. A creature with list timers also stands
+fails, the creature chases and swings again until a later pass casts. Commands 42 and 43 can change
+either switch independently until the next main ranged attempt. A failed attempt also enables
+chasing for a sessile caster. A creature with list timers also stands
 and faces its victim while it casts or channels a spell that moving would interrupt (the movement
 interrupt flag, or the moving-cancels flag of a channel), as vmangos
 `ChaseMovementGenerator::Update` stops for `IsNoMovementSpellCasted`. `CF_TARGET_UNREACHABLE`
@@ -2539,21 +2545,20 @@ any number.
 While the row stands, `game_world_entity` of the held unit carries the charm:
 
 - `faction_template` is the charmer's, except under Eyes of the Beast.
-- A creature's `owner_guid` is its charmer, so every rule that reads a pet's owner reads the
-  charmer, and a creature that already has an owner cannot be charmed. A Character keeps
-  `owner_guid` 0; PvP, health, Loot Tag and area Aura rules read its charmer from `game_charm`
+- A creature's `owner_guid` names its controller for combat and commands. The charm keeps the
+  original owner in `summoner_guid` and restores it and `own_control_flags` on release. A Character
+  keeps `owner_guid` 0. PvP, health, Loot Tag and area Aura rules read its charmer from `game_charm`
   whenever that table has rows. A Character's charm on a Character, as the Gnomish Mind Control
   Cap's, changes none of its flags, so no flag can stand in for that read. A creature's charm
   always names its charmer in `owner_guid`, so a creature with no owner reads nothing.
 - `unit_flags` has `PLAYER_CONTROLLED` when the charmer is a Character, and lacks it on a Character
   a creature charmed. A Character's Hunter pet or summoned pet has the flag too, but its guid is
-  its owner's `guid::character_pet`. Any other creature with that flag and an owner is a
+  in the Character pet GUID range. Any other creature with that flag and an owner is a
   Character's charm; no row is read to tell.
 - `unit_flags` has `POSSESSED` under a possession.
 
-A viewer's CREATE reads `game_charm` for `UNIT_FIELD_CHARM` and `UNIT_FIELD_CHARMEDBY`. A charmed
-creature's `owner_guid` names its charmer, so it shows no `UNIT_FIELD_SUMMONEDBY`; a pet under Eyes
-of the Beast keeps its owner, so it shows its owner in both.
+A viewer's CREATE reads `game_charm` for `UNIT_FIELD_CHARM` and `UNIT_FIELD_CHARMEDBY`.
+`UNIT_FIELD_SUMMONEDBY` keeps the original summoner, including under Eyes of the Beast.
 
 A Character's charm of a creature has a Pet Bar in `game_charm.bar_buttons` and `bar_spells`,
 built from the creature's `game_creature_charm_spell` rows; it goes with the row.
@@ -2566,8 +2571,12 @@ The pets family also imports the two lists of name parts per entry from `pet_nam
 into `game_pet_name_part`. A Warlock demon keeps its generated name and timestamp on its
 owner's saved `game_pet_bar` row across dismissals and subsequent summons.
 
-A charmed Character's charm Aura ticks every second. Each tick runs the body's action
-(`charm/body.rs`): it picks a victim, attacks and runs to it, or follows a Character charmer.
+World updates compare a controlled Character’s heartbeat deadline. A charmed Character follows
+its controller or chases a victim along a route. Its `bar_spells` holds the usable spell IDs from
+its spellbook at landing. A successful cast sets `next_cast_ms` 1.5 seconds ahead.
+
+Possession centres the viewer on the controlled unit until CMSG_FAR_SIGHT resets the view
+(`camera_reset`) or the possession ends.
 
 Under a possession the possessor's client moves the unit. `game_native_motion_permit.character_guid`
 then names the possessed unit, so the Native Host relays the session's movement under that GUID.
@@ -2861,7 +2870,7 @@ feature ledger records this remaining item-enchantment representation and delive
 | 51 ModBlockPercent | 24 | block modifier not implemented | Inert | 13674 |
 | 52 ModCritPercent | 384 | effective_crit_bp / effective_ranged_crit_bp and both wire fields; percent to basis points | Correct when unrestricted; weapon-restricted 9132 inert | 7597 |
 | 54 ModHitChance | 192 | effective_miss_bp; percent to basis points | Correct | 15464 |
-| 55 ModSpellHitChance | 76 | spell hit needs its own consumer | Inert | 23727 |
+| 55 ModSpellHitChance | 76 | charm heartbeat spell hit | A_FLAG | 23727 |
 | 56 Transform | 7 | transform requirements not certified | Inert | 8299 |
 | 57 ModSpellCritChance | 2 | spell_crit_bp; separate spell basis points | Correct for 1 Item; 1 area Item inert | 23434 |
 | 58 ModIncreaseSwimSpeed | 1 | swim stacking not certified | Inert | 8747 |

@@ -679,6 +679,10 @@ pub(crate) fn reap_corpse_loot_family(ctx: &ReducerContext, corpse_guid: u64) {
         .game_corpse_kill_group()
         .corpse_guid()
         .delete(corpse_guid);
+    clear_rolls(ctx, corpse_guid);
+}
+
+fn clear_rolls(ctx: &ReducerContext, corpse_guid: u64) {
     let rolls = ctx.db.game_loot_roll();
     let votes = ctx.db.game_loot_roll_vote();
     let stale_rolls: Vec<u64> = rolls
@@ -861,18 +865,23 @@ fn creature_loot_rows(
 
 /// Fills `creature`'s corpse with its body loot: what it rolled as it took its equipment, if it
 /// wields its loot, else a roll now.
-pub(crate) fn roll_creature_loot(ctx: &ReducerContext, creature: &WorldEntity) -> bool {
+pub(crate) fn roll_creature_loot(ctx: &ReducerContext, creature: &mut WorldEntity) -> bool {
     let corpse_guid = creature.guid;
     let looters = corpse_eligible_recipients(ctx, corpse_guid);
     let mut conditions = LootConditions::for_body(ctx, corpse_guid, &looters);
-    let winners = wielded::take_wielded_loot(ctx, creature).unwrap_or_else(|| {
-        roll_loot_rows(
-            ctx,
-            corpse_guid,
-            creature_loot_rows(ctx, creature.entry),
-            &mut conditions,
-        )
-    });
+    let winners =
+        if let Some(row) = wielded::take_wielded_loot(ctx, creature).filter(|row| !row.empty()) {
+            creature.money = row.money;
+            row.drops
+        } else {
+            creature.money = wielded::body_money(ctx, creature.entry);
+            roll_loot_rows(
+                ctx,
+                corpse_guid,
+                creature_loot_rows(ctx, creature.entry),
+                &mut conditions,
+            )
+        };
     insert_corpse_rows(
         ctx,
         corpse_guid,

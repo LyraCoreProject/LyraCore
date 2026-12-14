@@ -221,7 +221,9 @@ one). A creature that was dead or waiting to respawn comes back at once.
 population copies and the copies in running Instances), the waypoints, and the spawn row.
 
 **Waypoints.** The Module replaces the `game_creature_waypoint` rows of the spawn and respawns the
-creature like an update, so the new patrol starts from its first point.
+creature like an update, so the new patrol starts from its first point. Each point supplies
+`x`, `y`, `z`, `wait_ms`, `orientation`, `wander_yd`, `script_id` and `source_point`. Use zero
+for an unauthored source point or no arrival script.
 
 **Creature create.** The Module writes the row with `respawn_at` set to now. The next respawn pass
 makes the creature.
@@ -301,9 +303,13 @@ Spawn reducers refuse:
   [pooled gameobject update](#what-an-edit-does-to-the-world).
 
 `respawn_secs` takes any value. `u32::MAX` means the creature does not come back after it dies, the
-same value an encounter wave uses. An update that changes it drops the spawn's respawn range. A
-created spawn has no wander distance, spawn flags or rest state of its own and starts full; an
-update keeps the spawn's.
+same value an encounter wave uses. Supply `rest: null` to keep existing rest values or create a
+full-health, full-mana spawn with no overrides. A changed delay then drops the old range.
+To replace those values, send `rest` with a `some` object holding `wander_distance`,
+`respawn_max_secs` (zero for a fixed delay), `spawn_flags`, `health_percent`, `mana_percent`,
+`stand_state`, `sheath_state`, `emote_state`, `mount_display_id` (-1 inherits), `aura_1` through
+`aura_4` and `has_addon`. Set `has_addon` even for an empty addon to keep the original Auras
+across template changes.
 
 ## Spawn limits
 
@@ -417,13 +423,14 @@ An authority Refusal has no edit index.
 | `setPickpocketLoot` | `creature_entry: u32, rows: Vec<LootRow>` | Replaces pickpocket loot for the entry. |
 | `setSkinningLoot` | `skin_loot_id: u32, rows: Vec<SkinRow>` | Replaces the shared skinning list. |
 | `setCreatureSpells` | `creature_entry: u32, spells: Vec<CreatureSpell>` | Replaces the AI spell list. |
+| `setCreatureSpellList` | `creature_entry: u32, list_id: u32, slots: Vec<CreatureSpellListSlot>` | Replaces the shared list and links the creature. Empty slots link an existing list, or unlink with list zero. |
 | `setCreatureCast` | `creature_entry: u32, spell_id: Option<u32>` | Sets the fallback cast; `{"some":133}` sets a spell, `null` removes it. |
 
 `setCreatureSpells` and `setCreatureCast` write the creature's Flat Cast, in `game_creature_spell`
 and `game_creature_cast`. A creature whose entry has a row in either table casts from those rows
 and not from its imported [Spell List](schema.md#creature-spell-lists); removing the rows, with an
-empty `spells` and a `null` cast, returns it to the list. No edit here changes a Spell List, and
-a `casts` reimport clears both tables. A template in the Operator Template Range has no list.
+empty `spells` and a `null` cast, returns it to the list. Each slot uses the full public row, including
+`id = list_id * 8 + slot - 1` for slots 1 through 8. A `casts` reimport replaces the lists and links.
 
 The JSON variant names use camelCase; payload fields use snake_case. Send the array as the
 reducer's sole argument. All fields are required, including zero values. The examples below are
@@ -434,7 +441,9 @@ complete JSON payloads. Use a faction template, items and spells present in the 
 `CreatureFields` contains every `game_creature_template` column except `entry`,
 `mechanic_immune_mask`, `call_for_help_range`, `school_immune_mask`, `mana`, `max_level_mana`,
 `unit_class`, `civilian`, `racial_leader`, `mount_display_id`, `aura_1` to `aura_4`,
-`damage_school`, `immunity_flags`, `spawn_spell_id`, `traits`, `run_speed_rate`, `totem_spell_id` and `xp_multiplier`.
+`damage_school`, `immunity_flags`, `spawn_spell_id`, `traits`, `run_speed_rate`, `totem_spell_id`, `xp_multiplier`, `aggro_shortfall`,
+`visibility_mod`, `combat_ping`, `force_raid_combat`, `calls_guards`, `training_dummy`, `creator_loot`,
+`no_owner_threat`, `inhabit_type` and `extra_flags`.
 A created template has no mechanic or school immunity, a call for help range of 5 yards, no mana and unit class 0, is neither
 a civilian nor a racial leader, deals physical melee damage, and has no mount, Auras, spawn spell,
 immunity flags or traits, and an update keeps the template's own. A template copied from an
@@ -531,7 +540,7 @@ creation. Other Gates require:
 - Existing item and spell references, valid loot chances, stack ranges and groups, and AI
   conditions as above.
 
-Every list replacement allocates explicit nonzero ids before deleting old rows. It starts above
+Except for packed Spell List slots, each list replacement allocates explicit nonzero ids before deleting old rows. It starts above
 the highest existing id outside that table's protected bands, then advances a transaction-local
 cursor. Allocation skips the general fixture band 5,090,000 through 5,099,999. Pickpocket and
 skinning ids also skip the Package Loot Range 9,000,000 through 9,999,999. Spell row ids skip the
@@ -558,7 +567,7 @@ source creatures, which it cannot tell from source rows:
 | `creatures` | Templates, defense, level stats, displays and equipment of creatures from 5,200,500 up | Edits to source creatures' templates and displays; every patrol waypoint |
 | `items` | Death loot rows that name a creature or item from 5,200,500 up | Every other death loot row |
 | `loot` | Pickpocket rows that name a creature or item from 5,200,500 up | Every other pickpocket row, and all skinning loot, which a skin loot id names rather than a creature |
-| `casts` | Spell rows and fallback casts of creatures from 5,200,500 up | Those of source creatures |
+| `casts` | Spell rows and fallback casts of creatures from 5,200,500 up | Those of source creatures and all Spell List links and slots |
 
 A `creatures` import deletes every creature spawn, the ones `operator_create_creature_spawn` made
 included, and a `gameobjects` import deletes every placement, the ones `operator_create_gameobject`

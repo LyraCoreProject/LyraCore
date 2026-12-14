@@ -15,6 +15,18 @@ pub(crate) fn ground_point(
 ) -> Option<Point> {
     let distance = radius * roll();
 
+    if let Some(mesh) = local_mesh(ctx, map, center, radius) {
+        return sample(&mesh, center, radius, distance, &mut roll);
+    }
+    let (sin, cos) = (roll() * std::f32::consts::TAU).sin_cos();
+    valid([
+        center[0] + distance * cos,
+        center[1] + distance * sin,
+        center[2],
+    ])
+}
+
+fn local_mesh(ctx: &ReducerContext, map: u32, center: Point, radius: f32) -> Option<Mesh> {
     if let Some(generation) =
         geometry_generation::active(ctx, GeometryKind::Navigation, map).filter(|_| nav_enabled(ctx))
     {
@@ -50,15 +62,36 @@ pub(crate) fn ground_point(
                     }
                 }
             }
-            return sample(&mesh, center, radius, distance, &mut roll);
+            return Some(mesh);
         }
     }
-    let (sin, cos) = (roll() * std::f32::consts::TAU).sin_cos();
-    valid([
-        center[0] + distance * cos,
-        center[1] + distance * sin,
-        center[2],
-    ])
+    None
+}
+
+/// Map::GetWalkHitPosition casts from the leader's nearest polygon, then checks
+/// dynamic obstacles a yard above each crossing of the straight path.
+pub(crate) fn walk_hit(
+    ctx: &ReducerContext,
+    map: u32,
+    instance: u64,
+    origin: Point,
+    dest: Point,
+) -> Option<Point> {
+    let mesh = local_mesh(ctx, map, origin, squared(origin, dest).sqrt())?;
+    let mut previous = origin;
+    previous[2] += 1.;
+    let mut crossing = |mut next: Point| {
+        next[2] += 1.;
+        let hit = crate::go_collider::ray(ctx, map, instance, previous, next);
+        let start = previous;
+        previous = next;
+        hit.map(|hit| {
+            let length = (squared(start, hit) + (start[2] - hit[2]).powi(2)).sqrt();
+            lerp(hit, start, (0.1 / length).min(1.))
+        })
+    };
+    let (id, from) = nearest(&mesh, origin)?;
+    trace(&mesh, id, from, dest, Some(origin), &mut crossing)
 }
 
 fn valid(p: Point) -> Option<Point> {
@@ -274,12 +307,23 @@ fn random_point(p: &Polygon, s: f32, t: f32) -> Point {
     lerp(a, *p.vertices.last().unwrap(), t.sqrt())
 }
 
-fn cast(mesh: &Mesh, mut id: u32, from: Point, mut end: Point) -> Option<Point> {
+fn cast(mesh: &Mesh, id: u32, from: Point, end: Point) -> Option<Point> {
+    trace(mesh, id, from, end, None, &mut |_| None)
+}
+
+fn trace(
+    mesh: &Mesh,
+    mut id: u32,
+    from: Point,
+    mut end: Point,
+    walk_origin: Option<Point>,
+    crossing: &mut impl FnMut(Point) -> Option<Point>,
+) -> Option<Point> {
     let mut last = id;
+    // Random points keep ten visited references, walk hits keep fifty.
+    let capacity = if walk_origin.is_some() { 50 } else { 10 };
     for visited in 0..mesh.len() {
-        // The caller supplies a ten-reference buffer, but raycast keeps
-        // walking beyond it to find the actual hit normal.
-        if visited < 10 {
+        if visited < capacity {
             last = id;
         }
         let p = &mesh[&id];
@@ -300,8 +344,20 @@ fn cast(mesh: &Mesh, mut id: u32, from: Point, mut end: Point) -> Option<Point> 
             .into_iter()
             .find(|&(_, a, b)| squared(hit, project(a, b, hit)) < 0.0001)
         {
+            if walk_origin.is_some() && visited < 19 {
+                if let Some(blocked) = crossing(closest(p, hit).0) {
+                    return valid(blocked);
+                }
+            }
             id = next;
             continue;
+        }
+        if let Some(origin) = walk_origin {
+            if t == 0. {
+                return None;
+            }
+            end = lerp(origin, end, t);
+            break;
         }
         let (a, b) = edge(p, i);
         let offset = 0.5 / squared(a, b).sqrt();
@@ -310,7 +366,7 @@ fn cast(mesh: &Mesh, mut id: u32, from: Point, mut end: Point) -> Option<Point> 
         break;
     }
     let q = closest(&mesh[&last], end).0;
-    valid(q)
+    valid(crossing(q).unwrap_or(q))
 }
 
 fn sample(
@@ -383,6 +439,23 @@ mod tests {
         }
         assert_eq!(cast(&mesh, 1, center, [4., 0., 2.]), Some([4., 0., 2.]));
         assert_eq!(nearest(&mesh, [0., 0., -2.]), None);
+    }
+
+    #[test]
+    fn formation_ray_clips_at_the_wall_on_the_leaders_floor() {
+        let mesh = Mesh::from([(1, square(1, -1., 2.))]);
+        let origin = [0., 0., 2.];
+        let slot = [4., 2., -8.];
+        assert_eq!(
+            trace(&mesh, 1, origin, slot, Some(origin), &mut |_| None),
+            Some([1., 0.5, 2.])
+        );
+        assert_eq!(
+            trace(&mesh, 1, origin, slot, Some(origin), &mut |_| Some([
+                0.4, 0.2, 3.
+            ])),
+            Some([0.4, 0.2, 3.])
+        );
     }
 
     #[test]

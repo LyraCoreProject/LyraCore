@@ -437,13 +437,17 @@ fn outer_dungeon(ctx: &ReducerContext, map_id: u32) -> Option<u32> {
         .map(|(_, from)| from)
 }
 
-fn is_on_the_way_to(ctx: &ReducerContext, dungeon: u32, corpse_map: u32) -> bool {
+fn is_on_the_way_to(
+    dungeon: u32,
+    corpse_map: u32,
+    outer_dungeon: impl Fn(u32) -> Option<u32>,
+) -> bool {
     let mut map = corpse_map;
     for _ in 0..MAX_LINKED_DUNGEONS {
         if map == dungeon {
             return true;
         }
-        let Some(outer) = outer_dungeon(ctx, map) else {
+        let Some(outer) = outer_dungeon(map) else {
             break;
         };
         map = outer;
@@ -464,14 +468,10 @@ fn dead_character_portal(
         if corpse_map == dungeon.id {
             return Some(portal);
         }
-        if is_on_the_way_to(ctx, dungeon.id, corpse_map) {
+        if is_on_the_way_to(dungeon.id, corpse_map, |map| outer_dungeon(ctx, map)) {
             // vmangos `ObjectMgr::GetMapEntranceTrigger` takes the lowest trigger id.
             return Some(map_entrance(ctx, corpse_map).unwrap_or(portal));
         }
-    }
-    // A World Shard of a split Realm cannot see a corpse that another Shard holds.
-    if crate::peer::realm_shard(ctx).is_some() {
-        return Some(portal);
     }
     crate::native::battleground::area_trigger_message(
         ctx,
@@ -744,6 +744,19 @@ mod tests {
     use super::{
         requires_trigger_event, scripted_credit, AreaTriggerRoute, AreaTriggerVolume, TriggerCredit,
     };
+
+    #[test]
+    fn ghost_portals_follow_only_the_chain_to_the_corpse_map() {
+        let parent = |map| match map {
+            409 => Some(230),
+            469 => Some(229),
+            _ => None,
+        };
+        assert!(super::is_on_the_way_to(230, 409, parent));
+        assert!(super::is_on_the_way_to(229, 469, parent));
+        assert!(!super::is_on_the_way_to(230, 469, parent));
+        assert!(!super::is_on_the_way_to(230, 0, parent));
+    }
 
     #[test]
     fn scripted_events_require_the_matching_incomplete_quest_and_a_living_non_gm() {

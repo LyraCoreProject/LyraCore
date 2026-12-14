@@ -1337,7 +1337,7 @@ fn modifier_owner(ctx: &ReducerContext, unit: &crate::WorldEntity) -> Option<u64
         return Some(unit.guid);
     }
     (unit.has_character_owner()
-        && (unit.guid == crate::creatures::pet_guid_for(unit.owner_guid)
+        && (crate::creatures::pet::is_pet_guid(unit.guid, unit.owner_guid)
             || crate::combat::is_totem(ctx, unit)))
     .then_some(unit.owner_guid)
 }

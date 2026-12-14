@@ -879,6 +879,8 @@ pub(crate) fn apply_player_login(
         entity.health = health;
         entity.player_flags = player_flags;
         entity.unit_bytes_1 = unit_bytes_1;
+    } else {
+        crate::ghost::restore_body(ctx, &mut entity);
     }
     crate::away::at_world_entry(ctx, &mut entity, entry);
     crate::pvp::enter_world(ctx, &character, &mut entity, entry == WorldEntry::WorldPort);
@@ -936,7 +938,9 @@ pub(crate) fn apply_player_login(
     });
     crate::world::restore_vitals(ctx, &character);
     crate::spell::recompute_sheet(ctx, character.guid);
-    if entry == WorldEntry::Login && crate::corpse::revive_ghost_without_corpse(ctx, character_guid)
+    if crate::spell::scheduler::finish_delayed_resurrection(ctx, character_guid)
+        || (entry == WorldEntry::Login
+            && crate::corpse::revive_ghost_without_corpse(ctx, character_guid))
     {
         character.pending_ghost = false;
     }
@@ -1016,7 +1020,6 @@ pub(crate) fn cascade_delete_character(ctx: &ReducerContext, character_guid: u64
     }
 
     crate::combat::disengage(ctx, character_guid);
-    crate::Corpse::delete(ctx, crate::corpse::corpse_guid_for(character_guid));
     crate::WorldEntity::delete(ctx, character_guid);
     ctx.db.game_character().guid().delete(character_guid);
 }
@@ -1244,7 +1247,9 @@ pub(crate) fn remove_live_character(
         if !entity.dead {
             crate::transport::save(ctx, entity.guid);
         }
-        save_dungeon_exit(ctx, &entity);
+        if !entity.dead || !crate::ghost::save_deferred_graveyard(ctx, entity.guid) {
+            save_dungeon_exit(ctx, &entity);
+        }
     }
 
     finish_logout(
@@ -1310,7 +1315,9 @@ fn finish_logout(
     if !keep_corpse {
         crate::corpse::delete_resurrectable_corpse(ctx, guid);
     }
-    crate::spell::clear_resurrect_request_and_option(ctx, guid);
+    if departure == CharacterDeparture::Logout {
+        crate::spell::clear_resurrect_request_and_option(ctx, guid);
+    }
     crate::spell::break_stealth(ctx, guid);
     crate::creatures::despawn_pets_on_departure(ctx, guid);
     if departure == CharacterDeparture::Logout {

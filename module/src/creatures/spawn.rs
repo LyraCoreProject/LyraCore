@@ -479,6 +479,9 @@ pub struct CreatureSpawn {
     pub aura_4: u32,
     #[default(0.0f32)]
     pub visibility_mod: f32,
+    // Even an all-default addon suppresses template reloads on UpdateEntry.
+    #[default(false)]
+    pub has_addon: bool,
 }
 
 impl CreatureSpawn {
@@ -522,7 +525,8 @@ impl CreatureSpawn {
 
     /// Whether the spawn names a rest state, which stands for its vmangos `creature_addon` row.
     pub(crate) fn has_own_rest_state(&self) -> bool {
-        self.stand_state != 0
+        self.has_addon
+            || self.stand_state != 0
             || self.sheath_state != constants::sheath_state::MELEE
             || self.emote_state != 0
             || self.mount_display_id >= 0
@@ -723,6 +727,9 @@ fn insert_spawn(ctx: &ReducerContext, mut entity: WorldEntity, snap_to_floor: bo
     crate::game_events::war_effort::prepare_collector(ctx, &mut entity);
     let entity = entity.insert(ctx);
     crate::battleground::guide_spawned(ctx, &entity);
+    if entity.dead {
+        crate::loot::wielded::equip_corpse(ctx, &entity);
+    }
     super::rest::settle_at_spawn(ctx, &entity);
     super::riggle::on_spawn(ctx, &entity);
     super::malfurion::on_spawn(ctx, &entity);

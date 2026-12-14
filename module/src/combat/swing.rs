@@ -1,3 +1,4 @@
+use lyracore_protocol::codec::{SwingContext, WhiteSwing};
 use spacetimedb::{reducer, table, ReducerContext, Table, TimeDuration};
 
 use crate::spell::{SpellCastEventKind, SCHOOL_MASK_PHYSICAL};
@@ -7,7 +8,6 @@ use super::folds::SwingRoll;
 use super::reach::{in_melee_reach, placed, MeleeBody, Placed};
 use super::swing_clock::{parry_haste, Hand, HandStamp, SwingClock};
 use super::*;
-use crate::world::Position;
 use crate::{
     game_melee_attack, game_ranged_impact_schedule, CombatEvent, MeleeAttack, MeleeSchedule,
     RangedImpactSchedule,
@@ -39,14 +39,7 @@ fn leash_pass(ctx: &ReducerContext) {
     let now_ms = crate::time::now_ms_u32(ctx);
 
     let mut evaders: Vec<u64> = Vec::new();
-    let mut seeds: Vec<(u64, f32, f32)> = Vec::new();
-    // A unit under many attackers is placed once; the pass writes only after the loop.
-    let mut placed: std::collections::HashMap<u64, Position> = std::collections::HashMap::new();
-    let mut position_of = |unit: &WorldEntity| {
-        *placed
-            .entry(unit.guid)
-            .or_insert_with(|| crate::world::position(ctx, unit))
-    };
+    let mut seeds = Vec::new();
     for atk in melee.iter() {
         // A Character's attack has no leash; its guid says so before any read.
         if super::swing_clock::is_character(atk.attacker_guid)
@@ -66,26 +59,19 @@ fn leash_pass(ctx: &ReducerContext) {
         let Some(target) = entities.guid().find(atk.target_guid) else {
             continue;
         };
-        let attacker_at = position_of(&attacker);
-        let target_at = position_of(&target);
-        if crate::combat::beyond_combat_backstop(attacker_at.dist_sq(&target_at)) {
-            evaders.push(attacker.guid);
-            continue;
-        }
         if atk.pursuit_ends_ms == 0 {
-            seeds.push((atk.attacker_guid, attacker_at.x, attacker_at.y));
+            seeds.push(atk.attacker_guid);
             continue;
         }
-        let (rx, ry) = (target_at.x - atk.leash_x, target_at.y - atk.leash_y);
-        if crate::combat::should_evade(now_ms, atk.pursuit_ends_ms, rx * rx + ry * ry) {
+        if super::leash::expired(now_ms, atk.pursuit_ends_ms)
+            && super::leash::outside(ctx, &attacker, &target)
+        {
             evaders.push(atk.attacker_guid);
         }
     }
-    for (creature, x, y) in seeds {
+    for creature in seeds {
         if let Some(mut row) = melee.attacker_guid().find(creature) {
             row.pursuit_ends_ms = crate::combat::pursuit_deadline_ms(now_ms);
-            row.leash_x = x;
-            row.leash_y = y;
             crate::MeleeAttack::update(ctx, row);
         }
     }
@@ -127,6 +113,10 @@ pub(crate) fn evade_group_peers(ctx: &ReducerContext, member: &WorldEntity) {
 pub(crate) fn evade_one(ctx: &ReducerContext, creature: u64) {
     stop_casting_for_evade(ctx, creature);
     disengage(ctx, creature);
+    finish_evade(ctx, creature);
+}
+
+pub(crate) fn finish_evade(ctx: &ReducerContext, creature: u64) {
     if crate::creatures::silithus::idle_on_evade(ctx, creature) {
         return;
     }
@@ -195,9 +185,32 @@ fn within_moving_reach(ctx: &ReducerContext, attacker: &WorldEntity, target: &Wo
     in_melee_reach(&moving(attacker), &moving(target))
 }
 
-pub(super) fn usable_offhand(ctx: &ReducerContext, guid: u64) -> Option<(u32, u32, u32)> {
+pub(super) fn usable_offhand(ctx: &ReducerContext, unit: &WorldEntity) -> Option<(u32, u32, u32)> {
+    let guid = unit.guid;
+    if !unit.is_player() {
+        return crate::creatures::presentation::has_weapon(ctx, guid, true).then_some((
+            0,
+            0,
+            unit.base_attack_time_ms,
+        ));
+    }
     equipped_offhand_weapon_damage(ctx, guid)
         .filter(|_| !crate::form::combat_profile(ctx, guid).is_natural())
+}
+
+fn swing_context(
+    ctx: &ReducerContext,
+    attacker: &WorldEntity,
+    target: &WorldEntity,
+    roll: &SwingRoll,
+) -> SwingContext {
+    use super::attack_table::character_controls;
+    SwingContext {
+        can_dodge: roll.can_dodge,
+        can_parry: roll.can_parry,
+        pvp: character_controls(ctx, attacker) && character_controls(ctx, target),
+        player_max_health: target.is_player().then_some(target.max_health),
+    }
 }
 
 fn resolve_offhand_swing(
@@ -215,12 +228,7 @@ fn resolve_offhand_swing(
 
     let range = offhand_swing_range(ctx, attacker, weapon);
     crate::conformance_rolls::observe_offhand_range(ctx, range);
-    let SwingRoll {
-        rolled,
-        hit_info,
-        blocked,
-        avoided,
-    } = roll_swing_with_range(
+    let roll = roll_swing_with_range(
         ctx,
         attacker,
         target,
@@ -229,18 +237,26 @@ fn resolve_offhand_swing(
         None,
         target_faces_attacker,
     );
+    let context = swing_context(ctx, attacker, target, &roll);
+    let SwingRoll {
+        rolled,
+        hit_info,
+        blocked,
+        avoided,
+        ..
+    } = roll;
 
     crate::spell::end_stealth_of_attacker(ctx, attacker_guid);
 
-    let damage = resolve_damage(
-        ctx,
-        attacker_guid,
-        target_guid,
-        rolled,
-        SCHOOL_MASK_PHYSICAL,
-        0,
-    )
-    .with_avoided_damage(ctx, attacker_guid, avoided);
+    let school = attacker.melee_school_mask();
+    let landed = if school == SCHOOL_MASK_PHYSICAL {
+        rolled
+    } else {
+        crate::spell::apply_resistance(ctx, target_guid, attacker_guid, school, rolled as i32, 0)
+            .max(0) as u32
+    };
+    let damage = resolve_damage(ctx, attacker_guid, target_guid, landed, school, 0)
+        .with_avoided_damage(ctx, attacker_guid, avoided);
     let killing_blow = is_killing_blow(ctx, attacker_guid, target, damage.amount());
     roll_daze(
         ctx,
@@ -250,14 +266,23 @@ fn resolve_offhand_swing(
         target_faces_attacker,
     );
 
-    CombatEvent::insert(
+    CombatEvent::insert_swing(
         ctx,
         CombatEvent {
             damage: damage.amount(),
             hit_info: hit_info.wire(),
             killing_blow,
             blocked_amount: blocked,
+            school: attacker.melee_school,
+            resisted: rolled.saturating_sub(landed),
             ..CombatEvent::signal_at(ctx, attacker, target_guid)
+        },
+        WhiteSwing {
+            offhand: true,
+            context,
+            absorbed: damage.absorbed(),
+            avoided,
+            ..Default::default()
         },
     );
 
@@ -327,6 +352,10 @@ pub(crate) fn offhand_swing_range(
     attacker: &WorldEntity,
     (dmin, dmax, delay): (u32, u32, u32),
 ) -> (u32, u32) {
+    if !attacker.is_player() {
+        let (min, max) = swing_range_ctx(ctx, attacker);
+        return apply_offhand_penalty(min, max);
+    }
     let ap = melee_attack_power(ctx, attacker);
     let (raw_min, raw_max) = weapon_swing_range_ap(ap, dmin, dmax, delay);
     let apply = |base| {
@@ -410,13 +439,17 @@ fn resolve_attack(
     {
         return Some(attacker);
     }
+    let invalid_victim =
+        !attacker.dead && (target.dead || !crate::combat::may_harm(ctx, &attacker, &target));
     if attacker.dead
-        || target.dead
-        || !crate::combat::may_harm(ctx, &attacker, &target)
+        || invalid_victim
         || (atk.ranged_spell_id == 0
             && crate::encounter::dungeons::naxxramas::sapphiron::airborne(ctx, &target))
     {
-        crate::MeleeAttack::delete(ctx, atk.attacker_guid);
+        let stopped = crate::MeleeAttack::delete(ctx, atk.attacker_guid);
+        if stopped && invalid_victim && attacker.is_player() && atk.ranged_spell_id == 0 {
+            crate::native::combat::invalid_melee_victim(ctx, attacker.guid, target.dead);
+        }
         crate::creatures::cycle::pet_lost_victim(ctx, atk.attacker_guid, atk.target_guid);
         return None;
     }
@@ -574,7 +607,7 @@ fn resolve_attack(
         || effective_swing_time(ctx, &attacker),
         realm_ms,
     );
-    let off = usable_offhand(ctx, attacker.guid).map(|weapon| {
+    let off = usable_offhand(ctx, &attacker).map(|weapon| {
         let wait = clock.wait_ms(
             Hand::Off,
             atk.offhand_stamp(),
@@ -638,7 +671,7 @@ fn schedule_swing_check(
         }
     } else {
         SwingHands::Melee {
-            off_hand_delay_ms: usable_offhand(ctx, attacker_guid).map(|(_, _, delay)| delay),
+            off_hand_delay_ms: usable_offhand(ctx, attacker).map(|(_, _, delay)| delay),
         }
     };
     // Folded only for a hand whose deciding stamp carries no interval.
@@ -914,7 +947,7 @@ fn record_swing_error(
     let clock = SwingClock::of(ctx, attacker.guid);
     let main_ms = || effective_swing_time(ctx, attacker);
     let due = clock.wait_ms(Hand::Main, atk.swing_stamp(), main_ms, realm_ms) == 0
-        || usable_offhand(ctx, atk.attacker_guid).is_some_and(|(_, _, delay)| {
+        || usable_offhand(ctx, attacker).is_some_and(|(_, _, delay)| {
             let off_hand_ms = || melee_swing_interval(ctx, atk.attacker_guid, delay);
             clock.wait_ms(Hand::Off, atk.offhand_stamp(), off_hand_ms, realm_ms) == 0
         });
@@ -1057,12 +1090,15 @@ fn fire_melee_swing(
         spell: DeliveredSpell::queued_strike(queued_header.as_ref()),
     });
 
+    let roll = roll_swing(ctx, attacker, target, strike, target_faces_attacker);
+    let context = swing_context(ctx, attacker, target, &roll);
     let SwingRoll {
         mut rolled,
         hit_info,
         blocked,
         avoided,
-    } = roll_swing(ctx, attacker, target, strike, target_faces_attacker);
+        ..
+    } = roll;
     let fired = swing_is_spell.then_some(FiredStrike {
         spell_id: queued_spell,
         header: queued_header.as_ref(),
@@ -1150,6 +1186,7 @@ fn fire_melee_swing(
                 ..SpellCastEvent::signal_at(ctx, attacker, queued_spell, SpellCastEventKind::Go)
             },
             hit_info,
+            context,
             &chained,
         );
         if let Some(header) = queued_header.as_ref() {
@@ -1166,7 +1203,7 @@ fn fire_melee_swing(
             target_faces_attacker,
         );
     }
-    CombatEvent::insert(
+    CombatEvent::insert_swing(
         ctx,
         CombatEvent {
             damage: damage.amount(),
@@ -1177,6 +1214,12 @@ fn fire_melee_swing(
             school: attacker.melee_school,
             resisted,
             ..CombatEvent::signal_at(ctx, attacker, target_guid)
+        },
+        WhiteSwing {
+            context,
+            absorbed: damage.absorbed(),
+            avoided,
+            ..Default::default()
         },
     );
     if !swing_is_spell && hit_info == AttackOutcome::Parry {
@@ -1317,10 +1360,15 @@ fn send_strike_go(
     ctx: &ReducerContext,
     row: SpellCastEvent,
     hit_info: AttackOutcome,
+    context: SwingContext,
     chained: &[ChainedStrike],
 ) {
+    let delivery = crate::native::spell::GoDelivery::Strike {
+        context,
+        launched: !chained.is_empty(),
+    };
     if chained.is_empty() {
-        SpellCastEvent::insert(ctx, row);
+        SpellCastEvent::insert_at(ctx, row, delivery);
         return;
     }
     let units: Vec<(u64, u8)> = std::iter::once((row.target_guid, hit_info))
@@ -1328,7 +1376,7 @@ fn send_strike_go(
         .map(|(unit, outcome)| (unit, crate::spell::cast::resolve::cast_miss(outcome, true)))
         .collect();
     crate::native::spell::cast_launch(ctx, &row, None, &units, false, crate::spell::CAST_MISS_NONE);
-    SpellCastEvent::insert_at(ctx, row, crate::native::spell::GoDelivery::Sent);
+    SpellCastEvent::insert_at(ctx, row, delivery);
 }
 
 // vmangos Spell::DoAllEffectOnTarget: a unit other than the victim gets a damage log, no swing.

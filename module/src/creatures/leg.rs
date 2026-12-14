@@ -18,6 +18,7 @@ pub(crate) struct Course {
     inform_point: Option<u32>,
     flying: bool,
     ignore_ground: bool,
+    scripted_point: bool,
     held_until_landed: bool,
     final_facing: Option<f32>,
 }
@@ -33,6 +34,7 @@ impl Course {
             inform_point: None,
             flying: false,
             ignore_ground: false,
+            scripted_point: false,
             held_until_landed: false,
             final_facing: None,
         }
@@ -177,6 +179,7 @@ pub(crate) fn begin(ctx: &ReducerContext, mover: &mut WorldEntity, course: Cours
         path: course.path,
         back_off_from: course.back_off_from,
         inform_point: course.inform_point,
+        scripted_point: course.scripted_point,
         ..Origin::of(mover).row(ctx, course.to, course.duration_ms.max(1))
     }
     .replace(ctx);
@@ -246,7 +249,9 @@ pub(crate) fn move_to_point(
             return Ok(());
         }
         let duration_ms = ((flat / speed) * 1000.0) as u32;
-        start(ctx, mover, Course::straight((x, y, z), duration_ms, run));
+        let mut course = Course::straight((x, y, z), duration_ms, run);
+        course.scripted_point = true;
+        start(ctx, mover, course);
     }
     Ok(())
 }
@@ -377,6 +382,7 @@ impl ScriptedMove {
         course.flying = options & 0x08 != 0;
         course.ignore_ground = options & 0x40 != 0;
         course.inform_point = self.inform_point;
+        course.scripted_point = true;
         start(
             ctx,
             mover,
@@ -386,7 +392,7 @@ impl ScriptedMove {
     }
 }
 
-pub(super) fn path_course(
+pub(crate) fn path_course(
     ctx: &ReducerContext,
     map_id: u32,
     points: &[(f32, f32, f32)],
@@ -537,7 +543,7 @@ fn finish_route(
     Some(points)
 }
 
-fn route_to(
+pub(super) fn route_to(
     ctx: &ReducerContext,
     mover: &WorldEntity,
     to: (f32, f32, f32),
@@ -774,6 +780,7 @@ impl Origin {
             inform_point: None,
             flying: false,
             ignore_ground: false,
+            scripted_point: false,
         }
     }
 }

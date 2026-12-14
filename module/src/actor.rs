@@ -290,6 +290,8 @@ pub(crate) fn restore_sessionless_body(
         entity.health = health;
         entity.player_flags = player_flags;
         entity.unit_bytes_1 = unit_bytes_1;
+    } else {
+        crate::ghost::restore_body(ctx, &mut entity);
     }
     let resume_paused = crate::pvp::countdown_paused(ctx, character_guid);
     crate::pvp::enter_world(ctx, &character, &mut entity, resume_paused);

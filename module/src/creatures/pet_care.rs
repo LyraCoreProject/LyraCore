@@ -400,14 +400,17 @@ fn feed_item(
 
 /// Takes up to `amount` happiness from a living Hunter pet, as vmangos `EffectPowerDrain` does.
 pub(crate) fn drain_pet_happiness(ctx: &ReducerContext, pet_guid: u64, amount: i32) -> Option<u32> {
-    let before = hunter_pet_happiness(ctx, pet_guid)?;
-    modify_happiness(ctx, pet_guid, -amount.max(0)).then_some(before.min(amount.max(0) as u32))
+    change_happiness(ctx, pet_guid, -amount.max(0))
 }
 
 /// Happiness lives on the durable Hunter pet, separately from the live unit's focus.
 pub(crate) fn modify_happiness(ctx: &ReducerContext, pet_guid: u64, delta: i32) -> bool {
+    change_happiness(ctx, pet_guid, delta).is_some()
+}
+
+fn change_happiness(ctx: &ReducerContext, pet_guid: u64, delta: i32) -> Option<u32> {
     let super::PetKind::Hunter { pet_id } = super::live_pet_kind(ctx, pet_guid) else {
-        return false;
+        return None;
     };
     let living = ctx
         .db
@@ -415,25 +418,23 @@ pub(crate) fn modify_happiness(ctx: &ReducerContext, pet_guid: u64, delta: i32) 
         .guid()
         .find(pet_guid)
         .is_some_and(|live| !live.dead);
-    let Some(mut pet) = ctx
+    let mut pet = ctx
         .db
         .game_hunter_pet()
         .pet_id()
         .find(pet_id)
-        .filter(|_| living)
-    else {
-        return false;
-    };
+        .filter(|_| living)?;
     let happiness = pet
         .happiness
         .saturating_add_signed(delta)
         .min(MAX_HAPPINESS);
-    if pet.happiness != happiness {
+    let changed = pet.happiness.abs_diff(happiness);
+    if changed != 0 {
         pet.happiness = happiness;
         let pet = ctx.db.game_hunter_pet().pet_id().update(pet);
         super::publish_hunter_pet_protocol(ctx, &pet, pet_guid);
     }
-    true
+    Some(changed)
 }
 
 pub(crate) fn on_pet_death(ctx: &ReducerContext, pet_guid: u64) {

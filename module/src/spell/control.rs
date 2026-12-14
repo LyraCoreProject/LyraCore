@@ -819,7 +819,13 @@ fn feign_death_resisted(ctx: &ReducerContext, target_guid: u64, spell: &crate::S
                 detect + detected,
             ) + (bounding_radius(ctx, &creature) + target_radius);
             crate::world::distance_sq(ctx, &creature, &target) < range * range
-                && super::cast::spell_misses(ctx, target.level.min(255) as u8, creature.guid, spell)
+                && super::cast::spell_misses(
+                    ctx,
+                    target.guid,
+                    target.level.min(255) as u8,
+                    creature.guid,
+                    spell,
+                )
         })
 }
 

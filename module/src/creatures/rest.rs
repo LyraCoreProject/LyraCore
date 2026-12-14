@@ -80,6 +80,7 @@ impl WorldEntity {
     }
 
     /// Even without an addon, a script can leave a combat pose to reset at home.
+    #[cfg(test)]
     pub(crate) fn needs_rest_reset(&self) -> bool {
         self.has_trait(creature_traits::RESTS)
             || self.unit_bytes_1 & STAND_STATE_MASK != 0
@@ -107,12 +108,39 @@ impl WorldEntity {
     }
 }
 
+fn loads_default_auras(creature: &WorldEntity) -> bool {
+    creature.has_trait(creature_traits::RESTS)
+        || super::mini_pet::is_mini_pet(creature.guid, creature.owner_guid)
+}
+
+fn spawning(creature: &mut WorldEntity, active: bool) {
+    if active {
+        creature.unit_flags |= constants::unit_flags::SPAWNING;
+    } else {
+        creature.unit_flags &= !constants::unit_flags::SPAWNING;
+    }
+}
+
+pub(crate) fn finish_spawn(ctx: &ReducerContext, guid: u64) {
+    if let Some(mut creature) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .filter(|unit| !unit.is_player())
+    {
+        spawning(&mut creature, false);
+        creature.traits &= !creature_traits::INVISIBLE;
+        creature.update(ctx);
+    }
+}
+
 /// Casts a new creature's rest Auras and spawn spell.
 pub(crate) fn settle_at_spawn(ctx: &ReducerContext, creature: &WorldEntity) {
     let Some(template) = ctx.db.game_creature_template().entry().find(creature.entry) else {
         return;
     };
-    if creature.has_trait(creature_traits::RESTS) {
+    if loads_default_auras(creature) {
         let spawn = ctx.db.game_creature_spawn().guid().find(creature.guid);
         hold_rest_auras(
             ctx,
@@ -127,13 +155,31 @@ pub(crate) fn settle_at_spawn(ctx: &ReducerContext, creature: &WorldEntity) {
     if template.spawn_spell_id == 0 {
         return;
     }
-    if let Err(reason) = crate::spell::cast_triggered(
+    use crate::spell::{
+        self, CreatureSpellCasterAdmission, CreatureSpellStart, CreatureSpellStartMode,
+        CreatureSpellTarget,
+    };
+    let Some(mut creature) = ctx.db.game_world_entity().guid().find(creature.guid) else {
+        return;
+    };
+    spawning(&mut creature, true);
+    let creature = creature.update(ctx);
+    if let Err(reason) = spell::start_creature_spell(
         ctx,
-        creature.guid,
-        template.spawn_spell_id,
-        creature.level as u8,
-        creature.guid,
+        CreatureSpellStart {
+            caster_guid: creature.guid,
+            caster_level: creature.level as u8,
+            spell_id: template.spawn_spell_id,
+            mode: CreatureSpellStartMode::Direct,
+            target: CreatureSpellTarget::Unit(creature.guid),
+            interrupt_previous: false,
+            admission: CreatureSpellCasterAdmission::Living,
+        },
     ) {
+        if let Some(mut current) = ctx.db.game_world_entity().guid().find(creature.guid) {
+            spawning(&mut current, false);
+            current.update(ctx);
+        }
         spacetimedb::log::warn!(
             "creature {} cannot cast its spawn spell {}: {reason}",
             creature.guid,
@@ -331,6 +377,27 @@ fn hold_rest_auras(
 mod tests {
     use super::*;
 
+    #[test]
+    fn mini_pets_load_template_auras_without_a_rest_pose() {
+        let mut pet = WorldEntity::blank(lyracore_shared::guid::character_pet(7), 0, 0, [0.0; 4]);
+        pet.owner_guid = 7;
+        pet.forgo_rest();
+        assert!(!loads_default_auras(&pet));
+        pet.guid |= 1 << 46;
+        assert!(loads_default_auras(&pet));
+        assert!(!pet.has_trait(creature_traits::RESTS));
+    }
+
+    #[test]
+    fn spawn_protection_lasts_until_landing_and_preserves_other_flags() {
+        let mut unit = WorldEntity::blank(7, 0, 0, [0.0; 4]);
+        unit.unit_flags = constants::unit_flags::PACIFIED;
+        spawning(&mut unit, true);
+        assert_ne!(unit.unit_flags & constants::unit_flags::SPAWNING, 0);
+        spawning(&mut unit, false);
+        assert_eq!(unit.unit_flags, constants::unit_flags::PACIFIED);
+    }
+
     fn spawn() -> CreatureSpawn {
         crate::world_rows::defaulted(7)
     }
@@ -341,6 +408,14 @@ mod tests {
 
     fn every_spell(spell_id: u32) -> bool {
         spell_id != 0
+    }
+
+    #[test]
+    fn an_empty_addon_blocks_template_rest_reload() {
+        let mut row = spawn();
+        assert!(!row.has_own_rest_state());
+        row.has_addon = true;
+        assert!(row.has_own_rest_state());
     }
 
     #[test]

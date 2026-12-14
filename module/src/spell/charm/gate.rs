@@ -77,13 +77,6 @@ pub(in crate::spell) fn check(
         if held(ctx, target.guid).is_some() {
             return Err(refusal(CastRefusalReason::Charmed, "the target is charmed"));
         }
-        // The charmer takes the owner field, so an owned creature cannot be charmed; see charm.toml.
-        if !target.is_player() && target.owner_guid != 0 {
-            return Err(refusal(
-                CastRefusalReason::CantBeCharmed,
-                "the target answers to another unit",
-            ));
-        }
         let level_cap = crate::spell::effect_amount(
             effect.base_points,
             effect.die_sides,
@@ -101,7 +94,7 @@ pub(in crate::spell) fn check(
         }
     }
     let dismisses = dismisses_first(spell);
-    if !dismisses && crate::creatures::pet_of(ctx, caster.guid).is_some() {
+    if !dismisses && crate::creatures::pet::summoned_pet(ctx, caster.guid).is_some() {
         return Err(refusal(
             CastRefusalReason::AlreadyHaveSummon,
             "the caster has a pet",

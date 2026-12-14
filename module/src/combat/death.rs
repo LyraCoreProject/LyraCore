@@ -524,22 +524,8 @@ fn roll_corpse_loot(
         return;
     };
     crate::loot::tag::record_corpse_kill(ctx, target_guid, entitlement);
-    let loot = ctx
-        .db
-        .game_creature_template()
-        .entry()
-        .find(target.entry)
-        .map(|template| {
-            crate::loot::scale_money_for_rank(
-                roll_money(ctx, template.money_min, template.money_max),
-                template.rank,
-            )
-        })
-        .unwrap_or(0);
-    if loot > 0 {
-        target.money = loot;
-    }
     let dropped = crate::loot::roll_creature_loot(ctx, target);
+    let loot = target.money;
     crate::loot::apply_group_loot_rules(ctx, target_guid, entitlement);
     // A sole roller may already have taken the last item.
     if loot > 0 || (dropped && !crate::loot::corpse_is_looted(ctx, target_guid, loot)) {
@@ -578,7 +564,14 @@ pub(crate) fn kill_player_by_hit(
     if spell_id == 27965 && finish_redemption(ctx, victim_guid) {
         return true;
     }
-    kill_character(ctx, victim_guid, attacker_guid, durability_loss, false)
+    kill_character(
+        ctx,
+        victim_guid,
+        attacker_guid,
+        durability_loss,
+        false,
+        character_hit,
+    )
 }
 
 /// A Character dies to the environment or without a killer, and loses durability, as vmangos
@@ -589,6 +582,7 @@ pub(crate) fn kill_player(ctx: &ReducerContext, victim_guid: u64, killer_guid: u
         victim_guid,
         killer_guid,
         DurabilityLoss::Applied,
+        false,
         false,
     )
 }
@@ -675,7 +669,13 @@ pub(crate) fn finish_redemption(ctx: &ReducerContext, guid: u64) -> bool {
     } else {
         DurabilityLoss::Spared
     };
-    kill_character(ctx, guid, killer, loss, true)
+    let pvp = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(killer)
+        .is_some_and(|attacker| crate::pvp::affecting_character(ctx, &attacker).is_some());
+    kill_character(ctx, guid, killer, loss, true, pvp)
 }
 
 fn kill_character(
@@ -684,6 +684,7 @@ fn kill_character(
     killer_guid: u64,
     durability_loss: DurabilityLoss,
     finishing_spirit: bool,
+    pvp: bool,
 ) -> bool {
     let entities = ctx.db.game_world_entity();
     let Some(victim) = entities
@@ -710,7 +711,7 @@ fn kill_character(
     victim.redemption_durability_loss = false;
     victim.health = 0;
     victim.dead = true;
-    crate::ghost::died(ctx, &mut victim);
+    crate::ghost::died(ctx, &mut victim, pvp);
     crate::drunk::sober_on_death(&mut victim);
     super::queued_strike::forget(&mut victim);
     victim.combat_until_ms = crate::time::now_ms(ctx);

@@ -83,6 +83,34 @@ fn camera_delay(pending: u64, next: u64) -> Option<TimeDuration> {
     (pending != 0 || next != 0).then(|| TimeDuration::from_micros(400_000))
 }
 
+fn camera_cell(reset: bool, viewer: (u32, u64), target: (u32, u64), cell: i64) -> Option<i64> {
+    (!reset && viewer == target).then_some(cell)
+}
+
+pub(crate) fn possession_cell(ctx: &ReducerContext, viewer: &WorldEntity) -> Option<i64> {
+    let charm = crate::spell::charm::charm_of(ctx, viewer.guid).filter(Charm::moves_the_unit)?;
+    let target = ctx.db.game_world_entity().guid().find(charm.charmed_guid)?;
+    camera_cell(
+        charm.camera_reset,
+        (viewer.map_id, viewer.instance_id),
+        (target.map_id, target.instance_id),
+        target.cell,
+    )
+}
+
+pub(super) fn view_possession(ctx: &ReducerContext, guid: u64, viewing: bool) -> bool {
+    use crate::spell::charm::{charm_of, game_charm};
+    let Some(mut charm) = charm_of(ctx, guid).filter(Charm::moves_the_unit) else {
+        return false;
+    };
+    if charm.camera_reset == viewing {
+        charm.camera_reset = !viewing;
+        ctx.db.game_charm().charmed_guid().update(charm);
+        crate::aoi::refresh_camera(ctx, guid);
+    }
+    true
+}
+
 pub(crate) fn far_sight(ctx: &ReducerContext, character_guid: u64, viewed_guid: u64) {
     if !crate::aoi::set_camera(ctx, character_guid, viewed_guid) {
         return;
@@ -196,6 +224,7 @@ pub(crate) fn landed(ctx: &ReducerContext, charm: &Charm, unit: &WorldEntity) {
         return;
     }
     if charm.moves_the_unit() {
+        crate::aoi::refresh_camera(ctx, charmer_guid);
         far_sight(ctx, charmer_guid, unit.guid);
     }
     if !charm.holds_own_pet() {
@@ -234,6 +263,7 @@ pub(crate) fn lifted(ctx: &ReducerContext, charm: &Charm, unit: Option<&WorldEnt
         }
         if charm.moves_the_unit() {
             far_sight(ctx, charmer_guid, 0);
+            crate::aoi::refresh_camera(ctx, charmer_guid);
         }
         if !charm.holds_own_pet() {
             super::send_to_character(
@@ -261,6 +291,15 @@ pub(crate) fn lifted(ctx: &ReducerContext, charm: &Charm, unit: Option<&WorldEnt
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn possession_camera_follows_the_mover_until_reset_or_map_change() {
+        let view = |reset, map| camera_cell(reset, (1, 2), map, 42);
+        assert_eq!(view(false, (1, 2)), Some(42));
+        assert_eq!(view(true, (1, 2)), None);
+        assert_eq!(view(false, (1, 3)), None);
+        assert_eq!(view(false, (0, 2)), None);
+    }
 
     #[test]
     fn possession_release_replaces_a_pending_camera_switch_for_one_batch() {

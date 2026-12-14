@@ -270,7 +270,7 @@ fn follow_display(
 }
 
 /// The map worker also visits corpses. Change their appearance without restarting AI,
-/// restoring health, or touching the death roll and its despawn deadline.
+/// restoring health, or moving the despawn deadline. Wielders replace their loot.
 fn update_corpse(ctx: &ReducerContext, mut corpse: WorldEntity, entry: u32) -> Result<(), String> {
     let template = ctx
         .db
@@ -282,6 +282,7 @@ fn update_corpse(ctx: &ReducerContext, mut corpse: WorldEntity, entry: u32) -> R
     corpse.health = 0;
     let corpse = corpse.update(ctx);
     super::presentation::wear_default_equipment(ctx, &corpse, None);
+    crate::loot::wielded::equip_corpse(ctx, &corpse);
     Ok(())
 }
 
@@ -320,6 +321,9 @@ fn take_off_equipment(
         return false;
     };
     super::presentation::wear_default_equipment(ctx, &creature, None);
+    if creature.dead {
+        crate::loot::wielded::equip_corpse(ctx, &creature);
+    }
     true
 }
 

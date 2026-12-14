@@ -83,6 +83,8 @@ fn value_of(column: &str, value: mysql::Value) -> Result<Value> {
     Ok(match value {
         mysql::Value::NULL => Value::Null,
         mysql::Value::Int(value) => Value::Int(value),
+        // A full pet Aura caster GUID uses all 64 bits. Preserve its bit pattern.
+        mysql::Value::UInt(value) if column == "caster_guid" => Value::Int(value as i64),
         mysql::Value::UInt(value) => Value::Int(
             i64::try_from(value)
                 .map_err(|_| anyhow!("column {column} value {value} is too large"))?,

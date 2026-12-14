@@ -3,7 +3,7 @@ id = "auto_attack"
 system = "combat"
 scope = "A Character can choose a target and start, stop or sheath auto attacks. An attack request ignores empty and non-unit GUIDs, stops on self or a spawning or unselectable target, and silently refuses an evading victim or a mounted attacker. The rider stays mounted. Disarm leaves swing timers alone in Cat, Bear, Dire Bear, Travel and Aquatic Form. Normal melee waits through casts and channels. Disarm leaves the off hand swinging. If both hands are ready, the main hand swings first. Either swing leaves the other hand at least 200 ms to wait. Parrying a white swing shortens the earlier melee timer, main hand on a tie, by up to 40% of that hand's unhasted delay without cutting into the last 20%. A dodge or parry of either white swing gives the attacker rage based on 75% of pre-armor damage. Physical white swings apply armor before critical, glancing and crushing damage. Each hand rolls its own weapon skill. Glancing damage depends on defense, weapon skill and the attacker's class. Character dodge uses the class offset and the agility rate for its class and level. Parry requires the learned effect and a usable weapon in either hand. Block requires the learned effect and a usable shield. A creature eligible to crush normally needs a skill advantage of at least 15 over capped defense. ALWAYS_CRUSH takes every remaining eligible swing after crit. Shield Block and Holy Shield add percentage points to a shield bearer's block chance in melee and ranged sheath states. A dodge opens Overpower, and a dodge, parry or block opens Revenge."
 requests = ["0x0141", "0x0142", "0x01E0", "0x013D", "0x013E", "0x0152"]
-replies = ["0x0143", "0x0144", "0x014A"]
+replies = ["0x0143", "0x0144", "0x0148", "0x0149", "0x014A"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = [
@@ -19,6 +19,17 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-protocol/src/codec/combat.rs", function = "offhand_swings_identify_the_hand_even_when_avoided", rung = "unit" },
+    { path = "module/src/combat/attack_table.rs", function = "skill_bonuses_change_hit_and_sheet_crit_but_leave_glancing_capped", rung = "unit" },
+    { path = "module/src/combat/attack_table.rs", function = "bow_and_crossbow_roll_their_own_ranks_and_bonuses", rung = "unit" },
+    { path = "module/src/combat/attack_table.rs", function = "only_character_controlled_attackers_glance_against_uncontrolled_creatures", rung = "unit" },
+    { path = "module/src/combat/attack_table.rs", function = "target_hit_and_crit_auras_select_the_weapon_and_stack_after_hit_suppression", rung = "unit" },
+    { path = "importer/src/spell.rs", function = "target_weapon_chances_keep_their_aura_type", rung = "unit" },
+    { path = "module/src/combat/attack_table.rs", function = "rear_offhand_rolls_keep_dual_wield_miss_and_skip_parry_and_block", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/combat.rs", function = "swing_flags_follow_reached_defenses_and_player_damage_above_one_fifth", rung = "unit" },
+    { path = "module/src/combat/attack_table.rs", function = "weapon_skill_bonus_crosses_the_ten_point_miss_threshold_for_ranged_attacks", rung = "unit" },
+    { path = "module/src/native/combat.rs", function = "invalid_melee_victims_report_dead_or_cannot_attack", rung = "unit" },
+    { path = "module/src/skill.rs", function = "world_boss_skill_uses_the_opponent_even_for_low_level_templates", rung = "unit" },
     { path = "importer/src/world_import_source_tests.rs", function = "pinned_globals_and_pets_plans_load_dodge_rates_and_owner_auras", rung = "unit" },
     { path = "importer/src/vmangos_profile.rs", function = "pinned_profile_accepts_dodge_rates_and_pet_auras", rung = "unit" },
     { path = "module/src/combat/swing.rs", function = "only_damaging_rear_swings_by_uncontrolled_creatures_can_daze", rung = "unit" },
@@ -102,30 +113,7 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 needs_real_client = true
 
 [[known_gaps]]
-description = "Roll rates are measured through Tier 1 delivered packets; TCP audits report white_melee_sample until full TCP collection exists. Rear attacks, offhand, other contexts and stock-client melee remain unverified."
-path = "module/tests/conformance/rolls.rs"
-symbol = "public_seeds"
+description = "Tier 1 measures frontal unarmed rates. The TCP diagnostic counts swings by observed arc and explicit offhand flag. Rear and offhand rates still need controlled measurements. Full TCP audits retain white_melee_sample and stock-client melee remains unverified."
+path = "conformance/examples/audit/melee.rs"
+symbol = "collect"
 evidence = "docs/adr/0007-statistical-roll-conformance.md"
-
-[[known_gaps]]
-description = "A queued strike's SMSG_ATTACKERSTATEUPDATE omits four vmangos hit-info flags: the guessed table flags ROLLED_DODGE 0x100 and ROLLED_PARRY 0x200, PvP 0x40000 and blood spurt 0x2000. White swings omit them too. The queued strike classifier masks these flags, and its context absorbs nothing."
-path = "crates/lyracore-protocol/src/codec/combat.rs"
-symbol = "build_queued_strike_swing"
-evidence = "Source reading at d9173eca: Spell.cpp Spell::SendMeleeAttackingStateUpdate, SpellCaster.cpp RollMeleeOutcomeAgainst sets the ROLLED_* flags, Unit.cpp SetDamageIndependentHitInfoFlags and SetDamageDependentHitInfoFlags."
-
-[[known_gaps]]
-description = "Weapon skill bonuses, controlled units and target-side hit and crit auras still need coverage. Bow and crossbow skill selection has no measured roll context."
-path = "module/src/combat/attack_table.rs"
-symbol = "attack_table_for"
-evidence = "vmangos d9173eca SpellCaster.cpp RollMeleeOutcomeAgainst and Unit.cpp GetUnitCriticalChance. LyraCore attack_table_for reads attacker hit and school crit bonuses and character_controls checks the direct owner. The measured roll contexts are listed in docs/adr/0007-statistical-roll-conformance.md."
-[[known_gaps]]
-description = "When a Character's melee victim turns into an invalid target while the Character attacks, for example by becoming friendly or unattackable, vmangos stops the attack and sends the attacker SMSG_ATTACKSWING_CANT_ATTACK once, or SMSG_ATTACKSWING_DEADTARGET if the victim is dead. The client then shows the matching error. LyraCore deletes the attack without either swing error."
-path = "module/src/combat/swing.rs"
-symbol = "resolve_attack"
-evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:477-490 Unit::UpdateMeleeAttackingState handles ATTACK_RESULT_DEAD and ATTACK_RESULT_FRIENDLY_TARGET, and src/game/Objects/Player.cpp:1104-1110 returns FRIENDLY_TARGET when IsValidAttackTarget fails. LyraCore module/src/combat/swing.rs:401-408 deletes the attack on a dead victim or when may_harm fails, and module/src/native/combat.rs:262-272 sends only NOTINRANGE and BADFACING."
-
-[[known_gaps]]
-description = "A world boss (rank 3) is treated as its template level in melee and spell hit rolls. vmangos treats a world boss as three levels above its opponent, whatever the template says. Its defense skill is (opponent level + 3) x 5, and the same level counts for spell hit against it. The 33 world-boss templates below level 63, and any world boss fought by a lower-level Character, therefore get different miss, dodge, parry, glancing and spell-miss chances."
-path = "module/src/skill.rs"
-symbol = "defense_skill"
-evidence = "vmangos d9173eca src/game/Objects/SpellCaster.cpp:70-84 GetLevelForTarget, SpellCaster.h:286 GetUnitMeleeSkill, SpellCaster.cpp:816-820 spell hit level difference; World.cpp:744 and mangosd.conf.dist.in:1536 WorldBossLevelDiff = 3. LyraCore module/src/skill.rs:364-366 returns skill_cap_for_level(target.level) for creatures, module/src/combat/attack_table.rs:474 passes target.level, module/src/spell/cast/targeting.rs:80-82 uses target.level; only skill.rs:109-116 (defense practice) adds 3. vmangos World Source creature_template has 33 rank 3 templates below level 63 (191 in all)."

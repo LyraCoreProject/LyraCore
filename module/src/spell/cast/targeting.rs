@@ -79,6 +79,7 @@ impl EffectHit {
 /// An absent target counts as equal level.
 pub(crate) fn spell_misses(
     ctx: &ReducerContext,
+    caster_guid: u64,
     caster_level: u8,
     target_guid: u64,
     spell: &Spell,
@@ -101,14 +102,26 @@ pub(crate) fn spell_misses(
     }) {
         return false;
     }
-    let target_level = target
+    let level = u32::from(caster_level);
+    let target_level = target.as_ref().map_or(level, |unit| {
+        crate::skill::level_for_opponent(ctx, unit, level)
+    });
+    let caster_level = target
         .as_ref()
-        .map_or(u32::from(caster_level), |target| target.level);
+        .and_then(|unit| {
+            ctx.db
+                .game_world_entity()
+                .guid()
+                .find(caster_guid)
+                .filter(|caster| !caster.is_player())
+                .map(|caster| crate::skill::level_for_opponent(ctx, &caster, unit.level))
+        })
+        .unwrap_or(level);
     let target_is_character = target.as_ref().is_some_and(|target| target.is_player());
     let binary_resistance = if spell.cast_flags & CAST_FLAG_BINARY != 0 {
         crate::spell::rolls::resistance_chance(
             crate::modifiers::resistance_bonus(ctx, target_guid, spell.school_mask),
-            u32::from(caster_level),
+            caster_level,
             target_level,
             target_is_character,
             false,
@@ -699,6 +712,13 @@ pub(crate) fn select_targets(
             let entities = ctx.db.game_world_entity();
             let Some(caster) = entities.guid().find(caster_guid) else {
                 return vec![one];
+            };
+            // Each step in Onyxia's directional breath has its own TARGET_LOCATION_DATABASE.
+            let dest = if caster.map_id == 249 && caster.entry == 10184 && e.target == T_AREA_ENEMY
+            {
+                crate::spell::ground_area::target_position(ctx, e.spell_id, caster.map_id).or(dest)
+            } else {
+                dest
             };
             // vmangos gathers a chain with `IsWithinDistInMap`, which adds both bounding radii.
             const CHAIN_FROM_CASTER: u32 = 0x1000;
@@ -1523,7 +1543,7 @@ pub(crate) fn aura_has_visible_slot(
 
 /// vmangos `SpellAuraHolder::SetAuraFlag`: the bit of this row's effect index, and cancelable on a
 /// positive Aura without `SPELL_ATTR_NO_AURA_CANCEL`. The client slot joins the bits of its rows.
-fn aura_flags(hdr: &Spell, effect_index: u8) -> u8 {
+pub(crate) fn aura_flags(hdr: &Spell, effect_index: u8) -> u8 {
     const CANCELABLE: u8 = 0x01;
     const NO_AURA_CANCEL: u32 = 0x8000_0000;
     let effect = match effect_index {
@@ -2958,7 +2978,10 @@ fn apply_damage_effect(
             let strike = crate::combat::WeaponStrike {
                 bonus: points,
                 percent: e.p0.max(0) as u32,
-                normalized: e.p1 != 0,
+                normalized: e.p1 & 1 != 0,
+                flat_percent: e.p1 & 2 != 0
+                    && !caster.is_player()
+                    && !crate::creatures::presentation::has_weapon(ctx, caster_guid, false),
                 ranged: hdr.attributes & SPELL_ATTR_USES_RANGED_SLOT != 0,
             };
             let strike_crit = landed_crit(ctx, hdr, caster_guid, target_guid, weapon_crit);
@@ -3617,6 +3640,10 @@ fn apply_delegating_effect(
                     crate::combat::Hit::spell(crate::combat::HitSource::Spell, e.spell_id, false);
                 crate::combat::apply_hit(ctx, caster_guid, target_guid, damage, hit);
             }
+            EffectHit::none()
+        }
+        E_SCRIPTED if e.p1 == 46 => {
+            crate::creatures::rest::finish_spawn(ctx, target_guid);
             EffectHit::none()
         }
         E_SCRIPTED if e.spell_id == 20178 && e.effect_index == 0 => {

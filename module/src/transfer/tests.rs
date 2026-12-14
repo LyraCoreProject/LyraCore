@@ -3,6 +3,41 @@ use crate::Aura;
 use spacetimedb::Timestamp;
 
 #[test]
+fn a_released_ghost_carries_the_original_casters_offer_to_another_shard() {
+    assert!(manifest()
+        .iter()
+        .any(|entry| entry.table == "game_resurrect_request"));
+    assert!(!crate::CHARACTER_OWNED_NOT_TRANSPORTED.contains(&"game_resurrect_request"));
+    let offer = crate::ResurrectRequest {
+        target_guid: 7,
+        target_identity: crate::tables::RETIRED_OWNER_IDENTITY,
+        caster_guid: 19,
+        caster_name: "Priest".into(),
+        points: 50,
+        created_at: Timestamp::from_micros_since_unix_epoch(123),
+        health: 53,
+        mana: 27,
+        site: Some(crate::spell::tables::ResurrectionSite {
+            map_id: 36,
+            instance_id: 42,
+            x: 1.,
+            y: 2.,
+            z: 3.,
+            orientation: 0.,
+        }),
+    };
+    let bytes = encode_rows(vec![offer]).unwrap();
+    let mut result = Ok(());
+    let rows = decode_rows::<crate::ResurrectRequest>(&bytes, &mut result);
+    result.unwrap();
+    assert_eq!(
+        (rows[0].caster_guid, rows[0].health, rows[0].mana),
+        (19, 53, 27)
+    );
+    assert_eq!(rows[0].site.unwrap().instance_id, 42);
+}
+
+#[test]
 fn manifest_is_the_generated_enumeration_minus_the_machinery() {
     let m = manifest();
     assert!(

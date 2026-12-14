@@ -98,7 +98,7 @@ fn scorpion_in_range(dx: f32, dy: f32, dz: f32) -> bool {
     dx * dx + dy * dy + dz * dz < 30.0 * 30.0
 }
 
-pub(super) fn in_room(x: f32, y: f32) -> bool {
+pub(crate) fn in_room(x: f32, y: f32) -> bool {
     (x - 104.0).hypot(y - 272.0) < 35.0
 }
 

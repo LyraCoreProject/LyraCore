@@ -462,7 +462,7 @@ fn finish_near(
     }
     // Flight finalization already cast Honorless Target. The landing TeleportTo
     // schedules it independently for the completion of the near teleport.
-    if taxi_landing {
+    if crate::spell::scheduler::finish_delayed_resurrection(ctx, entity.guid) || taxi_landing {
         crate::pvp::landed(ctx, entity.guid);
     }
     ctx.db

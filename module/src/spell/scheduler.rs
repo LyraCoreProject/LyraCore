@@ -136,38 +136,48 @@ pub(crate) fn apply_cast_spell_at(
     .map(|_| ())
 }
 
-// Far teleports remove the live entity. Persist the offered vitals before leaving this map.
-fn return_to_resurrector(ctx: &ReducerContext, guid: u64, site: super::tables::ResurrectionSite) {
+fn return_to_resurrector(
+    ctx: &ReducerContext,
+    target: &WorldEntity,
+    site: super::tables::ResurrectionSite,
+) -> bool {
+    let guid = target.guid;
     let mut map = site.map_id;
     let mut instance = site.instance_id;
     let mut pose = [site.x, site.y, site.z, site.orientation];
-    // A reset or a different group must never carry the recipient deep into a new run.
-    if instance != 0
+    if map != target.map_id
+        && crate::instance::is_dungeon_map(map)
+        && crate::native::instance_shard::queue_resurrection(ctx, guid, map, pose)
+    {
+        return true;
+    }
+    if map == target.map_id {
+        instance = target.instance_id;
+    } else if instance != 0
         && crate::instance::is_dungeon_map(map)
         && crate::instance::bound_run(ctx, guid, map) != Some(instance)
     {
         let Some(portal) = crate::areatrigger::resurrection_entrance(ctx, map) else {
-            return;
+            return false;
         };
         map = portal.target_map;
         pose = [portal.x, portal.y, portal.z, portal.o];
         instance = 0;
     }
-    if !matches!(
-        crate::world::teleport_gate(ctx, guid, map, instance),
-        Ok(None)
-    ) {
-        return;
-    }
-    if crate::instance::is_dungeon_map(map) {
+    let Ok(remote) = crate::world::teleport_gate(ctx, guid, map, instance) else {
+        return false;
+    };
+    if map != target.map_id && crate::instance::is_dungeon_map(map) && remote.is_none() {
         let Ok(run) = crate::instance::resolve_or_create_instance(ctx, guid, map) else {
-            return;
+            return false;
         };
         instance = run;
     }
     if let Err(refusal) = crate::world::teleport(ctx, guid, map, instance, pose) {
         log::info!("resurrection: {guid} revived in place: {refusal}");
+        return false;
     }
+    true
 }
 
 pub(crate) fn do_resurrect_response(
@@ -175,16 +185,17 @@ pub(crate) fn do_resurrect_response(
     target_guid: u64,
     accept: bool,
 ) -> Result<(), crate::Refusal> {
-    let requests = ctx.db.game_resurrect_request();
-    let req = requests
+    let req = ctx
+        .db
+        .game_resurrect_request()
         .target_guid()
         .find(target_guid)
         .ok_or_else(|| "no pending resurrect offer".to_string())?;
+    ResurrectRequest::delete(ctx, target_guid);
     if !accept {
-        ResurrectRequest::delete(ctx, target_guid);
         return Ok(());
     }
-    let Some(mut target) = ctx
+    let Some(target) = ctx
         .db
         .game_world_entity()
         .guid()
@@ -193,48 +204,58 @@ pub(crate) fn do_resurrect_response(
     else {
         return Ok(());
     };
-    // On this map, move while dead so UpdateZone runs only at the landing point.
-    let site = req.site.filter(|site| {
-        crate::native::directory::transfer_destination(
-            ctx,
-            target_guid,
-            site.map_id,
-            site.instance_id,
-        )
-        .is_none()
-    });
-    let (near, far) = match site {
-        Some(site) if site.map_id == target.map_id => {
-            let pose = [site.x, site.y, site.z, site.orientation];
-            let moved =
-                crate::world::teleport(ctx, target_guid, target.map_id, target.instance_id, pose)
-                    .is_ok();
-            target = ctx
-                .db
-                .game_world_entity()
-                .guid()
-                .find(target_guid)
-                .ok_or_else(|| "resurrection target left the world".to_string())?;
-            (moved, None)
-        }
-        site => (false, site),
-    };
     let (health, mana) = if req.health == 0 {
         resurrection_percent(&target, req.points)
     } else {
         (req.health, req.mana)
     };
-    target.health = health.min(target.max_health).max(1);
-    target.set_each_pool(|pool| request_resurrected_power(pool, mana));
-    target.update(ctx);
-    crate::ghost::finish_resurrection(ctx, target_guid);
-    if let Some(site) = far {
-        return_to_resurrector(ctx, target_guid, site);
-    } else if near {
-        // The teleport skipped Honorless Target while the recipient was dead.
+    // Set the delayed operation before TeleportTo can trigger corpse-map revival.
+    let mut row = crate::ghost::death(ctx, target_guid)
+        .unwrap_or_else(|| crate::ghost::CharacterDeath::body(target_guid, false));
+    row.accepted = Some(crate::ghost::OfferedVitals {
+        health,
+        mana,
+        offered_run: req.site.map_or(0, |site| site.instance_id),
+    });
+    crate::ghost::save_death(ctx, row);
+    let moved = req
+        .site
+        .is_some_and(|site| return_to_resurrector(ctx, &target, site));
+    if awaiting_ack(
+        moved,
+        crate::native::is_teleporting(ctx, target_guid),
+        crate::native::instance_shard::resurrection_pending(ctx, target_guid),
+    ) {
+        return Ok(());
+    }
+    if finish_delayed_resurrection(ctx, target_guid) && moved {
         crate::pvp::landed(ctx, target_guid);
     }
     Ok(())
+}
+
+fn awaiting_ack(moved: bool, teleporting: bool, admitting: bool) -> bool {
+    moved && (teleporting || admitting)
+}
+
+pub(crate) fn finish_delayed_resurrection(ctx: &ReducerContext, guid: u64) -> bool {
+    let Some(vitals) = crate::ghost::death(ctx, guid).and_then(|row| row.accepted) else {
+        return false;
+    };
+    let Some(mut target) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .filter(|t| t.dead)
+    else {
+        return false;
+    };
+    target.health = vitals.health.min(target.max_health).max(1);
+    target.set_each_pool(|pool| request_resurrected_power(pool, vitals.mana));
+    target.update(ctx);
+    crate::ghost::finish_resurrection(ctx, guid);
+    true
 }
 
 pub(crate) fn cancel_repeat(ctx: &ReducerContext, guid: u64, spell_id: u32) {
@@ -441,7 +462,7 @@ fn broken_earlier_in_pass(
 
 // Aura::PeriodicTick uses four ticks per phase for Curse of Agony and two for Starshards.
 // Keep a countdown on the aura because a late map update can discard whole periods.
-pub(super) fn progressive_ticks(spell: &crate::Spell) -> i32 {
+pub(crate) fn progressive_ticks(spell: &crate::Spell) -> i32 {
     match spell.family_name {
         5 if spell.family_flags & 0x400 != 0 => 12,
         6 if spell.family_flags & 0x20_0000 != 0 => 6,
@@ -1951,5 +1972,16 @@ mod expiry_tests {
         assert!(mortal_strike_in_range(35., 5, 1.));
         assert!(!mortal_strike_in_range(36., 5, 1.));
         assert!(!mortal_strike_in_range(35., 5, 0.));
+    }
+}
+
+#[cfg(test)]
+mod resurrection_tests {
+    #[test]
+    fn resurrection_waits_for_admission_and_teleport_acknowledgement() {
+        assert!(super::awaiting_ack(true, true, false));
+        assert!(super::awaiting_ack(true, false, true));
+        assert!(!super::awaiting_ack(true, false, false));
+        assert!(!super::awaiting_ack(false, false, false));
     }
 }

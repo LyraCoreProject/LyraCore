@@ -198,6 +198,7 @@ pub mod cast_failure {
     pub const TARGETS_DEAD: u8 = 0x65;
     pub const TARGET_DUELING: u8 = 0x68;
     pub const TARGET_IN_COMBAT: u8 = 0x6C;
+    pub const TARGET_NO_WEAPONS: u8 = 0x73;
     pub const TARGET_NOT_IN_INSTANCE: u8 = 0x7F;
     pub const TOO_CLOSE: u8 = 0x76;
     pub const TOO_MANY_SKILLS: u8 = 0x89;
@@ -622,6 +623,58 @@ pub fn build_attack_stop(attacker_guid: u64, victim_guid: u64) -> SMSG_ATTACKSTO
     }
 }
 
+/// Facts from the swing roll that cannot be recovered from its final outcome.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SwingContext {
+    pub can_dodge: bool,
+    pub can_parry: bool,
+    pub pvp: bool,
+    pub player_max_health: Option<u32>,
+}
+
+impl SwingContext {
+    fn flags(self, outcome: u8, damage: u32, absorbed: u32, avoided: u32) -> u32 {
+        const HITINFO_ROLLED_DODGE: u32 = 0x100;
+        const HITINFO_ROLLED_PARRY: u32 = 0x200;
+        const HITINFO_BLOOD_SPURT: u32 = 0x2000;
+        const HITINFO_PVP: u32 = 0x40000;
+        let mut flags = if self.pvp { HITINFO_PVP } else { 0 };
+        // Miss, immunity, evade and mechanic resistance precede both avoidance checks.
+        if matches!(outcome, 2 | 8..=10) {
+            return flags;
+        }
+        if self.can_dodge {
+            flags |= HITINFO_ROLLED_DODGE;
+        }
+        if outcome != 3 && self.can_parry {
+            flags |= HITINFO_ROLLED_PARRY;
+        }
+        // Only white swings retain the damage a dodge or parry prevented.
+        let impact = if matches!(outcome, 3 | 4) {
+            avoided
+        } else {
+            damage.saturating_add(absorbed)
+        };
+        if self
+            .player_max_health
+            .is_some_and(|health| impact > health / 5)
+        {
+            flags |= HITINFO_BLOOD_SPURT;
+        }
+        flags
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct WhiteSwing {
+    pub offhand: bool,
+    pub context: SwingContext,
+    pub school: u8,
+    pub resisted: u32,
+    pub absorbed: u32,
+    pub avoided: u32,
+}
+
 pub fn build_attacker_state_update(
     attacker_guid: u64,
     target_guid: u64,
@@ -629,8 +682,7 @@ pub fn build_attacker_state_update(
     outcome: u8,
     blocked_amount: u32,
     spell_id: u32,
-    // SpellSchool index 0..=6 and the damage resisted.
-    (school, resisted): (u8, u32),
+    swing: WhiteSwing,
 ) -> crate::world::Packet {
     let mut message = attacker_state_update(
         attacker_guid,
@@ -641,11 +693,21 @@ pub fn build_attacker_state_update(
         spell_id,
     );
     for entry in &mut message.damages {
-        entry.spell_school_mask = u32::from(school);
-        entry.resist = resisted;
+        entry.spell_school_mask = u32::from(swing.school);
+        entry.resist = swing.resisted;
+        entry.absorb = swing.absorbed;
     }
-    let mut flags = message.hit_info.as_int();
-    if resisted > 0 {
+    let mut flags = message.hit_info.as_int()
+        | swing
+            .context
+            .flags(outcome, damage, swing.absorbed, swing.avoided);
+    if swing.offhand {
+        flags |= 0x4; // HITINFO_LEFTSWING
+    }
+    if swing.absorbed > 0 {
+        flags |= 0x20;
+    }
+    if swing.resisted > 0 {
         flags |= 0x40;
     }
     if outcome == 7 || blocked_amount > 0 {
@@ -716,6 +778,7 @@ fn attacker_state_update(
 /// A queued strike's swing, reported after its SMSG_SPELL_GO and before its damage log.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct QueuedStrikeSwing {
+    pub context: SwingContext,
     pub attacker_guid: u64,
     pub target_guid: u64,
     pub spell_id: u32,
@@ -731,7 +794,7 @@ pub struct QueuedStrikeSwing {
     pub reports_damage: bool,
 }
 
-// vmangos SendMeleeAttackingStateUpdate, without ROLLED_DODGE/ROLLED_PARRY, PvP and blood spurt.
+// vmangos SendMeleeAttackingStateUpdate.
 pub fn build_queued_strike_swing(strike: QueuedStrikeSwing) -> crate::world::Packet {
     const HITINFO_AFFECTS_VICTIM: u32 = 0x2;
     const HITINFO_MISS: u32 = 0x10;
@@ -758,7 +821,11 @@ pub fn build_queued_strike_swing(strike: QueuedStrikeSwing) -> crate::world::Pac
         _ => (0, VICTIMSTATE_NORMAL),
     };
     let landed = victim_state == VICTIMSTATE_NORMAL;
-    let mut flags = HITINFO_NOACTION | table_flags;
+    let mut flags = HITINFO_NOACTION
+        | table_flags
+        | strike
+            .context
+            .flags(strike.outcome, strike.damage, strike.absorbed, 0);
     if landed {
         if strike.blocked > 0 {
             flags |= HITINFO_ROLLED_BLOCK | HITINFO_BLOCK;
@@ -1079,6 +1146,29 @@ mod tests {
     }
 
     #[test]
+    fn offhand_swings_identify_the_hand_even_when_avoided() {
+        for (outcome, damage) in [(0, 20), (1, 0), (3, 0), (4, 0)] {
+            let flags = |offhand| {
+                melee_packet(build_attacker_state_update(
+                    1,
+                    2,
+                    damage,
+                    outcome,
+                    0,
+                    0,
+                    WhiteSwing {
+                        offhand,
+                        ..Default::default()
+                    },
+                ))
+                .hit_info
+            };
+            assert_eq!(flags(false) & 4, 0);
+            assert_eq!(flags(true), flags(false) | 4);
+        }
+    }
+
+    #[test]
     fn attacker_state_update_is_one_physical_normal_swing() {
         let character = 1u64;
         let chicken = lyracore_shared::guid::creature(620, 1);
@@ -1089,7 +1179,7 @@ mod tests {
             0,
             0,
             0,
-            (0, 0),
+            WhiteSwing::default(),
         ));
         assert_eq!(swing.attacker, character);
         assert_eq!(swing.victim, chicken);
@@ -1104,7 +1194,19 @@ mod tests {
 
     #[test]
     fn a_magic_swing_names_its_school_and_the_resisted_part() {
-        let swing = melee_packet(build_attacker_state_update(1, 2, 9, 0, 0, 0, (2, 3)));
+        let swing = melee_packet(build_attacker_state_update(
+            1,
+            2,
+            9,
+            0,
+            0,
+            0,
+            WhiteSwing {
+                school: 2,
+                resisted: 3,
+                ..Default::default()
+            },
+        ));
         assert_eq!((swing.school, swing.damage, swing.resist), (2, 9, 3));
         assert_eq!(swing.hit_info & 0x40, 0x40);
     }
@@ -1125,7 +1227,15 @@ mod tests {
             (8, 0, 0, 0, 7),
             (9, 0, 0, 0x8_0010, 6),
         ] {
-            let packet = build_attacker_state_update(1, 2, damage, outcome, blocked, 0, (0, 0));
+            let packet = build_attacker_state_update(
+                1,
+                2,
+                damage,
+                outcome,
+                blocked,
+                0,
+                WhiteSwing::default(),
+            );
             assert_eq!(packet.opcode, 0x14a);
             assert_eq!(
                 u32::from_le_bytes(packet.body[..4].try_into().unwrap()),
@@ -1146,7 +1256,15 @@ mod tests {
             assert_eq!(swing.victim_state, state);
             assert_eq!(swing.blocked, blocked);
         }
-        let ranged = melee_packet(build_attacker_state_update(1, 2, 9, 0, 0, 75, (0, 0)));
+        let ranged = melee_packet(build_attacker_state_update(
+            1,
+            2,
+            9,
+            0,
+            0,
+            75,
+            WhiteSwing::default(),
+        ));
         assert_eq!(ranged.melee_spell_id, 75);
         assert_eq!(ranged.damage, 9);
     }
@@ -1187,6 +1305,40 @@ mod tests {
             assert_eq!(swing.melee_spell_id, 78);
             assert_eq!((swing.damage, swing.blocked, swing.absorb), (0, 0, 0));
         }
+    }
+
+    #[test]
+    fn swing_flags_follow_reached_defenses_and_player_damage_above_one_fifth() {
+        let context = SwingContext {
+            can_dodge: true,
+            can_parry: true,
+            pvp: true,
+            player_max_health: Some(100),
+        };
+        for (outcome, expected) in [(2, 0x40000), (3, 0x40100), (4, 0x40300), (0, 0x42300)] {
+            let packet = build_queued_strike_swing(QueuedStrikeSwing {
+                context,
+                absorbed: 1,
+                ..heroic_strike(outcome, 20, 0)
+            });
+            assert_eq!(melee_packet(packet).hit_info & 0x42300, expected);
+        }
+        let white = WhiteSwing {
+            context,
+            avoided: 21,
+            ..Default::default()
+        };
+        let packet = build_attacker_state_update(1, 2, 0, 3, 0, 0, white);
+        assert_eq!(melee_packet(packet).hit_info & 0x42300, 0x42100);
+        assert_eq!(context.flags(0, 19, 1, 0), 0x40300);
+        assert_eq!(
+            SwingContext {
+                can_parry: true,
+                ..Default::default()
+            }
+            .flags(0, 50, 0, 0),
+            0x200
+        );
     }
 
     #[test]

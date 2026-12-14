@@ -99,8 +99,7 @@ impl WorldEntity {
         if let Some(previous) = old.as_ref().filter(|_| self.is_player()) {
             crate::pvp::update_contested(ctx, previous, &mut self);
         }
-        if !self.is_player()
-            && self.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
+        if self.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
             && old.as_ref().is_some_and(|before| {
                 before.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
             })

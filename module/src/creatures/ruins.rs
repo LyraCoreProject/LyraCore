@@ -264,6 +264,7 @@ pub(super) fn aggro(ctx: &ReducerContext, unit: &WorldEntity) {
         return;
     }
     if in_ruins(unit) && wave(unit.entry) {
+        super::cycle::shield_member(ctx, unit);
         wave_pull(ctx, unit.instance_id);
     }
     if unit.entry == AYAMISS

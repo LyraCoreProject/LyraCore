@@ -76,6 +76,9 @@ pub struct CreatureSpline {
     /// Authored splines and forced destinations may cross unwalkable terrain.
     #[default(false)]
     pub ignore_ground: bool,
+    /// A scripted point may have neither a route nor a movement inform ID.
+    #[default(false)]
+    pub scripted_point: bool,
 }
 
 impl CreatureSpline {
@@ -203,6 +206,7 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
             .map(|r| r.instance_id),
         slice,
     );
+    crate::spell::charm::update_characters(ctx, |instance| scope.covers(instance));
     let period_micros = interval_micros * i64::from(slice.count);
     let now_micros = crate::time::now(ctx).to_micros_since_unix_epoch();
     let cadence = match tick_number {
@@ -569,7 +573,7 @@ pub(crate) fn control_mover(
     let c = living_mover(ctx, guid, scope)?;
     if c.is_player()
         && ((!confused && c.unit_flags & lyracore_shared::constants::unit_flags::POSSESSED == 0)
-            || c.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
+            || (!confused && c.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0)
             || crate::native::is_teleporting(ctx, guid)
             || crate::taxi::is_in_flight(ctx, guid))
     {

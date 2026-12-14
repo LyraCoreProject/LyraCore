@@ -1,7 +1,8 @@
 //! Creature keys from each vmangos instance script's GetData64 and OnCreatureCreate.
 //! A key is local to its map. Only the scripts that use NPC entries as keys accept them.
 
-use crate::WorldEntity;
+use crate::{encounter::script, game_world_entity, WorldEntity};
+use spacetimedb::ReducerContext;
 
 fn creature_entry(map: u32, key: u32) -> Option<u32> {
     Some(match (map, key) {
@@ -77,6 +78,98 @@ fn creature_entry(map: u32, key: u32) -> Option<u32> {
     })
 }
 
+// Fixed keys are either small instance enum values or the entry itself.
+fn fixed_key(map: u32, entry: u32) -> Option<u32> {
+    if creature_entry(map, entry) == Some(entry) {
+        return Some(entry);
+    }
+    (0..=37).find(|&key| creature_entry(map, key) == Some(entry))
+}
+
+fn creation_key(unit: &WorldEntity, mut stored: impl FnMut(u32) -> Option<u64>) -> Option<u32> {
+    let slots = match (unit.map_id, unit.entry) {
+        (70, 7076) => 5..=10,
+        (70, 10120) if crate::encounter::dungeons::uldaman::in_room(unit.x, unit.y) => 1..=2,
+        (70, 10120) => 12..=13,
+        _ => return fixed_key(unit.map_id, unit.entry),
+    };
+    for slot in slots {
+        match stored(slot) {
+            None => return Some(slot),
+            Some(guid) if guid == unit.guid => return None, // Respawn.
+            _ => {}
+        }
+    }
+    None
+}
+
+pub(crate) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
+    if let Some(key) = creation_key(unit, |k| script::guid(ctx, unit.instance_id, k)) {
+        script::remember(ctx, unit.instance_id, key, unit.guid);
+    }
+}
+
+// Private instance fields above the script's key range hold Yeggeth's combat list.
+const SHIELD_COUNT: u32 = 0x8000_0000;
+
+pub(in crate::creatures) fn shield_member(ctx: &ReducerContext, unit: &WorldEntity) {
+    let Some(slot) = crate::creatures::patrol::slot(ctx, unit.guid) else {
+        return;
+    };
+    if lyracore_shared::guid::low(slot.leader_guid) >> 24 != 15386 {
+        return;
+    }
+    let i = unit.instance_id;
+    let count = script::guid(ctx, i, SHIELD_COUNT).unwrap_or(0) as u32;
+    if let Some(key) = SHIELD_COUNT
+        .checked_add(count)
+        .and_then(|k| k.checked_add(1))
+    {
+        script::remember(ctx, i, key, unit.guid);
+        script::remember(ctx, i, SHIELD_COUNT, u64::from(count + 1));
+    }
+}
+
+pub(in crate::creatures) fn lookup(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    key: u32,
+) -> Option<u64> {
+    let instance = caster.instance_id;
+    if instance == 0 {
+        return None;
+    }
+    let entities = ctx.db.game_world_entity();
+    let target = |field| {
+        let guid = match script::guid(ctx, instance, field) {
+            Some(guid) => guid,
+            None => resolve(caster, field, |entry| entities.by_entry().filter(entry))?,
+        };
+        entities.guid().find(guid).filter(|u| {
+            !u.is_player() && crate::helpers::in_same_partition(u, caster.map_id, instance)
+        })
+    };
+    match (caster.map_id, key) {
+        // Thekal_GetUnitThatNeedsRez checks Lor'Khan, Zath, then Thekal.
+        (309, 19) => [14, 16, 15]
+            .into_iter()
+            .filter_map(target)
+            .find(|u| !u.dead && u.health > 0 && u.unit_bytes_1 & 0xff == 7)
+            .map(|u| u.guid),
+        (509, 16) => {
+            let count = script::guid(ctx, instance, SHIELD_COUNT)? as u32;
+            // The reference iterator can overrun its list. Draw a valid member.
+            if count == 0 {
+                return None;
+            }
+            let index = ctx.random::<u32>() % count;
+            target((SHIELD_COUNT + 1).checked_add(index)?).map(|u| u.guid)
+        }
+        _ if key >= SHIELD_COUNT => None,
+        _ => target(key).map(|u| u.guid),
+    }
+}
+
 pub(in crate::creatures) fn resolve<I: Iterator<Item = WorldEntity>>(
     caster: &WorldEntity,
     key: u32,
@@ -99,6 +192,22 @@ pub(in crate::creatures) fn resolve<I: Iterator<Item = WorldEntity>>(
 mod tests {
     use super::*;
     use lyracore_shared::guid::creature;
+
+    #[test]
+    fn instance_creation_preserves_warder_groups_and_guardian_order_across_respawns() {
+        let mut unit = WorldEntity::blank(creature(10120, 1), 70, 2, [104., 272., 0., 0.]);
+        unit.entry = 10120;
+        assert_eq!(creation_key(&unit, |_| None), Some(1));
+        assert_eq!(creation_key(&unit, |_| Some(unit.guid)), None);
+        unit.x = 150.;
+        assert_eq!(creation_key(&unit, |_| None), Some(12));
+        unit.entry = 7076;
+        assert_eq!(creation_key(&unit, |k| (k < 8).then_some(42)), Some(8));
+        assert_eq!(creation_key(&unit, |_| Some(42)), None);
+        assert_eq!(fixed_key(309, 11347), Some(14));
+        assert_eq!(fixed_key(509, 15386), Some(11));
+        assert_eq!(fixed_key(229, 10339), Some(10339));
+    }
 
     #[test]
     fn instance_keys_are_local_to_the_map_and_can_be_zero() {

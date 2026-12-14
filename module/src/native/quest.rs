@@ -307,6 +307,14 @@ pub(super) fn evaluations(
     evaluate_relations(ctx, &actor, relations)
 }
 
+pub(super) fn hides_flight_master(ctx: &ReducerContext, giver: u64, viewer: u64) -> bool {
+    evaluations(ctx, giver, viewer).iter().any(|q| {
+        (q.role == quest_role::START && q.sighting != StartSighting::Hidden)
+            || (q.role == quest_role::END
+                && matches!(reward_check(ctx, viewer, q.quest_id), Some(Ok(_))))
+    })
+}
+
 fn evaluate_relations(
     ctx: &ReducerContext,
     actor: &crate::WorldEntity,

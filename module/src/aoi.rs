@@ -121,7 +121,9 @@ impl AoiViewer {
             guid: entity.guid,
             map_id: entity.map_id,
             instance_id: entity.instance_id,
-            cell: crate::spell::ground_area::focus_cell(ctx, entity).unwrap_or(entity.cell),
+            cell: crate::native::charm::possession_cell(ctx, entity)
+                .or_else(|| crate::spell::ground_area::focus_cell(ctx, entity))
+                .unwrap_or(entity.cell),
             focus: 0,
             remote: false,
             is_ghost: entity.player_flags & GHOST != 0,
@@ -615,6 +617,18 @@ pub(crate) fn entity_changed(
     old: Option<&WorldEntity>,
     entity: &WorldEntity,
 ) {
+    if entity.unit_flags & lyracore_shared::constants::unit_flags::POSSESSED != 0
+        && old.is_none_or(|before| {
+            (before.map_id, before.instance_id, before.cell)
+                != (entity.map_id, entity.instance_id, entity.cell)
+        })
+    {
+        if let Some(charm) =
+            crate::spell::charm::held(ctx, entity.guid).filter(|charm| !charm.camera_reset)
+        {
+            refresh_camera(ctx, charm.charmer_guid);
+        }
+    }
     let viewers = ctx.db.game_aoi_viewer();
     if let Some(previous) = viewers.guid().find(entity.guid) {
         if entity.is_player() {

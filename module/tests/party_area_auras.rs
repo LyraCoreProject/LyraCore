@@ -463,12 +463,13 @@ fn a_character_transfer_moves_own_auras_and_leaves_copies_behind() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_resummoned_pet_starts_without_its_aura_and_a_new_cast_reaches_its_owner() {
     let shard = stage("party-aura-resummon");
-    let pet = pet_guid(CHARACTER);
     let summon = || {
         cast(&shard, CHARACTER, SUMMON_PET);
+        let pet = support::live_pet_guid(&shard, CHARACTER).unwrap();
         set_faction(&shard, pet, CHARACTER_FACTION);
+        pet
     };
-    summon();
+    let pet = summon();
     cast(&shard, pet, PARTY_AURA);
     pass(&shard);
     assert_eq!(
@@ -483,7 +484,7 @@ fn a_resummoned_pet_starts_without_its_aura_and_a_new_cast_reaches_its_owner() {
         "a dismissed pet's copy goes"
     );
 
-    summon();
+    let pet = summon();
     pass(&shard);
     assert!(
         auras(&shard, CHARACTER).is_empty(),

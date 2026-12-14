@@ -13,7 +13,9 @@ def check_operator_creatures(host):
     for kept in ('entry', 'mechanic_immune_mask', 'call_for_help_range', 'school_immune_mask', 'mana', 'max_level_mana', 'unit_class', 'civilian', 'racial_leader',
                  'mount_display_id', 'aura_1', 'aura_2', 'aura_3', 'aura_4',
                  'damage_school', 'immunity_flags', 'spawn_spell_id', 'traits',
-                 'run_speed_rate', 'totem_spell_id', 'xp_multiplier'):
+                 'run_speed_rate', 'totem_spell_id', 'xp_multiplier', 'aggro_shortfall', 'visibility_mod',
+                 'combat_ping', 'force_raid_combat', 'calls_guards', 'training_dummy',
+                 'creator_loot', 'no_owner_threat', 'inhabit_type', 'extra_flags'):
         del fields[kept]
     host.restore('game_faction_template', 'id = 50909')
     if not host.rows('SELECT id FROM game_faction_template WHERE id = 50909'):
@@ -35,7 +37,7 @@ def check_operator_creatures(host):
     response(selection.collect(), 'Operator creature')
     host.call('operator_create_creature_spawn', [entry, {
         'map_id': 0, 'x': 24.0, 'y': 0.0, 'z': 0.0, 'orientation': 0.0,
-        'movement_type': 0, 'respawn_secs': 120,
+        'movement_type': 0, 'respawn_secs': 120, 'rest': None,
     }])
     guid = host.rows(f'SELECT guid FROM game_creature_spawn WHERE entry = {entry}')[0][0]
     host.wait_until(lambda: host.rows(f'SELECT guid FROM game_world_entity WHERE guid = {guid}'), 'creature did not spawn')

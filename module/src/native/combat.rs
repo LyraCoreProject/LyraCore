@@ -87,6 +87,18 @@ fn emit(ctx: &ReducerContext, source: u64, message: ServerOpcodeMessage, source_
     }
 }
 
+fn victim_error(dead: bool) -> ServerOpcodeMessage {
+    if dead {
+        ServerOpcodeMessage::SMSG_ATTACKSWING_DEADTARGET
+    } else {
+        ServerOpcodeMessage::SMSG_ATTACKSWING_CANT_ATTACK
+    }
+}
+
+pub(crate) fn invalid_melee_victim(ctx: &ReducerContext, attacker: u64, dead: bool) {
+    emit(ctx, attacker, victim_error(dead), true);
+}
+
 fn feign_resist_replies() -> [ServerOpcodeMessage; 2] {
     [
         ServerOpcodeMessage::SMSG_FEIGN_DEATH_RESISTED,
@@ -175,7 +187,7 @@ pub(crate) fn spell_or_damage_immune(ctx: &ReducerContext, caster: u64, target: 
     );
 }
 
-pub(crate) fn combat_event(ctx: &ReducerContext, event: &CombatEvent) {
+pub(crate) fn combat_event(ctx: &ReducerContext, event: &CombatEvent, swing: codec::WhiteSwing) {
     if event.ranged_spell_id != 0 {
         let ammo = (event.ammo_display_id != 0).then_some((event.ammo_display_id, 24));
         emit(
@@ -199,7 +211,11 @@ pub(crate) fn combat_event(ctx: &ReducerContext, event: &CombatEvent) {
             event.hit_info,
             event.blocked_amount,
             0,
-            (event.school, event.resisted),
+            codec::WhiteSwing {
+                school: event.school,
+                resisted: event.resisted,
+                ..swing
+            },
         );
         super::visibility::broadcast(ctx, event.attacker_guid, packet.opcode, packet.body, false);
     }
@@ -414,6 +430,15 @@ fn send_combo_points(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_melee_victims_report_dead_or_cannot_attack() {
+        for (dead, opcode) in [(true, 0x0148), (false, 0x0149)] {
+            let packet = super::super::bounded(victim_error(dead));
+            assert_eq!(packet.opcode, opcode);
+            assert!(packet.body.is_empty());
+        }
+    }
 
     #[test]
     fn feign_resist_precedes_cancel_combat_and_both_have_empty_bodies() {

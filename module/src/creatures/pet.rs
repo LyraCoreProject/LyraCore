@@ -13,8 +13,7 @@ use super::pet_spell::{ACT_COMMAND, ACT_REACTION};
 use super::spawn::{build_creature_entity, CreatureSpawn};
 use crate::spell::{CastGateRefusal, CastRefusalReason};
 
-/// Every pet takes HIGHGUID_PET, as in vmangos. A creature's guardian keeps its owner's low part,
-/// and a Character's pet its owner's guid under `guid::CHARACTER_PET_TAG`.
+/// The initial world key for a Character pet and the permanent key for a creature guardian.
 pub(crate) fn pet_guid_for(owner_guid: u64) -> u64 {
     if guid::is_creature(owner_guid) {
         guid::compose(guid::PET, guid::low(owner_guid))
@@ -23,11 +22,79 @@ pub(crate) fn pet_guid_for(owner_guid: u64) -> u64 {
     }
 }
 
+// The initial key remains compatible with live pets from before world GUIDs rotated.
+// Bit 46 belongs to mini-pets. Bit 45 separates subsequent entries from initial keys.
+const REBUILT: u64 = 1 << 45;
+
+#[table(accessor = game_pet_world_guid)]
+struct PetWorldGuid {
+    #[primary_key]
+    #[auto_inc]
+    serial: u64,
+    #[unique]
+    owner_guid: u64,
+    initial: bool,
+}
+
+crate::outside_table_catalog!(game_pet_world_guid);
+crate::character_owned!(delete, fn sweep_delete_game_pet_world_guid(ctx, character_guid) {
+    ctx.db.game_pet_world_guid().owner_guid().delete(character_guid);
+});
+crate::character_owned!(not_transported, fn sweep_transfer_game_pet_world_guid());
+
+impl PetWorldGuid {
+    fn guid(&self) -> u64 {
+        if self.initial {
+            return pet_guid_for(self.owner_guid);
+        }
+        assert!(self.serial < REBUILT, "pet world GUID space exhausted");
+        guid::compose(guid::PET, guid::CHARACTER_PET_TAG | REBUILT | self.serial)
+    }
+}
+
+pub(crate) fn last_pet_guid(ctx: &ReducerContext, owner: u64) -> u64 {
+    ctx.db
+        .game_pet_world_guid()
+        .owner_guid()
+        .find(owner)
+        .map_or_else(|| pet_guid_for(owner), |row| row.guid())
+}
+
+fn enter_world(ctx: &ReducerContext, owner: &WorldEntity) -> u64 {
+    if !owner.is_player() {
+        return pet_guid_for(owner.guid);
+    }
+    let keys = ctx.db.game_pet_world_guid();
+    let previous = keys.owner_guid().find(owner.guid);
+    let old = previous
+        .as_ref()
+        .map_or_else(|| pet_guid_for(owner.guid), PetWorldGuid::guid);
+    let had_bar = super::pet_spell::retire_cooldowns(ctx, owner.guid, old);
+    let initial = previous.is_none() && !had_bar && owner.guid < REBUILT;
+    keys.owner_guid().delete(owner.guid);
+    keys.insert(PetWorldGuid {
+        serial: 0,
+        owner_guid: owner.guid,
+        initial,
+    })
+    .guid()
+}
+
+/// For an entity whose owner link is already known. Incoming commands must match
+/// the current world GUID exactly, even if an older GUID is in the same namespace.
+pub(crate) fn is_pet_guid(unit: u64, owner: u64) -> bool {
+    unit == pet_guid_for(owner)
+        || (owner != 0
+            && guid::high(owner) == 0
+            && guid::high(unit) == guid::PET
+            && guid::low(unit) >> 45 == 0b101)
+}
+
 // DoSummonGuardian creates a Pet(GUARDIAN_PET). A totem or a charmed creature
 // also has an owner but lacks both the owner's pet guid and a guardian record.
 pub(crate) fn is_pet(guid: u64, owner: u64, guardian: impl FnOnce() -> bool) -> bool {
     owner != 0
-        && (guid == pet_guid_for(owner) || super::mini_pet::is_mini_pet(guid, owner) || guardian())
+        && (is_pet_guid(guid, owner) || super::mini_pet::is_mini_pet(guid, owner) || guardian())
 }
 
 #[table(accessor = game_pet_command)]
@@ -739,15 +806,24 @@ pub fn debug_dismiss_pet(ctx: &ReducerContext, owner_guid: u64) {
     dismiss_live_pet(ctx, owner_guid);
 }
 
-pub(crate) fn pet_of(ctx: &ReducerContext, owner_guid: u64) -> Option<WorldEntity> {
+/// The summoner retains the pet slot even while another unit commands it.
+pub(crate) fn summoned_pet(ctx: &ReducerContext, owner_guid: u64) -> Option<WorldEntity> {
     if owner_guid == 0 {
         return None;
     }
     ctx.db
         .game_world_entity()
         .guid()
-        .find(pet_guid_for(owner_guid))
-        .filter(|pet| pet.owner_guid == owner_guid)
+        .find(last_pet_guid(ctx, owner_guid))
+        .filter(|pet| {
+            pet.owner_guid == owner_guid
+                || crate::spell::charm::held(ctx, pet.guid)
+                    .is_some_and(|charm| charm.summoner_guid == owner_guid)
+        })
+}
+
+pub(crate) fn pet_of(ctx: &ReducerContext, owner_guid: u64) -> Option<WorldEntity> {
+    summoned_pet(ctx, owner_guid).filter(|pet| pet.owner_guid == owner_guid)
 }
 
 /// The unit a Character commands: its pet, else the creature it charmed or possessed.
@@ -772,7 +848,7 @@ pub(crate) fn commanded(
 
 /// The pet a spell aimed at the caster's pet reaches; vmangos `Unit::GetPet` looks on its map.
 pub(crate) fn caster_pet(ctx: &ReducerContext, caster: &WorldEntity) -> Option<WorldEntity> {
-    pet_of(ctx, caster.guid)
+    summoned_pet(ctx, caster.guid)
         .filter(|pet| (pet.map_id, pet.instance_id) == (caster.map_id, caster.instance_id))
 }
 
@@ -819,7 +895,7 @@ pub(crate) fn despawn_pets(ctx: &ReducerContext, owner_guid: u64) {
 
 /// Dismiss Pet (SPELL_EFFECT_DISMISS_PET): removes the caster's live pet, Hunter or summoned.
 pub(crate) fn dismiss_live_pet(ctx: &ReducerContext, owner_guid: u64) {
-    if pet_of(ctx, owner_guid).is_some() {
+    if summoned_pet(ctx, owner_guid).is_some() {
         despawn_pets(ctx, owner_guid);
     }
 }
@@ -873,6 +949,9 @@ pub(crate) fn dismiss_for_flight(ctx: &ReducerContext, owner_guid: u64) {
 
 /// Removes the live pet without dismissing it: a Hunter pet left marked out returns at world entry.
 pub(crate) fn despawn_pets_on_departure(ctx: &ReducerContext, owner_guid: u64) {
+    if let Some(pet) = summoned_pet(ctx, owner_guid).filter(|p| p.owner_guid != owner_guid) {
+        crate::spell::charm::release(ctx, pet.guid);
+    }
     if let Some(pet) = pet_of(ctx, owner_guid) {
         super::hunter_pet::save_hunter_pet(ctx, &pet);
         super::despawn_creature_entity(ctx, pet.guid);
@@ -917,7 +996,7 @@ pub(super) fn build_pet_entity(
     tmpl: &CreatureTemplate,
     pose: [f32; 4],
 ) -> WorldEntity {
-    let mut pet = build_owned_pet(ctx, owner, tmpl, pet_guid_for(owner.guid), pose);
+    let mut pet = build_owned_pet(ctx, owner, tmpl, enter_world(ctx, owner), pose);
     // vmangos `Pet::InitStatsForLevel`: a Character's pet is player-controlled, as its owner is.
     pet.unit_flags = super::hunter_pet::inherit_control(pet.unit_flags, owner.unit_flags);
     crate::pvp::inherit_flag(owner, &mut pet);
@@ -1220,7 +1299,7 @@ pub(crate) fn despawn_pet(ctx: &ReducerContext, pet_guid: u64) {
         super::despawn_creature_entity(ctx, pet_guid);
         return;
     }
-    if pet.owner_guid == 0 || pet.guid != pet_guid_for(pet.owner_guid) {
+    if pet.owner_guid == 0 || pet.guid != last_pet_guid(ctx, pet.owner_guid) {
         // A charmed creature whose charmer died or left is freed, not removed.
         if !crate::spell::charm::release(ctx, pet_guid) {
             spacetimedb::log::info!("despawn_pet: refusing malformed pet row guid={pet_guid}");
@@ -1306,6 +1385,26 @@ mod tests {
         assert!(!pacifies_owner(A_CONTROL, 5)); // Confuse
         assert!(!pacifies_owner(A_CONTROL, 60)); // Pacify and Silence
         assert!(!pacifies_owner(0, 25));
+    }
+
+    #[test]
+    fn a_retrieved_pet_has_a_new_world_guid_separate_from_the_mini_pet() {
+        let key = |serial, initial| {
+            PetWorldGuid {
+                serial,
+                owner_guid: 7,
+                initial,
+            }
+            .guid()
+        };
+        let original = key(1, true);
+        let retrieved = key(2, false);
+        assert_ne!(original, retrieved);
+        assert_ne!(retrieved, key(3, false));
+        assert_eq!(guid::high(retrieved), guid::PET);
+        assert!(is_pet_guid(retrieved, 7));
+        assert!(!is_pet_guid(original | (1 << 46), 7));
+        assert!(!is_pet_guid(guid::creature(1, 2), 7));
     }
 
     #[test]

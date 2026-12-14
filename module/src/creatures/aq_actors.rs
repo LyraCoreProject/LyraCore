@@ -636,6 +636,8 @@ fn begin_claw(ctx: &ReducerContext, unit: &WorldEntity, now: u64) {
         next_pass_ms: now,
         slot_ready_ms: claw_timers(unit.entry, now, || ctx.random()),
         holds_position: false,
+        holds_melee: false,
+        movement_released: false,
         victim_unreachable_ms: 0,
         cast_spell_id: 0,
         cast_ends_ms: 0,

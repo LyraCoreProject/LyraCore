@@ -33,3 +33,8 @@ rung = "durable_module"
 path = "module/tests/hunter_pet.rs"
 function = "existing_live_pet_recovers_rename_eligibility_without_losing_other_flags"
 rung = "durable_module"
+
+[[tests]]
+path = "module/src/creatures/hunter_pet.rs"
+function = "rename_clears_only_the_rename_bit_and_the_query_uses_the_published_second"
+rung = "unit"

@@ -667,6 +667,16 @@ pub(crate) fn validate_trainer_interaction(
         crate::npc_interaction::NpcService::Trainer,
     )
     .map_err(TrainerDenial::Interaction)?;
+    serves_pupil(ctx, caster, &trainer)?;
+    Ok(trainer)
+}
+
+// Presentation checks eligibility without imposing the interaction distance.
+pub(crate) fn serves_pupil(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    trainer: &WorldEntity,
+) -> Result<(), TrainerDenial> {
     if ctx
         .db
         .game_trainer_spell()
@@ -678,7 +688,7 @@ pub(crate) fn validate_trainer_interaction(
         return Err(TrainerDenial::Silent);
     }
     let Some(template) = ctx.db.game_creature_template().entry().find(trainer.entry) else {
-        return Ok(trainer);
+        return Ok(());
     };
     let kind = template.trainer_type;
     if !lyracore_shared::trainer::serves(caster.class(), kind, template.trainer_class) {
@@ -689,7 +699,7 @@ pub(crate) fn validate_trainer_interaction(
         )
         .map_or(TrainerDenial::Silent, TrainerDenial::Menu));
     }
-    if !serves_race_of(ctx, caster, &trainer, &template) {
+    if !serves_race_of(ctx, caster, trainer, &template) {
         return Err(TrainerDenial::Silent);
     }
     if kind == lyracore_shared::trainer::trainer_type::TRADESKILLS {
@@ -706,7 +716,7 @@ pub(crate) fn validate_trainer_interaction(
             return Err(TrainerDenial::Menu(11031));
         }
     }
-    Ok(trainer)
+    Ok(())
 }
 
 pub(crate) fn trainer_price_modifier(
