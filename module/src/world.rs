@@ -1073,11 +1073,14 @@ fn apply_movement(
         mover.emote_state = 0;
     }
 
+    let in_void = mover.is_player() && z < -500.0 && !crate::auth::is_game_master(ctx, mover_guid);
     let mover = if snapshot_needs_persist(
         opcode,
         grid_x != old_gx || grid_y != old_gy,
         mover.movement_flags != old_flags,
-        rose || ends_emote
+        in_void
+            || rose
+            || ends_emote
             || mover.resting != old_resting
             || mover.health != old_health
             || (mover.unit_flags, mover.player_flags) != old_pvp_state,
@@ -1127,11 +1130,39 @@ fn apply_movement(
         crate::battleground::moved(ctx, &mover);
     }
 
+    if in_void {
+        return fall_to_void(ctx, mover_guid);
+    }
+
     if let Some(relay_body) = relay_body {
         crate::native::visibility::motion(ctx, mover_guid, opcode, &relay_body);
     }
 
     Ok(())
+}
+
+// HandleMoverRelocation checks the void independently of landing. DAMAGE_FALL_TO_VOID
+// uses the fall damage log but incurs no durability loss.
+fn fall_to_void(ctx: &ReducerContext, guid: u64) -> Result<(), String> {
+    let player = crate::helpers::live_entity(ctx, guid)?;
+    if !player.dead {
+        let damage = if crate::battleground::participates(ctx, guid) {
+            player.health
+        } else {
+            player.health / 2
+        };
+        if crate::combat::deal_environmental_damage(
+            ctx,
+            guid,
+            damage,
+            crate::native::environment::fall_damage,
+        ) == crate::combat::EnvironmentalHit::Killed
+        {
+            return crate::ghost::do_repop(ctx, guid).map_err(String::from);
+        }
+    }
+    crate::ghost::return_to_graveyard(ctx, &crate::helpers::live_entity(ctx, guid)?)
+        .map_err(String::from)
 }
 
 /// A Character's CMSG_SETSHEATHED. vmangos `HandleSetSheathedOpcode` ends the channels and Auras

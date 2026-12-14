@@ -108,6 +108,16 @@ path = "module/tests/movement_interrupts.rs"
 function = "a_fall_between_decks_uses_relative_height_only_on_the_same_ship"
 rung = "durable_module"
 
+[[tests]]
+path = "module/tests/ghost.rs"
+function = "falling_below_the_void_threshold_halves_current_health_and_returns_to_the_graveyard"
+rung = "durable_module"
+
+[[tests]]
+path = "native-host/src/motion.rs"
+function = "a_void_crossing_always_reaches_the_module"
+rung = "unit"
+
 [[known_gaps]]
 description = "Stock-client use of MSG_MOVE_TELEPORT, CMSG_MOVE_START_SWIM_CHEAT, CMSG_MOVE_STOP_SWIM_CHEAT is unverified; vmangos marks them unhandled. Check whether the client sends any of them and what result to preserve."
 path = "module/src/native/mod.rs"
@@ -126,9 +136,3 @@ description = "A Character falling through terrain has no recall to its last saf
 path = "module/src/world.rs"
 symbol = "apply_movement"
 evidence = "Source reading at d9173eca. MovementHandler.cpp WorldSession::HandleMoverRelocation saves a position while free to move. Player.h Player::UndermapRecall requires a valid position within 100 horizontal yards and no pending teleport."
-
-[[known_gaps]]
-description = "Below Z -500 LyraCore has no automatic graveyard return or void damage. vmangos sends a non-GM to the graveyard and first hits a living Character for half its current health, or all of it in a battleground."
-path = "module/src/world.rs"
-symbol = "apply_movement"
-evidence = "Source reading at d9173eca. MovementHandler.cpp WorldSession::HandleMoverRelocation calls EnvironmentalDamage(DAMAGE_FALL_TO_VOID) and RepopAtGraveyard. apply_movement delegates fall damage to update_fall, which requires MSG_MOVE_FALL_LAND."
