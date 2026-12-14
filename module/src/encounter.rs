@@ -229,6 +229,9 @@ fn notify(
             dungeons::blackfathom::open_if_ready(ctx, source.instance_id);
         }
         StratholmeBaron => dungeons::stratholme::baron(ctx, source, signal),
+        RuinsOfAhnQirajAndorov | RuinsOfAhnQirajRajaxx => {
+            dungeons::ruins::notify(ctx, source, binding, signal);
+        }
         _ => {}
     }
     Ok(())
