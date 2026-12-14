@@ -575,7 +575,8 @@ pub(crate) fn teleport(
         && crate::raid_lockout::save_of(ctx, map_id, instance_id).is_some()
         && crate::native::directory::transfer_destination(ctx, player_guid, map_id, instance_id)
             .is_none();
-    leap(ctx, player_guid, map_id, instance_id, pose)?;
+    battleground_gate(ctx, player_guid, map_id, instance_id)?;
+    relocate(ctx, player_guid, map_id, instance_id, pose, None, false)?;
     crate::pvp::landed(ctx, player_guid);
     // vmangos `DungeonMap::Add` binds an arrival after `CanEnter`, so a refused entry binds nothing.
     if local_save {
@@ -593,7 +594,7 @@ pub(crate) fn leap(
     pose: [f32; 4],
 ) -> Result<(), crate::actor::ActionRefusal> {
     battleground_gate(ctx, player_guid, map_id, instance_id)?;
-    relocate(ctx, player_guid, map_id, instance_id, pose, None)
+    relocate(ctx, player_guid, map_id, instance_id, pose, None, true)
 }
 
 /// An Operator's teleport: it may stand on a battleground map without a place in a battleground.
@@ -604,7 +605,7 @@ pub(crate) fn teleport_as_operator(
     map_id: u32,
     pose: [f32; 4],
 ) -> Result<(), crate::actor::ActionRefusal> {
-    relocate(ctx, player_guid, map_id, 0, pose, None)?;
+    relocate(ctx, player_guid, map_id, 0, pose, None, false)?;
     crate::pvp::landed(ctx, player_guid);
     Ok(())
 }
@@ -617,7 +618,7 @@ pub(crate) fn teleport_aboard(
     aboard: crate::transport::Aboard,
 ) -> Result<(), crate::actor::ActionRefusal> {
     let guid = aboard.passenger.character_guid;
-    relocate(ctx, guid, map_id, 0, pose, Some(aboard))?;
+    relocate(ctx, guid, map_id, 0, pose, Some(aboard), true)?;
     crate::pvp::landed(ctx, guid);
     Ok(())
 }
@@ -777,6 +778,7 @@ fn relocate(
     instance_id: u64,
     [x, y, z, o]: [f32; 4],
     aboard: Option<crate::transport::Aboard>,
+    keep_combat: bool,
 ) -> Result<(), crate::actor::ActionRefusal> {
     let destination = travel_gate(ctx, player_guid, map_id, instance_id)?;
     crate::corpse::revive_ghost_bound_for_corpse_map(ctx, player_guid, map_id);
@@ -791,8 +793,13 @@ fn relocate(
     if cross_map || departing.instance_id != instance_id {
         end_spells_before_leaving(ctx, player_guid);
         crate::battleground::teleporting(ctx, player_guid, map_id, instance_id);
-    } else {
+    } else if keep_combat {
         crate::spell::break_channel(ctx, player_guid);
+    }
+    if !cross_map && !keep_combat {
+        // Player::TeleportTo without TELE_TO_NOT_LEAVE_COMBAT stops attacks
+        // before the near teleport packet, leaving creature threat lists intact.
+        crate::combat::engage::stop_combat(ctx, player_guid);
     }
     // Ending a cast or leaving a battleground can rewrite the entity row.
     let e = entities
