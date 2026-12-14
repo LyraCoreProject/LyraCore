@@ -470,6 +470,7 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (1449, "npc_witch_doctor_unbagwa")
             | (2530, "mob_yenniku")
             | (11460, "npc_alzzins_minion")
+            | (11492, "boss_alzzin_the_wildshaper")
             | (12296 | 12298, "npc_sickly_critter")
             | (2164, "npc_rabid_thistle_bear")
             | (11836, "npc_rabid_thistle_bear")
@@ -2849,6 +2850,7 @@ pub(crate) mod tests {
             (1449, "npc_witch_doctor_unbagwa", false),
             (2530, "mob_yenniku", false),
             (11460, "npc_alzzins_minion", false),
+            (11492, "boss_alzzin_the_wildshaper", false),
             (12296, "npc_sickly_critter", false),
             (12298, "npc_sickly_critter", false),
             (2164, "npc_rabid_thistle_bear", false),
