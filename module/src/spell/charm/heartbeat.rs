@@ -1,6 +1,6 @@
 //! vmangos `SpellAuraHolder::CalculateHeartBeat` and `SpellAuraHolder::Update` for a charm.
 
-use lyracore_shared::spell::taxonomy::SPELLMOD_OP_RESIST_MISS_CHANCE;
+use lyracore_shared::spell::taxonomy::{A_FLAG, SPELLMOD_OP_RESIST_MISS_CHANCE};
 use spacetimedb::ReducerContext;
 
 use super::{charm_auras, game_charm, Charm};

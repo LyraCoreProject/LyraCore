@@ -1209,7 +1209,8 @@ mod tests {
             StrikeSwingReport::WithoutDamage,
         ] {
             row.strike_swing_report = report as u8;
-            let packets = cast_event_messages(&row, None, Some(GoTargets::Unit));
+            let packets =
+                cast_event_messages(&row, None, Some(GoTargets::Unit), Default::default());
             let opcodes: Vec<_> = packets.iter().map(|(_, packet)| packet.opcode).collect();
             assert_eq!(opcodes, [codec::SMSG_CAST_RESULT_OPCODE, 0x0132, 0x014a]);
             // The four trailing words are victim state, attacker state, spell and block.
