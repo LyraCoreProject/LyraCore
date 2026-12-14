@@ -132,6 +132,14 @@ pub(crate) trait SpellListSink {
     fn taerar_leash(&mut self, _guid: u64) {}
     fn list_attack_start(&mut self, _caster: u64, _target: u64) {}
     fn scale_victim_threat(&mut self, _caster: &ListCaster, _percent: i32) {}
+    /// The caster's threat on its victim.
+    fn victim_threat(&self, _caster: &ListCaster) -> i64 {
+        0
+    }
+    /// vmangos `addThreatDirectly` on a player still in the caster's map.
+    fn restore_threat(&mut self, _caster: u64, _target: u64, _amount: i64) {}
+    /// Nerub'enkan's `DoSpawnCreature` scarabs, each sent after `target`.
+    fn raise_scarabs(&mut self, _caster: u64, _entry: u32, _count: u32, _target: u64) {}
     fn summon_attacker(
         &mut self,
         _caster: u64,
@@ -615,6 +623,9 @@ mod tests {
         sunder_stacks: u8,
         sunder_spell: u32,
         flees: Vec<u64>,
+        victim_threat: i64,
+        restored_threat: Vec<(u64, u64, i64)>,
+        scarabs: Vec<(u64, u32, u32, u64)>,
     }
 
     impl Fight {
@@ -772,6 +783,15 @@ mod tests {
         fn scale_victim_threat(&mut self, caster: &ListCaster, percent: i32) {
             self.threat_changes
                 .push((caster.guid, caster.victim, percent));
+        }
+        fn victim_threat(&self, _caster: &ListCaster) -> i64 {
+            self.victim_threat
+        }
+        fn restore_threat(&mut self, caster: u64, target: u64, amount: i64) {
+            self.restored_threat.push((caster, target, amount));
+        }
+        fn raise_scarabs(&mut self, caster: u64, entry: u32, count: u32, target: u64) {
+            self.scarabs.push((caster, entry, count, target));
         }
         fn jandice_split(&mut self, guid: u64, victim: u64) {
             self.splits.push((guid, victim));
