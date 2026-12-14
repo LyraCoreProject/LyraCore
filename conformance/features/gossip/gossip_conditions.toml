@@ -45,7 +45,7 @@ function = "a_displayed_option_keeps_its_condition_result_until_the_next_menu"
 rung = "durable_module"
 
 [[known_gaps]]
-description = "A Game Master cannot see an otherwise valid gossip option whose condition is false. vmangos shows it with a localized GM marker."
+description = "Game Masters see failed gossip conditions with the default English GM marker. Sessions lack locale selection for the translated marker."
 path = "module/src/gossip.rs"
-symbol = "condition_gate"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:11986-11996,12118-12125 Player::PrepareGossipMenu bypasses failed conditions for IsGameMaster. At e5550d70a native/gossip.rs:137-154 filters through gossip.rs:324,355-367, which rejects every false result."
+symbol = "Visibility::mark"
+evidence = "vmangos d9173eca Player.cpp:12118-12125 uses the session translation of LANG_GM_ON (mangos_string 332)."

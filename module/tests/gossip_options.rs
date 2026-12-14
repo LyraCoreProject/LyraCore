@@ -30,6 +30,7 @@ fn stage(name: &str) -> (Standalone, ReducerConnection, u64) {
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    shard.assert_call("set_gm_level", &[r#""Tester""#, "0"]);
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     shard.assert_sql(
         "UPDATE game_world_entity SET movement_flags = 0, unit_flags = 0 WHERE guid = 1",
@@ -473,6 +474,24 @@ fn level_ten_option(shard: &Standalone, action: u32, target: u32) {
             ("cond_value_2", &1),
         ],
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_gm_sees_a_marked_option_only_when_bypassing_its_condition() {
+    let (shard, mut wire, npc) = stage("gossip-gm-condition");
+    level_ten_option(&shard, gossip_option::GOSSIP, MENU);
+    menu_with_option(&shard, MENU, "The bank", 0);
+    shard.assert_sql("UPDATE game_world_entity SET level = 9 WHERE guid = 1");
+    empty_options(&hello(&mut wire, npc));
+    shard.assert_call("set_gm_level", &[r#""Tester""#, "1"]);
+    assert_eq!(
+        first_label(&hello(&mut wire, npc)),
+        "Directions (GM mode is ON)"
+    );
+    assert_eq!(first_label(&choose_first(&mut wire, npc)), "The bank");
+    shard.assert_sql("UPDATE game_world_entity SET level = 10 WHERE guid = 1");
+    assert_eq!(first_label(&hello(&mut wire, npc)), "Directions");
 }
 
 #[test]
