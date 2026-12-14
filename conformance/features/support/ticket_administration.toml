@@ -4,7 +4,6 @@ system = "support"
 scope = "Legacy ticket intake and status edit requests receive vmangos's unhandled result."
 requests = ["0x029A", "0x0327"]
 replies = []
-scope_verification = "stock_client_use_unverified"
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["ticket_administration"]
@@ -20,11 +19,8 @@ path = "src/game/Server/Protocol/Opcodes.cpp"
 symbol = "BuildOpcodeList"
 
 [real_client]
-status = "unverified"
+status = "verified"
+date = "2026-12-14"
+checked_by = "benilla-re client reverse engineering"
+evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_GMTICKETSYSTEM_TOGGLE (https://samwhosung.github.io/benilla-re/op/0x29a.html), CMSG_GM_UPDATE_TICKET_STATUS (https://samwhosung.github.io/benilla-re/op/0x327.html)."
 
-[[known_gaps]]
-description = "Stock-client use of CMSG_GMTICKETSYSTEM_TOGGLE, CMSG_GM_UPDATE_TICKET_STATUS is unverified; vmangos marks them unhandled. Check whether the client sends any of them and what result to preserve."
-path = "module/src/native/mod.rs"
-symbol = "receive"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
-needs_real_client = true

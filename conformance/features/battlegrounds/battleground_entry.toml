@@ -15,7 +15,10 @@ path = "src/game/Handlers/BattleGroundHandler.cpp"
 symbol = "WorldSession::HandleBattlefieldListOpcode"
 
 [real_client]
-status = "unverified"
+status = "verified"
+date = "2026-12-14"
+checked_by = "benilla-re client reverse engineering"
+evidence = "benilla-re 1a97971 (WoW.exe 5875): JoinBattlefield (SendBattlefieldJoin 0x4a9f60, https://samwhosung.github.io/benilla-re/systems/ui/battlefield.md) sends CMSG_BATTLEFIELD_JOIN (0x23e, send site 0x4aa057) only when the stored battlemaster guid is zero, otherwise CMSG_BATTLEMASTER_JOIN (0x2ee) with it, and LyraCore always lists a nonzero guid (the NPC or the Character's own), so the client never sends the unanswered form; no send site in tables/opcode_sends.tsv for CMSG_PVP_PORT_OBSOLETE (https://samwhosung.github.io/benilla-re/op/0x32.html)."
 
 [[deliberate_deviations]]
 id = "return_point_per_queue"
@@ -268,20 +271,6 @@ rung = "unit"
 path = "module/src/gm.rs"
 function = "battleground_gm_mode_requires_an_explicit_staff_command_and_preserves_other_flags"
 rung = "unit"
-
-[[known_gaps]]
-description = "CMSG_BATTLEFIELD_JOIN, a 4-byte map id, queues nobody and has no answer, as in vmangos on build 5875: the request names no battlemaster, so RequestBgJoinQueue fails its battlemaster check. An entrance queues through CMSG_BATTLEMASTER_JOIN with the Character's own guid. Check whether the 5875 client ever sends CMSG_BATTLEFIELD_JOIN."
-path = "module/src/native/battleground.rs"
-symbol = "join_raw"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/BattleGroundHandler.cpp WorldSession::RequestBgJoinQueue"
-needs_real_client = true
-
-[[known_gaps]]
-description = "Stock-client use of CMSG_PVP_PORT_OBSOLETE is unverified; vmangos marks it unhandled. Check whether the client sends it and what result to preserve."
-path = "module/src/native/mod.rs"
-symbol = "receive"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
-needs_real_client = true
 
 [[known_gaps]]
 description = "Not yet compared field by field with battleground_entry; the implementer measures it with tier 1."

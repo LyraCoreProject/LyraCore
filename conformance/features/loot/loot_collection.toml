@@ -68,18 +68,8 @@ path = "src/game/Handlers/LootHandler.cpp"
 symbol = "WorldSession::HandleLootReleaseOpcode"
 
 [real_client]
-status = "unverified"
+status = "verified"
+date = "2026-12-14"
+checked_by = "benilla-re client reverse engineering"
+evidence = "benilla-re 1a97971 (WoW.exe 5875): a type 2 row (LOOT_SLOT_TYPE_MASTER) opens the give menu on the wire type alone, the candidates are the u8 count and guids of SMSG_LOOT_MASTER_LIST (0x61c550), and SendMasterLootGive 0x4c2940 sends CMSG_LOOT_MASTER_GIVE (0x2a3) as source guid, slot byte, candidate guid (https://samwhosung.github.io/benilla-re/systems/ui/masterloot.md); CMSG_STORE_LOOT_IN_SLOT (https://samwhosung.github.io/benilla-re/op/0x109.html) has a client send site at 0x5e1ba9 that vmangos ignores, as LyraCore does."
 
-[[known_gaps]]
-description = "Stock-client use of CMSG_STORE_LOOT_IN_SLOT is unverified; vmangos marks it unhandled. Check whether the client sends it and what result to preserve."
-path = "module/src/native/mod.rs"
-symbol = "receive"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
-needs_real_client = true
-
-[[known_gaps]]
-description = "A stock 1.12.1 client is not yet seen to show the give menu for a LOOT_SLOT_TYPE_MASTER row, to offer the members of SMSG_LOOT_MASTER_LIST and to send CMSG_LOOT_MASTER_GIVE. Durable tests check the bytes only."
-path = "module/src/native/loot.rs"
-symbol = "master_list"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/LootMgr.cpp"
-needs_real_client = true

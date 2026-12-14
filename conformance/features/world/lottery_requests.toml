@@ -4,7 +4,6 @@ system = "world"
 scope = "Legacy lottery query and ticket purchase requests receive vmangos's unhandled result."
 requests = ["0x0334", "0x0336"]
 replies = []
-scope_verification = "stock_client_use_unverified"
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["lottery_requests"]
@@ -18,11 +17,8 @@ path = "src/game/Server/Protocol/Opcodes.cpp"
 symbol = "BuildOpcodeList"
 
 [real_client]
-status = "unverified"
+status = "verified"
+date = "2026-12-14"
+checked_by = "benilla-re client reverse engineering"
+evidence = "benilla-re 1a97971 (WoW.exe 5875): CMSG_LOTTERY_QUERY_OBSOLETE (https://samwhosung.github.io/benilla-re/op/0x334.html) has a client send site at 0x4c3f06, 0x4c4256 that vmangos ignores, as LyraCore does; CMSG_BUY_LOTTERY_TICKET_OBSOLETE (https://samwhosung.github.io/benilla-re/op/0x336.html) has a client send site at 0x4c4398, 0x4c4466 that vmangos ignores, as LyraCore does."
 
-[[known_gaps]]
-description = "Stock-client use of CMSG_LOTTERY_QUERY_OBSOLETE, CMSG_BUY_LOTTERY_TICKET_OBSOLETE is unverified; vmangos marks them unhandled. Check whether the client sends any of them and what result to preserve."
-path = "module/src/native/mod.rs"
-symbol = "receive"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
-needs_real_client = true

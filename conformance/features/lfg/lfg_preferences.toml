@@ -4,7 +4,6 @@ system = "lfg"
 scope = "The server ignores CMSG_SET_LOOKING_FOR_GROUP without reading its body or replying. The World Session continues processing requests."
 requests = ["0x0200"]
 replies = []
-scope_verification = "stock_client_use_unverified"
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["lfg_preferences"]
@@ -17,16 +16,13 @@ path = "src/game/Server/Protocol/Opcodes.cpp"
 symbol = "BuildOpcodeList"
 
 [real_client]
-status = "unverified"
+status = "verified"
+date = "2026-12-14"
+checked_by = "benilla-re client reverse engineering"
+evidence = "benilla-re 1a97971 (WoW.exe 5875): CMSG_SET_LOOKING_FOR_GROUP (https://samwhosung.github.io/benilla-re/op/0x200.html) has a client send site at 0x4e898e that vmangos ignores, as LyraCore does."
 
 [[tests]]
 path = "module/src/native/unavailable.rs"
 function = "looking_for_group_preferences_are_discarded_without_reading_the_body"
 rung = "unit"
 
-[[known_gaps]]
-description = "Stock-client use of CMSG_SET_LOOKING_FOR_GROUP is unverified; vmangos marks it unhandled. Check whether the client sends it and what result to preserve."
-path = "module/src/native/mod.rs"
-symbol = "receive"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
-needs_real_client = true

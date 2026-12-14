@@ -4,7 +4,6 @@ system = "administration"
 scope = "Legacy Account security, lookup and removal requests receive vmangos's unhandled result."
 requests = ["0x01F9", "0x01FA", "0x01FD", "0x030F"]
 replies = []
-scope_verification = "stock_client_use_unverified"
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["account_controls"]
@@ -18,11 +17,8 @@ path = "src/game/Server/Protocol/Opcodes.cpp"
 symbol = "BuildOpcodeList"
 
 [real_client]
-status = "unverified"
+status = "verified"
+date = "2026-12-14"
+checked_by = "benilla-re client reverse engineering"
+evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_GM_SET_SECURITY_GROUP (https://samwhosung.github.io/benilla-re/op/0x1f9.html), CMSG_GM_NUKE (https://samwhosung.github.io/benilla-re/op/0x1fa.html), CMSG_RWHOIS (https://samwhosung.github.io/benilla-re/op/0x1fd.html), CMSG_GM_NUKE_ACCOUNT (https://samwhosung.github.io/benilla-re/op/0x30f.html)."
 
-[[known_gaps]]
-description = "Stock-client use of CMSG_GM_SET_SECURITY_GROUP, CMSG_GM_NUKE, CMSG_RWHOIS, CMSG_GM_NUKE_ACCOUNT is unverified; vmangos marks them unhandled. Check whether the client sends any of them and what result to preserve."
-path = "module/src/native/mod.rs"
-symbol = "receive"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
-needs_real_client = true

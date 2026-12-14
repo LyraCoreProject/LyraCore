@@ -4,7 +4,6 @@ system = "movement"
 scope = "Legacy movement debug requests stay unhandled."
 requests = ["0x00C4", "0x00C8", "0x00CC", "0x00CE", "0x00D0", "0x00D2", "0x00D4", "0x00D6", "0x00D7", "0x00D9", "0x02AD", "0x032C"]
 replies = []
-scope_verification = "stock_client_use_unverified"
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["debug_motion_controls"]
@@ -18,11 +17,8 @@ path = "src/game/Server/Protocol/Opcodes.cpp"
 symbol = "BuildOpcodeList"
 
 [real_client]
-status = "unverified"
+status = "verified"
+date = "2026-12-14"
+checked_by = "benilla-re client reverse engineering"
+evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for MSG_MOVE_TOGGLE_LOGGING (https://samwhosung.github.io/benilla-re/op/0xc4.html), MSG_MOVE_TOGGLE_FALL_LOGGING (https://samwhosung.github.io/benilla-re/op/0xc8.html), MSG_MOVE_SET_RUN_SPEED_CHEAT (https://samwhosung.github.io/benilla-re/op/0xcc.html), MSG_MOVE_SET_RUN_BACK_SPEED_CHEAT (https://samwhosung.github.io/benilla-re/op/0xce.html), MSG_MOVE_SET_WALK_SPEED_CHEAT (https://samwhosung.github.io/benilla-re/op/0xd0.html), MSG_MOVE_SET_SWIM_SPEED_CHEAT (https://samwhosung.github.io/benilla-re/op/0xd2.html), MSG_MOVE_SET_SWIM_BACK_SPEED_CHEAT (https://samwhosung.github.io/benilla-re/op/0xd4.html), MSG_MOVE_SET_ALL_SPEED_CHEAT (https://samwhosung.github.io/benilla-re/op/0xd6.html), MSG_MOVE_SET_TURN_RATE_CHEAT (https://samwhosung.github.io/benilla-re/op/0xd7.html), MSG_MOVE_TOGGLE_COLLISION_CHEAT (https://samwhosung.github.io/benilla-re/op/0xd9.html), CMSG_IGNORE_KNOCKBACK_CHEAT (https://samwhosung.github.io/benilla-re/op/0x32c.html); MSG_MOVE_TOGGLE_GRAVITY_CHEAT (https://samwhosung.github.io/benilla-re/op/0x2ad.html) has a client send site at 0x6160e0, 0x61611d that vmangos ignores, as LyraCore does."
 
-[[known_gaps]]
-description = "Stock-client use of MSG_MOVE_TOGGLE_LOGGING, MSG_MOVE_TOGGLE_FALL_LOGGING, MSG_MOVE_SET_RUN_SPEED_CHEAT, MSG_MOVE_SET_RUN_BACK_SPEED_CHEAT, MSG_MOVE_SET_WALK_SPEED_CHEAT, MSG_MOVE_SET_SWIM_SPEED_CHEAT, MSG_MOVE_SET_SWIM_BACK_SPEED_CHEAT, MSG_MOVE_SET_ALL_SPEED_CHEAT, MSG_MOVE_SET_TURN_RATE_CHEAT, MSG_MOVE_TOGGLE_COLLISION_CHEAT, MSG_MOVE_TOGGLE_GRAVITY_CHEAT, CMSG_IGNORE_KNOCKBACK_CHEAT is unverified; vmangos marks them unhandled. Check whether the client sends any of them and what result to preserve."
-path = "module/src/native/mod.rs"
-symbol = "receive"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
-needs_real_client = true
