@@ -905,6 +905,18 @@ fn compile_with_roles(
             (ScriptTable::CreatureMovement, 7981501 | 7981530 | 147894, 79, [0, 0, 0, 0], 0) => {
                 "leave-patrol".into()
             }
+            // SetData fields belong to the script's instance, not a global field namespace.
+            (ScriptTable::CreatureMovement, 54127, 37, [0, 1, 0, 0], 0)
+                if command.condition == 0 =>
+            {
+                "instance-start:larva".into()
+            }
+            (ScriptTable::GameObject, 32686, 37, [12, 1, 0, 0], 0) if command.condition == 502 => {
+                "instance-start:aquanis".into()
+            }
+            (ScriptTable::Event, 8175, 37, [13, 1, 0, 0], 0) if command.condition == 0 => {
+                "instance-start:tannin".into()
+            }
             (ScriptTable::CreatureMovement, 384911 | 385012, 37, [1, 3, 0, 0], 0) => {
                 source.encounter_command(id / 100, command)?
             }
@@ -5166,6 +5178,89 @@ mod tests {
         .unwrap();
         assert!(script.steps[1].ends_with(",instance-encounter:avatar:2"));
         assert!(script.steps[2].ends_with(",eternal-flames:0:0"));
+    }
+
+    #[test]
+    fn spewed_larva_arrival_only_binds_the_maraudon_waypoint() {
+        let source = source();
+        let compile = |id, value| {
+            compile_script(
+                &source,
+                &HashSet::new(),
+                ScriptTable::CreatureMovement,
+                id,
+                &[step(37, [0, value, 0, 0])],
+            )
+        };
+        assert_eq!(
+            compile(54127, 1).unwrap().steps[1],
+            "0,0,1,source>optional-selected,instance-start:larva"
+        );
+        assert!(compile(54128, 1).is_err());
+        assert!(compile(54127, 3).is_err());
+    }
+
+    #[test]
+    fn fathom_stone_guards_both_the_unique_summon_and_aquanis_start() {
+        let mut source = source();
+        script_conditions(&mut source, "(502,34,12,0,0,0,0)");
+        let mut summon = step(10, [12876, 180000, 1, 50]);
+        summon.ints = [8, 0, 0, 1];
+        summon.condition = 502;
+        summon.position = [-780.439, -79.3731, -44.0216, 0.680678];
+        let mut begin = step(37, [12, 1, 0, 0]);
+        begin.priority = 1;
+        begin.condition = 502;
+        let compile = |begin| {
+            compile_script(
+                &source,
+                &HashSet::from([12876]),
+                ScriptTable::GameObject,
+                32686,
+                &[summon.clone(), begin],
+            )
+        };
+        let script = compile(begin.clone()).unwrap();
+        assert_eq!(
+            script.steps[1],
+            "0,0,0,source>optional-selected,skip-unless:502"
+        );
+        assert!(script.steps[2].contains("summon:12876:180000:"));
+        assert!(script.steps[2].ends_with(":timed-or-dead:1:50:1:0:0:0"));
+        assert_eq!(
+            script.steps[3],
+            "0,1,2,source>optional-selected,skip-unless:502"
+        );
+        assert_eq!(
+            script.steps[4],
+            "0,1,3,source>optional-selected,instance-start:aquanis"
+        );
+        begin.condition = 0;
+        assert!(compile(begin).is_err());
+    }
+
+    #[test]
+    fn ogre_tannin_sets_the_spawn_condition_before_the_delayed_bushwacker() {
+        let mut source = source();
+        script_conditions(&mut source, "(14351,34,13,1,0,0,0)");
+        assert!(source.evaluable.contains(&14351));
+        let mut summon = step(10, [14351, 900000, 0, 0]);
+        summon.delay = 1;
+        summon.ints = [0, 0, -1, 1];
+        summon.position = [539.868, 535.142, 27.9186, 0.0017457];
+        start_from(
+            &mut source,
+            ScriptTable::Event,
+            8175,
+            vec![step(37, [13, 1, 0, 0]), summon],
+        );
+        let entries = HashSet::from([14351]);
+        let (plan, _) = source.assemble(&entries, &entries);
+        assert!(plan.scripts.contains(&(ScriptTable::Event, 8175)));
+        assert!(plan.relay_definition_rows.iter().any(|row| {
+            row.contains("0,0,1,source>optional-selected,instance-start:tannin")
+                && row.contains("1000,0,3,source>optional-selected,summon:14351:900000:")
+        }));
     }
 
     #[test]

@@ -2783,6 +2783,13 @@ fn vmangos_creature_entries(
     if entries.contains(&11501) {
         entries.insert(14353); // King Gordok summons Mizzle, whose gossip reveals the tribute.
     }
+    // Chest scripts summon these creatures without a static placement.
+    if args.scope.contains_map(48) {
+        entries.insert(12876); // Fathom Stone summons Baron Aquanis.
+    }
+    if args.scope.contains_map(429) {
+        entries.insert(14351); // Ogre Tannin Basket summons a Gordok Bushwacker.
+    }
     if args.scope.contains_map(230) {
         entries.extend([9437, 9438, 9439, 9441, 9442, 9443]); // Dark Keeper Portrait
     }

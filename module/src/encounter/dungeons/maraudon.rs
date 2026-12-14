@@ -1,4 +1,4 @@
-//! Desolace/Maraudon: boss_noxxion and celebras_spirit.
+//! Maraudon larva spewer, boss_noxxion and celebras_spirit.
 use super::*;
 use crate::creatures::{
     eventai::{self, mobility::SummonDespawn, ScriptDisplay, ScriptDisplayAction},
@@ -9,6 +9,41 @@ use crate::creatures::{
 };
 use lyracore_shared::constants::{npc_flags, unit_flags::NOT_SELECTABLE};
 use spacetimedb::{rand::Rng, reducer, table, ScheduleAt, SpacetimeType, TimeDuration};
+
+fn larva_respawn(despawned: bool, state: u8) -> Option<u32> {
+    // GO_STATE_READY. A destroyed spewer uses GO_STATE_ACTIVE_ALTERNATIVE.
+    (!despawned && state == 1).then_some(4)
+}
+
+// instance_maraudon.cpp:123-133,169-179,192-202. IN_PROGRESS is a
+// request to recycle the larva and leaves TYPE_LARVA_SPEWER unchanged.
+pub(in crate::encounter) fn spew_larva(ctx: &ReducerContext, instance: u64) -> Result<(), String> {
+    let spew = ctx
+        .db
+        .game_gameobject()
+        .by_template_scope()
+        .filter((178559u32, MARAUDON, instance))
+        .find_map(|go| larva_respawn(go.despawned, go.state).map(|delay| (go.guid, delay)));
+    if let Some(larva) = ctx
+        .db
+        .game_creature_spawn()
+        .by_entry_map()
+        .filter((13533u32, MARAUDON))
+        .find(|spawn| spawn.instance_id == instance)
+    {
+        // Zero keeps the spawn's normal respawn roll when the spewer isn't ready.
+        eventai::mobility::schedule_despawn(
+            ctx,
+            larva.guid,
+            0,
+            spew.map_or(0, |(_, delay)| delay),
+        )?;
+    }
+    if let Some((guid, _)) = spew {
+        crate::native::object::custom_anim(ctx, guid, 0);
+    }
+    Ok(())
+}
 
 pub(crate) const HIDDEN_MS: u64 = 15000;
 const SPIRIT: u32 = 13716;
@@ -619,4 +654,12 @@ fn noxxion_sends_five_timed_spawns_facing_back_toward_his_position() {
         assert_eq!(add.lifetime_ms, 90000);
         assert_eq!(add.despawn, SummonDespawn::TimedOrCorpse);
     }
+}
+
+#[test]
+fn only_a_ready_larva_spewer_triggers_the_four_second_return() {
+    assert_eq!(larva_respawn(false, 1), Some(4));
+    assert_eq!(larva_respawn(false, 2), None);
+    assert_eq!(larva_respawn(false, 0), None);
+    assert_eq!(larva_respawn(true, 1), None);
 }

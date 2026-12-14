@@ -15,6 +15,9 @@ pub enum InstanceWrite {
     Avatar(EncounterSignal),
     Andorov(EncounterSignal),
     Emberseer,
+    SpewLarva,
+    Aquanis,
+    TanninLooted,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -51,6 +54,9 @@ impl InstanceWrite {
                     _ => Err("invalid script encounter".into()),
                 }
             }
+            ["instance-start", "larva"] => Ok(Self::SpewLarva),
+            ["instance-start", "aquanis"] => Ok(Self::Aquanis),
+            ["instance-start", "tannin"] => Ok(Self::TanninLooted),
             ["instance-guid", field, "source"] => Ok(Self::Guid(GuidWrite {
                 field: number(field)?,
                 raw: None,
@@ -103,6 +109,30 @@ impl InstanceWrite {
                     return Err("invalid Andorov signal".into());
                 }
                 dungeons::ruins::notify(ctx, instance, binding, signal);
+            }
+            Self::SpewLarva if map == 349 => dungeons::maraudon::spew_larva(ctx, instance)?,
+            Self::Aquanis if map == dungeons::blackfathom::MAP => {
+                // The existing Baron death hook completes this same encounter.
+                upsert_state_row(
+                    ctx,
+                    instance,
+                    conditions::key(map, 12),
+                    super::ENCOUNTER_IN_PROGRESS,
+                    1,
+                );
+            }
+            Self::TanninLooted if map == 429 => {
+                // DATA_TANNIN_LOOTED is a boolean, not a boss in combat.
+                upsert_state_row(
+                    ctx,
+                    instance,
+                    conditions::key(map, 13),
+                    ENCOUNTER_NOT_STARTED,
+                    1,
+                );
+            }
+            Self::SpewLarva | Self::Aquanis | Self::TanninLooted => {
+                return Err("instance start outside its dungeon".into());
             }
             Self::Flames(FlameWrite {
                 operation: op,

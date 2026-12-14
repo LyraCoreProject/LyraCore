@@ -2551,8 +2551,7 @@ pub(crate) mod tests {
         );
     }
 
-    #[test]
-    fn vmangos_spawn_choices_and_dependencies_stop_at_the_first_zero() {
+    fn script_template_source() -> WorldSource {
         let source = template_source();
         let connection = source.fixture_connection();
         for table in ScriptTable::ALL {
@@ -2563,6 +2562,30 @@ pub(crate) mod tests {
                 ))
                 .unwrap();
         }
+        source
+    }
+
+    #[test]
+    fn dungeon_chests_include_their_summons_without_static_spawns() {
+        let source = script_template_source();
+        source
+            .fixture_connection()
+            .execute_batch(
+                "CREATE TABLE creature (guid INTEGER, patch_min INTEGER, patch_max INTEGER);",
+            )
+            .unwrap();
+        for map in ["48", "429", "349"] {
+            let args = crate::cli::world_import_args(["--dump", "fixture.sqlite", "--map", map]);
+            let entries = vmangos_creature_entries(&source, &args).unwrap();
+            assert_eq!(entries.contains(&12876), map == "48");
+            assert_eq!(entries.contains(&14351), map == "429");
+        }
+    }
+
+    #[test]
+    fn vmangos_spawn_choices_and_dependencies_stop_at_the_first_zero() {
+        let source = script_template_source();
+        let connection = source.fixture_connection();
         connection.execute_batch("CREATE TABLE creature (guid INTEGER, id INTEGER, id2 INTEGER, id3 INTEGER, id4 INTEGER, id5 INTEGER, spawn_flags INTEGER, map INTEGER, position_x REAL, position_y REAL, position_z REAL, patch_min INTEGER, patch_max INTEGER);
             INSERT INTO creature VALUES (1,5090042,0,5090043,0,0,0,0,1,2,3,0,10),(2,0,5090044,0,0,0,0,0,1,2,3,0,10);").unwrap();
         let args = crate::cli::world_import_args([
