@@ -126,6 +126,7 @@ fn character() -> EntityView {
         max_health: 150,
         power: 30,
         max_power: 100,
+        hidden_energy: 100,
         reserve_pool: Some(PowerPoolView {
             power_type: 0,
             current: 200,
@@ -181,6 +182,7 @@ fn minimal_character() -> EntityView {
         health: 60,
         max_health: 60,
         max_power: 1000,
+        hidden_energy: 100,
         level: 1,
         run_speed: 7.0,
         faction_template: 1,
