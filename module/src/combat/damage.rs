@@ -1024,10 +1024,26 @@ pub(crate) fn deal_environmental_damage(
     dmg: u32,
     log: fn(&ReducerContext, u64, u32),
 ) -> EnvironmentalHit {
+    environmental_hit(
+        ctx,
+        victim_guid,
+        dmg,
+        crate::spell::SCHOOL_MASK_PHYSICAL,
+        log,
+    )
+}
+
+pub(crate) fn environmental_hit(
+    ctx: &ReducerContext,
+    victim_guid: u64,
+    dmg: u32,
+    school: u8,
+    log: impl FnOnce(&ReducerContext, u64, u32),
+) -> EnvironmentalHit {
     let entities = ctx.db.game_world_entity();
     let hurtable = || {
         entities.guid().find(victim_guid).filter(|victim| {
-            !victim.dead && !victim.godmode && !immune_to_environmental_damage(ctx, victim)
+            !victim.dead && !victim.godmode && !crate::spell::immune_to_school(ctx, victim, school)
         })
     };
     if hurtable().is_none() {

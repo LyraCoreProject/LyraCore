@@ -21,6 +21,7 @@ fn has_liquid_at(level: f32, ground: f32, player_z: f32) -> bool {
 pub(crate) struct Liquid {
     pub level: f32,
     pub deep: bool,
+    pub magma: bool,
 }
 
 /// Heights of one MCNK cell in a terrain Geometry Generation. `key` is `cell_key(map, x, y)`.
@@ -41,6 +42,8 @@ pub struct TerrainCell {
     /// Empty for scalar surfaces, otherwise 8x8 levels with f32::MIN for dry tiles.
     #[default(None::<Vec<f32>>)]
     pub liquid_samples: Option<Vec<f32>>,
+    #[default(0u64)]
+    pub magma_tiles: u64,
 }
 
 crate::outside_table_catalog!(game_terrain_cell);
@@ -102,6 +105,7 @@ fn cell_at(
                 area_id: chunk.area_id,
                 deep_water_tiles: 0,
                 liquid_samples: None,
+                magma_tiles: 0,
             };
             (cx, cy, cell, true)
         }),
@@ -262,6 +266,8 @@ pub(crate) fn liquid_at(
     };
     Some(Liquid {
         level,
+        magma: ((cell.liquid_level - (z + LIQUID_SAMPLE_OFFSET)) * 10.0) as i32 >= 0
+            && lyracore_shared::terrain::is_deep_water_at(cell.magma_tiles, cx, cy, x, y),
         deep: lyracore_shared::terrain::is_deep_water_at(tiles, cx, cy, x, y),
     })
 }
@@ -324,6 +330,7 @@ fn same_cell(a: &TerrainCell, b: &TerrainCell) -> bool {
         && a.area_id == b.area_id
         && a.deep_water_tiles == b.deep_water_tiles
         && a.liquid_samples == b.liquid_samples
+        && a.magma_tiles == b.magma_tiles
 }
 
 fn check_cell(map_id: u32, cell: &TerrainCell) -> Result<(), String> {
@@ -472,6 +479,7 @@ pub(crate) fn put_fixture_cells(
             area_id: fixture.area_id,
             deep_water_tiles: fixture.deep_water_tiles,
             liquid_samples: None,
+            magma_tiles: 0,
         };
         check_cell(map_id, &cell)?;
         if rows.by_generation_cell().delete((generation.id, cell.key)) == 0 {
@@ -587,6 +595,7 @@ mod tests {
             area_id: 12,
             deep_water_tiles: 0,
             liquid_samples: None,
+            magma_tiles: 0,
         }
     }
 
