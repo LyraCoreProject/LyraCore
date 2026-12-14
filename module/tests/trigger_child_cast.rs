@@ -47,6 +47,7 @@ fn stage_vanish(name: &str) -> Standalone {
         spell(&shard, child, &[("duration_ms", &10_000u32)]);
         effect(&shard, child, 0, &[("kind", &A_INERT), ("target", &T_SELF)]);
     }
+    const ACTION_CANCELS: u16 = 0x100;
     for rank in [STEALTH, STEALTH + 1] {
         spell(
             &shard,
@@ -55,6 +56,7 @@ fn stage_vanish(name: &str) -> Standalone {
                 ("family_name", &SPELL_FAMILY_ROGUE),
                 ("family_flags", &0x0040_0000u64),
                 ("dispel_type", &5u8),
+                ("aura_interrupt", &ACTION_CANCELS),
                 ("duration_ms", &600_000u32),
             ],
         );
@@ -94,6 +96,11 @@ fn vanish_replaces_only_the_purge_trigger_and_casts_the_visible_stealth_rank() {
         "UPDATE game_spell SET cooldown_ms = 0 WHERE spell_id = {rank}"
     ));
     assert_eq!(cooldowns(&shard, PLAYER, rank), 1);
+    assert_eq!(
+        auras(&shard, rank),
+        1,
+        "Stealth lands before the first action"
+    );
     for (id, kind, source, param, value) in [
         (1130u32, A_FLAG, 68, 0, 0),
         (PARENT, A_MOD_SPEED, 33, P_SPEED_KIND, i32::from(SPEED_MOVE)),

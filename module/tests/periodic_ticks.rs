@@ -46,8 +46,8 @@ const TICK: i32 = 10;
 // 50 ms scheduler ticks from the cast: 2.3 s holds the first tick, 5.3 s every later pass.
 const PAST_FIRST_TICK: &str = "46";
 const PAST_EXPIRY: &str = "60";
-// 2.6 s from the cast: past the Aura's end, before the pass at 3 s.
-const PAST_END: &str = "52";
+// The 50th map update delivers the final tick and expires the channel.
+const BEFORE_END: &str = "49";
 const PAST_NEXT_PASS: &str = "10";
 // A 15 s damage over time Aura that ticks every 3 s.
 const LONG_DURATION_MS: u32 = 15_000;
@@ -412,12 +412,17 @@ fn move_out_of_range(shard: &Standalone, wolf: u64) {
 fn a_channel_whose_target_leaves_range_after_its_end_is_not_cancelled() {
     let (shard, wolf) = stage("periodic-ended-channel-out-of-range");
     let interrupts = cast_ranged_drain(&shard, wolf);
-    shard.assert_call("debug_advance_roll_batch", &[PAST_END]);
+    let ticks = spell_events(&shard, RANGED_DRAIN, LEECH_LOG);
+    shard.assert_call("debug_advance_roll_batch", &[BEFORE_END]);
+    assert_eq!(auras(&shard, wolf, RANGED_DRAIN), 1);
+    assert_eq!(event_count(&shard, &ticks), 1);
+    shard.assert_call("debug_advance_roll_batch", &["3"]);
     assert_eq!(
-        auras(&shard, wolf, RANGED_DRAIN),
-        1,
-        "no pass has shed the ended channel yet"
+        event_count(&shard, &ticks),
+        2,
+        "the last tick lands at expiry"
     );
+    assert_eq!(auras(&shard, wolf, RANGED_DRAIN), 0);
     move_out_of_range(&shard, wolf);
     shard.assert_call("debug_advance_roll_batch", &[PAST_NEXT_PASS]);
 
@@ -1005,7 +1010,7 @@ fn spell_events(shard: &Standalone, spell_id: u32, kind: u8) -> TableSubscriptio
 }
 
 /// The Aura on `holder` ticks once by 2.3 s and `DURATION_MS / PERIOD_MS` times in all, the last
-/// at its end, half a second before the pass that sheds it.
+/// at its end, before the next whole-second Aura pass.
 fn assert_ticks(shard: &Standalone, logs: &TableSubscription, spell_id: u32, holder: u64) {
     shard.assert_call("debug_advance_roll_batch", &[PAST_FIRST_TICK]);
     assert_eq!(event_count(shard, logs), 1);

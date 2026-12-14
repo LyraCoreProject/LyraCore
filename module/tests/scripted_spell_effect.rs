@@ -822,18 +822,23 @@ fn crystal_prison_replaces_only_the_creature_and_keeps_its_pose_and_caster() {
     for field in ["map_id", "instance_id", "x", "y", "z", "orientation"] {
         assert_eq!(prison[field], before[field], "{field}");
     }
-    // debug_spawn_at_feet arms a 60-second delay for this spawn.
+    // Crystal Prison reads the live spawn's timer before ForcedDespawn.
+    // The fixture configures a delay but has no respawn pending while alive.
     let micros = |value: &str| {
         spacetimedb::Timestamp::parse_from_rfc3339(value)
             .unwrap()
             .to_micros_since_unix_epoch()
     };
     let expiry = prison["respawn_at_micros"].parse::<i64>().unwrap();
-    assert_eq!(expiry - micros(&prison["created_at"]), 60_000_000);
+    assert_eq!(expiry, 0, "the prison inherits no pending deadline");
     let spawns = shard.query_rows(&format!(
         "SELECT respawn_at FROM game_creature_spawn WHERE guid = {wolf}"
     ));
-    assert_eq!(micros(&spawns[0]["respawn_at"]), expiry);
+    assert_eq!(
+        micros(&spawns[0]["respawn_at"]) - micros(&prison["created_at"]),
+        60_000_000,
+        "forced despawn starts the wolf's own respawn timer"
+    );
     let owners = shard.query_rows(&format!(
         "SELECT owner_guid FROM game_script_object WHERE guid = {}",
         prison["guid"]
