@@ -121,6 +121,9 @@ mod weapon_strikes;
 #[path = "../../conformance/support/world_loot_world.rs"]
 mod world_loot_world;
 
+#[path = "conformance/who_search.rs"]
+mod who_search;
+
 fn fixture(name: &str) -> (Standalone, u64, String) {
     fixture_in(Standalone::start(name))
 }
