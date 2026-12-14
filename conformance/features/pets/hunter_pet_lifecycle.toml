@@ -247,11 +247,10 @@ path = "module/src/native/cast.rs"
 function = "every_cast_refusal_reason_reports_its_1_12_1_cast_result"
 rung = "unit"
 
-[[known_gaps]]
-description = "A recalled pet can regain a negative Aura with less than one second left. vmangos drops it even when the recorded time away is zero seconds."
+[[tests]]
 path = "module/src/creatures/hunter_pet_aura.rs"
-symbol = "restored"
-evidence = "vmangos d9173eca src/game/Objects/Pet.cpp Pet::_LoadAuras divides remaining milliseconds by 1000 before comparing with timediff. restored compares the expiry and current time in microseconds."
+function = "a_negative_aura_under_a_second_from_its_end_is_gone_even_after_no_time_away"
+rung = "unit"
 
 [[known_gaps]]
 description = "A Hunter pet left on Stay can remain out more than 120 yards from its owner on the same map. The Module applies its distance cutoff only to guardians. vmangos unsummons a distant pet unless the two share a transport or the owner holds it under charm."

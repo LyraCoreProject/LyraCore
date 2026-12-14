@@ -198,8 +198,15 @@ fn restored(
         aura.next_tick_micros = shift(aura.next_tick_micros);
         aura.proc_ready_micros = shift(aura.proc_ready_micros);
     } else {
-        if !never && aura.expires_at.to_micros_since_unix_epoch() <= now {
-            return None;
+        if !never {
+            // vmangos Pet::_LoadAuras compares whole seconds left at the save with whole seconds
+            // away, so a debuff under a second from its end is gone even after no time away.
+            let left_ms = (aura.expires_at.to_micros_since_unix_epoch() - saved_at).max(0) / 1_000;
+            let away_s = (now.div_euclid(1_000_000) - saved_at.div_euclid(1_000_000)).max(0);
+            if left_ms / 1_000 <= away_s {
+                return None;
+            }
+            aura.expires_at = at(now.saturating_add((left_ms - away_s * 1_000) * 1_000));
         }
         aura.next_tick_micros = next_tick_after(aura.next_tick_micros, aura.period_ms, now);
     }
@@ -403,6 +410,26 @@ mod tests {
     fn a_negative_aura_that_ran_out_while_the_pet_was_away_is_gone() {
         let spent = aura(PRIEST, 20_000_000, 0, 0);
         assert!(restored(spent, PET, 3, false, SAVED_AT, SAVED_AT + AWAY).is_none());
+    }
+
+    #[test]
+    fn a_negative_aura_under_a_second_from_its_end_is_gone_even_after_no_time_away() {
+        let ending = aura(PRIEST, 800_000, 0, 0);
+        assert!(restored(ending, PET, 3, false, SAVED_AT, SAVED_AT + 100_000).is_none());
+        let back = restored(
+            aura(PRIEST, 1_500_000, 0, 0),
+            PET,
+            3,
+            false,
+            SAVED_AT,
+            SAVED_AT + 100_000,
+        )
+        .expect("a debuff with a whole second left returns");
+        assert_eq!(
+            back.expires_at.to_micros_since_unix_epoch(),
+            SAVED_AT + 100_000 + 1_500_000,
+            "vmangos keeps the milliseconds left at the save when no whole second has passed"
+        );
     }
 
     #[test]
