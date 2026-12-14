@@ -270,21 +270,17 @@ pub fn set_gm_level(ctx: &ReducerContext, character_name: String, level: u8) -> 
     let account_id = account.id;
     account.gm_level = level;
     accounts.id().update(account);
-    if level == 0 {
-        for character in ctx.db.game_character().by_account().filter(account_id) {
-            if !ctx
-                .db
-                .game_gm_mode()
-                .character_guid()
-                .delete(character.guid)
-            {
-                continue;
-            }
-            if let Some(mut unit) = ctx.db.game_world_entity().guid().find(character.guid) {
+    for character in ctx.db.game_character().by_account().filter(account_id) {
+        let guid = character.guid;
+        if level == 0 && ctx.db.game_gm_mode().character_guid().delete(guid) {
+            if let Some(mut unit) = ctx.db.game_world_entity().guid().find(guid) {
                 set_mode_flag(&mut unit.player_flags, false);
                 unit.update(ctx);
-                crate::aoi::refresh_entity(ctx, character.guid);
             }
+        }
+        if character.online {
+            crate::aoi::refresh_entity(ctx, guid);
+            crate::aoi::refresh_detection(ctx, guid);
         }
     }
     log::info!("set_gm_level: {character_name} (Account {account_id}) -> GM level {level}");
@@ -331,7 +327,9 @@ pub(crate) fn apply_gm_command(
                 });
             }
             set_mode_flag(&mut caller.player_flags, enabled);
+            let guid = caller.guid;
             caller.update(ctx);
+            crate::aoi::refresh_detection(ctx, guid);
         }
         GmCommand::Visible(visible) => {
             let guid = caller.guid;

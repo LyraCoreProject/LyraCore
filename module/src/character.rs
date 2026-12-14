@@ -865,6 +865,8 @@ fn world_entry_entity(
         entity.health = health;
         entity.player_flags = player_flags;
         entity.unit_bytes_1 = unit_bytes_1;
+    } else {
+        crate::ghost::restore_body(ctx, &mut entity);
     }
     crate::away::at_world_entry(ctx, &mut entity, entry);
     crate::pvp::enter_world(ctx, character, &mut entity, entry == WorldEntry::WorldPort);

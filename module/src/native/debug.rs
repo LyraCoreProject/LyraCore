@@ -47,7 +47,7 @@ pub(crate) fn record_birth(
         .as_ref()
         .map(|entity| crate::aoi::Concealment::of(ctx, entity))
         .unwrap_or_default();
-    let viewers = crate::aoi::nearby_viewers(ctx, map_id, instance_id, cell)
+    let viewers = crate::aoi::sight_viewers(ctx, map_id, instance_id, cell)
         .filter(|viewer| {
             super::world_session(ctx, viewer.guid).is_some()
                 && entity
