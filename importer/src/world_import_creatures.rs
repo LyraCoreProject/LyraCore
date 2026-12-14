@@ -737,7 +737,10 @@ fn spawn_rests(
         let spawn_flags: u32 = row.number("spawn_flags")?;
         rest.spawn_flags = spawn_flags & !SPAWN_FLAG_DISABLED;
         if rest.spawn_flags
-            & !(creature_spawn_flags::ACTIVE | creature_spawn_flags::RANDOM_RESPAWN_TIME)
+            & !(creature_spawn_flags::ACTIVE
+                | creature_spawn_flags::RANDOM_RESPAWN_TIME
+                | creature_spawn_flags::DYNAMIC_RESPAWN_TIME
+                | creature_spawn_flags::NOT_VISIBLE)
             != 0
         {
             finding(findings, "creatures.spawn-flags", guid);
@@ -3168,6 +3171,22 @@ pub(crate) mod tests {
             None,
             "a default is left to the table"
         );
+    }
+
+    #[test]
+    fn spawn_visibility_and_population_scaling_leave_only_the_elite_override_unhandled() {
+        let source = spawn_source(
+            "INSERT INTO creature (guid, id, spawn_flags) VALUES
+             (1, 5090042, 64), (2, 5090042, 8), (3, 5090042, 24);",
+            "",
+        );
+        let mut findings = Findings::new();
+        let rests = spawn_rests(&source, &HashSet::from([1, 2, 3]), &mut findings).unwrap();
+        assert_eq!(rests[&1].spawn_flags, 64);
+        assert_eq!(rests[&2].spawn_flags, 8);
+        assert_eq!(rests[&3].spawn_flags, 24);
+        assert_eq!(findings["creatures.spawn-flags"].len(), 1);
+        assert!(findings["creatures.spawn-flags"].contains("3"));
     }
 
     #[test]

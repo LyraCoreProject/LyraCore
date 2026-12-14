@@ -520,6 +520,27 @@ mod tests {
     }
 
     #[test]
+    fn spawn_flags_hide_only_the_named_copy_and_scale_only_the_respawn_delay() {
+        use constants::creature_spawn_flags::{
+            DYNAMIC_RESPAWN_TIME, NOT_VISIBLE, RANDOM_RESPAWN_TIME,
+        };
+        let mut copy = spawn();
+        copy.respawn_secs = 300;
+        let visible = |spawn: &CreatureSpawn| {
+            !crate::creatures::spawn::build_creature_from_template(spawn, &template(), 0, 0)
+                .has_trait(creature_traits::INVISIBLE)
+        };
+        assert!(visible(&copy));
+        assert_eq!(copy.population_delay(300, || unreachable!()), 300);
+        copy.spawn_flags = NOT_VISIBLE | DYNAMIC_RESPAWN_TIME | RANDOM_RESPAWN_TIME;
+        assert!(!visible(&copy));
+        let (base, spread) = copy.respawn_delays(0, 20);
+        assert_eq!(base, 300);
+        assert_eq!(copy.population_delay(spread, || 2500), 330);
+        assert_eq!(copy.population_delay(spread, || 5000), 165);
+    }
+
+    #[test]
     fn a_death_rolls_its_respawn_delay_across_the_spawns_range() {
         let ranged = CreatureSpawn {
             respawn_secs: 300,

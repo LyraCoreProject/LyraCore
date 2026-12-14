@@ -199,6 +199,8 @@ pub mod creature_immunity {
 pub mod creature_spawn_flags {
     pub const ACTIVE: u32 = 0x01;
     pub const RANDOM_RESPAWN_TIME: u32 = 0x04;
+    pub const DYNAMIC_RESPAWN_TIME: u32 = 0x08;
+    pub const NOT_VISIBLE: u32 = 0x40;
 }
 
 pub mod emote {
