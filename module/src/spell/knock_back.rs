@@ -113,6 +113,16 @@ pub(crate) fn knock_back(
             (vertical_tenths / 10) as f32,
         )
     };
+    launch(ctx, target_guid, angle, horizontal_speed, vertical_speed);
+}
+
+pub(crate) fn launch(
+    ctx: &ReducerContext,
+    target_guid: u64,
+    angle: f32,
+    horizontal_speed: f32,
+    vertical_speed: f32,
+) {
     crate::native::spell::knock_back(
         ctx,
         target_guid,
