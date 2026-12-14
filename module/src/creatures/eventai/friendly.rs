@@ -239,15 +239,39 @@ pub(super) fn visitors(
     reach: f32,
     nearby: impl FnOnce(f32) -> Vec<EventAiUnit>,
 ) -> impl Iterator<Item = EventAiUnit> {
+    ordered_visitors(
+        actor.x,
+        actor.y,
+        reach,
+        nearby(reach.min(GRID) + CELL),
+        |unit| {
+            (
+                unit.x,
+                unit.y,
+                unit.is_player || unit.owner_guid != 0,
+                unit.is_player,
+            )
+        },
+    )
+}
+
+pub(super) fn ordered_visitors<T>(
+    cx: f32,
+    cy: f32,
+    reach: f32,
+    nearby: Vec<T>,
+    position: impl Fn(&T) -> (f32, f32, bool, bool),
+) -> impl Iterator<Item = T> {
     let radius = reach.min(GRID);
-    let origin = cell(actor.x, actor.y);
-    let (left, bottom) = cell(actor.x - radius, actor.y - radius);
-    let (right, top) = cell(actor.x + radius, actor.y + radius);
-    let mut units: Vec<_> = nearby(radius + CELL)
+    let origin = cell(cx, cy);
+    let (left, bottom) = cell(cx - radius, cy - radius);
+    let (right, top) = cell(cx + radius, cy + radius);
+    let mut units: Vec<_> = nearby
         .into_iter()
         .rev()
         .filter_map(|unit| {
-            let (x, y) = cell(unit.x, unit.y);
+            let (ux, uy, world_object, is_player) = position(&unit);
+            let (x, y) = cell(ux, uy);
             if !(left..=right).contains(&x) || !(bottom..=top).contains(&y) {
                 return None;
             }
@@ -268,8 +292,7 @@ pub(super) fn visitors(
             };
             // VisitAllObjects finishes the grid before world objects. GridReference
             // inserts at the front, so preserve reverse enumeration within each cell.
-            let world_object = unit.is_player || unit.owner_guid != 0;
-            Some(((world_object, order, !unit.is_player), unit))
+            Some(((world_object, order, !is_player), unit))
         })
         .collect();
     units.sort_by_key(|(key, _)| *key);
