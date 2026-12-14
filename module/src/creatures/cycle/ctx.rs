@@ -2031,6 +2031,41 @@ impl SpellListSink for CtxWorld<'_> {
         })
         .collect()
     }
+    fn theldren_charge_target(&self, caster: u64) -> Option<u64> {
+        let unit = self.ctx.db.game_world_entity().guid().find(caster)?;
+        let at = self.position_of(&unit);
+        let radius = crate::combat::reach::bounding_radius(self.ctx, &unit);
+        let players = crate::helpers::area_candidates(
+            self.ctx,
+            unit.map_id,
+            unit.instance_id,
+            at.x,
+            at.y,
+            8.0 + radius,
+        );
+        super::spell_list::named::arena::charge_target(
+            at,
+            radius,
+            players
+                .iter()
+                .filter(|p| p.is_player() && !p.dead && !p.godmode)
+                .map(|p| {
+                    (
+                        p.guid,
+                        self.position_of(p),
+                        crate::combat::reach::bounding_radius(self.ctx, p),
+                    )
+                }),
+        )
+    }
+    fn list_missing_health(&self, guid: u64) -> u32 {
+        self.ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(guid)
+            .map_or(0, |unit| unit.max_health.saturating_sub(unit.health))
+    }
     fn list_spawn(&self, caster: u64, source: u64) -> Option<u64> {
         use crate::game_creature_spawn;
         let entities = self.ctx.db.game_world_entity();

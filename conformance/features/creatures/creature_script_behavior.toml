@@ -43,6 +43,9 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "dagran_checks_a_second_player_but_hits_the_victim_and_resets_failed_avatar", rung = "unit" },
+    { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "va_jashni_heals_the_first_friend_sharing_the_victim_missing_over_one_hp", rung = "unit" },
+    { path = "module/src/creatures/cycle/spell_list/named/arena.rs", function = "theldren_charges_the_first_player_outside_horizontal_reach", rung = "unit" },
     { path = "module/src/encounter/dungeons/zulgurub/jeklik.rs", function = "jeklik_pauses_six_bat_waves_at_half_health_and_keeps_riders_after_healing", rung = "unit" },
     { path = "module/src/encounter/dungeons/zulgurub/jeklik.rs", function = "jeklik_rider_rearms_before_target_selection_and_bombs_the_impact_point", rung = "unit" },
     { path = "module/src/creatures/naxx_hazards.rs", function = "locust_swarm_summons_a_manual_guard_at_anubs_start", rung = "unit" },
@@ -765,18 +768,6 @@ symbol = "Scripts::compile"
 evidence = "World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 by query. vmangos d9173eca ScriptMgr::LoadSpellScripts and Spell::EffectScriptEffect."
 
 [[known_gaps]]
-description = "Theldren lacks Charge against the first eligible player outside eight yards in the horizontal plane. Mortal Strike and Intimidating Shout use the native rotation."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_theldren, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/arena_challenge_ai.cpp:73-99."
-
-[[known_gaps]]
-description = "Va’jashni lacks Flash Heal, Shield and Renew. With a victim, she selects the first eligible friendly sharing that victim within 40 yards and missing more than one health point."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_va_jashni, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/arena_challenge_ai.cpp:131-160 and src/game/Objects/Unit.cpp:9570-9607."
-
-[[known_gaps]]
 description = "When the eggs are gone, the Orb of Command trigger does not reset Razorgore's threat and give the recorded controller one million threat if present."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
@@ -889,13 +880,6 @@ description = "A flee command that seeks assistance only makes the creature flee
 path = "module/src/creatures/eventai/combat.rs"
 symbol = "FleeForAssist"
 evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:1519-1520 SCRIPT_COMMAND_FLEE seekAssistance, src/game/Objects/Creature.cpp:1196-1222 Creature::DoFleeToGetAssistance, src/game/Movement/PointMovementGenerator.cpp:206-213 AssistanceMovementGenerator::Finalize; World.cpp:563,741 with mangosd.conf.dist.in:1532 CreatureFamilyFleeAssistanceRadius = 30 and :1534 CreatureFamilyAssistanceDelay = 1500. LyraCore module/src/creatures/eventai/combat.rs:529-544 only stamps a SCRIPT_FLEE_MS rout window."
-
-[[known_gaps]]
-description = "Emperor Dagran Thaurissan lacks his combat rotation. Hand of Thaurissan needs another player on the threat list but hits the current victim. Avatar of Flame targets the Emperor every 18 seconds."
-path = "module/src/creatures/cycle/spell_list/named.rs"
-symbol = "for_entry"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_emperor_dagran_thaurissan.cpp:54-60,89-111 starts Hand after 5 to 7.5 seconds and resets it for 10 to 15 seconds on success. Avatar resets even on failure. The World Source binds boss_emperor_dagran_thaurissan to creature_template 9019. The template has no Spell List or EventAI. module/src/creatures/cycle/spell_list/named.rs:171-194 selects no rotation for this entry. module/src/encounter/blackrock_depths.rs:93-100 reacts to his death. Neither spell 17492 nor 15636 has a Module cast for Dagran."
-
 
 [[known_gaps]]
 description = "A player’s script event does not start Artorius’s transformation from the Amiable into the Doombringer."
