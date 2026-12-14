@@ -114,6 +114,7 @@ tests = [
     { path = "module/src/creatures/riggle.rs", function = "only_the_first_reward_records_a_time_and_earns_a_yell", rung = "unit" },
     { path = "module/src/creatures/riggle.rs", function = "winning_does_not_announce_the_end_until_pools_despawn", rung = "unit" },
     { path = "module/src/creatures/riggle.rs", function = "respawn_preserves_the_winner_through_one_full_day", rung = "unit" },
+    { path = "module/src/spell/cast/targeting.rs", function = "symbol_of_life_requires_a_creature_corpse_even_in_the_dead_pose", rung = "unit" },
     { path = "module/src/creatures/faulk.rs", function = "symbol_of_life_restores_each_faulk_once_per_reset_without_resurrecting_a_corpse", rung = "unit" },
     { path = "module/src/creatures/faulk.rs", function = "dead_pose_counts_sitting_pauses_and_only_a_strict_overrun_evades", rung = "unit" },
     { path = "module/src/creatures/torek.rs", function = "torek_credits_at_20_then_waits_a_minute_before_dismissing_raiders", rung = "unit" },
@@ -487,12 +488,6 @@ symbol = "CreatureAI::UpdateAI"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Symbol of Life targets living Faulks in a dead pose. Exact corpse selection for spell 8593 remains unverified."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "scripted_creature"
-evidence = "The two type 2 spell_script_target rows specify dead creatures while the Faulk scripts simulate a corpse."
 
 [[known_gaps]]
 description = "eventai.command full-world at most 456, alliance-single at most 107: source commands cannot be translated. Command 4 supports UNIT_FLAG_NOT_ATTACKABLE_1 and UNIT_FLAG_PACIFIED."

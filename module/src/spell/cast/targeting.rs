@@ -262,23 +262,36 @@ pub(crate) fn faction_target_violation(
     None
 }
 
-// Build 5875 spell_script_target rows for living creatures without conditions.
+// Both Symbol of Life rows are SPELL_TARGET_TYPE_DEAD. CheckScriptTargeting
+// and NearestUnitFitConditionInCombatRangeCheck require Creature::IsCorpse()
+// even when a living creature has UNIT_DYNFLAG_DEAD (vmangos d9173eca).
+fn scripted_state_matches(spell: u32, unit: &WorldEntity) -> bool {
+    if spell == 8593 {
+        unit.dead && !unit.is_player()
+    } else {
+        !unit.dead
+    }
+}
+
+// Build 5875 spell_script_target rows for creatures without conditions.
 // Spell::CheckScriptTargeting prefers a valid explicit unit over the nearest one.
 fn scripted_creature(
     ctx: &ReducerContext,
     caster: u64,
     explicit: u64,
     entries: &[u32],
-    range: f32,
+    spell: &Spell,
 ) -> Option<u64> {
     let units = ctx.db.game_world_entity();
     let caster = units.guid().find(caster)?;
     let reach = crate::combat::reach::combat_reach(ctx, &caster);
+    let range = spell.range_yd as f32;
     let by_entry = units.by_entry();
     let candidates = entries.iter().flat_map(|&entry| by_entry.filter(entry));
     candidates
         .filter(|unit| {
-            !unit.dead && crate::helpers::in_same_partition(unit, caster.map_id, caster.instance_id)
+            scripted_state_matches(spell.spell_id, unit)
+                && crate::helpers::in_same_partition(unit, caster.map_id, caster.instance_id)
         })
         .filter_map(|unit| {
             let distance = crate::world::distance_sq(ctx, &caster, &unit);
@@ -379,7 +392,7 @@ pub(crate) fn select_targets(
         // Both the heal and energize effects share the same scripted recipient.
         if let Some(entry) = crate::encounter::dungeons::scarlet_monastery::spell_target(e.spell_id)
         {
-            return scripted_creature(ctx, caster_guid, explicit, &[entry], hdr.range_yd as f32)
+            return scripted_creature(ctx, caster_guid, explicit, &[entry], hdr)
                 .into_iter()
                 .collect();
         }
@@ -410,7 +423,7 @@ pub(crate) fn select_targets(
             _ => &[],
         };
         if !entries.is_empty() {
-            return scripted_creature(ctx, caster_guid, explicit, entries, hdr.range_yd as f32)
+            return scripted_creature(ctx, caster_guid, explicit, entries, hdr)
                 .into_iter()
                 .collect();
         }
@@ -3719,6 +3732,24 @@ fn pickpocket_copper(level: u32) -> u32 {
 
 #[cfg(test)]
 mod effect_handler_tests {
+    #[test]
+    fn symbol_of_life_requires_a_creature_corpse_even_in_the_dead_pose() {
+        for entry in [6172, 6177] {
+            let mut unit = crate::helpers::tests::entity(1, 0, 0, 341, 341);
+            unit.entry = entry;
+            unit.unit_bytes_1 = 7;
+            unit.dynamic_flags = lyracore_shared::constants::unit_dynamic_flags::DEAD;
+            assert!(!super::scripted_state_matches(8593, &unit));
+            assert!(super::scripted_state_matches(8283, &unit));
+            unit.dead = true;
+            unit.health = 0;
+            assert!(super::scripted_state_matches(8593, &unit));
+            assert!(!super::scripted_state_matches(8283, &unit));
+            unit.type_mask |= lyracore_shared::constants::type_mask::PLAYER_BIT;
+            assert!(!super::scripted_state_matches(8593, &unit));
+        }
+    }
+
     #[test]
     fn feed_sarilus_prefers_the_charmer_and_never_falls_back_to_self() {
         assert_eq!(super::caster_master(None, 0), None);
