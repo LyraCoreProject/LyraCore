@@ -1,7 +1,8 @@
 mod support;
 
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, TEST_WOLF_ENTRY};
-use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_package_delta::{packed_race_class_id, packed_spell_effect_id};
+use lyracore_shared::constants::start_human_warrior as start;
 use lyracore_shared::spell::taxonomy::{
     A_SPELLMOD_FLAT, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_IGNORE_RESISTANCES, E_CAST_FRIEND_OR_FOE,
     E_DAMAGE, E_HEAL, P_SPELLMOD_OP, P_SPELL_ID, SPELLMOD_OP_CRITICAL_CHANCE, T_SELF,
@@ -345,6 +346,22 @@ fn spawn_character(
     (race, class): (u8, u8),
     faction: u32,
 ) -> u64 {
+    // Only the human warrior start is seeded. Place both test races at the caster's start.
+    standalone.insert_row(
+        "game_start_position",
+        &[
+            ("race_class", &packed_race_class_id(race, class)),
+            ("race", &race),
+            ("class", &class),
+            ("map_id", &start::MAP_ID),
+            ("zone_id", &start::ZONE_ID),
+            ("x", &start::X),
+            ("y", &start::Y),
+            ("z", &start::Z),
+            ("orientation", &start::ORIENTATION),
+            ("display_id", &if race == 2 { 51 } else { 49 }),
+        ],
+    );
     standalone.assert_call(
         "debug_create_package_character",
         &[
@@ -432,7 +449,7 @@ fn charges(standalone: &Standalone) -> Option<u8> {
         .map(|row| row["proc_charges"].parse().unwrap())
 }
 
-// The spells whose SMSG_SPELL_GO the cast sends, in the order of the event ids.
+// The spells whose SMSG_SPELL_GO the cast sends, sorted by spell id.
 fn cast_spells(standalone: &Standalone, target: u64) -> Vec<u32> {
     let events = subscribe_with_fence(
         standalone,
@@ -466,5 +483,5 @@ fn go_event(standalone: &Standalone, spell_id: u32, target: u64) -> support::Row
     fence_subscription(standalone, &events);
     event_rows(&events, "game_spell_cast_event_live")
         .pop()
-        .expect("the heal's cast completes")
+        .expect("the child cast completes")
 }
