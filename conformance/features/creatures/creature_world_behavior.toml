@@ -2418,12 +2418,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_cthun.cpp:1996 `mob_eye_tentacle` (GetAI_eye_tentacle). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15744 Imperial Qiraji Destroyer: missing encounter or AI notification; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/world/world_event_wareffort.cpp:1478 `NPC_QIRAJI_DESTROYER`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 15769 Resonating Crystal: missing casts, movement or combat controls; vmangos C++ AI `npc_resonating_Crystal`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -2434,12 +2428,6 @@ description = "Creature 15802 Flesh Tentacle: missing movement or combat control
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_cthun.cpp:2016 `mob_giant_flesh_tentacle` (GetAI_flesh_tentacle). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15878 Warcaller Finster: missing speech; vmangos C++ AI `npc_aqwar_ch_attack`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/world_event_wareffort.cpp:1601 `npc_aqwar_ch_attack` (GetAI_npc_aqwar_cenarionhold_attack). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 15963 The Master's Eye: missing despawn or emote, speech; vmangos C++ AI `NullAI`. Bucket 2: C++ names the entry. Instance population 531, encounter support unverified."
@@ -3736,4 +3724,14 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/u2_e/follow.rs"
 function = "tooga_requires_torta_at_interaction_distance_out_of_combat"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/finster.rs"
+function = "destroyers_join_the_cenarion_hold_attack_with_four_minute_corpses"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/finster.rs"
+function = "finster_announces_eleven_waves_fifteen_minutes_apart"
 rung = "unit"

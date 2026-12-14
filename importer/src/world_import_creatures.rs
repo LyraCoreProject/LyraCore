@@ -1876,6 +1876,9 @@ pub(super) fn include_summoned_speakers(entries: &mut HashSet<u64>) {
 
 /// Include summoned creatures even when they have no world spawn in the slice.
 fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -> Result<()> {
+    if entries.contains(&15878) {
+        entries.extend([15743, 15744]);
+    }
     if entries.contains(&15370) || entries.contains(&15514) {
         entries.insert(15521);
     }

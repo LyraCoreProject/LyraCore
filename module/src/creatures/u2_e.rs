@@ -1,5 +1,6 @@
 //! Named creature callbacks from vmangos d9173eca, Wailing Caverns, Naxxramas and Kalimdor.
 mod buru;
+mod finster;
 pub(crate) mod follow;
 mod marks;
 pub(crate) mod naxx;
@@ -36,6 +37,7 @@ pub struct CreatureReaction {
     pub linked_unit: Option<u64>,
     pub volley_ms: u64,
     pub rain_ms: u64,
+    pub waves_sent: u8,
     pub web: web::WebCycle,
     pub peon: peon::Peon,
     pub origin_x: f32,
@@ -63,6 +65,7 @@ fn reaction(
     let origin = world::position(ctx, unit);
     CreatureReaction {
         escort: None,
+        waves_sent: 0,
         creature_guid: unit.guid,
         instance_id: unit.instance_id,
         due_ms,
@@ -96,7 +99,12 @@ fn ectoplasm(entry: u32) -> bool {
 }
 
 pub(super) fn spawned(ctx: &ReducerContext, unit: &WorldEntity) {
-    if matches!(unit.entry, follow::SHAY | follow::TOOGA) {
+    if unit.entry == finster::FINSTER {
+        forget(ctx, unit.guid);
+        arm(ctx, unit, time::now_ms(ctx) + 60000);
+    } else if unit.entry == finster::SAURFANG {
+        forget(ctx, unit.guid);
+    } else if matches!(unit.entry, follow::SHAY | follow::TOOGA) {
         follow::spawn(ctx, unit);
     } else if matches!(unit.entry, naxx::INSTRUCTOR | THADDIUS) {
         reset(ctx, unit);
@@ -110,6 +118,10 @@ pub(super) fn spawned(ctx: &ReducerContext, unit: &WorldEntity) {
 }
 
 pub(super) fn reset(ctx: &ReducerContext, unit: &WorldEntity) {
+    if unit.entry == finster::SAURFANG {
+        finster::evade(ctx, unit.guid);
+        return;
+    }
     if ectoplasm(unit.entry) {
         spell::strip_spell_auras(ctx, unit.guid, &FORMS);
     } else if !matches!(
@@ -351,6 +363,13 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
             forget(ctx, guid);
             continue;
         };
+        if unit.entry == finster::FINSTER {
+            finster::update(ctx, row, &unit, now);
+            continue;
+        }
+        if unit.entry == finster::SAURFANG {
+            continue;
+        }
         if row.escort.is_some() {
             follow::update(ctx, row, &unit, now);
             continue;
