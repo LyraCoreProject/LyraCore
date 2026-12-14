@@ -1,3 +1,4 @@
+use super::tests::{aimed, launch_script, script_conditions};
 use super::*;
 use crate::eventai::vmangos::tests::{event, source, step};
 
@@ -294,7 +295,10 @@ fn serpentis_encounter_tracks_aggro_evade_and_death_in_wailing_caverns() {
 #[test]
 fn thorsen_reopens_quest_giving_after_the_agents_die() {
     let mut source = source();
-    source.evaluable.extend([738, 775]);
+    script_conditions(
+        &mut source,
+        "(738,46,0,0,0,0,3),(775,47,738,121,0,0,0),(121,46,0,0,0,0,1)",
+    );
     let mut start = step(61, [738, 600, 0, 0]);
     start.delay = 1;
     start.ints[2] = 738;
@@ -367,7 +371,7 @@ fn thorsen_reopens_quest_giving_after_the_agents_die() {
 #[test]
 fn valve_summons_keep_the_quest_guard_and_address_the_user() {
     let mut source = source();
-    source.evaluable.insert(900);
+    script_conditions(&mut source, "(900,9,900,0,0,0,0)");
     let talk = speech(&mut source, 4704);
     register(&mut source, ScriptTable::Generic, 407201, vec![talk]);
     let worker = |entry, position| {
@@ -404,4 +408,116 @@ fn valve_summons_keep_the_quest_guard_and_address_the_user() {
     assert_eq!(rows.matches("selected>source,summon:3285:").count(), 2);
     assert_eq!(rows.matches("timed-or-corpse:1:15:1:0:407201:0").count(), 3);
     assert!(rows.contains("source>optional-selected,talk:4704"));
+}
+
+#[test]
+fn caldwells_point_arrival_orders_hallan_to_fire_at_reethe() {
+    let mut source = source();
+    source.event_ai_entries.insert(5046);
+    source.spells.insert(7105);
+    let mut arrival = event([504601, 0, 0]);
+    arrival.id = 504601;
+    arrival.entry = 5046;
+    arrival.kind = 29;
+    arrival.params = [9, 1, 0, 0];
+    source.events.push(arrival);
+    source.scripts.insert(504601, vec![launch_script(12738)]);
+    let mut hallan = speech(&mut source, 1721);
+    hallan.delay = 8;
+    hallan.target = 10;
+    hallan.target_params = [5045, 30];
+    hallan.flags = SWAP_FINAL;
+    let mut shoot = launch_script(12739);
+    shoot.delay = 11;
+    shoot.target = 10;
+    shoot.target_params = [5045, 30];
+    shoot.flags = SWAP_FINAL;
+    register(
+        &mut source,
+        ScriptTable::Generic,
+        12738,
+        vec![hallan, shoot],
+    );
+    register(
+        &mut source,
+        ScriptTable::Generic,
+        12739,
+        vec![aimed(15, [7105, 4, 0, 0], (10, [4980, 30]), 0)],
+    );
+    let entries = HashSet::from([4980, 5045, 5046]);
+    let (plan, _) = source.assemble(&entries, &entries);
+    assert!(plan.definition_rows[0].contains("504601,movement-inform:point:1,"));
+    let rows = plan.relay_definition_rows.join("\n");
+    assert!(rows.contains("11000,0,5,nearby-creature:5045:30>source,start-choices:12739"));
+    assert!(rows.contains("source>nearby-creature:4980:30,cast-options:7105:0:0:0:0:1"));
+}
+
+#[test]
+fn gerard_sends_theresa_on_her_route_and_answers_when_she_kneels() {
+    let mut source = source();
+    script_conditions(&mut source, "(5696,20,5697,5,0,0,2)");
+    source.event_ai_entries.insert(5696);
+    source.items.insert(2716);
+    source
+        .world
+        .creature_spawns
+        .extend([(41840, 5697), (38425, 5696)]);
+    let mut idle = event([569602, 0, 0]);
+    idle.id = 569602;
+    idle.entry = 5696;
+    idle.kind = 1;
+    idle.flags = 1;
+    idle.params = [30000, 45000, 230000, 300000];
+    source.events.push(idle);
+    let mut start = launch_script(569602);
+    start.condition = 5696;
+    source.scripts.insert(569602, vec![start]);
+    let theresa = (11, [41840, 0]);
+    let mut equip = aimed(19, [0; 4], theresa, SWAP_FINAL);
+    equip.delay = 2;
+    equip.ints[0] = 2716;
+    let mut bow = aimed(1, [2, 0, 0, 0], theresa, SWAP_FINAL);
+    bow.delay = 3;
+    let mut walk = aimed(60, [3, 1, 0, 0], theresa, SWAP_FINAL);
+    walk.delay = 6;
+    walk.ints[1] = 5697;
+    let mut say = speech(&mut source, 1995);
+    say.delay = 2;
+    register(
+        &mut source,
+        ScriptTable::Generic,
+        569602,
+        vec![say, equip, bow, walk],
+    );
+    let mut reset = step(19, [1, 0, 0, 0]);
+    reset.delay = 2;
+    let mut kneel = step(28, [8, 0, 0, 0]);
+    kneel.delay = 2;
+    let mut reply = speech(&mut source, 2011);
+    reply.target = 11;
+    reply.target_params = [38425, 0];
+    reply.flags = SWAP_FINAL;
+    reply.delay = 7;
+    register(
+        &mut source,
+        ScriptTable::CreatureMovement,
+        569702,
+        vec![reset, kneel, reply],
+    );
+    let entries = HashSet::from([5696, 5697]);
+    let (plan, _) = source.assemble(&entries, &entries);
+    assert!(plan.definition_rows[0].contains("lists:0:1::5696,"));
+    let rows = plan.relay_definition_rows.join("\n");
+    let girl = crate::world_import::world_guid(5697, 41840);
+    let gerard = crate::world_import::world_guid(5696, 38425);
+    for action in [
+        "set-equipment:0:2716:0:0",
+        "emote:2",
+        "start-waypoints:3:1:0:0:0:5697",
+    ] {
+        assert!(rows.contains(&format!("creature-guid:{girl}>source,{action}")));
+    }
+    assert!(rows.contains("source>optional-selected,set-equipment:1:0:0:0"));
+    assert!(rows.contains("source>optional-selected,set-stand-state:8"));
+    assert!(rows.contains(&format!("creature-guid:{gerard}>source,talk:2011")));
 }
