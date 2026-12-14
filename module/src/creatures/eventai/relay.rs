@@ -486,6 +486,69 @@ pub enum RelayInstruction {
     MoveHome,
     InterruptDelayedCasts(u32),
     Follow(super::FollowInstruction),
+    Teleport(ScriptTeleport),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScriptTeleport {
+    map: u32,
+    pose: super::HomePose,
+}
+
+impl ScriptTeleport {
+    pub(super) fn parse(map: &str, pose: [&str; 4]) -> Result<Self, String> {
+        let [x, y, z, o] = pose.map(parse_f32);
+        let pose = [x?, y?, z?, o?];
+        if !pose.into_iter().all(f32::is_finite) {
+            return Err("invalid teleport coordinate".into());
+        }
+        let [x, y, z, facing] = pose.map(f32::to_bits);
+        Ok(Self {
+            map: parse_u32(map)?,
+            pose: super::HomePose { x, y, z, facing },
+        })
+    }
+
+    // Unit::NearTeleportTo leaves a creature on its own map, even when the command names map 0.
+    fn place_creature(self, unit: &mut crate::WorldEntity, clock: crate::world::MoveClock) {
+        let point = self.pose.point();
+        unit.place(point.x, point.y, point.z, clock).unexplored();
+        unit.turn(f32::from_bits(self.pose.facing));
+        unit.leg_ends_ms = 0;
+    }
+
+    pub(super) fn apply(self, ctx: &ReducerContext, mut unit: crate::WorldEntity) -> bool {
+        if !unit.is_player() {
+            let clock = crate::world::MoveClock::realm(ctx, &unit, crate::time::now_ms_u32(ctx));
+            self.place_creature(&mut unit, clock);
+            crate::creatures::leg::park_facing(ctx, &unit, f32::from_bits(self.pose.facing));
+            unit.update(ctx);
+            return true;
+        }
+        let instance = if self.map == unit.map_id {
+            unit.instance_id
+        } else if crate::instance::is_dungeon_map(self.map) {
+            if crate::instance::raid_entry_refused(ctx, unit.guid, self.map) {
+                return false;
+            }
+            let Ok(run) = crate::instance::resolve_or_create_instance(ctx, unit.guid, self.map)
+            else {
+                return false;
+            };
+            run
+        } else {
+            0
+        };
+        let point = self.pose.point();
+        crate::world::teleport(
+            ctx,
+            unit.guid,
+            self.map,
+            instance,
+            [point.x, point.y, point.z, f32::from_bits(self.pose.facing)],
+        )
+        .is_ok()
+    }
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1538,6 +1601,10 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
     }
     let fields = encoded.split(':').collect::<Vec<_>>();
     match fields.as_slice() {
+        ["teleport", map, x, y, z, o] => Ok(RelayInstruction::Teleport(ScriptTeleport::parse(
+            map,
+            [x, y, z, o],
+        )?)),
         ["set-home" | "default-movement", ..] => {
             super::loader::parse_home_or_default(&fields).map(RelayInstruction::ScriptMovement)
         }
@@ -2602,6 +2669,10 @@ fn apply_leaf_for_pair(
             crate::spell::interrupt_non_melee_spells(ctx, guid, *spell_id);
             Ok(())
         }
+        RelayInstruction::Teleport(step) => step
+            .apply(ctx, live_unit_in_run(ctx, run, guid)?)
+            .then_some(())
+            .ok_or_else(|| "script teleport refused".into()),
         RelayInstruction::InterruptDelayedCasts(spell_id) => {
             live_unit_in_run(ctx, run, guid)?;
             crate::spell::interrupt_scripted(ctx, guid, *spell_id, true);
@@ -4087,6 +4158,24 @@ fn parse_f32(value: &str) -> Result<f32, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn barthilas_teleports_inside_his_own_instance_and_faces_the_exit() {
+        let RelayInstruction::Teleport(step) =
+            parse_instruction("teleport:0:4068.74:-3535.97:122.825:2.47837").unwrap()
+        else {
+            panic!("expected teleport");
+        };
+        let mut unit = crate::WorldEntity::blank(11, 329, 77, [0.; 4]);
+        unit.leg_ends_ms = 9000;
+        step.place_creature(&mut unit, crate::world::MoveClock::At(10));
+        assert_eq!((unit.map_id, unit.instance_id), (329, 77));
+        let mut expected =
+            crate::WorldEntity::blank(11, 329, 77, [4068.74, -3535.97, 122.825, 2.47837]);
+        expected.last_move_ms = 10;
+        assert!(unit == expected);
+        assert!(parse_instruction("teleport:0:NaN:0:1:2").is_err());
+    }
 
     fn step(offset_ms: u32, instruction: RelayInstruction) -> RelayStep {
         RelayStep {

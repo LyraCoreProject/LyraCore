@@ -1232,6 +1232,9 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
             spell, permanent,
         )?)),
         ["interrupt-casts", spell] => Ok(CreatureInstruction::InterruptCasts(parse_u32(spell)?)),
+        ["teleport", map, x, y, z, o] => Ok(CreatureInstruction::Teleport(
+            super::relay::ScriptTeleport::parse(map, [x, y, z, o])?,
+        )),
         ["interrupt-casts", spell, "delayed"] => Ok(CreatureInstruction::InterruptDelayedCasts(
             parse_u32(spell)?,
         )),
