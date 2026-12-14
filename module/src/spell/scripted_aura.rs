@@ -126,6 +126,41 @@ pub(super) fn companions(a: u32, b: u32) -> bool {
         || linked_child(pair.0) == Some(pair.1)
 }
 
+pub(crate) fn temporary_health(spell: u32, kind: u8) -> bool {
+    matches!(spell, 12976 | 23782) && kind == lyracore_shared::spell::taxonomy::A_MOD_HEALTH_POWER
+}
+
+fn shift_health(unit: &mut WorldEntity, delta: i32) {
+    if !unit.dead && unit.health > 0 {
+        unit.health = unit
+            .health
+            .saturating_add_signed(delta)
+            .min(unit.max_health)
+            .max(1);
+    }
+}
+
+fn gift_heal(maximum: u32, draw: f32) -> i32 {
+    (maximum as f32 * 0.15 + draw).floor() as i32
+}
+
+// The maximum has already been projected. Removal reverses this order.
+pub(super) fn health_gained(ctx: &ReducerContext, target: u64, spell: u32, points: i32) {
+    use super::cast::resolve::{custom_cast, CastOrigin, CastRequest};
+    let Ok(mut unit) = crate::helpers::live_entity(ctx, target) else {
+        return;
+    };
+    shift_health(&mut unit, points);
+    let unit = unit.update(ctx);
+    if spell == 23782 {
+        let req = CastRequest::new(target, 23783, unit.level as u8, target);
+        let amount = gift_heal(unit.max_health, ctx.random());
+        if let Err(err) = custom_cast(ctx, req, CastOrigin::Triggered, amount) {
+            log::info!("Gift of Life heal failed: {err}");
+        }
+    }
+}
+
 fn permanent_feign(unit: &mut WorldEntity, apply: bool) {
     use lyracore_shared::constants::unit_dynamic_flags;
     if apply {
@@ -260,6 +295,12 @@ fn removal(spell: u32, cause: Shed) -> Option<Removal> {
 
 pub(super) fn removed(ctx: &ReducerContext, aura: &Aura, cause: Shed) {
     super::grobbulus::removed(ctx, aura, cause);
+    if temporary_health(aura.spell_id, aura.eff_kind) {
+        if let Some(mut unit) = ctx.db.game_world_entity().guid().find(aura.target_guid) {
+            shift_health(&mut unit, aura.amount.saturating_neg());
+            unit.update(ctx);
+        }
+    }
     if aura.spell_id == 29266 && !super::feigns_death(ctx, aura.target_guid) {
         if let Some(mut unit) = ctx
             .db
@@ -460,6 +501,30 @@ pub(super) fn tick(ctx: &ReducerContext, aura: &Aura) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn temporary_health_is_spent_before_the_maximum_falls_and_never_revives() {
+        use lyracore_shared::spell::taxonomy::A_MOD_HEALTH_POWER;
+        assert!(temporary_health(12976, A_MOD_HEALTH_POWER));
+        assert!(temporary_health(23782, A_MOD_HEALTH_POWER));
+        assert!(!temporary_health(23783, A_MOD_HEALTH_POWER));
+        assert!(!temporary_health(12976, A_FLAG));
+        let mut unit = WorldEntity::blank(1, 0, 0, [0.0; 4]);
+        unit.max_health = 1150;
+        unit.health = 800;
+        shift_health(&mut unit, 150);
+        assert_eq!(unit.health, 950);
+        assert_eq!(gift_heal(unit.max_health, 0.4), 172);
+        assert_eq!(gift_heal(unit.max_health, 0.6), 173);
+        shift_health(&mut unit, -150);
+        assert_eq!(unit.health, 800);
+        unit.health = 150;
+        shift_health(&mut unit, -150);
+        assert_eq!(unit.health, 1);
+        unit.health = 0;
+        shift_health(&mut unit, -150);
+        assert_eq!(unit.health, 0);
+    }
 
     #[test]
     fn shadowmeld_links_elusiveness_only_for_a_player() {

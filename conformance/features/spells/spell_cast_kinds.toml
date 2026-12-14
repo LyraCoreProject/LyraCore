@@ -2348,11 +2348,10 @@ path = "module/src/mount.rs"
 symbol = "check_mount_cast"
 evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_summon_black_qiraji_battle_tank at 678 (SummonBlackQirajiBattleTankScript). The mount gate skips script effect 77 because it has no A_MOUNTED effect. vmangos exempts the Temple of Ahn’Qiraj from the map restriction."
 
-[[known_gaps]]
-description = "Hammer of Wrath (24239, 24274, 24275) now applies both spell and weapon damage bonuses. Its critical chance still uses a ranged attack."
-path = "module/src/spell/bonuses.rs"
-symbol = "spell_damage_done_float"
-evidence = "vmangos d9173eca src/scripts/spells/spell_paladin.cpp:20 PaladinHammerOfWrathScript sets BASE_ATTACK for melee critical chance. The Module still uses the ranged attack roll for damage class 3."
+[[tests]]
+path = "module/src/combat/attack_table.rs"
+function = "hammer_ranks_take_melee_crit_on_the_ranged_table"
+rung = "unit"
 
 [[known_gaps]]
 description = "Reckoning (20178) grants no stored extra swing on a proc. vmangos adds one swing per proc up to four."
@@ -2433,11 +2432,10 @@ path = "module/src/spell/cast/scripted_effect/threat.rs"
 symbol = "arcane_vacuum"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp EffectTeleUnitsFaceCaster uses GetClosePoint. src/game/Objects/Object.cpp:2742-2800 checks occupied positions and line of sight when DetectPosCollision is enabled. The Module projects the two bounding radii and snaps the height without that search."
 
-[[known_gaps]]
-description = "Deep Wounds (12162, 12850, 12868) compares the active attack timers but does not include carried swing stamps after a target switch."
-path = "module/src/spell/cast/scripted_effect/custom.rs"
-symbol = "weapon_range"
-evidence = "vmangos d9173eca SpellEffects.cpp:742 compares both attack timers. The Module uses the active melee row. combat/swing_clock.rs also carries hand timers across changes of victim."
+[[tests]]
+path = "module/src/spell/cast/scripted_effect/custom_tests.rs"
+function = "deep_wounds_compares_carried_hands_even_without_an_active_victim"
+rung = "unit"
 
 [[known_gaps]]
 description = "Crystal Prison (23019) lacks the caster’s world mask, creating spell ID and spawn animation. When no respawn is armed, the prison and creature use the spawn delay or the default creature respawn delay."
@@ -2632,11 +2630,10 @@ path = "module/src/spell/presentation.rs"
 symbol = "transform_template"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:2644-2700. At build 5875 its transform has misc value zero. Core c16fa4b8f importer/src/spell.rs:437 treats it as a creature entry and presentation.rs:24-65 looks up a template without this selection."
 
-[[known_gaps]]
-description = "The Last Stand 12976 and Gift of Life 23782 child Auras lack their matching current health gain and loss, leaving a living target at least one health on removal. Gift of Life also omits the 23783 heal for 15% of the increased maximum."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:4874-4893. See also 4914-4936. Independent of the parent casts, Core c16fa4b8f importer/src/spell_kind.rs:121 maps aura 34 to A_MOD_HEALTH_POWER. targeting.rs:1752 stores it and tables.rs:815-826 plus modifiers/stats.rs:127-131 do not project that kind into vitals."
+[[tests]]
+path = "module/src/spell/scripted_aura.rs"
+function = "temporary_health_is_spent_before_the_maximum_falls_and_never_revives"
+rung = "unit"
 
 [[tests]]
 path = "module/src/gameobject/lifecycle.rs"
