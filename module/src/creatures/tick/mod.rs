@@ -79,6 +79,35 @@ pub struct CreatureSpline {
 }
 
 impl CreatureSpline {
+    /// Transform the entire path before sampling it or packing its intermediate points.
+    pub(crate) fn relative_to(&mut self, deck: crate::transport::timetable::Pose) {
+        self.transform(|point| deck.relative(point));
+    }
+
+    fn transform(&mut self, transform: impl Fn([f32; 4]) -> [f32; 4]) {
+        [self.sx, self.sy, self.sz, _] = transform([self.sx, self.sy, self.sz, 0.0]);
+        [self.dx, self.dy, self.dz, self.facing_angle] =
+            transform([self.dx, self.dy, self.dz, self.facing_angle]);
+        if let Some(path) = &mut self.path {
+            for point in &mut path.points {
+                [point.x, point.y, point.z, _] = transform([point.x, point.y, point.z, 0.0]);
+            }
+        }
+    }
+
+    /// Keep the same id and timing. Clients already move this spline with the ship.
+    pub(crate) fn carry(
+        mut self,
+        ctx: &ReducerContext,
+        previous: crate::transport::timetable::Pose,
+        now: crate::transport::timetable::Pose,
+    ) {
+        self.transform(|world| now.carry(previous.relative(world)));
+        (self.grid_x, self.grid_y) = spatial::grid_cell(self.sx, self.sy);
+        self.cell = spatial::grid_cell_id(self.grid_x, self.grid_y);
+        ctx.db.game_creature_spline().guid().update(self);
+    }
+
     #[cfg(feature = "debug_reducers")]
     pub(crate) fn repair_cell(mut self, ctx: &ReducerContext) {
         self.cell = lyracore_shared::spatial::grid_cell_id(self.grid_x, self.grid_y);

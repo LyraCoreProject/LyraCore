@@ -125,6 +125,35 @@ fn packet(row: &CreatureSpline, replay_at: Option<u64>) -> Option<Packet> {
         .ok()
 }
 
+fn deck_packet(
+    row: &CreatureSpline,
+    replay_at: Option<u64>,
+    carrier: u64,
+    deck: crate::transport::timetable::Pose,
+) -> Option<Packet> {
+    let mut relative = row.clone();
+    relative.relative_to(deck);
+    let mut movement = packet(&relative, replay_at)?;
+    let after_mover = 1 + movement.body.first()?.count_ones() as usize;
+    let mut guid = Vec::with_capacity(9);
+    codec::write_packed_guid_u64(&mut guid, carrier);
+    movement.body.splice(after_mover..after_mover, guid);
+    movement.opcode = 0x02AE; // SMSG_MONSTER_MOVE_TRANSPORT
+    Some(movement)
+}
+
+fn movement_packet(
+    ctx: &ReducerContext,
+    row: &CreatureSpline,
+    replay_at: Option<u64>,
+) -> Option<Packet> {
+    if let Some((carrier, deck)) = crate::transport::creature_deck(ctx, row.guid, row.map_id) {
+        deck_packet(row, replay_at, carrier, deck)
+    } else {
+        packet(row, replay_at)
+    }
+}
+
 fn current(ctx: &ReducerContext, row: &CreatureSpline) -> bool {
     ctx.db
         .game_world_entity()
@@ -146,7 +175,7 @@ pub(crate) fn spline_changed(ctx: &ReducerContext, row: &CreatureSpline) {
     {
         return;
     }
-    if let Some(packet) = packet(row, None) {
+    if let Some(packet) = movement_packet(ctx, row, None) {
         let controller = if lyracore_shared::guid::is_unit(row.guid) {
             crate::spell::charm::possessor_of(ctx, row.guid)
         } else {
@@ -179,7 +208,7 @@ pub(super) fn spline(ctx: &ReducerContext, guid: u64) -> Option<Packet> {
         .guid()
         .find(guid)
         .filter(|row| current(ctx, row))
-        .and_then(|row| packet(&row, Some(now)))
+        .and_then(|row| movement_packet(ctx, &row, Some(now)))
 }
 
 fn equipment_is_current(ctx: &ReducerContext, row: &crate::EncounterEquip) -> bool {
@@ -312,6 +341,27 @@ mod tests {
 
     fn point(body: &[u8], offset: usize) -> [f32; 3] {
         [offset, offset + 4, offset + 8].map(|at| f32::from_bits(word(body, at)))
+    }
+
+    #[test]
+    fn a_chase_aboard_packs_the_ship_and_replays_in_deck_coordinates() {
+        let deck = crate::transport::timetable::Pose {
+            map_id: 0,
+            position: [0.0, -2.0, 5.0],
+            orientation: std::f32::consts::FRAC_PI_2,
+        };
+        let carrier = crate::transport::guid(42);
+        for (now, y) in [(None, 0.0), (Some(1_500_000), -2.5)] {
+            let sent = deck_packet(&leg(), now, carrier, deck).unwrap();
+            assert_eq!(sent.opcode, 0x02AE);
+            assert_eq!(&sent.body[..6], &[1, 1, 0xC1, 42, 0xC0, 0x1F]);
+            let close = |a: [f32; 3], b: [f32; 3]| {
+                a.into_iter().zip(b).all(|(a, b)| (a - b).abs() < 0.00001)
+            };
+            assert!(close(point(&sent.body, 6), [2.0, y, -5.0]));
+            assert_eq!(word(&sent.body, 18), 7);
+            assert!(close(point(&sent.body, 35), [2.0, -10.0, -5.0]));
+        }
     }
 
     #[test]

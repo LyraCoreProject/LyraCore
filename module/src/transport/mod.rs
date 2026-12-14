@@ -2,6 +2,7 @@ use lyracore_protocol::messages::vanilla::TransportInfo;
 use lyracore_shared::movement_flags::ON_TRANSPORT;
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration, Timestamp};
 
+use crate::game_creature_spline;
 use crate::taxi::game_taxi_path_node;
 use crate::world::{game_world_entity, MoveClock, WorldEntity};
 
@@ -45,6 +46,48 @@ pub struct TransportPassenger {
     pub y: f32,
     pub z: f32,
     pub orientation: f32,
+    /// The ship pose at which a creature's world-space leg is stored.
+    #[default(None::<DeckFrame>)]
+    pub deck: Option<DeckFrame>,
+}
+
+#[derive(Clone, Copy, spacetimedb::SpacetimeType)]
+pub struct DeckFrame {
+    x: f32,
+    y: f32,
+    z: f32,
+    orientation: f32,
+}
+
+impl DeckFrame {
+    fn new(pose: Pose) -> Self {
+        let [x, y, z] = pose.position;
+        Self {
+            x,
+            y,
+            z,
+            orientation: pose.orientation,
+        }
+    }
+
+    fn pose(self, map_id: u32) -> Pose {
+        Pose {
+            map_id,
+            position: [self.x, self.y, self.z],
+            orientation: self.orientation,
+        }
+    }
+
+    fn at_passenger(world: [f32; 4], offset: [f32; 4]) -> Self {
+        let orientation = world[3] - offset[3];
+        let (sin, cos) = orientation.sin_cos();
+        Self {
+            x: world[0] - offset[0] * cos + offset[1] * sin,
+            y: world[1] - offset[0] * sin - offset[1] * cos,
+            z: world[2] - offset[2],
+            orientation,
+        }
+    }
 }
 
 /// Offline riders travel with the Character, outside the live carry index.
@@ -470,6 +513,7 @@ pub(crate) fn passenger_moved(
         y: tail.position.y,
         z: tail.position.z,
         orientation: tail.orientation,
+        deck: None,
     };
     let world = pose.carry(offset(&passenger));
     if aboard.is_some() {
@@ -529,6 +573,7 @@ fn follow_passenger(
         follower.movement_flags |= ON_TRANSPORT;
         TransportPassenger {
             character_guid: follower.guid,
+            deck: Some(DeckFrame::at_passenger(target, offset(&passenger))),
             ..passenger
         }
     })
@@ -610,6 +655,7 @@ pub(crate) fn restore(
         y: saved.y,
         z: saved.z,
         orientation: saved.orientation,
+        deck: None,
     };
     let destination = ctx
         .db
@@ -767,13 +813,49 @@ pub fn carry_transport_passengers(ctx: &ReducerContext, schedule: TransportCarry
             Some(entity) if entity.map_id == map_id && entity.instance_id == 0 => {
                 // A pose on the next map waits for its crossing to carry the Passenger there.
                 if pose.map_id == map_id {
-                    carry(ctx, entity, pose.carry(offset(&passenger)));
+                    let world = pose.carry(offset(&passenger));
+                    if let Some(deck) = passenger.deck {
+                        if let Some(leg) = ctx.db.game_creature_spline().guid().find(entity.guid) {
+                            leg.carry(ctx, deck.pose(map_id), pose);
+                        }
+                        ctx.db.game_transport_passenger().character_guid().update(
+                            TransportPassenger {
+                                deck: Some(DeckFrame::new(pose)),
+                                ..passenger
+                            },
+                        );
+                    }
+                    carry(ctx, entity, world);
                 }
             }
             None if crate::native::is_world_porting(ctx, passenger.character_guid) => {}
             _ => leave(ctx, passenger.character_guid),
         }
     }
+}
+
+pub(crate) fn creature_deck(ctx: &ReducerContext, mover: u64, map_id: u32) -> Option<(u64, Pose)> {
+    let row = passenger(ctx, mover)?;
+    Some((guid(row.transport_entry), row.deck?.pose(map_id)))
+}
+
+/// Creature AI writes world coordinates. Keep its offset in step with a landing or turn
+/// so the next ship update carries the new position instead of the boarding point.
+pub(crate) fn creature_moved(ctx: &ReducerContext, entity: &WorldEntity) {
+    let Some(mut row) = passenger(ctx, entity.guid) else {
+        return;
+    };
+    let Some(frame) = row.deck else { return };
+    let deck = frame.pose(entity.map_id);
+    let world = crate::world::Position::stored(entity).pose();
+    if deck.carry(offset(&row)) == world {
+        return;
+    }
+    [row.x, row.y, row.z, row.orientation] = deck.relative(world);
+    ctx.db
+        .game_transport_passenger()
+        .character_guid()
+        .update(row);
 }
 
 fn offset(passenger: &TransportPassenger) -> [f32; 4] {
@@ -803,6 +885,7 @@ mod boarding_tests {
             y: 2.0,
             z: 3.0,
             orientation: 0.5,
+            deck: None,
         };
         let at = [35.0, -45.0, 8.0, 1.0];
         let deck = super::follow_passenger(&mut follower, at, Some(rider.clone())).unwrap();
