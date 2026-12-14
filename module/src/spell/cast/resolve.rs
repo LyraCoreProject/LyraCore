@@ -1645,7 +1645,17 @@ fn run_spell_effects(
     let harmful = crate::spell::spell_is_harmful(hdr, effects);
     let can_trigger =
         crate::spell::proc::cast_can_trigger(origin, request.is_item_cast(), hdr, harmful);
-    let in_flight = flights.launch(ctx, can_trigger, |unit| targets.is_secondary(unit));
+    let (in_flight, scheduled) =
+        flights.launch(ctx, can_trigger, |unit| targets.is_secondary(unit));
+    // SpellCaster::SetCurrentCastedSpell: a non-triggered cast takes the generic slot, which a
+    // travelling spell keeps until another generic cast replaces it.
+    if !origin.is_triggered_for_launch()
+        && !hdr.channelled()
+        && !queues_next_swing(effects)
+        && hdr.cast_flags & CAST_FLAG_RANGED_AUTO_REPEAT == 0
+    {
+        crate::spell::control::hold_generic_launch(ctx, caster_guid, hdr.spell_id, scheduled);
+    }
     targets.answer_rest();
     targets.refund_avoided_cost();
     answer_whole_refusals(&targets, harmful, can_trigger, &landed, &in_flight);
@@ -4476,6 +4486,8 @@ pub(crate) fn begin_loaded_cast(
     for id in stale {
         pending.scheduled_id().delete(id);
     }
+    // The preparing cast replaces a travelling spell in the generic slot.
+    crate::spell::control::release_generic_launch(ctx, caster_guid);
     let cast = pending.insert(PendingCast::scheduled(
         request,
         crate::time::schedule_time(ctx, fire_at),

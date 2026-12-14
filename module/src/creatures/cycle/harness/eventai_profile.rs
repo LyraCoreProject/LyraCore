@@ -356,7 +356,7 @@ fn interrupt_casts_filters_each_source_slot_and_continues_even_without_a_match()
             1,
             InstructionSelection::All,
             vec![
-                CreatureInstruction::InterruptCasts(spell),
+                CreatureInstruction::InterruptCasts(spell, false),
                 CreatureInstruction::SetPhase(SetPhaseInstruction { phase: 1 }),
             ],
         );

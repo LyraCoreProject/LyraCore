@@ -434,6 +434,8 @@ tests = [
     { path = "importer/src/spell.rs", function = "common_kitten_spells_summon_one_guardian_at_the_caster", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "common_kitten_stays_for_the_transformation_then_follows_its_owner", rung = "unit" },
     { path = "module/tests/conditions.rs", function = "cupids_dart_checks_the_targets_mini_pet_and_leaves_guardians_alone", rung = "durable_module" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "a_delayed_interruption_keeps_the_later_quest_end_dialogue", rung = "unit" },
+    { path = "module/tests/eventai_runtime_boundaries.rs", function = "delayed_interrupt_cancels_only_the_spell_still_in_the_generic_slot", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -551,12 +553,6 @@ description = "Not yet compared field by field with creature_script_behavior; th
 path = "module/src/creatures/eventai/edges.rs"
 symbol = "eventai_on_receive_emote"
 evidence = "creature_script_behavior step wave; vmangos d9173eca src/game/AI/CreatureEventAI.cpp:838 ReceiveEmote, src/game/Handlers/ChatHandler.cpp:752"
-
-[[known_gaps]]
-description = "Script command 5 (SCRIPT_COMMAND_INTERRUPT_CASTS) cannot interrupt delayed spells."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. Of five rows, quest_end_scripts 985 sets withDelayed and creature_ai_scripts 184204 swaps the final source. See vmangos d9173eca ScriptCommands.cpp Map::ScriptCommand_InterruptCasts and SpellCaster.cpp SpellCaster::InterruptNonMeleeSpells. PendingSpellImpact does not identify the current generic cast."
 
 [[known_gaps]]
 description = "Script command 6 (SCRIPT_COMMAND_TELEPORT_TO) is refused by both the EventAI and delayed script compilers."

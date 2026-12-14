@@ -1,6 +1,7 @@
 mod support;
 
 use lyracore_package_delta::fixture_ids::{FLIGHT_MASTER_ENTRY, TEST_WOLF_ENTRY};
+use lyracore_shared::guid;
 use support::{poll_until, Standalone, POLL_TIMEOUT};
 
 #[test]
@@ -260,4 +261,54 @@ fn delayed_speech_uses_the_authored_chat_override() {
     )
     .iter()
     .any(|row| row["message"] == "Examining the patient.")));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn delayed_interrupt_cancels_only_the_spell_still_in_the_generic_slot() {
+    const ACTOR: &str = r#"{"guid":1,"ownership":null}"#;
+    let wolf = guid::creature(TEST_WOLF_ENTRY, 1).to_string();
+    let shard = {
+        let mut shard = Standalone::start("script-delayed-interrupt");
+        shard.publish_module();
+        shard
+    };
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_sql("UPDATE game_character SET class = 8 WHERE guid = 1");
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.assert_call("debug_learn_spell", &["1", "133"]);
+    // Every Fireball travels for at least 500 seconds.
+    shard.assert_sql(
+        "UPDATE game_spell SET cast_time_ms = 0, gcd_ms = 0, cooldown_ms = 0, cost = 0, \
+         speed_yps = 0.01 WHERE spell_id = 133",
+    );
+    let in_flight = || {
+        let mut ids: Vec<u64> = shard
+            .query_rows("SELECT scheduled_id FROM game_pending_spell_impact WHERE caster_guid = 1")
+            .iter()
+            .map(|row| row["scheduled_id"].parse().unwrap())
+            .collect();
+        ids.sort_unstable();
+        ids
+    };
+    shard.assert_call("gw_cast_spell", &[ACTOR, "133", &wolf]);
+    shard.assert_call("gw_cast_spell", &[ACTOR, "133", &wolf]);
+    let launched = in_flight();
+    assert_eq!(launched.len(), 2, "both Fireballs must still be travelling");
+
+    // Without withDelayed the travelling spell keeps the generic slot.
+    shard.assert_call("debug_script_interrupt_casts", &["1", "133", "false"]);
+    assert_eq!(in_flight(), launched);
+    // A filter for another spell leaves it as well.
+    shard.assert_call("debug_script_interrupt_casts", &["1", "2050", "true"]);
+    assert_eq!(in_flight(), launched);
+    // withDelayed cancels the newer Fireball only: the older one left the slot when it was replaced.
+    shard.assert_call("debug_script_interrupt_casts", &["1", "133", "true"]);
+    assert_eq!(in_flight(), [launched[0]]);
+    // The cancelled spell no longer holds the slot, so nothing else is cancelled.
+    shard.assert_call("debug_script_interrupt_casts", &["1", "0", "true"]);
+    assert_eq!(in_flight(), [launched[0]]);
+    assert!(shard
+        .query_rows("SELECT caster_guid FROM game_generic_launch WHERE caster_guid = 1")
+        .is_empty());
 }

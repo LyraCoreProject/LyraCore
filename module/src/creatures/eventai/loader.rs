@@ -794,6 +794,16 @@ pub(super) fn parse_script_aura(spell: &str, permanent: &str) -> Result<super::S
     })
 }
 
+/// Command 5's spell filter and an optional `delayed` marker for vmangos `withDelayed`.
+pub(super) fn parse_interruption(spell: &str, rest: &[&str]) -> Result<(u32, bool), String> {
+    let with_delayed = match rest {
+        [] => false,
+        ["delayed"] => true,
+        _ => return Err(format!("unknown interruption {rest:?}")),
+    };
+    Ok((parse_u32(spell)?, with_delayed))
+}
+
 fn object_selector(fields: &[&str], inherited: bool) -> Result<super::relay::RelaySubject, String> {
     let subject = super::relay::parse_subject(&fields.join(":"))?;
     if subject.is_gameobject() || inherited && subject == super::relay::RelaySubject::Selected {
@@ -843,7 +853,9 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
         }
         CreatureInstruction::SetAutoAttack(enabled) => ExtraCreatureAction::AutoAttack(enabled),
         CreatureInstruction::SetSpellList(choices) => ExtraCreatureAction::SpellList(choices),
-        CreatureInstruction::InterruptCasts(spell) => ExtraCreatureAction::Interrupt(spell),
+        CreatureInstruction::InterruptCasts(spell, with_delayed) => {
+            ExtraCreatureAction::Interrupt(spell, with_delayed)
+        }
         CreatureInstruction::CombatStop(InstructionTarget::SelfActor) => {
             ExtraCreatureAction::CombatStop
         }
@@ -1206,7 +1218,10 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
         ["add-aura", spell, permanent] => Ok(CreatureInstruction::AddAura(parse_script_aura(
             spell, permanent,
         )?)),
-        ["interrupt-casts", spell] => Ok(CreatureInstruction::InterruptCasts(parse_u32(spell)?)),
+        ["interrupt-casts", spell, rest @ ..] => {
+            let (spell, with_delayed) = parse_interruption(spell, rest)?;
+            Ok(CreatureInstruction::InterruptCasts(spell, with_delayed))
+        }
         ["remove-all-auras"] => Ok(CreatureInstruction::RemoveAura(RemoveAuraInstruction {
             spell_id: 0,
             target: InstructionTarget::SelfActor,
@@ -2939,7 +2954,7 @@ mod tests {
     fn canonical_profile_actions_decode_to_named_capabilities() {
         assert_eq!(
             parse_instruction("interrupt-casts:20815").unwrap(),
-            CreatureInstruction::InterruptCasts(20815)
+            CreatureInstruction::InterruptCasts(20815, false)
         );
         assert_eq!(
             parse_instruction("random-emote:11.18.0").unwrap(),

@@ -874,8 +874,9 @@ pub enum CreatureInstruction {
     ZoneCombatRefresh,
     UpdateCreatureTemplate(u32),
     TargetedEmote(EmoteInstruction),
-    /// Command 5 interrupts the source's non-melee slots. Zero matches every spell.
-    InterruptCasts(u32),
+    /// Command 5 interrupts the source's non-melee slots. Zero matches every spell; `true`
+    /// also cancels a travelling spell that still holds the generic slot.
+    InterruptCasts(u32, bool),
     PlaySound(PlaySoundInstruction),
     DistanceFromTarget(DistancingInstruction),
     TurnTo(TurnTo),
@@ -959,7 +960,7 @@ pub enum ExtraCreatureAction {
     Idle,
     AutoAttack(bool),
     SpellList(Vec<u32>),
-    Interrupt(u32),
+    Interrupt(u32, bool),
     CombatStop,
     Movement(MovementOperation),
     LethalFloor(SetLethalDamageFloorInstruction),
