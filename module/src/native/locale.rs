@@ -57,6 +57,14 @@ impl LocalizedText {
     }
 }
 
+pub(super) fn item_name(locale: u8, base: &str, suffix: &str) -> String {
+    match locale {
+        1 => format!("{suffix} {base}"),
+        4 | 5 => format!("{suffix}{base}"),
+        _ => format!("{base} {suffix}"),
+    }
+}
+
 pub(super) fn apply(ctx: &ReducerContext, locale: u8, field: u32, entry: u32, base: &mut String) {
     if locale == 0 || entry == 0 {
         return;

@@ -1,6 +1,8 @@
 // ChatHandler::isValidChatMessage checks visible text against the linked
 // record, including item quality and the suffix selected by a random property.
+use super::super::locale;
 use crate::{game_item_enchantment, game_item_random_property, game_item_template, game_spell};
+use lyracore_shared::constants::localized_text::{ITEM, PROPERTY_SUFFIX};
 use spacetimedb::ReducerContext;
 
 const COLORS: [u32; 7] = [
@@ -42,11 +44,10 @@ fn each_link(mut text: &str, mut valid: impl FnMut(u32, &str, &str) -> bool) -> 
 
 fn item_matches(
     color: u32,
-    (quality, name, random): (u8, &str, bool),
+    (quality, random): (u8, bool),
     properties: &str,
-    caption: &str,
+    mut matches: impl FnMut(Option<u32>) -> bool,
     mut enchant: impl FnMut(u32) -> bool,
-    mut suffix: impl FnMut(u32) -> Option<String>,
 ) -> bool {
     if COLORS.get(quality as usize) != Some(&color) {
         return false;
@@ -75,7 +76,7 @@ fn item_matches(
         if id == 0 {
             continue;
         }
-        if random && !has_suffix && suffix(id).is_some_and(|s| format!("{name} {s}") == caption) {
+        if random && !has_suffix && matches(Some(id)) {
             has_suffix = true;
         } else if !has_suffix {
             enchants += 1;
@@ -87,8 +88,32 @@ fn item_matches(
     if random {
         has_suffix
     } else {
-        name == caption
+        matches(None)
     }
+}
+
+// A sender may paste a link from another locale. Match both pieces in
+// the same locale, using the base record for any untranslated column.
+fn caption_matches(
+    caption: &str,
+    base: &str,
+    suffix: Option<&str>,
+    mut translated: impl FnMut(u8, bool) -> Option<String>,
+) -> bool {
+    (0..=8).any(|column| {
+        let name = translated(column, false);
+        let name = name.as_deref().unwrap_or(base);
+        if name.is_empty() {
+            return false;
+        }
+        if let Some(suffix) = suffix {
+            let localized = translated(column, true);
+            let suffix = localized.as_deref().unwrap_or(suffix);
+            !suffix.is_empty() && locale::item_name(column, name, suffix) == caption
+        } else {
+            name == caption
+        }
+    })
 }
 
 pub(super) fn valid(ctx: &ReducerContext, text: &str) -> bool {
@@ -99,7 +124,7 @@ pub(super) fn valid(ctx: &ReducerContext, text: &str) -> bool {
                     .parse::<u32>()
                     .ok()
                     .and_then(|spell| ctx.db.game_spell().spell_id().find(spell))
-                    .is_some_and(|spell| spell.name == caption);
+                    .is_some_and(|spell| !spell.name.is_empty() && spell.name == caption);
         }
         let Some((id, properties)) = payload
             .strip_prefix("item:")
@@ -116,9 +141,34 @@ pub(super) fn valid(ctx: &ReducerContext, text: &str) -> bool {
         };
         item_matches(
             color,
-            (item.quality, &item.name, item.random_property != 0),
+            (item.quality, item.random_property != 0),
             properties,
-            caption,
+            |property| {
+                let suffix = match property {
+                    Some(id) => match ctx.db.game_item_random_property().property_id().find(id) {
+                        Some(row) => Some(row.suffix),
+                        None => return false,
+                    },
+                    None => None,
+                };
+                caption_matches(
+                    caption,
+                    &item.name,
+                    suffix.as_deref(),
+                    |column, is_suffix| {
+                        let (field, entry) = if is_suffix {
+                            (PROPERTY_SUFFIX, property?)
+                        } else {
+                            (ITEM, item.entry)
+                        };
+                        locale::lookup(
+                            ctx,
+                            column,
+                            lyracore_shared::constants::localized_text::key(field, entry),
+                        )
+                    },
+                )
+            },
             |id| {
                 ctx.db
                     .game_item_enchantment()
@@ -126,13 +176,6 @@ pub(super) fn valid(ctx: &ReducerContext, text: &str) -> bool {
                     .filter(id)
                     .next()
                     .is_some()
-            },
-            |id| {
-                ctx.db
-                    .game_item_random_property()
-                    .property_id()
-                    .find(id)
-                    .map(|row| row.suffix)
             },
         )
     })
@@ -145,11 +188,10 @@ fn strict_links_close_every_sequence_and_check_item_colors_names_and_properties(
             payload.strip_prefix("item:42:").is_some_and(|props| {
                 item_matches(
                     color,
-                    (2, "Ring", true),
+                    (2, true),
                     props,
-                    caption,
+                    |id| id == Some(21) && caption == "Ring of Fire",
                     |id| id == 33,
-                    |id| (id == 21).then(|| "of Fire".to_string()),
                 )
             })
         })
@@ -165,5 +207,31 @@ fn strict_links_close_every_sequence_and_check_item_colors_names_and_properties(
         ring.replace("item", "quest"),
     ] {
         assert!(!valid(&bad), "{bad}");
+    }
+}
+
+#[test]
+fn strict_item_links_keep_each_locales_name_suffix_and_word_order_together() {
+    let valid = |caption| {
+        caption_matches(caption, "Ring", Some("of Fire"), |column, suffix| {
+            Some(
+                match (column, suffix) {
+                    (1, false) => "반지",
+                    (1, true) => "불의",
+                    (2, false) => "Anneau",
+                    (2, true) => "de feu",
+                    (4, false) => "指环",
+                    (4, true) => "火焰",
+                    _ => return None,
+                }
+                .to_owned(),
+            )
+        })
+    };
+    for caption in ["Ring of Fire", "불의 반지", "Anneau de feu", "火焰指环"] {
+        assert!(valid(caption));
+    }
+    for caption in ["Ring de feu", "반지 불의", "火焰 指环", "Anneau"] {
+        assert!(!valid(caption));
     }
 }
