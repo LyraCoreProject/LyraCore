@@ -362,11 +362,12 @@ fn a_ping_skips_the_sender_and_a_roll_reaches_the_whole_group() {
         "an ungrouped ping: {text}"
     );
 
-    for (min, max, (lo, hi)) in [
-        (1, 100, (1, 100)),
-        (100, 1, (1, 100)),
-        (1, 2_000_000, (1, 10_000)),
-    ] {
+    for (min, max) in [(100, 1), (1, 1_000_001)] {
+        assert!(events_of(&realm, || group_op(&realm, RANDOM_ROLL, 2, min, 0, max)).is_empty());
+    }
+    for (lo, hi) in [(1, 100), (0, 0), (5, 5), (10_001, 1_000_000)] {
+        let min = u64::from(lo);
+        let max = u64::from(hi);
         let rolled = events_of(&realm, || group_op(&realm, RANDOM_ROLL, 2, min, 0, max));
         let recipients: Vec<_> = rolled.iter().map(|event| event.recipient).collect();
         assert_eq!(recipients, [1, 2, 3, 4], "the roller included");
