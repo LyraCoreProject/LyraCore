@@ -1746,7 +1746,9 @@ fn resolve_effect_kind(
         if k == E_SCRIPTED && spell_overrides::friend_or_foe_cast(s.id).is_none() {
             *cov.unmapped_effect.entry(effect_id).or_default() += 1;
         }
-        if s.id == 12766 && effect_id == 41 && i == 1 {
+        if (s.id == 12766 && effect_id == 41 && i == 1)
+            || (matches!(s.id, 126 | 6272 | 11403) && effect_id == 73)
+        {
             (E_SCRIPTED, (s.effect_misc_value[i] as i32, P_ENTRY))
         } else if k == E_RESURRECT && effect_id == 113 {
             // EffectResurrectNew carries flat mana even when the amount is zero.
@@ -1876,7 +1878,9 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
     let channeled = header.channeled;
     let target_a = s.implicit_target_a[i];
     let target_b = s.implicit_target_b[i];
-    if s.id == 12766 && s.effect[i] == 41 {
+    if (s.id == 12766 && s.effect[i] == 41)
+        || (matches!(s.id, 126 | 6272 | 11403) && s.effect[i] == 73)
+    {
         return T_SELF;
     }
     if s.id == 16598 && target_a == 27 {

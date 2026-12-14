@@ -3,6 +3,7 @@
 mod body;
 mod gate;
 mod heartbeat;
+pub(super) mod possessed;
 
 use lyracore_shared::constants::unit_flags::{IN_COMBAT, PLAYER_CONTROLLED, POSSESSED, PVP};
 use lyracore_shared::movement_flags::WALK_MODE;
@@ -523,6 +524,16 @@ pub(crate) fn release_dying(ctx: &ReducerContext, unit_guid: u64) -> bool {
         return false;
     };
     release_quietly(ctx, &charm);
+    if let Some(spell) = possessed::creator(
+        Hold::of_row(&charm),
+        charm.spell_id,
+        lyracore_shared::guid::high(charm.charmer_guid) == 0,
+    ) {
+        let rows = auras_on(ctx, charm.charmer_guid)
+            .filter(|a| a.spell_id == spell)
+            .collect();
+        shed_auras(ctx, rows);
+    }
     true
 }
 
@@ -580,7 +591,7 @@ fn land(ctx: &ReducerContext, hold: Hold, aura: &Aura) {
     // vmangos `ModPossessPet` leaves the pet's fight alone.
     if hold != Hold::PetPossession {
         let summons = auras_on(ctx, unit.guid)
-            .filter(|row| clears_summon(hold, row.spell_id))
+            .filter(|row| row.id != aura.id && clears_summon(hold, row.spell_id))
             .collect();
         shed_auras(ctx, summons);
         crate::creatures::pet::call_off(ctx, unit.guid);

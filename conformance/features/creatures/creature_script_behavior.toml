@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/spell/charm/possessed.rs", function = "dying_eyes_remove_only_the_players_creating_spell", rung = "unit" },
     { path = "module/src/encounter/foulweald.rs", function = "foulweald_runs_to_banner_contact_and_only_counts_idle_time_between_attempts", rung = "unit" },
     { path = "module/src/encounter/dungeons/grubbis.rs", function = "emi_restarts_after_failure_and_waits_for_grubbis_before_the_north_blast", rung = "unit" },
     { path = "module/src/creatures/windsor.rs", function = "rowe_only_signals_for_a_completed_rendezvous_without_an_active_marshal", rung = "unit" },
@@ -784,12 +785,6 @@ description = "Accepting Cork’s quest 5821 or Rigger’s quest 5943 does not r
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca npc_cork_gizelton src/scripts/kalimdor/desolace/desolace.cpp:879-933,1022-1032, npc_rigger_gizelton src/scripts/kalimdor/desolace/desolace.cpp:1033-1045."
-
-[[known_gaps]]
-description = "When a possessed Eye of Kilrogg or Dream Vision dies, charm cleanup does not remove the creating spell’s aura from the player controlling it."
-path = "module/src/spell/charm/mod.rs"
-symbol = "release_dying"
-evidence = "vmangos d9173eca npc_summon_possessed at src/scripts/world/npcs_special.cpp:1226-1241. release_dying calls release_quietly, which strips charm auras on the dying unit. The spell effect 73 gap covers creation."
 
 [[known_gaps]]
 description = "Camp finders summon the trap helpers directly and check nearby minions by center distance. Spawner summons lack the one-yard wander override. Cultists apply the shard aura without the channel fields. Event 7166 handles the rune exchange but lacks the summoned boss dialogue and player spell visual."
