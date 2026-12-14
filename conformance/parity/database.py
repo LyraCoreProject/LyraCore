@@ -5,7 +5,7 @@ import re
 import sqlite3
 import tomllib
 
-from common import VM, ROOT, emit, connect
+from common import ROOT, VM, connect, emit, reviewed
 
 
 def expand(sql, path, source):
@@ -289,4 +289,4 @@ def inventory(evidence):
 
 if __name__ == "__main__":
     with closing(connect()) as connection:
-        emit("database", inventory(reads(connection)))
+        emit("database", reviewed(inventory(reads(connection)), "database"))
