@@ -1088,6 +1088,16 @@ fn a_nearby_creature_can_resist_feign_death_and_spare_the_carried_flag() {
         warsong_flag(&shard, instance_id, 1)["carrier"],
         FILLED.to_string()
     );
+    let carrier = FILLED.to_string();
+    shard.assert_call(
+        "debug_shed_spell_auras",
+        &[&carrier, &WARSONG_FLAG_AURA.to_string()],
+    );
+    assert_flag_dropped(&shard, instance_id);
+    let dropped = warsong_flag(&shard, instance_id, 1);
+    shard.assert_call("debug_use_gameobject", &[&carrier, &dropped["dropped"]]);
+    assert_eq!(auras(&shard, FILLED, spell), 1);
+    assert_eq!(warsong_flag(&shard, instance_id, 1)["carrier"], carrier);
 }
 
 #[test]

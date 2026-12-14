@@ -109,6 +109,7 @@ pub(crate) fn repair_cast_auras(ctx: &ReducerContext) {
             continue;
         };
         let p1 = super::cast::frozen_eff_p1(&effect);
+        let p1 = super::control::preserve_feign_roll(&aura, effect.kind, p1);
         let period_ms = if effect.period_ms == 0 && header.cast_flags & CAST_FLAG_CHANNELED != 0 {
             100
         } else {
