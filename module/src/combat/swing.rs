@@ -1462,8 +1462,8 @@ fn fire_ranged_shot(
     let launcher = matches!(subclass, ws::BOW | ws::GUN | ws::CROSSBOW);
 
     let ammo_display_id: u32 = if launcher {
-        match find_ammo(ctx, attacker_guid, subclass) {
-            Some(a) => {
+        match crate::items::ammunition::repeat_ammo(ctx, attacker_guid, ranged_spell_id, subclass) {
+            Ok(a) => {
                 let disp = ctx
                     .db
                     .game_item_template()
@@ -1474,7 +1474,7 @@ fn fire_ranged_shot(
                 super::folds::spend_one(ctx, a);
                 disp
             }
-            None => {
+            Err(_) => {
                 crate::MeleeAttack::end_auto_repeat(ctx, attacker_guid);
                 return;
             }

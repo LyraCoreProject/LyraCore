@@ -10,6 +10,7 @@ scenarios = ["ammunition"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/trade_offered_items.rs", function = "auto_repeat_refuses_ordinary_arrows_for_an_exotic_shot", rung = "durable_module" },
     { path = "module/src/native/cast.rs", function = "every_cast_refusal_reason_reports_its_1_12_1_cast_result", rung = "unit" },
     { path = "module/tests/trade_offered_items.rs", function = "an_exotic_ammo_strike_checks_the_chosen_template_before_the_stack", rung = "durable_module" },
     { path = "crates/lyracore-protocol/src/codec/values/tests.rs", function = "a_sheet_change_carries_only_the_changed_fields_and_the_ammunition", rung = "unit" },
@@ -33,9 +34,3 @@ symbol = "WorldSession::HandleSetAmmoOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "A custom ranged auto-repeat spell can bypass the exotic ammunition requirement. No affected auto-repeat spell is known in build 5875."
-path = "module/src/native/cast.rs"
-symbol = "route_for"
-evidence = "At b361ba1a1, Route::Ranged bypasses check_ranged_weapon. combat/engage.rs:1206 and combat/swing.rs:1261 check availability only. vmangos d9173eca Spell.cpp:5698,7395–7450 checks the selected template and Unit.cpp:2757 rechecks before repeating."

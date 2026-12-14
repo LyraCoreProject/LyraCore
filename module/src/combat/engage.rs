@@ -1369,13 +1369,8 @@ pub(crate) fn apply_start_ranged_attack(
         }
 
         use crate::items::weapon_subclass as ws;
-        if matches!(ranged_weapon.3, ws::BOW | ws::GUN | ws::CROSSBOW)
-            && find_ammo(ctx, attacker.guid, ranged_weapon.3).is_none()
-        {
-            return Err(CastGateRefusal::other(
-                Reason::NoAmmo,
-                "no ammo for ranged weapon",
-            ));
+        if matches!(ranged_weapon.3, ws::BOW | ws::GUN | ws::CROSSBOW) {
+            crate::items::ammunition::repeat_ammo(ctx, attacker.guid, spell_id, ranged_weapon.3)?;
         }
     }
     crate::mount::dismount(ctx, attacker.guid);
