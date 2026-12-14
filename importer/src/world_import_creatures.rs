@@ -2796,9 +2796,11 @@ pub(crate) mod tests {
 
     #[test]
     fn zero_primary_entry_skips_the_spawn_and_reports_its_guid() {
-        let source = template_source();
+        let source = script_template_source();
         let connection = source.fixture_connection();
-        connection.execute_batch("CREATE TABLE creature (guid INTEGER, id INTEGER, id2 INTEGER, id3 INTEGER, id4 INTEGER, id5 INTEGER, spawn_flags INTEGER, map INTEGER, patch_min INTEGER, patch_max INTEGER);
+        connection.execute_batch("ALTER TABLE creature_movement_scripts ADD COLUMN id INTEGER;
+            CREATE TABLE creature_groups (leader_guid INTEGER, member_guid INTEGER);
+            CREATE TABLE creature (guid INTEGER, id INTEGER, id2 INTEGER, id3 INTEGER, id4 INTEGER, id5 INTEGER, spawn_flags INTEGER, map INTEGER, patch_min INTEGER, patch_max INTEGER);
             INSERT INTO creature VALUES (42,0,5090042,0,0,0,0,0,0,10);").unwrap();
         connection
             .execute_batch(&format!("CREATE TABLE creature_addon ({ADDON_COLUMNS})"))
@@ -2814,8 +2816,6 @@ pub(crate) mod tests {
             "creature_movement",
             "creature_movement_template",
             "creature_movement_special",
-            "creature_movement_scripts",
-            "creature_groups",
             "creature_groups_entry_limit",
             "creature_linking",
             "creature_linking_template",
