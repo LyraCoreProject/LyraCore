@@ -1207,6 +1207,16 @@ path = "module/src/encounter/dungeons/naxxramas/horsemen.rs"
 function = "each_rider_repeats_its_own_mark_twelve_seconds_after_a_cast"
 rung = "unit"
 
+[[tests]]
+path = "module/src/encounter/dungeons/naxxramas/patchwerk.rs"
+function = "hateful_strike_takes_the_healthiest_of_the_first_four_melee_players"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/naxxramas/patchwerk.rs"
+function = "patchwerk_strikes_every_1200_ms_and_summons_after_three_misses"
+rung = "unit"
+
 [[known_gaps]]
 description = "Lunar Festival displays cast at insertion, so observers may see coalesced movement."
 path = "module/src/creatures/festival.rs"
@@ -3209,12 +3219,6 @@ description = "Noth does not cast Cripple before blinking to a random destinatio
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_noth.cpp:158-165,184-196 boss_noth. LyraCore daa2fe6e9 records creatures.script without installing the callback."
-
-[[known_gaps]]
-description = "Patchwerk lacks Hateful Strike targeting that chooses the highest current health among the first four eligible melee players in threat order, using the main tank only as a fallback."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_patchwerk.cpp:128-193 boss_patchwerk. LyraCore daa2fe6e9 records creatures.script without installing the callback."
 
 [[known_gaps]]
 description = "When Instructor Razuvious returns home after a wipe, he does not replace surviving summons with a fresh group of four Deathknight Understudies."
