@@ -56,6 +56,7 @@ const IMMOL_THAR: u32 = key(DIRE_MAUL, 2);
 const TENDRIS: u32 = key(DIRE_MAUL, 3);
 const KING_GORDOK: u32 = key(DIRE_MAUL, 0);
 const CELEBRAS: u32 = key(MARAUDON, 1);
+const KURINNAXX: u32 = key(509, 0);
 const SKERAM: u32 = key(AQ, 0);
 const HUHURAN: u32 = key(AQ, 3);
 
@@ -397,6 +398,7 @@ fn death_event(entry: u32, authored: impl FnOnce() -> bool) -> Option<(u32, u32)
         11489 => Some((DIRE_MAUL, TENDRIS)),
         11496 => Some((DIRE_MAUL, IMMOL_THAR)),
         12225 => Some((MARAUDON, CELEBRAS)),
+        15348 => Some((509, KURINNAXX)),
         // Skeram's images share his entry but have no authored spawn.
         15263 => authored().then_some((AQ, SKERAM)),
         15509 => Some((AQ, HUHURAN)),
@@ -497,7 +499,7 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
         _ if map == blackrock_spire::MAP => blackrock_spire::halycon_died(ctx, boss),
         _ if map == wailing_caverns::MAP => wailing_caverns::died(ctx, &boss, id),
         _ if map == zulgurub::MAP => zulgurub::died(ctx, &boss, id),
-        blackfathom::AQUANIS => upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 3),
+        KURINNAXX | blackfathom::AQUANIS => upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 3),
         scarlet_monastery::PAIR => scarlet_monastery::died(ctx, &boss),
         razorfen_kraul::AGATHELOS => razorfen_kraul::died(ctx, &boss),
         _ if map == SHADOWFANG => shadowfang::died(ctx, &boss, id),
