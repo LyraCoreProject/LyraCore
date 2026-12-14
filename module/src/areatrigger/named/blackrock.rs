@@ -65,7 +65,7 @@ impl Entrant<'_> {
         else {
             return;
         };
-        crate::encounter::dungeons::dialogue::say(ctx, master.clone(), SAY_GUARD_AGGRO);
+        crate::encounter::dungeons::dialogue::say_by_guid(ctx, master.guid, SAY_GUARD_AGGRO);
         let from = crate::world::position(ctx, &master);
         let at = crate::world::position(ctx, self.player);
         let to = contact_point(
