@@ -10,6 +10,8 @@ use super::{
 use crate::{game_creature_ai_state, game_creature_template, game_gameobject, game_world_entity};
 
 const SUMMON_CHECK_MS: u32 = 500;
+// World::SetInitialWorldSettings MapUpdateInterval, used by Totem::Update.
+const TOTEM_CHECK_MS: u32 = 100;
 use crate::creatures::population::SUMMON_LOW_BAND;
 const SUMMON_SEQUENCE_MASK: u64 = SUMMON_LOW_BAND - 1;
 
@@ -1012,11 +1014,15 @@ pub(crate) fn summon_life_seq(ctx: &ReducerContext, creature_guid: u64) -> u64 {
 }
 
 pub(super) fn claim_summon_sequence(ctx: &ReducerContext, lifetime_ms: u32) -> u64 {
+    claim_sequence(ctx, lifetime_ms, next_check_ms(lifetime_ms))
+}
+
+fn claim_sequence(ctx: &ReducerContext, lifetime_ms: u32, delay_ms: u32) -> u64 {
     ctx.db
         .game_creature_ai_summon_expiry()
         .insert(CreatureAiSummonExpiry {
             scheduled_id: 0,
-            scheduled_at: schedule_after(ctx, next_check_ms(lifetime_ms)),
+            scheduled_at: schedule_after(ctx, delay_ms),
             creature_guid: 0,
             lifetime_ms,
             remaining_ms: lifetime_ms,
@@ -1109,7 +1115,7 @@ enum SummonKind {
     Wild(u32),
     Guardian(u32, u32),
     Scripted(u32),
-    Totem { slot: u8, health: u32 },
+    Totem { slot: u8, health: u32, spell: u32 },
 }
 
 fn place_at_contact(
@@ -1253,7 +1259,7 @@ fn place_summon_entity(
             if guardian_seed.is_some() && entry == 13743 && !owner.is_player() && owner.level > 5 {
                 entity.level = owner.level - 5;
             }
-            if let SummonKind::Totem { slot, health } = kind {
+            if let SummonKind::Totem { slot, health, .. } = kind {
                 entity.level = owner.level;
                 use lyracore_shared::constants::creature_traits;
                 entity.traits |= creature_traits::SESSILE | creature_traits::NO_MELEE;
@@ -1264,13 +1270,8 @@ fn place_summon_entity(
                 if owner.is_player() {
                     entity.unit_flags |= lyracore_shared::constants::unit_flags::PLAYER_CONTROLLED;
                 }
-                // CreatureCreatePos::SelectFinalPoint measures the gap between model edges.
-                let distance = 2.0
-                    + crate::combat::reach::bounding_radius(ctx, &owner)
-                    + crate::combat::reach::bounding_radius(ctx, &entity);
                 let angle = totem_angle(location.orientation, slot);
-                home.x += distance * angle.cos();
-                home.y += distance * angle.sin();
+                home = crate::creatures::totem::position(ctx, &owner, &entity, angle);
                 entity
                     .place(home.x, home.y, home.z, crate::world::MoveClock::Unchanged)
                     .unexplored();
@@ -1279,7 +1280,9 @@ fn place_summon_entity(
     }
     let (creator_guid, created_by_spell) = match kind {
         SummonKind::Wild(spell) => (0, spell),
-        SummonKind::Guardian(_, spell) | SummonKind::Scripted(spell) => (summoner.guid, spell),
+        SummonKind::Guardian(_, spell)
+        | SummonKind::Scripted(spell)
+        | SummonKind::Totem { spell, .. } => (summoner.guid, spell),
         _ => (0, 0),
     };
     ctx.db
@@ -1292,9 +1295,11 @@ fn place_summon_entity(
             created_by_spell,
         });
     crate::gameobject::endurance::prepare(&mut entity);
-    crate::creatures::insert_creature_entity(ctx, entity);
     if matches!(kind, SummonKind::Totem { .. }) {
+        crate::creatures::spawn::insert_at_chosen_height(ctx, entity);
         crate::native::object::spawn_anim(ctx, guid);
+    } else {
+        crate::creatures::insert_creature_entity(ctx, entity);
     }
     if template.creator_loot && created_by_spell != 0 && creator_guid != 0 {
         crate::loot::tag::tag_for_creator(ctx, guid, creator_guid);
@@ -1451,6 +1456,7 @@ pub(crate) fn place_totem(
     health: u32,
     lifetime_ms: u32,
     slot: Option<u8>,
+    spell: u32,
 ) -> Result<u64, String> {
     let at = crate::world::position(ctx, caster);
     place_owned_summon(
@@ -1468,6 +1474,7 @@ pub(crate) fn place_totem(
         SummonKind::Totem {
             slot: slot.unwrap_or(NO_TOTEM_SLOT),
             health,
+            spell,
         },
         None,
     )
@@ -1522,7 +1529,9 @@ pub(crate) fn summon_totem(
         points.max(0) as u32,
         spell.duration_ms,
         (!unslotted).then_some(slot),
-    )
+        spell.spell_id,
+    )?;
+    Ok(())
 }
 
 fn place_owned_summon(
@@ -1605,7 +1614,15 @@ fn create_summon(
     {
         return Err("summon location must be finite".to_string());
     }
-    let sequence = claim_summon_sequence(ctx, location.lifetime_ms);
+    let sequence = if matches!(kind, SummonKind::Totem { .. }) {
+        claim_sequence(
+            ctx,
+            location.lifetime_ms,
+            location.lifetime_ms.clamp(1, TOTEM_CHECK_MS),
+        )
+    } else {
+        claim_summon_sequence(ctx, location.lifetime_ms)
+    };
     let Some(guid) = summon_guid(entry, sequence) else {
         release_summon_sequence(ctx, sequence);
         return Err("summon sequence is unavailable".to_string());
@@ -1880,17 +1897,18 @@ fn apply_summon_expiry(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
             .guid()
             .find(creature.owner_guid)
             .is_none_or(|owner| {
-                let visibility = if totem {
-                    lyracore_shared::spatial::DEFAULT_VISIBILITY_RADIUS
+                if totem {
+                    !crate::creatures::totem::owner_in_view(ctx, &creature, &owner)
                 } else {
-                    120.0
-                };
-                (totem && (creature.dead || (owner.is_player() && owner.dead)))
-                    || owner.map_id != creature.map_id
-                    || owner.instance_id != creature.instance_id
-                    || crate::world::distance_sq(ctx, &owner, &creature) > visibility * visibility
+                    owner.map_id != creature.map_id
+                        || owner.instance_id != creature.instance_id
+                        || crate::world::distance_sq(ctx, &owner, &creature) > 120.0 * 120.0
+                }
             })
     {
+        if totem {
+            crate::native::object::totem_despawn_anim(ctx, expiry.creature_guid);
+        }
         despawn_temporary_summon(ctx, expiry.creature_guid);
         return;
     }
@@ -1930,6 +1948,7 @@ fn apply_summon_expiry(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
     let Some((despawn, remaining_ms)) = fate else {
         if totem {
             crate::spell::scheduler::finish_totem_pulses(ctx, creature.guid);
+            crate::native::object::totem_despawn_anim(ctx, expiry.creature_guid);
         }
         despawn_temporary_summon(ctx, expiry.creature_guid);
         return;
@@ -1954,7 +1973,9 @@ fn apply_summon_expiry(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
     }
     // Death, looting, combat and charm transitions rearm the next deadline.
     // Only pets and totems poll for owner loss and changes in distance.
-    let mut delay_ms = if totem || expiry.guardian_faction.is_some() {
+    let mut delay_ms = if totem {
+        remaining_ms.clamp(1, TOTEM_CHECK_MS)
+    } else if expiry.guardian_faction.is_some() {
         if remaining_ms == 0 {
             SUMMON_CHECK_MS
         } else {
@@ -1991,6 +2012,9 @@ fn apply_summon_expiry(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
         && !engaged
         && !creature.dead;
     rearm(ctx, expiry, delay_ms);
+    if totem {
+        crate::creatures::totem::update_summoned(ctx, guid);
+    }
     // After the next check is stored: a death command can despawn the summon and drop it.
     if kill {
         crate::combat::force_creature_death(ctx, guid);

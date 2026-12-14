@@ -3,7 +3,7 @@ use spacetimedb::{log, reducer, ReducerContext, Table, TimeDuration, Timestamp};
 use crate::creatures::twins;
 use crate::world::power_pool::request_resurrected_power;
 use crate::{game_world_entity, WorldEntity};
-use lyracore_shared::spell::taxonomy::PERIODIC_PERCENT_OF_MAX;
+use lyracore_shared::spell::taxonomy::{PERIODIC_PERCENT_OF_MAX, PERIODIC_POWER_BURN};
 
 use super::*;
 use crate::{
@@ -752,13 +752,16 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
         } else {
             (a, spell)
         };
+        let burning = a.eff_kind == A_PERIODIC_ENERGIZE && a.eff_p1 >= PERIODIC_POWER_BURN;
         match a.eff_kind {
-            A_PERIODIC_DAMAGE => {
+            A_PERIODIC_DAMAGE | A_PERIODIC_ENERGIZE
+                if burning || a.eff_kind == A_PERIODIC_DAMAGE =>
+            {
                 // vmangos Aura::PeriodicTick: a gone caster ends the tick; a dead one ticks unless it leeches.
                 let Some(caster) = entities.guid().find(a.caster_guid) else {
                     continue;
                 };
-                let draining = super::leech::is_leech(a);
+                let draining = !burning && super::leech::is_leech(a);
                 if draining && (caster.dead || dying.contains_key(&a.caster_guid)) {
                     continue;
                 }
@@ -816,34 +819,71 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     a.target_guid,
                     tick_hit(a.spell_id),
                 );
-                let points = spell.zip(effect).map_or(a.amount, |(hdr, effect)| {
-                    let damage = bonuses::spell_damage_taken(
+                let mut hit = tick_hit(a.spell_id);
+                let (after_resist, resisted, blocked) = if burning {
+                    let Some((hdr, effect)) = spell.zip(effect) else {
+                        continue;
+                    };
+                    if i32::from(target.power_type()) != a.eff_p0 {
+                        continue;
+                    }
+                    let balance = pending_power.entry(target.guid).or_insert(target.power);
+                    let drained = (*balance).min(a.amount.max(0) as u32);
+                    *balance -= drained;
+                    let base = bonuses::round_damage(
                         ctx,
-                        &hdr,
-                        &effect,
-                        a.caster_guid,
-                        a.target_guid,
-                        periodic_damage(a, &hdr, effect.base_points),
-                        a.stacks,
+                        target.guid,
+                        drained as f32 * (a.eff_p1 - PERIODIC_POWER_BURN) as f32 / 100.0,
                     );
-                    bonuses::round_damage(ctx, a.target_guid, damage)
-                });
-                let points = if a.spell_id == 13493 {
-                    let charge = super::death_ray::charge(ctx, a.target_guid, points);
-                    ray_charges.insert(a.id, charge);
-                    charge
+                    let (crit, original, roll) = super::cast::roll_spell_damage(
+                        ctx,
+                        &effect,
+                        &hdr,
+                        caster.guid,
+                        target.guid,
+                        base,
+                        None,
+                    );
+                    let damage = roll.apply(original);
+                    hit.original_spell_damage = original;
+                    hit.crit = crit;
+                    hit.blocked = damage.blocked != 0;
+                    (damage.after_resist, damage.resisted, damage.blocked)
                 } else {
-                    points
+                    let points = spell.zip(effect).map_or(a.amount, |(hdr, effect)| {
+                        let damage = bonuses::spell_damage_taken(
+                            ctx,
+                            &hdr,
+                            &effect,
+                            a.caster_guid,
+                            a.target_guid,
+                            periodic_damage(a, &hdr, effect.base_points),
+                            a.stacks,
+                        );
+                        bonuses::round_damage(ctx, a.target_guid, damage)
+                    });
+                    let points = if a.spell_id == 13493 {
+                        let charge = super::death_ray::charge(ctx, a.target_guid, points);
+                        ray_charges.insert(a.id, charge);
+                        charge
+                    } else {
+                        points
+                    };
+                    let after_resist = resist_magic_damage(
+                        ctx,
+                        a.target_guid,
+                        school,
+                        a.level as u32,
+                        points,
+                        a.spell_id,
+                        true,
+                    );
+                    (
+                        after_resist,
+                        points.saturating_sub(after_resist).max(0) as u32,
+                        0,
+                    )
                 };
-                let after_resist = resist_magic_damage(
-                    ctx,
-                    a.target_guid,
-                    school,
-                    a.level as u32,
-                    points,
-                    a.spell_id,
-                    true,
-                );
                 // vmangos CalculateDamageAbsorbAndResist drains shields after the resist.
                 let incoming = after_resist.max(0) as u32;
                 flush_pending_power(
@@ -891,7 +931,9 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     crate::pvp::harmed(ctx, &caster, &target);
                     crate::combat::engage_hit_units(ctx, caster.guid, target.guid);
                 }
-                let tick_kind = if draining {
+                let tick_kind = if burning {
+                    SpellCastEventKind::ProcLog
+                } else if draining {
                     SpellCastEventKind::LeechLog
                 } else {
                     SpellCastEventKind::PeriodicLog
@@ -901,7 +943,9 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     SpellCastEvent {
                         damage: amount,
                         school: crate::spell::school_index(log_school),
-                        resisted: points.saturating_sub(after_resist).max(0) as u32,
+                        resisted,
+                        blocked_amount: blocked,
+                        is_crit: hit.crit,
                         absorbed,
                         ..SpellCastEvent::tick_log(
                             ctx,
@@ -912,14 +956,18 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                         )
                     },
                 );
-                periodic_hits.note(
-                    a.caster_guid,
-                    a.target_guid,
-                    tick_hit(a.spell_id),
-                    amount,
-                    cur,
-                    target.max_health,
-                );
+                if burning {
+                    periodic_hits.note_burn(a, hit, amount, absorbed, cur, target.max_health);
+                } else {
+                    periodic_hits.note(
+                        a.caster_guid,
+                        a.target_guid,
+                        hit,
+                        amount,
+                        cur,
+                        target.max_health,
+                    );
+                }
                 if amount > 0 {
                     dot_damaged.note(a.target_guid, a.spell_id);
                     twins::mirror(
@@ -1095,6 +1143,9 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     super::cannibalize::tick(ctx, target, a.eff_p0);
                 }
                 let effective = new_health.saturating_sub(cur);
+                let mut hit = tick_hit(a.spell_id);
+                hit.original_spell_damage = healing.max(0) as u32;
+                periodic_hits.note_heal(a, hit, effective, cur == target.max_health);
                 crate::threat::add_spell_heal_threat(
                     ctx,
                     a.caster_guid,
@@ -1613,6 +1664,15 @@ pub fn debug_stage_virtual_spell_impact(
             heal_crit: None,
             raised_by_proc: false,
             secondary_target: false,
+            suppress_follow_up: false,
+            launch_damage: 0,
+            block_value: 0,
+            resist_quarters: 0,
+            resist_dither: 0,
+            launch_miss: 0,
+            targeted_mask: 0,
+            weapon_procs: false,
+            threat_targets: None,
         });
     Ok(())
 }

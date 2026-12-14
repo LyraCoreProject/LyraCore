@@ -29,16 +29,15 @@ use crate::spell::{
     faction_target_violation, ground_area, is_stealthed, level_gate_blocks, recipe_reagents,
     select_targets, CastGateRefusal, CastHandle, CastRefusalKind, CastRefusalReason, CastStart,
     FormRefusal, ItemGrantOutcome, Selection, SpellCastEventKind, A_FLAG, A_MOUNTED,
-    CAST_FLAG_CHANNELED, CAST_FLAG_COMBO_FINISHER, CAST_FLAG_INCAP_OPENER, CAST_FLAG_REQ_BEHIND,
-    CAST_FLAG_REQ_DAGGER, CAST_FLAG_REQ_OVERPOWER, CAST_FLAG_REQ_REVENGE, CAST_FLAG_REQ_STEALTH,
-    CAST_FLAG_WEAPON_PROCS, E_BLINK, E_CREATE_ITEM, E_DAMAGE, E_DISTRACT, E_DUEL,
-    E_ENCHANT_ITEM_TEMPORARY, E_FINISHER_DAMAGE, E_INTERRUPT, E_NEXT_SWING, E_SCRIPTED,
-    E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE, E_TAME_CREATURE, E_WEAPON_STRIKE, HUMANOID_TYPE,
-    KIND_AURA_BIT, SPELLMOD_OP_CASTING_TIME, SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT,
-    T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY,
-    T_GROUND_AREA, T_GROUND_AREA_AT_CASTER, T_GROUND_AREA_AT_TARGET_POSITION, T_PARTY_AREA,
-    T_RAID_AREA, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS,
-    T_TARGET_SUBGROUP,
+    CAST_FLAG_COMBO_FINISHER, CAST_FLAG_INCAP_OPENER, CAST_FLAG_REQ_BEHIND, CAST_FLAG_REQ_DAGGER,
+    CAST_FLAG_REQ_OVERPOWER, CAST_FLAG_REQ_REVENGE, CAST_FLAG_REQ_STEALTH, CAST_FLAG_WEAPON_PROCS,
+    E_BLINK, E_CREATE_ITEM, E_DAMAGE, E_DISTRACT, E_DUEL, E_ENCHANT_ITEM_TEMPORARY,
+    E_FINISHER_DAMAGE, E_INTERRUPT, E_NEXT_SWING, E_SCRIPTED, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE,
+    E_TAME_CREATURE, E_WEAPON_STRIKE, HUMANOID_TYPE, KIND_AURA_BIT, SPELLMOD_OP_CASTING_TIME,
+    SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE,
+    T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER,
+    T_GROUND_AREA_AT_TARGET_POSITION, T_PARTY_AREA, T_RAID_AREA, T_TARGET_ALLY, T_TARGET_ANY,
+    T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
 };
 use crate::{
     game_aura, game_global_cooldown, game_pending_cast, game_school_lockout, game_spell,
@@ -705,6 +704,68 @@ fn has_first_reagent(ctx: &ReducerContext, spell_id: u32) -> bool {
         .any(|reagent| reagent.id & 7 == 0)
 }
 
+/// HandleAcceptTradeOpcode recreates the enchant as a triggered Spell. Resolve
+/// the actual item before IgnoreItemRequirements, both on offer and on accept.
+pub(crate) fn trade_enchant(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    spell_id: u32,
+    item: &crate::ItemInstance,
+    commit: bool,
+) -> Result<u32, CastGateRefusal> {
+    use lyracore_shared::spell::taxonomy::E_ENCHANT_ITEM;
+    let invalid =
+        || CastGateRefusal::other(CastRefusalReason::BadTargets, "invalid trade enchantment");
+    if caster.dead
+        || !caster.is_player()
+        || item.owner_guid == caster.guid
+        || !crate::items::is_carried_slot(item.slot)
+        || !crate::spell::knows_active_spell(ctx, caster.guid, spell_id)
+    {
+        return Err(invalid());
+    }
+    let spell = LoadedSpell::load(ctx, spell_id)?;
+    let [effect] = spell.effects.as_slice() else {
+        return Err(invalid());
+    };
+    let enchant = effect.p0.max(0) as u32;
+    if effect.kind != E_ENCHANT_ITEM || !crate::items::is_known_enchant(ctx, enchant) {
+        return Err(invalid());
+    }
+    let template = ctx
+        .db
+        .game_item_template()
+        .entry()
+        .find(item.entry)
+        .ok_or_else(invalid)?;
+    let hdr = &spell.header;
+    let fits =
+        |mask: u32, value: u8| mask == 0 || mask & 1u32.checked_shl(value.into()).unwrap_or(0) != 0;
+    if !matches!(template.class, 2 | 4)
+        || (hdr.equipped_item_class >= 0 && hdr.equipped_item_class != i32::from(template.class))
+        || !fits(hdr.equipped_item_subclass_mask, template.subclass)
+        || !fits(hdr.equipped_item_inventory_mask, template.inventory_type)
+    {
+        return Err(invalid());
+    }
+    let mut request = CastRequest::new(caster.guid, spell_id, caster.level as u8, caster.guid);
+    request.item_target = Some(item.guid);
+    let origin = CastOrigin::Triggered;
+    if commit {
+        take_triggered_reagents(ctx, caster, &request, origin)?;
+    } else {
+        check_cast_gates(
+            ctx,
+            caster,
+            &spell,
+            &request,
+            GateRun::Resolve(CastPhase::Trigger),
+        )?;
+        CastReagents::of(ctx, caster, &request, origin).check(ctx, caster, spell_id)?;
+    }
+    Ok(enchant)
+}
+
 /// Refuses a Triggered Cast whose reagents its caster lacks, and takes them otherwise.
 fn take_triggered_reagents(
     ctx: &ReducerContext,
@@ -952,11 +1013,17 @@ fn answer_whole_refusals(
         }
     };
     for t in targets.immunity.whole_refusals() {
+        if in_flight.contains(&t) {
+            continue;
+        }
         raise(t, proc::PROC_EX_IMMUNE);
         answer(t);
     }
     for &t in &targets.rolled {
-        if targets.roll(t).refuses_spell() && !targets.immunity.refused_whole(t) {
+        if !in_flight.contains(&t)
+            && targets.roll(t).refuses_spell()
+            && !targets.immunity.refused_whole(t)
+        {
             answer(t);
         }
     }
@@ -1394,10 +1461,20 @@ impl<'a> CastTargets<'a> {
     }
 }
 
-/// A cast whose targets are settled; its GO went out unless it queues a strike.
+// Spell::handle_immediate defers GO for these two effects. Delayed spells send it at launch.
+fn go_after_effects(hdr: &Spell, effects: &[SpellEffect]) -> bool {
+    hdr.speed_yps <= 0.0
+        && effects
+            .iter()
+            .any(|effect| effect.kind == E_SCRIPTED && matches!(effect.p1, 1 | 46))
+}
+
+/// A cast whose targets are settled, with a pending GO for an instant kill or spawn.
 struct Launched<'a> {
     targets: CastTargets<'a>,
     row: SpellCastEvent,
+    pending_go: Option<crate::native::spell::PreparedGo>,
+    batching: bool,
 }
 
 /// Settles the cast's targets and sends its GO. Call it after the last Refusal.
@@ -1424,9 +1501,16 @@ fn launch_cast<'a>(
         )
     };
     // A queued strike sends its GO when its swing fires.
+    let batching = super::impact::batches(
+        ctx,
+        spell,
+        request.caster_guid,
+        origin.is_triggered_for_launch(),
+    );
+    let mut pending_go = None;
     if !queues_next_swing(&spell.effects) && origin.sends_launch(hdr) {
         let triggered = origin.is_triggered_for_launch();
-        crate::native::spell::cast_launch(
+        let go = crate::native::spell::prepare_launch(
             ctx,
             &row,
             request.dest,
@@ -1434,8 +1518,27 @@ fn launch_cast<'a>(
             triggered,
             targets.reflect_result,
         );
+        if !batching && go_after_effects(hdr, &spell.effects) {
+            pending_go = go;
+        } else if let Some(go) = go {
+            go.send(ctx);
+        }
     }
-    Launched { targets, row }
+    Launched {
+        targets,
+        row,
+        pending_go,
+        batching,
+    }
+}
+
+fn direct_tame_channel(hdr: &Spell, effects: &[SpellEffect]) -> bool {
+    hdr.channelled()
+        && hdr.duration_ms > 0
+        && effects.iter().any(|effect| effect.kind == E_TAME_CREATURE)
+        && !effects
+            .iter()
+            .any(|effect| effect.kind & KIND_AURA_BIT != 0)
 }
 
 fn run_spell_effects(
@@ -1449,6 +1552,8 @@ fn run_spell_effects(
     let Launched {
         mut targets,
         row: launch,
+        pending_go,
+        batching,
     } = launched;
     let (caster_guid, target_guid) = (request.caster_guid, request.target_guid);
     let effect_caster = request.original_caster.unwrap_or(caster_guid);
@@ -1489,6 +1594,11 @@ fn run_spell_effects(
                 include_caster,
             );
         }
+        // A direct EffectTameCreature finishes during the first effect pass. Unlike Tame
+        // Beast's periodic trigger it has no channel Aura to announce the channel.
+        if direct_tame_channel(hdr, effects) {
+            crate::native::aura::channel_started(ctx, caster_guid, hdr.spell_id, hdr.duration_ms);
+        }
         crate::spell::record_channel_origin(
             ctx,
             caster_guid,
@@ -1505,15 +1615,21 @@ fn run_spell_effects(
     let mut slain = std::collections::BTreeSet::new();
     let aura_triggered = matches!(origin, CastOrigin::AuraTriggered { .. });
     let mut dr = crate::spell::stacking::DrHits::new(hdr, effects, aura_triggered);
-    let mut flights = SpellFlights::new(hdr, request, triggered, aura_triggered);
+    let queued = queues_next_swing(effects);
+    let delayed = batching || hdr.speed_yps > 0.0;
+    let mut flights = SpellFlights::new(hdr, request, triggered, aura_triggered, batching);
     crate::native::aura::relay_scope(ctx, || {
         // HandleDelayedSpellLaunch visits every GO unit once, including immune misses.
-        if hdr.speed_yps > 0.0 {
+        if delayed {
             for &unit in &targets.units {
                 crate::spell::control::break_auras_on_hostile_action(ctx, caster_guid, unit);
             }
         }
         for e in effects {
+            // EffectKnockBack belongs to the swing and uses its actual victim and hit table.
+            if queued && e.kind == lyracore_shared::spell::taxonomy::E_KNOCK_BACK {
+                continue;
+            }
             if selected_effect.is_some_and(|index| e.effect_index != index) {
                 continue;
             }
@@ -1572,14 +1688,22 @@ fn run_spell_effects(
                 if !targets.may_reach(t) {
                     continue;
                 }
-                // After the GO and cost, so a miss counts; vmangos assists no unit for a cast an aura triggers.
-                if t != caster_guid && !matches!(origin, CastOrigin::AuraTriggered { .. }) {
+                let admission = targets.admit(e, t);
+                if delayed && flights.defer_miss(ctx, t, targets.miss_info(t), e.chain_targets != 0)
+                {
+                    targets.answered.insert(t);
+                    continue;
+                }
+                // A travelling spell flags the caster only when it reaches the unit.
+                if !delayed && t != caster_guid && !aura_triggered {
                     crate::pvp::spell_targeted(ctx, caster_guid, t, hdr, e);
                 }
-                let Some((roll, immune)) = targets.admit(e, t) else {
+                let Some((roll, immune)) = admission else {
                     continue;
                 };
-                targets.answer(t);
+                if !delayed || roll.refuses_spell() {
+                    targets.answer(t);
+                }
                 if roll.refuses_spell() {
                     continue;
                 }
@@ -1622,6 +1746,7 @@ fn run_spell_effects(
                     targets.weapon_crit(selected)
                 };
                 let hit = if flights.defer(ctx, e, selected, t, points, crit) {
+                    targets.answered.insert(selected);
                     EffectHit::default()
                 } else if e.kind != E_DAMAGE && super::targeting::effect_resisted(ctx, t, hdr, e) {
                     continue;
@@ -1631,6 +1756,12 @@ fn run_spell_effects(
                     let product = crate::spell::warlock::product(ctx, caster_guid, e);
                     grant_crafted_item(ctx, &mut craft.plan, product, hdr, points)
                 } else {
+                    if delayed && t != caster_guid && !aura_triggered {
+                        crate::pvp::spell_targeted(ctx, caster_guid, t, hdr, e);
+                    }
+                    if delayed {
+                        targets.answer(selected);
+                    }
                     targets.reveal(t);
                     if e.kind == E_SCRIPTED && e.script_id == 0 {
                         if crate::spell::priest::touch_dummy(e) {
@@ -1688,13 +1819,18 @@ fn run_spell_effects(
     if hdr.channelled() {
         crate::spell::periodic_tick::start_visual(ctx, caster_guid, hdr);
     }
-    let (in_flight, scheduled) =
-        flights.launch(ctx, can_trigger, |unit| targets.is_secondary(unit));
+    let (in_flight, scheduled) = flights.launch(
+        ctx,
+        can_trigger,
+        &landed,
+        &mut targets.weapon_targets,
+        |unit| targets.units.first().is_some_and(|&first| first != unit),
+    );
     // SpellCaster::SetCurrentCastedSpell: a non-triggered cast takes the generic slot, which a
     // travelling spell keeps until another generic cast replaces it.
     if !origin.is_triggered_for_launch()
         && !hdr.channelled()
-        && !queues_next_swing(effects)
+        && !queued
         && hdr.cast_flags & CAST_FLAG_RANGED_AUTO_REPEAT == 0
     {
         crate::spell::control::hold_generic_launch(ctx, caster_guid, hdr.spell_id, scheduled);
@@ -1721,18 +1857,24 @@ fn run_spell_effects(
             &execute_entries,
         );
     };
-    if queues_next_swing(effects) {
+    if queued {
         finish_items(craft);
         return;
     }
-    crate::threat::add_table_threat(ctx, caster_guid, hdr.spell_id, &landed);
+    if landed.iter().any(|(target, _)| !in_flight.contains(target)) {
+        crate::threat::add_table_threat(ctx, caster_guid, hdr.spell_id, &landed);
+    }
     // A unit the spell is still flying to sees the hit when the impact lands.
-    for &(target, _) in landed.iter().filter(|(unit, _)| !in_flight.contains(unit)) {
+    retain_arrivals(&mut landed, &in_flight);
+    for &(target, _) in &landed {
         on_unit_hit(ctx, caster_guid, target, spell);
     }
     if matches!(origin, CastOrigin::Unseen) {
         cast_follow_up(ctx, request, &landed);
         return;
+    }
+    if let Some(go) = pending_go {
+        go.send(ctx);
     }
     let selected = unit_logs.take_for_launch(caster_guid, effect_caster, target_guid);
     crate::SpellCastEvent::insert_at(
@@ -1845,13 +1987,21 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
-struct FollowUpInProgress;
+fn retain_arrivals(landed: &mut Vec<(u64, u8)>, in_flight: &[u64]) {
+    landed.retain(|(target, _)| !in_flight.contains(target));
+}
+
+pub(super) struct FollowUpInProgress;
 
 impl FollowUpInProgress {
-    fn enter(ctx: &ReducerContext) -> Option<Self> {
+    pub(super) fn active(at: spacetimedb::Timestamp) -> bool {
+        FOLLOW_UP_IN_PROGRESS.with(|cell| cell.get() == Some(at))
+    }
+
+    pub(super) fn enter(at: spacetimedb::Timestamp) -> Option<Self> {
         FOLLOW_UP_IN_PROGRESS.with(|cell| {
-            (cell.get() != Some(ctx.timestamp)).then(|| {
-                cell.set(Some(ctx.timestamp));
+            (cell.get() != Some(at)).then(|| {
+                cell.set(Some(at));
                 Self
             })
         })
@@ -1875,14 +2025,29 @@ fn cast_follow_up(ctx: &ReducerContext, request: &CastRequest, landed: &[(u64, u
             log::info!("Wolfshead Helm could not grant energy: {err}");
         }
     }
-    let (spell_id, caster_guid, level) = (request.spell_id, request.caster_guid, request.level);
+    follow_up_hits(
+        ctx,
+        request.spell_id,
+        request.caster_guid,
+        request.level,
+        landed,
+    );
+}
+
+pub(super) fn follow_up_hits(
+    ctx: &ReducerContext,
+    spell_id: u32,
+    caster_guid: u64,
+    level: u8,
+    landed: &[(u64, u8)],
+) {
     if landed.is_empty() {
         return;
     }
     let Some(follow_up) = ctx.db.game_spell_follow_up().spell_id().find(spell_id) else {
         return;
     };
-    let Some(_in_progress) = FollowUpInProgress::enter(ctx) else {
+    let Some(_in_progress) = FollowUpInProgress::enter(ctx.timestamp) else {
         log::info!(
             "spell {spell_id} follow-up {} skipped: it descends from a Follow-up Cast",
             follow_up.follow_up_spell_id
@@ -2152,6 +2317,69 @@ fn hit_roll(
             roll
         }
         _ => AttackOutcome::Normal,
+    }
+}
+
+pub(super) fn answer_missed_impact(
+    ctx: &ReducerContext,
+    impact: &crate::PendingSpellImpact,
+    spell: &LoadedSpell,
+    harmful: bool,
+) {
+    use crate::spell::{
+        proc, CAST_MISS_BLOCK, CAST_MISS_DODGE, CAST_MISS_IMMUNE, CAST_MISS_IMMUNE2,
+        CAST_MISS_MISS, CAST_MISS_PARRY, CAST_MISS_RESIST,
+    };
+    let (caster, unit) = (impact.caster_guid, impact.target_guid);
+    let miss = impact.launch_miss;
+    let roll = match miss {
+        CAST_MISS_DODGE => AttackOutcome::Dodge,
+        CAST_MISS_PARRY => AttackOutcome::Parry,
+        CAST_MISS_BLOCK => AttackOutcome::Block,
+        CAST_MISS_MISS => AttackOutcome::Miss,
+        CAST_MISS_RESIST => AttackOutcome::Resist,
+        CAST_MISS_IMMUNE | CAST_MISS_IMMUNE2 => AttackOutcome::Immune,
+        _ => AttackOutcome::Evade,
+    };
+    if matches!(roll, AttackOutcome::Immune | AttackOutcome::Resist) {
+        if impact.can_trigger {
+            let result = if roll == AttackOutcome::Immune {
+                proc::PROC_EX_IMMUNE
+            } else {
+                proc::PROC_EX_RESIST
+            };
+            proc::run_no_damage_cast_pass(
+                ctx,
+                (caster, unit),
+                spell,
+                harmful,
+                impact.secondary_target,
+                result,
+            );
+        }
+    } else if let Some(HitTable::Weapon { ranged }) = HitTable::of(&spell.header, &spell.effects) {
+        let hit = impact.can_trigger.then(|| {
+            let source = if ranged {
+                crate::combat::HitSource::Ranged
+            } else {
+                crate::combat::HitSource::MeleeSpell
+            };
+            let mut hit = crate::combat::Hit::spell(source, impact.spell_id, false);
+            hit.delayed = true;
+            hit.secondary_target = impact.secondary_target;
+            hit
+        });
+        answer_weapon_roll(ctx, caster, unit, roll, hit);
+    }
+    if harmful {
+        engage_refusing_unit(
+            ctx,
+            caster,
+            unit,
+            &spell.header,
+            miss,
+            impact.aura_triggered,
+        );
     }
 }
 
@@ -4709,27 +4937,17 @@ pub(crate) fn begin_loaded_cast(
         hdr.cast_time_ms,
     );
 
-    let completed_channel = hdr.cast_flags & CAST_FLAG_CHANNELED != 0
-        && spell
-            .effects
-            .iter()
-            .any(|effect| effect.kind == E_TAME_CREATURE);
     // InstantCastScript resets the timer for Big Bronze Bomb and Goblin Mortar on start.
     let instant = cast_ms == 0 || matches!(spell_id, 4067 | 13237);
-    if !completed_channel && (instant || hdr.cast_flags & CAST_FLAG_CHANNELED != 0) {
+    if instant || hdr.channelled() {
         let result =
             resolve_loaded_cast(ctx, request, spell, CastPhase::Start, crate::time::now(ctx));
         clear_dead_callback_cast_admission(ctx, caster_guid, spell_id);
         return result.map(|_| CastStart::Resolved);
     }
 
-    let completion_ms = if completed_channel {
-        hdr.duration_ms.max(1)
-    } else {
-        cast_ms
-    };
     let fire_at = crate::time::now(ctx)
-        .checked_add(TimeDuration::from_micros((completion_ms as i64) * 1000))
+        .checked_add(TimeDuration::from_micros((cast_ms as i64) * 1000))
         .unwrap_or(crate::time::now(ctx));
     let pending = ctx.db.game_pending_cast();
     let stale: Vec<u64> = pending
@@ -4745,7 +4963,7 @@ pub(crate) fn begin_loaded_cast(
     let cast = pending.insert(PendingCast::scheduled(
         request,
         crate::time::schedule_time(ctx, fire_at),
-        completion_ms,
+        cast_ms,
         crate::time::now(ctx),
     ));
     start_global_cooldown(ctx, &caster, hdr, request.clock(ctx));
@@ -4754,7 +4972,7 @@ pub(crate) fn begin_loaded_cast(
         ctx,
         SpellCastEvent {
             target_guid,
-            cast_time_ms: completion_ms,
+            cast_time_ms: cast_ms,
             ..SpellCastEvent::signal(ctx, caster_guid, spell_id, SpellCastEventKind::Start)
         },
     );
@@ -4764,6 +4982,57 @@ pub(crate) fn begin_loaded_cast(
 #[cfg(test)]
 mod ground_point_tests {
     use super::*;
+
+    #[test]
+    fn a_direct_tame_announces_its_channel_at_launch_without_a_periodic_aura() {
+        let mut hdr = Spell {
+            cast_flags: crate::spell::CAST_FLAG_CHANNELED,
+            duration_ms: 10_000,
+            ..Spell::blank(1515, "Tame")
+        };
+        let tame = SpellEffect {
+            kind: E_TAME_CREATURE,
+            ..SpellEffect::blank(1515, 0)
+        };
+        let periodic = SpellEffect {
+            kind: crate::spell::A_PERIODIC_TRIGGER,
+            ..SpellEffect::blank(1515, 0)
+        };
+        assert!(direct_tame_channel(&hdr, std::slice::from_ref(&tame)));
+        assert!(!direct_tame_channel(&hdr, &[periodic]));
+        hdr.cast_flags = 0;
+        assert!(!direct_tame_channel(&hdr, &[tame]));
+    }
+
+    #[test]
+    fn only_immediate_instakill_and_spawn_send_go_after_effects() {
+        for (kind, p1, deferred) in [
+            (E_SCRIPTED, 1, true),
+            (E_SCRIPTED, 46, true),
+            (E_SCRIPTED, 77, false),
+            (E_DAMAGE, 1, false),
+        ] {
+            let mut hdr = Spell::blank(11504, "Test");
+            let effects = [
+                SpellEffect::blank(11504, 0),
+                SpellEffect {
+                    kind,
+                    p1,
+                    ..SpellEffect::blank(11504, 1)
+                },
+            ];
+            assert_eq!(go_after_effects(&hdr, &effects), deferred);
+            hdr.speed_yps = 10.0;
+            assert!(!go_after_effects(&hdr, &effects));
+        }
+    }
+
+    #[test]
+    fn follow_ups_visit_only_units_that_already_arrived() {
+        let mut hits = vec![(1, 3), (2, 5), (3, 1), (4, 2)];
+        retain_arrivals(&mut hits, &[2, 4]);
+        assert_eq!(hits, [(1, 3), (3, 1)]);
+    }
 
     fn reach(dist: f32, strict: bool, caster_is_player: bool) -> Result<(), CastGateRefusal> {
         check_cast_range(
@@ -6037,7 +6306,7 @@ mod launch_packet_tests {
                 ..dummy.clone()
             },
             Spell {
-                cast_flags: CAST_FLAG_CHANNELED,
+                cast_flags: crate::spell::CAST_FLAG_CHANNELED,
                 ..dummy.clone()
             },
             Spell {

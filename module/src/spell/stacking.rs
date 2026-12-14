@@ -345,7 +345,11 @@ pub(crate) fn rank_of(ctx: &ReducerContext, spell_id: u32) -> u8 {
 
 /// SpellEntry::GetDiminishingReturnsGroup, including its priority over the whole spell.
 /// The raw DBC mechanics and the compact A_CONTROL parameters use different numbering.
-fn dr_category(hdr: &Spell, effects: &[SpellEffect], aura_triggered: bool) -> Option<u8> {
+pub(super) fn dr_category(
+    hdr: &Spell,
+    effects: &[SpellEffect],
+    aura_triggered: bool,
+) -> Option<u8> {
     let flags = hdr.family_flags;
     match hdr.family_name {
         SPELL_FAMILY_ROGUE if flags & (1 << 21) != 0 => return Some(DR_KIDNEY_SHOT),

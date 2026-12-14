@@ -867,6 +867,11 @@ pub(super) fn receive(
                     c.targets.target_flags.get_unit(),
                 ) {
                     (Some(ItemTarget::Item { item }), _) => ItemUseTarget::Item(item.guid()),
+                    // The trade cast path currently accepts spellbook enchants. Never
+                    // redirect a trade slot to the user or run its secondary spells for free.
+                    (Some(ItemTarget::TradeItem { .. }), _) => {
+                        return Err(ItemRefusal::NotRightNow)
+                    }
                     (_, Some(unit)) if unit.unit_target.guid() != 0 => {
                         ItemUseTarget::Unit(unit.unit_target.guid())
                     }

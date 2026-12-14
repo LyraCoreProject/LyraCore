@@ -37,6 +37,10 @@ pub struct ThreatEntry {
     // Keep sub-point changes through chained percentages and ranking.
     #[default(0u32)]
     pub millionths: u32,
+    // ThreatManager::iCurrentVictim belongs to a hostile reference. A temporary scripted
+    // attack or a taunt Aura can change GetVictim without changing this reference.
+    #[default(false)]
+    pub current_victim: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -148,6 +152,7 @@ pub(crate) fn threat_after_percent_scale(current: i64, percent: i32) -> i64 {
         threat: current,
         temporary_threat: 0,
         millionths: 0,
+        current_victim: false,
     };
     row.scale(percent);
     row.threat
@@ -210,6 +215,17 @@ fn credit_allowed_threat(ctx: &ReducerContext, creature_guid: u64, source_guid: 
         row.threat = row.threat.saturating_add(amount);
         threats.id().update(row);
     } else {
+        // A first pull can establish the attack before it creates the hostile reference.
+        let initial = ctx
+            .db
+            .game_melee_attack()
+            .attacker_guid()
+            .find(creature_guid)
+            .is_some_and(|attack| attack.target_guid == source_guid)
+            && !threats
+                .by_creature()
+                .filter(&creature_guid)
+                .any(|row| row.current_victim);
         threats.insert(ThreatEntry {
             id: 0,
             creature_guid,
@@ -217,6 +233,7 @@ fn credit_allowed_threat(ctx: &ReducerContext, creature_guid: u64, source_guid: 
             threat: amount,
             temporary_threat: 0,
             millionths: 0,
+            current_victim: initial,
         });
     }
     if amount >= 0 {
@@ -264,6 +281,7 @@ fn list_owner_of(ctx: &ReducerContext, creature_guid: u64, source_guid: u64) {
             threat: 0,
             temporary_threat: 0,
             millionths: 0,
+            current_victim: false,
         });
     }
 }
@@ -552,46 +570,113 @@ pub(crate) fn party_threat_facts(
     })
 }
 
-fn victim_threat(ctx: &ReducerContext, creature: u64, taunter: u64) -> Option<i64> {
-    let victim = ctx
-        .db
-        .game_melee_attack()
-        .attacker_guid()
-        .find(creature)?
-        .target_guid;
-    if victim == taunter {
-        return None;
-    }
+fn current_reference(ctx: &ReducerContext, creature: u64) -> Option<ThreatEntry> {
     ctx.db
         .game_threat()
         .by_creature()
         .filter(&creature)
-        .find(|row| row.source_guid == victim)
+        .find(|row| row.current_victim)
+}
+
+fn set_current_reference(ctx: &ReducerContext, creature: u64, selected: Option<u64>) {
+    let threats = ctx.db.game_threat();
+    let changed: Vec<_> = threats
+        .by_creature()
+        .filter(&creature)
+        .filter(|row| row.current_victim != (Some(row.source_guid) == selected))
+        .collect();
+    for mut row in changed {
+        row.current_victim = Some(row.source_guid) == selected;
+        threats.id().update(row);
+    }
+}
+
+/// ThreatManager::getHostileTarget remembers the selection even when the attack already
+/// points there. A first selection keeps the pull victim in a tie.
+pub(crate) fn select_current_victim(
+    ctx: &ReducerContext,
+    creature: u64,
+    attacking: u64,
+    ranked: &[Contender],
+) -> Option<u64> {
+    let previous = current_reference(ctx, creature).map(|row| row.source_guid);
+    let selected = select_victim(previous.unwrap_or(attacking), ranked);
+    if previous != selected {
+        set_current_reference(ctx, creature, selected);
+    }
+    selected
+}
+
+fn victim_threat(ctx: &ReducerContext, creature: u64, taunter: u64) -> Option<i64> {
+    current_reference(ctx, creature)
+        .filter(|row| row.source_guid != taunter)
         .map(|row| row.threat)
 }
 
-/// Effect 114 copies the current victim's threat. A higher-ranked contender may still
-/// be below the switching threshold. The separate taunt Aura forces the victim.
-pub(crate) fn taunt(ctx: &ReducerContext, creature_guid: u64, source_guid: u64) {
-    if !ctx
+#[derive(Debug, PartialEq, Eq)]
+enum Taunt {
+    Redundant,
+    NoReference,
+    TakeAggro(i64),
+}
+
+fn taunt_action(attacking: Option<u64>, taunter: u64, current: Option<i64>) -> Taunt {
+    if attacking == Some(taunter) {
+        Taunt::Redundant
+    } else {
+        current.map_or(Taunt::NoReference, Taunt::TakeAggro)
+    }
+}
+
+/// Effect 114 checks GetVictim for a redundant cast, then copies the threat manager's
+/// current reference and selects the caster without requiring the usual 110/130% margin.
+/// Returns true when the caster should receive SPELL_FAILED_DONT_REPORT.
+pub(crate) fn taunt(ctx: &ReducerContext, creature_guid: u64, source_guid: u64) -> bool {
+    let Some(creature) = ctx
         .db
         .game_world_entity()
         .guid()
         .find(creature_guid)
-        .is_some_and(|unit| can_have_threat_list(ctx, &unit))
+        .filter(|unit| !unit.is_player())
+    else {
+        return false;
+    };
+    let attacking = ctx
+        .db
+        .game_melee_attack()
+        .attacker_guid()
+        .find(creature_guid)
+        .map(|attack| attack.target_guid);
+    let current = current_reference(ctx, creature_guid).map(|row| row.threat);
+    let target = match taunt_action(attacking, source_guid, current) {
+        Taunt::Redundant => return true,
+        Taunt::NoReference => return false,
+        Taunt::TakeAggro(target) => target,
+    };
+    if !can_have_threat_list(ctx, &creature) || returning_home(ctx, creature_guid) {
+        return false;
+    }
+    let current = threat_of(ctx, creature_guid, source_guid);
+    add_effect_threat(
+        ctx,
+        creature_guid,
+        source_guid,
+        target.saturating_sub(current),
+        true,
+    );
+    set_current_reference(ctx, creature_guid, Some(source_guid));
+    if ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(source_guid)
+        .is_some_and(|source| {
+            holds_taunter(&creature, &source) && crate::combat::may_harm(ctx, &creature, &source)
+        })
     {
-        return;
+        crate::creatures::cycle::direct_attack(ctx, creature_guid, source_guid);
     }
-    if let Some(target) = victim_threat(ctx, creature_guid, source_guid) {
-        let current = threat_of(ctx, creature_guid, source_guid);
-        add_effect_threat(
-            ctx,
-            creature_guid,
-            source_guid,
-            target.saturating_sub(current),
-            true,
-        );
-    }
+    false
 }
 
 /// vmangos `Aura::HandleModTaunt` and `Unit::GetTauntTarget`: while a taunt Aura holds a creature,
@@ -972,6 +1057,7 @@ pub(crate) fn engage_without_threat(ctx: &ReducerContext, creature_guid: u64, so
             threat: 0,
             temporary_threat: 0,
             millionths: 0,
+            current_victim: false,
         });
     }
     crate::combat::enter_combat(ctx, creature_guid);
@@ -989,6 +1075,20 @@ mod tests {
             in_melee_reach,
             standing: SourceStanding::Free,
         }
+    }
+
+    #[test]
+    fn taunt_checks_the_attack_but_takes_aggro_from_the_current_threat_reference() {
+        assert_eq!(taunt_action(Some(2), 2, Some(100)), Taunt::Redundant);
+        assert_eq!(taunt_action(None, 2, None), Taunt::NoReference);
+        let ranked = [contender(2, 109, true), contender(1, 100, true)];
+        assert_eq!(select_victim(1, &ranked), Some(1));
+        assert_eq!(taunt_action(Some(3), 2, Some(100)), Taunt::TakeAggro(100));
+        // Once the taunter owns the reference the old victim cannot take it back in a tie.
+        assert_eq!(
+            select_victim(2, &[contender(1, 100, true), contender(2, 100, true)]),
+            Some(2)
+        );
     }
 
     #[test]
@@ -1265,6 +1365,7 @@ mod tests {
             threat: 5,
             temporary_threat: 0,
             millionths: 0,
+            current_victim: false,
         };
         row.scale(-50);
         assert_eq!((row.threat, row.millionths), (2, 500_000));

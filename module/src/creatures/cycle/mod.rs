@@ -643,6 +643,9 @@ pub(crate) trait ThreatSink {
     fn fighters(&self, scope: &TickScope) -> Vec<Fighter>;
     fn taunted_onto(&self, guid: u64) -> Option<u64>;
     fn threat_sources(&self, guid: u64) -> Vec<ThreatSource>;
+    fn select_threat_victim(&self, fighter: &Fighter, contenders: &[Contender]) -> Option<u64> {
+        select_victim(fighter.victim, contenders)
+    }
     fn held_in_place(&self, guid: u64) -> bool;
     fn retarget(&mut self, creature: u64, victim: u64);
     fn can_attack(&self, creature: u64, target: u64) -> bool;
@@ -1947,7 +1950,8 @@ fn choose_victim<W: ThreatSink>(w: &W, f: &Fighter) -> Option<VictimChoice> {
             }
         })
         .collect();
-    let selected = select_victim(f.victim, &contenders)
+    let selected = w
+        .select_threat_victim(f, &contenders)
         .map(|victim| crate::encounter::dungeons::naxxramas::melee_victim(f, &sources, victim));
     match selected {
         Some(victim) if victim != f.victim => Some(VictimChoice::Switch(victim)),

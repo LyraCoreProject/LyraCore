@@ -186,6 +186,7 @@ struct ModelAttributes {
     alternate: u32,
     bounding_radius: f32,
     combat_reach: f32,
+    speed_run: f32,
 }
 
 fn model_attributes(dump: &impl TableRows) -> Result<BTreeMap<u32, ModelAttributes>> {
@@ -197,6 +198,7 @@ fn model_attributes(dump: &impl TableRows) -> Result<BTreeMap<u32, ModelAttribut
             "display_id_other_gender",
             "bounding_radius",
             "combat_reach",
+            "speed_run",
         ],
     )?;
     models
@@ -221,6 +223,7 @@ fn model_attributes(dump: &impl TableRows) -> Result<BTreeMap<u32, ModelAttribut
                     alternate: row.number::<u32>("display_id_other_gender")?,
                     bounding_radius: radius,
                     combat_reach: reach,
+                    speed_run: row.number("speed_run")?,
                 },
             ))
         })
@@ -256,6 +259,7 @@ fn display_reaches(
                     "collision_height",
                     heights.get(display).copied().unwrap_or(2.0),
                 )
+                .with("run_speed_rate", model.speed_run)
         })
         .collect()
 }
@@ -728,7 +732,7 @@ fn with_template_behavior(
         .with("xp_multiplier", row.number::<f32>("xp_multiplier")?)
         .with(
             "run_speed_rate",
-            if rate.is_finite() && rate > 0.0 {
+            if rate.is_finite() && rate >= 0.0 {
                 rate
             } else {
                 1.14286f32
@@ -2565,7 +2569,7 @@ pub(crate) mod tests {
             INSERT INTO creature_template (entry,patch,unit_class,level_min,level_max,health_multiplier,damage_multiplier,armor_multiplier,display_id1,faction,rank,base_attack_time) VALUES (5090042,10,1,10,10,1,1,1,100,35,3,2000);
             CREATE TABLE creature_ai_events (creature_id INTEGER,action1_script INTEGER,action2_script INTEGER,action3_script INTEGER);
             CREATE TABLE creature_ai_scripts (id INTEGER,command INTEGER,datalong INTEGER,datalong2 INTEGER);
-            CREATE TABLE creature_display_info_addon (display_id INTEGER, build INTEGER, gender INTEGER, display_id_other_gender INTEGER, bounding_radius REAL DEFAULT 0.389, combat_reach REAL DEFAULT 1.5, PRIMARY KEY(display_id,build));
+            CREATE TABLE creature_display_info_addon (display_id INTEGER, build INTEGER, gender INTEGER, display_id_other_gender INTEGER, bounding_radius REAL DEFAULT 0.389, combat_reach REAL DEFAULT 1.5, speed_run REAL DEFAULT 1.14286, PRIMARY KEY(display_id,build));
             CREATE TABLE creature_classlevelstats (class INTEGER, level INTEGER, health REAL, melee_damage REAL, armor REAL, mana INTEGER DEFAULT 0, intellect INTEGER DEFAULT 1, spirit INTEGER DEFAULT 1, agility INTEGER DEFAULT 1);
             INSERT INTO creature_classlevelstats (class,level,health,melee_damage,armor) VALUES (1,10,100,20,50);
             CREATE TABLE creature_equip_template (entry INTEGER, probability INTEGER DEFAULT 1, item1 INTEGER DEFAULT 0, item2 INTEGER DEFAULT 0, item3 INTEGER DEFAULT 0, patch_min INTEGER DEFAULT 0, patch_max INTEGER DEFAULT 10, PRIMARY KEY (entry,item1,item2,item3));
@@ -4662,7 +4666,7 @@ pub(crate) mod tests {
     fn alternate_gender_splits_only_its_own_display_weight() {
         let source = template_source();
         source.fixture_connection().execute_batch("UPDATE creature_template SET display_id2=102,display_scale1=2,display_total_probability=5,display_probability1=3,display_probability2=2;
-        INSERT INTO creature_display_info_addon VALUES (100,5875,0,101,0.5,1.5),(101,5875,1,100,0.75,1.5),(102,5875,2,0,1,1.5);").unwrap();
+        INSERT INTO creature_display_info_addon (display_id,build,gender,display_id_other_gender,bounding_radius,combat_reach) VALUES (100,5875,0,101,0.5,1.5),(101,5875,1,100,0.75,1.5),(102,5875,2,0,1,1.5);").unwrap();
         let mut loads = Vec::new();
         templates(
             &source,
@@ -4684,7 +4688,7 @@ pub(crate) mod tests {
     fn selected_model_gender_follows_the_display_and_build() {
         let source = template_source();
         let connection = source.fixture_connection();
-        connection.execute_batch("INSERT INTO creature_display_info_addon VALUES (100,4222,0,0,0.5,1.5),(100,5875,1,0,0.75,4.05),(100,6000,2,0,1.0,1.5);").unwrap();
+        connection.execute_batch("INSERT INTO creature_display_info_addon (display_id,build,gender,display_id_other_gender,bounding_radius,combat_reach) VALUES (100,4222,0,0,0.5,1.5),(100,5875,1,0,0.75,4.05),(100,6000,2,0,1.0,1.5);").unwrap();
         let mut loads = Vec::new();
         templates(
             &source,
@@ -4704,24 +4708,25 @@ pub(crate) mod tests {
         );
         assert_eq!(
             crate::load::loaded_text(&loads, "game_display_combat_reach"),
-            ["display_id=100,combat_reach=4.05,display_scale=1,bounding_radius=0.75,collision_height=2"]
+            ["display_id=100,combat_reach=4.05,display_scale=1,bounding_radius=0.75,collision_height=2,run_speed_rate=1.14286"]
         );
     }
 
     #[test]
-    fn a_display_reach_carries_its_dbc_scale_and_a_model_without_radius_keeps_the_default() {
+    fn display_rates_survive_a_missing_radius_and_reaches_carry_dbc_scale() {
         let model = |bounding_radius, combat_reach| ModelAttributes {
             gender: 0,
             alternate: 0,
             bounding_radius,
             combat_reach,
+            speed_run: 1.25,
         };
         // vmangos tauren male display 59 and a model with no radius.
         let models = BTreeMap::from([(59, model(0.9747, 4.05)), (60, model(0.0, 3.75))]);
         let scales = HashMap::from([(59, 1.35)]);
         assert_eq!(
             crate::load::texts(&display_reaches(&models, &scales, &HashMap::from([(59, 2.4)]))),
-            ["display_id=59,combat_reach=4.05,display_scale=1.35,bounding_radius=0.9747,collision_height=2.4", "display_id=60,combat_reach=1.5,display_scale=1,bounding_radius=1.5,collision_height=2"]
+            ["display_id=59,combat_reach=4.05,display_scale=1.35,bounding_radius=0.9747,collision_height=2.4,run_speed_rate=1.25", "display_id=60,combat_reach=1.5,display_scale=1,bounding_radius=1.5,collision_height=2,run_speed_rate=1.25"]
         );
     }
 
@@ -5020,7 +5025,7 @@ pub(crate) mod tests {
                 "UPDATE creature_template SET equipment_id = 7, pet_spell_list_id = 5800;
                 INSERT INTO item_template (entry,inventory_type) VALUES (2488,13);
                 INSERT INTO creature_equip_template (entry,probability,item1,item2,item3) VALUES (7,1,2488,0,0);
-                INSERT INTO creature_display_info_addon VALUES (100,4222,0,0,0.5,1.5);
+                INSERT INTO creature_display_info_addon (display_id,build,gender,display_id_other_gender,bounding_radius,combat_reach) VALUES (100,4222,0,0,0.5,1.5);
                 CREATE TEMP TABLE population_template AS
                     SELECT * FROM creature_template WHERE entry = 5090042;
                 UPDATE population_template SET entry = 10;

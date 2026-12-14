@@ -2626,7 +2626,7 @@ impl SpellDamageRoll {
     }
 }
 
-pub(super) fn roll_spell_damage(
+pub(in crate::spell) fn roll_spell_damage(
     ctx: &ReducerContext,
     e: &SpellEffect,
     hdr: &Spell,
@@ -2634,7 +2634,7 @@ pub(super) fn roll_spell_damage(
     target_guid: u64,
     points: i32,
     weapon_crit: Option<bool>,
-) -> SpellDamageRoll {
+) -> (bool, u32, source_behavior::MitigationRoll) {
     let points = warrior::damage(
         ctx,
         e.spell_id,
@@ -2653,7 +2653,7 @@ pub(super) fn roll_spell_damage(
             Some((unit.health, unit.max_health))
         },
     ) {
-        Some(0) => return SpellDamageRoll::default(),
+        Some(0) => return Default::default(),
         Some(adjusted) => adjusted,
         None => super::judgement::base_points_against(ctx, hdr, target_guid, points),
     };
@@ -2678,17 +2678,9 @@ pub(super) fn roll_spell_damage(
     } else {
         scaled
     };
-    let source_behavior::SpellMitigation {
-        after_resist,
-        resisted,
-        blocked,
-    } = source_behavior::mitigate_spell(ctx, hdr, caster_guid, target_guid, crit_scaled);
-    SpellDamageRoll {
-        is_crit,
-        after_resist,
-        resisted,
-        blocked,
-    }
+    let (damage, mitigation) =
+        source_behavior::mitigate_spell(ctx, hdr, caster_guid, target_guid, crit_scaled);
+    (is_crit, damage, mitigation)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2746,8 +2738,19 @@ fn apply_damage_effect(
             }
             super::execute::on_damage(ctx, caster_guid, e);
             let points = super::druid::bite_points(ctx, caster_guid, e, points);
-            let roll =
+            let (is_crit, damage, mitigation) =
                 roll_spell_damage(ctx, e, hdr, caster_guid, target_guid, points, weapon_crit);
+            let source_behavior::SpellMitigation {
+                after_resist,
+                resisted,
+                blocked,
+            } = mitigation.apply(damage);
+            let roll = SpellDamageRoll {
+                is_crit,
+                after_resist,
+                resisted,
+                blocked,
+            };
             let (dealt, absorbed) = if roll.deals_damage() {
                 crate::combat::deal_blocked_spell_damage(
                     ctx,
@@ -3037,8 +3040,16 @@ fn apply_threat_effect(
                 .map(|t| !t.is_player())
                 .unwrap_or(false)
             {
-                crate::threat::taunt(ctx, target_guid, caster_guid);
-                return EffectHit::target(114, target_guid);
+                if crate::threat::taunt(ctx, target_guid, caster_guid) {
+                    crate::native::summon::cast_refused(
+                        ctx,
+                        caster_guid,
+                        e.spell_id,
+                        CastRefusalReason::Unreported,
+                    );
+                } else {
+                    return EffectHit::target(114, target_guid);
+                }
             }
             EffectHit::none()
         }

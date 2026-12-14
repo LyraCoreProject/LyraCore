@@ -65,65 +65,255 @@ pub(super) fn activate(ctx: &ReducerContext, unit: &WorldEntity, template: &Crea
 
 pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
     let active = ctx.db.game_active_totem();
-    let entities = ctx.db.game_world_entity();
     let slice = scope.slice();
     let due: Vec<_> = active
         .iter()
         .filter(|ai| slice.owns(ai.creature_guid))
         .collect();
-    for mut ai in due {
-        let Some(mut unit) = entities.guid().find(ai.creature_guid) else {
-            forget(ctx, ai.creature_guid);
-            continue;
-        };
-        if !scope.covers(unit.instance_id)
-            || unit.dead
-            || crate::spell::is_non_melee_spell_casting(ctx, unit.guid)
-        {
-            continue;
+    for ai in due {
+        // Summoned totems already run on the owner's visibility check.
+        if super::eventai::mobility::totem_slot(ctx, ai.creature_guid).is_none() {
+            update_one(ctx, ai, Some(scope));
         }
-        let owner = (unit.owner_guid != 0)
-            .then(|| entities.guid().find(unit.owner_guid))
-            .flatten();
-        if unit.owner_guid != 0
-            && owner.as_ref().is_none_or(|o| {
-                (o.is_player() && o.dead)
-                    || unit.map_id != o.map_id
-                    || unit.instance_id != o.instance_id
-                    || crate::world::distance_sq(ctx, &unit, o)
-                        > lyracore_shared::spatial::DEFAULT_VISIBILITY_RADIUS.powi(2)
-            })
-        {
-            continue;
-        }
-        let Ok(spell) = LoadedSpell::load(ctx, ai.spell_id) else {
-            continue;
-        };
-        let target = victim(
-            ctx,
-            &unit,
-            owner.as_ref(),
-            ai.victim,
-            spell.header.range_yd as f32,
-        );
-        let guid = target.as_ref().map_or(0, |t| t.guid);
-        if ai.victim != guid {
-            ai.victim = guid;
-            active.creature_guid().update(ai);
-        }
-        let Some(target) = target else { continue };
-        let at = crate::world::position(ctx, &target);
-        super::leg::stop_facing(ctx, &mut unit, (at.x, at.y));
-        let request = CastRequest::new(unit.guid, spell.header.spell_id, unit.level as u8, guid);
-        unit.update(ctx);
-        // The usual cast gates and pending cast own cooldown, line of sight and completion.
-        let _ = crate::spell::begin_loaded_cast(
-            ctx,
-            &request,
-            &spell,
-            CreatureSpellCasterAdmission::Living,
-        );
     }
+}
+
+pub(super) fn update_summoned(ctx: &ReducerContext, guid: u64) {
+    if let Some(ai) = ctx.db.game_active_totem().creature_guid().find(guid) {
+        update_one(ctx, ai, None);
+    }
+}
+
+fn update_one(ctx: &ReducerContext, mut ai: ActiveTotem, scope: Option<&TickScope>) {
+    let active = ctx.db.game_active_totem();
+    let entities = ctx.db.game_world_entity();
+    let Some(mut unit) = entities.guid().find(ai.creature_guid) else {
+        forget(ctx, ai.creature_guid);
+        return;
+    };
+    if scope.is_some_and(|scope| !scope.covers(unit.instance_id))
+        || unit.dead
+        || crate::spell::is_non_melee_spell_casting(ctx, unit.guid)
+    {
+        return;
+    }
+    let owner = (unit.owner_guid != 0)
+        .then(|| entities.guid().find(unit.owner_guid))
+        .flatten();
+    let Ok(spell) = LoadedSpell::load(ctx, ai.spell_id) else {
+        return;
+    };
+    let target = victim(
+        ctx,
+        &unit,
+        owner.as_ref(),
+        ai.victim,
+        spell.header.range_yd as f32,
+    );
+    let guid = target.as_ref().map_or(0, |t| t.guid);
+    if ai.victim != guid {
+        ai.victim = guid;
+        active.creature_guid().update(ai);
+    }
+    let Some(target) = target else { return };
+    let at = crate::world::position(ctx, &target);
+    super::leg::stop_facing(ctx, &mut unit, (at.x, at.y));
+    let request = CastRequest::new(unit.guid, spell.header.spell_id, unit.level as u8, guid);
+    unit.update(ctx);
+    // The usual cast gates and pending cast own cooldown, line of sight and completion.
+    let _ = crate::spell::begin_loaded_cast(
+        ctx,
+        &request,
+        &spell,
+        CreatureSpellCasterAdmission::Living,
+    );
+}
+
+// WorldObject::IsWithinVisibilityDistanceOf uses horizontal model edges, with
+// no grey distance on the Totem::Update owner check.
+fn owner_range(map: u32, instance: u64, flying: bool) -> f32 {
+    if flying {
+        return 100.0;
+    }
+    match map {
+        30 | 489 | 529 => 533.0,
+        _ if instance != 0 => 170.0,
+        _ => 100.0,
+    }
+}
+
+pub(super) fn owner_in_view(ctx: &ReducerContext, unit: &WorldEntity, owner: &WorldEntity) -> bool {
+    if unit.dead
+        || (owner.is_player() && owner.dead)
+        || unit.map_id != owner.map_id
+        || unit.instance_id != owner.instance_id
+    {
+        return false;
+    }
+    let flying = crate::taxi::is_in_flight(ctx, owner.guid);
+    if !flying
+        && crate::transport::passenger(ctx, unit.guid).is_some()
+        && !crate::transport::different_transports(ctx, unit.guid, owner.guid)
+    {
+        return true;
+    }
+    let a = crate::world::position(ctx, unit);
+    let b = crate::world::position(ctx, owner);
+    let radii = crate::combat::reach::bounding_radius(ctx, unit)
+        + crate::combat::reach::bounding_radius(ctx, owner);
+    edge_distance(
+        (a.x - b.x).powi(2) + (a.y - b.y).powi(2),
+        radii,
+        owner_range(unit.map_id, unit.instance_id, flying),
+    )
+    .is_some()
+}
+
+// CreatureCreatePos::SelectFinalPoint uses GetClosePoint with no searcher. The
+// first candidate includes the new model radius, subsequent points omit it.
+pub(super) fn position(
+    ctx: &ReducerContext,
+    owner: &WorldEntity,
+    unit: &WorldEntity,
+    angle: f32,
+) -> super::tick::CreaturePathPoint {
+    use super::tick::{game_creature_spline, CreaturePathPoint};
+    use crate::combat::reach::bounding_radius;
+    use crate::game_gameobject;
+    use lyracore_shared::spatial::{covering_cell_box, grid_cell_id};
+
+    let at = crate::world::position(ctx, owner);
+    let size = bounding_radius(ctx, owner);
+    let size = if size > 0.0 { size } else { 0.389 };
+    let distance = 2.0 + bounding_radius(ctx, unit);
+    let outer = distance + 2.0 * size;
+    let mut used = Vec::new();
+    let mut occupy = |x: f32, y: f32, radius: f32| {
+        let (dx, dy) = (x - at.x, y - at.y);
+        let d = dx.hypot(dy);
+        if (distance..=outer).contains(&d) {
+            let offset = dy.atan2(dx) - angle;
+            let half = (distance / (d + radius + size)).acos();
+            used.push((offset.sin().atan2(offset.cos()), half));
+        }
+    };
+    for other in
+        crate::helpers::entities_near(ctx, unit.map_id, unit.instance_id, at.x, at.y, outer)
+    {
+        if other.guid == owner.guid
+            || (!other.is_player()
+                && !other.dead
+                && ctx
+                    .db
+                    .game_creature_spline()
+                    .guid()
+                    .find(other.guid)
+                    .is_some())
+        {
+            continue;
+        }
+        let pos = crate::world::position(ctx, &other);
+        occupy(pos.x, pos.y, bounding_radius(ctx, &other));
+    }
+    let (x0, x1, y0, y1) = covering_cell_box(at.x, at.y, outer);
+    for x in x0..=x1 {
+        for y in y0..=y1 {
+            for object in ctx.db.game_gameobject().by_cell().filter((
+                unit.map_id,
+                unit.instance_id,
+                grid_cell_id(x, y),
+            )) {
+                if !object.despawned {
+                    occupy(object.x, object.y, 0.389);
+                }
+            }
+        }
+    }
+    let point = |offset: f32| {
+        let r = size + if offset == 0.0 { distance } else { 2.0 };
+        let (sin, cos) = (angle + offset).sin_cos();
+        let (x, y) = (at.x + r * cos, at.y + r * sin);
+        let z = crate::terrain::snap_z(ctx, unit.map_id, unit.instance_id, x, y, at.z);
+        CreaturePathPoint { x, y, z }
+    };
+    let step = (distance / outer).acos();
+    let offset = free_angle(&mut used, step, |offset| {
+        let p = point(offset);
+        crate::vmap::static_los_clear(
+            ctx,
+            unit.map_id,
+            [at.x, at.y, at.z + 1.0],
+            [p.x, p.y, p.z + 1.0],
+        )
+    });
+    let mut chosen = point(offset);
+    chosen.z = totem_height(at.z, chosen.z);
+    chosen
+}
+
+fn totem_height(owner: f32, ground: f32) -> f32 {
+    if (owner - ground).abs() > 5.0 {
+        owner
+    } else {
+        ground
+    }
+}
+
+// ObjectPosSelector checks the requested direction, prefers the empty side of
+// a one-sided obstruction, then checks angular gaps and line of sight.
+fn free_angle(used: &mut [(f32, f32)], step: f32, visible: impl Fn(f32) -> bool) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    let clear = |offset: f32, used: &[(f32, f32)]| {
+        used.iter().all(|&(center, half)| {
+            let delta = (center - offset).abs();
+            delta.min(TAU - delta) + f32::EPSILON >= half
+        })
+    };
+    let original_free = clear(0.0, used);
+    if original_free && visible(0.0) {
+        return 0.0;
+    }
+    used.sort_by(|a, b| a.0.abs().total_cmp(&b.0.abs()));
+    if let Some(&(center, half)) = used.first() {
+        let sign = if center < 0.0 { 1.0 } else { -1.0 };
+        let offset = center + sign * half;
+        if used.iter().all(|&(a, _)| (a < 0.0) == (center < 0.0))
+            && clear(offset, used)
+            && visible(offset)
+        {
+            return offset;
+        }
+    }
+    for &(center, half) in used.iter() {
+        let offset = center + half.copysign(center);
+        if offset.abs() <= PI && clear(offset, used) && visible(offset) {
+            return offset;
+        }
+    }
+    if step > 0.0 {
+        for i in 1..=(PI / step) as u32 {
+            let offset = i as f32 * step;
+            for candidate in [offset, -offset] {
+                if clear(candidate, used) && visible(candidate) {
+                    return candidate;
+                }
+            }
+        }
+    }
+    if original_free {
+        for &(center, _) in used.iter() {
+            if visible(center) {
+                return center;
+            }
+        }
+    }
+    0.0
+}
+
+// IsWithinDist uses a strict comparison. GetDistance then clamps overlapping models
+// to zero before the nearest-unit search uses that distance as its next limit.
+fn edge_distance(distance_sq: f32, radii: f32, limit: f32) -> Option<f32> {
+    (distance_sq < (radii + limit).powi(2)).then(|| (distance_sq.sqrt() - radii).max(0.0))
 }
 
 fn victim(
@@ -134,6 +324,14 @@ fn victim(
     range: f32,
 ) -> Option<WorldEntity> {
     let entities = ctx.db.game_world_entity();
+    let radius = crate::combat::reach::bounding_radius(ctx, unit);
+    let distance = |target: &WorldEntity, limit| {
+        edge_distance(
+            crate::world::distance_sq(ctx, unit, target),
+            radius + crate::combat::reach::bounding_radius(ctx, target),
+            limit,
+        )
+    };
     let valid = |target: &WorldEntity| {
         target.guid != unit.guid
             && target.guid != unit.owner_guid
@@ -142,12 +340,10 @@ fn victim(
             && !target.godmode
             && unit.map_id == target.map_id
             && unit.instance_id == target.instance_id
-            && crate::world::distance_sq(ctx, unit, target) <= range * range
             && crate::combat::flags_allow_harm(ctx, unit, target)
             && crate::combat::may_harm(ctx, unit, target)
             && !super::eventai::movement::returning_home(ctx, target.guid)
-            && !crate::spell::is_stealthed(ctx, target.guid)
-            && !crate::npc_interaction::invisible_to_living(ctx, target)
+            && !crate::spell::hidden_without_detection(ctx, unit, target)
     };
     let preferred = entities.guid().find(previous).or_else(|| {
         let owner = owner?;
@@ -160,39 +356,83 @@ fn victim(
                 attacks
                     .by_target()
                     .filter(owner.guid)
+                    .next()
                     .map(|a| a.attacker_guid)
-                    .min()
             })?;
         entities.guid().find(guid)
     });
-    if let Some(target) = preferred.filter(valid) {
+    if let Some(target) =
+        preferred.filter(|target| distance(target, range).is_some() && valid(target))
+    {
         return Some(target);
     }
     let at = crate::world::position(ctx, unit);
     let by = owner.and_then(|o| crate::pvp::affecting_character(ctx, o));
-    crate::helpers::entities_near(ctx, unit.map_id, unit.instance_id, at.x, at.y, range)
-        .into_iter()
-        .filter(valid)
-        .filter(|target| crate::combat::is_hostile_target(ctx, unit, target))
-        .filter(|target| {
-            // NearestAttackableUnitInObjectRangeCheck cannot opt the owner into PvP.
-            by.zip(crate::pvp::affecting_character(ctx, target))
-                .is_none_or(|(by, of)| {
-                    by.flagged
-                        || by.both_ffa(of)
-                        || crate::duel::active_opponents(ctx, by.guid, of.guid)
-                })
-        })
-        .min_by(|a, b| {
-            crate::world::distance_sq(ctx, unit, a)
-                .total_cmp(&crate::world::distance_sq(ctx, unit, b))
-                .then_with(|| a.guid.cmp(&b.guid))
-        })
+    let mut nearest = None;
+    let mut limit = range;
+    for target in crate::helpers::entities_near(
+        ctx,
+        unit.map_id,
+        unit.instance_id,
+        at.x,
+        at.y,
+        range + radius,
+    ) {
+        let Some(gap) = distance(&target, limit) else {
+            continue;
+        };
+        if !valid(&target) || !crate::combat::is_hostile_target(ctx, unit, &target) {
+            continue;
+        }
+        // NearestAttackableUnitInObjectRangeCheck cannot opt the owner into PvP.
+        if by
+            .zip(crate::pvp::affecting_character(ctx, &target))
+            .is_some_and(|(by, of)| {
+                !by.flagged
+                    && !by.both_ffa(of)
+                    && !crate::duel::active_opponents(ctx, by.guid, of.guid)
+            })
+        {
+            continue;
+        }
+        limit = gap;
+        nearest = Some(target);
+    }
+    nearest
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn totems_avoid_occupied_or_occluded_points_and_correct_only_heights_over_five_yards() {
+        assert_eq!(free_angle(&mut [], 0.5, |_| true), 0.0);
+        assert_eq!(free_angle(&mut [(0.0, 0.5)], 0.5, |_| true), -0.5);
+        assert_eq!(free_angle(&mut [], 0.5, |a| a < 0.0), -0.5);
+        assert_eq!(free_angle(&mut [], 0.5, |_| false), 0.0);
+        assert_eq!(totem_height(30.0, 25.0), 25.0);
+        assert_eq!(totem_height(30.0, 35.0), 35.0);
+        assert_eq!(totem_height(30.0, 24.9), 30.0);
+        assert_eq!(totem_height(30.0, 35.1), 30.0);
+    }
+
+    #[test]
+    fn owner_visibility_uses_the_map_distance_unless_flying() {
+        assert_eq!(owner_range(1, 0, false), 100.0);
+        assert_eq!(owner_range(309, 15, false), 170.0);
+        assert_eq!(owner_range(489, 1, false), 533.0);
+        assert_eq!(owner_range(489, 1, true), 100.0);
+    }
+
+    #[test]
+    fn totem_search_compares_model_edges_and_excludes_the_exact_boundary() {
+        assert_eq!(edge_distance(22.0_f32.powi(2), 2.0, 20.0), None);
+        let first = edge_distance(21.0_f32.powi(2), 2.0, 20.0).unwrap();
+        assert_eq!(first, 19.0);
+        assert_eq!(edge_distance(23.0_f32.powi(2), 5.0, first), Some(18.0));
+        assert_eq!(edge_distance(1.0, 2.0, first), Some(0.0));
+    }
 
     #[test]
     fn magma_pulses_on_its_amplitude_but_instant_triggers_stay_instant() {

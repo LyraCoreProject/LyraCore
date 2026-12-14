@@ -107,6 +107,31 @@ const RANGED_SLOT_CAST_MS: u32 = 500;
 const ITEM_CLASS_WEAPON: u32 = 2;
 const SPELL_RANGE_IDX_COMBAT: u32 = 2;
 
+// SpellInternal::IsSpellWithDelayableEffects, before the importer collapses effects
+// into shared kinds. The runtime also admits crowd control by its DR group.
+fn effect_delay(s: &Spell, channelled: bool) -> u8 {
+    let special = (s.family_name == 10 && s.icon_id == 242)
+        || s.id == 18788
+        || (s.family_name == 4 && s.family_flags & (1 << 29) != 0);
+    let ordinary = !channelled
+        && s.attributes & (ATTR_ON_NEXT_SWING_MASK | 2) == 0
+        && s.effect
+            .iter()
+            .zip(s.effect_aura)
+            .all(|(&effect, aura)| match effect {
+                0 | 2 | 9 | 10 | 17 | 31 | 58 | 67 | 75 | 114 | 117 | 121 => true,
+                6 => matches!(aura, 5 | 7 | 11 | 12 | 25 | 26 | 33 | 39 | 118),
+                _ => false,
+            });
+    if !special && !ordinary {
+        0
+    } else if s.effect.contains(&117) {
+        2
+    } else {
+        1
+    }
+}
+
 fn triggers_weapon_procs(s: &Spell) -> bool {
     (s.equipment[0] == ITEM_CLASS_WEAPON && s.range == SPELL_RANGE_IDX_COMBAT)
         || s.custom_flags & lyracore_shared::spell_custom::TRIGGER_WEAPON_PROCS != 0
@@ -964,7 +989,8 @@ fn push_spell_header_row(
         follow_up_rows.push((spell_id, follow_up));
     }
     let exclude_caster = excludes_eventai_caster(s.attributes_ex1);
-    if exclude_caster || s.effect_aura != [0; 3] {
+    let effect_delay = effect_delay(s, channeled);
+    if exclude_caster || s.effect_aura != [0; 3] || effect_delay != 0 {
         let [aura_1, aura_2, aura_3] = s.effect_aura;
         eventai_metadata_rows.push(AiMetadataRow {
             spell_id,
@@ -972,6 +998,7 @@ fn push_spell_header_row(
             aura_1,
             aura_2,
             aura_3,
+            effect_delay,
         });
     }
     let mut cast_flags = overrides.map_or(0, |spell| spell.cast_flags);
@@ -1406,7 +1433,9 @@ fn push_spell_effect_rows(
             } else {
                 effect_id - 87
             }
-        } else if kind == E_SCRIPTED && matches!(effect_id, 77 | 84 | 91 | 116) {
+        } else if kind == E_SCRIPTED
+            && matches!(effect_id, EFFECT_INSTAKILL | 46 | 77 | 84 | 91 | 116)
+        {
             // Keep script dispatch, safe recall, immunity and battleground corpse skinning distinct.
             effect_id
         } else if matches!(kind, A_FLAG | A_CONTROL)
@@ -1456,6 +1485,9 @@ fn push_spell_effect_rows(
                 || s.effect_aura[i] == AuraMod::PeriodicHealthFunnel as u32)
         {
             leech_multiple_hundredths(s.effect_multiple_values[i])
+        } else if kind == A_PERIODIC_ENERGIZE && s.effect_aura[i] == AuraMod::PowerBurnMana as u32 {
+            lyracore_shared::spell::taxonomy::PERIODIC_POWER_BURN
+                .saturating_add(power_burn_ratio_bp(s.effect_multiple_values[i]).max(0))
         } else if kind == A_PERIODIC_ENERGIZE
             && s.effect_aura[i] == AuraMod::PeriodicManaLeech as u32
         {
@@ -1687,7 +1719,10 @@ fn resolve_effect_kind(
         {
             A_FORM_POWER_RETAINED
         } else if aura == AuraMod::OverrideClassScripts
-            && matches!(s.effect_misc_value[i], 2388..=2390)
+            && matches!(
+                s.effect_misc_value[i],
+                2388..=2390 | 4086 | 4087 | 4533 | 4537
+            )
         {
             A_FLAG
         } else if aura == AuraMod::Dummy && crate::spell_form::grants_form_entry_chance(s.id) {
@@ -2407,6 +2442,7 @@ pub(crate) mod tests {
                 aura_1: 0,
                 aura_2: 0,
                 aura_3: 0,
+                effect_delay: 0,
             }],
             follow_ups: vec![(133, 116)],
             channel_visuals: vec![(133, 430)],
@@ -4509,6 +4545,18 @@ pub(crate) mod tests {
                 expected,
                 "{name} ({icon})"
             );
+        }
+    }
+
+    #[test]
+    fn instakill_and_spawn_keep_their_source_kind_for_spell_go_ordering() {
+        for effect in [EFFECT_INSTAKILL, 46] {
+            let mut dbc = fixture_tables();
+            dbc.spells[0].effect = [effect, 0, 0];
+            dbc.spells[0].effect_aura = [0; 3];
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            let row = first_effect(&rows, dbc.spells[0].id);
+            assert_eq!((row.kind, row.p1), (E_SCRIPTED, effect));
         }
     }
 
@@ -7054,6 +7102,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn periodic_power_burn_retains_the_power_pool_and_damage_multiplier() {
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![Spell {
+            effect_multiple_values: [0.5, 0.0, 0.0],
+            ..aura_spell(10001, "Burn", AuraMod::PowerBurnMana as u32, 0)
+        }];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let effect = first_effect(&rows, 10001);
+        assert_eq!(
+            (effect.kind, effect.p0, effect.p1),
+            (
+                A_PERIODIC_ENERGIZE,
+                0,
+                lyracore_shared::spell::taxonomy::PERIODIC_POWER_BURN + 50
+            )
+        );
+    }
+
+    #[test]
     fn healing_percent_and_scorpid_scripts_keep_their_complete_source_parameters() {
         let mut dbc = fixture_tables();
         for (id, aura, misc) in [
@@ -7061,6 +7128,10 @@ pub(crate) mod tests {
             (19491, 112, 2388),
             (19493, 112, 2389),
             (19494, 112, 2390),
+            (19572, 112, 4086),
+            (19573, 112, 4087),
+            (28716, 112, 4533),
+            (28744, 112, 4537),
         ] {
             dbc.spells = vec![Spell {
                 id,
@@ -7705,6 +7776,31 @@ pub(crate) mod tests {
         assert!(!is_reducing_modifier_aura(6, ModResistance, 2000));
         assert!(!is_reducing_modifier_aura(6, PeriodicDamage, -5));
         assert!(!is_reducing_modifier_aura(2, ModResistance, -90));
+    }
+
+    #[test]
+    fn delayable_spells_check_every_source_effect_and_exempt_special_families() {
+        let mut s = Spell {
+            effect: [2, 6, 0],
+            effect_aura: [0, 26, 0],
+            ..Default::default()
+        };
+        assert_eq!(effect_delay(&s, false), 1);
+        assert_eq!(effect_delay(&s, true), 0);
+        s.effect_aura[1] = 3;
+        assert_eq!(effect_delay(&s, false), 0);
+        s.effect = [117, 0, 0];
+        assert_eq!(effect_delay(&s, false), 2);
+        s.effect = [3, 0, 0];
+        for (family, icon, flags, id) in
+            [(10, 242, 0, 19750), (4, 0, 1 << 29, 5308), (5, 0, 0, 18788)]
+        {
+            s.family_name = family;
+            s.icon_id = icon;
+            s.family_flags = flags;
+            s.id = id;
+            assert_eq!(effect_delay(&s, false), 1);
+        }
     }
 
     #[test]

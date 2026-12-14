@@ -314,6 +314,11 @@ pub(super) fn receive(
         .get_unit()
         .map_or(0, |target| target.unit_target.guid());
     refuse_before_start(ctx, guid, spell, header, &request.targets)?;
+    if let Some(ItemTarget::TradeItem { trade_item }) = request.targets.target_flags.get_item() {
+        // CheckCast remembers the spell until both traders accept, without START or GO.
+        return crate::trade::offer_enchant(ctx, &caster, spell, trade_item.guid())
+            .map_err(|error| Rollback::replies(vec![failure(spell, error.reason)], error));
+    }
     let names_item = matches!(
         request.targets.target_flags.get_item(),
         Some(ItemTarget::Item { .. })

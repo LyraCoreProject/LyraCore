@@ -73,13 +73,52 @@ pub(crate) fn base_run_speed(ctx: &ReducerContext, guid: u64) -> f32 {
     lyracore_shared::constants::speeds::RUN
 }
 
+// Creature::GetBaseRunSpeedRate. A display addon wins even when its rate is zero.
+fn creature_run_rate(
+    mount: u32,
+    display: u32,
+    native: u32,
+    template: f32,
+    lookup: impl Fn(u32) -> Option<f32>,
+) -> f32 {
+    if mount != 0 {
+        if let Some(rate) = lookup(mount) {
+            return rate;
+        }
+    }
+    if display != native {
+        if let Some(rate) = lookup(display) {
+            return rate;
+        }
+    }
+    if template != 0.0 {
+        return template;
+    }
+    lookup(native).unwrap_or(1.14286)
+}
+
 pub(crate) fn creature_run_speed(ctx: &ReducerContext, unit: &crate::WorldEntity) -> f32 {
     use crate::game_creature_template;
     use lyracore_shared::constants::{creature_traits::NO_WOUNDED_SLOWDOWN, speeds};
 
     const WORLD_BOSS: u8 = 3;
     let template = ctx.db.game_creature_template().entry().find(unit.entry);
-    let speed = speeds::RUN * template.as_ref().map_or(1.0, |t| t.run_speed_rate);
+    use crate::creatures::catalogue::game_display_combat_reach;
+    let speed = speeds::RUN
+        * creature_run_rate(
+            unit.mount_display_id,
+            unit.display_id,
+            unit.native_display_id,
+            template.as_ref().map_or(1.0, |t| t.run_speed_rate),
+            |id| {
+                ctx.db
+                    .game_display_combat_reach()
+                    .display_id()
+                    .find(id)
+                    .map(|row| row.run_speed_rate)
+                    .filter(|rate| *rate >= 0.0)
+            },
+        );
     let factor = crate::creatures::wounded_slow_factor(unit.health, unit.max_health);
     if factor == 1.0
         || template.is_some_and(|t| t.rank == WORLD_BOSS || t.traits & NO_WOUNDED_SLOWDOWN != 0)
@@ -214,6 +253,23 @@ fn mounted_move_pct(movement: i32, mount: i32, mounted: bool) -> i32 {
 mod tests {
     use super::*;
     use lyracore_shared::spell::taxonomy::SPEED_CAST;
+
+    #[test]
+    fn creature_speed_prefers_mount_then_changed_display_then_template_then_native() {
+        let lookup = |id| match id {
+            1 => Some(1.2),
+            2 => Some(1.4),
+            3 => Some(1.6),
+            4 => Some(0.0),
+            _ => None,
+        };
+        assert_eq!(creature_run_rate(3, 2, 1, 1.1, lookup), 1.6);
+        assert_eq!(creature_run_rate(9, 2, 1, 1.1, lookup), 1.4);
+        assert_eq!(creature_run_rate(0, 1, 1, 1.1, lookup), 1.1);
+        assert_eq!(creature_run_rate(0, 9, 1, 0.0, lookup), 1.2);
+        assert_eq!(creature_run_rate(0, 9, 9, 0.0, lookup), 1.14286);
+        assert_eq!(creature_run_rate(4, 2, 1, 1.1, lookup), 0.0);
+    }
 
     #[test]
     fn a_run_slow_slows_swimming_too() {

@@ -387,6 +387,21 @@ fn spawn_message(guid: u64) -> (u8, ServerOpcodeMessage) {
 
 pub(crate) fn spawn_anim(ctx: &ReducerContext, guid: u64) {
     let (layer, message) = spawn_message(guid);
+    animate(ctx, guid, layer, message);
+}
+
+pub(crate) fn totem_despawn_anim(ctx: &ReducerContext, guid: u64) {
+    animate(
+        ctx,
+        guid,
+        crate::aoi::WORLD_ENTITY,
+        ServerOpcodeMessage::SMSG_GAMEOBJECT_DESPAWN_ANIM(SMSG_GAMEOBJECT_DESPAWN_ANIM {
+            guid: Guid::new(guid),
+        }),
+    );
+}
+
+fn animate(ctx: &ReducerContext, guid: u64, layer: u8, message: ServerOpcodeMessage) {
     let packet = super::bounded(message);
     super::visibility::broadcast_aoi(
         ctx,
