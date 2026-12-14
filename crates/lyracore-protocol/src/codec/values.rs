@@ -480,12 +480,18 @@ pub fn set_sheet_stats(fields: &mut UpdateMaskValues, s: &SheetStatsValues) {
         .set_u32(idx::UNIT_RANGED_ATTACK_POWER_MODS, s.ranged_ap_modifiers)
         .set_f32(idx::UNIT_MINRANGEDDAMAGE, s.ranged_dmg_min)
         .set_f32(idx::UNIT_MAXRANGEDDAMAGE, s.ranged_dmg_max)
-        .set_u32(idx::PLAYER_TRACK_RESOURCES, s.track_resources)
-        .set_f32(idx::PLAYER_BLOCK_PERCENTAGE, s.block_pct)
-        .set_f32(idx::PLAYER_DODGE_PERCENTAGE, s.dodge_pct)
-        .set_f32(idx::PLAYER_PARRY_PERCENTAGE, s.parry_pct)
         .set_f32(idx::PLAYER_CRIT_PERCENTAGE, s.crit_pct)
         .set_f32(idx::PLAYER_RANGED_CRIT_PERCENTAGE, s.ranged_crit_pct);
+    for (field, value) in [
+        (idx::PLAYER_TRACK_RESOURCES, s.track_resources),
+        (idx::PLAYER_BLOCK_PERCENTAGE, s.block_pct.to_bits()),
+        (idx::PLAYER_DODGE_PERCENTAGE, s.dodge_pct.to_bits()),
+        (idx::PLAYER_PARRY_PERCENTAGE, s.parry_pct.to_bits()),
+    ] {
+        if value != 0 {
+            fields.set_u32(field, value);
+        }
+    }
     if s.ranged_attack_time_ms != 0 {
         fields.set_u32(idx::UNIT_RANGEDATTACKTIME, s.ranged_attack_time_ms);
     }
@@ -507,6 +513,12 @@ pub fn build_sheet_change_values(
     set_sheet_stats(&mut before, old);
     let mut changed = UpdateMaskValues::new();
     set_sheet_stats(&mut changed, new);
+    // A sparse CREATE omits zeros. A transition to zero must explicitly clear the field.
+    for (index, _) in before.iter() {
+        if changed.get(index).is_none() {
+            changed.set_u32(index, 0);
+        }
+    }
     changed.retain_changes(&before);
     if let Some(ammo_entry) = ammo_entry {
         changed.set_u32(idx::PLAYER_AMMO_ID, ammo_entry);

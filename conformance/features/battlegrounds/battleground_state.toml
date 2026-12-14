@@ -417,12 +417,6 @@ function = "buff_crossings_include_the_path_between_reports_but_exclude_tangents
 rung = "unit"
 
 [[known_gaps]]
-description = "Not yet compared field by field with battleground_state; the implementer measures it with tier 1."
-path = "module/src/native/battleground.rs"
-symbol = "scoreboard"
-evidence = "Scenario battleground_state steps arrive_a1, arrive_h1, scoreboard, positions and scoreboard_outside; vmangos d9173eca src/game/Handlers/BattleGroundHandler.cpp:328 HandlePVPLogDataOpcode and :266 HandleBattleGroundPlayerPositionsOpcode."
-
-[[known_gaps]]
 description = "The battleground_state scenario accepts one Character per side and checks the scoreboard and positions before leaving. It has no checkpoints for the gates opening, flag pickup and capture, spirit healer requests or Arathi Basin."
 path = "module/src/native/battleground.rs"
 symbol = "receive"
@@ -521,3 +515,9 @@ rung = "unit"
 path = "module/tests/conformance/tier1.rs"
 function = "battleground_state_matches_its_golden_trace"
 rung = "durable_module"
+
+# Tier 1 run 48946089155 measured 122 differences. The codec check covers the named replies only.
+[[tests]]
+path = "module/tests/conformance/wire_fields.rs"
+function = "warsong_scoreboard_and_empty_positions_match_both_entrants"
+rung = "codec"

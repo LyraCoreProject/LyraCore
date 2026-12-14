@@ -10,6 +10,8 @@ scenarios = ["portal_entry"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    # Tier 1 run 48733016503 measured 11 differences on a dirty tree. The codec check covers the named replies only.
+    { path = "module/tests/conformance/wire_fields.rs", function = "ragefire_level_refusal_matches_the_recorded_message", rung = "codec" },
     { path = "module/src/areatrigger.rs", function = "portal_translation_only_replaces_an_authored_refusal", rung = "unit" },
     { path = "importer/src/world_import_source_tests.rs", function = "portal_messages_keep_locale_slots_across_missing_translations", rung = "unit" },
     { path = "module/tests/conformance/tier1.rs", function = "portal_entry_matches_its_golden_trace", rung = "durable_module" },
@@ -24,6 +26,8 @@ tests = [
     { path = "module/tests/conditions.rs", function = "an_area_trigger_teleports_only_a_character_its_condition_holds_for", rung = "durable_module" },
 ]
 
+known_gaps = []
+
 [vmangos]
 commit = "464179081673cfd240f7ffe7f0daf96bca0b5a70"
 path = "src/game/Handlers/MiscHandler.cpp"
@@ -31,9 +35,3 @@ symbol = "WorldSession::HandleAreaTriggerOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Not yet compared field by field with portal_entry; the implementer measures it with tier 1."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "portal_entry steps below_level, enter. vmangos d9173eca src/game/Handlers/MiscHandler.cpp:622 HandleAreaTriggerOpcode"

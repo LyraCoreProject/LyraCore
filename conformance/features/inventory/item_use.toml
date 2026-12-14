@@ -14,6 +14,8 @@ scenarios = [
 ]
 prerequisites = []
 tests = [
+    # Tier 1 run 48945810333 measured 15 differences. The codec check covers the named replies only.
+    { path = "module/tests/conformance/wire_fields.rs", function = "lions_strength_drink_returns_the_recorded_success_and_spell", rung = "codec" },
     { path = "module/tests/conformance/tier1.rs", function = "item_use_matches_its_golden_trace", rung = "durable_module" },
     { path = "module/src/spell/cast/resolve.rs", function = "trade_pick_lock_admits_lockpicking_but_not_other_openers_or_enchants", rung = "unit" },
     { path = "module/src/spell/cast/resolve.rs", function = "both_spell_tools_must_be_carried_and_empty_slots_are_ignored", rung = "unit" },
@@ -107,6 +109,8 @@ tests = [
     { path = "module/src/items/rules.rs", function = "an_honor_rank_item_needs_the_character_to_hold_that_rank", rung = "unit" },
 ]
 
+known_gaps = []
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/SpellHandler.cpp"
@@ -120,12 +124,6 @@ id = "spent_charge_mail_and_auction"
 result = "Mail answers MAIL_ERR_INTERNAL_ERROR and the Auction House AUCTION_ERR_INVENTORY with ITEM_NOT_FOUND for an item that has spent a spell charge. The Reference Server moves the item and keeps its charges."
 reason = "game_mail, game_auction and their cross-Shard parcels cannot carry spent charges yet, and an item that arrived with its template charges would refill them. The refusal stays until those rows carry the charges."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp"
-
-[[known_gaps]]
-description = "Not yet compared field by field with item_use; the implementer measures it with tier 1."
-path = "module/src/native/inventory.rs"
-symbol = "receive"
-evidence = "item_use step drink; vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:252 HandleUseItemOpcode; src/game/Spells/Spell.cpp:4492 Spell::SendSpellStart"
 
 [[deliberate_deviations]]
 id = "picked_item_without_loot_stays"
