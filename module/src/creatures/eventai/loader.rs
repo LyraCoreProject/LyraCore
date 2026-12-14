@@ -1272,6 +1272,12 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
                 even_alive: parse_bool(even_alive)?,
             },
         )),
+        ["force-despawn", delay, respawn] => Ok(CreatureInstruction::DespawnAndReturn(
+            super::model::ScriptDespawn {
+                delay_ms: parse_u32(delay)?,
+                respawn_secs: nonzero_u32(respawn, "respawn seconds")?,
+            },
+        )),
         ["force-despawn", delay] => {
             Ok(CreatureInstruction::ForceDespawn(ForceDespawnInstruction {
                 delay_ms: parse_u32(delay)?,
@@ -3059,6 +3065,17 @@ mod tests {
         for invalid in ["follow:-1:0", "follow:NaN:0", "follow:3:inf", "follow:3"] {
             assert!(parse_instruction(invalid).is_err(), "{invalid}");
         }
+    }
+
+    #[test]
+    fn theramore_sentry_returns_after_three_hundred_seconds_not_milliseconds() {
+        assert_eq!(
+            parse_instruction("force-despawn:1:300").unwrap(),
+            CreatureInstruction::DespawnAndReturn(super::super::model::ScriptDespawn {
+                delay_ms: 1,
+                respawn_secs: 300,
+            })
+        );
     }
 
     #[test]

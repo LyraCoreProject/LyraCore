@@ -1732,6 +1732,7 @@ impl Source {
             36 => Ok(format!("{}:{target}", self.meeting_stone(c)?)),
             17 => Ok(format!("{}:{target}", self.create_item(c)?)),
             18 if actor && b == 0 && no_extra => Ok(format!("force-despawn:{a}")),
+            18 if actor && no_extra => Ok(format!("force-despawn:{a}:{b}")),
             // The target selection never changes the source without a swap.
             19 if c.flags & !(4 | 8) == 0 => self.equipment(c),
             20 if a == 19 && actor && c.flags == 0 && b == 0 && d <= 100 && e == 0 => {

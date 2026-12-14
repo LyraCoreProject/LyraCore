@@ -494,6 +494,7 @@ pub enum RelayInstruction {
     RestoreFaction,
     FactionUntilHome(u32),
     SetNpcFlags(crate::creatures::presentation::NpcFlagsProjection),
+    DespawnAndReturn(super::model::ScriptDespawn),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1849,6 +1850,12 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
                 value => return Err(format!("unknown relay spell start mode: {value}")),
             },
         })),
+        ["despawn-source", delay, respawn] => Ok(RelayInstruction::DespawnAndReturn(
+            super::model::ScriptDespawn {
+                delay_ms: parse_u32(delay)?,
+                respawn_secs: nonzero_u32(respawn, "respawn seconds")?,
+            },
+        )),
         ["despawn-source", delay] => Ok(RelayInstruction::DespawnSource(RelayDelay {
             delay_ms: parse_u32(delay)?,
         })),
@@ -3023,6 +3030,9 @@ fn apply_leaf_for_pair(
         ),
         RelayInstruction::RespawnCreature(even_alive) => {
             super::mobility::respawn(ctx, run.map_id, run.instance_id, guid, *even_alive)
+        }
+        RelayInstruction::DespawnAndReturn(plan) => {
+            super::mobility::schedule_despawn(ctx, guid, plan.delay_ms, plan.respawn_secs)
         }
         RelayInstruction::DespawnSource(delay) => {
             super::mobility::force_despawn(ctx, guid, delay.delay_ms)
