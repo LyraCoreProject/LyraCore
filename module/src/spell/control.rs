@@ -437,7 +437,7 @@ pub(crate) fn is_action_blocked(ctx: &ReducerContext, unit_guid: u64) -> bool {
 }
 
 pub(crate) fn is_movement_blocked(ctx: &ReducerContext, unit_guid: u64) -> bool {
-    auras_on(ctx, unit_guid).any(|a| crate::modifiers::holds_in_place(a.eff_kind, a.eff_p0))
+    auras_on(ctx, unit_guid).any(|a| crate::spell::charm::roots(&a))
 }
 
 pub(crate) fn is_self_movement_suppressed(ctx: &ReducerContext, unit_guid: u64) -> bool {

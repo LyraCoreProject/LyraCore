@@ -7,7 +7,7 @@ replies = ["0x0138", "0x013C", "0x0179", "0x01DE", "0x02C6", "0x02FE", "0x0300",
 dependencies = []
 required_rungs = ["durable_module", "tier1", "conformance_audit", "real_client"]
 scenarios = ["pet_commands"]
-prerequisites = ["Reimport the spell family for Tainted Blood and Sacrifice to carry CAST_FLAG_PET_COMBAT_BUFF.", "The `pets` Import Family has loaded game_pet_create_spell and game_pet_level_stats; before it a pet knows no spell and a summoned pet keeps its template's level and mana.", "Training points, family passives and what a pet may learn need a `dbc` reimport for the creature family skill lines and the SkillLineAbility training point costs; owner pet Auras, the Stats of each level row and what a Hunter learns from its pet need a `pets` reimport; Beast Training needs a `spell` reimport that imports SPELL_EFFECT_LEARN_PET_SPELL aimed at the caster's pet."]
+prerequisites = ["Reimport the spell family for Tainted Blood and Sacrifice to carry CAST_FLAG_PET_COMBAT_BUFF.", "Reimport pets for game_pet_create_spell and game_pet_level_stats. A Summon Pet entry without pet_levelstats uses its class stats at the owner’s level with the template multipliers.", "Training points, family passives and what a pet may learn need a `dbc` reimport for the creature family skill lines and the SkillLineAbility training point costs; owner pet Auras, the Stats of each level row and what a Hunter learns from its pet need a `pets` reimport; Beast Training needs a `spell` reimport that imports SPELL_EFFECT_LEARN_PET_SPELL aimed at the caster's pet."]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -35,14 +35,13 @@ path = "module/src/creatures/cycle/mod.rs"
 symbol = "pet_behavior"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/AI/PetAI.cpp PetAI::KilledUnit and PetAI::_stopAttack call AttackStop and InterruptNonMeleeSpells(false); pet_behavior stands a pet down only when TickCadence::sense is true."
 
-[[known_gaps]]
-description = "A summoned pet with no pet level stats row at its owner's level takes that level with its template's level stats when the template's own level range holds it, and otherwise keeps the health, mana, armor and stats it had. vmangos Pet::InitStatsForLevel takes the creature class level stats at that level, scaled by the template's multipliers. The Module holds class level stats only inside each template's level range. 20 of the 24 creature entries a Summon Pet effect names have no pet_levelstats row, and no item, trainer, create spell or quest reward gives a Character any of the 22 spells that summon them, so only a creature owner reaches it."
-path = "module/src/creatures/pet_stats.rs"
-symbol = "take_template_level"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Pet.cpp Pet::InitStatsForLevel; World Source census at vmangos db 464179081673cfd240f7ffe7f0daf96bca0b5a70: spell_template SUMMON_PET (56) entries against pet_levelstats, item_template spellid_1..5, npc_trainer, playercreateinfo_spell and quest_template RewSpell and RewSpellCast."
+[[tests]]
+path = "importer/src/world_import_pets.rs"
+function = "missing_pet_entries_use_the_owner_level_and_only_summons_take_multipliers"
+rung = "unit"
 
 [[known_gaps]]
-description = "A pet folds Stamina and Intellect into its maximum health and mana only at a level with a pet level stats row: a summoned pet without one, and a Hunter pet on a Shard that has not imported entry 1, keep their pools when an Aura moves either stat. vmangos Creature::UpdateMaxHealth and Creature::UpdateMaxPower fold them over whatever create health and mana the pet took. They also fold the BASE_PCT, TOTAL_VALUE and TOTAL_PCT groups of the health and power unit modifiers, which Auras such as SPELL_AURA_MOD_INCREASE_HEALTH fill; nothing in the Module reads those Auras (A_MOD_HEALTH_POWER), for a pet or any other unit."
+description = "Stamina and Intellect modify the pools of pets with authored or class-derived level rows. Without a pets import, changes to those stats still leave the pools unchanged. vmangos Creature::UpdateMaxHealth and Creature::UpdateMaxPower fold them over whatever create health and mana the pet took. They also fold the BASE_PCT, TOTAL_VALUE and TOTAL_PCT groups of the health and power unit modifiers, which Auras such as SPELL_AURA_MOD_INCREASE_HEALTH fill; nothing in the Module reads those Auras (A_MOD_HEALTH_POWER), for a pet or any other unit."
 path = "module/src/creatures/pet_stats.rs"
 symbol = "refold_pools"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/StatSystem.cpp Creature::UpdateMaxHealth and Creature::UpdateMaxPower"

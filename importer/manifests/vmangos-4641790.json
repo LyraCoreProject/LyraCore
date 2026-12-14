@@ -684,13 +684,16 @@
     "creature_classlevelstats": {
       "columns": {
         "integer": [
+          "agility",
           "armor",
           "class",
           "health",
           "intellect",
           "level",
           "mana",
-          "spirit"
+          "spirit",
+          "stamina",
+          "strength"
         ],
         "real": [
           "melee_damage"
@@ -2673,14 +2676,18 @@
     "pet_levelstats": {
       "columns": {
         "integer": [
+          "agility",
           "armor",
           "entry",
           "health",
           "intellect",
           "level",
           "mana",
-          "spirit"
-        ]
+          "spirit",
+          "stamina",
+          "strength"
+        ],
+        "real": ["dmg_max", "dmg_min"]
       },
       "locked_rows": 483
     },
@@ -2741,6 +2748,13 @@
       "locked_rows": 540
     },
     "player_crit_per_agility": {
+      "columns": {
+        "integer": ["class", "level"],
+        "real": ["rate"]
+      },
+      "locked_rows": 440
+    },
+    "player_dodge_per_agility": {
       "columns": {
         "integer": ["class", "level"],
         "real": ["rate"]
@@ -3588,6 +3602,12 @@
         ]
       },
       "locked_rows": 523
+    },
+    "spell_pet_auras": {
+      "columns": {
+        "integer": ["aura", "pet", "spell"]
+      },
+      "locked_rows": 23
     },
     "spell_proc_event": {
       "columns": {

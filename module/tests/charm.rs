@@ -11,8 +11,8 @@ use lyracore_shared::movement_flags::{FORWARD, ROOT};
 use lyracore_shared::opcodes::movement as m;
 use lyracore_shared::spell::taxonomy::{
     A_CONTROL, A_INERT, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CHANNELED, CAST_FLAG_IGNORE_RESISTANCES,
-    E_DAMAGE, M_CHARM, M_FEAR, M_STUN, P_MECHANIC, SPELL_ATTR_PASSIVE, T_CASTER_PET, T_SELF,
-    T_TARGET_ENEMY,
+    E_DAMAGE, M_CHARM, M_FEAR, M_POLY, M_STUN, P_MECHANIC, SPELL_ATTR_PASSIVE, T_CASTER_PET,
+    T_SELF, T_TARGET_ENEMY,
 };
 use lyracore_test_support::{NativeAudience, NativePacket, ReducerConnection};
 use serde_json::json;
@@ -34,6 +34,7 @@ const STUN: u32 = 5_160_006;
 const FEAR: u32 = 5_160_007;
 /// SPELL_AURA_MOD_POSSESS_PET on the caster's pet for one minute, as Eyes of the Beast (1002).
 const EYES: u32 = 5_160_008;
+const CONFUSE: u32 = 5_160_009;
 const CHARM_LEVEL_CAP: u32 = 30;
 const CLAW_COOLDOWN_SECS: u32 = 8;
 /// The charmer's faction, and one hostile to it that the boar holds.
@@ -175,6 +176,7 @@ fn seed_charm_fixtures(shard: &Standalone) {
             T_TARGET_ENEMY,
             true,
         ),
+        (CONFUSE, "Confuse fixture", M_POLY, 5, T_TARGET_ENEMY, true),
         (
             EYES,
             "Eyes fixture",
@@ -192,7 +194,7 @@ fn seed_charm_fixtures(shard: &Standalone) {
                 ("duration_ms", &60_000),
                 ("range_yd", &30),
                 ("is_negative", &is_negative),
-                ("cast_flags", &CAST_FLAG_IGNORE_RESISTANCES),
+                ("cast_flags", &always_hits),
             ],
             &[
                 ("kind", &A_CONTROL),
@@ -207,7 +209,11 @@ fn seed_charm_fixtures(shard: &Standalone) {
         shard,
         CLAW,
         "Claw fixture",
-        &[("range_yd", &30), ("is_negative", &true)],
+        &[
+            ("range_yd", &30),
+            ("is_negative", &true),
+            ("cast_flags", &always_hits),
+        ],
         &[
             ("kind", &E_DAMAGE),
             ("target", &T_TARGET_ENEMY),
@@ -807,6 +813,69 @@ fn a_charmed_creature_casts_its_slot_spell_by_its_button_and_obeys_dismiss() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_wild_creatures_zero_slot_overrides_normal_spell_recovery() {
+    let warlock = charmer("wild-slot");
+    let boar = warlock.boar(5, CHARM_LEVEL_CAP);
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_creature_charm_spell SET cooldown_min_secs = 0, cooldown_max_secs = 0 WHERE spell_id = {CLAW}"
+    ));
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_spell SET cooldown_ms = 60000 WHERE spell_id = {CLAW}"
+    ));
+    for _ in 0..2 {
+        warlock.shard.assert_call(
+            "debug_begin_cast",
+            &[
+                &boar.to_string(),
+                &CLAW.to_string(),
+                &warlock.guid.to_string(),
+            ],
+        );
+    }
+    assert!(warlock
+        .shard
+        .query_rows(&format!(
+            "SELECT spell_id FROM game_spell_cd WHERE caster_guid = {boar} AND spell_id = {CLAW}"
+        ))
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_timed_charm_spell_starts_its_slot_recovery_only_when_it_finishes() {
+    const SMSG_SPELL_COOLDOWN: u16 = 0x0134;
+    let mut warlock = charmer("charm-recovery");
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_time_ms = 2000, cooldown_ms = 60000 WHERE spell_id = {CLAW}"
+    ));
+    let boar = warlock.boar(5, CHARM_LEVEL_CAP);
+    let victim = warlock.boar(8, CHARM_LEVEL_CAP);
+    warlock.cast(CHARM, boar);
+    warlock.settled();
+    warlock.press(boar, button(CLAW, ACT_DISABLED), victim);
+    let timers = format!(
+        "SELECT spell_id FROM game_spell_cd WHERE caster_guid = {boar} AND spell_id = {CLAW}"
+    );
+    assert_eq!(
+        warlock
+            .shard
+            .query_rows(&format!(
+                "SELECT spell_id FROM game_pending_cast WHERE caster_guid = {boar}"
+            ))
+            .len(),
+        1
+    );
+    assert!(warlock.shard.query_rows(&timers).is_empty());
+    warlock.advance_seconds(3);
+    assert_eq!(warlock.shard.query_rows(&timers).len(), 1);
+    let mut expected = boar.to_le_bytes().to_vec();
+    expected.extend(CLAW.to_le_bytes());
+    expected.extend((CLAW_COOLDOWN_SECS * 1000).to_le_bytes());
+    assert_eq!(warlock.own_packets(SMSG_SPELL_COOLDOWN), [expected]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_heartbeat_breaks_a_charm_its_creature_resists_and_spares_one_it_cannot_resist() {
     let warlock = charmer("charm-heartbeat");
     let boar = warlock.boar(5, CHARM_LEVEL_CAP);
@@ -928,6 +997,28 @@ fn a_charmed_creature_that_dies_leaves_its_own_corpse_and_its_charmers_death_fre
         "vmangos Player death calls Unit::Uncharm"
     );
     assert_eq!(number::<u64>(&warlock.unit(second), "owner_guid"), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_walking_possessor_switches_an_idle_running_creature_to_walk() {
+    const SET_WALK: u16 = 0x030e;
+    let mut priest = charmer("possession-walk");
+    let boar = priest.boar(5, CHARM_LEVEL_CAP);
+    priest.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET movement_flags = 0 WHERE guid = {boar}"
+    ));
+    priest.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET movement_flags = {} WHERE guid = {}",
+        lyracore_shared::movement_flags::WALK_MODE,
+        priest.guid
+    ));
+    priest.settled();
+    priest.cast(POSSESS, boar);
+    assert!(priest.settled().iter().any(|packet| {
+        packet.opcode == Some(SET_WALK)
+            && matches!(packet.audience, NativeAudience::Aoi { entity_guid, .. } if entity_guid == boar)
+    }));
 }
 
 #[test]
@@ -1328,6 +1419,81 @@ fn a_possessors_client_is_rooted_while_its_possessed_creature_is_held() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_possessed_character_flees_and_stops_when_the_fear_ends() {
+    let mut priest = charmer("possessed-fear");
+    let rival = priest.rival();
+    let scarer = priest.boar(8, CHARM_LEVEL_CAP);
+    priest.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = {ENEMY_FACTION}, godmode = false WHERE guid = {rival}"
+    ));
+    priest.shard.assert_sql(&format!(
+        "UPDATE game_spell SET attributes = 0 WHERE spell_id = {POSSESS}"
+    ));
+    priest.force_cast(priest.guid, POSSESS, rival);
+    priest.take_mover(rival);
+    assert_eq!(priest.permitted_mover(), Some(rival));
+    let start = position(&priest.unit(rival));
+    priest.force_cast(scarer, FEAR, rival);
+    assert_eq!(priest.permitted_mover(), None);
+    priest.advance_seconds(1);
+    assert_ne!(position(&priest.unit(rival)), start);
+    priest.end_aura(rival, FEAR);
+    assert_eq!(priest.permitted_mover(), Some(rival));
+    let stopped = position(&priest.unit(rival));
+    priest.advance_seconds(1);
+    assert_eq!(position(&priest.unit(rival)), stopped);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn confusion_takes_control_without_rooting_the_possessed_creature() {
+    let mut priest = charmer("possession-confuse");
+    let boar = priest.boar(5, CHARM_LEVEL_CAP);
+    let caster = priest.boar(8, CHARM_LEVEL_CAP);
+    priest.cast(POSSESS, boar);
+    priest.take_mover(boar);
+    priest.settled();
+    priest.force_cast(caster, CONFUSE, boar);
+    priest.take_mover(boar);
+    assert_eq!(priest.permitted_mover(), None);
+    let packets = priest.settled();
+    assert!(packets.iter().any(|packet| {
+        packet.opcode == Some(SMSG_CLIENT_CONTROL_UPDATE)
+            && packet.body == client_control(boar, false)
+    }));
+    assert!(!packets.iter().any(|packet| {
+        matches!(
+            packet.opcode,
+            Some(SMSG_FORCE_MOVE_ROOT | SMSG_SPLINE_MOVE_ROOT)
+        )
+    }));
+    let start = position(&priest.unit(boar));
+    priest.advance_seconds(3);
+    assert_ne!(position(&priest.unit(boar)), start);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_last_fear_leg_blocks_steering_until_the_possessed_creature_lands() {
+    let mut priest = charmer("fear-landing");
+    let boar = priest.boar(5, CHARM_LEVEL_CAP);
+    let scarer = priest.boar(8, CHARM_LEVEL_CAP);
+    priest.cast(POSSESS, boar);
+    priest.take_mover(boar);
+    priest.force_cast(scarer, FEAR, boar);
+    priest.advance_seconds(1);
+    priest.end_aura(boar, FEAR);
+    assert_eq!(priest.permitted_mover(), None);
+    let at = position(&priest.unit(boar));
+    priest.stop_at((at.0 + 2.0, at.1, at.2));
+    assert_eq!(position(&priest.unit(boar)), at);
+    priest.advance_seconds(6);
+    assert_ne!(position(&priest.unit(boar)), at);
+    assert_eq!(priest.permitted_mover(), Some(boar));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_feared_possessed_creature_flees_on_its_own_and_its_possessor_steers_it_after() {
     let mut priest = charmer("possession-fear");
     let boar = priest.boar(5, CHARM_LEVEL_CAP);
@@ -1378,8 +1544,11 @@ fn a_feared_possessed_creature_flees_on_its_own_and_its_possessor_steers_it_afte
         vec![client_control(boar, true)],
         "FearMovementGenerator::Finalize gives the possessor the unit back"
     );
+    // The control packet arrives before the last server spline finishes.
+    priest.advance_seconds(7);
     assert_eq!(priest.permitted_mover(), Some(boar));
-    let driven = (fled_at.0 + 1.0, fled_at.1, fled_at.2);
+    let landed = position(&priest.unit(boar));
+    let driven = (landed.0 + 1.0, landed.1, landed.2);
     priest.stop_at(driven);
     assert_eq!(
         position(&priest.unit(boar)),
