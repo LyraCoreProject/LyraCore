@@ -3358,10 +3358,11 @@ fn use_script(
 }
 
 /// A summoned chest's timer counts down to its hiding, so only an opener shows it was opened.
-fn opened_phase(ctx: &ReducerContext, chest: &GameObject) -> ChestPhase {
+pub(crate) fn opened_phase(ctx: &ReducerContext, chest: &GameObject) -> ChestPhase {
     let phase = chest_phase(chest.state, chest.respawn_at_micros, chest.despawned);
     if phase == ChestPhase::Opened
         && chest.state == 0
+        && !chest::restocking(ctx, chest.guid)
         && summoned_only(ctx, chest)
         && ctx
             .db

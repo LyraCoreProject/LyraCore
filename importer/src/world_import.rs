@@ -68,7 +68,7 @@ pub(crate) fn go_guid(db_guid: u32) -> u64 {
 pub(crate) const GO_DOOR: u8 = 0;
 pub(crate) const GO_BUTTON: u8 = 1;
 const GO_QUESTGIVER: u8 = lyracore_shared::constants::go_type::QUESTGIVER;
-const GO_CHEST: u8 = 3;
+pub(crate) const GO_CHEST: u8 = 3;
 const GO_TRAP: u8 = lyracore_shared::constants::go_type::TRAP;
 const GO_SPELL_FOCUS: u8 = 8;
 const GO_CHAIR: u8 = lyracore_shared::constants::go_type::CHAIR;

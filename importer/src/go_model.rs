@@ -9,7 +9,7 @@ use wow_dbc::Indexable;
 use crate::dump::{got, parse_table};
 use crate::load::{Row, TableLoad};
 use crate::nav::Tri;
-use crate::world_import::{GO_BUTTON, GO_DOOR};
+use crate::world_import::{GO_BUTTON, GO_CHEST, GO_DOOR};
 
 // Shuffle Y-up placement coordinates to Z-up world axes before rotation and scale.
 fn shuffle(v: [f32; 3]) -> [f32; 3] {
@@ -59,22 +59,22 @@ fn encode_capped(entry: u64, model_name: &str, tris: &[Tri]) -> Result<Vec<u8>> 
     if blob.len() > MAX_ROW_TRI_BYTES {
         bail!(
             "go-models: entry {entry} model {model_name} packs to {} bytes, over MAX_ROW_TRI_BYTES \
-             ({MAX_ROW_TRI_BYTES}) — door meshes should be tiny; this looks wrong, not shardable",
+             ({MAX_ROW_TRI_BYTES}) — model exceeds the single-row size limit",
             blob.len()
         );
     }
     Ok(blob)
 }
 
-struct DoorTemplate {
+struct CollisionTemplate {
     entry: u64,
     display_id: u32,
     size: f32,
 }
 
-fn door_templates(
+fn collision_templates(
     dump: &(impl crate::dump::TableRows + ?Sized),
-) -> anyhow::Result<Vec<DoorTemplate>> {
+) -> anyhow::Result<Vec<CollisionTemplate>> {
     parse_table(dump, "gameobject_template")?
         .iter()
         .map(|row| -> anyhow::Result<_> {
@@ -83,10 +83,10 @@ fn door_templates(
             let Ok(stored_type) = u8::try_from(raw_type) else {
                 return Ok(None);
             };
-            if stored_type != GO_DOOR && stored_type != GO_BUTTON {
+            if !matches!(stored_type, GO_DOOR | GO_BUTTON | GO_CHEST) {
                 return Ok(None);
             }
-            Ok(Some(DoorTemplate {
+            Ok(Some(CollisionTemplate {
                 entry,
                 display_id: row.number(got::DISPLAY_ID)?,
                 size: row.number(got::SIZE)?,
@@ -96,14 +96,14 @@ fn door_templates(
         .collect::<anyhow::Result<_>>()
 }
 
-/// The `game_go_model` row of each door and button template whose model resolves.
+/// The `game_go_model` row of each door, button and chest template whose model resolves.
 pub(crate) fn model_rows(
     data_dir: &Path,
     dump: &(impl crate::dump::TableRows + ?Sized),
 ) -> Result<Vec<Row>> {
-    let templates = door_templates(dump)?;
+    let templates = collision_templates(dump)?;
     if templates.is_empty() {
-        eprintln!("go-models: no DOOR/BUTTON gameobject_template rows in this dump");
+        eprintln!("go-models: no DOOR/BUTTON/CHEST gameobject_template rows in this dump");
         return Ok(Vec::new());
     }
 
@@ -126,7 +126,7 @@ pub(crate) fn model_rows(
         if model_name.to_ascii_lowercase().ends_with(".wmo") {
             eprintln!(
                 "go-models: WARN entry {} display {} resolves to a WMO ({model_name}), skipping \
-                 (M2-only slice — WMO door parsing is out of scope)",
+                 (M2-only slice — WMO parsing is out of scope)",
                 t.entry, t.display_id
             );
             skipped_wmo += 1;
@@ -159,7 +159,7 @@ pub(crate) fn model_rows(
     }
 
     eprintln!(
-        "go-models: {}/{} DOOR/BUTTON template(s) resolved ({skipped_missing_display} missing \
+        "go-models: {}/{} DOOR/BUTTON/CHEST template(s) resolved ({skipped_missing_display} missing \
          display, {skipped_wmo} WMO skipped, {skipped_empty} empty mesh)",
         rows.len(),
         templates.len()
@@ -177,7 +177,7 @@ pub(crate) fn run(
     let data_dir = Path::new(data_dir);
     let dump = crate::world_source::WorldSource::open(Path::new(dump_path))?;
     let rows = model_rows(data_dir, &dump)?;
-    if rows.is_empty() && door_templates(&dump)?.is_empty() {
+    if rows.is_empty() && collision_templates(&dump)?.is_empty() {
         return Ok(());
     }
 
@@ -256,11 +256,45 @@ pub(crate) mod tests {
             rows: &[&row(0, 1), &row(10, 2), &row(11, 3)],
         }])
         .unwrap();
-        let templates = door_templates(&source).unwrap();
+        let templates = collision_templates(&source).unwrap();
         assert_eq!(templates.len(), 1);
         assert_eq!(templates[0].entry, 7);
         assert_eq!(templates[0].display_id, 2);
         assert_eq!(templates[0].size, 1.0);
+    }
+
+    #[test]
+    fn chest_models_join_doors_and_buttons_but_fishing_holes_do_not() {
+        use crate::world_source::{sqlite_fixture, FixtureTable};
+        use rusqlite::types::Value::Integer as N;
+        let row = |kind| {
+            [
+                ("entry", N(100 + kind)),
+                ("patch", N(10)),
+                ("type", N(kind)),
+                ("displayId", N(5)),
+                ("size", N(1)),
+            ]
+        };
+        let source = sqlite_fixture(&[FixtureTable {
+            name: "gameobject_template",
+            columns: &[
+                ("entry", "INTEGER"),
+                ("patch", "INTEGER"),
+                ("type", "INTEGER"),
+                ("displayId", "INTEGER"),
+                ("size", "REAL"),
+            ],
+            key: &["entry", "patch"],
+            rows: &[&row(0), &row(1), &row(3), &row(25)],
+        }])
+        .unwrap();
+        let entries: Vec<_> = collision_templates(&source)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.entry)
+            .collect();
+        assert_eq!(entries, [100, 101, 103]);
     }
 
     #[test]

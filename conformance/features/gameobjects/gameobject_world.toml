@@ -9,6 +9,9 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["gameobject_world"]
 prerequisites = []
 tests = [
+    { path = "importer/src/go_model.rs", function = "chest_models_join_doors_and_buttons_but_fishing_holes_do_not", rung = "unit" },
+    { path = "module/src/go_collider.rs", function = "short_rays_include_overlapping_cells_and_the_oversized_model_bucket", rung = "unit" },
+    { path = "module/tests/go_collision.rs", function = "closed_doors_block_only_their_own_instance", rung = "durable_module" },
     { path = "module/tests/world_scripts.rs", function = "a_bell_already_in_view_rings_once_for_a_mid_hour_start", rung = "durable_module" },
     # GameObject.cpp:464-551 and GridNotifiers.h:1228-1236. The immutable dump has
     # 2,924 spell-bearing positive-radius placement/template pairs, with radii 2..20.
@@ -164,12 +167,6 @@ description = "A Scourge Invasion Circle summons its Necrotic Shard directly wit
 path = "module/src/creatures/eventai/scourge.rs"
 symbol = "circle"
 evidence = "vmangos d9173eca src/scripts/world/scourge_invasion.cpp:261-268 scourge_invasion_go_circle. World Source 46417908 spell_template 28344 has one summon effect for 16136."
-
-[[known_gaps]]
-description = "A ready chest with a collision model cannot block a line of sight ray. vmangos enables the model while the chest is ready and disables it as its loot state changes."
-path = "module/src/go_collider.rs"
-symbol = "register"
-evidence = "Source reading at c16fa4b8f. register accepts only doors and buttons for the dynamic ray query in module/src/vmap.rs ray. vmangos d9173eca src/game/vmap/GameObjectModel.cpp GameObjectModel::construct admits eligible chest displays with valid bounds and models. src/game/Objects/GameObject.cpp AddToWorld inserts the model and UpdateCollisionState tests GO_READY for chests."
 
 [[known_gaps]]
 description = "A quest chest that has loot for the viewer lacks the activation flag on CREATE. A change in quest eligibility also fails to refresh that flag while the chest stays in view."
