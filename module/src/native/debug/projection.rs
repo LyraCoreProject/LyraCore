@@ -291,16 +291,7 @@ fn entity_projection(
                 }
                 [sheet, buyback_fields]
             });
-            let mut replay_fields = codec::update_mask::UpdateMaskValues::new();
-            for (_, body) in &replayed {
-                for update in codec::values_mask::parse_values_updates(body) {
-                    if update.guid == guid {
-                        for (index, value) in update.fields {
-                            replay_fields.set_u32(index, value);
-                        }
-                    }
-                }
-            }
+            let replay_fields = replay_fields(guid, &replayed);
             let blocks: Vec<_> = sheet_extra
                 .into_iter()
                 .flatten()
@@ -516,4 +507,35 @@ pub fn debug_native_project(
         });
     }
     Ok(())
+}
+
+fn replay_fields(guid: u64, replayed: &[(u16, Vec<u8>)]) -> codec::update_mask::UpdateMaskValues {
+    let mut replay_fields = codec::update_mask::UpdateMaskValues::new();
+    for (_, body) in replayed {
+        for update in codec::values_mask::parse_values_updates(body) {
+            if update.guid == guid {
+                for (index, value) in update.fields {
+                    replay_fields.set_u32(index, value);
+                }
+            }
+        }
+    }
+    replay_fields
+}
+
+#[test]
+fn fresh_projection_keeps_the_owner_link_and_the_pets_name_stamp_separate() {
+    let owner = 7;
+    let pet = 0xf140_0000_0000_0007;
+    let packets = [
+        codec::build_owner_summon_values(owner, pet),
+        codec::build_pet_name_timestamp(pet, 123),
+    ];
+    let link = replay_fields(owner, &packets);
+    assert_eq!(link.get(idx::UNIT_SUMMON), Some(7));
+    assert_eq!(link.get(idx::UNIT_SUMMON + 1), Some(0xf140_0000));
+    assert_eq!(link.get(idx::UNIT_PET_NAME_TIMESTAMP), None);
+    let identity = replay_fields(pet, &packets);
+    assert_eq!(identity.get(idx::UNIT_PET_NAME_TIMESTAMP), Some(123));
+    assert_eq!(identity.get(idx::UNIT_SUMMON), None);
 }

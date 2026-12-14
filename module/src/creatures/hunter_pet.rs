@@ -996,7 +996,7 @@ pub(crate) fn rename_hunter_pet(
     if !pet.rename_allowed {
         return Err(format!("pet rename: Hunter pet {pet_id} was already renamed").into());
     }
-    if !is_valid_pet_name(name) {
+    if !is_valid_pet_name(name) || !crate::native::pet_name_allowed(ctx, name) {
         return Err(PetRenameRefusal::InvalidName);
     }
 

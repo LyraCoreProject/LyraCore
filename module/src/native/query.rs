@@ -11,7 +11,7 @@ use crate::items::tables::{game_item_query, game_page_text, ItemQuery};
 use crate::transport::game_transport;
 use crate::{
     game_creature_template, game_item_template, game_meeting_stone, game_npc_text,
-    game_npc_text_slot, game_spell, game_world_entity,
+    game_npc_text_slot, game_spell,
 };
 use lyracore_shared::constants::go_type;
 
@@ -347,34 +347,17 @@ pub(super) fn pet_name(
     guid: u64,
     pet_number: u32,
 ) -> Option<ServerOpcodeMessage> {
-    let entity = ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(guid)
-        .filter(|entity| entity.owner_guid != 0)?;
-    let view = if let Some(pet) = ctx
+    let pet_id = super::pet::queried_pet(crate::creatures::live_pet_kind(ctx, guid), pet_number)?;
+    let pet = ctx
         .db
         .game_hunter_pet_protocol()
-        .by_owner()
-        .filter(entity.owner_guid)
-        .find(|pet| pet.live_pet_guid == guid)
-    {
-        if pet.pet_id as u32 != pet_number {
-            return None;
-        }
-        codec::PetNameView {
-            pet_number,
-            name: pet.name,
-            name_timestamp: pet.name_timestamp,
-        }
-    } else {
-        let template = ctx.db.game_creature_template().entry().find(entity.entry)?;
-        codec::PetNameView {
-            pet_number,
-            name: template.name,
-            name_timestamp: 0,
-        }
+        .pet_id()
+        .find(pet_id)
+        .filter(|pet| pet.live_pet_guid == guid)?;
+    let view = codec::PetNameView {
+        pet_number,
+        name: pet.name,
+        name_timestamp: pet.name_timestamp,
     };
     Some(ServerOpcodeMessage::SMSG_PET_NAME_QUERY_RESPONSE(Box::new(
         codec::build_pet_name_query_response(&view),
