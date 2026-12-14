@@ -43,6 +43,8 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/darkshore_follow.rs", function = "only_a_resolved_kerlonian_leader_can_fail_the_group_on_death", rung = "unit" },
+    { path = "module/src/creatures/quest_releases.rs", function = "a_dead_leader_is_replaced_by_the_first_living_member_in_range", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "wildhammer_message_keeps_falstads_line_and_flags_the_player", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "teleport_keeps_the_source_pose_and_refuses_unsupported_options", rung = "unit" },
     { path = "module/src/creatures/eventai/relay.rs", function = "barthilas_teleports_inside_his_own_instance_and_faces_the_exit", rung = "unit" },
@@ -866,12 +868,6 @@ description = "EventAI chooses the lowest GUID among qualifying friends for crow
 path = "module/src/creatures/eventai/combat.rs"
 symbol = "friendly_candidate"
 evidence = "vmangos d9173eca src/game/Objects/Unit.cpp Unit::FindFriendlyUnitCC uses UnitSearcher and Unit::FindFriendlyUnitMissingBuff returns the first list entry after VisitGridObjects. src/game/AI/CreatureEventAI.cpp CreatureEventAI::ProcessEvent calls both."
-
-[[known_gaps]]
-description = "A scripted quest follower cannot transfer leadership after its leader dies. vmangos chooses a living group member within 100 yards on the same map and remembers the replacement. If the follower dies during the quest with a resolvable leader, group members with the quest incomplete fail it."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "follow_authored"
-evidence = "Core c16fa4b8f lines 1732-1758 move toward a supplied point without a quest leader or replacement. module/src/creatures/eventai/edges.rs creature_ai_on_creature_death handles EventAI without a follower quest. vmangos d9173eca src/game/AI/ScriptedFollowerAI.cpp:18,101-128,337-361 FollowerAI::JustDied and GetLeaderForFollower."
 
 [[known_gaps]]
 description = "EventAI speech uses one base string for every listener. On aggro, a Dark Iron Raider (2149) says 'Get him!' even to a German client, which should receive 'Schnappt ihn!'"
