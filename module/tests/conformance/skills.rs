@@ -657,25 +657,52 @@ fn fishing_equipment_can_turn_a_guaranteed_miss_into_a_catch() {
         "has_liquid": true, "liquid_level": 102.0, "deep_water_tiles": 0
     }]);
     shard.assert_call("debug_put_terrain_cells", &["0", &terrain.to_string()]);
+    shard.insert_row(
+        "game_gameobject_template",
+        &[
+            ("entry", &NODE),
+            ("type_id", &17u8),
+            ("name", &"Fishing Bobber"),
+        ],
+    );
     let reel = |connection: &mut ReducerConnection| {
-        shard.assert_call(
-            "debug_spawn_gameobject",
-            &[
-                &NODE.to_string(),
-                "17",
-                "10",
-                "0",
-                "0",
-                "100",
-                "100",
-                "102",
-                "0",
-                "0",
-                "0",
-                "0",
-            ],
+        // A transmitted bobber is a script summon. Its deletion ends the fishing channel.
+        let bobber =
+            lyracore_shared::guid::compose(lyracore_shared::guid::GAMEOBJECT, (1 << 40) | 1);
+        let placement = lyracore_module::GameObject {
+            guid: bobber,
+            template_entry: NODE,
+            map_id: 0,
+            x: 100.0,
+            y: 100.0,
+            z: 102.0,
+            orientation: 0.0,
+            state: 1,
+            created_at: spacetimedb::Timestamp::UNIX_EPOCH,
+            respawn_at_micros: 0,
+            instance_id: 0,
+            grid_x: 0,
+            grid_y: 0,
+            cell: 0,
+            rotation_0: 0.0,
+            rotation_1: 0.0,
+            rotation_2: 0.0,
+            rotation_3: 0.0,
+            animation_progress: 100,
+            respawn_min_secs: 0,
+            respawn_max_secs: 0,
+            despawned: false,
+        };
+        shard.assert_load_rows(
+            "gameobjects",
+            "game_gameobject",
+            "insert",
+            &spacetimedb::sats::bsatn::to_vec(&vec![placement]).unwrap(),
         );
-        let bobber = lyracore_package_delta::packed_gameobject_spawn_guid(NODE);
+        shard.insert_row(
+            "game_script_object",
+            &[("id", &1u64), ("owner_guid", &guid), ("guid", &bobber)],
+        );
         shard.insert_row(
             "game_fishing_channel",
             &[
