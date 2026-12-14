@@ -340,8 +340,12 @@ impl NavRow {
             .with("key", key)
             .with("base_z", self.base_z)
             .with("walk", self.walk)
-            .with("obs", obs)
-            .with("polygons", self.polygons);
+            .with("obs", obs);
+        let row = if self.polygons.is_empty() {
+            row
+        } else {
+            row.with("polygons", self.polygons)
+        };
         (key, row)
     }
 }
