@@ -76,7 +76,7 @@ class Host:
                 if not self.rows('SELECT id FROM game_map WHERE id = 0'):
                     self.sql("INSERT INTO game_map (id,internal_name,name,map_type,linked_zone,parent,player_limit,"
                              "reset_delay,ghost_entrance_map,ghost_entrance_x,ghost_entrance_y) "
-                             "VALUES (0,'Azeroth','Eastern Kingdoms',0,0,0,0,0,-1,0,0)")
+                             "VALUES (0,'Azeroth','Eastern Kingdoms',0,0,0,5,0,-1,0,0)")
             self.characters = self.character_guids()
         except BaseException:
             self.__exit__(None, None, None)

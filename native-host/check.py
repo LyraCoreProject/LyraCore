@@ -2723,7 +2723,7 @@ def check_mail(host):
     empty = [body for opcode, body in second.collect() if opcode == 0x284]
     assert len(empty) == 1 and struct.unpack('<f', empty[0])[0] < 0
     assert inbox(second) == b'\0'
-    assert not mail_packets(send(box=0))
+    result(send(box=0), 0, 0, 6)
     for name, code in [('Missingmail', 4), ('mAiLoNe', 2), ('Mailhorde', 5)]:
         result(send(name=name), 0, 0, code)
     host.call('debug_set_money', [first_guid, 29])
@@ -2731,12 +2731,12 @@ def check_mail(host):
     host.call('debug_set_money', [first_guid, 1000])
     host.call('debug_teleport', [first_guid, 0, 1020, 1000, 0, 0])
     first.collect()
-    assert not mail_packets(send())
+    result(send(), 0, 0, 6)
     host.call('debug_teleport', [first_guid, 0, 1000, 1000, 0, 0])
     first.collect()
     for column, value in [('map_id', 1), ('instance_id', 99)]:
         host.sql(f'UPDATE game_gameobject SET {column} = {value} WHERE guid = {mailbox}')
-        assert not mail_packets(send())
+        result(send(), 0, 0, 6)
         host.sql(f'UPDATE game_gameobject SET {column} = 0 WHERE guid = {mailbox}')
     assert purse(first_guid) == 1000
 
