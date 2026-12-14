@@ -16,7 +16,7 @@ mod lifecycle;
 
 pub(crate) use lifecycle::{
     game_creature_corpse_timer, load_creature, pass_decay, pass_gameobject_respawn, pass_respawn,
-    respawn_corpse, respawn_on_evade,
+    respawn_corpse, respawn_on_evade, restore_actor,
 };
 
 pub(crate) use lifecycle::{
@@ -286,6 +286,8 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     super::vaelastrasz::update(ctx, &tick.scope);
     critter::update(ctx, &tick.scope);
     super::totem::update(ctx, &tick.scope);
+    blackrock_spire::stadium::update(ctx, &tick.scope);
+    crate::areatrigger::named::timed::update_murlocs(ctx, &tick.scope);
     crate::encounter::dungeons::temple::update(ctx, &tick.scope);
     crate::encounter::dungeons::zulgurub::creatures::update(ctx, &tick.scope);
     let outcome = crate::creatures::cycle::run(ctx, tick);

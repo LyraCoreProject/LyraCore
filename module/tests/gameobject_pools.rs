@@ -518,3 +518,86 @@ fn a_realm_without_a_pool_reimport_keeps_its_seeded_pool_and_static_chests_worki
     make_due(&shard, CHEST_A);
     assert!(shown(&objects(&shard, CHEST_A)[0]));
 }
+
+const EVENT: u32 = 5_288_500;
+
+fn scripted_event(shard: &Standalone) {
+    shard.insert_row(
+        "game_event",
+        &[
+            ("event_entry", &EVENT),
+            ("length_mins", &60),
+            ("scripted", &true),
+            ("description", &"Pooled chest event"),
+        ],
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_event_ending_rotates_the_selected_empty_child_to_a_free_sibling() {
+    let (shard, at) = realm("gameobject-pool-event-child");
+    scripted_event(&shard);
+    chest_template(&shard, CHEST_A);
+    pool(&shard, MOTHER_POOL, 1);
+    pool(&shard, LEFT_POOL, 1);
+    link(&shard, MOTHER_POOL, 0, at.map_id);
+    link(&shard, LEFT_POOL, MOTHER_POOL, at.map_id);
+    member(&shard, LEFT_POINT, LEFT_POOL, CHEST_A, &at, 120);
+    let guid = lyracore_shared::guid::gameobject_pool_point(LEFT_POINT);
+    shard.insert_row(
+        "game_event_link",
+        &[
+            ("link_id", &guid),
+            ("spawn_guid", &guid),
+            ("event_entry", &EVENT),
+            ("while_inactive", &true),
+        ],
+    );
+    shard.assert_call("arm_all_pools", &[]);
+    assert_eq!(objects(&shard, CHEST_A).len(), 1);
+    shard.assert_call("debug_event_start", &[&EVENT.to_string()]);
+    assert!(objects(&shard, CHEST_A).is_empty());
+
+    chest_template(&shard, CHEST_B);
+    pool(&shard, RIGHT_POOL, 1);
+    link(&shard, RIGHT_POOL, MOTHER_POOL, at.map_id);
+    member(&shard, RIGHT_POINT, RIGHT_POOL, CHEST_B, &at, 240);
+    shard.assert_call("debug_event_stop", &[&EVENT.to_string()]);
+    assert!(objects(&shard, CHEST_A).is_empty());
+    let replacement = objects(&shard, CHEST_B);
+    assert_eq!(replacement.len(), 1);
+    assert!(!shown(&replacement[0]));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_running_instance_gains_and_loses_its_own_event_pool() {
+    let (shard, at) = realm("gameobject-pool-instance-event");
+    scripted_event(&shard);
+    nested_chests(&shard, &at);
+    shard.insert_row(
+        "game_event_pool",
+        &[("pool_id", &MOTHER_POOL), ("event_entry", &EVENT)],
+    );
+    shard.assert_call("debug_create_fixture_instance", &[&CHARACTER.to_string()]);
+    let run: u64 = number(
+        &shard.query_rows(&format!(
+            "SELECT instance_id FROM game_world_entity WHERE guid = {CHARACTER}"
+        ))[0],
+        "instance_id",
+    );
+    assert_ne!(run, 0);
+    let copies = || {
+        objects(&shard, CHEST_A)
+            .into_iter()
+            .chain(objects(&shard, CHEST_B))
+            .filter(|row| number::<u64>(row, "instance_id") == run)
+            .count()
+    };
+    assert_eq!(copies(), 0);
+    shard.assert_call("debug_event_start", &[&EVENT.to_string()]);
+    assert_eq!(copies(), 1);
+    shard.assert_call("debug_event_stop", &[&EVENT.to_string()]);
+    assert_eq!(copies(), 0);
+}

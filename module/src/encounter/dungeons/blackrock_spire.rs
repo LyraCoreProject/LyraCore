@@ -2,6 +2,7 @@
 pub(crate) mod rookery;
 pub(crate) mod rooms;
 
+pub(crate) mod stadium;
 use crate::creatures::{
     eventai::{
         mobility::{game_creature_ai_summon_origin, SummonDespawn},

@@ -1047,6 +1047,9 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     super::mobility::combat_changed(ctx, creature_guid);
     crate::spell::source_behavior::remove_auras_on_evade(ctx, creature_guid);
     let creature = ctx.db.game_world_entity().guid().find(creature_guid)?;
+    if crate::encounter::dungeons::blackrock_spire::stadium::evade(ctx, &creature) {
+        return None;
+    }
     crate::instance::molten_core::ragnaros::reset(ctx, &creature);
     if creature.entry == daphne::ENTRY {
         daphne::evade(ctx, creature_guid);

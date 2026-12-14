@@ -921,3 +921,133 @@ fn molten_core_item_and_button_uses_share_progress_and_summon_once() {
     }
     assert_eq!([count(12018), count(11663), count(11664)], [1, 4, 4]);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_kill_without_the_leader_leaves_a_temporary_group_bind_until_a_locked_leader_takes_over() {
+    let shard = realm("raid-temporary-group-bind");
+    let raider = create_character(&shard, "1", "Raider");
+    let heir = create_character(&shard, "1", "Heir");
+    join(&shard, 1, raider);
+    join(&shard, 1, heir);
+    group_op(&shard, RAID_CONVERT, 1, 0, 0);
+    enter(&shard, raider, TO_MOLTEN_CORE);
+    let (_, run) = standing(&shard, raider);
+    kill_boss(&shard, raider);
+    group_op(&shard, SET_LEADER, 1, heir, 0);
+    enter(&shard, heir, TO_MOLTEN_CORE);
+    assert_eq!(standing(&shard, heir), (MOLTEN_CORE, run));
+    assert_eq!(locked(&shard), [(raider, run)]);
+    group_op(&shard, SET_LEADER, heir, raider, 0);
+    enter(&shard, 1, TO_MOLTEN_CORE);
+    assert_eq!(standing(&shard, 1), (MOLTEN_CORE, run));
+    assert_eq!(locked(&shard), [(1, run), (raider, run)]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn two_live_groups_can_enter_the_same_save_through_their_locked_leaders() {
+    let shard = realm("raid-shared-save");
+    let raider = create_character(&shard, "1", "Raider");
+    let other = create_character(&shard, "1", "Other");
+    let newcomer = create_character(&shard, "1", "Newcomer");
+    join(&shard, 1, raider);
+    join(&shard, 1, other);
+    group_op(&shard, RAID_CONVERT, 1, 0, 0);
+    enter(&shard, 1, TO_MOLTEN_CORE);
+    enter(&shard, raider, TO_MOLTEN_CORE);
+    let (_, run) = standing(&shard, 1);
+    kill_boss(&shard, raider);
+    walk_out(&shard, raider);
+    group_op(&shard, LEAVE, raider, 0, 0);
+    join(&shard, raider, newcomer);
+    group_op(&shard, RAID_CONVERT, raider, 0, 0);
+    for entrant in [newcomer, other] {
+        enter(&shard, entrant, TO_MOLTEN_CORE);
+        assert_eq!(standing(&shard, entrant), (MOLTEN_CORE, run));
+        assert!(locked(&shard).contains(&(entrant, run)));
+    }
+}
+
+fn empty_raid_with_dead_spawn(name: &str, saves: bool) -> (Standalone, u64, u64) {
+    let shard = realm(name);
+    let raider = create_character(&shard, "1", "Raider");
+    join(&shard, 1, raider);
+    group_op(&shard, RAID_CONVERT, 1, 0, 0);
+    let now = RESET - 7200 * SECOND;
+    shard.assert_call("debug_start_virtual_clock", &[&now.to_string()]);
+    if !saves {
+        shard.assert_sql(&format!(
+            "UPDATE game_creature_template SET traits = 0 WHERE entry = {TEST_WOLF_ENTRY}"
+        ));
+    }
+    let source = lyracore_package_delta::packed_creature_spawn_guid(TEST_WOLF_ENTRY, 3_000_017);
+    support::load_spawns(
+        &shard,
+        "insert",
+        &[support::world_spawn(
+            source,
+            TEST_WOLF_ENTRY,
+            MOLTEN_CORE,
+            [10.0, 20.0, 30.0],
+            0,
+            3600,
+        )],
+    );
+    enter(&shard, 1, TO_MOLTEN_CORE);
+    let (_, run) = standing(&shard, 1);
+    let copy = raid_copy(&shard, run, source);
+    shard.assert_call("debug_kill_creature", &["1", &copy.to_string()]);
+    assert_eq!(!locked(&shard).is_empty(), saves);
+    walk_out(&shard, 1);
+    shard.assert_sql(&format!(
+        "UPDATE game_instance SET last_empty_at_micros = {} WHERE instance_id = {run}",
+        now - 1800 * SECOND
+    ));
+    shard.assert_call("debug_advance_roll_batch", &["1220"]);
+    (shard, run, source)
+}
+
+fn raid_copy(shard: &Standalone, run: u64, source: u64) -> u64 {
+    number(
+        &shard.query_rows(&format!(
+        "SELECT guid FROM game_creature_spawn WHERE instance_id = {run} AND source_guid = {source}"
+    ))[0],
+        "guid",
+    )
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_saved_raid_unloads_its_copies_and_rebuilds_them_on_the_next_visit() {
+    let (shard, run, source) = empty_raid_with_dead_spawn("raid-unload", true);
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_creature_spawn WHERE instance_id = {run}"
+        ))
+        .is_empty());
+    assert_eq!(locked(&shard), [(1, run)]);
+    enter(&shard, 1, TO_MOLTEN_CORE);
+    assert_eq!(standing(&shard, 1), (MOLTEN_CORE, run));
+    let copy = raid_copy(&shard, run, source);
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE guid = {copy}"
+        ))
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_bound_unsaved_raid_keeps_its_dead_creatures_respawn_deadline() {
+    let (shard, run, source) = empty_raid_with_dead_spawn("raid-unsaved-respawn", false);
+    enter(&shard, 1, TO_MOLTEN_CORE);
+    assert_eq!(standing(&shard, 1), (MOLTEN_CORE, run));
+    let copy = raid_copy(&shard, run, source);
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE guid = {copy}"
+        ))
+        .is_empty());
+    assert!(locked(&shard).is_empty());
+}

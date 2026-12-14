@@ -1489,6 +1489,7 @@ fn project(ctx: &ReducerContext, roster: Roster, revision: u64) {
             );
         }
         ctx.db.game_group().group_id().delete(roster.group_id);
+        crate::raid_lockout::forget_group(ctx, roster.group_id);
         if let Some(survivor) = survivor {
             crate::instance::hand_run_to_survivor(ctx, roster.group_id, survivor);
         }
@@ -1548,7 +1549,13 @@ fn project(ctx: &ReducerContext, roster: Roster, revision: u64) {
                 },
             );
         }
-        crate::instance::reconcile_instance_removal(ctx, guid);
+        if member.is_none() && roster.leader != 0 {
+            crate::instance::left_group_in_instance(ctx, guid);
+        } else if joined || member.is_none() {
+            crate::instance::reconcile_instance_removal(ctx, guid);
+        } else {
+            crate::instance::recheck_instance_removal(ctx, guid);
+        }
     }
     projections.group_id().delete(roster.group_id);
     projections.insert(PartyProjection {

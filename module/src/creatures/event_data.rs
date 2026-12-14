@@ -3,6 +3,8 @@
 use spacetimedb::{log, ReducerContext};
 
 use crate::game_events::{creature_data_worn, GameEventCreatureData};
+use crate::game_spell;
+use crate::spell::cast::resolve::{cast_self_aura, CastOrigin};
 use crate::{
     game_creature_spawn, game_creature_template, game_encounter_equip, game_world_entity,
     CreatureTemplate, WorldEntity,
@@ -275,23 +277,46 @@ fn take_off_equipment(ctx: &ReducerContext, creature_guid: u64, items: [u32; 3])
     true
 }
 
+/// Unit::AddSpellAuraHolder accepts death-persistent and dead-target spells.
+/// SpellEntry::IsDeathOnlySpell also recognizes ghost-only spells and Waiting to Resurrect.
+fn admits_corpse(spell: &crate::Spell) -> bool {
+    const ALLOW_DEAD_TARGET: u32 = 0x1;
+    const ONLY_ON_GHOSTS: u32 = 0x1000;
+    const ALLOW_AURA_WHILE_DEAD: u32 = 0x0010_0000;
+    spell.attributes_ex_2 & ALLOW_DEAD_TARGET != 0
+        || spell.attributes_ex_3 & (ONLY_ON_GHOSTS | ALLOW_AURA_WHILE_DEAD) != 0
+        || spell.spell_id == 2584
+}
+
 /// vmangos `CastSpell(this, spell, true)`: a triggered cast on itself.
 fn cast_on_itself(ctx: &ReducerContext, creature_guid: u64, spell_id: u32) -> bool {
     if spell_id == 0 {
         return false;
     }
-    let Some(level) = ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(creature_guid)
-        .map(|entity| entity.level)
-    else {
+    let Some(creature) = ctx.db.game_world_entity().guid().find(creature_guid) else {
         return false;
     };
-    if let Err(reason) =
-        crate::spell::cast_triggered(ctx, creature_guid, spell_id, level as u8, creature_guid)
+    let level = creature.level as u8;
+    let result = if creature.dead
+        && ctx
+            .db
+            .game_spell()
+            .spell_id()
+            .find(spell_id)
+            .as_ref()
+            .is_some_and(admits_corpse)
     {
+        cast_self_aura(
+            ctx,
+            creature_guid,
+            spell_id,
+            level,
+            CastOrigin::DeadCreatureCallbackTriggered,
+        )
+    } else {
+        crate::spell::cast_triggered(ctx, creature_guid, spell_id, level, creature_guid)
+    };
+    if let Err(reason) = result {
         log::warn!("game events: creature {creature_guid} cannot cast {spell_id}: {reason}");
         return false;
     }
@@ -309,4 +334,26 @@ fn take_off_spell(ctx: &ReducerContext, creature_guid: u64, spell_id: u32) -> bo
     }
     crate::spell::spellbook::strip_spell_auras(ctx, creature_guid, &[spell_id]);
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn corpse_event_casts_require_death_persistence_or_permission_to_target_the_dead() {
+        let mut spell = crate::Spell::blank(1, "Event costume");
+        assert!(!admits_corpse(&spell));
+        spell.attributes_ex_3 = 0x0010_0000;
+        assert!(admits_corpse(&spell));
+        spell.attributes_ex_3 = 0x1000;
+        assert!(admits_corpse(&spell));
+        spell.attributes_ex_3 = 0;
+        spell.attributes_ex_2 = 1;
+        assert!(admits_corpse(&spell));
+        spell.attributes_ex_2 = 2;
+        assert!(!admits_corpse(&spell));
+        spell.spell_id = 2584;
+        assert!(admits_corpse(&spell));
+    }
 }

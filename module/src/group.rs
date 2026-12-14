@@ -1682,6 +1682,7 @@ fn disband(ctx: &ReducerContext, group_id: u64, remaining: &[GroupMember], leave
     clear_target_icons(ctx, group_id);
     clear_group_invites(ctx, group_id);
     ctx.db.game_group().group_id().delete(group_id);
+    crate::raid_lockout::forget_group(ctx, group_id);
     if let Some(survivor) = survivor {
         crate::instance::hand_run_to_survivor(ctx, group_id, survivor);
     }
@@ -1749,7 +1750,7 @@ pub(crate) fn remove_member(ctx: &ReducerContext, character_guid: u64, departure
         ctx,
         std::iter::once(character_guid).chain(remaining.iter().map(|r| r.character_guid)),
     );
-    crate::instance::reconcile_instance_removal(ctx, character_guid);
+    crate::instance::left_group_in_instance(ctx, character_guid);
 }
 
 fn announce_leader(ctx: &ReducerContext, group_id: u64, leader_guid: u64) {

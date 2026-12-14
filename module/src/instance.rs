@@ -152,6 +152,67 @@ fn next_population_low(slot: &mut u64, mut taken: impl FnMut(u64) -> bool) -> Op
     }
 }
 
+fn population_guid(ctx: &ReducerContext, slot: &mut u64, entry: u32) -> Result<u64, String> {
+    // Dormant instance-zero rows in the Operator and Package spawn ranges share this band.
+    let low = next_population_low(slot, |low| {
+        let guid = lyracore_package_delta::packed_creature_spawn_guid(entry, low as u32);
+        ctx.db.game_creature_spawn().guid().find(guid).is_some()
+            || ctx.db.game_world_entity().guid().find(guid).is_some()
+    })
+    .ok_or_else(|| format!("instance population low exhausted for entry {entry}"))?;
+    Ok(lyracore_package_delta::packed_creature_spawn_guid(
+        entry, low as u32,
+    ))
+}
+
+/// A pool may select a point that had no copy when the Instance opened.
+/// Reuse a dormant copy and its route when the point has won before.
+pub(crate) fn arm_pool_copy(
+    ctx: &ReducerContext,
+    instance: u64,
+    source: u64,
+    entry: u32,
+) -> Result<bool, String> {
+    let spawns = ctx.db.game_creature_spawn();
+    if let Some(mut copy) = spawns
+        .by_source_guid()
+        .filter(source)
+        .find(|spawn| spawn.instance_id == instance && spawn.entry == entry)
+    {
+        if ctx.db.game_world_entity().guid().find(copy.guid).is_some()
+            || !crate::time::is_never(ctx, copy.respawn_at)
+        {
+            return Ok(false);
+        }
+        copy.respawn_at = crate::time::now(ctx);
+        spawns.guid().update(copy);
+        return Ok(true);
+    }
+    let Some(mut copy) = spawns.guid().find(source) else {
+        return Ok(false);
+    };
+    if !run_is_live(ctx, instance, copy.map_id)
+        || ctx
+            .db
+            .game_creature_template()
+            .entry()
+            .find(entry)
+            .is_none()
+    {
+        return Ok(false);
+    }
+    copy.instance_id = instance;
+    copy.source_guid = source;
+    copy.entry = entry;
+    copy.guid = population_guid(ctx, &mut 0, entry)?;
+    copy.life_seq = 0;
+    copy.respawn_at = crate::time::now(ctx);
+    copy.despawn_at = crate::time::timer_never(ctx);
+    copy_spawn_waypoints(ctx, source, copy.guid, &mut None)?;
+    spawns.insert(copy);
+    Ok(true)
+}
+
 const GO_COPY_TYPES: [u8; 4] = [
     lyracore_shared::constants::go_type::DOOR,
     lyracore_shared::constants::go_type::BUTTON,
@@ -786,19 +847,23 @@ pub(crate) fn hand_runs_to_leader(
             .filter(|run| !run.reset_requested)
             .collect();
         for run in runs {
-            // vmangos `Group::_setLeader` drops the Group's saved runs and gives them to no one.
-            let saved = crate::raid_lockout::keeps_run(ctx, run.instance_id);
+            // Group::_setLeader drops permanent binds. A boss kill with
+            // the leader outside left the Group's bind temporary.
+            let permanent =
+                crate::raid_lockout::group_run(ctx, group_id, run.map_id) == Some(run.instance_id);
             let leader_holds = locked.contains(&(run.map_id, run.instance_id));
             let leader_elsewhere = locked
                 .iter()
                 .any(|(map, id)| *map == run.map_id && *id != run.instance_id);
             if leader_holds
-                || !(saved || leader_elsewhere || solo_run_of(ctx, leader, run.map_id).is_some())
+                || !(permanent
+                    || leader_elsewhere
+                    || solo_run_of(ctx, leader, run.map_id).is_some())
             {
                 continue;
             }
             // ObjectMgr::GetPlayer requires the old leader to be in the world.
-            let keeps_it = !saved
+            let keeps_it = !permanent
                 && ctx
                     .db
                     .game_world_entity()
@@ -810,18 +875,40 @@ pub(crate) fn hand_runs_to_leader(
             release_run(ctx, run, keeps_it.then_some(previous));
             changed = true;
         }
+        crate::raid_lockout::forget_group(ctx, group_id);
     }
     // vmangos `Player::ConvertInstancesToGroup`: the leader's saved runs become the Group's.
     for (map_id, instance_id) in locked {
-        if live_instance_for(ctx, instance_id, map_id).is_some() {
-            changed |= adopt_instance_for_party(ctx, instance_id, group_id);
+        if live_instance_for(ctx, instance_id, map_id).is_some()
+            && crate::raid_lockout::keeps_run(ctx, instance_id)
+        {
+            adopt_instance_for_party(ctx, instance_id, group_id);
+            crate::raid_lockout::bind_group(ctx, group_id, map_id, instance_id);
+            changed = true;
         }
     }
     for run in solo_runs_of(ctx, leader) {
         changed |= adopt_instance_for_party(ctx, run.instance_id, group_id);
     }
     if changed {
-        reconcile_group_members(ctx, group_id);
+        // Group::_setLeader transfers binds. Only Group::RemoveMember calls
+        // _homebindIfInstance, and only for the player who left.
+        for member in crate::group::members_of(ctx, group_id) {
+            recheck_instance_removal(ctx, member.character_guid);
+        }
+    }
+}
+
+/// A roster refresh can cancel an existing countdown without starting a new one.
+pub(crate) fn recheck_instance_removal(ctx: &ReducerContext, guid: u64) {
+    if ctx
+        .db
+        .game_instance_removal()
+        .character_guid()
+        .find(guid)
+        .is_some()
+    {
+        reconcile_instance_removal(ctx, guid);
     }
 }
 
@@ -840,6 +927,11 @@ pub(crate) fn hand_run_to_survivor(ctx: &ReducerContext, group_id: u64, survivor
 }
 
 fn party_run(ctx: &ReducerContext, party_id: u64, map_id: u32) -> Option<u64> {
+    if let Some(id) = crate::raid_lockout::group_run(ctx, party_id, map_id)
+        .filter(|id| run_is_live(ctx, *id, map_id))
+    {
+        return Some(id);
+    }
     ctx.db
         .game_instance()
         .by_party()
@@ -1007,7 +1099,9 @@ fn adopt_instance_for_party(ctx: &ReducerContext, instance_id: u64, party_id: u6
     let Some(mut inst) = instances.instance_id().find(instance_id) else {
         return false;
     };
-    if inst.party_id == party_id {
+    if inst.party_id == party_id
+        || crate::raid_lockout::group_run(ctx, party_id, inst.map_id) == Some(instance_id)
+    {
         return true;
     }
     if !instance_is_ownerless(ctx, inst.party_id) || party_run(ctx, party_id, inst.map_id).is_some()
@@ -1080,6 +1174,98 @@ pub(crate) fn hosts_instance_populations(ctx: &ReducerContext) -> bool {
     crate::config::server_config(ctx).hosts_instances
 }
 
+/// DungeonPersistentState outlives its loaded map. Keep source placement
+/// deadlines, never runtime copy ids, so reloading can allocate fresh copies.
+#[derive(spacetimedb::SpacetimeType)]
+pub struct RaidRespawn {
+    pub source: u64,
+    pub at: Timestamp,
+}
+
+#[table(accessor = game_unloaded_raid)]
+pub struct UnloadedRaid {
+    #[primary_key]
+    pub instance_id: u64,
+    pub creatures: Vec<RaidRespawn>,
+    pub objects: Vec<RaidRespawn>,
+}
+
+crate::outside_table_catalog!(game_unloaded_raid);
+
+pub(crate) fn unloaded(ctx: &ReducerContext, instance: u64) -> bool {
+    ctx.db
+        .game_unloaded_raid()
+        .instance_id()
+        .find(instance)
+        .is_some()
+}
+
+fn unload_raid(ctx: &ReducerContext, run: &GameInstance) {
+    use crate::creatures::tick::game_creature_corpse_timer;
+    let instance_id = run.instance_id;
+    let now = crate::time::now(ctx);
+    let creatures = ctx
+        .db
+        .game_creature_spawn()
+        .by_instance()
+        .filter(instance_id)
+        .filter(|spawn| spawn.source_guid != 0)
+        .filter_map(|spawn| {
+            let at = ctx
+                .db
+                .game_creature_corpse_timer()
+                .creature_guid()
+                .find(spawn.guid)
+                .map_or(spawn.respawn_at, |timer| timer.respawn_at);
+            (at > now && !crate::time::is_never(ctx, at)).then_some(RaidRespawn {
+                source: spawn.source_guid,
+                at,
+            })
+        })
+        .collect();
+    let objects = ctx
+        .db
+        .game_gameobject()
+        .by_cell()
+        .filter((run.map_id, instance_id))
+        .filter(|object| {
+            object.despawned && object.respawn_at_micros > crate::time::now_micros(ctx)
+        })
+        .map(|object| RaidRespawn {
+            source: crate::gameobject::spawn_guid_of(ctx, &object),
+            at: Timestamp::from_micros_since_unix_epoch(object.respawn_at_micros as i64),
+        })
+        .collect();
+    ctx.db.game_unloaded_raid().insert(UnloadedRaid {
+        instance_id,
+        creatures,
+        objects,
+    });
+    teardown_instance_inner(ctx, instance_id, false);
+}
+
+pub(crate) fn load_raid(ctx: &ReducerContext, map: u32, instance: u64) -> Result<(), String> {
+    let unloaded = ctx.db.game_unloaded_raid();
+    let Some(snapshot) = unloaded.instance_id().find(instance) else {
+        return Ok(());
+    };
+    let run = live_instance_for(ctx, instance, map).ok_or("raid is no longer available")?;
+    let deadlines = snapshot
+        .creatures
+        .into_iter()
+        .chain(snapshot.objects)
+        .filter(|row| row.at > crate::time::now(ctx))
+        .map(|row| (row.source, row.at))
+        .collect();
+    populate_instance(ctx, instance, map, &deadlines)?;
+    unloaded.instance_id().delete(instance);
+    ctx.db.game_instance().instance_id().update(GameInstance {
+        last_empty_at_micros: 0,
+        ..run
+    });
+    Ok(())
+}
+
 /// Creates the Instance and, on a database that hosts populations, copies its population;
 /// `instance_id` 0 allocates a fresh id.
 pub(crate) fn create_instance(
@@ -1109,6 +1295,16 @@ pub(crate) fn create_instance(
         return Ok(instance_id);
     }
 
+    populate_instance(ctx, instance_id, map_id, &HashMap::new())?;
+    Ok(instance_id)
+}
+
+fn populate_instance(
+    ctx: &ReducerContext,
+    instance_id: u64,
+    map_id: u32,
+    deadlines: &HashMap<u64, Timestamp>,
+) -> Result<(), String> {
     let entities = ctx.db.game_world_entity();
     let mut max_band_low: HashMap<u32, u64> = HashMap::new();
     for e in entities.iter() {
@@ -1161,37 +1357,34 @@ pub(crate) fn create_instance(
             continue;
         };
         let slot = max_band_low.entry(entry).or_insert(0);
-        // Dormant instance-zero rows in the Operator and Package spawn ranges share this band.
-        let low = next_population_low(slot, |low| {
-            let guid = lyracore_package_delta::packed_creature_spawn_guid(entry, low as u32);
-            ctx.db.game_creature_spawn().guid().find(guid).is_some()
-                || entities.guid().find(guid).is_some()
-        })
-        .ok_or_else(|| format!("instance population low exhausted for entry {entry}"))?;
-        copy.guid = lyracore_package_delta::packed_creature_spawn_guid(entry, low as u32);
+        copy.guid = population_guid(ctx, slot, entry)?;
         copy.life_seq = 1;
         copy.respawn_at = crate::time::timer_never(ctx);
         copy.despawn_at = crate::time::timer_never(ctx);
         // A hidden copy waits with its respawn off until its event or encounter reveals it.
-        let entity =
-            if copy.spawn_flags & lyracore_shared::constants::creature_spawn_flags::DISABLED != 0
-                || !crate::game_events::spawn_shows(ctx, spawn.guid)
-                || crate::encounter::dungeons::hidden(ctx, &copy)
-            {
-                None
-            } else if !crate::creatures::linking::can_spawn(ctx, &copy) {
-                copy.life_seq = 0;
-                copy.respawn_at = crate::time::now(ctx);
-                None
-            } else {
-                Some(crate::creatures::build_creature_entity(
-                    ctx,
-                    &copy,
-                    &tmpl,
-                    ctx.random(),
-                    instance_id,
-                ))
-            };
+        let entity = if let Some(&at) = deadlines.get(&spawn.guid) {
+            copy.respawn_at = at;
+            None
+        } else if copy.spawn_flags & lyracore_shared::constants::creature_spawn_flags::DISABLED != 0
+            || !crate::game_events::spawn_shows(ctx, spawn.guid)
+            || crate::encounter::dungeons::hidden(ctx, &copy)
+            || blackwing_lair::blocks_respawn(ctx, &copy)
+            || molten_core::blocks_respawn(ctx, &copy)
+        {
+            None
+        } else if !crate::creatures::linking::can_spawn(ctx, &copy) {
+            copy.life_seq = 0;
+            copy.respawn_at = crate::time::now(ctx);
+            None
+        } else {
+            Some(crate::creatures::build_creature_entity(
+                ctx,
+                &copy,
+                &tmpl,
+                ctx.random(),
+                instance_id,
+            ))
+        };
         let copied_guid = copy.guid;
         ctx.db.game_creature_spawn().insert(copy);
         copy_spawn_waypoints(ctx, spawn.guid, copied_guid, &mut next_waypoint_id)?;
@@ -1248,7 +1441,9 @@ pub(crate) fn create_instance(
             orientation: src.orientation,
             state: src.state,
             created_at: crate::time::now(ctx),
-            respawn_at_micros: 0,
+            respawn_at_micros: deadlines
+                .get(&src.guid)
+                .map_or(0, |at| at.to_micros_since_unix_epoch() as u64),
             instance_id,
             grid_x: 0,
             grid_y: 0,
@@ -1261,7 +1456,8 @@ pub(crate) fn create_instance(
             respawn_min_secs: src.respawn_min_secs,
             respawn_max_secs: src.respawn_max_secs,
             // A copy its Game Events hide waits hidden, so a later start shows it in this run.
-            despawned: crate::gameobject::starts_hidden(ctx, src.guid)
+            despawned: deadlines.contains_key(&src.guid)
+                || crate::gameobject::starts_hidden(ctx, src.guid)
                 || crate::areatrigger::darkmoon_chest(map_id, src.template_entry)
                 || !crate::game_events::spawn_shows(ctx, src.guid),
         }
@@ -1272,9 +1468,9 @@ pub(crate) fn create_instance(
     crate::gameobject::arm_instance_pools(ctx, map_id, instance_id);
 
     log::info!(
-        "create_instance: instance {instance_id} map {map_id} party {party_id} — {spawned} creatures, {copied} GO copies"
+        "populate_instance: instance {instance_id} map {map_id} — {spawned} creatures, {copied} GO copies"
     );
-    Ok(instance_id)
+    Ok(())
 }
 
 #[reducer]
@@ -1343,6 +1539,32 @@ pub fn evict_instance_population(
     Ok(())
 }
 
+/// DungeonPersistentState::CanBeUnload keeps the run while the group
+/// or a solo player still has a bind, even before the first raid boss dies.
+fn keep_raid_state(ctx: &ReducerContext, run: &GameInstance) -> bool {
+    if run.reset_requested {
+        return false;
+    }
+    if crate::raid_lockout::keeps_run(ctx, run.instance_id) {
+        return true;
+    }
+    if !crate::raid_lockout::ensure_raid_reset(ctx, run.map_id) {
+        return false;
+    }
+    if run.party_id != 0 {
+        return !instance_is_ownerless(ctx, run.party_id);
+    }
+    ctx.db
+        .game_instance_binding()
+        .by_instance()
+        .filter(run.instance_id)
+        .any(|binding| {
+            binding.map_id == run.map_id
+                && !held_by_another(run, binding.character_guid)
+                && binding_is_local(ctx, run.map_id, binding.world)
+        })
+}
+
 #[reducer]
 pub fn reap_instances(ctx: &ReducerContext, _schedule: InstanceReaperSchedule) {
     if !crate::time::scheduler_authorized(ctx) {
@@ -1375,12 +1597,18 @@ pub fn reap_instances(ctx: &ReducerContext, _schedule: InstanceReaperSchedule) {
                 ctx.db.game_instance().instance_id().update(inst);
             }
             OccupancyAction::Reap => {
-                if reaped < REAP_MAX_PER_FIRING
-                    && !crate::raid_lockout::keeps_run(ctx, inst.instance_id)
-                {
-                    teardown_instance(ctx, inst.instance_id);
-                    reaped += 1;
+                if reaped >= REAP_MAX_PER_FIRING {
+                    continue;
                 }
+                if keep_raid_state(ctx, &inst) {
+                    if unloaded(ctx, inst.instance_id) || !hosts_instance_populations(ctx) {
+                        continue;
+                    }
+                    unload_raid(ctx, &inst);
+                } else {
+                    teardown_instance(ctx, inst.instance_id);
+                }
+                reaped += 1;
             }
             OccupancyAction::Wait => {}
         }
@@ -1439,6 +1667,12 @@ pub(crate) fn teardown_instance_inner(ctx: &ReducerContext, instance_id: u64, de
         return;
     }
 
+    if delete_row {
+        ctx.db
+            .game_unloaded_raid()
+            .instance_id()
+            .delete(instance_id);
+    }
     crate::areatrigger::clear_instance_cooldowns(ctx, instance_id);
     crate::map_event::clear_instance(ctx, instance_id);
     crate::encounter::script::clear(ctx, instance_id);
@@ -1468,7 +1702,9 @@ pub(crate) fn teardown_instance_inner(ctx: &ReducerContext, instance_id: u64, de
         crate::items::vendor_stock::forget(ctx, spawn.guid);
         spawns.guid().delete(spawn.guid);
     }
-    crate::creatures::population::clear_instance(ctx, instance_id);
+    if !unloaded(ctx, instance_id) {
+        crate::creatures::population::clear_instance(ctx, instance_id);
+    }
 
     // Player corpses outlive the Instance; see docs/instance-lifecycle.md before deleting them here.
     let gos = ctx.db.game_gameobject();
@@ -1687,7 +1923,11 @@ struct RemovalStanding {
     in_world: bool,
 }
 
-fn instance_removal_standing(ctx: &ReducerContext, character_guid: u64) -> Option<RemovalStanding> {
+fn instance_removal_standing(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    leaving: bool,
+) -> Option<RemovalStanding> {
     let character = crate::helpers::character_by_guid(ctx, character_guid)?;
     let entity = ctx.db.game_world_entity().guid().find(character_guid);
     let (map_id, instance_id) = match &entity {
@@ -1707,7 +1947,21 @@ fn instance_removal_standing(ctx: &ReducerContext, character_guid: u64) -> Optio
             let group = crate::group::group_of(ctx, run.holder_guid).map(|member| member.group_id);
             (run.holder_guid, group)
         });
-        run_is_theirs(run.party_id, holder, character_guid, own_group)
+        // Group::_homebindIfInstance exempts only permanent binds. A solo
+        // bind handed to the departing leader still routes a later visit.
+        let departing_holder = run.holder_guid == character_guid
+            && own_group.is_none()
+            && (leaving
+                || ctx
+                    .db
+                    .game_instance_removal()
+                    .character_guid()
+                    .find(character_guid)
+                    .is_some_and(|timer| timer.instance_id == instance_id));
+        (!departing_holder && run_is_theirs(run.party_id, holder, character_guid, own_group))
+            || own_group.is_some_and(|group| {
+                crate::raid_lockout::group_run(ctx, group, map_id) == Some(instance_id)
+            })
             || crate::raid_lockout::holds_lockout(ctx, character_guid, run.instance_id)
     });
     instance_removal_due(
@@ -1724,20 +1978,28 @@ fn instance_removal_standing(ctx: &ReducerContext, character_guid: u64) -> Optio
 }
 
 fn adopt_for_regrouped_member(ctx: &ReducerContext, character_guid: u64) -> Option<u64> {
-    let standing =
-        instance_removal_standing(ctx, character_guid).filter(|standing| standing.group_id != 0)?;
+    let standing = instance_removal_standing(ctx, character_guid, false)
+        .filter(|standing| standing.group_id != 0)?;
     let own_group = crate::group::group_of(ctx, character_guid)?.group_id;
     adopt_instance_for_party(ctx, standing.instance_id, own_group).then_some(own_group)
 }
 
 pub(crate) fn reconcile_instance_removal(ctx: &ReducerContext, character_guid: u64) {
+    reconcile_removal(ctx, character_guid, false);
+}
+
+pub(crate) fn left_group_in_instance(ctx: &ReducerContext, character_guid: u64) {
+    reconcile_removal(ctx, character_guid, true);
+}
+
+fn reconcile_removal(ctx: &ReducerContext, character_guid: u64, leaving: bool) {
     if let Some(group_id) = adopt_for_regrouped_member(ctx, character_guid) {
         reconcile_group_members(ctx, group_id);
         return;
     }
     let removals = ctx.db.game_instance_removal();
     let running = removals.character_guid().find(character_guid);
-    let standing = instance_removal_standing(ctx, character_guid);
+    let standing = instance_removal_standing(ctx, character_guid, leaving);
     if let (Some(row), Some(standing)) = (&running, standing) {
         if row.instance_id == standing.instance_id {
             return;
@@ -1789,19 +2051,20 @@ pub(crate) fn fire_instance_removal(ctx: &ReducerContext, removal: &InstanceRemo
     {
         return;
     }
+    let standing = instance_removal_standing(ctx, removal.character_guid, false);
     InstanceRemoval::delete(ctx, removal.character_guid);
     if let Some(group_id) = adopt_for_regrouped_member(ctx, removal.character_guid) {
         reconcile_group_members(ctx, group_id);
         return;
     }
-    match instance_removal_standing(ctx, removal.character_guid) {
+    match standing {
         Some(standing) if standing.instance_id == removal.instance_id => {
             if let Err(refusal) = crate::character::recall_to_home(ctx, removal.character_guid) {
                 log::warn!(
                     "Instance Removal of {} refused, rearmed: {refusal}",
                     removal.character_guid
                 );
-                reconcile_instance_removal(ctx, removal.character_guid);
+                left_group_in_instance(ctx, removal.character_guid);
             }
         }
         _ => reconcile_instance_removal(ctx, removal.character_guid),
