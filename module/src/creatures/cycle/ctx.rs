@@ -313,6 +313,7 @@ impl<'a> CtxWorld<'a> {
         let c = tick::movable_creature(self.ctx, guid, scope)?;
         if crate::encounter::dungeons::maraudon::hidden(&c)
             || crate::creatures::blackwing::shared_victim(self.ctx, &c).is_some()
+            || crate::creatures::u2_e::orders::commanded(self.ctx, &c)
             || crate::encounter::dungeons::scholomance::paused(&c)
             || crate::creatures::renataki::hidden(&c)
         {

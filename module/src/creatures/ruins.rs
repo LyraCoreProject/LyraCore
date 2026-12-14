@@ -42,7 +42,7 @@ pub(crate) fn damage_taken(ctx: &ReducerContext, unit: &WorldEntity) {
     }
 }
 
-fn hatchling((x, y, z): (f32, f32, f32)) -> SummonLocation {
+pub(super) fn hatchling((x, y, z): (f32, f32, f32)) -> SummonLocation {
     SummonLocation {
         x,
         y,

@@ -2760,7 +2760,9 @@ fn apply_reposition_effect(
             EffectHit::none()
         }
         E_BLINK => {
-            blink_forward(ctx, caster_guid, e.radius_yd);
+            if !crate::creatures::u2_e::noth::blink(ctx, caster_guid, e.spell_id, e.radius_yd) {
+                blink_forward(ctx, caster_guid, e.radius_yd);
+            }
             EffectHit::none()
         }
         E_RECALL_HOME => {

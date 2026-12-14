@@ -2830,6 +2830,10 @@ mod creature_teardown_architecture_test {
         ("game_faulk", &[("module/src/creatures/faulk.rs", "forget")]),
         ("game_doan", &[("module/src/creatures/doan.rs", "forget")]),
         (
+            "game_creature_reaction",
+            &[("module/src/creatures/u2_e.rs", "forget")],
+        ),
+        (
             "game_vekniss",
             &[("module/src/creatures/vekniss.rs", "forget")],
         ),
