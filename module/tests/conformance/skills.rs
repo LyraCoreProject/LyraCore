@@ -391,6 +391,17 @@ fn equipped_and_cast_skill_bonuses_stack_expire_and_repair_without_changing_prog
     }
     shard.assert_call("debug_repair_after_publish", &[]);
     assert_eq!(skill(&fields(&mut reconnect, guid), 95), (1, 100, 19, 0));
+    // Player::CanUnequipItem refuses rings in combat. Check the equipment bonus
+    // before starting the sword swings, while the cast bonus is still active.
+    for (ring, backpack) in [(10, 23), (11, 24)] {
+        let packets = request(&mut reconnect, 0x10c, vec![255, backpack, 255, ring]);
+        if let Some((_, failure)) = packets.iter().find(|(opcode, _)| *opcode == 0x112) {
+            panic!("could not unequip ring from slot {ring}: {failure:?}");
+        }
+    }
+    let mut reconnect = enter(&shard, guid);
+    assert_eq!(skill(&fields(&mut reconnect, guid), 95), (1, 100, 13, 0));
+
     grant(&shard, guid, 25, 1, 25);
     request(&mut reconnect, 0x10a, vec![255, 25]);
     let before_crit = shard.query_rows(&format!(
@@ -398,6 +409,11 @@ fn equipped_and_cast_skill_bonuses_stack_expire_and_repair_without_changing_prog
     ))[0]["sheet_crit_bp"]
         .parse::<u32>()
         .unwrap();
+    // An unscripted wolf can spawn without an AI state row to update.
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET traits = {} WHERE entry = 51000",
+        lyracore_shared::constants::creature_traits::NO_MELEE
+    ));
     shard.assert_call("debug_spawn_at_feet", &[&guid.to_string(), "51000", "2"]);
     let target = shard
         .query_rows("SELECT guid FROM game_world_entity WHERE entry = 51000")
@@ -406,9 +422,6 @@ fn equipped_and_cast_skill_bonuses_stack_expire_and_repair_without_changing_prog
         .max()
         .unwrap();
     shard.assert_sql(&format!("UPDATE game_world_entity SET level = 20,health = 100000,max_health = 100000 WHERE guid = {target}"));
-    shard.assert_sql(&format!(
-        "UPDATE game_creature_ai_state SET melee_enabled = false WHERE creature_guid = {target}"
-    ));
     // Seed 7875 draws 2490: above the 2380/2480 miss bands, below the reduced-skill band 2500.
     assert_eq!(
         swing_hit_info(&shard, &mut reconnect, guid, target) & 0x10,
@@ -444,15 +457,11 @@ fn equipped_and_cast_skill_bonuses_stack_expire_and_repair_without_changing_prog
         0x10
     );
     shard.assert_call("debug_clear_creatures", &["0"]);
-    // Disengaging leaves a six-second combat timer. Rings cannot be removed in combat.
-    shard.assert_call("debug_advance_roll_batch", &["121"]);
     let defense_current = shard.query_rows(&format!(
         "SELECT current FROM game_player_skill WHERE character_guid = {guid} AND skill_line = 95"
     ))[0]["current"]
         .parse::<u16>()
         .unwrap();
-    request(&mut reconnect, 0x10c, vec![255, 23, 255, 10]);
-    request(&mut reconnect, 0x10c, vec![255, 24, 255, 11]);
     let mut reconnect = enter(&shard, guid);
     assert_eq!(
         skill(&fields(&mut reconnect, guid), 95),
