@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "marcus_jonathan_wave_matches_the_recorded_monster_say_fields", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "threat_below_minus_one_hundred_removes_only_the_selected_reference", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "aura_command_distinguishes_the_recipient_from_the_selected_caster", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "script_event_delivers_both_fields_to_the_actor_with_the_supplied_invoker", rung = "unit" },
@@ -693,12 +694,6 @@ description = "Direct EventAI still refuses instance data selectors outside comm
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_event"
 evidence = "World Source 46417908 creature_ai_scripts has 15 speech, 7 attack and 12 start rows using selectors 10, 11 or 24. All 16 swapped script starts use final swaps with selectors 10, 11, 24 or 28, including swap then self in 1486701 and condition 3756 in 1044001. Other commands, conditions and child scripts can still block their rules. vmangos d9173eca Map::FindScriptFinalTargets, ScriptMgr.cpp GetTargetByType and GridNotifiers.h NearestCreatureEntryWithLiveStateInObjectRangeCheck."
-
-[[known_gaps]]
-description = "Not yet compared field by field with creature_script_behavior; the implementer measures it with tier 1. Only the receive-emote talk event is recorded, not the other events, conditions and commands."
-path = "module/src/creatures/eventai/edges.rs"
-symbol = "eventai_on_receive_emote"
-evidence = "creature_script_behavior step wave; vmangos d9173eca src/game/AI/CreatureEventAI.cpp:838 ReceiveEmote, src/game/Handlers/ChatHandler.cpp:752"
 
 [[known_gaps]]
 description = "Both compilers translate command 20 (SCRIPT_COMMAND_MOVEMENT) for idle and random movement with a whole-yard or default radius, waypoint paths and following the target at its offset and angle. EventAI also supports distancing against the supplied target. Delayed scripts also support targeted home motion. Delayed distancing and chase motions remain unsupported. The Module keeps one idle motion, so it cannot restore a previous motion from the Reference Server’s stack when clear is unset or when a later motion ends above a follow."
