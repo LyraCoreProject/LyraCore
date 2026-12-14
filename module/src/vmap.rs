@@ -366,9 +366,16 @@ pub fn verify_vmap_generation(ctx: &ReducerContext, generation_id: u64) -> Resul
         .collect();
     staged.sort_unstable_by_key(|chunk| (chunk.key, chunk.shard_ordinal));
     let mut indoor_cells = std::collections::BTreeSet::new();
+    let mut liquid_cells = std::collections::BTreeSet::new();
     for chunk in &staged {
         let tris =
             decode(&chunk.blob).map_err(|err| format!("invalid staged vmap chunk: {err:?}"))?;
+        if tris
+            .iter()
+            .any(|tri| matches!(tri.class, lyracore_shared::vmap::TriClass::Liquid { .. }))
+        {
+            liquid_cells.insert(chunk.key);
+        }
         if tris.iter().any(tri_is_indoor) {
             indoor_cells.insert(chunk.key);
         }
@@ -381,6 +388,13 @@ pub fn verify_vmap_generation(ctx: &ReducerContext, generation_id: u64) -> Resul
             .map(|chunk| (chunk.key, chunk.shard_ordinal, chunk.blob.as_slice())),
     )?;
     record_indoor_cells(ctx, generation_id, indoor_cells);
+    for key in liquid_cells {
+        ctx.db.game_vmap_liquid_cell().insert(VmapLiquidCell {
+            id: 0,
+            generation_id,
+            key,
+        });
+    }
     generation.state = VERIFIED;
     ctx.db.game_vmap_generation().id().update(generation);
     Ok(())
@@ -505,6 +519,10 @@ fn remove_cell(ctx: &ReducerContext, generation_id: u64, key: u64, budget: &mut 
     for id in ids {
         chunks.id().delete(id);
     }
+    ctx.db
+        .game_vmap_liquid_cell()
+        .by_generation_cell()
+        .delete((generation_id, key));
     let indoor_cells = ctx.db.game_vmap_indoor_cell();
     let ids: Vec<u64> = indoor_cells
         .by_generation_cell()
@@ -560,6 +578,18 @@ fn remove_discarded_batch(ctx: &ReducerContext, generation_id: u64) {
     );
     for id in ids {
         chunks.id().delete(id);
+    }
+    if budget.exhausted() {
+        return;
+    }
+    let liquid_cells = ctx.db.game_vmap_liquid_cell();
+    let ids = budget.take(
+        liquid_cells.by_generation().filter(&generation_id),
+        |_| 0,
+        |cell| cell.id,
+    );
+    for id in ids {
+        liquid_cells.id().delete(id);
     }
     if budget.exhausted() {
         return;
@@ -1113,7 +1143,15 @@ pub(crate) fn model_liquid(
     z: f32,
 ) -> Option<(f32, bool)> {
     use lyracore_shared::terrain::cell_index;
-    let triangles = fetcher(ctx, map_id)(cell_index(x)?, cell_index(y)?)?;
+    let (cx, cy) = (cell_index(x)?, cell_index(y)?);
+    let generation_id = active_generation_id(ctx, map_id)?;
+    // Most movement samples land in a dry cell. Avoid decoding its full collision mesh.
+    ctx.db
+        .game_vmap_liquid_cell()
+        .by_generation_cell()
+        .filter((generation_id, cell_key(map_id, cx, cy)))
+        .next()?;
+    let triangles = fetcher(ctx, map_id)(cx, cy)?;
     lyracore_shared::vmap::model_liquid(triangles.as_ref(), x, y, z)
 }
 
@@ -1130,6 +1168,19 @@ pub(crate) fn area_info(
     let top = [x, y, z + FLOOR_PROBE_UP_YD];
     let bottom = [x, y, z - lyracore_shared::vmap::AREA_PROBE_DOWN_YD];
     lyracore_shared::vmap::cast_ray_area(&mut fetcher(ctx, map_id), top, bottom)
+}
+
+#[table(
+    accessor = game_vmap_liquid_cell,
+    index(accessor = by_generation, btree(columns = [generation_id])),
+    index(accessor = by_generation_cell, btree(columns = [generation_id, key]))
+)]
+pub struct VmapLiquidCell {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub generation_id: u64,
+    pub key: u64,
 }
 
 #[table(

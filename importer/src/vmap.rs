@@ -1425,6 +1425,7 @@ fn generation_rows_left(shard: &Shard, generation_id: u64) -> Result<Option<u64>
         "game_vmap_generation_receipt",
         "game_vmap_generation_chunk",
         "game_vmap_indoor_cell",
+        "game_vmap_liquid_cell",
         "game_vmap_nav_coverage",
     ] {
         rows += count(format!(
