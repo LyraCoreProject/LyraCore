@@ -4401,10 +4401,9 @@ fn check_heavy_armor_kit(item_level: u8) -> Result<(), CastGateRefusal> {
 // DarkmoonSteamTonkControlConsoleScript::OnInit frees the pet slot before the
 // summon gates. Keep a Hunter pet current so it can return on world entry.
 fn prepare_tonk_console(ctx: &ReducerContext, caster: &WorldEntity, spell_id: u32) {
-    if spell_id == 24934
-        && caster.is_player()
-        && crate::creatures::pet_of(ctx, caster.guid).is_some()
-    {
+    if crate::spell::tonk::releases_pet(spell_id, caster.is_player(), || {
+        crate::creatures::pet_of(ctx, caster.guid).is_some()
+    }) {
         crate::creatures::despawn_pets_on_departure(ctx, caster.guid);
     }
 }
