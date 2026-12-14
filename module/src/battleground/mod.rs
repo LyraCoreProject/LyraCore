@@ -12,6 +12,7 @@ mod opening;
 mod queue;
 pub(crate) mod rewards;
 mod rules;
+pub(crate) mod spells;
 pub(crate) mod tables;
 mod warsong;
 

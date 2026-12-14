@@ -40,7 +40,9 @@ fn begin(
         client_initiated: true,
         ..CastRequest::new(caster_guid, spell_id, level, caster_guid)
     };
-    match crate::spell::begin_cast(ctx, &request, CreatureSpellCasterAdmission::Living)? {
+    let start = crate::spell::begin_cast(ctx, &request, CreatureSpellCasterAdmission::Living)?;
+    super::spells::opening_visual(ctx, caster_guid, level, spell_id, object);
+    match start {
         CastStart::Started(cast) | CastStart::Waiting(cast) => {
             let openings = ctx.db.game_battleground_opening();
             openings.caster_guid().delete(caster_guid);
@@ -85,6 +87,7 @@ pub(crate) fn complete(
 
 fn finish_opening(ctx: &ReducerContext, caster_guid: u64, spell_id: u32, object: &GameObject) {
     if super::object_used(ctx, caster_guid, object) {
+        super::spells::opened_banner(ctx, caster_guid, object);
         crate::quest::on_gameobject_cast(ctx, caster_guid, object, spell_id);
     }
 }
