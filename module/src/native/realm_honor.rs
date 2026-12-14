@@ -60,32 +60,44 @@ pub(super) struct Title {
 }
 
 #[derive(SpacetimeType)]
+pub(super) struct Start {
+    day: u32,
+    config: HonorConfig,
+    force: bool,
+}
+
+#[derive(SpacetimeType)]
+pub(super) struct Prepare {
+    round: u64,
+    day: u32,
+    start: u32,
+    force: bool,
+}
+
+#[derive(SpacetimeType)]
+pub(super) struct Scores {
+    round: u64,
+    index: u32,
+    total: u32,
+    scores: Vec<Score>,
+}
+
+#[derive(SpacetimeType)]
+pub(super) struct Awards {
+    round: u64,
+    index: u32,
+    awards: Vec<Award>,
+    titles: Option<Vec<Title>>,
+}
+
+#[derive(SpacetimeType)]
 pub(super) enum Message {
-    Start {
-        day: u32,
-        config: HonorConfig,
-        force: bool,
-    },
-    Prepare {
-        round: u64,
-        day: u32,
-        start: u32,
-        force: bool,
-    },
+    Start(Start),
+    Prepare(Prepare),
     Ready(u64),
     Collect(u64),
-    Scores {
-        round: u64,
-        index: u32,
-        total: u32,
-        scores: Vec<Score>,
-    },
-    Awards {
-        round: u64,
-        index: u32,
-        awards: Vec<Award>,
-        titles: Option<Vec<Title>>,
-    },
+    Scores(Scores),
+    Awards(Awards),
     Paid(u64),
 }
 
@@ -94,12 +106,12 @@ impl peer_call::Call for Message {
 
     fn subject(&self) -> String {
         match self {
-            Self::Start { day, .. } => format!("honor day {day}"),
-            Self::Prepare { round, .. }
+            Self::Start(Start { day, .. }) => format!("honor day {day}"),
+            Self::Prepare(Prepare { round, .. })
             | Self::Ready(round)
             | Self::Collect(round)
-            | Self::Scores { round, .. }
-            | Self::Awards { round, .. }
+            | Self::Scores(Scores { round, .. })
+            | Self::Awards(Awards { round, .. })
             | Self::Paid(round) => format!("honor round {round}"),
         }
     }
@@ -123,7 +135,7 @@ pub(crate) fn pending(ctx: &ReducerContext, guid: u64) -> bool {
 
 pub(crate) fn request(ctx: &ReducerContext, day: u32, config: HonorConfig, force: bool) {
     if let Some(realm) = realm_shard(ctx) {
-        peer_call::send(ctx, realm, &Message::Start { day, config, force });
+        peer_call::send(ctx, realm, &Message::Start(Start { day, config, force }));
     }
 }
 
@@ -158,12 +170,12 @@ fn start_round(
             peer_call::send(
                 ctx,
                 world,
-                &Message::Prepare {
+                &Message::Prepare(Prepare {
                     round,
                     day,
                     start,
                     force,
-                },
+                }),
             );
             HonorWorld {
                 world,
@@ -260,12 +272,12 @@ fn collect(ctx: &ReducerContext, round: u64) -> Result<(), String> {
         peer_call::send(
             ctx,
             ctx.sender(),
-            &Message::Scores {
+            &Message::Scores(Scores {
                 round,
                 index,
                 total,
                 scores,
-            },
+            }),
         );
     }
     state.remaining = Some((0..total).collect());
@@ -296,12 +308,12 @@ fn distribute(ctx: &ReducerContext, state: &HonorRound) {
         peer_call::send(
             ctx,
             page.world,
-            &Message::Awards {
+            &Message::Awards(Awards {
                 round: state.round,
                 index: page.index,
                 awards,
                 titles,
-            },
+            }),
         );
         pool.id().delete(page.id);
     }
@@ -329,12 +341,12 @@ fn receive(ctx: &ReducerContext, round: u64, message: Message) -> Result<(), Str
                 }
             }
         }
-        Message::Scores {
+        Message::Scores(Scores {
             index,
             total,
             scores,
             ..
-        } if world.ready => {
+        }) if world.ready => {
             if total == 0
                 || index >= total
                 || total > page_count(u32::MAX as usize)
@@ -365,23 +377,23 @@ fn receive(ctx: &ReducerContext, round: u64, message: Message) -> Result<(), Str
 
 pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String> {
     match message {
-        Message::Start { day, config, force } => start_round(ctx, day, config, force),
-        Message::Prepare {
+        Message::Start(Start { day, config, force }) => start_round(ctx, day, config, force),
+        Message::Prepare(Prepare {
             round,
             day,
             start,
             force,
-        } => prepare(ctx, round, day, start, force),
+        }) => prepare(ctx, round, day, start, force),
         Message::Collect(round) => collect(ctx, round),
-        Message::Ready(round) | Message::Scores { round, .. } | Message::Paid(round) => {
+        Message::Ready(round) | Message::Scores(Scores { round, .. }) | Message::Paid(round) => {
             receive(ctx, round, message)
         }
-        Message::Awards {
+        Message::Awards(Awards {
             round,
             index,
             awards,
             titles,
-        } => {
+        }) => {
             require_sender(ctx, realm_shard(ctx))?;
             let snapshots = ctx.db.game_honor_snapshot();
             let Some(mut state) = snapshots.id().find(0).filter(|s| s.round == round) else {
