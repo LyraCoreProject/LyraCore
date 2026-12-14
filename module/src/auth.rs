@@ -340,13 +340,13 @@ pub fn set_account_verified(
 
 pub(crate) fn trial_restricted(ctx: &ReducerContext, guid: u64) -> bool {
     crate::config::server_config(ctx).restrict_unverified_accounts
-        && crate::helpers::character_by_guid(ctx, guid).is_some_and(|character| {
-            gm_level(ctx, character.account_id) == 0
+        && crate::helpers::character_account(ctx, guid).is_some_and(|account_id| {
+            gm_level(ctx, account_id) == 0
                 && ctx
                     .db
                     .game_verified_account()
                     .account_id()
-                    .find(character.account_id)
+                    .find(account_id)
                     .is_none()
         })
 }

@@ -140,6 +140,7 @@ pub(super) fn receive(
                         }
                         MailRefusal::RecipientMailboxFull
                         | MailRefusal::ItemIsSoulbound
+                        | MailRefusal::TrialRestricted
                         | MailRefusal::NotYourItem
                         | MailRefusal::Refused(_) => codec::MailTakeItemError::Other,
                     };
@@ -163,6 +164,15 @@ pub(super) fn receive(
                     cause,
                 )
             })?;
+            if crate::auth::trial_restricted(ctx, guid) {
+                return Err(Rollback::reply(
+                    response(codec::build_mail_send_result(
+                        MailResult::ErrDisabledForTrialAcc,
+                    )),
+                    "trial account cannot send mail",
+                )
+                .into());
+            }
             if !rules::within_text_limits(&request.subject, &request.body) {
                 return Err(Rollback::silent(rules::OVER_SEND_LIMITS).into());
             }
@@ -192,6 +202,7 @@ pub(super) fn receive(
                         | MailRefusal::CodNotAffordable
                         | MailRefusal::RecipientMailboxFull
                         | MailRefusal::ItemIsSoulbound
+                        | MailRefusal::TrialRestricted
                         | MailRefusal::NotYourItem
                         | MailRefusal::Refused(_) => codec::MailMadePermanentError::Other,
                     };
@@ -307,6 +318,15 @@ fn send_letter(
     {
         return Err(MailResult::ErrCannotSendToSelf);
     }
+    // An online receiver's trial status is known before the postage check.
+    if let [(guid, _)] = candidates.as_slice() {
+        if super::has_world_session(ctx, *guid)
+            && crate::auth::trial_restricted(ctx, *guid)
+            && !crate::auth::is_game_master(ctx, sender_guid)
+        {
+            return Err(MailResult::ErrDisabledForTrialAcc);
+        }
+    }
     // vmangos answers a poor sender, then a full mailbox, before it compares teams.
     let attached_money = request.money.as_int();
     mail::check_postage(ctx, sender_guid, attached_money).map_err(send_refusal_result)?;
@@ -340,6 +360,7 @@ fn send_letter(
 
 fn send_refusal_result(refusal: MailRefusal) -> MailResult {
     match refusal {
+        MailRefusal::TrialRestricted => MailResult::ErrDisabledForTrialAcc,
         MailRefusal::NotEnoughMoney => MailResult::ErrNotEnoughMoney,
         MailRefusal::RecipientMailboxFull => MailResult::ErrRecipientCapReached,
         // vmangos HandleSendMailCallback answers MAIL_ERR_INTERNAL_ERROR for a missing item and
