@@ -188,12 +188,23 @@ fn group_sources(ctx: &ReducerContext, actor: u64, scope: (u32, u64)) -> Result<
             .map_or(source, |row| row.leader_guid);
         let members = groups.by_leader().filter(leader).map(|row| row.source_guid);
         for peer in group_peers(source, leader, members) {
-            if let Some(guid) = crate::creatures::patrol::living_peer(ctx, &unit, peer) {
+            // ScriptCommand_StartScriptOnGroup has no alive check. A corpse still
+            // in this instance can run a child, including a respawn command.
+            let guid = super::local_creature(ctx, scope, peer);
+            if units
+                .guid()
+                .find(guid)
+                .is_some_and(|member| group_member(&member, scope))
+            {
                 sources.push(guid);
             }
         }
     }
     Ok(sources)
+}
+
+fn group_member(member: &crate::WorldEntity, scope: (u32, u64)) -> bool {
+    !member.is_player() && (member.map_id, member.instance_id) == scope
 }
 
 fn group_peers(source: u64, leader: u64, members: impl Iterator<Item = u64>) -> Vec<u64> {
@@ -210,6 +221,15 @@ fn group_peers(source: u64, leader: u64, members: impl Iterator<Item = u64>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn group_scripts_can_reach_corpses_only_in_the_original_instance() {
+        let mut member = crate::WorldEntity::blank(3, 509, 12, [0.; 4]);
+        member.dead = true;
+        assert!(group_member(&member, (509, 12)));
+        assert!(!group_member(&member, (509, 13)));
+        assert!(!group_member(&member, (0, 12)));
+    }
 
     #[test]
     fn group_runs_the_original_leader_before_other_members_and_never_repeats_the_source() {
