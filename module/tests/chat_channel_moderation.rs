@@ -823,3 +823,43 @@ fn gm_moderation_preserves_membership_flags_and_protects_the_owner() {
     operate(OP_KICK, other);
     assert_eq!(owner_guid(&realm, channel), "1");
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB CLI and Wasm toolchain"]
+fn staff_can_join_and_leave_both_factions_except_on_restricted_channels() {
+    let realm = start("chat-channel-both");
+    let gm = actor("1");
+    realm.assert_call("set_gm_level", &[r#""Tester""#, "3"]);
+    realm.assert_call(
+        "set_package_config",
+        &[
+            r#""channels""#,
+            r#""GM.JoinOppositeFactionChannels""#,
+            r#""1""#,
+            "true",
+        ],
+    );
+    let memberships = || {
+        realm
+            .query_rows("SELECT channel_id FROM game_chat_channel_member WHERE character_guid = 1")
+            .len()
+    };
+    let initial = memberships();
+    join(&realm, &gm, "Officers", HUMAN);
+    assert_eq!(memberships(), initial + 2);
+    op(&realm, &gm, LEAVE, "Officers", Target::NONE, HUMAN);
+    assert_eq!(memberships(), initial);
+    join(&realm, &gm, "Warden", HUMAN);
+    assert_eq!(memberships(), initial + 1);
+    realm.assert_call(
+        "set_package_config",
+        &[
+            r#""chat""#,
+            r#""AllowTwoSide.Interaction.Chat""#,
+            r#""1""#,
+            "true",
+        ],
+    );
+    join(&realm, &gm, "Tavern", HUMAN);
+    assert_eq!(memberships(), initial + 2);
+}
