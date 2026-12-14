@@ -3665,3 +3665,8 @@ rung = "unit"
 path = "module/src/loot/mod.rs"
 function = "a_raid_corpse_reaches_only_its_own_dungeon_instance"
 rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_d.rs"
+function = "only_a_player_drawing_water_draws_three_toxicologists"
+rung = "unit"

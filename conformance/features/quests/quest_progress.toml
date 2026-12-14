@@ -469,3 +469,8 @@ description = "After a carried removal reopens a delivery quest, both servers re
 path = "module/src/native/view.rs"
 symbol = "quest_slot"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp:13023–13032 IncompleteQuest, 13819–13834 AdjustQuestReqItemCount, 13949–13988 ItemRemovedQuestCheck, 14443–14467 SendQuestUpdateAddItem, 14984–15005 LoadFromDB and 15708–15805 _LoadQuestStatus."
+
+[[tests]]
+path = "module/src/creatures/u2_d.rs"
+function = "only_a_player_drawing_water_draws_three_toxicologists"
+rung = "unit"
