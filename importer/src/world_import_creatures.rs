@@ -1877,6 +1877,9 @@ pub(super) fn include_summoned_speakers(entries: &mut HashSet<u64>) {
 
 /// Include summoned creatures even when they have no world spawn in the slice.
 fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -> Result<()> {
+    if entries.contains(&11583) {
+        entries.insert(14668); // Nefarian's Warlock class call casts Summon Infernals twice.
+    }
     // Outdoor necropolis health helpers need a summoned Mouth even outside the capitals.
     if entries.contains(&16421) {
         entries.insert(16995);
@@ -2367,6 +2370,9 @@ pub(crate) mod tests {
             (12818, HashSet::from([12818, 3921, 3922, 3926])),
             (4484, HashSet::from([4484, 3879, 3893, 3898, 3899, 3900])),
             (1449, HashSet::from([1449, 1511, 1514, 1516])),
+            (11583, HashSet::from([11583, 14668])),
+            (12296, HashSet::from([12296, 12297, 12299])),
+            (12298, HashSet::from([12298, 12297, 12299])),
             (2164, HashSet::from([2164, 11836])),
             (4961, HashSet::from([4961, 4969])),
             (15931, HashSet::from([15931, 16363])),
