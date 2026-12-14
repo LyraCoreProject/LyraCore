@@ -588,6 +588,7 @@ pub enum GameObjectCommand {
     Despawn(RelayObjectTimer),
     Load(u64),
     Animate(u32),
+    Respawn(RelayObjectTimer),
 }
 
 impl GameObjectCommand {
@@ -598,6 +599,16 @@ impl GameObjectCommand {
             ["set-go-state", "0"] => Ok(Self::SetState(1)),
             ["set-go-state", "1"] => Ok(Self::SetState(0)),
             ["set-go-state", "2"] => Ok(Self::SetState(2)),
+            ["respawn-gameobject", spawn, seconds] => {
+                let guid = parse_u64(spawn)?;
+                if guid == 0 {
+                    return Err("respawn-gameobject needs a spawn".into());
+                }
+                Ok(Self::Respawn(RelayObjectTimer {
+                    gameobject_guid: guid,
+                    secs: parse_u32(seconds)?.max(5),
+                }))
+            }
             ["despawn-go", spawn, seconds] => Ok(Self::Despawn(RelayObjectTimer {
                 gameobject_guid: parse_u64(spawn)?,
                 secs: parse_u32(seconds)?,
@@ -616,6 +627,7 @@ impl GameObjectCommand {
     fn named_spawn(self) -> Option<u64> {
         match self {
             Self::Load(guid) => Some(guid),
+            Self::Respawn(timer) => Some(timer.gameobject_guid),
             Self::Despawn(timer) if timer.gameobject_guid != 0 => Some(timer.gameobject_guid),
             _ => None,
         }
@@ -642,6 +654,14 @@ impl GameObjectCommand {
             .filter(|go| (go.map_id, go.instance_id) == scope)
             .ok_or("script gameobject is missing on this map")?;
         match self {
+            Self::Respawn(timer) => {
+                return crate::gameobject::summon_from_relay(
+                    ctx,
+                    scope,
+                    timer.gameobject_guid,
+                    timer.secs,
+                )
+            }
             Self::Load(spawn) => crate::gameobject::load_from_script(ctx, spawn, object),
             _ if object.despawned => return Err("script gameobject already despawned".into()),
             Self::Animate(id) => {
@@ -5397,6 +5417,19 @@ mod tests {
         let threat = parse_step("7000,0,2,nearby-creature:16013:30>source,add-threat").unwrap();
         assert_eq!(threat.participants.target, RelaySubject::Source);
         assert_eq!(threat.instruction, RelayInstruction::AddThreat);
+    }
+
+    #[test]
+    fn eventai_respawn_keeps_the_named_object_and_minimum_timer() {
+        let command = EventAiGameObject::parse("source>respawn-gameobject:55:1").unwrap();
+        assert_eq!(
+            command.command,
+            GameObjectCommand::Respawn(RelayObjectTimer {
+                gameobject_guid: 55,
+                secs: 5
+            })
+        );
+        assert!(EventAiGameObject::parse("source>respawn-gameobject:0:60").is_err());
     }
 
     #[test]
