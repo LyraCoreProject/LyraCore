@@ -218,6 +218,7 @@ pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
         return naxxramas::horsemen::combat(ctx, unit, engaged);
     }
     if unit.map_id == zulgurub::MAP && unit.instance_id != 0 {
+        zulgurub::gahzranka_combat(ctx, unit, engaged);
         zulgurub::creatures::combat(ctx, unit, engaged);
     }
     if unit.map_id == ULDAMAN && unit.instance_id != 0 {
@@ -395,6 +396,7 @@ fn death_event(entry: u32, authored: impl FnOnce() -> bool) -> Option<(u32, u32)
         naxxramas::sapphiron::ENTRY => Some((naxxramas::MAP, naxxramas::sapphiron::ID)),
         naxxramas::gothik::ENTRY => Some((naxxramas::MAP, naxxramas::gothik::ID)),
         naxxramas::HEIGAN_ENTRY => Some((naxxramas::MAP, naxxramas::HEIGAN)),
+        15114 => Some((zulgurub::MAP, zulgurub::GAHZRANKA)),
         16062..=16065 => Some((naxxramas::MAP, naxxramas::horsemen::ID)),
         _ => scholomance::encounter(entry)
             .map(|id| (scholomance::MAP, id))
