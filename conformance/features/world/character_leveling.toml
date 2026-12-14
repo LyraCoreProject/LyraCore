@@ -10,6 +10,8 @@ scenarios = ["level_sarkoth"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/xp_cap.rs", function = "play_warnings_change_the_next_xp_award_once_per_boundary", rung = "durable_module" },
+    { path = "module/src/xp.rs", function = "play_limits_reduce_xp_before_personal_rates_and_rest", rung = "unit" },
     { path = "module/tests/xp_cap.rs", function = "trial_xp_stops_at_twenty_until_verification_or_staff_access", rung = "durable_module" },
     { path = "module/src/xp.rs", function = "level_up_refills_energy_and_health_but_preserves_rage_up_to_max", rung = "unit" },
     { path = "module/src/xp.rs", function = "level_up_reports_creation_gains_and_refills_both_cat_form_pools", rung = "unit" },
@@ -26,9 +28,3 @@ symbol = "Player::GiveXP"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Consecutive play time never reduces XP. With play time limits enabled, vmangos halves XP at three hours and stops awarding it at five hours."
-path = "module/src/xp.rs"
-symbol = "grant_xp_with_notice"
-evidence = "vmangos d9173eca src/game/Server/WorldSession.cpp:377-418,516-518 CheckPlayedTimeLimit sets partial and no-play flags at the thresholds in WorldSession.h:139-142. src/game/Objects/Player.cpp:3008 Player::GiveXP applies them before personal rates. grant_xp_with_notice applies the GM rate without a play time check."

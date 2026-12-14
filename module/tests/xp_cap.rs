@@ -104,3 +104,53 @@ fn trial_xp_stops_at_twenty_until_verification_or_staff_access() {
     grant_xp(&shard, 10);
     assert_eq!(xp(), "30");
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn play_warnings_change_the_next_xp_award_once_per_boundary() {
+    let mut shard = Standalone::start("play-time-xp");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", serde_json::json!([42]))
+        .unwrap();
+    wire.call("debug_native_enter_world", serde_json::json!([1]))
+        .unwrap();
+    shard.assert_call("set_limit_play_time", &["true"]);
+    shard.assert_sql("UPDATE game_world_entity SET xp = 0 WHERE guid = 1");
+    let xp =
+        || shard.query_rows("SELECT xp FROM game_world_entity WHERE guid = 1")[0]["xp"].clone();
+    let mut tick = || {
+        shard.assert_call("tick_creatures", &[r#"{"scheduled_id":0,"scheduled_at":{"Interval":{"__time_duration_micros__":100000}},"instance_id":18446744073709551615}"#]);
+        wire.call(
+            "native_world_receive",
+            serde_json::json!([0x1dc, vec![0u8; 8]]),
+        )
+        .unwrap();
+        wire.drain_packets()
+            .into_iter()
+            .filter(|p| p.opcode == Some(757))
+            .map(|p| p.body)
+            .collect::<Vec<_>>()
+    };
+    for (elapsed, kind, remaining, total) in [
+        (9000, 0x1000u32, 1800u32, "11"),
+        (10800, 0x2000, 7200, "16"),
+        (16200, 0x2000, 1800, "21"),
+        (18000, 0x8000_0000, 0, "21"),
+    ] {
+        shard.assert_sql(&format!("UPDATE game_account_play_time SET played_secs = {elapsed}, next_secs = 1800000000 WHERE account_id = 1"));
+        let mut expected = kind.to_le_bytes().to_vec();
+        expected.extend(remaining.to_le_bytes());
+        assert_eq!(tick(), [expected]);
+        assert!(tick().is_empty());
+        grant_xp(&shard, 11);
+        assert_eq!(xp(), total);
+    }
+    shard.assert_call("set_limit_play_time", &["false"]);
+    grant_xp(&shard, 11);
+    assert_eq!(xp(), "32");
+}

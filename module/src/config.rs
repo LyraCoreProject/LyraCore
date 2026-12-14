@@ -62,6 +62,8 @@ pub struct ServerConfig {
     pub skinning_skill_chance_steps: u32,
     #[default(false)]
     pub restrict_unverified_accounts: bool,
+    #[default(false)]
+    pub limit_play_time: bool,
 }
 
 /// The stored row, or the column defaults when the Shard has none yet.
@@ -82,6 +84,7 @@ pub(crate) fn server_config(ctx: &ReducerContext) -> ServerConfig {
         low_level_kill_reputation_rate: 0.2,
         skinning_skill_chance_steps: 75,
         restrict_unverified_accounts: false,
+        limit_play_time: false,
     })
 }
 

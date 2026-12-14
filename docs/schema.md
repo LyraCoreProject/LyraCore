@@ -927,6 +927,11 @@ each World that hosts the Account, including shadow Accounts. Verification does 
 a Character transfer. `set_restrict_unverified_accounts(true)` enables trial limits on that
 Shard for ordinary Accounts without a verification row. It defaults to off.
 
+The Operator can enable consecutive-play limits with `set_limit_play_time(true)`.
+The private `game_account_play_time` table retains an Account’s in-world time on the current
+Shard across breaks shorter than five hours. Disabling limits clears the history and play flags.
+The default is off.
+
 Module tests and the native check still open Account Claims in `game_account_claim`. Operator
 reducers that act for a Character take a `SessionActor`; a null ownership refuses a Character with
 an active Account Claim.

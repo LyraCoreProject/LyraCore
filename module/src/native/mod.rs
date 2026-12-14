@@ -52,6 +52,7 @@ pub(crate) mod party;
 pub(crate) mod peer_call;
 pub(crate) mod pet;
 pub(crate) mod petition;
+pub(crate) mod play_time;
 mod preferences;
 pub(crate) mod progression;
 pub(crate) mod pvp;

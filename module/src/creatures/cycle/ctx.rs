@@ -3175,6 +3175,7 @@ impl CreatureWorld for CtxWorld<'_> {
         self.combat_rows.forget();
         vec![
             ("energy*", crate::combat::regenerate_energy(self.ctx) as u64),
+            ("play_time*", crate::native::play_time::due(self.ctx) as u64),
             (
                 "focus*",
                 crate::creatures::pet_power::regenerate_due(self.ctx) as u64,

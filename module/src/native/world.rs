@@ -367,6 +367,7 @@ pub(super) fn enter_character(
     }
     crate::breath::update_environment(ctx, &live);
     replay_features(ctx, connection.connection_id, account_id, guid, entry)?;
+    super::play_time::enter(ctx, account_id);
     crate::pvp::plaguelands::enter(ctx, &live);
     crate::pvp::silithyst::enter(ctx, &live);
     // vmangos `SendInitialPacketsAfterAddToMap` defaults `login` to true, so the World Port ack
@@ -532,6 +533,7 @@ pub(super) fn detach(ctx: &ReducerContext, player: &NativePlayer, departure: Cha
     super::clear_audience(ctx, connection_id);
     super::member_stats::stop(ctx, connection_id);
     super::mail::close(ctx, connection_id);
+    super::play_time::leave(ctx, player.account_id);
     super::logout::stop(ctx, connection_id);
     super::teleport::restore_origin(ctx, guid, player.teleport_origin);
     ctx.db
