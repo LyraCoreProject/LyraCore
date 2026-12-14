@@ -263,6 +263,25 @@ fn delayed_speech_uses_the_authored_chat_override() {
     .any(|row| row["message"] == "Examining the patient.")));
 }
 
+/// Runs one delayed script step at once with `source` and `selected` as its participants.
+fn script_step(
+    shard: &Standalone,
+    participants: &str,
+    instruction: &str,
+    source: u64,
+    selected: u64,
+) {
+    shard.assert_call(
+        "debug_run_script_step",
+        &[
+            &format!("{participants:?}"),
+            &format!("{instruction:?}"),
+            &source.to_string(),
+            &selected.to_string(),
+        ],
+    );
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn delayed_interrupt_cancels_only_the_spell_still_in_the_generic_slot() {
@@ -291,24 +310,68 @@ fn delayed_interrupt_cancels_only_the_spell_still_in_the_generic_slot() {
         ids.sort_unstable();
         ids
     };
+    let interrupt = |spell: u32, delayed: bool| {
+        let suffix = if delayed { ":delayed" } else { "" };
+        script_step(
+            &shard,
+            "source>source",
+            &format!("interrupt-casts:{spell}{suffix}"),
+            1,
+            0,
+        );
+    };
     shard.assert_call("gw_cast_spell", &[ACTOR, "133", &wolf]);
     shard.assert_call("gw_cast_spell", &[ACTOR, "133", &wolf]);
     let launched = in_flight();
     assert_eq!(launched.len(), 2, "both Fireballs must still be travelling");
 
     // Without withDelayed the travelling spell keeps the generic slot.
-    shard.assert_call("debug_script_interrupt_casts", &["1", "133", "false"]);
+    interrupt(133, false);
     assert_eq!(in_flight(), launched);
     // A filter for another spell leaves it as well.
-    shard.assert_call("debug_script_interrupt_casts", &["1", "2050", "true"]);
+    interrupt(2050, true);
     assert_eq!(in_flight(), launched);
     // withDelayed cancels the newer Fireball only: the older one left the slot when it was replaced.
-    shard.assert_call("debug_script_interrupt_casts", &["1", "133", "true"]);
+    interrupt(133, true);
     assert_eq!(in_flight(), [launched[0]]);
     // The cancelled spell no longer holds the slot, so nothing else is cancelled.
-    shard.assert_call("debug_script_interrupt_casts", &["1", "0", "true"]);
+    interrupt(0, true);
     assert_eq!(in_flight(), [launched[0]]);
     assert!(shard
         .query_rows("SELECT caster_guid FROM game_generic_launch WHERE caster_guid = 1")
         .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_scripted_follow_holds_its_target_until_another_motion_replaces_it() {
+    let wolf = guid::creature(TEST_WOLF_ENTRY, 1);
+    let shard = {
+        let mut shard = Standalone::start("script-follow");
+        shard.publish_module();
+        shard
+    };
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    let follow = || {
+        shard.query_rows(&format!(
+            "SELECT target_guid, offset_yd, angle FROM game_creature_script_follow \
+             WHERE creature_guid = {wolf}"
+        ))
+    };
+    script_step(&shard, "source>optional-selected", "follow:3:1.5", wolf, 1);
+    let rows = follow();
+    assert_eq!(rows.len(), 1, "the wolf did not start to follow");
+    assert_eq!(rows[0]["target_guid"], "1");
+    assert_eq!(rows[0]["offset_yd"].parse::<f32>().unwrap(), 3.0);
+    assert_eq!(rows[0]["angle"].parse::<f32>().unwrap(), 1.5);
+    // MoveIdle replaces the follow.
+    script_step(
+        &shard,
+        "source>optional-selected",
+        "set-movement:stationary:inherit",
+        wolf,
+        1,
+    );
+    assert!(follow().is_empty(), "idle motion left the follow in place");
 }

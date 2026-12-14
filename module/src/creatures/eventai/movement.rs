@@ -64,6 +64,22 @@ pub struct CreatureAiMovementIntent {
     pub default_wander_yd: Option<u32>,
 }
 
+/// vmangos `MotionMaster::MoveFollow` from script command 20 motion type 15. The follow sits
+/// above the creature's own movement until another motion replaces it, combat ends, the creature
+/// returns home or the target leaves its map.
+#[table(accessor = game_creature_script_follow)]
+pub struct CreatureScriptFollow {
+    #[primary_key]
+    pub creature_guid: u64,
+    pub target_guid: u64,
+    /// The gap between both model edges.
+    pub offset_yd: f32,
+    /// Radians from the target's facing.
+    pub angle: f32,
+}
+
+crate::outside_table_catalog!(game_creature_script_follow);
+
 #[table(
     accessor = game_creature_ai_movement_path_waypoint,
     index(accessor = by_subject, btree(columns = [creature_entry, map_id, path_id]))
@@ -201,6 +217,8 @@ pub(crate) fn apply(
                 }
                 crate::creatures::patrol::forget(ctx, creature_guid);
             } else {
+                // MoveIdle, MoveRandom and MoveWaypoint replace a scripted follow.
+                stop_follow(ctx, creature_guid);
                 // A waypoint script can run after the patrol launched its next leg.
                 if !matches!(idle, IdleMovementIntent::Patrol(_)) {
                     crate::creatures::patrol::resume(ctx, creature_guid);
@@ -267,6 +285,7 @@ pub(crate) fn apply(
             }
             crate::creatures::patrol::forget(ctx, creature_guid);
             end_return(ctx, creature_guid);
+            stop_follow(ctx, creature_guid);
             creature.wp_target = cursor;
             creature.leg_ends_ms = crate::time::now_ms_u32(ctx).wrapping_add(start.delay_ms);
             creature.update(ctx);
@@ -742,6 +761,99 @@ pub(crate) fn reset_revision(ctx: &ReducerContext, creature_guid: u64) {
 
 pub(crate) fn drop_lifecycle(ctx: &ReducerContext, creature_guid: u64) {
     reset_revision(ctx, creature_guid);
+    stop_follow(ctx, creature_guid);
+}
+
+/// Starts a scripted follow. vmangos `ScriptCommand_SetMovementType` needs a living creature;
+/// `MoveFollow` ignores a missing target and draws a random angle for a negative one.
+pub(crate) fn follow(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    target: &crate::WorldEntity,
+    follow: super::FollowInstruction,
+) -> bool {
+    use spacetimedb::rand::Rng;
+
+    let Some(creature) = ctx.db.game_world_entity().guid().find(creature_guid) else {
+        return false;
+    };
+    if creature.dead
+        || creature.is_player()
+        || target.guid == creature_guid
+        || !crate::helpers::in_same_partition(target, creature.map_id, creature.instance_id)
+    {
+        return false;
+    }
+    let angle = if follow.random_angle {
+        ctx.rng().gen_range(0.0..std::f32::consts::TAU)
+    } else {
+        f32::from_bits(follow.angle_bits)
+    };
+    // MotionMaster::Clear drops a return home without its reached-home event.
+    end_return(ctx, creature_guid);
+    let follows = ctx.db.game_creature_script_follow();
+    follows.creature_guid().delete(creature_guid);
+    follows.insert(CreatureScriptFollow {
+        creature_guid,
+        target_guid: target.guid,
+        offset_yd: f32::from_bits(follow.offset_bits),
+        angle,
+    });
+    true
+}
+
+pub(crate) fn stop_follow(ctx: &ReducerContext, creature_guid: u64) {
+    ctx.db
+        .game_creature_script_follow()
+        .creature_guid()
+        .delete(creature_guid);
+}
+
+/// The unit a creature follows by script with the offset and angle, while it shares the map.
+/// A target that left ends the follow, as `FollowMovementGenerator::Update` does.
+pub(crate) fn script_follow(
+    ctx: &ReducerContext,
+    creature: &crate::WorldEntity,
+) -> Option<(crate::WorldEntity, f32, f32)> {
+    let follow = ctx
+        .db
+        .game_creature_script_follow()
+        .creature_guid()
+        .find(creature.guid)?;
+    let target = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(follow.target_guid)
+        .filter(|target| {
+            crate::helpers::in_same_partition(target, creature.map_id, creature.instance_id)
+        });
+    if target.is_none() {
+        stop_follow(ctx, creature.guid);
+    }
+    Some((target?, follow.offset_yd, follow.angle))
+}
+
+/// `FollowMovementGenerator::_setTargetLocation`: the point `offset` beyond both model edges at
+/// `angle` from the target's facing. A stationary target within 1.4 offsets plus both radii
+/// keeps the follower in place.
+pub(crate) fn follow_point(
+    from: crate::creatures::cycle::Point,
+    at: crate::creatures::cycle::Point,
+    orientation: f32,
+    combined_radii: f32,
+    moving: bool,
+    offset: f32,
+    angle: f32,
+) -> Option<(f32, f32)> {
+    let hold = 1.4 * offset + combined_radii;
+    let (dx, dy) = (at.x - from.x, at.y - from.y);
+    if !moving && dx * dx + dy * dy < hold * hold {
+        return None;
+    }
+    let distance = offset + combined_radii;
+    let (sin, cos) = (orientation + angle).sin_cos();
+    Some((at.x + distance * cos, at.y + distance * sin))
 }
 
 /// Ends a return home without its reached-home event, as a new vmangos movement generator does.
@@ -758,4 +870,42 @@ pub(crate) fn returning_home(ctx: &ReducerContext, creature_guid: u64) -> bool {
         .creature_guid()
         .find(creature_guid)
         .is_some()
+}
+
+#[cfg(test)]
+mod follow_tests {
+    use super::follow_point;
+    use crate::creatures::cycle::Point;
+
+    fn p(x: f32, y: f32) -> Point {
+        Point { x, y, z: 0.0 }
+    }
+
+    #[test]
+    fn the_follow_point_sits_beyond_both_models_at_the_angle_from_the_target_facing() {
+        // Niby keeps three yards plus both radii straight ahead of Impsy's facing.
+        let (x, y) = follow_point(p(20.0, 0.0), p(0.0, 0.0), 0.0, 1.0, false, 3.0, 0.0).unwrap();
+        assert!((x - 4.0).abs() < 1e-5 && y.abs() < 1e-5);
+        // A quarter turn to the left of a target facing +X matches PET_FOLLOW_ANGLE.
+        let (x, y) = follow_point(
+            p(20.0, 0.0),
+            p(0.0, 0.0),
+            0.0,
+            1.0,
+            false,
+            2.0,
+            std::f32::consts::FRAC_PI_2,
+        )
+        .unwrap();
+        assert!(x.abs() < 1e-5 && (y - 3.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_follower_within_one_and_four_tenths_offsets_waits_for_a_stationary_target() {
+        // IsFarEnoughToMoveStationaryFollower: 1.4 * 3 + 1 = 5.2 yards.
+        assert!(follow_point(p(5.1, 0.0), p(0.0, 0.0), 0.0, 1.0, false, 3.0, 0.0).is_none());
+        assert!(follow_point(p(5.3, 0.0), p(0.0, 0.0), 0.0, 1.0, false, 3.0, 0.0).is_some());
+        // A moving target always draws its follower along.
+        assert!(follow_point(p(1.0, 0.0), p(0.0, 0.0), 0.0, 1.0, true, 3.0, 0.0).is_some());
+    }
 }

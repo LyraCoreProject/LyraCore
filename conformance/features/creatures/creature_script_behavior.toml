@@ -436,6 +436,12 @@ tests = [
     { path = "module/tests/conditions.rs", function = "cupids_dart_checks_the_targets_mini_pet_and_leaves_guardians_alone", rung = "durable_module" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "a_delayed_interruption_keeps_the_later_quest_end_dialogue", rung = "unit" },
     { path = "module/tests/eventai_runtime_boundaries.rs", function = "delayed_interrupt_cancels_only_the_spell_still_in_the_generic_slot", rung = "durable_module" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_follow_the_target_at_the_authored_offset_and_angle", rung = "unit" },
+    { path = "module/src/creatures/eventai/movement.rs", function = "the_follow_point_sits_beyond_both_models_at_the_angle_from_the_target_facing", rung = "unit" },
+    { path = "module/src/creatures/eventai/movement.rs", function = "a_follower_within_one_and_four_tenths_offsets_waits_for_a_stationary_target", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "a_follow_command_follows_the_provided_target", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "a_delayed_interruption_still_ends_the_channel_and_continues", rung = "unit" },
+    { path = "module/tests/eventai_runtime_boundaries.rs", function = "a_scripted_follow_holds_its_target_until_another_motion_replaces_it", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -585,7 +591,7 @@ symbol = "apply_equipment"
 evidence = "World Source 46417908, patch 10. Of 55 rows, 12 reset to template equipment, 9 keep at least one slot and 34 replace or clear all three slots. All 26 positive item IDs exist. Other commands, selectors or conditions may still block the enclosing script. vmangos d9173eca Map::ScriptCommand_SetEquipment, Creature::SetVirtualItem and ScriptMgr.cpp."
 
 [[known_gaps]]
-description = "Both compilers translate command 20 (SCRIPT_COMMAND_MOVEMENT) for idle and random movement with a whole-yard or default radius. EventAI also supports distancing against the supplied target. Both compilers start waypoint paths. Delayed scripts also support targeted home motion. Delayed distancing, chase and follow motions remain unsupported. The Module keeps one idle motion, so it cannot restore a previous motion from the Reference Server’s stack when clear is unset."
+description = "Both compilers translate command 20 (SCRIPT_COMMAND_MOVEMENT) for idle and random movement with a whole-yard or default radius, waypoint paths and following the target at its offset and angle. EventAI also supports distancing against the supplied target. Delayed scripts also support targeted home motion. Delayed distancing and chase motions remain unsupported. The Module keeps one idle motion, so it cannot restore a previous motion from the Reference Server’s stack when clear is unset or when a later motion ends above a follow."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "World Source 46417908, patch 10. Of 218 rows in the eleven tables in conformance/script_breadth.py, 73 request idle, 48 random with an explicit radius, 2 random with the default radius, 36 waypoint, 2 chase, 7 home, 10 follow and 40 distancing. Targets, conditions and other commands can still block a script. vmangos d9173eca Map::ScriptCommand_SetMovementType, RandomMovementGenerator.h, Creature::GetRespawnCoord and WorldObject::GetRandomPoint. Quest end scripts 857 and 4505 use spawn distances 0 and 12. Spell 9079 starts event 1653, whose 23 summons each start generic script 6550 with condition 117 and radius 8. See importer/src/eventai_vmangos.rs idle_movement."

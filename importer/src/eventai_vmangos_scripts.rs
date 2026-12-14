@@ -851,6 +851,10 @@ impl Compiling<'_> {
             18 if b == 0 && no_extra => Ok(format!("despawn-source:{a}")),
             19 => source.equipment(c),
             20 if a == 2 => Ok(c.movement_waypoints()),
+            20 if a == 15 => {
+                self.unit_target()?;
+                c.follow()
+            }
             // ScriptCommand_Movement requests targeted home motion without evading.
             20 if c.longs == [7, 0, 0, 0] => Ok("move-home".into()),
             20 => Ok(format!("set-movement:{}:inherit", c.idle_movement()?)),
@@ -2680,6 +2684,41 @@ mod tests {
         distancing.position[0] = 15.0;
         assert_eq!(compile(&distancing).unwrap(), "distance-from-target:15:20");
         assert!(compiled(&source, &[distancing]).is_err());
+    }
+
+    /// Niby follows Impsy three yards behind its facing (generic script 14469 at 26 seconds); the
+    /// Deeprun Rat's negative angle (creature_ai_scripts 1301601) picks one at random.
+    #[test]
+    fn both_compilers_follow_the_target_at_the_authored_offset_and_angle() {
+        let source = source();
+        let compile = |c: &Command| {
+            source.compile_command(c, &mut super::super::Compiled::default(), &HashSet::new())
+        };
+        for (offset, angle, motion) in [
+            (3.0, 0.0, "follow:3:0"),
+            (2.0, 1.57, "follow:2:1.57"),
+            (5.0, -1.0, "follow:5:random"),
+        ] {
+            let mut command = step(20, [15, 0, 0, 0]);
+            command.position[0] = offset;
+            command.position[3] = angle;
+            assert_eq!(compile(&command).unwrap(), motion);
+            assert_eq!(
+                compiled(&source, &[command]).unwrap(),
+                [format!("source>optional-selected,{motion}")]
+            );
+        }
+        for (offset, angle) in [(-1.0, 0.0), (f32::NAN, 0.0), (3.0, f32::INFINITY)] {
+            let mut command = step(20, [15, 0, 0, 0]);
+            command.position[0] = offset;
+            command.position[3] = angle;
+            assert!(compile(&command).is_err());
+            assert!(compiled(&source, &[command]).is_err());
+        }
+        // The follower must be a creature.
+        let mut swapped = step(20, [15, 0, 0, 0]);
+        swapped.flags = SWAP_FINAL;
+        assert!(compiled(&source, &[swapped]).is_err());
     }
 
     #[test]
