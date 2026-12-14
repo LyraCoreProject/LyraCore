@@ -48,6 +48,10 @@ pub struct ServerConfig {
     // docs/operations/vmap-rollout.md#movement-height-checks: on only after a live measurement.
     #[default(false)]
     pub movement_height_checks_enabled: bool,
+    #[default(0.2f32)]
+    pub low_level_kill_reputation_rate: f32,
+    #[default(75u32)]
+    pub skinning_skill_chance_steps: u32,
 }
 
 /// The stored row, or the column defaults when the Shard has none yet.
@@ -61,6 +65,8 @@ pub(crate) fn server_config(ctx: &ReducerContext) -> ServerConfig {
         vmap_enabled: false,
         nav_coverage_enabled: false,
         movement_height_checks_enabled: false,
+        low_level_kill_reputation_rate: 0.2,
+        skinning_skill_chance_steps: 75,
     })
 }
 

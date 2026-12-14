@@ -769,6 +769,27 @@ pub(crate) fn gain_lock_skill(ctx: &ReducerContext, guid: u64, line: u32, requir
     });
 }
 
+pub(crate) fn gain_skinning_skill(ctx: &ReducerContext, guid: u64, level: u32, elite: bool) {
+    let steps = crate::config::server_config(ctx).skinning_skill_chance_steps;
+    roll_skill_point(ctx, guid, skill_line::SKINNING, |current| {
+        skinning_chance_bp(current, level, elite, steps)
+    });
+}
+
+fn skinning_chance_bp(current: u32, level: u32, elite: bool, steps: u32) -> u32 {
+    let required = if level < 20 {
+        level.saturating_sub(10) * 10
+    } else {
+        level.saturating_mul(5)
+    };
+    // UpdateGatherSkill shifts the per-mille chance before UpdateSkillPro rolls.
+    let chance = gathering_chance_bp(current, required) / 10 * if elite { 2 } else { 1 };
+    chance
+        .checked_shr(current.checked_div(steps).unwrap_or(0))
+        .unwrap_or(0)
+        * 10
+}
+
 // vmangos SkillGainChance with its default orange, yellow, green and grey rates.
 fn gathering_chance_bp(current: u32, required: u32) -> u32 {
     match current.saturating_sub(required) {
@@ -1449,6 +1470,16 @@ mod tests {
             "profession cap 75 must exceed the level-1 combat cap (5)"
         );
         assert_eq!(next_skill(5, cap), Some(6));
+    }
+
+    #[test]
+    fn skinning_scales_with_level_elite_rank_and_skill_steps() {
+        assert_eq!(skinning_chance_bp(75, 15, false, 75), 3_750);
+        assert_eq!(skinning_chance_bp(75, 15, true, 75), 7_500);
+        assert_eq!(skinning_chance_bp(150, 20, false, 75), 620);
+        assert_eq!(skinning_chance_bp(150, 20, false, 0), 2_500);
+        assert_eq!(skinning_chance_bp(200, 20, true, 0), 0);
+        assert_eq!(skinning_chance_bp(24, 9, false, 0), 10_000);
     }
 
     #[test]
