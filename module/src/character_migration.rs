@@ -883,6 +883,8 @@ fn insert_character(
         respec_count: 0,
         last_respec_secs: 0,
         rename_required: false,
+        home_area: 0,
+        rested_fraction: 0.0,
         death_expire_micros: 0,
         pending_instance_id: 0,
         gm_level: 0,

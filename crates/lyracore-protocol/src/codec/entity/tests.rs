@@ -216,6 +216,16 @@ fn character_create_reports_the_free_primary_profession_slots() {
 }
 
 #[test]
+fn rested_balance_is_private_on_create() {
+    let entity = EntityView {
+        rested_xp: 17,
+        ..warrior_entity()
+    };
+    assert_eq!(value(&self_sent(&entity, &[], &[]), 1175), 17);
+    assert_eq!(peer_sent(&entity, &[]).field(1175), None);
+}
+
+#[test]
 fn character_create_restores_the_private_watched_faction() {
     for index in [-1, 0, 19, 63] {
         let entity = EntityView {
