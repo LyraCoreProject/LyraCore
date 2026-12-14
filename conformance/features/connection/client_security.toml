@@ -1,7 +1,7 @@
 schema_version = 1
 id = "client_security"
 system = "connection"
-scope = "The client and Realm exchange the 1.12.1 Warden data required for normal sessions."
+scope = "The Realm ignores CMSG_WARDEN_DATA as vmangos does with its default Warden.WinEnabled = 0 and Warden.OSXEnabled = 0 (mangosd.conf.dist.in). An enabled Warden service is a non-default setting and outside the parity target."
 requests = ["0x02E7"]
 replies = []
 dependencies = []
@@ -22,14 +22,3 @@ symbol = "WorldSession::HandleWardenDataOpcode"
 [real_client]
 status = "unverified"
 
-[[known_gaps]]
-description = "Authenticated CMSG_WARDEN_DATA is ignored as on a Realm with Warden disabled. An enabled Warden service and its SMSG_WARDEN_DATA exchange are still absent."
-path = "module/src/native/mod.rs"
-symbol = "receive"
-evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:1177 HandleWardenDataOpcode (Opcodes.cpp:842)"
-
-[[known_gaps]]
-description = "No scenario: the Reference Server runs with Warden off (Warden.WinEnabled=0, so HandleWardenDataOpcode returns at once), and a recording needs a client that can run a real Warden module exchange."
-path = "module/src/native/mod.rs"
-symbol = "receive"
-evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:1177 HandleWardenDataOpcode"
