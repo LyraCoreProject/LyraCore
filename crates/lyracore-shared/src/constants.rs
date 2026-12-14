@@ -154,6 +154,9 @@ pub mod creature_traits {
     pub const ALWAYS_RUN: u32 = 1 << 17;
     /// vmangos `CREATURE_FLAG_EXTRA_INVISIBLE`: no Character ever sees it, as a trigger.
     pub const INVISIBLE: u32 = 1 << 18;
+    /// vmangos `Creature::InitializeReactState`: NO_TARGET, static IGNORE_COMBAT or INVISIBLE
+    /// starts each life REACT_PASSIVE, so it neither pulls nor fights back until a script says so.
+    pub const PASSIVE: u32 = 1 << 19;
     /// CREATURE_FLAG_EXTRA_GUARD also controls the death alert independently of AI selection.
     pub const GUARD: u32 = 1 << 24;
     pub const GUARD_AI: u32 = 1 << 25;
@@ -178,7 +181,8 @@ pub mod creature_traits {
         | WIELDS_LOOT
         | NO_LEASH_EVADE
         | ALWAYS_RUN
-        | INVISIBLE;
+        | INVISIBLE
+        | PASSIVE;
 }
 
 /// The vmangos `CreatureImmunityFlags` bits the Module reads from a template's `immunity_flags`.

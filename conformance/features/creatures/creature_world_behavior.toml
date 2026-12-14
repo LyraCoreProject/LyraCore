@@ -1336,11 +1336,15 @@ path = "module/src/aoi.rs"
 function = "an_invisible_trigger_creature_is_concealed_like_a_stealthed_unit"
 rung = "unit"
 
-[[known_gaps]]
-description = "A template the Reference Server makes passive, by extra flag NO_TARGET (19) or static flag IGNORE_COMBAT (16), 35 in all, attacks nothing that comes near but still fights back when something attacks it. The Reference Server's passive creature does neither."
-path = "module/src/creatures/spawn.rs"
-symbol = "attacks_on_sight"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::InitializeReactState sets REACT_PASSIVE for a creature that cannot have a target or has CREATURE_STATIC_FLAG_IGNORE_COMBAT and REACT_DEFENSIVE for CREATURE_FLAG_EXTRA_NO_AGGRO; module/src/creatures/eventai/mobility.rs react_state reads a creature's react state from its EventAI state row alone, and the cycle's sensor reads attacks_on_sight; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 counted by query."
+[[tests]]
+path = "module/src/creatures/eventai/mobility.rs"
+function = "a_passive_template_starts_each_life_passive_and_others_aggressive"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "a_template_carries_its_rest_and_behaviour_columns"
+rung = "unit"
 
 [[known_gaps]]
 description = "creatures.addon-display full-world 32, creatures.addon-equipment full-world 41: a spawn's own display and its own equipment are absent, so the creature shows its template's model and weapons. Its stand state, sheath state, emote state, mount and Auras are carried."

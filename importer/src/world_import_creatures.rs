@@ -336,7 +336,7 @@ fn level_stats(
 }
 
 /// vmangos `CreatureStaticFlags` bits and the `constants::creature_traits` bit each imports as.
-const STATIC_FLAGS_1_TRAITS: [(u32, u32); 8] = [
+const STATIC_FLAGS_1_TRAITS: [(u32, u32); 9] = [
     (0x0000_0002, creature_traits::NO_KILL_XP),
     (STATIC_FLAG_UNKILLABLE, creature_traits::UNKILLABLE),
     (0x0000_0080, creature_traits::WIELDS_LOOT),
@@ -348,6 +348,7 @@ const STATIC_FLAGS_1_TRAITS: [(u32, u32); 8] = [
     (0x0000_0800, creature_traits::DESPAWNS_INSTANTLY),
     (0x0010_0000, creature_traits::NO_MELEE),
     (STATIC_FLAG_IGNORE_COMBAT, creature_traits::IGNORES_SIGHT),
+    (STATIC_FLAG_IGNORE_COMBAT, creature_traits::PASSIVE),
 ];
 const STATIC_FLAGS_2_TRAITS: [(u32, u32); 3] = [
     (0x0000_0004, creature_traits::LOCKS_RAID),
@@ -355,11 +356,12 @@ const STATIC_FLAGS_2_TRAITS: [(u32, u32); 3] = [
     (0x0000_0040, creature_traits::NO_WOUNDED_SLOWDOWN),
 ];
 /// vmangos `CreatureFlagsExtra` bits and their imported traits.
-const EXTRA_FLAGS_TRAITS: [(u32, u32); 12] = [
+const EXTRA_FLAGS_TRAITS: [(u32, u32); 14] = [
     (0x0000_0001, creature_traits::NO_LEASH_EVADE),
     (0x0000_0002, creature_traits::NO_PROXIMITY),
     (0x0000_0040, creature_traits::ALWAYS_RUN),
     (0x0000_0080, creature_traits::INVISIBLE),
+    (0x0000_0080, creature_traits::PASSIVE),
     (0x0000_0400, creature_traits::GUARD),
     (0x0000_0800, creature_traits::NO_THREAT_LIST),
     (0x0000_1000, creature_traits::KEEPS_POSITIVE_AURAS),
@@ -368,6 +370,7 @@ const EXTRA_FLAGS_TRAITS: [(u32, u32); 12] = [
     (0x0000_8000, creature_traits::NO_BACKING),
     (0x0001_0000, creature_traits::NO_ASSIST),
     (0x0002_0000, creature_traits::IGNORES_SIGHT),
+    (0x0002_0000, creature_traits::PASSIVE),
 ];
 const STATIC_FLAG_UNKILLABLE: u32 = 0x0000_0008;
 const STATIC_FLAG_NO_AUTOMATIC_REGEN: u32 = 0x0000_0400;
@@ -2694,6 +2697,7 @@ pub(crate) mod tests {
         assert_eq!(named("run_speed_rate"), Value::Float(f64::from(1.14286f32)));
         let traits = creature_traits::NO_KILL_XP
             | creature_traits::IGNORES_SIGHT
+            | creature_traits::PASSIVE
             | creature_traits::NO_PROXIMITY
             | creature_traits::KEEPS_POSITIVE_AURAS
             | creature_traits::ALWAYS_CRUSH
@@ -3047,7 +3051,8 @@ pub(crate) mod tests {
         .unwrap();
         let traits = creature_traits::NO_LEASH_EVADE
             | creature_traits::ALWAYS_RUN
-            | creature_traits::INVISIBLE;
+            | creature_traits::INVISIBLE
+            | creature_traits::PASSIVE;
         assert_eq!(
             template_value(&loads, "traits"),
             Value::Int(i128::from(traits))
