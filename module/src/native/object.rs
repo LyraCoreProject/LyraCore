@@ -3,7 +3,8 @@ use lyracore_protocol::{
     messages::{
         vanilla::{
             opcodes::ServerOpcodeMessage, SMSG_GAMEOBJECT_CUSTOM_ANIM,
-            SMSG_GAMEOBJECT_DESPAWN_ANIM, SMSG_GAMEOBJECT_PAGETEXT, SMSG_PLAY_MUSIC,
+            SMSG_GAMEOBJECT_DESPAWN_ANIM, SMSG_GAMEOBJECT_PAGETEXT, SMSG_GAMEOBJECT_RESET_STATE,
+            SMSG_PLAY_MUSIC,
         },
         Guid,
     },
@@ -233,6 +234,17 @@ pub(crate) fn custom_anim(ctx: &ReducerContext, guid: u64, animation_id: u32) {
             guid: Guid::new(guid),
             animation_id,
         })),
+    );
+}
+
+/// vmangos `GameObject::SendGameObjectReset`, for a PvP banner that returns after its slow open.
+pub(crate) fn reset_state(ctx: &ReducerContext, guid: u64) {
+    broadcast_message(
+        ctx,
+        guid,
+        ServerOpcodeMessage::SMSG_GAMEOBJECT_RESET_STATE(SMSG_GAMEOBJECT_RESET_STATE {
+            guid: Guid::new(guid),
+        }),
     );
 }
 
