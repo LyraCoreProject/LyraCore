@@ -74,6 +74,7 @@ pub(crate) struct LegacyPet {
     pub(crate) xp: u32,
     pub(crate) loyalty: u8,
     pub(crate) loyalty_points: u32,
+    pub(crate) training_points: i32,
     pub(crate) happiness: u32,
     /// Each `spell | active << 24`, as `pet_spell` holds them.
     pub(crate) spells: Vec<u32>,
@@ -322,6 +323,7 @@ pub(crate) struct Dialect {
     pet_type: &'static str,
     pet_xp: &'static str,
     pet_loyalty_points: &'static str,
+    pet_training_points: &'static str,
     pet_happiness: &'static str,
     pet_action_bar: &'static str,
     pet_react: &'static str,
@@ -382,6 +384,7 @@ const VMANGOS: Dialect = Dialect {
     pet_type: "pet_type",
     pet_xp: "xp",
     pet_loyalty_points: "loyalty_points",
+    pet_training_points: "training_points",
     pet_happiness: "current_happiness",
     pet_action_bar: "action_bar_data",
     pet_react: "react_state",
@@ -448,6 +451,7 @@ const CMANGOS: Dialect = Dialect {
     pet_type: "PetType",
     pet_xp: "exp",
     pet_loyalty_points: "loyaltypoints",
+    pet_training_points: "trainpoint",
     pet_happiness: "curhappiness",
     pet_action_bar: "abdata",
     pet_react: "Reactstate",
@@ -799,6 +803,7 @@ impl Dialect {
             ("level", Integer),
             (self.pet_xp, Integer),
             (self.pet_loyalty_points, Integer),
+            (self.pet_training_points, Integer),
             ("loyalty", Integer),
             ("name", Text),
             ("renamed", Integer),
@@ -1262,6 +1267,7 @@ fn read_pets(
             xp: row.number(dialect.pet_xp)?,
             loyalty: row.number("loyalty")?,
             loyalty_points: row.number(dialect.pet_loyalty_points)?,
+            training_points: row.number(dialect.pet_training_points)?,
             happiness: row.number(dialect.pet_happiness)?,
             spells: database
                 .select(

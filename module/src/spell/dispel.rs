@@ -266,8 +266,12 @@ fn remove_stacks(
                 depleted.push(row);
             } else {
                 row.stacks -= count;
-                projections =
-                    projections.union(AuraProjections::of(row.spell_id, row.eff_kind, row.eff_p0));
+                projections = projections.union(AuraProjections::for_effect(
+                    row.spell_id,
+                    row.eff_kind,
+                    row.eff_p0,
+                    row.eff_p1,
+                ));
                 row.update(ctx);
             }
         }

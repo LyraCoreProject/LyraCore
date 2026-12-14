@@ -22,7 +22,7 @@ fn section<'a>(data: &mut &'a [u8], count: u32, stride: usize) -> Result<&'a [u8
     Ok(part)
 }
 
-fn polygons(bytes: &[u8], tile: u32) -> Result<Vec<Polygon>> {
+fn polygons(bytes: &[u8], tile: u32, deck: bool) -> Result<Vec<Polygon>> {
     anyhow::ensure!(
         bytes.len() >= 120
             && word(bytes, 0) == 0x4d4d4150
@@ -47,8 +47,15 @@ fn polygons(bytes: &[u8], tile: u32) -> Result<Vec<Polygon>> {
     let mut out = Vec::new();
     for (i, p) in polys.chunks_exact(32).enumerate() {
         let short = |offset: usize| u16::from_le_bytes([p[offset], p[offset + 1]]);
-        // GetRandomPoint allows ground, magma, slime and water, excluding steep slopes.
-        if p[31] >> 6 != 0 || short(28) & 15 == 0 || short(28) & 16 != 0 {
+        // GetRandomPoint excludes steep ground. Model tiles instead store
+        // Recast's RC_WALKABLE_AREA (63) directly as the polygon flags.
+        let flags = short(28);
+        let walkable = if deck {
+            flags != 0
+        } else {
+            flags & 15 != 0 && flags & 16 == 0
+        };
+        if p[31] >> 6 != 0 || !walkable {
             continue;
         }
         let n = usize::from(p[30]);
@@ -90,6 +97,24 @@ fn polygons(bytes: &[u8], tile: u32) -> Result<Vec<Polygon>> {
     Ok(out)
 }
 
+/// MapBuilder writes a single Detour tile per transport display in deck coordinates.
+pub(crate) fn deck(data_dir: &Path, display: u32) -> Result<Option<Vec<u8>>> {
+    let dir = std::env::var_os("VMANGOS_MMAPS")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| data_dir.join("mmaps"));
+    let file = dir.join(format!("go{display:04}.mmtile"));
+    if !file.try_exists()? {
+        return Ok(None);
+    }
+    let mut bytes = vec![1];
+    for polygon in
+        polygons(&std::fs::read(&file)?, 0, true).with_context(|| file.display().to_string())?
+    {
+        polygon.append(&mut bytes);
+    }
+    Ok(Some(bytes))
+}
+
 // Retain whole polygons in each intersected cell, including otherwise all-clear
 // cells. Clipping polygons at cell boundaries would change the sampling weights.
 pub(super) fn attach(
@@ -112,7 +137,7 @@ pub(super) fn attach(
             // tile and a map with no Detour query.
             let key = (x0.max(tx * 16) as u16, y0.max(ty * 16) as u16);
             cells.entry(key).or_insert_with(|| vec![1]);
-            for poly in polygons(&bytes, tile).with_context(|| file.display().to_string())? {
+            for poly in polygons(&bytes, tile, false).with_context(|| file.display().to_string())? {
                 let range = |axis: usize, lo: i32, hi: i32| {
                     let indices = poly
                         .vertices
@@ -187,7 +212,7 @@ mod tests {
         }
         tile[245] = 1;
         tile[260..].copy_from_slice(&[0, 1, 2, 21]);
-        let parsed = polygons(&tile, 3).unwrap();
+        let parsed = polygons(&tile, 3, false).unwrap();
         assert_eq!(parsed.len(), 1);
         let mut encoded = Vec::new();
         parsed[0].append(&mut encoded);
@@ -199,6 +224,9 @@ mod tests {
         assert_eq!(p.vertices[0], [3., 1., 2.]);
         assert_eq!(p.neighbours, [2, 0, 0]);
         assert_eq!(p.triangles, [[0, 1, 2, 21]]);
-        assert!(polygons(&tile[..259], 3).is_err());
+        assert!(polygons(&tile[..259], 3, false).is_err());
+        tile[156 + 28] = 63;
+        tile[188 + 28] = 0;
+        assert_eq!(polygons(&tile, 0, true).unwrap()[0].id, 1);
     }
 }

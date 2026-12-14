@@ -141,7 +141,10 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
         | ModRangedDamageTaken
         | ModRangedDamageTakenPct => A_MOD_ATTACK_DAMAGE_TAKEN,
 
-        ModIncreaseHealth | ModIncreaseEnergy => A_MOD_HEALTH_POWER,
+        ModIncreaseHealth
+        | ModIncreaseEnergy
+        | ModIncreaseHealthPercent
+        | ModIncreaseEnergyPercent => A_MOD_HEALTH_POWER,
 
         ModStun => A_CONTROL,
         ModRoot => A_CONTROL,

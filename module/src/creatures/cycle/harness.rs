@@ -8985,7 +8985,7 @@ fn pet_follow_leads_straight_movement_but_never_projects_a_deck_position() {
     use lyracore_shared::movement_flags as mv;
 
     let at = p(1.0, 2.0, 3.0);
-    let project = |flags| follow_projection(at, 0.0, flags, 7.0);
+    let project = |flags| follow_projection(at, 0.0, flags, 7.0, 0.0, None).0;
     assert_eq!(project(mv::FORWARD), p(4.5, 2.0, 3.0));
     assert!(dist_sq(project(mv::STRAFE_RIGHT), p(1.0, -1.5, 3.0)) < 0.0001);
     let diagonal = project(mv::FORWARD | mv::STRAFE_LEFT);
@@ -8994,6 +8994,21 @@ fn pet_follow_leads_straight_movement_but_never_projects_a_deck_position() {
     assert_eq!(project(mv::ON_TRANSPORT | mv::FORWARD), at);
     assert_eq!(project(mv::FALLING_FAR | mv::FORWARD), at);
     assert_eq!(project(0), at);
+}
+
+#[test]
+fn pet_follow_turns_the_offset_and_leads_a_jump_from_its_velocity() {
+    use lyracore_shared::movement_flags as mv;
+    let at = p(1.0, 2.0, 3.0);
+    let turn = |flag| follow_projection(at, 0.0, mv::FORWARD | flag, 7.0, 0.0, None);
+    let (left, a) = turn(mv::TURN_LEFT);
+    let (right, b) = turn(mv::TURN_RIGHT);
+    assert!(left.x > at.x && left.y > at.y && right.y < at.y);
+    assert_eq!(left.x, right.x);
+    assert!(a > 0.0 && a == -b);
+    let (jump, _) = follow_projection(at, 0.0, mv::JUMPING, 0.0, 0.0, Some([0.0, 1.0, 6.0, 8.0]));
+    assert_eq!((jump.x, jump.y), (1.0, 5.0));
+    assert!((jump.z - 4.5886).abs() < 0.001);
 }
 
 #[test]
@@ -9401,9 +9416,14 @@ fn a_dead_pet_a_helpless_pet_and_a_pet_whose_owner_is_between_maps_cast_nothing(
     let with_owner = |w: Scenario| w.player(HUNTER, p(0.0, 0.0, 10.0));
     let cases: [(&str, Twist, bool, u64); 5] = [
         ("free", |w| w, true, NOW + 2_000_000),
-        ("dead", |w| w.slain(IMP), false, 0),
-        ("crowd controlled", |w| w.crowd_controlled(IMP), false, 0),
-        ("feared", |w| w.feared_by(IMP, WOLF).rolls([0, 0]), false, 0),
+        ("dead", |w| w.slain(IMP), false, NOW),
+        ("crowd controlled", |w| w.crowd_controlled(IMP), false, NOW),
+        (
+            "feared",
+            |w| w.feared_by(IMP, WOLF).rolls([0, 0]),
+            false,
+            NOW,
+        ),
         (
             "in a cast time",
             |w| w.casting_until(IMP, NOW + 1_000_000),
@@ -9427,7 +9447,7 @@ fn a_dead_pet_a_helpless_pet_and_a_pet_whose_owner_is_between_maps_cast_nothing(
         w.autocasts_started().is_empty() && w.pet_bar_reads().is_empty(),
         "an owner between maps has no entity, and its pet waits"
     );
-    assert_eq!(w.autocast_due(IMP), 0);
+    assert_eq!(w.autocast_due(IMP), NOW);
 }
 
 #[test]

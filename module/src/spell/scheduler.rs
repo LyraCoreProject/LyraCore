@@ -69,6 +69,9 @@ pub(crate) fn fire_pending_cast(ctx: &ReducerContext, sched: PendingCast) {
             },
         },
     );
+    if lyracore_shared::guid::high(sched.caster_guid) == lyracore_shared::guid::PET {
+        crate::creatures::pet_spell::cast_if_due(ctx, sched.caster_guid);
+    }
 }
 
 #[reducer]

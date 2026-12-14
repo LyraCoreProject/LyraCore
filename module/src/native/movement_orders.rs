@@ -90,7 +90,7 @@ impl MovementTail {
         })
     }
 
-    pub(super) fn restore(
+    pub(crate) fn restore(
         &self,
         mover: u64,
         flags: u32,

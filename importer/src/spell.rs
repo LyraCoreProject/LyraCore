@@ -429,6 +429,9 @@ fn proc_damage_school_p0(kind: u8, p0: i32, p0_kind: u8, school_mask: u8) -> (i3
 fn resolve_aura_params(kind: u8, aura: AuraMod, misc: u32) -> (i32, u8) {
     use AuraMod::*;
     match kind {
+        A_MOD_HEALTH_POWER if matches!(aura, ModIncreaseEnergy | ModIncreaseEnergyPercent) => {
+            (misc as i32, P_POWER_TYPE)
+        }
         A_MOD_SKILL => (misc as i32, P_SKILL_LINE),
         A_MOD_STAT | A_MOD_STAT_PCT => {
             let p0 = if misc == u32::MAX {
@@ -1419,7 +1422,13 @@ fn push_spell_effect_rows(
             p0
         };
         let mut modifier_mask_high = 0;
-        let p1 = if kind == E_PLACE_TRAP {
+        let p1 = if kind == E_DISPEL {
+            // SpellInternal::IsNonPeriodicDispel inspects even slots we do not import.
+            // Zero preserves the gate on existing single-target dispels.
+            i32::from((0..3).any(|slot| {
+                s.effect[slot] != 0 && (s.effect[slot] != 38 || s.effect_radius[slot] != 0)
+            }))
+        } else if kind == E_PLACE_TRAP {
             effect_id - 104
         } else if kind == E_SUMMON_TOTEM {
             // Effect 74 uses TOTEM_SLOT_NONE and never replaces an elemental totem.
@@ -1437,7 +1446,7 @@ fn push_spell_effect_rows(
         {
             // Script dispatch and SpellLogExecute need the original DBC effect number.
             effect_id
-        } else if matches!(kind, A_FLAG | A_CONTROL)
+        } else if matches!(kind, A_FLAG | A_CONTROL | A_MOD_HEALTH_POWER)
             // Minor Tremor names this source, not every kind of power tick.
             || (kind == A_PERIODIC_ENERGIZE
                 && matches!(
@@ -4583,6 +4592,24 @@ pub(crate) mod tests {
             } else {
                 assert_eq!((row.kind, row.p1), (E_SCRIPTED, effect));
             }
+        }
+    }
+
+    #[test]
+    fn dispel_gate_keeps_unimported_effects_and_raw_radius_indices() {
+        for (other, radius, bypass) in [(0, 0, 0), (38, 0, 0), (999, 0, 1), (0, 999, 1)] {
+            let mut dbc = fixture_tables();
+            dbc.spells = vec![Spell {
+                id: 19505,
+                name: "Devour Magic".into(),
+                effect: [38, 0, other],
+                effect_radius: [radius, 0, 0],
+                implicit_target_a: [6, 0, 6],
+                ..Default::default()
+            }];
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            let dispel = first_effect(&rows, 19505);
+            assert_eq!((dispel.kind, dispel.p1), (E_DISPEL, bypass));
         }
     }
 

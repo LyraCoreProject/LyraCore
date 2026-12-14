@@ -536,6 +536,52 @@ impl<'a> CtxWorld<'a> {
         )
     }
 
+    fn project_follow(&self, o: &WorldEntity, at: Point, orientation: f32) -> (Point, f32) {
+        use lyracore_shared::movement_flags as mv;
+        let flags = o.movement_flags;
+        let speed = if flags & mv::WALK_MODE != 0 {
+            self.speed_of(o.guid, Gait::Walk)
+        } else if flags & mv::SWIMMING != 0 {
+            if flags & mv::BACKWARD != 0 {
+                constants::speeds::SWIM_BACK
+            } else {
+                constants::speeds::SWIM
+            }
+        } else if flags & mv::BACKWARD != 0 {
+            constants::speeds::RUN_BACK
+        } else {
+            self.speed_of(o.guid, Gait::Run)
+        };
+        let info = (flags & (mv::JUMPING | mv::SWIMMING) != 0)
+            .then(|| crate::native::world_session(self.ctx, o.guid))
+            .flatten()
+            .and_then(|player| player.movement_tail)
+            .and_then(|tail| tail.restore(o.guid, flags));
+        let pitch = info
+            .as_ref()
+            .and_then(|i| i.flags.get_swimming())
+            .map_or(0.0, |s| s.pitch);
+        let jump = info
+            .as_ref()
+            .and_then(|i| i.flags.get_jumping())
+            .map(|j| [j.cos_angle, j.sin_angle, j.xy_speed, j.z_speed]);
+        let (lead, heading) = super::follow_projection(at, orientation, flags, speed, pitch, jump);
+        if lead != at
+            && crate::vmap::los_ray(
+                self.ctx,
+                o.map_id,
+                o.instance_id,
+                [at.x, at.y, at.z + 0.5],
+                [lead.x, lead.y, lead.z + 0.5],
+            )
+            .is_some()
+        {
+            (at, orientation)
+        } else {
+            (lead, heading)
+        }
+    }
+
     fn follow_pose(&self, unit: &WorldEntity) -> (Point, f32, bool) {
         let leg = self.leg_of(unit);
         let now = crate::time::now_micros(self.ctx);
@@ -1411,11 +1457,49 @@ impl IdleSink for CtxWorld<'_> {
             let course = if crate::creatures::pet_power::is_character_pet(&e)
                 && e.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
             {
-                leg::Course::straight(
-                    (planned.to.0, planned.to.1, planned.z_fallback),
-                    planned.dur_ms,
-                    run,
+                let to = (planned.to.0, planned.to.1, planned.z_fallback);
+                if let Some((frame, mesh)) = crate::transport::creature_deck(
+                    self.ctx, guid, e.map_id,
                 )
+                .and_then(|(ship, frame)| {
+                    Some((frame, crate::transport::find(self.ctx, ship)?.deck_mesh?))
+                }) {
+                    let from = self.position_of(&e);
+                    let local = |x, y, z| {
+                        let [a, b, c, _] = frame.relative([x, y, z, 0.0]);
+                        [a, b, c]
+                    };
+                    let Some(route) = crate::nav::deck_path(
+                        &mesh,
+                        local(from.x, from.y, from.z),
+                        local(to.0, to.1, to.2),
+                    ) else {
+                        return;
+                    };
+                    let points: Vec<_> = route
+                        .into_iter()
+                        .map(|[x, y, z]| {
+                            let [x, y, z, _] = frame.carry([x, y, z, 0.0]);
+                            (x, y, z)
+                        })
+                        .collect();
+                    let distance =
+                        lyracore_shared::movement_path::length((from.x, from.y, from.z), &points);
+                    let speed = self.speed_of(e.owner_guid, planned.gait);
+                    if distance <= 0.0 || speed <= 0.0 {
+                        return;
+                    }
+                    leg::path_course(
+                        self.ctx,
+                        e.map_id,
+                        &points,
+                        (distance / speed * 1000.0).ceil() as u32,
+                        run,
+                    )
+                    .authored_path()
+                } else {
+                    leg::Course::straight(to, planned.dur_ms, run)
+                }
             } else {
                 leg::Course::on_ground(
                     self.ctx,
@@ -3852,25 +3936,12 @@ impl PetSink for CtxWorld<'_> {
                             let deck_radius = (player_pet
                                 && p.movement_flags & o.movement_flags & mv::ON_TRANSPORT != 0)
                                 .then(|| crate::combat::reach::bounding_radius(self.ctx, &o));
-                            let follow_at = if player_pet && moving && o.last_move_ms != 0 {
-                                let flags = o.movement_flags;
-                                let speed = if flags & mv::WALK_MODE != 0 {
-                                    self.speed_of(o.guid, Gait::Walk)
-                                } else if flags & mv::SWIMMING != 0 {
-                                    if flags & mv::BACKWARD != 0 {
-                                        constants::speeds::SWIM_BACK
-                                    } else {
-                                        constants::speeds::SWIM
-                                    }
-                                } else if flags & mv::BACKWARD != 0 {
-                                    constants::speeds::RUN_BACK
+                            let (follow_at, orientation) =
+                                if player_pet && moving && o.last_move_ms != 0 {
+                                    self.project_follow(&o, at, orientation)
                                 } else {
-                                    self.speed_of(o.guid, Gait::Run)
+                                    (at, orientation)
                                 };
-                                super::follow_projection(at, orientation, flags, speed)
-                            } else {
-                                at
-                            };
                             Some(PetOwner {
                                 follow_at,
                                 deck_radius,
@@ -3992,6 +4063,10 @@ impl PetSink for CtxWorld<'_> {
     fn watch_autocast(&mut self, guid: u64) {
         pet_spell::watch_autocast(self.ctx, guid);
     }
+}
+
+pub(crate) fn visit_autocaster(ctx: &ReducerContext, pet: u64, now: u64) {
+    super::pet_autocast::visit(&mut CtxWorld::between_ticks(ctx), pet, now);
 }
 
 impl PetAutocastSink for CtxWorld<'_> {

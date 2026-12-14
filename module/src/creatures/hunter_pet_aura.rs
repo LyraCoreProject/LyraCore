@@ -245,8 +245,12 @@ pub(super) fn restore(ctx: &ReducerContext, pet_id: u64, pet_guid: u64) {
             else {
                 continue;
             };
-            let projections =
-                crate::spell::AuraProjections::of(aura.spell_id, aura.eff_kind, aura.eff_p0);
+            let projections = crate::spell::AuraProjections::for_effect(
+                aura.spell_id,
+                aura.eff_kind,
+                aura.eff_p0,
+                aura.eff_p1,
+            );
             aura.insert_from_item(ctx, item);
             projections.refresh(ctx, pet_guid);
         }

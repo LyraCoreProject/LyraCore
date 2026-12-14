@@ -231,6 +231,45 @@ fn portals(mesh: &Mesh, p: &Polygon, i: usize) -> Vec<(u32, Point, Point)> {
     links
 }
 
+/// A transport has one tile. Follow the connected polygons in local coordinates
+/// so that a ship turn carries every waypoint along with the passenger.
+pub(crate) fn deck_path(bytes: &[u8], from: Point, to: Point) -> Option<Vec<Point>> {
+    use std::collections::VecDeque;
+    let mut bytes = bytes.strip_prefix(&[1])?;
+    let mut mesh = Mesh::new();
+    while !bytes.is_empty() {
+        let poly = Polygon::read(&mut bytes)?;
+        mesh.insert(poly.id, poly);
+    }
+    let (start, _) = nearest(&mesh, from)?;
+    let (end, destination) = nearest(&mesh, to)?;
+    let mut queue = VecDeque::from([start]);
+    let mut previous = BTreeMap::from([(start, (start, from))]);
+    while let Some(id) = queue.pop_front() {
+        if id == end {
+            let mut route = vec![destination];
+            let mut current = end;
+            while current != start {
+                let (parent, point) = previous[&current];
+                route.push(point);
+                current = parent;
+            }
+            route.reverse();
+            return Some(route);
+        }
+        let poly = &mesh[&id];
+        for i in 0..poly.vertices.len() {
+            for (next, a, b) in portals(&mesh, poly, i) {
+                if let std::collections::btree_map::Entry::Vacant(slot) = previous.entry(next) {
+                    slot.insert((id, lerp(a, b, 0.5)));
+                    queue.push_back(next);
+                }
+            }
+        }
+    }
+    None
+}
+
 fn random_poly(
     mesh: &Mesh,
     start: u32,
@@ -408,6 +447,21 @@ mod tests {
             detail: Vec::new(),
             triangles: vec![[0, 1, 2, 5], [0, 2, 3, 20]],
         }
+    }
+
+    #[test]
+    fn a_deck_route_crosses_only_connected_model_polygons() {
+        let mut left = square(1, -2.0, 2.0);
+        let right = square(2, 0.0, 2.0);
+        let route = |start: &Polygon| {
+            let mut bytes = vec![1];
+            start.append(&mut bytes);
+            right.append(&mut bytes);
+            deck_path(&bytes, [-1.0, 0.0, 2.0], [1.0, 0.0, 2.0])
+        };
+        assert!(route(&left).is_none());
+        left.neighbours[1] = 2;
+        assert_eq!(route(&left).unwrap(), [[0.0, 0.0, 2.0], [1.0, 0.0, 2.0]]);
     }
 
     #[test]

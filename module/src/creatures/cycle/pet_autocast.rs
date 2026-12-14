@@ -26,34 +26,34 @@ pub(super) fn pet_autocasts<W: PetAutocastSink>(
     pets.sort_unstable();
     let visited = pets.len();
     for pet in pets {
-        // Read at the visit: a pet visited earlier in this firing may have cut this one's cast.
-        let due = match w.autocast_state(pet) {
-            AutocastState::Gone => {
-                w.drop_autocaster(pet);
-                continue;
-            }
-            // A cast whose end has come completes before the next firing.
-            AutocastState::Casting(ends_micros) => {
-                (ends_micros > now_micros).then_some(ends_micros)
-            }
-            // Leave the row due for the next firing when no deadline is known.
-            AutocastState::Held => None,
-            AutocastState::Free => match w.autocasts(pet) {
-                Autocasts::Ready(casts) => {
-                    let chosen = w.autocast_roll(pet) as usize % casts.len().max(1);
-                    casts
-                        .get(chosen)
-                        .and_then(|&(spell_id, target)| w.start_autocast(pet, spell_id, target))
-                }
-                Autocasts::Nothing {
-                    first_cooldown_end,
-                    spell_waits,
-                } => (!spell_waits).then_some(first_cooldown_end.unwrap_or(NEVER_DUE)),
-            },
-        };
-        if let Some(due_micros) = due {
-            w.set_autocast_due(pet, due_micros);
-        }
+        visit(w, pet, now_micros);
     }
     visited
+}
+
+pub(super) fn visit(w: &mut impl PetAutocastSink, pet: u64, now_micros: u64) {
+    // Read at the visit: a pet visited earlier in this firing may have cut this one's cast.
+    let due = match w.autocast_state(pet) {
+        AutocastState::Gone => {
+            w.drop_autocaster(pet);
+            return;
+        }
+        // Completion revisits this pet after releasing the pending cast.
+        AutocastState::Casting(end) if end <= now_micros => return,
+        AutocastState::Casting(end) => Some(end),
+        AutocastState::Held => None,
+        AutocastState::Free => match w.autocasts(pet) {
+            Autocasts::Ready(casts) => {
+                let chosen = w.autocast_roll(pet) as usize % casts.len().max(1);
+                casts
+                    .get(chosen)
+                    .and_then(|&(spell_id, target)| w.start_autocast(pet, spell_id, target))
+            }
+            Autocasts::Nothing {
+                first_cooldown_end,
+                spell_waits,
+            } => (!spell_waits).then_some(first_cooldown_end.unwrap_or(NEVER_DUE)),
+        },
+    };
+    w.set_autocast_due(pet, due.unwrap_or(now_micros));
 }

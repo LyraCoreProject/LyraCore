@@ -1,4 +1,4 @@
-mod mmap;
+pub(crate) mod mmap;
 use anyhow::{bail, Context, Result};
 use lyracore_shared::nav::{
     derive_cell, merge_cells, sub_index, walk_set, NavCellData, OBS_BYTES, OBS_NONE, WALK_BYTES,

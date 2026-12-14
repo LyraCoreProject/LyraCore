@@ -2209,7 +2209,8 @@ fn place_aura_with_dr(
 
     source_behavior::finish_aura_apply(ctx, hdr, caster_guid, target_guid);
 
-    crate::spell::AuraProjections::of(hdr.spell_id, e.kind, e.p0).refresh(ctx, target_guid);
+    crate::spell::AuraProjections::for_effect(hdr.spell_id, e.kind, e.p0, eff_p1)
+        .refresh(ctx, target_guid);
 
     if !refreshing && crate::spell::temporary_health(hdr.spell_id, e.kind) {
         crate::spell::scripted_aura::health_gained(ctx, target_guid, hdr.spell_id, points);

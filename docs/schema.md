@@ -651,8 +651,9 @@ entry 1. A Hunter pet's focus and a summoned pet's mana are the pet's shown pool
 
 `game_pet_state` (`module/src/creatures/pet_training.rs`) holds a pet's react state and last
 untraining, found as its `game_pet_bar` row is. It is Character-owned: deleting the Character or the
-Hunter pet deletes it, and a Transfer carries it with fresh keys. Training points are computed on
-read, never stored. The `pets` family imports `game_pet_teach_spell` and `game_pet_owner_aura`
+Hunter pet deletes it, and a Transfer carries it with fresh keys. A Hunter pet keeps its signed
+training balance, level and loyalty at the last adjustment. Migration preserves the source
+balance. Older rows without a balance use the bar until the first adjustment. The `pets` family imports `game_pet_teach_spell` and `game_pet_owner_aura`
 (`catalogue.rs`).
 
 ### Retired motion tables
@@ -2466,39 +2467,27 @@ they use the same formation data.
 
 ### Pet autocast
 
-The private `game_pet_autocast` (`module/src/creatures/pet_spell.rs`) holds one row per
-Character's pet in the world: `due_micros`, the Unix microsecond from which the creature cycle
-considers the pet's autocast. The pass (`module/src/creatures/cycle/pet_autocast.rs`) runs at
-every cycle firing, 125 ms apart on the default schedule, and follows the autocast block of
-vmangos `PetAI::UpdateAI`. It reads the rows of `by_due` up to the present time and visits each
-of those pets in the firing's Instance scope, whatever its guid slice, in GUID order. A firing
-with no pet due reads no entity, no Pet Bar and no spell. It reads a pet's state at its visit,
-after the casts of the pets before it, and each visit moves the due time:
+The private `game_pet_autocast` row holds a live pet's next deadline in Unix microseconds.
+A one-shot `game_pet_cast_wake` calls the same visit as the creature cycle. The cycle still
+visits overdue pets in its Instance scope in GUID order, independently of their movement slice.
+The visit reads the current state because another cast may have interrupted the pet.
 
-- A build of the pet and each change of its Pet Bar make it due at once.
-- A pet in a cast time is due when its pending cast ends, which covers a cast its owner ordered
-  and a cast that damage pushed back. A cast whose end has come and that has not completed yet
-  leaves the pet due, so the next firing finds it free. `interrupt_cast` makes a pet whose cast
-  time is cut short due at once.
-- A pet that is dead, unable to react or channelling, or whose owner is dead or has no entity,
-  as an owner between maps has none, stays due for the next firing. Its bar is not read.
-- Any other due pet reads its bar. A switched-on spell on its own cooldown, its category cooldown
-  or its global cooldown is skipped before a target is sought, as vmangos skips it. One of the
-  spells that can be cast is chosen by a roll from the pet's caster stream
-  (`conformance_rolls::RollStream::Caster`), as vmangos draws `urand(0, n - 1)`. The pet turns to
-  its target and the cast starts. The pet is then due when the cast time ends, and at once after
-  an instant spell or the start of a channel.
-- If a ready spell lacks a target, range, line of sight or power, the pet stays due for the
-  next firing. Otherwise it sleeps until the first cooldown ends.
-- With no cooldown and no spell to retry, the pet is parked at `u64::MAX`. This covers a bar
-  with no switched-on spells and a pet whose spells all require a missing victim. Taking a
-  victim wakes even a pet sleeping on another spell's cooldown.
-- A due row whose pet has no entity is deleted.
+- Building the bar, editing it, interrupting a cast or taking a victim wakes the pet.
+- A pending cast sets the next deadline to its completion. If the timer fires first, completion
+  revisits the pet after releasing the pending cast. A pushback moves the deadline.
+- The pet skips spells on individual, category or global cooldown and sleeps until the earliest
+  usable deadline. With no spell enabled or only spells requiring a missing victim it parks at
+  `u64::MAX` without a timer.
+- One ready spell is drawn from the pet's caster stream. After an instant cast, a blocked spell
+  or a temporary inability to act, the pet retries after 50 ms, the target world update period.
+- Removing the pet discards its timer and autocast row.
 
-A firing lists its due pets once. Leaving a row due costs one visit per firing and no due-time
-write. The default schedule gives a waiting pet eight visits per second.
+An owner's movement schedules a `game_pet_follow_check` within 100 ms. Reports during that
+window share one check. The optional `game_transport.deck_mesh` holds the display's Detour
+polygons in deck coordinates, read from `goNNNN.mmtile` during dbc or gameobjects import.
+With no model tile the pet follows a straight leg on the deck.
 
-The row caches `ally_guids` at build. The first friendly target search at or after
+The autocast row caches `ally_guids` at build. The first friendly target search at or after
 `allies_due_micros` refreshes the list and sets the next deadline ten seconds later. As in
 `PetAI::UpdateAllies`, a non-raid party of unchanged size keeps its list. Life and location are
 checked at cast time. Old rows with no list refresh on their first friendly target search.

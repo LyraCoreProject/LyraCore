@@ -45,6 +45,41 @@ pub struct PetState {
     /// What the pet's last untraining cost in copper; zero before the first.
     untrain_cost: u32,
     untrained_at: Timestamp,
+    /// None only for summons and rows from before the training balance was saved.
+    #[default(None::<i32>)]
+    training_points: Option<i32>,
+    #[default(0u32)]
+    training_level: u32,
+    #[default(0u8)]
+    training_loyalty: u8,
+}
+
+#[derive(spacetimedb::SpacetimeType)]
+pub(crate) struct LegacyPetState {
+    id: u64,
+    owner_guid: u64,
+    hunter_pet_id: u64,
+    creature_entry: u32,
+    react: u8,
+    untrain_cost: u32,
+    untrained_at: Timestamp,
+}
+
+impl From<LegacyPetState> for PetState {
+    fn from(row: LegacyPetState) -> Self {
+        Self {
+            id: row.id,
+            owner_guid: row.owner_guid,
+            hunter_pet_id: row.hunter_pet_id,
+            creature_entry: row.creature_entry,
+            react: row.react,
+            untrain_cost: row.untrain_cost,
+            untrained_at: row.untrained_at,
+            training_points: None,
+            training_level: 0,
+            training_loyalty: 0,
+        }
+    }
 }
 
 crate::outside_table_catalog!(game_pet_state);
@@ -92,6 +127,9 @@ fn edit_state(ctx: &ReducerContext, pet: &WorldEntity, change: impl FnOnce(&mut 
                 react: REACT_DEFENSIVE,
                 untrain_cost: 0,
                 untrained_at: Timestamp::UNIX_EPOCH,
+                training_points: None,
+                training_level: 0,
+                training_loyalty: 0,
             };
             change(&mut row);
             ctx.db.game_pet_state().insert(row);
@@ -124,6 +162,7 @@ pub(crate) fn store_migrated_state(
     hunter_pet_id: u64,
     creature_entry: u32,
     react: u8,
+    training_points: i32,
     (untrain_cost, untrained_at_secs): (u32, u64),
 ) {
     let micros = i64::try_from(untrained_at_secs.saturating_mul(1_000_000)).unwrap_or(i64::MAX);
@@ -137,6 +176,9 @@ pub(crate) fn store_migrated_state(
         } else {
             REACT_DEFENSIVE
         },
+        training_points: Some(training_points),
+        training_level: 0,
+        training_loyalty: 0,
         untrain_cost: untrain_cost.min(10 * GOLD),
         untrained_at: Timestamp::from_micros_since_unix_epoch(micros),
     });
@@ -284,16 +326,50 @@ fn shown_points(available: i32) -> u32 {
     }
 }
 
-/// A Hunter pet's unspent training points; negative when its spells cost more than it earned.
-fn available_points(
-    ctx: &ReducerContext,
-    training: &Training,
-    live: &WorldEntity,
-    pet: &HunterPet,
-    bar: &Bar,
-) -> i32 {
+/// GivePetLevel awards loyalty minus one for each level, then ModifyLoyalty
+/// adds or subtracts the new level. Never recompute a saved debt from the bar.
+fn progress_points(balance: i32, old: (u32, u8), new: (u32, u8)) -> i32 {
+    if old.0 == 0 {
+        return balance;
+    }
+    let levels = i64::from(new.0) - i64::from(old.0);
+    let loyalty = i64::from(new.1) - i64::from(old.1);
+    (i64::from(balance) + levels * i64::from(old.1.saturating_sub(1)) + loyalty * i64::from(new.0))
+        .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+}
+
+fn save_points(row: &mut PetState, pet: &HunterPet, balance: i32) {
+    row.training_points = Some(balance);
+    row.training_level = pet.level;
+    row.training_loyalty = pet.loyalty_level;
+}
+
+fn available_points(ctx: &ReducerContext, live: &WorldEntity, pet: &HunterPet) -> i32 {
+    if let Some(row) = state_of(ctx, live) {
+        if let Some(balance) = row.training_points {
+            return progress_points(
+                balance,
+                (row.training_level, row.training_loyalty),
+                (pet.level, pet.loyalty_level),
+            );
+        }
+    }
+    // A pre-counter pet has only its bar until its first change.
+    let bar = pet_spell::bar_of(ctx, live).unwrap_or_default();
+    let spent = Training::of(ctx, live).spent(ctx, live, &bar);
     earned_points(pet.level, pet.loyalty_level)
-        .saturating_sub(i32::try_from(training.spent(ctx, live, bar)).unwrap_or(i32::MAX))
+        .saturating_sub(i32::try_from(spent).unwrap_or(i32::MAX))
+}
+
+pub(super) fn progress(ctx: &ReducerContext, live: &WorldEntity, pet: &HunterPet, next: (u32, u8)) {
+    let old = (pet.level, pet.loyalty_level);
+    if old != next {
+        let balance = progress_points(available_points(ctx, live, pet), old, next);
+        edit_state(ctx, live, |row| {
+            row.training_points = Some(balance);
+            (row.training_level, row.training_loyalty) = next;
+        });
+    }
 }
 
 fn hunter_pet_of(ctx: &ReducerContext, pet: &WorldEntity) -> Option<HunterPet> {
@@ -311,14 +387,7 @@ pub(crate) fn training_points_field(ctx: &ReducerContext, pet: &WorldEntity) -> 
     let Some(hunter_pet) = hunter_pet_of(ctx, pet) else {
         return 0;
     };
-    let bar = pet_spell::bar_of(ctx, pet).unwrap_or_default();
-    shown_points(available_points(
-        ctx,
-        &Training::of(ctx, pet),
-        pet,
-        &hunter_pet,
-        &bar,
-    ))
+    shown_points(available_points(ctx, pet, &hunter_pet))
 }
 
 /// vmangos `Pet::CanTakeMoreActiveSpells`: a passive always fits; another spell needs its chain
@@ -400,9 +469,8 @@ pub(super) fn check_learn(
         );
     }
     let training = Training::of(ctx, &pet);
-    let available = hunter_pet_of(ctx, &pet).map_or(0, |hunter_pet| {
-        available_points(ctx, &training, &pet, &hunter_pet, &bar)
-    });
+    let available =
+        hunter_pet_of(ctx, &pet).map_or(0, |hunter_pet| available_points(ctx, &pet, &hunter_pet));
     if !affords(available, points_needed(ctx, &training, &bar, taught)) {
         return refuse(
             CastRefusalReason::TrainingPoints,
@@ -426,9 +494,16 @@ pub(crate) fn teach(ctx: &ReducerContext, pet_guid: u64, spell_id: u32) {
     let Some(spell) = ctx.db.game_spell().spell_id().find(spell_id) else {
         return;
     };
-    if !Training::of(ctx, &pet).teaches(spell_id) {
+    let training = Training::of(ctx, &pet);
+    if !training.teaches(spell_id) {
         spacetimedb::log::info!("pet {pet_guid} cannot learn spell {spell_id}: not its skill");
         return;
+    }
+    if let Some(hunter) = hunter_pet_of(ctx, &pet) {
+        let bar = pet_spell::bar_of(ctx, &pet).unwrap_or_default();
+        let balance = available_points(ctx, &pet, &hunter)
+            .saturating_sub(points_needed(ctx, &training, &bar, spell_id));
+        edit_state(ctx, &pet, |row| save_points(row, &hunter, balance));
     }
     let learned = pet_spell::learn_spell(ctx, &pet, &spell);
     // EffectLearnPetSpell sends the saved bar even when Pet::LearnSpell already sent it.
@@ -503,9 +578,15 @@ pub(crate) fn untrain(
     if owner.money < cost {
         return Err(UntrainRefusal::NotEnoughMoney);
     }
+    let hunter = hunter_pet_of(ctx, &pet).ok_or(UntrainRefusal::NotOffered)?;
     pet_spell::unlearn_all(ctx, &pet);
     let now = crate::time::now(ctx);
     edit_state(ctx, &pet, |row| {
+        save_points(
+            row,
+            &hunter,
+            earned_points(hunter.level, hunter.loyalty_level),
+        );
         row.untrain_cost = cost;
         row.untrained_at = now;
     });
@@ -609,6 +690,30 @@ pub(super) fn tamed(ctx: &ReducerContext, pet: &WorldEntity) {
     let Some(bar) = pet_spell::bar_of(ctx, pet) else {
         return;
     };
+    if let Some(hunter) = hunter_pet_of(ctx, pet) {
+        let training = Training::of(ctx, pet);
+        let mut balance = 0i32;
+        if let Some(create) = ctx
+            .db
+            .game_pet_create_spell()
+            .creature_entry()
+            .find(pet.entry)
+        {
+            for spell in create.spells() {
+                if ctx
+                    .db
+                    .game_pet_teach_spell()
+                    .id()
+                    .find(pet_teach_key(pet.entry, spell))
+                    .is_some()
+                {
+                    balance = balance
+                        .saturating_sub(i32::try_from(training.cost(spell)).unwrap_or(i32::MAX));
+                }
+            }
+        }
+        edit_state(ctx, pet, |row| save_points(row, &hunter, balance));
+    }
     for spell_id in bar.passives() {
         if let Some(row) = ctx
             .db
@@ -656,6 +761,14 @@ mod tests {
     fn a_hunter_learns_from_a_cast_on_10_draws_of_101() {
         assert!((0..101).filter(|&draw| learns_from_cast(draw)).count() == 10);
         assert!(learns_from_cast(9) && !learns_from_cast(10) && learns_from_cast(101));
+    }
+
+    #[test]
+    fn migrated_training_debt_survives_level_gains_and_loyalty_loss() {
+        let balance = progress_points(-7, (20, 3), (22, 4));
+        assert_eq!(balance, 19);
+        assert_eq!(progress_points(balance, (22, 4), (22, 3)), -3);
+        assert_eq!(progress_points(-7, (0, 0), (20, 3)), -7);
     }
 
     #[test]

@@ -254,6 +254,7 @@ pub(crate) fn catalogue_loads(
         eprintln!("{warning}");
     }
     let transports = crate::transport::catalogue(
+        Some(dir),
         lyracore_package_delta::DBC_FAMILY,
         &taxi_paths,
         &taxi_path_nodes,

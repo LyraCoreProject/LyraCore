@@ -219,6 +219,7 @@ pub(crate) fn award_hunter_pet_kill_progression(
     )
     .expect("a nonnegative kill bonus cannot break loyalty");
     let level_changed = next.level != pet.level;
+    super::pet_training::progress(ctx, &live, &pet, (next.level, loyalty.0));
     pet.level = next.level;
     pet.pet_xp = next.xp;
     pet.loyalty_level = loyalty.0;
