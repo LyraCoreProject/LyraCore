@@ -3,6 +3,7 @@ from contextlib import contextmanager
 import fcntl
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import time
@@ -16,9 +17,25 @@ def resources():
         raise SystemExit("STOP. Available RAM below 3 GiB or /home below 60 GiB free.")
 
 
+def remote():
+    return os.getenv("CENSUS_REMOTE") or (D / "remote-private").read_text().strip()
+
+
+def preserve_verified(output, pid, names):
+    # The wrapper deletes its remote output on interruption. Copy only confirmed repeats.
+    pattern = (r"repeat matches; Golden Trace written to /[^ ]+/argus-record/"
+               rf"([0-9a-f]{{12}}/calls/[0-9T]+-{pid}-[0-9]+/out/(census_[a-z0-9_]+)\.json)$")
+    for relative, name in re.findall(pattern, output, re.M):
+        dest = D / "traces" / f"{name}.json"
+        if name not in names or dest.exists():
+            continue
+        subprocess.run(["rsync", "-a", "-e", "ssh -o BatchMode=yes -o ConnectTimeout=4",
+                        f"{remote()}:argus-record/{relative}", dest], capture_output=True, timeout=15)
+
+
 def available():
     result = subprocess.run(
-        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", os.getenv("CENSUS_REMOTE") or (D / "remote-private").read_text().strip(),
+        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", remote(),
          "grep MemAvailable /proc/meminfo"], capture_output=True, timeout=10, check=True)
     return int(result.stdout.split()[1]) // 1024
 
@@ -32,12 +49,14 @@ def lock(lane):
 
 def invoke(command, log, minimum=8192):
     # Stagger admission so two launchers cannot both spend the same free memory.
-    with (D / "admit.lock").open("a+") as gate:
+    replay = Path(command[0]).name != "argus-record"
+    gate_path = "build-admit.lock" if replay else "admit.lock"
+    with (D / gate_path).open("a+") as gate:
         while True:
             resources()
             fcntl.flock(gate, fcntl.LOCK_EX)
             gate.seek(0)
-            if time.time() - float(gate.read() or 0) > 75 and available() >= minimum:
+            if time.time() - float(gate.read() or 0) > 75 and available() >= (6000 if replay else minimum):
                 break
             fcntl.flock(gate, fcntl.LOCK_UN)
             time.sleep(10)
@@ -51,11 +70,14 @@ def invoke(command, log, minimum=8192):
             while process.poll() is None:
                 resources()
                 memory = available()
-                latest = log.read_text().splitlines()[-1:]
+                output = log.read_text()
+                latest = output.splitlines()[-1:]
                 queued = latest and "waiting for one of" in latest[0]
                 if memory < 5120 and not queued:
                     print("Argus reserve reached at", memory, "MiB", flush=True)
                     return 75
+                if not replay:
+                    preserve_verified(output, process.pid, command[3:])
                 time.sleep(2)
         finally:
             if process.poll() is None:

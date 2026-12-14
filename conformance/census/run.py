@@ -65,6 +65,9 @@ def record(count, lanes, size):
                 rc = invoke([BIN / "argus-record", D / "wire", D / "traces", *batch], path)
                 if rc != 75:
                     break
+                batch = [n for n in batch if not (D / "traces" / f"{n}.json").exists()]
+                if not batch:
+                    return []
                 path = log / f"{time.time_ns()}.log"
             messages = path.read_text()
             verified = 0
@@ -86,7 +89,7 @@ def record(count, lanes, size):
         with ThreadPoolExecutor(max_workers=lanes) as pool:
             pending = list(group_cases(todo[:count], size))
             while pending:
-                batches = [pending[i:i+8] for i in range(0, len(pending), 8)]
+                batches = [pending[i:i+4] for i in range(0, len(pending), 4)]
                 pending = [case for retry in pool.map(worker, batches) for case in retry]
 
 

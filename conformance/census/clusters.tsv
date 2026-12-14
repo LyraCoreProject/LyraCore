@@ -1,1 +1,9 @@
-scenarios	rule	opcode	field	example	suspected_lyra	reference
+scenarios	rule	opcode	field	example	suspected_lyra	reference	lead
+7	exact_field	292	standings.0.standing	census_chain_783_40_85/q40	module/src/reputation.rs::gain_reputation	src/game/Objects/Player.cpp::RewardReputation	verify faction and Diplomacy fixtures
+5	missing_packet	292	-	census_quest_305_delivery	module/src/reputation.rs::gain_reputation	src/game/Objects/Player.cpp::RewardReputation	verify faction and Diplomacy fixtures
+3	exact_field	392	emotes.0.emote	census_chain_783_40_85/q783	crates/lyracore-protocol/src/codec/quest.rs::build_quest_details_raw	src/game/Server/Packets/Quest.cpp:385	zero-filled detail emotes
+3	list_shape	392	rewards.0	census_quest_458_delivery	crates/lyracore-protocol/src/codec/quest.rs::build_quest_details_raw	src/game/Server/Packets/Quest.cpp:385	verify follow-up reward fixtures
+1	exact_field	392	emotes.1.emote	census_quest_305_delivery	crates/lyracore-protocol/src/codec/quest.rs::build_quest_details_raw	src/game/Server/Packets/Quest.cpp:385	zero-filled detail emotes
+1	list_shape	392	choices.0	census_quest_458_delivery	crates/lyracore-protocol/src/codec/quest.rs::build_quest_details_raw	src/game/Server/Packets/Quest.cpp:385	verify follow-up reward fixtures
+1	list_shape	392	choices.1	census_quest_458_delivery	crates/lyracore-protocol/src/codec/quest.rs::build_quest_details_raw	src/game/Server/Packets/Quest.cpp:385	verify follow-up reward fixtures
+1	list_shape	392	choices.2	census_quest_458_delivery	crates/lyracore-protocol/src/codec/quest.rs::build_quest_details_raw	src/game/Server/Packets/Quest.cpp:385	verify follow-up reward fixtures
