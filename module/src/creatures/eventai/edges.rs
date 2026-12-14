@@ -878,6 +878,10 @@ pub(crate) fn eventai_on_receive_emote(
         crate::creatures::plucky::receive(ctx, creature, invoker_guid, emote_id);
         return;
     }
+    if creature.entry == crate::creatures::kwee::ENTRY {
+        crate::creatures::kwee::receive(ctx, &creature, invoker_guid, emote_id);
+        return;
+    }
     let mut context = edge_context(
         ctx,
         EventKind::OnReceiveEmote,

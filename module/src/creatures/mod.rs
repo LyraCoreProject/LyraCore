@@ -29,6 +29,7 @@ pub(crate) mod hunter_pet;
 mod hunter_pet_aura;
 pub(crate) mod ignatz;
 pub(crate) mod kernobee;
+mod kwee;
 pub(crate) mod leg;
 pub(crate) mod linking;
 mod maleki;
