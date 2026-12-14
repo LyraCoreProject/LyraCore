@@ -404,7 +404,7 @@ crate::creatures::naxx_hazards::died(ctx,payload);
 if matches!(payload.entry,11497|11484){if let Some(unit)=ctx.db.game_world_entity().guid().find(payload.creature_guid){crate::creatures::dire_maul_reactions::death(ctx,&unit);}}
     crate::creatures::twins::died(ctx, payload);
     crate::creatures::vekniss::died(ctx, payload);
-    crate::creatures::u2_e::forget(ctx, payload.creature_guid);
+    crate::creatures::u2_e::died(ctx, payload);
     crate::creatures::ruins::died(ctx, payload);
     crate::creatures::doan::died(ctx, payload);
     crate::creatures::scarlet_trainees::died(ctx, payload);

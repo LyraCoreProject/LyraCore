@@ -1,5 +1,6 @@
 //! Named creature callbacks from vmangos d9173eca, Wailing Caverns, Naxxramas and Kalimdor.
 pub(crate) mod peon;
+mod web;
 use super::ahnqiraj::cast;
 use super::TickScope;
 use crate::{
@@ -24,6 +25,7 @@ pub struct CreatureReaction {
     pub creature_guid: u64,
     pub instance_id: u64,
     pub due_ms: u64,
+    pub web: web::WebCycle,
     pub peon: peon::Peon,
     pub origin_x: f32,
     pub origin_y: f32,
@@ -38,10 +40,18 @@ fn arm(ctx: &ReducerContext, unit: &WorldEntity, due_ms: u64) {
         instance_id: unit.instance_id,
         due_ms,
         peon: peon::Peon::Sleeping,
+        web: web::WebCycle::Ready,
         origin_x: origin.x,
         origin_y: origin.y,
         origin_z: origin.z,
     });
+}
+
+pub(super) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayload) {
+    if death.entry == web::WRAP {
+        web::release(ctx, death.creature_guid, death.instance_id);
+    }
+    forget(ctx, death.creature_guid);
 }
 
 pub(super) fn forget(ctx: &ReducerContext, guid: u64) {
@@ -64,7 +74,7 @@ pub(super) fn spawned(ctx: &ReducerContext, unit: &WorldEntity) {
 pub(super) fn reset(ctx: &ReducerContext, unit: &WorldEntity) {
     if ectoplasm(unit.entry) {
         spell::strip_spell_auras(ctx, unit.guid, &FORMS);
-    } else if !matches!(unit.entry, THADDIUS | ROTTING | DISEASED) {
+    } else if !matches!(unit.entry, THADDIUS | ROTTING | DISEASED | web::BOSS) {
         return;
     }
     forget(ctx, unit.guid);
@@ -162,7 +172,7 @@ pub(super) fn maggot_sight(entry: u32) -> Option<f32> {
 
 pub(super) fn aggro(ctx: &ReducerContext, unit: &WorldEntity) {
     if unit.map_id == 533
-        && matches!(unit.entry, THADDIUS | ROTTING | DISEASED)
+        && matches!(unit.entry, THADDIUS | ROTTING | DISEASED | web::BOSS)
         && ctx
             .db
             .game_creature_reaction()
@@ -170,7 +180,8 @@ pub(super) fn aggro(ctx: &ReducerContext, unit: &WorldEntity) {
             .find(unit.guid)
             .is_none()
     {
-        arm(ctx, unit, time::now_ms(ctx) + 1000);
+        let delay = if unit.entry == web::BOSS { 20001 } else { 1000 };
+        arm(ctx, unit, time::now_ms(ctx) + delay);
     }
 }
 
@@ -276,6 +287,7 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
             continue;
         };
         match unit.entry {
+            web::BOSS => web::update(ctx, row, &unit, now),
             ROTTING | DISEASED => maggot(ctx, &row, &unit),
             THADDIUS => {
                 let due = lightning(ctx, &unit, &victim, now, row.due_ms);
