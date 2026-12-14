@@ -149,6 +149,11 @@ fn hunter(name: &str) -> Hunter {
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    // The Dwarf Hunter shares the Human spawn and needs a valid home map at login.
+    shard.insert_row(
+        "game_map",
+        &[("id", &0), ("map_type", &0), ("name", &"Eastern Kingdoms")],
+    );
     let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
     shard.assert_call(
         "provision_account",
