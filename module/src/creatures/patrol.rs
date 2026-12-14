@@ -274,36 +274,27 @@ pub(crate) fn living_peer(
     member: &crate::WorldEntity,
     source: u64,
 ) -> Option<u64> {
-    if source != member.guid && ctx.db.game_creature_spawn().guid().find(source).is_none() {
-        return crate::pass::unit(ctx, source)
-            .filter(|peer| {
+    // A formation can name an authored spawn whose only live rows are
+    // instance copies. Scripted summons may have no spawn row at all.
+    let copies = ctx
+        .db
+        .game_creature_spawn()
+        .by_source_guid()
+        .filter(source)
+        .filter(|spawn| spawn.instance_id == member.instance_id && spawn.map_id == member.map_id)
+        .map(|spawn| spawn.guid);
+    std::iter::once(source)
+        .chain(copies)
+        .filter(|&guid| guid != member.guid)
+        .find(|&guid| {
+            crate::pass::unit(ctx, guid).is_some_and(|peer| {
                 !peer.is_player()
                     && !peer.dead
                     && peer.health > 0
                     && peer.instance_id == member.instance_id
                     && peer.map_id == member.map_id
             })
-            .map(|peer| peer.guid);
-    }
-    let spawns = ctx.db.game_creature_spawn();
-    spawns
-        .guid()
-        .find(source)
-        .into_iter()
-        .chain(spawns.by_source_guid().filter(source))
-        .filter(|s| {
-            s.guid != member.guid
-                && s.instance_id == member.instance_id
-                && s.map_id == member.map_id
         })
-        .filter_map(|s| crate::pass::unit(ctx, s.guid))
-        .find(|unit| {
-            !unit.dead
-                && unit.health > 0
-                && unit.instance_id == member.instance_id
-                && unit.map_id == member.map_id
-        })
-        .map(|unit| unit.guid)
 }
 
 pub(crate) fn group_dead(ctx: &ReducerContext, member: &crate::WorldEntity, leader: u64) -> bool {
