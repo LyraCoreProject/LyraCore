@@ -313,6 +313,7 @@ pub(crate) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
         return;
     }
     match unit.map_id {
+        AQ if unit.entry == temple::CTHUN => temple::start_whispers(ctx, unit),
         DIRE_MAUL if unit.entry == dire_maul::CHORUSH => {
             dire_maul::tribute::observer_created(ctx, unit)
         }
@@ -532,6 +533,9 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
             }
         }
         SKERAM | HUHURAN => {
+            if id == SKERAM {
+                dialogue::say_by_guid(ctx, boss.guid, 11447);
+            }
             upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 0);
             set_object(ctx, &boss, if id == SKERAM { 180636 } else { 180634 }, true);
         }

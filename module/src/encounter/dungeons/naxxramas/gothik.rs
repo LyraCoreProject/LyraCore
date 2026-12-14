@@ -178,17 +178,8 @@ fn short_side(ctx: &ReducerContext, instance: u64, gate: Position, minimum: usiz
     counts.into_iter().any(|n| n < minimum)
 }
 
-// script_texts -1533138 and -1533139 have no broadcast_text IDs.
-fn boss_emote(ctx: &ReducerContext, guid: u64, message: &str) {
-    use lyracore_shared::chat::broadcast_chat::CREATURE_BOSS_EMOTE;
-    if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
-        let _ =
-            crate::chat::apply_send_chat_to(ctx, unit, 0, CREATURE_BOSS_EMOTE, 0, message.into());
-    }
-}
-
 fn open_gate(ctx: &ReducerContext, boss: &WorldEntity) {
-    boss_emote(ctx, boss.guid, "The central gate opens!");
+    dialogue::say_by_guid(ctx, boss.guid, dialogue::script(-1533139));
     set_object(ctx, boss, GATE, true);
     for guid in gothik_adds::nearby(ctx, boss, 300.0) {
         eventai::start_zone_combat(ctx, guid);
@@ -650,8 +641,8 @@ pub fn advance_gothik(ctx: &ReducerContext, timer: GothikTimer) {
                 t.phase = GothikPhase::Balcony(index + 1);
                 now + delay * 1000
             } else if teleport(ctx, &boss, RIGHT) {
-                boss_emote(ctx, boss.guid, "%s teleports into the fray!");
                 dialogue::say_by_guid(ctx, boss.guid, 13028);
+                dialogue::say_by_guid(ctx, boss.guid, dialogue::script(-1533138));
                 spell::strip_spell_auras(ctx, boss.guid, &[IMMUNE]);
                 t.landed(now, 15000);
                 if short_side(ctx, t.instance_id, gate, 1) {
