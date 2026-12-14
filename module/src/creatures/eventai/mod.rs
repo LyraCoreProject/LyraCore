@@ -86,7 +86,8 @@ pub(crate) use model::{DefaultMovement, HomePose, HomePosition, MovementInform, 
 #[cfg(test)]
 pub(crate) use model::{
     DirectStartForAll, ExtraCreatureAction, ExtraCreatureInstruction, GuardedLists, PointMove,
-    RespawnInstruction, ScriptEventCondition, SelectedCreatureInstruction, TerminateCondition,
+    RespawnInstruction, ScriptChangeInstruction, ScriptEventCondition, SelectedCreatureInstruction,
+    TerminateCondition,
 };
 #[cfg(test)]
 pub(crate) use model::{LimitedSummon, RunningSummon};

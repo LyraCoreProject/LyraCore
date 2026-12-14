@@ -43,6 +43,16 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/spell.rs", function = "only_script_effects_carry_the_spell_script_dispatch_marker", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "spell_scripts_grant_an_item_and_cast_the_mount_flourish_for_the_rider", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_remove_items_and_reject_missing_items_or_zero_counts", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_the_event_switch_and_overwrite_independent", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_time_the_source_cooldown_and_clear_one_or_all", rung = "unit" },
+    { path = "module/src/creatures/eventai/loader.rs", function = "direct_changes_parse_the_same_operands_as_delayed_commands", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_tracer.rs", function = "direct_script_changes_route_items_to_players_and_cooldowns_to_the_source", rung = "unit" },
+    { path = "module/src/game_events.rs", function = "script_overwrite_moves_the_start_and_repairs_an_expired_end", rung = "unit" },
+    { path = "module/src/spell/cast/cooldown.rs", function = "forced_player_cooldowns_replace_held_or_fully_expired_entries_only", rung = "unit" },
+    { path = "module/tests/world_scripts.rs", function = "spell_scripts_apply_the_hit_then_change_inventory_events_and_cooldowns_in_order", rung = "durable_module" },
     { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "sight_visits_the_standing_cell_before_a_nearer_player_across_the_boundary", rung = "unit" },
     { path = "module/src/taxi.rs", function = "scripted_taxi_allows_an_unpositioned_source_but_checks_real_departures", rung = "unit" },
     { path = "module/src/creatures/presentation.rs", function = "script_flight_changes_both_flight_bits_without_losing_walk_mode", rung = "unit" },
@@ -647,12 +657,6 @@ symbol = "object_command"
 evidence = "World Source 46417908, patch 10. Of 200 rows, 189 target a spawn, eight search by entry and generic scripts 1589103, 1589203 and 175266 provide no selector. Movement script 1439202 swaps the final participants. See vmangos d9173eca Map::ScriptCommand_ActivateGameObject and GameObject::Use."
 
 [[known_gaps]]
-description = "Both compilers translate command 17. The delayed script tables omit spell_scripts, so spell 11513 still cannot grant the Full Leaden Collection Phial through its script. Other commands or conditions can still prevent a script from running."
-path = "crates/lyracore-shared/src/eventai.rs"
-symbol = "ScriptTable"
-evidence = "World Source 46417908, patch 10. Eight gossip_scripts rows, quest_start_scripts 8995 and spell_scripts 11513 each grant one item. All ten entries exist. vmangos d9173eca ScriptMgr.cpp checks prototype and amount. Map::ScriptCommand_CreateItem prefers the player target, then the player source. Player::StoreNewItemInInventorySlot silently declines a grant that cannot fit."
-
-[[known_gaps]]
 description = "Both compilers translate command 19 for creatures. EventAI presentation skips dead creatures and non-guardian pets. Equipment changes update virtual items and displays only. Combat effects of virtual equipment remain a creature_world_behavior gap."
 path = "module/src/creatures/presentation.rs"
 symbol = "apply_equipment"
@@ -797,12 +801,6 @@ symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 19 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
-description = "The spell script table has no Relay import or table dispatch. The patch-10 source has 40 spell_scripts command rows. The mount_flourish Golden Trace records command 15 in spell_scripts 5784 as the follow-on cast of 31725."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "Scripts::compile"
-evidence = "World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 by query. vmangos d9173eca ScriptMgr::LoadSpellScripts and Spell::EffectScriptEffect."
-
-[[known_gaps]]
 description = "EventAI speech uses one base string for every listener. On aggro, a Dark Iron Raider (2149) says 'Get him!' even to a German client, which should receive 'Schnappt ihn!'"
 path = "module/src/creatures/eventai/engine.rs"
 symbol = "eventai_broadcast"
@@ -825,34 +823,6 @@ description = "The Eternal Flame script in the Sunken Temple cannot increment th
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:1224-1252 handles 37 SCRIPT_COMMAND_SET_INST_DATA. World Source generic_scripts 850220 supplies field 10, value 1 and operation 1. src/game/Maps/ScriptCommands.h:450 names the increment. src/scripts/eastern_kingdoms/swamp_of_sorrows/sunken_temple/sunken_temple.h:39 names field 10 and src/scripts/eastern_kingdoms/swamp_of_sorrows/sunken_temple/instance_sunken_temple.cpp:502-503,567-568 writes and reads it. LyraCore importer/src/eventai_vmangos_scripts.rs:667-685,769-982 only recognizes selected assignments. importer/src/eventai_vmangos.rs:1133-1145 rejects arithmetic operations."
-
-
-[[known_gaps]]
-description = "Neither script compiler can remove a specified item count from the player target or fall back to the player source. No row in the pinned World Source uses command 40."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_command"
-evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:1329-1342 handles 40 SCRIPT_COMMAND_REMOVE_ITEM. All eleven tables loaded by ScriptMgr have zero rows for this command. LyraCore importer/src/eventai_vmangos.rs:1472-1689 and importer/src/eventai_vmangos_scripts.rs:769-982 reject the command number."
-
-
-[[known_gaps]]
-description = "Neither script compiler can start or stop a world event with the supplied overwrite option. No row in the pinned World Source uses command 53."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_command"
-evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:1633-1641 handles 53 SCRIPT_COMMAND_GAME_EVENT. All eleven tables loaded by ScriptMgr have zero rows for this command. LyraCore importer/src/eventai_vmangos.rs:1472-1689 and importer/src/eventai_vmangos_scripts.rs:769-982 reject the command number."
-
-
-[[known_gaps]]
-description = "Neither script compiler can add a timed spell cooldown to the source unit and report the duration to a player. No row in the pinned World Source uses command 57."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_command"
-evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:1713-1733 handles 57 SCRIPT_COMMAND_ADD_SPELL_COOLDOWN. All eleven tables loaded by ScriptMgr have zero rows for this command. LyraCore importer/src/eventai_vmangos.rs:1472-1689 and importer/src/eventai_vmangos_scripts.rs:769-982 reject the command number."
-
-
-[[known_gaps]]
-description = "Neither script compiler can clear one spell cooldown or all of the source unit's cooldowns for spell ID zero. No row in the pinned World Source uses command 58."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_command"
-evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:1736-1755 handles 58 SCRIPT_COMMAND_REMOVE_SPELL_COOLDOWN. All eleven tables loaded by ScriptMgr have zero rows for this command. LyraCore importer/src/eventai_vmangos.rs:1472-1689 and importer/src/eventai_vmangos_scripts.rs:769-982 reject the command number."
 
 
 [[known_gaps]]

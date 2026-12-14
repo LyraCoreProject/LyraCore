@@ -1248,6 +1248,52 @@ fn meeting_stone_queues_the_provided_player_only() {
 }
 
 #[test]
+fn direct_script_changes_route_items_to_players_and_cooldowns_to_the_source() {
+    use relay::{ScriptChange, ScriptItem};
+    let remove = ScriptChange::RemoveItem(ScriptItem {
+        entry: 7586,
+        count: 2,
+    });
+    let add = ScriptChange::AddCooldown(relay::ScriptCooldown {
+        spell: 42,
+        duration_ms: 8000,
+    });
+    let clear = ScriptChange::RemoveCooldown(0);
+    let event = ScriptChange::GameEvent(relay::ScriptGameEvent {
+        entry: 7,
+        start: true,
+        overwrite: false,
+    });
+    let step =
+        |change, target| CreatureInstruction::Change(ScriptChangeInstruction { change, target });
+    let definition = native_definition(
+        EventAiSubject::Entry(ENTRY),
+        vec![aggro_rule(
+            10,
+            vec![
+                step(remove, InstructionTarget::ProvidedTarget),
+                step(add, InstructionTarget::SelfActor),
+                step(clear, InstructionTarget::ProvidedTarget),
+                step(event, InstructionTarget::SelfActor),
+                step(remove, InstructionTarget::SelfActor),
+            ],
+        )],
+    );
+    let mut scenario = world(0).eventai_native_definition(definition);
+    EngageSink::engage(&mut scenario, CREATURE, TARGET, Pull::Noticed);
+    assert_eq!(
+        scenario.script_changes,
+        [
+            (TARGET, remove),
+            (CREATURE, add),
+            (TARGET, clear),
+            (CREATURE, event)
+        ]
+    );
+    assert!(scenario.eventai_running_events.borrow().contains(&7));
+}
+
+#[test]
 fn create_item_only_grants_to_a_player() {
     let item = relay::ScriptItem {
         entry: 7586,

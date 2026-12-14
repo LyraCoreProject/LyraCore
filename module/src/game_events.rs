@@ -116,12 +116,14 @@ pub struct GameEventStatus {
     pub next_creature_data_id: u64,
 }
 
-/// An Operator's start or stop, which holds until the Operator clears it.
+/// An Operator hold lasts until cleared. Script commands yield at the next calendar pass.
 #[table(accessor = game_event_override)]
 pub struct GameEventOverride {
     #[primary_key]
     pub event_entry: u32,
     pub running: bool,
+    #[default(false)]
+    pub until_next_pass: bool,
 }
 
 /// Event.Announce defaults to off. The singleton exists only while enabled.
@@ -392,7 +394,58 @@ fn resolved_state(ctx: &ReducerContext, event: &GameEvent, now: i64) -> GameEven
     }
 }
 
+// vMaNGOS d9173eca GameEventMgr::StartEvent/StopEvent, lines 72-113.
+// Stop backs up by minutes. The end repair adds the raw length in seconds.
+fn overwrite_window(event: &mut GameEvent, start: bool, now: i64) {
+    let length = i64::from(event.length_mins);
+    event.start_secs = if start { now } else { now - length * 60 };
+    if event.end_secs <= event.start_secs {
+        event.end_secs = event.start_secs + length;
+    }
+}
+
+pub(crate) fn script_event(
+    ctx: &ReducerContext,
+    event_entry: u32,
+    start: bool,
+    overwrite: bool,
+) -> Result<(), String> {
+    let events = ctx.db.game_event();
+    let mut event = events
+        .event_entry()
+        .find(event_entry)
+        .filter(|row| row.length_mins > 0)
+        .ok_or_else(|| format!("unknown or zero-length game event {event_entry}"))?;
+    if overwrite {
+        overwrite_window(&mut event, start, crate::time::now_secs(ctx) as i64);
+        events.event_entry().update(event);
+    }
+    let overrides = ctx.db.game_event_override();
+    if overrides
+        .event_entry()
+        .find(event_entry)
+        .is_none_or(|row| row.until_next_pass)
+    {
+        overrides.event_entry().delete(event_entry);
+        overrides.insert(GameEventOverride {
+            event_entry,
+            running: start,
+            until_next_pass: true,
+        });
+    }
+    reconcile(ctx);
+    Ok(())
+}
+
 fn progress(ctx: &ReducerContext) {
+    let overrides = ctx.db.game_event_override();
+    for row in overrides
+        .iter()
+        .filter(|row| row.until_next_pass)
+        .collect::<Vec<_>>()
+    {
+        overrides.event_entry().delete(row.event_entry);
+    }
     let now = crate::time::now_secs(ctx) as u32;
     if script_enabled(ctx, war_effort::CAMPAIGN) {
         war_effort::progress(ctx, now);
@@ -778,6 +831,7 @@ fn hold(ctx: &ReducerContext, event_entry: u32, running: bool) -> Result<(), Str
     overrides.insert(GameEventOverride {
         event_entry,
         running,
+        until_next_pass: false,
     });
     reconcile(ctx);
     Ok(())
@@ -799,14 +853,15 @@ pub fn debug_event_stop(ctx: &ReducerContext, event_entry: u32) -> Result<(), St
 #[reducer]
 pub fn debug_event_clear(ctx: &ReducerContext, event_entry: u32) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
-    if !ctx
-        .db
-        .game_event_override()
+    let overrides = ctx.db.game_event_override();
+    if overrides
         .event_entry()
-        .delete(event_entry)
+        .find(event_entry)
+        .is_none_or(|row| row.until_next_pass)
     {
         return Err(format!("game event {event_entry} has no Operator hold"));
     }
+    overrides.event_entry().delete(event_entry);
     reconcile(ctx);
     Ok(())
 }
@@ -885,6 +940,21 @@ mod tests {
             occurrence_mins: 1_440,
             length_mins: 720,
         }
+    }
+
+    #[test]
+    fn script_overwrite_moves_the_start_and_repairs_an_expired_end() {
+        let mut e = event(false, false, night());
+        let now = NIGHT_START + 100;
+        let end = e.end_secs;
+        overwrite_window(&mut e, true, now);
+        assert_eq!((e.start_secs, e.end_secs), (now, end));
+        assert!(in_window(e.occurrence(), now));
+        overwrite_window(&mut e, false, now);
+        assert_eq!(e.start_secs, now - 720 * 60);
+        assert!(!in_window(e.occurrence(), now));
+        overwrite_window(&mut e, true, end);
+        assert_eq!(e.end_secs, end + 720);
     }
 
     #[test]

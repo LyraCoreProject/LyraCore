@@ -497,6 +497,7 @@ pub enum RelayInstruction {
     DespawnAndReturn(super::model::ScriptDespawn),
     SetFly(bool),
     TaxiPath(u32),
+    Change(ScriptChange),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -565,6 +566,88 @@ impl ScriptTeleport {
 pub struct ScriptItem {
     pub entry: u32,
     pub count: u32,
+}
+
+/// vMaNGOS d9173eca Maps/ScriptCommands.cpp, commands 40, 53, 57 and 58.
+/// Both script engines use the same operands and mutation paths.
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ScriptChange {
+    RemoveItem(ScriptItem),
+    GameEvent(ScriptGameEvent),
+    AddCooldown(ScriptCooldown),
+    RemoveCooldown(u32),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScriptGameEvent {
+    pub entry: u32,
+    pub start: bool,
+    pub overwrite: bool,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScriptCooldown {
+    pub spell: u32,
+    pub duration_ms: u32,
+}
+
+impl ScriptChange {
+    pub(super) fn parse(fields: &[&str]) -> Result<Self, String> {
+        match fields {
+            ["remove-item", entry, count] => Ok(Self::RemoveItem(ScriptItem::parse(entry, count)?)),
+            ["game-event", entry, start, overwrite] => Ok(Self::GameEvent(ScriptGameEvent {
+                entry: nonzero_u32(entry, "game event")?,
+                start: parse_bool(start)?,
+                overwrite: parse_bool(overwrite)?,
+            })),
+            ["add-cooldown", spell, ms] => Ok(Self::AddCooldown(ScriptCooldown {
+                spell: nonzero_u32(spell, "cooldown spell")?,
+                duration_ms: nonzero_u32(ms, "cooldown duration")?,
+            })),
+            ["remove-cooldown", spell] => Ok(Self::RemoveCooldown(parse_u32(spell)?)),
+            _ => Err("invalid script change".into()),
+        }
+    }
+
+    pub(super) fn validate(self, ctx: &ReducerContext) -> Result<(), String> {
+        match self {
+            Self::RemoveItem(item)
+                if ctx
+                    .db
+                    .game_item_template()
+                    .entry()
+                    .find(item.entry)
+                    .is_none() =>
+            {
+                Err(format!("missing item template {}", item.entry))
+            }
+            Self::AddCooldown(ScriptCooldown { spell, .. }) | Self::RemoveCooldown(spell)
+                if spell != 0 && ctx.db.game_spell().spell_id().find(spell).is_none() =>
+            {
+                Err(format!("missing cooldown spell {spell}"))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    pub(super) fn apply(self, ctx: &ReducerContext, guid: u64) -> Result<(), String> {
+        match self {
+            Self::RemoveItem(item) => {
+                let mut plan = crate::items::ItemStoragePlan::read(ctx, guid);
+                plan.destroy_up_to(ctx, item.entry, item.count);
+                plan.commit(ctx).map_err(String::from)
+            }
+            Self::GameEvent(event) => {
+                crate::game_events::script_event(ctx, event.entry, event.start, event.overwrite)
+            }
+            Self::AddCooldown(ScriptCooldown { spell, duration_ms }) => {
+                crate::spell::cast::script_cooldown(ctx, guid, spell, Some(duration_ms))
+            }
+            Self::RemoveCooldown(spell) => {
+                crate::spell::cast::script_cooldown(ctx, guid, spell, None)
+            }
+        }
+    }
 }
 
 impl ScriptItem {
@@ -1177,6 +1260,7 @@ fn validate_definition_dependencies(
                         *faction_template,
                     ));
                 }
+                RelayInstruction::Change(change) => change.validate(ctx)?,
                 RelayInstruction::CreateItem(item)
                     if ctx
                         .db
@@ -1809,6 +1893,9 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
             area,
             "meeting stone area",
         )?)),
+        ["remove-item" | "game-event" | "add-cooldown" | "remove-cooldown", ..] => {
+            ScriptChange::parse(&fields).map(RelayInstruction::Change)
+        }
         ["create-item", entry, count] => Ok(RelayInstruction::CreateItem(ScriptItem::parse(
             entry, count,
         )?)),
@@ -2709,6 +2796,14 @@ fn apply_leaf_for_pair(
             crate::pvp::script_flag(ctx, player()?, *enabled);
             Ok(())
         }
+        RelayInstruction::Change(change) => {
+            let recipient = if matches!(change, ScriptChange::RemoveItem(_)) {
+                player()?.guid
+            } else {
+                guid
+            };
+            change.apply(ctx, recipient)
+        }
         RelayInstruction::CreateItem(_) | RelayInstruction::MeetingStone(_) => {
             let player = player()?.guid;
             if let RelayInstruction::CreateItem(item) = instruction {
@@ -2965,10 +3060,30 @@ fn apply_leaf_for_pair(
                 return crate::spell::cast_from_trap(ctx, &request);
             }
             let source = live_unit_in_run(ctx, run, guid)?;
-            if source.is_player() {
-                return Err("script spell source must be a creature".into());
-            }
             live_unit_in_run(ctx, run, target_guid)?;
+            // ScriptCommands.cpp:632-645 uses CastSpell directly for a player.
+            // Only creatures go through TryToCast's extra targeting checks.
+            if source.is_player() {
+                return crate::spell::start_creature_spell(
+                    ctx,
+                    crate::spell::CreatureSpellStart {
+                        caster_guid: guid,
+                        caster_level: source.level as u8,
+                        spell_id: cast.spell_id,
+                        mode: match cast.start_mode {
+                            super::SpellStartMode::Direct => {
+                                crate::spell::CreatureSpellStartMode::Direct
+                            }
+                            super::SpellStartMode::Triggered => {
+                                crate::spell::CreatureSpellStartMode::Triggered
+                            }
+                        },
+                        target: crate::spell::CreatureSpellTarget::Unit(target_guid),
+                        interrupt_previous: cast.interrupt_previous,
+                        admission: crate::spell::CreatureSpellCasterAdmission::Living,
+                    },
+                );
+            }
             let context = super::EventContext {
                 current_target_guid: Some(target_guid),
                 invoker_guid: Some(target_guid),

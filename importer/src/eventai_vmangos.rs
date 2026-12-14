@@ -67,6 +67,7 @@ pub(crate) struct Source {
     evaluable: BTreeSet<u32>,
     quests: BTreeSet<u32>,
     spells: BTreeSet<u32>,
+    game_events: BTreeSet<u32>,
     items: BTreeSet<u32>,
     spell_lists: BTreeSet<u32>,
     factions: BTreeSet<u32>,
@@ -545,6 +546,23 @@ impl Source {
             .map(|table| table.source_table())
             .map(|table| Ok((table, commands(source, table)?)))
             .collect::<Result<BTreeMap<_, _>>>()?;
+        let game_events = if std::iter::once(&scripts)
+            .chain(delayed.values())
+            .flat_map(|table| table.values().flatten())
+            .any(|command| command.kind == 53)
+        {
+            source
+                .columns("game_event", &["entry", "length"])?
+                .iter()
+                .filter_map(|row| match row.number::<u32>("length") {
+                    Ok(0) => None,
+                    Ok(_) => Some(row.number("entry")),
+                    Err(error) => Some(Err(error)),
+                })
+                .collect::<Result<_>>()?
+        } else {
+            BTreeSet::new()
+        };
         let wanted = std::iter::once(&scripts)
             .chain(delayed.values())
             .flat_map(|table| table.values().flatten())
@@ -566,6 +584,7 @@ impl Source {
                 })
                 .collect::<Result<_>>()?,
             scripts,
+            game_events,
             delayed,
             broadcasts,
             predicates,
@@ -1353,15 +1372,42 @@ impl Source {
         Ok(format!("meeting-stone:{area}"))
     }
 
-    fn create_item(&self, command: &Command) -> std::result::Result<String, String> {
+    // vMaNGOS d9173eca ScriptMgr::LoadScripts and Maps/ScriptCommands.h, 53/57/58.
+    fn event_or_cooldown(&self, command: &Command) -> std::result::Result<String, String> {
+        let [id, value, overwrite, _] = command.longs;
+        match command.kind {
+            53 if id != 0 && self.game_events.contains(&id) => Ok(format!(
+                "game-event:{id}:{}:{}",
+                u8::from(value != 0),
+                u8::from(overwrite != 0)
+            )),
+            53 => Err("command:53:missing-event".into()),
+            58 if id == 0 || self.spells.contains(&id) => Ok(format!("remove-cooldown:{id}")),
+            57 if id != 0 && self.spells.contains(&id) => {
+                let ms = value
+                    .checked_mul(1000)
+                    .filter(|&ms| ms != 0)
+                    .ok_or("command:57:duration")?;
+                Ok(format!("add-cooldown:{id}:{ms}"))
+            }
+            _ => Err(format!("command:{}:missing-spell", command.kind)),
+        }
+    }
+
+    fn item_command(&self, command: &Command) -> std::result::Result<String, String> {
         let [entry, count, ..] = command.longs;
         if entry == 0 || !self.items.contains(&entry) {
-            return Err("command:17:missing-item".into());
+            return Err(format!("command:{}:missing-item", command.kind));
         }
         if count == 0 {
-            return Err("command:17:amount".into());
+            return Err(format!("command:{}:amount", command.kind));
         }
-        Ok(format!("create-item:{entry}:{count}"))
+        let action = if command.kind == 40 {
+            "remove-item"
+        } else {
+            "create-item"
+        };
+        Ok(format!("{action}:{entry}:{count}"))
     }
 
     // ScriptMgr checks all three item references even when the command resets the template.
@@ -1446,9 +1492,33 @@ impl Source {
         if c.flags & !31 != 0 {
             return Err("command-flags".into());
         }
-        // Talk credit and group failure accept the player on either side. With no
+        if matches!(c.kind, 57 | 58) {
+            // The final source is the actor unless the script swaps in a selected unit.
+            let source = match (c.flags & 3, c.target, c.target_params) {
+                (0, _, _) | (3, 0, [0, 0]) => "self".to_owned(),
+                (1, _, _) => "provided".to_owned(),
+                (2, 10 | 11 | 24, _) => delayed::creature_selection(self, templates, c)?,
+                (2, _, _) => {
+                    let selector = Command {
+                        flags: 0,
+                        ..c.clone()
+                    };
+                    if matches!(c.target, 22 | 23) {
+                        selector.map_event_unit()?
+                    } else {
+                        selector.target()?.to_owned()
+                    }
+                }
+                _ => return Err(unsupported()),
+            };
+            return Ok(format!("{}:{source}", self.event_or_cooldown(c)?));
+        }
+        if c.kind == 53 {
+            return self.event_or_cooldown(c);
+        }
+        // Item commands, talk credit and group failure accept the player on either side. With no
         // selector or guard, swapping the original creature and player is immaterial.
-        if matches!(c.kind, 70 | 83)
+        if matches!(c.kind, 17 | 40 | 70 | 83)
             && c.target == 0
             && c.target_params == [0; 2]
             && c.flags & 3 != 0
@@ -1736,7 +1806,7 @@ impl Source {
             }
             16 => Ok(format!("play-sound:{a}:{b}:{target}")),
             36 => Ok(format!("{}:{target}", self.meeting_stone(c)?)),
-            17 => Ok(format!("{}:{target}", self.create_item(c)?)),
+            17 | 40 => Ok(format!("{}:{target}", self.item_command(c)?)),
             18 if actor && b == 0 && no_extra => Ok(format!("force-despawn:{a}")),
             18 if actor && no_extra => Ok(format!("force-despawn:{a}:{b}")),
             // The target selection never changes the source without a swap.
@@ -2403,6 +2473,7 @@ mod tests {
             evaluable: BTreeSet::new(),
             quests: BTreeSet::from([41]),
             spells: BTreeSet::from([42]),
+            game_events: BTreeSet::new(),
             items: BTreeSet::new(),
             spell_lists: BTreeSet::new(),
             factions: BTreeSet::new(),

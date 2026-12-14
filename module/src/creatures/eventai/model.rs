@@ -932,6 +932,7 @@ pub enum CreatureInstruction {
     SetPvp(ScriptPvp),
     SelectedQuestCredit(SelectedQuestCredit),
     FollowEscort(bool),
+    Change(ScriptChangeInstruction),
     DespawnAndReturn(ScriptDespawn),
     TaxiPath(ScriptTaxi),
 }
@@ -1036,6 +1037,12 @@ pub enum ExtraCreatureAction {
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MeetingStoneInstruction {
     pub area: u32,
+    pub target: InstructionTarget,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScriptChangeInstruction {
+    pub change: super::relay::ScriptChange,
     pub target: InstructionTarget,
 }
 

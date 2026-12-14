@@ -321,6 +321,137 @@ pub(in crate::spell) fn aura_removed(ctx: &ReducerContext, aura: &Aura) {
     crate::native::spell::cooldown_event(ctx, caster, spell.spell_id);
 }
 
+// vMaNGOS d9173eca ScriptCommands.cpp:1713-1755, Player.cpp:22138-22310,
+// Creature.cpp:3280-3303 and SpellCaster.h::RemoveAllCooldowns.
+pub(crate) fn script_cooldown(
+    ctx: &ReducerContext,
+    caster: u64,
+    id: u32,
+    duration_ms: Option<u32>,
+) -> Result<(), String> {
+    let unit = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(caster)
+        .ok_or_else(|| format!("missing cooldown source {caster}"))?;
+    let player = unit.is_player();
+    let cds = ctx.db.game_spell_cd();
+    if id == 0 {
+        clear_script_cooldowns(ctx, caster, player);
+        return Ok(());
+    }
+    let spell = ctx
+        .db
+        .game_spell()
+        .spell_id()
+        .find(id)
+        .ok_or_else(|| format!("missing cooldown spell {id}"))?;
+    let old = cds
+        .by_caster()
+        .filter(caster)
+        .find(|row| row.spell_id == id);
+    let Some(ms) = duration_ms else {
+        if let Some(row) = old {
+            cds.id().delete(row.id);
+        }
+        if player {
+            crate::native::spell::clear_cooldown(ctx, caster, id);
+        }
+        return Ok(());
+    };
+    let now = crate::time::now(ctx);
+    if !player || old.as_ref().is_none_or(|cd| can_replace(cd, now)) {
+        let charmer = crate::spell::charm::is_character_charm(&unit).then_some(unit.owner_guid);
+        let owner = if player || unit.owner_guid == 0 {
+            caster
+        } else {
+            unit.owner_guid
+        };
+        let recovery = Recovery {
+            own: crate::spell::spell_modified_value(ctx, owner, SPELLMOD_COOLDOWN, &spell, ms),
+            category: spell.category,
+            shared: spell.category_cooldown_ms,
+            charmer,
+            ..Default::default()
+        };
+        if player {
+            recovery.start(ctx, caster, id);
+            if old.is_some() {
+                crate::native::spell::cooldown_event(ctx, caster, id);
+            }
+        } else {
+            recovery.record(ctx, caster, id);
+            if let Some(owner) = charmer {
+                crate::native::pet::charm_cooldown(
+                    ctx,
+                    owner,
+                    caster,
+                    id,
+                    if recovery.own != 0 {
+                        recovery.own
+                    } else {
+                        recovery.shared
+                    },
+                );
+            }
+        }
+    }
+    if player {
+        crate::native::spell::spell_cooldown(ctx, caster, id, ms);
+    }
+    Ok(())
+}
+
+fn can_replace(cd: &SpellCd, now: Timestamp) -> bool {
+    cd.held()
+        || (cd.ready_at <= now && cd.category_ready_micros <= now.to_micros_since_unix_epoch())
+}
+
+fn clear_script_cooldowns(ctx: &ReducerContext, caster: u64, player: bool) {
+    use crate::game_school_lockout;
+    use crate::spell::spellbook::game_player_spell;
+
+    let mut cleared = std::collections::BTreeSet::new();
+    let cds = ctx.db.game_spell_cd();
+    for row in cds.by_caster().filter(caster).collect::<Vec<_>>() {
+        if !player || !row.held() {
+            cleared.insert(row.spell_id);
+            cds.id().delete(row.id);
+        }
+    }
+    let locks = ctx.db.game_school_lockout();
+    let mut mask = 0;
+    for row in locks.by_caster().filter(caster).collect::<Vec<_>>() {
+        mask |= row.school;
+        locks.id().delete(row.id);
+    }
+    if !player {
+        ctx.db
+            .game_global_cooldown()
+            .by_caster_category()
+            .delete(caster);
+        return;
+    }
+    if mask != 0 {
+        let spells = ctx.db.game_spell();
+        cleared.extend(
+            ctx.db
+                .game_player_spell()
+                .by_character()
+                .filter(caster)
+                .filter_map(|row| spells.spell_id().find(row.spell_id))
+                .filter(|spell| {
+                    spell.school_mask & mask != 0 && spell.attributes & COOLDOWN_ON_EVENT == 0
+                })
+                .map(|spell| spell.spell_id),
+        );
+    }
+    for id in cleared {
+        crate::native::spell::clear_cooldown(ctx, caster, id);
+    }
+}
+
 pub(crate) fn start_spell_cooldown(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -348,6 +479,27 @@ pub(crate) fn record_spell_cooldown(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forced_player_cooldowns_replace_held_or_fully_expired_entries_only() {
+        let now = Timestamp::from_micros_since_unix_epoch(5_000_000);
+        let mut cd = SpellCd {
+            id: 1,
+            caster_guid: 2,
+            spell_id: 42,
+            ready_at: now,
+            category: 1,
+            category_ready_micros: 5_000_001,
+            item_id: 0,
+        };
+        assert!(!can_replace(&cd, now));
+        cd.category_ready_micros -= 1;
+        assert!(can_replace(&cd, now));
+        cd.ready_at = deadline(now, 1);
+        assert!(!can_replace(&cd, now));
+        cd.ready_at = Timestamp::from_micros_since_unix_epoch(i64::MAX);
+        assert!(can_replace(&cd, now));
+    }
 
     #[test]
     fn player_global_recovery_scales_before_the_map_interval() {

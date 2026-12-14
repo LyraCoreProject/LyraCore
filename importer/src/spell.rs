@@ -1375,8 +1375,8 @@ fn push_spell_effect_rows(
             } else {
                 effect_id - 87
             }
-        } else if kind == E_SCRIPTED && effect_id == 91 {
-            // EffectUnused still participates in effect immunity (zzOLDBrainwash).
+        } else if kind == E_SCRIPTED && matches!(effect_id, 77 | 91) {
+            // Preserve SCRIPT_EFFECT for Relay dispatch. EffectUnused still participates in effect immunity (zzOLDBrainwash).
             effect_id
         } else if matches!(kind, A_FLAG | A_CONTROL)
             // Minor Tremor names this source, not every kind of power tick.
@@ -6482,6 +6482,20 @@ pub(crate) mod tests {
             T_AREA_ENEMY
         );
         assert_eq!(resolve_instant_params(E_DISTRACT, 0, 0), (0, P_NONE));
+    }
+
+    #[test]
+    fn only_script_effects_carry_the_spell_script_dispatch_marker() {
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![Spell {
+            id: 5784,
+            effect: [3, 77, 0],
+            implicit_target_a: [1, 1, 0],
+            ..Default::default()
+        }];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        assert_eq!((rows.effects[0].kind, rows.effects[0].p1), (E_SCRIPTED, 0));
+        assert_eq!((rows.effects[1].kind, rows.effects[1].p1), (E_SCRIPTED, 77));
     }
 
     #[test]

@@ -165,6 +165,19 @@ impl ItemStoragePlan {
         })
     }
 
+    // Player::DestroyItemCount removes what is available and skips stacks in trade.
+    pub(crate) fn destroy_up_to(&mut self, ctx: &ReducerContext, entry: u32, count: u32) {
+        let offered = crate::trade::offered_items(ctx, self.character_guid);
+        let usable = |item: &ItemInstance| !offered.contains(&item.guid);
+        let available = self
+            .items
+            .iter()
+            .filter(|item| item.entry == entry && is_carried_slot(item.slot) && usable(item))
+            .fold(0u32, |total, item| total.saturating_add(item.stack_count));
+        consume_matching_stacks(&mut self.items, entry, count.min(available), usable)
+            .expect("count capped to matching untraded stacks");
+    }
+
     pub(crate) fn use_up_one(&mut self, item_guid: u64) -> Result<(), ActionRefusal> {
         let item = self
             .items
