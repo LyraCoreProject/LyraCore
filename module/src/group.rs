@@ -1724,7 +1724,10 @@ pub(crate) fn restore_membership(ctx: &ReducerContext, guid: u64) {
 }
 
 fn disband(ctx: &ReducerContext, group_id: u64, remaining: &[GroupMember], leaver: Option<u64>) {
-    ctx.db.game_group_leader_absence().group_id().delete(group_id);
+    ctx.db
+        .game_group_leader_absence()
+        .group_id()
+        .delete(group_id);
     // Include the leaver in the former roster when resolving rolls after disband.
     let mut all_guids: Vec<u64> = remaining.iter().map(|r| r.character_guid).collect();
 
@@ -1848,7 +1851,7 @@ pub(crate) fn announce_leader(ctx: &ReducerContext, group_id: u64, leader_guid: 
     );
 }
 
-fn member_online(ctx: &ReducerContext, guid: u64) -> bool {
+pub(crate) fn member_online(ctx: &ReducerContext, guid: u64) -> bool {
     if crate::peer::world_shard(ctx).is_some() {
         crate::native::realm_party::online(ctx, guid)
     } else {
@@ -1884,7 +1887,7 @@ fn leader_after_removal(
     leader_after_removal_with_presence(kind, remaining, leaving_guid, leader_guid, |_| true)
 }
 
-fn leader_after_removal_with_presence(
+pub(crate) fn leader_after_removal_with_presence(
     kind: GroupKind,
     remaining: &[GroupMember],
     leaving_guid: u64,

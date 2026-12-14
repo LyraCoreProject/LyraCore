@@ -485,7 +485,7 @@ pub(crate) fn cinematic_view(ctx: &ReducerContext, guid: u64, remote_cell: Optio
     let next = AoiViewer {
         remote: remote_cell.is_some(),
         cell: remote_cell.unwrap_or(unit.cell),
-        ..AoiViewer::of(&unit)
+        ..AoiViewer::of(ctx, &unit)
     };
     if viewer != next {
         if viewer.focus != 0 {

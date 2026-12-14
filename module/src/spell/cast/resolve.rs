@@ -138,6 +138,7 @@ impl LoadedSpell {
 }
 
 /// Resolves a cast now, skipping its cast time.
+#[cfg(feature = "debug_reducers")]
 pub(crate) fn resolve_cast(
     ctx: &ReducerContext,
     request: &CastRequest,

@@ -137,11 +137,12 @@ pub(super) fn left(ctx: &ReducerContext, seat: &BattlegroundPlayer) {
         return;
     };
     if group.leader_guid == seat.character_guid {
-        let leader = crate::group::leader_after_removal(
+        let leader = crate::group::leader_after_removal_with_presence(
             GroupKind::Raid,
             &remaining,
             seat.character_guid,
             group.leader_guid,
+            |guid| crate::group::member_online(ctx, guid),
         )
         .unwrap_or(first.character_guid);
         group.leader_guid = leader;

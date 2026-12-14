@@ -22,9 +22,7 @@ pub(crate) mod power_pool;
 mod simulation;
 
 pub(crate) use character_entity::{build_player_entity, character_faction, restore_vitals};
-#[cfg(test)]
-pub(crate) use near_point::arrival_point;
-pub(crate) use near_point::{near_point, near_point_with};
+pub(crate) use near_point::near_point;
 pub(crate) use placement::MoveClock;
 pub(crate) use plausibility::{
     score_and_log_movement, MovementDelta, AURA_FEATHER_FALL, AURA_HOVER,

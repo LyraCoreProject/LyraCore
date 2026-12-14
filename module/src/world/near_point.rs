@@ -16,7 +16,7 @@ pub(crate) fn near_point(
     })
 }
 
-pub(crate) fn near_point_with(
+fn near_point_with(
     ctx: &ReducerContext,
     center: u64,
     at: Position,
@@ -73,7 +73,7 @@ pub(crate) fn near_point_with(
 
 /// WorldObject::GetNearPointAroundPosition tests the original point first. Its
 /// alternate points omit the searcher's radius and its final fallback is the original.
-pub(crate) fn arrival_point(
+fn arrival_point(
     point: impl Fn(f32, f32) -> (f32, f32),
     gap: f32,
     center_radius: f32,

@@ -1,5 +1,5 @@
 use lyracore_shared::constants;
-use spacetimedb::{reducer, table, ReducerContext, Table, Timestamp};
+use spacetimedb::{table, ReducerContext, Table, Timestamp};
 
 use crate::gossip::{
     game_creature_gossip_menu_override, game_gossip_menu_profile, CreatureGossipMenuOverride,
@@ -364,7 +364,7 @@ pub const MOVEMENT_RANDOM: u8 = 1;
 pub const MOVEMENT_WAYPOINT: u8 = 2;
 
 #[cfg(feature = "debug_reducers")]
-#[reducer]
+#[spacetimedb::reducer]
 pub fn debug_normalize_spawn_timers(ctx: &ReducerContext, limit: u32) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     let spawns = ctx.db.game_creature_spawn();
@@ -653,30 +653,32 @@ pub(crate) fn insert_creature_entity(ctx: &ReducerContext, entity: WorldEntity) 
     try_insert_creature_entity(ctx, entity);
 }
 
+pub(crate) fn try_insert_creature_entity(ctx: &ReducerContext, entity: WorldEntity) -> bool {
+    insert_spawn(ctx, entity, true)
+}
+
+// Totem::Create has already adjusted the ground position for a swimming owner.
+pub(super) fn insert_at_chosen_height(ctx: &ReducerContext, entity: WorldEntity) -> bool {
+    insert_spawn(ctx, entity, false)
+}
+
 #[expect(
     clippy::disallowed_fields,
     reason = "a spawn places the row it inserts"
 )]
-pub(crate) fn try_insert_creature_entity(ctx: &ReducerContext, mut entity: WorldEntity) -> bool {
-    if let Some(floor) = crate::vmap::floor_z(
-        ctx,
-        entity.map_id,
-        entity.instance_id,
-        entity.x,
-        entity.y,
-        entity.z,
-    ) {
-        entity.z = entity.z.max(floor);
+fn insert_spawn(ctx: &ReducerContext, mut entity: WorldEntity, snap_to_floor: bool) -> bool {
+    if snap_to_floor {
+        if let Some(floor) = crate::vmap::floor_z(
+            ctx,
+            entity.map_id,
+            entity.instance_id,
+            entity.x,
+            entity.y,
+            entity.z,
+        ) {
+            entity.z = entity.z.max(floor);
+        }
     }
-    insert_at_chosen_height(ctx, entity)
-}
-
-// Totem::Create has already adjusted the ground position for a swimming owner.
-#[expect(
-    clippy::disallowed_fields,
-    reason = "publish the initial spawn position"
-)]
-pub(super) fn insert_at_chosen_height(ctx: &ReducerContext, mut entity: WorldEntity) -> bool {
     let Some(worn) = super::event_data::wear_at_spawn(ctx, &mut entity) else {
         spacetimedb::log::warn!(
             "creature {} cannot spawn with a missing event display addon",
