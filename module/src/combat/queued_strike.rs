@@ -15,6 +15,7 @@ pub(crate) struct QueuedStrikeDamage {
     pub(crate) bonus: u32,
     pub(crate) mod_flat: i32,
     pub(crate) mod_pct: i32,
+    pub(crate) crit_mods: (i32, i32),
 }
 
 pub(crate) fn queue(ctx: &ReducerContext, unit_guid: u64, spell_id: u32) {
@@ -101,6 +102,7 @@ pub(crate) fn damage(
         ) as u32,
         mod_flat,
         mod_pct,
+        crit_mods: crate::spell::spell_mod(ctx, attacker.guid, 15, strike),
     }
 }
 

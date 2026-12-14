@@ -679,7 +679,12 @@ pub(crate) fn weapon_strike_spell_damage(
     let versus = creature_bonus(ctx, attacker, target.guid, slot, strike.normalized);
     let base = crate::spell::apply_spell_mod(versus.apply(base), mods.0, mods.1);
     let base = crate::spell::bonuses::weapon_spell_damage_taken(ctx, spell, target.guid, base);
-    armor_mitigated(if crit { base * CRIT_MULT } else { base }, mit_pct)
+    let damage = if crit {
+        crate::spell::critical_damage(ctx, attacker.guid, spell, base)
+    } else {
+        base
+    };
+    armor_mitigated(damage, mit_pct)
 }
 
 fn predatory_strikes_pct(ctx: &ReducerContext, unit: &WorldEntity, profile: CombatProfile) -> u32 {
@@ -1133,12 +1138,15 @@ fn resolve_swing(
         | AttackOutcome::Evade => {
             return SwingRoll::zero(outcome);
         }
-        // CalculateSpellDamage doubles a queued crit before armor. CalculateMeleeDamage
-        // truncates the armored white hit before applying its outcome.
-        AttackOutcome::Crit if strike.is_some() => {
-            after_armor(base.saturating_mul(CRIT_MULT), defender.reduction)
-        }
-        AttackOutcome::Crit => after_armor(base, defender.reduction).saturating_mul(CRIT_MULT),
+        // Queued spell crits apply the modified bonus before armor. White swings
+        // double the truncated armored hit and never read spell modifiers.
+        AttackOutcome::Crit => match strike {
+            Some(strike) => after_armor(
+                crate::spell::critical_damage_under(base, 2, strike.crit_mods),
+                defender.reduction,
+            ),
+            None => after_armor(base, defender.reduction).saturating_mul(CRIT_MULT),
+        },
         AttackOutcome::Glancing => {
             let damage = after_armor(base, defender.reduction);
             let glanced = (damage as f32 * rolls.glancing) as u32;
@@ -1666,7 +1674,12 @@ mod queued_strike_tests {
             bonus: 1000,
             mod_flat: 0,
             mod_pct: 100,
+            crit_mods: (0, 50),
         });
+        assert_eq!(
+            resolve_swing(AttackOutcome::Crit, 0, rolls(9_999), (1, 1), maul, 0, 0),
+            (5005, AttackOutcome::Crit, 0)
+        );
         assert_eq!(
             resolve_swing(AttackOutcome::Normal, 0, rolls(9_999), (1, 1), maul, 0, 0),
             (2002, AttackOutcome::Normal, 0)

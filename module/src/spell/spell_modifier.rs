@@ -88,6 +88,18 @@ fn effect_operation(kind: u8, parameter: i32) -> Option<i32> {
             .any(|speed| i32::from(speed) == parameter)
     {
         Some(12)
+    } else if kind == A_MOD_SPEED
+        && [
+            SPEED_SWING,
+            SPEED_CAST,
+            SPEED_RANGED_SWING,
+            SPEED_EVERY_SWING,
+            SPEED_AMMO_SWING,
+        ]
+        .into_iter()
+        .any(|speed| i32::from(speed) == parameter)
+    {
+        Some(23)
     } else if kind == A_MOD_COMBAT
         && [
             COMBAT_ATTACK_POWER,
@@ -127,6 +139,80 @@ fn owner_for_modifiers(ctx: &ReducerContext, caster: u64, hdr: &Spell) -> Option
         return None;
     }
     modifier_owner(ctx, &ctx.db.game_world_entity().guid().find(caster)?)
+}
+
+// SpellCaster::SpellCriticalDamageBonus modifies only the extra damage.
+pub(crate) fn critical_damage(ctx: &ReducerContext, caster: u64, hdr: &Spell, damage: u32) -> u32 {
+    let mods = owner_for_modifiers(ctx, caster, hdr)
+        .map_or((0, 0), |owner| spell_mod(ctx, owner, 15, hdr));
+    critical_damage_under(damage, hdr.damage_class, mods)
+}
+
+pub(crate) fn critical_damage_under(damage: u32, class: u8, (flat, pct): (i32, i32)) -> u32 {
+    let bonus = if matches!(class, 2 | 3) {
+        damage
+    } else {
+        damage / 2
+    };
+    let adjusted = apply_signed_spell_mod(i64::from(bonus), flat, if bonus == 0 { 0 } else { pct });
+    (i64::from(damage) + adjusted).clamp(0, i64::from(u32::MAX)) as u32
+}
+
+// Aura::CalculatePeriodic leaves a zero timer on the map update cadence.
+pub(super) fn activation_time(ctx: &ReducerContext, caster: u64, hdr: &Spell, base: u32) -> u32 {
+    if base == 0 {
+        return 0;
+    }
+    let interval = owner_for_modifiers(ctx, caster, hdr).map_or(base, |owner| {
+        spell_modified_value(ctx, owner, 19, hdr, base)
+    });
+    if interval == 0 {
+        100
+    } else {
+        interval
+    }
+}
+
+fn modified_float(base: f32, (flat, pct): (i32, i32)) -> f32 {
+    if base == 0.0 {
+        return flat as f32;
+    }
+    (base + flat as f32) * (1.0 + pct as f32 / 100.0)
+}
+
+pub(crate) fn modified_threat(ctx: &ReducerContext, caster: u64, hdr: &Spell, base: f32) -> f32 {
+    if base == 0.0 {
+        return 0.0;
+    }
+    owner_for_modifiers(ctx, caster, hdr).map_or(base, |owner| {
+        modified_float(base, spell_mod(ctx, owner, 2, hdr))
+    })
+}
+
+// Non-unit DmgMultiplier values for build 5875's chained enemy and friendly effects.
+// Spell::InitializeDamageMultipliers starts at one, then compounds after each hit.
+fn chain_factor(spell: u32, index: u8) -> f32 {
+    if index != 0 {
+        return 1.0;
+    }
+    match spell {
+        421 | 930 | 2860 | 10605 | 12058 | 15305 | 16921 | 20831 | 21179 | 25021 => 0.7,
+        1064 | 10622 | 10623 | 14900 | 15799 | 16367 => 0.5,
+        16033 | 24680 | 28293 => 0.9,
+        20691 => 0.66,
+        23979 => 1.3,
+        24819 => 1.2,
+        26134 | 27286 | 32950 => 1.5,
+        28883 => 2.0,
+        _ => 1.0,
+    }
+}
+
+pub(super) fn chain_step(ctx: &ReducerContext, caster: u64, hdr: &Spell, index: u8) -> f32 {
+    let base = chain_factor(hdr.spell_id, index);
+    owner_for_modifiers(ctx, caster, hdr).map_or(base, |owner| {
+        modified_float(base, spell_mod(ctx, owner, 20, hdr))
+    })
 }
 
 // Spell::SetTargetMap applies SPELLMOD_JUMP_TARGETS before gathering candidates.
@@ -755,10 +841,36 @@ mod tests {
     }
 
     #[test]
-    fn relic_modifiers_select_attack_power_and_movement_without_swing_haste() {
+    fn critical_damage_modifies_only_the_bonus_after_halving_magic_damage() {
+        assert_eq!(critical_damage_under(101, 1, (0, 100)), 201);
+        assert_eq!(critical_damage_under(101, 2, (1, 50)), 254);
+        assert_eq!(critical_damage_under(101, 3, (0, 0)), 202);
+        assert_eq!(critical_damage_under(1, 1, (1, 100)), 2);
+    }
+
+    #[test]
+    fn chain_and_threat_modifiers_preserve_fractional_bases() {
+        assert_eq!(modified_float(2.5, (1, 50)), 5.25);
+        assert_eq!(modified_float(chain_factor(1064, 0), (0, 50)), 0.75);
+        assert_eq!(chain_factor(1064, 1), 1.0);
+        assert_eq!(chain_factor(421, 0), 0.7);
+        assert_eq!(chain_factor(28883, 0), 2.0);
+    }
+
+    #[test]
+    fn relic_modifiers_separate_attack_power_movement_and_haste() {
         use lyracore_shared::spell::taxonomy::*;
         assert_eq!(effect_operation(A_MOD_SPEED, SPEED_MOVE.into()), Some(12));
-        assert_eq!(effect_operation(A_MOD_SPEED, SPEED_SWING.into()), None);
+        for kind in [
+            SPEED_SWING,
+            SPEED_CAST,
+            SPEED_RANGED_SWING,
+            SPEED_EVERY_SWING,
+            SPEED_AMMO_SWING,
+        ] {
+            assert_eq!(effect_operation(A_MOD_SPEED, kind.into()), Some(23));
+        }
+        assert_eq!(effect_operation(A_MOD_SPEED, SPEED_SWIM.into()), None);
         assert_eq!(
             effect_operation(A_MOD_COMBAT, COMBAT_ATTACK_POWER.into()),
             Some(3)

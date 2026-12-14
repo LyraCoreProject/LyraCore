@@ -113,7 +113,7 @@ pub(crate) fn repair_cast_auras(ctx: &ReducerContext) {
         let period_ms = if effect.period_ms == 0 && header.cast_flags & CAST_FLAG_CHANNELED != 0 {
             100
         } else {
-            effect.period_ms
+            super::spell_modifier::activation_time(ctx, aura.caster_guid, &header, effect.period_ms)
         };
         let visible =
             super::cast::aura_has_visible_slot(ctx, &header, aura.caster_guid, aura.target_guid);
