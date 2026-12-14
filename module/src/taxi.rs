@@ -2050,6 +2050,10 @@ pub fn gw_ack_taxi_reply(
 }
 
 #[cfg(test)]
+#[path = "../../conformance/support/taxi_geometry.rs"]
+mod taxi_geometry;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use lyracore_shared::spatial::cell_id_at;
@@ -2647,6 +2651,55 @@ mod tests {
             straight_route().next_due_micros(0, 0, cell, Some(cell), &[]),
             1_000_000
         );
+    }
+
+    #[test]
+    fn the_stormwind_flight_checks_rest_at_the_first_zone_tick_in_elwynn() {
+        use lyracore_shared::terrain::cell_index;
+        use taxi_geometry::{AREA_CELLS, NODES, POINTS};
+
+        let mut points = POINTS;
+        points[0].1 = NODES[0].1;
+        let route = flown(
+            points
+                .into_iter()
+                .enumerate()
+                .map(|(index, (id, [x, y, z]))| GameTaxiPathNode {
+                    x: x as f32,
+                    y: y as f32,
+                    z: z as f32,
+                    ..point(id, 6, index as u32, 0)
+                })
+                .collect(),
+        );
+        let zone = |elapsed| {
+            let pos = route.position(elapsed).unwrap();
+            let cell = (cell_index(pos.x).unwrap(), cell_index(pos.y).unwrap());
+            AREA_CELLS
+                .iter()
+                .find(|(_, cells)| cells.contains(&cell))
+                .unwrap()
+                .0
+        };
+        // The old movement wakeup at 10.3 s was already over the border.
+        assert_eq!(zone(10_000_000), 1519);
+        assert_eq!(zone(10_300_000), 12);
+        let mut elapsed = 10_000_000;
+        let check = loop {
+            let pos = route.position(elapsed).unwrap();
+            let cell = cell_id_at(pos.x, pos.y);
+            let due = next_zone_check(elapsed);
+            let next = route.next_due_micros(elapsed, pos.point_index, cell, Some(cell), &[]);
+            assert!(next > elapsed);
+            if next >= due {
+                break next;
+            }
+            elapsed = next;
+        };
+        assert_eq!(check, 11_000_000);
+        assert_eq!(zone(check), 12);
+        // Late observer Golden Trace, passenger_zone_flags_delivery (field 190).
+        assert!((check / 1_000).abs_diff(11_492) <= 1_150);
     }
 
     #[test]
