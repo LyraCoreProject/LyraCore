@@ -2092,7 +2092,11 @@ pub(crate) fn controlled_by_a_character(ctx: &ReducerContext, unit_guid: u64) ->
 const FEIGN_RESISTED: i32 = 0x100;
 
 pub(super) fn preserve_feign_roll(aura: &Aura, kind: u8, p1: i32) -> i32 {
-    if kind == A_FLAG && p1 == AURA_FEIGN_DEATH && aura.eff_kind == kind {
+    if kind == A_FLAG
+        && p1 == AURA_FEIGN_DEATH
+        && aura.eff_kind == kind
+        && aura.eff_p1 & SOURCE_AURA_MASK == p1
+    {
         p1 | (aura.eff_p1 & FEIGN_RESISTED)
     } else {
         p1
