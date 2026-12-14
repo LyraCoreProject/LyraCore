@@ -2074,6 +2074,10 @@ pub(crate) fn apply_effect(
             EffectHit::none()
         }
         EffectKind::Dispel => apply_dispel(ctx, e, hdr, caster_guid, target_guid, level, points),
+        EffectKind::Sanctuary => {
+            crate::spell::sanctuary::apply(ctx, hdr, target_guid);
+            EffectHit::none()
+        }
         EffectKind::EnchantItemTemporary => {
             enchant_item_temporarily(ctx, e, caster_guid, item_target, points);
             EffectHit::none()
@@ -2108,6 +2112,7 @@ pub(crate) fn apply_effect(
         | EffectKind::AuraAbsorb
         | EffectKind::AuraModDamageDoneFlat
         | EffectKind::AuraModDamageTakenFlat
+        | EffectKind::AuraModAttackDamageTaken
         | EffectKind::AuraModSchoolCrit
         | EffectKind::AuraModDamageDonePct
         | EffectKind::AuraModHealingTaken
@@ -2435,6 +2440,8 @@ fn apply_damage_effect(
         E_DAMAGE | E_FINISHER_DAMAGE => {
             if e.spell_id == 25373 {
                 consume_leech(ctx, hdr, e, target_guid, points);
+            } else {
+                leech_to_caster(ctx, hdr, e, caster_guid, target_guid, points);
             }
             super::execute::on_damage(ctx, caster_guid, e);
             let points = super::druid::bite_points(ctx, caster_guid, e, points);
@@ -3347,6 +3354,65 @@ fn consume_heal(damage: f32, health: u32) -> f32 {
     damage.clamp(0.0, health as f32) * 2.0
 }
 
+/// The caster's heal from vmangos `Spell::EffectHealthLeech`: the damage after spell bonuses,
+/// capped at the target's health and before any mitigation, times the multiple.
+fn health_leech_heal(damage: f32, target_health: u32, multiple: f32) -> f32 {
+    (damage.max(0.0) as u32).min(target_health) as f32 * multiple
+}
+
+/// An `E_DAMAGE` row from SPELL_EFFECT_HEALTH_LEECH heals a living caster when it reaches a living
+/// target; `p1` is the multiple in hundredths. The damage itself stays with the damage effect.
+pub(super) fn leech_to_caster(
+    ctx: &ReducerContext,
+    hdr: &Spell,
+    effect: &SpellEffect,
+    caster_guid: u64,
+    target_guid: u64,
+    points: i32,
+) {
+    if effect.kind != E_DAMAGE || effect.p1 <= 0 || points < 0 {
+        return;
+    }
+    let entities = ctx.db.game_world_entity();
+    let (Some(caster), Some(target)) = (
+        entities.guid().find(caster_guid).filter(|u| !u.dead),
+        entities.guid().find(target_guid).filter(|u| !u.dead),
+    ) else {
+        return;
+    };
+    let damage =
+        bonuses::spell_damage_done_float(ctx, hdr, effect, caster_guid, points as f32, false);
+    let damage = bonuses::spell_damage_taken(ctx, hdr, effect, caster_guid, target_guid, damage, 1);
+    let multiple = crate::spell::leech::effect_multiple(
+        ctx,
+        hdr.spell_id,
+        caster_guid,
+        effect.p1 as f32 / 100.0,
+    );
+    let heal = bonuses::round_damage(
+        ctx,
+        caster_guid,
+        health_leech_heal(damage, target.health, multiple),
+    );
+    heal_unit(ctx, caster_guid, heal);
+    // SpellCaster::DealHeal logs the heal when the caster or the healed unit is a Character.
+    if caster.is_player() {
+        SpellCastEvent::insert(
+            ctx,
+            SpellCastEvent {
+                healed: heal.max(0) as u32,
+                ..SpellCastEvent::tick_log(
+                    ctx,
+                    caster_guid,
+                    hdr.spell_id,
+                    &caster,
+                    SpellCastEventKind::LeechHealLog,
+                )
+            },
+        );
+    }
+}
+
 fn consume_leech(
     ctx: &ReducerContext,
     hdr: &Spell,
@@ -3619,6 +3685,16 @@ mod effect_handler_tests {
         assert_eq!(super::caster_master(None, 0), None);
         assert_eq!(super::caster_master(None, 7), Some(7));
         assert_eq!(super::caster_master(Some(42), 7), Some(42));
+    }
+
+    #[test]
+    fn a_health_leech_heals_its_multiple_of_the_damage_capped_at_the_targets_health() {
+        // Death Coil 6789 heals its caster the damage it rolls; a target with less health caps it.
+        assert_eq!(super::health_leech_heal(286.7, 1000, 1.0), 286.0);
+        assert_eq!(super::health_leech_heal(286.0, 100, 1.0), 100.0);
+        // Blood Leech 11898 heals three times the damage; a negative roll heals nothing.
+        assert_eq!(super::health_leech_heal(15.0, 1000, 3.0), 45.0);
+        assert_eq!(super::health_leech_heal(-5.0, 1000, 3.0), 0.0);
     }
 
     #[test]

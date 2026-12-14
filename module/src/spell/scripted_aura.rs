@@ -208,6 +208,9 @@ pub(super) fn applied(ctx: &ReducerContext, spell: u32, caster: u64, target: u64
             clear(ctx, caster, spell);
         }
         29266 if units.guid().find(target).is_some_and(|u| !u.is_player()) => {
+            if let Some(unit) = units.guid().find(target) {
+                super::sanctuary::interrupt_casts_on(ctx, &unit, false);
+            }
             super::interrupt_cast(ctx, target);
             crate::combat::disengage_keeping_tag(ctx, target);
             crate::threat::clear_for_unit(ctx, target);

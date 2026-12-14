@@ -1694,15 +1694,29 @@ pub fn ranged_impact(ctx: &ReducerContext, shot: RangedImpactSchedule) {
         }
         return;
     }
+    let ranged_spell = ctx.db.game_spell().spell_id().find(shot.ranged_spell_id);
+    // vmangos DoAllEffectOnTarget checks a travelling spell's immunity again when it lands, with
+    // the schools its launch checked.
+    let school_mask = ranged_spell
+        .as_ref()
+        .map_or(SCHOOL_MASK_PHYSICAL, |spell| spell.school_mask)
+        | (1 << shot.school);
+    if crate::spell::immune_to_school(ctx, &target, school_mask) {
+        if shot.ranged_spell_id != 0 {
+            crate::native::combat::spell_log_miss(
+                ctx,
+                shot.attacker_guid,
+                shot.target_guid,
+                shot.ranged_spell_id,
+                crate::spell::CAST_MISS_IMMUNE,
+            );
+        }
+        return;
+    }
     // An auto-repeat shot lands as a white hit; a Weapon Strike also keeps its spell.
-    let strike = ctx
-        .db
-        .game_spell()
-        .spell_id()
-        .find(shot.ranged_spell_id)
-        .is_some_and(|spell| {
-            spell.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_RANGED_AUTO_REPEAT == 0
-        });
+    let strike = ranged_spell.is_some_and(|spell| {
+        spell.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_RANGED_AUTO_REPEAT == 0
+    });
     // vmangos breaks a Weapon Strike's stealth on hit, not at launch.
     if strike {
         crate::spell::end_stealth_of_attacker(ctx, shot.attacker_guid);

@@ -441,6 +441,44 @@ fn a_cast_ranged_strike_that_an_absorb_takes_whole_fires_the_victims_absorb_proc
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_auto_shot_spares_a_creature_that_becomes_immune_while_it_flies() {
+    let mut standalone = Standalone::start("ranged-impact-immune-in-flight");
+    let wolf = stage(&mut standalone);
+    insert_shot_spell(&standalone, AUTO_SHOT, PHYSICAL, DAMAGE_CLASS_RANGED);
+    // 15 yards at 30 yards a second: the shot is still in flight after the launch ticks.
+    standalone.assert_sql(&format!(
+        "UPDATE game_spell SET speed_yps = {} WHERE spell_id = {AUTO_SHOT}",
+        AUTO_SHOT_ROW_SPEED.0
+    ));
+    equip_ranged(&standalone, THROWN, 0);
+    aim(&standalone, wolf, AUTO_SHOT);
+
+    launch(&standalone, &[NORMAL_TABLE_ROLL, 0, NOT_BLOCKING_ROLL]);
+    assert_eq!(
+        standalone
+            .query_rows("SELECT scheduled_id FROM game_ranged_impact_schedule")
+            .len(),
+        1,
+        "the shot is in flight"
+    );
+    standalone.assert_sql(&format!(
+        "UPDATE game_creature_template SET school_immune_mask = {PHYSICAL} \
+         WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    standalone.assert_call("debug_advance_roll_batch", &[FLIGHT_TICKS]);
+
+    assert!(standalone
+        .query_rows("SELECT scheduled_id FROM game_ranged_impact_schedule")
+        .is_empty());
+    assert_eq!(
+        health(&standalone, wolf),
+        WOLF_HEALTH,
+        "vmangos DoAllEffectOnTarget rechecks a travelling spell's immunity when it lands"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_missed_auto_shot_fires_the_victims_miss_proc() {
     let mut standalone = Standalone::start("ranged-impact-auto-shot-miss");
     let wolf = stage(&mut standalone);
@@ -643,6 +681,12 @@ fn face_each_other(standalone: &Standalone, wolf: u64) {
 
 // Fires one shot from scripted swing draws (table, weapon, partial block) and lets it land.
 fn shoot(standalone: &Standalone, draws: &[u32]) {
+    launch(standalone, draws);
+    standalone.assert_call("debug_advance_roll_batch", &[FLIGHT_TICKS]);
+}
+
+// Fires one shot from scripted swing draws and stops while it is in flight.
+fn launch(standalone: &Standalone, draws: &[u32]) {
     let draws = format!(
         "[{}]",
         draws
@@ -654,7 +698,6 @@ fn shoot(standalone: &Standalone, draws: &[u32]) {
     standalone.assert_call("debug_script_swing_draws", &[&PLAYER.to_string(), &draws]);
     standalone.force_melee_swing(1);
     standalone.assert_call("debug_advance_roll_batch", &[SHOT_TICKS]);
-    standalone.assert_call("debug_advance_roll_batch", &[FLIGHT_TICKS]);
 }
 
 fn stage_strike(standalone: &Standalone, weapon_damage: u32) {

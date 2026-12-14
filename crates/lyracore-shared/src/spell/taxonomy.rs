@@ -128,6 +128,9 @@ effect_kinds! {
     A_SPLIT_DAMAGE_FLAT => AuraSplitDamageFlat = 0xE3,
     // p0 selects the incoming schools, amount is the chance in percent.
     A_REFLECT_SCHOOL => AuraReflectSchool = 0xE4,
+    // Spell.dbc auras 125 and 126 (melee) and 113 and 114 (ranged): p0 is 1 for ranged attacks;
+    // p1 is 1 when the amount is a percent of the damage taken, 0 when it is flat points.
+    A_MOD_ATTACK_DAMAGE_TAKEN => AuraModAttackDamageTaken = 0xE5,
     E_SUMMON_GUARDIANS => SummonGuardians = 0x27,
     E_ADD_EXTRA_ATTACKS => AddExtraAttacks = 0x28,
     // Effect points are the duration in seconds; p0 is the enchantment id.
@@ -180,6 +183,9 @@ effect_kinds! {
     E_SUMMON_CRITTER => SummonCritter = 0x44,
     // Effect 8 on mana. p1 is the caster's return percentage, zero defaults to 100.
     E_DRAIN_MANA => DrainMana = 0x45,
+    // Spell.dbc effect 79: hostile units stop their casts, missiles and attacks at the target; a
+    // Vanish also takes the target out of combat.
+    E_SANCTUARY => Sanctuary = 0x46,
 }
 
 pub const KIND_AURA_BIT: u8 = 0x80;
@@ -417,6 +423,7 @@ mod tests {
         assert_eq!(E_BLOCK, 0x43);
         assert_eq!(E_SUMMON_CRITTER, 0x44);
         assert_eq!(E_DRAIN_MANA, 0x45);
+        assert_eq!(E_SANCTUARY, 0x46);
         assert_eq!(A_PERIODIC_DAMAGE, 0x90);
         assert_eq!(A_PERIODIC_HEAL, 0x91);
         assert_eq!(A_PERIODIC_SELF_TRIGGER, 0x94);
@@ -442,6 +449,7 @@ mod tests {
         assert_eq!(A_MOD_POWER_COST_PCT, 0xD9);
         assert_eq!(A_SPLIT_DAMAGE_FLAT, 0xE3);
         assert_eq!(A_REFLECT_SCHOOL, 0xE4);
+        assert_eq!(A_MOD_ATTACK_DAMAGE_TAKEN, 0xE5);
         for k in [
             E_DAMAGE, E_HEAL, E_ENERGIZE, E_DISPEL, E_TRIGGER, E_SCRIPTED,
         ] {
