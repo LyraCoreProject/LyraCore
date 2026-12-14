@@ -239,7 +239,7 @@ fn player_commands_answer_privately_and_dismount_removes_the_mount_spell() {
     use lyracore_shared::spell::taxonomy::{A_MOUNTED, P_DISPLAY_ID, T_SELF};
 
     const MOUNT: u32 = 5_143_716;
-    let (shard, guid, _) = fixture("chat-player-commands");
+    let (shard, guid, account) = fixture("chat-player-commands");
     let mut own = enter(&shard, guid);
     let recipient = NativeAudience::Connection(own.connection_id());
     let mut command = |kind: u32, text: &str, reply: Option<&str>| {
@@ -353,6 +353,19 @@ fn player_commands_answer_privately_and_dismount_removes_the_mount_spell() {
     assert!(mounted());
     command(0, "!DiS", None);
     assert!(!mounted());
+
+    shard.assert_call(
+        "set_chat_command_help",
+        &[r#""ticket close""#, "3", r#""Close a ticket""#, "4"],
+    );
+    command(0, ".help ticket", Some("There is no help for that command"));
+    shard.assert_call("set_chat_help_access", &[&account, "4", "0"]);
+    command(
+        0,
+        ".help ticket",
+        Some("Command ticket have subcommands:\n    close"),
+    );
+    command(5, "!help ticket close", Some("Close a ticket"));
 }
 
 #[test]
