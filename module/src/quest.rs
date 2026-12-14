@@ -3255,17 +3255,12 @@ fn destroy_quest_bonded_required_items(ctx: &ReducerContext, player_guid: u64, q
     if quest_bonded.is_empty() {
         return;
     }
-    let offered = crate::trade::offered_items(ctx, player_guid);
     let copies: Vec<u64> = ctx
         .db
         .game_item_instance()
         .by_owner_guid()
         .filter(player_guid)
-        .filter(|item| {
-            quest_bonded.contains(&item.entry)
-                && quest_item_position(item)
-                && !offered.contains(&item.guid)
-        })
+        .filter(|item| quest_bonded.contains(&item.entry) && quest_item_position(item))
         .map(|item| item.guid)
         .collect();
     for guid in copies {
@@ -3294,9 +3289,9 @@ fn take_source_item(
         return Ok(());
     }
     // TakeOrReplaceQuestStartItems checks ownership including the bank, then destroys
-    // only carried copies. A partial stack alone is left intact.
+    // only carried copies. A partial stack alone is left intact. An offer is not a
+    // trade commit. remove_items spends unoffered stacks first and updates the offer.
     let required = quest.src_item_count.max(1);
-    let offered = crate::trade::offered_items(ctx, player_guid);
     let mut owned = 0u32;
     let mut carried = 0u32;
     for row in ctx
@@ -3304,7 +3299,7 @@ fn take_source_item(
         .game_item_instance()
         .by_owner_guid()
         .filter(player_guid)
-        .filter(|row| row.entry == entry && !offered.contains(&row.guid))
+        .filter(|row| row.entry == entry)
     {
         if crate::items::is_carried_slot(row.slot) {
             carried = carried.saturating_add(row.stack_count);

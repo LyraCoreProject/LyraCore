@@ -3231,6 +3231,12 @@ fn a_reconnecting_passenger_enters_the_world_before_resuming_taxi() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_reconnect_on_the_last_taxi_segment_lands_on_the_next_tick() {
     let (shard, passenger, _) = fixture("taxi-last-segment-reconnect");
+    // Persist the departing rider before editing the saved position. The default
+    // disconnect grace would leave the live rider at the beginning of the route.
+    shard.assert_call(
+        "native_set_world_settings",
+        &[r#""Welcome to LyraCore.""#, "false", "1", "false"],
+    );
     shard.assert_sql(&format!(
         "UPDATE game_character SET x = 0, y = 0, z = 0 WHERE guid = {passenger}"
     ));

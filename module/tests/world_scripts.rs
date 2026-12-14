@@ -269,6 +269,8 @@ fn shown(shard: &Standalone, guid: u64) -> bool {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_button_checks_the_required_objects_pose_and_the_guard_life_before_use() {
     let shard = publish("button-requirements");
+    // GMs bypass use requirements.
+    shard.assert_sql("UPDATE game_account SET gm_level = 0 WHERE username = 'TEST'");
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET map_id = 0, x = 100, y = 100, z = 100 WHERE guid = {CHARACTER}"
     ));
@@ -554,6 +556,8 @@ fn add_aura_uses_the_other_unit_as_caster_and_only_overrides_duration_when_reque
         targets.sort_unstable();
         targets
     };
+    // Map::ScriptsStart queues even zero-delay commands for the next update.
+    shard.assert_call("debug_advance_roll_batch", &["1"]);
     assert_eq!(recipients(), [CHARACTER, wolf]);
     shard.assert_call("debug_advance_roll_batch", &["40"]);
     assert_eq!(recipients(), [CHARACTER]);
