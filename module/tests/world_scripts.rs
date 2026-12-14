@@ -267,6 +267,61 @@ fn shown(shard: &Standalone, guid: u64) -> bool {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_button_checks_the_required_objects_pose_and_the_guard_life_before_use() {
+    let shard = publish("button-requirements");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET map_id = 0, x = 100, y = 100, z = 100 WHERE guid = {CHARACTER}"
+    ));
+    spawn_gameobject(&shard, BUTTON_ENTRY, BUTTON, 100.0);
+    spawn_gameobject(&shard, SUMMONED_ENTRY, BUTTON, 101.0);
+    let button = packed_gameobject_spawn_guid(BUTTON_ENTRY);
+    let other = packed_gameobject_spawn_guid(SUMMONED_ENTRY);
+    shard.insert_row(
+        "game_gameobject_requirement",
+        &[("go_guid", &button), ("required_guid", &other)],
+    );
+    let entry = BUTTON_ENTRY.to_string();
+    let args = ["1", entry.as_str()];
+    let blocked = || {
+        support::refused(
+            &shard,
+            "debug_use_gameobject_entry",
+            &args,
+            "requirement not met",
+        )
+    };
+    blocked();
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject SET state = 2 WHERE guid = {other}"
+    ));
+    blocked();
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject SET state = 1 WHERE guid = {other}"
+    ));
+    shard.assert_call("debug_use_gameobject_entry", &args);
+
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &["1", &TEST_WOLF_ENTRY.to_string(), "1.0"],
+    );
+    let guard: u64 = number(
+        &shard.query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+        ))[0],
+        "guid",
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject_requirement SET required_guid = {guard} WHERE go_guid = {button}"
+    ));
+    blocked();
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET dead = true WHERE guid = {guard}"
+    ));
+    shard.assert_call("debug_use_gameobject_entry", &args);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn another_pull_does_not_extend_a_buttons_auto_close_timer() {
     let shard = publish("button-auto-close");
     shard.assert_sql(&format!(
@@ -502,4 +557,34 @@ fn add_aura_uses_the_other_unit_as_caster_and_only_overrides_duration_when_reque
     assert_eq!(recipients(), [CHARACTER, wolf]);
     shard.assert_call("debug_advance_roll_batch", &["40"]);
     assert_eq!(recipients(), [CHARACTER]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_bell_already_in_view_rings_once_for_a_mid_hour_start() {
+    let shard = publish("bell-manual-start");
+    // 01:30 on a twelve-hour clock, so the bell strikes just once.
+    shard.assert_call("debug_start_virtual_clock", &["1800019800000000"]);
+    shard.insert_row(
+        "game_event",
+        &[
+            ("event_entry", &78u32),
+            ("length_mins", &1u32),
+            ("scripted", &true),
+        ],
+    );
+    shard.insert_row(
+        "game_gameobject_script_start",
+        &[("entry", &175885u32), ("script_name", &"go_bells")],
+    );
+    spawn_gameobject(&shard, 175885, 5, 100.0);
+    let timer = format!(
+        "SELECT due_micros FROM game_gameobject_ai_timer WHERE go_guid = {}",
+        packed_gameobject_spawn_guid(175885)
+    );
+    shard.assert_call("debug_advance_roll_batch", &["60"]);
+    assert_eq!(shard.query_rows(&timer).len(), 1);
+    shard.assert_call("debug_event_start", &["78"]);
+    shard.assert_call("debug_advance_roll_batch", &["200"]);
+    assert!(shard.query_rows(&timer).is_empty());
 }

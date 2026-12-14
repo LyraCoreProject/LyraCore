@@ -1362,6 +1362,14 @@ to its binding: that it was picked open, or that it is a gift, with the entry in
 it. No row means neither. A gift is the same Item under its gift entry until it is opened. Trade,
 buyback, Mail and the Auction House keep this state; only a trade renames the wrapper, to the giver.
 
+`game_gameobject_requirement` maps each restricted placement to a creature or object spawn.
+The `gameobjects` import replaces these rows. Use checks resolve both placements in the
+current Instance. A living guard or an inactive object blocks use while present.
+
+`game_go_collider.cell` indexes small models by their origin. Rays always include cell zero
+for oversized models and rows from before the index was added. Reimport `--go-models` to
+load chest geometry and rebuild the index. An opened or restocking chest lets rays through.
+
 `game_gameobject_query` (`module/src/gameobject.rs`) stores the icon and 24 signed data words
 for each imported GameObject template. The `gameobjects` family populates this private table.
 Until reimport, queries reconstruct the available words from gameplay fields and use an empty icon.
@@ -2757,9 +2765,9 @@ same values. `PLAYER_SKILL_INFO` packs the signed temporary bonus in the low hal
 bonus in the high half, in both CREATE and VALUES. Equip removal, Aura expiry and repair update
 these fields and weapon crit. Defense bonuses also reach white melee hit, avoidance, crit and
 glancing calculations, including maximum defense against another Character. Skill requirements
-for equipment, skinning, gathering and locks also include bonuses. Fishing retains its existing
-loot selection without a skill-dependent success roll; its 11 ModSkill equipment items deliver
-the correct bonus fields but do not change that missing roll.
+for equipment, skinning, gathering and locks also include bonuses. The native fishing bobber
+checks effective Fishing skill against the area minimum and uses it for the catch roll.
+A successful catch rolls for a skill point using earned skill alone.
 Flattened defense enchantments still use the separate item-stat fold. Their bonus fields are
 absent, and their positive bonus is added after a negative skill Aura has clamped at zero. The
 feature ledger records this remaining item-enchantment representation and delivery gap.
@@ -2777,7 +2785,7 @@ feature ledger records this remaining item-enchantment representation and delive
 | 22 ModResistance | 74 | resistance_bonus; flat school mask | Correct | 12956 |
 | 23 PeriodicTriggerSpell | 9 | periodic trigger needs mechanics | Inert | 758 |
 | 29 ModStat | 1 | effective_stat supports self auras; selected effect 35 needs area mechanics | Inert for the selected Item | 7363 |
-| 30 ModSkill | 206 | signed skill points; combat, skill requirements and client bonuses | Correct bonuses; fishing success roll remains absent | 7515 |
+| 30 ModSkill | 206 | signed skill points; combat, skill requirements and client bonuses | Includes native fishing success | 7515 |
 | 31 ModIncreaseSpeed | 62 | run_speed lacks faithful mounted and slow composition | Inert | 17625 |
 | 42 ProcTriggerSpell | 52 | item proc restrictions not certified | Inert | 4070 |
 | 43 ProcTriggerDamage | 1 | item proc restrictions not certified | Inert | 16550 |

@@ -1,3 +1,4 @@
+pub(crate) mod ammunition;
 mod buyback;
 pub(crate) mod dynflags;
 mod economy;

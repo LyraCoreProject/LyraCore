@@ -131,7 +131,8 @@ fn rings(sound: u32, hour: u64) -> u8 {
 }
 
 fn check_bell(ctx: &ReducerContext, object: &GameObject, now: u64) {
-    // Event 78 is active for the first minute of each Realm Clock hour.
+    // Event-linked bells reappear on each start. The two Arathi Basin bells can
+    // already be present when event 78 starts, including an Operator start.
     if crate::game_events::running(ctx, 78) {
         let area = crate::terrain::area_at(ctx, object.map_id, object.x, object.y);
         let zone = area.as_ref().map_or(0, crate::terrain::zone_of);
@@ -152,12 +153,7 @@ fn check_bell(ctx: &ReducerContext, object: &GameObject, now: u64) {
             return;
         }
     }
-    next_hour(ctx, object.guid, now);
-}
-
-fn next_hour(ctx: &ReducerContext, guid: u64, now: u64) {
-    const HOUR: u64 = 3_600_000_000;
-    schedule(ctx, guid, ObjectAction::BellCheck, HOUR - now % HOUR);
+    schedule(ctx, object.guid, ObjectAction::BellCheck, 1_000_000);
 }
 
 fn faire_music(active: impl Fn(u32) -> bool) -> (Option<u32>, u64) {
@@ -267,9 +263,8 @@ pub(crate) fn advance(ctx: &ReducerContext, now: u64) -> usize {
                         }),
                         4_000_000,
                     );
-                } else {
-                    next_hour(ctx, guid, now);
                 }
+                // go_bells::once is reset by a new AI, never by the hour changing.
             }
             ObjectAction::FaireMusic => {
                 let (music, delay) = faire_music(|id| crate::game_events::running(ctx, id));

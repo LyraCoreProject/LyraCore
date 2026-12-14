@@ -137,35 +137,89 @@ pub struct GameObjectSight {
 
 impl GameObjectSight {
     pub(crate) fn object(&self, ctx: &ReducerContext, instance_id: u64) -> Option<GameObject> {
-        let guid = if let (Some(point), true) = (pool_point_id_of(self.go_guid), instance_id != 0) {
-            PoolScope::Instance {
-                instance_id,
-                map_id: self.map_id,
-            }
-            .active_guid(ctx, point)?
-        } else {
-            spawn_in(ctx, self.go_guid, instance_id)
-        };
-        ctx.db
-            .game_gameobject()
-            .guid()
-            .find(guid)
-            .filter(|o| o.map_id == self.map_id && o.instance_id == instance_id)
+        placed_object(ctx, self.go_guid, self.map_id, instance_id)
     }
 }
 
-pub(crate) fn sight(ctx: &ReducerContext, object: &GameObject) -> Option<GameObjectSight> {
-    let guid = if let Some(id) = pool_copy_id_of(object.guid) {
-        pool_point_guid(
-            ctx.db
-                .game_gameobject_pool_copy()
-                .copy_id()
-                .find(id)?
-                .point_id,
-        )
+fn placed_object(
+    ctx: &ReducerContext,
+    source: u64,
+    map_id: u32,
+    instance_id: u64,
+) -> Option<GameObject> {
+    let guid = if let (Some(point), true) = (pool_point_id_of(source), instance_id != 0) {
+        PoolScope::Instance {
+            instance_id,
+            map_id,
+        }
+        .active_guid(ctx, point)?
     } else {
-        spawn_guid_of(ctx, object)
+        spawn_in(ctx, source, instance_id)
     };
+    ctx.db
+        .game_gameobject()
+        .guid()
+        .find(guid)
+        .filter(|o| o.map_id == map_id && o.instance_id == instance_id)
+}
+
+fn placement_guid(ctx: &ReducerContext, object: &GameObject) -> Option<u64> {
+    if let Some(id) = pool_copy_id_of(object.guid) {
+        let copy = ctx.db.game_gameobject_pool_copy().copy_id().find(id)?;
+        Some(pool_point_guid(copy.point_id))
+    } else {
+        Some(spawn_guid_of(ctx, object))
+    }
+}
+
+#[table(accessor = game_gameobject_requirement)]
+pub struct GameObjectRequirement {
+    #[primary_key]
+    pub go_guid: u64,
+    pub required_guid: u64,
+}
+
+// GameObject::IsUseRequirementMet only considers a prerequisite present in this map copy.
+fn requirement_met(ctx: &ReducerContext, object: &GameObject, user: u64) -> bool {
+    use crate::game_creature_spawn;
+    let Some(requirement) = placement_guid(ctx, object)
+        .and_then(|guid| ctx.db.game_gameobject_requirement().go_guid().find(guid))
+    else {
+        return true;
+    };
+    if crate::auth::is_game_master(ctx, user) {
+        return true;
+    }
+    let source = requirement.required_guid;
+    let scope = (object.map_id, object.instance_id);
+    if is_gameobject_guid(source) {
+        // The stored pose translates GO_STATE_ACTIVE (0) to 1, distinct from the use timer.
+        return placed_object(ctx, source, scope.0, scope.1)
+            .is_none_or(|required| required.despawned || required.state == 1);
+    }
+    let guid = if object.instance_id == 0 {
+        source
+    } else {
+        let Some(copy) = ctx
+            .db
+            .game_creature_spawn()
+            .by_source_guid()
+            .filter(source)
+            .find(|spawn| (spawn.map_id, spawn.instance_id) == scope)
+        else {
+            return true;
+        };
+        copy.guid
+    };
+    ctx.db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .is_none_or(|unit| (unit.map_id, unit.instance_id) != scope || unit.dead)
+}
+
+pub(crate) fn sight(ctx: &ReducerContext, object: &GameObject) -> Option<GameObjectSight> {
+    let guid = placement_guid(ctx, object)?;
     ctx.db
         .game_gameobject_sight()
         .go_guid()
@@ -656,6 +710,7 @@ crate::outside_table_catalog!(
     game_gameobject_query,
     game_gameobject_visibility,
     game_gameobject_sight,
+    game_gameobject_requirement,
     game_gameobject_script_start,
     game_gameobject_summoned_spawn
 );
@@ -2557,6 +2612,12 @@ fn reachable_go(
     {
         return Err(ReachRefusal::OutOfRange);
     }
+    if !requirement_met(ctx, &go, caster_guid) {
+        return Err(ReachRefusal::Refused(ActionRefusal::new(
+            ActionRefusalKind::CannotAct,
+            "gameobject requirement not met",
+        )));
+    }
     Ok((go, tmpl))
 }
 
@@ -3297,10 +3358,11 @@ fn use_script(
 }
 
 /// A summoned chest's timer counts down to its hiding, so only an opener shows it was opened.
-fn opened_phase(ctx: &ReducerContext, chest: &GameObject) -> ChestPhase {
+pub(crate) fn opened_phase(ctx: &ReducerContext, chest: &GameObject) -> ChestPhase {
     let phase = chest_phase(chest.state, chest.respawn_at_micros, chest.despawned);
     if phase == ChestPhase::Opened
         && chest.state == 0
+        && !chest::restocking(ctx, chest.guid)
         && summoned_only(ctx, chest)
         && ctx
             .db

@@ -9,6 +9,10 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["gameobject_world"]
 prerequisites = []
 tests = [
+    { path = "importer/src/go_model.rs", function = "chest_models_join_doors_and_buttons_but_fishing_holes_do_not", rung = "unit" },
+    { path = "module/src/go_collider.rs", function = "short_rays_include_overlapping_cells_and_the_oversized_model_bucket", rung = "unit" },
+    { path = "module/tests/go_collision.rs", function = "closed_doors_block_only_their_own_instance", rung = "durable_module" },
+    { path = "module/tests/world_scripts.rs", function = "a_bell_already_in_view_rings_once_for_a_mid_hour_start", rung = "durable_module" },
     # GameObject.cpp:464-551 and GridNotifiers.h:1228-1236. The immutable dump has
     # 2,924 spell-bearing positive-radius placement/template pairs, with radii 2..20.
     { path = "module/src/gameobject/environment.rs", function = "environmental_traps_check_height_and_skip_zero_radius_links", rung = "unit" },
@@ -123,10 +127,10 @@ symbol = "collect_gameobject_spawns"
 evidence = "Compatibility Manifest gameobjects.spawn-flags; conformance/vmangos-port-census/gameobjects.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Bells use the Realm Clock UTC hour and check event 78 on creation and at hour boundaries. A manual mid-hour start can be missed."
+description = "Bells count strikes using the Realm Clock UTC hour. A reference server configured for another local time zone can strike a different count."
 path = "module/src/gameobject/lifecycle.rs"
 symbol = "check_bell"
-evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:213-252 checks event activity on AI updates and reads localtime. The immutable game_event row 78 has a 60-minute period and one-minute duration."
+evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:213-252 checks event activity on AI updates and reads localtime. check_bell now rechecks event 78 while waiting and consumes the trigger once per appearance, but still derives the hour directly from Unix time."
 
 [[known_gaps]]
 description = "The environmental trap search covers placed traps near connected players. Script summons and named traps with special targeting such as Alterac Valley mines need separate handling."
@@ -163,12 +167,6 @@ description = "A Scourge Invasion Circle summons its Necrotic Shard directly wit
 path = "module/src/creatures/eventai/scourge.rs"
 symbol = "circle"
 evidence = "vmangos d9173eca src/scripts/world/scourge_invasion.cpp:261-268 scourge_invasion_go_circle. World Source 46417908 spell_template 28344 has one summon effect for 16136."
-
-[[known_gaps]]
-description = "A ready chest with a collision model cannot block a line of sight ray. vmangos enables the model while the chest is ready and disables it as its loot state changes."
-path = "module/src/go_collider.rs"
-symbol = "register"
-evidence = "Source reading at c16fa4b8f. register accepts only doors and buttons for the dynamic ray query in module/src/vmap.rs ray. vmangos d9173eca src/game/vmap/GameObjectModel.cpp GameObjectModel::construct admits eligible chest displays with valid bounds and models. src/game/Objects/GameObject.cpp AddToWorld inserts the model and UpdateCollisionState tests GO_READY for chests."
 
 [[known_gaps]]
 description = "A quest chest that has loot for the viewer lacks the activation flag on CREATE. A change in quest eligibility also fails to refresh that flag while the chest stays in view."
