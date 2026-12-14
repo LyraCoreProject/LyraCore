@@ -1996,3 +1996,29 @@ fn a_refused_battleground_summon_spends_the_offer() {
     let rows = shard.query_rows("SELECT map_id FROM game_world_entity WHERE guid = 1");
     assert_ne!(rows[0]["map_id"], "489");
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn mount_flourish_includes_the_rider_and_observers_even_on_foot() {
+    let (_shard, mut wire, master) = stage("mount-flourish", 1000);
+    for mounted in [false, true] {
+        if mounted {
+            assert_eq!(replies(&activate(&mut wire, &master)), [status(0)]);
+        }
+        let result = wire
+            .call("native_world_receive", json!([0x171, []]))
+            .unwrap();
+        let mut replies = result.packets().iter().filter(|p| p.opcode == Some(0x172));
+        let packet = replies.next().unwrap();
+        assert_eq!(packet.body, 1u64.to_le_bytes());
+        assert_eq!(
+            packet.audience,
+            lyracore_test_support::NativeAudience::Aoi {
+                layer: 0,
+                entity_guid: 1,
+                exclude_connection: None,
+            }
+        );
+        assert!(replies.next().is_none());
+    }
+}
