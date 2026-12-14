@@ -90,6 +90,51 @@ fn a_temporary_enchantment_falls_off_when_its_time_runs_out() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_enchantment_does_not_run_out_while_its_owner_is_logged_out() {
+    let mut standalone = Standalone::start("temporary-enchantment-offline");
+    stage(&mut standalone, 3);
+    let blade = item_guid(&standalone, FIXTURE_BLADE);
+    standalone.assert_call(
+        "debug_use_item_on_item",
+        &["1", &item_slot(&standalone, FIXTURE_CONSUMABLE), MAINHAND],
+    );
+    assert!(coating(&standalone, blade).is_some());
+
+    // The Character logs out with about three seconds left on the coating.
+    let logout_micros = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_micros();
+    standalone.assert_sql("DELETE FROM game_world_entity WHERE guid = 1");
+    standalone.assert_sql(&format!(
+        "UPDATE game_character SET online = false, last_logout_micros = {logout_micros} \
+         WHERE guid = 1"
+    ));
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    assert!(
+        coating(&standalone, blade).is_some(),
+        "the offline time is not spent"
+    );
+
+    let mut connection = standalone.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    connection
+        .call("native_world_open", serde_json::json!([42]))
+        .unwrap();
+    connection
+        .call("debug_native_enter_world", serde_json::json!([1]))
+        .unwrap();
+    assert!(
+        coating(&standalone, blade).is_some(),
+        "the coating is back with its remaining time"
+    );
+    assert!(
+        poll_until(POLL_TIMEOUT, || coating(&standalone, blade).is_none()),
+        "it still runs out once the Character is online"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_poison_without_an_item_target_is_refused_and_not_spent() {
     let mut standalone = Standalone::start("temporary-enchantment-refused");
     stage(&mut standalone, THIRTY_MINUTES_S);

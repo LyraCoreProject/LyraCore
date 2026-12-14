@@ -52,11 +52,11 @@ pub(crate) use guids::{allocate_item_guids, item_guid_exists, next_item_guid};
 pub(crate) use inventory::bag_contents;
 pub(crate) use inventory::{
     apply_auto_bank_item, apply_autostore_item, apply_equip_item, apply_equip_profile_upgrade,
-    apply_item_destroy, apply_item_move, apply_item_split, apply_unequip_item, bank_access,
-    can_receive, changes_equip_state_in_combat, check_can_use, check_can_use_ammo,
-    check_slot_family, expire_conjured_items, first_free_storage_slot, has_free_slot, is_bank_slot,
-    is_carried_slot, is_equipped_bag_slot, is_unequipped_carried_slot, validate_bag_dest_slot,
-    BankTransfer,
+    apply_item_destroy, apply_item_move, apply_item_split, apply_item_swap, apply_unequip_item,
+    bank_access, can_receive, changes_equip_state_in_combat, check_can_use, check_can_use_ammo,
+    destroy_zone_limited_items, expire_conjured_items, first_free_storage_slot, has_free_slot,
+    is_bank_slot, is_carried_slot, is_equipped_bag_slot, is_unequipped_carried_slot,
+    validate_bag_dest_slot, BankTransfer,
 };
 pub(crate) use lockpicking::{check_item_lock, unlock_item_target};
 pub(crate) use ops::{
@@ -91,6 +91,7 @@ pub use rules::weapon_subclass;
 pub(crate) use tables::{equipped_items, item_in_slot, item_is_broken, items_in_slots};
 pub(crate) use temporary_enchantment::{
     enchant_item_temporarily, forget_item as forget_temporary_enchantment,
+    resume_after_offline as resume_temporary_enchantments_after_offline,
     spend_charge as spend_temporary_enchantment_charge, temporary_enchant_id,
     temporary_enchantment,
 };

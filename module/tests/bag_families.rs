@@ -725,6 +725,43 @@ fn armour_waits_out_combat_and_a_stun_but_a_weapon_does_not_wait_for_combat() {
     assert_eq!(held(&shard, RECRUITS_TUNIC), [(23, 1)]);
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_swap_refused_on_the_return_move_names_the_displaced_item_first() {
+    let (shard, mut wire) = stage("bag-swap-return-refused");
+    grant(&shard, RECRUITS_TUNIC, 1);
+    move_by_sql(&shard, RECRUITS_TUNIC, CHEST);
+    grant(&shard, FIXTURE_BLADE, 1);
+    let tunic = item_guid(&shard, CHEST);
+    let blade = item_guid(&shard, 23);
+
+    // The worn tunic goes to the backpack, but the blade cannot take the chest slot back.
+    let replies = inventory_replies(
+        &mut wire,
+        CMSG_SWAP_ITEM,
+        vec![INVENTORY, 23, INVENTORY, CHEST],
+    );
+    let [reply] = replies.as_slice() else {
+        panic!("one refusal expected: {replies:?}");
+    };
+    assert_eq!(reply[1..9], blade.to_le_bytes(), "{reply:?}");
+    assert_eq!(reply[9..17], tunic.to_le_bytes(), "{reply:?}");
+    assert_eq!(held(&shard, RECRUITS_TUNIC), [(CHEST, 1)]);
+    assert_eq!(held(&shard, FIXTURE_BLADE), [(23, 1)]);
+
+    // Moving the blade toward the chest slot is the forward move: the source comes first.
+    let replies = inventory_replies(
+        &mut wire,
+        CMSG_SWAP_ITEM,
+        vec![INVENTORY, CHEST, INVENTORY, 23],
+    );
+    let [reply] = replies.as_slice() else {
+        panic!("one refusal expected: {replies:?}");
+    };
+    assert_eq!(reply[1..9], blade.to_le_bytes(), "{reply:?}");
+    assert_eq!(reply[9..17], tunic.to_le_bytes(), "{reply:?}");
+}
+
 fn control(shard: &Standalone, kind: u8, mechanic: i32, parameter_kind: u8) {
     shard.insert_row(
         "game_spell",
