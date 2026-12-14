@@ -372,8 +372,8 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
     if payload.entry == crate::creatures::remulos::ENTRY {
         crate::creatures::remulos::died(ctx, payload.creature_guid);
     }
-    if payload.entry == super::saurfang::TAUREN_RIFLEMAN {
-        super::saurfang::rifleman_died(ctx, payload.creature_guid);
+    if super::saurfang::infantry(payload.entry) {
+        super::saurfang::infantry_died(ctx, payload.creature_guid);
     }
     super::scourge::died(ctx, payload);
     dungeons::died(ctx, payload);
