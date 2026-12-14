@@ -17,6 +17,7 @@ pub struct MailView {
     pub body: String,
     pub item_entry: u32,
     pub item_stack_count: u32,
+    pub item_spell_charges: i32,
     pub item_durability: u32,
     pub max_durability: u32,
     pub item_enchant_id: u32,
@@ -76,7 +77,7 @@ pub fn build_mail_list(mails: &[MailView], now_secs: i64) -> SMSG_MAIL_LIST_RESU
                 item_random_property_id: m.random_property_id,
                 item_suffix_factor: 0,
                 item_stack_size: m.item_stack_count.min(u8::MAX as u32) as u8,
-                item_spell_charges: 0,
+                item_spell_charges: m.item_spell_charges as u32,
                 max_durability: m.max_durability,
                 durability: m.item_durability,
                 money: Gold::new(m.money),
@@ -241,6 +242,19 @@ mod tests {
             body: body.into(),
             created_at_secs: 1_000,
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_mailed_items_first_spell_charge_keeps_its_sign_on_the_wire() {
+        for charges in [-3, 0, 5] {
+            let mail = MailView {
+                item_entry: 25,
+                item_spell_charges: charges,
+                ..view(7, "")
+            };
+            let list = build_mail_list(&[mail], 1_000);
+            assert_eq!(list.mails[0].item_spell_charges, charges as u32);
         }
     }
 

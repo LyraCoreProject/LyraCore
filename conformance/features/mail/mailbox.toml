@@ -31,18 +31,6 @@ symbol = "receive"
 evidence = "mailbox step list_letter; vmangos d9173eca src/game/Handlers/MailHandler.cpp:720 HandleGetMailList (Opcodes.cpp:662)"
 
 [[known_gaps]]
-description = "Mail can expire and return to its sender or be deleted while the recipient is online. The vmangos expiry sweep skips online recipients until a later sweep after logout."
-path = "module/src/mail_timer.rs"
-symbol = "fire"
-evidence = "vmangos d9173eca src/game/ObjectMgr.cpp:6987-7006 OldMailsReturner::Callback and :7029 ObjectMgr::ReturnOrDeleteOldMails."
-
-[[known_gaps]]
-description = "The mailbox reports zero spell charges even for an unused attachment with a nonzero first spell charge. vmangos writes the attached item’s GetSpellCharges() value."
-path = "crates/lyracore-protocol/src/codec/mail.rs"
-symbol = "build_mail_list"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L790-L802"
-
-[[known_gaps]]
 description = "With two unread delivered letters, marking the same one read twice leaves the next-mail query reporting unread Mail. vmangos can report none until the count is refreshed."
 path = "module/src/mail.rs"
 symbol = "has_unread"
@@ -59,15 +47,3 @@ description = "A letter can keep an attachment whose item template disappeared. 
 path = "module/src/native/mail.rs"
 symbol = "view"
 evidence = "LyraCore c16fa4b8f native/mail.rs:303-317 forwards the saved item entry and count even when template lookup fails, defaulting maximum durability to zero. vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:508-509 and Chat/MasterPlayer.cpp:225-241 MasterPlayer::LoadMailedItems."
-
-[[known_gaps]]
-description = "A pending letter cannot be marked read by ID before delivery. vmangos can mark it read and shorten its expiry."
-path = "module/src/mail.rs"
-symbol = "apply_mark_read"
-evidence = "At 65be76df1, apply_mark_read requires delivered_mail. vmangos d9173eca MasterPlayer.cpp:312–320 looks up the ID and MailHandler.cpp:443–458 checks deletion but does not check delivery time."
-
-[[known_gaps]]
-description = "Paying COD before the first read can extend a letter’s life. Reading two days after delivery can leave three days instead of one."
-path = "module/src/mail.rs"
-symbol = "clear_mail_cod"
-evidence = "At 65be76df1, clear_mail_cod zeros the price before mail_timer.rs mark_read derives the original expiry from the current COD. vmangos d9173eca Mail.cpp:329 stores the expiry at send time and MailHandler.cpp:657 clears only COD."
