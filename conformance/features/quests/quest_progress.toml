@@ -39,6 +39,16 @@ source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52da
 
 # Player::CanCompleteQuest and Player::ReputationChanged in src/game/Objects/Player.cpp.
 [[tests]]
+path = "module/src/quest/smokey.rs"
+function = "the_nearest_living_structure_lights_only_its_ten_fires"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "smokeys_explosives_dispatch_the_first_dummy_to_the_player"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/jail_break.rs"
 function = "accepting_jail_break_routes_windsor_through_the_supply_room_to_reginald"
 rung = "unit"
@@ -465,12 +475,6 @@ description = "Channel completion credits creatures with naturally expiring sing
 path = "module/src/spell/control.rs"
 symbol = "end_channel_that_lost_an_aura"
 evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:4210-4248 credits the channel targets at completion. LyraCore tracks the expiring Auras of non-area channels but does not retain the full lists of unit and GameObject targets."
-
-[[known_gaps]]
-description = "Placing Smokey’s Explosives at a Mark of Detonation does not credit and kill the nearest living Scourge Structure within eight yards, light its mapped fires for three minutes and remove the mark."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/eastern_plaguelands.cpp:1736-1785 (go_mark_of_detonation). Spell 19250 effect 0 targets 177668 and checks creature 12247. No spell_scripts row or bundled scripted effect implements the credit and fire sequence."
 
 [[known_gaps]]
 description = "Summon Karang's Banner (20737) lacks the Foulweald Totem Mound's start check. An idle mound sends two Enraged Foulweald (12921) to the mound in vmangos and refuses another start during the defense."
