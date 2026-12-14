@@ -489,6 +489,25 @@ impl CreatureSpawn {
         self.respawn_secs = respawn_secs;
     }
 
+    pub(super) fn visibility_trait(&self) -> u32 {
+        if self.spawn_flags & constants::creature_spawn_flags::NOT_VISIBLE != 0 {
+            constants::creature_traits::INVISIBLE
+        } else {
+            0
+        }
+    }
+
+    /// Creature::SetDeathState scales the randomized delay, leaving looted decay alone.
+    pub(super) fn population_delay(&self, delay: u32, sessions: impl FnOnce() -> usize) -> u32 {
+        if self.spawn_flags & constants::creature_spawn_flags::DYNAMIC_RESPAWN_TIME != 0 {
+            let population = sessions();
+            if population > 2500 {
+                return (delay as f32 * (2500.0 / population as f32)) as u32;
+            }
+        }
+        delay
+    }
+
     /// Looted decay uses the range roll before RANDOM_RESPAWN_TIME adjusts the respawn.
     pub(crate) fn respawn_delays(&self, roll: u32, spread_roll: u32) -> (u32, u32) {
         let (min, max) = (self.respawn_secs, self.respawn_max_secs);
@@ -714,7 +733,7 @@ pub(crate) fn build_creature_from_template(
         npc_flags: tmpl.npc_flags,
         armor: tmpl.armor,
         melee_school: tmpl.damage_school,
-        traits: tmpl.traits & constants::creature_traits::ON_UNIT,
+        traits: (tmpl.traits & constants::creature_traits::ON_UNIT) | spawn.visibility_trait(),
         ..WorldEntity::blank(
             spawn.guid,
             spawn.map_id,

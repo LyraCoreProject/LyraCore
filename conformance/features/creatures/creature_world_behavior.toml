@@ -1426,7 +1426,7 @@ symbol = "spawn_rests"
 evidence = "Compatibility Manifest creatures.spawn-distance; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature.visibility_mod, counted over the retained spawns by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::LoadFromDB SetVisibilityModifier."
 
 [[known_gaps]]
-description = "creatures.spawn-flags full-world 32: DYNAMIC_RESPAWN_TIME (22 spawns, including 2 with FORCE_DYNAMIC_ELITE), EVADE_OUT_HOME_AREA (4), NOT_VISIBLE (4) and DEAD (2) remain unsupported. The 4 evade spawns also set ACTIVE."
+description = "creatures.spawn-flags full-world 8: FORCE_DYNAMIC_ELITE (2 spawns) lacks the separate nearby-player adjustment, EVADE_OUT_HOME_AREA (4) and DEAD (2) remain unsupported. The 22 DYNAMIC_RESPAWN_TIME spawns scale their death delay above 2500 active sessions and the four NOT_VISIBLE spawns are hidden."
 path = "importer/src/world_import_creatures.rs"
 symbol = "spawn_rests"
 evidence = "World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature.spawn_flags grouped over 65969 retained patch 10 spawns. Flags 1 (311) and 5 (6) are fully read. Flags 8 (20), 24 (2), 33 (4), 64 (4) and 128 (2) retain unsupported bits. vmangos ObjectDefines.h SpawnFlags."
@@ -3747,4 +3747,9 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/rest.rs"
 function = "a_rest_aura_shows_its_launch_only_on_visible_recasts"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/rest.rs"
+function = "spawn_flags_hide_only_the_named_copy_and_scale_only_the_respawn_delay"
 rung = "unit"
