@@ -6,6 +6,7 @@ use spacetimedb::ReducerContext;
 
 use super::presentation::game_creature_presentation;
 use super::spawn::{CreatureSpawn, CreatureTemplate};
+use crate::spell::cast::resolve::{cast_self_aura, CastOrigin};
 use crate::{
     game_creature_spawn, game_creature_template, game_spell_effect, game_world_entity, WorldEntity,
 };
@@ -94,7 +95,12 @@ pub(crate) fn settle_at_spawn(ctx: &ReducerContext, creature: &WorldEntity) {
     };
     if creature.has_trait(creature_traits::RESTS) {
         let spawn = ctx.db.game_creature_spawn().guid().find(creature.guid);
-        hold_rest_auras(ctx, creature, rest_auras(spawn.as_ref(), &template));
+        hold_rest_auras(
+            ctx,
+            creature,
+            rest_auras(spawn.as_ref(), &template),
+            CastOrigin::Unseen,
+        );
     }
     if template.totem_spell_id != 0 {
         super::totem::activate(ctx, creature, &template);
@@ -159,7 +165,12 @@ fn reload(ctx: &ReducerContext, spawn: &CreatureSpawn) {
     } else {
         creature.update(ctx)
     };
-    hold_rest_auras(ctx, &creature, spawn.rest_auras(&template));
+    hold_rest_auras(
+        ctx,
+        &creature,
+        spawn.rest_auras(&template),
+        CastOrigin::Triggered,
+    );
 }
 
 // A summon has no database addon. Its GUID retains the creating template even
@@ -266,7 +277,12 @@ pub(crate) fn holds_aura(ctx: &ReducerContext, spell_id: u32) -> bool {
 }
 
 // As vmangos `LoadDefaultAuras`, casts each spell whose Aura the creature does not hold.
-fn hold_rest_auras(ctx: &ReducerContext, creature: &WorldEntity, spells: [u32; 4]) {
+fn hold_rest_auras(
+    ctx: &ReducerContext,
+    creature: &WorldEntity,
+    spells: [u32; 4],
+    origin: CastOrigin,
+) {
     for spell_id in spells
         .into_iter()
         .filter(|&spell_id| holds_aura(ctx, spell_id))
@@ -275,7 +291,7 @@ fn hold_rest_auras(ctx: &ReducerContext, creature: &WorldEntity, spells: [u32; 4
             continue;
         }
         if let Err(reason) =
-            crate::spell::cast_unseen_on_self(ctx, creature.guid, spell_id, creature.level as u8)
+            cast_self_aura(ctx, creature.guid, spell_id, creature.level as u8, origin)
         {
             spacetimedb::log::warn!(
                 "creature {} cannot cast its rest Aura {spell_id}: {reason}",
@@ -299,6 +315,23 @@ mod tests {
 
     fn every_spell(spell_id: u32) -> bool {
         spell_id != 0
+    }
+
+    #[test]
+    fn a_rest_aura_shows_its_launch_only_on_visible_recasts() {
+        let mut aura = crate::Spell::blank(11966, "Rest Aura");
+        assert!(!CastOrigin::Triggered.sends_launch(&aura));
+        for (visual, speed, flags) in [
+            (1, 0.0, 0),
+            (0, 20.0, 0),
+            (0, 0.0, crate::spell::CAST_FLAG_CHANNELED),
+        ] {
+            aura.visual_id = visual;
+            aura.speed_yps = speed;
+            aura.cast_flags = flags;
+            assert!(!CastOrigin::Unseen.sends_launch(&aura));
+            assert!(CastOrigin::Triggered.sends_launch(&aura));
+        }
     }
 
     #[test]

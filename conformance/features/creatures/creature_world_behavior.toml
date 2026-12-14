@@ -1538,12 +1538,6 @@ symbol = "eventai_on_left_combat"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::OnLeaveCombat calls CreatureAI::EnterEvadeMode, which calls RemoveAurasAtReset and MotionMaster::MoveTargetedHome; HomeMovementGenerator::_setTargetLocation takes the current movement's reset position, else the spawn point, and Finalize calls LoadCreatureAddon(true) and JustReachedHome. module/src/creatures/eventai/edges.rs eventai_on_left_combat checks needs_rest_reset and left_its_path. module/src/creatures/patrol.rs return_point reads the last reached waypoint, scripted home, spawn or summon origin."
 
 [[known_gaps]]
-description = "A rest Aura restored when a creature arrives home sends no cast packet. The Reference Server's triggered cast sends SMSG_SPELL_GO there when the spell has a spell visual or a travel speed, or is channeled."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "cast_unseen_on_self"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::LoadDefaultAuras casts CastSpell(this, spell, true), Spell::IsNeedSendToClient and Spell::SendSpellGo."
-
-[[known_gaps]]
 description = "A spawn whose creature_addon row names no rest state of its own is read as having no row, so it takes the new template's Auras when it takes another template in place, where the Reference Server leaves them. 44 of 3416 spawns with a row are such; no game_event_creature_data row and no creature_ai_scripts command 27 at the pin gives one of them another entry. The command 27 rows of the other script tables were not traced to spawns."
 path = "module/src/creatures/spawn.rs"
 symbol = "has_own_rest_state"
@@ -3748,4 +3742,9 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/spell_list.rs"
 function = "scripted_creatures_ignore_recovery_but_players_and_pets_still_check_it"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/rest.rs"
+function = "a_rest_aura_shows_its_launch_only_on_visible_recasts"
 rung = "unit"
