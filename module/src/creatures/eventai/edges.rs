@@ -135,6 +135,10 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
     if victim.is_some() && unit.map_id == 30 {
         crate::creatures::alterac_command::aggro(ctx, &unit);
     }
+    // The Feralas arena bosses fight outdoors, so they announce before the Instance-only calls.
+    if victim.is_some() && matches!(unit.entry, 11447 | 11497 | 11498 | 14325) {
+        crate::creatures::dire_maul_reactions::aggro(ctx, &unit);
+    }
     if unit.instance_id == 0 {
         return;
     }
@@ -146,9 +150,6 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         crate::creatures::anubisath::aggro(ctx, &unit, target);
         crate::creatures::death_talon::aggro(ctx, &unit, target);
         crate::creatures::naxx_hazards::aggro(ctx, &unit, target);
-        if matches!(unit.entry, 11447 | 11497 | 11498 | 14325) {
-            crate::creatures::dire_maul_reactions::aggro(ctx, &unit);
-        }
         crate::creatures::ruins::aggro(ctx, &unit);
         if unit.map_id == 409 {
             crate::instance::molten_core::ragnaros::aggro(ctx, &unit, target);
