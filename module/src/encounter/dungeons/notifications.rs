@@ -52,9 +52,9 @@ pub struct ScepterRun {
     #[primary_key]
     pub instance_id: u64,
     pub champion_guid: u64,
+    pub state: u32,
     #[default(0i64)]
     pub deadline_micros: i64,
-    pub state: u32,
 }
 crate::outside_table_catalog!(game_scepter_run);
 

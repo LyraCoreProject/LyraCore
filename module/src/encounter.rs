@@ -1,6 +1,7 @@
 pub(crate) mod blackrock_depths;
 pub(crate) mod conditions;
 pub(crate) mod dungeons;
+pub(crate) use dungeons::temple::{sweep_delete_game_cthun_exit, sweep_transfer_game_cthun_exit};
 pub(crate) mod foulweald;
 pub(crate) mod krug;
 pub(crate) mod ruins;

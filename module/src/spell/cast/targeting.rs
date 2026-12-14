@@ -3157,6 +3157,7 @@ fn apply_delegating_effect(
         }
         E_SCRIPTED if e.spell_id == 20178 && e.effect_index == 0 => {
             crate::combat::swing::reckoning(ctx, target_guid);
+            EffectHit::none()
         }
         E_SCRIPTED if matches!(e.spell_id, 4050 | 23853) => {
             super::cooldown::scripted(ctx, e.spell_id, caster_guid, target_guid);
