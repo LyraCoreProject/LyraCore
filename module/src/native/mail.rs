@@ -11,7 +11,7 @@ use spacetimedb::{ConnectionId, ReducerContext, Table};
 use super::{game_native_player, Rollback, Unhandled};
 use crate::{
     game_gameobject, game_gameobject_template, game_item_instance, game_item_template,
-    mail::{self as core, MailRefusal},
+    mail::{self, MailRefusal},
     mail_text::game_item_text,
     Refusal,
 };
@@ -56,7 +56,7 @@ pub(super) fn receive(
     let packet = match message {
         C::CMSG_GET_MAIL_LIST(request) => {
             at_mailbox(ctx, &actor()?, request.mailbox.guid())?;
-            let mails = core::inbox(ctx, guid)
+            let mails = mail::inbox(ctx, guid)
                 .map(|mail| view(ctx, mail))
                 .collect::<Vec<_>>();
             remember(
@@ -76,7 +76,7 @@ pub(super) fn receive(
                     .game_native_mail_unread()
                     .connection_id()
                     .find(connection)
-                    .map_or_else(|| core::has_unread(ctx, guid), |row| row.count != 0),
+                    .map_or_else(|| mail::has_unread(ctx, guid), |row| row.count != 0),
             ))
         }
         C::CMSG_ITEM_TEXT_QUERY(request) => {
@@ -96,16 +96,16 @@ pub(super) fn receive(
                 .connection_id()
                 .find(connection)
                 .map_or_else(
-                    || core::inbox(ctx, guid).filter(|mail| !mail.was_read).count() as u8,
+                    || mail::inbox(ctx, guid).filter(|mail| !mail.was_read).count() as u8,
                     |row| row.count,
                 );
-            core::apply_mark_read(ctx, guid, request.mail_id.into())?;
+            mail::apply_mark_read(ctx, guid, request.mail_id.into())?;
             remember(ctx, connection, unread.saturating_sub(1));
             return Ok(());
         }
         C::CMSG_MAIL_DELETE(request) => {
             at_mailbox(ctx, &actor()?, request.mailbox_id.guid())?;
-            let result = core::apply_delete(ctx, guid, request.mail_id.into());
+            let result = mail::apply_delete(ctx, guid, request.mail_id.into());
             run(result, &|ok| {
                 codec::build_mail_delete_result(request.mail_id, ok)
             })?
@@ -113,23 +113,23 @@ pub(super) fn receive(
         C::CMSG_MAIL_RETURN_TO_SENDER(request) => {
             at_mailbox(ctx, &actor()?, request.mailbox_id.guid())?;
             run(
-                core::apply_return(ctx, guid, request.mail_id.into()),
+                mail::apply_return(ctx, guid, request.mail_id.into()),
                 &|ok| codec::build_mail_return_result(request.mail_id, ok),
             )?
         }
         C::CMSG_MAIL_TAKE_MONEY(request) => {
             at_mailbox(ctx, &actor()?, request.mailbox.guid())?;
             run(
-                core::apply_take_money(ctx, guid, request.mail_id.into()),
+                mail::apply_take_money(ctx, guid, request.mail_id.into()),
                 &|ok| codec::build_mail_take_money_result(request.mail_id, ok),
             )?
         }
         C::CMSG_MAIL_TAKE_ITEM(request) => {
             at_mailbox(ctx, &actor()?, request.mailbox.guid())?;
-            let taken = core::delivered_mail(ctx, request.mail_id.into())
+            let taken = mail::delivered_mail(ctx, request.mail_id.into())
                 .ok_or_else(|| MailRefusal::from(rules::NOT_YOUR_MAIL.to_string()))
                 .and_then(|mail| {
-                    core::apply_take_item(ctx, guid, mail.id)?;
+                    mail::apply_take_item(ctx, guid, mail.id)?;
                     Ok((mail.item_entry, mail.item_stack_count))
                 })
                 .map_err(|refusal| {
@@ -309,10 +309,10 @@ fn send_letter(
     }
     // vmangos answers a poor sender, then a full mailbox, before it compares teams.
     let attached_money = request.money.as_int();
-    core::check_postage(ctx, sender_guid, attached_money).map_err(send_refusal_result)?;
+    mail::check_postage(ctx, sender_guid, attached_money).map_err(send_refusal_result)?;
     if candidates
         .iter()
-        .all(|character| core::mailbox_is_full(ctx, character.0))
+        .all(|character| mail::mailbox_is_full(ctx, character.0))
     {
         return Err(MailResult::ErrRecipientCapReached);
     }
@@ -323,10 +323,10 @@ fn send_letter(
     if reachable.next().is_some() {
         return Err(MailResult::ErrRecipientNotFound);
     }
-    core::apply_send(
+    mail::apply_send(
         ctx,
         sender_guid,
-        core::OutgoingMail {
+        mail::OutgoingMail {
             recipient_guid: recipient.0,
             subject: request.subject,
             body: request.body,
@@ -353,7 +353,7 @@ fn send_refusal_result(refusal: MailRefusal) -> MailResult {
 }
 
 fn item_text(ctx: &ReducerContext, guid: u64, text_id: u32, item_hint: u32) -> String {
-    let body = core::delivered_mail(ctx, text_id.into())
+    let body = mail::delivered_mail(ctx, text_id.into())
         .filter(|mail| mail.recipient_guid == guid)
         .map(|mail| mail.body);
     let owns_item = text_id != 0
@@ -378,7 +378,7 @@ fn item_text(ctx: &ReducerContext, guid: u64, text_id: u32, item_hint: u32) -> S
         .unwrap_or_default()
 }
 
-fn view(ctx: &ReducerContext, mail: core::Mail) -> codec::MailView {
+fn view(ctx: &ReducerContext, mail: mail::Mail) -> codec::MailView {
     let template = ctx.db.game_item_template().entry().find(mail.item_entry);
     codec::MailView {
         read_deadline_secs: crate::mail_timer::read_deadline(ctx, mail.id)
