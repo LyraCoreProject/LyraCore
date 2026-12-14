@@ -19,7 +19,7 @@ struct HunterPetAura {
     pet_id: u64,
     owner_guid: u64,
     saved_at: Timestamp,
-    /// The BSATN `Aura` row; a row that no longer decodes after `Aura` gains a column is dropped.
+    /// The BSATN Aura row, followed by the cast item GUID for an item Aura.
     aura: Vec<u8>,
 }
 
@@ -44,7 +44,7 @@ crate::character_owned!(transfer, fn sweep_transfer_game_hunter_pet_aura(ctx, ch
 });
 
 /// vmangos `Pet::_SaveAuras`: replaces the pet's saved Auras with those it holds now.
-pub(super) fn save(ctx: &ReducerContext, pet_id: u64, live: &crate::WorldEntity) {
+pub(super) fn save(ctx: &ReducerContext, pet_id: u64, live: &crate::WorldEntity, died: bool) {
     forget(ctx, pet_id);
     let saved_at = crate::time::now(ctx);
     let held: Vec<Aura> = crate::spell::auras_on(ctx, live.guid).collect();
@@ -53,18 +53,24 @@ pub(super) fn save(ctx: &ReducerContext, pet_id: u64, live: &crate::WorldEntity)
         let Some(spell) = spells.spell_id().find(aura.spell_id) else {
             continue;
         };
+        if died && !crate::spell::aura_survives_death(&spell) {
+            continue;
+        }
         let stealths = held
             .iter()
             .any(|other| other.spell_id == aura.spell_id && other.eff_kind == A_STEALTH);
-        let item_or_copy = aura.item_guid(ctx) != 0
-            || crate::spell::area_aura::is_copy(ctx, aura.id)
+        let copy = crate::spell::area_aura::is_copy(ctx, aura.id)
             || crate::spell::ground_area::gave(ctx, aura.id);
-        if stealths || item_or_copy || !kept_by_pet(&spell, aura.caster_guid == live.guid) {
+        if stealths || copy || !kept_by_pet(&spell, aura.caster_guid == live.guid) {
             continue;
         }
-        let Ok(encoded) = bsatn::to_vec(aura) else {
+        let Ok(mut encoded) = bsatn::to_vec(aura) else {
             continue;
         };
+        let item = aura.item_guid(ctx);
+        if item != 0 {
+            encoded.extend(item.to_le_bytes());
+        }
         ctx.db.game_hunter_pet_aura().insert(HunterPetAura {
             id: 0,
             pet_id,
@@ -75,15 +81,20 @@ pub(super) fn save(ctx: &ReducerContext, pet_id: u64, live: &crate::WorldEntity)
     }
 }
 
-// Saved blobs have no table defaults or version tag. Only accept a complete row.
-fn decode_saved_aura(bytes: &[u8]) -> Option<Aura> {
+// Older rows have no item GUID. Reject partial rows and unknown suffixes.
+fn decode_saved_aura(bytes: &[u8]) -> Option<(Aura, u64)> {
     let mut rest = bytes;
     if let Ok(aura) = bsatn::from_reader::<Aura>(&mut rest) {
-        return rest.is_empty().then_some(aura);
+        let item = if rest.is_empty() {
+            0
+        } else {
+            u64::from_le_bytes(rest.try_into().ok()?)
+        };
+        return Some((aura, item));
     }
     let mut rest = bytes;
     let legacy = bsatn::from_reader::<crate::spell::tables::LegacyAura>(&mut rest).ok()?;
-    rest.is_empty().then(|| legacy.into())
+    rest.is_empty().then(|| (legacy.into(), 0))
 }
 
 /// vmangos `Pet::_LoadAuras`: gives the built pet `pet_guid` the Auras `pet_id` was saved with.
@@ -98,7 +109,7 @@ pub(super) fn restore(ctx: &ReducerContext, pet_id: u64, pet_guid: u64) {
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
     crate::native::aura::relay_scope(ctx, || {
         for row in saved {
-            let Some(aura) = decode_saved_aura(&row.aura) else {
+            let Some((aura, item)) = decode_saved_aura(&row.aura) else {
                 spacetimedb::log::warn!(
                     "Hunter pet {pet_id}: saved Aura {} no longer decodes and is dropped",
                     row.id
@@ -121,7 +132,7 @@ pub(super) fn restore(ctx: &ReducerContext, pet_id: u64, pet_guid: u64) {
             };
             let projections =
                 crate::spell::AuraProjections::of(aura.spell_id, aura.eff_kind, aura.eff_p0);
-            aura.insert(ctx);
+            aura.insert_from_item(ctx, item);
             projections.refresh(ctx, pet_guid);
         }
     });
@@ -356,9 +367,12 @@ mod tests {
         })
         .expect("an Aura encodes");
         let legacy = &saved[..saved.len() - std::mem::size_of::<u32>()];
-        let back = decode_saved_aura(legacy).expect("a pre-mask Aura gets the table default");
+        let (back, item) =
+            decode_saved_aura(legacy).expect("a pre-mask Aura gets the table default");
+        assert_eq!(item, 0);
         assert_eq!(bsatn::to_vec(&back).unwrap(), saved);
-        let back = decode_saved_aura(&saved).expect("a saved Aura decodes");
+        let (back, item) = decode_saved_aura(&saved).expect("a saved Aura decodes");
+        assert_eq!(item, 0);
         assert_eq!(bsatn::to_vec(&back).expect("an Aura encodes"), saved);
         assert!(decode_saved_aura(&legacy[..legacy.len() - 1]).is_none());
     }
