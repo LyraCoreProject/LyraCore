@@ -375,38 +375,47 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/alterac_troops.rs"
 function = "guse_returns_at_74_and_requires_ninety_soldier_flesh"
+rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/alterac_troops.rs"
 function = "jeztor_returns_at_84_and_uses_the_west_beacon"
+rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/alterac_troops.rs"
 function = "mulverick_returns_at_97_and_uses_the_snowfall_beacon"
+rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/alterac_troops.rs"
 function = "thurloga_mounts_the_shamans_then_dismounts_before_invocation"
+rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/alterac_troops.rs"
 function = "lokholar_claims_the_base_before_stopping_and_swells_only_on_player_kills"
+rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/alterac_troops.rs"
 function = "frostwolf_shaman_restores_mount_and_channel_only_once"
+rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/alterac_troops.rs"
 function = "ivus_speaks_past_the_field_and_stops_at_the_base"
+rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/alterac_troops.rs"
 function = "guse_and_horde_war_riders_patrol_the_northern_base"
+rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/alterac_troops.rs"
 function = "slidore_and_alliance_gryphons_patrol_the_southern_base"
+rung = "unit"
 
 [[tests]]
 path = "importer/src/eventai_named_rules.rs"
