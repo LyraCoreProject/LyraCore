@@ -1,0 +1,14 @@
+scenario	quest	verdict	signatures	raw_differences
+census_quest_148_delivery	148	pending	0	0
+census_quest_165_delivery	165	pending	0	0
+census_quest_2158_choice_0	2158	pass	0	2
+census_quest_2158_choice_1	2158	pass	0	2
+census_quest_305_delivery	305	pending	0	0
+census_quest_343_delivery	343	pending	0	0
+census_quest_40_delivery	40	pending	0	0
+census_quest_458_delivery	458	pending	0	0
+census_quest_467_delivery	467	pending	0	0
+census_quest_5_delivery	5	pending	0	0
+census_quest_65_delivery	65	pending	0	0
+census_quest_783_delivery	783	pending	0	0
+census_quest_85_delivery	85	pending	0	0
