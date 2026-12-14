@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/encounter/foulweald.rs", function = "foulweald_runs_to_banner_contact_and_only_counts_idle_time_between_attempts", rung = "unit" },
     { path = "module/src/encounter/dungeons/grubbis.rs", function = "emi_restarts_after_failure_and_waits_for_grubbis_before_the_north_blast", rung = "unit" },
     { path = "module/src/creatures/windsor.rs", function = "rowe_only_signals_for_a_completed_rendezvous_without_an_active_marshal", rung = "unit" },
     { path = "module/src/creatures/windsor/scene.rs", function = "only_step_77_credits_incomplete_solo_or_group_members", rung = "unit" },
@@ -777,12 +778,6 @@ description = "The spell script table has no Relay import or table dispatch. The
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "Scripts::compile"
 evidence = "World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 by query. vmangos d9173eca ScriptMgr::LoadSpellScripts and Spell::EffectScriptEffect."
-
-[[known_gaps]]
-description = "Idle Enraged Foulweald (12921) do not approach Karang’s Banner to attack it or end the mound event when hit by 20783."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_enraged_foulweald src/scripts/kalimdor/ashenvale/ashenvale.cpp:596-676. EventAI 1292102 casts 20786 on spell hit 20746 but omits the approach and mound callback."
 
 [[known_gaps]]
 description = "Accepting Cork’s quest 5821 or Rigger’s quest 5943 does not resume Cork’s caravan for the player, trigger the route’s ambushes and award group credit within 100 yards at completion."

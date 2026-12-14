@@ -710,6 +710,7 @@ pub(crate) fn movement_inform(
         if creature.entry == 4781 && point == 1 {
             dungeons::razorfen::gopher::arrived(ctx, &creature);
         }
+        crate::encounter::foulweald::arrived(ctx, &creature, point);
         dungeons::thermaplugg::landed(ctx, &creature, point);
         dungeons::zulfarrak::arrived(ctx, &creature, point);
         dungeons::zulgurub::arrived(ctx, &creature, point);
@@ -765,6 +766,7 @@ pub(crate) fn eventai_on_spell_hit(
     crate::creatures::ouro::hit(ctx, caster_guid, target_guid, spell_id);
     if let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) {
         crate::creatures::wing_buffet::hit(ctx, caster_guid, &target, spell_id);
+        crate::encounter::foulweald::spell_hit(ctx, &target, spell_id);
         crate::creatures::students::spell_hit(ctx, &target, spell_id);
         crate::creatures::naxx_hazards::spell_hit(ctx, &target, caster_guid, spell_id);
         darkshore_follow::spell_hit(ctx, &target, spell_id);
