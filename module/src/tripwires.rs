@@ -30,6 +30,10 @@ pub(crate) mod character_owned_tripwire {
             "GameObject spawns, Instance copies, activation and use counts refer to object guids. Object deletion clears activation and uses.",
         ),
         (
+            &["game_gameobject_requirement"],
+            "A placement requires another GameObject or creature spawn. Both guids belong to world data.",
+        ),
+        (
             &["game_ghost_magnet"],
             "The field is keyed by GameObject GUID and expires with the magnet aura.",
         ),
