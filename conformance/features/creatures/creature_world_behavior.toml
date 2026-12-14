@@ -1444,12 +1444,6 @@ symbol = "list_of"
 evidence = "module/src/world_rows/base_import.rs accepts both tables from the casts family only; crates/lyracore-package-delta/src/schema.rs has no Spell List table; module/src/operator_content/creatures.rs SetCreatureSpells and SetCreatureCast write game_creature_spell and game_creature_cast."
 
 [[known_gaps]]
-description = "A creature's EventAI or Relay cast waits out the spell's own cooldown. The Reference Server reads a spell's cooldown for a player's cast and a pet's cast only, so its creature casts the spell again as soon as its script asks. A Spell List cast is exempt here as it is there."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_spell_ready"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Spell::CheckCast tests IsSpellReady only under m_caster->IsPlayer(), and Spell::CheckPetCast tests it for a pet; module/src/spell/cast/resolve.rs check_spell_ready runs for every caster and paced_by_spell_list exempts a Spell List cast alone."
-
-[[known_gaps]]
 description = "A Spell List slot with target type 12 resolves a fixed creature key when exactly one creature of that entry is present in the caster’s map and Instance. The Module has no stored creation order or encounter-selected guid. It misses Uldaman’s ordered guardians and warders, Thekal’s resurrection target, Yeggeth’s shield target and explicitly assigned Shade and Avatar guids in Sunken Temple. It also cannot distinguish copies or follow a stored guid through an entry change. No slot uses type 12 at the pin."
 path = "module/src/creatures/cycle/ctx/instance_target.rs"
 symbol = "resolve"
@@ -3749,4 +3743,9 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/cycle/harness.rs"
 function = "a_chase_switches_to_run_mode_once_even_when_its_destination_changes"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/spell_list.rs"
+function = "scripted_creatures_ignore_recovery_but_players_and_pets_still_check_it"
 rung = "unit"
