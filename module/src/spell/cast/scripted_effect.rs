@@ -673,6 +673,14 @@ pub(super) fn apply(
 ) -> bool {
     use Outcome::*;
     let caster = script_caster(e.spell_id, e.effect_index, immediate, original);
+    if matches!(e.spell_id, 126 | 6272 | 11403)
+        && e.kind == E_SCRIPTED
+        && e.p0_kind == lyracore_shared::spell::taxonomy::P_ENTRY
+        && e.p0 > 0
+    {
+        crate::spell::charm::possessed::create(ctx, caster, e, dest);
+        return true;
+    }
     if e.spell_id == 13278 && e.effect_index == 1 {
         trigger_self(ctx, caster, 13493);
     }
