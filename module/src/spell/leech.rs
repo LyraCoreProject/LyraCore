@@ -18,13 +18,18 @@ fn heal_for_damage(dealt: u32, multiplier: f32) -> u32 {
 }
 
 fn multiplier(ctx: &ReducerContext, aura: &Aura, base: f32) -> f32 {
+    effect_multiple(ctx, aura.spell_id, aura.caster_guid, base)
+}
+
+/// The spell's EffectMultipleValue after the caster's SPELLMOD_MULTIPLE_VALUE modifiers.
+pub(crate) fn effect_multiple(ctx: &ReducerContext, spell_id: u32, caster: u64, base: f32) -> f32 {
     let (flat, percent) = ctx
         .db
         .game_spell()
         .spell_id()
-        .find(aura.spell_id)
+        .find(spell_id)
         .map_or((0, 0), |header| {
-            spell_mod(ctx, aura.caster_guid, SPELLMOD_OP_MULTIPLE_VALUE, &header)
+            spell_mod(ctx, caster, SPELLMOD_OP_MULTIPLE_VALUE, &header)
         });
     (base + flat as f32) * (100 + percent) as f32 / 100.0
 }
