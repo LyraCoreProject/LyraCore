@@ -191,8 +191,23 @@ const STONES: [Stone; 3] = [
 ];
 const REGALIA: [u32; 5] = [20406, 20408, 20407, 20422, 20451];
 
-// The set and the two accessories supply dummy auras 24746, 24748 and 24782.
-// Check the worn pieces even when the dummy aura isn't projected as a stat bonus.
+// Wind Stone gossip checks the Twilight set aura and then the medallion and ring.
+// The summoned child still consumes the actual items in REGALIA.
+fn regalia_active(rank: usize, has_aura: impl Fn(u32) -> bool) -> bool {
+    [24746, 24748, 24782][..=rank].iter().copied().all(has_aura)
+}
+
+#[test]
+fn twilight_set_aura_unlocks_wind_stones_with_the_required_accessories() {
+    for rank in 0..3 {
+        let required = &[24746, 24748, 24782][..=rank];
+        assert!(regalia_active(rank, |id| required.contains(&id)));
+        for missing in required {
+            assert!(!regalia_active(rank, |id| id != *missing));
+        }
+    }
+}
+
 pub(crate) struct StoneMenu {
     stone: &'static Stone,
     equipped: bool,
@@ -201,10 +216,7 @@ pub(crate) struct StoneMenu {
 impl StoneMenu {
     pub(crate) fn for_player(ctx: &ReducerContext, player: u64, menu: u32) -> Option<Self> {
         let rank = STONES.iter().position(|s| s.menu == menu)?;
-        let worn: Vec<_> = crate::items::equipped_items(ctx, player)
-            .map(|item| item.entry)
-            .collect();
-        let equipped = REGALIA[..3 + rank].iter().all(|item| worn.contains(item));
+        let equipped = regalia_active(rank, |id| crate::spell::has_aura(ctx, player, id));
         Some(Self {
             stone: &STONES[rank],
             equipped,
