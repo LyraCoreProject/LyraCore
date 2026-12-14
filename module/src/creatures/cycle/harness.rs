@@ -1793,6 +1793,17 @@ impl EventAiWorld for Scenario {
             .collect()
     }
 
+    fn eventai_players_near(&self, center: &EventAiUnit, _radius_yd: f32) -> Vec<EventAiUnit> {
+        self.players
+            .borrow()
+            .iter()
+            .filter(|player| {
+                player.map_id == center.map_id && player.instance_id == center.instance_id
+            })
+            .filter_map(|player| self.eventai_unit(player.guid))
+            .collect()
+    }
+
     fn eventai_hostile_references(&self, victim: u64) -> Vec<u64> {
         self.fights
             .borrow()

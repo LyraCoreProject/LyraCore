@@ -828,7 +828,7 @@ fn object_selector(fields: &[&str], inherited: bool) -> Result<super::relay::Rel
     }
 }
 
-fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
+pub(crate) fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
     use super::model::{ExtraCreatureAction, ExtraCreatureInstruction};
     let Some(rest) = encoded.strip_prefix("as:") else {
         return parse_action(encoded);
@@ -1011,7 +1011,10 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
             };
             Ok(cast(CastInstruction {
                 spell_id,
-                target: parse_script_target(target, false)?,
+                target: match target.strip_prefix("friendly.") {
+                    Some(encoded) => InstructionTarget::Friendly(super::friendly::parse(encoded)?),
+                    None => parse_script_target(target, false)?,
+                },
                 interrupt_previous: parse_bool(interrupt)?,
                 start_mode: match *start {
                     "direct" => SpellStartMode::Direct,

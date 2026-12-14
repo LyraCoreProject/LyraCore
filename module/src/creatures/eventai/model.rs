@@ -392,6 +392,7 @@ pub enum InstructionTarget {
     CreatureTarget(super::relay::RelaySubject),
     CreatureSource(super::relay::RelaySubject),
     CreatureSelf(super::relay::RelaySubject),
+    Friendly(super::friendly::FriendlyTarget),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]

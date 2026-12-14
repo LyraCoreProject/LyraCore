@@ -175,10 +175,8 @@ pub(crate) fn condition<W: EventAiWorld>(
                 .then_some(*context),
         },
         EventCondition::FriendlyCrowdControlled(condition) if context.engaged => {
-            friendly_candidate(world, &creature, condition.radius_yd, |candidate| {
+            super::friendly::grid_candidate(world, &creature, condition.radius_yd, |candidate| {
                 world.eventai_is_engaged(candidate.guid)
-                    && !candidate.is_player
-                    && candidate.owner_guid == 0
                     && world.eventai_is_crowd_controlled(candidate.guid, 0)
             })
             .map(|guid| event_target_context(context, guid))
@@ -193,7 +191,7 @@ pub(crate) fn condition<W: EventAiWorld>(
             if !actor_admitted {
                 return None;
             }
-            friendly_candidate(world, &creature, condition.radius_yd, |candidate| {
+            super::friendly::grid_candidate(world, &creature, condition.radius_yd, |candidate| {
                 let combat_state_matches = match condition.selection {
                     FriendlyAuraSelection::NearbyWhileEngaged => {
                         world.eventai_is_engaged(candidate.guid)
@@ -203,10 +201,7 @@ pub(crate) fn condition<W: EventAiWorld>(
                     }
                     FriendlyAuraSelection::AnyWhileDisengaged => true,
                 };
-                combat_state_matches
-                    && !candidate.is_player
-                    && candidate.owner_guid == 0
-                    && !world.eventai_has_aura(candidate.guid, condition.spell_id)
+                combat_state_matches && !world.eventai_has_aura(candidate.guid, condition.spell_id)
             })
             .map(|guid| event_target_context(context, guid))
         }
@@ -603,7 +598,14 @@ pub(super) fn target<W: EventAiWorld>(
         nearest_area(world, &creature, target_policy, cast, admission)?;
         return Some(SpellCastTarget::CasterArea);
     }
+    let provided = context
+        .event_target_guid
+        .or(context.invoker_guid)
+        .or(context.current_target_guid);
     let target_guid = match target_policy {
+        InstructionTarget::Friendly(selector) => {
+            super::friendly::select(world, &creature, provided, selector, cast, choice)
+        }
         InstructionTarget::CreatureTarget(subject)
         | InstructionTarget::CreatureSource(subject)
         | InstructionTarget::CreatureSelf(subject) => selected_creature(world, &creature, subject),
@@ -639,10 +641,7 @@ pub(super) fn target<W: EventAiWorld>(
         InstructionTarget::AiSender => context.ai_sender_guid,
         InstructionTarget::Spawner => context.spawner_guid,
         InstructionTarget::EventSubject => context.event_target_guid,
-        InstructionTarget::ProvidedTarget => context
-            .event_target_guid
-            .or(context.invoker_guid)
-            .or(context.current_target_guid),
+        InstructionTarget::ProvidedTarget => provided,
         InstructionTarget::HighestThreat | InstructionTarget::HighestThreatCharacter => {
             ranked_threat(world, &creature, target_policy, cast, admission)
                 .first()
@@ -1045,31 +1044,6 @@ fn wounded_friendly<W: EventAiWorld>(
         .map(|unit| unit.guid)
 }
 
-fn friendly_candidate<W: EventAiWorld>(
-    world: &W,
-    creature: &EventAiUnit,
-    radius: u32,
-    predicate: impl Fn(&EventAiUnit) -> bool,
-) -> Option<u64> {
-    world
-        .eventai_units_near(creature, radius as f32)
-        .into_iter()
-        .filter(|candidate| {
-            !candidate.dead
-                && candidate.map_id == creature.map_id
-                && candidate.instance_id == creature.instance_id
-                && (candidate.guid == creature.guid
-                    || world.eventai_factions_friendly(
-                        creature.faction_template,
-                        candidate.faction_template,
-                    ))
-                && distance_yd(creature, candidate) <= radius as f32
-                && predicate(candidate)
-        })
-        .min_by_key(|candidate| candidate.guid)
-        .map(|candidate| candidate.guid)
-}
-
 fn event_target_context(context: &EventContext, guid: u64) -> EventContext {
     EventContext {
         event_target_guid: Some(guid),
@@ -1333,7 +1307,7 @@ fn call_for_help<W: EventAiWorld>(
     ActionResult::Applied
 }
 
-fn pick<T: Copy>(choice: u64, candidates: &[T]) -> Option<T> {
+pub(super) fn pick<T: Copy>(choice: u64, candidates: &[T]) -> Option<T> {
     if candidates.is_empty() {
         return None;
     }

@@ -1070,6 +1070,7 @@ impl Source {
                     let resolves_pair =
                         matches!(command.kind, 0 | 39 | 61..=66 | 68 | 69 | 90 | 92)
                             || command.extra_creature_action()
+                            || command.friendly_cast()
                             || (command.kind == 15 && command.flags & !(4 | 8) == 0);
                     if (!resolves_pair && (command.target != 0 || command.flags & !8 != 0))
                         || !self.evaluable.contains(&command.condition)
@@ -1526,13 +1527,15 @@ impl Source {
             let action = self.compile_command(&local, compiled, templates)?;
             return Ok(format!("as:{source}:{action}"));
         }
-        let swapped_cast = c.kind == 15 && matches!(c.target, 22 | 24) && c.flags & 7 == 2;
+        let friendly_cast = c.friendly_cast();
+        let swapped_cast = (c.kind == 15 && matches!(c.target, 22 | 24) && c.flags & 7 == 2)
+            || (friendly_cast && c.flags & 2 != 0);
         let selects_creature = matches!(
             (c.kind, c.target),
             (0 | 26, 10 | 11 | 24) | (61..=66 | 69, 24)
         );
         let swaps_creature = selects_creature && c.kind != 26;
-        if c.flags & 3 != 0 && !swaps_creature && !swapped_cast {
+        if c.flags & 3 != 0 && !swaps_creature && !swapped_cast && !friendly_cast {
             return Err(format!("command:{}:source-target-swap", c.kind));
         }
         if matches!(c.kind, 72 | 75) {
@@ -1561,7 +1564,11 @@ impl Source {
                 _ => Err(unsupported()),
             };
         }
-        let target = if swapped_cast {
+        let target = if friendly_cast {
+            let [range, argument] = c.target_params;
+            let initial = if c.flags & 1 != 0 { "swap." } else { "" };
+            format!("friendly.{initial}{}.{range}.{argument}", c.target)
+        } else if swapped_cast {
             let selector = Command {
                 flags: c.flags & !2,
                 ..c.clone()
@@ -1714,7 +1721,13 @@ impl Source {
                     }
                     compiled.templates.insert(u64::from(*entry));
                 }
-                let roles = if swapped_cast {
+                let roles = if friendly_cast && c.flags & 4 != 0 {
+                    if swapped_cast {
+                        "selected:caster"
+                    } else {
+                        "actor:caster"
+                    }
+                } else if swapped_cast {
                     "selected:actor"
                 } else {
                     "actor:selected"
@@ -2060,6 +2073,10 @@ impl Command {
             return Err(format!("command:89:animation:{id}"));
         }
         Ok(format!("custom-anim:{id}"))
+    }
+
+    fn friendly_cast(&self) -> bool {
+        self.kind == 15 && matches!(self.target, 16..=21 | 27)
     }
 
     fn extra_creature_action(&self) -> bool {
@@ -2766,6 +2783,36 @@ mod tests {
                 .unwrap_err(),
             "guardian-template-dependency"
         );
+    }
+
+    #[test]
+    fn friendly_cast_selectors_keep_range_argument_and_final_roles() {
+        let source = source();
+        for target in [16, 17, 18, 19, 20, 21, 27] {
+            for (flags, roles) in [
+                (0, "actor:selected"),
+                (2, "selected:actor"),
+                (4, "actor:caster"),
+                (6, "selected:caster"),
+            ] {
+                for (initial, prefix) in [(0, ""), (1, "swap.")] {
+                    let command = Command {
+                        target,
+                        target_params: [30, 50],
+                        flags: flags | initial,
+                        ..step(15, [42, 0, 0, 0])
+                    };
+                    assert_eq!(
+                        source
+                            .compile_command(&command, &mut Compiled::default(), &HashSet::new())
+                            .unwrap(),
+                        format!(
+                            "cast:42:friendly.{prefix}{target}.30.50:0:direct:{roles}:0:0:0:0:0:0"
+                        )
+                    );
+                }
+            }
+        }
     }
 
     #[test]

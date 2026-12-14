@@ -49,6 +49,17 @@ tests = [
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "mathredis_replaces_gossip_with_questgiver_and_back", rung = "unit" },
     { path = "module/src/creatures/presentation.rs", function = "valthalak_death_allows_attack_power_and_immunity_writes", rung = "unit" },
     { path = "module/src/creatures/presentation.rs", function = "obsidian_nullifier_resets_maximum_mana_without_refilling_it", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "friendly_cast_guard_sees_the_actor_after_the_final_swap", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "initial_swap_searches_from_the_provided_caster_and_excludes_the_original_actor", rung = "unit" },
+    { path = "importer/src/eventai_vmangos.rs", function = "friendly_cast_selectors_keep_range_argument_and_final_roles", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "friendly_events_visit_the_standing_cell_before_lower_guids", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "random_friendly_cast_excludes_the_supplied_unit_and_requires_combat_and_sight", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "injured_cast_takes_the_first_reference_strictly_over_the_default_threshold", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "injured_except_skips_the_supplied_ally_and_searches_the_grid_without_a_victim", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "missing_buff_cast_checks_the_requested_aura_and_spell_range", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "missing_buff_except_skips_the_provided_ally_and_idle_units", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "controlled_friend_cast_requires_an_engaged_grid_creature", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "nearest_friendly_player_cast_ignores_closer_enemies_and_creatures", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "native_script_texts_keep_signed_ids_and_speech_metadata", rung = "unit" },
     { path = "module/src/encounter/dungeons/dire_maul.rs", function = "alzzin_breaks_the_wall_once_and_death_releases_shards_once", rung = "unit" },
     { path = "module/src/encounter/dungeons/dire_maul.rs", function = "alzzin_preserves_script_values_across_failed_pulls", rung = "unit" },
@@ -789,12 +800,6 @@ symbol = "condition"
 evidence = "vmangos d9173eca src/game/AI/CreatureEventAI.cpp CreatureEventAI::MoveInLineOfSight and CreatureEventAI::UpdateEventsOn_MoveInLineOfSight pass pWho to ProcessEvent. Module OutOfCombatSight uses min_by."
 
 [[known_gaps]]
-description = "EventAI chooses the lowest GUID among qualifying friends for crowd control and missing-buff events. vmangos takes the first match in grid traversal order, so the chosen friend can differ."
-path = "module/src/creatures/eventai/combat.rs"
-symbol = "friendly_candidate"
-evidence = "vmangos d9173eca src/game/Objects/Unit.cpp Unit::FindFriendlyUnitCC uses UnitSearcher and Unit::FindFriendlyUnitMissingBuff returns the first list entry after VisitGridObjects. src/game/AI/CreatureEventAI.cpp CreatureEventAI::ProcessEvent calls both."
-
-[[known_gaps]]
 description = "EventAI speech uses one base string for every listener. On aggro, a Dark Iron Raider (2149) says 'Get him!' even to a German client, which should receive 'Schnappt ihn!'"
 path = "module/src/creatures/eventai/engine.rs"
 symbol = "eventai_broadcast"
@@ -925,48 +930,6 @@ evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_G
 
 
 [[known_gaps]]
-description = "Direct EventAI cannot cast on a random friendly unit with the option to exclude the supplied target. No current action uses this selector."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "target"
-evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_FRIENDLY through src/game/ScriptMgr.cpp:2906-2911. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1967-1985 routes this cast through Command::target, which rejects the selector or its parameters. World Source 46417908 has 0 creature_ai_scripts rows with target_type 16. A cast with selector 16 and parameters 30 and 1 searches within 30 yards and excludes the supplied unit."
-
-
-[[known_gaps]]
-description = "Direct EventAI cannot cast on the lowest-health friendly unit that meets the injury threshold. No current action uses this selector."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "target"
-evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_FRIENDLY_INJURED through src/game/ScriptMgr.cpp:2912-2917. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1967-1985 routes this cast through Command::target, which rejects the selector or its parameters. World Source 46417908 has 0 creature_ai_scripts rows with target_type 17. A cast with selector 17 and parameters 30 and 50 passes that range and percentage to FindLowestHpFriendlyUnit."
-
-
-[[known_gaps]]
-description = "Direct EventAI cannot choose the most injured qualifying ally while excluding the supplied unit. No current action uses this selector."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "target"
-evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_FRIENDLY_INJURED_EXCEPT through src/game/ScriptMgr.cpp:2918-2923. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1967-1985 routes this cast through Command::target, which rejects the selector or its parameters. World Source 46417908 has 0 creature_ai_scripts rows with target_type 18. A cast with selector 18 and parameters 30 and 50 passes the original unit as the exception to FindLowestHpFriendlyUnit."
-
-
-[[known_gaps]]
-description = "Direct EventAI cannot choose an ally missing a specified buff. No current action uses this selector."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "target"
-evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_FRIENDLY_MISSING_BUFF through src/game/ScriptMgr.cpp:2924-2929. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1967-1985 routes this cast through Command::target, which rejects the selector or its parameters. World Source 46417908 has 0 creature_ai_scripts rows with target_type 19. A cast with selector 19 searches within target_param1 yards for a friendly unit missing the spell in target_param2."
-
-
-[[known_gaps]]
-description = "Direct EventAI cannot choose an ally missing a specified buff while excluding the supplied unit. No current action uses this selector."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "target"
-evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_FRIENDLY_MISSING_BUFF_EXCEPT through src/game/ScriptMgr.cpp:2930-2935. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1967-1985 routes this cast through Command::target, which rejects the selector or its parameters. World Source 46417908 has 0 creature_ai_scripts rows with target_type 20. A cast with selector 20 passes the spell in target_param2 and the original unit to FindFriendlyUnitMissingBuff."
-
-
-[[known_gaps]]
-description = "Direct EventAI cannot cast on a friendly unit under crowd control. No current action uses this selector."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "target"
-evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_FRIENDLY_CC through src/game/ScriptMgr.cpp:2936-2941. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1967-1985 routes this cast through Command::target, which rejects the selector or its parameters. World Source 46417908 has 0 creature_ai_scripts rows with target_type 21. A cast with selector 21 and parameters 30 and 0 calls FindFriendlyUnitCC within 30 yards."
-
-
-[[known_gaps]]
 description = "Taelan's EventAI cannot swap Grand Inquisitor Isillien into the source of the unit flag change during In Dreams."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "extra_creature_action"
@@ -978,10 +941,3 @@ description = "Direct EventAI cannot cast on the nearest hostile player. No curr
 path = "importer/src/eventai_vmangos.rs"
 symbol = "target"
 evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_NEAREST_HOSTILE_PLAYER through src/game/ScriptMgr.cpp:2966-2971. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1967-1985 routes this cast through Command::target, which rejects the selector or its parameters. World Source 46417908 has 0 creature_ai_scripts rows with target_type 26. A cast with selector 26 and parameters 30 and 0 calls FindNearestHostilePlayer within 30 yards. The delayed lookup in importer/src/eventai_vmangos_scripts.rs:448-462 does not handle this direct cast."
-
-
-[[known_gaps]]
-description = "Direct EventAI cannot cast on the nearest friendly player. No current action uses this selector."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "target"
-evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_NEAREST_FRIENDLY_PLAYER through src/game/ScriptMgr.cpp:2972-2977. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1967-1985 routes this cast through Command::target, which rejects the selector or its parameters. World Source 46417908 has 0 creature_ai_scripts rows with target_type 27. A cast with selector 27 and parameters 30 and 0 calls FindNearestFriendlyPlayer within 30 yards. The delayed lookup in importer/src/eventai_vmangos_scripts.rs:448-462 does not handle this direct cast."

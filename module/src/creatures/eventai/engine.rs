@@ -32,6 +32,8 @@ pub(crate) trait EventAiWorld {
     fn eventai_spawner_guid(&self, creature_guid: u64) -> Option<u64>;
     /// The living units in the cells around `center`; callers check the distance.
     fn eventai_units_near(&self, center: &EventAiUnit, radius_yd: f32) -> Vec<EventAiUnit>;
+    /// NearestFriendlyUnitCheck includes dead players. Spell admission runs after selection.
+    fn eventai_players_near(&self, center: &EventAiUnit, radius_yd: f32) -> Vec<EventAiUnit>;
     /// Unit::AddHatedBy inserts at the front, independently of threat amount.
     fn eventai_hostile_references(&self, victim: u64) -> Vec<u64>;
     fn eventai_selectable(&self, guid: u64) -> bool;
@@ -720,6 +722,10 @@ fn execute_guarded_instruction<W: EventAiWorld>(
             }
         }
         CreatureInstruction::Cast(cast) | CreatureInstruction::ForcedCast(cast) => {
+            let Some(context) = super::friendly::cast_context(context, cast.target) else {
+                return ActionResult::Refused;
+            };
+            let context = &context;
             let Some(target) =
                 super::combat::target(world, context, cast.target, Some(cast), linked_choice)
             else {
@@ -730,7 +736,9 @@ fn execute_guarded_instruction<W: EventAiWorld>(
                 let super::SpellCastTarget::Unit(guid) = target else {
                     return ActionResult::Refused;
                 };
-                if !world.eventai_condition_holds(context.creature_guid, Some(guid), condition) {
+                let (source, subject) =
+                    super::friendly::guard_pair(cast, context.creature_guid, guid);
+                if !world.eventai_condition_holds(source, Some(subject), condition) {
                     return ActionResult::Refused;
                 }
             }
@@ -1505,6 +1513,10 @@ fn random_target(target: super::InstructionTarget) -> bool {
             | super::InstructionTarget::RandomThreatCharacter
             | super::InstructionTarget::RandomThreatCharacterExceptHighest
             | super::InstructionTarget::RandomHostileManaUser
+            | super::InstructionTarget::Friendly(super::friendly::FriendlyTarget {
+                search: super::friendly::FriendlySearch::Random,
+                ..
+            })
     )
 }
 
@@ -1690,6 +1702,21 @@ impl EventAiWorld for DatabaseWorld<'_> {
         )
         .iter()
         .filter(|unit| !unit.dead)
+        .map(|unit| unit_of(self.ctx, unit))
+        .collect()
+    }
+
+    fn eventai_players_near(&self, center: &EventAiUnit, radius_yd: f32) -> Vec<EventAiUnit> {
+        crate::helpers::entities_near(
+            self.ctx,
+            center.map_id,
+            center.instance_id,
+            center.x,
+            center.y,
+            radius_yd,
+        )
+        .iter()
+        .filter(|unit| unit.is_player())
         .map(|unit| unit_of(self.ctx, unit))
         .collect()
     }
