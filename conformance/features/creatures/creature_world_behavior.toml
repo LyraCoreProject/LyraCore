@@ -1247,6 +1247,16 @@ path = "module/src/creatures/dire_maul_reactions.rs"
 function = "griniblix_announces_mushgog_razza_and_skarr_as_they_engage"
 rung = "unit"
 
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "high_priestess_heals_the_emperor_only_while_he_is_hurt"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/doomgrip.rs"
+function = "doomgrip_wakes_only_living_constructs_within_twenty_yards"
+rung = "unit"
+
 [[known_gaps]]
 description = "Lunar Festival displays cast at insertion, so observers may see coalesced movement."
 path = "module/src/creatures/festival.rs"
@@ -1893,12 +1903,6 @@ symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 945804 command 3, rule 945804, refused eventai.command-condition:487. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 9476 Watchman Doomgrip: missing flee or help, speech; vmangos C++ AI `npc_watchman_doomgrip`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:2382 `npc_watchman_doomgrip` (GetAI_npc_watchman_doomgrip). On aggro Doomgrip activates nearby Warbringer Constructs and sends them after his attacker. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 9543 Ribbly Screwspigot: missing speech; No vmangos EventAI for the missing behavior categories. Bucket 1: gossip_scripts the importer refuses. Instance population 230, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -1921,12 +1925,6 @@ description = "Creature 9819 Blackhand Veteran: death does not notify the instan
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/ubrs_trash.cpp:107 `npc_blackhand_veteran` (GetAI_npc_blackhand_veteran). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 10076 High Priestess of Thaurissan: missing casts, movement or combat controls, phase or HP rules; vmangos C++ AI `boss_moira_bronzebeard`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_emperor_dagran_thaurissan.cpp:245 `boss_moira_bronzebeard` (GetAI_boss_moira_bronzebeard). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 10290 Captured Felwood Ooze: missing despawn or emote, encounter or AI notification; vmangos C++ AI `mob_captured_felwood_ooze`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."

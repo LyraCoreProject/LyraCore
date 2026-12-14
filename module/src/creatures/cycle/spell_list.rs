@@ -138,6 +138,10 @@ pub(crate) trait SpellListSink {
     }
     /// vmangos `addThreatDirectly` on a player still in the caster's map.
     fn restore_threat(&mut self, _caster: u64, _target: u64, _amount: i64) {}
+    /// A living unit below full health.
+    fn list_unit_hurt(&self, _guid: u64) -> bool {
+        false
+    }
     /// Nerub'enkan's `DoSpawnCreature` scarabs, each sent after `target`.
     fn raise_scarabs(&mut self, _caster: u64, _entry: u32, _count: u32, _target: u64) {}
     fn summon_attacker(
@@ -624,6 +628,7 @@ mod tests {
         sunder_spell: u32,
         flees: Vec<u64>,
         victim_threat: i64,
+        hurt: HashSet<u64>,
         restored_threat: Vec<(u64, u64, i64)>,
         scarabs: Vec<(u64, u32, u32, u64)>,
     }
@@ -716,7 +721,7 @@ mod tests {
                 .then_some(FRIEND)
         }
         fn list_instance_creature(&self, caster: u64, key: u32) -> Option<u64> {
-            (caster == CREATURE && key == 6).then_some(FRIEND)
+            (caster == CREATURE && matches!(key, 6 | 11)).then_some(FRIEND)
         }
         fn list_event_unit(&self, caster: u64, event: u32, role: Participant) -> Option<u64> {
             if caster != CREATURE || event != 42 {
@@ -786,6 +791,9 @@ mod tests {
         }
         fn victim_threat(&self, _caster: &ListCaster) -> i64 {
             self.victim_threat
+        }
+        fn list_unit_hurt(&self, guid: u64) -> bool {
+            self.hurt.contains(&guid)
         }
         fn restore_threat(&mut self, caster: u64, target: u64, amount: i64) {
             self.restored_threat.push((caster, target, amount));

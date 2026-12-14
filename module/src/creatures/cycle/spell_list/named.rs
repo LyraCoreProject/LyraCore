@@ -11,6 +11,7 @@ mod eastern;
 mod emberstrife;
 pub(in crate::creatures) mod gargoyle;
 mod kalimdor;
+mod moira;
 mod molten_core;
 mod nightmare;
 mod noxxion;
@@ -213,6 +214,8 @@ impl Named {
         } else if matches!(self.entry, 10323 | 10418) {
             // The Crimson Guardsman flees once below 15 percent, as Murkdeep does.
             self.update_murkdeep(w, caster, &mut timers, now);
+        } else if self.entry == moira::ENTRY {
+            moira::update(self, w, caster, &mut timers, now);
         } else if self.entry == emberstrife::ENTRY {
             emberstrife::update(self, w, caster, &mut timers, now);
         } else if stratholme::handles(self.entry) {

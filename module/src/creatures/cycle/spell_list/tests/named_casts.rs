@@ -1710,3 +1710,19 @@ fn emberstrife_frenzy_waits_while_above_sixty_percent() {
     assert!(f.casts.is_empty());
     assert!(f.texts.is_empty());
 }
+
+#[test]
+fn high_priestess_heals_the_emperor_only_while_he_is_hurt() {
+    let mut f = fight(10076, 100, 4.0);
+    f.pass(T0);
+    f.pass(T0 + 12000);
+    assert!(f.casts.is_empty());
+    f.pass(T0 + 12001);
+    assert_eq!(f.cast_spells(), [15654, 10934]);
+    f.hurt.insert(FRIEND);
+    f.pass(T0 + 22001);
+    assert!(!f.cast_spells().contains(&15586));
+    f.pass(T0 + 22002);
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 15586, FRIEND)));
+    assert_eq!(f.cast_spells(), [15654, 10934, 15587, 10934, 15586]);
+}
