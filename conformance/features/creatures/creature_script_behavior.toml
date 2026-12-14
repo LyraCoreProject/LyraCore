@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/quest_gossip_scripts.rs", function = "a_group_escort_keeps_its_player_and_a_zone_script_flags_the_player", rung = "durable_module" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "mist_starts_following_and_clears_the_escort_before_respawning_on_failure", rung = "unit" },
     { path = "module/src/creatures/eventai/movement.rs", function = "only_an_escort_restores_its_leader_and_trailing_position_on_evade", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "talk_and_failure_accept_object_pairs_swaps_and_selected_players", rung = "unit" },
