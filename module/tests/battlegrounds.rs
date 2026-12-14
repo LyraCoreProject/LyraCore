@@ -866,6 +866,8 @@ fn control_carrier(shard: &Standalone, source: i32) {
             &FILLED.to_string(),
         ],
     );
+    // Player control spells land at the next 400 ms batch boundary.
+    shard.assert_call("debug_advance_roll_batch", &["8"]);
     assert_eq!(auras(shard, FILLED, CHARM), 1);
 }
 
@@ -1609,8 +1611,9 @@ fn login_rebuilds_slots_in_kind_order_without_rearming_an_invitation_reminder() 
         ]
     );
     // PlayerLoggedIn restores the invitation after sending the queue timer.
+    assert!(statuses(&mut connection, "native_world_receive", json!([0x02d3, []])).is_empty());
     assert_eq!(
-        statuses(&mut connection, "native_world_receive", json!([0x02d3, []])),
+        statuses(&mut connection, "debug_advance_roll_batch", json!([1])),
         [WAIT_JOIN, WAIT_QUEUE]
     );
     connection.drain_packets();
@@ -1929,12 +1932,12 @@ fn pet_summon(shard: &Standalone) {
     );
 }
 
-fn pet_of(owner: u64) -> u64 {
-    guid::character_pet(owner)
+fn pet_of(shard: &Standalone, owner: u64) -> u64 {
+    support::live_pet_guid(shard, owner).unwrap_or_else(|| panic!("no live pet for {owner}"))
 }
 
 fn assert_pet_beside(shard: &Standalone, owner: u64) {
-    let (owner_at, pet_at) = (place(shard, owner), place(shard, pet_of(owner)));
+    let (owner_at, pet_at) = (place(shard, owner), place(shard, pet_of(shard, owner)));
     assert_eq!(
         (pet_at.0, pet_at.1),
         (owner_at.0, 0),
@@ -1982,7 +1985,7 @@ fn a_pet_leaves_the_battleground_with_its_owner_when_the_match_ends() {
             &[&caster, &PET_FIXTURE.to_string(), &caster],
         );
         assert_eq!(
-            place(&shard, pet_of(owner)).1,
+            place(&shard, pet_of(&shard, owner)).1,
             instance_id,
             "the pet of {owner} stands inside"
         );
@@ -1993,12 +1996,7 @@ fn a_pet_leaves_the_battleground_with_its_owner_when_the_match_ends() {
     advance(&shard, 126);
     assert!(player(&shard, guid).is_none() && player(&shard, FILLED).is_none());
     assert_pet_beside(&shard, FILLED);
-    assert!(shard
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE guid = {}",
-            pet_of(guid)
-        ))
-        .is_empty());
+    assert!(support::live_pet_guid(&shard, guid).is_none());
     assert!(
         battlegrounds(&shard).is_empty(),
         "the world port no longer holds the Instance"

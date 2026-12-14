@@ -922,10 +922,13 @@ fn omen_minions_stay_until_the_boss_leaves_the_world() {
         "SELECT target_guid FROM game_pending_cast WHERE caster_guid = {boss} AND spell_id = 26392"
     ));
     assert_eq!(number::<u64>(&casts[0], "target_guid"), boss);
+    // Omen is a temporary summon. The death callback replaces its own
+    // lifetime with the five-minute removal deadline.
     let removals = shard.query_rows(&format!(
-        "SELECT creature_guid FROM game_creature_ai_forced_despawn WHERE creature_guid = {boss}"
+        "SELECT remaining_ms FROM game_creature_ai_summon_expiry WHERE creature_guid = {boss}"
     ));
     assert_eq!(removals.len(), 1);
+    assert_eq!(number::<u32>(&removals[0], "remaining_ms"), 300_000);
     shard.assert_call("debug_advance_roll_batch", &["3000"]);
     assert!(in_world(&shard, boss));
     assert!(active_events(&shard).contains(&43));
@@ -938,6 +941,8 @@ fn omen_minions_stay_until_the_boss_leaves_the_world() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn event_announcements_default_off_and_send_once_per_start() {
     let (shard, _) = realm("game-event-announcements");
+    // The first attachment records the process token. A change restarts events.
+    shard.assert_call("native_vendor_stock_runtime", &["122"]);
     let (guid, _wire) = support::enter_viewer(&shard, "Herald");
     scripted_event(&shard, FESTIVAL);
     let messages = || {
@@ -1850,6 +1855,8 @@ fn festival_mail_realm(name: &str) -> (Standalone, u64) {
         "game_mail_loot",
         &[
             ("mail_template_id", &FESTIVAL_MAIL_TEMPLATE),
+            ("chance_bp", &10_000u32),
+            ("min_count", &1u32),
             ("item_entry", &FIXTURE_BLADE),
             ("count", &1u32),
         ],
@@ -2082,9 +2089,25 @@ fn event_loot_drops_while_its_event_runs_and_reversed_loot_while_it_does_not() {
     festival_loot(&shard, 0);
     let wolves = wolves_beside(&shard, &CHARACTER.to_string(), &[3.0, 4.0]);
 
-    assert_eq!(loot_of_a_kill(&shard, &wolves[0]), [FIXTURE_BLADE]);
+    // Ungrouped conditions apply when each looter views or takes a slot.
+    // Both guaranteed candidates are stored before that check.
+    let check = |wolf: &str, allowed: u32| {
+        assert_eq!(loot_of_a_kill(&shard, wolf), [FIXTURE_BLADE, FIXTURE_JERKY]);
+        let slots = shard.query_rows(&format!(
+            "SELECT slot, item_entry FROM game_corpse_loot WHERE corpse_guid = {wolf}"
+        ));
+        for row in slots {
+            let args = &["1", wolf, row["slot"].as_str()];
+            if number::<u32>(&row, "item_entry") == allowed {
+                shard.assert_call("debug_take_loot", args);
+            } else {
+                refused(&shard, "debug_take_loot", args, "loot:item_unavailable");
+            }
+        }
+    };
+    check(&wolves[0], FIXTURE_BLADE);
     shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
-    assert_eq!(loot_of_a_kill(&shard, &wolves[1]), [FIXTURE_JERKY]);
+    check(&wolves[1], FIXTURE_JERKY);
 }
 
 #[test]
