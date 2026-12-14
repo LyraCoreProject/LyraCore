@@ -594,15 +594,6 @@ fn set_character_fields(
                 entity.sheet_ranged_ap_multiplier,
             );
         }
-        let class = (entity.unit_bytes_0 >> 8) as u8;
-        for (slot, skill) in (0..).zip(skill_slot_layout(class, learned_skills)) {
-            let Some(field) = skill_field(slot) else {
-                break;
-            };
-            for (offset, word) in (0..).zip(skill.words()) {
-                fields.set_u32(field + offset, word);
-            }
-        }
     }
     for item in inventory {
         if let Some(field) =
@@ -625,6 +616,27 @@ pub fn build_self_create_object(
     learned_skills: &[SkillView],
     quests: &[update_mask::QuestLogSlot],
 ) -> Result<ObjectCreate> {
+    let slots = skill_slot_layout((entity.unit_bytes_0 >> 8) as u8, learned_skills);
+    build_self_create_with_slots(
+        entity,
+        defence,
+        unspent_talent_points,
+        inventory,
+        learned_skills,
+        &slots,
+        quests,
+    )
+}
+
+pub(super) fn build_self_create_with_slots(
+    entity: &EntityView,
+    defence: &DefenceView,
+    unspent_talent_points: u32,
+    inventory: &[ItemInstanceView],
+    learned_skills: &[SkillView],
+    slots: &[SkillSlot],
+    quests: &[update_mask::QuestLogSlot],
+) -> Result<ObjectCreate> {
     anyhow::ensure!(
         quests
             .iter()
@@ -633,6 +645,16 @@ pub fn build_self_create_object(
     );
     let mut create = build_unit_create_object(entity, true, inventory, learned_skills)?;
     let fields = create.fields_mut();
+    if entity.type_mask & lyracore_shared::constants::type_mask::PLAYER_BIT != 0 {
+        for (slot, skill) in (0..).zip(slots) {
+            let Some(field) = skill_field(slot) else {
+                break;
+            };
+            for (offset, word) in (0..).zip(skill.words()) {
+                fields.set_u32(field + offset, word);
+            }
+        }
+    }
     fields.set_u32(idx::PLAYER_CHARACTER_POINTS1, unspent_talent_points);
     fields.set_u32(idx::UNIT_RESISTANCES, defence.armor);
     for (offset, &resistance) in (1..).zip(&defence.magic_resistances) {
