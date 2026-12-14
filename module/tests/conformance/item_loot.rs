@@ -1490,7 +1490,11 @@ fn northpass_replaces_the_shrine_on_victory_and_cleans_up_on_restart() {
         &spacetimedb::sats::bsatn::to_vec(&vec![query]).unwrap(),
     );
     shard.assert_sql(&format!("UPDATE game_character SET map_id = 0, zone_id = 139, x = 3181.08, y = -4379.36, z = 174.123 WHERE guid = {guid}"));
-    let _connection = enter(&shard, guid);
+    shard.insert_row(
+        "game_creature_ai_broadcast_text",
+        &[("id", &13630), ("male_text", &"Northpass")],
+    );
+    let mut connection = enter(&shard, guid);
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET player_flags = 512 WHERE guid = {guid}"
     ));
@@ -1502,6 +1506,8 @@ fn northpass_replaces_the_shrine_on_victory_and_cleans_up_on_restart() {
     let tick = || shard.assert_call("debug_advance_roll_batch", &["20"]);
     assert_eq!(objects(182106).len(), 2);
     tick();
+    let defense = (0x033b, b"\x8b\0\0\0\x0a\0\0\0Northpass\0".to_vec());
+    assert!(delivered_until(&mut connection, &defense).contains(&defense));
     let first = objects(181682);
     assert_eq!(first.len(), 1);
     assert!(objects(181852).is_empty());
