@@ -725,6 +725,8 @@ pub(crate) fn eventai_on_spell_hit(
         crate::creatures::plugger::spell_hit(ctx, &target, caster_guid, spell_id);
         crate::creatures::faulk::spell_hit(ctx, &target, caster_guid, spell_id);
         crate::creatures::triage::spell_hit(ctx, &target, caster_guid, spell_id);
+        crate::creatures::venture_co::spell_hit(ctx, &target, spell_id);
+        crate::creatures::felwood::ooze_hit(ctx, &target, spell_id);
         // Owned totems also receive their named SpellHit callback.
         super::spell_hit::on_hit(ctx, &target, caster_guid, spell_id);
         if spell_id == 24811 {
