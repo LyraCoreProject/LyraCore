@@ -803,7 +803,7 @@ pub(super) fn save_hunter_pet(ctx: &ReducerContext, live: &WorldEntity) {
     if let Some(mut pet) = ctx.db.game_hunter_pet().pet_id().find(pet_id) {
         pet.saved_health = live.health;
         ctx.db.game_hunter_pet().pet_id().update(pet);
-        super::hunter_pet_aura::save(ctx, pet_id, live);
+        super::hunter_pet_aura::save(ctx, pet_id, live, false);
     }
 }
 
