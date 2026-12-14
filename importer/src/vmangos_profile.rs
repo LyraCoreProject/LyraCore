@@ -238,6 +238,22 @@ fn affinity(declaration: &str) -> &'static str {
 mod tests {
     use super::*;
 
+    #[test]
+    fn pinned_profile_accepts_dodge_rates_and_pet_auras() {
+        let database = Connection::open_in_memory().unwrap();
+        database
+            .execute_batch(
+                "CREATE TABLE player_dodge_per_agility (class INTEGER, level INTEGER, rate FLOAT);
+                 CREATE TABLE spell_pet_auras (spell INTEGER, pet INTEGER, aura INTEGER);",
+            )
+            .unwrap();
+        let profile = SourceProfile::load().unwrap();
+        for (table, locked) in [("player_dodge_per_agility", 440), ("spell_pet_auras", 23)] {
+            profile.check_table(&database, table).unwrap();
+            assert_eq!(profile.report()["counts"][table]["locked"], locked);
+        }
+    }
+
     fn profile() -> SourceProfile {
         SourceProfile {
             definition: json!({"tables": {

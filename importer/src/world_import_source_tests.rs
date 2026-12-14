@@ -113,6 +113,25 @@ fn source_args(profile: &str) -> (WorldSource, WorldImportArgs) {
 
 #[test]
 #[ignore = "requires LYRACORE_VMANGOS_SQLITE and LYRACORE_TEST_DBC"]
+fn pinned_globals_and_pets_plans_load_dodge_rates_and_owner_auras() {
+    let (source, mut args) = source_args("full-world");
+    args.family = Some("globals".into());
+    let globals = build_vmangos_plan(&source, &args).unwrap();
+    let rates = crate::load::loaded_text(&globals.loads, "game_dodge_per_agility");
+    assert_eq!(rates.len(), 9 * 60);
+    assert_eq!(rates[0], "class_level=257,class=1,level=1,rate=4");
+
+    args.family = Some("pets".into());
+    let pets = build_vmangos_plan(&source, &args).unwrap();
+    let auras = crate::load::loaded_text(&pets.loads, "game_pet_owner_aura");
+    assert_eq!(auras.len(), 23);
+    assert!(auras
+        .iter()
+        .any(|row| row.ends_with(",spell_id=23785,pet_entry=416,aura_spell=23759")));
+}
+
+#[test]
+#[ignore = "requires LYRACORE_VMANGOS_SQLITE and LYRACORE_TEST_DBC"]
 fn creature_ai_alone_owns_event_requirements() {
     for profile in ["full-world", "alliance-single"] {
         let (source, mut args) = source_args(profile);
