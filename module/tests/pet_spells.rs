@@ -1125,7 +1125,7 @@ fn a_refused_attack_preserves_the_victim_and_a_repeated_order_is_silent() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn attack_and_follow_broadcast_the_pets_run_and_swim_speeds() {
+fn attack_and_follow_broadcast_the_pets_run_walk_and_swim_speeds() {
     let mut hunter = owner("pet-command-speed");
     hunter.tame();
     let boar = hunter.wild_boar_at(25);
@@ -1141,24 +1141,30 @@ fn attack_and_follow_broadcast_the_pets_run_and_swim_speeds() {
             .iter()
             .filter_map(|packet| {
                 let opcode = packet.opcode?;
-                matches!(opcode, 0x02FE | 0x0300).then(|| {
+                matches!(opcode, 0x02FE | 0x0300 | 0x0301).then(|| {
                     let bytes = &packet.body[packet.body.len() - 4..];
                     (opcode, f32::from_le_bytes(bytes.try_into().unwrap()))
                 })
             })
             .collect::<Vec<_>>()
     };
+    // The pet_commands Golden Trace sends run, walk, then swim at both steps.
     let attack = speeds(COMMAND_ATTACK, boar);
-    assert_eq!(attack.len(), 2);
-    assert_eq!((attack[0].0, attack[1].0), (0x02FE, 0x0300));
+    assert_eq!(attack.len(), 3);
+    assert_eq!(
+        (attack[0].0, attack[1].0, attack[2].0),
+        (0x02FE, 0x0301, 0x0300)
+    );
     assert!((attack[0].1 - 8.00002).abs() < 0.00001);
-    assert!((attack[1].1 - 5.39684).abs() < 0.00001);
+    assert!((attack[1].1 - 2.85715).abs() < 0.00001);
+    assert!((attack[2].1 - 5.39684).abs() < 0.00001);
     assert!(speeds(COMMAND_ATTACK, boar).is_empty());
     let follow = speeds(COMMAND_FOLLOW, 0);
-    assert_eq!(follow.len(), 2);
+    assert_eq!(follow.len(), 3);
     assert_eq!(follow[0], (0x02FE, 7.0));
-    assert_eq!(follow[1].0, 0x0300);
-    assert!((follow[1].1 - 4.72222).abs() < 0.00001);
+    assert_eq!(follow[1], (0x0301, 2.5));
+    assert_eq!(follow[2].0, 0x0300);
+    assert!((follow[2].1 - 4.72222).abs() < 0.00001);
     assert!(speeds(COMMAND_FOLLOW, 0).is_empty());
     assert!(
         distance(

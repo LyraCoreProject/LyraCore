@@ -694,6 +694,53 @@ fn an_out_pet_returns_at_world_entry_and_a_dismissed_pet_stays_away() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pet_left_on_stay_more_than_120_yards_from_its_hunter_is_dismissed() {
+    let shard = hunter("hunter-pet-stay-leash");
+    let wild = wild_boar(&shard, HUNTER);
+    shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
+    shard.assert_call("debug_pet_command", &[HUNTER, STAY, "0"]);
+    let at = shard
+        .query_rows("SELECT map_id, x, y, z FROM game_world_entity WHERE guid = 1")
+        .remove(0);
+    let (map_id, x, y, z) = (
+        at["map_id"].clone(),
+        number::<f32>(&at, "x"),
+        number::<f32>(&at, "y"),
+        at["z"].clone(),
+    );
+    let step_away = |yards: f32| {
+        shard.assert_call(
+            "debug_teleport",
+            &[
+                HUNTER,
+                &map_id,
+                &(x + yards).to_string(),
+                &y.to_string(),
+                &z,
+                "0",
+            ],
+        );
+    };
+
+    // The boar stood 5 yd from the Hunter, so 100 yd keeps it inside the 120 yd leash.
+    step_away(100.0);
+    std::thread::sleep(Duration::from_secs(9));
+    assert!(live_pet(&shard).is_some(), "a pet within 120 yd stays");
+    assert_eq!(presence(&shard), OUT);
+
+    step_away(150.0);
+    assert!(
+        poll_until(POLL_TIMEOUT, || live_pet(&shard).is_none()),
+        "vmangos Pet::Update unsummons a pet more than 120 yd from its owner"
+    );
+    assert_eq!(presence(&shard), DISMISSED);
+    make_tame_call_pet(&shard);
+    cast_at_self(&shard);
+    assert!(live_pet(&shard).is_some(), "Call Pet brings the pet back");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn battleground_death_keeps_happiness_but_still_marks_the_pet_dead() {
     let shard = hunter("hunter-pet-battleground-death");
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);

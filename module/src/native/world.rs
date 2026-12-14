@@ -890,7 +890,7 @@ pub(super) fn receive(
         ClientOpcodeMessage::CMSG_ATTACKSTOP => return super::combat::stop(ctx, guid),
         ClientOpcodeMessage::CMSG_SETSHEATHED(request) => {
             let entity = crate::helpers::live_entity(ctx, guid)?;
-            return Ok(crate::world::apply_set_sheathed(
+            return Ok(crate::world::request_set_sheathed(
                 ctx,
                 entity,
                 request.sheathed.as_int(),

@@ -1396,6 +1396,7 @@ fn a_pending_logout_preserves_the_other_three_bytes_in_create_and_values() {
         build_self_create_object(&warrior_entity(), &DefenceView::default(), 0, &[], &[], &[])
             .unwrap();
     let bytes = crate::codec::PlayerFieldBytes {
+        controlling_pet: false,
         logging_out: true,
         release_timer: true,
         combo_points: 2,

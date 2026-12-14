@@ -8,7 +8,7 @@ use wow_world_messages::vanilla::{
     TransferAbortReason, Vector3d, SMSG_FORCE_RUN_BACK_SPEED_CHANGE, SMSG_FORCE_RUN_SPEED_CHANGE,
     SMSG_FORCE_SWIM_SPEED_CHANGE, SMSG_MONSTER_MOVE, SMSG_MOVE_LAND_WALK, SMSG_MOVE_WATER_WALK,
     SMSG_NEW_WORLD, SMSG_SPLINE_SET_RUN_BACK_SPEED, SMSG_SPLINE_SET_RUN_SPEED,
-    SMSG_SPLINE_SET_SWIM_SPEED, SMSG_TRANSFER_PENDING,
+    SMSG_SPLINE_SET_SWIM_SPEED, SMSG_SPLINE_SET_WALK_SPEED, SMSG_TRANSFER_PENDING,
 };
 use wow_world_messages::Guid;
 
@@ -224,6 +224,15 @@ pub fn build_spline_speed(guid: u64, kind: ObservedSpeed, speed: f32) -> ServerO
             }))
         }
     }
+}
+
+/// 0x0301: a server-controlled unit's walk speed. Walk has no force change in 1.12, so it is
+/// apart from `ObservedSpeed`.
+pub fn build_spline_walk_speed(guid: u64, speed: f32) -> ServerOpcodeMessage {
+    ServerOpcodeMessage::SMSG_SPLINE_SET_WALK_SPEED(Box::new(SMSG_SPLINE_SET_WALK_SPEED {
+        guid: Guid::new(guid),
+        speed,
+    }))
 }
 
 /// 0x00E8/0x00EA, packed guid and counter; the client misreads the library's full guid.
@@ -531,6 +540,10 @@ mod control_tests {
                 [0x00, 0x08, opcode[0], opcode[1], 0x01, 0x07, 0x00, 0x00, 0x60, 0x40]
             );
         }
+        assert_eq!(
+            typed(build_spline_walk_speed(7, 3.5)),
+            [0x00, 0x08, 0x01, 0x03, 0x01, 0x07, 0x00, 0x00, 0x60, 0x40]
+        );
     }
 
     /// A pose on a transport, in the build-5875 layout the library cannot read.

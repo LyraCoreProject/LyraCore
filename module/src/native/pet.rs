@@ -183,10 +183,15 @@ fn pet_reaction(pet: u64, summon_roll: Option<u32>, reason: PetTalkReason) -> Se
     }
 }
 
-pub(crate) fn speed_changed(ctx: &ReducerContext, pet: u64, run: f32, swim: f32) {
+/// vmangos FollowMovementGenerator::_updateSpeed order: run, walk, then swim.
+pub(crate) fn speed_changed(ctx: &ReducerContext, pet: u64, run: f32, walk: f32, swim: f32) {
     use codec::ObservedSpeed::{Run, Swim};
-    for (kind, speed) in [(Run, run), (Swim, swim)] {
-        let packet = super::bounded(codec::build_spline_speed(pet, kind, speed));
+    for message in [
+        codec::build_spline_speed(pet, Run, run),
+        codec::build_spline_walk_speed(pet, walk),
+        codec::build_spline_speed(pet, Swim, swim),
+    ] {
+        let packet = super::bounded(message);
         super::visibility::broadcast(ctx, pet, packet.opcode, packet.body, false);
     }
 }
@@ -691,7 +696,7 @@ impl PetReplay {
             let (opcode, body) = values(pet, true);
             super::send_raw(ctx, connection, opcode, body, false);
         }
-        let (opcode, body) = self.owner_values();
+        let (opcode, body) = self.owner_values(ctx);
         super::send_raw(ctx, connection, opcode, body, false);
         let Some(pet) = ctx.db.game_world_entity().guid().find(self.guid) else {
             return Ok(());
@@ -728,10 +733,14 @@ impl PetReplay {
         sent
     }
 
-    /// The owner's link to the unit, which `send` sets on the owner.
-    pub(super) fn owner_values(&self) -> (u16, Vec<u8>) {
+    /// The owner's link to the unit, which `send` sets on the owner. A pet's link also carries
+    /// the owner's PLAYER_FIELD_BYTES with the controlling-pet bit, as vmangos `Unit::SetPet`.
+    pub(super) fn owner_values(&self, ctx: &ReducerContext) -> (u16, Vec<u8>) {
         if self.charmed {
             codec::build_charm_values(self.owner, self.guid)
+        } else if self.guid == pet_guid_for(self.owner) {
+            let bytes = super::logout::held_player_field_bytes(ctx, self.owner);
+            codec::build_owner_pet_values(self.owner, self.guid, bytes)
         } else {
             codec::build_owner_summon_values(self.owner, self.guid)
         }
@@ -747,14 +756,18 @@ pub(super) fn owner_link(ctx: &ReducerContext, owner: u64) -> Option<(u16, Vec<u
         .by_viewer()
         .filter(owner)
         .any(|grant| grant.layer == WORLD_ENTITY && grant.entity_guid == unit.guid)
-        .then(|| replay.owner_values())
+        .then(|| replay.owner_values(ctx))
 }
 
 pub(super) fn removed(ctx: &ReducerContext, connection: ConnectionId, viewer: u64, guid: u64) {
     if guid != pet_guid_for(viewer) {
         return;
     }
-    let (opcode, body) = codec::build_owner_summon_values(viewer, 0);
+    let bytes = codec::PlayerFieldBytes {
+        controlling_pet: false,
+        ..super::logout::held_player_field_bytes(ctx, viewer)
+    };
+    let (opcode, body) = codec::build_owner_pet_values(viewer, 0, bytes);
     super::send_raw(ctx, connection, opcode, body, false);
     let packet = super::bounded(ServerOpcodeMessage::SMSG_PET_SPELLS(Box::new(
         codec::build_pet_spells_clear(),

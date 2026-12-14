@@ -392,6 +392,9 @@ pub(super) fn attack_run_speed(ctx: &ReducerContext, guid: u64) -> f32 {
     crate::modifiers::effective_move_speed(ctx, guid, constants::speeds::RUN) * PET_RUN_RATE
 }
 
+/// Unit::UpdateSpeed: a following pet out of combat takes its owner's run, walk and swim rates;
+/// otherwise a Character's pet takes its own rates times `PET_RUN_RATE`. A Character's walk
+/// rate is 1, and no Aura moves a walk rate.
 fn change_speed(ctx: &ReducerContext, pet: &WorldEntity, following: bool) {
     use crate::modifiers::{aura_amounts, effective_move_speed, swim_speed};
     use constants::speeds::{RUN, SWIM};
@@ -407,7 +410,15 @@ fn change_speed(ctx: &ReducerContext, pet: &WorldEntity, following: bool) {
             swim_speed(SWIM, aura_amounts(ctx, pet.guid)) * PET_RUN_RATE,
         )
     };
-    crate::native::pet::speed_changed(ctx, pet.guid, run, swim);
+    crate::native::pet::speed_changed(ctx, pet.guid, run, walk_speed(following), swim);
+}
+
+fn walk_speed(following: bool) -> f32 {
+    if following {
+        constants::speeds::WALK
+    } else {
+        constants::speeds::WALK * PET_RUN_RATE
+    }
 }
 
 /// Stay movement aims at the saved horizontal point. Ground navigation supplies the height.
@@ -964,6 +975,13 @@ mod tests {
         assert!(in_sight_range(624.99, -4.0, 1.0, range));
         assert!(!in_sight_range(625.0, 0.0, 1.0, range));
         assert!(!in_sight_range(100.0, 4.01, 1.0, range));
+    }
+
+    // The pet_commands Golden Trace: 2.5 following, and 2.85715 once the pet attacks.
+    #[test]
+    fn a_pet_walks_at_its_owners_rate_following_and_at_the_pet_rate_otherwise() {
+        assert_eq!(walk_speed(true), 2.5);
+        assert!((walk_speed(false) - 2.85715).abs() < 0.00001);
     }
 
     #[test]

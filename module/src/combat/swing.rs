@@ -1484,6 +1484,12 @@ fn fire_ranged_shot(
     };
     crate::pvp::harmed(ctx, attacker, target);
 
+    // vmangos MeleeDamageBonusDone: the target's attacker bonus, such as Hunter's Mark, adds
+    // attack power at the weapon's speed.
+    let marked = super::folds::attack_power_damage(
+        super::folds::ranged_attacker_ap_bonus(ctx, target_guid),
+        delay,
+    );
     let (rdmin, rdmax) = if attacker.is_player() {
         let (_, rdmin, rdmax) = ranged_values(ctx, attacker, Some(weapon));
         (
@@ -1491,17 +1497,18 @@ fn fire_ranged_shot(
                 ctx,
                 attacker,
                 crate::items::equip_slot::RANGED,
-                rdmin,
+                rdmin + marked,
             ) as u32,
             crate::spell::bonuses::weapon_damage(
                 ctx,
                 attacker,
                 crate::items::equip_slot::RANGED,
-                rdmax,
+                rdmax + marked,
             ) as u32,
         )
     } else {
-        (dmin, dmax)
+        let marked = marked.max(0.0) as u32;
+        (dmin + marked, dmax + marked)
     };
     let roll = roll_ranged_swing(ctx, attacker, target, ranged_spell_id, (rdmin, rdmax));
     let hit_info = roll.outcome;
