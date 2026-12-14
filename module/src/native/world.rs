@@ -536,6 +536,7 @@ pub(super) fn detach(ctx: &ReducerContext, player: &NativePlayer, departure: Cha
         super::realm_party::presence(ctx, guid, false);
     }
     super::clear_audience(ctx, connection_id);
+    super::charm::clear_camera(ctx, connection_id);
     super::member_stats::stop(ctx, connection_id);
     super::mail::close(ctx, connection_id);
     super::play_time::leave(ctx, player.account_id);

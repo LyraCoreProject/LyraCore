@@ -22,6 +22,10 @@ pub(crate) mod character_owned_tripwire {
             "The Blackwing Lair run owns the champion selection until instance teardown. A departing or deleted champion cannot transfer the shard to another Character.",
         ),
         (
+            &["game_native_camera"],
+            "The connection owns its pending camera change. Detaching the player cancels it, and the viewed guid is only a target.",
+        ),
+        (
             &["game_script_object", "game_fishing_channel"],
             "WorldEntity::delete removes temporary objects owned by the departing unit. GameObject::delete ends the associated fishing channel.",
         ),
