@@ -238,12 +238,13 @@ fn a_who_lists_the_world_shards_that_answer_when_one_cannot_run_it() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_who_with_more_matches_than_one_reply_lists_holds_counts_them_all_and_lists_both_shards() {
+fn a_capped_who_counts_nonmatching_sessions_and_lists_both_shards() {
     let realm = Realm::start("who-cap");
     realm.crowd(&realm.first.clone(), 9_400, 60);
     realm.crowd(&realm.second.clone(), 9_500, 60);
     realm.who();
-    let names = realm.settles(("who", 49, 120));
+    // The actor is online but is outside both matching crowds.
+    let names = realm.settles(("who", 49, 121));
     // Each World Shard answered one reply's worth and counted the rest.
     assert_eq!(realm.answers(), [(49, 60), (49, 60)]);
     let from = |prefix: &str| {

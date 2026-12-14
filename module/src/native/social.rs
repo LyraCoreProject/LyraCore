@@ -34,7 +34,7 @@ pub(super) fn receive(
     let handled: Result<(), Rollback> = match message {
         ClientOpcodeMessage::CMSG_WHO(request) => {
             let actor = actor()?;
-            who(ctx, id, actor.race(), actor.account_id, &request)?;
+            who(ctx, id, guid, actor.race(), actor.account_id, &request)?;
             Ok(())
         }
         ClientOpcodeMessage::CMSG_FRIEND_LIST => {
@@ -504,6 +504,7 @@ pub(super) fn deleted(ctx: &ReducerContext, guid: u64) {
 fn who(
     ctx: &ReducerContext,
     connection: ConnectionId,
+    guid: u64,
     race: u8,
     account_id: u64,
     request: &CMSG_WHO,
@@ -519,7 +520,7 @@ fn who(
     if super::realm_communication::who(ctx, connection, &filter)? {
         return Ok(());
     }
-    let matches = who_matches(ctx, &filter)
+    let matches = who_matches(ctx, guid, account_id, &filter)
         .into_iter()
         .map(|(_, view)| view)
         .collect::<Vec<_>>();
@@ -529,7 +530,7 @@ fn who(
     Ok(())
 }
 
-fn who_total(online: u64, matched: usize) -> u32 {
+pub(super) fn who_total(online: u64, matched: usize) -> u32 {
     if online > codec::WHO_LISTED as u64 {
         u32::try_from(online).unwrap_or(u32::MAX)
     } else {
@@ -537,10 +538,32 @@ fn who_total(online: u64, matched: usize) -> u32 {
     }
 }
 
+fn same_battleground(viewer: Option<(u32, u64)>, zone: u32, instance: u64) -> bool {
+    viewer.is_none_or(|(own_zone, own_instance)| zone != own_zone || instance == own_instance)
+}
+
 pub(super) fn who_matches(
     ctx: &ReducerContext,
+    guid: u64,
+    account_id: u64,
     filter: &WhoFilter<'_>,
 ) -> Vec<(u64, codec::WhoPlayerView)> {
+    let viewer = crate::auth::gm_level(ctx, account_id);
+    // Each battleground map has one World owner. On that World compare instances
+    // only when the client supplied a zone list.
+    let battle = if filter.zones.is_empty() {
+        None
+    } else {
+        crate::battleground::player(ctx, guid)
+            .filter(|seat| seat.entered)
+            .and_then(|seat| {
+                ctx.db
+                    .game_world_entity()
+                    .guid()
+                    .find(guid)
+                    .map(|unit| (unit.zone_id, seat.instance_id))
+            })
+    };
     let reads_zones = filter.search_strings.iter().any(|s| !s.is_empty());
     let mut matches = Vec::new();
     for player in ctx.db.game_native_player().iter() {
@@ -555,6 +578,11 @@ pub(super) fn who_matches(
         else {
             continue;
         };
+        if !same_battleground(battle, entity.zone_id, entity.instance_id)
+            || !listed_for(viewer, crate::auth::gm_level(ctx, player.account_id))
+        {
+            continue;
+        }
         let Some(character) = crate::helpers::character_by_guid(ctx, player.character_guid) else {
             continue;
         };
@@ -612,6 +640,14 @@ mod tests {
                 class: 1,
             },
         )
+    }
+
+    #[test]
+    fn a_filtered_battleground_zone_only_lists_the_requesters_instance() {
+        assert!(!same_battleground(Some((3277, 43)), 3277, 45));
+        assert!(same_battleground(Some((3277, 43)), 3277, 43));
+        assert!(same_battleground(Some((3277, 43)), 12, 0));
+        assert!(same_battleground(None, 3277, 45));
     }
 
     #[test]
