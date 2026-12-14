@@ -234,7 +234,7 @@ fn cell(x: f32, y: f32) -> (i32, i32) {
     (index(y), index(x))
 }
 
-fn visitors(
+pub(super) fn visitors(
     actor: &EventAiUnit,
     reach: f32,
     nearby: impl FnOnce(f32) -> Vec<EventAiUnit>,

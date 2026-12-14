@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "sight_visits_the_standing_cell_before_a_nearer_player_across_the_boundary", rung = "unit" },
     { path = "module/src/taxi.rs", function = "scripted_taxi_allows_an_unpositioned_source_but_checks_real_departures", rung = "unit" },
     { path = "module/src/creatures/presentation.rs", function = "script_flight_changes_both_flight_bits_without_losing_walk_mode", rung = "unit" },
     { path = "module/src/creatures/eventai/loader.rs", function = "pet_attack_and_dismiss_match_in_direct_and_delayed_commands", rung = "unit" },
@@ -800,12 +801,6 @@ description = "The spell script table has no Relay import or table dispatch. The
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "Scripts::compile"
 evidence = "World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 by query. vmangos d9173eca ScriptMgr::LoadSpellScripts and Spell::EffectScriptEffect."
-
-[[known_gaps]]
-description = "An out-of-combat sight event picks the nearest qualifying unit on a cycle. vmangos evaluates the event for each unit presented to MoveInLineOfSight, so a nearer unit need not receive the first invocation."
-path = "module/src/creatures/eventai/combat.rs"
-symbol = "condition"
-evidence = "vmangos d9173eca src/game/AI/CreatureEventAI.cpp CreatureEventAI::MoveInLineOfSight and CreatureEventAI::UpdateEventsOn_MoveInLineOfSight pass pWho to ProcessEvent. Module OutOfCombatSight uses min_by."
 
 [[known_gaps]]
 description = "EventAI speech uses one base string for every listener. On aggro, a Dark Iron Raider (2149) says 'Get him!' even to a German client, which should receive 'Schnappt ihn!'"
