@@ -10,6 +10,8 @@ scenarios = ["remote_camera"]
 deliberate_deviations = []
 prerequisites = []
 
+known_gaps = []
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/MiscHandler.cpp"
@@ -18,13 +20,12 @@ symbol = "WorldSession::HandleFarSightOpcode"
 [real_client]
 status = "unverified"
 
-[[known_gaps]]
-description = "The Module accepts CMSG_FAR_SIGHT and moves no viewpoint. Only a possession sets PLAYER_FARSIGHT; a far sight or bind sight Aura sets nothing, and the AOI stays centred on the Character's body, so units near the viewed place and outside that AOI are not sent. 6 Spells have a SPELL_AURA_FAR_SIGHT effect and 4 a SPELL_AURA_BIND_SIGHT effect at build 5875."
-path = "module/src/native/unavailable.rs"
-symbol = "is_ignored"
-evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MiscHandler.cpp WorldSession::HandleFarSightOpcode moves the camera between grids, and https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp Aura::HandleBindSight calls Camera::SetView and Aura::HandleFarSight calls Player::SetLongSight; importer/src/spell_kind.rs imports both Auras as inert. Spell.dbc 1.12.1 build 5875."
-
 [[tests]]
 path = "module/src/native/charm.rs"
 function = "possession_release_replaces_a_pending_camera_switch_for_one_batch"
+rung = "unit"
+
+[[tests]]
+path = "module/src/aoi.rs"
+function = "far_sight_switches_grids_without_forgetting_the_bound_target"
 rung = "unit"

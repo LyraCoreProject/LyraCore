@@ -223,7 +223,11 @@ pub(crate) fn update_environment(ctx: &ReducerContext, mover: &WorldEntity) {
         update_breath_edge(
             ctx,
             mover.guid,
-            crate::terrain::is_submerged(at.z, Some(liquid.level)),
+            crate::terrain::is_submerged(
+                at.z,
+                Some(liquid.level),
+                crate::combat::reach::collision_height(ctx, mover),
+            ),
         );
     }
     let deep = liquid.deep

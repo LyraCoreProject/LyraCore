@@ -7,6 +7,9 @@ pub const GAMEOBJECT: u64 = 0xF110;
 pub const UNIT: u64 = 0xF130;
 pub const PET: u64 = 0xF140;
 
+/// Long sight focuses and ordinary ground areas use the same dynamic object namespace.
+pub const SIGHT_FOCUS_TAG: u64 = 1 << 47;
+
 pub const LOW_MASK: u64 = 0x0000_FFFF_FFFF_FFFF;
 
 // Bit 47 keeps pool-point guids disjoint from imported and standalone GameObjects.

@@ -203,6 +203,7 @@ fn model_attributes(dump: &impl TableRows) -> Result<BTreeMap<u32, ModelAttribut
 fn display_reaches(
     models: &BTreeMap<u32, ModelAttributes>,
     scales: &HashMap<u32, f32>,
+    heights: &HashMap<u32, f32>,
 ) -> Vec<crate::load::Row> {
     models
         .iter()
@@ -218,6 +219,10 @@ fn display_reaches(
                 .with("combat_reach", model.combat_reach)
                 .with("display_scale", scale)
                 .with("bounding_radius", model.bounding_radius)
+                .with(
+                    "collision_height",
+                    heights.get(display).copied().unwrap_or(2.0),
+                )
         })
         .collect()
 }
@@ -1122,8 +1127,8 @@ fn templates(
     loads: &mut Vec<TableLoad>,
     findings: &mut Findings,
 ) -> Result<SpawnAppearance> {
-    let scales = client
-        .map(dbc::load_display_scales)
+    let dbc::DisplayGeometry { scales, heights } = client
+        .map(dbc::load_display_geometry)
         .transpose()?
         .unwrap_or_default();
     let models = model_attributes(dump)?;
@@ -1316,7 +1321,7 @@ fn templates(
         load("game_creature_equipment", equipment),
         load(
             "game_display_combat_reach",
-            display_reaches(&models, &scales),
+            display_reaches(&models, &scales, &heights),
         ),
     ]);
     Ok(SpawnAppearance {
@@ -4559,7 +4564,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             crate::load::loaded_text(&loads, "game_display_combat_reach"),
-            ["display_id=100,combat_reach=4.05,display_scale=1,bounding_radius=0.75"]
+            ["display_id=100,combat_reach=4.05,display_scale=1,bounding_radius=0.75,collision_height=2"]
         );
     }
 
@@ -4575,8 +4580,8 @@ pub(crate) mod tests {
         let models = BTreeMap::from([(59, model(0.9747, 4.05)), (60, model(0.0, 3.75))]);
         let scales = HashMap::from([(59, 1.35)]);
         assert_eq!(
-            crate::load::texts(&display_reaches(&models, &scales)),
-            ["display_id=59,combat_reach=4.05,display_scale=1.35,bounding_radius=0.9747"]
+            crate::load::texts(&display_reaches(&models, &scales, &HashMap::from([(59, 2.4)]))),
+            ["display_id=59,combat_reach=4.05,display_scale=1.35,bounding_radius=0.9747,collision_height=2.4"]
         );
     }
 

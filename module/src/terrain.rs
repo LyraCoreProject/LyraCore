@@ -7,10 +7,10 @@ use spacetimedb::{reducer, table, ReducerContext, Table};
 // truncates depth to tenths before testing for underwater status.
 const LIQUID_SAMPLE_OFFSET: f32 = 0.01;
 
-pub(crate) fn is_submerged(player_z: f32, liquid_level: Option<f32>) -> bool {
+pub(crate) fn is_submerged(player_z: f32, liquid_level: Option<f32>, height: f32) -> bool {
     liquid_level.is_some_and(|level| {
         let depth = level - (player_z + LIQUID_SAMPLE_OFFSET);
-        (depth * 10.0) as i32 > 20
+        (depth * 10.0) as i32 > 20 && level > player_z + height
     })
 }
 
@@ -275,7 +275,11 @@ pub fn debug_check_submerged(ctx: &ReducerContext, guid: u64) -> Result<(), Stri
     }
     let at = crate::world::position(ctx, &entity);
     let liquid_level = liquid_at(ctx, entity.map_id, at).map(|water| water.level);
-    let submerged = is_submerged(at.z, liquid_level);
+    let submerged = is_submerged(
+        at.z,
+        liquid_level,
+        crate::combat::reach::collision_height(ctx, &entity),
+    );
     spacetimedb::log::info!(
         "submerged probe guid {guid} at map {} ({:.2},{:.2},{:.2}): liquid_level={liquid_level:?} movement_flags=0x{:08x} submerged={submerged}",
         entity.map_id,
@@ -538,10 +542,17 @@ mod tests {
 
     #[test]
     fn immersion_uses_truncated_tenths_at_the_offset_sample_without_swim_flags() {
-        assert!(!is_submerged(7.95, Some(10.0)));
-        assert!(!is_submerged(7.90, Some(10.0)));
-        assert!(is_submerged(7.88, Some(10.0)));
-        assert!(!is_submerged(0.0, None));
+        assert!(!is_submerged(7.95, Some(10.0), 2.0));
+        assert!(!is_submerged(7.90, Some(10.0), 2.0));
+        assert!(is_submerged(7.88, Some(10.0), 2.0));
+        assert!(!is_submerged(0.0, None, 2.0));
+    }
+
+    #[test]
+    fn a_tall_model_keeps_air_until_water_is_above_the_scaled_head() {
+        assert!(!is_submerged(7.5, Some(10.0), 2.5));
+        assert!(is_submerged(7.49, Some(10.0), 2.5));
+        assert!(!is_submerged(8.0, Some(10.0), 1.0));
     }
 
     #[test]

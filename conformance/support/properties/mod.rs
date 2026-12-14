@@ -170,7 +170,9 @@ pub fn run(batches: &[Batch]) -> Result<Vec<Violation>> {
             // SMSG_NEW_WORLD drops the old map's objects. Items and containers travel with the owner.
             if packet.opcode == 0x003e {
                 for (&(recipient, guid), projection) in &known {
-                    if recipient == batch.recipient && !matches!(projection.object_type, 1 | 2) {
+                    let carried = matches!(projection.object_type, 1 | 2)
+                        && projection.owner_guid == batch.recipient;
+                    if recipient == batch.recipient && !carried {
                         view.remove(guid);
                     }
                 }
@@ -259,6 +261,7 @@ mod tests {
             8,
             Projection {
                 object_type: 1,
+                owner_guid: 7,
                 ..Default::default()
             },
         );
@@ -271,6 +274,49 @@ mod tests {
             body: Vec::new(),
         });
         assert!(run(&[entered, left])?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn portal_transfer_drops_both_characters_and_only_the_peers_equipment() -> Result<()> {
+        let mut opening = batch(
+            vec![
+                packet(1, 2, 2, 4, &[]),
+                packet(2, 2, 7, 4, &[]),
+                packet(3, 2, 8, 1, &[]),
+                packet(4, 2, 9, 2, &[]),
+            ],
+            4,
+            &[],
+        );
+        opening.projections.clear();
+        for (guid, object_type, owner_guid) in [(2, 4, 2), (7, 4, 7), (8, 1, 2), (9, 2, 7)] {
+            opening.projections.insert(
+                guid,
+                Projection {
+                    object_type,
+                    owner_guid,
+                    ..Default::default()
+                },
+            );
+        }
+        let mut port = opening.clone();
+        port.packets = [0x014e, 0x003f, 0x003e, 0x032b]
+            .into_iter()
+            .enumerate()
+            .map(|(n, opcode)| Packet {
+                id: n as u64 + 5,
+                opcode,
+                body: vec![],
+            })
+            .collect();
+        port.projections.retain(|&guid, _| guid == 9);
+        assert!(run(&[opening.clone(), port.clone()])?.is_empty());
+        port.projections.clear();
+        let violations = run(&[opening, port])?;
+        assert!(violations
+            .iter()
+            .any(|v| v.guid == 9 && v.detail == "visible object has no fresh projection"));
         Ok(())
     }
 

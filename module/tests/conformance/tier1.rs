@@ -1310,6 +1310,8 @@ golden_trace_tests! {
         run_scenario("quest_progress", seed_barrens_quest_world, None);
     fn quest_sharing_matches_its_golden_trace() =
         run_multi_scenario("quest_sharing", seed_barrens_quest_world);
+    fn portal_entry_matches_its_golden_trace() =
+        run_multi_scenario("portal_entry", seed_portal_world);
     fn instance_reset_matches_its_golden_trace() =
         run_multi_scenario("instance_reset", seed_instance_world);
     fn quest_log_matches_its_golden_trace() =
@@ -1505,5 +1507,45 @@ fn seed_instance_world(shard: &Standalone, _: &wire_client::scenario::Scenario) 
             ],
         );
     }
+    Ok(())
+}
+
+// Ragefire Chasm entrance in Orgrimmar, trigger 2230. Both actors are within the volume.
+fn seed_portal_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    for (id, kind, name) in [(1, 0, "Kalimdor"), (389, 1, "Ragefire Chasm")] {
+        shard.insert_row(
+            "game_map",
+            &[
+                ("id", &id),
+                ("player_limit", &5),
+                ("map_type", &kind),
+                ("name", &name),
+            ],
+        );
+    }
+    shard.insert_row(
+        "game_area_trigger",
+        &[
+            ("id", &2230),
+            ("map_id", &1),
+            ("x", &1818.4),
+            ("y", &-4427.26),
+            ("z", &-10.4478),
+            ("radius", &5.0),
+        ],
+    );
+    shard.insert_row(
+        "game_areatrigger_teleport",
+        &[
+            ("trigger_id", &2230),
+            ("target_map", &389),
+            ("required_level", &8),
+            ("x", &0.797643),
+            ("y", &-8.23429),
+            ("z", &-15.5288),
+            ("o", &4.71239),
+            ("name", &"Ragefire Chasm"),
+        ],
+    );
     Ok(())
 }

@@ -206,6 +206,8 @@ pub struct DisplayCombatReach {
     pub display_scale: f32,
     #[default(0.389f32)]
     pub bounding_radius: f32,
+    #[default(2.0f32)]
+    pub collision_height: f32,
 }
 
 crate::outside_table_catalog!(

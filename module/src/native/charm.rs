@@ -84,6 +84,9 @@ fn camera_delay(pending: u64, next: u64) -> Option<TimeDuration> {
 }
 
 pub(crate) fn far_sight(ctx: &ReducerContext, character_guid: u64, viewed_guid: u64) {
+    if !crate::aoi::set_camera(ctx, character_guid, viewed_guid) {
+        return;
+    }
     let Some(player) = super::world_session(ctx, character_guid) else {
         return;
     };
