@@ -110,7 +110,7 @@ they leave out. An event the selection leaves out gets a disabled row, as vmango
 its spawns stay hidden. A `creatures` or `gameobjects` import writes the `events` family with it.
 The Module rules are in [Game events](schema.md#game-events).
 
-`--go-models <client/Data> --dump <sqlite>` resolves door and button meshes through the same
+`--go-models <client/Data> --dump <sqlite>` resolves door, button and chest meshes through the same
 template reader.
 
 The trainers family joins shared offers through `creature_template.trainer_id`. Shared offers
@@ -207,7 +207,7 @@ load the client reference catalogues from the same dump and client inputs, inclu
 models. They do not require a separate `--taxi-mounts` argument. A complete import with `--dbc`
 loads the full Spell catalogue before world content on every profile, because the Module refuses
 EventAI relay definitions that name a missing spell. The script also loads talents, terrain,
-navigation and the door and button collision models (`--go-models`). It does not pass `--packages`,
+navigation and the door, button and chest collision models (`--go-models`). It does not pass `--packages`,
 so it does not reapply Package Deltas, and the world import warns once per family:
 
 ```sh
@@ -260,7 +260,7 @@ reimport of each family on `load_rows` does to the rows it does not import:
 | `--talents` | – | `game_talent_tab` and `game_talent` | The talents `seed_talents` writes | – |
 | `globals` | `game_start_item` rows below id 1,000,000, which `dbc` owns | Every row of its tables | The seed and fixture rows in them, such as the seeded start position, crit rate, graveyard zone and createinfo spell | Package rows and claims: the Package Globals range is cleared with the rest |
 | `creatures` | Creature templates from the Operator Template Range up, the Operator's and the Packages', with their defense, level stat, display and equipment rows. The import refuses to run when a kept display row's id is one it gives an imported display | Every other creature template, defense, level stat, display and equipment row, and every display combat reach, waypoint, formation, population and population member | Every population selection, so each population rolls again; the Operator's patrol waypoints; Operator edits to source creatures' templates and displays, which the bound cannot tell from source rows. Every creature spawn and live creature: Operator-authored spawns, Operator moves of source spawns and Instance copies go, with every threat list and spawned vendor's stock. The source spawns load again with their respawn timers at now, or never on an Instance map, whose Instances copy them | Package `update` claims on source creature templates; Package spawns |
-| `gameobjects` | – | Every gameobject template, trap, meeting stone, ritual, pool, pool member and pool link, and with `--dbc` every transport, which the DBC pass also loads from the same inputs | Operator edits to pool members, such as a moved herb node. Every gameobject, picked lock and pool copy: Operator-authored placements, Operator moves of source placements and Instance copies go. The static placements load again, each hidden when its Game Events hide it, and the pools roll again | Package gameobject templates, traps and placements, and Package `update` claims on source ones |
+| `gameobjects` | – | Every gameobject template, use requirement, trap, meeting stone, ritual, pool, pool member and pool link, and with `--dbc` every transport, which the DBC pass also loads from the same inputs | Operator edits to pool members, such as a moved herb node. Every gameobject, picked lock and pool copy: Operator-authored placements, Operator moves of source placements and Instance copies go. The static placements load again, each hidden when its Game Events hide it, and the pools roll again | Package gameobject templates, traps and placements, and Package `update` claims on source ones |
 | `events` | – | Every Game Event, event link, event pool, event quest, event creature data and event mail row | Every Game Event status, so the next event pass brings every link to its state again | – (no Package writes them) |
 | `spell` (`--spells`, or `--family spell`) | Spells from 50,000 up, the fixture, Operator and Package ones, with their effects, reagents, EventAI metadata, follow-ups and Form Sets; Form Set rows for Package Forms; Forms and spell groups the import does not name; every trainer offer outside 5,200,000–5,200,499 | Every spell below 50,000 with its effects, reagents, EventAI metadata, follow-ups and Form Sets; the Forms and spell groups it names, with their passives and rules; with `--trainer`, the curated offers 5,200,000–5,200,499 | The Operator's edit records of source spells (`game_operator_spell_source`) | Package `update` claims on source spells |
 | `--spells --only` | Every spell it does not name, and the fishing markers of spells it does not name | The named spells and their rows, the Forms and spell groups it names, and with `--trainer` the curated offers | The Operator's edit records of the named spells | Package `update` claims on the named spells |
@@ -273,7 +273,7 @@ reimport of each family on `load_rows` does to the rows it does not import:
 | `creature-ai` | – | Every broadcast text, summon and quest event requirement | – | Package broadcast texts, summons and requirements |
 | `pets` | – | Every pet create spell and level stat row | – | – (no Package writes them) |
 | battlegrounds | – | Every battleground template, battlemaster, spawn, entrance and text row | – | – |
-| `--go-models` | – | Every door and button collision model; each batch rebuilds every gameobject collider | – | – (no Package writes them) |
+| `--go-models` | – | Every door, button and chest collision model; each batch rebuilds every gameobject collider | – | – (no Package writes them) |
 
 No Operator Content API writes a `dbc`, `globals`, `gossip`, `quests`, `spellmeta`, `creature-ai`,
 `pets` or `events` table. A reimport clears Operator-edited trainer offers, Operator skinning loot,
