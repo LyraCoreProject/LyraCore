@@ -1,0 +1,495 @@
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Anub’Rekhan does not cast Locust Swarm and bring a new Crypt Guard into combat on a successful cast."
+path = "module/src/creatures/cycle/spell_list/named.rs"
+symbol = "for_entry"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_anubrekhan.cpp:429-454 casts 28785 on the boss, resets the cooldown on success and summons a guard at the starting position to attack a random target. The World Source binds boss_anubrekhan to creature_template 15956. The template has no Spell List or EventAI. module/src/creatures/cycle/spell_list/named.rs:171-194 selects no rotation for this entry. module/src/creatures/naxx_hazards.rs:297-324 handles the guard side only. The Module has no cast of 28785."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Emperor Dagran Thaurissan lacks his combat rotation. Hand of Thaurissan needs another player on the threat list but hits the current victim. Avatar of Flame targets the Emperor every 18 seconds."
+path = "module/src/creatures/cycle/spell_list/named.rs"
+symbol = "for_entry"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_emperor_dagran_thaurissan.cpp:54-60,89-111 starts Hand after 5 to 7.5 seconds and resets it for 10 to 15 seconds on success. Avatar resets even on failure. The World Source binds boss_emperor_dagran_thaurissan to creature_template 9019. The template has no Spell List or EventAI. module/src/creatures/cycle/spell_list/named.rs:171-194 selects no rotation for this entry. module/src/encounter/blackrock_depths.rs:93-100 reacts to his death. Neither spell 17492 nor 15636 has a Module cast for Dagran."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Gluth does not schedule Decimate and trigger its damage on every living player in the Naxxramas run when the spell lands on him."
+path = "module/src/creatures/naxx_hazards.rs"
+symbol = "spell_hit"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_gluth.cpp:145-161,183-192 retries a failed 28374 after 100 ms and casts 28375 on living players on hit. The World Source binds boss_gluth to creature_template 15932. The template has no Spell List or EventAI. module/src/creatures/cycle/spell_list/named.rs:171-194 selects no rotation for this entry. module/src/creatures/naxx_hazards.rs:350-382 handles 28374 on Zombie Chow only. module/src/spell/cast/encounter.rs:73 computes damage for 28375 once cast."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Above half health, High Priestess Jeklik does not call six bats at a time and send each after a random attacker."
+path = "module/src/encounter/dungeons/zulgurub/creatures.rs"
+symbol = "combat"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_jeklik.cpp:163-180 summons six creatures of entry 11368 with 15 seconds of out-of-combat lifetime and resets the wave timer to 65 seconds. The World Source binds boss_jeklik to creature_template 14517. The template has no Spell List or EventAI. module/src/creatures/cycle/spell_list/named.rs:171-194 selects no rotation for this entry. module/src/encounter/dungeons/zulgurub/creatures.rs:50-58 handles Jin’do and Mar’li. No Module summon names 11368."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Jeklik’s flying bat rider never throws Liquid Fire at a random attacker of Jeklik or places the bomb at the target’s position on impact."
+path = "module/src/encounter/dungeons/zulgurub/creatures.rs"
+symbol = "created"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_jeklik.cpp:394-461 arms the first attack after two seconds, repeats after five to ten seconds while the fight runs and follows 23970 with 19629. The World Source binds mob_batrider to creature_template 14965. module/src/encounter/dungeons/zulgurub/creatures.rs:34-48 sets the selection flag. The Module has no casts of 23970 or 19629. module/src/creatures/bat_rider.rs:6 handles a different entry, 14750."
+
+[[gap]]
+file = "conformance/features/battlegrounds/battleground_state.toml"
+description = "Eight Alterac Valley marshals and war masters lack the opening Charge and combat rotation given to the other eight. Entries 14766 through 14771 and 14774 through 14775 miss the same dispatch check."
+path = "module/src/creatures/alterac_command.rs"
+symbol = "warmaster"
+evidence = "vmangos d9173eca src/scripts/battlegrounds/battleground_alterac.cpp:973-1013,4955-4957 uses the same AI for all sixteen entries and tries Charge against a valid target inside 22 yards. The World Source binds npc_WarMaster to creature_template 14762,14763,14764,14765,14766,14767,14768,14769,14770,14771,14772,14773,14774,14775,14776,14777. module/src/creatures/alterac_command.rs:33-43 admits only eight entries. module/src/creatures/cycle/spell_list/named/alterac.rs:98-112 reuses that predicate for the rotation."
+
+[[gap]]
+file = "conformance/features/gossip/gossip_menu.toml"
+description = "Argent Messenger 16359 cannot show the Scourge battle count, the six zone counters or their follow-up gossip. Only Argent Emissary 16285 gets that menu."
+path = "module/src/native/gossip/emissary.rs"
+symbol = "ENTRY"
+evidence = "vmangos d9173eca src/scripts/world/scourge_invasion.cpp:1087-1098,1201-1224,1442-1445 uses one greeting and selection handler for both templates. Both have the gossip flag at patch 10. The World Source binds npc_argent_emissary to creature_template 16285,16359. module/src/native/gossip/emissary.rs:7 selects only 16285. module/src/native/gossip.rs:150-151,720-721 gates both routes on it and importer/src/world_import_gossip.rs:700 gates the reports on that entry."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "A player’s script event does not start Artorius’s transformation from the Amiable into the Doombringer."
+path = "module/src/creatures/eventai/edges.rs"
+symbol = "send_script_event"
+evidence = "vmangos d9173eca src/scripts/kalimdor/winterspring/winterspring.cpp:88-124,195-214,257-261 records the player, schedules the emote after five seconds and changes entry to 14535 after ten. The World Source binds npc_artorius to creature_template 14531,14535. module/src/creatures/eventai/edges.rs:835-865 dispatches the invoker to Naralex and the Scourge handler. module/src/creatures/eventai/spell_hit.rs:29-31 reacts to sting hits on both forms without changing entry."
+
+[[gap]]
+file = "conformance/features/gossip/gossip_menu.toml"
+description = "A Hunter with Stave of the Ancients incomplete cannot challenge Franklin the Friendly through gossip to begin Klinfran’s event."
+path = "module/src/native/gossip.rs"
+symbol = "hello"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/burning_steppes.cpp:628-641 offers the challenge while quest 7636 is incomplete and passes the player GUID to BeginEvent on selection. The World Source binds npc_klinfran to creature_template 14529,14534. module/src/native/gossip.rs:47-106,114-172 prepares no challenge for 14529. module/src/creatures/eventai/spell_hit.rs:33-36 handles the sting reaction only."
+
+[[gap]]
+file = "conformance/features/battlegrounds/battleground_state.toml"
+description = "Turning in a tamed ram or frostwolf to the Alterac Valley stable master does not add one to that side’s cavalry assault counter."
+path = "module/src/quest.rs"
+symbol = "RewardAftermath"
+evidence = "vmangos d9173eca src/scripts/battlegrounds/battleground_alterac.cpp:2477-2501,2541-2546,4993-4995 routes both stable masters to the reward callback and increments BG_AV_TAMED_CAVALRY_ASSAULT even without a required item. The World Source binds npc_ram_wolf_master to creature_template 13616,13617. module/src/quest.rs:2031-2094 runs creature reward callbacks without a stable master branch. The battleground state has no tamed mount counter."
+
+[[gap]]
+file = "conformance/features/gossip/gossip_menu.toml"
+description = "The two Res Fixer templates lack the gossip option that removes the player’s racial resurrection sickness and repairs all equipment for free."
+path = "module/src/native/gossip.rs"
+symbol = "hello"
+evidence = "vmangos d9173eca src/scripts/world/npcs_special.cpp:2249-2269,2400-2403 opens text 6440 with option 8995, removes the race-specific aura or fallback, repairs all and closes gossip. The World Source binds npc_res_fixes to creature_template 13856,13857. module/src/native/gossip.rs:47-106,114-172 lacks this menu and action. Neither template has a primary spawn in creature on this pin. This is a bound callback gap with no demonstrated live encounter."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Returning home without a living Precious does not make Simone the Seductress summon a replacement and link their GUIDs again."
+path = "module/src/creatures/eventai/edges.rs"
+symbol = "eventai_arrived_home"
+evidence = "vmangos d9173eca src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:549-581 despawns a dead Precious and summons a new one when the companion is dead or absent. The World Source binds npc_simone_seductress to creature_template 14533. module/src/creatures/eventai/edges.rs:1165-1179 runs home callbacks without Simone. module/src/creatures/eventai/spell_hit.rs:32 handles only her sting reaction. This reset follows the initial reveal and differs from the companion’s pull response."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "On aggro the Obsidian Nullifier cannot set its maximum mana to 52206 through EventAI. Command 2 also needs to clear that maximum on reset."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "compile_command"
+evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:124-142 handles 2 SCRIPT_COMMAND_FIELD_SET. src/game/Objects/UpdateFields_1_12_1.h:56 identifies the field. World Source creature_ai_events 1531201 starts creature_ai_scripts 1531201, which writes 52206 to field 29. Actions 1531200 and 1531205 write zero on spawn and evade. LyraCore importer/src/eventai_vmangos.rs:1493-1499 accepts only fields 147, 23 and 37."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Lord Valthalak's death script loses the attack power write and the immunity change when the compiler rejects field 165."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "compile_command"
+evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:124-142 handles 2 SCRIPT_COMMAND_FIELD_SET. src/game/Objects/UpdateFields_1_12_1.h:104 identifies the field. World Source creature_ai_events 1604202 starts creature_ai_scripts 1604202 with command 4 and a command 2 write of 754 to field 165. LyraCore importer/src/eventai_vmangos.rs:1493-1499 rejects this field and importer/src/eventai_vmangos.rs:1033-1069 propagates the failure to the rule."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Mathredis Firestar cannot alternate between gossip and quest giver flags through delayed command 2."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:124-142 handles 2 SCRIPT_COMMAND_FIELD_SET. src/game/Objects/UpdateFields_1_12_1.h:92 identifies the field. World Source gossip_scripts 230103 writes 1 and 2 to NPC flags field 147. LyraCore importer/src/eventai_vmangos_scripts.rs:769-791,982 has no field assignment. importer/src/eventai_vmangos.rs:1493-1499 handles different values in direct EventAI only."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Ranshalla's waypoint script cannot clear the flags on the nearby Altar of Elune."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:124-142 handles 2 SCRIPT_COMMAND_FIELD_SET. src/game/Objects/UpdateFields_1_12_1.h:307 identifies the field. World Source creature_movement_scripts 1030057 at four seconds selects GameObject 177404 within 30 yards and writes zero to field 9. LyraCore importer/src/eventai_vmangos_scripts.rs:769-791,982 has no command 2 for a GameObject."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Distracting Jarven cannot use command 4 to let players interact with the Unguarded Thunder Ale Barrel and then lock it again."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:223-254 handles 4 SCRIPT_COMMAND_MODIFY_FLAGS. src/game/Objects/UpdateFields_1_12_1.h:307 defines GameObject flags. World Source quest_end_scripts 308 removes and sets bit 16 in field 9. creature_ai_scripts 482901 also clears it on the Altar of the Deeps. LyraCore importer/src/eventai_vmangos_scripts.rs:799-807 and importer/src/eventai_vmangos.rs:1500-1524 allow only fields 46 and 147, even when the GameObject is resolved."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Scripts cannot set or clear the stunned flag with command 4. This blocks the Goblin Land Mine's scripted stun and High Priest Thekal's recovery."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "compile_command"
+evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:223-254 handles 4 SCRIPT_COMMAND_MODIFY_FLAGS. World Source creature_ai_scripts 752702 sets mask 262144 on field 46 and generic_scripts 1450903 removes it. LyraCore importer/src/eventai_vmangos.rs:1504 and importer/src/eventai_vmangos_scripts.rs:799-807 require a mask in crates/lyracore-shared/src/constants.rs:218-237, which omits STUNNED."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Regthar Deathgate cannot respawn the smoke emitters for 60 seconds while Counterattack is active."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "compile_command"
+evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:358-401 handles 9 SCRIPT_COMMAND_RESPAWN_GAMEOBJECT. World Source creature_ai_events 338901 uses condition 486 and action 338901. Its command 9 rows include spawn 56100 with duration 60. LyraCore importer/src/eventai_vmangos.rs:1472-1546,1689 has no direct respawn action for GameObjects. importer/src/eventai_vmangos_scripts.rs:827,1002-1010 only translates delayed rows."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "High Priest Thekal's delayed script cannot remove all Auras in one step. Spell ID zero tells the Reference Server to clear every Aura on the source."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:589-605 handles 14 SCRIPT_COMMAND_REMOVE_AURA. World Source generic_scripts 14508 has command 14 with spell 0. LyraCore importer/src/eventai_vmangos_scripts.rs:831-833,982 requires a known spell. importer/src/eventai_vmangos.rs:471-481 builds that set from spell_template, which contains no entry 0. Only direct EventAI recognizes zero at importer/src/eventai_vmangos.rs:1579."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "The Heart of Hakkar quest script cannot cast spell 24425 from a GameObject emitter."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:608-645 handles 15 SCRIPT_COMMAND_CAST_SPELL. World Source quest_end_scripts 8183 selects a GameObject by spawn with target 14 and swaps it into the source slot. vmangos permits a GameObject spell caster. LyraCore importer/src/eventai_vmangos_scripts.rs:834-847,984-997,737-749 requires a creature actor and a unit target for command 15."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "A scripted despawn cannot override the creature's next respawn delay. The Theramore Sentry should leave at point 1324 and respawn after 300 seconds."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "compile_command"
+evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:694-710 handles 18 SCRIPT_COMMAND_DESPAWN_CREATURE. World Source creature_ai_events 518402 dispatches creature_ai_scripts 518402 with delays 1 and 300. generic_scripts 154711 requests a 900 second respawn. LyraCore importer/src/eventai_vmangos.rs:1610 and importer/src/eventai_vmangos_scripts.rs:851 require the second delay to be zero."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Highlord Taelan Fordring's timed faction reset cannot clear a temporary faction. The same reset is missing from Calvin Montague's quest failure script."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "compile_command"
+evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:848-864 handles 22 SCRIPT_COMMAND_SET_FACTION. World Source creature_ai_scripts 184201 and generic_scripts 590 use faction zero, which calls ClearTemporaryFaction. LyraCore importer/src/eventai_vmangos.rs:1623 and importer/src/eventai_vmangos_scripts.rs:863-875 require a nonzero faction."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Taskmaster Fizzule cannot become friendly until he reaches home through command 22. Calvin Montague's explicit restore on reaching home or respawning also fails to compile."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "compile_command"
+evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:848-864 handles 22 SCRIPT_COMMAND_SET_FACTION. src/game/Objects/CreatureDefines.h:649-651 and src/game/Movement/HomeMovementGenerator.cpp:90 define restoration on return home. World Source creature_ai_scripts 723302 sets faction 35 with flags 4 and quest_start_scripts 590 sets faction 168 with flags 5. LyraCore importer/src/eventai_vmangos.rs:1623 accepts flags up to 1 and importer/src/eventai_vmangos_scripts.rs:863-875 up to 3."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "The Eternal Flame script in the Sunken Temple cannot increment the Instance counter. Command 37 needs to add one to the current value each time the script runs."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:1224-1252 handles 37 SCRIPT_COMMAND_SET_INST_DATA. World Source generic_scripts 850220 supplies field 10, value 1 and operation 1. src/game/Maps/ScriptCommands.h:450 names the increment. src/scripts/eastern_kingdoms/swamp_of_sorrows/sunken_temple/sunken_temple.h:39 names field 10 and src/scripts/eastern_kingdoms/swamp_of_sorrows/sunken_temple/instance_sunken_temple.cpp:502-503,567-568 writes and reads it. LyraCore importer/src/eventai_vmangos_scripts.rs:667-685,769-982 only recognizes selected assignments. importer/src/eventai_vmangos.rs:1133-1145 rejects arithmetic operations."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Neither script compiler can remove a specified item count from the player target or fall back to the player source. No row in the pinned World Source uses command 40."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "compile_command"
+evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:1329-1342 handles 40 SCRIPT_COMMAND_REMOVE_ITEM. All eleven tables loaded by ScriptMgr have zero rows for this command. LyraCore importer/src/eventai_vmangos.rs:1472-1689 and importer/src/eventai_vmangos_scripts.rs:769-982 reject the command number."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Neither script compiler can start or stop a world event with the supplied overwrite option. No row in the pinned World Source uses command 53."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "compile_command"
+evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:1633-1641 handles 53 SCRIPT_COMMAND_GAME_EVENT. All eleven tables loaded by ScriptMgr have zero rows for this command. LyraCore importer/src/eventai_vmangos.rs:1472-1689 and importer/src/eventai_vmangos_scripts.rs:769-982 reject the command number."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Neither script compiler can add a timed spell cooldown to the source unit and report the duration to a player. No row in the pinned World Source uses command 57."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "compile_command"
+evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:1713-1733 handles 57 SCRIPT_COMMAND_ADD_SPELL_COOLDOWN. All eleven tables loaded by ScriptMgr have zero rows for this command. LyraCore importer/src/eventai_vmangos.rs:1472-1689 and importer/src/eventai_vmangos_scripts.rs:769-982 reject the command number."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Neither script compiler can clear one spell cooldown or all of the source unit's cooldowns for spell ID zero. No row in the pinned World Source uses command 58."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "compile_command"
+evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:1736-1755 handles 58 SCRIPT_COMMAND_REMOVE_SPELL_COOLDOWN. All eleven tables loaded by ScriptMgr have zero rows for this command. LyraCore importer/src/eventai_vmangos.rs:1472-1689 and importer/src/eventai_vmangos_scripts.rs:769-982 reject the command number."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "EventAI can skip the wrong attacker when choosing second threat. If the highest threat is ineligible and the next attacker qualifies, that next attacker should receive the cast. LyraCore skips the first eligible attacker instead."
+path = "module/src/creatures/eventai/combat.rs"
+symbol = "target"
+evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_HOSTILE_SECOND_AGGRO through src/game/ScriptMgr.cpp:2814-2817. LyraCore importer/src/eventai_vmangos.rs:1980 accepts selector 2. module/src/creatures/eventai/combat.rs:651-655,1099-1115 filters the list before taking index 1. World Source 46417908 has 0 creature_ai_scripts rows with target_type 2. This is an unused selector in the snapshot. src/game/Objects/Creature.cpp:3166-3173 advances past the first threat entry before testing eligibility."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Direct EventAI cannot cast on the last eligible attacker in threat order. No current action uses this selector."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "target"
+evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_HOSTILE_LAST_AGGRO through src/game/ScriptMgr.cpp:2818-2821. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1967-1985 routes this cast through Command::target, which rejects the selector or its parameters. World Source 46417908 has 0 creature_ai_scripts rows with target_type 3. For a cast with selector 3 and zero parameters, src/game/Objects/Creature.cpp:3176-3184 walks threat in reverse."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Jammal'an cannot select a random player for Hex through EventAI when the action specifies the player and line of sight filters."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "target"
+evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_HOSTILE_RANDOM through src/game/ScriptMgr.cpp:2822-2825. LyraCore importer/src/eventai_vmangos.rs:1459-1469,1967-1984 rejects nonzero parameters before reaching random-threat. World Source 46417908 has 162 creature_ai_scripts rows with target_type 4. Action 571003 casts 12479 with target_param1 771. src/game/Objects/CreatureDefines.h:495-503 defines its line of sight, player, no totem and non-GM player bits."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Darkmaster Gandling's Shadow Portal action cannot pick a random eligible player after skipping the top threat entry."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "target"
+evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_HOSTILE_RANDOM_NOT_TOP through src/game/ScriptMgr.cpp:2826-2829. LyraCore importer/src/eventai_vmangos.rs:1967-1984 rejects 259. Even with no parameters, module/src/creatures/eventai/combat.rs:662-666,1099-1115 skips the first eligible attacker after filtering. World Source 46417908 has 20 creature_ai_scripts rows with target_type 5. Action 185304 casts 17950 with target_param1 259. src/game/Objects/CreatureDefines.h:495-503 defines the line of sight, player and no totem bits. src/game/Objects/Creature.cpp:3151-3163 skips rank one before filtering."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Direct EventAI cannot cast on the nearest eligible attacker in the threat list. No current action uses this selector."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "target"
+evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_HOSTILE_NEAREST through src/game/ScriptMgr.cpp:2830-2833. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1967-1985 routes this cast through Command::target, which rejects the selector or its parameters. World Source 46417908 has 0 creature_ai_scripts rows with target_type 6. For selector 6 with zero parameters, src/game/Objects/Creature.cpp:3186-3204 compares distances to eligible attackers."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Direct EventAI excludes all melee targets from farthest-hostile selection even if the spell permits them. A cast with only eligible melee attackers can lose its target."
+path = "module/src/creatures/eventai/combat.rs"
+symbol = "farthest_hostile"
+evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_HOSTILE_FARTHEST through src/game/ScriptMgr.cpp:2834-2837. LyraCore importer/src/eventai_vmangos.rs:1459-1466 emits farthest-hostile. module/src/creatures/eventai/combat.rs:1138-1157 discards every candidate within MELEE_RANGE_SQ. World Source 46417908 has 2 creature_ai_scripts rows with target_type 7. Actions 1597601 and 1645301 use selector 7 and flag 1. src/game/Objects/Creature.cpp:3210-3232 compares combat distance without a separate melee cutoff. The discrepancy applies when the spell range admits melee."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Direct EventAI casts cannot select the charmer, owner or the caster itself when neither exists. This blocks the self fallback for an uncontrolled Pyroguard Emberseer."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "target"
+evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_OWNER_OR_SELF through src/game/ScriptMgr.cpp:2838-2841. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1977-1985 rejects selector 8. The owner-or-self arm at importer/src/eventai_vmangos_scripts.rs:358-373 requires a delayed script. World Source 46417908 has 4 creature_ai_scripts rows with target_type 8. Actions 981602 and 981604 use selector 8 for 16048, 16245 and 16047. Action 12458 uses it for 22458."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Timbermaw Ancestor cannot cast Healing Wave on its owner through direct EventAI."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "target"
+evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_OWNER through src/game/ScriptMgr.cpp:2842-2845. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1977-1985 routes this cast to Command::target, which rejects 9 before the cast arm. The owner branch at importer/src/eventai_vmangos_scripts.rs:358-373 belongs to a different resolver. World Source 46417908 has one creature_ai_scripts row with target_type 9. Action 1572001 casts 26097 on selector 9 with both parameters zero."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "The Blackhand Incarcerator cannot cast Encage Emberseer on the nearest living Pyroguard Emberseer through direct EventAI."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "compile_command"
+evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_NEAREST_CREATURE_WITH_ENTRY through src/game/ScriptMgr.cpp:2846-2852. LyraCore importer/src/eventai_vmangos.rs:1410-1414,1455-1469,1967-1970 accepts nearest-creature selection for speech and attack starts but routes command 15 to the zero-parameter target reader. World Source 46417908 has 26 creature_ai_scripts rows with target_type 10. Action 1031602 casts 15281 on the nearest entry 9816 within 30 yards."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Pyroguard Emberseer cannot pass each rune GameObject by spawn GUID to its activation script."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "relay_target"
+evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_GAMEOBJECT_WITH_GUID through src/game/ScriptMgr.cpp:2890-2897. LyraCore importer/src/eventai_vmangos.rs:1035-1040,1950-1970 sends selector 14 to relay_target and rejects its spawn parameter. Command 89 has a separate lookup at lines 1382-1391. World Source 46417908 has 8 creature_ai_scripts rows with target_type 14. Action 981604 starts scripts 175266 and 175267 with eight distinct rune spawns including 397215. src/game/Maps/ScriptCommands.cpp:1316-1325 passes the selected GUID to the child."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Direct EventAI cannot change the state of a GameObject selected through an Instance data key. No current action uses this selector."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "parties"
+evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_GAMEOBJECT_FROM_INSTANCE_DATA through src/game/ScriptMgr.cpp:2898-2905. LyraCore importer/src/eventai_vmangos.rs:1369-1370 uses importer/src/eventai_vmangos_scripts.rs:511-516. The match at lines 352-464 lacks selector 15 and rejects the action. World Source 46417908 has 0 creature_ai_scripts rows with target_type 15. Command 80 with selector 15 and a populated key in target_param1 resolves the stored GameObject. src/game/Maps/ScriptCommands.cpp:2285-2296 applies the requested state."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Direct EventAI cannot cast on a random friendly unit with the option to exclude the supplied target. No current action uses this selector."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "target"
+evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_FRIENDLY through src/game/ScriptMgr.cpp:2906-2911. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1967-1985 routes this cast through Command::target, which rejects the selector or its parameters. World Source 46417908 has 0 creature_ai_scripts rows with target_type 16. A cast with selector 16 and parameters 30 and 1 searches within 30 yards and excludes the supplied unit."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Direct EventAI cannot cast on the lowest-health friendly unit that meets the injury threshold. No current action uses this selector."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "target"
+evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_FRIENDLY_INJURED through src/game/ScriptMgr.cpp:2912-2917. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1967-1985 routes this cast through Command::target, which rejects the selector or its parameters. World Source 46417908 has 0 creature_ai_scripts rows with target_type 17. A cast with selector 17 and parameters 30 and 50 passes that range and percentage to FindLowestHpFriendlyUnit."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Direct EventAI cannot choose the most injured qualifying ally while excluding the supplied unit. No current action uses this selector."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "target"
+evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_FRIENDLY_INJURED_EXCEPT through src/game/ScriptMgr.cpp:2918-2923. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1967-1985 routes this cast through Command::target, which rejects the selector or its parameters. World Source 46417908 has 0 creature_ai_scripts rows with target_type 18. A cast with selector 18 and parameters 30 and 50 passes the original unit as the exception to FindLowestHpFriendlyUnit."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Direct EventAI cannot choose an ally missing a specified buff. No current action uses this selector."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "target"
+evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_FRIENDLY_MISSING_BUFF through src/game/ScriptMgr.cpp:2924-2929. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1967-1985 routes this cast through Command::target, which rejects the selector or its parameters. World Source 46417908 has 0 creature_ai_scripts rows with target_type 19. A cast with selector 19 searches within target_param1 yards for a friendly unit missing the spell in target_param2."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Direct EventAI cannot choose an ally missing a specified buff while excluding the supplied unit. No current action uses this selector."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "target"
+evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_FRIENDLY_MISSING_BUFF_EXCEPT through src/game/ScriptMgr.cpp:2930-2935. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1967-1985 routes this cast through Command::target, which rejects the selector or its parameters. World Source 46417908 has 0 creature_ai_scripts rows with target_type 20. A cast with selector 20 passes the spell in target_param2 and the original unit to FindFriendlyUnitMissingBuff."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Direct EventAI cannot cast on a friendly unit under crowd control. No current action uses this selector."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "target"
+evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_FRIENDLY_CC through src/game/ScriptMgr.cpp:2936-2941. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1967-1985 routes this cast through Command::target, which rejects the selector or its parameters. World Source 46417908 has 0 creature_ai_scripts rows with target_type 21. A cast with selector 21 and parameters 30 and 0 calls FindFriendlyUnitCC within 30 yards."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Taelan's EventAI cannot swap Grand Inquisitor Isillien into the source of the unit flag change during In Dreams."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "extra_creature_action"
+evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_MAP_EVENT_EXTRA_TARGET through src/game/ScriptMgr.cpp:2952-2959. LyraCore importer/src/eventai_vmangos.rs:1922-1934 accepts swapped flag changes only for field 147. Lines 1411-1417 reject the swap before the field 46 handler at line 1504. World Source 46417908 has 13 creature_ai_scripts rows with target_type 24. Action 184206 command 4 selects extra creature 1840 in event 5944 with flags 2, field 46 and mask 131584. src/game/Maps/ScriptCommands.cpp:223-251 acts on the final source."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Direct EventAI cannot cast on the nearest hostile player. No current action uses this selector."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "target"
+evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_NEAREST_HOSTILE_PLAYER through src/game/ScriptMgr.cpp:2966-2971. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1967-1985 routes this cast through Command::target, which rejects the selector or its parameters. World Source 46417908 has 0 creature_ai_scripts rows with target_type 26. A cast with selector 26 and parameters 30 and 0 calls FindNearestHostilePlayer within 30 yards. The delayed lookup in importer/src/eventai_vmangos_scripts.rs:448-462 does not handle this direct cast."
+
+[[gap]]
+file = "conformance/features/creatures/creature_script_behavior.toml"
+description = "Direct EventAI cannot cast on the nearest friendly player. No current action uses this selector."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "target"
+evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_NEAREST_FRIENDLY_PLAYER through src/game/ScriptMgr.cpp:2972-2977. LyraCore importer/src/eventai_vmangos.rs:1457-1469,1967-1985 routes this cast through Command::target, which rejects the selector or its parameters. World Source 46417908 has 0 creature_ai_scripts rows with target_type 27. A cast with selector 27 and parameters 30 and 0 calls FindNearestFriendlyPlayer within 30 yards. The delayed lookup in importer/src/eventai_vmangos_scripts.rs:448-462 does not handle this direct cast."
+
+[[gap]]
+file = "conformance/features/creatures/creature_world_behavior.toml"
+description = "Nathanos Blightcaller's Spell List omits the 50% chance to yell text 7462 after casting spell 19096."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "start_list_cast"
+evidence = "vmangos d9173eca src/game/AI/CreatureAI.cpp:165-168 starts the script on cast success. LyraCore importer/src/world_import_creatures.rs:1459-1482 keeps the ID. crates/lyracore-shared/src/eventai.rs:29-50 omits this table and module/src/creatures/cycle/ctx.rs:2388-2419 has no matching callback. World Source 46417908 creature_spells 118780 slot 5 spell 19096 invokes creature_spells_scripts 19096. Command 39 gives generic_scripts 19096 a weight of 50. That script runs command 0 with text 7462. src/game/Maps/ScriptCommands.cpp:1288-1325 rolls once from 1 to 100."
+
+[[gap]]
+file = "conformance/features/creatures/creature_world_behavior.toml"
+description = "Azuregos omits text 9071 when Arcane Vacuum starts."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "start_list_cast"
+evidence = "vmangos d9173eca src/game/AI/CreatureAI.cpp:165-168 starts the script on cast success. LyraCore importer/src/world_import_creatures.rs:1459-1482 keeps the ID. crates/lyracore-shared/src/eventai.rs:29-50 omits this table and module/src/creatures/cycle/ctx.rs:2388-2419 has no matching callback. World Source 46417908 creature_spells 61090 slot 2 spell 21147 invokes creature_spells_scripts 21147. Command 0 uses text 9071. module/src/spell/cast/scripted_effect.rs:162 handles the threat effect separately."
+
+[[gap]]
+file = "conformance/features/creatures/creature_world_behavior.toml"
+description = "Spell Lists 40640, 44620 and 44630 omit text 7798 when Enrage starts."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "start_list_cast"
+evidence = "vmangos d9173eca src/game/AI/CreatureAI.cpp:165-168 starts the script on cast success. LyraCore importer/src/world_import_creatures.rs:1459-1482 keeps the ID. crates/lyracore-shared/src/eventai.rs:29-50 omits this table and module/src/creatures/cycle/ctx.rs:2388-2419 has no matching callback. World Source 46417908 creature_spells 40640 slot 1 spell 3019, 44620 slot 1 spell 3019, 44630 slot 1 spell 3019 invoke creature_spells_scripts 3019. All three slots share command 0 with text 7798. The named reaction in module/src/creatures/naxx_hazards.rs:326 uses a different spell, 28747."
+
+[[gap]]
+file = "conformance/features/creatures/creature_world_behavior.toml"
+description = "Guardian of Blizzard omits text 2077 when its Spell List starts spell 5."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "start_list_cast"
+evidence = "vmangos d9173eca src/game/AI/CreatureAI.cpp:165-168 starts the script on cast success. LyraCore importer/src/world_import_creatures.rs:1459-1482 keeps the ID. crates/lyracore-shared/src/eventai.rs:29-50 omits this table and module/src/creatures/cycle/ctx.rs:2388-2419 has no matching callback. World Source 46417908 creature_spells 57640 slot 1 spell 5 invokes creature_spells_scripts 57640. Command 0 uses chat type 1 and text 2077. src/game/Maps/ScriptCommands.cpp:41-68 passes the override to DoScriptText."
+
+[[gap]]
+file = "conformance/features/creatures/creature_world_behavior.toml"
+description = "Archmage Arugal omits text 6535 when Arugal's Curse starts."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "start_list_cast"
+evidence = "vmangos d9173eca src/game/AI/CreatureAI.cpp:165-168 starts the script on cast success. LyraCore importer/src/world_import_creatures.rs:1459-1482 keeps the ID. crates/lyracore-shared/src/eventai.rs:29-50 omits this table and module/src/creatures/cycle/ctx.rs:2388-2419 has no matching callback. World Source 46417908 creature_spells 42750 slot 1 spell 7621 invokes creature_spells_scripts 7621. Command 0 sends text 6535 to the selected target through src/game/Maps/ScriptCommands.cpp:41-68."
+
+[[gap]]
+file = "conformance/features/creatures/creature_world_behavior.toml"
+description = "Archmage Arugal does not move to a point ten yards from the Thundershock target one second after starting the cast."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "start_list_cast"
+evidence = "vmangos d9173eca src/game/AI/CreatureAI.cpp:165-168 starts the script on cast success. LyraCore importer/src/world_import_creatures.rs:1459-1482 keeps the ID. crates/lyracore-shared/src/eventai.rs:29-50 omits this table and module/src/creatures/cycle/ctx.rs:2388-2419 has no matching callback. World Source 46417908 creature_spells 42750 slot 2 spell 7803 invokes creature_spells_scripts 7803. Command 3 has delay 1, coordinate type 2 and x = 10. src/game/Maps/ScriptCommands.cpp:180-188 computes the point around the selected target."
+
+[[gap]]
+file = "conformance/features/battlegrounds/battleground_state.toml"
+description = "Create Shredder in Alterac Valley lacks the creator GUID and possession spell on the summon. Spell 21544 should mark entry 13378 with 21556 and spell 21565 should mark entry 13416 with 21566."
+path = "importer/src/spell.rs"
+symbol = "resolve_effect_kind"
+evidence = "vmangos d9173eca src/scripts/battlegrounds/battleground_alterac.cpp:4878-4887 implements spell_av_create_shredder (registration at src/scripts/battlegrounds/battleground_alterac.cpp:5008). OnSummon copies the caster GUID and EffectTriggerSpell[1]. The two spell_template rows at build 5086 summon with effect 41. importer/src/spell.rs:1660-1691 handles selected summons without either Shredder mapping. module/src/spell/cast/scripted_effect/summon.rs:20-51 has no Shredder child."
+
+[[gap]]
+file = "conformance/features/battlegrounds/battleground_state.toml"
+description = "The Snowfall Banner trigger 24677 cannot send an Alterac Valley flag click to the node assault or defense rules."
+path = "module/src/battleground/rules.rs"
+symbol = "of"
+evidence = "vmangos d9173eca src/scripts/battlegrounds/battleground.cpp:184-198 implements spell_battleground_banner_trigger (registration at src/scripts/battlegrounds/battleground.cpp:226). GameObject 180418 at patch 4 names 24677 in data10. Effect zero forwards the casting object and player to src/game/Battlegrounds/BattleGroundAV.cpp:1288-1309. module/src/battleground/mod.rs:246-265 forwards object use only to registered rules. module/src/battleground/rules.rs:89-95 registers Warsong Gulch and Arathi Basin. The Arathi banners already reach module/src/battleground/arathi.rs:452-468."
+
+[[gap]]
+file = "conformance/features/spells/spell_cast_kinds.toml"
+description = "Cannibalize Aura 20578 lacks the eating animation on ticks when the living target has the matching power type and the reset when effect zero ends."
+path = "module/src/spell/scheduler.rs"
+symbol = "tick_due"
+evidence = "vmangos d9173eca src/scripts/spells/spell_special.cpp:300-327 implements spell_cannibalize_aura (registration at src/scripts/spells/spell_special.cpp:637). OnPeriodicTickEnd sets EMOTE_STATE_CANNIBALIZE and OnAfterApply clears the emote on removal. module/src/spell/scheduler.rs:979-1040 applies healing without this emote and module/src/spell/scripted_aura.rs:248-345 has no matching removal. The existing 20577 gap covers starting the channel."
+
+[[gap]]
+file = "conformance/features/spells/spell_cast_kinds.toml"
+description = "The summon from Chained Essence of Eranikus (12766) does not whisper a random line from 4438 through 4445 to the caster."
+path = "module/src/spell/cast/scripted_effect/summon.rs"
+symbol = "place"
+evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp:326-336 implements spell_chained_essence_of_eranikus (registration at src/scripts/spells/spell_item.cpp:839). OnSummon chooses a text ID and calls MonsterWhisper. Build 5875 spell_template uses summon effect 41 in slot two. importer/src/spell.rs:1660-1691 has no special case for this summon and module/src/spell/cast/scripted_effect/summon.rs:103-237 has no whisper on placement."
+
+[[gap]]
+file = "conformance/features/spells/spell_cast_kinds.toml"
+description = "Golemagg's Trust Aura 20556 lacks its one-second check for a living caster in combat. It should cast 20553 on Core Ragers within 30 yards."
+path = "module/src/spell/scripted_aura.rs"
+symbol = "period"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_golemagg.cpp:364-390 implements spell_golemaggs_trust (registration at src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_golemagg.cpp:412). creature_template entry 11988 at patch 0 carries 20556. OnPeriodicDummy casts on each nearby Core Rager. module/src/spell/scripted_aura.rs:347-377 schedules no 20556 tick. module/src/creatures/cycle/spell_list/named/molten_core.rs:51-55 schedules 20553 on the caster every two seconds, a separate action also present in boss_golemagg.cpp at line 207."
+
+[[gap]]
+file = "conformance/features/spells/spell_cast_kinds.toml"
+description = "Wild Polymorph (23603) lacks the random choice of display 1060, 4473 or 7898 and transform scale 1 when its second effect lands."
+path = "module/src/spell/presentation.rs"
+symbol = "show_model"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_nefarian.cpp:737-771 implements spell_nefarian_polymorph (registration at src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_nefarian.cpp:818). OnAfterApply rolls the display. module/src/spell/presentation.rs:37-84 derives display and scale from the transform template, Form or native model. The 23410 gap covers casting Wild Polymorph."
+
+[[gap]]
+file = "conformance/features/spells/spell_cast_kinds.toml"
+description = "Shadow Flame 22992 omits the triggered cast of 22986 on its unit target when the first effect runs."
+path = "module/src/spell/scripted_aura.rs"
+symbol = "applied"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_nefarian.cpp:587-597 implements spell_nefarian_shadow_flame_passive (registration at src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_nefarian.cpp:798). The transition at boss_nefarian.cpp line 289 casts 22992 and OnEffectExecute casts 22986. module/src/spell/cast/scripted_effect.rs:91-328 has no 22992 outcome. module/src/spell/scripted_aura.rs:161-240 has no matching child on application."
+
+[[gap]]
+file = "conformance/features/battlegrounds/battleground_state.toml"
+description = "Opening a battleground banner with 21651 lacks visual spell 24390 on a successful start when the second lock slot specifies Slow Open."
+path = "module/src/battleground/opening.rs"
+symbol = "begin"
+evidence = "vmangos d9173eca src/scripts/spells/spell_special.cpp:250-272 implements spell_opening_battleground_banner (registration at src/scripts/spells/spell_special.cpp:627). OnSuccessfulStart checks lock Index[1] and starts the visual. module/src/battleground/opening.rs:29-59 checks and records the cast without that visual. module/src/gameobject.rs:1912-1931 checks Slow Open for object reset."
+
+[[gap]]
+file = "conformance/features/taxi/taxi_chains.toml"
+description = "The DBC catalogue import fails when it loads taxi route joins. The pinned Source Profile rejects taxi_path_transitions before the importer can read the path and node pairs for multi-hop flights."
+path = "importer/src/dbc.rs"
+symbol = "taxi_transitions"
+evidence = "vmangos d9173eca src/game/ObjectMgr.cpp:9361-9393 selects in_path, out_path, in_node and out_node where build_min is at most the client build. World Source 46417908 has 355 such rows for 5875. importer/src/main.rs:104-110 opens the World Source. importer/src/dbc.rs:214,934,969-982 requests the table. importer/src/source_selection.rs:62 names build_min, but importer/src/world_source.rs:280-281,302-309 calls importer/src/vmangos_profile.rs:47-58 first. importer/manifests/vmangos-4641790.json lacks the table contract. A fixture can infer a schema, while the pinned reader rejects the table."
+[[gap]]
+file = "conformance/features/quests/quest_offers.toml"
+description = "Quest details always send four empty emote slots. Quest 831 should show emote 5 with a delay of 2,000 milliseconds in its first slot."
+path = "crates/lyracore-protocol/src/codec/quest.rs"
+symbol = "build_quest_details_raw"
+evidence = "vmangos d9173eca src/game/Server/Packets/Quest.cpp:381-387 writes each emote and its delay in order. World Source 46417908 has 1,901 selected quests with a nonzero first emote. importer/src/world_import.rs:804-825 reads completion and offer emotes. crates/lyracore-protocol/src/codec/quest.rs:332-336 fills the details slots with zeros. The quest_template fields are DetailsEmote1, DetailsEmote2, DetailsEmote3, DetailsEmote4, DetailsEmoteDelay1, DetailsEmoteDelay2, DetailsEmoteDelay3, DetailsEmoteDelay4."
+
+[[gap]]
+file = "conformance/features/quests/quest_offers.toml"
+description = "The quest query response loses the map point. Quest 61 returns zero coordinates and options instead of X −8859.75, Y 617.459 and option 1."
+path = "crates/lyracore-protocol/src/codec/quest.rs"
+symbol = "build_quest_query_response_raw"
+evidence = "vmangos d9173eca src/game/Server/Packets/Quest.cpp:691-694 writes the map, coordinates and option together. World Source 46417908 has 21 selected quests with nonzero X and Y. crates/lyracore-protocol/src/codec/quest.rs:429-432 writes four zeros. The quest_template fields are PointMapId, PointX, PointY, PointOpt."
+
+[[gap]]
+file = "conformance/features/quests/quest_offers.toml"
+description = "Quest queries omit the closing text even in the base language. Quest 25 has 76 characters of closing text in the World Source."
+path = "crates/lyracore-protocol/src/codec/quest.rs"
+symbol = "build_quest_query_response_raw"
+evidence = "vmangos d9173eca src/game/Server/Packets/Quest.cpp:592-593,696-699 writes the base closing string before the objective entries. World Source 46417908 has 205 selected quests with this text. crates/lyracore-protocol/src/codec/quest.rs:433-436 writes an empty string regardless of the translation policy. The quest_template field is EndText."
+
+[[gap]]
+file = "conformance/features/quests/quest_offers.toml"
+description = "Quest queries erase the four individual objective labels even in the base language. Quest 498 has a 12-character first label."
+path = "crates/lyracore-protocol/src/codec/quest.rs"
+symbol = "build_quest_query_response_raw"
+evidence = "vmangos d9173eca src/game/Server/Packets/Quest.cpp:594-600,716-719 sends the individual labels after the objective counts. World Source 46417908 has 104 selected quests with a first label. crates/lyracore-protocol/src/codec/quest.rs:437-447 writes four empty strings after the counts. The quest_template fields are ObjectiveText1, ObjectiveText2, ObjectiveText3, ObjectiveText4."
+
+[[gap]]
+file = "conformance/features/quests/quest_offers.toml"
+description = "The quest reward offer uses the base text for every client. Quest 2 has a distinct translation in locale slot 3."
+path = "module/src/native/quest.rs"
+symbol = "quest_detail_view"
+evidence = "vmangos d9173eca src/game/Server/Packets/Quest.cpp:413-433 selects a nonempty OfferRewardText translation for this reply and otherwise keeps the base text. World Source 46417908 supplies slot 3 for quest 2. module/src/native/quest.rs:16-32 looks up only the quest ID. crates/lyracore-protocol/src/codec/quest.rs:339-345 copies that single value. The existing localization gaps cover quest queries and lists. The locales_quest fields are OfferRewardText_loc1, OfferRewardText_loc2, OfferRewardText_loc3, OfferRewardText_loc4, OfferRewardText_loc5, OfferRewardText_loc6, OfferRewardText_loc7, OfferRewardText_loc8."
+
+[[gap]]
+file = "conformance/features/quests/quest_offers.toml"
+description = "The quest item request uses the base text for every client. Quest 2 has a distinct translation in locale slot 3."
+path = "module/src/native/quest.rs"
+symbol = "quest_detail_view"
+evidence = "vmangos d9173eca src/game/Server/Packets/Quest.cpp:494-515 selects a nonempty RequestItemsText translation for this reply and otherwise keeps the base text. World Source 46417908 supplies slot 3 for quest 2. module/src/native/quest.rs:16-32 looks up only the quest ID. crates/lyracore-protocol/src/codec/quest.rs:361-372 copies that single value. The existing localization gaps cover quest queries and lists. The locales_quest fields are RequestItemsText_loc1, RequestItemsText_loc2, RequestItemsText_loc3, RequestItemsText_loc4, RequestItemsText_loc5, RequestItemsText_loc6, RequestItemsText_loc7, RequestItemsText_loc8."
+
+[[gap]]
+file = "conformance/features/loot/world_loot.toml"
+description = "A Character on The Rescue (498) without a Dull Iron Key cannot loot one from Jailor Eston through the quest source item rule. The quest needs the key but has no delivery objective for it."
+path = "module/src/loot/mod.rs"
+symbol = "killer_needs_item"
+evidence = "vmangos d9173eca src/game/QuestDef.cpp:78-82 reads quest_template ReqSourceId1, ReqSourceId2, ReqSourceId3, ReqSourceId4 and the matching ReqSourceCount1, ReqSourceCount2, ReqSourceCount3, ReqSourceCount4. src/game/Objects/Player.cpp:14291-14322 checks source items separately from delivery objectives and counts banked copies against the unique limit, required count or stack size. In World Source 46417908, quest 498 requires source item 3467 with count 1. Creature loot 2427 gives it a quest-only chance of −100. importer/src/world_import_loot.rs:84-106 preserves that flag. module/src/loot/mod.rs:490-495,570-589 asks module/src/quest.rs:745-763 for collection objectives only. All four ReqItemId fields on quest 498 are zero."

@@ -1,16 +1,136 @@
 # Mapping vMaNGOS gameplay to LyraCore
 
-**All 21 scored universes exceed 95% mapped.** Server replies have the lowest
-coverage at 295 of 299, or 98.66%. Six entries remain unmapped. The two
-[proposed gaps](proposed-ledger.toml) earn no credit in these results.
+## Would closing every Ledger gap give players the same game?
 
-A map tells us where to inspect a rule, including where the Feature Ledger says
-it fails. It cannot tell us whether players see the same result. The average
-mapped share is **99.90%**. Strict implementation evidence averages **39.57%**.
-Counting every partial match as implemented raises that to **80.13%**.
-No new Golden Traces or live play sessions entered the calculation.
+**No.** My planning estimate is **roughly 80% to 90% of ordinary player actions**
+matching in effect after the 995 current gaps are fixed. Confidence is low.
+There is no measured percentage for all gameplay. The estimate assumes the same
+build, patch, data and defaults, and a mix dominated by common actions.
+It says little about finishing a particular raid or quest chain.
 
-## Before and after
+The [Golden Trace breadth report](../breadth.md#summary) clears 95% by weight
+in 16 of 19 dimensions. Those weights count uses of a kind. One example can
+stand for thousands of uses. For instance, 42 of 87 database command kinds have
+a witness, covering 95% of rows. As a planning assumption, if witnessed kinds
+span about 95% of ordinary actions and 85% to 95% of those actions also match
+on untested inputs, about 81% to 90% of actions match before crediting the rest.
+Neither assumption comes from a sample of player sessions. A different mix or
+failure rate could move the result outside that range.
+
+| What can still differ | Scale of the uncertainty | Evidence needed |
+|---|---|---|
+| Individual scripts | The old map gave 507 names a shared import gap. Of 714 in-scope C++ scripts, 91 register multiple hooks and 116 bind multiple IDs. | Exercise each hook and binding, including refusal, reset and death. File a separate gap for each independent failure. |
+| Partial matches | 706 of 3,838 scoped rows were partial in the original scan. Command 15 alone represents 3,277 rows. | Replay the actual command arguments, targets and conditions. Compare side effects and the absence of effects on failure. |
+| Dynamic SQL, aliases and hardcoded rules | The scan prepares 294 statements and indexes 528 files. It missed native handlers under numeric IDs. After proposals, 43 columns still lack individual evidence. The number of undiscovered reads and branches is unknown. | Capture executed queries on a disposable reference fixture, compare projections with the inventory and review numeric dispatch and hardcoded branches against each pin. |
+| Formulas and timers | Only 12 formulas and seven timers were sampled. Ten formulas and six timers have partial evidence. | Compare boundary values, rounding, retries, cancellation and simultaneous expiries under a controlled clock. |
+| Random outcomes | Golden Traces witness 16 of 21 combat outcomes and 11 of 15 proc trigger kinds. A witness gives no estimate of a rate. | Run repeated trials for combat, loot and procs at matched inputs. Set tolerances first and compare confidence intervals, including rare outcomes and correlated rolls. |
+| Interactions and persistence | Even 139 Behaviors allow 9,591 unordered pairs before filtering for relevance. No inventory measures reachable combinations. | Compare complete Golden Traces across party changes, death, loot, quest credit, reconnects, transfers and restarts. Check saved state as well as packets. |
+| Scope and reachability | Eight unbound registrations and 16 proposed compiler cases with no current rows need separate treatment. Four replies still lack a current match. | Recheck bindings when the data changes. Compare decoded packets and stock-client effects, including delivery order and timing. |
+
+These counts overlap. A defensible parity claim needs an independent sample
+of player actions stratified by activity and frequency, explicit acceptance
+criteria and uncertainty intervals. Include failed attempts and report rare
+content separately so common casts cannot hide a broken encounter.
+
+## Individual matches
+
+Gameplay sources match `origin/implementation/unified-gameplay` at
+`45925a88a6f3101b31dc0b057a13f275fe64da88`. The comparison uses the 995 gaps
+at `c0f0dd568`. [The member review](members.tsv) joins the inventories by
+universe and exact member. Its gap numbers refer to the one-based order in
+[the 71 new proposals](member-gaps.toml). The [two earlier proposals](proposed-ledger.toml)
+remain separate and earn no credit here. No Behavior files changed.
+
+The three columns use identical weights and exclusions. **With families** accepts
+the old family matches. **Individual now** requires a specific existing gap,
+Behavior or implementation path. **If accepted** adds the 71 proposals.
+The means are 99.90%, 94.44% and 99.80%. Three universes fall below 95% today.
+All 21 would exceed 95% if the proposals land. None of these scores measure
+successful gameplay.
+
+| Universe | With families | Individual now | If accepted | Individual weight now |
+|---|---:|---:|---:|---:|
+| client_requests | 100.00% | 100.00% | 100.00% | 299/299 |
+| condition | 100.00% | 100.00% | 100.00% | 1887/1887 |
+| cpp_areatrigger | 100.00% | 100.00% | 100.00% | 52/52 |
+| cpp_creature | 100.00% | 95.18% | 100.00% | 632/664 |
+| cpp_event | 100.00% | 100.00% | 100.00% | 7/7 |
+| cpp_gameobject | 100.00% | 100.00% | 100.00% | 207/207 |
+| cpp_instance | 100.00% | 100.00% | 100.00% | 24/24 |
+| cpp_spell | 100.00% | 94.89% | 100.00% | 260/274 |
+| eventai_event | 100.00% | 100.00% | 100.00% | 6180/6180 |
+| eventai_target | 100.00% | 96.62% | 100.00% | 7095/7343 |
+| formula | 100.00% | 100.00% | 100.00% | 12/12 |
+| script_command | 100.00% | 70.34% | 100.00% | 11005/15645 |
+| server_replies | 98.66% | 98.66% | 98.66% | 295/299 |
+| spell_list_flag | 100.00% | 100.00% | 100.00% | 1457/1457 |
+| spell_list_script | 100.00% | 33.33% | 100.00% | 4/12 |
+| spell_list_target | 100.00% | 100.00% | 100.00% | 4605/4605 |
+| timer | 100.00% | 100.00% | 100.00% | 7/7 |
+| world_column | 99.95% | 95.41% | 97.78% | 1851/1940 |
+| world_option | 100.00% | 100.00% | 100.00% | 116/116 |
+| world_rule | 100.00% | 100.00% | 100.00% | 24/24 |
+| world_table | 99.36% | 98.72% | 99.36% | 154/156 |
+
+The review classifies all 725 bound C++ scripts. It found a specific native
+implementation path for 470, a specific existing gap for 224 and new gaps for
+20. Nine staff spells and two inactive callbacks leave the denominator. The
+inactive cases are the old Warrior Blood Fury penalty and the Stormwind gates
+trigger under the shipped progression setting. The 55 additional column
+exclusions each have a reason in the review. The staff command tree and eight
+unbound scripts remain outside the score.
+
+An implementation match identifies a concrete operation in the named script.
+One script gets its binding weight once. A handler for one phase cannot certify
+its other phases. A proposed defect takes precedence over an implementation
+match for the same member. For example, the Argent Emissary menu works for
+16285 and misses 16359. The script loses both units until the proposal lands.
+A command with a missing variant likewise loses its full weight. That is why
+12 commands account for 4,640 units of missing individual coverage. The score
+does not predict 4,640 failed executions.
+
+| New work | Gaps | Examples |
+|---|---:|---|
+| Creature scripts | 12 | Gluth’s Decimate on living players, Jeklik’s bat wave and the flying rider’s separate bombing attack |
+| Script commands | 17 | 12 variants with separate fixes for distinct field, flag and faction operations |
+| EventAI targets | 20 | Threat ordering, owner fallback and target selection by spawn GUID |
+| Spell List callbacks | 6 | Five speech callbacks and Arugal’s delayed movement |
+| Spell scripts | 8 | Cannibalize animation, Shadow Flame and battleground banners |
+| World Source and quest fields | 8 | One taxi table contract, six quest packet fixes and the source item check for quest loot |
+
+Four commands and twelve selectors have no matching rows on this pin.
+Their proposals describe compiler capabilities. The two Res Fixer templates
+also lack a primary spawn. Prioritize observed content separately. For example,
+a Character on quest 498 cannot obtain the Dull Iron Key through the source
+item rule because the Module checks delivery objectives only.
+
+A World Source column needs a named read under contract, a specific reviewed
+implementation or a gap covering that field. The six waypoint fields have a
+native example in [Daphne’s route](../../module/src/creatures/daphne.rs#L17).
+All 19 points, coordinates and waits match. The table has 3,086 rows across
+69 entries. That example cannot establish the other routes. After proposals,
+43 columns, one table and four replies remain unmatched. The script prints
+each key. The 43 columns cover Warden scans (12), creature templates (10),
+creature level stats (8), spells (7), display speeds (2) and one each for
+item templates, pools, sounds and disabled spells. A missing column match
+alone does not establish a gameplay defect.
+
+For the remaining universes the unit already identifies an opcode, table,
+setting, rule, event type, condition, slot selector or flag. These retain
+their exact aliases, code branches and reviewed probes. A table-level match
+does not carry over to its columns in the individual score. In particular,
+the 355 taxi transitions fail at the same Source Profile check, so one fix
+covers the table, the build selector and four route fields.
+
+## Earlier family baseline
+
+The remaining sections preserve the earlier, broader inventory for comparison.
+Its scope predates the 66 additional exclusions above. The earlier mean was
+99.90% mapped, 39.57% with strict implementation evidence and 80.13% if every
+partial match earns full implementation credit. No new Golden Traces or live
+play sessions entered either calculation.
+
+### Before and after
 
 [Before](before.tsv) records the original mapped weight and denominator from
 the inventories at `516c61ad5a034a9ee8c170e3458c7c59fac76386` on LyraCore
@@ -59,7 +179,7 @@ The [measurement script](measure.py) checks these cases explicitly. A blank
 Ledger cell alone never awards credit. Each universe gets one vote in the mean.
 The old mean of 86.53% included the chat command universe.
 
-## Two gaps to append
+### Two earlier proposals
 
 - **Battleground invitations.** The distribution sets `Battleground.InvitationType`
   to 1 at `src/mangosd/mangosd.conf.dist.in:2932`. The fallback at
@@ -79,7 +199,7 @@ Each `[[gap]]` in [the proposal file](proposed-ledger.toml) names an existing
 entry. The checker parses the result in memory and rejects an existing description,
 missing path or symbol. No Feature Ledger file was changed here.
 
-## Six unmatched entries
+### Six unmatched entries in the earlier baseline
 
 - [Server replies](packets.tsv) still has four unclaimed opcodes. The Transport
   proposal covers `SMSG_MONSTER_MOVE_TRANSPORT`. Two compressed forms need a
@@ -121,7 +241,7 @@ and active thresholds inside a single group. The counts of reviewed groups
 therefore differ from counts of inventory rows.
 
 [Reply aliases](replies-review.tsv) and [table aliases](database-review.tsv)
-name specific members, evidence and exclusion reasons. A table home applies
+name specific members, evidence and exclusion reasons. Only the earlier family calculation passes a table home
 to its columns. Three empty optional inputs have no rows to apply on this
 World Source. Revisit exclusions on a pin change. The 45 rule probes retain
 the Reference Server and LyraCore sites. Two concern operator statistics or
@@ -213,7 +333,7 @@ including unknowns. Require 95% in each universe and keep the existing release t
 A passing import alone cannot earn credit for the downstream outcome. For overlapping
 universes report each score separately. Recheck new source files, bindings and
 uncovered branches on each pin change. Until that work lands, report the specific
-coverage figures above and leave overall behavioral parity unestimated.
+coverage figures above and label any overall estimate as a planning assumption.
 
 ## Reproduce
 
@@ -235,7 +355,7 @@ done
 ```
 
 [The measurement script](measure.py) checks unique keys, valid Ledger IDs, citation
-paths and line bounds, positive weights and proposed gap fields. It prints the
+paths and line bounds, positive weights and proposed gap fields. It checks the member review, simulates each batch of appends in memory and prints the
 coverage table and hashes the sorted source paths and contents.
 The source fingerprint is `fc75da38afc0c2c25762d518c686c46595551faa3623a486b73205e6b2698b2f`.
 The SQLite SHA-256 is `a8ce8ecc8e9c9d00dfe23321d0763cf8aee19677c836f1e1b9acc15fb1fbd5c9`.
