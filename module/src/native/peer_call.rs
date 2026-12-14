@@ -4,6 +4,7 @@ use spacetimedb::{
 };
 
 use super::realm_events;
+use super::ticket::queue::Message as TicketQueue;
 use super::{
     directory, fact_report, instance_shard, package_creation, package_guild, package_relocation,
     realm_auction, realm_communication, realm_guild, realm_mail, realm_party, realm_report,
@@ -67,10 +68,11 @@ pub(crate) enum CallKind {
     OfflineMaster = 70,
     GroupReputation = 71,
     QuestShare = 72,
+    TicketQueue = 73,
 }
 
 impl CallKind {
-    const ALL: [Self; 26] = [
+    const ALL: [Self; 27] = [
         Self::PackageCreation,
         Self::PackageGuild,
         Self::PackageRelocation,
@@ -97,6 +99,7 @@ impl CallKind {
         Self::OfflineMaster,
         Self::GroupReputation,
         Self::QuestShare,
+        Self::TicketQueue,
     ];
 
     fn of(kind: u16) -> Option<Self> {
@@ -282,6 +285,7 @@ fn apply(ctx: &ReducerContext, kind: u16, payload: &[u8]) -> Result<(), String> 
         CallKind::TransferResolve => transfer_resolve::apply(ctx, decode(payload)?),
         CallKind::TicketNotice => decode::<super::ticket::TicketNotice>(payload)?.apply(ctx),
         CallKind::AreaAlert => super::pvp::apply_alert(ctx, decode(payload)?),
+        CallKind::TicketQueue => decode::<TicketQueue>(payload)?.apply(ctx),
         CallKind::QuestShare => decode::<super::quest::remote::Message>(payload)?.apply(ctx),
         CallKind::OfflineMaster => realm_party::apply_offline_master(ctx, decode(payload)?),
         CallKind::GroupReputation => {
@@ -426,7 +430,7 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
             }
             Err(error) => error,
         },
-        Some(CallKind::OfflineMaster | CallKind::QuestShare) => {
+        Some(CallKind::OfflineMaster | CallKind::QuestShare | CallKind::TicketQueue) => {
             return match outcome {
                 Outcome::Undelivered(_) => Answer::Resend,
                 _ => Answer::Settled,
@@ -519,6 +523,9 @@ fn subject(call: &PeerCall) -> String {
         Some(CallKind::Battleground) => {
             decode::<super::battleground::route::Message>(&call.payload)
                 .map(|message| message.subject())
+        }
+        Some(CallKind::TicketQueue) => {
+            decode::<TicketQueue>(&call.payload).map(|message| message.subject())
         }
         Some(CallKind::QuestShare) => {
             decode::<super::quest::remote::Message>(&call.payload).map(|message| message.subject())

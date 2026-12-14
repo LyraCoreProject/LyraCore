@@ -372,6 +372,7 @@ pub(crate) fn report_characters(ctx: &ReducerContext) {
     let Some(realm) = realm_shard(ctx) else {
         return;
     };
+    super::ticket::queue::attach(ctx);
     let revision = revision(ctx);
     let mut complete = true;
     let mut profiles = Vec::new();

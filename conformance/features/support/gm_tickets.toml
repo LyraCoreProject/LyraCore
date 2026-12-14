@@ -10,6 +10,8 @@ scenarios = ["gm_tickets"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/realm_fan_out.rs", function = "ticket_settings_and_operator_actions_reach_the_owning_world", rung = "durable_module" },
+    { path = "module/src/native/ticket/queue.rs", function = "queue_uses_the_first_submissions_edit_time_and_latest_change_across_worlds", rung = "unit" },
     { path = "module/src/native/ticket/review.rs", function = "reloading_a_ticket_never_rewinds_the_queue_or_reuses_an_imported_number", rung = "unit" },
     { path = "module/src/native/ticket/review.rs", function = "ticket_command_translations_do_not_reinterpret_staff_notes", rung = "unit" },
     { path = "module/src/native/ticket.rs", function = "resetting_a_ticket_queue_restarts_numbers_even_after_a_second_reset", rung = "unit" },
@@ -44,12 +46,6 @@ symbol = "WorldSession::HandleGMTicketCreateOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "A split Realm has one ticket queue on each World Shard. set_gm_ticket_system changes one Shard, close_gm_ticket and complete_gm_ticket must run on the Shard that holds the Character, and the oldest-ticket and last-change ages cover that Shard only."
-path = "module/src/native/ticket.rs"
-symbol = "set_gm_ticket_system"
-evidence = "module/src/native/ticket.rs"
 
 [[known_gaps]]
 description = "Not yet compared field by field with gm_tickets; the implementer measures it with tier 1."

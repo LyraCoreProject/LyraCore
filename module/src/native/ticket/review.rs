@@ -250,6 +250,7 @@ pub(in crate::native) fn command(ctx: &ReducerContext, gm: u64, level: u8, args:
                 let changed = ticket.created_at_micros.max(ticket.modified_at_micros);
                 if reconcile(&mut queue, number, changed) {
                     save_system(ctx, queue);
+                    queue::publish(ctx);
                 }
             }
             return format!("Ticket #{number} added to reload list.");
@@ -366,7 +367,7 @@ pub(in crate::native) fn command(ctx: &ReducerContext, gm: u64, level: u8, args:
             let mut settings = system(ctx);
             settings.enabled = !settings.enabled;
             let enabled = settings.enabled;
-            save_system(ctx, settings);
+            queue::configure(ctx, enabled, settings.min_level);
             return if enabled {
                 message(2040, "Tickets are now allowed")
             } else {
@@ -398,6 +399,7 @@ pub(in crate::native) fn command(ctx: &ReducerContext, gm: u64, level: u8, args:
                     ..system(ctx)
                 },
             );
+            queue::publish(ctx);
             return message(
                 2028,
                 "All closed tickets were deleted and counter is reseted to |cffff00ff 1|r",
