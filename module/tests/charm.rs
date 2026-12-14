@@ -1355,8 +1355,20 @@ fn a_feared_possessed_creature_flees_on_its_own_and_its_possessor_steers_it_afte
         held_at,
         "the possessor's packets move nothing while the unit flees"
     );
-    // A fear leg of 15 yd runs about 2 s, so 5 s commits at least two.
-    priest.advance_seconds(5);
+    // The first fear leg spans 0.8–1.3 times 28 yd. At 7 yd/s it can take 5.2 s
+    // plus the initial cycle delay. Within a grid cell the stored pose changes on landing.
+    priest.advance_seconds(1);
+    assert_eq!(
+        priest
+            .shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_creature_spline WHERE guid = {boar}"
+            ))
+            .len(),
+        1,
+        "fear starts a server-controlled leg"
+    );
+    priest.advance_seconds(6);
     let fled_at = position(&priest.unit(boar));
     assert_ne!(fled_at, held_at, "the creature cycle moves the feared unit");
 
