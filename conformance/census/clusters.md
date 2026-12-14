@@ -9,8 +9,8 @@
 | Raid or coordinated, separate and unmeasured | 308 |
 | Elite, PvP or dungeon, awaiting group review | 839 |
 | Generated ordinary delivery and choice cases | 122 |
-| Rejected delivery recordings at the current scenario hash | 8 |
-| Verified ordinary transactions | 13 |
+| Rejected delivery recordings at the current scenario hash | 12 |
+| Verified ordinary transactions | 17 |
 | Replayed transactions | 2 |
 | Failed replay setup | 0 |
 | Distinct failing signatures | 0 |

@@ -2,7 +2,7 @@
 import sqlite3
 import tomllib
 
-from generate import db
+from generate import db, OUT
 
 
 def statements(path):
@@ -51,3 +51,18 @@ def statements(path):
         yield f"INSERT INTO game_quest_text (quest_entry,details,objectives,offer_reward_text,request_items_text) VALUES ({following},'Details','Objectives','Reward','Request')"
     if following != 433 or finish != 1977:
         yield f"INSERT INTO game_creature_quest (id,creature_entry,quest_entry,role) VALUES (9002,{finish},{following},0)"
+
+
+def session(path):
+    if not path.stem.startswith("census_chain_"):
+        yield from statements(path)
+        return
+    seen = set()
+    for index, entry in enumerate(path.stem.split("_")[2:]):
+        for sql in statements(OUT / f"census_quest_{entry}_delivery.toml"):
+            if "game_creature_quest " in sql:
+                for key in (9000, 9001, 9002):
+                    sql = sql.replace(f"VALUES ({key},", f"VALUES ({key + index * 10},")
+            if sql not in seen:
+                yield sql
+                seen.add(sql)
