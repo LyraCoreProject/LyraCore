@@ -184,6 +184,18 @@ fn leave(ctx: &ReducerContext, actor: u64) {
     }
 }
 
+/// npc_cursed_ooze and npc_tainted_ooze SpellHit: the matching Filling Empty Jar despawns the
+/// ooze, which then respawns on its spawn's delay.
+fn jar_despawns(entry: u32, spell_id: u32) -> bool {
+    matches!((entry, spell_id), (7086, 15698) | (7092, 15699))
+}
+
+pub(crate) fn ooze_hit(ctx: &ReducerContext, target: &WorldEntity, spell_id: u32) {
+    if !target.is_player() && target.map_id == 1 && jar_despawns(target.entry, spell_id) {
+        leave(ctx, target.guid);
+    }
+}
+
 fn in_range(ctx: &ReducerContext, unit: &WorldEntity, player: u64) -> bool {
     let entities = ctx.db.game_world_entity();
     if entities
@@ -784,6 +796,15 @@ mod tests {
             Some(0)
         });
         assert_eq!((strike, cleave), (18000, 8100));
+    }
+
+    #[test]
+    fn each_ooze_despawns_only_for_its_own_jar() {
+        assert!(jar_despawns(7086, 15698));
+        assert!(jar_despawns(7092, 15699));
+        assert!(!jar_despawns(7086, 15699));
+        assert!(!jar_despawns(7092, 15698));
+        assert!(!jar_despawns(7093, 15699));
     }
 
     #[test]

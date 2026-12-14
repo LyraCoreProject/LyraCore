@@ -1232,6 +1232,16 @@ path = "importer/src/eventai_vmangos.rs"
 function = "scripted_ai_speech_imports_for_its_speaker_templates"
 rung = "unit"
 
+[[tests]]
+path = "module/src/creatures/felwood.rs"
+function = "each_ooze_despawns_only_for_its_own_jar"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/venture_co.rs"
+function = "each_venture_target_answers_only_its_rogue_attack"
+rung = "unit"
+
 [[known_gaps]]
 description = "Lunar Festival displays cast at insertion, so observers may see coalesced movement."
 path = "module/src/creatures/festival.rs"
@@ -1681,18 +1691,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/world/scourge_invasion.h:243 `NPC_INNKEEPER_NORMAN`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 7086 Cursed Ooze: missing despawn or emote; vmangos C++ AI `npc_cursed_ooze`. Bucket 2: C++ script_name. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/felwood/felwood.cpp:669 `npc_cursed_ooze` (GetAI_npc_cursed_ooze). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 7092 Tainted Ooze: missing despawn or emote; vmangos C++ AI `npc_tainted_ooze`. Bucket 2: C++ script_name. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/felwood/felwood.cpp:674 `npc_tainted_ooze` (GetAI_npc_tainted_ooze). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Ironaya’s first Arcing Smash is immediately eligible. The reference script leaves its initial delay undefined."
 path = "module/src/creatures/cycle/spell_list/named/uldaman.rs"
 symbol = "IRONAYA"
@@ -1709,18 +1707,6 @@ rung = "unit"
 path = "module/src/encounter/dungeons/zulfarrak.rs"
 function = "bly_and_weegli_offer_actions_only_after_the_final_wave"
 rung = "unit"
-
-[[known_gaps]]
-description = "Creature 7308 Venture Co. Patroller: missing casts; vmangos C++ AI `npc_mission_possible_but_not_probable`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/the_barrens/the_barrens.cpp:816 `npc_mission_possible_but_not_probable` (GetAI_npc_mission_possible_but_not_probable). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 7310 Mutated Venture Co. Drone: missing casts; vmangos C++ AI `npc_mission_possible_but_not_probable`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/the_barrens/the_barrens.cpp:816 `npc_mission_possible_but_not_probable` (GetAI_npc_mission_possible_but_not_probable). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 7527 Goblin Land Mine: missing casts, despawn or emote, phase or HP rules, presentation or state, speech; vmangos C++ AI `npc_goblin_land_mine`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."

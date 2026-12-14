@@ -78,6 +78,7 @@ pub(crate) mod target_dummy;
 mod thousand_needles;
 pub(crate) mod twins;
 pub(crate) mod unbagwa;
+mod venture_co;
 pub(crate) mod volcor;
 mod willey;
 mod wing_buffet;
