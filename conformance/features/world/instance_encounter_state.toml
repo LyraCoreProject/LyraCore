@@ -283,6 +283,11 @@ path = "module/src/encounter/dungeons/naxxramas/horsemen.rs"
 function = "the_fourth_rider_death_completes_the_shared_counter"
 rung = "unit"
 
+[[tests]]
+path = "module/src/encounter/dungeons/stratholme.rs"
+function = "the_third_postbox_summons_malown_and_later_ones_do_nothing"
+rung = "unit"
+
 [[known_gaps]]
 description = "The first Majordomo summon lacks the rune announcement. Defeating his guards does not trigger surrender or unlock the later summon in Ragnaros’s chamber."
 path = "module/src/instance/molten_core.rs"
@@ -378,12 +383,6 @@ description = "Blackwing Lair suppression devices do not pulse every five second
 path = "module/src/encounter.rs"
 symbol = "EncounterBinding"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/instance_blackwing_lair.cpp:1040-1096 (go_suppression). Template 179784 supplies spell 22247. module/src/gameobject.rs activate_trap_from_relay has no periodic cast or boss-dependent reset."
-
-[[known_gaps]]
-description = "Opening Stratholme postboxes does not summon three Undead Postmen per opening through the third box or summon Postmaster Malown on that third opening."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/stratholme.cpp:39-65 (go_stratholme_postbox). instance_stratholme.cpp:612-622 counts openings. The six gameobject_scripts rows only respawn parcels and the Module lacks the 11142 summons and spell 24627."
 
 [[known_gaps]]
 description = "Destroy Spear (16558) does not end an active Challenge to Urok. vmangos clears the challenge, removes its runes and despawns the challenge object even when the underling has to find the object itself."
