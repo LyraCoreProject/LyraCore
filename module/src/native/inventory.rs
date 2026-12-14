@@ -784,7 +784,7 @@ pub(super) fn receive(
         if let Some((spell, failure)) = cast_result_refusal(ctx, reason) {
             return Packet {
                 opcode: codec::SMSG_CAST_RESULT_OPCODE,
-                body: codec::build_cast_result_failed(spell, failure),
+                body: super::cast::failure_body(ctx, spell, failure),
             };
         }
         if reason == ItemRefusal::Indestructible {

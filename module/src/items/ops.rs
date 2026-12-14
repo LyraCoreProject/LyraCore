@@ -836,6 +836,7 @@ fn cast_first_item_spell(
             | R::LowCastLevel
             | R::MountIndoors
             | R::NoMountsAllowed
+            | R::RequiresArea
             | R::NothingToDispel
             | R::TryAgain => cast_result,
             R::BadTargets if request.item_target.is_some() => cast_result,

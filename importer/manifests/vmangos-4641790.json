@@ -3975,6 +3975,22 @@
       },
       "locked_rows": 1094
     },
+    "spell_area": {
+      "columns": {
+        "integer": [
+          "area",
+          "aura_spell",
+          "autocast",
+          "gender",
+          "quest_end",
+          "quest_start",
+          "quest_start_active",
+          "racemask",
+          "spell"
+        ]
+      },
+      "locked_rows": 71
+    },
     "spell_cone": {
       "columns": {
         "integer": [

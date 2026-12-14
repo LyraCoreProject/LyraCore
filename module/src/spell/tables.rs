@@ -579,6 +579,16 @@ pub struct SpellTargetPosition {
     pub orientation: f32,
 }
 
+#[table(accessor = game_spell_area, index(accessor = by_spell, btree(columns = [spell_id])))]
+pub struct SpellArea {
+    #[primary_key]
+    pub id: u64,
+    pub spell_id: u32,
+    pub area_id: u32,
+    pub aura_spell: i32,
+    pub autocast: bool,
+}
+
 // vmangos `spell_cone`: a cone spell's width in degrees; a negative width is the cone behind.
 #[table(accessor = game_spell_cone)]
 pub struct SpellCone {
@@ -881,6 +891,7 @@ crate::outside_table_catalog!(
     game_item_aura,
     game_item_aura_expiry,
     game_spell_book_successor,
+    game_spell_area,
     game_spell_area_mode,
     game_spell_cone,
     game_spell_form,

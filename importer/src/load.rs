@@ -1282,6 +1282,7 @@ mod tests {
         ("spell", "game_spell_tool"),
         ("spell", "game_trainer_spell"),
         ("spellmeta", "game_enchant_proc_rate"),
+        ("spellmeta", "game_spell_area"),
         ("spellmeta", "game_spell_book_successor"),
         ("spellmeta", "game_spell_chain"),
         ("spellmeta", "game_spell_cone"),

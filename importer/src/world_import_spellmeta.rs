@@ -110,6 +110,7 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
     let cones = spell_cones(source, known)?;
     let load = |table, rows| TableLoad::new(lyracore_package_delta::SPELLMETA_FAMILY, table, rows);
     let loads = vec![
+        load("game_spell_area", spell_areas(source, known)?),
         load("game_spell_book_successor", successors),
         load("game_spell_chain", chains),
         load("game_spell_learn", learns),
@@ -157,6 +158,39 @@ fn book_successors(links: &[(u32, u32)]) -> Result<Vec<Row>> {
                 .with("successor_spell_id", next)
         })
         .collect())
+}
+
+// The pinned source has only location and aura requirements. Reject new
+// predicates instead of silently widening where a spell may be used.
+fn spell_areas(source: &impl TableRows, known: impl Fn(u32) -> bool) -> Result<Vec<Row>> {
+    let mut areas = Vec::new();
+    for row in source.rows("spell_area")?.iter() {
+        let spell: u32 = row.number("spell")?;
+        let area: u32 = row.number("area")?;
+        let aura: i32 = row.number("aura_spell")?;
+        let autocast: u8 = row.number("autocast")?;
+        anyhow::ensure!(
+            spell != 0 && known(spell) && known(aura.unsigned_abs()) && area != 0 && autocast <= 1,
+            "invalid spell_area for spell {spell} in area {area}"
+        );
+        anyhow::ensure!(
+            row.number::<u32>("quest_start")? == 0
+                && row.number::<u8>("quest_start_active")? == 0
+                && row.number::<u32>("quest_end")? == 0
+                && row.number::<u32>("racemask")? == 0
+                && row.number::<u8>("gender")? == 2,
+            "unsupported spell_area predicate for spell {spell}"
+        );
+        areas.push(
+            Row::new()
+                .with("id", areas.len() as u64 + 1)
+                .with("spell_id", spell)
+                .with("area_id", area)
+                .with("aura_spell", aura)
+                .with("autocast", autocast != 0),
+        );
+    }
+    Ok(areas)
 }
 
 // Spell::SetTargetMap checks the entry, type and inverse mask for areas.
@@ -461,9 +495,29 @@ pub(crate) mod tests {
             INSERT INTO spell_script_target VALUES (30,1,11054,2,0,5875),(30,2,6172,1,0,5000),(30,3,0,4,5875,6000);
             CREATE TABLE spell_target_position (id INTEGER,target_map INTEGER,target_position_x REAL,target_position_y REAL,target_position_z REAL,target_orientation REAL,build_min INTEGER,build_max INTEGER,PRIMARY KEY(id,target_map));
             INSERT INTO spell_target_position VALUES (30,249,-52.5,-277.75,-92.75,1.75,0,5875),(40,1,1.0,2.0,3.0,0.0,0,5000);
+            CREATE TABLE spell_area (spell INTEGER,area INTEGER,quest_start INTEGER,quest_start_active INTEGER,quest_end INTEGER,aura_spell INTEGER,racemask INTEGER,gender INTEGER,autocast INTEGER,PRIMARY KEY(spell,area,quest_start,quest_start_active,aura_spell,racemask,gender));
+            INSERT INTO spell_area VALUES (20,3428,0,0,0,0,0,2,0),(30,139,0,0,0,10,0,2,1),(30,2057,0,0,0,10,0,2,1);
             CREATE TABLE spell_cone (entry INTEGER PRIMARY KEY,cone_degrees INTEGER);
             INSERT INTO spell_cone VALUES (20,-120);").unwrap();
         WorldSource::fixture(connection)
+    }
+
+    #[test]
+    fn spell_areas_keep_mount_zones_and_alternative_aura_locations() {
+        let source = fixture();
+        crate::vmangos_profile::SourceProfile::load()
+            .unwrap()
+            .check_table(source.fixture_connection(), "spell_area")
+            .unwrap();
+        let plan = plan(&source).unwrap();
+        assert_eq!(
+            crate::load::loaded_text(&plan.loads, "game_spell_area"),
+            [
+                "id=1,spell_id=20,area_id=3428,aura_spell=0,autocast=false",
+                "id=2,spell_id=30,area_id=139,aura_spell=10,autocast=true",
+                "id=3,spell_id=30,area_id=2057,aura_spell=10,autocast=true",
+            ]
+        );
     }
 
     #[test]
