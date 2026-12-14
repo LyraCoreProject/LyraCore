@@ -1,6 +1,5 @@
 //! eastern_plaguelands.cpp, go_darrowshire_triggerAI. The bundle owns the
 //! phase clock, reinforcement clocks and the exact summons to remove.
-pub(crate) mod reunion;
 
 use super::{
     game_gameobject,
@@ -136,10 +135,6 @@ fn wander(ctx: &ReducerContext, guid: u64) {
 }
 
 pub(crate) fn arrived(ctx: &ReducerContext, unit: &WorldEntity, point: u32) {
-    if unit.entry == JOSEPH && !unit.dead {
-        reunion::arrived(ctx, unit, point);
-        return;
-    }
     if !matches!(unit.entry, CAPTAIN | DAVIL | BLOODLETTER | DEFENDER)
         || unit.dead
         || point > 3

@@ -106,16 +106,9 @@ pub(super) fn arrived(ctx: &ReducerContext, unit: &WorldEntity, point: u32) {
             if let Some(pamela) = nearest(ctx, unit, PAMELA, 150.) {
                 let p = world::position(ctx, &pamela);
                 let j = world::position(ctx, unit);
-                let angle = (j.y - p.y).atan2(j.x - p.x);
                 let reach = 1. + bounding_radius(ctx, unit) + bounding_radius(ctx, &pamela);
                 dialogue::say(ctx, pamela, 7400);
-                walk(
-                    ctx,
-                    unit,
-                    (p.x + reach * angle.cos(), p.y + reach * angle.sin(), p.z),
-                    4.,
-                    Some(3),
-                );
+                walk(ctx, unit, contact(j, p, reach), 4., Some(3));
                 row.due_ms = u64::MAX;
             } else {
                 row.due_ms = now + 1;
@@ -212,4 +205,28 @@ fn redpath_credits_each_incomplete_visitor_but_starts_one_reunion() {
         LINES.map(|(_, text, delay)| (text, delay)),
         [(7401, 5000), (7398, 3000), (7402, 4000), (7403, 0)]
     );
+}
+fn contact(from: world::Position, to: world::Position, reach: f32) -> (f32, f32, f32) {
+    let distance = (from.x - to.x).hypot(from.y - to.y);
+    if distance <= reach {
+        return from.point();
+    }
+    (
+        to.x + (from.x - to.x) * reach / distance,
+        to.y + (from.y - to.y) * reach / distance,
+        to.z,
+    )
+}
+
+#[test]
+fn joseph_stops_a_yard_beyond_both_models_without_backtracking() {
+    let p = world::Position {
+        x: 3.,
+        y: 2.,
+        z: 1.,
+        orientation: 0.,
+    };
+    let j = world::Position { x: 9., ..p };
+    assert_eq!(contact(j, p, 2.), (5., 2., 1.));
+    assert_eq!(contact(p, p, 2.), p.point());
 }

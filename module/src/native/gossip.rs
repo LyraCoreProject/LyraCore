@@ -67,12 +67,6 @@ fn hello(
         )?,
     };
     crate::creatures::eventai::movement::pause_for_interaction(ctx, &npc);
-    if npc.entry == crate::gameobject::darrowshire::JOSEPH && npc.owner_guid != 0 {
-        crate::spell::interrupt_on_npc_interaction(ctx, guid);
-        scripted_menu(ctx, connection, npc.guid, 0, 3861, [])?;
-        crate::gameobject::darrowshire::reunion::greet(ctx, guid, npc);
-        return Ok(());
-    }
     // GossipHello_npc_AQwar_collector handles this hello before ordinary menu preparation.
     if let Some((item, texts)) = lyracore_shared::gossip::collector(npc.entry) {
         use lyracore_shared::faction::{team_for_race, TEAM_HORDE};
