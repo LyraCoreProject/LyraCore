@@ -177,6 +177,9 @@ pub struct ItemTemplate {
     pub duration_secs: u32,
     #[default(0u32)]
     pub extra_flags: u32,
+    // Operator or Package override. Zero selects the imported game_item_wrapper row.
+    #[default(0u32)]
+    pub wrapped_gift: u32,
 }
 
 impl ItemTemplate {

@@ -22,7 +22,7 @@ use crate::spell::tables::{
 };
 use crate::{game_creature_template, game_world_entity, WorldEntity};
 
-use crate::{game_item_instance, game_item_template, game_spell_reagent};
+use crate::{game_item_instance, game_item_template, game_spell_reagent, game_spell_tool};
 
 use crate::spell::{
     apply_effect, aura_apply, break_channel, cost_gate_blocks, cost_refusal_reason, effect_amount,
@@ -588,6 +588,7 @@ struct Craft {
 /// The items a player's cast must carry and gives up, as vmangos `Spell::CheckItems` and
 /// `Spell::TakeReagents` count them.
 struct CastReagents {
+    tools: [u32; 2],
     items: Vec<(u32, u32)>,
     /// The cast item is one of the reagents, so it goes with them and not on its own.
     include_cast_item: bool,
@@ -601,6 +602,7 @@ impl CastReagents {
         origin: CastOrigin,
     ) -> Self {
         let mut reagents = Self {
+            tools: [0, 0],
             items: Vec::new(),
             include_cast_item: false,
         };
@@ -618,6 +620,7 @@ impl CastReagents {
         {
             return reagents;
         }
+        reagents.tools = spell_tools(ctx, request.spell_id);
         reagents.items = recipe_reagents(ctx, request.spell_id);
         let cast_item = request
             .cast_item
@@ -644,12 +647,14 @@ impl CastReagents {
         caster: &WorldEntity,
         spell_id: u32,
     ) -> Result<(), CastGateRefusal> {
-        if self.items.is_empty() {
-            return Ok(());
+        if !self.items.is_empty() {
+            let mut plan = crate::items::ItemStoragePlan::read(ctx, caster.guid);
+            self.take_from(ctx, &mut plan)
+                .map_err(|refusal| self.missing(spell_id, refusal))?;
         }
-        let mut plan = crate::items::ItemStoragePlan::read(ctx, caster.guid);
-        self.take_from(ctx, &mut plan)
-            .map_err(|refusal| self.missing(spell_id, refusal))
+        check_tools(self.tools, |entry| {
+            crate::items::item_count(ctx, caster.guid, entry) > 0
+        })
     }
 
     fn missing(&self, spell_id: u32, refusal: crate::actor::ActionRefusal) -> CastGateRefusal {
@@ -672,6 +677,37 @@ impl CastReagents {
             .iter()
             .try_for_each(|&(entry, count)| plan.consume_untraded(ctx, entry, count))
     }
+}
+
+fn spell_tools(ctx: &ReducerContext, spell_id: u32) -> [u32; 2] {
+    ctx.db
+        .game_spell_tool()
+        .spell_id()
+        .find(spell_id)
+        .map_or([0, 0], |row| [row.first_item, row.second_item])
+}
+
+/// Native routes such as gameobject opening do not run the ordinary spell gates.
+pub(crate) fn check_spell_tools(
+    ctx: &ReducerContext,
+    caster: u64,
+    spell: u32,
+) -> Result<(), CastGateRefusal> {
+    check_tools(spell_tools(ctx, spell), |entry| {
+        crate::items::item_count(ctx, caster, entry) > 0
+    })
+}
+
+fn check_tools(tools: [u32; 2], carried: impl Fn(u32) -> bool) -> Result<(), CastGateRefusal> {
+    for entry in tools {
+        if entry != 0 && !carried(entry) {
+            return Err(CastGateRefusal::other(
+                CastRefusalReason::ItemGone,
+                format!("missing spell tool {entry}"),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// vmangos `Spell::IgnoreItemRequirements`; CONTEXT.md "Triggered Cast" says whose reagents pay.
@@ -697,18 +733,21 @@ fn has_first_reagent(ctx: &ReducerContext, spell_id: u32) -> bool {
         .any(|reagent| reagent.id & 7 == 0)
 }
 
-/// HandleAcceptTradeOpcode recreates the enchant as a triggered Spell. Resolve
-/// the actual item before IgnoreItemRequirements, both on offer and on accept.
-pub(crate) fn trade_enchant(
+fn trade_pick_lock(effect: &SpellEffect) -> bool {
+    effect.kind == lyracore_shared::spell::taxonomy::E_OPEN_LOCK && effect.p0 == 1
+}
+
+/// HandleAcceptTradeOpcode recreates the spell as a triggered cast. Only an
+/// enchantment replaces the item's enchant ID.
+pub(crate) fn trade_spell(
     ctx: &ReducerContext,
     caster: &WorldEntity,
     spell_id: u32,
     item: &crate::ItemInstance,
     commit: bool,
-) -> Result<u32, CastGateRefusal> {
+) -> Result<Option<u32>, CastGateRefusal> {
     use lyracore_shared::spell::taxonomy::E_ENCHANT_ITEM;
-    let invalid =
-        || CastGateRefusal::other(CastRefusalReason::BadTargets, "invalid trade enchantment");
+    let invalid = || CastGateRefusal::other(CastRefusalReason::BadTargets, "invalid trade spell");
     if caster.dead
         || !caster.is_player()
         || item.owner_guid == caster.guid
@@ -721,32 +760,36 @@ pub(crate) fn trade_enchant(
     let [effect] = spell.effects.as_slice() else {
         return Err(invalid());
     };
+    let pick = trade_pick_lock(effect);
     let enchant = effect.p0.max(0) as u32;
-    if effect.kind != E_ENCHANT_ITEM || !crate::items::is_known_enchant(ctx, enchant) {
-        return Err(invalid());
-    }
-    let template = ctx
-        .db
-        .game_item_template()
-        .entry()
-        .find(item.entry)
-        .ok_or_else(invalid)?;
-    let hdr = &spell.header;
-    let fits =
-        |mask: u32, value: u8| mask == 0 || mask & 1u32.checked_shl(value.into()).unwrap_or(0) != 0;
-    if !matches!(template.class, 2 | 4)
-        || (hdr.equipped_item_class >= 0 && hdr.equipped_item_class != i32::from(template.class))
-        || !fits(hdr.equipped_item_subclass_mask, template.subclass)
-        || !fits(hdr.equipped_item_inventory_mask, template.inventory_type)
-    {
-        return Err(invalid());
+    if !pick {
+        if effect.kind != E_ENCHANT_ITEM || !crate::items::is_known_enchant(ctx, enchant) {
+            return Err(invalid());
+        }
+        let template = ctx
+            .db
+            .game_item_template()
+            .entry()
+            .find(item.entry)
+            .ok_or_else(invalid)?;
+        let hdr = &spell.header;
+        let fits = |mask: u32, value: u8| {
+            mask == 0 || mask & 1u32.checked_shl(value.into()).unwrap_or(0) != 0
+        };
+        if !matches!(template.class, 2 | 4)
+            || (hdr.equipped_item_class >= 0
+                && hdr.equipped_item_class != i32::from(template.class))
+            || !fits(hdr.equipped_item_subclass_mask, template.subclass)
+            || !fits(hdr.equipped_item_inventory_mask, template.inventory_type)
+        {
+            return Err(invalid());
+        }
     }
     let mut request = CastRequest::new(caster.guid, spell_id, caster.level as u8, caster.guid);
-    request.item_target = Some(item.guid);
     let origin = CastOrigin::Triggered;
-    if commit {
-        take_triggered_reagents(ctx, caster, &request, origin)?;
-    } else {
+    if !commit {
+        // The direct lock gate only accepts the caster's own items. A trade
+        // resolves the partner's slot separately below.
         check_cast_gates(
             ctx,
             caster,
@@ -754,9 +797,19 @@ pub(crate) fn trade_enchant(
             &request,
             GateRun::Resolve(CastPhase::Trigger),
         )?;
+    }
+    request.item_target = Some(item.guid);
+    if commit {
+        take_triggered_reagents(ctx, caster, &request, origin)?;
+    } else {
+        // IgnoreItemRequirements needs to see the owner of the actual target.
         CastReagents::of(ctx, caster, &request, origin).check(ctx, caster, spell_id)?;
     }
-    Ok(enchant)
+    if pick {
+        crate::items::pick_trade_lock(ctx, caster.guid, effect, item, commit)?;
+        return Ok(None);
+    }
+    Ok(Some(enchant))
 }
 
 /// Refuses a Triggered Cast whose reagents its caster lacks, and takes them otherwise.
@@ -767,6 +820,11 @@ fn take_triggered_reagents(
     origin: CastOrigin,
 ) -> Result<(), CastGateRefusal> {
     let reagents = CastReagents::of(ctx, caster, request, origin);
+    if reagents.tools != [0, 0] {
+        reagents
+            .check(ctx, caster, request.spell_id)
+            .inspect_err(|refusal| report_missing_reagent(ctx, request, refusal))?;
+    }
     take_reagents(ctx, caster, request.spell_id, &[], &reagents, None)
         .inspect_err(|refusal| report_missing_reagent(ctx, request, refusal))?;
     Ok(())
@@ -5142,6 +5200,33 @@ mod ground_point_tests {
         };
         assert_eq!(check(3938).unwrap_err().reason, CastRefusalReason::NotReady);
         assert!(check(3937).is_ok());
+    }
+
+    #[test]
+    fn trade_pick_lock_admits_lockpicking_but_not_other_openers_or_enchants() {
+        let mut pick = SpellEffect::blank(1804, 0);
+        pick.kind = lyracore_shared::spell::taxonomy::E_OPEN_LOCK;
+        pick.p0 = 1;
+        assert!(trade_pick_lock(&pick));
+        for kind in [0, 2, 3] {
+            pick.p0 = kind;
+            assert!(!trade_pick_lock(&pick));
+        }
+        pick.p0 = 1;
+        pick.kind = lyracore_shared::spell::taxonomy::E_ENCHANT_ITEM;
+        assert!(!trade_pick_lock(&pick));
+    }
+
+    #[test]
+    fn both_spell_tools_must_be_carried_and_empty_slots_are_ignored() {
+        assert!(check_tools([0, 0], |_| unreachable!()).is_ok());
+        for tools in [[5060, 0], [0, 5060], [5956, 5060]] {
+            assert_eq!(
+                check_tools(tools, |id| id == 5956).unwrap_err().reason,
+                CastRefusalReason::ItemGone
+            );
+            assert!(check_tools(tools, |id| matches!(id, 5956 | 5060)).is_ok());
+        }
     }
 
     #[test]

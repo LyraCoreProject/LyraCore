@@ -125,6 +125,7 @@ pub(crate) struct SpellRows {
     pub(crate) effects: Vec<GameSpellEffect>,
     // Fishing markers replace the source effects at the same id, which the plan drops.
     pub(crate) fishing: Vec<GameSpellEffect>,
+    pub(crate) tools: Vec<(u32, [u32; 2])>,
     pub(crate) reagents: Vec<ReagentRow>,
     pub(crate) eventai_metadata: Vec<AiMetadataRow>,
     pub(crate) follow_ups: Vec<(u32, u32)>,

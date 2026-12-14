@@ -14,8 +14,21 @@ pub(super) const OPS: ClaimOps = ClaimOps {
     check_references: None,
     clear_package_range,
     write_row,
-    after_write: None,
+    after_write: Some(check_wrappers),
 };
+
+// A gift may be inserted later in the same Package Delta.
+fn check_wrappers(ctx: &ReducerContext, rows: &[TracedRow]) -> Result<(), String> {
+    let items = ctx.db.game_item_template();
+    for row in rows {
+        let paper = items
+            .entry()
+            .find(entry_of(row))
+            .ok_or("missing written item")?;
+        crate::items::check_wrapper(&paper, |gift| items.entry().find(gift).is_some())?;
+    }
+    Ok(())
+}
 
 fn row_is_present(ctx: &ReducerContext, row: &TracedRow) -> bool {
     ctx.db
@@ -101,6 +114,20 @@ mod tests {
         .expect("plan builds");
 
         assert!(!in_package_range(&plan.rows[0]));
+    }
+
+    #[test]
+    fn a_package_can_name_the_gift_its_paper_makes() {
+        let fields = r#"{"item_flags":{"type":"u32","value":512},"wrapped_gift":{"type":"u32","value":5046}}"#;
+        let plan = plan(&[artifact(
+            "example.paper",
+            &item_claim(REAL_ITEM, "update", fields),
+        )])
+        .unwrap();
+        let paper: ItemTemplate =
+            updated(&plan.rows[0], Some(ItemTemplate::blank(REAL_ITEM, "Paper"))).unwrap();
+        assert_eq!(paper.wrapped_gift, 5046);
+        assert!(crate::items::check_wrapper(&paper, |entry| entry == 5046).is_ok());
     }
 
     #[test]

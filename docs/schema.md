@@ -1190,7 +1190,8 @@ template has a lifetime. Existing templates default to zero until the next items
 The Module does not count down or expire these items.
 
 `game_item_wrapper` is `item_template.wrapped_gift`: the gift entry a wrapping paper makes. A paper
-also needs the template flag 0x200, which its gift entry carries too.
+also needs the template flag 0x200, which its gift entry carries too. A nonzero
+`game_item_template.wrapped_gift` overrides the imported mapping for Operator and Package edits.
 
 `game_item_set_item` is `item_template.set_id`, and `game_item_set_bonus` holds each `ItemSet.dbc`
 bonus spell with its Item count and the set's required skill. A set bonus is an Aura its wearer

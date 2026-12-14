@@ -62,7 +62,7 @@ pub(crate) use inventory::{
     remove_unknown_items, validate_bag_dest_slot, BankTransfer,
 };
 pub(crate) use lifetime::{sweep_delete_game_item_lifetime, sweep_transfer_game_item_lifetime};
-pub(crate) use lockpicking::{check_item_lock, lock_log, unlock_item_target};
+pub(crate) use lockpicking::{check_item_lock, lock_log, pick_trade_lock, unlock_item_target};
 pub(crate) use ops::{
     apply_death_durability_loss, apply_item_use, apply_item_use_on,
     apply_spirit_healer_durability_loss, damage_durability, equipped_school_stat_bonus,
@@ -84,7 +84,7 @@ pub(crate) use spell_charges::{
     CastItemUse,
 };
 pub(crate) use tables::ItemPush;
-pub(crate) use wrapping::{unwrap_gift, wrap_item};
+pub(crate) use wrapping::{check_wrapper, unwrap_gift, wrap_item};
 
 #[cfg(feature = "debug_reducers")]
 pub(crate) use rules::binds_on_equip;

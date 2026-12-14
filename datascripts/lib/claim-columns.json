@@ -166,7 +166,8 @@
         {"column":"required_spell","defaultValue":0,"type":"u32"},
         {"column":"required_honor_rank","defaultValue":0,"type":"u32"},
         {"column":"duration_secs","defaultValue":0,"type":"u32"},
-        {"column":"extra_flags","defaultValue":0,"type":"u32"}
+        {"column":"extra_flags","defaultValue":0,"type":"u32"},
+        {"column":"wrapped_gift","defaultValue":0,"type":"u32"}
       ]
     },
     "game_quest_template": {

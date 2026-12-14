@@ -213,6 +213,7 @@ pub(crate) fn export_rows(
     character_guid: u64,
 ) -> Result<Vec<TableRows>, String> {
     let mut payload = export_rows_via(ctx, character_guid, crate::CHARACTER_OWNED_TRANSFERS)?;
+    super::item_loot::export(ctx, character_guid, &mut payload)?;
     super::mail_text::export(ctx, &mut payload)?;
     super::mail_dynflags::export(ctx, &mut payload)?;
     legacy_item_rows::mark_current(&mut payload);
@@ -359,12 +360,17 @@ pub(crate) fn import_rows(
             }
         }
     }
+    let loot = super::item_loot::take(&mut payload);
     import_rows_via(
         ctx,
         character_guid,
         &payload,
         crate::CHARACTER_OWNED_TRANSFERS,
-    )
+    )?;
+    if let Some(loot) = loot {
+        super::item_loot::import(ctx, character_guid, &guids, loot)?;
+    }
+    Ok(())
 }
 
 fn admit_buyback_import(

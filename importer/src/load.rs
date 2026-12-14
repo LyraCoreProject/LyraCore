@@ -1278,6 +1278,7 @@ mod tests {
         ("spell", "game_spell_group"),
         ("spell", "game_spell_group_rule"),
         ("spell", "game_spell_reagent"),
+        ("spell", "game_spell_tool"),
         ("spell", "game_trainer_spell"),
         ("spellmeta", "game_enchant_proc_rate"),
         ("spellmeta", "game_spell_book_successor"),

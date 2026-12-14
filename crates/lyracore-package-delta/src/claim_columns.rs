@@ -215,6 +215,7 @@ const GAME_ITEM_TEMPLATE: &[Column] = &[
     Column { name: "required_honor_rank", ty: FieldType::U32, has_default: true },
     Column { name: "duration_secs", ty: FieldType::U32, has_default: true },
     Column { name: "extra_flags", ty: FieldType::U32, has_default: true },
+    Column { name: "wrapped_gift", ty: FieldType::U32, has_default: true },
 ];
 
 const GAME_QUEST_TEMPLATE: &[Column] = &[

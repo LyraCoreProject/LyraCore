@@ -38,6 +38,7 @@ fn fields(shard: &Standalone) -> Value {
                             | "required_honor_rank"
                             | "duration_secs"
                             | "extra_flags"
+                            | "wrapped_gift"
                     )
                     && !key.starts_with("spellppmrate_")
                     && !key.starts_with("spellcategory_")

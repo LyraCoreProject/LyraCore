@@ -14,6 +14,15 @@ scenarios = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/src/spell/cast/resolve.rs", function = "trade_pick_lock_admits_lockpicking_but_not_other_openers_or_enchants", rung = "unit" },
+    { path = "module/src/spell/cast/resolve.rs", function = "both_spell_tools_must_be_carried_and_empty_slots_are_ignored", rung = "unit" },
+    { path = "importer/src/spell_dbc.rs", function = "both_spell_tools_precede_the_first_consumable_reagent", rung = "unit" },
+    { path = "importer/src/spell.rs", function = "vmangos_catalogue_and_snapshot_derive_the_same_selected_spell", rung = "unit" },
+    { path = "module/src/character_migration.rs", function = "gifts_share_their_absent_creators_reserved_guid", rung = "unit" },
+    { path = "module/src/items/wrapping.rs", function = "authored_wrapping_paper_prefers_a_valid_override_and_can_revert_to_imported_gifts", rung = "unit" },
+    { path = "module/src/operator_content/items.rs", function = "updating_a_paper_preserves_the_operators_gift_selection", rung = "unit" },
+    { path = "module/src/package_import/items.rs", function = "a_package_can_name_the_gift_its_paper_makes", rung = "unit" },
+    { path = "module/src/transfer/item_loot.rs", function = "transferred_item_loot_keeps_the_roll_and_rekeys_quest_slots", rung = "unit" },
     { path = "importer/src/spell.rs", function = "permanent_enchant_passes_the_enchantment_id_to_the_item_route", rung = "unit" },
     { path = "module/tests/operator_items.rs", function = "item_use_settings_survive_full_updates_and_reject_bad_references", rung = "durable_module" },
     { path = "module/src/package_import/items.rs", function = "package_charges_and_use_requirements_reach_the_item_template", rung = "unit" },
@@ -104,36 +113,6 @@ symbol = "WorldSession::HandleUseItemOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Pick Lock cannot open the lockbox a trade partner puts in the slot that will not be traded; the cast is refused."
-path = "module/src/native/cast.rs"
-symbol = "route_for"
-evidence = "vmangos Spell::CheckCast accepts TARGET_FLAG_TRADE_ITEM for an OPEN_LOCK spell; only an own item target reaches the lock Gate."
-
-[[known_gaps]]
-description = "No cast needs its tool: Pick Lock works without Thieves' Tools. 686 spells of build 5875 or earlier name a tool in totem1."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos Spell::CheckItems answers SPELL_FAILED_ITEM_GONE or ITEM_NOT_READY without the Totem item; game_spell has no totem columns."
-
-[[known_gaps]]
-description = "A migrated gift names no wrapper when the wrapper migrates after its holder or not at all. The Migration Source names one."
-path = "module/src/character_migration.rs"
-symbol = "migrated_dynflags"
-evidence = "Character Migration copies one Character at a time, and a source wrapper resolves only to a Character already migrated."
-
-[[known_gaps]]
-description = "The Operator Content API and Package Deltas cannot name the gift a wrapping paper makes, so an Operator-made or Package-made paper wraps nothing."
-path = "module/src/operator_content/items.rs"
-symbol = "item_fields"
-evidence = "game_item_wrapper is loaded only by the items Import Family."
-
-[[known_gaps]]
-description = "A Transfer keeps an opened item's money but drops its remaining items; vmangos keeps item loot on the item guid."
-path = "module/src/loot/item.rs"
-symbol = "open_item"
-evidence = "game_loot_money is a Character-owned Transfer table; game_corpse_loot rows are not."
 
 [[deliberate_deviations]]
 id = "spent_charge_mail_and_auction"

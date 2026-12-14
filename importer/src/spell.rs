@@ -756,6 +756,9 @@ pub(crate) fn derive_spell_rows(
             continue;
         }
 
+        if s.totem != [0, 0] {
+            acc.tools.push((spell_id, s.totem));
+        }
         for (slot, (&item, &count)) in s.reagent.iter().zip(s.reagent_count.iter()).enumerate() {
             if item <= 0 || count == 0 {
                 continue;
@@ -780,6 +783,7 @@ pub(crate) fn derive_spell_rows(
             headers: acc.spell_rows,
             effects: acc.effect_rows,
             fishing: fishing_marker_rows(),
+            tools: acc.tools,
             reagents: acc.reagent_rows,
             eventai_metadata: acc.eventai_metadata_rows,
             follow_ups: acc.follow_up_rows,
@@ -904,6 +908,7 @@ struct SpellAccumulator {
     cov: Coverage,
     spell_rows: Vec<GameSpell>,
     effect_rows: Vec<GameSpellEffect>,
+    tools: Vec<(u32, [u32; 2])>,
     reagent_rows: Vec<ReagentRow>,
     eventai_metadata_rows: Vec<AiMetadataRow>,
     follow_up_rows: Vec<(u32, u32)>,
@@ -2201,6 +2206,18 @@ fn spell_loads(rows: &SpellRows, only: &[u32], curated_trainers_requested: bool)
             rows.reagents.iter().map(ReagentRow::load_row).collect(),
         ),
         load(
+            "game_spell_tool",
+            rows.tools
+                .iter()
+                .map(|&(spell_id, [first, second])| {
+                    Row::new()
+                        .with("spell_id", spell_id)
+                        .with("first_item", first)
+                        .with("second_item", second)
+                })
+                .collect(),
+        ),
+        load(
             "game_creature_ai_spell_metadata",
             rows.eventai_metadata
                 .iter()
@@ -2452,6 +2469,7 @@ pub(crate) mod tests {
         let rows = SpellRows {
             headers: vec![fireball],
             effects: vec![blank_effect(133, 0)],
+            tools: vec![(133, [25, 0])],
             reagents: vec![ReagentRow {
                 id: 133 << 3,
                 spell_id: 133,
@@ -3647,6 +3665,10 @@ pub(crate) mod tests {
                 .nth(1)
                 .map(|rest| rest.starts_with("'Selected'")),
             Some(true)
+        );
+        assert_eq!(
+            crate::load::loaded_text(&loads, "game_spell_tool"),
+            ["spell_id=10,first_item=5060,second_item=5956"]
         );
         assert_eq!(
             crate::load::loaded_text(&loads, "game_spell_reagent"),
@@ -7963,6 +7985,7 @@ pub(crate) mod tests {
             "game_spell",
             "game_spell_effect",
             "game_spell_reagent",
+            "game_spell_tool",
             "game_creature_ai_spell_metadata",
             "game_spell_follow_up",
             "game_spell_area_mode",

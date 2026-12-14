@@ -697,12 +697,16 @@ fn a_migrated_gift_stays_wrapped_and_a_picked_lockbox_stays_open() {
     assert_eq!(wrapped["wrapped_entry"], catalogue.bag.to_string());
     assert_eq!(wrapped["wrapped_unlocked"], "true");
     assert_eq!(wrapped["gift_creator_guid"], wrapper);
-    let unsigned = flags_of(item_at(123));
-    assert_eq!(unsigned["wrapped_entry"], catalogue.bag.to_string());
-    assert_eq!(
-        unsigned["gift_creator_guid"], "0",
-        "its wrapper is not migrated"
+    let early = flags_of(item_at(123));
+    assert_eq!(early["wrapped_entry"], catalogue.bag.to_string());
+    assert_ne!(early["gift_creator_guid"], "0");
+    assert_ne!(early["gift_creator_guid"], wrapper);
+    shard.assert_output_success(
+        &migrate(&shard, &migration(&catalogue, 99, "Giver")),
+        "Giver",
     );
+    assert_eq!(early["gift_creator_guid"], guid_of(&shard, "Giver"));
+    assert_eq!(flags_of(item_at(123)), early);
 
     let mailed = shard.query_rows("SELECT dynflags FROM game_mail_dynflags");
     assert_eq!(mailed.len(), 1, "{mailed:?}");
