@@ -151,7 +151,7 @@ fn package_lifecycle(ctx: &ReducerContext) -> Result<(), String> {
         ctx,
         &format!(r#"{{{spawn_key},"fields":{{"x":{{"type":"f32","value":0.0}}}}}}"#),
     )?;
-    for (type_id, expected) in [(3, None), (0, Some(1.0))] {
+    for (type_id, expected) in [(5, None), (3, Some(1.0)), (0, Some(1.0))] {
         package_claim(
             ctx,
             &format!(
@@ -527,7 +527,11 @@ pub fn debug_assert_go_collision(ctx: &ReducerContext) -> Result<(), String> {
         "rebuild retained orphan",
     )?;
 
-    for (entry, type_id, expected) in [(ENTRY + 1, 1, true), (ENTRY + 2, 3, false)] {
+    for (entry, type_id, expected) in [
+        (ENTRY + 1, 1, true),
+        (ENTRY + 2, 3, true),
+        (ENTRY + 3, 5, false),
+    ] {
         spawn_door(ctx, entry, type_id);
         load_model(ctx, LoadMode::Insert, entry, 1.0)?;
         let guid = crate::gameobject::gameobject_guid(u64::from(entry));
@@ -535,6 +539,26 @@ pub fn debug_assert_go_collision(ctx: &ReducerContext) -> Result<(), String> {
             ctx.db.game_go_collider().go_guid().find(guid).is_some() == expected,
             "template type gate failed",
         )?;
+        if type_id == lyracore_shared::constants::go_type::CHEST {
+            // The closed pose after a partial release still has activated loot.
+            for (state, deadline, expected_hit) in [
+                (0, 0, Some(1.0)),
+                (1, 0, None),
+                (0, crate::time::now_micros(ctx) + 300_000_000, None),
+                (0, 0, Some(1.0)),
+            ] {
+                let mut chest = ctx
+                    .db
+                    .game_gameobject()
+                    .guid()
+                    .find(guid)
+                    .ok_or("missing chest")?;
+                chest.state = state;
+                chest.respawn_at_micros = deadline;
+                chest.update(ctx);
+                rays(ctx, 0, expected_hit)?;
+            }
+        }
         crate::gameobject::despawn_from_relay(ctx, guid)?;
         ctx.db.game_go_model().entry().delete(entry);
     }
