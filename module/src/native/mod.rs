@@ -44,7 +44,7 @@ pub(crate) mod member_stats;
 pub(crate) mod motion_permit;
 pub(crate) mod movement_orders;
 mod name_policy;
-mod session_population;
+pub(crate) mod session_population;
 mod spline;
 pub(crate) use name_policy::pet_name_allowed;
 pub(crate) mod notices;
