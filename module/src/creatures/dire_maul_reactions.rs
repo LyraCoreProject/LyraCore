@@ -117,9 +117,21 @@ pub(crate) fn aggro(ctx: &ReducerContext, unit: &WorldEntity) {
         14325 if unit.map_id == 429 && unit.instance_id != 0 => {
             crate::encounter::dungeons::dialogue::say_by_guid(ctx, unit.guid, 9418);
         }
-        11497 => announce(ctx, unit, 9504),
-        11498 => announce(ctx, unit, 9507),
-        _ => {}
+        entry => {
+            if let Some(text) = arena_announcement(entry) {
+                announce(ctx, unit, text);
+            }
+        }
+    }
+}
+
+// Griniblix the Spectator yells as Mushgog, the Razza and Skarr engage.
+fn arena_announcement(entry: u32) -> Option<u32> {
+    match entry {
+        11447 => Some(9502),
+        11497 => Some(9504),
+        11498 => Some(9507),
+        _ => None,
     }
 }
 
@@ -310,4 +322,12 @@ fn kromcrush_calls_reavers_from_the_nearer_door_at_home() {
     assert_eq!(near.lifetime_ms, 300_000);
     boss.x += 80.0;
     assert_eq!(reaver_location(boss, 1.0).x, 633.437);
+}
+
+#[test]
+fn griniblix_announces_mushgog_razza_and_skarr_as_they_engage() {
+    assert_eq!(arena_announcement(11447), Some(9502));
+    assert_eq!(arena_announcement(11497), Some(9504));
+    assert_eq!(arena_announcement(11498), Some(9507));
+    assert_eq!(arena_announcement(14325), None);
 }
