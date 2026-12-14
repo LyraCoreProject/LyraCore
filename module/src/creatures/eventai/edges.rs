@@ -107,12 +107,18 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
     let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
+    if victim.is_some() {
+        crate::creatures::scripted_text::aggro(ctx, &unit);
+    }
     match (unit.entry, victim) {
         (412 | crate::creatures::stitches::selkin::ENTRY, _) => {
             crate::creatures::stitches::combat(ctx, guid, victim.is_some())
         }
         (crate::creatures::maws::ENTRY, Some(_)) => crate::creatures::maws::aggro(ctx, &unit),
         (grark::ENTRY, Some(_)) => grark::aggro(ctx, guid),
+        (crate::creatures::argelmach::ENTRY, Some(target)) => {
+            crate::creatures::argelmach::aggro(ctx, &unit, target)
+        }
         (ame::ENTRY, target) => ame::combat_changed(ctx, &unit, target),
         (erland::ENTRY, Some(target)) => erland::aggro(ctx, guid, target),
         (quest_escorts::GALEN, Some(target)) => quest_escorts::aggro(ctx, guid, target),
@@ -243,6 +249,8 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
     }
     crate::creatures::chicken::reset(ctx, &creature);
     crate::creatures::faulk::reset(ctx, &creature);
+    tapoke::friend_reset(ctx, &creature);
+    crate::creatures::cycle::lorik::upkeep(ctx, &creature);
     if matches!(creature.entry, 12920 | 12939) {
         crate::creatures::triage::forget(ctx, payload.guid);
     }
@@ -376,6 +384,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
         piznik::died(ctx, payload.creature_guid, payload.instance_id);
     }
     crate::creatures::felwood::died(ctx, payload.entry, payload.creature_guid);
+    crate::creatures::scripted_text::died(ctx, payload);
     if payload.entry == crate::creatures::remulos::ENTRY {
         crate::creatures::remulos::died(ctx, payload.creature_guid);
     }
@@ -512,6 +521,7 @@ fn group_death_informs_the_leader_and_surviving_peers_independently() {
 
 crate::game_hook!(on_death, fn creature_ai_on_unit_death(ctx, payload) {
     if lyracore_shared::guid::is_creature(payload.killer_guid) {
+        crate::creatures::scripted_text::slay(ctx, payload.killer_guid);
         dungeons::thermaplugg::slay(ctx, payload.killer_guid);
         aq_trash::slay(ctx, payload.killer_guid, payload.victim_guid);
         crate::creatures::stratholme_named::slay(ctx, payload.killer_guid);
@@ -730,6 +740,8 @@ pub(crate) fn eventai_on_spell_hit(
         crate::creatures::plugger::spell_hit(ctx, &target, caster_guid, spell_id);
         crate::creatures::faulk::spell_hit(ctx, &target, caster_guid, spell_id);
         crate::creatures::triage::spell_hit(ctx, &target, caster_guid, spell_id);
+        crate::creatures::venture_co::spell_hit(ctx, &target, spell_id);
+        crate::creatures::felwood::ooze_hit(ctx, &target, spell_id);
         // Owned totems also receive their named SpellHit callback.
         super::spell_hit::on_hit(ctx, &target, caster_guid, spell_id);
         if spell_id == 24811 {
@@ -740,6 +752,7 @@ pub(crate) fn eventai_on_spell_hit(
         }
         if spell_id == 28441 {
             dungeons::scarlet_monastery::ashbringer::hit(ctx, &target, caster_guid);
+            crate::creatures::fairbanks::spell_hit(ctx, &target, caster_guid, spell_id);
         }
         super::scourge::hit(ctx, &target, caster_guid, spell_id);
         crate::creatures::festival::spell_hit(ctx, &target, spell_id);
@@ -972,6 +985,8 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     }
     crate::creatures::chicken::reset(ctx, &creature);
     crate::creatures::jeevee::reset(ctx, &creature);
+    tapoke::friend_reset(ctx, &creature);
+    crate::creatures::cycle::lorik::upkeep(ctx, &creature);
     if creature.entry == crate::creatures::plucky::ENTRY && !creature.dead {
         crate::creatures::plucky::reset(ctx, creature_guid);
     }
@@ -1294,6 +1309,7 @@ pub(crate) fn eventai_on_summoned(
     summon_entry: u32,
 ) {
     crate::creatures::silithus_summons::on_summoned(ctx, summoner_guid, summon_guid, summon_entry);
+    crate::creatures::sarilus::summoned(ctx, summoner_guid, summon_guid);
     if summon_entry == crate::creatures::ahnqiraj::MANA_FIEND {
         crate::creatures::ahnqiraj::fiend_summoned(ctx, summoner_guid, summon_guid);
     }

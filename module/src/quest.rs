@@ -2061,6 +2061,12 @@ impl RewardAftermath {
                     self.giver_guid,
                     self.character_guid,
                     self.tmpl.entry,
+                ) || crate::creatures::tervosh::reward(
+                    ctx,
+                    *entry,
+                    self.giver_guid,
+                    self.character_guid,
+                    self.tmpl.entry,
                 )
             }
             _ => false,

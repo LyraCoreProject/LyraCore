@@ -659,6 +659,13 @@ impl Source {
             (11261, &[7797][..]),
             (3695, &[1241]),
             (4971, &[5828]),
+            // ScriptedAI Aggro, KilledUnit, JustDied, health yells and QuestRewarded lines.
+            (3974, &[2655]),
+            (3983, &[6204, 6205, 6206, 6207]),
+            (3981, &[1376]),
+            (7168, &[3167, 3165]),
+            (9028, &[7797]),
+            (4967, &[1751]),
             (15362, &[11191, 11193, 11194, 11195, 11196]),
             (6575, &[2842]),
             (15117, &[10579]),
@@ -816,8 +823,9 @@ impl Source {
         let mut used_commands = BTreeSet::new();
         for event in &self.events {
             if !entries.contains(&u64::from(event.entry))
-                // CreatureAISelector gives npc_obsidion precedence over EventAI 840001.
-                || event.entry == 8400
+                // CreatureAISelector gives a script's GetAI precedence over EventAI: npc_obsidion,
+                // npc_golem_lord_argelmach and npc_archmage_tervosh.
+                || matches!(event.entry, 8400 | 8983 | 4967)
                 || !self.event_ai_entries.contains(&event.entry)
                 || event.flags & 16 != 0
             {
@@ -3292,6 +3300,34 @@ mod tests {
     }
 
     #[test]
+    fn scripted_ai_speech_imports_for_its_speaker_templates() {
+        let mut source = source();
+        for id in [
+            2655u32, 6204, 6205, 6206, 6207, 1376, 3165, 3167, 7797, 1751,
+        ] {
+            source.broadcasts.insert(
+                id,
+                Broadcast {
+                    row: crate::load::Row::new().with("id", id),
+                    supported: true,
+                },
+            );
+        }
+        let entries = HashSet::new();
+        for (speaker, count) in [
+            (3974, 1),
+            (3983, 4),
+            (3981, 1),
+            (7168, 2),
+            (9028, 1),
+            (4967, 1),
+        ] {
+            let (plan, _) = source.assemble(&entries, &HashSet::from([speaker]));
+            assert_eq!(plan.broadcast_rows.len(), count, "speaker {speaker}");
+        }
+    }
+
+    #[test]
     fn zulfarrak_dialogue_follows_the_prisoners_antusul_and_ukorz_in_scope() {
         let mut source = source();
         for id in [3744u32, 3785, 3811, 3882, 3884, 4166, 6067] {
@@ -3330,6 +3366,21 @@ mod tests {
         let (plan, manifest) = source.assemble(&entries, &entries);
         assert_eq!(plan.broadcast_rows.len(), 8);
         assert_eq!(manifest["counts"]["excluded_rules"], 1);
+        assert!(plan.definition_rows.is_empty());
+    }
+
+    #[test]
+    fn argelmach_and_tervosh_scripts_replace_their_eventai() {
+        let mut source = source();
+        for (entry, id) in [(8983, 898301), (4967, 496702)] {
+            source.event_ai_entries.insert(entry);
+            let mut rule = event([id, 0, 0]);
+            rule.entry = entry;
+            source.events.push(rule);
+        }
+        let entries = HashSet::from([8983, 4967]);
+        let (plan, manifest) = source.assemble(&entries, &entries);
+        assert_eq!(manifest["counts"]["excluded_rules"], 2);
         assert!(plan.definition_rows.is_empty());
     }
 

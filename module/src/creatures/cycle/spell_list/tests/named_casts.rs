@@ -122,6 +122,58 @@ fn krastinov_drops_threat_on_attempt_but_emotes_only_on_frenzy_success() {
 }
 
 #[test]
+fn grizzle_emotes_only_after_a_successful_frenzy() {
+    let mut f = fight(9028, 50, 4.0);
+    f.refused.borrow_mut().insert(8269);
+    f.pass(T0);
+    assert!(f.texts.is_empty());
+    f.refused.borrow_mut().clear();
+    f.pass(T0 + 1);
+    assert_eq!(f.texts, [(CREATURE, 7797)]);
+    f.pass(T0 + 15000);
+    assert_eq!(f.texts.len(), 1);
+    f.pass(T0 + 15001);
+    assert_eq!(f.texts, [(CREATURE, 7797); 2]);
+}
+
+#[test]
+fn vishas_yells_once_at_each_health_threshold_until_reset() {
+    let mut f = fight(3983, 61, 4.0);
+    f.pass(T0);
+    assert!(f.texts.is_empty());
+    actor(&mut f, 3983, 60, 4.0);
+    f.pass(T0 + 1);
+    assert_eq!(f.texts, [(CREATURE, 6206)]);
+    actor(&mut f, 3983, 100, 4.0);
+    f.pass(T0 + 2);
+    actor(&mut f, 3983, 25, 4.0);
+    f.passes([T0 + 3, T0 + 4]);
+    assert_eq!(f.texts, [(CREATURE, 6206), (CREATURE, 6207)]);
+    // One update can cross both thresholds; UpdateAI checks 60% first.
+    let mut g = fight(3983, 30, 4.0);
+    g.pass(T0);
+    assert_eq!(g.texts, [(CREATURE, 6206), (CREATURE, 6207)]);
+}
+
+#[test]
+fn lorik_blocks_holy_light_for_a_second_after_divine_shield() {
+    let mut f = fight(1846, 15, 4.0);
+    f.casters[0].named.as_mut().unwrap().mana = 1000;
+    let spells = |f: &Fight| -> Vec<u32> {
+        f.cast_spells()
+            .into_iter()
+            .filter(|&spell| spell != 8990)
+            .collect()
+    };
+    f.passes([T0, T0 + 2001]);
+    assert_eq!(spells(&f), [13874]);
+    f.pass(T0 + 3002);
+    assert_eq!(spells(&f), [13874]);
+    f.pass(T0 + 4003);
+    assert_eq!(spells(&f), [13874, 15493]);
+}
+
+#[test]
 fn malicia_repeats_healing_touch_from_the_timer_left_before_the_update() {
     for (remaining, delay) in [(0, 5500), (1, 5500), (2, 30000)] {
         let mut f = fight(10505, 100, 4.0);
