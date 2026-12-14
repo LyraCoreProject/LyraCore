@@ -219,8 +219,10 @@ pub(crate) fn start_follow(ctx: &ReducerContext, guid: u64, instance_id: u64) {
         return;
     }
     let seconds = super::MOVE_TICK_SECS * super::SENSE_EVERY_N_TICKS as f32;
-    if let Some(super::PetAction::Follow(leg)) = super::follow(&world, seconds, &pet, &owner) {
-        world.commit_leg(guid, leg);
+    match super::follow(&world, seconds, &pet, &owner) {
+        Some(super::PetAction::Follow(leg)) => world.commit_leg(guid, leg),
+        Some(super::PetAction::Transfer(target)) => world.transfer_follower(guid, target),
+        _ => {}
     }
 }
 
@@ -846,6 +848,13 @@ impl IdleSink for CtxWorld<'_> {
     fn returning_home(&self, guid: u64) -> bool {
         eventai::movement::returning_home(self.ctx, guid)
     }
+    fn different_transports(&self, follower: u64, target: u64) -> bool {
+        crate::transport::different_transports(self.ctx, follower, target)
+    }
+    fn transfer_follower(&mut self, follower: u64, target: u64) {
+        self.combat_rows.forget();
+        crate::transport::transfer_follower(self.ctx, follower, target);
+    }
     fn follow_target_at(&self, guid: u64) -> Option<super::FollowTarget> {
         if distraction::active(self.ctx, guid) {
             return None;
@@ -857,6 +866,9 @@ impl IdleSink for CtxWorld<'_> {
         if let Some((target, offset, angle)) = eventai::movement::script_follow(self.ctx, &creature)
         {
             use crate::combat::reach::bounding_radius;
+            if self.different_transports(guid, target.guid) {
+                return Some(super::FollowTarget::Transfer(target.guid));
+            }
             let from = self.point_of(&creature);
             let (at, orientation, moving) = self.follow_pose(&target);
             let radii = bounding_radius(self.ctx, &creature) + bounding_radius(self.ctx, &target);
@@ -877,6 +889,9 @@ impl IdleSink for CtxWorld<'_> {
             .or_else(|| crate::creatures::quest_releases::following(self.ctx, &creature))
         {
             use crate::combat::reach::bounding_radius;
+            if self.different_transports(guid, target) {
+                return Some(super::FollowTarget::Transfer(target));
+            }
             let from = self.point_of(&creature);
             let aim =
                 crate::pass::unit(self.ctx, target)
@@ -898,6 +913,9 @@ impl IdleSink for CtxWorld<'_> {
             return Some(super::FollowTarget::Escort(aim.unwrap_or(from)));
         }
         if let Some(leader) = super::angerforge::leader(self.ctx, &creature) {
+            if self.different_transports(guid, leader.guid) {
+                return Some(super::FollowTarget::Transfer(leader.guid));
+            }
             return Some(super::FollowTarget::Escort(self.point_of(&leader)));
         }
         let mound = creature.map_id == 531 && creature.entry == crate::creatures::ouro::MOUND;
@@ -911,7 +929,9 @@ impl IdleSink for CtxWorld<'_> {
                 target.map_id == creature.map_id && target.instance_id == creature.instance_id
             })
             .map(|target| {
-                if mound {
+                if self.different_transports(guid, target.guid) {
+                    super::FollowTarget::Transfer(target.guid)
+                } else if mound {
                     super::FollowTarget::MoundPlayer(self.point_of(&target))
                 } else {
                     super::FollowTarget::Summoner(self.point_of(&target))

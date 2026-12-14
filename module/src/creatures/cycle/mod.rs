@@ -388,6 +388,10 @@ pub(crate) trait IdleSink {
     fn returning_home(&self, _guid: u64) -> bool {
         false
     }
+    fn different_transports(&self, _follower: u64, _target: u64) -> bool {
+        false
+    }
+    fn transfer_follower(&mut self, _follower: u64, _target: u64) {}
     fn follow_target_at(&self, _guid: u64) -> Option<FollowTarget> {
         None
     }
@@ -1458,6 +1462,7 @@ enum PetAction {
         instance_id: u64,
     },
     Follow(Leg),
+    Transfer(u64),
 }
 
 fn pet_behavior<W: PetSink + IdleSink>(w: &mut W, tick: &TickContext, candidates: &[u64]) -> usize {
@@ -1501,6 +1506,7 @@ fn pet_behavior<W: PetSink + IdleSink>(w: &mut W, tick: &TickContext, candidates
                 map_id,
                 instance_id,
             } => w.restage(guid, at, map_id, instance_id, tick.now_ms),
+            PetAction::Transfer(target) => w.transfer_follower(guid, target),
             PetAction::Follow(leg) => w.commit_leg(guid, leg),
         }
     }
@@ -1621,6 +1627,9 @@ fn follow<W: IdleSink>(w: &W, sense_secs: f32, pet: &Pet, owner: &PetOwner) -> O
     // Standing down interrupts the cast before the leg starts.
     if pet.casting && pet.victim.is_none() {
         return None;
+    }
+    if pet.command == PetOrder::Follow && w.different_transports(pet.guid, owner.guid) {
+        return Some(PetAction::Transfer(owner.guid));
     }
     let (aim, z_fallback) = match pet.command {
         PetOrder::Stay(at) => ((at.x, at.y), at.z),
@@ -2307,6 +2316,7 @@ fn follow_formation<W: IdleSink + MotionSink>(
 }
 
 pub(crate) enum FollowTarget {
+    Transfer(u64),
     Summoner(Point),
     MoundPlayer(Point),
     Escort(Point),
@@ -2322,6 +2332,10 @@ fn follow_authored<W: IdleSink>(
         return;
     }
     let (target, gap, gait) = match target {
+        FollowTarget::Transfer(target) => {
+            w.transfer_follower(c.guid, target);
+            return;
+        }
         FollowTarget::Summoner(at) => (at, 3.0, w.idle_gait(c.guid, Gait::Walk)),
         FollowTarget::MoundPlayer(at) => (at, 0.0, Gait::Run),
         // FollowMovementGenerator walks only the final short adjustment to the offset.
