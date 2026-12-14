@@ -754,6 +754,24 @@ impl IdleSink for CtxWorld<'_> {
         if creature.entry == crate::creatures::spirit_shade::ENTRY {
             return crate::creatures::spirit_shade::following(self.ctx, &creature);
         }
+        if let Some((target, offset, angle)) = eventai::movement::script_follow(self.ctx, &creature)
+        {
+            use crate::combat::reach::bounding_radius;
+            let from = self.point_of(&creature);
+            let (at, orientation, moving) = self.follow_pose(&target);
+            let radii = bounding_radius(self.ctx, &creature) + bounding_radius(self.ctx, &target);
+            let aim = eventai::movement::follow_point(
+                from,
+                at,
+                orientation,
+                radii,
+                moving,
+                offset,
+                angle,
+            )
+            .map(|(x, y)| Point { x, y, z: at.z });
+            return Some(super::FollowTarget::Escort(aim.unwrap_or(from)));
+        }
         if let Some(target) = crate::creatures::kernobee::following(self.ctx, &creature)
             .or_else(|| crate::creatures::darkshore_follow::following(self.ctx, &creature))
             .or_else(|| crate::creatures::quest_releases::following(self.ctx, &creature))

@@ -1606,6 +1606,7 @@ impl Source {
                 Ok(format!("distance-from-target:{yards}:{d}"))
             }
             20 if actor && a == 2 => Ok(c.movement_waypoints()),
+            20 if actor && a == 15 => c.follow(),
             20 if actor => Ok(format!("idle:{}", c.idle_movement()?)),
             22 if actor && a != 0 && b <= 1 && no_extra => Ok(format!("faction:{a}")),
             23 | 24 if actor => {
@@ -1866,6 +1867,20 @@ impl Command {
             }
             _ => Err("command:20:parameters".into()),
         }
+    }
+
+    /// ScriptCommand_SetMovementType FOLLOW_MOTION_TYPE reads only `x` and `o`: MoveFollow's
+    /// offset, and its angle from the target's facing, drawn at random when negative.
+    fn follow(&self) -> std::result::Result<String, String> {
+        let [offset, .., angle] = self.position;
+        if !offset.is_finite() || offset < 0.0 || !angle.is_finite() {
+            return Err("command:20:parameters".into());
+        }
+        Ok(if angle < 0.0 {
+            format!("follow:{offset}:random")
+        } else {
+            format!("follow:{offset}:{angle}")
+        })
     }
 
     fn help_radius(&self) -> std::result::Result<u32, String> {

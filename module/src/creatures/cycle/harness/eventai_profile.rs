@@ -356,7 +356,7 @@ fn interrupt_casts_filters_each_source_slot_and_continues_even_without_a_match()
             1,
             InstructionSelection::All,
             vec![
-                CreatureInstruction::InterruptCasts(spell, false),
+                CreatureInstruction::InterruptCasts(spell),
                 CreatureInstruction::SetPhase(SetPhaseInstruction { phase: 1 }),
             ],
         );
@@ -373,6 +373,45 @@ fn interrupt_casts_filters_each_source_slot_and_continues_even_without_a_match()
         assert!(scenario.casting.borrow().contains_key(&TARGET));
         assert_eq!(scenario.eventai_creature_state(CREATURE).phase, 1);
     }
+}
+
+#[test]
+fn a_delayed_interruption_still_ends_the_channel_and_continues() {
+    let rule = definition(
+        EventAiSubject::Entry(ENTRY),
+        1,
+        InstructionSelection::All,
+        vec![
+            CreatureInstruction::InterruptDelayedCasts(0),
+            CreatureInstruction::SetPhase(SetPhaseInstruction { phase: 1 }),
+        ],
+    );
+    let mut scenario = world().eventai_native_definition(rule);
+    scenario.channeling.borrow_mut().insert(CREATURE, 13236);
+    dispatch(&mut scenario, CREATURE);
+    assert!(!scenario.channeling.borrow().contains_key(&CREATURE));
+    assert_eq!(scenario.eventai_creature_state(CREATURE).phase, 1);
+}
+
+#[test]
+fn a_follow_command_follows_the_provided_target() {
+    let follow = FollowInstruction {
+        offset_bits: 5.0f32.to_bits(),
+        angle_bits: 0,
+        random_angle: true,
+    };
+    let rule = definition(
+        EventAiSubject::Entry(ENTRY),
+        1,
+        InstructionSelection::All,
+        vec![CreatureInstruction::Follow(follow)],
+    );
+    let mut scenario = world().eventai_native_definition(rule);
+    dispatch(&mut scenario, CREATURE);
+    assert_eq!(
+        scenario.followed.borrow().get(&CREATURE),
+        Some(&(TARGET, follow))
+    );
 }
 
 #[test]

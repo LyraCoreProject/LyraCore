@@ -220,6 +220,7 @@ struct Scenario {
     auras: RefCell<HashSet<(u64, u32)>>,
     casting: RefCell<HashMap<u64, u32>>,
     channeling: RefCell<HashMap<u64, u32>>,
+    followed: RefCell<HashMap<u64, (u64, eventai::FollowInstruction)>>,
     slowed: RefCell<HashSet<u64>>,
     sessile: RefCell<HashSet<u64>>,
     chase_distances: RefCell<HashMap<u64, f32>>,
@@ -2701,6 +2702,19 @@ impl EventAiWorld for Scenario {
         let phase = self.eventai_creature_state(guid).phase;
         self.leave_combat(guid);
         self.set_eventai_phase(guid, phase);
+    }
+
+    fn eventai_follow(
+        &mut self,
+        guid: u64,
+        target: u64,
+        follow: eventai::FollowInstruction,
+    ) -> bool {
+        if self.eventai_unit(target).is_none() {
+            return false;
+        }
+        self.followed.borrow_mut().insert(guid, (target, follow));
+        true
     }
 
     fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32, _with_delayed: bool) {

@@ -57,7 +57,7 @@ pub(crate) use model::{
     DeathCondition, DefinitionRevision, DistancingInstruction, EmoteInstruction, EngagedFight,
     EvadeInstruction, EventAiDefinition, EventAiRequest, EventAiRule, EventAiSubject, EventAiUnit,
     EventCondition, EventContext, EventKind, EventPredicate, ExecutionPolicy, FacingCondition,
-    FacingInstruction, ForceDespawnInstruction, FriendlyAuraSelection,
+    FacingInstruction, FollowInstruction, ForceDespawnInstruction, FriendlyAuraSelection,
     FriendlyCrowdControlCondition, FriendlyHealthDeficitCondition, FriendlyMissingAuraCondition,
     GroupDeathCondition, IdleMovementIntent, ImmobilizationInstruction, IncrementPhaseInstruction,
     InstructionSelection, InstructionTarget, KillCondition, MissingTextTemplateNoEffect,

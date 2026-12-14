@@ -296,6 +296,18 @@ pub(super) fn execute<W: EventAiWorld>(
         CreatureInstruction::Movement(operation) => {
             applied(world.apply_eventai_movement(context.creature_guid, *operation))
         }
+        CreatureInstruction::Follow(follow) => {
+            let Some(target) = super::combat::unit_target(
+                world,
+                context,
+                InstructionTarget::ProvidedTarget,
+                None,
+                choice,
+            ) else {
+                return ActionResult::Refused;
+            };
+            applied(world.eventai_follow(context.creature_guid, target, *follow))
+        }
         CreatureInstruction::SetFacing(facing) => {
             let operation = if facing.reset {
                 super::MovementOperation::ResetFacing

@@ -794,14 +794,29 @@ pub(super) fn parse_script_aura(spell: &str, permanent: &str) -> Result<super::S
     })
 }
 
-/// Command 5's spell filter and an optional `delayed` marker for vmangos `withDelayed`.
-pub(super) fn parse_interruption(spell: &str, rest: &[&str]) -> Result<(u32, bool), String> {
-    let with_delayed = match rest {
-        [] => false,
-        ["delayed"] => true,
-        _ => return Err(format!("unknown interruption {rest:?}")),
+/// Command 20 motion type 15: a finite non-negative offset and a finite angle or `random`.
+pub(super) fn parse_follow(offset: &str, angle: &str) -> Result<super::FollowInstruction, String> {
+    let offset: f32 = offset
+        .parse()
+        .ok()
+        .filter(|yards: &f32| yards.is_finite() && *yards >= 0.0)
+        .ok_or_else(|| format!("invalid follow offset: {offset}"))?;
+    let (angle, random_angle) = match angle {
+        "random" => (0.0, true),
+        _ => (
+            angle
+                .parse()
+                .ok()
+                .filter(|angle: &f32| angle.is_finite())
+                .ok_or_else(|| format!("invalid follow angle: {angle}"))?,
+            false,
+        ),
     };
-    Ok((parse_u32(spell)?, with_delayed))
+    Ok(super::FollowInstruction {
+        offset_bits: offset.to_bits(),
+        angle_bits: f32::to_bits(angle),
+        random_angle,
+    })
 }
 
 fn object_selector(fields: &[&str], inherited: bool) -> Result<super::relay::RelaySubject, String> {
@@ -853,9 +868,7 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
         }
         CreatureInstruction::SetAutoAttack(enabled) => ExtraCreatureAction::AutoAttack(enabled),
         CreatureInstruction::SetSpellList(choices) => ExtraCreatureAction::SpellList(choices),
-        CreatureInstruction::InterruptCasts(spell, with_delayed) => {
-            ExtraCreatureAction::Interrupt(spell, with_delayed)
-        }
+        CreatureInstruction::InterruptCasts(spell) => ExtraCreatureAction::Interrupt(spell),
         CreatureInstruction::CombatStop(InstructionTarget::SelfActor) => {
             ExtraCreatureAction::CombatStop
         }
@@ -1218,10 +1231,11 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
         ["add-aura", spell, permanent] => Ok(CreatureInstruction::AddAura(parse_script_aura(
             spell, permanent,
         )?)),
-        ["interrupt-casts", spell, rest @ ..] => {
-            let (spell, with_delayed) = parse_interruption(spell, rest)?;
-            Ok(CreatureInstruction::InterruptCasts(spell, with_delayed))
-        }
+        ["interrupt-casts", spell] => Ok(CreatureInstruction::InterruptCasts(parse_u32(spell)?)),
+        ["interrupt-casts", spell, "delayed"] => Ok(CreatureInstruction::InterruptDelayedCasts(
+            parse_u32(spell)?,
+        )),
+        ["follow", offset, angle] => Ok(CreatureInstruction::Follow(parse_follow(offset, angle)?)),
         ["remove-all-auras"] => Ok(CreatureInstruction::RemoveAura(RemoveAuraInstruction {
             spell_id: 0,
             target: InstructionTarget::SelfActor,
@@ -2951,10 +2965,42 @@ mod tests {
     }
 
     #[test]
+    fn command_5_and_follow_decode_their_appended_instructions() {
+        assert_eq!(
+            parse_instruction("interrupt-casts:0:delayed"),
+            Ok(CreatureInstruction::InterruptDelayedCasts(0))
+        );
+        assert!(parse_instruction("interrupt-casts:0:1").is_err());
+        assert_eq!(
+            parse_instruction("follow:3:1.57"),
+            Ok(CreatureInstruction::Follow(
+                super::super::FollowInstruction {
+                    offset_bits: 3.0f32.to_bits(),
+                    angle_bits: 1.57f32.to_bits(),
+                    random_angle: false,
+                }
+            ))
+        );
+        assert_eq!(
+            parse_instruction("follow:5:random"),
+            Ok(CreatureInstruction::Follow(
+                super::super::FollowInstruction {
+                    offset_bits: 5.0f32.to_bits(),
+                    angle_bits: 0.0f32.to_bits(),
+                    random_angle: true,
+                }
+            ))
+        );
+        for invalid in ["follow:-1:0", "follow:NaN:0", "follow:3:inf", "follow:3"] {
+            assert!(parse_instruction(invalid).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
     fn canonical_profile_actions_decode_to_named_capabilities() {
         assert_eq!(
             parse_instruction("interrupt-casts:20815").unwrap(),
-            CreatureInstruction::InterruptCasts(20815, false)
+            CreatureInstruction::InterruptCasts(20815)
         );
         assert_eq!(
             parse_instruction("random-emote:11.18.0").unwrap(),
