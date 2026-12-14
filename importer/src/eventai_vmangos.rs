@@ -819,8 +819,9 @@ impl Source {
         let mut used_commands = BTreeSet::new();
         for event in &self.events {
             if !entries.contains(&u64::from(event.entry))
-                // CreatureAISelector gives npc_obsidion precedence over EventAI 840001.
-                || event.entry == 8400
+                // CreatureAISelector gives a script's GetAI precedence over EventAI: npc_obsidion,
+                // npc_golem_lord_argelmach and npc_archmage_tervosh.
+                || matches!(event.entry, 8400 | 8983 | 4967)
                 || !self.event_ai_entries.contains(&event.entry)
                 || event.flags & 16 != 0
             {
@@ -3346,6 +3347,21 @@ mod tests {
         let (plan, manifest) = source.assemble(&entries, &entries);
         assert_eq!(plan.broadcast_rows.len(), 8);
         assert_eq!(manifest["counts"]["excluded_rules"], 1);
+        assert!(plan.definition_rows.is_empty());
+    }
+
+    #[test]
+    fn argelmach_and_tervosh_scripts_replace_their_eventai() {
+        let mut source = source();
+        for (entry, id) in [(8983, 898301), (4967, 496702)] {
+            source.event_ai_entries.insert(entry);
+            let mut rule = event([id, 0, 0]);
+            rule.entry = entry;
+            source.events.push(rule);
+        }
+        let entries = HashSet::from([8983, 4967]);
+        let (plan, manifest) = source.assemble(&entries, &entries);
+        assert_eq!(manifest["counts"]["excluded_rules"], 2);
         assert!(plan.definition_rows.is_empty());
     }
 

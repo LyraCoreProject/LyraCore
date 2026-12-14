@@ -116,6 +116,9 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         }
         (crate::creatures::maws::ENTRY, Some(_)) => crate::creatures::maws::aggro(ctx, &unit),
         (grark::ENTRY, Some(_)) => grark::aggro(ctx, guid),
+        (crate::creatures::argelmach::ENTRY, Some(target)) => {
+            crate::creatures::argelmach::aggro(ctx, &unit, target)
+        }
         (ame::ENTRY, target) => ame::combat_changed(ctx, &unit, target),
         (erland::ENTRY, Some(target)) => erland::aggro(ctx, guid, target),
         (quest_escorts::GALEN, Some(target)) => quest_escorts::aggro(ctx, guid, target),
