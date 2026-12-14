@@ -332,46 +332,50 @@ fn sight_context<W: EventAiWorld>(
     if context.engaged {
         return None;
     }
-    let candidate = world
-        .eventai_units_near(creature, range as f32)
-        .into_iter()
-        .filter(|candidate| {
-            candidate.guid != creature.guid
-                && !candidate.dead
-                && candidate.map_id == creature.map_id
-                && candidate.instance_id == creature.instance_id
-                && distance_yd(creature, candidate) <= range as f32
-                && filter.is_none_or(|sight| {
-                    (!sight.character_only || candidate.is_player)
-                        && (sight.require_non_hostile
-                            != world.eventai_factions_hostile(
-                                creature.faction_template,
-                                candidate.faction_template,
-                            ))
-                        && beneficiary_guid(world, candidate.guid)
-                            .and_then(|guid| world.eventai_unit(guid))
-                            .filter(|beneficiary| beneficiary.is_player)
-                            .is_none_or(|beneficiary| {
-                                world.eventai_matches_predicate(beneficiary.guid, sight.predicate)
-                            })
-                })
-                && world.eventai_line_of_sight(creature, candidate)
-                && match rule.execution {
-                    super::ExecutionPolicy::ScriptEvent(policy) => {
-                        super::engine::script_predicate_holds(
-                            world,
-                            creature.guid,
-                            Some(candidate.guid),
-                            policy.predicate,
-                        )
-                    }
-                    _ => true,
-                }
-        })
-        .min_by(|first, second| compare_distance(creature, first, second))?;
+    let candidate = world.eventai_unit(context.invoker_guid?)?;
+    let reach = range as f32
+        + world
+            .eventai_bounding_radius(creature.guid)
+            .unwrap_or_default()
+        + world
+            .eventai_bounding_radius(candidate.guid)
+            .unwrap_or_default();
+    if candidate.guid == creature.guid
+        || candidate.dead
+        || candidate.map_id != creature.map_id
+        || candidate.instance_id != creature.instance_id
+        || distance_sq(creature, &candidate) >= reach * reach
+        || !world.eventai_line_of_sight(creature, &candidate)
+    {
+        return None;
+    }
+    let beneficiary = beneficiary_guid(world, candidate.guid);
+    if let Some(sight) = filter {
+        if (sight.character_only && !candidate.is_player)
+            || sight.require_non_hostile
+                == world
+                    .eventai_factions_hostile(creature.faction_template, candidate.faction_template)
+            || beneficiary
+                .and_then(|guid| world.eventai_unit(guid))
+                .filter(|unit| unit.is_player)
+                .is_some_and(|unit| !world.eventai_matches_predicate(unit.guid, sight.predicate))
+        {
+            return None;
+        }
+    }
+    if let super::ExecutionPolicy::ScriptEvent(policy) = rule.execution {
+        if !super::engine::script_predicate_holds(
+            world,
+            creature.guid,
+            Some(candidate.guid),
+            policy.predicate,
+        ) {
+            return None;
+        }
+    }
     Some(EventContext {
         invoker_guid: Some(candidate.guid),
-        beneficiary_guid: beneficiary_guid(world, candidate.guid),
+        beneficiary_guid: beneficiary,
         ..*context
     })
 }

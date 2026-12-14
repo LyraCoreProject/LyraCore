@@ -301,6 +301,10 @@ pub(crate) fn evaluate<W: EventAiWorld>(world: &mut W, request: EventAiRequest<'
             .map(|rule| rule.source_rule_id)
             .collect();
         world.reap_eventai_rule_state(creature_guid, &valid_rule_ids);
+        // MoveInLineOfSight presents one unit to every matching rule before
+        // continuing to the next visitor. Each invocation sees the last one's
+        // cooldowns, phase changes and once-only state.
+        let mut visited_sight = false;
         for rule in &definition.rules {
             let Some(context) = contexts.for_kind(rule.event.kind()) else {
                 // UpdateEventsOn_UpdateAI also ticks cooldowns for callback-only events.
@@ -317,6 +321,14 @@ pub(crate) fn evaluate<W: EventAiWorld>(world: &mut W, request: EventAiRequest<'
                 }
                 continue;
             };
+            if context.kind == super::EventKind::OutOfCombatSight && context.invoker_guid.is_none()
+            {
+                if !visited_sight && !context.engaged {
+                    visited_sight = true;
+                    visit_sight(world, context, &definition.rules);
+                }
+                continue;
+            }
             let creature_state = world.eventai_creature_state(creature_guid);
             evaluate_rule(world, &context, rule, creature_state);
         }
@@ -334,6 +346,41 @@ impl RequestContexts {
         match self {
             RequestContexts::Edge(context) => (context.kind == kind).then_some(*context),
             RequestContexts::Cycle(contexts) => contexts.for_kind(kind),
+        }
+    }
+}
+
+fn visit_sight<W: EventAiWorld>(
+    world: &mut W,
+    mut context: super::EventContext,
+    rules: &[super::EventAiRule],
+) {
+    let Some(actor) = world.eventai_unit(context.creature_guid) else {
+        return;
+    };
+    let sight = rules
+        .iter()
+        .filter_map(|rule| match rule.event {
+            super::EventCondition::OutOfCombatSight(s) => Some((rule, s.max_range_yd)),
+            super::EventCondition::OutOfCombatSightAny(range) => Some((rule, range)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let range = sight.iter().map(|(_, r)| *r).max().unwrap_or(0) as f32;
+    let reach = range
+        + world
+            .eventai_bounding_radius(actor.guid)
+            .unwrap_or_default();
+    let visitors =
+        super::friendly::visitors(&actor, reach, |r| world.eventai_units_near(&actor, r))
+            .filter(|visitor| visitor.guid != actor.guid && !visitor.dead)
+            .map(|visitor| visitor.guid)
+            .collect::<Vec<_>>();
+    for visitor in visitors {
+        context.invoker_guid = Some(visitor);
+        for &(rule, _) in &sight {
+            let state = world.eventai_creature_state(actor.guid);
+            evaluate_rule(world, &context, rule, state);
         }
     }
 }

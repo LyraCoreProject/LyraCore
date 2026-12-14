@@ -2316,7 +2316,39 @@ fn out_of_combat_cast_rules_do_not_suppress_flat_cast() {
 }
 
 #[test]
-fn out_of_combat_sight_filters_conditions_before_choosing_the_nearest_invoker() {
+fn sight_visits_the_standing_cell_before_a_nearer_player_across_the_boundary() {
+    let mut rule = condition_rule(509_01123, EventCondition::OutOfCombatSightAny(20));
+    rule.instructions = vec![CreatureInstruction::Emote(EmoteInstruction {
+        emote_id: 7,
+        target: InstructionTarget::Invoker,
+    })];
+    let subject = EventAiSubject::Entry(ENTRY);
+    let definition = EventAiDefinition {
+        subject,
+        revision: normalized_revision(subject, std::slice::from_ref(&rule)),
+        rules: vec![rule],
+    };
+    let mut scenario = Scenario::new(0)
+        .creature(CREATURE, point(1.0))
+        .entry(CREATURE, ENTRY)
+        .player(TARGET, point(-1.0))
+        .player(SECOND_TARGET, point(10.0))
+        .eventai_native_definition(definition);
+    evaluate(
+        &mut scenario,
+        EventAiRequest::Cycle {
+            scope: &scope(),
+            active: &HashSet::from([CREATURE]),
+        },
+    );
+    assert_eq!(
+        scenario.eventai_emotes(),
+        vec![(CREATURE, 0, 7, SECOND_TARGET)]
+    );
+}
+
+#[test]
+fn out_of_combat_sight_filters_conditions_before_choosing_an_invoker() {
     let nearer = TARGET;
     let farther = SECOND_TARGET;
     let quest_entry = 772;
