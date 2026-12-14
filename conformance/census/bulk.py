@@ -41,7 +41,9 @@ def combine(entries):
             entry = fixture["entry"]
             role = fixtures.setdefault(entry, f"npc_{entry}")
             steps = steps.replace(f'fixture = "{fixture["id"]}"', f'fixture = "{role}"')
-        steps = steps.replace('id = "', f'id = "q{q}_').replace("window_ms = 500", "window_ms = 350")
+        before, turn_in = steps.split('id = "turn_in"', 1)
+        steps = before + 'id = "turn_in"' + turn_in.replace("window_ms = 500", "window_ms = 1000")
+        steps = steps.replace('id = "', f'id = "q{q}_')
         actions.append(steps)
     name = "census_chain_" + "_".join(map(str, entries))
     head = re.sub('id = "census_quest_[^"]+"', f'id = "{name}"', head)

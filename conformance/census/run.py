@@ -11,7 +11,7 @@ import sys
 import time
 import tomllib
 
-from generate import D, HERE
+from generate import D, HERE, db
 from replay import BIN, CORE
 from report import digest, read, reference, report
 from capacity import invoke, lock, resources
@@ -27,7 +27,12 @@ def group_cases(todo, size):
         data = tomllib.loads((D / "cases" / f"{name}.toml").read_text())
         player = data["fixtures"][0]
         group = player["race"], (player["level"] - 1) // 5
-        groups.setdefault(group, []).append(int(name.split("_")[2]))
+        entry = int(name.split("_")[2])
+        exclusive = db.execute("SELECT ExclusiveGroup FROM quest_template WHERE entry=? AND patch<=10 ORDER BY patch DESC LIMIT 1", (entry,)).fetchone()
+        if exclusive and exclusive[0] > 0:
+            yield name
+            continue
+        groups.setdefault(group, []).append(entry)
     for group in groups.values():
         for i in range(0, len(group), size):
             members = group[i:i+size]
