@@ -41,7 +41,6 @@ pub(super) fn at_selection(
     opcode: u32,
     body: &[u8],
 ) {
-    const CMSG_WARDEN_DATA: u32 = 0x02E7;
     match opcode {
         codec::CMSG_UPDATE_ACCOUNT_DATA_OPCODE => {
             let Some(last) = ctx
@@ -65,7 +64,7 @@ pub(super) fn at_selection(
         | codec::CMSG_PLAYER_LOGIN_OPCODE
         | codec::CMSG_SET_ACTIONBAR_TOGGLES_OPCODE
         | codec::CMSG_GUILD_QUERY_OPCODE
-        | CMSG_WARDEN_DATA => forget_logout(ctx, connection_id),
+        | codec::CMSG_WARDEN_DATA_OPCODE => forget_logout(ctx, connection_id),
         _ => {}
     }
 }

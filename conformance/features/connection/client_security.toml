@@ -9,7 +9,10 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
 deliberate_deviations = []
 prerequisites = []
-tests = []
+[[tests]]
+path = "module/src/native/mod.rs"
+function = "disabled_warden_ignores_authenticated_data_without_accepting_it_as_proof"
+rung = "unit"
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -20,7 +23,7 @@ symbol = "WorldSession::HandleWardenDataOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "No Warden exchange: CMSG_WARDEN_DATA has no handler and SMSG_WARDEN_DATA is never sent."
+description = "Authenticated CMSG_WARDEN_DATA is ignored as on a Realm with Warden disabled. An enabled Warden service and its SMSG_WARDEN_DATA exchange are still absent."
 path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:1177 HandleWardenDataOpcode (Opcodes.cpp:842)"

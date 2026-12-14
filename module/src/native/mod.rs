@@ -797,6 +797,29 @@ pub fn native_world_motion(ctx: &ReducerContext, opcode: u32, body: Vec<u8>) -> 
         .map_err(Rollback::into_reducer_error)
 }
 
+// WorldSession::HandleWardenDataOpcode returns before reading the body when
+// the Realm has no Warden service. This opcode is valid only after proof.
+fn disabled_warden(state: &NativeWorldState, opcode: u32) -> bool {
+    opcode == codec::CMSG_WARDEN_DATA_OPCODE && state.account_id().is_some()
+}
+
+#[test]
+fn disabled_warden_ignores_authenticated_data_without_accepting_it_as_proof() {
+    use NativeWorldState::*;
+    assert!(!disabled_warden(&AwaitingProof, 0x02e7));
+    for state in [
+        Queued { account_id: 1 },
+        CharacterSelection { account_id: 1 },
+        InWorld(NativeActive {
+            account_id: 1,
+            character_guid: 3,
+        }),
+    ] {
+        assert!(disabled_warden(&state, 0x02e7));
+        assert!(!disabled_warden(&state, codec::CMSG_PING_OPCODE));
+    }
+}
+
 fn receive(
     ctx: &ReducerContext,
     connection_id: ConnectionId,
@@ -812,6 +835,15 @@ fn receive(
         .ok_or("native connection is not open")?;
     if let Some(account_id) = connection.state.account_id() {
         current_account(ctx, &connection, account_id)?;
+    }
+    if disabled_warden(&connection.state, opcode) {
+        if matches!(
+            connection.state,
+            NativeWorldState::CharacterSelection { .. }
+        ) {
+            preferences::forget_logout(ctx, connection_id);
+        }
+        return Ok(());
     }
     match connection.state {
         NativeWorldState::AwaitingProof => Ok(authenticate(ctx, connection, opcode, &body)?),
