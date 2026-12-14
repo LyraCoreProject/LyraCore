@@ -123,6 +123,11 @@ fn pinned_globals_and_pets_plans_load_dodge_rates_and_owner_auras() {
 
     args.family = Some("pets".into());
     let pets = build_vmangos_plan(&source, &args).unwrap();
+    let levels = crate::load::loaded_text(&pets.loads, "game_pet_level_stats");
+    assert_eq!(levels.len(), 483 + 20 * 63);
+    assert!(levels.iter().any(|row| row.contains(
+        "entry=575,level=35,health=1403,mana=0,armor=1328,intellect=35,spirit=49,strength=69,agility=59,stamina=138,"
+    )));
     let auras = crate::load::loaded_text(&pets.loads, "game_pet_owner_aura");
     assert_eq!(auras.len(), 23);
     assert!(auras

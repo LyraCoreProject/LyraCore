@@ -217,10 +217,23 @@ fn swing_range(ctx: &ReducerContext, pet: &WorldEntity) -> Option<(f32, f32)> {
     }
 }
 
-/// The swing range of a Character's pet before happiness and disarm. `None` for any other unit,
+/// The swing range of a pet before happiness and disarm. `None` for any other unit,
 /// and for a summoned pet whose level row names no damage, which swings as its template does.
 pub(crate) fn pet_swing_range(ctx: &ReducerContext, pet: &WorldEntity) -> Option<(u32, u32)> {
-    super::pet_power::is_character_pet(pet)
+    use crate::game_live_pet_kind;
+
+    // A creature-owned summon also uses its pet row. Other guardians can share
+    // the owner's low GUID but have no live pet record.
+    let is_pet = super::pet_power::is_character_pet(pet)
+        || (pet.owner_guid != 0
+            && pet.guid == super::pet_guid_for(pet.owner_guid)
+            && ctx
+                .db
+                .game_live_pet_kind()
+                .pet_guid()
+                .find(pet.guid)
+                .is_some());
+    is_pet
         .then(|| swing_range(ctx, pet))
         .flatten()
         .map(|(min, max)| (min as u32, max as u32))
