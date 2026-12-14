@@ -603,12 +603,15 @@ enum ConnectionEnd {
 }
 
 fn end_connection(ctx: &ReducerContext, connection_id: ConnectionId, end: ConnectionEnd) {
-    let open = ctx
+    let connection = ctx
         .db
         .game_native_world_connection()
         .connection_id()
-        .find(connection_id)
-        .is_some();
+        .find(connection_id);
+    let open = connection.is_some();
+    if let Some(connection) = connection {
+        teleport::finish_on_close(ctx, &connection);
+    }
     preferences::forget_logout(ctx, connection_id);
     realm_shard::closing(ctx, connection_id);
     handoff::clear_handed_off(ctx, connection_id);
