@@ -59,8 +59,10 @@ Reports](architecture.md#peer-reports). See [contacts across World
 Shards](architecture.md#contacts-across-world-shards).
 
 `game_creature_level_stats` holds final health, damage, armor and mana by template and level, and
-Agility for armor plus Intellect and Spirit for mana regeneration in combat. Percentage spell
-costs use `base_health` and `base_mana` before template multipliers. Older sources without these
+Agility for armor plus Intellect and Spirit for mana regeneration in combat. Strength, Agility
+and the class-level melee and ranged attack powers determine how stat and attack power Auras
+scale weapon damage. Rows without attack power support only percent changes until reimport.
+Percentage spell costs use `base_health` and `base_mana` before template multipliers. Older sources without these
 columns use the unscaled class pools. `game_creature_display`
 holds weighted display choices by template. A template stat change takes precedence over level rows
 when its endpoint values no longer match the imported endpoints. The presence of level rows for an
@@ -585,9 +587,9 @@ out in one partial VALUES mask to the owner and peers, as vmangos marks every `U
 and `MAXPOWERn` public. A Character's CREATE carries both pools; a creature's CREATE carries the
 non-zero words of both, as vmangos `Object::_SetCreateBits` writes only non-zero fields. A save
 writes the own pool to `game_character.power` and a Form's pool to `form_power`
-([saved vitals](#saved-vitals)). A pool that appears sends its current value, so the client never
-keeps the full energy that Character CREATE writes. A spell cost, an energize and an energize tick
-reach the pool of their power type, shown or reserved; an energize skips a pool whose max is 0. A
+([saved vitals](#saved-vitals)). When neither pool holds energy, `hidden_energy` supplies
+the Character's public energy value on CREATE and subsequent updates. Spell costs, energizes
+and energize ticks reach their shown or reserved pool. Energizes skip a pool with a max of 0. A
 Character's cost in a power type it holds in neither pool is refused with `NoPower`, as vmangos
 `Spell::CheckPower` does. Any other unit pays a cost from a pool it holds with a max above 0, down
 to 0, and pays nothing in a power type it lacks (`WorldEntity::pays_cost_in`). A short pool refuses
@@ -802,12 +804,13 @@ countdown unless `PVP_DESIRED` is set.
 #### Saved vitals
 
 Logout, WorldPort and Transfer save health, the own pool (`power`) and the Form's pool
-(`form_power`, 0 without one). `form_power` records no power type: it returns into whichever pool
-the Form shows at entry. World entry restores all three after the Character's Auras and gear have
-set each max, so nothing a Form or its default grants on entry replaces them, as vmangos
+(`form_power`, 0 without one). The Form value returns only when `form_power_type` matches
+the shown pool. Older rows default to 255 and discard the untyped value on entry. The Character
+also saves energy independently in `hidden_energy`. World entry restores vitals after Auras and
+gear set each max, so a Form grant on entry cannot replace the saved value. vmangos
 `Player::LoadFromDB` restores every power last. A row with `health` 0 was never saved from the
-world. It enters with full energy, no rage, and health and mana full at the max that its level and
-base attributes give; gear and Auras can then raise a max above that value. A saved Character that
+world. Rogues start with full energy and other classes start with zero. All start with zero rage
+and full base health and mana. Gear and Auras can raise those maxima. A saved Character that
 enters short of a max regenerates on the first tick. See the
 [Form pool persistence migration](danger-zones.md#form-pool-persistence-migration).
 
@@ -3230,8 +3233,10 @@ nothing of that apply is written.
 ### Regeneration
 
 `A_MOD_POWER_REGEN` (0xC1) stores mana per five seconds. Each Character keeps a two-second
-timer, independent of energy. Mana adds MP5 to class-specific spirit regeneration and
-truncates each tick. The five-second rule suppresses only spirit regeneration; aura 134 permits a
+timer. Each tick restores 20 energy even when hidden and removes 20 rage outside combat unless
+regeneration is interrupted. Each power uses its own percentage modifiers. Mana adds MP5 to
+class-specific spirit regeneration and truncates each tick. The five-second rule suppresses only
+spirit regeneration. Aura 134 permits a
 percentage of spirit while that rule is active. Aura 110 multiplies spirit, without multiplying
 MP5. Evocation therefore uses its source spirit multiplier and casting allowance. Aura 85 on rage
 (Anger Management) stays a periodic energize: vmangos adds 3/5 of the five-second amount every

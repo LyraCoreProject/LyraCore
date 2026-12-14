@@ -7,8 +7,8 @@ use crate::{
 
 use super::queued_strike::{QueuedStrike, QueuedStrikeDamage};
 use super::tables::{
-    after_armor, ammunition_damage, armor_reduction, glancing_multiplier,
-    scale_swing_for_attack_power_multiplier,
+    after_armor, ammunition_damage, armor_reduction, creature_attack_power_range,
+    creature_stat_attack_power, glancing_multiplier,
 };
 use super::*;
 use crate::form::CombatProfile;
@@ -462,11 +462,7 @@ fn with_main_hand_bonuses(
     (apply(min), apply(max))
 }
 
-fn creature_range(
-    ctx: &ReducerContext,
-    attacker: &WorldEntity,
-    attack_power_multiplier: f32,
-) -> (u32, u32) {
+fn creature_range(ctx: &ReducerContext, attacker: &WorldEntity, ranged: bool) -> (u32, u32) {
     let disarmed = crate::spell::is_disarmed(ctx, attacker.guid);
     if let Some((min, max)) = crate::creatures::pet_swing_range(ctx, attacker) {
         let pct = if disarmed {
@@ -488,12 +484,46 @@ fn creature_range(
         || tmpl
             .as_ref()
             .is_some_and(|t| crate::creatures::catalogue::level_stats(ctx, t, t.level).is_some());
-    let (base_min, base_max) = stats.map_or((base_min, base_max), |stats| {
+    let (base_min, base_max) = stats.as_ref().map_or((base_min, base_max), |stats| {
         (stats.damage_min, stats.damage_max)
     });
-    let rank = tmpl.filter(|_| !derived).map(|t| t.rank).unwrap_or(0);
-    let (min, max) = scale_swing_for_rank(base_min, base_max, rank);
-    let (min, max) = scale_swing_for_attack_power_multiplier((min, max), attack_power_multiplier);
+    let rank = tmpl
+        .as_ref()
+        .filter(|_| !derived)
+        .map(|t| t.rank)
+        .unwrap_or(0);
+    let range = scale_swing_for_rank(base_min, base_max, rank);
+    use lyracore_shared::spell::taxonomy::{
+        COMBAT_ATTACK_POWER, COMBAT_ATTACK_POWER_PCT, COMBAT_RANGED_ATTACK_POWER,
+        COMBAT_RANGED_ATTACK_POWER_PCT, STAT_AGI, STAT_STR,
+    };
+    let (flat, pct) = if ranged {
+        (COMBAT_RANGED_ATTACK_POWER, COMBAT_RANGED_ATTACK_POWER_PCT)
+    } else {
+        (COMBAT_ATTACK_POWER, COMBAT_ATTACK_POWER_PCT)
+    };
+    let multiplier = crate::modifiers::attack_power_multiplier(ctx, attacker.guid, pct);
+    let (database, bonus) = stats.as_ref().map_or((0, 0), |stats| {
+        let database = if ranged {
+            stats.ranged_attack_power
+        } else {
+            stats.attack_power
+        };
+        if database == 0 {
+            return (0, 0);
+        }
+        let class = tmpl.as_ref().map_or(0, |t| t.unit_class);
+        let from_stats =
+            |strength, agility| creature_stat_attack_power(class, ranged, strength, agility);
+        let create = from_stats(stats.strength, stats.agility);
+        let now = from_stats(
+            crate::modifiers::stat_from_base(ctx, attacker.guid, stats.strength, STAT_STR),
+            crate::modifiers::stat_from_base(ctx, attacker.guid, stats.agility, STAT_AGI),
+        );
+        let bonus = crate::modifiers::combat_field_bonus(ctx, attacker.guid, flat);
+        (database, bonus.saturating_add(now - create))
+    });
+    let (min, max) = creature_attack_power_range(range, database, bonus, multiplier);
     if disarmed {
         let pct = crate::spell::DISARM_SWING_RETAINED_PCT;
         return (min * pct / 100, max * pct / 100);
@@ -503,8 +533,7 @@ fn creature_range(
 
 fn base_melee_range(ctx: &ReducerContext, attacker: &WorldEntity, normalized: bool) -> (u32, u32) {
     if !attacker.is_player() {
-        let multiplier = melee_attack_power_multiplier(ctx, attacker.guid);
-        return creature_range(ctx, attacker, multiplier);
+        return creature_range(ctx, attacker, false);
     }
     let disarmed = crate::spell::is_disarmed(ctx, attacker.guid);
     let profile = crate::form::combat_profile(ctx, attacker.guid);
@@ -795,14 +824,7 @@ fn strike_weapon_range(
 ) -> (u32, u32) {
     if !attacker.is_player() {
         let range = if strike.ranged {
-            // vmangos `Creature::UpdateDamagePhysical`: ranged damage follows the ranged percent
-            // Aura alone.
-            let multiplier = crate::modifiers::attack_power_multiplier(
-                ctx,
-                attacker.guid,
-                lyracore_shared::spell::taxonomy::COMBAT_RANGED_ATTACK_POWER_PCT,
-            );
-            let range = creature_range(ctx, attacker, multiplier);
+            let range = creature_range(ctx, attacker, true);
             with_main_hand_bonuses(ctx, attacker, range)
         } else {
             swing_range_ctx(ctx, attacker)

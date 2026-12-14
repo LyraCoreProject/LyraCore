@@ -332,6 +332,9 @@ pub struct WorldEntity {
     pub redemption_killer: Option<u64>,
     #[default(false)]
     pub redemption_durability_loss: bool,
+    /// Character energy while neither the shown nor reserved pool is energy.
+    #[default(0u32)]
+    pub hidden_energy: u32,
 }
 
 impl WorldEntity {
@@ -419,6 +422,7 @@ impl WorldEntity {
             world_entry_micros: 0,
             redemption_killer: None,
             redemption_durability_loss: false,
+            hidden_energy: 0,
             stance: 0,
             owner_guid: 0,
             skinned: false,

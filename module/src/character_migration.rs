@@ -1043,6 +1043,8 @@ fn insert_character(
         pvp_flagged: migration.pvp_flagged,
         pvp_desired: migration.pvp_desired,
         form_power: 0,
+        form_power_type: u8::MAX,
+        hidden_energy: 0,
         level_played_start_secs: migration
             .played_total_secs
             .saturating_sub(migration.played_level_secs),

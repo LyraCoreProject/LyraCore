@@ -1586,6 +1586,17 @@ fn a_create_carries_the_auras_in_their_client_slots() {
 }
 
 #[test]
+fn character_create_projects_partial_energy_to_owner_and_peers() {
+    let warrior = EntityView {
+        hidden_energy: 60,
+        ..warrior_entity()
+    };
+    for create in [peer_sent(&warrior, &[]), self_sent(&warrior, &[], &[])] {
+        assert_eq!((create.field(26), create.field(32)), (Some(60), Some(100)));
+    }
+}
+
+#[test]
 fn a_create_carries_the_shown_pool_and_the_reserve_pool_to_owner_and_peers() {
     let druid_in_bear_form = EntityView {
         power: 20,

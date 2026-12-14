@@ -435,6 +435,46 @@ path = "module/src/transfer/harness.rs"
 function = "the_own_pool_and_the_form_pool_cross_with_the_character"
 rung = "unit"
 
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/entity/tests.rs"
+function = "character_create_projects_partial_energy_to_owner_and_peers"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/visibility.rs"
+function = "hidden_energy_ticks_reach_viewers_without_changing_the_shown_pool"
+rung = "unit"
+
+[[tests]]
+path = "module/src/combat/regeneration.rs"
+function = "hidden_energy_ticks_for_a_mana_character_without_changing_mana"
+rung = "unit"
+
+[[tests]]
+path = "module/src/combat/tables.rs"
+function = "creature_damage_counts_flat_attack_power_and_only_the_change_from_create_stats"
+rung = "unit"
+
+[[tests]]
+path = "module/src/world/power_pool.rs"
+function = "changed_form_power_type_cannot_turn_saved_rage_into_energy"
+rung = "unit"
+
+[[tests]]
+path = "module/src/transfer/harness.rs"
+function = "escrow_without_typed_pools_cannot_assign_an_untyped_value_to_a_new_form"
+rung = "unit"
+
+[[tests]]
+path = "module/src/combat/regeneration.rs"
+function = "reserved_rage_and_energy_tick_independently_of_the_shown_pool"
+rung = "unit"
+
+[[tests]]
+path = "module/src/world/simulation.rs"
+function = "a_character_ticks_until_hidden_energy_and_reserved_physical_pools_settle"
+rung = "unit"
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/CharacterHandler.cpp"
@@ -442,30 +482,6 @@ symbol = "WorldSession::HandlePlayerLoginOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "UNIT_FIELD_POWER4 differs because vmangos regenerates energy for every Character, so the reference value depends on time since the Character was saved. The data rule records it; no fixed value exists to match."
-path = "crates/lyracore-protocol/src/codec/entity.rs"
-symbol = "set_character_fields"
-evidence = "Tier 1 two_character_visibility at harness 004d8d74: field_26 is 60 in the reference and 100 in core; the opposite-faction variant records 80. At d9173eca, Player.cpp Player::RegenerateAll regenerates POWER_ENERGY for all classes."
-
-[[known_gaps]]
-description = "Flat attack power Auras, such as Demoralizing Shout, and Strength or Agility changes do not move a creature's or a pet's damage, because the Module does not store the database attack power. vmangos scales weapon damage by 0.3 * the attack power change / database attack power."
-path = "module/src/combat/folds.rs"
-symbol = "base_melee_range"
-evidence = "Review of PR 1106, source reading, not measured. At d9173eca, StatSystem.cpp Creature::UpdateAttackPowerAndDamage and UpdateDamagePhysical at lines 842-858 and 925-929."
-
-[[known_gaps]]
-description = "A saved Form pool records no power type, so a Package Form whose pool type changes between save and load restores the value into the new type. The three 1.12 Forms that show another pool (Cat, Bear, Dire Bear) never change theirs."
-path = "module/src/world/power_pool.rs"
-symbol = "restore_pools"
-evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::SaveToDB writes power1 to power5, one column for each power type; game_character.form_power is one column with no type."
-
-[[known_gaps]]
-description = "A reserved rage or energy pool neither decays nor regenerates; only reserved mana regenerates. No 1.12 Form reserves rage or energy, so this shows only with a Package Form on a warrior or rogue."
-path = "module/src/combat/regeneration.rs"
-symbol = "regenerate_characters"
-evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::RegenerateAll regenerates rage, energy and mana whatever the shown power type."
 
 [[known_gaps]]
 description = "The Module's spatial visibility check hides a stealthed Character from every other viewer. vmangos lets eligible non-hostile Group members see the Character and allows other viewers to detect Stealth by distance, skill and facing."

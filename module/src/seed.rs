@@ -288,6 +288,8 @@ fn seed_production_core(ctx: &ReducerContext) {
         pvp_flagged: false,
         pvp_desired: false,
         form_power: 0,
+        form_power_type: u8::MAX,
+        hidden_energy: 0,
         level_played_start_secs: 0,
     });
     crate::character::index_character_name(ctx, tester.guid, &tester.name);

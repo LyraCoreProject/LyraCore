@@ -41,6 +41,7 @@ pub struct EntityView {
     pub max_health: u32,
     pub power: u32,
     pub max_power: u32,
+    pub hidden_energy: u32,
     /// The pool a Form holds in reserve while `unit_bytes_0` shows another.
     pub reserve_pool: Option<PowerPoolView>,
     pub level: u32,
@@ -551,7 +552,7 @@ fn set_character_fields(
         fields,
         &PowerPoolView {
             power_type: lyracore_shared::packing::power_type::ENERGY,
-            current: 100,
+            current: entity.hidden_energy,
             max: 100,
         },
     );

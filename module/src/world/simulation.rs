@@ -45,12 +45,23 @@ impl WorldEntity {
             };
         let reserve_pending = self
             .reserve_pool()
-            .is_some_and(|pool| pool.power_type == power_type::MANA && pool.current < pool.max);
+            .is_some_and(|pool| match pool.power_type {
+                power_type::MANA => pool.current < pool.max,
+                power_type::ENERGY => self.is_player() && pool.current < pool.max,
+                power_type::RAGE => self.is_player() && pool.current > 0,
+                _ => false,
+            });
+        let energy_pending = self
+            .hidden_energy_pool()
+            .is_some_and(|pool| pool.current < pool.max);
         let regenerates =
             !self.has_trait(lyracore_shared::constants::creature_traits::NO_REGENERATION);
         self.regeneration_pending = regenerates
             && !self.dead
-            && (self.health < self.max_health || power_pending || reserve_pending);
+            && (self.health < self.max_health
+                || power_pending
+                || reserve_pending
+                || energy_pending);
         self.simulation_indexed = true;
     }
 
@@ -204,6 +215,26 @@ mod tests {
         entity.reserve_power = 99;
         entity.stamp_simulation();
         assert!(entity.regeneration_pending);
+    }
+
+    #[test]
+    fn a_character_ticks_until_hidden_energy_and_reserved_physical_pools_settle() {
+        let mut player = entity();
+        player.type_mask = lyracore_shared::constants::type_mask::PLAYER;
+        player.power = 100;
+        player.stamp_simulation();
+        assert!(player.regeneration_pending);
+        player.hidden_energy = 100;
+        for (kind, current, settled) in [(power_type::RAGE, 20, 0), (power_type::ENERGY, 80, 100)] {
+            player.reserve_power_type = kind;
+            player.reserve_max_power = 100;
+            player.reserve_power = current;
+            player.stamp_simulation();
+            assert!(player.regeneration_pending);
+            player.reserve_power = settled;
+            player.stamp_simulation();
+            assert!(!player.regeneration_pending);
+        }
     }
 
     #[test]
