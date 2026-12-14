@@ -3,7 +3,7 @@ pub(crate) mod arena;
 mod arena_route;
 pub(crate) mod bar;
 mod bar_route;
-mod sequence;
+pub(crate) mod sequence;
 pub(super) use sequence::clear_sequences;
 use sequence::{later, walk, DepthsStep};
 pub(crate) mod exploding_heart;

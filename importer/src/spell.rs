@@ -777,7 +777,6 @@ pub(crate) fn derive_spell_rows(
             reagents: acc.reagent_rows,
             eventai_metadata: acc.eventai_metadata_rows,
             follow_ups: acc.follow_up_rows,
-            channel_visuals: acc.channel_visuals,
             area_modes: acc.area_modes,
             trainers: trainer_rows,
             forms: crate::spell_form::form_rows(&dbc.shapeshift_forms),
@@ -902,7 +901,6 @@ struct SpellAccumulator {
     reagent_rows: Vec<ReagentRow>,
     eventai_metadata_rows: Vec<AiMetadataRow>,
     follow_up_rows: Vec<(u32, u32)>,
-    channel_visuals: Vec<(u32, u32)>,
     area_modes: Vec<(u32, u8, u8)>,
     samples: Vec<String>,
     spell_levels: BTreeMap<u32, u8>,
@@ -939,7 +937,6 @@ fn push_spell_header_row(
         spell_rows,
         eventai_metadata_rows,
         follow_up_rows,
-        channel_visuals,
         samples,
         spell_levels,
         ..
@@ -1009,18 +1006,13 @@ fn push_spell_header_row(
         cast_flags |= CAST_FLAG_CHANNELED;
         // Spell::SendChannelStart requires IS_CHANNELED specifically. vmangos d9173eca
         // SpellVisualEntry::channelKit is column 5, named state_done_kit by wow_dbc.
-        if let Some(kit) = dbc
-            .visuals
-            .get(SpellVisualKey::new(s.visual_id))
-            .map(|visual| visual.state_done_kit.id)
-            .filter(|&id| id != 0 && s.visual_id != 0)
+        if s.attributes_ex1 & 0x04 != 0
+            && dbc
+                .visuals
+                .get(SpellVisualKey::new(s.visual_id))
+                .is_some_and(|visual| visual.state_done_kit.id != 0)
         {
-            if s.attributes_ex1 & 0x04 != 0 {
-                cast_flags |= CAST_FLAG_CHANNEL_TARGETS;
-            }
-            if s.custom_flags & lyracore_shared::spell_custom::SEND_CHANNEL_VISUAL != 0 {
-                channel_visuals.push((spell_id, kit));
-            }
+            cast_flags |= CAST_FLAG_CHANNEL_TARGETS;
         }
     }
     if auto_repeat {
@@ -2190,13 +2182,6 @@ fn spell_loads(rows: &SpellRows, only: &[u32], curated_trainers_requested: bool)
                 .collect(),
         ),
         load(
-            "game_spell_channel_visual",
-            rows.channel_visuals
-                .iter()
-                .map(|&(spell_id, kit)| Row::new().with("spell_id", spell_id).with("kit", kit))
-                .collect(),
-        ),
-        load(
             "game_spell_area_mode",
             rows.area_modes
                 .iter()
@@ -2445,7 +2430,6 @@ pub(crate) mod tests {
                 effect_delay: 0,
             }],
             follow_ups: vec![(133, 116)],
-            channel_visuals: vec![(133, 430)],
             area_modes: vec![(133, 0, 15)],
             trainers: vec![TrainerRow {
                 id: CURATED_TRAINER_ID_FLOOR,
@@ -4460,19 +4444,6 @@ pub(crate) mod tests {
             BREAK_IN_WATER | BREAK_ON_LAND
         );
         assert_eq!(channel_kit(flags & !SEND_CHANNEL_VISUAL), 0);
-    }
-
-    #[test]
-    fn only_flagged_channels_replay_the_visuals_channel_kit() {
-        let mut dbc = fixture_tables();
-        dbc.visuals = authored_table(16, &[&[277, 0, 429, 0, 814, 430, 0]]);
-        dbc.spells[0].attributes_ex1 = 0x04;
-        dbc.spells[0].visual_id = 277;
-        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
-        assert!(rows.channel_visuals.is_empty());
-        dbc.spells[0].custom_flags = lyracore_shared::spell_custom::SEND_CHANNEL_VISUAL;
-        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
-        assert_eq!(rows.channel_visuals, [(dbc.spells[0].id, 430)]);
     }
 
     #[test]
@@ -7858,7 +7829,6 @@ pub(crate) mod tests {
             "game_spell_reagent",
             "game_creature_ai_spell_metadata",
             "game_spell_follow_up",
-            "game_spell_channel_visual",
             "game_spell_area_mode",
             "game_spell_form",
             "game_operator_spell_source",

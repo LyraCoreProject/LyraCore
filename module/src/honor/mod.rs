@@ -785,12 +785,13 @@ pub(crate) fn creature_killed(
             continue;
         };
         if template.civilian
-            && (creature.no_kill_reward || is_dishonorable(
-                killer.level,
-                creature.level,
-                template.traits | creature.traits,
-                template.xp_multiplier,
-            ))
+            && (creature.no_kill_reward
+                || is_dishonorable(
+                    killer.level,
+                    creature.level,
+                    template.traits | creature.traits,
+                    template.xp_multiplier,
+                ))
         {
             award_dishonorable_kill(ctx, &killer, creature.guid, template.racial_leader);
         } else if template.racial_leader {
@@ -1047,7 +1048,9 @@ mod tests {
         let mut civilian = WorldEntity::blank(7, 0, 0, [0.0; 4]);
         civilian.level = 60;
         civilian.no_kill_reward = true;
-        assert!(civilian.no_kill_reward || is_dishonorable(60, civilian.level, civilian.traits, 1.0));
+        assert!(
+            civilian.no_kill_reward || is_dishonorable(60, civilian.level, civilian.traits, 1.0)
+        );
         assert_eq!(civilian.traits & creature_traits::ON_UNIT, 0);
         assert!(!is_dishonorable(60, civilian.level, 0, 1.0));
     }

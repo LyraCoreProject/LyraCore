@@ -231,7 +231,11 @@ fn check_channel_ranges(ctx: &ReducerContext, now: Timestamp) {
             continue;
         }
         if let Some(mut timer) = checks.aura_id().find(id).filter(|row| {
-            visual_due(row.next_visual_micros, now.to_micros_since_unix_epoch(), aura.expires_at.to_micros_since_unix_epoch())
+            visual_due(
+                row.next_visual_micros,
+                now.to_micros_since_unix_epoch(),
+                aura.expires_at.to_micros_since_unix_epoch(),
+            )
         }) {
             let kit = spell.map_or(0, |spell| {
                 lyracore_shared::spell_custom::channel_kit(spell.custom_flags)

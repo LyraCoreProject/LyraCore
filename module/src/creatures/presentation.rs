@@ -1045,8 +1045,7 @@ pub(crate) fn take_template(
     let visibility = spawn.map_or(0, |spawn| spawn.visibility_trait());
     entity.traits = visibility
         | (template.traits & lyracore_shared::constants::creature_traits::ON_UNIT)
-        | (entity.traits
-            & lyracore_shared::constants::creature_traits::RESTS);
+        | (entity.traits & lyracore_shared::constants::creature_traits::RESTS);
     (entity.swing_time_ms, entity.off_hand_swing_time_ms) =
         crate::combat::visible_swing_times(ctx, entity);
     let max_mana = stats.as_ref().map_or_else(

@@ -677,7 +677,7 @@ pub(crate) fn select_targets(
                 let (harmed, helped) = if want_enemy {
                     let visible = e.target != T_CHAIN_ENEMY
                         || (c.detectable_at(crate::time::now_ms(ctx))
-                            && crate::aoi::AoiViewer::of(&caster).sees_entity(
+                            && crate::aoi::AoiViewer::of(ctx, &caster).sees_entity(
                                 ctx,
                                 c,
                                 crate::aoi::Concealment::of(ctx, c),

@@ -3452,10 +3452,7 @@ pub(crate) mod tests {
             mapped_traits(0x1000, &STATIC_FLAGS_1_TRAITS),
             creature_traits::CORPSE_RAID
         );
-        assert_eq!(
-            mapped_traits(0x2000, &STATIC_FLAGS_1_TRAITS),
-            0
-        );
+        assert_eq!(mapped_traits(0x2000, &STATIC_FLAGS_1_TRAITS), 0);
         assert_ne!(STATIC_FLAGS_1_READ & 0x1000, 0);
     }
 

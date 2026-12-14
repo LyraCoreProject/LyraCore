@@ -52,16 +52,6 @@ pub(crate) fn instant_cast(ctx: &ReducerContext, caster: u64, spell: u32, target
     send_spell_go(ctx, caster, spell, target);
 }
 
-pub(crate) fn channel_visual(ctx: &ReducerContext, caster: u64, kit: u32) {
-    let packet = ServerOpcodeMessage::SMSG_PLAY_SPELL_VISUAL(Box::new(
-        wow_world_messages::vanilla::SMSG_PLAY_SPELL_VISUAL {
-            guid: Guid::new(caster),
-            spell_art_kit: kit,
-        },
-    ));
-    deliver(ctx, caster, EventAudience::Everyone, message(packet));
-}
-
 /// Scripted SendSpellGo can show an effect without starting a cast.
 pub(crate) fn send_spell_go(ctx: &ReducerContext, caster: u64, spell: u32, target: u64) {
     let go = ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(codec::build_spell_go(

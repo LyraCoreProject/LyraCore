@@ -63,7 +63,15 @@ pub(crate) fn aura_changed(ctx: &ReducerContext, previous: Option<&Aura>, curren
         {
             let at = crate::world::position(ctx, &unit);
             let level = crate::terrain::liquid_at(ctx, unit.map_id, at).map(|liquid| liquid.level);
-            update_breath_edge(ctx, unit.guid, crate::terrain::is_submerged(at.z, level));
+            update_breath_edge(
+                ctx,
+                unit.guid,
+                crate::terrain::is_submerged(
+                    at.z,
+                    level,
+                    crate::combat::reach::collision_height(ctx, &unit),
+                ),
+            );
         }
     }
     let old = previous.map_or(1.0, breath_factor);

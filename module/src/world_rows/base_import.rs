@@ -72,8 +72,8 @@ use crate::spell::tables::{
     game_spell, game_spell_effect, game_spell_follow_up, game_spell_form, game_spell_reagent,
 };
 use crate::spell::tables::{
-    game_spell_area_mode, game_spell_book_successor, game_spell_channel_visual, game_spell_cone,
-    game_spell_target_position, game_spell_threat,
+    game_spell_area_mode, game_spell_book_successor, game_spell_cone, game_spell_target_position,
+    game_spell_threat,
 };
 use crate::stats::{game_crit_per_agility, game_dodge_per_agility};
 use crate::trainer::{game_trainer_greeting, game_trainer_prerequisite, game_trainer_race};
@@ -945,14 +945,6 @@ fn spell_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(
             mode,
             rows,
             game_spell_follow_up.spell_id,
-            |row| source_spell(row.spell_id),
-            |row| spell(row.spell_id)
-        ),
-        "game_spell_channel_visual" => scoped!(
-            db,
-            mode,
-            rows,
-            game_spell_channel_visual.spell_id,
             |row| source_spell(row.spell_id),
             |row| spell(row.spell_id)
         ),
