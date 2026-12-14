@@ -315,6 +315,33 @@ pub(crate) fn collect(
         events.entry(guid).or_default().insert(event);
     }
     add_pools(dump, &mut groups, &mut memberships, &mut events)?;
+    // The group rolls all its positions together, independently in each Instance.
+    // Keep its id separate from standalone choices (1) and pools (2).
+    let mut limits = BTreeMap::<u64, Vec<String>>::new();
+    for row in dump.rows("creature_groups_entry_limit")?.iter() {
+        let leader = row.number::<u64>("leader_guid")?;
+        let entry = row.number::<u32>("creature_id")?;
+        let min = row.number::<u32>("min_count")?;
+        let max = row.number::<u32>("max_count")?;
+        if entry == 0 || max == 0 || min > max {
+            bail!("invalid creature group limit for leader {leader}, entry {entry}");
+        }
+        limits
+            .entry((3_u64 << 32) + leader)
+            .or_default()
+            .push(format!("{entry},{min},{max},0"));
+    }
+    if !limits.is_empty() {
+        for row in dump.rows("creature_groups")?.iter() {
+            let id = (3_u64 << 32) + row.number::<u64>("leader_guid")?;
+            if limits.contains_key(&id) {
+                let guid = row.number::<u64>("member_guid")?;
+                if memberships.insert(guid, (id, 0)).is_some() {
+                    bail!("creature {guid} belongs to multiple populations");
+                }
+            }
+        }
+    }
     let templates: BTreeSet<u32> = parse_table(dump, "creature_template")?
         .iter()
         .map(|row| number(row, "entry", "creature_template"))
@@ -424,14 +451,19 @@ pub(crate) fn collect(
     used_groups.extend(retained);
     for id in used_groups {
         let group = groups.get(&id);
+        let entries = limits
+            .get(&id)
+            .map(|rows| rows.join(";"))
+            .unwrap_or_default();
+        let default_count = u32::from(entries.is_empty());
         plan.definition_rows.push(
             crate::load::Row::new()
                 .with("population_id", id)
-                .with("max_count", group.map_or(1, |g| g.max_count))
+                .with("max_count", group.map_or(default_count, |g| g.max_count))
                 .with("world_state_condition", 0u32)
                 .with("world_state_expression", 0u32)
                 .with("flags", 0u32)
-                .with("entries", "")
+                .with("entries", entries)
                 .with("is_pool", group.is_some())
                 .with("parent_id", group.map_or(0, |g| g.parent))
                 .with("chance_bp", group.map_or(0, |g| g.chance)),
@@ -458,6 +490,8 @@ pub(crate) mod tests {
             INSERT INTO creature_template VALUES (10,10),(20,10);
             CREATE TABLE creature (guid INTEGER PRIMARY KEY, id INTEGER, id2 INTEGER, id3 INTEGER, id4 INTEGER, id5 INTEGER, map INTEGER, position_x REAL, position_y REAL, position_z REAL, orientation REAL, movement_type INTEGER, spawntimesecsmin INTEGER, spawn_flags INTEGER, patch_min INTEGER, patch_max INTEGER);
             INSERT INTO creature VALUES (1,10,20,0,0,0,0,1,2,3,0,0,60,0,0,10),(2,10,0,0,0,0,0,1,2,3,0,0,60,2,0,10),(3,20,0,0,0,0,0,1,2,3,0,0,60,0,0,9);
+            CREATE TABLE creature_groups_entry_limit (leader_guid INTEGER, creature_id INTEGER, min_count INTEGER, max_count INTEGER);
+            CREATE TABLE creature_groups (leader_guid INTEGER, member_guid INTEGER);
             CREATE TABLE game_event_creature (guid INTEGER, event INTEGER);
             INSERT INTO game_event_creature VALUES (1,-4);
             CREATE TABLE pool_template (entry INTEGER, max_limit INTEGER, patch_min INTEGER, patch_max INTEGER);
@@ -467,6 +501,28 @@ pub(crate) mod tests {
             CREATE TABLE pool_gameobject (guid INTEGER, pool_entry INTEGER, patch_min INTEGER, patch_max INTEGER);
             CREATE TABLE pool_gameobject_template (id INTEGER, pool_entry INTEGER, patch_min INTEGER, patch_max INTEGER);").unwrap();
         crate::world_source::WorldSource::fixture(connection)
+    }
+
+    #[test]
+    fn limited_group_members_share_a_population_and_keep_their_choices() {
+        let source = vmangos_source();
+        source
+            .fixture_connection()
+            .execute_batch(
+                "UPDATE creature SET spawn_flags=0, id2=20 WHERE guid=2;
+             INSERT INTO creature_groups VALUES (1,1),(1,2);
+             INSERT INTO creature_groups_entry_limit VALUES (1,10,1,1);",
+            )
+            .unwrap();
+        let plan = collect(&source, &full_scope()).unwrap();
+        assert_eq!(
+            crate::load::texts(&plan.definition_rows),
+            ["population_id=12884901889,max_count=0,world_state_condition=0,world_state_expression=0,flags=0,entries='10,1,1,0',is_pool=false,parent_id=0,chance_bp=0"]
+        );
+        assert_eq!(plan.membership_rows.len(), 2);
+        for row in crate::load::texts(&plan.membership_rows) {
+            assert!(row.contains("population_id=12884901889,entry=10,choices='10,20'"));
+        }
     }
 
     #[test]

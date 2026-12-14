@@ -1825,3 +1825,23 @@ fn gordok_brute_trades_bruising_blow_for_backhand_once_it_enrages_below_thirty_p
     assert!(!spells[5..].contains(&22572));
     assert_eq!(spells.iter().filter(|&&s| s == 15716).count(), 1);
 }
+
+#[test]
+fn sartura_switches_threat_for_fifteen_seconds_only_after_whirlwind_starts() {
+    let mut f = fight(15516, 100, 4.0);
+    f.passes([T0, T0 + 5001, T0 + 8000]);
+    assert_eq!(f.random_threats, [CREATURE]);
+    f.refused.borrow_mut().insert(26083);
+    f.pass(T0 + 8001);
+    assert_eq!(f.random_threats, [CREATURE]);
+    f.refused.borrow_mut().clear();
+    let start = T0 + 8002;
+    f.passes([start, start + 1000]);
+    assert_eq!(f.cast_spells(), [26083]);
+    assert_eq!(f.random_threats.len(), 2);
+    f.passes([start + 1001, start + 14000, start + 15000]);
+    assert_eq!(f.random_threats.len(), 4);
+    assert_eq!(f.timers().ready_ms[..2], [start + 20000, 0]);
+    f.passes([start + 20000, start + 20001]);
+    assert_eq!(f.cast_spells(), [26083, 26083]);
+}

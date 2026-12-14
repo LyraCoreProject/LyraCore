@@ -299,6 +299,46 @@ fn select_pool_slots(
         .collect()
 }
 
+// CreatureGroup::ChooseCreatureId checks the maximum first. Force a missing
+// entry only when the remaining eligible positions cannot spare another roll.
+fn limited_choice(
+    choices: &[u32],
+    remaining: &[&Member],
+    entries: &[EntryChoice],
+    counts: &BTreeMap<u32, u32>,
+    draw: &mut impl FnMut() -> u64,
+) -> u32 {
+    let mut available = choices.to_vec();
+    available.sort_unstable();
+    available.dedup();
+    available.retain(|&id| {
+        let count = counts.get(&id).copied().unwrap_or(0);
+        !entries
+            .iter()
+            .any(|e| e.entry == id && e.maximum != 0 && count >= e.maximum)
+    });
+    for &id in &available {
+        let Some(limit) = entries.iter().find(|e| e.entry == id) else {
+            continue;
+        };
+        let needed = limit
+            .minimum
+            .saturating_sub(counts.get(&id).copied().unwrap_or(0));
+        if needed > 0 {
+            let other_slots = remaining.iter().filter(|m| m.choices.contains(&id)).count();
+            if other_slots <= needed as usize {
+                return id;
+            }
+        }
+    }
+    let candidates = if available.is_empty() {
+        choices
+    } else {
+        &available
+    };
+    candidates[choose_index(candidates.len(), draw)]
+}
+
 fn select(
     population: &CreaturePopulation,
     members: &[Member],
@@ -328,8 +368,16 @@ fn select(
     eligible.sort_by_key(|member| member.entry == 0 && member.choices.is_empty());
     let mut counts = BTreeMap::<u32, u32>::new();
     let mut selected = Vec::new();
-    for member in eligible {
-        let entry = if !member.choices.is_empty() {
+    for (index, member) in eligible.iter().enumerate() {
+        let entry = if !member.choices.is_empty() && !entries.is_empty() {
+            Some(limited_choice(
+                &member.choices,
+                &eligible[index + 1..],
+                entries,
+                &counts,
+                &mut draw,
+            ))
+        } else if !member.choices.is_empty() {
             Some(member.choices[choose_index(member.choices.len(), &mut draw)])
         } else if member.entry != 0 {
             Some(member.entry)
@@ -796,6 +844,32 @@ mod tests {
         let selected = select_pool(4, &members, &mut || 9_999);
         assert_eq!(selected.len(), 4);
         assert!(selected.iter().all(|choice| choice.source_guid <= 6));
+    }
+
+    #[test]
+    fn blackwing_packs_have_one_spellbinder_and_one_or_two_of_each_other_entry() {
+        let group = definition(0, "12467,1,1,0;12465,1,2,0;12464,1,2,0;12463,1,2,0");
+        let entries = decode_entries(&group.entries).unwrap();
+        let members: Vec<_> = (84519..84525)
+            .map(|guid| Member {
+                choices: vec![12467, 12465, 12464, 12463],
+                ..member(guid, 12467)
+            })
+            .collect();
+        for mut rolls in 0..4096u64 {
+            // The first five draws shuffle interchangeable slots.
+            rolls <<= 10;
+            let selected = select(&group, &members, &entries, || {
+                let roll = rolls % 4;
+                rolls /= 4;
+                roll
+            });
+            assert_eq!(selected.len(), 6);
+            for limit in &entries {
+                let n = selected.iter().filter(|m| m.entry == limit.entry).count() as u32;
+                assert!((limit.minimum..=limit.maximum).contains(&n));
+            }
+        }
     }
 
     #[test]

@@ -3618,12 +3618,6 @@ symbol = "fight"
 evidence = "vmangos d9173eca src/scripts/kalimdor/dustwallow_marsh/onyxias_lair/boss_onyxia.cpp SummonPlayerIfOutOfReach, PhaseTwo, DoMovement, PhaseTransition, MovementInform and UpdateAI. The native encounter switches below 65% and below 40% once movement and breath permit, casts and removes 17131, resets threat on landing and starts whelp waves. OnyxianWhelpAI::Aggro enters zone combat and UpdateAI uses ordinary melee. World Source creature_template binds boss_onyxia to 10184 and npc_onyxian_whelp to 11262."
 
 [[known_gaps]]
-description = "Battleguard Sartura lacks the 15-second Whirlwind phase that attempts to reset threat and give a random attacker in visible range 1,000–2,000 threat on entry and every one to two seconds."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_sartura.cpp:137-146,167-204 boss_sarturaAI::AssignRandomThreat and UpdateAI (15516). LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
-
-[[known_gaps]]
 description = "The four Nightmare Dragons now attempt Summon Player (24776) after more than six seconds out of melee reach or line of sight. Victim relocation and the behavior of the two Seeping Fog summons remain unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
@@ -3670,12 +3664,6 @@ description = "When a creature casts at a unit other than its melee victim, view
 path = "module/src/native/visibility.rs"
 symbol = "updates"
 evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:3477-3478,4334 sets and clears the override for eligible explicit channels and non-triggered timed casts. Objects/Creature.h:426-442 forces both words and Objects/Object.cpp:866-891 substitutes the casting GUID. Core c16fa4b8f native/view.rs:101 copies the ordinary target and native/visibility.rs:750-752 emits target values only on a change to that stored GUID."
-
-[[known_gaps]]
-description = "Blackwing Lair groups 84519 and 84525 can roll multiple creatures of entry 12467 or none. vmangos limits each group to one and also constrains entries 12463, 12464 and 12465 to one or two each."
-path = "module/src/creatures/population.rs"
-symbol = "select"
-evidence = "vmangos d9173eca src/game/CreatureGroups.cpp:314 CreatureGroup::ChooseCreatureId accounts for spawned siblings and remaining slots using limits loaded at line 484. The snapshot has eight creature_groups_entry_limit rows. importer/src/creature_population.rs:308 vmangos_entry_choices collects id through id5, importer/src/world_import_creatures.rs formations imports movement offsets, and module/src/creatures/population.rs:323 select draws direct choices independently."
 
 [[tests]]
 path = "module/src/threat.rs"
@@ -3755,4 +3743,14 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/cycle/spell_list/named/angerforge.rs"
 function = "alarm_calls_eight_reservists_then_two_medics_with_corpse_despawn"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "sartura_switches_threat_for_fifteen_seconds_only_after_whirlwind_starts"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/population.rs"
+function = "blackwing_packs_have_one_spellbinder_and_one_or_two_of_each_other_entry"
 rung = "unit"
