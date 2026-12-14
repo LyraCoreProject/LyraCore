@@ -238,7 +238,7 @@ pub(super) fn group_fill(
     template: &GameObjectTemplate,
     opener: &crate::WorldEntity,
 ) -> (Vec<u64>, Option<u64>) {
-    use crate::{game_character, game_group};
+    use crate::game_group;
     use lyracore_shared::faction::team_for_race;
     // GameObjectDefines.h chest.groupLootRules is query word 15.
     if template.data1 == 0
@@ -269,7 +269,7 @@ pub(super) fn group_fill(
         let race = unit
             .as_ref()
             .map(crate::WorldEntity::race)
-            .or_else(|| ctx.db.game_character().guid().find(guid).map(|c| c.race));
+            .or_else(|| crate::helpers::character_by_guid(ctx, guid).map(|c| c.race));
         if race.is_some_and(|race| team_for_race(race) != team_for_race(opener.race())) {
             owner = None;
         }
