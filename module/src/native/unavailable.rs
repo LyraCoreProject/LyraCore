@@ -91,6 +91,13 @@ fn is_obsolete(opcode: u32) -> bool {
             | CMSG_AUTH_SRP6_PROOF_OPCODE
             | CMSG_AUTH_SRP6_RECODE_OPCODE
             | CMSG_SAVE_PLAYER_OPCODE
+            | CMSG_GMTICKETSYSTEM_TOGGLE_OPCODE
+            | CMSG_GM_UPDATE_TICKET_STATUS_OPCODE
+            | CMSG_BOT_DETECTED2_OPCODE
+            | CMSG_ENABLE_DAMAGE_LOG_OPCODE
+            | CMSG_DEBUG_ACTIONS_START_OPCODE
+            | CMSG_DEBUG_ACTIONS_STOP_OPCODE
+            | CMSG_LUA_USAGE_OPCODE
             | CMSG_GM_SET_SECURITY_GROUP_OPCODE
             | CMSG_GM_NUKE_OPCODE
             | CMSG_RWHOIS_OPCODE
@@ -212,6 +219,20 @@ pub(super) fn is_ignored(msg: &ClientOpcodeMessage) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ticket_administration_is_discarded_before_decoding() {
+        for opcode in [0x029A, 0x0327] {
+            assert!(is_obsolete(opcode));
+        }
+    }
+
+    #[test]
+    fn client_telemetry_is_discarded_before_decoding() {
+        for opcode in [0x0017, 0x027D, 0x0315, 0x0316, 0x0323] {
+            assert!(is_obsolete(opcode));
+        }
+    }
 
     #[test]
     fn looking_for_group_preferences_are_discarded_without_reading_the_body() {
