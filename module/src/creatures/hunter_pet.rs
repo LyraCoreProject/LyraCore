@@ -837,6 +837,63 @@ pub(super) fn delete_live_hunter_pet(ctx: &ReducerContext, owner_guid: u64) {
     forget_hunter_pet(ctx, owner_guid);
 }
 
+/// WorldObject::GetNearPointAroundPosition tests the original point first. Its
+/// alternate points omit the searcher's radius and its final fallback is the original.
+fn arrival_point(
+    at: crate::world::Position,
+    owner_radius: f32,
+    pet_radius: f32,
+    occupied: &[(f32, f32)],
+    visible: impl Fn(f32, f32) -> bool,
+) -> (f32, f32) {
+    use std::f32::consts::{PI, TAU};
+
+    let point =
+        |offset, radii| super::cycle::pet_follow_point(at.x, at.y, at.orientation + offset, radii);
+    let original = point(0.0, owner_radius + pet_radius);
+    let free = |offset: f32| {
+        occupied.iter().all(|&(angle, width)| {
+            let difference = (angle - offset).abs();
+            difference.min(TAU - difference) >= width
+        })
+    };
+    if free(0.0) && visible(original.0, original.1) {
+        return original;
+    }
+    // ObjectPosSelector::FirstAngle prefers the empty side of a single obstruction.
+    if let &[(angle, width)] = occupied {
+        let offset = if angle >= 0.0 {
+            angle - width
+        } else {
+            angle + width
+        };
+        let candidate = point(offset, owner_radius);
+        if visible(candidate.0, candidate.1) {
+            return candidate;
+        }
+    }
+    let distance = super::cycle::PET_FOLLOW_DIST + pet_radius;
+    let size = if owner_radius > 0.0 {
+        owner_radius
+    } else {
+        0.389
+    };
+    let step = (distance / (distance + 2.0 * size)).acos();
+    for n in 1..=64 {
+        let angle = n as f32 * step;
+        if angle > PI {
+            break;
+        }
+        for offset in [angle, -angle] {
+            let candidate = point(offset, owner_radius);
+            if free(offset) && visible(candidate.0, candidate.1) {
+                return candidate;
+            }
+        }
+    }
+    original
+}
+
 pub(super) fn materialize_beside(
     ctx: &ReducerContext,
     owner: &WorldEntity,
@@ -860,19 +917,47 @@ pub(super) fn materialize_beside(
     let at = crate::world::position(ctx, owner);
     let mut live = super::pet::build_pet_entity(ctx, owner, &template, at.pose());
     // Pet::Create selects the close point after InitEntry, before applying family scale.
-    let radii = crate::combat::reach::bounding_radius(ctx, owner)
-        + crate::combat::reach::bounding_radius(ctx, &live);
-    let (x, y) = super::cycle::pet_follow_point(at.x, at.y, at.orientation, radii);
-    if crate::nav::has_los(
-        ctx,
-        owner.map_id,
-        owner.instance_id,
-        at.point(),
-        (x, y, at.z),
-    ) {
-        live.x = x;
-        live.y = y;
+    let radius = crate::combat::reach::bounding_radius(ctx, owner);
+    let pet_radius = crate::combat::reach::bounding_radius(ctx, &live);
+    let distance = super::cycle::PET_FOLLOW_DIST + pet_radius;
+    let outer = distance + 2.0 * radius;
+    let mut occupied = Vec::new();
+    for unit in
+        crate::helpers::entities_near(ctx, owner.map_id, owner.instance_id, at.x, at.y, outer)
+    {
+        use super::tick::game_creature_spline;
+        if unit.guid == owner.guid || unit.guid == live.guid {
+            continue;
+        }
+        let leg = ctx.db.game_creature_spline().guid().find(unit.guid);
+        if !unit.is_player()
+            && !unit.dead
+            && crate::world::moving_leg(&unit, leg.as_ref()).is_some()
+        {
+            continue;
+        }
+        let pos = crate::world::position_on_leg(&unit, leg.as_ref(), crate::time::now_micros(ctx));
+        let range = at.dist_2d_sq(&pos).sqrt();
+        if (distance..=outer).contains(&range) {
+            let angle =
+                (pos.y - at.y).atan2(pos.x - at.x) - at.orientation - std::f32::consts::FRAC_PI_2;
+            let other = crate::combat::reach::bounding_radius(ctx, &unit);
+            let width = (distance / (range + radius + other)).acos();
+            occupied.push((angle.sin().atan2(angle.cos()), width));
+        }
     }
+    let height = |x, y| crate::terrain::snap_z(ctx, owner.map_id, owner.instance_id, x, y, at.z);
+    let (x, y) = arrival_point(at, radius, pet_radius, &occupied, |x, y| {
+        crate::nav::has_los(
+            ctx,
+            owner.map_id,
+            owner.instance_id,
+            at.point(),
+            (x, y, height(x, y)),
+        )
+    });
+    live.place(x, y, height(x, y), crate::world::MoveClock::Unchanged)
+        .unexplored();
     materialize(ctx, &template, pet, live, revive_percent);
 }
 
@@ -1032,6 +1117,24 @@ pub fn gw_pet_rename(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_retrieved_pet_tries_free_angles_and_falls_back_to_the_original_point() {
+        let at = crate::world::Position {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            orientation: 0.0,
+        };
+        let open = arrival_point(at, 0.5, 0.25, &[], |_, _| true);
+        assert_eq!(open, (0.0, 2.75));
+        let blocked = arrival_point(at, 0.5, 0.25, &[], |x, _| x > 0.0);
+        assert!(blocked.0 > 0.0);
+        assert!((blocked.0.hypot(blocked.1) - 2.5).abs() < 0.001);
+        let occupied = arrival_point(at, 0.5, 0.25, &[(0.0, 0.75)], |_, _| true);
+        assert!((occupied.0 - 2.5 * 0.75f32.sin()).abs() < 0.001);
+        assert_eq!(arrival_point(at, 0.5, 0.25, &[], |_, _| false), open);
+    }
 
     #[test]
     fn family_scale_uses_the_maximum_level_as_divisor_and_clamps_both_ends() {

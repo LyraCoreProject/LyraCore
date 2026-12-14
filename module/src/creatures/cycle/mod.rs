@@ -1549,7 +1549,7 @@ fn incoming_attack(pet: &Pet, main_ms: u32, offhand_ms: u32) -> bool {
     pet.victim.is_some() || pet.attack_target != 0 || main_ms != 0 || offhand_ms != 0
 }
 
-const PET_FOLLOW_DIST: f32 = 2.0;
+pub(super) const PET_FOLLOW_DIST: f32 = 2.0;
 
 fn at_owner(pet: &Pet, owner: &PetOwner) -> bool {
     pet.map_id == owner.map_id
