@@ -147,7 +147,45 @@ pub(crate) fn damage_taken(ctx: &ReducerContext, unit: &WorldEntity) {
     } else {
         rows.insert(row);
     }
-    if helpers(ctx, unit).is_empty() {
+    let assistants = helpers(ctx, unit);
+    if assistants.is_empty() {
+        cast(ctx, unit, IMPALE, unit.guid, Direct);
+        return;
+    }
+    let to = world::position(ctx, unit);
+    for guid in assistants {
+        let Some(helper) = ctx.db.game_world_entity().guid().find(guid) else {
+            continue;
+        };
+        let speed = crate::modifiers::creature_run_speed(ctx, &helper);
+        let speed = crate::modifiers::effective_move_speed(ctx, guid, speed);
+        let distance = world::position(ctx, &helper).dist_sq(&to).sqrt();
+        let Some(charge) = assist((to.x, to.y, to.z), distance, speed) else {
+            continue;
+        };
+        if charge.start(ctx, guid).is_ok() {
+            crate::native::chat::script_sound(
+                ctx,
+                guid,
+                3330,
+                super::eventai::SoundPlayback::Distance(None),
+            );
+        }
+    }
+}
+
+fn assist(to: (f32, f32, f32), distance: f32, speed: f32) -> Option<super::leg::ScriptedMove> {
+    (speed > 0.0).then(|| super::leg::ScriptedMove {
+        to,
+        run: true,
+        travel_ms: ((distance * 1000.0 / (2.5 * speed)) as u32).max(1),
+        pathfinding: true,
+        inform_point: Some(1),
+    })
+}
+
+pub(super) fn arrived(ctx: &ReducerContext, unit: &WorldEntity, point: u32) {
+    if guardian(unit) && !unit.dead && point == 1 {
         cast(ctx, unit, IMPALE, unit.guid, Direct);
     }
 }
@@ -186,6 +224,19 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn assist_runs_at_two_and_a_half_times_speed_and_reports_the_impale_point() {
+        let to = (12., 14., 16.);
+        assert!(assist(to, 35., 0.).is_none());
+        let leg = assist(to, 35., 7.).unwrap();
+        assert_eq!(
+            (leg.to, leg.travel_ms, leg.inform_point),
+            (to, 2000, Some(1))
+        );
+        assert!(leg.run && leg.pathfinding);
+        assert_eq!(assist(to, 0., 7.).unwrap().travel_ms, 1);
+    }
 
     #[test]
     fn guardians_call_for_help_strictly_below_a_quarter_of_health() {

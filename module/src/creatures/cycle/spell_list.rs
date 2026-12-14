@@ -124,6 +124,11 @@ pub(crate) trait SpellListSink {
     fn resume_moam(&mut self, _guid: u64, _victim: u64) {}
     fn paralyzed(&mut self, _guid: u64) {}
     fn angerforge_alarm(&mut self, _guid: u64) {}
+    fn evade_outside_alzzin_room(&mut self, _guid: u64) -> bool {
+        false
+    }
+    fn alzzin_wave(&mut self, _guid: u64, _victim: u64) {}
+    fn alzzin_remove_form(&mut self, _guid: u64, _spell: u32) {}
     fn summon_druid(&mut self, _guid: u64, _target: Option<u64>) {}
     fn taerar_banish(&mut self, _guid: u64, _active: bool) {}
     fn evade_outside_plague_wing(&mut self, _guid: u64) -> bool {
@@ -812,6 +817,9 @@ mod tests {
         }
         fn raise_scarabs(&mut self, caster: u64, entry: u32, count: u32, target: u64) {
             self.scarabs.push((caster, entry, count, target));
+        }
+        fn alzzin_wave(&mut self, guid: u64, victim: u64) {
+            self.splits.push((guid, victim));
         }
         fn jandice_split(&mut self, guid: u64, victim: u64) {
             self.splits.push((guid, victim));
