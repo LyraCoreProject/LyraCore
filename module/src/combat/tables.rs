@@ -33,6 +33,20 @@ fn agility_offset_bp(class: u8) -> i32 {
 }
 
 // Player::UpdateDodgePercentage adds defense and aura modifiers before truncating to basis points.
+pub(super) fn dodge_percent(
+    agility: u32,
+    class: u8,
+    rate: Option<f32>,
+    defense_delta: i64,
+    bonus: i32,
+) -> f32 {
+    let base = match rate {
+        Some(rate) => agility_offset_bp(class) as f32 / 100.0 + agility as f32 / rate,
+        None => (500 + i64::from(agility) * 5).min(3000) as f32 / 100.0,
+    };
+    (base + defense_delta as f32 * 0.04 + bonus as f32 / 100.0).max(0.0)
+}
+
 pub(super) fn dodge_chance_bp(
     agility: u32,
     class: u8,
@@ -45,8 +59,7 @@ pub(super) fn dodge_chance_bp(
         let base = (500 + i64::from(agility) * 5).min(3000);
         return (base + defense_delta * 4 + i64::from(bonus)).clamp(0, 10_000) as u32;
     };
-    let base = agility_offset_bp(class) as f32 / 100.0 + agility as f32 / rate;
-    let percent = base + defense_delta as f32 * 0.04 + bonus as f32 / 100.0;
+    let percent = dodge_percent(agility, class, Some(rate), defense_delta, bonus);
     (percent * 100.0).clamp(0.0, 10_000.0) as u32
 }
 
@@ -877,6 +890,13 @@ mod tests {
         assert_eq!(sheet_crit_bp(20, 4, 1, None, 5, 5, 0), 1400);
         assert_eq!(sheet_crit_bp(100, 8, 60, None, 300, 300, -1500), 0);
         assert_eq!(sheet_crit_bp(100, 8, 60, None, 300, 300, 10_000), 10_000);
+    }
+
+    #[test]
+    fn sheet_dodge_preserves_the_fraction_lost_by_attack_rolls() {
+        let pct = dodge_percent(1, 1, Some(3.0), -2, 100);
+        assert!((pct - 1.2533333).abs() < 0.00001);
+        assert_eq!(dodge_chance_bp(1, 1, Some(3.0), -2, 100), 125);
     }
 
     #[test]

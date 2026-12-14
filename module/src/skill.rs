@@ -268,7 +268,8 @@ impl PlayerSkill {
 }
 
 fn refresh_weapon_crit(ctx: &ReducerContext, skill: &PlayerSkill) {
-    if skill.skill_line == equipped_weapon_skill_line(ctx, skill.character_guid)
+    if skill.skill_line == skill_line::DEFENSE
+        || skill.skill_line == equipped_weapon_skill_line(ctx, skill.character_guid)
         || Some(skill.skill_line)
             == equipped_weapon_skill_line_at(
                 ctx,

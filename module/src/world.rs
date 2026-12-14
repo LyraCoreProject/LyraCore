@@ -335,6 +335,14 @@ pub struct WorldEntity {
     /// Character energy while neither the shown nor reserved pool is energy.
     #[default(0u32)]
     pub hidden_energy: u32,
+    #[default(0u32)]
+    pub sheet_track_resources: u32,
+    #[default(0.0f32)]
+    pub sheet_block_pct: f32,
+    #[default(0.0f32)]
+    pub sheet_dodge_pct: f32,
+    #[default(0.0f32)]
+    pub sheet_parry_pct: f32,
 }
 
 impl WorldEntity {
@@ -423,6 +431,10 @@ impl WorldEntity {
             redemption_killer: None,
             redemption_durability_loss: false,
             hidden_energy: 0,
+            sheet_track_resources: 0,
+            sheet_block_pct: 0.0,
+            sheet_dodge_pct: 0.0,
+            sheet_parry_pct: 0.0,
             stance: 0,
             owner_guid: 0,
             skinned: false,

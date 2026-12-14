@@ -95,6 +95,15 @@ pub(crate) fn apply_known_passives(ctx: &ReducerContext, guid: u64, level: u8) {
     }
 }
 
+fn grants_defense(ctx: &ReducerContext, spell_id: u32) -> bool {
+    use lyracore_shared::spell::taxonomy::{E_BLOCK, E_PARRY};
+    ctx.db
+        .game_spell_effect()
+        .by_spell()
+        .filter(spell_id)
+        .any(|e| matches!(e.kind, E_BLOCK | E_PARRY))
+}
+
 /// Whether an effect places an Aura: no proficiency, Dual Wield, Parry or riding passive does.
 fn places_auras(ctx: &ReducerContext, spell_id: u32) -> bool {
     ctx.db
@@ -212,6 +221,9 @@ fn record(
     crate::native::book::spell_learned(ctx, guid, spell_id, &change);
     crate::skill::grant_lockpicking_on_learn(ctx, guid, spell_id);
     crate::skill::grant_combat_skill_on_learn(ctx, guid, spell_id, start);
+    if !inactive && grants_defense(ctx, spell_id) {
+        crate::spell::recompute_sheet(ctx, guid);
+    }
     Some(change)
 }
 
@@ -401,6 +413,9 @@ fn remove_rank(ctx: &ReducerContext, guid: u64, spell_id: u32, removing: &[u32])
         }
     }
     strip_spell_auras(ctx, guid, &[spell_id]);
+    if was_active && grants_defense(ctx, spell_id) {
+        crate::spell::recompute_sheet(ctx, guid);
+    }
     if !visible {
         return;
     }

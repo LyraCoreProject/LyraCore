@@ -13,7 +13,11 @@ use crate::WorldEntity;
 // The inputs `recompute_vitals` and `recompute_sheet` read; `moves_*` must match them.
 pub(crate) const VITALS_STATS: [u8; 3] = [STAT_STA, STAT_INT, STAT_SPI];
 pub(crate) const SHEET_STATS: [u8; 5] = [STAT_STR, STAT_AGI, STAT_STA, STAT_INT, STAT_SPI];
-const SHEET_COMBAT_FIELDS: [u8; 5] = [
+const SHEET_COMBAT_FIELDS: [u8; 9] = [
+    crate::spell::COMBAT_DEFENSE,
+    crate::spell::COMBAT_DODGE,
+    crate::spell::COMBAT_PARRY,
+    crate::spell::COMBAT_BLOCK,
     COMBAT_ATTACK_POWER,
     COMBAT_RANGED_ATTACK_POWER,
     COMBAT_ATTACK_POWER_PCT,

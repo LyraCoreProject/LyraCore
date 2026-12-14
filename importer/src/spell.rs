@@ -1576,13 +1576,14 @@ fn push_spell_effect_rows(
             points_per_combo: s.effect_points_per_combo[i],
             bonus_coefficient: spell_bonus_coefficient(s, dbc, i, kind),
             modifier_mask_high,
-            equip_supported: effect_id == 6
+            equip_supported: (effect_id == 6 || (effect_id == 35 && matches!(s.effect_aura[i], 13 | 29 | 57 | 85 | 135)))
                 && s.implicit_target_a[i] == 1
                 && s.implicit_target_b[i] == 0
                 && (equip_aura_supported(s.effect_aura[i], s.effect_misc_value[i], s.equipment)
                     || (period_ms > 0 && matches!(s.effect_aura[i], 3 | 8 | 64 | 89))
                     || (kind == A_PROC_TRIGGER && (trigger_spell != 0 || matches!(s.id, 27522 | 31255)))
                     || kind == A_PROC_DAMAGE
+                    || (kind == A_FLAG && p1 == 112 && matches!((p0, s.family_name,s.effect_item_type[i]),(4415,7,16)|(3736,11,128)))
                     || (kind == A_FLAG && p1 == 109 && trigger_spell != 0
                         && s.family_name != 0 && (p0 != 0 || modifier_mask_high != 0))
                     || (matches!(kind, A_SPELLMOD_FLAT | A_SPELLMOD_PCT)
@@ -1769,7 +1770,7 @@ fn resolve_effect_kind(
         } else if aura == AuraMod::OverrideClassScripts
             && matches!(
                 s.effect_misc_value[i],
-                2388..=2390 | 4086 | 4087 | 4235 | 4533 | 4537
+                2388..=2390 | 3736 | 4086 | 4087 | 4235 | 4415 | 4533 | 4537
             )
         {
             A_FLAG
@@ -6104,12 +6105,12 @@ pub(crate) mod tests {
             (19, 17623, 999, 4, (6, 1, 0), true),
             (22, 12956, 9, 32, (6, 1, 0), true),
             (23, 758, -1, 0, (6, 1, 0), false),
-            (29, 7363, 3, 4, (35, 1, 0), false),
+            (29, 7363, 3, 4, (35, 1, 0), true),
             (30, 7515, 2, 95, (6, 1, 0), true),
             (31, 17625, 7, 0, (6, 1, 0), true),
             (42, 4070, 0, 0, (6, 1, 0), false),
             (43, 16550, 59, 0, (6, 1, 0), true),
-            (45, 4152, 0, 7, (6, 1, 0), false),
+            (45, 4152, 0, 7, (6, 1, 0), true),
             (47, 13665, 0, 0, (6, 1, 0), true),
             (49, 13669, 0, 0, (6, 1, 0), true),
             (51, 13674, 0, 0, (6, 1, 0), true),
@@ -6333,6 +6334,55 @@ pub(crate) mod tests {
                 let row = equip_review_effect(20218, aura, 9, 2, (effect, 1, 0));
                 assert_eq!((effect, aura, row.kind), (effect, aura, kind));
             }
+        }
+    }
+
+    #[test]
+    fn equip_party_auras_seed_the_wearer_and_resource_tracking_keeps_its_index() {
+        for (spell, aura, misc) in [
+            (7363, 29, 4),
+            (28142, 57, 0),
+            (28143, 13, 126),
+            (28143, 135, 126),
+            (28144, 135, 126),
+            (28145, 85, 0),
+        ] {
+            assert!(equip_review_effect(spell, aura, 1, misc, (35, 1, 0)).equip_supported);
+            assert!(!equip_review_effect(spell, aura, 1, misc, (35, 20, 0)).equip_supported);
+        }
+        let gems = equip_review_effect(4152, 45, 0, 7, (6, 1, 0));
+        assert!(gems.equip_supported);
+        assert_eq!((gems.kind, gems.p0, gems.p1), (A_FLAG, 7, 45));
+        for invalid in [0, 33] {
+            assert!(!equip_review_effect(4152, 45, 0, invalid, (6, 1, 0)).equip_supported);
+        }
+    }
+
+    #[test]
+    fn equip_healing_scripts_require_their_matching_family_and_mask() {
+        for (id, script, family, mask, enabled) in [
+            (27853, 4415, 7, 16, true),
+            (27855, 3736, 11, 128, true),
+            (28856, 3736, 11, 128, true),
+            (23572, 3736, 11, 192, false),
+        ] {
+            let mut dbc = fixture_tables();
+            dbc.spells = vec![Spell {
+                id,
+                effect: [6, 0, 0],
+                effect_aura: [112, 0, 0],
+                effect_misc_value: [script, 0, 0],
+                implicit_target_a: [1, 0, 0],
+                effect_item_type: [mask, 0, 0],
+                family_name: family,
+                ..Default::default()
+            }];
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            let e = first_effect(&rows, id);
+            assert_eq!(
+                (e.kind, e.p0, e.p1, e.equip_supported),
+                (A_FLAG, script as i32, 112, enabled)
+            );
         }
     }
 

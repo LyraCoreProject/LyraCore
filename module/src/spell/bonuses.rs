@@ -624,6 +624,31 @@ pub(crate) fn weapon_damage_taken(
     WeaponDamageTaken::of(ctx, target, crate::spell::SCHOOL_MASK_PHYSICAL, ranged).apply(damage)
 }
 
+// SpellCaster::SpellHealingBonusDone adds these before spell power scaling.
+fn healing_script(family: u8, flags: u64, script: i32, points: i32) -> i32 {
+    match (family, script) {
+        (7, 4415) if flags & 16 != 0 => points / 4,
+        (11, 3736) if flags & 128 != 0 => points,
+        _ => 0,
+    }
+}
+
+pub(crate) fn scripted_healing(ctx: &ReducerContext, hdr: &Spell, caster: u64) -> i32 {
+    if !matches!(hdr.family_name, 7 | 11) {
+        return 0;
+    }
+    let owner = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(caster)
+        .map_or(0, |unit| unit.owner_guid);
+    auras_on(ctx, if owner == 0 { caster } else { owner })
+        .filter(|a| a.eff_kind == super::A_FLAG && a.eff_p1 == 112)
+        .map(|a| healing_script(hdr.family_name, hdr.family_flags, a.eff_p0, amount(&a)))
+        .sum()
+}
+
 // SpellHealingBonusTaken multiplies the strongest reduction and increase,
 // including for spells with no damage class.
 fn healing_percent(values: impl Iterator<Item = i32>) -> f32 {
@@ -763,6 +788,15 @@ pub(crate) fn spell_coefficient(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rejuvenation_divides_the_relic_bonus_over_four_ticks_and_lesser_wave_gets_it_once() {
+        assert_eq!(healing_script(7, 16, 4415, 50), 12);
+        assert_eq!(healing_script(11, 128, 3736, 80), 80);
+        assert_eq!(healing_script(11, 64, 3736, 80), 0);
+        assert_eq!(healing_script(7, 128, 3736, 80), 0);
+        assert_eq!(healing_script(7, 32, 4415, 50), 0);
+    }
+
     #[test]
     fn healing_taken_multiplies_only_the_extreme_modifiers_of_each_sign() {
         assert_eq!(healing_percent([].into_iter()), 1.);

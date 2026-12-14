@@ -163,7 +163,7 @@ function = "equip_review_9329_sends_ranged_ap_as_a_modifier_without_changing_its
 rung = "durable_module"
 
 [[known_gaps]]
-description = "Equip still skips unscripted Dummy effects, TrackResources, OverrideClassScripts, unsupported spell modifier operations or masks, transforms without a creature entry and triggers lacking required metadata. Area stat, spell-crit and damage effects remain inert. Avoidance bonuses affect attack rolls but lack full character sheet projection. Non-aura equip effects, a scenario and real-client checks remain open."
+description = "Equip still skips unscripted Dummy effects, class scripts other than the supported healing relics, unsupported spell modifier operations or masks, transforms without a creature entry and triggers lacking required metadata. Non-aura equip effects, a scenario and real-client checks remain open."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "apply_item_auras"
 evidence = "Unsupported casts retain inert Aura holders and publish repair updates stale cast metadata automatically. Source-backed durable equip tests cover supported aura effects at ItemInstance writes and world entry. The 52-type source-to-consumer audit is in docs/schema.md#equip-aura-support; pinned vmangos Player::ApplyEquipSpell performs a triggered cast of the full spell."
@@ -634,4 +634,29 @@ rung = "unit"
 [[tests]]
 path = "module/src/items/tables.rs"
 function = "only_eligible_nonstackable_products_bear_the_crafters_signature"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "equip_party_auras_seed_the_wearer_and_resource_tracking_keeps_its_index"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "equip_healing_scripts_require_their_matching_family_and_mask"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/bonuses.rs"
+function = "rejuvenation_divides_the_relic_bonus_over_four_ticks_and_lesser_wave_gets_it_once"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/values/tests.rs"
+function = "equipment_sheet_changes_send_tracking_and_avoidance_and_clear_removed_bonuses"
+rung = "unit"
+
+[[tests]]
+path = "module/src/combat/tables.rs"
+function = "sheet_dodge_preserves_the_fraction_lost_by_attack_rolls"
 rung = "unit"
