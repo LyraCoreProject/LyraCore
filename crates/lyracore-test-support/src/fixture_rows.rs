@@ -109,18 +109,16 @@ impl FixtureSchema {
     /// Match the debug reducer's closed set of fixture row types. No SQL
     /// fallback is safe for these tables, even if all Option fields are None.
     pub(crate) fn reducer_rows(&self, table: &str, rows: &[&[Field]]) -> Option<String> {
-        let variant = table.strip_prefix("game_")?;
-        match variant {
-            "creature_ai_state"
-            | "event_creature_data"
-            | "raid_lockout"
-            | "transport_passenger"
-            | "world_entity" => {
-                let values = self.encode(table, rows, true);
-                Some(format!(r#"{{"{variant}":{values}}}"#))
-            }
-            _ => None,
-        }
+        let variant = match table {
+            "game_creature_ai_state" => "creatureAiState",
+            "game_event_creature_data" => "eventCreatureData",
+            "game_raid_lockout" => "raidLockout",
+            "game_transport_passenger" => "transportPassenger",
+            "game_world_entity" => "worldEntity",
+            _ => return None,
+        };
+        let values = self.encode(table, rows, true);
+        Some(format!(r#"{{"{variant}":{values}}}"#))
     }
 
     fn encode(&self, table: &str, rows: &[&[Field]], typed: bool) -> String {
