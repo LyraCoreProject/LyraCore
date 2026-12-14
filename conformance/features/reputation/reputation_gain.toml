@@ -173,12 +173,6 @@ symbol = "write_standing"
 evidence = "At d9173eca, ReputationMgr.cpp ReputationMgr::SetVisible and ReputationMgr::SendVisible, reached from ReputationMgr::SetOneFactionReputation, MiscHandler.cpp WorldSession::HandleSetSelectionOpcode and Player.cpp Player::AddQuest. Client DBC Faction.dbc; vmangos World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 quest_template at patch 10."
 
 [[known_gaps]]
-description = "A grey kill always uses a 20% reputation multiplier. Changing Rate.Reputation.LowLevel.Kill in vmangos changes that multiplier. This difference requires a nondefault setting."
-path = "module/src/reputation.rs"
-symbol = "level_percent"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:6283-6287 Player::CalculateReputationGain uses CONFIG_FLOAT_RATE_REPUTATION_LOWLEVEL_KILL from World.cpp:513. At e5550d70a reputation.rs:474-477 returns a fixed 20."
-
-[[known_gaps]]
 description = "General Rajaxx’s death lacks the scripted Cenarion Circle reward for the loot recipient and other in-world group members. From patch 1.10 each gets three gains of 50 plus 45 for each living Kaldorei Elite within 400 yards and another 45 if Andorov lives."
 path = "module/src/reputation.rs"
 symbol = "reward_kill"
