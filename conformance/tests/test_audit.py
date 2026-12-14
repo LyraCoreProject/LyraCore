@@ -20,6 +20,21 @@ audit = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(audit)
 
 
+class WeatherFixtures(unittest.TestCase):
+    def test_reconnect_flight_starts_with_fine_weather_in_both_zones(self):
+        token = MagicMock()
+        token.read_text.return_value = 'operator\n'
+        with patch.object(audit.urllib.request, 'urlopen') as send:
+            audit.prepare_capture_weather('taxi_single_hop', token)
+            send.assert_not_called()
+            audit.prepare_capture_weather('taxi_single_hop__reconnect', token)
+        requests = [call.args[0] for call in send.call_args_list]
+        self.assertEqual([json.loads(request.data) for request in requests], [[12, 0, 0.0], [40, 0, 0.0]])
+        for request in requests:
+            self.assertTrue(request.full_url.endswith('/lyracore/call/gw_force_zone_weather'))
+            self.assertEqual(request.get_header('Authorization'), 'Bearer operator')
+
+
 class WorldReadiness(unittest.TestCase):
     def test_closed_listener_can_be_reused_with_connections_in_time_wait(self):
         with audit.socket.socket() as listener:

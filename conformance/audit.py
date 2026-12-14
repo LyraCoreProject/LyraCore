@@ -18,6 +18,7 @@ import sys
 import tempfile
 import time
 import tomllib
+import urllib.request
 
 from workspace import check_spacetime_version, harness_pin, scratch
 
@@ -1135,6 +1136,21 @@ def capture_servers(harness, wire, work, client_data, *, rehearse=False):
         stop_scenario_cache(preserve_import=True)
 
 
+def prepare_capture_weather(scenario, token):
+    # Golden crosses Elwynn and Westfall in fine weather. Restore the same
+    # conditions on the freshly restored candidate before the flight clock starts.
+    if scenario != 'taxi_single_hop__reconnect':
+        return
+    headers = {'Authorization': 'Bearer ' + token.read_text().strip(),
+               'Content-Type': 'application/json'}
+    for zone in (12, 40):
+        request = urllib.request.Request(
+            'http://127.0.0.1:3000/v1/database/lyracore/call/gw_force_zone_weather',
+            json.dumps([zone, 0, 0.0]).encode(), headers)
+        with urllib.request.urlopen(request, timeout=30) as response:
+            response.read()
+
+
 @contextmanager
 def capture_scenario(harness, wire, work, scenario, key, pins, client_data, *, require_snapshot=False,
                      strict_world=False):
@@ -1173,6 +1189,7 @@ def capture_scenario(harness, wire, work, scenario, key, pins, client_data, *, r
                             reference_env, progress=sys.stderr)
             def capture_realm():
                 with timed(f'{scenario} Realm run'):
+                    prepare_capture_weather(scenario, token)
                     capture(wire, work, entry, 'lyracore', [3724, 8085],
                             (password + '\n').encode() * len(characters), realm_env, progress=sys.stderr)
             if cores >= 4:
