@@ -1325,6 +1325,7 @@ pub fn debug_name_character(ctx: &ReducerContext, guid: u64, name: String) -> Re
     ctx.db.game_character_name().name().delete(&name);
     ctx.db.game_character_name().insert(CharacterName {
         name,
+        race: 1,
         account_id: guid,
         world,
         selection_id: 0,

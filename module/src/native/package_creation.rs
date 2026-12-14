@@ -301,7 +301,14 @@ pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String
             }
             let account_id =
                 crate::package_account::owned_account_with_room(ctx, &request.package)?;
-            character_names::reserve(ctx, &request.name, account_id, ctx.sender(), 0)?;
+            character_names::reserve(
+                ctx,
+                &request.name,
+                account_id,
+                ctx.sender(),
+                0,
+                request.race,
+            )?;
             let account = ctx
                 .db
                 .game_account()

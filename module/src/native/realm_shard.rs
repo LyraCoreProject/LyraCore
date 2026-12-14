@@ -1005,9 +1005,10 @@ pub(super) fn route_selection(
         _ => None,
     };
     let creating = match &message {
-        ClientOpcodeMessage::CMSG_CHAR_CREATE(request) => {
-            Some(super::character::validate_creation(ctx, account_id, request)?.0)
-        }
+        ClientOpcodeMessage::CMSG_CHAR_CREATE(request) => Some((
+            super::character::validate_creation(ctx, account_id, request)?.0,
+            request.race.as_int(),
+        )),
         _ => None,
     };
     let world = match message {
@@ -1068,8 +1069,8 @@ pub(super) fn route_selection(
     if let Some(guid) = deleting {
         super::realm_auction::begin_deletion(ctx, guid, pending.id, world)?;
     }
-    if let Some(name) = creating {
-        super::character_names::reserve(ctx, &name, account_id, world, pending.id).map_err(
+    if let Some((name, race)) = creating {
+        super::character_names::reserve(ctx, &name, account_id, world, pending.id, race).map_err(
             |refusal| {
                 Rollback::reply(
                     ServerOpcodeMessage::SMSG_CHAR_CREATE(codec::build_char_create_response(

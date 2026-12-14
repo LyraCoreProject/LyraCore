@@ -101,6 +101,8 @@ pub enum CharCreateOutcome {
     Success,
     NameInUse,
     ServerLimit,
+    Disabled,
+    PvpTeamsViolation,
     Failed,
 }
 
@@ -117,6 +119,8 @@ pub fn build_char_create_response(outcome: CharCreateOutcome) -> SMSG_CHAR_CREAT
             CharCreateOutcome::ThreeConsecutive => WorldResult::CharNameThreeConsecutive,
             CharCreateOutcome::Success => WorldResult::CharCreateSuccess,
             CharCreateOutcome::NameInUse => WorldResult::CharCreateNameInUse,
+            CharCreateOutcome::Disabled => WorldResult::CharCreateDisabled,
+            CharCreateOutcome::PvpTeamsViolation => WorldResult::CharCreatePvpTeamsViolation,
             CharCreateOutcome::ServerLimit => WorldResult::CharCreateServerLimit,
             CharCreateOutcome::Failed => WorldResult::CharCreateError,
         },

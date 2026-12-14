@@ -10,6 +10,7 @@ scenarios = ["character_management"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/character.rs", function = "character_creation_obeys_the_faction_mask_and_the_first_pvp_team_except_for_staff", rung = "unit" },
     { path = "module/tests/character_creation_rules.rs", function = "realm_creation_rules_apply_at_creation", rung = "durable_module" },
     { path = "crates/lyracore-protocol/src/codec/char.rs", function = "rename_only_sends_the_guid_and_name_on_success", rung = "unit" },
     { path = "module/tests/native_conformance.rs", function = "rename_requires_an_owned_flagged_character_and_swaps_the_folded_name", rung = "durable_module" },
@@ -47,18 +48,6 @@ description = "Operators supply the name patterns and exact reservations on each
 path = "module/src/native/name_policy.rs"
 symbol = "native_set_player_name_policy"
 evidence = "vmangos d9173eca src/game/Database/DBCStores.cpp:236-276,617-627 loads case-insensitive wregex validators and ObjectMgr.cpp:9454-9504 loads reserved_name. LyraCore defaults both pattern lists and the indexed reservation table to empty."
-
-[[known_gaps]]
-description = "On a PvP Realm that disallows both factions on one Account, the Module permits an ordinary player to create an opposing-faction Character. vmangos returns CHAR_CREATE_PVP_TEAMS_VIOLATION."
-path = "module/src/character.rs"
-symbol = "insert_new_character"
-evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:283-310 HandleCharCreateOpcode. Module checks the Account count and start map at character.rs:235-259 without comparing teams."
-
-[[known_gaps]]
-description = "The Module has no per-faction creation switch. vmangos can disable Alliance or Horde creation separately and returns CHAR_CREATE_DISABLED for the disabled faction."
-path = "module/src/native/character.rs"
-symbol = "create"
-evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:189-216 HandleCharCreateOpcode checks the creation mask before validating the request. Module passes the request directly to character.rs:228-259."
 
 [[known_gaps]]
 description = "Character selection still lacks a saved current pet for Warlocks. The Module reads the Hunter current slot, while summoned pets only have a live kind."

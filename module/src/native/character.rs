@@ -143,6 +143,8 @@ pub(super) fn create(
 pub(super) fn create_outcome(refusal: &CreateCharacterRefusal) -> codec::CharCreateOutcome {
     match refusal {
         CreateCharacterRefusal::NameInUse => codec::CharCreateOutcome::NameInUse,
+        CreateCharacterRefusal::FactionDisabled => codec::CharCreateOutcome::Disabled,
+        CreateCharacterRefusal::OppositeTeam => codec::CharCreateOutcome::PvpTeamsViolation,
         CreateCharacterRefusal::AccountFull => codec::CharCreateOutcome::ServerLimit,
         CreateCharacterRefusal::InvalidRaceClass | CreateCharacterRefusal::Refused(_) => {
             codec::CharCreateOutcome::Failed
@@ -374,6 +376,8 @@ mod tests {
         use CreateCharacterRefusal as R;
         for (refusal, code) in [
             (R::NameInUse, 0x31),
+            (R::FactionDisabled, 0x32),
+            (R::OppositeTeam, 0x33),
             (R::AccountFull, 0x34),
             (R::InvalidRaceClass, 0x2F),
             (R::Refused("GUID_RANGE_EXHAUSTED".into()), 0x2F),
