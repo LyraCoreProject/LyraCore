@@ -1367,6 +1367,21 @@ impl Source {
         if c.flags & !31 != 0 {
             return Err("command-flags".into());
         }
+        // Talk credit and group failure accept the player on either side. With no
+        // selector or guard, swapping the original creature and player is immaterial.
+        if matches!(c.kind, 70 | 83)
+            && c.target == 0
+            && c.target_params == [0; 2]
+            && c.flags & 3 != 0
+            && c.flags & 4 == 0
+            && c.condition == 0
+        {
+            let original = Command {
+                flags: c.flags & !3,
+                ..c.clone()
+            };
+            return self.compile_command(&original, compiled, templates);
+        }
         if c.kind == 3 && c.flags & 3 == 0 {
             return delayed::direct_move(self, templates, c);
         }
@@ -1548,6 +1563,8 @@ impl Source {
             6 if actor => c.teleport(),
             70 if target == "provided" && self.quests.contains(&a) => Ok(format!("fail-quest:{a}")),
             83 if target == "provided" => Ok("talk-credit".into()),
+            70 if self.quests.contains(&a) => Ok(format!("fail-quest:{a}:{target}")),
+            83 => Ok(format!("talk-credit:{target}")),
             7 if c.target == 0
                 && c.flags & 7 == 0
                 && d <= 1

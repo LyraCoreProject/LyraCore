@@ -943,10 +943,7 @@ impl Compiling<'_> {
             }
             71 => Ok(format!("respawn-creature:{}", u8::from(a != 0))),
             70 if source.quests.contains(&a) => Ok(format!("creature-control:fail-quest:{a}")),
-            83 => {
-                self.unit_target()?;
-                Ok("creature-control:talk-credit".into())
-            }
+            83 => Ok("creature-control:talk-credit".into()),
             72 | 75 => {
                 self.unit_target()?;
                 Ok(if c.kind == 72 {
@@ -990,14 +987,14 @@ impl Compiling<'_> {
         match c.kind {
             // Object commands check their own participants. Termination accepts any source.
             9 | 11..=13 | 16 | 17 | 31 | 32 | 54 | 61..=66 | 68 | 69 | 76 | 80..=82 | 87 | 89 => {}
-            41 | 86 | 92 => {}
+            41 | 70 | 83 | 86 | 92 => {}
             33 | 34 if self.target.kind() == Kind::Creature => {}
             20 if a == 7 && self.target.kind() == Kind::Creature => {}
             // Sethir's generic script swaps the original speaker back from the target slot.
             0 if matches!(self.actor, Party::Target(Kind::Unit)) => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
-            1 | 5 | 6 | 8 | 10 | 35 | 70 | 73 | 74 | 83 | 90 if self.actor.kind().is_unit() => {}
-            5 | 6 | 8 | 10 | 35 | 70 | 73 | 74 | 83 => return Err(self.refused("source-kind")),
+            1 | 5 | 6 | 8 | 10 | 35 | 73 | 74 | 90 if self.actor.kind().is_unit() => {}
+            5 | 6 | 8 | 10 | 35 | 73 | 74 => return Err(self.refused("source-kind")),
             _ => self.creature_acts()?,
         }
         Ok(instruction)
@@ -2411,6 +2408,31 @@ mod tests {
             compiled_for(&source, ScriptTable::Gossip, swapped),
             Err("command:84:source-kind".into())
         );
+    }
+
+    #[test]
+    fn talk_and_failure_accept_object_pairs_swaps_and_selected_players() {
+        let source = source();
+        for (kind, id, wire) in [(83, 0, "talk-credit"), (70, 41, "fail-quest:41")] {
+            let mut command = step(kind, [id, 0, 0, 0]);
+            let direct = |c: &Command| {
+                source.compile_command(c, &mut super::super::Compiled::default(), &HashSet::new())
+            };
+            for (flags, pair) in [
+                (0, "source>optional-selected"),
+                (SWAP_INITIAL, "selected>source"),
+            ] {
+                command.flags = flags;
+                assert_eq!(direct(&command).unwrap(), wire);
+                assert_eq!(
+                    compiled_for(&source, ScriptTable::GameObject, command.clone()).unwrap(),
+                    format!("{pair},creature-control:{wire}")
+                );
+            }
+            command.flags = 0;
+            command.target = 1;
+            assert_eq!(direct(&command).unwrap(), format!("{wire}:opponent"));
+        }
     }
 
     #[test]
