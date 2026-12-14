@@ -529,12 +529,6 @@ path = "module/src/creatures/cycle/harness.rs"
 function = "a_pet_follows_to_the_owners_left_and_holds_near_a_stationary_owner"
 rung = "unit"
 
-[[known_gaps]]
-description = "Hunter pet focus follows shared four-second clock boundaries. A newly summoned pet that spends focus can regain it before four seconds have passed. vmangos starts a separate four-second countdown for each pet."
-path = "module/src/creatures/cycle/ctx.rs"
-symbol = "powered_to"
-evidence = "vmangos d9173eca src/game/Objects/Pet.cpp Pet::Pet initializes m_focusTimer to 4000 and Pet::RegenerateAll resets it after a single regeneration. Module combat/tables.rs RegenWindow::steps_of counts elapsed clock boundaries."
-
 [[tests]]
 path = "module/tests/pet_spells.rs"
 function = "a_refused_attack_preserves_the_victim_and_a_repeated_order_is_silent"
