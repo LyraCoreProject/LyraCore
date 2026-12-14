@@ -9,7 +9,9 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["guild_petitions"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
+tests = [
+    { path = "module/src/native/petition.rs", function = "a_petition_query_resolves_the_id_even_without_a_charter_guid", rung = "unit" },
+]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -49,12 +51,6 @@ description = "The charter owner sees petition number 1 in item field 22, but a 
 path = "module/src/native/debug/projection.rs"
 symbol = "item_projection"
 evidence = "guild_petitions and guild_membership, guild_roster, guild_authority and guild_emblem, recipient 2, item 4611826755915743314 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:125-130 ITEM_FIELD_ENCHANTMENT."
-
-[[known_gaps]]
-description = "CMSG_PETITION_QUERY resolves the trailing charter item GUID in the Module. vmangos looks up the leading petition ID, so a valid ID with a missing item GUID still gets a response there."
-path = "module/src/native/petition.rs"
-symbol = "receive"
-evidence = "vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:171-185 HandlePetitionQueryOpcode, Server/Packets/Petition.cpp:13-17 QueryPetition::ReadFromWorldPacket. Module native/petition.rs view indexes charter_item_guid."
 
 [[known_gaps]]
 description = "With separate World and Realm shards, World silently drops an offer for a missing charter before Realm can report that the online target is already in a guild or invited."
