@@ -78,6 +78,7 @@ const fn retry(
         condition: Condition::Always,
         slot: ListSlot {
             spell_id,
+            script_id: 0,
             target,
             initial_ms,
             repeat_ms,

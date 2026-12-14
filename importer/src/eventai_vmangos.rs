@@ -914,6 +914,8 @@ impl Source {
                     6433, 6456, 6457, 6458, 6460, 6461, 6463, 6466, 6468, 6801, 6802,
                 ],
             ), // Includes armed Arko’narin and Trey.
+            (12018, &[7655, 7657, 7661]),
+            (11502, &[7636, 7662]),
             (12435, &[9592]), // Razorgore orders the reinforcements to flee.
             (15263, &[11445, 11446, 11447]),
             (15299, &[11343, 11345, 11346, 11347, 11695]),
@@ -1123,7 +1125,12 @@ impl Source {
                 .scripts
                 .get(&id)
                 .ok_or_else(|| format!("missing-command-list:{id}"))?;
+            let before = compiled.instructions.len();
             for command in commands {
+                // ScriptMgr drops an unavailable spell before resolving targets or conditions.
+                if command.kind == 74 && !self.spells.contains(&command.longs[0]) {
+                    continue;
+                }
                 if command.delay != 0 {
                     return Err("event-command-delay".into());
                 }
@@ -1135,7 +1142,7 @@ impl Source {
                         != Some("always")
                 {
                     // These instructions evaluate guards after resolving their participants.
-                    let resolves_pair = matches!(command.kind, 0 | 19 | 23 | 24 | 38 | 39 | 61..=66 | 68 | 69 | 70 | 78 | 79 | 90..=92)
+                    let resolves_pair = matches!(command.kind, 0 | 19 | 23 | 24 | 38 | 39 | 61..=66 | 68 | 69 | 70 | 74 | 78 | 79 | 85 | 90..=92)
                         || command.extra_creature_action()
                         || command.friendly_cast()
                         || (command.kind == 15 && command.flags & !(4 | 8) == 0);
@@ -1211,7 +1218,9 @@ impl Source {
                 }
                 compiled.instructions.push(instruction);
             }
-            compiled.ends.push(compiled.instructions.len() as u32);
+            if compiled.instructions.len() != before {
+                compiled.ends.push(compiled.instructions.len() as u32);
+            }
         }
         if compiled.instructions.is_empty()
             || compiled.instructions.len() > super::RELAY_STEP_BUDGET
@@ -1378,12 +1387,13 @@ impl Source {
         if spell == 0 || !self.spells.contains(&spell) {
             return Err("command:74:missing-spell".into());
         }
-        // Unit::AddAura also has polarity and passive overrides. Only permanence
-        // occurs in this source and can be represented by our Aura expiry.
-        if !matches!(flags, 0 | 8) {
-            return Err("command:74:aura-flags".into());
+        // Keep the existing permanence bit for stored definitions.
+        match flags {
+            0 => Ok(format!("add-aura:{spell}:0")),
+            8 => Ok(format!("add-aura:{spell}:1")),
+            1..=7 | 9..=15 => Ok(format!("add-aura:{spell}:flags.{flags}")),
+            _ => Err("command:74:aura-flags".into()),
         }
-        Ok(format!("add-aura:{spell}:{}", u8::from(flags == 8)))
     }
 
     fn interrupt_casts(&self, command: &Command) -> std::result::Result<String, String> {
@@ -1648,7 +1658,25 @@ impl Source {
         if c.kind == 3 && c.flags & 3 == 0 {
             return delayed::direct_move(self, templates, c);
         }
-        if c.kind == 85 && c.target == 10 && c.flags & 7 == 2 {
+        if matches!(c.kind, 74 | 85)
+            && c.target == 0
+            && c.target_params == [0; 2]
+            && c.flags & 3 != 0
+        {
+            // With no intervening selector the two swaps cancel. TARGET_SELF runs last.
+            let target = match (c.flags & 3 == 3, c.flags & 4 != 0) {
+                (false, false) => "source.provided",
+                (false, true) => "self.provided",
+                (true, false) => "provided",
+                (true, true) => "self",
+            };
+            return if c.kind == 74 {
+                Ok(format!("{}:{target}", self.add_aura(c)?))
+            } else {
+                Ok(format!("send-script-event:{a}:{b}:{target}"))
+            };
+        }
+        if c.kind == 85 && c.target == 10 && c.flags & 7 == 2 && c.condition == 0 {
             let [entry, radius] = c.target_params;
             if radius == 0 || !templates.contains(&u64::from(entry)) {
                 return Err(unsupported());
@@ -1730,7 +1758,7 @@ impl Source {
             || (friendly_cast && c.flags & 2 != 0);
         let selects_creature = matches!(
             (c.kind, c.target),
-            (0 | 26, 10 | 11 | 24) | (15, 10) | (61..=66 | 69, 24)
+            (0 | 26 | 74 | 85, 10 | 11 | 24) | (15, 10) | (61..=66 | 69, 24)
         );
         let swaps_creature = selects_creature && !matches!(c.kind, 15 | 26);
         if c.flags & 3 != 0 && !swaps_creature && !swapped_cast && !friendly_cast {
@@ -1778,7 +1806,9 @@ impl Source {
             }
         } else if selects_creature {
             delayed::creature_selection(self, templates, c)?
-        } else if matches!(c.kind, 0 | 15 | 26 | 61..=66 | 69) && matches!(c.target, 22 | 23) {
+        } else if matches!(c.kind, 0 | 15 | 26 | 61..=66 | 69 | 74 | 85)
+            && matches!(c.target, 22 | 23)
+        {
             c.map_event_unit()?
         } else {
             c.target()?
@@ -1898,6 +1928,8 @@ impl Source {
                 compile_summon(c, compiled)
             }
             74 if target == "self" => self.add_aura(c),
+            74 => Ok(format!("{}:{target}", self.add_aura(c)?)),
+            85 => Ok(format!("send-script-event:{a}:{b}:{target}")),
             14 if actor && c.longs == [0; 4] => Ok("remove-all-auras".into()),
             14 if actor && b == 0 && self.spells.contains(&a) => {
                 Ok(format!("remove-aura:{a}:self"))
@@ -1978,7 +2010,11 @@ impl Source {
             )),
             26 => Ok(format!("attack-start:{target}")),
             28 if actor && a <= 8 => Ok(format!("set-stand-state:{a}")),
-            29 if actor && c.flags & 4 == 0 => c.modify_threat(),
+            29 if a == 0 && c.flags & 3 == 0 => {
+                let percent = c.threat_percent()?;
+                Ok(format!("threat-selected:{percent}:{target}"))
+            }
+            29 if c.flags & 3 == 0 => c.modify_threat(),
             32 if target == "provided" && c.flags & !8 == 0 => self.terminate_condition(c),
             33 if actor => Ok("evade:0".into()),
             42 if c.target <= 1 && a <= 1 => Ok(format!("auto-attack:{a}")),
@@ -2127,16 +2163,29 @@ impl Command {
     }
 
     // ScriptCommand_ModifyThreat selects again using datalong, independently of target_type.
-    fn modify_threat(&self) -> std::result::Result<String, String> {
+    fn threat_percent(&self) -> std::result::Result<i32, String> {
         let percent = self.position[0];
-        if !(-100.0..=100.0).contains(&percent) || percent.fract() != 0.0 {
+        // ThreatManager takes int32, so script.x is truncated toward zero.
+        if !(i32::MIN as f32..-(i32::MIN as f32)).contains(&percent) {
             return Err("command:29:percent".into());
         }
-        let percent = percent as i32;
+        Ok(percent as i32)
+    }
+
+    fn modify_threat(&self) -> std::result::Result<String, String> {
+        let percent = self.threat_percent()?;
         match self.longs {
-            [0, 0, 0, 0] => Ok(format!("threat-selected:{percent}:provided")),
-            [1, 0, 0, 0] => Ok(format!("threat-selected:{percent}:opponent")),
-            [8, 0, 0, 0] => Ok(format!("threat-all:{percent}")),
+            [selector @ 0..=7, ..] => {
+                let target = Command {
+                    target: selector,
+                    target_params: [0; 2],
+                    flags: 0,
+                    ..self.clone()
+                }
+                .target()?;
+                Ok(format!("threat-selected:{percent}:{target}"))
+            }
+            [8, ..] => Ok(format!("threat-all:{percent}")),
             _ => Err("command:29:parameters".into()),
         }
     }

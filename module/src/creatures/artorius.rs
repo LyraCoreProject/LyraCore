@@ -14,6 +14,17 @@ use spacetimedb::{table, ReducerContext, Table};
 
 pub(super) const AMIABLE: u32 = 14531;
 const DOOMBRINGER: u32 = 14535;
+const NELSON: u32 = 14536;
+const SOLENOR: u32 = 14530;
+
+// silithus.cpp npc_solenorAI and winterspring.cpp npc_artoriusAI share the reveal timers.
+fn reveal(entry: u32) -> Option<(Emote, u32)> {
+    match entry {
+        AMIABLE => Some((Emote::OneshotRoar, DOOMBRINGER)),
+        NELSON => Some((Emote::OneshotLaugh, SOLENOR)),
+        _ => None,
+    }
+}
 
 #[table(accessor = game_artorius_reveal)]
 pub struct ArtoriusReveal {
@@ -27,6 +38,9 @@ pub struct ArtoriusReveal {
 crate::outside_table_catalog!(game_artorius_reveal);
 
 pub(super) fn begin(ctx: &ReducerContext, npc: &WorldEntity, invoker: Option<u64>) {
+    if npc.dead || reveal(npc.entry).is_none() {
+        return;
+    }
     let Some(player) = invoker
         .and_then(|guid| ctx.db.game_world_entity().guid().find(guid))
         .filter(|unit| unit.is_player())
@@ -75,18 +89,19 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
             continue;
         }
         let actor = row.actor;
-        let Some(npc) = ctx
+        let Some((npc, (emote, demon))) = ctx
             .db
             .game_world_entity()
             .guid()
             .find(actor)
-            .filter(|unit| unit.entry == AMIABLE && !unit.dead)
+            .filter(|unit| !unit.dead)
+            .and_then(|unit| reveal(unit.entry).map(|pair| (unit, pair)))
         else {
             rows.actor().delete(actor);
             continue;
         };
         if roar {
-            let _ = play_emote(ctx, npc, Emote::OneshotRoar.as_int(), 0);
+            let _ = play_emote(ctx, npc, emote.as_int(), 0);
         }
         if !transform {
             rows.actor().update(row);
@@ -94,7 +109,7 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
         }
         // Doombringer's Reset clears the hunter even if the player has left.
         rows.actor().delete(actor);
-        if update_entry(ctx, actor, DOOMBRINGER).is_ok() {
+        if update_entry(ctx, actor, demon).is_ok() {
             let revision = current_definition_revision(ctx, actor);
             movement::apply(
                 ctx,
@@ -116,7 +131,7 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
 }
 
 pub(super) fn forget(ctx: &ReducerContext, actor: u64) {
-    if lyracore_shared::guid::low(actor) >> 24 == u64::from(AMIABLE) {
+    if reveal((lyracore_shared::guid::low(actor) >> 24) as u32).is_some() {
         ctx.db.game_artorius_reveal().actor().delete(actor);
     }
 }
@@ -124,6 +139,14 @@ pub(super) fn forget(ctx: &ReducerContext, actor: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nelson_laughs_before_revealing_solenor() {
+        let (emote, entry) = reveal(14536).unwrap();
+        assert_eq!(emote.as_int(), Emote::OneshotLaugh.as_int());
+        assert_eq!(entry, 14530);
+        assert!(reveal(entry).is_none());
+    }
 
     #[test]
     fn artorius_roars_once_at_five_seconds_and_transforms_strictly_after_ten() {

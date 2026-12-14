@@ -193,7 +193,13 @@ pub(crate) trait EventAiWorld {
     fn eventai_escort(&mut self, _guid: u64, _leader: Option<u64>) -> bool {
         false
     }
-    fn eventai_add_aura(&mut self, guid: u64, aura: super::ScriptAura) -> bool;
+    fn eventai_add_aura(&mut self, guid: u64, caster: u64, aura: super::ScriptAura) -> bool;
+    fn eventai_send_script_event(
+        &mut self,
+        receiver: u64,
+        invoker: Option<u64>,
+        event: super::model::ScriptEventCondition,
+    ) -> bool;
     fn eventai_remove_aura(&mut self, target_guid: u64, spell_id: u32) -> bool;
     fn eventai_send_nearby(&mut self, source: u64, send: super::NearbyEvent) -> bool;
     fn eventai_group(
@@ -607,6 +613,8 @@ fn evaluate_rule<W: EventAiWorld>(
                             instruction,
                             CreatureInstruction::Cast(_)
                                 | CreatureInstruction::ForcedCast(_)
+                                | CreatureInstruction::AddAura(_)
+                                | CreatureInstruction::SendScriptEvent(_)
                                 | CreatureInstruction::MapEvent(_)
                                 | CreatureInstruction::CreatureGroup(_)
                                 | CreatureInstruction::Presentation(
@@ -767,7 +775,13 @@ fn execute_guarded_instruction<W: EventAiWorld>(
     };
     let script_pair = |target| {
         use super::InstructionTarget::*;
-        let selected = participant(target)?;
+        let selected = match target {
+            CreatureSource(super::relay::RelaySubject::Selected)
+            | CreatureSelf(super::relay::RelaySubject::Selected) => {
+                script_target(ProvidedTarget).filter(|guid| *guid != 0)?
+            }
+            _ => participant(target)?,
+        };
         let (source, target) = match target {
             NearbyRelaySource(_) | CreatureSource(_) => (selected, context.creature_guid),
             CreatureSelf(_) => (selected, selected),
@@ -942,11 +956,30 @@ fn execute_guarded_instruction<W: EventAiWorld>(
             ActionResult::Applied
         }
         CreatureInstruction::AddAura(aura) => {
-            if world.eventai_add_aura(context.creature_guid, *aura) {
-                ActionResult::Applied
-            } else {
-                ActionResult::Refused
+            let Some((recipient, caster)) = script_pair(aura.target) else {
+                return ActionResult::Refused;
+            };
+            action_outcome(world.eventai_add_aura(
+                recipient,
+                if caster == 0 { recipient } else { caster },
+                *aura,
+            ))
+        }
+        CreatureInstruction::SendScriptEvent(send) => {
+            let Some((receiver, invoker)) = script_pair(send.target) else {
+                return ActionResult::Refused;
+            };
+            if world
+                .eventai_unit(receiver)
+                .is_none_or(|unit| unit.is_player)
+            {
+                return ActionResult::Refused;
             }
+            action_outcome(world.eventai_send_script_event(
+                receiver,
+                (invoker != 0).then_some(invoker),
+                send.event,
+            ))
         }
         CreatureInstruction::RemoveAura(remove) => {
             let Some(target_guid) =
@@ -1591,7 +1624,7 @@ fn rule_uses_linked_random(rule: &EventAiRule) -> bool {
         || rule.instructions.iter().any(instruction_uses_linked_choice)
 }
 
-fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
+pub(super) fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
     match instruction {
         CreatureInstruction::Speak(speech) => {
             speech.broadcast_ids.len() > 1 || random_target(speech.target)
@@ -1626,6 +1659,8 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         CreatureInstruction::SpawnAtActor(spawn) => random_target(spawn.target),
         CreatureInstruction::RuledSummon(summon) => random_target(summon.target),
         CreatureInstruction::RuledSpawnAtActor(spawn) => random_target(spawn.target),
+        CreatureInstruction::SendScriptEvent(send) => random_target(send.target),
+        CreatureInstruction::AddAura(aura) => random_target(aura.target),
         CreatureInstruction::RemoveAura(remove) => random_target(remove.target),
         CreatureInstruction::ThrowAiEvent(event) => random_target(event.target),
         CreatureInstruction::ScaleSelectedThreat(scale) => random_target(scale.target),
@@ -1654,7 +1689,6 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::SetStandState(_)
         | CreatureInstruction::SetCommandState(_)
         | CreatureInstruction::SetReactState(_)
-        | CreatureInstruction::AddAura(_)
         | CreatureInstruction::InterruptCasts(_)
         | CreatureInstruction::InterruptDelayedCasts(_)
         | CreatureInstruction::RemoveGuardians(_)
@@ -2003,13 +2037,12 @@ impl EventAiWorld for DatabaseWorld<'_> {
 
     fn eventai_threat(&self, creature_guid: u64) -> Vec<(u64, i64)> {
         use crate::threat::game_threat;
-        crate::threat::rank(
+        crate::threat::rank_entries(
             self.ctx
                 .db
                 .game_threat()
                 .by_creature()
                 .filter(&creature_guid)
-                .map(|row| (row.source_guid, row.threat))
                 .collect(),
         )
     }
@@ -2751,16 +2784,26 @@ impl EventAiWorld for DatabaseWorld<'_> {
         super::movement::follow(self.ctx, guid, &target, follow)
     }
 
-    fn eventai_add_aura(&mut self, guid: u64, aura: super::ScriptAura) -> bool {
-        let Some(actor) = self.ctx.db.game_world_entity().guid().find(guid) else {
+    fn eventai_send_script_event(
+        &mut self,
+        receiver: u64,
+        invoker: Option<u64>,
+        event: super::model::ScriptEventCondition,
+    ) -> bool {
+        super::edges::send_script_event(self.ctx, receiver, event.id, event.data, invoker);
+        true
+    }
+
+    fn eventai_add_aura(&mut self, guid: u64, caster: u64, aura: super::ScriptAura) -> bool {
+        let Some(actor) = self.ctx.db.game_world_entity().guid().find(caster) else {
             return false;
         };
-        crate::spell::cast::resolve::apply_script_auras(
+        crate::spell::cast::resolve::apply_script_aura_flags(
             self.ctx,
             aura.spell_id,
             guid,
             &actor,
-            aura.permanent,
+            aura.flags,
         );
         true
     }

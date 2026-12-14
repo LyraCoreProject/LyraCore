@@ -3339,6 +3339,14 @@ fn script_world(
             .is_some_and(|meta| types.contains(&meta.stored_type))
     };
     roots.extend(movement_script_roots(dump)?);
+    for list in dump.rows("creature_spells")?.iter() {
+        for slot in 1..=lyracore_shared::creature_spell_list::SLOTS_PER_LIST {
+            let id = list.number::<u32>(&format!("scriptId_{slot}"))?;
+            if id != 0 && list.number::<u32>(&format!("spellId_{slot}"))? != 0 {
+                roots.insert((ScriptTable::CreatureSpell, id));
+            }
+        }
+    }
     let scripted_spawns = dump
         .columns("gameobject_scripts", &["id"])?
         .iter()

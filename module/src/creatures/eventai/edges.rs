@@ -735,6 +735,9 @@ pub(crate) fn movement_inform(
         crate::encounter::foulweald::arrived(ctx, &creature, point);
         dungeons::thermaplugg::landed(ctx, &creature, point);
         dungeons::zulfarrak::arrived(ctx, &creature, point);
+        if creature.map_id == 409 && creature.entry == 12018 {
+            crate::instance::molten_core::ragnaros::summoning_arrival(ctx, &creature, point);
+        }
         dungeons::zulgurub::arrived(ctx, &creature, point);
         if creature.entry == 8497 && point == 1 {
             dungeons::sunken_temple::hakkar::arrived(ctx, &creature);
@@ -916,8 +919,14 @@ pub(super) fn send_script_event(
             dungeons::wailing_caverns::escort::start(ctx, &creature, player);
         }
     }
-    if creature.entry == crate::creatures::artorius::AMIABLE && !creature.dead {
-        crate::creatures::artorius::begin(ctx, &creature, invoker);
+    crate::creatures::artorius::begin(ctx, &creature, invoker);
+    if let Some(player) = invoker {
+        if creature.map_id == 409 && creature.entry == 12018 {
+            crate::instance::molten_core::ragnaros::begin_summoning(ctx, &creature, player);
+        }
+        if creature.map_id == 209 && matches!(creature.entry, 7604 | 7607) {
+            dungeons::zulfarrak::select(ctx, &creature, player);
+        }
     }
     if creature.entry == 16230 && event == 7166 && data == 0 && !creature.dead {
         if let Some(player) = invoker {

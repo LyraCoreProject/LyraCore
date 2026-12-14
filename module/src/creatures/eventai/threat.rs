@@ -26,6 +26,7 @@ pub(super) fn execute<W: EventAiWorld>(
                 // ScriptCommand_ModifyThreat continues even when there is no target.
                 return match target {
                     super::InstructionTarget::CurrentOpponent
+                    | super::InstructionTarget::Threat(_)
                     | super::InstructionTarget::ProvidedTarget => ActionResult::Applied,
                     _ => ActionResult::Refused,
                 };

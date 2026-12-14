@@ -28,6 +28,7 @@ pub enum RagnarosPhase {
     Surface(bool),
     Submerged(u64),
     Emerging,
+    Summoning(u8),
 }
 
 #[table(accessor = game_ragnaros_phase, index(accessor = by_due, btree(columns = [due_ms])))]
@@ -216,6 +217,154 @@ fn player_in_reach(ctx: &ReducerContext, boss: &WorldEntity, ranked: &[(u64, i64
     })
 }
 
+// boss_majordomoAI::OnScriptEventHappened and DomoEvent. The instance timer
+// belongs to Executus until Elemental Fire, then Ragnaros can start his own fight.
+pub(crate) fn begin_summoning(ctx: &ReducerContext, domo: &WorldEntity, player: u64) {
+    if domo.dead
+        || domo.instance_id == 0
+        || !ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(player)
+            .is_some_and(|unit| {
+                unit.is_player() && unit.map_id == MAP && unit.instance_id == domo.instance_id
+            })
+    {
+        return;
+    }
+    let _ = crate::creatures::presentation::apply_relay_npc_flags(
+        ctx,
+        domo.guid,
+        domo.npc_flags,
+        crate::creatures::eventai::RelayFlagOperation::Remove,
+    );
+    let timers = ctx.db.game_ragnaros_phase();
+    if timers.instance_id().find(domo.instance_id).is_some() {
+        return;
+    }
+    let now = time::now_ms(ctx);
+    timers.insert(RagnarosTimer {
+        phase: RagnarosPhase::Summoning(0),
+        due_ms: now + 1001,
+        ..RagnarosTimer::surface(domo.guid, domo.instance_id, now, true)
+    });
+}
+
+fn summoning_move(ctx: &ReducerContext, guid: u64, point: u32) {
+    let to = match point {
+        2 => (839.1729, -811.2748, -229.5895),
+        3 => (830.484, -814.4016, -228.9452),
+        4 => (831.484, -815.4016, -228.9452),
+        _ => return,
+    };
+    let _ = crate::creatures::leg::ScriptedMove {
+        to,
+        run: false,
+        travel_ms: 0,
+        pathfinding: true,
+        inform_point: Some(point),
+    }
+    .start(ctx, guid);
+}
+
+pub(crate) fn summoning_arrival(ctx: &ReducerContext, domo: &WorldEntity, point: u32) {
+    if matches!(point, 2 | 3)
+        && ctx
+            .db
+            .game_ragnaros_phase()
+            .creature_guid()
+            .find(domo.guid)
+            .is_some_and(|row| matches!(row.phase, RagnarosPhase::Summoning(_)))
+    {
+        summoning_move(ctx, domo.guid, point + 1);
+    }
+}
+
+fn dialogue_step(ctx: &ReducerContext, domo: &WorldEntity, step: u8) {
+    use crate::creatures::eventai::movement;
+    use crate::encounter::dungeons::dialogue::say_by_guid;
+    use lyracore_protocol::messages::vanilla::Emote;
+    let boss = || {
+        ctx.db
+            .game_world_entity()
+            .by_entry()
+            .filter(BOSS)
+            .filter(|unit| !unit.dead && unit.map_id == MAP && unit.instance_id == domo.instance_id)
+            .map(|unit| (crate::world::distance_sq(ctx, domo, &unit), unit))
+            .filter(|(distance, _)| *distance < 100.0 * 100.0)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, unit)| unit)
+    };
+    match step {
+        6 => {
+            summoning_move(ctx, domo.guid, 2);
+            for (entry, x, y, z, o) in [
+                (
+                    178107,
+                    838.951_f32,
+                    -830.383_f32,
+                    -230.206_f32,
+                    0.837757_f32,
+                ),
+                (178108, 839.279, -831.058, -230.202, 4.90438),
+            ] {
+                let _ = crate::gameobject::script::ObjectSummon {
+                    entry,
+                    seconds: 0,
+                    x_bits: x.to_bits(),
+                    y_bits: y.to_bits(),
+                    z_bits: z.to_bits(),
+                    orientation_bits: o.to_bits(),
+                }
+                .place(ctx, domo.guid);
+            }
+            reactions::cast(ctx, domo, 19774, domo.guid, Direct);
+            say_by_guid(ctx, domo.guid, 7655);
+        }
+        15 => {
+            let _ = movement::apply_relay_orientation(ctx, domo.guid, 5.23196);
+        }
+        21 => say_by_guid(ctx, domo.guid, 7657),
+        28 => {
+            if let Ok(guid) = place_temporary_summon(
+                ctx,
+                domo,
+                BOSS,
+                SummonLocation {
+                    x: 838.308,
+                    y: -831.466,
+                    z: -232.185,
+                    orientation: 2.19911,
+                    lifetime_ms: 7_200_000,
+                    despawn: SummonDespawn::TimedOrDead,
+                },
+            ) {
+                let _ = movement::apply_relay_facing(ctx, domo.guid, Some(guid));
+            }
+        }
+        36 | 60 => {
+            if let Some(mut unit) = boss() {
+                if step == 60 {
+                    unit.target_guid = domo.guid;
+                    unit = unit.update(ctx);
+                }
+                say_by_guid(ctx, unit.guid, if step == 36 { 7636 } else { 7662 });
+                let _ =
+                    crate::creatures::rest::play_emote(ctx, unit, Emote::OneshotRoar.as_int(), 0);
+            }
+        }
+        50 => say_by_guid(ctx, domo.guid, 7661),
+        76 => {
+            crate::combat::clear_lethal_damage_floor(ctx, domo.guid);
+            if let Some(unit) = boss() {
+                reactions::cast(ctx, &unit, 19773, domo.guid, Direct);
+            }
+        }
+        _ => {}
+    }
+}
+
 pub(crate) fn update(ctx: &ReducerContext, scope: &TickScope) {
     let now = time::now_ms(ctx);
     let timers = ctx.db.game_ragnaros_phase();
@@ -226,6 +375,35 @@ pub(crate) fn update(ctx: &ReducerContext, scope: &TickScope) {
         .filter(|row| scope.owns(row.creature_guid, row.instance_id))
         .collect();
     for mut row in due {
+        if let RagnarosPhase::Summoning(mut elapsed) = row.phase {
+            let Some(domo) = ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(row.creature_guid)
+                .filter(|unit| {
+                    unit.entry == 12018
+                        && unit.map_id == MAP
+                        && unit.instance_id == row.instance_id
+                        && !unit.dead
+                })
+            else {
+                timers.creature_guid().delete(row.creature_guid);
+                continue;
+            };
+            if domo.faction_template == 1080 {
+                elapsed += 1;
+                dialogue_step(ctx, &domo, elapsed);
+            }
+            if elapsed == 76 {
+                timers.creature_guid().delete(row.creature_guid);
+            } else {
+                row.phase = RagnarosPhase::Summoning(elapsed);
+                row.due_ms = now + 1001;
+                timers.creature_guid().update(row);
+            }
+            continue;
+        }
         let Some(boss) = ctx
             .db
             .game_world_entity()
@@ -241,6 +419,7 @@ pub(crate) fn update(ctx: &ReducerContext, scope: &TickScope) {
             continue;
         }
         match row.phase {
+            RagnarosPhase::Summoning(_) => unreachable!("handled before boss combat"),
             RagnarosPhase::Surface(first) => {
                 let ranked = crate::threat::ranked(ctx, boss.guid);
                 if now < row.due_ms {

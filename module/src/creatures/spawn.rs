@@ -277,7 +277,7 @@ pub struct CreatureSpellListSlot {
     pub initial_max_ms: u32,
     pub repeat_min_ms: u32,
     pub repeat_max_ms: u32,
-    // vmangos `creature_spells_scripts` id; nothing runs it (docs/schema.md#creature-spell-lists).
+    // vmangos `creature_spells_scripts` id, started after a successful slot cast.
     pub script_id: u32,
     // SpellRange.dbc id. Older slots contain only the spell's maximum range.
     #[default(0u32)]

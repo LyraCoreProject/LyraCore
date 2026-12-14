@@ -189,7 +189,7 @@ fn land(ctx: &ReducerContext, unit: &WorldEntity) {
         })
         .collect();
     for mut row in players {
-        row.threat = threat::threat_after_percent_scale(row.threat, -100);
+        row.scale(-100);
         threats.id().update(row);
     }
 }

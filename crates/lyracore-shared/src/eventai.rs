@@ -36,10 +36,11 @@ pub enum ScriptTable {
     GameObject,
     AreaTrigger,
     Spell,
+    CreatureSpell,
 }
 
 impl ScriptTable {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Generic,
         Self::QuestStart,
         Self::QuestEnd,
@@ -49,6 +50,7 @@ impl ScriptTable {
         Self::GameObject,
         Self::AreaTrigger,
         Self::Spell,
+        Self::CreatureSpell,
     ];
 
     pub const MAX_SCRIPT_ID: u32 = (1 << Self::ID_BITS) - 1;
@@ -67,6 +69,7 @@ impl ScriptTable {
             Self::GameObject => "gameobject_scripts",
             Self::Spell => "spell_scripts",
             Self::AreaTrigger => "areatrigger_scripts",
+            Self::CreatureSpell => "creature_spells_scripts",
         }
     }
 
@@ -78,7 +81,9 @@ impl ScriptTable {
         }
         // Split the area-trigger namespace so existing catalogue IDs stay stable.
         let tag = match self {
-            Self::Spell | Self::AreaTrigger if script_id >= 1 << 28 => return None,
+            Self::AreaTrigger if script_id >= 1 << 28 => return None,
+            Self::Spell | Self::CreatureSpell if script_id >= 1 << 27 => return None,
+            Self::CreatureSpell => 31 << 27,
             Self::Spell => 15 << 28,
             _ => (self as u32) << Self::ID_BITS,
         };
@@ -178,7 +183,8 @@ mod tests {
         for table in ScriptTable::ALL {
             assert_eq!(table.relay_id(0), None);
             let max = match table {
-                ScriptTable::Spell | ScriptTable::AreaTrigger => (1 << 28) - 1,
+                ScriptTable::AreaTrigger => (1 << 28) - 1,
+                ScriptTable::Spell | ScriptTable::CreatureSpell => (1 << 27) - 1,
                 _ => ScriptTable::MAX_SCRIPT_ID,
             };
             assert!(table.relay_id(max).is_some());

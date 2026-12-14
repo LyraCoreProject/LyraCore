@@ -237,6 +237,64 @@ fn percent_threat_instructions_apply_in_source_order_and_keep_zero_rows() {
 }
 
 #[test]
+fn script_event_delivers_both_fields_to_the_actor_with_the_supplied_invoker() {
+    let definition =
+        aggro_threat_definition(vec![
+            parse_instruction("send-script-event:0:7166:provided").unwrap()
+        ]);
+    let mut scenario = world()
+        .player(SECOND_TARGET, point(6.0))
+        .eventai_native_definition(definition);
+    dispatch_aggro(&mut scenario, Some(SECOND_TARGET));
+    assert_eq!(
+        scenario.script_events,
+        [(
+            CREATURE,
+            Some(SECOND_TARGET),
+            ScriptEventCondition { id: 0, data: 7166 }
+        )]
+    );
+}
+
+#[test]
+fn aura_command_distinguishes_the_recipient_from_the_selected_caster() {
+    let definition = aggro_threat_definition(vec![
+        parse_instruction("add-aura:42:flags.14:provided").unwrap(),
+        parse_instruction("add-aura:43:0:source.provided").unwrap(),
+    ]);
+    let mut scenario = world()
+        .player(SECOND_TARGET, point(6.0))
+        .eventai_native_definition(definition);
+    dispatch_aggro(&mut scenario, Some(SECOND_TARGET));
+    assert_eq!(
+        scenario.script_auras,
+        [(CREATURE, SECOND_TARGET, 14), (SECOND_TARGET, CREATURE, 0)]
+    );
+    assert!(scenario.eventai_has_aura(SECOND_TARGET, 43));
+    assert!(scenario.eventai_has_aura(CREATURE, 42));
+    assert!(!scenario.eventai_has_aura(SECOND_TARGET, 42));
+}
+
+#[test]
+fn threat_below_minus_one_hundred_removes_only_the_selected_reference() {
+    let definition = aggro_threat_definition(vec![
+        CreatureInstruction::ScaleSelectedThreat(ScaleSelectedThreatInstruction {
+            percent: -101,
+            target: InstructionTarget::SecondThreat,
+        }),
+        CreatureInstruction::ScaleAllThreat(ScaleAllThreatInstruction { percent: 150 }),
+    ]);
+    let mut scenario = world()
+        .player(SECOND_TARGET, point(6.0))
+        .threat(CREATURE, TARGET, 100)
+        .threat(CREATURE, SECOND_TARGET, 50)
+        .eventai_native_definition(definition);
+    dispatch_aggro(&mut scenario, Some(TARGET));
+    assert_eq!(scenario.threat_value(CREATURE, SECOND_TARGET), None);
+    assert_eq!(scenario.threat_value(CREATURE, TARGET), Some(250));
+}
+
+#[test]
 fn absent_selected_threat_target_refuses_without_fallback() {
     let definition = aggro_threat_definition(vec![CreatureInstruction::ScaleSelectedThreat(
         ScaleSelectedThreatInstruction {

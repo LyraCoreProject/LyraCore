@@ -2369,9 +2369,9 @@ Threat targets follow vmangos `SpellEntry::IsTargetInRange`. Ordinary ranges inc
 and exclude the maximum, measured after subtracting both combat reaches. Combat range uses
 horizontal Melee Reach. A self-only spell reaches through its first effect radius or, when it has
 none, through any triggered spell. A GameObject target (13 to 15, 29) is never a unit,
-so the slot never casts, as in vmangos. The Module stores a slot's `script_id` without running
-the script. vmangos starts a `creature_spells_scripts` script after the cast. No Relay Definition
-carries those scripts.
+so the slot never casts, as in vmangos. After a successful cast the Module starts the slot's
+`creature_spells_scripts` Relay Definition with the caster and chosen target. Sandstalker's
+Burrow uses its native handler, which also schedules the follow-up attack.
 
 `CF_MAIN_RANGED_SPELL` gives a caster its movement. When the slot's cast starts, the creature
 stops, faces its victim, and neither chases nor swings. When the cast is refused or its roll

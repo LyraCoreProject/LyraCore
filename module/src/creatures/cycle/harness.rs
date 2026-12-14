@@ -302,6 +302,8 @@ struct Scenario {
     script_stones: Vec<(u64, u32)>,
     script_taxis: Vec<(u64, u32)>,
     script_changes: Vec<(u64, eventai::relay::ScriptChange)>,
+    script_events: Vec<(u64, Option<u64>, eventai::ScriptEventCondition)>,
+    script_auras: Vec<(u64, u64, u8)>,
     script_items: Vec<(u64, eventai::relay::ScriptItem)>,
     script_sounds: RefCell<Vec<(u64, u32, eventai::SoundPlayback)>>,
     eventai_sounds: RefCell<Vec<(u64, u32, u8)>>,
@@ -1881,13 +1883,20 @@ impl EventAiWorld for Scenario {
 
     fn eventai_scale_selected_threat(&mut self, operation: crate::threat::ScaleSelectedThreat) {
         let mut threats = self.threat.borrow_mut();
-        if let Some(threat) = threats.get_mut(&(operation.creature_guid, operation.source_guid)) {
+        let key = (operation.creature_guid, operation.source_guid);
+        if operation.percent < -100 {
+            threats.remove(&key);
+        } else if let Some(threat) = threats.get_mut(&key) {
             *threat = crate::threat::threat_after_percent_scale(*threat, operation.percent);
         }
     }
 
     fn eventai_scale_all_threat(&mut self, operation: crate::threat::ScaleAllThreat) {
         let mut threats = self.threat.borrow_mut();
+        if operation.percent < -100 {
+            threats.retain(|(owner, _), _| *owner != operation.creature_guid);
+            return;
+        }
         for ((creature_guid, _), threat) in threats.iter_mut() {
             if *creature_guid == operation.creature_guid {
                 *threat = crate::threat::threat_after_percent_scale(*threat, operation.percent);
@@ -2860,7 +2869,18 @@ impl EventAiWorld for Scenario {
         }
     }
 
-    fn eventai_add_aura(&mut self, guid: u64, aura: eventai::ScriptAura) -> bool {
+    fn eventai_send_script_event(
+        &mut self,
+        receiver: u64,
+        invoker: Option<u64>,
+        event: eventai::ScriptEventCondition,
+    ) -> bool {
+        self.script_events.push((receiver, invoker, event));
+        true
+    }
+
+    fn eventai_add_aura(&mut self, guid: u64, caster: u64, aura: eventai::ScriptAura) -> bool {
+        self.script_auras.push((guid, caster, aura.flags));
         if self.eventai_unit(guid).is_none() {
             return false;
         }

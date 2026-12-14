@@ -1567,6 +1567,7 @@ pub(in crate::creatures) fn set_chase_mode(ctx: &ReducerContext, guid: u64, chas
 fn list_slot(row: &CreatureSpellListSlot) -> ListSlot {
     ListSlot {
         spell_id: row.spell_id,
+        script_id: row.script_id,
         range_index: row.range_index,
         probability: row.probability,
         target: SlotTarget::of(row.cast_target, row.target_param_1, row.target_param_2),
@@ -2498,8 +2499,17 @@ impl SpellListSink for CtxWorld<'_> {
         if unit.map_id == 509 && caster.named.is_some() {
             crate::creatures::ruins::cast_started(self.ctx, &unit, slot.spell_id);
         }
-        if slot.spell_id == 26381 {
+        if slot.spell_id == 26381 && caster.list_id == 153230 && unit.entry == 15323 {
+            // The native Burrow callback also schedules the delayed attack.
             super::aq_trash::burrowed(self.ctx, &unit, caster.list_id, target);
+        } else if slot.script_id != 0 {
+            crate::creatures::eventai::relay::start_script(
+                self.ctx,
+                lyracore_shared::eventai::ScriptTable::CreatureSpell,
+                slot.script_id,
+                unit.guid,
+                target,
+            );
         }
         if unit.map_id == 309 && caster.named.is_some() {
             crate::encounter::dungeons::zulgurub::creatures::cast_started(
