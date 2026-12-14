@@ -13,7 +13,7 @@ use crate::{
 };
 pub(crate) use lyracore_shared::constants::unit_flags::SCRIPT_UNIT_FLAGS;
 use lyracore_shared::constants::unit_flags::{
-    IMMUNE_TO_NPC, IMMUNE_TO_PLAYER, NOT_ATTACKABLE_1, NOT_SELECTABLE, PACIFIED, SPAWNING,
+    IMMUNE_TO_NPC, IMMUNE_TO_PLAYER, NOT_ATTACKABLE_1, NOT_SELECTABLE, PACIFIED, SPAWNING, STUNNED,
 };
 use lyracore_shared::item::item_class;
 
@@ -21,7 +21,8 @@ use lyracore_shared::item::item_class;
 const DEFAULT_BOUNDING_RADIUS_YD: f32 = 0.389;
 
 const RAJAXX_CLIENT_PROJECTION: u32 = 0x0000_0040;
-const PRESENTATION_UNIT_FLAGS: u32 = SCRIPT_UNIT_FLAGS | RAJAXX_CLIENT_PROJECTION;
+// Stun is a live flag shared with Aura handling. A later projection must not restore it.
+const PRESENTATION_UNIT_FLAGS: u32 = (SCRIPT_UNIT_FLAGS & !STUNNED) | RAJAXX_CLIENT_PROJECTION;
 
 /// Shows the virtual equipment of three item entries on a creature; entry 0 clears a slot.
 pub(crate) fn equip_swap(
@@ -488,8 +489,8 @@ pub(crate) fn apply_eventai_instruction(
         };
         apply_display(&mut entity, &mut state, change.action, model);
     } else {
-        project(ctx, &mut entity, &base, &state);
         apply_once(&mut entity, instruction);
+        project(ctx, &mut entity, &base, &state);
     }
     entity.update(ctx);
     if table.creature_guid().find(creature_guid).is_some() {
@@ -534,6 +535,10 @@ fn apply_once(entity: &mut crate::WorldEntity, instruction: CreaturePresentation
     match instruction {
         CreaturePresentationInstruction::SetCreatureMount { mount } => {
             entity.mount_display_id = mount.display_id();
+        }
+        CreaturePresentationInstruction::ModifyUnitFlags(change) if change.flags & STUNNED != 0 => {
+            entity.unit_flags =
+                apply_relay_flags(entity.unit_flags, change.flags, change.operation);
         }
         CreaturePresentationInstruction::EmptyMana => entity.power = 0,
         _ => {}
@@ -1238,6 +1243,15 @@ mod tests {
         assert!(crate::combat::targetable_by((0, true), (PACIFIED, false)));
         modify_unit_flags(&mut state, held, 131970, RelayFlagOperation::Remove);
         assert_eq!(project_unit_flags(held, 131970, &state), IN_COMBAT);
+    }
+
+    #[test]
+    fn scripted_stun_survives_projection_until_cleared() {
+        let state = presentation();
+        let stunned = apply_relay_flags(0, STUNNED, RelayFlagOperation::Add);
+        assert_eq!(project_unit_flags(stunned, 0, &state) & STUNNED, STUNNED);
+        let recovered = apply_relay_flags(stunned, STUNNED, RelayFlagOperation::Remove);
+        assert_eq!(project_unit_flags(recovered, STUNNED, &state) & STUNNED, 0);
     }
 
     #[test]

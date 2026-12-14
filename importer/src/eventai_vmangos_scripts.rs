@@ -1344,6 +1344,22 @@ mod tests {
     }
 
     #[test]
+    fn both_compilers_keep_the_land_mine_stun_and_thekal_recovery() {
+        let source = source();
+        for (mode, action) in [(1, "add"), (2, "remove")] {
+            let command = step(4, [46, 262144, mode, 0]);
+            let wire = format!("modify-unit-flags:262144:{action}");
+            assert_eq!(
+                source
+                    .compile_command(&command, &mut Default::default(), &HashSet::new())
+                    .unwrap(),
+                wire
+            );
+            assert!(compiled(&source, &[command]).unwrap()[0].ends_with(&wire));
+        }
+    }
+
+    #[test]
     fn both_compilers_keep_saved_variable_zeroes_and_unsigned_values() {
         let source = source();
         for (index, value) in [(0, 0), (30011, 6), (1, u32::MAX)] {

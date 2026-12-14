@@ -238,9 +238,14 @@ pub mod unit_flags {
     pub const IN_COMBAT: u32 = 0x0008_0000;
     pub const TAXI_FLIGHT: u32 = 0x0010_0000;
 
-    /// Command 4 can override spawning, attack protection, both immunities, pacification and selection.
-    pub const SCRIPT_UNIT_FLAGS: u32 =
-        SPAWNING | NOT_ATTACKABLE_1 | IMMUNE_TO_PLAYER | IMMUNE_TO_NPC | PACIFIED | NOT_SELECTABLE;
+    /// Command 4 can override spawning, attack protection, both immunities, pacification, stun and selection.
+    pub const SCRIPT_UNIT_FLAGS: u32 = SPAWNING
+        | NOT_ATTACKABLE_1
+        | IMMUNE_TO_PLAYER
+        | IMMUNE_TO_NPC
+        | PACIFIED
+        | STUNNED
+        | NOT_SELECTABLE;
 }
 
 pub mod tracer_spell {
