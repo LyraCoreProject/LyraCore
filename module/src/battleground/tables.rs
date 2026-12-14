@@ -23,6 +23,8 @@ pub struct BattlegroundTemplate {
     pub horde_start_loc: u32,
     pub alliance_start_o: f32,
     pub horde_start_o: f32,
+    #[default(0u32)]
+    pub player_loot_id: u32,
 }
 
 #[table(accessor = game_battlemaster)]
