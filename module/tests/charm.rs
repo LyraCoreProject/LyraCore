@@ -297,6 +297,11 @@ fn charmer(name: &str) -> Charmer {
         &shard.query_rows("SELECT guid FROM game_character WHERE name = 'Charmer'")[0],
         "guid",
     );
+    // A returning Hunter has finished the opening cinematic. During it hostile
+    // targeted spells and movement are unavailable, even with godmode off.
+    shard.assert_sql(&format!(
+        "UPDATE game_character SET played_total_secs = 1 WHERE guid = {guid}"
+    ));
     let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
     connection.call("native_world_open", json!([42])).unwrap();
     connection
@@ -356,6 +361,15 @@ impl Charmer {
                 &target.to_string(),
             ],
         );
+        self.finish_control_batch(self.guid, spell);
+    }
+
+    fn finish_control_batch(&self, caster: u64, spell: u32) {
+        // Player crowd control lands at the next 400 ms boundary. Mind Control
+        // is channelled and a creature cast is immediate.
+        if caster == self.guid && matches!(spell, CHARM | POSSESS | EYES) {
+            self.shard.assert_call("debug_advance_roll_batch", &["8"]);
+        }
     }
 
     fn cast_is_refused(&self, spell: u32, target: u64, cause: &str) {
@@ -376,6 +390,7 @@ impl Charmer {
             "debug_force_cast_at",
             &[&caster.to_string(), &spell.to_string(), &target.to_string()],
         );
+        self.finish_control_batch(caster, spell);
     }
 
     /// Tames a boar beside the Character into its Hunter pet and returns the pet.

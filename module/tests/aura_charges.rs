@@ -551,6 +551,7 @@ fn inner_fire_spends_a_charge_on_each_hit_taken_and_goes_after_twenty() {
 fn stormstrike_with_a_magic_proc_mask_spends_charges_only_on_nature_spells() {
     let mut standalone = Standalone::start("aura-charges-stormstrike");
     let wolf = stage(&mut standalone);
+    standalone.clear_schedule("game_melee_schedule");
     aura_spell(
         &standalone,
         Charged {
@@ -577,6 +578,7 @@ fn stormstrike_with_a_magic_proc_mask_spends_charges_only_on_nature_spells() {
         "debug_apply_damage",
         &[&wolf.to_string(), "1", &PLAYER.to_string()],
     );
+    settle_victim_procs(&standalone);
     assert_eq!(
         charges(&standalone, wolf, STORMSTRIKE),
         Some(2),
@@ -588,6 +590,7 @@ fn stormstrike_with_a_magic_proc_mask_spends_charges_only_on_nature_spells() {
         &format!("damage_class = {DAMAGE_CLASS_NONE}"),
     );
     cast(&standalone, NATURE_BOLT, wolf);
+    settle_victim_procs(&standalone);
     assert_eq!(
         charges(&standalone, wolf, STORMSTRIKE),
         Some(2),
@@ -599,8 +602,10 @@ fn stormstrike_with_a_magic_proc_mask_spends_charges_only_on_nature_spells() {
         &format!("damage_class = {DAMAGE_CLASS_MAGIC}"),
     );
     cast(&standalone, NATURE_BOLT, wolf);
+    settle_victim_procs(&standalone);
     assert_eq!(charges(&standalone, wolf, STORMSTRIKE), Some(1));
     cast(&standalone, NATURE_BOLT, wolf);
+    settle_victim_procs(&standalone);
     assert_eq!(
         charges(&standalone, wolf, STORMSTRIKE),
         None,
@@ -1295,6 +1300,8 @@ fn a_stun_lands_on_a_creature_before_its_template_mask_is_set_and_is_refused_aft
     control_spell(&standalone, STUN_FIXTURE, M_STUN, MECHANIC_STUN);
 
     cast(&standalone, STUN_FIXTURE, stunned_wolf);
+    // cast advanced the first 50 ms of the 400 ms control batch.
+    standalone.assert_call("debug_advance_roll_batch", &["7"]);
     assert!(
         aura_column(&standalone, stunned_wolf, STUN_FIXTURE, "stacks").is_some(),
         "a creature is stunned before its template has a mask"
@@ -3348,7 +3355,12 @@ fn hit_player(standalone: &Standalone, wolf: u64) {
         "debug_apply_damage",
         &[&PLAYER.to_string(), "1", &wolf.to_string()],
     );
-    advance(standalone);
+    settle_victim_procs(standalone);
+}
+
+// Damage queues the victim's proc pass on the attacker's 800 ms update.
+fn settle_victim_procs(standalone: &Standalone) {
+    standalone.assert_call("debug_advance_roll_batch", &["16"]);
 }
 
 fn swing(standalone: &Standalone) {

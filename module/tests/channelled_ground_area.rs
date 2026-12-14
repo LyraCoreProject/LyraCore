@@ -1164,6 +1164,9 @@ fn a_fire_trap_effects_hit_activates_its_casters_trap_proc_and_another_hunter_sp
     };
 
     strike();
+    // The first strike uses the Freezing Trap family mask. It lands at the
+    // next crowd-control batch, before we change the spell to a fire trap.
+    shard.assert_call("debug_advance_roll_batch", &["7"]);
     assert!(health(&shard, wolf) < WOLF_HEALTH);
     assert_eq!(
         trap_activations(&shard),
