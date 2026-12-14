@@ -229,7 +229,7 @@ impl Stage {
         request(
             &mut self.connection,
             CMSG_GAMEOBJ_USE,
-            chest.to_le_bytes().into(),
+            wire_guid(chest).to_le_bytes().into(),
         )
     }
 
@@ -245,7 +245,7 @@ impl Stage {
         request(
             &mut self.connection,
             CMSG_LOOT_RELEASE,
-            source.to_le_bytes().into(),
+            wire_guid(source).to_le_bytes().into(),
         )
     }
 
@@ -601,7 +601,7 @@ impl Stage {
     fn until_window(&mut self, packets: Vec<(u16, Vec<u8>)>, source: u64) -> Vec<(u16, Vec<u8>)> {
         delivered_while(&mut self.connection, packets, |packets| {
             !packets.iter().any(|(opcode, body)| {
-                *opcode == SMSG_LOOT_RESPONSE && body[..8] == source.to_le_bytes()
+                *opcode == SMSG_LOOT_RESPONSE && body[..8] == wire_guid(source).to_le_bytes()
             })
         })
     }
@@ -691,8 +691,21 @@ fn cast_refused(reason: u8) -> (u16, Vec<u8>) {
     (SMSG_CAST_RESULT, body)
 }
 
+// debug_spawn_gameobject uses the template entry as its spawn counter.
+// The client sees both the entry and the counter, while database queries use the latter.
+fn wire_guid(source: u64) -> u64 {
+    if lyracore_shared::guid::is_gameobject(source)
+        && lyracore_shared::guid::low(source)
+            <= u64::from(lyracore_package_delta::OPERATOR_SPAWN_ID_CEIL)
+    {
+        source | (lyracore_shared::guid::low(source) << 24)
+    } else {
+        source
+    }
+}
+
 fn release_response(source: u64) -> (u16, Vec<u8>) {
-    let mut body = source.to_le_bytes().to_vec();
+    let mut body = wire_guid(source).to_le_bytes().to_vec();
     body.push(1);
     (SMSG_LOOT_RELEASE_RESPONSE, body)
 }
@@ -708,7 +721,9 @@ fn window(packets: &[(u16, Vec<u8>)], source: u64) -> Vec<u8> {
     packets
         .iter()
         .find(|(opcode, body)| {
-            *opcode == SMSG_LOOT_RESPONSE && body[..8] == source.to_le_bytes() && body[8] != 0
+            *opcode == SMSG_LOOT_RESPONSE
+                && body[..8] == wire_guid(source).to_le_bytes()
+                && body[8] != 0
         })
         .unwrap_or_else(|| panic!("no Loot Window on {source}: {packets:?}"))
         .1
@@ -961,7 +976,7 @@ fn only_a_successful_open_lock_cast_advances_the_gameobject_spell_objective() {
     let cast = |stage: &mut Stage| {
         stage.pick_target(SpellCastTargets_SpellCastTargetFlags::new_gameobject(
             SpellCastTargets_SpellCastTargetFlags_Gameobject::Gameobject {
-                gameobject: Guid::new(chest),
+                gameobject: Guid::new(wire_guid(chest)),
             },
         ));
         stage.shard.query_rows(&format!(
@@ -1013,7 +1028,7 @@ fn picking_a_chest_opens_its_loot_window_without_a_second_use() {
     );
     let packets = stage.pick_target(SpellCastTargets_SpellCastTargetFlags::new_gameobject(
         SpellCastTargets_SpellCastTargetFlags_Gameobject::Gameobject {
-            gameobject: Guid::new(chest),
+            gameobject: Guid::new(wire_guid(chest)),
         },
     ));
     let picked = window(&packets, chest);
@@ -1194,7 +1209,7 @@ fn a_goober_casts_only_after_its_quest_gate_passes() {
         "SELECT id FROM game_aura WHERE target_guid = {} AND spell_id = {PREVENT_FLEEING_SELF}",
         stage.character
     );
-    let page = (0x1df, object.to_le_bytes().to_vec());
+    let page = (0x1df, wire_guid(object).to_le_bytes().to_vec());
     assert!(stage.use_chest(object).contains(&page));
     assert_eq!(stage.chest_row(object).0, "0");
     assert!(stage.shard.query_rows(&aura).is_empty());
@@ -1261,9 +1276,12 @@ fn a_sandworm_base_animates_once_and_is_removed_after_its_second_use() {
         &[("entry", &180795), ("script_name", &"go_sandworm_base")],
     );
     let packets = stage.use_chest(base);
-    assert!(packets
-        .iter()
-        .any(|(opcode, body)| *opcode == 0x0b3 && body.starts_with(&base.to_le_bytes())));
+    assert!(
+        packets
+            .iter()
+            .any(|(opcode, body)| *opcode == 0x0b3
+                && body.starts_with(&wire_guid(base).to_le_bytes()))
+    );
     stage.force_due(base);
     assert_eq!(stage.chest_row(base).0, "0");
     stage.use_chest(base);
@@ -1733,7 +1751,7 @@ fn the_tablet_of_theka_always_shows_its_text_and_credits_an_active_quest_once() 
         "game_gameobject_script_start",
         &[("entry", &COIN_CHEST), ("script_name", &"go_table_theka")],
     );
-    let mut menu = tablet.to_le_bytes().to_vec();
+    let mut menu = wire_guid(tablet).to_le_bytes().to_vec();
     menu.extend(1653u32.to_le_bytes());
     menu.extend([0; 8]);
     let reply = (0x17d, menu);
@@ -1815,7 +1833,6 @@ fn a_chest_with_a_fixed_money_range_shows_that_money() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_chests_money_goes_to_the_group_members_in_range_in_two_dimensions() {
-    const PLAYER_TYPE_MASK: u32 = 0x19;
     let mut stage = stage("item-loot-chest-group-money");
     let at = stage.shard.query_rows(&format!(
         "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {}",
@@ -1823,19 +1840,13 @@ fn a_chests_money_goes_to_the_group_members_in_range_in_two_dimensions() {
     ))[0]
         .clone();
     let coordinate = |name: &str| at[name].parse::<f32>().unwrap();
-    let (above, beyond) = (900_801u64, 900_802u64);
-    for (guid, dx) in [(above, 70.0f32), (beyond, 80.0)] {
-        stage.shard.insert_row(
-            "game_world_entity",
-            &[
-                ("guid", &guid),
-                ("type_mask", &PLAYER_TYPE_MASK),
-                ("map_id", &at["map_id"]),
-                ("x", &(coordinate("x") + dx)),
-                ("y", &coordinate("y")),
-                ("z", &(coordinate("z") + 100.0)),
-            ],
-        );
+    let above = super::loot_refusals::provision_second(&stage.shard);
+    let beyond = super::add_observer(&stage.shard, 0, 0);
+    stage
+        .shard
+        .assert_call("debug_spawn_player_entity", &[&beyond.to_string()]);
+    for (guid, dx) in [(above, 70.0f32), (beyond, 80.)] {
+        stage.shard.assert_sql(&format!("UPDATE game_world_entity SET money = 0, map_id = {}, x = {}, y = {}, z = {} WHERE guid = {guid}",at["map_id"],coordinate("x")+dx,coordinate("y"),coordinate("z")+100.));
     }
     stage.shard.assert_call(
         "debug_stage_meeting_stone_group",
@@ -1889,7 +1900,8 @@ fn a_fully_looted_chest_disappears_at_its_release_and_respawns_its_delay_later()
     assert!(!stage.shown(chest));
     assert!(released
         .iter()
-        .any(|(opcode, body)| *opcode == SMSG_DESTROY_OBJECT && body == &chest.to_le_bytes()));
+        .any(|(opcode, body)| *opcode == SMSG_DESTROY_OBJECT
+            && body == &wire_guid(chest).to_le_bytes()));
     assert_eq!(stage.loot_rows(chest), 0);
 
     stage
