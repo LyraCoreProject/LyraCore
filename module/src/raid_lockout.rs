@@ -1,7 +1,7 @@
 //! Before changing Raid Lockouts or the Raid Reset, read docs/instance-lifecycle.md#raid-lockouts.
 
 use lyracore_shared::constants::creature_traits;
-use spacetimedb::{log, reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
+use spacetimedb::{log, reducer, table, Identity, ReducerContext, ScheduleAt, Table, TimeDuration};
 
 use crate::{game_creature_template, game_map, game_world_entity, GameMap, WorldEntity};
 
@@ -27,6 +27,8 @@ pub struct RaidLockout {
     pub instance_id: u64,
     /// The map's Raid Reset that ends it, in Realm Clock microseconds.
     pub reset_at_micros: i64,
+    #[default(None::<Identity>)]
+    pub world: Option<Identity>,
 }
 
 crate::character_owned!(delete, fn sweep_delete_game_raid_lockout(ctx, character_guid) {
@@ -51,6 +53,62 @@ pub struct InstanceSave {
     pub instance_id: u64,
     pub map_id: u32,
     pub reset_at_micros: i64,
+}
+
+/// Membership belongs to the save and expires with it. The Character's
+/// RaidLockout travels, but a leader change can reach this host while the
+/// leader is on a different World Shard.
+#[table(
+    accessor = game_raid_save_member,
+    index(accessor = by_member, btree(columns = [member])),
+    index(accessor = by_instance, btree(columns = [instance_id]))
+)]
+pub struct RaidSaveMember {
+    #[primary_key]
+    pub id: u128,
+    pub member: u64,
+    pub map_id: u32,
+    pub instance_id: u64,
+}
+crate::outside_table_catalog!(game_raid_save_member);
+
+fn remember_member(ctx: &ReducerContext, member: u64, map: u32, instance_id: u64) {
+    let members = ctx.db.game_raid_save_member();
+    let id = group_key(member, map);
+    members.id().delete(id);
+    members.insert(RaidSaveMember {
+        id,
+        member,
+        map_id: map,
+        instance_id,
+    });
+}
+
+fn member_runs(
+    memberships: impl Iterator<Item = (u32, u64)>,
+    active: impl Fn(u32, u64) -> bool,
+) -> Vec<(u32, u64)> {
+    memberships.filter(|&(map, run)| active(map, run)).collect()
+}
+
+/// Local saves only. Include the travelling rows for pre-upgrade saves
+/// whose members have not yet been recorded on this host.
+pub(crate) fn saved_runs_here(ctx: &ReducerContext, member: u64) -> Vec<(u32, u64)> {
+    let memberships = ctx
+        .db
+        .game_raid_save_member()
+        .by_member()
+        .filter(member)
+        .map(|row| (row.map_id, row.instance_id));
+    let carried = active_lockouts(ctx, member)
+        .filter(|row| host(ctx, row) == ctx.database_identity())
+        .map(|row| (row.map_id, row.instance_id));
+    let mut runs = member_runs(memberships.chain(carried), |map, run| {
+        save_of(ctx, map, run).is_some()
+    });
+    runs.sort_unstable();
+    runs.dedup();
+    runs
 }
 
 /// Permanent Group binds are independent of a run's temporary owner.
@@ -383,21 +441,26 @@ fn lock(ctx: &ReducerContext, guid: u64, map_id: u32, instance_id: u64, reset_at
         .filter(&guid)
         .filter(|lockout| lockout.map_id == map_id)
         .collect();
-    if held
+    if let Some(existing) = held
         .iter()
-        .any(|lockout| !lapsed(lockout.reset_at_micros, now))
+        .find(|lockout| !lapsed(lockout.reset_at_micros, now))
     {
+        if existing.instance_id == instance_id && host(ctx, existing) == ctx.database_identity() {
+            remember_member(ctx, guid, map_id, instance_id);
+        }
         return;
     }
     for lockout in held {
         lockouts.id().delete(lockout.id);
     }
+    remember_member(ctx, guid, map_id, instance_id);
     lockouts.insert(RaidLockout {
         id: 0,
         character_guid: guid,
         map_id,
         instance_id,
         reset_at_micros: reset_at,
+        world: Some(ctx.database_identity()),
     });
     crate::native::instance::instance_save_created(ctx, guid);
 }
@@ -416,7 +479,11 @@ pub(crate) fn lock_on_entry(ctx: &ReducerContext, guid: u64, map_id: u32, instan
     let Some(save) = save_of(ctx, map_id, instance_id) else {
         return;
     };
-    if crate::group::group_of(ctx, guid)
+    if destination(ctx, guid, map_id) == Some((instance_id, ctx.database_identity())) {
+        // Backfill a lockout that predates host-side membership, including
+        // a solo return without a permanent Group bind.
+        remember_member(ctx, guid, map_id, instance_id);
+    } else if crate::group::group_of(ctx, guid)
         .is_some_and(|member| group_run(ctx, member.group_id, map_id) == Some(instance_id))
     {
         lock(ctx, guid, map_id, instance_id, save.reset_at_micros);
@@ -425,7 +492,7 @@ pub(crate) fn lock_on_entry(ctx: &ReducerContext, guid: u64, map_id: u32, instan
 
 /// vmangos `MapManager::CreateInstance` takes the Character's own permanent bind before the run
 /// it was sent to, so a summon or a teleport into another run of the map lands in the locked run.
-/// The run must be live on this Shard; a teleport to another Shard keeps its destination.
+/// The host is part of the destination even when two hosts allocated the same id.
 pub(crate) fn own_run(
     ctx: &ReducerContext,
     guid: u64,
@@ -435,13 +502,13 @@ pub(crate) fn own_run(
     if instance_id == 0 {
         return Ok(0);
     }
-    let Some(locked) = locked_run(ctx, guid, map_id).filter(|run| *run != instance_id) else {
+    let Some((locked, world)) = destination(ctx, guid, map_id) else {
         return Ok(instance_id);
     };
-    if crate::native::directory::transfer_destination(ctx, guid, map_id, instance_id).is_some() {
-        return Ok(instance_id);
+    if world != ctx.database_identity() {
+        return Ok(locked);
     }
-    if crate::instance::run_is_live(ctx, locked, map_id) {
+    if crate::instance::restore_saved_run(ctx, map_id, locked) {
         return Ok(locked);
     }
     Err(crate::actor::ActionRefusal::new(
@@ -450,33 +517,49 @@ pub(crate) fn own_run(
     ))
 }
 
-/// The run the Character's Raid Lockout of the map names.
+fn active_lockouts(ctx: &ReducerContext, guid: u64) -> impl Iterator<Item = RaidLockout> + '_ {
+    let now = now_micros(ctx);
+    ctx.db
+        .game_raid_lockout()
+        .by_character()
+        .filter(guid)
+        .filter(move |lockout| !lapsed(lockout.reset_at_micros, now))
+}
+
+// The default map owner hosted lockouts made before host identities were stored.
+fn host(ctx: &ReducerContext, row: &RaidLockout) -> Identity {
+    use crate::native::directory::game_map_owner;
+    row.world
+        .or_else(|| {
+            ctx.db
+                .game_map_owner()
+                .map_id()
+                .find(row.map_id)
+                .map(|owner| owner.world)
+        })
+        .unwrap_or(ctx.database_identity())
+}
+
+pub(crate) fn destination(ctx: &ReducerContext, guid: u64, map: u32) -> Option<(u64, Identity)> {
+    active_lockouts(ctx, guid)
+        .find(|row| row.map_id == map)
+        .map(|row| (row.instance_id, host(ctx, &row)))
+}
+
 pub(crate) fn locked_run(ctx: &ReducerContext, guid: u64, map_id: u32) -> Option<u64> {
-    locked_runs(ctx, guid)
-        .into_iter()
-        .find(|(map, _)| *map == map_id)
-        .map(|(_, run)| run)
+    destination(ctx, guid, map_id).map(|(id, _)| id)
 }
 
 /// Each map and run that the Character's unlapsed Raid Lockouts name.
 pub(crate) fn locked_runs(ctx: &ReducerContext, guid: u64) -> Vec<(u32, u64)> {
-    let now = now_micros(ctx);
-    ctx.db
-        .game_raid_lockout()
-        .by_character()
-        .filter(&guid)
-        .filter(|lockout| !lapsed(lockout.reset_at_micros, now))
-        .map(|lockout| (lockout.map_id, lockout.instance_id))
+    active_lockouts(ctx, guid)
+        .map(|row| (row.map_id, row.instance_id))
         .collect()
 }
 
 pub(crate) fn holds_lockout(ctx: &ReducerContext, guid: u64, instance_id: u64) -> bool {
-    let now = now_micros(ctx);
-    ctx.db
-        .game_raid_lockout()
-        .by_character()
-        .filter(&guid)
-        .any(|lockout| lockout.instance_id == instance_id && !lapsed(lockout.reset_at_micros, now))
+    active_lockouts(ctx, guid)
+        .any(|row| row.instance_id == instance_id && host(ctx, &row) == ctx.database_identity())
 }
 
 /// True while a boss kill saved the run and its map's Raid Reset has not come.
@@ -489,6 +572,10 @@ pub(crate) fn keeps_run(ctx: &ReducerContext, instance_id: u64) -> bool {
 }
 
 pub(crate) fn forget_run(ctx: &ReducerContext, instance_id: u64) {
+    ctx.db
+        .game_raid_save_member()
+        .by_instance()
+        .delete(instance_id);
     let binds = ctx.db.game_raid_group_bind();
     for bind in binds.by_instance().filter(instance_id).collect::<Vec<_>>() {
         binds.id().delete(bind.id);
@@ -536,6 +623,16 @@ pub(crate) fn seconds_to_reset(ctx: &ReducerContext, map_id: u32) -> Option<u32>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_remote_leader_keeps_only_the_hosts_unexpired_saves() {
+        let on_host = [(533, 17), (409, 22)];
+        let travelling = Vec::new();
+        let runs = member_runs(on_host.into_iter().chain(travelling), |map, id| {
+            (map, id) == (533, 17)
+        });
+        assert_eq!(runs, [(533, 17)]);
+    }
 
     const SECOND: i64 = 1_000_000;
     /// Thursday 2027-07-01 04:00 UTC, day 21,000 of the Unix epoch.

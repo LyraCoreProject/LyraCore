@@ -2,6 +2,7 @@
 pub(crate) mod frostwyrm_lair;
 pub(crate) mod gothik;
 pub(crate) mod horsemen;
+pub(crate) mod kel_thuzad;
 pub(crate) mod patchwerk;
 pub(crate) mod sapphiron;
 pub(crate) mod thaddius;
@@ -289,6 +290,7 @@ impl HeiganTimer {
 
 pub(crate) fn clear(ctx: &ReducerContext, instance: u64) {
     frostwyrm_lair::clear(ctx, instance);
+    kel_thuzad::clear(ctx, instance);
     gothik::clear(ctx, instance);
     horsemen::clear(ctx, instance);
     patchwerk::clear(ctx, instance);

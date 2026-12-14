@@ -4,6 +4,7 @@ use spacetimedb::{
     Table, TimeDuration,
 };
 
+use super::instance_allocation::{self, Displaced, PlacementChange};
 use super::peer_call::{self, Answer, Outcome};
 use super::{
     directory::{self, game_map_owner},
@@ -70,7 +71,7 @@ crate::character_owned!(delete, fn sweep_delete_game_instance_entry(ctx, charact
 // Admission requests settle on the source Shard before Transfer.
 crate::character_owned!(not_transported, fn sweep_transfer_game_instance_entry());
 
-/// Peer Call kind 11: Instance entry and Instance reset between Shards. Nothing is resent: a World
+/// Peer Call kind 11. Placement changes retry on non-delivery. For entry and reset a World
 /// Session waits on each, and a deadline or the request's expiry settles what does not come back.
 #[derive(SpacetimeType)]
 pub(crate) enum Message {
@@ -84,6 +85,30 @@ pub(crate) enum Message {
     Reset(instance_reset::ResetCall),
     /// One World Shard's reset results, or `None` when it could not reset, to the actor's Shard.
     ResetResult(instance_reset::ResetResultCall),
+    // Appended variants keep queued kind 11 calls readable across a publish.
+    EntryAs(EntryAs),
+    AdmitAs(AdmitAs),
+    Placement(PlacementChange),
+    Displaced(Displaced),
+}
+
+#[derive(SpacetimeType, Clone, Copy, Default)]
+pub(crate) struct EntryFacts {
+    gm: bool,
+    /// The carried binding is permanent, so it precedes Group placement.
+    locked: bool,
+}
+
+#[derive(SpacetimeType)]
+pub(crate) struct EntryAs {
+    call: EntryCall,
+    facts: EntryFacts,
+}
+
+#[derive(SpacetimeType)]
+pub(crate) struct AdmitAs {
+    call: AdmitCall,
+    facts: EntryFacts,
 }
 
 /// `request` holds the `Admission` bytes, which the source compares with its pending entry.
@@ -165,9 +190,11 @@ impl peer_call::Call for Message {
             )
         };
         match self {
-            Self::Entry(call) => entry(&call.request),
-            Self::Admit(call) => entry(&call.request),
+            Self::Entry(call) | Self::EntryAs(EntryAs { call, .. }) => entry(&call.request),
+            Self::Admit(call) | Self::AdmitAs(AdmitAs { call, .. }) => entry(&call.request),
             Self::Answer(call) => entry(&call.request),
+            Self::Placement(_) => "Instance handover".into(),
+            Self::Displaced(_) => "release of a displaced Group run".into(),
             Self::Reset(call) => instance_reset::subject(&call.request),
             Self::ResetResult(call) => instance_reset::subject(&call.request),
         }
@@ -176,9 +203,21 @@ impl peer_call::Call for Message {
 
 pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String> {
     match message {
-        Message::Entry(call) => request_entry(ctx, call.request),
-        Message::Admit(call) => admit(ctx, call.source, call.request, call.party),
+        Message::Entry(call) => request_entry(ctx, call.request, EntryFacts::default()),
+        Message::EntryAs(EntryAs { call, facts }) => request_entry(ctx, call.request, facts),
+        Message::AdmitAs(AdmitAs { call, facts }) => {
+            admit(ctx, call.source, call.request, call.party, facts)
+        }
+        Message::Admit(call) => admit(
+            ctx,
+            call.source,
+            call.request,
+            call.party,
+            EntryFacts::default(),
+        ),
         Message::Answer(call) => answer(ctx, call.request, call.admitted),
+        Message::Placement(change) => instance_allocation::place(ctx, change),
+        Message::Displaced(call) => instance_allocation::displace(ctx, call),
         Message::Reset(call) => instance_reset::reset(ctx, call.request, call.party),
         Message::ResetResult(call) => instance_reset::reset_result(ctx, call.request, call.result),
     }
@@ -193,19 +232,29 @@ pub(super) fn answered(
     message: Message,
     outcome: Outcome,
 ) -> Answer {
+    if matches!(message, Message::Placement(_) | Message::Displaced(_))
+        && matches!(outcome, Outcome::Undelivered(_))
+    {
+        return Answer::Resend;
+    }
     let reason = match outcome {
         Outcome::Accepted => return Answer::Settled,
         Outcome::Refused(reason) | Outcome::Undelivered(reason) => reason,
         Outcome::Abandoned(abandonment) => abandonment.reason("not a Peer Shard"),
     };
     let settled = match message {
-        Message::Entry(call) => finish(ctx, &call.request, &Admitted::refused(&reason), None),
-        Message::Admit(call) => {
+        Message::Entry(call) | Message::EntryAs(EntryAs { call, .. }) => {
+            finish(ctx, &call.request, &Admitted::refused(&reason), None)
+        }
+        Message::Admit(call) | Message::AdmitAs(AdmitAs { call, .. }) => {
             refuse_admission(ctx, call.source, call.request, reason);
             Ok(())
         }
         Message::Reset(call) => instance_reset::target_failed(ctx, call.request),
-        Message::Answer(_) | Message::ResetResult(_) => Ok(()),
+        Message::Answer(_)
+        | Message::ResetResult(_)
+        | Message::Placement(_)
+        | Message::Displaced(_) => Ok(()),
     };
     if let Err(error) = settled {
         spacetimedb::log::error!("an Instance call's failure did not settle: {error}");
@@ -289,13 +338,19 @@ fn queue_entry(
     if ctx.db.game_instance_entry().guid().find(guid).is_some() {
         return Err("Instance admission is already pending".into());
     }
-    let binding = ctx
-        .db
-        .game_instance_binding()
-        .by_character()
-        .filter(guid)
-        .find(|binding| binding.map_id == map)
-        .map(|binding| (binding.instance_id, binding.world));
+    let locked = crate::raid_lockout::destination(ctx, guid, map);
+    let facts = EntryFacts {
+        gm: crate::auth::is_game_master(ctx, guid),
+        locked: locked.is_some(),
+    };
+    let binding = locked.map(|(run, host)| (run, Some(host))).or_else(|| {
+        ctx.db
+            .game_instance_binding()
+            .by_character()
+            .filter(guid)
+            .find(|binding| binding.map_id == map)
+            .map(|binding| (binding.instance_id, binding.world))
+    });
     let expires = ctx.timestamp.to_micros_since_unix_epoch() + ADMISSION_MICROS;
     let request = bsatn::to_vec(&Admission {
         request: Request {
@@ -320,7 +375,13 @@ fn queue_entry(
         guid,
         request: request.clone(),
     });
-    peer_call::try_send(ctx, realm, &Message::Entry(EntryCall { request }))?;
+    let call = EntryCall { request };
+    let message = if facts.gm || facts.locked {
+        Message::EntryAs(EntryAs { call, facts })
+    } else {
+        Message::Entry(call)
+    };
+    peer_call::try_send(ctx, realm, &message)?;
     Ok(())
 }
 
@@ -354,10 +415,10 @@ pub struct WorldInstanceEntry {
 
 #[reducer]
 pub fn idc_realm_instance_entry(ctx: &ReducerContext, request: Vec<u8>) -> Result<(), String> {
-    request_entry(ctx, request)
+    request_entry(ctx, request, EntryFacts::default())
 }
 
-fn request_entry(ctx: &ReducerContext, request: Vec<u8>) -> Result<(), String> {
+fn request_entry(ctx: &ReducerContext, request: Vec<u8>, facts: EntryFacts) -> Result<(), String> {
     directory::require_world(ctx)?;
     let admission = decode(ctx, &request)?;
     let decoded = admission.request;
@@ -375,8 +436,21 @@ fn request_entry(ctx: &ReducerContext, request: Vec<u8>) -> Result<(), String> {
             })
         })
         .flatten();
-    let world =
-        super::instance_allocation::select(ctx, decoded.actor.guid, decoded.map, bound_world)?;
+    let world = if facts.locked {
+        bound_world
+            .filter(|host| {
+                super::instance_allocation::hosts(ctx, decoded.map, *host)
+                    && crate::peer::is_peer(ctx, *host)
+            })
+            .ok_or("the saved raid host is unavailable")?
+    } else {
+        super::instance_allocation::select(
+            ctx,
+            decoded.actor.guid,
+            decoded.map,
+            bound_world.map(|world| (decoded.binding, world)),
+        )?
+    };
     #[allow(unused_mut, reason = "the test fixture pads the snapshot")]
     let mut snapshot = realm_party::snapshot(ctx, decoded.actor.guid);
     #[cfg(feature = "package_test_fixture")]
@@ -393,7 +467,12 @@ fn request_entry(ctx: &ReducerContext, request: Vec<u8>) -> Result<(), String> {
         request,
         party,
     };
-    peer_call::try_send(ctx, world, &Message::Admit(call))?;
+    let message = if facts.gm || facts.locked {
+        Message::AdmitAs(AdmitAs { call, facts })
+    } else {
+        Message::Admit(call)
+    };
+    peer_call::try_send(ctx, world, &message)?;
     Ok(())
 }
 
@@ -410,6 +489,8 @@ pub struct InstanceEntryLease {
     pub instance_id: u64,
     pub map_id: u32,
     pub expires: i64,
+    #[default(false)]
+    pub gm: bool,
 }
 crate::virtual_clock_exempt!(game_instance_entry_lease);
 
@@ -440,7 +521,7 @@ pub fn idc_world_instance_entry(
     request: Vec<u8>,
     party: Vec<u8>,
 ) -> Result<(), String> {
-    admit(ctx, source, request, party)
+    admit(ctx, source, request, party, EntryFacts::default())
 }
 
 fn admit(
@@ -448,6 +529,7 @@ fn admit(
     source: Identity,
     request: Vec<u8>,
     party: Vec<u8>,
+    facts: EntryFacts,
 ) -> Result<(), String> {
     require_sender(ctx, realm_shard(ctx))?;
     let admission = decode(ctx, &request)?;
@@ -517,7 +599,13 @@ fn admit(
             .find(decoded.map)
             .map(|owner| owner.world)
     });
-    if decoded.binding != 0 && binding_world == Some(ctx.database_identity()) && !joined_after_queue
+    if facts.locked && (decoded.binding == 0 || binding_world != Some(ctx.database_identity())) {
+        return Err("the raid lockout belongs to another host".into());
+    }
+    if !facts.locked
+        && decoded.binding != 0
+        && binding_world == Some(ctx.database_identity())
+        && !joined_after_queue
     {
         instance::bind_character(
             ctx,
@@ -527,11 +615,17 @@ fn admit(
             ctx.database_identity(),
         );
     }
-    if source != ctx.database_identity() {
-        let run = instance::bound_run(ctx, guid, decoded.map);
-        instance::check_hourly_limit(ctx, decoded.actor.account_id, run)?;
-    }
-    let instance_id = instance::resolve_or_create_instance(ctx, guid, decoded.map)?;
+    let remote = (source != ctx.database_identity()).then(|| instance::RemoteEntrant {
+        account: decoded.actor.account_id,
+        alive: decoded
+            .actor
+            .stats
+            .as_ref()
+            .is_none_or(|stats| stats.alive()),
+        gm: facts.gm,
+        locked: facts.locked.then_some(decoded.binding),
+    });
+    let instance_id = instance::resolve_entry(ctx, guid, decoded.map, remote)?;
     if let Some(mut instance) = ctx.db.game_instance().instance_id().find(instance_id) {
         instance.last_empty_at_micros = 0;
         ctx.db.game_instance().instance_id().update(instance);
@@ -560,6 +654,7 @@ fn admit(
             instance_id,
             map_id: decoded.map,
             expires: decoded.expires,
+            gm: facts.gm,
         });
     let admitted = Admitted::Instance(instance_id);
     if source == ctx.database_identity() {
@@ -760,19 +855,31 @@ fn finish_native(
         notice(ctx, connection);
         return;
     }
-    let Some(trigger) = ctx.db.game_area_trigger().id().find(decoded.trigger) else {
-        return;
-    };
     let Ok(actor) = super::available_entity(ctx, pending.guid) else {
         return;
     };
-    if actor.map_id != trigger.map_id
-        || !crate::areatrigger::AreaTriggerVolume::of(&trigger).contains_client_position(
-            [trigger.x, trigger.y, trigger.z],
-            crate::world::position(ctx, &actor).point().into(),
-        )
-    {
+    let saved = crate::raid_lockout::destination(ctx, pending.guid, decoded.map);
+    if saved.is_some_and(|(run, host)| run != instance_id || Some(host) != world) {
         return;
+    }
+    if decoded.trigger == 0 {
+        // A spent Summon Offer, with no entrance volume. Recheck that its
+        // lockout and the accepting player's standing still permit the port.
+        if saved.is_none() || actor.dead || actor.in_combat() {
+            return;
+        }
+    } else {
+        let Some(trigger) = ctx.db.game_area_trigger().id().find(decoded.trigger) else {
+            return;
+        };
+        if actor.map_id != trigger.map_id
+            || !crate::areatrigger::AreaTriggerVolume::of(&trigger).contains_client_position(
+                [trigger.x, trigger.y, trigger.z],
+                crate::world::position(ctx, &actor).point().into(),
+            )
+        {
+            return;
+        }
     }
     if let Err(refusal) = crate::world::teleport_gate(ctx, pending.guid, decoded.map, instance_id) {
         spacetimedb::log::warn!(
@@ -885,11 +992,13 @@ pub(super) fn imported(
     }
     realm_party::restore(ctx, guid);
     instance::bind_character(ctx, guid, instance_id, map, ctx.database_identity());
+    instance::remember_solo(ctx, guid, map, instance_id);
     ctx.db.game_instance_entry_lease().id().delete(lease.id);
     Ok(())
 }
 
 pub(super) fn arrived(ctx: &ReducerContext, guid: u64, map: u32, instance: u64) {
+    instance::remember_solo(ctx, guid, map, instance);
     let leases = ctx.db.game_instance_entry_lease();
     let ids: Vec<_> = leases
         .iter()
@@ -907,12 +1016,12 @@ pub(super) fn arrived(ctx: &ReducerContext, guid: u64, map: u32, instance: u64) 
 }
 
 /// Instances a Character is entering: admitted but not imported, or imported but not in the world.
-pub(crate) fn entering(ctx: &ReducerContext) -> Vec<(u64, u64)> {
+pub(crate) fn entering(ctx: &ReducerContext) -> Vec<(u64, u64, bool)> {
     use super::handoff::game_native_handoff;
     use crate::game_character;
 
     let now = ctx.timestamp.to_micros_since_unix_epoch();
-    let mut entering: Vec<(u64, u64)> = ctx
+    let mut entering: Vec<(u64, u64, bool)> = ctx
         .db
         .game_native_handoff()
         .iter()
@@ -920,15 +1029,15 @@ pub(crate) fn entering(ctx: &ReducerContext) -> Vec<(u64, u64)> {
         .filter_map(|handoff| handoff.character_guid)
         .chain(super::package_relocation::arriving(ctx))
         .filter_map(|guid| ctx.db.game_character().guid().find(guid))
-        .map(|character| (character.pending_instance_id, character.guid))
-        .filter(|(instance, _)| *instance != 0)
+        .map(|character| (character.pending_instance_id, character.guid, false))
+        .filter(|(instance, _, _)| *instance != 0)
         .collect();
     entering.extend(
         ctx.db
             .game_instance_entry_lease()
             .iter()
             .filter(|lease| lease.expires > now)
-            .map(|lease| (lease.instance_id, lease.guid)),
+            .map(|lease| (lease.instance_id, lease.guid, lease.gm)),
     );
     entering
 }

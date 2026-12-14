@@ -223,6 +223,7 @@ const GO_COPY_TYPES: [u8; 4] = [
 #[table(
     accessor = game_instance,
     index(accessor = by_party, btree(columns = [party_id])),
+    index(accessor = by_holder, btree(columns = [holder_guid])),
     index(accessor = by_map, btree(columns = [map_id]))
 )]
 pub struct GameInstance {
@@ -557,7 +558,7 @@ fn check_entry_as(
     instance_id: Option<u64>,
     alive: bool,
 ) -> Result<(), EntryRefusal> {
-    use crate::encounter::{game_encounter_state, ENCOUNTER_IN_PROGRESS};
+    use crate::encounter::{conditions::raid_fight, game_encounter_state};
     let Some(map) = ctx.db.game_map().id().find(map_id) else {
         return Ok(());
     };
@@ -567,7 +568,7 @@ fn check_entry_as(
     let inside = instance_id.map_or(0, |id| {
         let entering = crate::native::instance_shard::entering(ctx)
             .into_iter()
-            .filter_map(|(run, guid)| (run == id).then_some(guid));
+            .filter_map(|(run, guid, gm)| (run == id && !gm).then_some(guid));
         player_count(
             character_guid,
             players_in(ctx, map_id, id),
@@ -586,7 +587,7 @@ fn check_entry_as(
         .game_encounter_state()
         .by_pair()
         .filter(id)
-        .any(|row| row.state == ENCOUNTER_IN_PROGRESS)
+        .any(|row| raid_fight(map_id, row.encounter_id, row.state, row.payload))
     {
         return Ok(());
     }
@@ -767,14 +768,43 @@ fn held_by_another(run: &GameInstance, character_guid: u64) -> bool {
     run.party_id == 0 && run.holder_guid != 0 && run.holder_guid != character_guid
 }
 
-fn solo_runs_of(ctx: &ReducerContext, character_guid: u64) -> Vec<GameInstance> {
+/// Keep the host's half of a solo binding after the Character and its
+/// personal binding travel. Only a successful arrival establishes ownership.
+pub(crate) fn remember_solo(ctx: &ReducerContext, guid: u64, map: u32, instance: u64) {
+    if instance == 0 || crate::peer::realm_shard(ctx).is_none() {
+        return;
+    }
+    if let Some(mut run) = live_instance_for(ctx, instance, map)
+        .filter(|run| run.party_id == 0 && run.holder_guid == 0)
+        .filter(|_| !crate::raid_lockout::keeps_run(ctx, instance))
+    {
+        run.holder_guid = guid;
+        ctx.db.game_instance().instance_id().update(run);
+    }
+}
+
+fn hosted_solo_runs(ctx: &ReducerContext, guid: u64) -> impl Iterator<Item = GameInstance> + '_ {
+    let split = crate::peer::realm_shard(ctx).is_some();
     ctx.db
+        .game_instance()
+        .by_holder()
+        .filter(guid)
+        .filter(move |run| split && guid != 0 && run.party_id == 0 && !run.reset_requested)
+}
+
+fn solo_runs_of(ctx: &ReducerContext, character_guid: u64) -> Vec<GameInstance> {
+    let carried = ctx
+        .db
         .game_instance_binding()
         .by_character()
         .filter(&character_guid)
         .filter(|b| binding_is_local(ctx, b.map_id, b.world))
         .filter_map(|b| live_instance_for(ctx, b.instance_id, b.map_id))
-        .filter(|run| run.party_id == 0 && !held_by_another(run, character_guid))
+        .filter(|run| run.party_id == 0 && !held_by_another(run, character_guid));
+    let mut maps = HashSet::new();
+    hosted_solo_runs(ctx, character_guid)
+        .chain(carried)
+        .filter(|run| maps.insert(run.map_id))
         .collect()
 }
 
@@ -799,7 +829,11 @@ fn release_run(ctx: &ReducerContext, mut run: GameInstance, holder: Option<u64>)
     {
         bindings.id().delete(binding.id);
     }
-    if let Some(holder) = holder {
+    // A remote holder's travelling binding is on its current World Shard.
+    // Inserting another copy here would collide with its next import.
+    if let Some(holder) =
+        holder.filter(|guid| crate::helpers::character_by_guid(ctx, *guid).is_some())
+    {
         bind_character(
             ctx,
             holder,
@@ -813,11 +847,44 @@ fn release_run(ctx: &ReducerContext, mut run: GameInstance, holder: Option<u64>)
         run.instance_id,
         run.party_id
     );
+    if let Some(holder) = holder {
+        crate::native::instance_allocation::retained(ctx, holder, run.map_id, run.instance_id);
+    }
     run.party_id = 0;
     run.holder_guid = holder.unwrap_or(0);
     run.reset_requested |=
         holder.is_none() && !crate::raid_lockout::keeps_run(ctx, run.instance_id);
     ctx.db.game_instance().instance_id().update(run);
+}
+
+fn old_leader_keeps_run(ctx: &ReducerContext, previous: u64, map: u32) -> bool {
+    (ctx.db
+        .game_world_entity()
+        .guid()
+        .find(previous)
+        .is_some_and(|old| old.is_player())
+        || (crate::peer::realm_shard(ctx).is_some()
+            && crate::native::realm_party::online(ctx, previous)))
+        && solo_run_of(ctx, previous, map).is_none()
+        && !crate::raid_lockout::saved_runs_here(ctx, previous)
+            .iter()
+            .any(|&(saved, _)| saved == map)
+}
+
+/// A new leader's run on a different host replaced this Group's temporary run.
+pub(crate) fn displaced(ctx: &ReducerContext, group: u64, map: u32, previous: Option<u64>) {
+    let Some(run) = ctx
+        .db
+        .game_instance()
+        .by_party()
+        .filter(group)
+        .find(|run| run.map_id == map && !run.reset_requested)
+    else {
+        return;
+    };
+    let permanent = crate::raid_lockout::group_run(ctx, group, map) == Some(run.instance_id);
+    let holder = previous.filter(|old| !permanent && old_leader_keeps_run(ctx, *old, map));
+    release_run(ctx, run, holder);
 }
 
 /// `previous_leader` is `None` when the Group forms or a Shard first sees it; read
@@ -837,7 +904,7 @@ pub(crate) fn hand_runs_to_leader(
         return;
     };
     let mut changed = false;
-    let locked = crate::raid_lockout::locked_runs(ctx, leader);
+    let locked = crate::raid_lockout::saved_runs_here(ctx, leader);
     if let Some(previous) = previous_leader.filter(|previous| *previous != leader) {
         let runs: Vec<_> = ctx
             .db
@@ -863,15 +930,7 @@ pub(crate) fn hand_runs_to_leader(
                 continue;
             }
             // ObjectMgr::GetPlayer requires the old leader to be in the world.
-            let keeps_it = !permanent
-                && ctx
-                    .db
-                    .game_world_entity()
-                    .guid()
-                    .find(previous)
-                    .is_some_and(|old| old.is_player())
-                && solo_run_of(ctx, previous, run.map_id).is_none()
-                && crate::raid_lockout::locked_run(ctx, previous, run.map_id).is_none();
+            let keeps_it = !permanent && old_leader_keeps_run(ctx, previous, run.map_id);
             release_run(ctx, run, keeps_it.then_some(previous));
             changed = true;
         }
@@ -879,16 +938,32 @@ pub(crate) fn hand_runs_to_leader(
     }
     // vmangos `Player::ConvertInstancesToGroup`: the leader's saved runs become the Group's.
     for (map_id, instance_id) in locked {
-        if live_instance_for(ctx, instance_id, map_id).is_some()
-            && crate::raid_lockout::keeps_run(ctx, instance_id)
-        {
+        if restore_saved_run(ctx, map_id, instance_id) {
             adopt_instance_for_party(ctx, instance_id, group_id);
-            crate::raid_lockout::bind_group(ctx, group_id, map_id, instance_id);
+            if crate::raid_lockout::group_run(ctx, group_id, map_id) != Some(instance_id) {
+                crate::raid_lockout::bind_group(ctx, group_id, map_id, instance_id);
+                crate::native::instance_allocation::adopted(
+                    ctx,
+                    group_id,
+                    leader,
+                    previous_leader,
+                    map_id,
+                );
+            }
             changed = true;
         }
     }
     for run in solo_runs_of(ctx, leader) {
-        changed |= adopt_instance_for_party(ctx, run.instance_id, group_id);
+        if adopt_instance_for_party(ctx, run.instance_id, group_id) {
+            crate::native::instance_allocation::adopted(
+                ctx,
+                group_id,
+                leader,
+                previous_leader,
+                run.map_id,
+            );
+            changed = true;
+        }
     }
     if changed {
         // Group::_setLeader transfers binds. Only Group::RemoveMember calls
@@ -974,18 +1049,21 @@ struct DungeonEntry {
 
 fn dungeon_entry(ctx: &ReducerContext, character_guid: u64, target_map: u32) -> DungeonEntry {
     let group = crate::group::group_of(ctx, character_guid);
-    let locked = crate::raid_lockout::locked_run(ctx, character_guid, target_map)
-        .filter(|id| live_instance_for(ctx, *id, target_map).is_some());
+    let locked = crate::raid_lockout::locked_run(ctx, character_guid, target_map);
     let bindings = ctx.db.game_instance_binding();
     let own_binding = bindings
         .by_character()
         .filter(&character_guid)
         .find(|b| b.map_id == target_map);
-    let bound = own_binding
-        .as_ref()
-        .filter(|b| binding_is_local(ctx, b.map_id, b.world))
-        .and_then(|b| live_instance_for(ctx, b.instance_id, target_map))
-        .filter(|run| !held_by_another(run, character_guid))
+    let held = hosted_solo_runs(ctx, character_guid).find(|run| run.map_id == target_map);
+    let bound = held
+        .or_else(|| {
+            own_binding
+                .as_ref()
+                .filter(|b| binding_is_local(ctx, b.map_id, b.world))
+                .and_then(|b| live_instance_for(ctx, b.instance_id, target_map))
+                .filter(|run| !held_by_another(run, character_guid))
+        })
         .map(|instance| BoundRun {
             instance_id: instance.instance_id,
             party_id: instance.party_id,
@@ -1015,16 +1093,49 @@ pub(crate) fn resolve_or_create_instance(
     character_guid: u64,
     target_map: u32,
 ) -> Result<u64, EntryRefusal> {
+    resolve_entry(ctx, character_guid, target_map, None)
+}
+
+pub(crate) struct RemoteEntrant {
+    pub account: u64,
+    pub alive: bool,
+    pub gm: bool,
+    pub locked: Option<u64>,
+}
+
+/// A remote entrant still has its body on the source World Shard.
+pub(crate) fn resolve_entry(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    target_map: u32,
+    remote: Option<RemoteEntrant>,
+) -> Result<u64, EntryRefusal> {
     let DungeonEntry {
         route,
         party_id,
         stale_binding,
     } = dungeon_entry(ctx, character_guid, target_map);
+    let route = remote
+        .as_ref()
+        .and_then(|entrant| entrant.locked)
+        .map_or(route, InstanceRoute::Locked);
     let run = match route {
         InstanceRoute::Locked(id) | InstanceRoute::Own(id) | InstanceRoute::Party(id) => Some(id),
         InstanceRoute::Create => None,
     };
-    check_entry(ctx, character_guid, target_map, run)?;
+    if let InstanceRoute::Locked(id) = route {
+        if !restore_saved_run(ctx, target_map, id) {
+            return Err(EntryRefusal::Other("the saved raid is unavailable".into()));
+        }
+    }
+    if let Some(entrant) = remote {
+        if !entrant.gm {
+            check_hourly_limit(ctx, entrant.account, run)?;
+            check_entry_as(ctx, character_guid, target_map, run, entrant.alive)?;
+        }
+    } else {
+        check_entry(ctx, character_guid, target_map, run)?;
+    }
     if let Some(id) = stale_binding {
         ctx.db.game_instance_binding().id().delete(id);
     }
@@ -1032,6 +1143,7 @@ pub(crate) fn resolve_or_create_instance(
     let id = match route {
         InstanceRoute::Own(id) => {
             adopt_instance_for_party(ctx, id, party_id);
+            bind_character(ctx, character_guid, id, target_map, ctx.database_identity());
             id
         }
         InstanceRoute::Locked(id) | InstanceRoute::Party(id) => {
@@ -1057,9 +1169,10 @@ pub(crate) fn admit_existing_party_instance(
 ) -> Result<u64, String> {
     let group = crate::group::group_of(ctx, character_guid)
         .ok_or("Character has no party for the expected instance")?;
-    if let Some(locked) = crate::raid_lockout::locked_run(ctx, character_guid, target_map)
-        .filter(|id| live_instance_for(ctx, *id, target_map).is_some())
-    {
+    if let Some(locked) = crate::raid_lockout::locked_run(ctx, character_guid, target_map) {
+        if !restore_saved_run(ctx, target_map, locked) {
+            return Err("the saved raid is unavailable".into());
+        }
         check_entry(ctx, character_guid, target_map, Some(locked))?;
         bind_character(
             ctx,
@@ -1136,6 +1249,23 @@ pub(crate) fn unbind_joining_member(ctx: &ReducerContext, character_guid: u64) -
     {
         return JoinReset::Done;
     }
+    // The host may hold only the run. Joining from outside relinquishes
+    // the same maps as the travelling Character's binding reset below.
+    if crate::peer::realm_shard(ctx).is_some() {
+        let standing = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(character_guid)
+            .map(|unit| unit.map_id);
+        let saved = crate::helpers::character_by_guid(ctx, character_guid).map(|c| c.map_id);
+        for mut run in hosted_solo_runs(ctx, character_guid).collect::<Vec<_>>() {
+            if Some(run.map_id) != standing && Some(run.map_id) != saved {
+                run.holder_guid = 0;
+                ctx.db.game_instance().instance_id().update(run);
+            }
+        }
+    }
     // A Transfer fence hides the Character from gameplay reads while its rows stay on this Shard.
     let Some(character) = ctx.db.game_character().guid().find(character_guid) else {
         return JoinReset::AwaitsArrival;
@@ -1188,6 +1318,10 @@ pub struct UnloadedRaid {
     pub instance_id: u64,
     pub creatures: Vec<RaidRespawn>,
     pub objects: Vec<RaidRespawn>,
+    #[default(0u8)]
+    pub blackwing_done: u8,
+    #[default(0u32)]
+    pub molten_core_progress: u32,
 }
 
 crate::outside_table_catalog!(game_unloaded_raid);
@@ -1240,8 +1374,38 @@ fn unload_raid(ctx: &ReducerContext, run: &GameInstance) {
         instance_id,
         creatures,
         objects,
+        blackwing_done: run.blackwing_done,
+        molten_core_progress: run.molten_core_progress,
     });
     teardown_instance_inner(ctx, instance_id, false);
+}
+
+/// A permanent bind must never fall through to a new run. Recreate a missing
+/// lease only from a matching live save and its unloaded population. An id
+/// alone cannot tell us which bosses are dead.
+pub(crate) fn restore_saved_run(ctx: &ReducerContext, map: u32, instance: u64) -> bool {
+    if crate::raid_lockout::save_of(ctx, map, instance).is_none() {
+        return false;
+    }
+    let instances = ctx.db.game_instance();
+    if let Some(run) = instances.instance_id().find(instance) {
+        return run.map_id == map && !run.reset_requested;
+    }
+    let Some(snapshot) = ctx.db.game_unloaded_raid().instance_id().find(instance) else {
+        return false;
+    };
+    instances.insert(GameInstance {
+        instance_id: instance,
+        map_id: map,
+        party_id: 0,
+        created_at: crate::time::now(ctx),
+        last_empty_at_micros: 0,
+        reset_requested: false,
+        holder_guid: 0,
+        blackwing_done: snapshot.blackwing_done,
+        molten_core_progress: snapshot.molten_core_progress,
+    });
+    true
 }
 
 pub(crate) fn load_raid(ctx: &ReducerContext, map: u32, instance: u64) -> Result<(), String> {
@@ -1527,16 +1691,7 @@ pub fn evict_instance_population(
     if instance_id == 0 {
         return Err("instance 0 is the open world — it is never evicted".to_string());
     }
-    if ctx
-        .db
-        .game_instance()
-        .instance_id()
-        .find(instance_id)
-        .is_none()
-    {
-        return Ok(());
-    }
-    teardown_instance_inner(ctx, instance_id, false);
+    retire_instance(ctx, instance_id, false);
     Ok(())
 }
 
@@ -1554,6 +1709,11 @@ fn keep_raid_state(ctx: &ReducerContext, run: &GameInstance) -> bool {
     }
     if run.party_id != 0 {
         return !instance_is_ownerless(ctx, run.party_id);
+    }
+    // The solo binding travels with its Character. This host still owns
+    // the empty raid until the player relinquishes it or the map resets.
+    if run.holder_guid != 0 && crate::peer::realm_shard(ctx).is_some() {
+        return true;
     }
     ctx.db
         .game_instance_binding()
@@ -1635,7 +1795,7 @@ fn occupied_by(ctx: &ReducerContext, counts: impl Fn(&crate::WorldEntity) -> boo
     occupied.extend(
         crate::native::instance_shard::entering(ctx)
             .into_iter()
-            .map(|(id, _)| id),
+            .map(|(id, _, _)| id),
     );
     match crate::transfer::in_transit_instances(ctx) {
         Ok(claimed) => occupied.extend(claimed),
@@ -1652,7 +1812,44 @@ fn occupied_by(ctx: &ReducerContext, counts: impl Fn(&crate::WorldEntity) -> boo
 }
 
 pub(crate) fn teardown_instance(ctx: &ReducerContext, instance_id: u64) {
-    teardown_instance_inner(ctx, instance_id, true)
+    retire_instance(ctx, instance_id, true);
+}
+
+#[derive(Debug, PartialEq)]
+enum Retirement {
+    Preserve,
+    Unload,
+    Teardown,
+}
+
+fn retirement(saved: bool, unloaded: bool, populated: bool) -> Retirement {
+    if !saved {
+        Retirement::Teardown
+    } else if unloaded || !populated {
+        Retirement::Preserve
+    } else {
+        Retirement::Unload
+    }
+}
+
+/// Explicit eviction and teardown must keep the same permanent state as the reaper.
+fn retire_instance(ctx: &ReducerContext, instance_id: u64, delete_row: bool) {
+    let Some(run) = ctx.db.game_instance().instance_id().find(instance_id) else {
+        return;
+    };
+    match retirement(
+        crate::raid_lockout::keeps_run(ctx, instance_id),
+        unloaded(ctx, instance_id),
+        hosts_instance_populations(ctx),
+    ) {
+        Retirement::Preserve => {}
+        Retirement::Unload => {
+            if players_in(ctx, run.map_id, instance_id).is_empty() {
+                unload_raid(ctx, &run);
+            }
+        }
+        Retirement::Teardown => teardown_instance_inner(ctx, instance_id, delete_row),
+    }
 }
 
 pub(crate) fn teardown_instance_inner(ctx: &ReducerContext, instance_id: u64, delete_row: bool) {
@@ -2126,6 +2323,18 @@ mod tests {
         assert_eq!(
             route_instance(None, bound(7, 42), Some(9)),
             InstanceRoute::Party(9)
+        );
+    }
+
+    #[test]
+    fn a_saved_run_unloads_once_and_only_tears_down_after_reset() {
+        assert_eq!(retirement(true, false, true), Retirement::Unload);
+        assert_eq!(retirement(true, true, true), Retirement::Preserve);
+        assert_eq!(retirement(true, false, false), Retirement::Preserve);
+        assert_eq!(retirement(false, true, true), Retirement::Teardown);
+        assert_eq!(
+            route_instance(Some(17), None, None),
+            InstanceRoute::Locked(17)
         );
     }
 

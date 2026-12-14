@@ -57,6 +57,10 @@ fn snapshot_flags(flags: u32, pvp: bool) -> u32 {
 }
 
 impl MemberEntity {
+    pub(super) fn alive(&self) -> bool {
+        !self.dead
+    }
+
     pub(super) fn friend_online(&self, class: u8, chat_tag: u8) -> codec::FriendOnline {
         codec::FriendOnline {
             away: match chat_tag {
