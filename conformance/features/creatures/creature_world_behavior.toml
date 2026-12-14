@@ -2293,12 +2293,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/battlegrounds/battleground_alterac.cpp:4930 `av_warrider` (GetAI_AV_WarRiderAI). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15047 Gurubashi: missing casts, despawn or emote, movement or combat controls; vmangos C++ AI `npc_jinxed_voodoo_pile`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/zulgurub_trash.cpp:422 `npc_jinxed_voodoo_pile` (GetAI_npc_jinxed_voodoo_pile). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 15224 Dream Fog: missing casts, movement or combat controls; vmangos C++ AI `npc_dream_fog`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
