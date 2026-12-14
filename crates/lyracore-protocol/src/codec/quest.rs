@@ -686,6 +686,30 @@ mod tests {
     }
 
     #[test]
+    fn census_quest_details_send_every_template_slot_including_trailing_zeros() {
+        for (quest_id, emotes) in [
+            (783, [1, 1, 0, 0]),
+            (305, [5, 1, 5, 0]),
+            (458, [1, 1, 1, 0]),
+        ] {
+            let mut d = detail_view();
+            d.quest_id = quest_id;
+            d.presentation.details_emotes = emotes.map(|id| (id, 0));
+            let (opcode, body) = build_quest_details_raw(1, &d);
+            assert_eq!(opcode, 392);
+            let fields: Vec<_> = body[body.len() - 36..]
+                .chunks_exact(4)
+                .map(|word| u32::from_le_bytes(word.try_into().unwrap()))
+                .collect();
+            assert_eq!(
+                fields,
+                [4, emotes[0], 0, emotes[1], 0, emotes[2], 0, 0, 0],
+                "quest {quest_id}"
+            );
+        }
+    }
+
+    #[test]
     fn quest_packets_preserve_emote_delays_map_points_closing_text_and_label_slots() {
         let mut d = detail_view();
         d.presentation.details_emotes[0] = (5, 2000);
