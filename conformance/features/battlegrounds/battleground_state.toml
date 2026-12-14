@@ -347,12 +347,6 @@ function = "spirit_heal_leaves_a_dismissed_hunter_pet_at_home"
 rung = "durable_module"
 
 [[known_gaps]]
-description = "A resisted Feign Death also prevents battleground object use while its Aura remains. The Module uses the Aura for this check because it does not retain the result of the resistance roll."
-path = "module/src/spell/control.rs"
-symbol = "battleground_object_blocked"
-evidence = "vmangos d9173eca Objects/Unit.cpp:9228-9260 sets UNIT_STATE_FEIGN_DEATH only on success. Objects/Player.cpp:20447-20465 checks unit state for battleground object use. break_auras_on_aura_landed checks resistance only when interrupting Auras."
-
-[[known_gaps]]
 description = "The spirit guide does not channel Spirit Heal. The battleground tick checks each event guide's 30-second deadline from event activation, before its next creature spawn pass. Starting guides without an event share the gate-opening clock. A Warlock's summoned pet has no recorded summon spell for checking and consuming reagents, so Spirit Heal leaves it unsummoned."
 path = "module/src/battleground/battle.rs"
 symbol = "resurrect_waiting"

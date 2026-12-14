@@ -1858,7 +1858,7 @@ fn place_aura_with_dr(
         crate::mount::dismount(ctx, target_guid);
     }
     crate::spell::immunity_purge::purge_on_land(ctx, hdr, e, target_guid);
-    crate::spell::break_auras_on_aura_landed(ctx, hdr, e, target_guid);
+    crate::spell::break_auras_on_aura_landed(ctx, hdr, e, target_guid, aura_id);
     crate::creatures::tick::end_rout_on_landing(ctx, e, target_guid);
     if e.kind == lyracore_shared::spell::taxonomy::A_SHAPESHIFT {
         let form_id = e.p0.max(0) as u32;

@@ -841,12 +841,18 @@ pub(crate) fn break_auras_on_aura_landed(
     spell: &crate::Spell,
     effect: &crate::SpellEffect,
     target_guid: u64,
+    aura_id: u64,
 ) {
     let breaks: fn(&crate::Spell) -> bool =
         match (effect.kind, effect.p0_kind, effect.p1 & SOURCE_AURA_MASK) {
             (A_MOUNTED, ..) => |held| held.aura_interrupt & BREAK_ON_MOUNT != 0,
             (A_FLAG, _, AURA_FEIGN_DEATH) if feign_death_resisted(ctx, target_guid, spell) => {
-                return
+                // The Aura remains removable, but it never grants UNIT_STATE_FEIGN_DEATH.
+                if let Some(mut aura) = ctx.db.game_aura().id().find(aura_id) {
+                    aura.eff_p1 |= FEIGN_RESISTED;
+                    aura.update(ctx);
+                }
+                return;
             }
             (A_STEALTH, ..)
             | (A_FLAG, _, AURA_MOD_STEALTH | AURA_MOD_INVISIBILITY | AURA_FEIGN_DEATH) => {
@@ -2081,10 +2087,24 @@ pub(crate) fn controlled_by_a_character(ctx: &ReducerContext, unit_guid: u64) ->
         .is_some_and(|unit| unit.is_player() || unit.has_character_owner())
 }
 
-/// vmangos `UNIT_STATE_FEIGN_DEATH`: the unit holds a Feign Death Aura.
+// A_FLAG keeps the source Aura in the low byte. A fresh application or
+// refresh replaces the previous roll with the effect's original p1.
+const FEIGN_RESISTED: i32 = 0x100;
+
+pub(super) fn preserve_feign_roll(aura: &Aura, kind: u8, p1: i32) -> i32 {
+    if kind == A_FLAG && p1 == AURA_FEIGN_DEATH && aura.eff_kind == kind {
+        p1 | (aura.eff_p1 & FEIGN_RESISTED)
+    } else {
+        p1
+    }
+}
+
+/// vmangos `UNIT_STATE_FEIGN_DEATH` is set only on success.
 pub(crate) fn feigns_death(ctx: &ReducerContext, unit_guid: u64) -> bool {
-    auras_on(ctx, unit_guid)
-        .any(|aura| source_aura(aura.eff_kind, aura.eff_p1) == Some(AURA_FEIGN_DEATH))
+    auras_on(ctx, unit_guid).any(|aura| {
+        source_aura(aura.eff_kind, aura.eff_p1) == Some(AURA_FEIGN_DEATH)
+            && aura.eff_p1 & FEIGN_RESISTED == 0
+    })
 }
 
 /// Spell ids of a unit's channel Auras, channelled ground areas and Summoning Ritual channel.
