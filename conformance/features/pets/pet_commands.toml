@@ -649,13 +649,17 @@ function = "a_pet_walks_at_its_owners_rate_following_and_at_the_pet_rate_otherwi
 rung = "unit"
 
 [[known_gaps]]
-description = "Against the pinned World Source, the pets import fails before any rows load. owner_aura_rows reads spell_pet_auras, but importer/manifests/vmangos-4641790.json has no contract for that table, so SourceProfile::check_table refuses it. The pets plan propagates the error and loses its create spells, level stats and charm spells, plus the 23 owner Auras: Soul Link, Spirit Bond and Master Demonologist."
-path = "importer/src/world_import_pets.rs"
-symbol = "owner_aura_rows"
-evidence = "Static reading, not run. vmangos d9173eca src/game/Spells/SpellMgr.cpp:2229 SpellMgr::LoadSpellPetAuras. LyraCore importer/src/world_import_pets.rs:190-193 and :286 plan, importer/src/world_source.rs:280-309 read_rows calls profile.check_table, importer/src/vmangos_profile.rs:47-58 bails on a table without a contract. Unit tests use SourceProfile::fixture."
-
-[[known_gaps]]
 description = "A Warlock's Imp, Voidwalker, Succubus or Felhunter keeps its template name. When it summons a demon that has not been renamed, vmangos builds a random name from the two halves in pet_name_generation. LyraCore does not import pet_name_generation, which has 260 rows, and answers the pet name query with the creature template name."
 path = "importer/src/world_import_pets.rs"
 symbol = "plan"
 evidence = "vmangos d9173eca src/game/ObjectMgr.cpp:8533 loads pet_name_generation and ObjectMgr.cpp:8607 ObjectMgr::GeneratePetName, called from src/game/Objects/Pet.cpp:271-276 and src/game/Spells/SpellEffects.cpp:3292-3297. LyraCore module/src/native/query.rs:371-377 pet_name returns template.name for a pet that is not a Hunter pet."
+
+[[tests]]
+path = "importer/src/vmangos_profile.rs"
+function = "pinned_profile_accepts_dodge_rates_and_pet_auras"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_source_tests.rs"
+function = "pinned_globals_and_pets_plans_load_dodge_rates_and_owner_auras"
+rung = "unit"

@@ -3870,6 +3870,12 @@
       },
       "locked_rows": 105
     },
+    "taxi_path_transitions": {
+      "columns": {
+        "integer": ["build_min", "in_node", "in_path", "out_node", "out_path"]
+      },
+      "locked_rows": 355
+    },
     "transports": {
       "columns": {
         "integer": [

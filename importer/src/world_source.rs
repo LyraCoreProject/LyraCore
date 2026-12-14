@@ -724,6 +724,29 @@ mod tests {
     }
 
     #[test]
+    fn pinned_profile_keeps_taxi_joins_available_by_build_5875() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch(
+            "CREATE TABLE taxi_path_transitions (in_path INTEGER, out_path INTEGER, in_node INTEGER, out_node INTEGER, comment TEXT, build_min INTEGER, PRIMARY KEY(in_path,out_path));
+             INSERT INTO taxi_path_transitions VALUES (499,482,20,1,'Everlook via Valormok',5875),(499,483,21,2,NULL,5876);",
+        ).unwrap();
+        let source = WorldSource {
+            connection,
+            profile: crate::vmangos_profile::SourceProfile::load().unwrap(),
+        };
+        let rows = source.rows("taxi_path_transitions").unwrap();
+        assert_eq!(rows.len(), 1);
+        for (key, expected) in [
+            ("in_path", 499),
+            ("out_path", 482),
+            ("in_node", 20),
+            ("out_node", 1),
+        ] {
+            assert_eq!(rows[0].number::<u32>(key).unwrap(), expected);
+        }
+    }
+
+    #[test]
     fn profiled_reads_reject_unapproved_conditions_before_row_selection() {
         let connection = Connection::open_in_memory().unwrap();
         connection.execute_batch("CREATE TABLE conditions (condition_entry INTEGER, type INTEGER, value1 INTEGER, value2 INTEGER, value3 INTEGER, value4 INTEGER, flags INTEGER); INSERT INTO conditions VALUES (1,999,0,0,0,0,0);").unwrap();

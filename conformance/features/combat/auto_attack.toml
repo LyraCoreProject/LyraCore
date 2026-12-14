@@ -19,6 +19,8 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "importer/src/world_import_source_tests.rs", function = "pinned_globals_and_pets_plans_load_dodge_rates_and_owner_auras", rung = "unit" },
+    { path = "importer/src/vmangos_profile.rs", function = "pinned_profile_accepts_dodge_rates_and_pet_auras", rung = "unit" },
     { path = "module/src/combat/swing.rs", function = "only_damaging_rear_swings_by_uncontrolled_creatures_can_daze", rung = "unit" },
     { path = "module/src/combat/swing.rs", function = "daze_uses_the_victims_level_and_current_defense_and_caps_at_forty_percent", rung = "unit" },
     { path = "module/src/native/spell.rs", function = "a_ground_cast_reports_immediate_hits_and_misses_before_its_destination", rung = "unit" },
@@ -121,12 +123,6 @@ description = "When a Character's melee victim turns into an invalid target whil
 path = "module/src/combat/swing.rs"
 symbol = "resolve_attack"
 evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:477-490 Unit::UpdateMeleeAttackingState handles ATTACK_RESULT_DEAD and ATTACK_RESULT_FRIENDLY_TARGET, and src/game/Objects/Player.cpp:1104-1110 returns FRIENDLY_TARGET when IsValidAttackTarget fails. LyraCore module/src/combat/swing.rs:401-408 deletes the attack on a dead victim or when may_harm fails, and module/src/native/combat.rs:262-272 sends only NOTINRANGE and BADFACING."
-
-[[known_gaps]]
-description = "Against the pinned World Source, the globals import fails before any rows load. build_dodge_per_agility reads player_dodge_per_agility, but importer/manifests/vmangos-4641790.json has no contract for that table, so SourceProfile::check_table refuses it as an unapproved source table. globals_loads propagates the error. The source has 440 rows, and Character dodge needs them."
-path = "importer/src/world_import.rs"
-symbol = "build_dodge_per_agility"
-evidence = "Static reading, not run. vmangos d9173eca src/game/ObjectMgr.cpp:5165 loads player_dodge_per_agility. LyraCore importer/src/world_import.rs:154-156 and :2726, importer/src/world_source.rs:280-309 read_rows calls profile.check_table, importer/src/vmangos_profile.rs:47-58 bails with 'unapproved source table' when the contract has no columns. The manifest lists player_crit_per_agility and lacks player_dodge_per_agility. Unit tests pass because WorldSource::fixture uses SourceProfile::fixture and its fixture schema."
 
 [[known_gaps]]
 description = "A world boss (rank 3) is treated as its template level in melee and spell hit rolls. vmangos treats a world boss as three levels above its opponent, whatever the template says. Its defense skill is (opponent level + 3) x 5, and the same level counts for spell hit against it. The 33 world-boss templates below level 63, and any world boss fought by a lower-level Character, therefore get different miss, dodge, parry, glancing and spell-miss chances."
