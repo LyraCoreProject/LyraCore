@@ -10,6 +10,7 @@ scenarios = ["chat_messages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/chat/info.rs", function = "gm_and_server_commands_keep_their_shortest_unambiguous_prefixes", rung = "unit" },
     { path = "importer/src/world_import_locales.rs", function = "quest_two_and_greetings_keep_independent_translations", rung = "unit" },
     { path = "module/src/native/chat/links.rs", function = "strict_links_close_every_sequence_and_check_item_colors_names_and_properties", rung = "unit" },
     { path = "module/src/native/save.rs", function = "player_save_observes_the_twenty_second_window_and_staff_bypass", rung = "unit" },
@@ -78,12 +79,6 @@ description = "On a split Realm, a party, raid, guild or officer line spoken dur
 path = "module/src/native/realm_communication.rs"
 symbol = "fan_out"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
-
-[[known_gaps]]
-description = "Ordinary players still cannot see visible in-game GMs and their whisper status with .gm ingame or request revision, population and uptime with .server info. The .commands and .help lists include these and other unimplemented player commands in reference order."
-path = "module/src/native/chat.rs"
-symbol = "player_command"
-evidence = "Core player_command handles .commands, .help and .server motd but lacks these two leaves. vmangos d9173eca src/game/Commands/MiscCommands.cpp:228 HandleGMListIngameCommand and src/game/Commands/ServerCommands.cpp:302 HandleServerInfoCommand."
 
 [[known_gaps]]
 description = "Help covers the stock player command tree only. A player asking about a staff-only command may receive a different response. Core does not load command help overrides or RBAC grants."

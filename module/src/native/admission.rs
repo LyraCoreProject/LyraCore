@@ -17,6 +17,12 @@ pub struct NativeAdmissionLimits {
     pub admissions_per_second: u32,
     pub window_started: Timestamp,
     pub admitted_in_window: u32,
+    #[default(0u64)]
+    pub started_secs: u64,
+    #[default(0u32)]
+    pub peak_active: u32,
+    #[default(0u32)]
+    pub peak_queued: u32,
 }
 
 #[table(accessor = game_native_admission)]
@@ -57,6 +63,9 @@ fn limits(ctx: &ReducerContext) -> NativeAdmissionLimits {
             admissions_per_second: 0,
             window_started: crate::time::now(ctx),
             admitted_in_window: 0,
+            started_secs: 0,
+            peak_active: 0,
+            peak_queued: 0,
         })
 }
 
@@ -190,6 +199,44 @@ fn admits(limits: &NativeAdmissionLimits, active: u32, entering: u32, replacing:
             || limits.admitted_in_window < limits.admissions_per_second)
 }
 
+pub(crate) fn reset_statistics(ctx: &ReducerContext) {
+    let mut state = limits(ctx);
+    state.started_secs = crate::time::now_secs(ctx);
+    state.peak_active = 0;
+    state.peak_queued = 0;
+    save(ctx, state);
+}
+
+pub(super) fn statistics(ctx: &ReducerContext) -> (u32, u32, u32, u32, u64) {
+    let state = limits(ctx);
+    let mut queued = 0;
+    let admitted = ctx.db.game_native_admission().iter().filter_map(|a| {
+        if a.admitted {
+            Some(a.account_id)
+        } else {
+            queued += 1;
+            None
+        }
+    });
+    let active = held_sessions(
+        admitted
+            .chain(super::realm_shard::away_accounts(ctx))
+            .chain(super::handoff::waiting_accounts(ctx)),
+    );
+    let uptime = if state.started_secs == 0 {
+        0
+    } else {
+        crate::time::now_secs(ctx).saturating_sub(state.started_secs)
+    };
+    (
+        active,
+        queued,
+        state.peak_active.max(active),
+        state.peak_queued.max(queued),
+        uptime,
+    )
+}
+
 fn drain(ctx: &ReducerContext, new_connection: Option<ConnectionId>) -> Result<(), String> {
     let now = crate::time::now(ctx);
     let mut limits = limits(ctx);
@@ -199,6 +246,9 @@ fn drain(ctx: &ReducerContext, new_connection: Option<ConnectionId>) -> Result<(
     {
         limits.window_started = now;
         limits.admitted_in_window = 0;
+    }
+    if limits.started_secs == 0 {
+        limits.started_secs = crate::time::now_secs(ctx);
     }
     let mut admitted = Vec::new();
     let mut entering = 0;
@@ -270,6 +320,8 @@ fn drain(ctx: &ReducerContext, new_connection: Option<ConnectionId>) -> Result<(
             }
         }
     }
+    limits.peak_active = limits.peak_active.max(active);
+    limits.peak_queued = limits.peak_queued.max(position);
     save(ctx, limits);
     let ticks = ctx.db.game_native_admission_tick();
     if position == 0 {
@@ -295,6 +347,9 @@ mod tests {
             admissions_per_second: 0,
             window_started: Timestamp::from_micros_since_unix_epoch(0),
             admitted_in_window: 0,
+            started_secs: 0,
+            peak_active: 0,
+            peak_queued: 0,
         }
     }
 

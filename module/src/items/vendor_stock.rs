@@ -28,6 +28,7 @@ pub fn native_vendor_stock_runtime(ctx: &ReducerContext, runtime_id: u128) -> Re
     // process starts a fresh queue clock, as in the reference TicketMgr constructor.
     crate::creatures::eventai::mobility::clear_on_restart(ctx);
     crate::native::logon::refresh_realms(ctx);
+    crate::native::admission::reset_statistics(ctx);
     crate::native::ticket::record_change(ctx);
     crate::pvp::silithyst::reset(ctx);
     crate::pvp::plaguelands::reset(ctx);
