@@ -80,6 +80,9 @@ impl InstanceWrite {
             Self::Avatar(_) | Self::Flames(_) => Some(109),
             Self::Andorov(_) => Some(509),
             Self::Emberseer => Some(229),
+            Self::SpewLarva => Some(349),
+            Self::Aquanis => Some(dungeons::blackfathom::MAP),
+            Self::TanninLooted => Some(429),
             Self::Guid(_) => None,
         }
     }
@@ -110,8 +113,8 @@ impl InstanceWrite {
                 }
                 dungeons::ruins::notify(ctx, instance, binding, signal);
             }
-            Self::SpewLarva if map == 349 => dungeons::maraudon::spew_larva(ctx, instance)?,
-            Self::Aquanis if map == dungeons::blackfathom::MAP => {
+            Self::SpewLarva => dungeons::maraudon::spew_larva(ctx, instance)?,
+            Self::Aquanis => {
                 // The existing Baron death hook completes this same encounter.
                 upsert_state_row(
                     ctx,
@@ -121,7 +124,7 @@ impl InstanceWrite {
                     1,
                 );
             }
-            Self::TanninLooted if map == 429 => {
+            Self::TanninLooted => {
                 // DATA_TANNIN_LOOTED is a boolean, not a boss in combat.
                 upsert_state_row(
                     ctx,
@@ -130,9 +133,6 @@ impl InstanceWrite {
                     ENCOUNTER_NOT_STARTED,
                     1,
                 );
-            }
-            Self::SpewLarva | Self::Aquanis | Self::TanninLooted => {
-                return Err("instance start outside its dungeon".into());
             }
             Self::Flames(FlameWrite {
                 operation: op,
