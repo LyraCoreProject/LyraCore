@@ -537,10 +537,8 @@ impl ConditionFacts for Check<'_> {
         spawn: u32,
     ) -> Result<Option<Box<Self>>, Unavailable> {
         let (map, instance) = self.event_location(source).ok_or(Unavailable::Fact(50))?;
-        if instance != 0 {
-            return Err(Unavailable::Fact(50));
-        }
-        let guid = crate::gameobject::gameobject_guid(u64::from(spawn));
+        let original = crate::gameobject::gameobject_guid(u64::from(spawn));
+        let guid = crate::gameobject::spawn_in(self.ctx, original, instance);
         let Some(object) = self
             .ctx
             .db
@@ -674,10 +672,15 @@ impl ConditionFacts for Check<'_> {
     }
     fn flag_field(&mut self, source: Subject, field: u32) -> Option<u32> {
         use lyracore_protocol::codec::update_mask::idx;
-        let unit = self.unit(source)?;
+        let ctx = self.ctx;
         match u16::try_from(field).ok()? {
-            idx::UNIT_FLAGS => Some(unit.unit_flags),
-            idx::UNIT_NPC_FLAGS => Some(unit.npc_flags),
+            idx::GAMEOBJECT_FLAGS => Some(
+                crate::native::object::view(ctx, self.object(source)?)
+                    .ok()?
+                    .flags,
+            ),
+            idx::UNIT_FLAGS => Some(self.unit(source)?.unit_flags),
+            idx::UNIT_NPC_FLAGS => Some(self.unit(source)?.npc_flags),
             _ => None,
         }
     }

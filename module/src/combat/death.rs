@@ -295,7 +295,8 @@ fn award_tag_rewards(
 ) {
     let target_guid = target.guid;
     let rank = template.map_or(0, |t| t.rank);
-    let gives_xp = template.is_none_or(crate::CreatureTemplate::gives_kill_xp);
+    let gives_xp = template.is_none_or(crate::CreatureTemplate::gives_kill_xp)
+        && !crate::creatures::breen::unrewarded(ctx, target);
     let recipients = entitlement.recipients.as_slice();
     crate::xp::award_kill_xp(ctx, target, rank, gives_xp, entitlement);
     for recipient in entitlement.quest_credited() {
@@ -345,6 +346,7 @@ fn roll_corpse_loot(
 ) {
     crate::loot::purge_corpse_residue(ctx, target_guid);
     let Some(entitlement) = entitlement
+        .filter(|_| !crate::creatures::breen::unrewarded(ctx, target))
         .filter(|_| !crate::encounter::dungeons::dire_maul::tribute::forfeits_loot(ctx, target))
     else {
         target.money = 0;

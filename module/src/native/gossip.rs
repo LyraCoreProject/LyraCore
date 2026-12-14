@@ -16,7 +16,7 @@ use super::{game_native_player, Rollback, Unhandled};
 use crate::creatures::{darkshore_follow, obsidion, omarion, plucky};
 use crate::encounter::dungeons::zulfarrak;
 use crate::gameobject::{game_gameobject_query, GameObject};
-use crate::gossip::OptionSource;
+use crate::gossip::{OptionSource, Visibility};
 use crate::talent::ResetOutcome;
 use crate::{game_gossip_menu_profile_option, game_gossip_option, Refusal};
 
@@ -304,23 +304,30 @@ fn object_menu(
         crate::creatures::silithus_summons::StoneMenu::for_player(ctx, guid, displayed.source);
     let options: Vec<_> = rows
         .into_iter()
-        .filter_map(|(index, option)| {
-            let allowed = match &stone {
-                Some(stone) => stone.trigger(ctx, guid, index).is_some(),
+        .filter_map(|(index, mut option)| {
+            let visibility = match &stone {
+                Some(stone) => stone.trigger(ctx, guid, index).map(|_| Visibility::Normal),
                 None => {
-                    check.evaluate_option((
+                    let result = check.evaluate_option((
                         option.cond_type,
                         option.cond_value1,
                         option.cond_value2,
-                    )) == Ok(true)
+                    ));
+                    crate::gossip::option_visibility(option.cond_type, result, || {
+                        crate::auth::is_game_master(ctx, guid)
+                    })
+                    .ok()
                 }
             };
             match option.action {
                 gossip_option::QUESTGIVER => {
-                    show_quests &= allowed;
+                    show_quests &= visibility.is_some();
                     None
                 }
-                gossip_option::GOSSIP if allowed => Some(option),
+                gossip_option::GOSSIP => {
+                    visibility?.mark(&mut option.text);
+                    Some(option)
+                }
                 _ => None,
             }
         })
@@ -398,10 +405,10 @@ fn send_menu(
         opening && npc.npc_flags & npc_flags::INNKEEPER != 0,
     )
     .into_iter()
-    .filter(|option| {
+    .filter_map(|mut option| {
         let Ok((actor, target)) = crate::gossip::interaction(ctx, guid, npc.guid, option.action)
         else {
-            return false;
+            return None;
         };
         if option.action == gossip_option::QUESTGIVER {
             // PrepareGossipMenu suppresses the list if any quest-giver condition fails.
@@ -413,9 +420,9 @@ fn send_menu(
                     (option.cond_type, option.cond_value1, option.cond_value2),
                 )
                 .is_ok();
-            return false;
+            return None;
         }
-        crate::gossip::select_gate(
+        let (_, visibility) = crate::gossip::select_gate(
             ctx,
             &actor,
             &target,
@@ -428,7 +435,9 @@ fn send_menu(
             },
             OptionSource::Unchecked,
         )
-        .is_ok()
+        .ok()?;
+        visibility.mark(&mut option.text);
+        Some(option)
     })
     .collect();
     let evals = if show_quests {
@@ -493,8 +502,15 @@ fn publish(
             crate::gossip::option_detail(ctx, menu.guid, menu.source, option.row_id)
         {
             item.coded = detail.coded;
-            if female && !detail.female_text.is_empty() && detail.male_text == item.message {
-                item.message = detail.female_text;
+            if female && !detail.female_text.is_empty() {
+                if detail.male_text == item.message {
+                    item.message = detail.female_text;
+                } else if item.message.strip_suffix(Visibility::MARKER)
+                    == Some(&detail.male_text[..])
+                {
+                    item.message = detail.female_text;
+                    Visibility::GameMaster.mark(&mut item.message);
+                }
             }
         }
     }

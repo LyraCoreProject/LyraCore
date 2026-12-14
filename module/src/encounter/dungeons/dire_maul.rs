@@ -7,6 +7,10 @@ use crate::creatures::{eventai::mobility::SummonDespawn, place_temporary_summon,
 use spacetimedb::table;
 
 pub(super) const MOLDAR: u32 = key(DIRE_MAUL, 10);
+pub(crate) fn trap_repaired(ctx: &ReducerContext, instance: u64) {
+    upsert_state_row(ctx, instance, key(DIRE_MAUL, 7), ENCOUNTER_DONE, 3);
+}
+
 const INNER_KEY: u32 = 18268;
 const KING_AURA: u32 = 22799;
 pub(super) const CHORUSH: u32 = 14324;

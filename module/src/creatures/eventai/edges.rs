@@ -13,6 +13,7 @@ use crate::creatures::{
     ignatz, kernobee, miran, obsidion, piznik, quest_escorts, remtravel, rinji, tapoke,
     thousand_needles, volcor,
 };
+use crate::creatures::{arathi_escorts, breen};
 use crate::encounter::{blackrock_depths, dungeons, EncounterSignal};
 use crate::{
     game_creature_ai_rule_state, game_creature_ai_state, game_creature_spawn, game_melee_attack,
@@ -125,6 +126,9 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         (remtravel::ENTRY, Some(target)) => remtravel::aggro(ctx, guid, target),
         (volcor::ENTRY, Some(_)) => volcor::aggro(ctx, guid),
         (tapoke::ENTRY, Some(target)) => tapoke::aggro(ctx, &unit, target),
+        (arathi_escorts::KINELORY | arathi_escorts::PROFESSOR, Some(target)) => {
+            arathi_escorts::aggro(ctx, &unit, target)
+        }
         (rinji::ENTRY, Some(target)) => rinji::aggro(ctx, guid, target),
         (obsidion::OBSIDION, Some(_)) => obsidion::aggro(ctx, guid),
         (ignatz::ENTRY, Some(target)) => ignatz::aggro(ctx, &unit, target),
@@ -319,6 +323,9 @@ crate::creatures::death_talon::reset(ctx,&creature);
         tapoke::ENTRY => tapoke::spawn(ctx, &creature),
         _ => {}
     }
+    if creature.entry == arathi_escorts::KINELORY {
+        arathi_escorts::spawn(ctx, creature.guid);
+    }
     if creature.entry == rinji::ENTRY {
         rinji::spawn(ctx, creature.guid);
     }
@@ -376,6 +383,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
         remtravel::ENTRY |
         tapoke::ENTRY |
         volcor::ENTRY |
+        arathi_escorts::KINELORY | arathi_escorts::PROFESSOR | breen::ENTRY |
         ame::ENTRY | erland::ENTRY | grark::ENTRY | ignatz::ENTRY | miran::ENTRY | rinji::ENTRY | barrens_escorts::GILTHARES | barrens_escorts::SHREDDER
             | thousand_needles::LAKOTA | thousand_needles::PAOKA
     ) {
@@ -615,6 +623,9 @@ pub(super) fn notify_summoner(ctx: &ReducerContext, kind: EventKind, summoner: u
             kind == EventKind::OnSummonedDespawn && !unit.dead,
         );
     }
+    if owner.entry == breen::ENTRY && kind == EventKind::OnSummonedDeath {
+        breen::died(ctx, summoner, summon);
+    }
     if owner.entry == grark::ENTRY && kind == EventKind::OnSummonedDeath {
         grark::summon_died(ctx, summoner, summon);
     }
@@ -709,6 +720,7 @@ pub(crate) fn movement_inform(
         crate::creatures::vekniss::arrived(ctx, &creature, point);
         crate::creatures::u2_d::alzzin_arrived(ctx, &creature, point);
         piznik::arrived(ctx, &creature, point);
+        breen::arrived(ctx, &creature, point);
         crate::creatures::festival::arrived(ctx, &creature, point);
         crate::gameobject::deadmines::overseer_arrived(ctx, &creature, point);
     }
