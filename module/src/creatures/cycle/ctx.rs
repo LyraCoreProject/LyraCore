@@ -1374,16 +1374,6 @@ impl RegenSink for CtxWorld<'_> {
                 if e.power_type() != lyracore_shared::packing::power_type::MANA {
                     let regen_rate =
                         crate::modifiers::power_regen_rate(self.ctx, e.guid, e.power_type());
-                    if e.power_type() == lyracore_shared::packing::power_type::FOCUS {
-                        let regenerations = self
-                            .regen_window
-                            .steps_of(crate::creatures::pet_power::FOCUS_REGEN_MS);
-                        return crate::creatures::pet_power::regenerated_focus(
-                            &e,
-                            regenerations,
-                            regen_rate,
-                        );
-                    }
                     return crate::combat::regen_entity_power(&e, u.in_combat, regen_rate);
                 }
                 if e.power >= e.max_power || self.regen_window.creature_regenerations() == 0 {
@@ -3122,6 +3112,10 @@ impl CreatureWorld for CtxWorld<'_> {
         self.combat_rows.forget();
         vec![
             ("energy*", crate::combat::regenerate_energy(self.ctx) as u64),
+            (
+                "focus*",
+                crate::creatures::pet_power::regenerate_due(self.ctx) as u64,
+            ),
             (
                 "core_hound*",
                 crate::instance::molten_core::core_hound::due(self.ctx) as u64,

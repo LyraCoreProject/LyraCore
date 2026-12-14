@@ -1306,11 +1306,14 @@ fn stay_stops_a_moving_pet_and_stop_attack_keeps_it_at_stay() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn spent_focus_returns_25_on_each_4_second_step() {
     let hunter = owner("pet-spells-focus-regen");
+    hunter.advance_seconds(3); // Tame one second before the shared clock crosses four seconds.
     hunter.tame();
     hunter
         .shard
         .assert_call("debug_set_power", &[&hunter.pet().to_string(), "0"]);
 
+    hunter.advance_seconds(3);
+    assert_eq!(hunter.focus(), 0, "no focus before the pet's fourth second");
     let mut gains = Vec::new();
     let mut last = 0;
     for _ in 0..20 {
