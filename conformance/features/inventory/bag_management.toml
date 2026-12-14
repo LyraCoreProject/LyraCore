@@ -507,8 +507,7 @@ path = "module/tests/bag_families.rs"
 function = "full_bank_and_full_bags_identify_the_unmoved_item"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "When the displaced item cannot be equipped in the source slot, the swap error still names the original source item first. Bag family errors already name the refused item first."
-path = "module/src/native/inventory.rs"
-symbol = "swap"
-evidence = "vmangos d9173eca Objects/Player.cpp Player::SwapItem reverses the two GUIDs if the return move fails CanEquipItem. The Module returns an ItemRefusal without the direction of the failing equip check."
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "a_swap_refused_on_the_return_move_names_the_displaced_item_first"
+rung = "durable_module"

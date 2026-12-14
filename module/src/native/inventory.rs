@@ -615,22 +615,18 @@ fn swap(ctx: &ReducerContext, guid: u64, from: (u8, u8), to: (u8, u8)) -> Result
         return Ok(());
     };
     let other = item_in_slot(ctx, guid, destination).map_or(0, |item| item.guid);
+    let mut reversed = false;
     super::actor(ctx, guid)
         .map_err(|_| ItemRefusal::NotRightNow)
-        .and_then(|_| crate::items::apply_item_move(ctx, guid, source, destination))
+        .and_then(|_| crate::items::apply_item_swap(ctx, guid, source, destination, &mut reversed))
         .map_err(|reason| {
             let failure = match reason {
                 ItemRefusal::BankUnavailable => return position_refusal(reason),
-                ItemRefusal::WrongBag => {
-                    let reversed = other != 0
-                        && crate::items::check_slot_family(ctx, guid, item.entry, destination)
-                            .is_ok();
-                    wrong_bag_reply(
-                        [item.guid, other],
-                        if reversed { source } else { destination },
-                        reversed,
-                    )
-                }
+                ItemRefusal::WrongBag => wrong_bag_reply(
+                    [item.guid, other],
+                    if reversed { source } else { destination },
+                    reversed,
+                ),
                 ItemRefusal::BagInBag
                     if source
                         .container()
@@ -638,6 +634,9 @@ fn swap(ctx: &ReducerContext, guid: u64, from: (u8, u8), to: (u8, u8)) -> Result
                 {
                     codec::build_inventory_refusal(reason, other, item.guid)
                 }
+                // A refused return move names the displaced item first, as vmangos
+                // Player::SwapItem does after its dest->src check.
+                _ if reversed => codec::build_inventory_refusal(reason, other, item.guid),
                 _ => codec::build_inventory_refusal(reason, item.guid, other),
             };
             Rollback::reply(

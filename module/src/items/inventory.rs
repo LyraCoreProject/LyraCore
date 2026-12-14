@@ -347,12 +347,25 @@ pub(crate) fn apply_item_move(
     from_slot: impl Into<ItemSlot>,
     to_slot: impl Into<ItemSlot>,
 ) -> Result<(), ItemRefusal> {
-    move_item(
+    apply_item_swap(ctx, player_guid, from_slot, to_slot, &mut false)
+}
+
+/// `apply_item_move` that also says, on a refusal, whether it came from moving the displaced item
+/// back into the source slot. vmangos Player::SwapItem then names the two items in the other order.
+pub(crate) fn apply_item_swap(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    from_slot: impl Into<ItemSlot>,
+    to_slot: impl Into<ItemSlot>,
+    refused_on_return: &mut bool,
+) -> Result<(), ItemRefusal> {
+    move_item_directed(
         ctx,
         player_guid,
         from_slot.into(),
         to_slot.into(),
         MoveKind::Swap,
+        refused_on_return,
     )
 }
 
@@ -436,6 +449,17 @@ fn move_item(
     to_slot: ItemSlot,
     kind: MoveKind,
 ) -> Result<(), ItemRefusal> {
+    move_item_directed(ctx, player_guid, from_slot, to_slot, kind, &mut false)
+}
+
+fn move_item_directed(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    from_slot: ItemSlot,
+    to_slot: ItemSlot,
+    kind: MoveKind,
+    refused_on_return: &mut bool,
+) -> Result<(), ItemRefusal> {
     if from_slot == to_slot {
         return Ok(());
     }
@@ -501,9 +525,11 @@ fn move_item(
     let displaced = destination
         .as_mut()
         .filter(|_| kind != MoveKind::Store || merge_limit.is_none());
-    for (src, to_slot) in
-        std::iter::once((&mut src, to_slot)).chain(displaced.map(|dst| (dst, from_slot)))
+    for (leg, (src, to_slot)) in std::iter::once((&mut src, to_slot))
+        .chain(displaced.map(|dst| (dst, from_slot)))
+        .enumerate()
     {
+        *refused_on_return = leg > 0;
         if crate::trade::item_is_offered(ctx, player_guid, src.guid) {
             return Err(ItemRefusal::NotRightNow);
         }
@@ -551,6 +577,7 @@ fn move_item(
             }
         }
     }
+    *refused_on_return = false;
     let displaced_off_hand = if [from_slot.slot, to_slot.slot]
         .iter()
         .any(|slot| matches!(*slot, equip_slot::MAINHAND | equip_slot::OFFHAND))
