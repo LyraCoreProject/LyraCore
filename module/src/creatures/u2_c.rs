@@ -89,3 +89,37 @@ fn each_of_the_eight_skeletal_packs_rolls_four_independent_summons() {
     assert_eq!(wave[0].1.x, 3444.156);
     assert!((wave[31].1.y + 3084.979).abs() < 0.001);
 }
+
+// The four creature_linking rows for Angerforge have 0x407. Both directions
+// of aggro and the spawn dependency are imported separately. On evade the
+// remaining 0x04 brings back his dead guards, never the summoned reinforcements.
+fn reservist(source: u64) -> bool {
+    use lyracore_package_delta::packed_creature_spawn_guid;
+    [45955, 45956, 45958, 45959]
+        .into_iter()
+        .any(|id| source == packed_creature_spawn_guid(8901, id))
+}
+
+pub(super) fn returning_guards(ctx: &ReducerContext, master: u64) -> Vec<u64> {
+    use super::linking::game_creature_aggro_link;
+    if master != lyracore_package_delta::packed_creature_spawn_guid(9033, 45954) {
+        return Vec::new();
+    }
+    ctx.db
+        .game_creature_aggro_link()
+        .by_master()
+        .filter(master)
+        .map(|link| link.source_guid)
+        .filter(|&source| reservist(source))
+        .collect()
+}
+
+#[test]
+fn only_angerforges_four_linked_reservists_return_on_evade() {
+    use lyracore_package_delta::packed_creature_spawn_guid as guid;
+    let guards: Vec<_> = (45954..=45960)
+        .filter(|&id| reservist(guid(8901, id)))
+        .collect();
+    assert_eq!(guards, [45955, 45956, 45958, 45959]);
+    assert!(!reservist(guid(9033, 45955)));
+}

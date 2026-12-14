@@ -1328,6 +1328,16 @@ function = "lorik_blocks_holy_light_for_a_second_after_divine_shield"
 rung = "unit"
 
 [[tests]]
+path = "importer/src/u2_c.rs"
+function = "all_four_reservists_assist_angerforge_and_require_him_alive"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_c.rs"
+function = "only_angerforges_four_linked_reservists_return_on_evade"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/u2_c.rs"
 function = "each_of_the_eight_skeletal_packs_rolls_four_independent_summons"
 rung = "unit"
@@ -1885,12 +1895,6 @@ description = "Creature 8836 Battle Chicken: missing casts, phase or HP rules; v
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2311 `npc_gnomish_battle_chicken` (GetAI_npc_gnomish_battle_chicken). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 8901 Anvilrage Reservist: missing flee or help; No vmangos EventAI. Bucket 1: creature_linking. Instance population 230, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, creature_linking: creature_linking 45955 flag 0x407; creature_linking 45956 flag 0x407; creature_linking 45958 flag 0x407; creature_linking 45959 flag 0x407. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 8913 Twilight Emissary: missing movement or combat controls; No vmangos EventAI for the missing behavior categories. Bucket 1: creature_groups. Instance population 230, encounter support unverified."
