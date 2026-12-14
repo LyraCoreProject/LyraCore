@@ -3215,3 +3215,21 @@ it adds no whole-table scan. A due row whose Character has nothing to regenerate
 world, parks its deadline above every real time with its grid phase, and a new deficit or world
 entry resumes that grid. The source mana rates have no dedicated 5875 update fields. Health
 and power changes use the ordinary unit field updates.
+
+### Classic Realm list
+
+The Native Host refreshes Realm publications at startup. The first list request at
+or after the next deadline refreshes the cache. Operators can use
+`configure_realm_list(local_realm, refresh_seconds)` to refresh immediately and
+select a new interval. The defaults are Realm 1 and 20 seconds. Zero keeps the
+startup snapshot until reconfiguration or restart.
+
+`configure_realm_publication(id, local_ip, prefix, builds, min_security)` selects
+an alternate IPv4 endpoint on the configured subnet, retaining the public port.
+An empty local IP disables that route. Include 5875 in the build list to admit
+Classic clients. Unconfigured Realms accept 5875 at all security levels.
+
+Character counts and security are live. The local Realm uses the Character
+directory on a split deployment. For every other Realm, publish per-Account
+counts and security through `set_external_realm_membership(account, realm, count, security)`.
+Missing memberships have count and security zero.

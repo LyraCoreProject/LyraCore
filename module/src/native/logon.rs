@@ -1,3 +1,5 @@
+mod realms;
+pub(crate) use realms::refresh as refresh_realms;
 use std::io::Cursor;
 
 use lyracore_protocol::login_messages::{
@@ -184,14 +186,7 @@ pub fn native_logon_receive(
                 if account.banned {
                     return Err("Account is banned".into());
                 }
-                let count = ctx
-                    .db
-                    .game_character()
-                    .by_account()
-                    .filter(account_id)
-                    .count()
-                    .min(255) as u8;
-                realms = classic_realms(ctx.db.game_realm().iter(), count);
+                realms = realms::list(ctx, account_id, account.gm_level, &connection.peer);
             }
             let body = realm_list_body(realms)?;
             enqueue(ctx, connection_id, body, false, 0, false)
@@ -210,14 +205,18 @@ fn classic_category(zone: u8) -> RealmCategory {
     }
 }
 
-fn classic_realms(rows: impl Iterator<Item = crate::config::Realm>, count: u8) -> Vec<Realm> {
+fn classic_realms(
+    rows: impl Iterator<Item = crate::config::Realm>,
+    membership: impl Fn(&mut crate::config::Realm) -> u8,
+) -> Vec<Realm> {
     // Classic lists are keyed by the undecorated name. Resolve ties by ID
     // so the result does not depend on SpacetimeDB iteration order.
     let mut rows: Vec<_> = rows.filter(|r| r.flags & RealmFlag::INVALID == 0).collect();
     rows.sort_unstable_by(|a, b| a.name.cmp(&b.name).then(b.id.cmp(&a.id)));
     rows.dedup_by(|a, b| a.name == b.name);
     rows.into_iter()
-        .map(|realm| {
+        .map(|mut realm| {
+            let count = membership(&mut realm);
             let mut name = realm.name;
             // The logon challenge accepts only build 5875.
             if realm.flags & 0x04 != 0 {
@@ -585,7 +584,7 @@ mod realm_tests {
                 row(4, "Hidden", 1),
             ]
             .into_iter(),
-            7,
+            |_| 7,
         );
         assert_eq!(realms.len(), 2);
         assert_eq!(realms[0].name, "Alpha");
@@ -600,7 +599,9 @@ mod realm_tests {
             [0x10, 7, 0, 0, 0, 0, 0, 0, 2, 0]
         );
         for name in ["bad\0name".to_string(), "a".repeat(65535)] {
-            assert!(realm_list_body(classic_realms([row(1, &name, 0)].into_iter(), 0)).is_err());
+            assert!(
+                realm_list_body(classic_realms([row(1, &name, 0)].into_iter(), |_| 0)).is_err()
+            );
         }
     }
 }
