@@ -228,13 +228,14 @@ pub(crate) fn expire_temporary_enchantment(ctx: &ReducerContext, row: TemporaryE
         let parked = now
             .checked_add(TimeDuration::from_micros(OFFLINE_PARK_MICROS))
             .unwrap_or(now);
-        ctx.db
-            .game_temporary_enchantment()
-            .scheduled_id()
-            .update(TemporaryEnchantment {
-                scheduled_at: crate::time::schedule_time(ctx, parked),
-                ..row
-            });
+        // A one-shot schedule row is deleted when its reducer returns, so parking re-inserts it.
+        let enchantments = ctx.db.game_temporary_enchantment();
+        enchantments.scheduled_id().delete(row.scheduled_id);
+        enchantments.insert(TemporaryEnchantment {
+            scheduled_id: 0,
+            scheduled_at: crate::time::schedule_time(ctx, parked),
+            ..row
+        });
         return;
     }
     ctx.db
