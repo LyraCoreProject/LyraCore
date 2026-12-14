@@ -1467,6 +1467,19 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
         ["fail-quest", quest] => Ok(CreatureInstruction::QuestCredit(
             crate::quest::EventAiQuestCredit::FailQuest(nonzero_u32(quest, "quest")?),
         )),
+        ["talk-credit", target] | ["fail-quest", _, target] => {
+            let request = if fields[0] == "talk-credit" {
+                crate::quest::EventAiQuestCredit::TalkCredit
+            } else {
+                crate::quest::EventAiQuestCredit::FailQuest(nonzero_u32(fields[1], "quest")?)
+            };
+            Ok(CreatureInstruction::SelectedQuestCredit(
+                super::model::SelectedQuestCredit {
+                    request,
+                    target: parse_target(target)?,
+                },
+            ))
+        }
         ["talk-credit"] => Ok(CreatureInstruction::QuestCredit(
             crate::quest::EventAiQuestCredit::TalkCredit,
         )),
@@ -2905,6 +2918,18 @@ mod tests {
         );
         assert!(parse_instruction("terminate-condition:0:0:0").is_err());
         assert!(parse_instruction("terminate-condition:5713:0:2").is_err());
+    }
+
+    #[test]
+    fn selected_quest_credit_keeps_the_opponent_instead_of_the_invoker() {
+        for wire in ["talk-credit:opponent", "fail-quest:41:opponent"] {
+            let CreatureInstruction::SelectedQuestCredit(credit) = parse_instruction(wire).unwrap()
+            else {
+                panic!("expected targeted credit");
+            };
+            assert_eq!(credit.target, InstructionTarget::CurrentOpponent);
+        }
+        assert!(parse_instruction("fail-quest:0:opponent").is_err());
     }
 
     #[test]

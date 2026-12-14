@@ -2552,10 +2552,15 @@ pub(crate) fn on_creature_talk(
     character_guid: u64,
     target: &crate::WorldEntity,
 ) {
+    script_talk(ctx, character_guid, target.entry, target.guid);
+}
+
+// Player::TalkedToCreature compares positive objective entries even for a GameObject speaker.
+pub(crate) fn script_talk(ctx: &ReducerContext, character_guid: u64, entry: u32, guid: u64) {
     advance_objectives(
         ctx,
         character_guid,
-        ObjectiveCredit::creature(target.entry, target.guid, 0),
+        ObjectiveCredit::creature(entry, guid, 0),
         CreditSource::Talk,
     );
 }

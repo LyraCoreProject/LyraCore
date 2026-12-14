@@ -947,6 +947,22 @@ fn execute_guarded_instruction<W: EventAiWorld>(
             }
             ActionResult::Terminate
         }
+        CreatureInstruction::SelectedQuestCredit(credit) => {
+            let Some(player) =
+                super::combat::unit_target(world, context, credit.target, None, linked_choice)
+            else {
+                return ActionResult::Refused;
+            };
+            let selected = EventContext {
+                invoker_guid: Some(player),
+                ..*context
+            };
+            super::quest_credit::execute(
+                world,
+                &selected,
+                &CreatureInstruction::QuestCredit(credit.request),
+            )
+        }
         CreatureInstruction::QuestCredit(_) => {
             super::quest_credit::execute(world, context, instruction)
         }
@@ -1378,6 +1394,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         CreatureInstruction::Emote(emote) | CreatureInstruction::TargetedEmote(emote) => {
             random_target(emote.target)
         }
+        CreatureInstruction::SelectedQuestCredit(credit) => random_target(credit.target),
         CreatureInstruction::SetPvp(flag) => random_target(flag.target),
         CreatureInstruction::MeetingStone(stone) => random_target(stone.target),
         CreatureInstruction::CreateItem(create) => random_target(create.target),

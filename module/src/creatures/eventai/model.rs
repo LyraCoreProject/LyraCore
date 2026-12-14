@@ -909,6 +909,13 @@ pub enum CreatureInstruction {
     Follow(FollowInstruction),
     Teleport(super::relay::ScriptTeleport),
     SetPvp(ScriptPvp),
+    SelectedQuestCredit(SelectedQuestCredit),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SelectedQuestCredit {
+    pub request: crate::quest::EventAiQuestCredit,
+    pub target: InstructionTarget,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]

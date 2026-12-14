@@ -43,6 +43,8 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "talk_and_failure_accept_object_pairs_swaps_and_selected_players", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay.rs", function = "talk_credit_needs_one_player_and_one_speaker_in_either_order", rung = "unit" },
     { path = "module/src/creatures/darkshore_follow.rs", function = "only_a_resolved_kerlonian_leader_can_fail_the_group_on_death", rung = "unit" },
     { path = "module/src/creatures/quest_releases.rs", function = "a_dead_leader_is_replaced_by_the_first_living_member_in_range", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "wildhammer_message_keeps_falstads_line_and_flags_the_player", rung = "unit" },
@@ -654,7 +656,7 @@ symbol = "queue"
 evidence = "World Source 46417908, patch 10. Of 35 rows, 32 select creatures, two select GameObjects and Sethir 690902 selects players within 15 yards. Generic 48842 includes dead Incarcerators and movement 243501 searches 500 yards. See vmangos d9173eca Map::ScriptCommand_StartScriptForAll, AllWorldObjectsInRange and WorldObject::IsWithinDist."
 
 [[known_gaps]]
-description = "Command 70 can fail incomplete quests across a group. EventAI requires the original source and target. Delayed scripts accept swapped units, but other unsupported commands can still prevent an escort failure script from loading."
+description = "Command 70 accepts a selected player or a swapped original pair in EventAI and either player role in delayed scripts. EventAI still refuses swaps combined with a selector or condition. Unsupported sibling commands can prevent an escort failure script from loading."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "World Source 46417908, patch 10. All 22 rows are in generic_scripts. Scripts 590 and 12732 swap the initial parties. See vmangos ScriptCommands.cpp Map::ScriptCommand_FailQuest and Player::GroupEventFailHappens. Only online members with an incomplete quest fail, regardless of distance."
@@ -712,12 +714,6 @@ description = "Both compilers support command 82 on imported placements. Disable
 path = "module/src/gameobject.rs"
 symbol = "load_from_script"
 evidence = "World Source 46417908, patch 10. Of 35 rows, eight generic_scripts commands name disabled goobers of entry 148998. The rest name ordinary placements. vmangos Map::LoadGameObjectSpawn returns resident objects unchanged, otherwise loads from spawn data in a loaded grid."
-
-[[known_gaps]]
-description = "Command 83 credits a conversation with a creature. Delayed scripts cannot use a GameObject as the other party, although vmangos accepts any non-player world object. EventAI requires the provided target."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. Six creature_ai_scripts rows, four gossip_scripts rows and event_scripts 9417. Gossip 3650 and 7170 swap the initial parties. Event 9417 searches for creature 15415 within 100 yards. See vmangos ScriptCommands.cpp Map::ScriptCommand_QuestCredit and Player::TalkedToCreature."
 
 [[known_gaps]]
 description = "Both compilers translate command 84 for a living creature and an existing nonzero gossip menu. Menu zero remains unsupported. A menu change alone does not add the new menu’s scripts to the imported gossip roots."

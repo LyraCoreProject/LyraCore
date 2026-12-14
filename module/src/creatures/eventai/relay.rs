@@ -2445,6 +2445,14 @@ fn apply_leaf(
     Ok(())
 }
 
+fn talk_pair(source: u64, target: u64, player: impl Fn(u64) -> bool) -> Option<(u64, u64)> {
+    match (player(source), player(target)) {
+        (true, false) if target != 0 => Some((source, target)),
+        (false, true) if source != 0 => Some((target, source)),
+        _ => None,
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 fn apply_leaf_for_pair(
     ctx: &ReducerContext,
@@ -2453,6 +2461,14 @@ fn apply_leaf_for_pair(
     target_guid: u64,
     instruction: &RelayInstruction,
 ) -> Result<(), String> {
+    use super::relay_control::RelayCreatureControl;
+    let player = || {
+        [target_guid, guid]
+            .into_iter()
+            .filter_map(|id| live_unit_in_run(ctx, run, id).ok())
+            .find(crate::WorldEntity::is_player)
+            .ok_or("relay requires a player target or source")
+    };
     match instruction {
         RelayInstruction::Talk(talk) | RelayInstruction::TalkAs(RelayTalkOverride { talk, .. }) => {
             if talk.broadcast_ids.is_empty() {
@@ -2512,25 +2528,11 @@ fn apply_leaf_for_pair(
                 )
             }),
         RelayInstruction::SetPvp(enabled) => {
-            let player = [target_guid, guid]
-                .into_iter()
-                .filter_map(|id| live_unit_in_run(ctx, run, id).ok())
-                .find(crate::WorldEntity::is_player)
-                .ok_or("script PvP flag needs a player")?;
-            crate::pvp::script_flag(ctx, player, *enabled);
+            crate::pvp::script_flag(ctx, player()?, *enabled);
             Ok(())
         }
         RelayInstruction::CreateItem(_) | RelayInstruction::MeetingStone(_) => {
-            let player = [target_guid, guid]
-                .into_iter()
-                .find(|&id| {
-                    ctx.db
-                        .game_world_entity()
-                        .guid()
-                        .find(id)
-                        .is_some_and(|unit| unit.is_player())
-                })
-                .ok_or("relay requires a player target or source")?;
+            let player = player()?.guid;
             if let RelayInstruction::CreateItem(item) = instruction {
                 item.store(ctx, player);
             } else if let RelayInstruction::MeetingStone(area) = instruction {
@@ -2705,16 +2707,29 @@ fn apply_leaf_for_pair(
             super::mobility::change_state(ctx, guid, |state| state.phase = phase);
             Ok(())
         }
+        RelayInstruction::CreatureControl(RelayCreatureControl::TalkCredit) => {
+            let (player, other) = talk_pair(guid, target_guid, |id| {
+                live_unit_in_run(ctx, run, id).is_ok_and(|unit| unit.is_player())
+            })
+            .ok_or("talk credit needs one player and one speaker")?;
+            let entry = live_unit_in_run(ctx, run, other)
+                .map(|unit| unit.entry)
+                .or_else(|_| live_gameobject_in_run(ctx, run, other).map(|go| go.template_entry))?;
+            crate::quest::script_talk(ctx, player, entry, other);
+            Ok(())
+        }
+        RelayInstruction::CreatureControl(RelayCreatureControl::FailQuest(quest)) => {
+            match crate::quest::fail_script_group(ctx, player()?.guid, *quest) {
+                crate::quest::QuestCreditOutcome::Applied => Ok(()),
+                crate::quest::QuestCreditOutcome::Refused => Err("quest failure refused".into()),
+            }
+        }
         RelayInstruction::CreatureControl(control) => {
-            use super::relay_control::RelayCreatureControl;
             let source = live_unit_in_run(ctx, run, guid)?;
             if source.is_player()
                 && !matches!(
                     control,
-                    RelayCreatureControl::KillCredit(_)
-                        | RelayCreatureControl::GroupKillCredit(_)
-                        | RelayCreatureControl::FailQuest(_)
-                        | RelayCreatureControl::TalkCredit
+                    RelayCreatureControl::KillCredit(_) | RelayCreatureControl::GroupKillCredit(_)
                 )
             {
                 return Err("script control source must be a creature".into());
@@ -4169,6 +4184,16 @@ fn parse_f32(value: &str) -> Result<f32, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn talk_credit_needs_one_player_and_one_speaker_in_either_order() {
+        let player = |id| id == 7 || id == 8;
+        assert_eq!(talk_pair(7, 12, player), Some((7, 12)));
+        assert_eq!(talk_pair(12, 7, player), Some((7, 12)));
+        assert_eq!(talk_pair(7, 8, player), None);
+        assert_eq!(talk_pair(7, 0, player), None);
+        assert_eq!(talk_pair(11, 12, player), None);
+    }
 
     #[test]
     fn barthilas_teleports_inside_his_own_instance_and_faces_the_exit() {
