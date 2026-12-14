@@ -5,6 +5,7 @@ use super::mobility::game_creature_ai_summon_origin;
 use super::{DefinitionRevision, HomePose, IdleMovementIntent, MovementOperation, WalkingMode};
 use super::{RelayForcedMovement, RelayMovement};
 use crate::creatures::patrol::game_creature_script_waypoint;
+use crate::creatures::tick::game_creature_spline;
 use crate::{game_creature_spawn, game_creature_waypoint, game_world_entity};
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -62,6 +63,92 @@ pub struct CreatureAiMovementIntent {
     pub home: Option<HomePose>,
     #[default(None::<u32>)]
     pub default_wander_yd: Option<u32>,
+    #[default(None::<IdleMovementIntent>)]
+    pub default_idle: Option<IdleMovementIntent>,
+    #[default(None::<SuspendedIdle>)]
+    pub bottom: Option<SuspendedIdle>,
+}
+
+/// Idle, random and waypoint generators do not pop individually. Clear(false)
+/// drops everything above the bottom, whereas a one-shot completion initializes
+/// a fresh default. Only the bottom and current generators can resume.
+#[derive(spacetimedb::SpacetimeType, Clone, Copy)]
+pub struct SuspendedIdle {
+    idle: AuthoredIdleMovement,
+    anchor_x: f32,
+    anchor_y: f32,
+    anchor_z: f32,
+    radius: f32,
+    path_id: u32,
+    origin: u8,
+    repeat: bool,
+    paused: bool,
+    cursor: u64,
+    reached: u64,
+}
+
+impl CreatureAiMovementIntent {
+    fn restore(&mut self, base: SuspendedIdle) {
+        self.idle = base.idle;
+        self.idle_active = base.idle != AuthoredIdleMovement::InheritSpawn;
+        self.anchor_x = base.anchor_x;
+        self.anchor_y = base.anchor_y;
+        self.anchor_z = base.anchor_z;
+        self.random_radius_yd = base.radius;
+        self.path_id = base.path_id;
+        self.script_origin = base.origin;
+        self.script_repeat = base.repeat;
+        self.patrol_paused = base.paused;
+    }
+
+    fn suspend(&mut self, ctx: &ReducerContext, cursor: u64) {
+        if self.bottom.is_some() {
+            return;
+        }
+        self.bottom = Some(SuspendedIdle {
+            idle: self.idle,
+            anchor_x: self.anchor_x,
+            anchor_y: self.anchor_y,
+            anchor_z: self.anchor_z,
+            radius: self.random_radius_yd,
+            path_id: self.path_id,
+            origin: self.script_origin,
+            repeat: self.script_repeat,
+            paused: self.patrol_paused,
+            cursor,
+            reached: crate::creatures::patrol::progress(ctx, self.creature_guid).reached,
+        });
+    }
+}
+
+fn restore_bottom(ctx: &ReducerContext, guid: u64) {
+    let table = ctx.db.game_creature_ai_movement_intent();
+    let Some(mut intent) = table.creature_guid().find(guid) else {
+        return;
+    };
+    let Some(base) = intent.bottom.take() else {
+        return;
+    };
+    intent.restore(base);
+    table.creature_guid().update(intent);
+    crate::creatures::patrol::forget(ctx, guid);
+    crate::creatures::patrol::take_step(
+        ctx,
+        guid,
+        crate::creatures::cycle::PatrolStep {
+            cursor: base.cursor,
+            hold_ms: 0,
+            facing: None,
+            script_id: 0,
+            progress: crate::creatures::cycle::PatrolProgress {
+                reached: base.reached,
+                ..Default::default()
+            },
+        },
+    );
+    if base.reached == 0 {
+        crate::creatures::patrol::forget(ctx, guid);
+    }
 }
 
 /// vmangos `MotionMaster::MoveFollow` from script command 20 motion type 15. The follow sits
@@ -79,6 +166,8 @@ pub struct CreatureScriptFollow {
     /// Command 93 remembers the escort independently of the current motion.
     #[default(0u64)]
     pub escort_guid: u64,
+    #[default(false)]
+    pub chase: bool,
 }
 
 impl CreatureScriptFollow {
@@ -86,6 +175,7 @@ impl CreatureScriptFollow {
         if self.escort_guid == 0 {
             return false;
         }
+        self.chase = false;
         self.target_guid = self.escort_guid;
         self.offset_yd = 2.0;
         self.angle = std::f32::consts::PI;
@@ -200,38 +290,67 @@ pub(crate) fn apply(
     match operation {
         MovementOperation::SetHome(home) => intent.home = home.resolve(at.pose()),
         MovementOperation::ReplaceIdle(idle)
+        | MovementOperation::PushIdle(idle)
         | MovementOperation::SetDefault(super::DefaultMovement { idle, .. }) => {
-            if creature.dead {
+            if creature.dead && !matches!(operation, MovementOperation::SetDefault(_)) {
                 return false;
             }
             let path_id = match idle {
                 IdleMovementIntent::Patrol(patrol) => patrol.path_id,
                 _ => 0,
             };
-            if matches!(idle, IdleMovementIntent::Patrol(_))
+            if matches!(operation, MovementOperation::ReplaceIdle(_))
+                && matches!(idle, IdleMovementIntent::Patrol(_))
                 && !path_exists(ctx, creature_guid, path_id)
             {
                 return false;
             }
             if let MovementOperation::SetDefault(default) = operation {
-                let busy = crate::combat::is_engaged(ctx, creature_guid)
-                    || returning_home(ctx, creature_guid);
-                intent.default_wander_yd = match idle {
-                    IdleMovementIntent::RandomAroundHomePosition(random) => Some(random.radius_yd),
-                    _ => None,
-                };
-                if !busy && !default.always_replace && same_idle(ctx, &intent, idle) {
-                    // Keep the current generator and its radius until replacement.
-                    if intent.idle_active {
-                        table.creature_guid().update(intent);
+                intent.default_idle = Some(idle);
+                if let IdleMovementIntent::RandomAroundHomePosition(random) = idle {
+                    intent.default_wander_yd = Some(random.radius_yd);
+                }
+                if !creature.dead {
+                    // InitializeNewDefault reinstalls the current generator above
+                    // the new default when their types differ.
+                    let busy = crate::combat::is_engaged(ctx, creature_guid)
+                        || returning_home(ctx, creature_guid)
+                        || ctx
+                            .db
+                            .game_creature_script_follow()
+                            .creature_guid()
+                            .find(creature_guid)
+                            .is_some_and(|f| f.target_guid != 0)
+                        || ctx
+                            .db
+                            .game_creature_spline()
+                            .guid()
+                            .find(creature_guid)
+                            .is_some_and(|s| s.inform_point.is_some() || s.back_off_from != 0);
+                    let base = default_generator(ctx, &creature, idle);
+                    if !busy && !same_idle(ctx, &intent, idle) {
+                        intent.bottom = Some(base);
+                    } else if busy || default.always_replace || intent.bottom.is_some() {
+                        intent.bottom = None;
+                        intent.restore(base);
+                        crate::creatures::patrol::forget(ctx, creature_guid);
+                        let mut creature = creature;
+                        creature.wp_target = base.cursor;
+                        if !busy {
+                            creature.leg_ends_ms = 0;
+                            if crate::creatures::leg::place_where_rendered(ctx, &mut creature) {
+                                crate::creatures::leg::halt(ctx, &creature);
+                            }
+                        }
+                        creature.update(ctx);
                     }
-                    return true;
                 }
-                if !busy {
-                    crate::creatures::patrol::resume(ctx, creature_guid);
-                }
-                crate::creatures::patrol::forget(ctx, creature_guid);
             } else {
+                if matches!(operation, MovementOperation::PushIdle(_)) {
+                    intent.suspend(ctx, creature.wp_target);
+                } else {
+                    intent.bottom = None;
+                }
                 // MoveIdle, MoveRandom and MoveWaypoint replace a scripted follow.
                 replace_motion(ctx, creature_guid);
                 // A waypoint script can run after the patrol launched its next leg.
@@ -241,59 +360,45 @@ pub(crate) fn apply(
                 if intent.script_origin != 0 {
                     crate::creatures::patrol::forget(ctx, creature_guid);
                 }
+                intent.idle_active = true;
+                intent.patrol_paused = false;
+                intent.script_origin = 0;
+                intent.script_repeat = false;
+                intent.path_id = path_id;
+                intent.idle = match idle {
+                    IdleMovementIntent::Stationary => AuthoredIdleMovement::Stationary,
+                    IdleMovementIntent::RandomAroundHomePosition(random) => {
+                        intent.random_radius_yd = random.radius_yd as f32;
+                        AuthoredIdleMovement::RandomAroundHomePosition
+                    }
+                    IdleMovementIntent::RandomAroundCurrentPosition(random) => {
+                        intent.anchor_x = at.x;
+                        intent.anchor_y = at.y;
+                        intent.anchor_z = at.z;
+                        intent.random_radius_yd = random.radius_yd as f32;
+                        AuthoredIdleMovement::RandomAroundCurrentPosition
+                    }
+                    IdleMovementIntent::Patrol(_) => AuthoredIdleMovement::Patrol,
+                };
             }
-            intent.idle_active = true;
-            intent.patrol_paused = false;
-            intent.script_origin = 0;
-            intent.script_repeat = false;
-            intent.path_id = path_id;
-            intent.idle = match idle {
-                IdleMovementIntent::Stationary => AuthoredIdleMovement::Stationary,
-                IdleMovementIntent::RandomAroundHomePosition(random) => {
-                    intent.random_radius_yd = random.radius_yd as f32;
-                    AuthoredIdleMovement::RandomAroundHomePosition
-                }
-                IdleMovementIntent::RandomAroundCurrentPosition(random) => {
-                    intent.anchor_x = at.x;
-                    intent.anchor_y = at.y;
-                    intent.anchor_z = at.z;
-                    intent.random_radius_yd = random.radius_yd as f32;
-                    AuthoredIdleMovement::RandomAroundCurrentPosition
-                }
-                IdleMovementIntent::Patrol(_) => AuthoredIdleMovement::Patrol,
-            };
         }
-        MovementOperation::StartWaypoints(start) => {
+        MovementOperation::StartWaypoints(start) | MovementOperation::PushWaypoints(start) => {
+            if matches!(operation, MovementOperation::PushWaypoints(_)) {
+                if intent.script_origin != 0
+                    || (!intent.idle_active && path_exists(ctx, creature_guid, 0))
+                {
+                    return false;
+                }
+                intent.suspend(ctx, creature.wp_target);
+            } else {
+                intent.bottom = None;
+            }
             if creature.dead || !super::runs_eventai(ctx, &creature) {
                 return false;
             }
-            let guid = if start.guid != 0 {
-                start.guid
-            } else {
-                let source = ctx
-                    .db
-                    .game_creature_spawn()
-                    .guid()
-                    .find(creature_guid)
-                    .map_or(creature_guid, |spawn| crate::creatures::source_of(&spawn));
-                lyracore_shared::guid::creature_spawn_id(source)
-            };
-            let entry = if start.entry == 0 {
-                creature.entry
-            } else {
-                start.entry
-            };
-            let points = ctx.db.game_creature_script_waypoint();
-            let Some((origin, owner, cursor)) =
-                script_start(start.origin, guid, entry, start.point, |origin, owner| {
-                    points
-                        .by_path()
-                        .filter((origin, owner))
-                        .map(|row| (row.point, row.id))
-                })
-            else {
-                return false;
-            };
+            let route = resolve_path(ctx, &creature, start);
+            // A generator with no path stays stopped.
+            let (origin, owner, cursor) = route.unwrap_or_default();
             let mut creature = creature;
             if crate::creatures::leg::place_where_rendered(ctx, &mut creature) {
                 crate::creatures::leg::halt(ctx, &creature);
@@ -305,7 +410,11 @@ pub(crate) fn apply(
             creature.leg_ends_ms = crate::time::now_ms_u32(ctx).wrapping_add(start.delay_ms);
             creature.update(ctx);
             intent.idle_active = true;
-            intent.idle = AuthoredIdleMovement::Patrol;
+            intent.idle = if route.is_some() {
+                AuthoredIdleMovement::Patrol
+            } else {
+                AuthoredIdleMovement::Stationary
+            };
             intent.path_id = owner;
             intent.script_origin = origin;
             intent.script_repeat = start.repeat;
@@ -379,6 +488,90 @@ pub(crate) fn apply(
     true
 }
 
+fn resolve_path(
+    ctx: &ReducerContext,
+    creature: &crate::WorldEntity,
+    start: super::StartWaypoints,
+) -> Option<(u8, u32, u64)> {
+    let creature_guid = creature.guid;
+    let guid = if start.guid != 0 {
+        start.guid
+    } else {
+        let source = ctx
+            .db
+            .game_creature_spawn()
+            .guid()
+            .find(creature_guid)
+            .map_or(creature_guid, |spawn| crate::creatures::source_of(&spawn));
+        lyracore_shared::guid::creature_spawn_id(source)
+    };
+    let entry = if start.entry == 0 {
+        creature.entry
+    } else {
+        start.entry
+    };
+    let points = ctx.db.game_creature_script_waypoint();
+    script_start(start.origin, guid, entry, start.point, |origin, owner| {
+        points
+            .by_path()
+            .filter((origin, owner))
+            .map(|row| (row.point, row.id))
+    })
+}
+
+fn default_path(ctx: &ReducerContext, creature: &crate::WorldEntity) -> Option<(u8, u32, u64)> {
+    resolve_path(
+        ctx,
+        creature,
+        super::StartWaypoints {
+            origin: 0,
+            guid: 0,
+            entry: 0,
+            point: 0,
+            delay_ms: 0,
+            repeat: true,
+        },
+    )
+}
+
+fn default_generator(
+    ctx: &ReducerContext,
+    creature: &crate::WorldEntity,
+    idle: IdleMovementIntent,
+) -> SuspendedIdle {
+    let mut base = SuspendedIdle {
+        idle: AuthoredIdleMovement::Stationary,
+        anchor_x: 0.0,
+        anchor_y: 0.0,
+        anchor_z: 0.0,
+        radius: 0.0,
+        path_id: 0,
+        origin: 0,
+        repeat: false,
+        paused: false,
+        cursor: 0,
+        reached: 0,
+    };
+    match idle {
+        IdleMovementIntent::Stationary => {}
+        IdleMovementIntent::Patrol(_) => {
+            base.idle = AuthoredIdleMovement::Patrol;
+            if let Some((origin, owner, cursor)) = default_path(ctx, creature) {
+                base.origin = origin;
+                base.path_id = owner;
+                base.cursor = cursor;
+                base.repeat = true;
+            }
+        }
+        IdleMovementIntent::RandomAroundHomePosition(random)
+        | IdleMovementIntent::RandomAroundCurrentPosition(random) => {
+            base.idle = AuthoredIdleMovement::RandomAroundHomePosition;
+            base.radius = random.radius_yd as f32;
+        }
+    }
+    base
+}
+
 /// Default lookup tries the spawn before its template. A missing start point falls
 /// back to the first authored point, as in InitializeWaypointPath.
 pub(crate) fn script_start<I: Iterator<Item = (u32, u64)>>(
@@ -443,7 +636,27 @@ pub(crate) fn finish_script_path(ctx: &ReducerContext, guid: u64) {
         .find(guid)
         .filter(|i| i.script_origin != 0 && !i.script_repeat)
     {
-        intent.idle = AuthoredIdleMovement::Stationary;
+        let reached = crate::creatures::patrol::progress(ctx, guid).reached;
+        if let Some(row) = ctx.db.game_creature_script_waypoint().id().find(reached) {
+            intent.home =
+                super::HomePosition::Current.resolve([row.x, row.y, row.z, row.orientation]);
+        }
+        crate::creatures::patrol::forget(ctx, guid);
+        intent.bottom = None;
+        if let Some(idle) = intent.default_idle {
+            let Some(mut actor) = ctx.db.game_world_entity().guid().find(guid) else {
+                return;
+            };
+            let base = default_generator(ctx, &actor, idle);
+            intent.restore(base);
+            actor.wp_target = base.cursor;
+            actor.update(ctx);
+        } else {
+            intent.script_origin = 0;
+            intent.path_id = 0;
+            intent.idle_active = false;
+            intent.idle = AuthoredIdleMovement::InheritSpawn;
+        }
         table.creature_guid().update(intent);
     }
 }
@@ -661,6 +874,8 @@ fn empty_intent(
         script_repeat: false,
         home: None,
         default_wander_yd: None,
+        default_idle: None,
+        bottom: None,
     }
 }
 
@@ -805,6 +1020,16 @@ pub(crate) fn follow(
     target: &crate::WorldEntity,
     follow: super::FollowInstruction,
 ) -> bool {
+    targeted(ctx, creature_guid, target, follow, false)
+}
+
+pub(super) fn targeted(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    target: &crate::WorldEntity,
+    follow: super::FollowInstruction,
+    chase: bool,
+) -> bool {
     use spacetimedb::rand::Rng;
 
     let Some(creature) = ctx.db.game_world_entity().guid().find(creature_guid) else {
@@ -822,6 +1047,11 @@ pub(crate) fn follow(
     } else {
         f32::from_bits(follow.angle_bits)
     };
+    if chase {
+        crate::creatures::patrol::resume(ctx, creature_guid);
+    } else {
+        restore_bottom(ctx, creature_guid);
+    }
     // MotionMaster::Clear drops a return home without its reached-home event.
     end_return(ctx, creature_guid);
     let follows = ctx.db.game_creature_script_follow();
@@ -835,6 +1065,7 @@ pub(crate) fn follow(
         target_guid: target.guid,
         offset_yd: f32::from_bits(follow.offset_bits),
         angle,
+        chase,
         escort_guid,
     });
     true
@@ -880,6 +1111,7 @@ pub(super) fn escort(ctx: &ReducerContext, guid: u64, leader: Option<u64>) -> bo
         offset_yd: 0.,
         angle: 0.,
         escort_guid: 0,
+        chase: false,
     });
     row.escort_guid = leader;
     if unit.target_guid == 0 {
@@ -892,7 +1124,7 @@ pub(super) fn escort(ctx: &ReducerContext, guid: u64, leader: Option<u64>) -> bo
 }
 
 /// Replacing a movement generator does not erase the escort's remembered leader.
-fn replace_motion(ctx: &ReducerContext, guid: u64) {
+pub(crate) fn replace_motion(ctx: &ReducerContext, guid: u64) {
     let follows = ctx.db.game_creature_script_follow();
     if let Some(mut row) = follows.creature_guid().find(guid) {
         if row.escort_guid == 0 {
@@ -905,6 +1137,7 @@ fn replace_motion(ctx: &ReducerContext, guid: u64) {
 }
 
 pub(super) fn resume_escort(ctx: &ReducerContext, guid: u64) -> bool {
+    restore_bottom(ctx, guid);
     let follows = ctx.db.game_creature_script_follow();
     let Some(mut row) = follows.creature_guid().find(guid) else {
         return false;
@@ -925,6 +1158,14 @@ pub(crate) fn stop_follow(ctx: &ReducerContext, creature_guid: u64) {
         .delete(creature_guid);
 }
 
+pub(crate) fn chase(ctx: &ReducerContext, guid: u64) -> Option<CreatureScriptFollow> {
+    ctx.db
+        .game_creature_script_follow()
+        .creature_guid()
+        .find(guid)
+        .filter(|row| row.chase && row.target_guid != 0)
+}
+
 /// The unit a creature follows by script with the offset and angle, while it shares the map.
 /// A target that left ends the follow, as `FollowMovementGenerator::Update` does.
 pub(crate) fn script_follow(
@@ -936,7 +1177,7 @@ pub(crate) fn script_follow(
         .game_creature_script_follow()
         .creature_guid()
         .find(creature.guid)?;
-    if follow.target_guid == 0 {
+    if follow.target_guid == 0 || follow.chase {
         return None;
     }
     let target = ctx
@@ -1008,6 +1249,7 @@ mod follow_tests {
             offset_yd: 5.,
             angle: 0.,
             escort_guid: 0,
+            chase: false,
         };
         assert!(!row.resume_escort());
         row.escort_guid = 3;

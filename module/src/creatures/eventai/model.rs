@@ -696,6 +696,8 @@ pub enum MovementOperation {
     StartWaypoints(StartWaypoints),
     SetHome(HomePosition),
     SetDefault(DefaultMovement),
+    PushIdle(IdleMovementIntent),
+    PushWaypoints(StartWaypoints),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -978,6 +980,8 @@ pub enum CreatureInstruction {
     SetLethalFloorPercent(u8),
     RandomObjectSummon(RandomObjectSummon),
     ScriptedSummon(RunningSummon),
+    Chase(ChaseInstruction),
+    MoveHome,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1013,6 +1017,12 @@ pub struct ScriptPvp {
 
 /// vmangos `MotionMaster::MoveFollow`: the offset from both model edges, and the angle from the
 /// target's facing. A random angle is drawn once when the command runs.
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ChaseInstruction {
+    pub victim: bool,
+    pub motion: FollowInstruction,
+}
+
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FollowInstruction {
     pub offset_bits: u32,
@@ -1062,6 +1072,7 @@ pub struct PointMove {
     pub facing: Option<u32>,
     pub travel_ms: u32,
     pub pathfinding: bool,
+    pub route_options: u32,
     pub inform_point: Option<u32>,
     pub forced: bool,
 }

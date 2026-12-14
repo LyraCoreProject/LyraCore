@@ -892,6 +892,31 @@ pub(super) fn parse_script_aura(spell: &str, permanent: &str) -> Result<super::S
     })
 }
 
+pub(super) fn parse_chase(
+    victim: &str,
+    offset: &str,
+    angle: &str,
+) -> Result<super::model::ChaseInstruction, String> {
+    let motion = parse_follow(offset, angle)?;
+    if motion.random_angle {
+        return Err("chase requires a fixed angle".into());
+    }
+    Ok(super::model::ChaseInstruction {
+        victim: parse_bool(victim)?,
+        motion,
+    })
+}
+
+pub(super) fn parse_distance(
+    yards: &str,
+    mana: &str,
+) -> Result<super::DistancingInstruction, String> {
+    Ok(super::DistancingInstruction {
+        distance_yd: nonzero_u32(yards, "distance")?,
+        min_mana_pct: percent(mana, "100")?.min_pct,
+    })
+}
+
 /// Command 20 motion type 15: a finite non-negative offset and a finite angle or `random`.
 pub(super) fn parse_follow(offset: &str, angle: &str) -> Result<super::FollowInstruction, String> {
     let offset: f32 = offset
@@ -956,6 +981,8 @@ pub(crate) fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, St
             op @ (MovementOperation::SetCombatMovement(_)
             | MovementOperation::SetHome(_)
             | MovementOperation::SetDefault(_)
+            | MovementOperation::PushIdle(_)
+            | MovementOperation::PushWaypoints(_)
             | MovementOperation::StartWaypoints(_)),
         ) => ExtraCreatureAction::Movement(op),
         CreatureInstruction::SetLethalDamageFloor(floor) => ExtraCreatureAction::LethalFloor(floor),
@@ -1114,6 +1141,7 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
                 facing: movement.facing.map(f32::to_bits),
                 travel_ms: movement.travel_ms,
                 pathfinding: movement.pathfinding,
+                route_options: movement.route_options,
                 inform_point,
                 forced: parse_bool(forced)?,
             }))
@@ -1793,14 +1821,18 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
                 angle.to_bits(),
             )))
         }
-        ["distance-from-target", yards, mana] => Ok(CreatureInstruction::DistanceFromTarget(
-            super::DistancingInstruction {
-                distance_yd: nonzero_u32(yards, "distance")?,
-                min_mana_pct: percent(mana, "100")?.min_pct,
-            },
-        )),
+        ["distance-from-target", yards, mana] => {
+            parse_distance(yards, mana).map(CreatureInstruction::DistanceFromTarget)
+        }
+        ["chase", victim, offset, angle] => {
+            parse_chase(victim, offset, angle).map(CreatureInstruction::Chase)
+        }
+        ["move-home"] => Ok(CreatureInstruction::MoveHome),
         ["set-home" | "default-movement", ..] => {
             parse_home_or_default(&fields).map(CreatureInstruction::Movement)
+        }
+        ["push-idle" | "push-waypoints", ..] => {
+            parse_push(&fields).map(CreatureInstruction::Movement)
         }
         ["start-waypoints", rest @ ..] => Ok(CreatureInstruction::Movement(
             MovementOperation::StartWaypoints(parse_waypoints(rest)?),
@@ -2237,6 +2269,27 @@ pub(super) fn parse_home_or_default(fields: &[&str]) -> Result<MovementOperation
         }
         _ => Err("invalid home position".into()),
     }
+}
+
+pub(super) fn parse_push(fields: &[&str]) -> Result<MovementOperation, String> {
+    let idle = match fields {
+        ["push-waypoints", rest @ ..] => {
+            return parse_waypoints(rest).map(MovementOperation::PushWaypoints)
+        }
+        ["push-idle", "stationary"] => IdleMovementIntent::Stationary,
+        ["push-idle", "random-home", radius] => {
+            IdleMovementIntent::RandomAroundHomePosition(RandomMovementIntent {
+                radius_yd: parse_u32(radius)?,
+            })
+        }
+        ["push-idle", "random-current", radius] => {
+            IdleMovementIntent::RandomAroundCurrentPosition(RandomMovementIntent {
+                radius_yd: parse_u32(radius)?,
+            })
+        }
+        _ => return Err("invalid movement generator".into()),
+    };
+    Ok(MovementOperation::PushIdle(idle))
 }
 
 pub(super) fn parse_waypoints(fields: &[&str]) -> Result<super::model::StartWaypoints, String> {

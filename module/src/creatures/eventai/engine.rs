@@ -158,6 +158,8 @@ pub(crate) trait EventAiWorld {
     fn eventai_change_npc_flags(&mut self, guid: u64, change: super::RelayFlagChange) -> bool;
     fn eventai_nearest_player(&self, guid: u64, radius: u32) -> Option<u64>;
     fn eventai_turn(&mut self, guid: u64, angle: f32, only_stopped: bool) -> bool;
+    fn eventai_move_home(&mut self, guid: u64) -> bool;
+    fn eventai_chase(&mut self, guid: u64, target: u64, motion: super::FollowInstruction) -> bool;
     fn eventai_distance_from(&mut self, guid: u64, target: u64, yards: f32) -> bool;
     fn eventai_victim(&self, creature_guid: u64) -> Option<u64>;
     fn eventai_call_for_help(&mut self, creature_guid: u64, victim_guid: u64, radius: f32);
@@ -1068,6 +1070,8 @@ fn execute_guarded_instruction<W: EventAiWorld>(
         | CreatureInstruction::Movement(_)
         | CreatureInstruction::TurnTo(_)
         | CreatureInstruction::DistanceFromTarget(_)
+        | CreatureInstruction::MoveHome
+        | CreatureInstruction::Chase(_)
         | CreatureInstruction::Follow(_)
         | CreatureInstruction::SetFacing(_) => {
             super::mobility::execute(world, context, instruction, linked_choice)
@@ -1859,6 +1863,8 @@ pub(super) fn instruction_uses_linked_choice(instruction: &CreatureInstruction) 
         | CreatureInstruction::MoveTo(_)
         | CreatureInstruction::TurnTo(_)
         | CreatureInstruction::DistanceFromTarget(_)
+        | CreatureInstruction::MoveHome
+        | CreatureInstruction::Chase(_)
         | CreatureInstruction::Follow(_)
         | CreatureInstruction::CreatureGroup(_)
         | CreatureInstruction::Object(_)
@@ -2819,6 +2825,32 @@ impl EventAiWorld for DatabaseWorld<'_> {
 
     fn eventai_turn(&mut self, guid: u64, angle: f32, only_stopped: bool) -> bool {
         super::movement::turn(self.ctx, guid, angle, only_stopped).is_ok()
+    }
+
+    fn eventai_chase(&mut self, guid: u64, target: u64, motion: super::FollowInstruction) -> bool {
+        self.ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(target)
+            .is_some_and(|unit| super::movement::targeted(self.ctx, guid, &unit, motion, true))
+    }
+
+    fn eventai_move_home(&mut self, guid: u64) -> bool {
+        let Some(actor) = self
+            .ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(guid)
+            .filter(|u| !u.dead && !u.is_player())
+        else {
+            return false;
+        };
+        if let Some(arrival) = super::edges::move_targeted_home(self.ctx, &actor) {
+            super::eventai_arrived_home(self.ctx, guid, arrival);
+        }
+        true
     }
 
     fn eventai_distance_from(&mut self, guid: u64, target: u64, yards: f32) -> bool {

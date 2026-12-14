@@ -1069,8 +1069,8 @@ impl Compiling<'_> {
                 self.unit_target()?;
                 c.follow()
             }
-            // ScriptCommand_Movement requests targeted home motion without evading.
-            20 if c.longs == [7, 0, 0, 0] => Ok("move-home".into()),
+            20 if matches!(a, 6 | 7 | 19) => c.targeted_motion(),
+            20 if e == 0 => Ok(format!("push-idle:{}", c.idle_movement()?)),
             20 => Ok(format!("set-movement:{}:inherit", c.idle_movement()?)),
             21 if a <= 1 => Ok(format!("set-active:{a}")),
             // vmangos TemporaryFactionFlags: 1 restores at respawn, 2 when combat stops.
@@ -1229,7 +1229,7 @@ impl Compiling<'_> {
             26 if matches!(self.actor, Party::Target(Kind::Unit))
                 || matches!(c.target, 22 | 23) => {}
             33 | 34 if self.target.kind() == Kind::Creature => {}
-            20 if a == 7 && self.target.kind() == Kind::Creature => {}
+            20 if matches!(a, 6 | 7 | 19) && self.target.kind() == Kind::Creature => {}
             // Sethir's generic script swaps the original speaker back from the target slot.
             0 if matches!(self.actor, Party::Target(Kind::Unit)) => {}
             // ScriptCommand_SummonCreature accepts a WorldObject. The valves swap
@@ -1344,13 +1344,9 @@ impl Command {
         if coordinates > 3 {
             return Err("command:3:coordinates-type".into());
         }
-        // MoveSplineInit::MoveTo only reads these modifiers when it builds a path.
-        let route_modifiers = if options & PATHFINDING == 0 {
-            0x80 | 0x100
-        } else {
-            0
-        };
-        if options & !(PATHFINDING | WALK | RUN | FORCE_DESTINATION | route_modifiers) != 0 {
+        const FLY: u32 = 0x8;
+        const PATH_MODIFIERS: u32 = FORCE_DESTINATION | 0x80 | 0x100;
+        if options & !(PATHFINDING | WALK | RUN | FLY | PATH_MODIFIERS) != 0 {
             return Err("command:3:movement-options".into());
         }
         // SF_MOVETO_FORCED and SF_MOVETO_POINT_MOVEGEN.
@@ -1380,11 +1376,25 @@ impl Command {
         } else {
             "none".into()
         };
-        let route = if options & PATHFINDING != 0 {
-            "path"
+        let mut route = if options & PATHFINDING != 0 {
+            "path".to_owned()
         } else {
-            "straight"
+            "straight".to_owned()
         };
+        if options & FLY != 0 {
+            route.push_str("+fly");
+        }
+        if options & PATHFINDING != 0 {
+            if options & FORCE_DESTINATION != 0 {
+                route.push_str("+force");
+            }
+            if options & 0x80 != 0 {
+                route.push_str("+gentle");
+            }
+            if options & 0x100 != 0 {
+                route.push_str("+line");
+            }
+        }
         // MonsterMoveWithSpeed ignores dataint. Only MovePoint reports an arrival.
         let command = if flags & 2 != 0 {
             format!("move-inform:{}", point_id as u32)
@@ -3192,12 +3202,18 @@ mod tests {
         ] {
             let mut command = step(20, args);
             command.position[0] = radius;
-            assert_eq!(compile(&command).unwrap(), format!("idle:{motion}"));
+            let (direct, delayed) = if args[3] == 0 {
+                (format!("push-idle:{motion}"), format!("push-idle:{motion}"))
+            } else {
+                (
+                    format!("idle:{motion}"),
+                    format!("set-movement:{motion}:inherit"),
+                )
+            };
+            assert_eq!(compile(&command).unwrap(), direct);
             assert_eq!(
                 compiled(&source, &[command]).unwrap(),
-                [format!(
-                    "source>optional-selected,set-movement:{motion}:inherit"
-                )]
+                [format!("source>optional-selected,{delayed}")]
             );
         }
         for (args, radius) in [
@@ -3213,16 +3229,42 @@ mod tests {
             assert!(compiled(&source, &[command]).is_err());
         }
         let midway = step(20, [2, 0, 12, 0]);
-        assert_eq!(compile(&midway).unwrap(), "start-waypoints:0:12:0:0:0:0");
+        assert_eq!(compile(&midway).unwrap(), "push-waypoints:0:12:0:0:0:0");
         assert_eq!(
             compiled(&source, &[midway]).unwrap(),
-            ["source>optional-selected,start-waypoints:0:12:0:0:0:0"]
+            ["source>optional-selected,push-waypoints:0:12:0:0:0:0"]
         );
-        // Distancing needs the EventAI target.
+        // Delayed commands use the same mana gate as direct EventAI.
         let mut distancing = step(20, [19, 0, 20, 0]);
         distancing.position[0] = 15.0;
         assert_eq!(compile(&distancing).unwrap(), "distance-from-target:15:20");
-        assert!(compiled(&source, &[distancing]).is_err());
+        assert_eq!(
+            compiled(&source, &[distancing]).unwrap(),
+            ["source>optional-selected,distance-from-target:15:20"]
+        );
+    }
+
+    #[test]
+    fn both_compilers_keep_victim_chase_and_targeted_home_distinct_from_evade() {
+        let source = source();
+        for (motion, victim, expected) in [
+            (6, 1, "chase:1:4:0.5"),
+            (6, 0, "chase:0:4:0.5"),
+            (7, 0, "move-home"),
+        ] {
+            let mut command = step(20, [motion, victim, 0, 0]);
+            command.position = [4.0, 0.0, 0.0, 0.5];
+            assert_eq!(
+                source
+                    .compile_command(&command, &mut Default::default(), &HashSet::new())
+                    .unwrap(),
+                expected
+            );
+            assert_eq!(
+                compiled(&source, &[command]).unwrap(),
+                [format!("source>optional-selected,{expected}")]
+            );
+        }
     }
 
     /// Niby follows Impsy three yards behind its facing (generic script 14469 at 26 seconds); the
@@ -3288,7 +3330,7 @@ mod tests {
         assert!(plan.relay_definition_rows.iter().any(|row| {
             row.starts_with("6550@")
                 && row.contains("source>source,skip-unless:117")
-                && row.contains("source>source,set-movement:random-home:8:inherit")
+                && row.contains("source>source,push-idle:random-home:8")
         }));
     }
 
@@ -3948,7 +3990,7 @@ mod tests {
         assert!(quest
             .steps
             .iter()
-            .any(|s| s.ends_with("nearby-creature:3694:40>source,start-waypoints:0:0:0:0:0:0")));
+            .any(|s| s.ends_with("nearby-creature:3694:40>source,push-waypoints:0:0:0:0:0:0")));
         for line in 1302..=1305 {
             assert!(quest
                 .steps
@@ -3984,16 +4026,16 @@ mod tests {
         let quest = &scripts.definitions[&ScriptTable::QuestEnd.relay_id(1059).unwrap()];
         assert_eq!(
             quest.steps[2],
-            "2000,0,3,source>optional-selected,start-waypoints:0:0:0:0:0:0"
+            "2000,0,3,source>optional-selected,push-waypoints:0:0:0:0:0:0"
         );
         assert!(quest.steps[3].ends_with("talk:1397"));
         let (_, start) = source.compile_event(&spirit, &entries, &scripts).unwrap();
-        assert_eq!(start.instructions, ["start-waypoints:0:0:0:1:0:0"]);
+        assert_eq!(start.instructions, ["push-waypoints:0:0:0:1:0:0"]);
         let mut midway = aimed(20, [2, 0, 12, 0], (10, [100, 40]), SWAP_FINAL);
         midway.delay = 1;
         assert_eq!(
             compiled_for(&source, ScriptTable::QuestEnd, midway).unwrap(),
-            "nearby-creature:100:40>source,start-waypoints:0:12:0:0:0:0"
+            "nearby-creature:100:40>source,push-waypoints:0:12:0:0:0:0"
         );
     }
 
@@ -4542,7 +4584,7 @@ mod tests {
         let (_, rule) = source.compile_event(&trigger, &imported, &scripts).unwrap();
         assert_eq!(
             rule.instructions,
-            ["point-move:0:at:instance-creature.3:move-inform:101:around:run:3:0:0:none:0:path"]
+            ["point-move:0:at:instance-creature.3:move-inform:101:around:run:3:0:0:none:0:path+force"]
         );
     }
 
@@ -4613,6 +4655,12 @@ mod tests {
                 .unwrap(),
             "point-move:1:move-inform:1:run:-219.311:2147.68:80.9921:3.63082:0:straight"
         );
+        command.longs[2] = 0x1cd;
+        assert_eq!(
+            source.compile_command(&command, &mut Default::default(), &HashSet::new()).unwrap(),
+            "point-move:1:move-inform:1:run:-219.311:2147.68:80.9921:3.63082:0:path+fly+force+gentle+line"
+        );
+        command.longs[2] = 68;
         command.longs[0] = 2;
         command.target = 22;
         command.target_params = [3367, 0];
@@ -4641,7 +4689,7 @@ mod tests {
             source
                 .compile_command(&whitemane, &mut Default::default(), &HashSet::new())
                 .unwrap(),
-            "point-move:0:at:instance-creature.2:move-inform:101:around:run:3:0:0:none:0:path"
+            "point-move:0:at:instance-creature.2:move-inform:101:around:run:3:0:0:none:0:path+force"
         );
         command.longs[0] = 4;
         assert!(source
@@ -5337,7 +5385,7 @@ mod tests {
             (
                 [0, 1800, 0x45, 2],
                 0.0,
-                "move-inform:0:run:10.5:-20.25:3:none:1800:path",
+                "move-inform:0:run:10.5:-20.25:3:none:1800:path+force",
             ),
             (
                 [0, 0, 0x2, 0],
@@ -5374,7 +5422,7 @@ mod tests {
             moved([4, 0, 0, 0], 0.0).unwrap_err(),
             "command:3:coordinates-type"
         );
-        for options in [0x8, 0x85, 0x101] {
+        for options in [0x10, 0x20, 0x200] {
             assert_eq!(
                 moved([0, 0, options, 0], 0.0).unwrap_err(),
                 "command:3:movement-options"

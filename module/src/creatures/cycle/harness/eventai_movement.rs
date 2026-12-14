@@ -567,3 +567,159 @@ fn waypoint_arrival_uses_the_source_point_once_before_the_wait() {
     fire(&mut world, 6_000_000);
     assert_eq!(world.eventai_speech().len(), 1);
 }
+
+#[test]
+fn scripted_home_faces_the_saved_heading_on_the_final_spline() {
+    let mut world = returning_wolf(p(13.0, 0.0, 10.0), p(0.0, 0.0, 10.0));
+    let pose = eventai::HomePose {
+        x: 10f32.to_bits(),
+        y: 0,
+        z: 10f32.to_bits(),
+        facing: 1.25f32.to_bits(),
+    };
+    assert!(apply(
+        &mut world,
+        WOLF,
+        MovementOperation::SetHome(eventai::HomePosition::Provided(pose))
+    ));
+    run_once(&mut world);
+    assert_eq!(world.effects()[0].dest, pose.point());
+    assert!(world.effects()[0].facing);
+    assert_eq!(world.effects()[0].facing_angle, 1.25);
+}
+
+#[test]
+fn a_coincident_point_still_reports_its_arrival_once() {
+    let at = p(8.0, 3.0, 10.0);
+    let mut world = Scenario::new(1000)
+        .creature(WOLF, at)
+        .flying(WOLF, at, at, 0, 1)
+        .eventai_native_definition(arrival_rule(MovementInform::Point(1)))
+        .eventai_broadcast(900, "Arrived", crate::chat::CHAT_SAY);
+    world.legs.borrow_mut()[0].inform_point = Some(1);
+    for _ in 0..2 {
+        let tick = world.tick(false, catch_all());
+        advance_legs(&mut world, &tick);
+        world.advance_clock(6_000_000);
+    }
+    assert_eq!(world.eventai_speech().len(), 1);
+}
+
+#[test]
+fn a_one_shot_route_saves_its_final_pose_after_the_wait_and_restarts_the_default() {
+    let at = p(12.0, 0.0, 10.0);
+    let mut world = Scenario::new(SETTLED)
+        .creature(WOLF, at)
+        .awake([WOLF])
+        .home(WOLF, p(20.0, 0.0, 10.0), false)
+        .rolls([99; 4])
+        .detailed_route(
+            WOLF,
+            &[Waypoint {
+                wait_ms: 500,
+                script_id: 7,
+                facing: Some(1.5),
+                ..Waypoint::passing(1, at)
+            }],
+        );
+    let idle = IdleMovementIntent::RandomAroundHomePosition(RandomMovementIntent { radius_yd: 8 });
+    assert!(apply(
+        &mut world,
+        WOLF,
+        MovementOperation::StartWaypoints(eventai::StartWaypoints {
+            origin: 0,
+            point: 1,
+            delay_ms: 0,
+            repeat: false,
+            guid: 0,
+            entry: 0,
+        })
+    ));
+    fire(&mut world, 0);
+    assert!(apply(
+        &mut world,
+        WOLF,
+        MovementOperation::SetDefault(eventai::DefaultMovement {
+            idle,
+            always_replace: true
+        })
+    ));
+    fire(&mut world, 499_000);
+    assert_eq!(world.script_repeat(WOLF), Some(false));
+    assert_eq!(world.patrol_progress(WOLF).reached, 1);
+    fire(&mut world, 1_000);
+    assert_eq!(world.script_repeat(WOLF), None);
+    assert_eq!(world.movement_intent(WOLF).unwrap().idle, Some(idle));
+    assert_eq!(world.return_home_of(WOLF).unwrap().at, at);
+    assert_eq!(world.home_facing(WOLF), Some(1.5));
+    assert_eq!(*world.movement_scripts.borrow(), [(WOLF, 7)]);
+}
+
+#[test]
+fn targeted_home_retains_only_the_bottom_generator_when_clear_is_unset() {
+    let at = p(12.0, 0.0, 10.0);
+    let mut world = Scenario::new(SETTLED)
+        .creature(WOLF, at)
+        .home(WOLF, at, false);
+    let random =
+        IdleMovementIntent::RandomAroundCurrentPosition(RandomMovementIntent { radius_yd: 7 });
+    assert!(apply(
+        &mut world,
+        WOLF,
+        MovementOperation::ReplaceIdle(random)
+    ));
+    assert!(apply(
+        &mut world,
+        WOLF,
+        MovementOperation::PushIdle(IdleMovementIntent::Stationary)
+    ));
+    assert!(world.idle_stationary(WOLF));
+    assert!(world.eventai_move_home(WOLF));
+    assert_eq!(world.movement_intent(WOLF).unwrap().idle, Some(random));
+    assert_eq!(world.home_of(WOLF).unwrap().at, at);
+    assert!(apply(
+        &mut world,
+        WOLF,
+        MovementOperation::ReplaceIdle(IdleMovementIntent::Stationary)
+    ));
+    assert!(world.eventai_move_home(WOLF));
+    assert!(world.idle_stationary(WOLF));
+}
+
+#[test]
+fn a_missing_default_path_can_be_installed_without_interrupting_a_return() {
+    let mut world = returning_wolf(p(13.0, 0.0, 10.0), p(10.0, 0.0, 10.0));
+    let idle = IdleMovementIntent::Patrol(PatrolIntent { path_id: 0 });
+    assert!(apply(
+        &mut world,
+        WOLF,
+        MovementOperation::SetDefault(eventai::DefaultMovement {
+            idle,
+            always_replace: true
+        })
+    ));
+    assert!(world.returning_home(WOLF));
+    assert_eq!(
+        world.movement_intent(WOLF).unwrap().default_idle,
+        Some(idle)
+    );
+    assert!(world.route_of(WOLF).is_empty());
+    run_once(&mut world);
+    assert_eq!(world.effects()[0].dest, p(10.0, 0.0, 10.0));
+}
+
+#[test]
+fn scripted_chase_keeps_the_victim_and_uses_the_authored_gap_and_angle() {
+    let mut world = wolf_fighting(p(12.0, 0.0, 10.0)).attacking(WOLF, HUNTER);
+    let motion = eventai::FollowInstruction {
+        offset_bits: 3f32.to_bits(),
+        angle_bits: std::f32::consts::PI.to_bits(),
+        random_angle: false,
+    };
+    assert!(world.eventai_chase(WOLF, HUNTER, motion));
+    let tick = world.tick(false, catch_all());
+    run_cycle(&mut world, tick);
+    assert_eq!(world.eventai_victim(WOLF), Some(HUNTER));
+    // A three-yard gap between models with half-yard radii.
+    assert!(near(world.effects()[0].dest, p(8.0, 0.0, 10.0), 0.001));
+}

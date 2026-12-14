@@ -524,7 +524,10 @@ impl MotionSink for CtxWorld<'_> {
             return None;
         }
         let current = self.ctx.db.game_creature_spline().guid().find(leg.guid)?;
-        // Held paths are idle flight arcs. Ground walkability does not constrain them.
+        if current.flying || current.ignore_ground {
+            return None;
+        }
+        // Ground walkability does not constrain idle flight arcs.
         if current.run
             && current.back_off_from == 0
             && self.can_fly(leg.guid)
@@ -608,11 +611,12 @@ impl MotionSink for CtxWorld<'_> {
         }
     }
     fn movement_inform(&mut self, guid: u64, arrival: eventai::MovementInform) -> bool {
-        let matched = eventai::edges::movement_inform(self.ctx, guid, arrival);
-        if matched {
-            self.combat_rows.forget();
+        if matches!(arrival, eventai::MovementInform::Point(_)) {
+            // DirectExpire removes targeted motion underneath a finished point.
+            eventai::movement::replace_motion(self.ctx, guid);
         }
-        matched
+        self.combat_rows.forget();
+        eventai::edges::movement_inform(self.ctx, guid, arrival)
     }
     fn drop_leg(&mut self, guid: u64) {
         self.ctx.db.game_creature_spline().guid().delete(guid);
@@ -760,6 +764,76 @@ impl IdleSink for CtxWorld<'_> {
             .filter(|intent| intent.script_origin != 0)
             .map(|intent| intent.script_repeat)
     }
+    fn script_leg_active(&self, guid: u64) -> bool {
+        self.ctx
+            .db
+            .game_creature_spline()
+            .guid()
+            .find(guid)
+            .is_some_and(|s| s.inform_point.is_some() || s.back_off_from != 0)
+    }
+    fn finish_script_path(&mut self, guid: u64) {
+        self.combat_rows.forget();
+        eventai::movement::finish_script_path(self.ctx, guid);
+    }
+    fn launch_script_waypoint(&mut self, guid: u64, to: Point) -> bool {
+        use crate::creatures::patrol::game_creature_script_waypoint;
+        use lyracore_shared::movement_path;
+        self.combat_rows.forget();
+        let Some(actor) = self.ctx.db.game_world_entity().guid().find(guid) else {
+            return false;
+        };
+        let Some(row) = self
+            .ctx
+            .db
+            .game_creature_script_waypoint()
+            .id()
+            .find(actor.wp_target)
+        else {
+            return false;
+        };
+        if (row.x, row.y, row.z) != (to.x, to.y, to.z) {
+            return false;
+        }
+        let run = self.idle_gait(guid, Gait::Walk) == Gait::Run;
+        let facing = (row.wait_ms != 0 && row.orientation != 100.0).then_some(row.orientation);
+        if row.special_path != 0 {
+            let mut path = crate::creatures::patrol::script_route(self.ctx, 3, row.special_path);
+            path.sort_unstable_by_key(|wp| wp.source_point);
+            // Launch replaces the first vertex with the actor's rendered position.
+            let points: Vec<_> = path
+                .iter()
+                .skip(1)
+                .map(|wp| (wp.at.x, wp.at.y, wp.at.z))
+                .collect();
+            if let Some(points) = movement_path::wire_points(&points).filter(|p| !p.is_empty()) {
+                let from = self.point_of(&actor);
+                let length = movement_path::length((from.x, from.y, from.z), &points);
+                let speed = self.speed_of(guid, if run { Gait::Run } else { Gait::Walk });
+                let course = leg::path_course(
+                    self.ctx,
+                    actor.map_id,
+                    &points,
+                    (length / speed * 1000.0) as u32,
+                    run,
+                )
+                .authored_path()
+                .held_until_landed(true)
+                .final_facing(facing);
+                leg::start(self.ctx, actor, course);
+                return true;
+            }
+        }
+        leg::ScriptedMove {
+            to: (to.x, to.y, to.z),
+            run,
+            travel_ms: 0,
+            pathfinding: row.origin != 3,
+            inform_point: None,
+        }
+        .start_facing(self.ctx, guid, facing)
+        .is_ok()
+    }
     fn patrol_paused(&self, guid: u64) -> bool {
         eventai::movement::intent(self.ctx, guid).is_some_and(|intent| intent.patrol_paused)
             || distraction::active(self.ctx, guid)
@@ -883,6 +957,16 @@ impl IdleSink for CtxWorld<'_> {
     fn home_of(&self, guid: u64) -> Option<Home> {
         home_of(self.ctx, guid)
     }
+    fn home_facing(&self, guid: u64) -> Option<f32> {
+        if self.formation_reset(guid).is_some()
+            || crate::creatures::patrol::left_its_path(self.ctx, guid)
+        {
+            return None;
+        }
+        Some(f32::from_bits(
+            eventai::movement::intent(self.ctx, guid)?.home?.facing,
+        ))
+    }
     fn return_home_of(&self, guid: u64) -> Option<Home> {
         crate::creatures::patrol::return_point(self.ctx, guid)
     }
@@ -970,9 +1054,7 @@ impl IdleSink for CtxWorld<'_> {
         crate::creatures::patrol::progress(self.ctx, guid)
     }
     fn patrol_step(&mut self, guid: u64, step: PatrolStep) {
-        if step.cursor == 0 {
-            eventai::movement::finish_script_path(self.ctx, guid);
-        }
+        self.combat_rows.forget();
         crate::creatures::patrol::take_step(self.ctx, guid, step);
     }
     fn teleport_facing(&mut self, guid: u64, at: Point, facing: Option<f32>) {
@@ -2758,6 +2840,19 @@ impl PursuitSink for CtxWorld<'_> {
             .iter()
             .filter_map(|row| self.pursuit(scope, row.attacker_guid, row.target_guid))
             .collect()
+    }
+    fn scripted_chase(&self, guid: u64) -> Option<(u64, f32, f32, f32)> {
+        let chase = eventai::movement::chase(self.ctx, guid)?;
+        let radius = |guid| {
+            crate::pass::unit(self.ctx, guid)
+                .map(|u| crate::combat::reach::bounding_radius(self.ctx, &u))
+        };
+        Some((
+            chase.target_guid,
+            chase.offset_yd,
+            chase.angle,
+            radius(guid)? + radius(chase.target_guid)?,
+        ))
     }
     fn authored_ranged_posture(&self, guid: u64) -> Option<(f32, f32)> {
         eventai::ranged_posture(self.ctx, guid)

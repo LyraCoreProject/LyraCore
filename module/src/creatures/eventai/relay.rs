@@ -347,6 +347,7 @@ pub struct RelayMove {
     // 0 moves at the mover's own speed.
     pub travel_ms: u32,
     pub pathfinding: bool,
+    pub route_options: u32,
 }
 
 /// vmangos SF_SUMMONCREATURE_UNIQUE and UNIQUE_TEMP: the summon is refused at `count` creatures.
@@ -510,6 +511,8 @@ pub enum RelayInstruction {
     DespawnAndReturn(super::model::ScriptDespawn),
     SetFly(bool),
     TaxiPath(u32),
+    Chase(super::model::ChaseInstruction),
+    DistanceFromTarget(super::DistancingInstruction),
     Change(ScriptChange),
     InstanceWrite(crate::encounter::script::InstanceWrite),
     CreatureGroup(GroupCommand),
@@ -2184,6 +2187,9 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["set-home" | "default-movement", ..] => {
             super::loader::parse_home_or_default(&fields).map(RelayInstruction::ScriptMovement)
         }
+        ["push-idle" | "push-waypoints", ..] => {
+            super::loader::parse_push(&fields).map(RelayInstruction::ScriptMovement)
+        }
         ["start-waypoints", rest @ ..] => Ok(RelayInstruction::StartWaypoints(
             super::loader::parse_waypoints(rest)?,
         )),
@@ -2262,6 +2268,12 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         })),
         ["evade", "0"] => Ok(RelayInstruction::Evade),
         ["move-home"] => Ok(RelayInstruction::MoveHome),
+        ["chase", victim, offset, angle] => {
+            super::loader::parse_chase(victim, offset, angle).map(RelayInstruction::Chase)
+        }
+        ["distance-from-target", yards, mana] => {
+            super::loader::parse_distance(yards, mana).map(RelayInstruction::DistanceFromTarget)
+        }
         ["move-point", movement, x, y, z, o] => Ok(RelayInstruction::MoveTo(RelayMoveTo::Point(
             RelayMovePoint {
                 movement: parse_forced_movement(movement)?,
@@ -3214,6 +3226,32 @@ fn apply_leaf_for_pair(
                 emote_id,
                 target_guid,
             )?)
+        }
+        RelayInstruction::Chase(_) | RelayInstruction::DistanceFromTarget(_) => {
+            let actor = live_unit_in_run(ctx, run, guid)?;
+            let (actor, target) = if actor.is_player() {
+                (target_guid, guid)
+            } else {
+                (guid, target_guid)
+            };
+            if live_unit_in_run(ctx, run, actor)?.is_player() {
+                return Err("movement requires a creature".into());
+            }
+            let movement = match instruction {
+                RelayInstruction::Chase(chase) => super::CreatureInstruction::Chase(*chase),
+                RelayInstruction::DistanceFromTarget(distance) => {
+                    super::CreatureInstruction::DistanceFromTarget(*distance)
+                }
+                _ => unreachable!(),
+            };
+            // Missing victims, insufficient mana and unreachable points are no-ops.
+            super::mobility::targeted_motion(
+                &mut super::engine::DatabaseWorld::new(ctx),
+                actor,
+                (target != 0).then_some(target),
+                &movement,
+            );
+            Ok(())
         }
         RelayInstruction::Evade | RelayInstruction::MoveHome => {
             let actor = [guid, target_guid]
@@ -5988,6 +6026,7 @@ mod tests {
                 facing: None,
                 travel_ms: 1800,
                 pathfinding: true,
+                route_options: 0,
             })
         );
         assert_eq!(
@@ -6002,6 +6041,7 @@ mod tests {
                 facing: Some(4.5),
                 travel_ms: 0,
                 pathfinding: false,
+                route_options: 0,
             })
         );
         assert_eq!(

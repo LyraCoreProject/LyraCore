@@ -320,6 +320,34 @@ pub fn build_ground_path_raw(
     spline_id: u32,
     run: bool,
 ) -> Option<(u16, Vec<u8>)> {
+    build_creature_path_raw(
+        mover_guid,
+        start,
+        points,
+        duration_ms,
+        spline_id,
+        CreaturePathMode {
+            run,
+            flying: false,
+            facing: None,
+        },
+    )
+}
+
+pub struct CreaturePathMode {
+    pub run: bool,
+    pub flying: bool,
+    pub facing: Option<f32>,
+}
+
+pub fn build_creature_path_raw(
+    mover_guid: u64,
+    start: Vector3d,
+    points: &[(f32, f32, f32)],
+    duration_ms: u32,
+    spline_id: u32,
+    mode: CreaturePathMode,
+) -> Option<(u16, Vec<u8>)> {
     use lyracore_shared::movement_path;
     let &destination = points.last()?;
     if points.len() > movement_path::MAX_POINTS
@@ -336,10 +364,28 @@ pub fn build_ground_path_raw(
         body.extend_from_slice(&value.to_le_bytes());
     }
     body.extend_from_slice(&spline_id.to_le_bytes());
-    body.push(0);
-    body.extend_from_slice(&(if run { 0x100u32 } else { 0 }).to_le_bytes());
+    if let Some(angle) = mode.facing {
+        if !angle.is_finite() {
+            return None;
+        }
+        body.push(4);
+        body.extend_from_slice(&angle.to_le_bytes());
+    } else {
+        body.push(0);
+    }
+    let flags = (u32::from(mode.run) << 8) | (u32::from(mode.flying) << 9);
+    body.extend_from_slice(&flags.to_le_bytes());
     body.extend_from_slice(&duration_ms.to_le_bytes());
     body.extend_from_slice(&(points.len() as u32).to_le_bytes());
+    // Flying splines use absolute vertices in travel order.
+    if mode.flying {
+        for &(x, y, z) in points {
+            for value in [x, y, z] {
+                body.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        return Some((0x00DD, body));
+    }
     for value in [destination.0, destination.1, destination.2] {
         body.extend_from_slice(&value.to_le_bytes());
     }

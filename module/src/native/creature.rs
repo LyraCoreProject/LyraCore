@@ -67,14 +67,21 @@ fn packet(row: &CreatureSpline, replay_at: Option<u64>) -> Option<Packet> {
         }
         duration_ms = (duration - elapsed).div_ceil(1000) as u32;
     }
+    if row.flying && points.is_none() {
+        points = Some(vec![(row.dx, row.dy, row.dz)]);
+    }
     let destination = if let Some(points) = points {
-        if let Some((opcode, body)) = codec::build_ground_path_raw(
+        if let Some((opcode, body)) = codec::build_creature_path_raw(
             row.guid,
             start,
             &points,
             duration_ms,
             row.spline_id,
-            row.run,
+            codec::CreaturePathMode {
+                run: row.run,
+                flying: row.flying,
+                facing: row.facing.then_some(row.facing_angle),
+            },
         ) {
             return Some(Packet { opcode, body });
         }
@@ -249,6 +256,8 @@ mod tests {
             path: None,
             back_off_from: 0,
             inform_point: None,
+            flying: false,
+            ignore_ground: false,
         }
     }
 
@@ -312,6 +321,22 @@ mod tests {
         assert_eq!(point(&packet.body, 31), [3.0, 4.0, 0.0]);
         assert_eq!(word(&packet.body, 43), 16 << 11);
         assert_eq!(packet.body.len(), 47);
+    }
+
+    #[test]
+    fn flying_script_path_sends_absolute_vertices_and_final_heading() {
+        let row = CreatureSpline {
+            flying: true,
+            facing: true,
+            facing_angle: 1.25,
+            ..curved_leg()
+        };
+        let body = packet(&row, None).unwrap().body;
+        assert_eq!(body[18], 4);
+        assert_eq!(word(&body, 19), 1.25f32.to_bits());
+        assert_eq!(word(&body, 23), 0x300);
+        assert_eq!(point(&body, 35), [3.0, 0.0, 0.0]);
+        assert_eq!(point(&body, 47), [3.0, 4.0, 0.0]);
     }
 
     #[test]

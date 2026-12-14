@@ -43,6 +43,18 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+  { path = "module/src/creatures/eventai/relay/point.rs", function = "flying_points_use_a_sphere_and_swimming_points_keep_bottom_clearance", rung = "unit" },
+  { path = "module/src/creatures/eventai/relay/point.rs", function = "path_modifiers_survive_relay_decoding", rung = "unit" },
+  { path = "module/src/creatures/leg.rs", function = "incomplete_script_routes_stop_short_or_force_only_the_final_segment", rung = "unit" },
+  { path = "module/src/native/creature.rs", function = "flying_script_path_sends_absolute_vertices_and_final_heading", rung = "unit" },
+  { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_victim_chase_and_targeted_home_distinct_from_evade", rung = "unit" },
+  { path = "importer/src/world_import_creatures.rs", function = "a_waypoint_keeps_its_wait_facing_wander_and_script_and_walks_its_special_path_first", rung = "unit" },
+  { path = "module/src/creatures/cycle/harness/eventai_movement.rs", function = "scripted_home_faces_the_saved_heading_on_the_final_spline", rung = "unit" },
+  { path = "module/src/creatures/cycle/harness/eventai_movement.rs", function = "a_coincident_point_still_reports_its_arrival_once", rung = "unit" },
+  { path = "module/src/creatures/cycle/harness/eventai_movement.rs", function = "a_one_shot_route_saves_its_final_pose_after_the_wait_and_restarts_the_default", rung = "unit" },
+  { path = "module/src/creatures/cycle/harness/eventai_movement.rs", function = "targeted_home_retains_only_the_bottom_generator_when_clear_is_unset", rung = "unit" },
+  { path = "module/src/creatures/cycle/harness/eventai_movement.rs", function = "a_missing_default_path_can_be_installed_without_interrupting_a_return", rung = "unit" },
+  { path = "module/src/creatures/cycle/harness/eventai_movement.rs", function = "scripted_chase_keeps_the_victim_and_uses_the_authored_gap_and_angle", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "direct_field_phase_and_health_commands_keep_world_source_operands", rung = "unit" },
     { path = "module/src/creatures/eventai/loader.rs", function = "direct_fields_decode_only_named_schools_and_flags", rung = "unit" },
     { path = "module/src/creatures/presentation.rs", function = "wyrmguard_field_writes_replace_only_the_named_resistance", rung = "unit" },
@@ -651,12 +663,6 @@ symbol = "CreatureAI::UpdateAI"
 status = "unverified"
 
 [[known_gaps]]
-description = "EventAI and delayed command 3 resolve fixed points, target offsets, distances from the target edge and random ground points. The ground sampler falls back to the center on a blocked segment. It lacks Detour polygon sampling, flying and swimming placement and the alternate angles used for occupied near points. Instance creature keys require exactly one matching creature on the same map and instance."
-path = "module/src/creatures/eventai/relay/point.rs"
-symbol = "destination"
-evidence = "World Source 46417908 has 12 distance and six random rows in creature_ai_scripts. Rows 1103003 and 1103004 use radius 5 and report points 2 and 3. Row 397702 uses target 12 with key 2 for Mograine, entry 3976 in instance_scarlet_monastery.cpp. Generic script 2608 at four seconds adds one yard to the player’s X. Compare vmangos d9173eca Map::ScriptCommand_MoveTo, WorldObject::GetNearPointAroundPosition, WorldObject::GetRandomPoint and Map::GetWalkRandomPosition. Only SF_MOVETO_POINT_MOVEGEN reports an arrival to CreatureEventAI::MovementInform."
-
-[[known_gaps]]
 description = "eventai.script full-world at most 38, alliance-single at most 25: an EventAI rule is dropped when a generic script it starts is refused. Of the 159 generic scripts EventAI starts the compiler keeps 78."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_event"
@@ -675,37 +681,13 @@ symbol = "instruction"
 evidence = "Row counts of the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot over the scripts quest_template, gossip_menu_option and gossip_menu name; docs/data-ingestion.md#script-tables lists what is translated. The kept counts predate the selector changes. See vmangos d9173eca Map::FindScriptFinalTargets, GetTargetByType, WorldObject::FindRandomCreature and WorldObject::FindRandomGameObject."
 
 [[known_gaps]]
-description = "Command 3 follows a Route Path only when navigation finds one that arrives within 112 yards. Otherwise the creature takes a straight leg even when MOVE_FORCE_DESTINATION is clear and vmangos would stop short. Every scripted leg holds against idle movement until landing. The final facing is stored at launch. Pathfinding with MOVE_EXCLUDE_STEEP_SLOPES or MOVE_STRAIGHT_PATH and flying moves remain unsupported."
-path = "module/src/creatures/leg.rs"
-symbol = "ScriptedMove"
-evidence = "World Source 46417908 uses MOVE_STRAIGHT_PATH without pathfinding in generic_scripts 10917, quest_end_scripts 4505 and creature_movement_scripts 147895. MoveSplineInit::MoveTo reads that bit only with MOVE_PATHFINDING. Creature AI script 231902 combines pathfinding with slope exclusion. Generic script 10917 also uses SF_MOVETO_FORCED, which now bypasses the same immobilization check as direct EventAI. Compare vmangos d9173eca ScriptCommands.cpp and MoveSplineInit.h."
-
-[[known_gaps]]
-description = "Both compilers translate command 20 (SCRIPT_COMMAND_MOVEMENT) for idle and random movement with a whole-yard or default radius, waypoint paths and following the target at its offset and angle. EventAI also supports distancing against the supplied target. Delayed scripts also support targeted home motion. Delayed distancing and chase motions remain unsupported. The Module keeps one idle motion, so it cannot restore a previous motion from the Reference Server’s stack when clear is unset or when a later motion ends above a follow."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. Of 218 rows in the eleven tables in conformance/script_breadth.py, 73 request idle, 48 random with an explicit radius, 2 random with the default radius, 36 waypoint, 2 chase, 7 home, 10 follow and 40 distancing. Targets, conditions and other commands can still block a script. vmangos d9173eca Map::ScriptCommand_SetMovementType, RandomMovementGenerator.h, Creature::GetRespawnCoord and WorldObject::GetRandomPoint. Quest end scripts 857 and 4505 use spawn distances 0 and 12. Spell 9079 starts event 1653, whose 23 summons each start generic script 6550 with condition 117 and radius 8. See importer/src/eventai_vmangos.rs idle_movement."
-
-[[known_gaps]]
-description = "Both compilers support provided, current and reset home positions for creature actors. A reached waypoint still takes precedence on evade. Delayed scripts can fall back to a known creature target. The final return spline still omits the scripted heading."
-path = "module/src/creatures/eventai/movement.rs"
-symbol = "apply"
-evidence = "World Source 46417908, patch 10. 51 supplied poses, 17 saves and 18 resets. Generic script 492402 sets Guard Jarad’s home at two seconds. See vmangos d9173eca Map::ScriptCommand_SetHomePosition and Creature::GetRespawnCoord."
-
-[[known_gaps]]
-description = "Both compilers translate command 60 for creature actors. A one-shot route stops at the final waypoint and retains that point for combat returns. The Module does not restart the default movement generator there. Script routes use ordinary patrol navigation even for special paths and omit nested splines. Missing routes leave the previous movement intact. EventAI accepts named, nearby and supplied creature actors."
-path = "module/src/creatures/eventai/movement.rs"
-symbol = "script_start"
-evidence = "World Source 46417908, patch 10. Of 126 rows, 6 use default lookup, 20 name a GUID path, 19 a template path and 81 a special path. Nine delay the start and eleven repeat. Quest end 3182 waits 5000 ms, quest start 96 selects point 2 and movement script 149713 repeats from point 15. See vmangos d9173eca Map::ScriptCommand_StartWaypoints, WaypointManager::GetDefaultPath and WaypointMovementGenerator::InitializeWaypointPath and StartMove."
-
-[[known_gaps]]
-description = "Both compilers support idle, random and ordinary waypoint defaults. The Module preserves combat and return movement but does not model the full movement generator stack or change defaults on dead creatures. A missing waypoint path refuses the change."
-path = "module/src/creatures/eventai/movement.rs"
-symbol = "apply"
-evidence = "World Source 46417908, patch 10. Movement script 56851 switches to eight-yard wandering and back to waypoints under condition 120. Creature AI scripts 1763503 and 1799503 force five-yard wandering and also require commands 68 and 79. See vmangos d9173eca Map::ScriptCommand_SetDefaultMovement and MotionMaster::InitializeNewDefault."
-
-[[known_gaps]]
 description = "The eventai.command aggregate remains open pending a full-world and alliance-single compatibility manifest. Direct command 47 with seekAssistance still fails translation."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_event"
 evidence = "The previous upper bounds were 456 full-world and 107 alliance-single. World Source creature_ai_scripts has 41 distinct script IDs with newly handled operands, including 20 resistance writes (1246003–1246012 and 1246103–1246112), three flag changes (649204, 981601, 1518402), two phase selections (727602, 728602), two combat-stop factions (243401, 981606) and 14 percentage thresholds. Script IDs do not count imported event rules. See vmangos d9173eca src/game/Maps/ScriptCommands.cpp ScriptCommand_FieldSet, ModifyFlags, SetPhase, SetFaction, Invincibility and Flee. Horde Laborer 1471802 requests assistance."
+
+[[known_gaps]]
+description = "Command 3 samples random ground points on the Module’s walkability grid. Near polygon boundaries the distribution and clipped endpoints can differ from Detour polygon sampling."
+path = "module/src/creatures/eventai/relay/point.rs"
+symbol = "random_position"
+evidence = "World Source 46417908 has 12 distance and six random rows in creature_ai_scripts. Rows 1103003 and 1103004 use radius 5 and report points 2 and 3. Row 397702 uses target 12 with key 2 for Mograine, entry 3976 in instance_scarlet_monastery.cpp. Generic script 2608 at four seconds adds one yard to the player’s X. Compare vmangos d9173eca Map::ScriptCommand_MoveTo, WorldObject::GetNearPointAroundPosition, WorldObject::GetRandomPoint and Map::GetWalkRandomPosition. Only SF_MOVETO_POINT_MOVEGEN reports an arrival to CreatureEventAI::MovementInform."

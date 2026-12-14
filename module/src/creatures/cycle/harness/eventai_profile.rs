@@ -1074,6 +1074,7 @@ fn a_direct_move_only_overrides_a_root_when_forced() {
         facing: None,
         travel_ms: 500,
         pathfinding: true,
+        route_options: 0,
         inform_point: Some(7),
         forced: false,
     };
