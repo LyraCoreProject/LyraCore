@@ -78,6 +78,7 @@ impl Concealment {
             stealthed: crate::encounter::dungeons::scholomance::hidden(entity)
                 || crate::creatures::malfurion::hidden(ctx, entity)
                 || crate::creatures::renataki::hidden(entity)
+                || crate::creatures::stratholme_named::anastari::hidden(entity)
                 || crate::creatures::spirit_shade::hidden(ctx, entity)
                 || crate::creatures::blackwing::victor::hidden(ctx, entity)
                 || crate::creatures::viscidus::hidden(ctx, entity)

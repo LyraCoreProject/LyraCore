@@ -233,6 +233,7 @@ impl<'a> CtxWorld<'a> {
             || crate::encounter::dungeons::maraudon::hidden(&c)
             || crate::encounter::dungeons::scholomance::paused(&c)
             || crate::creatures::renataki::hidden(&c)
+            || crate::creatures::stratholme_named::anastari::hidden(&c)
         {
             return None;
         }
@@ -316,6 +317,7 @@ impl<'a> CtxWorld<'a> {
             || crate::creatures::u2_e::orders::commanded(self.ctx, &c)
             || crate::encounter::dungeons::scholomance::paused(&c)
             || crate::creatures::renataki::hidden(&c)
+            || crate::creatures::stratholme_named::anastari::hidden(&c)
         {
             return None;
         }
@@ -1884,6 +1886,7 @@ impl SpellListSink for CtxWorld<'_> {
                     || crate::encounter::dungeons::maraudon::hidden(&c)
                     || crate::encounter::dungeons::scholomance::paused(&c)
                     || crate::creatures::renataki::hidden(&c)
+                    || crate::creatures::stratholme_named::anastari::hidden(&c)
                 {
                     return None;
                 }
