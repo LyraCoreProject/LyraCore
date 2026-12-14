@@ -43,6 +43,15 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "threat_below_minus_one_hundred_removes_only_the_selected_reference", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "aura_command_distinguishes_the_recipient_from_the_selected_caster", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "script_event_delivers_both_fields_to_the_actor_with_the_supplied_invoker", rung = "unit" },
+    { path = "module/src/creatures/artorius.rs", function = "nelson_laughs_before_revealing_solenor", rung = "unit" },
+    { path = "module/src/threat.rs", function = "threat_scaling_preserves_fractions_for_ranking_and_the_next_command", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay.rs", function = "relay_aura_flags_preserve_combined_holder_overrides", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "add_aura_keeps_the_source_recipient_and_target_caster", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "aura_overrides_and_the_chosen_caster_survive_both_compilers", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "spell_list_threat_scripts_keep_the_cast_target_in_their_own_namespace", rung = "unit" },
     { path = "module/tests/creature_assistance.rs", function = "a_fleeing_caller_runs_to_the_nearest_helper_then_waits_for_the_call", rung = "durable_module" },
     { path = "module/tests/quest_gossip_scripts.rs", function = "only_a_new_host_runtime_clears_an_untimed_temporary_summon", rung = "durable_module" },
     { path = "module/tests/quest_gossip_scripts.rs", function = "command_71_recreates_a_manual_summon_and_keeps_its_script", rung = "durable_module" },
@@ -698,12 +707,6 @@ symbol = "instruction"
 evidence = "World Source 46417908, patch 10. Of 218 rows in the eleven tables in conformance/script_breadth.py, 73 request idle, 48 random with an explicit radius, 2 random with the default radius, 36 waypoint, 2 chase, 7 home, 10 follow and 40 distancing. Targets, conditions and other commands can still block a script. vmangos d9173eca Map::ScriptCommand_SetMovementType, RandomMovementGenerator.h, Creature::GetRespawnCoord and WorldObject::GetRandomPoint. Quest end scripts 857 and 4505 use spawn distances 0 and 12. Spell 9079 starts event 1653, whose 23 summons each start generic script 6550 with condition 117 and radius 8. See importer/src/eventai_vmangos.rs idle_movement."
 
 [[known_gaps]]
-description = "Both compilers translate command 29 for a creature’s supplied target, current victim or all attackers. Selectors 2 through 7 and percentages outside whole numbers from -100 to 100 remain unsupported. Threat uses integer rounding. Spell List slots still cannot invoke creature_spells_scripts."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "modify_threat"
-evidence = "World Source 46417908, patch 10. Of 22 creature_ai_scripts rows, one uses the supplied target, eight the victim and thirteen all attackers. The two creature_spells_scripts rows use the supplied target and all attackers respectively for 12540 and 26381. vmangos d9173eca Map::ScriptCommand_ModifyThreat, GetTargetByType, ThreatContainer::modifyThreatPercent and HostileReference::addThreatPercent. At -100 the reference remains with zero threat."
-
-[[known_gaps]]
 description = "Both compilers support provided, current and reset home positions for creature actors. A reached waypoint still takes precedence on evade. Delayed scripts can fall back to a known creature target. The final return spline still omits the scripted heading."
 path = "module/src/creatures/eventai/movement.rs"
 symbol = "apply"
@@ -720,18 +723,6 @@ description = "Both compilers support idle, random and ordinary waypoint default
 path = "module/src/creatures/eventai/movement.rs"
 symbol = "apply"
 evidence = "World Source 46417908, patch 10. Movement script 56851 switches to eight-yard wandering and back to waypoints under condition 120. Creature AI scripts 1763503 and 1799503 force five-yard wandering and also require commands 68 and 79. See vmangos d9173eca Map::ScriptCommand_SetDefaultMovement and MotionMaster::InitializeNewDefault."
-
-[[known_gaps]]
-description = "Command 74 adds aura effects to the source. EventAI accepts self-targeting only. Both compilers accept normal and permanent auras, without passive or polarity overrides. Two gossip scripts refer to missing spells."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "add_aura"
-evidence = "World Source 46417908, patch 10. Of seven rows, creature_ai_scripts 1469704 sets ADD_AURA_PERMANENT, quest_start_scripts 434 swaps in spawn 45707 and three generic scripts have condition guards. Gossip 5767 and 3303 name 33006 and 33031, absent from spell_template. Other steps or conditions can still block a script. See vmangos d9173eca Map::ScriptCommand_AddAura, Unit::AddAura and UnitDefines.h."
-
-[[known_gaps]]
-description = "Command 85 dispatches the six EventAI death sends to the nearest living receiver and passes the gossip target as invoker. Named escort and boss callbacks still require their own handlers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 12 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
 description = "Delayed scripts resolve a map event’s source, target and first matching extra creature (selectors 22–24) only for units. GameObject participants remain unsupported for those selectors. Recursive notifications of the same event and data are suppressed and nesting stops at 16."

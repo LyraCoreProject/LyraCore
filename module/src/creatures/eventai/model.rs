@@ -236,6 +236,12 @@ pub enum EventCondition {
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScriptEventSend {
+    pub event: ScriptEventCondition,
+    pub target: InstructionTarget,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct NearbyEvent {
     pub search: super::relay::RelayNearby,
     pub event: ScriptEventCondition,
@@ -938,6 +944,7 @@ pub enum CreatureInstruction {
     DespawnAndReturn(ScriptDespawn),
     CreatureGroup(super::relay::DirectGroup),
     TaxiPath(ScriptTaxi),
+    SendScriptEvent(ScriptEventSend),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1079,7 +1086,8 @@ impl TerminateCondition {
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ScriptAura {
     pub spell_id: u32,
-    pub permanent: bool,
+    pub flags: u8,
+    pub target: InstructionTarget,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]

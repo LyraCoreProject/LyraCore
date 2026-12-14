@@ -747,7 +747,7 @@ fn prefer_melee(ctx: &ReducerContext, dragon: &WorldEntity) {
     let threats = ctx.db.game_threat();
     for mut threat in threats.by_creature().filter(&dragon.guid) {
         if reachable(threat.source_guid) {
-            threat.threat = crate::threat::threat_after_percent_scale(threat.threat, 5);
+            threat.scale(5);
             threats.id().update(threat);
         }
     }

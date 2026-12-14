@@ -1503,13 +1503,7 @@ fn spell_list_slot(
         );
     }
     let script: u32 = field("scriptId")?;
-    if script != 0 {
-        finding(
-            findings,
-            "creatures.spell-slot-script",
-            format!("{list}:{slot}:{script}"),
-        );
-    }
+    // The EventAI compiler reports refused creature_spells_scripts by id.
     Ok(Some(
         crate::load::Row::new()
             .with("id", u64::from(list) * 8 + u64::from(slot) - 1)
@@ -4287,11 +4281,7 @@ pub(crate) mod tests {
             .collect();
         links.sort_unstable();
         assert_eq!(links, [(100, 1000), (101, 1000)]);
-        assert_eq!(
-            findings["creatures.spell-slot-script"],
-            BTreeSet::from(["1000:2:7621".to_owned()]),
-            "no Relay Definition carries a creature_spells_scripts script"
-        );
+        assert!(!findings.contains_key("creatures.spell-slot-script"));
         assert!(!findings.contains_key("creatures.spell-slot-detail"));
     }
 

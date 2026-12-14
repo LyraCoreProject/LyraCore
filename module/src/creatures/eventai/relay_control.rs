@@ -47,10 +47,11 @@ impl RelayCreatureControl {
         if let ["threat-selected", percent, target] = fields {
             return Ok(Self::ScaleSelectedThreat(
                 super::ScaleSelectedThreatInstruction {
-                    percent: super::loader::parse_threat_percent(percent)?,
-                    target: match *target {
-                        "provided" => super::InstructionTarget::ProvidedTarget,
-                        "opponent" => super::InstructionTarget::CurrentOpponent,
+                    percent: super::loader::parse_i32(percent)?,
+                    target: match super::loader::parse_target(target)? {
+                        target @ (super::InstructionTarget::ProvidedTarget
+                        | super::InstructionTarget::CurrentOpponent
+                        | super::InstructionTarget::Threat(_)) => target,
                         _ => return Err("invalid threat target".into()),
                     },
                 },
@@ -77,7 +78,7 @@ impl RelayCreatureControl {
         };
         match *kind {
             "threat-all" => Ok(Self::ScaleAllThreat(super::ScaleAllThreatInstruction {
-                percent: super::loader::parse_threat_percent(value)?,
+                percent: super::loader::parse_i32(value)?,
             })),
             "phase" if number()? < 32 => Ok(Self::Phase(number()? as u8)),
             "phase-inc" => Ok(Self::IncrementPhase(

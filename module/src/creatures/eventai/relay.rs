@@ -3235,12 +3235,12 @@ fn apply_leaf_for_pair(
             let recipient = live_unit_in_run(ctx, run, guid)?;
             // Unit::AddAura defaults a null or non-unit caster to the recipient.
             let caster = live_unit_in_run(ctx, run, target_guid).unwrap_or(recipient);
-            crate::spell::cast::resolve::apply_script_auras(
+            crate::spell::cast::resolve::apply_script_aura_flags(
                 ctx,
                 aura.spell_id,
                 guid,
                 &caster,
-                aura.permanent,
+                aura.flags,
             );
             Ok(())
         }
@@ -3320,11 +3320,19 @@ fn apply_leaf_for_pair(
                     crate::time::now_ms(ctx),
                 )
             };
+            let instruction = control.instruction();
+            let choice = if super::engine::instruction_uses_linked_choice(&instruction) {
+                let (value, next) = next_random(run.saved_random_state);
+                run.saved_random_state = next;
+                value
+            } else {
+                0
+            };
             if super::engine::execute_instruction(
                 &mut super::engine::DatabaseWorld::new(ctx),
                 &context,
-                &control.instruction(),
-                0,
+                &instruction,
+                choice,
             ) == super::ActionResult::Applied
             {
                 Ok(())
@@ -6030,6 +6038,16 @@ mod tests {
     }
 
     #[test]
+    fn relay_aura_flags_preserve_combined_holder_overrides() {
+        let RelayInstruction::AddAura(aura) = parse_instruction("add-aura:42:flags.15").unwrap()
+        else {
+            panic!("expected script aura")
+        };
+        assert_eq!((aura.spell_id, aura.flags), (42, 15));
+        assert!(parse_instruction("add-aura:42:flags.16").is_err());
+    }
+
+    #[test]
     fn threat_steps_keep_the_selector_and_validate_the_percentage() {
         use crate::creatures::eventai::{
             CreatureInstruction, InstructionTarget, ScaleAllThreatInstruction,
@@ -6065,7 +6083,26 @@ mod tests {
             };
             assert_eq!(control.instruction(), expected);
         }
-        assert!(parse_instruction("creature-control:threat-all:-101").is_err());
+        for selector in [
+            "second-threat",
+            "last-threat",
+            "random-threat",
+            "random-threat-except-highest",
+            "nearest-threat",
+            "farthest-hostile",
+        ] {
+            let wire = format!("threat-selected:125:{selector}");
+            let RelayInstruction::CreatureControl(control) =
+                parse_instruction(&format!("creature-control:{wire}")).unwrap()
+            else {
+                panic!("expected threat control")
+            };
+            assert_eq!(
+                control.instruction(),
+                super::super::loader::parse_instruction(&wire).unwrap()
+            );
+        }
+        assert!(parse_instruction("creature-control:threat-all:-2147483649").is_err());
         assert!(parse_instruction("creature-control:threat-selected:50:self").is_err());
     }
 

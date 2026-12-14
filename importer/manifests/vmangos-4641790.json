@@ -1138,6 +1138,36 @@
       },
       "locked_rows": 3908
     },
+    "creature_spells_scripts": {
+      "columns": {
+        "integer": [
+          "command",
+          "condition_id",
+          "data_flags",
+          "dataint",
+          "dataint2",
+          "dataint3",
+          "dataint4",
+          "datalong",
+          "datalong2",
+          "datalong3",
+          "datalong4",
+          "delay",
+          "id",
+          "priority",
+          "target_param1",
+          "target_param2",
+          "target_type"
+        ],
+        "real": [
+          "o",
+          "x",
+          "y",
+          "z"
+        ]
+      },
+      "locked_rows": 18
+    },
     "creature_spells": {
       "columns": {
         "integer": [

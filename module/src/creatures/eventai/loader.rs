@@ -825,7 +825,15 @@ impl super::ScriptAura {
 pub(super) fn parse_script_aura(spell: &str, permanent: &str) -> Result<super::ScriptAura, String> {
     Ok(super::ScriptAura {
         spell_id: nonzero_u32(spell, "aura spell")?,
-        permanent: parse_bool(permanent)?,
+        flags: match permanent.strip_prefix("flags.") {
+            Some(value) => value
+                .parse::<u8>()
+                .ok()
+                .filter(|v| *v <= 15)
+                .ok_or("invalid aura flags")?,
+            None => u8::from(parse_bool(permanent)?) * 8,
+        },
+        target: InstructionTarget::SelfActor,
     })
 }
 
@@ -1363,6 +1371,19 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
                 },
             ))
         }
+        ["send-script-event", id, data, target] => Ok(CreatureInstruction::SendScriptEvent(
+            super::model::ScriptEventSend {
+                event: super::model::ScriptEventCondition {
+                    id: parse_u32(id)?,
+                    data: parse_u32(data)?,
+                },
+                target: parse_event_pair(target)?,
+            },
+        )),
+        ["add-aura", spell, flags, target] => Ok(CreatureInstruction::AddAura(super::ScriptAura {
+            target: parse_event_pair(target)?,
+            ..parse_script_aura(spell, flags)?
+        })),
         ["add-aura", spell, permanent] => Ok(CreatureInstruction::AddAura(parse_script_aura(
             spell, permanent,
         )?)),
@@ -1482,13 +1503,13 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
         ["force-death"] => Ok(CreatureInstruction::ForceDeath),
         ["threat-selected", percent, target] => Ok(CreatureInstruction::ScaleSelectedThreat(
             ScaleSelectedThreatInstruction {
-                percent: parse_threat_percent(percent)?,
+                percent: parse_i32(percent)?,
                 target: parse_target(target)?,
             },
         )),
         ["threat-all", percent] => Ok(CreatureInstruction::ScaleAllThreat(
             ScaleAllThreatInstruction {
-                percent: parse_threat_percent(percent)?,
+                percent: parse_i32(percent)?,
             },
         )),
         ["faction-until-home", faction] => Ok(CreatureInstruction::Presentation(
@@ -1932,6 +1953,15 @@ fn parse_relay_target(target: &str) -> Result<InstructionTarget, String> {
     }
 }
 
+fn parse_event_pair(value: &str) -> Result<InstructionTarget, String> {
+    use super::relay::RelaySubject::Selected;
+    match value {
+        "source.provided" => Ok(InstructionTarget::CreatureSource(Selected)),
+        "self.provided" => Ok(InstructionTarget::CreatureSelf(Selected)),
+        _ => parse_script_target(value, true),
+    }
+}
+
 fn parse_script_target(value: &str, allow_swap: bool) -> Result<InstructionTarget, String> {
     use super::relay::{parse_subject, RelaySubject};
     let Some((role @ ("target" | "source" | "self"), encoded)) = value.split_once('.') else {
@@ -1955,7 +1985,7 @@ fn parse_script_target(value: &str, allow_swap: bool) -> Result<InstructionTarge
     }
 }
 
-fn parse_target(value: &str) -> Result<InstructionTarget, String> {
+pub(super) fn parse_target(value: &str) -> Result<InstructionTarget, String> {
     use super::model::{ThreatOrder, ThreatSelection};
     use lyracore_shared::creature_spell_list::select_flag;
     if let Some(radius) = value.strip_prefix("nearest-hostile-player.") {
@@ -2159,14 +2189,6 @@ pub(super) fn parse_phase_range(
         min_phase,
         max_phase,
     })
-}
-
-pub(super) fn parse_threat_percent(value: &str) -> Result<i32, String> {
-    let percent = parse_i32(value)?;
-    if !(-100..=100).contains(&percent) {
-        return Err(format!("threat percent must be -100..=100: {percent}"));
-    }
-    Ok(percent)
 }
 
 #[cfg(feature = "debug_reducers")]
@@ -2889,7 +2911,7 @@ mod tests {
             all,
             CreatureInstruction::ScaleAllThreat(ScaleAllThreatInstruction { percent: -100 })
         ));
-        assert!(parse_instruction("threat-all:-101").is_err());
+        assert!(parse_instruction("threat-all:-2147483649").is_err());
     }
 
     #[test]
@@ -3336,7 +3358,8 @@ mod tests {
             parse_instruction("add-aura:28313:1").unwrap(),
             CreatureInstruction::AddAura(super::super::ScriptAura {
                 spell_id: 28313,
-                permanent: true
+                flags: 8,
+                target: InstructionTarget::SelfActor,
             })
         );
         assert!(parse_instruction("add-aura:0:0").is_err());

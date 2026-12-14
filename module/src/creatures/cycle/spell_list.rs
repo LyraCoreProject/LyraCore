@@ -32,6 +32,7 @@ pub(crate) struct ListCaster {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ListSlot {
+    pub script_id: u32,
     pub range_index: u32,
     pub spell_id: u32,
     pub probability: u8,
@@ -948,6 +949,7 @@ mod tests {
     fn slot(spell_id: u32) -> ListSlot {
         ListSlot {
             spell_id,
+            script_id: 0,
             range_index: 0,
             probability: 100,
             target: SlotTarget::Victim,

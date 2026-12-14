@@ -332,7 +332,8 @@ fn lumbering_horror_gains_aura_of_fear_without_interrupting_or_casting_at_its_vi
         InstructionSelection::All,
         vec![CreatureInstruction::AddAura(ScriptAura {
             spell_id: 28313,
-            permanent: true,
+            flags: 8,
+            target: InstructionTarget::SelfActor,
         })],
     );
     let mut scenario = world().eventai_native_definition(rule);

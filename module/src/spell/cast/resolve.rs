@@ -5240,6 +5240,16 @@ pub(crate) fn apply_script_auras(
     caster: &WorldEntity,
     permanent: bool,
 ) {
+    apply_script_aura_flags(ctx, spell_id, recipient, caster, u8::from(permanent) * 8);
+}
+
+pub(crate) fn apply_script_aura_flags(
+    ctx: &ReducerContext,
+    spell_id: u32,
+    recipient: u64,
+    caster: &WorldEntity,
+    flags: u8,
+) {
     place_spell_auras(
         ctx,
         spell_id,
@@ -5247,7 +5257,7 @@ pub(crate) fn apply_script_auras(
         caster.level as u8,
         AuraGrant::Script {
             caster: caster.guid,
-            permanent,
+            flags,
         },
     );
 }
@@ -5255,7 +5265,7 @@ pub(crate) fn apply_script_auras(
 enum AuraGrant {
     Rank(u8),
     FirstEffect(i32),
-    Script { caster: u64, permanent: bool },
+    Script { caster: u64, flags: u8 },
 }
 
 fn place_spell_auras(
@@ -5295,7 +5305,19 @@ fn place_loaded_auras(
     let (caster, rank, first_effect_amount, permanent) = match grant {
         AuraGrant::Rank(rank) => (target_guid, rank, None, hdr.duration_ms == 0),
         AuraGrant::FirstEffect(amount) => (target_guid, 1, Some(amount), hdr.duration_ms == 0),
-        AuraGrant::Script { caster, permanent } => (caster, 1, None, permanent),
+        AuraGrant::Script { caster, flags } => {
+            use lyracore_shared::spell_custom::{NEGATIVE, POSITIVE};
+            // Unit::AddAura overrides only this holder. Positive wins when both bits are set.
+            if flags & 1 != 0 {
+                hdr.custom_flags = (hdr.custom_flags & !NEGATIVE) | POSITIVE;
+            } else if flags & 2 != 0 {
+                hdr.custom_flags = (hdr.custom_flags & !POSITIVE) | NEGATIVE;
+            }
+            if flags & 4 != 0 {
+                hdr.attributes |= SPELL_ATTR_PASSIVE;
+            }
+            (caster, 1, None, flags & 8 != 0)
+        }
     };
     // Passive duration zero means permanent. Scripts override duration only for ADD_AURA_PERMANENT.
     if permanent {

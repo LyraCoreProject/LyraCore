@@ -60,7 +60,7 @@ impl Party {
 /// a use starts a GameObject's for its user, and a spell, use or loot starts an event's.
 fn roles(table: ScriptTable) -> (Party, Party) {
     let (source, target) = match table {
-        ScriptTable::Generic => (Kind::Creature, Kind::Unit),
+        ScriptTable::Generic | ScriptTable::CreatureSpell => (Kind::Creature, Kind::Unit),
         ScriptTable::QuestStart | ScriptTable::QuestEnd | ScriptTable::Gossip => {
             (Kind::Creature, Kind::Character)
         }
@@ -736,6 +736,9 @@ fn compile_with_roles(
     let mut script = Script::default();
     let mut policy = None;
     for (order, command) in commands.iter().enumerate() {
+        if command.kind == 74 && !source.spells.contains(&command.longs[0]) {
+            continue;
+        }
         let (actor, target) = parties(source, imported, Some((table, roles.clone())), command)?;
         let offset = command.delay.checked_mul(1000).ok_or("delay-overflow")?;
         let aborts = command.flags & ABORT_ON_FAILURE != 0;
@@ -824,6 +827,9 @@ fn compile_with_roles(
             .steps
             .push(format!("{},{pair},{instruction}", header(order * 2 + 1)));
         script.scheduled += usize::from(offset != 0);
+    }
+    if script.steps.is_empty() {
+        return Err("empty-script".into());
     }
     Ok(script)
 }
@@ -1505,6 +1511,17 @@ mod tests {
     #[test]
     fn script_event_delivery_keeps_swapped_receivers_and_zero_ids() {
         let source = source();
+        let direct = step(85, [0, 7166, 0, 0]);
+        assert_eq!(
+            source
+                .compile_command(&direct, &mut Default::default(), &HashSet::new())
+                .unwrap(),
+            "send-script-event:0:7166:provided"
+        );
+        assert_eq!(
+            compiled_for(&source, ScriptTable::Gossip, direct).unwrap(),
+            "source>optional-selected,send-script-event:0:7166"
+        );
         let mut command = step(85, [7157, 7157, 0, 0]);
         command.target = 10;
         command.target_params = [7157, 10];
@@ -3011,6 +3028,21 @@ mod tests {
     }
 
     #[test]
+    fn spell_list_threat_scripts_keep_the_cast_target_in_their_own_namespace() {
+        let source = source();
+        let mut command = step(29, [0; 4]);
+        command.position[0] = -100.0;
+        assert_eq!(
+            compiled_for(&source, ScriptTable::CreatureSpell, command).unwrap(),
+            "source>optional-selected,creature-control:threat-selected:-100:provided"
+        );
+        assert_ne!(
+            ScriptTable::CreatureSpell.relay_id(12540),
+            ScriptTable::AreaTrigger.relay_id(12540)
+        );
+    }
+
+    #[test]
     fn both_compilers_keep_the_threat_selector_and_signed_x_percentage() {
         let source = source();
         let compile = |c: &Command| {
@@ -3023,6 +3055,12 @@ mod tests {
             (1, -30.0, "threat-selected:-30:opponent"),
             (1, 50.0, "threat-selected:50:opponent"),
             (1, 100.0, "threat-selected:100:opponent"),
+            (2, -100.9, "threat-selected:-100:second-threat"),
+            (3, -101.0, "threat-selected:-101:last-threat"),
+            (4, 125.5, "threat-selected:125:random-threat"),
+            (5, 0.5, "threat-selected:0:random-threat-except-highest"),
+            (6, 25.0, "threat-selected:25:nearest-threat"),
+            (7, 101.0, "threat-selected:101:farthest-hostile"),
             (8, -100.0, "threat-all:-100"),
         ] {
             let mut command = step(29, [selector, 0, 0, 0]);
@@ -3036,10 +3074,9 @@ mod tests {
             );
         }
         for (selector, percent) in [
-            (2, -100.0),
-            (8, -101.0),
-            (1, 101.0),
-            (0, 0.5),
+            (9, -100.0),
+            (8, f32::INFINITY),
+            (1, 2147483648.0),
             (1, f32::NAN),
         ] {
             let mut command = step(29, [selector, 0, 0, 0]);
@@ -3227,6 +3264,23 @@ mod tests {
     }
 
     #[test]
+    fn aura_overrides_and_the_chosen_caster_survive_both_compilers() {
+        let source = source();
+        for flags in [1, 2, 4, 7, 15] {
+            let mut c = step(74, [42, flags, 0, 0]);
+            c.target = 1;
+            let aura = format!("add-aura:42:flags.{flags}");
+            assert_eq!(
+                source
+                    .compile_command(&c, &mut Default::default(), &HashSet::new())
+                    .unwrap(),
+                format!("{aura}:opponent")
+            );
+            assert!(compiled(&source, &[c]).unwrap()[0].ends_with(&aura));
+        }
+    }
+
+    #[test]
     fn add_aura_keeps_the_source_recipient_and_target_caster() {
         let mut source = source();
         source.spells.extend([28313, 11048, 16609]);
@@ -3234,6 +3288,11 @@ mod tests {
         let direct = |c: &Command| {
             source.compile_command(c, &mut super::super::Compiled::default(), &HashSet::new())
         };
+        let absent = step(74, [33006, 0, 0, 0]);
+        assert_eq!(
+            compiled(&source, &[absent, step(74, [16609, 0, 0, 0])]).unwrap(),
+            ["source>optional-selected,add-aura:16609:0"]
+        );
         let mut fear = step(74, [28313, 8, 0, 0]);
         fear.flags = TARGET_SELF;
         assert_eq!(direct(&fear).unwrap(), "add-aura:28313:1");
@@ -3251,19 +3310,20 @@ mod tests {
             [format!("creature-guid:{guid}>source,add-aura:11048:0")]
         );
         let blessing = step(74, [16609, 0, 0, 0]);
-        assert!(direct(&blessing).is_err());
+        assert_eq!(direct(&blessing).unwrap(), "add-aura:16609:0:provided");
         assert_eq!(
             compiled_for(&source, ScriptTable::Generic, blessing).unwrap(),
             "source>optional-selected,add-aura:16609:0"
         );
         let mut swapped = step(74, [42, 0, 0, 0]);
         swapped.flags = SWAP_INITIAL;
+        assert_eq!(direct(&swapped).unwrap(), "add-aura:42:0:source.provided");
         assert!(compiled_for(&source, ScriptTable::GameObject, swapped.clone()).is_err());
         assert_eq!(
             compiled_for(&source, ScriptTable::Gossip, swapped).unwrap(),
             "selected>source,add-aura:42:0"
         );
-        for mut invalid in [step(74, [33006, 0, 0, 0]), step(74, [42, 4, 0, 0])] {
+        for mut invalid in [step(74, [33006, 0, 0, 0]), step(74, [42, 16, 0, 0])] {
             invalid.flags = TARGET_SELF;
             assert!(direct(&invalid).is_err());
             assert!(compiled(&source, &[invalid]).is_err());

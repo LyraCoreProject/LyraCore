@@ -34,6 +34,9 @@ pub struct ThreatEntry {
     pub threat: i64,
     #[default(0i64)]
     pub temporary_threat: i64,
+    // Keep sub-point changes through chained percentages and ranking.
+    #[default(0u32)]
+    pub millionths: u32,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -121,10 +124,33 @@ pub(crate) fn threat_after_reduction(current: i64, amount: i64) -> i64 {
     (current - amount).max(0)
 }
 
+const PARTS: i128 = 1_000_000;
+
+impl ThreatEntry {
+    fn exact(&self) -> i128 {
+        i128::from(self.threat) * PARTS + i128::from(self.millionths)
+    }
+
+    pub(crate) fn scale(&mut self, percent: i32) {
+        let scaled = (self.exact().max(0) * (100 + i128::from(percent)).max(0) / 100)
+            .min(i128::from(i64::MAX) * PARTS);
+        self.threat = (scaled / PARTS) as i64;
+        self.millionths = (scaled % PARTS) as u32;
+    }
+}
+
+#[cfg(test)]
 pub(crate) fn threat_after_percent_scale(current: i64, percent: i32) -> i64 {
-    let multiplier = i64::from(percent).saturating_add(100).max(0);
-    let scaled = i128::from(current.max(0)) * i128::from(multiplier) / 100;
-    scaled.min(i128::from(i64::MAX)) as i64
+    let mut row = ThreatEntry {
+        id: 0,
+        creature_guid: 1,
+        source_guid: 2,
+        threat: current,
+        temporary_threat: 0,
+        millionths: 0,
+    };
+    row.scale(percent);
+    row.threat
 }
 
 pub(crate) fn add_threat(ctx: &ReducerContext, creature_guid: u64, source_guid: u64, amount: i64) {
@@ -176,6 +202,7 @@ pub(crate) fn credit_threat(
             source_guid,
             threat: amount,
             temporary_threat: 0,
+            millionths: 0,
         });
     }
     if amount >= 0 {
@@ -222,6 +249,7 @@ fn list_owner_of(ctx: &ReducerContext, creature_guid: u64, source_guid: u64) {
             source_guid: owner_guid,
             threat: 0,
             temporary_threat: 0,
+            millionths: 0,
         });
     }
 }
@@ -270,6 +298,9 @@ pub(crate) fn add_effect_threat(
         None if !creates_entry => {}
         Some(mut row) if amount < 0 => {
             let lowered = amount.saturating_neg() * source_threat_pct(ctx, source_guid) / 100;
+            if lowered > row.threat {
+                row.millionths = 0;
+            }
             row.threat = threat_after_reduction(row.threat, lowered);
             threats.id().update(row);
         }
@@ -277,30 +308,37 @@ pub(crate) fn add_effect_threat(
     }
 }
 
+// ThreatContainer removes the reference only below -100. At -100 it remains selectable.
+fn scale_reference(ctx: &ReducerContext, mut row: ThreatEntry, percent: i32) {
+    if percent < -100 {
+        ctx.db.game_threat().id().delete(row.id);
+    } else {
+        row.scale(percent);
+        ctx.db.game_threat().id().update(row);
+    }
+}
+
 pub(crate) fn scale_selected_threat(ctx: &ReducerContext, operation: ScaleSelectedThreat) {
-    let threats = ctx.db.game_threat();
-    if let Some(mut row) = threats
+    if let Some(row) = ctx
+        .db
+        .game_threat()
         .by_creature()
         .filter(&operation.creature_guid)
         .find(|row| row.source_guid == operation.source_guid)
     {
-        row.threat = threat_after_percent_scale(row.threat, operation.percent);
-        threats.id().update(row);
+        scale_reference(ctx, row, operation.percent);
     }
 }
 
 pub(crate) fn scale_all_threat(ctx: &ReducerContext, operation: ScaleAllThreat) {
-    let threats = ctx.db.game_threat();
-    let rows: Vec<u64> = threats
+    let rows: Vec<_> = ctx
+        .db
+        .game_threat()
         .by_creature()
         .filter(&operation.creature_guid)
-        .map(|row| row.id)
         .collect();
-    for id in rows {
-        if let Some(mut row) = threats.id().find(id) {
-            row.threat = threat_after_percent_scale(row.threat, operation.percent);
-            threats.id().update(row);
-        }
+    for row in rows {
+        scale_reference(ctx, row, operation.percent);
     }
 }
 
@@ -324,6 +362,14 @@ pub(crate) fn threat_list_len(ctx: &ReducerContext, creature_guid: u64) -> usize
 }
 
 /// Orders `(source_guid, threat)` pairs highest threat first; the lower guid wins a tie.
+pub(crate) fn rank_entries(mut rows: Vec<ThreatEntry>) -> Vec<(u64, i64)> {
+    rows.sort_unstable_by_key(|row| (std::cmp::Reverse(row.exact()), row.source_guid));
+    rows.into_iter()
+        .map(|row| (row.source_guid, row.threat))
+        .collect()
+}
+
+#[cfg(test)]
 pub(crate) fn rank(mut sources: Vec<(u64, i64)>) -> Vec<(u64, i64)> {
     sources.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     sources
@@ -335,7 +381,7 @@ pub(crate) fn ranked(ctx: &ReducerContext, creature_guid: u64) -> Vec<(u64, i64)
     let Some(creature) = entities.guid().find(creature_guid) else {
         return Vec::new();
     };
-    rank(
+    rank_entries(
         ctx.db
             .game_threat()
             .by_creature()
@@ -347,7 +393,6 @@ pub(crate) fn ranked(ctx: &ReducerContext, creature_guid: u64) -> Vec<(u64, i64)
                             == (creature.map_id, creature.instance_id)
                 })
             })
-            .map(|row| (row.source_guid, row.threat))
             .collect(),
     )
 }
@@ -903,6 +948,7 @@ pub(crate) fn engage_without_threat(ctx: &ReducerContext, creature_guid: u64, so
             source_guid,
             threat: 0,
             temporary_threat: 0,
+            millionths: 0,
         });
     }
     crate::combat::enter_combat(ctx, creature_guid);
@@ -1177,6 +1223,30 @@ mod tests {
         assert_eq!(threat_after_reduction(100, 0), 100);
         assert_eq!(threat_after_reduction(100, -10), 100);
         assert!(threat_after_reduction(1000, 100) >= threat_after_reduction(1000, 200));
+    }
+
+    #[test]
+    fn threat_scaling_preserves_fractions_for_ranking_and_the_next_command() {
+        let mut row = ThreatEntry {
+            id: 1,
+            creature_guid: 2,
+            source_guid: 3,
+            threat: 5,
+            temporary_threat: 0,
+            millionths: 0,
+        };
+        row.scale(-50);
+        assert_eq!((row.threat, row.millionths), (2, 500_000));
+        row.scale(100);
+        assert_eq!((row.threat, row.millionths), (5, 0));
+        row.scale(-100);
+        assert_eq!(row.exact(), 0);
+        let larger = ThreatEntry {
+            source_guid: 9,
+            millionths: 1,
+            ..row
+        };
+        assert_eq!(rank_entries(vec![row, larger]), [(9, 0), (3, 0)]);
     }
 
     #[test]
