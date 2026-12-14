@@ -1483,6 +1483,36 @@ fn a_pet_with_a_stamina_passive_is_built_and_called_back_at_its_full_health() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn soul_link_grants_the_mapped_pet_aura_without_an_owner_aura() {
+    let mut hunter = hunter("pet-training-soul-link");
+    let shard = &hunter.shard;
+    seed_spell(shard, 19028, "Soul Link", &[]);
+    seed_effect(
+        shard,
+        19028,
+        &[("kind", &E_SCRIPTED), ("target", &T_CASTER_PET)],
+    );
+    seed_pet_spell(shard, 25228, "Soul Link pet aura", 0);
+    shard.insert_row(
+        "game_pet_owner_aura",
+        &[
+            ("id", &(19028u64 << 32)),
+            ("spell_id", &19028),
+            ("pet_entry", &0),
+            ("aura_spell", &25228),
+        ],
+    );
+    seed_summon(shard);
+    hunter.cast(SUMMON);
+    let pet = hunter.pet();
+    assert!(!hunter.holds(pet, 25228));
+    hunter.cast(19028);
+    assert!(hunter.holds(pet, 25228));
+    assert!(!hunter.holds(hunter.guid, 19028));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_owner_who_gains_or_loses_an_owner_pet_aura_gives_its_aura_to_or_takes_it_from_the_pet_out() {
     let mut hunter = hunter("pet-training-live-owner-aura");
     for spell_id in [OWNER_AURA, PET_AURA] {
