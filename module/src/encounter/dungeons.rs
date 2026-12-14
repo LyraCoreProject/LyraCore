@@ -5,6 +5,7 @@ pub(crate) mod blackrock_spire;
 mod deadmines;
 pub(crate) mod dialogue;
 pub(crate) mod dire_maul;
+pub(crate) mod grubbis;
 pub(crate) mod maraudon;
 pub(crate) mod naxxramas;
 pub(crate) mod razorfen;
@@ -320,6 +321,7 @@ pub(crate) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
             naxxramas::sapphiron::created(ctx, unit)
         }
         deadmines::MAP => deadmines::created(ctx, unit),
+        GNOMEREGAN if unit.entry == grubbis::EMI => grubbis::created(ctx, unit),
         ULDAMAN => uldaman::created(ctx, unit),
         scholomance::MAP => scholomance::reset(ctx, unit),
         razorfen_kraul::MAP if unit.entry == 4781 => razorfen::gopher::created(ctx, unit),
@@ -443,6 +445,9 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
     }
     if matches!(death.entry, 8440 | 8443) && crate::instance::run_is_live(ctx, instance, TEMPLE) {
         return sunken_temple::hakkar::open_doors(ctx, instance);
+    }
+    if matches!(death.entry, grubbis::EMI | 7361) {
+        return grubbis::died(ctx, death);
     }
     if death.entry == 3678 {
         return wailing_caverns::escort::died(ctx, death.creature_guid);

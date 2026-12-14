@@ -432,6 +432,7 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (3439, "npc_wizzlecranks_shredder")
             | (3465, "npc_gilthares")
             | (3678, "npc_disciple_of_naralex")
+            | (7998, "npc_blastmaster_emi_shortfuse")
             | (4276, "npc_piznik")
             | (4880, "npc_stinky_ignatz")
             | (6626, "npc_plucky_johnson")
@@ -1327,6 +1328,28 @@ fn waypoints(
             }
         }
     }
+    // ScriptMgr::LoadScriptWaypoints uses a separate namespace from command 60.
+    if spawns.iter().any(|spawn| spawn.1 == 7998) {
+        for row in dump.rows("script_waypoint")?.iter() {
+            if row.number::<u32>("entry")? != 7998 {
+                continue;
+            }
+            scripted.push(
+                crate::load::Row::new()
+                    .with("id", scripted.len() + 1)
+                    .with("origin", 4u8)
+                    .with("owner", 7998u32)
+                    .with("point", row.number::<u32>("pointid")?)
+                    .with("x", row.number::<f32>("location_x")?)
+                    .with("y", row.number::<f32>("location_y")?)
+                    .with("z", row.number::<f32>("location_z")?)
+                    .with("wait_ms", row.number::<u32>("waittime")?)
+                    .with("orientation", 100.0f32)
+                    .with("wander_yd", 0.0f32)
+                    .with("script_id", 0u32),
+            );
+        }
+    }
     loads.push(TableLoad::new(
         lyracore_package_delta::CREATURE_FAMILY,
         "game_creature_script_waypoint",
@@ -2019,6 +2042,9 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     }
     if entries.contains(&412) {
         entries.extend([1001, 1000, 1100, 1099, 1098, 1101, 1203, 1204]);
+    }
+    if entries.contains(&7998) {
+        entries.extend([6206, 6207, 7361, 6215]);
     }
     if entries.contains(&3678) {
         entries.extend([3636, 5755, 5762, 5763, 3654]);

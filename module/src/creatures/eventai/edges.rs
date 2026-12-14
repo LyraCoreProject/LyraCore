@@ -172,6 +172,9 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         if unit.map_id == 43 && unit.entry == 3678 {
             dungeons::wailing_caverns::escort::aggro(ctx, unit.guid, target);
         }
+        if unit.map_id == 90 && unit.entry == dungeons::grubbis::EMI {
+            dungeons::grubbis::aggro(ctx, guid, target);
+        }
         dungeons::razorfen::aggro(ctx, &unit, target);
         crate::creatures::onyxia::aggro(ctx, &unit);
         crate::creatures::brood_afflictions::aggro(ctx, &unit);

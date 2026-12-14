@@ -186,6 +186,7 @@ fn summoned_squad(ctx: &ReducerContext, guid: u64) -> Option<(CreatureFormation,
         super::demetria::DEMETRIA | super::demetria::TROOPER => {
             super::demetria::squad(ctx, guid, entry)
         }
+        7361 | 6215 => crate::encounter::dungeons::grubbis::squad(ctx, guid),
         1098..=1101 => super::stitches::selkin::squad(ctx, guid, entry),
         17635 | 17647 | 17995 | 17996 => crate::pvp::plaguelands::eastwall_squad(ctx, guid),
         _ => None,
@@ -232,7 +233,7 @@ pub(crate) fn formation(
     }
     if matches!(
         member.entry,
-        1098 | 1099 | 1101 | 17647 | 17996 | super::demetria::TROOPER
+        1098 | 1099 | 1101 | 6215 | 17647 | 17996 | super::demetria::TROOPER
     ) {
         if let Some((slot, _)) = summoned_squad(ctx, member.guid) {
             let leader = living_peer(ctx, member, slot.leader_guid);

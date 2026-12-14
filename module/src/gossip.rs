@@ -781,6 +781,12 @@ pub(crate) fn apply_selection(
     let (target_menu, _) = select_gate(ctx, actor, npc, &selection, source)?;
     let character_guid = actor.guid;
     let npc_guid = npc.guid;
+    if npc.entry == crate::encounter::dungeons::grubbis::EMI
+        && selection.menu_id == 0
+        && selection.action == gossip_option::GOSSIP
+    {
+        crate::encounter::dungeons::grubbis::start(ctx, npc, character_guid);
+    }
     crate::hooks::fire_on_gossip_select(
         ctx,
         &crate::hooks::GossipSelectPayload {
