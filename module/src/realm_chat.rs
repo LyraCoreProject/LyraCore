@@ -198,10 +198,16 @@ pub(crate) fn whisper_preference(
 }
 
 // The recipient's World owns the preference and the directed friend list.
-pub(crate) fn restricts_stranger(ctx: &ReducerContext, target: u64, speaker: u64) -> bool {
+pub(crate) fn restricts_stranger(
+    ctx: &ReducerContext,
+    target: u64,
+    speaker: u64,
+    trial: bool,
+) -> bool {
     use crate::chat::game_character_contact;
     target != speaker
-        && whisper_preference(ctx, target, None)
+        && (whisper_preference(ctx, target, None)
+            || (crate::helpers::account_rank(ctx, target) == 0 && trial))
         && !ctx
             .db
             .game_character_contact()
@@ -286,6 +292,7 @@ pub(crate) fn speaker_level(ctx: &ReducerContext, guid: u64) -> u32 {
 pub(crate) struct WhisperRanks {
     pub speaker: u8,
     pub target: u8,
+    pub trial: bool,
 }
 
 fn whisper_lines(
@@ -293,11 +300,12 @@ fn whisper_lines(
     speaker_guid: u64,
     request: WhisperRequest,
 ) -> Result<Vec<RealmChatLine>, ChatRefusal> {
-    let restricted = restricts_stranger(ctx, request.target.guid, speaker_guid);
     let ranks = WhisperRanks {
         speaker: crate::helpers::account_rank(ctx, speaker_guid),
         target: crate::helpers::account_rank(ctx, request.target.guid),
+        trial: crate::auth::trial_restricted(ctx, speaker_guid),
     };
+    let restricted = restricts_stranger(ctx, request.target.guid, speaker_guid, ranks.trial);
     routed_whisper_lines(ctx, speaker_guid, request, restricted, ranks)
 }
 
@@ -327,18 +335,23 @@ pub(crate) fn routed_whisper_lines(
         }
         Ok(())
     })?;
-    // Faction and level failures still answer the sender. A restricted whisper
-    // silently suppresses all three lines, including the echo and away reply.
+    // Friends and self were checked by the recipient's World. Group and guild
+    // membership live on the Realm. Trial restrictions precede the optional preference.
     if restricted
-        && crate::package_config::enabled(ctx, "chat", "WhisperRestriction")
-        && !(level_setting(ctx, "GM.LoginState", 2) == 1 && ranks.speaker > 0)
         && !crate::group::same_group(ctx, target, speaker_guid)
         && !crate::guild::member(ctx, target).is_some_and(|recipient| {
             crate::guild::member(ctx, speaker_guid)
                 .is_some_and(|sender| sender.guild_id == recipient.guild_id)
         })
     {
-        return Ok(Vec::new());
+        if ranks.target == 0 && ranks.trial {
+            return Err(ChatRefusal::FriendsOnly);
+        }
+        if crate::package_config::enabled(ctx, "chat", "WhisperRestriction")
+            && !(level_setting(ctx, "GM.LoginState", 2) == 1 && ranks.speaker > 0)
+        {
+            return Ok(Vec::new());
+        }
     }
     Ok(lines)
 }

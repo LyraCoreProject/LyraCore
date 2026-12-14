@@ -131,6 +131,7 @@ pub enum ChatRefusal {
     WhisperLevel,
     ChannelLevel,
     PublicChannelRestricted,
+    FriendsOnly,
 }
 
 impl ChatRefusal {
@@ -149,6 +150,7 @@ impl ChatRefusal {
             Self::WrongFaction => "chat:wrong_faction",
             Self::WhisperLevel => "chat:whisper_level",
             Self::ChannelLevel => "chat:channel_level",
+            Self::FriendsOnly => "chat:friends_only",
             Self::PublicChannelRestricted => "chat:public_channel_restricted",
         }
     }

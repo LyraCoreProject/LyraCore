@@ -655,6 +655,12 @@ pub(super) fn refusal_packet(
     refusal: ChatRefusal,
 ) -> Option<lyracore_protocol::world::Packet> {
     let response = match refusal {
+        ChatRefusal::FriendsOnly => {
+            ServerOpcodeMessage::SMSG_NOTIFICATION(Box::new(SMSG_NOTIFICATION {
+                notification: "You may only whisper to players who have you on their friend list."
+                    .into(),
+            }))
+        }
         ChatRefusal::PublicChannelRestricted => {
             ServerOpcodeMessage::SMSG_NOTIFICATION(Box::new(SMSG_NOTIFICATION {
                 notification: "You may only send messages in private chat channels.".into(),
@@ -908,6 +914,7 @@ fn whisper(
     let ranks = WhisperRanks {
         speaker: crate::helpers::account_rank(ctx, guid),
         target: crate::auth::gm_level(ctx, target.account_id),
+        trial: crate::auth::trial_restricted(ctx, guid),
     };
     match ranks.whisper_access(ctx, guid, target.guid, mute) {
         WhisperAccess::Hidden => return player_not_found(ctx, connection, request.target_name),
@@ -938,7 +945,7 @@ fn whisper(
             away_message: away.map_or_else(String::new, |away| away.message),
         },
     };
-    let restricted = crate::realm_chat::restricts_stranger(ctx, target.guid, guid);
+    let restricted = crate::realm_chat::restricts_stranger(ctx, target.guid, guid, ranks.trial);
     match crate::realm_chat::routed_whisper_lines(ctx, guid, request, restricted, ranks) {
         Ok(lines) => {
             ranks.remember_whisper(ctx, guid, target.guid, &lines);
