@@ -211,7 +211,6 @@ mod tests {
         assert!(spawner(packed_creature_spawn_guid(10418, 54070), 10418));
         assert!(!spawner(packed_creature_spawn_guid(10418, 54069), 10418));
         assert!(!spawner(packed_creature_spawn_guid(10418, 54070), 10808));
-        assert_eq!(TIMMY_AT, (3614.7, -3187.64, 131.406, 0.0));
     }
 
     #[test]

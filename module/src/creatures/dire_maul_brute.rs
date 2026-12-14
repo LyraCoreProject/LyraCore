@@ -1,6 +1,6 @@
 //! vmangos instance_dire_maul.cpp GordokBruteAI: its aggro taunts, its enrage presentation and
 //! the club it takes up again on Reset. The casts run as a named Spell List rotation.
-use crate::{chat, game_character, game_creature_template, game_world_entity, WorldEntity};
+use crate::{chat, game_creature_template, game_world_entity, WorldEntity};
 use lyracore_shared::chat::{
     broadcast_chat::{CREATURE_TEXT_EMOTE, SAY},
     language,
@@ -25,7 +25,7 @@ fn taunt(roll: u32, target_name: &str) -> Option<String> {
 }
 
 fn name_of(ctx: &ReducerContext, guid: u64) -> String {
-    if let Some(character) = ctx.db.game_character().guid().find(guid) {
+    if let Some(character) = crate::helpers::character_by_guid(ctx, guid) {
         return character.name;
     }
     ctx.db
@@ -42,9 +42,11 @@ pub(crate) fn aggro(ctx: &ReducerContext, unit: &WorldEntity, target: u64) {
         return;
     }
     let roll = ctx.random::<u32>();
-    if let Some(text) = taunt(roll, &name_of(ctx, target)) {
-        let _ =
-            chat::apply_send_chat_to(ctx, unit.clone(), 0, SAY, language::UNIVERSAL as u8, text);
+    let Some(text) = taunt(roll, &name_of(ctx, target)) else {
+        return;
+    };
+    if let Some(speaker) = ctx.db.game_world_entity().guid().find(unit.guid) {
+        let _ = chat::apply_send_chat_to(ctx, speaker, 0, SAY, language::UNIVERSAL as u8, text);
     }
 }
 
