@@ -1362,6 +1362,7 @@ mod tests {
             threat: 0,
             temporary_threat: 0,
             millionths: 0,
+            current_victim: false,
         };
         let point = heal_threat_per_point(1, HealDelivery::Direct);
         row.gain_parts(threat_share(point, 1));

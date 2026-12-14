@@ -396,6 +396,7 @@ mod tests {
             created_at,
             reclaim_delay_micros: 30_000_000,
             is_bones: false,
+            insignia: false,
             guild_id: 0,
             hide_equipment_flags: 0,
             worn_items: None,
