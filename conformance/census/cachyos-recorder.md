@@ -1,6 +1,6 @@
 # Second census recorder
 
-Use a fresh Bash shell as mathias with Python 3.12+, Rust, Docker Compose, authenticated GitHub CLI and the installed LyraCore CLI. The local LyraCore checkout must report a licensed build 5875 Data directory with dbc.MPQ in `lyracore config`. Keep client extracts, runtime files and credentials local. This machine records census cases only. Tier 1 stays on `argus-record`. Replay stays on Argus.
+Use a fresh Bash shell as mathias with Python 3.12+, Rust, Docker Compose, and authenticated GitHub CLI. Set `CLIENT_DATA` to the absolute path of the licensed build 5875 Data directory containing `dbc.MPQ`. Alternatively, leave it unset to use the installed LyraCore CLI and its configured client path. Keep client extracts, runtime files and credentials local. This machine records census cases only. Tier 1 stays on `argus-record`. Replay stays on Argus.
 
 ## Provision once
 
@@ -32,7 +32,21 @@ test "$(grep -c 'cpuset: "16-27"' "$A/compose.yml")" = 3
 grep -q cpuset-cpus "$A/setup.py"
 taskset -c 16-27 cargo build --locked --bin vanilla-wire
 export WIRE_BIN="$PWD/target/debug/vanilla-wire"
-taskset -c 16-27 "$A/reference.sh" setup --lyracore-checkout "$CORE" --lyracore-cli "$(command -v lyracore)"
+if [[ -n ${CLIENT_DATA:-} ]]; then
+  export CLIENT_DATA
+  test "${CLIENT_DATA:0:1}" = /
+  test -f "$CLIENT_DATA/dbc.MPQ"
+  cli="$D/client-path"
+  cat > "$cli" <<'SH'
+#!/usr/bin/env bash
+[[ $1 == config ]] || exit 2
+printf 'client-data %s\n' "$CLIENT_DATA"
+SH
+  chmod 700 "$cli"
+else
+  cli=$(command -v lyracore)
+fi
+taskset -c 16-27 "$A/reference.sh" setup --lyracore-checkout "$CORE" --lyracore-cli "$cli"
 ```
 
 Docker starts containers outside the shell's affinity. The two local edits pin all three services and the extractors. The harness pins the Ubuntu and MariaDB images by digest. Setup imports the four SQL dumps and starts the instance. Use a fresh runtime so an old database cannot shadow the verified imports.
