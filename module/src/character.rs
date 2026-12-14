@@ -1375,6 +1375,14 @@ mod tests {
     }
 
     #[test]
+    fn the_seeded_warrior_home_needs_its_map_even_with_valid_coordinates() {
+        use lyracore_shared::constants::start_human_warrior as start;
+
+        assert!(!super::valid_home(None, start::X, start::Y, start::Z));
+        assert!(super::valid_home(Some(0), start::X, start::Y, start::Z));
+    }
+
+    #[test]
     fn home_requires_a_continent_and_valid_coordinates() {
         use super::valid_home;
         assert!(valid_home(Some(0), 0.0, -100.0, 42.0));
