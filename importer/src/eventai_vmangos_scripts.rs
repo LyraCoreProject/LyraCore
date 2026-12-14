@@ -755,19 +755,30 @@ fn compile_script(
         return Err("script-id".into());
     }
     let compile = |pair| compile_with_roles(source, imported, table, id, commands, pair);
-    if table != ScriptTable::Gossip {
-        return compile(roles(table));
-    }
-    // One relay definition serves every caller of a script id. Check each starting pair.
-    let gossip = &source.world.gossip;
-    let greeting = gossip.object_greetings.contains(&id);
-    let option = gossip.object_options.contains(&id);
+    // d9173eca Player::AddQuest, RewardQuest and OnGossipSelect keep the giver
+    // first except for a GameObject option. Compile every caller of the same id.
+    let (creature, greeting, option) = match table {
+        ScriptTable::Gossip => {
+            let gossip = &source.world.gossip;
+            (
+                gossip.creature.contains(&id),
+                gossip.object_greetings.contains(&id),
+                gossip.object_options.contains(&id),
+            )
+        }
+        ScriptTable::QuestStart | ScriptTable::QuestEnd => {
+            let quests = &source.world.quests;
+            (
+                quests.creature.contains(&(table, id)),
+                quests.gameobject.contains(&(table, id)),
+                false,
+            )
+        }
+        _ => return compile(roles(table)),
+    };
     let mut compiled = None;
     for (used, pair) in [
-        (
-            gossip.creature.contains(&id) || !(greeting || option),
-            roles(table),
-        ),
+        (creature || !(greeting || option), roles(table)),
         (
             greeting,
             (
@@ -783,12 +794,12 @@ fn compile_script(
                 .as_ref()
                 .is_some_and(|prior: &Script| prior.steps != script.steps)
             {
-                return Err("gossip-incompatible-participants".into());
+                return Err("incompatible-participants".into());
             }
             compiled = Some(script);
         }
     }
-    compiled.ok_or_else(|| "gossip-missing-participants".into())
+    compiled.ok_or_else(|| "missing-participants".into())
 }
 
 fn compile_with_roles(
@@ -914,7 +925,7 @@ fn compile_with_roles(
         script.scheduled += usize::from(offset != 0);
     }
     if script.steps.is_empty() {
-        return Err("empty-script".into());
+        return Err("no-loadable-commands".into());
     }
     Ok(script)
 }
@@ -977,7 +988,8 @@ impl Compiling<'_> {
         let no_extra = d == 0 && e == 0;
         let instruction = match c.kind {
             0 => {
-                // ScriptCommand_Talk converts a non-unit listener to nullptr.
+                // ScriptCommand_Talk passes ToUnit(target) to DoScriptText. A
+                // GameObject (e.g. the cauldron in quest 584) becomes null.
                 let (_, chat) = super::speech_mode(a).ok_or_else(|| self.refused("parameters"))?;
                 let ids = source.speech_ids(c, &mut script.texts)?;
                 Ok(if a == 0 {
@@ -1015,7 +1027,10 @@ impl Compiling<'_> {
             4 if d <= 2 => {
                 let (field, named) = match a {
                     46 => ("unit", super::SCRIPT_UNIT_FLAGS),
-                    147 => ("npc", 0x3),
+                    147 => (
+                        "npc",
+                        lyracore_shared::constants::npc_flags::SCRIPT_NPC_FLAGS,
+                    ),
                     _ => return Err(self.refused("field")),
                 };
                 if b == 0 || b & !named != 0 {
@@ -1155,6 +1170,7 @@ impl Compiling<'_> {
             50 => Ok(format!("creature-control:help:{}", c.help_radius()?)),
             51 if a <= 2 => Ok(format!("creature-control:sheath:{a}")),
             52 if b == 0 && a <= 1 => Ok(format!("creature-control:lethal-floor:{a}")),
+            52 if b == 1 && a <= 100 && no_extra => Ok(format!("health-floor-percent:{a}")),
             37 | 38 => c.instance_write(),
             54 => Ok(format!("set-variable:{a}:{b}")),
             55 => source.creature_spells(c),
@@ -1255,11 +1271,14 @@ impl Compiling<'_> {
             20 if a == 2 && self.actor.kind() == Kind::Unit => {}
             26 if self.actor.kind() == Kind::Any => {}
             0 if self.actor.kind().is_unit() => {}
-            2 | 4 | 15 if self.actor.kind() == Kind::GameObject => {}
+            0 | 2 | 4 | 15 if self.actor.kind() == Kind::GameObject => {}
             // ScriptCommand_SummonCreature accepts any WorldObject.
+            7 if self.actor.kind() == Kind::GameObject
+                && b == 0
+                && self.target.kind() == Kind::Character => {}
             10 => {}
             // A creature or a Character can interrupt spells, grant credit, turn or stop combat.
-            1 | 5 | 6 | 8 | 15 | 35 | 57 | 58 | 73 | 74 | 77 | 90
+            1 | 5 | 6 | 8 | 14 | 15 | 35 | 57 | 58 | 73 | 74 | 77 | 90
                 if self.actor.kind().is_unit() => {}
             5 | 6 | 8 | 35 | 73 | 74 => return Err(self.refused("source-kind")),
             _ => self.creature_acts()?,
@@ -3851,6 +3870,134 @@ mod tests {
     }
 
     #[test]
+    fn kodo_gossip_checks_the_swapped_pair_before_removing_the_players_aura() {
+        let mut source = source();
+        script_conditions(&mut source, "(18172,1,18172,0,0,0,2)");
+        source.spells.insert(18172);
+        let mut credit = aimed(83, [0; 4], (0, [0; 2]), SWAP_INITIAL);
+        credit.condition = 18172;
+        let mut remove = aimed(14, [18172, 0, 0, 0], (0, [0; 2]), SWAP_INITIAL);
+        remove.delay = 1;
+        let script = compile_script(
+            &source,
+            &HashSet::new(),
+            ScriptTable::Gossip,
+            3650,
+            &[credit, remove],
+        )
+        .unwrap();
+        assert_eq!(
+            script.steps[1..],
+            [
+                "0,0,0,selected>source,skip-unless:18172",
+                "0,0,1,selected>source,creature-control:talk-credit",
+                "1000,0,3,selected>source,creature-control:remove-aura:18172"
+            ]
+        );
+    }
+
+    #[test]
+    fn missing_gossip_aura_does_not_suppress_rabines_line_or_create_an_empty_relay() {
+        let mut source = source();
+        spoken(&mut source, 9545);
+        let mut talk = step(0, [0; 4]);
+        talk.ints[0] = 9545;
+        let aura = aimed(74, [33006, 0, 0, 0], (0, [0; 2]), SWAP_INITIAL);
+        let script = compile_script(
+            &source,
+            &HashSet::new(),
+            ScriptTable::Gossip,
+            5767,
+            &[aura, talk],
+        )
+        .unwrap();
+        assert_eq!(script.steps.len(), 2);
+        assert!(script.steps[1].ends_with(",talk:9545"));
+        assert_eq!(
+            compiled_for(&source, ScriptTable::Gossip, step(74, [33031, 0, 0, 0])).unwrap_err(),
+            "no-loadable-commands"
+        );
+    }
+
+    #[test]
+    fn object_quest_givers_keep_their_own_flags_speech_children_and_group_credit() {
+        let mut source = placed();
+        let end = ScriptTable::QuestEnd;
+        let start = ScriptTable::QuestStart;
+        source
+            .world
+            .quests
+            .gameobject
+            .extend([(end, 5), (start, 5)]);
+        spoken(&mut source, 6553);
+        let mut talk = step(0, [0; 4]);
+        talk.ints[0] = 6553;
+        assert_eq!(
+            compiled_for(&source, end, talk).unwrap(),
+            "source>optional-selected,talk:6553"
+        );
+        let flags = step(4, [9, 16, 1, 0]);
+        assert_eq!(
+            compiled_for(&source, end, flags.clone()).unwrap(),
+            "source>optional-selected,modify-go-flags:16:add"
+        );
+        assert!(compiled_for(&source, start, launch_script(100))
+            .unwrap()
+            .contains("start-choices:100"));
+        assert_eq!(
+            compiled_for(&source, start, step(7, [41, 0, 1, 0])).unwrap(),
+            "source>optional-selected,creature-control:script-quest-event:41:0:1"
+        );
+        assert!(compiled_for(&source, start, step(28, [8, 0, 0, 0])).is_err());
+        source.world.quests.creature.insert((end, 5));
+        assert!(compiled_for(&source, end, flags).is_err());
+    }
+
+    #[test]
+    fn thandol_span_checks_the_object_and_player_before_summoning() {
+        let mut source = source();
+        script_conditions(&mut source, "(390,20,4062,50,0,0,1)");
+        source
+            .world
+            .quests
+            .gameobject
+            .insert((ScriptTable::QuestStart, 632));
+        let mut summon = step(10, [4062, 300000, 0, 0]);
+        summon.condition = 390;
+        summon.ints = [0, 63101, -1, 1];
+        summon.position = [-2370.93, -2523.82, 74.639, 2.56563];
+        let script = compile_script(
+            &source,
+            &HashSet::from([4062]),
+            ScriptTable::QuestStart,
+            632,
+            &[summon],
+        )
+        .unwrap();
+        assert_eq!(
+            script.steps[1],
+            "0,0,0,source>optional-selected,skip-unless:390"
+        );
+        assert!(script.steps[2].starts_with("0,0,1,source>optional-selected,summon:4062:"));
+        assert_eq!(script.dependencies, [63101]);
+    }
+
+    #[test]
+    fn delayed_quest_commands_keep_the_percentage_floor_and_service_flags() {
+        let source = source();
+        assert_eq!(
+            compiled_for(&source, ScriptTable::QuestStart, step(52, [5, 1, 0, 0])).unwrap(),
+            "source>optional-selected,health-floor-percent:5"
+        );
+        for mask in [6, 7, 19] {
+            assert_eq!(
+                compiled_for(&source, ScriptTable::QuestEnd, step(4, [147, mask, 2, 0])).unwrap(),
+                format!("source>optional-selected,modify-npc-flags:{mask}:remove")
+            );
+        }
+    }
+
+    #[test]
     fn gameobject_gossip_compiles_for_each_starting_pair() {
         let mut source = source();
         let credit = step(8, [15664, 0, 0, 0]);
@@ -5694,7 +5841,7 @@ mod tests {
         for (command, reason) in [
             (step(22, [36, 0, 0, 0]), "command:22:faction-template"),
             (step(22, [35, 8, 0, 0]), "command:22:parameters"),
-            (step(4, [147, 16, 1, 0]), "command:4:flags"),
+            (step(4, [147, 8, 1, 0]), "command:4:flags"),
             (step(4, [46, 4, 1, 0]), "command:4:flags"),
             (step(4, [46, 131974, 2, 0]), "command:4:flags"),
             (step(4, [9, 16, 1, 0]), "command:4:field"),

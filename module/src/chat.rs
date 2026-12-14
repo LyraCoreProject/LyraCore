@@ -128,6 +128,20 @@ pub(crate) fn apply_broadcast_to(
     message: String,
     broadcast_id: Option<u32>,
 ) -> Result<(), String> {
+    validate_broadcast(ctx, target_guid, chat_type)?;
+    write_chat_event(
+        ctx,
+        sender,
+        target_guid,
+        chat_type,
+        language,
+        message,
+        broadcast_id,
+    )
+    .map_err(|refusal| refusal.to_string())
+}
+
+fn validate_broadcast(ctx: &ReducerContext, target_guid: u64, chat_type: u8) -> Result<(), String> {
     if !is_supported_chat_type(chat_type) {
         return Err(format!("unsupported chat type {chat_type}"));
     }
@@ -141,16 +155,38 @@ pub(crate) fn apply_broadcast_to(
     {
         return Err("creature whisper requires a Character recipient".to_string());
     }
-    write_chat_event(
-        ctx,
-        sender,
-        target_guid,
+    Ok(())
+}
+
+// d9173eca Map::ScriptCommand_Talk accepts any WorldObject. The four Scourge
+// Cauldrons speak broadcast 6553 without an associated creature spawn.
+pub(crate) fn object_broadcast(
+    ctx: &ReducerContext,
+    object: &crate::gameobject::GameObject,
+    target_guid: u64,
+    chat_type: u8,
+    line: &crate::CreatureAiBroadcastText,
+) -> Result<(), String> {
+    use crate::gameobject::game_gameobject_template;
+    validate_broadcast(ctx, target_guid, chat_type)?;
+    let template = ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(object.template_entry)
+        .ok_or("missing object speaker")?;
+    let message = normalized_message(line.text_for_gender(0)).ok_or("empty object speech")?;
+    let event = ctx.db.game_chat_event_live().insert(ChatEvent {
+        id: 0,
+        sender_guid: object.guid,
         chat_type,
-        language,
+        language: line.language_id,
         message,
-        broadcast_id,
-    )
-    .map_err(|refusal| refusal.to_string())
+        created_at: crate::time::now(ctx),
+        target_guid,
+    });
+    crate::native::chat::object_speech(ctx, object, template.name, &event, line.id);
+    Ok(())
 }
 
 fn write_chat_event(

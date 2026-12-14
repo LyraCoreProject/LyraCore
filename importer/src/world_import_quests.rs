@@ -424,51 +424,11 @@ pub(super) fn event_requirement_rows(
 struct Givers {
     creature: [HashSet<u64>; 2],
     gameobject: [HashSet<u64>; 2],
-    object_scripts: HashSet<(ScriptTable, u32)>,
-}
-
-// The delayed compiler assumes a creature source. A GameObject may summon,
-// respawn a named object or check for a creature. A final swap makes a
-// nearby creature act, e.g. attack the player in The Legend of Stalvan. Reject the
-// entire script if another step needs an acting unit, e.g. a cauldron TALK.
-fn object_scripts(dump: &impl TableRows) -> Result<HashSet<(ScriptTable, u32)>> {
-    let mut scripts = HashSet::new();
-    let mut refused = HashSet::new();
-    for (_, table, ..) in SCRIPT_EDGES {
-        for row in dump
-            .columns(
-                table.source_table(),
-                &["id", "command", "target_type", "data_flags"],
-            )?
-            .iter()
-        {
-            let key = (table, row.number("id")?);
-            let command = row.number::<u32>("command")?;
-            let target = row.number::<u32>("target_type")?;
-            let flags = row.number::<u32>("data_flags")?;
-            if matches!(
-                (command, target, flags),
-                (9 | 10 | 31, 0, 0) | (26, 10, 3) | (0 | 1 | 3 | 28, 10, 2)
-            ) {
-                scripts.insert(key);
-            } else {
-                refused.insert(key);
-            }
-        }
-    }
-    scripts.retain(|key| !refused.contains(key));
-    Ok(scripts)
 }
 
 impl Givers {
-    fn supports(&self, edge: usize, entry: u64, script: u32) -> bool {
-        if self.gameobject[edge].contains(&entry) {
-            // The same script row is used for both kinds of giver.
-            self.object_scripts
-                .contains(&(SCRIPT_EDGES[edge].1, script))
-        } else {
-            self.creature[edge].contains(&entry)
-        }
+    fn supports(&self, edge: usize, entry: u64) -> bool {
+        self.gameobject[edge].contains(&entry) || self.creature[edge].contains(&entry)
     }
 
     fn read(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Self> {
@@ -481,7 +441,6 @@ impl Givers {
                 .collect())
         };
         Ok(Self {
-            object_scripts: object_scripts(dump)?,
             creature: [
                 quests("creature_questrelation", &creatures)?,
                 quests("creature_involvedrelation", &creatures)?,
@@ -514,18 +473,27 @@ const SCRIPT_EDGES: [(&str, ScriptTable, &str, &str); 2] = [
 pub(super) fn script_roots(
     dump: &impl TableRows,
     args: &WorldImportArgs,
-) -> Result<BTreeSet<(ScriptTable, u32)>> {
+) -> Result<crate::eventai::vmangos::QuestScripts> {
     script_roots_of(dump, &Givers::read(dump, args)?)
 }
 
-fn script_roots_of(dump: &impl TableRows, givers: &Givers) -> Result<BTreeSet<(ScriptTable, u32)>> {
-    let mut roots = BTreeSet::new();
+fn script_roots_of(
+    dump: &impl TableRows,
+    givers: &Givers,
+) -> Result<crate::eventai::vmangos::QuestScripts> {
+    let mut roots = crate::eventai::vmangos::QuestScripts::default();
     for row in dump.rows("quest_template")?.iter() {
         let entry = row.number::<u64>("entry")?;
         for (edge, (column, table, ..)) in SCRIPT_EDGES.into_iter().enumerate() {
             let script = row.number::<u32>(column)?;
-            if script != 0 && givers.supports(edge, entry, script) {
-                roots.insert((table, script));
+            if script == 0 {
+                continue;
+            }
+            if givers.creature[edge].contains(&entry) {
+                roots.creature.insert((table, script));
+            }
+            if givers.gameobject[edge].contains(&entry) {
+                roots.gameobject.insert((table, script));
             }
         }
     }
@@ -555,9 +523,7 @@ fn script_rows(
             if script == 0 {
                 continue;
             }
-            if givers.supports(edge, entry, script)
-                && creature_ai.scripts.contains(&(table, script))
-            {
+            if givers.supports(edge, entry) && creature_ai.scripts.contains(&(table, script)) {
                 kept[edge] = script;
             } else {
                 *findings.entry(not_kept).or_default() += 1;

@@ -782,7 +782,6 @@ fn script_creature_ai() -> crate::eventai::EventAiPlan {
     crate::eventai::EventAiPlan {
         scripts: BTreeSet::from([
             (ScriptTable::QuestStart, 11),
-            (ScriptTable::QuestStart, 21),
             (ScriptTable::QuestStart, 41),
             (ScriptTable::QuestEnd, 31),
         ]),
@@ -800,10 +799,9 @@ fn a_quest_keeps_the_scripts_a_creature_starts_and_the_import_accepted() {
     let givers = Givers {
         creature: [HashSet::from([1, 4]), HashSet::from([1, 3])],
         gameobject: [HashSet::from([2]), HashSet::from([3])],
-        object_scripts: HashSet::from([(ScriptTable::QuestEnd, 31)]),
     };
     assert_eq!(
-        script_roots_of(&source, &givers).unwrap(),
+        script_roots_of(&source, &givers).unwrap().creature,
         BTreeSet::from([
             (ScriptTable::QuestStart, 11),
             (ScriptTable::QuestStart, 41),
@@ -853,12 +851,7 @@ fn a_quest_keeps_the_scripts_a_creature_starts_and_the_import_accepted() {
 fn gameobject_quest_scripts_keep_summons_and_refuse_unsupported_steps() {
     let source = crate::world_source::fixture_sql(
         "CREATE TABLE quest_template (entry INTEGER, patch INTEGER, StartScript INTEGER, CompleteScript INTEGER, PRIMARY KEY(entry,patch));
-         INSERT INTO quest_template VALUES (74,10,74,0),(4265,10,42650,0),(2278,10,2278,2278),(5218,10,0,5218),(410,10,0,410);
-         CREATE TABLE quest_start_scripts (id INTEGER, command INTEGER, target_type INTEGER, data_flags INTEGER);
-         INSERT INTO quest_start_scripts VALUES (74,10,0,0),(74,26,10,3),(2278,10,0,0),
-             (42650,10,0,0),(42650,7,0,0);
-         CREATE TABLE quest_end_scripts (id INTEGER, command INTEGER, target_type INTEGER, data_flags INTEGER);
-         INSERT INTO quest_end_scripts VALUES (2278,0,10,2),(5218,0,0,0),(410,10,0,0);",
+         INSERT INTO quest_template VALUES (74,10,74,0),(4265,10,42650,0),(2278,10,2278,2278),(5218,10,0,5218),(410,10,0,410);",
     );
     let givers = Givers {
         creature: Default::default(),
@@ -866,18 +859,22 @@ fn gameobject_quest_scripts_keep_summons_and_refuse_unsupported_steps() {
             HashSet::from([74, 2278, 4265]),
             HashSet::from([2278, 5218, 410]),
         ],
-        object_scripts: object_scripts(&source).unwrap(),
     };
-    let roots = script_roots_of(&source, &givers).unwrap();
+    let mut roots = script_roots_of(&source, &givers).unwrap().gameobject;
     assert_eq!(
         roots,
         BTreeSet::from([
             (ScriptTable::QuestStart, 74),
+            (ScriptTable::QuestStart, 42650),
+            (ScriptTable::QuestEnd, 5218),
             (ScriptTable::QuestStart, 2278),
             (ScriptTable::QuestEnd, 410),
             (ScriptTable::QuestEnd, 2278),
         ])
     );
+    // Only complete definitions accepted by the compiler may start.
+    roots.remove(&(ScriptTable::QuestStart, 42650));
+    roots.remove(&(ScriptTable::QuestEnd, 5218));
     let ai = crate::eventai::EventAiPlan {
         scripts: roots,
         ..Default::default()
@@ -942,7 +939,6 @@ pub(crate) fn sample_loads() -> Vec<TableLoad> {
     let givers = Givers {
         creature: [HashSet::from([1, 4]), HashSet::from([1, 3])],
         gameobject: [HashSet::from([2]), HashSet::from([3])],
-        object_scripts: HashSet::from([(ScriptTable::QuestEnd, 31)]),
     };
     let (scripts, _) = script_rows(
         &script_source(),

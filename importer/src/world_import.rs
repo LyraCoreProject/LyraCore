@@ -3302,7 +3302,12 @@ fn script_world(
     args: &WorldImportArgs,
     entries: &std::collections::HashSet<u64>,
 ) -> Result<eventai::vmangos::ScriptWorld> {
-    let mut roots = vmangos_quests::script_roots(dump, args)?;
+    let quests = vmangos_quests::script_roots(dump, args)?;
+    let mut roots = quests
+        .creature
+        .union(&quests.gameobject)
+        .copied()
+        .collect::<std::collections::BTreeSet<_>>();
     let gossip = vmangos_gossip::script_roots(dump, entries)?;
     roots.extend(gossip.roots());
     let loads = creature_population::script_loads(dump)?;
@@ -3366,6 +3371,7 @@ fn script_world(
         }
     }
     Ok(eventai::vmangos::ScriptWorld {
+        quests,
         gossip,
         roots,
         creature_spawns,

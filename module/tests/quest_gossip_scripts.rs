@@ -281,6 +281,37 @@ fn require_two_kills(shard: &Standalone) {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_delayed_remove_aura_uses_the_player_after_the_initial_swap() {
+    // d9173eca ScriptCommand_RemoveAura, as in Tamed Kodo gossip 3650.
+    let (shard, npc) = stage("script-player-remove-aura");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    support::honorless_target_spell(&shard, shard.shard_name());
+    let spell = support::HONORLESS_TARGET;
+    quest_scripts(&shard, ACCEPT_SCRIPT, 0);
+    load_scripts(
+        &shard,
+        &[(
+            ScriptTable::QuestStart,
+            ACCEPT_SCRIPT,
+            format!(
+                "0,0,0,source>source,failure-policy:abort\
+                 ~0,0,1,selected>source,add-aura:{spell}:1\
+                 ~1000,0,3,selected>source,creature-control:remove-aura:{spell}"
+            ),
+        )],
+    );
+    accept(&shard, npc);
+    let count = || {
+        shard.query_rows(&format!("SELECT target_guid FROM game_aura WHERE target_guid = {CHARACTER} AND spell_id = {spell}")).len()
+    };
+    shard.assert_call("debug_advance_roll_batch", &["1"]);
+    assert_eq!(count(), 1);
+    shard.assert_call("debug_advance_roll_batch", &["40"]);
+    assert_eq!(count(), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_player_source_can_receive_talk_credit_and_fail_the_unfinished_quest() {
     let (shard, npc) = stage("quest-script-failure");
     require_two_kills(&shard);

@@ -1104,9 +1104,27 @@ enum Delivery {
     TextEmote,
 }
 
+struct ChatOrigin {
+    map_id: u32,
+    instance_id: u64,
+    at: crate::world::Position,
+    radius: f32,
+}
+
+impl ChatOrigin {
+    fn unit(ctx: &ReducerContext, speaker: &WorldEntity) -> Self {
+        Self {
+            map_id: speaker.map_id,
+            instance_id: speaker.instance_id,
+            at: crate::world::position(ctx, speaker),
+            radius: crate::combat::reach::bounding_radius(ctx, speaker),
+        }
+    }
+}
+
 fn nearby(
     ctx: &ReducerContext,
-    speaker: &WorldEntity,
+    speaker: &ChatOrigin,
     range: f32,
     delivery: Delivery,
 ) -> Vec<WorldEntity> {
@@ -1114,8 +1132,8 @@ fn nearby(
     use lyracore_shared::spatial::{
         covering_cell_box, grid_cell_id, AOI_HYSTERESIS_YD, GRID_CELL_SIZE,
     };
-    let at = crate::world::position(ctx, speaker);
-    let radius = bounding_radius(ctx, speaker);
+    let at = speaker.at;
+    let radius = speaker.radius;
     let mut listeners = Vec::new();
     let mut consider = |viewer: crate::aoi::AoiViewer| {
         let Some(listener) = ctx.db.game_world_entity().guid().find(viewer.guid) else {
@@ -1178,20 +1196,91 @@ pub(crate) fn speech(
         };
         Some(template.name)
     };
+    let gender = crate::creatures::catalogue::display_gender(ctx, speaker.display_id);
+    deliver_speech(
+        ctx,
+        &ChatOrigin::unit(ctx, speaker),
+        event,
+        broadcast_id,
+        Speaker {
+            guid: speaker.guid,
+            name,
+            gender,
+            zone_id: speaker.zone_id,
+            player: speaker.is_player().then_some(speaker),
+        },
+    );
+}
+
+pub(crate) fn object_speech(
+    ctx: &ReducerContext,
+    object: &crate::gameobject::GameObject,
+    name: String,
+    event: &ChatEvent,
+    broadcast_id: u32,
+) {
+    let origin = ChatOrigin {
+        map_id: object.map_id,
+        instance_id: object.instance_id,
+        radius: 0.389,
+        at: crate::world::Position {
+            x: object.x,
+            y: object.y,
+            z: object.z,
+            orientation: object.orientation,
+        },
+    };
+    let zone_id = if broadcast_chat::is_zone_wide(event.chat_type) {
+        crate::terrain::zone_id_at(ctx, object.map_id, object.x, object.y).unwrap_or(0)
+    } else {
+        0
+    };
+    deliver_speech(
+        ctx,
+        &origin,
+        event,
+        Some(broadcast_id),
+        Speaker {
+            guid: super::object::client_id(ctx, object.guid),
+            name: Some(name),
+            gender: 0,
+            zone_id,
+            player: None,
+        },
+    );
+}
+
+struct Speaker<'a> {
+    guid: u64,
+    name: Option<String>,
+    gender: u8,
+    zone_id: u32,
+    player: Option<&'a WorldEntity>,
+}
+
+fn deliver_speech(
+    ctx: &ReducerContext,
+    speaker: &ChatOrigin,
+    event: &ChatEvent,
+    broadcast_id: Option<u32>,
+    Speaker {
+        guid: speaker_guid,
+        name,
+        gender,
+        zone_id,
+        player,
+    }: Speaker<'_>,
+) {
     let build = |text| {
         packet(ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(
             codec::build_chat_message_to(
-                speaker.guid,
+                speaker_guid,
                 name.clone(),
                 event.target_guid,
                 event.chat_type,
                 event.language,
                 text,
-                if speaker.is_player() {
-                    chat_tag_for(speaker.player_flags)
-                } else {
-                    0
-                },
+                player.map_or(0, |unit| chat_tag_for(unit.player_flags)),
             ),
         )))
     };
@@ -1202,7 +1291,6 @@ pub(crate) fn speech(
             let locale = super::world_session(ctx, guid)?.locale;
             let key = lyracore_shared::chat::localized_broadcast_id(id, locale)?;
             let row = ctx.db.game_creature_ai_broadcast_text().id().find(key)?;
-            let gender = crate::creatures::catalogue::display_gender(ctx, speaker.display_id);
             crate::chat::normalized_message(row.text_for_gender(gender)).map(&build)
         });
         let packet = translated.as_ref().unwrap_or(&message);
@@ -1221,15 +1309,10 @@ pub(crate) fn speech(
             deliver(event.target_guid);
         }
     } else if broadcast_chat::is_zone_wide(event.chat_type) {
-        if speaker.zone_id == 0 {
+        if zone_id == 0 {
             return;
         }
-        for owner in ctx
-            .db
-            .game_native_player()
-            .by_zone()
-            .filter(speaker.zone_id)
-        {
+        for owner in ctx.db.game_native_player().by_zone().filter(zone_id) {
             if ctx
                 .db
                 .game_world_entity()
@@ -1243,14 +1326,16 @@ pub(crate) fn speech(
             }
         }
     } else {
-        let range = ListenRanges::load(ctx).speech(
-            event.chat_type,
-            speaker.is_player().then_some(speaker.level),
-        );
+        let range = ListenRanges::load(ctx).speech(event.chat_type, player.map(|unit| unit.level));
         let team_only = event.chat_type == broadcast_chat::EMOTE
             && !crate::package_config::enabled(ctx, "chat", "AllowTwoSide.Interaction.Chat");
         for listener in nearby(ctx, speaker, range, Delivery::Speech) {
-            if !team_only || lyracore_shared::faction::same_team(speaker.race(), listener.race()) {
+            if !team_only
+                || lyracore_shared::faction::same_team(
+                    player.map_or(0, WorldEntity::race),
+                    listener.race(),
+                )
+            {
                 deliver(listener.guid);
             }
         }
@@ -1351,7 +1436,7 @@ pub(crate) fn text_emote(
     let text = packet(ServerOpcodeMessage::SMSG_TEXT_EMOTE(Box::new(message)));
     for listener in nearby(
         ctx,
-        &speaker,
+        &ChatOrigin::unit(ctx, &speaker),
         ListenRanges::load(ctx).emote,
         Delivery::TextEmote,
     ) {

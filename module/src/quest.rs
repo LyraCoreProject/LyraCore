@@ -2751,7 +2751,12 @@ pub(crate) fn apply_eventai_credit(
         }
         EventAiQuestCredit::KillCredit(request) => request.recipient_policy,
         EventAiQuestCredit::ScriptEvent(request) => {
-            return apply_script_event(ctx, request, credit_context)
+            return apply_script_event(
+                ctx,
+                request,
+                credit_context.source_creature_guid,
+                credit_context.selected_character,
+            )
         }
     };
     let Ok(recipients) = eventai_credit_recipients(ctx, policy, credit_context) else {
@@ -2902,20 +2907,20 @@ pub(crate) fn script_group(ctx: &ReducerContext, player: u64) -> Option<Vec<u64>
     })
 }
 
-fn apply_script_event(
+pub(crate) fn apply_script_event(
     ctx: &ReducerContext,
     request: ScriptQuestEvent,
-    context: &EventAiQuestCreditContext,
+    origin: u64,
+    selected_character: Option<u64>,
 ) -> QuestCreditOutcome {
     let entities = ctx.db.game_world_entity();
-    let Some(selected) = context
-        .selected_character
+    let Some(selected) = selected_character
         .and_then(|guid| entities.guid().find(guid))
         .filter(crate::WorldEntity::is_player)
     else {
         return QuestCreditOutcome::Refused;
     };
-    let source = crate::creatures::eventai::script_unit(ctx, context.source_creature_guid);
+    let source = crate::creatures::eventai::script_unit(ctx, origin);
     let recipients = if request.group {
         let Some(members) = script_group(ctx, selected.guid) else {
             return QuestCreditOutcome::Refused;

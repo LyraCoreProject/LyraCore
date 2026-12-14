@@ -80,6 +80,7 @@ pub(crate) struct Source {
 #[derive(Default)]
 pub(crate) struct ScriptWorld {
     pub(crate) gossip: GossipScripts,
+    pub(crate) quests: QuestScripts,
     pub(crate) roots: BTreeSet<(ScriptTable, u32)>,
     /// Each imported creature spawn's source guid and the entry its Shard guid packs.
     pub(crate) creature_spawns: BTreeMap<u32, u32>,
@@ -91,6 +92,12 @@ pub(crate) struct ScriptWorld {
     pub(crate) gameobject_templates: BTreeSet<u32>,
     /// Template entry to object type and trap spell, for scripted uses.
     pub(crate) object_types: BTreeMap<u32, (u8, u32)>,
+}
+
+#[derive(Default)]
+pub(crate) struct QuestScripts {
+    pub(crate) creature: BTreeSet<(ScriptTable, u32)>,
+    pub(crate) gameobject: BTreeSet<(ScriptTable, u32)>,
 }
 
 #[derive(Default)]
