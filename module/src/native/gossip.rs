@@ -1061,6 +1061,8 @@ pub(super) fn receive(
             let Ok(home) = crate::character::set_home(ctx, guid) else {
                 return Ok(());
             };
+            let [go, log] = super::spell::bind_packets(binder, guid);
+            super::visibility::broadcast(ctx, binder, go.opcode, go.body, false);
             // EffectBind sends the local area. Recall still needs the enclosing zone.
             let area = home.bind_area();
             let (opcode, body) = codec::build_bind_point_update(
@@ -1071,6 +1073,15 @@ pub(super) fn receive(
             super::send_raw(ctx, connection, opcode, body, false);
             let (opcode, body) = codec::build_player_bound(binder, area);
             super::send_raw(ctx, connection, opcode, body, false);
+            // EffectCreateItem logs the attempt even if the unique item is owned or bags are full.
+            let _ = crate::items::request_missing_items(
+                ctx,
+                guid,
+                super::spell::HEARTHSTONE,
+                1,
+                crate::items::ItemPush::SPELL_CREATED,
+            );
+            super::visibility::broadcast(ctx, binder, log.opcode, log.body, false);
             Ok(complete(ctx, connection)?)
         }
         ClientOpcodeMessage::MSG_TALENT_WIPE_CONFIRM(c) => {
