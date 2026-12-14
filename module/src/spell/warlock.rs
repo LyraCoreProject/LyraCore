@@ -1,10 +1,12 @@
-//! vmangos spell_warlock.cpp. The scripted children are ordinary triggered self casts.
+//! Warlock spell scripts from vmangos spell_warlock.cpp.
 use spacetimedb::ReducerContext;
 
+use super::cast::resolve::{custom_cast, CastOrigin, CastRequest, LoadedSpell};
 use super::{
     auras_on, cast_triggered, shed_auras, CastGateRefusal, CastRefusalReason, A_PERIODIC_DAMAGE,
 };
-use crate::{game_spell, game_world_entity, Spell};
+use crate::{game_spell, game_world_entity, Spell, SpellEffect, WorldEntity};
+use lyracore_shared::spell::taxonomy::{A_MOD_STAT, SPELLMOD_OP_COST, STAT_INT, STAT_SPI};
 
 pub(super) fn product(ctx: &ReducerContext, caster: u64, e: &crate::SpellEffect) -> u32 {
     let base = e.p0.max(0) as u32;
@@ -107,7 +109,11 @@ pub(super) fn sacrifice(ctx: &ReducerContext, caster: u64, target: u64, level: u
         trigger(ctx, caster, level, *buff);
     }
     // EffectInstaKill still executes when the script doesn't recognize the demon.
-    crate::combat::kill_creature(ctx, target, Some(caster));
+    crate::native::spell::instant_kill(ctx, caster, target, 18788);
+    // EffectInstaKill supplies final physical damage, bypassing armor and absorbs.
+    let damage = crate::combat::final_damage(ctx, target, pet.health);
+    let hit = crate::combat::Hit::spell(crate::combat::HitSource::Spell, 18788, false);
+    crate::combat::apply_hit(ctx, caster, target, damage, hit);
 }
 
 pub(crate) fn clear_sacrifice(ctx: &ReducerContext, owner: u64) {
@@ -118,6 +124,124 @@ pub(crate) fn clear_sacrifice(ctx: &ReducerContext, owner: u64) {
             .filter(|a| SACRIFICES.iter().any(|&(_, id)| id == a.spell_id))
             .collect(),
     );
+}
+
+fn tap_cost(
+    ctx: &ReducerContext,
+    caster: u64,
+    spell: &Spell,
+    effect: &SpellEffect,
+    points: i32,
+) -> f32 {
+    let (flat, pct) = super::spell_mod(ctx, caster, SPELLMOD_OP_COST, spell);
+    let cost = super::apply_signed_spell_mod(i64::from(points), flat, pct).max(0);
+    let done =
+        super::bonuses::spell_damage_done_float(ctx, spell, effect, caster, cost as f32, false);
+    super::bonuses::spell_damage_taken(ctx, spell, effect, caster, caster, done, 1)
+}
+
+fn can_pay(health: u32, cost: f32) -> bool {
+    health > cost.ceil() as u32
+}
+
+pub(super) fn is_life_tap(spell: u32) -> bool {
+    matches!(spell, 1454..=1456 | 11687..=11689)
+}
+
+pub(super) fn check_life_tap(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    spell: &LoadedSpell,
+) -> Result<(), CastGateRefusal> {
+    if !is_life_tap(spell.header.spell_id) {
+        return Ok(());
+    }
+    if let Some(e) = spell.effects.iter().find(|e| e.effect_index == 0) {
+        let cost = tap_cost(ctx, caster.guid, &spell.header, e, e.base_points);
+        if !can_pay(caster.health, cost) {
+            return Err(CastGateRefusal::other(
+                CastRefusalReason::Fizzle,
+                "Life Tap would be lethal",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn tap_mana(paid: i32, bonuses: impl Iterator<Item = i32>) -> i32 {
+    bonuses.fold(paid, |mana, bonus| mana * (100 + bonus) / 100)
+}
+
+pub(super) fn life_tap(
+    ctx: &ReducerContext,
+    caster: u64,
+    spell: &Spell,
+    effect: &SpellEffect,
+    points: i32,
+) {
+    let Some(mut unit) = ctx.db.game_world_entity().guid().find(caster) else {
+        return;
+    };
+    let cost = tap_cost(ctx, caster, spell, effect, points);
+    let paid = super::bonuses::round_damage(ctx, caster, cost);
+    if unit.health <= paid as u32 {
+        crate::native::spell::fizzle(ctx, caster, spell.spell_id);
+        return;
+    }
+    let level = unit.level as u8;
+    unit.health -= paid as u32;
+    unit.update(ctx);
+    // Improved Life Tap ranks carry the Warlock dummy aura with icon 208.
+    let bonuses = auras_on(ctx, caster)
+        .filter(|a| matches!(a.spell_id, 18182 | 18183))
+        .map(|a| a.amount);
+    let request = CastRequest::new(caster, 31818, level, caster);
+    if let Err(err) = custom_cast(ctx, request, CastOrigin::Triggered, tap_mana(paid, bonuses)) {
+        spacetimedb::log::info!("Life Tap mana grant on {caster} failed: {err}");
+    }
+}
+
+fn idiocy_tick(caster: u64, target: u64, stats: impl Iterator<Item = (i32, i32)>) -> bool {
+    if caster == target {
+        return false;
+    }
+    let (mut intellect, mut spirit) = (0, 0);
+    for (stat, amount) in stats {
+        if stat == i32::from(STAT_INT) {
+            intellect += amount;
+        } else if stat == i32::from(STAT_SPI) {
+            spirit += amount;
+        }
+    }
+    intellect > -90 || spirit > -90
+}
+
+pub(super) fn reapply_idiocy(ctx: &ReducerContext, caster: u64, target: u64) -> bool {
+    let stats = auras_on(ctx, target)
+        .filter(|a| a.spell_id == 1010 && a.eff_kind == A_MOD_STAT)
+        .map(|a| {
+            (
+                a.eff_p0,
+                crate::modifiers::stacked_amount(a.amount, a.stacks),
+            )
+        });
+    idiocy_tick(caster, target, stats)
+}
+
+fn inferno_casts(caster: u64, demon: u64) -> [(u64, u32, u64); 3] {
+    [
+        (caster, 20882, demon),
+        (demon, 22707, demon),
+        (demon, 22703, demon),
+    ]
+}
+
+pub(super) fn inferno(ctx: &ReducerContext, caster: u64, demon: u64, level: u8) {
+    for (source, spell, target) in inferno_casts(caster, demon) {
+        if let Err(err) = cast_triggered(ctx, source, spell, level, target) {
+            spacetimedb::log::info!("Inferno child {spell} on {target} failed: {err}");
+        }
+    }
 }
 
 fn devour_heal(spell: u32) -> Option<u32> {
@@ -163,6 +287,37 @@ mod tests {
             assert_eq!(healthstone(base, Some(18693)), 19005 + 2 * i as u32);
         }
     }
+    #[test]
+    fn life_tap_requires_survival_after_rounding_and_scales_only_the_mana() {
+        assert!(!can_pay(101, 100.1));
+        assert!(can_pay(102, 100.1));
+        assert_eq!(tap_mana(101, [].into_iter()), 101);
+        assert_eq!(tap_mana(101, [10].into_iter()), 111);
+        assert_eq!(tap_mana(101, [20].into_iter()), 121);
+    }
+
+    #[test]
+    fn idiocy_stops_on_self_casts_or_when_both_stat_losses_reach_ninety() {
+        let int = i32::from(STAT_INT);
+        let spi = i32::from(STAT_SPI);
+        assert!(!idiocy_tick(1, 1, [].into_iter()));
+        assert!(idiocy_tick(1, 2, [(int, -90), (spi, -89)].into_iter()));
+        assert!(idiocy_tick(1, 2, [(int, -89), (spi, -90)].into_iter()));
+        assert!(!idiocy_tick(
+            1,
+            2,
+            [(int, -60), (int, -30), (spi, -95)].into_iter()
+        ));
+    }
+
+    #[test]
+    fn inferno_enslaves_before_the_infernal_roots_and_blasts() {
+        assert_eq!(
+            inferno_casts(7, 42),
+            [(7, 20882, 42), (42, 22707, 42), (42, 22703, 42)]
+        );
+    }
+
     #[test]
     fn devour_magic_uses_the_heal_of_its_rank() {
         assert_eq!(

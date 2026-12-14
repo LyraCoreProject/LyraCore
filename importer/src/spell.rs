@@ -1748,6 +1748,7 @@ fn resolve_effect_kind(
         }
         if (s.id == 12766 && effect_id == 41 && i == 1)
             || (matches!(s.id, 126 | 6272 | 11403) && effect_id == 73)
+            || (matches!(s.id, 1122 | 24670) && effect_id == 112)
         {
             (E_SCRIPTED, (s.effect_misc_value[i] as i32, P_ENTRY))
         } else if k == E_RESURRECT && effect_id == 113 {
@@ -1925,6 +1926,7 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
         {
             T_TARGET_ANY
         }
+        E_SCRIPTED if matches!(s.id, 1122 | 24670) && s.effect[i] == 112 => T_SELF,
         E_SCRIPTED if s.id == 25003 && s.effect[i] == 41 && target_a == 47 => T_SELF,
         E_SCRIPTED if matches!(s.id, 19512 | 27662) && i == 0 && target_a == 25 => T_TARGET_ANY,
         E_KNOCK_BACK if s.id == 28337 && target_a == 25 => T_TARGET_ANY,

@@ -2802,6 +2802,7 @@ fn check_cast_gates(
         |aura| crate::spell::has_aura(ctx, caster.guid, aura),
         |event| crate::map_event::active(ctx, caster.map_id, caster.instance_id, event),
     )?;
+    crate::spell::warlock::check_life_tap(ctx, caster, spell)?;
     if crate::spell::warlock::conflagrate(request.spell_id) {
         let unit = if request.target_guid == caster.guid {
             Some(caster)
@@ -4126,6 +4127,7 @@ fn checks_ground_point(effects: &[SpellEffect], dest: Option<(f32, f32, f32)>) -
 pub(crate) fn requires_ground_point(effects: &[SpellEffect]) -> bool {
     effects.iter().any(|effect| {
         effect.kind == E_DISTRACT
+            || matches!(effect.spell_id, 1122 | 24670)
             || (effect.kind == E_SUMMON_GUARDIANS
                 && crate::creatures::target_dummy::summon_entry(effect.spell_id).is_some())
     })

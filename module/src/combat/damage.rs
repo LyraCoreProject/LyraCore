@@ -482,6 +482,9 @@ fn accepts_damage(
     target: &WorldEntity,
     hit: &Hit,
 ) -> bool {
+    if hit.spell_id == 18788 && hit.source == HitSource::Spell {
+        return target.owner_guid == attacker.guid;
+    }
     // Mark of Kazzak explodes from the victim onto its friendly area (targets 22/30).
     if hit.source == HitSource::Triggered && hit.spell_id == 21058 {
         return !target.is_flying() && super::may_help(ctx, attacker, target);

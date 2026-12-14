@@ -87,6 +87,26 @@ function = "exploding_heart_needs_five_stacks_and_five_yards_from_the_original_p
 rung = "unit"
 
 [[tests]]
+path = "module/src/spell/warlock.rs"
+function = "life_tap_requires_survival_after_rounding_and_scales_only_the_mana"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/warlock.rs"
+function = "idiocy_stops_on_self_casts_or_when_both_stat_losses_reach_ninety"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/warlock.rs"
+function = "inferno_enslaves_before_the_infernal_roots_and_blasts"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/spell.rs"
+function = "demonic_sacrifice_logs_the_full_victim_guid_then_the_spell"
+rung = "unit"
+
+[[tests]]
 path = "module/src/spell/cast/scripted_effect/summon.rs"
 function = "eranikus_whisper_draws_from_all_eight_lines_only_for_poison_cloud"
 rung = "unit"
@@ -2388,30 +2408,6 @@ path = "module/src/combat/attack_table.rs"
 function = "hammer_ranks_take_melee_crit_on_the_ranged_table"
 rung = "unit"
 
-
-[[known_gaps]]
-description = "Demonic Sacrifice kills the pet directly. It skips the instant-kill combat log packet and the direct damage path."
-path = "module/src/spell/warlock.rs"
-symbol = "sacrifice"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:268 Spell::EffectInstaKill sends SMSG_SPELLINSTAKILLLOG on 1.12 and deals the target’s current health as physical damage after src/scripts/spells/spell_warlock.cpp:20 grants the buff."
-
-[[known_gaps]]
-description = "Life Tap caps the health payment at one health remaining and grants the amount paid as mana. It lacks the lethal-cost fizzle, spell damage adjustments and Improved Life Tap mana bonus."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "convert_health_to_power"
-evidence = "vmangos d9173eca src/scripts/spells/spell_warlock.cpp:113 spell_warlock_life_tap. OnCheckCast checks the adjusted cost and OnEffectExecute casts 31818 with the talent-adjusted gain. The named E_CONVERT_RESOURCE path clamps the drain and credits it directly."
-
-[[known_gaps]]
-description = "Inferno (1122 and 24670) lacks the summon follow-up casts of 20882 on the Infernal and 22707 and 22703 by the Infernal."
-path = "importer/src/spell.rs"
-symbol = "resolve_effect_kind"
-evidence = "vmangos d9173eca src/scripts/spells/spell_warlock.cpp:240 spell_warlock_inferno. SpellEffects.cpp:5818 calls OnSummon. The importer leaves effect 112 scripted with no Inferno handler."
-
-[[known_gaps]]
-description = "Curse of Idiocy (1010) lacks the periodic reapplication that reduces Intellect and Spirit until both losses reach 90."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/scripts/spells/spell_warlock.cpp:409 spell_warlock_curse_of_idiocy. OnPeriodicTrigger suppresses self-caster recursion and stops at the dual cap. The nonchanneled third effect imports as E_TRIGGER, whose dispatch skips the same spell ID."
 
 [[known_gaps]]
 description = "The Stuck effect (84) has no built-in return to the last safe position. When unstuck is enabled, vmangos teleports a player with a valid saved position who is not on a taxi."
