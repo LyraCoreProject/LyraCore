@@ -104,6 +104,11 @@ fn endurance_grants_full_health_on_entry_and_preserves_the_injured_fraction_when
     const ENDURANCE: u32 = 20550;
     let shard = fresh_shard("starting-endurance");
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    // Keep the seeded home valid after changing race. Only Humans have a fallback start here.
+    shard.insert_row(
+        "game_map",
+        &[("id", &0), ("map_type", &0), ("name", &"Eastern Kingdoms")],
+    );
     shard.assert_sql("UPDATE game_character SET race = 6, class = 1 WHERE guid = 1");
     shard.assert_call("debug_set_level", &["1", "20"]);
     shard.insert_row(
