@@ -1476,6 +1476,10 @@ pub(crate) struct ResetBinding {
     pub world: Option<spacetimedb::Identity>,
 }
 
+fn solo_reset_includes(current_map: Option<u32>, bound_map: u32) -> bool {
+    current_map != Some(bound_map)
+}
+
 /// The Instances a solo reset asks about. vmangos `Player::ResetInstances` passes over the map the
 /// Character is on.
 pub(crate) fn reset_bindings(ctx: &ReducerContext, guid: u64) -> Vec<ResetBinding> {
@@ -1489,7 +1493,7 @@ pub(crate) fn reset_bindings(ctx: &ReducerContext, guid: u64) -> Vec<ResetBindin
         .game_instance_binding()
         .by_character()
         .filter(guid)
-        .filter(|binding| Some(binding.map_id) != here)
+        .filter(|binding| solo_reset_includes(here, binding.map_id))
         .map(|binding| ResetBinding {
             map: binding.map_id,
             instance: binding.instance_id,
@@ -1990,6 +1994,14 @@ mod tests {
         assert!(!raid_refuses(false, true, 0), "raid member");
         assert!(!raid_refuses(false, false, 1), "a GM");
         assert!(!raid_refuses(true, false, 0), "already inside");
+    }
+
+    #[test]
+    fn solo_reset_skips_the_current_map_but_keeps_other_bindings() {
+        assert!(!solo_reset_includes(Some(34), 34));
+        assert!(solo_reset_includes(Some(34), 36));
+        assert!(solo_reset_includes(Some(0), 34));
+        assert!(solo_reset_includes(None, 34));
     }
 
     #[test]

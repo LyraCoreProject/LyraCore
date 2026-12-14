@@ -64,6 +64,7 @@ pub(crate) fn build_player_entity(ctx: &ReducerContext, character: &Character) -
             crate::rest::rest_state_after_bonus(
                 character.rest_state,
                 character.rested_xp,
+                character.rested_fraction,
                 character.level,
             ) == packing::REST_STATE_RESTED,
         ),

@@ -940,8 +940,7 @@ pub(super) fn receive(
                 return Ok(());
             };
             // EffectBind sends the local area. Recall still needs the enclosing zone.
-            let area = crate::terrain::area_id_at(ctx, home.home_map, home.home_x, home.home_y)
-                .unwrap_or_default();
+            let area = home.bind_area();
             let (opcode, body) = codec::build_bind_point_update(
                 [home.home_x, home.home_y, home.home_z],
                 home.home_map,

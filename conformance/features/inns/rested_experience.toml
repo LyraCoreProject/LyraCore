@@ -10,6 +10,10 @@ scenarios = ["inn_rest_kill"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-protocol/src/codec/values/tests.rs", function = "rest_balance_updates_even_without_a_state_byte_change", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/entity/tests.rs", function = "rested_balance_is_private_on_create", rung = "unit" },
+    { path = "module/src/xp.rs", function = "short_rests_and_offline_fractions_add_up_to_spendable_points", rung = "unit" },
+    { path = "module/src/rest.rs", function = "inn_clock_follows_the_character_and_fractional_thresholds", rung = "unit" },
     { path = "module/tests/kill_xp.rs", function = "a_kill_spends_capped_rest_and_advances_the_saved_inn_timer", rung = "durable_module" },
     { path = "module/src/xp.rs", function = "a_kill_cannot_refill_spent_rest_from_hours_at_the_cap", rung = "unit" },
 ]
@@ -21,21 +25,3 @@ symbol = "Player::ComputeRest"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "LyraCore discards fractional rested XP when it adds whole points to the pool or saves rest on logout. vmangos retains the fraction across updates and logins, so repeated short rests can earn more XP."
-path = "module/src/xp.rs"
-symbol = "rest_pool_after"
-evidence = "vmangos d9173eca Player.cpp ComputeRest, SetRestBonus and lines 14957 and 16450 load and save a float. LyraCore 9b976670f stores rested_xp as u32 and rest.rs rested_accrue_pass resets elapsed time when the balance grows."
-
-[[known_gaps]]
-description = "While a Character stays in an inn, the Module checks for new rested XP on shared 30-second boundaries. vmangos updates after ten seconds of rest, so a kill before the next shared boundary can spend bonus XP only in vmangos."
-path = "module/src/rest.rs"
-symbol = "rested_accrue_pass"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:1194 Player::Update calls ComputeRest and resets the inn timer after at least ten seconds. The Module checks a 500 ms window every 30 seconds. module/src/xp.rs award_xp consumes only the stored pool."
-
-[[known_gaps]]
-description = "The Character receives the rested or normal state byte without the numeric PLAYER_REST_STATE_EXPERIENCE balance. vmangos updates the private balance even when the state byte stays the same."
-path = "module/src/rest.rs"
-symbol = "set_rest_state_byte"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:17808 Player::SetRestBonus writes both PLAYER_BYTES_2 and PLAYER_REST_STATE_EXPERIENCE. The Module keeps rested_xp on Character. module/src/world/character_entity.rs build_player_entity projects only the state byte and rested_accrue_pass updates the entity only on a state change."

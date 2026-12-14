@@ -9,7 +9,7 @@ use crate::{game_char_base_info, game_instance, game_map, game_start_position, g
 // The named constant avoids unary-expression precedence in the table macro's default serializer.
 const NO_WATCHED_FACTION: i32 = -1;
 
-#[table(accessor = game_character, public, index(accessor = by_account, btree(columns = [account_id])))]
+#[table(accessor = game_character, public, index(accessor = by_account, btree(columns = [account_id])), index(accessor = by_rest_since, btree(columns = [rested_since_micros])))]
 pub struct Character {
     #[primary_key]
     pub guid: u64,
@@ -110,6 +110,11 @@ pub struct Character {
     pub last_respec_secs: u64,
     #[default(false)]
     pub rename_required: bool,
+    // The innkeeper binds to a subarea. Recall still needs the enclosing zone.
+    #[default(0u32)]
+    pub home_area: u32,
+    #[default(0.0f32)]
+    pub rested_fraction: f32,
 }
 
 // The 5875 client refuses a Character list longer than this limit.
@@ -365,6 +370,8 @@ fn insert_with_start(
         respec_count: 0,
         last_respec_secs: 0,
         rename_required: false,
+        home_area: 0,
+        rested_fraction: 0.0,
         death_expire_micros: 0,
         pending_instance_id: 0,
         gm_level: 0,
@@ -481,6 +488,16 @@ pub(crate) fn apply_delete_character(
     Ok(())
 }
 
+impl Character {
+    pub(crate) fn bind_area(&self) -> u32 {
+        if self.home_area == 0 {
+            self.home_zone
+        } else {
+            self.home_area
+        }
+    }
+}
+
 pub(crate) fn set_home(ctx: &ReducerContext, guid: u64) -> Result<Character, String> {
     let entity = crate::helpers::live_entity(ctx, guid)?;
     if crate::instance::is_instanceable(ctx, entity.map_id) {
@@ -493,7 +510,9 @@ pub(crate) fn set_home(ctx: &ReducerContext, guid: u64) -> Result<Character, Str
     character.home_x = at.x;
     character.home_y = at.y;
     character.home_z = at.z;
-    character.home_zone = character.zone_id;
+    character.home_zone = entity.zone_id;
+    character.home_area =
+        crate::terrain::area_id_at(ctx, entity.map_id, at.x, at.y).unwrap_or_default();
     Ok(chars.guid().update(character))
 }
 
@@ -570,6 +589,7 @@ fn repair_home(ctx: &ReducerContext, character: &mut Character) -> Result<(), St
             .ok_or("cannot repair home without race and class starting position")?;
         character.home_map = start.map_id;
         character.home_zone = start.zone_id;
+        character.home_area = 0;
         character.home_x = start.x;
         character.home_y = start.y;
         character.home_z = start.z;
@@ -801,6 +821,7 @@ pub(crate) fn apply_player_login(
         crate::time::now(ctx).to_micros_since_unix_epoch(),
         character.last_logout_micros,
         character.rested_xp,
+        &mut character.rested_fraction,
         character.level as u32,
         character.resting,
     );
@@ -812,6 +833,7 @@ pub(crate) fn apply_player_login(
     character.rest_state = crate::rest::rest_state_after_bonus(
         previous_rest_state,
         character.rested_xp,
+        character.rested_fraction,
         character.level,
     );
     if consumed {
