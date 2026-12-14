@@ -1066,7 +1066,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
 
 pub(super) fn script_evade(ctx: &ReducerContext, guid: u64, combat_only: bool) {
     if !combat_only {
-        super::movement::stop_follow(ctx, guid);
+        super::movement::resume_escort(ctx, guid);
     }
     crate::combat::swing::stop_casting_for_evade(ctx, guid);
     crate::combat::disengage(ctx, guid);
@@ -1083,8 +1083,10 @@ pub(super) fn move_targeted_home(
     creature: &WorldEntity,
 ) -> Option<HomeArrival> {
     let creature_guid = creature.guid;
-    // MotionMaster::MoveTargetedHome clears the motion stack, including a scripted follow.
-    super::movement::stop_follow(ctx, creature_guid);
+    // MotionMaster::MoveTargetedHome follows a remembered escort instead of going home.
+    if super::movement::resume_escort(ctx, creature_guid) {
+        return None;
+    }
     let formation = formation_home(ctx, creature);
     let home = formation.or_else(|| crate::creatures::patrol::return_point(ctx, creature_guid))?;
     if crate::creatures::patrol::can_stay(ctx, creature, home) {
@@ -1330,8 +1332,8 @@ pub(crate) fn eventai_on_summoned(
 }
 
 pub(crate) fn reset_engagement(ctx: &ReducerContext, creature_guid: u64) {
-    // The evade's MoveTargetedHome clears a scripted follow below the chase.
-    super::movement::stop_follow(ctx, creature_guid);
+    // An ordinary scripted follow ends with the chase. An escort resumes.
+    super::movement::resume_escort(ctx, creature_guid);
     end_engagement(ctx, creature_guid, true);
 }
 

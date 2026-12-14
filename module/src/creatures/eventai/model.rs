@@ -910,6 +910,7 @@ pub enum CreatureInstruction {
     Teleport(super::relay::ScriptTeleport),
     SetPvp(ScriptPvp),
     SelectedQuestCredit(SelectedQuestCredit),
+    FollowEscort(bool),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]

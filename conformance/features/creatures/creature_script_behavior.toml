@@ -43,6 +43,8 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "mist_starts_following_and_clears_the_escort_before_respawning_on_failure", rung = "unit" },
+    { path = "module/src/creatures/eventai/movement.rs", function = "only_an_escort_restores_its_leader_and_trailing_position_on_evade", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "talk_and_failure_accept_object_pairs_swaps_and_selected_players", rung = "unit" },
     { path = "module/src/creatures/eventai/relay.rs", function = "talk_credit_needs_one_player_and_one_speaker_in_either_order", rung = "unit" },
     { path = "module/src/creatures/darkshore_follow.rs", function = "only_a_resolved_kerlonian_leader_can_fail_the_group_on_death", rung = "unit" },
@@ -750,12 +752,6 @@ description = "Script command 91 (SCRIPT_COMMAND_LOAD_CREATURE_SPAWN) is refused
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 19 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
-
-[[known_gaps]]
-description = "Script command 93 (SCRIPT_COMMAND_FOLLOW_ESCORT) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 6 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
 description = "The spell script table has no Relay import or table dispatch. The patch-10 source has 40 spell_scripts command rows. The mount_flourish Golden Trace records command 15 in spell_scripts 5784 as the follow-on cast of 31725."

@@ -164,6 +164,9 @@ pub(crate) trait EventAiWorld {
     fn eventai_combat_stop(&mut self, guid: u64);
     fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32, with_delayed: bool);
     fn eventai_follow(&mut self, guid: u64, target: u64, follow: super::FollowInstruction) -> bool;
+    fn eventai_escort(&mut self, _guid: u64, _leader: Option<u64>) -> bool {
+        false
+    }
     fn eventai_add_aura(&mut self, guid: u64, aura: super::ScriptAura) -> bool;
     fn eventai_remove_aura(&mut self, target_guid: u64, spell_id: u32) -> bool;
     fn eventai_send_nearby(&mut self, source: u64, send: super::NearbyEvent) -> bool;
@@ -677,6 +680,14 @@ fn execute_guarded_instruction<W: EventAiWorld>(
     match instruction {
         CreatureInstruction::LethalSelfDamage => {
             action_outcome(world.eventai_lethal_self_damage(context.creature_guid))
+        }
+        CreatureInstruction::FollowEscort(enabled) => {
+            let leader = if *enabled {
+                script_target(super::InstructionTarget::ProvidedTarget)
+            } else {
+                None
+            };
+            action_outcome(world.eventai_escort(context.creature_guid, leader))
         }
         CreatureInstruction::Teleport(step) => {
             action_outcome(world.eventai_teleport(context.creature_guid, *step))
@@ -1455,6 +1466,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::TerminateCondition(_)
         | CreatureInstruction::QuestCredit(_)
         | CreatureInstruction::Movement(_)
+        | CreatureInstruction::FollowEscort(_)
         | CreatureInstruction::Teleport(_)
         | CreatureInstruction::MoveTo(_)
         | CreatureInstruction::TurnTo(_)
@@ -2375,6 +2387,10 @@ impl EventAiWorld for DatabaseWorld<'_> {
 
     fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32, with_delayed: bool) {
         crate::spell::interrupt_scripted(self.ctx, guid, spell_id, with_delayed);
+    }
+
+    fn eventai_escort(&mut self, guid: u64, leader: Option<u64>) -> bool {
+        super::movement::escort(self.ctx, guid, leader)
     }
 
     fn eventai_follow(&mut self, guid: u64, target: u64, follow: super::FollowInstruction) -> bool {
