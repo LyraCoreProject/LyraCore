@@ -523,6 +523,7 @@ pub enum RelayInstruction {
     Change(ScriptChange),
     InstanceWrite(crate::encounter::script::InstanceWrite),
     CreatureGroup(GroupCommand),
+    HealthFloorPercent(u32),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1855,7 +1856,8 @@ fn validate_step_capability(relay_id: u32, step: &RelayStep) -> Result<(), Strin
             step.source_order
         )),
         RelayInstruction::ModifyNpcFlags(change)
-            if change.flags == 0 || change.flags & !0x3 != 0 =>
+            if change.flags == 0
+                || change.flags & !lyracore_shared::constants::npc_flags::SCRIPT_NPC_FLAGS != 0 =>
         {
             Err(format!(
                 "relay {relay_id} step {} has unsupported named NPC flags {:#x}",
@@ -2183,6 +2185,13 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
     }
     let fields = encoded.split(':').collect::<Vec<_>>();
     match fields.as_slice() {
+        ["health-floor-percent", percent] => {
+            let percent = parse_u32(percent)?;
+            if percent > 100 {
+                return Err("health floor exceeds maximum health".into());
+            }
+            Ok(RelayInstruction::HealthFloorPercent(percent))
+        }
         ["instance-guid" | "eternal-flames" | "instance-encounter", ..] => {
             crate::encounter::script::InstanceWrite::parse(&fields)
                 .map(RelayInstruction::InstanceWrite)
@@ -3153,6 +3162,16 @@ fn apply_leaf_for_pair(
             .ok_or("relay requires a player target or source")
     };
     match instruction {
+        RelayInstruction::HealthFloorPercent(percent) => {
+            // d9173eca ScriptCommand_Invincibility snapshots maximum health when
+            // the command executes (Calvin Montague, quest 590).
+            let creature = live_unit_in_run(ctx, run, guid)?;
+            let threshold = (u64::from(creature.max_health) * u64::from(*percent) / 100) as u32;
+            let revision = crate::creatures::current_definition_revision(ctx, guid);
+            crate::combat::set_damage_threshold(ctx, guid, revision.value, threshold)
+                .then_some(())
+                .ok_or_else(|| "health floor requires a living creature".into())
+        }
         RelayInstruction::InstanceWrite(write) => {
             write.apply(ctx, run.map_id, run.instance_id, guid)
         }
@@ -3167,14 +3186,24 @@ fn apply_leaf_for_pair(
                 .id()
                 .find(id)
                 .ok_or_else(|| format!("relay broadcast text {id} is missing"))?;
-            let speaker = || script_unit_in_run(ctx, run, guid);
-            let mut source = speaker()?;
-            let gender = crate::creatures::catalogue::display_gender(ctx, source.display_id);
-            let message = line.text_for_gender(gender).to_owned();
             let chat_type = match instruction {
                 RelayInstruction::TalkAs(overridden) => overridden.chat_type,
                 _ => line.chat_type,
             };
+            // d9173eca ScriptCommand_Talk takes a WorldObject speaker and a nullable Unit target.
+            let target_guid = if crate::gameobject::is_gameobject_guid(target_guid) {
+                0
+            } else {
+                target_guid
+            };
+            if crate::gameobject::is_gameobject_guid(guid) {
+                let object = live_gameobject_in_run(ctx, run, guid)?;
+                return crate::chat::object_broadcast(ctx, &object, target_guid, chat_type, &line);
+            }
+            let speaker = || script_unit_in_run(ctx, run, guid);
+            let mut source = speaker()?;
+            let gender = crate::creatures::catalogue::display_gender(ctx, source.display_id);
+            let message = line.text_for_gender(gender).to_owned();
             crate::native::chat::creature_sound(ctx, guid, line.sound_id, chat_type);
             if line.emote_id_1 != 0 && ctx.db.game_world_entity().guid().find(guid).is_some() {
                 let _ = crate::creatures::rest::play_emote(ctx, source, line.emote_id_1, 0);
@@ -3449,6 +3478,18 @@ fn apply_leaf_for_pair(
             super::mobility::change_state(ctx, guid, |state| state.phase = phase);
             Ok(())
         }
+        // Freed from the Hive grants group credit from the hive itself. At zero
+        // distance ScriptCommand_QuestExplored needs no unit as its range origin.
+        RelayInstruction::CreatureControl(RelayCreatureControl::ScriptQuestEvent(request))
+            if request.distance_yd == 0 && crate::gameobject::is_gameobject_guid(guid) =>
+        {
+            live_gameobject_in_run(ctx, run, guid)?;
+            let player = live_unit_in_run(ctx, run, target_guid)?;
+            (crate::quest::apply_script_event(ctx, *request, guid, Some(player.guid))
+                == crate::quest::QuestCreditOutcome::Applied)
+                .then_some(())
+                .ok_or_else(|| "object quest credit refused".into())
+        }
         RelayInstruction::CreatureControl(RelayCreatureControl::TalkCredit) => {
             let (player, other) = talk_pair(guid, target_guid, |id| {
                 live_unit_in_run(ctx, run, id).is_ok_and(|unit| unit.is_player())
@@ -3468,7 +3509,9 @@ fn apply_leaf_for_pair(
             if source.is_player()
                 && !matches!(
                     control,
-                    RelayCreatureControl::KillCredit(_) | RelayCreatureControl::GroupKillCredit(_)
+                    RelayCreatureControl::KillCredit(_)
+                        | RelayCreatureControl::GroupKillCredit(_)
+                        | RelayCreatureControl::RemoveAura(_)
                 )
             {
                 return Err("script control source must be a creature".into());
@@ -5316,6 +5359,22 @@ mod tests {
             step.instruction,
             RelayInstruction::RequireInitial(RelayCondition { condition_id: 7 })
         );
+    }
+
+    #[test]
+    fn delayed_quest_service_flags_and_percentage_floor_validate_before_execution() {
+        for mask in [6, 7, 19] {
+            let step = parse_step(&format!(
+                "0,0,1,source>optional-selected,modify-npc-flags:{mask}:remove"
+            ))
+            .unwrap();
+            validate_step_capability(1, &step).unwrap();
+        }
+        assert_eq!(
+            parse_instruction("health-floor-percent:5").unwrap(),
+            RelayInstruction::HealthFloorPercent(5)
+        );
+        assert!(parse_instruction("health-floor-percent:101").is_err());
     }
 
     #[test]

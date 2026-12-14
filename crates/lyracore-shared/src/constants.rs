@@ -69,6 +69,8 @@ pub mod npc_flags {
     pub const STABLEMASTER: u32 = 0x0000_2000;
     // Vanilla REPAIR is 0x4000; 0x1000 is AUCTIONEER.
     pub const REPAIR: u32 = 0x0000_4000;
+    // ScriptCommand_ModifyFlags on UNIT_NPC_FLAGS, including quest reward scripts.
+    pub const SCRIPT_NPC_FLAGS: u32 = GOSSIP | QUESTGIVER | VENDOR | TRAINER;
 }
 
 pub mod go_type {
