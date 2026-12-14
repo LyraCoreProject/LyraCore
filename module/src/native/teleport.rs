@@ -149,7 +149,10 @@ fn begin_move(
             z: at.z,
             orientation: at.orientation,
         });
-    player.teleport_counter = player.teleport_counter.wrapping_add(1);
+    player.teleport_counter = player
+        .movement_orders
+        .get_or_insert_default()
+        .teleport(cross_map);
     player.teleport_started_micros = crate::time::now(ctx).to_micros_since_unix_epoch();
     player.teleport = Some(if cross_map {
         super::clear_audience(ctx, player.connection_id);
@@ -488,7 +491,8 @@ pub(super) fn expire(ctx: &ReducerContext, player: NativePlayer) -> Result<Nativ
 }
 
 crate::game_tick_pass!(fn expire_near_teleports_pass(ctx) {
-    for player in ctx.db.game_native_player().iter() {
+    for mut player in ctx.db.game_native_player().iter() {
+        super::movement_orders::expire(ctx, &mut player);
         let connection_id = player.connection_id;
         if let Err(error) = expire(ctx, player) {
             spacetimedb::log::error!("near teleport expiry failed for {connection_id:?}: {error}");

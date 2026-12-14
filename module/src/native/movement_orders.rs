@@ -1,6 +1,7 @@
 //! Forced movement orders live only for the controlling World Session.
+use crate::game_world_entity;
 use lyracore_protocol::messages::vanilla::opcodes::ClientOpcodeMessage;
-use spacetimedb::{ReducerContext, SpacetimeType};
+use spacetimedb::{table, ReducerContext, SpacetimeType, Table};
 
 use super::game_native_player;
 
@@ -76,18 +77,156 @@ impl MovementChange {
     }
 }
 
-impl MovementOrders {
-    // vmangos defaults Movement.PendingAckResponseTime to four seconds. Gameplay already
-    // applied these changes, so expire unanswered orders lazily without resending them.
-    fn expire(&mut self, now: u64) {
-        self.pending
-            .retain(|order| now.saturating_sub(order.sent_ms) <= 4000);
+// A possessed creature retains its counter when control changes hands.
+#[table(accessor = game_creature_movement_counter)]
+pub struct CreatureMovementCounter {
+    #[primary_key]
+    pub creature_guid: u64,
+    pub next: u32,
+}
+crate::outside_table_catalog!(game_creature_movement_counter);
+
+pub(crate) fn forget_creature_counter(ctx: &ReducerContext, guid: u64) {
+    ctx.db
+        .game_creature_movement_counter()
+        .creature_guid()
+        .delete(guid);
+}
+
+fn creature_counter(ctx: &ReducerContext, creature_guid: u64) -> u32 {
+    let counters = ctx.db.game_creature_movement_counter();
+    if let Some(mut row) = counters.creature_guid().find(creature_guid) {
+        let counter = advance(&mut row.next);
+        counters.creature_guid().update(row);
+        counter
+    } else {
+        counters.insert(CreatureMovementCounter {
+            creature_guid,
+            next: 1,
+        });
+        0
+    }
+}
+
+fn advance(next: &mut u32) -> u32 {
+    let counter = *next;
+    *next = counter.wrapping_add(1);
+    counter
+}
+
+impl MovementChange {
+    fn same_kind(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Speed(a), Self::Speed(b)) => a.opcode == b.opcode,
+            _ => std::mem::discriminant(self) == std::mem::discriminant(other),
+        }
     }
 
-    fn issue(&mut self, mover: u64, change: MovementChange, now: u64) -> u32 {
-        self.expire(now);
-        let counter = self.next;
-        self.next = counter.wrapping_add(1);
+    // MovementPacketSender::SendMovementFlagChangeToAll and SendSpeedChangeToAll.
+    fn final_packet(&self, mover: u64) -> Option<(u16, Vec<u8>)> {
+        use lyracore_shared::opcodes::movement as m;
+        let opcode = match self {
+            Self::Root(rooted) => {
+                return Some(lyracore_protocol::codec::build_spline_move_root_raw(
+                    mover, *rooted,
+                ))
+            }
+            Self::WaterWalk(true) => 0x0309,
+            Self::WaterWalk(false) => 0x030A,
+            Self::Hover(true) => 0x0307,
+            Self::Hover(false) => 0x0308,
+            Self::FeatherFall(true) => 0x0305,
+            Self::FeatherFall(false) => 0x0306,
+            Self::KnockBack(_) => return None,
+            Self::Speed(change) => match change.opcode {
+                m::MSG_MOVE_SET_RUN_SPEED => 0x02FE,
+                m::MSG_MOVE_SET_RUN_BACK_SPEED => 0x02FF,
+                m::MSG_MOVE_SET_SWIM_SPEED => 0x0300,
+                m::MSG_MOVE_SET_WALK_SPEED => 0x0301,
+                m::MSG_MOVE_SET_SWIM_BACK_SPEED => 0x0302,
+                m::MSG_MOVE_SET_TURN_RATE => 0x0303,
+                _ => return None,
+            },
+        };
+        let mut body = Vec::with_capacity(13);
+        lyracore_protocol::codec::write_packed_guid_u64(&mut body, mover);
+        if let Self::Speed(change) = self {
+            body.extend(change.speed.to_le_bytes());
+        }
+        Some((opcode, body))
+    }
+
+    fn apply_flag(&self, flags: &mut u32) {
+        use lyracore_shared::movement_flags as f;
+        let (mask, apply) = match self {
+            Self::Root(apply) => {
+                if *apply {
+                    *flags &= !f::MASK_MOVING;
+                }
+                (f::ROOT, apply)
+            }
+            Self::WaterWalk(apply) => (f::WATER_WALK, apply),
+            Self::Hover(apply) => (f::HOVER, apply),
+            Self::FeatherFall(apply) => (f::SAFE_FALL, apply),
+            _ => return,
+        };
+        if *apply {
+            *flags |= mask;
+        } else {
+            *flags &= !mask;
+        }
+    }
+}
+
+impl MovementOrders {
+    pub(super) fn arriving(next: u32) -> Self {
+        Self {
+            next,
+            pending: Vec::new(),
+        }
+    }
+
+    pub(super) fn teleport(&mut self, cross_map: bool) -> u32 {
+        // World ports carry the next counter to the destination without a near order.
+        if cross_map {
+            self.next
+        } else {
+            advance(&mut self.next)
+        }
+    }
+
+    fn expire(
+        &mut self,
+        now: u64,
+        teleporting: bool,
+        mut resolve: impl FnMut(&MovementOrder),
+    ) -> bool {
+        let wait = if teleporting { 20_000 } else { 4_000 };
+        let mut expired = 0;
+        for (index, order) in self.pending.iter().enumerate() {
+            if now.saturating_sub(order.sent_ms) <= wait {
+                break;
+            }
+            expired += 1;
+            if !self.pending[index + 1..]
+                .iter()
+                .any(|later| later.mover == order.mover && order.change.same_kind(&later.change))
+            {
+                resolve(order);
+            }
+        }
+        self.pending.drain(..expired);
+        expired != 0
+    }
+
+    fn issue(
+        &mut self,
+        mover: u64,
+        change: MovementChange,
+        now: u64,
+        external: Option<u32>,
+    ) -> u32 {
+        let counter = external.unwrap_or_else(|| advance(&mut self.next));
         self.pending.push(MovementOrder {
             mover,
             counter,
@@ -97,15 +236,59 @@ impl MovementOrders {
         counter
     }
 
-    fn consume(&mut self, mover: u64, counter: u32, change: &MovementChange, now: u64) -> bool {
-        self.expire(now);
+    fn consume(&mut self, mover: u64, counter: u32, change: &MovementChange) -> bool {
         let Some(index) = self.pending.iter().position(|order| {
             order.mover == mover && order.counter == counter && order.change.matches(change)
         }) else {
             return false;
         };
-        self.pending.swap_remove(index);
+        // A later confirmation also retires superseded states from timeout processing.
+        for i in (0..=index).rev() {
+            let order = &self.pending[i];
+            if order.mover == mover && order.change.same_kind(change) {
+                self.pending.remove(i);
+            }
+        }
         true
+    }
+}
+
+pub(super) fn expire(ctx: &ReducerContext, player: &mut super::NativePlayer) {
+    if player.teleport == Some(super::teleport::NativeTeleport::WorldPort) {
+        return;
+    }
+    let Some(orders) = &mut player.movement_orders else {
+        return;
+    };
+    if orders.expire(
+        crate::time::now_ms(ctx),
+        player.teleport.is_some(),
+        |order| {
+            if order.mover != player.character_guid
+                && crate::spell::charm::possessor_of(ctx, order.mover)
+                    != Some(player.character_guid)
+            {
+                return;
+            }
+            let Some((opcode, body)) = order.change.final_packet(order.mover) else {
+                return;
+            };
+            let Some(mut entity) = ctx.db.game_world_entity().guid().find(order.mover) else {
+                return;
+            };
+            let old = entity.movement_flags;
+            order.change.apply_flag(&mut entity.movement_flags);
+            if entity.movement_flags != old {
+                entity.update(ctx);
+            }
+            super::visibility::broadcast(ctx, order.mover, opcode, body, false);
+        },
+    ) {
+        let pending = player.movement_orders.take();
+        if let Some(mut current) = super::world_session(ctx, player.character_guid) {
+            current.movement_orders = pending;
+            *player = ctx.db.game_native_player().connection_id().update(current);
+        }
     }
 }
 
@@ -170,10 +353,23 @@ pub(super) fn issue(
         // Delivery to an absent controller is also a no-op.
         return 0;
     };
+    let external = if mover == controller {
+        None
+    } else if lyracore_shared::guid::is_unit(mover) {
+        Some(creature_counter(ctx, mover))
+    } else {
+        let Some(mut other) = super::world_session(ctx, mover) else {
+            return 0;
+        };
+        let counter = advance(&mut other.movement_orders.get_or_insert_default().next);
+        ctx.db.game_native_player().connection_id().update(other);
+        Some(counter)
+    };
     let counter = player.movement_orders.get_or_insert_default().issue(
         mover,
         change,
         crate::time::now_ms(ctx),
+        external,
     );
     ctx.db.game_native_player().connection_id().update(player);
     counter
@@ -222,8 +418,9 @@ pub(super) fn consume(
         }
         _ => return None,
     };
+    expire(ctx, &mut player);
     let orders = player.movement_orders.as_mut()?;
-    if !orders.consume(mover, counter, &change, crate::time::now_ms(ctx)) {
+    if !orders.consume(mover, counter, &change) {
         return None;
     }
     ctx.db.game_native_player().connection_id().update(player);
@@ -237,18 +434,18 @@ mod tests {
     #[test]
     fn orders_match_the_mover_counter_and_state_once_in_any_order() {
         let mut orders = MovementOrders::default();
-        assert!(!orders.consume(7, 0, &Root(true), 0));
-        let root = orders.issue(7, Root(true), 1);
-        let walk = orders.issue(7, WaterWalk(false), 2);
+        assert!(!orders.consume(7, 0, &Root(true)));
+        let root = orders.issue(7, Root(true), 1, None);
+        let walk = orders.issue(7, WaterWalk(false), 2, None);
         assert_eq!((root, walk), (0, 1));
-        assert!(!orders.consume(8, root, &Root(true), 3));
-        assert!(!orders.consume(7, root, &Root(false), 3));
-        assert!(!orders.consume(7, root, &WaterWalk(false), 3));
-        assert!(!orders.consume(7, walk, &WaterWalk(true), 3));
-        assert!(orders.consume(7, walk, &WaterWalk(false), 4));
-        assert!(!orders.consume(7, walk, &WaterWalk(false), 5));
-        assert!(orders.consume(7, root, &Root(true), 6));
-        assert!(!orders.consume(7, root, &Root(true), 7));
+        assert!(!orders.consume(8, root, &Root(true)));
+        assert!(!orders.consume(7, root, &Root(false)));
+        assert!(!orders.consume(7, root, &WaterWalk(false)));
+        assert!(!orders.consume(7, walk, &WaterWalk(true)));
+        assert!(orders.consume(7, walk, &WaterWalk(false)));
+        assert!(!orders.consume(7, walk, &WaterWalk(false)));
+        assert!(orders.consume(7, root, &Root(true)));
+        assert!(!orders.consume(7, root, &Root(true)));
     }
 
     #[test]
@@ -265,18 +462,18 @@ mod tests {
             speed: 7.0,
         });
         let mut orders = MovementOrders::default();
-        let hover = orders.issue(7, Hover(true), 0);
-        let counter = orders.issue(7, run(7.0), 1);
+        let hover = orders.issue(7, Hover(true), 0, None);
+        let counter = orders.issue(7, run(7.0), 1, None);
         assert_eq!(counter, hover + 1);
-        assert!(!orders.consume(7, hover, &FeatherFall(true), 2));
-        assert!(!orders.consume(7, hover, &run(7.0), 2));
-        assert!(!orders.consume(7, counter, &swim, 2));
+        assert!(!orders.consume(7, hover, &FeatherFall(true)));
+        assert!(!orders.consume(7, hover, &run(7.0)));
+        assert!(!orders.consume(7, counter, &swim));
         for speed in [f32::NAN, f32::INFINITY, 6.98, 7.02] {
-            assert!(!orders.consume(7, counter, &run(speed), 2));
+            assert!(!orders.consume(7, counter, &run(speed)));
         }
-        assert!(orders.consume(7, counter, &run(7.005), 3));
-        assert!(!orders.consume(7, counter, &run(7.0), 4));
-        assert!(orders.consume(7, hover, &Hover(true), 5));
+        assert!(orders.consume(7, counter, &run(7.005)));
+        assert!(!orders.consume(7, counter, &run(7.0)));
+        assert!(orders.consume(7, hover, &Hover(true)));
     }
 
     #[test]
@@ -291,14 +488,41 @@ mod tests {
             })
         };
         let values = [1.0, 0.0, 25.0, -25.0];
-        let counter = orders.issue(7, launch(values), 1);
+        let counter = orders.issue(7, launch(values), 1, None);
         for i in 0..4 {
             let mut wrong = values;
             wrong[i] += 0.02;
-            assert!(!orders.consume(7, counter, &launch(wrong), 2));
+            assert!(!orders.consume(7, counter, &launch(wrong)));
         }
-        assert!(orders.consume(7, counter, &launch(values.map(|v| v + 0.005)), 3));
-        let late = orders.issue(7, launch(values), 4);
-        assert!(!orders.consume(7, late, &launch(values), 4005));
+        assert!(orders.consume(7, counter, &launch(values.map(|v| v + 0.005))));
+        let late = orders.issue(7, launch(values), 4, None);
+        assert!(orders.expire(4005, false, |order| assert!(order
+            .change
+            .final_packet(order.mover)
+            .is_none())));
+        assert!(!orders.consume(7, late, &launch(values)));
+    }
+
+    #[test]
+    fn teleports_share_the_movers_counter_and_extend_only_the_latest_state() {
+        let mut orders = MovementOrders::default();
+        assert_eq!(orders.issue(7, Root(true), 0, None), 0);
+        assert_eq!(orders.issue(8, Root(true), 0, Some(0)), 0);
+        assert_eq!(orders.teleport(false), 1);
+        assert_eq!(orders.issue(7, Root(false), 1, None), 2);
+        assert_eq!(orders.teleport(true), 3);
+        assert!(!orders.expire(20_000, true, |_| unreachable!()));
+        let mut sent = Vec::new();
+        assert!(orders.expire(20_001, true, |order| sent
+            .push(order.change.final_packet(order.mover).unwrap())));
+        assert_eq!(sent, [(0x031A, vec![1, 8])]);
+        assert!(orders.expire(20_001, false, |order| sent
+            .push(order.change.final_packet(order.mover).unwrap())));
+        assert_eq!(sent[1], (0x0304, vec![1, 7]));
+        assert!(!orders.expire(30_000, false, |_| unreachable!()));
+        orders.issue(7, Hover(true), 31_000, None);
+        let off = orders.issue(7, Hover(false), 31_001, None);
+        assert!(orders.consume(7, off, &Hover(false)));
+        assert!(!orders.expire(40_000, false, |_| unreachable!()));
     }
 }

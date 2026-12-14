@@ -2499,6 +2499,13 @@ mod creature_teardown_architecture_test {
     const CLEARED: &[(&str, &[(&str, &str)])] = &[
         ("game_creature_spline", &[]),
         (
+            "game_creature_movement_counter",
+            &[(
+                "module/src/native/movement_orders.rs",
+                "forget_creature_counter",
+            )],
+        ),
+        (
             "game_critter_escape",
             &[("module/src/creatures/tick/critter.rs", "forget")],
         ),

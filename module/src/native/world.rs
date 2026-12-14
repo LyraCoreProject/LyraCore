@@ -351,7 +351,8 @@ pub(super) fn enter_character(
         zone_id: entity.zone_id,
         teleport_started_micros: 0,
         teleport_origin: None,
-        movement_orders: None,
+        movement_orders: (teleport_counter != 0)
+            .then(|| super::movement_orders::MovementOrders::arriving(teleport_counter)),
         pending_spline: None,
         current_banker_guid: 0,
         release_timer,

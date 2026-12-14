@@ -40,7 +40,7 @@ pub(crate) mod mail;
 pub(crate) mod meeting_stone;
 pub(crate) mod member_stats;
 pub(crate) mod motion_permit;
-mod movement_orders;
+pub(crate) mod movement_orders;
 mod name_policy;
 mod spline;
 pub(crate) use name_policy::pet_name_allowed;
