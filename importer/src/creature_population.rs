@@ -302,6 +302,55 @@ pub(crate) fn collect(
     dump: &(impl crate::dump::TableRows + ?Sized),
     scope: &WorldImportScope,
 ) -> Result<PopulationPlan> {
+    collect_with_loads(dump, scope, &HashSet::new())
+}
+
+/// Disabled placements referenced by LoadCreatureSpawn are still map data.
+pub(crate) fn script_loads(dump: &impl crate::dump::TableRows) -> Result<HashSet<u64>> {
+    use lyracore_shared::eventai::ScriptTable;
+    let mut loads = HashSet::new();
+    let mut grouped = HashSet::new();
+    for table in ScriptTable::ALL
+        .into_iter()
+        .map(ScriptTable::source_table)
+        .chain(["creature_ai_scripts"])
+    {
+        for row in dump
+            .columns(table, &["command", "datalong", "datalong2"])?
+            .iter()
+        {
+            if row.number::<u32>("command")? == 91 {
+                let guid = row.number::<u64>("datalong")?;
+                loads.insert(guid);
+                if row.number::<u32>("datalong2")? != 0 {
+                    grouped.insert(guid);
+                }
+            }
+        }
+    }
+    if !grouped.is_empty() {
+        let groups = dump.columns("creature_groups", &["leader_guid", "member_guid"])?;
+        let mut leaders = grouped.clone();
+        for row in groups.iter() {
+            if grouped.contains(&row.number::<u64>("member_guid")?) {
+                leaders.insert(row.number::<u64>("leader_guid")?);
+            }
+        }
+        for row in groups.iter() {
+            if leaders.contains(&row.number::<u64>("leader_guid")?) {
+                loads.insert(row.number("member_guid")?);
+            }
+        }
+        loads.extend(leaders);
+    }
+    Ok(loads)
+}
+
+pub(crate) fn collect_with_loads(
+    dump: &(impl crate::dump::TableRows + ?Sized),
+    scope: &WorldImportScope,
+    loads: &HashSet<u64>,
+) -> Result<PopulationPlan> {
     let mut groups = BTreeMap::new();
     let mut memberships = BTreeMap::new();
     let choices = source_choices(dump)?;
@@ -357,7 +406,10 @@ pub(crate) fn collect(
     let mut used_groups = BTreeSet::new();
     let mut seen_guids = BTreeSet::new();
     for row in parse_table(dump, "creature")?.iter() {
-        if row.number::<u32>("spawn_flags")? & 2 != 0 || row.number::<u32>("id")? == 0 {
+        if row.number::<u32>("id")? == 0
+            || (row.number::<u32>("spawn_flags")? & 2 != 0
+                && !loads.contains(&row.number::<u64>("guid")?))
+        {
             continue;
         }
         let map: i64 = number(row, cr::MAP, "creature")?;
@@ -523,6 +575,17 @@ pub(crate) mod tests {
         for row in crate::load::texts(&plan.membership_rows) {
             assert!(row.contains("population_id=12884901889,entry=10,choices='10,20'"));
         }
+    }
+
+    #[test]
+    fn a_disabled_creature_is_retained_only_when_a_script_can_load_it() {
+        let source = vmangos_source();
+        let plan = collect_with_loads(&source, &full_scope(), &HashSet::from([2])).unwrap();
+        assert_eq!(
+            plan.spawns.iter().map(|row| row.0).collect::<Vec<_>>(),
+            [1, 2]
+        );
+        assert_eq!(collect(&source, &full_scope()).unwrap().spawns.len(), 1);
     }
 
     #[test]

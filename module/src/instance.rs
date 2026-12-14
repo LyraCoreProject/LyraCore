@@ -1094,23 +1094,25 @@ pub(crate) fn create_instance(
         copy.respawn_at = crate::time::timer_never(ctx);
         copy.despawn_at = crate::time::timer_never(ctx);
         // A hidden copy waits with its respawn off until its event or encounter reveals it.
-        let entity = if !crate::game_events::spawn_shows(ctx, spawn.guid)
-            || crate::encounter::dungeons::hidden(ctx, &copy)
-        {
-            None
-        } else if !crate::creatures::linking::can_spawn(ctx, &copy) {
-            copy.life_seq = 0;
-            copy.respawn_at = crate::time::now(ctx);
-            None
-        } else {
-            Some(crate::creatures::build_creature_entity(
-                ctx,
-                &copy,
-                &tmpl,
-                ctx.random(),
-                instance_id,
-            ))
-        };
+        let entity =
+            if copy.spawn_flags & lyracore_shared::constants::creature_spawn_flags::DISABLED != 0
+                || !crate::game_events::spawn_shows(ctx, spawn.guid)
+                || crate::encounter::dungeons::hidden(ctx, &copy)
+            {
+                None
+            } else if !crate::creatures::linking::can_spawn(ctx, &copy) {
+                copy.life_seq = 0;
+                copy.respawn_at = crate::time::now(ctx);
+                None
+            } else {
+                Some(crate::creatures::build_creature_entity(
+                    ctx,
+                    &copy,
+                    &tmpl,
+                    ctx.random(),
+                    instance_id,
+                ))
+            };
         let copied_guid = copy.guid;
         ctx.db.game_creature_spawn().insert(copy);
         copy_spawn_waypoints(ctx, spawn.guid, copied_guid, &mut next_waypoint_id)?;
@@ -1363,6 +1365,7 @@ pub(crate) fn teardown_instance_inner(ctx: &ReducerContext, instance_id: u64, de
     crate::creatures::onyxia::clear(ctx, instance_id);
     crate::creatures::blackwing::clear(ctx, instance_id);
     crate::creatures::brood_afflictions::clear(ctx, instance_id);
+    crate::creatures::patrol::clear_groups(ctx, instance_id);
     crate::creatures::students::clear(ctx, instance_id);
     crate::creatures::nefarian::clear(ctx, instance_id);
     molten_core::ragnaros::clear_instance(ctx, instance_id);

@@ -183,6 +183,13 @@ pub(crate) trait EventAiWorld {
     fn eventai_add_aura(&mut self, guid: u64, aura: super::ScriptAura) -> bool;
     fn eventai_remove_aura(&mut self, target_guid: u64, spell_id: u32) -> bool;
     fn eventai_send_nearby(&mut self, source: u64, send: super::NearbyEvent) -> bool;
+    fn eventai_group(
+        &mut self,
+        source: u64,
+        selected: u64,
+        action: super::relay::DirectGroup,
+        condition: u32,
+    ) -> bool;
     fn eventai_respawn(&mut self, source: u64, spawn: u64, even_alive: bool) -> bool;
     fn eventai_force_despawn(
         &mut self,
@@ -588,6 +595,7 @@ fn evaluate_rule<W: EventAiWorld>(
                             CreatureInstruction::Cast(_)
                                 | CreatureInstruction::ForcedCast(_)
                                 | CreatureInstruction::MapEvent(_)
+                                | CreatureInstruction::CreatureGroup(_)
                                 | CreatureInstruction::Object(_)
                                 | CreatureInstruction::AsExtraCreature(_)
                                 | CreatureInstruction::AsSelectedCreature(_)
@@ -1145,6 +1153,14 @@ fn execute_guarded_instruction<W: EventAiWorld>(
         CreatureInstruction::CustomAnimation(anim) => {
             action_outcome(world.eventai_custom_animation(context.creature_guid, *anim))
         }
+        CreatureInstruction::CreatureGroup(action) => {
+            let selected = context
+                .event_target_guid
+                .or(context.invoker_guid)
+                .or(context.current_target_guid)
+                .unwrap_or_default();
+            action_outcome(world.eventai_group(context.creature_guid, selected, *action, condition))
+        }
         CreatureInstruction::Object(command) => {
             let selected = context
                 .event_target_guid
@@ -1638,6 +1654,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::TurnTo(_)
         | CreatureInstruction::DistanceFromTarget(_)
         | CreatureInstruction::Follow(_)
+        | CreatureInstruction::CreatureGroup(_)
         | CreatureInstruction::Object(_)
         | CreatureInstruction::InstanceWrite(_)
         | CreatureInstruction::NotifyEncounter(_) => false,
@@ -2736,6 +2753,16 @@ impl EventAiWorld for DatabaseWorld<'_> {
         );
         true
     }
+    fn eventai_group(
+        &mut self,
+        source: u64,
+        selected: u64,
+        action: super::relay::DirectGroup,
+        condition: u32,
+    ) -> bool {
+        action.apply(self.ctx, source, selected, condition).is_ok()
+    }
+
     fn eventai_respawn(&mut self, source: u64, spawn: u64, even_alive: bool) -> bool {
         let Some(actor) = self.ctx.db.game_world_entity().guid().find(source) else {
             return false;

@@ -1,7 +1,7 @@
 //! Script starts for nearby objects (68), groups (90) and zones (92). Each starts an independent
 //! generic script on the next map update, keeping the command's final target.
 use super::{nonzero_u32, parse_u32, queue_script, visit_objects, SearchCenter, OBJECT_RADIUS};
-use crate::{game_creature_spawn, game_world_entity};
+use crate::game_world_entity;
 use spacetimedb::ReducerContext;
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -153,7 +153,7 @@ impl StartForAll {
 }
 
 fn group_sources(ctx: &ReducerContext, actor: u64, scope: (u32, u64)) -> Result<Vec<u64>, String> {
-    use crate::creatures::patrol::game_creature_formation;
+    use crate::creatures::patrol;
 
     let units = ctx.db.game_world_entity();
     let unit = units
@@ -176,17 +176,11 @@ fn group_sources(ctx: &ReducerContext, actor: u64, scope: (u32, u64)) -> Result<
                 }
             }
         }
-    } else if let Some(spawn) = ctx.db.game_creature_spawn().guid().find(actor) {
-        if crate::creatures::students::unlinked(ctx, &spawn) {
-            return Ok(sources);
-        }
-        let source = crate::creatures::source_of(&spawn);
-        let groups = ctx.db.game_creature_formation();
-        let leader = groups
-            .source_guid()
-            .find(source)
-            .map_or(source, |row| row.leader_guid);
-        let members = groups.by_leader().filter(leader).map(|row| row.source_guid);
+    } else if let Some(slot) = patrol::slot(ctx, actor) {
+        let (source, leader) = (slot.source_guid, slot.leader_guid);
+        let members = patrol::members(ctx, scope.1, leader)
+            .into_iter()
+            .map(|row| row.source_guid);
         for peer in group_peers(source, leader, members) {
             // ScriptCommand_StartScriptOnGroup has no alive check. A corpse still
             // in this instance can run a child, including a respawn command.

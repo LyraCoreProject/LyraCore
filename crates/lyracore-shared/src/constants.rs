@@ -201,6 +201,7 @@ pub mod creature_immunity {
 
 /// The vmangos `SpawnFlags` bits the Module reads from a spawn's `spawn_flags`.
 pub mod creature_spawn_flags {
+    pub const DISABLED: u32 = 0x02;
     pub const ACTIVE: u32 = 0x01;
     pub const RANDOM_RESPAWN_TIME: u32 = 0x04;
     pub const DYNAMIC_RESPAWN_TIME: u32 = 0x08;

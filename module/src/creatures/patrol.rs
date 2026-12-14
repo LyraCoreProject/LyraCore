@@ -89,6 +89,8 @@ pub struct CreatureFormation {
 
 crate::outside_table_catalog!(game_creature_formation);
 
+pub(crate) use super::u2_b::{clear as clear_groups, members, slot};
+
 pub(crate) const FORMATION_MOVE: u32 = 1;
 pub(crate) const AGGRO_TOGETHER: u32 = 2;
 pub(crate) const EVADE_TOGETHER: u32 = 4;
@@ -195,28 +197,23 @@ fn summoned_squad(ctx: &ReducerContext, guid: u64) -> Option<(CreatureFormation,
 }
 
 pub(crate) fn group_peers(ctx: &ReducerContext, guid: u64, option: u32) -> Vec<u64> {
-    let Some(spawn) = ctx.db.game_creature_spawn().guid().find(guid) else {
+    let Some(unit) = crate::pass::unit(ctx, guid) else {
+        return Vec::new();
+    };
+    if unit.entry == super::gizelton::CORK {
+        if let Some((slot, members)) = super::gizelton::squad(ctx, guid, super::gizelton::CORK) {
+            return slot.recipients(option, members.into_iter());
+        }
+    }
+    let Some(slot) = slot(ctx, guid) else {
         return summoned_squad(ctx, guid)
             .map(|(slot, members)| {
                 slot.recipients(option, members.into_iter().filter(|&id| id != 0))
             })
             .unwrap_or_default();
     };
-    if spawn.entry == super::gizelton::CORK {
-        if let Some((slot, members)) = super::gizelton::squad(ctx, guid, spawn.entry) {
-            return slot.recipients(option, members.into_iter());
-        }
-    }
-    if super::students::unlinked(ctx, &spawn) {
-        return Vec::new();
-    }
-    let groups = ctx.db.game_creature_formation();
-    let Some(slot) = groups.source_guid().find(super::source_of(&spawn)) else {
-        return Vec::new();
-    };
-    let members = groups
-        .by_leader()
-        .filter(slot.leader_guid)
+    let members = members(ctx, unit.instance_id, slot.leader_guid)
+        .into_iter()
         .map(|row| row.source_guid);
     slot.recipients(option, members)
 }
@@ -226,10 +223,12 @@ pub(crate) fn formation(
     ctx: &ReducerContext,
     member: &crate::WorldEntity,
 ) -> Option<(CreatureFormation, Option<u64>)> {
-    let spawns = ctx.db.game_creature_spawn();
-    if let Some(slot) = super::u2_b::formation(ctx, member) {
-        let leader = slot.leader_guid;
-        return Some((slot, Some(leader)));
+    if let Some(slot) = slot(ctx, member.guid) {
+        if slot.source_guid == slot.leader_guid || !slot.moves_in_formation() {
+            return None;
+        }
+        let leader = living_peer(ctx, member, slot.leader_guid);
+        return Some((slot, leader));
     }
     if member.entry == 16383 {
         if let Some(slot) = crate::game_events::scourge::cities::formation(ctx, member.guid) {
@@ -246,15 +245,7 @@ pub(crate) fn formation(
             return Some((slot, leader));
         }
     }
-    let spawn = spawns.guid().find(member.guid)?;
-    let slot = ctx
-        .db
-        .game_creature_formation()
-        .source_guid()
-        .find(super::source_of(&spawn))
-        .filter(|slot| slot.source_guid != slot.leader_guid && slot.moves_in_formation())?;
-    let leader = living_peer(ctx, member, slot.leader_guid);
-    Some((slot, leader))
+    None
 }
 
 /// A living copy of this authored spawn in the member's world, excluding the member itself.
@@ -263,29 +254,16 @@ pub(crate) fn living_peer(
     member: &crate::WorldEntity,
     source: u64,
 ) -> Option<u64> {
-    if matches!(
-        member.entry,
-        1098..=1101
-            | 11564
-            | 11625
-            | 11626
-            | 17635
-            | 17647
-            | 17995
-            | 17996
-            | super::demetria::DEMETRIA
-            | super::demetria::TROOPER
-    ) && source != member.guid
-        && summoned_squad(ctx, member.guid).is_some_and(|(_, members)| members.contains(&source))
-    {
+    if source != member.guid && ctx.db.game_creature_spawn().guid().find(source).is_none() {
         return crate::pass::unit(ctx, source)
-            .filter(|unit| {
-                !unit.dead
-                    && unit.health > 0
-                    && unit.instance_id == member.instance_id
-                    && unit.map_id == member.map_id
+            .filter(|peer| {
+                !peer.is_player()
+                    && !peer.dead
+                    && peer.health > 0
+                    && peer.instance_id == member.instance_id
+                    && peer.map_id == member.map_id
             })
-            .map(|unit| unit.guid);
+            .map(|peer| peer.guid);
     }
     let spawns = ctx.db.game_creature_spawn();
     spawns
@@ -309,10 +287,8 @@ pub(crate) fn living_peer(
 }
 
 pub(crate) fn group_dead(ctx: &ReducerContext, member: &crate::WorldEntity, leader: u64) -> bool {
-    !ctx.db
-        .game_creature_formation()
-        .by_leader()
-        .filter(leader)
+    !members(ctx, member.instance_id, leader)
+        .into_iter()
         .any(|row| living_peer(ctx, member, row.source_guid).is_some())
 }
 

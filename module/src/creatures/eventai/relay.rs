@@ -500,6 +500,141 @@ pub enum RelayInstruction {
     TaxiPath(u32),
     Change(ScriptChange),
     InstanceWrite(crate::encounter::script::InstanceWrite),
+    CreatureGroup(GroupCommand),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GroupCommand {
+    Join(GroupJoin),
+    Leave,
+    Load(GroupLoad),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GroupJoin {
+    pub options: u32,
+    pub offset: super::FollowInstruction,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GroupLoad {
+    pub guid: u64,
+    pub with_group: bool,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DirectGroup {
+    pub participants: RelayParticipants,
+    pub command: GroupCommand,
+}
+
+impl DirectGroup {
+    pub(super) fn parse(encoded: &str) -> Result<Self, String> {
+        let (pair, command) = encoded.split_once('/').ok_or("missing group command")?;
+        Ok(Self {
+            participants: parse_participants(pair)?,
+            command: GroupCommand::parse(&command.split(':').collect::<Vec<_>>())?,
+        })
+    }
+
+    pub(super) fn apply(
+        self,
+        ctx: &ReducerContext,
+        source_guid: u64,
+        selected_guid: u64,
+        condition: u32,
+    ) -> Result<(), String> {
+        let actor = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(source_guid)
+            .ok_or("missing group actor")?;
+        // Resolve the same final pair and guard as a scheduled step, without opening a run.
+        let now = crate::time::now(ctx);
+        let run = RelayRun {
+            id: 0,
+            relay_id: 0,
+            definition_id: 0,
+            definition_version: 0,
+            catalogue_version: 0,
+            next_step: 0,
+            started_at: now,
+            due_at: now,
+            map_id: actor.map_id,
+            instance_id: actor.instance_id,
+            source_guid,
+            selected_guid,
+            saved_random_state: 0,
+            concurrency: RelayConcurrency::Parallel,
+            lifetime: RelayLifetime::MapOrInstance,
+            parent_run_id: 0,
+            source_life_seq: 0,
+            failure_policy: None,
+        };
+        if condition != 0 {
+            let (source, target, holds) = check_condition(ctx, &run, self.participants, condition)?;
+            if !holds {
+                return Err("group condition failed".into());
+            }
+            return self.command.apply(ctx, &run, source, target);
+        }
+        for (source, target) in resolve_participants(ctx, &run, self.participants)? {
+            self.command.apply(ctx, &run, source, target)?;
+        }
+        Ok(())
+    }
+}
+
+impl GroupCommand {
+    fn parse(fields: &[&str]) -> Result<Self, String> {
+        match fields {
+            ["join-group", options, distance, angle] if *angle != "random" => {
+                Ok(Self::Join(GroupJoin {
+                    options: u32::from(parse_u8(options)?),
+                    offset: super::loader::parse_follow(distance, angle)?,
+                }))
+            }
+            ["leave-group"] => Ok(Self::Leave),
+            ["load-creature", guid, group] => {
+                let guid = parse_u64(guid)?;
+                if guid == 0 {
+                    return Err("missing creature spawn".into());
+                }
+                Ok(Self::Load(GroupLoad {
+                    guid,
+                    with_group: parse_bool(group)?,
+                }))
+            }
+            _ => Err("invalid creature group command".into()),
+        }
+    }
+
+    fn apply(
+        self,
+        ctx: &ReducerContext,
+        run: &RelayRun,
+        guid: u64,
+        target: u64,
+    ) -> Result<(), String> {
+        match self {
+            Self::Join(join) => crate::creatures::u2_b::join(
+                ctx,
+                live_unit_in_run(ctx, run, guid)?,
+                live_unit_in_run(ctx, run, target)?,
+                join.offset,
+                join.options,
+            ),
+            Self::Leave => crate::creatures::u2_b::leave(ctx, live_unit_in_run(ctx, run, guid)?),
+            Self::Load(load) => crate::creatures::tick::load_creature(
+                ctx,
+                run.map_id,
+                run.instance_id,
+                load.guid,
+                load.with_group,
+            ),
+        }
+    }
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1872,6 +2007,9 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["interrupt-casts", spell, "delayed"] => {
             Ok(RelayInstruction::InterruptDelayedCasts(parse_u32(spell)?))
         }
+        ["join-group" | "leave-group" | "load-creature", ..] => {
+            GroupCommand::parse(&fields).map(RelayInstruction::CreatureGroup)
+        }
         ["join-patrol", offset, angle] if *angle != "random" => Ok(RelayInstruction::JoinPatrol(
             super::loader::parse_follow(offset, angle)?,
         )),
@@ -2703,6 +2841,14 @@ fn apply_leaf(
     participants: RelayParticipants,
     instruction: &RelayInstruction,
 ) -> Result<(), String> {
+    // A delayed map-only load can outlive both original participants.
+    if let RelayInstruction::CreatureGroup(command @ GroupCommand::Load(_)) = instruction {
+        if participants.source == RelaySubject::Source
+            && participants.target == RelaySubject::OptionalSelected
+        {
+            return command.apply(ctx, run, 0, 0);
+        }
+    }
     // A named spawn need not have a WorldEntity between decay and respawn.
     // Command 71 ignores the final target. In 17951 that target has just respawned.
     if let (RelayInstruction::RespawnCreature(even_alive), RelaySubject::CreatureGuid(guid)) =
@@ -2984,16 +3130,13 @@ fn apply_leaf_for_pair(
             crate::spell::interrupt_scripted(ctx, guid, *spell_id, true);
             Ok(())
         }
-        RelayInstruction::JoinPatrol(offset) => crate::creatures::u2_b::join(
-            ctx,
-            live_unit_in_run(ctx, run, guid)?,
-            live_unit_in_run(ctx, run, target_guid)?,
-            *offset,
-        ),
-        RelayInstruction::LeavePatrol => {
-            crate::creatures::u2_b::forget(ctx, guid);
-            Ok(())
-        }
+        RelayInstruction::CreatureGroup(command) => command.apply(ctx, run, guid, target_guid),
+        RelayInstruction::JoinPatrol(offset) => GroupCommand::Join(GroupJoin {
+            options: 1,
+            offset: *offset,
+        })
+        .apply(ctx, run, guid, target_guid),
+        RelayInstruction::LeavePatrol => GroupCommand::Leave.apply(ctx, run, guid, target_guid),
         RelayInstruction::FollowEscort(enabled) => {
             live_unit_in_run(ctx, run, guid)?;
             super::movement::escort(ctx, guid, enabled.then_some(target_guid))
@@ -4588,6 +4731,30 @@ mod tests {
             RelayInstruction::GameObject(GameObjectCommand::SetState(1))
         );
         assert!(parse_step("0,0,1,source>instance-gameobject:bad,set-go-state:0").is_err());
+    }
+    #[test]
+    fn creature_groups_share_validation_between_direct_and_delayed_actions() {
+        for wire in [
+            "join-group:255:1.25:-2",
+            "leave-group",
+            "load-creature:4294967297:1",
+        ] {
+            let direct = DirectGroup::parse(&format!("source>optional-selected/{wire}")).unwrap();
+            assert_eq!(
+                parse_instruction(wire).unwrap(),
+                RelayInstruction::CreatureGroup(direct.command)
+            );
+        }
+        for invalid in [
+            "join-group:256:0:0",
+            "join-group:1:NaN:0",
+            "join-group:1:2:random",
+            "load-creature:0:0",
+            "load-creature:1:2",
+        ] {
+            assert!(parse_instruction(invalid).is_err());
+            assert!(DirectGroup::parse(&format!("source>source/{invalid}")).is_err());
+        }
     }
 
     #[test]

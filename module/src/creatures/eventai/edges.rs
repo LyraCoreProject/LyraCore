@@ -6,7 +6,7 @@ use spacetimedb::{table, Table};
 use super::mobility::game_creature_ai_summon_origin;
 use super::{EventAiRequest, EventCondition, EventContext, EventKind};
 use crate::creatures::cycle::{aq_trash, formation_slot, Home, Point};
-use crate::creatures::patrol::game_creature_formation;
+use crate::creatures::patrol;
 use crate::creatures::tick::CreaturePathPoint;
 use crate::creatures::{
     ame, ashenvale_escorts, barrens_escorts, daphne, darkshore_follow, demetria, erland, grark,
@@ -302,7 +302,7 @@ crate::creatures::death_talon::reset(ctx,&creature);
     // Creature::LoadFromDB and AddToWorld set the initial state before OnSpawn scripts.
     if let Some(spawn) = ctx.db.game_creature_spawn().guid().find(payload.guid) {
         if spawn.spawn_flags & lyracore_shared::constants::creature_spawn_flags::ACTIVE != 0
-            || ctx.db.game_creature_formation().source_guid().find(crate::creatures::source_of(&spawn))
+            || patrol::slot(ctx, payload.guid)
                 .is_some_and(|slot| slot.moves_in_formation())
         {
             let mut state = super::mobility::initial_state(payload.guid, spawn.life_seq);
@@ -476,24 +476,16 @@ if matches!(payload.entry,11497|11484){if let Some(unit)=ctx.db.game_world_entit
 fn notify_group_death(ctx: &ReducerContext, victim: u64, entry: u32) {
     use crate::creatures::patrol::living_peer;
 
-    let Some(spawn) = ctx.db.game_creature_spawn().guid().find(victim) else {
+    let Some(slot) = patrol::slot(ctx, victim) else {
         return;
     };
-    let source = crate::creatures::source_of(&spawn);
-    if crate::creatures::students::unlinked(ctx, &spawn) {
-        return;
-    }
-    let groups = ctx.db.game_creature_formation();
-    let slot = groups.source_guid().find(source);
-    let leader = slot.as_ref().map_or(source, |row| row.leader_guid);
-    let members = groups
-        .by_leader()
-        .filter(leader)
-        .map(|row| (row.source_guid, row.options));
-    let options = slot.map(|row| row.options).unwrap_or_default();
     let Some(dead) = ctx.db.game_world_entity().guid().find(victim) else {
         return;
     };
+    let (source, leader, options) = (slot.source_guid, slot.leader_guid, slot.options);
+    let members = patrol::members(ctx, dead.instance_id, leader)
+        .into_iter()
+        .map(|row| (row.source_guid, row.options));
     for recipient in death_recipients(source, leader, options, members) {
         let Some(guid) = living_peer(ctx, &dead, recipient) else {
             continue;

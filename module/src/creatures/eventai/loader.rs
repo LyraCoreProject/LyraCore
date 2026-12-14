@@ -906,6 +906,9 @@ pub(crate) fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, St
 
 #[allow(clippy::too_many_lines)]
 fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
+    if let Some(action) = encoded.strip_prefix("group:") {
+        return super::relay::DirectGroup::parse(action).map(CreatureInstruction::CreatureGroup);
+    }
     if let Some(action) = encoded.strip_prefix("gameobject:") {
         return Ok(CreatureInstruction::Presentation(
             CreaturePresentationInstruction::GameObject(super::relay::EventAiGameObject::parse(

@@ -2,7 +2,7 @@
 use lyracore_package_delta::packed_creature_spawn_guid;
 use spacetimedb::{table, ReducerContext, Table};
 
-use super::{patrol::game_creature_formation, presentation::apply_relay_faction};
+use super::presentation::apply_relay_faction;
 use crate::{
     combat::reach::bounding_radius, game_creature_spawn, game_world_entity, spell, world,
     CreatureSpawn, WorldEntity,
@@ -182,13 +182,7 @@ fn group_leaders(ctx: &ReducerContext, instance: u64) -> [Option<u64>; 2] {
             .filter(source)
             .find(|s| s.instance_id == instance && s.map_id == MAP)?;
         ctx.db.game_world_entity().guid().find(boss.guid)?;
-        Some(
-            ctx.db
-                .game_creature_formation()
-                .source_guid()
-                .find(source)?
-                .leader_guid,
-        )
+        Some(super::patrol::slot(ctx, boss.guid)?.leader_guid)
     };
     BOSSES.map(leader)
 }

@@ -779,7 +779,9 @@ pub(crate) fn load_spawns(
     let maps = ctx.db.game_creature_spawn_map();
     for mut spawn in rows {
         let (guid, map_id) = (spawn.guid, spawn.map_id);
-        spawn.respawn_at = if lyracore_shared::instance::has_instance_population(map_id) {
+        spawn.respawn_at = if spawn.spawn_flags & constants::creature_spawn_flags::DISABLED != 0
+            || lyracore_shared::instance::has_instance_population(map_id)
+        {
             crate::time::timer_never(ctx)
         } else {
             now
@@ -798,6 +800,7 @@ pub(crate) fn load_spawns(
 fn clear_world_spawns(ctx: &ReducerContext) -> Result<(), String> {
     super::population::check_definitions(ctx)?;
     super::population::clear_all(ctx);
+    super::patrol::clear_groups(ctx, 0);
     let entities = ctx.db.game_world_entity();
     let spawns = ctx.db.game_creature_spawn();
 
