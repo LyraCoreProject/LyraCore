@@ -1908,7 +1908,7 @@ pub(crate) fn respawn(ctx: &ReducerContext, mut object: GameObject) {
     }
     object.despawned = false;
     object.respawn_at_micros = 0;
-    object.update(ctx);
+    let object = object.update(ctx);
     // vmangos Update adds a PvP banner with a Slow Open lock back with a reset packet to everyone.
     if template.is_some_and(|t| has_slow_open_lock(ctx, t.lock_id)) {
         crate::native::object::reset_state(ctx, object.guid);
