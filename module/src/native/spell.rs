@@ -118,7 +118,14 @@ pub(crate) fn cast_launch(
     if ctx.db.game_native_player().count() == 0 {
         return;
     }
-    let go_targets = if ground_point.is_none()
+    // A spell_scripts self-cast can place a persistent area at its unit target.
+    // Spell::SetTargetMap adds the destination without dropping TARGET_FLAG_UNIT.
+    let anchor = (triggered && launch.spell_id == 31725 && launch.target_guid != 0)
+        .then(|| ctx.db.game_world_entity().guid().find(launch.target_guid))
+        .flatten();
+    let go_targets = if let Some(unit) = anchor {
+        GoTargets::UnitArea(crate::world::position(ctx, &unit).point())
+    } else if ground_point.is_none()
         && units.is_empty()
         && matches!(go_targets(ctx, launch), GoTargets::Area)
     {
@@ -191,6 +198,7 @@ enum GoTargets {
         reflect_result: u8,
         ground_point: Option<(f32, f32, f32)>,
     },
+    UnitArea((f32, f32, f32)),
     /// A Ground Area with no immediate unit targets.
     Area,
 }
@@ -691,6 +699,17 @@ fn spell_go(
     let (caster, spell) = (row.caster_guid, row.spell_id);
     match go_targets {
         GoTargets::Area => codec::build_spell_go_area(caster, spell),
+        GoTargets::UnitArea(point) => {
+            use wow_world_messages::vanilla::SpellCastTargets_SpellCastTargetFlags_Unit;
+            let mut go = codec::build_spell_go_dest(caster, spell, point);
+            go.targets.target_flags =
+                go.targets
+                    .target_flags
+                    .set_unit(SpellCastTargets_SpellCastTargetFlags_Unit {
+                        unit_target: Guid::new(row.target_guid),
+                    });
+            go
+        }
         GoTargets::Unit => {
             let swing_miss = (row.is_completion && row.damage == 0)
                 .then(|| swing_miss_info(row.swing_hit_info))
@@ -1000,6 +1019,31 @@ mod tests {
                 .unwrap();
             assert!(matches!(go.0, EventAudience::Everyone));
         }
+    }
+
+    #[test]
+    fn felsteed_nightmare_reaches_rider_and_observers_with_unit_and_destination() {
+        let mut row = event();
+        row.caster_guid = 22;
+        row.target_guid = 22;
+        row.spell_id = 31725;
+        row.is_completion = false;
+        let packets = launch_messages(
+            &row,
+            None,
+            GoTargets::UnitArea((14900.0, 14500.0, 500.0)),
+            true,
+        );
+        let [(EventAudience::Everyone, packet)] = packets.as_slice() else {
+            panic!("expected one broadcast")
+        };
+        assert_eq!(packet.opcode, 0x0132);
+        assert_eq!(&packet.body[4..8], &31725u32.to_le_bytes());
+        assert_eq!(&packet.body[10..16], &[0, 0, 66, 0, 1, 22]);
+        assert_eq!(
+            &packet.body[16..],
+            [14900f32, 14500.0, 500.0].map(f32::to_le_bytes).concat()
+        );
     }
 
     #[test]
