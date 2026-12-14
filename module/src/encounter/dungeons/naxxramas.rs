@@ -2,6 +2,7 @@
 pub(crate) mod frostwyrm_lair;
 pub(crate) mod gothik;
 pub(crate) mod horsemen;
+pub(crate) mod patchwerk;
 pub(crate) mod sapphiron;
 
 use super::*;
@@ -289,6 +290,7 @@ pub(crate) fn clear(ctx: &ReducerContext, instance: u64) {
     frostwyrm_lair::clear(ctx, instance);
     gothik::clear(ctx, instance);
     horsemen::clear(ctx, instance);
+    patchwerk::clear(ctx, instance);
     sapphiron::clear(ctx, instance);
     clear_heigan(ctx, instance);
 }
