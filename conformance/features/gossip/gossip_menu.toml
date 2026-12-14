@@ -92,7 +92,7 @@ symbol = "ConditionKind::from_code"
 evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
 
 [[known_gaps]]
-description = "Condition 31 reads unit and NPC flags, including the quest giver bit in condition 14871 for menu 6227. Other source update fields and GameObject flags are unavailable."
+description = "Condition 31 reads unit and NPC flags, including the quest giver bit in condition 14871 for menu 6227. It also reads projected GameObject flags. Other source update fields remain unavailable."
 path = "crates/lyracore-shared/src/condition.rs"
 symbol = "ConditionKind::from_code"
 evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
@@ -126,12 +126,6 @@ description = "gossip.menu-script requires a reachable menu and a fully translat
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "compile_script"
 evidence = "See importer/src/world_import_gossip.rs plan_with_scripts and the historical census in conformance/vmangos-port-census/gossip.md. Remeasure after reimport."
-
-[[known_gaps]]
-description = "gossip.option-condition full-world 28 of 1152: the option's condition reaches a kind the Module cannot read, so the option never shows; 28 of 1280 conditional greetings likewise never show."
-path = "importer/src/world_import_gossip.rs"
-symbol = "plan"
-evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10, because local imports are paused; the next Compatibility Manifest confirms it."
 
 [[known_gaps]]
 description = "gossip.option-script historically selected 241 of 526. The import requires a reachable menu and every command to translate for each starting pair. Both compilers now support all 19 meeting stone commands. Remeasure after reimport to count the options reachable through imported menus."
@@ -170,7 +164,7 @@ symbol = "line_of_sight"
 evidence = "vmangos d9173eca Conditions.cpp:445-466 and Object.cpp:1754-1774. Snapshot 46417908 uses 2319 for reversed sight and 981 and 268 for movement."
 
 [[known_gaps]]
-description = "Condition 50 cannot look up a copied GameObject by original spawn GUID inside an instance. Condition 49 distinguishes ready and activated objects but lacks separate not-ready and just-deactivated states."
+description = "Condition 49 distinguishes ready and activated objects but lacks separate not-ready and just-deactivated states."
 path = "module/src/condition.rs"
-symbol = "with_object"
-evidence = "vmangos d9173eca Conditions.cpp:554-568. All seven condition 50 rows in World Source 46417908 reference placed objects on map 0 or 1."
+symbol = "object_loot_state"
+evidence = "vmangos d9173eca Conditions.cpp:554-568. The Module projects two loot states in object_loot_state."

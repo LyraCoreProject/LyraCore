@@ -1,6 +1,6 @@
 //! Stinky's Escape and the shared waypoint scheduler for active escorts.
 use super::{
-    ame, ashenvale_escorts, barrens_escorts, daphne, erland,
+    ame, arathi_escorts, ashenvale_escorts, barrens_escorts, breen, daphne, erland,
     eventai::{self, RelayFlagOperation},
     grark,
     leg::ScriptedMove,
@@ -83,6 +83,9 @@ fn schedule(ctx: &ReducerContext, delay_ms: u64) -> ScheduleAt {
 }
 
 fn route(entry: u32, quest: u32) -> Option<(Route, Option<u32>)> {
+    if (entry, quest) == (breen::ENTRY, breen::QUEST) {
+        return Some((&[], None));
+    }
     if (entry, quest) == (miran::ENTRY, miran::QUEST) {
         return Some((miran::PATH, None));
     }
@@ -90,6 +93,7 @@ fn route(entry: u32, quest: u32) -> Option<(Route, Option<u32>)> {
         Some((PATH, Some(113)))
     } else {
         ame::route(entry, quest)
+            .or_else(|| arathi_escorts::route(entry, quest))
             .or_else(|| erland::route(entry, quest))
             .or_else(|| rinji::route(entry, quest))
             .or_else(|| grark::route(entry, quest))
@@ -140,6 +144,8 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
         quest_escorts::GALEN | quest_escorts::THERYLUNE | quest_escorts::DALINDA
     ) {
         quest_escorts::start(ctx, &unit, player);
+    } else if entry == breen::ENTRY {
+        breen::start(ctx, unit);
     } else if entry == daphne::ENTRY {
         daphne::start(ctx, actor);
     } else if entry == melizza::ENTRY {
@@ -152,6 +158,8 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
         volcor::start(ctx, actor, player, quest);
     } else if entry == torek::ENTRY {
         torek::start(ctx, &unit, player);
+    } else if matches!(entry, arathi_escorts::KINELORY | arathi_escorts::PROFESSOR) {
+        arathi_escorts::start(ctx, &unit, player);
     } else if entry == ame::ENTRY {
         ame::start(ctx, actor);
     } else if entry == erland::ENTRY {
@@ -183,7 +191,7 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
         outrunner_spoke: false,
         rinji_interrupted: false,
         remaining_summons: 0,
-        range_check_ms: 1000,
+        range_check_ms: if entry == breen::ENTRY { 3000 } else { 1000 },
     });
 }
 
@@ -328,6 +336,11 @@ fn reached(ctx: &ReducerContext, unit: &WorldEntity, row: &mut IgnatzEscort) {
     row.elapsed_ms = 0;
     if unit.entry == ENTRY {
         ignatz_reached(ctx, unit, row.player, point);
+    } else if matches!(
+        unit.entry,
+        arathi_escorts::KINELORY | arathi_escorts::PROFESSOR
+    ) {
+        arathi_escorts::reached(ctx, unit, row.player, point);
     } else if unit.entry == ame::ENTRY {
         ame::reached(ctx, unit, row.player, point);
     } else if unit.entry == erland::ENTRY {
@@ -469,6 +482,7 @@ fn advance(
                 || daphne::running(unit.entry, row.next)
                 || tapoke::running(unit.entry, row.next)
                 || barrens_escorts::running(unit.entry, row.next)
+                || arathi_escorts::running(unit.entry, row.next)
                 || rinji::running(unit.entry, row.next),
             travel_ms: 0,
             pathfinding: unit.entry != tapoke::ENTRY,
@@ -535,8 +549,9 @@ pub fn advance_ignatz(ctx: &ReducerContext, row: IgnatzEscort) {
     let delta = now.saturating_sub(row.last_ms);
     row.last_ms = now;
     let fighting = unit.in_combat() || eventai::movement::returning_home(ctx, row.actor);
-    let check_range =
-        !(fighting || unit.entry == volcor::ENTRY && usize::from(row.next) == path.len());
+    let check_range = !(fighting
+        || unit.entry == breen::ENTRY
+        || unit.entry == volcor::ENTRY && usize::from(row.next) == path.len());
     if check_range
         && abandoned(
             ctx,
@@ -555,6 +570,7 @@ pub fn advance_ignatz(ctx: &ReducerContext, row: IgnatzEscort) {
         daphne::shoot(ctx, &unit);
     }
     let pause = match unit.entry {
+        breen::ENTRY => breen::update(ctx, &unit, &mut row, delta),
         melizza::ENTRY => melizza::pause(ctx, &unit, &mut row, delta),
         volcor::ENTRY => volcor::pause(ctx, &unit, &mut row, delta),
         tapoke::ENTRY => tapoke::pause(ctx, &unit, &mut row, delta),

@@ -1076,8 +1076,8 @@ fn operands(row: Condition) -> Result<(), Unavailable> {
         K::NearbyPlayer => a <= 2 && signed_b > 0,
         K::Gender => a <= 1,
         K::HealthPercent | K::ManaPercent => (1..=100).contains(&a) && b <= 2,
-        // The unit flags and NPC flags update fields in build 5875.
-        K::HasFlag => matches!(a, 46 | 147),
+        // GameObject, unit and NPC flags in build 5875.
+        K::HasFlag => matches!(a, 9 | 46 | 147),
         K::Reaction => a <= 7 && b <= 2,
         K::PvpRank => a <= 14 && b <= 2,
         K::LocalTime => a <= 23 && b <= 59 && c <= 23 && d <= 59,

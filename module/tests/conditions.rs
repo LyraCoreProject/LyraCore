@@ -1568,3 +1568,96 @@ fn an_instance_chest_checks_loot_against_its_original_spawn() {
     take(FIXTURE_BLADE).expect_err("the copy guid is not a spawn");
     take(FIXTURE_JERKY).expect("the source spawn matches");
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_quest_checks_the_local_object_copy_by_original_spawn_and_projected_flags() {
+    use lyracore_shared::{condition::flag, guid};
+    const ENTRY: u32 = 931_180;
+    const SPAWN: u32 = 931_181;
+    const FITS: u32 = 931_182;
+    const BOTH: u32 = 931_183;
+    const FLAGS: u32 = 931_184;
+    const ORIGINAL: u32 = 931_185;
+    let shard = realm("condition-object-copy");
+    let giver = spawn_beside(&shard, SCENARIO_QUESTGIVER_ENTRY);
+    for guid in [CHARACTER, giver] {
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET map_id = 0, instance_id = 7 WHERE guid = {guid}"
+        ));
+    }
+    shard.assert_call(
+        "debug_spawn_gameobject",
+        &[
+            &ENTRY.to_string(),
+            "3",
+            "0",
+            "0",
+            "0",
+            "100",
+            "100",
+            "100",
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    let copy = support::number::<u64>(
+        &shard.query_rows(&format!(
+            "SELECT guid FROM game_gameobject WHERE template_entry = {ENTRY}"
+        ))[0],
+        "guid",
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject SET instance_id = 7 WHERE guid = {copy}"
+    ));
+    insert_condition(&shard, FITS, ConditionKind::ObjectFits, [SPAWN, BOTH]);
+    insert_condition(&shard, BOTH, ConditionKind::All, [FLAGS, ORIGINAL]);
+    insert_condition(&shard, FLAGS, ConditionKind::HasFlag, [9, 16]);
+    insert_condition(&shard, ORIGINAL, ConditionKind::SpawnGuid, [SPAWN, 0]);
+    for id in [FLAGS, ORIGINAL] {
+        shard.assert_sql(&format!(
+            "UPDATE game_gossip_condition SET flags = {} WHERE condition_id = {id}",
+            flag::SWAP_TARGETS
+        ));
+    }
+    shard.assert_sql(&format!(
+        "UPDATE game_quest_template SET condition_id = {FITS} WHERE entry = {SCENARIO_QUEST}"
+    ));
+    let accept = || {
+        outcome(
+            &shard,
+            "debug_accept_quest",
+            &[
+                &CHARACTER.to_string(),
+                &giver.to_string(),
+                &SCENARIO_QUEST.to_string(),
+            ],
+        )
+    };
+    let source = guid::compose(guid::GAMEOBJECT, u64::from(SPAWN));
+    shard.insert_row(
+        "game_gameobject_copy",
+        &[
+            ("guid", &copy),
+            ("source_guid", &source),
+            ("instance_id", &8u64),
+        ],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET flags = 16 WHERE entry = {ENTRY}"
+    ));
+    accept().expect_err("a different instance owns the mapping");
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject_copy SET instance_id = 7 WHERE guid = {copy}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET flags = 0 WHERE entry = {ENTRY}"
+    ));
+    accept().expect_err("the local copy lacks the flag");
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET flags = 16 WHERE entry = {ENTRY}"
+    ));
+    accept().expect("the local copy has both the authored spawn id and the flag");
+}

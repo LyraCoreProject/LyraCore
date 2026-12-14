@@ -50,6 +50,7 @@ fn initial(name: &str, entry: u32, draw: impl FnOnce() -> u32) -> Option<(Object
 }
 
 pub(super) fn shown(ctx: &ReducerContext, object: &GameObject, respawning: bool) {
+    crate::quest::replacements::returned(ctx, object);
     if object.template_entry == 181136 && !respawning {
         crate::creatures::eventai::scourge::circle(ctx, object, true);
         return;
