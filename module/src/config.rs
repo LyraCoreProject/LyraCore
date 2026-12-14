@@ -76,15 +76,27 @@ pub struct ServerConfig {
     pub corpse_reclaim_delay_pvp: bool,
 }
 
-/// The stored row, or the column defaults when the Shard has none yet.
+/// Only init seeds the shipped Realm settings. A missing row on an existing
+/// Shard keeps the legacy collision gate off until the operator restores it.
 pub(crate) fn server_config(ctx: &ReducerContext) -> ServerConfig {
-    ctx.db.game_config().id().find(0).unwrap_or(ServerConfig {
+    ctx.db
+        .game_config()
+        .id()
+        .find(0)
+        .unwrap_or_else(|| ServerConfig {
+            vmap_enabled: false,
+            ..initial_server_config()
+        })
+}
+
+pub(crate) fn initial_server_config() -> ServerConfig {
+    ServerConfig {
         id: 0,
         xp_rate: 1.0,
         nav_enabled: true,
         hosts_instances: true,
         bots_idle: false,
-        vmap_enabled: false,
+        vmap_enabled: true,
         nav_coverage_enabled: false,
         movement_height_checks_enabled: false,
         characters_per_realm: 10,
@@ -100,7 +112,15 @@ pub(crate) fn server_config(ctx: &ReducerContext) -> ServerConfig {
         allow_two_side_accounts: false,
         corpse_reclaim_delay_pve: true,
         corpse_reclaim_delay_pvp: true,
-    })
+    }
+}
+
+#[test]
+fn a_new_realm_enables_world_model_checks_but_not_movement_height_enforcement() {
+    let config = initial_server_config();
+    assert!(config.vmap_enabled);
+    assert!(!config.movement_height_checks_enabled);
+    assert!(!config.nav_coverage_enabled);
 }
 
 pub(crate) fn save_server_config(ctx: &ReducerContext, config: ServerConfig) {
