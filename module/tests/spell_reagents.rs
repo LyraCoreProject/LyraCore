@@ -236,6 +236,11 @@ fn native_mage(name: &str) -> Standalone {
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    // Changing class leaves the original Northshire home valid on the world map.
+    shard.insert_row(
+        "game_map",
+        &[("id", &0), ("map_type", &0), ("name", &"Eastern Kingdoms")],
+    );
     // Enter with a real 100-mana pool. Without both stats rows the mage's maximum is zero.
     shard.assert_sql("UPDATE game_character SET race = 1, class = 8, level = 1 WHERE guid = 1");
     shard.insert_row(

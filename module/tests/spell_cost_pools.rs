@@ -33,9 +33,10 @@ fn fixture(name: &str, spell_power_type: u8) -> Standalone {
     shard
 }
 
-// The creature tick regenerates mana and decays rage, which would move the pool a test reads.
+// Character regeneration runs on the melee tick, creature regeneration on the movement tick.
 fn stop_regeneration(shard: &Standalone) {
     shard.clear_schedule("game_creature_move_schedule");
+    shard.clear_schedule("game_melee_schedule");
 }
 
 fn entity(shard: &Standalone) -> Row {
@@ -229,19 +230,25 @@ fn an_item_spell_casts_without_its_cost_for_a_caster_without_that_pool() {
     );
 }
 
-fn creature_fixture(name: &str, spell_power_type: u8) -> (Standalone, u64) {
+fn creature_fixture(name: &str, spell_power_type: u8, mana: u32) -> (Standalone, u64) {
     let mut shard = Standalone::start(name);
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_seed_scenario_fixtures", &[]);
     shard.assert_call("debug_spawn_player_entity", &["1"]);
+    // Spawn determines the pool type. Setting current power alone would give the wolf rage.
+    if mana > 0 {
+        shard.assert_sql(&format!(
+            "UPDATE game_creature_template SET mana = {mana}, max_level_mana = {mana}, \
+             unit_class = {MAGE_CLASS} WHERE entry = {TEST_WOLF_ENTRY}"
+        ));
+    }
     shard.assert_call(
         "debug_spawn_at_feet",
         &["1", &TEST_WOLF_ENTRY.to_string(), "1.0"],
     );
     stop_regeneration(&shard);
-    shard.clear_schedule("game_melee_schedule");
     let creature = shard
         .query_rows(&format!(
             "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
@@ -317,8 +324,13 @@ fn holds_spell_aura(shard: &Standalone, creature: u64) -> bool {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_creature_that_holds_mana_pays_a_mana_cost() {
-    let (shard, creature) = creature_fixture("cost-pool-creature-mana", MANA);
-    shard.assert_call("debug_set_power", &[&creature.to_string(), "50"]);
+    let (shard, creature) = creature_fixture("cost-pool-creature-mana", MANA, 50);
+    let before = creature_row(&shard, creature);
+    assert_eq!(
+        number::<u32>(&before, "unit_bytes_0") >> 24,
+        u32::from(MANA)
+    );
+    assert_eq!(number::<u32>(&before, "power"), 50);
     cast_creature_spell(&shard, creature);
     assert_eq!(
         number::<u32>(&creature_row(&shard, creature), "power"),
@@ -329,7 +341,7 @@ fn a_creature_that_holds_mana_pays_a_mana_cost() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_creature_that_holds_too_little_mana_is_refused_a_mana_cost() {
-    let (shard, creature) = creature_fixture("cost-pool-creature-mana-short", MANA);
+    let (shard, creature) = creature_fixture("cost-pool-creature-mana-short", MANA, 50);
     shard.assert_call("debug_set_power", &[&creature.to_string(), "5"]);
     refuse_creature_spell(&shard, creature, "not enough power: have 5, need 10");
     assert_eq!(number::<u32>(&creature_row(&shard, creature), "power"), 5);
@@ -339,11 +351,15 @@ fn a_creature_that_holds_too_little_mana_is_refused_a_mana_cost() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_creature_without_mana_casts_a_mana_spell_free() {
-    let (shard, creature) = creature_fixture("cost-pool-creature-no-mana", MANA);
+    let (shard, creature) = creature_fixture("cost-pool-creature-no-mana", MANA, 0);
+    let before = creature_row(&shard, creature);
     assert_eq!(
-        number::<u32>(&creature_row(&shard, creature), "max_power"),
-        0
+        number::<u32>(&before, "unit_bytes_0") >> 24,
+        u32::from(RAGE)
     );
+    assert_eq!(number::<u32>(&before, "max_power"), 1000);
+    assert_eq!(number::<u8>(&before, "reserve_power_type"), u8::MAX);
+    assert_eq!(number::<u32>(&before, "reserve_max_power"), 0);
     cast_creature_spell(&shard, creature);
     assert!(holds_spell_aura(&shard, creature));
     assert_eq!(number::<u32>(&creature_row(&shard, creature), "power"), 0);
@@ -352,7 +368,7 @@ fn a_creature_without_mana_casts_a_mana_spell_free() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_creature_pays_a_health_cost_from_health() {
-    let (shard, creature) = creature_fixture("cost-pool-creature-health", HEALTH);
+    let (shard, creature) = creature_fixture("cost-pool-creature-health", HEALTH, 0);
     cast_creature_spell(&shard, creature);
     assert_eq!(
         number::<u32>(&creature_row(&shard, creature), "health"),
@@ -363,7 +379,7 @@ fn a_creature_pays_a_health_cost_from_health() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_creature_is_refused_a_health_cost_at_or_below_the_health_it_takes() {
-    let (shard, creature) = creature_fixture("cost-pool-creature-health-short", HEALTH);
+    let (shard, creature) = creature_fixture("cost-pool-creature-health-short", HEALTH, 0);
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET health = {COST} WHERE guid = {creature}"
     ));
@@ -378,7 +394,7 @@ fn a_creature_is_refused_a_health_cost_at_or_below_the_health_it_takes() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_creature_in_a_stance_casts_a_rage_spell_at_0_rage_and_keeps_0_rage() {
-    let (shard, creature) = creature_fixture("cost-pool-creature-stance", RAGE);
+    let (shard, creature) = creature_fixture("cost-pool-creature-stance", RAGE, 0);
     shard.assert_call("debug_seed_warrior_forms", &[]);
     let guid = creature.to_string();
     shard.assert_call(
