@@ -23,6 +23,7 @@ pub mod event_kind {
     pub const TARGET_STUNNED: u8 = 20;
     pub const YOU_LOGOUT: u8 = 21;
     pub const TARGET_LOGOUT: u8 = 22;
+    pub const TRIAL_ACCOUNT: u8 = 23;
 }
 
 // Resolve item and template fields in the offer transaction to avoid relay read races.

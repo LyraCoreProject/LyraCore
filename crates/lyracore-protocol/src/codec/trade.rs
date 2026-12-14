@@ -24,6 +24,7 @@ pub fn build_trade_event(kind: u8, other_guid: u64, payload: &str) -> Option<Ser
         kind::TARGET_STUNNED => Some(SMSG_TRADE_STATUS::TargetStunned),
         kind::YOU_LOGOUT => Some(SMSG_TRADE_STATUS::YouLogout),
         kind::TARGET_LOGOUT => Some(SMSG_TRADE_STATUS::TargetLogout),
+        kind::TRIAL_ACCOUNT => Some(SMSG_TRADE_STATUS::TrialAccount),
         kind::IGNORE_YOU => Some(SMSG_TRADE_STATUS::IgnoreYou),
         kind::TRADE_ACCEPT => Some(SMSG_TRADE_STATUS::TradeAccept),
         kind::BACK_TO_TRADE => Some(SMSG_TRADE_STATUS::BackToTrade),
