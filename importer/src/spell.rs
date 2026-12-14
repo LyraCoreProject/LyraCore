@@ -1777,7 +1777,8 @@ fn resolve_effect_kind(
             A_FORM_ENTRY_CHANCE
         } else if rage_regen {
             A_PERIODIC_ENERGIZE
-        } else if (aura == AuraMod::ModCritPercent && s.equipment[0] != u32::MAX)
+        } else if (aura == AuraMod::ModCritPercent
+            && !matches!(s.equipment[0], u32::MAX | ITEM_CLASS_WEAPON))
             || (aura == AuraMod::ModPowerRegen
                 && s.effect_misc_value[i] != u32::from(power_type::MANA))
         {
@@ -6367,7 +6368,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn equip_review_9132_weapon_restricted_crit_is_inert_for_casts_as_well_as_equipping() {
+    fn missile_crit_keeps_its_weapon_filter_on_equip() {
         let mut dbc = fixture_tables();
         dbc.spells = vec![Spell {
             id: 9132,
@@ -6381,8 +6382,10 @@ pub(crate) mod tests {
             ..Default::default()
         }];
         let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
-        assert_eq!(rows.effects[0].kind, A_INERT);
-        assert!(!rows.effects[0].equip_supported);
+        assert_eq!(rows.effects[0].kind, A_MOD_COMBAT);
+        assert_eq!(rows.effects[0].p0, i32::from(COMBAT_CRIT));
+        assert!(rows.effects[0].equip_supported);
+        assert_eq!(rows.headers[0].equipped_item_subclass_mask, 327692);
     }
 
     #[test]
