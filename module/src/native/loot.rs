@@ -148,9 +148,9 @@ fn open_refusal(target: u64, refusal: LootRefusal) -> Rollback {
     let failure = match refusal {
         LootRefusal::LootTagIneligible => LootMethodError::DidntKill,
         LootRefusal::OutOfRange => LootMethodError::TooFar,
+        LootRefusal::LooterDead => LootMethodError::PlayerNotFound,
         LootRefusal::NoLootSource
         | LootRefusal::LooterUnavailable
-        | LootRefusal::LooterDead
         | LootRefusal::NothingToLoot
         | LootRefusal::ItemUnavailable
         | LootRefusal::InventoryFull
@@ -374,6 +374,18 @@ pub(super) fn show_chest(
     }
 }
 
+fn looter_error(player_flags: u32, unit_bytes_1: u32, stunned: bool) -> Option<LootMethodError> {
+    if player_flags & lyracore_shared::constants::player_flags::NO_PLAY_TIME != 0 {
+        Some(LootMethodError::PlayTimeExceeded)
+    } else if unit_bytes_1 & 0xff != 0 {
+        Some(LootMethodError::Notstanding)
+    } else if stunned {
+        Some(LootMethodError::Stunned)
+    } else {
+        None
+    }
+}
+
 pub(super) fn receive(
     ctx: &ReducerContext,
     connection: ConnectionId,
@@ -383,8 +395,18 @@ pub(super) fn receive(
     let open_loot = || open_loot(ctx, connection);
     let handled: Result<(), Rollback> = match message {
         ClientOpcodeMessage::CMSG_LOOT(c) => {
-            super::actor(ctx, guid)?;
+            let actor = super::actor(ctx, guid)?;
             let target = c.guid.guid();
+            if actor.dead {
+                return Err(open_refusal(target, LootRefusal::LooterDead).into());
+            }
+            if let Some(error) = looter_error(
+                actor.player_flags,
+                actor.unit_bytes_1,
+                crate::spell::is_stunned(ctx, guid),
+            ) {
+                return Err(loot_error(target, error, LootRefusal::LooterUnavailable).into());
+            }
             let money = ctx
                 .db
                 .game_world_entity()
@@ -398,6 +420,8 @@ pub(super) fn receive(
                 crate::loot::open_creature_corpse(ctx, guid, target)
             };
             reached.map_err(|reason| open_refusal(target, reason))?;
+            crate::spell::interrupt_non_melee_spells(ctx, guid, 0);
+            crate::spell::break_auras_on_gameobject_use(ctx, guid);
             // Player::SendLoot releases even a window on this same corpse. This can
             // free the round-robin turn before we compute the new listing.
             close_window(ctx, guid);
@@ -695,4 +719,23 @@ pub(super) fn dynamic_flags(ctx: &ReducerContext, entity: &crate::WorldEntity, v
         }
     }
     entity.dynamic_flags
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loot_checks_play_time_then_stand_state_then_stun() {
+        for (flags, pose, stunned, code) in [
+            (0x2000, 1, true, 11),
+            (0, 1, true, 8),
+            (0, 7, false, 8),
+            (0, 0, true, 9),
+        ] {
+            let error = looter_error(flags, pose, stunned).unwrap();
+            assert_eq!(codec::build_loot_error_response(1, error).1[9], code);
+        }
+        assert_eq!(looter_error(0x1000, 0x100, false), None);
+    }
 }

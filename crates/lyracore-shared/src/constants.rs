@@ -44,6 +44,8 @@ pub mod player_flags {
     pub const PVP_DESIRED: u32 = 0x0200;
     pub const HIDE_HELM: u32 = 0x0400;
     pub const HIDE_CLOAK: u32 = 0x0800;
+    pub const PARTIAL_PLAY_TIME: u32 = 0x1000;
+    pub const NO_PLAY_TIME: u32 = 0x2000;
     pub const HIDE_EQUIPMENT: u32 = HIDE_HELM | HIDE_CLOAK;
 }
 

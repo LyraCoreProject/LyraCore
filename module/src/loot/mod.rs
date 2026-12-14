@@ -1275,6 +1275,22 @@ pub(crate) fn claim_money(
     Ok(())
 }
 
+// Player::LootMoney applies the recipient's restriction after division. Group notifications
+// still carry the original quotient, even when the purse receives less.
+fn credited_money(purse: u32, share: u32, flags: u32) -> u32 {
+    use lyracore_shared::constants::player_flags;
+    const MAX_MONEY: u32 = i32::MAX as u32 - 1;
+    let payment = if flags & player_flags::PARTIAL_PLAY_TIME != 0 {
+        share / 2
+    } else {
+        share
+    };
+    if flags & player_flags::NO_PLAY_TIME != 0 || payment == 0 {
+        return purse;
+    }
+    purse.saturating_add(payment).min(MAX_MONEY)
+}
+
 fn pay_money(ctx: &ReducerContext, mut looter: WorldEntity, amount: u32, recipients: &[u64]) {
     let looter_guid = looter.guid;
     let shares = split_money(amount, recipients, looter_guid);
@@ -1282,9 +1298,9 @@ fn pay_money(ctx: &ReducerContext, mut looter: WorldEntity, amount: u32, recipie
     // Credit the looter in this local copy to avoid overwriting a separately updated purse.
     for &(recipient_guid, share) in &shares {
         if recipient_guid == looter_guid {
-            looter.money = looter.money.saturating_add(share);
+            looter.money = credited_money(looter.money, share, looter.player_flags);
         } else if let Some(mut member) = entities.guid().find(recipient_guid) {
-            member.money = member.money.saturating_add(share);
+            member.money = credited_money(member.money, share, member.player_flags);
             member.update(ctx);
         }
     }
@@ -1571,6 +1587,19 @@ pub(crate) fn refresh_lootable(ctx: &ReducerContext, corpse_guid: u64) {
 mod tests {
     use super::*;
     use crate::world::Position;
+
+    #[test]
+    fn loot_payments_clamp_at_the_normal_purse_limit() {
+        assert_eq!(credited_money(2_147_483_645, 10, 0), 2_147_483_646);
+        assert_eq!(credited_money(100, 13, 0), 113);
+    }
+
+    #[test]
+    fn play_time_restrictions_apply_to_each_share_after_division() {
+        assert_eq!(credited_money(100, 13, 0x1000), 106);
+        assert_eq!(credited_money(100, 13, 0x2000), 100);
+        assert_eq!(credited_money(100, 13, 0x3000), 100);
+    }
 
     #[test]
     fn ordinary_and_quest_candidates_have_independent_limits_in_drop_order() {
