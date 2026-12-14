@@ -1133,6 +1133,10 @@ fn corpse_money_pays_each_nearby_member_once_and_discards_the_remainder() {
             (SMSG_LOOT_MONEY_NOTIFY, 8u32.to_le_bytes().as_slice())
         ]
     );
-    exchange(&mut stage.connection, CMSG_LOOT_MONEY, vec![]);
+    // An empty purse refuses the duplicate request without any client reply.
+    let duplicate = stage
+        .connection
+        .call("native_world_receive", json!([CMSG_LOOT_MONEY, []]));
+    assert_eq!(duplicate.err().as_deref(), Some("native_reply:[]"));
     assert_eq!(balances(), [a + 8, b + 8, c, 0]);
 }

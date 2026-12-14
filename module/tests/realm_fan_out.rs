@@ -426,9 +426,14 @@ fn a_guild_and_an_officer_line_reach_each_listener_once_and_skip_an_ignorer_and_
             ("is_ignore", &true),
         ],
     );
-    // Keep the guild above the minimum rank count. Otherwise rank repair
-    // replaces our chat-only rank 1 with the stock Officer rank.
-    for rank in 1..lyracore_shared::guild::MIN_RANKS as u32 {
+    // debug_report_guild publishes the guild and repairs its missing ranks.
+    // Replace the entire list, including the fixture's extra leader row.
+    realm.shard.assert_sql_database(
+        &realm.realm,
+        "DELETE FROM game_guild_rank WHERE guild_id = 71",
+    );
+    for rank in 0..lyracore_shared::guild::MIN_RANKS as u32 {
+        let rights = if rank == 0 { u32::MAX } else { 0x0043 };
         realm.shard.insert_row_database(
             &realm.realm,
             "game_guild_rank",
@@ -437,7 +442,7 @@ fn a_guild_and_an_officer_line_reach_each_listener_once_and_skip_an_ignorer_and_
                 ("guild_id", &71u32),
                 ("rank_id", &rank),
                 ("name", &format!("Member {rank}")),
-                ("rights", &0x0043u32),
+                ("rights", &rights),
             ],
         );
     }

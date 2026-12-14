@@ -403,6 +403,21 @@ fn login_requires_the_first_rank_and_only_upgrades_a_known_specialization() {
     for id in [2018, 9787] {
         shard.assert_call("debug_learn_spell", &[&guid.to_string(), &id.to_string()]);
     }
+    // Create-info spells can be present without their templates in the
+    // small fixture catalogue. The specialization scan checks every entry.
+    for row in shard.query_rows(&format!(
+        "SELECT spell_id FROM game_player_spell WHERE character_guid = {guid}"
+    )) {
+        let id = row["spell_id"].parse::<u32>().unwrap();
+        if shard
+            .query_rows(&format!(
+                "SELECT spell_id FROM game_spell WHERE spell_id = {id}"
+            ))
+            .is_empty()
+        {
+            buff(&shard, id, T_SELF);
+        }
+    }
     for (entry, teacher, lesson) in [
         (5307, 17042, 17039),
         (5283, 9790, 9788),
