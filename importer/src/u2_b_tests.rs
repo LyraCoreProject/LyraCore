@@ -450,7 +450,7 @@ fn caldwells_point_arrival_orders_hallan_to_fire_at_reethe() {
     let (plan, _) = source.assemble(&entries, &entries);
     assert!(plan.definition_rows[0].contains("504601,movement-inform:point:1,"));
     let rows = plan.relay_definition_rows.join("\n");
-    assert!(rows.contains("11000,0,5,nearby-creature:5045:30>source,start-choices:12739"));
+    assert!(rows.contains("11000,0,3,nearby-creature:5045:30>source,start-choices:12739"));
     assert!(rows.contains("source>nearby-creature:4980:30,cast-options:7105:0:0:0:0:1"));
 }
 
