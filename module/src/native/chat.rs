@@ -72,6 +72,7 @@ fn command_route(chat: &CMSG_MESSAGECHAT_ChatType, lang: u32, text: &str) -> Opt
 
 #[derive(Debug, PartialEq, Eq)]
 enum PlayerCommand {
+    PersonalXpRate(Option<String>),
     Account,
     ClearAccountData,
     Save,
@@ -212,6 +213,59 @@ fn on_off(arg: &str) -> Result<Option<bool>, ()> {
     }
 }
 
+fn check_personal_rate(raw: &str, min: f32, max: f32, gm: bool) -> Result<f32, String> {
+    let rate = raw
+        .parse::<f32>()
+        .ok()
+        .filter(|rate| rate.is_finite())
+        .ok_or_else(|| NO_HELP.to_string())?;
+    if rate < min {
+        return Err(format!("You can't set XP rate below {min}!"));
+    }
+    if !gm && rate > max {
+        return Err(format!("You can't set XP rate above {max}!"));
+    }
+    Ok(rate)
+}
+
+fn modify_xp(ctx: &ReducerContext, guid: u64, raw: Option<String>) -> String {
+    let bound = |key| {
+        crate::package_config::config_row(ctx, "world", key)
+            .and_then(|row| row.value.parse::<f32>().ok())
+            .filter(|v| v.is_finite() && *v >= 0.0)
+            .unwrap_or(1.0)
+    };
+    let gm = crate::helpers::account_rank(ctx, guid) >= 3;
+    let rate = match check_personal_rate(
+        raw.as_deref().unwrap_or(""),
+        bound("Rate.XP.Personal.Min"),
+        bound("Rate.XP.Personal.Max"),
+        gm,
+    ) {
+        Ok(rate) => rate,
+        Err(message) => return message,
+    };
+    let target = if gm {
+        super::available_entity(ctx, guid)
+            .ok()
+            .map_or(0, |actor| actor.target_guid)
+    } else {
+        0
+    };
+    let (target, whose) = if target == 0 || target == guid {
+        (guid, "your".to_string())
+    } else {
+        let Some(character) = crate::helpers::character_by_guid(ctx, target)
+            .filter(|_| super::has_world_session(ctx, target))
+        else {
+            return "No character selected.".into();
+        };
+        (target, format!("{}'s", character.name))
+    };
+    crate::xp::set_personal_rate(ctx, target, rate);
+    format!("You have changed {whose} XP rate to {rate} times normal experience gain.")
+}
+
 // FindCommand takes the first prefix in table order, before checking availability.
 // "s" belongs to server, "d" to debug and "di" to die. Never expand tool names.
 fn player_command(body: &str) -> Option<PlayerCommand> {
@@ -226,6 +280,12 @@ fn player_command(body: &str) -> Option<PlayerCommand> {
         } else {
             None
         }
+    } else if abbreviation(name, "modify", 1) && abbreviation(subcommand, "xprate", 1) {
+        let (_, rest) = command_parts(args);
+        let (value, _) = command_parts(rest);
+        Some(PlayerCommand::PersonalXpRate(
+            (!value.is_empty()).then(|| value.to_owned()),
+        ))
     } else if name.eq_ignore_ascii_case("wr") {
         Some(match on_off(subcommand) {
             Ok(change) => PlayerCommand::WhisperRestriction(change),
@@ -388,6 +448,7 @@ pub(super) fn receive(
                         Some("Saved account data cleared.".into())
                     }
                     // Live state is already durable. persist_entity closes the played-time span.
+                    Some(PlayerCommand::PersonalXpRate(raw)) => Some(modify_xp(ctx, guid, raw)),
                     Some(PlayerCommand::Save) => Some("Player saved.".into()),
                     Some(PlayerCommand::Dismount) => {
                         if crate::taxi::is_in_flight(ctx, guid) {
@@ -1677,6 +1738,20 @@ mod tests {
             command_route(&Chat::Say, language::COMMON, ".god on"),
             Some(CommandRoute::DotSay)
         );
+    }
+
+    #[test]
+    fn personal_xp_rates_obey_both_bounds_and_leave_the_world_command_alone() {
+        assert_eq!(
+            player_command("modify xprate 1.5"),
+            Some(PlayerCommand::PersonalXpRate(Some("1.5".into())))
+        );
+        assert_eq!(player_command("xprate 2"), None);
+        assert_eq!(check_personal_rate("1.5", 0.0, 2.0, false), Ok(1.5));
+        assert!(check_personal_rate("0", 1.0, 2.0, true).is_err());
+        assert!(check_personal_rate("3", 1.0, 2.0, false).is_err());
+        assert_eq!(check_personal_rate("3", 1.0, 2.0, true), Ok(3.0));
+        assert!(check_personal_rate("NaN", 0.0, 2.0, true).is_err());
     }
 
     #[test]

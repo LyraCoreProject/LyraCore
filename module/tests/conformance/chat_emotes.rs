@@ -817,3 +817,34 @@ fn verification_unlocks_public_chat_without_changing_private_channels() {
     shard.assert_call("set_account_verified", &[&account, "true"]);
     assert_eq!(named_chat(&mut own, 14, 7, general).len(), 1);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn personal_xp_is_bounded_and_expires_on_a_fresh_login() {
+    let (shard, guid, _) = fixture("personal-xp-rate");
+    shard.assert_call("set_gm_level", &[r#""Conformance""#, "0"]);
+    let mut own = enter(&shard, guid);
+    let current = || {
+        shard.query_rows(&format!(
+            "SELECT rate FROM game_character_xp_rate WHERE character_guid = {guid}"
+        ))
+    };
+    assert_eq!(
+        whisper_command(&mut own, ".modify xprate 1.5"),
+        [system_line("You can't set XP rate above 1!")]
+    );
+    assert!(current().is_empty());
+    shard.assert_call(
+        "set_package_config",
+        &[r#""world""#, r#""Rate.XP.Personal.Max""#, r#""2""#, "true"],
+    );
+    assert_eq!(
+        whisper_command(&mut own, ".modify xprate 1.5"),
+        [system_line(
+            "You have changed your XP rate to 1.5 times normal experience gain."
+        )]
+    );
+    assert_eq!(current()[0]["rate"].parse::<f32>().unwrap(), 1.5);
+    let _replacement = enter(&shard, guid);
+    assert!(current().is_empty());
+}

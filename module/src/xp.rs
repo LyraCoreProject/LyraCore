@@ -1,11 +1,63 @@
 use lyracore_shared::packing::power_type;
-use spacetimedb::{log, ReducerContext};
+use spacetimedb::{log, table, ReducerContext, Table};
 
 use crate::game_character;
 use crate::game_world_entity;
 use crate::WorldEntity;
 
 pub(crate) const LEVEL_CAP: u32 = 60;
+
+// Player::m_personalXpRate belongs to the current login. Preserve it through
+// World transfers, but discard it on a fresh login, including after a crash.
+#[table(accessor = game_character_xp_rate)]
+pub struct PersonalXpRate {
+    #[primary_key]
+    pub character_guid: u64,
+    pub rate: f32,
+}
+
+crate::character_owned!(delete, fn sweep_delete_game_character_xp_rate(ctx, character_guid) {
+    clear_personal_rate(ctx,character_guid);
+});
+crate::character_owned!(transfer, fn sweep_transfer_game_character_xp_rate(ctx, character_guid, io) {
+    table = game_character_xp_rate,
+    primary_key = character_guid,
+});
+
+pub(crate) fn clear_personal_rate(ctx: &ReducerContext, guid: u64) {
+    ctx.db
+        .game_character_xp_rate()
+        .character_guid()
+        .delete(guid);
+}
+
+pub(crate) fn set_personal_rate(ctx: &ReducerContext, guid: u64, rate: f32) {
+    clear_personal_rate(ctx, guid);
+    ctx.db.game_character_xp_rate().insert(PersonalXpRate {
+        character_guid: guid,
+        rate,
+    });
+}
+
+fn personal_rate(ctx: &ReducerContext, guid: u64) -> f32 {
+    ctx.db
+        .game_character_xp_rate()
+        .character_guid()
+        .find(guid)
+        .map_or(1.0, |row| row.rate)
+}
+
+fn scale_personal(amount: u32, rate: f32) -> u32 {
+    if rate == 1.0 {
+        amount
+    } else {
+        (amount as f32 * rate) as u32
+    }
+}
+
+pub(crate) fn pet_personal_award(ctx: &ReducerContext, owner: u64, award: u32) -> u32 {
+    scale_personal(award, personal_rate(ctx, owner))
+}
 
 pub struct XpEvent {
     pub killed_guid: u64,
@@ -420,8 +472,13 @@ fn award_xp(ctx: &ReducerContext, attacker_guid: u64, killed_guid: u64, base: u3
     if p.dead || base == 0 || xp_capped(ctx, &p) {
         return;
     }
-    let base = u32::try_from(adjusted_xp(p.player_flags, base, crate::gm::xprate_bp(ctx)))
-        .unwrap_or(u32::MAX);
+    let base = u32::try_from(adjusted_xp(
+        p.player_flags,
+        base,
+        crate::gm::xprate_bp(ctx),
+        personal_rate(ctx, p.guid),
+    ))
+    .unwrap_or(u32::MAX);
     if base == 0 {
         return;
     }
@@ -486,7 +543,12 @@ pub(crate) fn grant_xp_with_notice(
     if p.dead || amount == 0 || xp_capped(ctx, p) {
         return;
     }
-    let amount = adjusted_xp(p.player_flags, amount, crate::gm::xprate_bp(ctx));
+    let amount = adjusted_xp(
+        p.player_flags,
+        amount,
+        crate::gm::xprate_bp(ctx),
+        personal_rate(ctx, p.guid),
+    );
     if amount == 0 {
         return;
     }
@@ -494,7 +556,7 @@ pub(crate) fn grant_xp_with_notice(
     apply_xp(ctx, p, amount);
 }
 
-fn adjusted_xp(flags: u32, mut amount: u32, rate_bp: u32) -> u64 {
+fn adjusted_xp(flags: u32, mut amount: u32, rate_bp: u32, personal: f32) -> u64 {
     use lyracore_shared::constants::player_flags::{NO_PLAY_TIME, PARTIAL_PLAY_TIME};
     if flags & NO_PLAY_TIME != 0 {
         return 0;
@@ -502,7 +564,7 @@ fn adjusted_xp(flags: u32, mut amount: u32, rate_bp: u32) -> u64 {
     if flags & PARTIAL_PLAY_TIME != 0 {
         amount /= 2;
     }
-    u64::from(amount) * u64::from(rate_bp) / 10_000
+    u64::from(scale_personal(amount, personal)) * u64::from(rate_bp) / 10_000
 }
 
 fn apply_xp(ctx: &ReducerContext, p: &mut WorldEntity, amount: u64) {
@@ -605,10 +667,13 @@ mod tests {
     #[test]
     fn play_limits_reduce_xp_before_personal_rates_and_rest() {
         use lyracore_shared::constants::player_flags::{NO_PLAY_TIME, PARTIAL_PLAY_TIME};
-        assert_eq!(super::adjusted_xp(0, 11, 20_000), 22);
-        assert_eq!(super::adjusted_xp(PARTIAL_PLAY_TIME, 11, 20_000), 10);
+        assert_eq!(super::adjusted_xp(PARTIAL_PLAY_TIME, 11, 10_000, 1.5), 7);
+        assert_eq!(super::adjusted_xp(0, 11, 10_000, 0.0), 0);
+        assert_eq!(super::scale_personal(11, 1.5), 16);
+        assert_eq!(super::adjusted_xp(0, 11, 20_000, 1.0), 22);
+        assert_eq!(super::adjusted_xp(PARTIAL_PLAY_TIME, 11, 20_000, 1.0), 10);
         assert_eq!(
-            super::adjusted_xp(NO_PLAY_TIME | PARTIAL_PLAY_TIME, 11, 20_000),
+            super::adjusted_xp(NO_PLAY_TIME | PARTIAL_PLAY_TIME, 11, 20_000, 1.0),
             0
         );
     }
