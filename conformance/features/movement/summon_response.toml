@@ -12,6 +12,8 @@ prerequisites = []
 tests = [
     { path = "module/tests/summoning_ritual.rs", function = "two_participants_complete_the_ritual_and_the_accepted_target_lands_at_the_portal", rung = "durable_module" },
     { path = "module/tests/summoning_ritual.rs", function = "the_warlock_cancelling_during_the_ritual_cast_removes_the_portal_and_offers_nothing", rung = "durable_module" },
+    { path = "module/tests/taxi_activation.rs", function = "a_summon_response_stops_the_taxi_and_takes_the_latest_offer", rung = "durable_module" },
+    { path = "module/tests/taxi_activation.rs", function = "a_refused_battleground_summon_spends_the_offer", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -27,21 +29,3 @@ description = "The summon recording covers acceptance. Declining a summon and re
 path = "module/src/native/summon.rs"
 symbol = "receive"
 evidence = "wire-harness 46d6173 summon_ritual_accept records acceptance. vmangos d9173eca src/game/Handlers/MovementHandler.cpp HandleSummonResponseOpcode"
-
-[[known_gaps]]
-description = "A Character who takes a taxi with a pending Summon Offer cannot accept it in flight. vmangos stops the flight, clears the route and teleports the Character."
-path = "module/src/native/summon.rs"
-symbol = "receive"
-evidence = "Source reading at d9173eca. MovementHandler.cpp WorldSession::HandleSummonResponseOpcode calls Player.cpp Player::SummonIfPossible for a living Character outside combat. receive calls actor, which rejects a flyer before accept."
-
-[[known_gaps]]
-description = "If a second Summon Offer replaces the first, a response naming the first summoner is refused. vmangos accepts the current unexpired offer regardless of the guid in the response."
-path = "module/src/summoning_ritual.rs"
-symbol = "accept"
-evidence = "Source reading at d9173eca. MovementHandler.cpp WorldSession::HandleSummonResponseOpcode ignores the packet fields and calls Player.cpp Player::SummonIfPossible(true). accept filters by offer.summoner_guid."
-
-[[known_gaps]]
-description = "When an eligible Character accepts a Summon Offer and the teleport fails, LyraCore rolls back the acceptance and leaves the offer open for another attempt. vmangos consumes the offer before trying the teleport."
-path = "module/src/native/summon.rs"
-symbol = "receive"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L19646-L19673"

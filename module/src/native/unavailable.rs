@@ -160,20 +160,6 @@ fn is_obsolete(opcode: u32) -> bool {
     )
 }
 
-pub(super) fn responses(msg: &ClientOpcodeMessage) -> Option<Vec<Packet>> {
-    let response = match msg {
-        ClientOpcodeMessage::CMSG_MOUNTSPECIAL_ANIM => unavailable("Mount flourishes"),
-        _ => return None,
-    };
-    Some(vec![response])
-}
-
-fn unavailable(service: &str) -> Packet {
-    message(ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(
-        codec::build_gm_system_message(format!("{service} are not available on this realm.")),
-    )))
-}
-
 fn raw_responses(opcode: u32, body: &[u8]) -> Option<Vec<Packet>> {
     match opcode {
         // vmangos drops overlong names before checking permission for `.goname`.

@@ -1301,3 +1301,35 @@ fn a_ghost_chooses_a_spirit_healer_in_reach_and_pays_its_penalties() {
         "a living Character cannot be resurrected again"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn falling_below_the_void_threshold_halves_current_health_and_returns_to_the_graveyard() {
+    let shard = fixture("movement-void", 1);
+    shard.insert_row(
+        "game_graveyard",
+        &[
+            ("id", &5_101_000),
+            ("x", &150),
+            ("y", &200),
+            ("z", &30),
+            ("name", &"Return"),
+        ],
+    );
+    link_graveyard(&shard, [100.0, 200.0, 30.0], 5_101_000);
+    shard.assert_call("debug_teleport", &["1", "0", "100", "200", "30", "0"]);
+    shard.assert_sql("UPDATE game_world_entity SET health = 81, max_health = 100 WHERE guid = 1");
+    let heartbeat = |z: &str, time: &str| {
+        shard.assert_call(
+            "gw_movement_update",
+            &[&actor("1"), "238", "[]", "100", "200", z, "0", time],
+        );
+    };
+    heartbeat("-500", "1");
+    assert_eq!(entity(&shard)["health"], "81");
+    heartbeat("-501", "2");
+    let player = entity(&shard);
+    assert_eq!(player["health"], "41");
+    assert_eq!(player["dead"], "false");
+    assert_eq!(support::position(&player), (150.0, 200.0, 30.0));
+}

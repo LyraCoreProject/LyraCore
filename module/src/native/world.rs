@@ -708,18 +708,6 @@ pub(super) fn receive(
     if super::unavailable::is_ignored(&message) || super::charm::ignores(ctx, guid, &message) {
         return Ok(());
     }
-    if let Some(packets) = super::unavailable::responses(&message) {
-        for packet in packets {
-            super::send_raw(
-                ctx,
-                connection.connection_id,
-                packet.opcode,
-                packet.body,
-                false,
-            );
-        }
-        return Ok(());
-    }
     let id = connection.connection_id;
     let routed = super::auction::receive(ctx, id, guid, message)
         .or_else(|unhandled| {
@@ -792,6 +780,15 @@ pub(super) fn receive(
         Err(Unhandled::Declined(message)) => message,
     };
     let response = match message {
+        ClientOpcodeMessage::CMSG_MOUNTSPECIAL_ANIM => {
+            let packet = super::bounded(ServerOpcodeMessage::SMSG_MOUNTSPECIAL_ANIM(
+                lyracore_protocol::messages::vanilla::SMSG_MOUNTSPECIAL_ANIM {
+                    guid: lyracore_protocol::messages::Guid::new(guid),
+                },
+            ));
+            super::visibility::broadcast(ctx, guid, packet.opcode, packet.body, false);
+            return Ok(());
+        }
         ClientOpcodeMessage::CMSG_COMPLETE_CINEMATIC => {
             if let Some(mut viewer) = super::world_session(ctx, guid).filter(|v| v.cinematic_active)
             {

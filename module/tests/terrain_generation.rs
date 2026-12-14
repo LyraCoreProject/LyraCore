@@ -571,3 +571,72 @@ fn a_terrain_activation_leaves_a_discarded_vmap_generations_coverage_alone() {
         "a discarded generation's coverage is not cleared"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn increased_breath_preserves_air_spent_and_survives_the_next_tick() {
+    use lyracore_package_delta::packed_spell_effect_id;
+    use lyracore_shared::spell::taxonomy::{A_FLAG, P_FLAG, T_SELF};
+    const SPELL: u32 = 5_099_302;
+
+    let shard = shard("terrain-long-breath");
+    let (cx, cy) = cell(NEAR);
+    let mut water = support::flat_terrain_cell(cx, cy, 60.0, ELWYNN);
+    water["has_liquid"] = json!(true);
+    water["liquid_level"] = json!(65.0);
+    shard.assert_call(
+        "debug_put_terrain_cells",
+        &["0", &json!([water]).to_string()],
+    );
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &SPELL),
+            ("name", &"Long breath"),
+            ("duration_ms", &600_000),
+            ("spell_level", &1),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(SPELL, 0)),
+            ("spell_id", &SPELL),
+            ("kind", &A_FLAG),
+            ("target", &T_SELF),
+            ("base_points", &50),
+            ("p_0_kind", &P_FLAG),
+            ("p_1", &155),
+        ],
+    );
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    zone_at(&shard, NEAR, 1000);
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([42])).unwrap();
+    wire.call("debug_native_enter_world", json!([PLAYER_GUID]))
+        .unwrap();
+    shard.assert_call("debug_advance_roll_batch", &["20"]);
+    let cast = wire
+        .call("debug_force_cast", json!([PLAYER_GUID, SPELL]))
+        .unwrap();
+    let timer = lyracore_protocol::world::encode(
+        &lyracore_protocol::codec::build_breath_timer_start(true, 89_000, 90_000),
+    )
+    .unwrap();
+    assert!(cast
+        .packets()
+        .iter()
+        .any(|p| p.opcode == Some(timer.opcode) && p.body == timer.body));
+    let air = || {
+        shard.query_rows("SELECT remaining_air_micros FROM game_breath_state WHERE entity_guid = 1")
+            [0]["remaining_air_micros"]
+            .clone()
+    };
+    shard.assert_call("debug_advance_roll_batch", &["20"]);
+    assert_eq!(air(), "88000000");
+    zone_at(&shard, FAR, 1100);
+    zone_at(&shard, NEAR, 1200);
+    assert_eq!(air(), "90000000");
+    shard.assert_call("debug_shed_spell_auras", &["1", &SPELL.to_string()]);
+    assert_eq!(air(), "60000000");
+}

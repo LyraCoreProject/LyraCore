@@ -3,7 +3,7 @@ mod support;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::movement_flags::FORWARD;
 use lyracore_shared::opcodes::movement as m;
-use lyracore_shared::spell::taxonomy::{A_CONTROL, M_ROOT, M_STUN};
+use lyracore_shared::spell::taxonomy::{A_CONTROL, M_FEAR, M_POLY, M_ROOT, M_STUN};
 use lyracore_test_support::{NativeAudience, NativePacket, ReducerConnection};
 use serde_json::json;
 use support::Standalone;
@@ -179,7 +179,14 @@ fn the_motion_permit_ends_with_root_stun_death_and_teleport_and_returns_after_th
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_spawn_player_entity", &[&PLAYER.to_string()]);
-    for (spell_id, mechanic) in [(ROOT, M_ROOT), (STUN, M_STUN)] {
+    const FEAR: u32 = 5_091_004;
+    const CONFUSE: u32 = 5_091_005;
+    for (spell_id, mechanic, source) in [
+        (ROOT, M_ROOT, 0),
+        (STUN, M_STUN, 0),
+        (FEAR, M_FEAR, 7),
+        (CONFUSE, M_POLY, 5),
+    ] {
         shard.insert_row(
             "game_spell",
             &[
@@ -196,6 +203,7 @@ fn the_motion_permit_ends_with_root_stun_death_and_teleport_and_returns_after_th
                 ("spell_id", &spell_id),
                 ("kind", &A_CONTROL),
                 ("p_0", &mechanic),
+                ("p_1", &source),
                 ("p_0_kind", &3),
             ],
         );
@@ -209,13 +217,27 @@ fn the_motion_permit_ends_with_root_stun_death_and_teleport_and_returns_after_th
     session.sample(&shard);
     assert!(permitted(&shard), "a free mover holds a permit");
 
-    for (spell_id, hold) in [(ROOT, "root"), (STUN, "stun")] {
+    for (spell_id, hold) in [
+        (ROOT, "root"),
+        (STUN, "stun"),
+        (FEAR, "fear"),
+        (CONFUSE, "confusion"),
+    ] {
         shard.assert_call(
             "debug_force_cast",
             &[&PLAYER.to_string(), &spell_id.to_string()],
         );
         assert!(!permitted(&shard), "a {hold} withdraws the permit");
+        session.wire.drain_packets();
         session.sample(&shard);
+        if matches!(spell_id, FEAR | CONFUSE) {
+            assert!(!session
+                .wire
+                .drain_packets()
+                .iter()
+                .any(|packet| packet.opcode == Some(m::MSG_MOVE_HEARTBEAT as u16)
+                    && relays_movement_of(packet, session.wire.connection_id())));
+        }
         assert!(
             !permitted(&shard),
             "a movement under a {hold} grants no permit"

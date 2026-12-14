@@ -3,13 +3,15 @@ id = "mount_flourish"
 system = "movement"
 scope = "A mounted Character can play the mount flourish animation."
 requests = ["0x0171"]
-replies = []
+replies = ["0x0172"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["mount_flourish"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
+tests = [
+    { path = "module/tests/taxi_activation.rs", function = "mount_flourish_includes_the_rider_and_observers_even_on_foot", rung = "durable_module" },
+]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -18,12 +20,6 @@ symbol = "WorldSession::HandleMountSpecialAnimOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "The Module returns an unavailable response for CMSG_MOUNTSPECIAL_ANIM."
-path = "module/src/native/unavailable.rs"
-symbol = "responses"
-evidence = "module/src/native/unavailable.rs; docs/benilla-compatibility.md#missing-gameplay-and-deliberate-responses; scenario mount_flourish steps unmounted and mounted: vmangos d9173eca src/game/Handlers/MovementHandler.cpp:974 HandleMountSpecialAnimOpcode sends SMSG_MOUNTSPECIAL_ANIM to the rider and nearby players, mounted or not"
 
 [[known_gaps]]
 description = "After Summon Felsteed (5784), the rider and watcher miss the second SMSG_SPELL_GO for Summon Nightmare (31725). The rider also misses the five-second Aura duration."

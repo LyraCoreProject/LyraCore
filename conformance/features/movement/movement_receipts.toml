@@ -18,6 +18,11 @@ symbol = "WorldSession::HandleForceSpeedChangeAckOpcodes"
 [real_client]
 status = "unverified"
 
+[[tests]]
+path = "native-host/src/motion.rs"
+function = "skipped_time_advances_only_the_permitted_movers_nonzero_clock"
+rung = "unit"
+
 [[known_gaps]]
 description = "Stock-client use of MSG_MOVE_SET_RAW_POSITION_ACK, MSG_MOVE_TIME_SKIPPED is unverified; vmangos marks them unhandled. Check whether the client sends any of them and what result to preserve."
 path = "module/src/native/mod.rs"
@@ -71,12 +76,6 @@ description = "The runner receives an extra SMSG_SPELL_COOLDOWN when casting Spr
 path = "module/src/native/spell.rs"
 symbol = "cooldown_message"
 evidence = "movement_receipts, sprint, runner. The survey at af56e35f5 with local changes sends 0x0134. The vmangos d9173eca Golden Trace at harness 050b2854 has no such reply. LyraCore 867dc2487 cast_event_messages sends the caster the cooldown."
-
-[[known_gaps]]
-description = "CMSG_MOVE_TIME_SKIPPED advances the Module clock but leaves the Native Host's last accepted movement time unchanged."
-path = "native-host/src/motion.rs"
-symbol = "Mover::follows"
-evidence = "vmangos d9173eca MovementHandler.cpp:989–1000 advances ctime and stime. native-host/src/mod.rs:322–343 updates Mover only for a motion::pose, which excludes the skipped-time opcode."
 
 [[known_gaps]]
 description = "LyraCore ignores CMSG_MOVE_SPLINE_DONE. vmangos consumes the pending completion once, relocates the mover and sends observers a heartbeat or stop according to its movement flags."
