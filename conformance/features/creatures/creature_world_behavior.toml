@@ -1257,6 +1257,16 @@ path = "module/src/creatures/doomgrip.rs"
 function = "doomgrip_wakes_only_living_constructs_within_twenty_yards"
 rung = "unit"
 
+[[tests]]
+path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
+function = "gordok_brute_trades_bruising_blow_for_backhand_once_it_enrages_below_thirty_percent"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/dire_maul_brute.rs"
+function = "gordok_brute_taunts_on_three_of_five_rolls_and_names_its_target"
+rung = "unit"
+
 [[known_gaps]]
 description = "Lunar Festival displays cast at insertion, so observers may see coalesced movement."
 path = "module/src/creatures/festival.rs"
@@ -2043,12 +2053,6 @@ description = "Creature 11391 Vilebranch Speaker: missing encounter or AI notifi
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 1139104 command 37, rule 1139104, refused eventai.encounter-state:11391:5:4. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 11441 Gordok Brute: missing phase or HP rules, presentation or state, speech; vmangos C++ AI `npc_gordok_brute`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2304 `npc_gordok_brute` (GetAI_mob_gordok_brute). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 11460 Alzzin's Minion: missing casts; vmangos C++ AI `npc_alzzins_minion`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."

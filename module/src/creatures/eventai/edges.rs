@@ -172,6 +172,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         crate::creatures::dathrohan::aggro(ctx, &unit);
         crate::creatures::stratholme_named::aggro(ctx, &unit);
         crate::creatures::doomgrip::aggro(ctx, &unit, target);
+        crate::creatures::dire_maul_brute::aggro(ctx, &unit, target);
         crate::creatures::wing_buffet::aggro(ctx, &unit);
         crate::creatures::renataki::aggro(ctx, &unit);
         crate::creatures::mandokir::aggro(ctx, &unit, target);
@@ -980,6 +981,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     crate::creatures::dathrohan::reset(ctx, &creature);
     crate::creatures::wing_buffet::reset(ctx, &creature);
     crate::creatures::plugger::reset(ctx, &creature);
+    crate::creatures::dire_maul_brute::reset(ctx, &creature);
     crate::creatures::dark_touched::reset(ctx, &creature);
     crate::creatures::wyrmthalak::reset(ctx, &creature);
     crate::creatures::clockwork::on_evade(ctx, &creature);

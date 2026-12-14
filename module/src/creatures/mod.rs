@@ -91,6 +91,7 @@ mod cleaner;
 mod clockwork;
 mod dark_touched;
 pub(crate) mod death_talon;
+mod dire_maul_brute;
 pub(crate) mod dire_maul_reactions;
 mod faulk;
 pub(crate) mod gothik_adds;
