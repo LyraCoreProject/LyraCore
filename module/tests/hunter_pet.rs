@@ -678,11 +678,22 @@ fn an_out_pet_returns_at_world_entry_and_a_dismissed_pet_stays_away() {
     let shard = hunter("hunter-pet-world-entry");
     let wild = wild_boar(&shard, HUNTER);
     shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
-    let tamed = live_pet(&shard).expect("tamed pet");
+    let mut tamed = live_pet(&shard).expect("tamed pet");
+    let saved = shard.query_rows("SELECT pet_id FROM game_hunter_pet WHERE owner_guid = 1");
+    assert_eq!(saved.len(), 1);
     bind_session(&shard);
 
     relog(&shard);
-    assert_eq!(live_pet(&shard), Some(tamed));
+    let mut returned = live_pet(&shard).expect("pet restored on login");
+    // A fresh world GUID prevents stale pet commands from reaching the next life.
+    let guid = returned.remove("guid").unwrap();
+    assert_ne!(guid, tamed.remove("guid").unwrap());
+    assert_eq!(returned, tamed);
+    let links = shard.query_rows(&format!(
+        "SELECT hunter_pet_id FROM game_live_pet_kind WHERE pet_guid = {guid}"
+    ));
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0]["hunter_pet_id"], saved[0]["pet_id"]);
     assert_eq!(presence(&shard), OUT);
     shard.assert_call("gw_player_world_port", &[HUNTER, &actor(HUNTER)]);
     assert_eq!(
