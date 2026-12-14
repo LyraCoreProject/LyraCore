@@ -10,6 +10,7 @@ pub(crate) mod maraudon;
 pub(crate) mod naxxramas;
 pub(crate) mod razorfen;
 pub(super) mod razorfen_kraul;
+pub(super) mod ruins;
 pub(crate) mod scarlet_monastery;
 pub(crate) mod scholomance;
 pub(crate) mod shadowfang;
