@@ -1658,7 +1658,7 @@ function = "a_hold_change_stops_or_resumes_swings_a_script_left_on"
 rung = "unit"
 
 [[known_gaps]]
-description = "The Module still omits some creatures.static-behavior flags. static_flags1: CORPSE_RAID 354, CREATOR_LOOT 7, NO_SPELL_DEFENSE 125 (the Reference Server's creature never resists a spell), COMBAT_PING 1, AQUATIC 37 and AMPHIBIOUS 6925 (where it may path), IGNORE_COMBAT 16 (read in part), ONLY_ATTACK_PVP_ENABLING 9, CALLS_GUARDS 2485, FLOATING 51, LARGE_AOI 356. static_flags2: FORCE_RAID_COMBAT 94, NO_OWNER_THREAT 7. Read: NO_WOUNDED_SLOWDOWN 283, NO_XP 4940, CAN_WIELD_LOOT 38, UNKILLABLE 227, SESSILE 247, NO_AUTOMATIC_REGEN 179, DESPAWN_INSTANTLY 132, NO_MELEE 217, NO_CRUSHING_BLOWS 112 and LOCK_TAPPERS_TO_RAID_ON_DEATH 119."
+description = "The Module still omits some creatures.static-behavior flags. static_flags1: CREATOR_LOOT 7, NO_SPELL_DEFENSE 125 (the Reference Server's creature never resists a spell), COMBAT_PING 1, AQUATIC 37 and AMPHIBIOUS 6925 (where it may path), IGNORE_COMBAT 16 (read in part), ONLY_ATTACK_PVP_ENABLING 9, CALLS_GUARDS 2485, FLOATING 51, LARGE_AOI 356. static_flags2: FORCE_RAID_COMBAT 94, NO_OWNER_THREAT 7. Read: CORPSE_RAID 354, NO_WOUNDED_SLOWDOWN 283, NO_XP 4940, CAN_WIELD_LOOT 38, UNKILLABLE 227, SESSILE 247, NO_AUTOMATIC_REGEN 179, DESPAWN_INSTANTLY 132, NO_MELEE 217, NO_CRUSHING_BLOWS 112 and LOCK_TAPPERS_TO_RAID_ON_DEATH 119."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "Compatibility Manifest creatures.static-behavior; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template.static_flags1 and static_flags2 at each entry's highest patch up to 10, counted per bit by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureDefines.h CreatureStaticFlags and CreatureStaticFlags2, Creature::Update and Unit::UpdateSpeed."
@@ -3654,4 +3654,14 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/u2_e/finster.rs"
 function = "finster_announces_eleven_waves_fifteen_minutes_apart"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "corpse_raid_maps_to_a_template_trait"
+rung = "unit"
+
+[[tests]]
+path = "module/src/loot/mod.rs"
+function = "a_raid_corpse_reaches_only_its_own_dungeon_instance"
 rung = "unit"
