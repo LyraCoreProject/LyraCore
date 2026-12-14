@@ -1439,7 +1439,11 @@ pub fn derive_cell(
             .unwrap_or(base_z)
     };
 
-    let triangles: Vec<_> = tris.iter().map(WorldTri::new).collect();
+    let triangles: Vec<_> = tris
+        .iter()
+        .filter(|t| !matches!(t.class, TriClass::Liquid { .. }))
+        .map(WorldTri::new)
+        .collect();
     let walk_ground = standing_heights(cell_x, cell_y, WALK_DIM, &ground, &triangles);
     let obs_ground = standing_heights(cell_x, cell_y, OBS_DIM, &ground, &triangles);
 

@@ -59,9 +59,15 @@ fn for_each_placement_tri(
             for w in rows {
                 emit(VmapTri {
                     verts: transform(&w.tri),
-                    class: TriClass::Wmo {
-                        group_id: w.group_id,
-                        mogp_flags: w.mogp_flags,
+                    class: match w.liquid {
+                        Some(magma) => TriClass::Liquid {
+                            group_id: w.group_id,
+                            magma,
+                        },
+                        None => TriClass::Wmo {
+                            group_id: w.group_id,
+                            mogp_flags: w.mogp_flags,
+                        },
                     },
                 });
             }
@@ -136,6 +142,12 @@ impl VmapSpool {
             }
         }
         match tri.class {
+            TriClass::Liquid { group_id, magma } => {
+                out.write_all(&[2])?;
+                out.write_all(&group_id.to_le_bytes())?;
+                out.write_all(&u32::from(magma).to_le_bytes())?;
+                return Ok(());
+            }
             TriClass::M2 => out.write_all(&[0])?,
             TriClass::Wmo {
                 group_id,
@@ -190,6 +202,10 @@ impl VmapSpool {
             }
             let class = match bytes[at] {
                 0 => TriClass::M2,
+                2 => TriClass::Liquid {
+                    group_id: u32::from_le_bytes(bytes[at + 1..at + 5].try_into().unwrap()),
+                    magma: bytes[at + 5] != 0,
+                },
                 1 => {
                     at += 1;
                     let group_id = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
