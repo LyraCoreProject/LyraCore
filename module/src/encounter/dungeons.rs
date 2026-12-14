@@ -9,7 +9,7 @@ pub(crate) mod grubbis;
 pub(crate) mod maraudon;
 pub(crate) mod naxxramas;
 pub(crate) mod razorfen;
-mod razorfen_kraul;
+pub(super) mod razorfen_kraul;
 pub(crate) mod scarlet_monastery;
 pub(crate) mod scholomance;
 pub(crate) mod shadowfang;
@@ -76,6 +76,7 @@ pub(crate) fn locked(ctx: &ReducerContext, go: &GameObject) -> bool {
 fn gate(map: u32, entry: u32) -> Option<u32> {
     match (map, entry) {
         (razorfen_kraul::MAP, razorfen_kraul::WARD) => Some(razorfen_kraul::AGATHELOS),
+        (429, dire_maul::CRUMBLE_WALL | dire_maul::CORRUPT_VINE) => Some(dire_maul::ALZZIN),
         (329, 175373 | 175374) => Some(key(329, 6)),
         (SHADOWFANG, 18895) => Some(shadowfang::COURTYARD),
         (SHADOWFANG, 18972) => Some(FENRUS),
