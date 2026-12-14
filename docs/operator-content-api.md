@@ -132,12 +132,19 @@ ItemEdit, VendorOffer and ItemFields are in `module/src/operator_content/items.r
 Every `ItemFields` member is required. An update replaces every column except `entry` and the kept
 columns: `damage_school`, the Chance on Hit rates `spellppmrate_1` through `spellppmrate_5`,
 `spellcategory_1` through `spellcategory_5`, `lock_id`, `money_min`, `money_max`, the spell
-charges `spellcharges_1` through `spellcharges_5`, `required_spell`, `required_honor_rank` and
-`duration_secs`. Start with the current `game_item_template` row, remove `entry` and the kept
+charges `spellcharges_1` through `spellcharges_5`, `required_spell`, `required_honor_rank`,
+`duration_secs` and `extra_flags`. Start with the current `game_item_template` row, remove `entry` and the kept
 columns, and change the fields you want. An update keeps them and a create sets them to zero,
 so a created item's Chance on Hit rolls the spell's proc chance, its spells have no charge limit
 and it needs no spell or honor rank. The exhaustive constructor in the Module keeps this type in
 step with the table.
+
+Use `SetItemUse` to set an existing item's five signed spell charges, required spell and
+required honor rank together. The edit takes `entry`, `charges` in spell slot order,
+`required_spell` and `required_honor_rank` (0 through 18). Zero clears a requirement or
+charge limit. Negative charges consume the item on its last use. A later `UpdateItem`
+keeps these settings.
+
 There is no item delete. Instances, loot, quests and vendors can refer to an item.
 
 An empty `offers` list clears the vendor. `slot` is the zero-based list index. Vendor row IDs are
