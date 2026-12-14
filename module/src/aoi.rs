@@ -435,7 +435,9 @@ pub(crate) fn gameobject_changed(ctx: &ReducerContext, object: &GameObject, newl
 }
 
 fn sees_object(ctx: &ReducerContext, viewer: u64, object: &GameObject) -> bool {
-    !object.despawned && crate::hunter_trap::shows_to(ctx, object, viewer)
+    !object.despawned
+        && crate::gameobject::script::visible_in_world(ctx, viewer, object.guid)
+        && crate::hunter_trap::shows_to(ctx, object, viewer)
 }
 
 // GameObject::IsVisibleForInState takes the larger of the map distance (including

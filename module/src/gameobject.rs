@@ -6,6 +6,9 @@ pub(crate) mod lifecycle;
 pub(crate) mod named_use;
 pub(crate) mod razorfen_downs;
 pub(crate) mod script;
+pub(crate) use script::{
+    sweep_delete_game_world_object_mask, sweep_transfer_game_world_object_mask,
+};
 
 use std::collections::HashSet;
 
@@ -511,6 +514,7 @@ impl GameObject {
         }
         if let Some(old) = old {
             if old.despawned != object.despawned {
+                script::clear_pending(ctx, object.guid);
                 if object.despawned {
                     if object.template_entry == 181136 {
                         crate::creatures::eventai::scourge::circle(ctx, &object, false);
@@ -534,6 +538,7 @@ impl GameObject {
         if script::is_summon(guid) {
             fishing::finish(ctx, guid);
         }
+        crate::aoi::remove_subject(ctx, crate::aoi::GAME_OBJECT, guid);
         script::forget(ctx, guid);
         ctx.db.game_gameobject_uses().guid().delete(guid);
         ctx.db.game_active_door_or_button().guid().delete(guid);
@@ -552,7 +557,6 @@ impl GameObject {
             .delete(guid);
         let removed = ctx.db.game_gameobject().guid().delete(guid);
         crate::go_collider::remove(ctx, guid);
-        crate::aoi::remove_subject(ctx, crate::aoi::GAME_OBJECT, guid);
         removed
     }
 }
@@ -2091,6 +2095,73 @@ pub(crate) fn load_from_script(ctx: &ReducerContext, spawn_guid: u64, object: Ga
     }
 }
 
+fn needs_load(hidden: bool, deadline: u64, unloaded: bool, disabled: bool) -> bool {
+    hidden && deadline == 0 && (unloaded || disabled)
+}
+
+pub(crate) fn load_placement(
+    ctx: &ReducerContext,
+    scope: (u32, u64),
+    spawn: u64,
+) -> Result<(), String> {
+    let objects = ctx.db.game_gameobject();
+    let local = spawn_in(ctx, spawn, scope.1);
+    let resident = objects
+        .guid()
+        .find(local)
+        .filter(|go| (go.map_id, go.instance_id) == scope);
+    if let Some(object) = resident {
+        if needs_load(
+            object.despawned,
+            object.respawn_at_micros,
+            script::unloaded(ctx, local),
+            ctx.db
+                .game_gameobject_summoned_spawn()
+                .guid()
+                .find(spawn)
+                .is_some_and(|spawn| spawn.load_only),
+        ) {
+            if !crate::combat::grid_active_at(ctx, scope.0, scope.1, object.x, object.y) {
+                return Err("cannot load a gameobject outside an active grid".into());
+            }
+            if crate::game_events::spawn_shows(ctx, spawn) {
+                respawn(ctx, object);
+            }
+        }
+        return Ok(());
+    }
+
+    // An instance may not have copied this type at creation. Load the original
+    // placement into this run, reusing a surviving copy link if one exists.
+    let mut copy = objects
+        .guid()
+        .find(spawn)
+        .filter(|go| scope.1 != 0 && go.instance_id == 0 && go.map_id == scope.0)
+        .ok_or("missing gameobject placement on this map")?;
+    if !crate::combat::grid_active_at(ctx, scope.0, scope.1, copy.x, copy.y) {
+        return Err("cannot load a gameobject outside an active grid".into());
+    }
+    copy.guid = if local != spawn {
+        local
+    } else {
+        let links = ctx.db.game_gameobject_copy();
+        (1..GO_COPY_BAND)
+            .map(|id| gameobject_guid(GO_COPY_BAND | id))
+            .find(|guid| objects.guid().find(*guid).is_none() && links.guid().find(*guid).is_none())
+            .ok_or("instance gameobject range exhausted")?
+    };
+    copy.instance_id = scope.1;
+    copy.created_at = crate::time::now(ctx);
+    copy.respawn_at_micros = 0;
+    copy.despawned =
+        summoned_only_spawn(ctx, spawn) || !crate::game_events::spawn_shows(ctx, spawn);
+    let copy = copy.try_insert(ctx)?;
+    if local == spawn {
+        link_copy(ctx, &copy, spawn);
+    }
+    Ok(())
+}
+
 /// Command 81 deactivates a live placement. A nonzero delay overrides the spawn
 /// range in seconds. A summoned object goes back to waiting for its next summon.
 pub(crate) fn deactivate_from_script(ctx: &ReducerContext, mut object: GameObject, seconds: u32) {
@@ -2100,7 +2171,21 @@ pub(crate) fn deactivate_from_script(ctx: &ReducerContext, mut object: GameObjec
         .entry()
         .find(object.template_entry);
     if let Some(template) = &template {
+        if template.type_id == go_type::CHEST {
+            let restock = chest::restock_delay(ctx, template.entry);
+            if restock != 0 {
+                ctx.db.game_gameobject_uses().guid().delete(object.guid);
+                crate::loot::reap_corpse_loot_family(ctx, object.guid);
+                close_loot_windows(ctx, object.guid);
+                chest::close(ctx, object, restock);
+                return;
+            }
+        }
         clear_activation(ctx, &mut object, template.type_id);
+    }
+    if script::is_summon(object.guid) {
+        let _ = remove_from_script(ctx, &object);
+        return;
     }
     if object.animation_progress != 0
         || template.as_ref().is_some_and(|t| {
@@ -2225,6 +2310,15 @@ fn relay_object(
     Ok((object, template))
 }
 
+fn scripted_reset_deadline(now: u64, auto_close: u32, seconds: u32, lifetime: u64) -> u64 {
+    // Update only checks the use timer if the template enables automatic reset.
+    if auto_close >> 16 == 0 {
+        lifetime
+    } else {
+        activation_deadline(now, seconds.max(3), lifetime)
+    }
+}
+
 /// OpenDoor and CloseDoor use the same delay for the door and optional target button.
 pub(crate) fn switch_door_from_relay(
     ctx: &ReducerContext,
@@ -2242,10 +2336,12 @@ pub(crate) fn switch_door_from_relay(
     }
     let use_object = |mut object: GameObject, template: GameObjectTemplate| {
         if activate_door_or_button(ctx, &mut object) {
-            if template.data0 >> 16 != 0 {
-                object.respawn_at_micros =
-                    activation_deadline(now_micros(ctx), secs.max(3), object.respawn_at_micros);
-            }
+            object.respawn_at_micros = scripted_reset_deadline(
+                now_micros(ctx),
+                template.data0,
+                secs,
+                object.respawn_at_micros,
+            );
             object.update(ctx);
         }
     };
@@ -2569,7 +2665,7 @@ fn reachable_go(
         .game_gameobject()
         .guid()
         .find(go_guid)
-        .filter(|go| !go.despawned)
+        .filter(|go| !go.despawned && script::visible_in_world(ctx, caster_guid, go_guid))
         .ok_or_else(|| {
             ReachRefusal::Refused(ActionRefusal::new(
                 ActionRefusalKind::MissingTarget,
@@ -2863,6 +2959,10 @@ fn use_resolved_gameobject(
         return Err("gameobject is not interactive".to_string());
     }
     if tmpl.type_id == go_type::GENERIC {
+        if scripted {
+            script::queue_deactivation(ctx, go.guid, 0);
+            return Ok(false);
+        }
         return Err("generic gameobjects cannot be used".to_string());
     }
     if matches!(source, UseSource::Request) {
@@ -2998,10 +3098,13 @@ fn use_resolved_gameobject(
                 tmpl.data1,
             );
         }
+        go_type::CHEST if scripted && !player => return Ok(false),
         go_type::CHEST if name == "go_supply_crate" => {
             // The AI deactivates the crate, but GameObject::Use still starts its spawn script.
             deactivate_from_script(ctx, go, 0);
         }
+        // Use starts the script and linked trap. Opening loot is a separate player request.
+        go_type::CHEST if scripted => {}
         go_type::CHEST => {
             show_loot = use_chest(ctx, &user, go, &tmpl, settings.as_ref())?;
         }
@@ -3289,8 +3392,13 @@ pub(crate) fn cast_object_spell(
     [x, y, z]: [f32; 3],
     spell_id: u32,
 ) {
+    let owner = script::creator(ctx, guid);
+    let caster = (owner != 0)
+        .then(|| ctx.db.game_world_entity().guid().find(owner))
+        .flatten();
+    let caster = caster.as_ref().unwrap_or(user);
     let mut request =
-        crate::spell::CastRequest::new(user.guid, spell_id, user.level as u8, user.guid);
+        crate::spell::CastRequest::new(caster.guid, spell_id, caster.level as u8, user.guid);
     request.dest = Some((x, y, z));
     if let Err(reason) = crate::spell::cast_from_trap(ctx, &request) {
         spacetimedb::log::info!("gameobject {guid} spell {spell_id}: {reason}");
@@ -3355,7 +3463,7 @@ fn trigger_trap(
         crate::native::object::custom_anim(ctx, object.guid, 0);
     }
     if spend_use(ctx, object.guid, template.data0) {
-        deactivate_from_script(ctx, object, 0);
+        script::queue_deactivation(ctx, object.guid, 0);
     }
 }
 
@@ -3490,6 +3598,11 @@ fn roll_chest_loot(ctx: &ReducerContext, chest_guid: u64, template: &GameObjectT
 }
 
 pub(crate) fn remove_from_script(ctx: &ReducerContext, object: &GameObject) -> Result<(), String> {
+    deletion_animation(ctx, object);
+    despawn_from_relay(ctx, object.guid)
+}
+
+fn deletion_animation(ctx: &ReducerContext, object: &GameObject) {
     // GameObject::Delete suppresses the animation for an inactive ritual.
     let ritual = ctx
         .db
@@ -3500,7 +3613,6 @@ pub(crate) fn remove_from_script(ctx: &ReducerContext, object: &GameObject) -> R
     if !ritual || object.state == 1 {
         crate::native::object::despawn_anim(ctx, object.guid);
     }
-    despawn_from_relay(ctx, object.guid)
 }
 
 pub(crate) fn despawn_from_relay(ctx: &ReducerContext, go_guid: u64) -> Result<(), String> {
@@ -3524,41 +3636,28 @@ pub(crate) fn activate_from_relay(
         .game_world_entity()
         .guid()
         .find(source_guid)
-        .filter(|entity| !entity.dead)
         .ok_or_else(|| format!("relay object user {source_guid} is unavailable"))?;
     let (object, template) = relay_object(ctx, (source.map_id, source.instance_id), go_guid)?;
-    match template.type_id {
-        go_type::DOOR | go_type::BUTTON | go_type::GOOBER => {
-            return use_resolved_gameobject(ctx, source_guid, object, template, UseSource::Script)
-                .map(drop);
+    if template.type_id == go_type::BUTTON && template.display_id == 295 {
+        let at = crate::world::position(ctx, &source);
+        if !crate::vmap::static_los_clear(
+            ctx,
+            object.map_id,
+            [at.x, at.y, at.z + lyracore_shared::nav::LOS_EYE_HEIGHT],
+            [object.x, object.y, object.z + 1.0],
+        ) {
+            return Ok(());
         }
-        go_type::TRAP => {}
-        _ => return Err(format!("unsupported relay gameobject {go_guid}")),
     }
-    let trap = ctx
-        .db
-        .game_gameobject_trap()
-        .entry()
-        .find(template.entry)
-        .filter(|trap| trap.spell_id != 0)
-        .ok_or_else(|| format!("trap metadata {} is missing", template.entry))?;
-    if !environment::allowed(ctx, &source, template.entry, false) || trap_cooling_down(ctx, go_guid)
-    {
-        return Ok(());
+    if template.type_id != go_type::TRAP {
+        return use_resolved_gameobject(ctx, source_guid, object, template, UseSource::Script)
+            .map(drop);
     }
-    crate::spell::start_creature_spell(
-        ctx,
-        crate::spell::CreatureSpellStart {
-            caster_guid: source_guid,
-            caster_level: source.level as u8,
-            spell_id: trap.spell_id,
-            mode: crate::spell::CreatureSpellStartMode::Triggered,
-            target: crate::spell::CreatureSpellTarget::Unit(source_guid),
-            interrupt_previous: false,
-            admission: crate::spell::CreatureSpellCasterAdmission::Living,
-        },
-    )?;
-    start_trap_cooldown(ctx, &object, trap_cooldown_secs(trap.cooldown_secs));
+    let trap = ctx.db.game_gameobject_trap().entry().find(template.entry);
+    let spell = trap
+        .as_ref()
+        .and_then(|t| ctx.db.game_spell().spell_id().find(t.spell_id));
+    trigger_trap(ctx, &source, object, &template, trap, spell);
     Ok(())
 }
 
@@ -3902,7 +4001,7 @@ mod tests {
     }
 
     #[test]
-    fn relay_trap_uses_the_source_default_only_for_zero_cooldown() {
+    fn proximity_trap_uses_the_source_default_only_for_zero_cooldown() {
         assert_eq!(trap_cooldown_secs(0), 4);
         assert_eq!(trap_cooldown_secs(1), 1);
         assert_eq!(trap_cooldown_secs(30), 30);
@@ -3985,6 +4084,26 @@ mod tests {
             reset_deadline(1_000_000, go_type::GOOBER, 0x50000, 2_000_000),
             2_000_000
         );
+    }
+
+    #[test]
+    fn load_only_recreates_unloaded_or_disabled_placements_without_a_timer() {
+        assert!(needs_load(true, 0, true, false));
+        assert!(needs_load(true, 0, false, true));
+        assert!(!needs_load(false, 0, true, true));
+        assert!(!needs_load(true, 1, true, true));
+        assert!(!needs_load(true, 0, false, false));
+    }
+
+    #[test]
+    fn closing_a_door_obeys_auto_close_and_the_three_second_minimum() {
+        assert_eq!(scripted_reset_deadline(100, 0, 7200, 0), 0);
+        assert_eq!(scripted_reset_deadline(100, 1 << 16, 0, 0), 4_000_000);
+        assert_eq!(
+            scripted_reset_deadline(100, 1 << 16, 7200, 0),
+            7_201_000_000
+        );
+        assert_eq!(scripted_reset_deadline(100, 1 << 16, 7200, 5), 5);
     }
 
     #[test]

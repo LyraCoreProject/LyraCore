@@ -264,7 +264,7 @@ fn at_mailbox(
         .db
         .game_gameobject()
         .guid()
-        .find(mailbox_guid)
+        .find(super::object::server_id(ctx, mailbox_guid))
         .is_some_and(|mailbox| {
             !mailbox.despawned
                 && mailbox.map_id == actor.map_id

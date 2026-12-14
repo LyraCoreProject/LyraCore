@@ -1,9 +1,46 @@
-//! Script commands 76 and 89. A summon creates a new object, even if another
-//! copy of the same template is already present.
+//! Scripted GameObject lifetime, client identity, visibility and animation.
 use super::*;
 use crate::world::Position;
 
 const SCRIPT_BAND: u64 = 1 << 40;
+
+// WorldObject::SetWorldMask copies the mask at creation. Default objects,
+// creatures and characters share bit zero. Store only overrides.
+const DEFAULT_WORLD: u32 = 1;
+
+#[table(accessor = game_world_object_mask)]
+pub struct WorldObjectMask {
+    #[primary_key]
+    pub guid: u64,
+    pub mask: u32,
+}
+
+crate::character_owned!(delete, fn sweep_delete_game_world_object_mask(ctx, character_guid) {
+    forget_mask(ctx, character_guid);
+});
+crate::character_owned!(not_transported, fn sweep_transfer_game_world_object_mask());
+
+pub(crate) fn forget_mask(ctx: &ReducerContext, guid: u64) {
+    ctx.db.game_world_object_mask().guid().delete(guid);
+}
+
+fn world_mask(ctx: &ReducerContext, guid: u64) -> u32 {
+    ctx.db
+        .game_world_object_mask()
+        .guid()
+        .find(guid)
+        .map_or(DEFAULT_WORLD, |row| row.mask)
+}
+
+fn shares_world(viewer: u32, object: u32) -> bool {
+    viewer & object != 0
+}
+
+pub(crate) fn visible_in_world(ctx: &ReducerContext, viewer: u64, object: u64) -> bool {
+    ctx.db.game_world_object_mask().count() == 0
+        || shares_world(world_mask(ctx, viewer), world_mask(ctx, object))
+        || crate::auth::is_game_master(ctx, viewer)
+}
 
 #[table(accessor = game_script_object, index(accessor = by_owner, btree(columns = [owner_guid])))]
 pub struct ScriptObject {
@@ -22,7 +59,168 @@ pub struct ScriptObjectFlags {
     pub flags: u32,
 }
 
-crate::outside_table_catalog!(game_script_object, game_script_object_flags);
+// GO_JUST_DEACTIVATED and AddObjectToRemoveList are drained on the next
+// object update. A deletion takes precedence over any respawn request.
+#[table(accessor = game_script_object_pending)]
+pub struct PendingObject {
+    #[primary_key]
+    pub go_guid: u64,
+    pub respawn_secs: Option<u32>,
+}
+
+// Keep the placement and its instance link when a script unloads a static spawn.
+#[table(accessor = game_script_object_unloaded)]
+pub struct UnloadedObject {
+    #[primary_key]
+    pub go_guid: u64,
+}
+
+// Vanilla uses 24 bits each for entry and counter. Keep shard identity in
+// the database, reserving the counter interval between operator and package spawns.
+const FIRST_TEMP: u64 = lyracore_package_delta::OPERATOR_SPAWN_ID_CEIL as u64 + 1;
+const TEMP_COUNT: u64 =
+    lyracore_package_delta::ids::PACKAGE_GAMEOBJECT_ID_FLOOR as u64 - FIRST_TEMP;
+
+#[table(accessor = game_script_object_client)]
+pub struct ClientObject {
+    #[primary_key]
+    pub go_guid: u64,
+    #[unique]
+    pub client_id: u64,
+}
+
+fn packed(entry: u32, counter: u64) -> u64 {
+    gameobject_guid((u64::from(entry) << 24) | counter)
+}
+
+pub(crate) fn client_id(ctx: &ReducerContext, object: &GameObject) -> u64 {
+    let counter = lyracore_shared::guid::low(object.guid);
+    if counter < FIRST_TEMP && object.template_entry <= 0xff_ffff {
+        packed(object.template_entry, counter)
+    } else if is_summon(object.guid) {
+        ctx.db
+            .game_script_object_client()
+            .go_guid()
+            .find(object.guid)
+            .map_or(object.guid, |row| row.client_id)
+    } else {
+        object.guid
+    }
+}
+
+// Validate the whole packed value before translating a client-supplied counter.
+pub(crate) fn server_id(ctx: &ReducerContext, guid: u64) -> u64 {
+    if !is_gameobject_guid(guid) {
+        return guid;
+    }
+    let counter = guid & 0xff_ffff;
+    if counter < FIRST_TEMP {
+        let spawn = gameobject_guid(counter);
+        if ctx
+            .db
+            .game_gameobject()
+            .guid()
+            .find(spawn)
+            .is_some_and(|object| client_id(ctx, &object) == guid)
+        {
+            return spawn;
+        }
+    } else if let Some(row) = ctx.db.game_script_object_client().client_id().find(guid) {
+        return row.go_guid;
+    }
+    guid
+}
+
+crate::outside_table_catalog!(
+    game_world_object_mask,
+    game_script_object_client,
+    game_script_object,
+    game_script_object_flags,
+    game_script_object_pending,
+    game_script_object_unloaded
+);
+
+fn next_delay(previous: Option<u32>, seconds: u32) -> Option<u32> {
+    previous.map(|old| if seconds == 0 { old } else { seconds })
+}
+
+pub(crate) fn queue_deactivation(ctx: &ReducerContext, guid: u64, seconds: u32) {
+    let pending = ctx.db.game_script_object_pending();
+    if let Some(mut row) = pending.go_guid().find(guid) {
+        row.respawn_secs = next_delay(row.respawn_secs, seconds);
+        pending.go_guid().update(row);
+    } else {
+        pending.insert(PendingObject {
+            go_guid: guid,
+            respawn_secs: Some(seconds),
+        });
+    }
+}
+
+pub(crate) fn queue_removal(ctx: &ReducerContext, object: &GameObject) {
+    let pending = ctx.db.game_script_object_pending();
+    pending.go_guid().delete(object.guid);
+    pending.insert(PendingObject {
+        go_guid: object.guid,
+        respawn_secs: None,
+    });
+    deletion_animation(ctx, object);
+}
+
+pub(super) fn unloaded(ctx: &ReducerContext, guid: u64) -> bool {
+    ctx.db
+        .game_script_object_unloaded()
+        .go_guid()
+        .find(guid)
+        .is_some()
+}
+
+pub(super) fn clear_pending(ctx: &ReducerContext, guid: u64) {
+    ctx.db.game_script_object_pending().go_guid().delete(guid);
+    ctx.db.game_script_object_unloaded().go_guid().delete(guid);
+}
+
+pub(super) fn advance(ctx: &ReducerContext) -> usize {
+    let pending = ctx.db.game_script_object_pending();
+    let rows = pending.iter().collect::<Vec<_>>();
+    let count = rows.len();
+    for row in rows {
+        let guid = row.go_guid;
+        let respawn_secs = row.respawn_secs;
+        if !pending.delete(row) {
+            continue;
+        }
+        let Some(object) = ctx
+            .db
+            .game_gameobject()
+            .guid()
+            .find(guid)
+            .filter(|go| !go.despawned)
+        else {
+            continue;
+        };
+        if let Some(seconds) = respawn_secs {
+            deactivate_from_script(ctx, object, seconds);
+        } else if !pool_member_used_up(ctx, guid) {
+            if is_summon(guid)
+                || lyracore_shared::guid::low(spawn_guid_of(ctx, &object)) > u64::from(u32::MAX)
+            {
+                let _ = despawn_from_relay(ctx, guid);
+            } else {
+                hide(ctx, object);
+                ctx.db.game_gameobject_unlocked().go_guid().delete(guid);
+                ctx.db
+                    .game_gameobject_trap_cooldown()
+                    .go_guid()
+                    .delete(guid);
+                ctx.db
+                    .game_script_object_unloaded()
+                    .insert(UnloadedObject { go_guid: guid });
+            }
+        }
+    }
+    count
+}
 
 pub(crate) fn flags(ctx: &ReducerContext, guid: u64, base: u32) -> u32 {
     ctx.db
@@ -65,8 +263,11 @@ pub(crate) fn creator(ctx: &ReducerContext, guid: u64) -> u64 {
 }
 
 pub(super) fn forget(ctx: &ReducerContext, guid: u64) {
+    forget_mask(ctx, guid);
     clear_flags(ctx, guid);
+    clear_pending(ctx, guid);
     if is_summon(guid) {
+        ctx.db.game_script_object_client().go_guid().delete(guid);
         ctx.db.game_script_object().guid().delete(guid);
     }
 }
@@ -147,7 +348,9 @@ impl ObjectSummon {
     }
 
     pub(crate) fn place(self, ctx: &ReducerContext, source: u64) -> Result<(), String> {
-        self.place_rotated(ctx, source, [0.0; 4]).map(drop)
+        // CreatureEventAI only overrides JustSummoned(Creature*). Both base
+        // GameObject overloads are empty. A GO must not fire the creature edge.
+        self.place_from(ctx, source, [0.0; 4], true).map(drop)
     }
 
     pub(super) fn place_rotated(
@@ -155,6 +358,16 @@ impl ObjectSummon {
         ctx: &ReducerContext,
         source: u64,
         rotation: [f32; 4],
+    ) -> Result<GameObject, String> {
+        self.place_from(ctx, source, rotation, false)
+    }
+
+    fn place_from(
+        self,
+        ctx: &ReducerContext,
+        source: u64,
+        rotation: [f32; 4],
+        scripted: bool,
     ) -> Result<GameObject, String> {
         let (map_id, instance_id, position, owner_guid) =
             if let Some(unit) = ctx.db.game_world_entity().guid().find(source) {
@@ -184,7 +397,14 @@ impl ObjectSummon {
                     0,
                 )
             };
-        self.place_at(ctx, (map_id, instance_id), position, owner_guid, rotation)
+        self.insert_at(
+            ctx,
+            (map_id, instance_id),
+            position,
+            owner_guid,
+            rotation,
+            scripted.then(|| world_mask(ctx, source)),
+        )
     }
 
     pub(crate) fn place_at(
@@ -195,6 +415,28 @@ impl ObjectSummon {
         owner_guid: u64,
         rotation: [f32; 4],
     ) -> Result<GameObject, String> {
+        self.insert_at(
+            ctx,
+            (map_id, instance_id),
+            source,
+            owner_guid,
+            rotation,
+            None,
+        )
+    }
+
+    fn insert_at(
+        self,
+        ctx: &ReducerContext,
+        (map_id, instance_id): (u32, u64),
+        source: Position,
+        owner_guid: u64,
+        rotation: [f32; 4],
+        inherited_mask: Option<u32>,
+    ) -> Result<GameObject, String> {
+        if inherited_mask.is_some() && self.entry > 0xff_ffff {
+            return Err("gameobject entry exceeds the client GUID field".into());
+        }
         let position = self.placement(source);
         let objects = ctx.db.game_script_object();
         let mut row = objects.insert(ScriptObject {
@@ -232,9 +474,30 @@ impl ObjectSummon {
             despawned: false,
         };
         // Insertion publishes the create to nearby viewers, including GAMEOBJECT_CREATED_BY.
+        if let Some(mask) = inherited_mask {
+            let ids = ctx.db.game_script_object_client();
+            let Some(client_id) = (0..TEMP_COUNT)
+                .map(|offset| packed(self.entry, FIRST_TEMP + (row.id + offset) % TEMP_COUNT))
+                .find(|id| ids.client_id().find(*id).is_none())
+            else {
+                objects.id().delete(row.id);
+                return Err("script object client guid range exhausted".into());
+            };
+            if mask != DEFAULT_WORLD {
+                ctx.db
+                    .game_world_object_mask()
+                    .insert(WorldObjectMask { guid, mask });
+            }
+            ids.insert(ClientObject {
+                go_guid: guid,
+                client_id,
+            });
+        }
         row.guid = guid;
         objects.id().update(row);
         object.try_insert(ctx).inspect_err(|_| {
+            forget_mask(ctx, guid);
+            ctx.db.game_script_object_client().go_guid().delete(guid);
             objects.guid().delete(guid);
         })
     }
@@ -294,6 +557,42 @@ impl SpawnAnimation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_summons_world_mask_requires_a_shared_bit() {
+        assert!(shares_world(DEFAULT_WORLD, 3));
+        assert!(!shares_world(DEFAULT_WORLD, 2));
+        assert!(shares_world(6, 2));
+        assert!(!shares_world(0, 0));
+    }
+
+    #[test]
+    fn removal_wins_over_deactivation_and_zero_keeps_the_last_delay() {
+        assert_eq!(next_delay(None, 30), None);
+        assert_eq!(next_delay(Some(41), 0), Some(41));
+        assert_eq!(next_delay(Some(41), 12), Some(12));
+        assert_eq!(next_delay(Some(0), 0), Some(0));
+    }
+
+    #[test]
+    fn lockbox_summons_pack_the_entry_above_a_distinct_temporary_counter() {
+        for entry in [141980, 141981] {
+            let first = packed(entry, FIRST_TEMP);
+            let last = packed(entry, FIRST_TEMP + TEMP_COUNT - 1);
+            assert_eq!(first >> 24, (0xf110 << 24) | u64::from(entry));
+            assert_eq!(last >> 24, first >> 24);
+            assert_ne!(first, last);
+            assert_eq!(last & 0xff_ffff, FIRST_TEMP + TEMP_COUNT - 1);
+        }
+    }
+
+    #[test]
+    fn animation_and_creation_share_the_entry_and_original_spawn_counter() {
+        let guid = packed(180_123, 88);
+        assert_eq!(guid, (0xf110 << 48) | (180_123 << 24) | 88);
+        assert_eq!(guid & 0xff_ffff, 88);
+        assert_eq!(animation_object(guid, 1), Some(guid));
+    }
 
     #[test]
     fn object_summon_inherits_each_zero_and_expires_in_seconds() {

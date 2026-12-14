@@ -8,6 +8,7 @@ impl WorldEntity {
         // Before the row goes, so an interrupted ritual cast is addressed at its caster.
         crate::summoning_ritual::character_left(ctx, guid);
         crate::gameobject::script::remove_owned(ctx, guid);
+        crate::gameobject::script::forget_mask(ctx, guid);
         if lyracore_shared::guid::high(guid) == 0 {
             crate::creatures::mini_pet::remove(ctx, guid);
             crate::pvp::forget_contested(ctx, guid);

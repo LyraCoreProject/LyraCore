@@ -121,7 +121,12 @@ fn show(
     items: &[codec::LootItemView],
 ) {
     release_other(ctx, connection, guid, target);
-    let (opcode, body) = codec::build_loot_response_raw(target, loot_type, money, items);
+    let (opcode, body) = codec::build_loot_response_raw(
+        super::object::client_id(ctx, target),
+        loot_type,
+        money,
+        items,
+    );
     super::send_raw(ctx, connection, opcode, body, false);
     open(ctx, connection, target);
 }
@@ -290,11 +295,12 @@ pub(crate) fn show_item(ctx: &ReducerContext, guid: u64, item_guid: u64) {
 
 fn release(ctx: &ReducerContext, connection: ConnectionId, guid: u64, current: u64) {
     open(ctx, connection, 0);
+    let client = super::object::client_id(ctx, current);
     release_source(ctx, guid, current);
     super::send_to_character(
         ctx,
         guid,
-        release_response(current),
+        release_response(client),
         super::EncodeFailure::Panic,
     );
 }
@@ -452,7 +458,7 @@ pub(super) fn receive(
         }
         ClientOpcodeMessage::CMSG_GAMEOBJ_USE(c) => {
             super::actor(ctx, guid)?;
-            let target = c.guid.guid();
+            let target = super::object::server_id(ctx, c.guid.guid());
             if crate::gameobject::request_use_gameobject(ctx, guid, target)? {
                 show_chest(ctx, connection, guid, target, codec::LOOT_TYPE_CORPSE);
             }
@@ -513,7 +519,7 @@ pub(super) fn receive(
                 }
                 crate::items::ItemPush::TAKEN_FROM_LOOT
             })
-            .map_err(|reason| take_refusal(current, reason))?;
+            .map_err(|reason| take_refusal(super::object::client_id(ctx, current), reason))?;
             Ok(())
         }
         ClientOpcodeMessage::CMSG_LOOT_RELEASE(_) => {
@@ -537,7 +543,7 @@ pub(super) fn receive(
                 u8::try_from(c.item_slot).map_err(|_| Refusal::from("invalid Loot Roll slot"))?;
             Ok(crate::loot::cast_vote_on(
                 ctx,
-                c.item.guid(),
+                super::object::server_id(ctx, c.item.guid()),
                 slot,
                 guid,
                 c.vote.as_int(),
@@ -545,7 +551,7 @@ pub(super) fn receive(
         }
         ClientOpcodeMessage::CMSG_LOOT_MASTER_GIVE(c) => {
             super::actor(ctx, guid)?;
-            let corpse = c.loot.guid();
+            let corpse = super::object::server_id(ctx, c.loot.guid());
             let target = c.player.guid();
             match crate::loot::apply_master_give(ctx, guid, corpse, c.slot_id, target) {
                 Ok(()) => Ok(()),
@@ -606,7 +612,8 @@ fn master_refusal(
                 )
             };
             roll_storage_failure(ctx, target, cause);
-            let (opcode, body) = codec::build_loot_error_response(corpse, error);
+            let (opcode, body) =
+                codec::build_loot_error_response(super::object::client_id(ctx, corpse), error);
             super::send_raw(ctx, connection, opcode, body, false);
             return Ok(());
         }
@@ -653,7 +660,11 @@ pub(super) fn group_event(
         roll::event_kind::ROLL_START => {
             roll::decode_start(payload).map(|(corpse, slot, entry, countdown, property)| {
                 ServerOpcodeMessage::SMSG_LOOT_START_ROLL(Box::new(codec::build_loot_start_roll(
-                    corpse, slot, entry, countdown, property,
+                    super::object::client_id(ctx, corpse),
+                    slot,
+                    entry,
+                    countdown,
+                    property,
                 )))
             })
         }
@@ -661,8 +672,15 @@ pub(super) fn group_event(
             if let Some((corpse, slot, entry, number, vote, _, property)) =
                 roll::decode_vote(payload)
             {
-                let (opcode, body) =
-                    codec::build_loot_roll(corpse, slot, other, entry, number, vote, property);
+                let (opcode, body) = codec::build_loot_roll(
+                    super::object::client_id(ctx, corpse),
+                    slot,
+                    other,
+                    entry,
+                    number,
+                    vote,
+                    property,
+                );
                 super::send_raw_to_character(ctx, recipient, opcode, body);
                 return;
             }
@@ -671,14 +689,23 @@ pub(super) fn group_event(
         roll::event_kind::ROLL_WON => {
             roll::decode_won(payload).map(|(corpse, slot, entry, number, vote, property)| {
                 ServerOpcodeMessage::SMSG_LOOT_ROLL_WON(Box::new(codec::build_loot_roll_won(
-                    corpse, slot, entry, other, number, vote, property,
+                    super::object::client_id(ctx, corpse),
+                    slot,
+                    entry,
+                    other,
+                    number,
+                    vote,
+                    property,
                 )))
             })
         }
         roll::event_kind::ALL_PASSED => {
             roll::decode_all_passed(payload).map(|(corpse, slot, entry, property)| {
                 ServerOpcodeMessage::SMSG_LOOT_ALL_PASSED(Box::new(codec::build_loot_all_passed(
-                    corpse, slot, entry, property,
+                    super::object::client_id(ctx, corpse),
+                    slot,
+                    entry,
+                    property,
                 )))
             })
         }

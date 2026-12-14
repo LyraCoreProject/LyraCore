@@ -212,6 +212,7 @@ fn open_lock(
         Some(GoTarget::ObjectUnk { object_unk }) => object_unk.guid(),
         None => return Err("pick_lock: no GameObject target in cast".to_string().into()),
     };
+    let object = super::object::server_id(ctx, object);
     match crate::battleground::start_opening(ctx, caster.guid, spell, caster.level as u8, object) {
         Some(started) => started.map(|()| None),
         None => {

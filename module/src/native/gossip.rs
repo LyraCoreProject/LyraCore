@@ -573,7 +573,12 @@ fn publish(
     quests: Vec<QuestItem>,
     options: &[codec::GossipOptionView],
 ) -> Result<(), Refusal> {
-    let mut message = codec::build_gossip_message(menu.guid, text, quests, options);
+    let mut message = codec::build_gossip_message(
+        super::object::client_id(ctx, menu.guid),
+        text,
+        quests,
+        options,
+    );
     let female =
         crate::helpers::character_by_guid(ctx, guid).is_some_and(|character| character.gender == 1);
     for (item, option) in message.gossips.iter_mut().zip(options) {
@@ -1030,7 +1035,7 @@ pub(super) fn receive(
             ctx,
             connection,
             guid,
-            c.guid.guid(),
+            super::object::server_id(ctx, c.guid.guid()),
             c.gossip_list_id,
             c.unknown.map(|answer| answer.code).unwrap_or_default(),
         )

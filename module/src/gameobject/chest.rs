@@ -95,6 +95,10 @@ impl Settings {
     }
 }
 
+pub(super) fn restock_delay(ctx: &ReducerContext, entry: u32) -> u32 {
+    settings(ctx, entry).restock_secs
+}
+
 fn settings(ctx: &ReducerContext, entry: u32) -> Settings {
     ctx.db
         .game_gameobject_query()

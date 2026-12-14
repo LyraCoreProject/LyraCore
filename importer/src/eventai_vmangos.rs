@@ -1632,12 +1632,15 @@ impl Source {
             };
             return Ok(format!("respawn-creature:{guid}:{}", u8::from(a != 0)));
         }
+        if matches!(c.kind, 41 | 76) {
+            return delayed::direct_object_source(self, templates, c);
+        }
         if matches!(c.kind, 12 | 13 | 87) {
             return delayed::direct_object_command(self, templates, c);
         }
         if (matches!(c.kind, 2 | 4) && a == 9)
             || matches!(c.kind, 9 | 80..=82)
-            || (c.kind == 89 && c.target == 13)
+            || (c.kind == 89 && (c.target != 14 || c.flags & 5 != 0))
         {
             return delayed::eventai_gameobject(self, templates, c);
         }
@@ -1978,7 +1981,6 @@ impl Source {
             }
             34 | 67 if actor => c.home_or_default_movement(),
             60 if actor => c.start_waypoints(),
-            76 if actor => self.summon_object(c),
             77 if c.target <= 1 && a <= 1 => Ok(format!("set-fly:{a}")),
             84 if c.target <= 1 => self.set_gossip_menu(a),
             93 if actor && a <= 1 && c.flags & 4 == 0 => Ok(format!("follow-escort:{a}")),
