@@ -298,6 +298,7 @@ struct Scenario {
     eventai_speech: RefCell<Vec<(u64, u8, String)>>,
     script_stones: Vec<(u64, u32)>,
     script_taxis: Vec<(u64, u32)>,
+    script_changes: Vec<(u64, eventai::relay::ScriptChange)>,
     script_items: Vec<(u64, eventai::relay::ScriptItem)>,
     script_sounds: RefCell<Vec<(u64, u32, eventai::SoundPlayback)>>,
     eventai_sounds: RefCell<Vec<(u64, u32, u8)>>,
@@ -2220,6 +2221,18 @@ impl EventAiWorld for Scenario {
     }
     fn eventai_meeting_stone(&mut self, player: u64, area: u32) -> bool {
         self.script_stones.push((player, area));
+        true
+    }
+
+    fn eventai_change(&mut self, guid: u64, change: eventai::relay::ScriptChange) -> bool {
+        if let eventai::relay::ScriptChange::GameEvent(event) = change {
+            if event.start {
+                self.eventai_running_events.get_mut().insert(event.entry);
+            } else {
+                self.eventai_running_events.get_mut().remove(&event.entry);
+            }
+        }
+        self.script_changes.push((guid, change));
         true
     }
 

@@ -118,6 +118,10 @@ fn validate_definition_dependencies(
             let rule_id = rule.source_rule_id;
             for instruction in &rule.instructions {
                 let (version, ids) = match instruction {
+                    CreatureInstruction::Change(step) => {
+                        step.change.validate(ctx)?;
+                        continue;
+                    }
                     CreatureInstruction::CreateItem(create) => {
                         let entry = create.item.entry;
                         if ctx.db.game_item_template().entry().find(entry).is_none() {
@@ -1102,6 +1106,20 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
                 target: parse_target(target)?,
             },
         )),
+        ["remove-item" | "add-cooldown" | "remove-cooldown" | "game-event", ..] => {
+            let (operands, target) = if fields[0] == "game-event" {
+                (fields.as_slice(), InstructionTarget::SelfActor)
+            } else {
+                let (target, operands) = fields.split_last().ok_or("missing change target")?;
+                (operands, parse_script_target(target, true)?)
+            };
+            Ok(CreatureInstruction::Change(
+                super::model::ScriptChangeInstruction {
+                    change: super::relay::ScriptChange::parse(operands)?,
+                    target,
+                },
+            ))
+        }
         ["create-item", entry, count, target] => Ok(CreatureInstruction::CreateItem(
             super::CreateItemInstruction {
                 item: super::relay::ScriptItem::parse(entry, count)?,
@@ -2435,6 +2453,46 @@ mod tests {
             assert_eq!(sight.require_non_hostile, flag == "1");
         }
         assert!(parse_event("ooc-los:2:50:0:always").is_err());
+    }
+
+    #[test]
+    fn direct_changes_parse_the_same_operands_as_delayed_commands() {
+        use super::super::relay::ScriptChange;
+        for (wire, target) in [
+            ("remove-item:7586:3", "provided"),
+            ("game-event:7:0:1", ""),
+            ("add-cooldown:42:8000", "self"),
+            ("remove-cooldown:0", "self"),
+        ] {
+            let direct = if target.is_empty() {
+                wire.to_owned()
+            } else {
+                format!("{wire}:{target}")
+            };
+            let CreatureInstruction::Change(step) = parse_instruction(&direct).unwrap() else {
+                panic!("missing script command")
+            };
+            assert_eq!(
+                step.change,
+                ScriptChange::parse(&wire.split(':').collect::<Vec<_>>()).unwrap()
+            );
+            assert_eq!(
+                step.target,
+                if target == "provided" {
+                    InstructionTarget::ProvidedTarget
+                } else {
+                    InstructionTarget::SelfActor
+                }
+            );
+        }
+        for wire in [
+            "remove-item:7586:0:self",
+            "game-event:0:0:1",
+            "add-cooldown:42:0:self",
+            "remove-cooldown:-1:self",
+        ] {
+            assert!(parse_instruction(wire).is_err());
+        }
     }
 
     #[test]

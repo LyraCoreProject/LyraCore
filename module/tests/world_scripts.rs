@@ -565,6 +565,102 @@ fn add_aura_uses_the_other_unit_as_caster_and_only_overrides_duration_when_reque
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn spell_scripts_apply_the_hit_then_change_inventory_events_and_cooldowns_in_order() {
+    use lyracore_package_delta::packed_spell_effect_id;
+    use lyracore_shared::spell::taxonomy::{E_SCRIPTED, T_SELF};
+
+    let shard = publish("world-spell-scripts");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    support::honorless_target_spell(&shard, shard.shard_name());
+    let child = support::HONORLESS_TARGET;
+    let item = 5_152_202u32;
+    shard.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &item),
+            ("name", &"Scripted item"),
+            ("max_stack", &10u32),
+        ],
+    );
+    shard.insert_row(
+        "game_event",
+        &[
+            ("event_entry", &123u32),
+            ("length_mins", &5u32),
+            ("occurrence_mins", &60u32),
+            ("end_secs", &1_900_000_000i64),
+        ],
+    );
+    for id in [11513u32, 5784] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &id),
+                ("name", &"Script effect"),
+                ("spell_level", &1),
+                ("gcd_ms", &0),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(id, 0)),
+                ("spell_id", &id),
+                ("kind", &E_SCRIPTED),
+                ("target", &T_SELF),
+                ("p_1", &77i32),
+            ],
+        );
+        shard.assert_call("debug_learn_spell", &["1", &id.to_string()]);
+    }
+    // Substitute an observable aura for the flourish and a fixture item for the phial.
+    let table = ScriptTable::Spell as u8;
+    let packed = format!(
+        "{table},11513;0,0,1,source>optional-selected,create-item:{item}:3\n\
+         {table},5784;0,0,1,source>optional-selected,cast-options:{child}:1:0:0:0:0\
+         ~0,0,2,source>source,remove-item:{item}:1\
+         ~0,0,3,source>source,game-event:123:1:1\
+         ~0,0,4,source>source,add-cooldown:11513:60000\
+         ~0,0,5,source>source,add-cooldown:{child}:60000\
+         ~1000,0,6,source>source,remove-cooldown:11513\
+         ~1000,0,7,source>source,game-event:123:0:1\
+         ~2000,0,8,source>source,remove-cooldown:0\
+         ~2000,0,9,source>source,remove-item:{item}:9"
+    );
+    shard.assert_call("debug_load_scripts", &[&format!("{packed:?}")]);
+    let inventory = || {
+        shard.query_rows(&format!(
+            "SELECT stack_count FROM game_item_instance WHERE owner_guid = 1 AND entry = {item}"
+        ))
+    };
+    let cooldowns = || shard.query_rows("SELECT spell_id FROM game_spell_cd WHERE caster_guid = 1");
+    let running = || {
+        shard.query_rows("SELECT running FROM game_event_override WHERE event_entry = 123")[0]
+            ["running"]
+            .clone()
+    };
+    shard.assert_call("debug_cast_spell", &["1", "11513", "0"]);
+    shard.assert_call("debug_advance_roll_batch", &["1"]);
+    assert_eq!(inventory()[0]["stack_count"], "3");
+    shard.assert_call("debug_cast_spell", &["1", "5784", "0"]);
+    shard.assert_call("debug_advance_roll_batch", &["1"]);
+    assert!(support::holds_honorless_target(
+        &shard,
+        shard.shard_name(),
+        CHARACTER
+    ));
+    assert_eq!(inventory()[0]["stack_count"], "2");
+    assert_eq!(running(), "true");
+    assert_eq!(cooldowns().len(), 2);
+    assert!(advance_until(&shard, || running() == "false"));
+    assert_eq!(cooldowns().len(), 1);
+    assert_eq!(cooldowns()[0]["spell_id"], child.to_string());
+    assert!(advance_until(&shard, || inventory().is_empty()));
+    assert!(cooldowns().is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_bell_already_in_view_rings_once_for_a_mid_hour_start() {
     let shard = publish("bell-manual-start");
     // 01:30 on a twelve-hour clock, so the bell strikes just once.

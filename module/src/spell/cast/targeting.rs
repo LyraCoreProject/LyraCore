@@ -2098,7 +2098,7 @@ pub(crate) fn apply_effect(
             EffectHit::none()
         }
         EffectKind::Trigger | EffectKind::Scripted | EffectKind::CastFriendOrFoe => {
-            apply_delegating_effect(ctx, e, caster_guid, target_guid, level)
+            apply_delegating_effect(ctx, e, (immediate_caster, caster_guid), target_guid, level)
         }
         EffectKind::SelfResurrect => {
             log::info!(
@@ -3105,7 +3105,7 @@ fn control_tonk(ctx: &ReducerContext, caster: u64, level: u8) {
 fn apply_delegating_effect(
     ctx: &ReducerContext,
     e: &SpellEffect,
-    caster_guid: u64,
+    (immediate_caster, caster_guid): (u64, u64),
     target_guid: u64,
     level: u8,
 ) -> EffectHit {
@@ -3164,6 +3164,17 @@ fn apply_delegating_effect(
         }
         E_SCRIPTED => {
             reset_cooldowns(ctx, caster_guid, e);
+            // vMaNGOS d9173eca Spell::EffectScriptEffect reaches ScriptsStart only
+            // after the named handlers, with m_caster and the hit unit.
+            if e.p1 == 77 && target_guid != 0 {
+                crate::creatures::start_script(
+                    ctx,
+                    lyracore_shared::eventai::ScriptTable::Spell,
+                    e.spell_id,
+                    immediate_caster,
+                    target_guid,
+                );
+            }
             if e.script_id != 0 {
                 // An earlier effect can change or remove this script after the cast Gates ran.
                 if let Some(script) = ctx.db.game_script().script_id().find(e.script_id) {

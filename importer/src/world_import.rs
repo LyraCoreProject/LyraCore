@@ -3409,7 +3409,7 @@ fn movement_script_roots(dump: &impl TableRows) -> Result<Vec<(ScriptTable, u32)
     Ok(roots)
 }
 
-/// Keep scripts reachable from a placed GameObject or a spell's SEND_EVENT effect.
+/// Keep scripts reachable from placed objects, SEND_EVENT and SCRIPT_EFFECT.
 fn event_script_roots(
     dump: &impl TableRows,
     gameobjects: &GameobjectSpawns,
@@ -3426,6 +3426,7 @@ fn event_script_roots(
         .map(|event| (ScriptTable::Event, event))
         .collect();
     let columns = [
+        "entry",
         "effect1",
         "effect2",
         "effect3",
@@ -3435,7 +3436,11 @@ fn event_script_roots(
     ];
     for row in dump.columns("spell_template", &columns)?.iter() {
         for slot in 1..=3 {
-            if row.number::<u32>(&format!("effect{slot}"))? == SEND_EVENT_EFFECT {
+            let effect = row.number::<u32>(&format!("effect{slot}"))?;
+            // ScriptMgr::LoadSpellScripts (vMaNGOS d9173eca) keys effect 77 by spell ID.
+            if effect == 77 {
+                roots.push((ScriptTable::Spell, row.number("entry")?));
+            } else if effect == SEND_EVENT_EFFECT {
                 let event = row.number::<i64>(&format!("effectMiscValue{slot}"))?;
                 if let Ok(event @ 1..) = u32::try_from(event) {
                     roots.push((ScriptTable::Event, event));

@@ -66,6 +66,7 @@ fn roles(table: ScriptTable) -> (Party, Party) {
         }
         ScriptTable::CreatureMovement => (Kind::Creature, Kind::Creature),
         ScriptTable::GameObject => (Kind::Character, Kind::GameObject),
+        ScriptTable::Spell => (Kind::Unit, Kind::Unit),
         ScriptTable::Event => (Kind::Unit, Kind::Any),
         ScriptTable::AreaTrigger => (Kind::Character, Kind::Character),
     };
@@ -881,7 +882,8 @@ impl Compiling<'_> {
             }
             16 => Ok(format!("play-sound:{a}:{b}")),
             36 => source.meeting_stone(c),
-            17 => source.create_item(c),
+            17 | 40 => source.item_command(c),
+            53 | 57 | 58 => source.event_or_cooldown(c),
             18 if b == 0 && no_extra => Ok(format!("despawn-source:{a}")),
             18 if no_extra => Ok(format!("despawn-source:{a}:{b}")),
             19 => source.equipment(c),
@@ -1029,7 +1031,7 @@ impl Compiling<'_> {
         match c.kind {
             // Object commands check their own participants. Termination accepts any source.
             9 | 11..=13 | 16 | 17 | 31 | 32 | 54 | 61..=66 | 68 | 69 | 76 | 80..=82 | 87 | 89 => {}
-            30 | 41 | 70 | 83 | 86 | 92 => {}
+            30 | 40 | 41 | 53 | 70 | 83 | 86 | 92 => {}
             33 | 34 if self.target.kind() == Kind::Creature => {}
             20 if a == 7 && self.target.kind() == Kind::Creature => {}
             // Sethir's generic script swaps the original speaker back from the target slot.
@@ -1038,7 +1040,7 @@ impl Compiling<'_> {
             // the GameObject into the summoner slot and keep the player as target.
             2 | 4 | 10 | 15 if self.actor.kind() == Kind::GameObject => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
-            1 | 5 | 6 | 8 | 10 | 35 | 73 | 74 | 77 | 90 if self.actor.kind().is_unit() => {}
+            1 | 5 | 6 | 8 | 10 | 15 | 35 | 57 | 58 | 73 | 74 | 77 | 90 if self.actor.kind().is_unit() => {}
             5 | 6 | 8 | 10 | 35 | 73 | 74 => return Err(self.refused("source-kind")),
             _ => self.creature_acts()?,
         }
@@ -2636,6 +2638,115 @@ mod tests {
             "source>optional-selected,meeting-stone:1581"
         );
         assert!(compiled_for(&source, ScriptTable::Gossip, step(36, [0; 4])).is_err());
+    }
+
+    #[test]
+    fn spell_scripts_grant_an_item_and_cast_the_mount_flourish_for_the_rider() {
+        // ScriptMgr::LoadSpellScripts and SpellEffects.cpp:4571, d9173eca.
+        let mut source = source();
+        // Use a fixture item to exercise the grant independently of the source catalogue.
+        source.items.insert(7586);
+        source.spells.extend([11513, 5784, 31725]);
+        start_from(
+            &mut source,
+            ScriptTable::Spell,
+            11513,
+            vec![step(17, [7586, 1, 0, 0])],
+        );
+        start_from(
+            &mut source,
+            ScriptTable::Spell,
+            5784,
+            vec![step(15, [31725, 2, 0, 0])],
+        );
+        let (plan, _) = source.assemble(&HashSet::from([100]), &HashSet::from([100]));
+        assert!(ScriptTable::Spell.character_is_source());
+        for (id, instruction) in [
+            (11513, "create-item:7586:1"),
+            (5784, "cast-options:31725:1:0:0:0:0"),
+        ] {
+            let relay = ScriptTable::Spell.relay_id(id).unwrap();
+            let row = plan
+                .relay_definition_rows
+                .iter()
+                .find(|row| row.starts_with(&format!("{relay}@")))
+                .unwrap();
+            assert!(steps_of(row).ends_with(&format!("source>optional-selected,{instruction}")));
+        }
+    }
+
+    #[test]
+    fn both_compilers_remove_items_and_reject_missing_items_or_zero_counts() {
+        let mut source = source();
+        source.items.insert(7586);
+        let direct = |command: &Command| {
+            source.compile_command(command, &mut Default::default(), &HashSet::new())
+        };
+        let mut remove = step(40, [7586, 2, 0, 0]);
+        assert_eq!(direct(&remove).unwrap(), "remove-item:7586:2:provided");
+        remove.flags = SWAP_FINAL;
+        assert_eq!(direct(&remove).unwrap(), "remove-item:7586:2:provided");
+        assert_eq!(
+            compiled_for(&source, ScriptTable::QuestEnd, remove).unwrap(),
+            "selected>source,remove-item:7586:2"
+        );
+        for args in [[0, 1, 0, 0], [7586, 0, 0, 0], [42, 1, 0, 0]] {
+            let command = step(40, args);
+            assert!(direct(&command).is_err());
+            assert!(compiled(&source, &[command]).is_err());
+        }
+    }
+
+    #[test]
+    fn both_compilers_keep_the_event_switch_and_overwrite_independent() {
+        let mut source = source();
+        source.game_events.insert(7);
+        for (start, overwrite) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+            let command = step(53, [7, start, overwrite, 0]);
+            let wire = format!("game-event:7:{start}:{overwrite}");
+            assert_eq!(
+                source
+                    .compile_command(&command, &mut Default::default(), &HashSet::new())
+                    .unwrap(),
+                wire
+            );
+            assert_eq!(
+                compiled_for(&source, ScriptTable::GameObject, command).unwrap(),
+                format!("source>optional-selected,{wire}")
+            );
+        }
+        assert!(compiled(&source, &[step(53, [8, 1, 0, 0])]).is_err());
+    }
+
+    #[test]
+    fn both_compilers_time_the_source_cooldown_and_clear_one_or_all() {
+        let source = source();
+        let direct = |command: &Command| {
+            source.compile_command(command, &mut Default::default(), &HashSet::new())
+        };
+        for (kind, args, wire) in [
+            (57, [42, 8, 0, 0], "add-cooldown:42:8000"),
+            (58, [42, 0, 0, 0], "remove-cooldown:42"),
+            (58, [0; 4], "remove-cooldown:0"),
+        ] {
+            let mut command = step(kind, args);
+            assert_eq!(direct(&command).unwrap(), format!("{wire}:self"));
+            command.flags = SWAP_FINAL;
+            assert_eq!(direct(&command).unwrap(), format!("{wire}:provided"));
+            assert_eq!(
+                compiled_for(&source, ScriptTable::QuestEnd, command).unwrap(),
+                format!("selected>source,{wire}")
+            );
+        }
+        for command in [
+            step(57, [42, 0, 0, 0]),
+            step(57, [42, u32::MAX, 0, 0]),
+            step(57, [99, 1, 0, 0]),
+            step(58, [99, 0, 0, 0]),
+        ] {
+            assert!(direct(&command).is_err());
+            assert!(compiled(&source, &[command]).is_err());
+        }
     }
 
     #[test]

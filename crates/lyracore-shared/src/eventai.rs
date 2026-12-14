@@ -35,10 +35,11 @@ pub enum ScriptTable {
     CreatureMovement,
     GameObject,
     AreaTrigger,
+    Spell,
 }
 
 impl ScriptTable {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Generic,
         Self::QuestStart,
         Self::QuestEnd,
@@ -47,6 +48,7 @@ impl ScriptTable {
         Self::CreatureMovement,
         Self::GameObject,
         Self::AreaTrigger,
+        Self::Spell,
     ];
 
     pub const MAX_SCRIPT_ID: u32 = (1 << Self::ID_BITS) - 1;
@@ -63,6 +65,7 @@ impl ScriptTable {
             Self::Event => "event_scripts",
             Self::CreatureMovement => "creature_movement_scripts",
             Self::GameObject => "gameobject_scripts",
+            Self::Spell => "spell_scripts",
             Self::AreaTrigger => "areatrigger_scripts",
         }
     }
@@ -73,7 +76,13 @@ impl ScriptTable {
         if script_id == 0 || script_id > Self::MAX_SCRIPT_ID {
             return None;
         }
-        Some(((self as u32) << Self::ID_BITS) | script_id)
+        // Split the area-trigger namespace so existing catalogue IDs stay stable.
+        let tag = match self {
+            Self::Spell | Self::AreaTrigger if script_id >= 1 << 28 => return None,
+            Self::Spell => 15 << 28,
+            _ => (self as u32) << Self::ID_BITS,
+        };
+        Some(tag | script_id)
     }
 
     /// Generic callbacks inherit the map event's source, which can be a Character.
@@ -81,7 +90,12 @@ impl ScriptTable {
     pub const fn character_is_source(self) -> bool {
         matches!(
             self,
-            Self::Generic | Self::Event | Self::GameObject | Self::AreaTrigger | Self::Gossip
+            Self::Generic
+                | Self::Event
+                | Self::GameObject
+                | Self::AreaTrigger
+                | Self::Gossip
+                | Self::Spell
         )
     }
 }
@@ -163,8 +177,12 @@ mod tests {
     fn an_id_that_cannot_carry_its_table_has_no_relay_id() {
         for table in ScriptTable::ALL {
             assert_eq!(table.relay_id(0), None);
-            assert!(table.relay_id(ScriptTable::MAX_SCRIPT_ID).is_some());
-            assert_eq!(table.relay_id(ScriptTable::MAX_SCRIPT_ID + 1), None);
+            let max = match table {
+                ScriptTable::Spell | ScriptTable::AreaTrigger => (1 << 28) - 1,
+                _ => ScriptTable::MAX_SCRIPT_ID,
+            };
+            assert!(table.relay_id(max).is_some());
+            assert_eq!(table.relay_id(max + 1), None);
         }
     }
 }

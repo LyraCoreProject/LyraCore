@@ -108,6 +108,7 @@ pub(crate) trait EventAiWorld {
         false
     }
     fn eventai_create_item(&mut self, player: u64, item: super::relay::ScriptItem);
+    fn eventai_change(&mut self, guid: u64, change: super::relay::ScriptChange) -> bool;
     fn eventai_play_sound(&mut self, source: u64, id: u32, playback: super::SoundPlayback) -> bool;
     fn eventai_deliver_sound(&mut self, source_guid: u64, sound_id: u32, chat_type: u8);
     fn eventai_deliver_emote(&mut self, source_guid: u64, emote_id: u32, target_guid: u64) -> bool;
@@ -834,6 +835,29 @@ fn execute_guarded_instruction<W: EventAiWorld>(
                 ActionResult::Refused
             }
         }
+        CreatureInstruction::Change(step) => {
+            let guid = match step.target {
+                super::InstructionTarget::SelfActor => context.creature_guid,
+                target => {
+                    let Some(guid) = script_target(target) else {
+                        return ActionResult::Refused;
+                    };
+                    guid
+                }
+            };
+            let recipient = if matches!(step.change, super::relay::ScriptChange::RemoveItem(_)) {
+                let Some(player) = [guid, context.creature_guid]
+                    .into_iter()
+                    .find(|&id| world.eventai_unit(id).is_some_and(|unit| unit.is_player))
+                else {
+                    return ActionResult::Refused;
+                };
+                player
+            } else {
+                guid
+            };
+            action_outcome(world.eventai_change(recipient, step.change))
+        }
         CreatureInstruction::CreateItem(create) => {
             let Some(player) =
                 super::combat::unit_target(world, context, create.target, None, linked_choice)
@@ -1500,6 +1524,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         CreatureInstruction::SetPvp(flag) => random_target(flag.target),
         CreatureInstruction::TaxiPath(taxi) => random_target(taxi.target),
         CreatureInstruction::MeetingStone(stone) => random_target(stone.target),
+        CreatureInstruction::Change(step) => random_target(step.target),
         CreatureInstruction::CreateItem(create) => random_target(create.target),
         CreatureInstruction::PlaySound(play) => random_target(play.target),
         CreatureInstruction::MapEvent(event) => random_target(event.target),
@@ -2317,6 +2342,10 @@ impl EventAiWorld for DatabaseWorld<'_> {
     }
     fn eventai_meeting_stone(&mut self, player: u64, area: u32) -> bool {
         crate::native::meeting_stone::script_join(self.ctx, player, area)
+    }
+
+    fn eventai_change(&mut self, guid: u64, change: super::relay::ScriptChange) -> bool {
+        change.apply(self.ctx, guid).is_ok()
     }
 
     fn eventai_create_item(&mut self, player: u64, item: super::relay::ScriptItem) {

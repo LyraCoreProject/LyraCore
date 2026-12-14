@@ -1704,6 +1704,10 @@ for its event, each 0 when the row leaves it as it is. `game_event_mail` holds a
 stopped, and `game_event_mailing` the letters of one event start still to send. No Package claims
 or reads these tables, so they stay out of the table catalogue.
 
+Command 53 applies a start or stop immediately through `game_event_override`. Its
+`until_next_pass` flag lets the next calendar pass clear script commands while retaining
+Operator holds. Overwrite also changes the event's start and, if expired, its end.
+
 An event is running while the Realm Clock is inside its start and end and within its length of the
 latest occurrence. A yearly event shorter than a year skips each 29 February since its start, so it
 comes back on its calendar date; see the deliberate deviations in

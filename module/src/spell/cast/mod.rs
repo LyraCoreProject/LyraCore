@@ -1,4 +1,5 @@
 pub(super) mod cooldown;
+pub(crate) use cooldown::script_cooldown;
 pub(super) mod depth;
 #[cfg(test)]
 pub(crate) use druid::enrage_points;

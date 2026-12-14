@@ -655,7 +655,7 @@ The vmangos reader follows START_SCRIPT into `generic_scripts` and emits only th
 closure of accepted EventAI rules and the scripts described below. A refused child,
 cycle or work budget drops its calling rule or script.
 Delayed creature controls use the same phase, combat, aura and quest-credit operations as EventAI.
-The manifest counts commands in all eight delayed-script tables and names each unsupported script.
+The manifest counts commands in all nine delayed-script tables and names each unsupported script.
 `gameobject_scripts.id` is a spawn guid, as used by `GameObject::Use`, not a template entry.
 Quest-end mail uses quest reward columns.
 
@@ -666,14 +666,14 @@ and nonzero ids with zero weight or no loadable slots.
 
 ## Script tables
 
-The importer reads delayed commands from eight vmangos tables. In order, they are
+The importer reads delayed commands from nine vmangos tables. In order, they are
 `generic_scripts`, `quest_start_scripts`,
 `quest_end_scripts`, `gossip_scripts`, `event_scripts`, `creature_movement_scripts`,
-`gameobject_scripts` and `areatrigger_scripts`. Each numbers its scripts on its own.
-One compiler turns every table into Relay Definitions. A script's Relay Definition id holds its table's position in that list in the top
-three bits and its own id below them (`ScriptTable::relay_id` in `lyracore-shared`), so a generic
-script keeps its id, which is what START_SCRIPT and a summon's script name. An id above 536,870,911
-has no Relay Definition id; the largest at the pin is 13,491,002.
+`gameobject_scripts`, `areatrigger_scripts` and `spell_scripts`. Each numbers its scripts on its own.
+One compiler turns every table into Relay Definitions. The first seven tables use the top three
+bits for the table index and the low 29 for the script id. Area triggers and spells use four-bit
+tags 14 and 15 and the low 28 bits for their ids. Generic scripts keep their ids for START_SCRIPT
+and summons. Spell effect 77 starts a script by spell id with the caster and the hit unit.
 
 For creature interactions, the Module starts scripts with the creature as source and the Character
 as its target, as `Player::AddQuest`, `Player::RewardQuest`, `Player::OnGossipSelect` and
