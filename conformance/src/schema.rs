@@ -110,8 +110,11 @@ impl Behavior {
             "scope_verification requires at least one request"
         );
         ensure!(
-            !self.requests.is_empty() || !self.replies.is_empty() || !self.known_gaps.is_empty(),
-            "Behavior has neither opcodes nor known gaps"
+            !self.requests.is_empty()
+                || !self.replies.is_empty()
+                || !self.known_gaps.is_empty()
+                || !self.tests.is_empty(),
+            "Behavior has no opcodes, known gaps or tests"
         );
         for (direction, opcodes) in [("requests", &self.requests), ("replies", &self.replies)] {
             unique(opcodes, direction)?;
