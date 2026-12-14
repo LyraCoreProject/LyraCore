@@ -893,7 +893,7 @@ fn service_flags(mut flags: u32, hunter: bool, pupil: bool, has_quest: bool) -> 
     flags
 }
 
-fn visible_services(ctx: &ReducerContext, unit: &WorldEntity, viewer: u64) -> u32 {
+pub(super) fn visible_services(ctx: &ReducerContext, unit: &WorldEntity, viewer: u64) -> u32 {
     use lyracore_shared::constants::npc_flags::*;
     let flags = unit.npc_flags;
     if unit.is_player() || flags & (STABLEMASTER | TRAINER | TAXI) == 0 {

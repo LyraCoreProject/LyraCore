@@ -87,7 +87,12 @@ fn party_requests_answer_only_to_the_current_account_claim() {
         "STALE_WORLD_SESSION",
     );
     assert_eq!(realm.query_rows("SELECT * FROM game_group_invite"), invites);
+    // A solo inviter can only have one outstanding invitation. Clear the
+    // first after proving that a stale claim cannot change it.
+    realm.assert_sql("DELETE FROM game_group_invite WHERE target_guid = 2");
     let current = actor(&token(2, 402));
     realm.assert_call("realm_group_op", &["0", &current, "3", "0", "0", "0"]);
-    assert_eq!(realm.query_rows("SELECT * FROM game_group_invite").len(), 2);
+    let current_invites = realm.query_rows("SELECT * FROM game_group_invite");
+    assert_eq!(current_invites.len(), 1);
+    assert_eq!(current_invites[0]["target_guid"], "3");
 }
