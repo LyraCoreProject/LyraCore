@@ -10,6 +10,8 @@ scenarios = ["mailbox"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/mail.rs", function = "unknown_mailed_items_record_the_recipient_entry_and_entire_stack_for_recovery", rung = "unit" },
+    { path = "module/src/mail_timer.rs", function = "the_shared_mail_sweep_waits_over_thirty_minutes_and_limits_oldest_first", rung = "unit" },
     { path = "module/tests/mail_delivery.rs", function = "mail_logs_gifts_at_send_and_cod_at_collection_without_extending_expiry", rung = "durable_module" },
     { path = "module/tests/mail_delivery.rs", function = "valuables_wait_an_hour_on_send_and_only_cross_account_items_wait_on_return", rung = "durable_module" },
     { path = "module/tests/client_strings.rs", function = "repeated_mail_reads_decrement_the_session_count_until_the_list_refreshes", rung = "durable_module" },
@@ -34,15 +36,3 @@ description = "Not yet compared field by field with mailbox; the implementer mea
 path = "module/src/native/mail.rs"
 symbol = "receive"
 evidence = "mailbox step list_letter; vmangos d9173eca src/game/Handlers/MailHandler.cpp:720 HandleGetMailList (Opcodes.cpp:662)"
-
-[[known_gaps]]
-description = "For offline recipients, several expired letters can all return to their senders before the next vmangos mail sweep. LyraCore schedules each letter separately. The running vmangos server checks after more than 30 minutes since the last pass, defers while queries are pending and selects only the configured batch, five letters by default."
-path = "module/src/mail_timer.rs"
-symbol = "fire_mail_timer"
-evidence = "vmangos d9173eca src/game/World.cpp:695,1252-1269,1893 CharactersDatabaseWorkerThread calls src/game/ObjectMgr.cpp:7029-7044 ObjectMgr::ReturnOrDeleteOldMails(true) with an ordered LIMIT. At c16fa4b8f mail_timer.rs:68-103,174-210 arms and expires by mail ID with no shared sweep or batch limit. This applies between restarts even when every recipient is offline."
-
-[[known_gaps]]
-description = "A letter can keep an attachment whose item template disappeared. vmangos logs the lost entry and stack count for recovery and deletes the attachment and item records when it loads the mailbox."
-path = "module/src/native/mail.rs"
-symbol = "view"
-evidence = "LyraCore c16fa4b8f native/mail.rs:303-317 forwards the saved item entry and count even when template lookup fails, defaulting maximum durability to zero. vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:508-509 and Chat/MasterPlayer.cpp:225-241 MasterPlayer::LoadMailedItems."

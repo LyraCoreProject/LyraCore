@@ -563,6 +563,8 @@ pub mod localized_text {
     pub const SYSTEM: u32 = 22;
     pub const GREETING_CREATURE: u32 = 23;
     pub const GREETING_OBJECT: u32 = 24;
+    pub const PROPERTY_SUFFIX: u32 = 26;
+    pub const SYSTEM_DEFAULT: u32 = 27;
     pub const GOSSIP: u32 = 25;
 
     // ObjectMgr::LoadGossipMenuItemsLocales uses MAKE_PAIR32(menu_id, id).

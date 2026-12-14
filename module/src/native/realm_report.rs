@@ -77,6 +77,7 @@ const REPLAY_BATCH: usize = 512;
 /// Group Characters of its members.
 pub(crate) fn report_everything(ctx: &ReducerContext, world: Identity) {
     super::realm_events::replay(ctx, world);
+    super::session_population::changed(ctx);
     let replays = ctx.db.game_peer_report_replay();
     replays.peer().delete(world);
     replays.insert(PeerReportReplay {

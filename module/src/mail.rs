@@ -1,5 +1,5 @@
 use crate::helpers::same_account;
-use lyracore_shared::mail::{MailSender, CHECK_MASK_COD_PAYMENT, CHECK_MASK_RETURNED};
+use lyracore_shared::mail::{MailSender, CHECK_MASK_RETURNED};
 use spacetimedb::{reducer, table, ReducerContext, Table, Timestamp};
 
 use crate::game_item_instance;
@@ -584,13 +584,17 @@ pub(crate) fn check_postage(
     }
     Ok(cost)
 }
-pub(crate) fn mailbox_is_full(ctx: &ReducerContext, recipient_guid: u64) -> bool {
+pub(crate) fn mailbox_count(ctx: &ReducerContext, recipient_guid: u64) -> u32 {
     ctx.db
         .game_mail()
         .by_recipient()
         .filter(&recipient_guid)
-        .nth(lyracore_shared::mail::RECIPIENT_MAIL_LIMIT)
-        .is_some()
+        .take(lyracore_shared::mail::RECIPIENT_MAIL_LIMIT + 1)
+        .count() as u32
+}
+
+pub(crate) fn mailbox_is_full(ctx: &ReducerContext, recipient_guid: u64) -> bool {
+    mailbox_count(ctx, recipient_guid) as usize > lyracore_shared::mail::RECIPIENT_MAIL_LIMIT
 }
 pub(crate) fn debit_purse(
     ctx: &ReducerContext,
@@ -608,7 +612,8 @@ pub(crate) fn debit_purse(
     Ok(())
 }
 /// The Mail a Character sends; `item_guid` 0 attaches no item.
-pub(crate) struct OutgoingMail {
+#[derive(spacetimedb::SpacetimeType)]
+pub struct OutgoingMail {
     pub(crate) recipient_guid: u64,
     pub(crate) subject: String,
     pub(crate) body: String,
@@ -617,7 +622,11 @@ pub(crate) struct OutgoingMail {
     pub(crate) item_guid: u64,
 }
 
-fn tag_cod_subject(subject: String, threshold: u32, levels: impl Iterator<Item = u8>) -> String {
+pub(crate) fn tag_cod_subject(
+    subject: String,
+    threshold: u32,
+    levels: impl Iterator<Item = u8>,
+) -> String {
     match levels.max() {
         Some(highest) if u32::from(highest) < threshold => format!("(COD) {subject}"),
         _ => subject,
@@ -635,27 +644,15 @@ fn mail_setting(ctx: &ReducerContext, key: &str, default: u32) -> u32 {
         .unwrap_or(default)
 }
 
-fn delivery_subject(ctx: &ReducerContext, sender_guid: u64, cod: u32, subject: String) -> String {
+pub(crate) fn account_level(ctx: &ReducerContext, account: u64) -> u8 {
     use crate::game_character;
-    if cod == 0 {
-        return subject;
-    }
-    let threshold = mail_setting(ctx, "Mails.COD.ForceTag.MaxLevel", 0);
-    if threshold == 0 {
-        return subject;
-    }
-    let Some(sender) = crate::helpers::character_by_guid(ctx, sender_guid) else {
-        return subject;
-    };
-    let characters = ctx.db.game_character();
-    tag_cod_subject(
-        subject,
-        threshold,
-        characters
-            .by_account()
-            .filter(sender.account_id)
-            .map(|c| c.level),
-    )
+    ctx.db
+        .game_character()
+        .by_account()
+        .filter(account)
+        .map(|c| c.level)
+        .max()
+        .unwrap_or_default()
 }
 
 // AccountPersistentData::CanMail exempts known recipients even after they age
@@ -683,11 +680,11 @@ fn spam_excerpt(body: &str) -> String {
         .replace('|', "||")
 }
 
-fn allow_send(
+fn check_sender_level(
     ctx: &ReducerContext,
     sender_guid: u64,
     mail: &OutgoingMail,
-) -> Result<bool, MailRefusal> {
+) -> Result<(), MailRefusal> {
     let sender = crate::helpers::acting_entity_by_guid(ctx, sender_guid)
         .ok_or_else(|| lyracore_shared::mail::NOT_IN_WORLD.to_string())?;
     if mail.item_guid == 0
@@ -699,9 +696,56 @@ fn allow_send(
             .to_string()
             .into());
     }
-    let sender_account = sender.account_id;
-    let recipient_account =
-        crate::helpers::character_account(ctx, mail.recipient_guid).unwrap_or(0);
+    Ok(())
+}
+
+#[table(accessor = game_mail_spam_log)]
+pub struct MailSpamLog {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub recorded_at: Timestamp,
+    pub sender: u64,
+    pub recipient: u64,
+    pub subject: String,
+    pub body: String,
+    pub cod: u32,
+}
+crate::outside_table_catalog!(game_mail_spam_log);
+
+#[derive(spacetimedb::SpacetimeType)]
+pub struct MailPolicy {
+    pub threshold: u32,
+    pub expiry: u32,
+    pub limit: u32,
+}
+
+impl MailPolicy {
+    pub(crate) fn read(ctx: &ReducerContext, cod: u32) -> Self {
+        Self {
+            threshold: if cod == 0 {
+                0
+            } else {
+                mail_setting(ctx, "Mails.COD.ForceTag.MaxLevel", 0)
+            },
+            expiry: mail_setting(ctx, "MailSpam.ExpireSecs", 0),
+            limit: mail_setting(ctx, "MailSpam.MaxMails", 2),
+        }
+    }
+}
+
+fn spam_report(sender: u64, recipient: u64, body: &str, id: u64) -> String {
+    format!("[ChatSpam] Mail limit reached for character {sender} sending to character {recipient} (\"{}...\") [log #{id}]", spam_excerpt(body))
+}
+
+pub(crate) fn allow_send(
+    ctx: &ReducerContext,
+    sender_guid: u64,
+    sender_account: u64,
+    recipient_account: u64,
+    mail: &OutgoingMail,
+    policy: &MailPolicy,
+) -> bool {
     let contacts = ctx.db.game_mail_contact();
     let sent_secs = crate::time::now_secs(ctx);
     if let Some(mut known) = contacts
@@ -711,10 +755,10 @@ fn allow_send(
     {
         known.sent_secs = sent_secs;
         contacts.id().update(known);
-        return Ok(true);
+        return true;
     }
-    let since = sent_secs.saturating_sub(u64::from(mail_setting(ctx, "MailSpam.ExpireSecs", 0)));
-    let limit = mail_setting(ctx, "MailSpam.MaxMails", 2) as usize;
+    let since = sent_secs.saturating_sub(u64::from(policy.expiry));
+    let limit = policy.limit as usize;
     if contacts
         .by_time()
         .filter((sender_account, since..))
@@ -722,16 +766,19 @@ fn allow_send(
         .count()
         == limit
     {
-        let report = format!(
-            "[ChatSpam] Mail limit reached for character {sender_guid} sending to character {}",
-            mail.recipient_guid
-        );
+        let log = ctx.db.game_mail_spam_log().insert(MailSpamLog {
+            id: 0,
+            recorded_at: crate::time::now(ctx),
+            sender: sender_guid,
+            recipient: mail.recipient_guid,
+            subject: mail.subject.clone(),
+            body: mail.body.clone(),
+            cod: mail.cod,
+        });
+        let report = spam_report(sender_guid, mail.recipient_guid, &mail.body, log.id);
         spacetimedb::log::warn!("{report}");
-        crate::native::mail::notify_staff(
-            ctx,
-            format!("{report} (\"{}...\")", spam_excerpt(&mail.body)),
-        );
-        return Ok(false);
+        crate::native::realm_mail::report_staff(ctx, report);
+        return false;
     }
     contacts.insert(MailContact {
         id: 0,
@@ -739,7 +786,7 @@ fn allow_send(
         recipient_account,
         sent_secs,
     });
-    Ok(true)
+    true
 }
 
 #[table(
@@ -787,14 +834,23 @@ fn log_transaction(
     });
 }
 
-pub(crate) fn apply_send(
+pub(crate) fn validate_send(
     ctx: &ReducerContext,
     sender_guid: u64,
-    mail: OutgoingMail,
-) -> Result<(), MailRefusal> {
+    mail: &OutgoingMail,
+) -> Result<(u32, ItemSnapshot), MailRefusal> {
     if !lyracore_shared::mail::within_send_limits(&mail.subject, &mail.body, mail.cod) {
         return Err(lyracore_shared::mail::OVER_SEND_LIMITS.to_string().into());
     }
+    validate_current_send(ctx, sender_guid, mail)
+}
+
+// The sender checked the client lengths before the Realm prefixed the subject.
+pub(crate) fn validate_current_send(
+    ctx: &ReducerContext,
+    sender_guid: u64,
+    mail: &OutgoingMail,
+) -> Result<(u32, ItemSnapshot), MailRefusal> {
     if mail.recipient_guid == sender_guid {
         return Err("mail: cannot send to self".to_string().into());
     }
@@ -816,10 +872,39 @@ pub(crate) fn apply_send(
     {
         return Err(MailRefusal::TrialRestricted);
     }
-    // A rate-limited send acknowledges success and commits the staff report only.
-    if !allow_send(ctx, sender_guid, &mail)? {
+    check_sender_level(ctx, sender_guid, mail)?;
+    Ok((cost, item))
+}
+
+pub(crate) fn apply_send(
+    ctx: &ReducerContext,
+    sender_guid: u64,
+    mut mail: OutgoingMail,
+) -> Result<(), MailRefusal> {
+    let (cost, item) = validate_send(ctx, sender_guid, &mail)?;
+    let account = crate::helpers::character_account(ctx, sender_guid).unwrap_or_default();
+    let recipient = crate::helpers::character_account(ctx, mail.recipient_guid).unwrap_or_default();
+    let policy = MailPolicy::read(ctx, mail.cod);
+    if policy.threshold != 0 {
+        mail.subject = tag_cod_subject(
+            mail.subject,
+            policy.threshold,
+            std::iter::once(account_level(ctx, account)),
+        );
+    }
+    if !allow_send(ctx, sender_guid, account, recipient, &mail, &policy) {
         return Ok(());
     }
+    commit_send(ctx, sender_guid, mail, cost, item)
+}
+
+pub(crate) fn commit_send(
+    ctx: &ReducerContext,
+    sender_guid: u64,
+    mail: OutgoingMail,
+    cost: u32,
+    item: ItemSnapshot,
+) -> Result<(), MailRefusal> {
     if !item.is_empty() {
         crate::ItemInstance::delete(ctx, mail.item_guid);
     }
@@ -853,7 +938,7 @@ pub(crate) fn apply_send(
             sender_guid,
             mail.recipient_guid,
             // The client length limit applies before the server adds the tag.
-            delivery_subject(ctx, sender_guid, mail.cod, mail.subject),
+            mail.subject,
             mail.body,
             mail.money,
             lyracore_shared::mail::cod_at_send(mail.cod, !item.is_empty()),
@@ -866,6 +951,54 @@ pub(crate) fn apply_send(
     )?;
     Ok(())
 }
+
+#[table(accessor = game_deleted_mail_item)]
+pub struct DeletedMailItem {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub recipient_guid: u64,
+    pub item_entry: u32,
+    pub stack_count: u32,
+}
+crate::outside_table_catalog!(game_deleted_mail_item);
+
+fn missing_attachment(mail: &Mail, known: impl FnOnce(u32) -> bool) -> Option<DeletedMailItem> {
+    (mail.item_entry != 0 && !known(mail.item_entry)).then_some(DeletedMailItem {
+        id: 0,
+        recipient_guid: mail.recipient_guid,
+        item_entry: mail.item_entry,
+        stack_count: mail.item_stack_count,
+    })
+}
+
+// MasterPlayer::LoadMailedItems also checks undelivered attachments.
+pub(crate) fn load_attachments(ctx: &ReducerContext, recipient: u64) {
+    let mails = ctx.db.game_mail();
+    let lost: Vec<_> = mails
+        .by_recipient()
+        .filter(recipient)
+        .filter_map(|mail| {
+            missing_attachment(&mail, |entry| {
+                ctx.db.game_item_template().entry().find(entry).is_some()
+            })
+            .map(|record| (mail, record))
+        })
+        .collect();
+    for (mail, record) in lost {
+        spacetimedb::log::error!(
+            "mail {}: deleted unknown item {} x{} for {}",
+            mail.id,
+            record.item_entry,
+            record.stack_count,
+            recipient
+        );
+        ctx.db.game_deleted_mail_item().insert(record);
+        crate::mail_text::drop_letter_text(ctx, mail.item_text_id);
+        clear_mail_item(ctx, mail.id);
+    }
+}
+
 pub(crate) fn clear_mail_item(ctx: &ReducerContext, mail_id: u64) {
     let mails = ctx.db.game_mail();
     if let Some(row) = mails.id().find(mail_id) {
@@ -1094,7 +1227,7 @@ pub(crate) fn send_back(ctx: &ReducerContext, row: Mail, delay_secs: u32) {
     deliver_or_route(ctx, &back);
 }
 
-fn returned_after(ctx: &ReducerContext, row: Mail, delay_secs: u32) -> Mail {
+pub(crate) fn returned_after(ctx: &ReducerContext, row: Mail, delay_secs: u32) -> Mail {
     let arrives = Timestamp::from_micros_since_unix_epoch(after_delay(
         crate::time::now(ctx).to_micros_since_unix_epoch(),
         delay_secs,
@@ -1128,10 +1261,10 @@ pub(crate) fn return_before_deletion(ctx: &ReducerContext, character_guid: u64) 
         send_back(ctx, mail, return_delay_secs(true, same_account));
     }
 }
-// A bounce stands in for the send vmangos refuses; vmangos pays no deleted COD seller.
-pub(crate) fn bounces_from_deleted(mail: &Mail) -> bool {
-    can_return_automatically(mail) && mail.check_flags & CHECK_MASK_COD_PAYMENT == 0
+pub(crate) fn deletion_return_delay(mail: &Mail, same_account: bool) -> Option<u32> {
+    returns_at_deletion(mail).then(|| return_delay_secs(true, same_account))
 }
+
 pub(crate) fn delete_mail(ctx: &ReducerContext, mail_id: u64) {
     if let Some(row) = ctx.db.game_mail().id().find(mail_id) {
         crate::mail_text::drop_letter_text(ctx, row.item_text_id);
@@ -1228,19 +1361,26 @@ pub fn realm_mail_send(
     let sender_guid = crate::account_ownership::require_actor(ctx, request_actor)?;
     // Keep the reducer signature compatible with existing callers.
     let _ = same_account;
-    apply_send(
-        ctx,
-        sender_guid,
-        OutgoingMail {
-            recipient_guid,
-            subject,
-            body,
-            money,
-            cod,
-            item_guid,
-        },
-    )
-    .map_err(String::from)
+    let mail = OutgoingMail {
+        recipient_guid,
+        subject,
+        body,
+        money,
+        cod,
+        item_guid,
+    };
+    if let Some(realm) = crate::peer::realm_shard(ctx) {
+        validate_send(ctx, sender_guid, &mail).map_err(String::from)?;
+        return crate::native::realm_mail::submit(
+            ctx,
+            realm,
+            request_actor,
+            None,
+            mail,
+            crate::native::realm_mail::Decision::Send,
+        );
+    }
+    apply_send(ctx, sender_guid, mail).map_err(String::from)
 }
 #[reducer]
 pub fn realm_mail_take_item(
@@ -1318,6 +1458,21 @@ mod tests {
             deliver_micros: 0,
             item_text_id: 0,
         }
+    }
+
+    #[test]
+    fn unknown_mailed_items_record_the_recipient_entry_and_entire_stack_for_recovery() {
+        let mut mail = row(7, MailSender::Character(9));
+        mail.item_entry = 8383;
+        mail.item_stack_count = 12;
+        let lost = missing_attachment(&mail, |_| false).unwrap();
+        assert_eq!(
+            (lost.recipient_guid, lost.item_entry, lost.stack_count),
+            (7, 8383, 12)
+        );
+        assert!(missing_attachment(&mail, |entry| entry == 8383).is_none());
+        mail.item_entry = 0;
+        assert!(missing_attachment(&mail, |_| false).is_none());
     }
 
     #[test]
@@ -1417,22 +1572,28 @@ mod tests {
     }
 
     #[test]
-    fn a_parcel_to_a_deleted_recipient_bounces_unless_it_is_a_cod_payment() {
-        let copper = Mail {
+    fn a_parcel_in_flight_at_deletion_returns_only_a_priced_item_with_the_account_delay() {
+        let mut parcel = Mail {
             money: 100,
             ..row(7, MailSender::Character(9))
         };
-        assert!(bounces_from_deleted(&copper));
-        let payment = Mail {
-            check_flags: CHECK_MASK_COD_PAYMENT,
-            ..copper.clone()
-        };
-        assert!(!bounces_from_deleted(&payment));
-        let returned = Mail {
-            check_flags: CHECK_MASK_RETURNED,
-            ..copper
-        };
-        assert!(!bounces_from_deleted(&returned));
+        assert_eq!(deletion_return_delay(&parcel, false), None);
+        parcel.item_entry = 5043;
+        parcel.item_stack_count = 1;
+        assert_eq!(deletion_return_delay(&parcel, false), None);
+        parcel.cod = 250;
+        assert_eq!(deletion_return_delay(&parcel, true), Some(0));
+        assert_eq!(deletion_return_delay(&parcel, false), Some(3600));
+        parcel.check_flags = CHECK_MASK_RETURNED;
+        assert_eq!(deletion_return_delay(&parcel, false), None);
+    }
+
+    #[test]
+    fn a_mail_spam_report_identifies_the_full_message_without_exposing_the_body() {
+        let report = spam_report(7, 9, "123456789012345678901234567890hidden", 41);
+        assert!(report.contains("character 7 sending to character 9"));
+        assert!(report.ends_with("[log #41]"));
+        assert!(!report.contains("hidden"));
     }
 
     #[test]

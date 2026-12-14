@@ -222,6 +222,17 @@ pub fn realm_mail_mark_letter_granted(
     apply_mark_letter_granted(ctx, recipient_guid, mail_id)
 }
 
+pub(crate) fn creator(ctx: &ReducerContext, id: u32) -> u64 {
+    if id == 0 {
+        return 0;
+    }
+    ctx.db
+        .game_item_text()
+        .id()
+        .find(id)
+        .map_or(0, |text| text.creator_guid)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -406,6 +406,8 @@ pub(super) fn enter_character(
     let Some(account) = entry_account(ctx, &connection, account_id, guid, entry)? else {
         return Ok(());
     };
+    let reconnect = entry == crate::character::WorldEntry::Login
+        && ctx.db.game_world_entity().guid().find(guid).is_some();
     super::logout::finish_disconnected(ctx, account_id);
     let redirect = resumed_login(
         entry,
@@ -563,6 +565,9 @@ pub(super) fn enter_character(
     }
     crate::breath::update_environment(ctx, &live);
     replay_features(ctx, connection_id, account_id, guid, entry)?;
+    if reconnect {
+        crate::loot::rolls::reconnect(ctx, guid);
+    }
     super::play_time::enter(ctx, account_id);
     crate::pvp::plaguelands::enter(ctx, &live);
     crate::pvp::silithyst::enter(ctx, &live);
@@ -628,6 +633,7 @@ fn open_world_session(
             ..connection
         });
     super::admission::entered(ctx, connection.connection_id);
+    crate::mail::load_attachments(ctx, guid);
     ctx.db.game_native_player().insert(NativePlayer {
         locale: crate::auth::account_locale(ctx, account_id),
         connection_id: connection.connection_id,
@@ -717,7 +723,7 @@ fn replay_item_details(
                 codec::build_item_enchant_time_update(
                     item.guid,
                     item.owner_guid,
-                    item.temporary_enchantment.duration_ms / 1000,
+                    super::view::temporary_enchantment(ctx, item.guid).1,
                 ),
             )),
             false,

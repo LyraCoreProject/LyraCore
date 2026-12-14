@@ -9,6 +9,11 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["direct_trade"]
 prerequisites = []
 tests = [
+    { path = "module/src/native/inventory.rs", function = "trade_enchant_log_identifies_the_partner_as_caster", rung = "unit" },
+    { path = "module/src/spell/cast/resolve.rs", function = "partner_enchants_check_binding_ownership_and_permanent_item_level", rung = "unit" },
+    { path = "module/src/trade.rs", function = "a_trade_enchant_resolves_only_the_open_partners_nontransferred_slot", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/trade.rs", function = "trade_slot_keeps_the_author_separate_from_the_wrapper", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/trade.rs", function = "retryable_trade_notifications_preserve_the_recipients_translation", rung = "unit" },
     { path = "module/tests/trade_bag_items.rs", function = "either_trial_account_refuses_the_invitation_before_a_trade_exists", rung = "durable_module" },
     { path = "module/tests/item_guids.rs", function = "trade_swaps_existing_items_without_allocating_guids", rung = "durable_module" },
     { path = "module/tests/trade_bag_items.rs", function = "a_full_backpack_can_receive_a_whole_stack_once_in_its_last_partial_stack", rung = "durable_module" },
@@ -45,18 +50,6 @@ symbol = "WorldSession::HandleInitiateTradeOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "Nothing lets the partner enchant the item in the Will-Not-Be-Traded Slot. vmangos lets the partner cast an enchant on it."
-path = "module/src/trade.rs"
-symbol = "apply_set_trade_item"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L700-L705"
-
-[[known_gaps]]
-description = "The trade window still shows no item creator. The gift wrapper is a separate field in both servers."
-path = "crates/lyracore-protocol/src/codec/trade.rs"
-symbol = "trade_offer_extended"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L71-L88"
-
-[[known_gaps]]
 description = "Not yet compared field by field with direct_trade; the implementer measures it with tier 1."
 path = "module/src/native/trade.rs"
 symbol = "receive"
@@ -67,9 +60,3 @@ id = "offered_item_stays_in_the_trade"
 result = "The Auction House, destroy, vendor sale, permanent enchanting and Feed Pet refuse an item offered in a Trade Session, and ranged ammo, quest hand-ins and spell reagents take from other stacks. Quest abandon and the Package API's remove_items take from other stacks first and then from an offered one, so the abandon always succeeds and the Package call refuses only for a shortage. An offered stack that loses items shrinks in the offer, and one that empties leaves it. A write that changes what the trade window shows of an offered item, or its soulbound state, resets both accepts and resends the offer. A Trade Commit whose offered item is gone or has another owner cancels the trade for both Characters. The Reference Server lets the Auction House, destroy, vendor sale and Feed Pet take an offered item, lets Spell::TakeAmmo and Player::DestroyItemCount take from an offered stack because Item::IsInTrade is set only while HandleAcceptTradeOpcode completes the trade, and lets a permanent enchant overwrite an offered item without resetting the accepts. Its HandleAcceptTradeOpcode then skips the slot, because TradeData::GetItem finds no item for it, so the partner pays for nothing. Leaving the quest log destroys every copy of a quest-bonded required item, offered or not, and an offered copy leaves the offer. The Reference Server destroys it too, because Item::IsInTrade is not set then, and its trade slot then dangles."
 reason = "The partner accepted a specific item. An offered item that leaves or changes must not let the trade complete without it."
 source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L308-L338"
-
-[[known_gaps]]
-description = "Insufficient funds and inventory space now send notifications with fixed English text. vmangos selects localized strings 801–803. Exact wording has not been compared."
-path = "crates/lyracore-protocol/src/codec/trade.rs"
-symbol = "build_trade_event"
-evidence = "vmangos d9173eca src/game/Handlers/TradeHandler.cpp:278-292,431-454 HandleAcceptTradeOpcode sends LANG_NOT_ENOUGH_GOLD or the two free slot notifications."

@@ -574,6 +574,7 @@ pub(crate) enum ItemUseTarget {
     Unit(u64),
     /// Another of the user's items, such as a weapon for a poison.
     Item(u64),
+    Trade(u64),
     GameObject(u64),
 }
 
@@ -613,6 +614,7 @@ impl ItemUseTarget {
             }
             Self::Ground(..) => request.dest = self.destination(&spell.effects),
             Self::User | Self::GameObject(_) => {}
+            Self::Trade(_) => unreachable!("trade spells wait for both accepts"),
         }
         request
     }
@@ -741,6 +743,10 @@ fn cast_item_spells(
     // The flag says the refusal must still commit what the use already did.
     let mut committed = crate::spell::break_auras_on_item_use(ctx, player.guid, &first.header);
     let first_cast = cast_first_item_spell(ctx, player, inst, tmpl, target, &first);
+    if matches!(target, ItemUseTarget::Trade(_)) {
+        // The trade stores one spell. Do not trigger secondary effects before payment.
+        return first_cast.map_err(|reason| (reason, committed));
+    }
     for id in spells {
         let Ok(spell) = crate::spell::LoadedSpell::load(ctx, id) else {
             continue;
@@ -799,6 +805,14 @@ fn cast_first_item_spell(
             ItemRefusal::NotRightNow,
             format!("item {} cannot target itself", inst.guid),
         ));
+    }
+    if let ItemUseTarget::Trade(slot) = target {
+        return crate::trade::offer_spell(ctx, player, spell_id, slot, Some(inst.guid)).map_err(
+            |error| ItemRefusal::CastRefused {
+                spell: spell_id,
+                reason: error.reason.failure_code(),
+            },
+        );
     }
     let mut request = target.request(player, inst, first);
     request.cooldown_category = Some(category);

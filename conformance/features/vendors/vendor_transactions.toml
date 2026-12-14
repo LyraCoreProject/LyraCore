@@ -10,6 +10,21 @@ scenarios = ["vendor_transactions"]
 prerequisites = []
 
 [[tests]]
+path = "module/src/native/session_population.rs"
+function = "old_realm_population_expires_after_three_missed_refreshes"
+rung = "unit"
+
+[[tests]]
+path = "module/src/items/vendor_stock.rs"
+function = "a_dynamic_offer_uses_the_whole_realm_even_on_a_half_full_world"
+rung = "unit"
+
+[[tests]]
+path = "module/src/items/vendor_stock.rs"
+function = "a_return_to_the_grid_cancels_the_vendor_stock_unload"
+rung = "unit"
+
+[[tests]]
 path = "module/tests/operator_items.rs"
 function = "vendor_replacement_allocates_above_imported_ids_and_preserves_list_order"
 rung = "durable_module"
@@ -110,8 +125,18 @@ function = "a_used_up_item_is_sold_for_the_charges_it_has_left"
 rung = "unit"
 
 [[tests]]
-path = "module/src/operator_content.rs"
-function = "an_edited_loot_row_keeps_the_condition_of_its_own_old_row"
+path = "module/src/operator_content/items.rs"
+function = "vendor_edits_set_replace_and_clear_conditions_without_losing_stock_metadata"
+rung = "unit"
+
+[[tests]]
+path = "module/src/operator_content/creatures.rs"
+function = "repeated_loot_in_one_group_keeps_each_rows_condition"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/debug/projection.rs"
+function = "fresh_item_projection_combines_enchantments_charges_and_bag_links"
 rung = "unit"
 
 [[tests]]
@@ -138,40 +163,16 @@ symbol = "WorldSession::HandleListInventoryOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "The Operator Content API and the World Editor cannot set or clear a vendor offer's or a loot row's condition. An edited row keeps the condition the import gave its old row; a new item has none."
+description = "The pinned World Editor cannot set or clear vendor and loot conditions."
 path = "module/src/operator_content.rs"
-symbol = "kept_condition"
-evidence = "Source reading: VendorOffer and the Operator loot rows have no condition field."
-
-[[known_gaps]]
-description = "An Operator loot edit gives a row the condition of the old row with the same item and group, else of the first old row with that item. An item listed twice in one loot group or twice ungrouped under different conditions keeps only one of them. Vendor replacement refuses to retain an item with conflicting conditions. The pinned World Source has no such row. The 24 (creature, item) pairs that carry two conditions, all on Onyxia 10184, Ragnaros 11502 and Baron Geddon 12056, each come through their own reference group, as Baron Geddon's item 16836 does through references 30349 (Horde) and 30351 (Alliance), so each keeps its own."
-path = "module/src/operator_content.rs"
-symbol = "kept_condition"
-evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10 after the importer's reference flattening: 24 (creature, item) pairs and 0 (creature, item, group) keys with more than one condition in creature loot, 0 of either in pickpocket and skinning loot, and 0 (creature, item) pairs in npc_vendor with npc_vendor_template. operator_content.rs an_edited_loot_row_keeps_the_condition_of_its_own_old_row."
-
-[[known_gaps]]
-description = "Fresh conformance Item projections omit later enchantment words, so they cannot check buyback's Random Property enchantment slots or Temporary Enchantment fields. Durable buyback tests check the retained state and Temporary Enchantment delivery."
-path = "module/src/native/debug/projection.rs"
-symbol = "item_projection"
-evidence = "build_item_create_object reaches enchantment slot 0; item_projection adds Container links but omits build_enchantment_slot_values. Reference Item enchantments occupy fields 22 through 42. Fixing the fixture also needs the active-duration field representation to agree with delivered values; vendor_transactions has no enchanted sale and produces no signature for this gap."
+symbol = "check_condition"
+evidence = "Meld d076cc69 internal/vmangos/lyraitems.go ReadLyraVendor and lyraVendorEdit omit condition_id. The Shop tab can still change stock while preserving existing conditions. The Operator API exposes setConditionalVendorOffers, LootRow and SkinRow for explicit conditions."
 
 [[known_gaps]]
 description = "vendor_transactions buys unlimited offers and does not measure limited stock or restock."
 path = "module/tests/conformance/buy_in_slot.rs"
 symbol = "vendor_stock_both_buy_opcodes_share_stock_and_refuse_atomically"
 evidence = "Durable tests check list counts, both buy opcodes, refusal atomicity, per-spawn counters and lazy restock against Creature::GetVendorItemCurrentCount and UpdateVendorItemCurrentCount at d9173eca3ea08dd985c52dabbcc826898d1d0b77. A scenario author must add a limited offer with BuyCount greater than one, two Characters sharing a spawn, a second spawn, stock exhaustion, refused purchases during partial refill, and list reads before and after restock boundaries. No harness PR is assigned."
-
-[[known_gaps]]
-description = "Grid unloading resets vmangos creature stock; LyraCore has no grid-unload lifecycle."
-path = "module/src/items/vendor_stock.rs"
-symbol = "available"
-evidence = "At d9173eca3ea08dd985c52dabbcc826898d1d0b77, Map::UnloadGrid destroys creature objects, whose destructor clears m_vendorItemCounts; GridUnload defaults to true in World.cpp. The maintainer agreed to keep this existing lifecycle difference as a follow-up. Ordinary respawn, spawn removal and server restart have durable coverage in this change."
-
-[[known_gaps]]
-description = "Flag-2 dynamic restock intervals undercount active sessions split across World Shards."
-path = "module/src/native/mod.rs"
-symbol = "vendor_session_population"
-evidence = "Only offers with itemflags bit 2 use population scaling: the read-only full-world items plan for snapshot 464179081673cfd240f7ffe7f0daf96bca0b5a70 has 208 such limited offers out of 951 limited offers. With all active sessions on one World Shard the interval is unaffected; splitting 5,000 active sessions across two World Shards makes a 600-second offer use 600 seconds instead of vmangos's 300. vendor_session_population reads local connections and game_native_away, but away rows and admission state live on the Realm Shard. Peer status and Character directory/profile projections carry no Realm-wide session count. A fix needs a versioned Realm-to-World active-session-count projection with an authenticated receiver, freshness and refresh/retry policy. The maintainer left this new protocol blocked."
 
 [[deliberate_deviations]]
 id = "stock_zero_delay"

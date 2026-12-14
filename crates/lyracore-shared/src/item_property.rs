@@ -25,6 +25,7 @@ pub const DODGE: u8 = 23;
 pub const PARRY: u8 = 24;
 pub const BLOCK: u8 = 25;
 pub const COMBAT_SPELL: u8 = 26;
+pub const SOULBIND: u8 = 27;
 
 pub fn enchant_stat(
     kind: u8,

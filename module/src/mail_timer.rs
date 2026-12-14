@@ -127,13 +127,76 @@ fn firing(mail: &Mail, due: Timestamp, now: Timestamp, deadline: Option<Timestam
     }
 }
 
-// OldMailsReturner skips online recipients until a later half-hour pass.
-fn expiry_action(action: Firing, now: Timestamp, online: impl FnOnce() -> bool) -> Firing {
-    if matches!(action, Firing::Expire(_)) && online() {
-        Firing::Rearm(now + spacetimedb::TimeDuration::from_micros(1_801 * MICROS_PER_SEC))
-    } else {
-        action
+#[table(accessor = game_mail_sweep)]
+pub struct MailSweep {
+    #[primary_key]
+    pub id: u8,
+    pub last_check: u64,
+    pub skipped: u32,
+}
+crate::outside_table_catalog!(game_mail_sweep);
+
+fn sweep_due(last_check: u64, now: u64) -> bool {
+    now.saturating_sub(last_check) > 30 * 60
+}
+
+// OldMailsReturner applies LIMIT before skipping online recipients. The
+// offset resets only when a query returns no rows.
+fn expiry_batch(
+    mut expired: Vec<(Timestamp, u64)>,
+    offset: u32,
+    limit: u32,
+    mut skip: impl FnMut(u64) -> bool,
+) -> (Vec<u64>, u32) {
+    expired.sort_unstable();
+    let mut skipped = offset;
+    let mut ids = Vec::new();
+    if expired.len() <= offset as usize {
+        return (ids, 0);
     }
+    for (_, id) in expired
+        .into_iter()
+        .skip(offset as usize)
+        .take(limit.max(1) as usize)
+    {
+        if skip(id) {
+            skipped += 1;
+        } else {
+            ids.push(id);
+        }
+    }
+    (ids, skipped)
+}
+
+pub(crate) fn return_old_mail(ctx: &ReducerContext, offset: u32, limit: u32) -> u32 {
+    let now = crate::time::now(ctx);
+    let mails = ctx.db.game_mail();
+    let base = now.to_micros_since_unix_epoch().div_euclid(MICROS_PER_SEC);
+    let expired = mails
+        .iter()
+        .filter(|mail| mail.is_delivered(now))
+        .filter_map(|mail| {
+            let expires = capped_expiry(&mail, read_deadline(ctx, mail.id));
+            (expires
+                .to_micros_since_unix_epoch()
+                .div_euclid(MICROS_PER_SEC)
+                < base)
+                .then_some((expires, mail.id))
+        })
+        .collect();
+    let (ids, skipped) = expiry_batch(expired, offset, limit, |id| {
+        let mail = mails.id().find(id).expect("selected mail");
+        crate::native::has_world_session(ctx, mail.recipient_guid)
+            || crate::transfer::is_in_transit(ctx, mail.recipient_guid)
+    });
+    for id in ids {
+        let mail = mails.id().find(id).expect("selected mail");
+        match expiry_of(&mail) {
+            Expiry::Return => crate::mail::send_back(ctx, mail, 0),
+            Expiry::Delete => crate::mail::delete_mail(ctx, id),
+        }
+    }
+    skipped
 }
 
 fn delivery(mail: &Mail) -> Timestamp {
@@ -268,21 +331,37 @@ pub(crate) fn fire(ctx: &ReducerContext, timer: &MailTimer) {
     };
     let now = crate::time::now(ctx);
     let action = firing(&mail, due, now, read_deadline(ctx, mail.id));
-    match expiry_action(action, now, || {
-        crate::native::has_world_session(ctx, mail.recipient_guid)
-    }) {
+    match action {
         Firing::Rearm(at) => arm(ctx, mail.id, at),
         Firing::Deliver { expires } => {
             arrive(ctx, mail.recipient_guid);
             arm(ctx, mail.id, expires);
         }
-        Firing::Expire(Expiry::Return) => crate::mail::send_back(ctx, mail, 0),
-        Firing::Expire(Expiry::Delete) => crate::mail::delete_mail(ctx, mail.id),
+        // The shared sweep owns expiry, including letters already overdue at delivery.
+        Firing::Expire(_) => stop(ctx, mail.id),
     }
 }
 
 pub(crate) fn sweep_expired(ctx: &ReducerContext) {
     crate::gc::reap_expired!(ctx, game_mail_arrival, crate::EVENT_TTL_MICROS);
+    let state = ctx.db.game_mail_sweep();
+    let now = crate::time::now_secs(ctx);
+    let mut sweep = state.id().find(0).unwrap_or_else(|| {
+        state.insert(MailSweep {
+            id: 0,
+            last_check: 0,
+            skipped: 0,
+        })
+    });
+    if sweep_due(sweep.last_check, now) {
+        // The query and mutations run synchronously in this reducer transaction.
+        let limit = crate::package_config::config_row(ctx, "mail", "Mail.ReturnedMail.PerTick")
+            .and_then(|row| row.value.parse().ok())
+            .unwrap_or(5);
+        sweep.skipped = return_old_mail(ctx, sweep.skipped, limit);
+        sweep.last_check = now;
+        state.id().update(sweep);
+    }
 }
 
 #[cfg(test)]
@@ -483,19 +562,28 @@ mod tests {
 
     #[test]
     fn online_recipients_keep_expired_letters_until_a_pass_after_logout() {
-        let now = at(SENT + 31 * DAY);
-        for letter in [
-            mail(MailSender::Character(1)),
-            with_item(MailSender::Character(1)),
-        ] {
-            let action = firing(&letter, expires_at(&letter), now, None);
-            let retry = now + spacetimedb::TimeDuration::from_micros(1_801 * MICROS_PER_SEC);
-            assert_eq!(expiry_action(action, now, || true), Firing::Rearm(retry));
-            assert_eq!(
-                expiry_action(firing(&letter, retry, retry, None), retry, || false),
-                Firing::Expire(expiry_of(&letter))
-            );
-        }
+        let (ids, offset) = expiry_batch(vec![(at(1), 1), (at(2), 2)], 0, 1, |_| true);
+        assert!(ids.is_empty());
+        assert_eq!(offset, 1);
+        assert_eq!(
+            expiry_batch(vec![(at(1), 1)], offset, 1, |_| false),
+            (vec![], 0)
+        );
+        assert_eq!(
+            expiry_batch(vec![(at(1), 1)], 0, 1, |_| false),
+            (vec![1], 0)
+        );
+    }
+
+    #[test]
+    fn the_shared_mail_sweep_waits_over_thirty_minutes_and_limits_oldest_first() {
+        assert!(!sweep_due(100, 1900));
+        assert!(sweep_due(100, 1901));
+        let expired = (1..=7).map(|id| (at(8 - id), id as u64)).collect();
+        assert_eq!(
+            expiry_batch(expired, 0, 5, |_| false),
+            (vec![7, 6, 5, 4, 3], 0)
+        );
     }
 
     #[test]

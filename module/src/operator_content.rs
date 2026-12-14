@@ -25,21 +25,13 @@ use crate::{
     CreatureSpawn, CreatureSpawnMap, CreatureWaypoint,
 };
 
-/// The old rows' `(item, group, condition)` with a condition. An Operator loot row or vendor offer
-/// names no condition, so an edit keeps the one the import gave the row.
-fn kept_conditions(old: impl Iterator<Item = (u32, u32, u32)>) -> Vec<(u32, u32, u32)> {
-    old.filter(|&(_, _, condition)| condition != 0).collect()
-}
-
-/// The condition of the old row with this item and group, else of the first old row with this
-/// item. The import gives each flattened reference its own group, so an item that two references
-/// drop under different conditions keeps each.
-fn kept_condition(conditions: &[(u32, u32, u32)], item_entry: u32, group_id: u32) -> u32 {
-    conditions
-        .iter()
-        .find(|&&(item, group, _)| (item, group) == (item_entry, group_id))
-        .or_else(|| conditions.iter().find(|&&(item, _, _)| item == item_entry))
-        .map_or(0, |&(_, _, condition)| condition)
+// vmangos d9173eca LootMgr.cpp LootStore::LoadLootTable checks the condition on each row.
+// Player::IsVendorItemVisible likewise reads the offer's own condition.
+fn check_condition(ctx: &ReducerContext, id: u32) -> Result<(), String> {
+    if id != 0 && crate::condition::stored(ctx, id).is_none() {
+        return Err(format!("condition {id} does not exist"));
+    }
+    Ok(())
 }
 
 fn next_template_id(last: u32) -> Result<u32, String> {
@@ -994,22 +986,6 @@ mod tests {
             ),
             (4000, 1.25, 5., 42, 7)
         );
-    }
-
-    #[test]
-    fn an_edited_loot_row_keeps_the_condition_of_its_own_old_row() {
-        // Baron Geddon's item 16836 drops through a Horde and an Alliance reference.
-        let old =
-            kept_conditions([(16836, 1_000_002, 2), (16836, 1_000_004, 3), (1, 0, 0)].into_iter());
-        assert_eq!(kept_condition(&old, 16836, 1_000_002), 2);
-        assert_eq!(kept_condition(&old, 16836, 1_000_004), 3);
-        assert_eq!(
-            kept_condition(&old, 16836, 7),
-            2,
-            "a regrouped item keeps a condition"
-        );
-        assert_eq!(kept_condition(&old, 1, 0), 0);
-        assert_eq!(kept_condition(&old, 9, 0), 0, "a new item has none");
     }
 
     #[test]

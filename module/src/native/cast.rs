@@ -73,6 +73,7 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
         R::CasterAuraState => code::CASTER_AURASTATE,
         R::TargetAuraState => code::TARGET_AURASTATE,
         R::NotReady => code::NOT_READY,
+        R::NotTradeable => code::NOT_TRADEABLE,
         R::OutOfRange => code::OUT_OF_RANGE,
         R::TooClose => code::TOO_CLOSE,
         R::NotInFront => code::UNIT_NOT_INFRONT,
@@ -317,7 +318,7 @@ pub(super) fn receive(
     refuse_before_start(ctx, guid, spell, header, &request.targets)?;
     if let Some(ItemTarget::TradeItem { trade_item }) = request.targets.target_flags.get_item() {
         // CheckCast remembers the spell until both traders accept, without START or GO.
-        return crate::trade::offer_spell(ctx, &caster, spell, trade_item.guid())
+        return crate::trade::offer_spell(ctx, &caster, spell, trade_item.guid(), None)
             .map_err(|error| Rollback::replies(vec![failure(spell, error.reason)], error));
     }
     let names_item = matches!(
@@ -588,6 +589,7 @@ mod tests {
             (R::CasterAuraState, 0x12),
             (R::TargetAuraState, 0x67),
             (R::NotReady, 0x3C),
+            (R::NotTradeable, 0x3F),
             (R::OutOfRange, 0x59),
             (R::TooClose, 0x76),
             (R::NotInFront, 0x7C),

@@ -160,6 +160,7 @@ pub struct LootRow {
     pub min_count: u32,
     pub count: u32,
     pub group_id: u32,
+    pub condition_id: u32,
     pub quest_only: bool,
 }
 
@@ -177,6 +178,7 @@ pub struct SkinRow {
     pub min_count: u32,
     pub count: u32,
     pub group_id: u32,
+    pub condition_id: u32,
 }
 
 #[derive(SpacetimeType, Clone)]
@@ -743,6 +745,7 @@ impl From<&SkinRow> for LootRow {
             min_count: row.min_count,
             count: row.count,
             group_id: row.group_id,
+            condition_id: row.condition_id,
             quest_only: false,
         }
     }
@@ -756,12 +759,14 @@ fn check_loot(ctx: &ReducerContext, rows: impl Iterator<Item = LootRow>) -> Resu
         min_count,
         count,
         group_id: group,
+        condition_id,
         ..
     } in rows
     {
         if ctx.db.game_item_template().entry().find(item).is_none() {
             return Err(format!("item {item} does not exist"));
         }
+        super::check_condition(ctx, condition_id)?;
         if chance > 10_000 || count == 0 {
             return Err("loot needs chance_bp <= 10000 and a positive count".into());
         }
@@ -803,6 +808,25 @@ macro_rules! replace_rows {
     }};
 }
 
+impl LootRow {
+    fn creature_loot(&self, id: u64, entry: u32) -> CreatureLoot {
+        CreatureLoot {
+            id,
+            creature_entry: entry,
+            item_entry: self.item_entry,
+            chance_bp: self.chance_bp,
+            count: self.count,
+            group_id: self.group_id,
+            condition_id: self.condition_id,
+            quest_only: self.quest_only,
+            min_count: self.min_count,
+            event_entry: 0,
+            event_reversed: false,
+            equal_chance: false,
+        }
+    }
+}
+
 fn replace_creature_loot(
     ctx: &ReducerContext,
     ids: &mut CreatureIds,
@@ -814,30 +838,13 @@ fn replace_creature_loot(
     check_loot(ctx, rows.iter().cloned())?;
     let table = ctx.db.game_creature_loot();
     let old: Vec<_> = table.by_creature().filter(entry).collect();
-    let conditions = super::kept_conditions(
-        old.iter()
-            .map(|row| (row.item_entry, row.group_id, row.condition_id)),
-    );
     replace_rows!(
         table,
         old,
         rows,
         &mut ids.loot,
         RowBand::CreatureLoot,
-        |id, row: &LootRow| CreatureLoot {
-            id,
-            creature_entry: entry,
-            item_entry: row.item_entry,
-            chance_bp: row.chance_bp,
-            count: row.count,
-            group_id: row.group_id,
-            quest_only: row.quest_only,
-            min_count: row.min_count,
-            event_entry: 0,
-            event_reversed: false,
-            equal_chance: false,
-            condition_id: super::kept_condition(&conditions, row.item_entry, row.group_id),
-        }
+        |id, row: &LootRow| row.creature_loot(id, entry)
     );
     let old: Vec<_> = old
         .into_iter()
@@ -847,6 +854,7 @@ fn replace_creature_loot(
             min_count: row.min_count,
             count: row.count,
             group_id: row.group_id,
+            condition_id: row.condition_id,
             quest_only: row.quest_only,
         })
         .collect();
@@ -864,10 +872,6 @@ fn replace_pickpocket_loot(
     check_loot(ctx, rows.iter().cloned())?;
     let table = ctx.db.game_pickpocket_loot();
     let old: Vec<_> = table.by_creature().filter(entry).collect();
-    let conditions = super::kept_conditions(
-        old.iter()
-            .map(|row| (row.item_entry, row.group_id, row.condition_id)),
-    );
     replace_rows!(
         table,
         old,
@@ -881,10 +885,10 @@ fn replace_pickpocket_loot(
             chance_bp: row.chance_bp,
             count: row.count,
             group_id: row.group_id,
+            condition_id: row.condition_id,
             quest_only: row.quest_only,
             min_count: row.min_count,
             equal_chance: false,
-            condition_id: super::kept_condition(&conditions, row.item_entry, row.group_id),
         }
     );
     let old: Vec<_> = old
@@ -895,6 +899,7 @@ fn replace_pickpocket_loot(
             min_count: row.min_count,
             count: row.count,
             group_id: row.group_id,
+            condition_id: row.condition_id,
             quest_only: row.quest_only,
         })
         .collect();
@@ -916,10 +921,6 @@ fn replace_skinning_loot(
     check_loot(ctx, rows.iter().map(LootRow::from))?;
     let table = ctx.db.game_skinning_loot();
     let old: Vec<_> = table.by_skin().filter(skin).collect();
-    let conditions = super::kept_conditions(
-        old.iter()
-            .map(|row| (row.item_entry, row.group_id, row.condition_id)),
-    );
     replace_rows!(
         table,
         old,
@@ -933,6 +934,7 @@ fn replace_skinning_loot(
             chance_bp: row.chance_bp,
             count: row.count,
             group_id: row.group_id,
+            condition_id: row.condition_id,
             min_count: row.min_count,
             equal_chance: false,
             quest_only: old
@@ -940,7 +942,6 @@ fn replace_skinning_loot(
                 .any(|previous| previous.item_entry == row.item_entry
                     && previous.group_id == row.group_id
                     && previous.quest_only),
-            condition_id: super::kept_condition(&conditions, row.item_entry, row.group_id),
         }
     );
     let old: Vec<_> = old
@@ -951,6 +952,7 @@ fn replace_skinning_loot(
             min_count: row.min_count,
             count: row.count,
             group_id: row.group_id,
+            condition_id: row.condition_id,
         })
         .collect();
     Ok(format!("skin loot {skin} {old:?} -> {rows:?}"))
@@ -1115,6 +1117,24 @@ mod tests {
             creature_type: 1,
             base_attack_time_ms: 2000,
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn repeated_loot_in_one_group_keeps_each_rows_condition() {
+        for group_id in [0, 7] {
+            let rows = [2, 3, 0].map(|condition_id| SkinRow {
+                item_entry: 16836,
+                chance_bp: 3000,
+                min_count: 1,
+                count: 1,
+                group_id,
+                condition_id,
+            });
+            let stored = rows
+                .each_ref()
+                .map(|row| LootRow::from(row).creature_loot(1, 12056));
+            assert_eq!(stored.map(|row| row.condition_id), [2, 3, 0]);
         }
     }
 

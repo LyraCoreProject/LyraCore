@@ -207,6 +207,7 @@ pub fn debug_queue_peer_call_before_channel(
             | CallKind::Honor
             | CallKind::TransferResolve
             | CallKind::AreaAlert
+            | CallKind::OfflineMaster
             | CallKind::SoloKill,
             _,
         ) => return Err("this kind had no outbox before the channel".into()),

@@ -56,7 +56,7 @@ const SOURCES: &[(&str, &str, &[(u32, &str)])] = &[
     ),
 ];
 
-pub(super) fn load(dump: &(impl TableRows + ?Sized)) -> Result<TableLoad> {
+pub(super) fn load(dump: &(impl TableRows + ?Sized), client: Option<&str>) -> Result<TableLoad> {
     let mut rows = Vec::new();
     for &(table, id, fields) in SOURCES {
         let source = dump.rows(table)?;
@@ -73,6 +73,16 @@ pub(super) fn load(dump: &(impl TableRows + ?Sized)) -> Result<TableLoad> {
                 } else {
                     record.number(id)?
                 };
+                if field == SYSTEM && (801..=803).contains(&entry) {
+                    let text = record.optional_text("content_default")?.unwrap_or_default();
+                    let mut base = Row::new()
+                        .with("id", key(SYSTEM_DEFAULT, entry))
+                        .with("loc1", text);
+                    for index in 2..=8 {
+                        base = base.with(format!("loc{index}"), "");
+                    }
+                    rows.push(base);
+                }
                 let mut row = Row::new().with("id", key(field, entry));
                 let mut present = false;
                 for (i, column) in columns.iter().enumerate() {
@@ -86,6 +96,37 @@ pub(super) fn load(dump: &(impl TableRows + ?Sized)) -> Result<TableLoad> {
             }
         }
     }
+    if let Some(dir) = client {
+        use wow_dbc::{vanilla_tables::item_random_properties::ItemRandomProperties, DbcTable};
+        let mut chain = crate::dbc::open_chain(std::path::Path::new(dir))?;
+        let properties: ItemRandomProperties = crate::dbc::read_table(&mut chain)?;
+        for property in properties.rows() {
+            let suffix = &property.suffix;
+            let mut row = Row::new().with("id", key(PROPERTY_SUFFIX, property.id.id));
+            // The DBC has seven non-English columns. Missing translations use internalName.
+            for (index, text) in [
+                &suffix.ko_kr,
+                &suffix.fr_fr,
+                &suffix.de_de,
+                &suffix.en_cn,
+                &suffix.en_tw,
+                &suffix.es_es,
+                &suffix.es_mx,
+                &property.name,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let value = if text.is_empty() {
+                    &property.name
+                } else {
+                    text
+                };
+                row = row.with(format!("loc{}", index + 1), value.as_str());
+            }
+            rows.push(row);
+        }
+    }
     Ok(global("game_localized_text", rows))
 }
 
@@ -93,6 +134,9 @@ pub(super) fn load(dump: &(impl TableRows + ?Sized)) -> Result<TableLoad> {
 pub(super) fn fixture(connection: &rusqlite::Connection) {
     for &(table, id, fields) in SOURCES {
         let mut columns = vec![format!("{id} INTEGER")];
+        if table == "mangos_string" {
+            columns.push("content_default TEXT".into());
+        }
         if table == "locales_gossip_menu_option" {
             columns.push("id INTEGER".into());
         }
@@ -114,7 +158,7 @@ fn creature_names_and_titles_keep_independent_locale_slots() {
     let connection = rusqlite::Connection::open_in_memory().unwrap();
     fixture(&connection);
     let source = crate::world_source::WorldSource::fixture(connection);
-    let rows = load(&source).unwrap().text();
+    let rows = load(&source, None).unwrap().text();
     assert_eq!(rows.len(), 2);
     assert!(rows[0].contains("loc2='Vermine kobold',loc3=''"));
     assert!(rows[1].contains("loc2='',loc3='Händler'"));
@@ -131,7 +175,7 @@ fn translated_options_keep_the_source_slot_including_menu_zero() {
         )
         .unwrap();
     let source = crate::world_source::WorldSource::fixture(connection);
-    let rows = load(&source).unwrap().text();
+    let rows = load(&source, None).unwrap().text();
     for (entry, label) in [
         (0, "Standard"),
         (900 + (2 << 16), "Weg"),
@@ -155,7 +199,7 @@ fn quest_two_and_greetings_keep_independent_translations() {
     INSERT INTO npc_trainer_greeting (entry,content_loc3) VALUES (2,'Lehrer');
     INSERT INTO mangos_string (entry,content_loc3) VALUES (332,'Spielmeister');").unwrap();
     let source = crate::world_source::WorldSource::fixture(connection);
-    let rows = load(&source).unwrap().text();
+    let rows = load(&source, None).unwrap().text();
     for (field, value) in [
         (TITLE, "Titel"),
         (OFFER, "Belohnung"),

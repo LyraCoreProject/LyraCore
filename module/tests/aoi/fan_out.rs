@@ -1080,3 +1080,37 @@ fn a_failed_create_whose_logout_removes_the_subject_ends_the_fan_out() {
         ))
         .is_empty());
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_death_update_grants_lootable_only_to_the_tagging_party() {
+    let mut scene = Scene::start("fan-out-death-lootable");
+    let wolf = tagged_wolf(&mut scene);
+    let tagger = scene.guid("Tagger");
+    // Keep the wolf in sight throughout. A fresh CREATE would conceal a missing VALUES update.
+    let packets = scene.step("debug_kill_creature", json!([tagger, wolf]));
+    for name in NAMES {
+        let flags: Vec<_> = scene
+            .received(&packets, name)
+            .iter()
+            .filter(|packet| packet.opcode == Some(SMSG_UPDATE_OBJECT))
+            .filter_map(|packet| {
+                values_of(packet, wolf)
+                    .get(&idx::UNIT_DYNAMIC_FLAGS)
+                    .copied()
+            })
+            .collect();
+        let entitled = matches!(name, "Hunter" | "Tagger");
+        assert_eq!(
+            flags.last().map(|word| word & LOOTABLE != 0),
+            Some(entitled),
+            "{name}: {flags:?}"
+        );
+        if !entitled {
+            assert!(
+                flags.iter().all(|word| word & LOOTABLE == 0),
+                "{name}: {flags:?}"
+            );
+        }
+    }
+}

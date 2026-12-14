@@ -16,6 +16,7 @@ use spacetimedb::{DeserializeOwned, Local, ReducerContext, Table};
 
 use super::{decode_rows, LoadMode};
 use crate::areatrigger::game_areatrigger_locale;
+use crate::auction::bot::game_auction_house_bot;
 use crate::battleground::tables::{
     game_battleground_entrance, game_battleground_loot, game_battleground_spawn,
     game_battleground_template, game_battleground_text, game_battlemaster,
@@ -145,6 +146,9 @@ pub(super) fn load(
 ) -> Result<(), String> {
     let db = &ctx.db;
     match (family, table) {
+        (ITEM_FAMILY, "game_auction_house_bot") => {
+            keyed!(db, mode, rows, game_auction_house_bot.id, |row| row.id > 0)
+        }
         (ITEM_FAMILY, "game_item_template") => write(
             db.game_item_template(),
             mode,

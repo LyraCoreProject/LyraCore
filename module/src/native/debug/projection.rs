@@ -75,10 +75,30 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-// The petition number is sent in a VALUES packet after purchase and on login.
-// Include it in the cache key so a newly issued charter invalidates its old projection.
-fn charter_fields(guid: u64, petition: u32) -> Vec<u8> {
-    codec::build_charter_petition_values(guid, petition).1
+fn item_extra_fields(
+    view: &codec::ItemInstanceView,
+    contents: &[(u8, u64)],
+    petition: Option<u32>,
+) -> Option<Vec<u8>> {
+    let mut mask = codec::update_mask::UpdateMaskValues::new();
+    codec::set_item_followup_fields(&mut mask, view);
+    if let Some(number) = petition {
+        mask.set_u32(idx::ITEM_ENCHANTMENT, number);
+    }
+    for position in 0..view
+        .container_slots
+        .min(lyracore_shared::item::MAX_BAG_POSITIONS)
+    {
+        let item_guid = contents
+            .iter()
+            .find(|(index, _)| *index == position)
+            .map_or(0, |(_, guid)| *guid);
+        mask.set_u64(
+            idx::CONTAINER_FIELD_SLOT_1 + u16::from(position) * 2,
+            item_guid,
+        );
+    }
+    (!mask.is_empty()).then(|| codec::build_values_update_raw(view.guid, &mask).1)
 }
 
 fn item_projection(
@@ -113,26 +133,7 @@ fn item_projection(
         full,
         &(view, &contents, petition),
         || {
-            let extra = if view.container_slots != 0 {
-                let mut mask = codec::update_mask::UpdateMaskValues::new();
-                for position in 0..view
-                    .container_slots
-                    .min(lyracore_shared::item::MAX_BAG_POSITIONS)
-                {
-                    let item_guid = contents
-                        .iter()
-                        .find(|(index, _)| *index == position)
-                        .map_or(0, |(_, guid)| *guid);
-                    mask.set_u64(
-                        idx::CONTAINER_FIELD_SLOT_1 + u16::from(position) * 2,
-                        item_guid,
-                    );
-                }
-                let (_, slots) = codec::build_values_update_raw(view.guid, &mask);
-                Some(slots)
-            } else {
-                petition.map(|number| charter_fields(view.guid, number))
-            };
+            let extra = item_extra_fields(view, &contents, petition);
             Ok((codec::build_item_create_object(view), extra))
         },
     )?;
@@ -568,7 +569,11 @@ fn fresh_projection_keeps_the_owner_link_and_the_pets_name_stamp_separate() {
 #[test]
 fn fresh_charter_projection_replays_the_petition_number_on_the_charter_only() {
     let charter = 0x4000_8000_0000_0052;
-    let updates = [(169, charter_fields(charter, 1))];
+    let view = codec::ItemInstanceView {
+        guid: charter,
+        ..Default::default()
+    };
+    let updates = [(169, item_extra_fields(&view, &[], Some(1)).unwrap())];
     assert_eq!(
         replay_fields(charter, &updates).get(idx::ITEM_ENCHANTMENT),
         Some(1)
@@ -577,4 +582,37 @@ fn fresh_charter_projection_replays_the_petition_number_on_the_charter_only() {
         replay_fields(charter + 1, &updates).get(idx::ITEM_ENCHANTMENT),
         None
     );
+}
+
+#[test]
+fn fresh_item_projection_combines_enchantments_charges_and_bag_links() {
+    let view = codec::ItemInstanceView {
+        guid: 0x4000_8000_0000_0052,
+        container_slots: 2,
+        random_property_enchant_ids: [11, 12, 13],
+        temporary_enchantment: codec::TemporaryEnchantmentView {
+            enchantment: 40,
+            duration_ms: 53781,
+            charges: 3,
+        },
+        spell_charges: [0, -2, 0, 0, 0],
+        ..Default::default()
+    };
+    let body = item_extra_fields(&view, &[(1, 99)], None).unwrap();
+    let fields = replay_fields(view.guid, &[(169, body)]);
+    let delivered = replay_fields(
+        view.guid,
+        &[codec::build_item_followup_values(&view).unwrap()],
+    );
+    for (index, word) in delivered.iter() {
+        assert_eq!(fields.get(index), Some(word));
+    }
+    for (offset, word) in [(3, 40), (4, 53781), (5, 3), (9, 11), (12, 12), (15, 13)] {
+        assert_eq!(fields.get(idx::ITEM_ENCHANTMENT + offset), Some(word));
+    }
+    assert_eq!(
+        fields.get(idx::ITEM_SPELL_CHARGES + 1),
+        Some((-2i32) as u32)
+    );
+    assert_eq!(fields.get(idx::CONTAINER_FIELD_SLOT_1 + 2), Some(99));
 }

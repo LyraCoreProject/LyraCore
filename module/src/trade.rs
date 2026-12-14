@@ -118,6 +118,8 @@ pub struct TradeSlot {
     // clearing the slot discards the spell along with the old target.
     #[default(0u32)]
     pub partner_spell: u32,
+    #[default(0u64)]
+    pub partner_cast_item: u64,
 }
 
 crate::character_owned!(delete, fn sweep_delete_game_trade_slot(ctx, character_guid) {
@@ -147,7 +149,16 @@ pub struct TradeEvent {
 }
 
 fn push_trade_event(ctx: &ReducerContext, recipient_guid: u64, kind: u8, other_guid: u64) {
-    push_trade_event_payload(ctx, recipient_guid, kind, other_guid, String::new());
+    let payload = match kind {
+        event_kind::GOLD_FAIL_SELF => Some(801),
+        event_kind::INV_FULL_SELF => Some(802),
+        event_kind::INV_FULL_PARTNER => Some(803),
+        _ => None,
+    }
+    .map_or_else(String::new, |id| {
+        crate::native::locale::system(ctx, recipient_guid, id)
+    });
+    push_trade_event_payload(ctx, recipient_guid, kind, other_guid, payload);
 }
 
 fn push_trade_event_payload(
@@ -332,6 +343,16 @@ fn trade_target(
         })
 }
 
+pub(crate) fn is_enchant_target(
+    ctx: &ReducerContext,
+    caster: u64,
+    item: &crate::ItemInstance,
+) -> bool {
+    session_involving(ctx, caster)
+        .and_then(|session| trade_target(ctx, &session, caster, WILL_NOT_BE_TRADED_SLOT.into()))
+        .is_some_and(|slot| slot.item_guid == item.guid && slot.owner_guid == item.owner_guid)
+}
+
 fn offered_spell(ctx: &ReducerContext, session: &TradeSession, caster: u64) -> u32 {
     trade_target(ctx, session, caster, WILL_NOT_BE_TRADED_SLOT.into())
         .map_or(0, |row| row.partner_spell)
@@ -342,6 +363,7 @@ pub(crate) fn offer_spell(
     caster: &WorldEntity,
     spell: u32,
     slot: u64,
+    cast_item: Option<u64>,
 ) -> Result<(), crate::spell::CastGateRefusal> {
     use crate::spell::{CastGateRefusal, CastRefusalReason};
     let missing =
@@ -355,7 +377,8 @@ pub(crate) fn offer_spell(
         .find(target.item_guid)
         .filter(|item| item.owner_guid == target.owner_guid)
         .ok_or_else(missing)?;
-    let _ = crate::spell::cast::resolve::trade_spell(ctx, caster, spell, &item, false)?;
+    crate::spell::cast::resolve::trade_spell(ctx, caster, spell, &item, cast_item, false)?;
+    target.partner_cast_item = cast_item.unwrap_or(0);
     target.partner_spell = spell;
     ctx.db.game_trade_slot().id().update(target);
     let mut session = reset_accepts(ctx, session);
@@ -371,9 +394,15 @@ pub(crate) fn offer_slot_view(
     tmpl: &crate::ItemTemplate,
     dynflags: Option<crate::items::dynflags::DynFlags>,
     spent: u32,
+    creator_guid: u64,
 ) -> lyracore_shared::trade::OfferSlot {
     lyracore_shared::trade::OfferSlot {
         wrapped: dynflags.is_some_and(|flags| flags.wrapped_entry != 0),
+        creator_guid: if inst.item_text_id == 0 {
+            dynflags.map_or(0, |flags| flags.crafter_guid)
+        } else {
+            creator_guid
+        },
         gift_creator_guid: dynflags.map_or(0, |flags| flags.gift_creator_guid),
         // SendUpdateTrade writes the signed first spell charge as a uint32.
         spell_charges: crate::items::displayed_charges(tmpl, spent)[0] as u32,
@@ -424,6 +453,7 @@ fn push_offer_events(
                             &tmpl,
                             dynflags,
                             crate::items::spent_charges(ctx, inst.guid),
+                            crate::mail_text::creator(ctx, inst.item_text_id),
                         )
                     })
             });
@@ -598,6 +628,7 @@ pub(crate) fn apply_set_trade_item(
         trade_slot,
         item_guid: inst.guid,
         partner_spell: 0,
+        partner_cast_item: 0,
     });
     edit_offer(ctx, session, actor.guid, true);
     Ok(())
@@ -1120,11 +1151,13 @@ fn run_trade_commit(
                     cancel_trade_for(ctx, acceptor.guid);
                     return Ok(());
                 };
+                let cast_item = (slot.partner_cast_item != 0).then_some(slot.partner_cast_item);
                 if let Err(error) = crate::spell::cast::resolve::trade_spell(
                     ctx,
                     caster,
                     slot.partner_spell,
                     &item,
+                    cast_item,
                     false,
                 ) {
                     crate::native::summon::cast_refused(
@@ -1134,22 +1167,31 @@ fn run_trade_commit(
                         error.reason,
                     );
                     slot.partner_spell = 0;
+                    slot.partner_cast_item = 0;
                     ctx.db.game_trade_slot().id().update(slot);
                     edit_offer(ctx, session, caster.guid, true);
                     return Ok(());
                 }
-                spells.push((caster, slot.partner_spell, item));
+                spells.push((caster, slot.partner_spell, item, cast_item));
             }
             let mut enchanted = Vec::new();
-            for (caster, spell, mut item) in spells {
-                let Some(enchant) =
-                    crate::spell::cast::resolve::trade_spell(ctx, caster, spell, &item, true)
-                        .map_err(String::from)?
-                else {
+            for (caster, spell, item, cast_item) in spells {
+                let effect = crate::spell::cast::resolve::trade_spell(
+                    ctx, caster, spell, &item, cast_item, true,
+                )
+                .map_err(String::from)?;
+                let train = cast_item.is_none()
+                    && matches!(
+                        effect,
+                        crate::spell::cast::resolve::TradeEnchant::Permanent(_)
+                    );
+                if matches!(effect, crate::spell::cast::resolve::TradeEnchant::Picked) {
                     continue;
-                };
-                item.enchant_id = enchant;
-                enchanted.push(item);
+                }
+                enchanted.push((item, spell, caster.guid, effect));
+                if !train {
+                    continue;
+                }
                 crate::skill::gain_profession_skill(
                     ctx,
                     caster.guid,
@@ -1173,8 +1215,37 @@ fn run_trade_commit(
                 (leaving(&acceptor_items), leaving(&partner_items));
             // Removed before its offered items, so their removal cannot refresh the Trade Session.
             remove_session(ctx, &session);
-            for item in enchanted {
-                item.update(ctx);
+            for (mut item, spell, caster, effect) in enchanted {
+                use crate::spell::cast::resolve::TradeEnchant;
+                match effect {
+                    TradeEnchant::Picked => continue,
+                    TradeEnchant::Permanent(enchant) => {
+                        if item.enchant_id != enchant {
+                            crate::native::inventory::enchantment_log(
+                                ctx,
+                                caster,
+                                &item,
+                                item.enchant_id,
+                                enchant,
+                            );
+                        }
+                        item.enchant_id = enchant;
+                        item.update(ctx);
+                    }
+                    TradeEnchant::Temporary {
+                        enchant,
+                        duration_ms,
+                    } => {
+                        crate::items::temporary_enchantment::enchant_from(
+                            ctx,
+                            caster,
+                            &item,
+                            spell,
+                            enchant,
+                            duration_ms,
+                        );
+                    }
+                }
             }
             // Remove both outgoing offers first; their freed slots count toward space.
             for inst in acceptor_items.iter().chain(partner_items.iter()) {
@@ -1421,17 +1492,18 @@ mod tests {
             item_text_id: 0,
         };
         let gift = crate::items::dynflags::DynFlags {
-            crafter_guid: 0,
+            crafter_guid: 11,
             unlocked: false,
             wrapped_entry: 25,
             wrapped_unlocked: false,
             gift_creator_guid: 9,
         };
         assert_eq!(
-            offer_slot_view(6, &inst, &tmpl, Some(gift), 2),
+            offer_slot_view(6, &inst, &tmpl, Some(gift), 2, 0),
             lyracore_shared::trade::OfferSlot {
                 wrapped: true,
                 gift_creator_guid: 9,
+                creator_guid: 11,
                 spell_charges: u32::MAX,
                 lock_id: 42,
                 trade_slot: 6,

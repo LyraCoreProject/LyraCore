@@ -130,6 +130,7 @@ pub struct ItemUpdate {
 pub struct VendorOffer {
     pub item_entry: u32,
     pub max_count: u32,
+    pub condition_id: u32,
 }
 
 #[derive(SpacetimeType, Clone)]
@@ -138,13 +139,28 @@ pub struct VendorOffers {
     pub offers: Vec<VendorOffer>,
 }
 
+// Meld's pinned Shop tab sends only these two columns. Keep its edit shape and
+// carry the old condition through a stock change when it is unambiguous.
+#[derive(SpacetimeType, Clone)]
+pub struct ShopOffer {
+    pub item_entry: u32,
+    pub max_count: u32,
+}
+
+#[derive(SpacetimeType, Clone)]
+pub struct ShopOffers {
+    pub creature_entry: u32,
+    pub offers: Vec<ShopOffer>,
+}
+
 #[derive(SpacetimeType, Clone)]
 pub enum ItemEdit {
     CreateItem(ItemCreate),
     UpdateItem(ItemUpdate),
-    SetVendorOffers(VendorOffers),
+    SetVendorOffers(ShopOffers),
     SetItemUse(ItemUseSettings),
     SetItemWrapper(ItemWrapperSettings),
+    SetConditionalVendorOffers(VendorOffers),
 }
 
 #[derive(SpacetimeType, Clone)]
@@ -206,6 +222,7 @@ fn check_batch(edits: &[ItemEdit]) -> Result<(), String> {
         .iter()
         .map(|edit| match edit {
             ItemEdit::SetVendorOffers(vendor) => vendor.offers.len(),
+            ItemEdit::SetConditionalVendorOffers(vendor) => vendor.offers.len(),
             _ => 0,
         })
         .sum();
@@ -286,7 +303,28 @@ fn apply(
             updated.insert(entry);
             Ok(format!("update item {entry}: {changes}"))
         }
-        ItemEdit::SetVendorOffers(vendor) => replace_vendor(ctx, ids, vendor),
+        ItemEdit::SetVendorOffers(shop) => {
+            let old: Vec<_> = ctx
+                .db
+                .game_npc_vendor()
+                .by_vendor()
+                .filter(shop.creature_entry)
+                .collect();
+            let offers = shop
+                .offers
+                .into_iter()
+                .map(|offer| offer.preserve(&old))
+                .collect::<Result<_, _>>()?;
+            replace_vendor(
+                ctx,
+                ids,
+                VendorOffers {
+                    creature_entry: shop.creature_entry,
+                    offers,
+                },
+            )
+        }
+        ItemEdit::SetConditionalVendorOffers(vendor) => replace_vendor(ctx, ids, vendor),
         ItemEdit::SetItemWrapper(settings) => {
             let entry = settings.entry;
             let mut paper = editable_item(ctx, entry)?;
@@ -348,6 +386,49 @@ fn editable_item(ctx: &ReducerContext, entry: u32) -> Result<ItemTemplate, Strin
         .ok_or_else(|| format!("item {entry} does not exist"))
 }
 
+impl ShopOffer {
+    fn preserve(self, old: &[NpcVendor]) -> Result<VendorOffer, String> {
+        let mut conditions = old
+            .iter()
+            .filter(|row| row.item_entry == self.item_entry)
+            .map(|row| row.condition_id);
+        let condition_id = conditions.next().unwrap_or(0);
+        if conditions.any(|id| id != condition_id) {
+            return Err(format!(
+                "vendor item {} has multiple conditions",
+                self.item_entry
+            ));
+        }
+        Ok(VendorOffer {
+            item_entry: self.item_entry,
+            max_count: self.max_count,
+            condition_id,
+        })
+    }
+}
+
+impl VendorOffer {
+    fn vendor_row(&self, id: u64, entry: u32, slot: u32, old: &[NpcVendor]) -> NpcVendor {
+        // Match stock metadata by condition first, falling back to the first offer
+        // in vendor order when the Operator changes the condition.
+        let previous = old
+            .iter()
+            .filter(|row| row.item_entry == self.item_entry)
+            .min_by_key(|row| row.condition_id != self.condition_id);
+        NpcVendor {
+            id,
+            creature_entry: entry,
+            item_entry: self.item_entry,
+            slot,
+            max_count: self.max_count,
+            restock_seconds: previous.map_or(0, |row| row.restock_seconds),
+            stock_flags: previous.map_or(0, |row| row.stock_flags),
+            from_template: previous.is_some_and(|row| row.from_template),
+            condition_id: self.condition_id,
+        }
+    }
+}
+
 fn replace_vendor(
     ctx: &ReducerContext,
     ids: &mut ItemIds,
@@ -368,7 +449,8 @@ fn replace_vendor(
     }
     let mut seen = BTreeSet::new();
     for offer in &vendor.offers {
-        if !seen.insert(offer.item_entry) {
+        super::check_condition(ctx, offer.condition_id)?;
+        if !seen.insert((offer.item_entry, offer.condition_id)) {
             return Err(format!("duplicate vendor item {}", offer.item_entry));
         }
         if ctx
@@ -389,31 +471,7 @@ fn replace_vendor(
         .offers
         .iter()
         .enumerate()
-        .map(|(slot, offer)| {
-            let mut matches = old.iter().filter(|row| row.item_entry == offer.item_entry);
-            let previous = matches.next();
-            if let Some(first) = previous {
-                if matches.any(|row| row.condition_id != first.condition_id) {
-                    return Err(format!(
-                        "vendor item {} has multiple conditions",
-                        offer.item_entry
-                    ));
-                }
-            }
-            Ok(NpcVendor {
-                id: ids.next_vendor(ctx)?,
-                creature_entry: entry,
-                item_entry: offer.item_entry,
-                slot: slot as u32,
-                max_count: offer.max_count,
-                restock_seconds: previous.map_or(0, |row| row.restock_seconds),
-                stock_flags: previous.map_or(0, |row| row.stock_flags),
-                from_template: old
-                    .iter()
-                    .any(|row| row.item_entry == offer.item_entry && row.from_template),
-                condition_id: previous.map_or(0, |row| row.condition_id),
-            })
-        })
+        .map(|(slot, offer)| Ok(offer.vendor_row(ids.next_vendor(ctx)?, entry, slot as u32, &old)))
         .collect::<Result<_, String>>()?;
     for row in &old {
         table.id().delete(row.id);
@@ -428,6 +486,7 @@ fn replace_vendor(
         .map(|row| VendorOffer {
             item_entry: row.item_entry,
             max_count: row.max_count,
+            condition_id: row.condition_id,
         })
         .collect();
     Ok(format!(
@@ -552,6 +611,33 @@ mod tests {
             buy_count: 1,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn vendor_edits_set_replace_and_clear_conditions_without_losing_stock_metadata() {
+        let mut offer = VendorOffer {
+            item_entry: 25,
+            max_count: 5,
+            condition_id: 42,
+        };
+        let mut first = offer.vendor_row(1, 620, 0, &[]);
+        assert_eq!(first.condition_id, 42);
+        first.restock_seconds = 600;
+        offer.condition_id = 43;
+        let mut second = offer.vendor_row(2, 620, 1, std::slice::from_ref(&first));
+        assert_eq!((second.condition_id, second.restock_seconds), (43, 600));
+        second.restock_seconds = 120;
+        let old = [first, second];
+        let shop = ShopOffer {
+            item_entry: 25,
+            max_count: 3,
+        };
+        assert_eq!(shop.clone().preserve(&old[..1]).unwrap().condition_id, 42);
+        assert!(shop.preserve(&old).is_err());
+        assert_eq!(offer.vendor_row(3, 620, 0, &old).restock_seconds, 120);
+        offer.condition_id = 0;
+        let cleared = offer.vendor_row(4, 620, 0, &old);
+        assert_eq!((cleared.condition_id, cleared.restock_seconds), (0, 600));
     }
 
     #[test]

@@ -63,6 +63,18 @@ pub struct PartyMembership {
     pub group_id: u64,
     pub raid_slot: u8,
     pub revision: u64,
+    // Local to the map of death. The actual Corpse transfers with its owner.
+    #[default(None::<RewardCorpse>)]
+    pub reward_corpse: Option<RewardCorpse>,
+}
+
+#[derive(SpacetimeType)]
+pub struct RewardCorpse {
+    pub map: u32,
+    pub instance: u64,
+    pub x: f32,
+    pub y: f32,
+    expires: i64,
 }
 
 #[table(accessor = game_party_projection)]
@@ -382,6 +394,9 @@ fn store_character(ctx: &ReducerContext, character: PartyCharacter) {
     }
     directory::observe_revision(ctx, character.revision);
     if realm_shard(ctx).is_some() {
+        if character.stats.as_ref().is_some_and(|stats| stats.alive()) {
+            clear_reward_corpse(ctx, character.guid);
+        }
         super::social::projected_presence(ctx, previous.as_ref(), &character);
     }
     table.guid().delete(character.guid);
@@ -793,6 +808,100 @@ pub fn idc_realm_party_command(
         body,
     };
     apply(ctx, row.message()?)
+}
+
+#[derive(SpacetimeType)]
+pub(super) struct OfflineMaster {
+    group_id: u64,
+    previous: u64,
+}
+
+impl super::peer_call::Call for OfflineMaster {
+    const KIND: super::peer_call::CallKind = super::peer_call::CallKind::OfflineMaster;
+
+    fn subject(&self) -> String {
+        format!(
+            "offline master {} of Group {}",
+            self.previous, self.group_id
+        )
+    }
+}
+
+pub(crate) fn report_offline_master(ctx: &ReducerContext, group_id: u64, previous: u64) {
+    if let Some(realm) = realm_shard(ctx) {
+        super::peer_call::send(ctx, realm, &OfflineMaster { group_id, previous });
+    }
+}
+
+pub(super) fn apply_offline_master(
+    ctx: &ReducerContext,
+    report: OfflineMaster,
+) -> Result<(), String> {
+    directory::require_world(ctx)?;
+    let Some(mut group) = ctx.db.game_group().group_id().find(report.group_id) else {
+        return Ok(());
+    };
+    // A later leader decision or reconnect outranks the World Shard's projection.
+    let mark = event_mark(ctx);
+    if crate::loot::rolls::current_master(&group) == report.previous
+        && crate::loot::rolls::replace_offline_master(ctx, &mut group)
+    {
+        ctx.db.game_group().group_id().update(group);
+        group::push_list_to_all(ctx, report.group_id);
+    }
+    publish(ctx, BTreeSet::from([report.group_id]), &[], mark);
+    Ok(())
+}
+
+pub(crate) fn remember_reward_corpse(ctx: &ReducerContext, guid: u64) {
+    use crate::corpse::{corpse_guid_for, game_corpse, CORPSE_EXPIRY_MICROS};
+    let memberships = ctx.db.game_party_membership();
+    let Some(mut member) = memberships.guid().find(guid) else {
+        return;
+    };
+    member.reward_corpse = ctx
+        .db
+        .game_corpse()
+        .guid()
+        .find(corpse_guid_for(guid))
+        .filter(|corpse| !corpse.is_bones)
+        .map(|corpse| RewardCorpse {
+            map: corpse.map_id,
+            instance: corpse.instance_id,
+            x: corpse.x,
+            y: corpse.y,
+            expires: corpse
+                .created_at
+                .to_micros_since_unix_epoch()
+                .saturating_add(CORPSE_EXPIRY_MICROS),
+        });
+    memberships.guid().update(member);
+}
+
+fn clear_reward_corpse(ctx: &ReducerContext, guid: u64) {
+    let memberships = ctx.db.game_party_membership();
+    if let Some(mut member) = memberships
+        .guid()
+        .find(guid)
+        .filter(|m| m.reward_corpse.is_some())
+    {
+        member.reward_corpse = None;
+        memberships.guid().update(member);
+    }
+}
+
+pub(crate) fn remote_reward_corpse(ctx: &ReducerContext, guid: u64) -> Option<RewardCorpse> {
+    let member = crate::native::pvp::remote_kill::report(ctx, guid)?;
+    if !member.online || member.stats.is_some_and(|stats| stats.alive()) {
+        return None;
+    }
+    let corpse = ctx
+        .db
+        .game_party_membership()
+        .guid()
+        .find(guid)?
+        .reward_corpse?;
+    (corpse.expires > crate::time::now(ctx).to_micros_since_unix_epoch()).then_some(corpse)
 }
 
 pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String> {
@@ -1355,14 +1464,13 @@ pub(super) fn apply_group(
     }
     for guid in update.absent {
         let memberships = ctx.db.game_party_membership();
-        if memberships
-            .guid()
-            .find(guid)
-            .is_none_or(|old| old.revision <= revision)
-        {
+        let previous = memberships.guid().find(guid);
+        if previous.as_ref().is_none_or(|old| old.revision <= revision) {
+            let reward_corpse = previous.and_then(|old| old.reward_corpse);
             memberships.guid().delete(guid);
             memberships.insert(PartyMembership {
                 guid,
+                reward_corpse,
                 group_id: 0,
                 raid_slot: 0,
                 revision,
@@ -1554,22 +1662,20 @@ fn project(ctx: &ReducerContext, roster: Roster, revision: u64) {
         .map(|member| member.guid)
         .chain(affected)
     {
-        if memberships
-            .guid()
-            .find(guid)
-            .is_some_and(|old| old.revision > revision)
-        {
+        let previous = memberships.guid().find(guid);
+        if previous.as_ref().is_some_and(|old| old.revision > revision) {
             continue;
         }
         let member = roster.members.iter().find(|member| member.guid == guid);
         let joined = member.is_some()
-            && memberships
-                .guid()
-                .find(guid)
+            && previous
+                .as_ref()
                 .is_none_or(|old| old.group_id != roster.group_id);
+        let reward_corpse = previous.and_then(|old| old.reward_corpse);
         memberships.guid().delete(guid);
         memberships.insert(PartyMembership {
             guid,
+            reward_corpse,
             group_id: member.map_or(0, |_| roster.group_id),
             raid_slot: member.map_or(0, |member| member.raid_slot),
             revision,
@@ -1604,7 +1710,7 @@ fn project(ctx: &ReducerContext, roster: Roster, revision: u64) {
     });
 }
 
-pub(super) fn restore(ctx: &ReducerContext, guid: u64) {
+pub(crate) fn restore(ctx: &ReducerContext, guid: u64) {
     let Some(membership) = ctx.db.game_party_membership().guid().find(guid) else {
         return;
     };
@@ -1681,6 +1787,7 @@ pub(super) fn absence_before_reports(guid: u64, revision: u64) -> Vec<u8> {
 
 /// Drops a deleted Character's Group copy on a World Shard; the Realm Shard reports no copy of it.
 pub(super) fn forget_deleted(ctx: &ReducerContext, guid: u64) {
+    clear_reward_corpse(ctx, guid);
     ctx.db.game_party_character().guid().delete(guid);
 }
 

@@ -36,7 +36,7 @@ pub(crate) fn spell_cooldown_end_micros(
         .max()
 }
 
-pub(super) fn use_category(item: &ItemTemplate, spell: u32) -> u32 {
+pub(crate) fn use_category(item: &ItemTemplate, spell: u32) -> u32 {
     spells(item)
         .into_iter()
         .zip([

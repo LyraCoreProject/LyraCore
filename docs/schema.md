@@ -1399,9 +1399,13 @@ creatures fighting each target, as heal threat is split. A spell with both kinds
 none. It is private. The `spellmeta` dump family loads it, and packages cannot claim it.
 
 `game_temporary_enchantment` (`module/src/items/temporary_enchantment.rs`) holds one Temporary
-Enchantment per item: `item_guid`, `enchant_id`, `expires_at` and `charges` (0 means no limit). It is
-a private scheduled table. Its schedule fires at `expires_at` and deletes the row; replacing,
-spending the last charge or deleting the item deletes it earlier.
+Enchantment per item with `item_guid`, `enchant_id`, `expires_at`, `duration_ms` and `charges` (0 means no limit).
+The item field `duration_ms` stays fixed between application and removal. Resuming after buyback
+or offline time sets it to the remaining duration. The tooltip timer uses `expires_at`, following
+[Player::UpdateEnchantTime](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L11619)
+and [Item::SetEnchantment](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Item.cpp#L1028).
+This private table schedules deletion at `expires_at`. Replacing the enchantment,
+spending the last charge or deleting the item deletes the row earlier.
 
 `game_item_spell_charges` (`module/src/items/spell_charges.rs`) holds the item spell charges one
 Item has spent, by `item_guid` with its `owner_guid`. No row means the Item holds its template
@@ -1707,13 +1711,10 @@ chest, gathering node, skinning, fishing, item or pickpocket fill has none, as v
 `TEAM_CROSSFACTION`: every Team condition passes the roll and equal-chance members are picked
 without their conditions. An ungrouped row is not checked at the roll. The import
 skips a reference row whose condition reads a Character, as vmangos `LoadLootTable` does, and gives
-a reference's condition to each item of it. Every dropped row's condition is then checked for each
-looter as target, as vmangos `LootItem::AllowedForPlayer`: held by none, the row is left out; by
-one of several, it is reserved for that looter; by some but not all, the shared row keeps
-`condition_id` and each taker is checked as it views and takes. A chest has no fixed looters, so
-its rows keep `condition_id` and every opener is checked. One fill reads each looter's subject,
-items, Auras, skills, quests and reputation at most once, whatever the number of rows; a fill with
-no conditional row reads nothing.
+a reference's condition to each item of it. Shared ordinary drops retain `condition_id`
+even when every looter passes or fails at the kill. Each view and take checks the current looter
+as the target, as in vmangos `LootItem::AllowedForPlayer`. Personal and quest drops record claims
+at fill and check the condition again on collection. A chest checks each opener.
 
 Script command 54 writes an unsigned value to `game_saved_variable` by `variable_id`.
 Condition 11 reads the same value across every map and instance on the Shard. An absent key

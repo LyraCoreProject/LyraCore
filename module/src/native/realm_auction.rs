@@ -342,6 +342,33 @@ fn encode<T: spacetimedb::Serialize>(value: &T) -> Vec<u8> {
     bsatn::to_vec(value).expect("auction request encodes")
 }
 
+// Older queued requests begin with their BSATN Request tag. An envelope keeps those
+// readable and binds the seller's address to the original request through retries.
+#[derive(SpacetimeType)]
+struct SessionRequest {
+    session: wire::SearchSession,
+    request: Request,
+}
+
+fn encode_request(request: Request, session: wire::SearchSession) -> Vec<u8> {
+    if session.address == 0 && session.locale == 0 {
+        return encode(&request);
+    }
+    let mut bytes = vec![0xff];
+    bytes.extend(encode(&SessionRequest { session, request }));
+    bytes
+}
+
+fn decode_request(bytes: &[u8]) -> Result<SessionRequest, String> {
+    match bytes.strip_prefix(&[0xff]) {
+        Some(payload) => peer_call::decode(payload),
+        None => Ok(SessionRequest {
+            session: wire::SearchSession::default(),
+            request: peer_call::decode(bytes)?,
+        }),
+    }
+}
+
 fn packet(message: ServerOpcodeMessage) -> Vec<AuctionPacket> {
     let packet = super::bounded(message);
     vec![AuctionPacket {
@@ -403,7 +430,12 @@ fn start(
     request: Request,
     copper: u32,
 ) -> Result<(), String> {
-    let request = encode(&request);
+    let request = match request {
+        Request::List(_) | Request::ListFlagged(_) | Request::ListSigned(_) => {
+            encode_request(request, wire::search_session(ctx, guid))
+        }
+        _ => encode(&request),
+    };
     queue(ctx, operation, guid, connection.to_u128(), request.clone())?;
     ctx.db
         .game_auction_transaction()
@@ -525,7 +557,13 @@ fn send_query(
         None => Request::Query(query),
     };
     let operation = operation(ctx)?;
-    queue(ctx, operation, guid, connection.to_u128(), encode(&request))?;
+    queue(
+        ctx,
+        operation,
+        guid,
+        connection.to_u128(),
+        encode_request(request, wire::search_session(ctx, guid)),
+    )?;
     ctx.db.game_auction_browse().insert(AuctionBrowse {
         connection: connection.to_u128(),
         operation,
@@ -706,7 +744,7 @@ fn request(
     request: Vec<u8>,
 ) -> Result<(), String> {
     directory::require_world(ctx)?;
-    let request: Request = peer_call::decode(&request)?;
+    let SessionRequest { request, session } = decode_request(&request)?;
     if ctx.db.game_auction_deletion().guid().find(guid).is_some() {
         return Err("Character deletion is pending".into());
     }
@@ -721,9 +759,9 @@ fn request(
     }
     let funded = matches!(&request, Request::Bid(_));
     let answer = match request {
-        Request::Query(query) => query.answer(ctx, guid, None)?,
+        Request::Query(query) => query.answer(ctx, guid, None, session)?,
         Request::UsableQuery(UsableQuery { query, eligibility }) => {
-            query.answer(ctx, guid, Some(&eligibility))?
+            query.answer(ctx, guid, Some(&eligibility), session)?
         }
         Request::RepeatListing(receipt) => {
             if receipt.actor_guid != guid
@@ -759,15 +797,29 @@ fn request(
                 )),
             })
         }
-        Request::List(listing) => list(ctx, operation, guid, listing, None, 0)?,
-        Request::ListFlagged(FlaggedListing { listing, dynflags }) => {
-            list(ctx, operation, guid, listing, Some(dynflags), 0)?
-        }
+        Request::List(listing) => list(ctx, operation, guid, listing, None, 0, session.address)?,
+        Request::ListFlagged(FlaggedListing { listing, dynflags }) => list(
+            ctx,
+            operation,
+            guid,
+            listing,
+            Some(dynflags),
+            0,
+            session.address,
+        )?,
         Request::ListSigned(SignedListing {
             listing,
             dynflags,
             creator_guid,
-        }) => list(ctx, operation, guid, listing, dynflags, creator_guid)?,
+        }) => list(
+            ctx,
+            operation,
+            guid,
+            listing,
+            dynflags,
+            creator_guid,
+            session.address,
+        )?,
         Request::Bid(bid) | Request::UnfundedBid(bid) => {
             let BidRequest { house, id, offer } = bid;
             let accepted = auctions::realm::bid(ctx, operation, guid, house, id, offer, funded)
@@ -841,6 +893,7 @@ fn list(
     ListingRequest { mut receipt, text }: ListingRequest,
     dynflags: Option<StoredFlags>,
     creator_guid: u64,
+    address: u128,
 ) -> Result<Answer, String> {
     if receipt.actor_guid != guid || receipt.operation_id != operation {
         return Err("Listing owner changed".into());
@@ -848,9 +901,9 @@ fn list(
     let crafter = if text.is_none() { creator_guid } else { 0 };
     let dynflags = dynflags.map(|f| f.with_crafter(crafter));
     receipt.item_text_id = import_text(ctx, receipt.item_text_id, text, creator_guid)?;
-    Ok(Answer::Listed(auctions::realm::accept_listing(
-        ctx, receipt, dynflags,
-    )))
+    let id = auctions::realm::accept_listing(ctx, receipt, dynflags);
+    auctions::lock_listing(ctx, id, address);
+    Ok(Answer::Listed(id))
 }
 
 // An answer over the Message Ceiling fails its request, so nothing commits and the World Shard
@@ -917,7 +970,7 @@ fn answer(
     else {
         return Ok(());
     };
-    let stored = peer_call::decode::<Request>(&row.request);
+    let stored = decode_request(&row.request).map(|envelope| envelope.request);
     match answer {
         Answer::Listed(id) => {
             let Some((ListingRequest { mut receipt, .. }, _)) =
@@ -1085,7 +1138,7 @@ fn settle(ctx: &ReducerContext, operation: u64) {
         later(ctx, Retry::Settle(operation));
         return;
     }
-    let request = peer_call::decode::<Request>(&row.request);
+    let request = decode_request(&row.request).map(|envelope| envelope.request);
     if let Err(error) = &request {
         spacetimedb::log::error!("auction transaction {operation} is unreadable: {error}");
     }
@@ -1277,6 +1330,7 @@ impl QueryRequest {
         ctx: &ReducerContext,
         guid: u64,
         eligibility: Option<&wire::Eligibility>,
+        session: wire::SearchSession,
     ) -> Result<Answer, String> {
         if self.viewer.guid != guid {
             return Err("Auction viewer changed".into());
@@ -1288,6 +1342,7 @@ impl QueryRequest {
             self.house,
             self.kind,
             &self.body,
+            session,
         )?)))
     }
 }
@@ -1625,6 +1680,32 @@ pub(super) mod fixture_parts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auction_requests_carry_the_search_session_and_accept_legacy_requests() {
+        let query = || {
+            Request::Query(QueryRequest {
+                viewer: wire::Viewer {
+                    guid: 1,
+                    level: 2,
+                    class: 3,
+                    learned: vec![],
+                },
+                house: 1,
+                kind: 0,
+                body: vec![],
+            })
+        };
+        for (locale, address) in [(0, 0), (1, 123)] {
+            let bytes = encode_request(query(), wire::SearchSession { locale, address });
+            let decoded = decode_request(&bytes).unwrap();
+            assert_eq!(
+                (decoded.session.locale, decoded.session.address),
+                (locale, address)
+            );
+            assert!(matches!(decoded.request, Request::Query(_)));
+        }
+    }
 
     #[test]
     fn usable_queries_append_a_variant_and_keep_legacy_viewers_readable() {

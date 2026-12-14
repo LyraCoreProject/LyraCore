@@ -10,6 +10,10 @@ scenarios = ["corpse_loot", "loot_dig_rat"]
 deliberate_deviations = []
 prerequisites = ["Creature loot rows and item templates are imported."]
 tests = [
+    { path = "module/src/creatures/tick/lifecycle.rs", function = "skinning_opens_five_seconds_after_death_and_restarts_on_last_loot", rung = "unit" },
+    { path = "module/tests/conformance/group_loot.rs", function = "a_departed_member_can_skin_only_after_the_timer_expires", rung = "durable_module" },
+    { path = "module/tests/conformance/group_loot.rs", function = "corpse_money_pays_each_nearby_member_once_and_discards_the_remainder", rung = "durable_module" },
+    { path = "module/tests/aoi/fan_out.rs", function = "the_death_update_grants_lootable_only_to_the_tagging_party", rung = "durable_module" },
     { path = "module/tests/conformance/loot_refusals.rs", function = "opening_a_corpse_interrupts_casts_and_removes_looting_auras", rung = "durable_module" },
     { path = "module/src/native/loot.rs", function = "loot_checks_play_time_then_stand_state_then_stun", rung = "unit" },
     { path = "module/src/loot/mod.rs", function = "loot_payments_clamp_at_the_normal_purse_limit", rung = "unit" },
@@ -40,18 +44,6 @@ symbol = "WorldSession::HandleLootOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Only a Character eligible at the kill may skin a corpse, however long it lies. vmangos Creature::IsSkinnableBy lets any Character skin it once skinningForOthersTimer runs out, 5 seconds after the death or after the last loot leaves the corpse; until then only the kill's looter and the current members of the kill Group may. Within those 5 seconds a Character who left the kill Group may skin the corpse here and not in vmangos."
-path = "module/src/loot/mod.rs"
-symbol = "reach_corpse_to_skin"
-evidence = "At d9173eca, Creature.h Creature::IsSkinnableBy returns !skinningForOthersTimer || IsTappedBy(player); Creature.cpp sets the timer to 5000 at respawn and in Creature::AllLootRemovedFromCorpse and counts it down while the creature is dead; Spell.cpp CheckCast answers SPELL_FAILED_TARGET_NOT_LOOTED otherwise."
-
-[[known_gaps]]
-description = "The skinning branch of CMSG_LOOT grants the skinned items at once and answers an SMSG_LOOT_RESPONSE with no items. vmangos Player::SendLoot opens a skinning Loot Window on the corpse that lists the skinning loot for the skinner to take. 896 creature templates at patch 10 have a skinning_loot_id."
-path = "module/src/native/loot.rs"
-symbol = "receive"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
 
 [[known_gaps]]
 description = "Uncovered: the scenario loots alone, so nothing compares how a Group splits corpse money (members in range share the quotient, the remainder is not paid, absent members get none). It needs a schema 4 scenario with several Characters in a Group."

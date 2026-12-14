@@ -386,11 +386,19 @@ fn entitlement_for(
     let mut recipients = Vec::new();
     let mut fallen = Vec::new();
     if let Some(reach) = reach {
-        for character in candidates
-            .into_iter()
-            .filter_map(|guid| entities.guid().find(guid))
-            .filter(|character| character.is_player())
-        {
+        for guid in candidates {
+            let Some(character) = entities.guid().find(guid) else {
+                if reach.includes_remote_corpse(ctx, guid) {
+                    fallen.push(FallenMember {
+                        guid,
+                        reach: FallenReach::Corpse,
+                    });
+                }
+                continue;
+            };
+            if !character.is_player() {
+                continue;
+            }
             let in_reach = reach.includes(ctx, &character);
             if !character.dead {
                 if in_reach {
@@ -620,6 +628,36 @@ pub(crate) fn corpse_access(
         return Ok(());
     }
     Err(LootRefusal::LootTagIneligible)
+}
+
+pub(super) fn skin_access(
+    ctx: &ReducerContext,
+    actor: u64,
+    corpse: u64,
+) -> Result<(), LootRefusal> {
+    use crate::creatures::tick::game_creature_corpse_timer;
+    if ctx
+        .db
+        .game_creature_corpse_timer()
+        .creature_guid()
+        .find(corpse)
+        .is_some_and(|timer| {
+            crate::time::now(ctx).to_micros_since_unix_epoch() >= timer.public_skinning_micros
+        })
+    {
+        return Ok(());
+    }
+    let Some(kill) = ctx.db.game_corpse_kill_group().corpse_guid().find(corpse) else {
+        return corpse_eligibility(ctx, actor, corpse);
+    };
+    has_tag_rights(
+        kill.looter_guid,
+        actor,
+        Some(kill.group_id),
+        current_group_id(ctx, actor),
+    )
+    .then_some(())
+    .ok_or(LootRefusal::LootTagIneligible)
 }
 
 /// Whether `actor_guid` was eligible for the corpse at the kill, whatever Group it is in now.
@@ -1558,6 +1596,28 @@ mod tests {
     const TAGGER: u64 = 1;
     const OTHER: u64 = 2;
     const GROUP: u64 = 10;
+
+    #[test]
+    fn a_tagger_in_corpse_range_unlocks_credit_for_unreleased_members_only() {
+        use super::{DeathEntitlement, FallenMember, FallenReach};
+        let mut kill = DeathEntitlement {
+            tagger_guid: TAGGER,
+            group_id: Some(GROUP),
+            recipients: vec![],
+            fallen: vec![FallenMember {
+                guid: OTHER,
+                reach: FallenReach::Body,
+            }],
+        };
+        assert!(kill.quest_credited().is_empty());
+        kill.fallen.push(FallenMember {
+            guid: TAGGER,
+            reach: FallenReach::Corpse,
+        });
+        assert_eq!(kill.quest_credited(), [OTHER]);
+        assert!(!kill.takes_turns(TAGGER));
+        assert_eq!(kill.fallen_guids().collect::<Vec<_>>(), [OTHER, TAGGER]);
+    }
 
     #[test]
     fn loot_needs_more_than_35_percent_player_damage_except_on_raid_corpses() {

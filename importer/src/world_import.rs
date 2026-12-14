@@ -2791,7 +2791,7 @@ pub(crate) fn globals_loads(
     loads.extend([
         build_crit_per_agility(dump)?,
         build_dodge_per_agility(dump)?,
-        locales::load(dump)?,
+        locales::load(dump, client)?,
         build_start_position(dump)?,
         build_graveyard_zone(dump)?,
         build_createinfo_spell(dump)?,
@@ -3017,6 +3017,28 @@ fn item_required_targets(
     ))
 }
 
+fn auction_bot_stock(dump: &impl TableRows) -> Result<TableLoad> {
+    let mut rows = Vec::new();
+    for row in dump
+        .columns("auctionhousebot", &["item", "stack", "bid", "buyout"])?
+        .iter()
+    {
+        rows.push(
+            Row::new()
+                .with("id", u32::try_from(rows.len() + 1)?)
+                .with("item", row.number::<u32>("item")?)
+                .with("stack", row.number::<u32>("stack")?)
+                .with("bid", row.number::<u32>("bid")?)
+                .with("buyout", row.number::<u32>("buyout")?),
+        );
+    }
+    Ok(TableLoad::new(
+        lyracore_package_delta::ITEM_FAMILY,
+        "game_auction_house_bot",
+        rows,
+    ))
+}
+
 fn vmangos_items_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<DumpPlan> {
     let entries = vmangos_creature_entries(dump, args)?;
     let mut loot_ids = HashMap::new();
@@ -3049,6 +3071,9 @@ fn vmangos_items_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<D
     let set_item_count = items.set_items.len() as u64;
     let replacement = items.replacement.clone();
     let mut loads = item_loads(items);
+    let stock = auction_bot_stock(dump)?;
+    let stock_count = stock.rows.len() as u64;
+    loads.push(stock);
     let targets = item_required_targets(dump, &replacement.entries)?;
     let target_count = targets.rows.len() as u64;
     loads.push(targets);
@@ -3062,6 +3087,7 @@ fn vmangos_items_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<D
         stamps: vec![(
             lyracore_package_delta::ITEM_FAMILY,
             template_count
+                + stock_count
                 + wrapper_count
                 + set_item_count
                 + weight_count

@@ -653,6 +653,53 @@ fn grant_class_tab(ctx: &ReducerContext, entity: &WorldEntity, ability: &SkillAb
     }
 }
 
+pub(crate) fn armor_skill(subclass: u8) -> Option<u32> {
+    match subclass {
+        1 => Some(415), // Cloth
+        2 => Some(414), // Leather
+        3 => Some(413), // Mail
+        4 => Some(293), // Plate
+        6 => Some(433), // Shield
+        _ => None,
+    }
+}
+
+fn ensure_armor_skills(ctx: &ReducerContext, guid: u64, class: u8) {
+    use lyracore_shared::constants::armor_proficiency::{
+        MAIL_PASSIVE_SPELL_ID, PLATE_PASSIVE_SPELL_ID,
+    };
+    use lyracore_shared::item::{item_class, Proficiency};
+    let armor = Proficiency::derive(
+        class,
+        crate::spell::knows_spell(ctx, guid, PLATE_PASSIVE_SPELL_ID),
+        crate::spell::knows_spell(ctx, guid, MAIL_PASSIVE_SPELL_ID),
+    );
+    let skills = ctx.db.game_player_skill();
+    for subclass in [1, 2, 3, 4, 6] {
+        let Some(line) = armor_skill(subclass) else {
+            continue;
+        };
+        if armor.can_equip(item_class::ARMOR, subclass)
+            && !skills
+                .by_character()
+                .filter(guid)
+                .any(|s| s.skill_line == line)
+        {
+            PlayerSkill::insert(
+                ctx,
+                PlayerSkill {
+                    id: 0,
+                    character_guid: guid,
+                    owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
+                    skill_line: line,
+                    current: 1,
+                    max_rank: 1,
+                },
+            );
+        }
+    }
+}
+
 pub(crate) fn grant_combat_skill_on_learn(
     ctx: &ReducerContext,
     guid: u64,
@@ -662,6 +709,12 @@ pub(crate) fn grant_combat_skill_on_learn(
     let Some(entity) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
+    use lyracore_shared::constants::armor_proficiency::{
+        MAIL_PASSIVE_SPELL_ID, PLATE_PASSIVE_SPELL_ID,
+    };
+    if matches!(spell_id, MAIL_PASSIVE_SPELL_ID | PLATE_PASSIVE_SPELL_ID) {
+        ensure_armor_skills(ctx, guid, entity.class());
+    }
     if !learned_tabs(entity.class()).is_empty() {
         for ability in ctx.db.game_skill_ability().by_spell().filter(spell_id) {
             grant_class_tab(ctx, &entity, &ability);
@@ -1238,6 +1291,7 @@ pub(crate) fn ensure_player_skills(
         return;
     };
     let cap = skill_cap_for_level(level) as u16;
+    ensure_armor_skills(ctx, guid, class);
     let equipped_weapon = equipped_weapon_skill_line(ctx, guid);
     let skills = ctx.db.game_player_skill();
 
@@ -1368,6 +1422,23 @@ pub fn debug_reseed_skills(ctx: &ReducerContext, character_guid: u64) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn armor_proficiencies_use_the_prototype_skill_lines() {
+        assert_eq!(
+            [0, 1, 2, 3, 4, 5, 6, 7].map(armor_skill),
+            [
+                None,
+                Some(415),
+                Some(414),
+                Some(413),
+                Some(293),
+                None,
+                Some(433),
+                None
+            ]
+        );
+    }
 
     #[test]
     fn trial_skill_limits_follow_profession_category_and_cover_fishing_without_metadata() {

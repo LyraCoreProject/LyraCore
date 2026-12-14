@@ -1165,6 +1165,27 @@ fn a_quest_item_its_killer_needs_at_the_kill_stays_on_the_corpse() {
     assert_eq!(stage.loot_rows(), 0);
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_solo_killers_saved_quest_drop_stays_listed_after_the_objective_fills() {
+    let mut stage = quest_drop_stage("loot-solo-filled", true);
+    stage.shard.assert_call(
+        "debug_grant_item",
+        &[
+            &stage.character.to_string(),
+            &FIXTURE_JERKY.to_string(),
+            "1",
+        ],
+    );
+    // Both kills in world_loot precede the first take. Opening the second
+    // corpse retains the saved claim, but taking it rechecks the objective.
+    assert_eq!(stage.open_corpse(), [0]);
+    let packets = stage.take(0);
+    assert_loot_error(&packets, stage.corpse, LOOT_ERROR_DIDNT_KILL);
+    assert_eq!(stage.carried(FIXTURE_JERKY), 1);
+    assert_eq!(stage.loot_rows(), 1);
+}
+
 fn corpse_deadline(stage: &Stage) -> i64 {
     let row = stage
         .shard
@@ -1211,8 +1232,13 @@ fn release_preserves_a_skinnable_body_until_the_skinning_window_closes() {
     stage.take(0);
     stage.release(stage.corpse);
     assert_eq!(corpse_deadline(&stage), original);
-    stage.open_corpse();
+    assert_eq!(stage.open_corpse(), [0]);
     assert!(is_skinned(&stage));
+    assert_eq!(stage.carried(LIGHT_LEATHER), 0);
+    stage.release(stage.corpse);
+    assert_eq!(stage.open_corpse(), [0]);
+    stage.take(0);
+    assert_eq!(stage.carried(LIGHT_LEATHER), 1);
     assert_eq!(corpse_deadline(&stage), original);
     stage.release(stage.corpse);
     // A maintenance firing can remove the corpse between the release and the query.

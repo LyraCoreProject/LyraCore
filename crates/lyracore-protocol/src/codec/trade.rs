@@ -8,6 +8,14 @@ pub fn build_trade_event(kind: u8, other_guid: u64, payload: &str) -> Option<Ser
         return trade_offer_extended(kind == kind::OFFER_PARTNER, payload)
             .map(|offer| ServerOpcodeMessage::SMSG_TRADE_STATUS_EXTENDED(Box::new(offer)));
     }
+    if !payload.is_empty()
+        && matches!(
+            kind,
+            kind::GOLD_FAIL_SELF | kind::INV_FULL_SELF | kind::INV_FULL_PARTNER
+        )
+    {
+        return Some(notification(payload));
+    }
     let status = match kind {
         kind::BEGIN_TRADE => Some(SMSG_TRADE_STATUS::BeginTrade {
             unknown1: wow_world_messages::Guid::new(other_guid),
@@ -82,6 +90,7 @@ fn trade_offer_extended(
             max_durability: v.max_durability,
             durability: v.durability,
             wrapped: v.wrapped,
+            item_creator: wow_world_messages::Guid::new(v.creator_guid),
             gift_wrapper: wow_world_messages::Guid::new(v.gift_creator_guid),
             ..*slot
         };
@@ -136,6 +145,31 @@ mod tests {
     }
 
     #[test]
+    fn trade_slot_keeps_the_author_separate_from_the_wrapper() {
+        let slot = |payload| trade_offer_extended(true, payload).unwrap().trade_slots[6];
+        let signed = slot("0|6,1,2,1,0,0,0,0,1,9,0,0,4294967297");
+        assert_eq!(signed.item_creator.guid(), 4294967297);
+        assert_eq!(signed.gift_wrapper.guid(), 9);
+        assert_eq!(slot("0|6,1,2,1,0,0,0,0,1,9,0,0").item_creator.guid(), 0);
+    }
+
+    #[test]
+    fn retryable_trade_notifications_preserve_the_recipients_translation() {
+        for kind in [
+            event_kind::GOLD_FAIL_SELF,
+            event_kind::INV_FULL_SELF,
+            event_kind::INV_FULL_PARTNER,
+        ] {
+            let Some(ServerOpcodeMessage::SMSG_NOTIFICATION(message)) =
+                build_trade_event(kind, 0, "Pas assez de place.")
+            else {
+                panic!()
+            };
+            assert_eq!(message.notification, "Pas assez de place.");
+        }
+    }
+
+    #[test]
     fn a_gifts_trade_slot_says_it_is_wrapped_and_names_its_wrapper() {
         let gift = OfferSlot {
             trade_slot: 2,
@@ -148,6 +182,7 @@ mod tests {
             random_property_id: 0,
             wrapped: true,
             gift_creator_guid: 9,
+            creator_guid: 0,
             spell_charges: u32::MAX,
             lock_id: 42,
         };

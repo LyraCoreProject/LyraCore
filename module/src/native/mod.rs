@@ -43,6 +43,7 @@ pub(crate) mod member_stats;
 pub(crate) mod motion_permit;
 pub(crate) mod movement_orders;
 mod name_policy;
+mod session_population;
 mod spline;
 pub(crate) use name_policy::pet_name_allowed;
 pub(crate) mod notices;
@@ -647,6 +648,7 @@ fn end_connection(ctx: &ReducerContext, connection_id: ConnectionId, end: Connec
             }
         }
     }
+    auction::forget_peer(ctx, connection_id);
     preferences::forget_logout(ctx, connection_id);
     realm_shard::closing(ctx, connection_id);
     handoff::clear_handed_off(ctx, connection_id);
@@ -1181,6 +1183,9 @@ pub(crate) fn active_session_accounts(ctx: &ReducerContext) -> std::collections:
 }
 
 pub(crate) fn vendor_session_population(ctx: &ReducerContext) -> usize {
+    if let Some(count) = session_population::current(ctx) {
+        return count;
+    }
     let mut active = active_session_accounts(ctx);
     for connection in ctx.db.game_native_world_connection().iter() {
         if let NativeWorldState::Queued { account_id } = connection.state {

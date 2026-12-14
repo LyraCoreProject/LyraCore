@@ -56,6 +56,7 @@ pub(super) fn receive(
     let packet = match message {
         C::CMSG_GET_MAIL_LIST(request) => {
             at_mailbox(ctx, &actor()?, request.mailbox.guid())?;
+            mail::load_attachments(ctx, guid);
             let mails = mail::inbox(ctx, guid)
                 .map(|mail| view(ctx, mail))
                 .collect::<Vec<_>>();
@@ -184,12 +185,15 @@ pub(super) fn receive(
             if request.receiver.is_empty() {
                 return Err(Rollback::silent("mail: empty recipient").into());
             }
-            send_letter(ctx, guid, *request).map_err(|refusal| {
+            let pending = send_letter(ctx, connection, guid, *request).map_err(|refusal| {
                 Rollback::reply(
                     response(codec::build_mail_send_result(refusal)),
                     "mail send refused",
                 )
             })?;
+            if pending {
+                return Ok(());
+            }
             response(codec::build_mail_send_result(MailResult::Ok))
         }
         C::CMSG_MAIL_CREATE_TEXT_ITEM(request) => {
@@ -230,7 +234,7 @@ fn report_excessive_cod(ctx: &ReducerContext, guid: u64, cod: u32) {
         "[PassiveAnticheat] Character {guid} attempted to send more than 10000g COD mail ({cod} copper)"
     );
     spacetimedb::log::warn!("{report}");
-    notify_staff(ctx, report);
+    super::realm_mail::report_staff(ctx, report);
 }
 
 pub(crate) fn notify_staff(ctx: &ReducerContext, report: String) {
@@ -289,9 +293,10 @@ fn at_mailbox(
 
 fn send_letter(
     ctx: &ReducerContext,
+    connection: ConnectionId,
     sender_guid: u64,
     request: CMSG_SEND_MAIL,
-) -> Result<(), MailResult> {
+) -> Result<bool, MailResult> {
     let sender =
         crate::helpers::character_by_guid(ctx, sender_guid).ok_or(MailResult::ErrInternalError)?;
     use super::directory::game_character_profile;
@@ -339,23 +344,92 @@ fn send_letter(
     let mut reachable = candidates
         .iter()
         .filter(|character| same_team(sender.race, character.1));
-    let recipient = reachable.next().ok_or(MailResult::ErrNotYourTeam)?;
+    let recipient = reachable.next();
     if reachable.next().is_some() {
         return Err(MailResult::ErrRecipientNotFound);
     }
-    mail::apply_send(
-        ctx,
-        sender_guid,
-        mail::OutgoingMail {
-            recipient_guid: recipient.0,
-            subject: request.subject,
-            body: request.body,
-            money: attached_money,
-            cod: request.cash_on_delivery_amount,
-            item_guid: request.item.guid(),
+    let letter = mail::OutgoingMail {
+        recipient_guid: recipient.unwrap_or(&candidates[0]).0,
+        subject: request.subject,
+        body: request.body,
+        money: attached_money,
+        cod: request.cash_on_delivery_amount,
+        item_guid: request.item.guid(),
+    };
+    if let Some(realm) = crate::peer::realm_shard(ctx) {
+        use super::realm_mail::Decision;
+        // A remote full mailbox takes precedence over team and attachment errors.
+        let initial = if recipient.is_none() {
+            Decision::OtherTeam
+        } else {
+            match mail::validate_send(ctx, sender_guid, &letter) {
+                Ok(_) => Decision::Send,
+                Err(MailRefusal::TrialRestricted) => Decision::Trial,
+                Err(_) => Decision::Invalid,
+            }
+        };
+        super::realm_mail::submit(
+            ctx,
+            realm,
+            crate::account_ownership::SessionActor {
+                guid: sender_guid,
+                ownership: None,
+            },
+            Some(connection.to_u128()),
+            letter,
+            initial,
+        )
+        .map_err(|_| MailResult::ErrInternalError)?;
+        return Ok(true);
+    }
+    if recipient.is_none() {
+        return Err(MailResult::ErrNotYourTeam);
+    }
+    mail::apply_send(ctx, sender_guid, letter).map_err(send_refusal_result)?;
+    Ok(false)
+}
+
+pub(super) fn finish_send(
+    ctx: &ReducerContext,
+    answer: super::realm_mail::Reply,
+) -> Result<(), String> {
+    use super::realm_mail::Decision;
+    let submission = answer.submission;
+    let sender = submission.actor.guid;
+    let connection = submission.connection.map(ConnectionId::from_u128);
+    if let Some(id) = connection {
+        if super::world_session(ctx, sender).is_none_or(|player| player.connection_id != id) {
+            return Ok(());
+        }
+    } else if crate::account_ownership::require_actor(ctx, submission.actor).is_err() {
+        return Ok(());
+    }
+    let letter = submission.letter;
+    let result = match answer.decision {
+        Decision::Full => MailResult::ErrRecipientCapReached,
+        Decision::Missing => MailResult::ErrRecipientNotFound,
+        Decision::OtherTeam => MailResult::ErrNotYourTeam,
+        Decision::Invalid => MailResult::ErrInternalError,
+        Decision::Trial => MailResult::ErrDisabledForTrialAcc,
+        Decision::Suppress => MailResult::Ok,
+        Decision::Send => match mail::validate_current_send(ctx, sender, &letter) {
+            Err(refusal) => send_refusal_result(refusal),
+            Ok((cost, item)) => {
+                // Propagate any error after mutation so the peer reducer rolls back.
+                mail::commit_send(ctx, sender, letter, cost, item).map_err(String::from)?;
+                MailResult::Ok
+            }
         },
-    )
-    .map_err(send_refusal_result)
+    };
+    if let Some(id) = connection {
+        super::send(
+            ctx,
+            id,
+            response(codec::build_mail_send_result(result)),
+            false,
+        )?;
+    }
+    Ok(())
 }
 
 fn send_refusal_result(refusal: MailRefusal) -> MailResult {

@@ -278,10 +278,12 @@ async fn serve(
     connection_id: ConnectionId,
     mut socket: TcpStream,
 ) -> Result<()> {
+    let peer = socket.peer_addr()?.ip().to_string();
     let seed = ProofSeed::new();
     let (client, deliveries, closed) = (&shard.client, &mut shard.deliveries, &mut shard.closed);
     let handshake = async {
         request(client, "native_world_open", &(seed.seed(),)).await?;
+        request(client, "native_world_peer", &(peer.as_str(),)).await?;
         let challenge = deliveries.recv().await.context("native feed closed")?;
         wire::write_plain(&mut socket, challenge).await?;
         let (opcode, body) = wire::read_client(&mut socket, None).await?;
@@ -379,6 +381,7 @@ async fn serve(
             if let Some(database) = target {
                 let next = attach(ctx, database, connection_id).await?;
                 request(&next.client, "native_world_adopt", &()).await?;
+                request(&next.client, "native_world_peer", &(peer.as_str(),)).await?;
                 generation += 1;
                 current.send_replace((generation, next.client.clone(), next.feed.clone()));
                 shard = next;

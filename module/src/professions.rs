@@ -46,6 +46,23 @@ pub(crate) fn skin_corpse(
     looter_guid: u64,
     corpse_guid: u64,
 ) -> Result<(), crate::Refusal> {
+    skin(ctx, looter_guid, corpse_guid, false)
+}
+
+pub(crate) fn open_skinning(
+    ctx: &ReducerContext,
+    looter_guid: u64,
+    corpse_guid: u64,
+) -> Result<(), crate::Refusal> {
+    skin(ctx, looter_guid, corpse_guid, true)
+}
+
+fn skin(
+    ctx: &ReducerContext,
+    looter_guid: u64,
+    corpse_guid: u64,
+    window: bool,
+) -> Result<(), crate::Refusal> {
     let (skinner, mut corpse) =
         crate::loot::reach_corpse_to_skin(ctx, looter_guid, corpse_guid).map_err(String::from)?;
     if corpse.skinned {
@@ -77,8 +94,25 @@ pub(crate) fn skin_corpse(
         &[looter_guid],
     );
     let winners = crate::loot::roll_loot_rows(ctx, corpse_guid, rows, &mut conditions);
-    for drop in conditions.kept(winners) {
-        crate::items::grant_item(ctx, looter_guid, drop.item_entry, drop.count)?;
+    if window {
+        use crate::loot::tag::game_corpse_kill_group;
+        ctx.db
+            .game_corpse_kill_group()
+            .corpse_guid()
+            .delete(corpse_guid);
+        crate::loot::tag::record_corpse_eligibility(ctx, corpse_guid, &[looter_guid]);
+        crate::loot::insert_corpse_rows(
+            ctx,
+            corpse_guid,
+            winners,
+            &[looter_guid],
+            crate::loot::UnneededQuestDrop::Drop,
+            &mut conditions,
+        );
+    } else {
+        for drop in conditions.kept(winners) {
+            crate::items::grant_item(ctx, looter_guid, drop.item_entry, drop.count)?;
+        }
     }
 
     let elite = ctx
@@ -92,6 +126,9 @@ pub(crate) fn skin_corpse(
     corpse.skinned = true;
     let corpse = corpse.update(ctx);
     crate::encounter::dungeons::blackrock_spire::skinned(ctx, &corpse, &skinner);
+    if window {
+        crate::loot::refresh_lootable(ctx, corpse_guid);
+    }
     Ok(())
 }
 

@@ -216,6 +216,13 @@ pub enum Message {
     // The source delivers locally. The Realm forwards to every other World.
     RedemptionRequest,
     RedemptionLine,
+    Population(PopulationCount),
+}
+
+#[derive(SpacetimeType)]
+pub struct PopulationCount {
+    pub revision: u64,
+    pub active: u32,
 }
 
 #[derive(SpacetimeType)]
@@ -283,6 +290,7 @@ impl peer_call::Call for Message {
 
     fn subject(&self) -> String {
         match self {
+            Self::Population(_) => "Realm population".into(),
             Self::RedemptionRequest | Self::RedemptionLine => "Eranikus redemption".into(),
             Self::Request(request) => format!("request of Character {}", request.actor.guid),
             Self::StaffWhispers(call) => {
@@ -408,6 +416,9 @@ fn redemption_reaches_other_connected_worlds_without_echoing_to_the_source() {
 
 pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String> {
     match message {
+        Message::Population(PopulationCount { revision, active }) => {
+            super::session_population::receive(ctx, revision, active)
+        }
         Message::RedemptionRequest => {
             directory::require_world(ctx)?;
             for world in redemption_peers(ctx.sender(), directory::worlds(ctx), |id| {
@@ -468,7 +479,7 @@ pub(super) fn answered(
         return Answer::Settled;
     }
     match message {
-        Message::RedemptionRequest | Message::RedemptionLine => {}
+        Message::Population(_) | Message::RedemptionRequest | Message::RedemptionLine => {}
         Message::Request(request) => tell_unavailable(ctx, &request.actor),
         Message::StaffWhispers(call) => tell_unavailable(ctx, &call.actor),
         Message::MutedWhisper(call) => tell_unavailable(ctx, &call.actor),
