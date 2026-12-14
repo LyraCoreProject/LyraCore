@@ -1119,6 +1119,24 @@ mod rep_tests {
     }
 
     #[test]
+    fn fractional_reputation_rounds_up_in_proportion_to_the_remainder() {
+        // Sample each equal-width interval at its midpoint. With a one-point base
+        // and 100+n percent the magnitude must round to two in n of 100 draws.
+        for sign in [-1, 1] {
+            for n in 0..=100 {
+                let mut rounded_up = 0;
+                for slot in 0..100 {
+                    let draw = (slot as f32 + 0.5) / 100.0;
+                    let gain = scaled_gain(sign, (100 + n) as f32, || draw);
+                    assert!(gain == sign || gain == 2 * sign);
+                    rounded_up += i32::from(gain == 2 * sign);
+                }
+                assert_eq!(rounded_up, n, "sign {sign}, remainder {n}/100");
+            }
+        }
+    }
+
+    #[test]
     fn fractional_losses_round_by_magnitude_and_zero_rates_cancel_them() {
         assert_eq!(scaled_gain(-5, 50.0, || 0.49), -2);
         assert_eq!(scaled_gain(-5, 50.0, || 0.5), -3);
