@@ -14,6 +14,7 @@ scenarios = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/tier1.rs", function = "item_use_matches_its_golden_trace", rung = "durable_module" },
     { path = "module/src/spell/cast/resolve.rs", function = "trade_pick_lock_admits_lockpicking_but_not_other_openers_or_enchants", rung = "unit" },
     { path = "module/src/spell/cast/resolve.rs", function = "both_spell_tools_must_be_carried_and_empty_slots_are_ignored", rung = "unit" },
     { path = "importer/src/spell_dbc.rs", function = "both_spell_tools_precede_the_first_consumable_reagent", rung = "unit" },

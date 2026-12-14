@@ -1014,3 +1014,53 @@ fn object_quest_list_uses_the_default_option_condition_and_the_objects_greeting(
         assert_eq!(&packets[0].1[16..20], &quests.to_le_bytes());
     }
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_greeting_runs_once_and_a_zero_menu_direction_stays_selectable() {
+    use lyracore_shared::eventai::ScriptTable;
+    let (shard, mut wire, npc) = stage("gossip-zero-menu");
+    entry_option(&shard, "Directions", MENU);
+    menu_with_option(&shard, MENU, "The bank", 0);
+    point(&shard, BANK, -8885.5, 640.0, "Stormwind Bank");
+    detail(
+        &shard,
+        1,
+        gossip_script_scope::PROFILE_OPTION,
+        PROFILE_OPTION,
+        BANK,
+        ("", ""),
+    );
+    let table = ScriptTable::Gossip;
+    let script = 41_u32;
+    shard.insert_row(
+        "game_gossip_script",
+        &[
+            ("id", &script),
+            ("scope", &gossip_script_scope::PROFILE_GREETING),
+            ("owner", &MENU),
+            ("text_id", &1),
+            ("script_id", &script),
+        ],
+    );
+    let steps = format!(
+        "{},{script};60000,0,0,source>source,failure-policy:continue",
+        table as u8
+    );
+    shard.assert_call("debug_load_scripts", &[&format!("{steps:?}")]);
+
+    assert_eq!(first_label(&hello(&mut wire, npc)), "Directions");
+    assert_eq!(first_label(&choose_first(&mut wire, npc)), "The bank");
+    for _ in 0..2 {
+        assert_eq!(
+            choose_first(&mut wire, npc),
+            [(GOSSIP_POI, poi_body(-8885.5, 640.0, "Stormwind Bank"))]
+        );
+    }
+    let runs = shard.query_rows(&format!(
+        "SELECT selected_guid FROM game_creature_ai_relay_run WHERE relay_id = {} AND source_guid = {npc}",
+        table.relay_id(script).unwrap()
+    ));
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0]["selected_guid"], "1");
+}
