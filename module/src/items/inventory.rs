@@ -1360,7 +1360,7 @@ pub(crate) fn validate_bag_dest_slot(
 
 /// vmangos `Player::_CanStoreItem_InSpecificSlot`: whether the keyring or the bag at `to_slot`
 /// takes the item. Every other slot takes it.
-pub(crate) fn check_slot_family(
+fn check_slot_family(
     ctx: &ReducerContext,
     player_guid: u64,
     entry: u32,
