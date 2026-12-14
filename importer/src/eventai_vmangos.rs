@@ -2104,6 +2104,10 @@ fn census(values: impl Iterator<Item = u32>) -> BTreeMap<u32, usize> {
 }
 
 #[cfg(test)]
+#[path = "u2_c_muigin.rs"]
+mod u2_c_muigin;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::world_source::{sqlite_fixture, FixtureTable};
@@ -3470,21 +3474,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn muigin_requires_the_bloodpetal_pest_route_and_pins_its_version() {
-        let mut source = source();
-        source.events.push(event([10, 0, 0]));
-        let mut summon = step(10, [9157, 660000, 0, 0]);
-        summon.ints = [1, 915701, -1, 10];
-        summon.position = [-6213.66, -1056.38, -197.906, 0.0];
-        source.scripts.insert(10, vec![summon]);
-        let entries = HashSet::from([100, 9157]);
-        assert!(source
-            .assemble(&entries, &entries)
-            .0
-            .definition_rows
-            .is_empty());
-        source.evaluable.insert(117);
+    pub(super) fn pest_route() -> Vec<Command> {
         let mut route = vec![step(59, [0; 4])];
         for (delay, position) in [
             (3, [-6190.68, -1099.47, -215.189, 0.]),
@@ -3502,6 +3492,25 @@ mod tests {
             c.position = position;
             route.push(c);
         }
+        route
+    }
+
+    #[test]
+    fn muigin_requires_the_bloodpetal_pest_route_and_pins_its_version() {
+        let mut source = source();
+        source.events.push(event([10, 0, 0]));
+        let mut summon = step(10, [9157, 660000, 0, 0]);
+        summon.ints = [1, 915701, -1, 10];
+        summon.position = [-6213.66, -1056.38, -197.906, 0.0];
+        source.scripts.insert(10, vec![summon]);
+        let entries = HashSet::from([100, 9157]);
+        assert!(source
+            .assemble(&entries, &entries)
+            .0
+            .definition_rows
+            .is_empty());
+        source.evaluable.insert(117);
+        let route = pest_route();
         source
             .delayed
             .insert("generic_scripts", BTreeMap::from([(915701, route)]));
