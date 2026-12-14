@@ -435,28 +435,10 @@ symbol = "end_channel_that_lost_an_aura"
 evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:4210-4248 credits the channel targets at completion. LyraCore tracks the expiring Auras of non-area channels but does not retain the full lists of unit and GameObject targets."
 
 [[known_gaps]]
-description = "Fallen Sky Lords (7301 and 7302) lacks objective credit when a player comes within 10 horizontal yards of the corresponding Alterac Valley trigger 14026–14031."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_av_trigger_for_quest, src/scripts/battlegrounds/battleground_alterac.cpp:4853-4870."
-
-[[known_gaps]]
-description = "Accepting Sunken Treasure (665) does not start Phizzlethorpe’s escort, summon two Vengeful Surges at waypoint 9 or award group credit at waypoint 20."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_professor_phizzlethorpe, src/scripts/eastern_kingdoms/arathi_highlands/arathi_highlands.cpp:69-119."
-
-[[known_gaps]]
 description = "Death From Below (667) lacks Shakes O’Breen’s three waves of Daggerspine attackers and group credit once the last wave is clear."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca npc_shakes_o_breen, src/scripts/eastern_kingdoms/arathi_highlands/arathi_highlands.cpp:190-218, 272-307."
-
-[[known_gaps]]
-description = "Accepting Hints of a New Plague? (660) does not remove Kinelory’s NPC immunity and start her escort to group credit at waypoint 34."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_kinelory, src/scripts/eastern_kingdoms/arathi_highlands/arathi_highlands.cpp:392-394, 440-450."
 
 [[known_gaps]]
 description = "Dughal Stormwing does not signal his escape at waypoint 1 to release Marshal Windsor from the Jail Break! pause at waypoint 7."
@@ -493,12 +475,6 @@ description = "Summon Karang's Banner (20737) lacks the Foulweald Totem Mound's 
 path = "module/src/spell/send_event.rs"
 symbol = "send"
 evidence = "vmangos d9173eca src/scripts/kalimdor/ashenvale/ashenvale.cpp:479–501,684–692 event_king_of_the_foulweald. The handler overrides event_scripts 6721, whose timed summons omit 12921."
-
-[[known_gaps]]
-description = "Draw Water Sample (19565) does not summon the three Burning Blade Toxicologists (12319) that attack the caster in vmangos."
-path = "module/src/spell/send_event.rs"
-symbol = "send"
-evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/the_barrens.cpp:730–774 event_the_principle_source. Event 5246 has no event_scripts rows at patch 10."
 
 [[known_gaps]]
 description = "After a carried removal reopens a delivery quest, both servers recount banked copies at login. LyraCore derives completion from the recounted objectives, so it can immediately show the quest complete again. The Reference Server reloads the saved incomplete status and the recount alone does not change it. LyraCore also projects the current delivery quantity into the log on removal and login. The Reference Server clears the completion bit on removal and writes delivery quantities on gains."

@@ -198,6 +198,7 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     if cadence.proximity() {
         super::andorhal::update(ctx, &tick.scope);
         super::cauldron::update(ctx, &tick.scope);
+        crate::quest::named::fallen_sky_lords(ctx, &tick.scope);
     }
     super::darkshore_follow::update(ctx, &tick.scope);
     super::kernobee::update(ctx, &tick.scope);

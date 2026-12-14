@@ -3,6 +3,7 @@ mod ai;
 mod ame;
 pub(crate) mod andorhal;
 pub(crate) mod anubisath;
+mod arathi_escorts;
 pub(crate) mod argelmach;
 pub(crate) mod ashenvale_escorts;
 pub(crate) mod assistance;

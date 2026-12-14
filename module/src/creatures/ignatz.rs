@@ -1,6 +1,6 @@
 //! Stinky's Escape and the shared waypoint scheduler for active escorts.
 use super::{
-    ame, ashenvale_escorts, barrens_escorts, daphne, erland,
+    ame, arathi_escorts, ashenvale_escorts, barrens_escorts, daphne, erland,
     eventai::{self, RelayFlagOperation},
     grark,
     leg::ScriptedMove,
@@ -90,6 +90,7 @@ fn route(entry: u32, quest: u32) -> Option<(Route, Option<u32>)> {
         Some((PATH, Some(113)))
     } else {
         ame::route(entry, quest)
+            .or_else(|| arathi_escorts::route(entry, quest))
             .or_else(|| erland::route(entry, quest))
             .or_else(|| rinji::route(entry, quest))
             .or_else(|| grark::route(entry, quest))
@@ -152,6 +153,8 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
         volcor::start(ctx, actor, player, quest);
     } else if entry == torek::ENTRY {
         torek::start(ctx, &unit, player);
+    } else if matches!(entry, arathi_escorts::KINELORY | arathi_escorts::PROFESSOR) {
+        arathi_escorts::start(ctx, &unit, player);
     } else if entry == ame::ENTRY {
         ame::start(ctx, actor);
     } else if entry == erland::ENTRY {
@@ -328,6 +331,11 @@ fn reached(ctx: &ReducerContext, unit: &WorldEntity, row: &mut IgnatzEscort) {
     row.elapsed_ms = 0;
     if unit.entry == ENTRY {
         ignatz_reached(ctx, unit, row.player, point);
+    } else if matches!(
+        unit.entry,
+        arathi_escorts::KINELORY | arathi_escorts::PROFESSOR
+    ) {
+        arathi_escorts::reached(ctx, unit, row.player, point);
     } else if unit.entry == ame::ENTRY {
         ame::reached(ctx, unit, row.player, point);
     } else if unit.entry == erland::ENTRY {
@@ -469,6 +477,7 @@ fn advance(
                 || daphne::running(unit.entry, row.next)
                 || tapoke::running(unit.entry, row.next)
                 || barrens_escorts::running(unit.entry, row.next)
+                || arathi_escorts::running(unit.entry, row.next)
                 || rinji::running(unit.entry, row.next),
             travel_ms: 0,
             pathfinding: unit.entry != tapoke::ENTRY,

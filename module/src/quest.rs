@@ -1,3 +1,5 @@
+pub(crate) mod named;
+
 use crate::actor::{ActionRefusal, ActionRefusalKind};
 use lyracore_shared::condition::Unavailable;
 use lyracore_shared::eventai::ScriptTable;
@@ -2038,6 +2040,10 @@ impl RewardAftermath {
             },
         );
         let handled = match &self.giver {
+            GiverKind::GameObject(1767) if self.tmpl.entry == 553 => {
+                named::grave(ctx, self.giver_guid);
+                true
+            }
             GiverKind::Creature(entry) => {
                 crate::game_events::war_effort::reward_collector(
                     ctx,
