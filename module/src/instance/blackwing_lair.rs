@@ -3,7 +3,7 @@
 
 use spacetimedb::ReducerContext;
 
-use crate::creatures::blackwing;
+use crate::creatures::blackwing::{self, game_blackwing_wave};
 
 use super::{game_creature_spawn, game_gameobject, game_instance, live_instance_for};
 use crate::encounter::{
@@ -95,11 +95,22 @@ pub(crate) fn use_egg(ctx: &ReducerContext, egg: &mut GameObject, user: &WorldEn
         egg.respawn_at_micros = 0;
         // The caller persists this egg after the use callback.
         let last = destroyed_eggs(ctx, egg.instance_id).count() + 1 == EGGS_COUNT;
-        if last {
-            blackwing::retreat(ctx, egg.instance_id);
-        }
+        let wave = last
+            .then(|| {
+                ctx.db
+                    .game_blackwing_wave()
+                    .instance_id()
+                    .find(egg.instance_id)
+            })
+            .flatten();
         if user.entry == BOSSES[0] && !user.is_player() {
             razorgore_broke_egg(ctx, user, last);
+        }
+        if last {
+            blackwing::retreat(ctx, egg.instance_id);
+            if let Some(wave) = wave {
+                blackwing::restore_razorgore(ctx, wave);
+            }
         }
     }
     true
@@ -249,6 +260,7 @@ pub(crate) fn evade(ctx: &ReducerContext, unit: &WorldEntity) {
         && live_instance_for(ctx, unit.instance_id, MAP)
             .is_some_and(|run| run.blackwing_done & NEFARIAN == 0)
     {
+        blackwing::victor::evade(ctx, unit.instance_id);
         record(ctx, unit.instance_id, unit.entry, ENCOUNTER_FAILED);
         set_doors(ctx, unit.instance_id, &[176966], true);
     }
@@ -281,6 +293,9 @@ pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
                 .is_none_or(|spawn| spawn.source_guid == 0))
     {
         return;
+    }
+    if unit.entry == 10162 {
+        blackwing::victor::combat(ctx, unit, engaged);
     }
     if !engaged && entry == 12435 {
         fail_razorgore(ctx, unit);

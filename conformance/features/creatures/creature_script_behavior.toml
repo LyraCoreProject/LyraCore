@@ -43,6 +43,8 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/blackwing.rs", function = "final_egg_resets_threat_even_when_the_controller_has_left", rung = "unit" },
+    { path = "module/src/creatures/blackwing/victor.rs", function = "victor_hides_and_summons_once_at_forty_and_stops_waves_at_forty_two", rung = "unit" },
     { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "dagran_checks_a_second_player_but_hits_the_victim_and_resets_failed_avatar", rung = "unit" },
     { path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs", function = "va_jashni_heals_the_first_friend_sharing_the_victim_missing_over_one_hp", rung = "unit" },
     { path = "module/src/creatures/cycle/spell_list/named/arena.rs", function = "theldren_charges_the_first_player_outside_horizontal_reach", rung = "unit" },
@@ -766,18 +768,6 @@ description = "The spell script table has no Relay import or table dispatch. The
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "Scripts::compile"
 evidence = "World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 by query. vmangos d9173eca ScriptMgr::LoadSpellScripts and Spell::EffectScriptEffect."
-
-[[known_gaps]]
-description = "When the eggs are gone, the Orb of Command trigger does not reset Razorgore's threat and give the recorded controller one million threat if present."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca trigger_orb_of_command src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_razorgore.cpp:363-404,580-586. Patch 10 creature_template 14453. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
-
-[[known_gaps]]
-description = "Victor Nefarius does not disappear and summon Nefarian when his slain add count reaches 40."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca boss_victor_nefarius src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_victor_nefarius.cpp:42,300,413-441. Patch 10 creature_template 10162. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
 
 [[known_gaps]]
 description = "Blastmaster Emi Shortfuse's gossip does not start or restart the Grubbis encounter with waves of enemies and explosive charges."
