@@ -420,7 +420,8 @@ fn award_xp(ctx: &ReducerContext, attacker_guid: u64, killed_guid: u64, base: u3
     if p.dead || base == 0 || xp_capped(ctx, &p) {
         return;
     }
-    let base = u32::try_from(adjusted_xp(ctx, base)).unwrap_or(u32::MAX);
+    let base = u32::try_from(adjusted_xp(p.player_flags, base, crate::gm::xprate_bp(ctx)))
+        .unwrap_or(u32::MAX);
     if base == 0 {
         return;
     }
@@ -485,7 +486,7 @@ pub(crate) fn grant_xp_with_notice(
     if p.dead || amount == 0 || xp_capped(ctx, p) {
         return;
     }
-    let amount = adjusted_xp(ctx, amount);
+    let amount = adjusted_xp(p.player_flags, amount, crate::gm::xprate_bp(ctx));
     if amount == 0 {
         return;
     }
@@ -493,8 +494,15 @@ pub(crate) fn grant_xp_with_notice(
     apply_xp(ctx, p, amount);
 }
 
-fn adjusted_xp(ctx: &ReducerContext, amount: u32) -> u64 {
-    u64::from(amount) * u64::from(crate::gm::xprate_bp(ctx)) / 10_000
+fn adjusted_xp(flags: u32, mut amount: u32, rate_bp: u32) -> u64 {
+    use lyracore_shared::constants::player_flags::{NO_PLAY_TIME, PARTIAL_PLAY_TIME};
+    if flags & NO_PLAY_TIME != 0 {
+        return 0;
+    }
+    if flags & PARTIAL_PLAY_TIME != 0 {
+        amount /= 2;
+    }
+    u64::from(amount) * u64::from(rate_bp) / 10_000
 }
 
 fn apply_xp(ctx: &ReducerContext, p: &mut WorldEntity, amount: u64) {
@@ -593,6 +601,17 @@ mod tests {
         rest_bonus, rest_pool_after, xp_for_kill, xp_to_next_level, KillXpRules, XpProgression,
         REST_EIGHT_HOURS_MICROS,
     };
+
+    #[test]
+    fn play_limits_reduce_xp_before_personal_rates_and_rest() {
+        use lyracore_shared::constants::player_flags::{NO_PLAY_TIME, PARTIAL_PLAY_TIME};
+        assert_eq!(super::adjusted_xp(0, 11, 20_000), 22);
+        assert_eq!(super::adjusted_xp(PARTIAL_PLAY_TIME, 11, 20_000), 10);
+        assert_eq!(
+            super::adjusted_xp(NO_PLAY_TIME | PARTIAL_PLAY_TIME, 11, 20_000),
+            0
+        );
+    }
 
     #[test]
     fn explore_xp_scales_off_area_level_and_caps() {

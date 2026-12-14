@@ -10,6 +10,8 @@ scenarios = ["time_and_played"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/xp_cap.rs", function = "play_warnings_change_the_next_xp_award_once_per_boundary", rung = "durable_module" },
+    { path = "module/src/native/play_time.rs", function = "warnings_advance_to_the_next_boundary_and_five_hours_offline_resets_play", rung = "unit" },
     { path = "module/src/character.rs", function = "played_time_counts_crossed_second_boundaries", rung = "unit" },
 ]
 
@@ -22,10 +24,10 @@ symbol = "WorldSession::HandlePlayedTime"
 status = "unverified"
 
 [[known_gaps]]
-description = "LyraCore lacks the optional consecutive-play warnings and flag transitions. With LimitPlayTime enabled, vmangos warns at 2 h 30 min, sets partial play at 3 h, warns again at 4 h 30 min and switches to no play time at 5 h."
-path = "module/src/character.rs"
-symbol = "played_total_now"
-evidence = "vmangos d9173eca src/game/World.cpp:632 defaults LimitPlayTime to false. Server/WorldSession.cpp:516-518 checks in-world sessions. CheckPlayedTimeLimit at 377-420 advances the warning state using Server/WorldSession.h:139-142 thresholds and sends SMSG_PLAY_TIME_WARNING. LyraCore c16fa4b8f character.rs:762-775 accrues Character time and native/world.rs:696-705 answers played-time queries without consecutive session thresholds or warnings."
+description = "Play-time warnings and flags now follow the Account’s native in-world sessions on one Shard. Time before world entry and play on another Shard do not count toward the next threshold."
+path = "module/src/native/play_time.rs"
+symbol = "enter"
+evidence = "vmangos d9173eca WorldSession.h GetConsecutivePlayTime starts at World Session creation. World.cpp AddSession_ restores the Account history on reconnect within five hours. LyraCore starts the clock during native world entry and stores the history on the current Shard."
 
 [[known_gaps]]
 description = "A played-time query just after a second boundary can count the new second before vmangos updates the Character’s counters."
