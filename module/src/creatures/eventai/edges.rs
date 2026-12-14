@@ -177,6 +177,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         crate::creatures::venoxis::aggro(ctx, &unit);
         crate::creatures::vaelastrasz::aggro(ctx, &unit);
         crate::creatures::ouro::aggro(ctx, &unit);
+        crate::creatures::vekniss::aggro(ctx, &unit);
         dungeons::zulfarrak::assist(ctx, &unit, target);
         crate::gameobject::named_use::arlokk_engaged(ctx, &unit);
     } else {
@@ -266,6 +267,7 @@ crate::creatures::death_talon::reset(ctx,&creature);
     crate::creatures::cycle::gargoyle::at_home(ctx, &creature, true);
     crate::creatures::ahnqiraj::created(ctx, &creature);
     crate::creatures::twins::reset(ctx, &creature);
+    crate::creatures::vekniss::reset(ctx, &creature);
     aq_trash::reset(ctx, &creature);
     // Creature::LoadFromDB and AddToWorld set the initial state before OnSpawn scripts.
     if let Some(spawn) = ctx.db.game_creature_spawn().guid().find(payload.guid) {
@@ -385,6 +387,7 @@ crate::creatures::death_talon::died(ctx,payload);
 crate::creatures::naxx_hazards::died(ctx,payload);
 if matches!(payload.entry,11497|11484){if let Some(unit)=ctx.db.game_world_entity().guid().find(payload.creature_guid){crate::creatures::dire_maul_reactions::death(ctx,&unit);}}
     crate::creatures::twins::died(ctx, payload);
+    crate::creatures::vekniss::died(ctx, payload);
     crate::creatures::ruins::died(ctx, payload);
     crate::creatures::doan::died(ctx, payload);
     crate::creatures::scarlet_trainees::died(ctx, payload);
@@ -983,6 +986,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     crate::creatures::dark_touched::reset(ctx, &creature);
     crate::creatures::wyrmthalak::reset(ctx, &creature);
     crate::creatures::clockwork::on_evade(ctx, &creature);
+    crate::creatures::vekniss::reset(ctx, &creature);
     if crate::creatures::maws::reset(ctx, &creature) {
         return None;
     }
