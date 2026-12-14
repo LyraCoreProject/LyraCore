@@ -315,6 +315,9 @@ fn rank_edit_add_and_delete_respect_bounds_and_preserve_member_rank_ids() {
         "guild:too_long",
     );
 
+    realm.assert_call("native_vendor_stock_runtime", &["123"]);
+    assert_eq!(member_row(&realm, STRANGER)["rank_id"], "4");
+
     for extra in 0..5 {
         realm.assert_call(
             "realm_guild_op",

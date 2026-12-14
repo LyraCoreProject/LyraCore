@@ -480,6 +480,27 @@ pub(crate) fn ranks(ctx: &ReducerContext, guild_id: u32) -> Vec<GuildRank> {
     ranks
 }
 
+pub(crate) fn recover_ranks(ctx: &ReducerContext) {
+    if crate::peer::realm_shard(ctx).is_some() {
+        return;
+    }
+    for guild in ctx.db.game_guild().iter() {
+        let id = guild.guild_id;
+        let lowest = lowest_rank(ctx, id);
+        let invalid = ctx
+            .db
+            .game_guild_member()
+            .by_guild()
+            .filter(id)
+            .filter(|m| m.rank_id > lowest)
+            .collect::<Vec<_>>();
+        for mut member in invalid {
+            member.rank_id = lowest;
+            member.update(ctx);
+        }
+    }
+}
+
 pub(crate) fn lowest_rank(ctx: &ReducerContext, guild_id: u32) -> u32 {
     ranks(ctx, guild_id)
         .last()

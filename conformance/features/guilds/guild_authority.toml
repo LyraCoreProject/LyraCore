@@ -28,9 +28,3 @@ description = "Not yet compared field by field with guild_authority; the impleme
 path = "module/src/native/guild.rs"
 symbol = "request"
 evidence = "guild_authority step promote_one; vmangos d9173eca src/game/Handlers/GuildHandler.cpp:267 WorldSession::HandleGuildPromoteOpcode"
-
-[[known_gaps]]
-description = "After deleting an occupied lowest rank, the stored member rank ID persists across restart. vmangos repairs out-of-range member rank IDs when loading the guild."
-path = "module/src/guild/settings.rs"
-symbol = "delete_lowest_rank"
-evidence = "vmangos d9173eca src/game/Guild/Guild.cpp:696-708 Guild::DelRank and :430-460 Guild::LoadMembersFromDB."
