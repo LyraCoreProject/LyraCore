@@ -2182,6 +2182,18 @@ fn run_spell_effects(
     if landed.iter().any(|(target, _)| !in_flight.contains(target)) {
         crate::threat::add_table_threat(ctx, caster_guid, hdr.spell_id, &landed);
     }
+    if hdr.cast_flags & CAST_FLAG_RANGED_AUTO_REPEAT == 0 {
+        let object = ordinary_object(effects)
+            .then(|| resolved_object(ctx, request).ok())
+            .flatten();
+        if hdr.channelled() {
+            crate::quest::channel::begin(ctx, caster_guid, hdr, &landed, object.as_ref());
+        } else if let Some(object) = object {
+            if let Some(player) = crate::loot::tag::controlling_character(ctx, caster_guid) {
+                crate::quest::on_gameobject_cast(ctx, player, &object, hdr.spell_id);
+            }
+        }
+    }
     // A unit the spell is still flying to sees the hit when the impact lands.
     retain_arrivals(&mut landed, &in_flight);
     for &(target, _) in &landed {
@@ -5158,12 +5170,75 @@ fn product_storage(
     crate::items::ItemStoragePlan::read(ctx, caster.guid).can_store_new(ctx, &product, fewest)
 }
 
+pub(crate) fn targets_object(effects: &[SpellEffect]) -> bool {
+    effects
+        .iter()
+        .any(|e| e.target == lyracore_shared::spell::taxonomy::T_GAMEOBJECT)
+}
+
+// Open Lock grants credit only when its object actually opens, including timed openings.
+fn ordinary_object(effects: &[SpellEffect]) -> bool {
+    targets_object(effects)
+        && !effects
+            .iter()
+            .any(|e| e.kind == lyracore_shared::spell::taxonomy::E_OPEN_LOCK)
+}
+
+fn resolved_object(
+    ctx: &ReducerContext,
+    request: &CastRequest,
+) -> Result<crate::GameObject, CastGateRefusal> {
+    use crate::game_gameobject;
+    let missing =
+        || CastGateRefusal::other(CastRefusalReason::BadTargets, "missing GameObject target");
+    let guid = request
+        .item_target
+        .filter(|&g| crate::gameobject::is_gameobject_guid(g))
+        .ok_or_else(missing)?;
+    let caster = crate::helpers::live_entity(ctx, request.caster_guid)?;
+    let object = ctx
+        .db
+        .game_gameobject()
+        .guid()
+        .find(guid)
+        .filter(|go| {
+            !go.despawned
+                && go.map_id == caster.map_id
+                && go.instance_id == caster.instance_id
+                && crate::gameobject::script::visible_in_world(ctx, caster.guid, go.guid)
+        })
+        .ok_or_else(missing)?;
+    let hdr = ctx
+        .db
+        .game_spell()
+        .spell_id()
+        .find(request.spell_id)
+        .ok_or_else(missing)?;
+    let at = crate::world::position(ctx, &caster);
+    let distance = distance_3d(at.x, at.y, at.z, object.x, object.y, object.z);
+    let radius = crate::combat::reach::bounding_radius(ctx, &caster);
+    if hdr.range_yd > 0 {
+        let range =
+            crate::spell::source_behavior::modified_range(ctx, &caster, &hdr, hdr.range_yd as f32);
+        check_cast_range(RangeTarget::Point, distance, range, radius)?;
+    } else {
+        crate::gameobject::usable_go(ctx, caster.guid, guid).map_err(|_| missing())?;
+    }
+    if hdr.min_range_yd > 0.0 {
+        check_min_range("GameObject", distance, hdr.min_range_yd, radius)?;
+    }
+    Ok(object)
+}
+
 // vmangos Spell::CheckCast refuses a temporary enchantment without an item it may enchant.
 fn check_item_target(
     ctx: &ReducerContext,
     request: &CastRequest,
     effects: &[SpellEffect],
 ) -> Result<(), CastGateRefusal> {
+    if ordinary_object(effects) {
+        resolved_object(ctx, request)?;
+    }
     let heavy_kit = request.spell_id == 2833;
     if !heavy_kit && !effects.iter().any(|e| e.kind == E_ENCHANT_ITEM_TEMPORARY) {
         return Ok(());
@@ -5468,6 +5543,17 @@ mod ground_point_tests {
         };
         assert_eq!(check(3938).unwrap_err().reason, CastRefusalReason::NotReady);
         assert!(check(3937).is_ok());
+    }
+
+    #[test]
+    fn explicit_object_hits_exclude_open_lock_and_ordinary_unit_effects() {
+        let mut hit = SpellEffect::blank(111, 0);
+        assert!(!ordinary_object(std::slice::from_ref(&hit)));
+        hit.target = lyracore_shared::spell::taxonomy::T_GAMEOBJECT;
+        assert!(ordinary_object(std::slice::from_ref(&hit)));
+        let mut lock = SpellEffect::blank(111, 1);
+        lock.kind = lyracore_shared::spell::taxonomy::E_OPEN_LOCK;
+        assert!(!ordinary_object(&[hit, lock]));
     }
 
     #[test]

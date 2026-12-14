@@ -1,3 +1,4 @@
+pub(crate) mod channel;
 pub(crate) mod named;
 pub(crate) mod replacements;
 pub(crate) mod smokey;

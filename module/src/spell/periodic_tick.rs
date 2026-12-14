@@ -125,7 +125,7 @@ fn on_map_update(due_micros: i64) -> i64 {
     (due_micros + MAP_UPDATE_MICROS - 1).div_euclid(MAP_UPDATE_MICROS) * MAP_UPDATE_MICROS
 }
 
-fn arm(ctx: &ReducerContext, due_micros: i64) {
+pub(crate) fn arm(ctx: &ReducerContext, due_micros: i64) {
     let wakes = ctx.db.game_periodic_tick_schedule();
     let update_micros = on_map_update(due_micros);
     let armed: Vec<PeriodicTickSchedule> = wakes.iter().collect();
@@ -186,6 +186,7 @@ fn tick_in_scope(ctx: &ReducerContext, wake_due_micros: i64) {
     if let Some(breaks) = breaks {
         breaks.apply(ctx);
     }
+    crate::quest::channel::advance(ctx, now);
     if ctx.db.game_channel_range().count() != 0 {
         // Nothing can wake sooner than the next map update.
         arm(ctx, now_micros + 1);
