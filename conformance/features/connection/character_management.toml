@@ -9,7 +9,9 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["character_management"]
 deliberate_deviations = []
 prerequisites = []
+known_gaps = []
 tests = [
+    { path = "importer/src/name_policy.rs", function = "name_policy_import_preserves_dbc_boundaries_and_id_order", rung = "unit" },
     { path = "module/src/character.rs", function = "selection_saves_a_living_summons_native_model_and_level", rung = "unit" },
     { path = "module/src/native/character_names.rs", function = "a_replacement_name_is_reserved_only_for_the_renaming_character", rung = "unit" },
     { path = "module/tests/conformance/auction_offered_item.rs", function = "another_character_on_the_account_counts_toward_the_market_limit", rung = "durable_module" },
@@ -43,9 +45,3 @@ symbol = "WorldSession::HandleCharCreateOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Operators supply the name patterns and exact reservations on each Shard. The importer does not populate them from NamesProfanity.dbc, NamesReserved.dbc and reserved_name. Pattern syntax is limited to Rust regex with the DBC boundary translations."
-path = "module/src/native/name_policy.rs"
-symbol = "native_set_player_name_policy"
-evidence = "vmangos d9173eca src/game/Database/DBCStores.cpp:236-276,617-627 loads case-insensitive wregex validators and ObjectMgr.cpp:9454-9504 loads reserved_name. LyraCore defaults both pattern lists and the indexed reservation table to empty."
