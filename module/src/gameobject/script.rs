@@ -54,6 +54,8 @@ pub struct ScriptObject {
     // group even if the creator later leaves this map.
     #[default(0u64)]
     pub owner_group: u64,
+    #[default(0u32)]
+    pub created_by_spell: u32,
 }
 
 #[table(accessor = game_script_object_flags)]
@@ -457,7 +459,7 @@ impl ObjectSummon {
             ctx,
             (map_id, instance_id),
             position,
-            owner_guid,
+            (owner_guid, 0),
             rotation,
             scripted.then(|| world_mask(ctx, source)),
         )
@@ -475,9 +477,27 @@ impl ObjectSummon {
             ctx,
             (map_id, instance_id),
             source,
-            owner_guid,
+            (owner_guid, 0),
             rotation,
             None,
+        )
+    }
+
+    pub(crate) fn place_by_spell(
+        self,
+        ctx: &ReducerContext,
+        partition: (u32, u64),
+        position: Position,
+        owner: u64,
+        spell: u32,
+    ) -> Result<GameObject, String> {
+        self.insert_at(
+            ctx,
+            partition,
+            position,
+            (owner, spell),
+            [0.0; 4],
+            (owner != 0).then(|| world_mask(ctx, owner)),
         )
     }
 
@@ -486,7 +506,7 @@ impl ObjectSummon {
         ctx: &ReducerContext,
         (map_id, instance_id): (u32, u64),
         source: Position,
-        owner_guid: u64,
+        (owner_guid, created_by_spell): (u64, u32),
         rotation: [f32; 4],
         inherited_mask: Option<u32>,
     ) -> Result<GameObject, String> {
@@ -514,6 +534,7 @@ impl ObjectSummon {
         let mut row = objects.insert(ScriptObject {
             owner_group,
             id: 0,
+            created_by_spell,
             owner_guid,
             guid: 0,
         });

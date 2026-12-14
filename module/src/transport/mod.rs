@@ -1070,6 +1070,16 @@ pub fn carry_transport_passengers(ctx: &ReducerContext, schedule: TransportCarry
     }
 }
 
+/// Client-driven riders supply offsets with each movement instead of saving a deck frame.
+pub(crate) fn passenger_frame(ctx: &ReducerContext, unit: &WorldEntity) -> Option<Pose> {
+    let row = passenger_on_map(ctx, unit)?;
+    let frame = row.deck.unwrap_or_else(|| {
+        let at = crate::world::position(ctx, unit);
+        DeckFrame::at_passenger([at.x, at.y, at.z, at.orientation], offset(&row))
+    });
+    Some(frame.pose(unit.map_id))
+}
+
 pub(crate) fn creature_deck(ctx: &ReducerContext, mover: u64, map_id: u32) -> Option<(u64, Pose)> {
     let row = passenger(ctx, mover)?;
     Some((guid(row.transport_entry), row.deck?.pose(map_id)))

@@ -1347,6 +1347,32 @@ impl<'a> CastTargets<'a> {
         })
     }
 
+    fn cast_end(&self, primary: u64, harmful: bool) -> Option<bool> {
+        let hdr = &self.spell.header;
+        crate::spell::proc::cast_end(
+            self.ctx,
+            (self.caster_guid, primary),
+            self.spell,
+            harmful,
+            self.units
+                .contains(&primary)
+                .then(|| self.miss_info(primary)),
+            || {
+                self.weapon_crit(primary).or_else(|| {
+                    crate::spell::can_crit(hdr, &self.spell.effects).then(|| {
+                        super::targeting::landed_crit(
+                            self.ctx,
+                            hdr,
+                            self.caster_guid,
+                            primary,
+                            None,
+                        )
+                    })
+                })
+            },
+        )
+    }
+
     /// The crit a weapon roll decided for the target, or `None` when its hit rolls its own crit.
     fn weapon_crit(&self, t: u64) -> Option<bool> {
         let weapon = matches!(self.table, Some(HitTable::Weapon { .. }));
@@ -1430,6 +1456,19 @@ fn run_spell_effects(
     let (hdr, effects) = (&spell.header, spell.effects.as_slice());
     super::execute::on_cast(ctx, spell, request);
     super::scripted_effect::on_cast(ctx, request);
+    let harmful = crate::spell::spell_is_harmful(hdr, effects);
+    let can_trigger =
+        crate::spell::proc::cast_can_trigger(origin, request.is_item_cast(), hdr, harmful);
+    let primary = if target_guid == 0 {
+        caster_guid
+    } else {
+        target_guid
+    };
+    let cast_crit = if can_trigger && !queues_next_swing(effects) {
+        targets.cast_end(primary, harmful)
+    } else {
+        None
+    };
     let selected_effect = super::scripted_effect::selected_effect(hdr.spell_id, |max| {
         super::scripted_effect::caster_roll(ctx, caster_guid, max)
     });
@@ -1566,43 +1605,54 @@ fn run_spell_effects(
                 }
                 let alive = is_alive(ctx, t);
                 let points = crate::combo::effect_points(ctx, hdr, e, caster_guid, t, points);
-                let hit =
-                    if flights.defer(ctx, e, selected, t, points, targets.weapon_crit(selected)) {
-                        EffectHit::default()
-                    } else if let (E_CREATE_ITEM, Some(craft)) =
-                        (e.kind, craft.as_mut().filter(|_| t == caster_guid))
-                    {
-                        let product = crate::spell::warlock::product(ctx, caster_guid, e);
-                        grant_crafted_item(ctx, &mut craft.plan, product, hdr, points)
-                    } else {
-                        targets.reveal(t);
-                        if e.kind == E_SCRIPTED && e.script_id == 0 {
-                            if crate::spell::priest::touch_dummy(e) {
-                                crate::spell::priest::touch_of_weakness(ctx, request, origin, t);
-                            }
-                            crate::spell::shaman::scripted_effect(
-                                ctx, request, origin, hdr, e, t, points,
-                            );
+                // Damage is rolled and combined at launch. Other deferred effects
+                // check the target's current resistance when the missile arrives.
+                if e.kind == E_DAMAGE && super::targeting::effect_resisted(ctx, t, hdr, e) {
+                    continue;
+                }
+                let crit = if selected == primary {
+                    cast_crit.or_else(|| targets.weapon_crit(selected))
+                } else {
+                    targets.weapon_crit(selected)
+                };
+                let hit = if flights.defer(ctx, e, selected, t, points, crit) {
+                    EffectHit::default()
+                } else if e.kind != E_DAMAGE && super::targeting::effect_resisted(ctx, t, hdr, e) {
+                    continue;
+                } else if let (E_CREATE_ITEM, Some(craft)) =
+                    (e.kind, craft.as_mut().filter(|_| t == caster_guid))
+                {
+                    let product = crate::spell::warlock::product(ctx, caster_guid, e);
+                    grant_crafted_item(ctx, &mut craft.plan, product, hdr, points)
+                } else {
+                    targets.reveal(t);
+                    if e.kind == E_SCRIPTED && e.script_id == 0 {
+                        if crate::spell::priest::touch_dummy(e) {
+                            crate::spell::priest::touch_of_weakness(ctx, request, origin, t);
                         }
-                        apply_effect(
-                            ctx,
-                            e,
-                            hdr,
-                            (caster_guid, effect_caster),
-                            t,
-                            target_guid,
-                            level,
-                            points,
-                            dest,
-                            triggered,
-                            &mut dr,
-                            targets.weapon_crit(t),
-                            request.item_target,
-                            request.cast_item,
-                            targets.is_secondary(selected),
-                            reflected,
-                        )
-                    };
+                        crate::spell::shaman::scripted_effect(
+                            ctx, request, origin, hdr, e, t, points,
+                        );
+                    }
+                    apply_effect(
+                        ctx,
+                        e,
+                        hdr,
+                        (caster_guid, effect_caster),
+                        t,
+                        target_guid,
+                        level,
+                        points,
+                        dest,
+                        triggered,
+                        &mut dr,
+                        crit,
+                        request.item_target,
+                        request.cast_item,
+                        targets.is_secondary(selected),
+                        reflected,
+                    )
+                };
                 if alive && !is_alive(ctx, t) {
                     slain.insert(t);
                 }
@@ -1634,9 +1684,6 @@ fn run_spell_effects(
     if hdr.channelled() {
         crate::spell::periodic_tick::start_visual(ctx, caster_guid, hdr);
     }
-    let harmful = crate::spell::spell_is_harmful(hdr, effects);
-    let can_trigger =
-        crate::spell::proc::cast_can_trigger(origin, request.is_item_cast(), hdr, harmful);
     let (in_flight, scheduled) =
         flights.launch(ctx, can_trigger, |unit| targets.is_secondary(unit));
     // SpellCaster::SetCurrentCastedSpell: a non-triggered cast takes the generic slot, which a
@@ -1950,7 +1997,11 @@ impl HitTable {
         if !harmful || queues_next_swing(effects) {
             return None;
         }
-        match hdr.damage_class {
+        Self::by_class(hdr.damage_class)
+    }
+
+    fn by_class(class: u8) -> Option<Self> {
+        match class {
             crate::spell::proc::DAMAGE_CLASS_MAGIC => Some(Self::Spell),
             crate::spell::proc::DAMAGE_CLASS_MELEE => Some(Self::Weapon { ranged: false }),
             crate::spell::proc::DAMAGE_CLASS_RANGED => Some(Self::Weapon { ranged: true }),
@@ -2009,6 +2060,32 @@ fn reflected_hit_result(
         return crate::spell::CAST_MISS_IMMUNE;
     }
     crate::spell::CAST_MISS_NONE
+}
+
+/// A damage proc rolls against its victim without reflection or a second cast.
+/// The aura's application target can be friendly even though its damage is hostile.
+pub(crate) fn damage_proc_refused(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    target: &WorldEntity,
+    spell: &LoadedSpell,
+) -> bool {
+    let hdr = &spell.header;
+    crate::creatures::eventai::movement::returning_home(ctx, target.guid)
+        || crate::spell::is_immune_to_spell(ctx, caster.guid, target.guid, hdr, &spell.effects)
+        || crate::spell::school_refuses_spell(ctx, caster.guid, target, hdr, true)
+        || (caster.guid != target.guid
+            && HitTable::by_class(hdr.damage_class).is_some_and(|table| {
+                hit_roll(
+                    ctx,
+                    caster.guid,
+                    caster.level.min(255) as u8,
+                    target.guid,
+                    table,
+                    spell,
+                )
+                .refuses_spell()
+            }))
 }
 
 fn hit_roll(
@@ -3733,7 +3810,14 @@ fn check_target_faction(
     let feigning = hits_enemy
         && !crate::spell::control::controlled_by_a_character(ctx, caster.guid)
         && crate::spell::control::feigns_death(ctx, target_guid);
-    let friendly = !crate::combat::may_harm(ctx, caster, target)
+    // Unit::IsTargetableBy leaves area effects able to hit a vanished rogue.
+    let hidden = !target.detectable_at(crate::time::now_ms(ctx))
+        && effects
+            .iter()
+            .filter(counts)
+            .any(|e| matches!(e.target, T_TARGET_ENEMY | T_CHAIN_ENEMY));
+    let friendly = hidden
+        || !crate::combat::may_harm(ctx, caster, target)
         || (hits_enemy && !crate::combat::flags_allow_harm(ctx, caster, target))
         || feigning;
     let hostile = !crate::combat::may_help(ctx, caster, target);

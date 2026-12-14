@@ -18,7 +18,7 @@ use super::*;
 use crate::{
     game_aura, game_item_template, game_melee_attack, game_spell, game_spell_effect,
     game_spell_proc_event, game_world_entity, Aura, Spell, SpellCastEvent, SpellEffect,
-    SpellProcEvent,
+    SpellProcEvent, WorldEntity,
 };
 
 // vmangos SpellDefines.h SpellModOp and SpellAttributesEx3.
@@ -28,6 +28,8 @@ const NO_PROC_EQUIP_REQUIREMENT: u32 = 0x0000_0002;
 const ONLY_PROC_ON_CASTER: u32 = 0x0800_0000;
 
 // Bit values match procFlags and procEx in vmangos SpellDefines.h.
+
+pub(super) const PROC_FLAG_HEARTBEAT: u32 = 1;
 
 // Vanilla off-hand hits set this shared melee bit as well as the off-hand bit.
 pub(crate) const PROC_FLAG_SUCCESSFUL_MELEE_HIT: u32 = 0x0000_0004;
@@ -113,7 +115,7 @@ impl ProcProfile {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct TriggeringSpell {
     pub spell_id: u32,
     pub school_mask: u8,
@@ -125,7 +127,7 @@ pub(crate) struct TriggeringSpell {
     pub damage_class: u8,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ProcHit {
     pub dealer_bits: u32,
     pub victim_bits: u32,
@@ -449,6 +451,9 @@ fn event_matches(profile: &ProcProfile, side: ProcSide, hit: &ProcHit) -> bool {
     let bits = hit.bits(side);
     if profile.flags & bits == 0 || (profile.proc_ex ^ hit.result) & PROC_EX_CAST_END != 0 {
         return false;
+    }
+    if bits & PROC_FLAG_HEARTBEAT != 0 {
+        return true;
     }
     if profile.family_flags != 0
         && hit
@@ -825,6 +830,71 @@ pub(super) fn non_damaging_fear(spell: &LoadedSpell, landed: u8) -> bool {
         })
 }
 
+pub(super) fn heartbeat(ctx: &ReducerContext, guid: u64) {
+    fire_procs_for_bits(
+        ctx,
+        (guid, guid),
+        &Hit::weapon(HitSource::MainHand, false),
+        None,
+        (0, PROC_FLAG_HEARTBEAT),
+        (0, 0),
+        Victim::Alive,
+    );
+}
+
+fn cast_end_result(miss: Option<u8>, crit: bool) -> u32 {
+    let result = match miss {
+        Some(CAST_MISS_NONE) if crit => PROC_EX_CRITICAL_HIT,
+        Some(CAST_MISS_NONE) => PROC_EX_NORMAL_HIT,
+        Some(CAST_MISS_MISS) => PROC_EX_MISS,
+        Some(CAST_MISS_RESIST) => PROC_EX_RESIST,
+        Some(CAST_MISS_DODGE) => PROC_EX_DODGE,
+        Some(CAST_MISS_PARRY) => PROC_EX_PARRY,
+        Some(CAST_MISS_BLOCK) => PROC_EX_BLOCK,
+        Some(CAST_MISS_EVADE) => 0x80,
+        Some(CAST_MISS_IMMUNE | CAST_MISS_IMMUNE2) => PROC_EX_IMMUNE,
+        Some(CAST_MISS_REFLECT) => 0x800,
+        _ => 0,
+    };
+    PROC_EX_CAST_END | result
+}
+
+/// Spell::cast raises a caster-only event before effects, even without a unit target.
+/// Request a crit roll only if a holder needs this phase and reuse it for the hit.
+pub(super) fn cast_end(
+    ctx: &ReducerContext,
+    units: (u64, u64),
+    spell: &LoadedSpell,
+    harmful: bool,
+    miss: Option<u8>,
+    roll_crit: impl FnOnce() -> Option<bool>,
+) -> Option<bool> {
+    let mut hit = Hit::spell(HitSource::Spell, spell.header.spell_id, false);
+    hit.original_spell_damage = 1;
+    let dealer = no_damage_bits(&hit, spell, harmful).0;
+    if dealer == 0
+        || !auras_on(ctx, units.0)
+            .any(|a| a.proc_flags & dealer != 0 && a.proc_ex & PROC_EX_CAST_END != 0)
+    {
+        return None;
+    }
+    let crit = if miss == Some(CAST_MISS_NONE) {
+        roll_crit()
+    } else {
+        None
+    };
+    fire_procs_for_bits(
+        ctx,
+        units,
+        &hit,
+        Some(TriggeringSpell::of(&spell.header)),
+        (dealer, 0),
+        (cast_end_result(miss, crit.unwrap_or(false)), 1),
+        Victim::Alive,
+    );
+    crit
+}
+
 /// A refusal or landed control spell has no damage pass to raise the event. Even a normal
 /// result here must leave TAKE_ANY_DAMAGE clear.
 pub(super) fn run_no_damage_cast_pass(
@@ -1004,6 +1074,66 @@ fn fire_aura_procs(
     );
 }
 
+/// SpellCaster::UpdatePendingProcs keeps the hit, not the victim or its aura rows.
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PendingVictimProc {
+    hit: ProcHit,
+    hit_micros: i64,
+    life: u64,
+    map: u32,
+    instance: u64,
+}
+
+fn defer_victim(victim: &Victim, bits: u32) -> bool {
+    !matches!(victim, Victim::Dead) && bits & PROC_FLAG_TAKEN_ANY_DAMAGE != 0
+}
+
+impl PendingVictimProc {
+    pub(super) fn fire(self, ctx: &ReducerContext, caster: &WorldEntity, guid: u64) {
+        if caster.world_entry_micros > self.hit_micros
+            || !crate::helpers::in_same_partition(caster, self.map, self.instance)
+            || crate::creatures::current_life_seq(ctx, guid) != self.life
+            || !ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(guid)
+                .is_some_and(|unit| {
+                    !unit.dead
+                        && unit.world_entry_micros <= self.hit_micros
+                        && crate::helpers::in_same_partition(&unit, self.map, self.instance)
+                })
+        {
+            return;
+        }
+        let holders = proc_holders_at(ctx, guid, self.hit.victim_bits, |a| {
+            a.caster_guid != caster.guid
+                || a.applied_at.to_micros_since_unix_epoch() < self.hit_micros
+        });
+        let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+        crate::native::aura::relay_scope(ctx, || {
+            for holder in holders {
+                fire_holder(ctx, &holder, ProcSide::Victim, caster.guid, &self.hit, now);
+            }
+        });
+    }
+}
+
+#[test]
+fn damage_victim_checks_share_the_next_proc_update_and_skip_kills() {
+    use super::delayed_script::{next_unit_update, PROC_INTERVAL};
+    assert_eq!(next_unit_update(30_000, 830_000, PROC_INTERVAL), 800_000);
+    assert_eq!(next_unit_update(30_000, 830_001, PROC_INTERVAL), 799_999);
+    assert_eq!(next_unit_update(30_000, 1_629_999, PROC_INTERVAL), 1);
+    assert!(defer_victim(&Victim::Alive, PROC_FLAG_TAKEN_ANY_DAMAGE));
+    assert!(defer_victim(
+        &Victim::Tick { crossing: true },
+        PROC_FLAG_TAKEN_ANY_DAMAGE
+    ));
+    assert!(!defer_victim(&Victim::Dead, PROC_FLAG_TAKEN_ANY_DAMAGE));
+    assert!(!defer_victim(&Victim::Alive, PROC_FLAG_HEARTBEAT));
+}
+
 fn fire_procs_for_bits(
     ctx: &ReducerContext,
     (attacker_guid, target_guid): (u64, u64),
@@ -1021,15 +1151,17 @@ fn fire_procs_for_bits(
             candidates.push((holder, ProcSide::Dealer, target_guid));
         }
     }
-    if !matches!(victim, Victim::Dead) && in_world(ctx, attacker_guid) {
+    let delayed = defer_victim(&victim, victim_bits);
+    if !delayed && !matches!(victim, Victim::Dead) && in_world(ctx, attacker_guid) {
         for holder in proc_holders(ctx, target_guid, victim_bits) {
             candidates.push((holder, ProcSide::Victim, attacker_guid));
         }
     }
-    if candidates.is_empty() {
+    if !delayed && candidates.is_empty() {
         return;
     }
     let attack = proc_attack(hit.source, spell.map(|spell| spell.damage_class));
+    let attacker = crate::pass::unit(ctx, attacker_guid);
     let proc_hit = ProcHit {
         dealer_bits,
         victim_bits,
@@ -1043,12 +1175,9 @@ fn fire_procs_for_bits(
             HitSource::Ranged => equip_slot::RANGED,
             _ => equip_slot::MAINHAND,
         },
-        attack_time_ms: ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(attacker_guid)
-            .map_or(0, |a| crate::combat::attack_time(ctx, &a, attack)),
+        attack_time_ms: attacker
+            .as_ref()
+            .map_or(0, |a| crate::combat::attack_time(ctx, a, attack)),
     };
     let victim_hit = ProcHit {
         tick_crossing: match victim {
@@ -1059,6 +1188,18 @@ fn fire_procs_for_bits(
         ..proc_hit
     };
     let now_micros = crate::time::now(ctx).to_micros_since_unix_epoch();
+    if delayed {
+        if let Some(unit) = attacker {
+            super::delayed_script::SpellAction::VictimProc(PendingVictimProc {
+                hit: victim_hit,
+                hit_micros: now_micros,
+                life: crate::creatures::current_life_seq(ctx, target_guid),
+                map: unit.map_id,
+                instance: unit.instance_id,
+            })
+            .queue(ctx, attacker_guid, target_guid);
+        }
+    }
     crate::native::aura::relay_scope(ctx, || {
         for (holder, side, counterparty_guid) in candidates {
             let side_hit = match side {
@@ -1199,6 +1340,9 @@ fn fire_holder(
     let row = &holder[0];
     let header = ctx.db.game_spell().spell_id().find(row.spell_id);
     let mut profile = holder_profile(holder);
+    if (profile.proc_ex ^ hit.result) & PROC_EX_CAST_END != 0 {
+        return;
+    }
     let decision = if row.spell_id == FEAR_WARD && side == ProcSide::Victim {
         fear_ward_decide(&profile, hit, now_micros)
     } else {
@@ -1719,11 +1863,22 @@ fn in_world(ctx: &ReducerContext, guid: u64) -> bool {
 
 // Skip new auras so a proc cannot fire another proc in the same invocation.
 fn proc_holders(ctx: &ReducerContext, carrier_guid: u64, bits: u32) -> Vec<Vec<Aura>> {
+    proc_holders_at(ctx, carrier_guid, bits, |a| {
+        a.applied_at != crate::time::now(ctx)
+    })
+}
+
+fn proc_holders_at(
+    ctx: &ReducerContext,
+    carrier_guid: u64,
+    bits: u32,
+    eligible: impl Fn(&Aura) -> bool,
+) -> Vec<Vec<Aura>> {
     if bits == 0 {
         return Vec::new();
     }
     let rows = auras_on(ctx, carrier_guid)
-        .filter(|a| a.applied_at != crate::time::now(ctx) && a.proc_flags & bits != 0)
+        .filter(|a| a.proc_flags & bits != 0 && eligible(a))
         .map(|a| {
             let item_guid = a.item_guid(ctx);
             (a, item_guid)
@@ -2177,32 +2332,46 @@ fn fire_proc_damage(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64) ->
         );
         return false;
     }
+    let entities = ctx.db.game_world_entity();
+    let (Some(caster), Some(target), Ok(spell)) = (
+        entities.guid().find(row.target_guid),
+        entities
+            .guid()
+            .find(counterparty_guid)
+            .filter(|unit| !unit.dead && unit.health != 0),
+        LoadedSpell::load(ctx, row.spell_id),
+    ) else {
+        return false;
+    };
+    if super::cast::resolve::damage_proc_refused(ctx, &caster, &target, &spell) {
+        crate::native::combat::proc_resist(ctx, caster.guid, target.guid, row.spell_id);
+        // A resisted proc still spends its charge.
+        return true;
+    }
     let school_mask = row.eff_p0.clamp(0, u8::MAX as i32) as u8;
-    let points = ctx
-        .db
-        .game_spell()
-        .spell_id()
-        .find(row.spell_id)
-        .zip(ctx.db.game_spell_effect().id().find(row.effect_id))
-        .map_or(row.amount, |(hdr, effect)| {
+    let points = spell
+        .effects
+        .iter()
+        .find(|effect| effect.id == row.effect_id)
+        .map_or(row.amount, |effect| {
             let damage = super::bonuses::spell_damage_done_float(
                 ctx,
-                &hdr,
-                &effect,
-                row.target_guid,
+                &spell.header,
+                effect,
+                caster.guid,
                 row.amount as f32,
                 false,
             );
             let damage = super::bonuses::spell_damage_taken(
                 ctx,
-                &hdr,
-                &effect,
-                row.target_guid,
-                counterparty_guid,
+                &spell.header,
+                effect,
+                caster.guid,
+                target.guid,
                 damage,
                 1,
             );
-            super::bonuses::round_damage(ctx, counterparty_guid, damage)
+            super::bonuses::round_damage(ctx, target.guid, damage)
         });
     let after_resist = apply_resistance(
         ctx,
@@ -3200,6 +3369,47 @@ mod tests {
         }
         let swing = ProcHit { spell: None, ..hit };
         assert!(decide(&always(), ProcSide::Victim, &swing, 0, 0).is_some());
+    }
+
+    #[test]
+    fn heartbeat_runs_only_the_holders_victim_pass_without_a_spell_or_damage() {
+        let hit = ProcHit {
+            dealer_bits: 0,
+            victim_bits: PROC_FLAG_HEARTBEAT,
+            result: 0,
+            amount: 0,
+            ..melee_hit()
+        };
+        let mut profile = ProcProfile {
+            flags: PROC_FLAG_HEARTBEAT,
+            school_mask: 4,
+            ..always()
+        };
+        assert!(decide(&profile, ProcSide::Victim, &hit, 0, 0).is_some());
+        assert!(decide(&profile, ProcSide::Dealer, &hit, 0, 0).is_none());
+        profile.proc_ex = PROC_EX_CAST_END;
+        assert!(!event_matches(&profile, ProcSide::Victim, &hit));
+    }
+
+    #[test]
+    fn cast_end_is_caster_only_and_preserves_the_selected_targets_result() {
+        let profile = ProcProfile {
+            flags: PROC_FLAG_SUCCESSFUL_MELEE_HIT,
+            proc_ex: PROC_EX_CAST_END,
+            ..always()
+        };
+        for (miss, quality) in [
+            (None, 0),
+            (Some(CAST_MISS_NONE), PROC_EX_CRITICAL_HIT),
+            (Some(CAST_MISS_RESIST), PROC_EX_RESIST),
+        ] {
+            let result = cast_end_result(miss, true);
+            assert_eq!(result, PROC_EX_CAST_END | quality);
+            let hit = spell_hit(spell_facts(), result);
+            assert!(event_matches(&profile, ProcSide::Dealer, &hit));
+            assert!(!event_matches(&profile, ProcSide::Victim, &hit));
+        }
+        assert!(!event_matches(&profile, ProcSide::Dealer, &melee_hit()));
     }
 
     #[test]

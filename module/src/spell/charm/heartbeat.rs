@@ -1,6 +1,6 @@
 //! vmangos `SpellAuraHolder::CalculateHeartBeat` and `SpellAuraHolder::Update` for a charm.
 
-use lyracore_shared::spell::taxonomy::{A_FLAG, SPELLMOD_OP_RESIST_MISS_CHANCE};
+use lyracore_shared::spell::taxonomy::SPELLMOD_OP_RESIST_MISS_CHANCE;
 use spacetimedb::ReducerContext;
 
 use super::{charm_auras, game_charm, Charm, Hold};
@@ -105,12 +105,10 @@ pub(super) fn at_landing(
     let mechanic_resist = if spell.mechanic == 0 {
         0
     } else {
-        crate::spell::auras_on(ctx, unit.guid)
-            .filter(|a| {
-                a.eff_kind == A_FLAG && a.eff_p1 == 117 && a.eff_p0 == i32::from(spell.mechanic)
-            })
-            .map(|a| i64::from(crate::modifiers::stacked_amount(a.amount, a.stacks)))
-            .sum()
+        crate::spell::control::mechanic_resistance_percent(
+            spell.mechanic,
+            crate::spell::auras_on(ctx, unit.guid),
+        )
     };
     (
         creature_miss_bp(

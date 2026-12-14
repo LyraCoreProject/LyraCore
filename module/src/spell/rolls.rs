@@ -40,11 +40,28 @@ pub(crate) fn integer_roll(ctx: &ReducerContext, target_guid: u64, maximum: u32)
     }
 }
 
+#[cfg(any(test, feature = "debug_reducers"))]
 pub(crate) fn magic_miss_bp(
     caster_level: u32,
     target_level: u32,
     target_is_character: bool,
     binary_resistance: f32,
+) -> u32 {
+    magic_miss_with_mechanic(
+        caster_level,
+        target_level,
+        target_is_character,
+        binary_resistance,
+        0,
+    )
+}
+
+pub(super) fn magic_miss_with_mechanic(
+    caster_level: u32,
+    target_level: u32,
+    target_is_character: bool,
+    binary_resistance: f32,
+    mechanic_percent: i64,
 ) -> u32 {
     let difference = i64::from(target_level) - i64::from(caster_level);
     let hit = if difference < 3 {
@@ -52,7 +69,7 @@ pub(crate) fn magic_miss_bp(
     } else {
         94 - (difference - 2) * if target_is_character { 7 } else { 11 }
     };
-    let hit = hit.max(22) as f32 * (1.0 - binary_resistance);
+    let hit = (hit.max(22) - mechanic_percent) as f32 * (1.0 - binary_resistance);
     10_000 - ((hit * 100.0) as u32).clamp(100, 9900)
 }
 
@@ -188,6 +205,19 @@ pub(super) fn damage_after_resistance(damage: i32, quarters: i8, draw: u32) -> i
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn magic_mechanic_resistance_is_signed_and_precedes_binary_resistance() {
+        assert_eq!(
+            super::magic_miss_with_mechanic(60, 60, false, 0.5, 10),
+            5700
+        );
+        assert_eq!(
+            super::magic_miss_with_mechanic(60, 60, false, 0.5, -10),
+            4700
+        );
+        assert_eq!(super::magic_miss_with_mechanic(1, 60, false, 0.0, 30), 9900);
+    }
 
     #[test]
     fn inclusive_magic_hit_rolls_have_the_source_interval_widths() {

@@ -1395,6 +1395,16 @@ pub(crate) fn place_spell_guardian(
     )
 }
 
+pub(crate) fn place_wild_summon(
+    ctx: &ReducerContext,
+    caster: &crate::WorldEntity,
+    entry: u32,
+    location: SummonLocation,
+    spell: u32,
+) -> Result<u64, String> {
+    place_owned_summon(ctx, caster, entry, location, SummonKind::Wild(spell), None)
+}
+
 pub(crate) fn place_scripted_summon(
     ctx: &ReducerContext,
     caster: &crate::WorldEntity,

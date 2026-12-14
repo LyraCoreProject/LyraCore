@@ -19,13 +19,15 @@ pub(super) fn arcane_vacuum(ctx: &ReducerContext, caster: u64, target: u64, radi
         return;
     }
     let at = crate::world::position(ctx, &source);
-    let distance = radius
-        + crate::combat::reach::bounding_radius(ctx, &source)
-        + crate::combat::reach::bounding_radius(ctx, &unit);
-    let x = at.x + distance * at.orientation.cos();
-    let y = at.y + distance * at.orientation.sin();
-    let z = crate::terrain::snap_z(ctx, unit.map_id, unit.instance_id, x, y, at.z);
-    let facing = (at.orientation + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU);
+    let (x, y, z) = crate::world::near_point(
+        ctx,
+        caster,
+        at,
+        crate::combat::reach::bounding_radius(ctx, &source),
+        &unit,
+        radius,
+    );
+    let facing = (at.y - y).atan2(at.x - x).rem_euclid(std::f32::consts::TAU);
     if let Err(err) = crate::world::leap(
         ctx,
         target,

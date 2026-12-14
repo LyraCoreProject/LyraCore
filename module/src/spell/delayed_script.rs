@@ -1,7 +1,7 @@
 //! Short unit events from Spell::EffectDummy and Aura::HandleAuraDummy.
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
 
-use crate::{game_world_entity, WorldEntity};
+use crate::{game_spell, game_world_entity, Aura, WorldEntity};
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SpellAction {
@@ -9,6 +9,8 @@ pub enum SpellAction {
     Forgiveness,
     Sleep,
     DetectAmore(bool),
+    AuraHeartbeat,
+    VictimProc(super::proc::PendingVictimProc),
 }
 
 #[table(accessor = game_delayed_spell_action, scheduled(run_spell_action))]
@@ -35,17 +37,39 @@ crate::character_owned!(delete, fn sweep_delete_game_delayed_spell_action(ctx, c
 // Events queued on a unit belong to its current world.
 crate::character_owned!(not_transported, fn sweep_transfer_game_delayed_spell_action());
 
+pub(super) const PROC_INTERVAL: i64 = 800_000;
+
+// Arm only when a unit needs a callback, but keep the same phase across gaps.
+pub(super) fn next_unit_update(entered: i64, now: i64, interval: i64) -> i64 {
+    interval - now.saturating_sub(entered).rem_euclid(interval)
+}
+
 impl SpellAction {
     fn delay_micros(self) -> i64 {
         match self {
             Self::Dynamite(_) | Self::DetectAmore(_) => 1_000,
             Self::Forgiveness => 400_000, // Common.h BATCHING_INTERVAL
             Self::Sleep => 500_000,
+            // WorldObject::Heartbeat runs every thirteen batching intervals.
+            Self::AuraHeartbeat => 13 * 400_000,
+            Self::VictimProc(_) => PROC_INTERVAL,
         }
     }
 
     pub(super) fn queue(self, ctx: &ReducerContext, caster: u64, target: u64) {
-        let due = crate::time::now(ctx) + TimeDuration::from_micros(self.delay_micros());
+        let now = crate::time::now(ctx);
+        let mut delay = self.delay_micros();
+        if matches!(self, Self::AuraHeartbeat | Self::VictimProc(_)) {
+            let Some(unit) = crate::pass::unit(ctx, caster) else {
+                return;
+            };
+            delay = next_unit_update(
+                unit.world_entry_micros,
+                now.to_micros_since_unix_epoch(),
+                delay,
+            );
+        }
+        let due = now + TimeDuration::from_micros(delay);
         ctx.db
             .game_delayed_spell_action()
             .insert(DelayedSpellAction {
@@ -56,6 +80,79 @@ impl SpellAction {
                 caster_life: crate::creatures::current_life_seq(ctx, caster),
                 action: self,
             });
+    }
+}
+
+// Keep one timer per interested unit. Multiple effects and recasts share it.
+fn arm_heartbeat(ctx: &ReducerContext, guid: u64) {
+    let life = crate::creatures::current_life_seq(ctx, guid);
+    if !ctx
+        .db
+        .game_delayed_spell_action()
+        .caster_guid()
+        .filter(guid)
+        .any(|event| event.action == SpellAction::AuraHeartbeat && event.caster_life == life)
+    {
+        SpellAction::AuraHeartbeat.queue(ctx, guid, guid);
+    }
+}
+
+fn meal_kit(kind: u8, power: i32, mode: i32) -> Option<u32> {
+    use lyracore_shared::spell::taxonomy::{
+        A_MOD_POWER_REGEN, A_MOD_REGEN, A_PERIODIC_ENERGIZE, A_PERIODIC_HEAL,
+        PERIODIC_PERCENT_OF_MAX,
+    };
+    match kind {
+        A_MOD_REGEN => Some(406),
+        A_MOD_POWER_REGEN if power == 0 => Some(438),
+        A_PERIODIC_HEAL if mode == PERIODIC_PERCENT_OF_MAX => Some(406),
+        A_PERIODIC_ENERGIZE if mode == PERIODIC_PERCENT_OF_MAX => Some(438),
+        _ => None,
+    }
+}
+
+fn meal(ctx: &ReducerContext, aura: &Aura) -> Option<u32> {
+    let kit = meal_kit(aura.eff_kind, aura.eff_p0, aura.eff_p1)?;
+    ctx.db
+        .game_spell()
+        .spell_id()
+        .find(aura.spell_id)
+        .filter(|spell| {
+            spell.family_name == 0 && spell.aura_interrupt & super::control::BREAK_ON_STANDING != 0
+        })
+        .map(|_| kit)
+}
+
+pub(super) fn watch_heartbeat(ctx: &ReducerContext, aura: &Aura, applied: bool) {
+    let eating = meal(ctx, aura).is_some();
+    if eating || aura.proc_flags & super::proc::PROC_FLAG_HEARTBEAT != 0 {
+        arm_heartbeat(ctx, aura.target_guid);
+    }
+    if applied && eating {
+        if let Some(unit) = ctx.db.game_world_entity().guid().find(aura.target_guid) {
+            let _ = crate::creatures::rest::play_emote(ctx, unit, 7, 0);
+        }
+    }
+}
+
+fn heartbeat(ctx: &ReducerContext, guid: u64) {
+    let now = crate::time::now(ctx);
+    let mut procs = false;
+    let mut kits = std::collections::BTreeSet::new();
+    for aura in super::auras_on(ctx, guid).filter(|a| a.expires_at > now) {
+        procs |= aura.proc_flags & super::proc::PROC_FLAG_HEARTBEAT != 0;
+        if let Some(kit) = meal(ctx, &aura) {
+            kits.insert(kit);
+        }
+    }
+    if procs || !kits.is_empty() {
+        SpellAction::AuraHeartbeat.queue(ctx, guid, guid);
+    }
+    for kit in kits {
+        crate::native::aura::play_visual(ctx, guid, kit);
+    }
+    if procs {
+        super::proc::heartbeat(ctx, guid);
     }
 }
 
@@ -97,6 +194,8 @@ pub(crate) fn run_spell_action(ctx: &ReducerContext, event: DelayedSpellAction) 
         return;
     }
     match event.action {
+        SpellAction::AuraHeartbeat => heartbeat(ctx, caster.guid),
+        SpellAction::VictimProc(proc) => proc.fire(ctx, &caster, event.target_guid),
         SpellAction::Dynamite(child) => super::cast::start_self(ctx, &caster, child),
         SpellAction::Forgiveness => {
             if let Some(target) = units
@@ -125,6 +224,27 @@ pub(crate) fn run_spell_action(ctx: &ReducerContext, event: DelayedSpellAction) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn meals_repeat_food_and_mana_visuals_on_the_unit_heartbeat() {
+        use lyracore_shared::spell::taxonomy::*;
+        let interval = SpellAction::AuraHeartbeat.delay_micros();
+        assert_eq!(interval, 5_200_000);
+        assert_eq!(next_unit_update(200_000, 5_000_000, interval), 400_000);
+        assert_eq!(next_unit_update(200_000, 5_400_000, interval), interval);
+        assert_eq!(meal_kit(A_MOD_REGEN, 0, 0), Some(406));
+        assert_eq!(meal_kit(A_MOD_POWER_REGEN, 0, 0), Some(438));
+        assert_eq!(meal_kit(A_MOD_POWER_REGEN, 1, 0), None);
+        assert_eq!(
+            meal_kit(A_PERIODIC_HEAL, 0, PERIODIC_PERCENT_OF_MAX),
+            Some(406)
+        );
+        assert_eq!(
+            meal_kit(A_PERIODIC_ENERGIZE, 0, PERIODIC_PERCENT_OF_MAX),
+            Some(438)
+        );
+        assert_eq!(meal_kit(A_PERIODIC_HEAL, 0, 0), None);
+    }
 
     #[test]
     fn forgiveness_rechecks_life_and_partition_after_one_batch() {

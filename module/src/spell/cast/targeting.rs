@@ -108,14 +108,37 @@ pub(crate) fn spell_misses(
     let miss = if spell.cast_flags & CAST_FLAG_ALWAYS_HIT != 0 {
         0
     } else {
-        crate::spell::rolls::magic_miss_bp(
+        let mechanic = if spell.mechanic == 0 {
+            0
+        } else {
+            crate::spell::control::mechanic_resistance_percent(
+                spell.mechanic,
+                auras_on(ctx, target_guid),
+            )
+        };
+        crate::spell::rolls::magic_miss_with_mechanic(
             u32::from(caster_level),
             target_level,
             target_is_character,
             binary_resistance,
+            mechanic,
         )
     };
     crate::spell::rolls::integer_roll(ctx, target_guid, 10_000) < miss
+}
+
+/// Unit::IsEffectResist rolls whole percentages only for a distinct mechanic.
+pub(super) fn effect_resisted(
+    ctx: &ReducerContext,
+    target: u64,
+    hdr: &Spell,
+    effect: &SpellEffect,
+) -> bool {
+    let mechanic = effect.effect_mechanic;
+    mechanic != 0
+        && mechanic != hdr.mechanic
+        && i64::from(integer_roll(ctx, target, 99))
+            < crate::spell::control::mechanic_resistance_percent(mechanic, auras_on(ctx, target))
 }
 
 pub(crate) fn recipe_reagents(ctx: &ReducerContext, spell_id: u32) -> Vec<(u32, u32)> {
@@ -2135,9 +2158,15 @@ pub(crate) fn apply_effect(
         | EffectKind::ConvertResource
         | EffectKind::DrainMana
         | EffectKind::DrainHappiness
-        | EffectKind::AddCombo => {
-            apply_restore_effect(ctx, e, hdr, caster_guid, target_guid, points, triggered)
-        }
+        | EffectKind::AddCombo => apply_restore_effect(
+            ctx,
+            e,
+            hdr,
+            (caster_guid, target_guid),
+            points,
+            triggered,
+            weapon_crit,
+        ),
         EffectKind::Taunt | EffectKind::Threat | EffectKind::Interrupt | EffectKind::NextSwing => {
             apply_threat_effect(ctx, e, hdr, caster_guid, target_guid, points)
         }
@@ -2417,7 +2446,7 @@ fn magic_crit_chance(ctx: &ReducerContext, hdr: &Spell, caster_guid: u64) -> f32
 }
 
 /// A landed hit's crit: its weapon roll's, else its own Caster draw, as vmangos `AddUnitTarget`.
-fn landed_crit(
+pub(super) fn landed_crit(
     ctx: &ReducerContext,
     hdr: &Spell,
     caster_guid: u64,
@@ -2682,13 +2711,21 @@ fn apply_restore_effect(
     ctx: &ReducerContext,
     e: &SpellEffect,
     hdr: &Spell,
-    caster_guid: u64,
-    target_guid: u64,
+    (caster_guid, target_guid): (u64, u64),
     points: i32,
     triggered: bool,
+    cast_crit: Option<bool>,
 ) -> EffectHit {
     match e.kind {
-        E_HEAL => apply_heal(ctx, hdr, e, caster_guid, target_guid, points, triggered),
+        E_HEAL => apply_heal(
+            ctx,
+            hdr,
+            e,
+            (caster_guid, target_guid),
+            points,
+            triggered,
+            cast_crit,
+        ),
         E_HEAL_MAX_HEALTH => {
             if let Some(mut t) = ctx.db.game_world_entity().guid().find(target_guid) {
                 let before = t.health;
@@ -3472,10 +3509,10 @@ fn apply_heal(
     ctx: &ReducerContext,
     hdr: &Spell,
     e: &SpellEffect,
-    caster_guid: u64,
-    target_guid: u64,
+    (caster_guid, target_guid): (u64, u64),
     points: i32,
     triggered: bool,
+    cast_crit: Option<bool>,
 ) -> EffectHit {
     let Some(points) = super::druid::heal_points(ctx, target_guid, e, points) else {
         return EffectHit::none();
@@ -3490,17 +3527,18 @@ fn apply_heal(
     let scaled = points as f32
         + power as f32 * bonuses::spell_coefficient(ctx, hdr, e, caster_guid, caster_guid, true);
     let scaled = bonuses::healing_taken(ctx, hdr, e, target_guid, scaled, 1);
-    let chance = nonweapon_crit_chance(hdr, || magic_crit_chance(ctx, hdr, caster_guid))
-        .map_or(0.0, |chance| {
-            crate::spell::modified_crit_chance(ctx, caster_guid, hdr, chance)
-        });
-    let draw = crate::conformance_rolls::draw(
-        ctx,
-        crate::conformance_rolls::RollStream::Caster(caster_guid),
-    );
-    let crit = !fixed
-        && hdr.cast_flags & CAST_FLAG_CANNOT_CRIT == 0
-        && crate::spell::rolls::chance_succeeds(chance, draw);
+    let crit = cast_crit.unwrap_or_else(|| {
+        let chance = nonweapon_crit_chance(hdr, || magic_crit_chance(ctx, hdr, caster_guid))
+            .map_or(0.0, |chance| {
+                crate::spell::modified_crit_chance(ctx, caster_guid, hdr, chance)
+            });
+        let draw = crate::conformance_rolls::draw(
+            ctx,
+            crate::conformance_rolls::RollStream::Caster(caster_guid),
+        );
+        hdr.cast_flags & CAST_FLAG_CANNOT_CRIT == 0
+            && crate::spell::rolls::chance_succeeds(chance, draw)
+    }) && !fixed;
     let scaled = if crit {
         apply_spell_crit(scaled as i32, true)
     } else {

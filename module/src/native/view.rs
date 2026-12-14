@@ -194,6 +194,7 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         display_id: e.display_id,
         native_display_id: e.native_display_id,
         unit_flags: e.unit_flags,
+        aura_state: e.aura_state,
         mount_display_id: e.mount_display_id,
         base_attack_time_ms: main_hand_swing_ms,
         offhand_attack_time_ms: e.is_player().then_some(off_hand_swing_ms),

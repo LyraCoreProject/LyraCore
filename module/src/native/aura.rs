@@ -11,6 +11,17 @@ use spacetimedb::{ConnectionId, ReducerContext, Table};
 use super::{bounded as packet, game_native_player};
 use crate::{game_aura, game_world_entity, Aura};
 
+pub(crate) fn play_visual(ctx: &ReducerContext, guid: u64, kit: u32) {
+    use lyracore_protocol::messages::vanilla::{Guid, SMSG_PLAY_SPELL_VISUAL};
+    let visual = packet(ServerOpcodeMessage::SMSG_PLAY_SPELL_VISUAL(Box::new(
+        SMSG_PLAY_SPELL_VISUAL {
+            guid: Guid::new(guid),
+            spell_art_kit: kit,
+        },
+    )));
+    super::visibility::broadcast(ctx, guid, visual.opcode, visual.body, false);
+}
+
 fn dispel_packet(caster: u64, target: u64, spells: Vec<u32>, success: bool) -> Option<Packet> {
     use lyracore_protocol::messages::vanilla::{Guid, SMSG_DISPEL_FAILED, SMSG_SPELLDISPELLOG};
     if spells.is_empty() {

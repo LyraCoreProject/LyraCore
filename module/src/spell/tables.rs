@@ -829,6 +829,7 @@ pub(crate) fn pause_saved_auras(ctx: &ReducerContext, guid: u64) {
 pub(crate) fn resume_saved_auras(ctx: &ReducerContext, guid: u64) {
     let paused = ctx.db.game_paused_aura();
     for mut aura in auras_on(ctx, guid).collect::<Vec<_>>() {
+        super::delayed_script::watch_heartbeat(ctx, &aura, false);
         if let Some(saved) = paused.aura_id().find(aura.id) {
             paused.aura_id().delete(aura.id);
             saved.resume(&mut aura, crate::time::now(ctx));
@@ -909,6 +910,7 @@ impl Aura {
         crate::pass::forget_auras(aura.target_guid);
         crate::encounter::blackrock_depths::exploding_heart::applied(ctx, &aura);
         super::periodic_tick::arm_for(ctx, &aura);
+        super::delayed_script::watch_heartbeat(ctx, &aura, true);
         if item_guid != 0 {
             ctx.db.game_item_aura().insert(ItemAura {
                 aura_id: aura.id,
@@ -1880,6 +1882,9 @@ pub struct PendingSpellImpact {
     pub raising_spell: u32,
     #[default(false)]
     pub raised_by_proc: bool,
+    // A cast-end holder already observed this healing roll at launch.
+    #[default(None::<bool>)]
+    pub heal_crit: Option<bool>,
 }
 
 #[table(

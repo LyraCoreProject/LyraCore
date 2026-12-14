@@ -51,6 +51,7 @@ pub struct EntityView {
     pub display_id: u32,
     pub native_display_id: u32,
     pub unit_flags: u32,
+    pub aura_state: u32,
     pub mount_display_id: u32,
     pub base_attack_time_ms: u32,
     pub offhand_attack_time_ms: Option<u32>,
@@ -428,6 +429,9 @@ fn build_unit_create_object(
         .set_u32(idx::UNIT_FLAGS, entity.unit_flags)
         .set_u32(idx::UNIT_BASEATTACKTIME, entity.base_attack_time_ms)
         .set_f32(idx::UNIT_MOD_CAST_SPEED, entity.cast_speed.unwrap_or(1.0));
+    if entity.aura_state != 0 {
+        fields.set_u32(idx::UNIT_AURASTATE, entity.aura_state);
+    }
     if let Some(extents) = entity.model_extents {
         fields
             .set_f32(idx::UNIT_BOUNDINGRADIUS, extents.bounding_radius)
@@ -685,7 +689,9 @@ pub(super) fn build_self_create_with_slots(
 }
 
 pub fn set_summon_creator(create: &mut ObjectCreate, creator: u64, spell: u32) {
-    create.fields_mut().set_u64(idx::UNIT_CREATEDBY, creator);
+    if creator != 0 {
+        create.fields_mut().set_u64(idx::UNIT_CREATEDBY, creator);
+    }
     if spell != 0 {
         create
             .fields_mut()

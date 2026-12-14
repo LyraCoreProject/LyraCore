@@ -56,6 +56,7 @@ pub mod idx {
     pub const UNIT_AURALEVELS: u16 = 101;
     /// Four application-count bytes per u32; each stores count minus one.
     pub const UNIT_AURAAPPLICATIONS: u16 = 113;
+    pub const UNIT_AURASTATE: u16 = 125;
     pub const AURA_SLOTS: u16 = 48;
 
     /// Main hand, then off hand, in milliseconds.

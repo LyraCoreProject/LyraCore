@@ -170,6 +170,43 @@ fn permanent_feign(unit: &mut WorldEntity, apply: bool) {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum ResumeMotion {
+    Chase(u64),
+    Default,
+}
+
+fn after_feign(controlled: bool, stay: bool, victim: Option<u64>) -> Option<ResumeMotion> {
+    if controlled {
+        return None;
+    }
+    Some(
+        victim
+            .filter(|_| !stay)
+            .map_or(ResumeMotion::Default, ResumeMotion::Chase),
+    )
+}
+
+fn restore_after_feign(ctx: &ReducerContext, unit: &WorldEntity) {
+    use crate::creatures::{cycle, eventai::movement, patrol, pet};
+    use crate::game_melee_attack;
+    let victim = ctx
+        .db
+        .game_melee_attack()
+        .attacker_guid()
+        .find(unit.guid)
+        .map(|row| row.target_guid);
+    let stay = unit.has_character_owner() && pet::orders(ctx, unit.owner_guid).0 == pet::CMD_STAY;
+    match after_feign(super::is_fleeing_or_confused(ctx, unit.guid), stay, victim) {
+        Some(ResumeMotion::Chase(target)) => cycle::start_pet_chase(ctx, unit, target),
+        Some(ResumeMotion::Default) => {
+            movement::restore_bottom(ctx, unit.guid);
+            patrol::resume(ctx, unit.guid);
+        }
+        None => {}
+    }
+}
+
 fn sentry_view(apply: bool, mut totems: impl Iterator<Item = (u64, Option<u8>)>) -> u64 {
     if !apply {
         return 0;
@@ -288,6 +325,9 @@ pub(super) fn applied(ctx: &ReducerContext, spell: u32, caster: u64, target: u64
         }
         13910 => {
             if let Some(player) = units.guid().find(target).filter(|unit| unit.is_player()) {
+                if let Some(speaker) = units.guid().find(caster) {
+                    crate::encounter::dungeons::dialogue::say_to(ctx, speaker, 5428, target);
+                }
                 super::cast::start_self(ctx, &player, 13909);
             }
         }
@@ -362,7 +402,96 @@ fn item_child(
     })
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum UndyingDestination {
+    DieHere,
+    SafeLocation(u32),
+}
+
+fn undying_destination(
+    cause: Shed,
+    caster: &WorldEntity,
+    flying: bool,
+    linked: impl FnOnce() -> bool,
+) -> Option<UndyingDestination> {
+    if cause != Shed::Expiry
+        || !caster.is_player()
+        || caster.dead
+        || caster.health == 0
+        || caster.unit_flags & unit_flags::IN_COMBAT != 0
+        || flying
+    {
+        return None;
+    }
+    Some(if linked() {
+        UndyingDestination::DieHere
+    } else if crate::graveyard::team_for_race(caster.race()) == 67 {
+        UndyingDestination::SafeLocation(10)
+    } else {
+        UndyingDestination::SafeLocation(4)
+    })
+}
+
+fn undying_soul(ctx: &ReducerContext, guid: u64, cause: Shed) {
+    use crate::graveyard::game_graveyard;
+    let units = ctx.db.game_world_entity();
+    let Some(caster) = units.guid().find(guid) else {
+        return;
+    };
+    let Some(destination) =
+        undying_destination(cause, &caster, crate::taxi::is_in_flight(ctx, guid), || {
+            let at = crate::world::position(ctx, &caster);
+            crate::graveyard::linked_graveyard(
+                ctx,
+                caster.map_id,
+                [at.x, at.y, at.z],
+                caster.race(),
+            )
+            .is_some()
+        })
+    else {
+        return;
+    };
+    super::apply_spell_auras(ctx, crate::ghost::RESURRECTION_SICKNESS_SPELL, guid, 1, 1);
+    let UndyingDestination::SafeLocation(destination) = destination else {
+        if !caster.godmode {
+            crate::combat::kill_player_by_hit(ctx, guid, guid, 0);
+        }
+        return;
+    };
+    if let (Some(grave), Some(mut player)) = (
+        ctx.db.game_graveyard().id().find(destination),
+        units.guid().find(guid),
+    ) {
+        player.health = 1;
+        player.update(ctx);
+        if let Err(err) = crate::world::teleport(
+            ctx,
+            guid,
+            grave.map_id,
+            0,
+            [grave.x, grave.y, grave.z, grave.o],
+        ) {
+            log::info!("Undying Soul could not move {guid}: {err}");
+        }
+    }
+}
+
 pub(super) fn removed(ctx: &ReducerContext, aura: &Aura, cause: Shed, cast_item: Option<u64>) {
+    if animal_link(aura) {
+        if let Some(animal) = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(aura.caster_guid)
+            .filter(|u| !u.is_player() && !u.dead)
+        {
+            let _ = crate::creatures::eventai::mobility::force_despawn(ctx, animal.guid, 2000);
+        }
+    }
+    if aura.spell_id == 20939 && aura.eff_kind == A_FLAG {
+        undying_soul(ctx, aura.caster_guid, cause);
+    }
     if aura.spell_id == 13493 && aura.eff_kind == super::A_PERIODIC_DAMAGE {
         super::death_ray::removed(ctx, aura, cause);
     }
@@ -391,7 +520,8 @@ pub(super) fn removed(ctx: &ReducerContext, aura: &Aura, cause: Shed, cast_item:
             .filter(|u| !u.is_player() && !u.dead)
         {
             permanent_feign(&mut unit, false);
-            unit.update(ctx);
+            let unit = unit.update(ctx);
+            restore_after_feign(ctx, &unit);
         }
     }
     if aura.effect_id & 3 == 0 {
@@ -497,6 +627,7 @@ pub(super) fn removed(ctx: &ReducerContext, aura: &Aura, cause: Shed, cast_item:
 
 pub(super) fn period(spell: u32, kind: u8, index: u8) -> Option<u32> {
     match (spell, kind, index) {
+        (21051 | 21827 | 21863, A_FLAG, _) => Some(2000),
         (20556, A_FLAG, 0) => Some(1000),
         (23410, A_FLAG, 0) => Some(5000),
         (6946 | 7057 | 16336, A_FLAG, 0) => Some(5000),
@@ -563,6 +694,73 @@ fn separated(ctx: &ReducerContext, aura: &Aura, target: &WorldEntity) -> bool {
         || crate::world::distance_sq(ctx, &caster, target) >= limit * limit
 }
 
+// These links must check a dead player even if the aura survived death.
+pub(super) fn animal_link(aura: &Aura) -> bool {
+    aura.eff_kind == A_FLAG && matches!(aura.spell_id, 21827 | 21863)
+}
+
+fn animal_in_range(distance_sq: f32, radii: f32) -> bool {
+    distance_sq < (50.0 + radii).powi(2)
+}
+
+fn follows(ctx: &ReducerContext, animal: &WorldEntity) -> bool {
+    use crate::creatures::eventai::movement;
+    movement::script_follow(ctx, animal).is_some() || movement::follow_target(ctx, animal).is_some()
+}
+
+fn animal_tick(ctx: &ReducerContext, aura: &Aura, player: &WorldEntity) {
+    use crate::combat::reach::bounding_radius;
+    use crate::creatures::eventai::{mobility, movement, FollowInstruction};
+    use crate::creatures::tick::game_creature_spline;
+    let Some(animal) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(aura.caster_guid)
+        .filter(|u| !u.is_player())
+    else {
+        shed_auras(ctx, vec![aura.clone()]);
+        return;
+    };
+    if animal.dead
+        || player.dead
+        || !crate::helpers::in_same_partition(&animal, player.map_id, player.instance_id)
+        || !animal_in_range(
+            crate::world::distance_sq(ctx, &animal, player),
+            bounding_radius(ctx, &animal) + bounding_radius(ctx, player),
+        )
+    {
+        // Removal normally arms two seconds. Losing the link uses the shorter timer.
+        shed_auras(ctx, vec![aura.clone()]);
+        let _ = mobility::force_despawn(ctx, animal.guid, 1000);
+        return;
+    }
+    if follows(ctx, &animal)
+        || animal.unit_flags & unit_flags::IN_COMBAT != 0
+        || movement::chase(ctx, animal.guid).is_some()
+        || movement::returning_home(ctx, animal.guid)
+        || super::is_fleeing_or_confused(ctx, animal.guid)
+        || ctx
+            .db
+            .game_creature_spline()
+            .guid()
+            .find(animal.guid)
+            .is_some_and(|leg| leg.inform_point.is_some() || leg.back_off_from != 0)
+    {
+        return;
+    }
+    movement::follow(
+        ctx,
+        animal.guid,
+        player,
+        FollowInstruction {
+            offset_bits: 3.0f32.to_bits(),
+            angle_bits: 0,
+            random_angle: false,
+        },
+    );
+}
+
 pub(super) fn tick(ctx: &ReducerContext, aura: &Aura) {
     use crate::creatures::tick::game_creature_spline;
 
@@ -572,11 +770,18 @@ pub(super) fn tick(ctx: &ReducerContext, aura: &Aura) {
         .game_world_entity()
         .guid()
         .find(target)
-        .filter(|u| !u.dead)
+        .filter(|u| !u.dead || animal_link(aura))
     else {
         return;
     };
     match aura.spell_id {
+        21051 if !unit.is_player() => {
+            if !follows(ctx, &unit) {
+                let _ = crate::creatures::eventai::mobility::force_despawn(ctx, target, 1);
+            }
+            return;
+        }
+        21827 | 21863 if unit.is_player() => return animal_tick(ctx, aura, &unit),
         20556 => return super::raid_scripts::trust(ctx, aura),
         23410 => return super::raid_scripts::wild_magic(ctx, &unit),
         21094 | 23487 => {
@@ -615,6 +820,46 @@ pub(super) fn tick(ctx: &ReducerContext, aura: &Aura) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn undying_soul_only_expires_on_a_living_grounded_player_outside_combat() {
+        let mut caster = WorldEntity::blank(1, 0, 0, [0.; 4]);
+        caster.type_mask |= lyracore_shared::constants::type_mask::PLAYER_BIT;
+        caster.health = 1;
+        caster.dead = false;
+        assert_eq!(
+            undying_destination(Shed::Expiry, &caster, false, || true),
+            Some(UndyingDestination::DieHere)
+        );
+        assert_eq!(
+            undying_destination(Shed::Expiry, &caster, false, || false),
+            Some(UndyingDestination::SafeLocation(4))
+        );
+        caster.unit_bytes_0 = 2;
+        assert_eq!(
+            undying_destination(Shed::Expiry, &caster, false, || false),
+            Some(UndyingDestination::SafeLocation(10))
+        );
+        assert_eq!(
+            undying_destination(Shed::Dispel, &caster, false, || true),
+            None
+        );
+        assert_eq!(
+            undying_destination(Shed::Expiry, &caster, true, || true),
+            None
+        );
+        caster.unit_flags |= unit_flags::IN_COMBAT;
+        assert_eq!(
+            undying_destination(Shed::Expiry, &caster, false, || true),
+            None
+        );
+        caster.unit_flags = 0;
+        caster.dead = true;
+        assert_eq!(
+            undying_destination(Shed::Expiry, &caster, false, || true),
+            None
+        );
+    }
 
     #[test]
     fn temporary_health_is_spent_before_the_maximum_falls_and_never_revives() {
@@ -734,6 +979,16 @@ mod tests {
     }
 
     #[test]
+    fn animal_links_check_every_two_seconds_and_measure_fifty_yards_between_edges() {
+        for spell in [21051, 21827, 21863] {
+            assert_eq!(period(spell, A_FLAG, 0), Some(2000));
+            assert_eq!(period(spell, super::super::A_PERIODIC_DAMAGE, 0), None);
+        }
+        assert!(animal_in_range(51.9f32.powi(2), 2.0));
+        assert!(!animal_in_range(52.0f32.powi(2), 2.0));
+    }
+
+    #[test]
     fn ribbon_ticks_count_holders_instead_of_effects() {
         for spell in [29705, 29726, 29727] {
             assert_eq!(period(spell, A_FLAG, 1), Some(3000));
@@ -807,6 +1062,20 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn leaving_permanent_feign_preserves_control_and_stay_before_resuming_chase() {
+        assert_eq!(after_feign(true, false, Some(7)), None);
+        assert_eq!(
+            after_feign(false, true, Some(7)),
+            Some(ResumeMotion::Default)
+        );
+        assert_eq!(after_feign(false, false, None), Some(ResumeMotion::Default));
+        assert_eq!(
+            after_feign(false, false, Some(7)),
+            Some(ResumeMotion::Chase(7))
+        );
     }
 
     #[test]

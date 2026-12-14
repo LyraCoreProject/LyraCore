@@ -212,6 +212,12 @@ pub fn build_dynamic_flags_values(guid: u64, dynamic_flags: u32) -> (u16, Vec<u8
     })
 }
 
+pub fn build_aura_state_values(guid: u64, state: u32) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields.set_u32(idx::UNIT_AURASTATE, state);
+    })
+}
+
 pub fn build_unit_flags_values(guid: u64, unit_flags: u32) -> (u16, Vec<u8>) {
     values(guid, |fields| {
         fields.set_u32(idx::UNIT_FLAGS, unit_flags);

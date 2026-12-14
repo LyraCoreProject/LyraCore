@@ -1754,8 +1754,15 @@ fn pushback_cast(ctx: &ReducerContext, caster_guid: u64) {
 
 /// Sum the target's SPELL_AURA_MOD_MECHANIC_RESISTANCE for the spell header mechanic.
 pub(crate) fn mechanic_resistance_bp(mechanic: u8, auras: impl IntoIterator<Item = Aura>) -> u32 {
+    mechanic_resistance_percent(mechanic, auras).clamp(0, 100) as u32 * 100
+}
+
+pub(super) fn mechanic_resistance_percent(
+    mechanic: u8,
+    auras: impl IntoIterator<Item = Aura>,
+) -> i64 {
     const MOD_MECHANIC_RESISTANCE: i32 = 117;
-    let percent: i64 = auras
+    auras
         .into_iter()
         .filter(|aura| {
             aura.eff_kind == A_FLAG
@@ -1763,8 +1770,7 @@ pub(crate) fn mechanic_resistance_bp(mechanic: u8, auras: impl IntoIterator<Item
                 && aura.eff_p0 == i32::from(mechanic)
         })
         .map(|aura| i64::from(crate::modifiers::stacked_amount(aura.amount, aura.stacks)))
-        .sum();
-    percent.clamp(0, 100) as u32 * 100
+        .sum()
 }
 
 /// vmangos `Spell::Delayed` and `Spell::DelayedChannel` resist roll.

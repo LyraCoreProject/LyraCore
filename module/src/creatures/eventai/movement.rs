@@ -121,7 +121,7 @@ impl CreatureAiMovementIntent {
     }
 }
 
-fn restore_bottom(ctx: &ReducerContext, guid: u64) {
+pub(crate) fn restore_bottom(ctx: &ReducerContext, guid: u64) {
     let table = ctx.db.game_creature_ai_movement_intent();
     let Some(mut intent) = table.creature_guid().find(guid) else {
         return;

@@ -14,6 +14,7 @@ use crate::game_character;
 use crate::{game_ground_area, game_pending_spell_impact};
 
 mod character_entity;
+mod near_point;
 mod placement;
 mod plausibility;
 mod position;
@@ -21,6 +22,9 @@ pub(crate) mod power_pool;
 mod simulation;
 
 pub(crate) use character_entity::{build_player_entity, character_faction, restore_vitals};
+#[cfg(test)]
+pub(crate) use near_point::arrival_point;
+pub(crate) use near_point::{near_point, near_point_with};
 pub(crate) use placement::MoveClock;
 pub(crate) use plausibility::{
     score_and_log_movement, MovementDelta, AURA_FEATHER_FALL, AURA_HOVER,
@@ -316,6 +320,13 @@ pub struct WorldEntity {
     pub gm_chat: bool,
     #[default(false)]
     pub gm_invisible: bool,
+    #[default(0u32)]
+    pub aura_state: u32,
+    #[default(0u64)]
+    pub undetectable_until_ms: u64,
+    // Heartbeat and pending proc windows keep running between interested auras.
+    #[default(0i64)]
+    pub world_entry_micros: i64,
 }
 
 impl WorldEntity {
@@ -397,6 +408,9 @@ impl WorldEntity {
             hunter_parry_until_ms: 0,
             gm_chat: false,
             gm_invisible: false,
+            aura_state: 0,
+            undetectable_until_ms: 0,
+            world_entry_micros: 0,
             stance: 0,
             owner_guid: 0,
             skinned: false,
@@ -1373,7 +1387,45 @@ fn clear_safe_position(ctx: &ReducerContext, guid: u64) {
         .delete(guid);
 }
 
+/// Spell::EffectStuck with the shipped CastUnstuck setting enabled.
+pub(crate) fn unstuck(ctx: &ReducerContext, guid: u64) {
+    let Some(player) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .filter(|unit| unit.is_player())
+    else {
+        return;
+    };
+    if crate::taxi::is_in_flight(ctx, guid) {
+        return;
+    }
+    if let Some(pose) = ctx
+        .db
+        .game_undermap_position()
+        .character_guid()
+        .find(guid)
+        .and_then(|point| point.unstuck_pose())
+    {
+        if let Err(err) = teleport(ctx, guid, player.map_id, player.instance_id, pose) {
+            spacetimedb::log::info!("Stuck could not move {guid}: {err}");
+        }
+    }
+}
+
 impl UndermapPosition {
+    fn unstuck_pose(&self) -> Option<[f32; 4]> {
+        // The row stores raw movement height. SaveNoUndermapPosition adds 3 + 2
+        // yards and EffectStuck subtracts two, then adds 0.7.
+        (self.x.abs() > 0.1 && self.y.abs() > 0.1).then_some([
+            self.x,
+            self.y,
+            self.z + 3.0 + 0.7,
+            0.0,
+        ])
+    }
+
     fn destination(&self, x: f32, y: f32, radius: f32) -> Option<[f32; 4]> {
         // GetDistance2d(Position) subtracts the mover's bounding radius.
         let distance = ((self.x - x).powi(2) + (self.y - y).powi(2)).sqrt() - radius;
@@ -1570,6 +1622,22 @@ mod tests {
     use super::{fall_damage, snapshot_needs_persist, PERSIST_MAX_DRIFT_YD};
 
     const HEARTBEAT: u16 = lyracore_shared::opcodes::movement::MSG_MOVE_HEARTBEAT as u16;
+
+    #[test]
+    fn unstuck_requires_both_safe_coordinates_and_uses_the_spell_height() {
+        let mut point = super::UndermapPosition {
+            character_guid: 1,
+            x: -10.0,
+            y: 20.0,
+            z: 100.0,
+        };
+        assert_eq!(point.unstuck_pose(), Some([-10.0, 20.0, 103.7, 0.0]));
+        point.x = -0.1;
+        assert_eq!(point.unstuck_pose(), None);
+        point.x = 1.0;
+        point.y = 0.1;
+        assert_eq!(point.unstuck_pose(), None);
+    }
 
     #[test]
     fn undermap_recall_checks_height_and_horizontal_range_before_returning_above_safety() {
