@@ -1413,7 +1413,10 @@ pub(crate) fn script_sound(
         )
     };
     let (packet, target) = match playback {
-        SoundPlayback::Distance(target) => (sound_packet(sound_id, Some(source_guid)), target),
+        SoundPlayback::Distance(target) => (
+            sound_packet(sound_id, Some(super::object::client_id(ctx, source_guid))),
+            target,
+        ),
         // Direct sound reaches nearby listeners even when the source is hidden.
         SoundPlayback::Direct(None) => {
             let packet = sound_packet(sound_id, None);

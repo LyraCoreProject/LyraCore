@@ -854,12 +854,12 @@ pub(super) fn receive(
                         ItemUseTarget::Unit(unit.unit_target.guid())
                     }
                     _ => match c.targets.target_flags.get_gameobject() {
-                        Some(GoTarget::Gameobject { gameobject }) => {
-                            ItemUseTarget::GameObject(gameobject.guid())
-                        }
-                        Some(GoTarget::ObjectUnk { object_unk }) => {
-                            ItemUseTarget::GameObject(object_unk.guid())
-                        }
+                        Some(GoTarget::Gameobject { gameobject }) => ItemUseTarget::GameObject(
+                            super::object::server_id(ctx, gameobject.guid()),
+                        ),
+                        Some(GoTarget::ObjectUnk { object_unk }) => ItemUseTarget::GameObject(
+                            super::object::server_id(ctx, object_unk.guid()),
+                        ),
                         None => c.targets.target_flags.get_dest_location().map_or(
                             ItemUseTarget::User,
                             |point| {

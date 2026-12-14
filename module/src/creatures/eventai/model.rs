@@ -1094,6 +1094,15 @@ pub enum ObjectCommand {
     Activate(super::relay::RelaySubject),
     Reset(super::relay::RelaySubject),
     CloseSelectedDoor(SelectedDoor),
+    Selected(super::relay::GameObjectCommand),
+    Remove(super::relay::RelaySubject),
+    Summon(SelectedObjectSummon),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SelectedObjectSummon {
+    pub selector: super::relay::RelaySubject,
+    pub summon: crate::gameobject::script::ObjectSummon,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]

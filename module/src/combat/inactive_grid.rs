@@ -117,6 +117,24 @@ pub(crate) fn grid_activation_distance(map_id: u32) -> f32 {
     }
 }
 
+pub(crate) fn grid_active_at(
+    ctx: &ReducerContext,
+    map: u32,
+    instance: u64,
+    x: f32,
+    y: f32,
+) -> bool {
+    active_objects_near_grid(
+        ctx,
+        (
+            map,
+            instance,
+            coordinate(x, GRID_SIZE, 32),
+            coordinate(y, GRID_SIZE, 32),
+        ),
+    )
+}
+
 fn active_objects_near_grid(ctx: &ReducerContext, grid: Grid) -> bool {
     let (map_id, instance_id, grid_x, grid_y) = grid;
     let visibility = grid_activation_distance(map_id);

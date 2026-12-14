@@ -367,7 +367,7 @@ pub(crate) fn grant_removed(ctx: &ReducerContext, grant: &AoiGrant) {
             return;
         }
         let result = lyracore_protocol::world::encode(&ServerOpcodeMessage::SMSG_DESTROY_OBJECT(
-            codec::build_destroy_object(grant.entity_guid),
+            codec::build_destroy_object(super::object::client_id(ctx, grant.entity_guid)),
         ));
         match result {
             Ok(packet) => {

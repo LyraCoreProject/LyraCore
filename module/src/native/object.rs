@@ -14,19 +14,33 @@ use spacetimedb::{ReducerContext, Table};
 
 use crate::gameobject::{game_gameobject_template, GameObject};
 
+pub(super) use crate::gameobject::script::server_id;
+
+pub(super) fn client_id(ctx: &ReducerContext, guid: u64) -> u64 {
+    use crate::game_gameobject;
+    if !crate::gameobject::is_gameobject_guid(guid) {
+        return guid;
+    }
+    ctx.db
+        .game_gameobject()
+        .guid()
+        .find(guid)
+        .map_or(guid, |go| crate::gameobject::script::client_id(ctx, &go))
+}
+
 pub(crate) fn page_text(ctx: &ReducerContext, player: u64, object: u64) {
     super::send_to_character(
         ctx,
         player,
         ServerOpcodeMessage::SMSG_GAMEOBJECT_PAGETEXT(SMSG_GAMEOBJECT_PAGETEXT {
-            guid: Guid::new(object),
+            guid: Guid::new(client_id(ctx, object)),
         }),
         super::EncodeFailure::Panic,
     );
 }
 
 pub(crate) fn text_menu(ctx: &ReducerContext, player: u64, object: u64, text: u32) {
-    let message = codec::build_gossip_message(object, text, Vec::new(), &[]);
+    let message = codec::build_gossip_message(client_id(ctx, object), text, Vec::new(), &[]);
     super::send_to_character(
         ctx,
         player,
@@ -72,7 +86,7 @@ pub(crate) fn view(
         },
     );
     Ok(codec::GameObjectView {
-        guid: object.guid,
+        guid: crate::gameobject::script::client_id(ctx, object),
         creator_guid: crate::gameobject::script::creator(ctx, object.guid),
         template_entry: object.template_entry,
         flags,
@@ -209,7 +223,11 @@ pub(crate) fn banner_art(ctx: &ReducerContext, guid: u64, art: u32, animation: u
     fields
         .set_u32(idx::GAMEOBJECT_ARTKIT, art)
         .set_u32(idx::GAMEOBJECT_ANIMPROGRESS, 100);
-    broadcast(ctx, guid, codec::build_values_update_raw(guid, &fields));
+    broadcast(
+        ctx,
+        guid,
+        codec::build_values_update_raw(client_id(ctx, guid), &fields),
+    );
     custom_anim(ctx, guid, animation);
 }
 
@@ -235,7 +253,7 @@ pub(crate) fn custom_anim(ctx: &ReducerContext, guid: u64, animation_id: u32) {
         ctx,
         guid,
         ServerOpcodeMessage::SMSG_GAMEOBJECT_CUSTOM_ANIM(Box::new(SMSG_GAMEOBJECT_CUSTOM_ANIM {
-            guid: Guid::new(guid),
+            guid: Guid::new(client_id(ctx, guid)),
             animation_id,
         })),
     );
@@ -247,7 +265,7 @@ pub(crate) fn reset_state(ctx: &ReducerContext, guid: u64) {
         ctx,
         guid,
         ServerOpcodeMessage::SMSG_GAMEOBJECT_RESET_STATE(SMSG_GAMEOBJECT_RESET_STATE {
-            guid: Guid::new(guid),
+            guid: Guid::new(client_id(ctx, guid)),
         }),
     );
 }
@@ -257,7 +275,7 @@ pub(crate) fn despawn_anim(ctx: &ReducerContext, guid: u64) {
         ctx,
         guid,
         ServerOpcodeMessage::SMSG_GAMEOBJECT_DESPAWN_ANIM(SMSG_GAMEOBJECT_DESPAWN_ANIM {
-            guid: Guid::new(guid),
+            guid: Guid::new(client_id(ctx, guid)),
         }),
     );
 }

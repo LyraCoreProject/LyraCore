@@ -207,12 +207,14 @@ fn validate_definition_dependencies(
                         continue;
                     }
                     CreatureInstruction::SummonObject(summon)
-                        if ctx
-                            .db
-                            .game_gameobject_template()
-                            .entry()
-                            .find(summon.entry)
-                            .is_none() =>
+                    | CreatureInstruction::Object(super::ObjectCommand::Summon(
+                        super::model::SelectedObjectSummon { summon, .. },
+                    )) if ctx
+                        .db
+                        .game_gameobject_template()
+                        .entry()
+                        .find(summon.entry)
+                        .is_none() =>
                     {
                         return Err(format!(
                             "EventAI rule {rule_id} needs gameobject template {}",
@@ -831,9 +833,9 @@ pub(super) fn parse_follow(offset: &str, angle: &str) -> Result<super::FollowIns
     })
 }
 
-fn object_selector(fields: &[&str], inherited: bool) -> Result<super::relay::RelaySubject, String> {
+fn object_selector(fields: &[&str]) -> Result<super::relay::RelaySubject, String> {
     let subject = super::relay::parse_subject(&fields.join(":"))?;
-    if subject.is_gameobject() || inherited && subject == super::relay::RelaySubject::Selected {
+    if subject.is_gameobject() || subject == super::relay::RelaySubject::Selected {
         Ok(subject)
     } else {
         Err("expected a gameobject selector".into())
@@ -909,6 +911,52 @@ pub(crate) fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, St
 fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
     if let Some(action) = encoded.strip_prefix("group:") {
         return super::relay::DirectGroup::parse(action).map(CreatureInstruction::CreatureGroup);
+    }
+    use super::relay::{GameObjectCommand, RelaySubject};
+    use super::ObjectCommand;
+    if let Some(action) = encoded.strip_prefix("gameobject:selected>") {
+        let command = GameObjectCommand::parse(&action.split(':').collect::<Vec<_>>())?;
+        if !matches!(
+            command,
+            GameObjectCommand::SetState(_)
+                | GameObjectCommand::Despawn(_)
+                | GameObjectCommand::Animate(_)
+        ) {
+            return Err("invalid inherited gameobject command".into());
+        }
+        return Ok(CreatureInstruction::Object(ObjectCommand::Selected(
+            command,
+        )));
+    }
+    if encoded == "remove-object" {
+        return Ok(CreatureInstruction::Object(ObjectCommand::Remove(
+            RelaySubject::Source,
+        )));
+    }
+    if let Some(rest) = encoded.strip_prefix("object-source:") {
+        let (selector, action) = rest.split_once('>').ok_or("missing object action")?;
+        let selector = super::relay::parse_subject(selector)?;
+        if !matches!(
+            selector,
+            RelaySubject::Selected
+                | RelaySubject::NearbyCreature(_)
+                | RelaySubject::CreatureGuid(_)
+                | RelaySubject::GameObjectGuid(_)
+                | RelaySubject::NearbyGameObject(_)
+        ) {
+            return Err("invalid object source".into());
+        }
+        return Ok(CreatureInstruction::Object(if action == "remove-object" {
+            ObjectCommand::Remove(selector)
+        } else {
+            let fields = action
+                .strip_prefix("summon-object:")
+                .ok_or("invalid object action")?;
+            ObjectCommand::Summon(super::model::SelectedObjectSummon {
+                selector,
+                summon: ObjectSummon::parse(&fields.split(':').collect::<Vec<_>>())?,
+            })
+        }));
     }
     if let Some(action) = encoded.strip_prefix("gameobject:") {
         return Ok(CreatureInstruction::Presentation(
@@ -1091,17 +1139,17 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
                     selector: if selector == ["source"] && timer.gameobject_guid != 0 {
                         super::relay::RelaySubject::Source
                     } else {
-                        object_selector(selector, true)?
+                        object_selector(selector)?
                     },
                 })
             };
             Ok(CreatureInstruction::Object(command))
         }
         ["activate-object", "use", selector @ ..] => Ok(CreatureInstruction::Object(
-            super::ObjectCommand::Activate(object_selector(selector, true)?),
+            super::ObjectCommand::Activate(object_selector(selector)?),
         )),
         ["reset-door-or-button", selector @ ..] => Ok(CreatureInstruction::Object(
-            super::ObjectCommand::Reset(object_selector(selector, false)?),
+            super::ObjectCommand::Reset(object_selector(selector)?),
         )),
         ["map-event", fields @ .., target] => {
             Ok(CreatureInstruction::MapEvent(super::MapEventInstruction {
@@ -2240,6 +2288,45 @@ mod tests {
     }
 
     #[test]
+    fn inherited_actions_require_the_provided_object_and_validate_operands() {
+        use super::super::{
+            relay::{GameObjectCommand, RelaySubject},
+            ObjectCommand,
+        };
+        assert_eq!(
+            parse_instruction("gameobject:selected>set-go-state:2"),
+            Ok(CreatureInstruction::Object(ObjectCommand::Selected(
+                GameObjectCommand::SetState(2)
+            )))
+        );
+        assert_eq!(
+            parse_instruction("object-source:gameobject-guid:55>remove-object"),
+            Ok(CreatureInstruction::Object(ObjectCommand::Remove(
+                RelaySubject::GameObjectGuid(55)
+            )))
+        );
+        for action in [
+            "gameobject:selected>despawn-go:0:5",
+            "gameobject:selected>custom-anim:3",
+            "object-source:selected>summon-object:141980:30:0:0:0:0",
+            "remove-object",
+        ] {
+            assert!(matches!(
+                parse_instruction(action),
+                Ok(CreatureInstruction::Object(_))
+            ));
+        }
+        for invalid in [
+            "gameobject:selected>custom-anim:4",
+            "gameobject:selected>load-gameobject:55",
+            "object-source:selected>summon-object:0:30:0:0:0:0",
+            "object-source:selected>set-go-state:1",
+        ] {
+            assert!(parse_instruction(invalid).is_err());
+        }
+    }
+
+    #[test]
     fn object_commands_accept_named_and_inherited_objects() {
         use crate::creatures::eventai::{
             relay::{RelayNearby, RelayObjectTimer, RelaySubject},
@@ -2285,7 +2372,7 @@ mod tests {
             );
         }
         assert!(parse_instruction("close-door:0:1").is_err());
-        assert!(parse_instruction("reset-door-or-button:selected").is_err());
+        assert!(parse_instruction("reset-door-or-button:selected").is_ok());
         assert!(parse_instruction("activate-object:use:source").is_err());
         assert!(parse_instruction("reset-door-or-button:creature-guid:55").is_err());
     }

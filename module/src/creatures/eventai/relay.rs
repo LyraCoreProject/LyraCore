@@ -888,6 +888,9 @@ impl GameObjectCommand {
         target: u64,
     ) -> Result<(), String> {
         let objects = ctx.db.game_gameobject();
+        if let Self::Load(spawn) = self {
+            return crate::gameobject::load_placement(ctx, scope, spawn);
+        }
         let object = match self.named_spawn() {
             Some(spawn) => objects
                 .guid()
@@ -909,7 +912,7 @@ impl GameObjectCommand {
                     timer.secs,
                 )
             }
-            Self::Load(spawn) => crate::gameobject::load_from_script(ctx, spawn, object),
+            Self::Load(_) => unreachable!("load resolves a possibly absent placement"),
             _ if object.despawned => return Err("script gameobject already despawned".into()),
             Self::Animate(id) => {
                 return crate::gameobject::script::animate(ctx, source, object.guid, id)
@@ -935,7 +938,7 @@ impl GameObjectCommand {
                 object.update(ctx);
             }
             Self::Despawn(timer) => {
-                crate::gameobject::deactivate_from_script(ctx, object, timer.secs)
+                crate::gameobject::script::queue_deactivation(ctx, object.guid, timer.secs)
             }
         }
         Ok(())
@@ -1555,25 +1558,19 @@ fn validate_activation_dependency(
         .find(entry)
         .ok_or_else(|| missing_dependency(definition, step, "gameobject_template", entry))?;
     use lyracore_shared::constants::go_type;
-    match template.type_id {
-        go_type::DOOR | go_type::BUTTON | go_type::GOOBER => return Ok(()),
-        go_type::TRAP => {}
-        _ => {
-            return Err(missing_dependency(
-                definition,
-                step,
-                "usable_gameobject",
-                entry,
-            ))
-        }
+    if template.type_id != go_type::TRAP {
+        return Ok(());
     }
-    let trap = ctx
+    let Some(trap) = ctx
         .db
         .game_gameobject_trap()
         .entry()
         .find(template.entry)
         .filter(|trap| trap.spell_id != 0)
-        .ok_or_else(|| missing_dependency(definition, step, "trap_metadata", entry))?;
+    else {
+        // A trap can play its custom animation and consume charges without a spell.
+        return Ok(());
+    };
     if ctx.db.game_spell().spell_id().find(trap.spell_id).is_none() {
         return Err(missing_dependency(definition, step, "spell", trap.spell_id));
     }
@@ -1755,7 +1752,11 @@ fn validate_step_capability(relay_id: u32, step: &RelayStep) -> Result<(), Strin
             "relay {relay_id} step {} has no emote",
             step.source_order
         )),
-        RelayInstruction::ActivateObject(_) if step.participants.inherited_pair() => Ok(()),
+        RelayInstruction::ActivateObject(_) | RelayInstruction::ResetDoorOrButton
+            if step.participants.inherited_pair() =>
+        {
+            Ok(())
+        }
         RelayInstruction::ActivateObject(_) | RelayInstruction::ResetDoorOrButton
             if !step.participants.target.is_gameobject()
                 && !step.participants.source.is_gameobject() =>
@@ -3503,14 +3504,7 @@ fn apply_leaf_for_pair(
         RelayInstruction::GameObject(command) => {
             command.apply(ctx, (run.map_id, run.instance_id), guid, target_guid)
         }
-        RelayInstruction::RemoveObject => {
-            if let Ok(object) = live_gameobject_in_run(ctx, run, guid) {
-                crate::gameobject::remove_from_script(ctx, &object)
-            } else {
-                live_unit_in_run(ctx, run, guid)?;
-                super::mobility::force_despawn(ctx, guid, 0)
-            }
-        }
+        RelayInstruction::RemoveObject => remove_source(ctx, (run.map_id, run.instance_id), guid),
         RelayInstruction::DespawnGameObject(_) => {
             crate::gameobject::despawn_from_relay(ctx, target_guid)
         }
@@ -4334,6 +4328,28 @@ fn close_door(
     )
 }
 
+fn remove_source(ctx: &ReducerContext, scope: (u32, u64), guid: u64) -> Result<(), String> {
+    if crate::gameobject::is_gameobject_guid(guid) {
+        let object = ctx
+            .db
+            .game_gameobject()
+            .guid()
+            .find(guid)
+            .filter(|go| !go.despawned && (go.map_id, go.instance_id) == scope)
+            .ok_or("missing removal source")?;
+        crate::gameobject::script::queue_removal(ctx, &object);
+        return Ok(());
+    }
+    ctx.db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .filter(|unit| !unit.is_player() && (unit.map_id, unit.instance_id) == scope)
+        .ok_or("removal needs a creature or gameobject")?;
+    // AddObjectToRemoveList leaves the source available until this script batch ends.
+    super::mobility::force_despawn(ctx, guid, 1)
+}
+
 pub(super) fn direct_object_command(
     ctx: &ReducerContext,
     source: u64,
@@ -4361,7 +4377,45 @@ pub(super) fn direct_object_command(
             _ => Err("expected gameobject selector".into()),
         }
     };
+    let final_source = |selector| -> Result<u64, String> {
+        let guid = match selector {
+            RelaySubject::Selected => selected,
+            RelaySubject::CreatureGuid(spawn) => local_creature(ctx, scope, spawn),
+            RelaySubject::NearbyCreature(nearby) => creatures_in_range(
+                ctx,
+                scope.0,
+                scope.1,
+                SearchCenter::unit(ctx, &actor),
+                nearby,
+            )
+            .into_iter()
+            .next()
+            .ok_or("missing nearby creature")?,
+            _ => resolve(selector)?,
+        };
+        let present = if crate::gameobject::is_gameobject_guid(guid) {
+            ctx.db
+                .game_gameobject()
+                .guid()
+                .find(guid)
+                .is_some_and(|go| !go.despawned && (go.map_id, go.instance_id) == scope)
+        } else {
+            ctx.db
+                .game_world_entity()
+                .guid()
+                .find(guid)
+                .is_some_and(|unit| (unit.map_id, unit.instance_id) == scope)
+        };
+        present
+            .then_some(guid)
+            .ok_or_else(|| "missing object command source".into())
+    };
     match command {
+        ObjectCommand::Remove(selector) => remove_source(ctx, scope, final_source(selector)?),
+        ObjectCommand::Summon(action) => action.summon.place(ctx, final_source(action.selector)?),
+        ObjectCommand::Selected(action) => {
+            action.apply(ctx, scope, source, resolve(RelaySubject::Selected)?)
+        }
         ObjectCommand::CloseDoor(timer) => close_door(ctx, scope, timer, source, selected),
         ObjectCommand::CloseSelectedDoor(door) => {
             close_door(ctx, scope, door.timer, source, resolve(door.selector)?)
@@ -5363,10 +5417,7 @@ mod tests {
         );
         for wire in ["activate-object:use", "reset-door-or-button"] {
             let mut object = step(0, parse_instruction(wire).unwrap());
-            assert_eq!(
-                validate_step_capability(1, &object).is_ok(),
-                wire == "activate-object:use"
-            );
+            assert!(validate_step_capability(1, &object).is_ok());
             object.participants.target = RelaySubject::Source;
             assert!(validate_step_capability(1, &object).is_err());
             object.participants.source = RelaySubject::GameObjectGuid(55);

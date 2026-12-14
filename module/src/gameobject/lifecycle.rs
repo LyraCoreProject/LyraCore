@@ -206,13 +206,14 @@ fn lightning_after(animation: u32, draw: u32) -> (ObjectAction, u64) {
 }
 
 pub(crate) fn advance(ctx: &ReducerContext, now: u64) -> usize {
+    let pending = script::advance(ctx);
     let due: Vec<_> = ctx
         .db
         .game_gameobject_ai_timer()
         .by_due()
         .filter(..=now)
         .collect();
-    let count = due.len() + environment::advance(ctx);
+    let count = pending + due.len() + environment::advance(ctx);
     for timer in due {
         let guid = timer.go_guid;
         let action = timer.action.clone();

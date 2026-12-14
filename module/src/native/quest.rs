@@ -229,7 +229,8 @@ fn packet(message: ServerOpcodeMessage) -> Result<Packet, String> {
 fn details(ctx: &ReducerContext, giver: u64, quest: u32) -> Vec<Packet> {
     quest_detail_view(ctx, quest)
         .map(|detail| {
-            let (opcode, body) = codec::build_quest_details_raw(giver, &detail);
+            let (opcode, body) =
+                codec::build_quest_details_raw(super::object::client_id(ctx, giver), &detail);
             Packet { opcode, body }
         })
         .into_iter()
@@ -389,7 +390,7 @@ pub(super) fn menu(
     let Some(detail) = detail else {
         return Ok(vec![packet(
             ServerOpcodeMessage::SMSG_QUESTGIVER_QUEST_LIST(Box::new(codec::build_quest_list(
-                giver,
+                super::object::client_id(ctx, giver),
                 list_greeting(ctx, giver, text_id).unwrap_or_default(),
                 evals,
             ))),
@@ -408,7 +409,7 @@ pub(super) fn menu(
         return Ok(details(ctx, giver, detail.quest_id));
     }
     let check = reward_check(ctx, guid, detail.quest_id);
-    turn_in_window(giver, &detail, check, true)
+    turn_in_window(super::object::client_id(ctx, giver), &detail, check, true)
 }
 
 fn offer_reward(giver: u64, detail: &codec::QuestDetailView) -> Result<Packet, String> {
@@ -486,7 +487,7 @@ fn complete_quest_screen(
         return Ok(Vec::new());
     };
     let check = reward_check(ctx, guid, quest);
-    turn_in_window(giver, &detail, check, false)
+    turn_in_window(super::object::client_id(ctx, giver), &detail, check, false)
 }
 
 fn request_reward_screen(
@@ -510,7 +511,10 @@ fn request_reward_screen(
     let Some(detail) = quest_detail_view(ctx, quest) else {
         return Ok(Vec::new());
     };
-    Ok(vec![offer_reward(giver, &detail)?])
+    Ok(vec![offer_reward(
+        super::object::client_id(ctx, giver),
+        &detail,
+    )?])
 }
 
 // A named refusal sends its notice; only a quest this giver ends is re-offered.
@@ -545,7 +549,7 @@ fn refused_turn_in_screen(
     .transpose()?;
     Ok(notice
         .into_iter()
-        .chain([offer_reward(giver, &detail)?])
+        .chain([offer_reward(super::object::client_id(ctx, giver), &detail)?])
         .collect())
 }
 
@@ -677,17 +681,17 @@ pub(super) fn receive(
 ) -> Result<(), Unhandled> {
     let packets = match request {
         ClientOpcodeMessage::CMSG_QUESTGIVER_STATUS_QUERY(q) => {
-            let giver = q.guid.guid();
+            let giver = super::object::server_id(ctx, q.guid.guid());
             let Some(status) = giver_status(ctx, giver, guid) else {
                 return Ok(());
             };
             vec![packet(ServerOpcodeMessage::SMSG_QUESTGIVER_STATUS(
-                Box::new(codec::build_questgiver_status(giver, status)),
+                Box::new(codec::build_questgiver_status(q.guid.guid(), status)),
             ))?]
         }
         ClientOpcodeMessage::CMSG_QUESTGIVER_HELLO(q) => {
             let actor = super::actor(ctx, guid)?;
-            let giver = q.guid.guid();
+            let giver = super::object::server_id(ctx, q.guid.guid());
             if lyracore_shared::guid::is_creature(giver) {
                 let Ok(npc) = crate::npc_interaction::serving_npc(
                     ctx,
@@ -714,7 +718,7 @@ pub(super) fn receive(
             menu(ctx, giver, guid, &evaluations(ctx, giver, guid), 0)?
         }
         ClientOpcodeMessage::CMSG_QUESTGIVER_QUERY_QUEST(q) => {
-            let giver = q.guid.guid();
+            let giver = super::object::server_id(ctx, q.guid.guid());
             let related = ctx
                 .db
                 .game_world_entity()
@@ -743,7 +747,14 @@ pub(super) fn receive(
         ClientOpcodeMessage::CMSG_QUESTGIVER_ACCEPT_QUEST(q) => {
             let accepted = super::actor(ctx, guid)
                 .map_err(|refusal| AcceptQuestRefusal::from(String::from(refusal)))
-                .and_then(|_| accept_offered_quest(ctx, guid, q.guid.guid(), q.quest_id));
+                .and_then(|_| {
+                    accept_offered_quest(
+                        ctx,
+                        guid,
+                        super::object::server_id(ctx, q.guid.guid()),
+                        q.quest_id,
+                    )
+                });
             match accepted {
                 Ok(()) => vec![packet(ServerOpcodeMessage::SMSG_GOSSIP_COMPLETE)?],
                 Err(refusal) => {
@@ -758,17 +769,30 @@ pub(super) fn receive(
         ClientOpcodeMessage::CMSG_QUESTGIVER_CANCEL => {
             vec![packet(ServerOpcodeMessage::SMSG_GOSSIP_COMPLETE)?]
         }
-        ClientOpcodeMessage::CMSG_QUESTGIVER_COMPLETE_QUEST(q) => {
-            complete_quest_screen(ctx, q.guid.guid(), guid, q.quest_id)?
-        }
-        ClientOpcodeMessage::CMSG_QUESTGIVER_REQUEST_REWARD(q) => {
-            request_reward_screen(ctx, q.guid.guid(), guid, q.quest_id)?
-        }
+        ClientOpcodeMessage::CMSG_QUESTGIVER_COMPLETE_QUEST(q) => complete_quest_screen(
+            ctx,
+            super::object::server_id(ctx, q.guid.guid()),
+            guid,
+            q.quest_id,
+        )?,
+        ClientOpcodeMessage::CMSG_QUESTGIVER_REQUEST_REWARD(q) => request_reward_screen(
+            ctx,
+            super::object::server_id(ctx, q.guid.guid()),
+            guid,
+            q.quest_id,
+        )?,
         ClientOpcodeMessage::CMSG_QUESTGIVER_CHOOSE_REWARD(q) => {
             if q.reward >= QUEST_REWARD_CHOICES_COUNT {
                 return Ok(());
             }
-            choose_reward(ctx, connection, guid, q.guid.guid(), q.quest_id, q.reward)?
+            choose_reward(
+                ctx,
+                connection,
+                guid,
+                super::object::server_id(ctx, q.guid.guid()),
+                q.quest_id,
+                q.reward,
+            )?
         }
         ClientOpcodeMessage::CMSG_QUESTLOG_SWAP_QUEST(q) => {
             super::settled_actor(ctx, guid)?;

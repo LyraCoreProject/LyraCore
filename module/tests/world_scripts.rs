@@ -463,6 +463,86 @@ fn using_a_button_starts_its_spawn_script_which_shows_a_summoned_spawn_for_its_t
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn two_scripted_trap_uses_spend_both_charges_without_a_default_cooldown() {
+    let shard = publish("world-scripts-trap-charges");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET map_id = 0, x = 100, y = 100, z = 100 WHERE guid = {CHARACTER}"
+    ));
+    spawn_gameobject(&shard, BUTTON_ENTRY, BUTTON, 100.0);
+    shard.assert_call(
+        "debug_spawn_gameobject",
+        &[
+            &SUMMONED_ENTRY.to_string(),
+            "6",
+            "10",
+            "2",
+            "0",
+            "104",
+            "100",
+            "100",
+            "0",
+            "0",
+            "60",
+            "0",
+        ],
+    );
+    let trap = packed_gameobject_spawn_guid(SUMMONED_ENTRY);
+    let packed = format!(
+        "{},{BUTTON_ENTRY};0,0,0,source>source,failure-policy:abort\
+         ~0,0,1,source>gameobject-guid:{trap},activate-object:use\
+         ~0,0,2,gameobject-guid:{trap}>source,activate-object:use",
+        ScriptTable::GameObject as u8
+    );
+    shard.assert_call("debug_load_scripts", &[&format!("{packed:?}")]);
+    shard.assert_call(
+        "debug_use_gameobject_entry",
+        &[&CHARACTER.to_string(), &BUTTON_ENTRY.to_string()],
+    );
+    assert!(poll_until(Duration::from_secs(10), || !shown(&shard, trap)));
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_gameobject_uses WHERE guid = {trap}"
+        ))
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn removing_then_loading_a_static_object_restores_its_placement() {
+    let shard = publish("world-scripts-reload-object");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET map_id = 0, x = 100, y = 100, z = 100 WHERE guid = {CHARACTER}"
+    ));
+    spawn_gameobject(&shard, BUTTON_ENTRY, BUTTON, 100.0);
+    spawn_gameobject(&shard, SUMMONED_ENTRY, GOOBER, 104.0);
+    let guid = packed_gameobject_spawn_guid(SUMMONED_ENTRY);
+    let run = |step: String| {
+        let packed = format!(
+            "{},{BUTTON_ENTRY};0,0,0,source>source,failure-policy:abort~0,0,1,{step}",
+            ScriptTable::GameObject as u8
+        );
+        shard.assert_call("debug_load_scripts", &[&format!("{packed:?}")]);
+        shard.assert_call(
+            "debug_use_gameobject_entry",
+            &[&CHARACTER.to_string(), &BUTTON_ENTRY.to_string()],
+        );
+    };
+    run(format!("gameobject-guid:{guid}>source,remove-object"));
+    assert!(poll_until(Duration::from_secs(10), || !shown(&shard, guid)));
+    run(format!("source>optional-selected,load-gameobject:{guid}"));
+    assert!(poll_until(Duration::from_secs(10), || shown(&shard, guid)));
+    let restored = shard.query_rows(&format!(
+        "SELECT template_entry, respawn_at_micros FROM game_gameobject WHERE guid = {guid}"
+    ));
+    assert_eq!(
+        number::<u32>(&restored[0], "template_entry"),
+        SUMMONED_ENTRY
+    );
+    assert_eq!(number::<u64>(&restored[0], "respawn_at_micros"), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn script_load_reveals_disabled_objects_and_preserves_a_pending_respawn() {
     let shard = publish("world-scripts-load-object");
     shard.assert_sql(&format!(
@@ -507,7 +587,9 @@ fn script_load_reveals_disabled_objects_and_preserves_a_pending_respawn() {
     ))[0];
     assert_eq!(number::<u32>(loaded, "state"), 2);
     assert_eq!(number::<u64>(loaded, "respawn_at_micros"), 0);
-    assert!(!shown(&shard, timed));
+    assert!(poll_until(Duration::from_secs(10), || !shown(
+        &shard, timed
+    )));
     let row = &shard.query_rows(&format!(
         "SELECT respawn_at_micros FROM game_gameobject WHERE guid = {timed}"
     ))[0];

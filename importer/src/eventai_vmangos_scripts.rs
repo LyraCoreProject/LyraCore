@@ -363,7 +363,7 @@ fn parties(
         .unwrap_or_else(|| roles(ScriptTable::Generic));
     // Generic children can inherit a GameObject on either side (notably from command 68).
     // An EventAI action can also receive one as its provided target.
-    if matches!(command.kind, 12 | 13) && command.target == 0 {
+    if matches!(command.kind, 12 | 13 | 80 | 81 | 87 | 89) && command.target == 0 {
         match table {
             Some(ScriptTable::Generic) => {
                 (actor, target) = (Party::Source(Kind::Any), Party::Target(Kind::Any))
@@ -552,6 +552,11 @@ pub(super) fn direct_object_command(
         }
     }
     let selector = match (&actor, &target) {
+        (a, b)
+            if a == b && command.kind != 13 && matches!(a.kind(), Kind::GameObject | Kind::Any) =>
+        {
+            a.acts()
+        }
         (Party::Source(_), other) | (other, Party::Source(_))
             if matches!(other.kind(), Kind::GameObject | Kind::Any) =>
         {
@@ -560,6 +565,34 @@ pub(super) fn direct_object_command(
         _ => return Err(compiling.refused("participants")),
     };
     Ok(format!("{instruction}:{selector}"))
+}
+
+// Commands 41 and 76 consume the final source, even when it is an object.
+pub(super) fn direct_object_source(
+    source: &Source,
+    imported: &HashSet<u64>,
+    command: &Command,
+) -> Result<String, String> {
+    let (actor, _) = parties(source, imported, None, command)?;
+    let action = if command.kind == 41 {
+        "remove-object".to_owned()
+    } else {
+        source.summon_object(command)?
+    };
+    if matches!(actor, Party::Source(_)) {
+        return Ok(action);
+    }
+    if !matches!(
+        actor,
+        Party::Target(_)
+            | Party::Found {
+                kind: Kind::Creature | Kind::GameObject,
+                ..
+            }
+    ) {
+        return Err(format!("command:{}:source-kind", command.kind));
+    }
+    Ok(format!("object-source:{}>{action}", actor.acts()))
 }
 
 pub(super) fn eventai_gameobject(
@@ -586,7 +619,13 @@ pub(super) fn eventai_gameobject(
                 kind: Kind::GameObject,
             },
         ) => subject.as_str(),
-        _ if command.target == 0 && command.longs[0] != 0 && command.kind != 80 => "source",
+        _ if command.target == 0
+            && command.longs[0] != 0
+            && matches!(command.kind, 9 | 81 | 82) =>
+        {
+            "source"
+        }
+        (Party::Target(Kind::Any), _) | (_, Party::Target(Kind::Any)) => "selected",
         _ => return Err(format!("command:{}:gameobject-target", command.kind)),
     };
     let action = gameobject_command(source, command)?;
@@ -1157,6 +1196,9 @@ impl Compiling<'_> {
                 seconds.max(3)
             ));
         }
+        if c.kind == 87 && c.target == 0 && has_object {
+            return Ok("reset-door-or-button".into());
+        }
         if c.kind == 13 && c.target == 0 && self.actor != self.target && has_object {
             return Ok("activate-object:use".into());
         }
@@ -1187,10 +1229,8 @@ impl Compiling<'_> {
             return Ok("reset-door-or-button".into());
         }
         if c.kind == 13 && user.kind().is_unit() {
-            match kind {
-                go_type::DOOR | go_type::BUTTON | go_type::GOOBER => {}
-                go_type::TRAP if spell != 0 && self.source.spells.contains(&spell) => {}
-                _ => return Err(self.refused("object-type")),
+            if kind == go_type::TRAP && spell != 0 && !self.source.spells.contains(&spell) {
+                return Err(self.refused("object-type"));
             }
             return Ok("activate-object:use".into());
         }
@@ -3860,6 +3900,75 @@ mod tests {
                 ]
             );
         }
+    }
+
+    #[test]
+    fn direct_and_delayed_commands_keep_inherited_objects_after_a_swap() {
+        let source = placed();
+        let direct =
+            |c: &Command| source.compile_command(c, &mut Default::default(), &HashSet::new());
+        for (kind, longs, wire) in [
+            (80, [2, 0, 0, 0], "set-go-state:2"),
+            (81, [0, 41, 0, 0], "despawn-go:0:41"),
+            (89, [3, 0, 0, 0], "custom-anim:3"),
+        ] {
+            for (flags, pair) in [
+                (0, "source>optional-selected"),
+                (SWAP_FINAL, "selected>source"),
+            ] {
+                let command = aimed(kind, longs, (0, [0; 2]), flags);
+                assert_eq!(direct(&command), Ok(format!("gameobject:selected>{wire}")));
+                assert_eq!(
+                    compiled_for(&source, ScriptTable::Generic, command),
+                    Ok(format!("{pair},{wire}"))
+                );
+            }
+        }
+        let reset = aimed(87, [0; 4], (0, [0; 2]), SWAP_FINAL);
+        assert_eq!(direct(&reset).unwrap(), "reset-door-or-button:selected");
+        assert_eq!(
+            compiled_for(&source, ScriptTable::Generic, reset).unwrap(),
+            "selected>source,reset-door-or-button"
+        );
+    }
+
+    #[test]
+    fn removal_and_summoning_use_the_final_source_in_both_compilers() {
+        let source = placed();
+        let direct =
+            |c: &Command| source.compile_command(c, &mut Default::default(), &HashSet::new());
+        assert_eq!(direct(&step(41, [0; 4])).unwrap(), "remove-object");
+        let spawn = crate::world_import::go_guid(700);
+        for (kind, longs) in [(41, [0; 4]), (76, [180, 55, 0, 0])] {
+            let command = aimed(kind, longs, (14, [700, 0]), SWAP_FINAL);
+            let action = if kind == 41 {
+                "remove-object".to_owned()
+            } else {
+                source.summon_object(&command).unwrap()
+            };
+            assert_eq!(
+                direct(&command).unwrap(),
+                format!("object-source:gameobject-guid:{spawn}>{action}")
+            );
+            assert_eq!(
+                compiled_for(&source, ScriptTable::Generic, command).unwrap(),
+                format!("gameobject-guid:{spawn}>source,{action}")
+            );
+        }
+    }
+
+    #[test]
+    fn activation_accepts_a_spellless_trap_with_animation_or_charges() {
+        let mut source = placed();
+        source.world.object_types.insert(180, (6, 0));
+        let command = aimed(13, [0; 4], (14, [700, 0]), SWAP_FINAL);
+        let direct = source
+            .compile_command(&command, &mut Default::default(), &HashSet::new())
+            .unwrap();
+        assert!(direct.starts_with("activate-object:use:gameobject-guid:"));
+        assert!(compiled_for(&source, ScriptTable::Generic, command)
+            .unwrap()
+            .ends_with(">source,activate-object:use"));
     }
 
     #[test]

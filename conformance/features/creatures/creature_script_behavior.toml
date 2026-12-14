@@ -43,6 +43,28 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_the_door_timer_and_object_selectors", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "activation_accepts_a_spellless_trap_with_animation_or_charges", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "direct_and_delayed_commands_keep_inherited_objects_after_a_swap", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "removal_and_summoning_use_the_final_source_in_both_compilers", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "gameobject_commands_keep_swapped_searches_spawn_guids_and_respawn_seconds", rung = "unit" },
+    { path = "module/src/creatures/eventai/loader.rs", function = "inherited_actions_require_the_provided_object_and_validate_operands", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay.rs", function = "close_door_prefers_the_named_spawn_then_the_target_then_the_source", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay.rs", function = "object_steps_keep_the_timer_and_accept_a_final_swap", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay.rs", function = "gameobject_commands_translate_client_states_and_keep_spawn_timers", rung = "unit" },
+    { path = "module/src/gameobject.rs", function = "closing_a_door_obeys_auto_close_and_the_three_second_minimum", rung = "unit" },
+    { path = "module/src/gameobject.rs", function = "door_use_and_reset_toggle_the_current_pose", rung = "unit" },
+    { path = "module/src/gameobject.rs", function = "a_linked_trap_checks_vertical_range_and_never_skips_a_spent_neighbour", rung = "unit" },
+    { path = "module/src/gameobject.rs", function = "load_only_recreates_unloaded_or_disabled_placements_without_a_timer", rung = "unit" },
+    { path = "module/src/gameobject/chest.rs", function = "consumable_overrides_restock_without_changing_vein_limits", rung = "unit" },
+    { path = "module/src/gameobject/script.rs", function = "removal_wins_over_deactivation_and_zero_keeps_the_last_delay", rung = "unit" },
+    { path = "module/src/gameobject/script.rs", function = "a_summons_world_mask_requires_a_shared_bit", rung = "unit" },
+    { path = "module/src/gameobject/script.rs", function = "lockbox_summons_pack_the_entry_above_a_distinct_temporary_counter", rung = "unit" },
+    { path = "module/src/gameobject/script.rs", function = "animation_and_creation_share_the_entry_and_original_spawn_counter", rung = "unit" },
+    { path = "module/tests/world_scripts.rs", function = "two_scripted_trap_uses_spend_both_charges_without_a_default_cooldown", rung = "durable_module" },
+    { path = "module/tests/world_scripts.rs", function = "removing_then_loading_a_static_object_restores_its_placement", rung = "durable_module" },
+    { path = "module/tests/world_scripts.rs", function = "script_load_reveals_disabled_objects_and_preserves_a_pending_respawn", rung = "durable_module" },
+    { path = "module/tests/world_scripts.rs", function = "another_pull_does_not_extend_a_buttons_auto_close_timer", rung = "durable_module" },
     { path = "module/src/creatures/eventai/relay.rs", function = "escort_failure_preserves_swapped_participants_for_the_guard", rung = "unit" },
     { path = "module/src/gossip.rs", function = "explicit_generic_gossip_uses_profile_zero_without_restoring_the_entry_menu", rung = "unit" },
     { path = "module/src/creatures/u2_b.rs", function = "only_the_original_leader_disbands_the_whole_formation", rung = "unit" },
@@ -672,18 +694,6 @@ symbol = "eventai_on_receive_emote"
 evidence = "creature_script_behavior step wave; vmangos d9173eca src/game/AI/CreatureEventAI.cpp:838 ReceiveEmote, src/game/Handlers/ChatHandler.cpp:752"
 
 [[known_gaps]]
-description = "Command 12 prefers a named door, then the final GameObject target, then the source. An already activated door stays in use until reset."
-path = "module/src/gameobject.rs"
-symbol = "switch_door_from_relay"
-evidence = "World Source 46417908, patch 10. The sole row, gameobject_scripts 15351, names initially open spawn 15576 with a 7200 second delay. Template 157923 has zero auto-close time, so GameObject::Update does not reopen it. See vmangos d9173eca Map::ScriptCommand_CloseDoor and GameObject::UseDoorOrButton."
-
-[[known_gaps]]
-description = "Command 13 accepts inherited GameObjects as well as spawn and entry selectors for doors, buttons, goobers and traps. Linked objects and trap charge consumption remain unsupported. Trap uses retain the Module’s user-cast and cooldown rules."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "object_command"
-evidence = "World Source 46417908, patch 10. Of 200 rows, 189 target a spawn, eight search by entry and generic scripts 1589103, 1589203 and 175266 provide no selector. Movement script 1439202 swaps the final participants. See vmangos d9173eca Map::ScriptCommand_ActivateGameObject and GameObject::Use."
-
-[[known_gaps]]
 description = "Both compilers translate command 19 for creatures. EventAI presentation skips dead creatures and non-guardian pets. Equipment changes update virtual items and displays only. Combat effects of virtual equipment remain a creature_world_behavior gap."
 path = "module/src/creatures/presentation.rs"
 symbol = "apply_equipment"
@@ -712,12 +722,6 @@ description = "Both compilers support provided, current and reset home positions
 path = "module/src/creatures/eventai/movement.rs"
 symbol = "apply"
 evidence = "World Source 46417908, patch 10. 51 supplied poses, 17 saves and 18 resets. Generic script 492402 sets Guard Jarad’s home at two seconds. See vmangos d9173eca Map::ScriptCommand_SetHomePosition and Creature::GetRespawnCoord."
-
-[[known_gaps]]
-description = "Delayed script command 41 removes the final object or creature source. Scripts starting with a player source cannot delete the clicked object without a source swap. Pool replacement and deferred removal differ."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 57 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
 description = "Both compilers translate command 60 for creature actors. A one-shot route stops at the final waypoint and retains that point for combat returns. The Module does not restart the default movement generator there. Script routes use ordinary patrol navigation even for special paths and omit nested splines. Missing routes leave the previous movement intact. EventAI accepts named, nearby and supplied creature actors."
@@ -750,46 +754,10 @@ symbol = "add_aura"
 evidence = "World Source 46417908, patch 10. Of seven rows, creature_ai_scripts 1469704 sets ADD_AURA_PERMANENT, quest_start_scripts 434 swaps in spawn 45707 and three generic scripts have condition guards. Gossip 5767 and 3303 name 33006 and 33031, absent from spell_template. Other steps or conditions can still block a script. See vmangos d9173eca Map::ScriptCommand_AddAura, Unit::AddAura and UnitDefines.h."
 
 [[known_gaps]]
-description = "Script command 76 creates a temporary GameObject and tracks its unit owner for removal. Its guid uses the Shard’s reserved range and omits the template entry bits checked by the Spectral Lockbox trace. It does not notify the summoner’s AI through JustSummoned(GameObject*) or inherit a world mask."
-path = "module/src/gameobject/script.rs"
-symbol = "place"
-evidence = "World Source 46417908, patch 10. 68 rows, including both Spectral Lockbox objects in quest_start_scripts 2701. vmangos d9173eca Map::ScriptCommand_SummonObject and WorldObject::SummonGameObject in Objects/Object.cpp."
-
-[[known_gaps]]
-description = "Both compilers support command 80 on a GameObject participant. Direct EventAI needs a nearby or named GameObject. Generic scripts using an implicit object still depend on their caller supplying it."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "gameobject_command"
-evidence = "World Source 46417908, patch 10. Of 35 rows, creature_ai_scripts 844002 swaps two nearby doors into the source and three generic_scripts rows have no selector. vmangos ScriptCommand_SetGoState checks target then source. GameObjectCommand::parse translates ACTIVE, READY and ACTIVE_ALTERNATIVE."
-
-[[known_gaps]]
-description = "Both compilers support command 81 with a spawn GUID or a GameObject participant. Deactivation is immediate and uses the supplied seconds for this respawn. Special chest restock and owner deletion paths remain outside this command."
-path = "module/src/gameobject.rs"
-symbol = "deactivate_from_script"
-evidence = "World Source 46417908, patch 10. Of 28 rows, creature_ai_scripts 1234702 searches for 177784 within 20 yards and the other 27 name spawns. vmangos ScriptCommand_DespawnGameObject sets GO_JUST_DEACTIVATED and GameObject::Update handles the next update."
-
-[[known_gaps]]
-description = "Both compilers support command 82 on imported placements. Disabled goobers start hidden. Loading a resident object preserves its timer. Missing or deleted placements cannot be recreated and the module has no grid load check."
-path = "module/src/gameobject.rs"
-symbol = "load_from_script"
-evidence = "World Source 46417908, patch 10. Of 35 rows, eight generic_scripts commands name disabled goobers of entry 148998. The rest name ordinary placements. vmangos Map::LoadGameObjectSpawn returns resident objects unchanged, otherwise loads from spawn data in a loaded grid."
-
-[[known_gaps]]
 description = "Command 85 dispatches the six EventAI death sends to the nearest living receiver and passes the gossip target as invoker. Named escort and boss callbacks still require their own handlers."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 12 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
-
-[[known_gaps]]
-description = "Both compilers translate command 87 for doors and buttons selected by spawn or nearby entry. The Module infers activation from the template’s starting state, so a spawn with a different initial state can reset incorrectly."
-path = "module/src/gameobject.rs"
-symbol = "reset_from_relay_in"
-evidence = "World Source 46417908, patch 10. Four rows name a spawn and five search by entry, including gossip script 575 for the dwarf hologram within ten yards. See vmangos d9173eca Map::ScriptCommand_ResetDoorOrButton and GameObject::ResetDoorOrButton."
-
-[[known_gaps]]
-description = "Both compilers support command 89 by GameObject spawn or nearby entry. Delayed scripts check the target before the source. The animation packet uses the same Shard guid as the object create, which omits the entry bits checked by the Aurora’s Book trace."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_command"
-evidence = "World Source 46417908, patch 10. All 83 rows are delayed. 75 select a GameObject guid, including 29 with final swap. Eight generic_scripts rows select a creature with target type 10 and require an object source for playback. See vmangos d9173eca Map::ScriptCommand_PlayCustomAnim and ScriptMgr.cpp animation bounds."
 
 [[known_gaps]]
 description = "Delayed scripts resolve a map event’s source, target and first matching extra creature (selectors 22–24) only for units. GameObject participants remain unsupported for those selectors. Recursive notifications of the same event and data are suppressed and nesting stops at 16."
