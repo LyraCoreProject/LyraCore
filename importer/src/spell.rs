@@ -78,7 +78,9 @@ use lyracore_shared::spell::taxonomy::{
     T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
 };
 
-use lyracore_shared::spell::taxonomy::{A_REFLECT_SCHOOL, SPELLMOD_OP_RESIST_MISS_CHANCE};
+use lyracore_shared::spell::taxonomy::{
+    A_MOD_ATTACK_DAMAGE_TAKEN, A_REFLECT_SCHOOL, SPELLMOD_OP_RESIST_MISS_CHANCE,
+};
 
 // AttributesEx1 bits 0x04 and 0x40 both mark a channeled spell.
 pub(crate) const ATTR_EX1_CHANNELED_MASK: u32 = 0x0000_0044;
@@ -421,6 +423,13 @@ fn resolve_aura_params(kind: u8, aura: AuraMod, misc: u32) -> (i32, u8) {
         | A_SPLIT_DAMAGE_FLAT
         | A_MOD_HEALING => ((misc & 0x7F) as i32, P_SCHOOL_MASK),
         A_MOD_DAMAGE_TAKEN => ((misc & 0x7F) as i32, P_SCHOOL_MASK),
+        A_MOD_ATTACK_DAMAGE_TAKEN => (
+            i32::from(matches!(
+                aura,
+                ModRangedDamageTaken | ModRangedDamageTakenPct
+            )),
+            P_RAW,
+        ),
         A_ABSORB => match aura {
             ManaShield => ((misc & 0x7F) as i32, P_MANA_SHIELD_MASK),
             _ => ((misc & 0x7F) as i32, P_SCHOOL_MASK),
@@ -1360,6 +1369,12 @@ fn push_spell_effect_rows(
             }
         } else if kind == A_MOD_SKILL {
             i32::from(s.effect_aura[i] == 98)
+        } else if kind == A_MOD_ATTACK_DAMAGE_TAKEN {
+            // 1 marks a percent of the damage taken, as the taxonomy documents.
+            i32::from(matches!(
+                AuraMod::from_int(s.effect_aura[i]),
+                Ok(AuraMod::ModMeleeDamageTakenPct | AuraMod::ModRangedDamageTakenPct)
+            ))
         } else if kind == A_MOD_RESISTANCE {
             AuraMod::from_int(s.effect_aura[i]).map_or(0, resistance_layer)
         } else if matches!(kind, E_SUMMON_HOSTILE | E_SEND_EVENT | E_QUEST_COMPLETE) {
@@ -2111,6 +2126,7 @@ fn kind_name(kind: u8) -> &'static str {
         A_INERT => "A_INERT",
         A_MOD_SKILL => "A_MOD_SKILL",
         A_MOD_DAMAGE_TAKEN => "A_MOD_DAMAGE_TAKEN",
+        A_MOD_ATTACK_DAMAGE_TAKEN => "A_MOD_ATTACK_DAMAGE_TAKEN",
         A_MOD_DAMAGE_DONE_FLAT => "A_MOD_DAMAGE_DONE_FLAT",
         A_MOD_DAMAGE_TAKEN_FLAT => "A_MOD_DAMAGE_TAKEN_FLAT",
         A_MOD_SCHOOL_CRIT => "A_MOD_SCHOOL_CRIT",
@@ -6819,6 +6835,48 @@ pub(crate) mod tests {
         assert_eq!(p1(11898), Some((E_DAMAGE, 300)));
         assert_eq!(p1(10860), Some((E_DAMAGE, 0)));
         assert_eq!(p1(900_004), Some((E_DAMAGE, 0)));
+    }
+
+    #[test]
+    fn attack_damage_taken_auras_carry_their_attack_type_and_percent_flag() {
+        let spell = |id, effect, aura: AuraMod, base_points| Spell {
+            id,
+            name: "Attack taken fixture".into(),
+            effect: [effect, 0, 0],
+            effect_aura: [aura as u32, 0, 0],
+            effect_base_points: [base_points, 0, 0],
+            implicit_target_a: [1, 0, 0],
+            ..Default::default()
+        };
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![
+            spell(10405, 35, AuraMod::ModMeleeDamageTaken, -29),
+            spell(
+                15473,
+                EFFECT_APPLY_AURA,
+                AuraMod::ModMeleeDamageTakenPct,
+                -16,
+            ),
+            spell(19293, EFFECT_APPLY_AURA, AuraMod::ModRangedDamageTaken, -31),
+            spell(
+                900_005,
+                EFFECT_APPLY_AURA,
+                AuraMod::ModRangedDamageTakenPct,
+                -11,
+            ),
+        ];
+
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let params = |spell_id| {
+            rows.effects
+                .iter()
+                .find(|effect| effect.spell_id == spell_id)
+                .map(|effect| (effect.kind, effect.p0, effect.p1))
+        };
+        assert_eq!(params(10405), Some((A_MOD_ATTACK_DAMAGE_TAKEN, 0, 0)));
+        assert_eq!(params(15473), Some((A_MOD_ATTACK_DAMAGE_TAKEN, 0, 1)));
+        assert_eq!(params(19293), Some((A_MOD_ATTACK_DAMAGE_TAKEN, 1, 0)));
+        assert_eq!(params(900_005), Some((A_MOD_ATTACK_DAMAGE_TAKEN, 1, 1)));
     }
 
     #[test]

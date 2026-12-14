@@ -2108,6 +2108,7 @@ pub(crate) fn apply_effect(
         | EffectKind::AuraAbsorb
         | EffectKind::AuraModDamageDoneFlat
         | EffectKind::AuraModDamageTakenFlat
+        | EffectKind::AuraModAttackDamageTaken
         | EffectKind::AuraModSchoolCrit
         | EffectKind::AuraModDamageDonePct
         | EffectKind::AuraModHealingTaken
