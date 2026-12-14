@@ -531,9 +531,11 @@ fn game_hunter_pet_has_the_shape_its_transfer_tag_names() {
     assert_eq!(field_names::<PresenceHunterPet>(), presence);
     let mut current = presence;
     current.push("stable_slot".to_owned());
+    assert_eq!(field_names::<StableHunterPet>(), current);
+    current.push("tame_spell".to_owned());
     assert_eq!(
         (tag, field_names::<HunterPet>()),
-        (Some("game_hunter_pet@stable-slot-1"), current),
+        (Some("game_hunter_pet@tame-spell-1"), current),
         "game_hunter_pet changed shape; add a FORMATS tag that decodes the old shape, then update this pin"
     );
 }
@@ -571,6 +573,42 @@ fn a_hunter_pet_that_travelled_before_stables_arrives_as_the_current_pet() {
         (73, "Fang", 2, 903)
     );
     assert_eq!(row.stable_slot, crate::creatures::hunter_pet::CURRENT_PET);
+}
+
+#[test]
+fn a_hunter_pet_that_travelled_before_tame_spells_keeps_its_stable_slot() {
+    let at = Timestamp::from_micros_since_unix_epoch(1234);
+    let arrived: Vec<HunterPet> = arrive(entry(
+        "game_hunter_pet@stable-slot-1",
+        vec![StableHunterPet {
+            pet_id: 73,
+            owner_guid: 73,
+            creature_entry: 51008,
+            creature_family: 5,
+            name: "Fang".to_owned(),
+            rename_allowed: false,
+            level: 12,
+            pet_xp: 40,
+            loyalty_level: 3,
+            loyalty_progress: 900,
+            happiness: 700_000,
+            created_at: at,
+            care_updated_at: at,
+            loyalty_updated_at: at,
+            name_timestamp: 99,
+            presence: 2,
+            display_id: 903,
+            saved_health: 0,
+            saved_power: 0,
+            stable_slot: 2,
+        }],
+    ));
+    let row = &arrived[0];
+    assert_eq!(
+        (row.pet_id, &*row.name, row.presence, row.display_id),
+        (73, "Fang", 2, 903)
+    );
+    assert_eq!((row.stable_slot, row.tame_spell), (2, 0));
 }
 
 #[test]

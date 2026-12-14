@@ -8,6 +8,7 @@ dependencies = []
 required_rungs = ["durable_module", "tier1", "conformance_audit", "real_client"]
 scenarios = ["hunter_pet_rename"]
 deliberate_deviations = []
+known_gaps = []
 prerequisites = ["The Character owns a live Hunter pet with its rename still available."]
 
 [vmangos]
@@ -18,11 +19,15 @@ symbol = "WorldSession::HandlePetRename"
 [real_client]
 status = "unverified"
 
-[[known_gaps]]
-description = "Not yet compared field by field with hunter_pet_rename; the implementer measures it with tier 1."
-path = "module/src/native/world.rs"
-symbol = "receive"
-evidence = "Scenario hunter_pet_rename step rename. vmangos d9173eca src/game/Handlers/PetHandler.cpp:302 WorldSession::HandlePetRename."
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/pet.rs"
+function = "hunter_create_preserves_the_renamed_identity_and_the_taming_spell"
+rung = "codec"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/pet.rs"
+function = "a_rename_updates_only_the_name_timestamp_in_the_identity_block"
+rung = "codec"
 
 [[tests]]
 path = "module/tests/hunter_pet.rs"

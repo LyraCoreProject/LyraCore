@@ -3861,7 +3861,7 @@ fn apply_character_effect(
             pet.map_or_else(EffectHit::none, |pet| EffectHit::target(102, pet.guid))
         }
         E_TAME_CREATURE => {
-            crate::creatures::tame_effect(ctx, caster_guid, target_guid);
+            crate::creatures::tame_effect(ctx, caster_guid, target_guid, e.spell_id);
             EffectHit::none()
         }
         E_SUMMON_OBJECT if e.spell_id == crate::pvp::silithyst::DROP && e.p0 == 181597 => {

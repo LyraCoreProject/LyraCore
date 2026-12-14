@@ -710,9 +710,9 @@ their and the dwarf's faction templates as `dbc_source.rs`, the dwarf Hunter's s
 CharStartOutfit.dbc items with `playercreateinfo_item` counts and level 1 and 60 stats as
 `world_import.rs`, and the item templates the transaction seed lacks. The wolf's family passives
 (vmangos `Pet::LearnPetPassives`) are its SkillLineAbility rows learned with the skill, as `dbc.rs`
-reads them, with their spell headers as `spell.rs` writes them but no cast flags and no effect
-rows: the pet bar lists them, and a passive without effect rows applies no Aura. Names are
-fixture-authored.
+reads them, with their spell headers and no cast flags. Spell 17223 includes its five percent
+base armor effect for the retrieved wolf's CREATE. The remaining passives have no effect rows.
+Names are fixture-authored.
 
 The `pet` Fixture Verb calls `debug_grant_pet`. It tames a creature of the entry three yards ahead
 of the Character through the tame effect, as the Reference Server adapter's instant tame (13481)

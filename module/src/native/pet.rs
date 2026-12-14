@@ -217,6 +217,20 @@ pub(crate) fn display_speed_changed(ctx: &ReducerContext, guid: u64, walk: f32, 
     }
 }
 
+/// The initial hunter pet CREATE carries the pet rate. Follow then inherits the owner's run speed.
+pub(crate) fn start_following(ctx: &ReducerContext, pet: &crate::WorldEntity) {
+    use lyracore_shared::constants::speeds::RUN;
+    let speed = crate::modifiers::effective_move_speed(ctx, pet.owner_guid, RUN);
+    if speed != crate::creatures::pet::attack_run_speed(ctx, pet.guid) {
+        let packet = super::bounded(codec::build_spline_speed(
+            pet.guid,
+            codec::ObservedSpeed::Run,
+            speed,
+        ));
+        super::visibility::broadcast(ctx, pet.guid, packet.opcode, packet.body, false);
+    }
+}
+
 /// vmangos FollowMovementGenerator::_updateSpeed order: run, walk, then swim.
 pub(crate) fn speed_changed(ctx: &ReducerContext, pet: u64, run: f32, walk: f32, swim: f32) {
     use codec::ObservedSpeed::{Run, Swim};
@@ -748,6 +762,29 @@ pub(super) fn replay_of(ctx: &ReducerContext, entity: &crate::WorldEntity) -> Op
 }
 
 impl PetReplay {
+    pub(super) fn apply_initial_fields(
+        &self,
+        ctx: &ReducerContext,
+        create: &mut codec::ObjectCreate,
+    ) {
+        use crate::game_hunter_pet;
+        if let Some(protocol) = &self.protocol {
+            let health = ctx
+                .db
+                .game_live_pet_kind()
+                .pet_guid()
+                .find(self.guid)
+                .map_or(0, |row| row.create_health);
+            let spell = ctx
+                .db
+                .game_hunter_pet()
+                .pet_id()
+                .find(protocol.pet_id)
+                .map_or(0, |row| row.tame_spell);
+            codec::apply_hunter_pet_fields(create, &view(protocol), health, spell);
+        }
+    }
+
     pub(super) fn send(
         &self,
         ctx: &ReducerContext,
@@ -763,7 +800,7 @@ impl PetReplay {
         if viewer != self.owner {
             return Ok(());
         }
-        if let Some(pet) = &self.protocol {
+        if let Some(pet) = self.protocol.as_ref().filter(|_| !initial_sheet) {
             let (opcode, body) = values(pet, true);
             super::send_raw(ctx, connection, opcode, body, false);
         }

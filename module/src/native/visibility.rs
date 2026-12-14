@@ -79,7 +79,7 @@ struct Variant {
     npc_flags: u32,
     player_flags: u32,
     health: (u32, u32),
-    initial_pet_sheet: bool,
+    owner_pet_sheet: bool,
 }
 
 enum Subject {
@@ -246,8 +246,7 @@ impl Shown {
                 npc_flags: visible_services(ctx, &unit.entity, viewer),
                 health: unit.health.to(viewer),
                 player_flags: unit.flags.to(viewer),
-                initial_pet_sheet: newly_added
-                    && unit.entity.owner_guid == viewer
+                owner_pet_sheet: unit.entity.owner_guid == viewer
                     && crate::creatures::pet_power::is_character_pet(&unit.entity),
             },
             Subject::Object {
@@ -274,7 +273,7 @@ impl Shown {
                 player_flags: 0,
                 npc_flags: 0,
                 health: (0, 0),
-                initial_pet_sheet: false,
+                owner_pet_sheet: false,
             },
         };
         let packet = match self.creates.iter().find(|(seen, _)| *seen == variant) {
@@ -312,7 +311,12 @@ impl Shown {
         match &self.subject {
             Subject::Unit(unit) => {
                 if let Some(pet) = &unit.pet {
-                    pet.send(ctx, connection, viewer, variant.initial_pet_sheet)?;
+                    pet.send(
+                        ctx,
+                        connection,
+                        viewer,
+                        newly_added && variant.owner_pet_sheet,
+                    )?;
                 }
                 if let Some(attack) = &unit.attack {
                     attack.send(ctx, connection, viewer);
@@ -351,9 +355,21 @@ impl Subject {
                 unit.view.npc_flags = variant.npc_flags;
                 unit.view.player_flags = variant.player_flags;
                 (unit.view.health, unit.view.max_health) = variant.health;
+                if variant.freshness == codec::CreateFreshness::New
+                    && unit.pet.is_some()
+                    && unit.entity.power_type() == lyracore_shared::packing::power_type::FOCUS
+                {
+                    unit.view.run_speed =
+                        crate::creatures::pet::attack_run_speed(ctx, unit.entity.guid);
+                }
                 let mut message = codec::build_peer_create_object(&unit.view, &unit.items)
                     .map_err(|error| error.to_string())?;
-                if variant.initial_pet_sheet {
+                if variant.owner_pet_sheet {
+                    if let Some(pet) = &unit.pet {
+                        pet.apply_initial_fields(ctx, &mut message);
+                    }
+                }
+                if variant.owner_pet_sheet && variant.freshness == codec::CreateFreshness::New {
                     codec::apply_pet_sheet(
                         &mut message,
                         &super::pet::sheet_view(ctx, &unit.entity),

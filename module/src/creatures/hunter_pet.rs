@@ -83,6 +83,9 @@ pub struct HunterPet {
     /// `CURRENT_PET` for the owner's Current Pet, otherwise the stable slot that holds it.
     #[default(0u8)]
     pub stable_slot: u8,
+    /// Spell::EffectTameCreature records the actual casting spell. Older saves lack it.
+    #[default(0u32)]
+    pub tame_spell: u32,
 }
 
 /// vmangos `PET_SAVE_AS_CURRENT`; stable slots are 1 and 2.
@@ -479,8 +482,8 @@ fn validate_tame(
 }
 
 /// The tame effect: tames the creature, or sends the Hunter the tame failure of a refused tame.
-pub(crate) fn tame_effect(ctx: &ReducerContext, caster_guid: u64, target_guid: u64) {
-    if let Err(refusal) = tame_creature(ctx, caster_guid, target_guid) {
+pub(crate) fn tame_effect(ctx: &ReducerContext, caster_guid: u64, target_guid: u64, spell: u32) {
+    if let Err(refusal) = tame_creature(ctx, caster_guid, target_guid, spell) {
         spacetimedb::log::info!("tame of {target_guid} by {caster_guid} failed: {refusal}");
         if let Some(reason) = refusal.pet_refusal {
             crate::native::pet::pet_refused(ctx, caster_guid, reason);
@@ -495,6 +498,7 @@ pub(crate) fn tame_creature(
     ctx: &ReducerContext,
     caster_guid: u64,
     target_guid: u64,
+    tame_spell: u32,
 ) -> Result<(), CastGateRefusal> {
     let entities = ctx.db.game_world_entity();
     let caster = entities
@@ -558,6 +562,7 @@ pub(crate) fn tame_creature(
         saved_health: 0,
         saved_power: 0,
         stable_slot: CURRENT_PET,
+        tame_spell,
     });
     let at = crate::world::position(ctx, &target).pose();
     let live = super::pet::build_pet_entity(ctx, &caster, &template, at);
@@ -1148,7 +1153,11 @@ fn materialize(
     let pet_guid = live.guid;
     // The owner's initial CREATE reads the saved bar, happiness and Hunter swing range.
     super::pet::forget_orders(ctx, pet.owner_guid);
+    // Pet::Create sets melee sheath and the three pet misc flags before AddToMap.
+    live.unit_bytes_2 = (live.unit_bytes_2 & !0xffff) | 0x3801;
     mark_live_pet_kind(ctx, &live, pet.pet_id, 0);
+    // Make identity available to the first visibility grant, before any VALUES relay.
+    publish_hunter_pet_protocol(ctx, &pet, pet_guid);
     super::spawn::insert_creature_entity(ctx, live);
     if revive_percent.is_some() {
         crate::spell::warlock::clear_sacrifice(ctx, pet.owner_guid);
@@ -1156,6 +1165,7 @@ fn materialize(
     super::hunter_pet_aura::restore(ctx, pet.pet_id, pet_guid);
     if let Some(live) = ctx.db.game_world_entity().guid().find(pet_guid) {
         super::pet_spell::pet_built(ctx, &live);
+        crate::native::pet::start_following(ctx, &live);
     }
     let saved_health = pet.saved_health;
     super::pet_stats::settle_vitals(

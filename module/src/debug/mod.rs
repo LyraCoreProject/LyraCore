@@ -229,7 +229,7 @@ pub fn debug_grant_pet(
     creature_entry: u32,
 ) -> Result<(), String> {
     let beast = spawn_at_feet(ctx, character_guid, creature_entry, PET_BEAST_OFFSET)?;
-    crate::creatures::hunter_pet::tame_creature(ctx, character_guid, beast)
+    crate::creatures::hunter_pet::tame_creature(ctx, character_guid, beast, 13481)
         .map_err(|refusal| refusal.to_string())?;
     // Taming arms the beast's spawn to return; the fixture beast never does.
     ctx.db.game_creature_spawn().guid().delete(beast);

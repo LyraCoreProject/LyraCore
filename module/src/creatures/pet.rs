@@ -641,7 +641,7 @@ pub(crate) fn script_command(
 /// Unit::UpdateSpeed normalizes a player pet's combat speed after patch 1.9.
 const PET_RUN_RATE: f32 = 1.14286;
 
-pub(super) fn attack_run_speed(ctx: &ReducerContext, guid: u64) -> f32 {
+pub(crate) fn attack_run_speed(ctx: &ReducerContext, guid: u64) -> f32 {
     crate::modifiers::effective_move_speed(ctx, guid, constants::speeds::RUN) * PET_RUN_RATE
 }
 

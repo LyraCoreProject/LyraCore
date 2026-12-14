@@ -17,8 +17,24 @@ symbol = "WorldSession::HandleListStabledPetsOpcode"
 [real_client]
 status = "unverified"
 
+[[deliberate_deviations]]
+id = "pet_cooldowns_follow_the_client_reader"
+result = "SMSG_PET_SPELLS uses a u8 cooldown count and u16 cooldown spell IDs. vmangos writes u16 and u32 respectively."
+reason = "The 1.12.1 client handler 0x4bd990 reads 12 bytes per cooldown. Known spells precede this list and retain their full 32-bit values."
+source = "https://github.com/samwhosung/benilla-re/blob/1a97971/systems/ui/petbar.md#L106-L111"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/pet.rs"
+function = "hunter_create_preserves_the_renamed_identity_and_the_taming_spell"
+rung = "codec"
+
+[[tests]]
+path = "module/src/creatures/pet_training.rs"
+function = "wolf_family_passives_match_the_recorded_stable_and_action_bar_order"
+rung = "unit"
+
 [[known_gaps]]
-description = "Not yet compared field by field with pet_stables; the implementer measures it with tier 1."
+description = "Recheck the retrieved wolf CREATE, run speed, owner updates and spell order against the Tier 1 recording."
 path = "module/src/native/stable.rs"
 symbol = "receive"
 evidence = "Scenario pet_stables step stable. vmangos d9173eca src/game/Handlers/NPCHandler.cpp:609 WorldSession::HandleStablePet."
