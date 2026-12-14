@@ -1164,7 +1164,12 @@ fn nearby(
     listeners
 }
 
-pub(crate) fn speech(ctx: &ReducerContext, speaker: &WorldEntity, event: &ChatEvent) {
+pub(crate) fn speech(
+    ctx: &ReducerContext,
+    speaker: &WorldEntity,
+    event: &ChatEvent,
+    broadcast_id: Option<u32>,
+) {
     let name = if speaker.is_player() {
         None
     } else {
@@ -1173,21 +1178,36 @@ pub(crate) fn speech(ctx: &ReducerContext, speaker: &WorldEntity, event: &ChatEv
         };
         Some(template.name)
     };
-    let message = packet(ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(
-        codec::build_chat_message_to(
-            speaker.guid,
-            name,
-            event.target_guid,
-            event.chat_type,
-            event.language,
-            event.message.clone(),
-            if speaker.is_player() {
-                chat_tag_for(speaker.player_flags)
-            } else {
-                0
-            },
-        ),
-    )));
+    let build = |text| {
+        packet(ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(
+            codec::build_chat_message_to(
+                speaker.guid,
+                name.clone(),
+                event.target_guid,
+                event.chat_type,
+                event.language,
+                text,
+                if speaker.is_player() {
+                    chat_tag_for(speaker.player_flags)
+                } else {
+                    0
+                },
+            ),
+        )))
+    };
+    let message = build(event.message.clone());
+    let deliver = |guid| {
+        use crate::game_creature_ai_broadcast_text;
+        let translated = broadcast_id.and_then(|id| {
+            let locale = super::world_session(ctx, guid)?.locale;
+            let key = lyracore_shared::chat::localized_broadcast_id(id, locale)?;
+            let row = ctx.db.game_creature_ai_broadcast_text().id().find(key)?;
+            let gender = crate::creatures::catalogue::display_gender(ctx, speaker.display_id);
+            crate::chat::normalized_message(row.text_for_gender(gender)).map(&build)
+        });
+        let packet = translated.as_ref().unwrap_or(&message);
+        super::send_raw_to_character(ctx, guid, packet.opcode, packet.body.clone());
+    };
     if event.chat_type == broadcast_chat::CREATURE_WHISPER {
         if ctx
             .db
@@ -1198,12 +1218,7 @@ pub(crate) fn speech(ctx: &ReducerContext, speaker: &WorldEntity, event: &ChatEv
                 crate::helpers::in_same_partition(&target, speaker.map_id, speaker.instance_id)
             })
         {
-            super::send_raw_to_character(
-                ctx,
-                event.target_guid,
-                message.opcode,
-                message.body.clone(),
-            );
+            deliver(event.target_guid);
         }
     } else if broadcast_chat::is_zone_wide(event.chat_type) {
         if speaker.zone_id == 0 {
@@ -1224,12 +1239,7 @@ pub(crate) fn speech(ctx: &ReducerContext, speaker: &WorldEntity, event: &ChatEv
                     crate::helpers::in_same_partition(&target, speaker.map_id, speaker.instance_id)
                 })
             {
-                super::send_raw_to_character(
-                    ctx,
-                    owner.character_guid,
-                    message.opcode,
-                    message.body.clone(),
-                );
+                deliver(owner.character_guid);
             }
         }
     } else {
@@ -1241,12 +1251,7 @@ pub(crate) fn speech(ctx: &ReducerContext, speaker: &WorldEntity, event: &ChatEv
             && !crate::package_config::enabled(ctx, "chat", "AllowTwoSide.Interaction.Chat");
         for listener in nearby(ctx, speaker, range, Delivery::Speech) {
             if !team_only || lyracore_shared::faction::same_team(speaker.race(), listener.race()) {
-                super::send_raw_to_character(
-                    ctx,
-                    listener.guid,
-                    message.opcode,
-                    message.body.clone(),
-                );
+                deliver(listener.guid);
             }
         }
     }

@@ -101,6 +101,7 @@ pub(crate) trait EventAiWorld {
         chat_type: u8,
         language: u8,
         message: String,
+        broadcast_id: Option<u32>,
     ) -> bool;
     fn eventai_script_taxi(&mut self, player: u64, path: u32) -> bool;
     fn eventai_meeting_stone(&mut self, player: u64, area: u32) -> bool;
@@ -1394,7 +1395,7 @@ fn speak<W: EventAiWorld>(
     {
         return false;
     }
-    world.eventai_deliver_line(speaker, target_guid, chat_type, language, message)
+    world.eventai_deliver_line(speaker, target_guid, chat_type, language, message, picked)
 }
 
 fn finish_opportunity<W: EventAiWorld>(
@@ -2364,17 +2365,19 @@ impl EventAiWorld for DatabaseWorld<'_> {
         chat_type: u8,
         language: u8,
         message: String,
+        broadcast_id: Option<u32>,
     ) -> bool {
         let Some(creature) = self.ctx.db.game_world_entity().guid().find(speaker_guid) else {
             return false;
         };
-        crate::chat::apply_send_chat_to(
+        crate::chat::apply_broadcast_to(
             self.ctx,
             creature,
             target_guid,
             chat_type,
             language,
             message,
+            broadcast_id,
         )
         .is_ok()
     }

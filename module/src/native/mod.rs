@@ -324,6 +324,7 @@ mod proof {
 
         fn session() -> Session {
             Session {
+                locale: 0,
                 account_id: 7,
                 session_key: vec![0x5a; 40],
                 identity: Some(Identity::from_byte_array([1; 32])),
@@ -425,6 +426,8 @@ pub struct NativePlayer {
     pub release_timer: bool,
     #[default(false)]
     pub cinematic_active: bool,
+    #[default(0u8)]
+    pub locale: u8,
 }
 
 pub(crate) fn group_event(

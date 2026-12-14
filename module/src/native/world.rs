@@ -334,7 +334,14 @@ pub(super) fn enter_character(
             ..connection
         });
     super::admission::entered(ctx, connection.connection_id);
+    use crate::game_session;
     ctx.db.game_native_player().insert(NativePlayer {
+        locale: ctx
+            .db
+            .game_session()
+            .account_id()
+            .find(account_id)
+            .map_or(0, |session| session.locale),
         connection_id: connection.connection_id,
         character_guid: guid,
         account_id,

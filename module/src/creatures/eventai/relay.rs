@@ -2776,13 +2776,14 @@ fn apply_leaf_for_pair(
                 // A state emote can update the same entity that zone chat writes.
                 source = speaker()?;
             }
-            crate::chat::apply_send_chat_to(
+            crate::chat::apply_broadcast_to(
                 ctx,
                 source,
                 target_guid,
                 chat_type,
                 line.language_id,
                 message,
+                Some(id),
             )
         }
         RelayInstruction::SetVariable(variable) => {

@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos.rs", function = "dark_iron_raider_uses_the_listeners_german_broadcast", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "instance_guid_writes_keep_the_final_source_and_raw_zero", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "eternal_flame_850220_adds_to_the_instance_field", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "incarcerator_1031602_casts_on_the_nearest_emberseer", rung = "unit" },
@@ -809,12 +810,6 @@ description = "Script command 91 (SCRIPT_COMMAND_LOAD_CREATURE_SPAWN) is refused
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 19 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
-
-[[known_gaps]]
-description = "EventAI speech uses one base string for every listener. On aggro, a Dark Iron Raider (2149) says 'Get him!' even to a German client, which should receive 'Schnappt ihn!'"
-path = "module/src/creatures/eventai/engine.rs"
-symbol = "eventai_broadcast"
-evidence = "vmangos d9173eca creature_ai_events and creature_ai_scripts 214901 select broadcast 512 with male_text_loc3 in locales_broadcast_text. src/game/Objects/Object.cpp:3475-3480 uses LocalizedPacketDo. src/game/Chat/MonsterChatBuilder.h:61 and src/game/ObjectMgr.cpp:10060-10078 select by locale and gender. Core c16fa4b8f importer/src/eventai_vmangos.rs:151-152 stores base variants. engine.rs:1363-1378,1569-1588 selects by display gender and passes one resolved message to apply_send_chat_to without the broadcast ID."
 
 [[known_gaps]]
 description = "Delayed scripts resolve a map event’s source, target and first matching extra creature (selectors 22–24) only for units. GameObject participants remain unsupported for those selectors. Recursive notifications of the same event and data are suppressed and nesting stops at 16."

@@ -240,6 +240,31 @@
       },
       "locked_rows": 11108
     },
+    "locales_broadcast_text": {
+      "columns": {
+        "integer": [
+          "entry"
+        ],
+        "text": [
+          "female_text_loc1",
+          "female_text_loc2",
+          "female_text_loc3",
+          "female_text_loc4",
+          "female_text_loc5",
+          "female_text_loc6",
+          "female_text_loc7",
+          "female_text_loc8",
+          "male_text_loc1",
+          "male_text_loc2",
+          "male_text_loc3",
+          "male_text_loc4",
+          "male_text_loc5",
+          "male_text_loc6",
+          "male_text_loc7",
+          "male_text_loc8"
+        ]
+      }
+    },
     "script_texts": {
       "columns": {
         "integer": [

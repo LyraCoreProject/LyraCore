@@ -146,6 +146,15 @@ impl Row {
         self.with(column, value)
     }
 
+    pub(crate) fn replace_value(&mut self, column: &str, value: impl Into<Value>) {
+        let (_, old) = self
+            .0
+            .iter_mut()
+            .find(|(name, _)| name == column)
+            .expect("existing column");
+        *old = value.into();
+    }
+
     /// The row's values in naming order, as one SQL `VALUES` tuple renders them.
     #[cfg(test)]
     pub(crate) fn values_text(&self) -> String {

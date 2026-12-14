@@ -2053,6 +2053,7 @@ pub(super) mod fixture_parts {
                     proven: None,
                 });
             ctx.db.game_native_player().insert(NativePlayer {
+                locale: 0,
                 connection_id,
                 character_guid: guid,
                 account_id: guid,

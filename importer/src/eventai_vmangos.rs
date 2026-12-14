@@ -509,6 +509,32 @@ impl Source {
             let (id, broadcast) = broadcast(row)?;
             broadcasts.insert(id, broadcast);
         }
+        for row in source.rows("locales_broadcast_text")?.iter() {
+            let id = row.number("entry")?;
+            for locale in 1..=8 {
+                let Some(key) = lyracore_shared::chat::localized_broadcast_id(id, locale) else {
+                    continue;
+                };
+                let Some(base) = broadcasts.get(&id) else {
+                    continue;
+                };
+                let male = row
+                    .optional_text(&format!("male_text_loc{locale}"))?
+                    .unwrap_or_default();
+                let female = row
+                    .optional_text(&format!("female_text_loc{locale}"))?
+                    .unwrap_or_default();
+                if let Some(row) = localized_line(&base.row, key, male, female) {
+                    broadcasts.insert(
+                        key,
+                        Broadcast {
+                            row,
+                            supported: false,
+                        },
+                    );
+                }
+            }
+        }
         for row in source.rows("script_texts")?.iter() {
             if let Some((id, line)) = script_text(row)? {
                 ensure!(
@@ -977,7 +1003,14 @@ impl Source {
         plan.definition_batches = pack_definition_batches(&plan.definition_rows);
         plan.broadcast_rows = used_texts
             .into_iter()
-            .map(|id| self.broadcasts[&id].row.clone())
+            .flat_map(|id| {
+                std::iter::once(self.broadcasts[&id].row.clone()).chain((1..=8).filter_map(
+                    move |locale| {
+                        let key = lyracore_shared::chat::localized_broadcast_id(id, locale)?;
+                        Some(self.broadcasts.get(&key)?.row.clone())
+                    },
+                ))
+            })
             .collect();
         plan.summon_rows = summons.into_values().collect();
         plan.relay_definition_batches = vec![plan.relay_definition_rows.join("\n")];
@@ -4227,4 +4260,43 @@ mod tests {
         let (plan, _) = source.assemble(&HashSet::from([15341]), &HashSet::from([15341]));
         assert!(plan.definition_rows.is_empty());
     }
+}
+
+fn localized_line(
+    base: &crate::load::Row,
+    key: u32,
+    male: &str,
+    female: &str,
+) -> Option<crate::load::Row> {
+    use crate::load::Value;
+    let has_female = matches!(base.get("female_text"),Some(Value::Text(s)) if !s.is_empty());
+    if male.is_empty() && (!has_female || female.is_empty()) {
+        return None;
+    }
+    let mut row = base.clone();
+    row.replace_value("id", key);
+    if !male.is_empty() {
+        row.replace_value("male_text", male);
+    }
+    if has_female && !female.is_empty() {
+        row.replace_value("female_text", female);
+    }
+    Some(row)
+}
+
+#[test]
+fn dark_iron_raider_uses_the_listeners_german_broadcast() {
+    use crate::load::{Row, Value};
+    use lyracore_shared::chat::localized_broadcast_id;
+    let base = Row::new()
+        .with("id", 512u32)
+        .with("male_text", "Get him!")
+        .with("female_text", "");
+    let key = localized_broadcast_id(512, 3).unwrap();
+    let de = localized_line(&base, key, "Schnappt ihn!", "").unwrap();
+    assert!(matches!(de.get("male_text"),Some(Value::Text(s)) if s=="Schnappt ihn!"));
+    assert!(matches!(base.get("male_text"),Some(Value::Text(s)) if s=="Get him!"));
+    assert!(localized_line(&base, key, "", "").is_none());
+    assert!(localized_broadcast_id(512, 0).is_none());
+    assert!(localized_broadcast_id((-112i32) as u32, 3).is_none());
 }

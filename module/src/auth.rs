@@ -82,6 +82,8 @@ pub struct Session {
     pub identity: Option<Identity>,
     pub created_at: Timestamp,
     pub expires_at: Timestamp,
+    #[default(0u8)]
+    pub locale: u8,
 }
 
 pub(crate) const SESSION_TTL_MICROS: i64 = 3_600_000_000;
@@ -408,6 +410,16 @@ pub fn establish_session(
     session_key: Vec<u8>,
     bound_identity: Identity,
 ) -> Result<(), String> {
+    establish_session_with_locale(ctx, account_id, session_key, bound_identity, 0)
+}
+
+pub(crate) fn establish_session_with_locale(
+    ctx: &ReducerContext,
+    account_id: u64,
+    session_key: Vec<u8>,
+    bound_identity: Identity,
+    locale: u8,
+) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     let accounts = ctx.db.game_account();
     let mut acc = accounts
@@ -423,6 +435,7 @@ pub fn establish_session(
         .unwrap_or(now);
     let sessions = ctx.db.game_session();
     let row = Session {
+        locale,
         account_id,
         session_key,
         identity: Some(bound_identity),

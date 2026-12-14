@@ -1562,6 +1562,7 @@ mod tests {
             gm_level: u8::MAX,
         };
         let session = crate::auth::Session {
+            locale: 0,
             account_id: u64::MAX,
             session_key: vec![0xff; 40],
             identity,
