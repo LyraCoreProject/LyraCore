@@ -129,9 +129,9 @@ impl AoiViewer {
                             lyracore_shared::spatial::cell_id_at(x, y)
                         })
                 },
-                |(_, cell)| cell,
+                |target| target.cell,
             ),
-            focus: possession.map_or(0, |(guid, _)| guid),
+            focus: 0,
             remote: false,
             is_ghost: entity.player_flags & GHOST != 0,
         }
@@ -182,6 +182,9 @@ impl Sight {
                 lyracore_shared::spatial::MAP_COORD_MAX - (n as f32 + 0.5) * GRID_CELL_SIZE
             };
             (eye.x, eye.y) = (center(x), center(y));
+        } else if let Some(target) = crate::native::charm::possession_focus(ctx, &viewer) {
+            eye = position(ctx, &target);
+            radius = bounding_radius(ctx, &target);
         } else if let Some(point) = crate::spell::ground_area::focus_position(ctx, &viewer) {
             (eye.x, eye.y, eye.z) = point;
             radius = OBJECT_RADIUS;
@@ -710,18 +713,6 @@ pub(crate) fn entity_changed(
     old: Option<&WorldEntity>,
     entity: &WorldEntity,
 ) {
-    if entity.unit_flags & lyracore_shared::constants::unit_flags::POSSESSED != 0
-        && old.is_none_or(|before| {
-            (before.map_id, before.instance_id, before.cell)
-                != (entity.map_id, entity.instance_id, entity.cell)
-        })
-    {
-        if let Some(charm) =
-            crate::spell::charm::held(ctx, entity.guid).filter(|charm| !charm.camera_reset)
-        {
-            refresh_camera(ctx, charm.charmer_guid);
-        }
-    }
     // Compare the two writes. Live positions for both would sample the same
     // spline and miss an update. Visibility below uses the current pose.
     let moved = old.is_some_and(|old| {
@@ -729,6 +720,15 @@ pub(crate) fn entity_changed(
             || old.instance_id != entity.instance_id
             || (old.x, old.y, old.z) != (entity.x, entity.y, entity.z)
     });
+    if entity.unit_flags & lyracore_shared::constants::unit_flags::POSSESSED != 0
+        && (old.is_none() || moved)
+    {
+        if let Some(charm) =
+            crate::spell::charm::held(ctx, entity.guid).filter(|charm| !charm.camera_reset)
+        {
+            refresh_camera(ctx, charm.charmer_guid);
+        }
+    }
     let viewers = ctx.db.game_aoi_viewer();
     if let Some(previous) = viewers.guid().find(entity.guid) {
         if entity.is_player() {
