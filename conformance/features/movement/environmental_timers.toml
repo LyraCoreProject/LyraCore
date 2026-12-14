@@ -43,11 +43,10 @@ path = "module/tests/terrain_generation.rs"
 function = "underwater_arrival_dry_reentry_and_lethal_drowning_use_the_terrain_sample"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "An Aura that increases underwater breathing time leaves the Character with the same 60 seconds of air. vmangos scales the breath timer duration."
-path = "module/src/breath.rs"
-symbol = "update_breath_edge"
-evidence = "Source reading at d9173eca. SpellAuras.cpp Aura::HandleModWaterBreathing passes the SPELL_AURA_MOD_WATER_BREATHING multiplier to Player.cpp Player::SetWaterBreathingIntervalMultiplier. update_breath_edge and advance_breath use FULL_AIR_MICROS."
+[[tests]]
+path = "module/tests/terrain_generation.rs"
+function = "increased_breath_preserves_air_spent_and_survives_the_next_tick"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "Magma without a liquid spell never starts a lava damage timer in LyraCore. vmangos periodically deals fire damage subject to immunity, absorption and resistance."
