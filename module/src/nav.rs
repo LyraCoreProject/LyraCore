@@ -1,9 +1,11 @@
+mod random;
 use crate::geometry_generation::{self, GeometryKind};
 use lyracore_shared::movement_path::chase_step;
 #[cfg(feature = "debug_reducers")]
 use lyracore_shared::nav::OBS_DIM;
 use lyracore_shared::nav::{self, OBS_BYTES, WALK_BYTES, WALK_DIM};
 use lyracore_shared::terrain::{cell_index, cell_key};
+pub(crate) use random::ground_point;
 use spacetimedb::{reducer, table, ReducerContext, Table};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -20,6 +22,9 @@ pub struct NavigationCell {
     pub base_z: f32,
     pub walk: Vec<u8>,
     pub obs: Vec<u8>,
+    /// Empty without a mesh, otherwise format version followed by whole polygons.
+    #[default(Vec::<u8>::new())]
+    pub polygons: Vec<u8>,
 }
 
 crate::outside_table_catalog!(game_navigation_cell);
@@ -150,7 +155,10 @@ pub(crate) fn obstruction_top(ctx: &ReducerContext, map_id: u32, x: f32, y: f32)
 }
 
 fn same_cell(a: &NavigationCell, b: &NavigationCell) -> bool {
-    a.base_z.to_bits() == b.base_z.to_bits() && a.walk == b.walk && a.obs == b.obs
+    a.base_z.to_bits() == b.base_z.to_bits()
+        && a.walk == b.walk
+        && a.obs == b.obs
+        && a.polygons == b.polygons
 }
 
 fn check_cell(map_id: u32, key: u64, walk: &[u8], obs: &[u8]) -> Result<(), String> {
@@ -185,6 +193,16 @@ pub fn append_navigation_cells(
             ));
         }
         check_cell(generation.map_id, cell.key, &cell.walk, &cell.obs)?;
+        if !cell.polygons.is_empty() {
+            let mut bytes = cell
+                .polygons
+                .strip_prefix(&[1])
+                .ok_or("unknown polygon format")?;
+            while !bytes.is_empty() {
+                lyracore_shared::nav::polygon::Polygon::read(&mut bytes)
+                    .ok_or("invalid navigation polygon")?;
+            }
+        }
         match cells
             .by_generation_cell()
             .filter((generation_id, cell.key))
@@ -313,6 +331,7 @@ pub(crate) fn put_fixture_cells(
             base_z: fixture.base_z,
             walk: fixture.walk,
             obs: fixture.obs,
+            polygons: Vec::new(),
         });
     }
     generation.expected_cells = generation.stored_cells;

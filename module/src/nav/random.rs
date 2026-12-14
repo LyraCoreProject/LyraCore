@@ -1,0 +1,402 @@
+//! Map::GetWalkRandomPosition, DetourNavMeshQuery and DetourCommon at
+//! vmangos d9173eca. Coordinates here are world XYZ (Detour uses YZX).
+use super::*;
+use lyracore_shared::nav::polygon::{Point, Polygon};
+use std::collections::BTreeMap;
+
+type Mesh = BTreeMap<u32, Polygon>;
+
+pub(crate) fn ground_point(
+    ctx: &ReducerContext,
+    map: u32,
+    center: Point,
+    radius: f32,
+    mut roll: impl FnMut() -> f32,
+) -> Option<Point> {
+    let distance = radius * roll();
+
+    if let Some(generation) =
+        geometry_generation::active(ctx, GeometryKind::Navigation, map).filter(|_| nav_enabled(ctx))
+    {
+        // FindWalkPoly searches five yards horizontally from the authored center.
+        let range = |value: f32| {
+            let reach = radius + 5.0;
+            cell_index(value + reach).unwrap_or(0)..=cell_index(value - reach).unwrap_or(1023)
+        };
+        let ys = range(center[1]);
+        let cells = ctx.db.game_navigation_cell().by_generation_cell();
+        // Mesh availability is map-wide. A missing tile on a loaded map
+        // fails FindWalkPoly rather than drawing an unrestricted direction.
+        if cells
+            .filter(generation)
+            .next()
+            .is_some_and(|row| !row.polygons.is_empty())
+        {
+            let mut mesh = Mesh::new();
+            for x in range(center[0]) {
+                let keys = cell_key(map, x, *ys.start())..=cell_key(map, x, *ys.end());
+                for cell in cells.filter((generation, keys)) {
+                    let Some(mut bytes) = cell.polygons.strip_prefix(&[1]) else {
+                        continue;
+                    };
+
+                    while !bytes.is_empty() {
+                        let p = Polygon::read(&mut bytes)?;
+                        mesh.entry(p.id).or_insert(p);
+                    }
+                }
+            }
+            return sample(&mesh, center, radius, distance, &mut roll);
+        }
+    }
+    let (sin, cos) = (roll() * std::f32::consts::TAU).sin_cos();
+    valid([
+        center[0] + distance * cos,
+        center[1] + distance * sin,
+        center[2],
+    ])
+}
+
+fn valid(p: Point) -> Option<Point> {
+    let bound = lyracore_shared::spatial::MAP_COORD_MAX - 0.5;
+    (p[0].abs() <= bound && p[1].abs() <= bound && p[2].is_finite()).then_some(p)
+}
+
+fn area(a: Point, b: Point, c: Point) -> f32 {
+    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+}
+
+fn squared(a: Point, b: Point) -> f32 {
+    (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)
+}
+
+fn lerp(a: Point, b: Point, t: f32) -> Point {
+    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
+}
+
+fn project(a: Point, b: Point, p: Point) -> Point {
+    let dot = (p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1]);
+    lerp(
+        a,
+        b,
+        (dot / squared(a, b).max(f32::MIN_POSITIVE)).clamp(0.0, 1.0),
+    )
+}
+
+fn edge(p: &Polygon, i: usize) -> (Point, Point) {
+    (p.vertices[i], p.vertices[(i + 1) % p.vertices.len()])
+}
+
+fn closest(poly: &Polygon, p: Point) -> (Point, bool) {
+    let vertex = |i: u8| {
+        let i = usize::from(i);
+        if i < poly.vertices.len() {
+            poly.vertices[i]
+        } else {
+            poly.detail[i - poly.vertices.len()]
+        }
+    };
+    let mut best = poly.vertices[0];
+    for &[a, b, c, flags] in &poly.triangles {
+        let [a, b, c] = [a, b, c].map(vertex);
+        let total = area(a, b, c);
+        let u = area(a, p, c) / total;
+        let v = area(a, b, p) / total;
+        if u >= 0.0 && v >= 0.0 && u + v <= 1.0 {
+            return (
+                [p[0], p[1], a[2] + u * (b[2] - a[2]) + v * (c[2] - a[2])],
+                true,
+            );
+        }
+        for (i, (from, to)) in [(a, b), (b, c), (c, a)].into_iter().enumerate() {
+            if flags & (1 << (2 * i)) != 0 {
+                let q = project(from, to, p);
+                if squared(q, p) < squared(best, p) {
+                    best = q;
+                }
+            }
+        }
+    }
+    (best, false)
+}
+
+fn nearest(mesh: &Mesh, p: Point) -> Option<(u32, Point)> {
+    let mut best = None;
+    let mut score = f32::INFINITY;
+    for poly in mesh.values() {
+        if [5.0, 5.0, 10.0].into_iter().enumerate().any(|(i, r)| {
+            poly.vertices.iter().all(|q| q[i] < p[i] - r)
+                || poly.vertices.iter().all(|q| q[i] > p[i] + r)
+        }) {
+            continue;
+        }
+        let (q, over) = closest(poly, p);
+        let dz = (q[2] - p[2]).abs();
+        let d = if over {
+            (dz - poly.climb).max(0.0).powi(2)
+        } else {
+            squared(q, p) + dz * dz
+        };
+        if d < score {
+            score = d;
+            best = Some((poly.id, q));
+        }
+    }
+    best.filter(|(_, q)| q[2] <= p[2] + 3.0)
+}
+
+// Internal edges carry an exact neighbour number. At tile seams Detour
+// connects overlapping external edges on opposite sides within climb height.
+fn portals(mesh: &Mesh, p: &Polygon, i: usize) -> Vec<(u32, Point, Point)> {
+    let n = p.neighbours[i];
+    if n == 0 {
+        return Vec::new();
+    }
+    let (a, b) = edge(p, i);
+    if n & 0x8000 == 0 {
+        let id = (p.id & 0xffff0000) | u32::from(n);
+        return if mesh.contains_key(&id) {
+            vec![(id, a, b)]
+        } else {
+            Vec::new()
+        };
+    }
+    let mut links = Vec::new();
+    for other in mesh.values().filter(|q| q.id >> 16 != p.id >> 16) {
+        for (j, &side) in other.neighbours.iter().enumerate() {
+            if side != (n ^ 4) {
+                continue;
+            }
+            let (c, d) = edge(other, j);
+            let axis = usize::from(n & 2 != 0);
+            let fixed = 1 - axis;
+            if (a[fixed] - c[fixed]).abs() > 0.01 {
+                continue;
+            }
+            let lo = a[axis].min(b[axis]).max(c[axis].min(d[axis]));
+            let hi = a[axis].max(b[axis]).min(c[axis].max(d[axis]));
+            if hi - lo < 0.02 {
+                continue;
+            }
+            let at = |x: f32| lerp(a, b, (x - a[axis]) / (b[axis] - a[axis]));
+            let (u, v) = (at(lo + 0.01), at(hi - 0.01));
+            let dz = |q: Point| q[2] - project(c, d, q)[2];
+            if dz(u) * dz(v) <= 0.0 || dz(u).abs().min(dz(v).abs()) <= 2.0 * other.climb {
+                // dtLink stores the overlap as two unsigned bytes along this edge.
+                let portal = |x: f32| {
+                    let t = (x - a[axis]) / (b[axis] - a[axis]);
+                    lerp(a, b, (t.clamp(0.0, 1.0) * 255.0) as u8 as f32 / 255.0)
+                };
+                links.push((other.id, portal(lo), portal(hi)));
+            }
+        }
+    }
+    links
+}
+
+fn random_poly(
+    mesh: &Mesh,
+    start: u32,
+    center: Point,
+    radius: f32,
+    roll: &mut impl FnMut() -> f32,
+) -> u32 {
+    let mut nodes = HashMap::from([(start, (center, 0.0_f32, false))]);
+    let mut open = vec![start];
+    let mut selected = start;
+    let mut sum = 0.0;
+    while !open.is_empty() {
+        let (idx, _) = open
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| nodes[*a].1.total_cmp(&nodes[*b].1))
+            .unwrap();
+        let id = open.swap_remove(idx);
+        let (pos, cost, closed) = nodes.get_mut(&id).unwrap();
+        *closed = true;
+        let (pos, cost) = (*pos, *cost);
+        let p = &mesh[&id];
+        let weight = p.vertices[1..]
+            .windows(2)
+            .map(|v| area(p.vertices[0], v[0], v[1]))
+            .sum::<f32>();
+        sum += weight;
+        if roll() * sum <= weight {
+            selected = id;
+        }
+        for i in 0..p.vertices.len() {
+            for (next, a, b) in portals(mesh, p, i) {
+                if squared(center, project(a, b, center)) > radius * radius {
+                    continue;
+                }
+                if nodes.len() >= 2048 && !nodes.contains_key(&next) {
+                    continue;
+                }
+                let (q, best, closed) =
+                    nodes
+                        .entry(next)
+                        .or_insert((lerp(a, b, 0.5), f32::INFINITY, false));
+                let total = cost + (squared(pos, *q) + (pos[2] - q[2]).powi(2)).sqrt();
+                if !*closed && total < *best {
+                    if best.is_infinite() {
+                        open.push(next);
+                    }
+                    *best = total;
+                }
+            }
+        }
+    }
+    selected
+}
+
+fn random_point(p: &Polygon, s: f32, t: f32) -> Point {
+    let a = p.vertices[0];
+    let fan = p.vertices[1..].windows(2);
+    let mut threshold = s * fan
+        .clone()
+        .map(|v| area(a, v[0], v[1]).max(0.001))
+        .sum::<f32>();
+    for pair in fan {
+        let weight = area(a, pair[0], pair[1]);
+        if threshold < weight {
+            let u = threshold / weight;
+            let v = t.sqrt();
+            return std::array::from_fn(|i| {
+                (1.0 - v) * a[i] + (1.0 - u) * v * pair[0][i] + u * v * pair[1][i]
+            });
+        }
+        threshold -= weight;
+    }
+    lerp(a, *p.vertices.last().unwrap(), t.sqrt())
+}
+
+fn cast(mesh: &Mesh, mut id: u32, from: Point, mut end: Point) -> Option<Point> {
+    let mut last = id;
+    for visited in 0..mesh.len() {
+        // The caller supplies a ten-reference buffer, but raycast keeps
+        // walking beyond it to find the actual hit normal.
+        if visited < 10 {
+            last = id;
+        }
+        let p = &mesh[&id];
+        let mut exit = None;
+        let mut t = 1.0;
+        for i in 0..p.vertices.len() {
+            let (a, b) = edge(p, i);
+            let start = area(a, b, from);
+            let finish = area(a, b, end);
+            if finish < 0.0 && start > finish && start / (start - finish) < t {
+                t = start / (start - finish);
+                exit = Some(i);
+            }
+        }
+        let Some(i) = exit else { break };
+        let hit = lerp(from, end, t);
+        if let Some((next, _, _)) = portals(mesh, p, i)
+            .into_iter()
+            .find(|&(_, a, b)| squared(hit, project(a, b, hit)) < 0.0001)
+        {
+            id = next;
+            continue;
+        }
+        let (a, b) = edge(p, i);
+        let offset = 0.5 / squared(a, b).sqrt();
+        end[0] -= (b[1] - a[1]) * offset;
+        end[1] += (b[0] - a[0]) * offset;
+        break;
+    }
+    let q = closest(&mesh[&last], end).0;
+    valid(q)
+}
+
+fn sample(
+    mesh: &Mesh,
+    center: Point,
+    radius: f32,
+    distance: f32,
+    roll: &mut impl FnMut() -> f32,
+) -> Option<Point> {
+    let (start, from) = nearest(mesh, center)?;
+    let id = random_poly(mesh, start, from, radius, roll);
+    let q = valid(random_point(&mesh[&id], roll(), roll()))?;
+    let d = squared(center, q).sqrt();
+    if d == 0.0 {
+        return None;
+    }
+    let mut end = center;
+    for i in 0..2 {
+        end[i] += distance * (center[i] - q[i]) / d;
+    }
+    cast(mesh, start, from, end)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn square(id: u32, x: f32, width: f32) -> Polygon {
+        Polygon {
+            id,
+            climb: 1.0,
+            vertices: vec![
+                [x, -1., 2.],
+                [x + width, -1., 2.],
+                [x + width, 1., 2.],
+                [x, 1., 2.],
+            ],
+            neighbours: vec![0; 4],
+            detail: Vec::new(),
+            triangles: vec![[0, 1, 2, 5], [0, 2, 3, 20]],
+        }
+    }
+
+    #[test]
+    fn command_three_samples_reachable_polygons_and_clips_the_opposite_ray() {
+        let mut start = square(1, -1., 2.);
+        let mut east = square(2, 1., 6.);
+        start.neighbours[1] = 2;
+        east.neighbours[3] = 1;
+        let mesh = Mesh::from([(1, start), (2, east), (3, square(3, -11., 10.))]);
+        // The eastern portal touches the circle. Its full polygon has three
+        // times the start area. The larger western polygon has no portal.
+        let center = [0., 0., 2.5];
+        for (draw, id) in [(0.74, 2), (0.76, 1)] {
+            let mut rolls = [0.5, draw].into_iter();
+            assert_eq!(
+                random_poly(&mesh, 1, center, 2., &mut || rolls.next().unwrap()),
+                id
+            );
+            assert_eq!(rolls.next(), None);
+        }
+        // The diagonal midpoint of the east polygon is (4,0). Cast west,
+        // offset the endpoint by the inward wall normal, then project.
+        for (distance, x) in [(1.25, -0.75), (2., -1.)] {
+            let mut rolls = [0.5, 0.74, 0.5, 0.25].into_iter();
+            assert_eq!(
+                sample(&mesh, center, 2., distance, &mut || rolls.next().unwrap()),
+                Some([x, 0., 2.])
+            );
+        }
+        assert_eq!(cast(&mesh, 1, center, [4., 0., 2.]), Some([4., 0., 2.]));
+        assert_eq!(nearest(&mesh, [0., 0., -2.]), None);
+    }
+
+    #[test]
+    fn ray_uses_the_tenth_visited_polygon_and_detail_height() {
+        let mut mesh = Mesh::new();
+        for id in 1..=12 {
+            let mut p = square(id, (id - 1) as f32, 1.);
+            p.neighbours[1] = id as u16 + 1;
+            p.neighbours[3] = id as u16 - 1;
+            mesh.insert(id, p);
+        }
+        assert_eq!(
+            cast(&mesh, 1, [0.5, 0., 2.], [11.5, 0., 2.]),
+            Some([10., 0., 2.])
+        );
+        let mut p = square(1, -1., 2.);
+        p.detail.push([0., 0., 3.]);
+        p.triangles = vec![[0, 1, 4, 1], [1, 2, 4, 1], [2, 3, 4, 1], [3, 0, 4, 1]];
+        assert_eq!(closest(&p, [0.5, 0., 0.]), ([0.5, 0., 2.5], true));
+    }
+}

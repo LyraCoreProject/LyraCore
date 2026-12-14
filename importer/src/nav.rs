@@ -1,3 +1,4 @@
+mod mmap;
 use anyhow::{bail, Context, Result};
 use lyracore_shared::nav::{
     derive_cell, merge_cells, sub_index, walk_set, NavCellData, OBS_BYTES, OBS_NONE, WALK_BYTES,
@@ -305,6 +306,7 @@ struct NavRow {
     base_z: f32,
     walk: Vec<u8>,
     obs: Vec<u8>,
+    polygons: Vec<u8>,
 }
 
 impl NavRow {
@@ -327,6 +329,8 @@ impl NavRow {
         digest.update(&self.walk);
         digest.update(&(self.stored_obs().len() as u32).to_le_bytes());
         digest.update(self.stored_obs());
+        digest.update(&(self.polygons.len() as u32).to_le_bytes());
+        digest.update(&self.polygons);
     }
 
     fn into_row(self) -> (u64, Row) {
@@ -336,7 +340,8 @@ impl NavRow {
             .with("key", key)
             .with("base_z", self.base_z)
             .with("walk", self.walk)
-            .with("obs", obs);
+            .with("obs", obs)
+            .with("polygons", self.polygons);
         (key, row)
     }
 }
@@ -351,6 +356,14 @@ fn plans(rows: Vec<NavRow>, source_identity: &str) -> Vec<Plan> {
         .into_iter()
         .map(|(map_id, mut rows)| {
             rows.sort_by_key(NavRow::key);
+            // A query exists for the entire map even in gaps between loaded tiles.
+            if rows.iter().any(|row| !row.polygons.is_empty()) {
+                for row in &mut rows {
+                    if row.polygons.is_empty() {
+                        row.polygons.push(1);
+                    }
+                }
+            }
             let mut digest = Plan::digest_start(Kind::Navigation, map_id, source_identity);
             for row in &rows {
                 row.digest(&mut digest);
@@ -422,6 +435,7 @@ fn rasterize_cell(cell: &crate::terrain::CellRow, tris: &[VmapTri]) -> Option<Na
         base_z: data.base_z,
         walk: data.walk,
         obs: data.obs,
+        polygons: Vec::new(),
     })
 }
 
@@ -676,9 +690,12 @@ pub(crate) fn run(
     }
     let data_dir = Path::new(data_dir);
     let mut chain = crate::collision::open_geometry_chain(data_dir)?;
+    let mmaps = std::env::var_os("VMANGOS_MMAPS")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| data_dir.join("mmaps"));
     let mut slice_rows = Vec::with_capacity(scope.bounded_slices.len());
     for slice in &scope.bounded_slices {
-        slice_rows.push(rasterize_slice(&mut chain, slice).with_context(|| {
+        slice_rows.push(rasterize_slice(&mut chain, slice, &mmaps).with_context(|| {
             format!(
                 "nav scope {} slice {} (map {})",
                 scope.name(),
@@ -712,6 +729,7 @@ pub(crate) fn run(
 fn rasterize_slice(
     chain: &mut PatchChain,
     slice: &crate::world_import_scope::BoundedMapSlice,
+    mmaps: &Path,
 ) -> Result<Vec<NavRow>> {
     let map_id = u32::try_from(slice.map_id).context("bounded slice map id is outside u32")?;
     let map_name = crate::terrain::map_dir(map_id)?;
@@ -886,6 +904,12 @@ fn rasterize_slice(
         }
     }
 
+    mmap::attach(
+        mmaps,
+        map_id,
+        (cell_x_min, cell_x_max, cell_y_min, cell_y_max),
+        &mut rows,
+    )?;
     Ok(rows)
 }
 
@@ -1075,6 +1099,7 @@ mod tests {
             cell_x,
             cell_y: 20,
             base_z: 1.5,
+            polygons: Vec::new(),
             walk: vec![0xFF; WALK_BYTES],
             obs: vec![if obstructed { 7 } else { OBS_NONE }; OBS_BYTES],
         };
@@ -1114,6 +1139,7 @@ mod tests {
             cell_x,
             cell_y,
             base_z: 0.0,
+            polygons: Vec::new(),
             walk: vec![0xFF; WALK_BYTES],
             obs: vec![OBS_NONE; OBS_BYTES],
         };

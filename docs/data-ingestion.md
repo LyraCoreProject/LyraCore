@@ -444,6 +444,12 @@ reserved taxi fixture. Flights already active retain their captured mount displa
 collision. `module/src/geometry_generation.rs` holds the lifecycle, `module/src/terrain.rs` and
 `module/src/nav.rs` the rows. A generation has a kind code: 0 terrain, 1 navigation.
 
+For command 3 random ground moves, `--nav` reads vmangos v6 Detour tiles from `mmaps/`
+under the supplied data directory. Set `VMANGOS_MMAPS` to use a separate tile directory.
+The importer reads `MMMXXYY.mmtile` files for the bounded slices, with the map number
+followed by world X and Y grid indices. Without tiles the map uses the random-angle
+fallback. On a map with tiles a failed polygon lookup keeps the authored center.
+
 For each map in the World Import Scope, the importer:
 
 1. Derives the generation id from a blake3 digest of the kind, the map, the source identity
@@ -455,11 +461,10 @@ For each map in the World Import Scope, the importer:
 3. Sends the cells to `append_terrain_cells` or `append_navigation_cells` as the BSATN of
    `Vec<TerrainCell>` or `Vec<NavigationCell>`, encoded by column name against the published
    table, in batches of at most 1,046,528 bytes. A terrain cell is 617 bytes, so 1,696 cells a
-   batch. A navigation cell is 1,564 bytes with an obstruction grid and 540 without, so 669 to
-   1,938 cells a batch; a cell whose grid holds no obstruction stores an empty `obs`, as
-   `game_nav_chunk` did. On a resumed generation the importer first reads the stored keys and
-   skips them; the Module also skips a cell it already holds unchanged and refuses one that
-   differs.
+   batch. A navigation cell takes 1,568 bytes with an obstruction grid and 544 without,
+   plus the variable-length polygon data. A cell with no obstruction stores an empty `obs`.
+   On a resumed generation the importer first reads the stored keys and skips them.
+   The Module also skips a cell it already holds unchanged and refuses one that differs.
 4. Calls `activate_geometry_generation`. It refuses a generation that holds fewer cells than
    expected. Otherwise it marks the map's active generation of that kind discarded and this one
    active, and bumps the navigation revision once, in one transaction that writes three rows.

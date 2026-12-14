@@ -181,44 +181,15 @@ fn random_position(
             }
         }
     }
-    let distance = radius * roll(state);
-    let mut angle = roll(state) * std::f32::consts::TAU;
-    if crate::nav::nav_enabled(ctx) {
-        // Lyra stores equal-area walk cells. Sample a walkable direction inside
-        // the disk, then cast the opposite ray at the independently rolled radius.
-        for _ in 0..16 {
-            let range = radius * roll(state).sqrt();
-            let (sin, cos) = angle.sin_cos();
-            if crate::nav::walkable(ctx, map, x + range * cos, y + range * sin) != Some(false) {
-                angle += std::f32::consts::PI;
-                break;
-            }
-            angle = roll(state) * std::f32::consts::TAU;
-        }
-    }
-    let (sin, cos) = angle.sin_cos();
-    let point = |d: f32| {
-        let (tx, ty) = (x + d * cos, y + d * sin);
-        (
-            tx,
-            ty,
-            crate::terrain::snap_z(ctx, map, instance, tx, ty, z),
-        )
+    let Some([tx, ty, tz]) = crate::nav::ground_point(ctx, map, [x, y, z], radius, || roll(state))
+    else {
+        return center;
     };
-    let clear = |to| crate::nav::route_segment_clear(ctx, map, instance, center, to);
-    let mut dest = point(distance);
-    if crate::nav::nav_enabled(ctx) && !clear(dest) {
-        let (mut lo, mut hi) = (0.0, distance);
-        for _ in 0..12 {
-            let mid = (lo + hi) * 0.5;
-            if clear(point(mid)) {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        dest = point((lo - 0.5).max(0.0));
-    }
+    let mut dest = (
+        tx,
+        ty,
+        tz.max(crate::terrain::snap_z(ctx, map, instance, tx, ty, tz)),
+    );
     if actor.unit_flags & 0x8000 != 0 {
         if let Some(surface) = crate::terrain::liquid_level_at(ctx, map, x, y) {
             let floor = crate::terrain::snap_z(ctx, map, instance, x, y, z);
