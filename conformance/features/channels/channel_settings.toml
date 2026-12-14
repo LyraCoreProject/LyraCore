@@ -10,6 +10,7 @@ scenarios = ["channel_settings"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/chat_channel_moderation.rs", function = "self_kick_or_ban_reinserts_the_owner_without_moderator_flags", rung = "durable_module" },
     { path = "module/tests/chat_channel_moderation.rs", function = "gm_moderation_preserves_membership_flags_and_protects_the_owner", rung = "durable_module" },
     { path = "module/src/channel.rs", function = "the_lowest_guid_succeeds_regardless_of_join_order_or_moderator_status", rung = "unit" },
     { path = "module/tests/chat_channels.rs", function = "a_custom_channel_announces_names_an_owner_and_hands_ownership_on", rung = "durable_module" },
@@ -30,9 +31,3 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
-
-[[known_gaps]]
-description = "When the owner kicks or bans themselves, LyraCore keeps them out and prefers a remaining moderator. vmangos can reinsert the departing owner."
-path = "module/src/channel.rs"
-symbol = "depart"
-evidence = "At 06ecd78c7, Departure::Removal selects from remaining members. vmangos d9173eca Channel.cpp:257–264 passes the acting GUID to SetOwner if anyone remains. Channel.cpp:741–773 indexes the member map with that GUID."
