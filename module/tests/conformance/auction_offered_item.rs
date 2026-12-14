@@ -590,6 +590,35 @@ fn another_character_on_the_account_counts_toward_the_market_limit() {
             .len(),
         1
     );
+    // The seller and highest bidder may both leave before settlement.
+    shard.assert_call(
+        "create_character",
+        &[
+            &account,
+            "\"Bidder\"",
+            "1",
+            "1",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    let bidder = shard.query_rows("SELECT guid FROM game_character WHERE name = 'Bidder'")[0]
+        ["guid"]
+        .clone();
+    shard.assert_sql(&format!("UPDATE game_auction SET highest_bidder_guid = {bidder}, highest_bid = 1 WHERE owner_guid = {alt}"));
+    for leaving in [&alt, &bidder] {
+        shard.assert_call("delete_character", &[&account, &actor(leaving)]);
+        assert!(shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_character WHERE guid = {leaving}"
+            ))
+            .is_empty());
+    }
+    assert_eq!(shard.query_rows(&format!("SELECT id FROM game_auction WHERE owner_guid = {alt} AND highest_bidder_guid = {bidder}")).len(),1);
 }
 
 #[test]

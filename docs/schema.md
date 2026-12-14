@@ -1178,7 +1178,7 @@ while no inventory row exists, and the house and rate columns keep the policy fr
 expiry. `game_auction_expiry` is a private one-shot schedule at the listing's original deadline; it
 returns an unbid item or settles a winning bid, then does nothing when replayed. Native requests
 create no `game_auction_hold` or `game_auction_bid_hold` rows. Those are legacy Gateway rows.
-Deletion is refused while a Character owns Auction value.
+Listings and bids survive Character deletion. Settlement skips mail and notices for deleted recipients.
 
 Every mail a bid, buyout, expiry, Cancellation or refused listing sends is an Auction Mail:
 `MailSender::AuctionHouse(house)`, `checked = COPIED`, and a machine subject

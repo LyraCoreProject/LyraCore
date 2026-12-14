@@ -10,6 +10,7 @@ scenarios = ["character_management"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/auction_offered_item.rs", function = "another_character_on_the_account_counts_toward_the_market_limit", rung = "durable_module" },
     { path = "module/src/native/mod.rs", function = "only_a_successful_rename_invalidates_the_other_players_name_cache", rung = "unit" },
     { path = "module/src/items/ops.rs", function = "starter_copies_equip_one_at_a_time_then_fill_backpack_stacks", rung = "unit" },
     { path = "module/src/character.rs", function = "a_rename_marks_the_new_spelling_for_review_without_reordering_the_character", rung = "unit" },
@@ -40,12 +41,6 @@ symbol = "WorldSession::HandleCharCreateOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "An active listing or highest bid blocks Character deletion. vmangos allows the owner to delete an offline Character with either, provided the Character is not a guild leader."
-path = "module/src/character.rs"
-symbol = "character_deletion_gate"
-evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:324-368 HandleCharDeleteOpcode and Objects/Player.cpp:4314 Player::DeleteFromDB."
 
 [[known_gaps]]
 description = "Operators supply the name patterns and exact reservations on each Shard. The importer does not populate them from NamesProfanity.dbc, NamesReserved.dbc and reserved_name. Pattern syntax is limited to Rust regex with the DBC boundary translations."

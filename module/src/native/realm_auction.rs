@@ -128,16 +128,14 @@ pub(super) fn begin_deletion(
     selection_id: u64,
     world: Identity,
 ) -> Result<(), Rollback> {
-    if auctions::character_has_auction_value(ctx, guid)
-        || ctx.db.game_auction_deletion().guid().find(guid).is_some()
-    {
+    if ctx.db.game_auction_deletion().guid().find(guid).is_some() {
         return Err(Rollback::reply(
             ServerOpcodeMessage::SMSG_CHAR_DELETE(
                 lyracore_protocol::codec::build_char_delete_response(
                     lyracore_protocol::codec::CharDeleteOutcome::Failed,
                 ),
             ),
-            "Character has Auction value or deletion pending",
+            "Character deletion pending",
         ));
     }
     ctx.db.game_auction_deletion().insert(AuctionDeletion {
