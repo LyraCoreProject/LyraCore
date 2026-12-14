@@ -884,11 +884,13 @@ fn a_manual_fifth_member_keeps_the_party_queued_without_completion() {
         assert_eq!(queued_parties(&realm), [group], "{plane:?}");
         assert_eq!(seekers(&realm)[&UNREAD], in_party(group, MAGE));
 
+        join_alone(&realm, INVITED, MAGE, DEADMINES);
         plane.invite(&realm, INVITER, INVITED);
         let formed = heard(&realm, || plane.accept(&realm, INVITED, MAGE));
         assert!(formed.stone(INVITER).is_empty(), "{plane:?}");
         assert!(formed.stone(INVITED).is_empty(), "{plane:?}");
-        assert!(!seekers(&realm).contains_key(&INVITER));
+        assert_eq!(seekers(&realm)[&INVITER], alone(STOCKADE, ALLIANCE, MAGE));
+        assert_eq!(seekers(&realm)[&INVITED], alone(DEADMINES, ALLIANCE, MAGE));
 
         const WAITING: u64 = 509_6082;
         stage(&realm, WAITING, HUMAN, MAGE);
