@@ -5,7 +5,7 @@ pub(super) mod selkin;
 use super::{
     eventai::{
         self,
-        mobility::{self, game_creature_ai_summon_expiry, SummonDespawn},
+        mobility::{self, SummonDespawn},
         movement, HomePose, HomePosition, IdleMovementIntent, MovementOperation,
         RandomMovementIntent,
     },
@@ -177,20 +177,6 @@ pub(super) fn is_watchman(ctx: &ReducerContext, guid: u64, entry: u32) -> bool {
             .life()
             .find(life)
             .is_some_and(|row| row.guid == guid)
-}
-
-pub(super) fn refresh_watchman_decay(ctx: &ReducerContext, guid: u64) {
-    // Stitches may already be gone. The summon check cached the old one-hour
-    // limit at death; let it read the extended loot deadline on its next wake.
-    let expiries = ctx.db.game_creature_ai_summon_expiry();
-    if let Some(mut expiry) = expiries
-        .creature_guid()
-        .find(guid)
-        .filter(|row| row.despawn == SummonDespawn::Corpse)
-    {
-        expiry.despawn = SummonDespawn::WithCorpse;
-        expiries.scheduled_id().update(expiry);
-    }
 }
 
 fn dismiss_watchmen(ctx: &ReducerContext, actor: u64) {

@@ -2,7 +2,7 @@
 use super::{
     eventai::{
         self,
-        mobility::{game_creature_ai_summon_expiry, game_creature_ai_summon_origin, SummonDespawn},
+        mobility::{game_creature_ai_summon_origin, SummonDespawn},
         MovementOperation, StartWaypoints,
     },
     patrol::{CreatureFormation, AGGRO_TOGETHER, EVADE_TOGETHER, FORMATION_MOVE},
@@ -209,15 +209,6 @@ fn revive(ctx: &ReducerContext, mut unit: WorldEntity, leader: u64) {
         .game_creature_corpse_timer()
         .creature_guid()
         .delete(guid);
-    // A manual summon's first lifetime check after death switches it to corpse decay.
-    let expiries = ctx.db.game_creature_ai_summon_expiry();
-    if let Some(mut expiry) = expiries.creature_guid().find(guid) {
-        if expiry.despawn == SummonDespawn::Corpse {
-            expiry.despawn = SummonDespawn::Manual;
-            expiry.remaining_ms = 0;
-            expiries.scheduled_id().update(expiry);
-        }
-    }
     stand(&mut unit);
     let unit = unit.update(ctx);
     crate::hooks::fire_on_creature_spawn(

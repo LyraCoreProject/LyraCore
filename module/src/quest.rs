@@ -2912,7 +2912,7 @@ fn apply_script_event(
     else {
         return QuestCreditOutcome::Refused;
     };
-    let source = entities.guid().find(context.source_creature_guid);
+    let source = crate::creatures::eventai::script_unit(ctx, context.source_creature_guid);
     let recipients = if request.group {
         let Some(members) = script_group(ctx, selected.guid) else {
             return QuestCreditOutcome::Refused;

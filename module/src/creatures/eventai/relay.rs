@@ -1366,6 +1366,9 @@ fn validate_definition_dependencies(
                 RelayInstruction::CreatureControl(
                     super::relay_control::RelayCreatureControl::FleeWithText(id),
                 ) => require_broadcast(*id)?,
+                RelayInstruction::CreatureControl(
+                    super::relay_control::RelayCreatureControl::SeekAssistance,
+                ) => require_broadcast(1150)?,
                 RelayInstruction::AddAura(aura) if !aura.available(ctx) => {
                     return Err(missing_dependency(
                         definition,
@@ -2691,11 +2694,7 @@ fn open_run(
         .filter(&relay_id)
         .find(|row| definition_matches_catalogue(row, pinned_catalogue_version))
         .ok_or_else(|| format!("relay definition {relay_id} is missing"))?;
-    let (map_id, instance_id) = ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(source_guid)
+    let (map_id, instance_id) = script_unit(ctx, source_guid)
         .map(|source| (source.map_id, source.instance_id))
         .or_else(|| {
             ctx.db
@@ -2751,8 +2750,11 @@ fn advance_run(ctx: &ReducerContext, run_id: u64) -> Result<(), String> {
     let Some(mut run) = runs.id().find(run_id) else {
         return Ok(());
     };
-    // A respawn reuses its guid; an earlier life's Relay Run must end here.
-    if run.source_life_seq != crate::creatures::current_life_seq(ctx, run.source_guid) {
+    // Map::FindScriptInitialTargets resolves the original guid again on each step.
+    // A recycled summon sequence, unlike a static respawn, denotes a different object.
+    if run.source_life_seq != crate::creatures::current_life_seq(ctx, run.source_guid)
+        && !static_source(ctx, run.source_guid)
+    {
         cancel_run_tree(ctx, run_id);
         reap_unused_definitions(ctx);
         return Ok(());
@@ -3035,13 +3037,7 @@ fn apply_leaf_for_pair(
                 .id()
                 .find(id)
                 .ok_or_else(|| format!("relay broadcast text {id} is missing"))?;
-            let speaker = || {
-                ctx.db
-                    .game_world_entity()
-                    .guid()
-                    .find(guid)
-                    .ok_or_else(|| format!("relay talk subject {guid} is missing"))
-            };
+            let speaker = || script_unit_in_run(ctx, run, guid);
             let mut source = speaker()?;
             let gender = crate::creatures::catalogue::display_gender(ctx, source.display_id);
             let message = line.text_for_gender(gender).to_owned();
@@ -3050,7 +3046,7 @@ fn apply_leaf_for_pair(
                 _ => line.chat_type,
             };
             crate::native::chat::creature_sound(ctx, guid, line.sound_id, chat_type);
-            if line.emote_id_1 != 0 {
+            if line.emote_id_1 != 0 && ctx.db.game_world_entity().guid().find(guid).is_some() {
                 let _ = crate::creatures::rest::play_emote(ctx, source, line.emote_id_1, 0);
                 // A state emote can update the same entity that zone chat writes.
                 source = speaker()?;
@@ -3202,7 +3198,6 @@ fn apply_leaf_for_pair(
         ),
         RelayInstruction::SpawnCreature(spawn) => place_summon(
             ctx,
-            run.relay_id,
             guid,
             spawn,
             super::mobility::SummonDespawn::TimedOrCorpse,
@@ -3297,7 +3292,7 @@ fn apply_leaf_for_pair(
                 live_unit_in_run(ctx, run, id).is_ok_and(|unit| unit.is_player())
             })
             .ok_or("talk credit needs one player and one speaker")?;
-            let entry = live_unit_in_run(ctx, run, other)
+            let entry = script_unit_in_run(ctx, run, other)
                 .map(|unit| unit.entry)
                 .or_else(|_| live_gameobject_in_run(ctx, run, other).map(|go| go.template_entry))?;
             crate::quest::script_talk(ctx, player, entry, other);
@@ -3307,7 +3302,7 @@ fn apply_leaf_for_pair(
             GroupCommand::FailQuest(*quest).apply(ctx, run, guid, target_guid)
         }
         RelayInstruction::CreatureControl(control) => {
-            let source = live_unit_in_run(ctx, run, guid)?;
+            let source = script_unit_in_run(ctx, run, guid)?;
             if source.is_player()
                 && !matches!(
                     control,
@@ -3723,14 +3718,12 @@ fn apply_leaf_for_pair(
 
 fn place_summon(
     ctx: &ReducerContext,
-    relay_id: u32,
     summoner_guid: u64,
     spawn: &RelaySpawnCreature,
     despawn: super::mobility::SummonDespawn,
 ) -> Result<u64, String> {
     super::mobility::place_relay_summon(
         ctx,
-        relay_id,
         summoner_guid,
         spawn.entry,
         super::SummonLocation {
@@ -3763,13 +3756,7 @@ fn summon_creature(
             ));
         }
     }
-    let guid = place_summon(
-        ctx,
-        run.relay_id,
-        summoner_guid,
-        &summon.spawn,
-        summon.despawn,
-    )?;
+    let guid = place_summon(ctx, summoner_guid, &summon.spawn, summon.despawn)?;
     if summon.attack_target && live_unit_in_run(ctx, run, target_guid).is_ok() {
         super::mobility::engage_summon(ctx, guid, target_guid);
     }
@@ -3813,7 +3800,40 @@ fn summon_limit_reached(
                         || super::mobility::is_temporary_summon(ctx, candidate.guid))
             })
             .count();
-    found >= limit.count as usize
+    if found >= limit.count as usize || !limit.count_dead {
+        return found >= limit.count as usize;
+    }
+    use super::mobility::game_creature_ai_summon_expiry;
+    use crate::game_creature_spawn;
+    let in_range = |s: &crate::CreatureSpawn| {
+        s.instance_id == run.instance_id
+            && s.map_id == run.map_id
+            && distance_sq(center.point(), (s.x, s.y, s.z)) <= radius * radius
+    };
+    let waiting = ctx
+        .db
+        .game_creature_ai_summon_expiry()
+        .waiting_entry()
+        .filter(spawn.entry)
+        .filter_map(|timer| timer.waiting)
+        .filter(in_range)
+        .count();
+    let missing = (limit.count as usize).saturating_sub(found + waiting);
+    missing == 0
+        || (!limit.temporary_only
+            && ctx
+                .db
+                .game_creature_spawn()
+                .by_entry_map()
+                .filter((spawn.entry, run.map_id))
+                .filter(in_range)
+                .filter(|s| {
+                    !crate::time::is_never(ctx, s.respawn_at)
+                        && ctx.db.game_world_entity().guid().find(s.guid).is_none()
+                })
+                .take(missing)
+                .count()
+                == missing)
 }
 
 fn summon_limit_radius(distance_yd: u32, summoner_to_point_yd: f32) -> f32 {
@@ -4210,7 +4230,7 @@ fn resolve_subject(
         }
         RelaySubject::CreatureGuid(guid) => {
             let local = local_creature(ctx, (run.map_id, run.instance_id), guid);
-            live_unit_in_run(ctx, run, local).map(|_| vec![local])
+            script_unit_in_run(ctx, run, local).map(|_| vec![local])
         }
         RelaySubject::GameObjectGuid(guid) => {
             let guid = crate::gameobject::spawn_in(ctx, guid, run.instance_id);
@@ -4272,6 +4292,38 @@ fn subject_present(ctx: &ReducerContext, run: &RelayRun, subject: RelaySubject) 
     resolve_subject(ctx, run, subject).is_ok()
 }
 
+fn static_source(ctx: &ReducerContext, guid: u64) -> bool {
+    use crate::game_creature_spawn;
+    ctx.db.game_creature_spawn().guid().find(guid).is_some()
+}
+
+/// Creature::RemoveCorpse relocates the hidden creature home. Keep this projection
+/// out of world visibility and movement, and prefer the real row on respawn.
+pub(crate) fn script_unit(ctx: &ReducerContext, guid: u64) -> Option<crate::WorldEntity> {
+    use crate::game_creature_spawn;
+    if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
+        return Some(unit);
+    }
+    let spawn = ctx
+        .db
+        .game_creature_spawn()
+        .guid()
+        .find(guid)
+        .filter(|s| !crate::time::is_never(ctx, s.respawn_at))
+        .or_else(|| super::mobility::waiting_summon(ctx, guid))?;
+    let template = ctx.db.game_creature_template().entry().find(spawn.entry)?;
+    let mut unit = crate::creatures::spawn::build_creature_from_template(
+        &spawn,
+        &template,
+        0,
+        spawn.instance_id,
+    );
+    unit.dead = true;
+    unit.health = 0;
+    unit.npc_flags = 0;
+    Some(unit)
+}
+
 fn live_unit_in_run(
     ctx: &ReducerContext,
     run: &RelayRun,
@@ -4281,6 +4333,16 @@ fn live_unit_in_run(
         .game_world_entity()
         .guid()
         .find(guid)
+        .filter(|entity| entity.map_id == run.map_id && entity.instance_id == run.instance_id)
+        .ok_or_else(|| format!("relay live unit {guid} is missing"))
+}
+
+fn script_unit_in_run(
+    ctx: &ReducerContext,
+    run: &RelayRun,
+    guid: u64,
+) -> Result<crate::WorldEntity, String> {
+    script_unit(ctx, guid)
         .filter(|entity| entity.map_id == run.map_id && entity.instance_id == run.instance_id)
         .ok_or_else(|| format!("relay unit participant {guid} is missing"))
 }
@@ -4306,7 +4368,8 @@ fn live_participant_in_run(ctx: &ReducerContext, run: &RelayRun, guid: u64) -> R
     if guid == 0 {
         return Err("relay selected participant is missing".to_string());
     }
-    if live_unit_in_run(ctx, run, guid).is_ok() || live_gameobject_in_run(ctx, run, guid).is_ok() {
+    if script_unit_in_run(ctx, run, guid).is_ok() || live_gameobject_in_run(ctx, run, guid).is_ok()
+    {
         Ok(())
     } else {
         Err(format!("relay participant {guid} is missing"))
@@ -4337,7 +4400,7 @@ impl SearchCenter {
 }
 
 fn search_center(ctx: &ReducerContext, run: &RelayRun, guid: u64) -> Result<SearchCenter, String> {
-    if let Ok(source) = live_unit_in_run(ctx, run, guid) {
+    if let Ok(source) = script_unit_in_run(ctx, run, guid) {
         return Ok(SearchCenter::unit(ctx, &source));
     }
     live_gameobject_in_run(ctx, run, guid).map(|object| SearchCenter {
@@ -4600,7 +4663,7 @@ fn distance_sq(first: (f32, f32, f32), second: (f32, f32, f32)) -> f32 {
 }
 
 fn participant_position(ctx: &ReducerContext, guid: u64) -> Result<(f32, f32, f32), String> {
-    if let Some(entity) = ctx.db.game_world_entity().guid().find(guid) {
+    if let Some(entity) = script_unit(ctx, guid) {
         return Ok(crate::world::position(ctx, &entity).point());
     }
     ctx.db
@@ -4711,6 +4774,25 @@ fn cancel_run_tree(ctx: &ReducerContext, run_id: u64) {
 }
 
 pub(crate) fn cancel_relay_runs_for_instance(ctx: &ReducerContext, instance_id: u64) {
+    use super::mobility::{game_creature_ai_summon_expiry, game_creature_ai_summon_origin};
+    let timers = ctx.db.game_creature_ai_summon_expiry();
+    for timer in timers
+        .waiting_entry()
+        .filter(1u32..)
+        .filter(|timer| {
+            timer
+                .waiting
+                .as_ref()
+                .is_some_and(|spawn| spawn.instance_id == instance_id)
+        })
+        .collect::<Vec<_>>()
+    {
+        timers.scheduled_id().delete(timer.scheduled_id);
+        ctx.db
+            .game_creature_ai_summon_origin()
+            .creature_guid()
+            .delete(timer.creature_guid);
+    }
     let run_ids = ctx
         .db
         .game_creature_ai_relay_run()
@@ -4735,7 +4817,8 @@ pub(crate) fn cancel_relay_runs_for_instance(ctx: &ReducerContext, instance_id: 
     reap_unused_definitions(ctx);
 }
 
-pub(crate) fn cancel_relay_runs_for_new_life(ctx: &ReducerContext, source_guid: u64) {
+/// A replacement life cancels its previous movement, while scripts retain the map guid.
+pub(crate) fn cancel_relay_arrivals(ctx: &ReducerContext, source_guid: u64) {
     let arrivals = ctx.db.game_creature_ai_relay_arrival();
     let mut removed_reference = false;
     for row in arrivals
@@ -4745,23 +4828,18 @@ pub(crate) fn cancel_relay_runs_for_new_life(ctx: &ReducerContext, source_guid: 
     {
         removed_reference |= arrivals.scheduled_id().delete(row.scheduled_id);
     }
-    let run_ids = ctx
-        .db
-        .game_creature_ai_relay_run()
-        .by_source()
-        .filter(&source_guid)
-        .map(|run| run.id)
-        .collect::<Vec<_>>();
-    removed_reference |= !run_ids.is_empty();
-    for run_id in run_ids {
-        cancel_run_tree(ctx, run_id);
-    }
     if removed_reference {
         reap_unused_definitions(ctx);
     }
 }
 
 pub(crate) fn cancel_relay_runs_for_source(ctx: &ReducerContext, source_guid: u64) {
+    if static_source(ctx, source_guid)
+        || super::mobility::waiting_summon(ctx, source_guid).is_some()
+    {
+        cancel_relay_arrivals(ctx, source_guid);
+        return;
+    }
     let arrivals = ctx.db.game_creature_ai_relay_arrival();
     let mut removed_reference = false;
     for row in arrivals

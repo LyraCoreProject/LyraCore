@@ -225,6 +225,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
 }
 
 crate::game_hook!(on_aggro, fn creature_ai_on_aggro(ctx, payload) {
+    super::mobility::combat_changed(ctx, payload.creature_guid);
     encounter_combat(ctx, payload.creature_guid, Some(payload.target_guid));
     evaluate_edge(
         ctx,
@@ -467,7 +468,8 @@ if matches!(payload.entry,11497|11484){if let Some(unit)=ctx.db.game_world_entit
         false,
     );
     notify_group_death(ctx, payload.creature_guid, payload.entry);
-    super::cancel_relay_runs_for_source(ctx, payload.creature_guid);
+    // A corpse remains addressable until the summon is actually removed.
+    super::cancel_relay_arrivals(ctx, payload.creature_guid);
     reset_creature_lifecycle(ctx, payload.creature_guid);
     crate::creatures::festival::died(ctx, payload.entry, payload.creature_guid);
 });
@@ -718,6 +720,10 @@ pub(crate) fn movement_inform(
         }
     }
     if let super::MovementInform::Point(point) = arrival {
+        if point == crate::creatures::assistance::ASSISTANCE_POINT {
+            crate::creatures::assistance::arrived(ctx, creature);
+            return true;
+        }
         if creature.entry == crate::creatures::viscidus::GLOB && point != 0 {
             crate::creatures::viscidus::arrived(ctx, &creature);
         }
@@ -993,6 +999,9 @@ pub(crate) fn on_combat_stop(ctx: &ReducerContext, guid: u64) {
     let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
+    if unit.in_combat() && !unit.dead {
+        super::mobility::combat_changed(ctx, guid);
+    }
     crate::creatures::chicken::reset(ctx, &unit);
     crate::instance::molten_core::ragnaros::reset(ctx, &unit);
     if unit.in_combat() && runs_eventai(ctx, &unit) {
@@ -1024,6 +1033,7 @@ fn formation_home(ctx: &ReducerContext, member: &WorldEntity) -> Option<Home> {
 /// Returns the arrival of a creature that evaded at home; the caller passes it to
 /// `eventai_arrived_home` once the creature is reset.
 pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Option<HomeArrival> {
+    super::mobility::combat_changed(ctx, creature_guid);
     crate::spell::source_behavior::remove_auras_on_evade(ctx, creature_guid);
     let creature = ctx.db.game_world_entity().guid().find(creature_guid)?;
     crate::instance::molten_core::ragnaros::reset(ctx, &creature);
@@ -1166,6 +1176,7 @@ pub(super) fn move_targeted_home(
 /// vmangos `Creature::OnLeaveCombat`: a fight that ends with no evade also takes a rester home,
 /// and a patroller back to the waypoint where it left its path.
 pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntity) {
+    super::mobility::combat_changed(ctx, creature.guid);
     crate::instance::molten_core::ragnaros::reset(ctx, creature);
     crate::creatures::anubisath::reset(ctx, creature);
     crate::creatures::alterac_command::reset(ctx, creature);

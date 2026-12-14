@@ -43,6 +43,14 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/creature_assistance.rs", function = "a_fleeing_caller_runs_to_the_nearest_helper_then_waits_for_the_call", rung = "durable_module" },
+    { path = "module/tests/quest_gossip_scripts.rs", function = "only_a_new_host_runtime_clears_an_untimed_temporary_summon", rung = "durable_module" },
+    { path = "module/tests/quest_gossip_scripts.rs", function = "command_71_recreates_a_manual_summon_and_keeps_its_script", rung = "durable_module" },
+    { path = "module/tests/quest_gossip_scripts.rs", function = "a_hidden_source_summons_and_its_script_continues_on_the_respawn", rung = "durable_module" },
+    { path = "module/src/creatures/eventai/mobility.rs", function = "corpse_decay_and_the_summon_clock_are_independent", rung = "unit" },
+    { path = "module/src/creatures/eventai/mobility.rs", function = "charm_freezes_both_time_and_combat_resets", rung = "unit" },
+    { path = "module/src/creatures/eventai/mobility.rs", function = "a_corpse_timer_carries_unused_time_across_lives", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "delayed_commands_keep_the_source_guid_after_forced_despawn", rung = "unit" },
     { path = "module/src/creatures/eventai/loader.rs", function = "swapped_dismount_preserves_abort_and_source_selection", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "swapped_morph_and_aborting_dismount_keep_their_final_participants", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_edges.rs", function = "morph_falls_back_to_the_character_only_when_the_source_is_not_a_unit", rung = "unit" },
@@ -672,18 +680,6 @@ symbol = "ScriptedMove"
 evidence = "World Source 46417908 uses MOVE_STRAIGHT_PATH without pathfinding in generic_scripts 10917, quest_end_scripts 4505 and creature_movement_scripts 147895. MoveSplineInit::MoveTo reads that bit only with MOVE_PATHFINDING. Creature AI script 231902 combines pathfinding with slope exclusion. Generic script 10917 also uses SF_MOVETO_FORCED, which now bypasses the same immobilization check as direct EventAI. Compare vmangos d9173eca ScriptCommands.cpp and MoveSplineInit.h."
 
 [[known_gaps]]
-description = "A temporary summon follows TemporarySummon::Update for every TempSummonType, with these differences. A dead MANUAL_DESPAWN summon leaves with its corpse, where vmangos respawns it once the corpse is gone and its despawn delay has passed; all 35 rows of the type are in generic script 402110, which scripted map events still refuse. A CORPSE_TIMED_DESPAWN summon whose time outlasts its corpse leaves with the corpse, where vmangos respawns it; no row names the type. vmangos saves no temporary summon, so a restart removes it; here a summon with no time (types 5, 7 and 8, 86 rows in the eight script tables) stays until it dies or a script despawns it. A charmed summon's time still runs, where vmangos stops it while the charm Aura holds. A corpse that waits on a Loot Roll or a withheld item stays past the summon's time. A lifetime check runs every 500 ms, so a summon leaves or dies up to that long after its rule says. A summon limit counts a dead creature only while its corpse lies."
-path = "module/src/creatures/eventai/mobility.rs"
-symbol = "SummonDespawn"
-evidence = "Rows with command 10 by dataint4 in the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot, counted by query. Source reading of vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 TemporarySummon.cpp (Update, Summon, SaveToDB), ObjectDefines.h IsRespawnableTempSummonType and Creature.cpp Creature::Update; not measured."
-
-[[known_gaps]]
-description = "Once a script's source creature has no corpse left, every command that names it fails, where vmangos keeps the creature in the map and still runs TALK, a summon or a quest credit from it. A Relay Run also ends when its source starts a new life, where vmangos continues the script on the respawned creature. So the despawn of the source must be the last command of a script to run, or the script is refused."
-path = "module/src/creatures/eventai/relay.rs"
-symbol = "advance_run"
-evidence = "Source reading, not measured. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Map.cpp Map::FindScriptInitialTargets resolves a guid still in the map, and Creature::ForcedDespawn keeps the object."
-
-[[known_gaps]]
 description = "Direct EventAI still refuses instance data selectors outside command 3, initial swaps for script starts and creature swaps for attack starts. Named creatures must be present in the same instance and generally alive. Nearest selection breaks distance ties by GUID and can miss a large creature beyond the searched cells."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_event"
@@ -726,12 +722,6 @@ symbol = "apply"
 evidence = "World Source 46417908, patch 10. Movement script 56851 switches to eight-yard wandering and back to waypoints under condition 120. Creature AI scripts 1763503 and 1799503 force five-yard wandering and also require commands 68 and 79. See vmangos d9173eca Map::ScriptCommand_SetDefaultMovement and MotionMaster::InitializeNewDefault."
 
 [[known_gaps]]
-description = "Both compilers translate command 71 for static creature spawns. The Module removes the old life and arms the ordinary respawn tick. It cannot recreate temporary summons or pets. Teardown cancels source-bound scripts and does not replay the JUST_DIED transition for living creatures."
-path = "module/src/creatures/eventai/mobility.rs"
-symbol = "respawn"
-evidence = "World Source 46417908, patch 10. Of 29 rows, 25 are generic, two start quests and two in creature_ai_scripts 496603 swap sentries 303721 and 303722 into the source slot. Generic 4341 sets both datalong and datalong2, but only datalong allows a living source. See vmangos d9173eca Map::ScriptCommand_RespawnCreature, ScriptInfo::respawnCreature and Creature::Respawn."
-
-[[known_gaps]]
 description = "Command 74 adds aura effects to the source. EventAI accepts self-targeting only. Both compilers accept normal and permanent auras, without passive or polarity overrides. Two gossip scripts refer to missing spells."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "add_aura"
@@ -748,9 +738,3 @@ description = "Delayed scripts resolve a map event’s source, target and first 
 path = "module/src/map_event.rs"
 symbol = "execute"
 evidence = "vmangos d9173eca ScriptMgr.cpp GetTargetByType selects the extra target by entry in registration order. Maps/ScriptCommands.cpp commands 61–66 and 69 return ShouldAbortScript on failure. Both script engines now apply the failure policy to missing events and duplicate starts."
-
-[[known_gaps]]
-description = "A flee command that seeks assistance only makes the creature flee from its victim for 7 seconds. vmangos first looks for the nearest creature within 30 yards that can assist against the victim, runs to it, calls for help on arrival and stands distracted for 1.5 seconds; it flees for 7 seconds only when no such creature is found."
-path = "module/src/creatures/eventai/combat.rs"
-symbol = "FleeForAssist"
-evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:1519-1520 SCRIPT_COMMAND_FLEE seekAssistance, src/game/Objects/Creature.cpp:1196-1222 Creature::DoFleeToGetAssistance, src/game/Movement/PointMovementGenerator.cpp:206-213 AssistanceMovementGenerator::Finalize; World.cpp:563,741 with mangosd.conf.dist.in:1532 CreatureFamilyFleeAssistanceRadius = 30 and :1534 CreatureFamilyAssistanceDelay = 1500. LyraCore module/src/creatures/eventai/combat.rs:529-544 only stamps a SCRIPT_FLEE_MS rout window."

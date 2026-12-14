@@ -10,7 +10,7 @@ pub(super) fn execute<W: EventAiWorld>(
     let CreatureInstruction::QuestCredit(request) = instruction else {
         return ActionResult::Unsupported;
     };
-    let Some(source) = world.eventai_unit(context.creature_guid) else {
+    let Some(source) = world.credit_source(context.creature_guid) else {
         return ActionResult::Refused;
     };
     let credit_context = EventAiQuestCreditContext {

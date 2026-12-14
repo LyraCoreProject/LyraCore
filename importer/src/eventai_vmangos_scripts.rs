@@ -820,9 +820,6 @@ fn compile_with_roles(
             }
             _ => compiling.instruction(&mut script)?,
         };
-        if command.kind == 18 && matches!(actor, Party::Source(_)) {
-            source_stays_for(command, &commands[order + 1..])?;
-        }
         script
             .steps
             .push(format!("{},{pair},{instruction}", header(order * 2 + 1)));
@@ -840,23 +837,6 @@ fn guard(source: &Source, condition: u32) -> Result<Option<u32>, String> {
     } else {
         Err(format!("condition:{condition}"))
     }
-}
-
-/// A despawned source can run no later command, so none may come after the despawn.
-fn source_stays_for(despawn: &Command, later: &[Command]) -> Result<(), String> {
-    let delay_ms = despawn.longs[0];
-    let gone_at = u64::from(despawn.delay) * 1000 + u64::from(delay_ms);
-    let outlived = if delay_ms == 0 {
-        !later.is_empty()
-    } else {
-        later
-            .iter()
-            .any(|command| u64::from(command.delay) * 1000 > gone_at)
-    };
-    if outlived {
-        return Err("source-despawn-before-later-commands".into());
-    }
-    Ok(())
 }
 
 struct Compiling<'a> {
@@ -1065,9 +1045,9 @@ impl Compiling<'_> {
             }),
             46 if a == b => Ok(format!("creature-control:{}", c.random_phase()?)),
             45 | 46 => c.random_phase(),
-            47 if a == 0 => Ok(format!(
+            47 if a <= 1 => Ok(format!(
                 "creature-control:{}",
-                source.flee(&mut script.texts)?
+                source.flee(a != 0, &mut script.texts)?
             )),
             48 if c.longs == [100, 1, 0, 0] && self.actor == self.target => {
                 Ok("creature-control:lethal-self-damage".into())
@@ -1445,7 +1425,11 @@ mod tests {
         assert_eq!(script.texts, BTreeSet::from([1150]));
         assert!(compiled_for(&source, ScriptTable::GameObject, flee.clone()).is_err());
         flee.longs[0] = 1;
-        assert!(compiled(&source, &[flee]).is_err());
+        assert!(compiled(&source, &[flee])
+            .unwrap()
+            .last()
+            .unwrap()
+            .ends_with("creature-control:seek-assistance:1150"));
     }
 
     #[test]
@@ -5131,30 +5115,17 @@ mod tests {
     }
 
     #[test]
-    fn no_command_may_follow_the_despawn_of_the_source() {
+    fn delayed_commands_keep_the_source_guid_after_forced_despawn() {
         let source = source();
-        let despawn = |delay_ms| step(18, [delay_ms, 0, 0, 0]);
-        let stand_at = |delay_secs| {
-            let mut command = step(28, [0; 4]);
-            command.delay = delay_secs;
-            command
-        };
-        let refused = "source-despawn-before-later-commands";
-        assert_eq!(
-            compiled(&source, &[despawn(0), stand_at(0)]).unwrap_err(),
-            refused
-        );
-        assert_eq!(
-            compiled(&source, &[stand_at(0), despawn(0)]).unwrap()[1],
-            "source>optional-selected,despawn-source:0"
-        );
-        assert!(compiled(&source, &[despawn(3000), stand_at(3)]).is_ok());
-        assert_eq!(
-            compiled(&source, &[despawn(3000), stand_at(4)]).unwrap_err(),
-            refused
-        );
-        let other = aimed(18, [0; 4], (10, [100, 20]), 2);
-        assert!(compiled(&source, &[other, stand_at(0)]).is_ok());
+        for delay in [0, 3000] {
+            let mut later = step(71, [0; 4]);
+            later.delay = 4;
+            let steps = compiled(&source, &[step(18, [delay, 0, 0, 0]), later]).unwrap();
+            assert!(steps
+                .last()
+                .unwrap()
+                .ends_with("source>optional-selected,respawn-creature:0"));
+        }
     }
 
     // vmangos TemporaryFactionFlags and SCRIPT_COMMAND_MODIFY_FLAGS options.

@@ -147,7 +147,7 @@ pub(crate) use assistance::{
     sweep_transfer_game_creature_assistance_call,
 };
 pub(crate) use eventai::{
-    begin_death_dispatch, cancel_relay_runs_for_instance, cancel_relay_runs_for_new_life,
+    begin_death_dispatch, cancel_relay_arrivals, cancel_relay_runs_for_instance,
     cancel_relay_runs_for_source, creature_ai_on_aggro, creature_ai_on_creature_death,
     creature_ai_on_creature_spawn, creature_ai_on_unit_death, current_definition_revision,
     drop_summon_expiry, eventai_arrived_home, eventai_on_evade, eventai_on_left_combat,
@@ -215,8 +215,8 @@ pub(crate) use spawn::{
 };
 
 pub(crate) use tick::{
-    arm_corpse, corpse_loot_is_open, corpse_looted, corpse_remaining_ms, despawn_creature_entity,
-    hide_spawn_for_events, show_spawn_for_events, source_of,
+    arm_corpse, corpse_looted, corpse_remaining_ms, despawn_creature_entity, hide_spawn_for_events,
+    show_spawn_for_events, source_of,
 };
 
 pub(crate) use hunter_pet::{
