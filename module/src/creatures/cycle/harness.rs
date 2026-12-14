@@ -2997,17 +2997,6 @@ impl EventAiWorld for Scenario {
         true
     }
 
-    fn eventai_send_script_event(
-        &mut self,
-        source: u64,
-        _target: Option<u64>,
-        event: eventai::ScriptEventCondition,
-    ) -> bool {
-        self.eventai_objects
-            .push((source, CreatureInstruction::SendScriptEvent(event)));
-        true
-    }
-
     fn eventai_send_nearby(&mut self, source: u64, send: eventai::NearbyEvent) -> bool {
         self.eventai_objects
             .push((source, CreatureInstruction::SendNearbyEvent(send)));

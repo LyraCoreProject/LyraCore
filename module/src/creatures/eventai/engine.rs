@@ -205,12 +205,6 @@ pub(crate) trait EventAiWorld {
         false
     }
     fn eventai_add_aura(&mut self, guid: u64, caster: u64, aura: super::ScriptAura) -> bool;
-    fn eventai_send_script_event(
-        &mut self,
-        receiver: u64,
-        invoker: Option<u64>,
-        event: super::model::ScriptEventCondition,
-    ) -> bool;
     fn eventai_remove_aura(&mut self, target_guid: u64, spell_id: u32) -> bool;
     fn eventai_send_script_event(
         &mut self,
@@ -1125,16 +1119,6 @@ fn execute_guarded_instruction<W: EventAiWorld>(
                 ActionResult::Refused
             }
         }
-        CreatureInstruction::SendScriptEvent(event) => action_outcome(
-            world.eventai_send_script_event(
-                context.creature_guid,
-                context
-                    .event_target_guid
-                    .or(context.invoker_guid)
-                    .or(context.current_target_guid),
-                *event,
-            ),
-        ),
         CreatureInstruction::SendNearbyEvent(send) => {
             action_outcome(world.eventai_send_nearby(context.creature_guid, *send))
         }
@@ -1828,7 +1812,6 @@ pub(super) fn instruction_uses_linked_choice(instruction: &CreatureInstruction) 
         | CreatureInstruction::SetLethalFloorPercent(_)
         | CreatureInstruction::ForceDeath
         | CreatureInstruction::LethalSelfDamage
-        | CreatureInstruction::SendScriptEvent(_)
         | CreatureInstruction::SendNearbyEvent(_)
         | CreatureInstruction::RespawnCreature(_)
         | CreatureInstruction::ForceDespawn(_)
@@ -2974,16 +2957,6 @@ impl EventAiWorld for DatabaseWorld<'_> {
             return false;
         };
         super::movement::follow(self.ctx, guid, &target, follow)
-    }
-
-    fn eventai_send_script_event(
-        &mut self,
-        receiver: u64,
-        invoker: Option<u64>,
-        event: super::model::ScriptEventCondition,
-    ) -> bool {
-        super::edges::send_script_event(self.ctx, receiver, event.id, event.data, invoker);
-        true
     }
 
     fn eventai_add_aura(&mut self, guid: u64, caster: u64, aura: super::ScriptAura) -> bool {

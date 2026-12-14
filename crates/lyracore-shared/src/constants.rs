@@ -54,7 +54,6 @@ pub mod npc_flags {
     pub const QUESTGIVER: u32 = 0x0000_0002;
     // Vanilla VENDOR is 0x4; later expansions use a different numbering.
     pub const VENDOR: u32 = 0x0000_0004;
-    pub const SCRIPT_NPC_FLAGS: u32 = GOSSIP | QUESTGIVER | VENDOR;
     pub const TAXI: u32 = 0x0000_0008;
     pub const TRAINER: u32 = 0x0000_0010;
     pub const SPIRITHEALER: u32 = 0x0000_0020;

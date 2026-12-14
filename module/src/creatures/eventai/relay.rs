@@ -3168,7 +3168,7 @@ fn apply_leaf_for_pair(
             let creature = live_unit_in_run(ctx, run, guid)?;
             let threshold = (u64::from(creature.max_health) * u64::from(*percent) / 100) as u32;
             let revision = crate::creatures::current_definition_revision(ctx, guid);
-            crate::combat::set_damage_threshold(ctx, guid, revision.value, threshold)
+            crate::combat::damage::set_damage_threshold(ctx, guid, revision.value, threshold)
                 .then_some(())
                 .ok_or_else(|| "health floor requires a living creature".into())
         }
@@ -4001,13 +4001,7 @@ fn summon_creature(
             ));
         }
     }
-    let guid = place_summon(
-        ctx,
-        run.relay_id,
-        summoner_guid,
-        &summon.spawn,
-        summon.despawn,
-    )?;
+    let guid = place_summon(ctx, summoner_guid, &summon.spawn, summon.despawn)?;
     if summon.null_ai {
         // vMaNGOS d9173eca NullCreatureAI has no AttackStart, AttackedBy or
         // MoveInLineOfSight. Keep scripted motion and dialogue, but disable
@@ -4892,7 +4886,7 @@ pub(super) fn direct_object_command(
                 ctx,
                 scope.0,
                 scope.1,
-                SearchCenter::unit(ctx, &actor),
+                SearchCenter::unit(ctx, &crate::helpers::live_entity(ctx, source)?),
                 nearby,
             )
             .into_iter()

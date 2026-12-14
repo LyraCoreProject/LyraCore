@@ -528,7 +528,9 @@ fn parties(
             };
         }
         13 | 29 if delayed || command.target == 13 => {
-            if !source.world.object_types.contains_key(&first) {
+            if !source.world.object_types.contains_key(&first)
+                && !source.world.gameobject_templates.contains(&first)
+            {
                 return Err(format!("target:{}:template:{first}", command.target));
             }
             let search = if command.target == 13 {
@@ -829,6 +831,16 @@ fn compile_with_roles(
             script.scheduled += usize::from(offset != 0);
             policy = Some(aborts);
         }
+        // An inherited generic source may be a rune. Field 9 is GAMEOBJECT_FLAGS.
+        let actor = if table == ScriptTable::Generic
+            && matches!(command.kind, 2 | 4)
+            && command.longs[0] == 9
+            && matches!(actor, Party::Source(_))
+        {
+            Party::Source(Kind::GameObject)
+        } else {
+            actor
+        };
         // A GUID-only command needs the map even when a swap left the actor empty.
         let pair = if command.kind == 23 && matches!(actor, Party::Target(_)) {
             format!("optional-selected>{}", target.is_acted_on())
@@ -899,6 +911,9 @@ fn compile_with_roles(
             }
             (ScriptTable::Gossip, 574000, 37, [6, 3, 0, 0], 0) if command.condition == 5740 => {
                 source.encounter_command(14353, command)?
+            }
+            (ScriptTable::Generic, 14508, 37, [7, 4, 0, 0], 0) => {
+                source.encounter_command(14509, command)?
             }
             (ScriptTable::Generic, 9232, 37, [1, 3, 0, 0], 0) => {
                 source.encounter_command(3976, command)?
@@ -1170,7 +1185,7 @@ impl Compiling<'_> {
             50 => Ok(format!("creature-control:help:{}", c.help_radius()?)),
             51 if a <= 2 => Ok(format!("creature-control:sheath:{a}")),
             52 if b == 0 && a <= 1 => Ok(format!("creature-control:lethal-floor:{a}")),
-            52 if b == 1 && a <= 100 && no_extra => Ok(format!("health-floor-percent:{a}")),
+            52 if b != 0 && a <= 100 && no_extra => Ok(format!("health-floor-percent:{a}")),
             37 | 38 => c.instance_write(),
             54 => Ok(format!("set-variable:{a}:{b}")),
             55 => source.creature_spells(c),
@@ -1256,7 +1271,7 @@ impl Compiling<'_> {
             | 80..=82
             | 87
             | 89 => {}
-            19 | 23 | 24 | 30 | 39 | 40 | 41 | 53 | 70 | 78 | 79 | 83 | 86 | 91 | 92 => {}
+            19 | 23 | 24 | 30 | 40 | 41 | 53 | 70 | 78 | 79 | 83 | 86 | 91 | 92 => {}
             26 if matches!(self.actor, Party::Target(Kind::Unit))
                 || matches!(c.target, 22 | 23) => {}
             33 | 34 if self.target.kind() == Kind::Creature => {}
@@ -1266,7 +1281,7 @@ impl Compiling<'_> {
             39 => {}
             // A SEND_EVENT caster can be a creature. These commands check the
             // concrete source in the relay, just as Map::ScriptCommand_* does.
-            3 | 18 if self.actor.kind() == Kind::Unit => {}
+            3 | 18 | 25 if self.actor.kind() == Kind::Unit => {}
             4 if a == 147 && self.actor.kind() == Kind::Unit => {}
             20 if a == 2 && self.actor.kind() == Kind::Unit => {}
             26 if self.actor.kind() == Kind::Any => {}
@@ -5145,6 +5160,30 @@ mod tests {
                 .unwrap(),
             "cast:15281:target.nearby-creature.9816.30:0:direct:actor:selected:0:0:0:0:0:0"
         );
+    }
+
+    #[test]
+    fn delayed_generic_children_keep_rune_flags_and_thekal_death_time() {
+        let source = source();
+        for (id, command, wire) in [
+            (175266, step(4, [9, 1, 2, 0]), "modify-go-flags:1:remove"),
+            (
+                14508,
+                step(37, [7, 4, 0, 0]),
+                "notify-encounter:zul-gurub-death-time:record-time",
+            ),
+            (6600, step(52, [10, 1, 0, 0]), "health-floor-percent:10"),
+        ] {
+            let script = compile_script(
+                &source,
+                &HashSet::new(),
+                ScriptTable::Generic,
+                id,
+                &[command],
+            )
+            .unwrap();
+            assert!(script.steps[1].ends_with(wire), "{:?}", script.steps);
+        }
     }
 
     #[test]

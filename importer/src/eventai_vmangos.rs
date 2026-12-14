@@ -2220,7 +2220,6 @@ impl Source {
             60 if actor => c.start_waypoints(),
             77 if c.target <= 1 && a <= 1 => Ok(format!("set-fly:{a}")),
             84 if c.target <= 1 => self.set_gossip_menu(a),
-            85 if actor => Ok(format!("send-script-event:{a}:{b}")),
             93 if actor && a <= 1 && c.flags & 4 == 0 => Ok(format!("follow-escort:{a}")),
             86 if a <= 1 => Ok(format!("set-pvp:{a}:{target}")),
             88 if c.target <= 1 => c.command_state(),
