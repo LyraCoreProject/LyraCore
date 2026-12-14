@@ -182,6 +182,11 @@ symbol = "WeatherState"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Weather.cpp"
 
 [[tests]]
+path = "crates/lyracore-protocol/src/codec/update_object/tests.rs"
+function = "a_reconnecting_passengers_self_create_contains_only_discovered_zone_words"
+rung = "codec"
+
+[[tests]]
 path = "conformance/support/taxi_route.rs"
 function = "the_passenger_brings_two_discoveries_and_discovers_stormwind_before_flying"
 rung = "unit"

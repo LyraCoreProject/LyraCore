@@ -105,6 +105,19 @@ pub fn build_changed_guild_values(
     build_values_update_raw(guid, &mask)
 }
 
+/// Player::LoadFromDB restores the owner's explored words before its CREATE.
+pub fn set_create_explored_zones(
+    create: &mut ObjectCreate,
+    words: &[u32; idx::EXPLORED_ZONES_WORDS as usize],
+) {
+    let fields = create.fields_mut();
+    for (index, &word) in (idx::PLAYER_EXPLORED_ZONES_1..).zip(words) {
+        if word != 0 {
+            fields.set_u32(index, word);
+        }
+    }
+}
+
 pub fn build_explored_zones_values(guid: u64, word_idx: u16, word_value: u32) -> (u16, Vec<u8>) {
     let mut mask = UpdateMaskValues::new();
     mask.set_u32(idx::PLAYER_EXPLORED_ZONES_1 + word_idx, word_value);

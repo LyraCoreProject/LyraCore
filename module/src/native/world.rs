@@ -271,6 +271,10 @@ pub(super) fn enter_character(
         &quests,
     )
     .map_err(|error| error.to_string())?;
+    codec::set_create_explored_zones(
+        &mut self_create,
+        &super::progression::explored_words(ctx, guid),
+    );
     codec::set_create_sheet_stats(&mut self_create, &super::view::sheet_stats(&live));
     codec::set_create_damage_bonuses(
         &mut self_create,
@@ -450,7 +454,6 @@ fn replay_features(
     entry: crate::character::WorldEntry,
 ) -> Result<(), String> {
     super::economy::replay_buyback(ctx, connection_id, guid)?;
-    super::progression::replay_exploration(ctx, connection_id, guid);
     super::combat::replay_combo_points(ctx, connection_id, guid);
     super::death::replay(ctx, guid);
     super::instance::replay(ctx, guid, entry);
