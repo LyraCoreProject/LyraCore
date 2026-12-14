@@ -1048,6 +1048,12 @@
       },
       "locked_rows": 9648
     },
+    "script_waypoint": {
+      "columns": {
+        "integer": ["entry", "pointid", "waittime"],
+        "real": ["location_x", "location_y", "location_z"]
+      }
+    },
     "creature_onkill_reputation": {
       "columns": {
         "integer": [

@@ -614,6 +614,27 @@ fn plan_with_scripts(
             side.scripts
                 .push(gossip_script_scope::ENTRY_GREETING, entry, text, script);
         }
+        if entry == 7998 {
+            let text = broadcast
+                .get(&4084)
+                .map(|line| line.0.as_str())
+                .filter(|text| !text.is_empty())
+                .unwrap_or("I am ready to begin.");
+            gossip.option_rows.push(
+                NamedRow::new()
+                    .with("row_id", gossip.option_rows.len() + 1)
+                    .with("entry", entry)
+                    .with("option_index", 0u32)
+                    .with("icon", 0u32)
+                    .with("text", text)
+                    .with("action", gossip_option::GOSSIP)
+                    .with("action_menu_id", gossip_option::CLOSE_MENU)
+                    .with("cond_type", gossip_condition::NONE)
+                    .with("cond_value_1", 0u32)
+                    .with("cond_value_2", 0u32),
+            );
+            continue;
+        }
         if let Some(options) = options.get(&menu).or_else(|| options.get(&0)) {
             let npc_flags = creature.number::<u32>("npc_flags")?;
             for (index, option) in options
