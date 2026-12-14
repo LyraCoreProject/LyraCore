@@ -1,4 +1,5 @@
 //! Named creature callbacks from vmangos d9173eca, Wailing Caverns, Naxxramas and Kalimdor.
+pub(crate) mod naxx;
 pub(crate) mod peon;
 mod web;
 use super::ahnqiraj::cast;
@@ -63,7 +64,9 @@ fn ectoplasm(entry: u32) -> bool {
 }
 
 pub(super) fn spawned(ctx: &ReducerContext, unit: &WorldEntity) {
-    if unit.entry == peon::ENTRY {
+    if unit.entry == naxx::INSTRUCTOR {
+        naxx::respawn(ctx, unit);
+    } else if unit.entry == peon::ENTRY {
         forget(ctx, unit.guid);
         arm(ctx, unit, 0);
     } else {
@@ -74,7 +77,10 @@ pub(super) fn spawned(ctx: &ReducerContext, unit: &WorldEntity) {
 pub(super) fn reset(ctx: &ReducerContext, unit: &WorldEntity) {
     if ectoplasm(unit.entry) {
         spell::strip_spell_auras(ctx, unit.guid, &FORMS);
-    } else if !matches!(unit.entry, THADDIUS | ROTTING | DISEASED | web::BOSS) {
+    } else if !matches!(
+        unit.entry,
+        THADDIUS | ROTTING | DISEASED | web::BOSS | naxx::STALAGG
+    ) {
         return;
     }
     forget(ctx, unit.guid);
@@ -172,7 +178,10 @@ pub(super) fn maggot_sight(entry: u32) -> Option<f32> {
 
 pub(super) fn aggro(ctx: &ReducerContext, unit: &WorldEntity) {
     if unit.map_id == 533
-        && matches!(unit.entry, THADDIUS | ROTTING | DISEASED | web::BOSS)
+        && matches!(
+            unit.entry,
+            THADDIUS | ROTTING | DISEASED | web::BOSS | naxx::STALAGG
+        )
         && ctx
             .db
             .game_creature_reaction()
@@ -180,7 +189,11 @@ pub(super) fn aggro(ctx: &ReducerContext, unit: &WorldEntity) {
             .find(unit.guid)
             .is_none()
     {
-        let delay = if unit.entry == web::BOSS { 20001 } else { 1000 };
+        let delay = match unit.entry {
+            web::BOSS => 20001,
+            naxx::STALAGG => naxx::PULL_MS,
+            _ => 1000,
+        };
         arm(ctx, unit, time::now_ms(ctx) + delay);
     }
 }
@@ -289,8 +302,12 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
         match unit.entry {
             web::BOSS => web::update(ctx, row, &unit, now),
             ROTTING | DISEASED => maggot(ctx, &row, &unit),
-            THADDIUS => {
-                let due = lightning(ctx, &unit, &victim, now, row.due_ms);
+            THADDIUS | naxx::STALAGG => {
+                let due = if unit.entry == THADDIUS {
+                    lightning(ctx, &unit, &victim, now, row.due_ms)
+                } else {
+                    naxx::magnetic_pull(ctx, &unit, victim.guid, now, row.due_ms)
+                };
                 if due != row.due_ms && rows.creature_guid().find(guid).is_some() {
                     row.due_ms = due;
                     rows.creature_guid().update(row);
