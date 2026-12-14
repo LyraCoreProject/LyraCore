@@ -2795,6 +2795,9 @@ fn vmangos_creature_entries(
     entries.extend([15362, 15084]); // Malfurion and Renataki are summoned.
     entries.extend([10506, 10992, 14515, 15101]); // Kirtonos, Enraged Panther, Arlokk and prowlers
     entries.insert(14500); // J’eevee is summoned by events 8420 and 8438.
+    if args.scope.contains(1, 336.563, -2281.51, 239.371) {
+        entries.insert(12319); // Draw Water Sample summons Toxicologists at Dreadmist Peak.
+    }
     entries.extend([7276, 7286, 7899, 7901, 7902, 11920, 14748]); // Graves, Landmark, Cask and Picnic Basket
     if entries.contains(&10997) {
         entries.insert(11054);

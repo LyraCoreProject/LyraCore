@@ -22,6 +22,7 @@ mod phalanx;
 mod rotations;
 mod stratholme;
 mod thermaplugg;
+mod u2_d;
 mod uldaman;
 
 use super::{
@@ -191,6 +192,7 @@ impl Named {
             .or_else(|| (entry == gordok_brute::ENTRY).then_some(gordok_brute::ACTIONS))
             .or_else(|| (entry == lorik::ENTRY).then_some(lorik::ACTIONS))
             .or_else(|| (entry == fairbanks::ENTRY).then_some(fairbanks::ACTIONS))
+            .or_else(|| (entry == 11492).then_some(u2_d::ALZZIN))
             .or_else(|| uldaman::actions(entry))?;
         let victim_distance = if actions.iter().any(|a| a.within_yd.is_some()) {
             distance()
@@ -214,7 +216,11 @@ impl Named {
             .timers
             .clone()
             .unwrap_or_else(|| super::armed(w, &[], now));
-        if self.entry == 10503 {
+        if self.entry == 11492 {
+            if !u2_d::update(self, w, caster, &mut timers, now) {
+                return;
+            }
+        } else if self.entry == 10503 {
             self.update_jandice(w, caster, &mut timers, now);
         } else if self.entry == 13282 {
             noxxion::update(w, caster, &mut timers, now);
@@ -396,6 +402,7 @@ impl Named {
             }
             // Scripts using timer < diff leave zero for the next update on equality.
             let strict = match self.entry {
+                13236 | 13284 => matches!(action.slot.spell_id, 15786 | 12550),
                 16049 | 16051 | 16053 | 16058 | 16059 => true,
                 phalanx::ENTRY | 9018 | 9499 | 9938 => {
                     phalanx::strict(action, caster.timers.is_none())
@@ -409,6 +416,9 @@ impl Named {
                 _ => action.condition == Condition::HealingTouch,
             };
             if now < ready || outside || (strict && now == ready) {
+                continue;
+            }
+            if u2_d::already_active(w, caster, self.entry, action.slot.spell_id) {
                 continue;
             }
             // HandleBugSpell applies an aura directly, even during another cast.

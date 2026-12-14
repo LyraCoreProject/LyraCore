@@ -65,10 +65,12 @@ const THURLOGA: &[Action] = &[
     retry(15616, Victim, (5000, 5000), (8000, 9000)),
     retry(15234, Victim, (7500, 7500), (11000, 12000)),
     HEALING_WAVE,
+    fixed(15786, Caster, 0, 14000),
 ];
 const SHAMAN: &[Action] = &[
     retry(21401, Victim, (5000, 5000), (5000, 6000)),
     HEALING_WAVE,
+    retry(12550, Caster, (0, 0), (9000, 11000)).shield(),
 ];
 const ROOTS: Action = retry(22127, Victim, (3000, 3000), (9000, 13000));
 const RENFERAL: &[Action] = &[

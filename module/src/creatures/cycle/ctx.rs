@@ -245,6 +245,13 @@ impl<'a> CtxWorld<'a> {
         ) {
             return None;
         }
+        // ImpaleAssist owns the point move until MovementInform resumes the chase.
+        if c.entry == 15233
+            && c.map_id == 531
+            && leg.as_ref().is_some_and(|s| s.inform_point == Some(1))
+        {
+            return None;
+        }
         let victim_leg = self.leg_of(&victim);
         let at = crate::world::position_on_leg(&c, leg.as_ref(), now_micros);
         let victim_at = crate::world::position_on_leg(&victim, victim_leg.as_ref(), now_micros);
@@ -680,6 +687,7 @@ impl IdleSink for CtxWorld<'_> {
             .filter(|guid| !fleeing.contains(*guid))
             .filter_map(|guid| crate::pass::unit(self.ctx, *guid))
             .filter(|c| !c.is_player() && !c.dead)
+            .filter(|c| c.entry != 11492 || !crate::creatures::u2_d::channeling(self.ctx, c.guid))
             .map(|c| {
                 let authored = eventai::movement::intent_of(self.ctx, &c);
                 let spawn_patrol = waypoints.by_creature().filter(&c.guid).next().is_some();
@@ -1205,6 +1213,9 @@ impl EngageSink for CtxWorld<'_> {
     }
     fn in_stoneform(&self, creature: u64) -> bool {
         super::gargoyle::in_stoneform(self.ctx, creature)
+    }
+    fn feigns_death(&self, player: u64) -> bool {
+        crate::spell::feigns_death(self.ctx, player)
     }
     fn can_wake_gargoyle(&self, player: u64) -> bool {
         super::gargoyle::can_wake(self.ctx, player)
@@ -1925,7 +1936,7 @@ impl SpellListSink for CtxWorld<'_> {
                     || (c.entry == super::angerforge::ENTRY && !super::angerforge::boss(&c))
                     || (c.entry == 13282 && (c.map_id != 349 || c.instance_id == 0))
                     || (matches!(c.entry, 10503 | 11439) && (c.map_id != 289 || c.instance_id == 0))
-                    || (c.entry == 11489 && (c.map_id != 429 || c.instance_id == 0))
+                    || (matches!(c.entry, 11489 | 11492) && (c.map_id != 429 || c.instance_id == 0))
                 {
                     named = None;
                 }
@@ -2131,6 +2142,26 @@ impl SpellListSink for CtxWorld<'_> {
         if let Some(unit) = self.ctx.db.game_world_entity().guid().find(guid) {
             crate::encounter::dungeons::dialogue::say(self.ctx, unit, text);
         }
+    }
+    fn evade_outside_alzzin_room(&mut self, guid: u64) -> bool {
+        let Some(unit) = crate::pass::unit(self.ctx, guid) else {
+            return true;
+        };
+        let at = self.position_of(&unit);
+        if crate::creatures::u2_d::inside_room(at.x, at.y, at.z) {
+            return false;
+        }
+        self.combat_rows.forget();
+        crate::combat::swing::evade(self.ctx, guid);
+        true
+    }
+    fn alzzin_wave(&mut self, guid: u64, victim: u64) {
+        self.combat_rows.forget();
+        crate::creatures::u2_d::alzzin_wave(self.ctx, guid, victim);
+    }
+    fn alzzin_remove_form(&mut self, guid: u64, spell: u32) {
+        self.combat_rows.forget();
+        crate::creatures::u2_d::remove_aura(self.ctx, guid, spell);
     }
     fn angerforge_alarm(&mut self, guid: u64) {
         self.combat_rows.forget();

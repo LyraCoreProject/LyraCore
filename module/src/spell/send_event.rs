@@ -51,6 +51,9 @@ pub(crate) fn send(ctx: &ReducerContext, caster_guid: u64, effect: &SpellEffect)
         return;
     };
     let focus = focus_of(ctx, &caster, effect).ok().flatten();
+    if event_id == 5246 {
+        return crate::creatures::u2_d::draw_water_sample(ctx, &caster);
+    }
     if event_id == 8502 && caster.map_id == 109 {
         if focus.is_some() {
             crate::encounter::dungeons::sunken_temple::hakkar::start(ctx, &caster);
