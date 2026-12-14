@@ -63,6 +63,8 @@ pub struct GmTicketView<'a> {
     pub modified_age: f32,
     pub oldest_ticket_age: f32,
     pub last_change_age: f32,
+    pub escalation: u8,
+    pub viewed: bool,
 }
 
 fn word(body: &mut &[u8]) -> Result<[u8; 4]> {
@@ -181,8 +183,7 @@ pub fn build_gm_ticket(ticket: Option<GmTicketView<'_>>) -> (u16, Vec<u8>) {
     ] {
         body.extend_from_slice(&age.to_le_bytes());
     }
-    // Not escalated, and not opened by a GM.
-    body.extend_from_slice(&[0, 0]);
+    body.extend_from_slice(&[ticket.escalation.min(2), u8::from(ticket.viewed)]);
     (SMSG_GMTICKET_GETTICKET_OPCODE, body)
 }
 
@@ -299,6 +300,8 @@ mod tests {
             modified_age: 1.0,
             oldest_ticket_age: 2.0,
             last_change_age: 0.5,
+            escalation: 3,
+            viewed: true,
         }));
         assert_eq!(opcode, 0x0212);
         assert_eq!(
@@ -310,7 +313,7 @@ mod tests {
                 &[0x00, 0x00, 0x80, 0x3f],
                 &[0x00, 0x00, 0x00, 0x40],
                 &[0x00, 0x00, 0x00, 0x3f],
-                &[0, 0],
+                &[2, 1],
             ]
             .concat()
         );
