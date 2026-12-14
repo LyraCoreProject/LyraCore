@@ -556,6 +556,9 @@ fn seed_taxi_reconnect_world(
     scenario: &wire_client::scenario::Scenario,
 ) -> Result<()> {
     seed_taxi_world(shard, scenario)?;
+    for zone in ["12", "40"] {
+        shard.assert_call("gw_force_zone_weather", &[zone, "0", "0.0"]);
+    }
     // The trip to the flight master discovers Stormwind through normal teleport handling.
     shard.assert_sql(&format!(
         "UPDATE game_area SET area_bit = {} WHERE id = 1519",
