@@ -123,3 +123,49 @@ fn only_angerforges_four_linked_reservists_return_on_evade() {
     assert_eq!(guards, [45955, 45956, 45958, 45959]);
     assert!(!reservist(guid(9033, 45955)));
 }
+
+#[test]
+fn doomrel_resolves_vilerel_in_his_own_tomb() {
+    use crate::WorldEntity;
+    use lyracore_shared::guid::creature;
+    let doomrel = WorldEntity::blank(creature(9039, 1), 230, 7, [0.; 4]);
+    let target = super::cycle::instance_creature(&doomrel, 16, |entry| {
+        assert_eq!(entry, 9036);
+        [7, 8]
+            .map(|run| WorldEntity::blank(creature(entry, run as u32), 230, run, [0.; 4]))
+            .into_iter()
+    });
+    assert_eq!(target, Some(creature(9036, 7)));
+}
+
+#[test]
+fn lakotas_bandits_do_not_inherit_a_scripted_spell_rotation_at_low_health() {
+    use super::cycle::spell_list::named::Named;
+    for health in [100, 15, 14, 1] {
+        assert!(Named::for_entry(10758, health, 100, || 3.).is_none());
+    }
+}
+
+pub(super) fn trey_target(escort: &crate::WorldEntity, spirit: &crate::WorldEntity) -> bool {
+    !spirit.dead
+        && spirit.entry == super::felwood::TREY
+        && spirit.map_id == escort.map_id
+        && spirit.instance_id == escort.instance_id
+}
+
+#[test]
+fn arkonarin_only_attacks_the_living_spirit_in_her_own_partition() {
+    use crate::WorldEntity;
+    let escort = WorldEntity::blank(1, 1, 0, [0.; 4]);
+    let mut spirit = WorldEntity::blank(2, 1, 0, [0.; 4]);
+    spirit.entry = 11141;
+    assert!(trey_target(&escort, &spirit));
+    spirit.dead = true;
+    assert!(!trey_target(&escort, &spirit));
+    spirit.dead = false;
+    spirit.instance_id = 1;
+    assert!(!trey_target(&escort, &spirit));
+    spirit.instance_id = 0;
+    spirit.entry = 9862;
+    assert!(!trey_target(&escort, &spirit));
+}

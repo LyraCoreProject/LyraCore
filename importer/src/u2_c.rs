@@ -60,3 +60,34 @@ fn the_depths_imports_every_portrait_keeper_without_static_spawns() {
         }
     }
 }
+
+#[test]
+fn twilight_emissaries_assist_active_leaders_without_following_retired_ones() {
+    let source = crate::world_source::fixture_sql(
+        "CREATE TABLE creature_groups (leader_guid INTEGER, member_guid INTEGER,
+            dist REAL, angle REAL, flags INTEGER);
+         INSERT INTO creature_groups VALUES (47734,47736,0,0,2),
+            (47771,47772,0,0,14),(47771,47773,0,0,14);",
+    );
+    // At patch 10 leader 47771 is absent (patch_max 7).
+    let spawns = [47734, 47736, 47772, 47773].map(|guid| {
+        let entry = if guid == 47734 { 8896 } else { 8913 };
+        (guid, entry, 0., 0., 0., 0., 0, 7200, 230)
+    });
+    let load = formations(&source, &spawns, &mut Findings::new()).unwrap();
+    assert_eq!(load.rows.len(), 2);
+    let emissary = &load.rows[1];
+    assert_eq!(
+        emissary.get("source_guid"),
+        Some(&Value::Int(world_guid(8913, 47736).into()))
+    );
+    assert_eq!(
+        emissary.get("leader_guid"),
+        Some(&Value::Int(world_guid(8896, 47734).into()))
+    );
+    assert_eq!(emissary.get("options"), Some(&Value::Int(2)));
+    assert_eq!(
+        emissary.get("respawn_in_formation"),
+        Some(&Value::Bool(false))
+    );
+}
