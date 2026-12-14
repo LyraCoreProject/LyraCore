@@ -159,32 +159,6 @@ path = "module/tests/conformance/item_equip.rs"
 function = "equip_review_9329_sends_ranged_ap_as_a_modifier_without_changing_its_base"
 rung = "durable_module"
 
-
-[[tests]]
-path = "module/src/items/lifetime.rs"
-function = "only_real_duration_spends_the_offline_interval_and_expires_at_zero"
-rung = "unit"
-
-[[tests]]
-path = "module/src/world/simulation.rs"
-function = "location_limits_apply_on_live_moves_and_revival_even_in_the_same_zone"
-rung = "unit"
-
-[[tests]]
-path = "module/src/items/inventory.rs"
-function = "lost_template_recovery_keeps_the_original_owner_entry_and_full_stack"
-rung = "unit"
-
-[[tests]]
-path = "module/src/items/inventory.rs"
-function = "saved_slots_reject_changed_equipment_and_require_dual_wield_for_offhand_weapons"
-rung = "unit"
-
-[[tests]]
-path = "module/src/items/inventory.rs"
-function = "rejected_equipment_returns_to_its_owner_bound_and_enchanted_without_cod"
-rung = "unit"
-
 [[known_gaps]]
 description = "Stock-client use of CMSG_AUTOEQUIP_GROUND_ITEM, CMSG_AUTOSTORE_GROUND_ITEM, CMSG_DROP_ITEM is unverified; vmangos marks them unhandled. Check whether the client sends any of them and what result to preserve."
 path = "module/src/native/mod.rs"
@@ -435,3 +409,156 @@ description = "Twelve set bonus spells still import inert effects for AddTargetT
 path = "module/src/items/set_bonus.rs"
 symbol = "reconcile"
 evidence = "The pinned World Source audit found 13 of 238 ItemSet.dbc bonus spells with inert effects. Ironweave Battlesuit (27733, build 5464) has only two effects, both aura 117, which aura_mod_to_kind now maps to A_FLAG."
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "split_fills_the_target_then_the_named_bag_and_refuses_invalid_counts_and_stacks"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "combat_blocks_removing_armour_and_bags_and_disarm_protects_both_sides_of_a_swap"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "a_dead_character_can_rearrange_and_destroy_carried_items_but_cannot_swap_gear"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "autostore_distinguishes_any_bag_from_the_backpack_and_merges_before_moving"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "autostore_validates_the_source_then_the_destination_before_unequipping"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "a_spare_bag_must_take_every_stack_before_the_swap_packs_them_in_order"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "worn_bags_keep_their_positions_and_release_open_loot_on_exchange"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "relics_require_their_class_for_both_guid_and_automatic_equip"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "combat_weapon_switches_start_the_class_timer_and_global_cooldown"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "auto_equip_finds_room_outside_a_bag_that_rejects_the_displaced_item"
+rung = "durable_module"
+
+# Player::AddGCD adjusts global recovery independently of the full weapon switch timer.
+[[tests]]
+path = "module/src/spell/cast/cooldown.rs"
+function = "player_global_recovery_scales_before_the_map_interval"
+rung = "unit"
+
+# Player::CanUseItem and Player::SendEquipError. The Shoveler (9391) requires a level 32 Warrior.
+[[tests]]
+path = "module/src/items/inventory.rs"
+function = "equipment_refusals_distinguish_class_skill_and_level"
+rung = "unit"
+
+# HandleSwapInvItemOpcode, HandleSwapItem and Player::SwapItem.
+[[tests]]
+path = "module/src/native/inventory.rs"
+function = "swaps_validate_source_then_destination_before_identifying_items"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/inventory.rs"
+function = "wrong_bag_names_the_rejected_item_and_the_container"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "a_full_target_and_an_equipped_stack_swap_instead_of_merging"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/trade_bag_items.rs"
+function = "splits_and_unequip_grow_the_same_offer_and_require_fresh_accepts"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "moving_a_stack_recreates_it_detached_then_in_its_new_container_with_charges"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/items/inventory.rs"
+function = "split_planning_counts_a_repeated_target_once_and_requires_room_for_every_item"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "splitting_to_a_bag_merges_then_fills_without_losing_the_source"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "splitting_to_equipment_binds_only_the_new_stack_and_never_displaces_a_target"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "full_bank_and_full_bags_identify_the_unmoved_item"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "a_swap_refused_on_the_return_move_names_the_displaced_item_first"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/items/inventory.rs"
+function = "an_item_bound_to_a_map_or_zone_is_limited_anywhere_else"
+rung = "unit"
+
+[[tests]]
+path = "module/src/items/lifetime.rs"
+function = "only_real_duration_spends_the_offline_interval_and_expires_at_zero"
+rung = "unit"
+
+[[tests]]
+path = "module/src/world/simulation.rs"
+function = "location_limits_apply_on_live_moves_and_revival_even_in_the_same_zone"
+rung = "unit"
+
+[[tests]]
+path = "module/src/items/inventory.rs"
+function = "lost_template_recovery_keeps_the_original_owner_entry_and_full_stack"
+rung = "unit"
+
+[[tests]]
+path = "module/src/items/inventory.rs"
+function = "saved_slots_reject_changed_equipment_and_require_dual_wield_for_offhand_weapons"
+rung = "unit"
+
+[[tests]]
+path = "module/src/items/inventory.rs"
+function = "rejected_equipment_returns_to_its_owner_bound_and_enchanted_without_cod"
+rung = "unit"
+
+[[tests]]
+path = "module/src/items/guids.rs"
+function = "ordinary_item_counters_keep_the_reference_high_word_without_aliasing_wide_ranges"
+rung = "unit"
+
+[[tests]]
+path = "module/src/items/tables.rs"
+function = "only_eligible_nonstackable_products_bear_the_crafters_signature"
+rung = "unit"

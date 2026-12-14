@@ -1410,6 +1410,7 @@ dependencies = [
  "lyracore-protocol",
  "lyracore-shared",
  "lyracore-test-support",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",
