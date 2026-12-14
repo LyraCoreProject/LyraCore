@@ -196,6 +196,60 @@ pub(crate) fn direct_attack(ctx: &ReducerContext, guid: u64, victim: u64) {
     CtxWorld::between_ticks(ctx).retarget(guid, victim);
 }
 
+/// The victim's teardown already removed the attack row. Keep the old victim for
+/// PetAI::KilledUnit so selection can consider attackers that have not swung yet.
+pub(crate) fn pet_lost_victim(ctx: &ReducerContext, guid: u64, victim: u64) {
+    use lyracore_shared::guid;
+    if guid::high(guid) != guid::PET || guid & guid::CHARACTER_PET_TAG == 0 {
+        return;
+    }
+    let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
+        return;
+    };
+    if unit.dead || !crate::creatures::pet_power::is_character_pet(&unit) {
+        return;
+    }
+    if ctx
+        .db
+        .game_melee_attack()
+        .attacker_guid()
+        .find(guid)
+        .is_some()
+    {
+        return;
+    }
+    crate::combat::engage::clear_target(ctx, guid);
+    crate::spell::break_channel(ctx, guid);
+    if pet::current_orders(ctx, unit.owner_guid).command_target == victim {
+        pet::cancel_attack_order(ctx, unit.owner_guid);
+    }
+    let mut world = CtxWorld::between_ticks(ctx);
+    let Some(mut pet) = world
+        .pets(&TickScope::Only(unit.instance_id), &[guid])
+        .pop()
+    else {
+        return;
+    };
+    let Some(owner) = pet.owner else { return };
+    if pet.suppressed || pet.dead {
+        return;
+    }
+    if ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(victim)
+        .is_some_and(|unit| unit.dead)
+    {
+        pet.victim = Some(victim);
+        if let Some(next) = super::pet_victim(&mut world, &pet, &owner) {
+            world.take_victim(guid, next);
+            return;
+        }
+    }
+    start_follow(ctx, guid, unit.instance_id);
+}
+
 /// Unit::HandlePetCommand starts pursuit before the next movement tick.
 pub(crate) fn start_pet_chase(ctx: &ReducerContext, pet: &WorldEntity, target: u64) {
     let mut world = CtxWorld::between_ticks(ctx);
@@ -207,16 +261,45 @@ pub(crate) fn start_pet_chase(ctx: &ReducerContext, pet: &WorldEntity, target: u
 
 /// Start Follow when the command arrives, without waiting for another sense tick.
 pub(crate) fn start_follow(ctx: &ReducerContext, guid: u64, instance_id: u64) {
+    update_follow(ctx, guid, instance_id, true);
+}
+
+pub(crate) fn refresh_follow(ctx: &ReducerContext, guid: u64, instance_id: u64) {
+    update_follow(ctx, guid, instance_id, false);
+}
+
+fn update_follow(ctx: &ReducerContext, guid: u64, instance_id: u64, commanded: bool) {
     let mut world = CtxWorld::between_ticks(ctx);
     let Some(pet) = world.pets(&TickScope::Only(instance_id), &[guid]).pop() else {
         return;
     };
     let Some(owner) = pet.owner else { return };
-    if pet.command_follow && super::at_owner(&pet, &owner) {
+    if !commanded
+        && (pet.command != PetOrder::Follow || pet.victim.is_some() || pet.attack_target != 0)
+    {
+        return;
+    }
+    if (pet.command_follow || pet.resume_follow) && super::at_owner(&pet, &owner) {
         world.reached_owner(owner.guid);
     }
     if pet.dead || pet.suppressed || pet.casting {
         return;
+    }
+    // Avoid a new path search while the current leg still heads to this offset.
+    if !commanded {
+        if let Some(spline) = ctx.db.game_creature_spline().guid().find(guid) {
+            let (x, y) = super::pet_follow_point(
+                owner.follow_at.x,
+                owner.follow_at.y,
+                owner.orientation,
+                owner.deck_radius.unwrap_or(owner.combined_radii),
+            );
+            if spline.inform_point.is_some()
+                || (spline.dx - x).powi(2) + (spline.dy - y).powi(2) < 0.25
+            {
+                return;
+            }
+        }
     }
     let seconds = super::MOVE_TICK_SECS * super::SENSE_EVERY_N_TICKS as f32;
     match super::follow(&world, seconds, &pet, &owner) {
@@ -609,7 +692,12 @@ impl MotionSink for CtxWorld<'_> {
         });
         if mover.is_some_and(|mover| tick::leg_write_due(&mover, (at.x, at.y), landed)) {
             let heading = leg.drawn_heading(at, crate::time::now_micros(self.ctx));
-            self.place(leg.guid, at, Some(moved_ms), heading);
+            let placed = self.place(leg.guid, at, Some(moved_ms), heading);
+            if landed {
+                if let Some(pet) = placed.filter(crate::creatures::pet_power::is_character_pet) {
+                    pet::arrived(self.ctx, &pet);
+                }
+            }
         }
     }
     fn halt(&mut self, leg: &LegInFlight, at: Point) {
@@ -1146,14 +1234,25 @@ impl IdleSink for CtxWorld<'_> {
     }
     fn commit_oriented_leg(&mut self, guid: u64, planned: Leg, final_facing: Option<f32>) {
         if let Some(e) = self.ctx.db.game_world_entity().guid().find(guid) {
-            let course = leg::Course::on_ground(
-                self.ctx,
-                &e,
-                planned.to,
-                planned.z_fallback,
-                planned.dur_ms,
-                planned.gait == Gait::Run,
-            )
+            let run = planned.gait == Gait::Run;
+            let course = if crate::creatures::pet_power::is_character_pet(&e)
+                && e.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
+            {
+                leg::Course::straight(
+                    (planned.to.0, planned.to.1, planned.z_fallback),
+                    planned.dur_ms,
+                    run,
+                )
+            } else {
+                leg::Course::on_ground(
+                    self.ctx,
+                    &e,
+                    planned.to,
+                    planned.z_fallback,
+                    planned.dur_ms,
+                    run,
+                )
+            }
             .held_until_landed(planned.hold_until_landed)
             .final_facing(final_facing);
             let course =
@@ -3216,7 +3315,33 @@ impl PetSink for CtxWorld<'_> {
                             {
                                 return None;
                             }
+                            use lyracore_shared::movement_flags as mv;
+                            let player_pet = crate::creatures::pet_power::is_character_pet(&p);
+                            let deck_radius = (player_pet
+                                && p.movement_flags & o.movement_flags & mv::ON_TRANSPORT != 0)
+                                .then(|| crate::combat::reach::bounding_radius(self.ctx, &o));
+                            let follow_at = if player_pet && moving && o.last_move_ms != 0 {
+                                let flags = o.movement_flags;
+                                let speed = if flags & mv::WALK_MODE != 0 {
+                                    self.speed_of(o.guid, Gait::Walk)
+                                } else if flags & mv::SWIMMING != 0 {
+                                    if flags & mv::BACKWARD != 0 {
+                                        constants::speeds::SWIM_BACK
+                                    } else {
+                                        constants::speeds::SWIM
+                                    }
+                                } else if flags & mv::BACKWARD != 0 {
+                                    constants::speeds::RUN_BACK
+                                } else {
+                                    self.speed_of(o.guid, Gait::Run)
+                                };
+                                super::follow_projection(at, orientation, flags, speed)
+                            } else {
+                                at
+                            };
                             Some(PetOwner {
+                                follow_at,
+                                deck_radius,
                                 guid: o.guid,
                                 at,
                                 orientation,
@@ -3269,6 +3394,9 @@ impl PetSink for CtxWorld<'_> {
         pet_spell::can_attack(self.ctx, &unit, &owner, &victim)
     }
     fn attacker_of(&self, pet: &Pet, defended: u64) -> Option<u64> {
+        if !super::incoming_attack(pet, false) {
+            return None;
+        }
         let attacks = self.ctx.db.game_melee_attack();
         let mut incoming = attacks.by_target().filter(&defended).peekable();
         incoming.peek()?;
@@ -3282,9 +3410,6 @@ impl PetSink for CtxWorld<'_> {
         }
         let unit = entities.guid().find(pet.guid)?;
         incoming
-            .filter(|attack| {
-                super::incoming_attack(pet, attack.last_swing_ms, attack.last_offhand_swing_ms)
-            })
             .filter_map(|attack| entities.guid().find(attack.attacker_guid))
             .find(|attacker| {
                 attacker.unit_flags & constants::unit_flags::IN_COMBAT != 0

@@ -396,6 +396,7 @@ fn resolve_attack(
     };
     let Some(mut target) = entities.guid().find(atk.target_guid) else {
         crate::MeleeAttack::delete(ctx, atk.attacker_guid);
+        crate::creatures::cycle::pet_lost_victim(ctx, atk.attacker_guid, atk.target_guid);
         return None;
     };
 
@@ -413,6 +414,7 @@ fn resolve_attack(
             && crate::encounter::dungeons::naxxramas::sapphiron::airborne(ctx, &target))
     {
         crate::MeleeAttack::delete(ctx, atk.attacker_guid);
+        crate::creatures::cycle::pet_lost_victim(ctx, atk.attacker_guid, atk.target_guid);
         return None;
     }
 

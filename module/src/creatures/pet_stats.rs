@@ -8,11 +8,102 @@ use lyracore_shared::spell::taxonomy::{
 use spacetimedb::ReducerContext;
 
 use super::catalogue::{pet_level_stats, PetLevelStats, HUNTER_PET_STATS_ENTRY};
-use super::hunter_pet::PetKind;
+use super::hunter_pet::{game_live_pet_kind, PetKind};
 use crate::{game_creature_template, game_world_entity, WorldEntity};
 
 /// vmangos `Pet::UpdateAttackPowerAndDamage` gives the Imp its Strength less 10.
 const IMP_ENTRY: u32 = 416;
+
+fn level_row(ctx: &ReducerContext, entry: u32, level: u32, hunter: bool) -> Option<PetLevelStats> {
+    pet_level_stats(ctx, entry, level).or_else(|| if hunter { warrior_stats(level) } else { None })
+}
+
+// World Source 4641790, creature_classlevelstats class 1 in level order. A Shard without
+// the pets import has no unscaled class rows. Hunter pets ignore the wild beast's multipliers.
+fn warrior_stats(level: u32) -> Option<PetLevelStats> {
+    const LEVELS: [[u32; 7]; 63] = [
+        [42, 0, 22, 20, 22, 20, 20],
+        [55, 0, 23, 21, 23, 20, 20],
+        [71, 25, 24, 21, 24, 20, 21],
+        [86, 60, 25, 22, 25, 21, 21],
+        [102, 103, 26, 23, 25, 21, 21],
+        [120, 156, 27, 24, 26, 21, 22],
+        [137, 221, 28, 24, 27, 21, 22],
+        [156, 297, 29, 25, 28, 22, 22],
+        [176, 386, 30, 26, 29, 22, 23],
+        [198, 492, 31, 26, 30, 22, 23],
+        [222, 518, 32, 27, 34, 22, 24],
+        [247, 552, 33, 28, 38, 23, 25],
+        [273, 585, 34, 30, 42, 23, 25],
+        [300, 619, 35, 31, 46, 23, 27],
+        [328, 653, 37, 32, 51, 24, 28],
+        [356, 688, 38, 33, 55, 25, 29],
+        [386, 722, 40, 34, 59, 25, 30],
+        [417, 755, 42, 36, 63, 25, 30],
+        [449, 789, 44, 37, 67, 26, 32],
+        [484, 822, 45, 39, 72, 27, 33],
+        [521, 858, 47, 39, 76, 27, 34],
+        [562, 892, 49, 40, 80, 27, 35],
+        [605, 925, 50, 42, 84, 28, 36],
+        [651, 959, 52, 43, 88, 28, 37],
+        [699, 992, 53, 45, 94, 29, 39],
+        [750, 1026, 55, 46, 98, 30, 39],
+        [800, 1061, 56, 47, 102, 30, 40],
+        [853, 1093, 58, 49, 106, 30, 41],
+        [905, 1127, 60, 50, 110, 31, 42],
+        [955, 1160, 61, 52, 115, 32, 44],
+        [1006, 1194, 63, 53, 120, 32, 44],
+        [1057, 1229, 64, 54, 124, 33, 46],
+        [1110, 1261, 66, 56, 128, 33, 46],
+        [1163, 1296, 67, 57, 132, 33, 48],
+        [1220, 1328, 69, 59, 138, 35, 49],
+        [1277, 1434, 70, 60, 142, 35, 50],
+        [1336, 1546, 72, 61, 146, 35, 52],
+        [1395, 1661, 74, 63, 151, 36, 52],
+        [1459, 1785, 76, 64, 155, 36, 54],
+        [1524, 1914, 78, 66, 160, 37, 55],
+        [1585, 2049, 81, 68, 165, 38, 56],
+        [1651, 2193, 86, 69, 169, 38, 57],
+        [1716, 2343, 91, 71, 174, 39, 58],
+        [1782, 2502, 97, 72, 178, 39, 59],
+        [1848, 2668, 102, 74, 184, 40, 61],
+        [1919, 2723, 104, 75, 188, 41, 62],
+        [1990, 2776, 106, 77, 193, 41, 63],
+        [2062, 2828, 108, 79, 197, 42, 64],
+        [2138, 2883, 110, 80, 202, 42, 66],
+        [2215, 2936, 113, 82, 207, 43, 67],
+        [2292, 2988, 115, 84, 212, 44, 68],
+        [2371, 3043, 117, 85, 216, 44, 69],
+        [2453, 3096, 119, 87, 221, 45, 70],
+        [2533, 3148, 122, 89, 226, 45, 72],
+        [2614, 3201, 124, 91, 231, 47, 73],
+        [2699, 3256, 127, 92, 236, 47, 74],
+        [2784, 3308, 129, 94, 241, 48, 76],
+        [2871, 3361, 131, 96, 245, 48, 77],
+        [2961, 3414, 134, 98, 250, 49, 78],
+        [3052, 3466, 136, 100, 256, 50, 80],
+        [3144, 3521, 139, 101, 261, 50, 81],
+        [3237, 3574, 141, 103, 266, 51, 82],
+        [3331, 3625, 144, 106, 271, 51, 84],
+    ];
+    let &[health, armor, strength, agility, stamina, intellect, spirit] =
+        LEVELS.get(level.checked_sub(1)? as usize)?;
+    Some(PetLevelStats {
+        id: (u64::from(HUNTER_PET_STATS_ENTRY) << 8) | u64::from(level),
+        entry: HUNTER_PET_STATS_ENTRY,
+        level,
+        health,
+        mana: 0,
+        armor,
+        strength,
+        agility,
+        stamina,
+        intellect,
+        spirit,
+        damage_min: 0.0,
+        damage_max: 0.0,
+    })
+}
 
 /// vmangos `Pet::InitStatsForLevel`: the pet takes `level` and that level's create stats at full
 /// health, a Hunter pet from the row every Hunter pet shares and a summoned pet from its own
@@ -24,35 +115,47 @@ pub(super) fn take_level(
     kind: PetKind,
     level: u32,
 ) -> bool {
+    init_level(ctx, pet, kind, level).is_some()
+}
+
+/// Returns the create pools before the pet's stat bonuses.
+fn init_level(
+    ctx: &ReducerContext,
+    pet: &mut WorldEntity,
+    kind: PetKind,
+    level: u32,
+) -> Option<(u32, u32)> {
     let hunter = matches!(kind, PetKind::Hunter { .. });
     let entry = if hunter {
         HUNTER_PET_STATS_ENTRY
     } else {
         pet.entry
     };
-    let Some(stats) = pet_level_stats(ctx, entry, level) else {
-        if !hunter {
-            take_template_level(ctx, pet, level);
+    let (health, mana) = if let Some(stats) = level_row(ctx, entry, level, hunter) {
+        pet.level = level;
+        // A summoned pet's row with no armor leaves the template's.
+        if hunter || stats.armor != 0 {
+            pet.armor = stats.armor;
         }
-        return !hunter;
+        pet.strength = stats.strength;
+        pet.agility = stats.agility;
+        pet.stamina = stats.stamina;
+        pet.intellect = stats.intellect;
+        pet.spirit = stats.spirit;
+        (stats.health, stats.mana)
+    } else if hunter {
+        return None;
+    } else {
+        take_template_level(ctx, pet, level);
+        (pet.max_health, pet.max_power)
     };
-    pet.level = level;
-    // A summoned pet's row with no armor leaves the template's.
-    if hunter || stats.armor != 0 {
-        pet.armor = stats.armor;
-    }
-    pet.strength = stats.strength;
-    pet.agility = stats.agility;
-    pet.stamina = stats.stamina;
-    pet.intellect = stats.intellect;
-    pet.spirit = stats.spirit;
-    let pools = pools(ctx, pet, &stats, hunter);
+    let pools = pools(ctx, pet, health, mana, hunter);
     pet.max_health = pools.max_health;
     pet.health = pet.max_health;
     if let Some(mana) = pools.max_mana {
         pet.init_creature_power(mana);
     }
-    true
+    Some((health, mana))
 }
 
 /// vmangos `Pet::InitStatsForLevel` without a pet level stats row, from the template's range.
@@ -98,11 +201,17 @@ struct PetPools {
 }
 
 /// vmangos `Creature::UpdateMaxHealth` and `Creature::UpdateMaxPower` for a pet.
-fn pools(ctx: &ReducerContext, pet: &WorldEntity, row: &PetLevelStats, hunter: bool) -> PetPools {
+fn pools(
+    ctx: &ReducerContext,
+    pet: &WorldEntity,
+    health: u32,
+    mana: u32,
+    hunter: bool,
+) -> PetPools {
     let stat = |stat| crate::modifiers::effective_stat(ctx, pet, stat);
     PetPools {
-        max_health: pool_from_stat(row.health, pet.stamina, stat(STAT_STA), 10).max(1),
-        max_mana: (!hunter).then(|| pool_from_stat(row.mana, pet.intellect, stat(STAT_INT), 15)),
+        max_health: pool_from_stat(health, pet.stamina, stat(STAT_STA), 10).max(1),
+        max_mana: (!hunter).then(|| pool_from_stat(mana, pet.intellect, stat(STAT_INT), 15)),
     }
 }
 
@@ -111,21 +220,28 @@ fn pool_from_stat(create_pool: u32, create_stat: u32, stat: u32, per_point: i64)
     (i64::from(create_pool) + gained * per_point).clamp(0, i64::from(u32::MAX)) as u32
 }
 
-/// Caps what the pet has at its refolded pools; `false` for no pet with a level row, or no change.
+/// Caps what the pet has at its refolded pools; `false` for no create stats or no change.
 pub(crate) fn refold_pools(ctx: &ReducerContext, pet: &mut WorldEntity) -> bool {
     if pet.owner_guid == 0 || pet.guid != super::pet_guid_for(pet.owner_guid) {
         return false;
     }
-    let hunter = matches!(super::live_pet_kind(ctx, pet.guid), PetKind::Hunter { .. });
+    let live = ctx.db.game_live_pet_kind().pet_guid().find(pet.guid);
+    let hunter = live.as_ref().is_some_and(|kind| kind.hunter_pet_id != 0);
     let entry = if hunter {
         HUNTER_PET_STATS_ENTRY
     } else {
         pet.entry
     };
-    let Some(row) = pet_level_stats(ctx, entry, pet.level) else {
+    let Some((health, mana)) = level_row(ctx, entry, pet.level, hunter)
+        .map(|row| (row.health, row.mana))
+        .or_else(|| {
+            live.filter(|kind| !hunter && kind.create_health != 0)
+                .map(|kind| (kind.create_health, kind.create_mana))
+        })
+    else {
         return false;
     };
-    let pools = pools(ctx, pet, &row, hunter);
+    let pools = pools(ctx, pet, health, mana, hunter);
     let max_mana = pools
         .max_mana
         .filter(|_| pet.power_type() == lyracore_shared::packing::power_type::MANA)
@@ -147,7 +263,23 @@ pub(crate) fn owner_levelled(ctx: &ReducerContext, owner_guid: u64, level: u32) 
         return;
     };
     let kind = super::live_pet_kind(ctx, pet.guid);
-    if kind == PetKind::Summoned && pet.level != level && take_level(ctx, &mut pet, kind, level) {
+    if kind == PetKind::Summoned && pet.level != level {
+        // A level outside the template range retains the previous create pools, without
+        // double-counting any active buffs when the old maxima already include them.
+        let table = ctx.db.game_live_pet_kind();
+        let live = table.pet_guid().find(pet.guid);
+        if let Some(base) = live.as_ref().filter(|row| row.create_health != 0) {
+            pet.max_health = base.create_health;
+            pet.max_power = base.create_mana;
+        }
+        let Some((health, mana)) = init_level(ctx, &mut pet, kind, level) else {
+            return;
+        };
+        if let Some(mut live) = live {
+            live.create_health = health;
+            live.create_mana = mana;
+            table.pet_guid().update(live);
+        }
         let pet = pet.update(ctx);
         crate::native::pet::sheet_changed(ctx, &pet);
     }
@@ -221,8 +353,6 @@ fn swing_range(ctx: &ReducerContext, pet: &WorldEntity) -> Option<(f32, f32)> {
 /// The swing range of a pet before happiness and disarm. `None` for any other unit,
 /// and for a summoned pet whose level row names no damage, which swings as its template does.
 pub(crate) fn pet_swing_range(ctx: &ReducerContext, pet: &WorldEntity) -> Option<(u32, u32)> {
-    use crate::game_live_pet_kind;
-
     // A creature-owned summon also uses its pet row. Other guardians can share
     // the owner's low GUID but have no live pet record.
     let is_pet = super::pet_power::is_character_pet(pet)
@@ -278,6 +408,29 @@ pub(crate) fn pet_sheet(ctx: &ReducerContext, pet: &WorldEntity) -> PetSheet {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_hunter_pets_double_the_armor_from_agility() {
+        use lyracore_shared::packing::{
+            power_type::{ENERGY, MANA, RAGE},
+            unit_bytes_0,
+        };
+        let mut unit = crate::helpers::tests::entity(7, 0, 0, 0, 0);
+        for (power, multiplier) in [(RAGE, 1), (ENERGY, 1), (MANA, 1), (FOCUS, 2)] {
+            unit.unit_bytes_0 = unit_bytes_0(0, 1, 0, power);
+            assert_eq!(agility_armor(&unit), multiplier);
+        }
+    }
+
+    #[test]
+    fn missing_hunter_rows_use_unscaled_warrior_stats_at_the_new_level() {
+        assert!(warrior_stats(0).is_none());
+        assert_eq!(warrior_stats(1).unwrap().health, 42);
+        let level = warrior_stats(20).unwrap();
+        assert_eq!((level.health, level.armor, level.stamina), (484, 822, 72));
+        assert_eq!(warrior_stats(60).unwrap().health, 3052);
+        assert!(warrior_stats(64).is_none());
+    }
 
     #[test]
     fn a_hunter_pets_swing_follows_its_level_and_attack_time() {

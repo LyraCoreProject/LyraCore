@@ -1498,6 +1498,8 @@ impl Scenario {
             .map(|f| f.victim)
             .unwrap_or(0);
         Some(PetOwner {
+            follow_at: at,
+            deck_radius: None,
             orientation: 0.0,
             combined_radii: 1.0,
             either_moving: false,
@@ -4711,7 +4713,7 @@ impl PetSink for Scenario {
             .iter()
             .find(|fight| {
                 fight.victim == defended
-                    && incoming_attack(pet, u32::from(!fight.player_never_swung), 0)
+                    && incoming_attack(pet, !fight.player_never_swung)
                     && self.pet_may_attack(pet, fight.attacker)
             })
             .map(|fight| fight.attacker)
@@ -8625,7 +8627,8 @@ fn retaliation_waits_for_a_swing_but_replacement_uses_the_attacker_set() {
     let mut pet = w.pets(&catch_all(), &[IMP]).pop().unwrap();
     let owner = pet.owner.unwrap();
     assert_eq!(pet_victim(&mut w, &pet, &owner), None);
-    assert!(incoming_attack(&pet, 0, 1));
+    assert!(incoming_attack(&pet, true));
+    assert!(!incoming_attack(&pet, false));
     pet.victim = Some(PACK_MATE);
     assert_eq!(pet_victim(&mut w, &pet, &owner), Some(WOLF));
     pet.victim = None;
@@ -8814,6 +8817,22 @@ fn an_attack_order_wins_over_the_owners_fight_and_a_stale_one_is_dropped() {
         [PetEffect::OrderCleared(HUNTER), PetEffect::Took(IMP, WOLF)],
         "an order whose foe died is dropped"
     );
+}
+
+#[test]
+fn pet_follow_leads_straight_movement_but_never_projects_a_deck_position() {
+    use lyracore_shared::movement_flags as mv;
+
+    let at = p(1.0, 2.0, 3.0);
+    let project = |flags| follow_projection(at, 0.0, flags, 7.0);
+    assert_eq!(project(mv::FORWARD), p(4.5, 2.0, 3.0));
+    assert!(dist_sq(project(mv::STRAFE_RIGHT), p(1.0, -1.5, 3.0)) < 0.0001);
+    let diagonal = project(mv::FORWARD | mv::STRAFE_LEFT);
+    assert!(diagonal.y > at.y && diagonal.x > at.x);
+    assert!((dist_sq(diagonal, at) - 3.5_f32.powi(2)).abs() < 0.0001);
+    assert_eq!(project(mv::ON_TRANSPORT | mv::FORWARD), at);
+    assert_eq!(project(mv::FALLING_FAR | mv::FORWARD), at);
+    assert_eq!(project(0), at);
 }
 
 #[test]

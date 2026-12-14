@@ -398,8 +398,12 @@ pub(crate) fn mode_changed(ctx: &ReducerContext, pet: &crate::WorldEntity) {
 }
 
 fn sheet(ctx: &ReducerContext, pet: &crate::WorldEntity) -> (u16, Vec<u8>) {
+    codec::build_pet_sheet_values(&sheet_view(ctx, pet))
+}
+
+pub(super) fn sheet_view(ctx: &ReducerContext, pet: &crate::WorldEntity) -> codec::PetSheetView {
     let sheet = crate::creatures::pet_sheet(ctx, pet);
-    codec::build_pet_sheet_values(&codec::PetSheetView {
+    codec::PetSheetView {
         pet_guid: pet.guid,
         training_points: pet_training::training_points_field(ctx, pet),
         stats: sheet.stats,
@@ -408,7 +412,7 @@ fn sheet(ctx: &ReducerContext, pet: &crate::WorldEntity) -> (u16, Vec<u8>) {
         attack_power_mods: sheet.attack_power_mods,
         attack_power_multiplier: sheet.attack_power_multiplier,
         damage: sheet.damage,
-    })
+    }
 }
 
 /// Sends the owner the pet tab fields no stored row holds: its pet's training points, stats,
@@ -482,6 +486,35 @@ fn pet_spells(ctx: &ReducerContext, pet: &crate::WorldEntity) -> Packet {
         crate::creatures::pet::bar_enabled(ctx, pet),
     );
     Packet { opcode, body }
+}
+
+/// Pet::_LoadSpellCooldowns sends the owner a single packet after the pet's CREATE.
+pub(crate) fn restored_cooldowns(ctx: &ReducerContext, pet: &crate::WorldEntity) {
+    use lyracore_protocol::messages::vanilla::{SpellCooldownStatus, SMSG_SPELL_COOLDOWN};
+    use lyracore_protocol::messages::Guid;
+
+    if !owner_sees(ctx, pet) {
+        return;
+    }
+    let cooldowns: Vec<_> = pet_spell::cooldowns_left(ctx, pet.guid)
+        .into_iter()
+        .filter(|cd| cd.spell_ms > 0)
+        .map(|cd| SpellCooldownStatus {
+            id: cd.spell,
+            cooldown_time: std::time::Duration::from_millis(u64::from(cd.spell_ms)),
+        })
+        .collect();
+    if !cooldowns.is_empty() {
+        super::send_to_character(
+            ctx,
+            pet.owner_guid,
+            ServerOpcodeMessage::SMSG_SPELL_COOLDOWN(Box::new(SMSG_SPELL_COOLDOWN {
+                guid: Guid::new(pet.guid),
+                cooldowns,
+            })),
+            super::EncodeFailure::Panic,
+        );
+    }
 }
 
 /// Creature::AddCooldown sends the charmer a cooldown naming the creature.
@@ -704,6 +737,7 @@ impl PetReplay {
         ctx: &ReducerContext,
         connection: ConnectionId,
         viewer: u64,
+        initial_sheet: bool,
     ) -> Result<(), String> {
         if viewer != self.owner {
             if let Some((opcode, body)) = &self.identity {
@@ -731,14 +765,15 @@ impl PetReplay {
             send_bar(ctx, connection, pet_spells(ctx, &pet));
             return Ok(());
         }
-        // Insertion grants visibility before the live kind, saved bar and passives are ready.
-        // pet_built sends the finished bar and sheet. Later grants still need both here.
-        if ctx
-            .db
-            .game_live_pet_kind()
-            .pet_guid()
-            .find(self.guid)
-            .is_none()
+        // The initial CREATE carries the sheet. pet_built sends the finished bar after
+        // checking the saved spells. Replays of existing pets still send both here.
+        if initial_sheet
+            || ctx
+                .db
+                .game_live_pet_kind()
+                .pet_guid()
+                .find(self.guid)
+                .is_none()
         {
             return Ok(());
         }

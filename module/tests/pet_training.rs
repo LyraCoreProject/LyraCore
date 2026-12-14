@@ -1027,33 +1027,7 @@ fn a_pets_maximum_health_and_mana_follow_the_stamina_and_intellect_its_auras_add
             (u64::from(TEST_WOLF_ENTRY) << 8) | u64::from(level)
         ));
     }
-    // Two names: one name would make the second buff displace the first as another rank.
-    for (spell, name, stat, points) in [
-        (STAMINA_BUFF, "Stamina fixture", STAT_STA, 10),
-        (INTELLECT_BUFF, "Intellect fixture", STAT_INT, 20),
-    ] {
-        seed_spell(
-            &warlock.shard,
-            spell,
-            name,
-            &[
-                ("duration_ms", &60_000),
-                ("is_negative", &false),
-                ("range_yd", &30),
-            ],
-        );
-        seed_effect(
-            &warlock.shard,
-            spell,
-            &[
-                ("kind", &A_MOD_STAT),
-                ("target", &T_CASTER_PET),
-                ("base_points", &points),
-                ("p_0", &i32::from(stat)),
-                ("p_0_kind", &P_STAT_ID),
-            ],
-        );
-    }
+    seed_pool_buffs(&warlock.shard);
     let pools = ["max_health", "health", "max_power", "power"];
 
     warlock.cast(SUMMON);
@@ -1083,6 +1057,65 @@ fn a_pets_maximum_health_and_mana_follow_the_stamina_and_intellect_its_auras_add
         &[&warlock.pet().to_string(), &STAMINA_BUFF.to_string()],
     );
     assert_eq!(warlock.pet_values(["max_health", "health"]), [481, 481]);
+}
+
+fn seed_pool_buffs(shard: &Standalone) {
+    // Two names: one name would make the second buff displace the first as another rank.
+    for (spell, name, stat, points) in [
+        (STAMINA_BUFF, "Stamina fixture", STAT_STA, 10),
+        (INTELLECT_BUFF, "Intellect fixture", STAT_INT, 20),
+    ] {
+        seed_spell(
+            shard,
+            spell,
+            name,
+            &[
+                ("duration_ms", &60_000),
+                ("is_negative", &false),
+                ("range_yd", &30),
+            ],
+        );
+        seed_effect(
+            shard,
+            spell,
+            &[
+                ("kind", &A_MOD_STAT),
+                ("target", &T_CASTER_PET),
+                ("base_points", &points),
+                ("p_0", &i32::from(stat)),
+                ("p_0_kind", &P_STAT_ID),
+            ],
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_summon_without_level_rows_refolds_buffs_over_its_original_template_roll() {
+    let mut warlock = hunter("pet-training-template-pools");
+    let owner = warlock.guid.to_string();
+    warlock
+        .shard
+        .assert_call("debug_set_level", &[&owner, "20"]);
+    seed_summon(&warlock.shard);
+    seed_pool_buffs(&warlock.shard);
+    warlock.cast(SUMMON);
+    let pools = ["max_health", "max_power"];
+    let [health, mana] = warlock.pet_values(pools);
+    warlock.cast(STAMINA_BUFF);
+    warlock.cast(INTELLECT_BUFF);
+    assert_eq!(warlock.pet_values(pools), [health + 100, mana + 300]);
+    warlock
+        .shard
+        .assert_call("debug_set_level", &[&owner, "21"]);
+    assert_eq!(warlock.pet_values(pools), [health + 100, mana + 300]);
+    for spell in [STAMINA_BUFF, INTELLECT_BUFF] {
+        warlock.shard.assert_call(
+            "debug_shed_spell_auras",
+            &[&warlock.pet().to_string(), &spell.to_string()],
+        );
+    }
+    assert_eq!(warlock.pet_values(pools), [health, mana]);
 }
 
 #[test]
@@ -1168,6 +1201,41 @@ fn beast_training_spends_training_points_replaces_a_lower_rank_and_refuses_what_
         (&bar["spells"], &bar["buttons"]),
         (&known(CLAW[1]), &buttons(CLAW[1])),
         "a refused teaching changes nothing"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_direct_create_spell_is_free_and_a_taught_one_costs_points() {
+    let mut hunter = hunter("pet-training-create-cost");
+    let shard = &hunter.shard;
+    seed_claw_ranks(shard);
+    seed_pet_spell(shard, HOWL, "Howl fixture", 0);
+    seed_ability(shard, HOWL, BOAR_SKILL_LINE, 1, 0);
+    seed_teach_spell(shard, LEARN_HOWL, HOWL, 0);
+    seed_create_spells(shard, &BOAR, [CLAW[0], HOWL, 0, 0]);
+    let boar: u64 = BOAR.parse().unwrap();
+    shard.insert_row(
+        "game_pet_teach_spell",
+        &[
+            ("id", &((boar << 32) | u64::from(HOWL))),
+            ("creature_entry", &boar),
+            ("pet_spell", &HOWL),
+            ("learn_spell", &LEARN_HOWL),
+        ],
+    );
+    hunter.tame();
+    assert_eq!(
+        hunter.sheet().get(&idx::UNIT_TRAINING_POINTS),
+        Some(&1),
+        "the pet owes only the one point for Howl"
+    );
+    hunter.set_loyalty_level(3);
+    hunter.cast(TEACH_CLAW[1]);
+    assert_eq!(
+        hunter.sheet().get(&idx::UNIT_TRAINING_POINTS),
+        Some(&shown_points(5)),
+        "10 earned less 1 for Howl and 4 to upgrade the free Claw"
     );
 }
 

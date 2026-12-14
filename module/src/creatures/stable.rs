@@ -157,6 +157,13 @@ fn put_in_slot(ctx: &ReducerContext, mut pet: HunterPet, slot: u8) {
     if PetPresence::of(pet.presence) == PetPresence::Out {
         pet.presence = PetPresence::Dismissed.code();
     }
+    if PetPresence::of(pet.presence) == PetPresence::Dead
+        && super::pet::current_orders(ctx, pet.owner_guid)
+            .corpse
+            .is_some_and(|corpse| corpse.hunter_pet_id == pet.pet_id)
+    {
+        super::pet::forget_orders(ctx, pet.owner_guid);
+    }
     pet.stable_slot = slot;
     super::hunter_pet::forget_hunter_pet_protocol(ctx, pet.pet_id);
     ctx.db.game_hunter_pet().pet_id().update(pet);

@@ -374,6 +374,28 @@ fn a_hunter_buys_a_slot_stables_its_pet_and_swaps_it_for_a_second_tame() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn stabling_a_dead_pet_retires_its_corpse_but_keeps_the_pet() {
+    let mut stable = stable("pet-stable-corpse");
+    let first = stable.tame();
+    stable.set_money(500);
+    assert_eq!(
+        stable.results(CMSG_BUY_STABLE_SLOT, None),
+        [SUCCESS_BUY_SLOT]
+    );
+    let owner = stable.hunter;
+    let corpse = format!("SELECT owner_guid FROM game_pet_command WHERE owner_guid = {owner}");
+    stable.shard.assert_call(
+        "debug_kill_creature",
+        &[&owner.to_string(), &guid::character_pet(owner).to_string()],
+    );
+    assert_eq!(stable.shard.query_rows(&corpse).len(), 1);
+    assert_eq!(stable.results(CMSG_STABLE_PET, None), [SUCCESS_STABLE]);
+    assert!(stable.shard.query_rows(&corpse).is_empty());
+    assert_eq!(stable.pets(), [(first, 1, DEAD)]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_stabled_pet_stays_stabled_through_logout_and_a_dead_one_unstables_without_a_build() {
     let mut stable = stable("pet-stable-unstable");
     let first = stable.tame();
@@ -459,6 +481,40 @@ fn a_stabled_pet_stays_stabled_through_logout_and_a_dead_one_unstables_without_a
         [SUCCESS_UNSTABLE]
     );
     assert_eq!(replies.iter().filter(|(op, _)| *op == 0x0179).count(), 1);
+    use wire_client::decode::{self, Field};
+    let pet = guid::character_pet(stable.hunter);
+    let strength: u64 = number(
+        &stable.shard.query_rows(&format!(
+            "SELECT strength FROM game_world_entity WHERE guid = {pet}"
+        ))[0],
+        "strength",
+    );
+    assert!(strength > 0);
+    let mut created = Vec::new();
+    for (opcode, body) in &replies {
+        if !matches!(*opcode, SMSG_UPDATE_OBJECT | 0x01f6) {
+            continue;
+        }
+        let packet = decode::decode(*opcode, body).unwrap();
+        let Some(Field::List(objects)) = packet.fields.get("objects") else {
+            continue;
+        };
+        for object in objects {
+            let Field::Object(object) = object else {
+                continue;
+            };
+            if !matches!(object.get("guid"), Some(Field::Guid(id)) if *id == pet)
+                || !matches!(object.get("kind"), Some(Field::Unsigned(2 | 3)))
+            {
+                continue;
+            }
+            let Some(Field::Object(values)) = object.get("values") else {
+                panic!("a pet CREATE carries its sheet");
+            };
+            created.push(values.get("field_150").cloned());
+        }
+    }
+    assert_eq!(created, [Some(Field::Unsigned(strength))]);
     let sheets = replies
         .iter()
         .filter(|(op, _)| *op == SMSG_UPDATE_OBJECT)
@@ -467,7 +523,7 @@ fn a_stabled_pet_stays_stabled_through_logout_and_a_dead_one_unstables_without_a
         .flat_map(|update| update.fields)
         .filter(|(field, _)| *field == lyracore_protocol::codec::update_mask::idx::UNIT_STAT0)
         .count();
-    assert_eq!(sheets, 1);
+    assert_eq!(sheets, 0, "the CREATE already sent the sheet");
     assert!(stable.live_pet_level().is_some(), "a living pet is built");
     assert_eq!(stable.pets(), [(second, 0, 1), (first, 1, DEAD)]);
 

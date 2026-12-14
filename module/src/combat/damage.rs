@@ -786,7 +786,11 @@ impl ResolvedDamage {
         target_guid: u64,
         hit: Hit,
     ) -> HitOutcome {
-        apply_hit(ctx, attacker_guid, target_guid, self.damage, hit)
+        let outcome = apply_hit(ctx, attacker_guid, target_guid, self.damage, hit);
+        if hit.source.is_weapon() && !outcome.killed && !outcome.duel_completed {
+            crate::creatures::pet::attacked_by(ctx, target_guid, attacker_guid);
+        }
+        outcome
     }
 }
 
@@ -983,6 +987,7 @@ pub(crate) fn engage_hit_units(ctx: &ReducerContext, attacker_guid: u64, target_
     engage_passive_creature(ctx, target_guid, attacker_guid);
     enter_combat(ctx, attacker_guid);
     enter_combat(ctx, target_guid);
+    crate::creatures::pet::attacked_by(ctx, target_guid, attacker_guid);
 }
 
 /// What environmental damage did to a Character.

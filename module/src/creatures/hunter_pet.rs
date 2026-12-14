@@ -184,6 +184,11 @@ pub struct LivePetKind {
     /// UNIT_CREATED_BY_SPELL. Hunter pets and older live rows have no known summon.
     #[default(0u32)]
     pub creating_spell: u32,
+    // Template rolls can vary between summons. Keep the unmodified pools for Aura refolds.
+    #[default(0u32)]
+    pub create_health: u32,
+    #[default(0u32)]
+    pub create_mana: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -275,22 +280,25 @@ pub(crate) fn live_pet_kind(ctx: &ReducerContext, pet_guid: u64) -> PetKind {
     )
 }
 
-pub(crate) fn mark_summoned_pet(ctx: &ReducerContext, pet_guid: u64, spell_id: u32) {
-    mark_live_pet_kind(ctx, pet_guid, 0, spell_id);
+pub(crate) fn mark_summoned_pet(ctx: &ReducerContext, pet: &WorldEntity, spell: u32) {
+    mark_live_pet_kind(ctx, pet, 0, spell);
 }
 
 fn mark_live_pet_kind(
     ctx: &ReducerContext,
-    pet_guid: u64,
+    pet: &WorldEntity,
     hunter_pet_id: u64,
     creating_spell: u32,
 ) {
+    let pet_guid = pet.guid;
     let table = ctx.db.game_live_pet_kind();
     table.pet_guid().delete(pet_guid);
     table.insert(LivePetKind {
         pet_guid,
         hunter_pet_id,
         creating_spell,
+        create_health: pet.max_health,
+        create_mana: pet.max_power,
         focus_due_ms: super::pet_power::next_focus(hunter_pet_id, crate::time::now_ms(ctx)),
     });
 }
@@ -822,9 +830,29 @@ pub(crate) fn abandon_pet(
     owner_guid: u64,
     pet_guid: u64,
 ) -> Result<(), crate::Refusal> {
-    let live = super::pet_of(ctx, owner_guid)
-        .filter(|pet| pet.guid == pet_guid)
-        .ok_or_else(|| format!("pet abandon: {owner_guid} has no live pet {pet_guid}"))?;
+    let Some(live) = super::pet_of(ctx, owner_guid).filter(|pet| pet.guid == pet_guid) else {
+        let corpse = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(owner_guid)
+            .filter(|owner| super::pet_guid_for(owner.guid) == pet_guid)
+            .and_then(|owner| super::pet::corpse(ctx, &owner));
+        if let Some(corpse) = corpse {
+            if corpse.hunter_pet_id == 0 {
+                super::pet::forget_orders(ctx, owner_guid);
+                return Ok(());
+            }
+            if hunter_pet_for_owner(ctx, owner_guid).is_some_and(|pet| {
+                pet.pet_id == corpse.hunter_pet_id
+                    && PetPresence::of(pet.presence) == PetPresence::Dead
+            }) {
+                forget_hunter_pet(ctx, owner_guid);
+                return Ok(());
+            }
+        }
+        return Err(format!("pet abandon: {owner_guid} has no live pet {pet_guid}").into());
+    };
     match live_pet_kind(ctx, live.guid) {
         PetKind::Hunter { .. } => delete_live_hunter_pet(ctx, owner_guid),
         PetKind::Summoned => super::despawn_pets(ctx, owner_guid),
@@ -846,6 +874,62 @@ pub(super) fn delete_live_hunter_pet(ctx: &ReducerContext, owner_guid: u64) {
     forget_hunter_pet(ctx, owner_guid);
 }
 
+/// One side of ObjectPosSelector. A failed step consumes the current obstacle.
+/// The next obstacle starts with its gap boundary before trying regular steps.
+#[derive(Default)]
+struct ArrivalSide {
+    obstacles: Vec<(f32, f32)>,
+    cursor: usize,
+    angle: f32,
+    stepping: bool,
+    limit: Option<(f32, f32)>,
+}
+
+impl ArrivalSide {
+    fn reset(&mut self) {
+        self.cursor = 0;
+        self.angle = 0.0;
+        self.stepping = true;
+    }
+
+    fn current(&self) -> Option<(f32, f32)> {
+        self.obstacles.get(self.cursor).copied()
+    }
+
+    fn boundary(&mut self, angle: f32, opposite: &Self) -> bool {
+        // The last obstacle on the other side can close the gap across ±π.
+        let limit = self
+            .obstacles
+            .get(self.cursor + 1)
+            .map(|&(at, width)| (at, at - width))
+            .or_else(|| {
+                opposite
+                    .obstacles
+                    .last()
+                    .map(|&(at, width)| (at, std::f32::consts::TAU - at - width))
+            });
+        self.stepping = limit.is_none_or(|(_, end)| angle.abs() <= end);
+        if self.stepping {
+            self.limit = limit;
+            self.angle = angle;
+        }
+        self.stepping
+    }
+
+    fn step(&mut self, step: f32) -> (f32, bool) {
+        let candidate = self.angle + step;
+        self.stepping = candidate > self.angle
+            && candidate <= std::f32::consts::PI
+            && self
+                .limit
+                .is_none_or(|(at, end)| candidate < at && candidate <= end);
+        if self.stepping {
+            self.angle = candidate;
+        }
+        (candidate, self.stepping)
+    }
+}
+
 /// WorldObject::GetNearPointAroundPosition tests the original point first. Its
 /// alternate points omit the searcher's radius and its final fallback is the original.
 fn arrival_point(
@@ -855,32 +939,28 @@ fn arrival_point(
     occupied: &[(f32, f32)],
     visible: impl Fn(f32, f32) -> bool,
 ) -> (f32, f32) {
-    use std::f32::consts::{PI, TAU};
-
     let point =
         |offset, radii| super::cycle::pet_follow_point(at.x, at.y, at.orientation + offset, radii);
     let original = point(0.0, owner_radius + pet_radius);
-    let free = |offset: f32| {
-        occupied.iter().all(|&(angle, width)| {
-            let difference = (angle - offset).abs();
-            difference.min(TAU - difference) >= width
-        })
-    };
-    if free(0.0) && visible(original.0, original.1) {
+    let mut sides = [ArrivalSide::default(), ArrivalSide::default()];
+    for &(angle, width) in occupied {
+        sides[usize::from(angle < 0.0)]
+            .obstacles
+            .push((angle.abs(), width));
+    }
+    for side in &mut sides {
+        side.obstacles.sort_by(|a, b| a.0.total_cmp(&b.0));
+    }
+    let original_free = sides
+        .iter()
+        .all(|s| s.current().is_none_or(|(a, w)| a >= w));
+    if original_free && visible(original.0, original.1) {
         return original;
     }
-    // ObjectPosSelector::FirstAngle prefers the empty side of a single obstruction.
-    if let &[(angle, width)] = occupied {
-        let offset = if angle >= 0.0 {
-            angle - width
-        } else {
-            angle + width
-        };
+    let try_angle = |offset| {
         let candidate = point(offset, owner_radius);
-        if visible(candidate.0, candidate.1) {
-            return candidate;
-        }
-    }
+        visible(candidate.0, candidate.1).then_some(candidate)
+    };
     let distance = super::cycle::PET_FOLLOW_DIST + pet_radius;
     let size = if owner_radius > 0.0 {
         owner_radius
@@ -888,15 +968,59 @@ fn arrival_point(
         0.389
     };
     let step = (distance / (distance + 2.0 * size)).acos();
-    for n in 1..=64 {
-        let angle = n as f32 * step;
-        if angle > PI {
+    // NextUsedAngle repeats the scan taking only the rejected candidates, and only
+    // when the original point was free but out of sight.
+    for free in [true, false] {
+        if !free && !original_free {
             break;
         }
-        for offset in [angle, -angle] {
-            let candidate = point(offset, owner_radius);
-            if free(offset) && visible(candidate.0, candidate.1) {
-                return candidate;
+        let [plus, minus] = &mut sides;
+        if plus.obstacles.is_empty() != minus.obstacles.is_empty() {
+            let (empty, other, sign) = if plus.obstacles.is_empty() {
+                (plus, minus, 1.0)
+            } else {
+                (minus, plus, -1.0)
+            };
+            let (angle, width) = other.obstacles[0];
+            let offset = width - angle;
+            if empty.boundary(offset, other) == free {
+                if let Some(candidate) = try_angle(offset * sign) {
+                    return candidate;
+                }
+            }
+        }
+        for side in &mut sides {
+            side.reset();
+        }
+        loop {
+            let [plus, minus] = &mut sides;
+            let positive = match (plus.current(), minus.current()) {
+                (Some((a, _)), Some((b, _))) => a <= b,
+                (Some(_), None) => true,
+                (None, Some(_)) => false,
+                (None, None) if !free || !(plus.stepping || minus.stepping) => break,
+                (None, None) => plus.stepping && (!minus.stepping || plus.angle <= -minus.angle),
+            };
+            let (side, other, sign) = if positive {
+                (plus, minus, 1.0)
+            } else {
+                (minus, plus, -1.0)
+            };
+            let (angle, ok) = if side.stepping {
+                side.step(step)
+            } else {
+                let Some((at, width)) = side.current() else {
+                    break;
+                };
+                (at + width, side.boundary(at + width, other))
+            };
+            if !ok && side.current().is_some() {
+                side.cursor += 1;
+            }
+            if ok == free {
+                if let Some(candidate) = try_angle(angle * sign) {
+                    return candidate;
+                }
             }
         }
     }
@@ -931,6 +1055,28 @@ pub(super) fn materialize_beside(
     let distance = super::cycle::PET_FOLLOW_DIST + pet_radius;
     let outer = distance + 2.0 * radius;
     let mut occupied = Vec::new();
+    let mut reserve = |x: f32, y: f32, other: f32| {
+        let range = (x - at.x).hypot(y - at.y);
+        if (distance..=outer).contains(&range) {
+            let angle = (y - at.y).atan2(x - at.x) - at.orientation - std::f32::consts::FRAC_PI_2;
+            let width = (distance / (range + radius + other)).acos();
+            occupied.push((angle.sin().atan2(angle.cos()), width));
+        }
+    };
+    use crate::gameobject::game_gameobject;
+    use lyracore_shared::spatial::{covering_cell_box, grid_cell_id};
+    let (x0, x1, y0, y1) = covering_cell_box(at.x, at.y, outer);
+    for x in x0..=x1 {
+        for y in y0..=y1 {
+            let key = (owner.map_id, owner.instance_id, grid_cell_id(x, y));
+            for object in ctx.db.game_gameobject().by_cell().filter(key) {
+                if !object.despawned {
+                    // GameObject::GetObjectBoundingRadius uses DEFAULT_WORLD_OBJECT_SIZE in 1.12.
+                    reserve(object.x, object.y, 0.389);
+                }
+            }
+        }
+    }
     for unit in
         crate::helpers::entities_near(ctx, owner.map_id, owner.instance_id, at.x, at.y, outer)
     {
@@ -946,14 +1092,11 @@ pub(super) fn materialize_beside(
             continue;
         }
         let pos = crate::world::position_on_leg(&unit, leg.as_ref(), crate::time::now_micros(ctx));
-        let range = at.dist_2d_sq(&pos).sqrt();
-        if (distance..=outer).contains(&range) {
-            let angle =
-                (pos.y - at.y).atan2(pos.x - at.x) - at.orientation - std::f32::consts::FRAC_PI_2;
-            let other = crate::combat::reach::bounding_radius(ctx, &unit);
-            let width = (distance / (range + radius + other)).acos();
-            occupied.push((angle.sin().atan2(angle.cos()), width));
-        }
+        reserve(
+            pos.x,
+            pos.y,
+            crate::combat::reach::bounding_radius(ctx, &unit),
+        );
     }
     let height = |x, y| crate::terrain::snap_z(ctx, owner.map_id, owner.instance_id, x, y, at.z);
     let (x, y) = arrival_point(at, radius, pet_radius, &occupied, |x, y| {
@@ -981,7 +1124,7 @@ fn materialize(
     live.level = pet.level;
     live.unit_flags = hunter_pet_flags(live.unit_flags, pet.rename_allowed);
     let kind = PetKind::Hunter { pet_id: pet.pet_id };
-    // A Shard that has not imported the Hunter pet level rows scales the template's health.
+    // Only levels outside the warrior table can still need the template fallback.
     if !super::pet_stats::take_level(ctx, &mut live, kind, pet.level) {
         if let Some(max_health) =
             super::pet_progression::hunter_pet_max_health(ctx, template, pet.level)
@@ -1003,8 +1146,10 @@ fn materialize(
         live.scale_x = scale;
     }
     let pet_guid = live.guid;
+    // The owner's initial CREATE reads the saved bar, happiness and Hunter swing range.
+    super::pet::forget_orders(ctx, pet.owner_guid);
+    mark_live_pet_kind(ctx, &live, pet.pet_id, 0);
     super::spawn::insert_creature_entity(ctx, live);
-    mark_live_pet_kind(ctx, pet_guid, pet.pet_id, 0);
     if revive_percent.is_some() {
         crate::spell::warlock::clear_sacrifice(ctx, pet.owner_guid);
     }
@@ -1143,6 +1288,28 @@ mod tests {
         let occupied = arrival_point(at, 0.5, 0.25, &[(0.0, 0.75)], |_, _| true);
         assert!((occupied.0 - 2.5 * 0.75f32.sin()).abs() < 0.001);
         assert_eq!(arrival_point(at, 0.5, 0.25, &[], |_, _| false), open);
+    }
+
+    #[test]
+    fn retrieval_checks_gap_edges_then_occupied_angles_after_a_los_failure() {
+        let at = crate::world::Position {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            orientation: 0.0,
+        };
+        let obstacles = [(1.9, 0.2), (0.1, 0.4), (-0.2, 0.5)];
+        let edge = arrival_point(at, 0.5, 0.25, &obstacles, |x, y| {
+            (x + 2.5 * 2.1f32.sin()).abs() < 0.001 && y < 0.0
+        });
+        assert!((edge.0 + 2.5 * 2.1f32.sin()).abs() < 0.001);
+        let step = (2.25f32 / 3.25).acos();
+        let blocked = [(step, 0.4), (-step, 0.4)];
+        let rejected = 4.0 * step;
+        let used = arrival_point(at, 0.5, 0.25, &blocked, |x, y| {
+            (x + 2.5 * rejected.sin()).abs() < 0.001 && y < 0.0
+        });
+        assert!((used.0 + 2.5 * rejected.sin()).abs() < 0.001);
     }
 
     #[test]

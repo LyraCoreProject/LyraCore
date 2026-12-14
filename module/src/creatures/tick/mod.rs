@@ -348,18 +348,48 @@ pub(crate) fn active_cell_creatures(
 
     // A pet sent ahead of its owner wakes the cells around itself, across tick slices.
     let mut companions = Vec::new();
+    let mut lost = Vec::new();
+    let mut following = Vec::new();
     for unit in entities.by_owner_guid().filter(1u64..) {
+        if unit.target_guid != 0
+            && scope.covers(unit.instance_id)
+            && super::pet::lost_target(ctx, &unit)
+        {
+            lost.push((unit.guid, unit.target_guid));
+        }
         if sense && scope.owns(unit.guid, unit.instance_id) {
             pets.push(unit.guid);
         }
-        if scope.covers(unit.instance_id)
-            && is_proximity_companion(&unit)
-            && crate::pass::unit(ctx, unit.owner_guid)
-                .is_some_and(|owner| companion_enabled(&unit, &owner))
-        {
-            let at = crate::world::position(ctx, &unit);
-            companions.push((unit.map_id, unit.instance_id, at.x, at.y, radius));
+        if !scope.covers(unit.instance_id) || !is_proximity_companion(&unit) {
+            continue;
         }
+        let Some(owner) =
+            crate::pass::unit(ctx, unit.owner_guid).filter(|owner| companion_enabled(&unit, owner))
+        else {
+            continue;
+        };
+        let at = crate::world::position(ctx, &unit);
+        companions.push((unit.map_id, unit.instance_id, at.x, at.y, radius));
+        // The sense pass already plans these pets. Between sense firings, skip settled pairs.
+        if unit.target_guid == 0
+            && !owner.dead
+            && !(sense && scope.owns(unit.guid, unit.instance_id))
+            && super::pet_power::is_character_pet(&unit)
+            && (owner.movement_flags & lyracore_shared::movement_flags::MASK_MOVING != 0
+                || (owner.movement_flags ^ unit.movement_flags)
+                    & lyracore_shared::movement_flags::ON_TRANSPORT
+                    != 0
+                || at.dist_sq(&crate::world::position(ctx, &owner)) > 2.8 * 2.8)
+        {
+            following.push((unit.guid, unit.instance_id));
+        }
+    }
+    for (pet, instance) in following {
+        super::cycle::refresh_follow(ctx, pet, instance);
+    }
+    for (pet, target) in lost {
+        crate::MeleeAttack::delete(ctx, pet);
+        super::cycle::pet_lost_victim(ctx, pet, target);
     }
     if sense && scope.runs_global_passes() {
         in_combat.extend(
