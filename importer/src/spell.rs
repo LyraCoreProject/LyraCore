@@ -4759,6 +4759,29 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn cannon_fire_imports_a_flat_five_hundred_damage_at_the_database_destination() {
+        let mut dbc = fixture_tables();
+        let spell = &mut dbc.spells[0];
+        spell.id = 17278;
+        spell.name = "Cannon Fire".into();
+        spell.effect = [2, 0, 0];
+        spell.effect_base_points[0] = 499;
+        spell.effect_die_sides[0] = 1;
+        spell.effect_base_dice[0] = 1;
+        spell.implicit_target_a[0] = 17;
+        spell.implicit_target_b[0] = 8;
+        spell.effect_radius[0] = 10;
+        dbc.radii = authored_table(4, &[&[10, 30.0f32.to_bits()]]);
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let effect = first_effect(&rows, 17278);
+        assert_eq!(
+            (effect.kind, effect.base_points, effect.die_sides),
+            (E_DAMAGE, 500, 1)
+        );
+        assert_eq!(effect.radius_yd, 30.0);
+    }
+
+    #[test]
     fn source_target_pairs_select_units_at_the_source_location() {
         let mut dbc = fixture_tables();
         dbc.spells[0].implicit_target_a = [21, 22, 57];
