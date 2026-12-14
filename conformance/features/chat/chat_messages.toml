@@ -18,6 +18,7 @@ tests = [
     { path = "module/src/native/realm_party.rs", function = "chat_during_login_targets_the_assigned_connection_before_presence_arrives", rung = "unit" },
     { path = "module/src/native/chat/recovery.rs", function = "recovery_commands_distinguish_flight_combat_corpses_and_released_ghosts", rung = "unit" },
     { path = "module/src/native/chat/info.rs", function = "gm_and_server_commands_keep_their_shortest_unambiguous_prefixes", rung = "unit" },
+    { path = "importer/src/world_import_locales.rs", function = "spell_names_keep_six_locale_slots_and_skip_empty_translations", rung = "unit" },
     { path = "importer/src/world_import_locales.rs", function = "quest_two_and_greetings_keep_independent_translations", rung = "unit" },
     { path = "module/src/native/chat/links.rs", function = "strict_links_close_every_sequence_and_check_item_colors_names_and_properties", rung = "unit" },
     { path = "module/src/native/save.rs", function = "player_save_observes_the_twenty_second_window_and_staff_bypass", rung = "unit" },
@@ -76,9 +77,3 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): CMSG_CHAT_FILTERED (https://samwhosung.github.io/benilla-re/op/0x331.html) has a client send site at 0x49ab87 that vmangos ignores, as LyraCore does."
-
-[[known_gaps]]
-description = "Strict enchant links accept localized spell names, but the World importer does not populate SPELL_NAME rows from locales_spell.name_loc1 through name_loc6."
-path = "module/src/native/chat/links.rs"
-symbol = "valid"
-evidence = "vmangos d9173eca Spells/SpellMgr.cpp:3749-3764 loads locales_spell. Chat/Chat.cpp:2165-2229 checks the link contents at severity 3. Handlers/ChatHandler.cpp:44-63 optionally kicks the sender. World.cpp:756-759 defaults to severity 2 and no kick."
