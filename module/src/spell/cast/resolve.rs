@@ -1224,7 +1224,7 @@ pub(super) fn engage_refusing_unit(
         return;
     }
     if unit.is_player() {
-        crate::combat::enter_combat(ctx, caster_guid);
+        crate::combat::enter_combat_with(ctx, caster_guid, unit_guid);
         crate::combat::enter_combat(ctx, unit_guid);
     } else {
         crate::threat::engage_without_threat(ctx, unit_guid, caster_guid);

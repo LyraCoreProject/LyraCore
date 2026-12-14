@@ -8,8 +8,10 @@ dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["faction_preferences"]
 deliberate_deviations = []
+known_gaps = []
 prerequisites = []
 tests = [
+    { path = "module/src/reputation/session.rs", function = "only_a_new_war_can_be_temporary_and_hostile_keeps_it", rung = "unit" },
     { path = "module/tests/conformance/reputation.rs", function = "a_hostile_faction_can_stay_at_peace_until_a_standing_change", rung = "durable_module" },
     { path = "module/tests/conformance/reputation.rs", function = "a_peace_forced_faction_cannot_be_set_at_war", rung = "durable_module" },
     { path = "module/tests/client_preferences.rs", function = "a_faction_marked_inactive_stays_inactive_at_the_next_login_and_a_hidden_one_cannot_be", rung = "durable_module" },
@@ -24,9 +26,3 @@ symbol = "WorldSession::HandleSetFactionAtWarOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "When a creature enters combat against a Character, LyraCore omits temporary war with its reputation faction and SMSG_SET_FACTION_ATWAR. vmangos tracks only a successful change to war and clears it on combat exit only if the rank is above Hostile, notifying the Character again on change."
-path = "module/src/combat/engage.rs"
-symbol = "enter_combat"
-evidence = "vmangos d9173eca src/game/Objects/Creature.cpp:3647-3685 OnEnterCombat calls ReputationMgr.cpp:315-346 SetAtWar on first engagement with a player. Objects/Unit.cpp:6103-6112 ClearInCombat calls Objects/Player.cpp:22736-22749 ClearTemporaryWarWithFactions. SendFactionAtWar at 17067 sends the slot and flag. LyraCore c16fa4b8f combat/engage.rs:59-86 updates combat flags and interrupts casts without a temporary faction set. reputation.rs:805-837 handles manual toggles and ignores them in combat."

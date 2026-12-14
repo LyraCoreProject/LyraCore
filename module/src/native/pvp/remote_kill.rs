@@ -1,5 +1,5 @@
-//! A solo tagger can leave the map between first threat and death. A Group's
-//! distance checks still run beside the victim, where the nearby members are.
+//! The victim's Shard decides eligibility, including remote members' Corpse reach.
+//! A solo tagger gets the full kill. A remote Group member gets only reputation.
 
 use spacetimedb::{ReducerContext, SpacetimeType};
 
@@ -68,10 +68,6 @@ pub(crate) fn send(ctx: &ReducerContext, tagger: u64, victim: &WorldEntity, shar
 }
 
 impl SoloKill {
-    fn matches_session(&self, current: Option<u128>) -> bool {
-        current == Some(self.connection)
-    }
-
     fn victim(&self) -> WorldEntity {
         let mut victim = WorldEntity::blank(self.victim, self.map_id, self.instance_id, [0.0; 4]);
         victim.entry = self.entry;
@@ -86,34 +82,7 @@ pub(in crate::native) fn apply(ctx: &ReducerContext, kill: SoloKill) -> Result<(
     if !(kill.share > 0.0 && kill.share <= 1.0) {
         return Err("invalid kill damage share".into());
     }
-    if crate::peer::world_shard(ctx).is_some() {
-        directory::require_world(ctx)?;
-        let Some(player) = ctx.db.game_party_character().guid().find(kill.tagger) else {
-            return Ok(());
-        };
-        // The directory follows a Transfer to its current holder. Never pay a
-        // later login that reused the same Character.
-        if kill.matches_session(Some(player.connection)) {
-            if let Some(holder) = realm_party::current(ctx, &player) {
-                peer_call::send(ctx, holder, &kill);
-            }
-        }
-        return Ok(());
-    }
-    crate::peer::require_sender(ctx, crate::peer::realm_shard(ctx))?;
-    let session = if kill.connection == 0 {
-        package_actor::local(ctx, kill.tagger).ok().map(|_| 0)
-    } else {
-        world_session(ctx, kill.tagger).map(|session| session.connection_id.to_u128())
-    };
-    if !kill.matches_session(session)
-        || !ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(kill.tagger)
-            .is_some_and(|unit| unit.is_player())
-    {
+    if !at_holder(ctx, kill.tagger, kill.connection, &kill)? {
         return Ok(());
     }
     let victim = kill.victim();
@@ -130,6 +99,139 @@ pub(in crate::native) fn apply(ctx: &ReducerContext, kill: SoloKill) -> Result<(
         kill.honorless,
     );
     Ok(())
+}
+
+fn matches_session(connection: u128, current: Option<u128>) -> bool {
+    current == Some(connection)
+}
+
+fn at_holder(
+    ctx: &ReducerContext,
+    guid: u64,
+    connection: u128,
+    call: &impl peer_call::Call,
+) -> Result<bool, String> {
+    if crate::peer::world_shard(ctx).is_some() {
+        directory::require_world(ctx)?;
+        let Some(player) = ctx.db.game_party_character().guid().find(guid) else {
+            return Ok(false);
+        };
+        // The directory follows a Transfer to its current holder. Never pay a
+        // later login that reused the same Character.
+        if connection == player.connection {
+            if let Some(holder) = realm_party::current(ctx, &player) {
+                peer_call::send(ctx, holder, call);
+            }
+        }
+        return Ok(false);
+    }
+    crate::peer::require_sender(ctx, crate::peer::realm_shard(ctx))?;
+    let session = if connection == 0 {
+        package_actor::local(ctx, guid).ok().map(|_| 0)
+    } else {
+        world_session(ctx, guid).map(|session| session.connection_id.to_u128())
+    };
+    if !matches_session(connection, session)
+        || !ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(guid)
+            .is_some_and(|unit| unit.is_player())
+    {
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+/// The victim's Shard checked Corpse reach or counted the surviving squad.
+/// Only the Character's holder can read its reputation, level and auras.
+#[derive(SpacetimeType, Debug, PartialEq, Clone, Copy)]
+pub(crate) enum ReputationReward {
+    Kill {
+        entry: u32,
+        level: u32,
+    },
+    Rajaxx {
+        base: i32,
+        helper: i32,
+        survivors: u32,
+    },
+}
+
+#[derive(SpacetimeType)]
+pub(in crate::native) struct GroupReputation {
+    guid: u64,
+    connection: u128,
+    reward: ReputationReward,
+}
+
+impl peer_call::Call for GroupReputation {
+    const KIND: peer_call::CallKind = peer_call::CallKind::GroupReputation;
+
+    fn subject(&self) -> String {
+        format!("group reputation for {}", self.guid)
+    }
+}
+
+pub(crate) fn send_reputation(ctx: &ReducerContext, guid: u64, reward: ReputationReward) {
+    let Some(realm) = crate::peer::realm_shard(ctx) else {
+        return;
+    };
+    let Some(player) = report(ctx, guid).filter(|p| p.online) else {
+        return;
+    };
+    peer_call::send(
+        ctx,
+        realm,
+        &GroupReputation {
+            guid,
+            connection: player.connection,
+            reward,
+        },
+    );
+}
+
+pub(in crate::native) fn apply_reputation(
+    ctx: &ReducerContext,
+    call: GroupReputation,
+) -> Result<(), String> {
+    if at_holder(ctx, call.guid, call.connection, &call)? {
+        crate::reputation::pay_group_member(ctx, call.guid, call.reward);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_remote_corpse_routes_only_kill_reputation_to_its_session() {
+    use crate::loot::tag::{DeathEntitlement, FallenMember, FallenReach};
+    use peer_call::Call;
+    let entitlement = DeathEntitlement {
+        tagger_guid: 12,
+        group_id: Some(1),
+        recipients: vec![12],
+        fallen: vec![FallenMember {
+            guid: 18,
+            reach: FallenReach::Corpse,
+        }],
+    };
+    assert!(entitlement.pays());
+    assert_eq!(entitlement.quest_credited(), [12]);
+    let call = GroupReputation {
+        guid: entitlement.fallen_guids().next().unwrap(),
+        connection: 42,
+        reward: ReputationReward::Kill {
+            entry: 123,
+            level: 56,
+        },
+    };
+    let bytes = spacetimedb::sats::bsatn::to_vec(&call).unwrap();
+    let received: GroupReputation = peer_call::decode(&bytes).unwrap();
+    assert_eq!((received.guid, received.connection), (18, 42));
+    assert_eq!(received.reward, call.reward);
+    assert!(matches_session(received.connection, Some(42)));
+    assert!(!matches_session(received.connection, Some(43)));
+    assert_ne!(GroupReputation::KIND as u16, SoloKill::KIND as u16);
 }
 
 pub(in crate::native) fn answered(outcome: Outcome) -> Answer {
@@ -166,9 +268,9 @@ mod tests {
         assert_eq!(victim.traits, kill.traits);
         assert!(victim.no_kill_reward);
         assert!(received.honorless && received.share == 0.75);
-        assert!(received.matches_session(Some(90)));
-        assert!(!received.matches_session(Some(91)));
-        assert!(!received.matches_session(None));
+        assert!(matches_session(received.connection, Some(90)));
+        assert!(!matches_session(received.connection, Some(91)));
+        assert!(!matches_session(received.connection, None));
         assert!(answered(Outcome::Undelivered("offline".into())) == Answer::Resend);
         assert!(answered(Outcome::Accepted) == Answer::Settled);
     }

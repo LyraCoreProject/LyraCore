@@ -207,6 +207,7 @@ pub fn debug_queue_peer_call_before_channel(
             | CallKind::Honor
             | CallKind::TransferResolve
             | CallKind::AreaAlert
+            | CallKind::GroupReputation
             | CallKind::OfflineMaster
             | CallKind::SoloKill,
             _,

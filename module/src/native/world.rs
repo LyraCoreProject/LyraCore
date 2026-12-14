@@ -1284,7 +1284,8 @@ pub(super) fn receive(
             return Ok(());
         }
         ClientOpcodeMessage::CMSG_SET_SELECTION(selection) => {
-            select_target(ctx, guid, selection.target.guid())?;
+            let player = select_target(ctx, guid, selection.target.guid())?;
+            crate::reputation::selected(ctx, &player);
             return Ok(());
         }
         _ => return Ok(()),

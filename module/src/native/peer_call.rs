@@ -64,10 +64,11 @@ pub(crate) enum CallKind {
     Preferences = 69,
     /// A kill on a World Shard found the Group's master offline.
     OfflineMaster = 70,
+    GroupReputation = 71,
 }
 
 impl CallKind {
-    const ALL: [Self; 23] = [
+    const ALL: [Self; 24] = [
         Self::PackageCreation,
         Self::PackageGuild,
         Self::PackageRelocation,
@@ -91,6 +92,7 @@ impl CallKind {
         Self::AreaAlert,
         Self::SoloKill,
         Self::OfflineMaster,
+        Self::GroupReputation,
     ];
 
     fn of(kind: u16) -> Option<Self> {
@@ -276,6 +278,9 @@ fn apply(ctx: &ReducerContext, kind: u16, payload: &[u8]) -> Result<(), String> 
         CallKind::TransferResolve => transfer_resolve::apply(ctx, decode(payload)?),
         CallKind::AreaAlert => super::pvp::apply_alert(ctx, decode(payload)?),
         CallKind::OfflineMaster => realm_party::apply_offline_master(ctx, decode(payload)?),
+        CallKind::GroupReputation => {
+            super::pvp::remote_kill::apply_reputation(ctx, decode(payload)?)
+        }
         CallKind::SoloKill => super::pvp::remote_kill::apply(ctx, decode(payload)?),
     }
     .map_err(refused)
@@ -421,7 +426,9 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
                 _ => Answer::Settled,
             }
         }
-        Some(CallKind::SoloKill) => return super::pvp::remote_kill::answered(outcome),
+        Some(CallKind::SoloKill | CallKind::GroupReputation) => {
+            return super::pvp::remote_kill::answered(outcome)
+        }
         Some(CallKind::AreaAlert) => match decode(&call.payload) {
             Ok(message) => return super::pvp::alert_answered(ctx, message, outcome),
             Err(error) => error,
@@ -503,6 +510,10 @@ fn subject(call: &PeerCall) -> String {
         }
         Some(CallKind::OfflineMaster) => {
             decode::<realm_party::OfflineMaster>(&call.payload).map(|message| message.subject())
+        }
+        Some(CallKind::GroupReputation) => {
+            decode::<super::pvp::remote_kill::GroupReputation>(&call.payload)
+                .map(|message| message.subject())
         }
         Some(CallKind::SoloKill) => decode::<super::pvp::remote_kill::SoloKill>(&call.payload)
             .map(|message| message.subject()),

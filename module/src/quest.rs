@@ -1921,11 +1921,13 @@ fn apply_accept_effects(
             crate::items::ItemPush::FROM_NPC,
         )?;
     }
-    let num_objectives = ctx
-        .db
-        .game_quest_objective()
-        .by_quest()
-        .filter(&quest_entry)
+    let objectives = ctx.db.game_quest_objective().by_quest().filter(quest_entry);
+    let num_objectives = objectives
+        .inspect(|objective| {
+            if objective.kind == objective_kind::REPUTATION {
+                crate::reputation::reveal(ctx, character_guid, objective.target_entry);
+            }
+        })
         .count()
         .min(MAX_OBJECTIVES);
     let mut counts = vec![0u32; num_objectives];

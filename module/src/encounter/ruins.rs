@@ -5,6 +5,7 @@ use lyracore_shared::constants::npc_flags;
 use spacetimedb::ReducerContext;
 
 const MAP: u32 = 509;
+const RAJAXX: u32 = 15341;
 const ANDOROV: u32 = 15471;
 const ELITE: u32 = 15473;
 const KURINNAXX: u32 = 15348;
@@ -28,12 +29,16 @@ pub(crate) fn respawn_seconds(ctx: &ReducerContext, unit: &WorldEntity) -> Optio
 }
 
 pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayload) {
-    if !matches!(death.entry, KURINNAXX | ANDOROV)
+    if !matches!(death.entry, KURINNAXX | ANDOROV | RAJAXX)
         || !crate::instance::run_is_live(ctx, death.instance_id, MAP)
     {
         return;
     }
-    if death.entry == KURINNAXX {
+    if death.entry == RAJAXX {
+        if let Some(boss) = ctx.db.game_world_entity().guid().find(death.creature_guid) {
+            reward_squad(ctx, &boss);
+        }
+    } else if death.entry == KURINNAXX {
         upsert_state_row(
             ctx,
             death.instance_id,
@@ -53,5 +58,34 @@ fn the_squad_respawns_quickly_only_between_kurinnaxx_and_an_active_battle() {
     assert_eq!(squad_delay(DONE, IN_PROGRESS), 345600);
     for state in [0, 2, DONE] {
         assert_eq!(squad_delay(DONE, state), 900);
+    }
+}
+
+/// GiveRepAfterRajaxxDeath counts Andorov anywhere in this instance.
+fn reward_squad(ctx: &ReducerContext, boss: &WorldEntity) {
+    let units = ctx.db.game_world_entity();
+    let alive = |unit: &WorldEntity| {
+        !unit.dead && unit.map_id == MAP && unit.instance_id == boss.instance_id
+    };
+    let andorov = units.by_entry().filter(ANDOROV).any(|u| alive(&u));
+    let elites = units
+        .by_entry()
+        .filter(ELITE)
+        .filter(alive)
+        .filter(|u| crate::world::distance_sq(ctx, boss, u) <= 400.0 * 400.0)
+        .count() as u32;
+    let patch = crate::realm_chat::level_setting(ctx, "WowPatch", 10);
+    let (base, helper) = if patch >= 8 {
+        (50, 45)
+    } else {
+        (33 + (ctx.random::<u32>() & 1) as i32, 30)
+    };
+    let reward = crate::native::pvp::remote_kill::ReputationReward::Rajaxx {
+        base,
+        helper,
+        survivors: elites + u32::from(andorov),
+    };
+    for guid in crate::loot::tag::loot_recipient_party(ctx, boss.guid) {
+        crate::reputation::award_group_member(ctx, guid, reward);
     }
 }
