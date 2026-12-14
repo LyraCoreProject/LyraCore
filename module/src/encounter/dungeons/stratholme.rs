@@ -4,6 +4,7 @@
 use super::*;
 use crate::creatures::eventai::mobility::{self, SummonDespawn};
 use crate::creatures::SummonLocation;
+use crate::encounter::EncounterSignal;
 use spacetimedb::rand::Rng;
 
 const MAP: u32 = 329;
@@ -13,6 +14,23 @@ const SPECIAL: u8 = 4;
 const POSTMAN: u32 = 11142;
 const SUMMON_POSTMASTER: u32 = 24627;
 const POSTMAN_SPREAD: f32 = 6.0;
+
+// instance_stratholme::SetData(TYPE_BARON). The death hook in
+// instance::stratholme handles Ysida and the timed rescue separately.
+fn baron_gates(signal: EncounterSignal, mut set: impl FnMut(u32, bool)) {
+    let open = match signal {
+        EncounterSignal::Begin => false,
+        EncounterSignal::Fail | EncounterSignal::Complete => true,
+        _ => return,
+    };
+    for entry in [175405, 175796, 175374] {
+        set(entry, open);
+    }
+}
+
+pub(crate) fn baron(ctx: &ReducerContext, source: &WorldEntity, signal: EncounterSignal) {
+    baron_gates(signal, |entry, open| set_object(ctx, source, entry, open));
+}
 
 fn postbox(entry: u32) -> bool {
     matches!(entry, 176346 | 176349..=176353)
@@ -102,6 +120,17 @@ pub(crate) fn opened(ctx: &ReducerContext, opener: u64, entry: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn baron_locks_both_ziggurats_and_the_gauntlet_until_wipe_or_kill() {
+        use EncounterSignal::*;
+        for (signal, open) in [(Begin, false), (Fail, true), (Complete, true)] {
+            let mut changes = Vec::new();
+            baron_gates(signal, |entry, state| changes.push((entry, state)));
+            assert_eq!(changes, [(175405, open), (175796, open), (175374, open)]);
+        }
+        baron_gates(Reset, |_, _| panic!());
+    }
 
     #[test]
     fn the_third_postbox_summons_malown_and_later_ones_do_nothing() {
