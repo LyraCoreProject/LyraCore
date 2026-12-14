@@ -130,11 +130,14 @@ fn weapon_damage_mods(ctx: &ReducerContext, unit: &crate::WorldEntity, slot: u8)
     (flat, multiplier)
 }
 
+pub(crate) fn hammer_of_wrath(id: u32) -> bool {
+    matches!(id, 24239 | 24274 | 24275)
+}
+
 // Hammer of Wrath and Judgement of Command run SpellDamageBonusDone/Taken
 // in OnEffectExecute before the ordinary weapon-class bonus pass.
 fn scripted_spell_bonus(hdr: &Spell) -> bool {
-    matches!(hdr.spell_id, 24239 | 24274 | 24275)
-        || hdr.cast_flags & CAST_FLAG_JUDGEMENT_OF_COMMAND != 0
+    hammer_of_wrath(hdr.spell_id) || hdr.cast_flags & CAST_FLAG_JUDGEMENT_OF_COMMAND != 0
 }
 
 pub(crate) fn spell_damage_done_float(
