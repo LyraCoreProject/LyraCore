@@ -2,7 +2,7 @@
 
 use lyracore_shared::constants::{self, creature_traits, sheath_state, unit_dynamic_flags};
 use lyracore_shared::spell::taxonomy::KIND_AURA_BIT;
-use spacetimedb::ReducerContext;
+use spacetimedb::{table, ReducerContext, Table};
 
 use super::presentation::game_creature_presentation;
 use super::spawn::{CreatureSpawn, CreatureTemplate};
@@ -10,6 +10,25 @@ use crate::spell::cast::resolve::{cast_self_aura, CastOrigin};
 use crate::{
     game_creature_spawn, game_creature_template, game_spell_effect, game_world_entity, WorldEntity,
 };
+
+// Creature::LoadCreatureAddon keeps the original mount for this life, even
+// after the event that supplied the creating template stops.
+#[table(accessor = game_creature_event_mount)]
+pub struct CreatureEventMount {
+    #[primary_key]
+    pub creature_guid: u64,
+    pub display_id: u32,
+}
+crate::outside_table_catalog!(game_creature_event_mount);
+
+pub(super) fn remember_event_mount(ctx: &ReducerContext, creature_guid: u64, display_id: u32) {
+    ctx.db
+        .game_creature_event_mount()
+        .insert(CreatureEventMount {
+            creature_guid,
+            display_id,
+        });
+}
 
 const STAND_STATE_MASK: u32 = 0xFF;
 
@@ -203,7 +222,7 @@ pub(crate) fn follow_template(ctx: &ReducerContext, creature_guid: u64, left: &C
     reload(ctx, &spawn);
 }
 
-// vmangos `m_mountId` is the creating template's mount, an event's too; this reads the spawn's.
+// A template change replaces the Auras but leaves the creating template's mount.
 fn rest_template(
     ctx: &ReducerContext,
     spawn: &CreatureSpawn,
@@ -211,7 +230,14 @@ fn rest_template(
 ) -> Option<CreatureTemplate> {
     let templates = ctx.db.game_creature_template();
     let mut template = templates.entry().find(entry)?;
-    if spawn.entry != entry {
+    if let Some(mount) = ctx
+        .db
+        .game_creature_event_mount()
+        .creature_guid()
+        .find(spawn.guid)
+    {
+        template.mount_display_id = mount.display_id;
+    } else if spawn.entry != entry {
         if let Some(own) = templates.entry().find(spawn.entry) {
             template.mount_display_id = own.mount_display_id;
         }

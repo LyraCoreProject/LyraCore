@@ -1429,7 +1429,7 @@ evidence = "Compatibility Manifest creatures.spawn-distance; World Source 464179
 description = "creatures.spawn-flags full-world 8: FORCE_DYNAMIC_ELITE (2 spawns) lacks the separate nearby-player adjustment, EVADE_OUT_HOME_AREA (4) and DEAD (2) remain unsupported. The 22 DYNAMIC_RESPAWN_TIME spawns scale their death delay above 2500 active sessions and the four NOT_VISIBLE spawns are hidden."
 path = "importer/src/world_import_creatures.rs"
 symbol = "spawn_rests"
-evidence = "World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature.spawn_flags grouped over 65969 retained patch 10 spawns. Flags 1 (311) and 5 (6) are fully read. Flags 8 (20), 24 (2), 33 (4), 64 (4) and 128 (2) retain unsupported bits. vmangos ObjectDefines.h SpawnFlags."
+evidence = "World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature.spawn_flags grouped over 65969 retained patch 10 spawns. Flags 1 (311) and 5 (6) are fully read. Flags 24 (2), 33 (4) and 128 (2) retain unsupported bits. vmangos ObjectDefines.h SpawnFlags and Creature.cpp SetDeathState, ApplyDynamicRespawnDelay and LoadFromDB."
 
 [[known_gaps]]
 description = "creatures.spell-slot-script full-world 12: the importer flags all 12 scripted slots. Hive'Zara Sandstalker's Burrow (list 153230, script 26381) runs its commands natively after a successful cast. The Relay compiler still omits creature_spells_scripts."
@@ -1542,12 +1542,6 @@ description = "A spawn whose creature_addon row names no rest state of its own i
 path = "module/src/creatures/spawn.rs"
 symbol = "has_own_rest_state"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::UpdateEntry reloads the addon only without m_creatureDataAddon; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_addon, creature, game_event_creature_data and creature_ai_scripts, by query."
-
-[[known_gaps]]
-description = "A creature that spawned in its game event template takes back the default mount of the template its spawn names, at home and as the event stops, where the Reference Server keeps the event template's. No game_event_creature_data row at the pin changes the mount, so nothing differs there."
-path = "module/src/creatures/rest.rs"
-symbol = "rest_template"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::LoadCreatureAddon sets m_mountId from the template the creature was created with and keeps it on a reload; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 game_event_creature_data joined to creature_template.mount_display_id, by query."
 
 [[tests]]
 path = "module/src/spell/presentation.rs"

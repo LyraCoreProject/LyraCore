@@ -7,6 +7,7 @@ use super::*;
 use crate::creatures::patrol::{
     self, game_creature_formation, CreatureFormation, RESPAWN_TOGETHER,
 };
+use crate::creatures::rest::game_creature_event_mount;
 use crate::creatures::stitches;
 use crate::{game_creature_spawn, game_creature_template, CreatureSpawn};
 
@@ -222,6 +223,10 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     crate::encounter::forget_equipment(ctx, guid);
     ctx.db
         .game_creature_corpse_timer()
+        .creature_guid()
+        .delete(guid);
+    ctx.db
+        .game_creature_event_mount()
         .creature_guid()
         .delete(guid);
     crate::loot::reap_corpse_loot_family(ctx, guid);

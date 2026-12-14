@@ -1634,6 +1634,14 @@ fn a_creature_that_spawns_in_its_event_template_takes_that_templates_rest_state(
 
     assert_eq!(template_auras(&shard, wolf), [EVENT_TEMPLATE_AURA]);
     assert_eq!(mount_of(&shard, wolf), EVENT_TEMPLATE_MOUNT);
+
+    // Dismount first so the old display cannot mask a missing reload.
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET mount_display_id = 0 WHERE guid = {wolf}"
+    ));
+    shard.assert_call("debug_event_stop", &[&FESTIVAL.to_string()]);
+    assert!(template_auras(&shard, wolf).is_empty());
+    assert_eq!(mount_of(&shard, wolf), EVENT_TEMPLATE_MOUNT);
 }
 
 fn arm_wolves(shard: &Standalone) {
