@@ -21,6 +21,8 @@ tests = [
     { path = "module/tests/group_roster_revision.rs", function = "accepting_after_the_last_slot_fills_consumes_only_the_invite", rung = "durable_module" },
     { path = "module/tests/group_roster_revision.rs", function = "the_leader_sees_the_initial_roster_then_members_in_join_order", rung = "durable_module" },
     { path = "module/tests/peer_party.rs", function = "a_realm_leave_acknowledges_the_leaver_before_clearing_both_rosters", rung = "durable_module" },
+    { path = "module/src/native/realm_party.rs", function = "a_transfer_preserves_pending_invites_but_logout_or_relogin_cancels_them", rung = "unit" },
+    { path = "module/src/group.rs", function = "an_invitation_lasts_until_answer_or_session_end_and_follows_a_formed_party", rung = "unit" },
 ]
 
 [vmangos]
@@ -45,19 +47,7 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 needs_real_client = true
 
 [[known_gaps]]
-description = "A Transfer's source reports the Character offline when it departs, so until the directory move reaches the Realm Shard, Group frames on other World Shards show it offline; its friends are told it went offline and, once the destination reports, that it came online. The Reference Server sends no Group list or friend status for a teleport."
+description = "A Transfer can still publish a Group list when the destination reports its new World. Check friend status changes during the move. The Reference Server sends no Group list or friend status for a teleport."
 path = "module/src/native/world.rs"
 symbol = "leave"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
-
-[[known_gaps]]
-description = "The Realm Shard resends an unexpired party invitation when the invitee logs back in after logout. vmangos removes the invitation on logout."
-path = "module/src/native/realm_party.rs"
-symbol = "record_presence"
-evidence = "vmangos d9173eca src/game/Server/WorldSession.cpp:805-813 WorldSession::LogoutPlayer and Objects/Player.cpp:2945-2964 Player::UninviteFromGroup."
-
-[[known_gaps]]
-description = "The Module sweeps unanswered party invitations older than two minutes. With both players online and the party unchanged, vmangos retains the invitation and still allows acceptance."
-path = "module/src/group.rs"
-symbol = "sweep_expired"
-evidence = "module/src/lib.rs:301 INVITE_TTL_MICROS and module/src/gc.rs:39 reap_movement_events. vmangos d9173eca src/game/Group/Group.cpp:259-309 Group::AddInvite and Group::RemoveInvite, Handlers/GroupHandler.cpp:153-195 WorldSession::HandleGroupAcceptOpcode."

@@ -1104,6 +1104,33 @@ pub(crate) fn accept_invite_for(ctx: &ReducerContext, acceptor_guid: u64) -> Res
     apply_action_for(ctx, acceptor_guid, GroupAction::Accept { class })
 }
 
+fn ends_with_session(target: u64, inviter: u64, group: u64, leaving: u64) -> bool {
+    target == leaving || (group == 0 && inviter == leaving)
+}
+
+/// A formed party keeps its invitations through a leader change. A solo
+/// inviter and the invited player have only their current sessions.
+pub(crate) fn end_invitations(ctx: &ReducerContext, guid: u64) {
+    let invites = ctx.db.game_group_invite();
+    let ids: Vec<_> = invites
+        .iter()
+        .filter(|row| ends_with_session(row.target_guid, row.inviter_guid, row.group_id, guid))
+        .map(|row| row.id)
+        .collect();
+    for id in ids {
+        invites.id().delete(id);
+    }
+}
+
+#[test]
+fn an_invitation_lasts_until_answer_or_session_end_and_follows_a_formed_party() {
+    assert!(!ends_with_session(2, 1, 0, 3));
+    assert!(ends_with_session(2, 1, 0, 2));
+    assert!(ends_with_session(2, 1, 0, 1));
+    assert!(ends_with_session(2, 1, 9, 2));
+    assert!(!ends_with_session(2, 1, 9, 1));
+}
+
 fn has_pending_invite(ctx: &ReducerContext, character_guid: u64) -> bool {
     let invites = ctx.db.game_group_invite();
     invites.by_target().filter(&character_guid).next().is_some()
@@ -2398,7 +2425,7 @@ fn random_roll_on(
 
 pub(crate) fn sweep_expired(ctx: &ReducerContext) {
     crate::gc::reap_expired!(ctx, game_group_event, crate::EVENT_TTL_MICROS);
-    crate::gc::reap_expired!(ctx, game_group_invite, crate::INVITE_TTL_MICROS);
+    // Only the notification expires. An unanswered invitation belongs to the session.
 }
 
 #[cfg(test)]

@@ -657,9 +657,10 @@ restores it after Character import. Presence reaches the Realm Shard as Characte
 Shard's [Peer Reports](#peer-reports). Group events are delivered only to their original
 connection.
 
-A Transfer's source reports the Character offline when it departs, and the destination reports it
-online only once its client is in the world there. The Character directory moves in between, so
-the source's report goes stale. The Realm Shard counts a Character online while its World Session
+During a Transfer the source reports the Character online without Member Stats. The destination
+refreshes the stats when its client enters the world. An invitation remains pending for the same
+session until answered or cancelled. Logout clears incoming and solo outgoing invitations.
+The Character directory moves in between the two reports, so the source's report goes stale. The Realm Shard counts a Character online while its World Session
 lives on a World Shard other than the one that reported it offline. Group invites, invites by name,
 promotion to leader, the inviter check when an invite is accepted, Meeting Stone Seekers and
 Instance resets use this rule. The move republishes the Character, and the Realm sends World
