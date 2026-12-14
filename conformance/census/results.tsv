@@ -28,7 +28,7 @@ census_quest_305_delivery	305	fail	2	7
 census_quest_343_delivery	343	pass	0	5
 census_quest_34_collection	34	fail	5	8
 census_quest_4124_delivery	4124	fail	1	6
-census_quest_4495_delivery	4495	pending	0	0
+census_quest_4495_delivery	4495	pass	0	3
 census_quest_458_delivery	458	pass	0	5
 census_quest_467_delivery	467	pass	0	5
 census_quest_468_delivery	468	pass	0	5
