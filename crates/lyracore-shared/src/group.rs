@@ -148,11 +148,13 @@ pub mod event_kind {
     pub const TARGET_ICON_LIST: u8 = 24;
     pub const MINIMAP_PING: u8 = 25;
     pub const RANDOM_ROLL: u8 = 26;
-    /// Internal removal reason. The client gets only the roster clear for [`DESTROYED`].
+    /// A kick from a party that remains formed.
     pub const UNINVITED: u8 = 31;
     pub const ACCEPT_FULL: u8 = 32;
     pub const LEAVE_SUCCESS: u8 = 33;
     pub const INITIAL_ROSTER: u8 = 34;
+    /// Disband notification, separate from a roster clear on leaving or changing Shards.
+    pub const DISBANDED: u8 = 35;
 }
 
 pub mod realm_op {

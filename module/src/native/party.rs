@@ -573,6 +573,9 @@ pub(super) fn group_event(ctx: &ReducerContext, guid: u64, kind: u8, other: u64,
         event_kind::ACCEPT_FULL => {
             CommandReply::Invite(String::new()).packet(PartyResult::GroupFull)
         }
+        event_kind::UNINVITED | event_kind::DISBANDED if !shows_own_group(ctx, guid) => return,
+        event_kind::UNINVITED => Some(S::SMSG_GROUP_UNINVITE),
+        event_kind::DISBANDED => Some(S::SMSG_GROUP_DESTROYED),
         event_kind::DESTROYED => {
             if shows_own_group(ctx, guid) {
                 super::member_stats::stop(ctx, owner.connection_id);
