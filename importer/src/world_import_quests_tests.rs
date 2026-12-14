@@ -606,7 +606,7 @@ fn emitted_credit_and_classic_script_gates_determine_event_requirements() {
 fn a_quest_complete_spell_a_rod_or_an_item_casts_and_arathi_basin_are_event_sources() {
     // Tame Ice Claw Bear 19597 ends a rod channel; Shrine Bauble 15877 uses 19719 in its second
     // slot; nothing casts 23658, which Alterac Valley's end casts in vmangos; the Voodoo Charm's
-    // Release Rageclaw 10617 is refused on Rageclaw's corpse.
+    // Release Rageclaw 10617 and the two race-specific tribute families credit their users.
     let source = crate::world_source::fixture_sql(
         "CREATE TABLE spell_template (entry INTEGER, build INTEGER, effect1 INTEGER,
             effect2 INTEGER, effect3 INTEGER, effectMiscValue1 INTEGER, effectMiscValue2 INTEGER,
@@ -614,21 +614,23 @@ fn a_quest_complete_spell_a_rod_or_an_item_casts_and_arathi_basin_are_event_sour
          INSERT INTO spell_template VALUES (19597,5875,6,16,6,0,6085,0),
             (19719,5875,61,16,16,2,28,29),(19677,5875,6,6,6,0,6064,0),
             (23658,5875,16,0,0,7141,0,0),(5000,5875,16,0,0,900,0,0),
-            (10617,5875,3,16,0,0,2561,0);
+            (10617,5875,3,16,0,0,2561,0),(24107,4695,76,16,0,180214,8149,0),
+            (24101,4695,76,16,0,180206,8150,0);
          CREATE TABLE item_template (entry INTEGER, patch INTEGER,
             spellid_1 INTEGER, spelltrigger_1 INTEGER, spellid_2 INTEGER, spelltrigger_2 INTEGER,
             spellid_3 INTEGER, spelltrigger_3 INTEGER, spellid_4 INTEGER, spelltrigger_4 INTEGER,
             spellid_5 INTEGER, spelltrigger_5 INTEGER, PRIMARY KEY(entry,patch));
          INSERT INTO item_template VALUES (15877,10,7,1,19719,0,0,0,0,0,0,0),
-            (9,10,5000,1,0,0,0,0,0,0,0,0),(8149,10,10617,0,0,0,0,0,0,0,0,0);",
+            (9,10,5000,1,0,0,0,0,0,0,0,0),(8149,10,10617,0,0,0,0,0,0,0,0,0),
+            (19850,10,24194,0,0,0,0,0,0,0,0,0),(19851,10,24195,0,0,0,0,0,0,0,0,0);",
     );
     assert_eq!(
         with_module_credit_quests(&source, &BTreeSet::from([41])).unwrap(),
         BTreeSet::from([
             28, 29, 41, 309, 435, 660, 665, 667, 731, 863, 898, 945, 976, 994, 995, 1090, 1144,
-            1222, 1249, 1270, 1393, 1440, 1447, 1640, 1651, 1950, 2742, 2904, 2936, 3525, 4121,
-            4245, 4261, 4770, 4904, 5203, 5321, 6085, 6132, 6482, 6544, 6622, 6624, 7046, 8114,
-            8115, 8121, 8122, 8447, 8736
+            1222, 1249, 1270, 1393, 1440, 1447, 1640, 1651, 1950, 2561, 2742, 2904, 2936, 3525,
+            4121, 4245, 4261, 4770, 4904, 5203, 5321, 6085, 6132, 6482, 6544, 6622, 6624, 7046,
+            8114, 8115, 8121, 8122, 8149, 8150, 8447, 8736
         ])
     );
 }
