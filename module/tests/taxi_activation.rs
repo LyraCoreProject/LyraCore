@@ -1948,3 +1948,51 @@ fn dismount_reports_flight_without_interrupting_the_taxi() {
     assert!(lines.next().is_none());
     assert_eq!(flights(&shard), 1);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_summon_response_stops_the_taxi_and_takes_the_latest_offer() {
+    let (shard, mut wire, master) = stage("taxi-summon", 1000);
+    let rows = shard.query_rows("SELECT map_id FROM game_world_entity WHERE guid = 1");
+    let map = &rows[0]["map_id"];
+    for (summoner, x) in [("2", "10"), ("3", "20")] {
+        shard.assert_call(
+            "debug_offer_summon",
+            &["1", summoner, map, "0", x, "30", "40"],
+        );
+    }
+    assert_eq!(replies(&activate(&mut wire, &master)), [status(0)]);
+    assert_eq!(flights(&shard), 1);
+    wire.call("native_world_receive", json!([0x2ac, 2u64.to_le_bytes()]))
+        .unwrap();
+    assert_eq!(flights(&shard), 0);
+    for table in [
+        "game_summon_offer",
+        "game_taxi_passenger_spline",
+        "game_taxi_flight_schedule",
+        "game_taxi_flight_leg",
+    ] {
+        assert!(shard
+            .query_rows(&format!("SELECT * FROM {table}"))
+            .is_empty());
+    }
+    let rows = shard.query_rows("SELECT x, y, z FROM game_world_entity WHERE guid = 1");
+    assert_eq!(support::position(&rows[0]), (20.0, 30.0, 40.0));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_refused_battleground_summon_spends_the_offer() {
+    let (shard, mut wire, _) = stage("summon-refused", 1000);
+    shard.assert_call(
+        "debug_offer_summon",
+        &["1", "2", "489", "1", "10", "20", "30"],
+    );
+    wire.call("native_world_receive", json!([0x2ac, 2u64.to_le_bytes()]))
+        .unwrap();
+    assert!(shard
+        .query_rows("SELECT * FROM game_summon_offer")
+        .is_empty());
+    let rows = shard.query_rows("SELECT map_id FROM game_world_entity WHERE guid = 1");
+    assert_ne!(rows[0]["map_id"], "489");
+}

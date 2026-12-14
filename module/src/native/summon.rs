@@ -1,7 +1,7 @@
 use lyracore_protocol::{codec, messages::vanilla::opcodes::ClientOpcodeMessage};
 use spacetimedb::ReducerContext;
 
-use super::{Rollback, Unhandled};
+use super::Unhandled;
 use crate::spell::CastRefusalReason;
 use crate::summoning_ritual::{SummonOffer, SUMMON_OFFER_MICROS};
 
@@ -12,18 +12,13 @@ pub(super) fn receive(
 ) -> Result<(), Unhandled> {
     match message {
         // Build 5875 sends this only to accept; a declined offer lapses unanswered.
-        // A refused accept rolls back, so the Summon Offer stays open for another try.
-        ClientOpcodeMessage::CMSG_SUMMON_RESPONSE(request) => {
-            super::actor(ctx, guid)?;
-            crate::summoning_ritual::accept(ctx, guid, request.summoner.guid()).map_err(
-                |refusal| {
-                    if crate::world::is_too_large(&refusal) {
-                        Rollback::reply(super::teleport::too_large_notice(), refusal.detail)
-                    } else {
-                        Rollback::silent(refusal.detail)
-                    }
-                },
-            )?;
+        ClientOpcodeMessage::CMSG_SUMMON_RESPONSE(_) => {
+            super::settled_actor(ctx, guid)?;
+            // Refusing the destination must commit the spent offer and any taxi cancellation.
+            // The transfer gate sends its own notice when the Character is too large.
+            if let Err(refusal) = crate::summoning_ritual::accept(ctx, guid) {
+                spacetimedb::log::debug!("summon for {guid} refused: {}", refusal.detail);
+            }
             Ok(())
         }
         other => Err(Unhandled::Declined(other)),
