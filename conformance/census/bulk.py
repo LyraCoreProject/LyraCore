@@ -27,9 +27,13 @@ def combine(entries):
     fixtures = {}
     actions = []
     level = 1
+    races = set()
     for q in entries:
         text = (OUT / f"census_quest_{q}_delivery.toml").read_text()
         case = tomllib.loads(text)
+        races.add(case["fixtures"][0]["race"])
+        if len(races) > 1:
+            raise ValueError("Mixed factions in a quest session")
         level = max(level, case["fixtures"][0]["level"])
         head = text.split('[[fixtures]]\nverb = "creature"')[0]
         steps = "[[steps]]" + text.split("[[steps]]", 1)[1].split("[[rules.data_fields]]")[0]

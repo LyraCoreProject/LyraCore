@@ -3,10 +3,19 @@ import sqlite3
 from generate import db, latest, emit, prefix, spawn, step, rows, write
 
 
+def player_race(giver):
+    row = db.execute("""SELECT f.hostile_mask FROM creature_template c
+        JOIN faction_template f ON f.id=c.faction
+        WHERE c.entry=? AND c.patch<=10 AND f.build<=5875
+        ORDER BY c.patch DESC, f.build DESC LIMIT 1""", (giver,)).fetchone()
+    return "orc" if row and row[0] & 2 else "human"
+
+
 def transaction(q, giver, end):
     entry = q["entry"]
     level = max(1, min(60, q["MinLevel"]))
     body = prefix(level).replace('class = "mage"', 'class = "warrior"')
+    body = body.replace('race = "human"', f'race = "{player_race(giver)}"')
     body = body.replace("[[fixtures]]", '''[rules.character_scope]
 name = "quest_player"
 reason = "Track the quest log, money and experience on the player."
