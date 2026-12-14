@@ -890,6 +890,7 @@ impl Source {
             (14326, &[9413]),
             (11501, &[9481]),
             (11489, &[11727]),
+            (10162, &[9907, 9845]),
             (10399, &[6527, 6289]),
             (11136, &[6451, 6452, 6453, 6454, 6455]),
             (3976, &[12389, 12390, 12470, 12472, 12469, 12471, 12473]),
@@ -1486,6 +1487,7 @@ impl Source {
             (14509 | 11347 | 11348, 8) => (309, "zul-gurub-rez-time"),
             (15471, 1) => (509, "ruins-of-ahnqiraj-andorov"),
             (10440, 5) => (329, "stratholme-baron"),
+            (10917, 7) if state == 2 => (329, "stratholme-aurius"),
             (10440, 7) => (329, "stratholme-aurius"),
             (7271, 4) => (209, "zul-farrak-zumrah"),
             (8127, 5) => (209, "zul-farrak-antusul"),
@@ -4076,7 +4078,7 @@ mod tests {
             3948, 3949, 4364, 4490, 4703, 5286, 9848, 9849, 9850, 9851, 9852, 9853, 9854, 9855,
             9856, 6217, 6220, 6289, 6451, 6452, 6453, 6454, 6455, 6527, 7797, 8948, 8949, 8950,
             8951, 8952, 8953, 8954, 8955, 9348, 9411, 9413, 9472, 9481, 11727, 11812, 11816, 11817,
-            11931, 11932, 6441, 6442,
+            11931, 11932, 6441, 6442, 9907, 9845,
         ] {
             source.broadcasts.insert(
                 id,
@@ -4174,6 +4176,7 @@ mod tests {
             (14353, 2),
             (11501, 1),
             (11489, 1),
+            (10162, 2),
             (10399, 2),
             (11136, 5),
             (10440, 1),
@@ -4722,6 +4725,60 @@ mod tests {
     }
 
     #[test]
+    fn both_aurius_triggers_keep_the_fake_death_sequence() {
+        let mut source = source();
+        let templates = HashSet::from([10917]);
+        source.broadcasts.insert(
+            6237,
+            Broadcast {
+                row: crate::load::Row::new(),
+                supported: true,
+            },
+        );
+        source.scripts.insert(
+            1091703,
+            vec![
+                step(20, [0, 0, 0, 1]),
+                step(4, [46, 2, 1, 0]),
+                step(73, [0; 4]),
+                step(44, [2, 0, 0, 0]),
+                step(37, [7, 2, 0, 0]),
+                Command {
+                    ints: [6237, 0, 0, 0],
+                    ..step(0, [0; 4])
+                },
+                step(18, [300000, 0, 0, 0]),
+                step(28, [7, 0, 0, 0]),
+            ],
+        );
+        let scripts = delayed::Scripts::compile(&source, &templates);
+        for (id, kind, params) in [
+            (1091703, 1, [10000, 10000, 0, 0]),
+            (1091704, 2, [30, 1, 0, 0]),
+        ] {
+            let trigger = Event {
+                id,
+                kind,
+                params,
+                inverse_phases: 5,
+                entry: 10917,
+                flags: 0,
+                ..event([1091703, 0, 0])
+            };
+            let (_, compiled) = source
+                .compile_event(&trigger, &templates, &scripts)
+                .unwrap();
+            assert_eq!(compiled.instructions.len(), 8);
+            assert_eq!(
+                compiled.instructions[4],
+                "notify-encounter:stratholme-aurius:fail"
+            );
+            assert_eq!(compiled.instructions[6], "force-despawn:300000");
+            assert_eq!(compiled.instructions[7], "set-stand-state:7");
+        }
+    }
+
+    #[test]
     fn instance_notifications_keep_each_encounters_map_field_and_signal() {
         let source = source();
         for (entry, command, expected) in [
@@ -4746,6 +4803,7 @@ mod tests {
             (10417, [4, 3, 0, 0], "stratholme-ramstein:complete"),
             (10439, [4, 3, 0, 0], "stratholme-ramstein:complete"),
             (11030, [4, 3, 0, 0], "stratholme-ramstein:complete"),
+            (10917, [7, 2, 0, 0], "stratholme-aurius:fail"),
             (11982, [5, 3, 0, 0], "molten-core-magmadar:complete"),
             (12557, [0, 1, 0, 0], "blackwing-lair-razorgore:begin"),
             (13533, [0, 1, 0, 0], "maraudon-larva-spewer:begin"),

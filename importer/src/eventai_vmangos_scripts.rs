@@ -941,6 +941,18 @@ fn compile_with_roles(
             (ScriptTable::Generic, 10000, 37, [5, 3, 0, 0], 0) => {
                 source.encounter_command(10000, command)?
             }
+            (ScriptTable::QuestEnd, 5122, 37, [7, 1, 0, 0], 0) if command.target == 0 => {
+                "instance-encounter:aurius:1".into()
+            }
+            (ScriptTable::Gossip, 197000, 37, [9, 3, 0, 0], 0) if command.target == 0 => {
+                "instance-encounter:ribbly:3".into()
+            }
+            (ScriptTable::Gossip, 560100, 37, [5, 3, 0, 0], 0) if command.target == 0 => {
+                "instance-encounter:ironbark:3".into()
+            }
+            (ScriptTable::Gossip, 604500, 37, [6045, 0, 0, 0], 0) if command.target == 0 => {
+                "instance-encounter:nefarius:0".into()
+            }
             (ScriptTable::Gossip, 1947, 37, [3, 1, 0, 0], 0) => {
                 source.encounter_command(9039, command)?
             }
@@ -5299,6 +5311,85 @@ mod tests {
             "selected>source,instance-guid:0:source"
         );
         assert!(compiled_for(&source, ScriptTable::Event, step(38, [0, 0, 2, 0])).is_err());
+    }
+
+    #[test]
+    fn quest_and_gossip_encounter_commands_are_scoped_to_the_authored_script() {
+        use ScriptTable::{Gossip, QuestEnd};
+        let source = source();
+        for (table, id, field, state, name) in [
+            (QuestEnd, 5122, 7, 1, "aurius"),
+            (Gossip, 197000, 9, 3, "ribbly"),
+            (Gossip, 560100, 5, 3, "ironbark"),
+            (Gossip, 604500, 6045, 0, "nefarius"),
+        ] {
+            let compile = |table, state| {
+                compile_script(
+                    &source,
+                    &HashSet::new(),
+                    table,
+                    id,
+                    &[step(37, [field, state, 0, 0])],
+                )
+            };
+            assert!(compile(table, state).unwrap().steps[1].ends_with(&format!(
+                ",source>optional-selected,instance-encounter:{name}:{state}"
+            )));
+            assert!(compile(table, state + 1).is_err());
+            assert!(compile(if table == Gossip { QuestEnd } else { Gossip }, state).is_err());
+        }
+    }
+
+    #[test]
+    fn ironbark_moves_before_opening_the_named_door_and_dying() {
+        let mut source = source();
+        source.world.gameobject_spawns.insert(363231, 176907);
+        spoken(&mut source, 9099);
+        spoken(&mut source, 9100);
+        let commands = [
+            step(37, [5, 3, 0, 0]),
+            Command {
+                position: [123.706, -278.828, -55.868, -10.0],
+                ..step(3, [0, 10000, 65, 0])
+            },
+            Command {
+                ints: [9099, 0, 0, 0],
+                ..step(0, [0; 4])
+            },
+            Command {
+                delay: 10,
+                ..step(1, [35, 0, 0, 0])
+            },
+            Command {
+                delay: 10,
+                ints: [9100, 0, 0, 0],
+                ..step(0, [0; 4])
+            },
+            Command {
+                delay: 10,
+                ..aimed(80, [2, 0, 0, 0], (14, [363231, 0]), SWAP_FINAL)
+            },
+            Command {
+                delay: 12,
+                flags: TARGET_SELF,
+                ..step(48, [100, 1, 0, 0])
+            },
+        ];
+        let script = compile_script(
+            &source,
+            &HashSet::new(),
+            ScriptTable::Gossip,
+            560100,
+            &commands,
+        )
+        .unwrap();
+        assert!(script.steps[1].ends_with("instance-encounter:ironbark:3"));
+        assert!(script.steps[2].ends_with(":10000:path+force"));
+        let door = crate::world_import::go_guid(363231);
+        assert!(script.steps[6].starts_with("10000,"));
+        assert!(script.steps[6].ends_with(&format!("gameobject-guid:{door}>source,set-go-state:2")));
+        assert!(script.steps[7].starts_with("12000,"));
+        assert!(script.steps[7].ends_with("source>source,creature-control:lethal-self-damage"));
     }
 
     #[test]

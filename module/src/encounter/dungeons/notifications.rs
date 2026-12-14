@@ -21,6 +21,7 @@ pub enum InstanceAction {
     BlackGuard,
     CloseSquare,
     Scepter(u8),
+    Nefarius(u8),
 }
 
 #[table(accessor = game_instance_action, scheduled(advance_instance_action),
@@ -630,6 +631,57 @@ pub(crate) fn nefarian_died(ctx: &ReducerContext, instance: u64) {
     rows.instance_id().update(run);
 }
 
+// boss_victor_nefarius.cpp::UpdateAI uses strict timer comparisons.
+fn nefarius_line(step: u8) -> Option<(u32, i64)> {
+    match step {
+        0 => Some((9907, 7001)),
+        1 => Some((9845, 4001)),
+        _ => None,
+    }
+}
+
+#[test]
+fn nefarius_finishes_both_lines_before_aggro() {
+    assert_eq!(nefarius_line(0), Some((9907, 7001)));
+    assert_eq!(nefarius_line(1), Some((9845, 4001)));
+    assert_eq!(nefarius_line(2), None);
+}
+
+pub(crate) fn start_nefarius(ctx: &ReducerContext, instance: u64) {
+    if !ctx
+        .db
+        .game_instance_action()
+        .by_instance()
+        .filter(instance)
+        .any(|r| matches!(r.action, InstanceAction::Nefarius(_)))
+    {
+        arm(ctx, instance, InstanceAction::Nefarius(0), 1001);
+    }
+}
+
+pub(crate) fn cancel_nefarius(ctx: &ReducerContext, instance: u64) {
+    for step in 0..=2 {
+        cancel(ctx, instance, InstanceAction::Nefarius(step));
+    }
+}
+
+fn nefarius(ctx: &ReducerContext, instance: u64, step: u8) -> Result<(), String> {
+    use crate::creatures::blackwing::victor;
+
+    let Some(boss) = members(ctx, instance, 10162)
+        .find(|unit| victor::permanent(ctx, unit) && !unit.in_combat())
+    else {
+        return Ok(());
+    };
+    if let Some((line, delay)) = nefarius_line(step) {
+        dialogue::say_by_guid(ctx, boss.guid, line);
+        arm(ctx, instance, InstanceAction::Nefarius(step + 1), delay);
+        Ok(())
+    } else {
+        victor::begin_battle(ctx, &boss)
+    }
+}
+
 fn scepter(ctx: &ReducerContext, instance: u64, step: u8) {
     let rows = ctx.db.game_scepter_run();
     let Some(mut run) = rows.instance_id().find(instance) else {
@@ -689,7 +741,7 @@ pub fn advance_instance_action(ctx: &ReducerContext, timer: InstanceTimer) {
     let instance = timer.instance_id;
     let map = match timer.action {
         InstanceAction::Spirit(_) => 230,
-        InstanceAction::Scepter(_) => 469,
+        InstanceAction::Scepter(_) | InstanceAction::Nefarius(_) => 469,
         _ => 329,
     };
     if !crate::instance::run_is_live(ctx, instance, map) {
@@ -698,6 +750,7 @@ pub fn advance_instance_action(ctx: &ReducerContext, timer: InstanceTimer) {
     let result = match timer.action {
         InstanceAction::Spirit(rune) => spirit(ctx, instance, rune),
         InstanceAction::Scepter(step) => return scepter(ctx, instance, step),
+        InstanceAction::Nefarius(step) => nefarius(ctx, instance, step),
         action => slaughter(ctx, instance, action),
     };
     if let Err(error) = result {

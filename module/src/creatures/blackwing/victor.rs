@@ -1,10 +1,21 @@
-//! vmangos d9173eca boss_victor_nefarius.cpp, JustSummoned,
-//! SummonedCreatureJustDied and UpdateAI (lines 262-300 and 359-441).
+//! vmangos d9173eca boss_victor_nefarius.cpp, Reset, NefariusGossipOptionClicked,
+//! JustSummoned, SummonedCreatureJustDied and UpdateAI.
 use super::{
     cycle, eventai, game_world_entity, spell, threat, time, SummonDespawn, SummonLocation,
     TickScope, WorldEntity, MAP,
 };
-use eventai::mobility;
+use crate::creatures::presentation::{
+    apply_relay_faction, apply_relay_npc_flags, apply_relay_stand_state, apply_relay_unit_flags,
+};
+use crate::game_creature_spawn;
+use eventai::{
+    mobility,
+    RelayFlagOperation::{Add, Remove},
+};
+use lyracore_shared::constants::{
+    npc_flags::GOSSIP,
+    unit_flags::{IMMUNE_TO_PLAYER, NOT_SELECTABLE},
+};
 use spacetimedb::{rand::Rng, table, ReducerContext, Table};
 
 const VICTOR: u32 = 10162;
@@ -80,6 +91,57 @@ pub(crate) fn hidden(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
             .instance_id()
             .find(unit.instance_id)
             .is_some_and(|r| r.boss == unit.guid && r.phase_two)
+}
+
+// Vaelastrasz's introduction summons another Victor with no database spawn.
+pub(crate) fn permanent(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
+    unit.entry == VICTOR
+        && unit.map_id == MAP
+        && ctx
+            .db
+            .game_creature_spawn()
+            .guid()
+            .find(unit.guid)
+            .is_some_and(|spawn| spawn.source_guid != 0)
+}
+
+pub(super) fn reset(ctx: &ReducerContext, unit: &WorldEntity) {
+    if !permanent(ctx, unit) {
+        return;
+    }
+    crate::encounter::dungeons::notifications::cancel_nefarius(ctx, unit.instance_id);
+    let guid = unit.guid;
+    if let Err(error) = apply_relay_faction(ctx, guid, 35, false)
+        .and_then(|()| apply_relay_stand_state(ctx, guid, 4))
+        .and_then(|()| apply_relay_npc_flags(ctx, guid, GOSSIP, Add))
+        .and_then(|()| apply_relay_unit_flags(ctx, guid, NOT_SELECTABLE, Remove))
+    {
+        spacetimedb::log::warn!("Victor reset {guid}: {error}");
+    }
+}
+
+pub(crate) fn begin_battle(ctx: &ReducerContext, boss: &WorldEntity) -> Result<(), String> {
+    cast(ctx, boss, 22663);
+    apply_relay_unit_flags(ctx, boss.guid, IMMUNE_TO_PLAYER, Remove)?;
+    apply_relay_faction(ctx, boss.guid, 14, false)?;
+    for player in ctx
+        .db
+        .game_world_entity()
+        .by_entry()
+        .filter(0u32)
+        .filter(|u| {
+            u.is_player()
+                && !u.dead
+                && !u.godmode
+                && u.map_id == MAP
+                && u.instance_id == boss.instance_id
+        })
+    {
+        threat::add_threat(ctx, boss.guid, player.guid, 10000);
+    }
+    eventai::start_zone_combat(ctx, boss.guid);
+    cast(ctx, boss, 17507);
+    Ok(())
 }
 
 // Called after the instance has excluded Vaelastrasz's temporary Victor.

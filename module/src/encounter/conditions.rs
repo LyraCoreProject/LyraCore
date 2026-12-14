@@ -111,7 +111,7 @@ fn script_state(state: u8) -> u32 {
 fn native_field(map: u32, field: u32) -> bool {
     matches!((map, field),
         (33, 1..=5) | (43, 0..=3 | 5) | (47, 1) | (70, 0..=2) | (90, 0..=1)
-        | (109, 6..=7 | 9) | (229, 1..=7) | (230, 0..=7 | 34 | 43)
+        | (109, 6..=7 | 9) | (229, 1..=7) | (230, 0..=7 | 9 | 34 | 43)
         | (289, 0..=15) | (309, 9 | 11..=12) | (329, 1..=4 | 6 | 8..=10)
         | (349, 0..=1) | (409, 0..=9) | (429, 0..=5 | 8..=10)
         | (509, 0 | 3..=6) | (531, 0..=9) | (533, 0..=14))
@@ -244,6 +244,9 @@ mod tests {
                 assert!(native_field(map, field));
             }
         }
+        assert!(native_field(230, 9));
+        assert!(native_field(429, 5));
+        assert!(!native_field(329, 7));
         assert!(!native_field(43, 4));
         assert!(!native_field(309, 7));
         assert_eq!(script_state(super::super::ENCOUNTER_FAILED), 2);

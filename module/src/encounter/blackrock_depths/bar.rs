@@ -13,6 +13,27 @@ const WARNINGS: [u32; 3] = [5054, 5053, 5055];
 const THREATS: [u32; 2] = [5060, 5267];
 const SPECIAL: u8 = 4;
 
+// TYPE_RIBBLY uses each crony's own victim, even when the gossip player
+// has just started combat with Ribbly. Idle cronies only change faction.
+pub(crate) fn ribbly(ctx: &ReducerContext, instance: u64) -> Result<(), String> {
+    use crate::game_melee_attack;
+
+    for crony in ctx
+        .db
+        .game_world_entity()
+        .by_entry()
+        .filter(10043u32)
+        .filter(|u| u.map_id == MAP && u.instance_id == instance && !u.dead && !u.is_player())
+    {
+        apply_relay_faction(ctx, crony.guid, 14, false)?;
+        if let Some(attack) = ctx.db.game_melee_attack().attacker_guid().find(crony.guid) {
+            crate::creatures::cycle::direct_attack(ctx, crony.guid, attack.target_guid);
+        }
+    }
+    upsert_state_row(ctx, instance, BRD | 9, ENCOUNTER_DONE, 0);
+    Ok(())
+}
+
 /// SetData(TYPE_PLUGGER, SPECIAL): the next state and count, and whether Plugger attacks.
 fn theft(state: u8, stolen: u32) -> Option<(u8, u32, bool)> {
     if matches!(state, ENCOUNTER_IN_PROGRESS | ENCOUNTER_DONE) {

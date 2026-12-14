@@ -5,7 +5,7 @@ use spacetimedb::ReducerContext;
 
 use crate::creatures::blackwing::{self, game_blackwing_wave};
 
-use super::{game_creature_spawn, game_gameobject, game_instance, live_instance_for};
+use super::{game_gameobject, game_instance, live_instance_for};
 use crate::encounter::{
     get_encounter_state, set_encounter_state, ENCOUNTER_DONE, ENCOUNTER_FAILED,
     ENCOUNTER_IN_PROGRESS,
@@ -295,13 +295,7 @@ pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
     };
     if live_instance_for(ctx, unit.instance_id, MAP)
         .is_none_or(|run| run.blackwing_done & boss(entry) != 0)
-        || (unit.entry == 10162
-            && ctx
-                .db
-                .game_creature_spawn()
-                .guid()
-                .find(unit.guid)
-                .is_none_or(|spawn| spawn.source_guid == 0))
+        || (unit.entry == 10162 && !blackwing::victor::permanent(ctx, unit))
     {
         return;
     }
