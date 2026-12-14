@@ -15,7 +15,36 @@ pub struct ScriptObject {
     pub guid: u64,
 }
 
-crate::outside_table_catalog!(game_script_object);
+#[table(accessor = game_script_object_flags)]
+pub struct ScriptObjectFlags {
+    #[primary_key]
+    pub guid: u64,
+    pub flags: u32,
+}
+
+crate::outside_table_catalog!(game_script_object, game_script_object_flags);
+
+pub(crate) fn flags(ctx: &ReducerContext, guid: u64, base: u32) -> u32 {
+    ctx.db
+        .game_script_object_flags()
+        .guid()
+        .find(guid)
+        .map_or(base, |row| row.flags)
+}
+
+pub(crate) fn set_flags(ctx: &ReducerContext, object: &GameObject, flags: u32) {
+    let rows = ctx.db.game_script_object_flags();
+    rows.guid().delete(object.guid);
+    rows.insert(ScriptObjectFlags {
+        guid: object.guid,
+        flags,
+    });
+    crate::native::object::flags_changed(ctx, object);
+}
+
+pub(super) fn clear_flags(ctx: &ReducerContext, guid: u64) {
+    ctx.db.game_script_object_flags().guid().delete(guid);
+}
 
 pub(crate) fn is_summon(guid: u64) -> bool {
     banded_local_id(SCRIPT_BAND, guid).is_some()
@@ -36,6 +65,7 @@ pub(crate) fn creator(ctx: &ReducerContext, guid: u64) -> u64 {
 }
 
 pub(super) fn forget(ctx: &ReducerContext, guid: u64) {
+    clear_flags(ctx, guid);
     if is_summon(guid) {
         ctx.db.game_script_object().guid().delete(guid);
     }

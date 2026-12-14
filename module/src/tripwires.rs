@@ -26,7 +26,7 @@ pub(crate) mod character_owned_tripwire {
             "A Game Event mailing's next_guid and last_guid are a queue cursor and bound over Character guids, not a Character's rows; a deleted Character is no longer held, so the mailing skips it",
         ),
         (
-            &["game_gameobject_copy", "game_gameobject_summoned_spawn", "game_active_door_or_button", "game_gameobject_uses"],
+            &["game_script_object_flags", "game_gameobject_copy", "game_gameobject_summoned_spawn", "game_active_door_or_button", "game_gameobject_uses"],
             "GameObject spawns, Instance copies, activation and use counts refer to object guids. Object deletion clears activation and uses.",
         ),
         (

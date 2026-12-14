@@ -48,7 +48,11 @@ pub(crate) fn view(
     let flags = interaction_flags(
         crate::encounter::dungeons::razorfen::gopher::visible_flags(
             object.template_entry,
-            crate::encounter::dungeons::sunken_temple::hakkar::flags(ctx, object, template.flags),
+            crate::encounter::dungeons::sunken_temple::hakkar::flags(
+                ctx,
+                object,
+                crate::gameobject::script::flags(ctx, object.guid, template.flags),
+            ),
         ),
         crate::gameobject::razorfen_downs::locked(ctx, object)
             || crate::gameobject::named_use::anub_door_used(ctx, object)

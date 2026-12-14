@@ -589,11 +589,18 @@ pub enum GameObjectCommand {
     Load(u64),
     Animate(u32),
     Respawn(RelayObjectTimer),
+    SetFlags(u32),
+    ModifyFlags(RelayFlagChange),
 }
 
 impl GameObjectCommand {
     pub(super) fn parse(fields: &[&str]) -> Result<Self, String> {
         match fields {
+            ["set-go-flags", flags] => Ok(Self::SetFlags(parse_u32(flags)?)),
+            ["modify-go-flags", flags, operation] => Ok(Self::ModifyFlags(RelayFlagChange {
+                flags: parse_u32(flags)?,
+                operation: parse_flag_operation(operation)?,
+            })),
             ["custom-anim", id] => crate::gameobject::script::animation_id(id).map(Self::Animate),
             // The Module stores closed/open as 0/1. The client uses READY/ACTIVE as 1/0.
             ["set-go-state", "0"] => Ok(Self::SetState(1)),
@@ -666,6 +673,22 @@ impl GameObjectCommand {
             _ if object.despawned => return Err("script gameobject already despawned".into()),
             Self::Animate(id) => {
                 return crate::gameobject::script::animate(ctx, source, object.guid, id)
+            }
+            Self::SetFlags(flags) => crate::gameobject::script::set_flags(ctx, &object, flags),
+            Self::ModifyFlags(change) => {
+                let template = ctx
+                    .db
+                    .game_gameobject_template()
+                    .entry()
+                    .find(object.template_entry)
+                    .ok_or("missing object template")?;
+                let current = crate::gameobject::script::flags(ctx, object.guid, template.flags);
+                let flags = crate::creatures::presentation::apply_relay_flags(
+                    current,
+                    change.flags,
+                    change.operation,
+                );
+                crate::gameobject::script::set_flags(ctx, &object, flags);
             }
             Self::SetState(state) => {
                 object.state = state;
@@ -1995,7 +2018,7 @@ fn parse_world_instruction(fields: &[&str]) -> Option<Result<RelayInstruction, S
         })
     };
     Some(match fields {
-        ["set-go-state" | "despawn-go" | "load-gameobject", ..] => {
+        ["set-go-flags" | "modify-go-flags" | "set-go-state" | "despawn-go" | "load-gameobject", ..] => {
             GameObjectCommand::parse(fields).map(RelayInstruction::GameObject)
         }
         ["respawn-gameobject", guid, secs] => {
