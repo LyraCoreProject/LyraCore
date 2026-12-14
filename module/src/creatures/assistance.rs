@@ -116,7 +116,7 @@ pub(crate) fn call_assistance(ctx: &ReducerContext, caller_guid: u64, victim_gui
     if caller.is_player()
         || caller.owner_guid != 0
         || (caller.map_id == 409 && caller.entry == 11673)
-        || (caller.map_id == 533 && caller.entry == 16236)
+        || (caller.map_id == 533 && matches!(caller.entry, 16236 | 16056 | 16057))
         || call_for_help_range(ctx, &caller) <= 0.0
     {
         return;

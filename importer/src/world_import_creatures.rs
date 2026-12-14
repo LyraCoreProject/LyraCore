@@ -1896,6 +1896,22 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&11583) {
         entries.insert(14668); // Nefarian's Warlock class call casts Summon Infernals twice.
     }
+    if entries.contains(&15878) {
+        entries.extend([15743, 15744]);
+    }
+    if entries.contains(&15370) || entries.contains(&15514) {
+        entries.insert(15521);
+    }
+    // The Naxxramas bosses create these creatures directly, without spawn rows.
+    if entries.contains(&15928) {
+        entries.extend([15929, 15930, 16218]);
+    }
+    if entries.contains(&16061) {
+        entries.insert(16803);
+    }
+    if entries.contains(&15952) {
+        entries.insert(16486);
+    }
     // Outdoor necropolis health helpers need a summoned Mouth even outside the capitals.
     if entries.contains(&16421) {
         entries.insert(16995);
@@ -2324,6 +2340,24 @@ pub(crate) mod tests {
         let mut entries = HashSet::from([4276]);
         include_summon_templates(&source, &mut entries).unwrap();
         assert_eq!(entries, HashSet::from([4276, 3998, 4001, 4003]));
+    }
+
+    #[test]
+    fn naxxramas_summons_follow_their_own_boss() {
+        let source = crate::world_source::fixture_sql(
+            "CREATE TABLE spell_template (entry INTEGER, build INTEGER, effect1 INTEGER,
+             effect2 INTEGER, effect3 INTEGER, effectMiscValue1 INTEGER, effectMiscValue2 INTEGER,
+             effectMiscValue3 INTEGER, PRIMARY KEY(entry, build));",
+        );
+        for (boss, expected) in [
+            (15928, HashSet::from([15928, 15929, 15930, 16218])),
+            (16061, HashSet::from([16061, 16803])),
+            (15952, HashSet::from([15952, 16486])),
+        ] {
+            let mut entries = HashSet::from([boss]);
+            include_summon_templates(&source, &mut entries).unwrap();
+            assert_eq!(entries, expected);
+        }
     }
 
     #[test]

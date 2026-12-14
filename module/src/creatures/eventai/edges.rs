@@ -189,6 +189,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         crate::creatures::vaelastrasz::aggro(ctx, &unit);
         crate::creatures::ouro::aggro(ctx, &unit);
         crate::creatures::vekniss::aggro(ctx, &unit);
+        crate::creatures::u2_e::aggro(ctx, &unit);
         dungeons::zulfarrak::assist(ctx, &unit, target);
         crate::gameobject::named_use::arlokk_engaged(ctx, &unit);
     } else {
@@ -286,6 +287,7 @@ crate::creatures::death_talon::reset(ctx,&creature);
     crate::creatures::u2_d::alterac_spell(ctx, &creature, false);
     crate::creatures::u2_d::reset_alzzin(ctx, &creature);
     crate::creatures::vekniss::reset(ctx, &creature);
+    crate::creatures::u2_e::spawned(ctx, &creature);
     aq_trash::reset(ctx, &creature);
     // Creature::LoadFromDB and AddToWorld set the initial state before OnSpawn scripts.
     if let Some(spawn) = ctx.db.game_creature_spawn().guid().find(payload.guid) {
@@ -408,6 +410,7 @@ crate::creatures::naxx_hazards::died(ctx,payload);
 if matches!(payload.entry,11497|11484){if let Some(unit)=ctx.db.game_world_entity().guid().find(payload.creature_guid){crate::creatures::dire_maul_reactions::death(ctx,&unit);}}
     crate::creatures::twins::died(ctx, payload);
     crate::creatures::vekniss::died(ctx, payload);
+    crate::creatures::u2_e::died(ctx, payload);
     crate::creatures::ruins::died(ctx, payload);
     crate::creatures::doan::died(ctx, payload);
     crate::creatures::scarlet_trainees::died(ctx, payload);
@@ -697,6 +700,8 @@ pub(crate) fn movement_inform(
             dungeons::sunken_temple::hakkar::arrived(ctx, &creature);
         }
         dungeons::maraudon::arrived(ctx, &creature, point);
+        crate::creatures::u2_e::follow::arrived(ctx, &creature, point);
+        crate::creatures::u2_e::peon::arrived(ctx, &creature, point);
         crate::creatures::scarlet_trainees::arrived(ctx, &creature, point);
         crate::creatures::maws::arrived(ctx, &creature, point);
         crate::creatures::magrami::arrived(ctx, &creature, point);
@@ -771,6 +776,7 @@ pub(crate) fn eventai_on_spell_hit(
         }
         crate::creatures::ahnqiraj::spell_hit(ctx, &target, spell_id);
         crate::creatures::viscidus::spell_hit(ctx, &target, school_mask);
+        crate::creatures::u2_e::spell_hit(ctx, &target, caster_guid, spell_id, school_mask);
         if target.map_id == 70 && target.instance_id != 0 {
             dungeons::uldaman::spell_hit(ctx, &target, caster_guid, spell_id);
         }
@@ -1022,6 +1028,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     crate::creatures::u2_d::alterac_spell(ctx, &creature, false);
     crate::creatures::u2_d::reset_alzzin(ctx, &creature);
     crate::creatures::vekniss::reset(ctx, &creature);
+    crate::creatures::u2_e::reset(ctx, &creature);
     if crate::creatures::maws::reset(ctx, &creature) {
         return None;
     }
@@ -1185,6 +1192,7 @@ pub(crate) fn eventai_arrived_home(
     // vmangos `HomeMovementGenerator::Finalize` restores the rest state before `JustReachedHome`.
     crate::creatures::rest::take_back(ctx, creature_guid);
     crate::creatures::magrami::reached_home(ctx, creature_guid);
+    crate::creatures::u2_e::naxx::reached_home(ctx, creature_guid);
     crate::creatures::stormwind_duels::reached_home(ctx, creature_guid);
     crate::creatures::stitches::blomberg::reached_home(ctx, creature_guid);
     encounter_combat(ctx, creature_guid, None);

@@ -2257,22 +2257,10 @@ symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/ruins_of_ahnqiraj.h:65 `NPC_MAJOR_YEGGETH`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15392 Captain Tuubid: missing casts (Attack Order), phase or HP rules, speech; vmangos C++ AI `boss_tuubid`. Bucket 2: C++ script_name. Instance population 509, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/ruins_of_ahnqiraj.cpp:1105 `boss_tuubid` (GetAI_Tuubid). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 15429 Disgusting Oozeling: missing casts; vmangos C++ AI `npc_oozeling_jubjub`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2395 `npc_oozeling_jubjub` (GetAI_npc_oozeling_jubjub). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15521 Hive'Zara Hatchling: missing despawn or emote; No vmangos EventAI. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_buru.cpp:43 `NPC_HIVEZARA_HATCHLING`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 15612 Krug Skullsplit: missing casts, movement or combat controls, presentation or state, speech; vmangos C++ AI `npc_Krug_SkullSplit`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
@@ -2335,12 +2323,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_cthun.cpp:1996 `mob_eye_tentacle` (GetAI_eye_tentacle). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15744 Imperial Qiraji Destroyer: missing encounter or AI notification; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/world/world_event_wareffort.cpp:1478 `NPC_QIRAJI_DESTROYER`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 15769 Resonating Crystal: missing casts, movement or combat controls; vmangos C++ AI `npc_resonating_Crystal`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -2351,12 +2333,6 @@ description = "Creature 15802 Flesh Tentacle: missing movement or combat control
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_cthun.cpp:2016 `mob_giant_flesh_tentacle` (GetAI_flesh_tentacle). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15878 Warcaller Finster: missing speech; vmangos C++ AI `npc_aqwar_ch_attack`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/world/world_event_wareffort.cpp:1601 `npc_aqwar_ch_attack` (GetAI_npc_aqwar_cenarionhold_attack). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 15963 The Master's Eye: missing despawn or emote, speech; vmangos C++ AI `NullAI`. Bucket 2: C++ names the entry. Instance population 531, encounter support unverified."
@@ -3043,54 +3019,6 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/eastern_plaguelands.cpp:1822-1859 npc_guard_didier. LyraCore daa2fe6e9 records creatures.script without installing the callback."
 
-[[known_gaps]]
-description = "Widow’s Embrace does not remove Faerlina’s Enrage, set a 30-second minimum on the remaining Enrage timer and suppress Poison Bolt Volley while active."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_faerlina.cpp:86-102,153-165,184-199 boss_faerlina. LyraCore daa2fe6e9 records creatures.script without installing the callback."
-
-[[known_gaps]]
-description = "A Four Horsemen Mark that lands on a target already holding two or more stacks does not follow with Mark (28836) for 250, 1000 or 3000 damage at two, three or four stacks and 1000 per stack beyond."
-path = "module/src/encounter/dungeons/naxxramas/horsemen.rs"
-symbol = "cast_horseman_mark"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_four_horsemen.cpp:307-334 boss_four_horsemen_shared::SpellHitTarget. Marks 28832-28835 apply a dummy aura; the damage is the scripted CastCustomSpell."
-
-[[known_gaps]]
-description = "Shackling a fourth Guardian of Icecrown does not break Shackle Undead on all guardians within 130 yards."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_kelthuzad.cpp:980-1024 mob_guardian_icecrownAI. LyraCore daa2fe6e9 records creatures.script without installing the callback."
-
-[[known_gaps]]
-description = "Rotting and Diseased Maggots lack their 1.5-yard aggro radius and evade rule beyond 40 yards from where they entered combat."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_loatheb.cpp:66-129,498-506 mob_rotting_maggot, mob_diseased_maggot. Patch 10 templates 16056 and 16057 specify detection range 20 and leash range zero. The shared AI overrides both."
-
-[[known_gaps]]
-description = "Maexxna does not launch up to three eligible players below the top threat slot toward the wall and spawn Web Wraps on them."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_maexxna.cpp:234-297,313-347 boss_maexxna. LyraCore daa2fe6e9 records creatures.script without installing the callback."
-
-[[known_gaps]]
-description = "Destroying a Web Wrap does not release its living victim by removing both wrap auras, 28622 and 28627."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_maexxna.cpp:96-124 mob_webwrap. LyraCore daa2fe6e9 records creatures.script without installing the callback."
-
-[[known_gaps]]
-description = "Noth does not cast Cripple before blinking to a random destination and resetting threat every 30 to 40 seconds during ground combat."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_noth.cpp:158-165,184-196 boss_noth. LyraCore daa2fe6e9 records creatures.script without installing the callback."
-
-[[known_gaps]]
-description = "When Instructor Razuvious returns home after a wipe, he does not replace surviving summons with a fresh group of four Deathknight Understudies."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_razuvious.cpp:160-197 boss_razuvious. LyraCore daa2fe6e9 records creatures.script without installing the callback."
-
 [[tests]]
 path = "module/src/creatures/eventai/edges.rs"
 function = "only_the_understudy_calls_for_help_on_aggro"
@@ -3105,30 +3033,6 @@ rung = "unit"
 path = "module/src/encounter/dungeons/naxxramas/sapphiron.rs"
 function = "sapphiron_blizzard_skips_top_threat_and_remembers_its_own_targets"
 rung = "unit"
-
-[[known_gaps]]
-description = "Thaddius does not repeatedly cast Ball Lightning at his victim when the victim stays out of melee reach."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_thaddius.cpp:929-953 boss_thaddius. LyraCore daa2fe6e9 records creatures.script without installing the callback."
-
-[[known_gaps]]
-description = "Stalagg and Feugen do not use Magnetic Pull to exchange their victims and swap the corresponding threat values."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_thaddius.cpp:332-385,449-453,1016-1024 boss_stalagg, boss_feugen. LyraCore daa2fe6e9 records creatures.script without installing the callback."
-
-[[known_gaps]]
-description = "A Tesla Coil does not interrupt its chain and repeatedly shock the nearest player on its threat list when its linked add moves more than 60 yards away."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_thaddius.cpp:185-233 npc_tesla_coil. LyraCore daa2fe6e9 records creatures.script without installing the callback."
-
-[[known_gaps]]
-description = "Casting Awaken Peon (19938) on a sleeping Lazy Peon does not grant kill credit for quest 5441 or send the peon to work at a nearby lumber pile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/durotar/durotar.cpp:76-86,108-144,175-183 (LazyPeons). Patch 10 quest 5441 requires five credits for 10556 with ReqSpellCast1 = 0."
 
 [[tests]]
 path = "module/src/creatures/ignatz.rs"
@@ -3145,12 +3049,6 @@ description = "Turning in quest 5525 or 7429 does not remove Knot Thimblejack’
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:987-1001 (npc_knot_thimblejack)."
-
-[[known_gaps]]
-description = "Shay Leafrunner does not follow the player for quest 2845, pause to wander and grant group credit within 20 yards of Rockbiter."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/feralas.cpp:87-104,141-178,217-225 (npc_shay_leafrunner)."
 
 [[known_gaps]]
 description = "Kindal Moonweaver does not track the rescue for quest 2969, granting group credit after six sprite darters escape or failing the leader’s quest after six die."
@@ -3213,12 +3111,6 @@ function = "only_matching_escort_templates_claim_their_scripts"
 rung = "unit"
 
 [[known_gaps]]
-description = "Qiraji Warriors do not switch to Captain Tuubid’s marked target and resume normal threat selection when their captain is gone."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/ruins_of_ahnqiraj.cpp:804-830 (mob_qiraji_warrior). src/game/AI/CreatureAISelector.cpp:43-52 selects scripted AI first. EventAI rows 1538701 and 1538703 only cover Uppercut and Enrage with an emote."
-
-[[known_gaps]]
 description = "The Colossi of Zora, Regal and Ashi lack the evade rule that clears auras and threat and leaves them idle in place without restoring health."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
@@ -3241,12 +3133,6 @@ description = "Nelson the Nice does not transform into Solenor for the hunter ch
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/silithus.cpp:251-281,312-336,350-372,402-405,431-434 (npc_solenor)."
-
-[[known_gaps]]
-description = "Damaging Creeping Doom does not add the attacker to its owner’s threat list and put the owner in combat with the attacker."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/silithus.cpp:447-465 (npc_creeping_doom)."
 
 [[tests]]
 path = "module/src/encounter/dungeons/temple.rs"
@@ -3312,12 +3198,6 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/tanaris/tanaris.cpp:336-365,379-390 `npc_yehkinya` (binding at 399). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
 
-[[known_gaps]]
-description = "Accepting quest 1560 does not make Tooga follow the player and award group credit when he reaches Torta (6015) out of combat."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/tanaris/tanaris.cpp:83-95,183-190 `npc_tooga` (binding at 405). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
-
 [[tests]]
 path = "module/src/encounter/dungeons/zulfarrak.rs"
 function = "the_ward_rearms_after_five_seconds_and_retries_a_refused_cast_earlier"
@@ -3378,12 +3258,6 @@ evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/the_barrens.cpp:27
 path = "module/src/creatures/barrens_escorts.rs"
 function = "wizzlecrank_ambush_precedes_the_timed_escape_and_pilot"
 rung = "unit"
-
-[[known_gaps]]
-description = "Evolving Ectoplasm (3640, 5776–5778) does not transform and gain ten seconds of matching immunity when first hit by Frost, Fire, Nature or Shadow."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/wailing_caverns/wailing_caverns.cpp:620-700 `npc_evolving_ectoplasm` (binding at 719). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
 
 # npc_disciple_of_naralexAI in wailing_caverns.cpp, gossip script 202 and script_waypoint 3678.
 [[tests]]
@@ -3675,4 +3549,109 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/rest.rs"
 function = "spawn_flags_hide_only_the_named_copy_and_scale_only_the_respawn_delay"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e.rs"
+function = "ectoplasm_locks_the_first_element_and_ignores_other_schools"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e.rs"
+function = "fourth_shackle_releases_every_rank_including_the_new_hit"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e.rs"
+function = "both_maggots_notice_at_short_range_and_evade_beyond_forty"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e.rs"
+function = "ball_lightning_retries_failures_and_resets_on_melee_contact"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e.rs"
+function = "creeping_doom_engages_the_charmer_or_owner_at_zero_threat"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/peon.rs"
+function = "awaken_requires_sleep_and_work_starts_only_on_arrival"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/web.rs"
+function = "web_wrap_skips_top_threat_and_launches_three_distinct_players"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/web.rs"
+function = "only_a_living_local_player_loses_both_wrap_auras"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/naxx.rs"
+function = "razuvious_replaces_only_his_own_four_understudies"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/naxx.rs"
+function = "magnetic_pull_exchanges_both_tanks_threat_including_negative_deltas"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/naxx.rs"
+function = "tesla_coils_break_only_beyond_sixty_horizontal_yards_and_repeat_shock"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/orders.rs"
+function = "tuubid_replaces_the_mark_even_on_a_non_player_roll_but_retries_an_empty_list"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/orders.rs"
+function = "warriors_resume_threat_selection_when_their_captain_dies"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/widow.rs"
+function = "embrace_floors_enrage_at_thirty_seconds_and_rechecks_volley_after_two_and_a_half"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/marks.rs"
+function = "a_rider_or_its_spirit_triggers_damage_only_for_its_own_stacked_mark"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/noth.rs"
+function = "noth_cripples_before_each_directional_blink_every_thirty_to_forty_seconds"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/buru.rs"
+function = "buru_hatches_three_timed_adds_once_after_falling_below_twenty_percent"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/follow.rs"
+function = "shay_pauses_the_wander_clock_in_combat_and_can_reach_rockbiter_while_paused"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/follow.rs"
+function = "tooga_requires_torta_at_interaction_distance_out_of_combat"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/finster.rs"
+function = "destroyers_join_the_cenarion_hold_attack_with_four_minute_corpses"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/finster.rs"
+function = "finster_announces_eleven_waves_fifteen_minutes_apart"
 rung = "unit"

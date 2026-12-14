@@ -85,6 +85,7 @@ mod thousand_needles;
 pub(crate) mod twins;
 mod u2_b;
 mod u2_c;
+pub(crate) mod u2_e;
 pub(crate) mod unbagwa;
 mod venture_co;
 pub(crate) mod volcor;
