@@ -1,6 +1,7 @@
 mod support;
 
 use lyracore_package_delta::fixture_ids::{FLIGHT_MASTER_ENTRY, TEST_WOLF_ENTRY};
+use lyracore_shared::guid;
 use support::{poll_until, Standalone, POLL_TIMEOUT};
 
 #[test]
@@ -260,4 +261,117 @@ fn delayed_speech_uses_the_authored_chat_override() {
     )
     .iter()
     .any(|row| row["message"] == "Examining the patient.")));
+}
+
+/// Runs one delayed script step at once with `source` and `selected` as its participants.
+fn script_step(
+    shard: &Standalone,
+    participants: &str,
+    instruction: &str,
+    source: u64,
+    selected: u64,
+) {
+    shard.assert_call(
+        "debug_run_script_step",
+        &[
+            &format!("{participants:?}"),
+            &format!("{instruction:?}"),
+            &source.to_string(),
+            &selected.to_string(),
+        ],
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn delayed_interrupt_cancels_only_the_spell_still_in_the_generic_slot() {
+    const ACTOR: &str = r#"{"guid":1,"ownership":null}"#;
+    let wolf = guid::creature(TEST_WOLF_ENTRY, 1).to_string();
+    let shard = {
+        let mut shard = Standalone::start("script-delayed-interrupt");
+        shard.publish_module();
+        shard
+    };
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_sql("UPDATE game_character SET class = 8 WHERE guid = 1");
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.assert_call("debug_learn_spell", &["1", "133"]);
+    // Every Fireball travels for at least 500 seconds.
+    shard.assert_sql(
+        "UPDATE game_spell SET cast_time_ms = 0, gcd_ms = 0, cooldown_ms = 0, cost = 0, \
+         speed_yps = 0.01 WHERE spell_id = 133",
+    );
+    let in_flight = || {
+        let mut ids: Vec<u64> = shard
+            .query_rows("SELECT scheduled_id FROM game_pending_spell_impact WHERE caster_guid = 1")
+            .iter()
+            .map(|row| row["scheduled_id"].parse().unwrap())
+            .collect();
+        ids.sort_unstable();
+        ids
+    };
+    let interrupt = |spell: u32, delayed: bool| {
+        let suffix = if delayed { ":delayed" } else { "" };
+        script_step(
+            &shard,
+            "source>source",
+            &format!("interrupt-casts:{spell}{suffix}"),
+            1,
+            0,
+        );
+    };
+    shard.assert_call("gw_cast_spell", &[ACTOR, "133", &wolf]);
+    shard.assert_call("gw_cast_spell", &[ACTOR, "133", &wolf]);
+    let launched = in_flight();
+    assert_eq!(launched.len(), 2, "both Fireballs must still be travelling");
+
+    // Without withDelayed the travelling spell keeps the generic slot.
+    interrupt(133, false);
+    assert_eq!(in_flight(), launched);
+    // A filter for another spell leaves it as well.
+    interrupt(2050, true);
+    assert_eq!(in_flight(), launched);
+    // withDelayed cancels the newer Fireball only: the older one left the slot when it was replaced.
+    interrupt(133, true);
+    assert_eq!(in_flight(), [launched[0]]);
+    // The cancelled spell no longer holds the slot, so nothing else is cancelled.
+    interrupt(0, true);
+    assert_eq!(in_flight(), [launched[0]]);
+    assert!(shard
+        .query_rows("SELECT caster_guid FROM game_generic_launch WHERE caster_guid = 1")
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_scripted_follow_holds_its_target_until_another_motion_replaces_it() {
+    let wolf = guid::creature(TEST_WOLF_ENTRY, 1);
+    let shard = {
+        let mut shard = Standalone::start("script-follow");
+        shard.publish_module();
+        shard
+    };
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    let follow = || {
+        shard.query_rows(&format!(
+            "SELECT target_guid, offset_yd, angle FROM game_creature_script_follow \
+             WHERE creature_guid = {wolf}"
+        ))
+    };
+    script_step(&shard, "source>optional-selected", "follow:3:1.5", wolf, 1);
+    let rows = follow();
+    assert_eq!(rows.len(), 1, "the wolf did not start to follow");
+    assert_eq!(rows[0]["target_guid"], "1");
+    assert_eq!(rows[0]["offset_yd"].parse::<f32>().unwrap(), 3.0);
+    assert_eq!(rows[0]["angle"].parse::<f32>().unwrap(), 1.5);
+    // MoveIdle replaces the follow.
+    script_step(
+        &shard,
+        "source>optional-selected",
+        "set-movement:stationary:inherit",
+        wolf,
+        1,
+    );
+    assert!(follow().is_empty(), "idle motion left the follow in place");
 }

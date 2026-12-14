@@ -220,6 +220,7 @@ struct Scenario {
     auras: RefCell<HashSet<(u64, u32)>>,
     casting: RefCell<HashMap<u64, u32>>,
     channeling: RefCell<HashMap<u64, u32>>,
+    followed: RefCell<HashMap<u64, (u64, eventai::FollowInstruction)>>,
     slowed: RefCell<HashSet<u64>>,
     sessile: RefCell<HashSet<u64>>,
     chase_distances: RefCell<HashMap<u64, f32>>,
@@ -2687,7 +2688,7 @@ impl EventAiWorld for Scenario {
         if !self.in_combat(guid) && !self.eventai_is_engaged(guid) {
             return;
         }
-        self.eventai_interrupt_casts(guid, 0);
+        self.eventai_interrupt_casts(guid, 0, false);
         self.fights
             .borrow_mut()
             .retain(|fight| fight.attacker != guid && fight.victim != guid);
@@ -2703,7 +2704,20 @@ impl EventAiWorld for Scenario {
         self.set_eventai_phase(guid, phase);
     }
 
-    fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32) {
+    fn eventai_follow(
+        &mut self,
+        guid: u64,
+        target: u64,
+        follow: eventai::FollowInstruction,
+    ) -> bool {
+        if self.eventai_unit(target).is_none() {
+            return false;
+        }
+        self.followed.borrow_mut().insert(guid, (target, follow));
+        true
+    }
+
+    fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32, _with_delayed: bool) {
         for slot in [&self.casting, &self.channeling] {
             let mut spells = slot.borrow_mut();
             if spell_id == 0 || spells.get(&guid) == Some(&spell_id) {

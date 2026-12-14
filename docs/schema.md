@@ -1974,6 +1974,16 @@ delay, and the number of delays. Breaking or ending the channel deletes the row.
 channel that ran out is harmless: a channel that no longer ends at that time starts again from no
 delays, and the next delay overwrites the row.
 
+`game_creature_script_follow` holds one private row per creature that script command 20 told to
+follow a unit: the target, the offset from both model edges and the angle from the target's facing.
+It starts empty. Another idle, random or waypoint motion, a return home, the end of combat, the
+creature's death or despawn and the target leaving the map delete the row.
+
+`game_generic_launch` holds one private row per caster whose last non-triggered, non-channelled
+cast is still travelling: its spell and the `game_pending_spell_impact` rows it scheduled. It stands
+for the vmangos generic cast slot in `SPELL_STATE_DELAYED`, which only script command 5 with
+`withDelayed` can cancel. The next generic cast, a landed last impact or leaving the world clears it.
+
 ### Area target cap
 
 `game_spell.max_affected_targets` is the source `MaxAffectedTargets`, kept verbatim. An instant

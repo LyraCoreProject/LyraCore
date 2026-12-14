@@ -1050,6 +1050,9 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
 }
 
 pub(super) fn script_evade(ctx: &ReducerContext, guid: u64, combat_only: bool) {
+    if !combat_only {
+        super::movement::stop_follow(ctx, guid);
+    }
     crate::combat::swing::stop_casting_for_evade(ctx, guid);
     crate::combat::disengage(ctx, guid);
     if !combat_only {
@@ -1065,6 +1068,8 @@ pub(super) fn move_targeted_home(
     creature: &WorldEntity,
 ) -> Option<HomeArrival> {
     let creature_guid = creature.guid;
+    // MotionMaster::MoveTargetedHome clears the motion stack, including a scripted follow.
+    super::movement::stop_follow(ctx, creature_guid);
     let formation = formation_home(ctx, creature);
     let home = formation.or_else(|| crate::creatures::patrol::return_point(ctx, creature_guid))?;
     if crate::creatures::patrol::can_stay(ctx, creature, home) {
@@ -1309,6 +1314,8 @@ pub(crate) fn eventai_on_summoned(
 }
 
 pub(crate) fn reset_engagement(ctx: &ReducerContext, creature_guid: u64) {
+    // The evade's MoveTargetedHome clears a scripted follow below the chase.
+    super::movement::stop_follow(ctx, creature_guid);
     end_engagement(ctx, creature_guid, true);
 }
 

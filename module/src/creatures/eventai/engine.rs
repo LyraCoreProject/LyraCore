@@ -156,7 +156,8 @@ pub(crate) trait EventAiWorld {
     fn eventai_add_zero_threat(&mut self, creature: u64, target: u64);
     fn eventai_start_attack(&mut self, creature_guid: u64, target_guid: u64) -> bool;
     fn eventai_combat_stop(&mut self, guid: u64);
-    fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32);
+    fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32, with_delayed: bool);
+    fn eventai_follow(&mut self, guid: u64, target: u64, follow: super::FollowInstruction) -> bool;
     fn eventai_add_aura(&mut self, guid: u64, aura: super::ScriptAura) -> bool;
     fn eventai_remove_aura(&mut self, target_guid: u64, spell_id: u32) -> bool;
     fn eventai_send_nearby(&mut self, source: u64, send: super::NearbyEvent) -> bool;
@@ -763,6 +764,7 @@ fn execute_guarded_instruction<W: EventAiWorld>(
         | CreatureInstruction::Movement(_)
         | CreatureInstruction::TurnTo(_)
         | CreatureInstruction::DistanceFromTarget(_)
+        | CreatureInstruction::Follow(_)
         | CreatureInstruction::SetFacing(_) => {
             super::mobility::execute(world, context, instruction, linked_choice)
         }
@@ -770,7 +772,11 @@ fn execute_guarded_instruction<W: EventAiWorld>(
             super::death::execute(world, context, instruction)
         }
         CreatureInstruction::InterruptCasts(spell_id) => {
-            world.eventai_interrupt_casts(context.creature_guid, *spell_id);
+            world.eventai_interrupt_casts(context.creature_guid, *spell_id, false);
+            ActionResult::Applied
+        }
+        CreatureInstruction::InterruptDelayedCasts(spell_id) => {
+            world.eventai_interrupt_casts(context.creature_guid, *spell_id, true);
             ActionResult::Applied
         }
         CreatureInstruction::AddAura(aura) => {
@@ -1396,6 +1402,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::SetReactState(_)
         | CreatureInstruction::AddAura(_)
         | CreatureInstruction::InterruptCasts(_)
+        | CreatureInstruction::InterruptDelayedCasts(_)
         | CreatureInstruction::RemoveGuardians(_)
         | CreatureInstruction::UpdateCreatureTemplate(_)
         | CreatureInstruction::SetVariable(_)
@@ -1419,6 +1426,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::MoveTo(_)
         | CreatureInstruction::TurnTo(_)
         | CreatureInstruction::DistanceFromTarget(_)
+        | CreatureInstruction::Follow(_)
         | CreatureInstruction::Object(_)
         | CreatureInstruction::NotifyEncounter(_) => false,
     }
@@ -2312,8 +2320,15 @@ impl EventAiWorld for DatabaseWorld<'_> {
         }
     }
 
-    fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32) {
-        crate::spell::interrupt_non_melee_spells(self.ctx, guid, spell_id);
+    fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32, with_delayed: bool) {
+        crate::spell::interrupt_scripted(self.ctx, guid, spell_id, with_delayed);
+    }
+
+    fn eventai_follow(&mut self, guid: u64, target: u64, follow: super::FollowInstruction) -> bool {
+        let Some(target) = self.ctx.db.game_world_entity().guid().find(target) else {
+            return false;
+        };
+        super::movement::follow(self.ctx, guid, &target, follow)
     }
 
     fn eventai_add_aura(&mut self, guid: u64, aura: super::ScriptAura) -> bool {

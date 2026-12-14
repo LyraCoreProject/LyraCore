@@ -851,6 +851,10 @@ impl Compiling<'_> {
             18 if b == 0 && no_extra => Ok(format!("despawn-source:{a}")),
             19 => source.equipment(c),
             20 if a == 2 => Ok(c.movement_waypoints()),
+            20 if a == 15 => {
+                self.unit_target()?;
+                c.follow()
+            }
             // ScriptCommand_Movement requests targeted home motion without evading.
             20 if c.longs == [7, 0, 0, 0] => Ok("move-home".into()),
             20 => Ok(format!("set-movement:{}:inherit", c.idle_movement()?)),
@@ -2682,6 +2686,41 @@ mod tests {
         assert!(compiled(&source, &[distancing]).is_err());
     }
 
+    /// Niby follows Impsy three yards behind its facing (generic script 14469 at 26 seconds); the
+    /// Deeprun Rat's negative angle (creature_ai_scripts 1301601) picks one at random.
+    #[test]
+    fn both_compilers_follow_the_target_at_the_authored_offset_and_angle() {
+        let source = source();
+        let compile = |c: &Command| {
+            source.compile_command(c, &mut super::super::Compiled::default(), &HashSet::new())
+        };
+        for (offset, angle, motion) in [
+            (3.0, 0.0, "follow:3:0"),
+            (2.0, 1.57, "follow:2:1.57"),
+            (5.0, -1.0, "follow:5:random"),
+        ] {
+            let mut command = step(20, [15, 0, 0, 0]);
+            command.position[0] = offset;
+            command.position[3] = angle;
+            assert_eq!(compile(&command).unwrap(), motion);
+            assert_eq!(
+                compiled(&source, &[command]).unwrap(),
+                [format!("source>optional-selected,{motion}")]
+            );
+        }
+        for (offset, angle) in [(-1.0, 0.0), (f32::NAN, 0.0), (3.0, f32::INFINITY)] {
+            let mut command = step(20, [15, 0, 0, 0]);
+            command.position[0] = offset;
+            command.position[3] = angle;
+            assert!(compile(&command).is_err());
+            assert!(compiled(&source, &[command]).is_err());
+        }
+        // The follower must be a creature.
+        let mut swapped = step(20, [15, 0, 0, 0]);
+        swapped.flags = SWAP_FINAL;
+        assert!(compiled(&source, &[swapped]).is_err());
+    }
+
     #[test]
     fn mana_surge_keeps_its_guarded_wander_after_the_summon() {
         let mut source = source();
@@ -2758,6 +2797,53 @@ mod tests {
         }
     }
 
+    /// Quest end script 985: Terenthis channels at 20 seconds, stops with `withDelayed` at 23 and
+    /// speaks again at 24. The interruption no longer hides the rest of the dialogue.
+    #[test]
+    fn a_delayed_interruption_keeps_the_later_quest_end_dialogue() {
+        let mut source = source();
+        spoken(&mut source, 1246);
+        spoken(&mut source, 1230);
+        let mut before = step(0, [0; 4]);
+        before.delay = 20;
+        before.ints[0] = 1246;
+        let mut channel = step(15, [42, 0, 0, 0]);
+        channel.delay = 20;
+        let mut stop = step(5, [1, 0, 0, 0]);
+        stop.delay = 23;
+        let mut after = step(0, [0; 4]);
+        after.delay = 24;
+        after.ints[0] = 1230;
+        let script = compile_script(
+            &source,
+            &HashSet::new(),
+            ScriptTable::QuestEnd,
+            985,
+            &[before, channel, stop, after],
+        )
+        .unwrap();
+        let steps: Vec<_> = script
+            .steps
+            .iter()
+            .filter(|step| !step.contains("failure-policy"))
+            .map(|step| {
+                let fields: Vec<_> = step.splitn(4, ',').collect();
+                (fields[0].to_owned(), fields[3].to_owned())
+            })
+            .collect();
+        assert_eq!(steps.len(), 4);
+        assert_eq!(
+            steps[2],
+            (
+                "23000".into(),
+                "source>optional-selected,interrupt-casts:0:delayed".into()
+            )
+        );
+        assert_eq!(steps[3].0, "24000");
+        assert!(steps[3].1.ends_with("talk:1230"), "{:?}", steps[3]);
+        assert_eq!(script.texts, BTreeSet::from([1230, 1246]));
+    }
+
     #[test]
     fn both_compilers_interrupt_the_source_and_validate_the_optional_spell() {
         let source = source();
@@ -2783,9 +2869,21 @@ mod tests {
             command.flags = SWAP_FINAL;
             assert!(compile(&command).is_err());
         }
-        for command in [step(5, [0, 99, 0, 0]), step(5, [1, 0, 0, 0])] {
-            assert!(compile(&command).is_err());
-            assert!(compiled(&source, &[command]).is_err());
+        let command = step(5, [0, 99, 0, 0]);
+        assert!(compile(&command).is_err());
+        assert!(compiled(&source, &[command]).is_err());
+        // Terenthis stops his channel with `withDelayed` set (quest end script 985).
+        for (with_delayed, spell) in [(1, 0), (7, 42)] {
+            let mut command = step(5, [with_delayed, spell, 0, 0]);
+            command.flags = TARGET_SELF;
+            let instruction = format!("interrupt-casts:{spell}:delayed");
+            assert_eq!(
+                compiled(&source, std::slice::from_ref(&command)).unwrap(),
+                [format!("source>source,{instruction}")]
+            );
+            command.flags = 0;
+            command.target = 1;
+            assert_eq!(compile(&command).unwrap(), instruction);
         }
     }
 

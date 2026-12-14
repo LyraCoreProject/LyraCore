@@ -902,6 +902,20 @@ pub enum CreatureInstruction {
     StartForAll(DirectStartForAll),
     LimitedSummon(LimitedSummon),
     RunningSummon(RunningSummon),
+    /// Command 5 with `withDelayed`: also cancels a travelling spell that still holds the
+    /// generic slot. Zero matches every spell.
+    InterruptDelayedCasts(u32),
+    /// Command 20 motion type 15: follow the provided target.
+    Follow(FollowInstruction),
+}
+
+/// vmangos `MotionMaster::MoveFollow`: the offset from both model edges, and the angle from the
+/// target's facing. A random angle is drawn once when the command runs.
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FollowInstruction {
+    pub offset_bits: u32,
+    pub angle_bits: u32,
+    pub random_angle: bool,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]

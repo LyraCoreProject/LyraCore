@@ -484,6 +484,8 @@ pub enum RelayInstruction {
     ShadowfangIntro,
     Evade,
     MoveHome,
+    InterruptDelayedCasts(u32),
+    Follow(super::FollowInstruction),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1558,6 +1560,12 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
             super::loader::parse_script_aura(spell, permanent)?,
         )),
         ["interrupt-casts", spell] => Ok(RelayInstruction::InterruptCasts(parse_u32(spell)?)),
+        ["interrupt-casts", spell, "delayed"] => {
+            Ok(RelayInstruction::InterruptDelayedCasts(parse_u32(spell)?))
+        }
+        ["follow", offset, angle] => Ok(RelayInstruction::Follow(super::loader::parse_follow(
+            offset, angle,
+        )?)),
         ["creature-control", rest @ ..] => Ok(RelayInstruction::CreatureControl(
             super::relay_control::RelayCreatureControl::parse(rest)?,
         )),
@@ -2593,6 +2601,18 @@ fn apply_leaf_for_pair(
             live_unit_in_run(ctx, run, guid)?;
             crate::spell::interrupt_non_melee_spells(ctx, guid, *spell_id);
             Ok(())
+        }
+        RelayInstruction::InterruptDelayedCasts(spell_id) => {
+            live_unit_in_run(ctx, run, guid)?;
+            crate::spell::interrupt_scripted(ctx, guid, *spell_id, true);
+            Ok(())
+        }
+        RelayInstruction::Follow(follow) => {
+            live_unit_in_run(ctx, run, guid)?;
+            let target = live_unit_in_run(ctx, run, target_guid)?;
+            super::movement::follow(ctx, guid, &target, *follow)
+                .then_some(())
+                .ok_or_else(|| format!("relay creature {guid} cannot follow {target_guid}"))
         }
         RelayInstruction::ChoosePhase(phases) => {
             let source = live_unit_in_run(ctx, run, guid)?;
@@ -4120,6 +4140,13 @@ mod tests {
             );
         }
         assert!(parse_instruction("interrupt-casts:-1").is_err());
+        for spell in [0, 13236] {
+            assert_eq!(
+                parse_instruction(&format!("interrupt-casts:{spell}:delayed")).unwrap(),
+                RelayInstruction::InterruptDelayedCasts(spell)
+            );
+        }
+        assert!(parse_instruction("interrupt-casts:0:1").is_err());
     }
 
     #[test]

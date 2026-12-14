@@ -1583,12 +1583,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/the_barrens/wailing_caverns/instance_wailing_caverns.cpp:71 `case 3673`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 3695 Grimclaw: missing speech; Bucket 1: quest_end_scripts the importer refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, quest_end_scripts the importer refuses: quest_end_scripts 985 now accepts waypoint movement. At 23 seconds command 5 requests withDelayed, which Source::interrupt_casts rejects. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 3974 Houndmaster Loksey: missing speech; vmangos C++ AI `boss_houndmaster_loksey`. Bucket 2: C++ script_name. Instance population 189, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -2246,12 +2240,6 @@ description = "Creature 14390 Expeditionary Mountaineer: missing movement or com
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 301775 command 20, rule 301775, refused eventai.command-condition:1678805; creature_ai_scripts 301776 command 20, rule 301776, refused eventai.command-condition:1678805. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 14469 Niby the Almighty: missing casts, despawn or emote, movement or combat controls, presentation or state, speech; Refused translation: `eventai.script:14469:command:20:parameters`. Bucket 1: EventAI rule LyraCore refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 14469 command 15, rule 1446901, refused eventai.script:14469:command:20:parameters; generic_scripts 14469 command 1, rule 1446901, refused eventai.script:14469:command:20:parameters; generic_scripts 14469 command 20 (waypoint at 25 seconds and follow at 26 seconds), rule 1446901, refused eventai.script:14469:command:20:parameters; generic_scripts 14469 command 3, rule 1446901, refused eventai.script:14469:command:20:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 14484 Injured Peasant: missing movement or combat controls, speech; vmangos C++ AI `npc_eris_havenfire_peasant`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
