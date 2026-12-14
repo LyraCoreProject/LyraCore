@@ -140,14 +140,22 @@ fn a_percentage_cost_checks_and_spends_base_mana_before_intellect() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_level_scaled_cost_is_checked_and_paid_at_the_casters_level() {
     let shard = fixture("cost-pool-level", MANA);
-    let level = number::<u32>(&entity(&shard), "level");
+    // A player must meet the spell level before the cast checks power.
+    shard.assert_call("debug_set_level", &["1", "2"]);
     shard.assert_sql(&format!(
-        "UPDATE game_spell SET attributes = {}, spell_level = {} WHERE spell_id = {FIREBALL}",
-        0x0008_0000,
-        level * 2
+        "UPDATE game_spell SET attributes = {}, spell_level = 1 WHERE spell_id = {FIREBALL}",
+        0x0008_0000
     ));
-    // vmangos truncates 10 / (1.117 * 2 - 0.1327) to 4.
-    shard.assert_call("debug_set_power", &["1", "4"]);
+    // vmangos truncates 10 / (1.117 / 2 - 0.1327) to 23.
+    shard.assert_call("debug_set_power", &["1", "22"]);
+    refused(
+        &shard,
+        "gw_cast_spell",
+        &[ACTOR, FIREBALL, &WOLF.to_string()],
+        "not enough power: have 22, need 23",
+    );
+    assert_eq!(number::<u32>(&entity(&shard), "power"), 22);
+    shard.assert_call("debug_set_power", &["1", "23"]);
     cast_fireball(&shard);
     assert_eq!(number::<u32>(&entity(&shard), "power"), 0);
 }

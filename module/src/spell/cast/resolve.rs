@@ -5495,6 +5495,12 @@ mod gate_order_tests {
     }
 
     #[test]
+    fn missing_reagents_precede_power_at_start_but_follow_it_at_completion() {
+        assert_before(START, G::Reagents, &[G::Power]);
+        assert_before(COMPLETION, G::Power, &[G::Reagents]);
+    }
+
+    #[test]
     fn items_come_before_range_and_range_before_facing() {
         assert_before(START, G::Behind, &[G::Dagger, G::ItemTarget, G::Range]);
         for run in [START, COMPLETION] {
