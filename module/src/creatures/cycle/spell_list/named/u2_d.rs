@@ -94,3 +94,20 @@ pub(super) fn update(
     }
     true
 }
+
+// battleground_alterac.cpp: leave an expired timer ready while the effect is present.
+pub(super) fn already_active(
+    w: &impl SpellListSink,
+    caster: &ListCaster,
+    entry: u32,
+    spell: u32,
+) -> bool {
+    match (entry, spell) {
+        (13236, 15786) => w
+            .list_units_near(caster, 20)
+            .iter()
+            .any(|u| u.entry == 2630 && !u.dead),
+        (13284, 12550) => w.list_unit_has_aura(caster.guid, spell),
+        _ => false,
+    }
+}

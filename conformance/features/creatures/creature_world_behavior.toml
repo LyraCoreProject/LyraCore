@@ -2154,7 +2154,7 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/battlegrounds/battleground_alterac.cpp:4985 `npc_AV_blood_collector` (GossipHello_npc_AVBlood_collector, QuestComplete_npc_AVBlood_collector, GossipSelect_npc_AVBlood_collector, GetAI_npc_eventAV). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 13236 Primalist Thurloga: missing Earthbind Totem and escort, invocation and mount state; vmangos C++ AI `npc_AV_blood_collector`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
+description = "Creature 13236 Primalist Thurloga: missing escort, invocation and mount state; vmangos C++ AI `npc_AV_blood_collector`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/battlegrounds/battleground_alterac.cpp:4985 `npc_AV_blood_collector` (GossipHello_npc_AVBlood_collector, QuestComplete_npc_AVBlood_collector, GossipSelect_npc_AVBlood_collector, GetAI_npc_eventAV). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -2166,7 +2166,7 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/battlegrounds/battleground_alterac.cpp:4965 `npc_worldboss_h_av` (GetAI_npc_worldboss_H_AV). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 13284 Frostwolf Shaman: missing Lightning Shield on reset and refresh, mount and invocation state; vmangos C++ AI `npc_frostwolf_shaman`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
+description = "Creature 13284 Frostwolf Shaman: missing mount and invocation state; vmangos C++ AI `npc_frostwolf_shaman`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/battlegrounds/battleground_alterac.cpp:4909 `npc_frostwolf_shaman` (GetAI_FrostwolfShamanAI). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
