@@ -49,6 +49,43 @@ pub(crate) fn area_trigger_refused(ctx: &ReducerContext, guid: u64, map: u32) {
     );
 }
 
+fn closing_departure(
+    teleport: Option<NativeTeleport>,
+    begin: impl FnOnce() -> Result<Departure, String>,
+) -> Result<Departure, String> {
+    match teleport {
+        Some(NativeTeleport::WorldPort) => begin(),
+        _ => Ok(Departure::Local),
+    }
+}
+
+// A closing socket can no longer acknowledge its far teleport. Start the same
+// transfer while proof still exists. Release will find the connection gone and
+// leave the imported Character offline on the destination.
+pub(super) fn finish_on_close(ctx: &ReducerContext, connection: &NativeWorldConnection) {
+    let Some(player) = ctx
+        .db
+        .game_native_player()
+        .connection_id()
+        .find(connection.connection_id)
+    else {
+        return;
+    };
+    let guid = player.character_guid;
+    match closing_departure(player.teleport, || {
+        super::transfer::begin(ctx, connection, &player)
+    }) {
+        Ok(Departure::Started | Departure::Local) => {}
+        Ok(Departure::TooLarge(_)) => restore_origin(ctx, guid, player.teleport_origin),
+        Err(reason) => {
+            spacetimedb::log::warn!("closing World Port for {guid} failed: {reason}");
+            if !crate::transfer::is_in_transit(ctx, guid) {
+                restore_origin(ctx, guid, player.teleport_origin);
+            }
+        }
+    }
+}
+
 pub(super) fn restore_origin(
     ctx: &ReducerContext,
     guid: u64,
@@ -458,3 +495,26 @@ crate::game_tick_pass!(fn expire_near_teleports_pass(ctx) {
         }
     }
 });
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closing_before_worldport_ack_starts_the_pending_transfer_only() {
+        assert!(matches!(
+            closing_departure(Some(NativeTeleport::WorldPort), || Ok(Departure::Started)),
+            Ok(Departure::Started)
+        ));
+        for pending in [
+            None,
+            Some(NativeTeleport::Near { counter: 1 }),
+            Some(NativeTeleport::TaxiLanding { counter: 1 }),
+        ] {
+            assert!(matches!(
+                closing_departure(pending, || panic!("unexpected transfer")),
+                Ok(Departure::Local)
+            ));
+        }
+    }
+}
