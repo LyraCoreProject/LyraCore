@@ -1608,6 +1608,51 @@ mod tests {
     }
 
     #[test]
+    fn passenger_relay_preserves_the_deck_pose_and_rejects_out_of_bounds_offsets() {
+        use lyracore_protocol::codec::{
+            build_movement_relay_raw, passenger_movement_bytes, ClientMovement,
+        };
+        use lyracore_shared::opcodes::movement::MSG_MOVE_HEARTBEAT;
+        let ship = crate::transport::guid(42);
+        let mut clock = 0;
+        let mut relay = |time, x, offset| {
+            let body = passenger_movement_bytes(0, time, [x, 2.0, 3.0, 0.5], ship, offset);
+            let movement = ClientMovement::decode(&body).unwrap();
+            if !super::valid_movement(clock, &movement) {
+                return false;
+            }
+            clock = movement.info().timestamp;
+            let (opcode, packet) = build_movement_relay_raw(MSG_MOVE_HEARTBEAT, 7, &body).unwrap();
+            assert_eq!(u32::from(opcode), MSG_MOVE_HEARTBEAT);
+            assert_eq!(&packet[..2], &[1, 7]);
+            assert_eq!(&packet[2..], body);
+            let deck = movement.transport().unwrap();
+            assert_eq!(deck.guid.guid(), ship);
+            assert_eq!(
+                [
+                    deck.position.x,
+                    deck.position.y,
+                    deck.position.z,
+                    deck.orientation
+                ],
+                offset
+            );
+            true
+        };
+        assert!(relay(1, 10.0, [4.0, -3.0, 2.0, 1.0]));
+        for offset in [
+            [250.1, 0.0, 0.0, 0.0],
+            [0.0, -250.1, 0.0, 0.0],
+            [0.0, 0.0, 100.1, 0.0],
+            [0.0, 0.0, 0.0, f32::NAN],
+        ] {
+            assert!(!relay(2, 10.0, offset));
+        }
+        assert!(!relay(2, 17_066.0, [4.0, 0.0, 0.0, 0.0]));
+        assert!(relay(2, 10.0, [-250.0, 250.0, -100.0, 1.0]));
+    }
+
+    #[test]
     fn movement_clock_wrap_accepts_new_packets_and_refuses_stale_ones() {
         let accepted = |last, next| super::movement_is_accepted(last, next, 0.0, 0.0, 0.0, 0.0);
         assert!(accepted(0, u32::MAX - 10));
