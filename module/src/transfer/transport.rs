@@ -573,6 +573,7 @@ pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_gm_ticket_review",
     "game_group_join_reset",
     "game_group_target_icon",
+    "game_group_transfer_roster",
     "game_guild_fee_hold",
     "game_honor_damage",
     "game_hunter_pet_aura",

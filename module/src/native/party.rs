@@ -9,7 +9,7 @@ use lyracore_protocol::{
     },
 };
 use lyracore_shared::group::{self, event_kind, GroupRefusal, RosterPayload};
-use spacetimedb::{log, ConnectionId, ReducerContext, SpacetimeType};
+use spacetimedb::{log, table, ConnectionId, ReducerContext, SpacetimeType, Table};
 
 use super::{character::player_name, NativeWorldConnection, Rollback, Unhandled};
 use crate::{
@@ -508,21 +508,84 @@ pub(super) fn roster_state(ctx: &ReducerContext, guid: u64) -> Option<RosterStat
     })
 }
 
-pub(super) fn enter(ctx: &ReducerContext, guid: u64, entry: crate::character::WorldEntry) {
-    if entry == crate::character::WorldEntry::WorldPort
-        && crate::peer::realm_shard(ctx).is_some()
-        && crate::group::group_of(ctx, guid).is_none()
-    {
-        group_event(
-            ctx,
-            guid,
-            lyracore_shared::group::event_kind::DESTROYED,
-            0,
-            "",
-        );
+// A transferring client retains its list. Carry a comparison value only.
+// The Realm projection remains authoritative for membership on the destination.
+#[table(accessor = game_group_transfer_roster)]
+pub struct GroupTransferRoster {
+    #[primary_key]
+    pub character_guid: u64,
+    pub payload: Option<String>,
+}
+
+crate::outside_table_catalog!(game_group_transfer_roster);
+crate::character_owned!(delete, fn sweep_delete_game_group_transfer_roster(ctx, character_guid) {
+    ctx.db.game_group_transfer_roster().character_guid().delete(character_guid);
+});
+crate::character_owned!(transfer, fn sweep_transfer_game_group_transfer_roster(ctx, character_guid, io) {
+    crate::transfer::move_rows(
+        ctx,
+        io,
+        || vec![GroupTransferRoster {
+            character_guid,
+            payload: transfer_roster(ctx, character_guid),
+        }],
+        |ctx, row: GroupTransferRoster| {
+            let rows = ctx.db.game_group_transfer_roster();
+            rows.character_guid().delete(row.character_guid);
+            rows.insert(row);
+        },
+    );
+});
+
+fn transfer_roster(ctx: &ReducerContext, guid: u64) -> Option<String> {
+    let member = crate::group::group_of(ctx, guid)?;
+    crate::group::roster_payload(ctx, member.group_id)
+}
+
+fn same_roster(before: Option<&str>, after: Option<&str>) -> bool {
+    if before == after {
+        return true;
     }
-    roster(ctx, guid, entry == crate::character::WorldEntry::Login);
+    let canonical = |payload: &str| {
+        let mut roster = RosterPayload::decode(payload)?;
+        // Projection row ids are local. They may order the same members differently.
+        roster.members.sort_unstable_by_key(|member| member.guid);
+        Some(roster)
+    };
+    matches!(
+        (before.and_then(canonical), after.and_then(canonical)),
+        (Some(a), Some(b)) if a == b
+    )
+}
+
+pub(super) fn enter(ctx: &ReducerContext, guid: u64, entry: crate::character::WorldEntry) {
+    let carried = ctx.db.game_group_transfer_roster();
+    let previous = carried.character_guid().find(guid);
+    if previous.is_some() {
+        carried.character_guid().delete(guid);
+    }
+    if entry == crate::character::WorldEntry::Login {
+        roster(ctx, guid, true);
+    } else if let Some(old) = previous {
+        let current = transfer_roster(ctx, guid);
+        if !same_roster(old.payload.as_deref(), current.as_deref()) {
+            if current.is_some() {
+                roster(ctx, guid, false);
+            } else {
+                group_event(ctx, guid, event_kind::DESTROYED, 0, "");
+            }
+        }
+    }
     super::realm_party::presence(ctx, guid, true);
+    if let Some(session) = super::world_session(ctx, guid) {
+        // Sending the initial roster starts this timer at login. A World Port
+        // keeps the client's roster, but detach stopped the source's timer.
+        if entry == crate::character::WorldEntry::WorldPort
+            && crate::group::group_of(ctx, guid).is_some()
+        {
+            super::member_stats::start(ctx, session.connection_id, guid);
+        }
+    }
 }
 
 pub(crate) fn roster(ctx: &ReducerContext, guid: u64, all_members: bool) {
@@ -639,6 +702,16 @@ pub(super) fn group_event(ctx: &ReducerContext, guid: u64, kind: u8, other: u64,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_transfer_replays_only_a_changed_roster_or_a_disband() {
+        let old = Some("7,0,2,0,0|7,Ada,0;9,Bob,0");
+        assert!(same_roster(None, None));
+        assert!(same_roster(old, Some("7,0,2,0,0|9,Bob,0;7,Ada,0")));
+        assert!(!same_roster(old, Some("9,0,2,0,0|7,Ada,0;9,Bob,0")));
+        assert!(!same_roster(old, None));
+        assert!(!same_roster(None, old));
+    }
 
     #[test]
     fn a_blocked_solo_inviter_gets_no_packet_but_a_competing_inviter_gets_a_refusal() {

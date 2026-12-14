@@ -510,13 +510,23 @@ fn notify_presence(
     }
 }
 
+// The source clears Member Stats during a transfer. Friends retain the last
+// online status until a real logout, even if the session closes in transit.
+pub(super) fn friend_presence_changed(
+    previous: Option<&PartyCharacter>,
+    current: &PartyCharacter,
+) -> bool {
+    previous.is_some_and(|old| old.online) != current.online
+}
+
 pub(super) fn projected_presence(
     ctx: &ReducerContext,
     previous: Option<&PartyCharacter>,
     character: &PartyCharacter,
 ) {
     let fields = friend_online(character);
-    if previous.and_then(friend_online).is_some() == fields.is_some()
+    if !friend_presence_changed(previous, character)
+        || (character.online && fields.is_none())
         || ctx
             .db
             .game_character_profile()
