@@ -641,18 +641,30 @@ fn offer(
     crate::native::summon::offered(ctx, &offer, summoner.zone_id);
 }
 
+// Build 5875 declines by silence. SummonIfPossible compares time_t in whole
+// seconds and still accepts a response during the expiry second.
+fn active_offer(
+    pending: Option<SummonOffer>,
+    now: Timestamp,
+) -> Result<Option<SummonOffer>, ActionRefusal> {
+    let offer = pending
+        .ok_or_else(|| ActionRefusal::new(ActionRefusalKind::MissingTarget, "no Summon Offer"))?;
+    Ok((offer
+        .expires_at
+        .to_micros_since_unix_epoch()
+        .div_euclid(1_000_000)
+        >= now.to_micros_since_unix_epoch().div_euclid(1_000_000))
+    .then_some(offer))
+}
+
 /// HandleSummonResponseOpcode accepts the current offer even if the packet names an older one.
 pub(crate) fn accept(ctx: &ReducerContext, target_guid: u64) -> Result<(), ActionRefusal> {
     let offers = ctx.db.game_summon_offer();
-    let offer = offers
-        .target_guid()
-        .find(target_guid)
-        .ok_or_else(|| ActionRefusal::new(ActionRefusalKind::MissingTarget, "no Summon Offer"))?;
-    // vmangos SummonIfPossible ignores a lapsed offer; deleting it must not roll back.
-    if offer.expires_at < crate::time::now(ctx) {
+    let pending = offers.target_guid().find(target_guid);
+    let Some(offer) = active_offer(pending, crate::time::now(ctx))? else {
         offers.target_guid().delete(target_guid);
         return Ok(());
-    }
+    };
     let target = crate::helpers::live_entity(ctx, target_guid)?;
     if target.dead || target.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0 {
         return Err(ActionRefusal::new(
@@ -683,7 +695,27 @@ pub(crate) fn character_left(ctx: &ReducerContext, character_guid: u64) {
 
 #[cfg(test)]
 mod tests {
-    use super::landing_beside;
+    use super::{active_offer, landing_beside, Timestamp};
+
+    #[test]
+    fn unanswered_summons_lapse_and_missing_offers_cannot_start_travel() {
+        let at = Timestamp::from_micros_since_unix_epoch;
+        let offer = || {
+            Some(super::SummonOffer {
+                target_guid: 1,
+                summoner_guid: 2,
+                map_id: 0,
+                instance_id: 0,
+                x: 0.,
+                y: 0.,
+                z: 0.,
+                expires_at: at(120_000_000),
+            })
+        };
+        assert!(active_offer(offer(), at(120_999_999)).unwrap().is_some());
+        assert!(active_offer(offer(), at(121_000_000)).unwrap().is_none());
+        assert!(active_offer(None, at(0)).is_err());
+    }
 
     #[test]
     fn a_summoned_character_lands_beside_the_object_along_its_facing() {
