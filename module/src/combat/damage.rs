@@ -586,6 +586,7 @@ pub(crate) fn apply_hit(
     crate::creatures::maws::damage_taken(ctx, &target);
     crate::creatures::dire_maul_reactions::damage_taken(ctx, &target);
     crate::creatures::ruins::damage_taken(ctx, &target);
+    crate::creatures::vekniss::damage_taken(ctx, &target);
     if crate::creatures::tapoke::prevent_damage(ctx, &target, dmg)
         || crate::creatures::stormwind_duels::prevent_damage(ctx, &target, attacker.as_ref(), dmg)
     {

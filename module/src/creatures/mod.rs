@@ -111,6 +111,7 @@ mod torek;
 mod totem;
 pub(crate) mod triage;
 mod vaelastrasz;
+pub(crate) mod vekniss;
 mod venoxis;
 pub(crate) mod viscidus;
 mod wyrmthalak;
