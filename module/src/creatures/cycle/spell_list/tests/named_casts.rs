@@ -1791,7 +1791,8 @@ fn high_priestess_heals_the_emperor_only_while_he_is_hurt() {
     let mut f = fight(10076, 100, 4.0);
     f.pass(T0);
     f.pass(T0 + 12000);
-    assert!(f.casts.is_empty());
+    assert_eq!(f.cast_spells(), [15654, 10934]);
+    // The heal timer expires here, but the emperor is whole, so it only restarts.
     f.pass(T0 + 12001);
     assert_eq!(f.cast_spells(), [15654, 10934]);
     f.hurt.insert(FRIEND);
