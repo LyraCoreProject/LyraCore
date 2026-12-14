@@ -898,6 +898,68 @@ fn deliver_item(
     Ok(())
 }
 
+#[derive(spacetimedb::SpacetimeType)]
+pub struct TradeTransactionItem {
+    pub owner_guid: u64,
+    pub slot: u8,
+    pub item_guid: u64,
+    pub entry: u32,
+    pub count: u32,
+}
+
+#[table(accessor = game_trade_transaction)]
+pub struct TradeTransaction {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub recorded_at: Timestamp,
+    pub session_id: u64,
+    pub initiator_guid: u64,
+    pub target_guid: u64,
+    pub initiator_gold: u32,
+    pub target_gold: u32,
+    pub initiator_spell: u32,
+    pub target_spell: u32,
+    pub items: Vec<TradeTransactionItem>,
+}
+crate::outside_table_catalog!(game_trade_transaction);
+
+// TradeData::FillTransactionLog captures the six exchange slots before the bag checks.
+fn log_transaction(ctx: &ReducerContext, session: &TradeSession) {
+    if !crate::package_config::enabled(ctx, "trade", "LogsDB.Transactions") {
+        return;
+    }
+    let mut items = Vec::new();
+    for slot in ctx.db.game_trade_slot().by_session().filter(session.id) {
+        if slot.trade_slot >= WILL_NOT_BE_TRADED_SLOT {
+            continue;
+        }
+        if let Some(item) = ctx.db.game_item_instance().guid().find(slot.item_guid) {
+            items.push(TradeTransactionItem {
+                owner_guid: slot.owner_guid,
+                slot: slot.trade_slot,
+                item_guid: item.guid,
+                entry: item.entry,
+                count: item.stack_count,
+            });
+        }
+    }
+    items.sort_by_key(|item| (item.owner_guid, item.slot));
+    ctx.db.game_trade_transaction().insert(TradeTransaction {
+        id: 0,
+        recorded_at: crate::time::now(ctx),
+        session_id: session.id,
+        initiator_guid: session.initiator_guid,
+        target_guid: session.target_guid,
+        initiator_gold: session.initiator_gold,
+        target_gold: session.target_gold,
+        // Trade offers cannot yet include an enchantment spell.
+        initiator_spell: 0,
+        target_spell: 0,
+        items,
+    });
+}
+
 fn run_trade_commit(
     ctx: &ReducerContext,
     session: TradeSession,
@@ -906,6 +968,7 @@ fn run_trade_commit(
     mine: u32,
     theirs: u32,
 ) -> Result<(), String> {
+    log_transaction(ctx, &session);
     let verdict = offer_to_commit(ctx, &session, acceptor.guid).and_then(|acceptor_items| {
         let partner_items = offer_to_commit(ctx, &session, partner.guid)?;
         for (side, outgoing, incoming) in [

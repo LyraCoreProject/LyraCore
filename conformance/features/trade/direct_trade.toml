@@ -74,12 +74,6 @@ symbol = "apply_initiate_trade"
 evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 194-248 checks interaction, ignore, faction and busy state without trial status. Handlers/TradeHandler.cpp:646-654 WorldSession::HandleInitiateTradeOpcode checks both sessions before allocating trade data."
 
 [[known_gaps]]
-description = "A mutually accepted Trade leaves no dedicated two-party transaction log with the offered item GUIDs, counts, spells and money. With LogsDB.Transactions enabled, vmangos records the offers even before the final spell and bag checks."
-path = "module/src/trade.rs"
-symbol = "run_trade_commit"
-evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 623-651 and 786-918 commit or refuse and publish trade events without an offer audit record. Handlers/TradeHandler.cpp:330-345 calls Objects/TradeData.cpp:48-62 FillTransactionLog for both sides. World.cpp:3151-3178 World::LogTransaction writes logs_transactions when configured."
-
-[[known_gaps]]
 description = "Insufficient funds and inventory space now send notifications with fixed English text. vmangos selects localized strings 801–803. Exact wording has not been compared."
 path = "crates/lyracore-protocol/src/codec/trade.rs"
 symbol = "build_trade_event"
