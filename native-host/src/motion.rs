@@ -10,7 +10,8 @@ use flags::{JUMPING, ON_TRANSPORT, SPLINE_ELEVATION, SWIMMING};
 const MOVEMENT_INFO_BYTES: usize = 28;
 // Optional MovementInfo tails: swim pitch, jump velocity and spline elevation, in bytes.
 const MOVEMENT_TAILS: [(u32, usize); 3] = [(SWIMMING, 4), (JUMPING, 16), (SPLINE_ELEVATION, 4)];
-pub(super) const HEARTBEAT: u16 = 0x00ee;
+pub(super) const TIME_SKIPPED: u32 = 0x02ce;
+const HEARTBEAT: u16 = 0x00ee;
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 // The Module's persist drift; the melee leeway assumes its position trails by no more.
 const SAMPLE_DRIFT_YD: f32 = 4.0;
@@ -61,10 +62,6 @@ impl Pose {
     pub(super) fn opcode(&self) -> u16 {
         self.opcode
     }
-
-    pub(super) fn position(&self) -> (f32, f32) {
-        (self.x, self.y)
-    }
 }
 
 /// One connection's movement as the Host last accepted and sampled it.
@@ -75,6 +72,19 @@ pub(super) struct Mover {
 }
 
 impl Mover {
+    /// Build 5875 sends an unpacked mover GUID and the skipped milliseconds.
+    pub(super) fn skip_time(&mut self, permitted: Option<u64>, body: &[u8]) {
+        let Ok(bytes) = <&[u8; 12]>::try_from(body) else {
+            return;
+        };
+        if !permitted.is_some_and(|guid| guid.to_le_bytes() == bytes[..8]) {
+            return;
+        }
+        if let Some(time) = self.time_ms.as_mut().filter(|time| **time != 0) {
+            *time = time.wrapping_add(u32::from_le_bytes(bytes[8..].try_into().unwrap()));
+        }
+    }
+
     /// Whether the pose is newer than the last accepted one, as the Module's Gate requires.
     pub(super) fn follows(&self, pose: &Pose) -> bool {
         match self.time_ms {
@@ -115,6 +125,26 @@ mod tests {
     fn accepted(mover: &mut Mover, (opcode, body): (u32, Vec<u8>), now: Instant) -> Option<bool> {
         let pose = pose(opcode, &body)?;
         mover.follows(&pose).then(|| mover.accept(pose, now))
+    }
+
+    #[test]
+    fn skipped_time_advances_only_the_permitted_movers_nonzero_clock() {
+        let mut mover = Mover::default();
+        let now = Instant::now();
+        let body = [7u64.to_le_bytes().as_slice(), &10u32.to_le_bytes()].concat();
+        accepted(&mut mover, movement(0x0ee, 0, 0, 0.0), now);
+        mover.skip_time(Some(7), &body);
+        assert_eq!(mover.time_ms, Some(0));
+        accepted(&mut mover, movement(0x0ee, 0, u32::MAX - 4, 0.0), now);
+        mover.skip_time(Some(8), &body);
+        mover.skip_time(Some(7), &body[..11]);
+        assert_eq!(mover.time_ms, Some(u32::MAX - 4));
+        mover.skip_time(Some(7), &body);
+        assert_eq!(accepted(&mut mover, movement(0x0ee, 0, 5, 0.0), now), None);
+        assert_eq!(
+            accepted(&mut mover, movement(0x0ee, 0, 6, 0.0), now),
+            Some(false)
+        );
     }
 
     #[test]
