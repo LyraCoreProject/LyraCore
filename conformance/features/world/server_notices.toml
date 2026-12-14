@@ -9,7 +9,8 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
 deliberate_deviations = []
 prerequisites = []
-tests = []
+
+known_gaps = []
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -19,14 +20,12 @@ symbol = "World::ShutdownMsg"
 [real_client]
 status = "unverified"
 
-[[known_gaps]]
-description = "Online Characters receive no scheduled shutdown or restart countdown and no message when the countdown is cancelled. vmangos distinguishes the two countdowns and suppresses notices for idle shutdown."
-path = "module/src/seed.rs"
-symbol = "arm_interval_schedules"
-evidence = "vmangos d9173eca src/game/World.cpp:2723–2781 ShutdownMsg and ShutdownCancel call SendServerMessage. The Module schedules no countdown and has no SMSG_SERVER_MESSAGE producer."
+[[tests]]
+path = "module/src/native/notices.rs"
+function = "server_countdown_uses_reference_intervals_and_distinct_cancellations"
+rung = "unit"
 
-[[known_gaps]]
-description = "When automatic announcements are configured, the Module has no periodic job to choose and broadcast localized world text. The pinned patch-10 snapshot has no announcement rows."
-path = "module/src/seed.rs"
-symbol = "arm_interval_schedules"
-evidence = "vmangos d9173eca src/game/World.cpp:739,2132 and src/game/AutoBroadCastMgr.cpp:23–60 load announcements and run the selection timer. The Module schedules no equivalent job."
+[[tests]]
+path = "module/src/native/notices.rs"
+function = "automatic_announcements_use_each_viewers_translation_or_base_text"
+rung = "unit"

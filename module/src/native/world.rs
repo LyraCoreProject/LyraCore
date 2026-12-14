@@ -458,6 +458,7 @@ fn replay_features(
     super::chat::replay_system_messages(ctx, guid);
     super::social::enter(ctx, connection_id, account_id, guid, entry)?;
     if entry == crate::character::WorldEntry::Login {
+        super::notices::on_login(ctx, guid);
         for line in motd_lines(&settings(ctx).motd) {
             super::send(ctx, connection_id, motd_packet(line), false)?;
         }
