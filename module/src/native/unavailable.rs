@@ -14,9 +14,6 @@ pub(super) fn intercept(
     opcode: u32,
     body: &[u8],
 ) -> bool {
-    if is_obsolete(opcode) {
-        return true;
-    }
     let Some(packets) = raw_responses(opcode, body) else {
         return false;
     };
@@ -161,6 +158,9 @@ fn is_obsolete(opcode: u32) -> bool {
 }
 
 fn raw_responses(opcode: u32, body: &[u8]) -> Option<Vec<Packet>> {
+    if is_obsolete(opcode) {
+        return Some(Vec::new());
+    }
     match opcode {
         // vmangos drops overlong names before checking permission for `.goname`.
         CMSG_TELEPORT_TO_UNIT_OPCODE => {
@@ -206,6 +206,15 @@ pub(super) fn is_ignored(msg: &ClientOpcodeMessage) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn obsolete_chair_use_is_consumed_without_decoding_or_replying() {
+        for body in [&[][..], &[0xff], &123_u64.to_le_bytes()] {
+            assert!(raw_responses(CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE_OPCODE, body)
+                .expect("obsolete chair use must stop before normal object dispatch")
+                .is_empty());
+        }
+    }
 
     #[test]
     fn obsolete_world_queries_are_discarded() {

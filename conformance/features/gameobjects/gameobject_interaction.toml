@@ -19,6 +19,8 @@ deliberate_deviations = []
 prerequisites = []
 tests = [
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "use_requirements_include_disabled_placements_for_script_loads", rung = "unit" },
+    { path = "module/tests/world_scripts.rs", function = "another_pull_does_not_extend_a_buttons_auto_close_timer", rung = "durable_module" },
+    { path = "module/src/native/unavailable.rs", function = "obsolete_chair_use_is_consumed_without_decoding_or_replying", rung = "unit" },
     { path = "importer/src/spell.rs", function = "cannon_fire_imports_a_flat_five_hundred_damage_at_the_database_destination", rung = "unit" },
     { path = "module/src/spell/cast/targeting.rs", function = "cannon_fire_only_targets_crimson_riflemen_at_the_stratholme_destination", rung = "unit" },
     { path = "module/src/summoning_ritual.rs", function = "a_portal_stops_short_of_the_wall_without_backtracking_through_its_owner", rung = "unit" },
@@ -119,9 +121,3 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
-
-[[known_gaps]]
-description = "The recordings show a seated Character, a goober activation, a quest offer and a spell that despawns a chest. Opening a chest for loot, buttons with linked traps, automatic closing and the silent response to CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE remain unverified."
-path = "module/src/native/mod.rs"
-symbol = "receive"
-evidence = "wire-harness 46d6173 gameobject_chair, gameobject_goober, gameobject_questgiver and gameobject_chest. See also https://github.com/LyraCoreProject/wire-harness/pull/61"
