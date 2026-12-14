@@ -10,6 +10,7 @@ scenarios = ["meeting_stone"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/meeting_stone_matching.rs", function = "a_manual_fifth_member_keeps_the_party_queued_without_completion", rung = "durable_module" },
     { path = "module/src/meeting_stone/matching.rs", function = "a_shadow_priest_waits_for_damage_until_the_talent_preference_expires", rung = "unit" },
     { path = "module/tests/meeting_stone_matching.rs", function = "the_first_solo_in_the_realm_gates_formation_until_leaving", rung = "durable_module" },
     { path = "module/tests/meeting_stone_matching.rs", function = "a_queued_party_keeps_matching_after_raid_conversion", rung = "durable_module" },
@@ -47,7 +48,7 @@ symbol = "next_stone_add"
 evidence = "Core c16fa4b8f next_stone_add and open_roles use class alone. vmangos d9173eca src/game/LFG/LFGMgr.cpp:74-77,227-239 AddToQueue and CalculateTalentRoles, src/game/LFG/LFGQueue.cpp:88-94 Update, src/game/Group/Group.cpp:660-669 CalculateLFGRoles. src/game/World.cpp:825-826 defaults matchmaking off."
 
 [[known_gaps]]
-description = "When a solo seeker accepts a manual invite to an already queued party, the Module replaces the solo entry with the party member row. For an unqueued party, the next matching pass still removes the grouped solo seeker. vmangos keeps the solo queue entry independently of the group, so it remains available to the queue update."
+description = "Solo queue rows survive manual invites and matchmaking passes, but remain ineligible for an automatic second group while manually grouped. Explicitly requeuing the party still overwrites them."
 path = "module/src/meeting_stone/mod.rs"
 symbol = "party_joined"
 evidence = "vmangos d9173eca src/game/Handlers/GroupHandler.cpp:151-194 HandleGroupAcceptOpcode and Group/Group.cpp:331-426 AddMember update group membership without removing the solo entry. LFG/LFGQueue.cpp:77-117,236-249 iterates queued players independently and UpdateGroup only changes the group map. The Module keys seeker rows by character GUID."

@@ -478,7 +478,10 @@ fn match_bucket(ctx: &ReducerContext, bucket: Bucket) -> Result<(), String> {
             .game_meeting_stone_seeker()
             .by_group()
             .filter(0u64)
-            .any(|other| other.character_guid < leader.character_guid)
+            .any(|other| {
+                other.character_guid < leader.character_guid
+                    && crate::group::group_of(ctx, other.character_guid).is_none()
+            })
         {
             return Ok(());
         }
@@ -501,7 +504,9 @@ fn read_bucket(
         if seeker.group_id != 0 {
             group_ids.insert(seeker.group_id);
         } else if crate::group::group_of(ctx, seeker.character_guid).is_some() {
-            seekers.character_guid().delete(seeker.character_guid);
+            // Manual membership does not consume a solo reservation. Keep its
+            // original area and queue time until the Character is free again.
+            continue;
         } else if is_online(ctx, seeker.character_guid, Online::SessionOrClaim) {
             solos.push(seeker);
         } else if crate::peer::world_shard(ctx).is_none()
@@ -699,6 +704,15 @@ fn reset_party_matching(ctx: &ReducerContext, group_id: u64) -> Option<Bucket> {
 
 pub(crate) fn party_joined(ctx: &ReducerContext, group_id: u64, character_guid: u64, class: u8) {
     if let Some(bucket) = reset_party_matching(ctx, group_id) {
+        if ctx
+            .db
+            .game_meeting_stone_seeker()
+            .character_guid()
+            .find(character_guid)
+            .is_some_and(|row| row.group_id == 0)
+        {
+            return;
+        }
         upsert_seeker(ctx, character_guid, bucket, class, group_id);
     }
 }
@@ -708,10 +722,14 @@ pub(crate) fn party_left(ctx: &ReducerContext, group_id: u64, guid: u64, leader_
     let Some(bucket) = reset_party_matching(ctx, group_id) else {
         return;
     };
-    ctx.db
-        .game_meeting_stone_seeker()
+    let seekers = ctx.db.game_meeting_stone_seeker();
+    if seekers
         .character_guid()
-        .delete(guid);
+        .find(guid)
+        .is_some_and(|row| row.group_id == group_id)
+    {
+        seekers.character_guid().delete(guid);
+    }
     let online = is_online(ctx, guid, Online::SessionOrClaim);
     if online {
         push_queue(ctx, guid, 0, queue_status::NONE);
@@ -757,6 +775,7 @@ fn ready_bucket(ctx: &ReducerContext) -> Option<Bucket> {
     let leader = seekers
         .by_group()
         .filter(0u64)
+        .filter(|row| crate::group::group_of(ctx, row.character_guid).is_none())
         .min_by_key(|row| row.character_guid)?;
     let bucket = Bucket {
         area_id: leader.area_id,
@@ -765,7 +784,9 @@ fn ready_bucket(ctx: &ReducerContext) -> Option<Bucket> {
     seekers
         .by_bucket()
         .filter((bucket.area_id, bucket.team))
-        .filter(|row| row.group_id == 0)
+        .filter(|row| {
+            row.group_id == 0 && crate::group::group_of(ctx, row.character_guid).is_none()
+        })
         .nth(GROUP_MAX_MEMBERS - 1)
         .map(|_| bucket)
 }
