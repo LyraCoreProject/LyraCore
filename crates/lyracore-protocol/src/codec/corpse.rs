@@ -15,6 +15,7 @@ pub struct CorpseView {
     pub bytes_1: u32,
     pub bytes_2: u32,
     pub is_bones: bool,
+    pub insignia: bool,
     pub guild_id: u32,
     pub hide_helm: bool,
     pub hide_cloak: bool,
@@ -55,6 +56,8 @@ pub fn build_corpse_create_object(corpse: &CorpseView) -> ObjectCreate {
     let mut flags = CORPSE_FLAG_UNK2;
     if corpse.is_bones {
         flags |= CORPSE_FLAG_BONES;
+    } else if corpse.insignia {
+        flags |= 0x20; // CORPSE_FLAG_LOOTABLE
     }
     if corpse.hide_helm {
         flags |= CORPSE_FLAG_HIDE_HELM;
@@ -63,6 +66,9 @@ pub fn build_corpse_create_object(corpse: &CorpseView) -> ObjectCreate {
         flags |= CORPSE_FLAG_HIDE_CLOAK;
     }
     let mut fields = UpdateMaskValues::new();
+    if corpse.is_bones && corpse.insignia {
+        fields.set_u32(idx::CORPSE_DYNAMIC_FLAGS, 1);
+    }
     fields
         .set_f32(idx::OBJECT_SCALE_X, 1.0)
         .set_u64(idx::CORPSE_OWNER, corpse.owner_guid)
@@ -114,6 +120,28 @@ pub fn build_corpse_reclaim_delay_raw(delay: std::time::Duration) -> (u16, Vec<u
 mod tests {
     use super::*;
     use crate::codec::test_fixtures::{sent, SentUpdate};
+
+    #[test]
+    fn battleground_body_offers_insignia_then_bones_offer_loot() {
+        let body = CorpseView {
+            guid: lyracore_shared::guid::compose(lyracore_shared::guid::CORPSE, 1),
+            insignia: true,
+            ..Default::default()
+        };
+        assert_eq!(created(&body).field(idx::CORPSE_FLAGS), Some(0x24));
+        assert_eq!(created(&body).field(idx::CORPSE_DYNAMIC_FLAGS), None);
+        let bones = CorpseView {
+            is_bones: true,
+            ..body
+        };
+        assert_eq!(created(&bones).field(idx::CORPSE_FLAGS), Some(5));
+        assert_eq!(created(&bones).field(idx::CORPSE_DYNAMIC_FLAGS), Some(1));
+        let empty = CorpseView {
+            insignia: false,
+            ..bones
+        };
+        assert_eq!(created(&empty).field(idx::CORPSE_DYNAMIC_FLAGS), None);
+    }
 
     fn created(corpse: &CorpseView) -> SentUpdate {
         sent(&build_corpse_create_object(corpse).packet())

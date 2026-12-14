@@ -16,13 +16,15 @@ use super::tables::{
     game_battleground_text, Battleground, BattlegroundObject, BattlegroundPlayer,
     BattlegroundQueueGroup, BattlegroundQueuePlayer, BattlegroundScore, BattlegroundTemplate,
 };
+use super::tables::{game_battleground_port_pet, PortPet};
 use super::{elapsed_ms, now_micros, queue};
 use crate::corpse::{corpse_guid_for, game_corpse};
 use crate::creatures::hunter_pet::PetPresence;
 use crate::gameobject::{game_gameobject, game_gameobject_trap};
 use crate::native::battleground as notify;
 use crate::{
-    game_character, game_creature_spawn, game_graveyard, game_group, game_world_entity, WorldEntity,
+    game_character, game_creature_spawn, game_creature_template, game_graveyard, game_group,
+    game_live_pet_kind, game_spell, game_world_entity, WorldEntity,
 };
 
 /// Bits of `Battleground.progress`.
@@ -153,11 +155,8 @@ fn show_creature(ctx: &ReducerContext, mut object: BattlegroundObject, shows: bo
         spawn.respawn_at = crate::time::timer_never(ctx);
         spawn.despawn_at = crate::time::timer_never(ctx);
     }
-    let guide = shared::kind_of_map(spawn.map_id)
-        .and_then(rules::of)
-        .and_then(|rules| rules.spirit_guide_side(spawn.entry));
-    if guide.is_some() {
-        object.heal_due_micros = if shows { next_heal(now_micros(ctx)) } else { 0 };
+    if !shows && object.heal_due_micros != 0 {
+        object.heal_due_micros = 0;
         ctx.db.game_battleground_object().id().update(object);
     }
     spawns.guid().update(spawn);
@@ -384,6 +383,15 @@ pub(super) fn create(
     });
     bind_objects(ctx, template.map_id, instance_id);
     rules.created(ctx, &battleground);
+    // Instance creation can materialize the starting guides before the battle exists.
+    for unit in ctx
+        .db
+        .game_world_entity()
+        .by_cell()
+        .filter((template.map_id, instance_id))
+    {
+        guide_spawned(ctx, &unit);
+    }
     ensure_tick(ctx);
     Ok(battleground)
 }
@@ -500,6 +508,7 @@ pub(super) fn admit(
         instance_id: battleground.instance_id,
         side: side.index(),
         raid_slot: RaidSlot::default().wire(),
+        raid_id: 0,
         queue_slot: row.queue_slot,
         entered: false,
         entered_micros: 0,
@@ -519,6 +528,8 @@ pub(super) fn admit(
         return_o: row.return_o,
         spirit_heal_pet_id: 0,
         raid_leader: false,
+        spirit_heal_entry: 0,
+        spirit_heal_spell: 0,
     };
     revive(ctx, guid);
     crate::taxi::end_flight(ctx, guid);
@@ -540,7 +551,6 @@ pub(super) fn admit(
         battleground.instance_id,
         pose,
     )?;
-    port_hunter_pet(ctx, guid);
     // A Character with a World Session arrives when its client has loaded the map.
     arrived(ctx, guid);
     Ok(true)
@@ -553,9 +563,15 @@ fn roster(ctx: &ReducerContext, instance_id: u64, side: u8) -> RosterPayload {
         .collect();
     members.sort_unstable_by_key(|player| (player.entered_micros, player.character_guid));
     let leader = members.iter().find(|m| m.raid_leader).or(members.first());
+    let raid = members
+        .first()
+        .and_then(|member| ctx.db.game_group().group_id().find(member.raid_id));
     RosterPayload {
-        leader: leader.map_or(0, |leader| leader.character_guid),
-        loot_method: crate::group::loot_method::FFA,
+        leader: raid.as_ref().map_or_else(
+            || leader.map_or(0, |p| p.character_guid),
+            |group| group.leader_guid,
+        ),
+        loot_method: crate::group::loot_method::GROUP,
         loot_threshold: 2,
         master_looter_guid: 0,
         kind: GroupKind::Raid,
@@ -568,11 +584,13 @@ fn roster(ctx: &ReducerContext, instance_id: u64, side: u8) -> RosterPayload {
                 slot: RaidSlot::from_wire_or_default(member.raid_slot),
             })
             .collect(),
-        target_icons: Vec::new(),
+        target_icons: raid.map_or_else(Vec::new, |group| {
+            crate::group::target_icons_of(ctx, group.group_id)
+        }),
     }
 }
 
-fn send_rosters(ctx: &ReducerContext, instance_id: u64, side: u8) {
+pub(super) fn send_rosters(ctx: &ReducerContext, instance_id: u64, side: u8) {
     let roster = roster(ctx, instance_id, side);
     for member in &roster.members {
         notify::roster(ctx, member.guid, &roster);
@@ -639,10 +657,7 @@ fn join_raid(ctx: &ReducerContext, mut battleground: Battleground, mut player: B
             .character_guid()
             .update(team[i].clone());
     }
-    let taken = team
-        .iter()
-        .map(|other| RaidSlot::from_wire_or_default(other.raid_slot));
-    player.raid_slot = RaidSlot::for_raid_joiner(taken).unwrap_or_default().wire();
+    super::raid::join(ctx, &mut player);
     player.entered = true;
     player.entered_micros = now;
     ctx.db
@@ -732,7 +747,7 @@ fn deserts(ctx: &ReducerContext, battleground: &Battleground, character_guid: u6
         status::WAIT_JOIN | status::IN_PROGRESS
     );
     in_play
-        && !crate::auth::is_game_master(ctx, character_guid)
+        && !crate::gm::in_mode(ctx, character_guid)
         && queue::setting(ctx, "Battleground.CastDeserter", 1) != 0
 }
 
@@ -755,30 +770,64 @@ pub(crate) fn teleporting(
     }
 }
 
-/// A far teleport has either removed the owner until the world port completes or already
-/// placed a sessionless owner on the new map. Only Hunter pets have a durable world-entry path.
-fn port_hunter_pet(ctx: &ReducerContext, guid: u64) {
-    let Some(pet) = crate::creatures::pet_of(ctx, guid) else {
+/// Only controlled, permanent pets return after a world port (Player::UnsummonPetTemporaryIfAny).
+fn save_for_port(pet: &WorldEntity, creating_spell: u32, duration_ms: u32) -> Option<PortPet> {
+    (!pet.dead && pet.health > 0 && duration_ms == 0).then_some(PortPet {
+        character_guid: pet.owner_guid,
+        entry: pet.entry,
+        creating_spell,
+        health: pet.health,
+        power: pet.shown_pool().current,
+    })
+}
+
+pub(crate) fn port_pet(ctx: &ReducerContext, guid: u64) {
+    let Some(pet) = crate::creatures::pet_of(ctx, guid).filter(|pet| !pet.dead) else {
         return;
     };
-    if pet.dead
-        || !matches!(
-            crate::creatures::live_pet_kind(ctx, pet.guid),
-            crate::creatures::PetKind::Hunter { .. }
-        )
-    {
-        return;
-    }
-    let owner = ctx.db.game_world_entity().guid().find(guid);
-    if owner
-        .as_ref()
-        .is_some_and(|unit| crate::helpers::in_same_partition(&pet, unit.map_id, unit.instance_id))
-    {
-        return;
+    let kind = ctx.db.game_live_pet_kind().pet_guid().find(pet.guid);
+    if kind.as_ref().is_none_or(|kind| kind.hunter_pet_id == 0) {
+        let spell = kind.map_or(0, |kind| kind.creating_spell);
+        let duration = ctx
+            .db
+            .game_spell()
+            .spell_id()
+            .find(spell)
+            .map_or(0, |row| row.duration_ms);
+        if let Some(saved) = save_for_port(&pet, spell, duration) {
+            let table = ctx.db.game_battleground_port_pet();
+            table.character_guid().delete(guid);
+            table.insert(saved);
+        }
     }
     crate::creatures::despawn_pets_on_departure(ctx, guid);
-    if owner.is_some() {
-        crate::creatures::restore_hunter_pet(ctx, guid);
+}
+
+/// The pending summon belongs to the Character and survives Instance teardown or transfer.
+pub(crate) fn restore_port_pet(ctx: &ReducerContext, guid: u64) {
+    let table = ctx.db.game_battleground_port_pet();
+    let Some(saved) = table.character_guid().find(guid) else {
+        return;
+    };
+    if ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .is_none_or(|owner| owner.dead)
+        || crate::taxi::is_in_flight(ctx, guid)
+    {
+        return;
+    }
+    table.character_guid().delete(guid);
+    if crate::creatures::pet_of(ctx, guid).is_some() {
+        return;
+    }
+    crate::creatures::summon_pet(ctx, guid, saved.entry, saved.creating_spell);
+    if let Some(mut pet) = crate::creatures::pet_of(ctx, guid) {
+        pet.health = saved.health.min(pet.max_health);
+        pet.set_each_pool(|pool| saved.power.min(pool.max));
+        pet.update(ctx);
     }
 }
 
@@ -791,6 +840,7 @@ fn depart(ctx: &ReducerContext, character_guid: u64, departure: Departure, retur
         .game_battleground_player()
         .character_guid()
         .delete(character_guid);
+    super::raid::left(ctx, &player);
     let battleground = ctx
         .db
         .game_battleground()
@@ -859,7 +909,6 @@ fn depart(ctx: &ReducerContext, character_guid: u64, departure: Departure, retur
                 );
             }
         }
-        port_hunter_pet(ctx, character_guid);
     } else if returns && in_world.is_none() {
         rest_at_return_point(ctx, &player);
     }
@@ -1254,14 +1303,35 @@ pub(crate) fn character_killed(ctx: &ReducerContext, victim_guid: u64, killer_gu
         }
     }
     let redemption = crate::spell::has_aura(ctx, victim_guid, SPIRIT_OF_REDEMPTION_SPELL);
+    if !redemption {
+        if let Some(mut body) = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(victim_guid)
+            .filter(|body| body.dead)
+        {
+            body.unit_flags |= lyracore_shared::constants::unit_flags::SKINNABLE;
+            body.update(ctx);
+        }
+    }
     // Release dismisses a living pet. Remember its durable identity before that happens.
     let pet_id = crate::creatures::hunter_pet_for_owner(ctx, victim_guid)
         .filter(|pet| {
             pet.presence == PetPresence::Out.code() || pet.presence == PetPresence::Dead.code()
         })
         .map_or(0, |pet| pet.pet_id);
+    let (entry, spell) = crate::creatures::pet_of(ctx, victim_guid)
+        .and_then(|pet| {
+            let kind = ctx.db.game_live_pet_kind().pet_guid().find(pet.guid)?;
+            (kind.hunter_pet_id == 0 && kind.creating_spell != 0)
+                .then_some((pet.entry, kind.creating_spell))
+        })
+        .unwrap_or_default();
     score(ctx, victim_guid, |row| {
         row.spirit_heal_pet_id = pet_id;
+        row.spirit_heal_entry = entry;
+        row.spirit_heal_spell = spell;
         if !redemption {
             row.deaths += 1;
         }
@@ -1284,7 +1354,7 @@ pub(super) fn can_use_objects(ctx: &ReducerContext, player: &BattlegroundPlayer)
                     && !(entity.class() == PRIEST
                         && crate::spell::has_aura(ctx, guid, SPIRIT_OF_REDEMPTION_SPELL))
             })
-        && !crate::auth::is_game_master(ctx, guid)
+        && !crate::gm::in_mode(ctx, guid)
         && !crate::spell::totally_immune(ctx, guid)
         && !crate::spell::battleground_object_blocked(ctx, guid)
 }
@@ -1309,20 +1379,70 @@ fn next_heal(now: i64) -> i64 {
     now + i64::from(shared::RESURRECTION_INTERVAL_MS) * 1000
 }
 
-/// Starting graveyards without an event share the match clock.
-fn guide_deadline(ctx: &ReducerContext, battleground: &Battleground, guide_guid: u64) -> i64 {
+const SPIRIT_HEAL_CHANNEL: u32 = 22011;
+const SPIRIT_HEAL: u32 = 22012;
+
+fn guide_side(guide: &WorldEntity) -> Option<Side> {
+    if guide.dead || guide.instance_id == 0 || !matches!(guide.entry, 13116 | 13117) {
+        return None;
+    }
+    rules::of(shared::kind_of_map(guide.map_id)?)?.spirit_guide_side(guide.entry)
+}
+
+fn guide_binding(ctx: &ReducerContext, guide: &WorldEntity) -> Option<BattlegroundObject> {
     ctx.db
         .game_battleground_object()
         .by_copy()
-        .filter(guide_guid)
-        .find(|object| {
-            !object.is_gameobject
-                && object.instance_id == battleground.instance_id
-                && object.heal_due_micros != 0
-        })
-        .map_or(battleground.next_resurrection_micros, |object| {
-            object.heal_due_micros
-        })
+        .filter(guide.guid)
+        .find(|object| !object.is_gameobject && object.instance_id == guide.instance_id)
+}
+
+pub(crate) fn guide_channel(
+    ctx: &ReducerContext,
+    guide: &WorldEntity,
+) -> Option<lyracore_protocol::codec::ChannelView> {
+    guide_side(guide)?;
+    (guide_binding(ctx, guide)?.heal_due_micros != 0).then_some(
+        lyracore_protocol::codec::ChannelView {
+            object: None,
+            spell_id: SPIRIT_HEAL_CHANNEL,
+        },
+    )
+}
+
+fn start_channel(ctx: &ReducerContext, guid: u64) {
+    crate::native::spell::instant_cast(ctx, guid, SPIRIT_HEAL_CHANNEL, guid);
+    crate::native::aura::channel_values(ctx, guid, None, SPIRIT_HEAL_CHANNEL);
+}
+
+pub(crate) fn guide_spawned(ctx: &ReducerContext, guide: &WorldEntity) {
+    if guide_side(guide).is_none()
+        || ctx
+            .db
+            .game_battleground()
+            .instance_id()
+            .find(guide.instance_id)
+            .is_none()
+    {
+        return;
+    }
+    let table = ctx.db.game_battleground_object();
+    let due = next_heal(now_micros(ctx));
+    if let Some(mut binding) = guide_binding(ctx, guide) {
+        binding.heal_due_micros = due;
+        table.id().update(binding);
+    } else {
+        table.insert(BattlegroundObject {
+            id: 0,
+            instance_id: guide.instance_id,
+            event: event::NONE,
+            variant: 0,
+            is_gameobject: false,
+            copy: guide.guid,
+            heal_due_micros: due,
+        });
+    }
+    start_channel(ctx, guide.guid);
 }
 
 /// CMSG_AREA_SPIRIT_HEALER_QUERY: ms until the guide's next resurrection.
@@ -1331,12 +1451,9 @@ pub(crate) fn spirit_guide_time(
     character_guid: u64,
     guide_guid: u64,
 ) -> Option<u32> {
-    spirit_guide(ctx, character_guid, guide_guid)?;
-    let (battleground, _) = super::participation(ctx, character_guid)?;
-    Some(elapsed_ms(
-        now_micros(ctx),
-        guide_deadline(ctx, &battleground, guide_guid),
-    ))
+    let guide = spirit_guide(ctx, character_guid, guide_guid)?;
+    let due = guide_binding(ctx, &guide)?.heal_due_micros;
+    Some(elapsed_ms(now_micros(ctx), due))
 }
 
 /// The ghost waits for its side's next resurrection, under the Waiting to Resurrect Aura.
@@ -1371,9 +1488,34 @@ pub(crate) fn resurrection_declined(ctx: &ReducerContext, character_guid: u64) {
 }
 
 /// vmangos `Player::AutoReSummonPet` runs only after Spirit Heal, never on corpse reclaim.
-fn return_hunter_pet(ctx: &ReducerContext, player: &BattlegroundPlayer) {
+fn return_pet(ctx: &ReducerContext, player: &BattlegroundPlayer) {
     let guid = player.character_guid;
-    if player.spirit_heal_pet_id == 0 || crate::creatures::pet_of(ctx, guid).is_some() {
+    if crate::creatures::pet_of(ctx, guid).is_some() {
+        return;
+    }
+    let spell = player.spirit_heal_spell;
+    if spell != 0 && player.spirit_heal_entry != 0 {
+        if ctx
+            .db
+            .game_creature_template()
+            .entry()
+            .find(player.spirit_heal_entry)
+            .is_none()
+        {
+            return;
+        }
+        let mut plan = crate::items::ItemStoragePlan::read(ctx, guid);
+        for (entry, count) in crate::spell::recipe_reagents(ctx, spell) {
+            if plan.consume(entry, count).is_err() {
+                return;
+            }
+        }
+        if plan.commit(ctx).is_ok() {
+            crate::creatures::summon_pet(ctx, guid, player.spirit_heal_entry, spell);
+        }
+        return;
+    }
+    if player.spirit_heal_pet_id == 0 {
         return;
     }
     let Some(pet) = crate::creatures::hunter_pet_for_owner(ctx, guid)
@@ -1388,46 +1530,41 @@ fn return_hunter_pet(ctx: &ReducerContext, player: &BattlegroundPlayer) {
     }
 }
 
-fn resurrect_waiting(ctx: &ReducerContext, battleground: &mut Battleground, now: i64) {
+fn resurrect_waiting(ctx: &ReducerContext, battleground: &Battleground, now: i64) {
     let objects = ctx.db.game_battleground_object();
     let due: Vec<_> = objects
         .by_heal()
         .filter((battleground.instance_id, 1i64..=now))
         .collect();
-    let start_due = now >= battleground.next_resurrection_micros;
-    if due.is_empty() && !start_due {
-        return;
-    }
-    let waiting: Vec<_> = entered(ctx, battleground.instance_id)
-        .into_iter()
-        .filter(|player| player.awaits_resurrection)
-        .collect();
     let entities = ctx.db.game_world_entity();
-    // Check deadlines before advancing them so a node guide never joins the start wave early.
     let mut guides = Vec::new();
-    if !waiting.is_empty() {
-        let Some(rules) = rules::of(battleground.kind) else {
-            return;
-        };
-        guides.extend(
-            entities
-                .by_cell()
-                .filter((battleground.map_id, battleground.instance_id))
-                .filter(|guide| !guide.dead && !guide.is_player())
-                .filter_map(|guide| Some((rules.spirit_guide_side(guide.entry)?, guide)))
-                .filter(|(_, guide)| guide_deadline(ctx, battleground, guide.guid) <= now),
-        );
-    }
     for mut object in due {
-        object.heal_due_micros = next_heal(now);
+        let live = entities
+            .guid()
+            .find(object.copy)
+            .filter(|unit| {
+                crate::helpers::in_same_partition(
+                    unit,
+                    battleground.map_id,
+                    battleground.instance_id,
+                )
+            })
+            .and_then(|unit| Some((guide_side(&unit)?, unit)));
+        object.heal_due_micros = if live.is_some() { next_heal(now) } else { 0 };
         objects.id().update(object);
-    }
-    if start_due {
-        battleground.next_resurrection_micros = next_heal(now);
+        if let Some((side, guide)) = live {
+            crate::native::aura::channel_values(ctx, guide.guid, None, 0);
+            crate::native::spell::send_spell_go(ctx, guide.guid, SPIRIT_HEAL, guide.guid);
+            start_channel(ctx, guide.guid);
+            guides.push((side, guide));
+        }
     }
     if guides.is_empty() {
         return;
     }
+    let waiting = entered(ctx, battleground.instance_id)
+        .into_iter()
+        .filter(|player| player.awaits_resurrection);
     let reach_sq = shared::SPIRIT_HEAL_RANGE_YD * shared::SPIRIT_HEAL_RANGE_YD;
     for player in waiting {
         let Some(ghost) = entities.guid().find(player.character_guid).filter(|ghost| {
@@ -1444,6 +1581,11 @@ fn resurrect_waiting(ctx: &ReducerContext, battleground: &mut Battleground, now:
             side.index() == player.side && crate::world::distance_sq(ctx, &ghost, guide) <= reach_sq
         });
         if in_reach {
+            if u32::from(battleground.status) != status::IN_PROGRESS
+                && !crate::gm::in_mode(ctx, player.character_guid)
+            {
+                repop(ctx, player.character_guid);
+            }
             shed_spell(
                 ctx,
                 player.character_guid,
@@ -1452,19 +1594,40 @@ fn resurrect_waiting(ctx: &ReducerContext, battleground: &mut Battleground, now:
             score(ctx, player.character_guid, |row| {
                 row.awaits_resurrection = false;
                 row.spirit_heal_pet_id = 0;
+                row.spirit_heal_entry = 0;
+                row.spirit_heal_spell = 0;
             });
             revive(ctx, player.character_guid);
-            return_hunter_pet(ctx, &player);
+            return_pet(ctx, &player);
         }
     }
 }
 
+// Check the closest point on the reported movement segment. A stationary tick
+// has just one point. IsWithinDistInMap excludes contact exactly at the limit.
+fn crosses_buff(from: [f32; 3], to: [f32; 3], center: [f32; 3], reach: f32) -> bool {
+    let [dx, dy, dz] = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+    let [x, y, z] = [
+        center[0] - from[0],
+        center[1] - from[1],
+        center[2] - from[2],
+    ];
+    let length_sq = dx * dx + dy * dy + dz * dz;
+    let t = if length_sq == 0.0 {
+        0.0
+    } else {
+        ((x * dx + y * dy + z * dz) / length_sq).clamp(0.0, 1.0)
+    };
+    (x - t * dx).powi(2) + (y - t * dy).powi(2) + (z - t * dz).powi(2) < reach * reach
+}
+
 /// vmangos runs this from the trap GameObject's update; a taken buff hides until its respawn.
-fn take_buffs(ctx: &ReducerContext, instance_id: u64, unit: &WorldEntity) {
+fn take_buffs(ctx: &ReducerContext, instance_id: u64, unit: &WorldEntity, from: Option<[f32; 3]>) {
     if unit.dead || !unit.is_player() {
         return;
     }
     let stands = crate::world::position(ctx, unit);
+    let to = [stands.x, stands.y, stands.z];
     for object in event_objects(ctx, instance_id, event::NONE) {
         if !object.is_gameobject {
             continue;
@@ -1493,8 +1656,7 @@ fn take_buffs(ctx: &ReducerContext, instance_id: u64, unit: &WorldEntity) {
         // AnyPlayerInObjectRangeCheck uses IsWithinDistInMap with both bounding radii.
         let reach =
             3.0 + (DEFAULT_WORLD_OBJECT_SIZE + crate::combat::reach::bounding_radius(ctx, unit));
-        let (dx, dy, dz) = (buff.x - stands.x, buff.y - stands.y, buff.z - stands.z);
-        if dx * dx + dy * dy + dz * dz >= reach * reach {
+        if !crosses_buff(from.unwrap_or(to), to, [buff.x, buff.y, buff.z], reach) {
             continue;
         }
         let level = unit.level.min(255) as u8;
@@ -1522,11 +1684,11 @@ fn take_buffs(ctx: &ReducerContext, instance_id: u64, unit: &WorldEntity) {
     }
 }
 
-pub(crate) fn moved(ctx: &ReducerContext, unit: &WorldEntity) {
+pub(crate) fn moved(ctx: &ReducerContext, unit: &WorldEntity, from: [f32; 3]) {
     if unit.instance_id == 0 || shared::kind_of_map(unit.map_id).is_none() {
         return;
     }
-    take_buffs(ctx, unit.instance_id, unit);
+    take_buffs(ctx, unit.instance_id, unit, Some(from));
 }
 
 /// The Instance and side of the Battleground Raid the Character is in.
@@ -1739,7 +1901,7 @@ fn return_to_graveyard(ctx: &ReducerContext, battleground: &Battleground) {
         let at = crate::world::position(ctx, &unit);
         let (dx, dy, dz) = (at.x - start.x, at.y - start.y, at.z - start.z);
         let limit = 100.0 + crate::combat::reach::bounding_radius(ctx, &unit);
-        if dx * dx + dy * dy + dz * dz >= limit * limit && !crate::auth::is_game_master(ctx, guid) {
+        if dx * dx + dy * dy + dz * dz >= limit * limit && !crate::gm::in_mode(ctx, guid) {
             repop(ctx, guid);
         }
     }
@@ -1754,7 +1916,6 @@ fn start(ctx: &ReducerContext, battleground: &mut Battleground, now: i64) {
     return_to_graveyard(ctx, battleground);
     battleground.status = status::IN_PROGRESS as u8;
     battleground.started_micros = now;
-    battleground.next_resurrection_micros = next_heal(now);
     let instance_id = battleground.instance_id;
     say(
         ctx,
@@ -1859,6 +2020,9 @@ pub(super) fn tick(ctx: &ReducerContext, mut battleground: Battleground, now: i6
         super::alterac::preparing(ctx, &battleground, now);
     }
     let before = battleground.clone();
+    if u32::from(battleground.status) == status::WAIT_JOIN {
+        resurrect_waiting(ctx, &battleground, now);
+    }
     match u32::from(battleground.status) {
         status::WAIT_JOIN if battleground.prepared_micros != 0 => {
             prepare(ctx, &mut battleground, now);
@@ -1873,7 +2037,7 @@ pub(super) fn tick(ctx: &ReducerContext, mut battleground: Battleground, now: i6
                 show_event(ctx, instance_id, event::DOOR, 0, false);
                 battleground.progress |= progress::GATES_GONE;
             }
-            resurrect_waiting(ctx, &mut battleground, now);
+            resurrect_waiting(ctx, &battleground, now);
         }
         status::WAIT_LEAVE => {
             if elapsed_ms(battleground.ended_micros, now) >= shared::AUTOREMOVE_MS {
@@ -1896,13 +2060,11 @@ pub(super) fn tick(ctx: &ReducerContext, mut battleground: Battleground, now: i6
         battleground.progress,
         battleground.short_handed_micros,
         battleground.short_handed_left_ms,
-        battleground.next_resurrection_micros,
     ) != (
         before.status,
         before.progress,
         before.short_handed_micros,
         before.short_handed_left_ms,
-        before.next_resurrection_micros,
     ) {
         ctx.db
             .game_battleground()
@@ -1916,7 +2078,7 @@ pub(super) fn tick(ctx: &ReducerContext, mut battleground: Battleground, now: i6
             .guid()
             .find(player.character_guid)
         {
-            take_buffs(ctx, instance_id, &unit);
+            take_buffs(ctx, instance_id, &unit, None);
         }
     }
 }
@@ -1940,6 +2102,54 @@ pub(super) fn end_now(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spirit_heal_cycles_begin_at_each_live_guides_spawn() {
+        let mut guide = WorldEntity::blank(2, 489, 7, [0.0; 4]);
+        guide.entry = 13116;
+        assert_eq!(guide_side(&guide), Some(Side::Alliance));
+        let spawn = 2_500_000;
+        assert_eq!(elapsed_ms(3_000_000, next_heal(spawn)), 29_500);
+        guide.entry = 13117;
+        assert_eq!(guide_side(&guide), Some(Side::Horde));
+        guide.dead = true;
+        assert_eq!(guide_side(&guide), None);
+        guide.dead = false;
+        guide.instance_id = 0;
+        assert_eq!(guide_side(&guide), None);
+    }
+
+    #[test]
+    fn only_a_living_permanent_summon_carries_its_spell_and_health_through_a_port() {
+        let mut pet = WorldEntity::blank(2, 489, 7, [0.0; 4]);
+        pet.owner_guid = 1;
+        pet.entry = 416;
+        pet.health = 17;
+        let saved = save_for_port(&pet, 688, 0).unwrap();
+        assert_eq!(
+            (
+                saved.character_guid,
+                saved.entry,
+                saved.creating_spell,
+                saved.health
+            ),
+            (1, 416, 688, 17)
+        );
+        assert!(save_for_port(&pet, 688, 30_000).is_none());
+        pet.dead = true;
+        assert!(save_for_port(&pet, 688, 0).is_none());
+    }
+
+    #[test]
+    fn buff_crossings_include_the_path_between_reports_but_exclude_tangents_and_extensions() {
+        let from = [-5.0, 0.0, 0.0];
+        let to = [5.0, 0.0, 0.0];
+        assert!(crosses_buff(from, to, [0.0, 0.0, 2.9], 3.0));
+        assert!(!crosses_buff(from, to, [0.0, 0.0, 3.0], 3.0));
+        assert!(!crosses_buff(from, to, [9.0, 0.0, 0.0], 3.0));
+        assert!(crosses_buff(to, to, to, 3.0));
+        assert!(!crosses_buff(to, to, from, 3.0));
+    }
 
     #[test]
     fn kill_credit_requires_different_faction_templates_in_the_same_instance() {
@@ -2040,12 +2250,29 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_battleground_raid_starts_with_group_loot_and_keeps_the_original_party_slot_separate() {
+        let raid = super::super::raid::new_raid(11);
+        assert_eq!(crate::group::group_kind_of(&raid), GroupKind::Raid);
+        assert_eq!(raid.leader_guid, 11);
+        assert_eq!(raid.loot_method, crate::group::loot_method::GROUP);
+        assert_eq!(raid.loot_threshold, 2);
+        let mut seat = seat();
+        seat.raid_id = 42;
+        seat.raid_slot = RaidSlot::new(3, true).unwrap().wire();
+        let active = super::super::raid::membership(seat);
+        assert_eq!(active.group_id, 42);
+        assert_eq!(crate::group::raid_slot_of(&active).subgroup(), 3);
+        assert!(crate::group::manages_raid(&raid, &active));
+    }
+
     fn seat() -> BattlegroundPlayer {
         BattlegroundPlayer {
             character_guid: 1,
             instance_id: 7,
             side: 0,
             raid_slot: 0,
+            raid_id: 0,
             queue_slot: 2,
             entered: true,
             entered_micros: 0,
@@ -2065,6 +2292,8 @@ mod tests {
             return_o: 0.0,
             spirit_heal_pet_id: 0,
             raid_leader: false,
+            spirit_heal_entry: 0,
+            spirit_heal_spell: 0,
         }
     }
 

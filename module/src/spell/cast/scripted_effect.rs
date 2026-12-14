@@ -541,7 +541,7 @@ pub(super) fn caster_roll(ctx: &ReducerContext, caster: u64, max: u32) -> u32 {
 // Teleport to Razelikh uses the target's group, including other subgroups,
 // but measures each member's distance from the caster.
 fn teleport_group(ctx: &ReducerContext, caster: u64, target: u64) {
-    let Some(group) = crate::group::group_of(ctx, target) else {
+    let Some(group) = crate::group::active_group_of(ctx, target) else {
         return;
     };
     let entities = ctx.db.game_world_entity();

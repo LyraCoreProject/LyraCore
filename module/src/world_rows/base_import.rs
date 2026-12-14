@@ -17,8 +17,8 @@ use spacetimedb::{DeserializeOwned, Local, ReducerContext, Table};
 use super::{decode_rows, LoadMode};
 use crate::areatrigger::game_areatrigger_locale;
 use crate::battleground::tables::{
-    game_battleground_entrance, game_battleground_spawn, game_battleground_template,
-    game_battleground_text, game_battlemaster,
+    game_battleground_entrance, game_battleground_loot, game_battleground_spawn,
+    game_battleground_template, game_battleground_text, game_battlemaster,
 };
 use crate::config::game_cinematic_waypoint;
 use crate::creatures::catalogue::{
@@ -349,6 +349,14 @@ fn battleground_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> R
             |_| true,
             |row| row.kind,
             |kind| db.game_battleground_template().kind().delete(kind),
+        ),
+        "game_battleground_loot" => write(
+            db.game_battleground_loot(),
+            mode,
+            rows,
+            |_| true,
+            |row| row.id,
+            |id| db.game_battleground_loot().id().delete(id),
         ),
         "game_battlemaster" => write(
             db.game_battlemaster(),

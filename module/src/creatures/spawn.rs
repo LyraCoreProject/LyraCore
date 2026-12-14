@@ -709,6 +709,7 @@ pub(crate) fn try_insert_creature_entity(ctx: &ReducerContext, mut entity: World
     super::target_dummy::prepare(&mut entity);
     crate::game_events::war_effort::prepare_collector(ctx, &mut entity);
     let entity = entity.insert(ctx);
+    crate::battleground::guide_spawned(ctx, &entity);
     super::rest::settle_at_spawn(ctx, &entity);
     super::riggle::on_spawn(ctx, &entity);
     super::malfurion::on_spawn(ctx, &entity);

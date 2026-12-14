@@ -362,7 +362,7 @@ pub(crate) fn raid_slot_of(member: &GroupMember) -> RaidSlot {
 }
 
 pub(crate) fn in_raid(ctx: &ReducerContext, character_guid: u64) -> bool {
-    group_of(ctx, character_guid)
+    active_group_of(ctx, character_guid)
         .and_then(|member| ctx.db.game_group().group_id().find(member.group_id))
         .is_some_and(|group| group_kind_of(&group) == GroupKind::Raid)
 }
@@ -426,8 +426,14 @@ pub(crate) fn group_of(ctx: &ReducerContext, character_guid: u64) -> Option<Grou
         .next()
 }
 
+/// Player::GetGroup while fighting in a battleground. Invitations, queueing and
+/// persistent party operations use group_of (Player::GetOriginalGroup) directly.
+pub(crate) fn active_group_of(ctx: &ReducerContext, guid: u64) -> Option<GroupMember> {
+    crate::battleground::raid::member(ctx, guid).or_else(|| group_of(ctx, guid))
+}
+
 pub(crate) fn same_group(ctx: &ReducerContext, a: u64, b: u64) -> bool {
-    match (group_of(ctx, a), group_of(ctx, b)) {
+    match (active_group_of(ctx, a), active_group_of(ctx, b)) {
         (Some(a), Some(b)) => a.group_id == b.group_id,
         _ => false,
     }
@@ -854,9 +860,24 @@ pub(crate) fn checked_group_membership(
     ctx: &ReducerContext,
     character_guid: u64,
 ) -> Result<Option<(GroupMember, Group)>, GroupOpError> {
-    let Some(member) = group_of(ctx, character_guid) else {
+    check_membership(ctx, group_of(ctx, character_guid))
+}
+
+pub(crate) fn active_membership(
+    ctx: &ReducerContext,
+    guid: u64,
+) -> Result<Option<(GroupMember, Group)>, GroupOpError> {
+    check_membership(ctx, active_group_of(ctx, guid))
+}
+
+fn check_membership(
+    ctx: &ReducerContext,
+    member: Option<GroupMember>,
+) -> Result<Option<(GroupMember, Group)>, GroupOpError> {
+    let Some(member) = member else {
         return Ok(None);
     };
+    let character_guid = member.character_guid;
     let group = ctx
         .db
         .game_group()
@@ -892,11 +913,17 @@ fn led_group_of(ctx: &ReducerContext, guid: u64) -> Result<(GroupMember, Group),
 }
 
 pub(crate) fn members_of(ctx: &ReducerContext, group_id: u64) -> Vec<GroupMember> {
-    ctx.db
+    let members: Vec<_> = ctx
+        .db
         .game_group_member()
         .by_group()
         .filter(&group_id)
-        .collect()
+        .collect();
+    if members.is_empty() {
+        crate::battleground::raid::members(ctx, group_id)
+    } else {
+        members
+    }
 }
 
 /// The membership index has no join-order guarantee. A rejoin gets a new row id.
@@ -1006,6 +1033,9 @@ fn raid_chat_refusal(
 }
 
 pub(crate) fn push_list_to_all(ctx: &ReducerContext, group_id: u64) {
+    if crate::battleground::raid::send_roster(ctx, group_id) {
+        return;
+    }
     let Some(payload) = roster_payload(ctx, group_id) else {
         spacetimedb::log::warn!(
             "push_list_to_all: group {group_id} row missing — skipping roster push (broken invariant, not a fabricated empty roster)"
@@ -1488,17 +1518,34 @@ fn raid_convert_on(ctx: &ReducerContext, actor_guid: u64) -> Result<RosterChange
     Ok(RosterChange::Changed)
 }
 
+fn active_raid_leader(
+    ctx: &ReducerContext,
+    actor: u64,
+) -> Result<(GroupMember, Group), GroupOpError> {
+    let (member, group) = active_membership(ctx, actor)?.ok_or(GroupRefusal::NotInGroup)?;
+    if group.leader_guid != actor {
+        return Err(GroupRefusal::NotLeader.into());
+    }
+    Ok((member, group))
+}
+
+fn update_slot(ctx: &ReducerContext, member: GroupMember) {
+    if !crate::battleground::raid::update_slot(ctx, &member) {
+        ctx.db.game_group_member().id().update(member);
+    }
+}
+
 fn set_leader_on(
     ctx: &ReducerContext,
     actor_guid: u64,
     target_guid: u64,
 ) -> Result<RosterChange, GroupOpError> {
-    let (member, mut group) = led_group_of(ctx, actor_guid)?;
+    let (member, mut group) = active_raid_leader(ctx, actor_guid)?;
     if target_guid == actor_guid {
         return Err(GroupRefusal::TargetIsSelf.into());
     }
     let (target, _target_group) =
-        checked_group_membership(ctx, target_guid)?.ok_or(GroupRefusal::TargetNotInGroup)?;
+        active_membership(ctx, target_guid)?.ok_or(GroupRefusal::TargetNotInGroup)?;
     if target.group_id != member.group_id {
         return Err(GroupRefusal::TargetNotInGroup.into());
     }
@@ -1522,7 +1569,7 @@ fn set_assistant_on(
     target_guid: u64,
     promote: bool,
 ) -> Result<RosterChange, GroupOpError> {
-    let (member, group) = led_group_of(ctx, actor_guid)?;
+    let (member, group) = active_raid_leader(ctx, actor_guid)?;
     if group_kind_of(&group) != GroupKind::Raid {
         return Err(GroupRefusal::NotRaid.into());
     }
@@ -1530,7 +1577,7 @@ fn set_assistant_on(
         return Err(GroupRefusal::TargetIsSelf.into());
     }
     let (mut target, _target_group) =
-        checked_group_membership(ctx, target_guid)?.ok_or(GroupRefusal::TargetNotInGroup)?;
+        active_membership(ctx, target_guid)?.ok_or(GroupRefusal::TargetNotInGroup)?;
     if target.group_id != member.group_id {
         return Err(GroupRefusal::TargetNotInGroup.into());
     }
@@ -1540,7 +1587,7 @@ fn set_assistant_on(
         return Ok(RosterChange::Unchanged);
     }
     target.raid_slot = assigned.wire();
-    ctx.db.game_group_member().id().update(target);
+    update_slot(ctx, target);
     push_list_to_all(ctx, member.group_id);
     Ok(RosterChange::Changed)
 }
@@ -1550,7 +1597,7 @@ fn member_of_group(
     target_guid: u64,
     group_id: u64,
 ) -> Result<GroupMember, GroupOpError> {
-    group_of(ctx, target_guid)
+    active_group_of(ctx, target_guid)
         .filter(|member| member.group_id == group_id)
         .ok_or_else(|| GroupOpError::from(GroupRefusal::TargetNotInGroup))
 }
@@ -1562,7 +1609,7 @@ fn change_subgroup_on(
     subgroup: u8,
 ) -> Result<RosterChange, GroupOpError> {
     let (actor_member, group) =
-        checked_group_membership(ctx, actor_guid)?.ok_or(GroupRefusal::NotInGroup)?;
+        active_membership(ctx, actor_guid)?.ok_or(GroupRefusal::NotInGroup)?;
     if group_kind_of(&group) != GroupKind::Raid {
         return Err(GroupRefusal::NotRaid.into());
     }
@@ -1585,7 +1632,7 @@ fn change_subgroup_on(
     };
     let mut target = target;
     target.raid_slot = new_slot.wire();
-    ctx.db.game_group_member().id().update(target);
+    update_slot(ctx, target);
     push_list_to_all(ctx, group.group_id);
     Ok(RosterChange::Changed)
 }
@@ -1597,7 +1644,7 @@ fn swap_subgroup_on(
     second_guid: u64,
 ) -> Result<RosterChange, GroupOpError> {
     let (actor_member, group) =
-        checked_group_membership(ctx, actor_guid)?.ok_or(GroupRefusal::NotInGroup)?;
+        active_membership(ctx, actor_guid)?.ok_or(GroupRefusal::NotInGroup)?;
     if group_kind_of(&group) != GroupKind::Raid {
         return Err(GroupRefusal::NotRaid.into());
     }
@@ -1610,13 +1657,12 @@ fn swap_subgroup_on(
     else {
         return Ok(RosterChange::Unchanged);
     };
-    let members = ctx.db.game_group_member();
     let mut first = first;
     first.raid_slot = first_slot.wire();
-    members.id().update(first);
+    update_slot(ctx, first);
     let mut second = second;
     second.raid_slot = second_slot.wire();
-    members.id().update(second);
+    update_slot(ctx, second);
     push_list_to_all(ctx, group.group_id);
     Ok(RosterChange::Changed)
 }
@@ -1791,7 +1837,7 @@ pub(crate) fn remove_member(ctx: &ReducerContext, character_guid: u64, departure
     crate::instance::left_group_in_instance(ctx, character_guid);
 }
 
-fn announce_leader(ctx: &ReducerContext, group_id: u64, leader_guid: u64) {
+pub(crate) fn announce_leader(ctx: &ReducerContext, group_id: u64, leader_guid: u64) {
     group_broadcast(
         ctx,
         group_id,
@@ -2043,7 +2089,12 @@ pub(crate) fn apply_action(
     };
     let change =
         ran.map_err(|error| logged(error, &format!("group action {action:?} for {actor_guid}")))?;
-    if change == Changed {
+    // A battleground raid never advances the saved party's mirror revision.
+    let raid_change = matches!(
+        action,
+        SetLeader(_) | SetAssistant { .. } | ChangeSubgroup { .. } | SwapSubgroup { .. }
+    ) && crate::battleground::raid::member(ctx, actor_guid).is_some();
+    if change == Changed && !raid_change {
         let after_groups = action_groups(ctx, actor_guid, action);
         for group_id in before_groups.union(&after_groups) {
             advance_group_revision(
@@ -2320,7 +2371,7 @@ pub(crate) fn write_target_icon(ctx: &ReducerContext, group_id: u64, update: Tar
     }
 }
 
-fn clear_target_icons(ctx: &ReducerContext, group_id: u64) {
+pub(crate) fn clear_target_icons(ctx: &ReducerContext, group_id: u64) {
     let icons = ctx.db.game_group_target_icon();
     for row in icons.by_group().filter(&group_id).collect::<Vec<_>>() {
         icons.id().delete(row.id);
@@ -2331,8 +2382,7 @@ fn managed_group_of(
     ctx: &ReducerContext,
     actor_guid: u64,
 ) -> Result<(GroupMember, Group), GroupOpError> {
-    let (member, group) =
-        checked_group_membership(ctx, actor_guid)?.ok_or(GroupRefusal::NotInGroup)?;
+    let (member, group) = active_membership(ctx, actor_guid)?.ok_or(GroupRefusal::NotInGroup)?;
     if !manages_raid(&group, &member) {
         return Err(GroupRefusal::NotLeader.into());
     }
@@ -2362,8 +2412,7 @@ fn ready_check_answer_on(
     actor_guid: u64,
     state: u8,
 ) -> Result<(), GroupOpError> {
-    let (member, _group) =
-        checked_group_membership(ctx, actor_guid)?.ok_or(GroupRefusal::NotInGroup)?;
+    let (member, _group) = active_membership(ctx, actor_guid)?.ok_or(GroupRefusal::NotInGroup)?;
     group_broadcast(
         ctx,
         member.group_id,
@@ -2383,7 +2432,7 @@ fn target_icon_on(
 ) -> Result<(), GroupOpError> {
     if icon == TARGET_ICON_LIST_REQUEST {
         let (member, _group) =
-            checked_group_membership(ctx, actor_guid)?.ok_or(GroupRefusal::NotInGroup)?;
+            active_membership(ctx, actor_guid)?.ok_or(GroupRefusal::NotInGroup)?;
         push_event(
             ctx,
             actor_guid,
@@ -2415,8 +2464,7 @@ fn minimap_ping_on(
     x_bits: u64,
     y_bits: u64,
 ) -> Result<(), GroupOpError> {
-    let (member, _group) =
-        checked_group_membership(ctx, actor_guid)?.ok_or(GroupRefusal::NotInGroup)?;
+    let (member, _group) = active_membership(ctx, actor_guid)?.ok_or(GroupRefusal::NotInGroup)?;
     let x = f32::from_bits(wire_u32(x_bits, "minimap ping x")?);
     let y = f32::from_bits(wire_u32(y_bits, "minimap ping y")?);
     group_broadcast(
@@ -2443,7 +2491,7 @@ fn random_roll_on(
     }
     let result = ctx.rng().gen_range(lo..=hi);
     let payload = lyracore_shared::group::encode_random_roll(lo, hi, result);
-    match checked_group_membership(ctx, actor_guid)? {
+    match active_membership(ctx, actor_guid)? {
         Some((member, _group)) => group_broadcast(
             ctx,
             member.group_id,

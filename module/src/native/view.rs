@@ -189,7 +189,8 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         faction_template: e.faction_template,
         target_guid: super::spell::visible_target(ctx, e),
         channel: super::aura::channel_view(ctx, e.guid)
-            .or_else(|| crate::creatures::eventai::scourge::camp_events::channel(ctx, e)),
+            .or_else(|| crate::creatures::eventai::scourge::camp_events::channel(ctx, e))
+            .or_else(|| crate::battleground::guide_channel(ctx, e)),
         unit_bytes_0: e.unit_bytes_0,
         display_id: e.display_id,
         native_display_id: e.native_display_id,

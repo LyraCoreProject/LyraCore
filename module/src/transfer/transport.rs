@@ -33,6 +33,7 @@ pub(crate) const MANIFEST_EXCLUDE: &[&str] = &[
     "game_cthun_exit",
     "game_fall_peak",
     "game_undermap_position",
+    "game_gm_mode",
     "game_local_character_name",
     "game_charm",
     "game_character_relocation",
@@ -541,6 +542,7 @@ pub(crate) fn decode_character_row(
 pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_auction_bid_hold",
     "game_auction_hold",
+    "game_battleground_port_pet",
     "game_buyback_item",
     "game_buyback_state",
     "game_character_account_data",

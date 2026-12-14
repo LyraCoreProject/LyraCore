@@ -230,7 +230,7 @@ pub(super) fn apply_command(
     crate::group::apply_action(ctx, plane, guid, action)
 }
 
-/// vmangos judges an uninvite against the Battleground Raid; leave and convert get no answer.
+/// vmangos judges uninvite permissions against the Battleground Raid. Leave and convert get no answer.
 fn refuse_in_battleground(
     ctx: &ReducerContext,
     connection: ConnectionId,
@@ -258,7 +258,11 @@ fn refuse_in_battleground(
         PartyRequest::UninviteGuid(request) if request.guid.guid() != guid => {}
         _ => return Ok(()),
     }
-    if crate::battleground::leads_raid(ctx, guid) {
+    if crate::group::active_membership(ctx, guid)
+        .ok()
+        .flatten()
+        .is_some_and(|(member, group)| crate::group::manages_raid(&group, &member))
+    {
         let (opcode, body) = codec::build_battleground_uninvite_refusal();
         super::send_raw(ctx, connection, opcode, body, false);
     } else if let Some(packet) =
@@ -404,7 +408,7 @@ fn named_character(ctx: &ReducerContext, name: &str) -> Option<u64> {
 }
 
 fn named_member(ctx: &ReducerContext, guid: u64, name: &str) -> Option<u64> {
-    let own = crate::group::group_of(ctx, guid)?;
+    let own = crate::group::active_group_of(ctx, guid)?;
     crate::group::members_of(ctx, own.group_id)
         .into_iter()
         .find_map(|member| {

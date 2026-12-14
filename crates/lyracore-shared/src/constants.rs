@@ -36,6 +36,7 @@ pub mod player_flags {
     pub const GROUP_LEADER: u32 = 0x0001;
     pub const AFK: u32 = 0x0002;
     pub const DND: u32 = 0x0004;
+    pub const GM: u32 = 0x0008;
 
     pub const GHOST: u32 = 0x0010;
     pub const RESTING: u32 = 0x0020;
@@ -242,6 +243,7 @@ pub mod emote {
 }
 
 pub mod unit_flags {
+    pub const SKINNABLE: u32 = 0x0400_0000;
     pub const SPAWNING: u32 = 0x0000_0002;
     pub const REMOVE_CLIENT_CONTROL: u32 = 0x0000_0004;
     pub const PLAYER_CONTROLLED: u32 = 0x0000_0008;

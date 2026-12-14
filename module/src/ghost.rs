@@ -136,6 +136,7 @@ pub(crate) fn finish_resurrection(ctx: &ReducerContext, guid: u64) {
     crate::spell::recompute_display(ctx, guid);
     if let Some(mut character) = ctx.db.game_world_entity().guid().find(guid) {
         character.dead = false;
+        character.unit_flags &= !lyracore_shared::constants::unit_flags::SKINNABLE;
         character.player_flags &= !player_flags::GHOST;
         character.unit_bytes_1 &= !unit_vis_flags::GHOST;
         // vmangos `Player::ResurrectPlayer` runs `UpdateZone`, which a ghost's movement skips here.
@@ -193,6 +194,7 @@ pub(crate) fn do_repop(ctx: &ReducerContext, guid: u64) -> Result<(), crate::Ref
         guild_id,
         hide_equipment_flags,
         worn_items,
+        insignia: player.unit_flags & lyracore_shared::constants::unit_flags::SKINNABLE != 0,
     }
     .insert(ctx);
 
@@ -201,6 +203,7 @@ pub(crate) fn do_repop(ctx: &ReducerContext, guid: u64) -> Result<(), crate::Ref
     apply_ghost_form(ctx, &player);
     let mut player = crate::helpers::live_entity(ctx, guid)?;
     player.health = 1;
+    player.unit_flags &= !lyracore_shared::constants::unit_flags::SKINNABLE;
     player.player_flags |= player_flags::GHOST;
     player.unit_bytes_1 |= unit_vis_flags::GHOST;
     let player = player.update(ctx);

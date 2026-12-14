@@ -11,21 +11,23 @@ mod battle;
 mod debug;
 mod opening;
 mod queue;
+pub(crate) mod raid;
 pub(crate) mod rewards;
 mod rules;
 pub(crate) mod spells;
 pub(crate) mod tables;
 mod warsong;
 
-pub(crate) use alterac::{blocks_respawn, creature_died};
+pub(crate) use alterac::{armor_menu, blocks_respawn, creature_died, reward_quest, upgrade_armor};
 pub(crate) use battle::{leave, resurrection_declined, reward_tamed_mount, Departure};
-pub(crate) use opening::{complete as complete_opening, start as start_opening};
+pub(crate) use opening::{complete as complete_opening, start as start_opening, start_insignia};
 pub(crate) use queue::{JoinRefusal, JoinSource};
 pub(crate) use tables::{
     sweep_delete_game_battleground_entry_point, sweep_delete_game_battleground_opening,
-    sweep_delete_game_battleground_player, sweep_delete_game_battleground_queue_player,
-    sweep_delete_game_battleground_score, sweep_transfer_game_battleground_entry_point,
-    sweep_transfer_game_battleground_opening, sweep_transfer_game_battleground_player,
+    sweep_delete_game_battleground_player, sweep_delete_game_battleground_port_pet,
+    sweep_delete_game_battleground_queue_player, sweep_delete_game_battleground_score,
+    sweep_transfer_game_battleground_entry_point, sweep_transfer_game_battleground_opening,
+    sweep_transfer_game_battleground_player, sweep_transfer_game_battleground_port_pet,
     sweep_transfer_game_battleground_queue_player, sweep_transfer_game_battleground_score,
 };
 
@@ -233,9 +235,10 @@ pub(crate) fn spirit_released(ctx: &ReducerContext, character_guid: u64) {
 }
 
 pub(crate) use battle::{
-    arrived, blink_refused, character_killed, initial_world_states, leads_raid, logged_out,
-    match_ended, moved, positions, raid_mates, raid_members, raid_of, restore_at_login, scoreboard,
-    spirit_guide_time, team_chat_audience, teleporting,
+    arrived, blink_refused, character_killed, guide_channel, guide_spawned, initial_world_states,
+    leads_raid, logged_out, match_ended, moved, port_pet, positions, raid_mates, raid_members,
+    raid_of, restore_at_login, restore_port_pet, scoreboard, spirit_guide_time, team_chat_audience,
+    teleporting,
 };
 
 /// CMSG_AREA_SPIRIT_HEALER_QUEUE.

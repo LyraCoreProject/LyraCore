@@ -21,6 +21,51 @@ pub const STATEMENTS: &[&str] = &[
     "INSERT INTO game_creature_template (entry,name,subname,display_id,level,health,faction_template,npc_flags,unit_flags,creature_type,creature_family,type_flags,rank,scale,base_attack_time_ms,money_min,money_max,max_level,max_level_health,aggro_range,damage_min,damage_max,armor,pickpocket_loot_id,skin_loot_id,trainer_type,trainer_class,mechanic_immune_mask,call_for_help_range,school_immune_mask,mana,max_level_mana,unit_class,civilian,racial_leader,damage_school,immunity_flags,traits) VALUES (14981,'Elfarran','Warsong Gulch Battlemaster',15098,61,5000,1514,2049,0,7,0,0,1,1.0,2000,0,0,61,5000,0,100,150,3000,0,0,0,0,0,5.0,0,0,0,1,false,false,0,0,384)",
 ];
 
+// The human warrior rows also supply the Attack and Heroic Strike templates.
+// The transaction fixture supplies the food item on both bars.
+const ORC_ACTIONS: &[&str] = &[
+    "DELETE FROM game_spell WHERE spell_id = 20572",
+    "INSERT INTO game_spell (spell_id,name,power_type,cost,cast_time_ms,gcd_ms,cooldown_ms,range_yd,duration_ms,school_mask,dispel_type,mechanic,max_stacks,aura_interrupt,attributes,spell_level,max_level,is_negative) VALUES (20572,'Blood Fury',0,0,0,0,120000,0,15000,1,0,0,1,0,0,1,0,false)",
+    "INSERT INTO game_createinfo_action (row_id,race,class,button,action,action_type) VALUES (900003,2,1,72,6603,0)",
+    "INSERT INTO game_createinfo_action (row_id,race,class,button,action,action_type) VALUES (900004,2,1,73,78,0)",
+    "INSERT INTO game_createinfo_action (row_id,race,class,button,action,action_type) VALUES (900005,2,1,74,20572,0)",
+    "INSERT INTO game_createinfo_action (row_id,race,class,button,action,action_type) VALUES (900006,2,1,83,117,128)",
+    "INSERT INTO game_createinfo_spell (id,race,class,spell_id) VALUES (900102,2,1,78)",
+    "INSERT INTO game_createinfo_spell (id,race,class,spell_id) VALUES (900103,2,1,6603)",
+    "INSERT INTO game_createinfo_spell (id,race,class,spell_id) VALUES (900104,2,1,20572)",
+];
+
+pub fn warrior_world() -> impl Iterator<Item = &'static str> {
+    super::faction_world::STATEMENTS
+        .iter()
+        .chain(super::social_world::ACTIONS)
+        .chain(ORC_ACTIONS)
+        .copied()
+}
+
+#[test]
+fn warsong_warriors_have_their_racial_buttons_and_initial_faction_flags() {
+    let mut bars = [Vec::new(), Vec::new()];
+    let mut factions = Vec::new();
+    for row in warrior_world() {
+        if row.starts_with("INSERT INTO game_createinfo_action ") {
+            let values = row.split_once("VALUES (").unwrap().1.trim_end_matches(')');
+            let fields: Vec<u32> = values.split(',').map(|n| n.parse().unwrap()).collect();
+            bars[fields[1] as usize - 1].push((fields[3], fields[4], fields[5]));
+        } else if row.starts_with("INSERT INTO game_faction ") {
+            factions.push(row);
+        }
+    }
+    assert_eq!(bars[0], [(72, 6603, 0), (73, 78, 0), (83, 117, 128)]);
+    assert_eq!(
+        bars[1],
+        [(72, 6603, 0), (73, 78, 0), (74, 20572, 0), (83, 117, 128)]
+    );
+    assert!(factions
+        .iter()
+        .any(|row| row.contains("VALUES (87,0,") && row.ends_with(",2,0,0,0)")));
+}
+
 // Both WorldSafeLocs starts must resolve to Warsong Gulch on the world port.
 pub fn start_cells() -> String {
     let cells = [(466, 467), (484, 468)].map(|cell| super::taxi_route::terrain_cell(3277, cell));

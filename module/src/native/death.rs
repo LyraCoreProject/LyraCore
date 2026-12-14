@@ -13,6 +13,19 @@ use crate::corpse::reclaim_time;
 use crate::{game_corpse, game_world_entity, Corpse};
 use crate::{game_resurrect_request, game_self_resurrect_option, ResurrectRequest};
 
+pub(crate) fn skinned(ctx: &ReducerContext, guid: u64) {
+    super::send_to_character(
+        ctx,
+        guid,
+        ServerOpcodeMessage::SMSG_PLAYER_SKINNED(
+            lyracore_protocol::messages::vanilla::SMSG_PLAYER_SKINNED {
+                spirit_released: false,
+            },
+        ),
+        super::EncodeFailure::Panic,
+    );
+}
+
 /// Player::KillPlayer replaces this flag on each death, even after a prior resurrection.
 pub(super) fn died(ctx: &ReducerContext, player: &crate::WorldEntity) {
     use super::game_native_player;
@@ -133,6 +146,7 @@ pub(super) fn create(corpse: &Corpse) -> codec::ObjectCreate {
         bytes_1: corpse.bytes_1,
         bytes_2: corpse.bytes_2,
         is_bones: corpse.is_bones,
+        insignia: corpse.insignia,
         guild_id: corpse.guild_id,
         hide_helm: corpse.hide_equipment_flags & HIDE_HELM != 0,
         hide_cloak: corpse.hide_equipment_flags & HIDE_CLOAK != 0,

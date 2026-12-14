@@ -14,6 +14,9 @@ use crate::gameobject::GameObject;
 use crate::quest::game_quest_objective;
 use crate::{game_creature_spawn, game_world_entity, CreatureSpawn};
 
+mod turnin;
+pub(crate) use turnin::{armor_menu, reward_quest, upgrade_armor};
+
 pub(super) struct Alterac;
 pub(super) const INITIAL_SCORE: u32 = 600;
 const NEUTRAL: u8 = 2;
@@ -99,6 +102,7 @@ impl AlteracNode {
             node,
             variant: home(node) * 2 + 1,
             permanent_owner: home(node),
+            defender_tier: 0,
             capture_due_micros: 0,
         }
     }
@@ -115,7 +119,7 @@ impl AlteracNode {
         match event {
             0..=14 => self.variant == variant,
             22..=29 => self.controlled() && self.variant == variant,
-            _ => self.controlled() && self.permanent_owner * 4 == variant,
+            _ => self.controlled() && self.permanent_owner * 4 + self.defender_tier == variant,
         }
     }
 
@@ -249,7 +253,7 @@ fn change(
     ctx: &ReducerContext,
     bg: &Battleground,
     old: AlteracNode,
-    next: AlteracNode,
+    mut next: AlteracNode,
     action: Change,
 ) {
     let id = next.instance_id;
@@ -258,6 +262,15 @@ fn change(
     let tower = node >= 7;
     let variant = next.variant;
     let icon = next.icon();
+    if action != Change::Assault {
+        next.defender_tier = ctx
+            .db
+            .game_alterac_valley()
+            .instance_id()
+            .find(id)
+            .map_or(0, |av| av.defender_tier(team));
+    }
+    let defenders = team * 4 + next.defender_tier;
     // Guide removal can repop ghosts synchronously. Publish ownership first.
     ctx.db.game_alterac_node().key().update(next);
     battle::set_world_state(ctx, id, icon, 1);
@@ -266,9 +279,21 @@ fn change(
         let former = old.permanent_owner;
         if tower {
             replace_guards(ctx, id, 15 + node, former * 2 + 1, team * 2 + 1);
-            replace_guards(ctx, id, 23 + node, former * 4, team * 4);
+            replace_guards(
+                ctx,
+                id,
+                23 + node,
+                former * 4 + old.defender_tier,
+                defenders,
+            );
         } else {
-            replace_guards(ctx, id, 15 + node, former * 4, team * 4);
+            replace_guards(
+                ctx,
+                id,
+                15 + node,
+                former * 4 + old.defender_tier,
+                defenders,
+            );
         }
     }
     battle::show_event(ctx, id, node, old.variant, false);
@@ -379,6 +404,9 @@ impl AlteracValley {
             dead_commanders: 0,
             captain_buff: vec![0; 2],
             snivvle_spoke: false,
+            quest_counts: None,
+            alliance_armor: 0,
+            horde_armor: 0,
         }
     }
 
@@ -398,6 +426,7 @@ impl AlteracValley {
             46 | 47 | 50 | 51 => self.mine_owners[usize::from(event % 2)] == variant,
             52..=59 => self.dead_commanders & (1 << (event - 52)) == 0,
             63 | 64 => self.dead_captains & (1 << (event - 63)) != 0,
+            80..=87 | 90..=97 => self.display_variant(event) == Some(variant),
             _ => reset_event(event) == Some(variant),
         }
     }
@@ -414,7 +443,7 @@ pub(crate) fn blocks_respawn(ctx: &ReducerContext, spawn: &CreatureSpawn) -> boo
         .game_battleground_object()
         .by_copy()
         .filter(spawn.guid)
-        .filter(|o| !o.is_gameobject && o.instance_id == id)
+        .filter(|o| !o.is_gameobject && o.instance_id == id && o.event != event::NONE)
         .any(|binding| binding_blocked(ctx, id, binding.event, binding.variant))
 }
 

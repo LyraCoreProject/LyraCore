@@ -93,6 +93,9 @@ pub(crate) fn build_player_entity(ctx: &ReducerContext, character: &Character) -
             [character.x, character.y, character.z, character.orientation],
         )
     };
+    if crate::gm::in_mode(ctx, character.guid) {
+        entity.player_flags |= constants::player_flags::GM;
+    }
     if let Some(flight) = ctx
         .db
         .game_active_taxi_flight()

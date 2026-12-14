@@ -1,5 +1,10 @@
-//! A timed open-lock cast at a battleground's GameObject, as vmangos `Spell::EffectOpenLock`.
+//! Battleground open-lock and insignia casts recheck the object or body on completion.
 
+use lyracore_shared::{
+    battleground::status,
+    constants::{player_flags, unit_flags},
+    guid,
+};
 use spacetimedb::{ReducerContext, Table};
 
 use super::tables::{game_battleground_opening, BattlegroundOpening};
@@ -8,7 +13,7 @@ use crate::spell::{
     CastGateRefusal, CastRefusalKind, CastRefusalReason, CastRequest, CastStart,
     CreatureSpellCasterAdmission,
 };
-use crate::{game_spell, game_world_entity};
+use crate::{game_corpse, game_spell, game_world_entity, WorldEntity};
 
 /// vmangos `Spell::CheckRange` leeway at start and end; the sum is floored to whole yards.
 const START_LEEWAY_YD: f32 = 1.25;
@@ -36,27 +41,150 @@ fn begin(
     // vmangos `Spell::CheckCast` dismounts a mounted player before it checks the target.
     crate::mount::dismount(ctx, caster_guid);
     check(ctx, caster_guid, spell_id, object, START_LEEWAY_YD)?;
+    let resolved = cast(
+        ctx,
+        caster_guid,
+        spell_id,
+        level,
+        object.instance_id,
+        object.guid,
+    )?;
+    super::spells::opening_visual(ctx, caster_guid, level, spell_id, object);
+    if resolved {
+        finish_opening(ctx, caster_guid, spell_id, object);
+    }
+    Ok(())
+}
+
+// A pending cast carries a GameObject or corpse GUID. The latter stays stable across release.
+fn cast(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    spell_id: u32,
+    level: u8,
+    instance_id: u64,
+    go_guid: u64,
+) -> Result<bool, CastGateRefusal> {
     let request = CastRequest {
         client_initiated: true,
         ..CastRequest::new(caster_guid, spell_id, level, caster_guid)
     };
-    let start = crate::spell::begin_cast(ctx, &request, CreatureSpellCasterAdmission::Living)?;
-    super::spells::opening_visual(ctx, caster_guid, level, spell_id, object);
-    match start {
+    match crate::spell::begin_cast(ctx, &request, CreatureSpellCasterAdmission::Living)? {
         CastStart::Started(cast) | CastStart::Waiting(cast) => {
             let openings = ctx.db.game_battleground_opening();
             openings.caster_guid().delete(caster_guid);
             openings.insert(BattlegroundOpening {
                 caster_guid,
                 scheduled_id: cast.scheduled_id,
-                instance_id: object.instance_id,
-                go_guid: object.guid,
+                instance_id,
+                go_guid,
             });
+            Ok(false)
         }
-        CastStart::Resolved => {
-            finish_opening(ctx, caster_guid, spell_id, object);
-        }
+        CastStart::Resolved => Ok(true),
     }
+}
+
+pub(crate) fn start_insignia(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    spell_id: u32,
+    target: u64,
+) -> Result<(), CastGateRefusal> {
+    let victim_guid = match guid::high(target) {
+        0 => target,
+        guid::CORPSE => {
+            ctx.db
+                .game_corpse()
+                .guid()
+                .find(target)
+                .filter(|body| !body.is_bones && body.insignia)
+                .ok_or_else(|| bad_target("the corpse has no insignia"))?
+                .owner_guid
+        }
+        _ => return Err(bad_target("expected a dead Character or corpse")),
+    };
+    let victim = check_insignia(ctx, caster, victim_guid, spell_id, START_LEEWAY_YD)?;
+    if cast(
+        ctx,
+        caster.guid,
+        spell_id,
+        caster.level as u8,
+        caster.instance_id,
+        crate::corpse::corpse_guid_for(victim_guid),
+    )? {
+        remove_insignia(ctx, caster.guid, &victim)?;
+    }
+    Ok(())
+}
+
+fn check_insignia(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    victim_guid: u64,
+    spell_id: u32,
+    leeway: f32,
+) -> Result<WorldEntity, CastGateRefusal> {
+    let (battle, looter) = super::participation(ctx, caster.guid)
+        .filter(|(bg, player)| {
+            player.entered
+                && !caster.dead
+                && caster.instance_id == bg.instance_id
+                && u32::from(bg.status) == status::IN_PROGRESS
+        })
+        .ok_or_else(|| bad_target("not fighting in a battleground"))?;
+    let victim = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(victim_guid)
+        .filter(|unit| {
+            unit.dead && unit.map_id == caster.map_id && unit.instance_id == battle.instance_id
+        })
+        .filter(|_| {
+            super::player(ctx, victim_guid).is_some_and(|p| {
+                p.entered && p.instance_id == battle.instance_id && p.side != looter.side
+            })
+        })
+        .ok_or_else(|| bad_target("expected a dead enemy"))?;
+    let at = if victim.player_flags & player_flags::GHOST != 0 {
+        let body = ctx
+            .db
+            .game_corpse()
+            .guid()
+            .find(crate::corpse::corpse_guid_for(victim_guid))
+            .filter(|body| {
+                !body.is_bones
+                    && body.insignia
+                    && body.instance_id == battle.instance_id
+                    && body.map_id == caster.map_id
+            })
+            .ok_or_else(|| bad_target("the corpse has no insignia"))?;
+        (body.x, body.y, body.z)
+    } else if victim.unit_flags & unit_flags::SKINNABLE != 0 {
+        crate::world::position(ctx, &victim).point()
+    } else {
+        return Err(bad_target("the Character has no insignia"));
+    };
+    check_range(ctx, caster, spell_id, at, leeway)?;
+    Ok(victim)
+}
+
+// Player::RemovedInsignia forces release before converting the body to lootable bones.
+fn remove_insignia(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    victim: &WorldEntity,
+) -> Result<(), CastGateRefusal> {
+    crate::ghost::do_repop(ctx, victim.guid)?;
+    let source = crate::corpse::corpse_guid_for(victim.guid);
+    crate::native::death::skinned(ctx, victim.guid);
+    crate::corpse::make_bones(ctx, source, true);
+    let loot_id = super::participation(ctx, victim.guid)
+        .and_then(|(bg, _)| super::template(ctx, bg.kind))
+        .map_or(0, |template| template.player_loot_id);
+    crate::loot::stock_insignia(ctx, source, victim.level, loot_id);
+    crate::native::loot::show_insignia(ctx, caster_guid, source);
     Ok(())
 }
 
@@ -72,6 +200,24 @@ pub(crate) fn complete(
         return complete_cast();
     };
     openings.caster_guid().delete(opening.caster_guid);
+    if guid::high(opening.go_guid) == guid::CORPSE {
+        let caster = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(opening.caster_guid)
+            .filter(|caster| caster.instance_id == opening.instance_id)
+            .ok_or_else(|| bad_target("the Character left the battleground"))?;
+        let victim = check_insignia(
+            ctx,
+            &caster,
+            guid::low(opening.go_guid),
+            spell_id,
+            COMPLETION_LEEWAY_YD,
+        )?;
+        complete_cast()?;
+        return remove_insignia(ctx, caster.guid, &victim);
+    }
     let object = held(ctx, opening.go_guid).ok_or_else(|| bad_target("the GameObject is gone"))?;
     check(
         ctx,
@@ -137,6 +283,22 @@ fn check(
         .guid()
         .find(caster_guid)
         .ok_or_else(|| bad_target("the Character is not in the world"))?;
+    check_range(
+        ctx,
+        &caster,
+        spell_id,
+        (object.x, object.y, object.z),
+        leeway_yd,
+    )
+}
+
+fn check_range(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    spell_id: u32,
+    target: (f32, f32, f32),
+    leeway_yd: f32,
+) -> Result<(), CastGateRefusal> {
     let range_yd = ctx
         .db
         .game_spell()
@@ -144,13 +306,13 @@ fn check(
         .find(spell_id)
         .map_or(0, |spell| spell.range_yd);
     let reach = (range_yd as f32 + leeway_yd).floor();
-    let at = crate::world::position(ctx, &caster).point();
-    let (dx, dy, dz) = (at.0 - object.x, at.1 - object.y, at.2 - object.z);
+    let at = crate::world::position(ctx, caster).point();
+    let (dx, dy, dz) = (at.0 - target.0, at.1 - target.1, at.2 - target.2);
     if dx * dx + dy * dy + dz * dz > reach * reach {
         return Err(CastGateRefusal::new(
             CastRefusalKind::OutOfRange,
             CastRefusalReason::OutOfRange,
-            "the GameObject is out of range",
+            "the target is out of range",
         ));
     }
     Ok(())

@@ -167,7 +167,7 @@ fn record_tag(ctx: &ReducerContext, creature_guid: u64, source_guid: u64, creato
         return false;
     };
 
-    let group = crate::group::group_of(ctx, character_guid);
+    let group = crate::group::active_group_of(ctx, character_guid);
     tags.insert(CreatureQuestTap {
         creature_guid,
         character_guid,
@@ -312,7 +312,7 @@ fn has_loot_rights(
 }
 
 fn current_group_id(ctx: &ReducerContext, character_guid: u64) -> Option<u64> {
-    crate::group::group_of(ctx, character_guid).map(|membership| membership.group_id)
+    crate::group::active_group_of(ctx, character_guid).map(|membership| membership.group_id)
 }
 
 pub(crate) fn live_loot_tag_eligibility(

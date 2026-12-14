@@ -1523,7 +1523,7 @@ const ALLY_REFRESH_MICROS: u64 = 10_000_000;
 /// vmangos `PetAI::UpdateAllies` keeps a non-raid party while its size is unchanged.
 fn ally_guids(ctx: &ReducerContext, pet: &WorldEntity, previous: Vec<u64>) -> Vec<u64> {
     let mut guids = vec![pet.guid, pet.owner_guid];
-    if let Some(member) = crate::group::group_of(ctx, pet.owner_guid) {
+    if let Some(member) = crate::group::active_group_of(ctx, pet.owner_guid) {
         let members = crate::group::members_of(ctx, member.group_id);
         if previous.len() == members.len() + 1 && !crate::group::in_raid(ctx, pet.owner_guid) {
             return previous;

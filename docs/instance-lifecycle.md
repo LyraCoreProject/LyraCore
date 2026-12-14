@@ -123,8 +123,8 @@ All tables are private.
 Battleground Queue, `battle.rs` one battleground from its creation to its last Character's return,
 and `rules.rs` the interface a battleground type implements. `warsong.rs` is Warsong Gulch and
 `arathi.rs` Arathi Basin; `rewards.rs` holds the honor, reputation and Marks both give. A new type
-implements `Rules` and gains an arm in `rules::of`. Alterac Valley also needs changes to the queue
-and the lifecycle, which the `battleground_entry` Feature Ledger entry lists.
+implements `Rules` and gains an arm in `rules::of`. `alterac.rs` handles Alterac Valley nodes,
+mines and reinforcements. Its quest counters and supply displays live in `alterac/turnin.rs`.
 [Battlegrounds](schema.md#battlegrounds) describes the tables.
 
 A battleground is an Instance of its map with no Instance Lease. The queue creates it through
@@ -152,26 +152,22 @@ Mark of Honor and loses control of its movement.
 A Character leaves its battleground when it asks to, when it goes AFK, when it teleports to another
 map or Instance by any means, when its World Session ends, and when it is deleted. Leaving a
 battleground that has not ended applies Deserter, except for a Character the battleground removes
-and one whose Account has a GM level. Each queue place stores where the Character stood when it
+and one in GM mode. Staff can enable or disable that mode with `.gm on` or `.gm off`.
+It lasts through local world ports and ends at logout or Shard transfer. Each queue place stores where the Character stood when it
 joined, or a dungeon's graveyard outside, and the Character returns there, or to its home when that
 place refuses it. `world::relocate` reports the teleport, so no caller needs its own check. A
 Character whose World Session ends keeps its queue places for 60 s. A Character enters not AFK.
 
-A pet leaves with its owner by the creature cycle, as it leaves any map or Instance. The pet pass
-runs every four seconds. It leaves alone a pet whose owner is between maps, and places a pet
-beside an owner that stands in another partition, a pet told to stay included. Until then the pet
-stands where it was, so the battleground keeps its Instance for it. A World Session that ends
-despawns the pet, in the world or between maps. The `battleground_state` Feature Ledger entry
-lists what still loses a pet.
+A world port into or out of a battleground removes a living pet before the Character leaves.
+Hunter pets use their existing save. A permanent summoned pet's entry, spell and vitals travel
+with its owner until world entry, so the old Instance can close while the client loads.
 
-A side's Battleground Raid is a roster the battleground keeps in `game_battleground_player` and
-shows the client as its raid with `SMSG_GROUP_LIST`. The last arrival that leads its own Group
-leads the raid, else the first arrival. The Character's own Group is untouched: its
-roster packets wait until the Character leaves, and `/p` and `/raid` still reach it, as in
-vmangos. Inside, a request to leave that Group or to make it a Raid does nothing, and an uninvite
-is refused. Member Stats and `/bg` go to the side. Group rules that read `game_group` still see the
-own Group inside a battleground; the `battleground_entry` Feature Ledger entry lists what that
-leaves out.
+Each side has a temporary `game_group` raid. Its membership and subgroup slots live on
+`game_battleground_player`. The first arrival leads until a party leader arrives or the raid
+chooses a new leader. Spells, party Auras, loot, ready checks, marks and raid management use
+that raid. The last departure removes it. The original party retains its membership, invites,
+loot-method settings and `/p` and `/raid` chat. Its roster reappears when the Character leaves.
+Inside, a request to leave or convert the original party does nothing and uninvite is refused.
 
 A Character that releases its spirit goes to its side's graveyard inside the Instance and loses no
 durability. A ghost within 20 yards of its side's spirit guide revives at full health with the

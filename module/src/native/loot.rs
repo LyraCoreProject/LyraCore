@@ -250,6 +250,9 @@ fn show_source_window(
     source: u64,
     loot_type: u8,
 ) {
+    if guid::high(source) == guid::CORPSE {
+        crate::loot::fill_chest_quest_slots(ctx, source, guid);
+    }
     let money = crate::loot::purse(ctx, source);
     show(
         ctx,
@@ -284,6 +287,18 @@ pub(crate) fn show_disenchant(ctx: &ReducerContext, guid: u64, item_guid: u64) -
         LOOT_DISENCHANTING,
     );
     true
+}
+
+pub(crate) fn show_insignia(ctx: &ReducerContext, guid: u64, source: u64) {
+    if let Some(player) = super::world_session(ctx, guid) {
+        show_source_window(
+            ctx,
+            player.connection_id,
+            guid,
+            source,
+            codec::LOOT_TYPE_PICKPOCKETING,
+        );
+    }
 }
 
 pub(crate) fn show_item(ctx: &ReducerContext, guid: u64, item_guid: u64) {
@@ -348,6 +363,30 @@ pub(super) fn release_source(ctx: &ReducerContext, looter_guid: u64, source: u64
     set_looting(ctx, looter_guid, false);
     if guid::is_item(source) {
         crate::loot::release_item(ctx, looter_guid, source);
+    } else if guid::high(source) == guid::CORPSE {
+        use crate::game_corpse;
+        if let Some(mut bones) = ctx.db.game_corpse().guid().find(source).filter(|body| {
+            body.is_bones
+                && body.insignia
+                && crate::loot::corpse_is_looted(ctx, source, crate::loot::purse(ctx, source))
+        }) {
+            crate::loot::reap_corpse_loot_family(ctx, source);
+            bones.insignia = false;
+            bones.update(ctx);
+            let mut fields = codec::update_mask::UpdateMaskValues::new();
+            fields.set_u32(codec::update_mask::idx::CORPSE_DYNAMIC_FLAGS, 0);
+            let (opcode, body) = codec::build_values_update_raw(source, &fields);
+            super::visibility::broadcast_aoi(
+                ctx,
+                super::NativeAoi {
+                    layer: crate::aoi::CORPSE,
+                    entity_guid: source,
+                    exclude_connection: None,
+                },
+                opcode,
+                body,
+            );
+        }
     } else if guid::is_gameobject(source) {
         crate::gameobject::chest_loot_released(ctx, looter_guid, source);
     } else {
@@ -412,6 +451,16 @@ pub(super) fn receive(
                 crate::spell::is_stunned(ctx, guid),
             ) {
                 return Err(loot_error(target, error, LootRefusal::LooterUnavailable).into());
+            }
+            if guid::high(target) == guid::CORPSE {
+                crate::loot::reach(ctx, guid, target)
+                    .map_err(|reason| open_refusal(target, reason))?;
+                crate::spell::interrupt_non_melee_spells(ctx, guid, 0);
+                crate::spell::break_auras_on_gameobject_use(ctx, guid);
+                close_window(ctx, guid);
+                show_source_window(ctx, connection, guid, target, codec::LOOT_TYPE_CORPSE);
+                set_looting(ctx, guid, true);
+                return Ok(());
             }
             let money = ctx
                 .db

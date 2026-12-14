@@ -860,6 +860,12 @@ fn relocate(
 
     let destination_area = crate::terrain::area_at(ctx, map_id, x, y);
 
+    let port_pet = changes_partition
+        && (lyracore_shared::battleground::kind_of_map(e.map_id).is_some()
+            || lyracore_shared::battleground::kind_of_map(map_id).is_some());
+    if port_pet {
+        crate::battleground::port_pet(ctx, player_guid);
+    }
     if cross_map {
         persist_entity(ctx, &e, false);
         crate::combat::disengage(ctx, player_guid);
@@ -900,6 +906,10 @@ fn relocate(
         e.update(ctx);
     }
 
+    if port_pet && (!cross_map || sessionless) {
+        crate::creatures::restore_hunter_pet(ctx, player_guid);
+        crate::battleground::restore_port_pet(ctx, player_guid);
+    }
     crate::mount::check_area_auras(ctx, player_guid, map_id, [x, y, z], cross_map);
 
     let chars = ctx.db.game_character();
@@ -1201,7 +1211,7 @@ fn apply_movement(
     crate::creatures::leg::drop_finished(ctx, &mover);
     crate::spell::knock_back::landed(ctx, mover_guid, opcode, delta.flags);
     if moved {
-        crate::battleground::moved(ctx, &mover);
+        crate::battleground::moved(ctx, &mover, [old_x, old_y, old_z]);
     }
 
     if in_void {

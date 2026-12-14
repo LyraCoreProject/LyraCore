@@ -148,6 +148,9 @@ pub struct Corpse {
     // CORPSE_FIELD_ITEM values by equipment slot; None for bones and for a Corpse made before this column.
     #[default(None::<Vec<u32>>)]
     pub worn_items: Option<Vec<u32>>,
+    // On a body, the enemy can remove its insignia. On bones, loot remains.
+    #[default(false)]
+    pub insignia: bool,
 }
 
 impl Corpse {
@@ -187,6 +190,15 @@ impl Corpse {
     }
 
     pub(crate) fn delete(ctx: &ReducerContext, guid: u64) {
+        if ctx
+            .db
+            .game_corpse()
+            .guid()
+            .find(guid)
+            .is_some_and(|body| body.is_bones && body.insignia)
+        {
+            crate::loot::reap_corpse_loot_family(ctx, guid);
+        }
         ctx.db.game_corpse().guid().delete(guid);
         crate::aoi::remove_subject(ctx, crate::aoi::CORPSE, guid);
     }
@@ -294,6 +306,10 @@ pub(crate) fn revive_ghost_without_corpse(ctx: &ReducerContext, character_guid: 
 }
 
 pub(crate) fn convert_to_bones(ctx: &ReducerContext, corpse_guid: u64) {
+    make_bones(ctx, corpse_guid, false);
+}
+
+pub(crate) fn make_bones(ctx: &ReducerContext, corpse_guid: u64, insignia: bool) {
     let Some(mut corpse) = ctx.db.game_corpse().guid().find(corpse_guid) else {
         return;
     };
@@ -301,6 +317,7 @@ pub(crate) fn convert_to_bones(ctx: &ReducerContext, corpse_guid: u64) {
         return;
     }
     corpse.is_bones = true;
+    corpse.insignia = insignia;
     corpse.hide_equipment_flags = 0;
     corpse.worn_items = None;
     corpse.created_at = crate::time::now(ctx);

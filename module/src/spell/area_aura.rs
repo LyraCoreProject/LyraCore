@@ -308,7 +308,7 @@ fn character_of(ctx: &ReducerContext, unit: &WorldEntity) -> Option<u64> {
 
 /// The Group and Subgroup a Character is in.
 fn subgroup_of(ctx: &ReducerContext, character_guid: u64) -> Option<(u64, u8)> {
-    crate::group::group_of(ctx, character_guid).map(|member| {
+    crate::group::active_group_of(ctx, character_guid).map(|member| {
         (
             member.group_id,
             crate::group::raid_slot_of(&member).subgroup(),

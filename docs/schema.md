@@ -1840,7 +1840,7 @@ links.
 claims or reads them, so they stay out of the table catalogue.
 [Battlegrounds](instance-lifecycle.md#battlegrounds) describes how they are used.
 
-The `battlegrounds` Import Family owns five of them and loads them through the Row Loader:
+The `battlegrounds` Import Family owns six of them and loads them through the Row Loader:
 
 - `game_battleground_template`: one battleground type, keyed by vmangos `BattleGroundTypeId` in
   `kind`. `alliance_start_loc` and `horde_start_loc` are `game_graveyard` ids; `alliance_start_o`
@@ -1848,7 +1848,10 @@ The `battlegrounds` Import Family owns five of them and loads them through the R
   lose spells name the Marks of Honor a battle's end gives: the Module reads the item and count
   from each spell's create-item effect instead of casting it. `player_loot_id` preserves the patch's
   player corpse loot template for Alterac Valley. Existing rows default to zero until the next
-  `battlegrounds` import. Insignia removal remains unimplemented.
+  `battlegrounds` import.
+- `game_battleground_loot` holds the expanded reference drops selected by `player_loot_id`.
+  Removing an enemy insignia turns the body into bones and rolls these drops and the victim's
+  level-based money once. Later openers share what remains.
 - `game_battlemaster`: the battleground type a creature entry is a battlemaster of.
 - `game_battleground_spawn`: one authored spawn that a Battleground Event shows and hides. `spawn`
   is the instance-zero identity the `creatures` or `gameobjects` family gave the spawn, and
@@ -1880,10 +1883,13 @@ The other tables are runtime state and belong to the Shard:
   one free for the type and bracket.
 - `game_battleground_player` is a Character an invitation admitted, with its scoreboard row. A
   Character has at most one row. `entered` is false until its client has loaded the map; only
-  entered rows count as members of the side's Battleground Raid. A row and a
+  entered rows count as members of the side's Battleground Raid. `raid_id` names that temporary
+  `game_group` and `raid_slot` records subgroup and assistant status. A row and a
   `game_battleground_queue_player` row never share a `queue_slot` for one Character.
-- `game_battleground_opening` names the GameObject of a Character's open-lock cast at a
-  battleground's banner, keyed by the caster, until the `game_pending_cast` row `scheduled_id`
+- `game_battleground_port_pet` records a summoned pet's entry, spell, health and power while
+  its owner changes maps. This Character-owned row travels in a Transfer and clears on arrival.
+- `game_battleground_opening` names the GameObject of a banner cast or the corpse GUID of
+  an insignia cast, keyed by the caster, until the `game_pending_cast` row `scheduled_id`
   completes. A cancelled cast leaves its row until the caster's next opening or the battleground
   goes.
 - `game_battleground_score` is one scoreboard row as it stood at the end, which MSG_PVP_LOG_DATA

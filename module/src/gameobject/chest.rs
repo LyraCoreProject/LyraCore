@@ -252,12 +252,13 @@ pub(super) fn group_fill(
     {
         return (Vec::new(), None);
     }
-    let Some((mut group, mut members)) = crate::group::group_with_members(ctx, opener.guid)
+    let Some((_, mut group)) = crate::group::active_membership(ctx, opener.guid)
         .ok()
         .flatten()
     else {
         return (Vec::new(), None);
     };
+    let mut members = crate::group::members_of(ctx, group.group_id);
     members.sort_unstable_by_key(|member| member.id);
     let reach = crate::loot::LootRewardReach::of_gameobject(chest);
     let mut looters = Vec::new();

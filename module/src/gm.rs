@@ -10,6 +10,38 @@ pub struct GmWorldConfig {
     pub value: u32,
 }
 
+// A local session can lose its body during a world port. Keep the mode until
+// logout so even a disconnect while loading uses the same Deserter rule.
+#[table(accessor = game_gm_mode)]
+pub struct GmMode {
+    #[primary_key]
+    pub character_guid: u64,
+}
+
+crate::outside_table_catalog!(game_gm_mode);
+crate::character_owned!(delete, fn sweep_delete_game_gm_mode(ctx, character_guid) {
+    end_mode(ctx, character_guid);
+});
+crate::character_owned!(not_transported, fn sweep_transfer_game_gm_mode());
+
+pub(crate) fn end_mode(ctx: &ReducerContext, guid: u64) {
+    ctx.db.game_gm_mode().character_guid().delete(guid);
+}
+
+pub(crate) fn in_mode(ctx: &ReducerContext, guid: u64) -> bool {
+    ctx.db.game_gm_mode().character_guid().find(guid).is_some()
+        && crate::auth::is_game_master(ctx, guid)
+}
+
+fn set_mode_flag(flags: &mut u32, enabled: bool) {
+    use lyracore_shared::constants::player_flags::GM;
+    if enabled {
+        *flags |= GM;
+    } else {
+        *flags &= !GM;
+    }
+}
+
 const XPRATE_KEY: &str = "xprate";
 const XPRATE_DEFAULT_BP: u32 = 10_000;
 
@@ -79,6 +111,7 @@ impl TeleSpot {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum GmCommand {
     Speed(f32),
+    Mode(bool),
     God(Option<bool>),
     XpRate(u32),
     Level(u32),
@@ -161,6 +194,11 @@ pub(crate) fn parse_gm_command(text: &str) -> Result<GmCommand, String> {
                 .ok_or_else(|| format!("bad speed value: {arg}"))?;
             Ok(GmCommand::Speed(mult.clamp(0.5, 10.0)))
         }
+        "gm" => match rest.as_slice() {
+            [arg] if arg.eq_ignore_ascii_case("on") => Ok(GmCommand::Mode(true)),
+            [arg] if arg.eq_ignore_ascii_case("off") => Ok(GmCommand::Mode(false)),
+            _ => Err("usage: .gm on|off".into()),
+        },
         "god" => match rest.first().map(|s| s.to_ascii_lowercase()) {
             None => Ok(GmCommand::God(None)),
             Some(s) if s == "on" => Ok(GmCommand::God(Some(true))),
@@ -229,6 +267,22 @@ pub fn set_gm_level(ctx: &ReducerContext, character_name: String, level: u8) -> 
     let account_id = account.id;
     account.gm_level = level;
     accounts.id().update(account);
+    if level == 0 {
+        for character in ctx.db.game_character().by_account().filter(account_id) {
+            if !ctx
+                .db
+                .game_gm_mode()
+                .character_guid()
+                .delete(character.guid)
+            {
+                continue;
+            }
+            if let Some(mut unit) = ctx.db.game_world_entity().guid().find(character.guid) {
+                set_mode_flag(&mut unit.player_flags, false);
+                unit.update(ctx);
+            }
+        }
+    }
     log::info!("set_gm_level: {character_name} (Account {account_id}) -> GM level {level}");
     Ok(())
 }
@@ -263,6 +317,16 @@ pub(crate) fn apply_gm_command(
     match cmd {
         GmCommand::Speed(mult) => {
             caller.run_speed_mult_bp = (mult * 10_000.0).round() as u32;
+            caller.update(ctx);
+        }
+        GmCommand::Mode(enabled) => {
+            end_mode(ctx, caller.guid);
+            if enabled {
+                ctx.db.game_gm_mode().insert(GmMode {
+                    character_guid: caller.guid,
+                });
+            }
+            set_mode_flag(&mut caller.player_flags, enabled);
             caller.update(ctx);
         }
         GmCommand::God(explicit) => {
@@ -488,6 +552,22 @@ mod tests {
     #[test]
     fn full_gm_authority_wins_when_the_account_also_has_alpha_test_tools() {
         assert_eq!(gm_authority(1, true), GmAuthority::FullGm);
+    }
+
+    #[test]
+    fn battleground_gm_mode_requires_an_explicit_staff_command_and_preserves_other_flags() {
+        let mut flags = lyracore_shared::constants::player_flags::RESTING;
+        for (command, expected) in [(".gm on", 0x28), (".gm off", 0x20)] {
+            let cmd = parse_gm_command(command).unwrap();
+            assert!(!command_is_authorized(gm_authority(0, true), cmd));
+            assert!(command_is_authorized(gm_authority(1, false), cmd));
+            let GmCommand::Mode(on) = cmd else {
+                panic!("expected GM mode")
+            };
+            set_mode_flag(&mut flags, on);
+            assert_eq!(flags, expected);
+        }
+        assert!(parse_gm_command(".gm maybe").is_err());
     }
 
     #[test]

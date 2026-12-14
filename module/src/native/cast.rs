@@ -26,6 +26,7 @@ enum Route {
     Disenchant,
     Fish,
     OpenLock,
+    Insignia,
 }
 
 fn packet(message: ServerOpcodeMessage) -> Result<Packet, String> {
@@ -275,6 +276,11 @@ fn route_for(header: Option<&Spell>, effects: &[crate::SpellEffect], names_item:
         } else {
             Route::Disenchant
         }
+    } else if effects
+        .iter()
+        .any(|row| row.kind == lyracore_shared::spell::taxonomy::E_SCRIPTED && row.p1 == 116)
+    {
+        Route::Insignia
     } else if effects.iter().any(|row| row.kind == E_FISH) {
         Route::Fish
     } else if !names_item && effects.iter().any(|row| row.kind == E_OPEN_LOCK) {
@@ -406,6 +412,15 @@ pub(super) fn receive(
                 }
                 Ok(())
             }
+            Route::Insignia => {
+                use lyracore_protocol::messages::vanilla::SpellCastTargets_SpellCastTargetFlags_Corpse as CorpseTarget;
+                let victim = match request.targets.target_flags.get_corpse() {
+                    Some(CorpseTarget::Corpse { corpse }) => corpse.guid(),
+                    Some(CorpseTarget::PvpCorpse { pvp_corpse }) => pvp_corpse.guid(),
+                    None => target,
+                };
+                crate::battleground::start_insignia(ctx, &caster, spell, victim)
+            }
             Route::OpenLock => {
                 open_lock(ctx, &caster, spell, &request.targets).map(|object| picked = object)
             }
@@ -467,7 +482,7 @@ pub(super) fn receive(
         return Err(Rollback::replies(replies, refusal));
     }
     match route {
-        Route::Ordinary | Route::Fish => {}
+        Route::Ordinary | Route::Fish | Route::Insignia => {}
         // The timed cast's own events send its START, and its GO when it completes.
         Route::OpenLock if picked.is_none() => {}
         Route::Ranged => {

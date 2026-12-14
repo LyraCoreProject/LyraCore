@@ -843,7 +843,7 @@ fn subgroup_targets(
     let mut hits: Vec<u64> = owner.iter().map(|_| caster.guid).collect();
     let group = center
         .as_ref()
-        .and_then(|center| crate::group::group_of(ctx, center.guid));
+        .and_then(|center| crate::group::active_group_of(ctx, center.guid));
     match (center, group) {
         (Some(center), Some(own)) => {
             let subgroup = crate::group::raid_slot_of(&own).subgroup();
@@ -912,7 +912,7 @@ fn party_area_targets(
         },
         |character| character.guid,
     );
-    let group = crate::group::group_of(ctx, master);
+    let group = crate::group::active_group_of(ctx, master);
     let members: Vec<u64> = match &group {
         Some(own) => {
             let subgroup = crate::group::raid_slot_of(own).subgroup();
@@ -1054,7 +1054,7 @@ fn character_group(ctx: &ReducerContext, unit: &WorldEntity) -> Option<u64> {
     if !unit.is_player() {
         return None;
     }
-    crate::group::group_of(ctx, unit.guid).map(|member| member.group_id)
+    crate::group::active_group_of(ctx, unit.guid).map(|member| member.group_id)
 }
 
 /// vmangos target 45: the selected unit, then the injured friendly units by `ChainHealingOrder`.
