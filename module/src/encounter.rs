@@ -53,13 +53,28 @@ pub enum EncounterBinding {
     ShadowfangKeepCourtyard,
     ShadowfangKeepIntro,
     ShadowfangKeepVoidwalker,
+    ScholomanceGandling,
+    ScholomanceKirtonos,
+    SunkenTempleProtectors,
+    BlackrockDepthsFlamelash,
+    BlackrockDepthsBarPatrons,
+    BlackrockSpireDrakkisath,
+    StratholmeRamstein,
+    MoltenCoreMagmadar,
+    BlackwingLairRazorgore,
+    MaraudonLarvaSpewer,
+    DireMaulKreeg,
+    RazorfenDownsGong,
+    BlackfathomDeepsShrineFour,
+    SunkenTempleJammalan,
+    SunkenTempleEranikus,
 }
 
 pub(crate) type EncounterPackageHandler =
     fn(&ReducerContext, u64, EncounterSignal) -> Result<(), String>;
 
 impl EncounterBinding {
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 43] = [
         Self::BlackfathomDeepsKelris,
         Self::BlackrockDepthsTombOfSeven,
         Self::DireMaulAlzzin,
@@ -88,10 +103,41 @@ impl EncounterBinding {
         Self::ShadowfangKeepCourtyard,
         Self::ShadowfangKeepIntro,
         Self::ShadowfangKeepVoidwalker,
+        Self::ScholomanceGandling,
+        Self::ScholomanceKirtonos,
+        Self::SunkenTempleProtectors,
+        Self::BlackrockDepthsFlamelash,
+        Self::BlackrockDepthsBarPatrons,
+        Self::BlackrockSpireDrakkisath,
+        Self::StratholmeRamstein,
+        Self::MoltenCoreMagmadar,
+        Self::BlackwingLairRazorgore,
+        Self::MaraudonLarvaSpewer,
+        Self::DireMaulKreeg,
+        Self::RazorfenDownsGong,
+        Self::BlackfathomDeepsShrineFour,
+        Self::SunkenTempleJammalan,
+        Self::SunkenTempleEranikus,
     ];
 
     pub(crate) fn map_id(self) -> u32 {
         match self {
+            Self::ScholomanceGandling => 289,
+            Self::ScholomanceKirtonos => 289,
+            Self::SunkenTempleProtectors => 109,
+            Self::BlackrockDepthsFlamelash => 230,
+            Self::BlackrockDepthsBarPatrons => 230,
+            Self::BlackrockSpireDrakkisath => 229,
+            Self::StratholmeRamstein => 329,
+            Self::MoltenCoreMagmadar => 409,
+            Self::BlackwingLairRazorgore => 469,
+            Self::MaraudonLarvaSpewer => 349,
+            Self::DireMaulKreeg => 429,
+            Self::RazorfenDownsGong => 129,
+            Self::BlackfathomDeepsShrineFour => 48,
+            Self::SunkenTempleJammalan => 109,
+            Self::SunkenTempleEranikus => 109,
+
             Self::BlackfathomDeepsKelris => 48,
             Self::BlackrockDepthsTombOfSeven | Self::BlackrockDepthsLyceum => 230,
             Self::DireMaulAlzzin => 429,
@@ -133,6 +179,7 @@ pub enum EncounterSignal {
     MograineFell,
     ApproachMograine,
     MograineRevived,
+    Special,
 }
 
 pub(crate) fn notify_from_eventai(
@@ -185,22 +232,26 @@ fn notify(
             source.map_id, source.instance_id, instance.map_id
         ));
     }
+    if instance.reset_requested {
+        return Err("instance is resetting".into());
+    }
+    // DATA_SHRINE4 is only handled by GetData64. A Fallenroot Rogue's
+    // SetData is ignored in Blackfathom. Outdoor copies fail the map check.
+    if binding == EncounterBinding::BlackfathomDeepsShrineFour {
+        return Ok(());
+    }
     if let Some(handler) = package_handler_for(binding, crate::GAME_ENCOUNTER_PACKAGES)? {
-        return handler(ctx, source.instance_id, signal);
+        handler(ctx, source.instance_id, signal)?;
+        conditions::record(ctx, source.instance_id, binding, signal);
+        return Ok(());
     }
     if matches!(
         binding,
         EncounterBinding::BlackrockDepthsTombOfSeven | EncounterBinding::BlackrockDepthsLyceum
     ) {
-        if instance.reset_requested {
-            return Err("Blackrock Depths instance is resetting".into());
-        }
         return blackrock_depths::apply(ctx, source, binding, signal);
     }
 
-    if instance.reset_requested {
-        return Err("instance is resetting".into());
-    }
     if source.map_id == 33 {
         return dungeons::shadowfang::apply(ctx, source, binding, signal);
     }
@@ -209,6 +260,20 @@ fn notify(
     }
     use EncounterBinding::*;
     match binding {
+        SunkenTempleJammalan
+        | SunkenTempleEranikus
+        | ScholomanceGandling
+        | ScholomanceKirtonos
+        | SunkenTempleProtectors
+        | BlackrockDepthsFlamelash
+        | BlackrockDepthsBarPatrons
+        | BlackrockSpireDrakkisath
+        | StratholmeRamstein
+        | MoltenCoreMagmadar
+        | BlackwingLairRazorgore
+        | MaraudonLarvaSpewer
+        | DireMaulKreeg
+        | RazorfenDownsGong => return dungeons::notifications::apply(ctx, source, binding, signal),
         DireMaulAlzzin => return dungeons::dire_maul::notify(ctx, source, signal),
         RazorfenKraulWardKeepers => return dungeons::razorfen_kraul::notify(ctx, source, signal),
         SunkenTempleAvatar => return dungeons::sunken_temple::notify(ctx, source, signal),
@@ -702,6 +767,7 @@ fn despawn_tracked(ctx: &ReducerContext, tracked: &[EncounterSpawn]) {
 
 // Delete tracked spawn rows too so Instance teardown cannot respawn them in the open world.
 pub(crate) fn sweep_encounter_state(ctx: &ReducerContext, instance_id: u64) {
+    dungeons::notifications::clear(ctx, instance_id);
     dungeons::blackfathom::clear(ctx, instance_id);
     dungeons::sunken_temple::hakkar::clear(ctx, instance_id);
     dungeons::dialogue::clear(ctx, instance_id);

@@ -28,6 +28,7 @@ pub(super) fn encounter(entry: u32) -> Option<u32> {
 fn notification(entry: u32, signal: EncounterSignal) -> Result<(u32, u8), String> {
     let id = encounter(entry).ok_or_else(|| format!("invalid Wailing Caverns source {entry}"))?;
     let state = match signal {
+        EncounterSignal::Special if entry == 3671 => SPECIAL as u8,
         EncounterSignal::Reset => ENCOUNTER_NOT_STARTED,
         EncounterSignal::Begin => ENCOUNTER_IN_PROGRESS,
         EncounterSignal::Fail => ENCOUNTER_FAILED,
@@ -43,6 +44,26 @@ pub(crate) fn notify(
     signal: EncounterSignal,
 ) -> Result<(), String> {
     let (id, state) = notification(source.entry, signal)?;
+    if signal == EncounterSignal::Special && !source.dead {
+        let at = crate::world::position(ctx, source);
+        let nearest = ctx
+            .db
+            .game_world_entity()
+            .by_entry()
+            .filter(3840u32)
+            .filter(|u| {
+                u.map_id == MAP && u.instance_id == source.instance_id && !u.dead && !u.is_player()
+            })
+            .filter_map(|unit| {
+                let p = crate::world::position(ctx, &unit);
+                let d = (p.x - at.x).powi(2) + (p.y - at.y).powi(2) + (p.z - at.z).powi(2);
+                (d <= 25.).then_some((d, unit.guid))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, guid)) = nearest {
+            crate::creatures::eventai::mobility::force_despawn(ctx, guid, 0)?;
+        }
+    }
     if state == ENCOUNTER_DONE {
         died(ctx, source, id);
     } else {

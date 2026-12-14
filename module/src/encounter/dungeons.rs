@@ -8,6 +8,8 @@ pub(crate) mod dire_maul;
 pub(crate) mod grubbis;
 pub(crate) mod maraudon;
 pub(crate) mod naxxramas;
+pub(crate) mod notifications;
+mod progress;
 pub(crate) mod razorfen;
 pub(super) mod razorfen_kraul;
 pub(super) mod ruins;
@@ -79,6 +81,8 @@ fn gate(map: u32, entry: u32) -> Option<u32> {
     match (map, entry) {
         (razorfen_kraul::MAP, razorfen_kraul::WARD) => Some(razorfen_kraul::AGATHELOS),
         (429, dire_maul::CRUMBLE_WALL | dire_maul::CORRUPT_VINE) => Some(dire_maul::ALZZIN),
+        (531, 180635) => Some(key(531, 4)),
+        (229, 175946 | 175947) => Some(key(229, 7)),
         (329, 175373 | 175374) => Some(key(329, 6)),
         (SHADOWFANG, 18895) => Some(shadowfang::COURTYARD),
         (SHADOWFANG, 18972) => Some(FENRUS),
@@ -208,6 +212,7 @@ fn fight(ctx: &ReducerContext, boss: &WorldEntity, id: u32, state: u8) {
 }
 
 pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
+    progress::combat(ctx, unit, engaged);
     if unit.map_id == AQ {
         return temple::combat(ctx, unit, engaged);
     }
@@ -358,12 +363,13 @@ fn last_protector(alive: impl FnMut(u32) -> bool) -> bool {
 }
 
 fn release_priests(ctx: &ReducerContext, boss: &WorldEntity) {
-    if get_encounter_state(ctx, boss.instance_id, PROTECTORS) == ENCOUNTER_DONE
-        || !last_protector(|entry| living(ctx, boss, entry).is_some())
-    {
+    // SetData stores DONE on every death, but opens the barrier only on the last.
+    let state = get_encounter_state(ctx, boss.instance_id, PROTECTORS);
+    upsert_state_row(ctx, boss.instance_id, PROTECTORS, state, 3);
+    if state == ENCOUNTER_DONE || !last_protector(|entry| living(ctx, boss, entry).is_some()) {
         return;
     }
-    upsert_state_row(ctx, boss.instance_id, PROTECTORS, ENCOUNTER_DONE, 0);
+    upsert_state_row(ctx, boss.instance_id, PROTECTORS, ENCOUNTER_DONE, 3);
     set_object(ctx, boss, 149431, true);
     if let Some(ogom) = living(ctx, boss, 5711) {
         remove_immunity(ctx, ogom.guid);
@@ -444,6 +450,7 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
     if instance == 0 {
         return;
     }
+    progress::died(ctx, death);
     if matches!(death.entry, 15263 | 15589) {
         temple::forget(ctx, death.creature_guid);
     }

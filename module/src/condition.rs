@@ -529,7 +529,11 @@ impl ConditionFacts for Check<'_> {
         if map != expected {
             return Some(false);
         }
-        crate::encounter::conditions::criteria(self.ctx, map, instance, criterion)
+        let player = self
+            .unit(target)
+            .filter(|unit| unit.is_player())
+            .map_or(0, |unit| unit.guid);
+        crate::encounter::conditions::criteria(self.ctx, map, instance, criterion, player)
     }
     fn map_event_active(&mut self, source: Subject, event: u32) -> Option<bool> {
         let (map, instance) = self.event_location(source)?;

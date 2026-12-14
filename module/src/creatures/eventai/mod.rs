@@ -23,6 +23,18 @@ mod threat;
 
 pub use self::relay::{RelayFlagChange, RelayFlagOperation, RelayForcedMovement, RelayMovement};
 
+pub(crate) fn has_encounter_notification(
+    ctx: &spacetimedb::ReducerContext,
+    guid: u64,
+    binding: crate::encounter::EncounterBinding,
+) -> bool {
+    combat::definition_for(ctx, guid).rules.iter().any(|rule| {
+        rule.instructions.iter().any(|instruction| {
+            matches!(instruction, CreatureInstruction::NotifyEncounter(notification) if notification.binding == binding)
+        })
+    })
+}
+
 pub(crate) use combat::{authored_combat, current_definition_revision, with_definition_cache};
 #[cfg(test)]
 pub(crate) use combat::{beneficiary_guid, condition, AuthoredCombat};

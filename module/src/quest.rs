@@ -1693,6 +1693,9 @@ pub(crate) fn accept_offered_quest(
         existing,
         deadline_micros,
     )?;
+    if quest_entry == 8730 && matches!(giver, GiverKind::Creature(13020)) {
+        crate::encounter::dungeons::notifications::accept_scepter(ctx, player_guid);
+    }
     if quest_entry == 7046 && matches!(giver, GiverKind::Creature(13716)) {
         crate::encounter::dungeons::maraudon::accept(ctx, giver_guid, player_guid);
     }

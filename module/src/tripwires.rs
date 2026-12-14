@@ -18,6 +18,14 @@ pub(crate) mod character_owned_tripwire {
 
     const NOT_CHARACTER_OWNED: &[(&[&str], &str)] = &[
         (
+            &["game_slaughter_abomination"],
+            "These are creature spawns selected by the Stratholme instance. Instance teardown clears the selection.",
+        ),
+        (
+            &["game_scepter_run"],
+            "The Blackwing Lair run owns the champion selection until instance teardown. A departing or deleted champion cannot transfer the shard to another Character.",
+        ),
+        (
             &["game_script_object", "game_fishing_channel"],
             "WorldEntity::delete removes temporary objects owned by the departing unit. GameObject::delete ends the associated fishing channel.",
         ),

@@ -363,11 +363,15 @@ fn ready(mut state: impl FnMut(u32) -> u8) -> bool {
 pub(super) fn died(ctx: &ReducerContext, unit: &WorldEntity, id: u32) {
     upsert_state_row(ctx, unit.instance_id, id, ENCOUNTER_DONE, 0);
     if id == GANDLING {
-        for door in [177375, 177377, 177376, 177372, 177373, 177371] {
-            set_object(ctx, unit, door, true);
-        }
+        open_gates(ctx, unit);
     } else {
         restore(ctx, unit);
+    }
+}
+
+pub(super) fn open_gates(ctx: &ReducerContext, unit: &WorldEntity) {
+    for door in [177375, 177377, 177376, 177372, 177373, 177371] {
+        set_object(ctx, unit, door, true);
     }
 }
 
@@ -394,7 +398,7 @@ pub(super) fn restore(ctx: &ReducerContext, source: &WorldEntity) {
             return;
         }
     }
-    upsert_state_row(ctx, instance, GANDLING, ENCOUNTER_IN_PROGRESS, 0);
+    upsert_state_row(ctx, instance, GANDLING, 4, 0);
 }
 
 #[test]

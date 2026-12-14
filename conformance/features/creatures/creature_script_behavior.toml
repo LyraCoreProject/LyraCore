@@ -43,6 +43,10 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/encounter/conditions.rs", function = "native_boss_fields_keep_script_fail_done_and_special_distinct", rung = "unit" },
+    { path = "module/src/encounter/dungeons/progress.rs", function = "temple_criteria_share_fields_only_for_twins_cthun_and_the_bug_trio", rung = "unit" },
+    { path = "module/src/encounter/dungeons/notifications.rs", function = "scepter_failure_rewards_the_raid_but_only_the_champion_wins_the_shard", rung = "unit" },
+    { path = "importer/src/eventai_vmangos.rs", function = "instance_notifications_keep_each_encounters_map_field_and_signal", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "marcus_jonathan_wave_matches_the_recorded_monster_say_fields", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "threat_below_minus_one_hundred_removes_only_the_selected_reference", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "aura_command_distinguishes_the_recipient_from_the_selected_caster", rung = "unit" },
@@ -646,18 +650,6 @@ description = "Direct casts, speech, script starts and selected creature actions
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_event"
 evidence = "Compatibility Manifest eventai.command-condition; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "All 377 conditioned creature_ai_events rows use recognized condition types. Instance script criteria only cover Thekal. Instance data depends on modeled field writes, with other fields and package-owned state unavailable. Missing encounter transitions can still leave a supported field at its initial value."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind"
-evidence = "World Source 46417908, patch 10. Event 1518402 uses condition 1385, which now checks saved variable 30050 through conditions 1383 and 1384."
-
-[[known_gaps]]
-description = "eventai.encounter full-world 69, alliance-single 1: encounter notification is absent"
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_event"
-evidence = "Compatibility Manifest eventai.encounter; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "EventAI and delayed command 3 resolve fixed points, target offsets, distances from the target edge and random ground points. The ground sampler falls back to the center on a blocked segment. It lacks Detour polygon sampling, flying and swimming placement and the alternate angles used for occupied near points. Instance creature keys require exactly one matching creature on the same map and instance."

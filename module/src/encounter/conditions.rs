@@ -6,6 +6,21 @@ use spacetimedb::ReducerContext;
 fn field(binding: EncounterBinding) -> Option<u32> {
     use EncounterBinding::*;
     Some(match binding {
+        ScholomanceGandling
+        | MaraudonLarvaSpewer
+        | BlackwingLairRazorgore
+        | WailingCavernsAnacondra => 0,
+        RazorfenDownsGong | RazorfenKraulWardKeepers | WailingCavernsCobrahn => 1,
+        WailingCavernsPythas => 2,
+        WailingCavernsSerpentis => 3,
+        StratholmeRamstein => 4,
+        WailingCavernsMutanus | SunkenTempleProtectors | MoltenCoreMagmadar => 5,
+        DireMaulKreeg | SunkenTempleJammalan => 6,
+        SunkenTempleEranikus => 9,
+        BlackfathomDeepsShrineFour => return None,
+        ScholomanceKirtonos | BlackrockSpireDrakkisath => 7,
+        SunkenTempleAvatar => 8,
+        BlackrockDepthsFlamelash => 43,
         BlackfathomDeepsKelris => 10,
         DireMaulAlzzin => 11,
         ShadowfangKeepCourtyard => 1,
@@ -26,7 +41,7 @@ fn field(binding: EncounterBinding) -> Option<u32> {
         ZulFarrakZumrah => 4,
         ScarletMonasteryMograine => 1,
         ZulFarrakAntusul => 5,
-        _ => return None,
+        ShadowfangKeepVoidwalker | BlackrockDepthsBarPatrons => return None,
     })
 }
 
@@ -45,6 +60,9 @@ pub(super) fn record(
     };
     let map = binding.map_id();
     let value = match signal {
+        EncounterSignal::Special | EncounterSignal::BreakAlzzinCrumbleWall => 4,
+        EncounterSignal::MograineFell => 2,
+        EncounterSignal::MograineRevived => 3,
         EncounterSignal::Reset => 0,
         EncounterSignal::Begin => 1,
         EncounterSignal::Fail => 2,
@@ -76,50 +94,79 @@ pub(crate) fn set_jail_data(ctx: &ReducerContext, instance: u64, field: u32, val
     );
 }
 
+pub(crate) fn vael_room(ctx: &ReducerContext, instance: u64) {
+    super::upsert_state_row(ctx, instance, key(469, 8), super::ENCOUNTER_DONE, 3);
+}
+
+fn script_state(state: u8) -> u32 {
+    match state {
+        super::ENCOUNTER_DONE => 3,
+        super::ENCOUNTER_FAILED => 2,
+        state => u32::from(state),
+    }
+}
+
+// Keep the native encounter state separate from counters, stage numbers and
+// timestamps. In particular, SPECIAL is a valid value and not a failed pull.
+fn native_field(map: u32, field: u32) -> bool {
+    matches!((map, field),
+        (33, 1..=5) | (43, 0..=3 | 5) | (47, 1) | (70, 0..=2) | (90, 0..=1)
+        | (109, 6..=7 | 9) | (229, 1..=7) | (230, 0..=7 | 34 | 43)
+        | (289, 0..=15) | (309, 9 | 11..=12) | (329, 1..=4 | 6 | 8..=10)
+        | (349, 0..=1) | (409, 0..=9) | (429, 0..=5 | 8..=10)
+        | (509, 0 | 3..=6) | (531, 0..=9) | (533, 0..=14))
+}
+
 pub(crate) fn data(ctx: &ReducerContext, map: u32, instance: u64, f: u32) -> Option<u32> {
-    if map == 249 {
-        return crate::creatures::onyxia::data(ctx, instance, f);
-    }
-    if map == 469 {
-        return crate::instance::blackwing_lair::data(ctx, instance, f);
-    }
-    if map == 429 && matches!(f, 6 | 15) {
-        return super::dungeons::dire_maul::tribute::data(ctx, instance, f);
-    }
-    if (map == 230 && matches!(f, 38..=41))
-        || (map == 229 && f == 0)
-        || (map == 429 && f == 7)
-        || (map == 43 && f == 4)
-        || (map == 109 && matches!(f, 4 | 8 | 10))
-        || (map == super::dungeons::scarlet_monastery::MAP && f == 2)
-        || (map == super::dungeons::blackfathom::MAP && matches!(f, 11 | 12))
-    {
-        return (instance != 0 && crate::instance::run_is_live(ctx, instance, map))
-            .then(|| super::get_encounter_data(ctx, instance, key(map, f)));
-    }
-    let binding = EncounterBinding::ALL
-        .into_iter()
-        .find(|&b| b.map_id() == map && field(b) == Some(f))?;
-    if instance == 0
-        || super::package_handler_for(binding, crate::GAME_ENCOUNTER_PACKAGES)
-            .ok()?
-            .is_some()
-    {
-        return None;
-    }
     let current = ctx.db.game_instance().instance_id().find(instance)?;
-    if current.map_id != map || current.reset_requested {
+    if instance == 0 || current.map_id != map || current.reset_requested {
         return None;
     }
-    let id = key(map, f);
-    if matches!(map, 33 | 230) {
-        return Some(match super::get_encounter_state(ctx, instance, id) {
-            super::ENCOUNTER_DONE => 3,
-            super::ENCOUNTER_FAILED => 2,
-            state => u32::from(state),
-        });
+    if crate::GAME_ENCOUNTER_PACKAGES
+        .iter()
+        .any(|&(binding, _)| binding.map_id() == map && field(binding) == Some(f))
+    {
+        return Some(super::get_encounter_data(ctx, instance, key(map, f)));
     }
-    Some(super::get_encounter_data(ctx, instance, id))
+    let payload = |id| super::get_encounter_data(ctx, instance, id);
+    let state = |id| script_state(super::get_encounter_state(ctx, instance, id));
+    match (map, f) {
+        (249, 0) => crate::creatures::onyxia::data(ctx, instance, f),
+        (249, _) => Some(0),
+        (469, 0..=7) => crate::instance::blackwing_lair::data(ctx, instance, f),
+        (469, 9) => Some(super::dungeons::notifications::scepter_state(ctx, instance)),
+        (429, 6 | 15) => super::dungeons::dire_maul::tribute::data(ctx, instance, f),
+        (36, 1) => Some(state(16398)),
+        (36, 5000) => Some(u32::from(state(17155) != 0)),
+        (129, 1) => Some(payload(148917)),
+        (289, 7) if state(175564) != 0 => Some(state(175564)),
+        (289, 14) => Some(state(175167)),
+        (309, 1) if state(180526) != 0 => Some(state(180526)),
+        (329, 0) => Some(state(175357)),
+        (409, 0..=9) if current.molten_core_progress & (1 << f) != 0 => Some(3),
+        (409, 16..=22) => Some(3 * ((current.molten_core_progress >> f) & 1)),
+        (43, 4)
+        | (48, 10..=12)
+        | (109, 4..=5 | 8 | 10)
+        | (189, 1..=2)
+        | (209, 1 | 4..=5)
+        | (229, 0)
+        | (230, 38..=41)
+        | (309, 1..=8 | 10)
+        | (329, 5 | 7)
+        | (429, 7 | 11 | 13)
+        | (469, 8)
+        | (509, 1..=2 | 8) => Some(payload(key(map, f))),
+        _ if native_field(map, f) => Some(state(key(map, f))),
+        // GetData returns zero for unhandled keys. Never fold high bits of
+        // arbitrary script fields into the map portion of an encounter key.
+        (
+            33 | 36 | 43 | 47 | 48 | 70 | 90 | 109 | 129 | 189 | 209 | 229 | 230 | 289 | 309 | 329
+            | 349 | 409 | 429 | 469 | 509 | 531 | 533,
+            _,
+        ) => Some(0),
+        _ => None,
+    }
 }
 
 fn ready(now: u64, death: u32, rez: u32) -> bool {
@@ -131,9 +178,21 @@ pub(crate) fn criteria(
     map: u32,
     instance: u64,
     criterion: u32,
+    player: u64,
 ) -> Option<bool> {
-    if map != 309 || !matches!(criterion, 1 | 2) {
+    if !crate::instance::run_is_live(ctx, instance, map) {
         return None;
+    }
+    if map == 531 {
+        return Some(criterion < 10 && data(ctx, map, instance, criterion)? == 3);
+    }
+    if map == 469 {
+        return Some(super::dungeons::notifications::scepter_criterion(
+            ctx, instance, player, criterion,
+        ));
+    }
+    if map != 309 || !matches!(criterion, 1 | 2) {
+        return Some(false);
     }
     let death = data(ctx, map, instance, 7)?;
     if criterion == 2
@@ -177,6 +236,19 @@ mod tests {
         assert!(!ready(111, 100, 101));
         assert!(ready(112, 101, 100));
         assert!(!ready(112, 100, 102));
+    }
+    #[test]
+    fn native_boss_fields_keep_script_fail_done_and_special_distinct() {
+        for (map, fields) in [(43, 0..=3), (289, 0..=7), (531, 0..=9), (533, 0..=14)] {
+            for field in fields {
+                assert!(native_field(map, field));
+            }
+        }
+        assert!(!native_field(43, 4));
+        assert!(!native_field(309, 7));
+        assert_eq!(script_state(super::super::ENCOUNTER_FAILED), 2);
+        assert_eq!(script_state(super::super::ENCOUNTER_DONE), 3);
+        assert_eq!(script_state(4), 4);
     }
     #[test]
     fn instance_fields_are_unique_within_each_map() {
