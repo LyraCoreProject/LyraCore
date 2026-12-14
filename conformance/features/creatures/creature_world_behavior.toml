@@ -2084,12 +2084,6 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 1139104 command 37, rule 1139104, refused eventai.encounter-state:11391:5:4. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
-[[known_gaps]]
-description = "Creature 11492 Alzzin the Wildshaper: missing idle patrol and Dark Channeling at the first stop; vmangos C++ AI `boss_alzzin_the_wildshaper`. Bucket 2: C++ script_name. Instance population 429, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2345 `boss_alzzin_the_wildshaper` (GetAI_boss_alzzin_the_wildshaper). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
 [[tests]]
 path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
 function = "core_hound_retries_serrated_bite_until_success_then_rolls_again"

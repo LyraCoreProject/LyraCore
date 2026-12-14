@@ -680,6 +680,7 @@ impl IdleSink for CtxWorld<'_> {
             .filter(|guid| !fleeing.contains(*guid))
             .filter_map(|guid| crate::pass::unit(self.ctx, *guid))
             .filter(|c| !c.is_player() && !c.dead)
+            .filter(|c| c.entry != 11492 || !crate::creatures::u2_d::channeling(self.ctx, c.guid))
             .map(|c| {
                 let authored = eventai::movement::intent_of(self.ctx, &c);
                 let spawn_patrol = waypoints.by_creature().filter(&c.guid).next().is_some();

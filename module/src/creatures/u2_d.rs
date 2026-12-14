@@ -1,4 +1,4 @@
-//! The Principal Source (the_barrens.cpp) and Curing the Sick (npcs_special.cpp).
+//! The Principal Source, Curing the Sick and Alzzin the Wildshaper.
 use super::{eventai::mobility::SummonDespawn, place_temporary_summon, SummonLocation};
 use crate::{game_aura, game_world_entity, WorldEntity};
 use lyracore_shared::faction::{team_for_race, TEAM_ALLIANCE};
@@ -121,10 +121,12 @@ pub(super) fn apply_salve(ctx: &ReducerContext, unit: &WorldEntity, caster: u64,
 
 pub(super) fn forget(ctx: &ReducerContext, guid: u64) {
     ctx.db.game_salve_cure().creature_guid().delete(guid);
+    ctx.db.game_alzzin_patrol().creature_guid().delete(guid);
 }
 
 pub(super) fn update(ctx: &ReducerContext, scope: &super::TickScope) {
     let now = crate::time::now_ms(ctx);
+    patrol(ctx, scope, now);
     let rows = ctx.db.game_salve_cure();
     let due: Vec<_> = rows
         .by_due()
@@ -260,6 +262,7 @@ fn alzzin_calls_fifteen_short_lived_minions_from_the_tunnel() {
 
 pub(super) fn reset_alzzin(ctx: &ReducerContext, unit: &WorldEntity) {
     if unit.entry == 11492 && unit.map_id == 429 && unit.instance_id != 0 && !unit.dead {
+        schedule_patrol(ctx, unit, false);
         super::ahnqiraj::cast(
             ctx,
             unit,
@@ -278,4 +281,104 @@ pub(super) fn inside_room(x: f32, y: f32, z: f32) -> bool {
 fn alzzin_leash_measures_three_dimensions_from_the_channel_point() {
     assert!(inside_room(262.298, -445.57, -119.962));
     assert!(!inside_room(274.844, -427.251, -79.9));
+}
+
+// instance_dire_maul.cpp: Alzzin wanders normally between visits to the channel point.
+#[table(accessor = game_alzzin_patrol, index(accessor = by_due, btree(columns = [due_ms])))]
+pub struct AlzzinPatrol {
+    #[primary_key]
+    pub creature_guid: u64,
+    pub instance_id: u64,
+    pub due_ms: u64,
+    pub channeling: bool,
+}
+crate::outside_table_catalog!(game_alzzin_patrol);
+
+fn patrol_leg(channeling: bool) -> super::leg::ScriptedMove {
+    super::leg::ScriptedMove {
+        to: if channeling {
+            (262.298, -445.57, -119.962)
+        } else {
+            (274.844, -427.251, -119.962)
+        },
+        run: false,
+        travel_ms: 0,
+        pathfinding: true,
+        inform_point: Some(u32::from(channeling)),
+    }
+}
+
+pub(super) fn channeling(ctx: &ReducerContext, guid: u64) -> bool {
+    ctx.db
+        .game_alzzin_patrol()
+        .creature_guid()
+        .find(guid)
+        .is_some_and(|row| row.channeling)
+}
+
+fn schedule_patrol(ctx: &ReducerContext, unit: &WorldEntity, channeling: bool) {
+    use spacetimedb::rand::Rng;
+    let delay: std::ops::RangeInclusive<u64> = if channeling {
+        10_000..=30_000
+    } else {
+        30_000..=45_000
+    };
+    let rows = ctx.db.game_alzzin_patrol();
+    rows.creature_guid().delete(unit.guid);
+    rows.insert(AlzzinPatrol {
+        creature_guid: unit.guid,
+        instance_id: unit.instance_id,
+        due_ms: crate::time::now_ms(ctx) + ctx.rng().gen_range(delay),
+        channeling,
+    });
+}
+
+pub(super) fn alzzin_arrived(ctx: &ReducerContext, unit: &WorldEntity, point: u32) {
+    if unit.entry != 11492 || unit.map_id != 429 || unit.dead || unit.in_combat() || point > 1 {
+        return;
+    }
+    schedule_patrol(ctx, unit, point == 0);
+    if point == 0 {
+        super::ahnqiraj::cast(
+            ctx,
+            unit,
+            21157,
+            unit.guid,
+            crate::spell::CreatureSpellStartMode::Direct,
+        );
+    }
+}
+
+fn patrol(ctx: &ReducerContext, scope: &super::TickScope, now: u64) {
+    let rows = ctx.db.game_alzzin_patrol();
+    let due: Vec<_> = rows
+        .by_due()
+        .filter(..=now)
+        .filter(|r| scope.owns(r.creature_guid, r.instance_id))
+        .collect();
+    for row in due {
+        let guid = row.creature_guid;
+        rows.creature_guid().delete(guid);
+        let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
+            continue;
+        };
+        if unit.dead || unit.in_combat() || unit.entry != 11492 {
+            continue;
+        }
+        crate::spell::interrupt_non_melee_spells(ctx, guid, 0);
+        let leg = patrol_leg(row.channeling);
+        if let Err(error) = leg.start_facing(ctx, guid, (!row.channeling).then_some(6.13)) {
+            spacetimedb::log::warn!("Alzzin patrol: {error}");
+        }
+    }
+}
+
+#[test]
+fn alzzin_channels_at_point_zero_and_returns_to_wander_at_one() {
+    let out = patrol_leg(false);
+    assert_eq!(out.to, (274.844, -427.251, -119.962));
+    assert_eq!(out.inform_point, Some(0));
+    let back = patrol_leg(true);
+    assert_eq!(back.to, (262.298, -445.57, -119.962));
+    assert_eq!(back.inform_point, Some(1));
 }
