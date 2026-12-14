@@ -18,6 +18,7 @@ export TMPDIR="$PWD"
 mkdir -p traces
 python3 pub/conformance/census/first.py
 python3 pub/conformance/census/ordinary.py
+python3 pub/conformance/census/items.py
 python3 pub/conformance/census/run.py record --count 8
 python3 pub/conformance/census/run.py replay
 python3 pub/conformance/census/run.py nightly
