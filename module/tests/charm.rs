@@ -999,6 +999,28 @@ fn a_charmed_creature_that_dies_leaves_its_own_corpse_and_its_charmers_death_fre
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_walking_possessor_switches_an_idle_running_creature_to_walk() {
+    const SET_WALK: u16 = 0x030e;
+    let mut priest = charmer("possession-walk");
+    let boar = priest.boar(5, CHARM_LEVEL_CAP);
+    priest.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET movement_flags = 0 WHERE guid = {boar}"
+    ));
+    priest.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET movement_flags = {} WHERE guid = {}",
+        lyracore_shared::movement_flags::WALK_MODE,
+        priest.guid
+    ));
+    priest.settled();
+    priest.cast(POSSESS, boar);
+    assert!(priest.settled().iter().any(|packet| {
+        packet.opcode == Some(SET_WALK)
+            && matches!(packet.audience, NativeAudience::Aoi { entity_guid, .. } if entity_guid == boar)
+    }));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_possessor_moves_the_creature_only_after_its_client_takes_the_mover() {
     let mut priest = charmer("possession-mover");
     let boar = priest.boar(5, CHARM_LEVEL_CAP);
