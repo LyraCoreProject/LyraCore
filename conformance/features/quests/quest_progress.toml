@@ -478,17 +478,20 @@ path = "module/src/gameobject/environment.rs"
 function = "moonlight_traps_use_player_proximity_while_other_script_summons_stay_excluded"
 rung = "unit"
 
-[[known_gaps]]
-description = "GameObject spell objectives receive the spell ID only for Open Lock, including completed battleground openings. Ordinary GameObject use correctly supplies zero. Other spells lack a resolved GameObject hit for quest credit."
-path = "module/src/native/cast.rs"
-symbol = "open_lock"
-evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:1837-1850 credits a hit GameObject with the spell ID. GameObject.cpp:1590 credits use without a spell ID. The ordinary cast route in native/cast.rs passes a unit, item or destination."
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "explicit_object_hits_exclude_open_lock_and_ordinary_unit_effects"
+rung = "unit"
 
-[[known_gaps]]
-description = "Channel completion credits creatures with naturally expiring single-target Auras. GameObjects, area targets and creatures without a channel Aura still lack completion credit."
-path = "module/src/spell/control.rs"
-symbol = "end_channel_that_lost_an_aura"
-evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:4210-4248 credits the channel targets at completion. LyraCore tracks the expiring Auras of non-area channels but does not retain the full lists of unit and GameObject targets."
+[[tests]]
+path = "module/src/quest/channel.rs"
+function = "a_channel_retains_each_hit_once_including_objects_and_units_without_auras"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/taming_rod_quests.rs"
+function = "a_channel_without_an_aura_credits_each_hit_creature_once_at_completion"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "Summon Karang's Banner (20737) lacks the Foulweald Totem Mound's start check. An idle mound sends two Enraged Foulweald (12921) to the mound in vmangos and refuses another start during the defense."

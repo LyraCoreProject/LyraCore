@@ -1,8 +1,7 @@
 use spacetimedb::{log, table, ReducerContext, ScheduleAt, Table, TimeDuration, Timestamp};
 
 use lyracore_shared::spell::taxonomy::{
-    A_TRANSFORM, CAST_FLAG_RANGED_AUTO_REPEAT, ELEMENTAL_TYPE, E_THREAT, MECHANICAL_TYPE, P_RAW,
-    P_SCHOOL_MASK,
+    A_TRANSFORM, ELEMENTAL_TYPE, E_THREAT, MECHANICAL_TYPE, P_RAW, P_SCHOOL_MASK,
 };
 
 use super::tables::DamageResponse;
@@ -289,6 +288,7 @@ pub(crate) fn is_non_melee_spell_casting(ctx: &ReducerContext, unit_guid: u64) -
         .is_some()
         || channel_auras(ctx, unit_guid).next().is_some()
         || channelled_areas(ctx, unit_guid).next().is_some()
+        || crate::quest::channel::active(ctx, unit_guid).is_some()
 }
 
 /// vmangos `SpellCaster::IsNoMovementSpellCasted`: a cast or channel that moving would interrupt.
@@ -302,6 +302,7 @@ pub(crate) fn is_casting_a_spell_movement_ends(ctx: &ReducerContext, unit_guid: 
         || channel_auras(ctx, unit_guid)
             .map(|aura| aura.spell_id)
             .chain(channelled_areas(ctx, unit_guid).map(|area| area.spell_id))
+            .chain(crate::quest::channel::active(ctx, unit_guid))
             .any(|id| spell(id).is_some_and(|spell| spell.channel_ends_on_movement()))
 }
 
@@ -312,6 +313,7 @@ pub(crate) fn casting_ms(ctx: &ReducerContext, unit_guid: u64) -> u32 {
         channel_auras(ctx, unit_guid)
             .map(|aura| aura.spell_id)
             .chain(channelled_areas(ctx, unit_guid).map(|area| area.spell_id))
+            .chain(crate::quest::channel::active(ctx, unit_guid))
             .filter_map(|spell_id| ctx.db.game_spell().spell_id().find(spell_id))
             .map(|spell| spell.duration_ms)
             .max()
@@ -1860,6 +1862,7 @@ fn delay_channel(ctx: &ReducerContext, caster_guid: u64, spell: &crate::Spell) {
         .iter()
         .map(|aura| aura.expires_at)
         .chain(areas.iter().map(|area| area.expires_at))
+        .chain(crate::quest::channel::deadline(ctx, caster_guid, spell_id))
         .max()
     else {
         return;
@@ -1905,6 +1908,12 @@ fn delay_channel(ctx: &ReducerContext, caster_guid: u64, spell: &crate::Spell) {
         area.expires_at = Timestamp::from_micros_since_unix_epoch(shortened(area.expires_at));
         ctx.db.game_ground_area().id().update(area);
     }
+    crate::quest::channel::shorten(
+        ctx,
+        caster_guid,
+        spell_id,
+        Timestamp::from_micros_since_unix_epoch(end_micros - delay),
+    );
     let channel_delays = ctx.db.game_channel_delay();
     channel_delays.caster_guid().delete(caster_guid);
     channel_delays.insert(ChannelDelay {
@@ -2033,6 +2042,7 @@ pub(crate) fn break_channel(ctx: &ReducerContext, caster_guid: u64) -> bool {
     let spell_ids: std::collections::BTreeSet<u32> = channel_auras(ctx, caster_guid)
         .map(|aura| aura.spell_id)
         .chain(channelled_areas(ctx, caster_guid).map(|area| area.spell_id))
+        .chain(crate::quest::channel::active(ctx, caster_guid))
         .chain(crate::gameobject::fishing::channel(ctx, caster_guid).map(|cast| cast.spell_id))
         .collect();
     ctx.db
@@ -2082,7 +2092,10 @@ pub(super) fn close_channel(ctx: &ReducerContext, caster_guid: u64, spell_id: u3
         .filter(|area| area.spell_id == spell_id)
         .collect();
     let fishing = crate::gameobject::fishing::cancel(ctx, caster_guid, spell_id);
-    let ended = fishing || !auras.is_empty() || !areas.is_empty();
+    let ended = crate::quest::channel::cancel(ctx, caster_guid, spell_id)
+        || fishing
+        || !auras.is_empty()
+        || !areas.is_empty();
     ctx.db
         .game_channel_delay()
         .caster_guid()
@@ -2127,13 +2140,11 @@ pub(super) struct ChannelAuraLoss {
     pub removed: bool,
     /// An Aura reached its own end before the channel's, as diminishing returns shorten one.
     cut_short: bool,
-    /// Several effects on one unit still represent one cast.
-    expired_targets: std::collections::BTreeSet<u64>,
 }
 
 impl ChannelAuraLoss {
     /// Damage moves every Aura's end together. Otherwise an early expiry cuts the channel short.
-    pub(super) fn record_expiry(&mut self, ctx: &ReducerContext, aura: &Aura, natural: bool) {
+    pub(super) fn record_expiry(&mut self, ctx: &ReducerContext, aura: &Aura) {
         let Some(spell) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
             return;
         };
@@ -2151,8 +2162,6 @@ impl ChannelAuraLoss {
             aura.applied_at.to_micros_since_unix_epoch() + i64::from(spell.duration_ms) * 1000;
         if !delayed && aura.expires_at.to_micros_since_unix_epoch() < channel_end {
             self.cut_short = true;
-        } else if natural && aura.target_guid != aura.caster_guid {
-            self.expired_targets.insert(aura.target_guid);
         }
     }
 }
@@ -2178,12 +2187,8 @@ pub(super) fn end_channel_that_lost_an_aura(
     if channel_auras(ctx, caster_guid).any(|aura| aura.spell_id == spell_id) {
         end_channel(ctx, caster_guid, spell_id);
     } else if loss.removed || loss.cut_short {
+        crate::quest::channel::cancel(ctx, caster_guid, spell_id);
         channel_cancelled(ctx, caster_guid, spell_id, None);
-    } else if spell.cast_flags & CAST_FLAG_RANGED_AUTO_REPEAT == 0 {
-        // Spell::update credits the channel itself after its final tick, separately from triggers.
-        for target in loss.expired_targets {
-            crate::quest::on_creature_spell_hit(ctx, caster_guid, target, spell_id);
-        }
     }
 }
 
@@ -2243,6 +2248,7 @@ pub(super) fn channel_spell_ids(ctx: &ReducerContext, unit_guid: u64) -> Vec<u32
     let mut spell_ids: Vec<u32> = channel_auras(ctx, unit_guid)
         .map(|aura| aura.spell_id)
         .chain(channelled_areas(ctx, unit_guid).map(|area| area.spell_id))
+        .chain(crate::quest::channel::active(ctx, unit_guid))
         .chain(crate::gameobject::fishing::channel(ctx, unit_guid).map(|cast| cast.spell_id))
         .chain(crate::summoning_ritual::channel_spell(ctx, unit_guid))
         .collect();

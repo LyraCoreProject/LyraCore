@@ -217,6 +217,20 @@ fn refuse_before_start(
     Ok(())
 }
 
+fn object_target(ctx: &ReducerContext, targets: &SpellCastTargets) -> Result<u64, CastGateRefusal> {
+    let guid = match targets.target_flags.get_gameobject() {
+        Some(GoTarget::Gameobject { gameobject }) => gameobject.guid(),
+        Some(GoTarget::ObjectUnk { object_unk }) => object_unk.guid(),
+        None => {
+            return Err(CastGateRefusal::other(
+                CastRefusalReason::BadTargets,
+                "missing GameObject target",
+            ))
+        }
+    };
+    Ok(super::object::server_id(ctx, guid))
+}
+
 /// A battleground's timed opening has no immediate GameObject to use.
 fn open_lock(
     ctx: &ReducerContext,
@@ -224,12 +238,7 @@ fn open_lock(
     spell: u32,
     targets: &SpellCastTargets,
 ) -> Result<Option<u64>, CastGateRefusal> {
-    let object = match targets.target_flags.get_gameobject() {
-        Some(GoTarget::Gameobject { gameobject }) => gameobject.guid(),
-        Some(GoTarget::ObjectUnk { object_unk }) => object_unk.guid(),
-        None => return Err("pick_lock: no GameObject target in cast".to_string().into()),
-    };
-    let object = super::object::server_id(ctx, object);
+    let object = object_target(ctx, targets)?;
     use crate::spell::tables::game_spell_effect;
     if spell == 1842
         && caster.map_id == 469
@@ -456,15 +465,25 @@ pub(super) fn receive(
                 open_lock(ctx, &caster, spell, &request.targets).map(|object| picked = object)
             }
             Route::Ordinary => {
-                if casts_on_item {
-                    let item = item_target(ctx, guid, request).map_err(|refusal| {
-                        CastGateRefusal::other(CastRefusalReason::ItemGone, String::from(refusal))
-                    })?;
+                let casts_on_object = crate::spell::cast::resolve::targets_object(effects);
+                if casts_on_item || casts_on_object {
+                    let target = if casts_on_object {
+                        object_target(ctx, &request.targets)?
+                    } else {
+                        item_target(ctx, guid, request)
+                            .map_err(|refusal| {
+                                CastGateRefusal::other(
+                                    CastRefusalReason::ItemGone,
+                                    String::from(refusal),
+                                )
+                            })?
+                            .guid
+                    };
                     crate::spell::begin_cast(
                         ctx,
                         &crate::spell::CastRequest {
                             client_initiated: true,
-                            item_target: Some(item.guid),
+                            item_target: Some(target),
                             ..crate::spell::CastRequest::new(guid, spell, caster.level as u8, guid)
                         },
                         crate::spell::CreatureSpellCasterAdmission::Living,

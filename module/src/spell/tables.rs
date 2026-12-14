@@ -1325,7 +1325,7 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, cause: Shed) {
             if aura.expires_at > now {
                 loss.removed = true;
             } else {
-                loss.record_expiry(ctx, &aura, cause == Shed::Expiry);
+                loss.record_expiry(ctx, &aura);
             }
         }
         let projections = touched.entry(aura.target_guid).or_default();

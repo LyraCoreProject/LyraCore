@@ -366,6 +366,45 @@ fn cancelling_the_channel_leaves_its_creature_objective_unchanged() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_channel_without_an_aura_credits_each_hit_creature_once_at_completion() {
+    let mut hunter = hunter("quest-channel-no-aura");
+    let bolt = 5_170_005;
+    seed_spell(
+        &hunter.shard,
+        bolt,
+        "Quest bolt",
+        &[
+            ("school_mask", &4),
+            ("duration_ms", &2000),
+            ("range_yd", &30),
+            ("is_negative", &true),
+            ("cast_flags", &(CAST_FLAG_ALWAYS_HIT | CAST_FLAG_CHANNELED)),
+        ],
+    );
+    for index in 0..2 {
+        seed_effect(
+            &hunter.shard,
+            bolt,
+            index,
+            &[
+                ("kind", &E_DAMAGE),
+                ("target", &T_TARGET_ENEMY),
+                ("base_points", &1),
+            ],
+        );
+    }
+    take_cast_quest(&hunter, bolt, 2);
+    let boar = hunter.wild_boar_at(25);
+    hunter.cast_at(bolt, boar);
+    assert_eq!(cast_counts(&hunter), "00");
+    hunter.advance_seconds(1);
+    assert_eq!(cast_counts(&hunter), "00");
+    hunter.advance_seconds(2);
+    assert_eq!(cast_counts(&hunter), "10");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn two_damage_effects_on_one_creature_credit_one_cast_at_impact() {
     let mut hunter = hunter("quest-cast-impact");
     let bolt = 5_170_004;
