@@ -981,11 +981,19 @@ pub(crate) fn played_at_update(now_secs: u64, session_start_micros: u64, pool: u
     pool.saturating_add(u32::try_from(elapsed_secs).unwrap_or(u32::MAX))
 }
 
+pub(crate) fn persist_entity(ctx: &ReducerContext, entity: &WorldEntity, set_offline: bool) {
+    store_entity(ctx, entity, set_offline, false);
+}
+
+pub(crate) fn checkpoint_entity(ctx: &ReducerContext, entity: &WorldEntity) {
+    store_entity(ctx, entity, false, true);
+}
+
 #[expect(
     clippy::disallowed_fields,
     reason = "a Character's saved position is its stored position"
 )]
-pub(crate) fn persist_entity(ctx: &ReducerContext, entity: &WorldEntity, set_offline: bool) {
+fn store_entity(ctx: &ReducerContext, entity: &WorldEntity, set_offline: bool, keep_playing: bool) {
     let chars = ctx.db.game_character();
     if let Some(mut c) = chars.guid().find(entity.guid) {
         c.x = entity.x;
@@ -1023,7 +1031,11 @@ pub(crate) fn persist_entity(ctx: &ReducerContext, entity: &WorldEntity, set_off
             c.session_start_micros,
             c.played_total_secs,
         );
-        c.session_start_micros = 0;
+        c.session_start_micros = if keep_playing {
+            crate::time::now(ctx).to_micros_since_unix_epoch().max(0) as u64
+        } else {
+            0
+        };
         c.resting = entity.resting;
         if set_offline {
             c.online = false;

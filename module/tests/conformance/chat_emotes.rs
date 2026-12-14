@@ -291,9 +291,31 @@ fn player_commands_answer_privately_and_dismount_removes_the_mount_spell() {
     );
     command(0, ".account", Some("Your account level is: 0"));
     command(5, "!Acc", Some("Your account level is: 0"));
+    let saved_money = || {
+        shard.query_rows(&format!(
+            "SELECT money FROM game_character WHERE guid = {guid}"
+        ))[0]["money"]
+            .parse::<u32>()
+            .unwrap()
+    };
+    shard.assert_sql(&format!(
+        "UPDATE game_native_player SET next_save_micros = 0 WHERE character_guid = {guid}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET money = 131 WHERE guid = {guid}"
+    ));
     command(5, "!save", Some("Player saved."));
+    assert_eq!(saved_money(), 131);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET money = 132 WHERE guid = {guid}"
+    ));
     command(0, ".sa", Some("Player saved."));
     command(0, ".save", Some("Player saved."));
+    assert_eq!(
+        saved_money(),
+        131,
+        "a repeated acknowledgement does not bypass the save timer"
+    );
     command(
         0,
         ".dismount",

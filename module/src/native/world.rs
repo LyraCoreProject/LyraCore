@@ -461,6 +461,7 @@ fn open_world_session(
         current_banker_guid: 0,
         release_timer,
         cinematic_active,
+        next_save_micros: super::save::first(ctx),
     });
 }
 
@@ -595,6 +596,7 @@ pub(super) fn detach(ctx: &ReducerContext, player: &NativePlayer, departure: Cha
     if departure == CharacterDeparture::Transfer {
         super::realm_party::transferred(ctx, guid);
     } else {
+        crate::xp::clear_personal_rate(ctx, guid);
         super::chat::end_whispers(ctx, guid);
         super::realm_party::presence(ctx, guid, false);
     }

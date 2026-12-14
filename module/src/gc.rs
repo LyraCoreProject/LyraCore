@@ -36,6 +36,7 @@ pub fn reap_movement_events(ctx: &ReducerContext, _schedule: EventReaperSchedule
     crate::channel::sweep_expired(ctx);
     crate::bridge::sweep_expired(ctx);
     crate::group::sweep_expired(ctx);
+    crate::native::save::due(ctx);
     crate::trade::sweep_expired(ctx);
     crate::auction::sweep_expired(ctx);
     crate::world::sweep_expired(ctx);

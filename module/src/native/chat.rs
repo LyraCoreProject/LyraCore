@@ -447,9 +447,11 @@ pub(super) fn receive(
                         crate::account_data::clear(ctx, account_id);
                         Some("Saved account data cleared.".into())
                     }
-                    // Live state is already durable. persist_entity closes the played-time span.
                     Some(PlayerCommand::PersonalXpRate(raw)) => Some(modify_xp(ctx, guid, raw)),
-                    Some(PlayerCommand::Save) => Some("Player saved.".into()),
+                    Some(PlayerCommand::Save) => {
+                        super::save::requested(ctx, guid);
+                        Some("Player saved.".into())
+                    }
                     Some(PlayerCommand::Dismount) => {
                         if crate::taxi::is_in_flight(ctx, guid) {
                             Some("Cannot do that while flying.".into())
