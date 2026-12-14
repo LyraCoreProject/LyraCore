@@ -495,6 +495,8 @@ fn fixture_character(guid: u64, name: &str) -> crate::character::Character {
         respec_count: 2,
         last_respec_secs: 1_700_000_000,
         rename_required: true,
+        home_area: 87,
+        rested_fraction: 0.625,
         death_expire_micros: 333,
         pending_instance_id: 0,
         gm_level: 1,
@@ -677,7 +679,7 @@ fn watched_faction_selection_and_clear_cross_with_the_character() {
 fn escrow_from_before_the_watched_column_imports_with_no_selection() {
     let src = FakeDb::populated(GUID);
     let mut blob = export(&src, GUID, XFER, DEST);
-    blob.character_row.truncate(blob.character_row.len() - 30);
+    blob.character_row.truncate(blob.character_row.len() - 38);
     let mut dst = FakeDb::new();
     apply_import_blob(&mut dst, XFER, wire(&blob)).unwrap();
     assert_eq!(dst.with_char(GUID, |c| c.watched_faction_index), -1);
@@ -692,7 +694,7 @@ fn escrow_from_before_the_watched_column_imports_with_no_selection() {
 fn escrow_from_before_the_rest_state_column_imports_with_zero_state() {
     let src = FakeDb::populated(GUID);
     let mut blob = export(&src, GUID, XFER, DEST);
-    blob.character_row.truncate(blob.character_row.len() - 26);
+    blob.character_row.truncate(blob.character_row.len() - 34);
     let mut dst = FakeDb::new();
     apply_import_blob(&mut dst, XFER, wire(&blob)).unwrap();
     assert_eq!(dst.with_char(GUID, |c| c.rest_state), 0);
@@ -705,7 +707,7 @@ fn escrow_from_before_the_rest_state_column_imports_with_zero_state() {
 fn escrow_from_before_the_drunk_value_column_imports_sober() {
     let src = FakeDb::populated(GUID);
     let mut blob = export(&src, GUID, XFER, DEST);
-    blob.character_row.truncate(blob.character_row.len() - 25);
+    blob.character_row.truncate(blob.character_row.len() - 33);
     let mut dst = FakeDb::new();
     apply_import_blob(&mut dst, XFER, wire(&blob)).unwrap();
     assert_eq!(dst.with_char(GUID, |c| c.drunk_value), 0);
@@ -721,7 +723,7 @@ fn escrow_from_before_the_drunk_value_column_imports_sober() {
 fn escrow_from_before_the_hide_equipment_column_imports_with_everything_shown() {
     let src = FakeDb::populated(GUID);
     let mut blob = export(&src, GUID, XFER, DEST);
-    blob.character_row.truncate(blob.character_row.len() - 23);
+    blob.character_row.truncate(blob.character_row.len() - 31);
     let mut dst = FakeDb::new();
     apply_import_blob(&mut dst, XFER, wire(&blob)).unwrap();
     assert_eq!(dst.with_char(GUID, |c| c.hide_equipment_flags), 0);
@@ -742,7 +744,7 @@ fn the_hidden_helm_and_cloak_cross_with_the_character() {
 fn escrow_from_before_the_pvp_columns_imports_unflagged() {
     let src = FakeDb::populated(GUID);
     let mut blob = export(&src, GUID, XFER, DEST);
-    blob.character_row.truncate(blob.character_row.len() - 19);
+    blob.character_row.truncate(blob.character_row.len() - 27);
     let mut dst = FakeDb::new();
     apply_import_blob(&mut dst, XFER, wire(&blob)).unwrap();
     assert_eq!(
@@ -778,7 +780,7 @@ fn the_drunk_value_crosses_with_the_character() {
 fn escrow_from_before_the_form_power_column_imports_with_no_form_pool() {
     let src = FakeDb::populated(GUID);
     let mut blob = export(&src, GUID, XFER, DEST);
-    blob.character_row.truncate(blob.character_row.len() - 17);
+    blob.character_row.truncate(blob.character_row.len() - 25);
     let mut dst = FakeDb::new();
     apply_import_blob(&mut dst, XFER, wire(&blob)).unwrap();
     assert_eq!(dst.with_char(GUID, |c| c.form_power), 0);
@@ -802,7 +804,7 @@ fn the_own_pool_and_the_form_pool_cross_with_the_character() {
 fn escrow_from_before_the_level_played_column_counts_the_level_from_the_first_login() {
     let src = FakeDb::populated(GUID);
     let mut blob = export(&src, GUID, XFER, DEST);
-    blob.character_row.truncate(blob.character_row.len() - 13);
+    blob.character_row.truncate(blob.character_row.len() - 21);
     let mut dst = FakeDb::new();
     apply_import_blob(&mut dst, XFER, wire(&blob)).unwrap();
     assert_eq!(dst.with_char(GUID, |c| c.level_played_start_secs), 0);
@@ -813,7 +815,7 @@ fn escrow_from_before_the_level_played_column_counts_the_level_from_the_first_lo
 fn escrow_without_a_reset_date_preserves_the_multiplier() {
     let src = FakeDb::populated(GUID);
     let mut blob = export(&src, GUID, XFER, DEST);
-    blob.character_row.truncate(blob.character_row.len() - 9);
+    blob.character_row.truncate(blob.character_row.len() - 17);
     let mut dst = FakeDb::new();
     apply_import_blob(&mut dst, XFER, wire(&blob)).unwrap();
     assert_eq!(dst.with_char(GUID, |c| c.last_respec_secs), 0);
@@ -822,10 +824,29 @@ fn escrow_without_a_reset_date_preserves_the_multiplier() {
 }
 
 #[test]
+fn bind_subarea_and_fractional_rest_survive_transfer_with_legacy_zone_fallback() {
+    let src = FakeDb::populated(GUID);
+    for legacy in [false, true] {
+        let mut blob = export(&src, GUID, XFER, DEST);
+        if legacy {
+            blob.character_row.truncate(blob.character_row.len() - 8);
+        }
+        let mut dst = FakeDb::new();
+        apply_import_blob(&mut dst, XFER, wire(&blob)).unwrap();
+        dst.with_char(GUID, |c| {
+            assert_eq!(c.home_zone, 12);
+            assert_eq!(c.bind_area(), if legacy { 12 } else { 87 });
+            assert_eq!(c.rested_fraction, if legacy { 0.0 } else { 0.625 });
+            assert!(c.rename_required);
+        });
+    }
+}
+
+#[test]
 fn escrow_before_the_rename_flag_keeps_the_reset_date() {
     let src = FakeDb::populated(GUID);
     let mut blob = export(&src, GUID, XFER, DEST);
-    blob.character_row.pop();
+    blob.character_row.truncate(blob.character_row.len() - 9);
     let mut dst = FakeDb::new();
     apply_import_blob(&mut dst, XFER, wire(&blob)).unwrap();
     assert!(!dst.with_char(GUID, |c| c.rename_required));
@@ -835,7 +856,8 @@ fn escrow_before_the_rename_flag_keeps_the_reset_date() {
 #[test]
 fn partial_suffix_columns_and_unknown_trailing_columns_refuse_before_import() {
     for partial_bytes in [
-        2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 14, 15, 16, 20, 21, 22, 24, 27, 28, 29,
+        1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 18, 19, 20, 22, 23, 24, 28, 29, 30, 32,
+        35, 36, 37,
     ] {
         let src = FakeDb::populated(GUID);
         let mut blob = export(&src, GUID, XFER, DEST);

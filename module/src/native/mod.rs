@@ -558,6 +558,11 @@ fn send_to_character(
     true
 }
 
+pub(crate) fn rested_xp_changed(ctx: &ReducerContext, guid: u64, balance: u32) {
+    let (opcode, body) = codec::build_rested_xp_values(guid, balance);
+    send_raw_to_character(ctx, guid, opcode, body);
+}
+
 fn send_raw_to_character(ctx: &ReducerContext, guid: u64, opcode: u16, body: Vec<u8>) -> bool {
     send_packets_to_character(ctx, guid, [Packet { opcode, body }])
 }

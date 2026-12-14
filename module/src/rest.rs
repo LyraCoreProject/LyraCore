@@ -7,10 +7,11 @@ use crate::{
 };
 use lyracore_shared::{constants::player_flags, packing};
 
-pub(crate) fn rest_state_after_bonus(previous: u8, bonus: u32, level: u8) -> u8 {
-    if u32::from(level) >= crate::xp::LEVEL_CAP || bonus <= 1 {
+pub(crate) fn rest_state_after_bonus(previous: u8, bonus: u32, fraction: f32, level: u8) -> u8 {
+    let bonus = bonus as f32 + fraction;
+    if u32::from(level) >= crate::xp::LEVEL_CAP || bonus <= 1.0 {
         packing::REST_STATE_NORMAL
-    } else if bonus > 10 || previous == packing::REST_STATE_RESTED {
+    } else if bonus > 10.0 || previous == packing::REST_STATE_RESTED {
         packing::REST_STATE_RESTED
     } else {
         packing::REST_STATE_NORMAL
@@ -143,11 +144,19 @@ fn set_resting(ctx: &ReducerContext, mover: &mut WorldEntity, now_resting: bool)
         if now_resting {
             c.rested_since_micros = now as u64;
         } else {
-            let elapsed = (now as u64).saturating_sub(c.rested_since_micros);
-            c.rested_xp = crate::xp::rest_accrue_live(c.rested_xp, elapsed, mover.level);
+            let previous = c.rested_xp;
+            accrue_due(&mut c, mover.level, now as u64 / 1_000_000);
+            if previous != c.rested_xp {
+                crate::native::rested_xp_changed(ctx, mover.guid, c.rested_xp);
+            }
             c.rested_since_micros = 0;
         }
-        c.rest_state = rest_state_after_bonus(c.rest_state, c.rested_xp, mover.level as u8);
+        c.rest_state = rest_state_after_bonus(
+            c.rest_state,
+            c.rested_xp,
+            c.rested_fraction,
+            mover.level as u8,
+        );
         set_rest_state_byte(mover, c.rest_state);
         chars.guid().update(c);
     }
@@ -157,10 +166,34 @@ pub(crate) fn materialize_on_logout(c: &mut crate::character::Character, now_mic
     if c.rested_since_micros == 0 {
         return;
     }
-    let elapsed = (now_micros as u64).saturating_sub(c.rested_since_micros);
-    c.rested_xp = crate::xp::rest_accrue_live(c.rested_xp, elapsed, c.level as u32);
-    c.rest_state = rest_state_after_bonus(c.rest_state, c.rested_xp, c.level);
+    let level = u32::from(c.level);
+    accrue_due(c, level, now_micros as u64 / 1_000_000);
     c.rested_since_micros = 0;
+}
+
+const REST_SECONDS: u64 = 10;
+
+fn elapsed_rest(since_micros: u64, now_secs: u64) -> Option<u64> {
+    let elapsed = now_secs.saturating_sub(since_micros / 1_000_000);
+    (since_micros != 0 && elapsed >= REST_SECONDS).then_some(elapsed)
+}
+
+pub(crate) fn accrue_due(c: &mut crate::Character, level: u32, now_secs: u64) {
+    let Some(elapsed) = elapsed_rest(c.rested_since_micros, now_secs) else {
+        return;
+    };
+    let previous = (c.rested_xp, c.rested_fraction);
+    c.rested_xp = crate::xp::rest_pool_after(
+        c.rested_xp,
+        &mut c.rested_fraction,
+        elapsed * 1_000_000,
+        level,
+    );
+    if previous != (c.rested_xp, c.rested_fraction) {
+        c.rested_since_micros = now_secs * 1_000_000;
+    }
+    c.rest_state =
+        rest_state_after_bonus(c.rest_state, c.rested_xp, c.rested_fraction, level as u8);
 }
 
 #[cfg(feature = "debug_reducers")]
@@ -187,29 +220,27 @@ pub fn debug_check_rest_at(
 }
 
 crate::game_tick_pass!(fn rested_accrue_pass(ctx) {
-    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
-    const QUANTUM_MICROS: i64 = 30_000_000;
-    const TICK_MICROS: i64 = 500_000;
-    if now.rem_euclid(QUANTUM_MICROS) >= TICK_MICROS {
-        return;
-    }
+    let now = crate::time::now_secs(ctx);
+    let cutoff = (now.saturating_sub(REST_SECONDS) + 1) * 1_000_000;
     let chars = ctx.db.game_character();
-    let resting: Vec<crate::character::Character> = chars
-        .iter()
-        .filter(|c| c.resting && c.rested_since_micros > 0)
+    let resting: Vec<_> = chars
+        .by_rest_since()
+        .filter(1u64..cutoff)
+        .filter(|c| c.resting)
         .filter(|c| !crate::transfer::is_in_transit(ctx, c.guid))
         .collect();
     for mut c in resting {
         let Some(mut entity) = ctx.db.game_world_entity().guid().find(c.guid) else {
             continue;
         };
-        let elapsed = (now as u64).saturating_sub(c.rested_since_micros);
-        let grown = crate::xp::rest_accrue_live(c.rested_xp, elapsed, entity.level);
-        if grown > c.rested_xp {
-            c.rested_xp = grown;
-            c.rested_since_micros = now as u64;
-            let previous = c.rest_state;
-            c.rest_state = rest_state_after_bonus(previous, grown, entity.level as u8);
+        let previous = c.rest_state;
+        let balance = c.rested_xp;
+        let since = c.rested_since_micros;
+        accrue_due(&mut c, entity.level, now);
+        if c.rested_since_micros != since || c.rest_state != previous {
+            if balance != c.rested_xp {
+                crate::native::rested_xp_changed(ctx, c.guid, c.rested_xp);
+            }
             if c.rest_state != previous {
                 set_rest_state_byte(&mut entity, c.rest_state);
                 entity.update(ctx);
@@ -229,30 +260,45 @@ mod tests {
     use lyracore_shared::packing::{REST_STATE_NORMAL, REST_STATE_RESTED};
 
     #[test]
+    fn inn_clock_follows_the_character_and_fractional_thresholds() {
+        assert_eq!(super::elapsed_rest(13_750_000, 22), None);
+        assert_eq!(super::elapsed_rest(13_750_000, 23), Some(10));
+        assert_eq!(super::elapsed_rest(0, 23), None);
+        assert_eq!(
+            rest_state_after_bonus(REST_STATE_NORMAL, 10, 0.1, 1),
+            REST_STATE_RESTED
+        );
+        assert_eq!(
+            rest_state_after_bonus(REST_STATE_RESTED, 1, 0.1, 1),
+            REST_STATE_RESTED
+        );
+    }
+
+    #[test]
     fn rest_state_follows_bonus_thresholds_and_holds_between_them() {
         assert_eq!(
-            rest_state_after_bonus(REST_STATE_NORMAL, 11, 1),
+            rest_state_after_bonus(REST_STATE_NORMAL, 11, 0.0, 1),
             REST_STATE_RESTED
         );
         assert_eq!(
-            rest_state_after_bonus(REST_STATE_RESTED, 10, 1),
+            rest_state_after_bonus(REST_STATE_RESTED, 10, 0.0, 1),
             REST_STATE_RESTED
         );
         assert_eq!(
-            rest_state_after_bonus(REST_STATE_RESTED, 2, 1),
+            rest_state_after_bonus(REST_STATE_RESTED, 2, 0.0, 1),
             REST_STATE_RESTED
         );
         assert_eq!(
-            rest_state_after_bonus(REST_STATE_RESTED, 1, 1),
+            rest_state_after_bonus(REST_STATE_RESTED, 1, 0.0, 1),
             REST_STATE_NORMAL
         );
         assert_eq!(
-            rest_state_after_bonus(REST_STATE_NORMAL, 10, 1),
+            rest_state_after_bonus(REST_STATE_NORMAL, 10, 0.0, 1),
             REST_STATE_NORMAL
         );
-        assert_eq!(rest_state_after_bonus(0, 5, 1), REST_STATE_NORMAL);
+        assert_eq!(rest_state_after_bonus(0, 5, 0.0, 1), REST_STATE_NORMAL);
         assert_eq!(
-            rest_state_after_bonus(REST_STATE_RESTED, 100, 60),
+            rest_state_after_bonus(REST_STATE_RESTED, 100, 0.0, 60),
             REST_STATE_NORMAL
         );
     }

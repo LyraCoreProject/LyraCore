@@ -137,6 +137,7 @@ pub mod idx {
     pub const PLAYER_RANGED_CRIT_PERCENTAGE: u16 = 1110;
     pub const PLAYER_EXPLORED_ZONES_1: u16 = 1111;
     pub const EXPLORED_ZONES_WORDS: u16 = 64;
+    pub const PLAYER_REST_STATE_EXPERIENCE: u16 = 1175;
     pub const PLAYER_FIELD_COINAGE: u16 = 1176;
     /// Five stats each, written as floats.
     pub const PLAYER_FIELD_POSSTAT0: u16 = 1177;

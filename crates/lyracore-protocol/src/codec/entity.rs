@@ -59,6 +59,7 @@ pub struct EntityView {
     pub player_bytes_3: u32,
     pub player_flags: u32,
     pub xp: u32,
+    pub rested_xp: u32,
     pub next_level_xp: u32,
     pub money: u32,
     pub unit_bytes_1: u32, // UNIT_FIELD_BYTES_1 byte 3 carries UNIT_VIS_FLAG_GHOST.
@@ -552,6 +553,7 @@ fn set_character_fields(
     if is_self {
         fields
             .set_u32(idx::PLAYER_XP, entity.xp)
+            .set_u32(idx::PLAYER_REST_STATE_EXPERIENCE, entity.rested_xp)
             .set_u32(idx::PLAYER_NEXT_LEVEL_XP, entity.next_level_xp)
             .set_u32(idx::PLAYER_FIELD_COINAGE, entity.money)
             .set_u32(
