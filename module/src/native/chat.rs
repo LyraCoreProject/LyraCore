@@ -1,3 +1,4 @@
+mod info;
 use lyracore_protocol::{
     codec,
     messages::vanilla::{
@@ -81,6 +82,8 @@ enum PlayerCommand {
     Help,
     HelpTopic(&'static str),
     ServerMotd,
+    ServerInfo,
+    GmInGame,
     WhisperRestriction(Option<bool>),
     InvalidWhisperRestriction,
 }
@@ -311,6 +314,10 @@ fn player_command(body: &str) -> Option<PlayerCommand> {
         } else {
             PlayerCommand::HelpTopic(player_help(args))
         })
+    } else if abbreviation(name, "gm", 1) && abbreviation(subcommand, "ingame", 1) {
+        Some(PlayerCommand::GmInGame)
+    } else if abbreviation(name, "server", 1) && abbreviation(subcommand, "info", 2) {
+        Some(PlayerCommand::ServerInfo)
     } else if abbreviation(name, "server", 1) && abbreviation(subcommand, "motd", 1) {
         Some(PlayerCommand::ServerMotd)
     } else {
@@ -490,6 +497,8 @@ pub(super) fn receive(
                     Some(PlayerCommand::Commands) => Some(COMMANDS.into()),
                     Some(PlayerCommand::Help) => Some(format!("{NO_HELP}\n{COMMANDS}")),
                     Some(PlayerCommand::HelpTopic(text)) => Some(text.into()),
+                    Some(PlayerCommand::GmInGame) => Some(info::staff(ctx, guid)),
+                    Some(PlayerCommand::ServerInfo) => Some(info::server(ctx, guid)),
                     Some(PlayerCommand::ServerMotd) => Some(server_motd(ctx, guid)),
                     Some(PlayerCommand::InvalidWhisperRestriction) => Some(INVALID_ON_OFF.into()),
                     Some(PlayerCommand::WhisperRestriction(change)) => {
