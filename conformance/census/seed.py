@@ -1,4 +1,4 @@
-"""Supply missing Tier 1 rows for single-player delivery quests."""
+"""Supply missing Tier 1 rows for single-player quest transactions."""
 import sqlite3
 import tomllib
 
@@ -29,6 +29,10 @@ def statements(path):
                     values.append(row[f"{source}{n}"])
             yield f"INSERT INTO game_faction ({','.join(fields)}) VALUES ({','.join(map(str, values))})"
     race = {"human": 1, "orc": 2}[scenario["fixtures"][0]["race"]]
+    if race == 2:
+        start = db.execute("SELECT map, zone, position_x, position_y, position_z, orientation FROM playercreateinfo WHERE race=2 AND class=1").fetchone()
+        yield "DELETE FROM game_start_position WHERE race_class = 513"
+        yield f"INSERT INTO game_start_position (race_class,race,class,map_id,zone_id,x,y,z,orientation,display_id) VALUES (513,2,1,{','.join(map(str, start))},51)"
     if level > 1 or race == 2:
         key = (race << 16) + 256 + level
         stats = db.execute("SELECT str,agi,sta,inte,spi FROM player_levelstats WHERE race=? AND class=1 AND level=?", (race, level)).fetchone()
