@@ -1,6 +1,7 @@
 //! Named creature callbacks from vmangos d9173eca, Wailing Caverns, Naxxramas and Kalimdor.
 mod marks;
 pub(crate) mod naxx;
+pub(crate) mod noth;
 pub(crate) mod orders;
 pub(crate) mod peon;
 mod web;
@@ -96,6 +97,7 @@ pub(super) fn reset(ctx: &ReducerContext, unit: &WorldEntity) {
         THADDIUS
             | ROTTING
             | DISEASED
+            | noth::BOSS
             | widow::BOSS
             | web::BOSS
             | naxx::STALAGG
@@ -211,7 +213,7 @@ pub(super) fn aggro(ctx: &ReducerContext, unit: &WorldEntity) {
     if unit.map_id == 533
         && matches!(
             unit.entry,
-            THADDIUS | ROTTING | DISEASED | widow::BOSS | web::BOSS | naxx::STALAGG
+            THADDIUS | ROTTING | DISEASED | noth::BOSS | widow::BOSS | web::BOSS | naxx::STALAGG
         )
         && ctx
             .db
@@ -221,6 +223,7 @@ pub(super) fn aggro(ctx: &ReducerContext, unit: &WorldEntity) {
             .is_none()
     {
         let delay = match unit.entry {
+            noth::BOSS => noth::interval(ctx.random()),
             widow::BOSS => 60001,
             web::BOSS => 20001,
             naxx::STALAGG => naxx::PULL_MS,
@@ -339,6 +342,7 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
         };
         match unit.entry {
             orders::CAPTAIN | orders::WARRIOR => orders::update(ctx, row, &unit, now),
+            noth::BOSS => noth::update(ctx, row, &unit, now),
             widow::BOSS => widow::update(ctx, row, &unit, victim.guid, now),
             web::BOSS => web::update(ctx, row, &unit, now),
             ROTTING | DISEASED => maggot(ctx, &row, &unit),
