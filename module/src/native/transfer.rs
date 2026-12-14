@@ -289,7 +289,7 @@ pub(super) fn begin_character(
         o: character.orientation,
     };
     let account = bsatn::to_vec(&account).map_err(|error| error.to_string())?;
-    let session = bsatn::to_vec(&session).map_err(|error| error.to_string())?;
+    let session = super::realm_shard::session_blob(ctx, &session);
     let world_session = ctx
         .db
         .game_native_player()
@@ -1562,7 +1562,6 @@ mod tests {
             gm_level: u8::MAX,
         };
         let session = crate::auth::Session {
-            locale: 0,
             account_id: u64::MAX,
             session_key: vec![0xff; 40],
             identity,

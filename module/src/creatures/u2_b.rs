@@ -132,7 +132,7 @@ fn reset_motion(ctx: &ReducerContext, guid: u64) {
     {
         super::eventai::movement::initialize_group_motion(ctx, guid);
         super::leg::stop(ctx, &mut unit);
-        ctx.db.game_world_entity().guid().update(unit);
+        unit.update(ctx);
     }
 }
 

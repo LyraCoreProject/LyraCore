@@ -2078,7 +2078,7 @@ fn encage_emberseer_skips_dead_and_nonlocal_creatures() {
         .entry(FRIEND, 9816)
         .creature(8200, point(1.0))
         .entry(8200, 9816)
-        .corpse(8200)
+        .slain(8200)
         .creature(8201, point(2.0))
         .entry(8201, 9816)
         .in_instance(8201, 5)

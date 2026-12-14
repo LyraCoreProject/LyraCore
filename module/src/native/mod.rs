@@ -324,7 +324,6 @@ mod proof {
 
         fn session() -> Session {
             Session {
-                locale: 0,
                 account_id: 7,
                 session_key: vec![0x5a; 40],
                 identity: Some(Identity::from_byte_array([1; 32])),
