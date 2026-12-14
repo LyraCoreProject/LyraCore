@@ -1727,10 +1727,30 @@ fn activate_door_or_button(ctx: &ReducerContext, object: &mut GameObject) -> boo
 
 pub(crate) fn use_door_or_button(
     ctx: &ReducerContext,
-    mut object: GameObject,
+    object: GameObject,
     template: &GameObjectTemplate,
 ) {
+    switch_door_or_button(ctx, object, template, false);
+}
+
+pub(crate) fn use_alternative_door_or_button(
+    ctx: &ReducerContext,
+    object: GameObject,
+    template: &GameObjectTemplate,
+) {
+    switch_door_or_button(ctx, object, template, true);
+}
+
+fn switch_door_or_button(
+    ctx: &ReducerContext,
+    mut object: GameObject,
+    template: &GameObjectTemplate,
+    alternative: bool,
+) {
     if activate_door_or_button(ctx, &mut object) {
+        if alternative && object.state == 1 {
+            object.state = 2;
+        }
         object.respawn_at_micros = reset_deadline(
             now_micros(ctx),
             template.type_id,

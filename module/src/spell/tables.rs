@@ -817,6 +817,7 @@ impl Aura {
     pub(crate) fn insert_from_item(self, ctx: &ReducerContext, item_guid: u64) -> Self {
         let aura = ctx.db.game_aura().insert(self);
         crate::pass::forget_auras(aura.target_guid);
+        crate::encounter::blackrock_depths::exploding_heart::applied(ctx, &aura);
         super::periodic_tick::arm_for(ctx, &aura);
         if item_guid != 0 {
             ctx.db.game_item_aura().insert(ItemAura {
@@ -959,6 +960,7 @@ impl Aura {
         let previous = auras.id().find(id);
         auras.id().delete(id);
         if let Some(aura) = &previous {
+            crate::encounter::blackrock_depths::exploding_heart::removed(ctx, aura);
             crate::pass::forget_auras(aura.target_guid);
         }
         super::stacking::dr_window_on_removal(ctx, id);

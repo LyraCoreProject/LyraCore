@@ -77,6 +77,16 @@ function = "death_ray_fires_the_accumulated_damage_at_the_current_target_only_on
 rung = "unit"
 
 [[tests]]
+path = "module/src/encounter/dungeons/blackrock_spire/rookery.rs"
+function = "both_freezes_replace_only_effect_zero_even_when_the_egg_is_active"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/blackrock_depths/exploding_heart.rs"
+function = "exploding_heart_needs_five_stacks_and_five_yards_from_the_original_position"
+rung = "unit"
+
+[[tests]]
 path = "module/src/spell/cast/scripted_effect/summon.rs"
 function = "eranikus_whisper_draws_from_all_eight_lines_only_for_poison_cloud"
 rung = "unit"
@@ -2348,18 +2358,6 @@ description = "A dispel sends neither SMSG_SPELLDISPELLOG for successes nor SMSG
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_dispel"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDispel at 2575–2604 sends each nonempty result list to nearby clients."
-
-[[known_gaps]]
-description = "Five Fat Finger Exploding Heart Technique (27673) never checks movement on its ticks. At five stacks, moving at least five yards from the initial position should trigger Exploding Heart (27676) and end the Aura."
-path = "importer/src/spell.rs"
-symbol = "resolve_effect_kind"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:2301 spell_five_fat_finger_exploding_heart_technique (registration 2443). The importer maps the Aura without this callback."
-
-[[known_gaps]]
-description = "Freeze Rookery Egg (15748 and 16028) lacks the first-effect replacement that activates a ready egg with UseDoorOrButton(0, true) and suppresses the default effect even when the egg is already active."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/instance_blackrock_spire.cpp:958 spell_ubrs_freeze_rookery_egg (registration 1001). importer/src/vmangos_spell.rs:343-348 records this binding as unsupported and the generic effect lacks this rule."
 
 [[known_gaps]]
 description = "Winter Wondervolt (26275) replaces the target’s transformations, but a GameObject trap cast measures the one-yard limit from the user instead of the trap."

@@ -574,9 +574,10 @@ impl ItemUseTarget {
         match self {
             Self::Unit(guid) => request.target_guid = guid,
             Self::Item(guid) => request.item_target = Some(guid),
-            // Only a matching opener uses the non-unit slot for a gameobject.
+            // Object spells use the non-unit slot for their gameobject.
             Self::GameObject(guid)
                 if id == crate::instance::molten_core::DOUSE
+                    || crate::encounter::dungeons::blackrock_spire::rookery::freezes_egg(id)
                     || super::lockpicking::instance_lock(id, item.entry).is_some() =>
             {
                 request.item_target = Some(guid);

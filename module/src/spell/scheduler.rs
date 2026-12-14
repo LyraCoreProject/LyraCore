@@ -1250,7 +1250,9 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
         if aura.eff_kind == A_FLAG {
             scripted_aura::tick(ctx, &aura);
         } else {
-            fire_self_trigger(ctx, &aura);
+            crate::encounter::blackrock_depths::exploding_heart::tick(ctx, aura, |aura| {
+                fire_self_trigger(ctx, aura)
+            });
         }
     }
 

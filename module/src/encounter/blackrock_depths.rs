@@ -1,5 +1,6 @@
 //! vmangos d9173eca blackrock_depths.h and instance_blackrock_depths.cpp::SetData.
 pub(crate) mod bar;
+pub(crate) mod exploding_heart;
 pub(crate) mod seven;
 
 use lyracore_package_delta::packed_gameobject_spawn_guid;
