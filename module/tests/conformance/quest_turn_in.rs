@@ -419,6 +419,30 @@ fn a_quest_with_items_shows_the_request_window_until_the_items_are_handed_in() {
         None,
     );
     assert_eq!(opcodes(&offer), [SMSG_QUESTGIVER_OFFER_REWARD]);
+
+    let slot: u16 = item_slots(&shard, guid, FIXTURE_REINS)[0].parse().unwrap();
+    let field = 486 + 2 * slot;
+    let replies = quest_request(
+        &mut connection,
+        CMSG_QUESTGIVER_CHOOSE_REWARD,
+        giver,
+        OBJECTIVE_QUEST,
+        Some(0),
+    );
+    let reward = shard.query_rows(&format!("SELECT guid, slot FROM game_item_instance WHERE owner_guid = {guid} AND entry = {FIXTURE_BLADE}"));
+    assert_eq!(reward[0]["slot"], slot.to_string());
+    let reward_guid: u64 = reward[0]["guid"].parse().unwrap();
+    let changes: Vec<_> = character_updates(&replies, guid)
+        .into_iter()
+        .filter_map(|fields| {
+            Some(u64::from(*fields.get(&field)?) | (u64::from(fields[&(field + 1)]) << 32))
+        })
+        .collect();
+    assert_eq!(
+        changes,
+        [reward_guid],
+        "only the final reward occupies the consumed slot"
+    );
 }
 
 #[test]

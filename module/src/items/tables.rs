@@ -409,7 +409,11 @@ impl ItemInstance {
 
     /// Deleting a worn item rewrites its owner's Character row; re-read a row held across it.
     pub(crate) fn delete(ctx: &ReducerContext, guid: u64) -> bool {
-        let Some(row) = Self::remove_stack(ctx, guid) else {
+        Self::delete_for_exchange(ctx, guid, false)
+    }
+
+    pub(super) fn delete_for_exchange(ctx: &ReducerContext, guid: u64, slot_reused: bool) -> bool {
+        let Some(row) = Self::remove_stack_inner(ctx, guid, slot_reused) else {
             return false;
         };
         delivery_changed(ctx, &row, DeliveryChange::Removed(row.stack_count));
@@ -418,6 +422,10 @@ impl ItemInstance {
 
     /// A merge removes the emptied stack without taking its units from the owner.
     pub(super) fn remove_stack(ctx: &ReducerContext, guid: u64) -> Option<Self> {
+        Self::remove_stack_inner(ctx, guid, false)
+    }
+
+    fn remove_stack_inner(ctx: &ReducerContext, guid: u64, slot_reused: bool) -> Option<Self> {
         let items = ctx.db.game_item_instance();
         let previous = items.guid().find(guid);
         items.guid().delete(guid);
@@ -431,7 +439,11 @@ impl ItemInstance {
         if let Some(row) = &previous {
             release_cast_item(ctx, row);
             crate::native::realm_petition::item_removed(ctx, row);
-            crate::native::inventory::item_changed(ctx, Some(row), None, None);
+            if slot_reused {
+                crate::native::inventory::destroy_replaced_stack(ctx, row);
+            } else {
+                crate::native::inventory::item_changed(ctx, Some(row), None, None);
+            }
             written(ctx, Some(row), None);
         }
         previous
