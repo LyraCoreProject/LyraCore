@@ -983,8 +983,9 @@ fn a_carried_removal_restores_quest_loot_eligibility_despite_a_banked_copy() {
     stage.shard.assert_sql(&format!(
         "UPDATE game_item_template SET start_quest = {JERKY_QUEST} WHERE entry = {FIXTURE_JERKY}"
     ));
-    // The empty response on a fresh corpse leaves no active loot window.
-    assert!(open_corpse_on(&mut stage.connection, stage.corpse).is_empty());
+    // Player::SendLoot sets the loot GUID before filtering the viewer's items.
+    assert!(stage.open_corpse().is_empty());
+    stage.release(stage.corpse);
     assert_eq!(stage.open_loot(), "0");
     request(&mut stage.connection, 0x111, vec![255, 23, 0, 0, 0, 0]);
     assert_eq!(stage.open_corpse(), [0]);
