@@ -1,6 +1,6 @@
 # Ordinary quest transactions
 
-**Ordinary quest transactions 27/44 passed (61.4%) across 43 distinct quests.** This is the measured subset on LyraCore `44b43e9626e72bf2bece91e9c30a428b23245635`. It does not estimate all gameplay.
+**Ordinary quest transactions 41/92 passed (44.6%) across 91 distinct quests.** This is the measured subset on LyraCore `44b43e9626e72bf2bece91e9c30a428b23245635`. It does not estimate all gameplay.
 
 | Stage | Count |
 |---|---:|
@@ -10,11 +10,11 @@
 | Elite, PvP or dungeon, awaiting group review | 839 |
 | Generated collection cases | 318 |
 | Generated ordinary delivery and choice cases | 122 |
-| Rejected delivery recordings at the current scenario hash | 24 |
-| Verified ordinary transactions | 44 |
-| Replayed transactions | 44 |
+| Rejected delivery recordings at the current scenario hash | 33 |
+| Verified ordinary transactions | 104 |
+| Replayed transactions | 92 |
 | Failed replay setup | 0 |
-| Distinct failing signatures | 9 |
+| Distinct failing signatures | 10 |
 
 A one-point standing difference passes only for fractional gains under the player’s level, Diplomacy and faction rate. Raw counts retain the difference. See vMaNGOS Player.cpp line 6351 for the rounding rule. A separate rate test must check probabilities.
 
