@@ -1891,3 +1891,9 @@ description = "Core sums surviving flat stat bonuses even when only the stronges
 path = "module/src/modifiers/stats.rs"
 symbol = "flat_and_percent"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:8247-8248. Lines 8177-8246 exempt 54 other IDs. Lines 8337-8430 compare nonpassive exclusive effects by aura type, misc value, item type and sign and restore suppressed effects. At build 5875, 17538 and 8115 both have aura 29, misc 1 and item type 0 in effect zero. 17538 has no active spell_group membership. Core c16fa4b8f spell/stacking.rs:389-462 resolves whole group conflicts and stats.rs:79-98 adds both amounts."
+
+[[known_gaps]]
+description = "Tranquility and Starshards channel without their repeating visual. vmangos marks 17 spells with custom flag 0x800 and resends the channel visual kit through SMSG_PLAY_SPELL_VISUAL at a fixed interval while they channel. LyraCore does not import the flag and sends no visual kit."
+path = "module/src/native/aura.rs"
+symbol = "channel_started"
+evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:4248-4258 resends m_channeledVisualKit, Spell.cpp:4918-4931 reads SPELL_CUSTOM_SEND_CHANNEL_VISUAL from src/game/Spells/SpellDefines.h:1013. World Source spell_template has 17 entries with customFlags & 2048, all Tranquility or Starshards ranks. LyraCore importer/src/spell_polarity.rs:104-107 reads only the polarity custom flags, and module/src/native/aura.rs:178 channel_started sends no visual."

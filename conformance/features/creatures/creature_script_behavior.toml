@@ -901,3 +901,15 @@ description = "Delayed scripts resolve a map event’s source, target and first 
 path = "module/src/map_event.rs"
 symbol = "execute"
 evidence = "vmangos d9173eca ScriptMgr.cpp GetTargetByType selects the extra target by entry in registration order. Maps/ScriptCommands.cpp commands 61–66 and 69 return ShouldAbortScript on failure. Both script engines now apply the failure policy to missing events and duplicate starts."
+
+[[known_gaps]]
+description = "Script lines that exist only in script_texts are never spoken. vmangos C++ scripts use 45 such lines, including Ragnaros's Magma Burst yell, the Anubisath Sentinel transfer emote, C'Thun's whispers, Skeram, the Twin Emperors, Kel'Thuzad, Heigan and Krug in Silithus. LyraCore imports only broadcast_text for creature speech."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "broadcast"
+evidence = "vmangos d9173eca src/game/ScriptMgr.cpp:2141-2143 loads script_texts, for example src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_ragnaros.cpp:39 SAY_MAGMABURST and src/scripts/kalimdor/silithus/temple_of_ahnqiraj/mob_anubisath_sentinel.cpp:51 EMOTE_TRANSFER. World Source script_texts has 46 rows, one of them the -1000000 placeholder. LyraCore importer/src/eventai_vmangos.rs:161 broadcast reads broadcast_text only, and importer/manifests/vmangos-4641790.json has no script_texts contract."
+
+[[known_gaps]]
+description = "A flee command that seeks assistance only makes the creature flee from its victim for 7 seconds. vmangos first looks for the nearest creature within 30 yards that can assist against the victim, runs to it, calls for help on arrival and stands distracted for 1.5 seconds; it flees for 7 seconds only when no such creature is found."
+path = "module/src/creatures/eventai/combat.rs"
+symbol = "FleeForAssist"
+evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:1519-1520 SCRIPT_COMMAND_FLEE seekAssistance, src/game/Objects/Creature.cpp:1196-1222 Creature::DoFleeToGetAssistance, src/game/Movement/PointMovementGenerator.cpp:206-213 AssistanceMovementGenerator::Finalize; World.cpp:563,741 with mangosd.conf.dist.in:1532 CreatureFamilyFleeAssistanceRadius = 30 and :1534 CreatureFamilyAssistanceDelay = 1500. LyraCore module/src/creatures/eventai/combat.rs:529-544 only stamps a SCRIPT_FLEE_MS rout window."
