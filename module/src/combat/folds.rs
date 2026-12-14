@@ -923,7 +923,12 @@ pub(crate) fn roll_swing_with_range(
         0.0
     };
     let defender = Defender {
-        taken: crate::spell::bonuses::WeaponDamageTaken::of(ctx, target.guid, school_mask),
+        taken: crate::spell::bonuses::WeaponDamageTaken::of(
+            ctx,
+            target.guid,
+            school_mask,
+            attack_type == AttackType::Ranged,
+        ),
         reduction,
         block_value: defender_block_value(ctx, target),
     };
@@ -1188,11 +1193,12 @@ pub(crate) fn roll_ranged_swing(
     );
     let base = dmin + weapon % (dmax.saturating_sub(dmin) + 1);
     let base = if school == 0 {
-        crate::spell::bonuses::weapon_damage_taken(ctx, target.guid, base)
+        crate::spell::bonuses::weapon_damage_taken(ctx, target.guid, base, true)
     } else {
-        (base as f32
-            * crate::spell::bonuses::damage_taken_multiplier(ctx, target.guid, 1 << school))
-            as u32
+        crate::spell::bonuses::AttackDamageTaken::of(ctx, target.guid, true).scale(
+            base as f32,
+            crate::spell::bonuses::damage_taken_multiplier(ctx, target.guid, 1 << school),
+        ) as u32
     };
     let pre_mit = match outcome {
         AttackOutcome::Miss

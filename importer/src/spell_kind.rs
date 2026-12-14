@@ -131,6 +131,10 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
         | ModCastingSpeedNotStack => A_MOD_SPEED,
 
         ModDamagePercentTaken => A_MOD_DAMAGE_TAKEN,
+        ModMeleeDamageTaken
+        | ModMeleeDamageTakenPct
+        | ModRangedDamageTaken
+        | ModRangedDamageTakenPct => A_MOD_ATTACK_DAMAGE_TAKEN,
 
         ModIncreaseHealth | ModIncreaseEnergy => A_MOD_HEALTH_POWER,
 
