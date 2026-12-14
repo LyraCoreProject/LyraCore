@@ -2251,6 +2251,11 @@ fn login_near_a_flyer_replays_its_current_spline() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn flyer_reconnect_resumes_from_its_saved_position() {
     let (shard, passenger, _) = taxi_flight("taxi-flyer-reconnect", 40);
+    // The fixture clock is paused. Save the flight on disconnect without waiting for grace.
+    shard.assert_call(
+        "native_set_world_settings",
+        &[r#""Welcome to LyraCore.""#, "false", "1", "false"],
+    );
     let mut first = enter(&shard, passenger);
     first.drain_packets();
     drop(first);
