@@ -175,6 +175,16 @@ fn item_source() -> WorldSource {
             ]],
         },
         FixtureTable {
+            name: "item_required_target",
+            columns: &[
+                ("entry", "INTEGER"),
+                ("type", "INTEGER"),
+                ("target_entry", "INTEGER"),
+            ],
+            key: &["entry", "type", "target_entry"],
+            rows: &[],
+        },
+        FixtureTable {
             name: "item_template",
             columns: &columns,
             key: &["entry", "patch"],
@@ -303,6 +313,23 @@ fn vmangos_items_select_versions_join_vendor_templates_and_exclude_forbidden_off
     );
     assert!(loaded(&plan, "game_creature_loot").is_empty());
     assert!(plan.steps(&args).unwrap().is_empty());
+}
+
+#[test]
+fn item_target_rows_keep_alternatives_and_skip_unknown_templates_and_types() {
+    let source = item_source();
+    edit_source(
+        &source,
+        "INSERT INTO item_required_target VALUES
+        (1000,1,100),(1000,2,100),(1000,3,100),(1000,1,999),(999,1,100)",
+    );
+    let targets = item_required_targets(&source, &HashSet::from([1000])).unwrap();
+    assert_eq!(targets.rows.len(), 2);
+    for (row, dead) in targets.rows.iter().zip([false, true]) {
+        assert_eq!(int(row, "item_entry"), 1000);
+        assert_eq!(int(row, "creature_entry"), 100);
+        assert_eq!(row.get("dead"), Some(&Value::Bool(dead)));
+    }
 }
 
 #[test]
@@ -915,6 +942,11 @@ pub(crate) fn sample_loads() -> Vec<TableLoad> {
         )
         .unwrap(),
     );
+    edit_source(
+        &source,
+        "INSERT INTO item_required_target VALUES (1000,1,100)",
+    );
+    loads.push(item_required_targets(&source, &HashSet::from([1000])).unwrap());
     loads.push(page_text_load(&source).unwrap());
     loads
 }

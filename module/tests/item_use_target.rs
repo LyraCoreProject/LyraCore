@@ -76,6 +76,30 @@ fn a_soulstone_used_on_a_friendly_player_places_the_aura_on_that_player() {
     .write_unencrypted_client(&mut Cursor::new(&mut frame))
     .unwrap();
     // A client frame is a two-byte size and a four-byte opcode before the body.
+    // The same ally is inadmissible while this item requires a living quest creature.
+    shard.assert_load_rows(
+        "items",
+        "game_item_required_target",
+        "insert",
+        &spacetimedb::sats::bsatn::to_vec(&vec![(1u32, HEARTHSTONE, 51008u32, false)]).unwrap(),
+    );
+    let refused = connection
+        .call("native_world_receive", json!([0x0abu32, &frame[6..]]))
+        .unwrap();
+    let mut failure = SOULSTONE_AURA.to_le_bytes().to_vec();
+    failure.extend([2, 0x0a]);
+    assert!(refused.packets().iter().any(|p| p.opcode == Some(0x112)));
+    assert!(refused
+        .packets()
+        .iter()
+        .any(|p| p.opcode == Some(0x130) && p.body == failure));
+    assert!(!has_aura(&shard, ally));
+    shard.assert_load_rows(
+        "items",
+        "game_item_required_target",
+        "clear",
+        &0u32.to_le_bytes(),
+    );
     connection
         .call("native_world_receive", json!([0x0abu32, &frame[6..]]))
         .unwrap();

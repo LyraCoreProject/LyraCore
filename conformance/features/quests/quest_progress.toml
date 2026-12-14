@@ -39,6 +39,21 @@ source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52da
 
 # Player::CanCompleteQuest and Player::ReputationChanged in src/game/Objects/Player.cpp.
 [[tests]]
+path = "importer/src/world_import_items_tests.rs"
+function = "item_target_rows_keep_alternatives_and_skip_unknown_templates_and_types"
+rung = "unit"
+
+[[tests]]
+path = "module/src/items/ops.rs"
+function = "required_targets_match_creature_entry_and_life_state_before_casting"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/item_use_target.rs"
+function = "a_soulstone_used_on_a_friendly_player_places_the_aura_on_that_player"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/taming_rod_quests.rs"
 function = "the_rod_credit_aura_despawns_its_holder_on_the_first_pulse"
 rung = "durable_module"
@@ -402,12 +417,6 @@ description = "GameObject givers can start summon, respawn and selected nearby c
 path = "importer/src/world_import_quests.rs"
 symbol = "object_scripts"
 evidence = "Patch 10 quest_template joined to gameobject_questrelation, gameobject_involvedrelation and quest start/end script rows in 464179081673cfd240f7ffe7f0daf96bca0b5a70. Six of eight starts and 18 of 23 rewards pass the source check before compilation. vmangos d9173eca Player.cpp 12891 and 13193 and Maps/ScriptCommands.cpp 404–467."
-
-[[known_gaps]]
-description = "A taming rod, like every item with item_required_target rows, casts at any unit its spell accepts, so a rod tames for credit any tameable beast at or below the Hunter's level. vmangos refuses SPELL_FAILED_BAD_TARGETS unless the target is the row's creature entry, alive or dead as the row's type says. The table is not imported: 37 rows for 23 items, 20 naming a living creature and 17 a dead one, among them the 12 rods."
-path = "module/src/items/ops.rs"
-symbol = "apply_item_use_on"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/SpellHandler.cpp WorldSession::HandleUseItemOpcode calls Item::IsTargetValidForItemUse (Objects/Item.cpp); item_required_target in the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source, counted by query."
 
 [[known_gaps]]
 description = "6 quests whose vmangos event credit comes from a SPELL_EFFECT_QUEST_COMPLETE spell complete through their other objectives without that event. Druid of the Claw 2561 stays ungated because the Module refuses Release Rageclaw 10617 on Rageclaw's corpse, the hostile target its Voodoo Charm names in item_required_target, since the spell's dummy effect aims at an ally. For the other 5, nothing in LyraCore casts the spell: The Battle of Alterac 7141 and The Battle for Alterac 7142 (23658, cast by vmangos BattleGroundAV at the battle's end), Honoring a Hero 8149 and 8150 (the race tributes 24101-24108, which a vmangos EffectDummy picks) and Elune's Blessing 8868 (26394, cast by a vmangos script). The importer gates a quest on the spell only when a taming rod's channel or an item's use casts it, or Arathi Basin credits it."

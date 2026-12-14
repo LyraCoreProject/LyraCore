@@ -525,6 +525,7 @@ pub(crate) fn apply_item_use(
 pub(crate) enum ItemUseOutcome {
     Cast,
     Shapeshifted(u32),
+    BadTargets(u32),
     BoundRefusal(ItemRefusal),
 }
 
@@ -533,6 +534,10 @@ impl ItemUseOutcome {
         match self {
             Self::Cast => Ok(()),
             Self::BoundRefusal(reason) => Err(reason),
+            Self::BadTargets(spell) => Err(ItemRefusal::CastRefused {
+                spell,
+                reason: crate::spell::CastRefusalReason::BadTargets.failure_code(),
+            }),
             Self::Shapeshifted(_) => Err(ItemRefusal::NotRightNow),
         }
     }
@@ -586,6 +591,21 @@ impl ItemUseTarget {
         }
         request
     }
+}
+
+fn required_target_matches(
+    mut requirements: impl Iterator<Item = super::tables::ItemRequiredTarget>,
+    target: impl FnOnce() -> Option<crate::WorldEntity>,
+) -> bool {
+    let Some(first) = requirements.next() else {
+        return true;
+    };
+    let Some(unit) = target().filter(|unit| !unit.is_player()) else {
+        return false;
+    };
+    std::iter::once(first)
+        .chain(requirements)
+        .any(|row| row.creature_entry == unit.entry && row.dead == unit.dead)
 }
 
 pub(crate) fn apply_item_use_on(
@@ -646,14 +666,32 @@ pub(crate) fn apply_item_use_on(
         inst.soulbound = true;
         inst = inst.update(ctx);
     }
+    // HandleUseItemOpcode binds first, then checks the explicit unit before shapeshift
+    // restrictions or any spell (including secondary slots) can run.
+    use super::tables::game_item_required_target;
+    let requested = || {
+        spell_index
+            .map(|index| super::equip::spells(&tmpl)[usize::from(index)].0)
+            .unwrap_or(spell_id)
+    };
+    if !required_target_matches(
+        ctx.db
+            .game_item_required_target()
+            .by_item()
+            .filter(inst.entry),
+        || match target {
+            ItemUseTarget::Unit(guid) => entities.guid().find(guid).filter(|unit| {
+                crate::helpers::in_same_partition(unit, player.map_id, player.instance_id)
+            }),
+            _ => None,
+        },
+    ) {
+        return Ok(ItemUseOutcome::BadTargets(requested()));
+    }
     if !is_equipment_slot(inst.slot)
         && crate::form::active_form(ctx, player_guid).is_some_and(|form| form.acts_as_shapeshifted)
     {
-        // The client grays the requested slot, even if a different spell would cast first.
-        let requested = spell_index
-            .map(|index| super::equip::spells(&tmpl)[usize::from(index)].0)
-            .unwrap_or(spell_id);
-        return Ok(ItemUseOutcome::Shapeshifted(requested));
+        return Ok(ItemUseOutcome::Shapeshifted(requested()));
     }
     match cast_item_spells(ctx, &player, &inst, &tmpl, target) {
         Ok(()) => Ok(ItemUseOutcome::Cast),
@@ -959,6 +997,44 @@ fn lose_durability(
 #[cfg(test)]
 mod tests {
     use super::{durability_loss, profile_item_target_admitted, use_spell_for};
+
+    #[test]
+    fn required_targets_match_creature_entry_and_life_state_before_casting() {
+        use super::required_target_matches;
+        let targets = || {
+            [(100, false), (200, true)]
+                .into_iter()
+                .map(
+                    |(creature_entry, dead)| crate::items::tables::ItemRequiredTarget {
+                        id: 1,
+                        item_entry: 2,
+                        creature_entry,
+                        dead,
+                    },
+                )
+        };
+        let accepts = |entry, dead, player| {
+            required_target_matches(targets(), || {
+                let mut unit = crate::WorldEntity::blank(1, 0, 0, [0.; 4]);
+                unit.entry = entry;
+                unit.dead = dead;
+                unit.type_mask = if player {
+                    lyracore_shared::constants::type_mask::PLAYER
+                } else {
+                    0
+                };
+                Some(unit)
+            })
+        };
+        assert!(required_target_matches(std::iter::empty(), || panic!()));
+        assert!(!required_target_matches(targets(), || None));
+        assert!(accepts(100, false, false));
+        assert!(accepts(200, true, false));
+        assert!(!accepts(100, true, false));
+        assert!(!accepts(200, false, false));
+        assert!(!accepts(300, false, false));
+        assert!(!accepts(100, false, true));
+    }
 
     #[test]
     fn an_item_supplies_only_a_finite_point_to_a_dummy_spell() {
