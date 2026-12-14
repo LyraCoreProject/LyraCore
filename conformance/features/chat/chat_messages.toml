@@ -10,6 +10,7 @@ scenarios = ["chat_messages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/chat/links.rs", function = "strict_item_links_keep_each_locales_name_suffix_and_word_order_together", rung = "unit" },
     { path = "module/src/native/realm_party.rs", function = "chat_during_login_targets_the_assigned_connection_before_presence_arrives", rung = "unit" },
     { path = "module/src/native/chat/recovery.rs", function = "recovery_commands_distinguish_flight_combat_corpses_and_released_ghosts", rung = "unit" },
     { path = "module/src/native/chat/info.rs", function = "gm_and_server_commands_keep_their_shortest_unambiguous_prefixes", rung = "unit" },
@@ -79,7 +80,7 @@ symbol = "player_help"
 evidence = "vmangos d9173eca src/game/Chat/Chat.cpp:1327 loads command overrides. ShowHelpForCommand at 2117 resolves topics before ShowHelpForSubCommands at 2081 filters available entries. The cached 4641790 command table has no player help overrides."
 
 [[known_gaps]]
-description = "Strict item and enchant links use imported names and suffixes. Localized captions outside the imported locale and enchantments without imported effects can still be refused."
+description = "Strict enchant links still refuse translated spell captions outside the imported spell locale. Item names and property suffixes use all imported locale columns."
 path = "module/src/native/chat.rs"
 symbol = "sanitize"
 evidence = "vmangos d9173eca Chat/Chat.cpp:2165-2229 checks the link contents at severity 3. Handlers/ChatHandler.cpp:44-63 optionally kicks the sender. World.cpp:756-759 defaults to severity 2 and no kick."

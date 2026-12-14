@@ -518,12 +518,7 @@ fn matches_name(
                 return false;
             }
             let suffix = suffix.to_lowercase();
-            match locale {
-                1 => format!("{suffix} {base}"),
-                4 | 5 => format!("{suffix}{base}"),
-                _ => format!("{base} {suffix}"),
-            }
-            .contains(search)
+            super::locale::item_name(locale, &base, &suffix).contains(search)
         })
 }
 
