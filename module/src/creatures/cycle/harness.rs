@@ -2772,7 +2772,12 @@ impl EventAiWorld for Scenario {
         true
     }
 
-    fn eventai_force_despawn(&mut self, creature_guid: u64, delay_ms: u32) -> bool {
+    fn eventai_force_despawn(
+        &mut self,
+        creature_guid: u64,
+        delay_ms: u32,
+        _respawn_secs: u32,
+    ) -> bool {
         if !self.creatures.borrow().contains_key(&creature_guid) {
             return false;
         }

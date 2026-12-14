@@ -171,7 +171,12 @@ pub(crate) trait EventAiWorld {
     fn eventai_remove_aura(&mut self, target_guid: u64, spell_id: u32) -> bool;
     fn eventai_send_nearby(&mut self, source: u64, send: super::NearbyEvent) -> bool;
     fn eventai_respawn(&mut self, source: u64, spawn: u64, even_alive: bool) -> bool;
-    fn eventai_force_despawn(&mut self, creature_guid: u64, delay_ms: u32) -> bool;
+    fn eventai_force_despawn(
+        &mut self,
+        creature_guid: u64,
+        delay_ms: u32,
+        respawn_secs: u32,
+    ) -> bool;
     fn eventai_throw_ai_event(
         &mut self,
         source_guid: u64,
@@ -838,7 +843,15 @@ fn execute_guarded_instruction<W: EventAiWorld>(
             }
         }
         CreatureInstruction::ForceDespawn(despawn) => {
-            if world.eventai_force_despawn(context.creature_guid, despawn.delay_ms) {
+            if world.eventai_force_despawn(context.creature_guid, despawn.delay_ms, 0) {
+                ActionResult::Applied
+            } else {
+                ActionResult::Refused
+            }
+        }
+        CreatureInstruction::DespawnAndReturn(plan) => {
+            if world.eventai_force_despawn(context.creature_guid, plan.delay_ms, plan.respawn_secs)
+            {
                 ActionResult::Applied
             } else {
                 ActionResult::Refused
@@ -1440,6 +1453,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::SendNearbyEvent(_)
         | CreatureInstruction::RespawnCreature(_)
         | CreatureInstruction::ForceDespawn(_)
+        | CreatureInstruction::DespawnAndReturn(_)
         | CreatureInstruction::SetStandState(_)
         | CreatureInstruction::SetCommandState(_)
         | CreatureInstruction::SetReactState(_)
@@ -2475,8 +2489,13 @@ impl EventAiWorld for DatabaseWorld<'_> {
         .is_ok()
     }
 
-    fn eventai_force_despawn(&mut self, creature_guid: u64, delay_ms: u32) -> bool {
-        super::mobility::force_despawn(self.ctx, creature_guid, delay_ms).is_ok()
+    fn eventai_force_despawn(
+        &mut self,
+        creature_guid: u64,
+        delay_ms: u32,
+        respawn_secs: u32,
+    ) -> bool {
+        super::mobility::schedule_despawn(self.ctx, creature_guid, delay_ms, respawn_secs).is_ok()
     }
 
     fn eventai_throw_ai_event(

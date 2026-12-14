@@ -172,6 +172,8 @@ pub struct CreatureAiForcedDespawn {
     pub scheduled_at: ScheduleAt,
     #[unique]
     pub creature_guid: u64,
+    #[default(0)]
+    pub respawn_secs: u32,
 }
 
 pub(super) fn execute<W: EventAiWorld>(
@@ -582,14 +584,44 @@ pub(crate) fn force_despawn(
     creature_guid: u64,
     delay_ms: u32,
 ) -> Result<(), String> {
-    ctx.db
+    schedule_despawn(ctx, creature_guid, delay_ms, 0)
+}
+
+fn despawn_now(ctx: &ReducerContext, guid: u64, respawn_secs: u32) {
+    use crate::game_creature_spawn;
+    crate::creatures::despawn_creature_entity(ctx, guid);
+    if respawn_secs == 0 {
+        return;
+    }
+    let spawns = ctx.db.game_creature_spawn();
+    if let Some(mut spawn) = spawns.guid().find(guid) {
+        spawn.despawn_at = crate::time::timer_never(ctx);
+        spawn.respawn_at = crate::time::now(ctx)
+            .checked_add(TimeDuration::from_micros(
+                i64::from(respawn_secs) * 1_000_000,
+            ))
+            .unwrap_or_else(|| crate::time::timer_never(ctx));
+        spawns.guid().update(spawn);
+    }
+}
+
+pub(crate) fn schedule_despawn(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    delay_ms: u32,
+    respawn_secs: u32,
+) -> Result<(), String> {
+    let unit = ctx
+        .db
         .game_world_entity()
         .guid()
         .find(creature_guid)
         .filter(|entity| !entity.is_player())
         .ok_or_else(|| format!("forced-despawn creature {creature_guid} is unavailable"))?;
+    // Allow the death event to finish removing auras before teardown.
+    let delay_ms = delay_ms.max(u32::from(unit.dead));
     if delay_ms == 0 {
-        crate::creatures::despawn_creature_entity(ctx, creature_guid);
+        despawn_now(ctx, creature_guid, respawn_secs);
         return Ok(());
     }
     ctx.db
@@ -602,6 +634,7 @@ pub(crate) fn force_despawn(
             scheduled_id: 0,
             scheduled_at: schedule_after(ctx, delay_ms),
             creature_guid,
+            respawn_secs,
         });
     Ok(())
 }
@@ -625,7 +658,7 @@ pub fn fire_eventai_forced_despawn(ctx: &ReducerContext, row: CreatureAiForcedDe
         .find(row.creature_guid)
         .is_some()
     {
-        crate::creatures::despawn_creature_entity(ctx, row.creature_guid);
+        despawn_now(ctx, row.creature_guid, row.respawn_secs);
     }
 }
 

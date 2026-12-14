@@ -911,6 +911,13 @@ pub enum CreatureInstruction {
     SetPvp(ScriptPvp),
     SelectedQuestCredit(SelectedQuestCredit),
     FollowEscort(bool),
+    DespawnAndReturn(ScriptDespawn),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScriptDespawn {
+    pub delay_ms: u32,
+    pub respawn_secs: u32,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]

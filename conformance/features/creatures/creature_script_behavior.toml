@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/eventai/loader.rs", function = "theramore_sentry_returns_after_three_hundred_seconds_not_milliseconds", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "mathredis_replaces_gossip_with_questgiver_and_back", rung = "unit" },
     { path = "module/src/creatures/presentation.rs", function = "valthalak_death_allows_attack_power_and_immunity_writes", rung = "unit" },
     { path = "module/src/creatures/presentation.rs", function = "obsidian_nullifier_resets_maximum_mana_without_refilling_it", rung = "unit" },
@@ -820,13 +821,6 @@ description = "A flee command that seeks assistance only makes the creature flee
 path = "module/src/creatures/eventai/combat.rs"
 symbol = "FleeForAssist"
 evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:1519-1520 SCRIPT_COMMAND_FLEE seekAssistance, src/game/Objects/Creature.cpp:1196-1222 Creature::DoFleeToGetAssistance, src/game/Movement/PointMovementGenerator.cpp:206-213 AssistanceMovementGenerator::Finalize; World.cpp:563,741 with mangosd.conf.dist.in:1532 CreatureFamilyFleeAssistanceRadius = 30 and :1534 CreatureFamilyAssistanceDelay = 1500. LyraCore module/src/creatures/eventai/combat.rs:529-544 only stamps a SCRIPT_FLEE_MS rout window."
-
-[[known_gaps]]
-description = "A scripted despawn cannot override the creature's next respawn delay. The Theramore Sentry should leave at point 1324 and respawn after 300 seconds."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_command"
-evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:694-710 handles 18 SCRIPT_COMMAND_DESPAWN_CREATURE. World Source creature_ai_events 518402 dispatches creature_ai_scripts 518402 with delays 1 and 300. generic_scripts 154711 requests a 900 second respawn. LyraCore importer/src/eventai_vmangos.rs:1610 and importer/src/eventai_vmangos_scripts.rs:851 require the second delay to be zero."
-
 
 [[known_gaps]]
 description = "The Eternal Flame script in the Sunken Temple cannot increment the Instance counter. Command 37 needs to add one to the current value each time the script runs."

@@ -883,6 +883,7 @@ impl Compiling<'_> {
             36 => source.meeting_stone(c),
             17 => source.create_item(c),
             18 if b == 0 && no_extra => Ok(format!("despawn-source:{a}")),
+            18 if no_extra => Ok(format!("despawn-source:{a}:{b}")),
             19 => source.equipment(c),
             20 if a == 2 => Ok(c.movement_waypoints()),
             20 if a == 15 => {
