@@ -2,7 +2,7 @@ mod mirror;
 #[cfg_attr(not(feature = "debug_reducers"), allow(unused_imports))]
 pub use mirror::sync_group_mirror;
 
-use spacetimedb::{reducer, table, Identity, ReducerContext, Table, Timestamp};
+use spacetimedb::{rand::Rng, reducer, table, Identity, ReducerContext, Table, Timestamp};
 
 use crate::online::{is_online, Online};
 use crate::{game_character, game_melee_attack, game_pending_cast, game_threat, game_world_entity};
@@ -2316,7 +2316,7 @@ fn random_roll_on(
     if lo > hi || hi > 1_000_000 {
         return Ok(());
     }
-    let result = lo + ctx.random::<u32>() % (hi - lo + 1);
+    let result = ctx.rng().gen_range(lo..=hi);
     let payload = lyracore_shared::group::encode_random_roll(lo, hi, result);
     match checked_group_membership(ctx, actor_guid)? {
         Some((member, _group)) => group_broadcast(
