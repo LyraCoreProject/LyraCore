@@ -199,6 +199,7 @@ pub fn debug_queue_peer_call_before_channel(
             CallKind::RealmReport
             | CallKind::RankedRealmReport
             | CallKind::WhoQuery
+            | CallKind::TicketNotice
             | CallKind::CharacterFacts
             | CallKind::Transfer
             | CallKind::Preferences

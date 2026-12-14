@@ -447,6 +447,42 @@ fn a_quest_with_items_shows_the_request_window_until_the_items_are_handed_in() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_multi_item_turn_in_does_not_publish_intermediate_delivery_counts() {
+    let (shard, mut connection, guid, giver) = stage("quest-multi-item-turn-in");
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_stack = {REQUIRED_COUNT} WHERE entry = {FIXTURE_REINS}"
+    ));
+    shard.insert_row(
+        "game_quest_objective",
+        &[
+            ("id", &(u64::from(OBJECTIVE_QUEST) + 1_000_000)),
+            ("quest_entry", &OBJECTIVE_QUEST),
+            ("obj_index", &1),
+            ("kind", &1),
+            ("target_entry", &FIXTURE_JERKY),
+            ("required_count", &1),
+        ],
+    );
+    grant(&shard, guid, FIXTURE_REINS, REQUIRED_COUNT, 23);
+    grant(&shard, guid, FIXTURE_JERKY, 1, 24);
+    grant_quest(&shard, guid, OBJECTIVE_QUEST);
+    let replies = quest_request(
+        &mut connection,
+        CMSG_QUESTGIVER_CHOOSE_REWARD,
+        giver,
+        OBJECTIVE_QUEST,
+        Some(0),
+    );
+    assert_eq!(pushed_items(&replies), [FIXTURE_BLADE]);
+    let counts: Vec<_> = character_updates(&replies, guid)
+        .into_iter()
+        .filter_map(|fields| fields.get(&PLAYER_QUEST_LOG_1_2).copied())
+        .collect();
+    assert_eq!(counts, [0], "only the completion flag should clear");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn hello_at_a_giver_of_one_item_quest_shows_the_request_window_that_closes_on_cancel() {
     let (shard, mut connection, guid, giver) = stage("quest-hello-request-items");
     only_ends(&shard, OBJECTIVE_QUEST);

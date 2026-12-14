@@ -289,6 +289,8 @@ pub(crate) struct CharacterMigration {
     pub(crate) action_bars: u8,
     #[serde(default)]
     pub(crate) honor: crate::read::MigratedHonor,
+    #[serde(default)]
+    pub(crate) ticket: SatsOption<crate::read::MigratedTicket>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -862,6 +864,7 @@ fn migrated_character(
         pvp_desired: character.pvp_desired,
         ammo_id: character.ammo_id,
         action_bars: character.action_bars,
+        ticket: character.ticket.clone().into(),
         honor: character.honor.clone(),
     };
     fits_one_call(&migration)?;
@@ -1531,6 +1534,7 @@ mod tests {
             ammo_id: 0,
             action_bars: 0,
             sections: Default::default(),
+            ticket: None,
             honor: Default::default(),
             victims: Vec::new(),
             taxi_mask: vec![0b110],

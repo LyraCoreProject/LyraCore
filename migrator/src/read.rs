@@ -194,8 +194,27 @@ pub(crate) struct MigratedVictim {
     pub(crate) kills: u32,
 }
 
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct MigratedTicket {
+    pub(crate) category: u8,
+    pub(crate) message: String,
+    pub(crate) map_id: u32,
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) z: f32,
+    pub(crate) created_secs: u64,
+    pub(crate) modified_secs: u64,
+    pub(crate) completed: bool,
+    pub(crate) response: String,
+    pub(crate) comment: String,
+    pub(crate) viewed: bool,
+    pub(crate) escalation: u8,
+    pub(crate) assigned_to: u64,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LegacyCharacter {
+    pub(crate) ticket: Option<MigratedTicket>,
     pub(crate) guid: u64,
     pub(crate) account: u64,
     pub(crate) name: String,
@@ -774,6 +793,7 @@ impl Dialect {
             ));
         }
         if self.preferences {
+            tables.push(("gm_tickets", TICKET_COLUMNS.to_vec()));
             let mut columns = vec![("account", Integer)];
             columns.extend(TUTORIALS.map(|column| (column, Integer)));
             tables.push(("character_tutorial", columns));
@@ -1000,6 +1020,56 @@ pub(crate) fn read_guilds(
     Ok(guilds)
 }
 
+const TICKET_COLUMNS: &[(&str, ColumnType)] = &[
+    ("guid", Integer),
+    ("ticket_id", Integer),
+    ("closed_by", Integer),
+    ("ticket_type", Integer),
+    ("message", Text),
+    ("map", Integer),
+    ("position_x", Float),
+    ("position_y", Float),
+    ("position_z", Float),
+    ("create_time", Integer),
+    ("last_modified_time", Integer),
+    ("completed", Integer),
+    ("response", Text),
+    ("comment", Text),
+    ("viewed", Integer),
+    ("escalated", Integer),
+    ("assigned_to", Integer),
+];
+
+fn open_ticket(db: &mut dyn SourceDatabase, guid: u64) -> Result<Option<MigratedTicket>> {
+    let columns: Vec<_> = TICKET_COLUMNS.iter().map(|&(name, _)| name).collect();
+    let mut open = BTreeMap::new();
+    for row in db.select("gm_tickets", &columns, Filter::Equals("guid", guid))? {
+        if row.int("closed_by")? == 0 {
+            open.insert(row.int("ticket_id")?, row);
+        }
+    }
+    // GetTicketByPlayer returns the first unclosed ticket, including an unread answer.
+    let Some((_, row)) = open.pop_first() else {
+        return Ok(None);
+    };
+    Ok(Some(MigratedTicket {
+        category: row.number("ticket_type")?,
+        message: row.text("message")?,
+        map_id: row.number("map")?,
+        x: row.float("position_x")? as f32,
+        y: row.float("position_y")? as f32,
+        z: row.float("position_z")? as f32,
+        created_secs: row.number("create_time")?,
+        modified_secs: row.number("last_modified_time")?,
+        completed: row.int("completed")? != 0,
+        response: row.text("response")?,
+        comment: row.text("comment")?,
+        viewed: row.int("viewed")? != 0,
+        escalation: row.number("escalated")?,
+        assigned_to: row.number("assigned_to")?,
+    }))
+}
+
 const TUTORIALS: [&str; 8] = [
     "tut0", "tut1", "tut2", "tut3", "tut4", "tut5", "tut6", "tut7",
 ];
@@ -1187,6 +1257,11 @@ fn read_character(
     // The plan preserves inventory order, including Items relocated on arrival.
     let item_guids: Vec<_> = items.iter().map(|item| item.item_guid).collect();
     Ok(LegacyCharacter {
+        ticket: if dialect.preferences {
+            open_ticket(database, guid)?
+        } else {
+            None
+        },
         guid,
         account: row.number("account")?,
         name: row.text("name")?,
@@ -1733,6 +1808,29 @@ pub(crate) mod tests {
             ),
             (2, 17, 3000, 4000)
         );
+    }
+
+    #[test]
+    fn migrating_an_open_ticket_keeps_the_unread_answer_and_skips_closed_history() {
+        let mut db = source(SourceKind::Vmangos);
+        for (id, owner, closed) in [(1, 4, -1), (2, 3, 0), (4, 4, 0), (3, 4, 0)] {
+            db.row(
+                "gm_tickets",
+                &[
+                    ("ticket_id", Value::Int(id)),
+                    ("guid", Value::Int(owner)),
+                    ("closed_by", Value::Int(closed)),
+                    ("message", Value::Text(format!("case {id}"))),
+                    ("completed", Value::Int(1)),
+                    ("response", Value::Text("Resolved".into())),
+                ],
+            );
+        }
+        assert!(open_ticket(&mut db, 5).unwrap().is_none());
+        let ticket = open_ticket(&mut db, 4).unwrap().unwrap();
+        assert_eq!(ticket.message, "case 3");
+        assert!(ticket.completed);
+        assert_eq!(ticket.response, "Resolved");
     }
 
     #[test]

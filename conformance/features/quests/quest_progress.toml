@@ -39,6 +39,11 @@ source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52da
 
 # Player::CanCompleteQuest and Player::ReputationChanged in src/game/Objects/Player.cpp.
 [[tests]]
+path = "module/src/quest.rs"
+function = "bank_recounts_do_not_recomplete_a_reopened_quest_or_replay_item_counts"
+rung = "unit"
+
+[[tests]]
 path = "module/src/quest/smokey.rs"
 function = "the_nearest_living_structure_lights_only_its_ten_fires"
 rung = "unit"
@@ -490,12 +495,6 @@ description = "Summon Karang's Banner (20737) lacks the Foulweald Totem Mound's 
 path = "module/src/spell/send_event.rs"
 symbol = "send"
 evidence = "vmangos d9173eca src/scripts/kalimdor/ashenvale/ashenvale.cpp:479–501,684–692 event_king_of_the_foulweald. The handler overrides event_scripts 6721, whose timed summons omit 12921."
-
-[[known_gaps]]
-description = "After a carried removal reopens a delivery quest, both servers recount banked copies at login. LyraCore derives completion from the recounted objectives, so it can immediately show the quest complete again. The Reference Server reloads the saved incomplete status and the recount alone does not change it. LyraCore also projects the current delivery quantity into the log on removal and login. The Reference Server clears the completion bit on removal and writes delivery quantities on gains."
-path = "module/src/native/view.rs"
-symbol = "quest_slot"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:13023–13032 IncompleteQuest, 13819–13834 AdjustQuestReqItemCount, 13949–13988 ItemRemovedQuestCheck, 14443–14467 SendQuestUpdateAddItem, 14984–15005 LoadFromDB and 15708–15805 _LoadQuestStatus."
 
 [[tests]]
 path = "module/src/creatures/u2_d.rs"

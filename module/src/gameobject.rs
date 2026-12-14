@@ -3095,7 +3095,7 @@ fn blocks_immune(kind: u8, word: impl FnOnce(usize) -> i32) -> bool {
     word(index) != 0
 }
 
-fn immune_use(ctx: &ReducerContext, guid: u64, template: &GameObjectTemplate) -> bool {
+pub(crate) fn immune_use(ctx: &ReducerContext, guid: u64, template: &GameObjectTemplate) -> bool {
     use lyracore_shared::spell::taxonomy::{A_IMMUNITY, P_SCHOOL_MASK};
     // HandleAuraModSchoolImmunity sets UNIT_FLAG_IMMUNE for positive
     // school immunities that purge effects, even with partial school coverage.

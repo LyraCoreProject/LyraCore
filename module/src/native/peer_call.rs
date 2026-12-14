@@ -54,6 +54,7 @@ pub(crate) enum CallKind {
     RankedRealmReport = 15,
     /// A Who query with the requester's authoritative Realm rank and locale.
     WhoQuery = 16,
+    TicketNotice = 18,
     /// A guard death asks the Realm Shard for the area cooldown and receives an announcement.
     AreaAlert = 60,
     /// The World Shard that holds a solo tagger pays a kill on another map.
@@ -68,7 +69,7 @@ pub(crate) enum CallKind {
 }
 
 impl CallKind {
-    const ALL: [Self; 24] = [
+    const ALL: [Self; 25] = [
         Self::PackageCreation,
         Self::PackageGuild,
         Self::PackageRelocation,
@@ -85,6 +86,7 @@ impl CallKind {
         Self::TransferResolve,
         Self::RankedRealmReport,
         Self::WhoQuery,
+        Self::TicketNotice,
         Self::GameEvent,
         Self::Honor,
         Self::Battleground,
@@ -276,6 +278,7 @@ fn apply(ctx: &ReducerContext, kind: u16, payload: &[u8]) -> Result<(), String> 
         CallKind::Battleground => super::battleground::route::apply(ctx, decode(payload)?),
         CallKind::GameEvent => realm_events::apply(ctx, decode(payload)?),
         CallKind::TransferResolve => transfer_resolve::apply(ctx, decode(payload)?),
+        CallKind::TicketNotice => decode::<super::ticket::TicketNotice>(payload)?.apply(ctx),
         CallKind::AreaAlert => super::pvp::apply_alert(ctx, decode(payload)?),
         CallKind::OfflineMaster => realm_party::apply_offline_master(ctx, decode(payload)?),
         CallKind::GroupReputation => {
@@ -429,6 +432,12 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
         Some(CallKind::SoloKill | CallKind::GroupReputation) => {
             return super::pvp::remote_kill::answered(outcome)
         }
+        Some(CallKind::TicketNotice) => {
+            match decode::<super::ticket::TicketNotice>(&call.payload) {
+                Ok(message) => return message.answered(ctx, outcome),
+                Err(error) => error,
+            }
+        }
         Some(CallKind::AreaAlert) => match decode(&call.payload) {
             Ok(message) => return super::pvp::alert_answered(ctx, message, outcome),
             Err(error) => error,
@@ -517,6 +526,9 @@ fn subject(call: &PeerCall) -> String {
         }
         Some(CallKind::SoloKill) => decode::<super::pvp::remote_kill::SoloKill>(&call.payload)
             .map(|message| message.subject()),
+        Some(CallKind::TicketNotice) => {
+            decode::<super::ticket::TicketNotice>(&call.payload).map(|notice| notice.subject())
+        }
         Some(CallKind::AreaAlert) => {
             decode::<super::pvp::AlertCall>(&call.payload).map(|message| message.subject())
         }
@@ -779,6 +791,11 @@ mod tests {
                 CallKind::SoloKill,
                 layout::<crate::native::pvp::remote_kill::SoloKill>(),
                 "(tagger:U64,connection:U128,victim:U64,entry:U32,level:U32,map_id:U32,instance_id:U64,traits:U32,no_kill_reward:Bool,share:F32,honorless:Bool)",
+            ),
+            (
+                CallKind::TicketNotice,
+                layout::<crate::native::ticket::TicketNotice>(),
+                "(name:String,category:U8,number:U64,event:<Created:()|Edited:()|Abandoned:()>,sent_secs:U64)",
             ),
             (
                 CallKind::AreaAlert,

@@ -10,6 +10,7 @@ scenarios = ["chat_messages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/chat/recovery.rs", function = "recovery_commands_distinguish_flight_combat_corpses_and_released_ghosts", rung = "unit" },
     { path = "module/src/native/chat/info.rs", function = "gm_and_server_commands_keep_their_shortest_unambiguous_prefixes", rung = "unit" },
     { path = "importer/src/world_import_locales.rs", function = "quest_two_and_greetings_keep_independent_translations", rung = "unit" },
     { path = "module/src/native/chat/links.rs", function = "strict_links_close_every_sequence_and_check_item_colors_names_and_properties", rung = "unit" },
@@ -85,12 +86,6 @@ description = "Help covers the stock player command tree only. A player asking a
 path = "module/src/native/chat.rs"
 symbol = "player_help"
 evidence = "vmangos d9173eca src/game/Chat/Chat.cpp:1327 loads command overrides. ShowHelpForCommand at 2117 resolves topics before ShowHelpForSubCommands at 2081 filters available entries. The cached 4641790 command table has no player help overrides."
-
-[[known_gaps]]
-description = "Players cannot invoke .start or .unstuck through chat. The former casts Stuck (7355) outside combat and taxi flight. The latter checks level, combat, battleground, taxi, cooldown and corpse state, casts Undying Soul for a living player, and gives a ghost resurrection sickness, a cooldown when the spell exists and a graveyard teleport with faction fallback."
-path = "module/src/gm.rs"
-symbol = "apply_gm_command"
-evidence = "Core gm.rs:135-143,236-255 rejects ordinary callers before parsing. vmangos d9173eca src/game/Chat/Chat.cpp:1267-1268 registers src/game/Commands/TeleportCommands.cpp:1039 HandleStartCommand and :1068 HandleUnstuckCommand. This concerns chat entry and recovery selection, separate from the Stuck spell effect."
 
 [[known_gaps]]
 description = "Strict item and enchant links use imported names and suffixes. Localized captions outside the imported locale and enchantments without imported effects can still be refused."

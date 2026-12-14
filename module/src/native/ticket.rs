@@ -67,6 +67,8 @@ pub struct ClosedGmTicket {
     pub ticket: GmTicket,
     pub closed_by: TicketCloser,
     pub closed_at_micros: u64,
+    #[default(None::<review::Review>)]
+    pub review: Option<review::Review>,
 }
 
 #[derive(SpacetimeType)]
@@ -92,6 +94,11 @@ pub struct GmTicketSystem {
     pub min_level: u32,
     /// Time of the latest queue change or Native Host startup.
     pub last_change_micros: u64,
+    #[default(7u8)]
+    pub admin_security: u8,
+    /// Zero delegates to the original database sequence until the first explicit reset.
+    #[default(0u64)]
+    pub next_number: u64,
 }
 
 /// One post-support survey a Character submitted, vmangos `gm_surveys` and `gm_subsurveys`. It
@@ -142,7 +149,7 @@ crate::character_owned!(transfer, fn sweep_transfer_game_gm_ticket(ctx, characte
                 .into_iter().collect::<Vec<_>>()
         },
         |ctx, mut ticket: GmTicket| {
-            ticket.ticket_number = 0;
+            ticket.ticket_number = allocate_number(ctx);
             ctx.db.game_gm_ticket().insert(ticket);
         },
     );
@@ -270,7 +277,7 @@ fn create(
     let now = crate::time::now_micros(ctx);
     let ticket = tickets.insert(GmTicket {
         character_guid: guid,
-        ticket_number: 0,
+        ticket_number: allocate_number(ctx),
         category: request.category,
         message: request.message,
         map_id: request.map_id,
@@ -413,7 +420,46 @@ fn system(ctx: &ReducerContext) -> GmTicketSystem {
             enabled: true,
             min_level: 0,
             last_change_micros: 0,
+            admin_security: 7,
+            next_number: 0,
         })
+}
+
+impl GmTicketSystem {
+    fn take_number(&mut self) -> u64 {
+        let number = self.next_number;
+        if number != 0 {
+            self.next_number = number.checked_add(1).expect("ticket numbers exhausted");
+        }
+        number
+    }
+}
+
+fn allocate_number(ctx: &ReducerContext) -> u64 {
+    let mut settings = system(ctx);
+    let number = settings.take_number();
+    if number != 0 {
+        save_system(ctx, settings);
+    }
+    number
+}
+
+#[test]
+fn resetting_a_ticket_queue_restarts_numbers_even_after_a_second_reset() {
+    let mut settings = GmTicketSystem {
+        id: 0,
+        enabled: true,
+        min_level: 0,
+        last_change_micros: 0,
+        admin_security: 7,
+        next_number: 0,
+    };
+    assert_eq!(settings.take_number(), 0);
+    for _ in 0..2 {
+        settings.next_number = 1;
+        assert_eq!(settings.take_number(), 1);
+        assert_eq!(settings.take_number(), 2);
+    }
 }
 
 fn save_system(ctx: &ReducerContext, row: GmTicketSystem) {
@@ -471,6 +517,7 @@ pub fn set_gm_ticket_notifications(
     Ok(())
 }
 
+#[derive(SpacetimeType, Clone, Copy)]
 enum TicketEvent {
     Created,
     Edited,
@@ -515,7 +562,100 @@ fn translated_ticket_notices_keep_name_category_and_number() {
 
 /// World::SendGMTicketText, mangos_string 2052, 2053 and 2002.
 fn notify(ctx: &ReducerContext, name: &str, ticket: &GmTicket, event: TicketEvent) {
-    let (id,english)=match event{
+    let notice = TicketNotice {
+        name: name.to_owned(),
+        category: ticket.category,
+        number: ticket.ticket_number,
+        event,
+        sent_secs: crate::time::now_secs(ctx),
+    };
+    notify_local(ctx, &notice);
+    if let Some(realm) = crate::peer::realm_shard(ctx) {
+        super::peer_call::send(ctx, realm, &notice);
+    }
+}
+
+// Only the notice travels. Each World checks current GM permissions, the
+// listener preference and locale. Ticket text and staff notes remain private.
+#[derive(SpacetimeType)]
+pub(super) struct TicketNotice {
+    name: String,
+    category: u8,
+    number: u64,
+    event: TicketEvent,
+    sent_secs: u64,
+}
+
+impl super::peer_call::Call for TicketNotice {
+    const KIND: super::peer_call::CallKind = super::peer_call::CallKind::TicketNotice;
+    fn subject(&self) -> String {
+        format!("GM ticket notice {}", self.number)
+    }
+}
+
+impl TicketNotice {
+    fn current(&self, now: u64) -> bool {
+        now.saturating_sub(self.sent_secs) <= 10
+    }
+    fn destinations<T: Eq>(
+        worlds: impl IntoIterator<Item = T>,
+        source: T,
+    ) -> impl Iterator<Item = T> {
+        worlds.into_iter().filter(move |world| *world != source)
+    }
+    pub(super) fn apply(self, ctx: &ReducerContext) -> Result<(), String> {
+        if let Some(realm) = crate::peer::realm_shard(ctx) {
+            crate::peer::require_sender(ctx, Some(realm))?;
+            if self.current(crate::time::now_secs(ctx)) {
+                notify_local(ctx, &self);
+            }
+        } else {
+            super::directory::require_world(ctx)?;
+            if self.current(crate::time::now_secs(ctx)) {
+                for world in Self::destinations(super::directory::worlds(ctx), ctx.sender()) {
+                    super::peer_call::send(ctx, world, &self);
+                }
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn answered(
+        self,
+        ctx: &ReducerContext,
+        outcome: super::peer_call::Outcome,
+    ) -> super::peer_call::Answer {
+        use super::peer_call::{Answer, Outcome};
+        if self.current(crate::time::now_secs(ctx)) && matches!(outcome, Outcome::Undelivered(_)) {
+            Answer::Resend
+        } else {
+            Answer::Settled
+        }
+    }
+}
+
+#[test]
+fn ticket_notices_skip_the_sending_world_and_expire_before_a_late_reconnect() {
+    let peers: Vec<_> = TicketNotice::destinations([1, 2, 3], 2).collect();
+    assert_eq!(peers, [1, 3]);
+    for event in [
+        TicketEvent::Created,
+        TicketEvent::Edited,
+        TicketEvent::Abandoned,
+    ] {
+        let notice = TicketNotice {
+            name: "Lina".into(),
+            category: 2,
+            number: 1,
+            event,
+            sent_secs: 45,
+        };
+        assert!(notice.current(55));
+        assert!(!notice.current(56));
+    }
+}
+
+fn notify_local(ctx: &ReducerContext, notice: &TicketNotice) {
+    let (id,english)=match notice.event{
         TicketEvent::Created=>(2052,"|cff00ff00New ticket from|r|cffff00ff %s.|r |cff00ff00Category:|r|cffff00ff %s.|r |cff00ff00Ticket entry:|r|cffff00ff %d.|r"),
         TicketEvent::Edited=>(2053,"|cff00ff00Character|r|cffff00ff %s |r|cff00ff00edited their ticket. Ticket entry:|r|cffff00ff %d.|r"),
         TicketEvent::Abandoned=>(2002,"|cff00ff00Character|r|cffff00ff %s |r|cff00ff00abandoned their ticket. Ticket entry:|r|cffff00ff %d.|r"),
@@ -542,14 +682,14 @@ fn notify(ctx: &ReducerContext, name: &str, ticket: &GmTicket, event: TicketEven
         {
             let template = localized(ctx, player.locale, id, english);
             let category = CATEGORIES
-                .get(usize::from(ticket.category))
+                .get(usize::from(notice.category))
                 .copied()
                 .unwrap_or_default();
             let packet = super::bounded(system_message(ticket_notice(
                 &template,
-                name,
+                &notice.name,
                 category,
-                ticket.ticket_number,
+                notice.number,
             )));
             super::send_raw(ctx, player.connection_id, packet.opcode, packet.body, false);
         }
@@ -567,11 +707,56 @@ fn open_ticket(ctx: &ReducerContext, character_name: &str) -> Result<GmTicket, S
         .ok_or_else(|| format!("{character_name} has no open GM ticket"))
 }
 
+pub(crate) fn restore(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    ticket: crate::character_migration::MigratedTicket,
+    assigned_to: u64,
+) -> Result<(), String> {
+    if usize::from(ticket.category) >= CATEGORIES.len()
+        || ticket.escalation > 3
+        || ![ticket.x, ticket.y, ticket.z].iter().all(|v| v.is_finite())
+    {
+        return Err("invalid source GM ticket".into());
+    }
+    let micros = |seconds: u64| {
+        seconds
+            .checked_mul(1_000_000)
+            .ok_or("invalid GM ticket timestamp")
+    };
+    ctx.db.game_gm_ticket().insert(GmTicket {
+        character_guid,
+        ticket_number: allocate_number(ctx),
+        category: ticket.category,
+        message: ticket.message,
+        map_id: ticket.map_id,
+        x: ticket.x,
+        y: ticket.y,
+        z: ticket.z,
+        created_at_micros: micros(ticket.created_secs)?,
+        modified_at_micros: micros(ticket.modified_secs)?,
+        answer: ticket.completed.then(|| ticket.response.clone()),
+    });
+    ctx.db.game_gm_ticket_review().insert(review::Review {
+        character_guid,
+        assigned_to,
+        status: if assigned_to == 0 {
+            ticket.escalation & !1
+        } else {
+            ticket.escalation
+        },
+        viewed: ticket.viewed,
+        comment: ticket.comment,
+        response: ticket.response,
+    });
+    record_change(ctx);
+    Ok(())
+}
+
 fn archive(ctx: &ReducerContext, ticket: GmTicket, closed_by: TicketCloser) {
-    ctx.db
-        .game_gm_ticket_review()
-        .character_guid()
-        .delete(ticket.character_guid);
+    let reviews = ctx.db.game_gm_ticket_review();
+    let review = reviews.character_guid().find(ticket.character_guid);
+    reviews.character_guid().delete(ticket.character_guid);
     ctx.db
         .game_gm_ticket()
         .character_guid()
@@ -581,6 +766,7 @@ fn archive(ctx: &ReducerContext, ticket: GmTicket, closed_by: TicketCloser) {
         ticket,
         closed_by,
         closed_at_micros: crate::time::now_micros(ctx),
+        review,
     });
 }
 
@@ -635,6 +821,26 @@ fn complete(ctx: &ReducerContext, mut ticket: GmTicket, answer: String) {
     // The immediate answer shows the previous queue change. Later reads count from this one.
     record_change(ctx);
     log::info!("complete_gm_ticket: {guid} ticket {}", ticket.ticket_number);
+}
+
+/// vmangos `GMTickets.Admin.Security` matches the assignee's security level exactly.
+#[reducer]
+pub fn set_gm_ticket_admin_security(
+    ctx: &ReducerContext,
+    admin_security: u8,
+) -> Result<(), String> {
+    require_operator(ctx)?;
+    if admin_security > 7 {
+        return Err("ticket admin security exceeds SEC_CONSOLE".into());
+    }
+    save_system(
+        ctx,
+        GmTicketSystem {
+            admin_security,
+            ..system(ctx)
+        },
+    );
+    Ok(())
 }
 
 /// vmangos `GMTickets.Enable` and `GMTickets.MinLevel`, for this Shard.

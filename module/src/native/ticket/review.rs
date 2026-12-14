@@ -119,6 +119,7 @@ pub(in crate::native) fn command(ctx: &ReducerContext, gm: u64, level: u8, args:
     if level < 2 {
         return "This command is not available to you.".into();
     }
+    let message = |id, text: &str| localized(ctx, super::super::locale::viewer(ctx, gm), id, text);
     let (cmd, args) = split(args);
     let lower = cmd.to_ascii_lowercase();
     let cursors = ctx.db.game_gm_ticket_cursor();
@@ -176,7 +177,7 @@ pub(in crate::native) fn command(ctx: &ReducerContext, gm: u64, level: u8, args:
                 counter,
                 lower == "next",
             ) else {
-                return "No open ticket found.".into();
+                return message(2005, "Ticket not found.");
             };
             store(number);
             selected = Some(number.to_string());
@@ -216,17 +217,41 @@ pub(in crate::native) fn command(ctx: &ReducerContext, gm: u64, level: u8, args:
             settings.enabled = !settings.enabled;
             let enabled = settings.enabled;
             save_system(ctx, settings);
-            return format!("Ticket system enabled: {enabled}");
+            return if enabled {
+                message(2040, "Tickets are now allowed")
+            } else {
+                message(2041, "Tickets are now disabled")
+            };
         }
         "reset" if level >= 6 => {
             if tickets.iter().next().is_some() {
-                return "Tickets pending.".into();
+                return message(
+                    2027,
+                    "There are pending open tickets, please close them first!",
+                );
             }
             for id in closed.iter().map(|row| row.id).collect::<Vec<_>>() {
                 closed.id().delete(id);
             }
-            record_change(ctx);
-            return "Ticket queue reset.".into();
+            for guid in cursors
+                .iter()
+                .map(|row| row.character_guid)
+                .collect::<Vec<_>>()
+            {
+                cursors.character_guid().delete(guid);
+            }
+            save_system(
+                ctx,
+                GmTicketSystem {
+                    next_number: 1,
+                    last_change_micros: crate::time::now_micros(ctx),
+                    ..system(ctx)
+                },
+            );
+            return message(
+                2028,
+                "All closed tickets were deleted and counter is reseted to |cffff00ff 1|r",
+            );
         }
         _ => {}
     }
@@ -252,7 +277,7 @@ pub(in crate::native) fn command(ctx: &ReducerContext, gm: u64, level: u8, args:
         None
     };
     let Some(ticket) = ticket.filter(|t| t.answer.is_none()) else {
-        return "No open ticket found.".into();
+        return message(2005, "Ticket not found.");
     };
     let guid = ticket.character_guid;
     let mut review = get(ctx, guid);
@@ -287,7 +312,7 @@ pub(in crate::native) fn command(ctx: &ReducerContext, gm: u64, level: u8, args:
             if security < 2 || review.assigned_to == target.guid {
                 return "Cannot assign this ticket.".into();
             }
-            review.assign(target.guid, security == 7);
+            review.assign(target.guid, security == system(ctx).admin_security);
             format!("Assigned ticket {number} to {}.", target.name)
         }
         "unassign" => {
