@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/artorius.rs", function = "artorius_roars_once_at_five_seconds_and_transforms_strictly_after_ten", rung = "unit" },
     { path = "module/src/creatures/simone.rs", function = "simone_shouts_once_at_five_seconds_and_reveals_strictly_after_ten", rung = "unit" },
     { path = "module/src/creatures/simone.rs", function = "precious_pull_and_damage_reach_only_living_simone", rung = "unit" },
     { path = "module/src/creatures/simone.rs", function = "homecoming_keeps_living_precious_and_removes_the_corpse_before_replacement", rung = "unit" },
@@ -861,13 +862,6 @@ description = "A flee command that seeks assistance only makes the creature flee
 path = "module/src/creatures/eventai/combat.rs"
 symbol = "FleeForAssist"
 evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:1519-1520 SCRIPT_COMMAND_FLEE seekAssistance, src/game/Objects/Creature.cpp:1196-1222 Creature::DoFleeToGetAssistance, src/game/Movement/PointMovementGenerator.cpp:206-213 AssistanceMovementGenerator::Finalize; World.cpp:563,741 with mangosd.conf.dist.in:1532 CreatureFamilyFleeAssistanceRadius = 30 and :1534 CreatureFamilyAssistanceDelay = 1500. LyraCore module/src/creatures/eventai/combat.rs:529-544 only stamps a SCRIPT_FLEE_MS rout window."
-
-[[known_gaps]]
-description = "A player’s script event does not start Artorius’s transformation from the Amiable into the Doombringer."
-path = "module/src/creatures/eventai/edges.rs"
-symbol = "send_script_event"
-evidence = "vmangos d9173eca src/scripts/kalimdor/winterspring/winterspring.cpp:88-124,195-214,257-261 records the player, schedules the emote after five seconds and changes entry to 14535 after ten. The World Source binds npc_artorius to creature_template 14531,14535. module/src/creatures/eventai/edges.rs:835-865 dispatches the invoker to Naralex and the Scourge handler. module/src/creatures/eventai/spell_hit.rs:29-31 reacts to sting hits on both forms without changing entry."
-
 
 [[known_gaps]]
 description = "On aggro the Obsidian Nullifier cannot set its maximum mana to 52206 through EventAI. Command 2 also needs to clear that maximum on reset."

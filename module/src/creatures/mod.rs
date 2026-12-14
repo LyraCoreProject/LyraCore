@@ -5,6 +5,7 @@ pub(crate) mod andorhal;
 pub(crate) mod anubisath;
 mod arathi_escorts;
 pub(crate) mod argelmach;
+mod artorius;
 pub(crate) mod ashenvale_escorts;
 pub(crate) mod assistance;
 mod barrens_escorts;
