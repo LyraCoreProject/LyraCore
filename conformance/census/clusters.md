@@ -10,8 +10,8 @@
 | Elite, PvP or dungeon, awaiting group review | 839 |
 | Generated collection cases | 318 |
 | Generated ordinary delivery and choice cases | 122 |
-| Rejected delivery recordings at the current scenario hash | 8 |
-| Verified ordinary transactions | 29 |
+| Rejected delivery recordings at the current scenario hash | 11 |
+| Verified ordinary transactions | 30 |
 | Replayed transactions | 29 |
 | Failed replay setup | 0 |
 | Distinct failing signatures | 8 |

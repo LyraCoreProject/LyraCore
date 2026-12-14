@@ -9,6 +9,7 @@ census_chain_783_40_85/q783	783	fail	1	6
 census_chain_783_40_85/q40	40	pass	0	5
 census_chain_783_40_85/q85	85	pass	0	5
 census_quest_11_collection	11	fail	5	8
+census_quest_1302_delivery	1302	pending	0	0
 census_quest_148_delivery	148	pass	0	5
 census_quest_165_delivery	165	pass	0	5
 census_quest_2041_delivery	2041	fail	1	7
