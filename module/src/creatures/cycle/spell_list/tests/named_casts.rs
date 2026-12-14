@@ -1825,3 +1825,24 @@ fn gordok_brute_trades_bruising_blow_for_backhand_once_it_enrages_below_thirty_p
     assert!(!spells[5..].contains(&22572));
     assert_eq!(spells.iter().filter(|&&s| s == 15716).count(), 1);
 }
+
+#[test]
+fn alzzin_summons_once_below_45_percent_and_pauses_inactive_form_timers() {
+    let mut f = fight(11492, 45, 4.0);
+    f.pass(T0);
+    assert!(f.splits.is_empty());
+    actor(&mut f, 11492, 44, 4.0);
+    f.passes([T0 + 2001, T0 + 12000]);
+    assert_eq!(f.splits, [(CREATURE, VICTIM)]);
+    assert!(f.cast_spells().contains(&22662));
+    assert!(!f.cast_spells().contains(&22660));
+    assert_eq!(f.timers().ready_ms[2], 3000);
+    f.pass(T0 + 12001);
+    assert!(f.cast_spells().contains(&22660));
+    assert_eq!(f.timers().ready_ms[2], 2999);
+    let paused = f.timers().ready_ms[0];
+    f.pass(T0 + 15001);
+    assert!(f.cast_spells().contains(&22689));
+    assert_eq!(f.timers().ready_ms[0], paused);
+    assert_eq!(f.splits.len(), 1);
+}

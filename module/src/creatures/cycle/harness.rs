@@ -5690,6 +5690,31 @@ fn a_pet_sent_ahead_draws_aggro_at_its_owners_level() {
 }
 
 #[test]
+fn alzzin_minions_and_vekniss_guardians_see_players_up_to_their_scripted_radius() {
+    for (map, entry, range) in [(429, 11460, 30.0), (531, 15233, 50.0)] {
+        for (distance, wall, pulls) in [
+            (range + 0.99, false, true),
+            (range + 1.0, false, false),
+            (range, true, false),
+        ] {
+            let mut w = wolf_and_player(p(distance, 0., 10.))
+                .entry(WOLF, entry)
+                .tweak(WOLF, |c| c.map_id = map)
+                .tweak_player(HUNTER, |p| p.map_id = map);
+            if wall {
+                w = w.wall_between(WOLF, HUNTER);
+            }
+            aggro(&mut w, &catch_all(), &HashSet::from([WOLF]));
+            assert_eq!(
+                !w.pulls().is_empty(),
+                pulls,
+                "{entry} at {distance}, wall {wall}"
+            );
+        }
+    }
+}
+
+#[test]
 fn heigan_ignores_players_beyond_the_room_entrance() {
     let mut w = Scenario::new(HALF_WAY)
         .creature(WOLF, p(2824.0, 0.0, 10.0))
