@@ -325,9 +325,12 @@ async fn serve(
             let now = std::time::Instant::now();
             input_activity.send_replace(tokio::time::Instant::now());
             let (generation, client, feed) = current_rx.borrow().clone();
+            if opcode == motion::TIME_SKIPPED {
+                mover.skip_time(feed.permitted_mover(), &body);
+            }
             let pose = motion::pose(opcode, &body).filter(|pose| mover.follows(pose));
             let result = match pose {
-                Some(pose) if feed.relay(pose.opcode(), pose.position(), &body) => {
+                Some(pose) if feed.relay(pose.opcode(), &body) => {
                     if mover.accept(pose, now) {
                         request(&client, "native_world_motion", &(opcode, body)).await
                     } else {

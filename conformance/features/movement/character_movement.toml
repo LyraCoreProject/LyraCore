@@ -93,6 +93,11 @@ path = "module/tests/conformance/item_loot.rs"
 function = "walking_keeps_an_opened_item_window"
 rung = "durable_module"
 
+[[tests]]
+path = "native-host/src/feed.rs"
+function = "all_observers_receive_every_queued_heartbeat"
+rung = "unit"
+
 [[known_gaps]]
 description = "Stock-client use of MSG_MOVE_TELEPORT, CMSG_MOVE_START_SWIM_CHEAT, CMSG_MOVE_STOP_SWIM_CHEAT is unverified; vmangos marks them unhandled. Check whether the client sends any of them and what result to preserve."
 path = "module/src/native/mod.rs"
@@ -129,9 +134,3 @@ description = "Below Z -500 LyraCore has no automatic graveyard return or void d
 path = "module/src/world.rs"
 symbol = "apply_movement"
 evidence = "Source reading at d9173eca. MovementHandler.cpp WorldSession::HandleMoverRelocation calls EnvironmentalDamage(DAMAGE_FALL_TO_VOID) and RepopAtGraveyard. apply_movement delegates fall damage to update_fall, which requires MSG_MOVE_FALL_LAND."
-
-[[known_gaps]]
-description = "Distant viewers receive fewer ordinary movement heartbeats. With known positions the Native Host relays every second one beyond 40 yards and every fourth beyond 80 yards, while vmangos sends each queued heartbeat to all eligible listeners."
-path = "native-host/src/feed.rs"
-symbol = "heartbeat_stride"
-evidence = "vmangos d9173eca src/game/Handlers/MovementHandler.cpp:394-404 forwards movement through Objects/Object.cpp:2319-2332. With broadcasting enabled PacketBroadcast/PlayerBroadcaster.h:37-42 excludes heartbeats from skipping and PlayerBroadcaster.cpp:52-103 sends to each listener except the excluded GUID. Core c16fa4b8f feed.rs:123-127,266-277,305-316,476-502 samples by distance except for significant heading or flag changes."
