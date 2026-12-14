@@ -67,6 +67,7 @@ pub(crate) fn summon(ctx: &ReducerContext, caster: u64, effect: &SpellEffect) ->
     let mut pet = super::pet::build_owned_pet(ctx, &owner, &template, guid, pose);
     // Pet::Create makes mini-pets immune to both players and NPCs.
     pet.unit_flags |= 0x100 | 0x200;
+    let level = pet.level as u8;
     super::spawn::insert_creature_entity(ctx, pet);
     if template.entry == 15429 {
         let _ = crate::spell::cast_triggered(ctx, guid, 25163, level, guid);
