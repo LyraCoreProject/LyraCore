@@ -168,7 +168,11 @@ def report(run):
             lyra = "module/src/native/view.rs::quest_slot"
             vm = "src/game/Objects/Player.cpp:12870"
             lead = "Fresh projection includes item counts absent from the client quest log"
-        if op == 169 and field.endswith(("field_536", "field_537")):
+        if op == 169 and field == "objects.0.values.field_199" and rule == "extra_packet":
+            lyra = "module/src/native/quest.rs::changed"
+            vm = "src/game/Objects/Player.cpp:13949"
+            lead = "Intermediate quest log updates when several required stacks are consumed at turn-in"
+        if op == 169 and field.endswith(("field_536", "field_537", "field_538", "field_539")):
             lyra = "module/src/native/quest.rs::choose_reward"
             vm = "src/game/Objects/Player.cpp:13088"
             lead = "Core clears the backpack slot before assigning the replacement reward"
