@@ -67,7 +67,7 @@ pub fn native_set_player_name_policy(
     Ok(())
 }
 
-/// Exact reserved_name entries apply only to ordinary players.
+/// Exact reserved_name entries apply to ordinary players and all Hunter pet renames.
 #[reducer]
 pub fn native_set_reserved_names(
     ctx: &ReducerContext,
@@ -159,6 +159,10 @@ impl PlayerNamePolicy {
         if !self.allows(name, usage) {
             return Err(Outcome::MixedLanguages);
         }
+        self.check_lists(name, |key| security == 0 && reserved(key))
+    }
+
+    fn check_lists(self, name: &str, reserved: impl FnOnce(String) -> bool) -> Result<(), Outcome> {
         if !self.profane.is_empty() || !self.reserved.is_empty() {
             let first = MATCHER.with_borrow_mut(|cache| {
                 if cache.as_ref().is_none_or(|(old, _)| {
@@ -180,7 +184,7 @@ impl PlayerNamePolicy {
                 return Err(reason);
             }
         }
-        if security == 0 && reserved(name.to_lowercase()) {
+        if reserved(name.to_lowercase()) {
             return Err(Outcome::Reserved);
         }
         Ok(())
@@ -201,6 +205,19 @@ pub(super) fn check(
         .check(name, usage, security, |key| {
             ctx.db.game_reserved_name().name().find(key).is_some()
         })
+}
+
+/// Pet names have their own length and script rules. Only the name lists are shared.
+pub(crate) fn pet_name_allowed(ctx: &ReducerContext, name: &str) -> bool {
+    ctx.db
+        .game_player_name_policy()
+        .id()
+        .find(0)
+        .unwrap_or_default()
+        .check_lists(name, |key| {
+            ctx.db.game_reserved_name().name().find(key).is_some()
+        })
+        .is_ok()
 }
 
 pub(super) fn requires_rename(

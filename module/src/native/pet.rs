@@ -22,6 +22,14 @@ use crate::{
 };
 use crate::{game_creature_template, game_hunter_pet_protocol, HunterPetProtocol};
 
+/// Only Hunter pet identities publish UNIT_FIELD_PETNUMBER, the low word of their saved id.
+pub(super) fn queried_pet(kind: crate::creatures::PetKind, requested: u32) -> Option<u64> {
+    match kind {
+        crate::creatures::PetKind::Hunter { pet_id } if pet_id as u32 == requested => Some(pet_id),
+        _ => None,
+    }
+}
+
 pub(super) fn rename(
     ctx: &ReducerContext,
     owner: u64,
@@ -847,6 +855,16 @@ pub(crate) fn changed(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pet_queries_require_the_number_published_to_the_client() {
+        use crate::creatures::PetKind::{Hunter, Summoned};
+        let pet_id = 0x1_0000_002a;
+        assert_eq!(queried_pet(Hunter { pet_id }, 42), Some(pet_id));
+        assert_eq!(queried_pet(Hunter { pet_id }, 43), None);
+        assert_eq!(queried_pet(Summoned, 42), None);
+        assert_eq!(queried_pet(Summoned, 0), None);
+    }
 
     #[test]
     fn charm_owner_values_exclude_private_public_and_empty_fields() {

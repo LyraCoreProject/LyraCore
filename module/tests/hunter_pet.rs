@@ -1459,7 +1459,15 @@ fn a_hunter_renames_its_own_pet_once_and_the_name_outlives_logout() {
     assert_eq!(protocol_name(&shard), (family_name.clone(), tamed_at));
     assert_eq!(live_pet_flags(&shard) & 0x38, 0x38);
 
+    shard.assert_call("native_set_reserved_names", &[r#"["cLaW"]"#, "true"]);
+    shard.assert_call(
+        "native_set_player_name_policy",
+        &["2", "0", "1", r#"["bad"]"#, r#"["keeper"]"#],
+    );
     for (pet_guid, name, reason) in [
+        (pet, "Claw", PET_NAME_INVALID),
+        (pet, "Badger", PET_NAME_INVALID),
+        (pet, "Keeper", PET_NAME_INVALID),
         (wild.parse().unwrap(), "Fang", "has no live pet"),
         (pet, "Fang 2", PET_NAME_INVALID),
         (pet, "F", PET_NAME_INVALID),
