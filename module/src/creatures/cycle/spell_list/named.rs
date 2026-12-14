@@ -402,6 +402,7 @@ impl Named {
             }
             // Scripts using timer < diff leave zero for the next update on equality.
             let strict = match self.entry {
+                13236 | 13284 => matches!(action.slot.spell_id, 15786 | 12550),
                 16049 | 16051 | 16053 | 16058 | 16059 => true,
                 phalanx::ENTRY | 9018 | 9499 | 9938 => {
                     phalanx::strict(action, caster.timers.is_none())
@@ -415,6 +416,9 @@ impl Named {
                 _ => action.condition == Condition::HealingTouch,
             };
             if now < ready || outside || (strict && now == ready) {
+                continue;
+            }
+            if u2_d::already_active(w, caster, self.entry, action.slot.spell_id) {
                 continue;
             }
             // HandleBugSpell applies an aura directly, even during another cast.

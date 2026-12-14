@@ -140,6 +140,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
     }
     if victim.is_some() && unit.map_id == 30 {
         crate::creatures::alterac_command::aggro(ctx, &unit);
+        crate::creatures::u2_d::alterac_spell(ctx, &unit, true);
     }
     // The Feralas arena bosses fight outdoors, so they announce before the Instance-only calls.
     if victim.is_some() && matches!(unit.entry, 11447 | 11497 | 11498 | 14325) {
@@ -279,6 +280,7 @@ crate::creatures::death_talon::reset(ctx,&creature);
     crate::creatures::cycle::gargoyle::at_home(ctx, &creature, true);
     crate::creatures::ahnqiraj::created(ctx, &creature);
     crate::creatures::twins::reset(ctx, &creature);
+    crate::creatures::u2_d::alterac_spell(ctx, &creature, false);
     crate::creatures::u2_d::reset_alzzin(ctx, &creature);
     crate::creatures::vekniss::reset(ctx, &creature);
     aq_trash::reset(ctx, &creature);
@@ -1013,6 +1015,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     crate::creatures::dark_touched::reset(ctx, &creature);
     crate::creatures::wyrmthalak::reset(ctx, &creature);
     crate::creatures::clockwork::on_evade(ctx, &creature);
+    crate::creatures::u2_d::alterac_spell(ctx, &creature, false);
     crate::creatures::u2_d::reset_alzzin(ctx, &creature);
     crate::creatures::vekniss::reset(ctx, &creature);
     if crate::creatures::maws::reset(ctx, &creature) {

@@ -382,3 +382,20 @@ fn alzzin_channels_at_point_zero_and_returns_to_wander_at_one() {
     assert_eq!(back.to, (262.298, -445.57, -119.962));
     assert_eq!(back.inform_point, Some(1));
 }
+
+pub(super) fn alterac_spell(ctx: &ReducerContext, unit: &WorldEntity, aggro: bool) {
+    let spell = match (unit.map_id, unit.entry, aggro) {
+        (30, 13236, true) => 15786,
+        (30, 13284, false) => 12550,
+        _ => return,
+    };
+    if !unit.dead {
+        super::ahnqiraj::cast(
+            ctx,
+            unit,
+            spell,
+            unit.guid,
+            crate::spell::CreatureSpellStartMode::Direct,
+        );
+    }
+}

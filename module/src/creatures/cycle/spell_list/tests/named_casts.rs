@@ -385,6 +385,12 @@ fn alterac_riders_pause_all_timers_outside_thirty_yards() {
 fn alterac_escorts_keep_healing_cooldowns_and_world_boss_cast_order() {
     for (entry, attack) in [(13236, 15616), (13284, 21401)] {
         let mut f = fight(entry, 69, 4.0);
+        // The spawn shield and aggro totem are still present.
+        f.auras.insert((CREATURE, 12550));
+        f.near.push(ListUnit {
+            entry: 2630,
+            ..friend(FRIEND)
+        });
         f.pass(T0);
         actor(&mut f, entry, 70, 4.0);
         f.passes([T0 + 5000, T0 + 7000]);
@@ -1845,4 +1851,35 @@ fn alzzin_summons_once_below_45_percent_and_pauses_inactive_form_timers() {
     assert!(f.cast_spells().contains(&22689));
     assert_eq!(f.timers().ready_ms[0], paused);
     assert_eq!(f.splits.len(), 1);
+}
+
+#[test]
+fn thurloga_replaces_dead_earthbind_totems_and_shamans_refresh_missing_shields() {
+    let mut f = fight(13236, 100, 4.0);
+    f.near.push(ListUnit {
+        entry: 2630,
+        ..friend(FRIEND)
+    });
+    f.passes([T0, T0 + 1]);
+    assert!(f.casts.is_empty());
+    assert_eq!(f.searched_radius.get(), 20);
+    f.near[0].dead = true;
+    f.pass(T0 + 2);
+    assert_eq!(f.casts, [(CREATURE, 15786, CREATURE)]);
+    f.pass(T0 + 14002);
+    assert_eq!(f.cast_spells().iter().filter(|&&id| id == 15786).count(), 1);
+    f.pass(T0 + 14003);
+    assert_eq!(f.cast_spells().last(), Some(&15786));
+
+    let mut f = fight(13284, 100, 4.0);
+    f.auras.insert((CREATURE, 12550));
+    f.passes([T0, T0 + 1]);
+    assert!(f.casts.is_empty());
+    f.auras.clear();
+    f.pass(T0 + 2);
+    assert_eq!(f.casts, [(CREATURE, 12550, CREATURE)]);
+    f.pass(T0 + 9002);
+    assert_eq!(f.cast_spells(), [12550, 21401]);
+    f.pass(T0 + 9003);
+    assert_eq!(f.cast_spells(), [12550, 21401, 12550]);
 }
