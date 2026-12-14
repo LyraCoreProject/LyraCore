@@ -220,6 +220,10 @@ pub(crate) fn formation(
     member: &crate::WorldEntity,
 ) -> Option<(CreatureFormation, Option<u64>)> {
     let spawns = ctx.db.game_creature_spawn();
+    if let Some(slot) = super::u2_b::formation(ctx, member) {
+        let leader = slot.leader_guid;
+        return Some((slot, Some(leader)));
+    }
     if member.entry == 16383 {
         if let Some(slot) = crate::game_events::scourge::cities::formation(ctx, member.guid) {
             let leader = slot.leader_guid;

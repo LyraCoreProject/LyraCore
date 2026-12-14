@@ -1377,6 +1377,21 @@ path = "module/src/encounter/dungeons/naxxramas/patchwerk.rs"
 function = "patchwerk_strikes_every_1200_ms_and_summons_after_three_misses"
 rung = "unit"
 
+[[tests]]
+path = "importer/src/u2_b_tests.rs"
+function = "stormwind_patrol_speech_survives_the_formation_and_equipment_steps"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_b_tests.rs"
+function = "justin_dismisses_both_followers_before_their_delayed_walks"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_b.rs"
+function = "stormwind_patrol_slots_preserve_each_offset_without_linking_combat"
+rung = "unit"
+
 [[known_gaps]]
 description = "Lunar Festival displays cast at insertion, so observers may see coalesced movement."
 path = "module/src/creatures/festival.rs"
@@ -1601,30 +1616,6 @@ description = "Creature 1284 Archbishop Benedictus: missing flee or help; Refuse
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 1, static flag CALLS_GUARDS: creature_template 1284 static_flags1. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 1368 Justin: missing speech; No vmangos EventAI for the missing behavior categories. Bucket 1: creature_movement_scripts the importer refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, creature_movement_scripts the importer refuses: creature_movement_scripts 7981502 command 0, refused command:78:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 1370 Brandon: missing movement or combat controls; No vmangos EventAI. Bucket 1: creature_movement_scripts the importer refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, creature_movement_scripts the importer refuses: creature_movement_scripts 7981501 command 3, refused command:79:parameters; creature_movement_scripts 7981530 command 3, refused command:79:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 1371 Roman: missing movement or combat controls; No vmangos EventAI. Bucket 1: creature_movement_scripts the importer refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, creature_movement_scripts the importer refuses: creature_movement_scripts 7981501 command 3, refused command:79:parameters; creature_movement_scripts 7981530 command 3, refused command:79:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 1478 Aedis Brom: missing speech; No vmangos EventAI for the missing behavior categories. Bucket 1: creature_movement_scripts the importer refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, creature_movement_scripts the importer refuses: creature_movement_scripts 147803 command 0, refused command:78:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 2057 Huldar: missing presentation or state; No vmangos EventAI. Bucket 2: C++ names the entry. Alliance starter profile."

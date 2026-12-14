@@ -665,6 +665,15 @@ fn compile_with_roles(
             target: &target,
         };
         let instruction = match (table, id, command.kind, command.longs, command.flags) {
+            (ScriptTable::CreatureMovement, 7981502 | 147803, 78, [1, 0, 0, 0], SWAP_FINAL)
+                if command.target == 11 =>
+            {
+                let [distance, _, _, angle] = command.position;
+                format!("join-patrol:{distance}:{angle}")
+            }
+            (ScriptTable::CreatureMovement, 7981501 | 7981530 | 147894, 79, [0, 0, 0, 0], 0) => {
+                "leave-patrol".into()
+            }
             (ScriptTable::CreatureMovement, 384911 | 385012, 37, [1, 3, 0, 0], 0) => {
                 source.encounter_command(id / 100, command)?
             }
@@ -1206,6 +1215,10 @@ impl Compiling<'_> {
         ))
     }
 }
+
+#[cfg(test)]
+#[path = "u2_b_tests.rs"]
+mod u2_b_tests;
 
 #[cfg(test)]
 mod tests {

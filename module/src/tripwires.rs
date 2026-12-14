@@ -234,6 +234,7 @@ pub(crate) mod character_owned_tripwire {
                 "game_creature_quest_tap",
                 "game_creature_quest_tap_member",
                 "game_creature_script_follow",
+                "game_patrol_member",
                 "game_maleki",
                 "game_scarlet_trainee",
                 "game_zulian_prowler",
@@ -2867,6 +2868,10 @@ mod creature_teardown_architecture_test {
         (
             "game_willey",
             &[("module/src/creatures/willey.rs", "forget")],
+        ),
+        (
+            "game_patrol_member",
+            &[("module/src/creatures/u2_b.rs", "forget")],
         ),
         (
             "game_maleki",

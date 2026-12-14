@@ -486,6 +486,8 @@ pub enum RelayInstruction {
     MoveHome,
     InterruptDelayedCasts(u32),
     Follow(super::FollowInstruction),
+    JoinPatrol(super::FollowInstruction),
+    LeavePatrol,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1563,6 +1565,10 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["interrupt-casts", spell, "delayed"] => {
             Ok(RelayInstruction::InterruptDelayedCasts(parse_u32(spell)?))
         }
+        ["join-patrol", offset, angle] if *angle != "random" => Ok(RelayInstruction::JoinPatrol(
+            super::loader::parse_follow(offset, angle)?,
+        )),
+        ["leave-patrol"] => Ok(RelayInstruction::LeavePatrol),
         ["follow", offset, angle] => Ok(RelayInstruction::Follow(super::loader::parse_follow(
             offset, angle,
         )?)),
@@ -2605,6 +2611,16 @@ fn apply_leaf_for_pair(
         RelayInstruction::InterruptDelayedCasts(spell_id) => {
             live_unit_in_run(ctx, run, guid)?;
             crate::spell::interrupt_scripted(ctx, guid, *spell_id, true);
+            Ok(())
+        }
+        RelayInstruction::JoinPatrol(offset) => crate::creatures::u2_b::join(
+            ctx,
+            live_unit_in_run(ctx, run, guid)?,
+            live_unit_in_run(ctx, run, target_guid)?,
+            *offset,
+        ),
+        RelayInstruction::LeavePatrol => {
+            crate::creatures::u2_b::forget(ctx, guid);
             Ok(())
         }
         RelayInstruction::Follow(follow) => {
