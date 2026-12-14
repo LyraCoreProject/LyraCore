@@ -93,6 +93,8 @@ const AURA_DISPEL_IMMUNITY: i32 = 41;
 const DISPEL_STEALTH: u8 = 5;
 // vmangos SPELL_ATTR_EX_IMMUNITY_PURGES_EFFECT, as Flare carries it.
 const IMMUNITY_PURGES_EFFECT: u32 = 0x8000;
+// SpellCastEventKind::Go records the immediate caster and explicit target.
+const SPELL_GO: &str = "2";
 // SpellCastEventKind::PeriodicLog, which the Native Host sends as SMSG_PERIODICAURALOG.
 const PERIODIC_LOG: &str = "6";
 // A cast at an equal level target misses at most 4% of the time.
@@ -1053,6 +1055,7 @@ fn a_unit_inside_an_areas_periodic_trigger_casts_it_at_itself_each_period_until_
     set_faction(&shard, outside, WOLF_FACTION);
     insert_frost_trap_trigger_like(&shard, FROST_TRAP_TRIGGER_LIKE);
 
+    let events = subscribe_with_fence(&shard, &["SELECT * FROM game_spell_cast_event_live"]);
     cast_area(&shard, FROST_TRAP_TRIGGER_LIKE);
     assert_eq!(slows(&shard, wolf, FROST_TRAP_TRIGGER_LIKE), 1);
     assert_eq!(
@@ -1085,6 +1088,11 @@ fn a_unit_inside_an_areas_periodic_trigger_casts_it_at_itself_each_period_until_
     assert_eq!(slows(&shard, wolf, FROST_TRAP_TRIGGER_LIKE), 0);
     shard.assert_call("debug_advance_roll_batch", &[ONE_TRIGGER_TICKS]);
     assert_eq!(triggered_stacks(&shard, wolf), Some(2));
+
+    fence_subscription(&shard, &events);
+    let rows = event_rows(&events, "game_spell_cast_event_live");
+    assert_eq!(trigger_casters(&rows, wolf), [wolf, wolf]);
+    assert!(trigger_casters(&rows, outside).is_empty());
 }
 
 #[test]
@@ -1094,6 +1102,7 @@ fn frost_trap_auras_periodic_trigger_activates_its_casters_trap_proc_on_each_uni
     insert_frost_trap_trigger_like(&shard, FROST_TRAP_AURA);
     insert_trap_activation_proc(&shard);
 
+    let events = subscribe_with_fence(&shard, &["SELECT * FROM game_spell_cast_event_live"]);
     cast_area(&shard, FROST_TRAP_AURA);
     assert_eq!(
         trap_activations(&shard),
@@ -1102,6 +1111,9 @@ fn frost_trap_auras_periodic_trigger_activates_its_casters_trap_proc_on_each_uni
     );
     shard.assert_call("debug_advance_roll_batch", &[ONE_TRIGGER_TICKS]);
 
+    fence_subscription(&shard, &events);
+    let rows = event_rows(&events, "game_spell_cast_event_live");
+    assert_eq!(trigger_casters(&rows, wolf), [wolf]);
     assert_eq!(triggered_stacks(&shard, wolf), Some(1));
     let inside = shard
         .query_rows(&format!(
@@ -1805,7 +1817,38 @@ fn self_triggers(shard: &Standalone, unit: u64) -> usize {
         .len()
 }
 
-/// The stacks of the unit's own triggered buff, which only the unit itself casts.
+fn trigger_casters(events: &[Row], unit: u64) -> Vec<u64> {
+    events
+        .iter()
+        .filter(|row| {
+            row["kind"] == SPELL_GO
+                && number::<u32>(row, "spell_id") == AREA_TRIGGERED
+                && number::<u64>(row, "target_guid") == unit
+        })
+        .map(|row| number(row, "caster_guid"))
+        .collect()
+}
+
+#[test]
+fn trigger_casts_distinguish_the_holder_from_the_area_caster() {
+    let wolf = 42;
+    let cast = |caster: u64, target: u64| {
+        Row::from([
+            ("kind".into(), SPELL_GO.into()),
+            ("spell_id".into(), AREA_TRIGGERED.to_string()),
+            ("target_guid".into(), target.to_string()),
+            ("caster_guid".into(), caster.to_string()),
+        ])
+    };
+    let events = [
+        cast(wolf, wolf),
+        cast(CHARACTER, wolf),
+        cast(wolf, CHARACTER),
+    ];
+    assert_eq!(trigger_casters(&events, wolf), [wolf, CHARACTER]);
+}
+
+/// Aura::TriggerSpell keeps the area caster's credit without SPELL_ATTR_WEARER_CASTS_PROC_TRIGGER.
 fn triggered_stacks(shard: &Standalone, unit: u64) -> Option<u32> {
     let rows = shard.query_rows(&format!(
         "SELECT stacks, caster_guid FROM game_aura WHERE target_guid = {unit} \
@@ -1813,7 +1856,11 @@ fn triggered_stacks(shard: &Standalone, unit: u64) -> Option<u32> {
     ));
     assert!(rows.len() <= 1, "one triggered Aura at most: {rows:?}");
     rows.first().map(|row| {
-        assert_eq!(number::<u64>(row, "caster_guid"), unit, "the unit casts it");
+        assert_eq!(
+            number::<u64>(row, "caster_guid"),
+            CHARACTER,
+            "the area caster gets credit"
+        );
         number(row, "stacks")
     })
 }
