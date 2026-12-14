@@ -18,8 +18,8 @@ pub(crate) fn is_power_type(power_type: u8) -> bool {
     power_type <= power_type::HAPPINESS
 }
 
-/// vmangos `Unit::GetCreatePowers` for a Character: a pool a Form shows starts empty at this max.
-fn form_pool_max(power_type: u8) -> u32 {
+/// vmangos `Unit::GetCreatePowers` for rage and energy.
+fn physical_pool_max(power_type: u8) -> u32 {
     match power_type {
         power_type::RAGE => 1000,
         power_type::ENERGY => 100,
@@ -28,6 +28,28 @@ fn form_pool_max(power_type: u8) -> u32 {
 }
 
 impl WorldEntity {
+    /// vmangos `Creature::SetInitCreaturePowerType`. A Form can hide the creature's own pool.
+    pub(crate) fn init_creature_power(&mut self, mana: u32) {
+        let power = match (mana, self.class()) {
+            (0, 4) => power_type::ENERGY,
+            (0, _) => power_type::RAGE,
+            _ => power_type::MANA,
+        };
+        if self.reserve_pool().is_some() {
+            self.reserve_power_type = power;
+        } else {
+            self.unit_bytes_0 = (self.unit_bytes_0 & 0x00ff_ffff) | (u32::from(power) << 24);
+        }
+        self.set_own_pool(
+            mana,
+            if mana == 0 {
+                physical_pool_max(power)
+            } else {
+                mana
+            },
+        );
+    }
+
     pub(crate) fn shown_pool(&self) -> PowerPool {
         PowerPool {
             power_type: self.power_type(),
@@ -178,7 +200,7 @@ impl WorldEntity {
             self.reserve_power = own.current;
             self.reserve_max_power = own.max;
             self.power = 0;
-            self.max_power = form_pool_max(power_type);
+            self.max_power = physical_pool_max(power_type);
         }
         self.unit_bytes_0 = (self.unit_bytes_0 & 0x00FF_FFFF) | u32::from(power_type) << 24;
     }

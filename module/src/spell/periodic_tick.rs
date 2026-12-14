@@ -6,7 +6,7 @@ use super::ground_area::{gave, PASS_MICROS as MAP_UPDATE_MICROS};
 use super::scheduler::{owes_last_tick, tick_due};
 use crate::{game_aura, game_spell, Aura};
 
-/// The first 100 ms map update due for a periodic tick or channel range check.
+/// The first 100 ms map update due for a periodic tick, Aura expiry or channel range check.
 #[table(accessor = game_periodic_tick_schedule, scheduled(tick_periodic_effects))]
 pub struct PeriodicTickSchedule {
     #[primary_key]
@@ -49,6 +49,36 @@ pub(crate) fn arm_for(ctx: &ReducerContext, aura: &Aura) {
     }
     if wakes_for(ctx, aura) {
         arm(ctx, aura.next_tick_micros);
+    } else if let Some(end) = expiry_deadline(aura.eff_kind, aura.expires_at, crate::time::now(ctx))
+    {
+        arm(ctx, end);
+    }
+}
+
+// Finite spell durations are u32 milliseconds. Permanent Auras use i64::MAX, which
+// must never reach the map-update rounding arithmetic or the scheduled table.
+fn expiry_deadline(kind: u8, expires: Timestamp, now: Timestamp) -> Option<i64> {
+    let end = expires.to_micros_since_unix_epoch();
+    let remaining = end.saturating_sub(now.to_micros_since_unix_epoch());
+    (kind != super::A_STEALTH && (1..=i64::from(u32::MAX) * 1000).contains(&remaining))
+        .then_some(end)
+}
+
+pub(super) fn arm_next_expiry(ctx: &ReducerContext, now: Timestamp) {
+    let limit = Timestamp::from_micros_since_unix_epoch(
+        now.to_micros_since_unix_epoch()
+            .saturating_add(i64::from(u32::MAX) * 1000),
+    );
+    let next = ctx
+        .db
+        .game_aura()
+        .by_expiry()
+        .filter(now..=limit)
+        .find_map(|aura| {
+            expiry_deadline(aura.eff_kind, aura.expires_at, now).filter(|_| !gave(ctx, aura.id))
+        });
+    if let Some(end) = next {
+        arm(ctx, end);
     }
 }
 
@@ -115,15 +145,20 @@ fn tick_in_scope(ctx: &ReducerContext, wake_due_micros: i64) {
         .filter(wake_due_micros..=now_micros)
         .filter(|aura| wakes_for(ctx, aura))
         .collect();
-    if !due.is_empty() {
+    let breaks = (!due.is_empty()).then(|| {
         super::channel_cost::charge_per_second_costs(ctx, &mut due, now_micros);
-        tick_due(ctx, due).apply(ctx);
+        tick_due(ctx, due)
+    });
+    super::scheduler::expire_due(ctx, now);
+    if let Some(breaks) = breaks {
+        breaks.apply(ctx);
     }
     if ctx.db.game_channel_range().count() != 0 {
         // Nothing can wake sooner than the next map update.
         arm(ctx, now_micros + 1);
         return;
     }
+    arm_next_expiry(ctx, now);
     let next = auras
         .by_next_tick()
         .filter((now_micros + 1)..)
@@ -163,6 +198,18 @@ fn check_channel_ranges(ctx: &ReducerContext, now: Timestamp) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_finite_buff_wakes_on_its_first_map_update_without_a_periodic_tick() {
+        use crate::spell::{A_MOD_STAT, A_STEALTH};
+        let at = Timestamp::from_micros_since_unix_epoch;
+        let wake = |kind, end| expiry_deadline(kind, at(end), at(1_000_000)).map(on_map_update);
+        assert_eq!(wake(A_MOD_STAT, 1_200_001), Some(1_300_000));
+        assert_eq!(wake(A_MOD_STAT, 1_200_000), Some(1_200_000));
+        assert_eq!(wake(A_MOD_STAT, 1_000_000), None);
+        assert_eq!(wake(A_MOD_STAT, i64::MAX), None);
+        assert_eq!(wake(A_STEALTH, 1_200_001), None);
+    }
 
     #[test]
     fn a_tick_waits_for_the_next_map_update() {

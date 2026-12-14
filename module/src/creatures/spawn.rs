@@ -680,8 +680,7 @@ pub(crate) fn build_creature_entity(
         entity.health = stats.health;
         entity.max_health = stats.health;
         entity.armor = stats.armor;
-        entity.power = stats.mana;
-        entity.max_power = stats.mana;
+        entity.init_creature_power(stats.mana);
     }
     entity.health = starting_pool(entity.max_health, spawn.health_percent).max(1);
     entity.power = starting_pool(entity.power, spawn.mana_percent);
@@ -719,8 +718,6 @@ pub(crate) fn build_creature_from_template(
         scale_x: tmpl.scale,
         health,
         max_health: health,
-        power: mana,
-        max_power: mana,
         level,
         faction_template: tmpl.faction_template,
         unit_bytes_0: creature_bytes(tmpl.unit_class, 0, 0),
@@ -742,6 +739,7 @@ pub(crate) fn build_creature_from_template(
             [spawn.x, spawn.y, spawn.z, spawn.orientation],
         )
     };
+    entity.init_creature_power(mana);
     entity.take_rest(spawn, tmpl, |spell_id| spell_id != 0);
     entity
 }
@@ -833,6 +831,33 @@ fn clear_world_spawns(ctx: &ReducerContext) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{rank_hp_multiplier_permille, rolled_creature_stats, scale_health_for_rank};
+
+    #[test]
+    fn manaless_creatures_pay_from_an_empty_initial_rage_or_energy_pool() {
+        use lyracore_shared::packing::power_type::{ENERGY, MANA, RAGE};
+        let spawn = crate::world_rows::defaulted(7);
+        for (class, kind, max) in [(4, ENERGY, 100), (1, RAGE, 1000), (8, RAGE, 1000)] {
+            let template = super::CreatureTemplate {
+                unit_class: class,
+                ..super::CreatureTemplate::blank(1, "Fighter")
+            };
+            let mut unit = super::build_creature_from_template(&spawn, &template, 0, 0);
+            assert_eq!(
+                (unit.power_type(), unit.power, unit.max_power),
+                (kind, 0, max)
+            );
+            unit.gain_power(kind, 15);
+            assert!(unit.pays_cost_in(kind));
+            assert!(!unit.refuses_short_cost_in(kind));
+            unit.spend_power(kind, 20);
+            assert_eq!(unit.power, 0);
+            unit.init_creature_power(80);
+            assert_eq!(
+                (unit.power_type(), unit.power, unit.max_power),
+                (MANA, 80, 80)
+            );
+        }
+    }
 
     #[test]
     fn creature_class_and_gender_do_not_overwrite_the_power_type() {

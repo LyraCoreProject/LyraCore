@@ -1695,11 +1695,10 @@ path = "module/src/spell/spell_modifier.rs"
 symbol = "percentage_pool"
 evidence = "Source reading at d9173eca. Spell.cpp:6986-6989 reads GetCreateHealth and GetCreateMana. Creature.cpp:1802-1819 sets creation values separately from the scaled maxima. The creature import carries only scaled health and mana."
 
-[[known_gaps]]
-description = "An Aura goes at the first Aura pass at or after its end, up to a second late, so its holder keeps its effect, and a channel's caster keeps channelling, until then. vmangos Unit::_UpdateSpells removes a holder on the map update its duration reaches zero. In the World Source 4,305 spells apply an Aura with a finite duration."
-path = "module/src/spell/scheduler.rs"
-symbol = "tick_auras"
-evidence = "Source reading, not measured. module/src/seed.rs arms game_aura_schedule every 1,000,000 microseconds, and tick_auras_in_scope sheds the Auras whose expires_at has passed. At d9173eca, Unit.cpp Unit::_UpdateSpells removes a holder whose GetAuraDuration() is 0 after updating it. Counts: spell_template rows at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, with effect 6 or 35 and a SpellDuration.dbc base above 0."
+[[tests]]
+path = "module/src/spell/periodic_tick.rs"
+function = "a_finite_buff_wakes_on_its_first_map_update_without_a_periodic_tick"
+rung = "unit"
 
 [[known_gaps]]
 description = "Only a create-item effect sends the SMSG_SPELLLOGEXECUTE execute log; vmangos also logs power drain (including Dismiss Pet's happiness drain, EffectPowerDrain), heal, energize, extra attacks, interrupt, dispel, resurrect, summon and other effects."
@@ -1707,17 +1706,15 @@ path = "module/src/spell/cast/resolve.rs"
 symbol = "finish_item_creation"
 evidence = "vmangos SpellEffects.cpp calls AddExecuteLogInfo from many effect handlers; EffectCreateItem is the only one covered. cast_and_interrupt tier 1 with conformance.19 has no remaining signatures, so the scenario cannot show the difference."
 
-[[known_gaps]]
-description = "Immediate triggered grants use created-item flags and gate execute logs by visibility and school damage. Travelling grants still use the separate impact path. Verify item push ordering relative to SMSG_SPELL_GO."
+[[tests]]
 path = "module/src/spell/cast/resolve.rs"
-symbol = "run_spell_effects"
-evidence = "vmangos Spell.cpp _handle_immediate_phase (m_needSpellLog) and IsNeedSendToClient, SpellEffects.cpp DoCreateItem at d9173eca. The recorded scenario casts from the client, so tier 1 has no triggered create-item packets."
+function = "a_triggered_projectile_logs_creation_only_when_the_effect_runs"
+rung = "unit"
 
-[[known_gaps]]
-description = "The execute log writes one block per created item, and a scripted create-item spell is logged under a spell id whose Spell.dbc effect is not 24. vmangos groups the entries of one effect index under a single block with a count."
-path = "module/src/native/spell.rs"
-symbol = "item_creation_log_message"
-evidence = "vmangos Server/Packets/Spell.cpp SpellLogExecute::AppendBodyTo groups ExecuteLogInfo per effect index; Conjure Water creates one item per effect, so the scenario's bytes match."
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/combat.rs"
+function = "created_items_share_a_block_only_within_the_same_effect_index"
+rung = "unit"
 
 [[known_gaps]]
 description = "A creature's or pet's armor takes nothing from its Agility: creature entities carry no class-level Agility, where vmangos adds 1 armor per point of Agility to a creature and a hunter pet 2 per point."
@@ -1737,29 +1734,25 @@ path = "crates/lyracore-shared/src/form.rs"
 symbol = "FORM_FACTS"
 evidence = "Source reading, not measured. At d9173eca, 27827 enters FORM_SPIRITOFREDEMPTION when the priest would die (Unit::Kill) and Aura::HandleShapeshiftBoosts adds 27792 and 27795; the Module has no building block that replaces a death."
 
-[[known_gaps]]
-description = "A creature without mana holds no rage or energy pool outside a Form, so it pays nothing for a rage or energy cost. vmangos gives a rogue-class creature energy and any other one rage, and charges the cost down to 0. Neither vmangos nor the Module refuses such a creature for a rage or energy cost."
+[[tests]]
 path = "module/src/creatures/spawn.rs"
-symbol = "build_creature_from_template"
-evidence = "Source reading, not measured. At d9173eca, Creature.cpp Creature::SetInitCreaturePowerType sets POWER_ENERGY for CLASS_ROGUE and POWER_RAGE otherwise when the class level stats hold no mana; Spell.cpp Spell::CheckPower passes a creature that is not a pet for any power type but mana, and Spell::TakePower charges every caster unit."
+function = "manaless_creatures_pay_from_an_empty_initial_rage_or_energy_pool"
+rung = "unit"
 
-[[known_gaps]]
-description = "When a positional check refuses a cast at start, the caster receives SMSG_SPELL_FAILED_OTHER but nearby observers do not."
-path = "module/src/native/cast.rs"
-symbol = "append_cast_failure"
-evidence = "vmangos d9173eca Spell.cpp:5638-5650 calls SendInterrupted, which broadcasts to the caster and observers at 4681-4689. The Module returns the packets through Rollback::replies to the requesting connection."
+[[tests]]
+path = "module/src/native/spell.rs"
+function = "a_positional_refusal_broadcasts_only_the_interruption_before_the_private_result"
+rung = "unit"
 
-[[known_gaps]]
-description = "Every Hunter Trap reaches 2.5 yd and finds units within 10 yd of its centre. vmangos gives 2.5 yd only to the 12 Hunter Trap templates and the template's radius to any other: of the 15 spells with SPELL_EFFECT_SUMMON_OBJECT_SLOT1 (104), only zzOLDFreezing Trap (TEST) (21750) places another, 178744 with radius 5. A unit whose bounding radius is above 7.1 yd stays out of reach; 15 of 10,534 creature displays are. Every placed trap hides from units hostile to its owner, where 178744 does not set stealthed (data9 0) and vmangos shows it to them."
+[[tests]]
 path = "module/src/hunter_trap.rs"
-symbol = "nearest_enemy"
-evidence = "Source reading, not measured. At d9173eca, GameObject.cpp GameObject::Update sets the radius to 2.5 for the 12 Hunter Trap entries and reads goInfo->trap.radius otherwise. spell_template and gameobject_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875; creature_display_info_addon rows of displays in builds <= 5875: 15 of 10,534 have bounding_radius above 7.111."
+function = "the_old_freezing_trap_uses_its_visible_five_yard_template"
+rung = "unit"
 
-[[known_gaps]]
-description = "A Hunter Trap stands at the Hunter's height wherever it lands, so on a slope or a step it floats above the ground or sinks into it. vmangos casts the collision ray from half the Hunter's height and drops the point to the ground."
+[[tests]]
 path = "module/src/hunter_trap.rs"
-symbol = "in_front"
-evidence = "Source reading, not measured. At d9173eca, Object.cpp WorldObject::MovePositionToFirstCollision (2146-2210) raises the ray by GetCollisionHeight, calls UpdateAllowedPositionZ for the destination and steps back toward the caster until the height difference is within ATTACK_DISTANCE. in_front casts the ray at the Hunter's z and keeps that z."
+function = "traps_follow_slopes_but_stop_before_walls_and_cliffs"
+rung = "unit"
 
 [[known_gaps]]
 description = "SPELL_EFFECT_SUMMON_OBJECT_SLOT2 (105) places nothing: Battle Standard (22996, 23005) imports as a scripted effect. A spell of SPELL_EFFECT_TRANS_DOOR (50) whose object is a trap places nothing either, as 7 spells do, such as Throw Proximity Bomb (3823), Invis Placing Bear Trap (9478) and Toss Stink Bomb (24706). vmangos places each object and runs the trap's own update."
@@ -1797,17 +1790,15 @@ path = "module/src/spell/cast/resolve.rs"
 symbol = "check_target_faction"
 evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::IsTargetableBy refuses for a harmful target a game master (L6131-L6132), a Character with a current cinematic (L6134-L6135) and, when not forAoE, a unit that CanBeDetected refuses (L6141-L6142); for a caster no Character controls it refuses, when not forAoE, a unit in UNIT_STATE_FEIGN_DEATH (L6158-L6159). Spell.cpp Spell::CheckCast (L5604-L5610) returns SPELL_FAILED_BAD_TARGETS when IsValidAttackTarget fails for TARGET_UNIT_ENEMY. check_target_faction reads the unit flags through combat::flags_allow_harm and feign death, and not godmode, detection or cinematics."
 
-[[known_gaps]]
-description = "A damage-breakable Aura whose spell has proc flags, such as a root or a fear, never breaks under a hit that a shield absorbs whole. vmangos skips it in the absorbed branch too, but can still remove it through its proc: a fear breaks with a chance from the damage before the absorb."
-path = "module/src/spell/control.rs"
-symbol = "break_auras_on_absorbed_hit"
-evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::DealDamage calls RemoveAurasWithInterruptFlags(AURA_INTERRUPT_DAMAGE_CANCELS, ..., checkProcFlags = true), which skips a spell with procFlags. UnitAuraProcHandler.cpp HandleRemoveByDamageChanceProc (roots, aura 26) rolls amount / (25 * level - 150), so 0% at zero damage, and HandleRemoveFearByDamageChanceProc rolls on originalAmount. The Module runs no proc pass for an absorbed spell hit."
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "absorbed_fear_roll_uses_pre_shield_damage_but_roots_stay"
+rung = "unit"
 
-[[known_gaps]]
-description = "A Proc Trigger's Spell that travels lands in a later request, where its hit spares only its own Spell's Auras. vmangos keeps the Spell whose hit raised the Proc Trigger until the travelling Spell lands, and spares that Spell's Auras. 4 Proc Trigger spells travel and deal damage: Shadow Bolt (16783, 16784), Force Reactive Disk (22600) and Wail of Souls (28459)."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "hit_of"
-evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::DealDamage (L897-L905) passes spell->m_triggeredByParentSpellInfo->Id as the except argument, which the Spell keeps until it lands. hit_of reads the raising Spell from TriggerLink, which keeps it only for the request that fired the Proc. Counts: spell_template rows at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, the highest build of each entry, named by an aura 42 effect, with speed above 0 and effect 2, 17, 31, 58 or 121."
+[[tests]]
+path = "module/src/spell/cast/impact.rs"
+function = "proc_missile_spares_the_raising_spell_after_the_cast_stack_unwinds"
+rung = "unit"
 
 [[known_gaps]]
 description = "A creature's party area Aura reaches the units of its faction template within the radius even when the creature belongs to a creature group, because the importer leaves creature groups out. vmangos gives a grouped creature's Aura only to the members of its group in range."
@@ -1815,11 +1806,10 @@ path = "module/src/spell/area_aura.rs"
 symbol = "same_faction_units"
 evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp AreaAura::Update (708-724) searches AnyCreatureGroupMembersInObjectRangeCheck when GetCreatureGroup() is set and AnySameFactionUnitInObjectRangeCheck otherwise. importer/src/world_import_creatures.rs records each creature_groups row as a creatures.formation finding and imports no group."
 
-[[known_gaps]]
-description = "A party or pet area Aura copy lands or goes at the next Aura pass, up to a second late, its radius is measured between unit centers and no SPELLMOD_RADIUS modifier widens it. A periodic copy, such as a Tranquility or Healing Stream Totem heal, ticks one period after it lands. vmangos runs AreaAura::Update on every unit update, adds both units' bounding radii, applies the caster's radius modifiers and keeps each copy's tick in step with the caster's."
-path = "module/src/spell/area_aura.rs"
-symbol = "spread"
-evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp AreaAura::AreaAura applies SPELLMOD_RADIUS and AreaAura::Update calls IsWithinDistInMap and RefreshAuraPeriodicTimers. The Module runs the pass from tick_auras, armed once a second."
+[[tests]]
+path = "module/src/spell/scheduler.rs"
+function = "a_late_area_aura_copy_takes_the_modified_radius_and_the_sources_tick"
+rung = "unit"
 
 [[tests]]
 path = "module/tests/trigger_child_cast.rs"
@@ -1856,11 +1846,10 @@ path = "module/tests/swing_clock.rs"
 function = "cancel_cast_stops_only_the_matching_auto_repeat_and_never_a_melee_swing"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "A unit under a casting speed Aura appears with the normal 1.0 casting speed in CREATE. vmangos sends the modified speed to viewers."
-path = "crates/lyracore-protocol/src/codec/entity.rs"
-symbol = "build_unit_create_object"
-evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:9702-9731 Unit::UpdateCastSpeed combines applied casting speed modifiers. Objects/UpdateFields_1_12_1.cpp:85 makes UNIT_MOD_CAST_SPEED public and Objects/Object.cpp:892-900 serializes the multiplier with a near-zero cutoff. Core c16fa4b8f codec/entity.rs:422 always inserts 1.0."
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/entity/tests.rs"
+function = "create_shows_cast_speed_to_the_caster_and_observers"
+rung = "unit"
 
 [[known_gaps]]
 description = "A mount cast checks active Forms but omits the transformed display check. With no blocking Form, vmangos still returns SPELL_FAILED_NOT_SHAPESHIFT for a changed display with no extended display record, or when both the model and race disallow mounting."
@@ -1868,17 +1857,15 @@ path = "module/src/mount.rs"
 symbol = "check_mount_cast"
 evidence = "At c16fa4b8f mount.rs:178-225 and form/mod.rs:107-109 check the active Form without consulting display, model or race flags. vmangos d9173eca src/game/Spells/Spell.cpp:6389 and Objects/Unit.cpp:5870-5895 Unit::IsInDisallowedMountForm look up CreatureDisplayInfo, CreatureDisplayInfoExtra, CreatureModelData and ChrRaces when the display differs from the native one."
 
-[[known_gaps]]
-description = "A Character can let Feign Death run out and survive. vmangos ties a mirror timer to the Aura and deals the Character its current health in damage when the timer expires."
+[[tests]]
 path = "module/src/spell/scheduler.rs"
-symbol = "tick_auras_in_scope"
-evidence = "At d9173eca, Objects/Player.cpp:942-977,1039-1042,1065-1081,1117-1121 updates the timer from the longest Feign Death Aura before Unit::Update and calls DealDamage on expiry. At c16fa4b8f, spell/control.rs feigns_death checks Aura 66 and spell/scheduler.rs:407-418 sends expired Auras to spell/tables.rs shed_in_scope with no such damage. breath.rs tick_breath runs no Feign Death timer."
+function = "feign_death_only_kills_at_the_longest_successful_timers_expiry"
+rung = "unit"
 
-[[known_gaps]]
-description = "A timed Character Aura can expire while the Character is logged out even when the spell lacks SPELL_ATTR_EX4_AURA_EXPIRES_OFFLINE. vmangos preserves the remaining duration of such saved Auras until login."
+[[tests]]
 path = "module/src/spell/scheduler.rs"
-symbol = "tick_auras_in_scope"
-evidence = "LyraCore c16fa4b8f character.rs:904-925 and world.rs:733-754 leave ordinary timed buffs on their original deadlines. spell/scheduler.rs:393-419 expires rows without an online check. vmangos d9173eca src/game/Objects/Player.cpp:16617-16658 Player::SaveAura, :15356-15374 Player::LoadAura and Spells/SpellEntry.h:1092 HasRealTimeDuration."
+function = "logout_preserves_duration_and_tick_unless_the_aura_expires_offline"
+rung = "unit"
 
 [[known_gaps]]
 description = "Debuff eviction now ranks holders. Missing triggered-origin and in-use state prevent demoting triggered debuffs and protecting holders in use."

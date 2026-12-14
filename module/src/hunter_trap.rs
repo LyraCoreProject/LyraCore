@@ -10,7 +10,8 @@ use spacetimedb::{
 };
 
 use crate::gameobject::{
-    game_gameobject, game_gameobject_template, game_gameobject_trap, GameObject, HUNTER_TRAP_BAND,
+    game_gameobject, game_gameobject_query, game_gameobject_template, game_gameobject_trap,
+    GameObject, HUNTER_TRAP_BAND,
 };
 use crate::spell::CastRequest;
 use crate::{game_spell, game_spell_effect, game_world_entity, Aura, WorldEntity};
@@ -21,8 +22,6 @@ const PASS_MICROS: i64 = 100_000;
 const REACH_YD: f32 = 2.5;
 // vmangos DEFAULT_WORLD_OBJECT_SIZE, the trap's bounding radius in `IsWithinDist`.
 const OBJECT_SIZE_YD: f32 = 0.388_888_9;
-// The cell search radius; it reaches every unit with a bounding radius up to 7.1 yd.
-const SEARCH_YD: f32 = 10.0;
 // Module GameObject state 0 is the client's GO_STATE_READY.
 const TRAP_READY: u8 = 0;
 // vmangos SPELL_AURA_MOD_INVISIBILITY_DETECTION and its Detect Trap misc value 3, an A_FLAG
@@ -40,6 +39,8 @@ pub struct HunterTrap {
     pub owner_guid: u64,
     pub go_guid: u64,
     pub expires_at: Timestamp,
+    #[default(0u32)]
+    pub creating_spell: u32,
 }
 
 #[table(accessor = game_hunter_trap_schedule, scheduled(spring_hunter_traps))]
@@ -75,6 +76,7 @@ pub(crate) fn place(ctx: &ReducerContext, caster_guid: u64, spell_id: u32, entry
         owner_guid: caster_guid,
         go_guid: 0,
         expires_at: expiry(ctx, spell_id),
+        creating_spell: spell_id,
     });
     let Some(go_guid) =
         crate::gameobject::banded_object_guid(HUNTER_TRAP_BAND, caster_guid, trap.id)
@@ -140,16 +142,58 @@ fn expiry(ctx: &ReducerContext, spell_id: u32) -> Timestamp {
 /// the caster's way.
 fn in_front(ctx: &ReducerContext, caster: &WorldEntity, yd: f32) -> [f32; 4] {
     let from = crate::world::position(ctx, caster);
-    let ahead = [
-        from.x + from.orientation.cos() * yd,
-        from.y + from.orientation.sin() * yd,
-        from.z,
-    ];
-    let start = [from.x, from.y, from.z];
-    let [x, y, z] =
-        crate::vmap::collision_ray(ctx, caster.map_id, caster.instance_id, start, ahead)
-            .unwrap_or(ahead);
-    [x, y, z, from.orientation]
+    // Unit::UpdateModelData uses two yards when model collision data is absent.
+    let height = 2.0 * crate::combat::reach::unit_reach_and_scale(ctx, caster).1;
+    trap_destination(
+        [from.x, from.y, from.z, from.orientation],
+        yd,
+        height,
+        |x, y, z| crate::terrain::walking_z(ctx, caster.map_id, caster.instance_id, x, y, z, z),
+        |a, b| crate::vmap::collision_ray(ctx, caster.map_id, caster.instance_id, a, b),
+    )
+}
+
+// WorldObject::MovePositionToFirstCollision keeps a continuous slope, but backs
+// up in tenths of the requested distance when the destination is across a drop.
+fn trap_destination(
+    [sx, sy, sz, angle]: [f32; 4],
+    mut distance: f32,
+    height: f32,
+    floor: impl Fn(f32, f32, f32) -> f32,
+    hit: impl Fn([f32; 3], [f32; 3]) -> Option<[f32; 3]>,
+) -> [f32; 4] {
+    let (sin, cos) = angle.sin_cos();
+    let mut x = sx + distance * cos;
+    let mut y = sy + distance * sin;
+    let mut z = floor(x, y, sz);
+    if let Some([hx, hy, hz]) = hit([sx, sy, sz + height], [x, y, z + height]) {
+        let dz = hz - height - sz;
+        let length = (hx - sx).hypot(hy - sy).hypot(dz);
+        let scale = (length - 1.0).max(0.0) / length.max(1.0);
+        x = sx + (hx - sx) * scale;
+        y = sy + (hy - sy) * scale;
+        z = sz + dz * scale;
+        distance = (x - sx).hypot(y - sy);
+    }
+    if let Some([_, _, hz]) = hit([x, y, z + height], [x, y, z]) {
+        z = (hz + 0.5).min(z + height);
+    }
+    let destination = [x, y, z];
+    let mut safe = [sx, sy, sz];
+    let mut continuous = true;
+    for _ in 0..10 {
+        if (sz - z).abs() <= 5.0 {
+            safe = [x, y, z];
+            break;
+        }
+        x -= distance / 10.0 * cos;
+        y -= distance / 10.0 * sin;
+        let previous = z;
+        z = floor(x, y, z);
+        continuous &= (previous - z).abs() <= 2.5;
+    }
+    let [x, y, z] = if continuous { destination } else { safe };
+    [x, y, floor(x, y, z), angle]
 }
 
 fn arm_pass(ctx: &ReducerContext) {
@@ -192,7 +236,9 @@ fn run_pass(ctx: &ReducerContext) {
             remove(ctx, &trap);
             continue;
         };
-        if let Some(unit) = nearest_enemy(ctx, &owner, &object, REACH_YD) {
+        let entry = object.template_entry;
+        let radius = trap_radius(entry, &query_words(ctx, entry));
+        if let Some(unit) = nearest_enemy(ctx, &owner, &object, radius) {
             spring(ctx, &owner, &object, unit.guid);
             remove(ctx, &trap);
         }
@@ -221,6 +267,27 @@ fn standing(
     Some((owner, object))
 }
 
+// GameObject::Update overrides the integer template radius only for the Hunter's traps.
+// A Realm without query words keeps the legacy Hunter trap defaults.
+fn trap_radius(entry: u32, data: &[i32]) -> f32 {
+    match entry {
+        2561 | 164638 | 164639 | 164839 | 164872..=164877 | 164879 | 164880 => REACH_YD,
+        _ => data.get(2).map_or(REACH_YD, |&radius| radius.max(0) as f32),
+    }
+}
+
+fn stealthed(data: &[i32]) -> bool {
+    data.get(9).is_none_or(|&flag| flag != 0)
+}
+
+fn query_words(ctx: &ReducerContext, entry: u32) -> Vec<i32> {
+    ctx.db
+        .game_gameobject_query()
+        .entry()
+        .find(entry)
+        .map_or_else(Vec::new, |query| query.data)
+}
+
 /// vmangos `UnitLastSearcher` with `HunterTrapTargetSelectorCheck`: the nearest unit that may
 /// spring the trap.
 pub(crate) fn nearest_enemy(
@@ -229,6 +296,9 @@ pub(crate) fn nearest_enemy(
     object: &GameObject,
     radius: f32,
 ) -> Option<WorldEntity> {
+    if radius == 0.0 {
+        return None;
+    }
     let owner_combatant = crate::pvp::affecting_character(ctx, owner);
     crate::helpers::area_candidates(
         ctx,
@@ -236,7 +306,8 @@ pub(crate) fn nearest_enemy(
         object.instance_id,
         object.x,
         object.y,
-        SEARCH_YD + radius - REACH_YD,
+        // A large model in a neighbouring cell may overlap the trigger radius.
+        radius + OBJECT_SIZE_YD + lyracore_shared::spatial::GRID_CELL_SIZE,
     )
     .into_iter()
     .filter_map(|unit| {
@@ -247,7 +318,7 @@ pub(crate) fn nearest_enemy(
         } else {
             radius
         };
-        (gap <= reach).then_some((gap, unit))
+        (gap < reach).then_some((gap, unit))
     })
     .filter(|(_, unit)| springs_on(ctx, owner, owner_combatant, unit))
     .min_by(|(a, _), (b, _)| a.total_cmp(b))
@@ -322,6 +393,9 @@ pub(crate) fn spring(
 fn remove(ctx: &ReducerContext, trap: &HunterTrap) {
     ctx.db.game_hunter_trap().id().delete(trap.id);
     GameObject::delete(ctx, trap.go_guid);
+    if let Some(spell) = ctx.db.game_spell().spell_id().find(trap.creating_spell) {
+        crate::spell::cast::cooldown::activate(ctx, trap.owner_guid, &spell);
+    }
 }
 
 /// Imported stealthed traps use the same detection aura as placed Hunter Traps.
@@ -348,6 +422,9 @@ pub(crate) fn shows_to(ctx: &ReducerContext, object: &GameObject, viewer_guid: u
         return false;
     }
     let owner = if let Some(id) = trap_id {
+        if !stealthed(&query_words(ctx, object.template_entry)) {
+            return true;
+        }
         let Some(owner) = ctx
             .db
             .game_hunter_trap()
@@ -425,5 +502,59 @@ pub(crate) fn reaction_changed(ctx: &ReducerContext, character_guid: u64) {
         .and_then(|trap| ctx.db.game_gameobject().guid().find(trap.go_guid))
     {
         crate::aoi::gameobject_changed(ctx, &object, false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_old_freezing_trap_uses_its_visible_five_yard_template() {
+        let mut data = [0; 10];
+        data[2] = 5;
+        assert_eq!(trap_radius(178744, &data), 5.0);
+        assert!(!stealthed(&data));
+        data[9] = 1;
+        assert!(stealthed(&data));
+        for entry in [
+            2561, 164638, 164639, 164839, 164872, 164873, 164874, 164875, 164876, 164877, 164879,
+            164880,
+        ] {
+            assert_eq!(trap_radius(entry, &data), 2.5);
+        }
+        assert_eq!(trap_radius(164878, &data), 5.0);
+        assert_eq!(trap_radius(1, &[]), 2.5);
+        assert!(stealthed(&[]));
+    }
+
+    #[test]
+    fn traps_follow_slopes_but_stop_before_walls_and_cliffs() {
+        let from = [0.0; 4];
+        let slope = trap_destination(from, 10.0, 2.0, |x, _, _| x, |_, _| None);
+        assert_eq!(slope, [10.0, 0.0, 10.0, 0.0]);
+        let cliff = trap_destination(
+            from,
+            10.0,
+            2.0,
+            |x, _, _| if x >= 6.0 { -8.0 } else { 0.0 },
+            |_, _| None,
+        );
+        assert_eq!(cliff, [5.0, 0.0, 0.0, 0.0]);
+        let wall = trap_destination(
+            from,
+            10.0,
+            2.0,
+            |_, _, _| 0.0,
+            |a, b| {
+                if a[0] == b[0] {
+                    return None;
+                }
+                assert_eq!(a[2], 2.0);
+                assert_eq!(b[2], 2.0);
+                Some([6.0, 0.0, 2.0])
+            },
+        );
+        assert_eq!(wall, [5.0, 0.0, 0.0, 0.0]);
     }
 }

@@ -710,6 +710,7 @@ pub(crate) fn apply_player_login(
         character = crate::helpers::character_by_guid(ctx, character_guid).unwrap_or(character);
     }
     if entry == WorldEntry::Login && replaced.is_none() {
+        crate::spell::tables::resume_saved_auras(ctx, character_guid);
         crate::items::resume_temporary_enchantments_after_offline(
             ctx,
             character_guid,
@@ -1182,6 +1183,7 @@ fn finish_logout(
     if departure == CharacterDeparture::Logout {
         crate::honor::clear_damage_history(ctx, guid);
         crate::items::clear_buyback(ctx, guid);
+        crate::spell::tables::pause_saved_auras(ctx, guid);
     }
     crate::WorldEntity::delete(ctx, guid);
 }

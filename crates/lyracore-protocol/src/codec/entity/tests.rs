@@ -168,6 +168,27 @@ fn warrior_entity() -> EntityView {
 }
 
 #[test]
+fn create_shows_cast_speed_to_the_caster_and_observers() {
+    for (speed, shown) in [
+        (None, 1.0_f32),
+        (Some(0.8), 0.8),
+        (Some(0.0009), 0.0),
+        (Some(0.001), 0.001),
+    ] {
+        let caster = EntityView {
+            cast_speed: speed,
+            ..warrior_entity()
+        };
+        for create in [self_sent(&caster, &[], &[]), peer_sent(&caster, &[])] {
+            assert_eq!(
+                create.field(idx::UNIT_MOD_CAST_SPEED),
+                Some(shown.to_bits())
+            );
+        }
+    }
+}
+
+#[test]
 fn a_channel_in_progress_is_visible_to_the_caster_and_new_observers() {
     let caster = EntityView {
         channel: Some(ChannelView {
@@ -737,6 +758,26 @@ fn skill_block_reads_learned_rows_override_and_append() {
         None,
         "the Cooking fixture is gone unless learned"
     );
+}
+
+#[test]
+fn feed_pet_adds_beast_mastery_after_the_hunters_starting_skills() {
+    let line = Skill::BeastMastery.as_int();
+    let before = skill_slot_layout(3, &[]);
+    assert!(before.iter().all(|skill| skill.line != line));
+    let learned = SkillView {
+        line: u32::from(line),
+        current: 60,
+        maximum: 60,
+        temporary_bonus: 0,
+        permanent_bonus: 0,
+    };
+    let after = skill_slot_layout(3, &[learned]);
+    assert_eq!(&after[..12], &before);
+    let values = crate::codec::values::build_skill_values(9, 12, after[12]).unwrap();
+    let update = sent_raw(&values);
+    assert_eq!(update.field(754), Some(50));
+    assert_eq!(update.field(755), Some(60 << 16 | 60));
 }
 
 #[test]

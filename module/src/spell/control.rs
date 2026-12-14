@@ -2148,10 +2148,27 @@ pub(super) fn preserve_feign_roll(aura: &Aura, kind: u8, p1: i32) -> i32 {
 
 /// vmangos `UNIT_STATE_FEIGN_DEATH` is set only on success.
 pub(crate) fn feigns_death(ctx: &ReducerContext, unit_guid: u64) -> bool {
-    auras_on(ctx, unit_guid).any(|aura| {
-        source_aura(aura.eff_kind, aura.eff_p1) == Some(AURA_FEIGN_DEATH)
-            && aura.eff_p1 & FEIGN_RESISTED == 0
-    })
+    auras_on(ctx, unit_guid).any(|aura| successful_feign(&aura))
+}
+
+pub(crate) fn successful_feign(aura: &Aura) -> bool {
+    source_aura(aura.eff_kind, aura.eff_p1) == Some(AURA_FEIGN_DEATH)
+        && aura.eff_p1 & FEIGN_RESISTED == 0
+}
+
+// Player::GetMirrorTimerBuff compares maximum durations, not remaining times.
+pub(crate) fn feign_timer(auras: &[Aura]) -> Option<&Aura> {
+    auras
+        .iter()
+        .filter(|a| successful_feign(a))
+        .max_by_key(|a| {
+            (
+                a.expires_at
+                    .to_micros_since_unix_epoch()
+                    .saturating_sub(a.applied_at.to_micros_since_unix_epoch()),
+                std::cmp::Reverse(a.id),
+            )
+        })
 }
 
 /// Spell ids of a unit's channel Auras, channelled ground areas and Summoning Ritual channel.

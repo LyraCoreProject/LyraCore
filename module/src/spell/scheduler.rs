@@ -392,10 +392,20 @@ impl TickedSpells {
 pub(super) struct TickBreaks {
     damaged: TickedSpells,
     absorbed: TickedSpells,
+    absorbed_ticks: Vec<(u64, u32, u32)>,
 }
 
 impl TickBreaks {
     pub(super) fn apply(mut self, ctx: &ReducerContext) {
+        for (guid, spell_id, absorbed) in self.absorbed_ticks {
+            if let Some(target) = ctx.db.game_world_entity().guid().find(guid) {
+                let hit = crate::combat::Hit {
+                    periodic: true,
+                    ..crate::combat::Hit::spell(crate::combat::HitSource::Spell, spell_id, false)
+                };
+                proc::absorbed_fear_proc(ctx, &target, hit, absorbed);
+            }
+        }
         let absorbed_only = self.damaged.merge_absorbed(self.absorbed);
         for (target_guid, spared_spell) in absorbed_only.into_targets() {
             break_auras_on_absorbed_hit(ctx, target_guid, 0, true, spared_spell);
@@ -588,22 +598,44 @@ fn tick_auras_in_scope(ctx: &ReducerContext) {
     super::channel_cost::charge_per_second_costs(ctx, &mut due, now_micros);
     let breaks = tick_due(ctx, due);
 
+    expire_due(ctx, now);
+    super::periodic_tick::arm_next_expiry(ctx, now);
+    // Break auras after cadence advancement to avoid advancing or deleting them twice.
+    breaks.apply(ctx);
+}
+
+/// Run after periodic effects so a tick due at the duration boundary still lands.
+pub(super) fn expire_due(ctx: &ReducerContext, now: Timestamp) {
+    let auras = ctx.db.game_aura();
     let expired: Vec<Aura> = auras
         .by_expiry()
         .filter(..=now)
         .filter(|a| is_due_for_expiry(a.eff_kind, a.expires_at, now))
-        .filter(|a| !ground_area::gave(ctx, a.id))
+        // The catch-up pass still owes a tick older than the indexed wake.
+        .filter(|a| !owes_last_tick(a) && !ground_area::gave(ctx, a.id))
         .collect();
     log::debug!(
         "tick_auras: expiry index scan visited {} of {} total aura rows",
         expired.len(),
         auras.count()
     );
+    // Player::UpdateMirrorTimers runs before Unit::Update removes expired holders.
+    // This is a direct self hit for current health, with no absorb or durability loss.
+    for aura in expired.iter().filter(|a| successful_feign(a)) {
+        let guid = aura.target_guid;
+        if ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(guid)
+            .is_some_and(|unit| unit.is_player() && !unit.dead && !unit.godmode && unit.health > 0)
+            && feign_timer(&auras_on(ctx, guid).collect::<Vec<_>>())
+                .is_some_and(|timer| timer.id == aura.id)
+        {
+            crate::combat::kill_player_by_hit(ctx, guid, guid, 0);
+        }
+    }
     super::tables::expire_auras(ctx, expired);
-
-    // Break auras after cadence advancement to avoid advancing or deleting them twice.
-    breaks.apply(ctx);
-    area_aura::spread(ctx);
 }
 
 /// Totem::Update runs before timed unsummon, even if the Aura pass has not fired yet.
@@ -632,6 +664,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
         std::collections::HashMap::new();
     let mut dot_damaged = TickedSpells::new();
     let mut dot_absorbed = TickedSpells::new();
+    let mut absorbed_ticks = Vec::new();
     let mut periodic_hits = super::proc::PeriodicHits::new();
     let mut dying: std::collections::HashMap<u64, PeriodicDeath> = std::collections::HashMap::new();
     let mut finishing_duels: std::collections::HashSet<u64> = std::collections::HashSet::new();
@@ -896,6 +929,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     }
                 } else if absorbed > 0 && !target.godmode {
                     dot_absorbed.note(a.target_guid, a.spell_id);
+                    absorbed_ticks.push((a.target_guid, a.spell_id, absorbed));
                 }
                 let threshold = crate::combat::damage_threshold(ctx, &target).min(cur);
                 let result =
@@ -1263,6 +1297,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
     TickBreaks {
         damaged: dot_damaged,
         absorbed: dot_absorbed,
+        absorbed_ticks,
     }
 }
 
@@ -1477,10 +1512,13 @@ pub fn tick_ground_areas(ctx: &ReducerContext, _schedule: GroundAreaSchedule) {
     }
     crate::vmap::with_query_cache(|| {
         crate::nav::with_cell_cache(|| {
-            crate::native::aura::relay_scope(ctx, || ground_area::run_pass(ctx));
+            crate::native::aura::relay_scope(ctx, || {
+                ground_area::run_pass(ctx);
+                area_aura::spread(ctx);
+            });
         });
     });
-    if !ground_area::any_placed(ctx) {
+    if !ground_area::any_placed(ctx) && !area_aura::has_sources(ctx) {
         let schedules = ctx.db.game_ground_area_schedule();
         let ids: Vec<u64> = schedules.iter().map(|s| s.scheduled_id).collect();
         for id in ids {
@@ -1545,6 +1583,8 @@ pub fn debug_stage_virtual_spell_impact(
             effect_2_points: 0,
             aura_triggered: false,
             can_trigger: true,
+            raising_spell: 0,
+            raised_by_proc: false,
             secondary_target: false,
         });
     Ok(())
@@ -1598,6 +1638,55 @@ mod expiry_tests {
             proc_ready_micros: 0,
             modifier_mask_high: 0,
         }
+    }
+
+    #[test]
+    fn logout_preserves_duration_and_tick_unless_the_aura_expires_offline() {
+        use super::super::tables::PausedAura;
+        let logout = Timestamp::from_micros_since_unix_epoch(9_000_000);
+        let login = Timestamp::from_micros_since_unix_epoch(49_000_000);
+        let mut aura = periodic(A_PERIODIC_HEAL, 12_000_000);
+        assert!(PausedAura::pause(&mut aura, logout, 4).is_none());
+        assert_eq!(aura.expires_at.to_micros_since_unix_epoch(), 20_000_000);
+        let saved = PausedAura::pause(&mut aura, logout, 0).unwrap();
+        assert!(!owes_last_tick(&aura));
+        assert!(!is_due_for_expiry(aura.eff_kind, aura.expires_at, login));
+        saved.resume(&mut aura, login);
+        assert_eq!(aura.next_tick_micros, 52_000_000);
+        assert_eq!(aura.expires_at.to_micros_since_unix_epoch(), 60_000_000);
+        assert_eq!(aura.applied_at.to_micros_since_unix_epoch(), 40_000_000);
+    }
+
+    #[test]
+    fn feign_death_only_kills_at_the_longest_successful_timers_expiry() {
+        let mut longest = periodic(A_FLAG, 0);
+        longest.eff_p1 = 66;
+        let mut short = longest.clone();
+        short.id = 2;
+        short.expires_at = Timestamp::from_micros_since_unix_epoch(10_000_000);
+        let mut resisted = longest.clone();
+        resisted.eff_p1 |= 0x100;
+        resisted.id = 3;
+        resisted.expires_at = Timestamp::from_micros_since_unix_epoch(30_000_000);
+        let rows = [short, longest, resisted];
+        let timer = feign_timer(&rows).unwrap();
+        assert!(timer.expires_at > rows[0].expires_at);
+        assert_eq!(timer.id, rows[1].id);
+        assert!(feign_timer(&rows[2..]).is_none());
+        assert!(feign_timer(&[]).is_none());
+    }
+
+    #[test]
+    fn a_late_area_aura_copy_takes_the_modified_radius_and_the_sources_tick() {
+        assert_eq!(area_aura::modified_radius(7.5, (2, 20)), 11.4);
+        assert_eq!(area_aura::modified_radius(0.0, (2, 20)), 2.0);
+        let source = periodic(A_PERIODIC_HEAL, 12_000_000);
+        let mut copy = periodic(A_PERIODIC_HEAL, 12_800_000);
+        assert!(area_aura::synchronize(&source, &mut copy));
+        assert_eq!(copy.next_tick_micros, 12_000_000);
+        assert!(!area_aura::synchronize(&source, &mut copy));
+        let mut range_check = periodic(A_CONTROL, 12_800_000);
+        assert!(!area_aura::synchronize(&source, &mut range_check));
     }
 
     #[test]

@@ -766,7 +766,10 @@ fn grant_crafted_item(
     crafted_item_hit(hdr.spell_id, result)
 }
 
-fn crafted_item_hit(spell_id: u32, result: Result<(), crate::actor::ActionRefusal>) -> EffectHit {
+pub(super) fn crafted_item_hit(
+    spell_id: u32,
+    result: Result<(), crate::actor::ActionRefusal>,
+) -> EffectHit {
     if let Err(ref reason) = result {
         log::info!("craft {spell_id} refused: {reason:?}");
     }
@@ -1553,56 +1556,24 @@ fn run_spell_effects(
                 if e.kind & KIND_AURA_BIT != 0 && slain.contains(&t) {
                     continue;
                 }
-                let product = if e.kind == E_CREATE_ITEM {
-                    crate::spell::warlock::product(ctx, caster_guid, e)
-                } else {
-                    0
-                };
-                if e.kind == E_CREATE_ITEM {
-                    // Tanaris Field Sampling consumes the sample even when it yields no item.
-                    if matches!(hdr.spell_id, 11759..=11761)
-                        && e.effect_index == 0
-                        && super::scripted_effect::caster_roll(ctx, caster_guid, 99) >= 50
-                    {
-                        continue;
-                    }
-                    if logs_item_creation(origin, hdr, effects) {
-                        created_items.push(product);
-                    }
+                // Tanaris Field Sampling consumes the sample even when it yields no item.
+                if e.kind == E_CREATE_ITEM
+                    && matches!(hdr.spell_id, 11759..=11761)
+                    && e.effect_index == 0
+                    && super::scripted_effect::caster_roll(ctx, caster_guid, 99) >= 50
+                {
+                    continue;
                 }
                 let alive = is_alive(ctx, t);
-                let hit = if let (E_CREATE_ITEM, Some(craft)) = (e.kind, craft.as_mut()) {
-                    grant_crafted_item(ctx, &mut craft.plan, product, hdr, points)
-                } else {
-                    let points = crate::combo::effect_points(ctx, hdr, e, caster_guid, t, points);
+                let points = crate::combo::effect_points(ctx, hdr, e, caster_guid, t, points);
+                let hit =
                     if flights.defer(ctx, e, selected, t, points, targets.weapon_crit(selected)) {
                         EffectHit::default()
-                    } else if e.kind == E_CREATE_ITEM {
-                        targets.reveal(t);
-                        // An unplanned grant (including a triggered cast) follows GO too.
-                        let player = |guid: u64| {
-                            ctx.db
-                                .game_world_entity()
-                                .guid()
-                                .find(guid)
-                                .is_some_and(|unit| unit.is_player())
-                        };
-                        let recipient = if !player(effect_caster) && player(t) {
-                            t
-                        } else {
-                            effect_caster
-                        };
-                        crafted_item_hit(
-                            hdr.spell_id,
-                            crate::items::grant_item_as(
-                                ctx,
-                                recipient,
-                                product,
-                                points.max(1) as u32,
-                                None,
-                                crate::items::ItemPush::SPELL_CREATED,
-                            ),
-                        )
+                    } else if let (E_CREATE_ITEM, Some(craft)) =
+                        (e.kind, craft.as_mut().filter(|_| t == caster_guid))
+                    {
+                        let product = crate::spell::warlock::product(ctx, caster_guid, e);
+                        grant_crafted_item(ctx, &mut craft.plan, product, hdr, points)
                     } else {
                         targets.reveal(t);
                         if e.kind == E_SCRIPTED && e.script_id == 0 {
@@ -1631,18 +1602,25 @@ fn run_spell_effects(
                             targets.is_secondary(selected),
                             reflected,
                         )
-                    }
-                };
+                    };
                 if alive && !is_alive(ctx, t) {
                     slain.insert(t);
                 }
                 if hit.dealt > 0 || hit.absorbed > 0 || hit.blocked > 0 || hit.resisted > 0 {
                     crate::spell::control::break_auras_on_direct_damage(ctx, effect_caster, t);
                 }
+                if let Some(item) = creation_log_entry(origin, hdr, effects, e, hit.item) {
+                    created_items.push(item);
+                }
                 match hit.item {
                     ItemGrantOutcome::None => {}
-                    ItemGrantOutcome::Granted => item_grants += 1,
-                    ItemGrantOutcome::Refused => item_refused = true,
+                    ItemGrantOutcome::Granted if t == caster_guid && craft.is_some() => {
+                        item_grants += 1
+                    }
+                    ItemGrantOutcome::Granted => {
+                        super::targeting::gain_recipe_skill(ctx, t, hdr.spell_id)
+                    }
+                    ItemGrantOutcome::Refused => item_refused |= t == caster_guid,
                 }
                 if t != caster_guid && hit.dealt > 0 && hdr.cast_flags & CAST_FLAG_WEAPON_PROCS != 0
                 {
@@ -1877,9 +1855,25 @@ fn cast_follow_up(ctx: &ReducerContext, request: &CastRequest, landed: &[(u64, u
     }
 }
 
+// A deferred grant has no outcome at launch. EffectCreateItem logs even a refused item
+// once it runs, while a projectile that never lands has no entry.
+pub(super) fn creation_log_entry(
+    origin: CastOrigin,
+    hdr: &Spell,
+    effects: &[SpellEffect],
+    effect: &SpellEffect,
+    outcome: ItemGrantOutcome,
+) -> Option<(u8, u32)> {
+    if matches!(outcome, ItemGrantOutcome::None) || !logs_item_creation(origin, hdr, effects) {
+        return None;
+    }
+    Some((effect.effect_index, effect.p0.max(0) as u32))
+}
+
 // Spell::_handle_immediate_phase suppresses the execute log for the entire spell.
 fn logs_item_creation(origin: CastOrigin, hdr: &Spell, effects: &[SpellEffect]) -> bool {
     origin.sends_launch(hdr)
+        && !crate::spell::warlock::scripted_healthstone(hdr.spell_id)
         && !effects
             .iter()
             .any(|e| matches!(e.kind, E_DAMAGE | E_FINISHER_DAMAGE))
@@ -1892,7 +1886,7 @@ fn finish_item_creation(
     craft: Option<Craft>,
     item_grants: u32,
     mut item_refused: bool,
-    created_items: &[u32],
+    created_items: &[(u8, u32)],
 ) {
     if let Some(Craft { plan, used_up_item }) = craft {
         if !item_refused {
@@ -3385,14 +3379,54 @@ impl GateCheck<'_> {
     }
 }
 
+// Spell::CheckCast identifies Gouge by the complete attribute word.
+const GOUGE_ATTRIBUTES: u32 = 0x0015_0010;
+
+impl LoadedSpell {
+    /// Only a position failure that wins over all earlier gates sends SendInterrupted.
+    /// Check the arc first so successful casts need no second pass through the gates.
+    pub(crate) fn position_refusal(
+        &self,
+        ctx: &ReducerContext,
+        caster: &WorldEntity,
+        target_guid: u64,
+    ) -> Option<CastRefusalReason> {
+        if self.header.cast_flags & CAST_FLAG_REQ_BEHIND == 0
+            && self.header.custom_flags & custom::BEHIND_TARGET == 0
+            && self.header.attributes != GOUGE_ATTRIBUTES
+        {
+            return None;
+        }
+        let target = ctx.db.game_world_entity().guid().find(target_guid)?;
+        let request = CastRequest::new(
+            caster.guid,
+            self.header.spell_id,
+            caster.level as u8,
+            target_guid,
+        );
+        let check = GateCheck {
+            ctx,
+            caster,
+            spell: self,
+            request: &request,
+            run: GateRun::Start(CreatureSpellCasterAdmission::Living),
+            target: Some(&target),
+        };
+        let failure = check.check_position().err()?;
+        cast_gate_order(check.run)
+            .take_while(|gate| *gate != CastGate::Behind)
+            .try_for_each(|gate| check.gate(gate))
+            .ok()?;
+        Some(failure.reason)
+    }
+}
+
 fn check_gouge(
     ctx: &ReducerContext,
     hdr: &Spell,
     caster: &WorldEntity,
     other: Option<&WorldEntity>,
 ) -> Result<(), CastGateRefusal> {
-    // Spell::CheckCast identifies Gouge by the complete attribute word.
-    const GOUGE_ATTRIBUTES: u32 = 0x0015_0010;
     if hdr.attributes == GOUGE_ATTRIBUTES {
         if let Some(target) = other {
             return check_gouge_arc(
@@ -5743,6 +5777,31 @@ mod launch_packet_tests {
         assert_eq!(logs.take_for_launch(7, 42, 7).damage, 0);
         assert_eq!(logs.take_for_launch(42, 42, 7).damage, 10);
         assert_eq!(logs.take_for_launch(42, 42, 7).damage, 0);
+    }
+
+    #[test]
+    fn a_triggered_projectile_logs_creation_only_when_the_effect_runs() {
+        let mut header = Spell::blank(8338, "Travelling grant");
+        header.speed_yps = 12.0;
+        let effect = SpellEffect {
+            kind: E_CREATE_ITEM,
+            p0: 5350,
+            ..SpellEffect::blank(8338, 2)
+        };
+        let entry = |header: &Spell, outcome| {
+            creation_log_entry(
+                CastOrigin::Triggered,
+                header,
+                std::slice::from_ref(&effect),
+                &effect,
+                outcome,
+            )
+        };
+        assert_eq!(entry(&header, ItemGrantOutcome::None), None);
+        assert_eq!(entry(&header, ItemGrantOutcome::Granted), Some((2, 5350)));
+        assert_eq!(entry(&header, ItemGrantOutcome::Refused), Some((2, 5350)));
+        header.spell_id = 6201;
+        assert_eq!(entry(&header, ItemGrantOutcome::Granted), None);
     }
 
     #[test]

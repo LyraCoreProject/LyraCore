@@ -1,4 +1,4 @@
-pub(super) mod cooldown;
+pub(crate) mod cooldown;
 pub(crate) use cooldown::script_cooldown;
 pub(super) mod depth;
 #[cfg(test)]

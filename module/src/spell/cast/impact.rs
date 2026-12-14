@@ -1,4 +1,6 @@
-use spacetimedb::{ReducerContext, Table, TimeDuration};
+use spacetimedb::{ReducerContext, ScheduleAt, Table, TimeDuration, Timestamp};
+
+use super::depth::TriggerLink;
 
 use super::resolve::{engage_refusing_unit, CastRequest, LoadedSpell, UnitLogs};
 use super::targeting::{apply_effect, roll_spell_damage, SpellDamageRoll};
@@ -145,9 +147,19 @@ impl<'a> SpellFlights<'a> {
         let due = now
             .checked_add(TimeDuration::from_micros(i64::from(travel_ms) * 1000))
             .unwrap_or(now);
-        Some(PendingSpellImpact {
+        Some(self.scheduled_impact(ctx.timestamp, unit, crate::time::schedule_time(ctx, due)))
+    }
+
+    fn scheduled_impact(
+        &self,
+        reducer: Timestamp,
+        unit: u64,
+        scheduled_at: ScheduleAt,
+    ) -> PendingSpellImpact {
+        let (hdr, request) = (self.hdr, self.request);
+        PendingSpellImpact {
             scheduled_id: 0,
-            scheduled_at: crate::time::schedule_time(ctx, due),
+            scheduled_at,
             caster_guid: request.caster_guid,
             target_guid: unit,
             spell_id: hdr.spell_id,
@@ -167,7 +179,13 @@ impl<'a> SpellFlights<'a> {
             aura_triggered: self.aura_triggered,
             can_trigger: false,
             secondary_target: false,
-        })
+            raising_spell: if self.triggered {
+                TriggerLink::innermost_raising_spell(reducer)
+            } else {
+                0
+            },
+            raised_by_proc: self.triggered && TriggerLink::innermost_raised_by_proc(reducer),
+        }
     }
 }
 
@@ -214,6 +232,23 @@ impl PendingSpellImpact {
                 self.secondary_target,
                 result,
             );
+        }
+    }
+
+    fn hit(&self) -> crate::combat::Hit {
+        use crate::combat::{Hit, HitSource};
+        let source = if self.triggered {
+            HitSource::Triggered
+        } else {
+            HitSource::Spell
+        };
+        Hit {
+            delayed: true,
+            reflected: self.caster_guid == self.target_guid,
+            secondary_target: self.secondary_target,
+            raising_spell: self.raising_spell,
+            raised_by_proc: self.raised_by_proc,
+            ..Hit::spell(source, self.spell_id, self.is_crit)
         }
     }
 
@@ -326,6 +361,7 @@ fn apply_impact_effects(
     LoadedSpell { header, effects }: &LoadedSpell,
     logs: &mut UnitLogs,
 ) -> u8 {
+    let mut created_items = Vec::new();
     let mut burn_damage = 0u32;
     let mut landed = 0;
     let mut dr = crate::spell::stacking::DrHits::new(header, effects, impact.aura_triggered);
@@ -390,10 +426,29 @@ fn apply_impact_effects(
             false,
             caster_guid == target_guid,
         );
+        // A positive flight speed makes even a triggered launch visible.
+        if let Some(item) = super::resolve::creation_log_entry(
+            super::resolve::CastOrigin::Triggered,
+            header,
+            effects,
+            e,
+            hit.item,
+        ) {
+            created_items.push(item);
+        }
+        if matches!(hit.item, crate::spell::ItemGrantOutcome::Granted) {
+            super::targeting::gain_recipe_skill(ctx, target_guid, header.spell_id);
+        }
         logs.add(target_guid, &hit);
         landed |= 1 << e.effect_index;
     }
 
+    crate::native::spell::item_creation_log(
+        ctx,
+        impact.caster_guid,
+        header.spell_id,
+        &created_items,
+    );
     if burn_damage > 0 {
         let burn = crate::spell::source_behavior::mitigate_spell(
             ctx,
@@ -471,19 +526,7 @@ fn deal_impact_damage(ctx: &ReducerContext, impact: &PendingSpellImpact) {
             roll.after_resist,
             roll.blocked,
             crate::spell::spell_school_mask(ctx, impact.spell_id),
-            roll.attribute_damage(crate::combat::Hit {
-                delayed: true,
-                reflected: impact.caster_guid == impact.target_guid,
-                ..crate::combat::Hit::spell(
-                    if impact.triggered {
-                        crate::combat::HitSource::Triggered
-                    } else {
-                        crate::combat::HitSource::Spell
-                    },
-                    impact.spell_id,
-                    roll.is_crit,
-                )
-            }),
+            roll.attribute_damage(impact.hit()),
         )
     } else {
         (0, 0)
@@ -519,4 +562,26 @@ fn log_impact_damage(
             blocked: impact.blocked,
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn proc_missile_spares_the_raising_spell_after_the_cast_stack_unwinds() {
+        let at = Timestamp::from_micros_since_unix_epoch(12);
+        let spell = Spell::blank(16783, "Shadow Bolt");
+        let request = CastRequest::new(1, spell.spell_id, 60, 2);
+        let flights = SpellFlights::new(&spell, &request, true, true);
+        let link = TriggerLink::enter(at, spell.spell_id, true, 122).unwrap();
+        let missile = flights.scheduled_impact(at, 2, ScheduleAt::Time(at));
+        drop(link);
+        assert_eq!(TriggerLink::innermost_raising_spell(at), 0);
+        assert_eq!(missile.hit().spared_spell(), 122);
+        assert!(missile.hit().raised_by_proc);
+        let ordinary = flights.scheduled_impact(at, 2, ScheduleAt::Time(at));
+        assert_eq!(ordinary.hit().spared_spell(), 16783);
+        assert!(!ordinary.hit().raised_by_proc);
+    }
 }

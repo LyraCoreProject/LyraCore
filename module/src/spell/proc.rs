@@ -356,6 +356,77 @@ fn taken_damage_bits(hit: &Hit, victim_bits: u32, (result, amount): (u32, u32)) 
     }
 }
 
+// Unit::HandleRemoveFearByDamageChanceProc uses originalAmount even when
+// the shield took the whole hit. A root uses amount instead, which is zero.
+fn absorbed_fear_chance(
+    mechanic: u8,
+    level: u32,
+    player: bool,
+    periodic: bool,
+    original: u32,
+) -> f32 {
+    const MECHANIC_TURN: u8 = 23;
+    if !matches!(mechanic, MECHANIC_FEAR | MECHANIC_TURN) || original == 0 {
+        return 0.0;
+    }
+    let mut threshold = if level > 8 { 25 * level - 150 } else { 50 };
+    if player {
+        threshold = (threshold as f32 * 0.333) as u32;
+    }
+    if periodic {
+        threshold *= 3;
+    }
+    original as f32 / threshold as f32
+}
+
+pub(crate) fn absorbed_fear_proc(
+    ctx: &ReducerContext,
+    target: &crate::WorldEntity,
+    hit: Hit,
+    absorbed: u32,
+) {
+    const SUPPRESS_TARGET_PROCS: u32 = 0x20000;
+    let mut bits = hit_bits(&hit).1;
+    if bits == 0 {
+        return;
+    }
+    if let Some(spell) = triggering_spell(ctx, hit.spell_id) {
+        if spell.attributes_ex_3 & SUPPRESS_TARGET_PROCS != 0 {
+            return;
+        }
+        bits = spell_hit_bits(&hit, &spell).1;
+    }
+    bits = taken_damage_bits(&hit, bits, (landed_result(&hit, absorbed), 0));
+    let original = hit.original_spell_damage.max(absorbed);
+    for fear in auras_on(ctx, target.guid)
+        .filter(|row| {
+            row.eff_kind == A_CONTROL
+                && row.eff_p0 == M_FEAR
+                && row.proc_flags & bits != 0
+                && row.spell_id != hit.spared_spell()
+                && row.applied_at != crate::time::now(ctx)
+        })
+        .collect::<Vec<_>>()
+    {
+        let Some(spell) = ctx.db.game_spell().spell_id().find(fear.spell_id) else {
+            continue;
+        };
+        let chance = absorbed_fear_chance(
+            spell.mechanic,
+            target.level,
+            target.is_player(),
+            bits & PROC_FLAG_TAKE_HARMFUL_PERIODIC != 0,
+            original,
+        );
+        if chance > 0.0 && (chance >= 1.0 || ctx.random::<f32>() < chance) {
+            let holder = auras_on(ctx, target.guid)
+                .filter(|row| row.spell_id == fear.spell_id && row.caster_guid == fear.caster_guid)
+                .collect();
+            shed_auras(ctx, holder);
+        }
+    }
+}
+
 pub(crate) fn proc_chance_bp(profile: &ProcProfile, side: ProcSide, attack_time_ms: u32) -> u32 {
     let base = if profile.ppm > 0.0 && side == ProcSide::Dealer {
         profile.ppm * attack_time_ms as f32 / PPM_DIVISOR_PCT
@@ -2471,6 +2542,16 @@ mod tests {
             periodic: true,
             ..Hit::spell(HitSource::Spell, 172, false)
         }
+    }
+
+    #[test]
+    fn absorbed_fear_roll_uses_pre_shield_damage_but_roots_stay() {
+        assert_eq!(absorbed_fear_chance(5, 60, true, false, 449), 1.0);
+        assert_eq!(absorbed_fear_chance(23, 60, false, false, 675), 0.5);
+        assert_eq!(absorbed_fear_chance(5, 60, true, true, 1347), 1.0);
+        assert_eq!(absorbed_fear_chance(5, 8, false, false, 25), 0.5);
+        assert_eq!(absorbed_fear_chance(5, 60, true, false, 0), 0.0);
+        assert_eq!(absorbed_fear_chance(7, 60, true, false, 5000), 0.0);
     }
 
     #[test]

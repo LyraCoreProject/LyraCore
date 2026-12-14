@@ -1,7 +1,7 @@
 schema_version = 1
 id = "spell_cooldowns"
 system = "spells"
-scope = "Player casts start separate spell and shared category timers. Spellbook self Auras with cooldown-on-event hold recovery until removal. Login reports source items and held timers. Player global recovery accounts for spell modifiers, casting speed and one map update. Ranged recovery includes attack time when the spell resets combat timers. Wand category 351 starts global recovery. Preparation clears Rogue cooldowns, Cold Snap clears Frost Mage cooldowns and Readiness clears other Hunter cooldowns. Refocus clears Arcane Shot, Multi-Shot, Volley and Aimed Shot cooldowns. Each clears only spells with positive recovery and sends the caster SMSG_CLEAR_COOLDOWN for each removed timer."
+scope = "Player casts start separate spell and shared category timers. Event cooldowns hold item and spell recovery until Aura removal, trap removal or ritual success. Login reports source items and held timers. Player global recovery accounts for spell modifiers, casting speed and one map update. Ranged recovery includes attack time when the spell resets combat timers. Wand category 351 starts global recovery. Preparation clears Rogue cooldowns, Cold Snap clears Frost Mage cooldowns and Readiness clears other Hunter cooldowns. Refocus clears Arcane Shot, Multi-Shot, Volley and Aimed Shot cooldowns. Each clears only spells with positive recovery and sends the caster SMSG_CLEAR_COOLDOWN for each removed timer."
 requests = []
 replies = ["0x012A", "0x0134", "0x0135", "0x01DE"]
 dependencies = []
@@ -9,7 +9,10 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["frost_nova_shared_cooldown"]
 deliberate_deviations = []
 prerequisites = []
+known_gaps = []
 tests = [
+    { path = "module/src/spell/cast/cooldown.rs", function = "sheep_uses_the_owners_summoning_spell_and_jubling_the_targets_item", rung = "unit" },
+    { path = "module/src/spell/cast/cooldown.rs", function = "an_item_event_holds_both_timers_without_a_self_aura", rung = "unit" },
     { path = "module/src/spell/cast/cooldown.rs", function = "player_global_recovery_scales_before_the_map_interval", rung = "unit" },
     { path = "module/src/spell/cast/cooldown.rs", function = "ranged_attack_time_precedes_the_single_recovery_modifier", rung = "unit" },
     { path = "module/src/native/book.rs", function = "login_preserves_the_item_and_encodes_held_recovery", rung = "unit" },
@@ -29,15 +32,3 @@ symbol = "Player::AddCooldown"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Explosive Sheep (4050) does not add the creating spell’s cooldown to the player owner. Jubling Cooldown (23853) does not add the cooldown for spell 23851 and item 19462 to its target."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1085 and Spell::EffectScriptEffect lines 3745. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
-description = "Event cooldowns for item casts and spells without a matching self Aura still start at launch. The Module only releases held timers on self Aura removal."
-path = "module/src/spell/cast/cooldown.rs"
-symbol = "recovery"
-evidence = "vmangos d9173eca src/game/Spells/Spell.cpp Spell::SendSpellCooldown passes SPELL_ATTR_COOLDOWN_ON_EVENT to AddCooldown even for a cast item. Player::AddCooldown retains the item entry for later activation. Recovery::start checks for a matching self Aura and recovery excludes cast items."

@@ -3,7 +3,7 @@
 use lyracore_shared::spell::taxonomy::{CAST_FLAG_AREA_AURA, CAST_FLAG_PET_AREA_AURA};
 use spacetimedb::{table, ReducerContext, Table};
 
-use crate::combat::Relation;
+use crate::combat::{reach::bounding_radius, Relation};
 use crate::spell::cast::{aura_points, place_aura, AuraPlacement};
 use crate::spell::tables::SPELL_ATTR_EX3_ONLY_ON_PLAYER;
 use crate::spell::SPELL_ATTR_PASSIVE;
@@ -85,6 +85,7 @@ pub(crate) fn record_source(ctx: &ReducerContext, aura: &Aura) {
     let sources = ctx.db.game_area_aura_source();
     if source && sources.aura_id().find(aura.id).is_none() {
         sources.insert(AreaAuraSource { aura_id: aura.id });
+        super::scheduler::arm_ground_area_tick(ctx);
     }
 }
 
@@ -132,6 +133,10 @@ pub(crate) fn record_existing_sources(ctx: &ReducerContext) -> u64 {
         record_source(ctx, aura);
     }
     ctx.db.game_area_aura_source().count() - before
+}
+
+pub(super) fn has_sources(ctx: &ReducerContext) -> bool {
+    ctx.db.game_area_aura_source().count() != 0
 }
 
 /// One vmangos `AreaAura::Update` pass over every source, then over copies whose source is gone.
@@ -182,9 +187,11 @@ struct Area {
 
 impl Area {
     fn within(&self, ctx: &ReducerContext, unit: &WorldEntity) -> bool {
-        crate::helpers::in_same_partition(unit, self.caster.map_id, self.caster.instance_id)
-            && crate::world::position(ctx, unit).dist_sq(&self.caster_at)
-                <= self.radius_yd * self.radius_yd
+        if !crate::helpers::in_same_partition(unit, self.caster.map_id, self.caster.instance_id) {
+            return false;
+        }
+        let range = self.radius_yd + bounding_radius(ctx, unit);
+        crate::world::position(ctx, unit).dist_sq(&self.caster_at) < range * range
     }
 
     fn friendly_to(&self, ctx: &ReducerContext, unit: &WorldEntity) -> bool {
@@ -193,6 +200,26 @@ impl Area {
             Relation::Friendly | Relation::SelfUnit
         )
     }
+}
+
+// Player::ApplySpellMod applies the percent to the base plus the flat modifier.
+pub(super) fn modified_radius(base: f32, (flat, percent): (i32, i32)) -> f32 {
+    let radius = base + flat as f32;
+    if base == 0.0 {
+        radius
+    } else {
+        radius + radius * percent as f32 / 100.0
+    }
+}
+
+// RefreshAuraPeriodicTimers aligns a late arrival with the caster's pending tick.
+pub(super) fn synchronize(source: &Aura, copy: &mut Aura) -> bool {
+    let before = (copy.expires_at, copy.next_tick_micros);
+    copy.expires_at = source.expires_at;
+    if super::scheduler::is_periodic_effect(source) && super::scheduler::is_periodic_effect(copy) {
+        copy.next_tick_micros = source.next_tick_micros;
+    }
+    before != (copy.expires_at, copy.next_tick_micros)
 }
 
 // A source whose caster left the world stops being one until the caster enters it again.
@@ -207,11 +234,15 @@ fn keep_in_step(ctx: &ReducerContext, source: &Aura) {
         crate::spell::shed_auras(ctx, copies_of(ctx, source.id));
         return;
     };
+    const SPELLMOD_RADIUS: i32 = 6;
+    let modifiers = super::spell_modifier::modifier_owner(ctx, &caster).map_or((0, 0), |owner| {
+        super::spell_mod(ctx, owner, SPELLMOD_RADIUS, &spell)
+    });
     let area = Area {
         caster_at: crate::world::position(ctx, &caster),
+        radius_yd: modified_radius(effect.radius_yd, modifiers) + bounding_radius(ctx, &caster),
         caster,
         reach,
-        radius_yd: effect.radius_yd,
     };
     let (kept, leaving): (Vec<Aura>, Vec<Aura>) = copies_of(ctx, source.id)
         .into_iter()
@@ -222,8 +253,7 @@ fn keep_in_step(ctx: &ReducerContext, source: &Aura) {
         .map(|copy| (copy.target_guid, copy.spell_id))
         .collect();
     for mut copy in kept {
-        if copy.expires_at != source.expires_at {
-            copy.expires_at = source.expires_at;
+        if synchronize(source, &mut copy) {
             copy.update(ctx);
         }
     }
@@ -341,7 +371,8 @@ fn same_faction_units(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
         caster.instance_id,
         area.caster_at.x,
         area.caster_at.y,
-        area.radius_yd,
+        // Include the neighbouring cells for units whose bounds overlap the area.
+        area.radius_yd + lyracore_shared::spatial::GRID_CELL_SIZE,
     )
     .into_iter()
     .filter(|unit| unit.guid != caster.guid && unit.faction_template == caster.faction_template)
@@ -458,7 +489,10 @@ fn give_copy(ctx: &ReducerContext, source: &Aura, spell: &Spell, reach: Reach, u
         .by_target()
         .filter(unit.guid)
         .find(|aura| aura.caster_guid == source.caster_guid && aura.effect_id == effect.id);
-    if let Some(copy) = copy.filter(|_| placed) {
+    if let Some(mut copy) = copy.filter(|_| placed) {
+        if synchronize(source, &mut copy) {
+            copy = copy.update(ctx);
+        }
         let copies = ctx.db.game_area_aura_copy();
         if copies.aura_id().find(copy.id).is_none() {
             copies.insert(AreaAuraCopy {
