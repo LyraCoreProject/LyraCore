@@ -81,7 +81,7 @@ fn beacon_timer(entry: u32) -> Option<(ObjectAction, u64)> {
 
 pub(super) fn shown(ctx: &ReducerContext, object: &GameObject, respawning: bool) {
     crate::quest::replacements::returned(ctx, object);
-    if object.template_entry == urok::BANNER {
+    if object.template_entry == urok::BANNER && (object.map_id != 229 || object.instance_id == 0) {
         return urok::start(ctx, object);
     }
     if object.template_entry == darrowshire::BUNDLE {

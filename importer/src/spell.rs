@@ -1425,9 +1425,7 @@ fn push_spell_effect_rows(
             } else {
                 effect_id - 87
             }
-        } else if kind == E_SCRIPTED
-            && matches!(effect_id, EFFECT_INSTAKILL | 46 | 77 | 84 | 91 | 116)
-        {
+        } else if kind == E_SCRIPTED && matches!(effect_id, 46 | 77 | 84 | 91 | 116) {
             // Keep script dispatch, safe recall, immunity and battleground corpse skinning distinct.
             effect_id
         } else if matches!(kind, A_FLAG | A_CONTROL)
@@ -2771,6 +2769,7 @@ pub(crate) mod tests {
         archive.build(path.join("dbc.MPQ")).unwrap();
         let source = crate::vmangos_spell::fixture();
         let connection = source.fixture_connection();
+        connection.execute_batch("CREATE TABLE spell_elixir(entry INTEGER PRIMARY KEY, mask INTEGER, build_min INTEGER, build_max INTEGER);").unwrap();
         connection.execute_batch("DELETE FROM spell_template; INSERT INTO spell_template (entry,build,name,effect1,effectApplyAuraName1,effectBasePoints1,effectDieSides1,effectImplicitTargetA1,equippedItemClass) VALUES (7598,5875,'Critical fixture',6,52,1,1,1,-1),(15438,5875,'Thorns',6,15,2,1,1,-1),(18378,5875,'Mana regeneration fixture',6,85,7,1,1,-1); INSERT INTO spell_template (entry,build,name,effect3,effectApplyAuraName3,effectBasePoints3,effectDieSides3,effectImplicitTargetA3,equippedItemClass) VALUES (12956,5875,'Health regeneration fixture',6,161,2,1,1,-1)").unwrap();
         let plans = [
             world_plan(&source, path.to_str().unwrap()),
@@ -4527,7 +4526,11 @@ pub(crate) mod tests {
             dbc.spells[0].effect_aura = [0; 3];
             let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
             let row = first_effect(&rows, dbc.spells[0].id);
-            assert_eq!((row.kind, row.p1), (E_SCRIPTED, effect));
+            if effect == EFFECT_INSTAKILL {
+                assert_eq!(row.kind, E_INSTAKILL);
+            } else {
+                assert_eq!((row.kind, row.p1), (E_SCRIPTED, effect));
+            }
         }
     }
 

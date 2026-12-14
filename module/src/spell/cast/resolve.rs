@@ -1464,9 +1464,10 @@ impl<'a> CastTargets<'a> {
 // Spell::handle_immediate defers GO for these two effects. Delayed spells send it at launch.
 fn go_after_effects(hdr: &Spell, effects: &[SpellEffect]) -> bool {
     hdr.speed_yps <= 0.0
-        && effects
-            .iter()
-            .any(|effect| effect.kind == E_SCRIPTED && matches!(effect.p1, 1 | 46))
+        && effects.iter().any(|effect| {
+            effect.kind == lyracore_shared::spell::taxonomy::E_INSTAKILL
+                || (effect.kind == E_SCRIPTED && matches!(effect.p1, 1 | 46))
+        })
 }
 
 /// A cast whose targets are settled, with a pending GO for an instant kill or spawn.
@@ -5007,6 +5008,7 @@ mod ground_point_tests {
     #[test]
     fn only_immediate_instakill_and_spawn_send_go_after_effects() {
         for (kind, p1, deferred) in [
+            (lyracore_shared::spell::taxonomy::E_INSTAKILL, 0, true),
             (E_SCRIPTED, 1, true),
             (E_SCRIPTED, 46, true),
             (E_SCRIPTED, 77, false),

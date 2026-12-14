@@ -3082,7 +3082,11 @@ fn use_resolved_gameobject(
     let name = settings.as_ref().map_or("", |s| s.script_name.as_str());
     // GameObjectAI::OnUse runs before the mounted check and the player's GOHello hook.
     if go.template_entry == urok::BANNER {
-        urok::strike(ctx, &go, &user);
+        if go.map_id == 229 && go.instance_id != 0 {
+            crate::encounter::dungeons::blackrock_spire::urok::used(ctx, &go, &user);
+        } else {
+            urok::strike(ctx, &go, &user);
+        }
         return Ok(false);
     }
     if go.template_entry == 175245 && go.map_id == 229 {
@@ -3109,9 +3113,6 @@ fn use_resolved_gameobject(
         {
             crate::encounter::dungeons::dialogue::say(ctx, crest, 5258);
         }
-    }
-    if go.template_entry == 175584 && go.map_id == 229 && go.instance_id != 0 {
-        crate::encounter::dungeons::blackrock_spire::urok::used(ctx, &go, &user);
     }
     if go.map_id == 429 && matches!(go.template_entry, 179672..=179674) {
         crate::encounter::dungeons::dire_maul::ritual::repair(ctx, &go);
