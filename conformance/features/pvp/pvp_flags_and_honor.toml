@@ -10,6 +10,11 @@ scenarios = ["pvp_flags_and_honor"]
 prerequisites = []
 
 [[tests]]
+path = "module/tests/operator_creatures.rs"
+function = "an_operator_sets_and_clears_creature_honor_flags_independently"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/pvp.rs"
 function = "a_near_teleport_stops_both_attacks_without_erasing_creature_threat"
 rung = "durable_module"
@@ -628,12 +633,6 @@ description = "Character Migration brings no honor: a migrated Character starts 
 path = "module/src/character_migration.rs"
 symbol = "CharacterMigration"
 evidence = "vmangos keeps honor_rank_points, honor_highest_rank, honor_standing, honor_last_week_hk, honor_last_week_cp, honor_stored_hk and honor_stored_dk on characters and the week's kills in character_honor_cp; CharacterMigration has no field for them."
-
-[[known_gaps]]
-description = "The Operator Content API cannot make a creature template a civilian or a racial leader: a created template is neither and an update keeps the template's own."
-path = "module/src/operator_content/creatures.rs"
-symbol = "creature_fields"
-evidence = "operator_content/creatures.rs into_template takes civilian and racial_leader from the kept row; CreatureFields has no field for them."
 
 [[known_gaps]]
 description = "A refused login does not show the refusal: vmangos sends SMSG_TRANSFER_ABORTED and a far teleport (SMSG_TRANSFER_PENDING, SMSG_NEW_WORLD) to the go-back AreaTrigger, while the Module enters the Character at that place directly. When that place is on another World Shard, the Character transfers without Honorless Target."

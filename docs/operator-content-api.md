@@ -403,7 +403,8 @@ An authority Refusal has no edit index.
 | Variant | Payload | Effect |
 | --- | --- | --- |
 | `createCreature` | `fields: CreatureFields` | Allocates a creature entry in the Operator Template Range. |
-| `updateCreature` | `entry: u32, fields: CreatureFields` | Replaces every template column except entry. |
+| `updateCreature` | `entry: u32, fields: CreatureFields` | Replaces the columns in `CreatureFields` and preserves the others. |
+| `setCreatureHonorFlags` | `creature_entry: u32, civilian: bool, racial_leader: bool` | Sets both honor flags and refreshes the creature query. Rewards read them at death. |
 | `setCreatureDisplays` | `entry: u32, displays: Vec<CreatureDisplay>` | Replaces displays and copies the first display's id and scale to the template. |
 | `setCreatureLoot` | `creature_entry: u32, rows: Vec<LootRow>` | Replaces death loot for the entry. |
 | `setPickpocketLoot` | `creature_entry: u32, rows: Vec<LootRow>` | Replaces pickpocket loot for the entry. |
