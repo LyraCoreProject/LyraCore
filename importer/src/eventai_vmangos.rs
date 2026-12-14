@@ -1643,6 +1643,7 @@ impl Source {
             }
             5 if c.target <= 1 => self.interrupt_casts(c),
             6 if actor => c.teleport(),
+            30 if a != 0 => Ok(format!("taxi-path:{a}:{target}")),
             70 if target == "provided" && self.quests.contains(&a) => Ok(format!("fail-quest:{a}")),
             83 if target == "provided" => Ok("talk-credit".into()),
             70 if self.quests.contains(&a) => Ok(format!("fail-quest:{a}:{target}")),

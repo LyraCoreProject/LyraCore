@@ -933,6 +933,13 @@ pub enum CreatureInstruction {
     SelectedQuestCredit(SelectedQuestCredit),
     FollowEscort(bool),
     DespawnAndReturn(ScriptDespawn),
+    TaxiPath(ScriptTaxi),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScriptTaxi {
+    pub path: u32,
+    pub target: InstructionTarget,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]

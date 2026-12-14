@@ -658,8 +658,7 @@ fn friendly_cast(
 #[test]
 fn friendly_cast_guard_sees_the_actor_after_the_final_swap() {
     let action =
-        parse_instruction("cast:42:friendly.21.30.0:0:direct:selected:actor:0:0:0:0:0:0")
-            .unwrap();
+        parse_instruction("cast:42:friendly.21.30.0:0:direct:selected:actor:0:0:0:0:0:0").unwrap();
     let mut definition = aggro_threat_definition(vec![action]);
     definition.rules[0].selection = InstructionSelection::GuardedLists(GuardedLists {
         lists: CommandLists {
@@ -731,8 +730,7 @@ fn friendly_events_visit_the_standing_cell_before_lower_guids() {
 #[test]
 fn random_friendly_cast_excludes_the_supplied_unit_and_requires_combat_and_sight() {
     let action =
-        parse_instruction("cast:42:friendly.16.30.0:0:direct:actor:selected:0:0:0:0:0:0")
-            .unwrap();
+        parse_instruction("cast:42:friendly.16.30.0:0:direct:actor:selected:0:0:0:0:0:0").unwrap();
     for (roll, expected) in [(0, FRIEND), (1, CREATURE)] {
         let mut scenario = world()
             .creature(FRIEND, point(3.0))

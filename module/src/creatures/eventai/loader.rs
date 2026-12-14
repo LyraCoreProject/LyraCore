@@ -1086,6 +1086,12 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
             spawn: parse_u64(spawn)?,
         })),
         ["follow-escort", enabled] => Ok(CreatureInstruction::FollowEscort(parse_bool(enabled)?)),
+        ["taxi-path", path, target] => {
+            Ok(CreatureInstruction::TaxiPath(super::model::ScriptTaxi {
+                path: nonzero_u32(path, "taxi path")?,
+                target: parse_target(target)?,
+            }))
+        }
         ["set-pvp", enabled, target] => Ok(CreatureInstruction::SetPvp(super::model::ScriptPvp {
             enabled: parse_bool(enabled)?,
             target: parse_target(target)?,

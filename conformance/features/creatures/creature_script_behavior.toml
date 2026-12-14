@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/taxi.rs", function = "scripted_taxi_allows_an_unpositioned_source_but_checks_real_departures", rung = "unit" },
     { path = "module/src/creatures/presentation.rs", function = "script_flight_changes_both_flight_bits_without_losing_walk_mode", rung = "unit" },
     { path = "module/src/creatures/eventai/loader.rs", function = "pet_attack_and_dismiss_match_in_direct_and_delayed_commands", rung = "unit" },
     { path = "module/src/creatures/eventai/loader.rs", function = "theramore_sentry_returns_after_three_hundred_seconds_not_milliseconds", rung = "unit" },
@@ -673,12 +674,6 @@ description = "Both compilers translate command 29 for a creature’s supplied t
 path = "importer/src/eventai_vmangos.rs"
 symbol = "modify_threat"
 evidence = "World Source 46417908, patch 10. Of 22 creature_ai_scripts rows, one uses the supplied target, eight the victim and thirteen all attackers. The two creature_spells_scripts rows use the supplied target and all attackers respectively for 12540 and 26381. vmangos d9173eca Map::ScriptCommand_ModifyThreat, GetTargetByType, ThreatContainer::modifyThreatPercent and HostileReference::addThreatPercent. At -100 the reference remains with zero threat."
-
-[[known_gaps]]
-description = "Script command 30 (SCRIPT_COMMAND_SEND_TAXI_PATH) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 2 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
 description = "Both compilers support provided, current and reset home positions for creature actors. A reached waypoint still takes precedence on evade. Delayed scripts can fall back to a known creature target. The final return spline still omits the scripted heading."

@@ -496,6 +496,7 @@ pub enum RelayInstruction {
     SetNpcFlags(crate::creatures::presentation::NpcFlagsProjection),
     DespawnAndReturn(super::model::ScriptDespawn),
     SetFly(bool),
+    TaxiPath(u32),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1801,6 +1802,7 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
             crate::gameobject::script::animation_id(id)?,
         )),
         ["follow-escort", enabled] => Ok(RelayInstruction::FollowEscort(parse_bool(enabled)?)),
+        ["taxi-path", path] => Ok(RelayInstruction::TaxiPath(nonzero_u32(path, "taxi path")?)),
         ["set-fly", enabled] => Ok(RelayInstruction::SetFly(parse_bool(enabled)?)),
         ["set-pvp", enabled] => Ok(RelayInstruction::SetPvp(parse_bool(enabled)?)),
         ["meeting-stone", area] => Ok(RelayInstruction::MeetingStone(super::loader::nonzero_u32(
@@ -2694,6 +2696,9 @@ fn apply_leaf_for_pair(
                     event.event_id, event.command
                 )
             }),
+        RelayInstruction::TaxiPath(path) => crate::taxi::script_flight(ctx, player()?.guid, *path)
+            .then_some(())
+            .ok_or_else(|| format!("script taxi path {path} unavailable")),
         RelayInstruction::SetFly(enabled) => {
             let mut unit = live_unit_in_run(ctx, run, guid)?;
             crate::creatures::presentation::set_fly(&mut unit, *enabled);

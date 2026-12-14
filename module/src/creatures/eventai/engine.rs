@@ -102,6 +102,7 @@ pub(crate) trait EventAiWorld {
         language: u8,
         message: String,
     ) -> bool;
+    fn eventai_script_taxi(&mut self, player: u64, path: u32) -> bool;
     fn eventai_meeting_stone(&mut self, player: u64, area: u32) -> bool;
     fn eventai_set_pvp(&mut self, _player: u64, _enabled: bool) -> bool {
         false
@@ -768,6 +769,12 @@ fn execute_guarded_instruction<W: EventAiWorld>(
             let player =
                 super::combat::unit_target(world, context, flag.target, None, linked_choice);
             action_outcome(player.is_some_and(|guid| world.eventai_set_pvp(guid, flag.enabled)))
+        }
+        CreatureInstruction::TaxiPath(taxi) => {
+            let player =
+                super::combat::unit_target(world, context, taxi.target, None, linked_choice)
+                    .filter(|&guid| world.eventai_unit(guid).is_some_and(|unit| unit.is_player));
+            action_outcome(player.is_some_and(|guid| world.eventai_script_taxi(guid, taxi.path)))
         }
         CreatureInstruction::MeetingStone(stone) => {
             let joined =
@@ -1444,6 +1451,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         }
         CreatureInstruction::SelectedQuestCredit(credit) => random_target(credit.target),
         CreatureInstruction::SetPvp(flag) => random_target(flag.target),
+        CreatureInstruction::TaxiPath(taxi) => random_target(taxi.target),
         CreatureInstruction::MeetingStone(stone) => random_target(stone.target),
         CreatureInstruction::CreateItem(create) => random_target(create.target),
         CreatureInstruction::PlaySound(play) => random_target(play.target),
@@ -2257,6 +2265,9 @@ impl EventAiWorld for DatabaseWorld<'_> {
         true
     }
 
+    fn eventai_script_taxi(&mut self, player: u64, path: u32) -> bool {
+        crate::taxi::script_flight(self.ctx, player, path)
+    }
     fn eventai_meeting_stone(&mut self, player: u64, area: u32) -> bool {
         crate::native::meeting_stone::script_join(self.ctx, player, area)
     }
