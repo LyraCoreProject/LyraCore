@@ -2194,7 +2194,7 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
             }
             Ok(RelayInstruction::HealthFloorPercent(percent))
         }
-        ["instance-guid" | "eternal-flames" | "instance-encounter", ..] => {
+        ["instance-guid" | "eternal-flames" | "instance-encounter" | "instance-start", ..] => {
             crate::encounter::script::InstanceWrite::parse(&fields)
                 .map(RelayInstruction::InstanceWrite)
         }
@@ -5388,6 +5388,9 @@ mod tests {
             "instance-guid:148830:0",
             "instance-guid:0:source",
             "eternal-flames:1:1",
+            "instance-start:larva",
+            "instance-start:aquanis",
+            "instance-start:tannin",
         ] {
             let step = parse_step(&format!("0,0,1,selected>source,{wire}")).unwrap();
             assert_eq!(step.participants.source, RelaySubject::Selected);
