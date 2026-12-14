@@ -2184,7 +2184,7 @@ fn collect_gameobject_spawns(
             continue;
         }
         let initial_state = match row.number::<u8>("state")? {
-            0 if meta.stored_type == GO_CHEST => 0,
+            0 if matches!(meta.stored_type, GO_CHEST | GO_FISHINGHOLE) => 0,
             0 => 1,
             1 => 0,
             2 => 2,

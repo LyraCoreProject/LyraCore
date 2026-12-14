@@ -1126,3 +1126,18 @@ fn visibility_distance_follows_each_static_or_pooled_placement() {
         .unwrap()
         .contains("gameobjects.visibility"));
 }
+
+#[test]
+fn active_fishing_schools_can_start_in_a_script_world_pool() {
+    let source = pooled_chest_source(
+        "INSERT INTO pool_template VALUES (900,1,0,0,10);
+         INSERT INTO pool_gameobject VALUES (5090050,900,0,0,0,10);
+         UPDATE gameobject_template SET type=25 WHERE entry=5090042;
+         UPDATE gameobject SET state=0 WHERE guid=5090050",
+    );
+    let plan = gameobject_plan(&source);
+    assert!(plan
+        .loads
+        .iter()
+        .any(|load| load.table == "game_gameobject_pool_member" && load.rows.len() == 1));
+}
