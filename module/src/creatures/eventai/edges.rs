@@ -815,6 +815,9 @@ pub(crate) fn eventai_on_spell_hit(
             crate::creatures::despawn_creature_entity(ctx, caster_guid);
             return;
         }
+        if spell_id == dungeons::zulgurub::jeklik::LIQUID_FIRE {
+            dungeons::zulgurub::jeklik::impact(ctx, &caster, target_guid);
+        }
         if spell_id == 28157 {
             dungeons::naxxramas::slime_spray(ctx, &caster, target_guid);
         }
