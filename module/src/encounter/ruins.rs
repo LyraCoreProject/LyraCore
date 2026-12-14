@@ -80,11 +80,12 @@ fn reward_squad(ctx: &ReducerContext, boss: &WorldEntity) {
     } else {
         (33 + (ctx.random::<u32>() & 1) as i32, 30)
     };
-    let reward = crate::native::pvp::remote_kill::ReputationReward::Rajaxx {
+    use crate::native::pvp::remote_kill::{RajaxxReward, ReputationReward};
+    let reward = ReputationReward::Rajaxx(RajaxxReward {
         base,
         helper,
         survivors: elites + u32::from(andorov),
-    };
+    });
     for guid in crate::loot::tag::loot_recipient_party(ctx, boss.guid) {
         crate::reputation::award_group_member(ctx, guid, reward);
     }

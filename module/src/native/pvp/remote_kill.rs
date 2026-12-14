@@ -148,15 +148,21 @@ fn at_holder(
 /// Only the Character's holder can read its reputation, level and auras.
 #[derive(SpacetimeType, Debug, PartialEq, Clone, Copy)]
 pub(crate) enum ReputationReward {
-    Kill {
-        entry: u32,
-        level: u32,
-    },
-    Rajaxx {
-        base: i32,
-        helper: i32,
-        survivors: u32,
-    },
+    Kill(KillReward),
+    Rajaxx(RajaxxReward),
+}
+
+#[derive(SpacetimeType, Debug, PartialEq, Clone, Copy)]
+pub(crate) struct KillReward {
+    pub entry: u32,
+    pub level: u32,
+}
+
+#[derive(SpacetimeType, Debug, PartialEq, Clone, Copy)]
+pub(crate) struct RajaxxReward {
+    pub base: i32,
+    pub helper: i32,
+    pub survivors: u32,
 }
 
 #[derive(SpacetimeType)]
@@ -220,10 +226,10 @@ fn a_remote_corpse_routes_only_kill_reputation_to_its_session() {
     let call = GroupReputation {
         guid: entitlement.fallen_guids().next().unwrap(),
         connection: 42,
-        reward: ReputationReward::Kill {
+        reward: ReputationReward::Kill(KillReward {
             entry: 123,
             level: 56,
-        },
+        }),
     };
     let bytes = spacetimedb::sats::bsatn::to_vec(&call).unwrap();
     let received: GroupReputation = peer_call::decode(&bytes).unwrap();

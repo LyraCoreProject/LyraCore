@@ -5,7 +5,7 @@ pub(crate) use session::{
     sweep_delete_game_reputation_session, sweep_transfer_game_reputation_session,
 };
 
-use crate::native::pvp::remote_kill::{self, ReputationReward};
+use crate::native::pvp::remote_kill::{self, KillReward, RajaxxReward, ReputationReward};
 use lyracore_shared::faction::{team_for_race, TEAM_ALLIANCE, TEAM_HORDE};
 use spacetimedb::{table, Identity, ReducerContext, Table};
 
@@ -711,10 +711,10 @@ pub(crate) fn reward_kill(
         award_group_member(
             ctx,
             guid,
-            ReputationReward::Kill {
+            ReputationReward::Kill(KillReward {
                 entry: victim.entry,
                 level: victim.level,
-            },
+            }),
         );
     }
 }
@@ -750,7 +750,7 @@ fn rajaxx_pays_three_separate_gains_and_one_per_survivor() {
 
 pub(crate) fn pay_group_member(ctx: &ReducerContext, guid: u64, reward: ReputationReward) {
     match reward {
-        ReputationReward::Kill { entry, level } => {
+        ReputationReward::Kill(KillReward { entry, level }) => {
             if let Some(row) = ctx
                 .db
                 .game_creature_onkill_reputation()
@@ -760,11 +760,11 @@ pub(crate) fn pay_group_member(ctx: &ReducerContext, guid: u64, reward: Reputati
                 pay_kill(ctx, guid, &row, level);
             }
         }
-        ReputationReward::Rajaxx {
+        ReputationReward::Rajaxx(RajaxxReward {
             base,
             helper,
             survivors,
-        } => {
+        }) => {
             for amount in rajaxx_gains(base, helper, survivors) {
                 change_standing(ctx, guid, 609, amount, true);
             }
