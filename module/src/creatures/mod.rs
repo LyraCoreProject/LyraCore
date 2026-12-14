@@ -17,6 +17,7 @@ mod dathrohan;
 mod demetria;
 pub(crate) mod distraction;
 pub(crate) mod doan;
+mod doomgrip;
 mod erland;
 pub(crate) mod event_data;
 pub(crate) mod eventai;

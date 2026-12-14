@@ -171,6 +171,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         crate::creatures::students::aggro(ctx, &unit);
         crate::creatures::dathrohan::aggro(ctx, &unit);
         crate::creatures::stratholme_named::aggro(ctx, &unit);
+        crate::creatures::doomgrip::aggro(ctx, &unit, target);
         crate::creatures::wing_buffet::aggro(ctx, &unit);
         crate::creatures::renataki::aggro(ctx, &unit);
         crate::creatures::mandokir::aggro(ctx, &unit, target);

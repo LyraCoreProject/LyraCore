@@ -2098,6 +2098,14 @@ impl SpellListSink for CtxWorld<'_> {
             }
         }
     }
+    fn list_unit_hurt(&self, guid: u64) -> bool {
+        self.ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(guid)
+            .is_some_and(|unit| !unit.dead && unit.health < unit.max_health)
+    }
     fn victim_threat(&self, caster: &ListCaster) -> i64 {
         crate::threat::threat_of(self.ctx, caster.guid, caster.victim)
     }
