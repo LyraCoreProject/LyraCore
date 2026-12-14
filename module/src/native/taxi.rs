@@ -221,6 +221,29 @@ fn activate(
     let Some(reply) = crate::taxi::activate_route(ctx, guid, npc, nodes, 0) else {
         return Ok(());
     };
+    finish_activation(ctx, connection, guid, reply)
+}
+
+pub(crate) fn scripted_activation(
+    ctx: &ReducerContext,
+    guid: u64,
+    reply: crate::taxi::TaxiServiceReply,
+) {
+    if let Some(session) = super::world_session(ctx, guid) {
+        if finish_activation(ctx, session.connection_id, guid, reply).is_err() {
+            super::disconnect(ctx, session.connection_id);
+        }
+    } else if reply.accepted {
+        crate::taxi::arm_taxi_flight(ctx, guid);
+    }
+}
+
+fn finish_activation(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    reply: crate::taxi::TaxiServiceReply,
+) -> Result<(), Rollback> {
     let accepted = reply.accepted && reply.result_code == taxi_protocol::ACTIVATE_OK;
     super::send(
         ctx,

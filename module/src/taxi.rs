@@ -1662,10 +1662,6 @@ pub fn gw_activate_taxi(
 }
 
 /// A taxi request along `client_nodes`, as vmangos `Player::ActivateTaxiPathTo` takes it.
-#[expect(
-    clippy::disallowed_fields,
-    reason = "a taxi flight reads and writes its flyer's stored position"
-)]
 pub(crate) fn activate_route(
     ctx: &ReducerContext,
     character_guid: u64,
@@ -1673,31 +1669,122 @@ pub(crate) fn activate_route(
     client_nodes: &[u32],
     request_id: u64,
 ) -> Option<TaxiServiceReply> {
+    activate(
+        ctx,
+        character_guid,
+        npc_guid,
+        client_nodes,
+        request_id,
+        None,
+    )
+}
+
+// Map::ScriptCommand_SendTaxiPath calls ActivateTaxiPathTo(path, 0, true).
+// A script supplies a server path and needs neither a flight master nor known nodes.
+pub(crate) fn script_flight(ctx: &ReducerContext, guid: u64, path: u32) -> bool {
+    let Some(path) = ctx.db.game_taxi_path().id().find(path) else {
+        return false;
+    };
+    let Some(reply) = activate(ctx, guid, 0, &[], 0, Some(path)) else {
+        return false;
+    };
+    let accepted = reply.accepted;
+    crate::native::taxi::scripted_activation(ctx, guid, reply);
+    accepted
+}
+
+fn check_departure(
+    player: &WorldEntity,
+    at: Position,
+    source: &GameTaxiNode,
+    scripted: bool,
+) -> Result<(), TaxiGateDenied> {
+    match source_node_in_reach(player, at, source) {
+        Err(TaxiGateDenied::NodeWithoutPosition) if scripted => Ok(()),
+        result => result,
+    }
+}
+
+#[expect(
+    clippy::disallowed_fields,
+    reason = "a taxi flight reads and writes its flyer's stored position"
+)]
+fn activate(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    npc_guid: u64,
+    client_nodes: &[u32],
+    request_id: u64,
+    scripted_path: Option<GameTaxiPath>,
+) -> Option<TaxiServiceReply> {
     let created_micros = crate::time::now(ctx).to_micros_since_unix_epoch();
     let attempt = (|| -> Result<(), TaxiGateDenied> {
         // vmangos refuses a flying Character before anything else, and without a reply.
         if has_active_flight(ctx, character_guid) {
             return Err(TaxiGateDenied::Flying);
         }
-        let (mut player, flight_master) = interacting_flight_master(ctx, character_guid, npc_guid)?;
-        if client_nodes.len() < 2 {
-            return Err(TaxiGateDenied::NoPath);
-        }
+        let (mut player, master) = if scripted_path.is_some() {
+            let player = ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(character_guid)
+                .filter(|p| p.is_player())
+                .ok_or(TaxiGateDenied::PlayerMissing)?;
+            if player.dead {
+                return Err(TaxiGateDenied::PlayerDead);
+            }
+            (player, None)
+        } else {
+            let (player, master) = interacting_flight_master(ctx, character_guid, npc_guid)?;
+            if client_nodes.len() < 2 {
+                return Err(TaxiGateDenied::NoPath);
+            }
+            (player, Some(master))
+        };
         let mut player_state = ActivationPlayerState::from_world(ctx, &player);
         player_state.validate_can_act()?;
         let catalogue = ctx.db.game_taxi_node();
-        let nodes = client_nodes
-            .iter()
-            .map(|&client_node_id| {
-                catalogue
-                    .client_node_id()
-                    .find(client_node_id)
-                    .filter(|node| is_known(ctx, character_guid, node.id))
-                    .ok_or(TaxiGateDenied::UnknownNode)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        player_state.validate_can_mount()?;
-        source_node_in_reach(&player, crate::world::position(ctx, &player), &nodes[0])?;
+        let nodes = if let Some(path) = &scripted_path {
+            use lyracore_shared::spell::taxonomy::{A_SHAPESHIFT, A_TRANSFORM};
+            crate::mount::dismount(ctx, character_guid);
+            if player_state.form_blocks_mounting {
+                let forms = crate::spell::auras_on(ctx, character_guid)
+                    .filter(|a| matches!(a.eff_kind, A_SHAPESHIFT | A_TRANSFORM))
+                    .collect();
+                crate::spell::shed_auras(ctx, forms);
+            }
+            crate::spell::interrupt_non_melee_spells(ctx, character_guid, 0);
+            player = ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(character_guid)
+                .ok_or(TaxiGateDenied::PlayerMissing)?;
+            [path.source_node_id, path.destination_node_id]
+                .into_iter()
+                .map(|id| catalogue.id().find(id).ok_or(TaxiGateDenied::NoPath))
+                .collect::<Result<Vec<_>, _>>()?
+        } else {
+            let nodes = client_nodes
+                .iter()
+                .map(|&id| {
+                    catalogue
+                        .client_node_id()
+                        .find(id)
+                        .filter(|node| is_known(ctx, character_guid, node.id))
+                        .ok_or(TaxiGateDenied::UnknownNode)
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            player_state.validate_can_mount()?;
+            nodes
+        };
+        check_departure(
+            &player,
+            crate::world::position(ctx, &player),
+            &nodes[0],
+            scripted_path.is_some(),
+        )?;
 
         // ActivateTaxiPathTo stops combat and trade even if path or fare validation fails.
         crate::native::combat::cancel_combat(ctx, character_guid);
@@ -1705,12 +1792,14 @@ pub(crate) fn activate_route(
         let legs = route_legs(ctx, &nodes)?;
         let (source, destination) = (&nodes[0], &nodes[nodes.len() - 1]);
         let mount_display_id = faction_mount_display(player.race(), source);
-        let fare_modifier = crate::reputation::price_modifier(
-            ctx,
-            character_guid,
-            flight_master.faction_template,
-            crate::reputation::PriceService::Taxi,
-        );
+        let fare_modifier = master.map_or(1.0, |flight_master| {
+            crate::reputation::price_modifier(
+                ctx,
+                character_guid,
+                flight_master.faction_template,
+                crate::reputation::PriceService::Taxi,
+            )
+        });
         let leg_fares: Vec<u32> = legs
             .iter()
             .map(|leg| crate::reputation::discounted(leg.fare, fare_modifier))
@@ -2089,6 +2178,23 @@ mod tests {
         assert_eq!(
             flight_master_gate(&player, &npc, stored_distance_sq(&player, &npc)),
             Err(TaxiGateDenied::FlightMasterInCombat)
+        );
+    }
+
+    #[test]
+    fn scripted_taxi_allows_an_unpositioned_source_but_checks_real_departures() {
+        let (player, _) = flight_master_and_player(0.0);
+        let at = Position::stored(&player);
+        let mut source = node(1, 1, 0);
+        assert_eq!(check_departure(&player, at, &source, true), Ok(()));
+        assert_eq!(
+            check_departure(&player, at, &source, false),
+            Err(TaxiGateDenied::NodeWithoutPosition)
+        );
+        source.x = 40.;
+        assert_eq!(
+            check_departure(&player, at, &source, true),
+            Err(TaxiGateDenied::SourceTooFar)
         );
     }
 

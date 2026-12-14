@@ -1003,6 +1003,7 @@ impl Compiling<'_> {
                 }
                 Ok(format!("follow-escort:{a}"))
             }
+            30 if a != 0 => Ok(format!("taxi-path:{a}")),
             77 if a <= 1 => Ok(format!("set-fly:{a}")),
             86 if a <= 1 => Ok(format!("set-pvp:{a}")),
             88 => Ok(format!("creature-control:{}", c.command_state()?)),
@@ -1028,7 +1029,7 @@ impl Compiling<'_> {
         match c.kind {
             // Object commands check their own participants. Termination accepts any source.
             9 | 11..=13 | 16 | 17 | 31 | 32 | 54 | 61..=66 | 68 | 69 | 76 | 80..=82 | 87 | 89 => {}
-            41 | 70 | 83 | 86 | 92 => {}
+            30 | 41 | 70 | 83 | 86 | 92 => {}
             33 | 34 if self.target.kind() == Kind::Creature => {}
             20 if a == 7 && self.target.kind() == Kind::Creature => {}
             // Sethir's generic script swaps the original speaker back from the target slot.
