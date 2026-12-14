@@ -2869,6 +2869,20 @@ fn apply_leaf_for_pair(
             }
         }
         RelayInstruction::CastWithOptions(cast) | RelayInstruction::ForcedCastWithOptions(cast) => {
+            if crate::gameobject::is_gameobject_guid(guid) {
+                let emitter = live_gameobject_in_run(ctx, run, guid)?;
+                let target = live_unit_in_run(ctx, run, target_guid)?;
+                // The unit supplies the spell context. Areas and sight start at the emitter,
+                // which can be well outside the quest giver's own visibility range.
+                let mut request = crate::spell::CastRequest::new(
+                    target_guid,
+                    cast.spell_id,
+                    target.level as u8,
+                    target_guid,
+                );
+                request.dest = Some((emitter.x, emitter.y, emitter.z));
+                return crate::spell::cast_from_trap(ctx, &request);
+            }
             let source = live_unit_in_run(ctx, run, guid)?;
             if source.is_player() {
                 return Err("script spell source must be a creature".into());

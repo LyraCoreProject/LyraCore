@@ -1010,7 +1010,7 @@ impl Compiling<'_> {
             0 if matches!(self.actor, Party::Target(Kind::Unit)) => {}
             // ScriptCommand_SummonCreature accepts a WorldObject. The valves swap
             // the GameObject into the summoner slot and keep the player as target.
-            10 if self.actor.kind() == Kind::GameObject => {}
+            10 | 15 if self.actor.kind() == Kind::GameObject => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
             1 | 5 | 6 | 8 | 10 | 35 | 73 | 74 | 90 if self.actor.kind().is_unit() => {}
             5 | 6 | 8 | 10 | 35 | 73 | 74 => return Err(self.refused("source-kind")),
@@ -3768,6 +3768,25 @@ mod tests {
             flags,
             ..step(kind, longs)
         }
+    }
+
+    #[test]
+    fn hakkar_emitters_cast_from_the_selected_spawn_at_molthor() {
+        let mut source = placed();
+        source.spells.insert(24425);
+        for spawn in (99916..=99920).chain(600001..=600008) {
+            source.world.gameobject_spawns.insert(spawn, 180);
+            let cast = aimed(15, [24425, 0, 0, 0], (14, [spawn, 0]), SWAP_FINAL);
+            let guid = crate::world_import::go_guid(spawn);
+            assert_eq!(
+                compiled(&source, &[cast]).unwrap(),
+                [format!(
+                    "gameobject-guid:{guid}>source,cast-options:24425:0:0:0:0:0"
+                )]
+            );
+        }
+        // Without the swap, the emitter would be an invalid unit target.
+        assert!(compiled(&source, &[aimed(15, [24425, 0, 0, 0], (14, [99916, 0]), 0)]).is_err());
     }
 
     fn placed() -> Source {
