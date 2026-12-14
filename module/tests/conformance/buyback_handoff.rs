@@ -155,6 +155,7 @@ fn receive_handoff_via(
         gm_level: 0,
     };
     let session = lyracore_module::Session {
+        locale: 0,
         account_id,
         session_key: vec![0x5a; 40],
         identity,
