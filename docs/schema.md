@@ -921,6 +921,12 @@ refuses an expired row like an absent one, and `reap_sessions` deletes expired r
 minutes. `game_operator` is a singleton holding the one Operator identity, captured by
 `claim_operator`.
 
+The Operator can record verified email status with `set_account_verified(account_id, verified)`.
+The private `game_verified_account` table stores only verified Account IDs. Set the status on
+each World that hosts the Account, including shadow Accounts. Verification does not travel with
+a Character transfer. `set_restrict_unverified_accounts(true)` enables trial limits on that
+Shard for ordinary Accounts without a verification row. It defaults to off.
+
 Module tests and the native check still open Account Claims in `game_account_claim`. Operator
 reducers that act for a Character take a `SessionActor`; a null ownership refuses a Character with
 an active Account Claim.

@@ -73,3 +73,34 @@ fn assert_capped(standalone: &Standalone) {
     let character = standalone.query_rows("SELECT level FROM game_character WHERE guid = 1");
     assert_eq!(character[0]["level"], "60");
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn trial_xp_stops_at_twenty_until_verification_or_staff_access() {
+    let mut shard = Standalone::start("trial-xp");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.assert_call("set_gm_level", &[r#""Tester""#, "0"]);
+    shard.assert_call("debug_set_level", &["1", "20"]);
+    shard.assert_sql("UPDATE game_world_entity SET xp = 0 WHERE guid = 1");
+    let xp =
+        || shard.query_rows("SELECT xp FROM game_world_entity WHERE guid = 1")[0]["xp"].clone();
+    let id = shard.query_rows("SELECT account_id FROM game_character WHERE guid = 1")[0]
+        ["account_id"]
+        .clone();
+    grant_xp(&shard, 10);
+    assert_eq!(xp(), "10");
+    shard.assert_call("set_restrict_unverified_accounts", &["true"]);
+    grant_xp(&shard, 10);
+    assert_eq!(xp(), "10");
+    shard.assert_call("set_account_verified", &[&id, "true"]);
+    grant_xp(&shard, 10);
+    assert_eq!(xp(), "20");
+    shard.assert_call("set_account_verified", &[&id, "false"]);
+    shard.assert_call("set_gm_level", &[r#""Tester""#, "1"]);
+    grant_xp(&shard, 10);
+    assert_eq!(xp(), "30");
+}

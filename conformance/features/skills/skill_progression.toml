@@ -10,6 +10,7 @@ scenarios = ["skill_enchant_bracer"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/skill.rs", function = "trial_skill_limits_follow_profession_category_and_cover_fishing_without_metadata", rung = "unit" },
     { path = "module/src/spell/proc.rs", function = "avoided_attacks_practice_the_rolled_weapon_but_immunity_and_landed_hits_do_not", rung = "unit" },
     { path = "module/src/skill.rs", function = "skinning_scales_with_level_elite_rank_and_skill_steps", rung = "unit" },
     { path = "module/src/skill.rs", function = "crafting_uses_inclusive_difficulty_bands", rung = "unit" },
@@ -29,9 +30,3 @@ symbol = "Player::UpdateCombatSkills"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Crafting can raise a primary profession past 100 or a secondary skill past 150 on an unverified ordinary account. With RestrictUnverifiedAccounts enabled, vmangos blocks these gains even when the trained cap is higher."
-path = "module/src/skill.rs"
-symbol = "gain_profession_skill"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:5214-5245 Player::UpdateCraftSkill checks HasTrialRestrictions and the two limits in src/game/SharedDefines.h:1114-1115. The Module’s gain_profession_skill passes recipe thresholds to roll_skill_point and roll_and_raise_skill checks the trained cap without account status."

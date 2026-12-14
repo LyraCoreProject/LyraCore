@@ -60,6 +60,8 @@ pub struct ServerConfig {
     pub low_level_kill_reputation_rate: f32,
     #[default(75u32)]
     pub skinning_skill_chance_steps: u32,
+    #[default(false)]
+    pub restrict_unverified_accounts: bool,
 }
 
 /// The stored row, or the column defaults when the Shard has none yet.
@@ -79,6 +81,7 @@ pub(crate) fn server_config(ctx: &ReducerContext) -> ServerConfig {
         start_player_money: 0,
         low_level_kill_reputation_rate: 0.2,
         skinning_skill_chance_steps: 75,
+        restrict_unverified_accounts: false,
     })
 }
 
@@ -89,6 +92,15 @@ pub(crate) fn save_server_config(ctx: &ReducerContext, config: ServerConfig) {
     } else {
         table.insert(config);
     }
+}
+
+#[reducer]
+pub fn set_restrict_unverified_accounts(ctx: &ReducerContext, enabled: bool) -> Result<(), String> {
+    require_operator(ctx)?;
+    let mut config = server_config(ctx);
+    config.restrict_unverified_accounts = enabled;
+    save_server_config(ctx, config);
+    Ok(())
 }
 
 #[reducer]
