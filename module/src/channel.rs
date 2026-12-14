@@ -647,13 +647,13 @@ fn depart(
                 }
             }
             Departure::Removal(_) => {
-                // A self-kick or self-ban leaves no acting moderator to take ownership.
-                let next = rest.into_iter().min_by_key(|member| {
-                    (member.member_flags & member_flag::MODERATOR == 0, member.id)
+                // Channel::SetOwner indexes the erased actor in the nonempty
+                // player map. Keep its session binding but reset the member flags.
+                let actor = ctx.db.game_chat_channel_member().insert(ChatChannelMember {
+                    member_flags: 0,
+                    ..member
                 });
-                if let Some(next) = next {
-                    hand_ownership(ctx, channel, next, Ownership::Removal);
-                }
+                hand_ownership(ctx, channel, actor, Ownership::Succession);
             }
         }
     }
@@ -669,7 +669,6 @@ enum Ownership {
     Join,
     Assignment,
     Succession,
-    Removal,
 }
 
 fn hand_ownership(
@@ -689,7 +688,7 @@ fn hand_ownership(
     }
     let new_flags = old_flags | member_flag::OWNER;
     member.member_flags = new_flags;
-    if matches!(reason, Ownership::Join | Ownership::Removal) {
+    if matches!(reason, Ownership::Join) {
         member.member_flags |= member_flag::MODERATOR;
     }
     ctx.db.game_chat_channel_member().id().update(member);
