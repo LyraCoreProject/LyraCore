@@ -516,3 +516,19 @@ mod tests {
         );
     }
 }
+
+/// Fields with independent translations in the World Source.
+pub mod localized_text {
+    pub const CREATURE: u32 = 1;
+    pub const SUBNAME: u32 = 2;
+    pub const GAMEOBJECT: u32 = 3;
+    pub const ITEM: u32 = 4;
+    pub const DESCRIPTION: u32 = 5;
+    pub const AREA: u32 = 6;
+    pub const MALE: u32 = 7;
+    pub const FEMALE: u32 = 8;
+
+    pub fn key(field: u32, entry: u32) -> u64 {
+        (u64::from(field) << 32) | u64::from(entry)
+    }
+}

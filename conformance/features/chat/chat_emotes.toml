@@ -8,8 +8,10 @@ dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["chat_emotes"]
 deliberate_deviations = []
+known_gaps = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/locale.rs", function = "logon_locale_selects_the_matching_template_column_or_preserves_base_text", rung = "unit" },
     { path = "module/tests/conformance/chat_emotes.rs", function = "only_allowed_animations_interrupt_channels_and_auras", rung = "durable_module" },
     { path = "module/tests/conformance/chat_emotes.rs", function = "only_wave_and_zero_are_direct_emote_commands", rung = "durable_module" },
     { path = "module/tests/conformance/chat_emotes.rs", function = "animation_precedes_text_and_has_its_own_audience", rung = "durable_module" },
@@ -25,9 +27,3 @@ symbol = "WorldSession::HandleEmoteOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "All listeners receive the base creature name in a targeted text emote. vmangos looks up the creature name for each listener’s locale."
-path = "module/src/native/chat.rs"
-symbol = "text_emote"
-evidence = "vmangos d9173eca src/game/Handlers/ChatHandler.cpp:687-699 EmoteChatBuilder and 745-748 HandleTextEmoteOpcode"

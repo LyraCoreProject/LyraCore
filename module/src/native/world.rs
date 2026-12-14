@@ -943,20 +943,21 @@ pub(super) fn receive(
             return Ok(());
         }
         ClientOpcodeMessage::CMSG_CREATURE_QUERY(request) => {
-            super::query::creature(ctx, request.creature)
+            super::query::creature(ctx, request.creature, player.locale)
         }
         ClientOpcodeMessage::CMSG_GAMEOBJECT_QUERY(request) => {
             return Ok(super::query::gameobject(
                 ctx,
                 connection.connection_id,
                 request.entry_id,
+                player.locale,
             )?);
         }
         ClientOpcodeMessage::CMSG_ITEM_QUERY_SINGLE(request) => {
-            super::query::item(ctx, request.item)
+            super::query::item(ctx, request.item, player.locale)
         }
         ClientOpcodeMessage::CMSG_NPC_TEXT_QUERY(request) => {
-            super::query::npc_text(ctx, request.text_id)
+            super::query::npc_text(ctx, request.text_id, player.locale)
         }
         ClientOpcodeMessage::CMSG_PET_NAME_QUERY(request) => {
             let Some(response) =

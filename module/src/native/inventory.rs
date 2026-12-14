@@ -714,7 +714,15 @@ pub(super) fn receive(
             )?);
         }
         ClientOpcodeMessage::CMSG_ITEM_NAME_QUERY(c) => {
-            if let Some(template) = ctx.db.game_item_template().entry().find(c.item) {
+            if let Some(mut template) = ctx.db.game_item_template().entry().find(c.item) {
+                let locale = super::world_session(ctx, guid).map_or(0, |player| player.locale);
+                super::locale::apply(
+                    ctx,
+                    locale,
+                    lyracore_shared::constants::localized_text::ITEM,
+                    c.item,
+                    &mut template.name,
+                );
                 super::send(
                     ctx,
                     connection,

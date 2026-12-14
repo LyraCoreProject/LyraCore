@@ -240,31 +240,6 @@
       },
       "locked_rows": 11108
     },
-    "locales_broadcast_text": {
-      "columns": {
-        "integer": [
-          "entry"
-        ],
-        "text": [
-          "female_text_loc1",
-          "female_text_loc2",
-          "female_text_loc3",
-          "female_text_loc4",
-          "female_text_loc5",
-          "female_text_loc6",
-          "female_text_loc7",
-          "female_text_loc8",
-          "male_text_loc1",
-          "male_text_loc2",
-          "male_text_loc3",
-          "male_text_loc4",
-          "male_text_loc5",
-          "male_text_loc6",
-          "male_text_loc7",
-          "male_text_loc8"
-        ]
-      }
-    },
     "script_texts": {
       "columns": {
         "integer": [
@@ -2612,6 +2587,120 @@
       "bits": {
         "flags": 258039
       }
+    },
+    "locales_area": {
+      "columns": {
+        "integer": [
+          "Entry"
+        ],
+        "text": [
+          "NameLoc1",
+          "NameLoc2",
+          "NameLoc3",
+          "NameLoc4",
+          "NameLoc5",
+          "NameLoc6",
+          "NameLoc7",
+          "NameLoc8"
+        ]
+      },
+      "locked_rows": 1081
+    },
+    "locales_broadcast_text": {
+      "columns": {
+        "integer": [
+          "entry"
+        ],
+        "text": [
+          "female_text_loc1",
+          "female_text_loc2",
+          "female_text_loc3",
+          "female_text_loc4",
+          "female_text_loc5",
+          "female_text_loc6",
+          "female_text_loc7",
+          "female_text_loc8",
+          "male_text_loc1",
+          "male_text_loc2",
+          "male_text_loc3",
+          "male_text_loc4",
+          "male_text_loc5",
+          "male_text_loc6",
+          "male_text_loc7",
+          "male_text_loc8"
+        ]
+      },
+      "locked_rows": 11030
+    },
+    "locales_creature": {
+      "columns": {
+        "integer": [
+          "entry"
+        ],
+        "text": [
+          "name_loc1",
+          "name_loc2",
+          "name_loc3",
+          "name_loc4",
+          "name_loc5",
+          "name_loc6",
+          "name_loc7",
+          "name_loc8",
+          "subname_loc1",
+          "subname_loc2",
+          "subname_loc3",
+          "subname_loc4",
+          "subname_loc5",
+          "subname_loc6",
+          "subname_loc7",
+          "subname_loc8"
+        ]
+      },
+      "locked_rows": 10328
+    },
+    "locales_gameobject": {
+      "columns": {
+        "integer": [
+          "entry"
+        ],
+        "text": [
+          "name_loc1",
+          "name_loc2",
+          "name_loc3",
+          "name_loc4",
+          "name_loc5",
+          "name_loc6",
+          "name_loc7",
+          "name_loc8"
+        ]
+      },
+      "locked_rows": 8667
+    },
+    "locales_item": {
+      "columns": {
+        "integer": [
+          "entry"
+        ],
+        "text": [
+          "description_loc1",
+          "description_loc2",
+          "description_loc3",
+          "description_loc4",
+          "description_loc5",
+          "description_loc6",
+          "description_loc7",
+          "description_loc8",
+          "name_loc1",
+          "name_loc2",
+          "name_loc3",
+          "name_loc4",
+          "name_loc5",
+          "name_loc6",
+          "name_loc7",
+          "name_loc8"
+        ]
+      },
+      "locked_rows": 17668
     },
     "mail_loot_template": {
       "columns": {

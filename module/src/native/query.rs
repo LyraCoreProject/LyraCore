@@ -1,7 +1,7 @@
 use lyracore_protocol::{codec, messages::vanilla::opcodes::ServerOpcodeMessage};
 use spacetimedb::{ConnectionId, ReducerContext, Table};
 
-use super::game_native_world_connection;
+use super::{game_native_world_connection, locale};
 use crate::creatures::catalogue::game_creature_pet_spell_list;
 use crate::game_hunter_pet_protocol;
 use crate::gameobject::{
@@ -14,17 +14,20 @@ use crate::{
     game_npc_text_slot, game_spell,
 };
 use lyracore_shared::constants::go_type;
+use lyracore_shared::constants::localized_text as field;
 
-pub(super) fn creature(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessage {
-    known_creature(ctx, entry).unwrap_or_else(|| {
+pub(super) fn creature(ctx: &ReducerContext, entry: u32, locale: u8) -> ServerOpcodeMessage {
+    known_creature(ctx, entry, locale).unwrap_or_else(|| {
         ServerOpcodeMessage::SMSG_CREATURE_QUERY_RESPONSE(Box::new(
             codec::build_missing_creature_query_response(entry),
         ))
     })
 }
 
-fn known_creature(ctx: &ReducerContext, entry: u32) -> Option<ServerOpcodeMessage> {
-    let row = ctx.db.game_creature_template().entry().find(entry)?;
+fn known_creature(ctx: &ReducerContext, entry: u32, locale: u8) -> Option<ServerOpcodeMessage> {
+    let mut row = ctx.db.game_creature_template().entry().find(entry)?;
+    locale::apply(ctx, locale, field::CREATURE, entry, &mut row.name);
+    locale::apply(ctx, locale, field::SUBNAME, entry, &mut row.subname);
     let view = codec::CreatureView {
         entry: row.entry,
         name: row.name,
@@ -52,6 +55,7 @@ pub(super) fn gameobject(
     ctx: &ReducerContext,
     connection: ConnectionId,
     entry: u32,
+    locale: u8,
 ) -> Result<(), String> {
     let details = ctx.db.game_gameobject_query().entry().find(entry);
     let transport = ctx.db.game_transport().entry().find(entry).map(|row| {
@@ -141,6 +145,7 @@ pub(super) fn gameobject(
     });
     if let Some(view) = &mut view {
         gameobject_details(view, details);
+        locale::apply(ctx, locale, field::GAMEOBJECT, entry, &mut view.name);
     }
     let packet = lyracore_protocol::world::gameobject_query(entry, view.as_ref())
         .map_err(|error| error.to_string())?;
@@ -162,7 +167,7 @@ fn gameobject_details(view: &mut codec::GameObjectTemplateView, details: Option<
     }
 }
 
-pub(super) fn item(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessage {
+pub(super) fn item(ctx: &ReducerContext, entry: u32, locale: u8) -> ServerOpcodeMessage {
     let view = ctx
         .db
         .game_item_template()
@@ -177,6 +182,14 @@ pub(super) fn item(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessage {
         if let Some(row) = &details {
             item_details(found, row);
         }
+        locale::apply(ctx, locale, field::ITEM, entry, &mut found.name1);
+        locale::apply(
+            ctx,
+            locale,
+            field::DESCRIPTION,
+            entry,
+            &mut found.description,
+        );
         item_cooldowns(&mut found.spells, details.as_ref(), |id| {
             ctx.db.game_spell().spell_id().find(id)
         });
@@ -258,51 +271,47 @@ fn item_cooldowns(
     }
 }
 
-pub(crate) fn broadcast_item_query(ctx: &ReducerContext, entry: u32) -> Result<(), String> {
-    let packet = lyracore_protocol::world::encode(&item(ctx, entry))
-        .map_err(|reason| format!("item {entry} query response: {reason}"))?;
+fn broadcast_query(
+    ctx: &ReducerContext,
+    build: impl Fn(u8) -> Result<ServerOpcodeMessage, String>,
+) -> Result<(), String> {
+    let mut packets = std::collections::BTreeMap::new();
     for connection in ctx.db.game_native_world_connection().iter() {
-        if matches!(
-            connection.state,
-            super::NativeWorldState::CharacterSelection { .. }
-                | super::NativeWorldState::InWorld(_)
-        ) {
-            super::send_raw(
-                ctx,
-                connection.connection_id,
-                packet.opcode,
-                packet.body.clone(),
-                false,
-            );
-        }
+        let account = match connection.state {
+            super::NativeWorldState::CharacterSelection { account_id } => account_id,
+            super::NativeWorldState::InWorld(active) => active.account_id,
+            _ => continue,
+        };
+        let locale = locale::session(ctx, account);
+        let packet = match packets.entry(locale) {
+            std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::btree_map::Entry::Vacant(e) => e.insert(
+                lyracore_protocol::world::encode(&build(locale)?)
+                    .map_err(|error| error.to_string())?,
+            ),
+        };
+        super::send_raw(
+            ctx,
+            connection.connection_id,
+            packet.opcode,
+            packet.body.clone(),
+            false,
+        );
     }
     Ok(())
+}
+
+pub(crate) fn broadcast_item_query(ctx: &ReducerContext, entry: u32) -> Result<(), String> {
+    broadcast_query(ctx, |locale| Ok(item(ctx, entry, locale)))
 }
 
 pub(crate) fn broadcast_creature_query(ctx: &ReducerContext, entry: u32) -> Result<(), String> {
-    let response =
-        known_creature(ctx, entry).ok_or_else(|| format!("creature {entry} does not exist"))?;
-    let packet = lyracore_protocol::world::encode(&response)
-        .map_err(|reason| format!("creature {entry} query response: {reason}"))?;
-    for connection in ctx.db.game_native_world_connection().iter() {
-        if matches!(
-            connection.state,
-            super::NativeWorldState::CharacterSelection { .. }
-                | super::NativeWorldState::InWorld(_)
-        ) {
-            super::send_raw(
-                ctx,
-                connection.connection_id,
-                packet.opcode,
-                packet.body.clone(),
-                false,
-            );
-        }
-    }
-    Ok(())
+    broadcast_query(ctx, |locale| {
+        known_creature(ctx, entry, locale).ok_or_else(|| format!("creature {entry} does not exist"))
+    })
 }
 
-pub(super) fn npc_text(ctx: &ReducerContext, text_id: u32) -> ServerOpcodeMessage {
+pub(super) fn npc_text(ctx: &ReducerContext, text_id: u32, locale: u8) -> ServerOpcodeMessage {
     let view = ctx.db.game_npc_text().text_id().find(text_id).map(|base| {
         let mut view = codec::NpcTextView::default();
         let mut slots: Vec<_> = ctx
@@ -319,7 +328,21 @@ pub(super) fn npc_text(ctx: &ReducerContext, text_id: u32) -> ServerOpcodeMessag
             });
         } else {
             slots.sort_by_key(|row| (row.slot_index, row.id));
-            for row in slots {
+            for mut row in slots {
+                locale::apply(
+                    ctx,
+                    locale,
+                    field::MALE,
+                    row.broadcast_id,
+                    &mut row.text_male,
+                );
+                locale::apply(
+                    ctx,
+                    locale,
+                    field::FEMALE,
+                    row.broadcast_id,
+                    &mut row.text_female,
+                );
                 if let Some(slot) = view.slots.get_mut(usize::from(row.slot_index)) {
                     *slot = Some(codec::NpcTextSlotView {
                         texts: [row.text_male, row.text_female],

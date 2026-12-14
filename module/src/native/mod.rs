@@ -33,6 +33,7 @@ pub(crate) mod instance_allocation;
 mod instance_reset;
 pub(crate) mod instance_shard;
 pub(crate) mod inventory;
+pub(crate) mod locale;
 pub(crate) mod logon;
 pub(crate) mod logout;
 pub(crate) mod loot;

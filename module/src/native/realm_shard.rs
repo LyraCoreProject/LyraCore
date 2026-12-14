@@ -1266,3 +1266,13 @@ crate::outside_table_catalog!(
     game_world_session_closed,
     game_pending_selection
 );
+
+#[test]
+fn session_handoffs_preserve_locale_and_accept_legacy_english_rows() {
+    let legacy = [17u8; 64];
+    let parts = session_parts(&legacy);
+    assert_eq!((parts.locale, parts.bytes), (0, legacy.as_slice()));
+    let tagged = [LOCALIZED_SESSION, &[3], legacy.as_slice()].concat();
+    let parts = session_parts(&tagged);
+    assert_eq!((parts.locale, parts.bytes), (3, legacy.as_slice()));
+}

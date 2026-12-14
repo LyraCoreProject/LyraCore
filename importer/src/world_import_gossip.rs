@@ -208,7 +208,7 @@ impl SideRows {
     }
 }
 
-type Broadcast = BTreeMap<u64, (String, String, [u32; 7])>;
+type Broadcast = BTreeMap<u64, (String, String, [u32; 8])>;
 
 fn finding(findings: &mut Findings, code: &'static str, key: impl ToString) {
     findings.entry(code).or_default().insert(key.to_string());
@@ -237,6 +237,7 @@ fn broadcast(dump: &impl TableRows) -> Result<Broadcast> {
                     row.number::<u32>("emote_id2")?,
                     row.number::<u32>("emote_delay3")?,
                     row.number::<u32>("emote_id3")?,
+                    u32::try_from(id)?,
                 ],
             ),
         );
@@ -476,7 +477,8 @@ fn push_npc_texts(
                     .with("emote_delay_2", metadata[3])
                     .with("emote_id_2", metadata[4])
                     .with("emote_delay_3", metadata[5])
-                    .with("emote_id_3", metadata[6]),
+                    .with("emote_id_3", metadata[6])
+                    .with("broadcast_id", metadata[7]),
             );
         }
     }
