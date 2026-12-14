@@ -1,4 +1,6 @@
 //! Child spells whose imported scripted effect has no template entry or directional target.
+mod shredder;
+
 use std::f32::consts::FRAC_PI_4;
 
 use spacetimedb::{log, ReducerContext};
@@ -30,6 +32,8 @@ pub(super) fn child(spell: u32) -> Option<Summon> {
         15092..=15094 => Guardian(8996),
         16710 => Wild(10776, Some(1)),
         20494 | 20495 => Object(177704),
+        21544 => Wild(13378, Some(0)),
+        21565 => Wild(13416, Some(0)),
         21968 => Guardian(13743),
         22392 => Wild(14101, None),
         23419 => Wild(14662, Some(1)),
@@ -158,6 +162,7 @@ pub(super) fn place(
                 None
             };
             place_temporary_summon(ctx, credited.as_ref().unwrap_or(&unit), entry, at).map(|guid| {
+                shredder::on_summon(ctx, effect.spell_id, caster, guid);
                 if let Some(text) =
                     eranikus_line(effect.spell_id, || super::caster_roll(ctx, caster, 7))
                 {

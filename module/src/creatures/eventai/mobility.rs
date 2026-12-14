@@ -155,6 +155,10 @@ pub struct CreatureAiSummonOrigin {
     /// Temporary summons have no spawn row for home-centered random movement.
     #[default(None::<CreaturePathPoint>)]
     pub home: Option<CreaturePathPoint>,
+    #[default(0u64)]
+    pub creator_guid: u64,
+    #[default(0u32)]
+    pub created_by_spell: u32,
 }
 
 #[table(
@@ -666,6 +670,8 @@ pub(crate) fn mark_summon_origin_for_debug(
             creature_guid,
             summoner_guid,
             home: None,
+            creator_guid: 0,
+            created_by_spell: 0,
         });
 }
 
@@ -981,6 +987,8 @@ fn place_summon_entity(
             creature_guid: guid,
             summoner_guid: summoner.guid,
             home: Some(home),
+            creator_guid: 0,
+            created_by_spell: 0,
         });
     crate::creatures::insert_creature_entity(ctx, entity);
 }

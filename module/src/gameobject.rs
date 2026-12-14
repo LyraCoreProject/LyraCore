@@ -1971,7 +1971,7 @@ pub(crate) fn respawn(ctx: &ReducerContext, mut object: GameObject) {
 }
 
 /// vmangos tests `lock->Index[1] == LOCKTYPE_SLOW_OPEN`.
-fn has_slow_open_lock(ctx: &ReducerContext, lock_id: u32) -> bool {
+pub(crate) fn has_slow_open_lock(ctx: &ReducerContext, lock_id: u32) -> bool {
     lock_id != 0
         && ctx
             .db
@@ -3272,6 +3272,7 @@ pub(crate) fn cast_object_spell(
     if let Err(reason) = crate::spell::cast_from_trap(ctx, &request) {
         spacetimedb::log::info!("gameobject {guid} spell {spell_id}: {reason}");
     } else {
+        crate::battleground::spells::banner_trigger(ctx, guid, user.guid, spell_id);
         lifecycle::cannon_prep(ctx, guid, user.guid, spell_id);
     }
 }
