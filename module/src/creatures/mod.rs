@@ -120,6 +120,7 @@ pub(crate) mod tick;
 mod torek;
 mod totem;
 pub(crate) mod triage;
+pub(crate) mod u2_d;
 mod vaelastrasz;
 pub(crate) mod vekniss;
 mod venoxis;
