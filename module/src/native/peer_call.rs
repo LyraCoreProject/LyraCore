@@ -771,6 +771,11 @@ mod tests {
                 "(group_id:U64,previous:U64)",
             ),
             (
+                CallKind::GroupReputation,
+                layout::<crate::native::pvp::remote_kill::GroupReputation>(),
+                "(guid:U64,connection:U128,reward:<Kill:(entry:U32,level:U32)|Rajaxx:(base:I32,helper:I32,survivors:U32)>)",
+            ),
+            (
                 CallKind::SoloKill,
                 layout::<crate::native::pvp::remote_kill::SoloKill>(),
                 "(tagger:U64,connection:U128,victim:U64,entry:U32,level:U32,map_id:U32,instance_id:U64,traits:U32,no_kill_reward:Bool,share:F32,honorless:Bool)",

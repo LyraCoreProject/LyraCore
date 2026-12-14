@@ -10,6 +10,7 @@ scenarios = ["meeting_stone"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/group.rs", function = "a_stone_assignment_preserves_the_earlier_manual_party_on_both_shards", rung = "unit" },
     { path = "module/src/meeting_stone/mod.rs", function = "explicitly_requeuing_a_party_preserves_its_members_solo_reservations", rung = "unit" },
     { path = "module/src/native/member_stats.rs", function = "premade_member_reports_keep_all_three_trees_and_legacy_class_matching", rung = "unit" },
     { path = "module/tests/meeting_stone_matching.rs", function = "a_manual_fifth_member_keeps_the_party_queued_without_completion", rung = "durable_module" },
@@ -42,9 +43,3 @@ description = "Not yet compared field by field with meeting_stone; the implement
 path = "module/src/native/meeting_stone.rs"
 symbol = "receive"
 evidence = "meeting_stone step join_alone; vmangos d9173eca src/game/LFG/LFGHandler.cpp:31 HandleMeetingStoneJoinOpcode (Opcodes.cpp:754)"
-
-[[known_gaps]]
-description = "Solo queue rows survive manual invites, matchmaking passes and explicit party requeues. A manually grouped seeker remains ineligible for automatic membership in a second group."
-path = "module/src/meeting_stone/mod.rs"
-symbol = "read_bucket"
-evidence = "vmangos d9173eca src/game/Handlers/GroupHandler.cpp:151-194 HandleGroupAcceptOpcode and Group/Group.cpp:331-426 AddMember update group membership without removing the solo entry. LFG/LFGQueue.cpp:77-117,236-249 iterates queued players independently and UpdateGroup only changes the group map. Group/Group.cpp _addMember can set an original group for an already grouped player. Module group::plan_join rejects a second membership with AlreadyInGroup."
