@@ -318,16 +318,23 @@ fn a_judgement_under_seal_of_command_lands_its_judgement_of_command_and_ends_the
     );
 }
 
+fn land_stun(shard: &Standalone, wolf: u64) {
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    shard.assert_call(
+        "debug_cast_at",
+        &["1", &STUN.to_string(), &wolf.to_string()],
+    );
+    // Player crowd control lands at the next 400 ms boundary.
+    shard.assert_call("debug_advance_roll_batch", &["8"]);
+    assert_eq!(aura_count(shard, wolf, STUN), 1);
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_judgement_of_command_deals_its_full_base_damage_to_a_stunned_target() {
     let (shard, wolf) = stage();
     command_fixture(&shard);
-    shard.assert_call(
-        "debug_cast_at",
-        &["1", &STUN.to_string(), &wolf.to_string()],
-    );
-    assert_eq!(aura_count(&shard, wolf, STUN), 1);
+    land_stun(&shard, wolf);
     shard.assert_call("debug_cast_at", &["1", &COMMAND_SEAL.to_string(), "1"]);
 
     assert_eq!(
@@ -346,11 +353,7 @@ fn a_judgement_of_command_counts_gouge_as_a_stun() {
         "UPDATE game_spell_effect SET p_0 = {M_POLY}, p_1 = 12 WHERE id = {}",
         packed_spell_effect_id(STUN, 0)
     ));
-    shard.assert_call(
-        "debug_cast_at",
-        &["1", &STUN.to_string(), &wolf.to_string()],
-    );
-    assert_eq!(aura_count(&shard, wolf, STUN), 1);
+    land_stun(&shard, wolf);
     shard.assert_call("debug_cast_at", &["1", &COMMAND_SEAL.to_string(), "1"]);
 
     assert_eq!(

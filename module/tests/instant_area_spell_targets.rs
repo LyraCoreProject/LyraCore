@@ -200,10 +200,10 @@ fn an_instant_area_spell_with_max_affected_targets_hits_only_that_many_and_keeps
 fn a_melee_area_spell_raises_the_melee_ability_flag_on_its_first_unit_only() {
     let (shard, wolf) = stage("melee-area-first-unit");
     let second = spawn_wolf(&shard, 2.0);
-    // Only the two wolves are the Character's enemies in the area.
+    // The demo wolf shares their entry and can wander into the area.
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET faction_template = {CHARACTER_FACTION} \
-         WHERE entry != {TEST_WOLF_ENTRY}"
+         WHERE guid != {wolf} AND guid != {second}"
     ));
     insert_burst(
         &shard,
@@ -484,8 +484,10 @@ fn an_instant_area_spell_spares_a_unit_behind_a_wall() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_instant_area_spell_spares_a_character_in_godmode() {
     let (shard, wolf) = stage("instant-area-godmode");
+    // Keep godmode on for both casts. The GM flag controls hostile area targeting.
     shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET godmode = true WHERE guid = {CHARACTER}"
+        "UPDATE game_world_entity SET godmode = true, player_flags = {} WHERE guid = {CHARACTER}",
+        lyracore_shared::constants::player_flags::GM
     ));
     let cast_by_wolf = || {
         shard.assert_call(
@@ -502,7 +504,7 @@ fn an_instant_area_spell_spares_a_character_in_godmode() {
     );
 
     shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET godmode = false WHERE guid = {CHARACTER}"
+        "UPDATE game_world_entity SET player_flags = 0 WHERE guid = {CHARACTER}"
     ));
     cast_by_wolf();
     assert_eq!(sores(&shard, CHARACTER), 1);
