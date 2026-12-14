@@ -90,7 +90,7 @@ pub(crate) fn arm_corpse(ctx: &ReducerContext, creature: &WorldEntity) {
         .map_or(0, |t| t.rank);
     // Creature defaults to a 25-second respawn delay until a spawn or script overrides it.
     let (rank_secs, base_secs) = match creature.entry {
-        16382 | 16394 => (10, 25), // PallidHorrorAI::SetCorpseDelay
+        16230 | 16382 | 16394 => (10, 25), // Cultist Engineer and Pallid Horror
         entry if stitches::is_watchman(ctx, creature.guid, entry) => stitches::WATCHMAN_DELAYS_SECS,
         _ if crate::creatures::gothik_adds::is_add(ctx, creature) => {
             (crate::creatures::gothik_adds::CORPSE_SECS, 25)

@@ -137,6 +137,7 @@ pub(super) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
             }
         }
         16230 => {
+            camp_events::stop_channel(ctx, unit.guid);
             if let Some(shard) = nearby(ctx, &unit, DAMAGED, 15)
                 .first()
                 .and_then(|&guid| ctx.db.game_world_entity().guid().find(guid))
@@ -144,6 +145,7 @@ pub(super) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
                 let _ =
                     spell::cast_triggered(ctx, shard.guid, 28041, shard.level as u8, shard.guid);
                 spell::strip_spell_auras(ctx, shard.guid, &[28078]);
+                camp_events::stop_channel(ctx, shard.guid);
             }
             hide_objects(ctx, &unit, &[181142], 1);
         }
@@ -226,7 +228,7 @@ pub(super) fn hit(ctx: &ReducerContext, unit: &WorldEntity, caster: u64, id: u32
             let fresh = unit.entry == SHARD && phase(ctx, guid) == 0;
             camp(ctx, unit, 0);
             if fresh {
-                camp_events::start(ctx, guid);
+                camp_events::start(ctx, unit);
             }
         }
         (SHARD | DAMAGED, 28203) => camp_events::found(ctx, unit, caster),

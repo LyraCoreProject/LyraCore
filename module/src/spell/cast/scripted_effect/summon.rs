@@ -24,6 +24,9 @@ pub(super) fn child(spell: u32) -> Option<Summon> {
     Some(match spell {
         25003 => Wild(16121, Some(0)),
         28240 => Wild(16363, None),
+        28186 => Wild(16336, None),
+        27883 => Wild(16306, None),
+        28187 => Wild(16338, None),
         9998 => Wild(7168, None),
         11088 => Guardian(7786),
         11894 => Guardian(8156),
@@ -439,6 +442,13 @@ pub(super) fn merge_oozes(ctx: &ReducerContext, caster: u64, target: u64) {
 #[cfg(test)]
 mod tests {
     use super::{child, object_seconds, Summon::*};
+
+    #[test]
+    fn camp_traps_summon_the_matching_spawner_at_the_finder() {
+        assert_eq!(child(28186), Some(Wild(16336, None)));
+        assert_eq!(child(27883), Some(Wild(16306, None)));
+        assert_eq!(child(28187), Some(Wild(16338, None)));
+    }
 
     #[test]
     fn eranikus_whisper_draws_from_all_eight_lines_only_for_poison_cloud() {

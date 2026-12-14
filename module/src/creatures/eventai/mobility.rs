@@ -409,6 +409,8 @@ pub(super) fn initial_state(creature_guid: u64, lifecycle_id: u64) -> CreatureAi
         melee_enabled: true,
         original_ai_entry: 0,
         guardian_stay: false,
+        camp_finders: 0,
+        channel_shard: None,
     }
 }
 

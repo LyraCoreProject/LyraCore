@@ -119,6 +119,10 @@ pub struct CreatureAiState {
     /// Guardians have individual orders even when several share an owner.
     #[default(false)]
     pub guardian_stay: bool,
+    #[default(0u32)]
+    pub camp_finders: u32,
+    #[default(None::<u64>)]
+    pub channel_shard: Option<u64>,
 }
 
 #[table(
