@@ -25,7 +25,7 @@ pub struct PetFollowCheck {
 crate::outside_table_catalog!(game_pet_follow_check);
 
 pub(crate) fn owner_moved(ctx: &ReducerContext, owner: u64) {
-    let guid = pet_guid_for(owner);
+    let guid = last_pet_guid(ctx, owner);
     let checks = ctx.db.game_pet_follow_check();
     if checks.pet_guid().find(guid).is_some() {
         return;
