@@ -88,6 +88,7 @@ pub(crate) fn arm_corpse(ctx: &ReducerContext, creature: &WorldEntity) {
         .map_or(0, |t| t.rank);
     // Creature defaults to a 25-second respawn delay until a spawn or script overrides it.
     let (rank_secs, base_secs) = match creature.entry {
+        7997 => (10, 25),                  // Captured Sprite Darter
         16230 | 16382 | 16394 => (10, 25), // Cultist Engineer and Pallid Horror
         entry if stitches::is_watchman(ctx, creature.guid, entry) => stitches::WATCHMAN_DELAYS_SECS,
         _ if crate::creatures::gothik_adds::is_add(ctx, creature) => {
@@ -114,6 +115,7 @@ pub(crate) fn arm_corpse(ctx: &ReducerContext, creature: &WorldEntity) {
         let adjusted =
             spawn.population_delay(adjusted, || crate::native::vendor_session_population(ctx));
         let adjusted = crate::encounter::ruins::respawn_seconds(ctx, creature).unwrap_or(adjusted);
+        let adjusted = if creature.entry == 7956 { 10 } else { adjusted };
         timer.base_secs = base;
         timer.respawn_at = after_ms(now, i64::from(adjusted) * 1_000);
         spawn.despawn_at = timer.spawn_deadline();
@@ -166,11 +168,14 @@ pub(crate) fn corpse_remaining_ms(ctx: &ReducerContext, guid: u64) -> u32 {
 pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     use crate::areatrigger::named::timed::game_murloc_wave;
     ctx.db.game_murloc_wave().creature_guid().delete(guid);
+    crate::creatures::aq_actors::corpse_removed(ctx, guid);
     crate::instance::stratholme::residents::forget(ctx, guid);
     crate::creatures::u2_b::forget(ctx, guid);
     crate::creatures::demetria::forget(ctx, guid);
     crate::creatures::gizelton::forget(ctx, guid);
+    crate::creatures::affray::forget(ctx, guid);
     crate::creatures::darkshore_follow::forget(ctx, guid);
+    crate::creatures::darters::forget(ctx, guid);
     crate::creatures::kernobee::forget(ctx, guid);
     crate::creatures::obsidion::forget(ctx, guid);
     crate::creatures::piznik::forget(ctx, guid);
@@ -183,12 +188,14 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     crate::creatures::nefarian::forget(ctx, guid);
     crate::creatures::doan::forget(ctx, guid);
     crate::creatures::vekniss::forget(ctx, guid);
+    crate::creatures::aq_actors::forget(ctx, guid);
     crate::creatures::u2_e::forget(ctx, guid);
     crate::creatures::willey::forget(ctx, guid);
     crate::creatures::maleki::forget(ctx, guid);
     crate::creatures::naxx_hazards::forget(ctx, guid);
     crate::encounter::dungeons::zulgurub::jeklik::forget(ctx, guid);
     crate::encounter::foulweald::forget(ctx, guid);
+    crate::creatures::silithus::forget(ctx, guid);
     crate::encounter::krug::forget(ctx, guid);
     crate::encounter::sylvanas::forget(ctx, guid);
     crate::creatures::bat_rider::forget(ctx, guid);
@@ -197,15 +204,18 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     crate::creatures::simone::forget(ctx, guid);
     crate::creatures::cleaner::forget(ctx, guid);
     crate::native::movement_orders::forget_creature_counter(ctx, guid);
+    crate::creatures::solenor::forget(ctx, guid);
     crate::creatures::spirit_shade::forget(ctx, guid);
     crate::creatures::battle_standards::forget(ctx, guid);
     crate::creatures::clockwork::forget(ctx, guid);
     crate::creatures::dark_touched::forget(ctx, guid);
     crate::creatures::minion_casts::forget(ctx, guid);
+    crate::creatures::training_dummy::forget(ctx, guid);
     crate::creatures::plugger::forget(ctx, guid);
     crate::creatures::wyrmthalak::forget(ctx, guid);
     crate::creatures::shahram::forget(ctx, guid);
     crate::creatures::triage::forget(ctx, guid);
+    crate::creatures::havenfire::forget(ctx, guid);
     crate::creatures::venoxis::forget(ctx, guid);
     crate::creatures::unbagwa::forget(ctx, guid);
     crate::creatures::quest_releases::forget(ctx, guid);

@@ -183,6 +183,7 @@ pub(crate) fn place(ctx: &ReducerContext, caster_guid: u64, spell_id: u32, entry
         animation_progress: 100,
         respawn_min_secs: 0,
         respawn_max_secs: 0,
+        spawn_flags: 0,
         despawned: false,
     };
     if let Err(error) = portal.try_insert(ctx) {
@@ -236,7 +237,9 @@ fn assist_altar(ctx: &ReducerContext, guid: u64, portal: &GameObject) -> Result<
     if !user.is_player() || user.instance_id != portal.instance_id || user.map_id != portal.map_id {
         return Err("only a player at the altar can participate".into());
     }
-    crate::encounter::dungeons::uldaman::altar_ready(ctx, &user, portal.template_entry)?;
+    if portal.map_id == 70 {
+        crate::encounter::dungeons::uldaman::altar_ready(ctx, &user, portal.template_entry)?;
+    }
     let data = ctx
         .db
         .game_gameobject_ritual()
@@ -277,8 +280,11 @@ fn assist_altar(ctx: &ReducerContext, guid: u64, portal: &GameObject) -> Result<
         for participant in users {
             leave(ctx, participant.character_guid);
         }
-        // The spell sends event 2228 or 2268. Only its script starts the encounter.
+        // Uldaman sends a scripted event. The Alterac events have no event_scripts rows.
         crate::spell::cast_triggered(ctx, guid, data.spell_id, user.level as u8, guid)?;
+        if portal.map_id == 30 {
+            crate::creatures::alterac_troops::call_boss(ctx, portal, &user)?;
+        }
     }
     Ok(())
 }
@@ -289,9 +295,11 @@ pub(crate) fn assist(
     user_guid: u64,
     mut portal: GameObject,
 ) -> Result<(), String> {
-    if portal.map_id == 70
-        && portal.instance_id != 0
-        && matches!(portal.template_entry, 130511 | 133234)
+    if portal.instance_id != 0
+        && matches!(
+            (portal.map_id, portal.template_entry),
+            (70, 130511 | 133234) | (30, 178465 | 178670)
+        )
     {
         return assist_altar(ctx, user_guid, &portal);
     }

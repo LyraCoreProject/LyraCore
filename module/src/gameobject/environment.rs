@@ -6,6 +6,12 @@ use lyracore_shared::spatial::{covering_cell_box, grid_cell_id};
 const MAX_RADIUS: i32 = 20;
 const OBJECT_RADIUS: f32 = 0.388_888_9;
 
+// Wild summons carry no creator. The player entering the light is the caster
+// of both the blessing and the quest credit spell.
+fn environmental(entry: u32, summoned: bool) -> bool {
+    !summoned || matches!(entry, 180876 | 180877)
+}
+
 fn in_range(delta: [f32; 3], radius: i32, padding: f32) -> bool {
     radius > 0 && delta.iter().map(|d| d * d).sum::<f32>() < (radius as f32 + padding).powi(2)
 }
@@ -186,7 +192,9 @@ fn owned_traps(ctx: &ReducerContext, now_secs: u64, visited: &mut HashSet<u64>) 
         };
         visited.insert(object.guid);
         if ready(ctx, object.guid, now_secs) {
-            if let Some(target) = crate::hunter_trap::nearest_enemy(ctx, &owner, &object, radius) {
+            if let Some(target) =
+                crate::hunter_trap::nearest_enemy(ctx, &owner, &object, radius, false)
+            {
                 activate(ctx, object, &trap, &data, Some(&owner), &target);
             }
         }
@@ -194,6 +202,7 @@ fn owned_traps(ctx: &ReducerContext, now_secs: u64, visited: &mut HashSet<u64>) 
 }
 
 pub(super) fn advance(ctx: &ReducerContext) -> usize {
+    crate::creatures::dire_maul_reactions::fixed_traps(ctx);
     let mut visited = HashSet::new();
     let now_secs = crate::time::now_secs(ctx);
     owned_traps(ctx, now_secs, &mut visited);
@@ -215,6 +224,7 @@ pub(super) fn advance(ctx: &ReducerContext) -> usize {
                 let cell = (player.map_id, player.instance_id, grid_cell_id(x, y));
                 for object in ctx.db.game_gameobject().by_cell().filter(cell) {
                     if object.despawned
+                        || !environmental(object.template_entry, script::is_summon(object.guid))
                         || banded_local_id(HUNTER_TRAP_BAND, object.guid).is_some()
                         || visited.contains(&object.guid)
                     {
@@ -293,6 +303,13 @@ mod tests {
         assert_eq!(mine_veto("go_av_landmine", || false), Some(true));
         assert_eq!(mine_veto("go_av_landmine", || true), Some(false));
         assert_eq!(mine_veto("", || unreachable!()), None);
+    }
+    #[test]
+    fn moonlight_traps_use_player_proximity_while_other_script_summons_stay_excluded() {
+        assert!(environmental(180876, true));
+        assert!(environmental(180877, true));
+        assert!(!environmental(36727, true));
+        assert!(environmental(36727, false));
     }
 
     #[test]

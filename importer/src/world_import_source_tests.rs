@@ -311,6 +311,8 @@ fn globals_source() -> WorldSource {
              INSERT INTO playercreateinfo_action VALUES (2,1,0,6603,0);
              CREATE TABLE playercreateinfo_item (race INTEGER, class INTEGER, itemid INTEGER, amount INTEGER);
              INSERT INTO playercreateinfo_item VALUES (2,1,117,4);
+             CREATE TABLE locales_areatrigger (entry INTEGER PRIMARY KEY, message_loc1 TEXT,message_loc2 TEXT,message_loc3 TEXT,message_loc4 TEXT,message_loc5 TEXT,message_loc6 TEXT,message_loc7 TEXT,message_loc8 TEXT);
+             INSERT INTO locales_areatrigger VALUES (45,NULL,'Clé requise','',NULL,NULL,NULL,NULL,'Ключ');
              CREATE TABLE areatrigger_teleport (id INTEGER, patch INTEGER, name TEXT, message TEXT, required_level INTEGER, required_condition INTEGER, target_map INTEGER, target_position_x REAL, target_position_y REAL, target_position_z REAL, target_orientation REAL, PRIMARY KEY (id, patch));
              INSERT INTO areatrigger_teleport VALUES (45,0,' Scarlet Monastery ','Bring a key.',20,42,1,3.5,-4.25,5.75,1.5);
              CREATE TABLE areatrigger_tavern (id INTEGER, patch_min INTEGER, PRIMARY KEY (id, patch_min));
@@ -391,6 +393,17 @@ fn createinfo_actions_number_rows_from_one() {
             "game_createinfo_action"
         ),
         "row_id=1,race=2,class=1,button=0,action=6603,action_type=0"
+    );
+}
+
+#[test]
+fn portal_messages_keep_locale_slots_across_missing_translations() {
+    assert_eq!(
+        build_areatrigger_locales(&globals_source()).unwrap().text(),
+        [
+            "key=11522,message='Clé requise'",
+            "key=11528,message='Ключ'"
+        ]
     );
 }
 

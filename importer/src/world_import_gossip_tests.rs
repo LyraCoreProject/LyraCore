@@ -740,12 +740,12 @@ fn a_kept_script_writes_its_row_and_a_script_that_cannot_start_is_a_finding() {
     ]);
     let source = source_with_scripts(
         &[([900, 2], 40), ([900, 9], 41)],
-        &[([900, 69], 42), ([899, 73], 43)],
+        &[([900, 69], 42), ([899, 73], 43), ([900, 71], 44)],
     );
     let entries = std::collections::HashSet::from([100, 101]);
     assert_eq!(
         script_roots(&source, &entries).unwrap().roots(),
-        BTreeSet::from([40, 41, 42].map(|script| (ScriptTable::Gossip, script)))
+        BTreeSet::from([40, 41, 42, 44].map(|script| (ScriptTable::Gossip, script)))
     );
     // No creature opens menu 899, so its accepted script 43 cannot start.
     let accepted = BTreeSet::from([40, 42, 43].map(|script| (ScriptTable::Gossip, script)));
@@ -909,4 +909,66 @@ fn object_menus_follow_submenus_and_skip_goobers_with_pages() {
     assert!(rows
         .iter()
         .any(|row| row.contains("scope=1,") && row.ends_with("script_id=45")));
+}
+
+#[test]
+fn retired_flower_options_and_greetings_have_no_active_caller() {
+    let source = source_with_scripts(&[([901, 7], 15342)], &[([901, 70], 43)]);
+    edit_source(
+        &source,
+        "INSERT INTO gameobject_template VALUES
+        (174621,0,2,901,0,0),(174621,7,10,0,0,0);",
+    );
+    let args = crate::cli::world_import_args([
+        "--dump",
+        "fixture.sqlite",
+        "--family",
+        "gossip",
+        "--world-profile",
+        "full-world",
+    ]);
+    let entries = std::collections::HashSet::from([100, 101]);
+    assert!(script_roots(&source, &entries).unwrap().roots().is_empty());
+    let plan = plan_with_scripts(&source, &args, &BTreeSet::new()).unwrap();
+    assert!(crate::load::loaded_text(&plan.loads, "game_gossip_script").is_empty());
+    let manifest = plan.world_source_manifest.unwrap();
+    assert!(!manifest.contains("gossip.option-script"));
+    assert!(!manifest.contains("gossip.menu-script"));
+}
+
+#[test]
+fn conditional_greeting_script_stays_on_its_text_for_both_callers() {
+    let source = source_with_scripts(&[], &[([900, 71], 42)]);
+    edit_source(
+        &source,
+        "INSERT INTO gameobject_template VALUES (123311,0,2,900,0,0);",
+    );
+    let args = crate::cli::world_import_args([
+        "--dump",
+        "fixture.sqlite",
+        "--family",
+        "gossip",
+        "--world-profile",
+        "full-world",
+    ]);
+    let roots = script_roots(&source, &std::collections::HashSet::from([100])).unwrap();
+    assert!(roots.creature.contains(&42));
+    assert!(roots.object_greetings.contains(&42));
+    let plan = plan_with_scripts(&source, &args, &roots.roots()).unwrap();
+    let rows = crate::load::loaded_text(&plan.loads, "game_gossip_script");
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|r| r.ends_with("text_id=71,script_id=42")));
+}
+
+#[test]
+fn shared_option_keeps_the_creature_and_object_starting_pairs() {
+    let source = source_with_scripts(&[([900, 2], 52401), ([900, 9], 52402)], &[]);
+    edit_source(
+        &source,
+        "INSERT INTO gameobject_template VALUES (123311,0,2,900,0,0);",
+    );
+    let roots = script_roots(&source, &std::collections::HashSet::from([100])).unwrap();
+    assert_eq!(roots.creature, BTreeSet::from([52401, 52402]));
+    assert_eq!(roots.object_options, roots.creature);
+    assert!(roots.object_greetings.is_empty());
 }

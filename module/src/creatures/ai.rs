@@ -51,14 +51,14 @@ pub(crate) fn is_aggro_candidate(dead: bool, godmode: bool, taxi_flying: bool) -
 pub(crate) fn aggro_radius(
     creature_level: u32,
     player_level: u32,
-    template_aggro_range: u32,
+    template_aggro_range: f32,
     modifiers: f32,
 ) -> f32 {
     // A zero template field means the default in Module content.
-    let base = if template_aggro_range == 0 {
+    let base = if template_aggro_range == 0. {
         BASE_AGGRO_RADIUS
     } else {
-        template_aggro_range as f32
+        template_aggro_range
     };
     let bonus = (creature_level as f32 - player_level as f32).min(MAX_LEVEL_BONUS);
     (base + bonus + modifiers).max(base.min(MIN_AGGRO_RADIUS))
@@ -257,12 +257,13 @@ mod tests {
 
     #[test]
     fn aggro_modifiers_and_level_apply_before_the_floor_even_on_tuned_templates() {
-        assert_eq!(aggro_radius(10, 10, 0, 0.0), 20.0);
-        assert_eq!(aggro_radius(99, 10, 0, 0.0), 45.0);
-        assert_eq!(aggro_radius(1, 60, 0, 0.0), 5.0);
-        assert_eq!(aggro_radius(13, 10, 8, 2.0), 13.0);
-        assert_eq!(aggro_radius(10, 10, 3, -20.0), 3.0);
-        assert_eq!(aggro_radius(10, 10, 20, -20.0), 5.0);
+        assert_eq!(aggro_radius(10, 10, 0., 0.0), 20.0);
+        assert_eq!(aggro_radius(10, 10, 17.25, 0.), 17.25);
+        assert_eq!(aggro_radius(99, 10, 0., 0.0), 45.0);
+        assert_eq!(aggro_radius(1, 60, 0., 0.0), 5.0);
+        assert_eq!(aggro_radius(13, 10, 8., 2.0), 13.0);
+        assert_eq!(aggro_radius(10, 10, 3., -20.0), 3.0);
+        assert_eq!(aggro_radius(10, 10, 20., -20.0), 5.0);
     }
 
     #[test]

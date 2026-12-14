@@ -1,5 +1,8 @@
 //! Named GameObject AI runs independently of activation, summon and respawn deadlines.
 use super::*;
+mod fireworks;
+mod positions;
+mod rifts;
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq, Eq)]
 pub struct BellStrike {
@@ -27,6 +30,8 @@ pub enum ObjectAction {
     Dreadsteed(dreadsteed::Ritual),
     RitualAura(u64),
     Suppression,
+    Rift(rifts::Rift),
+    Fireworks(fireworks::Show),
 }
 
 #[table(accessor = game_gameobject_ai_timer, index(accessor = by_due, btree(columns = [due_micros])))]
@@ -90,6 +95,19 @@ pub(super) fn shown(ctx: &ReducerContext, object: &GameObject, respawning: bool)
     };
     let name = settings.script_name.as_str();
     if name == "go_suppression" && (object.map_id != 469 || object.instance_id == 0) {
+        return;
+    }
+    if name == "go_cheer_speaker" {
+        fireworks::Show::default().pulse(ctx, object, now_micros(ctx));
+        return;
+    }
+    if let Some(event) = rifts::element(name) {
+        let state = rifts::Rift {
+            event,
+            since: crate::time::now_secs(ctx) as u32,
+            invaders: Vec::new(),
+        };
+        schedule(ctx, object.guid, ObjectAction::Rift(state), 500_001);
         return;
     }
     // Ordinary timed respawn keeps the same AI. Constructor events have already fired.
@@ -398,6 +416,8 @@ pub(crate) fn advance(ctx: &ReducerContext, now: u64) -> usize {
             ObjectAction::Dreadsteed(ritual) => dreadsteed::advance(ctx, &object, ritual),
             ObjectAction::RitualAura(player) => dreadsteed::refresh(ctx, &object, player),
             ObjectAction::Suppression => pulse(ctx, object),
+            ObjectAction::Rift(state) => state.pulse(ctx, &object, now),
+            ObjectAction::Fireworks(show) => show.pulse(ctx, &object, now),
             ObjectAction::BellCheck => check_bell(ctx, &object, now),
             ObjectAction::BellRing(BellStrike { sound, left }) => {
                 crate::native::object::sound(ctx, guid, sound);

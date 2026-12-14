@@ -345,6 +345,33 @@ pub(super) fn reached(ctx: &ReducerContext, unit: &WorldEntity, player: u64, poi
 fn start_cell(opened: bool, living: usize, total: usize) -> bool {
     opened && living == total
 }
+// Reginald casts Windsor's Frenzy. Crest himself only speaks when the door opens.
+fn battle_line(entry: u32) -> Option<u32> {
+    match entry {
+        9677 | 9681 => Some(5265),
+        9678 | 9680 => Some(5249),
+        _ => None,
+    }
+}
+
+pub(super) fn aggro(ctx: &ReducerContext, reginald: &WorldEntity, target: u64) {
+    let _ = crate::spell::cast_triggered(
+        ctx,
+        reginald.guid,
+        15167,
+        reginald.level as u8,
+        reginald.guid,
+    );
+    if let Some(line) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(target)
+        .and_then(|u| battle_line(u.entry))
+    {
+        dialogue::say_by_guid(ctx, reginald.guid, line);
+    }
+}
 
 fn cell(point: u8) -> Option<(u32, &'static [u32], u32)> {
     match point {
@@ -442,6 +469,12 @@ mod tests {
             assert!(!start_cell(door == opened, total - 1, total));
             assert!(start_cell(door == opened, total, total));
         }
+    }
+    #[test]
+    fn crest_killer_draws_reginalds_frenzy_line_in_the_last_cell() {
+        assert_eq!(cell(20), Some((170567, &[9680][..], 5228)));
+        assert_eq!(battle_line(9680), Some(5249));
+        assert_eq!(battle_line(9682), None);
     }
 
     #[test]

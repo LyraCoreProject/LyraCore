@@ -330,12 +330,12 @@ fn nearest_hostile_near(
     let at = crate::world::position(ctx, pet);
     let templates = ctx.db.game_creature_template();
     let (tuned, range_mod, detect, search) = if guardian {
-        (0, 0.0, 0, GUARDIAN_AGGRO_SEEK_YD)
+        (0., 0.0, 0, GUARDIAN_AGGRO_SEEK_YD)
     } else {
         let tuned = templates
             .entry()
             .find(pet.entry)
-            .map_or(0, |t| t.aggro_range);
+            .map_or(0., |t| t.detection_range());
         let (range_mod, detect) = detection(aura_amounts(ctx, pet.guid), pet.level);
         // Creature::SelectNearestHostileUnitInAggroRange includes the full 25-yard level bonus.
         let search = aggro_radius(25, 0, tuned, 0.0);
@@ -347,6 +347,12 @@ fn nearest_hostile_near(
         crate::helpers::area_candidates(ctx, pet.map_id, pet.instance_id, at.x, at.y, search)
     {
         if target.guid == pet.guid || target.guid == owner.guid || target.dead {
+            continue;
+        }
+        if pet.has_trait(constants::creature_traits::PVP_PROXIMITY_ONLY)
+            && target.unit_flags & constants::unit_flags::PVP == 0
+            && (target.is_player() || target.has_character_owner())
+        {
             continue;
         }
         let there = crate::world::position(ctx, &target);
@@ -1165,6 +1171,7 @@ pub(crate) fn take_victim(ctx: &ReducerContext, guid: u64, victim: u64) {
                     swing_check_ms: 0,
                     swing_interval_ms: 0,
                     offhand_swing_interval_ms: 0,
+                    unreachable_since_ms: 0,
                 },
             );
         }
@@ -1274,7 +1281,7 @@ mod tests {
 
     #[test]
     fn aggressive_sight_uses_strict_level_range_and_both_radii_for_height() {
-        let range = super::super::ai::aggro_radius(15, 10, 0, 0.0);
+        let range = super::super::ai::aggro_radius(15, 10, 0., 0.0);
         assert!(in_sight_range(624.99, -4.0, 1.0, range));
         assert!(!in_sight_range(625.0, 0.0, 1.0, range));
         assert!(!in_sight_range(100.0, 4.01, 1.0, range));

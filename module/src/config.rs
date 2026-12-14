@@ -182,6 +182,8 @@ pub struct RaceInfo {
     pub male_display: u32,
     pub female_display: u32,
     pub faction_template: u32,
+    #[default(15007u32)]
+    pub res_sickness_spell: u32,
 }
 
 #[table(accessor = game_char_base_info, public)]
@@ -211,6 +213,8 @@ pub struct GameMap {
     pub ghost_entrance_x: f32,
     #[default(0.0f32)]
     pub ghost_entrance_y: f32,
+    #[default("<legacy>")]
+    pub script_name: String,
 }
 
 #[table(accessor = game_area, public)]
@@ -245,6 +249,8 @@ pub struct GameAreaTrigger {
     pub condition_id: u32,
     #[default(0)]
     pub script_id: u32,
+    #[default("<legacy>")]
+    pub script_name: String,
 }
 
 #[table(accessor = game_tavern_area_trigger, public)]

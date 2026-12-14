@@ -298,6 +298,10 @@ impl Table {
         match self {
             Self::Spell => &["max_duration_ms"],
             Self::SpellEffect => &["points_per_combo"],
+            // Source-specific metadata. Package grants are active and their proc
+            // filter is shared across effects.
+            Self::SpellLearn => &["inactive"],
+            Self::SpellProcEvent => &["effect_masks", "mask_0", "mask_1", "mask_2"],
             Self::CreatureSpawn => &[
                 "respawn_at",
                 "despawn_at",
@@ -313,6 +317,7 @@ impl Table {
                 "grid_y",
                 "cell",
                 "despawned",
+                "spawn_flags",
             ],
             _ => &[],
         }

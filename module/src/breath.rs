@@ -31,6 +31,16 @@ fn breath_factor(aura: &Aura) -> f32 {
     }
 }
 
+fn water_breathing(aura: &Aura) -> bool {
+    aura.eff_kind == lyracore_shared::spell::taxonomy::A_FLAG && aura.eff_p1 == 82
+}
+
+// Unit::GetMinSwimDepth uses 75% of collision height. Use the default
+// two-yard height until model collision heights are available.
+pub(crate) fn swimming_depth(depth: Option<f32>) -> bool {
+    depth.is_some_and(|yards| yards > 1.5)
+}
+
 fn capacity(multiplier: f32) -> i64 {
     i64::from(((FULL_AIR_MICROS / 1000) as f32 * multiplier) as u32) * 1000
 }
@@ -45,6 +55,17 @@ fn full_air(ctx: &ReducerContext, guid: u64) -> i64 {
 
 /// MirrorTimer::SetDuration keeps the amount of air already spent.
 pub(crate) fn aura_changed(ctx: &ReducerContext, previous: Option<&Aura>, current: Option<&Aura>) {
+    if previous.is_some_and(water_breathing) != current.is_some_and(water_breathing) {
+        if let Some(unit) = current
+            .or(previous)
+            .and_then(|aura| ctx.db.game_world_entity().guid().find(aura.target_guid))
+            .filter(eligible)
+        {
+            let at = crate::world::position(ctx, &unit);
+            let level = crate::terrain::liquid_at(ctx, unit.map_id, at).map(|liquid| liquid.level);
+            update_breath_edge(ctx, unit.guid, crate::terrain::is_submerged(at.z, level));
+        }
+    }
     let old = previous.map_or(1.0, breath_factor);
     let new = current.map_or(1.0, breath_factor);
     if old == new {
@@ -187,7 +208,13 @@ pub(crate) fn update_environment(ctx: &ReducerContext, mover: &WorldEntity) {
         return;
     }
     let at = crate::world::position(ctx, mover);
-    let Some(liquid) = crate::terrain::liquid_at(ctx, mover.map_id, at) else {
+    let liquid = crate::terrain::liquid_at(ctx, mover.map_id, at);
+    crate::spell::interrupt_for_water(
+        ctx,
+        mover.guid,
+        swimming_depth(liquid.as_ref().map(|water| water.level - at.z)),
+    );
+    let Some(liquid) = liquid else {
         clear(ctx, mover.guid);
         crate::fatigue::clear(ctx, mover.guid);
         return;
@@ -206,6 +233,9 @@ pub(crate) fn update_environment(ctx: &ReducerContext, mover: &WorldEntity) {
 }
 
 fn update_breath_edge(ctx: &ReducerContext, guid: u64, submerged: bool) {
+    // An unlimited supply sends a running mirror timer into recovery.
+    let submerged =
+        submerged && !crate::spell::auras_on(ctx, guid).any(|aura| water_breathing(&aura));
     let states = ctx.db.game_breath_state();
     let now = crate::time::now(ctx);
     let current = states.entity_guid().find(guid);
@@ -278,6 +308,13 @@ pub fn tick_breath(ctx: &ReducerContext, _schedule: BreathSchedule) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn swim_depth_excludes_shallow_liquid_and_dry_ground() {
+        assert!(!swimming_depth(None));
+        assert!(!swimming_depth(Some(1.5)));
+        assert!(swimming_depth(Some(1.51)));
+    }
 
     #[test]
     fn swimming_between_ticks_does_not_postpone_drowning() {

@@ -82,7 +82,8 @@ and why:
   running Shard. `instance_id` and `source_guid` mark the copy of a spawn an Instance makes.
 - `game_gameobject.created_at`, `respawn_at_micros` and `despawned`: the running state of a
   placed object. `instance_id` marks an Instance's copy. `grid_x`, `grid_y` and `cell` derive from
-  the coordinates in the same write.
+  the coordinates in the same write. The importer owns `spawn_flags` because it also records
+  disabled placements in `game_gameobject_summoned_spawn` for scripts to load.
 
 Some claimable columns carry a meaning their name does not: a profession's `game_trainer_spell`
 `spell_id` is a synthetic marker, not a `game_spell` reference; race 0 and class 0 in

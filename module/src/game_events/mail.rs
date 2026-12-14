@@ -191,17 +191,6 @@ fn send_next(
     held: &[(u64, u8)],
     budget: &mut usize,
 ) -> bool {
-    let (body, item) = match crate::mail_reward::template_letter(ctx, mailing.mail_template_id) {
-        Ok(contents) => contents,
-        Err(missing) => {
-            log::error!(
-                "game event {}: mail template {} not sent ({missing})",
-                mailing.event_entry,
-                mailing.mail_template_id
-            );
-            return true;
-        }
-    };
     let range = own_guid_range(ctx);
     let from = held.partition_point(|&(guid, _)| guid < mailing.next_guid);
     for &(guid, race) in &held[from..] {
@@ -214,6 +203,18 @@ fn send_next(
             mailing.next_guid = guid;
             return false;
         }
+        let (body, item) =
+            match crate::mail_reward::template_letter(ctx, mailing.mail_template_id, guid) {
+                Ok(contents) => contents,
+                Err(missing) => {
+                    log::error!(
+                        "game event {}: mail template {} not sent ({missing})",
+                        mailing.event_entry,
+                        mailing.mail_template_id
+                    );
+                    return true;
+                }
+            };
         *budget -= 1;
         crate::mail::insert_letter(
             ctx,
@@ -221,7 +222,7 @@ fn send_next(
                 recipient_guid: guid,
                 sender: MailSender::Creature(mailing.sender_entry),
                 subject: String::new(),
-                body: body.clone(),
+                body,
                 money: 0,
                 cod: 0,
                 item,

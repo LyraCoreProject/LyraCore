@@ -59,6 +59,16 @@ macro_rules! creature_fields {
                     traits: kept.traits,
                     run_speed_rate: kept.run_speed_rate,
                     totem_spell_id: kept.totem_spell_id,
+                    visibility_mod: kept.visibility_mod,
+                    combat_ping: kept.combat_ping,
+                    force_raid_combat: kept.force_raid_combat,
+                    calls_guards: kept.calls_guards,
+                    training_dummy: kept.training_dummy,
+                    creator_loot: kept.creator_loot,
+                    no_owner_threat: kept.no_owner_threat,
+                    inhabit_type: kept.inhabit_type,
+                    extra_flags: kept.extra_flags,
+                    aggro_shortfall: if self.aggro_range == kept.aggro_range { kept.aggro_shortfall } else { 0. },
                     $($field: self.$field,)*
                 }
             }
@@ -285,7 +295,8 @@ impl RowBand {
     fn protected(self, id: u64) -> bool {
         is_fixture_reserved_loot_id(id)
             || match self {
-                Self::Display | Self::CreatureLoot => false,
+                Self::Display => lyracore_shared::guid::is_creature(id),
+                Self::CreatureLoot => false,
                 Self::Loot => is_package_loot_id(id),
                 Self::Cast => is_package_cast_id(id),
             }
@@ -640,7 +651,11 @@ fn replace_displays(
     let mut template = editable_creature(ctx, edit.entry)?;
     check_displays(&edit.displays)?;
     let table = ctx.db.game_creature_display();
-    let old: Vec<_> = table.by_entry().filter(edit.entry).collect();
+    let old: Vec<_> = table
+        .by_entry()
+        .filter(edit.entry)
+        .filter(|row| !lyracore_shared::guid::is_creature(row.id))
+        .collect();
     if old.iter().any(|row| RowBand::Display.protected(row.id)) {
         return Err("the list contains Fixture-Reserved rows".into());
     }
@@ -999,6 +1014,13 @@ mod tests {
 
     #[test]
     fn an_operator_display_row_is_numbered_above_every_source_display_id() {
+        assert_eq!(
+            next_row_id(&mut None, RowBand::Display, || vec![
+                lyracore_shared::guid::creature(123, 1)
+            ])
+            .unwrap(),
+            OPERATOR_DISPLAY_ID_FLOOR
+        );
         let last_source = (u64::from(OPERATOR_TEMPLATE_ID_FLOOR - 1) << 3) | 7;
         assert_eq!(RowBand::Display.next(145_600), Ok(last_source + 1));
         assert_eq!(RowBand::Display.next(last_source + 5), Ok(last_source + 6));

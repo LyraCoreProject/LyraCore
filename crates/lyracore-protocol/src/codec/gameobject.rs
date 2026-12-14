@@ -241,7 +241,9 @@ pub fn build_gameobject_query_response(
 const FLARE: u32 = 1543;
 
 fn dynamicobject_bytes_and_radius(spell_id: u32, radius: f32) -> (u32, f32) {
-    if spell_id == FLARE {
+    if matches!(spell_id, 6196 | 6197 | 21171 | 21425) {
+        (2, 0.0) // DYNAMIC_OBJECT_FARSIGHT_FOCUS
+    } else if spell_id == FLARE {
         (0x10, radius * 2.0)
     } else {
         (1, radius)
@@ -458,6 +460,13 @@ mod tests {
         assert_eq!(create.field(idx::GAMEOBJECT_STATE), Some(1));
         assert_eq!(create.field(idx::GAMEOBJECT_TYPE_ID), Some(3));
         assert_eq!(create.float(idx::OBJECT_SCALE_X), Some(0.7));
+    }
+
+    #[test]
+    fn remote_views_create_zero_radius_farsight_focus_objects() {
+        for spell in [6196, 6197, 21171, 21425] {
+            assert_eq!(super::dynamicobject_bytes_and_radius(spell, 8.0), (2, 0.0));
+        }
     }
 
     #[test]

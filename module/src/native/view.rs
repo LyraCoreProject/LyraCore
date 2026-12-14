@@ -187,7 +187,7 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         }),
         level: e.level,
         faction_template: e.faction_template,
-        target_guid: e.target_guid,
+        target_guid: super::spell::visible_target(ctx, e),
         channel: super::aura::channel_view(ctx, e.guid)
             .or_else(|| crate::creatures::eventai::scourge::camp_events::channel(ctx, e)),
         unit_bytes_0: e.unit_bytes_0,

@@ -18,8 +18,8 @@ const NEXT_DRAGONS: u32 = 30002;
 const DRAGON_DELAY: u32 = 30001;
 const DRAGONS: [u32; 4] = [14887, 14888, 14889, 14890];
 
-// The reference keeps its hourly increase timer on the rift AI. All rifts
-// of one element share the same stage and kill count.
+// A partition without linked rifts retains the campaign clock. Where rifts
+// are present, each AI owns its timer and shares the element's kill count.
 #[table(accessor = game_rift_stage)]
 pub struct RiftStage {
     #[primary_key]
@@ -101,6 +101,58 @@ pub(super) fn element(ctx: &ReducerContext, entry: u32) -> GameEventState {
     ))
 }
 
+pub(crate) fn invader_died(ctx: &ReducerContext, entry: u32) {
+    let event = match entry {
+        14460 => 68,
+        14455 => 69,
+        14462 => 70,
+        14458 => 71,
+        _ => return,
+    };
+    if running(ctx, event) {
+        let id = 30012 + offset(event);
+        save(ctx, id, get(ctx, id).saturating_add(1));
+    }
+}
+
+fn next_stage(stage: u32, kills: u32, elapsed: bool) -> u32 {
+    if stage < 5 && (elapsed || kills >= 50) {
+        stage + 1
+    } else {
+        stage
+    }
+}
+
+pub(crate) fn rift_population(
+    ctx: &ReducerContext,
+    event_entry: u32,
+    now: u32,
+    since: &mut u32,
+) -> usize {
+    let i = offset(event_entry);
+    let stage = read_or(ctx, 30008 + i, 1);
+    let next = next_stage(
+        stage,
+        get(ctx, 30012 + i),
+        now.saturating_sub(*since) >= 3600,
+    );
+    if next != stage {
+        save(ctx, 30008 + i, next);
+        save(ctx, 30012 + i, 0);
+        *since = now;
+    }
+    (2 + next.clamp(1, 4)) as usize
+}
+
+#[test]
+fn rifts_consume_fifty_kills_or_an_hour_once_and_stop_at_boss() {
+    assert_eq!(next_stage(1, 49, false), 1);
+    assert_eq!(next_stage(1, 50, false), 2);
+    assert_eq!(next_stage(2, 0, true), 3);
+    assert_eq!(next_stage(4, 50, true), 5);
+    assert_eq!(next_stage(5, 100, true), 5);
+}
+
 fn advance_rifts(ctx: &ReducerContext, now: u32) {
     let clocks = ctx.db.game_rift_stage();
     let mut finished = true;
@@ -117,26 +169,31 @@ fn advance_rifts(ctx: &ReducerContext, now: u32) {
             continue;
         }
         finished = false;
-        if stage >= 5 {
+        if stage >= 5 || !running(ctx, event_entry) {
+            continue;
+        }
+        // Linked rifts advance only on their 70-second zone-checked AI pulses.
+        if ctx
+            .db
+            .game_event_link()
+            .by_event()
+            .filter(event_entry)
+            .any(|link| {
+                !link.while_inactive && lyracore_shared::guid::is_gameobject(link.spawn_guid)
+            })
+        {
             continue;
         }
         let clock = clocks.event_entry().find(event_entry);
-        let elapsed = clock
-            .as_ref()
-            .is_some_and(|row| now.saturating_sub(row.since) >= 3600);
-        let advance = elapsed || get(ctx, 30012 + i) >= 50;
-        if advance {
-            save(ctx, 30008 + i, stage + 1);
-            save(ctx, 30012 + i, 0);
-        }
-        let row = RiftStage {
-            event_entry,
-            since: now,
-        };
-        if clock.is_none() {
-            clocks.insert(row);
-        } else if advance {
-            clocks.event_entry().update(row);
+        let mut since = clock.as_ref().map_or(now, |row| row.since);
+        rift_population(ctx, event_entry, now, &mut since);
+        let updated = RiftStage { event_entry, since };
+        if let Some(clock) = clock {
+            if clock.since != since {
+                clocks.event_entry().update(updated);
+            }
+        } else {
+            clocks.insert(updated);
         }
     }
     if finished {

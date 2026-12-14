@@ -648,10 +648,7 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
         if old.zone_id != new.zone_id {
             super::environment::zone_changed(ctx, new);
         }
-        if old.zone_id != new.zone_id
-            || old.level != new.level
-            || lyracore_shared::chat::chat_tag_for(old.player_flags)
-                != lyracore_shared::chat::chat_tag_for(new.player_flags)
+        if old.zone_id != new.zone_id || old.level != new.level || old.chat_tag() != new.chat_tag()
         {
             super::realm_party::presence(ctx, new.guid, true);
         }
@@ -708,6 +705,11 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
 
 fn send_update(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity, update: Update) {
     match update {
+        Update::Target => {
+            let (opcode, body) =
+                codec::build_target_values(new.guid, super::spell::visible_target(ctx, new));
+            broadcast(ctx, new.guid, opcode, body, false);
+        }
         Update::RunSpeed(speed) => {
             let kind = codec::ObservedSpeed::Run;
             if new.is_player() {
@@ -768,6 +770,7 @@ pub(crate) fn loot_flags(ctx: &ReducerContext, entity: &WorldEntity) {
 
 #[derive(Debug)]
 enum Update {
+    Target,
     RunSpeed(f32),
     Values {
         opcode: u16,
@@ -884,8 +887,7 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
         out.push(Update::Health);
     }
     if old.target_guid != new.target_guid {
-        let m = codec::build_target_values(new.guid, new.target_guid);
-        out.push(values(m));
+        out.push(Update::Target);
     }
     out.extend(
         [

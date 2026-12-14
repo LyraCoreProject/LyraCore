@@ -159,17 +159,29 @@ fn move_to(ctx: &ReducerContext, guid: u64, to: Point) {
     }
 }
 
+fn camp_member(alive: bool, scope: (u32, u64), camp: (u32, u64), distance_sq: f32) -> bool {
+    alive && scope == camp && distance_sq < 100.0 * 100.0
+}
+
 fn nearby(ctx: &ReducerContext, krug: &WorldEntity, entry: u32) -> Vec<(u64, f32)> {
     ctx.db
         .game_world_entity()
         .by_entry()
         .filter(entry)
-        .filter(|u| !u.dead && u.map_id == krug.map_id && u.instance_id == krug.instance_id)
-        .map(|u| (u.guid, world::distance_sq(ctx, krug, &u)))
-        .filter(|(_, d)| *d <= 100.0 * 100.0)
+        .filter_map(|u| {
+            let d = world::distance_sq(ctx, krug, &u);
+            camp_member(
+                !u.dead,
+                (u.map_id, u.instance_id),
+                (krug.map_id, krug.instance_id),
+                d,
+            )
+            .then_some((u.guid, d))
+        })
         .collect()
 }
 
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Greeting {
     Continue,
     Quests,
@@ -177,12 +189,21 @@ pub(crate) enum Greeting {
 }
 
 pub(crate) fn greeting(ctx: &ReducerContext, krug: &WorldEntity, player: u64) -> Greeting {
-    if !quest::quest_is_incomplete(ctx, player, 8731) {
+    let event = ctx.db.game_krug().guid().find(krug.guid);
+    paper_greeting(
+        quest::quest_is_incomplete(ctx, player, 8731),
+        event.as_ref(),
+        krug.npc_flags,
+    )
+}
+
+fn paper_greeting(incomplete: bool, event: Option<&Krug>, flags: u32) -> Greeting {
+    if !incomplete {
         return Greeting::Empty;
     }
-    match ctx.db.game_krug().guid().find(krug.guid) {
+    match event {
         None => Greeting::Continue,
-        Some(event) if event.reset_at != 0 && krug.npc_flags & npc_flags::QUESTGIVER != 0 => {
+        Some(event) if event.reset_at != 0 && flags & npc_flags::QUESTGIVER != 0 => {
             Greeting::Quests
         }
         _ => Greeting::Empty,
@@ -323,6 +344,27 @@ pub(crate) fn update(ctx: &ReducerContext, scope: &TickScope) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn krug_offers_field_duty_papers_only_after_the_hunter_dies() {
+        let mut event = Krug::new(1, 2, 3, 4, 0);
+        let flag = npc_flags::QUESTGIVER;
+        assert_eq!(paper_greeting(false, None, flag), Greeting::Empty);
+        assert_eq!(paper_greeting(true, None, flag), Greeting::Continue);
+        assert_eq!(paper_greeting(true, Some(&event), flag), Greeting::Empty);
+        event.complete(2, 3000);
+        assert_eq!(paper_greeting(true, Some(&event), 0), Greeting::Empty);
+        assert_eq!(paper_greeting(true, Some(&event), flag), Greeting::Quests);
+    }
+
+    #[test]
+    fn only_living_grunts_in_the_same_camp_answer_the_victory() {
+        let camp = (1, 0);
+        assert!(camp_member(true, camp, camp, 99.0 * 99.0));
+        assert!(!camp_member(false, camp, camp, 1.0));
+        assert!(!camp_member(true, (1, 2), camp, 1.0));
+        assert!(!camp_member(true, camp, camp, 101.0 * 101.0));
+    }
 
     #[test]
     fn krug_speaks_eight_lines_with_strict_delays_and_waits_for_the_kill() {

@@ -517,7 +517,7 @@ pub(crate) fn retarget_on_evade(ctx: &ReducerContext, actor: &WorldEntity) -> bo
         .game_creature_template()
         .entry()
         .find(actor.entry)
-        .map_or(0, |t| t.aggro_range);
+        .map_or(0., |t| t.detection_range());
     let search = crate::creatures::aggro_radius(25, 0, tuned, 0.0);
     let nearest =
         crate::helpers::area_candidates(ctx, ULDAMAN, actor.instance_id, at.x, at.y, search)

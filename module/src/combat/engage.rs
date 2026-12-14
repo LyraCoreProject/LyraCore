@@ -56,6 +56,99 @@ pub fn check_combat(ctx: &ReducerContext, schedule: CombatCheckSchedule) {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum OwnerResponse {
+    Ignore,
+    Combat,
+    CombatAndThreat,
+    Retaliate,
+}
+
+fn owner_response(
+    suppressed: bool,
+    player: bool,
+    attacking: bool,
+    targetable: bool,
+) -> OwnerResponse {
+    match (suppressed, player, attacking, targetable) {
+        (true, ..) => OwnerResponse::Ignore,
+        (false, true, true, true) => OwnerResponse::CombatAndThreat,
+        (false, true, true, false) | (false, true, false, true) => OwnerResponse::Combat,
+        (false, false, false, true) => OwnerResponse::Retaliate,
+        _ => OwnerResponse::Ignore,
+    }
+}
+
+#[test]
+fn no_owner_threat_suppresses_player_combat_and_creature_retaliation() {
+    use OwnerResponse::*;
+    for (player, attacking, targetable, response) in [
+        (true, true, true, CombatAndThreat),
+        (true, true, false, Combat),
+        (true, false, true, Combat),
+        (true, false, false, Ignore),
+        (false, false, true, Retaliate),
+        (false, true, true, Ignore),
+    ] {
+        assert_eq!(
+            owner_response(false, player, attacking, targetable),
+            response
+        );
+        assert_eq!(owner_response(true, player, attacking, targetable), Ignore);
+    }
+}
+
+/// Unit::SetInCombatWithVictim, SetInCombatWithAggressor and AttackedBy.
+/// HostileReference::addThreat independently lists the source's owner at zero threat.
+pub(super) fn enter_hit_combat(ctx: &ReducerContext, attacker: u64, victim: u64) {
+    use crate::game_creature_template;
+    enter_combat(ctx, attacker);
+    enter_combat(ctx, victim);
+    for (guid, enemy, attacking) in [(attacker, victim, true), (victim, attacker, false)] {
+        let Some(unit) =
+            crate::pass::unit(ctx, guid).filter(|u| u.owner_guid != 0 && !u.is_player())
+        else {
+            continue;
+        };
+        let Some(owner) = crate::pass::unit(ctx, unit.owner_guid) else {
+            continue;
+        };
+        let Some(other) = crate::pass::unit(ctx, enemy) else {
+            continue;
+        };
+        if owner.guid == enemy
+            || owner.dead
+            || (owner.map_id, owner.instance_id) != (other.map_id, other.instance_id)
+        {
+            continue;
+        }
+        let suppressed = ctx
+            .db
+            .game_creature_template()
+            .entry()
+            .find(unit.entry)
+            .is_some_and(|t| t.no_owner_threat);
+        let targetable = if owner.is_player() {
+            !owner.godmode
+                && flags_allow_harm(ctx, &other, &owner)
+                && !crate::spell::feigns_death(ctx, owner.guid)
+        } else {
+            !other.dead && !other.godmode && flags_allow_harm(ctx, &owner, &other)
+        };
+        match owner_response(suppressed, owner.is_player(), attacking, targetable) {
+            OwnerResponse::Ignore => {}
+            OwnerResponse::Combat => enter_combat(ctx, owner.guid),
+            OwnerResponse::CombatAndThreat => {
+                if !other.is_player() && !other.dead {
+                    crate::threat::add_threat(ctx, enemy, owner.guid, 0);
+                }
+                enter_combat(ctx, owner.guid);
+            }
+            OwnerResponse::Retaliate => answer_creature_help(ctx, owner.guid, enemy),
+        }
+    }
+}
+
 pub(crate) fn enter_combat(ctx: &ReducerContext, guid: u64) {
     let entities = ctx.db.game_world_entity();
     let Some(mut e) = entities.guid().find(guid) else {
@@ -74,6 +167,7 @@ pub(crate) fn enter_combat(ctx: &ReducerContext, guid: u64) {
     let is_player = e.is_player();
     if !already && !is_player {
         e.leave_rest();
+        crate::creatures::training_dummy::engage(ctx, &e);
     }
     if !already && e.map_id == 533 && e.entry == 16400 {
         crate::creatures::naxx_hazards::entered(ctx, &e);
@@ -217,6 +311,7 @@ fn start_creature_attack(ctx: &ReducerContext, creature_guid: u64, target_guid: 
     if returning_home(ctx, creature_guid)
         || crate::creatures::react_state(ctx, creature_guid)
             == crate::creatures::CreatureReactState::Passive
+            && !crate::creatures::didier::enable(ctx, creature_guid, target_guid, false)
     {
         return false;
     }
@@ -229,8 +324,11 @@ fn start_creature_attack(ctx: &ReducerContext, creature_guid: u64, target_guid: 
             target.is_flying()
                 || target.has_attack_protection()
                 || crate::pass::unit(ctx, creature_guid).is_some_and(|actor| {
-                    crate::reputation::ashbringer::reaction(ctx, &actor, &target).is_some()
+                    (matches!(actor.entry, 10601 | 10602)
+                        && crate::spell::has_aura(ctx, actor.guid, 16557))
+                        || crate::reputation::ashbringer::reaction(ctx, &actor, &target).is_some()
                         || crate::creatures::naxx_hazards::blocks_pull(ctx, &actor, &target)
+                        || crate::creatures::aq_actors::waiting(ctx, &actor)
                 })
         })
     {
@@ -256,6 +354,7 @@ fn start_creature_attack(ctx: &ReducerContext, creature_guid: u64, target_guid: 
             swing_check_ms: 0,
             swing_interval_ms: 0,
             offhand_swing_interval_ms: 0,
+            unreachable_since_ms: 0,
         },
     );
     let entities = ctx.db.game_world_entity();
@@ -289,6 +388,10 @@ pub(crate) fn engage_passive_creature(ctx: &ReducerContext, creature_guid: u64, 
         || returning_home(ctx, creature_guid)
         || !may_harm(ctx, &source, &creature)
     {
+        return;
+    }
+    if crate::creatures::didier::enable(ctx, creature_guid, source_guid, true) {
+        answer_creature_assistance(ctx, creature_guid, source_guid);
         return;
     }
     let entering = creature.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT == 0;
@@ -737,6 +840,9 @@ pub struct MeleeAttack {
     /// The interval `last_offhand_swing_ms` began; 0 waits the current one.
     #[default(0u32)]
     pub offhand_swing_interval_ms: u32,
+    /// Start of the current uninterrupted chase failure, scoped to this victim.
+    #[default(0u64)]
+    pub unreachable_since_ms: u64,
 }
 
 // SpellShapeshiftForm.dbc 1.12 SHAPESHIFT_FLAG_DONT_USE_WEAPON (0x10).
@@ -817,6 +923,10 @@ pub(crate) fn weapon_changed(ctx: &ReducerContext, character_guid: u64, slot: u8
 }
 
 impl MeleeAttack {
+    pub(crate) fn unreachable_evade(&self, now: u64) -> bool {
+        self.unreachable_since_ms != 0 && now.saturating_sub(self.unreachable_since_ms) > 3000
+    }
+
     pub(crate) fn insert(ctx: &ReducerContext, mut row: Self) -> Self {
         row.swing_check_ms = 0;
         let row = ctx.db.game_melee_attack().insert(row);
@@ -836,6 +946,7 @@ impl MeleeAttack {
                 super::swing_clock::park(ctx, old);
             }
             if old.target_guid != row.target_guid {
+                row.unreachable_since_ms = 0;
                 crate::creatures::pet_spell::victim_taken(ctx, row.attacker_guid);
             }
             if old.swing_inputs_differ(&row) {
@@ -1266,6 +1377,7 @@ fn start_attack(
         swing_check_ms: 0,
         swing_interval_ms: 0,
         offhand_swing_interval_ms: 0,
+        unreachable_since_ms: 0,
     };
     if ctx
         .db
@@ -1402,6 +1514,7 @@ pub(crate) fn apply_start_ranged_attack(
         swing_check_ms: 0,
         swing_interval_ms: first_shot.interval_ms,
         offhand_swing_interval_ms: 0,
+        unreachable_since_ms: 0,
     };
     if current.is_some() {
         crate::MeleeAttack::update(ctx, row);
@@ -1418,6 +1531,15 @@ pub(crate) fn stop_attack_for(ctx: &ReducerContext, attacker_guid: u64) {
 #[cfg(test)]
 mod swing_input_tests {
     use super::MeleeAttack;
+
+    #[test]
+    fn a_failed_chase_enters_temporary_evade_only_after_three_seconds() {
+        let mut row = attack();
+        assert!(!row.unreachable_evade(5000));
+        row.unreachable_since_ms = 100;
+        assert!(!row.unreachable_evade(3100));
+        assert!(row.unreachable_evade(3101));
+    }
 
     #[test]
     fn disarm_spares_the_five_forms_that_set_weapons_aside() {
@@ -1446,6 +1568,7 @@ mod swing_input_tests {
             swing_check_ms: 7_000,
             swing_interval_ms: 0,
             offhand_swing_interval_ms: 0,
+            unreachable_since_ms: 0,
         }
     }
 

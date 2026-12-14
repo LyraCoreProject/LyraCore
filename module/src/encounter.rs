@@ -9,6 +9,9 @@ pub(crate) mod script;
 pub(crate) mod sylvanas;
 
 pub(crate) use blackrock_depths::dark_keeper_portrait;
+pub(crate) use dungeons::dire_maul::ritual::{
+    sweep_delete_game_dreadsteed_ritual, sweep_transfer_game_dreadsteed_ritual,
+};
 pub(crate) use dungeons::dire_maul::{
     alzzin_died, leave_dire_maul, sweep_delete_game_dire_maul_visit,
     sweep_transfer_game_dire_maul_visit,
@@ -205,6 +208,9 @@ fn notify(
     binding: EncounterBinding,
     signal: EncounterSignal,
 ) -> Result<(), String> {
+    if !dungeons::script_enabled(ctx, source.map_id) {
+        return Ok(());
+    }
     if source.map_id != binding.map_id() {
         return Err(format!(
             "encounter binding {binding:?} belongs to map {}, not source map {}",

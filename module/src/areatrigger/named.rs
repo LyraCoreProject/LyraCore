@@ -1,4 +1,12 @@
-//! Named scripts keyed by the build 5875 areatrigger_template IDs.
+//! Script names select handlers. Multi-trigger scripts also inspect the source id.
+pub(super) use lyracore_shared::map_scripts::trigger_handler as handler;
+
+#[test]
+fn ring_of_law_is_bound_by_name_and_empty_names_do_not_run_scripts() {
+    assert_eq!(handler("at_ring_of_law", 77), 1526);
+    assert_eq!(handler("", 1526), 0);
+    assert_eq!(handler("at_naxxramas", 4115), 4115);
+}
 pub(crate) mod blackrock;
 mod naxxramas;
 pub(crate) mod temple;
@@ -306,10 +314,15 @@ pub(crate) fn darkmoon_chest(map: u32, entry: u32) -> bool {
 }
 
 /// A true result consumes the DB script only, as in Map::StartAreaTriggerScript.
-pub(super) fn run(ctx: &ReducerContext, player: &WorldEntity, trigger: &GameAreaTrigger) -> bool {
+pub(super) fn run(
+    ctx: &ReducerContext,
+    player: &WorldEntity,
+    trigger: &GameAreaTrigger,
+    handler: u32,
+) -> bool {
     let entrant = Entrant { ctx, player };
     let guid = player.guid;
-    if let Some(&(_, orphan, quest)) = CHILDRENS_WEEK.iter().find(|&&(id, _, _)| id == trigger.id) {
+    if let Some(&(_, orphan, quest)) = CHILDRENS_WEEK.iter().find(|&&(id, _, _)| id == handler) {
         let accompanied =
             crate::creatures::mini_pet::current(ctx, player).is_some_and(|pet| pet.entry == orphan);
         if accompanied {
@@ -317,7 +330,7 @@ pub(super) fn run(ctx: &ReducerContext, player: &WorldEntity, trigger: &GameArea
         }
         return accompanied;
     }
-    match trigger.id {
+    match handler {
         4034 | 4036
             if player.map_id == temple::TEMPLE
                 && player.instance_id != 0
@@ -326,7 +339,11 @@ pub(super) fn run(ctx: &ReducerContext, player: &WorldEntity, trigger: &GameArea
         {
             crate::encounter::dungeons::temple::stomach_trigger(ctx, player, trigger.id);
         }
+        3626 => crate::creatures::blackwing::enter_vael_room(ctx, player),
         4113 | 4115 | 4156 => naxxramas::enter(&entrant, trigger.id),
+        1526 if player.map_id == 230 && player.instance_id != 0 && !player.dead => {
+            crate::encounter::blackrock_depths::arena::enter(ctx, player);
+        }
         962 => return entrant.zumrah(),
         4089 => {
             return crate::encounter::dungeons::scarlet_monastery::ashbringer::enter(ctx, player)

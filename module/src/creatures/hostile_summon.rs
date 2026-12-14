@@ -13,7 +13,7 @@ pub(crate) fn check_hostile_summon(
     spell: &Spell,
     effect: &SpellEffect,
 ) -> Result<SummonLocation, CastGateRefusal> {
-    if effect.p0_kind != P_ENTRY || effect.p0 <= 0 || effect.p1 <= 0 || spell.duration_ms == 0 {
+    if effect.p0_kind != P_ENTRY || effect.p0 <= 0 || spell.duration_ms == 0 {
         return Err("invalid hostile summon definition".to_string().into());
     }
     if ctx
@@ -25,13 +25,20 @@ pub(crate) fn check_hostile_summon(
     {
         return Err(format!("summon template {} is missing", effect.p0).into());
     }
+    // Omen's Moonlight summons the spotlight at the corpse, without a launcher.
+    let spotlight = (spell.spell_id, effect.p0, effect.p1) == (26392, 15902, 0);
+    if effect.p1 <= 0 && !spotlight {
+        return Err("invalid hostile summon focus".to_string().into());
+    }
     // Inducing Vision has self range. Tribal Fire gates the cast, but target 18
     // and radius zero put the wild summon at the caster, facing the same way.
-    if spell.spell_id == 4981 {
-        if (effect.p0 as u32, effect.p1) != (super::plains_vision::ENTRY, 9) {
-            return Err("invalid Inducing Vision definition".to_string().into());
+    if spell.spell_id == 4981 || spotlight {
+        if !spotlight {
+            if (effect.p0 as u32, effect.p1) != (super::plains_vision::ENTRY, 9) {
+                return Err("invalid Inducing Vision definition".to_string().into());
+            }
+            crate::spell::send_event::focus_of(ctx, caster, effect)?;
         }
-        crate::spell::send_event::focus_of(ctx, caster, effect)?;
         let at = crate::world::position(ctx, caster);
         return Ok(SummonLocation {
             x: at.x,

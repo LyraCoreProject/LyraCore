@@ -365,6 +365,7 @@ enum ColumnType {
     F32s,
     Bytes,
     OptionalBytes,
+    OptionalF32s,
     /// A SpacetimeDB `Timestamp`, which a row names as its microseconds since the Unix epoch.
     Timestamp,
     /// A column only its published default can fill.
@@ -637,10 +638,14 @@ fn column_type(ty: &Json) -> ColumnType {
         "Sum"
             if matches!(ty["Sum"]["variants"].as_array().map(Vec::as_slice), Some([some,none])
             if some["name"]["some"]=="some" && none["name"]["some"]=="none"
-            && column_type(&some["algebraic_type"])==ColumnType::Bytes
+            && matches!(column_type(&some["algebraic_type"]), ColumnType::Bytes | ColumnType::F32s)
             && none["algebraic_type"]["Product"]["elements"].as_array().is_some_and(Vec::is_empty)) =>
         {
-            ColumnType::OptionalBytes
+            if column_type(&ty["Sum"]["variants"][0]["algebraic_type"]) == ColumnType::Bytes {
+                ColumnType::OptionalBytes
+            } else {
+                ColumnType::OptionalF32s
+            }
         }
         "Product" if is_timestamp(&ty["Product"]) => ColumnType::Timestamp,
         _ => ColumnType::Composite,
@@ -721,6 +726,10 @@ fn encode_value(out: &mut Vec<u8>, ty: ColumnType, value: &Value) -> Result<()> 
                 out.extend_from_slice(&value.to_le_bytes());
             }
         }
+        (ColumnType::OptionalF32s, Value::F32s(_)) => {
+            out.push(0);
+            encode_value(out, ColumnType::F32s, value)?;
+        }
         (ColumnType::OptionalBytes, Value::Bytes(_)) => {
             out.push(0);
             encode_value(out, ColumnType::Bytes, value)?;
@@ -792,6 +801,16 @@ mod tests {
         let mut bytes = Vec::new();
         encode_value(&mut bytes, ty, &Value::Bytes(vec![1, 7])).unwrap();
         assert_eq!(bytes, [0, 2, 0, 0, 0, 1, 7]);
+    }
+    #[test]
+    fn terrain_liquid_samples_use_the_some_variant_and_length_prefix() {
+        let ty = column_type(&json!({"Sum":{"variants":[
+            {"name":{"some":"some"},"algebraic_type":{"Array":{"F32":[]}}},
+            {"name":{"some":"none"},"algebraic_type":{"Product":{"elements":[]}}}
+        ]}}));
+        let mut bytes = Vec::new();
+        encode_value(&mut bytes, ty, &Value::F32s(vec![1.0])).unwrap();
+        assert_eq!(bytes, [0, 1, 0, 0, 0, 0, 0, 128, 63]);
     }
     use std::collections::BTreeSet;
 
@@ -1172,6 +1191,7 @@ mod tests {
         ("gameobjects", "game_gameobject_visibility"),
         ("gameobjects", "game_meeting_stone"),
         ("gameobjects", "game_transport"),
+        ("globals", "game_areatrigger_locale"),
         ("globals", "game_areatrigger_teleport"),
         ("globals", "game_class_level_stats"),
         ("globals", "game_createinfo_action"),
@@ -1220,6 +1240,7 @@ mod tests {
         ("pets", "game_creature_charm_spell"),
         ("pets", "game_pet_create_spell"),
         ("pets", "game_pet_level_stats"),
+        ("pets", "game_pet_name_part"),
         ("pets", "game_pet_owner_aura"),
         ("pets", "game_pet_teach_spell"),
         ("quests", "game_creature_quest"),

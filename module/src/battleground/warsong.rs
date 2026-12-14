@@ -330,6 +330,7 @@ fn place_dropped(
         animation_progress: 100,
         respawn_min_secs: 0,
         respawn_max_secs: 0,
+        spawn_flags: 0,
         despawned: false,
     }
     .insert(ctx);
@@ -787,6 +788,7 @@ mod tests {
             cooldown: 0,
             condition_id: 0,
             script_id: 0,
+            script_name: String::new(),
         };
         assert!(on_returned_flag_base(&trigger, 489, [16.0, 20.0, 30.0]));
         assert!(!on_returned_flag_base(&trigger, 489, [16.1, 20.0, 30.0]));

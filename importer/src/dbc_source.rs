@@ -139,6 +139,7 @@ pub(super) fn area_trigger(source: &(impl TableRows + ?Sized)) -> Result<TableLo
             ("cooldown", "cooldown", Unsigned),
             ("condition_id", "condition_id", Unsigned),
             ("script_id", "script_id", Unsigned),
+            ("script_name", "script_name", Text),
         ],
     )
 }
@@ -203,15 +204,27 @@ pub(crate) fn findings(source: &impl TableRows) -> Result<serde_json::Value> {
         ("areatrigger_template", "id", "dbc.trigger-script-name"),
         ("map_template", "entry", "dbc.map-script-name"),
     ] {
-        let ids = source
-            .rows(table)?
-            .iter()
-            .filter_map(|row| match row.optional_text("script_name") {
-                Ok(None | Some("")) => None,
-                Ok(Some(_)) => Some(row.number::<u32>(key)),
-                Err(error) => Some(Err(error)),
-            })
-            .collect::<Result<Vec<_>>>()?;
+        let mut ids = Vec::new();
+        for row in source.rows(table)?.iter() {
+            let Some(name) = row
+                .optional_text("script_name")?
+                .filter(|name| !name.is_empty())
+            else {
+                continue;
+            };
+            let id = row.number::<u32>(key)?;
+            let registered = if table == "map_template" {
+                lyracore_shared::map_scripts::bound(id, name)
+            } else {
+                lyracore_shared::map_scripts::trigger_handler(name, id) != 0
+            };
+            if !registered {
+                ids.push(id);
+            }
+        }
+        if ids.is_empty() {
+            continue;
+        }
         findings.push(serde_json::json!({"code":code,"classification":"unsupported","occurrences":ids.len(),"source_ids":ids}));
     }
     Ok(
@@ -279,6 +292,16 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn registered_map_and_trigger_names_leave_only_unknown_bindings_in_the_report() {
+        let source = fixture();
+        source.fixture_connection().execute_batch("UPDATE map_template SET entry=230,script_name='instance_blackrock_depths'; UPDATE areatrigger_template SET script_name='at_ring_of_law';").unwrap();
+        assert_eq!(
+            findings(&source).unwrap()["findings"],
+            serde_json::json!([])
+        );
+    }
+
+    #[test]
     fn a_safe_location_takes_the_source_facing() {
         let connection = rusqlite::Connection::open_in_memory().unwrap();
         connection
@@ -306,7 +329,7 @@ pub(crate) mod tests {
             ),
             (
                 area_trigger(&source).unwrap(),
-                "id=1,map_id=0,x=1,y=2,z=3,radius=4,box_length=5,box_width=6,box_height=7,box_yaw=8,cooldown=9,condition_id=10,script_id=11",
+                "id=1,map_id=0,x=1,y=2,z=3,radius=4,box_length=5,box_width=6,box_height=7,box_yaw=8,cooldown=9,condition_id=10,script_id=11,script_name='example'",
             ),
             (
                 skill_ability(&source).unwrap(),
@@ -321,6 +344,7 @@ pub(crate) mod tests {
         assert_eq!(nodes.rows()[0].location_x, 1.0);
         let report = findings(&source).unwrap();
         let findings = report["findings"].as_array().unwrap();
+        assert_eq!(findings.len(), 2);
         assert!(findings.iter().all(|finding| finding["occurrences"] == 1));
         assert!(!findings
             .iter()

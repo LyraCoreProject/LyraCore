@@ -127,6 +127,9 @@ pub(crate) fn evade_group_peers(ctx: &ReducerContext, member: &WorldEntity) {
 pub(crate) fn evade_one(ctx: &ReducerContext, creature: u64) {
     stop_casting_for_evade(ctx, creature);
     disengage(ctx, creature);
+    if crate::creatures::silithus::idle_on_evade(ctx, creature) {
+        return;
+    }
     let arrival = crate::creatures::eventai_on_evade(ctx, creature);
     if let Some(mut c) = ctx.db.game_world_entity().guid().find(creature) {
         let regenerates =
@@ -423,6 +426,8 @@ fn resolve_attack(
             || crate::creatures::obsidion::holds_attacks(ctx, &attacker)
             || crate::creatures::doan::holds_attacks(ctx, &attacker)
             || crate::creatures::smite::holds_attacks(ctx, &attacker)
+            || crate::creatures::regional_ai::holds_attacks(ctx, &attacker)
+            || crate::creatures::aq_actors::holds(ctx, &attacker)
             || crate::creatures::onyxia::holds_attacks(ctx, &attacker)
             || crate::creatures::ouro::submerged(&attacker)
             || crate::instance::molten_core::core_hound::feigning(&attacker)
@@ -1029,8 +1034,7 @@ fn fire_melee_swing(
             });
             crate::MeleeAttack::update(ctx, fresh);
         }
-        enter_combat(ctx, attacker_guid);
-        enter_combat(ctx, target_guid);
+        super::engage::enter_hit_combat(ctx, attacker_guid, target_guid);
         return;
     }
     // vmangos UpdateMeleeAttackingState flags a Character's swing, landed or not; DealDamage flags
@@ -1209,8 +1213,7 @@ fn fire_melee_swing(
     }
 
     // Enter combat after entity writes so a stale snapshot cannot erase the flag.
-    enter_combat(ctx, attacker_guid);
-    enter_combat(ctx, target_guid);
+    super::engage::enter_hit_combat(ctx, attacker_guid, target_guid);
 }
 
 /// A queued strike that fires with the swing; `header` is `None` when its Spell row is gone.
@@ -1503,7 +1506,7 @@ fn land_seal(
     if attacker.dead
         || target.dead
         || !may_harm(ctx, &attacker, &target)
-        || crate::creatures::eventai::movement::returning_home(ctx, target_guid)
+        || crate::creatures::eventai::movement::evading(ctx, target_guid)
     {
         return true;
     }
@@ -1790,7 +1793,7 @@ pub fn ranged_impact(ctx: &ReducerContext, shot: RangedImpactSchedule) {
         return;
     }
     // vmangos Spell::CheckAtDelay tests evade again when the shot lands.
-    if crate::creatures::eventai::movement::returning_home(ctx, shot.target_guid) {
+    if crate::creatures::eventai::movement::evading(ctx, shot.target_guid) {
         if shot.ranged_spell_id != 0 {
             crate::native::combat::spell_log_miss(
                 ctx,
@@ -1890,8 +1893,7 @@ pub fn ranged_impact(ctx: &ReducerContext, shot: RangedImpactSchedule) {
     if outcome.duel_completed {
         return;
     }
-    enter_combat(ctx, shot.attacker_guid);
-    enter_combat(ctx, shot.target_guid);
+    super::engage::enter_hit_combat(ctx, shot.attacker_guid, shot.target_guid);
 }
 
 #[cfg(test)]
@@ -1947,6 +1949,7 @@ mod swing_check_tests {
             swing_check_ms: 0,
             swing_interval_ms: 0,
             offhand_swing_interval_ms: 0,
+            unreachable_since_ms: 0,
         }
     }
 

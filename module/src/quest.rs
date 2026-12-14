@@ -1726,6 +1726,12 @@ pub(crate) fn accept_offered_quest(
         existing,
         deadline_micros,
     )?;
+    if quest_entry == 7622 && matches!(giver, GiverKind::Creature(14494)) {
+        crate::creatures::havenfire::accept(ctx, giver_guid, player_guid);
+    }
+    if quest_entry == 8519 && matches!(giver, GiverKind::GameObject(180633)) {
+        crate::creatures::silithus::accept(ctx, giver_guid, player_guid);
+    }
     if quest_entry == 8730 && matches!(giver, GiverKind::Creature(13020)) {
         crate::encounter::dungeons::notifications::accept_scepter(ctx, player_guid);
     }
@@ -1756,6 +1762,7 @@ pub(crate) fn accept_offered_quest(
         crate::creatures::stormwind_duels::accept(ctx, giver_guid, player_guid, entry, quest_entry);
         crate::creatures::gizelton::accept(ctx, giver_guid, player_guid, entry, quest_entry);
         crate::creatures::ignatz::accept(ctx, giver_guid, player_guid, entry, quest_entry);
+        crate::creatures::darkshore_follow::accept(ctx, giver_guid, player_guid, quest_entry);
         crate::creatures::u2_e::follow::accept(ctx, giver_guid, player_guid, entry, quest_entry);
     }
     if let GiverKind::Creature(crate::creatures::tapoke::MIKHAIL) = giver {
@@ -1766,9 +1773,6 @@ pub(crate) fn accept_offered_quest(
     }
     if let GiverKind::Creature(12920 | 12939) = giver {
         crate::creatures::triage::accept(ctx, giver_guid, player_guid, quest_entry);
-    }
-    if let GiverKind::Creature(crate::creatures::darkshore_follow::KERLONIAN) = giver {
-        crate::creatures::darkshore_follow::accept(ctx, giver_guid, player_guid, quest_entry);
     }
     if let GiverKind::Creature(crate::creatures::kernobee::ENTRY) = giver {
         crate::creatures::kernobee::accept(ctx, giver_guid, player_guid, quest_entry);
@@ -2085,6 +2089,13 @@ impl RewardAftermath {
             GiverKind::GameObject(_) if self.tmpl.entry == 8743 => {
                 crate::gameobject::scarab::reward(ctx, self.giver_guid, self.character_guid)
             }
+            GiverKind::Creature(14338) if matches!(self.tmpl.entry, 5525 | 7429) => {
+                crate::creatures::dire_maul_reactions::free_knot(ctx, self.giver_guid)
+            }
+            GiverKind::Creature(15183) if self.tmpl.entry == 8315 => {
+                crate::creatures::silithus::calling(ctx, self.giver_guid);
+                true
+            }
             GiverKind::GameObject(1767) if self.tmpl.entry == 553 => {
                 named::grave(ctx, self.giver_guid);
                 true
@@ -2093,7 +2104,28 @@ impl RewardAftermath {
                 replacements::reward(ctx, self.giver_guid, self.character_guid, self.tmpl.entry)
             }
             GiverKind::Creature(entry) => {
-                crate::battleground::reward_tamed_mount(
+                if (*entry, self.tmpl.entry) == (8579, 8181) {
+                    crate::creatures::ignatz::accept(
+                        ctx,
+                        self.giver_guid,
+                        self.character_guid,
+                        *entry,
+                        self.tmpl.entry,
+                    );
+                }
+                crate::creatures::alterac_troops::reward(
+                    ctx,
+                    self.giver_guid,
+                    *entry,
+                    self.tmpl.entry,
+                );
+                crate::encounter::blackrock_depths::bar::reward(
+                    ctx,
+                    *entry,
+                    self.giver_guid,
+                    self.character_guid,
+                    self.tmpl.entry,
+                ) || crate::battleground::reward_tamed_mount(
                     ctx,
                     *entry,
                     self.character_guid,

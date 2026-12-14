@@ -39,6 +39,13 @@ pub fn build_hunter_pet_identity_values(pet: &HunterPetProtocolView) -> (u16, Ve
     build_values_update_raw(pet.live_pet_guid, &mask(&identity_fields(pet), None))
 }
 
+pub fn build_summoned_pet_identity(guid: u64, number: u32, timestamp: u32) -> (u16, Vec<u8>) {
+    let mut fields = UpdateMaskValues::new();
+    fields.set_u32(idx::UNIT_PETNUMBER, number);
+    fields.set_u32(idx::UNIT_PET_NAME_TIMESTAMP, timestamp);
+    build_values_update_raw(guid, &fields)
+}
+
 pub fn build_pet_name_timestamp(guid: u64, timestamp: u32) -> (u16, Vec<u8>) {
     let mut fields = UpdateMaskValues::new();
     fields.set_u32(idx::UNIT_PET_NAME_TIMESTAMP, timestamp);
@@ -557,6 +564,15 @@ mod tests {
         assert_eq!(updates.len(), 1);
         assert_eq!(updates[0].guid, 42);
         assert_eq!(updates[0].fields, [(140, 123)]);
+    }
+
+    #[test]
+    fn a_demon_advertises_its_number_and_name_timestamp_without_hunter_stats() {
+        let (_, bytes) = build_summoned_pet_identity(42, 0x8000_0007, 123);
+        let updates = crate::codec::values_mask::parse_values_updates(&bytes);
+        assert_eq!(updates.len(), 1);
+        assert_eq!(updates[0].guid, 42);
+        assert_eq!(updates[0].fields, [(139, 0x8000_0007), (140, 123)]);
     }
 
     #[test]

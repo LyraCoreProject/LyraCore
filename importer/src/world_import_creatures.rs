@@ -1,9 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use lyracore_shared::constants::{creature_immunity, creature_spawn_flags, creature_traits};
+use lyracore_shared::constants::{
+    creature_extra, creature_immunity, creature_spawn_flags, creature_traits,
+};
 
 use super::*;
 use crate::world_source::Row;
+
+#[path = "creature_callbacks.rs"]
+mod creature_callbacks;
 
 type Findings = BTreeMap<&'static str, BTreeSet<String>>;
 
@@ -37,7 +42,7 @@ impl ClassLevelStats {
 }
 
 /// A template's stats at one level, as `game_creature_level_stats` holds them.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct LevelStats {
     health: u32,
     damage_min: u32,
@@ -112,10 +117,10 @@ fn extrapolated_stat(start: f32, end: f32, level: u32, last_level: u32, armor: b
     start + (level - 1) as f32 / (last_level - 1) as f32 * (end - start)
 }
 
-fn flags(row: &Row, restored: u32) -> Result<(u32, u32)> {
+fn flags(row: &Row) -> Result<(u32, u32)> {
     let static1: u32 = row.number("static_flags1")?;
     let static2: u32 = row.number("static_flags2")?;
-    let mut unit = (static1 & restored & 0x60) << 3;
+    let mut unit = (static1 & 0x60) << 3;
     for (source, target) in [
         (0x200, 0x0200_0000),
         (0x1000_0000, 0x8000),
@@ -147,6 +152,7 @@ fn flags(row: &Row, restored: u32) -> Result<(u32, u32)> {
     Ok((unit, kind))
 }
 
+#[derive(Debug)]
 struct ModelAttributes {
     gender: u8,
     alternate: u32,
@@ -337,7 +343,9 @@ fn level_stats(
 }
 
 /// vmangos `CreatureStaticFlags` bits and the `constants::creature_traits` bit each imports as.
-const STATIC_FLAGS_1_TRAITS: [(u32, u32); 10] = [
+const STATIC_FLAGS_1_TRAITS: [(u32, u32); 11] = [
+    (0x0400_0000, creature_traits::PVP_PROXIMITY_ONLY),
+    (0x2000_0000, creature_traits::FLOATING),
     (0x0000_0002, creature_traits::NO_KILL_XP),
     (STATIC_FLAG_UNKILLABLE, creature_traits::UNKILLABLE),
     (0x0000_0080, creature_traits::WIELDS_LOOT),
@@ -349,7 +357,7 @@ const STATIC_FLAGS_1_TRAITS: [(u32, u32); 10] = [
     (0x0000_0800, creature_traits::DESPAWNS_INSTANTLY),
     (0x0000_1000, creature_traits::CORPSE_RAID),
     (0x0010_0000, creature_traits::NO_MELEE),
-    (STATIC_FLAG_IGNORE_COMBAT, creature_traits::IGNORES_SIGHT),
+    // InitializeReactState starts passive. A later script can still enable sight aggro.
     (STATIC_FLAG_IGNORE_COMBAT, creature_traits::PASSIVE),
 ];
 const STATIC_FLAGS_2_TRAITS: [(u32, u32); 3] = [
@@ -358,7 +366,8 @@ const STATIC_FLAGS_2_TRAITS: [(u32, u32); 3] = [
     (0x0000_0040, creature_traits::NO_WOUNDED_SLOWDOWN),
 ];
 /// vmangos `CreatureFlagsExtra` bits and their imported traits.
-const EXTRA_FLAGS_TRAITS: [(u32, u32); 14] = [
+const EXTRA_FLAGS_TRAITS: [(u32, u32); 15] = [
+    (0x0004_0000, creature_traits::FRIENDLY_ONLY),
     (0x0000_0001, creature_traits::NO_LEASH_EVADE),
     (0x0000_0002, creature_traits::NO_PROXIMITY),
     (0x0000_0040, creature_traits::ALWAYS_RUN),
@@ -371,8 +380,8 @@ const EXTRA_FLAGS_TRAITS: [(u32, u32); 14] = [
     (0x0000_4000, creature_traits::APPEARS_DEAD),
     (0x0000_8000, creature_traits::NO_BACKING),
     (0x0001_0000, creature_traits::NO_ASSIST),
-    (0x0002_0000, creature_traits::IGNORES_SIGHT),
-    (0x0002_0000, creature_traits::PASSIVE),
+    (creature_extra::NO_TARGET, creature_traits::IGNORES_SIGHT),
+    (creature_extra::NO_TARGET, creature_traits::PASSIVE),
 ];
 const STATIC_FLAG_UNKILLABLE: u32 = 0x0000_0008;
 const STATIC_FLAG_NO_AUTOMATIC_REGEN: u32 = 0x0000_0400;
@@ -393,11 +402,21 @@ const fn mapped_flags(map: &[(u32, u32)]) -> u32 {
     flags
 }
 
-// Counts bits vmangos never reads as read; IGNORE_COMBAT is built only in part.
-const STATIC_FLAGS_1_READ: u32 =
-    0x51e1_4270 | 0x1 | 0x4 | (mapped_flags(&STATIC_FLAGS_1_TRAITS) & !STATIC_FLAG_IGNORE_COMBAT);
-const STATIC_FLAGS_2_READ: u32 = 0x8 | 0x1 | mapped_flags(&STATIC_FLAGS_2_TRAITS);
-const EXTRA_FLAGS_READ: u32 = 0x14 | mapped_flags(&EXTRA_FLAGS_TRAITS);
+const STATIC_FLAG_CREATOR_LOOT: u32 = 0x2000;
+const STATIC_FLAG_2_NO_OWNER_THREAT: u32 = 0x20;
+
+// Creature::CanWalk and CanSwim use inhabit_type even where the static labels disagree.
+const STATIC_FLAGS_1_READ: u32 = 0x0800_0000
+    | 0xd1e3_c270
+    | 0x1
+    | 0x4
+    | STATIC_FLAG_CREATOR_LOOT
+    | 0x000c_0000 // AQUATIC and AMPHIBIOUS
+    | mapped_flags(&STATIC_FLAGS_1_TRAITS);
+const _: () = assert!(STATIC_FLAGS_1_READ == u32::MAX);
+const STATIC_FLAGS_2_READ: u32 =
+    STATIC_FLAG_2_NO_OWNER_THREAT | 0x8 | 0x2 | 0x1 | mapped_flags(&STATIC_FLAGS_2_TRAITS);
+const EXTRA_FLAGS_READ: u32 = creature_extra::MASK | 0x314 | mapped_flags(&EXTRA_FLAGS_TRAITS);
 const IMMUNITY_FLAGS_READ: u32 = CREATURE_IMMUNITY_AOE
     | creature_immunity::TAUNT
     | creature_immunity::MOD_STAT
@@ -406,7 +425,7 @@ const IMMUNITY_FLAGS_READ: u32 = CREATURE_IMMUNITY_AOE
     | creature_immunity::POISON
     | creature_immunity::CURSE;
 
-fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findings) -> Result<()> {
+fn template_findings(row: &Row, entry: u64, findings: &mut Findings) -> Result<()> {
     let extra = row.number::<u32>("flags_extra")?;
     let script = row.optional_text("script_name")?.unwrap_or_default();
     let dummy = script == "npc_target_dummy" && matches!(entry, 2673 | 2674 | 12426 | 16111);
@@ -421,6 +440,12 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
     let quest_script = matches!(
         (entry, script),
         (268, "npc_sirra_vonindi")
+            | (771, "commander_felstrom")
+            | (4490, "npc_grenka_bloodscreech")
+            | (4968, "npc_lady_jaina_proudmoore")
+            | (10936, "npc_joseph_redpath")
+            | (11831, "npc_hakkari_doctor")
+            | (16052, "npc_malgen_longspear")
             | (412, "npc_stitches")
             | (1000, "watcher_blomberg")
             | (1100, "watcher_selkin")
@@ -444,6 +469,13 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (14503, "npc_the_cleaner")
             | (14500, "npc_j_eevee")
             | (14465 | 14466 | 14751 | 14752, "npc_etendard")
+            | (_, "custom_npc_training_dummy")
+            | (2675, "npc_explosive_sheep")
+            | (7527, "npc_goblin_land_mine")
+            | (8776, "npc_emerald_dragon_whelp")
+            | (8836, "npc_gnomish_battle_chicken")
+            | (10290, "mob_captured_felwood_ooze")
+            | (14878 | 15429, "npc_oozeling_jubjub")
             | (9556 | 10656, "npc_felhound_minion")
             | (12473, "npc_arcanite_dragonling")
             | (16121, "npc_tonk_mortar")
@@ -452,6 +484,9 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (11560, "npc_magrami_spetre")
             | (16995, "scourge_invasion_mouth")
             | (10718, "npc_shahram")
+            | (15224, "npc_dream_fog")
+            | (15625, "npc_twilight_corrupter")
+            | (15634, "npc_priestess")
             | (15261, "npc_spirit_shade")
             | (12920 | 12939, "npc_doctor")
             | (12923..=12925 | 12936..=12938, "npc_injured_patient")
@@ -483,6 +518,14 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (6090, "npc_bartleby")
             | (4961, "npc_dashel_stonefist")
             | (12277, "npc_melizza_brimbuzzle")
+            | (6248, "npc_twiggy_flathead")
+            | (7956, "npc_kindal_moonweaver")
+            | (7997, "npc_captured_sprite_darter")
+            | (8579, "npc_yehkinya")
+            | (9999, "npc_ringo")
+            | (14530, "npc_solenor")
+            | (14536, "npc_solenor")
+            | (14761, "npc_creeping_doom")
             | (11218, "npc_kerlonian")
             | (6669, "npc_threshwackonator")
             | (10997, "boss_cannon_master_willey")
@@ -502,16 +545,18 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
             | (11016, "npc_captured_arkonarin")
             | (11832, "npc_keeper_remulos")
             | (15491, "boss_eranikus")
+            | (14887..=14890, "boss_dragon_of_nightmare")
     );
-    if !script.is_empty() && !dummy && !zulfarrak && !maraudon && !quest_script {
+    if !script.is_empty()
+        && !dummy
+        && !zulfarrak
+        && !maraudon
+        && !quest_script
+        && !creature_callbacks::handles(entry, script)
+    {
         finding(findings, "creatures.script", entry);
     }
-    if row.number::<u32>("static_flags1")? & 0x60 & !restored != 0 {
-        finding(findings, "creatures.scripted-immunity", entry);
-    }
-    if row.number::<u32>("static_flags1")? & !STATIC_FLAGS_1_READ != 0
-        || row.number::<u32>("static_flags2")? & !STATIC_FLAGS_2_READ != 0
-    {
+    if row.number::<u32>("static_flags2")? & !STATIC_FLAGS_2_READ != 0 {
         finding(findings, "creatures.static-behavior", entry);
     }
     if extra & !EXTRA_FLAGS_READ != 0
@@ -535,12 +580,22 @@ fn rest_auras(text: &str) -> ([u32; 4], bool) {
     (auras, whole)
 }
 
-/// Names the template's rest and behaviour columns on `loaded`, and reports what they cannot hold.
-/// `has_events` says the World Source gives the template EventAI events.
+// Creature::UpdateEntry checks LARGE before GIGANTIC and INFINITE.
+fn template_visibility(static_flags: u32, extra: u32) -> f32 {
+    if static_flags & 0x8000_0000 != 0 {
+        200.
+    } else if extra & 0x100 != 0 {
+        400.
+    } else if extra & 0x200 != 0 {
+        lyracore_shared::terrain::ADT_SIZE
+    } else {
+        0.
+    }
+}
+
 fn with_template_behavior(
     row: &Row,
     entry: u64,
-    has_events: bool,
     loaded: crate::load::Row,
     findings: &mut Findings,
 ) -> Result<crate::load::Row> {
@@ -557,11 +612,49 @@ fn with_template_behavior(
         damage_school = 0;
     }
     let rate = row.number::<f32>("speed_run")?;
-    let mut traits = template_traits(row, entry, has_events, findings)?;
+    let mut traits = template_traits(row)?;
     let inhabit = row.number::<u32>("inhabit_type")?;
-    if !(1..=7).contains(&inhabit) || inhabit & 4 != 0 {
+    let inhabit = if (1..=7).contains(&inhabit) {
+        inhabit as u8
+    } else {
+        7
+    };
+    if inhabit & 4 != 0 {
         traits |= creature_traits::CAN_FLY;
     }
+    let static_flags = row.number::<u32>("static_flags1")?;
+    let mut loaded = loaded;
+    if inhabit != 3 {
+        loaded = loaded.with("inhabit_type", inhabit);
+    }
+    if static_flags & STATIC_FLAG_CREATOR_LOOT != 0 {
+        loaded = loaded.with("creator_loot", true);
+    }
+    if row.number::<u32>("static_flags2")? & STATIC_FLAG_2_NO_OWNER_THREAT != 0 {
+        loaded = loaded.with("no_owner_threat", true);
+    }
+    let extra = row.number::<u32>("flags_extra")? & creature_extra::MASK;
+    if extra != 0 {
+        loaded = loaded.with("extra_flags", extra);
+    }
+    if static_flags & 0x0800_0000 != 0 {
+        loaded = loaded.with("calls_guards", true);
+    }
+    if row.optional_text("script_name")? == Some("custom_npc_training_dummy") {
+        loaded = loaded.with("training_dummy", true);
+    }
+    if static_flags & 0x0002_0000 != 0 {
+        loaded = loaded.with("combat_ping", true);
+    }
+    if row.number::<u32>("static_flags2")? & 2 != 0 {
+        loaded = loaded.with("force_raid_combat", true);
+    }
+    let visibility = template_visibility(static_flags, row.number("flags_extra")?);
+    let loaded = if visibility > 0. {
+        loaded.with("visibility_mod", visibility)
+    } else {
+        loaded
+    };
     let detection = row.number::<f32>("detection_range")?;
     let range = if !detection.is_finite() || detection < 0.0 {
         20
@@ -569,7 +662,13 @@ fn with_template_behavior(
         traits |= creature_traits::NO_PROXIMITY;
         0
     } else {
-        detection.round() as u32
+        detection.ceil() as u32
+    };
+    // Keep the indexed integer upper bound for active-cell searches.
+    let loaded = if detection.is_finite() && detection >= 1. && detection.fract() != 0. {
+        loaded.with("aggro_shortfall", detection.ceil() - detection)
+    } else {
+        loaded
     };
     Ok(loaded
         .with("aggro_range", range)
@@ -596,20 +695,18 @@ fn with_template_behavior(
         .with("totem_spell_id", row.number::<u32>("totem_spell_id")?))
 }
 
-// A script is what ends an unkillable creature, and the Module runs no ending script.
-fn template_traits(
-    row: &Row,
-    entry: u64,
-    has_events: bool,
-    findings: &mut Findings,
-) -> Result<u32> {
+fn template_traits(row: &Row) -> Result<u32> {
     let mut traits = mapped_traits(row.number("static_flags1")?, &STATIC_FLAGS_1_TRAITS)
         | mapped_traits(row.number("static_flags2")?, &STATIC_FLAGS_2_TRAITS)
         | mapped_traits(row.number("flags_extra")?, &EXTRA_FLAGS_TRAITS);
-    let scripted = !row
-        .optional_text("script_name")?
-        .unwrap_or_default()
-        .is_empty();
+    let script = row.optional_text("script_name")?.unwrap_or_default();
+    let scripted = !script.is_empty();
+    if script == "custom_npc_training_dummy" {
+        traits |= creature_traits::SESSILE
+            | creature_traits::NO_MELEE
+            | creature_traits::PASSIVE
+            | creature_traits::IGNORES_SIGHT;
+    }
     // CreatureAISelector gives scripts priority over the named AI and guard fallback.
     let ai = row.optional_text("ai_name")?.unwrap_or_default();
     if !scripted
@@ -628,10 +725,6 @@ fn template_traits(
     {
         traits |= creature_traits::GUARD_AI;
     }
-    if traits & creature_traits::UNKILLABLE != 0 && (scripted || has_events) {
-        traits &= !creature_traits::UNKILLABLE;
-        finding(findings, "creatures.unkillable-script", entry);
-    }
     if row.number::<f32>("xp_multiplier")? == 0.0 {
         traits |= creature_traits::ZERO_XP_MULTIPLIER;
     }
@@ -642,6 +735,7 @@ fn template_traits(
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SpawnRest {
     pub(crate) wander_distance: f32,
+    pub(crate) visibility_mod: f32,
     pub(crate) respawn_max_secs: u32,
     pub(crate) spawn_flags: u32,
     pub(crate) health_percent: u8,
@@ -651,6 +745,7 @@ pub(crate) struct SpawnRest {
     pub(crate) emote_state: u32,
     pub(crate) mount_display_id: i32,
     pub(crate) auras: [u32; 4],
+    display_id: u32,
     equipment_id: Option<u32>,
 }
 
@@ -658,6 +753,7 @@ impl Default for SpawnRest {
     fn default() -> Self {
         Self {
             wander_distance: 0.0,
+            visibility_mod: 0.0,
             respawn_max_secs: 0,
             spawn_flags: 0,
             health_percent: 100,
@@ -667,6 +763,7 @@ impl Default for SpawnRest {
             emote_state: 0,
             mount_display_id: -1,
             auras: [0; 4],
+            display_id: 0,
             equipment_id: None,
         }
     }
@@ -676,6 +773,9 @@ impl SpawnRest {
     /// Names each column that differs from its published default on `loaded`.
     pub(crate) fn name_on(&self, mut loaded: crate::load::Row) -> crate::load::Row {
         let plain = Self::default();
+        if self.visibility_mod != 0. {
+            loaded = loaded.with("visibility_mod", self.visibility_mod);
+        }
         if self.wander_distance != plain.wander_distance {
             loaded = loaded.with("wander_distance", self.wander_distance);
         }
@@ -753,6 +853,11 @@ fn spawn_rests(
                 | creature_spawn_flags::ACTIVE
                 | creature_spawn_flags::RANDOM_RESPAWN_TIME
                 | creature_spawn_flags::DYNAMIC_RESPAWN_TIME
+                // DynamicRespawn.Range = -1 in the reference configuration, so
+                // the elite exemption does not activate a nearby-player reduction.
+                | creature_spawn_flags::FORCE_DYNAMIC_ELITE
+                | creature_spawn_flags::EVADE_OUT_HOME_AREA
+                | creature_spawn_flags::DEAD
                 | creature_spawn_flags::NOT_VISIBLE)
             != 0
         {
@@ -786,7 +891,10 @@ fn spawn_rests(
         if row.number::<u8>("movement_type")? == 1 && wander.is_finite() && wander > 0.0 {
             rest.wander_distance = wander;
         }
-        if row.number::<f32>("visibility_mod")? != 0.0 {
+        let visibility = row.number::<f32>("visibility_mod")?;
+        if visibility.is_finite() && visibility >= 0. {
+            rest.visibility_mod = visibility;
+        } else {
             finding(findings, "creatures.spawn-distance", guid);
         }
         if rest != SpawnRest::default() {
@@ -818,13 +926,8 @@ fn spawn_rests(
                 format!("creature_addon:{guid}"),
             );
         }
-        if row.number::<u32>("display_id")? != 0 {
-            finding(findings, "creatures.addon-display", guid);
-        }
-        if let Ok(id) = u32::try_from(row.number::<i32>("equipment_id")?) {
-            rest.equipment_id = Some(id);
-            finding(findings, "creatures.addon-equipment", guid);
-        }
+        rest.display_id = row.number("display_id")?;
+        rest.equipment_id = u32::try_from(row.number::<i32>("equipment_id")?).ok();
         if *rest == SpawnRest::default() {
             rests.remove(&guid);
         }
@@ -1004,6 +1107,13 @@ fn template_displays(
     Ok((display, scale, display_rows))
 }
 
+#[derive(Debug)]
+struct SpawnAppearance {
+    choices: EquipmentChoices,
+    models: BTreeMap<u32, ModelAttributes>,
+    scales: HashMap<u32, f32>,
+}
+
 fn templates(
     dump: &impl TableRows,
     entries: &HashSet<u64>,
@@ -1011,8 +1121,7 @@ fn templates(
     client: Option<&str>,
     loads: &mut Vec<TableLoad>,
     findings: &mut Findings,
-    immunities: &BTreeMap<u64, u32>,
-) -> Result<EquipmentChoices> {
+) -> Result<SpawnAppearance> {
     let scales = client
         .map(dbc::load_display_scales)
         .transpose()?
@@ -1030,11 +1139,6 @@ fn templates(
     let mut defenses = Vec::new();
     let mut equipment = Vec::new();
     let choices = equipment_choices(dump)?;
-    let scripted_entries = dump
-        .rows("creature_ai_events")?
-        .iter()
-        .map(|row| row.number("creature_id"))
-        .collect::<Result<HashSet<u64>>>()?;
     for row in dump.rows("creature_template")?.iter() {
         let entry: u64 = row.number("entry")?;
         if u32::try_from(entry).is_ok_and(lyracore_package_delta::ids::is_operator_template_id) {
@@ -1053,14 +1157,15 @@ fn templates(
                 !spawned.contains(&entry),
                 "creature {entry}: spawned template has level zero"
             );
-            finding(findings, "creatures.level-zero", entry);
-            continue;
+            anyhow::ensure!(max == 0, "creature {entry}: mixed zero and positive levels");
         }
         anyhow::ensure!(
             min <= max && max <= 255,
             "creature {entry}: invalid level range"
         );
-        let stats = level_stats(row, &base, entry, class, min..=max)?;
+        // GetCreatureClassLevelStats indexes level - 1. Keep unplaced zero-level
+        // records for catalogue queries without fabricating a class stat row.
+        let stats = level_stats(row, &base, entry, class, min.max(1)..=max)?;
         for (offset, level_stats) in stats.iter().enumerate() {
             let level = min + offset as u32;
             let id = (entry << 8) | u64::from(level);
@@ -1087,21 +1192,22 @@ fn templates(
                     .with("spirit", *spirit),
             );
         }
-        let first = stats[0];
+        let first = stats.first().copied().unwrap_or_default();
         let (health, low, high, armor) = (
             first.health,
             first.damage_min,
             first.damage_max,
             first.armor,
         );
-        let last = stats.last().unwrap();
+        let last = stats.last().unwrap_or(&first);
         let (max_health, max_level_mana) = (last.health, last.mana);
-        let restored = immunities.get(&entry).copied().unwrap_or(0);
-        let (unit, kind) = flags(row, restored)?;
+        let (unit, kind) = flags(row)?;
         let extra = row.number::<u32>("flags_extra")?;
         let no_parry = extra & 4 != 0;
         let no_block = extra & 16 != 0;
-        let no_defense = row.number::<u32>("static_flags1")? & 0x4000 != 0;
+        let static_flags = row.number::<u32>("static_flags1")?;
+        let no_defense = static_flags & 0x4000 != 0;
+        let no_spell_defense = static_flags & 0x8000 != 0;
         let immune_to_area = row.number::<u32>("immunity_flags")? & CREATURE_IMMUNITY_AOE != 0;
         defenses.push(
             crate::load::Row::new()
@@ -1109,7 +1215,8 @@ fn templates(
                 .with("no_parry", no_parry)
                 .with("no_block", no_block)
                 .with("no_defense", no_defense)
-                .with("immune_to_area", immune_to_area),
+                .with("immune_to_area", immune_to_area)
+                .with("no_spell_defense", no_spell_defense),
         );
         let (display, scale, display_rows) =
             template_displays(row, entry, &models, &scales, findings)?;
@@ -1196,11 +1303,8 @@ fn templates(
             .with("unit_class", unit_class)
             .with("civilian", civilian)
             .with("racial_leader", racial_leader);
-        let has_events = scripted_entries.contains(&entry);
-        templates.push(with_template_behavior(
-            row, entry, has_events, template, findings,
-        )?);
-        template_findings(row, entry, restored, findings)?;
+        templates.push(with_template_behavior(row, entry, template, findings)?);
+        template_findings(row, entry, findings)?;
     }
     let load = |table, rows| TableLoad::new(lyracore_package_delta::CREATURE_FAMILY, table, rows);
     loads.extend([
@@ -1215,7 +1319,11 @@ fn templates(
             display_reaches(&models, &scales),
         ),
     ]);
-    Ok(choices)
+    Ok(SpawnAppearance {
+        choices,
+        models,
+        scales,
+    })
 }
 
 /// One vmangos `WaypointNode`: where the point is and what a patrol does on arriving there.
@@ -1338,10 +1446,14 @@ fn waypoints(
             .any(|spawn| spawn.1 == u64::from(entry))
             .then_some(entry)
     });
-    if escorts.iter().any(Option::is_some) {
+    // The world bosses are summoned and have no authored spawn of their own.
+    let alterac = spawns.iter().any(|s| matches!(s.1, 13179..=13181 | 13236 | 13442 | 13446 | 13449 | 13437..=13439 | 13441 | 13577 | 12096 | 12097));
+    if alterac || escorts.iter().any(Option::is_some) {
         for row in dump.rows("script_waypoint")?.iter() {
             let entry = row.number::<u32>("entry")?;
-            if !escorts.contains(&Some(entry)) {
+            let assault = alterac
+                && matches!(entry, 13179..=13181 | 13236 | 13256 | 13419 | 13442 | 13446 | 13449 | 13437..=13439 | 13441 | 13577);
+            if !assault && !escorts.contains(&Some(entry)) {
                 continue;
             }
             scripted.push(
@@ -1368,7 +1480,7 @@ fn waypoints(
     ));
     let mut rows = Vec::new();
     for &(guid, entry, _, _, _, _, movement, _, _) in spawns {
-        if movement != 2 {
+        if !matches!(movement, 2 | 3) {
             continue;
         }
         let Some(path) = own.get(&guid).or_else(|| template.get(&entry)) else {
@@ -1391,6 +1503,26 @@ fn waypoints(
                     .with("source_point", point),
             );
         };
+        // CyclicMovementGenerator launches the position list as one loop. Waypoint
+        // actions and special approach paths belong only to ordinary waypoints.
+        if movement == 3 {
+            if path.len() >= 2 {
+                for (&point, node) in path {
+                    push(
+                        point,
+                        &WaypointNode {
+                            at: node.at,
+                            wait_ms: 0,
+                            orientation: 0.0,
+                            wander_yd: 0.0,
+                            script_id: 0,
+                            special_path: 0,
+                        },
+                    );
+                }
+            }
+            continue;
+        }
         for (&point, node) in path {
             // The special path ends at the point, which the point's own row then stands for.
             // vmangos `MoveSplineInit::Launch` puts the creature's position in place of its first
@@ -1888,7 +2020,79 @@ fn formations(
 /// Creature templates and EventAI broadcasts must agree about scripted speakers.
 /// These summons have no local placement to bring them into a scoped import.
 pub(super) fn include_summoned_speakers(entries: &mut HashSet<u64>) {
+    if entries.contains(&6248) {
+        entries.extend([6240, 6238]);
+    }
+    if entries.contains(&14536) {
+        entries.insert(14530);
+    }
+    if entries.contains(&14530) {
+        entries.insert(14761);
+    }
     u2_b_creatures::include_route_summons(entries);
+    if entries.contains(&16421) || entries.contains(&16995) {
+        entries.extend([16382, 16394, 16383, 16379]);
+    }
+    if entries.contains(&14502) {
+        entries.extend([14504, 14506]);
+    }
+    if entries.contains(&14494) {
+        entries.extend([14484, 14485, 14486, 14489]);
+    }
+    if entries.contains(&10440) {
+        entries.extend([10387, 10516, 10439, 10394, 11030, 11197, 10697]);
+    }
+    if entries.contains(&16164) || entries.contains(&16449) {
+        entries.extend([16420, 16419]);
+    }
+    for (leader, summon) in [
+        (13179, 14943),
+        (13180, 14944),
+        (13181, 14945),
+        (13438, 14946),
+        (13437, 14947),
+        (13439, 14948),
+        (13236, 13256),
+        (13442, 13419),
+        (12096, 13446),
+        (12097, 13449),
+    ] {
+        if entries.contains(&leader) {
+            entries.insert(summon);
+        }
+    }
+    if entries.contains(&12096) {
+        entries.extend(13524..=13527);
+    }
+    if entries.contains(&12097) {
+        entries.extend(13528..=13531);
+    }
+    if entries.contains(&13441) {
+        entries.insert(13440);
+    }
+    if entries.contains(&13577) {
+        entries.insert(13576);
+    }
+    for (guard, first) in [
+        (13089, 13534),
+        (13097, 13537),
+        (13099, 13540),
+        (13081, 13543),
+        (13096, 13546),
+        (13087, 13549),
+        (13080, 13552),
+        (13098, 13555),
+    ] {
+        if entries.contains(&guard) {
+            entries.extend(first..first + 3);
+        }
+    }
+    // The invisible trigger is the sole permanent actor at the Crystalline Tear.
+    if entries.contains(&15454) || entries.contains(&15381) {
+        entries.extend([
+            15378, 15379, 15380, 15381, 15382, 15414, 15421, 15422, 15423, 15424,
+        ]);
+    }
     if entries.contains(&11625) {
         entries.extend([11626, 11564, 4677, 4684, 4676, 12977, 12976]);
     }
@@ -2069,6 +2273,9 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&8516) {
         entries.extend([8611, 7333, 7329, 7335, 7356]);
     }
+    if (14887..=14890).any(|entry| entries.contains(&entry)) {
+        entries.insert(15224);
+    }
     for (dragon, summon) in [(14887, 15260), (14888, 15261), (14890, 15302)] {
         if entries.contains(&dragon) {
             entries.insert(summon);
@@ -2095,7 +2302,7 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     for row in dump.columns("spell_template", &columns)?.iter() {
         for (effect, misc) in columns[..3].iter().zip(&columns[3..6]) {
             let kind = row.number::<u32>(effect)?;
-            if matches!(kind, 41 | 42 | 74 | 76 | 87..=90 | 97) {
+            if matches!(kind, 41 | 42 | 73 | 74 | 76 | 87..=90 | 97) {
                 if let Ok(entry @ 1..) = u32::try_from(row.number::<i64>(misc)?) {
                     if kind == 76 {
                         if (row.number::<u32>("entry")?, entry) == (19588, 177746) {
@@ -2103,7 +2310,9 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
                         }
                         continue;
                     }
+                    // The dependency walk reads the base table before spell_effect_mod.
                     if kind == 74
+                        && (row.number::<u32>("entry")?, entry) != (13166, 8836)
                         && lyracore_shared::spell::unslotted_totem(row.number("entry")?)
                             != Some(entry)
                     {
@@ -2119,7 +2328,7 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
                         && crate::spell::festival_focus(entry).is_none()
                         && !matches!(
                             (row.number::<u32>("entry")?, entry),
-                            (4981, 2983) | (25003, 16121)
+                            (4981, 2983) | (25003, 16121) | (16031, 10290)
                         )
                     {
                         continue;
@@ -2128,10 +2337,13 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
                         let spell = row.number("entry")?;
                         if crate::vmangos_spell::dummy_entry(spell) != Some(entry)
                             && lyracore_shared::spell::companion_entry(spell) != Some(entry)
-                            && !matches!((spell, entry), (15092..=15094, 8996))
+                            && !matches!((spell, entry), (6251, 11199) | (15092..=15094, 8996))
                         {
                             continue;
                         }
+                    }
+                    if entry == 10290 {
+                        entries.extend([6557, 9621]);
                     }
                     entries.insert(u64::from(entry));
                 }
@@ -2145,7 +2357,6 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
     let mut findings = Findings::new();
     let mut entries = vmangos_creature_entries(dump, args)?;
     let mut plan = DumpPlan::default();
-    let mut immunities = BTreeMap::new();
     if args.family.as_deref() == Some("casts") {
         casts(dump, &entries, &mut plan, &mut findings)?;
     } else {
@@ -2153,6 +2364,31 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
             .world_profile
             .is_some_and(WorldImportProfile::imports_all_templates)
         {
+            // GuardMgr summons without an authored spawn or summon spell.
+            let posts = lyracore_shared::guard_posts::GUARD_POSTS;
+            let guards: HashSet<u64> = posts
+                .iter()
+                .flat_map(|&(_, a, h)| [a, h])
+                .filter(|&id| id != 0)
+                .map(u64::from)
+                .collect();
+            let mut callers = false;
+            let mut available = Vec::new();
+            for row in dump
+                .columns("creature_template", &["entry", "static_flags1"])?
+                .iter()
+            {
+                let id = row.number::<u64>("entry")?;
+                if entries.contains(&id) && row.number::<u32>("static_flags1")? & 0x0800_0000 != 0 {
+                    callers = true;
+                }
+                if guards.contains(&id) {
+                    available.push(id);
+                }
+            }
+            if callers {
+                entries.extend(available);
+            }
             include_summon_templates(dump, &mut entries)?;
         }
         let loads = creature_population::script_loads(dump)?;
@@ -2164,35 +2400,13 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
                 .filter(|row| loads.contains(&row.0))
                 .map(|row| row.1),
         );
-        immunities = eventai::vmangos::restorable_immunities(dump, &entries)?;
-        // These escorts remove NPC immunity on acceptance or departure.
-        for entry in [
-            10646, 10427, 2713, 2917, 3584, 3692, 4484, 5391, 5644, 11564, 11625, 11626,
-        ] {
-            if entries.contains(&entry) {
-                immunities.insert(entry, 0x40);
-            }
-        }
-        // Obsidion and Lathoric lose player immunity together after Dorius transforms.
-        for entry in [8391, 8400, 8421] {
-            if entries.contains(&entry) {
-                immunities.insert(entry, 0x60);
-            }
-        }
-        // Gilthares, Piznik, Rin'ji and A-Me drop only NPC immunity on accept. The pilot stays immune.
-        for entry in [3465, 4276, 3451, 7780, 9623] {
-            if entries.contains(&entry) {
-                immunities.insert(entry, 0x60);
-            }
-        }
-        let choices = templates(
+        let appearance = templates(
             dump,
             &entries,
             &population.referenced_entries,
             args.dbc.as_deref(),
             &mut plan.loads,
             &mut findings,
-            &immunities,
         )?;
         waypoints(dump, &population.spawns, &mut plan.loads)?;
         plan.loads.extend(population.loads());
@@ -2205,10 +2419,10 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
             .map(|s| s.0)
             .collect::<HashSet<_>>();
         let rests = spawn_rests(dump, &retained, &mut findings)?;
-        u2_c_equipment::scarshield(
+        spawn_appearance::apply(
             &population.spawns,
             &rests,
-            &choices,
+            &appearance,
             &mut plan.loads,
             &mut findings,
         );
@@ -2255,16 +2469,15 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
     )];
     plan.world_source_manifest = Some(serde_json::to_string_pretty(&serde_json::json!({
         "format_version": 1, "source": "vmangos", "family": family, "patch": 10, "client_build": 5875,
-        "restored_spawn_immunities": immunities,
         "findings": findings.into_iter().map(|(code, keys)| serde_json::json!({"code": code, "classification": "unsupported", "occurrences": keys.len(), "source_ids": keys})).collect::<Vec<_>>()
     }))?);
     Ok(plan)
 }
 
+#[path = "spawn_appearance.rs"]
+mod spawn_appearance;
 #[path = "u2_b_creatures.rs"]
 mod u2_b_creatures;
-#[path = "u2_c_equipment.rs"]
-mod u2_c_equipment;
 
 #[cfg(test)]
 #[path = "u2_c.rs"]
@@ -2400,6 +2613,16 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn alterac_includes_summoned_speakers_and_all_three_guard_upgrades() {
+        let mut entries = HashSet::from([13179, 13438, 13236, 13442, 13089]);
+        include_summoned_speakers(&mut entries);
+        for entry in [14943, 14946, 13256, 13419, 13534, 13535, 13536] {
+            assert!(entries.contains(&entry));
+        }
+        assert!(!entries.contains(&13537));
+    }
+
+    #[test]
     fn naxxramas_summons_follow_their_own_boss() {
         let source = crate::world_source::fixture_sql(
             "CREATE TABLE spell_template (entry INTEGER, build INTEGER, effect1 INTEGER,
@@ -2438,16 +2661,27 @@ pub(crate) mod tests {
              effect2 INTEGER, effect3 INTEGER, effectMiscValue1 INTEGER, effectMiscValue2 INTEGER,
              effectMiscValue3 INTEGER, PRIMARY KEY(entry, build));",
         );
-        for (dragon, summon) in [(14887, 15260), (14888, 15261), (14890, 15302)] {
+        for (dragon, summon) in [
+            (14887, 15260),
+            (14888, 15261),
+            (14889, 15224),
+            (14890, 15302),
+        ] {
             let mut entries = HashSet::from([dragon]);
             include_summon_templates(&source, &mut entries).unwrap();
-            assert_eq!(entries, HashSet::from([dragon, summon]));
+            assert_eq!(entries, HashSet::from([dragon, summon, 15224]));
         }
     }
 
     #[test]
     fn summoned_speakers_follow_only_their_own_encounters() {
         for (entry, expected) in [
+            (
+                15454,
+                HashSet::from([
+                    15454, 15378, 15379, 15380, 15381, 15382, 15414, 15421, 15422, 15423, 15424,
+                ]),
+            ),
             (3975, HashSet::from([3975, 6575])),
             (9023, HashSet::from([9023, 9682])),
             (4962, HashSet::from([4962, 4971])),
@@ -2456,7 +2690,17 @@ pub(crate) mod tests {
             (12939, HashSet::from([12939, 12936, 12937, 12938])),
             (10812, HashSet::from([10812, 10813, 10390, 10391])),
             (10162, HashSet::from([10162, 11583])),
-            (14494, HashSet::from([14494, 14503])),
+            (
+                14494,
+                HashSet::from([14494, 14484, 14485, 14486, 14489, 14503]),
+            ),
+            (16449, HashSet::from([16449, 16420, 16419])),
+            (
+                10440,
+                HashSet::from([10440, 10387, 10516, 10439, 10394, 11030, 11197, 10697]),
+            ),
+            (6248, HashSet::from([6248, 6240, 6238])),
+            (14536, HashSet::from([14536, 14530, 14761, 14503])),
             (14531, HashSet::from([14531, 14503])),
             (14532, HashSet::from([14532])),
         ] {
@@ -2873,7 +3117,6 @@ pub(crate) mod tests {
             None,
             &mut loads,
             &mut findings,
-            &BTreeMap::new(),
         )
         .unwrap();
         let named = |column| template_value(&loads, column);
@@ -2896,7 +3139,6 @@ pub(crate) mod tests {
         assert_eq!(named("totem_spell_id"), Value::Int(8188));
         assert_eq!(named("run_speed_rate"), Value::Float(f64::from(1.14286f32)));
         let traits = creature_traits::NO_KILL_XP
-            | creature_traits::IGNORES_SIGHT
             | creature_traits::PASSIVE
             | creature_traits::NO_PROXIMITY
             | creature_traits::KEEPS_POSITIVE_AURAS
@@ -2908,10 +3150,7 @@ pub(crate) mod tests {
             "NO_XP, IGNORE_COMBAT and the read extra flags, without MOUNTABLE, NO_LOOT and \
              NO_PET_SCALING"
         );
-        assert!(
-            findings.contains_key("creatures.static-behavior"),
-            "IGNORE_COMBAT is read only in part"
-        );
+        assert!(!findings.contains_key("creatures.static-behavior"));
         assert!(
             !findings.contains_key("creatures.template-behavior")
                 && !findings.contains_key("creatures.auras"),
@@ -2929,7 +3168,6 @@ pub(crate) mod tests {
             None,
             &mut Vec::new(),
             &mut findings,
-            &BTreeMap::new(),
         )
         .unwrap();
         assert!(
@@ -2941,6 +3179,22 @@ pub(crate) mod tests {
     #[test]
     fn only_matching_escort_templates_claim_their_scripts() {
         for (entry, script, unsupported) in [
+            (8929, "boss_moira_bronzebeard", false),
+            (10076, "boss_moira_bronzebeard", false),
+            (8929, "boss_emperor_dagran_thaurissan", true),
+            (14770, "npc_WarMaster", false),
+            (14770, "npc_warmaster", true),
+            (14778, "npc_WarMaster", true),
+            (16359, "npc_argent_emissary", false),
+            (16360, "npc_argent_emissary", true),
+            (15383, "npc_AQwar_collector", false),
+            (15384, "npc_AQwar_collector", true),
+            (15877, "npc_pats_firework_guy", false),
+            (15878, "npc_pats_firework_guy", true),
+            (15140, "npc_pats_firework_guy", false),
+            (13178, "av_warrider", false),
+            (14943, "av_warrider", false),
+            (15613, "npc_Shai", true),
             (1379, "npc_miran", false),
             (1380, "npc_miran", true),
             (1379, "npc_other", true),
@@ -2966,6 +3220,9 @@ pub(crate) mod tests {
             (11560, "npc_magrami_spetre", false),
             (16995, "scourge_invasion_mouth", false),
             (10718, "npc_shahram", false),
+            (15224, "npc_dream_fog", false),
+            (15625, "npc_twilight_corrupter", false),
+            (15634, "npc_priestess", false),
             (15261, "npc_spirit_shade", false),
             (12920, "npc_doctor", false),
             (12923, "npc_injured_patient", false),
@@ -3000,6 +3257,14 @@ pub(crate) mod tests {
             (6090, "npc_bartleby", false),
             (4961, "npc_dashel_stonefist", false),
             (12277, "npc_melizza_brimbuzzle", false),
+            (6248, "npc_twiggy_flathead", false),
+            (7956, "npc_kindal_moonweaver", false),
+            (7997, "npc_captured_sprite_darter", false),
+            (8579, "npc_yehkinya", false),
+            (9999, "npc_ringo", false),
+            (14530, "npc_solenor", false),
+            (14536, "npc_solenor", false),
+            (14761, "npc_creeping_doom", false),
             (11218, "npc_kerlonian", false),
             (6669, "npc_threshwackonator", false),
             (10997, "boss_cannon_master_willey", false),
@@ -3009,6 +3274,9 @@ pub(crate) mod tests {
             (646, "boss_mr_smite", false),
             (9033, "boss_general_angerforge", false),
             (9034, "boss_general_angerforge", true),
+            (14887, "boss_dragon_of_nightmare", false),
+            (14890, "boss_dragon_of_nightmare", false),
+            (14891, "boss_dragon_of_nightmare", true),
             (9520, "npc_grark_lorkrub", false),
             (9522, "npc_grark_lorkrub", true),
             (9520, "npc_other", true),
@@ -3029,9 +3297,13 @@ pub(crate) mod tests {
                 .unwrap();
             let mut findings = Findings::new();
             for row in source.rows("creature_template").unwrap().iter() {
-                template_findings(row, u64::from(entry), 0, &mut findings).unwrap();
+                template_findings(row, u64::from(entry), &mut findings).unwrap();
             }
-            assert_eq!(findings.contains_key("creatures.script"), unsupported);
+            assert_eq!(
+                findings.contains_key("creatures.script"),
+                unsupported,
+                "{entry} {script}"
+            );
         }
     }
 
@@ -3073,7 +3345,6 @@ pub(crate) mod tests {
                 None,
                 &mut loads,
                 &mut findings,
-                &BTreeMap::new(),
             )
             .unwrap();
             assert_eq!(
@@ -3089,7 +3360,10 @@ pub(crate) mod tests {
         let source = template_source();
         source
             .fixture_connection()
-            .execute("UPDATE creature_template SET static_flags2 = 68", [])
+            .execute(
+                "UPDATE creature_template SET static_flags2 = 70, static_flags1 = 131072",
+                [],
+            )
             .unwrap();
         let mut loads = Vec::new();
         let mut findings = Findings::new();
@@ -3100,7 +3374,6 @@ pub(crate) mod tests {
             None,
             &mut loads,
             &mut findings,
-            &BTreeMap::new(),
         )
         .unwrap();
         assert_eq!(
@@ -3109,10 +3382,12 @@ pub(crate) mod tests {
                 creature_traits::LOCKS_RAID | creature_traits::NO_WOUNDED_SLOWDOWN
             ))
         );
-        assert!(
-            !findings.contains_key("creatures.static-behavior"),
-            "both static flags are read"
+        assert_eq!(template_value(&loads, "combat_ping"), Value::Bool(true));
+        assert_eq!(
+            template_value(&loads, "force_raid_combat"),
+            Value::Bool(true)
         );
+        assert!(!findings.contains_key("creatures.static-behavior"));
     }
 
     #[test]
@@ -3140,7 +3415,6 @@ pub(crate) mod tests {
             None,
             &mut loads,
             &mut findings,
-            &BTreeMap::new(),
         )
         .unwrap();
         assert_eq!(
@@ -3177,39 +3451,27 @@ pub(crate) mod tests {
             None,
             &mut loads,
             &mut findings,
-            &BTreeMap::new(),
         )
         .unwrap();
         (loads, findings)
     }
 
     #[test]
-    fn only_a_template_no_script_could_end_stays_unkillable() {
-        for (script_name, events, unkillable) in [
-            ("", "", true),
-            ("boss_jeklik", "", false),
+    fn scripted_templates_start_with_their_unkillable_floor() {
+        for (script, events) in [
+            ("", ""),
+            ("boss_jeklik", ""),
             (
                 "",
                 "INSERT INTO creature_ai_events (creature_id) VALUES (5090042)",
-                false,
             ),
         ] {
-            let (loads, findings) = unkillable_template(script_name, events);
-            let traits = if unkillable {
-                creature_traits::UNKILLABLE
-            } else {
-                0
-            };
+            let (loads, findings) = unkillable_template(script, events);
             assert_eq!(
                 template_value(&loads, "traits"),
-                Value::Int(i128::from(traits)),
-                "{script_name} {events}"
+                Value::Int(creature_traits::UNKILLABLE.into())
             );
-            assert_eq!(
-                findings.contains_key("creatures.unkillable-script"),
-                !unkillable,
-                "{script_name} {events}"
-            );
+            assert!(!findings.contains_key("creatures.unkillable-script"));
         }
     }
 
@@ -3232,7 +3494,6 @@ pub(crate) mod tests {
                 None,
                 &mut loads,
                 &mut Findings::new(),
-                &BTreeMap::new(),
             )
             .unwrap();
             assert_eq!(
@@ -3259,7 +3520,6 @@ pub(crate) mod tests {
             None,
             &mut loads,
             &mut findings,
-            &BTreeMap::new(),
         )
         .unwrap();
         let traits = creature_traits::NO_LEASH_EVADE
@@ -3275,8 +3535,44 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn extra_flags_keep_the_four_independent_template_controls() {
+        for flag in [8, 32, 131072, 524288] {
+            let source = template_source();
+            source
+                .fixture_connection()
+                .execute("UPDATE creature_template SET flags_extra = ?1", [flag])
+                .unwrap();
+            let mut loads = Vec::new();
+            let mut findings = Findings::new();
+            templates(
+                &source,
+                &HashSet::from([5090042]),
+                &HashSet::new(),
+                None,
+                &mut loads,
+                &mut findings,
+            )
+            .unwrap();
+            assert_eq!(
+                template_value(&loads, "extra_flags"),
+                Value::Int(i128::from(flag))
+            );
+            let passive = creature_traits::PASSIVE | creature_traits::IGNORES_SIGHT;
+            assert_eq!(
+                template_value(&loads, "traits"),
+                Value::Int(if flag == 131072 {
+                    i128::from(passive)
+                } else {
+                    0
+                })
+            );
+            assert!(!findings.contains_key("creatures.template-behavior"));
+        }
+    }
+
+    #[test]
     fn an_immunity_or_extra_flag_the_module_does_not_read_stays_a_finding() {
-        for unread in ["immunity_flags = 128", "flags_extra = 32"] {
+        for unread in ["immunity_flags = 128", "flags_extra = 1048576"] {
             let source = template_source();
             source
                 .fixture_connection()
@@ -3290,7 +3586,6 @@ pub(crate) mod tests {
                 None,
                 &mut Vec::new(),
                 &mut findings,
-                &BTreeMap::new(),
             )
             .unwrap();
             assert!(
@@ -3383,19 +3678,50 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn spawn_visibility_and_population_scaling_leave_only_the_elite_override_unhandled() {
+    fn spawn_flags_preserve_elite_eligibility_home_area_and_dead_defaults() {
         let source = spawn_source(
             "INSERT INTO creature (guid, id, spawn_flags) VALUES
-             (1, 5090042, 64), (2, 5090042, 8), (3, 5090042, 24);",
+             (1, 5090042, 64), (2, 5090042, 8), (3, 5090042, 24), (4,5090042,33),(5,5090042,128);",
             "",
         );
         let mut findings = Findings::new();
-        let rests = spawn_rests(&source, &HashSet::from([1, 2, 3]), &mut findings).unwrap();
+        let rests = spawn_rests(&source, &HashSet::from([1, 2, 3, 4, 5]), &mut findings).unwrap();
         assert_eq!(rests[&1].spawn_flags, 64);
         assert_eq!(rests[&2].spawn_flags, 8);
         assert_eq!(rests[&3].spawn_flags, 24);
-        assert_eq!(findings["creatures.spawn-flags"].len(), 1);
-        assert!(findings["creatures.spawn-flags"].contains("3"));
+        assert_eq!(rests[&4].spawn_flags, 33);
+        assert_eq!(rests[&5].spawn_flags, 128);
+        assert!(findings.is_empty());
+    }
+
+    #[test]
+    fn rajaxx_keeps_his_spawn_distance_and_template_flags_use_source_precedence() {
+        let source = spawn_source(
+            "INSERT INTO creature (guid,id,visibility_mod) VALUES(112998,15341,100);",
+            "",
+        );
+        let mut findings = Findings::new();
+        let rests = spawn_rests(&source, &HashSet::from([112998]), &mut findings).unwrap();
+        let load = spawn_load(&[(112998, 15341, 0., 0., 0., 0., 0, 300, 509)], &rests);
+        assert_eq!(
+            load.rows[0].get("visibility_mod"),
+            Some(&Value::Float(100.))
+        );
+        assert!(findings.is_empty());
+        assert_eq!(template_visibility(0x8000_0000, 0x300), 200.);
+        assert_eq!(template_visibility(0, 0x300), 400.);
+        assert_eq!(
+            template_visibility(0, 0x200),
+            lyracore_shared::terrain::ADT_SIZE
+        );
+        assert_eq!(
+            mapped_traits(0x2000_0000, &STATIC_FLAGS_1_TRAITS),
+            creature_traits::FLOATING
+        );
+        assert_eq!(
+            mapped_traits(0x40000, &EXTRA_FLAGS_TRAITS),
+            creature_traits::FRIENDLY_ONLY
+        );
     }
 
     #[test]
@@ -3403,8 +3729,8 @@ pub(crate) mod tests {
         let source = spawn_source(
             "INSERT INTO creature (guid, id, spawn_flags, spawntimesecsmin, spawntimesecsmax, \
              health_percent, mana_percent, visibility_mod) VALUES \
-             (1, 5090042, 129, 300, 300, 100, 0, 0), (2, 5090042, 0, 300, 120, 100, 100, 0), \
-             (3, 5090042, 0, 300, 300, 60, 100, 100);",
+             (1, 5090042, 257, 300, 300, 100, 0, 0), (2, 5090042, 0, 300, 120, 100, 100, 0), \
+             (3, 5090042, 0, 300, 300, 60, 100, -1);",
             "INSERT INTO creature_addon (guid, display_id, equipment_id, stand_state, auras) \
              VALUES (1, 4449, 0, 9, '1 2 3 4 5');",
         );
@@ -3420,8 +3746,7 @@ pub(crate) mod tests {
         assert_eq!(reported("creatures.respawn-range"), ["2"]);
         assert_eq!(reported("creatures.spawn-distance"), ["3"]);
         assert_eq!(reported("creatures.addon-state"), ["1"]);
-        assert_eq!(reported("creatures.addon-display"), ["1"]);
-        assert_eq!(reported("creatures.addon-equipment"), ["1"]);
+
         assert_eq!(reported("creatures.auras"), ["creature_addon:1"]);
         assert_eq!(reported("creatures.spawn-resources"), Vec::<&str>::new());
     }
@@ -3505,7 +3830,7 @@ pub(crate) mod tests {
         let connection = source.fixture_connection();
         connection
             .execute(
-                "UPDATE creature_template SET flags_extra = 20, static_flags1 = 16384",
+                "UPDATE creature_template SET flags_extra = 20, static_flags1 = 49152",
                 [],
             )
             .unwrap();
@@ -3517,12 +3842,11 @@ pub(crate) mod tests {
             None,
             &mut loads,
             &mut Findings::new(),
-            &BTreeMap::new(),
         )
         .unwrap();
         assert_eq!(
             crate::load::loaded_text(&loads, "game_creature_defense"),
-            ["entry=5090042,no_parry=true,no_block=true,no_defense=true,immune_to_area=false"]
+            ["entry=5090042,no_parry=true,no_block=true,no_defense=true,immune_to_area=false,no_spell_defense=true"]
         );
     }
 
@@ -3542,12 +3866,11 @@ pub(crate) mod tests {
             None,
             &mut loads,
             &mut findings,
-            &BTreeMap::new(),
         )
         .unwrap();
         assert_eq!(
             crate::load::loaded_text(&loads, "game_creature_defense"),
-            ["entry=5090042,no_parry=false,no_block=false,no_defense=false,immune_to_area=true"]
+            ["entry=5090042,no_parry=false,no_block=false,no_defense=false,immune_to_area=true,no_spell_defense=false"]
         );
         assert!(!findings.contains_key("creatures.template-behavior"));
     }
@@ -3572,7 +3895,6 @@ pub(crate) mod tests {
             None,
             &mut loads,
             &mut findings,
-            &BTreeMap::new(),
         )
         .unwrap();
         assert_eq!(
@@ -3605,7 +3927,6 @@ pub(crate) mod tests {
             None,
             &mut loads,
             &mut findings,
-            &BTreeMap::new(),
         )
         .unwrap();
         assert_eq!(
@@ -3638,7 +3959,6 @@ pub(crate) mod tests {
             None,
             &mut loads,
             &mut Findings::new(),
-            &BTreeMap::new(),
         )
         .unwrap();
         let first = 5090042u64 << 8;
@@ -3655,6 +3975,64 @@ pub(crate) mod tests {
                     first + 2
                 ),
             ]
+        );
+    }
+
+    #[test]
+    fn fractional_sight_keeps_an_indexed_upper_bound_and_exact_distance() {
+        let source = template_source();
+        source
+            .fixture_connection()
+            .execute_batch("UPDATE creature_template SET detection_range=17.25")
+            .unwrap();
+        let mut loads = vec![];
+        templates(
+            &source,
+            &HashSet::from([5090042]),
+            &HashSet::new(),
+            None,
+            &mut loads,
+            &mut Findings::new(),
+        )
+        .unwrap();
+        assert_eq!(template_value(&loads, "aggro_range"), Value::Int(18));
+        assert_eq!(
+            template_value(&loads, "aggro_shortfall"),
+            Value::Float(0.75)
+        );
+    }
+
+    #[test]
+    fn static_summon_flags_and_authored_habitats_reach_the_template() {
+        for (label, inhabit, expected) in [(0x40000, 2, 2), (0x80000, 1, 1), (0, 0, 7)] {
+            let source = template_source();
+            source.fixture_connection().execute(
+                "UPDATE creature_template SET static_flags1 = ?1, static_flags2 = 32, inhabit_type = ?2",
+                [label | 0x2000, inhabit],
+            ).unwrap();
+            let mut loads = Vec::new();
+            let mut findings = Findings::new();
+            templates(
+                &source,
+                &HashSet::from([5090042]),
+                &HashSet::new(),
+                None,
+                &mut loads,
+                &mut findings,
+            )
+            .unwrap();
+            assert_eq!(template_value(&loads, "inhabit_type"), Value::Int(expected));
+            assert_eq!(template_value(&loads, "creator_loot"), Value::Bool(true));
+            assert_eq!(template_value(&loads, "no_owner_threat"), Value::Bool(true));
+            assert!(!findings.contains_key("creatures.static-behavior"));
+        }
+    }
+
+    #[test]
+    fn ignore_combat_sets_initial_reaction_without_permanently_disabling_sight() {
+        assert_eq!(
+            mapped_traits(STATIC_FLAG_IGNORE_COMBAT, &STATIC_FLAGS_1_TRAITS),
+            creature_traits::PASSIVE
         );
     }
 
@@ -3681,7 +4059,6 @@ pub(crate) mod tests {
                 None,
                 &mut loads,
                 &mut Findings::new(),
-                &BTreeMap::new(),
             )
             .unwrap();
             assert_eq!(template_value(&loads, "aggro_range"), Value::Int(expected));
@@ -3710,7 +4087,6 @@ pub(crate) mod tests {
             None,
             &mut loads,
             &mut Findings::new(),
-            &BTreeMap::new(),
         )
         .unwrap();
         assert_eq!(
@@ -3735,7 +4111,6 @@ pub(crate) mod tests {
             None,
             &mut loads,
             &mut findings,
-            &BTreeMap::new(),
         )
         .unwrap();
         assert_eq!(
@@ -3764,7 +4139,6 @@ pub(crate) mod tests {
                 None,
                 &mut loads,
                 &mut Findings::new(),
-                &BTreeMap::new(),
             )
             .unwrap();
             (
@@ -3867,7 +4241,6 @@ pub(crate) mod tests {
             None,
             &mut loads,
             &mut Findings::new(),
-            &BTreeMap::new(),
         )
         .unwrap();
         for (column, value) in [("mana", 600u32), ("max_level_mana", 660), ("unit_class", 8)] {
@@ -3943,6 +4316,32 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn cyclic_patrol_uses_ordered_positions_without_waypoint_actions() {
+        let connection = rusqlite::Connection::open_in_memory().unwrap();
+        connection.execute_batch("CREATE TABLE creature_movement (id INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
+        INSERT INTO creature_movement VALUES (3343,2,0,4,5,6,7,1000,1,2),(3343,1,0,1,2,3,0,0,0,0);
+        CREATE TABLE creature_movement_template (entry INTEGER);
+        CREATE TABLE creature_movement_special (id INTEGER);
+        CREATE TABLE creature_movement_scripts (id INTEGER);
+        INSERT INTO creature_movement_scripts VALUES (7);").unwrap();
+        let mut loads = Vec::new();
+        waypoints(
+            &crate::world_source::WorldSource::fixture(connection),
+            &[(3343, 8964, 0., 0., 0., 0., 3, 60, 0)],
+            &mut loads,
+        )
+        .unwrap();
+        let guid = world_guid(8964, 3343);
+        assert_eq!(
+            crate::load::loaded_text(&loads, "game_creature_waypoint"),
+            [
+                format!("id=1,creature_guid={guid},x=1,y=2,z=3,{PASSED},source_point=1"),
+                format!("id=2,creature_guid={guid},x=4,y=5,z=6,{PASSED},source_point=2"),
+            ]
+        );
+    }
+
+    #[test]
     fn only_waypoint_movement_emits_source_paths() {
         let connection = rusqlite::Connection::open_in_memory().unwrap();
         connection.execute_batch("CREATE TABLE creature_movement (id INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
@@ -3981,7 +4380,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn scripted_immunity_does_not_make_imported_creatures_unattackable() {
+    fn both_immunities_survive_alongside_rank_flags() {
         let row = numbers(
             "creature_template",
             &[
@@ -3990,7 +4389,7 @@ pub(crate) mod tests {
                 ("rank", "3"),
             ],
         );
-        assert_eq!(flags(&row, 0).unwrap().0, 0x40);
+        assert_eq!(flags(&row).unwrap().0, 0x340);
     }
 
     #[test]
@@ -4035,7 +4434,7 @@ pub(crate) mod tests {
                 ("rank", "1"),
             ],
         );
-        assert_eq!(flags(&row, 0).unwrap(), (0x0200_9040, 0x7f));
+        assert_eq!(flags(&row).unwrap(), (0x0200_9340, 0x7f));
         let row = numbers(
             "creature_template",
             &[
@@ -4044,23 +4443,54 @@ pub(crate) mod tests {
                 ("rank", "0"),
             ],
         );
-        assert_eq!(flags(&row, 0).unwrap(), (0, 0));
+        assert_eq!(flags(&row).unwrap(), (0, 0));
     }
 
     #[test]
-    fn only_immunity_bits_with_a_proven_clear_are_restored() {
-        let row = numbers(
-            "creature_template",
-            &[
-                ("static_flags1", "96"),
-                ("static_flags2", "0"),
-                ("rank", "0"),
-            ],
-        );
-        assert_eq!(flags(&row, 0).unwrap().0, 0);
-        assert_eq!(flags(&row, 0x20).unwrap().0, 0x100);
-        assert_eq!(flags(&row, 0x40).unwrap().0, 0x200);
+    fn player_and_creature_immunity_are_independent_at_spawn() {
+        for (bits, expected) in [("32", 0x100), ("64", 0x200), ("96", 0x300)] {
+            let row = numbers(
+                "creature_template",
+                &[
+                    ("static_flags1", bits),
+                    ("static_flags2", "0"),
+                    ("rank", "0"),
+                ],
+            );
+            assert_eq!(flags(&row).unwrap().0, expected);
+        }
     }
+    #[test]
+    fn level_zero_keeps_catalogue_data_without_a_class_stat_lookup() {
+        let source = template_source();
+        source
+            .fixture_connection()
+            .execute_batch("UPDATE creature_template SET level_min=0, level_max=0")
+            .unwrap();
+        let mut loads = vec![];
+        let entries = HashSet::from([5090042]);
+        templates(
+            &source,
+            &entries,
+            &HashSet::new(),
+            None,
+            &mut loads,
+            &mut Findings::new(),
+        )
+        .unwrap();
+        assert_eq!(template_value(&loads, "level"), Value::Int(0));
+        assert!(crate::load::loaded_text(&loads, "game_creature_level_stats").is_empty());
+        assert!(templates(
+            &source,
+            &entries,
+            &entries,
+            None,
+            &mut vec![],
+            &mut Findings::new()
+        )
+        .is_err());
+    }
+
     #[test]
     fn imported_creatures_cannot_use_the_operator_template_range() {
         let source = template_source();
@@ -4075,7 +4505,6 @@ pub(crate) mod tests {
             None,
             &mut Vec::new(),
             &mut Findings::new(),
-            &BTreeMap::new(),
         )
         .unwrap_err();
         assert!(
@@ -4097,7 +4526,6 @@ pub(crate) mod tests {
             None,
             &mut loads,
             &mut Findings::new(),
-            &BTreeMap::new(),
         )
         .unwrap();
         let rows = crate::load::loaded_text(&loads, "game_creature_display");
@@ -4120,7 +4548,6 @@ pub(crate) mod tests {
             None,
             &mut loads,
             &mut Findings::new(),
-            &BTreeMap::new(),
         )
         .unwrap();
         let displays = crate::load::loaded_text(&loads, "game_creature_display");
@@ -4267,6 +4694,21 @@ pub(crate) mod tests {
             Some(crate::load::Value::Int(value)) => *value,
             other => panic!("{column} is {other:?}"),
         }
+    }
+
+    #[test]
+    fn relay_roots_include_every_occupied_spell_slot_once() {
+        let source = spell_list_source(
+            "spellId_1=116, scriptId_1=7621, scriptId_2=12, spellId_5=133, \
+             scriptId_5=7621, spellId_8=2136, scriptId_8=12540",
+        );
+        assert_eq!(
+            creature_spell_roots(&source).unwrap(),
+            BTreeSet::from([
+                (ScriptTable::CreatureSpell, 7621),
+                (ScriptTable::CreatureSpell, 12540)
+            ])
+        );
     }
 
     #[test]
@@ -4451,7 +4893,6 @@ pub(crate) mod tests {
             None,
             &mut loads,
             &mut Findings::new(),
-            &BTreeMap::new(),
         )
         .unwrap();
         let connection = rusqlite::Connection::open_in_memory().unwrap();

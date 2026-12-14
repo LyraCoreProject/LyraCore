@@ -6,6 +6,14 @@ use spacetimedb::{table, ReducerContext, Table};
 use crate::actor::{ActionRefusal, ActionRefusalKind};
 use crate::{game_area_trigger, game_world_entity};
 
+#[table(accessor = game_areatrigger_locale)]
+pub struct AreatriggerLocale {
+    #[primary_key]
+    pub key: u64,
+    pub message: String,
+}
+crate::outside_table_catalog!(game_areatrigger_locale);
+
 #[table(accessor = game_areatrigger_teleport)]
 pub struct AreatriggerTeleport {
     #[primary_key]
@@ -23,6 +31,28 @@ pub struct AreatriggerTeleport {
     pub required_level: u32,
     #[default("")]
     pub message: String,
+}
+
+fn localized_refusal(
+    fallback: String,
+    base: &str,
+    lookup: impl FnOnce() -> Option<String>,
+) -> String {
+    if base.is_empty() {
+        return fallback;
+    }
+    lookup().filter(|s| !s.is_empty()).unwrap_or(fallback)
+}
+
+#[test]
+fn portal_translation_only_replaces_an_authored_refusal() {
+    let choose = |base, translated: Option<&str>| {
+        localized_refusal("fallback".into(), base, || translated.map(str::to_owned))
+    };
+    assert_eq!(choose("base", Some("Übersetzung")), "Übersetzung");
+    assert_eq!(choose("base", Some("")), "fallback");
+    assert_eq!(choose("base", None), "fallback");
+    assert_eq!(choose("", Some("unused")), "fallback");
 }
 
 impl AreatriggerTeleport {
@@ -532,7 +562,18 @@ fn start_trigger_script(ctx: &ReducerContext, player: &crate::WorldEntity, trigg
     let player_guid = player.guid;
     let trigger = ctx.db.game_area_trigger().id().find(trigger_id);
     let script_id = trigger.as_ref().map_or(0, |row| row.script_id);
+    // Legacy direct entries may lack a volume row.
+    if trigger.is_none() && trigger_id == 3626 {
+        crate::creatures::blackwing::enter_vael_room(ctx, player);
+    }
+    let mut handler = trigger_id;
     if let Some(trigger) = trigger {
+        handler = named::handler(&trigger.script_name, trigger_id);
+        if player.instance_id != 0
+            && !crate::encounter::dungeons::script_enabled(ctx, player.map_id)
+        {
+            handler = 0;
+        }
         if trigger.condition_id != 0
             && !crate::condition::Check::for_character(ctx, player_guid)
                 .source(crate::condition::Party::Unit(player_guid))
@@ -541,21 +582,21 @@ fn start_trigger_script(ctx: &ReducerContext, player: &crate::WorldEntity, trigg
             return;
         }
         if !take_trigger_cooldown(ctx, player.instance_id, trigger_id, trigger.cooldown)
-            || named::run(ctx, player, &trigger)
+            || named::run(ctx, player, &trigger, handler)
         {
             return;
         }
     }
     // Map::StartAreaTriggerScript precedes the ordinary exploration objective.
     match scripted_credit(
-        trigger_id,
+        handler,
         player.dead,
         || crate::auth::is_game_master(ctx, player_guid),
         |quest| crate::quest::quest_is_incomplete(ctx, player_guid, quest),
     ) {
         Some(TriggerCredit::Event(quest)) => {
             crate::quest::event_happened(ctx, player_guid, quest);
-            if named::after_event_credit(ctx, player, trigger_id) {
+            if named::after_event_credit(ctx, player, handler) {
                 return;
             }
         }
@@ -583,10 +624,11 @@ pub(crate) fn apply_enter_areatrigger(ctx: &ReducerContext, player_guid: u64, tr
     let Some(player) = ctx.db.game_world_entity().guid().find(player_guid) else {
         return;
     };
-    start_trigger_script(ctx, &player, trigger_id);
-    if trigger_id == 3626 {
-        crate::creatures::blackwing::enter_vael_room(ctx, &player);
+    if trigger_id == 522 && !crate::creatures::affray::start(ctx, &player) {
+        return;
     }
+    start_trigger_script(ctx, &player, trigger_id);
+
     let dead = player.dead;
     // vmangos credits an exploration objective to a living Character only.
     if !dead {
@@ -615,6 +657,19 @@ pub(crate) fn apply_enter_areatrigger(ctx: &ReducerContext, player_guid: u64, tr
     };
     if let Err(message) = portal.check_entry(ctx, &player) {
         if !message.is_empty() {
+            // HandleAreaTriggerOpcode uses the packet id even when a ghost's
+            // destination has been redirected to a different entrance.
+            let message = localized_refusal(message, &portal.message, || {
+                let locale = crate::native::world_session(ctx, player_guid)?.locale;
+                if locale == 0 {
+                    return None;
+                }
+                ctx.db
+                    .game_areatrigger_locale()
+                    .key()
+                    .find((u64::from(trigger_id) << 8) | u64::from(locale))
+                    .map(|row| row.message)
+            });
             crate::native::battleground::area_trigger_message(ctx, player_guid, &message);
         }
         return;

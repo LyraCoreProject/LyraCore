@@ -17,6 +17,8 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/world_import_loot_tests.rs", function = "sub_basis_point_drops_use_the_full_draw", rung = "unit" },
+    { path = "importer/src/world_import_quests_tests.rs", function = "reward_mail_rolls_references_groups_conditions_and_stack_ranges", rung = "unit" },
     { path = "importer/src/world_import_quests_tests.rs", function = "source_items_do_not_consume_delivery_slots", rung = "unit" },
     { path = "module/src/loot/mod.rs", function = "the_dull_iron_key_uses_a_source_count_and_unspecified_counts_use_stacks", rung = "unit" },
     { path = "module/tests/conditions.rs", function = "an_instance_chest_checks_loot_against_its_original_spawn", rung = "durable_module" },
@@ -53,18 +55,6 @@ symbol = "LootTemplate::Process"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Quest reward mail requires one unconditional, guaranteed attachment with a maximum count of one. Grouped drops and references are also rejected."
-path = "importer/src/world_import.rs"
-symbol = "build_mail_loot"
-evidence = "conformance/vmangos-port-census/quests.md: used mail loot has only one unconditional item."
-
-[[known_gaps]]
-description = "An independent positive loot chance below one basis point is clamped to one basis point."
-path = "importer/src/world_import_loot.rs"
-symbol = "basis_points"
-evidence = "conformance/vmangos-port-census/loot.md: source chance conversion."
 
 [[known_gaps]]
 description = "The Module settles ordinary conditional drops at fill when the condition holds for all, one or none of the looters. A later change can leave a drop visible or keep it from appearing. For example, using the Ectoplasmic Distiller after the kill cannot restore a discarded drop. Chest rows and ordinary rows shared by some but not all looters keep their conditions. Quest drops save eligible viewers and recheck the condition on collection."

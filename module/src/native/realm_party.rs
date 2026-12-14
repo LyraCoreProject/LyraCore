@@ -330,9 +330,7 @@ pub(super) fn facts(ctx: &ReducerContext, guid: u64, online: bool) -> Option<Par
         name: character.name,
         race: character.race,
         class: character.class,
-        chat_tag: super::available_entity(ctx, guid).map_or(0, |entity| {
-            lyracore_shared::chat::chat_tag_for(entity.player_flags)
-        }),
+        chat_tag: super::available_entity(ctx, guid).map_or(0, |entity| entity.chat_tag()),
         identity: crate::tables::RETIRED_OWNER_IDENTITY,
         online,
         stats: online

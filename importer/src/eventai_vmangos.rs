@@ -310,6 +310,17 @@ pub(crate) fn include_required_templates(
     source: &impl TableRows,
     entries: &mut HashSet<u64>,
 ) -> Result<()> {
+    for (actor, summons) in [
+        (4490u64, &[4100u64][..]),
+        (4968, &[10955]),
+        (10936, &[10926]),
+        (11831, &[15009, 15010]),
+        (16052, &[16095]),
+    ] {
+        if entries.contains(&actor) {
+            entries.extend(summons.iter().copied());
+        }
+    }
     // Shadowfang's Worg comes from spell 7107 and the Voidwalkers from generic script 9536.
     if entries.contains(&3854) {
         entries.insert(5058);
@@ -414,34 +425,6 @@ pub(crate) fn include_required_templates(
     }
 }
 
-pub(crate) fn restorable_immunities(
-    source: &impl TableRows,
-    entries: &HashSet<u64>,
-) -> Result<BTreeMap<u64, u32>> {
-    let rows = source.columns("creature_template", &["entry", "static_flags1"])?;
-    let mut templates = HashSet::new();
-    let mut candidates = BTreeMap::new();
-    for row in rows.iter() {
-        let entry = row.number::<u64>("entry")?;
-        templates.insert(entry);
-        let flags = row.number::<u32>("static_flags1")? & 0x60;
-        if flags != 0 && entries.contains(&entry) {
-            candidates.insert(entry, flags);
-        }
-    }
-    if candidates.is_empty() {
-        return Ok(BTreeMap::new());
-    }
-    Ok(Source::read(source)?
-        .spawn_immunity_clears(&templates)
-        .into_iter()
-        .filter_map(|(entry, mask)| {
-            let restored = candidates.get(&entry).copied().unwrap_or(0) & mask;
-            (restored != 0).then_some((entry, restored))
-        })
-        .collect())
-}
-
 type Predicates = (BTreeMap<u32, Option<String>>, BTreeSet<u32>);
 
 /// Each condition's EventAI predicate, and the conditions the shared evaluator answers.
@@ -499,25 +482,6 @@ fn whole(id: u32, conditions: &crate::conditions::Conditions) -> Option<String> 
     crate::conditions::unavailable(id, conditions)
         .is_none()
         .then(|| format!("condition.{id}"))
-}
-
-// SpellModMgr creates missing spell_mod entries within the template store's bounds.
-// Effect overrides alone cannot create spells. Keep this projection in sync with
-// SpellMods::custom_templates without loading all the effect fields for EventAI.
-fn eventai_spells(
-    source: &(impl TableRows + ?Sized),
-    templates: impl Iterator<Item = u32>,
-) -> Result<BTreeSet<u32>> {
-    let mut spells: BTreeSet<_> = templates.collect();
-    if let Some(&highest) = spells.last() {
-        for row in source.columns("spell_mod", &["Id"])?.iter() {
-            let id = row.number::<u32>("Id")?;
-            if id <= highest {
-                spells.insert(id);
-            }
-        }
-    }
-    Ok(spells)
 }
 
 impl Source {
@@ -584,7 +548,7 @@ impl Source {
                 ))
             })
             .collect::<Result<std::collections::HashMap<_, _>>>()?;
-        let spells = eventai_spells(source, ranges.keys().copied())?;
+        let spells: BTreeSet<_> = ranges.keys().copied().collect();
         let mut guardian_entries = BTreeMap::new();
         if spells.contains(&5200) {
             for row in source
@@ -730,11 +694,7 @@ impl Source {
         ];
         // SpellModMgr creates missing spell_mod templates before applying zero-based
         // spell_effect_mod slots. The same rows must be legal EventAI casts and starters.
-        let mods = crate::vmangos_spell::SpellMods::load(dump)?;
-        let templates = dump.columns("spell_template", &columns)?;
-        let custom = mods.custom_templates(&templates, &columns)?;
-        for template in templates.iter().chain(&custom) {
-            let row = mods.apply(template)?;
+        for row in dump.columns("spell_template", &columns)?.iter() {
             let spell = row.number("entry")?;
             self.spells.insert(spell);
             for slot in 1..=3 {
@@ -763,6 +723,11 @@ impl Source {
         let mut definitions: BTreeMap<u32, Vec<String>> = BTreeMap::new();
         let mut findings = Findings::new();
         let mut used_texts = BTreeSet::new();
+        used_texts.extend(
+            [4403, 4564, 4561, 4558, 4560, 4559, 4583, 4484, 8546]
+                .into_iter()
+                .filter(|id| self.broadcasts.contains_key(id)),
+        );
         // Native scripts reference negative IDs outside the EventAI command graph.
         used_texts.extend(self.broadcasts.range((1u32 << 31)..).map(|(&id, _)| id));
         // Eastern Plaguelands defense messages have no creature speaker.
@@ -780,12 +745,14 @@ impl Source {
                 9682,
                 &[
                     5216, 5217, 5222, 5223, 5224, 5225, 5227, 5228, 5229, 5230, 5221, 5231, 5232,
+                    5249, 5265,
                 ],
             ),
             (
                 1978,
                 &[481, 482, 484, 534, 535, 536, 537, 538, 539, 541, 543, 544],
             ),
+            (10936, &[7397, 7398, 7399, 7400, 7401, 7402, 7403]),
             (1379, &[510, 1936, 511, 498]),
             (3439, &[1031, 1039, 1032, 1040, 1033, 1043, 1041, 1044]),
             (
@@ -815,6 +782,19 @@ impl Source {
             (7850, &[3881, 3948, 3929]),
             (7897, &[3927, 3949]),
             (8400, &[4391, 4392, 4393, 4394, 4395, 4396, 4397, 4398]),
+            (6238, &[2421]),
+            (6248, &[2301, 2318, 2355, 2320]),
+            (7956, &[4079, 4080, 4081, 5285, 4122, 4123, 4124, 4125]),
+            (8579, &[10456, 10457]),
+            (
+                9999,
+                &[
+                    5393, 5394, 5395, 5396, 5397, 5398, 5399, 5400, 5401, 5402, 5403, 5404,
+                ],
+            ),
+            (9997, &[5405, 5406]),
+            (14530, &[9785]),
+            (14503, &[9726]),
             (9623, &[5062, 5063, 5156, 5157, 5158, 5159]),
             (10427, &[5648, 5654, 5683]),
             (10646, &[5926, 5927, 5928, 5929, 5930]),
@@ -829,11 +809,35 @@ impl Source {
                     11323, 11324, 11326, 11327, 11329,
                 ],
             ),
-            (14720, &[11525, 11526, 11529]),
+            (
+                14720,
+                &[
+                    7237, 11525, 11526, 11527, 11528, 11529, 11538, 11540, 11541, 11563, 11614,
+                    11615, 11616, 11619, 11620, 11621, 11622, 11623, 11624, 11625, 11626, 11627,
+                    11628, 11629, 11630, 11631, 11646, 11647, 11648, 11651,
+                ],
+            ),
+            (
+                15183,
+                &[
+                    10762, 10829, 10830, 10831, 10832, 10833, 10836, 10837, 10838, 10839, 10840,
+                    10841, 10842, 10843, 10844, 10845, 10846, 10847, 10848, 10849, 10850, 10851,
+                    10852, 10853, 10854,
+                ],
+            ),
+            (
+                15381,
+                &[
+                    10901, 10902, 10903, 10904, 10907, 10908, 10909, 10910, 10911, 10912, 10913,
+                    10914, 10915, 10916, 10917, 10920, 10921, 10922, 10923, 10924, 10925, 10926,
+                    10927, 10928, 10929, 10930, 10931, 10932, 10933, 10934, 10935,
+                ],
+            ),
             (14887, &[10880, 10881][..]),
             (14888, &[10883, 10882]),
             (14889, &[10885, 10884]),
             (14890, &[10886, 10887]),
+            (15625, &[11269]),
             (13716, &[8948, 8949, 8950, 8951, 8952, 8953, 8954, 8955][..]),
             (14353, &[9348, 9411][..]),
             (12464, &[7797]),
@@ -841,7 +845,24 @@ impl Source {
             (11486, &[9407]),
             (11497, &[9504, 9505]),
             (11498, &[9507]),
-            (14325, &[9418, 9477, 9478]),
+            (16226, &[12118]),
+            (14325, &[9416, 9418, 9424, 9477, 9478]),
+            (14482, &[9768]),
+            (14483, &[9768]),
+            (14506, &[9727]),
+            (14494, &[9648, 9649, 9655, 9728]),
+            (
+                14484,
+                &[
+                    9683, 9680, 9682, 9653, 9650, 9652, 9654, 9712, 9713, 9714, 9715,
+                ],
+            ),
+            (
+                14485,
+                &[
+                    9683, 9680, 9682, 9653, 9650, 9652, 9654, 9712, 9713, 9714, 9715,
+                ],
+            ),
             (
                 11946,
                 &[10245, 10377, 10376, 8844, 8845, 8846, 8847, 8848, 8849],
@@ -852,6 +873,25 @@ impl Source {
             ),
             (11947, &[10055, 10378, 10057]),
             (11949, &[10054, 10375, 10056]),
+            (12159, &[9038]),
+            (13437, &[8793, 10349, 10358]),
+            (13438, &[8796, 10351]),
+            (13439, &[8799, 10353, 10357]),
+            (13441, &[8903, 8887, 8890, 8891]),
+            (13577, &[8903, 8905, 8906, 8908]),
+            (12096, &[9050, 8907, 8908]),
+            (12097, &[9050, 8913, 8891]),
+            (13176, &[8718, 8719, 8723]),
+            (13257, &[8718, 8719, 8723]),
+            (13179, &[8667, 10339, 10341]),
+            (13180, &[8669, 10342, 10343]),
+            (13181, &[8671, 10346, 10347]),
+            (13236, &[8632, 8626]),
+            (13442, &[8735]),
+            (13256, &[8616, 8617, 8618, 8740]),
+            (13419, &[8736, 8737, 8739]),
+            (13446, &[8906]),
+            (13449, &[8890]),
             (15209, &[10686, 10694, 10695, 10696]),
             (15211, &[10686, 10694, 10695, 10696]),
             (15212, &[10686, 10694, 10695, 10696]),
@@ -895,7 +935,28 @@ impl Source {
             (11136, &[6451, 6452, 6453, 6454, 6455]),
             (3976, &[12389, 12390, 12470, 12472, 12469, 12471, 12473]),
             (3977, &[2973]),
-            (10440, &[11812, 11813, 11814, 11815]),
+            (10439, &[6425]),
+            (10394, &[6415]),
+            (10440, &[6398, 11812, 11813, 11814, 11815]),
+            (
+                14494,
+                &[
+                    9648, 9649, 9655, 9728, 9682, 9680, 9683, 9654, 9652, 9650, 9653, 9712, 9713,
+                    9714, 9715,
+                ],
+            ),
+            (
+                16394,
+                &[
+                    12329, 12327, 12326, 12342, 12343, 12330, 12328, 12325, 12318, 12331,
+                ],
+            ),
+            (
+                16382,
+                &[
+                    12329, 12327, 12326, 12342, 12343, 12330, 12328, 12325, 12318, 12331,
+                ],
+            ),
             (16031, &[11816, 11817, 11931]),
             (16143, &[12420, 12421, 12422, 12243]),
             (
@@ -937,7 +998,6 @@ impl Source {
             (3679, &[1268, 1269, 1271, 1272, 2103]),
             (8929, &[5429]), // Moira also speaks after changing to the High Priestess.
             (620, &[4714, 5170]),
-            (14503, &[9726]),
             (
                 14500,
                 &[9702, 9703, 9704, 9705, 9706, 9769, 9770, 9771, 9742],
@@ -954,6 +1014,20 @@ impl Source {
             (9678, &[5203]),
             (9679, &[5218]),
             (9680, &[5258]),
+            (9500, &[5000, 5001, 5002]),
+            (9503, &[5003, 5166, 5167, 5168, 5169, 5172, 5281]),
+            (9502, &[5300]),
+            (10429, &[5722, 5672, 5678, 5673, 5674]),
+            (
+                10162,
+                &[
+                    5635, 5640, 5709, 5720, 5721, 5824, 5665, 5671, 5666, 5667, 5668, 5669, 5664,
+                    5719,
+                ],
+            ),
+            (8895, &[5389, 5390]),
+            (9545, &[5263, 5264, 5265]),
+            (10096, &[5441, 5442, 5443, 5444, 5445, 5446]),
             (12858, &[8284, 8278, 8282, 8280, 8281]),
             (6177, &[2281]),
             (6172, &[2283]),
@@ -1012,8 +1086,9 @@ impl Source {
             (16446, &[10755]),
             (17079, &[13476, 13477, 13478, 13469]),
             (17080, &[13479, 13480, 13481, 13470]),
-            (8891, &[5271]),   // at_shadowforge_bridge
-            (15963, &[11700]), // TwinsIntroDialogue
+            (8891, &[5271]),                                // at_shadowforge_bridge
+            (10096, &[5441, 5442, 5443, 5444, 5445, 5446]), // Ring of Law
+            (15963, &[11700]),                              // TwinsIntroDialogue
             (15276, &[11453, 11702, 11707, 11709]),
             (15275, &[11706, 11708, 11710]),
         ] {
@@ -1050,9 +1125,9 @@ impl Source {
         let mut used_commands = BTreeSet::new();
         for event in &self.events {
             if !entries.contains(&u64::from(event.entry))
-                // CreatureAISelector gives a script's GetAI precedence over EventAI: npc_obsidion,
-                // npc_golem_lord_argelmach and npc_archmage_tervosh.
-                || matches!(event.entry, 8400 | 8983 | 4967)
+                // CreatureAISelector gives the named AI precedence. In particular, the
+                // peasants roll Death's Door on a shot and the horse summons one spirit.
+                || matches!(event.entry, 771 | 8400 | 8983 | 4967 | 14484 | 14485 | 14502)
                 || !self.event_ai_entries.contains(&event.entry)
                 || event.flags & 16 != 0
             {
@@ -1139,57 +1214,6 @@ impl Source {
             "findings": findings.into_iter().map(|(code, source_ids)| serde_json::json!({"code":format!("eventai.{code}"),"classification":"unsupported","occurrences":source_ids.len(),"source_ids":source_ids})).collect::<Vec<_>>()
         });
         (plan, manifest)
-    }
-
-    fn spawn_immunity_clears(&self, templates: &HashSet<u64>) -> BTreeMap<u64, u32> {
-        let scripts = delayed::Scripts::compile(self, templates);
-        let mut cleared = BTreeMap::new();
-        for event in &self.events {
-            if event.kind != 11
-                || event.chance != 100
-                || event.flags & (2 | 16) != 0
-                || event.inverse_phases & 1 != 0
-                || !self.event_ai_entries.contains(&event.entry)
-                || self
-                    .predicates
-                    .get(&event.condition)
-                    .and_then(Option::as_deref)
-                    != Some("always")
-            {
-                continue;
-            }
-            let Ok((_, compiled)) = self.compile_event(event, templates, &scripts) else {
-                continue;
-            };
-            if !compiled.aborts.is_empty() || compiled.guards.iter().any(|&id| id != 0) {
-                continue;
-            }
-            let mut mask = 0;
-            // A conditional stop can prevent later changes in its own action list.
-            let mut start = 0;
-            for end in compiled.ends {
-                for instruction in &compiled.instructions[start..end as usize] {
-                    if instruction
-                        .rsplit('/')
-                        .next()
-                        .is_some_and(|action| action.starts_with("terminate-condition:"))
-                    {
-                        break;
-                    }
-                    match instruction.as_str() {
-                        "unit-flags:clear:immune-to-players" => mask |= 0x20,
-                        "unit-flags:clear:immune-to-creatures" => mask |= 0x40,
-                        "unit-flags:clear:immune-to-players-and-creatures" => mask |= 0x60,
-                        _ => {}
-                    }
-                }
-                start = end as usize;
-            }
-            if mask != 0 {
-                *cleared.entry(u64::from(event.entry)).or_default() |= mask;
-            }
-        }
-        cleared
     }
 
     fn compile_event(
@@ -3262,6 +3286,40 @@ mod tests {
     }
 
     #[test]
+    fn horde_axe_thrower_keeps_both_position_guards_on_its_idle_moves() {
+        let mut source = source();
+        source.evaluable.extend([487, 488]);
+        let mut rule = event([945804, 0, 0]);
+        rule.kind = 1;
+        rule.entry = 9458;
+        rule.flags = 1;
+        rule.params = [0, 30000, 20000, 30000];
+        let moves = [
+            (487, [-288.089, -1874.42, 92.743, 5.0]),
+            (488, [-219.482, -1930.82, 93.553, 5.0]),
+        ]
+        .into_iter()
+        .map(|(condition, position)| Command {
+            condition,
+            position,
+            flags: 4,
+            ..step(3, [3, 0, 5, 0])
+        })
+        .collect();
+        source.scripts.insert(945804, moves);
+        let entries = HashSet::from([9458]);
+        let (encoded, compiled) = source
+            .compile_event(
+                &rule,
+                &entries,
+                &delayed::Scripts::compile(&source, &entries),
+            )
+            .unwrap();
+        assert_eq!(compiled.guards, [487, 488]);
+        assert!(encoded.contains("-288.089") && encoded.contains("-219.482"));
+    }
+
+    #[test]
     fn a_command_guard_is_not_promoted_to_an_event_condition() {
         let mut source = source();
         let mut gated = step(44, [1, 0, 0, 0]);
@@ -3455,12 +3513,19 @@ mod tests {
         database
             .fixture_connection()
             .execute_batch(
-                "INSERT INTO spell_mod (Id) VALUES (33007),(33020),(33021),(33029),(33393);
+                "DELETE FROM spell_template;
+                 INSERT INTO spell_template (entry,build) VALUES (42,5875),(33392,5875);
+                 INSERT INTO spell_mod (Id) VALUES (33007),(33020),(33021),(33029),(33393);
                  INSERT INTO spell_effect_mod (Id,EffectIndex) VALUES (33030,0);",
             )
             .unwrap();
         let mut source = source();
-        source.spells = eventai_spells(&database, [42, 33392].into_iter()).unwrap();
+        source.spells = database
+            .columns("spell_template", &["entry"])
+            .unwrap()
+            .iter()
+            .map(|row| row.number("entry").unwrap())
+            .collect();
         assert_eq!(
             source.spells,
             BTreeSet::from([42, 33007, 33020, 33021, 33029, 33392])
@@ -4060,25 +4125,59 @@ mod tests {
     }
 
     #[test]
+    fn slaughter_square_imports_the_baron_ramstein_and_black_guard_yells() {
+        let mut src = source();
+        for (speaker, line) in [(10440, 6398u32), (10439, 6425), (10394, 6415)] {
+            src.broadcasts.insert(
+                line,
+                Broadcast {
+                    row: crate::load::Row::new().with("id", line),
+                    supported: true,
+                },
+            );
+            let (plan, _) = src.assemble(&HashSet::new(), &HashSet::from([speaker]));
+            assert_eq!(plan.broadcast_rows.len(), 1);
+        }
+    }
+    #[test]
+    fn masters_eye_intro_emote_is_imported_for_the_eye_without_eventai() {
+        let mut source = source();
+        source.broadcasts.insert(
+            11700,
+            Broadcast {
+                row: crate::load::Row::new().with("id", 11700u32),
+                supported: true,
+            },
+        );
+        let eye = HashSet::from([15963]);
+        let (plan, _) = source.assemble(&eye, &eye);
+        assert_eq!(plan.broadcast_rows.len(), 1);
+        let (absent, _) = source.assemble(&HashSet::new(), &eye);
+        assert!(absent.broadcast_rows.is_empty());
+    }
+
+    #[test]
     fn dungeon_speech_follows_speaker_templates_without_an_eventai_command() {
         let mut source = source();
         for id in [
             2973u32, 7798, 8838, 8839, 8840, 8841, 8842, 8843, 8844, 8845, 8846, 8847, 8848, 8849,
-            9407, 9418, 9477, 9478, 9504, 9505, 9507, 10054, 10055, 10056, 10057, 10243, 10245,
-            10373, 10374, 10375, 10376, 10377, 10378, 10686, 10694, 10695, 10696, 10801, 10802,
-            10803, 10804, 10805, 10806, 10807, 10810, 5266, 1344, 1345, 3012, 2704, 6540, 6811,
-            6542, 6541, 6813, 6543, 6544, 6545, 6612, 6643, 7540, 7544, 7550, 7551, 7552, 1961,
-            1712, 1713, 1716, 1715, 10450, 10579, 10446, 10505, 10601, 2842, 11191, 11193, 11194,
-            11195, 11196, 6199, 6200, 1292, 1372, 1294, 1373, 1309, 1310, 1374, 1313, 1499, 1315,
-            8265, 4169, 5828, 5827, 1743, 1744, 2360, 5269, 2369, 2358, 3090, 1241, 1236, 1237,
-            1243, 1244, 1250, 1251, 1252, 1253, 925, 926, 927, 928, 929, 930, 931, 932, 933, 935,
-            936, 937, 941, 1189, 1188, 1854, 1628, 1629, 1855, 2076, 1856, 10461, 10472, 10608,
-            10609, 10610, 2283, 2281, 8284, 8278, 8282, 8280, 8281, 4714, 5170, 9726, 9702, 9703,
-            9704, 9705, 9706, 9769, 9770, 9771, 9742, 8355, 8359, 8361, 6447, 3881, 3927, 3929,
-            3948, 3949, 4364, 4490, 4703, 5286, 9848, 9849, 9850, 9851, 9852, 9853, 9854, 9855,
-            9856, 6217, 6220, 6289, 6451, 6452, 6453, 6454, 6455, 6527, 7797, 8948, 8949, 8950,
-            8951, 8952, 8953, 8954, 8955, 9348, 9411, 9413, 9472, 9481, 11727, 11812, 11816, 11817,
-            11931, 11932, 6441, 6442, 9907, 9845,
+            9407, 9416, 9418, 9424, 9727, 9477, 9478, 9504, 9505, 9507, 10054, 10055, 10056, 10057,
+            10243, 10245, 10373, 10374, 10375, 10376, 10377, 10378, 10686, 10694, 10695, 10696,
+            10801, 10802, 10803, 10804, 10805, 10806, 10807, 10810, 5266, 1344, 1345, 3012, 2704,
+            6540, 6811, 6542, 6541, 6813, 6543, 6544, 6545, 6612, 6643, 7540, 7544, 7550, 7551,
+            7552, 1961, 1712, 1713, 1716, 1715, 10450, 10579, 10446, 10505, 10601, 2842, 11191,
+            11193, 11194, 11195, 11196, 6199, 6200, 1292, 1372, 1294, 1373, 1309, 1310, 1374, 1313,
+            1499, 1315, 8265, 4169, 5828, 5827, 1743, 1744, 2360, 5269, 2369, 2358, 3090, 1241,
+            1236, 1237, 1243, 1244, 1250, 1251, 1252, 1253, 925, 926, 927, 928, 929, 930, 931, 932,
+            933, 935, 936, 937, 941, 1189, 1188, 1854, 1628, 1629, 1855, 2076, 1856, 10461, 10472,
+            10608, 10609, 10610, 2283, 2281, 8284, 8278, 8282, 8280, 8281, 4714, 5170, 9726, 9702,
+            9703, 9704, 9705, 9706, 9769, 9770, 9771, 9742, 8355, 8359, 8361, 6447, 3881, 3927,
+            3929, 3948, 3949, 4364, 4490, 4703, 5286, 9848, 9849, 9850, 9851, 9852, 9853, 9854,
+            9855, 9856, 6217, 6220, 6289, 6451, 6452, 6453, 6454, 6455, 6527, 7797, 8948, 8949,
+            8950, 8951, 8952, 8953, 8954, 8955, 9348, 9411, 9413, 9472, 9481, 11727, 11812, 11816,
+            11817, 11931, 11932, 6441, 6442, 9907, 9845, 2421, 2301, 2318, 2355, 2320, 4079, 4080,
+            4081, 5285, 4122, 4123, 4124, 4125, 10456, 10457, 5393, 5394, 5395, 5396, 5397, 5398,
+            5399, 5400, 5401, 5402, 5403, 5404, 5405, 5406, 9785,
         ] {
             source.broadcasts.insert(
                 id,
@@ -4091,7 +4190,6 @@ mod tests {
         let entries = HashSet::new();
         for (speaker, count) in [
             (620, 2),
-            (14503, 1),
             (14500, 9),
             (12923, 3),
             (12924, 3),
@@ -4134,6 +4232,14 @@ mod tests {
         }
         // Summoned speakers can have a template without a local spawn.
         for (speaker, count) in [
+            (6238, 1),
+            (6248, 4),
+            (7956, 8),
+            (8579, 2),
+            (9999, 12),
+            (9997, 2),
+            (14530, 1),
+            (14503, 1),
             (3977, 1),
             (7850, 3),
             (7897, 2),
@@ -4142,7 +4248,8 @@ mod tests {
             (11486, 1),
             (11497, 2),
             (11498, 1),
-            (14325, 3),
+            (14325, 5),
+            (14506, 1),
             (11946, 9),
             (11948, 9),
             (11947, 3),
@@ -4255,6 +4362,26 @@ mod tests {
         let (plan, manifest) = source.assemble(&entries, &entries);
         assert_eq!(plan.broadcast_rows.len(), 8);
         assert_eq!(manifest["counts"]["excluded_rules"], 1);
+        assert!(plan.definition_rows.is_empty());
+    }
+
+    #[test]
+    fn havenfire_peasants_and_the_dreadsteed_use_only_their_named_callbacks() {
+        let mut source = source();
+        for (entry, id) in [
+            (14484, 1448401),
+            (14485, 1448501),
+            (14502, 1450201),
+            (14502, 1450203),
+        ] {
+            source.event_ai_entries.insert(entry);
+            let mut rule = event([id, 0, 0]);
+            rule.entry = entry;
+            source.events.push(rule);
+        }
+        let entries = HashSet::from([14484, 14485, 14502]);
+        let (plan, manifest) = source.assemble(&entries, &entries);
+        assert_eq!(manifest["counts"]["excluded_rules"], 4);
         assert!(plan.definition_rows.is_empty());
     }
 
@@ -4587,56 +4714,6 @@ mod tests {
     }
 
     #[test]
-    fn static_immunity_needs_a_translated_unconditional_spawn_clear() {
-        let mut source = source();
-        source.scripts.insert(
-            10,
-            vec![
-                step(4, [147, 2, 1, 0]),
-                step(4, [46, 256, 2, 0]),
-                step(44, [0, 0, 0, 0]),
-            ],
-        );
-        source.events = vec![Event {
-            kind: 11,
-            ..event([10, 0, 0])
-        }];
-        let templates = HashSet::from([100]);
-        assert_eq!(
-            source.spawn_immunity_clears(&templates),
-            BTreeMap::from([(100, 0x20)])
-        );
-        for (chance, flags, phases, condition) in [
-            (99, 0, 0, 0),
-            (100, 2, 0, 0),
-            (100, 16, 0, 0),
-            (100, 0, 1, 0),
-            (100, 0, 0, 9),
-        ] {
-            source.events[0].chance = chance;
-            source.events[0].flags = flags;
-            source.events[0].inverse_phases = phases;
-            source.events[0].condition = condition;
-            assert!(source.spawn_immunity_clears(&templates).is_empty());
-        }
-        source.events[0] = Event {
-            kind: 11,
-            ..event([10, 0, 0])
-        };
-        source.evaluable.insert(3982);
-        source
-            .scripts
-            .get_mut(&10)
-            .unwrap()
-            .insert(0, step(32, [3982, 0, 1, 0]));
-        assert!(source.spawn_immunity_clears(&templates).is_empty());
-        source.scripts.get_mut(&10).unwrap().remove(0);
-        source.scripts.get_mut(&10).unwrap()[0].flags = 8;
-        assert!(source.spawn_immunity_clears(&templates).is_empty());
-        source.scripts.get_mut(&10).unwrap()[0] = step(99, [0; 4]);
-        assert!(source.spawn_immunity_clears(&templates).is_empty());
-    }
-    #[test]
     fn alternate_spawn_entries_participate_in_encounter_map_checks() {
         let dump = crate::world_source::fixture_sql("CREATE TABLE creature (
             guid INTEGER PRIMARY KEY, id INTEGER, id2 INTEGER, id3 INTEGER, id4 INTEGER, id5 INTEGER,
@@ -4955,3 +5032,7 @@ fn dark_iron_raider_uses_the_listeners_german_broadcast() {
     assert!(localized_broadcast_id(512, 0).is_none());
     assert!(localized_broadcast_id((-112i32) as u32, 3).is_none());
 }
+
+#[cfg(test)]
+#[path = "eventai_named_rules.rs"]
+mod named_rules;

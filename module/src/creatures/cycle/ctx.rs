@@ -314,6 +314,8 @@ impl<'a> CtxWorld<'a> {
         let c = tick::movable_creature(self.ctx, guid, scope)?;
         if crate::instance::molten_core::core_hound::feigning(&c)
             || crate::creatures::smite::holds_attacks(self.ctx, &c)
+            || crate::creatures::regional_ai::holds_attacks(self.ctx, &c)
+            || crate::creatures::aq_actors::manages_target(self.ctx, &c)
             || crate::creatures::onyxia::holds_attacks(self.ctx, &c)
             || crate::encounter::dungeons::maraudon::hidden(&c)
             || crate::encounter::dungeons::scholomance::paused(&c)
@@ -356,6 +358,7 @@ impl<'a> CtxWorld<'a> {
         let at = crate::world::position_on_leg(&c, leg.as_ref(), now_micros);
         let victim_at = crate::world::position_on_leg(&victim, victim_leg.as_ref(), now_micros);
         Some(Pursuit {
+            unreachable_since_ms: 0,
             walking: c.movement_flags & lyracore_shared::movement_flags::WALK_MODE != 0,
             guid: c.guid,
             victim: target,
@@ -389,7 +392,9 @@ impl<'a> CtxWorld<'a> {
                 let order = pet::current_orders(self.ctx, c.owner_guid);
                 order.command == pet::CMD_STAY && order.command_target == 0
             },
-            chase_distance: if c.entry == crate::creatures::daphne::ENTRY {
+            chase_distance: if crate::creatures::alterac_troops::rider(&c) {
+                25.0
+            } else if c.entry == crate::creatures::daphne::ENTRY {
                 30.0
             } else {
                 crate::creatures::pet_chase_distance(&c)
@@ -414,6 +419,8 @@ impl<'a> CtxWorld<'a> {
         if crate::encounter::dungeons::maraudon::hidden(&c)
             || crate::creatures::blackwing::shared_victim(self.ctx, &c).is_some()
             || crate::creatures::u2_e::orders::commanded(self.ctx, &c)
+            || crate::creatures::regional_ai::holds_attacks(self.ctx, &c)
+            || crate::creatures::aq_actors::manages_target(self.ctx, &c)
             || crate::encounter::dungeons::scholomance::paused(&c)
             || crate::creatures::renataki::hidden(&c)
             || crate::creatures::stratholme_named::anastari::hidden(&c)
@@ -873,6 +880,66 @@ impl IdleSink for CtxWorld<'_> {
         self.combat_rows.forget();
         eventai::movement::finish_script_path(self.ctx, guid);
     }
+    fn launch_cyclic_path(&mut self, guid: u64, route: &[Waypoint]) -> bool {
+        use crate::game_creature_spawn;
+        use lyracore_shared::movement_path;
+        self.combat_rows.forget();
+        if !self
+            .ctx
+            .db
+            .game_creature_spawn()
+            .guid()
+            .find(guid)
+            .is_some_and(|spawn| spawn.movement_type == 3)
+        {
+            return false;
+        }
+        let Some(mut actor) = self.ctx.db.game_world_entity().guid().find(guid) else {
+            return false;
+        };
+        let from = self.point_of(&actor);
+        let origin = (from.x, from.y, from.z);
+        let point = |wp: &Waypoint| (wp.at.x, wp.at.y, wp.at.z);
+        let first = point(&route[0]);
+        let gait = self.idle_gait(guid, Gait::Walk);
+        let run = gait == Gait::Run;
+        let flying = self.can_fly(guid);
+        let cursor = route.iter().position(|wp| wp.id == actor.wp_target);
+        if cursor.is_none() && movement_path::distance(origin, first) > 10.0 {
+            return leg::ScriptedMove {
+                to: first,
+                run,
+                travel_ms: 0,
+                pathfinding: true,
+                inform_point: None,
+            }
+            .start_with_options(self.ctx, guid, None, if flying { 0x48 } else { 0x40 })
+            .is_ok();
+        }
+        // MoveSplineInit replaces vertex zero with the current position. Split only
+        // where the vanilla packet's count or signed offsets require another leg.
+        let start = cursor.unwrap_or(1);
+        let vertices: Vec<_> = route[start..]
+            .iter()
+            .take(movement_path::MAX_POINTS)
+            .map(point)
+            .collect();
+        let Some((count, points)) = (1..=vertices.len())
+            .rev()
+            .find_map(|n| movement_path::wire_points(&vertices[..n]).map(|p| (n, p)))
+        else {
+            return false;
+        };
+        actor.wp_target = route.get(start + count).map_or(0, |wp| wp.id);
+        let duration =
+            (movement_path::length(origin, &points) / self.speed_of(guid, gait) * 1000.) as u32;
+        let course = leg::path_course(self.ctx, actor.map_id, &points, duration.max(1), run)
+            .authored_path()
+            .flying(flying)
+            .held_until_landed(true);
+        leg::start(self.ctx, actor, course);
+        true
+    }
     fn launch_script_waypoint(&mut self, guid: u64, to: Point) -> bool {
         use crate::creatures::patrol::game_creature_script_waypoint;
         use lyracore_shared::movement_path;
@@ -1045,6 +1112,10 @@ impl IdleSink for CtxWorld<'_> {
             distraction::end_expired(self.ctx, guid);
         }
     }
+    fn flies_home(&self, guid: u64) -> bool {
+        crate::pass::unit(self.ctx, guid)
+            .is_some_and(|unit| crate::creatures::alterac_troops::rider(&unit))
+    }
     fn can_fly(&self, guid: u64) -> bool {
         crate::pass::unit(self.ctx, guid)
             .filter(|unit| {
@@ -1138,7 +1209,12 @@ impl IdleSink for CtxWorld<'_> {
             CHASE_SEARCH_EXPANSIONS,
         );
         self.chase_expansions.set(left.saturating_sub(spent));
-        Some(step)
+        Some(crate::creatures::habitat::step(
+            self.ctx,
+            &c,
+            (from.x, from.y),
+            step,
+        ))
     }
     fn navigate(&self, guid: u64, to: (f32, f32), max_step: f32, stop_dist: f32) -> (f32, f32) {
         self.ctx
@@ -1153,7 +1229,7 @@ impl IdleSink for CtxWorld<'_> {
                         from.x, from.y, to.0, to.1, max_step, stop_dist,
                     );
                 }
-                crate::nav::nav_step(
+                let step = crate::nav::nav_step(
                     self.ctx,
                     c.map_id,
                     c.instance_id,
@@ -1162,7 +1238,8 @@ impl IdleSink for CtxWorld<'_> {
                     max_step,
                     stop_dist,
                     from.z,
-                )
+                );
+                crate::creatures::habitat::step(self.ctx, &c, (from.x, from.y), step)
             })
     }
     fn roll(&self) -> u32 {
@@ -1269,6 +1346,44 @@ impl IdleSink for CtxWorld<'_> {
 }
 
 impl EngageSink for CtxWorld<'_> {
+    fn npc_targets(&self, sensor: &Sensor) -> Vec<AggroTarget> {
+        let radius =
+            crate::creatures::ai::combat_active_radius(sensor.aggro_range.unwrap_or_default())
+                + sensor.detect_range_mod.max(0.);
+        crate::helpers::area_candidates(
+            self.ctx,
+            sensor.map_id,
+            sensor.instance_id,
+            sensor.at.x,
+            sensor.at.y,
+            radius,
+        )
+        .into_iter()
+        .filter(|u| {
+            !u.is_player()
+                && u.owner_guid == 0
+                && u.guid != sensor.guid
+                && super::is_aggro_candidate(u.dead, u.godmode, u.is_flying())
+                && !u.has_trait(constants::creature_traits::INVISIBLE)
+                && self.hostile(sensor.faction_template, u.faction_template)
+                && !eventai::movement::returning_home(self.ctx, u.guid)
+        })
+        .map(|unit| aggro_target(self.ctx, &unit, self.position_of(&unit)))
+        .collect()
+    }
+
+    fn escort_assists(&self, active: &HashSet<u64>) -> Vec<(u64, Vec<u64>)> {
+        use crate::creatures::assistance::{escort_enemies, escort_ranges};
+        let escorts = escort_ranges(self.ctx, active);
+        if escorts.is_empty() {
+            return Vec::new();
+        }
+        let attacks = self.combat_rows.melee(self.ctx);
+        escorts
+            .into_iter()
+            .map(|(guid, range)| (guid, escort_enemies(self.ctx, guid, range, &attacks)))
+            .collect()
+    }
     fn proximity_targets(&self, scope: &TickScope) -> Vec<AggroTarget> {
         let entities = self.ctx.db.game_world_entity();
         let mut targets: Vec<_> = entities
@@ -1331,16 +1446,22 @@ impl EngageSink for CtxWorld<'_> {
             crate::threat::engage_without_threat(self.ctx, creature, guid);
         }
     }
+    fn sight_guard(&mut self, caller: u64, target: u64) {
+        self.combat_rows.forget();
+        crate::creatures::guard_posts::sight(self.ctx, caller, target);
+    }
     fn sensing_creatures(&self, active: &HashSet<u64>) -> Vec<Sensor> {
         let melee = self.ctx.db.game_melee_attack();
         let templates = self.ctx.db.game_creature_template();
         let mut dungeons = HashMap::new();
+        let mut faction_flags = HashMap::new();
         active
             .iter()
             .filter_map(|guid| crate::pass::unit(self.ctx, *guid))
             .filter(|c| !c.is_player() && !c.dead && c.owner_guid == 0)
             .filter(|c| c.entry != crate::creatures::spirit_shade::ENTRY)
             .filter(|c| !crate::creatures::blackwing::ignores_sight(self.ctx, c))
+            .filter(|c| !crate::creatures::aq_actors::manages_target(self.ctx, c))
             .filter_map(|c| {
                 let victim = melee
                     .attacker_guid()
@@ -1349,10 +1470,14 @@ impl EngageSink for CtxWorld<'_> {
                 let dungeon = *dungeons
                     .entry(c.map_id)
                     .or_insert_with(|| crate::instance::dungeon_row(self.ctx, c.map_id).is_some());
-                if victim.is_some() && !dungeon {
+                let template = templates.entry().find(c.entry);
+                let guard_range = template
+                    .as_ref()
+                    .filter(|t| t.calls_guards)
+                    .map(|t| t.detection_range());
+                if victim.is_some() && !dungeon && guard_range.is_none() {
                     return None;
                 }
-                let template = templates.entry().find(c.entry);
                 let guard = template
                     .as_ref()
                     .is_some_and(|t| t.traits & constants::creature_traits::GUARD_AI != 0);
@@ -1371,7 +1496,21 @@ impl EngageSink for CtxWorld<'_> {
                     crate::modifiers::aura_amounts(self.ctx, c.guid),
                     c.level,
                 );
+                let flags = *faction_flags.entry(c.faction_template).or_insert_with(|| {
+                    use crate::game_faction_template;
+                    self.ctx
+                        .db
+                        .game_faction_template()
+                        .id()
+                        .find(c.faction_template)
+                        .map_or(0, |f| f.flags)
+                });
                 Some(Sensor {
+                    guard_range,
+                    can_assist: crate::creatures::assistance::can_assist_players(
+                        template.as_ref().map_or(0, |t| t.extra_flags),
+                        flags,
+                    ),
                     entry: c.entry,
                     victim,
                     dungeon: dungeon && !guard,
@@ -1388,18 +1527,20 @@ impl EngageSink for CtxWorld<'_> {
                     instance_id: c.instance_id,
                     unit_flags: c.unit_flags,
                     guard,
+                    inhabit_type: template.as_ref().map_or(3, |t| t.inhabit_type),
                     can_alert: template
                         .as_ref()
                         .is_some_and(|t| !t.civilian && t.attacks_on_sight()),
                     flying: template
                         .as_ref()
                         .is_some_and(|t| t.traits & constants::creature_traits::CAN_FLY != 0),
+                    pvp_only: c.has_trait(constants::creature_traits::PVP_PROXIMITY_ONLY),
                     aggro_range: template
                         .filter(|t| {
                             t.attacks_on_sight()
                                 && t.traits & constants::creature_traits::NO_PROXIMITY == 0
                         })
-                        .map(|t| t.aggro_range),
+                        .map(|t| t.detection_range()),
                     detect_range_mod,
                     detect_bonus,
                     cannot_act: crate::spell::is_action_blocked(self.ctx, c.guid),
@@ -1420,6 +1561,16 @@ impl EngageSink for CtxWorld<'_> {
             .find(attacker)?;
         let victim = crate::pass::unit(self.ctx, attack.target_guid)?;
         (!victim.dead).then_some((victim.faction_template, victim.npc_flags))
+    }
+    fn accessible(&self, sensor: &Sensor, at: Point) -> bool {
+        crate::creatures::habitat::accessible(
+            self.ctx,
+            sensor.map_id,
+            sensor.inhabit_type,
+            at.x,
+            at.y,
+            Some(at.z),
+        )
     }
     fn forced_friendly(&self, creature: u64, target: u64) -> bool {
         crate::pass::unit(self.ctx, creature)
@@ -1580,9 +1731,13 @@ impl RegenSink for CtxWorld<'_> {
                 max_health: e.max_health,
                 power: e.power,
                 max_power: e.max_power,
-                in_combat: flagged.contains(&e.guid)
-                    || melee.attacker_guid().find(e.guid).is_some()
-                    || melee.by_target().filter(e.guid).next().is_some(),
+                in_combat: melee.attacker_guid().find(e.guid).map_or_else(
+                    || {
+                        flagged.contains(&e.guid)
+                            || melee.by_target().filter(e.guid).next().is_some()
+                    },
+                    |attack| !attack.unreachable_evade(crate::time::now_ms(self.ctx)),
+                ),
             })
             .collect()
     }
@@ -1626,6 +1781,9 @@ impl RegenSink for CtxWorld<'_> {
             .guid()
             .find(u.guid)
             .map_or(u.power, |e| {
+                if e.entry == 14862 && !u.in_combat {
+                    return 0;
+                }
                 if e.power_type() != lyracore_shared::packing::power_type::MANA {
                     let regen_rate =
                         crate::modifiers::power_regen_rate(self.ctx, e.guid, e.power_type());
@@ -1681,10 +1839,13 @@ impl CastSink for CtxWorld<'_> {
         self.combat_rows
             .melee(self.ctx)
             .iter()
+            .filter(|row| !row.unreachable_evade(crate::time::now_ms(self.ctx)))
             .filter_map(|row| {
                 let c = tick::movable_creature(self.ctx, row.attacker_guid, scope)?;
                 // A Character's pet or charm casts from its bar and its autocast spells instead.
                 if crate::creatures::pet_power::is_character_pet(&c)
+                    || crate::creatures::regional_ai::holds_attacks(self.ctx, &c)
+                    || crate::creatures::aq_actors::holds(self.ctx, &c)
                     || crate::spell::charm::is_character_charm(&c)
                 {
                     return None;
@@ -2114,10 +2275,13 @@ impl SpellListSink for CtxWorld<'_> {
         self.combat_rows
             .melee(self.ctx)
             .iter()
+            .filter(|row| !row.unreachable_evade(now_ms))
             .filter_map(|row| {
                 let c = tick::movable_creature(self.ctx, row.attacker_guid, scope)?;
                 if crate::instance::molten_core::core_hound::feigning(&c)
                     || crate::creatures::obsidion::holds_attacks(self.ctx, &c)
+                    || crate::creatures::regional_ai::holds_attacks(self.ctx, &c)
+                    || crate::creatures::aq_actors::holds(self.ctx, &c)
                     || crate::encounter::dungeons::maraudon::hidden(&c)
                     || crate::encounter::dungeons::scholomance::paused(&c)
                     || crate::creatures::renataki::hidden(&c)
@@ -2150,7 +2314,7 @@ impl SpellListSink for CtxWorld<'_> {
                         };
                         let from = self.position_of(&c);
                         let to = self.position_of(&victim);
-                        let squared = if c.entry == 11487 {
+                        let squared = if matches!(c.entry, 11487 | 14324) {
                             from.dist_2d_sq(&to)
                         } else {
                             from.dist_sq(&to)
@@ -2160,12 +2324,14 @@ impl SpellListSink for CtxWorld<'_> {
                             - crate::combat::reach::bounding_radius(self.ctx, &victim)
                     },
                 );
-                if (matches!(c.entry, 15324 | 15335) && !super::aq_trash::scripted(&c))
+                if (c.entry == 14720 && !crate::creatures::silithus::war_leader(self.ctx, &c))
+                    || (matches!(c.entry, 15324 | 15335) && !super::aq_trash::scripted(&c))
                     || (c.entry == 9502 && (c.map_id != 230 || c.instance_id == 0))
                     || (c.entry == super::angerforge::ENTRY && !super::angerforge::boss(&c))
                     || (c.entry == 13282 && (c.map_id != 349 || c.instance_id == 0))
                     || (matches!(c.entry, 10503 | 11439) && (c.map_id != 289 || c.instance_id == 0))
-                    || (matches!(c.entry, 11489 | 11492) && (c.map_id != 429 || c.instance_id == 0))
+                    || (matches!(c.entry, 11489 | 11492 | 14324 | 14502 | 14506)
+                        && (c.map_id != 429 || c.instance_id == 0))
                 {
                     named = None;
                 }
@@ -2174,7 +2340,7 @@ impl SpellListSink for CtxWorld<'_> {
                 }
                 if matches!(
                     c.entry,
-                    crate::creatures::ahnqiraj::MOAM | 11487 | super::lorik::ENTRY
+                    crate::creatures::ahnqiraj::MOAM | 11487 | 14324 | 14862 | super::lorik::ENTRY
                 ) {
                     if let Some(moam) = &mut named {
                         moam.mana = c.power;
@@ -2234,7 +2400,15 @@ impl SpellListSink for CtxWorld<'_> {
             .filter_map(|(source, _)| entities.guid().find(source))
             .map(|source| {
                 let distance = at.dist_sq(&self.position_of(&source)).sqrt();
-                self.list_unit(&caster, 0, &source, distance, Some(&reach))
+                let mut candidate = self.list_unit(&caster, 0, &source, distance, Some(&reach));
+                // Hunter-Killer uses IsInRange with bounding radii for Charge.
+                if caster.entry == 15620 && slot.spell_id == 25821 {
+                    candidate.distance_yd = (distance
+                        - crate::combat::reach::bounding_radius(self.ctx, &caster)
+                        - crate::combat::reach::bounding_radius(self.ctx, &source))
+                    .max(0.0);
+                }
+                candidate
             })
             .collect()
     }
@@ -2391,6 +2565,10 @@ impl SpellListSink for CtxWorld<'_> {
         self.combat_rows.forget();
         super::aq_trash::consume_health(self.ctx, hunter, victim);
     }
+    fn clear_romankhan_hits(&mut self, guid: u64) {
+        self.combat_rows.forget();
+        crate::creatures::silithus::clear_hits(self.ctx, guid);
+    }
     fn resume_moam(&mut self, guid: u64, victim: u64) {
         self.combat_rows.forget();
         crate::creatures::ahnqiraj::resume_moam(self.ctx, guid, victim);
@@ -2452,6 +2630,27 @@ impl SpellListSink for CtxWorld<'_> {
         crate::combat::swing::evade(self.ctx, guid);
         true
     }
+    fn evade_outside_home_area(&mut self, guid: u64) -> bool {
+        use crate::game_creature_spawn;
+        let Some(spawn) = self.ctx.db.game_creature_spawn().guid().find(guid) else {
+            return false;
+        };
+        if spawn.spawn_flags & constants::creature_spawn_flags::EVADE_OUT_HOME_AREA == 0 {
+            return false;
+        }
+        let Some(unit) = crate::pass::unit(self.ctx, guid) else {
+            return true;
+        };
+        let at = self.position_of(&unit);
+        let area = |x, y| crate::terrain::area_id_at(self.ctx, spawn.map_id, x, y);
+        if !matches!((area(spawn.x, spawn.y), area(at.x, at.y)), (Some(home), Some(current)) if home != current)
+        {
+            return false;
+        }
+        self.combat_rows.forget();
+        crate::combat::swing::evade(self.ctx, guid);
+        true
+    }
     fn taerar_leash(&mut self, guid: u64) {
         self.combat_rows.forget();
         crate::combat::engage::refresh_leash(self.ctx, guid, 0);
@@ -2497,6 +2696,10 @@ impl SpellListSink for CtxWorld<'_> {
     }
     fn victim_threat(&self, caster: &ListCaster) -> i64 {
         crate::threat::threat_of(self.ctx, caster.guid, caster.victim)
+    }
+    fn swallow_soul(&mut self, caster: u64, target: u64) -> bool {
+        self.combat_rows.forget();
+        crate::creatures::twilight::swallow(self.ctx, caster, target)
     }
     fn restore_threat(&mut self, caster: u64, target: u64, amount: i64) {
         self.combat_rows.forget();
@@ -2578,6 +2781,42 @@ impl SpellListSink for CtxWorld<'_> {
     fn thermaplugg_update(&mut self, guid: u64, phase_change: bool, announce: bool) {
         self.combat_rows.forget();
         crate::encounter::dungeons::thermaplugg::update(self.ctx, guid, phase_change, announce);
+    }
+    fn observer_class(&self, guid: u64) -> u32 {
+        self.ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(guid)
+            .and_then(|u| crate::encounter::conditions::data(self.ctx, 429, u.instance_id, 9))
+            .unwrap_or(1)
+    }
+    fn nearby_attacker(&self, guid: u64, range: f32) -> bool {
+        let Some(unit) = self.ctx.db.game_world_entity().guid().find(guid) else {
+            return false;
+        };
+        let at = self.position_of(&unit);
+        let radius = crate::combat::reach::bounding_radius(self.ctx, &unit);
+        self.ctx
+            .db
+            .game_melee_attack()
+            .by_target()
+            .filter(guid)
+            .any(|attack| {
+                self.ctx
+                    .db
+                    .game_world_entity()
+                    .guid()
+                    .find(attack.attacker_guid)
+                    .is_some_and(|other| {
+                        !other.dead
+                            && at.dist_2d_sq(&self.position_of(&other))
+                                < (range
+                                    + radius
+                                    + crate::combat::reach::bounding_radius(self.ctx, &other))
+                                .powi(2)
+                    })
+            })
     }
     fn check_observer(&mut self, caster: &ListCaster) {
         self.combat_rows.forget();
@@ -2684,14 +2923,22 @@ impl SpellListSink for CtxWorld<'_> {
         let unit = self.ctx.db.game_world_entity().guid().find(caster.guid)?;
         let triggered = slot.cast_flags & cast_flag::TRIGGERED != 0;
         if triggered
-            && unit.entry == 14890
-            && crate::creatures::nightmare::SHADE_SPELLS.contains(&slot.spell_id)
+            && ((unit.entry == 14890
+                && crate::creatures::nightmare::SHADE_SPELLS.contains(&slot.spell_id))
+                || (matches!(unit.entry, 14887..=14890) && matches!(slot.spell_id, 24813 | 24814)))
             && caster.named.is_some()
         {
-            crate::creatures::nightmare::summon_shade(self.ctx, &unit, slot.spell_id);
+            crate::creatures::nightmare::summon_guardian(self.ctx, &unit, slot.spell_id);
             return Some(0);
         }
-        crate::spell::start_list_spell(
+        let dragon_pull = triggered
+            && matches!(unit.entry, 14887..=14890)
+            && slot.spell_id == 24776
+            && caster.named.is_some();
+        if dragon_pull && !crate::creatures::nightmare::summon_player(self.ctx, &unit, target) {
+            return None;
+        }
+        let started = crate::spell::start_list_spell(
             self.ctx,
             crate::spell::CreatureSpellStart {
                 caster_guid: unit.guid,
@@ -2707,8 +2954,13 @@ impl SpellListSink for CtxWorld<'_> {
                 admission: crate::spell::CreatureSpellCasterAdmission::Living,
             },
             pass_ms,
-        )
-        .ok()?;
+        );
+        // Effect 43 has already landed. Only the secondary immunity aura
+        // goes through the ordinary spell importer.
+        if dragon_pull {
+            return Some(0);
+        }
+        started.ok()?;
         if slot.spell_id == 13736 && caster.named.is_some() {
             crate::creatures::alterac_command::whirlwind(self.ctx, &unit, pass_ms);
         }
@@ -2718,7 +2970,11 @@ impl SpellListSink for CtxWorld<'_> {
         if unit.map_id == 509 && caster.named.is_some() {
             crate::creatures::ruins::cast_started(self.ctx, &unit, slot.spell_id);
         }
-        if slot.spell_id == 26381 && caster.list_id == 153230 && unit.entry == 15323 {
+        if slot.spell_id == 26381
+            && slot.script_id == 26381
+            && caster.list_id == 153230
+            && unit.entry == 15323
+        {
             // The native Burrow callback also schedules the delayed attack.
             super::aq_trash::burrowed(self.ctx, &unit, caster.list_id, target);
         } else if slot.script_id != 0 {
@@ -2889,6 +3145,26 @@ pub struct CreatureSpread {
 
 crate::outside_table_catalog!(game_creature_spread);
 
+// Creature::Update resets the timer on a reachable chase and evades strictly after 24s.
+fn unreachable_timer(since: u64, now: u64, failed: bool, flags: u32) -> Option<u64> {
+    if !failed || flags & constants::creature_extra::NO_UNREACHABLE_EVADE != 0 {
+        Some(0)
+    } else if since == 0 {
+        Some(now)
+    } else {
+        (now.saturating_sub(since) <= 24_000).then_some(since)
+    }
+}
+
+#[test]
+fn unreachable_evade_requires_continuous_failure_and_is_independent_of_leash() {
+    assert_eq!(unreachable_timer(0, 100, true, 0), Some(100));
+    assert_eq!(unreachable_timer(100, 24100, true, 0), Some(100));
+    assert_eq!(unreachable_timer(100, 24101, true, 1), None);
+    assert_eq!(unreachable_timer(100, 24101, true, 8), Some(0));
+    assert_eq!(unreachable_timer(100, 24101, false, 0), Some(0));
+}
+
 impl PursuitSink for CtxWorld<'_> {
     fn start_running(&mut self, guid: u64) {
         set_chase_mode(self.ctx, guid, true);
@@ -2974,7 +3250,11 @@ impl PursuitSink for CtxWorld<'_> {
         self.combat_rows
             .melee(self.ctx)
             .iter()
-            .filter_map(|row| self.pursuit(scope, row.attacker_guid, row.target_guid))
+            .filter_map(|row| {
+                let mut pursuit = self.pursuit(scope, row.attacker_guid, row.target_guid)?;
+                pursuit.unreachable_since_ms = row.unreachable_since_ms;
+                Some(pursuit)
+            })
             .collect()
     }
     fn scripted_chase(&self, guid: u64) -> Option<(u64, f32, f32, f32)> {
@@ -3008,6 +3288,58 @@ impl PursuitSink for CtxWorld<'_> {
     }
     fn movement_ends_cast(&self, guid: u64) -> bool {
         crate::spell::is_casting_a_spell_movement_ends(self.ctx, guid)
+    }
+    fn chase_reachability(&mut self, c: &Pursuit, failed: bool) {
+        self.combat_rows.forget();
+        let Some(mut attack) = self
+            .ctx
+            .db
+            .game_melee_attack()
+            .attacker_guid()
+            .find(c.guid)
+            .filter(|row| row.target_guid == c.victim)
+        else {
+            return;
+        };
+        let Some(actor) = crate::pass::unit(self.ctx, c.guid) else {
+            return;
+        };
+        let flags = self
+            .ctx
+            .db
+            .game_creature_template()
+            .entry()
+            .find(actor.entry)
+            .map_or(0, |t| t.extra_flags);
+        let now = crate::time::now_ms(self.ctx);
+        let Some(since) = unreachable_timer(
+            attack.unreachable_since_ms,
+            now,
+            failed && !actor.has_character_owner(),
+            flags,
+        ) else {
+            crate::combat::swing::evade(self.ctx, c.guid);
+            return;
+        };
+        // Alterac Valley drops the unreachable victim's threat reference early.
+        if actor.map_id == 30
+            && since != 0
+            && now.saturating_sub(since) > 1000
+            && !actor.has_trait(constants::creature_traits::NO_THREAT_LIST)
+        {
+            crate::threat::scale_selected_threat(
+                self.ctx,
+                crate::threat::ScaleSelectedThreat {
+                    creature_guid: c.guid,
+                    source_guid: c.victim,
+                    percent: -101,
+                },
+            );
+        }
+        if since != attack.unreachable_since_ms {
+            attack.unreachable_since_ms = since;
+            MeleeAttack::update(self.ctx, attack);
+        }
     }
     fn target_not_reachable(&mut self, guid: u64) {
         self.combat_rows.forget();
@@ -3201,6 +3533,8 @@ impl PetSink for CtxWorld<'_> {
             .filter(|p| scope.owns(p.guid, p.instance_id))
             // npc_target_dummyAI never follows the owner or starts an attack.
             .filter(|p| !crate::creatures::target_dummy::is_dummy(p.entry))
+            // Cannonball Runner has no AttackStart, follow or sight attack.
+            .filter(|p| !matches!(p.entry, 11199 | 15224))
             // Totem::Update keeps an elemental totem idle even while its owner moves.
             .filter(|p| crate::creatures::eventai::mobility::totem_slot(self.ctx, p.guid).is_none())
             .filter(|p| !p.dead || !crate::creatures::guardian::is_guardian(self.ctx, p.guid))
@@ -3355,6 +3689,8 @@ impl PetSink for CtxWorld<'_> {
                     dead: p.dead,
                     suppressed: p.unit_flags & lyracore_shared::constants::unit_flags::POSSESSED
                         != 0
+                        || (guardian && crate::creatures::guardian_scripts::stationary(p.entry))
+                        || (mini && crate::creatures::minion_casts::drinking(self.ctx, &p))
                         || (guardian && eventai::movement::script_follow(self.ctx, &p).is_some())
                         || crate::spell::is_self_movement_suppressed(self.ctx, p.guid),
                     casting: pet_spell::has_bar(&p)

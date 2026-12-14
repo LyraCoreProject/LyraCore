@@ -24,7 +24,20 @@ use crate::{
     game_creature_template, game_hunter_pet_protocol, game_live_pet_kind, HunterPetProtocol,
 };
 
-/// Only Hunter pet identities publish UNIT_FIELD_PETNUMBER, the low word of their saved id.
+fn demon_values(ctx: &ReducerContext, pet: &crate::WorldEntity) -> Option<(u16, Vec<u8>)> {
+    let (number, _, timestamp) = pet_spell::demon_identity(ctx, pet)?;
+    Some(codec::build_summoned_pet_identity(
+        pet.guid, number, timestamp,
+    ))
+}
+
+pub(crate) fn demon_built(ctx: &ReducerContext, pet: &crate::WorldEntity) {
+    if let Some((opcode, body)) = demon_values(ctx, pet) {
+        super::visibility::broadcast(ctx, pet.guid, opcode, body, false);
+    }
+}
+
+/// Hunter pet numbers are the low word of their saved id.
 pub(super) fn queried_pet(kind: crate::creatures::PetKind, requested: u32) -> Option<u64> {
     match kind {
         crate::creatures::PetKind::Hunter { pet_id } if pet_id as u32 == requested => Some(pet_id),
@@ -726,7 +739,10 @@ pub(super) fn replay_of(ctx: &ReducerContext, entity: &crate::WorldEntity) -> Op
         guid: entity.guid,
         owner: entity.owner_guid,
         charmed: false,
-        identity: protocol.as_ref().map(|pet| values(pet, false)),
+        identity: protocol
+            .as_ref()
+            .map(|pet| values(pet, false))
+            .or_else(|| demon_values(ctx, entity)),
         protocol,
     })
 }
@@ -739,7 +755,7 @@ impl PetReplay {
         viewer: u64,
         initial_sheet: bool,
     ) -> Result<(), String> {
-        if viewer != self.owner {
+        if viewer != self.owner || self.protocol.is_none() {
             if let Some((opcode, body)) = &self.identity {
                 super::send_raw(ctx, connection, *opcode, body.clone(), false);
             }
@@ -792,6 +808,9 @@ impl PetReplay {
             return self.identity.iter().cloned().collect();
         }
         let mut sent: Vec<_> = self.protocol.iter().map(|pet| values(pet, true)).collect();
+        if self.protocol.is_none() {
+            sent.extend(self.identity.iter().cloned());
+        }
         if !self.charmed {
             if let Some(pet) = ctx.db.game_world_entity().guid().find(self.guid) {
                 sent.push(sheet(ctx, &pet));

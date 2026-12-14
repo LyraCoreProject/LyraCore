@@ -665,8 +665,7 @@ field, so the fixture text there is not a difference.
 
 The seeds are smaller than an import, and each omission is inert for its scenario:
 
-- Creatures assume no restorable immunity (`eventai::vmangos::restorable_immunities`); none of
-  these templates has one.
+- None of these creature templates has player or NPC immunity.
 - A trainer wrapper carries only its learn effect, the one row the list and the purchase read; it
   has no `game_spell` header. The taught spells carry their rank rows, SkillLineAbility rows and
   the SkillRaceClassInfo rows of their skill lines.

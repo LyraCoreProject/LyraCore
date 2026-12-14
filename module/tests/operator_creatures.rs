@@ -50,6 +50,16 @@ fn fields(shard: &Standalone) -> Value {
                     "traits",
                     "run_speed_rate",
                     "totem_spell_id",
+                    "aggro_shortfall",
+                    "visibility_mod",
+                    "combat_ping",
+                    "force_raid_combat",
+                    "calls_guards",
+                    "training_dummy",
+                    "creator_loot",
+                    "no_owner_threat",
+                    "inhabit_type",
+                    "extra_flags",
                 ]
                 .contains(&key.as_str())
             })

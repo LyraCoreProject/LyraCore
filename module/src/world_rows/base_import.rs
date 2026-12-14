@@ -15,6 +15,7 @@ use spacetimedb::table::TableInternal;
 use spacetimedb::{DeserializeOwned, Local, ReducerContext, Table};
 
 use super::{decode_rows, LoadMode};
+use crate::areatrigger::game_areatrigger_locale;
 use crate::battleground::tables::{
     game_battleground_entrance, game_battleground_spawn, game_battleground_template,
     game_battleground_text, game_battlemaster,
@@ -22,8 +23,8 @@ use crate::battleground::tables::{
 use crate::creatures::catalogue::{
     game_creature_charm_spell, game_creature_defense, game_creature_display,
     game_creature_equipment, game_creature_level_stats, game_creature_pet_spell_list,
-    game_display_combat_reach, game_pet_create_spell, game_pet_level_stats, game_pet_owner_aura,
-    game_pet_teach_spell,
+    game_display_combat_reach, game_pet_create_spell, game_pet_level_stats, game_pet_name_part,
+    game_pet_owner_aura, game_pet_teach_spell,
 };
 use crate::creatures::eventai::tables::game_creature_ai_spell_metadata;
 use crate::creatures::linking::{game_creature_aggro_link, game_creature_spawn_link};
@@ -305,6 +306,9 @@ pub(super) fn load(
         (PET_FAMILY, "game_pet_level_stats") => {
             keyed!(db, mode, rows, game_pet_level_stats.id, |row| row.id > 0)
         }
+        (PET_FAMILY, "game_pet_name_part") => {
+            keyed!(db, mode, rows, game_pet_name_part.id, |row| row.id > 0)
+        }
         (PET_FAMILY, "game_pet_owner_aura") => {
             keyed!(db, mode, rows, game_pet_owner_aura.id, |row| row.id > 0)
         }
@@ -529,9 +533,7 @@ fn quest_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(
                 row.quest_entry > 0
             })
         }
-        "game_mail_loot" => keyed!(db, mode, rows, game_mail_loot.mail_template_id, |row| {
-            row.mail_template_id > 0
-        }),
+        "game_mail_loot" => keyed!(db, mode, rows, game_mail_loot.id, |row| { row.id > 0 }),
         _ => refused(QUEST_FAMILY, table),
     }
 }
@@ -638,6 +640,7 @@ fn whole_dbc_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Resu
 /// A `globals` table the family owns whole: a reload replaces every stored row.
 fn whole_globals_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(), String> {
     match table {
+        "game_areatrigger_locale" => keyed!(db, mode, rows, game_areatrigger_locale.key, |_| true),
         "game_areatrigger_teleport" => {
             keyed!(db, mode, rows, game_areatrigger_teleport.trigger_id, |_| {
                 true

@@ -2,11 +2,16 @@ pub mod taxonomy;
 
 pub use taxonomy::CAST_FLAG_CHANNELED;
 
-/// Creature templates for single guardians summoned by players.
+/// Creature templates for single guardian spells.
 pub const fn companion_entry(spell: u32) -> Option<u32> {
     Some(match spell {
+        4052 | 4074 | 8209 => 2675,
+        4100 | 10837 | 11802 | 21688 => 7527,
         6918 => 4781,
         8176 => 10656,
+        8376 => 6066,
+        13049 => 8776,
+        13166 => 8836,
         13258 => 8937,
         14642 => 9556,
         15647 | 16502 => 9937,

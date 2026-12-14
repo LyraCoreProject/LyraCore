@@ -1420,6 +1420,7 @@ pub fn debug_verify_raid_quest_credit_fixture(ctx: &ReducerContext) -> Result<()
         animation_progress: 100,
         respawn_min_secs: 0,
         respawn_max_secs: 0,
+        spawn_flags: 0,
         despawned: false,
     };
     on_gameobject_cast(ctx, RQC_PLAYER, &object, 0);

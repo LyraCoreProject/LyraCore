@@ -31,6 +31,10 @@ scenarios = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/src/game_events.rs", function = "event_equipment_draws_weighted_whole_sets", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "active_and_reversed_event_conditions_guard_quest_end_and_creature_commands", rung = "unit" },
+    { path = "importer/src/world_import_game_events.rs", function = "out_of_patch_events_still_gate_links_but_invalid_events_do_not", rung = "unit" },
+    { path = "importer/src/world_import_game_events.rs", function = "event_equipment_preserves_weighted_choices_and_model", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "midsummer_guards_the_bonfire_despawn_and_all_six_capital_trap_relays", rung = "unit" },
     { path = "importer/src/creature_population.rs", function = "only_defined_nonzero_duration_events_gate_spawns_even_outside_the_patch", rung = "unit" },
     { path = "module/tests/game_events.rs", function = "a_running_instances_copy_of_an_event_object_follows_the_event", rung = "durable_module" },
@@ -222,12 +226,6 @@ description = "Event displays use the imported display scale, falling back to 1 
 path = "module/src/creatures/event_data.rs"
 symbol = "wear_display"
 evidence = "vmangos d9173eca Objects/Creature.cpp:383-407,727-731, Objects/Unit.cpp:9351-9362 and ObjectMgr.cpp:1821-1838. Immutable mangos.sqlite count of game_event_creature_data rows with nonzero display_id is zero."
-
-[[known_gaps]]
-description = "An event equipment entry with several item choices shows no event equipment. The Compatibility Manifest counts these as events.equipment-choice. The pinned World Source has none."
-path = "importer/src/world_import_game_events.rs"
-symbol = "creature_data"
-evidence = "vmangos EquipmentTemplate::ChooseEquipmentEntry at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
 
 [[known_gaps]]
 description = "Outdoor Scourge victories follow the minute event pass. The reference requests a pass every 20 seconds. Capital attacks check for nearby guards periodically and lack additional Flameshocker waves near civilians who can summon guards. Elemental rifts advance by time or saved kills but do not summon invaders. The invasion loot delays count minute passes, so they can differ from the reference update cadence. War Effort lacks the gong interaction, configurable automatic contributions, supply pile updates and battle broadcasts."

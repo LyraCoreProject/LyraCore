@@ -276,7 +276,7 @@ fn a_quests_reimport_replaces_every_quest_row_package_quests_included() {
             over("game_creature_quest", "id", 8_000_001),
             over("game_gameobject_quest", "id", 8_000_001),
             over("game_quest_reward_mail", "quest_entry", 8_000_001),
-            over("game_mail_loot", "mail_template_id", 8_000_001),
+            over("game_mail_loot", "id", 8_000_001),
         ],
         none,
     );
@@ -376,6 +376,7 @@ fn a_pets_reimport_replaces_every_table_of_the_pets_family() {
             over("game_creature_charm_spell", "id", 900_001),
             over("game_pet_create_spell", "creature_entry", 900_001),
             over("game_pet_level_stats", "id", 900_001),
+            over("game_pet_name_part", "id", 900_001),
             over("game_pet_owner_aura", "id", 900_001),
             over("game_pet_teach_spell", "id", 900_001),
         ],
@@ -428,7 +429,7 @@ fn a_creatures_reimport_replaces_source_creatures_and_keeps_every_row_of_an_oper
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn an_imported_unkillable_boss_with_a_script_dies() {
+fn an_imported_unkillable_boss_survives_until_a_script_clears_the_floor() {
     const ENTRY: &str = "5090042";
     const LETHAL_SPELL: u32 = 5_150_501;
     let mut node = Standalone::start("world-import-unkillable-boss");
@@ -469,9 +470,10 @@ fn an_imported_unkillable_boss_with_a_script_dies() {
     node.assert_call("debug_cast_at", &["1", &LETHAL_SPELL.to_string(), &boss]);
 
     let rows = node.query_rows(&format!(
-        "SELECT dead FROM game_world_entity WHERE guid = {boss}"
+        "SELECT dead, health FROM game_world_entity WHERE guid = {boss}"
     ));
-    assert_eq!(rows[0]["dead"], "true");
+    assert_eq!(rows[0]["dead"], "false");
+    assert_eq!(rows[0]["health"], "1");
 }
 
 #[test]
@@ -544,6 +546,16 @@ fn operator_creature_fields(node: &Standalone) -> serde_json::Value {
                 "traits",
                 "run_speed_rate",
                 "totem_spell_id",
+                "aggro_shortfall",
+                "visibility_mod",
+                "combat_ping",
+                "force_raid_combat",
+                "calls_guards",
+                "training_dummy",
+                "creator_loot",
+                "no_owner_threat",
+                "inhabit_type",
+                "extra_flags",
             ]
             .contains(&column.as_str())
         })

@@ -41,6 +41,25 @@ use crate::{
     CreatureSpawn, GameObject, WorldEntity,
 };
 
+use lyracore_shared::map_scripts::bound;
+
+pub(crate) fn script_enabled(ctx: &ReducerContext, map: u32) -> bool {
+    use crate::game_map;
+    ctx.db
+        .game_map()
+        .id()
+        .find(map)
+        .is_none_or(|row| bound(map, &row.script_name))
+}
+
+#[test]
+fn instance_callbacks_require_the_selected_map_script() {
+    assert!(bound(230, "instance_blackrock_depths"));
+    assert!(!bound(230, "instance_blackrock_spire"));
+    assert!(!bound(230, ""));
+    assert!(bound(230, "<legacy>"));
+}
+
 const SHADOWFANG: u32 = 33;
 const RETHILGORE: u32 = key(SHADOWFANG, 2);
 const FENRUS: u32 = key(SHADOWFANG, 3);
@@ -74,6 +93,7 @@ fn entrance(map: u32, entry: u32) -> Option<u32> {
 
 pub(crate) fn locked(ctx: &ReducerContext, go: &GameObject) -> bool {
     go.instance_id != 0
+        && script_enabled(ctx, go.map_id)
         && entrance(go.map_id, go.template_entry)
             .is_some_and(|id| get_encounter_state(ctx, go.instance_id, id) == ENCOUNTER_IN_PROGRESS)
 }
@@ -112,6 +132,9 @@ fn gate(map: u32, entry: u32) -> Option<u32> {
 }
 
 pub(crate) fn reopen(ctx: &ReducerContext, go: &GameObject) -> bool {
+    if go.instance_id != 0 && !script_enabled(ctx, go.map_id) {
+        return false;
+    }
     if go.map_id == blackfathom::MAP && go.instance_id != 0 {
         return blackfathom::reopen(ctx, go);
     }
@@ -216,6 +239,9 @@ fn fight(ctx: &ReducerContext, boss: &WorldEntity, id: u32, state: u8) {
 }
 
 pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
+    if unit.instance_id != 0 && !script_enabled(ctx, unit.map_id) {
+        return;
+    }
     progress::combat(ctx, unit, engaged);
     if unit.map_id == AQ {
         return temple::combat(ctx, unit, engaged);
@@ -295,6 +321,9 @@ fn hidden_by(map: u32, entry: u32, done: impl FnOnce(u32) -> bool) -> bool {
 }
 
 pub(crate) fn hidden(ctx: &ReducerContext, spawn: &CreatureSpawn) -> bool {
+    if spawn.instance_id != 0 && !script_enabled(ctx, spawn.map_id) {
+        return false;
+    }
     if spawn.map_id == SHADOWFANG && spawn.instance_id != 0 {
         return shadowfang::hidden(ctx, spawn);
     }
@@ -323,10 +352,12 @@ fn remove_immunity(ctx: &ReducerContext, guid: u64) {
 }
 
 pub(crate) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
-    if unit.instance_id == 0 {
+    if unit.instance_id == 0 || !script_enabled(ctx, unit.map_id) {
         return;
     }
     match unit.map_id {
+        230 => super::blackrock_depths::arena::created(ctx, unit),
+        blackrock_spire::MAP if unit.entry == 9259 => blackrock_spire::bannok(ctx, unit),
         AQ if unit.entry == temple::CTHUN_ENTRY => temple::start_whispers(ctx, unit),
         DIRE_MAUL if unit.entry == dire_maul::CHORUSH => {
             dire_maul::tribute::observer_created(ctx, unit)
@@ -463,6 +494,16 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
     if instance == 0 {
         return;
     }
+    use crate::game_instance;
+    if ctx
+        .db
+        .game_instance()
+        .instance_id()
+        .find(instance)
+        .is_some_and(|run| !script_enabled(ctx, run.map_id))
+    {
+        return;
+    }
     progress::died(ctx, death);
     blackrock_spire::stadium::died(ctx, death);
     if matches!(death.entry, 15263 | 15589) {
@@ -488,6 +529,12 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
     }
     if death.entry == 13282 && crate::instance::run_is_live(ctx, instance, MARAUDON) {
         return maraudon::reset(ctx, death.creature_guid);
+    }
+    if matches!(death.entry, 10601 | 10602) {
+        blackrock_spire::urok::died(ctx, death.creature_guid);
+    }
+    if death.entry == 9819 && crate::instance::run_is_live(ctx, instance, blackrock_spire::MAP) {
+        return blackrock_spire::rooms::remove_guard(ctx, instance, death.creature_guid);
     }
     if death.entry == 9499 {
         return super::blackrock_depths::bar::plugger_died(ctx, death);

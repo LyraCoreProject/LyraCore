@@ -610,14 +610,27 @@ fn talent_first_rank(id: u32) -> Option<u32> {
 
 // vmangos keys a proc event on the first rank and gives it to every higher rank without its own.
 // The caster's SPELLMOD_CHARGES modifiers add to the charges, as SpellAuraHolder's constructor does.
-pub(crate) fn freeze_profile(ctx: &ReducerContext, hdr: &Spell, caster_guid: u64) -> ProcProfile {
+pub(crate) fn freeze_profile(
+    ctx: &ReducerContext,
+    hdr: &Spell,
+    caster_guid: u64,
+    effect_index: u8,
+) -> ProcProfile {
     let events = ctx.db.game_spell_proc_event();
     let overlay = events.spell_id().find(hdr.spell_id).or_else(|| {
         let first =
             talent_first_rank(hdr.spell_id).unwrap_or_else(|| super::first_rank(ctx, hdr.spell_id));
         events.spell_id().find(first)
     });
-    let profile = frozen_profile(hdr, overlay.as_ref());
+    let mut profile = frozen_profile(hdr, overlay.as_ref());
+    if let Some(event) = overlay.filter(|event| event.effect_masks) {
+        profile.family_flags = match effect_index {
+            0 => event.mask_0,
+            1 => event.mask_1,
+            2 => event.mask_2,
+            _ => event.family_flags,
+        };
+    }
     if hdr.spell_id == 28200 {
         return profile;
     }
@@ -3902,6 +3915,10 @@ mod tests {
             school_mask: 0,
             family_name: 0,
             family_flags: 0,
+            effect_masks: false,
+            mask_0: 0,
+            mask_1: 0,
+            mask_2: 0,
             ppm_rate: 0.0,
             custom_chance: 0,
             icd_ms: 0,

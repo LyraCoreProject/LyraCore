@@ -32,6 +32,67 @@ pub(crate) fn baron(ctx: &ReducerContext, source: &WorldEntity, signal: Encounte
     baron_gates(signal, |entry, open| set_object(ctx, source, entry, open));
 }
 
+const UNFORGIVEN: u32 = key(MAP, 10);
+const AMBUSH: [(u32, [f32; 4]); 5] = [
+    (10516, [3719.82, -3426.25, 131.844, 3.3412]),
+    (10387, [3715.85, -3428.25, 131.442, 3.57792]),
+    (10387, [3714.14, -3423.75, 131.673, 3.61283]),
+    (10387, [3721.93, -3429.88, 131.844, 3.33358]),
+    (10387, [3718.09, -3432.27, 131.306, 4.3381]),
+];
+
+fn in_ambush(x: f32, y: f32, z: f32) -> bool {
+    (x - 3712.607).powi(2) + (y + 3429.338).powi(2) + (z - 131.001).powi(2) < 100.
+}
+
+pub(crate) fn check_ambush(ctx: &ReducerContext, scope: &crate::creatures::TickScope) {
+    for instance in crate::instance::runs_of_map(ctx, MAP) {
+        if !scope.owns(instance, instance)
+            || get_encounter_state(ctx, instance, UNFORGIVEN)
+                != crate::encounter::ENCOUNTER_NOT_STARTED
+            || !crate::instance::run_is_live(ctx, instance, MAP)
+        {
+            continue;
+        }
+        if !crate::helpers::area_candidates(ctx, MAP, instance, 3712.607, -3429.338, 10.)
+            .into_iter()
+            .any(|u| {
+                if !u.is_player()
+                    || u.dead
+                    || u.godmode
+                    || !crate::combat::targetable_by((0, false), (u.unit_flags, true))
+                {
+                    return false;
+                }
+                let at = crate::world::position(ctx, &u);
+                in_ambush(at.x, at.y, at.z)
+            })
+        {
+            continue;
+        }
+        upsert_state_row(ctx, instance, UNFORGIVEN, ENCOUNTER_DONE, 0);
+        for (entry, [x, y, z, orientation]) in AMBUSH {
+            if let Err(error) = mobility::place_delayed_summon(
+                ctx,
+                0,
+                MAP,
+                instance,
+                entry,
+                SummonLocation {
+                    x,
+                    y,
+                    z,
+                    orientation,
+                    lifetime_ms: 3_600_000,
+                    despawn: SummonDespawn::WithCorpse,
+                },
+            ) {
+                spacetimedb::log::warn!("Unforgiven ambush {entry} in {instance}: {error}");
+            }
+        }
+    }
+}
+
 fn postbox(entry: u32) -> bool {
     matches!(entry, 176346 | 176349..=176353)
 }
@@ -120,6 +181,17 @@ pub(crate) fn opened(ctx: &ReducerContext, opener: u64, entry: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unforgiven_ambush_is_a_strict_sphere_with_four_phantoms() {
+        assert!(in_ambush(3712.607, -3429.338, 140.99));
+        assert!(!in_ambush(3722.607, -3429.338, 131.001));
+        assert!(!in_ambush(3712.607, -3429.338, 142.));
+        assert_eq!(
+            AMBUSH.map(|(entry, _)| entry),
+            [10516, 10387, 10387, 10387, 10387]
+        );
+    }
 
     #[test]
     fn baron_locks_both_ziggurats_and_the_gauntlet_until_wipe_or_kill() {

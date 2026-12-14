@@ -395,6 +395,9 @@ pub struct GameObject {
     pub despawned: bool,
     #[default(100u32)]
     pub animation_progress: u32,
+    // Active (1) is implicit here. All loaded objects stay resident and tick without viewers.
+    #[default(0u32)]
+    pub spawn_flags: u32,
 }
 
 impl GameObjectTemplate {
@@ -624,6 +627,9 @@ pub struct GameObjectPoolMember {
     pub respawn_max_secs: u32,
     #[default(100u32)]
     pub animation_progress: u32,
+    // Active (1) is implicit here. All loaded objects stay resident and tick without viewers.
+    #[default(0u32)]
+    pub spawn_flags: u32,
 }
 
 /// A pool's parent, as vmangos `pool_pool`, and its map; docs/schema.md#gameobject-pools.
@@ -805,6 +811,7 @@ pub(crate) fn spawn_standalone(
         animation_progress: 100,
         respawn_min_secs: 0,
         respawn_max_secs: 0,
+        spawn_flags: 0,
         despawned: false,
     }
     .insert(ctx)
@@ -1079,13 +1086,14 @@ fn replacement_respawn_at(
         .game_gameobject_template()
         .entry()
         .find(member.template_entry);
-    let delay = spawn_respawn_secs(
+    let delay = placement_delay(
+        ctx,
+        member.spawn_flags,
         member.respawn_min_secs,
         member.respawn_max_secs,
         template
             .as_ref()
             .map_or(0, |template| template.respawn_secs),
-        ctx.random(),
     );
     let now = now_micros(ctx);
     if template
@@ -1144,6 +1152,7 @@ fn activate_point(
         animation_progress: member.animation_progress,
         respawn_min_secs: member.respawn_min_secs,
         respawn_max_secs: member.respawn_max_secs,
+        spawn_flags: member.spawn_flags,
         despawned: hidden_until.is_some(),
     }
     .insert(ctx);
@@ -1528,6 +1537,30 @@ fn now_micros(ctx: &ReducerContext) -> u64 {
     crate::time::now(ctx).to_micros_since_unix_epoch() as u64
 }
 
+fn placement_delay(ctx: &ReducerContext, flags: u32, min: u32, max: u32, fallback: u32) -> u32 {
+    use lyracore_shared::constants::creature_spawn_flags::{
+        DYNAMIC_RESPAWN_TIME, RANDOM_RESPAWN_TIME,
+    };
+    let base = spawn_respawn_secs(min, max, fallback, ctx.random());
+    let percent = if flags & RANDOM_RESPAWN_TIME != 0 {
+        90 + ctx.random::<u32>() % 21
+    } else {
+        100
+    };
+    let sessions = if flags & DYNAMIC_RESPAWN_TIME != 0 {
+        crate::native::vendor_session_population(ctx) as u32
+    } else {
+        0
+    };
+    adjusted_respawn(base, percent, sessions)
+}
+
+fn adjusted_respawn(base: u32, percent: u32, sessions: u32) -> u32 {
+    const POPULATION: u32 = 2500;
+    let rolled = (u64::from(base) * u64::from(percent) / 100).min(u64::from(u32::MAX));
+    (rolled * u64::from(POPULATION) / u64::from(sessions.max(POPULATION))) as u32
+}
+
 /// A spawn's respawn delay in seconds: a `draw` from its own range, else `template_secs`.
 /// vmangos GetRandomRespawnTime draws between `spawntimesecsmin` and `spawntimesecsmax`.
 pub(crate) fn spawn_respawn_secs(
@@ -1635,11 +1668,12 @@ fn despawn_chest(ctx: &ReducerContext, mut chest: GameObject, template: &GameObj
     }
     crate::loot::reap_corpse_loot_family(ctx, chest.guid);
     close_loot_windows(ctx, chest.guid);
-    let delay = spawn_respawn_secs(
+    let delay = placement_delay(
+        ctx,
+        chest.spawn_flags,
         chest.respawn_min_secs,
         chest.respawn_max_secs,
         template.respawn_secs,
-        ctx.random(),
     );
     let respawn_at = chest_respawn_at(now_micros(ctx), delay, chest.instance_id);
     if respawn_at.is_some() && pool_member_used_up(ctx, chest.guid) {
@@ -1828,11 +1862,12 @@ fn reset_activation(ctx: &ReducerContext, mut object: GameObject, template: &Gam
             .delete(object.guid);
     }
     if template.data1 & go_activation::DESPAWN != 0 {
-        let delay = spawn_respawn_secs(
+        let delay = placement_delay(
+            ctx,
+            object.spawn_flags,
             object.respawn_min_secs,
             object.respawn_max_secs,
             0,
-            ctx.random(),
         );
         if delay != 0 {
             if pool_member_used_up(ctx, object.guid) {
@@ -2249,11 +2284,12 @@ fn finish_despawn(
         return;
     }
     let delay = if seconds == 0 {
-        spawn_respawn_secs(
+        placement_delay(
+            ctx,
+            object.spawn_flags,
             object.respawn_min_secs,
             object.respawn_max_secs,
             template.as_ref().map_or(0, |t| t.respawn_secs),
-            ctx.random(),
         )
     } else {
         seconds
@@ -3024,6 +3060,30 @@ fn use_resolved_gameobject(
         lifecycle::suppress(ctx, go);
         return Ok(false);
     }
+    if go.template_entry == 170567 && go.map_id == 230 && go.instance_id != 0 {
+        if let Some(crest) = ctx
+            .db
+            .game_world_entity()
+            .by_entry()
+            .filter(9680u32)
+            .find(|u| {
+                if u.instance_id != go.instance_id || u.map_id != go.map_id || u.dead {
+                    return false;
+                }
+                let p = crate::world::position(ctx, u);
+                (p.x - go.x).hypot(p.y - go.y).hypot(p.z - go.z) < 50.0
+            })
+        {
+            crate::encounter::dungeons::dialogue::say(ctx, crest, 5258);
+        }
+    }
+    if go.template_entry == 175584 && go.map_id == 229 && go.instance_id != 0 {
+        crate::encounter::dungeons::blackrock_spire::urok::used(ctx, &go, &user);
+    }
+    if go.map_id == 429 && matches!(go.template_entry, 179672..=179674) {
+        crate::encounter::dungeons::dire_maul::ritual::repair(ctx, &go);
+        return Ok(false);
+    }
     if name == "go_fire_of_akumai" && blackfathom::enabled(ctx, &go) {
         blackfathom::light(ctx, go);
         return Ok(false);
@@ -3215,7 +3275,9 @@ fn use_resolved_gameobject(
                     {
                         return Ok(false);
                     }
-                    if start.event_id != 0 {
+                    if start.event_id == 747 {
+                        crate::creatures::regional_ai::endurance(ctx, &go, caster_guid)?;
+                    } else if start.event_id != 0 {
                         script = Some((ScriptTable::Event, start.event_id));
                     }
                 }
@@ -3272,11 +3334,12 @@ fn use_resolved_gameobject(
                 tmpl.gather_gray,
             );
             if !pool_member_used_up(ctx, go.guid) {
-                let delay = spawn_respawn_secs(
+                let delay = placement_delay(
+                    ctx,
+                    go.spawn_flags,
                     go.respawn_min_secs,
                     go.respawn_max_secs,
                     tmpl.respawn_secs,
-                    ctx.random(),
                 );
                 go.state = 1;
                 go.despawned = true;
@@ -4083,6 +4146,7 @@ mod tests {
             animation_progress: 100,
             respawn_min_secs: 0,
             respawn_max_secs: 0,
+            spawn_flags: 0,
             despawned: false,
         }
     }
@@ -4345,6 +4409,14 @@ mod tests {
     }
 
     #[test]
+    fn random_respawn_rolls_before_scaling_above_realm_population() {
+        assert_eq!(adjusted_respawn(101, 90, 2500), 90);
+        assert_eq!(adjusted_respawn(101, 110, 0), 111);
+        assert_eq!(adjusted_respawn(101, 110, 5000), 55);
+        assert_eq!(adjusted_respawn(101, 100, 2501), 100);
+    }
+
+    #[test]
     fn a_spawn_without_its_own_range_takes_its_template_respawn_time() {
         assert_eq!(spawn_respawn_secs(0, 0, 600, 12_345), 600);
         assert_eq!(spawn_respawn_secs(0, 0, 0, 12_345), 0);
@@ -4423,6 +4495,7 @@ mod tests {
                 animation_progress: 100,
                 respawn_min_secs: 0,
                 respawn_max_secs: 0,
+                spawn_flags: 0,
             }
         }
         let live_map: HashSet<u32> = [1].into_iter().collect();

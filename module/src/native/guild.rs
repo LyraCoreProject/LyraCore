@@ -578,9 +578,7 @@ fn roster_lines(ctx: &ReducerContext, id: u32) -> Vec<codec::GuildRosterLine> {
                     .guid()
                     .find(member.character_guid);
                 line.name = character.name;
-                line.chat_tag = entity.as_ref().map_or(0, |entity| {
-                    lyracore_shared::chat::chat_tag_for(entity.player_flags)
-                });
+                line.chat_tag = entity.as_ref().map_or(0, |entity| entity.chat_tag());
                 line.level = entity
                     .as_ref()
                     .map_or(character.level, |entity| entity.level.min(255) as u8);

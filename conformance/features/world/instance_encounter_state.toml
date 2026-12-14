@@ -19,6 +19,31 @@ symbol = "instance_blackwing_lair::Load"
 status = "unverified"
 
 [[tests]]
+path = "module/src/encounter/blackrock_depths/bar.rs"
+function = "plugger_hostility_covers_all_three_patron_types"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/blackrock_depths/bar.rs"
+function = "nagmara_skips_the_barrels_and_stops_under_the_stairs"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/blackrock_depths/bar.rs"
+function = "rocknot_starts_only_on_the_third_ale"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/blackrock_depths/bar.rs"
+function = "phalanx_calls_patrol_only_during_or_after_plugger"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/blackrock_depths/arena.rs"
+function = "grimstone_requires_the_challenger_and_draws_damage_dealers_with_replacement"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/onyxia.rs"
 function = "only_a_created_spawner_in_a_lair_run_summons"
 rung = "unit"
@@ -335,36 +360,6 @@ description = "An Onyxia whelp spawner (176510) now summons a whelp at its locat
 path = "module/src/creatures/onyxia.rs"
 symbol = "created"
 evidence = "vmangos d9173eca src/scripts/kalimdor/dustwallow_marsh/onyxias_lair/instance_onyxia_lair.cpp OnObjectCreate and src/game/Spells/SpellEffects.cpp EffectSummonObjectWild and EffectSummonWild. World Source map 249 has 119 eggs (176511), no static 176510. Spell 17647 effect 76 creates 176510. Spell 17646 effect 41 summons one 11262. GameObject::try_insert applies that summon with the imported duration."
-
-[[known_gaps]]
-description = "Grimstone does not replace the normal Ring of Law boss with Theldren, one random healer and three random damage dealers when the arena challenge is active and the challenger is present."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_grimstone, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:196-266."
-
-[[known_gaps]]
-description = "Phalanx does not turn hostile and move to guard the bar door on activation or call the patrol after ten seconds when Plugger’s event is underway."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca mob_phalanx, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:614-654."
-
-[[known_gaps]]
-description = "The third Rocknot’s Ale (4295) turn-in does not send Rocknot to break the keg, open the bar’s back door and activate Phalanx."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_rocknot, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1006-1080, 1094-1119 and instance_blackrock_depths.cpp:1023-1025."
-
-[[known_gaps]]
-description = "Rewarding The Love Potion (4201) or choosing Nagmara’s subsequent gossip option does not start her alternate route with Rocknot that opens the bar’s back door."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca npc_mistress_nagmara, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:735-751, 817-857, 956-974."
-
-[[known_gaps]]
-description = "Killing Plugger Spazzring does not turn the bar patrons hostile and activate a surviving Phalanx."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca boss_plugger_spazzring, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1560-1574."
 
 [[tests]]
 path = "module/src/creatures/jail_break.rs"

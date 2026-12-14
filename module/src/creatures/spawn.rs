@@ -122,13 +122,61 @@ pub struct CreatureTemplate {
     pub trainer_race: u8,
     #[default(0u32)]
     pub trainer_spell: u32,
+    /// Difference between the indexed whole-yard ceiling and detection_range.
+    #[default(0.0f32)]
+    pub aggro_shortfall: f32,
+    #[default(0.0f32)]
+    pub visibility_mod: f32,
+    #[default(false)]
+    pub combat_ping: bool,
+    #[default(false)]
+    pub force_raid_combat: bool,
+    #[default(false)]
+    pub calls_guards: bool,
+    #[default(false)]
+    pub training_dummy: bool,
+    #[default(false)]
+    pub creator_loot: bool,
+    #[default(false)]
+    pub no_owner_threat: bool,
+    /// Creature::CanWalk, CanSwim and CanFly read ground, water and air respectively.
+    #[default(3u8)]
+    pub inhabit_type: u8,
+    #[default(0u32)]
+    pub extra_flags: u32,
 }
 
 impl CreatureTemplate {
+    pub(crate) fn detection_range(&self) -> f32 {
+        let bound = self.aggro_range as f32;
+        if bound > 1. && (0.0..1.0).contains(&self.aggro_shortfall) {
+            bound - self.aggro_shortfall
+        } else {
+            bound
+        }
+    }
+
     pub(crate) fn blank(entry: u32, name: &str) -> Self {
         Self {
             name: name.to_string(),
             ..crate::world_rows::defaulted(entry)
+        }
+    }
+
+    pub(super) fn apply_visibility(&self, entity: &mut WorldEntity, spawn: Option<&CreatureSpawn>) {
+        let distance = spawn.map_or(0., |row| row.visibility_mod);
+        let yards = if distance > 0. {
+            distance
+        } else {
+            self.visibility_mod
+        };
+        entity.visibility_milliyards =
+            (yards.min(lyracore_shared::terrain::ADT_SIZE) * 1000.).round() as u32;
+        let fixed = lyracore_shared::movement_flags::FIXED_Z;
+        if self.traits & constants::creature_traits::FLOATING != 0 {
+            entity.movement_flags |= fixed;
+        } else if entity.has_trait(constants::creature_traits::FLOATING) {
+            entity.movement_flags &= !fixed;
         }
     }
 
@@ -427,6 +475,8 @@ pub struct CreatureSpawn {
     pub aura_3: u32,
     #[default(0u32)]
     pub aura_4: u32,
+    #[default(0.0f32)]
+    pub visibility_mod: f32,
 }
 
 impl CreatureSpawn {
@@ -603,6 +653,7 @@ pub(crate) fn scale_health_for_rank(base_health: u32, rank: u8) -> u32 {
 )]
 pub(crate) fn insert_creature_entity(ctx: &spacetimedb::ReducerContext, mut entity: WorldEntity) {
     let worn = super::event_data::wear_at_spawn(ctx, &mut entity);
+    super::regional_ai::prepare_summon(&mut entity);
     if entity.owner_guid == 0 && !entity.has_trait(constants::creature_traits::ALWAYS_RUN) {
         entity.movement_flags |= lyracore_shared::movement_flags::WALK_MODE;
     }
@@ -631,7 +682,7 @@ pub(crate) fn insert_creature_entity(ctx: &spacetimedb::ReducerContext, mut enti
     super::presentation::wear_default_equipment(
         ctx,
         &entity,
-        super::event_data::worn_equipment(&worn),
+        super::event_data::worn_equipment(ctx, &worn),
     );
     crate::areatrigger::named::timed::prepare_murkdeep(&mut entity);
     if entity.entry == super::chicken::ENTRY {
@@ -639,6 +690,9 @@ pub(crate) fn insert_creature_entity(ctx: &spacetimedb::ReducerContext, mut enti
     }
     super::spirit_shade::prepare(ctx, &entity);
     super::malfurion::prepare(ctx, &mut entity);
+    if entity.entry == 7527 {
+        entity.traits |= constants::creature_traits::SESSILE | constants::creature_traits::NO_MELEE;
+    }
     super::minion_casts::prepare(ctx, &entity);
     super::shahram::prepare(ctx, &mut entity);
     super::brood_afflictions::prepare(ctx, &mut entity);
@@ -677,14 +731,16 @@ pub(crate) fn build_creature_entity(
         super::rest::holds_aura(ctx, spell_id)
     });
     if let Some(stats) = super::catalogue::level_stats(ctx, tmpl, entity.level) {
-        entity.health = stats.health;
         entity.max_health = stats.health;
         entity.armor = stats.armor;
         entity.init_creature_power(stats.mana);
     }
-    entity.health = starting_pool(entity.max_health, spawn.health_percent).max(1);
+    if !entity.dead {
+        entity.health = starting_pool(entity.max_health, spawn.health_percent).max(1);
+    }
     entity.power = starting_pool(entity.power, spawn.mana_percent);
-    let (display_id, scale, gender) = super::catalogue::display(ctx, tmpl, ctx.random());
+    let (display_id, scale, gender) =
+        super::catalogue::spawn_display(ctx, tmpl, Some(super::source_of(spawn)));
     entity.unit_bytes_0 = creature_bytes(tmpl.unit_class, gender, entity.power_type());
     entity.display_id = display_id;
     entity.native_display_id = display_id;
@@ -740,6 +796,12 @@ pub(crate) fn build_creature_from_template(
         )
     };
     entity.init_creature_power(mana);
+    if spawn.spawn_flags & constants::creature_spawn_flags::DEAD != 0 {
+        // A default corpse has no death event, loot roll or decay deadline.
+        entity.dead = true;
+        entity.health = 0;
+    }
+    tmpl.apply_visibility(&mut entity, Some(spawn));
     entity.take_rest(spawn, tmpl, |spell_id| spell_id != 0);
     entity
 }
@@ -830,7 +892,27 @@ fn clear_world_spawns(ctx: &ReducerContext) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{rank_hp_multiplier_permille, rolled_creature_stats, scale_health_for_rank};
+    use super::*;
+
+    #[test]
+    fn dead_spawn_starts_as_a_corpse_with_the_spawn_sight_override() {
+        let mut spawn: CreatureSpawn = crate::world_rows::defaulted(7);
+        spawn.spawn_flags = constants::creature_spawn_flags::DEAD;
+        spawn.visibility_mod = 100.;
+        let mut template = CreatureTemplate::blank(1, "Faulk");
+        template.level = 8;
+        template.health = 200;
+        template.traits = constants::creature_traits::FLOATING;
+        template.visibility_mod = 200.;
+        let corpse = build_creature_from_template(&spawn, &template, 0, 0);
+        assert!(corpse.dead);
+        assert_eq!((corpse.health, corpse.max_health), (0, 200));
+        assert_eq!(corpse.visibility_milliyards, 100_000);
+        assert_ne!(
+            corpse.movement_flags & lyracore_shared::movement_flags::FIXED_Z,
+            0
+        );
+    }
 
     #[test]
     fn manaless_creatures_pay_from_an_empty_initial_rage_or_energy_pool() {

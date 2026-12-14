@@ -226,6 +226,7 @@ fn load_placement(ctx: &ReducerContext, mode: LoadMode, guid: u64, x: f32) -> Re
         animation_progress: 100,
         respawn_min_secs: 0,
         respawn_max_secs: 0,
+        spawn_flags: 0,
         despawned: false,
     };
     crate::gameobject::load_placements(ctx, mode, &bsatn::to_vec(&vec![placement]).unwrap())
@@ -291,6 +292,7 @@ fn pool_lifecycle(ctx: &ReducerContext) -> Result<(), String> {
         animation_progress: 100,
         respawn_min_secs: 0,
         respawn_max_secs: 0,
+        spawn_flags: 0,
     });
     let guid = crate::gameobject::pool_point_guid(member.point_id);
     for (type_id, expected) in [(25, None), (0, Some(-1.0))] {

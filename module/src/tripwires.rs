@@ -18,6 +18,22 @@ pub(crate) mod character_owned_tripwire {
 
     const NOT_CHARACTER_OWNED: &[(&[&str], &str)] = &[
         (
+            &["game_regional_ai"],
+            "The creature owns its timers. Grenka checks the initiating player before each attack and teardown discards the reference.",
+        ),
+        (
+            &["game_aq_actor"],
+            "A creature owns its portal and current cast or devour target. Targets are resolved against living units and the creature's teardown clears the row.",
+        ),
+        (
+            &["game_solenor"],
+            "Solenor owns the challenge until evade, expiry or despawn. The hunter identifies the first attacker.",
+        ),
+        (
+            &["game_affray"],
+            "Twiggy owns the arena. A missing challenger ends the event at its next stage.",
+        ),
+        (
             &["game_scepter_run"],
             "The Blackwing Lair run owns the champion selection until instance teardown. A departing or deleted champion cannot transfer the shard to another Character.",
         ),
@@ -66,7 +82,7 @@ pub(crate) mod character_owned_tripwire {
             "The guid identifies a summoned blizzard. Instance cleanup removes its steering timer.",
         ),
         (
-            &["game_sylvanas", "game_jeklik_timer", "game_anastari", "game_foulweald_retry", "game_krug"],
+            &["game_sylvanas", "game_jeklik_timer", "game_anastari", "game_foulweald_retry", "game_krug", "game_silithus_scene", "game_romankhan_hits", "game_saurfang_march"],
             "Per-encounter timers keyed by the boss creature's guid. The encounter tick reads the creature first and drops the row when it is gone.",
         ),
         (
@@ -2500,6 +2516,21 @@ mod creature_teardown_architecture_test {
     /// Each table a creature keeps for its life, and the call path from the teardown to the
     /// function that deletes its row. An empty path means the teardown deletes the row itself.
     const CLEARED: &[(&str, &[(&str, &str)])] = &[
+        (
+            "game_silithus_scene",
+            &[("module/src/creatures/silithus.rs", "forget")],
+        ),
+        (
+            "game_romankhan_hits",
+            &[("module/src/creatures/silithus.rs", "forget")],
+        ),
+        (
+            "game_saurfang_march",
+            &[
+                ("module/src/creatures/silithus.rs", "forget"),
+                ("module/src/creatures/silithus/march.rs", "forget"),
+            ],
+        ),
         ("game_creature_spline", &[]),
         (
             "game_creature_movement_counter",
@@ -2749,6 +2780,16 @@ mod creature_teardown_architecture_test {
             ],
         ),
         (
+            "game_alterac_troops",
+            &[
+                (
+                    "module/src/creatures/eventai/edges.rs",
+                    "reset_creature_lifecycle",
+                ),
+                ("module/src/creatures/alterac_troops.rs", "forget"),
+            ],
+        ),
+        (
             "game_death_talon",
             &[
                 (
@@ -2820,6 +2861,10 @@ mod creature_teardown_architecture_test {
             "game_dark_touched",
             &[("module/src/creatures/dark_touched.rs", "forget")],
         ),
+        (
+            "game_training_dummy",
+            &[("module/src/creatures/training_dummy.rs", "forget")],
+        ),
         ("game_maws", &[("module/src/creatures/maws.rs", "forget")]),
         (
             "game_minion_casts",
@@ -2836,6 +2881,10 @@ mod creature_teardown_architecture_test {
         (
             "game_shahram",
             &[("module/src/creatures/shahram.rs", "forget")],
+        ),
+        (
+            "game_havenfire",
+            &[("module/src/creatures/havenfire.rs", "forget")],
         ),
         (
             "game_triage",
@@ -2862,6 +2911,14 @@ mod creature_teardown_architecture_test {
         (
             "game_vekniss",
             &[("module/src/creatures/vekniss.rs", "forget")],
+        ),
+        (
+            "game_regional_ai",
+            &[("module/src/creatures/regional_ai.rs", "forget")],
+        ),
+        (
+            "game_redpath_reunion",
+            &[("module/src/creatures/redpath.rs", "forget")],
         ),
         (
             "game_renataki",
@@ -2919,6 +2976,18 @@ mod creature_teardown_architecture_test {
             "game_bat_rider",
             &[("module/src/creatures/bat_rider.rs", "forget")],
         ),
+        (
+            "game_affray",
+            &[("module/src/creatures/affray.rs", "forget")],
+        ),
+        (
+            "game_darter",
+            &[("module/src/creatures/darters.rs", "forget")],
+        ),
+        (
+            "game_solenor",
+            &[("module/src/creatures/solenor.rs", "forget")],
+        ),
         ("game_smite", &[("module/src/creatures/smite.rs", "forget")]),
         (
             "game_darkshore_follow",
@@ -2953,6 +3022,10 @@ mod creature_teardown_architecture_test {
             &[("module/src/creatures/onyxia.rs", "forget")],
         ),
         ("game_ouro", &[("module/src/creatures/ouro.rs", "forget")]),
+        (
+            "game_aq_actor",
+            &[("module/src/creatures/aq_actors.rs", "forget")],
+        ),
         (
             "game_ouro_mound",
             &[("module/src/creatures/ouro.rs", "forget")],

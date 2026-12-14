@@ -80,7 +80,7 @@ pub(crate) use control::{
     cancel_cast_attempt, cannot_react, carries_flag, casting_ms, channel_auras, channel_cancelled,
     control_status, effect_is_harmful, end_feign_death, end_stealth_of_attacker,
     expire_cast_attempt, fear_source, feign_timer, feigns_death, fleeing_or_confused_by,
-    flees_or_confuses, has_aura, interrupt_cast, interrupt_cast_and_lock,
+    flees_or_confuses, has_aura, interrupt_cast, interrupt_cast_and_lock, interrupt_for_water,
     interrupt_on_absorbed_hit, interrupt_on_animation, interrupt_on_npc_interaction,
     interrupt_on_script_mount, interrupt_on_sheathing, interrupt_on_teleport, interrupt_scripted,
     is_action_blocked, is_casting_a_spell_movement_ends, is_channel_aura, is_disarmed,

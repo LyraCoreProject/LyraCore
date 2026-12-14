@@ -162,6 +162,11 @@ pub(crate) fn place(
         return;
     };
     let e = &e;
+    let farsight = e.kind == lyracore_shared::spell::taxonomy::E_ADD_FARSIGHT;
+    if farsight && !caster.is_player() {
+        return;
+    }
+    let radius_yd = if farsight { 0.0 } else { e.radius_yd };
     let dest = if e.target == T_GROUND_AREA_AT_TARGET_POSITION {
         target_position(ctx, e.spell_id, caster.map_id).or(dest)
     } else {
@@ -207,13 +212,15 @@ pub(crate) fn place(
         x,
         y,
         z,
-        radius_yd: e.radius_yd,
+        radius_yd,
         amount,
         school_mask: 0,
         period_ms: 0,
         next_tick_micros: 0,
         expires_at,
         effect_id: e.id,
+        farsight,
+        viewing: farsight,
     });
     crate::DynamicObject {
         guid: dynamic_object_guid(area.id),
@@ -224,7 +231,7 @@ pub(crate) fn place(
         x,
         y,
         z,
-        radius_yd: e.radius_yd,
+        radius_yd,
         cell: 0,
     }
     .insert(ctx);
@@ -232,7 +239,50 @@ pub(crate) fn place(
     if hdr.channelled() && !channel_running {
         crate::native::aura::channel_started(ctx, caster_guid, e.spell_id, hdr.duration_ms);
     }
-    Reach::of(ctx, &area).give(ctx, now, true);
+    if farsight {
+        refresh_camera(ctx, caster_guid);
+    } else {
+        Reach::of(ctx, &area).give(ctx, now, true);
+    }
+}
+
+fn focus(ctx: &ReducerContext, guid: u64) -> Option<GroundArea> {
+    ctx.db
+        .game_ground_area()
+        .by_caster()
+        .filter(guid)
+        .filter(|area| area.farsight)
+        .max_by_key(|area| area.id)
+}
+
+pub(crate) fn focus_cell(ctx: &ReducerContext, unit: &WorldEntity) -> Option<i64> {
+    focus(ctx, unit.guid)
+        .filter(|area| {
+            area.viewing && area.map_id == unit.map_id && area.instance_id == unit.instance_id
+        })
+        .map(|area| lyracore_shared::spatial::cell_id_at(area.x, area.y))
+}
+
+pub(crate) fn view_focus(ctx: &ReducerContext, guid: u64, viewing: bool) {
+    if let Some(mut area) = focus(ctx, guid).filter(|area| area.viewing != viewing) {
+        area.viewing = viewing;
+        ctx.db.game_ground_area().id().update(area);
+        refresh_camera(ctx, guid);
+    }
+}
+
+fn refresh_camera(ctx: &ReducerContext, guid: u64) {
+    let target = focus(ctx, guid)
+        .filter(|area| area.viewing)
+        .map_or(0, |area| dynamic_object_guid(area.id));
+    // Create the focus before naming it and reset the camera before revoking it.
+    if target == 0 {
+        crate::native::charm::far_sight(ctx, guid, 0);
+    }
+    crate::aoi::refresh_camera(ctx, guid);
+    if target != 0 {
+        crate::native::charm::far_sight(ctx, guid, target);
+    }
 }
 
 /// vmangos `SetTargetMap` TARGET_LOCATION_DATABASE: the spell's position, on the caster's map only.
@@ -270,6 +320,9 @@ pub(crate) fn end(ctx: &ReducerContext, area: &GroundArea) {
     ctx.db.game_ground_area_aura().by_area().delete(area.id);
     ctx.db.game_ground_area_visit().by_area().delete(area.id);
     ctx.db.game_ground_area().id().delete(area.id);
+    if area.farsight {
+        refresh_camera(ctx, area.caster_guid);
+    }
     crate::DynamicObject::delete(ctx, dynamic_object_guid(area.id));
     if spell.is_some_and(|spell| spell.channelled())
         && !holds_channelled_area(ctx, area.caster_guid, area.spell_id)
@@ -311,6 +364,9 @@ pub(crate) fn run_pass(ctx: &ReducerContext) {
             .is_none()
         {
             end(ctx, area);
+            continue;
+        }
+        if area.farsight {
             continue;
         }
         let reach = Reach::of(ctx, area);
@@ -625,7 +681,7 @@ fn crosses_refresh(from_micros: i64, to_micros: i64) -> bool {
 fn admits(ctx: &ReducerContext, caster: &WorldEntity, unit: &WorldEntity, helpful: bool) -> bool {
     if !unit.is_player()
         && (crate::combat::immune_to_area(ctx, unit)
-            || crate::creatures::eventai::movement::returning_home(ctx, unit.guid))
+            || crate::creatures::eventai::movement::evading(ctx, unit.guid))
     {
         return false;
     }

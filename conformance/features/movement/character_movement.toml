@@ -19,6 +19,11 @@ symbol = "WorldSession::HandleMovementOpcodes"
 status = "unverified"
 
 [[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "cyclic_patrol_uses_ordered_positions_without_waypoint_actions"
+rung = "unit"
+
+[[tests]]
 path = "module/src/world.rs"
 function = "movement_must_stay_within_the_map_even_at_finite_coordinates"
 rung = "unit"
@@ -129,9 +134,3 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
-
-[[known_gaps]]
-description = "Ten patch-10 creature spawns use cyclic spline patrols. The importer emits patrol paths only for waypoint movement type 2, so those type 3 spawns do not follow their authored loops."
-path = "importer/src/world_import_creatures.rs"
-symbol = "waypoints"
-evidence = "Patch-10 creature.movement_type = 3; vmangos d9173eca src/game/Movement/CyclicMovementGenerator.cpp CyclicMovementGenerator<Creature>::_setTargetLocation."

@@ -428,41 +428,50 @@ path = "importer/src/world_import_quests_tests.rs"
 function = "gameobject_quest_scripts_keep_summons_and_refuse_unsupported_steps"
 rung = "unit"
 
-[[known_gaps]]
-description = "Completion scripts still require a placed giver and successful translation of every command and dependency. The earlier quests.complete-script census kept 126 of 252 full-world scripts before equipment and GameObject giver support. Current profile totals await a new import."
+[[tests]]
+path = "importer/src/world_import_quests_tests.rs"
+function = "summoned_creatures_start_quests_and_the_lockbox_accepts_the_turn_in"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_quests_tests.rs"
+function = "the_selected_hive_start_and_object_reward_scripts_keep_their_bindings"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_quests_tests.rs"
+function = "preserved_quest_flags_are_not_unsupported_special_flags"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_quests_tests.rs"
+function = "event_flags_gate_completion_even_when_the_dispatcher_is_missing"
+rung = "unit"
+
+[[tests]]
 path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "compile_script"
-evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest quests.complete-script confirms it. conformance/vmangos-port-census/quests.md holds the 252 before the change."
+function = "summoned_givers_start_water_spirit_paths_and_create_the_spectral_lockbox"
+rung = "unit"
 
-[[known_gaps]]
-description = "quests.event-credit-without-source full-world 108, alliance-single not measured: Grant sources are absent; quest 2608 has a documented accept-only exception. Kept quest and gossip scripts now credit 34 of the 175 quests the census lists, the taming rods' credit spells 12 more, quest complete spells an item's use casts 17 more and Arathi Basin 4 more; the count is 109 if an EventAI rule already credited one of the 34."
-path = "importer/src/world_import_quests.rs"
-symbol = "plan"
-evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, less the 33 quests of the C++ spell effect category that the event credit census (event-credit-m4.md in conformance/vmangos-port-census) now gates, because local importer runs were paused; the next Compatibility Manifest quests.event-credit-without-source confirms it. conformance/vmangos-port-census/quests.md holds the 175 before the change."
-
-[[known_gaps]]
-description = "The quests.flags census counts nonzero QuestFlags and SpecialFlags beyond repeatable/event together. The importer preserves QuestFlags, including the bit that shares cast credit. The census does not measure how many flag behaviors remain unsupported."
-path = "importer/src/world_import_quests.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest quests.flags, conformance/vmangos-port-census/quests.md. importer/src/world_import.rs writes qt::QUEST_FLAGS to game_quest_flags. Player::CastedCreatureOrGO checks QUEST_FLAGS_SHARABLE for other group members."
-
-[[known_gaps]]
-description = "Acceptance scripts still require a placed giver and successful translation of every command and dependency. The earlier quests.start-script census reported 55 of 103 missing before GameObject giver support. Current profile totals await a new import."
+[[tests]]
 path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "compile_script"
-evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest quests.start-script confirms it. conformance/vmangos-port-census/quests.md holds the 103 before the change."
+function = "object_quest_givers_keep_their_own_flags_speech_children_and_group_credit"
+rung = "unit"
 
-[[known_gaps]]
-description = "GameObject givers can start summon, respawn and selected nearby creature scripts. The source check still excludes starts 100 and 4265, rewards 584 and the four cauldron speeches 5218, 5221, 5224 and 5227. Other scripts can fail command or dependency checks."
-path = "importer/src/world_import_quests.rs"
-symbol = "object_scripts"
-evidence = "Patch 10 quest_template joined to gameobject_questrelation, gameobject_involvedrelation and quest start/end script rows in 464179081673cfd240f7ffe7f0daf96bca0b5a70. Six of eight starts and 18 of 23 rewards pass the source check before compilation. vmangos d9173eca Player.cpp 12891 and 13193 and Maps/ScriptCommands.cpp 404–467."
+[[tests]]
+path = "importer/src/eventai_vmangos_scripts.rs"
+function = "a_delayed_interruption_keeps_the_later_quest_end_dialogue"
+rung = "unit"
 
-[[known_gaps]]
-description = "Three quests can complete without their spell event. The Battle of Alterac 7141 and The Battle for Alterac 7142 need spell 23658 when the opposing general dies. Elune's Blessing 8868 needs spell 26394 from the Omen event. The importer leaves these quests ungated until the Module supplies those casts."
-path = "importer/src/world_import_quests.rs"
-symbol = "with_module_credit_quests"
-evidence = "vmangos d9173eca BattleGroundAV.cpp HandleKillUnit and the spell_template quest-completion effects of 23658 and 26394 in the pinned World Source. See conformance/vmangos-port-census/event-credit-m4.md."
+[[tests]]
+path = "importer/src/spell.rs"
+function = "omens_moonlight_summons_the_spotlight_and_both_wild_traps"
+rung = "unit"
+
+[[tests]]
+path = "module/src/gameobject/environment.rs"
+function = "moonlight_traps_use_player_proximity_while_other_script_summons_stay_excluded"
+rung = "unit"
 
 [[known_gaps]]
 description = "GameObject spell objectives receive the spell ID only for Open Lock, including completed battleground openings. Ordinary GameObject use correctly supplies zero. Other spells lack a resolved GameObject hit for quest credit."

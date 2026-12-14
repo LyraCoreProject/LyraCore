@@ -237,7 +237,7 @@ fn seed_charm_fixtures(shard: &Standalone) {
                 ),
                 ("creature_entry", &TEST_TAME_BOAR_ENTRY),
                 ("slot", &slot),
-                ("availability_bp", &10_000),
+                ("availability", &100.0f32),
                 ("spell_id", &spell_id),
                 ("cooldown_min_secs", &cooldown_secs),
                 ("cooldown_max_secs", &cooldown_secs),

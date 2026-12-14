@@ -34,11 +34,20 @@ path = "importer/src/map_catalogue.rs"
 function = "ghost_entrances_require_a_selected_continent_and_valid_coordinates"
 rung = "unit"
 
-[[known_gaps]]
-description = "dbc.map-script-name: The source behavior is not represented by the current import."
+[[tests]]
 path = "importer/src/dbc_source.rs"
-symbol = "findings"
-evidence = "Compatibility Manifest dbc.map-script-name; conformance/vmangos-port-census/dbc.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+function = "registered_map_and_trigger_names_leave_only_unknown_bindings_in_the_report"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/map_catalogue.rs"
+function = "map_script_follows_the_selected_patch"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons.rs"
+function = "instance_callbacks_require_the_selected_map_script"
+rung = "unit"
 
 # vmangos d9173eca Map::StartAreaTriggerScript and WorldSession::HandleAreaTriggerOpcode.
 # The patch 10 scripts are Brother Sarno's greeting (1125) and Aurius's response (2187).
@@ -57,11 +66,15 @@ path = "module/tests/conditions.rs"
 function = "trigger_scripts_share_a_timer_per_trigger_and_instance_until_the_expiry_second"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "dbc.trigger-script-name selected 53: Named trigger scripts are not imported. Gameplay selects the implemented named scripts by trigger id. Entering the Ring of Law does not start its arena event or summon Grimstone."
-path = "importer/src/dbc_source.rs"
-symbol = "findings"
-evidence = "Compatibility Manifest dbc.trigger-script-name; vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp AreaTrigger_at_ring_of_law; module/src/areatrigger.rs apply_enter_areatrigger."
+[[tests]]
+path = "module/src/areatrigger/named.rs"
+function = "ring_of_law_is_bound_by_name_and_empty_names_do_not_run_scripts"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/blackrock_depths/arena.rs"
+function = "grimstone_calls_two_groups_of_four_before_the_boss"
+rung = "unit"
 
 [[known_gaps]]
 description = "On a split Realm a Shard hands over only the runs and bindings it holds, so the formation and leader-change handovers of vmangos Group::Create and Group::_setLeader need the run and the leader's binding on one Shard. A leader outside the dungeon holds its binding on a continent World Shard while its solo run is on the Instance Shard: the Group takes that run only when the leader enters it first, a new leader outside the dungeon does not take the Group to its own run, and an old leader on another Shard does not keep the Group's former run. With several Instance hosts for one map, a run the Group adopts on one host is not the Group's Instance Placement, so the Realm Shard can send a member to a fresh run on another host."

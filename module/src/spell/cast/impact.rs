@@ -283,7 +283,7 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
             .is_some_and(|spell| crate::spell::spell_is_harmful(&spell.header, &spell.effects));
     // CheckAtDelay overrides immunity with evade. The launch damage still reaches
     // DealDamageMods, which reports the remaining damage as absorbed.
-    if crate::creatures::eventai::movement::returning_home(ctx, target.guid) {
+    if crate::creatures::eventai::movement::evading(ctx, target.guid) {
         log_absorbed_impact(ctx, &impact);
         return;
     }

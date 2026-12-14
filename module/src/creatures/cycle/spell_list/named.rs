@@ -217,7 +217,9 @@ impl Named {
             .timers
             .clone()
             .unwrap_or_else(|| super::armed(w, &[], now));
-        if self.entry == 11492 {
+        if matches!(self.entry, 14720 | 14862) {
+            self.update_silithus(w, caster, &mut timers, now);
+        } else if self.entry == 11492 {
             if !u2_d::update(self, w, caster, &mut timers, now) {
                 return;
             }
@@ -244,7 +246,7 @@ impl Named {
             self.update_whirlwind(w, caster, &mut timers, now);
         } else if self.entry == gordok_brute::ENTRY {
             gordok_brute::update(self, w, caster, &mut timers, now);
-        } else if self.entry == moira::ENTRY {
+        } else if moira::handles(self.entry) {
             moira::update(self, w, caster, &mut timers, now);
         } else if self.entry == emberstrife::ENTRY {
             emberstrife::update(self, w, caster, &mut timers, now);
@@ -263,6 +265,8 @@ impl Named {
                 return;
             }
             gargoyle::update(self, w, caster, &mut timers, now);
+        } else if self.entry == 15625 {
+            eastern::corrupter(w, caster, &mut timers, now);
         } else if nightmare::actions(self.entry).is_some() {
             nightmare::update(self, w, caster, &mut timers, now);
         } else if molten_core::actions(self.entry).is_some() {
@@ -325,7 +329,9 @@ impl Named {
         let previous = timers.next_pass_ms;
         let elapsed = now.saturating_sub(previous);
         timers.next_pass_ms = now;
-        if self.entry == 11489 && w.list_caster_is_casting(caster.guid) {
+        if matches!(self.entry, 11489 | 15613 | 15615 | 15620)
+            && w.list_caster_is_casting(caster.guid)
+        {
             for due in &mut timers.ready_ms {
                 *due = due.saturating_add(elapsed);
             }
@@ -336,6 +342,13 @@ impl Named {
             return;
         }
         for (index, action) in self.actions.iter().enumerate() {
+            if self.entry == 9237
+                && action.slot.spell_id == 16075
+                && w.list_unit_has_aura(caster.guid, 16076)
+            {
+                timers.ready_ms[index] = timers.ready_ms[index].saturating_add(elapsed);
+                continue;
+            }
             let ready = timers.ready_ms[index];
             let in_melee = || {
                 // Probe only reach. The actual attempt still checks the original slot.
@@ -496,17 +509,19 @@ impl Named {
                 now + rolled(w, slot.repeat_ms)
             };
         }
-        if !self.actions.iter().any(|action| {
-            action.below_pct.is_some()
-                || matches!(
-                    action.condition,
-                    Condition::Melee
-                        | Condition::HealingTouch
-                        | Condition::PauseOutsideRange
-                        | Condition::ReplaceAtHealthOrTimeout { .. }
-                        | Condition::SayAtHealth { .. }
-                )
-        }) {
+        if !matches!(self.entry, 15613 | 15615 | 15620)
+            && !self.actions.iter().any(|action| {
+                action.below_pct.is_some()
+                    || matches!(
+                        action.condition,
+                        Condition::Melee
+                            | Condition::HealingTouch
+                            | Condition::PauseOutsideRange
+                            | Condition::ReplaceAtHealthOrTimeout { .. }
+                            | Condition::SayAtHealth { .. }
+                    )
+            })
+        {
             timers.next_pass_ms = timers.ready_ms.iter().copied().min().unwrap_or(now);
         }
     }

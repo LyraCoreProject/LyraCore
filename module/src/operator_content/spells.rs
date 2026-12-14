@@ -4,9 +4,7 @@ use lyracore_package_delta::ids::{
     is_fixture_reserved_spell_id, is_fixture_reserved_trainer_id, is_operator_spell_id,
     is_package_spell_id, is_package_trainer_id, packed_spell_effect_id,
 };
-use lyracore_shared::spell::taxonomy::{
-    EffectKind, P_RAW, P_SPELL_ID, T_GROUND_AREA_AT_TARGET_POSITION,
-};
+use lyracore_shared::spell::taxonomy::{EffectKind, P_RAW, P_SPELL_ID, T_GAMEOBJECT};
 use spacetimedb::{reducer, table, ReducerContext, SpacetimeType, Table};
 
 use crate::game_item_template;
@@ -121,7 +119,7 @@ fn check_edit(ctx: &ReducerContext, edit: &SpellEdit, ids: &BTreeSet<u32>) -> Re
     if spell.school_mask == 0
         || spell.school_mask & !0x7f != 0
         || !matches!(spell.power_type, 0..=4 | 254 | 255)
-        || spell.custom_flags & !lyracore_shared::spell_custom::KNOWN != 0
+        || !lyracore_shared::spell_custom::valid_header(spell.custom_flags)
     {
         return Err("invalid school, power type or custom flags".into());
     }
@@ -158,7 +156,7 @@ fn check_children(
             return Err("invalid or duplicate effect key".into());
         }
         if EffectKind::try_from(row.kind).is_err()
-            || row.target > T_GROUND_AREA_AT_TARGET_POSITION
+            || row.target > T_GAMEOBJECT
             || (row.p0_kind > 16 && row.p0_kind != P_RAW)
             || ![
                 row.per_level,

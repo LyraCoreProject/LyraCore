@@ -276,7 +276,7 @@ pub(super) fn parse(
                     0,
                     roll.members
                         .iter()
-                        .map(|member| (member.chance * 100.0).round().clamp(1.0, 10000.0) as u32)
+                        .map(|member| lyracore_shared::loot_roll::independent_chance(member.chance))
                         .collect(),
                 )
             };

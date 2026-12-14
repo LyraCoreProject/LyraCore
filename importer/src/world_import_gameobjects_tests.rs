@@ -228,7 +228,7 @@ fn gameobject_plan(source: &WorldSource) -> DumpPlan {
 }
 
 #[test]
-fn use_requirements_pack_creatures_and_objects_and_skip_disabled_placements() {
+fn use_requirements_include_disabled_placements_for_script_loads() {
     let source = gameobject_source();
     edit_gameobject_source(
         &source,
@@ -239,17 +239,19 @@ fn use_requirements_pack_creatures_and_objects_and_skip_disabled_placements() {
     assert_eq!(
         inserted_rows(&gameobject_plan(&source), "game_gameobject_requirement"),
         format!(
-            "({},{}),({},{})",
+            "({},{}),({},{}),({},{})",
             go_guid(1),
             world_guid(10381, 52161),
             go_guid(2),
-            go_guid(5)
+            go_guid(5),
+            go_guid(3),
+            go_guid(2)
         )
     );
 }
 
 #[test]
-fn vmangos_gameobjects_select_versions_and_ranges_skip_disabled_and_translate_states() {
+fn vmangos_gameobjects_select_versions_and_keep_disabled_spawns_hidden() {
     let source = gameobject_source();
     edit_gameobject_source(
         &source,
@@ -266,13 +268,18 @@ fn vmangos_gameobjects_select_versions_and_ranges_skip_disabled_and_translate_st
         .iter()
         .map(placement)
         .collect();
-    assert_eq!(rows.len(), 6);
+    assert_eq!(rows.len(), 7);
     let guid = |db_guid| i128::from(go_guid(db_guid));
     assert_eq!(rows[0], [guid(1), 7, 0, 0, 300, 300]);
     assert_eq!(rows[1], [guid(2), 7, 0, 1, 300, 300]);
-    assert_eq!(rows[2], [guid(5), 8, 0, 0, 300, 300]);
-    assert_eq!(rows[3], [guid(6), 1731, 0, 0, 300, 300]);
-    assert_eq!(rows[4], [guid(7), 7, 0, 2, 300, 300]);
+    assert_eq!(rows[2], [guid(3), 7, 0, 0, 300, 300]);
+    assert_eq!(
+        inserted_rows(&plan, "game_gameobject_summoned_spawn"),
+        format!("({},true)", go_guid(3))
+    );
+    assert_eq!(rows[3], [guid(5), 8, 0, 0, 300, 300]);
+    assert_eq!(rows[4], [guid(6), 1731, 0, 0, 300, 300]);
+    assert_eq!(rows[5], [guid(7), 7, 0, 2, 300, 300]);
     let sql = loaded_tuples(&plan);
     assert!(!sql.contains("Old door"));
     assert!(sql.contains("(8,25,1,'Fishing hole',4,17440,0,300,"));
@@ -1116,7 +1123,8 @@ fn visibility_distance_follows_each_static_or_pooled_placement() {
     assert_eq!(
         inserted_rows(&plan, "game_gameobject_sight"),
         format!(
-            "({},0,150),({},0,350)",
+            "({},0,150),({},0,150),({},0,350)",
+            go_guid(3),
             go_guid(5_090_040),
             gameobject_pools::point_guid(5_090_050)
         )
@@ -1140,4 +1148,59 @@ fn active_fishing_schools_can_start_in_a_script_world_pool() {
         .loads
         .iter()
         .any(|load| load.table == "game_gameobject_pool_member" && load.rows.len() == 1));
+}
+
+#[test]
+fn named_lifecycle_scripts_do_not_count_as_unsupported() {
+    let source = gameobject_source();
+    for name in [
+        "go_unforged_seal",
+        "go_forged_seal",
+        "go_putrid_shroom",
+        "go_containment_coffer",
+        "go_firework_rocket",
+        "go_lunar_festival_firecracker",
+        "go_bay_of_storms",
+        "go_bells",
+        "go_transpolyporter",
+        "go_arathi_cannon_fire",
+        "scourge_invasion_go_necropolis",
+        "go_cheer_speaker",
+        "go_elemental_invasion_rift_air",
+    ] {
+        edit_gameobject_source(
+            &source,
+            &format!("UPDATE gameobject_template SET script_name='{name}'"),
+        );
+        assert!(
+            !gameobject_plan(&source)
+                .world_source_manifest
+                .unwrap()
+                .contains("gameobjects.script"),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn static_and_pooled_objects_retain_active_and_respawn_flags() {
+    let source = pooled_chest_source(
+        "INSERT INTO pool_template VALUES (900,1,0,0,10);
+         INSERT INTO pool_gameobject VALUES (5090050,900,0,0,0,10);
+         UPDATE gameobject SET spawn_flags=1 WHERE guid=1;
+         UPDATE gameobject SET spawn_flags=12 WHERE guid=5090050",
+    );
+    let plan = gameobject_plan(&source);
+    let first = &plan.placements.as_ref().unwrap().rows[0];
+    assert_eq!(first.get("spawn_flags"), Some(&Value::Int(1)));
+    let members = plan
+        .loads
+        .iter()
+        .find(|l| l.table == "game_gameobject_pool_member")
+        .unwrap();
+    assert_eq!(members.rows[0].get("spawn_flags"), Some(&Value::Int(12)));
+    assert!(!plan
+        .world_source_manifest
+        .unwrap()
+        .contains("gameobjects.spawn-flags"));
 }

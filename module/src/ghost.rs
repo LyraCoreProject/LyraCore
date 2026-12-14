@@ -264,6 +264,15 @@ pub(crate) fn ghost_restored_fields(player_flags: u32, unit_bytes_1: u32) -> (bo
 
 pub const RESURRECTION_SICKNESS_SPELL: u32 = 15007;
 
+pub(crate) fn sickness_spell(ctx: &ReducerContext, race: u8) -> u32 {
+    use crate::game_race_info;
+    ctx.db
+        .game_race_info()
+        .race()
+        .find(race)
+        .map_or(RESURRECTION_SICKNESS_SPELL, |row| row.res_sickness_spell)
+}
+
 fn spirit_res_health(max_health: u32) -> u32 {
     (max_health / 2).max(1)
 }
@@ -319,12 +328,13 @@ pub(crate) fn do_spirit_healer_res(ctx: &ReducerContext, guid: u64) -> Result<()
     // Capture the destination before finish_resurrection turns the corpse into bones.
     let destination = spirit_healer_destination(ctx, &player);
     let player_level = player.level;
+    let race = player.race();
     player.health = spirit_res_health(player.max_health);
     player.set_each_pool(|pool| crate::world::power_pool::resurrected_power(pool, 50));
     player.update(ctx);
     finish_resurrection(ctx, guid);
     crate::items::apply_spirit_healer_durability_loss(ctx, guid);
-    apply_sickness(ctx, guid, player_level);
+    apply_sickness(ctx, guid, player_level, race);
     if let Some(gy) = destination {
         if let Err(refusal) = teleport(ctx, guid, gy.map_id, 0, [gy.x, gy.y, gy.z, gy.o]) {
             spacetimedb::log::info!("Spirit Healer: {guid} revived in place: {refusal}");
@@ -333,12 +343,13 @@ pub(crate) fn do_spirit_healer_res(ctx: &ReducerContext, guid: u64) -> Result<()
     Ok(())
 }
 
-fn apply_sickness(ctx: &ReducerContext, guid: u64, player_level: u32) {
+fn apply_sickness(ctx: &ReducerContext, guid: u64, player_level: u32, race: u8) {
     let Some(sickness_micros) = resurrection_sickness_micros(player_level) else {
         return;
     };
+    let spell = sickness_spell(ctx, race);
     crate::native::aura::relay_scope(ctx, || {
-        crate::spell::apply_spell_auras(ctx, RESURRECTION_SICKNESS_SPELL, guid, 1, 1);
+        crate::spell::apply_spell_auras(ctx, spell, guid, 1, 1);
         let expires_at = spacetimedb::Timestamp::from_micros_since_unix_epoch(
             crate::time::now(ctx).to_micros_since_unix_epoch() + sickness_micros,
         );
@@ -347,7 +358,7 @@ fn apply_sickness(ctx: &ReducerContext, guid: u64, player_level: u32) {
             .game_aura()
             .by_target()
             .filter(&guid)
-            .filter(|aura| aura.spell_id == RESURRECTION_SICKNESS_SPELL)
+            .filter(|aura| aura.spell_id == spell)
             .collect();
         for mut aura in sickness {
             aura.expires_at = expires_at;

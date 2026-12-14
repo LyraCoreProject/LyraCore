@@ -79,6 +79,67 @@ fn check_room(ctx: &ReducerContext, unit: &WorldEntity) {
         }
     }
 }
+const RAJAXX: u32 = 15341;
+
+fn wave(entry: u32) -> bool {
+    matches!(entry, 15344 | 15385..=15392)
+}
+
+fn actor(ctx: &ReducerContext, instance: u64, entry: u32) -> Option<WorldEntity> {
+    ctx.db
+        .game_world_entity()
+        .by_entry()
+        .filter(entry)
+        .find(|u| in_ruins(u) && u.instance_id == instance)
+}
+
+// The instance has one reset timer shared by all seven waves. Any new pull
+// cancels it, even when the member that evaded has already gone home.
+pub(crate) fn cancel_wave_reset(ctx: &ReducerContext, instance: u64) {
+    if let Some(boss) = actor(ctx, instance, RAJAXX) {
+        forget(ctx, boss.guid);
+    }
+}
+
+pub(super) fn wave_evade(ctx: &ReducerContext, unit: &WorldEntity) {
+    if in_ruins(unit) && wave(unit.entry) {
+        if let Some(boss) = actor(ctx, unit.instance_id, RAJAXX).filter(|u| !u.dead) {
+            arm(ctx, &boss, 2001);
+        }
+    }
+}
+
+fn starts_squad(rajaxx: Option<u32>, andorov: Option<u32>) -> bool {
+    matches!(rajaxx, Some(0..=2)) && matches!(andorov, Some(0 | 2))
+}
+
+fn wave_pull(ctx: &ReducerContext, instance: u64) {
+    cancel_wave_reset(ctx, instance);
+    let data = |field| crate::encounter::conditions::data(ctx, MAP, instance, field);
+    if !starts_squad(data(2), data(1)) {
+        return;
+    }
+    let Some(leader) = actor(ctx, instance, 15471) else {
+        return;
+    };
+    if leader.dead {
+        super::tick::respawn_corpse(ctx, leader.guid);
+    }
+    // ScriptsStart queues the command list. The instance also writes IN_PROGRESS
+    // synchronously so a formation pull cannot queue the march more than once.
+    eventai::start_script(
+        ctx,
+        lyracore_shared::eventai::ScriptTable::Generic,
+        154710,
+        leader.guid,
+        leader.guid,
+    );
+    let begin =
+        crate::encounter::script::InstanceWrite::Andorov(crate::encounter::EncounterSignal::Begin);
+    if let Err(error) = begin.apply(ctx, MAP, instance, leader.guid) {
+        log::warn!("Andorov wave pull: {error}");
+    }
+}
 
 fn in_ruins(unit: &WorldEntity) -> bool {
     unit.map_id == MAP && unit.instance_id != 0
@@ -114,7 +175,12 @@ pub(super) fn hatchling((x, y, z): (f32, f32, f32)) -> SummonLocation {
 
 pub(super) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayload) {
     crate::encounter::ruins::died(ctx, death);
-    if matches!(death.entry, AYAMISS | LARVA | KURINNAXX) {
+    if matches!(death.entry, 15344 | 15387)
+        && crate::instance::run_is_live(ctx, death.instance_id, MAP)
+    {
+        let _ = eventai::mobility::schedule_despawn(ctx, death.creature_guid, 3000, 4 * 86400);
+    }
+    if matches!(death.entry, RAJAXX | AYAMISS | LARVA | KURINNAXX) {
         forget(ctx, death.creature_guid);
         return;
     }
@@ -160,7 +226,7 @@ fn arm(ctx: &ReducerContext, unit: &WorldEntity, delay: u64) {
     });
 }
 
-fn chase(ctx: &ReducerContext, guid: u64, enabled: bool) {
+pub(super) fn chase(ctx: &ReducerContext, guid: u64, enabled: bool) {
     eventai::movement::apply(
         ctx,
         guid,
@@ -196,6 +262,9 @@ pub(super) fn aggro(ctx: &ReducerContext, unit: &WorldEntity) {
         // The source tests timer < diff, so equality waits for the next tick.
         arm(ctx, unit, 2501);
         return;
+    }
+    if in_ruins(unit) && wave(unit.entry) {
+        wave_pull(ctx, unit.instance_id);
     }
     if unit.entry == AYAMISS
         && in_ruins(unit)
@@ -369,6 +438,10 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
                     land(ctx, &unit);
                 }
             }
+            RAJAXX => {
+                forget(ctx, guid);
+                eventai::edges::script_evade(ctx, guid, false);
+            }
             LARVA => larva(ctx, row, unit, now),
             KURINNAXX => {
                 forget(ctx, guid);
@@ -444,5 +517,24 @@ mod tests {
         boss.instance_id = 4;
         boss.entry = AYAMISS;
         assert_eq!(cleanup_delay(&boss, 26524), None);
+    }
+
+    #[test]
+    fn zerran_can_start_the_squad_after_failure_but_never_after_victory() {
+        assert!(wave(15385));
+        assert!(starts_squad(Some(0), Some(2)));
+        assert!(!starts_squad(Some(3), Some(0)));
+        assert!(!starts_squad(Some(0), Some(1)));
+    }
+
+    #[test]
+    fn yeggeth_and_his_escorts_share_the_wave_reset_with_the_other_captains() {
+        assert!([15386, 15344, 15387, 15388, 15389, 15390, 15391, 15392]
+            .into_iter()
+            .all(wave));
+        assert!(!wave(RAJAXX));
+        assert!(!wave(15471));
+        assert!(starts_squad(Some(0), Some(0)));
+        assert!(!starts_squad(Some(1), Some(3)));
     }
 }

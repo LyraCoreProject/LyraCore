@@ -30,17 +30,23 @@ const AURA_MOD_INVISIBILITY_DETECTION: i32 = 19;
 const DETECT_TRAP: i32 = 3;
 
 /// The trap a Hunter placed; vmangos `Unit::m_ObjectSlot[0]` holds one per caster.
-#[table(accessor = game_hunter_trap)]
+#[table(accessor = game_hunter_trap, index(accessor = by_owner, btree(columns = [owner_guid])))]
 pub struct HunterTrap {
     #[primary_key]
     #[auto_inc]
     pub id: u64,
-    #[unique]
     pub owner_guid: u64,
     pub go_guid: u64,
     pub expires_at: Timestamp,
     #[default(0u32)]
     pub creating_spell: u32,
+    // 0 is a Hunter trap, 1 a standard, and 255 an unslotted transmitted object.
+    #[default(0)]
+    pub slot: u8,
+    #[default(0u64)]
+    pub cooldown_until: u64,
+    #[default(0)]
+    pub uses: u32,
 }
 
 #[table(accessor = game_hunter_trap_schedule, scheduled(spring_hunter_traps))]
@@ -53,23 +59,53 @@ pub struct HunterTrapSchedule {
 
 crate::outside_table_catalog!(game_hunter_trap, game_hunter_trap_schedule);
 
-/// Places `entry` `yd` ahead of the caster, as vmangos TARGET_LOCATION_CASTER_FRONT does; the
-/// caster's earlier trap goes.
-pub(crate) fn place(ctx: &ReducerContext, caster_guid: u64, spell_id: u32, entry: u32, yd: f32) {
-    let is_trap = ctx
-        .db
+pub(crate) fn is_trap(ctx: &ReducerContext, entry: u32) -> bool {
+    ctx.db
         .game_gameobject_template()
         .entry()
         .find(entry)
-        .is_some_and(|template| template.type_id == go_type::TRAP);
-    let caster = ctx.db.game_world_entity().guid().find(caster_guid);
-    let (true, Some(caster)) = (is_trap, caster) else {
-        log::info!("spell {spell_id} places GameObject {entry}, which is no trap (no-op)");
+        .is_some_and(|template| template.type_id == go_type::TRAP)
+}
+
+pub(crate) fn place(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    spell: &crate::Spell,
+    effect: &crate::SpellEffect,
+    dest: Option<(f32, f32, f32)>,
+    slot: Option<u8>,
+) {
+    use crate::gameobject::game_gameobject_query;
+    let spell_id = spell.spell_id;
+    let entry = effect.p0 as u32;
+    let Some(caster) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(caster_guid)
+        .filter(|_| is_trap(ctx, entry))
+    else {
         return;
     };
-    if let Some(earlier) = ctx.db.game_hunter_trap().owner_guid().find(caster_guid) {
-        remove(ctx, &earlier);
+    if let Some(slot) = slot {
+        if let Some(earlier) = ctx
+            .db
+            .game_hunter_trap()
+            .by_owner()
+            .filter(caster_guid)
+            .find(|row| row.slot == slot)
+        {
+            remove(ctx, &earlier);
+        }
     }
+    let delay = ctx
+        .db
+        .game_gameobject_query()
+        .entry()
+        .find(entry)
+        .and_then(|row| row.data.get(7).copied())
+        .unwrap_or(0)
+        .max(0) as u64;
     let traps = ctx.db.game_hunter_trap();
     let mut trap = traps.insert(HunterTrap {
         id: 0,
@@ -77,15 +113,36 @@ pub(crate) fn place(ctx: &ReducerContext, caster_guid: u64, spell_id: u32, entry
         go_guid: 0,
         expires_at: expiry(ctx, spell_id),
         creating_spell: spell_id,
+        slot: slot.unwrap_or(u8::MAX),
+        cooldown_until: if delay == 0 {
+            0
+        } else {
+            crate::time::now_secs(ctx) + delay
+        },
+        uses: 0,
     });
-    let Some(go_guid) =
-        crate::gameobject::banded_object_guid(HUNTER_TRAP_BAND, caster_guid, trap.id)
-    else {
+    let Some(go_guid) = crate::gameobject::banded_object_guid(
+        HUNTER_TRAP_BAND,
+        if caster.is_player() { caster_guid } else { 0 },
+        trap.id,
+    ) else {
         log::warn!("Hunter Trap {} has no free object guid", trap.id);
         traps.id().delete(trap.id);
         return;
     };
-    let [x, y, z, orientation] = in_front(ctx, &caster, yd);
+    let [x, y, z, orientation] = if let Some((x, y, z)) = dest {
+        [x, y, z, crate::world::position(ctx, &caster).orientation]
+    } else if slot.is_none() && (effect.radius_yd == 0.0 || spell.speed_yps != 0.0) {
+        let min = spell.min_range_yd;
+        let max = (spell.range_yd as f32).max(min);
+        let draw = || ctx.random::<u32>() as f32 / u32::MAX as f32;
+        let angle = (max - min)
+            / (max + crate::combat::reach::bounding_radius(ctx, &caster)).max(0.01)
+            * (draw() - 0.5);
+        in_front(ctx, &caster, min + draw() * (max - min), angle)
+    } else {
+        in_front(ctx, &caster, effect.radius_yd, 0.0)
+    };
     let object = GameObject {
         guid: go_guid,
         template_entry: entry,
@@ -108,6 +165,7 @@ pub(crate) fn place(ctx: &ReducerContext, caster_guid: u64, spell_id: u32, entry
         animation_progress: 100,
         respawn_min_secs: 0,
         respawn_max_secs: 0,
+        spawn_flags: 0,
         despawned: false,
     };
     if let Err(error) = object.try_insert(ctx) {
@@ -118,6 +176,9 @@ pub(crate) fn place(ctx: &ReducerContext, caster_guid: u64, spell_id: u32, entry
     crate::native::object::spawn_anim(ctx, go_guid);
     trap.go_guid = go_guid;
     traps.id().update(trap);
+    if slot.is_some() {
+        crate::native::object::spawn_anim(ctx, go_guid);
+    }
     arm_pass(ctx);
 }
 
@@ -140,17 +201,19 @@ fn expiry(ctx: &ReducerContext, spell_id: u32) -> Timestamp {
 
 /// vmangos `GetFirstCollisionPosition`: `yd` ahead of the caster, short of the first wall, facing
 /// the caster's way.
-fn in_front(ctx: &ReducerContext, caster: &WorldEntity, yd: f32) -> [f32; 4] {
+fn in_front(ctx: &ReducerContext, caster: &WorldEntity, yd: f32, angle: f32) -> [f32; 4] {
     let from = crate::world::position(ctx, caster);
     // Unit::UpdateModelData uses two yards when model collision data is absent.
     let height = 2.0 * crate::combat::reach::unit_reach_and_scale(ctx, caster).1;
-    trap_destination(
-        [from.x, from.y, from.z, from.orientation],
+    let mut result = trap_destination(
+        [from.x, from.y, from.z, from.orientation + angle],
         yd,
         height,
         |x, y, z| crate::terrain::walking_z(ctx, caster.map_id, caster.instance_id, x, y, z, z),
         |a, b| crate::vmap::collision_ray(ctx, caster.map_id, caster.instance_id, a, b),
-    )
+    );
+    result[3] = from.orientation;
+    result
 }
 
 // WorldObject::MovePositionToFirstCollision keeps a continuous slope, but backs
@@ -231,16 +294,56 @@ fn run_pass(ctx: &ReducerContext) {
     let now = crate::time::now(ctx);
     let mut traps: Vec<HunterTrap> = ctx.db.game_hunter_trap().iter().collect();
     traps.sort_unstable_by_key(|trap| trap.id);
-    for trap in traps {
+    for mut trap in traps {
         let Some((owner, object)) = standing(ctx, &trap, now) else {
             remove(ctx, &trap);
             continue;
         };
-        let entry = object.template_entry;
-        let radius = trap_radius(entry, &query_words(ctx, entry));
-        if let Some(unit) = nearest_enemy(ctx, &owner, &object, radius) {
-            spring(ctx, &owner, &object, unit.guid);
+        let now_secs = crate::time::now_secs(ctx);
+        if trap.cooldown_until != 0 && trap.cooldown_until >= now_secs {
+            continue;
+        }
+        use crate::gameobject::game_gameobject_query;
+        let data = ctx
+            .db
+            .game_gameobject_query()
+            .entry()
+            .find(object.template_entry);
+        let field = |i: usize| {
+            data.as_ref()
+                .and_then(|row| row.data.get(i))
+                .copied()
+                .unwrap_or(0)
+                .max(0) as u32
+        };
+        let (radius, charges) = if trap.slot == 0 {
+            (
+                trap_radius(
+                    object.template_entry,
+                    &query_words(ctx, object.template_entry),
+                ),
+                1,
+            )
+        } else {
+            (field(2) as f32, field(4))
+        };
+        if radius <= 0.0 {
+            continue;
+        }
+        let Some(unit) = nearest_enemy(ctx, &owner, &object, radius, charges == 0) else {
+            continue;
+        };
+        spring(ctx, &owner, &object, unit.guid);
+        trap.uses = trap.uses.saturating_add(1);
+        if charges != 0 && trap.uses >= charges {
             remove(ctx, &trap);
+        } else if ctx.db.game_hunter_trap().id().find(trap.id).is_some() {
+            trap.cooldown_until = now_secs
+                + u64::from(match field(5) {
+                    0 => 4,
+                    seconds => seconds,
+                });
+            ctx.db.game_hunter_trap().id().update(trap);
         }
     }
 }
@@ -295,6 +398,7 @@ pub(crate) fn nearest_enemy(
     owner: &WorldEntity,
     object: &GameObject,
     radius: f32,
+    environmental: bool,
 ) -> Option<WorldEntity> {
     if radius == 0.0 {
         return None;
@@ -320,7 +424,13 @@ pub(crate) fn nearest_enemy(
         };
         (gap < reach).then_some((gap, unit))
     })
-    .filter(|(_, unit)| springs_on(ctx, owner, owner_combatant, unit))
+    .filter(|(_, unit)| {
+        if environmental {
+            unit.is_player() && !unit.dead
+        } else {
+            springs_on(ctx, owner, owner_combatant, unit)
+        }
+    })
     .min_by(|(a, _), (b, _)| a.total_cmp(b))
     .map(|(_, unit)| unit)
 }
@@ -390,6 +500,17 @@ pub(crate) fn spring(
     }
 }
 
+pub(crate) fn disarm(ctx: &ReducerContext, object: GameObject) {
+    if let Some(trap) = crate::gameobject::banded_local_id(HUNTER_TRAP_BAND, object.guid)
+        .and_then(|id| ctx.db.game_hunter_trap().id().find(id))
+        .filter(|row| row.go_guid == object.guid)
+    {
+        remove(ctx, &trap);
+    } else {
+        crate::gameobject::deactivate_from_script(ctx, object, 0);
+    }
+}
+
 fn remove(ctx: &ReducerContext, trap: &HunterTrap) {
     ctx.db.game_hunter_trap().id().delete(trap.id);
     GameObject::delete(ctx, trap.go_guid);
@@ -425,13 +546,13 @@ pub(crate) fn shows_to(ctx: &ReducerContext, object: &GameObject, viewer_guid: u
         if !stealthed(&query_words(ctx, object.template_entry)) {
             return true;
         }
-        let Some(owner) = ctx
-            .db
-            .game_hunter_trap()
-            .id()
-            .find(id)
-            .and_then(|t| entities.guid().find(t.owner_guid))
-        else {
+        let Some(trap) = ctx.db.game_hunter_trap().id().find(id) else {
+            return false;
+        };
+        if trap.slot != 0 && rule.is_none() {
+            return true;
+        }
+        let Some(owner) = entities.guid().find(trap.owner_guid) else {
             return false;
         };
         Some(owner)
@@ -494,12 +615,12 @@ pub(crate) fn reaction_changed(ctx: &ReducerContext, character_guid: u64) {
             }
         }
     }
-    if let Some(object) = ctx
+    for object in ctx
         .db
         .game_hunter_trap()
-        .owner_guid()
-        .find(character_guid)
-        .and_then(|trap| ctx.db.game_gameobject().guid().find(trap.go_guid))
+        .by_owner()
+        .filter(character_guid)
+        .filter_map(|trap| ctx.db.game_gameobject().guid().find(trap.go_guid))
     {
         crate::aoi::gameobject_changed(ctx, &object, false);
     }

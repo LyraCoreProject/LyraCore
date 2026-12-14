@@ -373,7 +373,7 @@ fn charm_spell_rows(dump: &impl TableRows) -> Result<Vec<Row>> {
                     )
                     .with("creature_entry", entry)
                     .with("slot", slot)
-                    .with("availability_bp", (availability * 100.0).round() as u32)
+                    .with("availability", availability as f32)
                     .with("spell_id", spell)
                     .with("cooldown_min_secs", cooldown_min)
                     .with("cooldown_max_secs", cooldown_max)
@@ -392,10 +392,23 @@ pub(super) fn plan(dump: &impl TableRows) -> Result<DumpPlan> {
     let level_stats = level_stat_rows(dump)?;
     let owner_auras = owner_aura_rows(dump)?;
     let charm_spells = charm_spell_rows(dump)?;
+    let mut names = BTreeMap::new();
+    for row in dump.rows("pet_name_generation")?.iter() {
+        let id = row.number::<u32>("id")?;
+        names.insert(
+            id,
+            Row::new()
+                .with("id", id)
+                .with("creature_entry", row.number::<u32>("entry")?)
+                .with("second", row.number::<u8>("half")? != 0)
+                .with("word", row.text("word")?.to_owned()),
+        );
+    }
     let count = (create_spells.len()
         + level_stats.len()
         + owner_auras.len()
         + teach_spells.len()
+        + names.len()
         + charm_spells.len()) as u64;
     let manifest = serde_json::json!({
         "format_version": 1,
@@ -414,6 +427,7 @@ pub(super) fn plan(dump: &impl TableRows) -> Result<DumpPlan> {
             TableLoad::new(FAMILY, "game_creature_charm_spell", charm_spells),
             TableLoad::new(FAMILY, "game_pet_create_spell", create_spells),
             TableLoad::new(FAMILY, "game_pet_level_stats", level_stats),
+            TableLoad::new(FAMILY, "game_pet_name_part", names.into_values().collect()),
             TableLoad::new(FAMILY, "game_pet_owner_aura", owner_auras),
             TableLoad::new(FAMILY, "game_pet_teach_spell", teach_spells),
         ],
@@ -595,6 +609,22 @@ pub(crate) mod tests {
                 ],
             },
             FixtureTable {
+                name: "pet_name_generation",
+                columns: &[
+                    ("id", INTEGER),
+                    ("entry", INTEGER),
+                    ("half", INTEGER),
+                    ("word", "TEXT"),
+                ],
+                key: &["id"],
+                rows: &[&[
+                    ("id", N(1)),
+                    ("entry", N(416)),
+                    ("half", N(0)),
+                    ("word", rusqlite::types::Value::Text("Aba".into())),
+                ]],
+            },
+            FixtureTable {
                 name: "creature_charm_spells",
                 columns: &[
                     ("entry", INTEGER),
@@ -714,19 +744,36 @@ pub(crate) mod tests {
         assert_eq!(
             crate::load::loaded_text(&plan.loads, "game_creature_charm_spell"),
             [
-                "id=307456,creature_entry=1201,slot=0,availability_bp=2200,spell_id=17253,\
+                "id=307456,creature_entry=1201,slot=0,availability=22,spell_id=17253,\
                  cooldown_min_secs=0,cooldown_max_secs=0,only_self_cast=false",
-                "id=307457,creature_entry=1201,slot=0,availability_bp=7800,spell_id=23145,\
+                "id=307457,creature_entry=1201,slot=0,availability=78,spell_id=23145,\
                  cooldown_min_secs=6,cooldown_max_secs=9,only_self_cast=true",
-                "id=307472,creature_entry=1201,slot=1,availability_bp=10000,spell_id=3110,\
+                "id=307472,creature_entry=1201,slot=1,availability=100,spell_id=3110,\
                  cooldown_min_secs=10,cooldown_max_secs=15,only_self_cast=true",
             ]
         );
-        assert_eq!(plan.stamps, [("pets", 12)]);
+        assert_eq!(plan.stamps, [("pets", 13)]);
+        assert_eq!(
+            crate::load::loaded_text(&plan.loads, "game_pet_name_part"),
+            ["id=1,creature_entry=416,second=false,word='Aba'"]
+        );
         let manifest: serde_json::Value =
             serde_json::from_str(plan.world_source_manifest.as_ref().unwrap()).unwrap();
         assert_eq!(manifest["findings"][0]["code"], "pets.missing-spell");
         assert_eq!(manifest["findings"][0]["occurrences"], 1);
+    }
+
+    #[test]
+    fn charm_import_preserves_a_fractional_percent() {
+        let source = pet_source();
+        let db = source.fixture_connection();
+        db.pragma_update(None, "query_only", false).unwrap();
+        db.execute_batch(
+            "UPDATE creature_charm_spells SET availability=33.3333 WHERE spell_id=17253;",
+        )
+        .unwrap();
+        let rows = crate::load::texts(&charm_spell_rows(&source).unwrap());
+        assert!(rows[0].contains("availability=33.3333,"));
     }
 
     #[test]

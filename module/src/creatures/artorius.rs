@@ -6,6 +6,7 @@ use super::{
     },
     presentation::{apply_relay_npc_flags, update_entry},
     rest::play_emote,
+    solenor::ENTRY as SOLENOR,
     TickScope,
 };
 use crate::{game_world_entity, time, WorldEntity};
@@ -15,7 +16,6 @@ use spacetimedb::{table, ReducerContext, Table};
 pub(super) const AMIABLE: u32 = 14531;
 const DOOMBRINGER: u32 = 14535;
 const NELSON: u32 = 14536;
-const SOLENOR: u32 = 14530;
 
 // silithus.cpp npc_solenorAI and winterspring.cpp npc_artoriusAI share the reveal timers.
 fn reveal(entry: u32) -> Option<(Emote, u32)> {
@@ -110,6 +110,9 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
         // Doombringer's Reset clears the hunter even if the player has left.
         rows.actor().delete(actor);
         if update_entry(ctx, actor, demon).is_ok() {
+            if demon == SOLENOR {
+                super::solenor::reset(ctx, actor);
+            }
             let revision = current_definition_revision(ctx, actor);
             movement::apply(
                 ctx,

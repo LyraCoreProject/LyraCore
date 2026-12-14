@@ -156,10 +156,11 @@ pub(super) fn collect(
     let spawnable = |pool: u64| limits.get(&pool).is_some_and(|&limit| limit != 0);
     let by_guid: BTreeMap<u32, &GoPlacement> = placements
         .iter()
+        .filter(|placement| !placement.load_only)
         .map(|placement| (placement.db_guid, placement))
         .collect();
     let mut by_entry: BTreeMap<u64, Vec<u32>> = BTreeMap::new();
-    for placement in placements {
+    for placement in by_guid.values() {
         by_entry
             .entry(placement.entry)
             .or_default()
@@ -315,23 +316,25 @@ pub(super) fn collect(
             let [rot0, rot1, rot2, rot3] = placement.rotation;
             let (respawn_min, respawn_max) = placement.respawn;
             member_rows.push(
-                Row::new()
-                    .with("point_id", point_id(guid))
-                    .with("pool_id", pool)
-                    .with("template_entry", placement.entry)
-                    .with("map_id", placement.map)
-                    .with("x", x)
-                    .with("y", y)
-                    .with("z", z)
-                    .with("orientation", o)
-                    .with("weight", weight)
-                    .with("rotation_0", rot0)
-                    .with("rotation_1", rot1)
-                    .with("rotation_2", rot2)
-                    .with("rotation_3", rot3)
-                    .with("respawn_min_secs", respawn_min)
-                    .with("respawn_max_secs", respawn_max)
-                    .with("animation_progress", placement.animation_progress),
+                placement.with_flags(
+                    Row::new()
+                        .with("point_id", point_id(guid))
+                        .with("pool_id", pool)
+                        .with("template_entry", placement.entry)
+                        .with("map_id", placement.map)
+                        .with("x", x)
+                        .with("y", y)
+                        .with("z", z)
+                        .with("orientation", o)
+                        .with("weight", weight)
+                        .with("rotation_0", rot0)
+                        .with("rotation_1", rot1)
+                        .with("rotation_2", rot2)
+                        .with("rotation_3", rot3)
+                        .with("respawn_min_secs", respawn_min)
+                        .with("respawn_max_secs", respawn_max)
+                        .with("animation_progress", placement.animation_progress),
+                ),
             );
         }
     }

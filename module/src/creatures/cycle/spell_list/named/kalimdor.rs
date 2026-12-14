@@ -123,7 +123,17 @@ const KROMCRUSH: &[Action] = &[
 ];
 
 // Silithus and Ahn'Qiraj.
-const ROMANKHAN: &[Action] = &[retry(23772, Caster, (3000, 5000), (3000, 5000))];
+const ROMANKHAN: &[Action] = &[
+    retry(23774, RANDOM, (8000, 12000), (6000, 10000)),
+    retry(23772, Caster, (3000, 5000), (3000, 5000)),
+    retry(23773, Caster, (1, 1), (1000, 1000)),
+];
+const SAURFANG: &[Action] = &[
+    retry(24573, Victim, (1000, 15000), (11000, 20000)),
+    retry(16044, Victim, (3000, 9000), (9000, 21000)),
+    retry(15749, Victim, (0, 4000), (4000, 12000)),
+    retry(14100, Victim, (4000, 12000), (30000, 40000)),
+];
 // Impale depends on nearby guardians answering the call for help.
 const VEKNISS_GUARDIAN: &[Action] = &[retry(8599, Caster, (0, 0), (0, 0)).below(30)];
 // Mind Blast takes the first eligible player in threat order.
@@ -227,9 +237,13 @@ const YAUJ: &[Action] = &[
     retry(19408, Caster, (10000, 20000), (20000, 20000)),
     retry(24213, Victim, (4000, 9000), (12000, 20000)),
 ];
+// Field Duty, silithus.cpp. Failed heals retry on the next combat update.
+const MEROK: &[Action] = &[retry(15982, Victim, (12000, 12000), (12000, 12000))];
+const SHAI: &[Action] = &[retry(17138, Victim, (12000, 12000), (12000, 12000))];
 // At camp, Charge picks the first player in threat order between 5 and 30 yards.
 const HUNTER_KILLER: &[Action] = &[
     fixed(15588, Victim, 17000, 20000),
+    retry(25821, Victim, (15000, 20000), (30000, 35000)).require_target(),
     on_attempt(11427, Victim, (4000, 8000), (5000, 12000)),
     on_attempt(25815, Victim, (5000, 10000), (58000, 63000)),
 ];
@@ -259,6 +273,7 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         11498 => SKARR,
         12225 => CELEBRAS,
         14325 => KROMCRUSH,
+        14720 => SAURFANG,
         14862 => ROMANKHAN,
         15233 => VEKNISS_GUARDIAN,
         15246 => MINDSLAYER,
@@ -279,6 +294,8 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         15511 => KRI,
         15516 => SARTURA,
         15543 => YAUJ,
+        15613 => MEROK,
+        15615 => SHAI,
         15620 => HUNTER_KILLER,
         15630 => SPAWN_OF_FANKRISS,
         15984 => ROYAL_GUARD,
@@ -287,6 +304,65 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
 }
 
 impl super::Named {
+    pub(super) fn update_silithus<W: super::SpellListSink>(
+        self,
+        w: &mut W,
+        caster: &super::ListCaster,
+        timers: &mut super::ListTimers,
+        now: u64,
+    ) {
+        let delay = |w: &W, (min, max): (u32, u32)| {
+            if self.entry == 14720 {
+                super::rolled(w, (min / 1000, max / 1000)) * 1000
+            } else {
+                super::rolled(w, (min, max))
+            }
+        };
+        if timers.ready_ms.len() != self.actions.len() {
+            timers.ready_ms = self
+                .actions
+                .iter()
+                .map(|a| now + delay(w, a.slot.initial_ms))
+                .collect();
+        }
+        for (index, &action) in self.actions.iter().enumerate() {
+            let spell = action.slot.spell_id;
+            if spell == 23773 && (self.max_mana == 0 || self.mana != self.max_mana) {
+                timers.ready_ms[index] = now + 1;
+                continue;
+            }
+            if now <= timers.ready_ms[index] {
+                continue;
+            }
+            let started = if spell == 23774 {
+                // Shock rolls among all attackers before rejecting non-players.
+                let mut attackers = w.list_threat(caster.guid, &action.slot);
+                attackers.retain(|u| super::super::meets_selection(w, caster, u, 0));
+                if attackers.is_empty() {
+                    continue;
+                }
+                let target = attackers[w.list_roll() as usize % attackers.len()];
+                if !target.is_character {
+                    timers.ready_ms[index] = now + 1000;
+                    continue;
+                }
+                let mut shock = caster.clone();
+                shock.victim = target.guid;
+                let mut aimed = action;
+                aimed.slot.target = Victim;
+                super::cast(w, &shock, aimed, timers, now)
+            } else {
+                if matches!(spell, 23772 | 23773) {
+                    w.clear_romankhan_hits(caster.guid);
+                }
+                super::cast(w, caster, action, timers, now)
+            };
+            if started {
+                timers.ready_ms[index] = now + delay(w, action.slot.repeat_ms);
+            }
+        }
+    }
+
     pub(super) fn update_tendris<W: super::SpellListSink>(
         self,
         w: &mut W,
@@ -520,7 +596,8 @@ mod tests {
             (11498, &[15496, 15708, 16033]),
             (12225, &[21807, 12747, 21968]),
             (14325, &[22859, 19134, 22857]),
-            (14862, &[23772]),
+            (14720, &[24573, 16044, 15749, 14100]),
+            (14862, &[23774, 23772, 23773]),
             (15233, &[8599]),
             (15246, &[26044, 26048, 26079]),
             (15275, &[802, 26613]),
@@ -541,7 +618,9 @@ mod tests {
             (15511, &[19983, 25812, 3391]),
             (15516, &[26083]),
             (15543, &[19408, 24213]),
-            (15620, &[15588, 11427, 25815]),
+            (15613, &[15982]),
+            (15615, &[17138]),
+            (15620, &[15588, 25821, 11427, 25815]),
             (15630, &[26662]),
             (15984, &[26038, 19813]),
         ];
@@ -578,7 +657,12 @@ mod tests {
         }
         for entry in [11480, 11483, 11484, 11489, 11490, 11496, 15620] {
             for action in actions(entry).unwrap() {
-                assert_eq!(action.reset, Reset::OnAttempt, "{entry}");
+                let reset = if action.slot.spell_id == 25821 {
+                    Reset::WithTarget
+                } else {
+                    Reset::OnAttempt
+                };
+                assert_eq!(action.reset, reset, "{entry}");
             }
         }
         for (entry, first, repeat) in [

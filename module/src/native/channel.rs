@@ -4,7 +4,6 @@ use lyracore_protocol::{
 };
 use lyracore_shared::{
     channel::{notice, ChannelRefusal},
-    chat::chat_tag_for,
     faction::team_for_race,
 };
 use spacetimedb::{ConnectionId, ReducerContext};
@@ -133,7 +132,7 @@ pub(super) fn receive(
             && super::chat::ignores(ctx, target_guid, guid),
         speaker: SpeakerFacts {
             race: actor.race(),
-            chat_tag: chat_tag_for(actor.player_flags),
+            chat_tag: actor.chat_tag(),
         },
     };
     crate::channel::apply_op(ctx, guid, op, request).map_err(|refusal| {

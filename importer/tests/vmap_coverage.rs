@@ -34,6 +34,7 @@ fn terrain(shard: &Standalone, id: u64, height: f32) {
     rows.push(0);
     rows.extend(0u32.to_le_bytes());
     rows.extend(0u64.to_le_bytes());
+    rows.extend(0u32.to_le_bytes()); // scalar liquid surface
     shard.assert_call(
         "stage_geometry_generation",
         &[

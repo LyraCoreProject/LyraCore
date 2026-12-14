@@ -1,4 +1,4 @@
-//! Darkshore's two player followers (darkshore.cpp and ScriptedFollowerAI.cpp).
+//! Player followers from Darkshore, Feralas and Un’Goro (ScriptedFollowerAI.cpp).
 use super::{
     eventai::{movement, RelayFlagOperation},
     ignatz::disappear,
@@ -22,6 +22,10 @@ use spacetimedb::{table, ReducerContext, SpacetimeType, Table};
 
 pub(crate) const KERLONIAN: u32 = 11218;
 pub(crate) const THRESHWACKONATOR: u32 = 6669;
+pub(super) const RINGO: u32 = 9999;
+pub(super) const KINDAL: u32 = 7956;
+const HELP: u32 = 4491;
+pub(super) const FREEDOM: u32 = 2969;
 const SLEEPER: u32 = 5321;
 const REVENGE: u32 = 2078;
 const LILADRIS: u32 = 11219;
@@ -48,6 +52,14 @@ pub struct DarkshoreFollow {
     pub leader_ms: u64,
     pub sleep_ms: u64,
     pub stage: DarkshoreStage,
+    #[default(0u64)]
+    pub spraggle: u64,
+    #[default(0u8)]
+    pub outro: u8,
+    #[default(0u8)]
+    pub saved: u8,
+    #[default(0u8)]
+    pub lost: u8,
 }
 crate::outside_table_catalog!(game_darkshore_follow);
 
@@ -75,31 +87,51 @@ fn start(ctx: &ReducerContext, unit: &WorldEntity, player: u64) -> bool {
         player,
         last_ms: time::now_ms(ctx),
         leader_ms: 2500,
-        sleep_ms: if unit.entry == KERLONIAN {
-            initial_sleep(ctx)
-        } else {
-            0
+        sleep_ms: match unit.entry {
+            KERLONIAN => initial_sleep(ctx),
+            RINGO => 30000 + ctx.random::<u64>() % 30001,
+            KINDAL => 3000,
+            _ => 0,
         },
-        stage: DarkshoreStage::Following,
+        stage: if unit.entry == KINDAL {
+            DarkshoreStage::Sleeping
+        } else {
+            DarkshoreStage::Following
+        },
+        spraggle: 0,
+        outro: 0,
+        saved: 0,
+        lost: 0,
     });
     let _ = apply_relay_npc_flags(ctx, unit.guid, u32::MAX, RelayFlagOperation::Remove);
     true
 }
 
 pub(crate) fn accept(ctx: &ReducerContext, guid: u64, player: u64, quest: u32) {
-    if quest != SLEEPER {
+    if !matches!(quest, SLEEPER | HELP | FREEDOM) {
         return;
     }
     let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
-    if unit.entry != KERLONIAN || !start(ctx, &unit, player) {
+    if follow_quest(unit.entry) != Some(quest) || !start(ctx, &unit, player) {
         return;
     }
     let _ = apply_relay_stand_state(ctx, guid, 0);
     let _ = apply_relay_unit_flags(ctx, guid, IMMUNE_TO_NPC, RelayFlagOperation::Remove);
-    let _ = apply_relay_faction(ctx, guid, ESCORT_FACTION, false);
-    dialogue::say_to(ctx, unit, 6540, player);
+    let faction = match unit.entry {
+        RINGO => 113,
+        KINDAL => 231,
+        _ => ESCORT_FACTION,
+    };
+    let _ = apply_relay_faction(ctx, guid, faction, false);
+    if unit.entry == KINDAL {
+        let _ = movement::apply_relay_facing(ctx, guid, Some(player));
+        super::darters::begin(ctx, &unit);
+        dialogue::say_to(ctx, unit, 4079, player);
+    } else if unit.entry == KERLONIAN {
+        dialogue::say_to(ctx, unit, 6540, player);
+    }
 }
 
 fn menu(
@@ -129,7 +161,7 @@ pub(crate) fn select(ctx: &ReducerContext, npc: &WorldEntity, player: u64) {
 }
 
 pub(super) fn following(ctx: &ReducerContext, unit: &WorldEntity) -> Option<u64> {
-    if !matches!(unit.entry, KERLONIAN | THRESHWACKONATOR) {
+    if !matches!(unit.entry, KERLONIAN | THRESHWACKONATOR | RINGO | KINDAL) {
         return None;
     }
     let row = ctx
@@ -141,23 +173,35 @@ pub(super) fn following(ctx: &ReducerContext, unit: &WorldEntity) -> Option<u64>
 }
 
 pub(super) fn evade(ctx: &ReducerContext, unit: &WorldEntity) {
-    if unit.entry == KERLONIAN && !unit.dead {
+    if matches!(unit.entry, KERLONIAN | RINGO) && !unit.dead {
         let rows = ctx.db.game_darkshore_follow();
         if let Some(mut row) = rows.creature_guid().find(unit.guid) {
-            row.sleep_ms = initial_sleep(ctx);
+            row.sleep_ms = if unit.entry == RINGO {
+                30000 + ctx.random::<u64>() % 30001
+            } else {
+                initial_sleep(ctx)
+            };
             rows.creature_guid().update(row);
         }
     }
 }
 
 pub(super) fn spell_hit(ctx: &ReducerContext, unit: &WorldEntity, spell_id: u32) {
-    if unit.entry != KERLONIAN || unit.dead || spell_id != AWAKEN {
+    if unit.dead || !matches!((unit.entry, spell_id), (KERLONIAN, AWAKEN) | (RINGO, 15591)) {
         return;
     }
     let rows = ctx.db.game_darkshore_follow();
     let Some(mut row) = rows.creature_guid().find(unit.guid) else {
         return;
     };
+    if unit.entry == RINGO {
+        let _ = apply_relay_stand_state(ctx, unit.guid, 0);
+        if row.revive_ringo(spell_id, time::now_ms(ctx)) {
+            rows.creature_guid().update(row);
+            dialogue::say_by_guid(ctx, unit.guid, 5398 + ctx.random::<u32>() % 4);
+        }
+        return;
+    }
     // HasFollowState(INPROGRESS | PAUSED) tests any bit. An early horn also emotes.
     if row.stage == DarkshoreStage::Sleeping {
         row.stage = DarkshoreStage::Following;
@@ -198,6 +242,7 @@ fn elapsed(timer: &mut u64, diff: u64) -> bool {
 
 fn destination(entry: u32) -> Option<(u32, f32)> {
     match entry {
+        RINGO => Some((9997, 5.)),
         KERLONIAN => Some((LILADRIS, 25.)),
         THRESHWACKONATOR => Some((GELKAK, 10.)),
         _ => None,
@@ -205,6 +250,15 @@ fn destination(entry: u32) -> Option<(u32, f32)> {
 }
 
 impl DarkshoreFollow {
+    fn revive_ringo(&mut self, spell: u32, now: u64) -> bool {
+        if spell != 15591 || self.stage == DarkshoreStage::Complete {
+            return false;
+        }
+        self.stage = DarkshoreStage::Following;
+        self.last_ms = now;
+        true
+    }
+
     fn target(&self) -> u64 {
         match self.stage {
             DarkshoreStage::Following => self.player,
@@ -212,7 +266,7 @@ impl DarkshoreFollow {
         }
     }
 
-    fn leader(&self, ctx: &ReducerContext, unit: &WorldEntity) -> Option<u64> {
+    pub(super) fn leader(&self, ctx: &ReducerContext, unit: &WorldEntity) -> Option<u64> {
         let owner = ctx
             .db
             .game_world_entity()
@@ -229,7 +283,13 @@ impl DarkshoreFollow {
     fn arrive(&mut self, ctx: &ReducerContext, unit: &WorldEntity, npc: u64) {
         self.stage = DarkshoreStage::Complete;
         let leader = self.leader(ctx, unit);
-        if unit.entry == KERLONIAN {
+        if unit.entry == RINGO {
+            if let Some(player) = leader.filter(|&p| quest::quest_is_incomplete(ctx, p, HELP)) {
+                quest::group_event_happened(ctx, player, unit, HELP);
+            }
+            self.spraggle = npc;
+            self.sleep_ms = 1000;
+        } else if unit.entry == KERLONIAN {
             if let Some(player) = leader {
                 if quest::quest_is_incomplete(ctx, player, SLEEPER) {
                     quest::group_event_happened(ctx, player, unit, SLEEPER);
@@ -247,7 +307,7 @@ impl DarkshoreFollow {
     }
 
     fn sleep_due(&mut self, entry: u32, diff: u64) -> bool {
-        entry == KERLONIAN
+        matches!(entry, KERLONIAN | RINGO)
             && self.stage == DarkshoreStage::Following
             && elapsed(&mut self.sleep_ms, diff)
     }
@@ -265,20 +325,62 @@ impl DarkshoreFollow {
         if movement::returning_home(ctx, unit.guid) {
             movement::end_return(ctx, unit.guid);
         }
+        if self.spraggle != 0 {
+            if !elapsed(&mut self.sleep_ms, diff) {
+                return true;
+            }
+            if ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(self.spraggle)
+                .is_none_or(|npc| npc.dead)
+            {
+                return false;
+            }
+            let Some(&(text, wait)) = OUTRO.get(usize::from(self.outro)) else {
+                return false;
+            };
+            self.outro += 1;
+            self.sleep_ms = wait;
+            if text != 0 {
+                let speaker = if matches!(text, 5405 | 5406) {
+                    self.spraggle
+                } else {
+                    unit.guid
+                };
+                dialogue::say_by_guid(ctx, speaker, text);
+            }
+            if matches!(self.outro, 4 | 5) {
+                let _ =
+                    apply_relay_stand_state(ctx, unit.guid, if self.outro == 4 { 3 } else { 0 });
+            }
+            return true;
+        }
         if elapsed(&mut self.leader_ms, diff) {
             if self.stage == DarkshoreStage::Complete {
                 return false;
             }
             let Some(player) = leader_in_range(ctx, &unit, self.player) else {
+                if unit.entry == KINDAL {
+                    dialogue::say_by_guid(ctx, unit.guid, 5285);
+                }
                 return false;
             };
-            if unit.entry == KERLONIAN && !quest::quest_is_incomplete(ctx, player, SLEEPER) {
+            if follow_quest(unit.entry).is_some_and(|q| !quest::quest_is_incomplete(ctx, player, q))
+            {
                 return false;
             }
             self.player = player;
             self.leader_ms = 300;
         }
         if self.stage == DarkshoreStage::Complete {
+            return true;
+        }
+        if unit.entry == KINDAL {
+            if self.stage == DarkshoreStage::Sleeping && elapsed(&mut self.sleep_ms, diff) {
+                self.stage = DarkshoreStage::Following;
+            }
             return true;
         }
         let Some((entry, distance)) = destination(unit.entry) else {
@@ -306,6 +408,11 @@ impl DarkshoreFollow {
         let unit = unit.update(ctx);
         if let Some(npc) = nearby {
             self.arrive(ctx, &unit, npc.guid);
+        } else if unit.entry == RINGO {
+            self.stage = DarkshoreStage::Sleeping;
+            self.sleep_ms = 60000 + ctx.random::<u64>() % 60001;
+            dialogue::say_by_guid(ctx, unit.guid, 5394 + ctx.random::<u32>() % 4);
+            let _ = apply_relay_stand_state(ctx, unit.guid, 3);
         } else {
             self.stage = DarkshoreStage::Sleeping;
             self.sleep_ms = 25_000 + ctx.random::<u64>() % 65_001;
@@ -315,12 +422,29 @@ impl DarkshoreFollow {
     }
 }
 
+const OUTRO: [(u32, u64); 8] = [
+    (5402, 3000),
+    (5405, 5000),
+    (5403, 1000),
+    (5393, 9000),
+    (0, 1000),
+    (5404, 3000),
+    (5406, 10000),
+    (0, 5000),
+];
+
+fn follow_quest(entry: u32) -> Option<u32> {
+    match entry {
+        KERLONIAN => Some(SLEEPER),
+        RINGO => Some(HELP),
+        KINDAL => Some(FREEDOM),
+        _ => None,
+    }
+}
 fn failed_follow(entry: u32, leader: impl FnOnce() -> Option<u64>) -> Option<(u64, u32)> {
     // Threshwackonator starts without a follow quest and must be killed for Revenge.
-    if entry != KERLONIAN {
-        return None;
-    }
-    Some((leader()?, SLEEPER))
+    let quest = follow_quest(entry)?;
+    Some((leader()?, quest))
 }
 
 pub(super) fn died(ctx: &ReducerContext, guid: u64) {
@@ -352,7 +476,7 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
         let Some(unit) = ctx.db.game_world_entity().guid().find(guid).filter(|u| {
             !u.dead
                 && u.instance_id == row.instance_id
-                && matches!(u.entry, KERLONIAN | THRESHWACKONATOR)
+                && matches!(u.entry, KERLONIAN | THRESHWACKONATOR | RINGO | KINDAL)
         }) else {
             forget(ctx, guid);
             continue;
@@ -378,7 +502,32 @@ mod tests {
             leader_ms: 2500,
             sleep_ms: 10_000,
             stage: DarkshoreStage::Following,
+            spraggle: 0,
+            outro: 0,
+            saved: 0,
+            lost: 0,
         }
+    }
+
+    #[test]
+    fn ringo_pauses_the_faint_timer_until_revived_and_stops_at_spraggle() {
+        let mut row = follower();
+        row.sleep_ms = 30000;
+        assert!(!row.sleep_due(RINGO, 30000));
+        assert!(row.sleep_due(RINGO, 1));
+        row.stage = DarkshoreStage::Sleeping;
+        row.sleep_ms = 60000;
+        assert_eq!(row.target(), row.creature_guid);
+        assert!(!row.sleep_due(RINGO, 120000));
+        assert!(!row.revive_ringo(AWAKEN, 100));
+        assert!(row.revive_ringo(15591, 200));
+        assert_eq!(row.target(), row.player);
+        assert_eq!(row.sleep_ms, 60000);
+        row.stage = DarkshoreStage::Complete;
+        assert!(!row.revive_ringo(15591, 300));
+        assert_eq!(destination(RINGO), Some((9997, 5.)));
+        assert_eq!(follow_quest(RINGO), Some(4491));
+        assert_eq!(OUTRO[3], (5393, 9000));
     }
 
     #[test]

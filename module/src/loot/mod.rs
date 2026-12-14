@@ -189,9 +189,7 @@ pub struct CreatureLoot {
 // vmangos ItemPrototype.h: each looter gets their own copy of such an item.
 const ITEM_FLAG_PARTY_LOOT: u32 = 0x800;
 
-pub(crate) fn loot_drops(chance_bp: u32, roll_0_9999: u32) -> bool {
-    roll_0_9999 < chance_bp
-}
+use lyracore_shared::loot_roll::independent_drop as loot_drops;
 
 pub(crate) fn group_pick(member_bp: &[u32], roll_0_9999: u32) -> Option<usize> {
     let mut cum = 0u32;
@@ -290,6 +288,7 @@ macro_rules! loot_rows {
 }
 
 loot_rows!(
+    crate::mail_reward::MailLoot,
     CreatureLoot,
     GamePickpocketLoot,
     GameObjectLoot,
@@ -320,7 +319,7 @@ pub(crate) fn roll_loot_rows(
         std::collections::BTreeMap::new();
     for row in rows {
         if row.group_id == 0 {
-            if loot_drops(row.chance_bp, source_draw(ctx, source_guid) % 10000) {
+            if loot_drops(row.chance_bp, source_draw(ctx, source_guid)) {
                 winners.push(row.drop(ctx, source_guid));
             }
         } else {

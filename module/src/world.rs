@@ -20,7 +20,7 @@ mod position;
 pub(crate) mod power_pool;
 mod simulation;
 
-pub(crate) use character_entity::{build_player_entity, restore_vitals};
+pub(crate) use character_entity::{build_player_entity, character_faction, restore_vitals};
 pub(crate) use placement::MoveClock;
 pub(crate) use plausibility::{
     score_and_log_movement, MovementDelta, AURA_FEATHER_FALL, AURA_HOVER,
@@ -112,6 +112,7 @@ pub(crate) fn clear_relay_world_states_for_instance(ctx: &ReducerContext, instan
     index(accessor = by_owner_guid, btree(columns = [owner_guid])),
     index(accessor = by_regeneration_pending, btree(columns = [regeneration_pending])),
     index(accessor = by_combat_active, btree(columns = [combat_active])),
+    index(accessor = by_visibility, btree(columns = [map_id, instance_id, visibility_milliyards])),
     index(accessor = by_simulation_indexed, btree(columns = [simulation_indexed]))
 )]
 pub struct WorldEntity {
@@ -308,9 +309,24 @@ pub struct WorldEntity {
     pub hunter_parry_target: u64,
     #[default(0u64)]
     pub hunter_parry_until_ms: u64,
+    /// Indexed visibility override. Zero uses ordinary cell grants.
+    #[default(0u32)]
+    pub visibility_milliyards: u32,
+    #[default(false)]
+    pub gm_chat: bool,
+    #[default(false)]
+    pub gm_invisible: bool,
 }
 
 impl WorldEntity {
+    pub(crate) fn chat_tag(&self) -> u8 {
+        if self.gm_chat {
+            4
+        } else {
+            lyracore_shared::chat::chat_tag_for(self.player_flags)
+        }
+    }
+
     pub(crate) fn melee_school_mask(&self) -> u8 {
         1 << self.melee_school.min(6)
     }
@@ -379,6 +395,8 @@ impl WorldEntity {
             defense_target: 0,
             hunter_parry_target: 0,
             hunter_parry_until_ms: 0,
+            gm_chat: false,
+            gm_invisible: false,
             stance: 0,
             owner_guid: 0,
             skinned: false,
@@ -408,6 +426,7 @@ impl WorldEntity {
             emote_state: 0,
             melee_school: 0,
             traits: 0,
+            visibility_milliyards: 0,
             reserve_power_type: power_pool::NO_RESERVE_POOL,
             reserve_power: 0,
             reserve_max_power: 0,

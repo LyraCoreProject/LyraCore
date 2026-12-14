@@ -70,7 +70,8 @@ pub(crate) fn catalogue(source: &(impl TableRows + ?Sized), maps: &Map) -> Resul
                 .with("reset_delay", row.number::<u32>("reset_delay")?)
                 .with("ghost_entrance_map", entrance)
                 .with("ghost_entrance_x", x)
-                .with("ghost_entrance_y", y),
+                .with("ghost_entrance_y", y)
+                .with("script_name", row.text("script_name")?),
         );
     }
     Ok(crate::dbc::catalogue("game_map", values))
@@ -84,7 +85,7 @@ pub(crate) mod tests {
 
     fn source() -> WorldSource {
         let connection = rusqlite::Connection::open_in_memory().unwrap();
-        connection.execute_batch("CREATE TABLE map_template (entry INTEGER, patch INTEGER, parent INTEGER, map_type INTEGER, linked_zone INTEGER, player_limit INTEGER, reset_delay INTEGER, ghost_entrance_map INTEGER, ghost_entrance_x REAL, ghost_entrance_y REAL, map_name TEXT, PRIMARY KEY(entry,patch)); INSERT INTO map_template VALUES (36,0,0,1,7,40,0,0,-10,20,'Old'),(36,10,1,2,8,10,7,-1,-11,21,'Source'),(36,11,2,3,9,5,8,1,-12,22,'Future');").unwrap();
+        connection.execute_batch("CREATE TABLE map_template (entry INTEGER, patch INTEGER, parent INTEGER, map_type INTEGER, linked_zone INTEGER, player_limit INTEGER, reset_delay INTEGER, ghost_entrance_map INTEGER, ghost_entrance_x REAL, ghost_entrance_y REAL, map_name TEXT, script_name TEXT, PRIMARY KEY(entry,patch)); INSERT INTO map_template VALUES (36,0,0,1,7,40,0,0,-10,20,'Old','old'),(36,10,1,2,8,10,7,-1,-11,21,'Source','instance_deadmines'),(36,11,2,3,9,5,8,1,-12,22,'Future','future');").unwrap();
         WorldSource::fixture(connection)
     }
 
@@ -115,8 +116,18 @@ pub(crate) mod tests {
         let load = catalogue(&source(), &maps()).unwrap();
         assert_eq!(
             load.text(),
-            ["id=36,internal_name='DeadminesInstance',name='Source',map_type=2,linked_zone=8,parent=1,player_limit=10,reset_delay=7,ghost_entrance_map=-1,ghost_entrance_x=-11,ghost_entrance_y=21"]
+            ["id=36,internal_name='DeadminesInstance',name='Source',map_type=2,linked_zone=8,parent=1,player_limit=10,reset_delay=7,ghost_entrance_map=-1,ghost_entrance_x=-11,ghost_entrance_y=21,script_name='instance_deadmines'"]
         );
+    }
+
+    #[test]
+    fn map_script_follows_the_selected_patch() {
+        let source = source();
+        source
+            .fixture_connection()
+            .execute_batch("UPDATE map_template SET script_name='' WHERE patch=10")
+            .unwrap();
+        assert!(catalogue(&source, &maps()).unwrap().text()[0].ends_with("script_name=''"));
     }
 
     #[test]
@@ -134,14 +145,14 @@ pub(crate) mod tests {
             .unwrap_err()
             .to_string()
             .contains("not a selected continent"));
-        db.execute_batch("INSERT INTO map_template VALUES (0,0,0,0,0,0,0,-1,0,0,'Azeroth');")
+        db.execute_batch("INSERT INTO map_template VALUES (0,0,0,0,0,0,0,-1,0,0,'Azeroth','');")
             .unwrap();
         assert!(catalogue(&source, &maps)
             .unwrap()
             .text()
             .iter()
             .any(|row| row
-                .ends_with("ghost_entrance_map=0,ghost_entrance_x=-11,ghost_entrance_y=21")));
+                .ends_with("ghost_entrance_map=0,ghost_entrance_x=-11,ghost_entrance_y=21,script_name='instance_deadmines'")));
         db.execute_batch("UPDATE map_template SET ghost_entrance_y=-17067 WHERE patch=10;")
             .unwrap();
         assert!(catalogue(&source, &maps)

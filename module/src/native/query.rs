@@ -4,7 +4,6 @@ use spacetimedb::{ConnectionId, ReducerContext, Table};
 
 use super::{game_native_world_connection, locale};
 use crate::creatures::catalogue::game_creature_pet_spell_list;
-use crate::game_hunter_pet_protocol;
 use crate::gameobject::{
     game_gameobject_query, game_gameobject_ritual, game_gameobject_template, GameObjectQuery,
 };
@@ -14,6 +13,7 @@ use crate::{
     game_creature_template, game_item_template, game_meeting_stone, game_npc_text,
     game_npc_text_slot, game_spell,
 };
+use crate::{game_hunter_pet_protocol, game_world_entity};
 use lyracore_shared::constants::go_type;
 use lyracore_shared::constants::localized_text as field;
 
@@ -380,6 +380,23 @@ pub(super) fn pet_name(
     guid: u64,
     pet_number: u32,
 ) -> Option<ServerOpcodeMessage> {
+    if let Some((number, name, name_timestamp)) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .and_then(|pet| crate::creatures::pet_spell::demon_identity(ctx, &pet))
+    {
+        return (number == pet_number).then(|| {
+            ServerOpcodeMessage::SMSG_PET_NAME_QUERY_RESPONSE(Box::new(
+                codec::build_pet_name_query_response(&codec::PetNameView {
+                    pet_number,
+                    name,
+                    name_timestamp,
+                }),
+            ))
+        });
+    }
     let pet_id = super::pet::queried_pet(crate::creatures::live_pet_kind(ctx, guid), pet_number)?;
     let pet = ctx
         .db

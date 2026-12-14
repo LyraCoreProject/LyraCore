@@ -126,6 +126,15 @@ pub mod sheath_state {
     }
 }
 
+/// CreatureFlagsExtra bits consumed independently of the packed unit traits.
+pub mod creature_extra {
+    pub const NO_UNREACHABLE_EVADE: u32 = 0x0000_0008;
+    pub const NO_MOVEMENT_PAUSE: u32 = 0x0000_0020;
+    pub const NO_TARGET: u32 = 0x0002_0000;
+    pub const CAN_ASSIST: u32 = 0x0008_0000;
+    pub const MASK: u32 = NO_UNREACHABLE_EVADE | NO_MOVEMENT_PAUSE | NO_TARGET | CAN_ASSIST;
+}
+
 /// A creature template's `traits`: behavior bits the Module defines. The importer maps World Source
 /// flags onto them.
 pub mod creature_traits {
@@ -161,6 +170,9 @@ pub mod creature_traits {
     /// vmangos `Creature::InitializeReactState`: NO_TARGET, static IGNORE_COMBAT or INVISIBLE
     /// starts each life REACT_PASSIVE, so it neither pulls nor fights back until a script says so.
     pub const PASSIVE: u32 = 1 << 19;
+    pub const FRIENDLY_ONLY: u32 = 1 << 20;
+    pub const FLOATING: u32 = 1 << 21;
+    pub const PVP_PROXIMITY_ONLY: u32 = 1 << 22;
     /// A kill on an instanceable map reaches the entire instance.
     pub const CORPSE_RAID: u32 = 1 << 23;
     /// CREATURE_FLAG_EXTRA_GUARD also controls the death alert independently of AI selection.
@@ -174,6 +186,9 @@ pub mod creature_traits {
     pub const ALWAYS_CRUSH: u32 = 1 << 31;
     /// The template bits a creature copies onto its unit row.
     pub const ON_UNIT: u32 = UNKILLABLE
+        | FRIENDLY_ONLY
+        | FLOATING
+        | PVP_PROXIMITY_ONLY
         | NO_ASSIST
         | NO_BACKING
         | NO_THREAT_LIST
@@ -207,7 +222,10 @@ pub mod creature_spawn_flags {
     pub const ACTIVE: u32 = 0x01;
     pub const RANDOM_RESPAWN_TIME: u32 = 0x04;
     pub const DYNAMIC_RESPAWN_TIME: u32 = 0x08;
+    pub const FORCE_DYNAMIC_ELITE: u32 = 0x10;
+    pub const EVADE_OUT_HOME_AREA: u32 = 0x20;
     pub const NOT_VISIBLE: u32 = 0x40;
+    pub const DEAD: u32 = 0x80;
 }
 
 pub mod emote {

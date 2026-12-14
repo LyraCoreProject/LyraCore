@@ -1,9 +1,9 @@
 mod mods;
+mod scripts;
 
 #[cfg(test)]
 pub(crate) use mods::create_mod_tables;
 pub(crate) use mods::SpellMods;
-use mods::SpellRow;
 
 use anyhow::{ensure, Result};
 
@@ -12,7 +12,7 @@ use crate::spell_dbc::Spell;
 use crate::world_source::Row;
 
 fn array<T: std::str::FromStr + Copy + Default, const N: usize>(
-    row: &SpellRow<'_>,
+    row: &Row,
     prefix: &str,
 ) -> Result<[T; N]> {
     let mut values = [T::default(); N];
@@ -22,7 +22,7 @@ fn array<T: std::str::FromStr + Copy + Default, const N: usize>(
     Ok(values)
 }
 
-fn word(row: &SpellRow<'_>, column: &str) -> Result<u32> {
+fn word(row: &Row, column: &str) -> Result<u32> {
     let value: i64 = row.number(column)?;
     ensure!(
         (i64::from(i32::MIN)..=i64::from(u32::MAX)).contains(&value),
@@ -31,7 +31,7 @@ fn word(row: &SpellRow<'_>, column: &str) -> Result<u32> {
     Ok(value as u32)
 }
 
-fn source_spell(row: &SpellRow<'_>, script_name: &str) -> Result<Spell> {
+fn source_spell(row: &Row, script_name: &str) -> Result<Spell> {
     let family: u8 = row.number("spellFamilyName")?;
     let icon: u32 = row.number("spellIconId")?;
     let family_flags: u64 = row.number("spellFamilyFlags")?;
@@ -129,7 +129,7 @@ fn source_spell(row: &SpellRow<'_>, script_name: &str) -> Result<Spell> {
         effect_misc_value: array::<i32, 3>(row, "effectMiscValue")?.map(|n| n as u32),
         effect_trigger_spell: array(row, "effectTriggerSpell")?,
         effect_points_per_combo: array(row, "effectPointsPerComboPoint")?,
-        name: row.template.text("name")?.into(),
+        name: row.text("name")?.into(),
         family_name: u32::from(family),
         family_flags,
     };
@@ -183,10 +183,7 @@ pub(crate) fn npc_guardian_entry(row: &Row) -> Result<Option<u32>> {
     if row.number::<u32>("entry")? != 5200 {
         return Ok(None);
     }
-    guardian_entry(&SpellRow {
-        template: row,
-        fields: None,
-    })
+    guardian_entry(row)
 }
 
 // Target dummies use a destination and one fixed guardian. EventAI's dependency
@@ -201,7 +198,7 @@ pub(crate) fn dummy_entry(spell: u32) -> Option<u32> {
     })
 }
 
-fn guardian_entry(row: &SpellRow<'_>) -> Result<Option<u32>> {
+fn guardian_entry(row: &Row) -> Result<Option<u32>> {
     let spell = row.number::<u32>("entry")?;
     let companion = lyracore_shared::spell::companion_entry(spell);
     let (target, script) = if let Some(entry) = dummy_entry(spell) {
@@ -223,18 +220,24 @@ fn guardian_entry(row: &SpellRow<'_>) -> Result<Option<u32>> {
         )
     } else if let Some(expected) = companion {
         if row.number::<u32>("effectMiscValue1")? != expected
-            || row.number::<u32>("targets")? != 0
-            || row.number::<u32>("category")? != 0
+            || row.number::<u32>("targets")? != (if matches!(spell, 4100 | 21688) { 64 } else { 0 })
+            || row.number::<u32>("category")? != (if spell == 13049 { 23 } else { 0 })
             || row.number::<i32>("effectBasePoints1")? != 0
             || row.number::<f32>("effectMultipleValue1")?
-                != (if spell == 14642 { 100_000_000.0 } else { 0.0 })
+                != (match spell {
+                    14642 => 100_000_000.0,
+                    4052 | 4074 | 8209 => 1000.0,
+                    13049 => 99999.0,
+                    _ => 0.0,
+                })
         {
             return Ok(None);
         }
         (
             match spell {
                 16502 => 47,
-                13258 | 19802 | 19804 | 27602 => 18,
+                4100 | 21688 => 0,
+                4052 | 4074 | 10837 | 11802 | 13258 | 19802 | 19804 | 27602 => 18,
                 _ => 32,
             },
             "",
@@ -245,7 +248,7 @@ fn guardian_entry(row: &SpellRow<'_>) -> Result<Option<u32>> {
         return Ok(None);
     };
     let entry = row.number::<u32>("effectMiscValue1")?;
-    Ok((row.template.text("script_name")? == script
+    Ok((row.text("script_name")? == script
         && row.number::<u32>("effect1")? == 42
         && row.number::<u32>("effect2")? == 0
         && row.number::<u32>("effect3")? == 0
@@ -270,16 +273,8 @@ fn guardian_entry(row: &SpellRow<'_>) -> Result<Option<u32>> {
 }
 
 pub(crate) fn read(source: &impl TableRows) -> Result<(Vec<Spell>, serde_json::Value)> {
-    read_with_mods(source, &SpellMods::load(source)?)
-}
-
-pub(crate) fn read_with_mods(
-    source: &impl TableRows,
-    mods: &SpellMods,
-) -> Result<(Vec<Spell>, serde_json::Value)> {
     let mut scripts = Vec::new();
     let mut spells = Vec::new();
-    let mut flags = Vec::new();
     let mut guardian_shapes = Vec::new();
     let columns = [
         "spellIconId",
@@ -411,10 +406,9 @@ pub(crate) fn read_with_mods(
         "targets",
     ];
     let templates = source.columns("spell_template", &columns)?;
-    let custom = mods.custom_templates(&templates, &columns)?;
-    for row in templates.iter().chain(&custom) {
+    for row in templates.iter() {
         let script_name = row.optional_text("script_name")?.unwrap_or_default();
-        let spell = source_spell(&mods.apply(row)?, script_name)?;
+        let spell = source_spell(row, script_name)?;
         if (spell.id == 5200
             || lyracore_shared::spell::companion_entry(spell.id).is_some()
             || dummy_entry(spell.id).is_some())
@@ -427,30 +421,11 @@ pub(crate) fn read_with_mods(
             "spell {}: unknown customFlags bits",
             spell.id
         );
-        if spell.custom_flags & lyracore_shared::spell_custom::UNSUPPORTED != 0 {
-            flags.push(format!(
-                "{}:0x{:x}",
-                spell.id,
-                spell.custom_flags & lyracore_shared::spell_custom::UNSUPPORTED
-            ));
-        }
         if spell.follow_up_spell.is_none()
             && spell.data_script.is_none()
             && !script_name.is_empty()
             && spell.npc_guardian_entry.is_none()
-            && !matches!(
-                (script_name, spell.id),
-                ("spell_thaddius_magnetic_pull", 28337)
-                    | ("spell_maexxna_spider_web", 28434)
-                    | ("spell_five_fat_finger_exploding_heart_technique", 27673)
-                    | ("spell_ubrs_freeze_rookery_egg", 15748 | 16028)
-                    | ("spell_stoneform", 20594)
-                    | ("spell_reindeer_transformation", 25860)
-                    | (
-                        "spell_warlock_create_healthstone",
-                        6201 | 6202 | 5699 | 11729 | 11730
-                    )
-            )
+            && !scripts::handled_by_id(script_name, spell.id)
             && !(script_name == "spell_rogue_vanish"
                 && matches!(spell.id, 1856 | 1857 | 27617)
                 && spell.effect[1] == 64
@@ -463,7 +438,6 @@ pub(crate) fn read_with_mods(
     }
     let manifest = serde_json::json!({"format_version":1,"source":"vmangos","family":"spell","patch":crate::source_selection::PATCH,"client_build":crate::source_selection::CLIENT_BUILD,"findings":[
         {"code":"spells.script","classification":"unsupported","occurrences":scripts.len(),"source_ids":scripts},
-        {"code":"spells.custom-flags","classification":"unsupported","occurrences":flags.len(),"source_ids":flags},
         {"code":"spells.npc-guardian-shape","classification":"unsupported","occurrences":guardian_shapes.len(),"source_ids":guardian_shapes}
     ]});
     Ok((spells, manifest))
@@ -693,6 +667,21 @@ mod tests {
         };
         assert_eq!(finding("spell_paladin_holy_shock"), serde_json::json!([]));
         assert_eq!(finding("spell_paladin_other"), serde_json::json!([20473]));
+    }
+
+    #[test]
+    fn battle_chicken_uses_the_guardian_override_instead_of_the_base_totem() {
+        let source = guardian_fixture();
+        source.fixture_connection().execute_batch(
+            "UPDATE spell_template SET entry=13166,effect1=74,effectMiscValue1=8836,
+             effectImplicitTargetA1=18,effectMultipleValue1=0,effectBasePoints1=799 WHERE entry=5200;
+             INSERT INTO spell_effect_mod (Id,EffectIndex,Effect,EffectImplicitTargetA,EffectBasePoints)
+             VALUES (13166,0,42,32,0);"
+        ).unwrap();
+        let spells = read(&source).unwrap().0;
+        let chicken = spells.iter().find(|s| s.id == 13166).unwrap();
+        assert_eq!(chicken.npc_guardian_entry, Some(8836));
+        assert_eq!(chicken.effect_base_points[0], 0);
     }
 
     #[test]

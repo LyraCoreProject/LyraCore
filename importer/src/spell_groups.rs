@@ -5,6 +5,7 @@ use anyhow::Result;
 use super::*;
 use crate::load::{Row, TableLoad};
 
+const FLASK_GROUP: u32 = 0x4000_0005;
 const SAYGE_GROUP: u32 = 0x4000_0004;
 const MAGIC_TAKEN_GROUP: u32 = 0x4000_0003;
 
@@ -16,6 +17,20 @@ pub(super) fn loads(
     rows: &SpellRows,
 ) -> Result<Vec<TableLoad>> {
     let mut groups_written = Groups::default();
+    // SpellMgr::GetSpellElixirSpecific treats both elixir bits together as a flask.
+    let mut flasks = Vec::new();
+    for row in source.rows("spell_elixir")?.iter() {
+        if row.number::<u8>("mask")? & 3 == 3 {
+            flasks.push((row.number::<u32>("entry")?, 0));
+        }
+    }
+    if rows
+        .effects
+        .iter()
+        .any(|effect| flasks.contains(&(effect.spell_id, 0)))
+    {
+        groups_written.add(FLASK_GROUP, 1, &flasks);
+    }
     // SpellMgr::IsNoStackSpellDueToSpell groups the eight Dark Fortunes by
     // icon and visual from 1.8 onward. A partial import still needs every peer.
     let fortunes: Vec<_> = spells
@@ -139,8 +154,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn importing_one_flask_makes_every_flask_mutually_exclusive() {
+        let source = crate::world_source::fixture_sql(
+            "CREATE TABLE spell_elixir(entry INTEGER PRIMARY KEY, mask INTEGER, build_min INTEGER, build_max INTEGER);
+             INSERT INTO spell_elixir VALUES (17624,3,0,5875),(17626,3,0,5875),(673,0,0,5875),(1,3,0,5000);");
+        let rows = SpellRows {
+            effects: vec![blank_effect(17624, 0)],
+            ..Default::default()
+        };
+        let plan = loads(&source, &[], &rows).unwrap();
+        let members = crate::load::loaded_text(&plan, "game_spell_group");
+        assert_eq!(members.len(), 2);
+        assert!(members.iter().any(|row| row.contains("spell_id=17626,")));
+        assert_eq!(
+            crate::load::loaded_text(&plan, "game_spell_group_rule"),
+            ["group_id=1073741829,rule=1,rank_is_comparable=false"]
+        );
+    }
+
+    #[test]
     fn one_sayge_stat_buff_imports_the_whole_exclusive_fortune_group() {
-        let source = crate::world_source::fixture_sql("");
+        let source = crate::world_source::fixture_sql("CREATE TABLE spell_elixir(entry INTEGER PRIMARY KEY, mask INTEGER, build_min INTEGER, build_max INTEGER)");
         let mut spells = [
             23735, 23736, 23737, 23738, 23766, 23767, 23768, 23769, 19307,
         ]
@@ -174,7 +208,7 @@ mod tests {
     #[test]
     fn the_import_rewrites_only_the_source_groups_it_names() {
         let source = crate::world_source::fixture_sql(
-            "CREATE TABLE spell_group (group_id INTEGER, group_spell_id INTEGER, spell_id INTEGER,
+            "CREATE TABLE spell_elixir(entry INTEGER PRIMARY KEY, mask INTEGER, build_min INTEGER, build_max INTEGER); CREATE TABLE spell_group (group_id INTEGER, group_spell_id INTEGER, spell_id INTEGER,
                  build_min INTEGER, build_max INTEGER,
                  PRIMARY KEY (group_id, group_spell_id, spell_id));
              INSERT INTO spell_group VALUES (1007, 0, 20911, 0, 5875), (1007, 1, 25899, 0, 5875);

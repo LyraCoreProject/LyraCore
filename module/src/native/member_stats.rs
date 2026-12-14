@@ -224,6 +224,7 @@ fn pet(ctx: &ReducerContext, guid: u64) -> Option<MemberPet> {
         .filter(guid)
         .find(|hunter| hunter.live_pet_guid == pet_guid)
         .map(|hunter| hunter.name)
+        .or_else(|| crate::creatures::pet_spell::demon_identity(ctx, &pet).map(|(_, name, _)| name))
         .or_else(|| {
             ctx.db
                 .game_creature_template()

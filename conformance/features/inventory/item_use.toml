@@ -14,6 +14,7 @@ scenarios = [
 ]
 prerequisites = []
 tests = [
+    { path = "importer/src/spell.rs", function = "permanent_enchant_passes_the_enchantment_id_to_the_item_route", rung = "unit" },
     { path = "module/tests/operator_items.rs", function = "item_use_settings_survive_full_updates_and_reject_bad_references", rung = "durable_module" },
     { path = "module/src/package_import/items.rs", function = "package_charges_and_use_requirements_reach_the_item_template", rung = "unit" },
     { path = "module/src/items/spell_charges.rs", function = "the_most_negative_charge_count_keeps_its_sign", rung = "unit" },
@@ -151,9 +152,3 @@ id = "picked_item_without_loot_stays"
 result = "Picking a locked item that holds no loot (Practice Lock 6712, Lucius's Lockbox 7869, a wrapped Locked Gift 5046) unlocks it and keeps it. The Reference Server opens an empty Loot Window on it and destroys it at the release, with the Item inside a Locked Gift."
 reason = "Spell::EffectOpenLock calls SendLoot for every item target, and DoLootRelease destroys an item whose loot is empty. A player who picks a Locked Gift must not lose the present."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
-
-[[known_gaps]]
-description = "Imported permanent enchant spells do not apply their enchantment."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "vmangos d9173eca Spell::EffectEnchantItemPerm writes PERM_ENCHANTMENT_SLOT for effect 53. The importer maps 54 to E_ENCHANT_ITEM_TEMPORARY and leaves 53 on the scripted fallback, so the native permanent enchant route does not receive it."

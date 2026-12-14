@@ -1,6 +1,6 @@
 use spacetimedb::{table, ReducerContext, Table};
 
-use crate::creatures::eventai::movement::returning_home;
+use crate::creatures::eventai::movement::{evading, returning_home};
 use crate::creatures::twins;
 use crate::{game_spell, game_spell_effect, game_world_entity, WorldEntity};
 use lyracore_shared::spell::taxonomy::A_DAMAGE_SHIELD;
@@ -48,7 +48,10 @@ pub(crate) fn set_damage_threshold(
         return false;
     }
     let floors = ctx.db.game_creature_lethal_damage_floor();
-    if threshold == 0 {
+    // A script can explicitly switch off a template's initial protection.
+    if threshold == 0
+        && !creature.has_trait(lyracore_shared::constants::creature_traits::UNKILLABLE)
+    {
         floors.creature_guid().delete(creature_guid);
         return true;
     }
@@ -126,7 +129,7 @@ pub(crate) fn damage_threshold(ctx: &ReducerContext, target: &WorldEntity) -> u3
         floors.creature_guid().delete(target.guid);
         return base;
     }
-    row.threshold.max(base)
+    row.threshold
 }
 
 // d9173eca Unit::DealDamage caps every hit, even when it would leave the victim alive.
@@ -526,12 +529,19 @@ pub(crate) fn apply_hit(
         return miss;
     };
     // vmangos `DealDamageMods` zeroes damage to an evading creature.
-    if target.dead || returning_home(ctx, target_guid) {
+    if target.dead || evading(ctx, target_guid) {
         return miss;
     }
-    let dmg = damage.amount;
     let weapon = hit.source.is_weapon();
     let attacker = entities.guid().find(attacker_guid);
+    let dmg = if matches!(target.entry, 14484 | 14485)
+        && attacker.as_ref().is_some_and(|a| a.entry == 14489)
+    {
+        use spacetimedb::rand::Rng;
+        ctx.rng().gen_range(80..=105)
+    } else {
+        damage.amount
+    };
     // vmangos transfers damage and retaliates without another hostility check.
     let indirect = matches!(hit.source, HitSource::DamageShield | HitSource::SplitDamage);
     if !indirect
@@ -562,6 +572,9 @@ pub(crate) fn apply_hit(
             }
         }
     };
+    if attacker.is_some() && attacker_guid != target_guid && (dmg != 0 || damage.absorbed != 0) {
+        crate::creatures::aq_actors::attacked(ctx, &target);
+    }
     if dmg == 0 && !damage.lethal_prevented {
         if damage.avoided > 0 {
             // Unit::DealDamage truncates 75% of the prevented damage before Player::RewardRage.
@@ -600,6 +613,10 @@ pub(crate) fn apply_hit(
     crate::encounter::dungeons::scholomance::damage(ctx, &target, dmg);
     twins::mirror(ctx, &target, twins::Change::Damage(dmg), None);
     crate::creatures::anubisath::damage_taken(ctx, &mut target);
+    if let Some(source) = attacker.as_ref() {
+        crate::creatures::training_dummy::hit(ctx, &target, source.guid);
+        crate::creatures::minion_casts::damage_taken(ctx, &target);
+    }
     crate::creatures::maws::damage_taken(ctx, &target);
     crate::creatures::dire_maul_reactions::damage_taken(ctx, &target);
     crate::creatures::ruins::damage_taken(ctx, &target);
@@ -881,7 +898,7 @@ pub(crate) fn deal_damage(
     let Some(target) = entities.guid().find(target_guid) else {
         return (0, 0);
     };
-    if target.dead || returning_home(ctx, target_guid) {
+    if target.dead || evading(ctx, target_guid) {
         return (0, 0);
     }
     if entities
@@ -985,8 +1002,7 @@ fn spell_has_damage_shield(ctx: &ReducerContext, spell_id: u32) -> bool {
 pub(crate) fn engage_hit_units(ctx: &ReducerContext, attacker_guid: u64, target_guid: u64) {
     refresh_leash(ctx, attacker_guid, target_guid);
     engage_passive_creature(ctx, target_guid, attacker_guid);
-    enter_combat(ctx, attacker_guid);
-    enter_combat(ctx, target_guid);
+    super::engage::enter_hit_combat(ctx, attacker_guid, target_guid);
     crate::creatures::pet::attacked_by(ctx, target_guid, attacker_guid);
 }
 

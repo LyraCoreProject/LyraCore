@@ -169,7 +169,7 @@ pub(crate) fn use_egg(ctx: &ReducerContext, egg: &mut GameObject, user: &WorldEn
         if last {
             blackwing::retreat(ctx, egg.instance_id);
             if let Some(wave) = wave {
-                blackwing::restore_razorgore(ctx, wave);
+                blackwing::restore_razorgore(ctx, &wave);
             }
         }
     }
@@ -179,7 +179,7 @@ pub(crate) fn use_egg(ctx: &ReducerContext, egg: &mut GameObject, user: &WorldEn
 // go_egg_razAI::OnUse: a possessed Razorgore sometimes boasts. Breaking the
 // last egg strips his auras, which ends the possession, before Warming Flames.
 const EGG_LINES: [u32; 3] = [9961, 9962, 9963];
-const MAX_HEALTH_DURING_POSSESSION: u32 = 450_000;
+pub(crate) const MAX_HEALTH_DURING_POSSESSION: u32 = 450_000;
 const WARMING_FLAMES: u32 = 23040;
 
 fn egg_line(roll: u32) -> Option<u32> {
@@ -275,6 +275,15 @@ fn fail_razorgore(ctx: &ReducerContext, unit: &WorldEntity) {
     set_doors(ctx, instance, &[ENTRANCE], true);
     if unit.dead {
         crate::creatures::tick::respawn_corpse(ctx, unit.guid);
+    }
+    if let Some(boss) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(unit.guid)
+        .filter(|u| !u.dead)
+    {
+        blackwing::prepare_orb(ctx, &boss);
     }
     // SituationInitiale runs on both a premature kill and a return home.
     for entry in [12557u32, 14456, 12416, 12420, 12422] {

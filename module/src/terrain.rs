@@ -38,6 +38,9 @@ pub struct TerrainCell {
     pub area_id: u32,
     /// One bit per MCLQ tile with deep water.
     pub deep_water_tiles: u64,
+    /// Empty for scalar surfaces, otherwise 8x8 levels with f32::MIN for dry tiles.
+    #[default(None::<Vec<f32>>)]
+    pub liquid_samples: Option<Vec<f32>>,
 }
 
 crate::outside_table_catalog!(game_terrain_cell);
@@ -98,6 +101,7 @@ fn cell_at(
                 has_liquid: chunk.has_liquid,
                 area_id: chunk.area_id,
                 deep_water_tiles: 0,
+                liquid_samples: None,
             };
             (cx, cy, cell, true)
         }),
@@ -185,9 +189,54 @@ pub(crate) fn area_id_at(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> O
     (cell.area_id != 0).then_some(cell.area_id)
 }
 
+/// TerrainInfo::IsSwimmable samples the floor and water from the same cell.
+/// A missing terrain cell is distinct from a known dry destination.
+pub(crate) fn swimmable_at(
+    ctx: &ReducerContext,
+    map: u32,
+    x: f32,
+    y: f32,
+    z: Option<f32>,
+) -> Option<bool> {
+    let (cx, cy, cell, _) = cell_at(ctx, map, x, y)?;
+    if !cell.has_liquid {
+        return Some(false);
+    }
+    let ground = lyracore_shared::terrain::interpolate(&cell.heights, cx, cy, x, y)?;
+    Some(swimmable(ground, cell.liquid_level, z))
+}
+
+pub(crate) fn swimmable(ground: f32, surface: f32, z: Option<f32>) -> bool {
+    // Unit::GetMinSwimDepth uses 75% of collision height. Without model
+    // collision data use Unit's default two-yard height and GridMap's jump allowance.
+    surface - ground > 1.5
+        && z.is_none_or(|height| has_liquid_at(surface, ground, height) && height <= surface + 0.6)
+}
+
+#[test]
+fn swimming_requires_depth_and_allows_a_jump_above_the_surface() {
+    assert!(!swimmable(2.5, 4.0, None));
+    assert!(swimmable(2.4, 4.0, None));
+    assert!(swimmable(1.0, 4.0, Some(4.6)));
+    assert!(!swimmable(1.0, 4.0, Some(4.7)));
+    assert!(!swimmable(1.0, 4.0, Some(-2.0)));
+}
+
 pub(crate) fn liquid_level_at(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> Option<f32> {
-    let (_, _, cell, _) = cell_at(ctx, map_id, x, y)?;
-    cell.has_liquid.then_some(cell.liquid_level)
+    let (cx, cy, cell, _) = cell_at(ctx, map_id, x, y)?;
+    surface(&cell, cx, cy, x, y)
+}
+
+fn surface(cell: &TerrainCell, cx: u16, cy: u16, x: f32, y: f32) -> Option<f32> {
+    if !cell.has_liquid {
+        return None;
+    }
+    let samples = cell.liquid_samples.as_deref().unwrap_or_default();
+    if samples.is_empty() {
+        return Some(cell.liquid_level);
+    }
+    let tile = lyracore_shared::terrain::liquid_tile(cx, cy, x, y)?;
+    samples.get(tile).copied().filter(|v| *v != f32::MIN)
 }
 
 pub(crate) fn liquid_at(
@@ -197,11 +246,9 @@ pub(crate) fn liquid_at(
 ) -> Option<Liquid> {
     let (x, y, z) = at.point();
     let (cx, cy, cell, legacy) = cell_at(ctx, map_id, x, y)?;
-    if !cell.has_liquid {
-        return None;
-    }
+    let level = surface(&cell, cx, cy, x, y)?;
     let ground = lyracore_shared::terrain::interpolate(&cell.heights, cx, cy, x, y)?;
-    if !has_liquid_at(cell.liquid_level, ground, z) {
+    if !has_liquid_at(level, ground, z) {
         return None;
     }
     let tiles = if legacy {
@@ -214,7 +261,7 @@ pub(crate) fn liquid_at(
         cell.deep_water_tiles
     };
     Some(Liquid {
-        level: cell.liquid_level,
+        level,
         deep: lyracore_shared::terrain::is_deep_water_at(tiles, cx, cy, x, y),
     })
 }
@@ -272,10 +319,18 @@ fn same_cell(a: &TerrainCell, b: &TerrainCell) -> bool {
         && a.has_liquid == b.has_liquid
         && a.area_id == b.area_id
         && a.deep_water_tiles == b.deep_water_tiles
+        && a.liquid_samples == b.liquid_samples
 }
 
 fn check_cell(map_id: u32, cell: &TerrainCell) -> Result<(), String> {
     geometry_generation::check_cell_key(GeometryKind::Terrain, map_id, cell.key)?;
+    let samples = cell.liquid_samples.as_deref().unwrap_or_default();
+    if !matches!(samples.len(), 0 | 64) || samples.iter().any(|v| !v.is_finite()) {
+        return Err(format!(
+            "terrain cell {} has invalid liquid samples",
+            cell.key
+        ));
+    }
     if cell.heights.len() != CELL_HEIGHTS {
         return Err(format!(
             "terrain cell {} has {} heights, not {CELL_HEIGHTS}",
@@ -412,6 +467,7 @@ pub(crate) fn put_fixture_cells(
             has_liquid: fixture.has_liquid,
             area_id: fixture.area_id,
             deep_water_tiles: fixture.deep_water_tiles,
+            liquid_samples: None,
         };
         check_cell(map_id, &cell)?;
         if rows.by_generation_cell().delete((generation.id, cell.key)) == 0 {
@@ -489,6 +545,20 @@ mod tests {
     }
 
     #[test]
+    fn breath_uses_the_local_surface_and_skips_dry_tiles() {
+        let mut c = cell(0, 145);
+        c.has_liquid = true;
+        c.liquid_level = 10.;
+        let mut samples = vec![10.; 64];
+        samples[1] = 2.;
+        samples[8] = f32::MIN;
+        c.liquid_samples = Some(samples);
+        assert!(is_submerged(1., surface(&c, 512, 512, -1., -1.)));
+        assert!(!is_submerged(1., surface(&c, 512, 512, -1., -5.)));
+        assert_eq!(surface(&c, 512, 512, -5., -1.), None);
+    }
+
+    #[test]
     fn liquid_survives_surfacing_but_not_a_dry_floor_or_a_lower_cave() {
         assert!(has_liquid_at(10.0, 5.0, 15.0));
         assert!(has_liquid_at(10.0, 5.0, 3.0));
@@ -505,6 +575,7 @@ mod tests {
             has_liquid: false,
             area_id: 12,
             deep_water_tiles: 0,
+            liquid_samples: None,
         }
     }
 

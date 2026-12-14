@@ -126,6 +126,16 @@ pub(crate) fn complete(ctx: &ReducerContext, guid: u64) -> Result<(), String> {
 }
 
 pub(crate) fn observer_created(ctx: &ReducerContext, unit: &WorldEntity) {
+    let class = key(DIRE_MAUL, 9);
+    if crate::encounter::state_row(ctx, unit.instance_id, class).is_none() {
+        upsert_state_row(
+            ctx,
+            unit.instance_id,
+            class,
+            ENCOUNTER_DONE,
+            1 + ctx.random::<u32>() % 3,
+        );
+    }
     if Tribute::read(ctx, unit.instance_id).done {
         let _ = apply_relay_faction(ctx, unit.guid, 35, false);
         let _ = crate::creatures::presentation::apply_relay_stand_state(ctx, unit.guid, 1);

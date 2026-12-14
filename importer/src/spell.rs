@@ -58,11 +58,11 @@ use lyracore_shared::spell::taxonomy::{
     COMBAT_HIT, COMBAT_RANGED_ATTACK_POWER, COMBAT_RANGED_ATTACK_POWER_PCT, COMBAT_SPELL_CRIT,
     COMBAT_THREAT, E_ADD_COMBO, E_ADD_EXTRA_ATTACKS, E_ADD_HONOR, E_BLINK, E_CAST_FRIEND_OR_FOE,
     E_CHARGE, E_CONVERT_RESOURCE, E_CREATE_ITEM, E_DAMAGE, E_DISMISS_PET, E_DISPEL, E_DISTRACT,
-    E_DRAIN_HAPPINESS, E_DRAIN_MANA, E_DUEL, E_ENCHANT_ITEM_TEMPORARY, E_ENERGIZE, E_FEED_PET,
-    E_FINISHER_DAMAGE, E_FISH, E_HEAL, E_HEAL_MAX_HEALTH, E_INEBRIATE, E_INTERRUPT, E_JUDGEMENT,
-    E_KNOCK_BACK, E_LEARN_SPELL, E_NEXT_SWING, E_OPEN_LOCK, E_PERSISTENT_AREA, E_PICKPOCKET,
-    E_PLACE_TRAP, E_POWER_BURN, E_QUEST_COMPLETE, E_RECALL_HOME, E_REPUTATION, E_RESURRECT,
-    E_REVIVE_PET, E_SCRIPTED, E_SELF_RESURRECT, E_SEND_EVENT, E_SET_STANCE, E_SKILL,
+    E_DRAIN_HAPPINESS, E_DRAIN_MANA, E_DUEL, E_ENCHANT_ITEM, E_ENCHANT_ITEM_TEMPORARY, E_ENERGIZE,
+    E_FEED_PET, E_FINISHER_DAMAGE, E_FISH, E_HEAL, E_HEAL_MAX_HEALTH, E_INEBRIATE, E_INTERRUPT,
+    E_JUDGEMENT, E_KNOCK_BACK, E_LEARN_SPELL, E_NEXT_SWING, E_OPEN_LOCK, E_PERSISTENT_AREA,
+    E_PICKPOCKET, E_PLACE_TRAP, E_POWER_BURN, E_QUEST_COMPLETE, E_RECALL_HOME, E_REPUTATION,
+    E_RESURRECT, E_REVIVE_PET, E_SCRIPTED, E_SELF_RESURRECT, E_SEND_EVENT, E_SET_STANCE, E_SKILL,
     E_SUMMON_CRITTER, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE, E_SUMMON_OBJECT, E_SUMMON_PET,
     E_SUMMON_PLAYER, E_SUMMON_TOTEM, E_TAME_CREATURE, E_TAUNT, E_TELEPORT_UNITS, E_THREAT,
     E_TRIGGER, E_WEAPON_STRIKE, M_CHARM, M_FEAR, M_POLY, M_ROOT, M_STUN, PERIODIC_PERCENT_OF_MAX,
@@ -79,7 +79,8 @@ use lyracore_shared::spell::taxonomy::{
 };
 
 use lyracore_shared::spell::taxonomy::{
-    A_MOD_ATTACK_DAMAGE_TAKEN, A_REFLECT_SCHOOL, E_SANCTUARY, SPELLMOD_OP_RESIST_MISS_CHANCE,
+    A_MOD_ATTACK_DAMAGE_TAKEN, A_REFLECT_SCHOOL, E_ADD_FARSIGHT, E_INSTAKILL, E_SANCTUARY,
+    E_SUMMON_POSSESSED, SPELLMOD_OP_RESIST_MISS_CHANCE, T_GAMEOBJECT,
 };
 
 // AttributesEx1 bits 0x04 and 0x40 both mark a channeled spell.
@@ -536,10 +537,10 @@ fn resolve_instant_params(kind: u8, misc: u32, item_type: i32) -> (i32, u8) {
         E_DISPEL => (misc as i32, P_SCHOOL_MASK),
         E_CREATE_ITEM => (item_type, P_ITEM_ENTRY),
         E_SUMMON_PET | E_SUMMON_CRITTER | E_SUMMON_GUARDIANS | E_SUMMON_TOTEM
-        | E_SUMMON_HOSTILE => (misc as i32, P_ENTRY),
+        | E_SUMMON_POSSESSED | E_SUMMON_HOSTILE => (misc as i32, P_ENTRY),
         E_DUEL | E_SUMMON_OBJECT | E_PLACE_TRAP => (misc as i32, P_GAMEOBJECT_ENTRY),
         E_SELF_RESURRECT => (misc as i32, P_FLAT_MANA),
-        E_ENCHANT_ITEM_TEMPORARY => (misc as i32, P_ENCHANT_ID),
+        E_ENCHANT_ITEM | E_ENCHANT_ITEM_TEMPORARY => (misc as i32, P_ENCHANT_ID),
         lyracore_shared::spell::taxonomy::E_DISMOUNT
         | E_SEND_EVENT
         | E_KNOCK_BACK
@@ -558,6 +559,7 @@ fn resolve_target(target: i32, is_negative: bool) -> u8 {
         1 => T_SELF,
         TARGET_UNIT_CASTER_PET => T_CASTER_PET,
         6 => T_TARGET_ENEMY,
+        23 => T_GAMEOBJECT,
         21 | 35 | 57 => T_TARGET_ALLY,
         37 => T_TARGET_SUBGROUP,
         45 => T_CHAIN_ALLY,
@@ -766,13 +768,9 @@ pub(crate) fn source_catalogue(source: &impl crate::dump::TableRows) -> Result<S
         "effectApplyAuraName3",
     ];
     let rows = source.columns("spell_template", &columns)?;
-    let mods = crate::vmangos_spell::SpellMods::load(source)?;
-    let custom = mods.custom_templates(&rows, &columns)?;
     let spells = rows
         .iter()
-        .chain(&custom)
         .map(|row| {
-            let row = mods.apply(row)?;
             Ok(Spell {
                 id: row.number("entry")?,
                 effect: [
@@ -1084,11 +1082,18 @@ fn push_spell_header_row(
         proc_charges,
         max_duration_ms,
         custom_flags: s.custom_flags
-            | if s.aura_interrupt_flags & 0x40 != 0 {
-                lyracore_shared::spell_custom::BREAK_ON_DISMOUNT
-            } else {
-                0
-            },
+            | lyracore_shared::spell_custom::derived_flags(
+                s.aura_interrupt_flags,
+                if channeled
+                    && s.custom_flags & lyracore_shared::spell_custom::SEND_CHANNEL_VISUAL != 0
+                {
+                    dbc.visuals
+                        .get(SpellVisualKey::new(s.visual_id))
+                        .map_or(0, |visual| visual.state_done_kit.id as u32)
+                } else {
+                    0
+                },
+            ),
         min_target_level: s.min_target_level,
         single_target_key: s.single_target_key,
         form_mask: s.shapeshift_mask | crate::spell_form::form_entry_chance_mask(s.id),
@@ -1373,7 +1378,9 @@ fn push_spell_effect_rows(
             p0
         };
         let mut modifier_mask_high = 0;
-        let p1 = if kind == E_SUMMON_TOTEM {
+        let p1 = if kind == E_PLACE_TRAP {
+            effect_id - 104
+        } else if kind == E_SUMMON_TOTEM {
             // Effect 74 uses TOTEM_SLOT_NONE and never replaces an elemental totem.
             if effect_id == 74 {
                 4
@@ -1701,7 +1708,14 @@ fn resolve_effect_kind(
             || (effect_id == 42
                 && matches!(
                     (s.id, s.effect_misc_value[i]),
-                    (26391, 15901) | (16381, 10408) | (17166, 1..)
+                    (6251, 11199)
+                        | (16865, 10697)
+                        | (17475..=17480, 11197)
+                        | (26391, 15901)
+                        | (16381, 10408)
+                        | (17166, 1..)
+                        | (23589, 14761)
+                        | (20681, 10955)
                 )) {
             E_SUMMON_GUARDIANS
         } else if is_enemy_charge(effect_id, s.implicit_target_a[i], s.implicit_target_b[i]) {
@@ -1717,7 +1731,7 @@ fn resolve_effect_kind(
             effect_kind_by_misc_value(effect_id, s.effect_misc_value[i]).unwrap_or(E_SCRIPTED)
         } else if matches!(
             (s.id, effect_id, s.effect_misc_value[i]),
-            (29533, 76, 181597) | (19588, 76, 177746)
+            (29533, 76, 181597) | (19588, 76, 177746) | (26392, 76, 180876 | 180877)
         ) {
             E_SUMMON_OBJECT
         } else if (
@@ -1727,6 +1741,7 @@ fn resolve_effect_kind(
             s.requires_spell_focus,
             s.implicit_target_a[i],
         ) == (4981, 41, 2983, 9, 18)
+            || (s.id, effect_id, s.effect_misc_value[i]) == (26392, 41, 15902)
         {
             E_SUMMON_HOSTILE
         } else if let Some(kind) =
@@ -1752,7 +1767,6 @@ fn resolve_effect_kind(
             *cov.unmapped_effect.entry(effect_id).or_default() += 1;
         }
         if (s.id == 12766 && effect_id == 41 && i == 1)
-            || (matches!(s.id, 126 | 6272 | 11403) && effect_id == 73)
             || (matches!(s.id, 1122 | 24670) && effect_id == 112)
         {
             (E_SCRIPTED, (s.effect_misc_value[i] as i32, P_ENTRY))
@@ -1884,8 +1898,16 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
     let channeled = header.channeled;
     let target_a = s.implicit_target_a[i];
     let target_b = s.implicit_target_b[i];
-    if (s.id == 12766 && s.effect[i] == 41)
-        || (matches!(s.id, 126 | 6272 | 11403) && s.effect[i] == 73)
+    if kind == E_ADD_FARSIGHT {
+        return if target_a == 17 {
+            T_GROUND_AREA_AT_TARGET_POSITION
+        } else {
+            T_GROUND_AREA
+        };
+    }
+    if (matches!(s.id, 12766 | 16031) && s.effect[i] == 41)
+        || (s.id == 14814 && s.effect[i] == 76)
+        || kind == E_SUMMON_POSSESSED
     {
         return T_SELF;
     }
@@ -1905,6 +1927,11 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
     };
     let target = match kind {
         // vmangos `Spell::EffectThreat` runs at each enemy an area's implicit targets select.
+        E_THREAT | E_INSTAKILL
+            if target_a == 38 || target_b == 38 || (target_a, target_b) == (22, 7) =>
+        {
+            T_SCRIPTED
+        }
         E_THREAT if target == T_AREA_ENEMY => target,
         E_CHARGE | E_JUDGEMENT | E_PICKPOCKET | E_INTERRUPT | E_NEXT_SWING | E_TAUNT | E_THREAT
         | E_TAME_CREATURE => T_TARGET_ENEMY,
@@ -1922,6 +1949,7 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
         | E_SUMMON_TOTEM
         | E_SELF_RESURRECT
         | E_RECALL_HOME
+        | E_ENCHANT_ITEM
         | E_ENCHANT_ITEM_TEMPORARY
         | E_SUMMON_OBJECT
         | E_PLACE_TRAP
@@ -1934,6 +1962,7 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
         {
             T_TARGET_ANY
         }
+        E_SCRIPTED if s.id == 3488 && matches!(s.effect[i], 41 | 1) => T_SELF,
         // The player places the explosives. The mark is resolved as a spell focus at cast time.
         E_SCRIPTED if s.id == 19250 && i == 0 && target_a == 38 => T_SELF,
         E_SCRIPTED if matches!(s.id, 1122 | 24670) && s.effect[i] == 112 => T_SELF,
@@ -2152,6 +2181,10 @@ fn kind_name(kind: u8) -> &'static str {
         E_SUMMON_GUARDIANS => "E_SUMMON_GUARDIANS",
         E_SUMMON_TOTEM => "E_SUMMON_TOTEM",
         E_ADD_EXTRA_ATTACKS => "E_ADD_EXTRA_ATTACKS",
+        E_INSTAKILL => "E_INSTAKILL",
+        E_SUMMON_POSSESSED => "E_SUMMON_POSSESSED",
+        E_ADD_FARSIGHT => "E_ADD_FARSIGHT",
+        E_ENCHANT_ITEM => "E_ENCHANT_ITEM",
         E_ENCHANT_ITEM_TEMPORARY => "E_ENCHANT_ITEM_TEMPORARY",
         E_INEBRIATE => "E_INEBRIATE",
         E_LEARN_SPELL => "E_LEARN_SPELL",
@@ -2342,7 +2375,7 @@ pub(crate) mod tests {
         };
         let mut loads = spell_loads(&rows, &[], true);
         let groups = crate::world_source::fixture_sql(
-            "CREATE TABLE spell_group (group_id INTEGER, group_spell_id INTEGER, spell_id INTEGER,
+            "CREATE TABLE spell_elixir(entry INTEGER PRIMARY KEY, mask INTEGER, build_min INTEGER, build_max INTEGER); CREATE TABLE spell_group (group_id INTEGER, group_spell_id INTEGER, spell_id INTEGER,
                  build_min INTEGER, build_max INTEGER, PRIMARY KEY (group_id, group_spell_id, spell_id));
              INSERT INTO spell_group VALUES (1007, 0, 20911, 0, 5875);
              CREATE TABLE spell_group_stack_rules (group_id INTEGER, build INTEGER, stack_rule INTEGER,
@@ -3005,6 +3038,58 @@ pub(crate) mod tests {
         );
     }
 
+    #[test]
+    fn far_sight_places_a_focus_at_the_destination_or_database_position() {
+        for (id, implicit, target) in [
+            (6196, 0, T_GROUND_AREA),
+            (6197, 0, T_GROUND_AREA),
+            (21171, 17, T_GROUND_AREA_AT_TARGET_POSITION),
+        ] {
+            let effect = temporary_enchantment_effect(&format!("UPDATE spell_template SET entry={id},effect1=72,effectImplicitTargetA1={implicit},effect2=0"));
+            assert_eq!((effect.kind, effect.target), (E_ADD_FARSIGHT, target));
+        }
+    }
+
+    #[test]
+    fn divine_intervention_kills_the_caster_even_when_the_spell_targets_an_ally() {
+        let e = temporary_enchantment_effect("UPDATE spell_template SET entry=19752, effect1=0, effect2=0, effect3=1, effectImplicitTargetA3=1, targets=2");
+        assert_eq!((e.kind, e.target), (E_INSTAKILL, T_SELF));
+    }
+
+    #[test]
+    fn summoned_eyes_keep_the_creature_entry_and_possessing_caster() {
+        for (id, entry) in [(126, 4277), (6272, 1352), (11403, 7863)] {
+            let e = temporary_enchantment_effect(&format!("UPDATE spell_template SET entry={id}, effect1=73, effectMiscValue1={entry}, effectImplicitTargetA1=32, effect2=0"));
+            assert_eq!(
+                (e.kind, e.target, e.p0, e.p0_kind),
+                (E_SUMMON_POSSESSED, T_SELF, entry, P_ENTRY)
+            );
+        }
+    }
+
+    #[test]
+    fn scripted_threat_preserves_nearby_and_area_selection_on_either_side() {
+        for (id, a, b) in [(23015, 38, 0), (21794, 25, 38), (24211, 22, 7)] {
+            let e = temporary_enchantment_effect(&format!("UPDATE spell_template SET entry={id}, effect1=63, effectImplicitTargetA1={a},effectImplicitTargetB1={b},effect2=0"));
+            assert_eq!((e.kind, e.target), (E_THREAT, T_SCRIPTED));
+        }
+    }
+
+    #[test]
+    fn disarm_trap_keeps_the_gameobject_target_and_lock_type() {
+        let e = temporary_enchantment_effect("UPDATE spell_template SET entry=1842, effect1=33, effectImplicitTargetA1=23,effectMiscValue1=4,effect2=0");
+        assert_eq!((e.kind, e.target, e.p0), (E_OPEN_LOCK, T_GAMEOBJECT, 4));
+    }
+
+    #[test]
+    fn permanent_enchant_passes_the_enchantment_id_to_the_item_route() {
+        let effect = temporary_enchantment_effect("UPDATE spell_template SET effect1=53, effectApplyAuraName1=0, effectMiscValue1=1887, effectImplicitTargetA1=0, effect2=0 WHERE build=5875");
+        assert_eq!(
+            (effect.kind, effect.p0, effect.p0_kind, effect.target),
+            (E_ENCHANT_ITEM, 1887, P_ENCHANT_ID, T_SELF)
+        );
+    }
+
     fn temporary_enchantment_effect(update: &str) -> GameSpellEffect {
         let source = crate::vmangos_spell::fixture();
         let connection = source.fixture_connection();
@@ -3127,8 +3212,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn creeping_doom_keeps_the_random_guardian_count() {
+        let effect = temporary_enchantment_effect(
+            "UPDATE spell_template SET entry=23589, effect1=42, effectMiscValue1=14761,
+            effectImplicitTargetA1=32,effectBaseDice1=1,effectDieSides1=3,effectBasePoints1=1,
+            effectRealPointsPerLevel1=0,effectRadiusIndex1=0,script_name='',effect2=0",
+        );
+        assert_eq!(
+            (effect.kind, effect.target, effect.p0, effect.die_sides),
+            (E_SUMMON_GUARDIANS, T_SELF, 14761, 3)
+        );
+    }
+
+    #[test]
     fn scripted_minions_require_their_own_entry_and_summon_shape() {
         for (id, entry, target, radius, multiplier) in [
+            (6251, 11199, 47, 15, 0),
+            (16865, 10697, 32, 8, 0),
+            (17475, 11197, 17, 0, -2),
+            (17480, 11197, 17, 0, -2),
             (8176, 10656, 32, 0, 0),
             (14642, 9556, 32, 8, 100_000_000),
             (13258, 8937, 18, 0, 0),
@@ -4251,6 +4353,25 @@ pub(crate) mod tests {
             let header = &rows.headers[0];
             assert_eq!((header.min_range_yd, header.range_yd), expected);
         }
+    }
+
+    #[test]
+    fn flagged_channels_keep_the_visual_kit_independently_of_chain_targets() {
+        use lyracore_shared::spell_custom::*;
+        let mut dbc = fixture_tables();
+        dbc.visuals = authored_table(16, &[&[277, 0, 429, 0, 814, 430, 0]]);
+        dbc.spells[0].attributes_ex1 = 0x40;
+        dbc.spells[0].visual_id = 277;
+        dbc.spells[0].custom_flags = SEND_CHANNEL_VISUAL;
+        dbc.spells[0].aura_interrupt_flags = 0x180;
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let flags = rows.headers[0].custom_flags;
+        assert_eq!(channel_kit(flags), 430);
+        assert_eq!(
+            flags & (BREAK_IN_WATER | BREAK_ON_LAND),
+            BREAK_IN_WATER | BREAK_ON_LAND
+        );
+        assert_eq!(channel_kit(flags & !SEND_CHANNEL_VISUAL), 0);
     }
 
     #[test]
@@ -6899,6 +7020,18 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn battle_standards_have_a_separate_slot_and_transmitted_traps_have_none() {
+        for (spell, effect, entry, kind, slot) in [
+            (22996, 105, 179604, E_PLACE_TRAP, 1),
+            (23005, 105, 179624, E_PLACE_TRAP, 1),
+            (3823, 50, 12143, E_SUMMON_OBJECT, 0),
+        ] {
+            let e = temporary_enchantment_effect(&format!("UPDATE spell_template SET entry={spell},effect1={effect},effectImplicitTargetA1=47,effectMiscValue1={entry},effect2=0"));
+            assert_eq!((e.kind, e.target, e.p0, e.p1), (kind, T_SELF, entry, slot));
+        }
+    }
+
+    #[test]
     fn a_trap_spell_places_its_trap_object_from_the_caster() {
         // Frost Trap 13809: Spell.dbc effect 104 with misc value 164639 at implicit target 47.
         assert_eq!(instant_effect_to_kind(104), E_PLACE_TRAP);
@@ -7735,6 +7868,31 @@ mod binding_tests {
                 assert!(acc.effect_rows.iter().all(|e| e.kind != E_SUMMON_HOSTILE));
             }
         }
+    }
+
+    #[test]
+    fn omens_moonlight_summons_the_spotlight_and_both_wild_traps() {
+        let mut row = source_spell(26392, 0);
+        row.effect = [41, 76, 76];
+        row.implicit_target_a = [18; 3];
+        row.effect_misc_value = [15902, 180876, 180877];
+        row.requires_spell_focus = 0;
+        let dbc = launcher_tables();
+        let mut acc = SpellAccumulator::default();
+        let allow = std::collections::HashSet::new();
+        let header = push_spell_header_row(&row, &dbc, &allow, &mut acc);
+        push_spell_effect_rows(&row, &header, &dbc, &allow, &mut acc);
+        assert_eq!(
+            acc.effect_rows
+                .iter()
+                .map(|e| (e.kind, e.p0, e.target))
+                .collect::<Vec<_>>(),
+            [
+                (E_SUMMON_HOSTILE, 15902, T_SELF),
+                (E_SUMMON_OBJECT, 180876, T_SELF),
+                (E_SUMMON_OBJECT, 180877, T_SELF),
+            ]
+        );
     }
 
     #[test]

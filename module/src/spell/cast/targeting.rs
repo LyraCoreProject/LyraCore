@@ -6,9 +6,9 @@ use crate::spell::proc::DAMAGE_CLASS_MAGIC;
 use crate::spell::source_behavior;
 use lyracore_shared::constants::tracer_spell;
 use lyracore_shared::spell::taxonomy::{
-    E_ADD_HONOR, E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_DRAIN_MANA,
-    E_KNOCK_BACK, E_PLACE_TRAP, E_QUEST_COMPLETE, E_REPUTATION, E_REVIVE_PET, E_TELEPORT_UNITS,
-    E_THREAT, P_FLAT_MANA, SPELL_FAMILY_POTION, T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
+    E_ADD_HONOR, E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_DRAIN_MANA, E_INSTAKILL,
+    E_KNOCK_BACK, E_QUEST_COMPLETE, E_REPUTATION, E_REVIVE_PET, E_TELEPORT_UNITS, E_THREAT,
+    P_FLAT_MANA, SPELL_FAMILY_POTION, T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
 };
 use lyracore_shared::spell_custom as custom;
 
@@ -76,6 +76,20 @@ pub(crate) fn spell_misses(
         return false;
     }
     let target = ctx.db.game_world_entity().guid().find(target_guid);
+    // SpellCaster::MagicSpellHitResult skips the miss roll. Partial
+    // resistance during damage resolution is a separate calculation.
+    use crate::creatures::catalogue::game_creature_defense;
+    if target.as_ref().is_some_and(|unit| {
+        !unit.is_player()
+            && ctx
+                .db
+                .game_creature_defense()
+                .entry()
+                .find(unit.entry)
+                .is_some_and(|row| row.no_spell_defense)
+    }) {
+        return false;
+    }
     let target_level = target
         .as_ref()
         .map_or(u32::from(caster_level), |target| target.level);
@@ -311,6 +325,24 @@ fn scripted_creature(
         .map(|(_, _, guid)| guid)
 }
 
+pub(super) fn nearby_script_target(
+    ctx: &ReducerContext,
+    caster: u64,
+    explicit: u64,
+    spell: &Spell,
+) -> Option<u64> {
+    let entry = match spell.spell_id {
+        9455 => 2163,
+        14806 => 9157,
+        19773 => 12018,
+        21794 => 10981,
+        21866 => 10990,
+        23015 => 12396,
+        _ => return None,
+    };
+    scripted_creature(ctx, caster, explicit, &[entry], spell)
+}
+
 // DeathFromBelowCannonFireScript::OnCheckTarget. A charmed creature stores its charmer as owner.
 fn cannon_target_allowed(spell: u32, player: bool, player_owner: impl FnOnce() -> bool) -> bool {
     spell != 4170 || !(player || player_owner())
@@ -393,6 +425,13 @@ pub(crate) fn select_targets(
         .collect();
     }
     if e.target == lyracore_shared::spell::taxonomy::T_SCRIPTED {
+        if matches!(e.kind, E_THREAT | E_INSTAKILL) {
+            // Build 5875 TARGET_UNIT_SCRIPT_NEAR_CASTER. An absent row
+            // (including Dirk's poison) selects nothing.
+            return nearby_script_target(ctx, caster_guid, explicit, hdr)
+                .into_iter()
+                .collect();
+        }
         // A targetless event runs once, with no unit passed to the script.
         // Raze Attack instead has a spell_script_target below.
         if crate::spell::send_event::targetless(e) {
@@ -410,12 +449,15 @@ pub(crate) fn select_targets(
         let entries: &[u32] = match e.spell_id {
             8283 => &[4781],
             8593 => &[6172, 6177],
+            14813 => &[9545, 9547, 9554, 14871, 14878, 15429],
+            16032 => &[6557],
             9439 => &[2164],
             9712 => &[2726],
             10259 => &[7077, 7309],
             12347 => &[8442],             // Raze Attack (event 3124)
             12709 => &[6218, 6219, 6220], // Collecting Fallout
             14250 => &[crate::creatures::grark::ENTRY],
+            15591 => &[9999], // Revive Ringo
             17536 => &[11218],
             17190 => &[10508], // Ras Frostwhisper
             23019 => &[12396], // Crystal Prison
@@ -1694,7 +1736,7 @@ fn place_aura_with_dr(
             .unwrap_or_else(|| frozen_eff_p1(e))
     };
     // Refreshing refills proc charges but preserves any running internal cooldown.
-    let proc = crate::spell::proc::freeze_profile(ctx, hdr, caster_guid);
+    let proc = crate::spell::proc::freeze_profile(ctx, hdr, caster_guid, e.effect_index);
     let refreshing = existing.is_some();
     let aura_id = if let Some(mut a) = existing {
         let stacks = next_stacks(a.stacks, hdr.max_stacks);
@@ -1951,6 +1993,18 @@ pub(crate) fn apply_effect(
 ) -> EffectHit {
     use lyracore_shared::spell::taxonomy::EffectKind;
 
+    if e.effect_index == 0 {
+        match e.spell_id {
+            2687 => crate::combat::enter_combat(ctx, target_guid),
+            29313 => {
+                let _ = super::script_cooldown(ctx, immediate_caster, 0, None);
+            }
+            456 | 2765 | 1509 | 18139 | 6147 | 2763 | 20114 | 24675 | 20115 | 24676 => {
+                crate::gm::staff_spell(ctx, immediate_caster, e.spell_id)
+            }
+            _ => {}
+        }
+    }
     crate::spell::raid_scripts::execute(
         ctx,
         e.spell_id,
@@ -2000,6 +2054,22 @@ pub(crate) fn apply_effect(
         }
     };
     match kind {
+        // Ground areas are placed once before unit selection.
+        EffectKind::AddFarsight => EffectHit::none(),
+        EffectKind::PlaceTrap => {
+            crate::hunter_trap::place(ctx, caster_guid, hdr, e, dest, Some(e.p1 as u8));
+            EffectHit::none()
+        }
+        EffectKind::SummonObject if crate::hunter_trap::is_trap(ctx, e.p0 as u32) => {
+            crate::hunter_trap::place(ctx, caster_guid, hdr, e, dest, None);
+            EffectHit::none()
+        }
+        EffectKind::SummonPossessed => {
+            if e.p0 > 0 {
+                crate::spell::charm::possessed::create(ctx, caster_guid, e, dest);
+            }
+            EffectHit::none()
+        }
         EffectKind::SummonCritter => {
             crate::creatures::mini_pet::summon(ctx, caster_guid, e);
             EffectHit::none()
@@ -2099,7 +2169,6 @@ pub(crate) fn apply_effect(
         | EffectKind::DismissPet
         | EffectKind::TameCreature
         | EffectKind::SummonObject
-        | EffectKind::PlaceTrap
         | EffectKind::SummonPlayer
         | EffectKind::LearnSpell
         | EffectKind::QuestComplete
@@ -2111,7 +2180,10 @@ pub(crate) fn apply_effect(
         EffectKind::SetStance | EffectKind::Skill | EffectKind::Parry | EffectKind::Block => {
             EffectHit::none()
         }
-        EffectKind::Trigger | EffectKind::Scripted | EffectKind::CastFriendOrFoe => {
+        EffectKind::InstaKill
+        | EffectKind::Trigger
+        | EffectKind::Scripted
+        | EffectKind::CastFriendOrFoe => {
             apply_delegating_effect(ctx, e, (immediate_caster, caster_guid), target_guid, level)
         }
         EffectKind::SelfResurrect => {
@@ -3132,9 +3204,22 @@ fn apply_delegating_effect(
             }
             EffectHit::none()
         }
+        E_INSTAKILL | E_SCRIPTED
+            if e.spell_id == 18788 && e.effect_index == 0 && e.target == T_CASTER_PET =>
+        {
+            crate::spell::warlock::sacrifice(ctx, caster_guid, target_guid, level);
+            EffectHit::none()
+        }
+        E_SCRIPTED if e.spell_id == 3488 && caster_guid == target_guid => {
+            crate::creatures::regional_ai::resurrection(ctx, caster_guid, e.effect_index);
+            EffectHit::none()
+        }
         // DeathFromBelowCannonFireScript::OnCheckTarget filters the area above.
         // Spell::EffectInstaKill deals the target's remaining health as final damage.
-        E_SCRIPTED if e.spell_id == 4170 && e.effect_index == 0 && e.target == T_AREA_ENEMY => {
+        E_INSTAKILL | E_SCRIPTED
+            if e.kind == E_INSTAKILL
+                || (e.spell_id == 4170 && e.effect_index == 0 && e.target == T_AREA_ENEMY) =>
+        {
             if let Some(unit) = ctx
                 .db
                 .game_world_entity()
@@ -3165,10 +3250,6 @@ fn apply_delegating_effect(
         }
         E_SCRIPTED if e.spell_id == 24936 && e.effect_index == 0 => {
             control_tonk(ctx, caster_guid, level);
-            EffectHit::none()
-        }
-        E_SCRIPTED if e.spell_id == 18788 && e.effect_index == 0 && e.target == T_CASTER_PET => {
-            crate::spell::warlock::sacrifice(ctx, caster_guid, target_guid, level);
             EffectHit::none()
         }
         E_SCRIPTED if lyracore_shared::trainer::teaches_pet(e.kind, e.target) => {
@@ -3316,8 +3397,10 @@ fn apply_character_effect(
             EffectHit::none()
         }
         E_SUMMON_OBJECT
-            if (e.spell_id, e.p0) == (19588, 177746)
-                || matches!(e.p0, 180851 | 180854..=180858 | 180860..=180865) =>
+            if matches!(
+                (e.spell_id, e.p0),
+                (19588, 177746) | (26392, 180876 | 180877)
+            ) || matches!(e.p0, 180851 | 180854..=180858 | 180860..=180865) =>
         {
             let seconds = hdr.duration_ms / 1_000;
             if seconds > 0 {
@@ -3329,7 +3412,24 @@ fn apply_character_effect(
                     z_bits: 0,
                     orientation_bits: 0,
                 };
-                if let Err(error) = visual.place(ctx, caster_guid) {
+                // Wild traps have no owner. Their self-targeted spells must
+                // run on the player who entered the trap, even after Omen despawns.
+                let placed = if e.spell_id == 26392 {
+                    crate::helpers::live_entity(ctx, caster_guid).and_then(|unit| {
+                        visual
+                            .place_at(
+                                ctx,
+                                (unit.map_id, unit.instance_id),
+                                crate::world::position(ctx, &unit),
+                                0,
+                                [0.0; 4],
+                            )
+                            .map(drop)
+                    })
+                } else {
+                    visual.place(ctx, caster_guid)
+                };
+                if let Err(error) = placed {
                     spacetimedb::log::warn!("object summon failed: {error}");
                 }
             }
@@ -3337,16 +3437,6 @@ fn apply_character_effect(
         }
         E_SUMMON_OBJECT => {
             crate::summoning_ritual::place(ctx, caster_guid, e.spell_id, e.p0.max(0) as u32);
-            EffectHit::none()
-        }
-        E_PLACE_TRAP => {
-            crate::hunter_trap::place(
-                ctx,
-                caster_guid,
-                e.spell_id,
-                e.p0.max(0) as u32,
-                e.radius_yd,
-            );
             EffectHit::none()
         }
         E_SUMMON_PLAYER => {

@@ -240,6 +240,49 @@
       },
       "locked_rows": 11108
     },
+    "locales_areatrigger": {
+      "columns": {
+        "integer": [
+          "entry"
+        ],
+        "text": [
+          "message_loc1",
+          "message_loc2",
+          "message_loc3",
+          "message_loc4",
+          "message_loc5",
+          "message_loc6",
+          "message_loc7",
+          "message_loc8"
+        ]
+      },
+      "locked_rows": 48
+    },
+    "locales_broadcast_text": {
+      "columns": {
+        "integer": [
+          "entry"
+        ],
+        "text": [
+          "female_text_loc1",
+          "female_text_loc2",
+          "female_text_loc3",
+          "female_text_loc4",
+          "female_text_loc5",
+          "female_text_loc6",
+          "female_text_loc7",
+          "female_text_loc8",
+          "male_text_loc1",
+          "male_text_loc2",
+          "male_text_loc3",
+          "male_text_loc4",
+          "male_text_loc5",
+          "male_text_loc6",
+          "male_text_loc7",
+          "male_text_loc8"
+        ]
+      }
+    },
     "script_texts": {
       "columns": {
         "integer": [
@@ -3036,6 +3079,16 @@
       },
       "locked_rows": 483
     },
+    "pet_name_generation": {
+      "columns": {
+        "integer": ["entry", "half", "id"],
+        "text": ["word"]
+      },
+      "locked_rows": 260,
+      "values": {
+        "half": [0, 1]
+      }
+    },
     "pet_spell_data": {
       "columns": {
         "integer": [
@@ -4300,6 +4353,12 @@
         ]
       },
       "locked_rows": 14
+    },
+    "spell_elixir": {
+      "columns": {
+        "integer": ["entry", "mask", "build_min", "build_max"]
+      },
+      "locked_rows": 60
     },
     "spell_group": {
       "columns": {

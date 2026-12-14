@@ -128,6 +128,7 @@ pub(crate) trait SpellListSink {
         false
     }
     fn consume_health(&mut self, _hunter: u64, _victim: u64) {}
+    fn clear_romankhan_hits(&mut self, _guid: u64) {}
     fn resume_moam(&mut self, _guid: u64, _victim: u64) {}
     fn paralyzed(&mut self, _guid: u64) {}
     fn angerforge_alarm(&mut self, _guid: u64) {}
@@ -141,6 +142,9 @@ pub(crate) trait SpellListSink {
     fn evade_outside_plague_wing(&mut self, _guid: u64) -> bool {
         false
     }
+    fn evade_outside_home_area(&mut self, _guid: u64) -> bool {
+        false
+    }
     fn taerar_leash(&mut self, _guid: u64) {}
     fn list_attack_start(&mut self, _caster: u64, _target: u64) {}
     fn scale_victim_threat(&mut self, _caster: &ListCaster, _percent: i32) {}
@@ -152,6 +156,9 @@ pub(crate) trait SpellListSink {
     }
     /// vmangos `addThreatDirectly` on a player still in the caster's map.
     fn restore_threat(&mut self, _caster: u64, _target: u64, _amount: i64) {}
+    fn swallow_soul(&mut self, _caster: u64, _target: u64) -> bool {
+        true
+    }
     /// The Gordok Brute puts its club away and emotes as it enrages.
     fn gordok_brute_enrage(&mut self, _guid: u64) {}
     /// A living unit below full health.
@@ -174,6 +181,12 @@ pub(crate) trait SpellListSink {
     fn guard_enraged(&mut self, _caster: &ListCaster) {}
     fn stop_ice_locked_guard(&mut self, _guid: u64) {}
     fn check_observer(&mut self, _caster: &ListCaster) {}
+    fn observer_class(&self, _guid: u64) -> u32 {
+        1
+    }
+    fn nearby_attacker(&self, _guid: u64, _range: f32) -> bool {
+        false
+    }
     fn jandice_split(&mut self, _guid: u64, _victim: u64) {}
     fn noxxion_split(&mut self, _guid: u64, _victim: u64) {}
     fn thermaplugg_update(&mut self, _guid: u64, _phase_change: bool, _announce: bool) {}
@@ -378,8 +391,16 @@ fn slot_target<W: SpellListSink>(w: &W, caster: &ListCaster, slot: &ListSlot) ->
         SlotTarget::Victim => {
             match (caster.named.map(|ai| ai.entry), slot.spell_id) {
                 (Some(16059), 22911) => return w.theldren_charge_target(caster.guid),
-                (Some(16055), _) => {
-                    return named::arena::heal_target(w.list_units_near(caster, 40), |guid| {
+                (Some(15620), 25821) => {
+                    return w
+                        .list_threat(caster.guid, slot)
+                        .into_iter()
+                        .find(|u| u.is_character && (5.0..30.0).contains(&u.distance_yd))
+                        .map(|u| u.guid)
+                }
+                (Some(entry @ (15613 | 15615 | 16055)), _) => {
+                    let radius = if entry == 16055 { 40 } else { 60 };
+                    return named::arena::heal_target(w.list_units_near(caster, radius), |guid| {
                         w.list_missing_health(guid)
                     });
                 }
@@ -642,6 +663,7 @@ mod tests {
 
     #[derive(Default)]
     struct Fight {
+        missing_health: HashMap<u64, u32>,
         casters: Vec<ListCaster>,
         finished_distancing: bool,
         timers: RefCell<HashMap<u64, ListTimers>>,
@@ -668,6 +690,7 @@ mod tests {
         druids: Vec<Option<u64>>,
         banishments: Vec<bool>,
         leash_extensions: usize,
+        outside_home: bool,
         source_spawn: Option<u64>,
         threat_changes: Vec<(u64, u64, i32)>,
         random_threats: Vec<u64>,
@@ -736,6 +759,9 @@ mod tests {
     }
 
     impl SpellListSink for Fight {
+        fn evade_outside_home_area(&mut self, _guid: u64) -> bool {
+            self.outside_home
+        }
         fn due_list_casters(&self, _scope: &TickScope, now_ms: u64) -> Vec<ListCaster> {
             let timers = self.timers.borrow();
             self.casters
@@ -755,6 +781,9 @@ mod tests {
         }
         fn list_caster_is_casting(&self, guid: u64) -> bool {
             self.casting.borrow().contains(&guid)
+        }
+        fn list_missing_health(&self, guid: u64) -> u32 {
+            self.missing_health.get(&guid).copied().unwrap_or_default()
         }
         fn list_threat(&self, _caster: u64, _slot: &ListSlot) -> Vec<ListUnit> {
             self.threat.clone()

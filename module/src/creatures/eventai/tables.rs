@@ -121,8 +121,14 @@ pub struct CreatureAiState {
     pub guardian_stay: bool,
     #[default(0u32)]
     pub camp_finders: u32,
+    #[default(false)]
+    pub mule_died: bool,
     #[default(None::<u64>)]
     pub channel_shard: Option<u64>,
+    #[default(0u64)]
+    pub fog_retarget_ms: u64,
+    #[default(None::<u64>)]
+    pub called_guard: Option<u64>,
 }
 
 #[table(

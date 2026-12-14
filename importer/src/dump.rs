@@ -219,16 +219,6 @@ pub(crate) mod qt {
     pub const REW_MAIL_DELAY_SECS: &str = "RewMailDelaySecs";
 }
 
-pub(crate) mod mlt {
-    pub const ENTRY: &str = "entry";
-    pub const ITEM: &str = "item";
-    pub const CHANCE: &str = "ChanceOrQuestChance";
-    pub const GROUP: &str = "groupid";
-    pub const MINCOUNT_OR_REF: &str = "mincountOrRef";
-    pub const MAXCOUNT: &str = "maxcount";
-    pub const CONDITION_ID: &str = "condition_id";
-}
-
 pub(crate) mod qr {
     pub const CREATURE: &str = "id";
     pub const QUEST: &str = "quest";

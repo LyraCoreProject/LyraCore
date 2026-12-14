@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashMap};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 
 use crate::dump::TableRows;
 use crate::world_source::{Cell, Row, TableBuilder};
@@ -158,37 +158,13 @@ impl SpellMods {
         Ok(table.finish())
     }
 
-    pub(crate) fn apply<'a>(&'a self, template: &'a Row) -> Result<SpellRow<'a>> {
-        Ok(SpellRow {
-            template,
-            fields: self.fields.get(&template.number::<u32>("entry")?),
-        })
-    }
-}
-
-// Resolve overrides before deriving guardian shapes, single-target keys and proc slots.
-pub(crate) struct SpellRow<'a> {
-    pub(super) template: &'a Row,
-    pub(super) fields: Option<&'a Fields>,
-}
-
-impl SpellRow<'_> {
-    pub(crate) fn number<T: std::str::FromStr>(&self, column: &str) -> Result<T> {
-        match self.fields.and_then(|fields| fields.get(column)) {
-            Some(value) => value
-                .parse()
-                .ok()
-                .with_context(|| format!("spell_template.{column}: invalid override {value}")),
-            None => self.template.number(column),
+    pub(crate) fn apply(&self, rows: &mut [Row]) -> Result<()> {
+        for row in rows {
+            if let Some(fields) = self.fields.get(&row.number::<u32>("entry")?) {
+                row.replace_numbers(fields)?;
+            }
         }
-    }
-
-    pub(crate) fn named_values(&self) -> Result<std::collections::BTreeMap<String, String>> {
-        let mut values = self.template.named_values()?;
-        if let Some(fields) = self.fields {
-            values.extend(fields.clone());
-        }
-        Ok(values)
+        Ok(())
     }
 }
 

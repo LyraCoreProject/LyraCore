@@ -121,10 +121,14 @@ fn scarshield_addons_follow_both_random_spawns_and_leave_template_odds_alone() {
         "game_creature_equipment",
         vec![],
     )];
-    u2_c_equipment::scarshield(
+    spawn_appearance::apply(
         &spawns,
         &rests,
-        &equipment_choices(&source).unwrap(),
+        &SpawnAppearance {
+            choices: equipment_choices(&source).unwrap(),
+            models: BTreeMap::new(),
+            scales: HashMap::new(),
+        },
         &mut loads,
         &mut findings,
     );

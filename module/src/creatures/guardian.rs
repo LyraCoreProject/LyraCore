@@ -23,15 +23,23 @@ pub(crate) fn check(
     effect: &SpellEffect,
 ) -> Result<(), CastGateRefusal> {
     if (caster.is_player()
+        && (effect.spell_id, effect.p0) != (6251, 11199)
         && !super::guardian_scripts::tentacle(effect.spell_id, effect.p0 as u32)
         && effect.spell_id != 17166
         && lyracore_shared::spell::companion_entry(effect.spell_id) != Some(effect.p0 as u32)
         && super::target_dummy::summon_entry(effect.spell_id) != Some(effect.p0 as u32))
         || effect.p0_kind != P_ENTRY
         || effect.p0 <= 0
-        || effect.radius_yd != 0.0
+        || (effect.radius_yd != 0.0
+            && !matches!((effect.spell_id, effect.p0), (6251, 11199) | (16865, 10697))
+            && !(effect.spell_id == 20681
+                && effect.p0 == 10955
+                && effect.radius_yd.is_finite()
+                && effect.radius_yd > 0.0))
         || effect.per_level != 0.0
-        || !(0..=1).contains(&effect.die_sides)
+        || (!(0..=1).contains(&effect.die_sides)
+            && (caster.entry, effect.spell_id, effect.p0, effect.die_sides)
+                != (super::solenor::ENTRY, 23589, 14761, 3))
         || effect.target != T_SELF
         || effect.p1 != 0
     {
@@ -84,8 +92,8 @@ pub(crate) fn summon(
     } else {
         None
     };
-    // The dummies, Common Kitten and Snufflenose have category zero. A second direct
-    // cast dismisses all guardians still using the summoned entry.
+    // A direct recast dismisses existing guardians. Dragon's Call has both
+    // duration and category, so it replaces the whelp in the same cast.
     if caster.is_player() && !triggered {
         let old: Vec<_> = guardians_of(ctx, caster_guid, entry)
             .map(|g| g.guid)
@@ -94,7 +102,9 @@ pub(crate) fn summon(
             for guid in old {
                 super::despawn_creature_entity(ctx, guid);
             }
-            return Ok(());
+            if spell.spell_id != 13049 {
+                return Ok(());
+            }
         }
     }
     if let Some((x, y, z)) = placement {
@@ -121,21 +131,70 @@ pub(crate) fn summon(
     let summons = points.max(1) as usize;
     let level_roll = ctx.random();
     let at = crate::world::position(ctx, &caster);
+    let raised = if matches!(spell.spell_id, 17475..=17480) && entry == 11197 {
+        use crate::spell::tables::game_spell_target_position;
+        Some(
+            ctx.db
+                .game_spell_target_position()
+                .spell_id()
+                .find(spell.spell_id)
+                .filter(|p| p.map_id == caster.map_id)
+                .ok_or("Raise Dead needs a position on the caster's map")?,
+        )
+    } else {
+        None
+    };
     for index in 0..summons {
+        let (x, y, z) = if let Some(pos) = &raised {
+            (pos.x, pos.y, pos.z)
+        } else if entry == 11199 || (entry == 10697 && index > 0) {
+            use spacetimedb::rand::Rng;
+            // TARGET_CASTER_FRONT places the cannon ahead of its owner. Only
+            // the extra slimes scatter around the first summon's location.
+            let (angle, radius) = if entry == 11199 {
+                (at.orientation, effect.radius_yd)
+            } else {
+                (
+                    ctx.rng().gen_range(0.0..std::f32::consts::TAU),
+                    effect.radius_yd * ctx.rng().gen_range(0.0f32..1.).sqrt(),
+                )
+            };
+            let x = at.x + angle.cos() * radius;
+            let y = at.y + angle.sin() * radius;
+            (
+                x,
+                y,
+                crate::terrain::snap_z(ctx, caster.map_id, caster.instance_id, x, y, at.z),
+            )
+        } else if entry == 7527 {
+            dest.unwrap_or((at.x, at.y, at.z))
+        } else if entry == 10955 && index > 0 && effect.radius_yd > 0. {
+            let angle = ctx.random::<f32>() * std::f32::consts::TAU;
+            let radius = ctx.random::<f32>() * effect.radius_yd;
+            let x = at.x + radius * angle.cos();
+            let y = at.y + radius * angle.sin();
+            let z = crate::vmap::floor_z(ctx, caster.map_id, caster.instance_id, x, y, at.z)
+                .unwrap_or(at.z);
+            (x, y, z)
+        } else {
+            (at.x, at.y, at.z)
+        };
         let guid = super::eventai::mobility::place_spell_guardian(
             ctx,
             &caster,
             entry,
             super::SummonLocation {
-                x: at.x,
-                y: at.y,
-                z: at.z,
-                orientation: if index == 0 {
+                x,
+                y,
+                z,
+                orientation: if entry == 11199 {
+                    at.orientation
+                } else if index == 0 {
                     -at.orientation
                 } else {
                     at.orientation
                 },
-                lifetime_ms: spell.duration_ms,
+                lifetime_ms: if entry == 2675 { 0 } else { spell.duration_ms },
                 despawn: super::eventai::mobility::SummonDespawn::TimedOrCorpse,
             },
             level_roll,
@@ -166,7 +225,7 @@ pub(crate) fn die(ctx: &ReducerContext, guid: u64) -> bool {
         entity.unit_flags |= lyracore_shared::constants::unit_flags::STUNNED;
     }
     entity = entity.update(ctx);
-    expiry.remaining_ms = 15_000;
+    expiry.remaining_ms = if entity.entry == 2675 { 5000 } else { 15_000 };
     expiry.last_checked_ms = crate::time::now_ms(ctx);
     expiries.scheduled_id().update(expiry);
     crate::spell::break_channel(ctx, entity.guid);

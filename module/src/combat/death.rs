@@ -141,6 +141,14 @@ fn kill_creature_with_attribution(
     }
     if target.owner_guid != 0 {
         let guardian = crate::creatures::guardian::die(ctx, target_guid);
+        if guardian {
+            if let Some(entitlement) = creator_entitlement(ctx, &target) {
+                if let Some(mut corpse) = entities.guid().find(target_guid) {
+                    roll_corpse_loot(ctx, &mut corpse, target_guid, Some(&entitlement));
+                    corpse.update(ctx);
+                }
+            }
+        }
         crate::creatures::begin_death_dispatch(ctx, target_guid, killer);
         crate::creatures::on_pet_death(ctx, target_guid);
         disengage(ctx, target_guid);
@@ -183,7 +191,8 @@ fn kill_creature_with_attribution(
         died_at.y,
         target.map_id,
         target.instance_id,
-    );
+    )
+    .or_else(|| creator_entitlement(ctx, &target));
     let kill_recipients = entitlement
         .as_ref()
         .map(|entitlement| entitlement.recipients.as_slice())
@@ -214,11 +223,21 @@ fn kill_creature_with_attribution(
     crate::creatures::brood_afflictions::reset(ctx, &target);
     crate::creatures::nefarian::reset(ctx, &target);
     crate::instance::molten_core::creature_died(ctx, &target);
-    roll_corpse_loot(ctx, &mut target, target_guid, entitlement.as_ref());
+    let devoured = crate::creatures::aq_actors::devour(ctx, &target);
+    let no_loot = crate::creatures::regional_ai::no_loot(ctx, &target, killer);
+    roll_corpse_loot(
+        ctx,
+        &mut target,
+        target_guid,
+        entitlement.as_ref().filter(|_| !devoured && !no_loot),
+    );
     target.health = 0;
     target.dead = true;
     crate::creatures::arm_corpse(ctx, &target);
     target.update(ctx);
+    if devoured {
+        let _ = crate::creatures::eventai::mobility::force_despawn(ctx, target_guid, 4000);
+    }
     crate::creatures::begin_death_dispatch(ctx, target_guid, killer);
     // Snapshot threat before disengage clears the ledger used by death hooks.
     let threat_snapshot: Vec<(u64, i64)> = ctx
@@ -341,6 +360,61 @@ fn award_tag_rewards(
     }
 }
 
+/// Unit::Kill falls back to the spell's original player creator even when no
+/// player dealt the lethal damage (for example a target dummy's timed death).
+fn creator_entitlement(
+    ctx: &ReducerContext,
+    target: &WorldEntity,
+) -> Option<crate::loot::tag::DeathEntitlement> {
+    use crate::creatures::eventai::mobility::game_creature_ai_summon_origin;
+    let origin = ctx
+        .db
+        .game_creature_ai_summon_origin()
+        .creature_guid()
+        .find(target.guid)?;
+    if origin.created_by_spell == 0
+        || origin.creator_guid == 0
+        || !ctx
+            .db
+            .game_creature_template()
+            .entry()
+            .find(target.entry)?
+            .creator_loot
+    {
+        return None;
+    }
+    let creator = crate::pass::unit(ctx, origin.creator_guid)?;
+    creator_reward(target, &creator)
+}
+
+fn creator_reward(
+    target: &WorldEntity,
+    creator: &WorldEntity,
+) -> Option<crate::loot::tag::DeathEntitlement> {
+    (creator.is_player()
+        && (creator.map_id, creator.instance_id) == (target.map_id, target.instance_id))
+        .then(|| crate::loot::tag::DeathEntitlement {
+            tagger_guid: creator.guid,
+            group_id: None,
+            recipients: vec![creator.guid],
+            fallen: Vec::new(),
+        })
+}
+
+#[test]
+fn creator_loot_follows_the_original_player_on_the_same_map() {
+    let mut creator = crate::helpers::tests::entity(1, 0, 0, 0, 0);
+    creator.type_mask = lyracore_shared::constants::type_mask::PLAYER;
+    let mut dummy = crate::helpers::tests::entity(2, 0, 0, 0, 0);
+    dummy.entry = 2673;
+    dummy.owner_guid = 3;
+    let reward = creator_reward(&dummy, &creator).unwrap();
+    assert_eq!(reward.recipients, vec![1]);
+    assert_eq!(reward.group_id, None);
+    creator.instance_id += 1;
+    assert!(creator_reward(&dummy, &creator).is_none());
+}
+
 fn roll_corpse_loot(
     ctx: &ReducerContext,
     target: &mut WorldEntity,
@@ -453,6 +527,7 @@ fn kill_character(
     // Before the death removes the victim's Auras: Honorless Target denies the honor.
     crate::honor::character_died(ctx, &victim);
     crate::creatures::blackwing::died(ctx, &victim);
+    crate::creatures::twilight::player_died(ctx, victim_guid);
     crate::creatures::brood_afflictions::reset(ctx, &victim);
     crate::creatures::nefarian::reset(ctx, &victim);
     let killer = (killer_guid != 0).then_some(killer_guid);

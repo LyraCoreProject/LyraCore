@@ -18,6 +18,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/world_import_gameobjects_tests.rs", function = "use_requirements_include_disabled_placements_for_script_loads", rung = "unit" },
     { path = "module/src/gameobject/dreadsteed.rs", function = "repaired_nodes_refresh_the_ritual_player_from_their_actual_caster", rung = "unit" },
     { path = "module/src/gameobject/dreadsteed.rs", function = "jeevee_sets_the_bell_wheel_and_candle_before_the_circle_opens", rung = "unit" },
     { path = "module/src/native/object.rs", function = "binding_names_the_stone_and_servant_without_a_unit_caster", rung = "unit" },

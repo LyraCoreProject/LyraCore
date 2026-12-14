@@ -800,6 +800,10 @@ pub(super) fn receive(
         );
         return Ok(());
     }
+    if let ClientOpcodeMessage::CMSG_FAR_SIGHT(request) = &message {
+        crate::spell::ground_area::view_focus(ctx, guid, request.operation.as_int() == 1);
+        return Ok(());
+    }
     if super::unavailable::is_ignored(&message) || super::charm::ignores(ctx, guid, &message) {
         return Ok(());
     }

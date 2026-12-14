@@ -20,6 +20,8 @@ pub struct CreatureDefense {
     // vmangos `immunity_flags` CREATURE_IMMUNITY_AOE: area spells pass over the creature.
     #[default(false)]
     pub immune_to_area: bool,
+    #[default(false)]
+    pub no_spell_defense: bool,
 }
 
 #[table(accessor = game_creature_level_stats, public, index(accessor = by_entry, btree(columns = [entry])))]
@@ -125,7 +127,7 @@ pub struct CreatureCharmSpell {
     pub id: u64,
     pub creature_entry: u32,
     pub slot: u8,
-    pub availability_bp: u32,
+    pub availability: f32,
     pub spell_id: u32,
     pub cooldown_min_secs: u32,
     pub cooldown_max_secs: u32,
@@ -133,7 +135,17 @@ pub struct CreatureCharmSpell {
     pub only_self_cast: bool,
 }
 
+#[table(accessor = game_pet_name_part, index(accessor = by_entry, btree(columns = [creature_entry])))]
+pub struct PetNamePart {
+    #[primary_key]
+    pub id: u32,
+    pub creature_entry: u32,
+    pub second: bool,
+    pub word: String,
+}
+
 crate::outside_table_catalog!(
+    game_pet_name_part,
     game_creature_charm_spell,
     game_pet_create_spell,
     game_pet_level_stats,
@@ -326,6 +338,7 @@ fn template_displays(ctx: &ReducerContext, template: &CreatureTemplate) -> Vec<C
         .game_creature_display()
         .by_entry()
         .filter(template.entry)
+        .filter(|display| !lyracore_shared::guid::is_creature(display.id))
         .collect();
     displays.sort_by_key(|d| d.id);
     if displays
@@ -335,6 +348,46 @@ fn template_displays(ctx: &ReducerContext, template: &CreatureTemplate) -> Vec<C
         displays.clear();
     }
     displays
+}
+
+// Template choices use small sequential keys. Only authored source GUIDs
+// can address spawn overrides, including copies in other instances.
+pub(super) fn spawn_override<T>(source: u64, lookup: impl FnOnce(u64) -> Option<T>) -> Option<T> {
+    if !lyracore_shared::guid::is_creature(source) {
+        return None;
+    }
+    lookup(source)
+}
+
+pub(super) fn spawn_source(ctx: &ReducerContext, guid: u64) -> Option<u64> {
+    use crate::game_creature_spawn;
+    ctx.db
+        .game_creature_spawn()
+        .guid()
+        .find(guid)
+        .map(|spawn| super::source_of(&spawn))
+}
+
+pub(super) fn spawn_equipment(ctx: &ReducerContext, guid: u64) -> Option<[u32; 3]> {
+    spawn_override(spawn_source(ctx, guid)?, |id| {
+        let choice = ctx.db.game_creature_equipment().id().find(id)?;
+        Some([choice.main_hand, choice.off_hand, choice.ranged])
+    })
+}
+
+pub(super) fn addon_display(ctx: &ReducerContext, source: u64) -> Option<CreatureDisplay> {
+    spawn_override(source, |id| ctx.db.game_creature_display().id().find(id))
+}
+
+pub(super) fn spawn_display(
+    ctx: &ReducerContext,
+    template: &CreatureTemplate,
+    source: Option<u64>,
+) -> (u32, f32, u8) {
+    source.and_then(|id| addon_display(ctx, id)).map_or_else(
+        || display(ctx, template, ctx.random()),
+        |row| (row.display_id, row.scale, row.gender),
+    )
 }
 
 pub(crate) fn display(

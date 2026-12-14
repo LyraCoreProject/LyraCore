@@ -177,7 +177,7 @@ pub(super) fn reached(
                     t.attacks_on_sight()
                         && t.traits & lyracore_shared::constants::creature_traits::NO_PROXIMITY == 0
                 })
-                .map(|t| t.aggro_range);
+                .map(|t| t.detection_range());
             for &(x, y, z) in positions {
                 let location = SummonLocation {
                     x,

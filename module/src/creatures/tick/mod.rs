@@ -213,6 +213,7 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
         if scope.covers(0) {
             super::riggle::reconcile(ctx);
         }
+        crate::encounter::dungeons::dire_maul::ritual::update(ctx, &scope);
         crate::map_event::tick(ctx, |instance| scope.covers(instance));
     }
     let tick = crate::creatures::cycle::TickContext {
@@ -227,12 +228,15 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
 
     crate::instance::molten_core::ragnaros::update(ctx, &tick.scope);
     super::demetria::update(ctx, &tick.scope);
+    super::nightmare::update_fogs(ctx, &tick.scope);
     if cadence.proximity() {
+        super::eventai::saurfang::update(ctx, &tick.scope);
         super::andorhal::update(ctx, &tick.scope);
         super::cauldron::update(ctx, &tick.scope);
         crate::quest::named::fallen_sky_lords(ctx, &tick.scope);
     }
     super::darkshore_follow::update(ctx, &tick.scope);
+    super::darters::update(ctx, &tick.scope);
     super::kernobee::update(ctx, &tick.scope);
     super::obsidion::update(ctx, &tick.scope);
     super::piznik::update(ctx, &tick.scope);
@@ -241,17 +245,22 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     super::ruins::update(ctx, &tick.scope);
     super::ouro::update(ctx, &tick.scope);
     super::alterac_command::update(ctx, &tick.scope);
+    super::alterac_troops::update(ctx, &tick.scope);
     super::death_talon::update(ctx, &tick.scope);
     super::naxx_hazards::update(ctx, &tick.scope);
+    crate::encounter::dungeons::stratholme::check_ambush(ctx, &tick.scope);
+    super::guardian_scripts::cannons(ctx, &tick.scope);
     super::blackwing::update(ctx, &tick.scope);
     super::brood_afflictions::update(ctx, &tick.scope);
     super::nefarian::update(ctx, &tick.scope);
     super::doan::update(ctx, &tick.scope);
     super::vekniss::update(ctx, &tick.scope);
+    super::aq_actors::update(ctx, &tick.scope);
     super::u2_e::update(ctx, &tick.scope);
     super::scarlet_trainees::update(ctx, &tick.scope);
     super::willey::update(ctx, &tick.scope);
     crate::encounter::foulweald::update(ctx, &tick.scope);
+    crate::creatures::silithus::update(ctx, &tick.scope);
     crate::encounter::krug::update(ctx, &tick.scope);
     crate::encounter::sylvanas::update(ctx, &tick.scope);
     super::maleki::update(ctx, &tick.scope);
@@ -260,7 +269,9 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     super::dathrohan::update(ctx, &tick.scope);
     super::windsor::update(ctx, &tick.scope);
     super::simone::update(ctx, &tick.scope);
+    super::affray::update(ctx, &tick.scope);
     super::artorius::update(ctx, &tick.scope);
+    super::solenor::update(ctx, &tick.scope);
     super::cleaner::update(ctx, &tick.scope);
     super::spirit_shade::update(ctx, &tick.scope);
     super::battle_standards::update(ctx, &tick.scope);
@@ -268,12 +279,16 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     super::dark_touched::update(ctx, &tick.scope);
     super::maws::update(ctx, &tick.scope);
     super::minion_casts::update(ctx, &tick.scope);
+    super::training_dummy::update(ctx, &tick.scope);
     super::plugger::update(ctx, &tick.scope);
     super::wyrmthalak::update(ctx, &tick.scope);
     super::magrami::update(ctx, &tick.scope);
     super::shahram::update(ctx, &tick.scope);
     super::triage::update(ctx, &tick.scope);
+    super::havenfire::update(ctx, &tick.scope);
     super::wing_buffet::update(ctx, &tick.scope);
+    super::regional_ai::update(ctx, &tick.scope);
+    super::redpath::update(ctx, &tick.scope);
     super::renataki::update(ctx, &tick.scope);
     super::stratholme_named::anastari::update(ctx, &tick.scope);
     super::mandokir::update(ctx, &tick.scope);

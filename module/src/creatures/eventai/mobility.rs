@@ -438,6 +438,11 @@ pub(super) fn default_state(ctx: &ReducerContext, creature_guid: u64) -> Creatur
 /// vmangos `Creature::InitializeReactState`: a life starts passive under the PASSIVE trait
 /// (NO_TARGET, IGNORE_COMBAT or INVISIBLE), else aggressive.
 pub(super) fn initial_react_state(ctx: &ReducerContext, creature_guid: u64) -> u8 {
+    if crate::pass::unit(ctx, creature_guid)
+        .is_some_and(|u| crate::creatures::didier::caravan(u.entry))
+    {
+        return 0;
+    }
     react_state_of_traits(crate::pass::unit(ctx, creature_guid).map_or(0, |unit| unit.traits))
 }
 
@@ -465,7 +470,10 @@ pub(super) fn initial_state(creature_guid: u64, lifecycle_id: u64) -> CreatureAi
         original_ai_entry: 0,
         guardian_stay: false,
         camp_finders: 0,
+        mule_died: false,
         channel_shard: None,
+        fog_retarget_ms: 0,
+        called_guard: None,
     }
 }
 
@@ -1193,9 +1201,30 @@ fn place_summon_entity(
         entity.faction_template = summoner.faction_template;
         if let Some(owner) = ctx.db.game_world_entity().guid().find(summoner.guid) {
             crate::pvp::inherit_flag(&owner, &mut entity);
-            // EffectMultipleValue is zero for all three Summon Voidwalkers spells.
-            if guardian_seed.is_some() && entry == 8996 && !owner.is_player() {
+            // A nonpositive EffectMultipleValue uses the NPC summoner’s level.
+            if guardian_seed.is_some()
+                && matches!(entry, 8996 | 6066 | 7527 | 8836 | 10697)
+                && !owner.is_player()
+            {
                 entity.level = owner.level;
+            }
+            if guardian_seed.is_some() && entry == 11197 && owner.entry == 10440 {
+                entity.level = owner.level.saturating_sub(2).max(1);
+            }
+            if guardian_seed.is_some() && entry == 11199 {
+                use lyracore_shared::constants::creature_traits;
+                entity.traits |= creature_traits::SESSILE | creature_traits::NO_MELEE;
+            }
+            if matches!(kind, SummonKind::Guardian(_, 13166)) && owner.is_player() {
+                let skill = crate::skill::skill_value(
+                    ctx,
+                    owner.guid,
+                    crate::skill::skill_line::ENGINEERING,
+                    false,
+                );
+                if skill != 0 {
+                    entity.level = skill / crate::skill::SKILL_PER_LEVEL;
+                }
             }
             // Corrupt Forces of Nature uses the caster level minus five.
             if guardian_seed.is_some() && entry == 13743 && !owner.is_player() && owner.level > 5 {
@@ -1243,13 +1272,16 @@ fn place_summon_entity(
     if matches!(kind, SummonKind::Totem { .. }) {
         crate::native::object::spawn_anim(ctx, guid);
     }
+    if template.creator_loot && created_by_spell != 0 && creator_guid != 0 {
+        crate::loot::tag::tag_for_creator(ctx, guid, creator_guid);
+    }
 }
 
 pub(super) fn engage_summon(ctx: &ReducerContext, creature_guid: u64, target_guid: u64) {
     crate::combat::arm_creature_engagement(ctx, creature_guid, target_guid, true);
 }
 
-pub(super) fn is_temporary_summon(ctx: &ReducerContext, creature_guid: u64) -> bool {
+pub(in crate::creatures) fn is_temporary_summon(ctx: &ReducerContext, creature_guid: u64) -> bool {
     ctx.db
         .game_creature_ai_summon_origin()
         .creature_guid()
@@ -2005,7 +2037,11 @@ pub(crate) fn melee_enabled(ctx: &ReducerContext, creature_guid: u64) -> bool {
         .is_none_or(|state| state.melee_enabled)
 }
 
-pub(super) fn set_auto_attack(ctx: &ReducerContext, creature_guid: u64, enabled: bool) -> bool {
+pub(in crate::creatures) fn set_auto_attack(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    enabled: bool,
+) -> bool {
     if !ctx
         .db
         .game_world_entity()

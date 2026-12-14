@@ -376,6 +376,9 @@ pub(crate) trait IdleSink {
     fn script_repeat(&self, guid: u64) -> Option<bool>;
     fn finish_script_path(&mut self, guid: u64);
     fn script_leg_active(&self, guid: u64) -> bool;
+    fn launch_cyclic_path(&mut self, _guid: u64, _route: &[Waypoint]) -> bool {
+        false
+    }
     fn launch_script_waypoint(&mut self, _guid: u64, _to: Point) -> bool {
         false
     }
@@ -400,6 +403,9 @@ pub(crate) trait IdleSink {
     }
     fn clear_pending_facing(&mut self, _guid: u64) {}
     fn can_fly(&self, guid: u64) -> bool;
+    fn flies_home(&self, _guid: u64) -> bool {
+        false
+    }
     fn idle_gait(&self, _guid: u64, default: Gait) -> Gait {
         default
     }
@@ -468,6 +474,7 @@ pub(crate) struct AggroTarget {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Sensor {
+    pub can_assist: bool,
     pub entry: u32,
     pub victim: Option<u64>,
     pub dungeon: bool,
@@ -477,12 +484,15 @@ pub(crate) struct Sensor {
     pub faction_template: u32,
     pub map_id: u32,
     pub instance_id: u64,
-    pub aggro_range: Option<u32>,
+    pub pvp_only: bool,
+    pub guard_range: Option<f32>,
+    pub aggro_range: Option<f32>,
     pub detect_range_mod: f32,
     pub unit_flags: u32,
     pub detect_bonus: i32,
     pub orientation: f32,
     pub flying: bool,
+    pub inhabit_type: u8,
     pub can_alert: bool,
     pub guard: bool,
     pub cannot_act: bool,
@@ -510,9 +520,17 @@ pub(crate) struct Combatant {
 }
 
 pub(crate) trait EngageSink {
+    fn npc_targets(&self, sensor: &Sensor) -> Vec<AggroTarget>;
+    fn escort_assists(&self, _active: &HashSet<u64>) -> Vec<(u64, Vec<u64>)> {
+        Vec::new()
+    }
     fn proximity_targets(&self, scope: &TickScope) -> Vec<AggroTarget>;
     fn engage_additional(&mut self, creature: u64, targets: &[u64]);
+    fn sight_guard(&mut self, _caller: u64, _target: u64) {}
     fn sensing_creatures(&self, active: &HashSet<u64>) -> Vec<Sensor>;
+    fn accessible(&self, _sensor: &Sensor, _at: Point) -> bool {
+        true
+    }
     fn forced_friendly(&self, creature: u64, target: u64) -> bool;
     fn hostile(&self, faction_template: u32, other: u32) -> bool;
     fn friendly(&self, faction_template: u32, other: u32) -> bool;
@@ -633,6 +651,7 @@ pub(crate) trait ThreatSink {
 
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Pursuit {
+    pub unreachable_since_ms: u64,
     pub walking: bool,
     pub guid: u64,
     pub victim: u64,
@@ -673,6 +692,7 @@ pub(crate) trait PursuitSink {
         Gait::Run
     }
     fn target_not_reachable(&mut self, _guid: u64) {}
+    fn chase_reachability(&mut self, _c: &Pursuit, _failed: bool) {}
     fn caster_hold_range(&self, guid: u64) -> f32;
     fn casting(&self, guid: u64) -> bool;
     fn commit_back_off(&mut self, guid: u64, victim: u64, to: (f32, f32), dur_ms: u32);
@@ -1058,6 +1078,9 @@ fn patrol<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, active: &Hash
             continue;
         }
         route.sort_unstable_by_key(|wp| wp.id);
+        if w.script_repeat(c.guid).is_none() && w.launch_cyclic_path(c.guid, &route) {
+            continue;
+        }
         if let Some(to) = patrol_destination(w, tick, &c, &route) {
             if w.script_repeat(c.guid).is_none() || !w.launch_script_waypoint(c.guid, to) {
                 walk_toward_waypoint(w, tick, &c, to);
@@ -1272,14 +1295,38 @@ fn aggro_with_targets<W: EngageSink + IdleSink>(
     active: &HashSet<u64>,
     targets: &[AggroTarget],
 ) -> (usize, Vec<u64>) {
-    if targets.is_empty() {
-        return (0, Vec::new());
-    }
     let sensors = sensing_order(w, active);
     let mut pulls = Vec::new();
     let mut additional = Vec::new();
     let mut spawners = Vec::new();
+    let mut calls = Vec::new();
+    let mut assisting = HashSet::new();
+    for (escort, enemies) in w.escort_assists(active) {
+        let Some((&first, others)) = enemies.split_first() else {
+            continue;
+        };
+        assisting.insert(escort);
+        if w.attack_victim(escort).is_some() {
+            additional.push((escort, enemies));
+        } else {
+            pulls.push((escort, first));
+            if !others.is_empty() {
+                additional.push((escort, others.to_vec()));
+            }
+        }
+    }
     for s in &sensors {
+        if assisting.contains(&s.guid) {
+            continue;
+        }
+        if let Some(range) = s.guard_range {
+            if let Some(enemy) = guard_enemy(w, s, targets, range) {
+                calls.push((s.guid, enemy));
+            }
+            if s.victim.is_some() && !s.dungeon {
+                continue;
+            }
+        }
         if s.map_id == 531
             && s.instance_id != 0
             && matches!(
@@ -1315,6 +1362,9 @@ fn aggro_with_targets<W: EngageSink + IdleSink>(
             additional.push((s.guid, noticed));
         }
     }
+    for (caller, enemy) in calls {
+        w.sight_guard(caller, enemy);
+    }
     for guid in spawners {
         w.spawn_ouro(guid);
     }
@@ -1336,6 +1386,68 @@ enum Notice {
     Alert(u64, Point),
 }
 
+// BasicAI calls a guard when it cannot initiate a fresh attack, including against its victim.
+fn guard_enemy<W: EngageSink>(
+    w: &W,
+    s: &Sensor,
+    targets: &[AggroTarget],
+    range: f32,
+) -> Option<u64> {
+    let can_attack = s.aggro_range.is_some()
+        && !s.cannot_act
+        && s.react_state == crate::creatures::CreatureReactState::Aggressive;
+    targets
+        .iter()
+        .find(|p| {
+            if !p.is_player
+                || p.dead
+                || p.godmode
+                || p.taxi_flying
+                || p.map_id != s.map_id
+                || p.instance_id != s.instance_id
+                || !guard_candidate(s.victim, s.dungeon, can_attack, p.guid)
+                || s.pvp_only && p.unit_flags & lyracore_shared::constants::unit_flags::PVP == 0
+            {
+                return false;
+            }
+            let d2 = dist_sq(s.at, p.at);
+            if d2 >= range * range
+                || !s.flying
+                    && (s.at.z - p.at.z).abs() > 3.0 + p.bounding_radius + w.sensor_radius(s.guid)
+            {
+                return false;
+            }
+            if let Some(skill) = p.stealth {
+                let (sin, cos) = s.orientation.sin_cos();
+                let front = (p.at.x - s.at.x) * cos + (p.at.y - s.at.y) * sin >= 0.;
+                if !matches!(
+                    stealth_response(s.level, p.level, s.detect_bonus, skill, front, d2.sqrt()),
+                    StealthResponse::Detect
+                ) {
+                    return false;
+                }
+            }
+            crate::combat::targetable_by((s.unit_flags, false), (p.unit_flags, true))
+                && w.hostile(s.faction_template, p.faction_template)
+                && !w.forced_friendly(s.guid, p.guid)
+                && w.accessible(s, p.at)
+                && w.line_of_sight(s.guid, Some(s.at), p.at)
+        })
+        .map(|p| p.guid)
+}
+fn guard_candidate(victim: Option<u64>, dungeon: bool, can_attack: bool, player: u64) -> bool {
+    victim == Some(player) || (!can_attack && (victim.is_none() || dungeon))
+}
+
+#[test]
+fn civilians_call_guards_for_their_victim_or_when_unable_to_attack() {
+    assert!(guard_candidate(Some(1), false, true, 1));
+    assert!(!guard_candidate(Some(1), false, false, 2));
+    assert!(guard_candidate(None, false, false, 2));
+    assert!(!guard_candidate(None, false, true, 2));
+    assert!(guard_candidate(Some(1), true, false, 2));
+}
+
 fn nearest_noticed<W: EngageSink>(
     w: &W,
     s: &Sensor,
@@ -1350,12 +1462,21 @@ fn nearest_noticed<W: EngageSink>(
     }
     // Read the creature model only for a candidate beyond the basic vertical tolerance.
     let mut sensor_radius = None;
+    // Creature::EnableMoveInLosEvent also lets BasicAI notice hostile NPCs
+    // before they have a victim, including the waves approaching Aynasha.
+    let npcs = if s.can_assist && s.aggro_range.is_some() {
+        w.npc_targets(s)
+    } else {
+        Vec::new()
+    };
     targets
         .iter()
-        .filter(|p| {
+        .map(|p| (p, true))
+        .chain(npcs.iter().map(|p| (p, false)))
+        .filter(|(p, _)| {
             p.map_id == s.map_id && p.instance_id == s.instance_id && Some(p.guid) != s.victim
         })
-        .filter_map(|p| {
+        .filter_map(|(p, controlled)| {
             let minion = s.map_id == 429 && s.entry == 11460;
             if minion && (!p.is_player || s.victim.is_some()) {
                 return None;
@@ -1373,6 +1494,12 @@ fn nearest_noticed<W: EngageSink>(
             let mut defending = false;
             let notice = match response {
                 StealthResponse::Detect => {
+                    if controlled
+                        && s.pvp_only
+                        && p.unit_flags & lyracore_shared::constants::unit_flags::PVP == 0
+                    {
+                        return None;
+                    }
                     let tuned = s.aggro_range?;
                     let mut radius = aggro_radius(
                         s.level,
@@ -1386,9 +1513,11 @@ fn nearest_noticed<W: EngageSink>(
                         return None;
                     }
                     let sight = match s.map_id {
+                        _ if s.entry == 15634 => Some(90.0),
                         _ if minion => Some(30.0),
                         _ if guardian => Some(50.0),
-                        30 => super::alterac_command::sight(s.entry),
+                        30 => super::alterac_troops::sight(s.entry)
+                            .or_else(|| super::alterac_command::sight(s.entry)),
                         533 if s.entry == 16236 => Some(19.0),
                         533 => super::u2_e::maggot_sight(s.entry),
                         _ => None,
@@ -1418,7 +1547,11 @@ fn nearest_noticed<W: EngageSink>(
                     let excess_z = (s.at.z - p.at.z).abs() - 3.0 - p.bounding_radius;
                     if s.react_state != crate::creatures::CreatureReactState::Aggressive
                         || d2 >= radius * radius
-                        || (!(minion || guardian || s.flying || s.guard && p.is_player)
+                        || (!(minion
+                            || guardian
+                            || s.flying
+                            || s.guard && p.is_player
+                            || s.map_id == 30 && super::alterac_troops::sight(s.entry).is_some())
                             && excess_z > 0.0
                             && excess_z
                                 > *sensor_radius.get_or_insert_with(|| w.sensor_radius(s.guid)))
@@ -1432,9 +1565,10 @@ fn nearest_noticed<W: EngageSink>(
                 }
                 _ => return None,
             };
-            if !crate::combat::targetable_by((s.unit_flags, false), (p.unit_flags, true))
+            if !crate::combat::targetable_by((s.unit_flags, false), (p.unit_flags, controlled))
                 || (!defending && !w.hostile(s.faction_template, p.faction_template))
                 || w.forced_friendly(s.guid, p.guid)
+                || !w.accessible(s, p.at)
                 || !w.line_of_sight(s.guid, Some(s.at), p.at)
             {
                 return None;
@@ -1924,23 +2058,42 @@ fn chase_one<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     now_ms: u32,
     c: Pursuit,
 ) {
+    match chase_result(w, now_ms, &c) {
+        ChaseResult::Unreachable => w.chase_reachability(&c, true),
+        ChaseResult::Clear if c.unreachable_since_ms != 0 => w.chase_reachability(&c, false),
+        _ => {}
+    }
+}
+
+enum ChaseResult {
+    Clear,
+    Unreachable,
+    // No navigation budget left. Keep the previous timer.
+    Deferred,
+}
+
+fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
+    w: &mut W,
+    now_ms: u32,
+    c: &Pursuit,
+) -> ChaseResult {
     if c.routing || w.movement_suppressed(c.guid) || !w.combat_movement_enabled(c.guid) {
-        return;
+        return ChaseResult::Clear;
     }
     // vmangos clears a sessile creature's combat movement, and only chasing turns a creature.
     if c.sessile {
-        return;
+        return ChaseResult::Clear;
     }
     if c.leg
         .as_ref()
         .is_some_and(|leg| leg.distancing() || leg.inform_point.is_some())
     {
-        return;
+        return ChaseResult::Clear;
     }
     // Movement-sensitive casts can come from outside the Spell List.
     if c.stay || w.holds_position(c.guid) || w.movement_ends_cast(c.guid) {
-        stand_and_face(w, &c);
-        return;
+        stand_and_face(w, c);
+        return ChaseResult::Clear;
     }
     // ChaseMovementGenerator::Initialize changes mode even for a victim already in reach.
     if c.walking {
@@ -1948,17 +2101,17 @@ fn chase_one<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     }
     let back_off_from = c.leg.as_ref().map_or(0, |leg| leg.back_off_from);
     if back_off_from != 0 && (back_off_from != c.victim || w.casting(c.guid)) {
-        stand_and_face(w, &c);
-        return;
+        stand_and_face(w, c);
+        return ChaseResult::Clear;
     }
     let gap_sq = dist_sq(c.at, c.victim_at);
     if gap_sq > CHASE_LEASH_SQ {
-        return;
+        return ChaseResult::Clear;
     }
     if let Some((target, offset, angle, radii)) = w.scripted_chase(c.guid) {
         // ChaseMovementGenerator::_lostTarget never changes the attack victim.
         if target != c.victim {
-            return;
+            return ChaseResult::Clear;
         }
         if offset > 0.0 {
             if let Some((x, y)) = super::eventai::movement::follow_point(
@@ -1972,7 +2125,7 @@ fn chase_one<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
             ) {
                 commit_chase_leg(
                     w,
-                    &c,
+                    c,
                     Point {
                         x,
                         y,
@@ -1981,40 +2134,48 @@ fn chase_one<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
                     0.0,
                 );
             }
-            return;
+            return ChaseResult::Clear;
         }
     }
     if c.chase_distance > 0.0 {
-        hold_at_chase_distance(w, &c, gap_sq);
-        return;
+        hold_at_chase_distance(w, c, gap_sq);
+        return ChaseResult::Clear;
     }
     let posture = w.authored_ranged_posture(c.guid);
     if let Some(aim) = posture.and_then(|(distance, angle)| {
         (distance > 0.0 && w.line_of_sight(c.guid, Some(c.at), c.victim_at))
-            .then(|| ranged_hold_point(&c, distance, angle))
+            .then(|| ranged_hold_point(c, distance, angle))
     }) {
         if dist_sq(c.at, aim) <= RANGED_HOLD_ARRIVED_SQ {
-            stand_and_face(w, &c);
+            stand_and_face(w, c);
         } else {
-            commit_chase_leg(w, &c, aim, 0.0);
+            commit_chase_leg(w, c, aim, 0.0);
         }
-        return;
+        return ChaseResult::Clear;
     }
     let victim_moving = crate::combat::is_translating(c.victim_movement_flags);
     let in_contact = gap_sq <= CHASE_CONTACT_YD * CHASE_CONTACT_YD;
-    if in_contact || (in_chase_reach(&c) && !victim_moving) {
-        if back_off_from == 0 && !back_off(w, now_ms, &c, gap_sq) {
-            stand_and_face(w, &c);
+    if in_contact || (in_chase_reach(c) && !victim_moving) {
+        if back_off_from == 0 && !back_off(w, now_ms, c, gap_sq) {
+            stand_and_face(w, c);
         }
-        return;
+        return ChaseResult::Clear;
     }
     if posture.is_none() {
         let hold = w.caster_hold_range(c.guid) * CASTER_HOLD_MARGIN;
         if hold > 0.0 && gap_sq <= hold * hold && w.line_of_sight(c.guid, Some(c.at), c.victim_at) {
-            return;
+            return ChaseResult::Clear;
         }
     }
-    commit_chase_leg(w, &c, c.victim_at, CHASE_CONTACT_YD);
+    match commit_chase_leg(w, c, c.victim_at, CHASE_CONTACT_YD) {
+        ChaseResult::Unreachable
+            if posture.is_some()
+                || (in_chase_reach(c) && w.line_of_sight(c.guid, Some(c.at), c.victim_at)) =>
+        {
+            ChaseResult::Clear
+        }
+        result => result,
+    }
 }
 
 // vmangos `UpdateForCaster` stops a chaser in range; `GetMaxChaseDistance` adds both reaches.
@@ -2067,29 +2228,45 @@ fn commit_chase_leg<W: MotionSink + IdleSink + PursuitSink>(
     c: &Pursuit,
     target: Point,
     stop_dist: f32,
-) {
+) -> ChaseResult {
     let gap = dist_sq(c.at, target).sqrt();
     if gap <= stop_dist {
-        return;
+        return ChaseResult::Clear;
     }
     let dir = ((target.x - c.at.x) / gap, (target.y - c.at.y) / gap);
     let stop_at = (target.x - dir.0 * stop_dist, target.y - dir.1 * stop_dist);
     // Path search dominates the tick, so a leg that still leads to the victim is kept unsearched.
     if !needs_new_leg(c.leg.as_ref(), dir, stop_at) {
-        return;
+        return ChaseResult::Clear;
+    }
+    if w.flies_home(c.guid) {
+        // Preserve the vertical component of the caster chase offset.
+        let z = target.z - (target.z - c.at.z) * stop_dist / gap;
+        let duration = ((gap - stop_dist) * 1000.0 / w.speed_of(c.guid, Gait::Run)).ceil() as u32;
+        w.commit_leg(
+            c.guid,
+            Leg {
+                to: stop_at,
+                z_fallback: z,
+                dur_ms: duration,
+                gait: Gait::Run,
+                hold_until_landed: false,
+            },
+        );
+        return ChaseResult::Clear;
     }
     // Out of budget, the creature keeps its current leg until a later tick.
     let Some(step) = w.chase_navigate(c.guid, (target.x, target.y), gap, stop_dist) else {
-        return;
+        return ChaseResult::Deferred;
     };
     if step == (c.at.x, c.at.y) {
         w.target_not_reachable(c.guid);
-        return;
+        return ChaseResult::Unreachable;
     }
     let gait = w.chase_gait(c.guid);
     let speed = w.speed_of(c.guid, gait);
     let Some((x, y, dur_ms)) = leg_toward((c.at.x, c.at.y), step, speed) else {
-        return;
+        return ChaseResult::Clear;
     };
     w.commit_leg(
         c.guid,
@@ -2101,6 +2278,7 @@ fn commit_chase_leg<W: MotionSink + IdleSink + PursuitSink>(
             hold_until_landed: false,
         },
     );
+    ChaseResult::Clear
 }
 
 // ChaseMovementGenerator::DoSpreadIfNeeded. Compare squared separation with
@@ -2428,6 +2606,18 @@ fn return_home<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, c: &Idle
         w.reached_home(c.guid);
     } else if w.leg_parked(c.guid) {
         // A stop written earlier this firing is the creature's one movement row.
+    } else if w.flies_home(c.guid) {
+        if !leg_in_flight(tick.now_ms, c.leg_ends_ms) {
+            let distance = dist_sq(c.at, home.at).sqrt();
+            let duration = (1000.0 * distance / w.speed_of(c.guid, Gait::Run)).ceil() as u32;
+            w.commit_path(
+                c.guid,
+                &[(home.at.x, home.at.y, home.at.z)],
+                duration,
+                Gait::Run,
+                true,
+            );
+        }
     } else if !walk_home(w, tick, c, home) {
         w.teleport_facing(c.guid, home.at, w.home_facing(c.guid));
     }
@@ -2744,6 +2934,7 @@ mod facing_tests {
 
     fn standing(orientation: f32, leg: Option<LegInFlight>) -> Pursuit {
         Pursuit {
+            unreachable_since_ms: 0,
             walking: false,
             guid: 1,
             victim: 2,

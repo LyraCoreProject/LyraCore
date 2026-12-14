@@ -377,7 +377,7 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
             ),
             (arena.rend, &[5672, 5678, 5673, 5674][..]),
         ] {
-            if ctx.rng().gen_range(0..=100) < 5 {
+            if taunts(ctx.rng().gen_range(0..=100)) {
                 dialogue::say_by_guid(ctx, actor, lines[ctx.rng().gen_range(0..lines.len())]);
             }
         }
@@ -454,4 +454,14 @@ fn stadium_allows_first_entry_and_retry_but_never_restarts_a_running_or_complete
         assert_eq!(start_actors(state, |_| unreachable!()), None);
     }
     assert_eq!(WAVES.map(<[u32]>::len), [4, 4, 4, 4, 5, 5, 5]);
+}
+
+fn taunts(roll: u32) -> bool {
+    roll < 5
+}
+#[test]
+fn rend_taunts_only_on_the_first_five_of_101_rolls() {
+    assert_eq!((0..=100).filter(|&r| taunts(r)).count(), 5);
+    assert!(taunts(4));
+    assert!(!taunts(5));
 }
