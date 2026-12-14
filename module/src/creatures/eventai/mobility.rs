@@ -1046,7 +1046,10 @@ pub(super) fn place_summon(
         let radius = crate::pass::unit(ctx, summoner.guid).map_or(0.389, |unit| {
             crate::combat::reach::bounding_radius(ctx, &unit)
         });
-        (summoner.orientation, radius)
+        Contact {
+            angle: summoner.orientation,
+            radius,
+        }
     });
     place_summon_entity(
         ctx,
@@ -1070,7 +1073,27 @@ struct Summoner {
     map_id: u32,
     instance_id: u64,
     faction_template: u32,
-    contact: Option<(f32, f32)>,
+    contact: Option<Contact>,
+}
+
+struct Contact {
+    angle: f32,
+    radius: f32,
+}
+
+// vMaNGOS d9173eca WorldObject::SummonCreature and CreatureCreatePos::SelectFinalPoint.
+// Zero XYZ means contact distance. The authored angle offsets the point, not the facing.
+fn summon_contact(
+    location: &mut SummonLocation,
+    at: crate::world::Position,
+    radius: f32,
+) -> Option<Contact> {
+    if (location.x, location.y, location.z) != (0.0, 0.0, 0.0) {
+        return None;
+    }
+    let angle = at.orientation + location.orientation;
+    (location.x, location.y, location.z, location.orientation) = (at.x, at.y, at.z, at.orientation);
+    Some(Contact { angle, radius })
 }
 
 enum SummonKind {
@@ -1085,12 +1108,12 @@ fn place_at_contact(
     entity: &mut crate::WorldEntity,
     home: &mut CreaturePathPoint,
     location: &SummonLocation,
-    (angle, source_radius): (f32, f32),
+    contact: Contact,
 ) {
     // CreatureCreatePos::SelectFinalPoint uses the created model's bounding radius.
-    let radius = source_radius + 0.5 + crate::combat::reach::bounding_radius(ctx, entity);
+    let radius = contact.radius + 0.5 + crate::combat::reach::bounding_radius(ctx, entity);
     for step in 0..8 {
-        let direction = angle + step as f32 * std::f32::consts::FRAC_PI_4;
+        let direction = contact.angle + step as f32 * std::f32::consts::FRAC_PI_4;
         let x = location.x + radius * direction.cos();
         let y = location.y + radius * direction.sin();
         let z = crate::terrain::snap_z(ctx, entity.map_id, entity.instance_id, x, y, location.z);
@@ -1234,14 +1257,26 @@ pub(super) fn place_relay_summon(
     ctx: &ReducerContext,
     summoner_guid: u64,
     entry: u32,
-    location: SummonLocation,
+    mut location: SummonLocation,
     active: bool,
     run_by_default: bool,
 ) -> Result<u64, String> {
     let guid = if let Some(summoner) =
         super::relay::script_unit(ctx, summoner_guid).filter(|unit| !unit.dead || !unit.is_player())
     {
-        place_temporary_summon(ctx, &summoner, entry, location)?
+        let contact = summon_contact(
+            &mut location,
+            crate::world::position(ctx, &summoner),
+            crate::combat::reach::bounding_radius(ctx, &summoner),
+        );
+        place_owned_summon(
+            ctx,
+            &summoner,
+            entry,
+            location,
+            SummonKind::Temporary,
+            contact,
+        )?
     } else {
         let object = ctx
             .db
@@ -1288,7 +1323,7 @@ pub(crate) fn place_temporary_summon(
     entry: u32,
     location: SummonLocation,
 ) -> Result<u64, String> {
-    place_owned_summon(ctx, caster, entry, location, SummonKind::Temporary)
+    place_owned_summon(ctx, caster, entry, location, SummonKind::Temporary, None)
 }
 
 pub(crate) fn place_guardian(
@@ -1315,6 +1350,7 @@ pub(crate) fn place_spell_guardian(
         entry,
         location,
         SummonKind::Guardian(level_roll, spell),
+        None,
     )
 }
 
@@ -1325,7 +1361,14 @@ pub(crate) fn place_scripted_summon(
     location: SummonLocation,
     spell: u32,
 ) -> Result<u64, String> {
-    place_owned_summon(ctx, caster, entry, location, SummonKind::Scripted(spell))
+    place_owned_summon(
+        ctx,
+        caster,
+        entry,
+        location,
+        SummonKind::Scripted(spell),
+        None,
+    )
 }
 
 // SPELL_EFFECT_SUMMON_TOTEM (74) has no elemental slot and replaces no other totem.
@@ -1356,6 +1399,7 @@ pub(crate) fn place_totem(
             slot: slot.unwrap_or(NO_TOTEM_SLOT),
             health,
         },
+        None,
     )
 }
 
@@ -1418,13 +1462,14 @@ fn place_owned_summon(
     entry: u32,
     location: SummonLocation,
     kind: SummonKind,
+    contact: Option<Contact>,
 ) -> Result<u64, String> {
     let summoner = Summoner {
         guid: caster.guid,
         map_id: caster.map_id,
         instance_id: caster.instance_id,
         faction_template: caster.faction_template,
-        contact: None,
+        contact,
     };
     let guid = create_summon(ctx, summoner, entry, location, kind)?;
     super::edges::eventai_on_summoned(ctx, caster.guid, guid, entry);
@@ -1439,14 +1484,16 @@ pub(crate) fn place_object_summon(
     entry: u32,
     mut location: SummonLocation,
 ) -> Result<u64, String> {
-    let contact = if (location.x, location.y, location.z) == (0.0, 0.0, 0.0) {
-        let angle = go.orientation + location.orientation;
-        (location.x, location.y, location.z, location.orientation) =
-            (go.x, go.y, go.z, go.orientation);
-        Some((angle, 0.389))
-    } else {
-        None
-    };
+    let contact = summon_contact(
+        &mut location,
+        crate::world::Position {
+            x: go.x,
+            y: go.y,
+            z: go.z,
+            orientation: go.orientation,
+        },
+        0.389,
+    );
     let summoner = Summoner {
         guid: go.guid,
         map_id: go.map_id,
@@ -1978,6 +2025,38 @@ pub(super) fn set_auto_attack(ctx: &ReducerContext, creature_guid: u64, enabled:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn contact_summons_offset_the_point_and_inherit_facing_only_for_zero_xyz() {
+        let at = crate::world::Position {
+            x: 4.0,
+            y: 5.0,
+            z: 6.0,
+            orientation: 1.0,
+        };
+        let mut location = SummonLocation {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            orientation: 0.25,
+            lifetime_ms: 60000,
+            despawn: SummonDespawn::Timed,
+        };
+        let contact = summon_contact(&mut location, at, 0.75).unwrap();
+        assert_eq!((contact.angle, contact.radius), (1.25, 0.75));
+        assert_eq!(
+            (location.x, location.y, location.z, location.orientation),
+            (4.0, 5.0, 6.0, 1.0)
+        );
+        location.x = 0.0;
+        location.y = 0.0;
+        location.orientation = 2.0;
+        assert!(summon_contact(&mut location, at, 1.0).is_none());
+        assert_eq!(
+            (location.x, location.y, location.z, location.orientation),
+            (0.0, 0.0, 6.0, 2.0)
+        );
+    }
 
     #[test]
     fn a_passive_template_starts_each_life_passive_and_others_aggressive() {

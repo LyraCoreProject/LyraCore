@@ -50,8 +50,33 @@ pub(crate) fn check_focus(
         .try_for_each(|effect| focus_of(ctx, caster, effect).map(|_| ()))
 }
 
-/// Starts script `p0` with the caster as its source and the spell focus, if any, as its target.
-pub(crate) fn send(ctx: &ReducerContext, caster_guid: u64, effect: &SpellEffect) {
+/// Raze Attack is the one scripted SEND_EVENT with a unit in build 5875.
+/// Other scripted events have empty target lists and run once on the ground.
+pub(crate) fn targetless(effect: &SpellEffect) -> bool {
+    effect.kind == E_SEND_EVENT
+        && effect.target == lyracore_shared::spell::taxonomy::T_SCRIPTED
+        && effect.spell_id != 12347
+}
+
+// vMaNGOS d9173eca Spell::EffectSendEvent chooses the focus before the
+// GameObject and then the unit. A targetless event also runs (Spell::_handle_immediate_phase).
+fn event_target(focus: Option<u64>, cast: u64, unit: u64) -> u64 {
+    focus.unwrap_or_else(|| {
+        if crate::gameobject::is_gameobject_guid(cast) {
+            cast
+        } else {
+            unit
+        }
+    })
+}
+
+pub(crate) fn send(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    cast: u64,
+    target: u64,
+    effect: &SpellEffect,
+) {
     let Some(caster) = ctx.db.game_world_entity().guid().find(caster_guid) else {
         return;
     };
@@ -71,11 +96,32 @@ pub(crate) fn send(ctx: &ReducerContext, caster_guid: u64, effect: &SpellEffect)
     if event_id == 9104 && caster.map_id == crate::encounter::dungeons::zulgurub::MAP {
         return crate::encounter::dungeons::zulgurub::fished(ctx, &caster);
     }
+    let unit = if targetless(effect) { 0 } else { target };
     crate::creatures::start_script(
         ctx,
         ScriptTable::Event,
         event_id,
         caster_guid,
-        focus.map_or(0, |focus| focus.guid),
+        event_target(focus.map(|focus| focus.guid), cast, unit),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn send_event_prefers_focus_then_object_then_effect_unit() {
+        let mut effect = SpellEffect::blank(33007, 0);
+        effect.kind = E_SEND_EVENT;
+        effect.target = lyracore_shared::spell::taxonomy::T_SCRIPTED;
+        assert!(targetless(&effect));
+        effect.spell_id = 12347;
+        assert!(!targetless(&effect));
+        let object = crate::gameobject::gameobject_guid(1);
+        assert_eq!(event_target(Some(7), object, 8), 7);
+        assert_eq!(event_target(None, object, 8), object);
+        assert_eq!(event_target(None, 42, 8), 8);
+        assert_eq!(event_target(None, 0, 0), 0);
+    }
 }

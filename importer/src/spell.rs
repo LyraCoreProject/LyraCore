@@ -1909,6 +1909,9 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
         E_CHARGE | E_JUDGEMENT | E_PICKPOCKET | E_INTERRUPT | E_NEXT_SWING | E_TAUNT | E_THREAT
         | E_TAME_CREATURE => T_TARGET_ENEMY,
         E_RESURRECT => T_TARGET_ALLY,
+        // Spell::_handle_immediate_phase dispatches targetless events once.
+        // Keep them distinct from an explicit TARGET_UNIT_CASTER event.
+        E_SEND_EVENT if (target_a, target_b) == (0, 0) || target_a == 38 => T_SCRIPTED,
         E_BLINK
         | E_SUMMON_PET
         | E_SUMMON_CRITTER
@@ -3220,6 +3223,18 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn raze_attack_keeps_the_script_target_for_the_event() {
+        let effect = temporary_enchantment_effect(
+            "UPDATE spell_template SET entry=12347, effect1=61, effectImplicitTargetA1=38,
+             effectMiscValue1=3124, effect2=0, script_name=''",
+        );
+        assert_eq!(
+            (effect.kind, effect.target, effect.p0),
+            (E_SEND_EVENT, T_SCRIPTED, 3124)
+        );
+    }
+
+    #[test]
     fn snufflenose_summons_a_guardian_and_commands_a_scripted_target() {
         let summon = temporary_enchantment_effect(
             "UPDATE spell_template SET entry=6918, effect1=42, effectMiscValue1=4781,
@@ -3387,7 +3402,7 @@ pub(crate) mod tests {
         let event = first_effect(&rows, 33007);
         assert_eq!(
             (event.kind, event.p0, event.target),
-            (E_SEND_EVENT, 2489, T_SELF)
+            (E_SEND_EVENT, 2489, T_SCRIPTED)
         );
         let immunity = first_effect(&rows, 33020);
         assert_eq!(

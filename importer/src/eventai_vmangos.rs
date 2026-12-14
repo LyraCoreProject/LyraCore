@@ -684,8 +684,44 @@ impl Source {
         }
     }
 
-    pub(crate) fn set_script_world(&mut self, world: ScriptWorld) {
+    pub(crate) fn set_script_world(
+        &mut self,
+        dump: &impl TableRows,
+        mut world: ScriptWorld,
+    ) -> Result<()> {
+        let columns = [
+            "entry",
+            "effect1",
+            "effect2",
+            "effect3",
+            "effectMiscValue1",
+            "effectMiscValue2",
+            "effectMiscValue3",
+        ];
+        // SpellModMgr creates missing spell_mod templates before applying zero-based
+        // spell_effect_mod slots. The same rows must be legal EventAI casts and starters.
+        let mods = crate::vmangos_spell::SpellMods::load(dump)?;
+        let templates = dump.columns("spell_template", &columns)?;
+        let custom = mods.custom_templates(&templates, &columns)?;
+        for template in templates.iter().chain(&custom) {
+            let row = mods.apply(template)?;
+            let spell = row.number("entry")?;
+            self.spells.insert(spell);
+            for slot in 1..=3 {
+                let effect = row.number::<u32>(&format!("effect{slot}"))?;
+                // ScriptMgr::LoadSpellScripts (vMaNGOS d9173eca) keys effect 77 by spell ID.
+                if effect == 77 {
+                    world.roots.insert((ScriptTable::Spell, spell));
+                } else if effect == 61 {
+                    let event = row.number::<i64>(&format!("effectMiscValue{slot}"))?;
+                    if let Ok(event @ 1..) = u32::try_from(event) {
+                        world.roots.insert((ScriptTable::Event, event));
+                    }
+                }
+            }
+        }
         self.world = world;
+        Ok(())
     }
 
     pub(crate) fn assemble(

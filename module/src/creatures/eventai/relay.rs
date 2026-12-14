@@ -367,6 +367,7 @@ pub struct RelaySummon {
     pub limit: Option<RelaySummonLimit>,
     // The Relay Definition started with the summon as its source; 0 starts none.
     pub relay_id: u32,
+    pub null_ai: bool,
     pub attack_target: SummonAttack,
 }
 
@@ -385,6 +386,10 @@ pub struct RelayMoveInform {
 
 impl RelaySummon {
     fn parse(fields: &[&str]) -> Result<Self, String> {
+        let (fields, null_ai) = match fields {
+            [values @ .., "null-ai"] => (values, true),
+            _ => (fields, false),
+        };
         let Some((spawn, [despawn, count, distance, temporary, dead, relay, attack])) =
             fields.split_first_chunk::<8>()
         else {
@@ -415,6 +420,7 @@ impl RelaySummon {
                 "8" => SummonAttack::OwnerOrSelf,
                 _ => return Err("invalid summon attack selector".into()),
             },
+            null_ai,
         })
     }
 }
@@ -462,6 +468,7 @@ pub enum RelayInstruction {
     OpenDoor(RelayObjectTimer),
     /// Skips the next step unless the condition holds for the run's source and target.
     SkipUnless(RelayCondition),
+    RequireInitial(RelayCondition),
     /// A cast that skips the checks vmangos `Creature::TryToCast` makes without `CF_FORCE_CAST`.
     ForcedCastWithOptions(super::CastInstruction),
     SetSpellList(Vec<u32>),
@@ -2527,6 +2534,8 @@ fn parse_world_instruction(fields: &[&str]) -> Option<Result<RelayInstruction, S
             super::loader::parse_termination(condition, quest, flags)
                 .map(RelayInstruction::TerminateCondition)
         }
+        ["require-initial", condition] => parse_u32(condition)
+            .map(|condition_id| RelayInstruction::RequireInitial(RelayCondition { condition_id })),
         ["skip-unless", condition] => parse_u32(condition)
             .map(|condition_id| RelayInstruction::SkipUnless(RelayCondition { condition_id })),
         _ => return None,
@@ -2896,7 +2905,10 @@ fn advance_run(ctx: &ReducerContext, run_id: u64) -> Result<(), String> {
                     Ok(())
                 }
                 RelayInstruction::SkipUnless(guard) => {
-                    skip_unless(ctx, run_id, step.participants, guard.condition_id)
+                    skip_unless(ctx, run_id, step.participants, guard.condition_id, false)
+                }
+                RelayInstruction::RequireInitial(guard) => {
+                    skip_unless(ctx, run_id, step.participants, guard.condition_id, true)
                 }
                 RelayInstruction::TerminateInvocation(terminate) => {
                     let fresh = runs
@@ -2988,6 +3000,14 @@ fn advance_run(ctx: &ReducerContext, run_id: u64) -> Result<(), String> {
     Ok(())
 }
 
+// vMaNGOS d9173eca Map::FindScriptInitialTargets checks both original GUIDs,
+// even when FindScriptFinalTargets will replace one. Empty GUIDs are allowed.
+fn initial_present(source: u64, selected: u64, mut present: impl FnMut(u64) -> bool) -> bool {
+    [source, selected]
+        .into_iter()
+        .all(|guid| guid == 0 || present(guid))
+}
+
 /// Steps the run past its next step when `condition_id` fails for the step's resolved source and
 /// target, and fails the step too when the run aborts on failure, as vmangos
 /// `Map::ScriptsProcess` treats a failed condition like a failed command.
@@ -2996,6 +3016,7 @@ fn skip_unless(
     run_id: u64,
     participants: RelayParticipants,
     condition_id: u32,
+    require_initial: bool,
 ) -> Result<(), String> {
     let runs = ctx.db.game_creature_ai_relay_run();
     let mut run = runs
@@ -3004,8 +3025,17 @@ fn skip_unless(
         .ok_or_else(|| format!("relay run {run_id} disappeared"))?;
     // Use the guarded command's cursor for its random lookup. Only persist the skip on failure.
     run.next_step += 1;
-    let result = check_condition(ctx, &run, participants, condition_id);
-    if matches!(result, Ok((_, _, true))) {
+    let result = if require_initial
+        && !initial_present(run.source_guid, run.selected_guid, |guid| {
+            live_participant_in_run(ctx, &run, guid).is_ok()
+        }) {
+        Err("initial script participant disappeared".to_owned())
+    } else if require_initial && condition_id == 0 {
+        return Ok(());
+    } else {
+        check_condition(ctx, &run, participants, condition_id).map(|(_, _, holds)| holds)
+    };
+    if matches!(result, Ok(true)) {
         return Ok(());
     }
     let aborts = run.failure_policy == Some(RelayFailurePolicy::Abort);
@@ -3063,6 +3093,11 @@ fn apply_leaf(
             RelayInstruction::CreatureGroup(command @ GroupCommand::Load(_)) => {
                 return command.apply(ctx, run, 0, 0);
             }
+            // ScriptCommand_LoadGameObject uses the map and spawn ID. A Demon
+            // Portal reloads 15 minutes later even if the user has left.
+            RelayInstruction::GameObject(command @ GameObjectCommand::Load(_)) => {
+                return command.apply(ctx, (run.map_id, run.instance_id), 0, 0);
+            }
             _ => {}
         }
     }
@@ -3097,6 +3132,19 @@ fn apply_leaf_for_pair(
     instruction: &RelayInstruction,
 ) -> Result<(), String> {
     use super::relay_control::RelayCreatureControl;
+    // vMaNGOS d9173eca ScriptCommand_MoveTo, Movement and AttackStart require a
+    // creature even if the spell that started the event accepts any unit.
+    if matches!(
+        instruction,
+        RelayInstruction::Move(_)
+            | RelayInstruction::MoveInform(_)
+            | RelayInstruction::StartWaypoints(_)
+            | RelayInstruction::AttackStart
+            | RelayInstruction::ModifyNpcFlags(_)
+    ) && live_unit_in_run(ctx, run, guid)?.is_player()
+    {
+        return Err("script command requires a creature source".into());
+    }
     let player = || {
         [target_guid, guid]
             .into_iter()
@@ -3133,10 +3181,16 @@ fn apply_leaf_for_pair(
                 // A state emote can update the same entity that zone chat writes.
                 source = speaker()?;
             }
+            // ScriptCommand_Talk passes ToUnit(target), including for a spell focus.
+            let listener = if crate::gameobject::is_gameobject_guid(target_guid) {
+                0
+            } else {
+                target_guid
+            };
             crate::chat::apply_broadcast_to(
                 ctx,
                 source,
-                target_guid,
+                listener,
                 chat_type,
                 line.language_id,
                 message,
@@ -3451,6 +3505,31 @@ fn apply_leaf_for_pair(
         RelayInstruction::CastWithOptions(cast) | RelayInstruction::ForcedCastWithOptions(cast) => {
             if crate::gameobject::is_gameobject_guid(guid) {
                 let emitter = live_gameobject_in_run(ctx, run, guid)?;
+                if guid == target_guid && cast.spell_id == 19473 {
+                    // Naga Statue Spell is a visual-only dummy on the beam itself.
+                    crate::native::object::self_cast(ctx, guid, cast.spell_id);
+                    return Ok(());
+                }
+                if guid == target_guid && cast.spell_id == 4170 {
+                    // Cannon Ball uses TARGET_LOCATION_DATABASE with an enemy area.
+                    // The original user supplies the unit context for the object cast.
+                    let user = live_unit_in_run(ctx, run, run.source_guid)?;
+                    let mut request = crate::spell::CastRequest::new(
+                        user.guid,
+                        cast.spell_id,
+                        user.level as u8,
+                        user.guid,
+                    );
+                    request.dest = Some(
+                        crate::spell::ground_area::target_position(
+                            ctx,
+                            cast.spell_id,
+                            emitter.map_id,
+                        )
+                        .ok_or("Cannon Ball has no destination on this map")?,
+                    );
+                    return crate::spell::cast_from_trap(ctx, &request);
+                }
                 let target = live_unit_in_run(ctx, run, target_guid)?;
                 // The unit supplies the spell context. Areas and sight start at the emitter,
                 // which can be well outside the quest giver's own visibility range.
@@ -3826,6 +3905,7 @@ fn apply_leaf_for_pair(
         | RelayInstruction::SetFailurePolicy(_)
         | RelayInstruction::TerminateCondition(_)
         | RelayInstruction::SkipUnless(_)
+        | RelayInstruction::RequireInitial(_)
         | RelayInstruction::StartChoices(_) => {
             Err("relay control instruction reached leaf dispatch".to_string())
         }
@@ -3878,16 +3958,39 @@ fn summon_creature(
             ));
         }
     }
-    let guid = place_summon(ctx, summoner_guid, &summon.spawn, summon.despawn)?;
-    let attack = match summon.attack_target {
-        SummonAttack::None => None,
-        SummonAttack::Provided => live_unit_in_run(ctx, run, target_guid)
-            .ok()
-            .map(|unit| unit.guid),
-        SummonAttack::OwnerOrSelf => owner_or_self(ctx, run, summoner_guid).ok(),
-    };
-    if let Some(victim) = attack {
-        super::mobility::engage_summon(ctx, guid, victim);
+    let guid = place_summon(
+        ctx,
+        run.relay_id,
+        summoner_guid,
+        &summon.spawn,
+        summon.despawn,
+    )?;
+    if summon.null_ai {
+        // vMaNGOS d9173eca NullCreatureAI has no AttackStart, AttackedBy or
+        // MoveInLineOfSight. Keep scripted motion and dialogue, but disable
+        // autonomous combat and Weavil's normal creature spell list for this life.
+        super::mobility::change_state(ctx, guid, |state| {
+            state.react_state = 0;
+            state.melee_enabled = false;
+        });
+        super::movement::apply(
+            ctx,
+            guid,
+            super::current_definition_revision(ctx, guid),
+            super::MovementOperation::SetCombatMovement(super::MovementSwitch { enabled: false }),
+        );
+        crate::creatures::spell_list::set_list(ctx, guid, 0);
+    } else {
+        let attack = match summon.attack_target {
+            SummonAttack::None => None,
+            SummonAttack::Provided => live_unit_in_run(ctx, run, target_guid)
+                .ok()
+                .map(|unit| unit.guid),
+            SummonAttack::OwnerOrSelf => owner_or_self(ctx, run, summoner_guid).ok(),
+        };
+        if let Some(victim) = attack {
+            super::mobility::engage_summon(ctx, guid, victim);
+        }
     }
     if summon.relay_id == 0 {
         return Ok(());
@@ -5202,6 +5305,20 @@ mod tests {
     }
 
     #[test]
+    fn missing_initial_participants_are_distinct_from_empty_guids() {
+        let present = |guid| guid == 42;
+        assert!(initial_present(42, 0, present));
+        assert!(initial_present(42, 42, present));
+        assert!(!initial_present(42, 9, present));
+        assert!(!initial_present(9, 42, present));
+        let step = parse_step("3000,0,2,source>source,require-initial:7").unwrap();
+        assert_eq!(
+            step.instruction,
+            RelayInstruction::RequireInitial(RelayCondition { condition_id: 7 })
+        );
+    }
+
+    #[test]
     fn delayed_instance_writes_and_runes_keep_the_resolved_participants() {
         for wire in [
             "instance-guid:148830:0",
@@ -5965,6 +6082,7 @@ mod tests {
             limit,
             relay_id,
             attack_target: SummonAttack::Provided,
+            null_ai: false,
         })
     }
 
@@ -5980,6 +6098,18 @@ mod tests {
 
     #[test]
     fn script_summons_and_moves_parse_their_wire_shapes() {
+        let null_ai =
+            parse_instruction("summon:10936:6000:0:0:1:2:3:4:timed:1:30:1:1:10936:0:null-ai")
+                .unwrap();
+        assert!(matches!(
+            null_ai,
+            RelayInstruction::Summon(RelaySummon {
+                null_ai: true,
+                attack_target: SummonAttack::None,
+                relay_id: 10936,
+                ..
+            })
+        ));
         assert_eq!(
             parse_instruction(
                 "summon:2044:300000:0:1:-10953.3:1568.47:46.978:3.392:timed-or-dead:0:0:0:0:0:1"
