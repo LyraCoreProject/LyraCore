@@ -673,6 +673,9 @@ pub(super) fn apply(
 ) -> bool {
     use Outcome::*;
     let caster = script_caster(e.spell_id, e.effect_index, immediate, original);
+    if e.spell_id == 13278 && e.effect_index == 1 {
+        trigger_self(ctx, caster, 13493);
+    }
     if e.spell_id == 12766 && e.effect_index == 1 && e.p0 > 0 {
         summon::place(
             ctx,

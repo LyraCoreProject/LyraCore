@@ -294,6 +294,9 @@ fn removal(spell: u32, cause: Shed) -> Option<Removal> {
 }
 
 pub(super) fn removed(ctx: &ReducerContext, aura: &Aura, cause: Shed) {
+    if aura.spell_id == 13493 && aura.eff_kind == super::A_PERIODIC_DAMAGE {
+        super::death_ray::removed(ctx, aura, cause);
+    }
     super::grobbulus::removed(ctx, aura, cause);
     if temporary_health(aura.spell_id, aura.eff_kind) {
         if let Some(mut unit) = ctx.db.game_world_entity().guid().find(aura.target_guid) {
