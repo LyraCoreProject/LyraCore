@@ -1504,9 +1504,12 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
             }))
         }
         ["send-script-event", id, data] => Ok(CreatureInstruction::SendScriptEvent(
-            super::model::ScriptEventCondition {
-                id: parse_u32(id)?,
-                data: parse_u32(data)?,
+            super::model::ScriptEventSend {
+                target: InstructionTarget::ProvidedTarget,
+                event: super::model::ScriptEventCondition {
+                    id: parse_u32(id)?,
+                    data: parse_u32(data)?,
+                },
             },
         )),
         ["send-nearby-event", entry, radius, id, data] => {
