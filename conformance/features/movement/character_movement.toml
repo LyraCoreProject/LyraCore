@@ -103,6 +103,11 @@ path = "module/tests/motion_relay.rs"
 function = "the_motion_permit_ends_with_root_stun_death_and_teleport_and_returns_after_them"
 rung = "durable_module"
 
+[[tests]]
+path = "module/tests/movement_interrupts.rs"
+function = "a_fall_between_decks_uses_relative_height_only_on_the_same_ship"
+rung = "durable_module"
+
 [[known_gaps]]
 description = "Stock-client use of MSG_MOVE_TELEPORT, CMSG_MOVE_START_SWIM_CHEAT, CMSG_MOVE_STOP_SWIM_CHEAT is unverified; vmangos marks them unhandled. Check whether the client sends any of them and what result to preserve."
 path = "module/src/native/mod.rs"
@@ -115,12 +120,6 @@ description = "Ten patch-10 creature spawns use cyclic spline patrols. The impor
 path = "importer/src/world_import_creatures.rs"
 symbol = "waypoints"
 evidence = "Patch-10 creature.movement_type = 3; vmangos d9173eca src/game/Movement/CyclicMovementGenerator.cpp CyclicMovementGenerator<Creature>::_setTargetLocation."
-
-[[known_gaps]]
-description = "LyraCore skips every landing aboard a Transport. vmangos can damage a Character who falls between decks of the same Transport and skips a fall that changes Transport or leaves one."
-path = "module/src/world.rs"
-symbol = "update_fall"
-evidence = "Source reading at d9173eca. Player.cpp Player::HandleFall compares both transport guids and ONTRANSPORT flags and uses relative Z aboard. update_fall excludes a landing when either movement report carries ON_TRANSPORT."
 
 [[known_gaps]]
 description = "A Character falling through terrain has no recall to its last safe position. vmangos attempts one when falling far more than 100 yards below terrain or below Z 250 in Warsong Gulch."
