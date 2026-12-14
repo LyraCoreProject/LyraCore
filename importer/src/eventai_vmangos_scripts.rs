@@ -887,6 +887,20 @@ fn compile_with_roles(
             (ScriptTable::Generic, 9232, 37, [1, 3, 0, 0], 0) => {
                 source.encounter_command(3976, command)?
             }
+            // Command 37 has no creature operand. The Scryer can be a GameObject,
+            // and both Andorov and Emberseer write field 1 on different maps.
+            (ScriptTable::Generic, _, 37, [field @ (1 | 8 | 15), state, 0, 0], 0)
+                if command.target == 0 && command.target_params == [0; 2] =>
+            {
+                let name = match (id, field, state) {
+                    (843600, 15, 2) | (843601, 15, 1) | (843611, 15, 3) => "darkreaver",
+                    (850200, 8, 1) | (850201, 8, 3) | (850204, 8, 2) => "avatar",
+                    (154710, 1, 1) | (153912, 1, 2) | (153411, 1, 3) => "andorov",
+                    (48841, 1, 3) => "emberseer",
+                    _ => return Err("command:37:parameters".into()),
+                };
+                format!("instance-encounter:{name}:{state}")
+            }
             _ => compiling.instruction(&mut script)?,
         };
         script
@@ -4665,6 +4679,55 @@ mod tests {
             "selected>source,instance-guid:0:source"
         );
         assert!(compiled_for(&source, ScriptTable::Event, step(38, [0, 0, 2, 0])).is_err());
+    }
+
+    #[test]
+    fn generic_set_data_binds_the_script_field_and_authored_state_together() {
+        let source = source();
+        let compile = |id, field, state| {
+            compile_script(
+                &source,
+                &HashSet::new(),
+                ScriptTable::Generic,
+                id,
+                &[step(37, [field, state, 0, 0])],
+            )
+        };
+        for (id, field, state, name) in [
+            (843600, 15, 2, "darkreaver"),
+            (843601, 15, 1, "darkreaver"),
+            (843611, 15, 3, "darkreaver"),
+            (850200, 8, 1, "avatar"),
+            (850201, 8, 3, "avatar"),
+            (850204, 8, 2, "avatar"),
+            (154710, 1, 1, "andorov"),
+            (153912, 1, 2, "andorov"),
+            (153411, 1, 3, "andorov"),
+            (48841, 1, 3, "emberseer"),
+        ] {
+            let script = compile(id, field, state).unwrap();
+            assert!(script.steps[1].ends_with(&format!(
+                ",source>optional-selected,instance-encounter:{name}:{state}"
+            )));
+            assert!(compile(id, field, state % 3 + 1).is_err());
+        }
+        // Wave seven starts Rajaxx separately. Its SetData completes Andorov.
+        assert!(compile(153411, 2, 3).is_err());
+        assert!(compile(843602, 15, 1).is_err());
+    }
+
+    #[test]
+    fn avatar_failure_precedes_the_eternal_flame_reset() {
+        let script = compile_script(
+            &source(),
+            &HashSet::new(),
+            ScriptTable::Generic,
+            850204,
+            &[step(37, [8, 2, 0, 0]), step(37, [10, 0, 0, 0])],
+        )
+        .unwrap();
+        assert!(script.steps[1].ends_with(",instance-encounter:avatar:2"));
+        assert!(script.steps[2].ends_with(",eternal-flames:0:0"));
     }
 
     #[test]

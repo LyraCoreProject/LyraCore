@@ -1,6 +1,9 @@
 //! vMaNGOS d9173eca Map::ScriptCommand_SetData and ScriptCommand_SetData64.
 //! Keep GUIDs separate from the 32-bit fields read by instance conditions.
-use super::{conditions, dungeons, upsert_state_row, ENCOUNTER_NOT_STARTED};
+use super::{
+    conditions, dungeons, upsert_state_row, EncounterBinding, EncounterSignal, ENCOUNTER_DONE,
+    ENCOUNTER_FAILED, ENCOUNTER_IN_PROGRESS, ENCOUNTER_NOT_STARTED,
+};
 use crate::game_gameobject;
 use spacetimedb::{table, ReducerContext, Table};
 
@@ -8,6 +11,10 @@ use spacetimedb::{table, ReducerContext, Table};
 pub enum InstanceWrite {
     Guid(GuidWrite),
     Flames(FlameWrite),
+    Darkreaver(u8),
+    Avatar(EncounterSignal),
+    Andorov(EncounterSignal),
+    Emberseer,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -29,6 +36,21 @@ impl InstanceWrite {
                 .map_err(|_| format!("invalid instance operand {s}"))
         };
         match fields {
+            ["instance-encounter", name, state] => {
+                let (signal, native) = match *state {
+                    "1" => (EncounterSignal::Begin, ENCOUNTER_IN_PROGRESS),
+                    "2" => (EncounterSignal::Fail, ENCOUNTER_FAILED),
+                    "3" => (EncounterSignal::Complete, ENCOUNTER_DONE),
+                    _ => return Err("invalid encounter state".into()),
+                };
+                match *name {
+                    "darkreaver" => Ok(Self::Darkreaver(native)),
+                    "avatar" => Ok(Self::Avatar(signal)),
+                    "andorov" => Ok(Self::Andorov(signal)),
+                    "emberseer" if native == ENCOUNTER_DONE => Ok(Self::Emberseer),
+                    _ => Err("invalid script encounter".into()),
+                }
+            }
             ["instance-guid", field, "source"] => Ok(Self::Guid(GuidWrite {
                 field: number(field)?,
                 raw: None,
@@ -45,6 +67,17 @@ impl InstanceWrite {
         }
     }
 
+    // Command 37 is scoped to a map. Command 38 can take the final source GUID.
+    pub(crate) fn encounter_map(self) -> Option<u32> {
+        match self {
+            Self::Darkreaver(_) => Some(289),
+            Self::Avatar(_) | Self::Flames(_) => Some(109),
+            Self::Andorov(_) => Some(509),
+            Self::Emberseer => Some(229),
+            Self::Guid(_) => None,
+        }
+    }
+
     pub(crate) fn apply(
         self,
         ctx: &ReducerContext,
@@ -55,14 +88,26 @@ impl InstanceWrite {
         if instance == 0 || !crate::instance::run_is_live(ctx, instance, map) {
             return Err("missing live instance for script write".into());
         }
+        if self.encounter_map().is_some_and(|expected| map != expected) {
+            return Err(format!("encounter write outside its map: {map}"));
+        }
         match self {
+            Self::Darkreaver(state) => dungeons::scholomance::darkreaver(ctx, instance, state),
+            Self::Emberseer => {
+                upsert_state_row(ctx, instance, conditions::key(map, 1), ENCOUNTER_DONE, 0)
+            }
+            Self::Avatar(signal) => dungeons::sunken_temple::notify(ctx, instance, signal)?,
+            Self::Andorov(signal) => {
+                let binding = EncounterBinding::RuinsOfAhnQirajAndorov;
+                if !conditions::record(ctx, instance, binding, signal) {
+                    return Err("invalid Andorov signal".into());
+                }
+                dungeons::ruins::notify(ctx, instance, binding, signal);
+            }
             Self::Flames(FlameWrite {
                 operation: op,
                 amount,
             }) => {
-                if map != 109 {
-                    return Err("Eternal Flame outside Sunken Temple".into());
-                }
                 let old =
                     conditions::data(ctx, map, instance, 10).ok_or("missing flame counter")?;
                 let count = flames(old, op, amount)?;

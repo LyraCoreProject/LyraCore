@@ -1,5 +1,4 @@
 //! instance_sunken_temple.cpp and creature_ai_scripts 570901, 571001-2.
-//! The importer refuses these whole rules at their Set Instance Data command.
 pub(crate) mod hakkar;
 
 use super::*;
@@ -42,10 +41,10 @@ impl AvatarState {
 
 pub(crate) fn notify(
     ctx: &ReducerContext,
-    source: &WorldEntity,
+    instance: u64,
     signal: EncounterSignal,
 ) -> Result<(), String> {
-    AvatarState::from_signal(signal)?.save(ctx, source.instance_id);
+    AvatarState::from_signal(signal)?.save(ctx, instance);
     Ok(())
 }
 
