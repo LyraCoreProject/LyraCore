@@ -160,6 +160,21 @@ fn reaction(
     if let Some(rank) = crate::reputation::ashbringer::reaction(ctx, from, to) {
         return rank;
     }
+    faction_reaction(
+        ctx,
+        (from.faction_template, from_side),
+        (to.faction_template, to_side),
+        rivals,
+    )
+}
+
+/// GameObjects participate in the same directional faction and reputation checks as units.
+pub(crate) fn faction_reaction(
+    ctx: &ReducerContext,
+    (from, from_side): (u32, Option<Combatant>),
+    (to, to_side): (u32, Option<Combatant>),
+    rivals: bool,
+) -> u8 {
     match (from_side, to_side) {
         (Some(a), Some(b)) if a.guid == b.guid => return REP_FRIENDLY,
         (Some(_), Some(_)) if rivals => return REP_HOSTILE,
@@ -176,24 +191,14 @@ fn reaction(
         _ => {}
     }
     template_reaction(
-        crate::faction::is_hostile(ctx, from.faction_template, to.faction_template),
-        crate::faction::is_friendly(ctx, from.faction_template, to.faction_template)
-            || crate::faction::is_friendly(ctx, to.faction_template, from.faction_template),
+        crate::faction::is_hostile(ctx, from, to),
+        crate::faction::is_friendly(ctx, from, to) || crate::faction::is_friendly(ctx, to, from),
     )
 }
 
 /// The Character's rank with the unit's faction and whether it is at war, for a reputation faction.
-fn reputation_with(
-    ctx: &ReducerContext,
-    character_guid: u64,
-    unit: &WorldEntity,
-) -> Option<(u8, bool)> {
-    let faction = ctx
-        .db
-        .game_faction_template()
-        .id()
-        .find(unit.faction_template)?
-        .faction;
+fn reputation_with(ctx: &ReducerContext, character_guid: u64, template: u32) -> Option<(u8, bool)> {
+    let faction = ctx.db.game_faction_template().id().find(template)?.faction;
     crate::reputation::rank_and_war(ctx, character_guid, faction)
 }
 

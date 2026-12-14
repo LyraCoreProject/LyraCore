@@ -197,7 +197,7 @@ impl Stage {
     fn chest_settings(&self, restock: i32, min: i32, max: i32) {
         let mut data = vec![0_i32; 24];
         data[2..6].copy_from_slice(&[restock, 0, min, max]);
-        let query = (RESPAWNING_CHEST, String::new(), data);
+        let query = (RESPAWNING_CHEST, String::new(), data, 0u32);
         self.shard.assert_load_rows(
             "gameobjects",
             "game_gameobject_query",
@@ -1482,7 +1482,7 @@ fn northpass_replaces_the_shrine_on_victory_and_cleans_up_on_restart() {
     data[0] = 47;
     data[12] = 50;
     data[17] = 2;
-    let query = (181899u32, String::new(), data);
+    let query = (181899u32, String::new(), data, 0u32);
     shard.assert_load_rows(
         "gameobjects",
         "game_gameobject_query",

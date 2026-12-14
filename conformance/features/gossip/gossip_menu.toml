@@ -15,6 +15,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/gossip_options.rs", function = "object_gossip_checks_directional_reactions_and_nearby_players", rung = "durable_module" },
     { path = "module/src/creatures/riggle.rs", function = "crew_keeps_gossip_and_only_offers_before_the_first_reward", rung = "unit" },
     { path = "module/src/creatures/riggle.rs", function = "only_the_first_reward_records_a_time_and_earns_a_yell", rung = "unit" },
     { path = "module/src/creatures/riggle.rs", function = "winning_does_not_announce_the_end_until_pools_despawn", rung = "unit" },
@@ -96,18 +97,6 @@ description = "Condition 31 reads unit and NPC flags, including the quest giver 
 path = "crates/lyracore-shared/src/condition.rs"
 symbol = "ConditionKind::from_code"
 evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
-
-[[known_gaps]]
-description = "Condition 44 compares unit reaction ranks, including condition 72. Reactions involving GameObjects lack faction information."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
-
-[[known_gaps]]
-description = "A GameObject target cannot check for a nearby hostile or friendly player (condition 56, modes 1 and 2). The Module stores no GameObject faction, so these checks remain unavailable even under negation."
-path = "module/src/condition.rs"
-symbol = "nearby"
-evidence = "vmangos d9173eca src/game/Conditions.cpp:109,619-632 permits a WorldObject target and calls FindNearestHostilePlayer or FindNearestFriendlyPlayer. src/game/Objects/Object.cpp:3173-3192 uses the target's reaction. module/src/gameobject.rs GameObjectTemplate has no faction."
 
 [[known_gaps]]
 description = "Creature group conditions 57 and 58 use imported groups. Script commands 78 and 79 cannot yet change membership at runtime."

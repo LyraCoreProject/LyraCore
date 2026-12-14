@@ -415,6 +415,7 @@ mod tests {
                 entry: 1731,
                 icon: "Interact".into(),
                 data,
+                faction: 0,
             }),
         );
         assert_eq!(view.type_id, go_type::FISHING_HOLE);

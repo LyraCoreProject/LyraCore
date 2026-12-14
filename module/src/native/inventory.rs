@@ -882,17 +882,19 @@ pub(super) fn receive(
                         let reply = refusal_packet(reason);
                         super::send_raw(ctx, connection, reply.opcode, reply.body, false);
                     }
-                    ItemUseOutcome::Shapeshifted(spell) => {
+                    ItemUseOutcome::Shapeshifted(spell) | ItemUseOutcome::BadTargets(spell) => {
+                        let failure = if matches!(outcome, ItemUseOutcome::BadTargets(_)) {
+                            codec::cast_failure::BAD_TARGETS
+                        } else {
+                            codec::cast_failure::NO_ITEMS_WHILE_SHAPESHIFTED
+                        };
                         send_unchanged();
                         if ctx.db.game_spell().spell_id().find(spell).is_some() {
                             super::send_raw(
                                 ctx,
                                 connection,
                                 codec::SMSG_CAST_RESULT_OPCODE,
-                                codec::build_cast_result_failed(
-                                    spell,
-                                    codec::cast_failure::NO_ITEMS_WHILE_SHAPESHIFTED,
-                                ),
+                                codec::build_cast_result_failed(spell, failure),
                                 false,
                             );
                         }

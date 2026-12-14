@@ -12,7 +12,7 @@ use spacetimedb::ReducerContext;
 use crate::creatures::patrol::{self, game_creature_formation};
 use crate::creatures::spawn::game_creature_spawn;
 use crate::exploration::game_character_explored;
-use crate::gameobject::{game_gameobject_template, GameObject};
+use crate::gameobject::{game_gameobject_query, game_gameobject_template, GameObject};
 use crate::gossip::game_gossip_condition;
 use crate::quest::{game_character_quest, game_quest_template};
 use crate::spell::spellbook::game_player_spell;
@@ -238,6 +238,33 @@ impl<'a> Check<'a> {
     }
 }
 
+fn object_faction(ctx: &ReducerContext, object: &GameObject) -> u32 {
+    ctx.db
+        .game_gameobject_query()
+        .entry()
+        .find(object.template_entry)
+        .map_or(0, |row| row.faction)
+}
+
+fn object_unit_reaction(
+    ctx: &ReducerContext,
+    faction: u32,
+    unit: &WorldEntity,
+    object_first: bool,
+) -> u8 {
+    let owner = crate::pvp::affecting_character(ctx, unit);
+    if owner.is_some_and(|player| crate::auth::is_game_master(ctx, player.guid)) {
+        return 3;
+    }
+    let object = (faction, None);
+    let unit = (unit.faction_template, owner);
+    if object_first {
+        crate::combat::faction_reaction(ctx, object, unit, false)
+    } else {
+        crate::combat::faction_reaction(ctx, unit, object, false)
+    }
+}
+
 impl Body {
     /// WorldObject::FindNearest* only needs to find one match for Conditions.cpp.
     fn nearby(&self, ctx: &ReducerContext, candidate: Nearby, radius: f32) -> Option<bool> {
@@ -314,7 +341,24 @@ impl Body {
             Nearby::AlivePlayer => Some(players().any(|player| {
                 !player.dead && player.health > 0 && !crate::auth::is_game_master(ctx, player.guid)
             })),
-            // A GameObject has no stored faction with which to decide either reaction.
+            Nearby::FriendlyPlayer | Nearby::HostilePlayer if unit.is_none() => {
+                let Self::Object(object) = self else {
+                    return None;
+                };
+                let faction = object_faction(ctx, object);
+                Some(players().any(|player| {
+                    let rank = object_unit_reaction(ctx, faction, &player, true);
+                    if candidate == Nearby::FriendlyPlayer {
+                        return rank >= 4;
+                    }
+                    rank <= 1
+                        && !player.dead
+                        && player.health > 0
+                        && !player.godmode
+                        && crate::combat::targetable_by((0, false), (player.unit_flags, true))
+                        && object_unit_reaction(ctx, faction, &player, false) <= 3
+                }))
+            }
             Nearby::FriendlyPlayer => {
                 let source = unit?;
                 Some(players().any(|player| crate::combat::area_may_help(ctx, source, &player)))
@@ -695,6 +739,25 @@ impl ConditionFacts for Check<'_> {
             (Body::Unit(viewer), Body::Unit(other)) => {
                 Some(crate::combat::reaction_to(self.ctx, viewer, other))
             }
+            (Body::Object(object), Body::Unit(unit)) => Some(object_unit_reaction(
+                self.ctx,
+                object_faction(self.ctx, object),
+                unit,
+                true,
+            )),
+            (Body::Unit(unit), Body::Object(object)) => Some(object_unit_reaction(
+                self.ctx,
+                object_faction(self.ctx, object),
+                unit,
+                false,
+            )),
+            (Body::Object(a), Body::Object(b)) if a.guid == b.guid => Some(4),
+            (Body::Object(a), Body::Object(b)) => Some(crate::combat::faction_reaction(
+                self.ctx,
+                (object_faction(self.ctx, a), None),
+                (object_faction(self.ctx, b), None),
+                false,
+            )),
             _ => None,
         }
     }

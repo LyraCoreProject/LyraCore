@@ -601,6 +601,17 @@ pub struct ItemWrapper {
 
 crate::outside_table_catalog!(game_item_wrapper);
 
+#[table(accessor = game_item_required_target, index(accessor = by_item, btree(columns = [item_entry])))]
+pub struct ItemRequiredTarget {
+    #[primary_key]
+    pub id: u32,
+    pub item_entry: u32,
+    pub creature_entry: u32,
+    pub dead: bool,
+}
+
+crate::outside_table_catalog!(game_item_required_target);
+
 /// Client-facing fields that gameplay aggregates or does not need on the hot item path.
 #[table(accessor = game_item_query)]
 pub struct ItemQuery {

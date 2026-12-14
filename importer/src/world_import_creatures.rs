@@ -1884,6 +1884,9 @@ pub(super) fn include_summoned_speakers(entries: &mut HashSet<u64>) {
     if entries.contains(&3692) {
         entries.insert(3695);
     }
+    if entries.contains(&9023) {
+        entries.insert(9682); // Jail Break! changes escorts in the supply room.
+    }
     if entries.contains(&12920) {
         entries.extend([12923, 12924, 12925]);
     }
@@ -2402,6 +2405,7 @@ pub(crate) mod tests {
     fn summoned_speakers_follow_only_their_own_encounters() {
         for (entry, expected) in [
             (3975, HashSet::from([3975, 6575])),
+            (9023, HashSet::from([9023, 9682])),
             (4962, HashSet::from([4962, 4971])),
             (3692, HashSet::from([3692, 3695])),
             (12920, HashSet::from([12920, 12923, 12924, 12925])),
