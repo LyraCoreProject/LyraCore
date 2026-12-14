@@ -7,6 +7,7 @@ use crate::creatures::{
     },
     patrol::game_creature_script_waypoint,
 };
+use crate::encounter::EncounterSignal;
 use crate::{game_creature_spawn, game_creature_waypoint, CreatureWaypoint, WorldEntity};
 use spacetimedb::{ReducerContext, Table};
 
@@ -82,6 +83,26 @@ fn release(state: u8, keeper_alive: impl FnOnce() -> bool) -> bool {
     state != ENCOUNTER_DONE && !keeper_alive()
 }
 
+fn keeper_completion(entry: u32, signal: EncounterSignal) -> bool {
+    entry == KEEPER && signal == EncounterSignal::Complete
+}
+
+pub(crate) fn notify(
+    ctx: &ReducerContext,
+    source: &WorldEntity,
+    signal: EncounterSignal,
+) -> Result<(), String> {
+    if !keeper_completion(source.entry, signal) {
+        return Err(format!(
+            "invalid Razorfen Kraul signal {signal:?} from {}",
+            source.entry
+        ));
+    }
+    // EventAI and the direct death hook can both report the same keeper.
+    died(ctx, source);
+    Ok(())
+}
+
 pub(super) fn died(ctx: &ReducerContext, keeper: &WorldEntity) {
     let state = get_encounter_state(ctx, keeper.instance_id, AGATHELOS);
     if release(state, || living(ctx, keeper, KEEPER).is_some()) {
@@ -101,4 +122,14 @@ fn only_the_last_keeper_releases_agathelos_once() {
     assert_eq!(super::gate(47, 21099), Some(AGATHELOS));
     assert_eq!(super::gate(48, 21099), None);
     assert_eq!(super::death_event(4625, || false), Some((MAP, AGATHELOS)));
+}
+
+#[test]
+fn only_keeper_completion_can_trigger_the_ward_from_eventai() {
+    use EncounterSignal::*;
+    assert!(keeper_completion(4625, Complete));
+    assert!(!keeper_completion(4422, Complete));
+    for signal in [Begin, Fail, Reset, RecordTime] {
+        assert!(!keeper_completion(4625, signal));
+    }
 }
