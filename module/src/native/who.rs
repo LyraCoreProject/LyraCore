@@ -62,8 +62,12 @@ fn search_strings_match(strings: &[String], candidate: &WhoCandidate) -> bool {
     !any_real
 }
 
+// A wildcard travels in the existing team field when relayed to another World Shard.
+const BOTH_TEAMS: u32 = u32::MAX;
+
 pub(crate) fn matches(filter: &WhoFilter, candidate: &WhoCandidate) -> bool {
-    faction::team_for_race(candidate.race) == filter.requester_team
+    (filter.requester_team == BOTH_TEAMS
+        || faction::team_for_race(candidate.race) == filter.requester_team)
         && candidate.level >= filter.min_level
         && candidate.level <= filter.max_level
         && filter.class_mask & 1u32.checked_shl(u32::from(candidate.class)).unwrap_or(0) != 0
@@ -88,6 +92,10 @@ fn effective_max_level(wire_max_level: u8) -> u8 {
 }
 
 impl<'a> WhoFilter<'a> {
+    pub(crate) fn allow_both_teams(&mut self) {
+        self.requester_team = BOTH_TEAMS;
+    }
+
     pub(crate) fn from_request(requester_race: u8, request: &'a CMSG_WHO) -> Option<Self> {
         if is_oversized(request) {
             return None;
@@ -143,6 +151,17 @@ mod tests {
         assert!(!matches(&filter, &candidate));
         candidate.class = 1;
         candidate.race = 32;
+        assert!(!matches(&filter, &candidate));
+    }
+
+    #[test]
+    fn a_two_side_request_keeps_the_other_search_filters() {
+        let (mut filter, candidate) = baseline();
+        filter.requester_team = TEAM_HORDE;
+        assert!(!matches(&filter, &candidate));
+        filter.allow_both_teams();
+        assert!(matches(&filter, &candidate));
+        filter.class_mask = 0;
         assert!(!matches(&filter, &candidate));
     }
 
