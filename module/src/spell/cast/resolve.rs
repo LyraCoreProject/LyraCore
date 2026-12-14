@@ -420,7 +420,7 @@ impl CastOrigin {
     }
 
     // vmangos Spell::IsNeedSendToClient gates SMSG_SPELL_GO and the execute log.
-    fn sends_launch(self, hdr: &Spell) -> bool {
+    pub(crate) fn sends_launch(self, hdr: &Spell) -> bool {
         match self {
             Self::Unseen => false,
             _ if self.is_triggered_for_launch() => {
@@ -2201,6 +2201,16 @@ pub(crate) fn cast_unseen_on_self(
     spell_id: u32,
     level: u8,
 ) -> Result<(), String> {
+    cast_self_aura(ctx, unit_guid, spell_id, level, CastOrigin::Unseen)
+}
+
+pub(crate) fn cast_self_aura(
+    ctx: &ReducerContext,
+    unit_guid: u64,
+    spell_id: u32,
+    level: u8,
+    origin: CastOrigin,
+) -> Result<(), String> {
     let mut spell = LoadedSpell::load(ctx, spell_id)?;
     // A passive Aura of no duration holds until removed, as in `apply_spell_auras`.
     if spell.header.attributes & SPELL_ATTR_PASSIVE != 0 && spell.header.duration_ms == 0 {
@@ -2210,7 +2220,7 @@ pub(crate) fn cast_unseen_on_self(
         ctx,
         &CastRequest::new(unit_guid, spell_id, level, unit_guid),
         &spell,
-        CastOrigin::Unseen,
+        origin,
     )
     .map_err(String::from)
 }
