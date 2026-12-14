@@ -3682,3 +3682,44 @@ description = "Proximity aggro has no 40-yard ceiling. A creature far above a Ch
 path = "module/src/creatures/cycle/mod.rs"
 symbol = "aggro_radius"
 evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:10091 RelocationNotifyEvent visits within MaxCreaturesAttackRadius * Rate.Creature.Aggro; World.cpp:565 and mangosd.conf.dist.in:1528 MaxCreaturesAttackRadius = 40. LyraCore module/src/creatures/ai.rs:38-40,67-74 (BASE_AGGRO_RADIUS 20, MAX_LEVEL_BONUS 25, scan radius combat_active_radius) and module/src/creatures/cycle/mod.rs:1343 apply aggro_radius with no 40-yard cap."
+
+[[known_gaps]]
+description = "Nathanos Blightcaller's Spell List omits the 50% chance to yell text 7462 after casting spell 19096."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "start_list_cast"
+evidence = "vmangos d9173eca src/game/AI/CreatureAI.cpp:165-168 starts the script on cast success. LyraCore importer/src/world_import_creatures.rs:1459-1482 keeps the ID. crates/lyracore-shared/src/eventai.rs:29-50 omits this table and module/src/creatures/cycle/ctx.rs:2388-2419 has no matching callback. World Source 46417908 creature_spells 118780 slot 5 spell 19096 invokes creature_spells_scripts 19096. Command 39 gives generic_scripts 19096 a weight of 50. That script runs command 0 with text 7462. src/game/Maps/ScriptCommands.cpp:1288-1325 rolls once from 1 to 100."
+
+
+[[known_gaps]]
+description = "Azuregos omits text 9071 when Arcane Vacuum starts."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "start_list_cast"
+evidence = "vmangos d9173eca src/game/AI/CreatureAI.cpp:165-168 starts the script on cast success. LyraCore importer/src/world_import_creatures.rs:1459-1482 keeps the ID. crates/lyracore-shared/src/eventai.rs:29-50 omits this table and module/src/creatures/cycle/ctx.rs:2388-2419 has no matching callback. World Source 46417908 creature_spells 61090 slot 2 spell 21147 invokes creature_spells_scripts 21147. Command 0 uses text 9071. module/src/spell/cast/scripted_effect.rs:162 handles the threat effect separately."
+
+
+[[known_gaps]]
+description = "Spell Lists 40640, 44620 and 44630 omit text 7798 when Enrage starts."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "start_list_cast"
+evidence = "vmangos d9173eca src/game/AI/CreatureAI.cpp:165-168 starts the script on cast success. LyraCore importer/src/world_import_creatures.rs:1459-1482 keeps the ID. crates/lyracore-shared/src/eventai.rs:29-50 omits this table and module/src/creatures/cycle/ctx.rs:2388-2419 has no matching callback. World Source 46417908 creature_spells 40640 slot 1 spell 3019, 44620 slot 1 spell 3019, 44630 slot 1 spell 3019 invoke creature_spells_scripts 3019. All three slots share command 0 with text 7798. The named reaction in module/src/creatures/naxx_hazards.rs:326 uses a different spell, 28747."
+
+
+[[known_gaps]]
+description = "Guardian of Blizzard omits text 2077 when its Spell List starts spell 5."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "start_list_cast"
+evidence = "vmangos d9173eca src/game/AI/CreatureAI.cpp:165-168 starts the script on cast success. LyraCore importer/src/world_import_creatures.rs:1459-1482 keeps the ID. crates/lyracore-shared/src/eventai.rs:29-50 omits this table and module/src/creatures/cycle/ctx.rs:2388-2419 has no matching callback. World Source 46417908 creature_spells 57640 slot 1 spell 5 invokes creature_spells_scripts 57640. Command 0 uses chat type 1 and text 2077. src/game/Maps/ScriptCommands.cpp:41-68 passes the override to DoScriptText."
+
+
+[[known_gaps]]
+description = "Archmage Arugal omits text 6535 when Arugal's Curse starts."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "start_list_cast"
+evidence = "vmangos d9173eca src/game/AI/CreatureAI.cpp:165-168 starts the script on cast success. LyraCore importer/src/world_import_creatures.rs:1459-1482 keeps the ID. crates/lyracore-shared/src/eventai.rs:29-50 omits this table and module/src/creatures/cycle/ctx.rs:2388-2419 has no matching callback. World Source 46417908 creature_spells 42750 slot 1 spell 7621 invokes creature_spells_scripts 7621. Command 0 sends text 6535 to the selected target through src/game/Maps/ScriptCommands.cpp:41-68."
+
+
+[[known_gaps]]
+description = "Archmage Arugal does not move to a point ten yards from the Thundershock target one second after starting the cast."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "start_list_cast"
+evidence = "vmangos d9173eca src/game/AI/CreatureAI.cpp:165-168 starts the script on cast success. LyraCore importer/src/world_import_creatures.rs:1459-1482 keeps the ID. crates/lyracore-shared/src/eventai.rs:29-50 omits this table and module/src/creatures/cycle/ctx.rs:2388-2419 has no matching callback. World Source 46417908 creature_spells 42750 slot 2 spell 7803 invokes creature_spells_scripts 7803. Command 3 has delay 1, coordinate type 2 and x = 10. src/game/Maps/ScriptCommands.cpp:180-188 computes the point around the selected target."

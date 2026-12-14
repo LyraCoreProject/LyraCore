@@ -282,3 +282,9 @@ rung = "unit"
 path = "module/tests/battlegrounds.rs"
 function = "a_world_port_into_a_battleground_and_back_plays_the_login_effect_without_a_raid_reminder"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "With no queue settings row, a normal battleground can start with more than two extra players on one side. The shipped vmangos configuration tops up the smaller side and waits if the difference still exceeds two. LyraCore applies that check only after an Operator enables balanced invitations."
+path = "module/src/battleground/tables.rs"
+symbol = "BattlegroundQueueSettings"
+evidence = "vmangos d9173eca src/mangosd/mangosd.conf.dist.in:2932 sets Battleground.InvitationType to 1, overriding the absent-key fallback of 0 at src/game/World.cpp:787. src/game/Battlegrounds/BattleGroundMgr.cpp:587-628 checks the difference after filling both sides. LyraCore module/src/battleground/tables.rs:103-119 defaults balanced_invitations to false. module/src/battleground/queue.rs:809-819 passes it to crates/lyracore-shared/src/battleground.rs:287-322, which skips the check when false."

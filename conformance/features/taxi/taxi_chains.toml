@@ -92,3 +92,9 @@ rung = "unit"
 path = "module/src/native/aura.rs"
 function = "a_same_tick_recast_queues_duration_without_changing_fields"
 rung = "unit"
+
+[[known_gaps]]
+description = "The DBC catalogue import fails when it loads taxi route joins. The pinned Source Profile rejects taxi_path_transitions before the importer can read the path and node pairs for multi-hop flights."
+path = "importer/src/dbc.rs"
+symbol = "taxi_transitions"
+evidence = "vmangos d9173eca src/game/ObjectMgr.cpp:9361-9393 selects in_path, out_path, in_node and out_node where build_min is at most the client build. World Source 46417908 has 355 such rows for 5875. importer/src/main.rs:104-110 opens the World Source. importer/src/dbc.rs:214,934,969-982 requests the table. importer/src/source_selection.rs:62 names build_min, but importer/src/world_source.rs:280-281,302-309 calls importer/src/vmangos_profile.rs:47-58 first. importer/manifests/vmangos-4641790.json lacks the table contract. A fixture can infer a schema, while the pinned reader rejects the table."
