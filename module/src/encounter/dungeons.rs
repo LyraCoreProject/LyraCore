@@ -512,7 +512,11 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
         _ if map == blackrock_spire::MAP => blackrock_spire::halycon_died(ctx, boss),
         _ if map == wailing_caverns::MAP => wailing_caverns::died(ctx, &boss, id),
         _ if map == zulgurub::MAP => zulgurub::died(ctx, &boss, id),
-        KURINNAXX | blackfathom::AQUANIS => upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 3),
+        KURINNAXX => {
+            upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 3);
+            ruins::load_squad(ctx, instance);
+        }
+        blackfathom::AQUANIS => upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 3),
         scarlet_monastery::PAIR => scarlet_monastery::died(ctx, &boss),
         razorfen_kraul::AGATHELOS => razorfen_kraul::died(ctx, &boss),
         _ if map == SHADOWFANG => shadowfang::died(ctx, &boss, id),

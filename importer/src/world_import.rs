@@ -3317,6 +3317,16 @@ fn script_world(
         .collect::<std::collections::BTreeSet<_>>();
     let gossip = vmangos_gossip::script_roots(dump, entries)?;
     roots.extend(gossip.roots());
+    // Full profiles share script definitions. Resolve references against their
+    // common catalogue even when only one partition owns the actual placement.
+    let catalogue;
+    let scope = match args.world_profile {
+        Some(profile) if profile.imports_all_templates() => {
+            catalogue = WorldImportScope::quest_catalogue(profile)?;
+            &catalogue
+        }
+        _ => &args.scope,
+    };
     let loads = creature_population::script_loads(dump)?;
     let mut creature_spawns = std::collections::BTreeMap::new();
     for row in dump.rows("creature")?.iter() {
@@ -3325,7 +3335,7 @@ fn script_world(
             && (row.number::<u32>("spawn_flags")? & 2 == 0
                 || loads.contains(&row.number::<u64>("guid")?))
             && creature_row_kept_in_scope(
-                &args.scope,
+                scope,
                 row.number("map")?,
                 row.number("position_x")?,
                 row.number("position_y")?,
@@ -3336,9 +3346,9 @@ fn script_world(
             creature_spawns.insert(row.number("guid")?, entry);
         }
     }
-    let gameobjects = collect_gameobject_spawns(dump, &args.scope)?;
+    let gameobjects = collect_gameobject_spawns(dump, scope)?;
     let pools = gameobject_pools::collect(dump, &gameobjects.placements)?;
-    // A pooled placement spawns under its pool point's guid, which no script names.
+    // Pool members have no permanent object. Resolve their point at execution.
     let placed: Vec<&GoPlacement> = gameobjects
         .placements
         .iter()
@@ -3383,6 +3393,12 @@ fn script_world(
         roots,
         creature_spawns,
         // vmangos `ScriptCommand_RespawnGameObject` refuses a door or a fishing node.
+        pooled_gameobjects: gameobjects
+            .placements
+            .iter()
+            .filter(|p| pools.owns(p.db_guid) && !of_type(p, &[GO_DOOR, 17]))
+            .map(|p| (p.db_guid, gameobject_pools::point_guid(p.db_guid)))
+            .collect(),
         summoned_gameobjects: placed
             .iter()
             .copied()

@@ -90,6 +90,8 @@ pub(crate) struct ScriptWorld {
     pub(crate) gameobject_spawns: BTreeMap<u32, u32>,
     /// The imported spawns of `gameobject_spawns` that show only while a script summons them.
     pub(crate) summoned_gameobjects: BTreeSet<u32>,
+    /// Source guid to pool point for named despawn and respawn commands.
+    pub(crate) pooled_gameobjects: BTreeMap<u32, u64>,
     pub(crate) doors: BTreeSet<u32>,
     pub(crate) gameobject_templates: BTreeSet<u32>,
     /// Template entry to object type and trap spell, for scripted uses.

@@ -941,9 +941,7 @@ impl GameObjectCommand {
             return crate::gameobject::load_placement(ctx, scope, spawn);
         }
         let object = match self.named_spawn() {
-            Some(spawn) => objects
-                .guid()
-                .find(crate::gameobject::spawn_in(ctx, spawn, scope.1)),
+            Some(spawn) => crate::gameobject::placed_object(ctx, spawn, scope.0, scope.1),
             None => objects
                 .guid()
                 .find(target)

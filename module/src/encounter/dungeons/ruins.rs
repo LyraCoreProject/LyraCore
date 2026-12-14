@@ -15,6 +15,52 @@ const MAP: u32 = 509;
 const ANDOROV: u32 = 15471;
 const ELITE: u32 = 15473;
 
+/// instance_ruins_of_ahnqiraj::Update loads the disabled formation once,
+/// then starts Andorov's non-repeating approach to the staging area.
+pub(super) fn load_squad(ctx: &ReducerContext, instance: u64) {
+    use crate::creatures::eventai::{movement, MovementOperation, StartWaypoints};
+    let source = lyracore_package_delta::packed_creature_spawn_guid(ANDOROV, 301311);
+    let Some(leader) = ctx
+        .db
+        .game_creature_spawn()
+        .by_source_guid()
+        .filter(source)
+        .find(|spawn| spawn.map_id == MAP && spawn.instance_id == instance)
+    else {
+        return;
+    };
+    if crate::encounter::conditions::data(ctx, MAP, instance, 2) == Some(3)
+        || ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(leader.guid)
+            .is_some()
+    {
+        return;
+    }
+    if let Err(err) = crate::creatures::tick::load_creature(ctx, MAP, instance, source, true) {
+        log::warn!("Andorov squad load: {err}");
+        return;
+    }
+    if let Err(err) = set_creature_gossip_menu(ctx, leader.guid, 7048) {
+        log::warn!("Andorov gossip: {err}");
+    }
+    movement::apply(
+        ctx,
+        leader.guid,
+        crate::creatures::current_definition_revision(ctx, leader.guid),
+        MovementOperation::StartWaypoints(StartWaypoints {
+            origin: 0,
+            entry: 0,
+            guid: 0,
+            point: 0,
+            delay_ms: 0,
+            repeat: false,
+        }),
+    );
+}
+
 #[derive(Debug, Default, PartialEq)]
 struct Changes {
     menu: Option<u32>,
