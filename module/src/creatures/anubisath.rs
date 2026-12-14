@@ -230,7 +230,8 @@ pub(super) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
         }
     }
     if shared {
-        crate::encounter::dungeons::dialogue::say(ctx, unit, 11692);
+        use crate::encounter::dungeons::dialogue;
+        dialogue::say(ctx, unit, dialogue::script(-1388101));
     }
 }
 

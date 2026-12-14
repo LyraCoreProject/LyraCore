@@ -38,6 +38,10 @@ pub(crate) fn slay(ctx: &ReducerContext, killer_guid: u64) {
     if killer.is_player() || killer.dead {
         return;
     }
+    if killer.entry == 15263 {
+        crate::encounter::dungeons::temple::skeram_slay(ctx, killer);
+        return;
+    }
     if let Some(text) = kill_line(killer.entry) {
         dialogue::say(ctx, killer, text);
     }

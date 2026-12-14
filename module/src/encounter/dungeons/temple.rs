@@ -14,6 +14,11 @@ use crate::{combat as attacks, game_melee_attack, game_pending_cast, threat, tim
 use lyracore_shared::group::{event_kind, TargetIcon};
 use spacetimedb::{table, SpacetimeType};
 
+use dialogue::{game_dungeon_speech, script};
+
+const VEKNILASH: u32 = 15275;
+const VEKLOR: u32 = 15276;
+pub(super) const CTHUN: u32 = 15727;
 const PROPHET: u32 = 15263;
 const EYE: u32 = 15589;
 const FREEZE: u32 = 16245;
@@ -38,6 +43,97 @@ pub struct TempleFight {
 }
 crate::outside_table_catalog!(game_temple_fight);
 
+// instance_temple_of_ahnqiraj.cpp UpdateCThunWhisper. The mute list belongs
+// to this run, including players who leave and come back during the cooldown.
+#[derive(SpacetimeType, Clone)]
+pub struct WhisperMute {
+    pub player: u64,
+    pub remaining_ms: u64,
+}
+
+#[table(accessor = game_cthun_whispers, index(accessor = by_due, btree(columns = [due_ms])))]
+pub struct CthunWhispers {
+    #[primary_key]
+    pub instance_id: u64,
+    pub creature_guid: u64,
+    pub due_ms: u64,
+    pub interval_ms: u64,
+    pub muted: Vec<WhisperMute>,
+}
+crate::outside_table_catalog!(game_cthun_whispers);
+
+pub(super) fn start_whispers(ctx: &ReducerContext, unit: &WorldEntity) {
+    let rows = ctx.db.game_cthun_whispers();
+    if let Some(mut timer) = rows.instance_id().find(unit.instance_id) {
+        timer.creature_guid = unit.guid;
+        rows.instance_id().update(timer);
+    } else {
+        rows.insert(CthunWhispers {
+            creature_guid: unit.guid,
+            instance_id: unit.instance_id,
+            due_ms: time::now_ms(ctx) + 90000,
+            interval_ms: 90000,
+            muted: Vec::new(),
+        });
+    }
+}
+
+impl CthunWhispers {
+    fn advance(&mut self, now: u64, roll: u64) {
+        for mute in &mut self.muted {
+            mute.remaining_ms = mute.remaining_ms.saturating_sub(self.interval_ms);
+        }
+        // The source drops mutes with less than one maximum interval left.
+        self.muted.retain(|mute| mute.remaining_ms >= 60000);
+        self.interval_ms = 30000 + roll % 30001;
+        self.due_ms = now + self.interval_ms;
+    }
+}
+
+fn whispers(ctx: &ReducerContext, scope: &TickScope, now: u64) {
+    let rows = ctx.db.game_cthun_whispers();
+    let due: Vec<_> = rows
+        .by_due()
+        .filter(..=now)
+        .filter(|row| scope.owns(row.creature_guid, row.instance_id))
+        .collect();
+    let units = ctx.db.game_world_entity();
+    for mut row in due {
+        let Some(boss) = units.guid().find(row.creature_guid).filter(|u| {
+            !u.dead && u.entry == CTHUN && u.map_id == AQ && u.instance_id == row.instance_id
+        }) else {
+            rows.instance_id().delete(row.instance_id);
+            continue;
+        };
+        row.advance(now, ctx.random());
+        if !boss.in_combat()
+            && !units
+                .by_entry()
+                .filter(EYE)
+                .any(|eye| eye.instance_id == row.instance_id && eye.in_combat())
+        {
+            let players: Vec<_> = units
+                .by_cell()
+                .filter((AQ, row.instance_id))
+                .filter(|u| {
+                    u.is_player() && !u.dead && !row.muted.iter().any(|m| m.player == u.guid)
+                })
+                .map(|u| u.guid)
+                .collect();
+            if !players.is_empty() {
+                let player = players[ctx.random::<u32>() as usize % players.len()];
+                let line = script(-1531033 - (ctx.random::<u32>() % 8) as i32);
+                dialogue::say_to(ctx, boss, line, player);
+                row.muted.push(WhisperMute {
+                    player,
+                    remaining_ms: 600000,
+                });
+            }
+        }
+        rows.instance_id().update(row);
+    }
+}
+
 pub(crate) fn forget(ctx: &ReducerContext, guid: u64) {
     let rows = ctx.db.game_temple_fight();
     if let Some(row) = rows.creature_guid().find(guid) {
@@ -56,8 +152,63 @@ pub(crate) fn forget(ctx: &ReducerContext, guid: u64) {
     }
 }
 
+fn slay_line(roll: u32) -> Option<u32> {
+    // KilledUnit rolls 0..=8, leaving six outcomes silent even for images.
+    [11446, script(-1531004), script(-1531005)]
+        .get(roll as usize)
+        .copied()
+}
+
+pub(crate) fn skeram_slay(ctx: &ReducerContext, killer: WorldEntity) {
+    if killer.map_id == AQ {
+        if let Some(line) = slay_line(ctx.random::<u32>() % 9) {
+            dialogue::say(ctx, killer, line);
+        }
+    }
+}
+
+pub(crate) fn twin_home(ctx: &ReducerContext, guid: u64) {
+    let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
+        return;
+    };
+    let line = match (unit.map_id, unit.entry) {
+        (AQ, VEKLOR) => -1531025,
+        (AQ, VEKNILASH) => -1531032,
+        _ => return,
+    };
+    dialogue::say(ctx, unit, script(line));
+}
+
+fn pull_line(entry: u32, roll: u32) -> u32 {
+    match entry {
+        PROPHET => [11445, script(-1531001), script(-1531002)][(roll % 3) as usize],
+        VEKLOR => [script(-1531019), 11453][(roll % 2) as usize],
+        VEKNILASH => script(-1531026 - (roll % 4) as i32),
+        _ => unreachable!(),
+    }
+}
+
 pub(super) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
-    if unit.instance_id == 0 || !matches!(unit.entry, PROPHET | EYE) {
+    if unit.instance_id == 0 {
+        return;
+    }
+    if matches!(unit.entry, VEKNILASH | VEKLOR) {
+        if engaged && !unit.dead {
+            let line = pull_line(unit.entry, ctx.random());
+            if unit.entry == VEKLOR {
+                dialogue::after(ctx, unit, line, 3);
+            } else {
+                dialogue::say_by_guid(ctx, unit.guid, line);
+            }
+        } else if unit.entry == VEKLOR {
+            ctx.db
+                .game_dungeon_speech()
+                .creature_guid()
+                .delete(unit.guid);
+        }
+        return;
+    }
+    if !matches!(unit.entry, PROPHET | EYE) {
         return;
     }
     let guid = unit.guid;
@@ -108,6 +259,7 @@ pub(super) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
         {
             return;
         }
+        dialogue::say_by_guid(ctx, guid, pull_line(PROPHET, ctx.random()));
         (TemplePhase::Split(75), 0)
     };
     rows.insert(TempleFight {
@@ -263,15 +415,7 @@ fn split(ctx: &ReducerContext, boss: &WorldEntity, row: &mut TempleFight, thresh
         let current = current.update(ctx);
         leg::park_facing(ctx, &current, to.orientation);
         if threshold == 25 {
-            crate::native::chat::creature_sound(ctx, boss.guid, 8618, crate::chat::CHAT_YELL);
-            let _ = crate::chat::apply_send_chat_to(
-                ctx,
-                current,
-                0,
-                crate::chat::CHAT_YELL,
-                0,
-                "Prepare for the return of the ancient ones!".into(),
-            );
+            dialogue::say(ctx, current, script(-1531006));
         }
     }
     row.phase = TemplePhase::Split(threshold - 25);
@@ -351,6 +495,7 @@ fn eye_step(phase: TemplePhase, start: impl FnOnce() -> bool) -> (TemplePhase, u
 
 pub(crate) fn update(ctx: &ReducerContext, scope: &TickScope) {
     let now = time::now_ms(ctx);
+    whispers(ctx, scope, now);
     let rows = ctx.db.game_temple_fight();
     let due: Vec<_> = rows
         .by_due()
@@ -396,6 +541,49 @@ pub(crate) fn update(ctx: &ReducerContext, scope: &TickScope) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whisper_mutes_age_by_the_previous_interval_and_expire_below_one_minute() {
+        let mut timer = CthunWhispers {
+            creature_guid: 1,
+            instance_id: 2,
+            due_ms: 90000,
+            interval_ms: 90000,
+            muted: vec![WhisperMute {
+                player: 3,
+                remaining_ms: 150000,
+            }],
+        };
+        timer.advance(90000, 0);
+        assert_eq!(timer.due_ms, 120000);
+        assert_eq!(timer.muted[0].remaining_ms, 60000);
+        timer.advance(120000, 30000);
+        assert_eq!(timer.due_ms, 180000);
+        assert!(timer.muted.is_empty());
+    }
+
+    #[test]
+    fn pull_and_slay_choices_preserve_mixed_text_sources_and_silence() {
+        assert_eq!(
+            [0, 1, 2].map(|n| pull_line(PROPHET, n) as i32),
+            [11445, -1531001, -1531002]
+        );
+        assert_eq!(
+            [0, 1].map(|n| pull_line(VEKLOR, n) as i32),
+            [-1531019, 11453]
+        );
+        assert_eq!(
+            [0, 1, 2, 3].map(|n| pull_line(VEKNILASH, n) as i32),
+            [-1531026, -1531027, -1531028, -1531029]
+        );
+        assert_eq!(
+            (0..9)
+                .filter_map(slay_line)
+                .map(|id| id as i32)
+                .collect::<Vec<_>>(),
+            [11446, -1531004, -1531005]
+        );
+    }
 
     #[test]
     fn skeram_splits_strictly_and_blinks_to_three_distinct_platforms() {

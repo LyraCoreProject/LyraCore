@@ -19,7 +19,14 @@ pub struct DungeonSpeech {
 crate::outside_table_catalog!(game_dungeon_speech);
 
 pub(crate) fn clear(ctx: &ReducerContext, instance: u64) {
+    use super::temple::game_cthun_whispers;
+    ctx.db.game_cthun_whispers().instance_id().delete(instance);
     ctx.db.game_dungeon_speech().by_instance().delete(instance);
+}
+
+/// Preserve the signed DoScriptText key exactly as the importer does.
+pub(crate) const fn script(entry: i32) -> u32 {
+    entry as u32
 }
 
 pub(crate) fn say_by_guid(ctx: &ReducerContext, guid: u64, text: u32) {

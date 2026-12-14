@@ -236,6 +236,21 @@
       },
       "locked_rows": 11108
     },
+    "script_texts": {
+      "columns": {
+        "integer": [
+          "emote",
+          "entry",
+          "language",
+          "sound",
+          "type"
+        ],
+        "text": [
+          "content_default"
+        ]
+      },
+      "locked_rows": 46
+    },
     "conditions": {
       "columns": {
         "integer": [
