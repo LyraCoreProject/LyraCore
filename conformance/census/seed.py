@@ -5,7 +5,7 @@ import tomllib
 from generate import db, OUT
 
 
-def statements(path):
+def statements(path, packed=()):
     scenario = tomllib.loads(path.read_text())
     quest = scenario["steps"][0]["send"]["entry"]
     db.row_factory = sqlite3.Row
@@ -83,7 +83,7 @@ def statements(path):
         (finish, following),
     ).fetchone():
         return
-    if following not in (7, 15, 433, 2158):
+    if following not in packed and following not in (7, 15, 433, 2158):
         link = db.execute("SELECT * FROM quest_template WHERE entry=? AND patch<=10 ORDER BY patch DESC LIMIT 1", (following,)).fetchone()
         if not link:
             return
@@ -113,9 +113,14 @@ def session(path):
         yield from statements(path)
         return
     seen = set()
-    for index, entry in enumerate(path.stem.split("_")[2:]):
-        for sql in statements(OUT / f"census_quest_{entry}_delivery.toml"):
+    entries = tuple(map(int, path.stem.split("_")[2:]))
+    for index, entry in enumerate(entries):
+        for sql in statements(OUT / f"census_quest_{entry}_delivery.toml", entries):
             if "game_creature_quest " in sql:
+                relation = sql.split("VALUES (", 1)[1].split(",", 1)[1]
+                if relation in seen:
+                    continue
+                seen.add(relation)
                 for key in (9000, 9001, 9002):
                     sql = sql.replace(f"VALUES ({key},", f"VALUES ({key + index * 10},")
             if sql not in seen:
