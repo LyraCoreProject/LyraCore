@@ -18,7 +18,7 @@ def table(name, columns, rows):
     with (HERE / name).open("w") as stream:
         writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
         writer.writerow(columns.split())
-        writer.writerows(rows)
+        writer.writerows(["-" if v is None else v for v in row] for row in rows)
 
 
 def read(name):
@@ -36,18 +36,32 @@ def reference(name):
         raise ValueError(f"stale or wrong trace for {name}")
     pins = origin["provenance"]
     packets = trace["packets"]
-    phases = {(p["checkpoint"], p["opcode"]) for p in packets}
     entry = int(name.split("_")[2]) if re.fullmatch(r"census_quest_\d+_(delivery|choice_[01])", name) else None
-    if entry and not ({("accept", 169), ("complete", 397), ("turn_in", 401)} <= phases and
-                      any(p["checkpoint"] == "turn_in" and p["opcode"] == 401 and
-                          p["fields"]["entry"]["value"] == entry for p in packets)):
+    if entry and not transaction(packets, entry):
         entry = None
     return (name, digest(case), digest(path), pins["source_commit"], pins["database_commit"], pins["binary_sha256"], entry)
+
+
+def transaction(packets, entry):
+    def log_values(phase):
+        return [obj["value"]["values"]["value"] for p in packets
+                if p["checkpoint"] == phase and p["opcode"] == 169
+                for obj in p["fields"]["objects"]["value"] if "values" in obj["value"]]
+
+    def received(phase, opcode):
+        return any(p["checkpoint"] == phase and p["opcode"] == opcode and
+                   p["fields"]["entry"]["value"] == entry for p in packets)
+
+    return (any(fields.get("field_198", {}).get("value") == entry for fields in log_values("accept"))
+            and received("complete", 397) and received("turn_in", 401)
+            and any(fields.get("field_198", {}).get("value") == 0 for fields in log_values("turn_in")))
 
 
 def signature(d):
     path = tuple(d["field_path"])
     if d["checkpoint"] == "opening" or d["rule"] in {"time_tolerance", "wall_clock", "packet_timing"}:
+        return None
+    if d["opcode"] == 392 and path in {("title",), ("objectives",), ("details",)}:
         return None
     if d["opcode"] == 397 and path in {("text",), ("title",)}:
         return None
@@ -60,6 +74,8 @@ def report(run):
     revision = (run / "revision").read_text().strip()
     traces = [reference(p.stem) for p in sorted((D / "traces").glob("census_*.json"))]
     table("traces.tsv", "id scenario_sha256 trace_sha256 reference database binary_sha256 ordinary_quest", traces)
+    if len({row[3:6] for row in traces}) > 1:
+        raise ValueError("Reference pins changed. Refresh recordings before combining results.")
     clusters = defaultdict(set)
     results = []
     for name, case_hash, trace_hash, *_, quest in traces:
@@ -95,7 +111,10 @@ def report(run):
     eligible = sum(r["group"] == "ordinary_candidate" for r in scope)
     coordinated = sum(r["group"] == "coordinated" for r in scope)
     distinct = len({r[1] for r in completed})
-    headline = f"Ordinary quest transactions {passed}/{n} passed ({pct}) across {distinct} distinct quests."
+    rejected = sum(1 for row in read("delivery.tsv")
+                   if (D / "recordings" / f"{row['id']}.{row['sha256']}").exists()
+                   and not (D / "traces" / f"{row['id']}.json").exists())
+    headline = f"Ordinary quest transactions {passed}/{n} passed ({pct}) across {distinct} distinct quest{"s" if distinct != 1 else ""}."
     print(headline)
     print(f"{len(results)} verified quest traces, {len(queue)} signatures", queue[:3])
     (HERE / "clusters.md").write_text(f"""# Ordinary quest transactions
@@ -109,6 +128,7 @@ def report(run):
 | Raid or coordinated, separate and unmeasured | {coordinated} |
 | Elite, PvP or dungeon, awaiting group review | {len(scope)-eligible-coordinated} |
 | Generated ordinary delivery and choice cases | {len(read('delivery.tsv'))+2} |
+| Rejected delivery recordings at the current scenario hash | {rejected} |
 | Verified ordinary transactions | {len(results)} |
 | Replayed transactions | {n} |
 | Failed replay setup | {sum(r[2]=='setup_failed' for r in results)} |

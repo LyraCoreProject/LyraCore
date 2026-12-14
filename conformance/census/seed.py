@@ -36,3 +36,18 @@ def statements(path):
         yield f"INSERT INTO game_creature_template (entry,name,subname,display_id,level,health,faction_template,npc_flags,unit_flags,creature_type,creature_family,type_flags,rank,scale,base_attack_time_ms,money_min,money_max,max_level,max_level_health,aggro_range,damage_min,damage_max,armor,pickpocket_loot_id,skin_loot_id,trainer_type,trainer_class) VALUES ({entry},'Giver','',{c['display_id1']},{c['level_min']},1,{c['faction']},{c['npc_flags']},0,{c['type']},0,0,0,1.0,1500,0,0,{c['level_min']},1,0,0,0,0,0,0,0,0)"
     for role, npc in enumerate((npcs["npc"], npcs.get("finish", npcs["npc"]))):
         yield f"INSERT INTO game_creature_quest (id,creature_entry,quest_entry,role) VALUES ({9000+role},{npc},{quest},{role})"
+    following = q["NextQuestInChain"]
+    finish = npcs.get("finish", npcs["npc"])
+    if not following or not db.execute(
+        "SELECT 1 FROM creature_questrelation WHERE id=? AND quest=? AND 10 BETWEEN patch_min AND patch_max",
+        (finish, following),
+    ).fetchone():
+        return
+    if following not in (7, 15, 433, 2158):
+        link = db.execute("SELECT * FROM quest_template WHERE entry=? AND patch<=10 ORDER BY patch DESC LIMIT 1", (following,)).fetchone()
+        if not link:
+            return
+        yield f"INSERT INTO game_quest_template (entry,min_level,quest_level,title,reward_money,reward_xp) VALUES ({following},{link['MinLevel']},{max(0, link['QuestLevel'])},'Next quest',{max(0, link['RewOrReqMoney'])},{link['RewXP']})"
+        yield f"INSERT INTO game_quest_text (quest_entry,details,objectives,offer_reward_text,request_items_text) VALUES ({following},'Details','Objectives','Reward','Request')"
+    if following != 433 or finish != 1977:
+        yield f"INSERT INTO game_creature_quest (id,creature_entry,quest_entry,role) VALUES (9002,{finish},{following},0)"
