@@ -842,6 +842,9 @@ fn relocate(
         e.orientation = o;
         e.movement_flags = 0;
         e.instance_id = instance_id;
+        if changes_partition {
+            crate::instance::record_visit(ctx, &e);
+        }
         if let Some(area) = &destination_area {
             e.zone_id = crate::terrain::zone_of(area);
             // vmangos runs the exploration check on near teleport, even within one grid cell.

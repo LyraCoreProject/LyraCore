@@ -856,6 +856,7 @@ pub(crate) fn apply_player_login(
     let rest_state = character.rest_state;
     chars.guid().update(character);
     if let Some(mut entity) = ctx.db.game_world_entity().guid().find(character_guid) {
+        crate::instance::record_visit(ctx, &entity);
         let previous_bytes = entity.player_bytes_2;
         crate::rest::set_rest_state_byte(&mut entity, rest_state);
         let at = crate::world::position(ctx, &entity);

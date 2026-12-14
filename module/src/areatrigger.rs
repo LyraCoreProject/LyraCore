@@ -657,6 +657,7 @@ fn teleport(
             Ok(id) => id,
             Err(
                 refusal @ (crate::instance::EntryRefusal::Full
+                | crate::instance::EntryRefusal::TooManyInstances
                 | crate::instance::EntryRefusal::InCombat),
             ) => {
                 crate::native::instance::abort_entry(ctx, player_guid, target_map, refusal);

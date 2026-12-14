@@ -116,7 +116,7 @@ pub(crate) enum Admitted {
 }
 
 impl Admitted {
-    // Peer calls carry the reducer refusal as text. Match only the two
+    // Peer calls carry the reducer refusal as text. Match only the
     // gameplay refusals and leave transport errors on the generic notice.
     fn entry_refusal(&self) -> Option<instance::EntryRefusal> {
         let Self::Refused(reason) = self else {
@@ -124,6 +124,7 @@ impl Admitted {
         };
         [
             instance::EntryRefusal::Full,
+            instance::EntryRefusal::TooManyInstances,
             instance::EntryRefusal::InCombat,
         ]
         .into_iter()
@@ -525,6 +526,10 @@ fn admit(
             decoded.map,
             ctx.database_identity(),
         );
+    }
+    if source != ctx.database_identity() {
+        let run = instance::bound_run(ctx, guid, decoded.map);
+        instance::check_hourly_limit(ctx, decoded.actor.account_id, run)?;
     }
     let instance_id = instance::resolve_or_create_instance(ctx, guid, decoded.map)?;
     if let Some(mut instance) = ctx.db.game_instance().instance_id().find(instance_id) {
