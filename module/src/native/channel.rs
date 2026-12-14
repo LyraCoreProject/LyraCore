@@ -203,13 +203,17 @@ fn roster(
         Ok(())
     } else {
         let viewer = crate::helpers::account_rank(ctx, actor.guid);
+        let limit = crate::config::server_config(ctx).gm_level_in_who_list;
         let mut members = crate::channel::members_in_join_order(ctx, channel.channel_id)
             .into_iter()
             .filter(|member| {
-                super::social::listed_for(
-                    viewer,
+                super::social::Listing::for_character(
+                    ctx,
+                    member.character_guid,
                     crate::helpers::account_rank(ctx, member.character_guid),
+                    limit,
                 )
+                .listed_for(viewer)
             })
             .map(|member| (member.character_guid, member.member_flags))
             .collect::<Vec<_>>();

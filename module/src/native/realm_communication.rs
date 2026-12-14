@@ -2080,6 +2080,7 @@ pub(super) mod fixture_parts {
                 release_timer: false,
                 next_save_micros: i64::MAX,
                 cinematic_active: false,
+                invisibility_rank: None,
             });
             ctx.db
                 .game_native_conformance_connection()

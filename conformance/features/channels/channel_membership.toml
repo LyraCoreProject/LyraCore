@@ -8,8 +8,10 @@ dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["channel_membership"]
 deliberate_deviations = []
+known_gaps = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/social.rs", function = "staff_rank_and_public_listing_limit_are_independent", rung = "unit" },
     { path = "module/tests/chat_channel_moderation.rs", function = "staff_can_join_and_leave_both_factions_except_on_restricted_channels", rung = "durable_module" },
     { path = "module/tests/chat_channel_moderation.rs", function = "invite_notifies_the_target_and_follows_faction_and_ban_rules", rung = "durable_module" },
     { path = "module/tests/chat_channels.rs", function = "special_channels_apply_creation_and_account_rules", rung = "durable_module" },
@@ -27,9 +29,3 @@ symbol = "WorldSession::HandleJoinChannelOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Channel lists use the shipped staff visibility limit of 3 and account ranks. A configured limit or a separate invisibility rank can change the vmangos roster."
-path = "module/src/native/channel.rs"
-symbol = "roster"
-evidence = "vmangos d9173eca Chat/Channel.cpp 520-552 checks GM.InWhoList.Level and global visibility. LyraCore shares the friend list visibility rule."

@@ -462,6 +462,7 @@ fn open_world_session(
         release_timer,
         cinematic_active,
         next_save_micros: super::save::first(ctx),
+        invisibility_rank: None,
     });
 }
 
