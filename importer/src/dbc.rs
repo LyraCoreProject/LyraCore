@@ -138,6 +138,30 @@ pub(crate) fn catalogue(table: &'static str, rows: Vec<Row>) -> TableLoad {
     TableLoad::new(lyracore_package_delta::DBC_FAMILY, table, rows)
 }
 
+fn transport_animation(
+    table: &wow_dbc::vanilla_tables::transport_animation::TransportAnimation,
+) -> Result<TableLoad> {
+    let mut nodes = BTreeMap::new();
+    for row in table.rows() {
+        let time = u32::try_from(row.time_index)?;
+        let key = (u64::from(row.transport) << 32) | u64::from(time);
+        nodes.insert(
+            key,
+            Row::new()
+                .with("key", key)
+                .with("entry", row.transport)
+                .with("time_ms", time)
+                .with("x", row.location_x)
+                .with("y", row.location_y)
+                .with("z", row.location_z),
+        );
+    }
+    Ok(catalogue(
+        "game_transport_animation",
+        nodes.into_values().collect(),
+    ))
+}
+
 pub(crate) fn catalogue_loads(
     data_dir: &str,
     mount_dump: &(impl crate::dump::TableRows + ?Sized),
@@ -308,6 +332,7 @@ pub(crate) fn catalogue_loads(
     ]);
     loads.extend(taxi);
     loads.push(transports.load);
+    loads.push(transport_animation(&read_table(&mut chain)?)?);
     Ok(loads)
 }
 
@@ -2304,6 +2329,13 @@ pub(crate) mod tests {
             "INSERT INTO taxi_path_transitions VALUES (70,71,1,0,5875);",
         );
         let mut loads = vec![
+            transport_animation(&wow_dbc::vanilla_tables::transport_animation::TransportAnimation {
+                rows: vec![wow_dbc::vanilla_tables::transport_animation::TransportAnimationRow {
+                    id: wow_dbc::vanilla_tables::transport_animation::TransportAnimationKey::new(1),
+                    transport: 123, time_index: 0, location_x: 1.0, location_y: 0.0, location_z: 1.0,
+                    sequence: wow_dbc::vanilla_tables::animation_data::AnimationDataKey::new(0),
+                }]
+            }).unwrap(),
             auction_houses(&DbcAuctionHouse {
                 rows: vec![auction_house_row(
                     7,

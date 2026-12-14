@@ -75,7 +75,7 @@ use crate::spell::tables::{
 };
 use crate::stats::{game_crit_per_agility, game_dodge_per_agility};
 use crate::trainer::{game_trainer_greeting, game_trainer_prerequisite, game_trainer_race};
-use crate::transport::game_transport;
+use crate::transport::{game_transport, game_transport_animation};
 use crate::{
     game_area, game_area_trigger, game_areatrigger_teleport, game_auction_house,
     game_char_base_info, game_class_level_stats, game_createinfo_action, game_createinfo_spell,
@@ -630,6 +630,9 @@ fn whole_dbc_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Resu
         "game_taxi_path_node" => keyed!(db, mode, rows, game_taxi_path_node.id, |_| true),
         "game_taxi_path_transition" => {
             keyed!(db, mode, rows, game_taxi_path_transition.id, |_| true)
+        }
+        "game_transport_animation" => {
+            keyed!(db, mode, rows, game_transport_animation.key, |_| true)
         }
         "game_transport" => keyed!(db, mode, rows, game_transport.entry, |_| true),
         _ => Err(format!(

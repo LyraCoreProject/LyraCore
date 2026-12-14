@@ -13,6 +13,218 @@ use timetable::{PathPoint, Pose, Timetable};
 const CARRY_TICK_MICROS: i64 = 500_000;
 const BOARDING_REACH_YD: f32 = 30.0;
 
+#[table(accessor = game_transport_animation, index(accessor = by_entry, btree(columns = [entry])))]
+pub struct TransportAnimation {
+    #[primary_key]
+    pub key: u64,
+    pub entry: u32,
+    pub time_ms: u32,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+}
+
+#[table(accessor = game_elevator_passenger, index(accessor = by_elevator, btree(columns = [elevator])))]
+pub struct ElevatorPassenger {
+    #[primary_key]
+    pub character_guid: u64,
+    pub elevator: u64,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub orientation: f32,
+}
+
+crate::outside_table_catalog!(game_transport_animation, game_elevator_passenger);
+crate::character_owned!(delete, fn sweep_delete_game_elevator_passenger(ctx, character_guid) {
+    ctx.db.game_elevator_passenger().character_guid().delete(character_guid);
+});
+crate::character_owned!(not_transported, fn sweep_transfer_game_elevator_passenger());
+
+pub(crate) fn elevator_age(ctx: &ReducerContext, object: &crate::gameobject::GameObject) -> u64 {
+    (crate::time::now(ctx)
+        .to_micros_since_unix_epoch()
+        .saturating_sub(object.created_at.to_micros_since_unix_epoch()))
+    .max(0) as u64
+        / 1000
+}
+
+fn animated_offset(
+    nodes: &[TransportAnimation],
+    elapsed: u64,
+    rotation: [f32; 4],
+) -> Option<[f32; 3]> {
+    let duration = u64::from(nodes.last()?.time_ms);
+    let at = elapsed.checked_rem(duration)? as u32;
+    let index = nodes.partition_point(|n| n.time_ms < at);
+    let next = nodes.get(index)?;
+    let prev = &nodes[index.saturating_sub(1)];
+    let fraction = if prev.time_ms == next.time_ms {
+        0.0
+    } else {
+        (at - prev.time_ms) as f32 / (next.time_ms - prev.time_ms) as f32
+    };
+    let x = prev.x + (next.x - prev.x) * fraction;
+    let y = prev.y + (next.y - prev.y) * fraction;
+    let z = prev.z + (next.z - prev.z) * fraction;
+    // ElevatorTransport::Update applies the local quaternion and reverses the vanilla Y axis.
+    let [i, j, k, w] = rotation;
+    let (a, b, c) = (
+        2.0 * (j * z - k * y),
+        2.0 * (k * x - i * z),
+        2.0 * (i * y - j * x),
+    );
+    Some([
+        x + w * a + j * c - k * b,
+        -(y + w * b + k * a - i * c),
+        z + w * c + i * b - j * a,
+    ])
+}
+
+fn elevator_pose(ctx: &ReducerContext, id: u64) -> Option<(Pose, u64)> {
+    use crate::gameobject::{game_gameobject, game_gameobject_template};
+    let object = ctx
+        .db
+        .game_gameobject()
+        .guid()
+        .find(id)
+        .filter(|o| !o.despawned)?;
+    let entry = object.template_entry;
+    if ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(entry)?
+        .type_id
+        != lyracore_shared::constants::go_type::ELEVATOR
+    {
+        return None;
+    }
+    let mut nodes: Vec<_> = ctx
+        .db
+        .game_transport_animation()
+        .by_entry()
+        .filter(entry)
+        .collect();
+    nodes.sort_unstable_by_key(|n| n.time_ms);
+    let [dx, dy, dz] = animated_offset(
+        &nodes,
+        elevator_age(ctx, &object),
+        [
+            object.rotation_0,
+            object.rotation_1,
+            object.rotation_2,
+            object.rotation_3,
+        ],
+    )?;
+    Some((
+        Pose {
+            map_id: object.map_id,
+            position: [object.x + dx, object.y + dy, object.z + dz],
+            orientation: object.orientation,
+        },
+        object.instance_id,
+    ))
+}
+
+fn board_elevator(
+    ctx: &ReducerContext,
+    mover: &WorldEntity,
+    tail: &TransportInfo,
+    reported: [f32; 4],
+) -> Option<[f32; 4]> {
+    let elevator = crate::gameobject::script::server_id(ctx, tail.guid.guid());
+    let (pose, instance) = elevator_pose(ctx, elevator)?;
+    let offset = [
+        tail.position.x,
+        tail.position.y,
+        tail.position.z,
+        tail.orientation,
+    ];
+    if (pose.map_id, instance) != (mover.map_id, mover.instance_id)
+        || offset.iter().any(|v| !v.is_finite())
+        || offset[..3].iter().any(|v| v.abs() > BOARDING_REACH_YD)
+    {
+        return None;
+    }
+    let world = pose.carry(offset);
+    if (world[0] - reported[0]).hypot(world[1] - reported[1]) > BOARDING_REACH_YD
+        || (world[2] - reported[2]).abs() > BOARDING_REACH_YD
+    {
+        return None;
+    }
+    leave(ctx, mover.guid);
+    ctx.db.game_elevator_passenger().insert(ElevatorPassenger {
+        character_guid: mover.guid,
+        elevator,
+        x: offset[0],
+        y: offset[1],
+        z: offset[2],
+        orientation: offset[3],
+    });
+    arm_carry(ctx, elevator);
+    Some(world)
+}
+
+fn carry_elevator(ctx: &ReducerContext, id: u64) {
+    let passengers = ctx.db.game_elevator_passenger();
+    let riders: Vec<_> = passengers.by_elevator().filter(id).collect();
+    let pose = elevator_pose(ctx, id);
+    if riders.is_empty() || pose.is_none() {
+        ctx.db
+            .game_transport_carry_schedule()
+            .scheduled_id()
+            .delete(id);
+    }
+    for rider in riders {
+        if let Some((pose, instance)) = pose.as_ref() {
+            if let Some(unit) = ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(rider.character_guid)
+                .filter(|u| {
+                    u.map_id == pose.map_id
+                        && u.instance_id == *instance
+                        && u.movement_flags & ON_TRANSPORT != 0
+                })
+            {
+                carry(
+                    ctx,
+                    unit,
+                    pose.carry([rider.x, rider.y, rider.z, rider.orientation]),
+                );
+                continue;
+            }
+        }
+        passengers.character_guid().delete(rider.character_guid);
+    }
+}
+
+#[test]
+fn elevator_interpolates_flips_y_and_carries_a_stationary_passenger() {
+    let node = |time_ms, z| TransportAnimation {
+        key: 0,
+        entry: 1,
+        time_ms,
+        x: 0.0,
+        y: 2.0,
+        z,
+    };
+    let nodes = [node(0, 0.0), node(1000, 10.0), node(2000, 0.0)];
+    let at = |t| {
+        Pose {
+            map_id: 0,
+            position: animated_offset(&nodes, t, [0.0, 0.0, 0.0, 1.0]).unwrap(),
+            orientation: 0.0,
+        }
+        .carry([1.0, 0.0, 1.0, 0.0])
+    };
+    assert_eq!(at(500), [1.0, -2.0, 6.0, 0.0]);
+    assert_eq!(at(1000), [1.0, -2.0, 11.0, 0.0]);
+    assert_eq!(at(2500), at(500));
+}
+
 /// One imported MO_TRANSPORT route; docs/schema.md defines `period_ms` and `map_id`.
 #[table(
     accessor = game_transport,
@@ -489,6 +701,13 @@ pub(crate) fn passenger_moved(
     if !mover.is_player() {
         return None;
     }
+    if let Some(tail) = transport.filter(|t| lyracore_shared::guid::is_gameobject(t.guid.guid())) {
+        return board_elevator(ctx, mover, tail, reported);
+    }
+    ctx.db
+        .game_elevator_passenger()
+        .character_guid()
+        .delete(mover.guid);
     let passengers = ctx.db.game_transport_passenger();
     let aboard = passengers.character_guid().find(mover.guid);
     let Some(tail) = transport.filter(|_| mover.instance_id == 0) else {
@@ -705,6 +924,10 @@ pub(crate) fn resume(ctx: &ReducerContext, character: &mut crate::character::Cha
 }
 
 pub(crate) fn leave(ctx: &ReducerContext, character_guid: u64) {
+    ctx.db
+        .game_elevator_passenger()
+        .character_guid()
+        .delete(character_guid);
     if ctx
         .db
         .game_transport_passenger()
@@ -746,6 +969,11 @@ pub(crate) fn rejoin(ctx: &ReducerContext, character_guid: u64) {
 pub(crate) fn reboard(ctx: &ReducerContext, passenger: TransportPassenger) {
     leave(ctx, passenger.character_guid);
     let scheduled_id = u64::from(passenger.transport_entry);
+    arm_carry(ctx, scheduled_id);
+    ctx.db.game_transport_passenger().insert(passenger);
+}
+
+fn arm_carry(ctx: &ReducerContext, scheduled_id: u64) {
     let schedules = ctx.db.game_transport_carry_schedule();
     if schedules.scheduled_id().find(scheduled_id).is_none() {
         schedules.insert(TransportCarrySchedule {
@@ -756,7 +984,6 @@ pub(crate) fn reboard(ctx: &ReducerContext, passenger: TransportPassenger) {
             ),
         });
     }
-    ctx.db.game_transport_passenger().insert(passenger);
 }
 
 pub(crate) fn passenger(ctx: &ReducerContext, character_guid: u64) -> Option<TransportPassenger> {
@@ -778,6 +1005,10 @@ pub(crate) fn passenger_on_map(
 #[reducer]
 pub fn carry_transport_passengers(ctx: &ReducerContext, schedule: TransportCarrySchedule) {
     if !crate::time::scheduler_authorized(ctx) {
+        return;
+    }
+    if lyracore_shared::guid::is_gameobject(schedule.scheduled_id) {
+        carry_elevator(ctx, schedule.scheduled_id);
         return;
     }
     let passengers: Vec<_> = u32::try_from(schedule.scheduled_id)

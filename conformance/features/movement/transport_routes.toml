@@ -9,7 +9,9 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["transport_boarding", "transport_passenger"]
 deliberate_deviations = []
 prerequisites = []
+known_gaps = []
 tests = [
+    { path = "module/src/transport/mod.rs", function = "elevator_interpolates_flips_y_and_carries_a_stationary_passenger", rung = "unit" },
     { path = "module/src/native/world.rs", function = "mac_worldport_heartbeat_preserves_the_transport_offsets", rung = "unit" },
     { path = "module/src/transport/timetable.rs", function = "curved_segment_distance_uses_three_chords", rung = "unit" },
 ]
@@ -21,9 +23,3 @@ symbol = "ShipTransport::Update"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "An animated elevator does not carry a stationary Passenger along its route on the server. vmangos updates the Passenger’s position as the elevator moves between animation nodes."
-path = "module/src/transport/mod.rs"
-symbol = "passenger_moved"
-evidence = "Source reading at c16fa4b8f. passenger_moved resolves boarding through find and entry_of, which accepts only MO_TRANSPORT guids. importer/src/transport.rs catalogue admits only type 15 taxi routes. module/src/world/plausibility.rs:263 explicitly distinguishes elevator riders. At vmangos d9173eca src/game/Maps/Map.cpp:568 LoadElevatorTransports loads GAMEOBJECT_TYPE_TRANSPORT entries by map. src/game/Transports/Transport.cpp:383-435 ElevatorTransport::Create and Update use TransportMgr.h GetTransportAnimInfo and GetPrevAnimNode/GetNextAnimNode to interpolate the elevator position and call UpdatePassengerPositions."
