@@ -10,6 +10,7 @@ scenarios = ["talent_learning"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/pet.rs", function = "a_paid_talent_reset_returns_the_voidwalkers_soul_shard_once", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/values/tests.rs", function = "talent_reset_combines_points_and_coinage", rung = "unit" },
     { path = "module/src/talent.rs", function = "requested_rank_is_zero_based_and_costs_only_the_difference", rung = "unit" },
     { path = "module/src/talent.rs", function = "talent_spells_count_without_rows_and_empty_slots_never_count", rung = "unit" },
@@ -33,9 +34,3 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
-
-[[known_gaps]]
-description = "A paid reset dismisses the pet without returning any reagents for the spell that summoned it."
-path = "module/src/talent.rs"
-symbol = "do_reset_talents"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:4146 passes PET_SAVE_REAGENTS. Pet.cpp:1052 reads UNIT_CREATED_BY_SPELL and returns each reagent that fits. module/src/creatures/pet.rs summon_pet takes the creature entry without the summoning spell ID, and dismiss_live_pet only removes the pet."

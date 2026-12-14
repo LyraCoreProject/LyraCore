@@ -971,7 +971,7 @@ fn refund_reagents<E>(
     }
 }
 
-pub(crate) fn dismiss_for_flight(ctx: &ReducerContext, owner_guid: u64) {
+pub(crate) fn dismiss_with_reagent_refund(ctx: &ReducerContext, owner_guid: u64) {
     use crate::{game_live_pet_kind, game_spell_reagent, items};
 
     let Some(pet) = pet_of(ctx, owner_guid) else {
@@ -1394,6 +1394,24 @@ pub(crate) fn despawn_pet(ctx: &ReducerContext, pet_guid: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_paid_talent_reset_returns_the_voidwalkers_soul_shard_once() {
+        let mut refunded = Vec::new();
+        refund_reagents(
+            vec![crate::SpellReagent {
+                id: 697 << 3,
+                spell_id: 697,
+                item_entry: 6265,
+                count: 1,
+            }],
+            |entry, count| {
+                refunded.push((entry, count));
+                Ok::<_, ()>(())
+            },
+        );
+        assert_eq!(refunded, [(6265, 1)]);
+    }
 
     #[test]
     fn flight_refunds_try_each_summon_reagent_in_slot_order_even_after_a_full_bag() {

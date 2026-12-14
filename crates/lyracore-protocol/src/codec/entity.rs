@@ -327,6 +327,9 @@ pub fn skill_slot_layout(class_b: u8, learned: &[SkillView]) -> Vec<SkillSlot> {
             ..Default::default()
         })
         .collect();
+    // The 5875 Battle Shout purchase puts Fury in descriptor 13. Leave
+    // unrepresented starting lines empty and fill holes before appending.
+    const FURY_SLOT: usize = 13;
     for row in learned {
         let Ok(skill) = Skill::try_from(row.line) else {
             continue;
@@ -338,9 +341,16 @@ pub fn skill_slot_layout(class_b: u8, learned: &[SkillView]) -> Vec<SkillSlot> {
             temporary_bonus: row.temporary_bonus,
             permanent_bonus: row.permanent_bonus,
         };
-        match lines.iter_mut().find(|entry| entry.line == slot.line) {
-            Some(entry) => *entry = slot,
-            None => lines.push(slot),
+        match lines.iter().position(|entry| entry.line == slot.line) {
+            Some(index) => lines[index] = slot,
+            None if class_b == 1 && skill == Skill::Fury && lines.len() <= FURY_SLOT => {
+                lines.resize(FURY_SLOT, SkillSlot::default());
+                lines.push(slot);
+            }
+            None => match lines.iter_mut().find(|entry| entry.line == 0) {
+                Some(empty) => *empty = slot,
+                None => lines.push(slot),
+            },
         }
     }
     lines

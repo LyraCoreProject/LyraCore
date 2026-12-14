@@ -12,7 +12,7 @@ use lyracore_shared::{
 use spacetimedb::{ConnectionId, ReducerContext};
 
 use super::{Rollback, Unhandled};
-use crate::meeting_stone::{self, game_meeting_stone_seeker, SeekerFacts, StoneOpError};
+use crate::meeting_stone::{self, SeekerFacts, StoneOpError};
 
 pub(super) fn receive(
     ctx: &ReducerContext,
@@ -207,14 +207,7 @@ fn join_area(
 // A solo INFO requests an offline restore, not a query of the active queue.
 // Only a party reports an already active entry (LFGHandler::HandleMeetingStoneInfoOpcode).
 fn queue_info(ctx: &ReducerContext, guid: u64) -> (u32, u8) {
-    let party_area = ctx
-        .db
-        .game_meeting_stone_seeker()
-        .character_guid()
-        .find(guid)
-        .filter(|seeker| seeker.group_id != 0)
-        .map(|seeker| seeker.area_id);
-    info_reply(party_area)
+    info_reply(meeting_stone::party_area(ctx, guid))
 }
 
 fn info_reply(party_area: Option<u32>) -> (u32, u8) {

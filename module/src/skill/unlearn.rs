@@ -98,9 +98,7 @@ pub(crate) fn drop_skill(ctx: &ReducerContext, guid: u64, skill_line: u32) {
     for (_, spell_id) in abilities {
         forgetting_order(ctx, guid, spell_id, &mut seen, &mut order);
     }
-    for spell_id in order {
-        crate::spell::forget_spell(ctx, guid, spell_id);
-    }
+    crate::spell::spellbook::forget_spells(ctx, guid, &order);
     crate::quest::forget_quests_requiring_skill(ctx, guid, skill_line);
     crate::spell::recompute_sheet(ctx, guid);
 }
