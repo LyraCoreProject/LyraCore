@@ -8,7 +8,7 @@ use crate::{
     game_creature_template, game_melee_attack, game_world_entity, CreatureTemplate, WorldEntity,
 };
 
-use super::hunter_pet::{PetKind, PetPresence};
+use super::hunter_pet::PetKind;
 use super::pet_spell::{ACT_COMMAND, ACT_REACTION};
 use super::spawn::{build_creature_entity, CreatureSpawn};
 use crate::spell::{CastGateRefusal, CastRefusalReason};
@@ -46,6 +46,9 @@ pub struct PetCommand {
     /// A chase interrupted Follow. Keep this even if combat deletes the victim row.
     #[default(false)]
     pub resume_follow: bool,
+    /// The owner can still address its pet after combat tears down the live unit.
+    #[default(None::<PetCorpse>)]
+    pub corpse: Option<PetCorpse>,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy)]
@@ -55,6 +58,82 @@ pub struct PetStayPosition {
     pub x: f32,
     pub y: f32,
     pub z: f32,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy)]
+pub struct PetCorpse {
+    pub hunter_pet_id: u64,
+    pub decay_ms: u64,
+    pub at: PetStayPosition,
+}
+
+impl PetCorpse {
+    fn present(&self, now_ms: u64, map: u32, instance: u64, pos: crate::world::Position) -> bool {
+        now_ms < self.decay_ms
+            && (map, instance) == (self.at.map_id, self.at.instance_id)
+            && (pos.x - self.at.x)
+                .hypot(pos.y - self.at.y)
+                .hypot(pos.z - self.at.z)
+                <= 120.0
+    }
+}
+
+// Pet::SetDeathState keeps a Hunter pet for an hour and a summoned pet for 15 seconds.
+pub(super) fn remember_corpse(ctx: &ReducerContext, live: &WorldEntity, hunter_pet_id: u64) {
+    if !super::pet_power::is_character_pet(live) {
+        return;
+    }
+    let pos = crate::world::position(ctx, live);
+    let mut row = current_orders(ctx, live.owner_guid);
+    row.command_target = 0;
+    row.corpse = Some(PetCorpse {
+        hunter_pet_id,
+        decay_ms: crate::time::now_ms(ctx).saturating_add(if hunter_pet_id == 0 {
+            15_000
+        } else {
+            3_600_000
+        }),
+        at: PetStayPosition {
+            map_id: live.map_id,
+            instance_id: live.instance_id,
+            x: pos.x,
+            y: pos.y,
+            z: pos.z,
+        },
+    });
+    set_pet_command(ctx, row);
+}
+
+/// Once a corpse decays or its owner leaves, coming back cannot recover it.
+pub(super) fn expire_corpses(ctx: &ReducerContext) {
+    let now = crate::time::now_ms(ctx);
+    let commands = ctx.db.game_pet_command();
+    for row in commands.iter() {
+        let Some(corpse) = row.corpse else { continue };
+        let owner = ctx.db.game_world_entity().guid().find(row.owner_guid);
+        if !owner.is_some_and(|owner| {
+            corpse.present(
+                now,
+                owner.map_id,
+                owner.instance_id,
+                crate::world::position(ctx, &owner),
+            )
+        }) {
+            commands.owner_guid().delete(row.owner_guid);
+        }
+    }
+}
+
+pub(super) fn corpse(ctx: &ReducerContext, owner: &WorldEntity) -> Option<PetCorpse> {
+    let corpse = current_orders(ctx, owner.guid).corpse?;
+    corpse
+        .present(
+            crate::time::now_ms(ctx),
+            owner.map_id,
+            owner.instance_id,
+            crate::world::position(ctx, owner),
+        )
+        .then_some(corpse)
 }
 
 crate::character_owned!(delete, fn sweep_delete_game_pet_command(ctx, character_guid) {
@@ -101,6 +180,7 @@ pub(crate) fn current_orders(ctx: &ReducerContext, owner_guid: u64) -> PetComman
             stay: None,
             command_follow: false,
             resume_follow: false,
+            corpse: None,
         });
     // Older rows stored Attack in place of the movement command.
     if row.command != CMD_STAY {
@@ -131,6 +211,7 @@ pub(crate) fn give_orders(ctx: &ReducerContext, owner_guid: u64, command: u8, re
             stay: None,
             command_follow: false,
             resume_follow: false,
+            corpse: None,
         },
     );
 }
@@ -712,9 +793,7 @@ pub(crate) fn check_caster_pet(
             ))
         };
     }
-    let dead = pet.is_some()
-        || super::hunter_pet_for_owner(ctx, caster.guid)
-            .is_some_and(|pet| PetPresence::of(pet.presence) == PetPresence::Dead);
+    let dead = pet.is_some() || corpse(ctx, caster).is_some();
     Err(if dead {
         CastGateRefusal::other(CastRefusalReason::TargetDead, "the caster's pet is dead")
     } else {
@@ -898,8 +977,8 @@ pub(crate) fn summon_pet(ctx: &ReducerContext, caster_guid: u64, entry: u32, spe
             let mut pet = build_pet_entity(ctx, &caster, &tmpl, at);
             super::pet_stats::take_level(ctx, &mut pet, PetKind::Summoned, caster.level);
             let pet_guid = pet.guid;
+            super::mark_summoned_pet(ctx, &pet, spell_id);
             super::spawn::insert_creature_entity(ctx, pet);
-            super::mark_summoned_pet(ctx, pet_guid, spell_id);
             crate::spell::warlock::clear_sacrifice(ctx, caster_guid);
             if let Some(pet) = entities.guid().find(pet_guid) {
                 super::pet_spell::pet_built(ctx, &pet);
@@ -944,6 +1023,92 @@ pub(crate) fn may_attack(
         .guid()
         .find(target_guid)
         .is_some_and(|target| is_valid_pet_target(ctx, &owner, pet_guid, &target))
+}
+
+/// PetAI::AttackedBy and OwnerAttackedBy are hit notifications. Attack timers can be
+/// inherited from another target or armed during a ranged wind-up.
+pub(crate) fn attacked_by(ctx: &ReducerContext, defended: u64, attacker: u64) {
+    let entities = ctx.db.game_world_entity();
+    let unit = match guid::high(defended) {
+        0 => pet_of(ctx, defended),
+        guid::PET => entities.guid().find(defended),
+        _ => return,
+    };
+    let Some(unit) = unit.filter(super::pet_power::is_character_pet) else {
+        return;
+    };
+    if unit.dead
+        || unit.guid == attacker
+        || unit.owner_guid == attacker
+        || unit.unit_flags & constants::unit_flags::POSSESSED != 0
+        || crate::spell::cannot_react(ctx, unit.guid)
+        || ctx
+            .db
+            .game_melee_attack()
+            .attacker_guid()
+            .find(unit.guid)
+            .is_some()
+    {
+        return;
+    }
+    let Some(owner) = entities
+        .guid()
+        .find(unit.owner_guid)
+        .filter(|owner| !owner.dead)
+    else {
+        return;
+    };
+    let orders = current_orders(ctx, owner.guid);
+    if orders.react == REACT_PASSIVE || orders.command_target != 0 {
+        return;
+    }
+    if orders.command_follow && !finish_return(ctx, &unit, &owner) {
+        return;
+    }
+    let Some(enemy) = entities.guid().find(attacker) else {
+        return;
+    };
+    if super::pet_spell::can_attack(ctx, &unit, &owner, &enemy) {
+        take_victim(ctx, unit.guid, attacker);
+        if orders.command != CMD_STAY {
+            super::cycle::start_pet_chase(ctx, &unit, attacker);
+        }
+    }
+}
+
+pub(super) fn arrived(ctx: &ReducerContext, pet: &WorldEntity) {
+    let orders = current_orders(ctx, pet.owner_guid);
+    if orders.command_follow || orders.resume_follow {
+        if let Some(owner) = ctx.db.game_world_entity().guid().find(pet.owner_guid) {
+            finish_return(ctx, pet, &owner);
+        }
+    }
+}
+
+fn finish_return(ctx: &ReducerContext, pet: &WorldEntity, owner: &WorldEntity) -> bool {
+    let radii = crate::combat::reach::bounding_radius(ctx, owner)
+        + crate::combat::reach::bounding_radius(ctx, pet);
+    if !crate::helpers::in_same_partition(pet, owner.map_id, owner.instance_id)
+        || crate::world::distance_sq(ctx, pet, owner) >= super::cycle::follow_hold_sq(radii)
+    {
+        return false;
+    }
+    reached_owner(ctx, owner.guid);
+    true
+}
+
+/// Check a current attack at every world update, including other movement slices.
+pub(super) fn lost_target(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
+    super::pet_power::is_character_pet(unit)
+        && !unit.dead
+        && !crate::native::is_world_porting(ctx, unit.owner_guid)
+        && !may_attack(ctx, unit.owner_guid, unit.guid, unit.target_guid)
+        && ctx
+            .db
+            .game_melee_attack()
+            .attacker_guid()
+            .find(unit.guid)
+            .is_some_and(|attack| attack.target_guid == unit.target_guid)
 }
 
 pub(crate) fn nearest_hostile_for(
@@ -1079,6 +1244,32 @@ mod tests {
             },
         );
         assert_eq!(stored, [(6265, 1), (123, 2)]);
+    }
+
+    #[test]
+    fn a_pet_corpse_expires_at_decay_or_outside_the_owners_leash() {
+        let corpse = PetCorpse {
+            hunter_pet_id: 0,
+            decay_ms: 15_000,
+            at: PetStayPosition {
+                map_id: 1,
+                instance_id: 7,
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+        };
+        let mut owner = crate::world::Position {
+            x: 120.0,
+            y: 0.0,
+            z: 0.0,
+            orientation: 0.0,
+        };
+        assert!(corpse.present(14_999, 1, 7, owner));
+        assert!(!corpse.present(15_000, 1, 7, owner));
+        assert!(!corpse.present(1, 1, 8, owner));
+        owner.z = 1.0;
+        assert!(!corpse.present(1, 1, 7, owner));
     }
 
     #[test]

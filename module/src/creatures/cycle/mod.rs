@@ -27,8 +27,8 @@ pub(in crate::creatures) use spell_list::named::{angerforge, aq_trash, gargoyle,
 
 pub(in crate::creatures) use ctx::instance_target::resolve as instance_creature;
 pub(crate) use ctx::{
-    character_arrived, direct_attack, home_of, leg_position, reselect_victim, run, start_follow,
-    start_pet_chase, stop_on_stored_leg, unforced_cast_refused,
+    character_arrived, direct_attack, home_of, leg_position, pet_lost_victim, refresh_follow,
+    reselect_victim, run, start_follow, start_pet_chase, stop_on_stored_leg, unforced_cast_refused,
 };
 pub(in crate::creatures) use ctx::{selectable_for_attack, set_chase_mode};
 pub(crate) use pet_autocast::PetAutocastSink;
@@ -738,6 +738,8 @@ pub(crate) struct Pet {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct PetOwner {
+    pub follow_at: Point,
+    pub deck_radius: Option<f32>,
     pub orientation: f32,
     pub combined_radii: f32,
     pub either_moving: bool,
@@ -1568,9 +1570,10 @@ fn pet_victim<W: PetSink>(w: &mut W, pet: &Pet, owner: &PetOwner) -> Option<u64>
     }
 }
 
-/// AttackedBy follows an actual swing. KilledUnit instead consults the full attacker set.
-fn incoming_attack(pet: &Pet, main_ms: u32, offhand_ms: u32) -> bool {
-    pet.victim.is_some() || pet.attack_target != 0 || main_ms != 0 || offhand_ms != 0
+/// KilledUnit can select an attacker before its first swing. Ordinary retaliation
+/// comes from AttackedBy, never from a timestamp stored on an attack row.
+fn incoming_attack(pet: &Pet, attacked: bool) -> bool {
+    pet.victim.is_some() || pet.attack_target != 0 || attacked
 }
 
 pub(super) const PET_FOLLOW_DIST: f32 = 2.0;
@@ -1581,7 +1584,7 @@ fn at_owner(pet: &Pet, owner: &PetOwner) -> bool {
         && dist_sq(pet.at, owner.at) < follow_hold_sq(owner.combined_radii)
 }
 
-fn follow_hold_sq(combined_radii: f32) -> f32 {
+pub(super) fn follow_hold_sq(combined_radii: f32) -> f32 {
     (1.4 * PET_FOLLOW_DIST + combined_radii).powi(2)
 }
 
@@ -1616,6 +1619,42 @@ pub(super) fn pet_follow_point(
     (x - distance * sin, y + distance * cos)
 }
 
+/// Unit::ExtrapolateMovement, for straight player movement. Client timestamps are
+/// not server time, so lead from the last reported pose by the fixed half second.
+fn follow_projection(mut at: Point, facing: f32, flags: u32, speed: f32) -> Point {
+    use lyracore_shared::movement_flags as mv;
+    use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+
+    let unsupported = mv::ROOT
+        | mv::ON_TRANSPORT
+        | mv::AIRBORNE
+        | mv::PITCH_UP
+        | mv::PITCH_DOWN
+        | mv::TURN_LEFT
+        | mv::TURN_RIGHT;
+    if flags & mv::STEERING == 0 || flags & unsupported != 0 {
+        return at;
+    }
+    let strafe = if flags & mv::FORWARD != 0 {
+        FRAC_PI_4
+    } else {
+        FRAC_PI_2
+    };
+    let angle = if flags & mv::BACKWARD != 0 {
+        PI
+    } else if flags & mv::STRAFE_LEFT != 0 {
+        strafe
+    } else if flags & mv::STRAFE_RIGHT != 0 {
+        -strafe
+    } else {
+        0.0
+    };
+    let (sin, cos) = (facing + angle).sin_cos();
+    at.x += 0.5 * speed * cos;
+    at.y += 0.5 * speed * sin;
+    at
+}
+
 fn follow<W: IdleSink>(w: &W, sense_secs: f32, pet: &Pet, owner: &PetOwner) -> Option<PetAction> {
     if pet.map_id != owner.map_id || pet.instance_id != owner.instance_id {
         return Some(PetAction::Restage {
@@ -1636,9 +1675,9 @@ fn follow<W: IdleSink>(w: &W, sense_secs: f32, pet: &Pet, owner: &PetOwner) -> O
         PetOrder::Follow => (
             follow_aim(
                 pet.at,
-                owner.at,
+                owner.follow_at,
                 owner.orientation,
-                owner.combined_radii,
+                owner.deck_radius.unwrap_or(owner.combined_radii),
                 owner.either_moving,
             )?,
             owner.at.z,
@@ -1653,7 +1692,11 @@ fn follow<W: IdleSink>(w: &W, sense_secs: f32, pet: &Pet, owner: &PetOwner) -> O
         pet.guid
     };
     let run = w.speed_of(runner, Gait::Run);
-    let step = w.navigate(pet.guid, aim, run * sense_secs, 0.0);
+    let step = if owner.deck_radius.is_some() {
+        aim
+    } else {
+        w.navigate(pet.guid, aim, run * sense_secs, 0.0)
+    };
     let (x, y, dur_ms) = leg_toward((pet.at.x, pet.at.y), step, run)?;
     Some(PetAction::Follow(Leg {
         to: (x, y),

@@ -958,6 +958,53 @@ fn firebolt_fight(name: &str) -> (Owner, std::collections::BTreeSet<String>) {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_defensive_pet_reacts_to_the_hit_without_an_attack_row_or_sense_tick() {
+    let hunter = owner("pet-spells-defend-owner");
+    hunter.tame();
+    let attacker = hunter.wild_boar();
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET godmode = false WHERE guid = {}",
+        hunter.guid
+    ));
+    hunter.shard.assert_call(
+        "debug_apply_damage",
+        &[&hunter.guid.to_string(), "1", &attacker.to_string()],
+    );
+    assert_eq!(
+        number::<u64>(&hunter.pet_rows("target_guid")[0], "target_guid"),
+        attacker
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn losing_a_victim_interrupts_firebolt_without_waiting_for_a_sense_tick() {
+    let (hunter, _) = firebolt_fight("pet-spells-victim-death");
+    let victim = hunter.pet_rows("target_guid")[0]["target_guid"].clone();
+    hunter
+        .shard
+        .assert_call("debug_kill_creature", &[&hunter.guid.to_string(), &victim]);
+    assert!(hunter.casts_in_progress().is_empty());
+    assert!(!hunter.attacking());
+    assert_eq!(hunter.pet_rows("target_guid")[0]["target_guid"], "0");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_protected_victim_stops_the_attack_and_cast_on_the_next_update() {
+    let (hunter, _) = firebolt_fight("pet-spells-protected-victim");
+    let victim = hunter.pet_rows("target_guid")[0]["target_guid"].clone();
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {} WHERE guid = {victim}",
+        unit_flags::NOT_ATTACKABLE_1
+    ));
+    hunter.advance_seconds(1);
+    assert!(hunter.casts_in_progress().is_empty());
+    assert!(!hunter.attacking());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_pet_casts_a_two_second_autocast_spell_back_to_back_between_sense_ticks() {
     let (hunter, mut begun) = firebolt_fight("pet-spells-autocast-cadence");
     // Samples one second apart see every two-second cast.
@@ -1205,6 +1252,26 @@ fn attack_starts_a_chase_before_the_next_creature_tick() {
     );
     hunter.press(button(COMMAND_STAY, ACT_COMMAND), 0).unwrap();
     assert!(!resume_follow(&hunter), "Stay supersedes the return");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_following_pet_replans_when_its_owner_reverses_between_sense_ticks() {
+    let mut hunter = owner("pet-command-replan");
+    hunter.tame();
+    hunter
+        .press(button(COMMAND_FOLLOW, ACT_COMMAND), 0)
+        .unwrap();
+    let (x, y, z) = hunter.stored_position(hunter.guid);
+    for offset in [15.0, -15.0] {
+        let target = (x + offset, y, z);
+        hunter.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET x = {} WHERE guid = {}",
+            target.0, hunter.guid
+        ));
+        hunter.advance_seconds(1);
+        assert!(distance(hunter.pet_destination(), target) < 4.0);
+    }
 }
 
 #[test]
@@ -1682,6 +1749,32 @@ fn a_pet_keeps_its_cooldowns_through_a_dismissal_and_another_pet_starts_without_
         !hunter.on_cooldown(BITE),
         "the new pet knows the same spell and owes no cooldown for it"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn switching_summons_restores_only_the_returning_pets_cooldowns() {
+    let mut owner = owner("pet-spells-cooldown-swap");
+    owner.shard.assert_sql(&format!(
+        "UPDATE game_spell SET cost = 0, is_negative = false, duration_ms = 60000 WHERE spell_id = {BITE}"
+    ));
+    owner.shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET kind = {A_INERT}, target = {T_SELF} WHERE spell_id = {BITE}"
+    ));
+    owner.cast_on_self(&SUMMON.to_string());
+    owner.press(button(BITE, ACT_DISABLED), 0).unwrap();
+    assert!(owner.on_cooldown(BITE));
+    for (entry, cooling) in [
+        (BOAR.to_string(), false),
+        (TEST_WOLF_ENTRY.to_string(), true),
+    ] {
+        owner.shard.assert_sql(&format!(
+            "UPDATE game_spell_effect SET p0 = {entry} WHERE spell_id = {SUMMON}"
+        ));
+        owner.cast_on_self(&SUMMON.to_string());
+        assert_eq!(owner.pet_rows("entry")[0]["entry"], entry);
+        assert_eq!(owner.on_cooldown(BITE), cooling);
+    }
 }
 
 #[test]

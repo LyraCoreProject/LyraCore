@@ -448,6 +448,7 @@ fn disengage_with_combat_check(
     clear_target(ctx, guid);
     for a in &attackers_of_guid {
         clear_target(ctx, *a);
+        crate::creatures::cycle::pet_lost_victim(ctx, *a, guid);
     }
     let mut freed = attackers_of_guid;
     freed.extend(threat_members);

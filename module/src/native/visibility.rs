@@ -78,6 +78,7 @@ struct Variant {
     dynamic_flags: u32,
     player_flags: u32,
     health: (u32, u32),
+    initial_pet_sheet: bool,
 }
 
 enum Subject {
@@ -239,6 +240,9 @@ impl Shown {
                 dynamic_flags: super::loot::dynamic_flags(ctx, &unit.entity, viewer),
                 health: unit.health.to(viewer),
                 player_flags: unit.flags.to(viewer),
+                initial_pet_sheet: newly_added
+                    && unit.entity.owner_guid == viewer
+                    && crate::creatures::pet_power::is_character_pet(&unit.entity),
             },
             Subject::Object {
                 always_known,
@@ -263,12 +267,13 @@ impl Shown {
                 }),
                 player_flags: 0,
                 health: (0, 0),
+                initial_pet_sheet: false,
             },
         };
         let packet = match self.creates.iter().find(|(seen, _)| *seen == variant) {
             Some((_, packet)) => copy(packet),
             None => {
-                let packet = self.subject.create(variant)?;
+                let packet = self.subject.create(ctx, variant)?;
                 self.creates.push((variant, copy(&packet)));
                 packet
             }
@@ -300,7 +305,7 @@ impl Shown {
         match &self.subject {
             Subject::Unit(unit) => {
                 if let Some(pet) = &unit.pet {
-                    pet.send(ctx, connection, viewer)?;
+                    pet.send(ctx, connection, viewer, variant.initial_pet_sheet)?;
                 }
                 if let Some(attack) = &unit.attack {
                     attack.send(ctx, connection, viewer);
@@ -332,7 +337,7 @@ impl Subject {
         }
     }
 
-    fn create(&mut self, variant: Variant) -> Result<Packet, String> {
+    fn create(&mut self, ctx: &ReducerContext, variant: Variant) -> Result<Packet, String> {
         let mut message = match self {
             Self::Unit(unit) => {
                 unit.view.dynamic_flags = variant.dynamic_flags;
@@ -340,6 +345,12 @@ impl Subject {
                 (unit.view.health, unit.view.max_health) = variant.health;
                 let mut message = codec::build_peer_create_object(&unit.view, &unit.items)
                     .map_err(|error| error.to_string())?;
+                if variant.initial_pet_sheet {
+                    codec::apply_pet_sheet(
+                        &mut message,
+                        &super::pet::sheet_view(ctx, &unit.entity),
+                    );
+                }
                 if let Some(attack) = &unit.attack {
                     message.set_melee_victim(attack.target_guid);
                 }

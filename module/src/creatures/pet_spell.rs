@@ -57,6 +57,43 @@ pub struct PetBar {
     spells: Vec<u32>,
     /// Whether this pet was its owner's last pet out, so the pet GUID's cooldowns are its.
     last_out: bool,
+    /// Absolute deadlines while another pet uses the live GUID, or during Transfer.
+    #[default(None::<Vec<SavedPetCooldown>>)]
+    cooldowns: Option<Vec<SavedPetCooldown>>,
+}
+
+#[derive(spacetimedb::SpacetimeType)]
+pub struct SavedPetCooldown {
+    spell_id: u32,
+    ready_at: spacetimedb::Timestamp,
+    category: u32,
+    category_ready_micros: i64,
+}
+
+#[derive(spacetimedb::SpacetimeType)]
+pub(crate) struct LegacyPetBar {
+    id: u64,
+    owner_guid: u64,
+    hunter_pet_id: u64,
+    creature_entry: u32,
+    buttons: Vec<u32>,
+    spells: Vec<u32>,
+    last_out: bool,
+}
+
+impl From<LegacyPetBar> for PetBar {
+    fn from(row: LegacyPetBar) -> Self {
+        Self {
+            id: row.id,
+            owner_guid: row.owner_guid,
+            hunter_pet_id: row.hunter_pet_id,
+            creature_entry: row.creature_entry,
+            buttons: row.buttons,
+            spells: row.spells,
+            last_out: row.last_out,
+            cooldowns: None,
+        }
+    }
 }
 
 /// The autocast due time of a pet in the world; docs/schema.md#pet-autocast says how it moves.
@@ -94,9 +131,27 @@ crate::character_owned!(delete, fn sweep_delete_game_pet_bar(ctx, character_guid
     forget_cooldowns(ctx, super::pet_guid_for(character_guid));
 });
 crate::character_owned!(transfer, fn sweep_transfer_game_pet_bar(ctx, character_guid, io) {
-    table = game_pet_bar,
-    by = by_owner,
-    remint = id,
+    crate::transfer::move_rows(
+        ctx,
+        io,
+        || {
+            ctx.db
+                .game_pet_bar()
+                .by_owner()
+                .filter(character_guid)
+                .map(|mut row| {
+                    if row.last_out {
+                        row.save_cooldowns(ctx, super::pet_guid_for(character_guid));
+                    }
+                    row
+                })
+                .collect()
+        },
+        |ctx, mut row: PetBar| {
+            row.id = 0;
+            ctx.db.game_pet_bar().insert(row);
+        },
+    );
 });
 
 const fn button(action: u32, state: u8) -> u32 {
@@ -534,6 +589,7 @@ fn store(ctx: &ReducerContext, pet: &WorldEntity, bar: &Bar) {
                 buttons,
                 spells,
                 last_out: false,
+                cooldowns: None,
             });
         }
     }
@@ -669,27 +725,75 @@ fn forget_cooldowns(ctx: &ReducerContext, pet_guid: u64) {
     }
 }
 
-/// Makes the built pet the one its GUID's cooldowns belong to; another pet's cooldowns go.
+impl SavedPetCooldown {
+    fn active(&self, now: spacetimedb::Timestamp) -> bool {
+        self.ready_at > now || self.category_ready_micros > now.to_micros_since_unix_epoch()
+    }
+
+    fn restore(self, pet_guid: u64) -> crate::SpellCd {
+        crate::SpellCd {
+            id: 0,
+            caster_guid: pet_guid,
+            spell_id: self.spell_id,
+            ready_at: self.ready_at,
+            category: self.category,
+            category_ready_micros: self.category_ready_micros,
+            item_id: 0,
+        }
+    }
+}
+
+impl PetBar {
+    fn save_cooldowns(&mut self, ctx: &ReducerContext, pet_guid: u64) {
+        let now = crate::time::now(ctx);
+        let saved: Vec<_> = ctx
+            .db
+            .game_spell_cd()
+            .by_caster()
+            .filter(pet_guid)
+            .map(|row| SavedPetCooldown {
+                spell_id: row.spell_id,
+                ready_at: row.ready_at,
+                category: row.category,
+                category_ready_micros: row.category_ready_micros,
+            })
+            .filter(|cd| cd.active(now))
+            .collect();
+        self.cooldowns = (!saved.is_empty()).then_some(saved);
+        self.last_out = false;
+    }
+}
+
+/// Only the last pet out uses the live GUID's cooldown rows. Save them before reusing it.
 fn take_cooldowns(ctx: &ReducerContext, pet: &WorldEntity) {
     let owner = BarOwner::of(ctx, pet);
-    let bars: Vec<PetBar> = ctx
-        .db
-        .game_pet_bar()
-        .by_owner()
-        .filter(&pet.owner_guid)
-        .collect();
-    if bars.iter().any(|row| row.last_out && owner.owns(row)) {
-        return;
+    let bars = ctx.db.game_pet_bar();
+    let mut previous = None;
+    let mut current = None;
+    for row in bars.by_owner().filter(pet.owner_guid) {
+        if owner.owns(&row) {
+            if row.last_out {
+                return;
+            }
+            current = Some(row);
+        } else if row.last_out {
+            previous = Some(row);
+        }
+    }
+    if let Some(mut row) = previous {
+        row.save_cooldowns(ctx, pet.guid);
+        bars.id().update(row);
     }
     forget_cooldowns(ctx, pet.guid);
-    for row in bars {
-        let last_out = owner.owns(&row);
-        if row.last_out != last_out {
-            ctx.db
-                .game_pet_bar()
-                .id()
-                .update(PetBar { last_out, ..row });
+    if let Some(mut row) = current {
+        let now = crate::time::now(ctx);
+        for cd in row.cooldowns.take().unwrap_or_default() {
+            if cd.active(now) && ctx.db.game_spell().spell_id().find(cd.spell_id).is_some() {
+                ctx.db.game_spell_cd().insert(cd.restore(pet.guid));
+            }
         }
+        row.last_out = true;
+        bars.id().update(row);
     }
 }
 
@@ -771,11 +875,16 @@ pub(super) fn pet_built(ctx: &ReducerContext, pet: &WorldEntity) {
             }
         }
     }
-    if stored(ctx, pet).is_none_or(|row| bar_from(&row) != bar) {
+    let previous = stored(ctx, pet);
+    let changed = previous
+        .as_ref()
+        .map_or_else(|| !bar.spells.is_empty(), |row| row.spells != bar.spells);
+    if previous.is_none_or(|row| bar_from(&row) != bar) {
         store(ctx, pet, &bar);
     }
     consider_autocast(ctx, pet, &bar);
     take_cooldowns(ctx, pet);
+    crate::native::pet::restored_cooldowns(ctx, pet);
     if let Some(react) = super::pet_training::stored_react(ctx, pet) {
         super::pet::restore_react(ctx, pet.owner_guid, react);
     }
@@ -784,7 +893,10 @@ pub(super) fn pet_built(ctx: &ReducerContext, pet: &WorldEntity) {
         crate::spell::apply_spell_auras(ctx, spell_id, pet.guid, pet.level as u8, 1);
     }
     super::pet_training::apply_passives(ctx, pet);
-    crate::native::pet::sheet_changed(ctx, pet);
+    // Aura changes relay their own fields. A changed spell list can also move training points.
+    if changed && matches!(super::live_pet_kind(ctx, pet.guid), PetKind::Hunter { .. }) {
+        crate::native::pet::sheet_changed(ctx, pet);
+    }
 }
 
 /// Stores the bar a Character Migration brings with a Hunter pet, before the pet is first built.
@@ -807,6 +919,7 @@ pub(crate) fn store_migrated_bar(
         buttons: bar.buttons.to_vec(),
         spells: bar.spells,
         last_out: false,
+        cooldowns: None,
     });
 }
 
@@ -922,15 +1035,18 @@ pub(crate) fn slot_recovery(
 
 /// Deletes the bar of a Hunter pet that is gone for good.
 pub(super) fn forget_hunter_pet(ctx: &ReducerContext, owner_guid: u64, pet_id: u64) {
-    let bars: Vec<u64> = ctx
+    let bars: Vec<_> = ctx
         .db
         .game_pet_bar()
         .by_owner()
         .filter(&owner_guid)
         .filter(|row| row.hunter_pet_id == pet_id)
-        .map(|row| row.id)
+        .map(|row| (row.id, row.last_out))
         .collect();
-    for id in bars {
+    for (id, last_out) in bars {
+        if last_out {
+            forget_cooldowns(ctx, super::pet_guid_for(owner_guid));
+        }
         ctx.db.game_pet_bar().id().delete(id);
     }
     super::pet_training::forget_hunter_pet(ctx, owner_guid, pet_id);
@@ -1585,19 +1701,37 @@ pub(crate) fn start_autocast(
     }
 }
 
-/// `(spell, milliseconds left)` of each cooldown the pet is on.
-pub(crate) fn cooldowns_left(ctx: &ReducerContext, pet_guid: u64) -> Vec<(u32, u32)> {
-    let now = crate::time::now(ctx);
+pub(crate) fn cooldowns_left(
+    ctx: &ReducerContext,
+    pet_guid: u64,
+) -> Vec<lyracore_protocol::codec::PetCooldown> {
+    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
     ctx.db
         .game_spell_cd()
         .by_caster()
         .filter(&pet_guid)
-        .filter_map(|cooldown| {
-            let left = cooldown.ready_at.duration_since(now)?;
-            let left_ms = u32::try_from(left.as_millis()).unwrap_or(u32::MAX);
-            (left_ms > 0).then_some((cooldown.spell_id, left_ms))
-        })
+        .filter_map(|row| cooldown_view(&row, now))
         .collect()
+}
+
+fn cooldown_view(row: &crate::SpellCd, now: i64) -> Option<lyracore_protocol::codec::PetCooldown> {
+    let left = |end: i64| (end.saturating_sub(now) / 1000).clamp(0, i64::from(u32::MAX)) as u32;
+    let spell_ms = if row.held() {
+        0
+    } else {
+        left(row.ready_at.to_micros_since_unix_epoch())
+    };
+    let category_ms = if row.held() {
+        0x0800_0000
+    } else {
+        left(row.category_ready_micros)
+    };
+    (spell_ms != 0 || category_ms != 0).then_some(lyracore_protocol::codec::PetCooldown {
+        spell: row.spell_id,
+        category: row.category as u16,
+        spell_ms,
+        category_ms,
+    })
 }
 
 #[cfg(test)]
@@ -1616,6 +1750,40 @@ mod tests {
             BITE_2 => (BITE_1, 2),
             other => (other, 0),
         }
+    }
+
+    #[test]
+    fn a_transferred_pet_keeps_absolute_deadlines_and_remints_the_live_cooldown() {
+        use spacetimedb::Timestamp;
+        let mut bar = PetBar::from(LegacyPetBar {
+            id: 1,
+            owner_guid: 2,
+            hunter_pet_id: 3,
+            creature_entry: 4,
+            buttons: vec![0; BAR_BUTTONS],
+            spells: vec![BITE_1],
+            last_out: false,
+        });
+        assert!(bar.cooldowns.is_none());
+        bar.cooldowns = Some(vec![SavedPetCooldown {
+            spell_id: BITE_1,
+            ready_at: Timestamp::from_micros_since_unix_epoch(2_000_000),
+            category: 17,
+            category_ready_micros: 4_000_000,
+        }]);
+        let bytes = spacetimedb::sats::bsatn::to_vec(&bar).unwrap();
+        let arrived: PetBar = spacetimedb::sats::bsatn::from_slice(&bytes).unwrap();
+        let cd = arrived.cooldowns.unwrap().pop().unwrap();
+        assert!(cd.active(Timestamp::from_micros_since_unix_epoch(3_000_000)));
+        assert!(!cd.active(Timestamp::from_micros_since_unix_epoch(4_000_000)));
+        let row = cd.restore(77);
+        assert_eq!((row.id, row.caster_guid, row.spell_id), (0, 77, BITE_1));
+        let view = cooldown_view(&row, 3_000_000).unwrap();
+        assert_eq!(
+            (view.spell_ms, view.category, view.category_ms),
+            (0, 17, 1000)
+        );
+        assert!(cooldown_view(&row, 4_000_000).is_none());
     }
 
     #[test]

@@ -139,6 +139,7 @@ pub fn tick_pet_care(ctx: &ReducerContext, schedule: PetCareSchedule) {
         return;
     }
     let now = crate::time::now(ctx);
+    super::pet::expire_corpses(ctx);
     let pets = ctx.db.game_hunter_pet();
     for live in ctx.db.game_live_pet_kind().iter() {
         if let Some(pet) = pets.pet_id().find(live.hunter_pet_id) {
@@ -435,17 +436,17 @@ pub(crate) fn modify_happiness(ctx: &ReducerContext, pet_guid: u64, delta: i32) 
 }
 
 pub(crate) fn on_pet_death(ctx: &ReducerContext, pet_guid: u64) {
-    let Some(kind) = ctx
-        .db
-        .game_live_pet_kind()
-        .pet_guid()
-        .find(pet_guid)
-        .filter(|kind| kind.hunter_pet_id != 0)
-    else {
+    let Some(kind) = ctx.db.game_live_pet_kind().pet_guid().find(pet_guid) else {
         return;
     };
+    let live = ctx.db.game_world_entity().guid().find(pet_guid);
+    if let Some(live) = &live {
+        super::pet::remember_corpse(ctx, live, kind.hunter_pet_id);
+    }
+    if kind.hunter_pet_id == 0 {
+        return;
+    }
     if let Some(mut pet) = ctx.db.game_hunter_pet().pet_id().find(kind.hunter_pet_id) {
-        let live = ctx.db.game_world_entity().guid().find(pet_guid);
         if let Some(live) = &live {
             super::hunter_pet_aura::save(ctx, pet.pet_id, live, true);
         }

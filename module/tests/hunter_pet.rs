@@ -267,7 +267,7 @@ fn a_kill_that_reaches_the_owner_level_awards_loyalty_at_the_new_level() {
     ));
     shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
     shard.assert_sql("UPDATE game_hunter_pet SET pet_xp = 1899 WHERE owner_guid = 1");
-    // Exercise the template fallback with a wounded pet.
+    // A wounded pet with no imported row must take unscaled warrior health.
     shard.assert_sql("DELETE FROM game_pet_level_stats WHERE level = 11");
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET health = 1 WHERE guid = {HUNTER_PET}"
@@ -290,7 +290,7 @@ fn a_kill_that_reaches_the_owner_level_awards_loyalty_at_the_new_level() {
     assert_eq!(rows[0]["pet_xp"], "0");
     let live = live_pet(&shard).unwrap();
     assert_eq!(live["level"], "11");
-    assert!(number::<u32>(&live, "max_health") > 1);
+    assert_eq!(number::<u32>(&live, "max_health"), 222);
     assert_eq!(live["health"], live["max_health"]);
     // At level 11 the bonus falls from 14 to 13.
     assert_eq!(rows[0]["loyalty_progress"], "1013");
@@ -946,6 +946,45 @@ fn abandon_removes_the_hunter_pet_for_good_and_a_new_tame_succeeds() {
             .remove(0)["presence"],
         OUT
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn abandoning_a_dead_hunter_pet_deletes_its_saved_identity_before_decay() {
+    let NativeHunter {
+        shard,
+        mut connection,
+        hunter,
+        owner,
+    } = native_hunter("hunter-pet-abandon-dead");
+    let pet = guid::character_pet(hunter);
+    let wild = wild_boar(&shard, &owner);
+    shard.assert_call("debug_force_cast_at", &[&owner, TAME, &wild]);
+    shard.assert_call("debug_kill_creature", &[&owner, &pet.to_string()]);
+    let saved = format!("SELECT presence FROM game_hunter_pet WHERE owner_guid = {hunter}");
+    assert_eq!(shard.query_rows(&saved)[0]["presence"], DEAD);
+    connection
+        .call(
+            "native_world_receive",
+            serde_json::json!([0x0176u32, pet.to_le_bytes()]),
+        )
+        .unwrap();
+    assert!(shard.query_rows(&saved).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn spells_report_a_dead_summon_only_until_its_fifteen_second_decay() {
+    let shard = hunter("hunter-pet-summon-decay");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    seed_pet_spells(&shard);
+    cast_until_resolved(&shard, SUMMON_WOLF);
+    shard.assert_call("debug_kill_creature", &[HUNTER, &HUNTER_PET.to_string()]);
+    aim_tame_at_pet(&shard, lyracore_shared::spell::taxonomy::E_HEAL, 100);
+    advance_seconds(&shard, 14);
+    assert_cast_refused(&shard, "the caster's pet is dead");
+    advance_seconds(&shard, 1);
+    assert_cast_refused(&shard, "the caster has no live pet");
 }
 
 const PET_BUFF: u32 = 5_143_101;

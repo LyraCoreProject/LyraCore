@@ -89,6 +89,14 @@ fn identity_fields(pet: &HunterPetProtocolView) -> Vec<(u16, u32)> {
     ]
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PetCooldown {
+    pub spell: u32,
+    pub category: u16,
+    pub spell_ms: u32,
+    pub category_ms: u32,
+}
+
 /// What SMSG_PET_SPELLS shows of a pet. A button or known spell is `action | state << 24`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PetSpellsView {
@@ -99,8 +107,7 @@ pub struct PetSpellsView {
     pub command: u8,
     pub buttons: [u32; 10],
     pub spells: Vec<u32>,
-    /// `(spell, milliseconds left)` of each running cooldown.
-    pub cooldowns: Vec<(u32, u32)>,
+    pub cooldowns: Vec<PetCooldown>,
 }
 
 pub const SMSG_PET_SPELLS_OPCODE: u16 = 0x0179;
@@ -133,12 +140,11 @@ pub fn build_pet_spells_with_mode(view: &PetSpellsView, enabled: bool) -> (u16, 
     }
     let cooldowns = &view.cooldowns[..view.cooldowns.len().min(usize::from(u16::MAX))];
     body.extend_from_slice(&(cooldowns.len() as u16).to_le_bytes());
-    for &(spell, left_ms) in cooldowns {
-        body.extend_from_slice(&spell.to_le_bytes());
-        // The category and its cooldown: a running pet cooldown is the spell's own.
-        body.extend_from_slice(&0u16.to_le_bytes());
-        body.extend_from_slice(&left_ms.to_le_bytes());
-        body.extend_from_slice(&0u32.to_le_bytes());
+    for cd in cooldowns {
+        body.extend_from_slice(&cd.spell.to_le_bytes());
+        body.extend_from_slice(&cd.category.to_le_bytes());
+        body.extend_from_slice(&cd.spell_ms.to_le_bytes());
+        body.extend_from_slice(&cd.category_ms.to_le_bytes());
     }
     (SMSG_PET_SPELLS_OPCODE, body)
 }
@@ -167,7 +173,7 @@ pub fn build_pet_unlearn_confirm(pet_guid: u64, cost: u32) -> SMSG_PET_UNLEARN_C
     }
 }
 
-/// What the pet tab shows of a pet and its CREATE does not carry; only its owner is sent it.
+/// Pet tab fields visible only to the owner.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PetSheetView {
     pub pet_guid: u64,
@@ -186,6 +192,15 @@ pub struct PetSheetView {
 
 pub fn build_pet_sheet_values(pet: &PetSheetView) -> (u16, Vec<u8>) {
     let mut fields = UpdateMaskValues::new();
+    set_pet_sheet(&mut fields, pet);
+    build_values_update_raw(pet.pet_guid, &fields)
+}
+
+pub fn apply_pet_sheet(create: &mut super::ObjectCreate, pet: &PetSheetView) {
+    set_pet_sheet(create.fields_mut(), pet);
+}
+
+fn set_pet_sheet(fields: &mut UpdateMaskValues, pet: &PetSheetView) {
     fields
         .set_u32(idx::UNIT_TRAINING_POINTS, pet.training_points)
         .set_u32(idx::UNIT_RESISTANCES, pet.armor)
@@ -203,7 +218,6 @@ pub fn build_pet_sheet_values(pet: &PetSheetView) -> (u16, Vec<u8>) {
             .set_f32(idx::UNIT_MINDAMAGE, min)
             .set_f32(idx::UNIT_MAXDAMAGE, max);
     }
-    build_values_update_raw(pet.pet_guid, &fields)
 }
 
 pub fn build_pet_spells_clear() -> SMSG_PET_SPELLS {
@@ -406,7 +420,11 @@ mod tests {
             command: 0,
             buttons,
             spells: vec![0xC100_4365, 0x0100_5136],
-            cooldowns: vec![(0x4365, 9_500)],
+            cooldowns: vec![PetCooldown {
+                spell: 0x4365,
+                spell_ms: 9_500,
+                ..Default::default()
+            }],
         });
         assert_eq!(opcode, 0x0179);
         // The pet, a zero duration, passive, stay, 0 and enabled.
@@ -429,6 +447,27 @@ mod tests {
     }
 
     #[test]
+    fn a_pet_bar_carries_a_category_after_the_spell_itself_is_ready() {
+        let (_, body) = build_pet_spells(&PetSpellsView {
+            pet_guid: 7,
+            duration_ms: 0,
+            react: 2,
+            command: 1,
+            buttons: [0; 10],
+            spells: Vec::new(),
+            cooldowns: vec![PetCooldown {
+                spell: 17253,
+                category: 17,
+                spell_ms: 0,
+                category_ms: 1500,
+            }],
+        });
+        assert_eq!(&body[63..65], &17u16.to_le_bytes());
+        assert_eq!(&body[65..69], &0u32.to_le_bytes());
+        assert_eq!(&body[69..], &1500u32.to_le_bytes());
+    }
+
+    #[test]
     fn a_disabled_bar_sets_only_the_mode_byte() {
         let view = PetSpellsView {
             pet_guid: 7,
@@ -437,7 +476,11 @@ mod tests {
             command: 1,
             buttons: [0; 10],
             spells: vec![0xC100_4365],
-            cooldowns: vec![(0x4365, 9_500)],
+            cooldowns: vec![PetCooldown {
+                spell: 0x4365,
+                spell_ms: 9_500,
+                ..Default::default()
+            }],
         };
         let mut expected = build_pet_spells(&view);
         assert_eq!(expected.1[15], 0);
@@ -453,7 +496,14 @@ mod tests {
             command,
             buttons: [0; 10],
             spells: Vec::new(),
-            cooldowns,
+            cooldowns: cooldowns
+                .into_iter()
+                .map(|(spell, spell_ms)| PetCooldown {
+                    spell,
+                    spell_ms,
+                    ..Default::default()
+                })
+                .collect(),
         })
         .1
     }

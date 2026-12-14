@@ -4,7 +4,9 @@
 use lyracore_shared::trainer::teaches_pet;
 use spacetimedb::{table, ReducerContext, Table, Timestamp};
 
-use super::catalogue::{game_pet_owner_aura, game_pet_teach_spell, pet_teach_key, PetOwnerAura};
+use super::catalogue::{
+    game_pet_create_spell, game_pet_owner_aura, game_pet_teach_spell, pet_teach_key, PetOwnerAura,
+};
 use super::hunter_pet::{HunterPet, PetKind};
 use super::pet::{REACT_AGGRESSIVE, REACT_DEFENSIVE};
 use super::pet_spell::{self, Bar, BarOwner};
@@ -205,8 +207,47 @@ impl Training {
             .map_or(0, |row| row.training_points)
     }
 
-    fn spent(&self, bar: &Bar) -> u32 {
-        bar.known_spells().map(|spell_id| self.cost(spell_id)).sum()
+    fn spent(&self, ctx: &ReducerContext, pet: &WorldEntity, bar: &Bar) -> u32 {
+        // InitPetCreateSpells charges the triggered spell of a learn spell. A direct
+        // create spell is free, but GetTPForSpell still discounts it on a rank upgrade.
+        let mut free = Vec::new();
+        if let Some(create) = ctx
+            .db
+            .game_pet_create_spell()
+            .creature_entry()
+            .find(pet.entry)
+            .filter(|_| !was_untrained(ctx, pet))
+        {
+            for spell in create.spells() {
+                let cost = self.cost(spell);
+                if cost != 0
+                    && ctx
+                        .db
+                        .game_pet_teach_spell()
+                        .id()
+                        .find(pet_teach_key(pet.entry, spell))
+                        .is_none()
+                {
+                    free.push((pet_spell::spell_chain(ctx, spell), cost));
+                }
+            }
+        }
+        bar.known_spells()
+            .map(|spell| {
+                let cost = self.cost(spell);
+                if cost == 0 || free.is_empty() {
+                    return cost;
+                }
+                let (chain, rank) = pet_spell::spell_chain(ctx, spell);
+                let credit = free
+                    .iter()
+                    .filter(|((first, base), _)| *first == chain && *base <= rank)
+                    .map(|(_, cost)| *cost)
+                    .max()
+                    .unwrap_or(0);
+                cost.saturating_sub(credit)
+            })
+            .fold(0, u32::saturating_add)
     }
 
     /// vmangos `Pet::LearnPetPassives`: the passive spells a pet's skill lines grant with the
@@ -244,9 +285,15 @@ fn shown_points(available: i32) -> u32 {
 }
 
 /// A Hunter pet's unspent training points; negative when its spells cost more than it earned.
-fn available_points(training: &Training, pet: &HunterPet, bar: &Bar) -> i32 {
+fn available_points(
+    ctx: &ReducerContext,
+    training: &Training,
+    live: &WorldEntity,
+    pet: &HunterPet,
+    bar: &Bar,
+) -> i32 {
     earned_points(pet.level, pet.loyalty_level)
-        .saturating_sub(i32::try_from(training.spent(bar)).unwrap_or(i32::MAX))
+        .saturating_sub(i32::try_from(training.spent(ctx, live, bar)).unwrap_or(i32::MAX))
 }
 
 fn hunter_pet_of(ctx: &ReducerContext, pet: &WorldEntity) -> Option<HunterPet> {
@@ -265,7 +312,13 @@ pub(crate) fn training_points_field(ctx: &ReducerContext, pet: &WorldEntity) -> 
         return 0;
     };
     let bar = pet_spell::bar_of(ctx, pet).unwrap_or_default();
-    shown_points(available_points(&Training::of(ctx, pet), &hunter_pet, &bar))
+    shown_points(available_points(
+        ctx,
+        &Training::of(ctx, pet),
+        pet,
+        &hunter_pet,
+        &bar,
+    ))
 }
 
 /// vmangos `Pet::CanTakeMoreActiveSpells`: a passive always fits; another spell needs its chain
@@ -348,7 +401,7 @@ pub(super) fn check_learn(
     }
     let training = Training::of(ctx, &pet);
     let available = hunter_pet_of(ctx, &pet).map_or(0, |hunter_pet| {
-        available_points(&training, &hunter_pet, &bar)
+        available_points(ctx, &training, &pet, &hunter_pet, &bar)
     });
     if !affords(available, points_needed(ctx, &training, &bar, taught)) {
         return refuse(
