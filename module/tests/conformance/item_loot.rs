@@ -1349,6 +1349,9 @@ fn a_scarlet_cannon_activates_its_own_temporary_ball_on_unlock() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_linked_trap_deactivates_only_after_its_last_charge() {
     let mut stage = stage("item-loot-trap-charges");
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
     let source = stage.spawn_chest(RESPAWNING_CHEST, &[]);
     let trap = stage.spawn_chest(COIN_CHEST, &[("data_0", &2), ("respawn_secs", &300)]);
     stage.shard.assert_sql(&format!(
@@ -1364,6 +1367,8 @@ fn a_linked_trap_deactivates_only_after_its_last_charge() {
     stage.use_chest(source);
     assert!(!stage.despawned(trap));
     stage.use_chest(source);
+    // The last use queues deactivation for the next object update.
+    stage.shard.assert_call("debug_advance_roll_batch", &["20"]);
     assert!(stage.despawned(trap));
 }
 
@@ -1672,6 +1677,9 @@ fn only_the_home_collector_consumes_silithyst_and_awards_victory_once() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn opening_a_chest_springs_its_local_trap_and_still_shows_loot() {
     let mut stage = stage("item-loot-linked-trap");
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
     stage.define_flag_aura(PREVENT_FLEEING_SELF);
     let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
     let trap = stage.spawn_chest(COIN_CHEST, &[("data_0", &1), ("respawn_secs", &300)]);
@@ -1694,6 +1702,8 @@ fn opening_a_chest_springs_its_local_trap_and_still_shows_loot() {
     assert!(packets
         .iter()
         .any(|(opcode, _)| *opcode == SMSG_LOOT_RESPONSE));
+    // The last use queues deactivation for the next object update.
+    stage.shard.assert_call("debug_advance_roll_batch", &["20"]);
     assert!(stage.despawned(trap));
     assert!(!stage.despawned(chest));
     assert_eq!(stage.shard.query_rows(&format!(
