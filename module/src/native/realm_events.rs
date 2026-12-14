@@ -23,7 +23,13 @@ crate::outside_table_catalog!(game_event_decision);
 pub(super) enum Message {
     Hold(EventDecision),
     StartMail(GameEventMail),
-    Letter { mail: GameEventMail, recipient: u64 },
+    Letter(EventLetter),
+}
+
+#[derive(SpacetimeType)]
+pub(super) struct EventLetter {
+    mail: GameEventMail,
+    recipient: u64,
 }
 
 impl peer_call::Call for Message {
@@ -32,7 +38,7 @@ impl peer_call::Call for Message {
     fn subject(&self) -> String {
         match self {
             Self::StartMail(mail) => format!("event {} mailing {}", mail.event_entry, mail.id),
-            Self::Letter { mail, recipient } => {
+            Self::Letter(EventLetter { mail, recipient }) => {
                 format!("event {} letter to {recipient}", mail.event_entry)
             }
             Self::Hold(row) => format!("event {} revision {}", row.event_entry, row.revision),
@@ -111,7 +117,7 @@ pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String
             }
             Ok(())
         }
-        Message::Letter { mail, recipient } => {
+        Message::Letter(EventLetter { mail, recipient }) => {
             require_sender(ctx, realm_shard(ctx))?;
             crate::game_events::mail::receive(ctx, mail, recipient)
         }
@@ -222,10 +228,10 @@ pub(crate) fn deliver(ctx: &ReducerContext, budget: &mut usize) {
                 peer_call::send(
                     ctx,
                     entry.world,
-                    &Message::Letter {
+                    &Message::Letter(EventLetter {
                         mail: mail.clone(),
                         recipient,
-                    },
+                    }),
                 );
             }
         });
@@ -249,7 +255,7 @@ pub(super) fn answered(
     message: Message,
     outcome: peer_call::Outcome,
 ) -> peer_call::Answer {
-    if let Message::Letter { mail, recipient } = message {
+    if let Message::Letter(EventLetter { mail, recipient }) = message {
         // Only Accepted committed. Even an undelivered call can now belong on another world.
         if retry_letter(&outcome) {
             queue(ctx, mail, vec![recipient]);

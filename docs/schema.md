@@ -65,7 +65,7 @@ when its endpoint values no longer match the imported endpoints. The presence of
 entry preserves the imported stat convention even after an edit changes the template endpoints;
 edited values never acquire classic rank multipliers. An authored display or scale change likewise
 takes precedence over the imported display choices. vmangos imports replace the level rows with
-selected source class-level stats. `game_display_combat_reach` holds combat reach and bounding radius by display id,
+selected source class-level stats. `game_display_combat_reach` holds combat reach, bounding radius, native scale and collision height by display id,
 filled by the creatures import. `game_creature_equipment` holds a template's weighted virtual
 equipment choices, as main hand, off hand and ranged item entries, from vmangos
 `creature_equip_template` through `creature_template.equipment_id`. The creatures import makes an
@@ -428,7 +428,15 @@ query, the taxi menu and the learn step share one lookup, as vmangos `GetNearest
 nearest node on the creature's map that is in the network and has the Character's own team flag,
 however far.
 
+The globals import loads `game_cinematic_waypoint` by sequence and elapsed milliseconds.
+During playback, `game_cinematic_camera` samples the path once a second for its connection.
+The interest grid follows the camera while the Character stays at its starting position.
+
 ### Transports (`module/src/transport/mod.rs`)
+
+The client catalogue loads `game_transport_animation` by elevator entry and elapsed milliseconds.
+`game_elevator_passenger` keeps each rider’s relative pose on a specific GameObject.
+Elevators and ships share the carry schedule. An elevator uses its spawn guid as the schedule key.
 
 `game_transport` is a public catalogue with one row per imported route. A Transport's position is
 a function of the Realm Clock and its timetable, so no row stores it. `period_ms` is the client's
@@ -2585,7 +2593,7 @@ or state adds a code and changes no published type. At most one generation per m
 active. An import's id is the start of its manifest digest, so the importer derives the same id
 from the same rows. `game_terrain_cell` holds the cells, keyed by the btree
 `(generation_id, key)` with `key` = `cell_key(map, cell_x, cell_y)`: 145 MCVT heights, the MCLQ
-liquid level, the area id and a deep-water tile mask. `game_navigation_cell` holds navigation
+liquid level, the area id and separate deep-water and magma tile masks. `game_navigation_cell` holds navigation
 cells under the same key: the lowest height, the walkability bits (`WALK_BYTES`) and the
 obstruction grid, empty when nothing obstructs the cell. The optional `polygons` bytes are absent on
 maps without a Detour mesh. Otherwise a version byte precedes whole polygons intersecting
