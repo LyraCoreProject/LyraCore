@@ -934,6 +934,14 @@ fn a_heartbeat_breaks_a_charm_its_creature_resists_and_spares_one_it_cannot_resi
         warlock.holds(boar, CHARM),
         "a draw equal to the chance holds"
     );
+    let heartbeat = warlock.shard.query_rows(&format!(
+        "SELECT heartbeat_due_ms FROM game_charm WHERE charmed_guid = {boar}"
+    ));
+    assert_eq!(
+        number::<u32>(&heartbeat[0], "heartbeat_due_ms"),
+        10_000,
+        "the first roll must have consumed the equal draw before it changes"
+    );
     warlock.shard.assert_sql(&format!(
         "UPDATE game_conformance_held_spell_draw SET draw = 99 WHERE caster_guid = {}",
         warlock.guid
