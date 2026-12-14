@@ -9,7 +9,10 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["party_leadership"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
+tests = [
+    { path = "module/src/group.rs", function = "an_absent_leader_keeps_the_party_for_five_minutes_and_until_someone_can_lead", rung = "unit" },
+    { path = "module/src/group.rs", function = "an_online_member_precedes_offline_assistants_when_a_leader_leaves", rung = "unit" },
+]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -18,18 +21,6 @@ symbol = "WorldSession::HandleGroupSetLeaderOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Going offline never triggers a leadership change. vmangos chooses an available online replacement after the offline delay (five minutes by default) unless the leader is loading."
-path = "module/src/group.rs"
-symbol = "set_leader_on"
-evidence = "vmangos d9173eca src/game/World.cpp:811,2063-2070 and Group/Group.cpp:1433-1474,1657-1698 Group::UpdateOfflineLeader and Group::_chooseLeader."
-
-[[known_gaps]]
-description = "When the leader leaves, an offline member can inherit leadership ahead of an online member. vmangos prefers online members, with online assistants first in a raid."
-path = "module/src/group.rs"
-symbol = "leader_after_removal"
-evidence = "vmangos d9173eca src/game/Group/Group.cpp:1650-1698 Group::_chooseLeader."
 
 [[known_gaps]]
 description = "A battleground recomputes its raid leader from current party leadership. If the announced leader's party disbands, the leader flag and chat permissions can diverge from the last raid roster. vmangos promotes a party leader on arrival."
