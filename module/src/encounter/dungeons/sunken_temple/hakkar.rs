@@ -12,11 +12,9 @@ use crate::creatures::{
     leg::ScriptedMove,
     SummonLocation,
 };
-use crate::encounter::ENCOUNTER_NOT_STARTED;
 use crate::{gameobject, spell, time};
 use spacetimedb::{reducer, table, ScheduleAt, SpacetimeType, Timestamp};
 
-const AVATAR: u32 = key(TEMPLE, 8);
 const FLAMES: u32 = key(TEMPLE, 10);
 const SECOND: u64 = 1_000_000;
 const SHADE: u32 = 8440;
@@ -239,7 +237,7 @@ pub(crate) fn start(ctx: &ReducerContext, caster: &WorldEntity) {
     // The importer omits PC immunity unless a translated command clears it.
     let _ = apply_relay_unit_flags(ctx, shade, 0x100, RelayFlagOperation::Add);
     let now = time::now_micros(ctx);
-    upsert_state_row(ctx, instance, AVATAR, ENCOUNTER_IN_PROGRESS, 1);
+    AvatarState::BEGIN.save(ctx, instance);
     circles(ctx, instance, true);
     HakkarRitual::new(instance, shade, now, ctx.random::<u32>() % 1001).arm(ctx);
 }
@@ -508,7 +506,7 @@ impl HakkarRitual {
         self.cleanup(ctx, true);
         circles(ctx, self.instance, false);
         open_doors(ctx, self.instance);
-        upsert_state_row(ctx, self.instance, AVATAR, ENCOUNTER_FAILED, 2);
+        AvatarState::FAIL.save(ctx, self.instance);
         upsert_state_row(ctx, self.instance, FLAMES, ENCOUNTER_NOT_STARTED, 0);
         for spawn in 47561..=47564 {
             if let Some(go) = object(ctx, self.instance, spawn) {
@@ -619,7 +617,7 @@ impl HakkarRitual {
                 Complete => {
                     self.cast(ctx, 12948);
                     self.cleanup(ctx, false);
-                    upsert_state_row(ctx, instance, AVATAR, ENCOUNTER_DONE, 3);
+                    AvatarState::COMPLETE.save(ctx, instance);
                 }
                 HideCircles => circles(ctx, instance, false),
                 Challenge => {
