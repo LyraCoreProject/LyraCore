@@ -10,6 +10,8 @@ scenarios = ["failed_transfer"]
 deliberate_deviations = []
 prerequisites = ["An active Character and a pending Transfer that cannot select its destination."]
 
+known_gaps = []
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Objects/Player.cpp"
@@ -17,12 +19,6 @@ symbol = "Player::SendTransferAborted"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "The full dungeon recording covers the sixth Character’s refused entry. The hourly instance limit remains unmeasured."
-path = "module/src/instance.rs"
-symbol = "instance_full"
-evidence = "wire-harness 46d6173 failed_transfer records SMSG_TRANSFER_ABORTED reason 1. vmangos d9173eca MapManager.cpp CanPlayerEnter distinguishes TOO_MANY_INSTANCES."
 
 [[tests]]
 path = "crates/lyracore-protocol/src/codec/movement.rs"
@@ -32,4 +28,9 @@ rung = "codec"
 [[tests]]
 path = "module/src/instance.rs"
 function = "hourly_limit_allows_reentry_and_expires_after_the_full_hour"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/instance.rs"
+function = "hourly_refusal_and_full_dungeon_have_distinct_transfer_abort_bytes"
 rung = "unit"

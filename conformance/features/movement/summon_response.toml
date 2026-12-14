@@ -9,7 +9,9 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["summon_ritual_accept"]
 deliberate_deviations = []
 prerequisites = []
+known_gaps = []
 tests = [
+    { path = "module/src/summoning_ritual.rs", function = "unanswered_summons_lapse_and_missing_offers_cannot_start_travel", rung = "unit" },
     { path = "module/tests/summoning_ritual.rs", function = "two_participants_complete_the_ritual_and_the_accepted_target_lands_at_the_portal", rung = "durable_module" },
     { path = "module/tests/summoning_ritual.rs", function = "the_warlock_cancelling_during_the_ritual_cast_removes_the_portal_and_offers_nothing", rung = "durable_module" },
     { path = "module/tests/taxi_activation.rs", function = "a_summon_response_stops_the_taxi_and_takes_the_latest_offer", rung = "durable_module" },
@@ -23,9 +25,3 @@ symbol = "WorldSession::HandleSummonResponseOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "The summon recording covers acceptance. Declining a summon and responding with no pending summon remain unmeasured."
-path = "module/src/native/summon.rs"
-symbol = "receive"
-evidence = "wire-harness 46d6173 summon_ritual_accept records acceptance. vmangos d9173eca src/game/Handlers/MovementHandler.cpp HandleSummonResponseOpcode"

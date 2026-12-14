@@ -95,6 +95,16 @@ pub(crate) fn instance_save_created(ctx: &ReducerContext, guid: u64) {
     );
 }
 
+fn abort_reason(refusal: crate::instance::EntryRefusal) -> Option<TransferAbortReason> {
+    use crate::instance::EntryRefusal;
+    match refusal {
+        EntryRefusal::TooManyInstances => Some(TransferAbortReason::TooManyInstances),
+        EntryRefusal::Full => Some(TransferAbortReason::IsFull),
+        EntryRefusal::InCombat => Some(TransferAbortReason::ZoneIsInCombat),
+        EntryRefusal::Other(_) => None,
+    }
+}
+
 /// TeleportTo performs this cleanup even when DungeonMap::CanEnter refuses.
 /// Run it on the entrant's Shard, which still holds the Character.
 pub(crate) fn abort_entry(
@@ -103,19 +113,15 @@ pub(crate) fn abort_entry(
     target_map: u32,
     refusal: crate::instance::EntryRefusal,
 ) {
-    use crate::instance::EntryRefusal;
-    let reason = match refusal {
-        EntryRefusal::TooManyInstances => {
-            // MapManager refuses before TeleportTo touches duels, loot or casts.
-            let (opcode, body) =
-                codec::build_transfer_aborted(TransferAbortReason::TooManyInstances);
-            super::send_raw_to_character(ctx, guid, opcode, body);
-            return;
-        }
-        EntryRefusal::Full => TransferAbortReason::IsFull,
-        EntryRefusal::InCombat => TransferAbortReason::ZoneIsInCombat,
-        EntryRefusal::Other(_) => return,
+    let Some(reason) = abort_reason(refusal) else {
+        return;
     };
+    // MapManager refuses before TeleportTo touches duels, loot or casts.
+    if reason == TransferAbortReason::TooManyInstances {
+        let (opcode, body) = codec::build_transfer_aborted(reason);
+        super::send_raw_to_character(ctx, guid, opcode, body);
+        return;
+    }
     super::loot::close_window(ctx, guid);
     if ctx
         .db
@@ -161,6 +167,17 @@ pub(super) fn raid_info(
 mod tests {
     use super::*;
     use spacetimedb::Timestamp;
+
+    #[test]
+    fn hourly_refusal_and_full_dungeon_have_distinct_transfer_abort_bytes() {
+        use crate::instance::EntryRefusal;
+        for (refusal, byte) in [(EntryRefusal::TooManyInstances, 3), (EntryRefusal::Full, 1)] {
+            assert_eq!(
+                codec::build_transfer_aborted(abort_reason(refusal).unwrap()),
+                (0x0040, vec![byte])
+            );
+        }
+    }
 
     #[test]
     fn a_reset_warning_names_the_hour_the_minutes_or_the_last_minutes() {
