@@ -295,14 +295,16 @@ fn world_copy(
     character
 }
 
-/// Republishes a moved Character whose report says offline, since the move made that report stale.
+/// Republish a moved or loading Character at its new directory revision.
 pub(super) fn moved(ctx: &ReducerContext, guid: u64) {
     if ctx
         .db
         .game_party_character()
         .guid()
         .find(guid)
-        .is_some_and(|character| character.connection != 0 && !character.online)
+        .is_some_and(|character| {
+            character.connection != 0 && (!character.online || character.stats.is_none())
+        })
     {
         publish(ctx, BTreeSet::new(), &[guid], event_mark(ctx));
     }
@@ -351,20 +353,23 @@ pub struct PartyPresence {
 }
 
 pub(super) fn presence(ctx: &ReducerContext, guid: u64, online: bool) {
-    report(ctx, guid, online, true);
-}
-
-/// Reports a Character offline to the Group stream only, since a Transfer is no guild sign-off.
-pub(super) fn transferred(ctx: &ReducerContext, guid: u64) {
-    report(ctx, guid, false, false);
-}
-
-fn report(ctx: &ReducerContext, guid: u64, online: bool, to_guild: bool) {
-    if realm_shard(ctx).is_none() {
-        return;
+    if !online && realm_shard(ctx).is_none() {
+        group::end_invitations(ctx, guid);
     }
-    if let Some(character) = facts(ctx, guid, online) {
-        super::fact_report::report_native(ctx, character, to_guild);
+    if realm_shard(ctx).is_some() {
+        if let Some(character) = facts(ctx, guid, online) {
+            super::fact_report::report_native(ctx, character, true);
+        }
+    }
+}
+
+/// The same session is loading on another World. Its old Member Stats are no longer current.
+pub(super) fn transferred(ctx: &ReducerContext, guid: u64) {
+    if realm_shard(ctx).is_some() {
+        if let Some(mut character) = facts(ctx, guid, false) {
+            character.online = true;
+            super::fact_report::report_native(ctx, character, false);
+        }
     }
 }
 
@@ -423,31 +428,31 @@ pub(super) fn admit_presence(
     Ok(())
 }
 
+fn session_ended(previous: Option<&PartyCharacter>, current: &PartyCharacter) -> bool {
+    !current.online || previous.is_some_and(|old| old.connection != current.connection)
+}
+
 /// Stores admitted presence and reports what it changed, unless an equal or newer revision is
 /// stored.
 pub(super) fn record_presence(
     ctx: &ReducerContext,
     character: PartyCharacter,
 ) -> Result<(), String> {
-    if ctx
-        .db
-        .game_party_character()
-        .guid()
-        .find(character.guid)
+    let previous = ctx.db.game_party_character().guid().find(character.guid);
+    if previous
+        .as_ref()
         .is_some_and(|old| old.revision >= character.revision)
     {
         return Ok(());
     }
-    let presence_changed = ctx
-        .db
-        .game_party_character()
-        .guid()
-        .find(character.guid)
-        .is_none_or(|old| {
-            old.online != character.online
-                || old.connection != character.connection
-                || old.world != character.world
-        });
+    let presence_changed = previous.as_ref().is_none_or(|old| {
+        old.online != character.online
+            || old.connection != character.connection
+            || old.world != character.world
+    });
+    if session_ended(previous.as_ref(), &character) {
+        group::end_invitations(ctx, character.guid);
+    }
     let guid = character.guid;
     let mark = event_mark(ctx);
     store_character(ctx, character);
@@ -464,15 +469,6 @@ pub(super) fn record_presence(
     }
     if presence_changed && online(ctx, guid) {
         crate::meeting_stone::resume_seeker(ctx, guid)?;
-        if let Some(invite) = ctx.db.game_group_invite().by_target().filter(guid).next() {
-            group::push_event(
-                ctx,
-                guid,
-                event_kind::INVITE,
-                invite.inviter_guid,
-                String::new(),
-            );
-        }
     }
     publish(ctx, groups, &[guid], mark);
     Ok(())
@@ -1858,6 +1854,14 @@ mod tests {
             revision: 150,
             world,
         }
+    }
+
+    #[test]
+    fn a_transfer_preserves_pending_invites_but_logout_or_relogin_cancels_them() {
+        let old = report(true, shard(1), 42);
+        assert!(!session_ended(Some(&old), &report(true, shard(2), 42)));
+        assert!(session_ended(Some(&old), &report(false, shard(1), 42)));
+        assert!(session_ended(Some(&old), &report(true, shard(1), 43)));
     }
 
     #[test]
