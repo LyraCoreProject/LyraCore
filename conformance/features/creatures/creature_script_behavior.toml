@@ -456,6 +456,14 @@ tests = [
     { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "a_follow_command_follows_the_provided_target", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "a_delayed_interruption_still_ends_the_channel_and_continues", rung = "unit" },
     { path = "module/tests/eventai_runtime_boundaries.rs", function = "a_scripted_follow_holds_its_target_until_another_motion_replaces_it", rung = "durable_module" },
+  { path = "importer/src/eventai_vmangos_scripts.rs", function = "hakkar_emitters_cast_from_the_selected_spawn_at_molthor", rung = "unit" },
+  { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_the_land_mine_stun_and_thekal_recovery", rung = "unit" },
+  { path = "module/src/creatures/presentation.rs", function = "scripted_stun_survives_projection_until_cleared", rung = "unit" },
+  { path = "importer/src/eventai_vmangos_scripts.rs", function = "regthar_respawns_each_smoke_emitter_for_sixty_seconds", rung = "unit" },
+  { path = "module/src/creatures/eventai/relay.rs", function = "eventai_respawn_keeps_the_named_object_and_minimum_timer", rung = "unit" },
+  { path = "importer/src/eventai_vmangos_scripts.rs", function = "thekal_can_clear_all_auras_without_a_spell_zero_template", rung = "unit" },
+  { path = "importer/src/eventai_vmangos_scripts.rs", function = "jarven_and_the_altars_change_only_the_selected_objects_flags", rung = "unit" },
+  { path = "importer/src/eventai_vmangos_scripts.rs", function = "fizzule_and_calvin_restore_faction_at_home_or_by_explicit_reset", rung = "unit" },
 ]
 
 [vmangos]
@@ -957,66 +965,10 @@ evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:124-142 handles 2 
 
 
 [[known_gaps]]
-description = "Ranshalla's waypoint script cannot clear the flags on the nearby Altar of Elune."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:124-142 handles 2 SCRIPT_COMMAND_FIELD_SET. src/game/Objects/UpdateFields_1_12_1.h:307 identifies the field. World Source creature_movement_scripts 1030057 at four seconds selects GameObject 177404 within 30 yards and writes zero to field 9. LyraCore importer/src/eventai_vmangos_scripts.rs:769-791,982 has no command 2 for a GameObject."
-
-
-[[known_gaps]]
-description = "Distracting Jarven cannot use command 4 to let players interact with the Unguarded Thunder Ale Barrel and then lock it again."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:223-254 handles 4 SCRIPT_COMMAND_MODIFY_FLAGS. src/game/Objects/UpdateFields_1_12_1.h:307 defines GameObject flags. World Source quest_end_scripts 308 removes and sets bit 16 in field 9. creature_ai_scripts 482901 also clears it on the Altar of the Deeps. LyraCore importer/src/eventai_vmangos_scripts.rs:799-807 and importer/src/eventai_vmangos.rs:1500-1524 allow only fields 46 and 147, even when the GameObject is resolved."
-
-
-[[known_gaps]]
-description = "Scripts cannot set or clear the stunned flag with command 4. This blocks the Goblin Land Mine's scripted stun and High Priest Thekal's recovery."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_command"
-evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:223-254 handles 4 SCRIPT_COMMAND_MODIFY_FLAGS. World Source creature_ai_scripts 752702 sets mask 262144 on field 46 and generic_scripts 1450903 removes it. LyraCore importer/src/eventai_vmangos.rs:1504 and importer/src/eventai_vmangos_scripts.rs:799-807 require a mask in crates/lyracore-shared/src/constants.rs:218-237, which omits STUNNED."
-
-
-[[known_gaps]]
-description = "Regthar Deathgate cannot respawn the smoke emitters for 60 seconds while Counterattack is active."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_command"
-evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:358-401 handles 9 SCRIPT_COMMAND_RESPAWN_GAMEOBJECT. World Source creature_ai_events 338901 uses condition 486 and action 338901. Its command 9 rows include spawn 56100 with duration 60. LyraCore importer/src/eventai_vmangos.rs:1472-1546,1689 has no direct respawn action for GameObjects. importer/src/eventai_vmangos_scripts.rs:827,1002-1010 only translates delayed rows."
-
-
-[[known_gaps]]
-description = "High Priest Thekal's delayed script cannot remove all Auras in one step. Spell ID zero tells the Reference Server to clear every Aura on the source."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:589-605 handles 14 SCRIPT_COMMAND_REMOVE_AURA. World Source generic_scripts 14508 has command 14 with spell 0. LyraCore importer/src/eventai_vmangos_scripts.rs:831-833,982 requires a known spell. importer/src/eventai_vmangos.rs:471-481 builds that set from spell_template, which contains no entry 0. Only direct EventAI recognizes zero at importer/src/eventai_vmangos.rs:1579."
-
-
-[[known_gaps]]
-description = "The Heart of Hakkar quest script cannot cast spell 24425 from a GameObject emitter."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:608-645 handles 15 SCRIPT_COMMAND_CAST_SPELL. World Source quest_end_scripts 8183 selects a GameObject by spawn with target 14 and swaps it into the source slot. vmangos permits a GameObject spell caster. LyraCore importer/src/eventai_vmangos_scripts.rs:834-847,984-997,737-749 requires a creature actor and a unit target for command 15."
-
-
-[[known_gaps]]
 description = "A scripted despawn cannot override the creature's next respawn delay. The Theramore Sentry should leave at point 1324 and respawn after 300 seconds."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_command"
 evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:694-710 handles 18 SCRIPT_COMMAND_DESPAWN_CREATURE. World Source creature_ai_events 518402 dispatches creature_ai_scripts 518402 with delays 1 and 300. generic_scripts 154711 requests a 900 second respawn. LyraCore importer/src/eventai_vmangos.rs:1610 and importer/src/eventai_vmangos_scripts.rs:851 require the second delay to be zero."
-
-
-[[known_gaps]]
-description = "Highlord Taelan Fordring's timed faction reset cannot clear a temporary faction. The same reset is missing from Calvin Montague's quest failure script."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_command"
-evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:848-864 handles 22 SCRIPT_COMMAND_SET_FACTION. World Source creature_ai_scripts 184201 and generic_scripts 590 use faction zero, which calls ClearTemporaryFaction. LyraCore importer/src/eventai_vmangos.rs:1623 and importer/src/eventai_vmangos_scripts.rs:863-875 require a nonzero faction."
-
-
-[[known_gaps]]
-description = "Taskmaster Fizzule cannot become friendly until he reaches home through command 22. Calvin Montague's explicit restore on reaching home or respawning also fails to compile."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_command"
-evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:848-864 handles 22 SCRIPT_COMMAND_SET_FACTION. src/game/Objects/CreatureDefines.h:649-651 and src/game/Movement/HomeMovementGenerator.cpp:90 define restoration on return home. World Source creature_ai_scripts 723302 sets faction 35 with flags 4 and quest_start_scripts 590 sets faction 168 with flags 5. LyraCore importer/src/eventai_vmangos.rs:1623 accepts flags up to 1 and importer/src/eventai_vmangos_scripts.rs:863-875 up to 3."
 
 
 [[known_gaps]]
