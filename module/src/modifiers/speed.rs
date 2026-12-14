@@ -1,7 +1,7 @@
 use lyracore_shared::spell::taxonomy::{
     A_CONTROL, A_MOD_SPEED, A_MOUNTED, M_POLY, M_ROOT, M_STUN, SPEED_AMMO_SWING, SPEED_EVERY_SWING,
-    SPEED_MOUNTED, SPEED_MOVE, SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_RANGED_SWING,
-    SPEED_SWIM, SPEED_SWING,
+    SPEED_MOUNTED, SPEED_MOUNTED_ALWAYS, SPEED_MOUNTED_NOT_STACK, SPEED_MOVE, SPEED_MOVE_ALWAYS,
+    SPEED_MOVE_NOT_STACK, SPEED_RANGED_SWING, SPEED_SWIM, SPEED_SWING,
 };
 use spacetimedb::ReducerContext;
 
@@ -155,6 +155,9 @@ pub(crate) fn effective_move_speed(ctx: &ReducerContext, guid: u64, base: f32) -
 }
 
 pub(crate) fn move_speed_with_pct(base: f32, pct: i32) -> f32 {
+    if pct == 0 {
+        return base;
+    }
     base * (100 + pct).max(10) as f32 / 100.0
 }
 
@@ -167,36 +170,45 @@ fn fold_run_speed(
     auras: impl IntoIterator<Item = AuraAmount>,
     mounted_display: impl FnOnce() -> Option<bool>,
 ) -> f32 {
-    let (mut movement, mut slow, mut mount, mut mounted) = (0, 0, 0, false);
-    let (mut always, mut not_stack) = (1.0_f32, 1.0_f32);
+    // Unit::UpdateSpeed picks either the mounted or the ordinary group and then
+    // multiplies by the strongest slow. Equipment may supply both kinds at once.
+    let mut main = [0; 2];
+    let mut always = [1.0_f32; 2];
+    let mut exclusive = [1.0_f32; 2];
+    let mut mounted = false;
+    let mut slow = 0;
     for aura in auras {
         mounted |= aura.kind == A_MOUNTED;
-        if aura.kind == A_MOD_SPEED {
-            if aura.parameter == i32::from(SPEED_MOVE) {
-                let amount = aura.total();
-                if amount > 0 {
-                    movement = movement.max(amount);
-                } else {
-                    slow += amount;
-                }
-            } else if aura.parameter == i32::from(SPEED_MOUNTED) {
-                mount += aura.total();
-            } else if aura.parameter == i32::from(SPEED_MOVE_ALWAYS) {
-                always *= (100 + aura.total()) as f32 / 100.0;
-            } else if aura.parameter == i32::from(SPEED_MOVE_NOT_STACK) {
-                not_stack = not_stack.max((100 + aura.total()) as f32 / 100.0);
+        if aura.kind != A_MOD_SPEED {
+            continue;
+        }
+        let amount = aura.total();
+        let Ok(kind) = u8::try_from(aura.parameter) else {
+            continue;
+        };
+        let group = usize::from(matches!(
+            kind,
+            SPEED_MOUNTED | SPEED_MOUNTED_ALWAYS | SPEED_MOUNTED_NOT_STACK
+        ));
+        match kind {
+            SPEED_MOVE if amount < 0 => slow = slow.min(amount),
+            SPEED_MOVE | SPEED_MOUNTED => main[group] = main[group].max(amount),
+            SPEED_MOVE_ALWAYS | SPEED_MOUNTED_ALWAYS => {
+                always[group] *= (100 + amount) as f32 / 100.0
             }
+            SPEED_MOVE_NOT_STACK | SPEED_MOUNTED_NOT_STACK => {
+                exclusive[group] = exclusive[group].max((100 + amount) as f32 / 100.0)
+            }
+            _ => {}
         }
     }
-    if movement != 0 || mount != 0 || always != 1.0 || not_stack != 1.0 {
-        match mounted_display() {
-            Some(true) => return move_speed_with_pct(base, slow + mount),
-            Some(false) => mounted = false,
-            None => {}
-        }
+    if main[0] != main[1] || always[0] != always[1] || exclusive[0] != exclusive[1] {
+        mounted = mounted_display().unwrap_or(mounted);
     }
-    let bonus = if mounted { 1.0 } else { always.max(not_stack) };
-    move_speed_with_pct(base, mounted_move_pct(movement + slow, mount, mounted)) * bonus
+    let group = usize::from(mounted);
+    let bonus = always[group].max(exclusive[group]);
+    let speed = move_speed_with_pct(base, main[group]) * bonus;
+    (speed * ((100 + slow) as f32 / 100.0)).max(base * 0.1)
 }
 
 /// Stun, root and polymorph hold a unit in place. Fear moves it, so it is absent here.
@@ -218,9 +230,15 @@ pub(crate) fn moves_swing_speed(kind: u8, parameter: i32) -> bool {
 
 pub(crate) fn moves_run_speed(kind: u8, parameter: i32) -> bool {
     kind == A_MOD_SPEED
-        && [SPEED_MOVE, SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK]
-            .into_iter()
-            .any(|speed| parameter == i32::from(speed))
+        && [
+            SPEED_MOVE,
+            SPEED_MOVE_ALWAYS,
+            SPEED_MOVE_NOT_STACK,
+            SPEED_MOUNTED_ALWAYS,
+            SPEED_MOUNTED_NOT_STACK,
+        ]
+        .into_iter()
+        .any(|speed| parameter == i32::from(speed))
 }
 
 /// vmangos `Unit::UpdateSpeed(MOVE_SWIM)`: a run slow (SPELL_AURA_MOD_DECREASE_SPEED) slows swimming
@@ -236,17 +254,13 @@ pub(crate) fn swim_speed(base: f32, auras: impl IntoIterator<Item = AuraAmount>)
             if amount > 0 {
                 bonus = bonus.max(amount);
             } else {
-                slow += amount;
+                slow = slow.min(amount);
             }
         } else if aura.parameter == i32::from(SPEED_MOVE) && amount < 0 {
-            slow += amount;
+            slow = slow.min(amount);
         }
     }
-    move_speed_with_pct(base, bonus + slow)
-}
-
-fn mounted_move_pct(movement: i32, mount: i32, mounted: bool) -> i32 {
-    movement + if mounted { mount } else { 0 }
+    (move_speed_with_pct(base, bonus) * ((100 + slow) as f32 / 100.0)).max(base * 0.1)
 }
 
 #[cfg(test)]
@@ -327,23 +341,23 @@ mod tests {
     }
 
     #[test]
-    fn mounted_speed_folds_only_while_mounted() {
-        assert_eq!(mounted_move_pct(0, 60, true), 60);
-        assert_eq!(mounted_move_pct(0, 100, true), 100);
-        assert_eq!(mounted_move_pct(0, 60, false), 0);
-        assert_eq!(mounted_move_pct(-20, 60, true), 40);
-    }
-
-    #[test]
-    fn dismounting_keeps_an_ordinary_move_speed_buff_instead_of_forcing_bare_base() {
-        assert_eq!(mounted_move_pct(20, 0, false), 20);
-        assert_eq!(mounted_move_pct(20, 60, false), 20);
-    }
-
-    #[test]
-    fn nominal_60_and_100_percent_mount_tiers_yield_the_exact_run_speed() {
-        assert!((move_speed_with_pct(7.0, mounted_move_pct(0, 60, true)) - 11.2).abs() < 1e-4);
-        assert!((move_speed_with_pct(7.0, mounted_move_pct(0, 100, true)) - 14.0).abs() < 1e-4);
+    fn mounted_equipment_multiplies_mount_speed_and_only_the_strongest_slow_applies() {
+        let speed = |kind: u8, amount| AuraAmount {
+            kind: A_MOD_SPEED,
+            parameter: i32::from(kind),
+            amount,
+            stacks: 1,
+            p1: 0,
+        };
+        let auras = [
+            speed(SPEED_MOVE, 8),
+            speed(SPEED_MOUNTED, 60),
+            speed(SPEED_MOUNTED_ALWAYS, 3),
+            speed(SPEED_MOVE, -20),
+            speed(SPEED_MOVE, -50),
+        ];
+        assert!((fold_run_speed(7.0, auras, || Some(true)) - 5.768).abs() < 0.00001);
+        assert!((fold_run_speed(7.0, auras, || Some(false)) - 3.78).abs() < 0.00001);
     }
 
     #[test]
@@ -369,10 +383,20 @@ mod tests {
             stacks: 1,
             p1: 0,
         };
-        assert_eq!(run_speed(7.0, [movement, mount, mounted]), 9.1);
+        assert!((run_speed(7.0, [movement, mount, mounted]) - 7.84).abs() < 0.00001);
         assert_eq!(run_speed(7.0, [mount, mounted]), 11.2);
         assert_eq!(run_speed(7.0, [movement, mount]), 4.9);
         assert_eq!(fold_run_speed(7.0, [mount], || Some(true)), 11.2);
+        let epic = AuraAmount {
+            amount: 100,
+            ..mount
+        };
+        let ordinary = AuraAmount {
+            amount: 20,
+            ..movement
+        };
+        assert_eq!(run_speed(7.0, [ordinary, epic, mounted]), 14.0);
+        assert_eq!(run_speed(7.0, [ordinary, epic]), 8.4);
         assert_eq!(
             fold_run_speed(
                 7.0,

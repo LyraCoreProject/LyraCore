@@ -53,6 +53,9 @@ pub struct PausedEnchantment {
 pub(crate) fn pause(ctx: &ReducerContext, item_guid: u64) -> Option<PausedEnchantment> {
     let row = temporary_enchantment(ctx, item_guid)?;
     forget_item(ctx, item_guid);
+    if let Some(item) = ctx.db.game_item_instance().guid().find(item_guid) {
+        super::properties::temporary_defense_changed(ctx, &item, row.enchant_id, 0);
+    }
     Some(PausedEnchantment {
         enchant_id: row.enchant_id,
         remaining_micros: row
@@ -79,6 +82,7 @@ pub(crate) fn resume(ctx: &ReducerContext, item: &ItemInstance, paused: &PausedE
             charges: paused.charges,
         });
     super::equipped::forget(item.owner_guid);
+    super::properties::temporary_defense_changed(ctx, item, 0, paused.enchant_id);
     changed(ctx, item);
 }
 
@@ -110,7 +114,7 @@ pub(crate) fn enchant_item_temporarily(
     crate::native::inventory::enchantment_log(
         ctx,
         item,
-        previous.map_or(0, |old| old.enchant_id),
+        previous.as_ref().map_or(0, |old| old.enchant_id),
         enchant_id,
     );
     enchantments.item_guid().delete(item.guid);
@@ -123,6 +127,12 @@ pub(crate) fn enchant_item_temporarily(
         charges,
     });
     super::equipped::forget(item.owner_guid);
+    super::properties::temporary_defense_changed(
+        ctx,
+        item,
+        previous.map_or(0, |old| old.enchant_id),
+        enchant_id,
+    );
     changed(ctx, item);
 }
 
@@ -131,6 +141,7 @@ pub(crate) fn spend_charge(ctx: &ReducerContext, item_guid: u64) {
     let Some(mut row) = temporary_enchantment(ctx, item_guid) else {
         return;
     };
+    let expired = (row.charges == 1).then_some(row.enchant_id);
     match row.charges {
         0 => return,
         1 => {
@@ -146,6 +157,9 @@ pub(crate) fn spend_charge(ctx: &ReducerContext, item_guid: u64) {
         }
     }
     if let Some(item) = ctx.db.game_item_instance().guid().find(item_guid) {
+        if let Some(old) = expired {
+            super::properties::temporary_defense_changed(ctx, &item, old, 0);
+        }
         changed(ctx, &item);
     }
 }
@@ -247,6 +261,7 @@ pub(crate) fn expire_temporary_enchantment(ctx: &ReducerContext, row: TemporaryE
         .delete(row.scheduled_id);
     forget_owner(ctx, row.item_guid);
     if let Some(item) = ctx.db.game_item_instance().guid().find(row.item_guid) {
+        super::properties::temporary_defense_changed(ctx, &item, row.enchant_id, 0);
         changed(ctx, &item);
     }
 }

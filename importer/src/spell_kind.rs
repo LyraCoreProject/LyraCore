@@ -124,7 +124,9 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
         ModHealingDone => A_MOD_HEALING,
         ModPowerCostSchool => A_MOD_POWER_COST_FLAT,
         ModPowerCostSchoolPct => A_MOD_POWER_COST_PCT,
-        ModDodgePercent | ModBlockPercent | ModTotalThreat | ModThreat => A_MOD_COMBAT,
+        ModParryPercent | ModDodgePercent | ModBlockPercent | ModTotalThreat | ModThreat => {
+            A_MOD_COMBAT
+        }
 
         ModIncreaseSpeed | ModDecreaseSpeed | ModSpeedAlways | ModSpeedNotStack => A_MOD_SPEED,
         ModIncreaseMountedSpeed | ModMountedSpeedAlways | ModMountedSpeedNotStack => A_MOD_SPEED,
@@ -174,6 +176,8 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
         | ModTaunt
         | ModStealth
         | ModStealthDetect
+        | AddTargetTrigger
+        | ModSpellHitChance
         | ModHealingPct
         | ModStealthLevel
         | ModDetectedRange
@@ -221,6 +225,11 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
         | SpiritOfRedemption
         | AllowChampionSpells
         | ModReputationGain
+        | ModShieldBlockvalue
+        | ModTargetResistance
+        | ModFlatSpellDamageVersus
+        | ModMeleeAttackPowerVersus
+        | ModRangedAttackPowerVersus
         | ModDamageDoneCreature
         | ModDamageDoneVersus
         | ModFactionReputationGain
@@ -246,15 +255,42 @@ pub fn equip_aura_supported(aura: u32, misc: u32, equipment: [u32; 3]) -> bool {
     match AuraMod::from_int(aura).ok() {
         Some(ModSkill | ModSkillTalent) => misc > 0 && misc <= u16::MAX.into(),
         Some(ModStat) => misc <= 4 || misc == u32::MAX,
-        Some(ModResistance | ModDamageDone | ModDamageTaken | ModSpellCritChanceSchool) => {
-            misc != 0 && misc & !0x7f == 0
-        }
-        Some(ModDamageDoneCreature | ModDamageDoneVersus) => misc != 0,
-        Some(ModCritPercent) => equipment[0] == u32::MAX,
+        Some(
+            ModResistance
+            | ModDamageDone
+            | ModDamageTaken
+            | ModSpellCritChanceSchool
+            | ModTargetResistance,
+        ) => misc != 0 && misc & !0x7f == 0,
+        Some(
+            ModFlatSpellDamageVersus
+            | ModDamageDoneCreature
+            | ModDamageDoneVersus
+            | ModMeleeAttackPowerVersus
+            | ModRangedAttackPowerVersus,
+        ) => misc != 0,
+        Some(ModCritPercent | ModParryPercent) => equipment[0] == u32::MAX,
+        Some(Transform) => misc != 0,
         Some(ModPowerRegen) => misc == 0,
         Some(
             ModHitChance
+            | ModDodgePercent
+            | ModBlockPercent
             | ModSpellHitChance
+            | WaterBreathing
+            | ModShieldBlockvalue
+            | MechanicImmunity
+            | ModStealthDetect
+            | ModStealthLevel
+            | ModInvisibilityDetection
+            | ModMechanicResistance
+            | SafeFall
+            | ModMeleeHaste
+            | ModRangedHaste
+            | ModRangedAmmoHaste
+            | ModIncreaseSpeed
+            | ModMountedSpeedAlways
+            | ModIncreaseSwimSpeed
             | ModAttackPower
             | ModRangedAttackPower
             | ModHealingDone

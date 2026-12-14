@@ -153,6 +153,65 @@ pub(crate) fn property_stat_for_school(
     )
 }
 
+// Compare the affected Item alone after the write has invalidated the equipped summary.
+pub(super) fn defense_changed(
+    ctx: &ReducerContext,
+    previous: Option<&crate::ItemInstance>,
+    current: Option<&crate::ItemInstance>,
+) {
+    let contribution = |item: &crate::ItemInstance| {
+        if !super::equip::equipped(item) || item.slot > super::equip_slot::END {
+            return None;
+        }
+        let template = ctx.db.game_item_template().entry().find(item.entry)?;
+        if super::item_is_broken(&template, item) {
+            return None;
+        }
+        let points = super::ops::item_stat_bonus_for_school(
+            ctx,
+            item,
+            &template,
+            EquipStat::Defense,
+            u32::MAX,
+        );
+        (points != 0).then_some((item.owner_guid, points))
+    };
+    if previous.zip(current).is_some_and(|(a, b)| {
+        a.owner_guid == b.owner_guid
+            && a.slot == b.slot
+            && a.entry == b.entry
+            && a.enchant_id == b.enchant_id
+            && a.random_property_id == b.random_property_id
+            && (a.durability == 0) == (b.durability == 0)
+    }) {
+        return;
+    }
+    let old = previous.and_then(contribution);
+    let new = current.and_then(contribution);
+    if old != new {
+        let owners: std::collections::BTreeSet<_> =
+            old.into_iter().chain(new).map(|(owner, _)| owner).collect();
+        for owner in owners {
+            crate::skill::bonus_changed(ctx, owner, crate::skill::skill_line::DEFENSE);
+        }
+    }
+}
+
+pub(super) fn temporary_defense_changed(
+    ctx: &ReducerContext,
+    item: &crate::ItemInstance,
+    old: u32,
+    new: u32,
+) {
+    if super::equip::equipped(item)
+        && item.slot <= super::equip_slot::END
+        && old != new
+        && enchant_stat(ctx, old, kind::DEFENSE) != enchant_stat(ctx, new, kind::DEFENSE)
+    {
+        crate::skill::bonus_changed(ctx, item.owner_guid, crate::skill::skill_line::DEFENSE);
+    }
+}
+
 pub(crate) fn is_known_enchant(ctx: &ReducerContext, enchant_id: u32) -> bool {
     enchant_id != 0
         && ctx

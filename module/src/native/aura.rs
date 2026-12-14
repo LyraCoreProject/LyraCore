@@ -447,7 +447,8 @@ fn movement(
             .iter()
             .filter(|aura| slows(aura))
             .map(|aura| crate::modifiers::stacked_amount(aura.amount, aura.stacks))
-            .sum();
+            .min()
+            .unwrap_or(0);
         let speed = crate::modifiers::move_speed_with_pct(
             lyracore_shared::constants::speeds::RUN_BACK,
             slow,

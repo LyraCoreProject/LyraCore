@@ -473,6 +473,17 @@ pub(crate) fn progressive_ticks(spell: &crate::Spell) -> i32 {
     }
 }
 
+fn percent_damage(max_health: u32, percent: i32) -> u32 {
+    (u64::from(max_health) * percent.max(0) as u64 / 100).min(u64::from(u32::MAX)) as u32
+}
+
+#[test]
+fn percent_damage_uses_the_current_maximum_and_truncates_whole_points() {
+    assert_eq!(percent_damage(199, 5), 9);
+    assert_eq!(percent_damage(200, 5), 10);
+    assert_eq!(percent_damage(200, -1), 0);
+}
+
 fn periodic_damage(aura: &Aura, spell: &crate::Spell, base_points: i32) -> f32 {
     // Ignite stores the sum of unequal crit contributions, not a per-stack value.
     if aura.spell_id == super::proc::IGNITE {
@@ -881,7 +892,14 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                             &effect,
                             a.caster_guid,
                             a.target_guid,
-                            periodic_damage(a, &hdr, effect.base_points),
+                            if a.eff_p1 == -1 {
+                                percent_damage(
+                                    target.max_health,
+                                    crate::modifiers::stacked_amount(a.amount, a.stacks),
+                                ) as f32
+                            } else {
+                                periodic_damage(a, &hdr, effect.base_points)
+                            },
                             a.stacks,
                         );
                         bonuses::round_damage(ctx, a.target_guid, damage)
@@ -897,7 +915,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                         ctx,
                         a.target_guid,
                         school,
-                        a.level as u32,
+                        (a.caster_guid, a.level as u32),
                         points,
                         a.spell_id,
                         true,

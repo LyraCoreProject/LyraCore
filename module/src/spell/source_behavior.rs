@@ -66,7 +66,7 @@ pub(crate) fn mitigate_spell(
     {
         if let Some((caster, target)) = &units {
             let percent = crate::combat::armor_mitigation_pct(
-                crate::modifiers::effective_armor(ctx, target),
+                super::armor_against(ctx, caster.guid, target),
                 caster.level,
             );
             // vmangos CalcArmorReducedDamage truncates before and after armor and floors at 1.
@@ -100,7 +100,14 @@ pub(crate) fn mitigate_spell(
                 .filter(&hdr.spell_id)
                 .any(|effect| effect.kind == super::E_POWER_BURN))
     {
-        super::resist::resistance_roll(ctx, target, hdr.school_mask, level, hdr.spell_id, false)
+        super::resist::resistance_roll(
+            ctx,
+            target,
+            hdr.school_mask,
+            (caster, level),
+            hdr.spell_id,
+            false,
+        )
     } else {
         (0, 0)
     };

@@ -1195,7 +1195,8 @@ also needs the template flag 0x200, which its gift entry carries too. A nonzero
 
 `game_item_set_item` is `item_template.set_id`, and `game_item_set_bonus` holds each `ItemSet.dbc`
 bonus spell with its Item count and the set's required skill. A set bonus is an Aura its wearer
-casts with no source Item. `items/set_bonus.rs` recounts the worn Items, broken ones included, at
+casts with no source Item. Each qualifying set keeps its own copy of a shared passive bonus.
+`items/set_bonus.rs` recounts the worn Items, broken ones included, at
 each equip change, Form change, death, resurrection, world entry and repair, and the Aura ends when
 the unit leaves the world; no count is stored. A passive equal to a bonus spell that a GM or Package
 teaches is shed at the next recount. A Package or Operator item cannot join a set.
@@ -2840,64 +2841,63 @@ glancing calculations, including maximum defense against another Character. Skil
 for equipment, skinning, gathering and locks also include bonuses. The native fishing bobber
 checks effective Fishing skill against the area minimum and uses it for the catch roll.
 A successful catch rolls for a skill point using earned skill alone.
-Flattened defense enchantments still use the separate item-stat fold. Their bonus fields are
-absent, and their positive bonus is added after a negative skill Aura has clamped at zero. The
-feature ledger records this remaining item-enchantment representation and delivery gap.
+Flattened defense enchantments contribute to the temporary skill bonus. Combat and
+`PLAYER_SKILL_INFO` use the same sum, including negative Auras, before effective skill clamps at zero.
 
 | Source aura type | Items | Consumer or missing behavior | Equip result | Example spell |
 | --- | ---: | --- | --- | ---: |
-| 3 PeriodicDamage | 1 | periodic damage / leech shape not certified | Inert | 19307 |
+| 3 PeriodicDamage | 1 | periodic damage | Requires a period | 19307 |
 | 4 Dummy | 12 | A_FLAG placeholder | Inert | 16372 |
-| 8 PeriodicHeal | 8 | periodic healing bonus/cadence not certified | Inert | 5707 |
+| 8 PeriodicHeal | 8 | periodic healing | Requires a period | 5707 |
 | 13 ModDamageDone | 928 | signed school damage; weapon-slot restrictions; spell coefficients | Correct for 927 Items; area aura 28143 on Atiesh stays inert | 7685 |
 | 14 ModDamageTaken | 2 | flat incoming damage by school; spell coefficients and half-damage floor | Correct | 5102 |
 | 15 DamageShield | 10 | qualifying melee hits reflect school damage; SMSG_SPELLDAMAGESHIELD | Correct | 15438 |
-| 17 ModStealthDetect | 8 | detection placeholder | Inert | 12418 |
-| 19 ModInvisibilityDetection | 2 | detection placeholder | Inert | 17623 |
+| 17 ModStealthDetect | 8 | stealth detection | Enabled | 12418 |
+| 19 ModInvisibilityDetection | 2 | invisibility detection | Enabled | 17623 |
 | 22 ModResistance | 74 | resistance_bonus; flat school mask | Correct | 12956 |
-| 23 PeriodicTriggerSpell | 9 | periodic trigger needs mechanics | Inert | 758 |
+| 23 PeriodicTriggerSpell | 9 | periodic child spell | Requires a period and child | 758 |
 | 29 ModStat | 1 | effective_stat supports self auras; selected effect 35 needs area mechanics | Inert for the selected Item | 7363 |
 | 30 ModSkill | 206 | signed skill points; combat, skill requirements and client bonuses | Includes native fishing success | 7515 |
-| 31 ModIncreaseSpeed | 62 | run_speed lacks faithful mounted and slow composition | Inert | 17625 |
-| 42 ProcTriggerSpell | 52 | item proc restrictions not certified | Inert | 4070 |
-| 43 ProcTriggerDamage | 1 | item proc restrictions not certified | Inert | 16550 |
+| 31 ModIncreaseSpeed | 62 | unmounted run bonus and strongest slow | Enabled | 17625 |
+| 42 ProcTriggerSpell | 52 | proc spell with source Item | Requires a child or supported script | 4070 |
+| 43 ProcTriggerDamage | 1 | proc damage | Enabled | 16550 |
 | 45 TrackResources | 2 | tracking placeholder | Inert | 4152 |
-| 47 ModParryPercent | 28 | parry modifier not implemented | Inert | 13665 |
-| 49 ModDodgePercent | 89 | roll uses basis points; full dodge sheet projection is absent | Inert | 13669 |
-| 51 ModBlockPercent | 24 | block modifier not implemented | Inert | 13674 |
+| 47 ModParryPercent | 28 | unrestricted parry chance | Attack table only | 13665 |
+| 49 ModDodgePercent | 89 | dodge chance | Attack table only | 13669 |
+| 51 ModBlockPercent | 24 | block chance | Attack table only | 13674 |
 | 52 ModCritPercent | 384 | effective_crit_bp / effective_ranged_crit_bp and both wire fields; percent to basis points | Correct when unrestricted; weapon-restricted 9132 inert | 7597 |
 | 54 ModHitChance | 192 | effective_miss_bp; percent to basis points | Correct | 15464 |
-| 55 ModSpellHitChance | 76 | charm heartbeat spell hit | A_FLAG | 23727 |
-| 56 Transform | 7 | transform requirements not certified | Inert | 8299 |
+| 55 ModSpellHitChance | 76 | spell hit before binary resistance | Enabled | 23727 |
+| 56 Transform | 7 | transform by creature entry | Requires a creature entry | 8299 |
 | 57 ModSpellCritChance | 2 | spell_crit_bp; separate spell basis points | Correct for 1 Item; 1 area Item inert | 23434 |
-| 58 ModIncreaseSwimSpeed | 1 | swim stacking not certified | Inert | 8747 |
-| 64 PeriodicManaLeech | 1 | mana leech needs drain and gain | Inert | 19307 |
+| 58 ModIncreaseSwimSpeed | 1 | swim bonus and strongest slow | Enabled | 8747 |
+| 64 PeriodicManaLeech | 1 | mana drain and gain | Requires a period | 19307 |
 | 71 ModSpellCritChanceSchool | 215 | spell crit by school; source percent units | Correct | 18382 |
-| 77 MechanicImmunity | 4 | mechanic immunity representation not certified | Inert | 7219 |
-| 82 WaterBreathing | 3 | water breathing placeholder | Inert | 11789 |
+| 77 MechanicImmunity | 4 | mechanic immunity | Enabled | 7219 |
+| 82 WaterBreathing | 3 | underwater breathing | Enabled | 11789 |
 | 85 ModPowerRegen | 345 | flat MP5 on two-second ticks, including during the five-second rule | Correct for mana | 18378 |
-| 89 PeriodicDamagePercent | 1 | percent damage must scale with health | Inert | 28347 |
+| 89 PeriodicDamagePercent | 1 | percent of current maximum health | Requires a period | 28347 |
 | 99 ModAttackPower | 291 | melee_attack_power; signed flat AP | Correct | 9138 |
-| 102 ModMeleeAttackPowerVersus | 40 | melee AP needs creature-type selection | Inert | 14097 |
-| 107 AddFlatModifier | 50 | SpellMod operation/mask semantics not certified | Inert | 18388 |
-| 108 AddPctModifier | 16 | SpellMod operation/mask semantics not certified | Inert | 23043 |
-| 109 AddTargetTrigger | 2 | target trigger needs mechanics | Inert | 17768 |
+| 102 ModMeleeAttackPowerVersus | 40 | melee AP by creature mask | Enabled | 14097 |
+| 107 AddFlatModifier | 50 | flat spell modifier | Supported operations with a family mask | 18388 |
+| 108 AddPctModifier | 16 | percent spell modifier | Supported operations with a family mask | 23043 |
+| 109 AddTargetTrigger | 2 | one roll per hit target | Requires a child and family mask | 17768 |
 | 112 OverrideClassScripts | 6 | class scripts need mechanics | Inert | 27853 |
-| 117 ModMechanicResistance | 5 | mechanic resistance needs mechanics | Inert | 18985 |
-| 123 ModTargetResistance | 30 | target resistance needs mechanics | Inert | 25717 |
+| 117 ModMechanicResistance | 5 | mechanic resistance | Enabled | 18985 |
+| 123 ModTargetResistance | 30 | school penetration | Enabled | 25717 |
 | 124 ModRangedAttackPower | 305 | class-specific ranged_sheet_values and ranged attacks; flat AP | Correct | 9138 |
-| 130 ModMountedSpeedAlways | 1 | mounted-speed stacking not certified | Inert | 13587 |
-| 131 ModRangedAttackPowerVersus | 39 | ranged AP needs creature-type selection | Inert | 14097 |
+| 130 ModMountedSpeedAlways | 1 | mounted speed multiplier | Enabled | 13587 |
+| 131 ModRangedAttackPowerVersus | 39 | ranged AP by creature mask | Enabled | 14097 |
 | 135 ModHealingDone | 1017 | healing_power; flat healing by school mask | Correct | 7678 |
-| 138 ModMeleeHaste | 3 | `SPEED_SWING` consumer exists; equip use not certified | Inert | 18065 |
+| 138 ModMeleeHaste | 3 | melee swing speed | Enabled | 18065 |
 | 139 ForceReaction | 1 | faction reaction needs mechanics | Inert | 28282 |
-| 140 ModRangedHaste | 1 | `SPEED_RANGED_SWING` consumer exists; equip use not certified | Inert | 23674 |
-| 141 ModRangedAmmoHaste | 21 | `SPEED_AMMO_SWING` consumer exists; equip use not certified | Inert | 14824 |
-| 144 SafeFall | 2 | fall damage reads the Aura; equip use not certified | Inert | 23409 |
-| 154 ModStealthLevel | 5 | stealth level needs mechanics | Inert | 17746 |
-| 158 ModShieldBlockvalue | 21 | block value needs mechanics | Inert | 22852 |
+| 140 ModRangedHaste | 1 | ranged swing speed | Enabled | 23674 |
+| 141 ModRangedAmmoHaste | 21 | ranged swing speed with ammunition | Enabled | 14824 |
+| 144 SafeFall | 2 | fall damage reduction | Enabled | 23409 |
+| 154 ModStealthLevel | 5 | stealth level | Enabled | 17746 |
+| 158 ModShieldBlockvalue | 21 | flat shield block value | Enabled | 22852 |
 | 161 ModHealthRegenInCombat | 38 | flat HP5 in and out of combat, with health fraction carry | Correct | 12956 |
-| 180 ModFlatSpellDamageVersus | 6 | flat damage needs creature-type selection | Inert | 22849 |
+| 180 ModFlatSpellDamageVersus | 6 | spell power by creature mask | Enabled | 22849 |
 
 The source handlers are in [SpellAuras.cpp](https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp).
 School damage, melee and ranged AP, healing and crit distinctions also follow
@@ -2954,7 +2954,7 @@ it for all three, in this order:
 ### Health leech Auras
 
 A `SPELL_AURA_PERIODIC_LEECH` (53) or `SPELL_AURA_PERIODIC_HEALTH_FUNNEL` (62) effect imports as
-`A_PERIODIC_DAMAGE` with its `EffectMultipleValue` in `p1`, in hundredths (a value of zero or less imports as 100); every other periodic damage row has
+`A_PERIODIC_DAMAGE` with its `EffectMultipleValue` in `p1`, in hundredths (a value of zero or less imports as 100); percent damage (89) uses `p1` -1 and scales with current maximum health at each tick. Ordinary damage has
 `p1` 0, and its Aura copies `p1` to `eff_p1`. A tick of such an Aura damages the target as any periodic
 tick does, logs it as a `SpellCastEventKind::LeechLog` event (an `SMSG_SPELLNONMELEEDAMAGELOG` with the
 periodic flag), heals the caster for the damage dealt times the multiple and adds half the amount gained
