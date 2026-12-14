@@ -35,7 +35,7 @@ pub(crate) fn text_menu(ctx: &ReducerContext, player: u64, object: u64, text: u3
     );
 }
 
-pub(super) fn view(
+pub(crate) fn view(
     ctx: &ReducerContext,
     object: &GameObject,
 ) -> Result<codec::GameObjectView, String> {
