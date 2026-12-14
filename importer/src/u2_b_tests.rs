@@ -12,16 +12,7 @@ fn stormwind_patrol_speech_survives_the_formation_and_equipment_steps() {
         ),
         (147803, 431, &[(79753, 1477, 1.1, 1.57)][..]),
     ] {
-        source.broadcasts.insert(
-            text,
-            super::super::Broadcast {
-                row: crate::load::Row::new(),
-                supported: true,
-            },
-        );
-        let mut say = step(0, [0; 4]);
-        say.ints[0] = text as i32;
-        let mut commands = vec![say];
+        let mut commands = vec![speech(&mut source, text)];
         for &(spawn, entry, distance, angle) in members {
             source.world.creature_spawns.insert(spawn, entry);
             let mut join = step(78, [1, 0, 0, 0]);
@@ -107,4 +98,43 @@ fn justin_dismisses_both_followers_before_their_delayed_walks() {
             assert!(script.steps[i + 2].ends_with(&walk));
         }
     }
+}
+
+fn speech(source: &mut Source, text: u32) -> Command {
+    source.broadcasts.insert(
+        text,
+        super::super::Broadcast {
+            row: crate::load::Row::new(),
+            supported: true,
+        },
+    );
+    let mut say = step(0, [0; 4]);
+    say.ints[0] = text as i32;
+    say
+}
+
+#[test]
+fn wildhammer_message_keeps_falstads_speech_and_flags_the_caster() {
+    let mut source = source();
+    source.world.creature_spawns.insert(92849, 5635);
+    let mut say = speech(&mut source, 10009);
+    say.target = 11;
+    say.target_params[0] = 92849;
+    say.flags = SWAP_FINAL;
+    let mut flag = step(86, [1, 0, 0, 0]);
+    let compile = |flag| {
+        compile_script(
+            &source,
+            &HashSet::new(),
+            ScriptTable::Event,
+            8608,
+            &[say.clone(), flag],
+        )
+    };
+    let script = compile(flag.clone()).unwrap();
+    let guid = crate::world_import::world_guid(5635, 92849);
+    assert!(script.steps[1].ends_with(&format!("creature-guid:{guid}>source,talk:10009")));
+    assert!(script.steps[2].ends_with("source>optional-selected,refresh-pvp"));
+    flag.longs[0] = 0;
+    assert!(compile(flag).is_err());
 }

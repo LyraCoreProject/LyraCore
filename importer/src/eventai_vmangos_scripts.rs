@@ -665,6 +665,11 @@ fn compile_with_roles(
             target: &target,
         };
         let instruction = match (table, id, command.kind, command.longs, command.flags) {
+            // Placing Message to the Wildhammer. The focus is a GameObject,
+            // so the player for UpdatePvP(true, true) is the spell caster.
+            (ScriptTable::Event, 8608, 86, [1, 0, 0, 0], 0) if command.target == 0 => {
+                "refresh-pvp".into()
+            }
             (ScriptTable::CreatureMovement, 7981502 | 147803, 78, [1, 0, 0, 0], SWAP_FINAL)
                 if command.target == 11 =>
             {

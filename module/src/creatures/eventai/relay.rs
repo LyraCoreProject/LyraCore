@@ -488,6 +488,7 @@ pub enum RelayInstruction {
     Follow(super::FollowInstruction),
     JoinPatrol(super::FollowInstruction),
     LeavePatrol,
+    RefreshPvp,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1568,6 +1569,7 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["join-patrol", offset, angle] if *angle != "random" => Ok(RelayInstruction::JoinPatrol(
             super::loader::parse_follow(offset, angle)?,
         )),
+        ["refresh-pvp"] => Ok(RelayInstruction::RefreshPvp),
         ["leave-patrol"] => Ok(RelayInstruction::LeavePatrol),
         ["follow", offset, angle] => Ok(RelayInstruction::Follow(super::loader::parse_follow(
             offset, angle,
@@ -2619,6 +2621,16 @@ fn apply_leaf_for_pair(
             live_unit_in_run(ctx, run, target_guid)?,
             *offset,
         ),
+        RelayInstruction::RefreshPvp => {
+            let player = [target_guid, guid]
+                .into_iter()
+                .filter_map(|id| live_unit_in_run(ctx, run, id).ok())
+                .find(|unit| unit.is_player())
+                .ok_or("refresh-pvp needs a player")?;
+            // The same five-minute refresh as accepting a PvP quest, without combat.
+            crate::pvp::accepted_pvp_quest(ctx, player.guid);
+            Ok(())
+        }
         RelayInstruction::LeavePatrol => {
             crate::creatures::u2_b::forget(ctx, guid);
             Ok(())

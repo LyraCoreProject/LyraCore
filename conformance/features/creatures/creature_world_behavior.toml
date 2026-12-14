@@ -1392,6 +1392,11 @@ path = "module/src/creatures/u2_b.rs"
 function = "stormwind_patrol_slots_preserve_each_offset_without_linking_combat"
 rung = "unit"
 
+[[tests]]
+path = "importer/src/u2_b_tests.rs"
+function = "wildhammer_message_keeps_falstads_speech_and_flags_the_caster"
+rung = "unit"
+
 [[known_gaps]]
 description = "Lunar Festival displays cast at insertion, so observers may see coalesced movement."
 path = "module/src/creatures/festival.rs"
@@ -1747,12 +1752,6 @@ description = "Creature 5617 Wastewander Shadow Mage: missing movement or combat
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 1, generic_scripts the importer refuses: generic_scripts 64803 command 26, refused target:22. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 5635 Falstad Wildhammer: missing speech; No vmangos EventAI. Bucket 1: event_scripts the importer refuses. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, event_scripts the importer refuses: event_scripts 8608 command 0, refused command:86:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 5696 Gerard Abernathy: missing despawn or emote, presentation or state, speech; Refused translation: `eventai.command-condition:5696`. Bucket 1: EventAI rule LyraCore refuses; creature_movement_scripts the importer refuses. Outside current starter and Deadmines checks."
