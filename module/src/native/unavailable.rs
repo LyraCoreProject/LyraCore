@@ -198,7 +198,6 @@ pub(super) fn is_ignored(msg: &ClientOpcodeMessage) -> bool {
     matches!(
         msg,
         ClientOpcodeMessage::MSG_MOVE_TELEPORT_ACK(_)
-            | ClientOpcodeMessage::CMSG_MOVE_SPLINE_DONE(_)
             // The far sight view follows PLAYER_FARSIGHT; remote_camera.toml has what is left.
             | ClientOpcodeMessage::CMSG_FAR_SIGHT(_)
             | ClientOpcodeMessage::CMSG_NEXT_CINEMATIC_CAMERA

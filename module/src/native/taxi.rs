@@ -43,6 +43,15 @@ fn spline_packet(row: &TaxiPassengerSpline) -> Option<Packet> {
 
 pub(crate) fn spline_changed(ctx: &ReducerContext, row: &TaxiPassengerSpline) {
     if let Some(packet) = spline_packet(row) {
+        if let Some(&destination) = row.points.last_chunk::<3>() {
+            super::spline::launched(
+                ctx,
+                row.character_guid,
+                row.character_guid,
+                row.spline_id,
+                destination,
+            );
+        }
         super::visibility::broadcast(ctx, row.character_guid, packet.opcode, packet.body, false);
     }
 }

@@ -352,6 +352,7 @@ pub(super) fn enter_character(
         teleport_started_micros: 0,
         teleport_origin: None,
         movement_orders: None,
+        pending_spline: None,
         current_banker_guid: 0,
         release_timer,
         cinematic_active: cinematic.is_some(),
@@ -700,6 +701,9 @@ pub(super) fn receive(
             }
         }
         return Ok(());
+    }
+    if opcode == super::spline::DONE {
+        return Ok(super::spline::done(ctx, player, body)?);
     }
     if opcode == codec::CMSG_MOVE_NOT_ACTIVE_MOVER_OPCODE {
         return Ok(release_mover(ctx, &player, body)?);

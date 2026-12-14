@@ -42,6 +42,7 @@ pub(crate) mod member_stats;
 pub(crate) mod motion_permit;
 mod movement_orders;
 mod name_policy;
+mod spline;
 pub(crate) use name_policy::pet_name_allowed;
 pub(crate) mod notices;
 pub(crate) mod object;
@@ -428,6 +429,8 @@ pub struct NativePlayer {
     pub cinematic_active: bool,
     #[default(0u8)]
     pub locale: u8,
+    #[default(None::<spline::PendingSpline>)]
+    pub pending_spline: Option<spline::PendingSpline>,
 }
 
 pub(crate) fn group_event(
