@@ -162,6 +162,30 @@ impl Row {
         }
     }
 
+    // A source override replaces only projected numeric fields. Preserve NULL and text cells.
+    pub(crate) fn replace_numbers(&mut self, fields: &HashMap<String, String>) -> Result<()> {
+        if !fields.keys().any(|name| self.has_column(name)) {
+            return Ok(());
+        }
+        let names = self.columns.indices.keys();
+        let mut table = TableBuilder::new(&self.columns.table, names.clone().cloned());
+        let cells = names
+            .map(|name| {
+                if let Some(value) = fields.get(name) {
+                    return Ok(Cell::Number(value.as_str().into()));
+                }
+                Ok(match self.cell(name)? {
+                    StoredCell::Null => Cell::Null,
+                    StoredCell::Text(range) => Cell::Text(self.value(range).into()),
+                    _ => Cell::Number(self.numeric_text(name)?.into()),
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        table.push(cells)?;
+        *self = table.finish().pop().expect("one projected row");
+        Ok(())
+    }
+
     pub(crate) fn named_values(&self) -> Result<BTreeMap<String, String>> {
         self.columns
             .indices
@@ -251,6 +275,34 @@ pub(crate) struct WorldSource {
 }
 
 impl WorldSource {
+    pub(crate) fn raw_rows(&self, table: &str) -> Result<Vec<Row>> {
+        read_rows(&self.connection, table, None, &self.profile)
+    }
+
+    fn selected_rows(&self, table: &str, projection: Option<&[&str]>) -> Result<Vec<Row>> {
+        let mut rows = read_rows(&self.connection, table, projection, &self.profile)?;
+        if table == "spell_template" {
+            // Small schema fixtures may model only the fields read by a dependency scan.
+            #[cfg(test)]
+            if !self.connection.table_exists(None, "spell_effect_mod")? {
+                return Ok(rows);
+            }
+            if let Some(first) = rows.first() {
+                let columns = first
+                    .columns
+                    .indices
+                    .keys()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>();
+                let mods = crate::vmangos_spell::SpellMods::load(self)?;
+                let custom = mods.custom_templates(&rows, &columns)?;
+                rows.extend(custom);
+                mods.apply(&mut rows)?;
+            }
+        }
+        Ok(rows)
+    }
+
     pub(crate) fn open(path: &Path) -> Result<Self> {
         let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
             .with_context(|| format!("open World Source {}", path.display()))?;
@@ -278,11 +330,11 @@ impl WorldSource {
 
 impl TableRows for WorldSource {
     fn rows(&self, table: &str) -> Result<Cow<'_, [Row]>> {
-        read_rows(&self.connection, table, None, &self.profile).map(Cow::Owned)
+        self.selected_rows(table, None).map(Cow::Owned)
     }
 
     fn columns(&self, table: &str, columns: &[&str]) -> Result<Cow<'_, [Row]>> {
-        read_rows(&self.connection, table, Some(columns), &self.profile).map(Cow::Owned)
+        self.selected_rows(table, Some(columns)).map(Cow::Owned)
     }
 
     fn source_profile_report(&self) -> Option<serde_json::Value> {

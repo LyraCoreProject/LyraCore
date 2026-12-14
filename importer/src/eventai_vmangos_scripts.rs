@@ -1625,6 +1625,219 @@ mod tests {
     }
 
     #[test]
+    fn bile_spewer_aggro_evade_and_death_drive_slaughter_square() {
+        let mut src = source();
+        src.spells.insert(16865);
+        let entries = HashSet::from([10416, 10697]);
+        for (kind, state, signal) in [(4, 4, "special"), (7, 2, "fail"), (6, 1, "begin")] {
+            let mut commands = vec![step(37, [4, state, 0, 0])];
+            if kind == 6 {
+                let mut slime = step(15, [16865, 3, 0, 0]);
+                slime.flags = 4;
+                commands.push(slime);
+            }
+            src.scripts.insert(10, commands);
+            let mut trigger = event([10, 0, 0]);
+            trigger.entry = 10416;
+            trigger.kind = kind;
+            let (_, plan) = src
+                .compile_event(&trigger, &entries, &Scripts::compile(&src, &entries))
+                .unwrap();
+            assert_eq!(
+                plan.instructions[0],
+                format!("notify-encounter:stratholme-ramstein:{signal}")
+            );
+            if kind == 6 {
+                assert!(plan.instructions[1].contains("16865"));
+            }
+        }
+    }
+
+    #[test]
+    fn crimson_gallant_group_deaths_keep_their_own_yells_and_undead_groups() {
+        let mut src = source();
+        script_conditions(&mut src,"(302,58,0,0,0,0,0),(54147,57,54147,0,0,0,0),(54231,57,54231,0,0,0,0),(52144,57,52144,0,0,0,0),(54148,-1,302,54147,0,0,0),(54232,-1,302,54231,0,0,0),(52145,-1,302,52144,0,0,0)");
+        assert!(src.evaluable.contains(&52145));
+        src.named_creatures.insert(52129, 10424);
+        let entries = HashSet::from([10424, 10391]);
+        for (condition, line, spawn) in [(54148, 6438, 52130), (54232, 6439, 52135)] {
+            spoken(&mut src, line);
+            src.world.creature_spawns.insert(spawn, 10391);
+            let mut yell = aimed(0, [0; 4], (11, [52129, 0]), 2);
+            yell.ints[0] = line as i32;
+            src.scripts
+                .insert(10, vec![yell, step(91, [spawn, 1, 0, 0])]);
+            let mut trigger = event([10, 0, 0]);
+            trigger.entry = 10424;
+            trigger.kind = 6;
+            trigger.condition = condition;
+            let (rule, plan) = src
+                .compile_event(&trigger, &entries, &Scripts::compile(&src, &entries))
+                .unwrap();
+            assert!(rule.contains(&format!("condition.{condition}")));
+            assert!(plan.texts.contains(&line));
+            assert!(plan.instructions[1].ends_with(&format!(
+                "load-creature:{}:1",
+                src.script_creature_guid(spawn).unwrap()
+            )));
+        }
+    }
+
+    #[test]
+    fn rivendare_raise_dead_keeps_six_casts_and_both_lines() {
+        let mut src = source();
+        let mut commands = Vec::new();
+        for id in 17475..=17480 {
+            src.spells.insert(id);
+            commands.push(step(15, [id, 2, 0, 0]));
+        }
+        for (line, delay) in [(6511, 0), (6512, 12)] {
+            spoken(&mut src, line);
+            let mut speech = step(0, [0; 4]);
+            speech.ints[0] = line as i32;
+            speech.delay = delay;
+            commands.push(speech);
+        }
+        let script = compile_script(
+            &src,
+            &HashSet::from([10440, 11197]),
+            ScriptTable::CreatureSpell,
+            17473,
+            &commands,
+        )
+        .unwrap();
+        assert_eq!(script.texts, BTreeSet::from([6511, 6512]));
+        for id in 17475..=17480 {
+            assert!(script
+                .steps
+                .iter()
+                .any(|step| step.contains(&id.to_string())));
+        }
+    }
+
+    #[test]
+    fn rivendare_wipe_fails_aurius_only_while_active_and_always_removes_guardians() {
+        let mut src = source();
+        script_conditions(&mut src, "(3756,34,7,1,0,0,0),(3758,34,5,3,0,0,0)");
+        let mut aurius = step(37, [7, 2, 0, 0]);
+        aurius.condition = 3756;
+        src.scripts
+            .insert(10, vec![aurius, step(37, [5, 2, 0, 0]), step(56, [0; 4])]);
+        let entries = HashSet::from([10440, 10917]);
+        let mut trigger = event([10, 0, 0]);
+        trigger.entry = 10440;
+        trigger.kind = 7;
+        let (_, plan) = src
+            .compile_event(&trigger, &entries, &Scripts::compile(&src, &entries))
+            .unwrap();
+        assert_eq!(plan.guards, [3756, 0, 0]);
+        assert_eq!(
+            plan.instructions,
+            [
+                "notify-encounter:stratholme-aurius:fail",
+                "notify-encounter:stratholme-baron:fail",
+                "remove-guardians:0"
+            ]
+        );
+        trigger.entry = 10917;
+        trigger.kind = 1;
+        trigger.condition = 3758;
+        trigger.inverse_phases = 3;
+        src.scripts.insert(10, vec![step(4, [147, 3, 0, 0])]);
+        let (rule, plan) = src
+            .compile_event(&trigger, &entries, &Scripts::compile(&src, &entries))
+            .unwrap();
+        assert!(rule.contains("condition.3758"));
+        assert_eq!(plan.instructions, ["npc-flags:3:toggle"]);
+    }
+
+    #[test]
+    fn kirtonos_intro_keeps_both_protection_flags_and_the_emote() {
+        let mut src = source();
+        spoken(&mut src, 5788);
+        let mut line = step(0, [0; 4]);
+        line.ints[0] = 5788;
+        src.scripts.insert(
+            10,
+            vec![step(4, [46, 33554434, 1, 0]), line, step(59, [0; 4])],
+        );
+        let entries = HashSet::from([10506]);
+        let mut trigger = event([10, 0, 0]);
+        trigger.entry = 10506;
+        trigger.kind = 11;
+        let (_, plan) = src
+            .compile_event(&trigger, &entries, &Scripts::compile(&src, &entries))
+            .unwrap();
+        assert_eq!(plan.instructions[0], "modify-unit-flags:33554434:add");
+        assert!(plan.texts.contains(&5788));
+        assert_eq!(plan.instructions.len(), 3);
+    }
+
+    #[test]
+    fn kirtonos_pulses_on_aggro_then_alternates_both_transform_relays() {
+        let mut src = source();
+        script_conditions(&mut src, "(1970,1,16467,0,0,0,0),(1971,1,16467,0,0,0,1)");
+        src.spells.insert(16467);
+        src.items.insert(11365);
+        let entries = HashSet::from([10506]);
+        let pulse = aimed(49, [1, 0, 0, 0], (1, [0; 2]), 0);
+        src.scripts.insert(10, vec![pulse]);
+        let mut trigger = event([10, 0, 0]);
+        trigger.entry = 10506;
+        let (_, plan) = src
+            .compile_event(&trigger, &entries, &Scripts::compile(&src, &entries))
+            .unwrap();
+        assert!(plan.instructions[0].ends_with("zone-combat"));
+        let mut starts = Vec::new();
+        for (id, condition, kind, weapon) in [(1050604, 1971, 15, 11365), (1050605, 1970, 14, 0)] {
+            let mut start = launch_script(id);
+            start.flags = 4;
+            start.condition = condition;
+            starts.push(start);
+            let mut equip = step(19, [0; 4]);
+            equip.ints[0] = weapon;
+            start_from(
+                &mut src,
+                ScriptTable::Generic,
+                id,
+                vec![step(kind, [16467, 0, 0, 0]), equip],
+            );
+        }
+        src.scripts.insert(10, starts);
+        trigger.kind = 0;
+        trigger.flags = 1;
+        trigger.params = [16000, 18000, 22000, 22000];
+        let (_, plan) = src
+            .compile_event(&trigger, &entries, &Scripts::compile(&src, &entries))
+            .unwrap();
+        assert_eq!(plan.guards, [1971, 1970]);
+        assert_eq!(plan.relays.len(), 2);
+    }
+
+    #[test]
+    fn spirit_of_the_damned_keeps_the_guard_and_abort_on_scourge_strike() {
+        let mut src = source();
+        script_conditions(&mut src, "(12398,28,1,0,0,0,1)");
+        src.spells.insert(28265);
+        let mut strike = step(15, [28265, 6, 0, 0]);
+        strike.flags = 8;
+        strike.condition = 12398;
+        src.scripts.insert(10, vec![strike]);
+        let mut trigger = event([10, 0, 0]);
+        trigger.entry = 16379;
+        trigger.kind = 9;
+        trigger.flags = 13;
+        trigger.params = [0, 30, 5000, 10000];
+        let entries = HashSet::from([16379]);
+        let (_, plan) = src
+            .compile_event(&trigger, &entries, &Scripts::compile(&src, &entries))
+            .unwrap();
+        assert_eq!(plan.guards, [12398]);
+        assert_eq!(plan.aborts, [0]);
+        assert!(plan.instructions[0].contains("28265"));
+    }
+
+    #[test]
     fn delayed_flee_requires_a_creature_and_the_flee_emote() {
         let mut source = source();
         let mut flee = step(47, [0; 4]);
@@ -2542,6 +2755,26 @@ mod tests {
     }
 
     #[test]
+    fn call_of_water_orders_each_nearby_corrupt_spirit_to_kill_itself() {
+        let mut source = source();
+        start_from(
+            &mut source,
+            ScriptTable::Generic,
+            100,
+            vec![step(68, [5897, 2, 5897, 50])],
+        );
+        source.delayed.entry("generic_scripts").or_default().insert(
+            5897,
+            vec![aimed(48, [100, 1, 0, 0], (0, [0; 2]), TARGET_SELF)],
+        );
+        let scripts = Scripts::compile(&source, &HashSet::from([5897]));
+        assert_eq!(scripts.closure([100]).unwrap(), BTreeSet::from([100, 5897]));
+        assert!(scripts.definitions[&100].steps[1].ends_with("start-for-all:5897:2:5897:50"));
+        assert!(scripts.definitions[&5897].steps[1]
+            .ends_with("source>source,creature-control:lethal-self-damage"));
+    }
+
+    #[test]
     fn amnennars_death_targets_only_nearby_frost_spectres() {
         let mut source = source();
         source
@@ -2814,6 +3047,58 @@ mod tests {
             compiled(&source, &[step(64, [590, 42, 1, 0])]).unwrap_err(),
             "condition:42"
         );
+    }
+
+    #[test]
+    fn aynasha_starts_the_template_route_only_from_the_success_callback() {
+        let mut source = source();
+        source.evaluable.extend([1014, 121, 5713]);
+        source.quests.insert(5713);
+        let mut start = step(61, [5713, 600, 0, 0]);
+        start.flags = ABORT_ON_FAILURE;
+        start.ints = [0, 571302, 1014, 571301];
+        let mut marosh = step(10, [11714, 60000, 0, 0]);
+        marosh.delay = 100;
+        marosh.ints = [1, 571308, -1, 1];
+        marosh.position = [4385.79, -4.06348, 68.2891, 1.0821];
+        start_from(
+            &mut source,
+            ScriptTable::QuestStart,
+            5713,
+            vec![start, marosh],
+        );
+        let mut leave = step(20, [2, 0, 0, 1]);
+        let mut add = step(63, [5713, 0, 0, 0]);
+        add.ints = [121, 0, 0, 0];
+        let boss = vec![leave.clone(), add];
+        leave.delay = 13;
+        source.delayed.insert(
+            "generic_scripts",
+            BTreeMap::from([
+                (571301, vec![step(70, [5713, 0, 0, 0])]),
+                (571302, vec![step(7, [5713, 60, 1, 0]), leave]),
+                (571308, boss),
+            ]),
+        );
+        let scripts = Scripts::compile(&source, &HashSet::from([11711, 11714]));
+        let root = ScriptTable::QuestStart.relay_id(5713).unwrap();
+        assert_eq!(
+            scripts.closure([root]).unwrap(),
+            BTreeSet::from([root, 571301, 571302, 571308])
+        );
+        let quest = scripts.definitions[&root].encode(root);
+        assert!(quest.contains("map-event:61:5713:600:0:0:0:571302:1014:571301"));
+        assert!(!quest.contains("start-waypoints"));
+        let success = scripts.definitions[&571302].encode(571302);
+        assert!(success.contains("script-quest-event:5713:60:1"));
+        assert!(success.contains("start-waypoints:0:0:0:0:0:0"));
+        let stop = compiled_for(
+            &source,
+            ScriptTable::CreatureMovement,
+            step(20, [0, 0, 0, 1]),
+        )
+        .unwrap();
+        assert!(stop.contains("set-movement:stationary:inherit"));
     }
 
     #[test]
@@ -3892,6 +4177,45 @@ mod tests {
                 &[step(37, [field, 1, 0, 0])],
             )
             .is_err());
+        }
+    }
+
+    #[test]
+    fn summoned_givers_start_water_spirit_paths_and_create_the_spectral_lockbox() {
+        let mut source = source();
+        let start = ScriptTable::QuestStart;
+        source
+            .world
+            .quests
+            .creature
+            .extend([(start, 96), (start, 2701)]);
+        source.world.creature_spawns.insert(11006, 6748);
+        source.world.gameobject_templates.extend([141980, 141981]);
+        let mut giver = step(60, [2, 2, 0, 0]);
+        giver.ints[1] = 5895;
+        giver.delay = 12;
+        let mut spirit = step(60, [1, 2, 0, 0]);
+        spirit.delay = 13;
+        spirit.ints[0] = 11006;
+        spirit.target = 11;
+        spirit.target_params = [11006, 0];
+        spirit.flags = SWAP_FINAL;
+        let entries = HashSet::from([5895, 6748, 7750]);
+        let water = compile_script(&source, &entries, start, 96, &[giver, spirit]).unwrap();
+        assert!(water
+            .steps
+            .iter()
+            .any(|s| s.starts_with("12000,") && s.ends_with("start-waypoints:2:2:0:0:0:5895")));
+        assert!(water.steps.iter().any(|s| s.starts_with("13000,")
+            && s.contains("creature-guid:")
+            && s.ends_with("start-waypoints:1:2:0:0:11006:0")));
+        let objects = [141980, 141981].map(|entry| step(76, [entry, 300, 0, 0]));
+        let lockbox = compile_script(&source, &entries, start, 2701, &objects).unwrap();
+        for entry in [141980, 141981] {
+            assert!(lockbox
+                .steps
+                .iter()
+                .any(|s| s.contains(&format!("summon-object:{entry}:300:"))));
         }
     }
 
@@ -4997,6 +5321,27 @@ mod tests {
     }
 
     #[test]
+    fn active_and_reversed_event_conditions_guard_quest_end_and_creature_commands() {
+        let mut source = source();
+        script_conditions(&mut source, "(308,12,1,0,0,0,0),(309,12,1,0,0,0,1)");
+        let entries = HashSet::from([16592]);
+        let scripts = Scripts::compile(&source, &entries);
+        for id in [308, 309] {
+            let mut sit = step(28, [3, 0, 0, 0]);
+            sit.condition = id;
+            assert!(compiled_for(&source, ScriptTable::QuestEnd, sit.clone())
+                .unwrap()
+                .contains(&format!("skip-unless:{id}")));
+            source.scripts.insert(1659203, vec![sit]);
+            let mut rule = event([1659203, 0, 0]);
+            rule.entry = 16592;
+            rule.kind = 6;
+            let (_, compiled) = source.compile_event(&rule, &entries, &scripts).unwrap();
+            assert_eq!(compiled.guards, [id]);
+        }
+    }
+
+    #[test]
     fn a_condition_the_evaluator_answers_guards_its_command() {
         let mut source = source();
         source.evaluable.insert(7);
@@ -5561,6 +5906,91 @@ mod tests {
         );
         begin.condition = 0;
         assert!(compile(begin).is_err());
+    }
+
+    #[test]
+    fn bushwacker_yells_from_the_creature_nearest_the_selected_summon() {
+        let mut source = source();
+        spoken(&mut source, 9304);
+        let mut yell = aimed(
+            0,
+            [1, 0, 0, 0],
+            (10, [14351, 50]),
+            SWAP_INITIAL | SWAP_FINAL,
+        );
+        yell.delay = 1;
+        yell.ints[0] = 9304;
+        script_conditions(&mut source, "(14351,34,13,1,0,0,0)");
+        source.event_ai_entries.insert(14351);
+        let mut spawn = event([1435109, 0, 0]);
+        spawn.id = 1435109;
+        spawn.entry = 14351;
+        spawn.condition = 14351;
+        spawn.kind = 11;
+        source.events.push(spawn);
+        let mut start = launch_script(8176);
+        start.flags = TARGET_SELF;
+        source.scripts.insert(1435109, vec![start]);
+        source
+            .delayed
+            .insert("generic_scripts", BTreeMap::from([(8176, vec![yell])]));
+        let entries = HashSet::from([14351]);
+        let (plan, _) = source.assemble(&entries, &entries);
+        assert!(plan
+            .definition_rows
+            .iter()
+            .any(|row| row.contains("condition.14351")));
+        assert!(plan.relay_definition_rows.iter().any(|row| row
+            .contains("1000,0,1,selected-nearby-creature:14351:50>optional-selected,talk-as:")
+            && row.contains(":9304")));
+        assert_eq!(plan.broadcast_rows.len(), 1);
+    }
+
+    #[test]
+    fn wandering_eye_waypoint_switches_the_nearest_eye_to_running() {
+        let run = aimed(
+            25,
+            [1, 0, 0, 0],
+            (10, [14386, 20]),
+            SWAP_INITIAL | SWAP_FINAL,
+        );
+        let script = compile_script(
+            &source(),
+            &HashSet::from([14386]),
+            ScriptTable::CreatureMovement,
+            1,
+            &[run],
+        )
+        .unwrap();
+        assert!(script
+            .steps
+            .iter()
+            .any(|s| s.ends_with("selected-nearby-creature:14386:20>optional-selected,set-run:1")));
+    }
+
+    #[test]
+    fn ulathek_removes_the_players_taint_before_attacking() {
+        let mut source = source();
+        source.spells.insert(23179);
+        let mut remove = aimed(14, [23179, 0, 0, 0], (0, [0; 2]), SWAP_INITIAL);
+        remove.delay = 3;
+        let mut attack = step(26, [0; 4]);
+        attack.delay = 3;
+        let script = compile_script(
+            &source,
+            &HashSet::new(),
+            ScriptTable::Gossip,
+            56002,
+            &[remove, attack],
+        )
+        .unwrap();
+        assert_eq!(
+            script.steps[1..],
+            [
+                "3000,0,1,selected>source,creature-control:remove-aura:23179",
+                "3000,0,3,source>optional-selected,attack-start"
+            ]
+        );
     }
 
     #[test]
@@ -6151,6 +6581,73 @@ mod tests {
         ] {
             assert_eq!(compiled(&source, &[command]).unwrap_err(), reason);
         }
+    }
+
+    #[test]
+    fn suntara_marksman_inherits_the_waypoint_summon_and_both_delayed_casts() {
+        let mut source = source();
+        source.spells.extend([12198, 12244]);
+        spoken(&mut source, 4358);
+        let mut talk = step(0, [0; 4]);
+        talk.ints[0] = 4358;
+        let mut face = step(35, [1, 0, 0, 0]);
+        face.delay = 3;
+        face.position[3] = 3.56838;
+        let cast = |id, delay| Command {
+            delay,
+            flags: 4,
+            ..step(15, [id, 0, 0, 0])
+        };
+        let child = vec![talk, face, cast(12198, 3), cast(12244, 9)];
+        let mut summon = step(10, [8338, 9313, 0, 0]);
+        summon.ints = [0, 336702, -1, 1];
+        summon.position = [-6369.84, -1974.87, 256.843, 3.54302];
+        start_from(
+            &mut source,
+            ScriptTable::CreatureMovement,
+            828474,
+            vec![summon],
+        );
+        source
+            .delayed
+            .insert("generic_scripts", BTreeMap::from([(336702, child)]));
+        let scripts = Scripts::compile(&source, &HashSet::from([8284, 8338]));
+        let root = ScriptTable::CreatureMovement.relay_id(828474).unwrap();
+        assert!(scripts.closure([root]).unwrap().contains(&336702));
+        let steps = &scripts.definitions[&336702].steps;
+        assert!(steps.iter().any(|s| s.contains("4358")));
+        for (ms, spell) in [(3000, 12198), (9000, 12244)] {
+            assert!(steps.iter().any(|s| s.starts_with(&format!("{ms},"))
+                && s.contains(&format!("cast-options:{spell}:"))));
+        }
+    }
+
+    #[test]
+    fn ribbly_speaks_before_attacking_and_signalling_his_cronies() {
+        let mut source = source();
+        spoken(&mut source, 4973);
+        source.factions.insert(14);
+        let mut talk = step(0, [0; 4]);
+        talk.ints[0] = 4973;
+        let script = compile_script(
+            &source,
+            &HashSet::from([9543]),
+            ScriptTable::Gossip,
+            197000,
+            &[
+                step(22, [14, 1, 0, 0]),
+                talk,
+                step(26, [0; 4]),
+                step(37, [9, 3, 0, 0]),
+            ],
+        )
+        .unwrap();
+        assert!(script.steps[2].contains("4973"));
+        assert!(script
+            .steps
+            .last()
+            .unwrap()
+            .ends_with("instance-encounter:ribbly:3"));
     }
 
     #[test]

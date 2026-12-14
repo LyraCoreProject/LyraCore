@@ -180,16 +180,7 @@ impl InstanceWrite {
                         dungeons::blackrock_spire::rooms::remove_guard(ctx, instance, value)
                     }
                     (109, 148830..=148835) => dungeons::sunken_temple::statue(ctx, instance, field),
-                    _ => {
-                        let rows = ctx.db.game_instance_script_guid();
-                        let key = guid_key(instance, field);
-                        rows.key().delete(key);
-                        rows.insert(InstanceScriptGuid {
-                            key,
-                            instance,
-                            value,
-                        });
-                    }
+                    _ => remember(ctx, instance, field, value),
                 }
             }
         }
@@ -225,6 +216,17 @@ pub struct InstanceScriptGuid {
     pub value: u64,
 }
 crate::outside_table_catalog!(game_instance_script_guid);
+
+pub(super) fn remember(ctx: &ReducerContext, instance: u64, field: u32, value: u64) {
+    let rows = ctx.db.game_instance_script_guid();
+    let key = guid_key(instance, field);
+    rows.key().delete(key);
+    rows.insert(InstanceScriptGuid {
+        key,
+        instance,
+        value,
+    });
+}
 
 fn guid_key(instance: u64, field: u32) -> u128 {
     (u128::from(instance) << 32) | u128::from(field)
@@ -268,6 +270,8 @@ pub(crate) fn clear(ctx: &ReducerContext, instance: u64) {
         .game_instance_script_guid()
         .instance()
         .delete(instance);
+    super::blackrock_depths::clear_sequences(ctx, instance);
+    dungeons::blackrock_spire::clear_sequences(ctx, instance);
     dungeons::blackrock_spire::rooms::clear(ctx, instance);
 }
 

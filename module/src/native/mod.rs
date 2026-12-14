@@ -167,7 +167,7 @@ pub(crate) fn cinematic_active(ctx: &ReducerContext, guid: u64) -> bool {
     world_session(ctx, guid).is_some_and(|p| p.cinematic_active)
 }
 
-fn world_session(ctx: &ReducerContext, guid: u64) -> Option<NativePlayer> {
+pub(crate) fn world_session(ctx: &ReducerContext, guid: u64) -> Option<NativePlayer> {
     ctx.db.game_native_player().character_guid().find(guid)
 }
 

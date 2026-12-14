@@ -66,8 +66,7 @@ path = "module/src/terrain.rs"
 symbol = "liquid_at"
 evidence = "module/src/breath.rs update_environment gets breath water from liquid_at, which reads only the terrain cell populated from MCNK liquid by importer/src/terrain.rs collect_cells. vmangos d9173eca src/game/Maps/GridMap.cpp TerrainInfo::getLiquidStatus queries src/game/vmap/VMapManager2.cpp GetLiquidLevel through ModelInstance::GetLiquidLevel and WmoLiquid::GetLiquidHeight."
 
-[[known_gaps]]
-description = "A swimming Character can lose breath over a shallow part of a cell where another part has a higher water surface. LyraCore uses one maximum liquid level throughout the cell."
-path = "importer/src/terrain.rs"
-symbol = "collect_cells"
-evidence = "Source reading at c16fa4b8f. collect_cells writes MCLQ max_height and module/src/terrain.rs liquid_at returns that scalar across the cell. vmangos d9173eca src/game/Maps/GridMap.cpp GridMap::getLiquidStatus lines 590–610 checks the liquid rectangle and samples m_liquid_map at the local coordinates when present."
+[[tests]]
+path = "module/src/terrain.rs"
+function = "breath_uses_the_local_surface_and_skips_dry_tiles"
+rung = "unit"

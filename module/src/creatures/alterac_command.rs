@@ -132,7 +132,13 @@ fn distance(ctx: &ReducerContext, a: &WorldEntity, b: &WorldEntity) -> f32 {
     world::distance_sq(ctx, a, b).sqrt() - bounding_radius(ctx, a) - bounding_radius(ctx, b)
 }
 
-fn cast(ctx: &ReducerContext, unit: &WorldEntity, target: u64, spell_id: u32, now: u64) -> bool {
+pub(super) fn cast(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    target: u64,
+    spell_id: u32,
+    now: u64,
+) -> bool {
     spell::start_list_spell(
         ctx,
         spell::CreatureSpellStart {

@@ -80,13 +80,16 @@ impl Concealment {
         Self {
             stealthed: crate::encounter::dungeons::scholomance::hidden(entity)
                 || crate::gameobject::endurance::hidden(entity)
+                || crate::encounter::blackrock_depths::arena::hidden(ctx, entity)
                 || crate::creatures::malfurion::hidden(ctx, entity)
+                || crate::creatures::regional_ai::hidden(entity)
                 || crate::creatures::renataki::hidden(entity)
                 || crate::creatures::stratholme_named::anastari::hidden(entity)
                 || crate::creatures::spirit_shade::hidden(ctx, entity)
                 || crate::creatures::blackwing::victor::hidden(ctx, entity)
                 || crate::creatures::viscidus::hidden(ctx, entity)
                 || crate::creatures::ouro::hidden(ctx, entity)
+                || crate::creatures::aq_actors::hidden(ctx, entity)
                 || crate::areatrigger::named::timed::hidden_murkdeep(entity)
                 || crate::spell::is_stealthed(ctx, entity.guid)
                 || invisible_trigger(entity),
@@ -103,12 +106,12 @@ fn invisible_trigger(entity: &WorldEntity) -> bool {
 }
 
 impl AoiViewer {
-    fn of(entity: &WorldEntity) -> Self {
+    fn of(ctx: &ReducerContext, entity: &WorldEntity) -> Self {
         Self {
             guid: entity.guid,
             map_id: entity.map_id,
             instance_id: entity.instance_id,
-            cell: entity.cell,
+            cell: crate::spell::ground_area::focus_cell(ctx, entity).unwrap_or(entity.cell),
             is_ghost: entity.player_flags & GHOST != 0,
         }
     }
@@ -119,6 +122,14 @@ impl AoiViewer {
         entity: &WorldEntity,
         concealment: Concealment,
     ) -> bool {
+        if entity.visibility_milliyards != 0
+            || entity.has_trait(lyracore_shared::constants::creature_traits::FRIENDLY_ONLY)
+        {
+            let Some(viewer) = ctx.db.game_world_entity().guid().find(self.guid) else {
+                return false;
+            };
+            return sees_special_creature(ctx, &viewer, entity, concealment);
+        }
         if !self.in_sight(entity, concealment) {
             return false;
         }
@@ -139,6 +150,13 @@ impl AoiViewer {
     }
 
     fn detects(&self, ctx: &ReducerContext, entity: &WorldEntity) -> bool {
+        if entity.gm_invisible && self.guid != entity.guid {
+            let Some(viewer) = crate::helpers::character_by_guid(ctx, self.guid) else {
+                return false;
+            };
+            let rank = crate::auth::gm_level(ctx, viewer.account_id);
+            return rank > 0 && rank >= crate::auth::gm_level(ctx, entity.account_id);
+        }
         let released = entity.player_flags & GHOST != 0;
         if !self.is_ghost && !released {
             return true;
@@ -394,7 +412,7 @@ pub(crate) fn entity_changed(
     let viewers = ctx.db.game_aoi_viewer();
     if let Some(previous) = viewers.guid().find(entity.guid) {
         if entity.is_player() {
-            let viewer = AoiViewer::of(entity);
+            let viewer = AoiViewer::of(ctx, entity);
             let moved = AoiViewer {
                 cell: viewer.cell,
                 ..previous.clone()
@@ -414,6 +432,7 @@ pub(crate) fn entity_changed(
             }
             if moved == viewer && old.is_none_or(|o| (o.x, o.y) != (entity.x, entity.y)) {
                 refresh_distant_objects(ctx, entity);
+                refresh_distant_creatures(ctx, entity, old);
             }
         } else {
             viewers.guid().delete(entity.guid);
@@ -426,6 +445,16 @@ pub(crate) fn entity_changed(
                 && old.instance_id == entity.instance_id
                 && (!old.is_flying() || entity.is_flying())
                 && old.npc_flags == entity.npc_flags
+                && old.visibility_milliyards == entity.visibility_milliyards
+                && (entity.visibility_milliyards == 0
+                    || (old.x, old.y) == (entity.x, entity.y))
+                && (old.traits ^ entity.traits)
+                    & (lyracore_shared::constants::creature_traits::FRIENDLY_ONLY
+                        | lyracore_shared::constants::creature_traits::INVISIBLE)
+                    == 0
+                && (!entity
+                    .has_trait(lyracore_shared::constants::creature_traits::FRIENDLY_ONLY)
+                    || old.faction_template == entity.faction_template)
                 && (old.player_flags ^ entity.player_flags) & GHOST == 0
                 && (!entity.is_player() || old.dead == entity.dead) =>
         {
@@ -474,6 +503,9 @@ fn shift_subject(ctx: &ReducerContext, from: i64, entity: &WorldEntity) {
             .by_cell()
             .filter((map_id, instance_id, cell))
         {
+            if viewer.guid == entity.guid {
+                continue;
+            }
             if let Some(grant) = find(viewer.guid) {
                 revoke(ctx, &grant);
             }
@@ -500,6 +532,12 @@ fn shift_subject(ctx: &ReducerContext, from: i64, entity: &WorldEntity) {
     });
 }
 
+pub(crate) fn refresh_camera(ctx: &ReducerContext, guid: u64) {
+    if ctx.db.game_aoi_viewer().guid().find(guid).is_some() {
+        let _ = enter_viewer(ctx, guid);
+    }
+}
+
 pub(crate) fn enter_viewer(ctx: &ReducerContext, guid: u64) -> Result<(), String> {
     let entity = ctx
         .db
@@ -508,7 +546,7 @@ pub(crate) fn enter_viewer(ctx: &ReducerContext, guid: u64) -> Result<(), String
         .find(guid)
         .filter(WorldEntity::is_player)
         .ok_or("AOI viewer requires a live Character")?;
-    let viewer = AoiViewer::of(&entity);
+    let viewer = AoiViewer::of(ctx, &entity);
     let viewers = ctx.db.game_aoi_viewer();
     if viewers.guid().find(guid).is_some() {
         viewers.guid().update(viewer.clone());
@@ -532,11 +570,134 @@ pub(crate) fn refresh_entity_with_freshness(ctx: &ReducerContext, guid: u64, new
         return;
     };
     let concealment = Concealment::of(ctx, &entity);
-    let wanted = nearby_viewers(ctx, entity.map_id, entity.instance_id, entity.cell)
-        .filter(|viewer| viewer.sees_entity(ctx, &entity, concealment))
-        .map(|viewer| viewer.guid)
-        .collect();
+    if entity.visibility_milliyards != 0 {
+        let wanted = [false, true]
+            .into_iter()
+            .flat_map(|ghost| {
+                ctx.db.game_aoi_viewer().by_ghost().filter((
+                    entity.map_id,
+                    entity.instance_id,
+                    ghost,
+                ))
+            })
+            .filter(|viewer| viewer.sees_entity(ctx, &entity, concealment))
+            .map(|viewer| viewer.guid)
+            .collect();
+        replace_subject(ctx, WORLD_ENTITY, guid, wanted, newly_added);
+        return;
+    }
+    let mut wanted: BTreeSet<_> =
+        nearby_viewers(ctx, entity.map_id, entity.instance_id, entity.cell)
+            .filter(|viewer| viewer.sees_entity(ctx, &entity, concealment))
+            .map(|viewer| viewer.guid)
+            .collect();
+    if entity.is_player() && ctx.db.game_aoi_viewer().guid().find(entity.guid).is_some() {
+        wanted.insert(entity.guid);
+    }
     replace_subject(ctx, WORLD_ENTITY, guid, wanted, newly_added);
+}
+
+// WorldObject::IsVisibleForInState uses the larger of the modifier and
+// the map range. Only the latter gets the held unit's one-yard margin.
+fn creature_range(map: u32, milliyards: u32, held: bool) -> f32 {
+    let base = map_visibility(map);
+    (milliyards as f32 / 1000.).max(base + if held { 1. } else { 0. })
+}
+
+fn map_visibility(map: u32) -> f32 {
+    match map {
+        0 | 1 => 100.,
+        30 | 489 | 529 => 180.,
+        _ => 170.,
+    }
+}
+
+fn sees_special_creature(
+    ctx: &ReducerContext,
+    viewer: &WorldEntity,
+    creature: &WorldEntity,
+    concealment: Concealment,
+) -> bool {
+    if viewer.map_id != creature.map_id
+        || viewer.instance_id != creature.instance_id
+        || concealment.stealthed
+        || (concealment.from_living && viewer.player_flags & GHOST == 0)
+    {
+        return false;
+    }
+    if creature.has_trait(lyracore_shared::constants::creature_traits::FRIENDLY_ONLY)
+        && crate::combat::relation(ctx, creature, viewer) != crate::combat::Relation::Friendly
+    {
+        return false;
+    }
+    if creature.visibility_milliyards == 0 {
+        return AoiViewer::of(ctx, viewer).contains(
+            creature.map_id,
+            creature.instance_id,
+            creature.cell,
+        );
+    }
+    let held = ctx
+        .db
+        .game_aoi_grant()
+        .by_viewer()
+        .filter((viewer.guid, WORLD_ENTITY, creature.guid))
+        .next()
+        .is_some();
+    let distance = creature_range(creature.map_id, creature.visibility_milliyards, held);
+    let range = distance
+        + crate::combat::reach::bounding_radius(ctx, viewer)
+        + crate::combat::reach::bounding_radius(ctx, creature);
+    (viewer.x - creature.x).powi(2) + (viewer.y - creature.y).powi(2) < range * range
+}
+
+fn distant_creatures<'a>(
+    ctx: &'a ReducerContext,
+    viewer: &'a WorldEntity,
+    previous: Option<&'a WorldEntity>,
+) -> impl Iterator<Item = (u64, bool)> + 'a {
+    ctx.db
+        .game_world_entity()
+        .by_visibility()
+        .filter((viewer.map_id, viewer.instance_id, 1u32..))
+        .filter_map(move |creature| {
+            let limit = creature_range(creature.map_id, creature.visibility_milliyards, true)
+                + GRID_CELL_SIZE;
+            // A move can change only grants near one of its two endpoints.
+            let near =
+                |at: &WorldEntity| (at.x - creature.x).abs().max((at.y - creature.y).abs()) < limit;
+            if !near(viewer) {
+                return previous.is_some_and(near).then_some((creature.guid, false));
+            }
+            Some((
+                creature.guid,
+                sees_special_creature(ctx, viewer, &creature, Concealment::of(ctx, &creature)),
+            ))
+        })
+}
+
+fn refresh_distant_creatures(
+    ctx: &ReducerContext,
+    viewer: &WorldEntity,
+    previous: Option<&WorldEntity>,
+) {
+    for (guid, visible) in distant_creatures(ctx, viewer, previous) {
+        let existing = ctx
+            .db
+            .game_aoi_grant()
+            .by_viewer()
+            .filter((viewer.guid, WORLD_ENTITY, guid))
+            .next();
+        match (existing, visible) {
+            (Some(row), false) => revoke(ctx, &row),
+            (None, true) => {
+                if !grant(ctx, viewer.guid, WORLD_ENTITY, guid, false) {
+                    return;
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 pub(crate) fn gameobject_changed(ctx: &ReducerContext, object: &GameObject, newly_added: bool) {
@@ -581,11 +742,7 @@ fn sees_object(ctx: &ReducerContext, viewer: u64, object: &GameObject) -> bool {
 // GameObject::IsVisibleForInState takes the larger of the map distance (including
 // the 10-yard grey distance for a held grant) and the spawn's visibility_mod.
 fn object_range(map_id: u32, modifier: f32, held: bool) -> f32 {
-    let base = match map_id {
-        0 | 1 => 100.0,
-        30 | 489 | 529 => 180.0,
-        _ => 170.0,
-    };
+    let base = map_visibility(map_id);
     modifier.max(if held { base + 10.0 } else { base })
 }
 
@@ -712,6 +869,7 @@ fn subjects_in(ctx: &ReducerContext, viewer: &AoiViewer, cell: i64, all: bool) -
     let key = (viewer.map_id, viewer.instance_id, cell);
     let entities = ctx.db.game_world_entity().by_cell().filter(key);
     let entities = entities
+        .filter(|entity| entity.visibility_milliyards == 0)
         .filter(|entity| all || viewer.sees_entity(ctx, entity, Concealment::of(ctx, entity)))
         .map(|entity| (WORLD_ENTITY, entity.guid));
     let objects = ctx
@@ -757,6 +915,12 @@ fn refresh_viewer(ctx: &ReducerContext, viewer: &AoiViewer) {
         .flat_map(|cell| subjects_in(ctx, viewer, cell, false))
         .collect();
     if let Some(unit) = ctx.db.game_world_entity().guid().find(viewer.guid) {
+        for (guid, visible) in distant_creatures(ctx, &unit, None) {
+            if visible {
+                wanted.insert((WORLD_ENTITY, guid));
+            }
+        }
+        wanted.insert((WORLD_ENTITY, viewer.guid));
         for (guid, visible) in distant_objects(ctx, &unit) {
             if visible {
                 wanted.insert((GAME_OBJECT, guid));
@@ -910,6 +1074,13 @@ mod tests {
         let sight = FlightSight::new(200.0, 0.0, radii, true, true);
         assert!(!sight.crosses(98.0, 0.0));
         assert!(sight.crosses(89.0, 0.0));
+    }
+    #[test]
+    fn creature_distance_uses_the_map_floor_and_only_extends_that_floor_for_held_grants() {
+        assert_eq!(creature_range(509, 100_000, false), 170.);
+        assert_eq!(creature_range(509, 100_000, true), 171.);
+        assert_eq!(creature_range(1, 200_000, true), 200.);
+        assert_eq!(creature_range(0, 400_000, false), 400.);
     }
 
     #[test]

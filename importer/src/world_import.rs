@@ -36,7 +36,7 @@ use lyracore_package_delta::{
 use lyracore_shared::eventai::ScriptTable;
 
 use crate::dump::{
-    ai, at, cls, go, got, it, lvl, mlt, nv, parse_table, pc, pca, pci, pcs, qr, qt, TableRows,
+    ai, at, cls, go, got, it, lvl, nv, parse_table, pc, pca, pci, pcs, qr, qt, TableRows,
 };
 use crate::load::{Row, TableLoad, Value};
 use crate::shard::Shard;
@@ -295,6 +295,27 @@ fn build_graveyard_zone(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result
         .collect::<Result<Vec<_>>>()?;
     eprintln!("graveyard zones: {} rows", rows.len());
     Ok(global("game_graveyard_zone", rows))
+}
+
+fn build_areatrigger_locales(dump: &(impl TableRows + ?Sized)) -> Result<TableLoad> {
+    let mut rows = Vec::new();
+    for row in dump.rows("locales_areatrigger")?.iter() {
+        let trigger = row.number::<u32>("entry")?;
+        for locale in 1..=8u8 {
+            let Some(text) = row
+                .optional_text(&format!("message_loc{locale}"))?
+                .filter(|s| !s.is_empty())
+            else {
+                continue;
+            };
+            rows.push(
+                Row::new()
+                    .with("key", (u64::from(trigger) << 8) | u64::from(locale))
+                    .with("message", text),
+            );
+        }
+    }
+    Ok(global("game_areatrigger_locale", rows))
 }
 
 fn build_areatrigger_teleport(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result<TableLoad> {
@@ -1655,61 +1676,18 @@ fn build_mail_loot(
     dump: &(impl crate::dump::TableRows + ?Sized),
     reward_mail_template_ids: &std::collections::HashSet<u64>,
 ) -> Result<(Vec<Row>, std::collections::HashSet<u64>)> {
-    use std::collections::HashSet;
-
-    let forbidden = forbidden_items(dump)?;
-    let mut rows: Vec<(u64, Row)> = Vec::new();
-    let mut item_entries: HashSet<u64> = HashSet::new();
-    let mut seen_templates: HashSet<u64> = HashSet::new();
-    for row in parse_table(dump, "mail_loot_template")?.iter() {
-        let entry: u64 = row.number(mlt::ENTRY)?;
-        if !reward_mail_template_ids.contains(&entry)
-            || forbidden.contains(&row.number::<u64>(mlt::ITEM)?)
-        {
-            continue;
+    let mut templates = vmangos_loot::parse(dump, "mail_loot_template")?;
+    let mut rows = Vec::new();
+    let mut items = std::collections::HashSet::new();
+    let mut ids: Vec<_> = reward_mail_template_ids.iter().copied().collect();
+    ids.sort_unstable();
+    for entry in ids {
+        for drop in templates.remove(&entry).unwrap_or_default() {
+            items.insert(drop.item);
+            rows.push(drop.row(rows.len() as u64 + 1, "mail_template_id", entry));
         }
-        if !seen_templates.insert(entry) {
-            bail!("mail_loot_template: mail template {entry} carries more than one loot row");
-        }
-        let chance: f64 = row.number(mlt::CHANCE)?;
-        if !chance.is_finite() || (chance - 100.0).abs() > f64::EPSILON {
-            bail!("mail_loot_template: mail template {entry} has a non-100% chance ({chance})");
-        }
-        let group: i64 = row.number(mlt::GROUP)?;
-        if group != 0 {
-            bail!("mail_loot_template: mail template {entry} has a non-zero group ({group})");
-        }
-        let mincount_or_ref: i64 = row.number(mlt::MINCOUNT_OR_REF)?;
-        if mincount_or_ref < 0 {
-            bail!(
-                "mail_loot_template: mail template {entry} references another loot group ({mincount_or_ref})"
-            );
-        }
-        let maxcount: i64 = row.number(mlt::MAXCOUNT)?;
-        if maxcount != 1 {
-            bail!(
-                "mail_loot_template: mail template {entry} has a count other than 1 ({maxcount})"
-            );
-        }
-        let condition: u64 = row.number(mlt::CONDITION_ID)?;
-        if condition != 0 {
-            bail!("mail_loot_template: mail template {entry} carries a condition ({condition})");
-        }
-        let item: u64 = row.number(mlt::ITEM)?;
-        if item == 0 {
-            bail!("mail_loot_template: mail template {entry} has no item");
-        }
-        item_entries.insert(item);
-        rows.push((
-            entry,
-            Row::new()
-                .with("mail_template_id", entry)
-                .with("item_entry", item)
-                .with("count", 1),
-        ));
     }
-    rows.sort_unstable_by_key(|(entry, _)| *entry);
-    Ok((rows.into_iter().map(|(_, row)| row).collect(), item_entries))
+    Ok((rows, items))
 }
 
 pub(crate) fn creature_row_kept_in_scope(
@@ -1886,6 +1864,7 @@ struct GoPlacement {
     initial_state: u8,
     animation_progress: u32,
     visibility_yd: f32,
+    spawn_flags: u32,
     rotation: [f64; 4],
     respawn: (u32, u32),
     /// vmangos `spawntimesecsmin` below 0: the spawn shows only while a script summons it.
@@ -1899,7 +1878,7 @@ impl GoPlacement {
         let [x, y, z, orientation] = self.position;
         let [rotation_0, rotation_1, rotation_2, rotation_3] = self.rotation;
         let (respawn_min_secs, respawn_max_secs) = self.respawn;
-        Row::new()
+        let row = Row::new()
             .with("guid", go_guid(self.db_guid))
             .with("template_entry", self.entry)
             .with("map_id", self.map)
@@ -1921,7 +1900,16 @@ impl GoPlacement {
             .with("respawn_min_secs", respawn_min_secs)
             .with("respawn_max_secs", respawn_max_secs)
             .with("despawned", false)
-            .with("animation_progress", self.animation_progress)
+            .with("animation_progress", self.animation_progress);
+        self.with_flags(row)
+    }
+
+    fn with_flags(&self, row: Row) -> Row {
+        if self.spawn_flags == 0 {
+            row
+        } else {
+            row.with("spawn_flags", self.spawn_flags)
+        }
     }
 }
 
@@ -2233,12 +2221,9 @@ fn collect_gameobject_spawns(
         let rot1: f64 = row.number(go::ROT1)?;
         let rot2: f64 = row.number(go::ROT2)?;
         let rot3: f64 = row.number(go::ROT3)?;
-        // Load GameObject Spawn also reveals Silithyst dust bags at the collectors.
-        // Keep their coordinates for the map, but hide them until the script runs.
-        let load_only = row.number::<u32>("spawn_flags")? & 2 != 0;
-        if load_only && meta.stored_type != GO_GOOBER && id != 181962 {
-            continue;
-        }
+        // Load GameObject Spawn can reveal a disabled placement of any type.
+        let spawn_flags = row.number::<u32>("spawn_flags")?;
+        let load_only = spawn_flags & 2 != 0;
         let initial_state = match row.number::<u8>("state")? {
             0 if matches!(meta.stored_type, GO_CHEST | GO_FISHINGHOLE) => 0,
             0 => 1,
@@ -2257,6 +2242,7 @@ fn collect_gameobject_spawns(
             initial_state,
             animation_progress: row.number("animprogress")?,
             visibility_yd: row.number("visibility_mod")?,
+            spawn_flags,
             rotation: [rot0, rot1, rot2, rot3],
             respawn: (respawn_min, respawn_max),
             summoned_only: spawn_secs < 0 && !load_only,
@@ -2790,6 +2776,7 @@ pub(crate) fn globals_loads(
         build_createinfo_action(dump)?,
         build_createinfo_item(dump, client)?,
         build_areatrigger_teleport(dump)?,
+        build_areatrigger_locales(dump)?,
         build_tavern_area_trigger(dump)?,
         build_onkill_reputation(dump)?,
         build_reputation_reward_rate(dump)?,
@@ -2847,10 +2834,18 @@ fn vmangos_creature_entries(
         entries.insert(12876); // Fathom Stone summons Baron Aquanis.
     }
     if args.scope.contains_map(429) {
+        entries.extend([14482, 14483, 14502, 14504, 14506, 6066]);
         entries.insert(14351); // Ogre Tannin Basket summons a Gordok Bushwacker.
     }
     if args.scope.contains_map(230) {
         entries.extend([9437, 9438, 9439, 9441, 9442, 9443]); // Dark Keeper Portrait
+                                                              // Grimstone, Ring of Law waves and the six possible arena bosses.
+        entries.extend([
+            10096, 8925, 8926, 8927, 8928, 8933, 8932, 9027, 9028, 9029, 9030, 9031, 9032,
+        ]);
+    }
+    if args.scope.contains_map(1) {
+        entries.extend([14460, 14455, 14462, 14458]); // Elemental rifts
     }
     entries.insert(9937); // The summoned Common Kitten needs its spawn and sight events.
     entries.insert(2433); // Helcular’s Grave.
@@ -2862,6 +2857,15 @@ fn vmangos_creature_entries(
     ]); // Silithus Wind Stones
     entries.extend([15362, 15084]); // Malfurion and Renataki are summoned.
     entries.extend([10506, 10992, 14515, 15101]); // Kirtonos, Enraged Panther, Arlokk and prowlers
+    if args.scope.contains_map(1) {
+        entries.insert(4490); // Harpy Foodstuffs, event 747
+    }
+    if entries.contains(&10926) {
+        entries.insert(10936); // Joseph joins Pamela after the Battle of Darrowshire.
+    }
+    if args.scope.contains_map(230) {
+        entries.insert(16052); // Arena Challenge
+    }
     entries.insert(14500); // J’eevee is summoned by events 8420 and 8438.
     if args.scope.contains(1, 336.563, -2281.51, 239.371) {
         entries.insert(12319); // Draw Water Sample summons Toxicologists at Dreadmist Peak.
@@ -3283,7 +3287,7 @@ fn gameobject_findings(dump: &impl TableRows, args: &WorldImportArgs) -> Result<
         if flags & 2 != 0 {
             continue;
         }
-        add("gameobjects.spawn-flags", flags & !2 != 0);
+        add("gameobjects.spawn-flags", flags & !0xf != 0);
     }
     for row in dump.rows("gameobject_template")?.iter() {
         add(
@@ -3291,6 +3295,25 @@ fn gameobject_findings(dump: &impl TableRows, args: &WorldImportArgs) -> Result<
             !matches!(
                 row.text("script_name")?.trim(),
                 "" | "go_warpwood_pod"
+                    | "go_unforged_seal"
+                    | "go_forged_seal"
+                    | "go_putrid_shroom"
+                    | "go_containment_coffer"
+                    | "go_firework_rocket"
+                    | "go_lunar_festival_firecracker"
+                    | "go_bay_of_storms"
+                    | "go_bells"
+                    | "go_darkmoon_faire_music"
+                    | "go_transpolyporter"
+                    | "go_arathi_cannon_fire"
+                    | "scourge_invasion_go_necropolis"
+                    | "scourge_invasion_go_circle"
+                    | "go_bar_ale_mug"
+                    | "go_elemental_invasion_rift_fire"
+                    | "go_elemental_invasion_rift_air"
+                    | "go_elemental_invasion_rift_earth"
+                    | "go_elemental_invasion_rift_water"
+                    | "go_cheer_speaker"
                     | "go_supply_crate"
                     | "go_sandworm_base"
                     | "go_shadowforge_brazier"
@@ -3362,6 +3385,21 @@ fn vmangos_creature_ai(
     Ok((eventai, manifest))
 }
 
+fn creature_spell_roots(
+    dump: &impl TableRows,
+) -> Result<std::collections::BTreeSet<(ScriptTable, u32)>> {
+    let mut roots = std::collections::BTreeSet::new();
+    for list in dump.rows("creature_spells")?.iter() {
+        for slot in 1..=lyracore_shared::creature_spell_list::SLOTS_PER_LIST {
+            let id = list.number::<u32>(&format!("scriptId_{slot}"))?;
+            if id != 0 && list.number::<u32>(&format!("spellId_{slot}"))? != 0 {
+                roots.insert((ScriptTable::CreatureSpell, id));
+            }
+        }
+    }
+    Ok(roots)
+}
+
 /// The spawns, GameObject templates and starting rows this import holds for its scripts.
 fn script_world(
     dump: &impl TableRows,
@@ -3420,14 +3458,7 @@ fn script_world(
             .is_some_and(|meta| types.contains(&meta.stored_type))
     };
     roots.extend(movement_script_roots(dump)?);
-    for list in dump.rows("creature_spells")?.iter() {
-        for slot in 1..=lyracore_shared::creature_spell_list::SLOTS_PER_LIST {
-            let id = list.number::<u32>(&format!("scriptId_{slot}"))?;
-            if id != 0 && list.number::<u32>(&format!("spellId_{slot}"))? != 0 {
-                roots.insert((ScriptTable::CreatureSpell, id));
-            }
-        }
-    }
+    roots.extend(creature_spell_roots(dump)?);
     let scripted_spawns = dump
         .columns("gameobject_scripts", &["id"])?
         .iter()
@@ -3530,8 +3561,7 @@ fn object_event_roots(
 
 fn vmangos_eventai_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<DumpPlan> {
     let (mut eventai, manifest) = vmangos_creature_ai(dump, args)?;
-    let requirements =
-        vmangos_quests::event_requirement_rows(dump, args, &eventai.quest_event_entries)?;
+    let requirements = vmangos_quests::event_requirement_rows(dump, args)?;
     let stamp = eventai.row_count() + requirements.len() as u64;
     let load =
         |table, rows| TableLoad::new(lyracore_package_delta::CREATURE_AI_FAMILY, table, rows);

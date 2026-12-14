@@ -34,6 +34,9 @@ fn creature_menus(
     {
         let entry = creature.number::<u32>("entry")?;
         if entries.contains(&u64::from(entry)) {
+            if entry == 16226 {
+                menus.insert(7168);
+            }
             // The fourth Fanglord switches the Disciple from 201 to 202.
             if entry == 3678 {
                 menus.insert(202);
@@ -332,12 +335,31 @@ fn condition_unavailable(id: u32, conditions: &conditions::Conditions) -> bool {
     conditions::unavailable(id, conditions).is_some()
 }
 
-/// `runs` tells whether a menu's script is reachable and the import kept it.
+/// Unreachable menus can outlive their last caller in the selected patch.
+/// Only a reachable caller missing a compiled relay is a compatibility gap.
+struct Bindings<'a> {
+    reachable: BTreeSet<u64>,
+    accepted: &'a BTreeSet<(ScriptTable, u32)>,
+}
+
+impl Bindings<'_> {
+    fn bind(&self, menu: u64, script: u32, missing: impl FnOnce()) -> u32 {
+        if script == 0 || !self.reachable.contains(&menu) {
+            return 0;
+        }
+        if self.accepted.contains(&(ScriptTable::Gossip, script)) {
+            return script;
+        }
+        missing();
+        0
+    }
+}
+
 fn options(
     dump: &impl TableRows,
     broadcast: &Broadcast,
     conditions: &conditions::Conditions,
-    runs: &dyn Fn(u64, u32) -> bool,
+    bindings: &Bindings<'_>,
     objects: &BTreeSet<u64>,
     points: &BTreeMap<u32, NamedRow>,
     findings: &mut Findings,
@@ -373,9 +395,9 @@ fn options(
         } else {
             row.number::<u32>("action_script_id")?
         };
-        if script != 0 && !runs(menu, script) {
-            finding(findings, "gossip.option-script", &key);
-        }
+        let script = bindings.bind(menu, script, || {
+            finding(findings, "gossip.option-script", &key)
+        });
         // Player::PrepareGossipMenu hides ordinary armorer rows. A special menu may
         // still supply a selectable armorer line to Player::OnGossipSelect.
         if action == gossip_option::ARMORER {
@@ -422,7 +444,7 @@ fn options(
                 .with("cond_type", kind)
                 .with("cond_value_1", a)
                 .with("cond_value_2", b),
-            script: if runs(menu, script) { script } else { 0 },
+            script,
         });
     }
     Ok(menus)
@@ -499,10 +521,9 @@ fn plan_with_scripts(
     let objects = object_menus(dump)?;
     let mut reachable = creature_menus(dump, &entries)?;
     reachable.extend(&objects);
-    let runs = |menu: u64, script: u32| {
-        script != 0
-            && reachable.contains(&menu)
-            && accepted.contains(&(ScriptTable::Gossip, script))
+    let bindings = Bindings {
+        reachable,
+        accepted,
     };
     let mut side = SideRows::default();
     let mut findings = Findings::new();
@@ -515,7 +536,7 @@ fn plan_with_scripts(
         dump,
         &broadcast,
         &conditions,
-        &runs,
+        &bindings,
         &objects,
         &points,
         &mut findings,
@@ -558,17 +579,18 @@ fn plan_with_scripts(
             }
         }
         let script = row.number::<u32>("script_id")?;
-        if runs(menu, script) {
-            greeting_scripts
-                .entry(menu)
-                .or_default()
-                .push((text, script));
-        } else if script != 0 {
+        let script = bindings.bind(menu, script, || {
             finding(
                 &mut findings,
                 "gossip.menu-script",
                 format!("{menu}:{text}"),
             );
+        });
+        if script != 0 {
+            greeting_scripts
+                .entry(menu)
+                .or_default()
+                .push((text, script));
         }
     }
     let mut gossip = GossipEtl {

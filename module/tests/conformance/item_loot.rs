@@ -2485,6 +2485,7 @@ fn a_gameobject_reimport_clears_every_picked_lock() {
         animation_progress: 100,
         respawn_min_secs: 0,
         respawn_max_secs: 0,
+        spawn_flags: 0,
         despawned: false,
     };
     stage.shard.assert_load_rows(

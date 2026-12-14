@@ -227,6 +227,86 @@ impl HomePose {
     }
 }
 
+fn interaction_deadline(now: u32, waiting_until: u32, flags: u32) -> Option<u32> {
+    (flags & lyracore_shared::constants::creature_extra::NO_MOVEMENT_PAUSE == 0)
+        .then(|| waiting_until.max(now.saturating_add(180_000)))
+}
+
+/// Creature::PauseOutOfCombatMovement pauses the current random or waypoint generator.
+pub(crate) fn pause_for_interaction(ctx: &ReducerContext, creature: &crate::WorldEntity) {
+    use crate::game_creature_template;
+    let guid = creature.guid;
+    if creature.in_combat()
+        || crate::combat::is_engaged(ctx, guid)
+        || returning_home(ctx, guid)
+        || follow_target(ctx, creature).is_some()
+        || ctx
+            .db
+            .game_creature_script_follow()
+            .creature_guid()
+            .find(guid)
+            .is_some_and(|row| row.target_guid != 0)
+        || ctx
+            .db
+            .game_creature_spline()
+            .guid()
+            .find(guid)
+            .is_some_and(|s| s.inform_point.is_some() || s.back_off_from != 0)
+    {
+        return;
+    }
+    let moving = intent_of(ctx, creature)
+        .filter(|i| i.idle_active)
+        .map_or_else(
+            || {
+                ctx.db
+                    .game_creature_spawn()
+                    .guid()
+                    .find(guid)
+                    .is_some_and(|s| {
+                        matches!(
+                            s.movement_type,
+                            crate::creatures::MOVEMENT_RANDOM | crate::creatures::MOVEMENT_WAYPOINT
+                        )
+                    })
+            },
+            |i| {
+                matches!(
+                    i.idle,
+                    AuthoredIdleMovement::Patrol
+                        | AuthoredIdleMovement::RandomAroundHomePosition
+                        | AuthoredIdleMovement::RandomAroundCurrentPosition
+                )
+            },
+        );
+    if !moving {
+        return;
+    }
+    let flags = ctx
+        .db
+        .game_creature_template()
+        .entry()
+        .find(creature.entry)
+        .map_or(0, |t| t.extra_flags);
+    let Some(end) = interaction_deadline(crate::time::now_ms_u32(ctx), creature.leg_ends_ms, flags)
+    else {
+        return;
+    };
+    let Some(mut mover) = ctx.db.game_world_entity().guid().find(guid) else {
+        return;
+    };
+    crate::creatures::leg::stop(ctx, &mut mover);
+    mover.leg_ends_ms = end;
+    mover.update(ctx);
+}
+
+#[test]
+fn interaction_extends_short_waits_and_respects_no_movement_pause() {
+    assert_eq!(interaction_deadline(200, 500, 0), Some(180200));
+    assert_eq!(interaction_deadline(200, 200000, 0), Some(200000));
+    assert_eq!(interaction_deadline(200, 500, 32), None);
+}
+
 fn same_idle(
     ctx: &ReducerContext,
     intent: &CreatureAiMovementIntent,
@@ -1222,6 +1302,19 @@ pub(crate) fn end_return(ctx: &ReducerContext, creature_guid: u64) {
         .game_creature_ai_returning_home()
         .creature_guid()
         .delete(creature_guid);
+}
+
+/// Creature::IsInEvadeMode also covers a temporarily unreachable victim.
+/// The chase still runs during that interval so it can recover.
+pub(crate) fn evading(ctx: &ReducerContext, guid: u64) -> bool {
+    use crate::game_melee_attack;
+    returning_home(ctx, guid)
+        || ctx
+            .db
+            .game_melee_attack()
+            .attacker_guid()
+            .find(guid)
+            .is_some_and(|row| row.unreachable_evade(crate::time::now_ms(ctx)))
 }
 
 pub(crate) fn returning_home(ctx: &ReducerContext, creature_guid: u64) -> bool {

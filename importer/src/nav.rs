@@ -989,6 +989,7 @@ mod tests {
             area_id: 0,
             heights: vec![80.0; 145],
             deep_water_tiles: 0,
+            liquid_samples: vec![],
         }
     }
 

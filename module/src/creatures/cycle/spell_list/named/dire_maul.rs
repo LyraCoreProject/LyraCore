@@ -11,6 +11,143 @@ use lyracore_shared::creature_spell_list::{
     SlotTarget::{Caster, FarthestThreat, RandomThreat, RandomThreatNotTop, Victim},
 };
 
+const fn observer_spell(id: u32, min: u32, max: u32) -> Action {
+    retry(id, Victim, (1000, 2000), (min, max))
+}
+// Order within each class matters when multiple timers expire together.
+const MAGE: &[Action] = &[
+    observer_spell(17290, 7000, 10000).within(30),
+    observer_spell(16170, 10000, 20000),
+    observer_spell(13745, 9000, 13000),
+    observer_spell(15331, 20000, 30000),
+];
+const SHAMAN: &[Action] = &[
+    observer_spell(8376, 20000, 30000),
+    observer_spell(15982, 10000, 15000),
+    observer_spell(15234, 7000, 10000),
+    observer_spell(15305, 15000, 25000),
+];
+const PRIEST: &[Action] = &[
+    observer_spell(22883, 10000, 15000),
+    observer_spell(17194, 7000, 10000),
+    observer_spell(17139, 17000, 22000),
+    observer_spell(22884, 15000, 20000),
+];
+fn observer_spells(class: u32) -> &'static [Action] {
+    match class {
+        2 => SHAMAN,
+        3 => PRIEST,
+        _ => MAGE,
+    }
+}
+fn observer_target(
+    w: &impl SpellListSink,
+    caster: &ListCaster,
+    named: Named,
+    action: Action,
+) -> Option<u64> {
+    let id = action.slot.spell_id;
+    match id {
+        16170 => {
+            let king = w
+                .list_units_near(caster, 30)
+                .into_iter()
+                .find(|u| u.entry == 11501 && !u.dead && !w.list_unit_has_aura(u.guid, id));
+            king.filter(|_| !w.list_roll().is_multiple_of(2))
+                .map(|u| u.guid)
+                .or_else(|| (!w.list_unit_has_aura(caster.guid, id)).then_some(caster.guid))
+        }
+        13745 | 15331 | 8376 | 22884 => w
+            .nearby_attacker(caster.guid, if id == 8376 { 6. } else { 8. })
+            .then_some(caster.guid),
+        15982 | 22883 | 17139 => {
+            let shield = id == 17139;
+            super::super::friends(w, caster, &action.slot, 40, false)
+                .filter(|u| u.fights_victim)
+                .filter_map(|u| {
+                    let missing = w.list_missing_health(u.guid);
+                    (missing > if shield { 1 } else { 15000 })
+                        .then_some((missing, std::cmp::Reverse(u.guid)))
+                })
+                .max()
+                .map(|(_, guid)| guid.0)
+                .or_else(|| {
+                    (!shield
+                        && crate::creatures::ai::hp_pct_below(named.health, named.max_health, 50))
+                    .then_some(caster.guid)
+                })
+        }
+        _ => Some(caster.victim),
+    }
+}
+
+fn observer(
+    named: Named,
+    w: &mut impl SpellListSink,
+    caster: &ListCaster,
+    timers: &mut ListTimers,
+    now: u64,
+) {
+    let actions = observer_spells(w.observer_class(caster.guid));
+    if timers.ready_ms.len() != 5 {
+        timers.ready_ms = actions
+            .iter()
+            .map(|a| now + rolled(w, a.slot.initial_ms))
+            .collect();
+        timers.ready_ms.push(now + 2500);
+    }
+    for (i, &action) in actions.iter().enumerate() {
+        if now <= timers.ready_ms[i] {
+            continue;
+        }
+        let Some(target) = observer_target(w, caster, named, action) else {
+            continue;
+        };
+        if cast(
+            w,
+            &ListCaster {
+                victim: target,
+                ..caster.clone()
+            },
+            action,
+            timers,
+            now,
+        ) {
+            let repeat = match (timers.holds_position, action.slot.spell_id) {
+                (true, 17290 | 15234) => (3000, 4000),
+                (true, 17194) => (2000, 3000),
+                (true, 13745) => (15000, 25000),
+                _ => action.slot.repeat_ms,
+            };
+            timers.ready_ms[i] = now + rolled(w, repeat);
+        }
+    }
+    timers.holds_position = ranged(named.victim_distance, named.mana, named.max_mana, || {
+        w.list_line_of_sight(caster.guid, caster.victim)
+    });
+    if now > timers.ready_ms[4] {
+        w.check_observer(caster);
+        timers.ready_ms[4] = now + 2500;
+    }
+    timers.next_pass_ms = now;
+}
+
+#[test]
+fn observer_class_sets_cast_order_and_all_four_opening_deadlines() {
+    for (class, ids) in [
+        (1, [17290, 16170, 13745, 15331]),
+        (2, [8376, 15982, 15234, 15305]),
+        (3, [22883, 17194, 17139, 22884]),
+    ] {
+        let actions = observer_spells(class);
+        assert_eq!(
+            actions.iter().map(|a| a.slot.spell_id).collect::<Vec<_>>(),
+            ids
+        );
+        assert!(actions.iter().all(|a| a.slot.initial_ms == (1000, 2000)));
+    }
+}
+
 const GUARDS: &[Action] = &[
     retry(
         15749,
@@ -24,6 +161,19 @@ const GUARDS: &[Action] = &[
     retry(14516, Victim, (10000, 20000), (10000, 15000)),
     retry(10101, Victim, (20000, 30000), (20000, 30000)),
     fixed(8269, Caster, 0, 0),
+];
+const RANDOM: lyracore_shared::creature_spell_list::SlotTarget = RandomThreat {
+    select_flags: NO_TOTEM,
+};
+const DREADSTEED: &[Action] = &[
+    retry(16636, RANDOM, (8000, 8000), (10000, 18000)),
+    retry(22713, Victim, (10000, 10000), (7000, 12000)),
+];
+const HEL_NURATH: &[Action] = &[
+    retry(17146, Victim, (28000, 28000), (10000, 30000)),
+    retry(23224, Victim, (16000, 16000), (20000, 85000)),
+    retry(20989, RANDOM, (21000, 21000), (15000, 36000)),
+    retry(18670, Victim, (20000, 20000), (6000, 10000)),
 ];
 const KING: &[Action] = &[
     retry(15572, Victim, (4000, 8000), (5000, 15000)),
@@ -42,7 +192,10 @@ const KING: &[Action] = &[
 pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
     match entry {
         14321 | 14323 | 14326 => Some(GUARDS),
+        14324 => Some(MAGE),
         11501 => Some(KING),
+        14502 => Some(DREADSTEED),
+        14506 => Some(HEL_NURATH),
         11480 | 11483 | 11484 | 11487 | 11490 | 11496..=11498 | 14325 => kalimdor::actions(entry),
         _ => None,
     }
@@ -57,6 +210,10 @@ pub(super) fn update<W: SpellListSink>(
     timers: &mut ListTimers,
     now: u64,
 ) -> bool {
+    if named.entry == 14324 {
+        observer(named, w, caster, timers, now);
+        return true;
+    }
     if !matches!(named.entry, 14321 | 14323 | 14326 | 11501) {
         update_rotation(named, w, caster, timers, now);
         return true;
@@ -298,4 +455,27 @@ fn blink_skips_chain_lightning_even_when_both_expire_on_the_same_update() {
     due[first] = 18600;
     let next = trash_attempt(&mut due, 12700, 100).unwrap();
     assert_eq!(actions[next].slot.spell_id, 15659);
+}
+
+#[test]
+fn dreadsteed_charges_randomly_before_buffeting_its_victim() {
+    let slots = actions(14502).unwrap();
+    assert_eq!(
+        (slots[0].slot.target, slots[0].slot.initial_ms),
+        (RANDOM, (8000, 8000))
+    );
+    assert_eq!(
+        (slots[1].slot.spell_id, slots[1].slot.repeat_ms),
+        (22713, (7000, 12000))
+    );
+}
+#[test]
+fn hel_nurath_sleeps_a_random_attacker_and_retries_failed_casts() {
+    let slots = actions(14506).unwrap();
+    assert_eq!(
+        slots.iter().map(|a| a.slot.spell_id).collect::<Vec<_>>(),
+        [17146, 23224, 20989, 18670]
+    );
+    assert_eq!(slots[2].slot.target, RANDOM);
+    assert!(slots.iter().all(|a| a.reset != Reset::OnAttempt));
 }

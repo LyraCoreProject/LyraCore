@@ -561,6 +561,7 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
         animation_progress: 100,
         respawn_min_secs: 0,
         respawn_max_secs: 0,
+        spawn_flags: 0,
         despawned: false,
     }
     .insert(ctx);
@@ -610,6 +611,7 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
         animation_progress: 100,
         respawn_min_secs: 0,
         respawn_max_secs: 0,
+        spawn_flags: 0,
         despawned: false,
     }
     .insert(ctx);
@@ -660,6 +662,7 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
         animation_progress: 100,
         respawn_min_secs: 0,
         respawn_max_secs: 0,
+        spawn_flags: 0,
         despawned: false,
     }
     .insert(ctx);
@@ -709,6 +712,7 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
         animation_progress: 100,
         respawn_min_secs: 0,
         respawn_max_secs: 0,
+        spawn_flags: 0,
         despawned: false,
     }
     .insert(ctx);
@@ -770,6 +774,7 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
                 animation_progress: 100,
                 respawn_min_secs: 0,
                 respawn_max_secs: 0,
+                spawn_flags: 0,
             });
     }
     crate::gameobject::arm_pool(ctx, TIER_POOL_ID);

@@ -335,6 +335,96 @@ pub(crate) fn apply_gm_command(
     Ok(())
 }
 
+// vmangos Special spell scripts affect the active player only. These are
+// play modes, never an account privilege grant.
+pub(crate) fn staff_spell(ctx: &ReducerContext, guid: u64, id: u32) {
+    use crate::game_race_info;
+    use lyracore_shared::constants::unit_flags::NOT_ATTACKABLE_1;
+    let units = ctx.db.game_world_entity();
+    let Some(mut player) = units.guid().find(guid).filter(|u| u.is_player()) else {
+        return;
+    };
+    if crate::auth::gm_level(ctx, player.account_id) == 0 {
+        return;
+    }
+    let message = match id {
+        456 | 2765 => {
+            player.gm_chat = id == 2765;
+            if player.gm_chat {
+                "GM chat is on."
+            } else {
+                "GM chat is off."
+            }
+        }
+        20114 | 24675 => {
+            player.unit_flags &= !NOT_ATTACKABLE_1;
+            "Beastmaster is off."
+        }
+        20115 | 24676 => {
+            player.unit_flags |= NOT_ATTACKABLE_1;
+            "Beastmaster is on."
+        }
+        6147 => {
+            player.gm_invisible = false;
+            "You are visible."
+        }
+        1509 | 18139 | 2763 => {
+            let on = id != 1509;
+            player.godmode = on;
+            if on {
+                player.player_flags |= 8;
+                player.faction_template = 35;
+            } else {
+                player.player_flags &= !8;
+                let race = player.race();
+                player.faction_template = crate::world::character_faction(
+                    race,
+                    ctx.db.game_race_info().race().find(race).as_ref(),
+                );
+            }
+            let at = crate::world::position(ctx, &player);
+            let area = crate::terrain::area_at(ctx, player.map_id, at.x, at.y);
+            crate::pvp::update_area(ctx, &mut player, area.as_ref());
+            for mut unit in units
+                .by_owner_guid()
+                .filter(guid)
+                .filter(|u| !u.is_player())
+            {
+                unit.faction_template = player.faction_template;
+                unit.update(ctx);
+            }
+            if id == 2763 {
+                player.gm_invisible = true;
+                crate::native::chat::forget_whispers(ctx, guid);
+                "You are invisible."
+            } else if on {
+                "GM mode is on."
+            } else {
+                "GM mode is off."
+            }
+        }
+        _ => return,
+    };
+    let player = player.update(ctx);
+    if matches!(id, 18139 | 2763) {
+        crate::combat::stop_combat_with_pets(ctx, guid);
+    }
+    match id {
+        2763 => crate::spell::cast::resolve::apply_script_auras(ctx, 16380, guid, &player, true),
+        6147 => {
+            let visual = crate::spell::auras_on(ctx, guid)
+                .filter(|a| a.spell_id == 16380)
+                .collect();
+            crate::spell::shed_auras(ctx, visual);
+        }
+        _ => {}
+    }
+    if matches!(id, 2763 | 6147) {
+        crate::aoi::refresh_entity(ctx, guid);
+    }
+    let _ = crate::chat::emit_system_message(ctx, guid, message.into());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

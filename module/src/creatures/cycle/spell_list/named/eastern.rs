@@ -98,9 +98,7 @@ const VOONE: &[Action] = &[
     fixed(10966, Victim, 20000, 14000),
     fixed(15708, Victim, 12000, 10000),
     fixed(15615, Victim, 32000, 16000),
-    // Only the first two attempts are unconditional. Further throws depend on hit count.
-    fixed(16075, Victim, 1000, 0),
-    fixed(16075, Victim, 9000, 0),
+    fixed(16075, Victim, 1000, 8000),
 ];
 const DOOMGRIP: &[Action] = &[
     // The script explicitly passes GetVictim() even for the potion.
@@ -263,6 +261,18 @@ const CORRUPTER: &[Action] = &[
 ];
 
 // Naxxramas
+// boss_thaddius.cpp: Feugen schedules both events on aggro. Only Stalagg
+// schedules Magnetic Pull, so Feugen's stomp never enters its post-pull delay.
+const FEUGEN: &[Action] = &[
+    Action {
+        reset: super::Reset::RetryAfter(100),
+        ..retry(28125, Caster, (15000, 20000), (15000, 20000))
+    },
+    Action {
+        reset: super::Reset::RetryAfter(100),
+        ..fixed(28135, Caster, 6000, 6000)
+    },
+];
 const GROBBULUS: &[Action] = &[
     Action {
         reset: super::Reset::RetryAfter(100),
@@ -300,7 +310,7 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         9476 => DOOMGRIP,
         9568 => WYRMTHALAK,
         9819 => VETERAN,
-        10076 => MOIRA,
+        _ if super::moira::handles(entry) => MOIRA,
         10220 => HALYCON,
         10384 | 10385 => CITIZEN,
         10418 => GUARDSMAN,
@@ -329,6 +339,7 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         14986 => JINDO_SHADE,
         15114 => GAHZRANKA,
         15625 => CORRUPTER,
+        15930 => FEUGEN,
         15931 => GROBBULUS,
         15932 => GLUTH,
         15956 => ANUB_REKHAN,
@@ -337,6 +348,78 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         16573 => CRYPT_GUARD,
         _ => return None,
     })
+}
+
+pub(super) fn corrupter<W: super::SpellListSink>(
+    w: &mut W,
+    caster: &super::ListCaster,
+    timers: &mut super::ListTimers,
+    now: u64,
+) {
+    use super::{cast, rolled};
+    let [soul, nightmare] = [CORRUPTER[0], CORRUPTER[1]];
+    if timers.ready_ms.len() != 6 {
+        w.list_text(caster.guid, 11269);
+        // Two cast deadlines, death poll, charmed player and threat, pending death.
+        timers.ready_ms = vec![
+            now + rolled(w, soul.slot.initial_ms),
+            now + rolled(w, nightmare.slot.initial_ms),
+            now + 1000,
+            0,
+            0,
+            0,
+        ];
+    }
+    timers.next_pass_ms = now;
+    if now > timers.ready_ms[0] && cast(w, caster, soul, timers, now) {
+        timers.ready_ms[0] = now + rolled(w, soul.slot.repeat_ms);
+    }
+    let player = timers.ready_ms[3];
+    if player != 0 && !w.list_unit_has_aura(player, 25806) {
+        let mut selected = caster.clone();
+        selected.victim = player;
+        w.scale_victim_threat(&selected, -100);
+        w.restore_threat(caster.guid, player, timers.ready_ms[4] as i64);
+        timers.ready_ms[3..5].fill(0);
+    }
+    if now > timers.ready_ms[1] {
+        // SelectAttackingTarget rolls before IsPlayer. A pet consumes this update.
+        let mut targets = w.list_threat(caster.guid, &nightmare.slot);
+        targets.retain(|u| !u.dead);
+        if let Some(target) = super::super::pick(w, &targets)
+            .filter(|guid| targets.iter().any(|u| u.guid == *guid && u.is_character))
+        {
+            let mut selected = caster.clone();
+            selected.victim = target;
+            timers.ready_ms[3] = target;
+            timers.ready_ms[4] = w.victim_threat(&selected) as u64;
+            let mut action = nightmare;
+            action.slot.target = Victim;
+            if cast(w, &selected, action, timers, now) {
+                timers.ready_ms[1] = now + rolled(w, nightmare.slot.repeat_ms);
+            }
+        }
+    }
+    if now > timers.ready_ms[2] {
+        timers.ready_ms[2] = now + 1000;
+        let dead = std::mem::take(&mut timers.ready_ms[5]);
+        if dead != 0 {
+            // FillPlayerList has no break in its inner loop. The first player
+            // occupies all forty slots, each with its own emote and cast.
+            for _ in 0..40 {
+                if !w.swallow_soul(caster.guid, dead) {
+                    break;
+                }
+                cast(
+                    w,
+                    caster,
+                    fixed(21307, Caster, 0, 0).flags(TRIGGERED),
+                    timers,
+                    now,
+                );
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -358,7 +441,7 @@ mod tests {
             (9028, &[6524, 8269]),
             (9039, &[15245, 12742, 12493, 13787, 15092]),
             (9196, &[24375, 18368, 18106, 24317, 20686, 22356]),
-            (9237, &[15618, 15284, 10966, 15708, 15615, 16075, 16075]),
+            (9237, &[15618, 15284, 10966, 15708, 15615, 16075]),
             (9476, &[15504, 11971]),
             (9568, &[11130, 23511, 20691, 20686]),
             (9819, &[15749, 11972, 14516]),
@@ -451,11 +534,10 @@ mod tests {
         assert_eq!(summon.slot.cast_flags, TRIGGERED);
         assert_eq!(summon.reset, Reset::OnAttempt);
         assert_eq!(summon.slot.repeat_ms, (0, 0));
-        for (action, delay) in [(rotation(9237)[5], 1000), (rotation(9237)[6], 9000)] {
-            assert_eq!(action.slot.initial_ms, (delay, delay));
-            assert_eq!(action.slot.repeat_ms, (0, 0));
-            assert_eq!(action.reset, Reset::OnAttempt);
-        }
+        let axe = rotation(9237)[5];
+        assert_eq!(axe.slot.initial_ms, (1000, 1000));
+        assert_eq!(axe.slot.repeat_ms, (8000, 8000));
+        assert_eq!(axe.reset, Reset::OnAttempt);
     }
 
     #[test]

@@ -129,7 +129,8 @@ cast_refusal_reasons! {
     TargetAffectingCombat = 61,
     ItemNotReady = 62,
     Pacified = 63,
- OnlyMounted = 64,
+    OnlyMounted = 64,
+    OnlyUnderwater = 65,
 }
 
 impl CastRefusalReason {

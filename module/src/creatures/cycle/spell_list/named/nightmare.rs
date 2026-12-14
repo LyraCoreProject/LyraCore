@@ -187,6 +187,9 @@ pub(super) fn update<W: SpellListSink>(
         if spell != 25044 {
             continue;
         }
+        if w.evade_outside_home_area(caster.guid) {
+            return;
+        }
         let pct = timers.ready_ms[threshold] as u32;
         let banished = named.entry == 14890 && Banishment::active(&timers.ready_ms);
         if !banished

@@ -97,7 +97,7 @@ fn change_slots(
     Ok(())
 }
 
-/// vmangos `Creature::LoadDefaultEquipment`: `creature` shows `event` equipment when given, else a
+/// vmangos `Creature::LoadDefaultEquipment`: `creature` shows `event` equipment when given, else its spawn override, else a
 /// choice of its template's equipment, else none; a template whose choices weigh 0 keeps the
 /// current slots. A creature that wields its loot then rolls it and takes up its weapons. An item
 /// the Realm lacks leaves its slot empty.
@@ -106,7 +106,8 @@ pub(crate) fn wear_default_equipment(
     creature: &crate::WorldEntity,
     event: Option<[u32; 3]>,
 ) {
-    let Some(items) = event.or_else(|| super::u2_c::scarshield_equipment(ctx, creature)) else {
+    let Some(items) = event.or_else(|| super::catalogue::spawn_equipment(ctx, creature.guid))
+    else {
         let choice = super::catalogue::equipment(ctx, creature.entry);
         show_equipment(ctx, creature, wield_loot(ctx, creature, choice));
         return;
@@ -1013,7 +1014,11 @@ pub(crate) fn take_template(
             |stats| stats.health,
         )
         .max(1);
-    let (display_id, scale, gender) = super::catalogue::display(ctx, template, ctx.random());
+    let (display_id, scale, gender) = super::catalogue::spawn_display(
+        ctx,
+        template,
+        super::catalogue::spawn_source(ctx, entity.guid),
+    );
     entity.unit_bytes_0 =
         super::spawn::creature_bytes(template.unit_class, gender, entity.power_type());
     let health = health_after_template_update(entity.health, entity.max_health, max_health);
@@ -1034,12 +1039,9 @@ pub(crate) fn take_template(
         entity.melee_school = template.damage_school;
     }
     use crate::game_creature_spawn;
-    let visibility = ctx
-        .db
-        .game_creature_spawn()
-        .guid()
-        .find(entity.guid)
-        .map_or(0, |spawn| spawn.visibility_trait());
+    let spawn = ctx.db.game_creature_spawn().guid().find(entity.guid);
+    template.apply_visibility(entity, spawn.as_ref());
+    let visibility = spawn.map_or(0, |spawn| spawn.visibility_trait());
     entity.traits = visibility
         | (template.traits & lyracore_shared::constants::creature_traits::ON_UNIT)
         | (entity.traits & lyracore_shared::constants::creature_traits::RESTS);

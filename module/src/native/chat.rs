@@ -7,7 +7,7 @@ use lyracore_protocol::{
         SMSG_CHAT_PLAYER_NOT_FOUND, SMSG_NOTIFICATION,
     },
 };
-use lyracore_shared::chat::{broadcast_chat, chat_kind, chat_tag_for, language, ChatRefusal};
+use lyracore_shared::chat::{broadcast_chat, chat_kind, language, ChatRefusal};
 use spacetimedb::{table, ConnectionId, ReducerContext, Table};
 
 use super::{bounded as packet, game_native_player, NativeWorldConnection, Rollback, Unhandled};
@@ -722,7 +722,7 @@ fn admit(
     }
     let speaker = SpeakerFacts {
         race: actor.race(),
-        chat_tag: chat_tag_for(actor.player_flags),
+        chat_tag: actor.chat_tag(),
     };
     Ok(Some(Admission {
         actor,
@@ -854,7 +854,7 @@ pub struct StaffAcceptWhispers {
 }
 crate::outside_table_catalog!(game_staff_accept_whispers);
 
-pub(super) fn forget_whispers(ctx: &ReducerContext, staff: u64) {
+pub(crate) fn forget_whispers(ctx: &ReducerContext, staff: u64) {
     end_whispers(ctx, staff);
     ctx.db.game_staff_accept_whispers().staff().delete(staff);
 }
@@ -1377,7 +1377,7 @@ fn deliver_speech(
                 event.chat_type,
                 event.language,
                 text,
-                player.map_or(0, |unit| chat_tag_for(unit.player_flags)),
+                player.map_or(0, |unit| unit.chat_tag()),
             ),
         )))
     };

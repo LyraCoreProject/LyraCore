@@ -129,7 +129,8 @@ fn refreeze_proc_profiles(ctx: &ReducerContext) -> u64 {
         let Some(hdr) = ctx.db.game_spell().spell_id().find(a.spell_id) else {
             continue;
         };
-        let profile = crate::spell::proc::freeze_profile(ctx, &hdr, a.caster_guid);
+        let profile =
+            crate::spell::proc::freeze_profile(ctx, &hdr, a.caster_guid, (a.effect_id & 3) as u8);
         if profile.flags == 0 && profile.charges == 0 {
             continue;
         }

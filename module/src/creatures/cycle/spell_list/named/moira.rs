@@ -1,10 +1,13 @@
 //! vmangos boss_emperor_dagran_thaurissan.cpp boss_moira_bronzebeardAI::UpdateAI, the script of
-//! the High Priestess of Thaurissan.
+//! Princess Moira and the High Priestess of Thaurissan.
 use super::super::slot_target;
 use super::{cast, fixed, Action, ListCaster, ListTimers, Named, SpellListSink};
 use lyracore_shared::creature_spell_list::SlotTarget::InstanceCreature;
 
-pub(super) const ENTRY: u32 = 10076;
+pub(super) fn handles(entry: u32) -> bool {
+    matches!(entry, 8929 | 10076)
+}
+
 // DATA_EMPEROR: she heals Dagran while he lives below full health.
 const HEAL: Action = fixed(15586, InstanceCreature(11), 12000, 10000);
 

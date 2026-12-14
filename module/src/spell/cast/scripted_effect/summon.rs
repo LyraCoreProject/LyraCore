@@ -24,6 +24,7 @@ pub(super) fn child(spell: u32) -> Option<Summon> {
     Some(match spell {
         25003 => Wild(16121, Some(0)),
         28240 => Wild(16363, None),
+        28389 => Wild(16419, None),
         28186 => Wild(16336, None),
         27883 => Wild(16306, None),
         28187 => Wild(16338, None),
@@ -136,15 +137,14 @@ pub(super) fn place(
                 z_bits: 0,
                 orientation_bits: 0,
             };
+            let mut point = crate::world::position(ctx, &unit);
+            if entry == 165578 {
+                let Some((x, y, z)) = dest else { return };
+                (point.x, point.y, point.z) = (x, y, z);
+            }
             // EffectSummonObjectWild leaves the object unowned.
             object
-                .place_at(
-                    ctx,
-                    (unit.map_id, unit.instance_id),
-                    crate::world::position(ctx, &unit),
-                    0,
-                    [0.0; 4],
-                )
+                .place_at(ctx, (unit.map_id, unit.instance_id), point, 0, [0.0; 4])
                 .map(drop)
         }
         Summon::Wild(entry, turns) => {

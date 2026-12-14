@@ -466,7 +466,7 @@ fn create_gameobject(
 ) -> Result<String, String> {
     check_gameobject_fields(ctx, &fields)?;
     let guid = packed_gameobject_spawn_guid(ids.next_gameobject_spawn_id(ctx)?);
-    let go = insert_gameobject(ctx, guid, &fields, (0, 0), 100)?;
+    let go = insert_gameobject(ctx, guid, &fields, (0, 0), 100, 0)?;
     Ok(format!(
         "created gameobject spawn {guid}: {}",
         describe_gameobject(&go)
@@ -485,7 +485,14 @@ fn update_gameobject(
     check_gameobject_fields(ctx, &fields)?;
     crate::gameobject::despawn_from_relay(ctx, guid)?;
     let respawn_range = (old.respawn_min_secs, old.respawn_max_secs);
-    let go = insert_gameobject(ctx, guid, &fields, respawn_range, old.animation_progress)?;
+    let go = insert_gameobject(
+        ctx,
+        guid,
+        &fields,
+        respawn_range,
+        old.animation_progress,
+        old.spawn_flags,
+    )?;
     Ok(format!(
         "updated gameobject spawn {guid}: {} -> {}",
         describe_gameobject(&old),
@@ -524,13 +531,21 @@ fn update_pool_member(
     member.rotation_3 = fields.rotation_3;
     let pool_id = member.pool_id;
     let animation_progress = member.animation_progress;
+    let spawn_flags = member.spawn_flags;
     let respawn_range = (member.respawn_min_secs, member.respawn_max_secs);
     ctx.db
         .game_gameobject_pool_member()
         .point_id()
         .update(member);
     crate::gameobject::despawn_from_relay(ctx, guid)?;
-    let go = insert_gameobject(ctx, guid, fields, respawn_range, animation_progress)?;
+    let go = insert_gameobject(
+        ctx,
+        guid,
+        fields,
+        respawn_range,
+        animation_progress,
+        spawn_flags,
+    )?;
     Ok(format!(
         "updated gameobject {guid} of pool {pool_id}: {} -> {}",
         describe_gameobject(&old),
@@ -750,6 +765,7 @@ fn insert_gameobject(
     fields: &GameObjectSpawnFields,
     respawn_range: (u32, u32),
     animation_progress: u32,
+    spawn_flags: u32,
 ) -> Result<GameObject, String> {
     let (respawn_min_secs, respawn_max_secs) = respawn_range;
     GameObject {
@@ -772,6 +788,7 @@ fn insert_gameobject(
         rotation_2: fields.rotation_2,
         rotation_3: fields.rotation_3,
         animation_progress,
+        spawn_flags,
         respawn_min_secs,
         respawn_max_secs,
         // An edited summoned spawn still waits for its summon.

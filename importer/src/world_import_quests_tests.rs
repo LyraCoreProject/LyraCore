@@ -265,6 +265,12 @@ fn source_with_method(method: i64) -> WorldSource {
             rows: &[&[("id", N(400)), ("quest", N(100))]],
         },
         FixtureTable {
+            name: "reference_loot_template",
+            columns: loot_columns,
+            key: &["entry", "item"],
+            rows: &[],
+        },
+        FixtureTable {
             name: "mail_loot_template",
             columns: loot_columns,
             key: &["entry", "item"],
@@ -465,7 +471,7 @@ fn named_quests_select_revisions_relations_mail_money_xp_flags_and_reward_spells
     let (mail, items) = build_mail_loot(&source, &HashSet::from([5, 6])).unwrap();
     assert_eq!(
         crate::load::texts(&mail),
-        ["mail_template_id=5,item_entry=903,count=1"]
+        ["id=1,mail_template_id=5,item_entry=903,chance_bp=10000,count=1,group_id=0,quest_only=false,min_count=1,condition_id=0,equal_chance=false"]
     );
     assert_eq!(items, HashSet::from([903]));
 }
@@ -597,7 +603,7 @@ fn local_givers_use_selected_enabled_spawn_choices_inside_the_profile() {
 }
 
 #[test]
-fn emitted_credit_and_classic_script_gates_determine_event_requirements() {
+fn event_flags_gate_completion_even_when_the_dispatcher_is_missing() {
     let quest = |entry, flags| {
         [
             ("entry", N(entry)),
@@ -631,38 +637,26 @@ fn emitted_credit_and_classic_script_gates_determine_event_requirements() {
         },
     ])
     .unwrap();
-    let requirements = |entries: &[u64], credit: &[u32]| {
-        let (rows, without_source) = event_requirements(
-            &source,
-            &entries.iter().copied().collect(),
-            &credit.iter().copied().collect(),
-        )
-        .unwrap();
-        (crate::load::texts(&rows), without_source)
-    };
+    let quests = event_quests(&source, &HashSet::from([100, 101, 102, 103, 2460, 2608])).unwrap();
     assert_eq!(
-        requirements(&[100, 101, 102, 103], &[100, 101]),
-        (vec!["id=1,quest_entry=101".to_owned()], vec![103])
-    );
-    assert_eq!(requirements(&[100, 101, 102], &[]), (vec![], vec![101]));
-    let classic_gates = vec![
-        "id=1,quest_entry=2460".to_owned(),
-        "id=2,quest_entry=2608".to_owned(),
-    ];
-    assert_eq!(
-        requirements(&[2460, 2608], &[]),
-        (classic_gates.clone(), vec![2460, 2608])
+        crate::load::texts(&event_requirements(&quests)),
+        [
+            "id=1,quest_entry=101",
+            "id=2,quest_entry=103",
+            "id=3,quest_entry=2460",
+            "id=4,quest_entry=2608",
+        ]
     );
     assert_eq!(
-        requirements(&[2460, 2608], &[2460]),
-        (classic_gates, vec![2608])
+        event_quests(&source, &HashSet::from([100, 101, 102])).unwrap(),
+        [101]
     );
 }
 
 #[test]
 fn a_quest_complete_spell_a_rod_or_an_item_casts_and_arathi_basin_are_event_sources() {
     // Tame Ice Claw Bear 19597 ends a rod channel; Shrine Bauble 15877 uses 19719 in its second
-    // slot; nothing casts 23658, which Alterac Valley's end casts in vmangos; the Voodoo Charm's
+    // slot; Alterac Valley casts 23658 and Moonlight triggers 26394; the Voodoo Charm's
     // Release Rageclaw 10617 and the two race-specific tribute families credit their users.
     let source = crate::world_source::fixture_sql(
         "CREATE TABLE spell_template (entry INTEGER, build INTEGER, effect1 INTEGER,
@@ -670,7 +664,7 @@ fn a_quest_complete_spell_a_rod_or_an_item_casts_and_arathi_basin_are_event_sour
             effectMiscValue3 INTEGER, PRIMARY KEY(entry,build));
          INSERT INTO spell_template VALUES (19597,5875,6,16,6,0,6085,0),
             (19719,5875,61,16,16,2,28,29),(19677,5875,6,6,6,0,6064,0),
-            (23658,5875,16,0,0,7141,0,0),(5000,5875,16,0,0,900,0,0),
+            (23658,5875,16,16,0,7142,7141,0),(26394,5875,16,0,0,8868,0,0),(5000,5875,16,0,0,900,0,0),
             (10617,5875,3,16,0,0,2561,0),(24107,4695,76,16,0,180214,8149,0),
             (24101,4695,76,16,0,180206,8150,0);
          CREATE TABLE item_template (entry INTEGER, patch INTEGER,
@@ -684,10 +678,11 @@ fn a_quest_complete_spell_a_rod_or_an_item_casts_and_arathi_basin_are_event_sour
     assert_eq!(
         with_module_credit_quests(&source, &BTreeSet::from([41])).unwrap(),
         BTreeSet::from([
-            28, 29, 41, 309, 435, 660, 665, 667, 731, 863, 898, 945, 976, 994, 995, 1090, 1144,
-            1222, 1249, 1270, 1393, 1440, 1447, 1640, 1651, 1950, 2561, 2742, 2904, 2936, 3525,
-            4121, 4245, 4261, 4322, 4770, 4904, 5203, 5321, 6085, 6132, 6482, 6544, 6622, 6624,
-            7046, 8114, 8115, 8121, 8122, 8149, 8150, 8447, 8736
+            28, 29, 41, 273, 309, 435, 660, 665, 667, 731, 863, 898, 910, 911, 945, 976, 994, 995,
+            1090, 1144, 1222, 1249, 1265, 1270, 1393, 1440, 1447, 1479, 1558, 1560, 1640, 1651,
+            1687, 1800, 1950, 2561, 2742, 2845, 2904, 2936, 3525, 4121, 4245, 4261, 4322, 4770,
+            4904, 5203, 5321, 5821, 5943, 6085, 6132, 6403, 6482, 6544, 6622, 6624, 7046, 7141,
+            7142, 8114, 8115, 8121, 8122, 8149, 8150, 8447, 8736, 8868
         ])
     );
 }
@@ -991,8 +986,7 @@ pub(crate) fn sample_loads() -> Vec<TableLoad> {
          INSERT INTO quest_template VALUES (2460,10,2);
          CREATE TABLE areatrigger_involvedrelation (id INTEGER PRIMARY KEY, quest INTEGER);",
     );
-    let (requirements, _) =
-        event_requirements(&gated, &HashSet::from([2460]), &BTreeSet::new()).unwrap();
+    let requirements = event_requirements(&event_quests(&gated, &HashSet::from([2460])).unwrap());
     let givers = Givers {
         creature: [HashSet::from([1, 4]), HashSet::from([1, 3])],
         gameobject: [HashSet::from([2]), HashSet::from([3])],
@@ -1016,4 +1010,143 @@ pub(crate) fn sample_loads() -> Vec<TableLoad> {
         requirements,
     ));
     loads
+}
+
+#[test]
+fn summoned_creatures_start_quests_and_the_lockbox_accepts_the_turn_in() {
+    let mut sql = String::new();
+    for table in ScriptTable::ALL
+        .map(ScriptTable::source_table)
+        .into_iter()
+        .chain(["creature_ai_scripts"])
+    {
+        sql.push_str(&format!(
+            "CREATE TABLE {table} (id INTEGER PRIMARY KEY, command INTEGER, datalong INTEGER);"
+        ));
+    }
+    for table in [
+        "creature_questrelation",
+        "creature_involvedrelation",
+        "gameobject_questrelation",
+        "gameobject_involvedrelation",
+    ] {
+        sql.push_str(&format!("CREATE TABLE {table} (id INTEGER,quest INTEGER,patch_min INTEGER,patch_max INTEGER,PRIMARY KEY(id,quest));"));
+    }
+    sql.push_str("INSERT INTO generic_scripts VALUES (1,10,5895);
+        INSERT INTO gossip_scripts VALUES (2,10,7750);
+        INSERT INTO quest_start_scripts VALUES (2701,76,141980);
+        INSERT INTO creature_questrelation VALUES (5895,96,0,10),(7750,2701,0,10);
+        INSERT INTO gameobject_involvedrelation VALUES (141980,2701,0,10);
+        CREATE TABLE quest_template (entry INTEGER,patch INTEGER,StartScript INTEGER,CompleteScript INTEGER,PRIMARY KEY(entry,patch));
+        INSERT INTO quest_template VALUES (96,0,96,0),(2701,0,2701,0);");
+    let source = crate::world_source::fixture_sql(&sql);
+    let args = crate::cli::world_import_args([
+        "--dump",
+        "fixture.sqlite",
+        "--family",
+        "quests",
+        "--world-profile",
+        "full-world",
+    ]);
+    let mut creatures = HashSet::new();
+    let mut objects = HashSet::new();
+    include_summoned_givers(&source, &args, &mut creatures, &mut objects).unwrap();
+    let givers = Givers::from_owners(&source, &creatures, &objects).unwrap();
+    assert_eq!(givers.gameobject[1], HashSet::from([2701]));
+    assert_eq!(
+        script_roots_of(&source, &givers).unwrap().creature,
+        BTreeSet::from([
+            (ScriptTable::QuestStart, 96),
+            (ScriptTable::QuestStart, 2701)
+        ])
+    );
+}
+
+#[test]
+fn the_selected_hive_start_and_object_reward_scripts_keep_their_bindings() {
+    let source = crate::world_source::fixture_sql(
+        "CREATE TABLE quest_template (entry INTEGER, patch INTEGER, StartScript INTEGER, CompleteScript INTEGER, PRIMARY KEY(entry,patch));
+        INSERT INTO quest_template VALUES (4265,0,42650,0),(4265,5,42651,0),(100,0,100,0),
+        (584,0,0,584),(5218,0,0,5218),(5221,0,0,5221),(5224,0,0,5224),(5227,0,0,5227);"
+    );
+    let givers = Givers {
+        creature: Default::default(),
+        gameobject: [
+            HashSet::from([100, 4265]),
+            HashSet::from([584, 5218, 5221, 5224, 5227]),
+        ],
+    };
+    let scripts = script_roots_of(&source, &givers).unwrap().gameobject;
+    assert!(scripts.contains(&(ScriptTable::QuestStart, 42651)));
+    assert!(!scripts.contains(&(ScriptTable::QuestStart, 42650)));
+    let ai = crate::eventai::EventAiPlan {
+        scripts,
+        script_credit: BTreeSet::from([(ScriptTable::QuestStart, 42651, 4265)]),
+        ..Default::default()
+    };
+    let entries = givers.gameobject.iter().flatten().copied().collect();
+    let (rows, missing) = script_rows(&source, &givers, &entries, &ai).unwrap();
+    assert!(missing.is_empty());
+    assert_eq!(rows.len(), 7);
+    assert!(rows.iter().any(|row| row.text()
+        == "quest_entry=4265,start_script=42651,complete_script=0,start_script_credits=true"));
+}
+
+#[test]
+fn preserved_quest_flags_are_not_unsupported_special_flags() {
+    for (flags, missing) in [(3, false), (4, true)] {
+        let source = source();
+        let connection = source.fixture_connection();
+        connection.pragma_update(None, "query_only", false).unwrap();
+        connection
+            .execute(
+                "UPDATE quest_template SET SpecialFlags=?1 WHERE entry=100",
+                [flags],
+            )
+            .unwrap();
+        let creatures = HashSet::from([200]);
+        let objects = HashSet::from([300]);
+        let items = HashSet::from([900]);
+        let quests = build_quests(&source, &creatures, &objects, &objects, &items, None).unwrap();
+        assert_eq!(
+            crate::load::texts(&quests.flags),
+            ["quest_entry=100,flags=8"]
+        );
+        let report = findings(&source, &quests, &items, &objects, &[], BTreeMap::new()).unwrap();
+        assert_eq!(
+            report["findings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["code"] == "quests.flags"),
+            missing
+        );
+    }
+}
+
+#[test]
+fn reward_mail_rolls_references_groups_conditions_and_stack_ranges() {
+    let source = crate::world_source::fixture_sql(
+        "CREATE TABLE forbidden_items (entry INTEGER, patch INTEGER, after_or_before INTEGER, PRIMARY KEY(entry,patch));
+         CREATE TABLE conditions (condition_entry INTEGER PRIMARY KEY,type INTEGER,value1 INTEGER,value2 INTEGER,value3 INTEGER,value4 INTEGER,flags INTEGER);
+         INSERT INTO conditions VALUES (32,2,200,1,0,0,0);
+         CREATE TABLE mail_loot_template (entry INTEGER, item INTEGER, ChanceOrQuestChance REAL, groupid INTEGER, mincountOrRef INTEGER, maxcount INTEGER, condition_id INTEGER, patch_min INTEGER, patch_max INTEGER, PRIMARY KEY(entry,item));
+         CREATE TABLE reference_loot_template AS SELECT * FROM mail_loot_template;
+         INSERT INTO mail_loot_template VALUES (5,0,100,0,-12,1,0,0,10),(5,999,25,0,2,4,32,0,10),(6,100,100,0,1,1,0,0,10);
+         INSERT INTO reference_loot_template VALUES (12,101,50,1,1,1,0,0,10),(12,102,0,1,1,1,0,0,10);",
+    );
+    let (rows, items) = build_mail_loot(&source, &HashSet::from([5])).unwrap();
+    assert_eq!(items, HashSet::from([101, 102, 999]));
+    let rows = crate::load::texts(&rows);
+    assert_eq!(
+        rows.iter()
+            .filter(|s| s.contains("group_id=1000001"))
+            .count(),
+        2
+    );
+    assert!(
+        rows.iter()
+            .any(|s| s.contains("chance_bp=2500,count=4")
+                && s.contains("min_count=2,condition_id=32"))
+    );
 }

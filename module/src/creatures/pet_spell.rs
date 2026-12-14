@@ -60,6 +60,11 @@ pub struct PetBar {
     /// Absolute deadlines while another pet uses the live GUID, or during Transfer.
     #[default(None::<Vec<SavedPetCooldown>>)]
     cooldowns: Option<Vec<SavedPetCooldown>>,
+    // Summoned pets keep their identity with their per-owner, per-entry bar.
+    #[default("")]
+    demon_name: String,
+    #[default(0u32)]
+    name_timestamp: u32,
 }
 
 #[derive(spacetimedb::SpacetimeType)]
@@ -92,6 +97,8 @@ impl From<LegacyPetBar> for PetBar {
             spells: row.spells,
             last_out: row.last_out,
             cooldowns: None,
+            demon_name: String::new(),
+            name_timestamp: 0,
         }
     }
 }
@@ -528,6 +535,58 @@ fn stored(ctx: &ReducerContext, pet: &WorldEntity) -> Option<PetBar> {
         .find(|row| owner.owns(row))
 }
 
+fn join_name(parts: &[Vec<String>; 2], mut draw: impl FnMut(usize) -> usize) -> Option<String> {
+    if parts.iter().any(Vec::is_empty) {
+        return None;
+    }
+    Some(format!(
+        "{}{}",
+        parts[0][draw(parts[0].len())],
+        parts[1][draw(parts[1].len())]
+    ))
+}
+
+fn name_demon(ctx: &ReducerContext, pet: &WorldEntity) {
+    use super::catalogue::game_pet_name_part;
+    use spacetimedb::rand::Rng;
+    let Some(mut row) = stored(ctx, pet) else {
+        return;
+    };
+    if row.demon_name.is_empty() {
+        let mut parts = [vec![], vec![]];
+        for part in ctx.db.game_pet_name_part().by_entry().filter(pet.entry) {
+            parts[usize::from(part.second)].push(part.word);
+        }
+        let Some(name) = join_name(&parts, |n| ctx.rng().gen_range(0..n)) else {
+            return;
+        };
+        row.demon_name = name;
+        row.name_timestamp = crate::time::now_secs(ctx) as u32;
+        ctx.db.game_pet_bar().id().update(row);
+    }
+    crate::native::pet::demon_built(ctx, pet);
+}
+
+pub(crate) fn demon_identity(
+    ctx: &ReducerContext,
+    pet: &WorldEntity,
+) -> Option<(u32, String, u32)> {
+    if pet.owner_guid == 0
+        || pet.guid != super::pet_guid_for(pet.owner_guid)
+        || !matches!(pet.entry, 416 | 417 | 1860 | 1863)
+    {
+        return None;
+    }
+    let row = stored(ctx, pet)?;
+    // The bar id identifies one owner and demon entry. Reserve the high bit
+    // to distinguish its client cache key from ordinary Hunter pet numbers.
+    (!row.demon_name.is_empty()).then_some((
+        row.id as u32 | 0x8000_0000,
+        row.demon_name,
+        row.name_timestamp,
+    ))
+}
+
 fn bar_from(row: &PetBar) -> Bar {
     Bar {
         buttons: row.buttons.as_slice().try_into().unwrap_or(NEW_BAR),
@@ -590,6 +649,8 @@ fn store(ctx: &ReducerContext, pet: &WorldEntity, bar: &Bar) {
                 spells,
                 last_out: false,
                 cooldowns: None,
+                demon_name: String::new(),
+                name_timestamp: 0,
             });
         }
     }
@@ -882,6 +943,11 @@ pub(super) fn pet_built(ctx: &ReducerContext, pet: &WorldEntity) {
     if previous.is_none_or(|row| bar_from(&row) != bar) {
         store(ctx, pet, &bar);
     }
+    if matches!(pet.entry, 416 | 417 | 1860 | 1863)
+        && super::live_pet_kind(ctx, pet.guid) == PetKind::Summoned
+    {
+        name_demon(ctx, pet);
+    }
     consider_autocast(ctx, pet, &bar);
     take_cooldowns(ctx, pet);
     crate::native::pet::restored_cooldowns(ctx, pet);
@@ -920,14 +986,16 @@ pub(crate) fn store_migrated_bar(
         spells: bar.spells,
         last_out: false,
         cooldowns: None,
+        demon_name: String::new(),
+        name_timestamp: 0,
     });
 }
 
 /// Creature::UpdateEntry draws frand(0, 100) and excludes the lower boundary.
-fn rolled_candidate(availabilities_bp: &[u32], roll: f32) -> Option<usize> {
+fn rolled_candidate(availabilities: &[f32], roll: f32) -> Option<usize> {
     let mut below = 0.0;
-    availabilities_bp.iter().position(|&availability| {
-        let high = below + availability as f32 / 100.0;
+    availabilities.iter().position(|&availability| {
+        let high = below + availability;
         let taken = roll > below && roll <= high;
         below = high;
         taken
@@ -969,7 +1037,7 @@ fn selected_slots(
         let chances: Vec<_> = rows[first..]
             .iter()
             .take_while(|row| row.slot == slot)
-            .map(|row| row.availability_bp)
+            .map(|row| row.availability)
             .collect();
         let taken = rolled_candidate(&chances, slot_roll(guid, life, entry, slot))?;
         Some(rows.remove(first + taken))
@@ -1823,6 +1891,25 @@ mod tests {
         bar
     }
 
+    #[test]
+    fn thirds_keep_the_source_precision_at_both_boundaries() {
+        let chances = [33.3333; 3];
+        assert_eq!(rolled_candidate(&chances, 33.331), Some(0));
+        assert_eq!(rolled_candidate(&chances, 66.666), Some(1));
+        assert_eq!(rolled_candidate(&chances, 99.999), Some(2));
+        assert_eq!(rolled_candidate(&chances, 100.), None);
+    }
+
+    #[test]
+    fn demon_names_draw_each_half_independently_and_require_both() {
+        let parts = [vec!["Aba".into(), "Az".into()], vec!["tik".into()]];
+        assert_eq!(join_name(&parts, |n| n - 1).as_deref(), Some("Aztik"));
+        assert_eq!(
+            join_name(&[vec![], vec!["tik".into()]], |_| unreachable!()),
+            None
+        );
+    }
+
     fn charm_spell(spell_id: u32) -> CharmSpell {
         CharmSpell {
             spell_id,
@@ -1889,7 +1976,7 @@ mod tests {
         let draw = |life, slot| slot_roll(42, life, 1894, slot);
         let choices = |life| {
             (0..4)
-                .map(|slot| rolled_candidate(&[2_200, 7_800], draw(life, slot)))
+                .map(|slot| rolled_candidate(&[22., 78.], draw(life, slot)))
                 .collect::<Vec<_>>()
         };
         let original = choices(1);
@@ -1902,12 +1989,12 @@ mod tests {
     fn a_slot_roll_takes_the_candidate_whose_share_of_the_hundred_percent_holds_it() {
         // vmangos `Creature::UpdateEntry`: `roll > sum && roll <= sum + chance`.
         assert_eq!(rolled_candidate(&[], 1.0), None);
-        assert_eq!(rolled_candidate(&[10_000], 0.0), None);
-        assert_eq!(rolled_candidate(&[10_000], 0.001), Some(0));
-        assert_eq!(rolled_candidate(&[10_000], 100.0), Some(0));
-        assert_eq!(rolled_candidate(&[3_333, 3_333], 33.33), Some(0));
-        assert_eq!(rolled_candidate(&[3_333, 3_333], 33.331), Some(1));
-        assert_eq!(rolled_candidate(&[3_333, 3_333], 66.67), None);
+        assert_eq!(rolled_candidate(&[100.], 0.0), None);
+        assert_eq!(rolled_candidate(&[100.], 0.001), Some(0));
+        assert_eq!(rolled_candidate(&[100.], 100.0), Some(0));
+        assert_eq!(rolled_candidate(&[33.33, 33.33], 33.33), Some(0));
+        assert_eq!(rolled_candidate(&[33.33, 33.33], 33.331), Some(1));
+        assert_eq!(rolled_candidate(&[33.33, 33.33], 66.67), None);
     }
 
     #[test]

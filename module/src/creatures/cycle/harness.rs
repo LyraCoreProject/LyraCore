@@ -79,7 +79,8 @@ struct XCreature {
     instance_id: u64,
     guard: bool,
     npc_flags: u32,
-    aggro_range: Option<u32>,
+    pvp_only: bool,
+    aggro_range: Option<f32>,
     detect_range_mod: f32,
     cannot_act: bool,
 }
@@ -179,6 +180,9 @@ enum ScenarioFacing {
 
 #[derive(Default)]
 struct Scenario {
+    npc_targets: Vec<AggroTarget>,
+    can_assist: HashSet<u64>,
+    escort_assists: Vec<(u64, Vec<u64>)>,
     creatures: RefCell<HashMap<u64, XCreature>>,
     legs: RefCell<Vec<LegInFlight>>,
     walls: RefCell<Vec<(Point, Point)>>,
@@ -357,7 +361,8 @@ impl Scenario {
                 instance_id: INSTANCE,
                 guard: false,
                 npc_flags: 0,
-                aggro_range: Some(0),
+                pvp_only: false,
+                aggro_range: Some(0.),
                 detect_range_mod: 0.0,
                 cannot_act: false,
             },
@@ -643,7 +648,7 @@ impl Scenario {
     }
 
     fn tuned_aggro_range(self, guid: u64, yards: u32) -> Self {
-        self.tweak(guid, |c| c.aggro_range = Some(yards))
+        self.tweak(guid, |c| c.aggro_range = Some(yards as f32))
     }
 
     fn soothed(self, guid: u64, yards: f32) -> Self {
@@ -2800,7 +2805,8 @@ impl EventAiWorld for Scenario {
                 instance_id: summoner.instance_id,
                 guard: false,
                 npc_flags: 0,
-                aggro_range: Some(0),
+                pvp_only: false,
+                aggro_range: Some(0.),
                 detect_range_mod: 0.0,
                 cannot_act: false,
             },
@@ -3880,6 +3886,12 @@ impl IdleSink for Scenario {
 }
 
 impl EngageSink for Scenario {
+    fn npc_targets(&self, _: &Sensor) -> Vec<AggroTarget> {
+        self.npc_targets.clone()
+    }
+    fn escort_assists(&self, _: &HashSet<u64>) -> Vec<(u64, Vec<u64>)> {
+        self.escort_assists.clone()
+    }
     fn proximity_targets(&self, scope: &TickScope) -> Vec<AggroTarget> {
         let players = self.players.borrow();
         let creatures = self.creatures.borrow();
@@ -3944,6 +3956,7 @@ impl EngageSink for Scenario {
                     return None;
                 }
                 Some(Sensor {
+                    can_assist: self.can_assist.contains(&guid),
                     entry: c.entry,
                     victim,
                     dungeon,
@@ -3953,12 +3966,15 @@ impl EngageSink for Scenario {
                     faction_template: c.faction_template,
                     map_id: c.map_id,
                     instance_id: c.instance_id,
+                    pvp_only: c.pvp_only,
+                    guard_range: None,
                     aggro_range: c.aggro_range,
                     detect_range_mod: c.detect_range_mod,
                     orientation: c.orientation,
                     unit_flags: 0,
                     detect_bonus: 0,
                     flying: false,
+                    inhabit_type: 3,
                     guard: c.guard,
                     can_alert: true,
                     cannot_act: c.cannot_act || self.cc(guid).0,
@@ -4437,6 +4453,7 @@ impl PursuitSink for Scenario {
                 let c = creatures.get(&f.attacker)?;
                 let (victim_at, victim_movement_flags) = self.unit(f.victim)?;
                 scope.covers(c.instance_id).then_some(Pursuit {
+                    unreachable_since_ms: 0,
                     walking: !self.run_toggles.contains(&f.attacker),
                     guid: f.attacker,
                     victim: f.victim,
@@ -6009,6 +6026,43 @@ type Twist = fn(Scenario) -> Scenario;
 type CastEffect = (u64, u32, u64);
 
 #[test]
+fn aynasha_notices_the_hostile_wave_before_it_has_a_victim() {
+    let mut world = wolf_and_player(p(75., 0., 10.)).tweak(WOLF, |c| {
+        c.entry = 11711;
+        c.level = 20;
+        c.aggro_range = Some(18.);
+    });
+    let active = HashSet::from([WOLF]);
+    let player = world.players.borrow()[0];
+    world.npc_targets.push(AggroTarget {
+        guid: 11713,
+        level: 14,
+        is_player: false,
+        at: p(22., 0., 10.),
+        ..player
+    });
+    aggro(&mut world, &catch_all(), &active);
+    assert!(world.pulls().is_empty());
+    world.can_assist.insert(WOLF);
+    aggro(&mut world, &catch_all(), &active);
+    assert_eq!(world.pulls(), [(WOLF, 11713, Pull::Noticed)]);
+}
+
+#[test]
+fn escort_assistance_opens_once_then_adds_attackers_without_switching_victim() {
+    let mut world = wolf_and_player(p(1., 0., 10.)).player(RANGER, p(35., 0., 10.));
+    let active = HashSet::from([WOLF]);
+    world.escort_assists = vec![(WOLF, vec![RANGER])];
+    aggro(&mut world, &catch_all(), &active);
+    assert_eq!(world.victims(), [(WOLF, RANGER)]);
+    world.escort_assists = vec![(WOLF, vec![HUNTER, RANGER])];
+    aggro(&mut world, &catch_all(), &active);
+    assert_eq!(world.pulls(), [(WOLF, RANGER, Pull::Noticed)]);
+    assert_eq!(world.threat_value(WOLF, HUNTER), Some(0));
+    assert_eq!(world.victims(), [(WOLF, RANGER)]);
+}
+
+#[test]
 fn a_creature_engages_the_nearest_hostile_player_it_can_see() {
     let mut w = wolf_and_player(p(15.0, 0.0, 10.0)).player(RANGER, p(3.0, 0.0, 10.0));
     let tick = w.tick(true, catch_all());
@@ -6281,6 +6335,26 @@ fn outdoor_creatures_and_guards_remain_on_their_first_victim() {
         aggro(&mut w, &catch_all(), &HashSet::from([WOLF]));
         assert_eq!(w.threat_value(WOLF, RANGER), None);
         assert!(w.pulls().is_empty());
+    }
+}
+
+#[test]
+fn fractional_proximity_and_pvp_flags_gate_the_same_pull() {
+    for (distance, flagged, pulls) in [(17.24, true, 1), (17.25, true, 0), (17.24, false, 0)] {
+        let mut w = wolf_and_player(p(distance, 0., 10.))
+            .tweak(WOLF, |c| {
+                c.pvp_only = true;
+                c.aggro_range = Some(17.25);
+            })
+            .tweak_player(HUNTER, |p| {
+                p.unit_flags = if flagged {
+                    lyracore_shared::constants::unit_flags::PVP
+                } else {
+                    0
+                }
+            });
+        aggro(&mut w, &catch_all(), &HashSet::from([WOLF]));
+        assert_eq!(w.pulls().len(), pulls);
     }
 }
 
@@ -8027,6 +8101,25 @@ fn a_large_creature_stops_its_chase_at_its_own_melee_reach() {
         &[p(7.0 - CONTACT_YD, 0.0, 10.0)],
         "a normal wolf closes from 7 yd",
     );
+}
+
+#[test]
+fn corrupted_whelps_chase_the_hostile_target_without_casting() {
+    for entry in 14022..=14025 {
+        let mut w = wolf_fighting(p(7.0, 0.0, 10.0))
+            .entry(WOLF, entry)
+            .attacking(WOLF, HUNTER)
+            .threat(WOLF, HUNTER, 100);
+        let tick = w.tick(false, catch_all());
+        run_cycle(&mut w, tick);
+        assert_eq!(w.victims(), [(WOLF, HUNTER)]);
+        assert!(w.casts().is_empty());
+        assert_running_legs_to(
+            &w,
+            &[p(7.0 - CONTACT_YD, 0.0, 10.0)],
+            "whelp closes to melee",
+        );
+    }
 }
 
 #[test]

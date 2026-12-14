@@ -1,5 +1,17 @@
 use super::*;
 
+#[test]
+fn imported_combat_scripts_select_a_named_rotation() {
+    let scripts = lyracore_shared::creature_scripts::COMBAT_SCRIPTS;
+    assert!(scripts.windows(2).all(|pair| pair[0].0 < pair[1].0));
+    for &(entry, script) in scripts {
+        assert!(
+            named::Named::for_entry(entry, 100, 100, || 4.0).is_some(),
+            "{entry} {script}"
+        );
+    }
+}
+
 fn fight(entry: u32, health: u32, distance: f32) -> Fight {
     let mut fight = Fight::of(vec![]);
     fight.casters[0].list_id = 0;
@@ -353,7 +365,7 @@ fn alterac_commanders_share_cooldowns_only_after_success() {
 
 #[test]
 fn warmasters_pair_whirlwinds_and_retry_a_missed_window() {
-    for entry in [14762, 14763, 14764, 14765, 14772, 14773, 14776, 14777] {
+    for entry in 14762..=14777 {
         let mut f = fight(entry, 30, 4.0);
         f.passes([T0, T0 + 4000, T0 + 8000, T0 + 12000, T0 + 13999, T0 + 14000]);
         assert_eq!(f.cast_spells(), [8599, 23511, 20684, 13736, 13736]);
@@ -442,6 +454,15 @@ fn nightmare_dragons_require_more_than_six_continuous_seconds_without_sight() {
             2
         );
     }
+}
+
+#[test]
+fn nightmare_dragons_stop_before_their_special_when_the_home_area_changes() {
+    let mut f = fight(14889, 24, 4.);
+    f.outside_home = true;
+    f.pass(T0);
+    assert!(f.cast_spells().contains(&25044));
+    assert!(!f.cast_spells().contains(&24910));
 }
 
 #[test]
@@ -543,6 +564,21 @@ fn nightmare_dragons_filter_random_players_and_keep_both_fog_casts() {
             .windows(2)
             .any(|pair| pair == [24813, 24814]));
     }
+}
+
+#[test]
+fn feugen_retries_static_field_without_delaying_war_stomp() {
+    let mut f = fight(15930, 100, 4.0);
+    f.refused.borrow_mut().insert(28135);
+    f.passes([T0, T0 + 6000]);
+    assert_eq!(f.timers().ready_ms, [T0 + 15000, T0 + 6100]);
+    f.refused.borrow_mut().clear();
+    f.pass(T0 + 6099);
+    assert!(f.casts.is_empty());
+    f.passes([T0 + 6100, T0 + 12100, T0 + 15000]);
+    assert_eq!(f.cast_spells(), [28135, 28135, 28125]);
+    assert!(f.casts.iter().all(|cast| cast.2 == CREATURE));
+    assert_eq!(f.timers().ready_ms, [T0 + 30000, T0 + 18100]);
 }
 
 #[test]
@@ -996,6 +1032,26 @@ fn ayamiss_summons_one_larva_only_when_paralyze_starts() {
     assert_eq!(f.larvae, [CREATURE]);
     f.pass(T0 + 25001);
     assert_eq!(f.larvae, [CREATURE, CREATURE]);
+}
+
+#[test]
+fn romankhan_rechecks_nonplayers_and_only_casts_sanity_at_full_mana() {
+    let mut f = fight(14862, 100, 4.);
+    f.casters[0].named.as_mut().unwrap().max_mana = 100;
+    f.threat[0].is_character = false;
+    f.passes([T0, T0 + 8001]);
+    assert_eq!(f.cast_spells(), [23772]);
+    f.threat[0].is_character = true;
+    f.casters[0].named.as_mut().unwrap().mana = 100;
+    f.pass(T0 + 9001);
+    assert_eq!(f.cast_spells(), [23772, 23773]);
+    f.pass(T0 + 9002);
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 23774, HEALER)));
+    f.casters[0].named.as_mut().unwrap().mana = 99;
+    f.pass(T0 + 9100);
+    f.casters[0].named.as_mut().unwrap().mana = 100;
+    f.pass(T0 + 9200);
+    assert_eq!(f.cast_spells(), [23772, 23773, 23774, 23773]);
 }
 
 #[test]
@@ -1794,19 +1850,21 @@ fn emberstrife_frenzy_waits_while_above_sixty_percent() {
 
 #[test]
 fn high_priestess_heals_the_emperor_only_while_he_is_hurt() {
-    let mut f = fight(10076, 100, 4.0);
-    f.pass(T0);
-    f.pass(T0 + 12000);
-    assert_eq!(f.cast_spells(), [15654, 10934]);
-    // The heal timer expires here, but the emperor is whole, so it only restarts.
-    f.pass(T0 + 12001);
-    assert_eq!(f.cast_spells(), [15654, 10934]);
-    f.hurt.insert(FRIEND);
-    f.pass(T0 + 22001);
-    assert!(!f.cast_spells().contains(&15586));
-    f.pass(T0 + 22002);
-    assert_eq!(f.casts.last(), Some(&(CREATURE, 15586, FRIEND)));
-    assert_eq!(f.cast_spells(), [15654, 10934, 15587, 10934, 15586]);
+    for entry in [8929, 10076] {
+        let mut f = fight(entry, 100, 4.0);
+        f.pass(T0);
+        f.pass(T0 + 12000);
+        assert_eq!(f.cast_spells(), [15654, 10934]);
+        // The heal timer expires here, but the emperor is whole, so it only restarts.
+        f.pass(T0 + 12001);
+        assert_eq!(f.cast_spells(), [15654, 10934]);
+        f.hurt.insert(FRIEND);
+        f.pass(T0 + 22001);
+        assert!(!f.cast_spells().contains(&15586));
+        f.pass(T0 + 22002);
+        assert_eq!(f.casts.last(), Some(&(CREATURE, 15586, FRIEND)));
+        assert_eq!(f.cast_spells(), [15654, 10934, 15587, 10934, 15586]);
+    }
 }
 
 #[test]
@@ -1954,4 +2012,83 @@ fn dagran_checks_a_second_player_but_hits_the_victim_and_resets_failed_avatar() 
     assert_eq!(f.casts.len(), 1);
     f.pass(T0 + 36002);
     assert_eq!(f.casts.last(), Some(&(CREATURE, 15636, CREATURE)));
+}
+
+#[test]
+fn hunter_killer_retries_charge_until_a_player_enters_the_band() {
+    let mut f = fight(15620, 100, 4.0);
+    f.threat = vec![
+        friend(FRIEND),
+        ListUnit {
+            distance_yd: 30.0,
+            ..unit(VICTIM)
+        },
+    ];
+    f.pass(T0);
+    let due = f.timers().ready_ms[1];
+    f.pass(due);
+    assert_eq!(f.timers().ready_ms[1], due);
+    f.threat.extend([unit(HEALER), unit(VICTIM)]);
+    f.pass(due + 1);
+    assert!(f.casts.contains(&(CREATURE, 25821, HEALER)));
+    assert!((30000..=35000).contains(&(f.timers().ready_ms[1] - due - 1)));
+}
+
+fn field_duty_healer(entry: u32, spell: u32) {
+    let mut f = fight(entry, 100, 3.0);
+    f.near = vec![
+        friend(CREATURE),
+        ListUnit {
+            distance_yd: 55.0,
+            ..friend(FRIEND)
+        },
+    ];
+    f.missing_health.insert(CREATURE, 1);
+    f.passes([T0, T0 + 12000]);
+    assert!(f.casts.is_empty());
+    f.missing_health.insert(FRIEND, 2);
+    f.pass(T0 + 12001);
+    assert_eq!(f.casts, [(CREATURE, spell, FRIEND)]);
+    assert_eq!(f.timers().ready_ms[0], T0 + 24001);
+}
+
+#[test]
+fn merok_heals_an_injured_ally_fighting_the_same_victim() {
+    field_duty_healer(15613, 15982);
+}
+
+#[test]
+fn shai_retries_flash_heal_when_the_first_search_is_empty() {
+    field_duty_healer(15615, 17138);
+}
+
+#[test]
+fn twilight_corrupter_retries_pet_rolls_restores_threat_and_swallows_the_first_dead_player() {
+    let mut f = fight(15625, 100, 4.0);
+    f.victim_threat = 701;
+    f.threat = vec![
+        ListUnit {
+            is_character: false,
+            ..unit(VICTIM)
+        },
+        unit(HEALER),
+    ];
+    f.passes([T0, T0 + 10000, T0 + 10001]);
+    assert_eq!(f.texts, [(CREATURE, 11269)]);
+    assert_eq!(f.cast_spells(), [25805]);
+    f.threat.remove(0);
+    f.pass(T0 + 10002);
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 25806, HEALER)));
+    f.auras.insert((HEALER, 25806));
+    f.pass(T0 + 10003);
+    assert!(f.restored_threat.is_empty());
+    f.auras.clear();
+    f.pass(T0 + 10004);
+    assert_eq!(f.threat_changes, [(CREATURE, HEALER, -100)]);
+    assert_eq!(f.restored_threat, [(CREATURE, HEALER, 701)]);
+    f.timers.borrow_mut().get_mut(&CREATURE).unwrap().ready_ms[5] = HEALER;
+    f.pass(T0 + 11000);
+    assert_eq!(f.casts.len(), 2);
+    f.passes([T0 + 11001, T0 + 13000]);
+    assert_eq!(f.casts[2..], [(CREATURE, 21307, CREATURE); 40]);
 }

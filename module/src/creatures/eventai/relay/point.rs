@@ -168,7 +168,9 @@ fn random_position(
         return visible(airborne(center, radius, state));
     }
     // UNIT_FLAG_USE_SWIM_ANIMATION distinguishes swimmers from bottom walkers.
-    if actor.unit_flags & 0x8000 != 0 {
+    let swimmer = actor.unit_flags & 0x8000 != 0
+        && crate::creatures::habitat::swims(crate::creatures::habitat::of(ctx, actor));
+    if swimmer {
         if let Some(surface) =
             crate::terrain::liquid_level_at(ctx, map, x, y).filter(|&level| z <= level)
         {
@@ -190,7 +192,7 @@ fn random_position(
         ty,
         tz.max(crate::terrain::snap_z(ctx, map, instance, tx, ty, tz)),
     );
-    if actor.unit_flags & 0x8000 != 0 {
+    if swimmer {
         if let Some(surface) = crate::terrain::liquid_level_at(ctx, map, x, y) {
             let floor = crate::terrain::snap_z(ctx, map, instance, x, y, z);
             if floor <= surface {

@@ -186,6 +186,9 @@ effect_kinds! {
     // Spell.dbc effect 79: hostile units stop their casts, missiles and attacks at the target; a
     // Vanish also takes the target out of combat.
     E_SANCTUARY => Sanctuary = 0x46,
+    E_INSTAKILL => InstaKill = 0x47,
+    E_SUMMON_POSSESSED => SummonPossessed = 0x48,
+    E_ADD_FARSIGHT => AddFarsight = 0x49,
 }
 
 pub const KIND_AURA_BIT: u8 = 0x80;
@@ -280,6 +283,7 @@ pub const T_GROUND_AREA_AT_TARGET_POSITION: u8 = 17;
 pub const T_CONE_ENEMY: u8 = 18;
 // Source target 36: enemies around the caster, whatever unit the cast names.
 pub const T_AREA_ENEMY_AT_CASTER: u8 = 19;
+pub const T_GAMEOBJECT: u8 = 20;
 
 /// Whether an effect with this target harms the units it reaches.
 pub const fn harms_units(target: u8) -> bool {

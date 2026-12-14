@@ -639,3 +639,15 @@ fn a_source_pickpocket_row_that_names_an_operator_template_refuses_the_plan() {
         "{refusal}"
     );
 }
+
+#[test]
+fn sub_basis_point_drops_use_the_full_draw() {
+    use lyracore_shared::loot_roll::independent_drop;
+    let source = loot_source(&[(1, 100, 0.001, 0, 1, 1), (2, 101, 0.01, 0, 1, 1)], &[]);
+    let drops = parse_creature_drops(&source).unwrap();
+    let chance = drops[&1][0].chance_bp;
+    assert!(independent_drop(chance, 42949));
+    assert!(!independent_drop(chance, 42950));
+    assert_eq!(drops[&2][0].chance_bp, 1);
+    assert!(independent_drop(1, 10000));
+}

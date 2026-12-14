@@ -502,6 +502,9 @@ Never `.iter()` this table or the other spatial tables; see [danger zones](./dan
 `game_creature_spline` carries the same grid and cell keys. `game_gameobject`'s grid key has three
 columns, without `instance_id`. `animation_progress` holds the placement's vmangos `animprogress`
 for client updates, including zero. New placements default to 100.
+World placements and pool members retain `spawn_flags`. All loaded objects stay active without
+viewers. Disabled objects wait for a script load. Random respawn multiplies the delay by 90 to 110
+percent before dynamic respawn scales it down above 2,500 active sessions.
 `game_gameobject.respawn_min_secs` and `respawn_max_secs` hold a
 source spawn's respawn range (0 and 0: the spawn takes its template's `respawn_secs`). AOI grants a
 `despawned` object to no viewer, and use, lock picking and loot refuse it. A looted chest or a
@@ -1692,14 +1695,16 @@ items, mail and the conditions that ask for one, as `GameEventMgr` does.
 `game_event` holds each event's calendar: `start_secs` and `end_secs` on the Realm Clock, and every
 `occurrence_mins` the event runs for `length_mins`. `scripted` marks a vmangos `hardcoded` event,
 which its script runs instead of the calendar, and `disabled` an event vmangos disables or leaves
-out of patch 1.12.
+out of patch 1.12. The importer ignores links and quests for absent or zero-length events.
 `game_event_link` holds a Game Event Link: a creature spawn's source guid, a world GameObject's
 guid or, for a pooled placement tied to an event's absence, its pool point's guid; its event; and
 `while_inactive` for a negative vmangos id. `game_event_pool` names a top-level GameObject pool that
 rolls only while its event runs. `game_event_quest` ties a quest to its event.
 `game_event_creature_data` holds a vmangos `game_event_creature_data` row: the template, display,
 three virtual equipment item entries and the start and end spells a creature spawn's source guid takes
-for its event, each 0 when the row leaves it as it is. `game_event_mail` holds a vmangos
+for its event, each 0 when the row leaves it as it is. For a choice of sets, `equipment_choices`
+stores each weight and its three item entries as four little-endian unsigned 32-bit words. The
+creature draws one complete set when it equips the event items. `game_event_mail` holds a vmangos
 `game_event_mail` row, `game_event_started` each event this Shard has started and not yet
 stopped, and `game_event_mailing` the letters of one event start still to send. No Package claims
 or reads these tables, so they stay out of the table catalogue.
@@ -2518,9 +2523,13 @@ of the Beast keeps its owner, so it shows its owner in both.
 A Character's charm of a creature has a Pet Bar in `game_charm.bar_buttons` and `bar_spells`,
 built from the creature's `game_creature_charm_spell` rows; it goes with the row.
 `game_creature_charm_spell` is imported by the `pets` family from `creature_charm_spells`: the
-candidates of each of a creature's four charm slots, each with a share of 10,000, a cooldown
+candidates of each of a creature's four charm slots, each with a floating-point percentage, a cooldown
 range in seconds and `only_self_cast`, set when each implicit target A of the spell is the caster
-or none. A slot's spell is drawn when the creature is charmed.
+or none. Each life keeps the same slot draw.
+
+The pets family also imports the two lists of name parts per entry from `pet_name_generation`
+into `game_pet_name_part`. A Warlock demon keeps its generated name and timestamp on its
+owner's saved `game_pet_bar` row across dismissals and subsequent summons.
 
 A charmed Character's charm Aura ticks every second. Each tick runs the body's action
 (`charm/body.rs`): it picks a victim, attacks and runs to it, or follows a Character charmer.

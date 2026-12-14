@@ -50,12 +50,16 @@ pub fn deep_water_tiles(tile_flags: &[u8; 64]) -> u64 {
 
 // Tiles follow the MCVT row order: eight rows along x, eight tiles along y.
 pub fn is_deep_water_at(deep_water_tiles: u64, cell_x: u16, cell_y: u16, x: f32, y: f32) -> bool {
+    liquid_tile(cell_x, cell_y, x, y).is_some_and(|tile| deep_water_tiles & (1 << tile) != 0)
+}
+
+pub fn liquid_tile(cell_x: u16, cell_y: u16, x: f32, y: f32) -> Option<usize> {
     if cell_index(x) != Some(cell_x) || cell_index(y) != Some(cell_y) {
-        return false;
+        return None;
     }
     let row = ((((MAP_COORD_MAX - x) - cell_x as f32 * CELL_SIZE) / QUAD) as u32).min(7);
     let column = ((((MAP_COORD_MAX - y) - cell_y as f32 * CELL_SIZE) / QUAD) as u32).min(7);
-    deep_water_tiles & 1 << (row * 8 + column) != 0
+    Some((row * 8 + column) as usize)
 }
 
 #[cfg(test)]

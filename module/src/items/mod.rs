@@ -43,8 +43,9 @@ pub(crate) use economy::apply_repair_item;
 pub(crate) use economy::vendor_price_modifier;
 pub(crate) use economy::{
     apply_buy_bank_slot, apply_buy_item, apply_buy_item_to, apply_buyback_item, apply_item_sell,
-    apply_item_sell_count, apply_player_repair, vendor_offers, vendor_purchase_price,
-    BankSlotRefusal, BuyRefusal, BuybackRefusal, SellRefusal, MAX_BANK_BAG_SLOTS,
+    apply_item_sell_count, apply_player_repair, repair_all_free, vendor_offers,
+    vendor_purchase_price, BankSlotRefusal, BuyRefusal, BuybackRefusal, SellRefusal,
+    MAX_BANK_BAG_SLOTS,
 };
 pub(crate) use equipped::{equipped_in_slot, forget as forget_equipped_summary, EquippedSummary};
 pub(crate) use exchange::{exchange_items, ItemStoragePlan};

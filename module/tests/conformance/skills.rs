@@ -704,6 +704,7 @@ fn fishing_equipment_can_turn_a_guaranteed_miss_into_a_catch() {
             animation_progress: 100,
             respawn_min_secs: 0,
             respawn_max_secs: 0,
+            spawn_flags: 0,
             despawned: false,
         };
         shard.assert_load_rows(

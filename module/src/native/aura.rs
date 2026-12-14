@@ -179,8 +179,11 @@ pub(super) fn channel_view(ctx: &ReducerContext, caster_guid: u64) -> Option<cod
 }
 
 fn channel(ctx: &ReducerContext, aura: &Aura, removed: bool) {
-    if !super::has_world_session(ctx, aura.caster_guid) || !crate::spell::is_channel_aura(ctx, aura)
-    {
+    if !crate::spell::is_channel_aura(ctx, aura) {
+        return;
+    }
+    if !super::has_world_session(ctx, aura.caster_guid) {
+        super::spell::refresh_cast_target(ctx, aura.caster_guid);
         return;
     }
     let active = first_channel_aura(ctx, aura.caster_guid);

@@ -1943,8 +1943,10 @@ impl EventAiWorld for DatabaseWorld<'_> {
             .melee_rows
             .take()
             .unwrap_or_else(|| self.ctx.db.game_melee_attack().iter().collect());
+        let now = crate::time::now_ms(self.ctx);
         fights
             .iter()
+            .filter(|fight| !fight.unreachable_evade(now))
             .filter_map(|fight| {
                 let creature = crate::pass::unit(self.ctx, fight.attacker_guid)?;
                 (super::runs_eventai(self.ctx, &creature)
@@ -1971,10 +1973,14 @@ impl EventAiWorld for DatabaseWorld<'_> {
             {
                 continue;
             }
-            let target = fights
-                .attacker_guid()
-                .find(creature.guid)
-                .map(|fight| fight.target_guid);
+            let fight = fights.attacker_guid().find(creature.guid);
+            if fight
+                .as_ref()
+                .is_some_and(|row| row.unreachable_evade(crate::time::now_ms(self.ctx)))
+            {
+                continue;
+            }
+            let target = fight.map(|fight| fight.target_guid);
             actors.insert(
                 creature.guid,
                 CycleActor {

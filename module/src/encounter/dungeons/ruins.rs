@@ -127,6 +127,9 @@ pub(crate) fn notify(
     binding: EncounterBinding,
     signal: EncounterSignal,
 ) {
+    if binding == EncounterBinding::RuinsOfAhnQirajRajaxx {
+        crate::creatures::ruins::cancel_wave_reset(ctx, instance);
+    }
     let kurinnaxx_done = signal == EncounterSignal::Reset
         && get_encounter_state(ctx, instance, KURINNAXX) == ENCOUNTER_DONE;
     let spawns = ctx.db.game_creature_spawn();

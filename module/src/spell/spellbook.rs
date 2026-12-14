@@ -21,6 +21,8 @@ pub struct PlayerSpell {
     pub character_guid: u64,
     pub owner_identity: Identity,
     pub spell_id: u32,
+    #[default(false)]
+    pub inactive: bool,
 }
 
 crate::character_owned!(delete, fn sweep_delete_game_player_spell(ctx, character_guid) {
@@ -108,14 +110,21 @@ pub(crate) fn learn_spell(ctx: &ReducerContext, guid: u64, spell_id: u32) {
 
 /// A talent rank, whose Auras `talent::apply_talent_rank` places with the talent's stack.
 pub(crate) fn learn_talent_rank(ctx: &ReducerContext, guid: u64, spell_id: u32) {
-    record(ctx, guid, spell_id, SkillStart::Starting);
+    grant(ctx, guid, spell_id, SkillStart::Starting, true);
 }
 
 fn learn(ctx: &ReducerContext, guid: u64, spell_id: u32, start: SkillStart) {
+    grant(ctx, guid, spell_id, start, false);
+}
+
+fn grant(ctx: &ReducerContext, guid: u64, spell_id: u32, start: SkillStart, talent: bool) {
     let order = learn_order(
         spell_id,
         |id| knows_spell(ctx, guid, id),
         |id| {
+            if talent && id == spell_id {
+                return 0;
+            }
             ctx.db
                 .game_spell_chain()
                 .spell_id()
@@ -127,46 +136,61 @@ fn learn(ctx: &ReducerContext, guid: u64, spell_id: u32, start: SkillStart) {
                 .game_spell_learn()
                 .by_parent()
                 .filter(id)
-                .map(|row| row.learn_spell)
+                .map(|row| (row.learn_spell, row.inactive))
                 .collect()
         },
     );
-    for id in order {
+    for (id, inactive) in order {
+        if talent && id == spell_id {
+            record(ctx, guid, id, start, false);
+            continue;
+        }
         // A profession can teach additional spells while this grant is in progress.
         if !knows_spell(ctx, guid, id) {
             crate::skill::learn_spell_skill(ctx, guid, id);
         }
-        if let Some(change) = record(ctx, guid, id, start) {
+        if let Some(change) = record(ctx, guid, id, start, inactive) {
             cast_learned_passive(ctx, guid, id, &change);
         }
     }
 }
 
 // Player::AddSpell learns the previous rank first. Player::LearnSpell announces each
-// dependent before its parent. Talent ranks enter record directly, bypassing this walk.
+// dependent before its parent. Talent ranks skip predecessor grants.
 fn learn_order(
     root: u32,
     known: impl Fn(u32) -> bool,
     previous: impl Fn(u32) -> u32,
-    links: impl Fn(u32) -> Vec<u32>,
-) -> Vec<u32> {
+    links: impl Fn(u32) -> Vec<(u32, bool)>,
+) -> Vec<(u32, bool)> {
     let mut seen = HashSet::new();
-    let mut pending = vec![(root, false)];
+    let mut pending = vec![(root, false, false)];
     let mut order = Vec::new();
-    while let Some((id, expanded)) = pending.pop() {
+    while let Some((id, inactive, expanded)) = pending.pop() {
         if expanded {
-            order.push(id);
+            order.push((id, inactive));
         } else if id != 0 && seen.insert(id) && !known(id) {
-            pending.push((id, true));
-            pending.extend(links(id).into_iter().rev().map(|dep| (dep, false)));
-            pending.push((previous(id), false));
+            pending.push((id, inactive, true));
+            pending.extend(
+                links(id)
+                    .into_iter()
+                    .rev()
+                    .map(|(dep, hidden)| (dep, hidden, false)),
+            );
+            pending.push((previous(id), false, false));
         }
     }
     order
 }
 
 /// Writes a spell the Character did not know; `None` when it knew it.
-fn record(ctx: &ReducerContext, guid: u64, spell_id: u32, start: SkillStart) -> Option<BookChange> {
+fn record(
+    ctx: &ReducerContext,
+    guid: u64,
+    spell_id: u32,
+    start: SkillStart,
+    inactive: bool,
+) -> Option<BookChange> {
     if knows_spell(ctx, guid, spell_id) {
         return None;
     }
@@ -175,8 +199,13 @@ fn record(ctx: &ReducerContext, guid: u64, spell_id: u32, start: SkillStart) -> 
         character_guid: guid,
         owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         spell_id,
+        inactive,
     });
-    let change = book_change(ctx, guid, spell_id);
+    let change = if inactive {
+        BookChange::Hidden
+    } else {
+        book_change(ctx, guid, spell_id)
+    };
     if matches!(change, BookChange::Replaces { .. }) {
         upgrade_action_buttons(ctx, guid);
     }
@@ -275,22 +304,27 @@ fn book_change(ctx: &ReducerContext, guid: u64, spell_id: u32) -> BookChange {
 
 /// vmangos `Player::HasActiveSpell`: a known spell whose book successor is unknown.
 pub(crate) fn knows_active_spell(ctx: &ReducerContext, guid: u64, spell_id: u32) -> bool {
-    knows_spell(ctx, guid, spell_id)
+    ctx.db
+        .game_player_spell()
+        .by_character_spell()
+        .filter((guid, spell_id))
+        .any(|row| !row.inactive)
         && !book_successor(ctx, spell_id).is_some_and(|next| knows_spell(ctx, guid, next))
 }
 
 /// vmangos `Player::SendInitialSpells`: the known spells that are not superseded.
 pub(crate) fn active_spells(ctx: &ReducerContext, guid: u64) -> Vec<u32> {
-    let known: Vec<u32> = ctx
+    let known: Vec<_> = ctx
         .db
         .game_player_spell()
         .by_character()
         .filter(guid)
-        .map(|row| row.spell_id)
         .collect();
-    let held: HashSet<u32> = known.iter().copied().collect();
+    let held: HashSet<u32> = known.iter().map(|row| row.spell_id).collect();
     known
         .into_iter()
+        .filter(|row| !row.inactive)
+        .map(|row| row.spell_id)
         .filter(|&spell_id| !book_successor(ctx, spell_id).is_some_and(|next| held.contains(&next)))
         .collect()
 }
@@ -324,7 +358,27 @@ pub(crate) fn forget_spell(ctx: &ReducerContext, guid: u64, spell_id: u32) {
     }
     for row in known {
         spells.id().delete(row.id);
-        crate::native::book::spell_forgotten(ctx, guid, spell_id);
+        if !row.inactive {
+            crate::native::book::spell_forgotten(ctx, guid, spell_id);
+        }
+    }
+    // Removing a talent rank also removes its hidden form passives.
+    for link in ctx
+        .db
+        .game_spell_learn()
+        .by_parent()
+        .filter(spell_id)
+        .filter(|link| link.inactive)
+    {
+        if ctx
+            .db
+            .game_player_spell()
+            .by_character_spell()
+            .filter((guid, link.learn_spell))
+            .any(|row| row.inactive)
+        {
+            forget_spell(ctx, guid, link.learn_spell);
+        }
     }
     strip_spell_auras(ctx, guid, &[spell_id]);
 }
@@ -362,6 +416,8 @@ pub struct SpellLearn {
     pub id: u64,
     pub parent_spell: u32,
     pub learn_spell: u32,
+    #[default(false)]
+    pub inactive: bool,
 }
 
 pub(crate) use self::learn_spell as learn_spell_with_dependents;
@@ -396,23 +452,69 @@ mod tests {
     use crate::seed::CREATEINFO_KIT;
 
     #[test]
+    fn feline_swiftness_learns_its_hidden_form_passive_before_the_visible_rank() {
+        let order = learn_order(
+            17002,
+            |_| false,
+            |_| 0,
+            |id| {
+                if id == 17002 {
+                    vec![(24867, true)]
+                } else {
+                    vec![]
+                }
+            },
+        );
+        assert_eq!(order, [(24867, true), (17002, false)]);
+    }
+
+    #[test]
     fn beast_training_announces_both_growls_before_the_parent() {
         let rows = [(5149, 1853), (5149, 14922)];
-        let order = learn_order(5149, |_| false, |_| 0, |id| dependent_spell_ids(&rows, id));
-        assert_eq!(order, [1853, 14922, 5149]);
+        let order = learn_order(
+            5149,
+            |_| false,
+            |_| 0,
+            |id| {
+                dependent_spell_ids(&rows, id)
+                    .into_iter()
+                    .map(|spell| (spell, false))
+                    .collect()
+            },
+        );
+        assert_eq!(
+            order.into_iter().map(|(id, _)| id).collect::<Vec<_>>(),
+            [1853, 14922, 5149]
+        );
     }
 
     #[test]
     fn nested_links_preserve_sibling_order_and_break_cycles_and_diamonds() {
         let rows = [(1, 2), (1, 3), (2, 4), (4, 1), (3, 4)];
-        let order = learn_order(1, |_| false, |_| 0, |id| dependent_spell_ids(&rows, id));
-        assert_eq!(order, [4, 2, 3, 1]);
+        let order = learn_order(
+            1,
+            |_| false,
+            |_| 0,
+            |id| {
+                dependent_spell_ids(&rows, id)
+                    .into_iter()
+                    .map(|spell| (spell, false))
+                    .collect()
+            },
+        );
+        assert_eq!(
+            order.into_iter().map(|(id, _)| id).collect::<Vec<_>>(),
+            [4, 2, 3, 1]
+        );
     }
 
     #[test]
     fn a_direct_rank_grant_fills_only_missing_predecessors_first() {
         let order = learn_order(4, |id| id == 1, |id| id - 1, |_| vec![]);
-        assert_eq!(order, [2, 3, 4]);
+        assert_eq!(
+            order.into_iter().map(|(id, _)| id).collect::<Vec<_>>(),
+            [2, 3, 4]
+        );
     }
 
     #[test]

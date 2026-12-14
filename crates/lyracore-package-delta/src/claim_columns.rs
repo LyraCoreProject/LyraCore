@@ -535,6 +535,16 @@ const GAME_CREATURE_TEMPLATE: &[Column] = &[
     Column { name: "totem_spell_id", ty: FieldType::U32, has_default: true },
     Column { name: "trainer_race", ty: FieldType::U8, has_default: true },
     Column { name: "trainer_spell", ty: FieldType::U32, has_default: true },
+    Column { name: "aggro_shortfall", ty: FieldType::F32, has_default: true },
+    Column { name: "visibility_mod", ty: FieldType::F32, has_default: true },
+    Column { name: "combat_ping", ty: FieldType::Bool, has_default: true },
+    Column { name: "force_raid_combat", ty: FieldType::Bool, has_default: true },
+    Column { name: "calls_guards", ty: FieldType::Bool, has_default: true },
+    Column { name: "training_dummy", ty: FieldType::Bool, has_default: true },
+    Column { name: "creator_loot", ty: FieldType::Bool, has_default: true },
+    Column { name: "no_owner_threat", ty: FieldType::Bool, has_default: true },
+    Column { name: "inhabit_type", ty: FieldType::U8, has_default: true },
+    Column { name: "extra_flags", ty: FieldType::U32, has_default: true },
 ];
 
 const GAME_CREATURE_SPAWN: &[Column] = &[
@@ -557,6 +567,7 @@ const GAME_CREATURE_SPAWN: &[Column] = &[
     Column { name: "aura_2", ty: FieldType::U32, has_default: true },
     Column { name: "aura_3", ty: FieldType::U32, has_default: true },
     Column { name: "aura_4", ty: FieldType::U32, has_default: true },
+    Column { name: "visibility_mod", ty: FieldType::F32, has_default: true },
 ];
 
 const GAME_GAMEOBJECT_TEMPLATE: &[Column] = &[

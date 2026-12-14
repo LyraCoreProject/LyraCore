@@ -1207,41 +1207,41 @@ impl<'a> CastTargets<'a> {
         }
         let new_target = !self.units.contains(&t);
         // vmangos SpellHitResult answers SPELL_MISS_EVADE before it tests immunity.
-        let admission =
-            if t != caster_guid && crate::creatures::eventai::movement::returning_home(ctx, t) {
-                self.rolls.entry(t).or_insert(AttackOutcome::Evade);
-                Some((AttackOutcome::Evade, false))
-            } else if self
-                .immunity
-                .refuses_spell(ctx, caster_guid, t, hdr, &spell.effects)
-            {
-                None
-            } else {
-                if new_target && t != caster_guid && reflects(ctx, caster_guid, t, hdr, e) {
-                    // All reflections on this cast return to the same caster. Keep its immunity
-                    // out of the list of original targets that refused the spell.
-                    if self.reflected.is_empty() {
-                        self.reflect_result =
-                            reflected_hit_result(ctx, caster_guid, self.origin, spell);
-                    }
-                    self.reflected.insert(t);
+        let admission = if t != caster_guid && crate::creatures::eventai::movement::evading(ctx, t)
+        {
+            self.rolls.entry(t).or_insert(AttackOutcome::Evade);
+            Some((AttackOutcome::Evade, false))
+        } else if self
+            .immunity
+            .refuses_spell(ctx, caster_guid, t, hdr, &spell.effects)
+        {
+            None
+        } else {
+            if new_target && t != caster_guid && reflects(ctx, caster_guid, t, hdr, e) {
+                // All reflections on this cast return to the same caster. Keep its immunity
+                // out of the list of original targets that refused the spell.
+                if self.reflected.is_empty() {
+                    self.reflect_result =
+                        reflected_hit_result(ctx, caster_guid, self.origin, spell);
                 }
-                let roll = match self.table {
-                    Some(table) if t != caster_guid && !self.reflected.contains(&t) => {
-                        let level = self.level;
-                        *self.rolls.entry(t).or_insert_with(|| {
-                            self.rolled.push(t);
-                            hit_roll(ctx, caster_guid, level, t, table, spell)
-                        })
-                    }
-                    _ => AttackOutcome::Normal,
-                };
-                let immune = self.immunity.unit(ctx, t).is_some_and(|unit| {
-                    crate::spell::is_immune_to_effect(ctx, caster_guid, unit, hdr, e)
-                });
-                self.immunity.record(t, immune);
-                Some((roll, immune))
+                self.reflected.insert(t);
+            }
+            let roll = match self.table {
+                Some(table) if t != caster_guid && !self.reflected.contains(&t) => {
+                    let level = self.level;
+                    *self.rolls.entry(t).or_insert_with(|| {
+                        self.rolled.push(t);
+                        hit_roll(ctx, caster_guid, level, t, table, spell)
+                    })
+                }
+                _ => AttackOutcome::Normal,
             };
+            let immune = self.immunity.unit(ctx, t).is_some_and(|unit| {
+                crate::spell::is_immune_to_effect(ctx, caster_guid, unit, hdr, e)
+            });
+            self.immunity.record(t, immune);
+            Some((roll, immune))
+        };
         self.admitted.insert((e.effect_index, t), admission);
         if new_target {
             self.units.push(t);
@@ -1631,6 +1631,9 @@ fn run_spell_effects(
             }
         }
     });
+    if hdr.channelled() {
+        crate::spell::periodic_tick::start_visual(ctx, caster_guid, hdr);
+    }
     let harmful = crate::spell::spell_is_harmful(hdr, effects);
     let can_trigger =
         crate::spell::proc::cast_can_trigger(origin, request.is_item_cast(), hdr, harmful);
@@ -1999,7 +2002,7 @@ fn reflected_hit_result(
     if matches!(origin, CastOrigin::Trap) {
         return crate::spell::CAST_MISS_IMMUNE;
     }
-    if crate::creatures::eventai::movement::returning_home(ctx, caster) {
+    if crate::creatures::eventai::movement::evading(ctx, caster) {
         return crate::spell::CAST_MISS_EVADE;
     }
     if ImmuneRefusals::default().refuses_spell(ctx, caster, caster, &spell.header, &spell.effects) {
@@ -2862,6 +2865,32 @@ fn check_quest_item_script(
     }
 }
 
+fn water_refusal(flags: u32, swimming: bool, deep: bool) -> Option<CastRefusalReason> {
+    use lyracore_shared::spell_custom::{BREAK_IN_WATER, BREAK_ON_LAND};
+    if flags & BREAK_IN_WATER != 0 && (swimming || deep) {
+        Some(CastRefusalReason::MountInDeepWater)
+    } else if flags & BREAK_ON_LAND != 0 && !(swimming && deep) {
+        Some(CastRefusalReason::OnlyUnderwater)
+    } else {
+        None
+    }
+}
+
+#[test]
+fn travel_and_aquatic_form_check_both_swimming_and_water_depth() {
+    use lyracore_shared::spell_custom::{BREAK_IN_WATER, BREAK_ON_LAND};
+    for (swimming, deep) in [(false, false), (true, false), (false, true), (true, true)] {
+        assert_eq!(
+            water_refusal(BREAK_IN_WATER, swimming, deep).is_none(),
+            !swimming && !deep
+        );
+        assert_eq!(
+            water_refusal(BREAK_ON_LAND, swimming, deep).is_none(),
+            swimming && deep
+        );
+    }
+}
+
 fn terrain_refusal(attributes: u32, indoors: impl FnOnce() -> bool) -> Option<CastRefusalReason> {
     if attributes & (SPELL_ATTR_ONLY_INDOORS | SPELL_ATTR_ONLY_OUTDOORS) == 0 {
         return None;
@@ -2924,6 +2953,25 @@ impl GateCheck<'_> {
                         ),
                     ));
                 }
+                if hdr.custom_flags
+                    & (lyracore_shared::spell_custom::BREAK_IN_WATER
+                        | lyracore_shared::spell_custom::BREAK_ON_LAND)
+                    != 0
+                {
+                    let at = crate::world::position(ctx, caster);
+                    let depth = crate::terrain::liquid_at(ctx, caster.map_id, at)
+                        .map(|liquid| liquid.level - at.z);
+                    if let Some(reason) = water_refusal(
+                        hdr.custom_flags,
+                        caster.movement_flags & lyracore_shared::movement_flags::SWIMMING != 0,
+                        crate::breath::swimming_depth(depth),
+                    ) {
+                        return Err(CastGateRefusal::other(
+                            reason,
+                            "spell requires different water depth",
+                        ));
+                    }
+                }
                 Ok(())
             }
             CastGate::NonCombat => {
@@ -2940,6 +2988,23 @@ impl GateCheck<'_> {
             CastGate::Mount => self.check_mount(),
             CastGate::ReactWindow => check_react_window(ctx, caster, hdr),
             CastGate::Movement => check_movement(caster, hdr),
+            CastGate::TargetPartition
+                if matches!(
+                    spell_id,
+                    9455 | 14806 | 19773 | 21794 | 21866 | 23015 | 27583
+                ) && super::targeting::nearby_script_target(
+                    ctx,
+                    caster.guid,
+                    target_guid,
+                    hdr,
+                )
+                .is_none() =>
+            {
+                Err(CastGateRefusal::other(
+                    CastRefusalReason::BadTargets,
+                    "no matching scripted creature".to_string(),
+                ))
+            }
             CastGate::TargetPartition => match self.target {
                 // World coordinates are meaningful only within the same map and instance.
                 Some(target)
@@ -4175,7 +4240,9 @@ fn checks_ground_point(effects: &[SpellEffect], dest: Option<(f32, f32, f32)>) -
 pub(crate) fn requires_ground_point(effects: &[SpellEffect]) -> bool {
     effects.iter().any(|effect| {
         effect.kind == E_DISTRACT
-            || matches!(effect.spell_id, 1122 | 24670)
+            || (effect.kind == lyracore_shared::spell::taxonomy::E_ADD_FARSIGHT
+                && effect.target == lyracore_shared::spell::taxonomy::T_GROUND_AREA)
+            || matches!(effect.spell_id, 1122 | 24670 | 4100 | 21688 | 14814)
             || (effect.kind == E_SUMMON_GUARDIANS
                 && crate::creatures::target_dummy::summon_entry(effect.spell_id).is_some())
     })
@@ -4727,11 +4794,11 @@ mod ground_point_tests {
     }
 
     #[test]
-    fn only_target_dummy_guardians_require_a_ground_point() {
+    fn mines_and_target_dummies_require_a_ground_point() {
         let mut summon = effects(E_SUMMON_GUARDIANS);
         summon[0].spell_id = 5200;
         assert!(!checks_ground_point(&summon, None));
-        for id in [4071, 4072, 19805, 27661] {
+        for id in [4071, 4072, 19805, 27661, 4100, 21688] {
             summon[0].spell_id = id;
             assert!(checks_ground_point(&summon, None));
             assert!(checks_ground_point(&summon, Some((1., 2., 3.))));

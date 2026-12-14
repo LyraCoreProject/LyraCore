@@ -1,8 +1,10 @@
+pub(crate) mod affray;
 mod ahnqiraj;
 mod ai;
 mod ame;
 pub(crate) mod andorhal;
 pub(crate) mod anubisath;
+pub(crate) mod aq_actors;
 mod arathi_escorts;
 pub(crate) mod argelmach;
 mod artorius;
@@ -17,8 +19,10 @@ pub(crate) mod catalogue;
 pub(crate) mod cycle;
 pub(crate) mod daphne;
 pub(crate) mod darkshore_follow;
+mod darters;
 mod dathrohan;
 mod demetria;
+pub(crate) mod didier;
 pub(crate) mod distraction;
 pub(crate) mod doan;
 mod doomgrip;
@@ -30,8 +34,10 @@ pub(crate) mod felwood;
 pub(crate) mod festival;
 pub(crate) mod gizelton;
 pub(crate) mod grark;
+mod guard_posts;
 pub(crate) mod guardian;
 mod guardian_scripts;
+mod habitat;
 mod hostile_summon;
 pub(crate) mod hunter_pet;
 mod hunter_pet_aura;
@@ -68,6 +74,8 @@ pub(crate) mod population;
 pub(crate) mod presentation;
 pub(crate) mod quest_escorts;
 mod quest_releases;
+pub(crate) mod redpath;
+pub(crate) mod regional_ai;
 pub(crate) mod remtravel;
 pub(crate) mod remulos;
 pub(crate) mod renataki;
@@ -88,6 +96,7 @@ pub(crate) mod students;
 pub(crate) mod tapoke;
 pub(crate) mod target_dummy;
 mod thousand_needles;
+pub(crate) mod twilight;
 pub(crate) mod twins;
 mod u2_b;
 mod u2_c;
@@ -100,6 +109,7 @@ pub(crate) mod windsor;
 mod wing_buffet;
 
 pub(crate) mod alterac_command;
+pub(crate) mod alterac_troops;
 mod arlokk;
 mod battle_standards;
 mod cauldron;
@@ -115,14 +125,18 @@ pub(crate) mod gothik_adds;
 pub(crate) mod jeevee;
 pub(crate) mod magrami;
 pub(crate) mod maws;
-mod minion_casts;
+pub(crate) mod minion_casts;
 pub(crate) mod naxx_hazards;
 mod plugger;
 pub(crate) mod riggle;
+pub(crate) mod silithus;
 pub(crate) mod silithus_summons;
+pub(crate) mod training_dummy;
 
+pub(crate) mod havenfire;
 mod shahram;
 pub(crate) mod simone;
+mod solenor;
 pub(crate) mod spirit_shade;
 pub(crate) mod stratholme_named;
 pub(crate) mod terenthis;
@@ -159,7 +173,9 @@ pub(crate) use eventai::{
 pub(crate) use eventai::{
     run_relay_arrival, stage_script_failure_policies_for_debug, start_imported_relay,
 };
+pub(crate) use havenfire::{sweep_delete_game_havenfire, sweep_transfer_game_havenfire};
 pub(crate) use simone::{precious_aggro, precious_damaged};
+pub(crate) use solenor::doom_damaged;
 pub(crate) use spell_list::melee_enabled;
 pub(crate) use tick::cadence::{
     sense_period_secs_for_interval, tick_secs_for_interval, TickCadence, TickScope, TickSlice,

@@ -532,6 +532,7 @@ fn race_info(races: &ChrRaces) -> (TableLoad, usize) {
                 .with("male_display", r.male_display.id)
                 .with("female_display", r.female_display.id)
                 .with("faction_template", r.faction.id)
+                .with("res_sickness_spell", r.res_sickness_spell.id)
         })
         .collect();
     let n = rows.len();
@@ -2155,7 +2156,7 @@ pub(crate) mod tests {
             creature_type: CreatureTypeKey::new(7),
             login_effect: SpellKey::new(0),
             unknown1: 0,
-            res_sickness_spell: SpellKey::new(0),
+            res_sickness_spell: SpellKey::new(15007),
             splash_sound_entry: SoundEntriesKey::new(0),
             unknown2: 0,
             client_file_path: String::new(),
@@ -2222,7 +2223,7 @@ pub(crate) mod tests {
         assert_eq!((load.family, load.table), ("dbc", "game_race_info"));
         assert_eq!(
             load.text(),
-            ["race=2,male_display=51,female_display=52,faction_template=2"]
+            ["race=2,male_display=51,female_display=52,faction_template=2,res_sickness_spell=15007"]
         );
     }
 

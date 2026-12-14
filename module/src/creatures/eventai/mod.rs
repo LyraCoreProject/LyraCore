@@ -15,7 +15,7 @@ pub(crate) mod edges;
 pub(crate) mod mobility;
 pub(crate) mod movement;
 mod quest_credit;
-mod saurfang;
+pub(super) mod saurfang;
 pub(crate) mod scourge;
 mod spell_hit;
 pub(crate) mod targeted_emote;

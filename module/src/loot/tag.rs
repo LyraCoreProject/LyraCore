@@ -139,6 +139,14 @@ pub(crate) fn record_first_threat(
     creature_guid: u64,
     source_guid: u64,
 ) -> bool {
+    record_tag(ctx, creature_guid, source_guid, false)
+}
+
+pub(crate) fn tag_for_creator(ctx: &ReducerContext, creature_guid: u64, creator: u64) {
+    record_tag(ctx, creature_guid, creator, true);
+}
+
+fn record_tag(ctx: &ReducerContext, creature_guid: u64, source_guid: u64, creator: bool) -> bool {
     let tags = ctx.db.game_creature_quest_tap();
     if tags.creature_guid().find(creature_guid).is_some() {
         return false;
@@ -152,7 +160,7 @@ pub(crate) fn record_first_threat(
     let owned = creature.owner_guid != 0
         && !crate::spell::charm::held(ctx, creature.guid)
             .is_some_and(|charm| !charm.holds_own_pet());
-    if creature.is_player() || owned || creature.dead {
+    if creature.is_player() || (owned && !creator) || creature.dead {
         return false;
     }
     let Some(character_guid) = controlling_character(ctx, source_guid) else {
@@ -784,6 +792,7 @@ pub fn debug_verify_loot_tag_fixture(ctx: &ReducerContext) -> Result<(), String>
             swing_check_ms: 0,
             swing_interval_ms: 0,
             offhand_swing_interval_ms: 0,
+            unreachable_since_ms: 0,
         },
     );
     crate::combat::kill_player(

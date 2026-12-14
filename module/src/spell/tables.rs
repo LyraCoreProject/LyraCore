@@ -582,6 +582,14 @@ pub struct SpellProcEvent {
     pub ppm_rate: f32,
     pub custom_chance: u8,
     pub icd_ms: u32,
+    #[default(false)]
+    pub effect_masks: bool,
+    #[default(0u64)]
+    pub mask_0: u64,
+    #[default(0u64)]
+    pub mask_1: u64,
+    #[default(0u64)]
+    pub mask_2: u64,
 }
 
 #[derive(Clone)]
@@ -1662,6 +1670,10 @@ pub struct GroundArea {
     pub expires_at: Timestamp,
     #[default(0)]
     pub effect_id: u64,
+    #[default(false)]
+    pub farsight: bool,
+    #[default(false)]
+    pub viewing: bool,
 }
 
 // Client build 5875 draws the ground effect from a DynamicObject CREATE.

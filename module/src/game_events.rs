@@ -9,7 +9,7 @@ use spacetimedb::{
 
 mod darkmoon_faire;
 mod invasions;
-pub(crate) use invasions::dragon_entry;
+pub(crate) use invasions::{dragon_entry, invader_died, rift_population};
 pub(crate) mod mail;
 pub(crate) mod scourge;
 pub(crate) mod war_effort;
@@ -92,13 +92,64 @@ pub struct GameEventCreatureData {
     pub display_id: u32,
     #[default(0)]
     pub alternate_display_id: u32,
+    // Each choice is four little-endian u32s: weight, main hand, off hand, ranged.
+    #[default(None::<Vec<u8>>)]
+    pub equipment_choices: Option<Vec<u8>>,
+}
+
+fn equipment_options(bytes: &[u8]) -> impl Iterator<Item = (u32, [u32; 3])> + Clone + '_ {
+    bytes.chunks_exact(16).map(|row| {
+        let [weight, a, b, c] =
+            std::array::from_fn(|i| u32::from_le_bytes(row[i * 4..i * 4 + 4].try_into().unwrap()));
+        (weight, [a, b, c])
+    })
+}
+
+fn pick_equipment(bytes: &[u8], draw: u64) -> Option<[u32; 3]> {
+    let choices = equipment_options(bytes);
+    let total: u64 = choices.clone().map(|(weight, _)| u64::from(weight)).sum();
+    let mut roll = draw.checked_rem(total)?;
+    for (weight, items) in choices {
+        if roll < u64::from(weight) {
+            return Some(items);
+        }
+        roll -= u64::from(weight);
+    }
+    None
 }
 
 impl GameEventCreatureData {
-    pub(crate) fn equipment(&self) -> Option<[u32; 3]> {
+    fn fixed_equipment(&self) -> Option<[u32; 3]> {
         let items = [self.main_hand, self.off_hand, self.ranged];
         (items != [0; 3]).then_some(items)
     }
+
+    pub(crate) fn equipment(&self, ctx: &ReducerContext) -> Option<[u32; 3]> {
+        let choices = self.equipment_choices.as_deref().unwrap_or_default();
+        if choices.is_empty() {
+            self.fixed_equipment()
+        } else {
+            pick_equipment(choices, ctx.random())
+        }
+    }
+
+    pub(crate) fn includes_equipment(&self, items: [u32; 3]) -> bool {
+        self.fixed_equipment() == Some(items)
+            || equipment_options(self.equipment_choices.as_deref().unwrap_or_default())
+                .any(|(weight, choice)| weight > 0 && items == choice)
+    }
+}
+
+#[test]
+fn event_equipment_draws_weighted_whole_sets() {
+    let bytes: Vec<_> = [3u32, 1, 2, 3, 0, 4, 5, 6, 1, 7, 8, 9]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    assert_eq!(pick_equipment(&bytes, 2), Some([1, 2, 3]));
+    assert_eq!(pick_equipment(&bytes, 3), Some([7, 8, 9]));
+    assert_eq!(pick_equipment(&bytes, 4), Some([1, 2, 3]));
+    assert_eq!(pick_equipment(&bytes[16..32], 0), None);
 }
 
 /// The state an event's spawns are being brought to, and how far that has come.

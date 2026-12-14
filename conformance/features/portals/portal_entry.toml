@@ -10,6 +10,8 @@ scenarios = ["portal_entry"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/areatrigger.rs", function = "portal_translation_only_replaces_an_authored_refusal", rung = "unit" },
+    { path = "importer/src/world_import_source_tests.rs", function = "portal_messages_keep_locale_slots_across_missing_translations", rung = "unit" },
     { path = "module/src/native/teleport.rs", function = "closing_before_worldport_ack_starts_the_pending_transfer_only", rung = "unit" },
     { path = "module/tests/ghost_instance_entry.rs", function = "a_full_dungeon_interrupts_a_turn_sensitive_channel_but_spares_an_animation_channel", rung = "durable_module" },
     { path = "importer/src/world_import_source_tests.rs", function = "areatrigger_teleports_trim_the_name_and_keep_the_target", rung = "unit" },
@@ -39,9 +41,3 @@ description = "The portal_entry comparison reports visible objects without fresh
 path = "conformance/support/properties/mod.rs"
 symbol = "run"
 evidence = "portal_entry, harness 050b2854, vmangos d9173eca. The survey at af56e35f5 with local changes reports three client_view_consistency violations. On the modified branch at 521c7f9e4 with local changes, recipient 7 still has violations for GUIDs 2 and 7 despite matching packets. This is a property failure with no confirmed gameplay cause."
-
-[[known_gaps]]
-description = "A refused area trigger teleport shows its base message in every client locale. vmangos uses the session locale's message from locales_areatrigger when one exists. LyraCore does not import locales_areatrigger, which has 48 rows, and sends the base text."
-path = "importer/src/world_import.rs"
-symbol = "build_areatrigger_teleport"
-evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:776-789 picks AreaTriggerLocale for GetSessionDbLocaleIndex, src/game/ObjectMgr.cpp:7828 loads locales_areatrigger. LyraCore importer/src/world_import.rs:298 build_areatrigger_teleport, module/src/areatrigger.rs:616-618 sends the check_entry message unchanged."

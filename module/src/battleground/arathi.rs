@@ -362,6 +362,7 @@ fn make_buffs(ctx: &ReducerContext, battleground: &Battleground) {
                 animation_progress: 100,
                 respawn_min_secs: ab::BUFF_RESPAWN_SECS,
                 respawn_max_secs: ab::BUFF_RESPAWN_SECS,
+                spawn_flags: 0,
                 despawned: true,
             }
             .insert(ctx);

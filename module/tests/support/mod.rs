@@ -141,6 +141,7 @@ pub fn world_placement(
         animation_progress: 100,
         respawn_min_secs: 0,
         respawn_max_secs: 0,
+        spawn_flags: 0,
         despawned: false,
     }
 }
@@ -192,6 +193,7 @@ impl TerrainCellRow {
         row.push(0);
         row.extend(self.area_id.to_le_bytes());
         row.extend(0u64.to_le_bytes());
+        row.extend(0u32.to_le_bytes()); // scalar liquid surface
         row
     }
 }

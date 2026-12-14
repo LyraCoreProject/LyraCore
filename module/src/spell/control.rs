@@ -705,6 +705,21 @@ pub(crate) fn interrupt_on_script_mount(ctx: &ReducerContext, guid: u64, mountin
     });
 }
 
+pub(crate) fn interrupt_for_water(ctx: &ReducerContext, guid: u64, swimming_depth: bool) {
+    use lyracore_shared::spell_custom::{BREAK_IN_WATER, BREAK_ON_LAND};
+    let (channel, aura) = if swimming_depth {
+        (0x80, BREAK_IN_WATER)
+    } else {
+        (0x100, BREAK_ON_LAND)
+    };
+    interrupt_channels(ctx, guid, |spell| {
+        spell.channel_interrupt_flags & channel != 0
+    });
+    break_matching_auras(ctx, auras_on(ctx, guid), 0, |spell| {
+        spell.custom_flags & aura != 0
+    });
+}
+
 pub(crate) fn interrupt_on_animation(ctx: &ReducerContext, unit_guid: u64) {
     interrupt_channel_and_auras(
         ctx,
@@ -740,11 +755,11 @@ pub(crate) fn interrupt_on_teleport(ctx: &ReducerContext, unit_guid: u64) {
 fn interrupt_channels(
     ctx: &ReducerContext,
     unit_guid: u64,
-    ends_channel: fn(&crate::Spell) -> bool,
+    ends_channel: impl Fn(&crate::Spell) -> bool,
 ) {
     for spell_id in channel_spell_ids(ctx, unit_guid) {
         let spell = ctx.db.game_spell().spell_id().find(spell_id);
-        if spell.as_ref().is_some_and(ends_channel) {
+        if spell.as_ref().is_some_and(&ends_channel) {
             end_channel(ctx, unit_guid, spell_id);
         }
     }
@@ -795,7 +810,7 @@ fn feign_death_resisted(ctx: &ReducerContext, target_guid: u64, spell: &crate::S
                 .game_creature_template()
                 .entry()
                 .find(creature.entry)
-                .map_or(0, |template| template.aggro_range);
+                .map_or(0., |template| template.detection_range());
             let (detect, _) = detection(aura_amounts(ctx, creature.guid), creature.level);
             let range = crate::creatures::aggro_radius(
                 creature.level,

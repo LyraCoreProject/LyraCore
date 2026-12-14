@@ -1,6 +1,6 @@
 //! Temple of Ahn'Qiraj, vmangos d9173eca boss_ouro.cpp (1.10+ timers).
 use super::{
-    ahnqiraj::cast,
+    ahnqiraj::{cast, direct},
     ai,
     cycle::{AggroTarget, EngageSink, IdleSink, Sensor},
     eventai::{
@@ -316,23 +316,6 @@ pub(super) fn notice<W: EngageSink + IdleSink>(
                 }
         })
         .map(|p| p.guid)
-}
-
-fn direct(ctx: &ReducerContext, unit: &WorldEntity, id: u32, target: u64) -> bool {
-    !spell::is_non_melee_spell_casting(ctx, unit.guid)
-        && spell::start_creature_spell(
-            ctx,
-            spell::CreatureSpellStart {
-                caster_guid: unit.guid,
-                caster_level: unit.level as u8,
-                spell_id: id,
-                mode: Direct,
-                target: spell::CreatureSpellTarget::Unit(target),
-                interrupt_previous: false,
-                admission: spell::CreatureSpellCasterAdmission::Living,
-            },
-        )
-        .is_ok()
 }
 
 // EffectSummonWild (41) is scripted for these spells. The first summon is at

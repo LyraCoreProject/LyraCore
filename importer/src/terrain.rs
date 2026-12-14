@@ -92,6 +92,7 @@ pub(crate) struct CellRow {
     pub(crate) area_id: u32,
     pub(crate) heights: Vec<f32>,
     pub(crate) deep_water_tiles: u64,
+    pub(crate) liquid_samples: Vec<f32>,
 }
 
 impl CellRow {
@@ -108,6 +109,10 @@ impl CellRow {
         digest.update(&[u8::from(self.has_liquid)]);
         digest.update(&self.area_id.to_le_bytes());
         digest.update(&self.deep_water_tiles.to_le_bytes());
+        digest.update(&[self.liquid_samples.len() as u8]);
+        for level in &self.liquid_samples {
+            digest.update(&level.to_le_bytes());
+        }
     }
 
     fn into_row(self) -> (u64, Row) {
@@ -118,7 +123,8 @@ impl CellRow {
             .with("liquid_level", self.liquid_level)
             .with("has_liquid", self.has_liquid)
             .with("area_id", self.area_id)
-            .with("deep_water_tiles", self.deep_water_tiles);
+            .with("deep_water_tiles", self.deep_water_tiles)
+            .with("liquid_samples", self.liquid_samples);
         (key, row)
     }
 }
@@ -392,7 +398,29 @@ pub(crate) fn collect_cells(
             continue;
         }
         let heights: Vec<f32> = mcvt.heights.iter().map(|h| h + pz).collect();
-        // MCLQ max_height supplies the scalar liquid surface for near-flat classic liquids.
+        // GridMap indexes the top-left vertex of each tile, skipping the ninth
+        // vertex in every MCLQ row. A dry tile has no surface at any elevation.
+        let mut liquid_samples = Vec::new();
+        if let Some(l) = &mcnk.liquid {
+            anyhow::ensure!(
+                l.vertices.len() == 81,
+                "invalid MCLQ vertex count for map {map_id} cell {cx},{cy}"
+            );
+            for (i, flags) in l.tile_flags.iter().enumerate() {
+                let level = if flags & 15 == 15 {
+                    f32::MIN
+                } else {
+                    l.vertices[i / 8 * 9 + i % 8].height
+                };
+                liquid_samples.push(level);
+            }
+            if liquid_samples
+                .iter()
+                .all(|&level| level == l.max_height && level != f32::MIN)
+            {
+                liquid_samples.clear();
+            }
+        }
         let (has_liquid, liquid_level, deep_water_tiles) = match &mcnk.liquid {
             Some(l) => (
                 true,
@@ -411,6 +439,7 @@ pub(crate) fn collect_cells(
             area_id: mcnk.header.area_id,
             heights,
             deep_water_tiles,
+            liquid_samples,
         });
     }
     Ok(())
@@ -599,6 +628,7 @@ mod tests {
             area_id: 0,
             heights: vec![height; 145],
             deep_water_tiles: 0,
+            liquid_samples: vec![],
         };
         let ids = |rows: Vec<CellRow>| {
             plans(rows, "scope=test")
@@ -635,6 +665,7 @@ mod tests {
             area_id: 0,
             heights: vec![0.0; 145],
             deep_water_tiles: 0,
+            liquid_samples: vec![],
         };
 
         let rows = dedup_rows(vec![

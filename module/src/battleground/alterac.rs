@@ -739,6 +739,7 @@ impl Rules for Alterac {
     }
 
     fn destroyed(&self, ctx: &ReducerContext, bg: &Battleground) {
+        crate::creatures::alterac_troops::destroyed(ctx, bg.instance_id);
         ctx.db
             .game_alterac_node()
             .by_instance()

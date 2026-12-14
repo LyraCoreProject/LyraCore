@@ -1,5 +1,11 @@
 //! vmangos d9173eca blackrock_depths.h and instance_blackrock_depths.cpp::SetData.
+pub(crate) mod arena;
+mod arena_route;
 pub(crate) mod bar;
+mod bar_route;
+mod sequence;
+pub(super) use sequence::clear_sequences;
+use sequence::{later, walk, DepthsStep};
 pub(crate) mod exploding_heart;
 pub(crate) mod seven;
 pub(crate) mod thunderbrew;
@@ -433,6 +439,7 @@ fn set_door(ctx: &ReducerContext, instance: u64, entry: u32, open: bool) {
 
 pub(crate) fn restore_door(ctx: &ReducerContext, door: &mut GameObject) {
     let encounter = match door.template_entry {
+        161524 | 161523 => BRD,
         EXIT => TOMB,
         GOLEM_NORTH | GOLEM_SOUTH => LYCEUM,
         THRONE => IRON_HALL,

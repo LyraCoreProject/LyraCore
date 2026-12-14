@@ -111,7 +111,7 @@ fn script_state(state: u8) -> u32 {
 fn native_field(map: u32, field: u32) -> bool {
     matches!((map, field),
         (33, 1..=5) | (43, 0..=3 | 5) | (47, 1) | (70, 0..=2) | (90, 0..=1)
-        | (109, 6..=7 | 9) | (229, 1..=7) | (230, 0..=7 | 9 | 34 | 43)
+        | (109, 6..=7 | 9) | (229, 1..=7) | (230, 0..=7 | 9 | 30..=32 | 34 | 43)
         | (289, 0..=15) | (309, 9 | 11..=12) | (329, 1..=4 | 6 | 8..=10)
         | (349, 0..=1) | (409, 0..=9) | (429, 0..=5 | 8..=10)
         | (509, 0 | 3..=6) | (531, 0..=9) | (533, 0..=14))
@@ -119,7 +119,11 @@ fn native_field(map: u32, field: u32) -> bool {
 
 pub(crate) fn data(ctx: &ReducerContext, map: u32, instance: u64, f: u32) -> Option<u32> {
     let current = ctx.db.game_instance().instance_id().find(instance)?;
-    if instance == 0 || current.map_id != map || current.reset_requested {
+    if instance == 0
+        || current.map_id != map
+        || current.reset_requested
+        || !super::dungeons::script_enabled(ctx, map)
+    {
         return None;
     }
     if crate::GAME_ENCOUNTER_PACKAGES
@@ -154,7 +158,7 @@ pub(crate) fn data(ctx: &ReducerContext, map: u32, instance: u64, f: u32) -> Opt
         | (230, 38..=41)
         | (309, 1..=8 | 10)
         | (329, 5 | 7)
-        | (429, 7 | 11 | 13)
+        | (429, 7 | 9 | 11 | 13)
         | (469, 8)
         | (509, 1..=2 | 8) => Some(payload(key(map, f))),
         _ if native_field(map, f) => Some(state(key(map, f))),

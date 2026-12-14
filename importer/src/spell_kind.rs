@@ -6,6 +6,9 @@ pub fn instant_effect_to_kind(effect_id: i32) -> u8 {
     match effect_id {
         // Effect 9 (HEALTH_LEECH) also heals its caster; its `p1` carries the multiple.
         2 | 9 | 31 => E_DAMAGE,
+        1 => E_INSTAKILL,
+        72 => E_ADD_FARSIGHT,
+        73 => E_SUMMON_POSSESSED,
         17 | 58 | 121 => E_WEAPON_STRIKE,
         10 => E_HEAL,
         67 => E_HEAL_MAX_HEALTH,
@@ -30,9 +33,10 @@ pub fn instant_effect_to_kind(effect_id: i32) -> u8 {
         94 => E_SELF_RESURRECT,
         18 | 113 => E_RESURRECT,
         19 => E_ADD_EXTRA_ATTACKS,
+        53 => E_ENCHANT_ITEM,
         54 => E_ENCHANT_ITEM_TEMPORARY,
         50 => E_SUMMON_OBJECT,
-        104 => E_PLACE_TRAP,
+        104 | 105 => E_PLACE_TRAP,
         85 => E_SUMMON_PLAYER,
         87..=90 => E_SUMMON_TOTEM,
         100 => E_INEBRIATE,
@@ -254,7 +258,9 @@ pub fn equip_aura_supported(aura: u32, misc: u32, equipment: [u32; 3]) -> bool {
 
 pub fn effect_kind_by_misc_value(effect_id: i32, misc: u32) -> Option<u8> {
     match (effect_id, misc) {
-        (97, 14305 | 14444 | 15698 | 15705 | 15706 | 15710 | 16085) => Some(E_SUMMON_CRITTER),
+        (97, 14305 | 14444 | 14878 | 15429 | 15698 | 15705 | 15706 | 15710 | 16085) => {
+            Some(E_SUMMON_CRITTER)
+        }
         (108, 1..=32) => Some(E_DISMOUNT),
         (8, m) if m == u32::from(power_type::MANA) => Some(E_DRAIN_MANA),
         (8, m) if m == u32::from(power_type::HAPPINESS) => Some(E_DRAIN_HAPPINESS),

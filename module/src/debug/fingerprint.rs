@@ -1,5 +1,6 @@
 use spacetimedb::{log, reducer, table, ReducerContext, Table};
 
+use crate::areatrigger::game_areatrigger_locale;
 use crate::spell::stacking::{game_spell_group, game_spell_group_rule};
 use crate::{
     game_area, game_area_trigger, game_areatrigger_teleport, game_char_base_info,
@@ -97,6 +98,7 @@ pub fn debug_catalogue_fingerprint(ctx: &ReducerContext) {
             game_area_trigger,
             game_tavern_area_trigger,
             game_areatrigger_teleport,
+            game_areatrigger_locale,
             game_faction,
             game_faction_template,
             game_graveyard,

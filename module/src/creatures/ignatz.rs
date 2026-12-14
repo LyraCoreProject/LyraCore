@@ -15,6 +15,13 @@ use crate::{game_creature_spawn, game_gameobject, game_world_entity, WorldEntity
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
 
 pub(crate) const ENTRY: u32 = 4880;
+const YEHKINYA: u32 = 8579;
+// script_waypoint 8579. The pause at point one comes from npc_yehkinyaAI.
+const DEPARTURE: Route = &[
+    ((-6903.4, -4840.94, 8.464), 0),
+    ((-6909.69, -4840.58, 8.3), 3000),
+    ((-6914.06, -4926.77, 28.71), 0),
+];
 const QUESTS: [u32; 2] = [1222, 1270];
 
 // script_waypoint, indexed by point, with the wait after arrival in ms.
@@ -83,6 +90,9 @@ fn schedule(ctx: &ReducerContext, delay_ms: u64) -> ScheduleAt {
 }
 
 fn route(entry: u32, quest: u32) -> Option<(Route, Option<u32>)> {
+    if (entry, quest) == (YEHKINYA, 8181) {
+        return Some((DEPARTURE, None));
+    }
     if (entry, quest) == (breen::ENTRY, breen::QUEST) {
         return Some((&[], None));
     }
@@ -139,7 +149,9 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
     if let Some(faction) = faction {
         let _ = apply_relay_faction(ctx, actor, faction, false);
     }
-    if entry == ENTRY {
+    if entry == YEHKINYA {
+        say_to(ctx, actor, 10456, player);
+    } else if entry == ENTRY {
         let _ = apply_relay_stand_state(ctx, actor, 0);
     } else if matches!(entry, ashenvale_escorts::FEERO | ashenvale_escorts::RUUL) {
         ashenvale_escorts::start(ctx, &unit, player);
@@ -342,7 +354,18 @@ fn reached(ctx: &ReducerContext, unit: &WorldEntity, row: &mut IgnatzEscort) {
     let point = row.next;
     row.next += 1;
     row.elapsed_ms = 0;
-    if row.quest == jail_break::QUEST {
+    if unit.entry == YEHKINYA {
+        if point == 1 {
+            let _ = super::presentation::equip_swap(ctx, unit.guid, 0, 0, 0);
+            let _ =
+                crate::spell::cast_triggered(ctx, unit.guid, 24085, unit.level as u8, unit.guid);
+            if let Some(mut npc) = ctx.db.game_world_entity().guid().find(unit.guid) {
+                npc.display_id = 1336;
+                super::presentation::set_fly(&mut npc, true);
+                npc.update(ctx);
+            }
+        }
+    } else if row.quest == jail_break::QUEST {
         row.summons = None;
         jail_break::reached(ctx, unit, row.player, point);
     } else if unit.entry == ENTRY {
@@ -445,6 +468,10 @@ fn finished(path: &[Waypoint], next: u8, elapsed_ms: u64) -> bool {
             .is_some_and(|&(_, wait)| elapsed_ms >= u64::from(wait))
 }
 
+fn flying(entry: u32, next: u8) -> bool {
+    entry == YEHKINYA && next == 2
+}
+
 fn advance(
     ctx: &ReducerContext,
     unit: &WorldEntity,
@@ -470,6 +497,9 @@ fn advance(
         return wait - row.elapsed_ms;
     }
     if before < wait {
+        if unit.entry == YEHKINYA && row.next == 2 {
+            dialogue::say_by_guid(ctx, unit.guid, 10457);
+        }
         quest_escorts::depart(ctx, unit, row.next);
     }
     let Some(&(to, _)) = path.get(usize::from(row.next)) else {
@@ -485,7 +515,8 @@ fn advance(
         }
         let movement = ScriptedMove {
             to,
-            run: matches!(unit.entry, jail_break::DUGHAL | jail_break::TOBIAS)
+            run: unit.entry == YEHKINYA
+                || matches!(unit.entry, jail_break::DUGHAL | jail_break::TOBIAS)
                 || unit.entry == torek::ENTRY
                 || unit.entry == ashenvale_escorts::FEERO
                 || melizza::running(unit.entry, row.next)
@@ -497,10 +528,15 @@ fn advance(
                 || arathi_escorts::running(unit.entry, row.next)
                 || rinji::running(unit.entry, row.next),
             travel_ms: 0,
-            pathfinding: unit.entry != tapoke::ENTRY,
+            pathfinding: unit.entry != tapoke::ENTRY && !flying(unit.entry, row.next),
             inform_point: None,
         };
-        if let Err(error) = movement.start(ctx, unit.guid) {
+        let started = if flying(unit.entry, row.next) {
+            movement.start_with_options(ctx, unit.guid, None, 0x48)
+        } else {
+            movement.start(ctx, unit.guid)
+        };
+        if let Err(error) = started {
             spacetimedb::log::warn!("Escort {} waypoint {}: {error}", unit.entry, row.next);
             return 1000;
         }
@@ -562,6 +598,7 @@ pub fn advance_ignatz(ctx: &ReducerContext, row: IgnatzEscort) {
     row.last_ms = now;
     let fighting = unit.in_combat() || eventai::movement::returning_home(ctx, row.actor);
     let check_range = !(fighting
+        || unit.entry == YEHKINYA
         || matches!(unit.entry, jail_break::DUGHAL | jail_break::TOBIAS)
         || unit.entry == breen::ENTRY
         || unit.entry == volcor::ENTRY && usize::from(row.next) == path.len());
@@ -616,6 +653,17 @@ pub fn advance_ignatz(ctx: &ReducerContext, row: IgnatzEscort) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn yehkinya_pauses_at_one_then_flies_to_the_exported_endpoint() {
+        let (path, faction) = route(8579, 8181).unwrap();
+        assert_eq!(faction, None);
+        assert_eq!(path[1], ((-6909.69, -4840.58, 8.3), 3000));
+        assert!(!flying(8579, 1));
+        assert!(flying(8579, 2));
+        assert_eq!(path[2].0 .2, 28.71);
+        assert!(route(8579, 8180).is_none());
+    }
 
     #[test]
     fn escorts_sample_after_each_full_second_of_active_time() {

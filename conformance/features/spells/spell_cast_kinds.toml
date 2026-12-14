@@ -72,6 +72,56 @@ symbol = "Spell::cast"
 status = "unverified"
 
 [[tests]]
+path = "crates/lyracore-protocol/src/codec/gameobject.rs"
+function = "remote_views_create_zero_radius_farsight_focus_objects"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell_groups.rs"
+function = "importing_one_flask_makes_every_flask_mutually_exclusive"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "disarm_trap_keeps_the_gameobject_target_and_lock_type"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "summoned_eyes_keep_the_creature_entry_and_possessing_caster"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "divine_intervention_kills_the_caster_even_when_the_spell_targets_an_ally"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "far_sight_places_a_focus_at_the_destination_or_database_position"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "scripted_threat_preserves_nearby_and_area_selection_on_either_side"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/vmangos_spell/scripts.rs"
+function = "script_dispatch_requires_both_the_registered_name_and_spell"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell_editor.rs"
+function = "dependency_projections_and_editor_share_modified_and_created_templates"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "flagged_channels_keep_the_visual_kit_independently_of_chain_targets"
+rung = "unit"
+
+[[tests]]
 path = "module/src/modifiers/resistance.rs"
 function = "enrage_overrides_only_slot_zero_and_keeps_agility_out_of_the_armor_penalty"
 rung = "unit"
@@ -826,24 +876,6 @@ rung = "unit"
 path = "module/src/spell/death_triggers.rs"
 function = "death_marks_show_visible_self_casts_with_a_caster_guard_only_for_frost"
 rung = "unit"
-
-[[known_gaps]]
-description = "spells.custom-flags: SEND_CHANNEL_VISUAL is held on 17 spells."
-path = "importer/src/vmangos_spell.rs"
-symbol = "read"
-evidence = "Compatibility Manifest spells.custom-flags; conformance/vmangos-port-census/spell.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "The importer now creates missing spell templates and applies overrides before proc classification. Direct dependency scans and editor lookups still read the original spell_template fields."
-path = "importer/src/vmangos_spell.rs"
-symbol = "read_with_mods"
-evidence = "vmangos src/game/Spells/SpellModMgr.cpp:33-34,72-287 and SpellMgr.h OverwriteSpellEntry. World Source vmangos-4641790 has 480 of 523 spell_mod rows and 344 of 371 spell_effect_mod rows matching a spell_template entry at build <= 5875. importer/src/eventai_vmangos.rs reads rangeIndex directly."
-
-[[known_gaps]]
-description = "spells.script: Selected source script names have no Module dispatcher."
-path = "importer/src/vmangos_spell.rs"
-symbol = "read"
-evidence = "Compatibility Manifest spells.script; conformance/vmangos-port-census/spell.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "A missile with both launch damage and Power Burn logs one combined hit but mitigates the two amounts separately. With partial resistance or block the total can differ."
@@ -2105,12 +2137,6 @@ path = "module/src/threat.rs"
 symbol = "taunt"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectTaunt; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp Aura::HandleModTaunt; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::TauntApply and Unit::TauntFadeOut; ThreatManager.cpp ThreatManager::tauntApply; spell_template at build 5875 in the vmangos 4641790 snapshot, effect 114 counted by query."
 
-[[known_gaps]]
-description = "A threat effect with a script target (38) lands only on the cast's target, where vmangos selects the spell_script_target units. 4 of the 119 threat effects (Spell.dbc effect 63) name one: Crystal Prison 23015 and Dirk's Rememberin' Poison Effect DND 27583 with targets (38, 0), Frostwolf Muzzle DND 21794 and Alterac Ram Collar DND 21866 with (25, 38). The 3 with targets (22, 7), Sacred Cleansing 8913, Attract Rager 20544 and Mark of Arlokk 24211, also select spell_script_target units in vmangos: a harmful one here reaches every enemy in its area and a helpful one only the cast's target. The 27 with an enemy area, (22, 15) and (18, 16), reach every enemy in it."
-path = "importer/src/spell.rs"
-symbol = "resolve_effect_target"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectThreat runs at each unit its implicit targets select; spell_template at build 5875 in the vmangos 4641790 snapshot, effect 63 grouped by implicit targets, counted by query."
-
 [[tests]]
 path = "module/tests/threat_victim_margin.rs"
 function = "direct_taunt_copies_the_victim_even_below_the_highest_contender"
@@ -2281,24 +2307,6 @@ path = "module/src/spell/sanctuary.rs"
 symbol = "apply"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectSanctuary (:4574) with guardCheck, Unit::InterruptAttacksOnMe and Player::SetCannotBeDetectedTimer."
 
-[[known_gaps]]
-description = "Spell effect 72 (SPELL_EFFECT_ADD_FARSIGHT) has no Module kind: the importer keeps it E_SCRIPTED, so Far Sight and Eagle Eye move no Character's view."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:132 maps it to Spell::EffectAddFarsight (:2663)."
-
-[[known_gaps]]
-description = "Spell effect 1 (SPELL_EFFECT_INSTAKILL) has no Module kind: the importer keeps it E_SCRIPTED, so Divine Intervention does not kill its caster."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:61 maps it to Spell::EffectInstaKill (:268)."
-
-[[known_gaps]]
-description = "Spell effect 73 (SPELL_EFFECT_SUMMON_POSSESSED) has no Module kind: the importer keeps it E_SCRIPTED, so Eye of Kilrogg summons no eye for its caster to possess."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:133 maps it to Spell::EffectSummonPossessed (:2916)."
-
 [[tests]]
 path = "module/src/native/spell.rs"
 function = "sacrifice_transfers_set_split_and_inherit_the_original_tick_marker"
@@ -2309,12 +2317,6 @@ description = "Mechanic resistance applies to melee and ranged spell headers. Ma
 path = "module/src/spell/cast/targeting.rs"
 symbol = "spell_misses"
 evidence = "vmangos d9173eca SpellCaster.cpp:857 reads aura 117 for the magic hit roll. Unit.cpp:2461-2471 rolls separately for a nonzero effect mechanic different from the header. The Module reads aura 117 only in attack_table_for."
-
-[[known_gaps]]
-description = "Implicit target 23 (TARGET_GAMEOBJECT) has no Module target: the importer resolves it to T_SCRIPTED, so Disarm Trap selects no trap."
-path = "importer/src/spell.rs"
-symbol = "resolve_target"
-evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/Spell.cpp:2619, case TARGET_GAMEOBJECT in Spell::SetTargetMap."
 
 [[known_gaps]]
 description = "When Corruption or Mind Flay puts the Character in combat, its UNIT_FIELD_FLAGS is 0x80008 here and 0x81008 in the Golden Trace: the Character is not flagged for PvP (UNIT_FLAG_PVP 0x1000). The Reference Server runs with vmangos's default GameType = 1, a PvP Realm, so Player::UpdateZone flags every Character; tier 1 runs the Module with realm_type 0. A fixture difference: the tier 1 Realm type is for a maintainer to decide."
@@ -2665,12 +2667,6 @@ description = "A damage Proc Aura such as Lightning Shield never misses or fully
 path = "module/src/spell/proc.rs"
 symbol = "fire_proc_damage"
 evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp:1626-1640 Unit::HandleProcTriggerDamageAuraProc calls SpellHitResult then SendSpellDamageResist, src/game/Objects/SpellCaster.cpp:939-947 builds ProcResist. LyraCore module/src/spell/proc.rs:2026-2090 fire_proc_damage calls apply_resistance and deal_damage with no hit roll."
-
-[[known_gaps]]
-description = "Different flasks stack. vmangos reads spell_elixir mask 3 as SPELL_FLASK_ELIXIR, which allows one per target, so a new Flask of the Titans, Distilled Wisdom, Supreme Power, Chromatic Resistance or Petrification replaces any other. LyraCore does not import spell_elixir and keeps every flask Aura."
-path = "importer/src/spell_groups.rs"
-symbol = "loads"
-evidence = "vmangos d9173eca src/game/Spells/SpellMgr.cpp:720-760 LoadSpellElixirs, src/game/Spells/SpellMgr.h:412-423 GetSpellElixirSpecific, src/game/Spells/SpellEntry.h:163-166 and src/game/Objects/Unit.cpp:3491-3520 remove the other holder. World Source spell_elixir has mask 3 for 17624, 17626, 17627, 17628 and 17629, and no spell_group rows for them. LyraCore importer/src/spell_groups.rs:13 loads builds groups only from spell_group and two derived groups."
 
 [[known_gaps]]
 description = "A Character's non-triggered spell with delayable effects lands on another unit within the cast. vmangos holds those effects until the next 400 ms batching boundary of the world timer, so effects cast in the same window land together, and effects that must be delayed always wait. The caster's own target and Sap-style spells on creatures are exempt."

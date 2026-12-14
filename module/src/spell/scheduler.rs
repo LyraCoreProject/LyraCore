@@ -27,6 +27,7 @@ pub(crate) fn fire_pending_cast(ctx: &ReducerContext, sched: PendingCast) {
             complete_cast(ctx, &sched.request(), sched.began_at())
         });
     clear_dead_callback_cast_admission(ctx, sched.caster_guid, sched.spell_id);
+    crate::native::spell::refresh_cast_target(ctx, sched.caster_guid);
     if let Err(e) = &result {
         log::info!(
             "pending cast {} (spell {}, caster {}) did not resolve: {}",
@@ -785,7 +786,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                 }
                 // DealDamageMods zeroes an evade tick, but PeriodicTick still raises both
                 // harmful periodic flags without PROC_FLAG_TAKEN_ANY_DAMAGE.
-                if crate::creatures::eventai::movement::returning_home(ctx, a.target_guid) {
+                if crate::creatures::eventai::movement::evading(ctx, a.target_guid) {
                     periodic_hits.note(
                         a.caster_guid,
                         a.target_guid,
@@ -916,6 +917,8 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                         Some(&mut pending),
                     );
                     crate::encounter::dungeons::scholomance::damage(ctx, &target, amount);
+                    crate::creatures::training_dummy::hit(ctx, &target, caster.guid);
+                    crate::creatures::minion_casts::damage_taken(ctx, &target);
                     crate::creatures::maws::damage_taken(ctx, &target);
                     crate::creatures::ruins::damage_taken(ctx, &target);
                     crate::honor::damaged(ctx, Some(&caster), &target, amount);

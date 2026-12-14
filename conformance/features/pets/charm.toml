@@ -34,12 +34,6 @@ symbol = "check"
 evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp Aura::HandleModCharm sets the charmer GUID beside the owner GUID."
 
 [[known_gaps]]
-description = "Slot availability rounds to basis points before the roll. The pinned 33.3333% candidates therefore receive 33.33% each."
-path = "importer/src/world_import_pets.rs"
-symbol = "charm_spell_rows"
-evidence = "World Source 4641790 creature_charm_spells.availability and vmangos d9173eca Creature::UpdateEntry."
-
-[[known_gaps]]
 description = "Creature heartbeat still omits generic caster spell hit, school-specific attacker hit, area avoidance and debuff resistance. Character deadlines are checked on Aura passes, normally once a second, while vmangos compares the draw on each update."
 path = "module/src/spell/charm/heartbeat.rs"
 symbol = "at_landing"
@@ -62,6 +56,16 @@ description = "Confusion walks Characters on land. On a transport it still takes
 path = "module/src/creatures/tick/mod.rs"
 symbol = "control_mover"
 evidence = "vmangos d9173eca Movement/ConfusedMovementGenerator.cpp chooses offsets within two yards along each transport axis."
+
+[[tests]]
+path = "importer/src/world_import_pets.rs"
+function = "charm_import_preserves_a_fractional_percent"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/pet_spell.rs"
+function = "thirds_keep_the_source_precision_at_both_boundaries"
+rung = "unit"
 
 [[tests]]
 path = "module/tests/charm.rs"

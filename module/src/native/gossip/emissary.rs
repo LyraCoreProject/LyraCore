@@ -4,7 +4,10 @@ use spacetimedb::{rand::Rng, ConnectionId, ReducerContext};
 use super::{codec, scripted_menu, Refusal};
 use crate::{game_events::scourge, saved_variable::get};
 
-pub(super) const ENTRY: u32 = 16285;
+pub(super) fn handles(entry: u32) -> bool {
+    matches!(entry, 16285 | 16359)
+}
+
 const ROOT: u32 = 8434;
 const ZONES: u32 = 8573;
 const CLEAR: u32 = 8481;
@@ -113,6 +116,13 @@ pub(super) fn select(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_the_emissary_and_messenger_offer_the_invasion_report() {
+        assert!(handles(16285));
+        assert!(handles(16359));
+        assert!(!handles(16360));
+    }
 
     #[test]
     fn zone_reports_read_only_the_selected_counter_and_return_to_the_zone_list() {

@@ -83,6 +83,7 @@ pub fn debug_stage_meeting_stone(
         animation_progress: 100,
         respawn_min_secs: 0,
         respawn_max_secs: 0,
+        spawn_flags: 0,
         despawned: false,
     }
     .insert(ctx);

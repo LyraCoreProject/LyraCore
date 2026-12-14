@@ -1455,6 +1455,7 @@ fn populate_instance(
             animation_progress: src.animation_progress,
             respawn_min_secs: src.respawn_min_secs,
             respawn_max_secs: src.respawn_max_secs,
+            spawn_flags: src.spawn_flags,
             // A copy its Game Events hide waits hidden, so a later start shows it in this run.
             despawned: deadlines.contains_key(&src.guid)
                 || crate::gameobject::starts_hidden(ctx, src.guid)

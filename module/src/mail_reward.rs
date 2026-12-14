@@ -3,6 +3,7 @@ use spacetimedb::{log, table, ReducerContext};
 
 use crate::game_item_template;
 use crate::items::ItemSnapshot;
+use crate::loot::{roll_loot_rows, LootConditions, LootDrop};
 
 #[table(accessor = game_mail_template)]
 pub struct MailTemplate {
@@ -14,9 +15,17 @@ pub struct MailTemplate {
 #[table(accessor = game_mail_loot)]
 pub struct MailLoot {
     #[primary_key]
+    pub id: u64,
+    #[index(btree)]
     pub mail_template_id: u32,
     pub item_entry: u32,
+    pub chance_bp: u32,
     pub count: u32,
+    pub group_id: u32,
+    pub quest_only: bool,
+    pub min_count: u32,
+    pub condition_id: u32,
+    pub equal_chance: bool,
 }
 
 #[table(accessor = game_quest_reward_mail)]
@@ -42,7 +51,7 @@ pub(crate) fn plan_reward_letter(
     reward: &QuestRewardMail,
     quest_ender: Option<QuestGiver>,
     body: Option<String>,
-    loot: Option<&MailLoot>,
+    loot: Option<&LootDrop>,
     max_durability: Option<u32>,
 ) -> Result<RewardLetter, String> {
     let giver = match reward.sender_creature_entry {
@@ -66,7 +75,7 @@ pub(crate) fn plan_reward_letter(
 fn template_contents(
     mail_template_id: u32,
     body: Option<String>,
-    loot: Option<&MailLoot>,
+    loot: Option<&LootDrop>,
     max_durability: Option<u32>,
 ) -> Result<(String, ItemSnapshot), String> {
     let body = body.ok_or_else(|| format!("no mail template {mail_template_id}"))?;
@@ -88,26 +97,39 @@ fn template_contents(
 pub(crate) fn template_letter(
     ctx: &ReducerContext,
     mail_template_id: u32,
+    character_guid: u64,
 ) -> Result<(String, ItemSnapshot), String> {
-    let (body, loot, max_durability) = template_rows(ctx, mail_template_id);
+    let (body, loot, max_durability) = template_rows(ctx, mail_template_id, character_guid);
     template_contents(mail_template_id, body, loot.as_ref(), max_durability)
 }
 
 fn template_rows(
     ctx: &ReducerContext,
     mail_template_id: u32,
-) -> (Option<String>, Option<MailLoot>, Option<u32>) {
+    character_guid: u64,
+) -> (Option<String>, Option<LootDrop>, Option<u32>) {
     let body = ctx
         .db
         .game_mail_template()
         .id()
         .find(mail_template_id)
         .map(|t| t.body);
-    let loot = ctx
+    let mut rows: Vec<_> = ctx
         .db
         .game_mail_loot()
         .mail_template_id()
-        .find(mail_template_id);
+        .filter(mail_template_id)
+        .collect();
+    rows.sort_unstable_by_key(|r| r.id);
+    // MailDraft::prepareItems fills loot for the recipient, then takes the first visible slot.
+    let mut conditions = LootConditions::new(ctx, None, &[character_guid]);
+    let drops = roll_loot_rows(
+        ctx,
+        character_guid,
+        rows.into_iter().map(Into::into),
+        &mut conditions,
+    );
+    let loot = conditions.kept(drops).into_iter().next();
     let max_durability = loot.as_ref().and_then(|loot| {
         ctx.db
             .game_item_template()
@@ -132,7 +154,7 @@ pub(crate) fn file_reward_letter(
     else {
         return Ok(());
     };
-    let (body, loot, max_durability) = template_rows(ctx, reward.mail_template_id);
+    let (body, loot, max_durability) = template_rows(ctx, reward.mail_template_id, character_guid);
     let quest_ender = crate::quest::quest_ender(ctx, giver_guid);
     let letter = match plan_reward_letter(&reward, quest_ender, body, loot.as_ref(), max_durability)
     {
@@ -223,6 +245,13 @@ mod fixture {
         }
         loot.mail_template_id().delete(CARD_TEMPLATE);
         loot.insert(MailLoot {
+            id: u64::from(CARD_TEMPLATE),
+            chance_bp: 10000,
+            group_id: 0,
+            quest_only: false,
+            min_count: 1,
+            condition_id: 0,
+            equal_chance: false,
             mail_template_id: CARD_TEMPLATE,
             item_entry: CARD_ITEM,
             count: 1,
@@ -341,9 +370,10 @@ mod tests {
         }
     }
 
-    fn card_loot() -> MailLoot {
-        MailLoot {
-            mail_template_id: 99,
+    fn card_loot() -> LootDrop {
+        LootDrop {
+            condition_id: 0,
+            quest_only: false,
             item_entry: 11_423,
             count: 1,
         }

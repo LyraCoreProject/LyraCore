@@ -33,8 +33,11 @@ fn worn_template(
     (template.entry != own_entry).then_some(template)
 }
 
-pub(crate) fn worn_equipment(worn: &[GameEventCreatureData]) -> Option<[u32; 3]> {
-    worn.iter().find_map(GameEventCreatureData::equipment)
+pub(crate) fn worn_equipment(
+    ctx: &ReducerContext,
+    worn: &[GameEventCreatureData],
+) -> Option<[u32; 3]> {
+    worn.iter().find_map(|data| data.equipment(ctx))
 }
 
 fn worn_display(worn: &[GameEventCreatureData]) -> Option<&GameEventCreatureData> {
@@ -63,8 +66,12 @@ fn wear_display(ctx: &ReducerContext, entity: &mut WorldEntity, data: &GameEvent
 pub(crate) fn display_scale(ctx: &ReducerContext, entity: &WorldEntity) -> Option<f32> {
     let spawn = ctx.db.game_creature_spawn().guid().find(entity.guid)?;
     let worn = creature_data_worn(ctx, source_guid(&spawn));
-    let data = worn_display(&worn).filter(|row| shows_model(entity, row))?;
-    Some(crate::spell::native_character_scale(ctx, data.display_id))
+    if let Some(data) = worn_display(&worn).filter(|row| shows_model(entity, row)) {
+        return Some(crate::spell::native_character_scale(ctx, data.display_id));
+    }
+    super::catalogue::addon_display(ctx, source_guid(&spawn))
+        .filter(|row| row.display_id == entity.native_display_id)
+        .map(|row| row.scale)
 }
 
 fn source_guid(spawn: &crate::CreatureSpawn) -> u64 {
@@ -171,11 +178,9 @@ fn follow_one(
     if update_display {
         changed |= follow_display(ctx, creature_guid, model, data);
     }
-    changed |= match worn_equipment(worn) {
+    changed |= match worn_equipment(ctx, worn) {
         Some(items) => wear_equipment(ctx, creature_guid, items),
-        None => data
-            .equipment()
-            .is_some_and(|items| take_off_equipment(ctx, creature_guid, items)),
+        None => take_off_equipment(ctx, creature_guid, data),
     };
     // An overlapping event can still own the same aura.
     let remove = if running {
@@ -215,7 +220,11 @@ fn follow_display(
         let Some(template) = ctx.db.game_creature_template().entry().find(creature.entry) else {
             return false;
         };
-        let (display, scale, gender) = super::catalogue::display(ctx, &template, ctx.random());
+        let (display, scale, gender) = super::catalogue::spawn_display(
+            ctx,
+            &template,
+            super::catalogue::spawn_source(ctx, guid),
+        );
         creature.unit_bytes_0 =
             super::spawn::creature_bytes(template.unit_class, gender, creature.power_type());
         creature.display_id = display;
@@ -264,10 +273,13 @@ fn wear_equipment(ctx: &ReducerContext, creature_guid: u64, items: [u32; 3]) -> 
     true
 }
 
-/// Takes off the event's equipment `items` for the creature's own; equipment something else gave
-/// the creature stays.
-fn take_off_equipment(ctx: &ReducerContext, creature_guid: u64, items: [u32; 3]) -> bool {
-    if shown_equipment(ctx, creature_guid) != Some(items) {
+/// Restore the default equipment only if the creature still wears an event set.
+fn take_off_equipment(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    data: &GameEventCreatureData,
+) -> bool {
+    if !shown_equipment(ctx, creature_guid).is_some_and(|items| data.includes_equipment(items)) {
         return false;
     }
     let Some(creature) = ctx.db.game_world_entity().guid().find(creature_guid) else {

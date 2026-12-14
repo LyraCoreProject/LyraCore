@@ -135,6 +135,40 @@ pub(super) fn despawn_after_hit(entry: u32, spell_id: u32) -> bool {
     spell_id == CAMP_DEATH && matches!(entry, RELAY | PROXY | 16172)
 }
 
+// boss_warmaster_voone.cpp. His visible hands are also the count of remaining axes.
+// A missed missile never reaches SpellHitTarget.
+fn after_throw(main: u32) -> Option<u32> {
+    match main {
+        12290 => Some(12348),
+        12348 => Some(0),
+        _ => None,
+    }
+}
+
+pub(super) fn axe_landed(ctx: &ReducerContext, caster: &WorldEntity) {
+    use crate::game_encounter_equip;
+    let guid = caster.guid;
+    let Some(main) = ctx
+        .db
+        .game_encounter_equip()
+        .creature_guid()
+        .find(guid)
+        .and_then(|row| after_throw(row.main_hand_item))
+    else {
+        return;
+    };
+    if crate::creatures::presentation::equip_swap(ctx, guid, main, 0, 0).is_ok() && main == 0 {
+        let _ = spell::cast_triggered(ctx, guid, 16076, caster.level as u8, guid);
+    }
+}
+
+#[test]
+fn voone_removes_one_axe_per_landed_throw_and_goes_unarmed_once() {
+    assert_eq!(after_throw(12290), Some(12348));
+    assert_eq!(after_throw(12348), Some(0));
+    assert_eq!(after_throw(0), None);
+}
+
 #[cfg(test)]
 mod tests {
     use super::{despawn_after_hit, reaction, Reaction::*};

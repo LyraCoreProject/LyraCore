@@ -15,7 +15,7 @@ use spacetimedb::{ConnectionId, ReducerContext, SpacetimeType};
 use super::{game_native_player, Rollback, Unhandled};
 use crate::creatures::simone;
 use crate::creatures::windsor;
-use crate::creatures::{darkshore_follow, obsidion, omarion, plucky};
+use crate::creatures::{darkshore_follow, obsidion, omarion, plucky, redpath, regional_ai};
 use crate::encounter::dungeons::zulfarrak;
 use crate::encounter::krug;
 use crate::gameobject::{game_gameobject_query, GameObject};
@@ -66,6 +66,7 @@ fn hello(
             crate::npc_interaction::NpcService::Gossip,
         )?,
     };
+    crate::creatures::eventai::movement::pause_for_interaction(ctx, &npc);
     // GossipHello_npc_AQwar_collector handles this hello before ordinary menu preparation.
     if let Some((item, texts)) = lyracore_shared::gossip::collector(npc.entry) {
         use lyracore_shared::faction::{team_for_race, TEAM_HORDE};
@@ -114,6 +115,11 @@ pub(crate) fn reopen(ctx: &ReducerContext, actor: &crate::WorldEntity, npc: &cra
     }
 }
 
+// GossipHello_npc_res_fixer, broadcast text 8995.
+fn res_fixer(entry: u32) -> Option<&'static str> {
+    matches!(entry, 13856 | 13857).then_some("Click here to remove res effects and repair all gear")
+}
+
 pub(super) fn prepare(
     ctx: &ReducerContext,
     connection: ConnectionId,
@@ -122,6 +128,134 @@ pub(super) fn prepare(
 ) -> Result<(), Refusal> {
     let guid = actor.guid;
     crate::spell::interrupt_on_npc_interaction(ctx, guid);
+    if let Some(line) = res_fixer(npc.entry) {
+        return scripted_menu(ctx, connection, npc.guid, 0, 6440, [line]);
+    }
+    if npc.entry == redpath::JOSEPH {
+        scripted_menu(ctx, connection, npc.guid, 0, 3861, std::iter::empty())?;
+        redpath::hello(ctx, guid, npc);
+        return Ok(());
+    }
+    if npc.entry == regional_ai::JAINA {
+        let complete = |entry| {
+            crate::quest::character_quest_row(ctx, guid, entry)
+                .is_some_and(|q| q.is_active() && crate::quest::quest_is_complete(ctx, &q))
+        };
+        let evals = if npc.npc_flags & npc_flags::QUESTGIVER != 0 {
+            super::quest::evaluations(ctx, npc.guid, guid)
+        } else {
+            Vec::new()
+        };
+        let text = if complete(1267) {
+            3158
+        } else if complete(1324) {
+            clear_menu(ctx, connection)?;
+            let greeting = if evals.len() > 1 {
+                crate::gossip::open_entry_greeting(ctx, actor, npc)
+            } else {
+                0
+            };
+            for packet in super::quest::menu(ctx, npc.guid, guid, &evals, greeting)? {
+                super::send_raw(ctx, connection, packet.opcode, packet.body, false);
+            }
+            return Ok(());
+        } else {
+            3157
+        };
+        let autograph = crate::quest::quest_is_incomplete(ctx, guid, 558).then_some(
+            "I know this is rather silly but i have a young ward who is a bit shy and would like your autograph."
+        );
+        return publish(
+            ctx,
+            connection,
+            guid,
+            Menu {
+                guid: npc.guid,
+                root: 0,
+                source: 0,
+            },
+            text,
+            codec::quest_menu_items(&evals),
+            &scripted_options(autograph),
+        );
+    }
+    if npc.entry == 14325
+        && npc.map_id == 429
+        && npc.instance_id != 0
+        && npc.npc_flags & npc_flags::GOSSIP != 0
+    {
+        let (text, line) = crate::creatures::dire_maul_reactions::captain_menu(ctx, npc, false);
+        let quests = if npc.npc_flags & npc_flags::QUESTGIVER != 0 {
+            codec::quest_menu_items(&super::quest::evaluations(ctx, npc.guid, guid))
+        } else {
+            Vec::new()
+        };
+        let option = codec::GossipOptionView {
+            row_id: codec::SYNTHESIZED_ROW_ID,
+            icon: 0,
+            text: line.into(),
+            action: gossip_option::GOSSIP,
+            action_menu_id: gossip_option::CLOSE_MENU,
+            cond_type: 0,
+            cond_value1: 0,
+            cond_value2: 0,
+        };
+        return publish(
+            ctx,
+            connection,
+            guid,
+            Menu {
+                guid: npc.guid,
+                root: 0,
+                source: 0,
+            },
+            text,
+            quests,
+            &[option],
+        );
+    }
+    if crate::creatures::alterac_troops::rescue(ctx, npc, actor) {
+        return clear_menu(ctx, connection);
+    }
+    if let Some((text, lines)) = crate::creatures::alterac_troops::offers(ctx, npc, guid) {
+        use crate::game_creature_ai_broadcast_text;
+        let options: Vec<_> = lines
+            .iter()
+            .filter_map(|&id| {
+                let line = ctx.db.game_creature_ai_broadcast_text().id().find(id)?;
+                Some(codec::GossipOptionView {
+                    row_id: codec::SYNTHESIZED_ROW_ID,
+                    icon: 0,
+                    text: line.male_text,
+                    action: gossip_option::GOSSIP,
+                    action_menu_id: gossip_option::CLOSE_MENU,
+                    cond_type: 0,
+                    cond_value1: 0,
+                    cond_value2: 0,
+                })
+            })
+            .collect();
+        if options.len() == lines.len() {
+            let greeting = if text == 0 {
+                crate::gossip::open_entry_greeting(ctx, actor, npc)
+            } else {
+                text
+            };
+            return publish(
+                ctx,
+                connection,
+                guid,
+                Menu {
+                    guid: npc.guid,
+                    root: 0,
+                    source: lines[0],
+                },
+                greeting,
+                codec::quest_menu_items(&super::quest::evaluations(ctx, npc.guid, guid)),
+                &options,
+            );
+        }
+    }
     if let Some((text, line)) = windsor::greeting(ctx, npc, guid) {
         return scripted_menu(ctx, connection, npc.guid, 0, text, line);
     }
@@ -226,7 +360,7 @@ pub(super) fn prepare(
         let line = matches!(page, krug::Greeting::Continue).then_some("Continue.");
         return scripted_menu(ctx, connection, npc.guid, 1, text, line);
     }
-    if npc.entry == emissary::ENTRY {
+    if emissary::handles(npc.entry) {
         return emissary::hello(ctx, connection, npc.guid);
     }
     if let Some(text) = crate::creatures::screecher_spirit::hello_text(npc.entry) {
@@ -249,15 +383,8 @@ pub(super) fn prepare(
     send_menu(ctx, connection, guid, npc, source, source, greeting)
 }
 
-fn scripted_menu(
-    ctx: &ReducerContext,
-    connection: ConnectionId,
-    guid: u64,
-    source: u32,
-    text: u32,
-    lines: impl IntoIterator<Item = &'static str>,
-) -> Result<(), Refusal> {
-    let options: Vec<_> = lines
+fn scripted_options(lines: impl IntoIterator<Item = &'static str>) -> Vec<codec::GossipOptionView> {
+    lines
         .into_iter()
         .map(|text| codec::GossipOptionView {
             row_id: codec::SYNTHESIZED_ROW_ID,
@@ -269,7 +396,18 @@ fn scripted_menu(
             cond_value1: 0,
             cond_value2: 0,
         })
-        .collect();
+        .collect()
+}
+
+fn scripted_menu(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    source: u32,
+    text: u32,
+    lines: impl IntoIterator<Item = &'static str>,
+) -> Result<(), Refusal> {
+    let options = scripted_options(lines);
     let message = codec::build_gossip_message(guid, text, Vec::new(), &options);
     display(
         ctx,
@@ -821,10 +959,51 @@ fn select(
     let Ok((actor, target)) = crate::gossip::interaction(ctx, guid, npc, action) else {
         return Ok(());
     };
+    crate::creatures::eventai::movement::pause_for_interaction(ctx, &target);
     if row_id == codec::SYNTHESIZED_ROW_ID && action == gossip_option::GOSSIP {
+        if target.map_id == 30
+            && matches!(target.entry, 13176 | 13257 | 13179..=13181 | 13437..=13439 | 12096 | 12097 | 13441 | 13577)
+        {
+            clear_menu(ctx, connection).map_err(|reason| reason.to_string())?;
+            crate::creatures::alterac_troops::select(ctx, &target, guid, source, index as usize);
+            return complete(ctx, connection);
+        }
+        if res_fixer(target.entry).is_some() && source == 0 && index == 0 {
+            let sickness = crate::ghost::sickness_spell(ctx, actor.race());
+            clear_menu(ctx, connection).map_err(|reason| reason.to_string())?;
+            crate::spell::strip_spell_auras(ctx, guid, &[sickness]);
+            crate::items::repair_all_free(ctx, guid)?;
+            return complete(ctx, connection);
+        }
+        if target.entry == regional_ai::JAINA {
+            if crate::quest::quest_is_incomplete(ctx, guid, 558) {
+                scripted_menu(ctx, connection, npc, 0, 7012, std::iter::empty())
+                    .map_err(|e| e.to_string())?;
+                let cast = crate::spell::CastRequest::new(guid, 23122, actor.level as u8, guid);
+                crate::spell::begin_cast(
+                    ctx,
+                    &cast,
+                    crate::spell::CreatureSpellCasterAdmission::Living,
+                )?;
+            }
+            return Ok(());
+        }
         if matches!(target.entry, windsor::ROWE | windsor::WINDSOR) {
             clear_menu(ctx, connection).map_err(|reason| reason.to_string())?;
             windsor::select(ctx, &target, guid);
+            return complete(ctx, connection);
+        }
+        if target.entry == 14325 && target.map_id == 429 && target.instance_id != 0 {
+            if source == 0 {
+                let (text, line) =
+                    crate::creatures::dire_maul_reactions::captain_menu(ctx, &target, true);
+                return scripted_menu(ctx, connection, npc, 1, text, [line])
+                    .map_err(|reason| reason.to_string());
+            }
+            clear_menu(ctx, connection).map_err(|reason| reason.to_string())?;
+            if source == 1 {
+                crate::creatures::dire_maul_reactions::captain_select(ctx, &target);
+            }
             return complete(ctx, connection);
         }
         if target.entry == krug::ENTRY {
@@ -863,7 +1042,7 @@ fn select(
             return complete(ctx, connection);
         }
     }
-    if target.entry == emissary::ENTRY && row_id == codec::SYNTHESIZED_ROW_ID {
+    if emissary::handles(target.entry) && row_id == codec::SYNTHESIZED_ROW_ID {
         return emissary::select(ctx, connection, npc, source, index)
             .map_err(|reason| reason.to_string());
     }
@@ -1141,6 +1320,21 @@ pub(super) fn receive(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_res_fixers_offer_one_chat_action() {
+        for entry in [13856, 13857] {
+            let options = scripted_options(res_fixer(entry));
+            assert_eq!(options.len(), 1);
+            assert_eq!(options[0].icon, 0);
+            assert_eq!(options[0].action, gossip_option::GOSSIP);
+            assert_eq!(
+                options[0].text,
+                "Click here to remove res effects and repair all gear"
+            );
+        }
+        assert!(res_fixer(13858).is_none());
+    }
 
     #[test]
     fn wipe_refusals_quote_the_price_with_an_empty_guid_after_any_buy_error() {

@@ -227,16 +227,21 @@ fn item_use_spells(dump: &impl TableRows) -> Result<BTreeSet<u32>> {
     Ok(spells)
 }
 
-/// `credit_sources` and the quests whose event the Module meets without a script: a quest
-/// complete spell that a taming rod's channel or an item's use casts, and Arathi Basin's Control
-/// quests.
+/// Add native event handlers and quest-complete spells to the script credit census.
 fn with_module_credit_quests(
     dump: &impl TableRows,
     credit_sources: &BTreeSet<u32>,
 ) -> Result<BTreeSet<u32>> {
     let mut credit_spells = item_use_spells(dump)?;
     credit_spells.extend(lyracore_importer::spell_overrides::taming_rod_credit_spells());
+    // Alterac Valley's general kill and the wild trap in Omen's Moonlight.
+    credit_spells.extend([23658, 26394]);
     let mut sources = credit_sources.clone();
+    // Named area triggers, including the six orphan visits.
+    sources.extend([273, 910, 911, 1265, 1479, 1558, 1687, 1800]);
+    sources.extend([1560, 2845]); // Tooga and Shay reach their destinations.
+    sources.extend([5821, 5943]); // Both legs of the Gizelton caravan.
+    sources.insert(6403); // Windsor's Stormwind scene.
     sources.extend(arathi::FOUR_BASES_QUESTS);
     sources.extend(arathi::FIVE_BASES_QUESTS);
     sources.insert(309); // Miran delivers the shipment.
@@ -253,9 +258,7 @@ fn with_module_credit_quests(
     sources.extend([5321, 6132]); // Kerlonian and Melizza.
     sources.insert(4322); // Marshal Reginald Windsor reaches waypoint 32.
     sources.insert(6544); // Torek reaches Splintertree.
-                          // Triage awards credit after the fifteenth successful bandage.
-    sources.insert(6622);
-    sources.insert(6624);
+    sources.extend([6622, 6624]); // Triage awards credit after fifteen bandages.
     sources.insert(4245); // A-Me 01 reaches home at waypoint 37.
     sources.insert(1950); // Plucky gives the phrase through gossip.
     sources.insert(2742); // Rin'ji grants group credit on reaching the road.
@@ -289,40 +292,38 @@ fn with_module_credit_quests(
     Ok(sources)
 }
 
-fn event_requirements(
-    dump: &impl TableRows,
-    entries: &HashSet<u64>,
-    credit_sources: &BTreeSet<u32>,
-) -> Result<(Vec<Row>, Vec<u32>)> {
+// Player::CanCompleteQuest checks the event bit even if the grant source
+// is missing. Exploration objectives have a separate area-trigger gate.
+fn event_quests(dump: &impl TableRows, entries: &HashSet<u64>) -> Result<Vec<u32>> {
     let explored = dump
         .rows("areatrigger_involvedrelation")?
         .iter()
         .map(|row| row.number::<u64>("quest"))
         .collect::<Result<HashSet<_>>>()?;
-    let mut rows = Vec::new();
-    let mut without_source = Vec::new();
+    let mut quests = Vec::new();
     for row in dump.rows("quest_template")?.iter() {
         let entry = row.number::<u64>("entry")?;
         if entries.contains(&entry)
             && !explored.contains(&entry)
             && row.number::<u32>("SpecialFlags")? & 2 != 0
         {
-            let entry: u32 = row.number("entry")?;
-            // Preserve the two script-only quest gates; see conformance/unsupported-vmangos.md for 2608.
-            if credit_sources.contains(&entry) || matches!(entry, 2460 | 2608) {
-                let id = rows.len() + 1;
-                rows.push(Row::new().with("id", id).with("quest_entry", entry));
-            }
-            if !credit_sources.contains(&entry) {
-                without_source.push(entry);
-            }
+            quests.push(row.number("entry")?);
         }
     }
-    Ok((rows, without_source))
+    Ok(quests)
+}
+
+fn event_requirements(quests: &[u32]) -> Vec<Row> {
+    quests
+        .iter()
+        .enumerate()
+        .map(|(index, &entry)| Row::new().with("id", index + 1).with("quest_entry", entry))
+        .collect()
 }
 
 struct Catalogue {
     quests: QuestEtl,
+    givers: Givers,
     item_templates: HashSet<u64>,
     goober_entries: HashSet<u64>,
 }
@@ -366,19 +367,59 @@ fn delivery_item_templates(dump: &impl TableRows) -> Result<HashSet<u64>> {
         .collect()
 }
 
+/// A script can create a giver without any placement. Full profiles share
+/// the script catalogue, including summons made on another partition.
+fn include_summoned_givers(
+    dump: &impl TableRows,
+    args: &WorldImportArgs,
+    creatures: &mut HashSet<u64>,
+    objects: &mut HashSet<u64>,
+) -> Result<()> {
+    if args
+        .world_profile
+        .is_some_and(WorldImportProfile::imports_all_templates)
+    {
+        for table in ScriptTable::ALL
+            .map(ScriptTable::source_table)
+            .into_iter()
+            .chain(["creature_ai_scripts"])
+        {
+            for row in dump.columns(table, &["command", "datalong"])?.iter() {
+                match row.number::<u32>("command")? {
+                    10 => {
+                        creatures.insert(row.number("datalong")?);
+                    }
+                    76 => {
+                        objects.insert(row.number("datalong")?);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    // Belnistrasz creates the turn-in brazier in his native escort.
+    if creatures.contains(&8516) {
+        objects.insert(152097);
+    }
+    Ok(())
+}
+
+fn local_givers(
+    dump: &impl TableRows,
+    args: &WorldImportArgs,
+) -> Result<(HashSet<u64>, HashSet<u64>)> {
+    let mut creatures = placed_creatures(dump, &args.scope)?;
+    let mut objects = collect_gameobject_spawns(dump, &args.scope)?.used_go;
+    include_summoned_givers(dump, args, &mut creatures, &mut objects)?;
+    Ok((creatures, objects))
+}
+
 fn catalogue(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Catalogue> {
     let scope = catalogue_scope(args)?;
-    let entries = catalogue_creatures(dump, args, &scope)?;
+    let mut entries = catalogue_creatures(dump, args, &scope)?;
     let mut catalogue_go = collect_gameobject_spawns(dump, &scope)?;
-    let mut local_go = collect_gameobject_spawns(dump, &args.scope)?;
-    let local_creatures = placed_creatures(dump, &args.scope)?;
-    // Belnistrasz summons the quest turn-in brazier. It has no static spawn.
-    if entries.contains(&8516) {
-        catalogue_go.used_go.insert(152097);
-    }
-    if local_creatures.contains(&8516) {
-        local_go.used_go.insert(152097);
-    }
+    include_summoned_givers(dump, args, &mut entries, &mut catalogue_go.used_go)?;
+    let (local_creatures, local_go) = local_givers(dump, args)?;
     let item_templates = delivery_item_templates(dump)?;
     let quests = build_quests(
         dump,
@@ -386,10 +427,11 @@ fn catalogue(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Catalogue>
         &catalogue_go.used_go,
         &catalogue_go.goober_entries,
         &item_templates,
-        Some((&local_creatures, &local_go.used_go)),
+        Some((&local_creatures, &local_go)),
     )?;
     Ok(Catalogue {
         quests,
+        givers: Givers::from_owners(dump, &local_creatures, &local_go)?,
         item_templates,
         goober_entries: catalogue_go.goober_entries,
     })
@@ -398,29 +440,22 @@ fn catalogue(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Catalogue>
 pub(super) fn event_requirement_rows(
     dump: &impl TableRows,
     args: &WorldImportArgs,
-    credit_sources: &BTreeSet<u32>,
 ) -> Result<Vec<Row>> {
     let scope = catalogue_scope(args)?;
-    let creatures = catalogue_creatures(dump, args, &scope)?;
-    let gameobjects = collect_gameobject_spawns(dump, &scope)?.used_go;
-    let mut entries = HashSet::new();
-    for (table, owners) in [
-        ("creature_questrelation", &creatures),
-        ("creature_involvedrelation", &creatures),
-        ("gameobject_questrelation", &gameobjects),
-        ("gameobject_involvedrelation", &gameobjects),
-    ] {
-        entries.extend(
-            super::quest_relations(dump, table, owners)?
-                .into_iter()
-                .map(|(_, quest)| quest),
-        );
-    }
-    let credit_sources = with_module_credit_quests(dump, credit_sources)?;
-    Ok(event_requirements(dump, &entries, &credit_sources)?.0)
+    let mut creatures = catalogue_creatures(dump, args, &scope)?;
+    let mut gameobjects = collect_gameobject_spawns(dump, &scope)?.used_go;
+    include_summoned_givers(dump, args, &mut creatures, &mut gameobjects)?;
+    let givers = Givers::from_owners(dump, &creatures, &gameobjects)?;
+    let entries = givers
+        .creature
+        .into_iter()
+        .chain(givers.gameobject)
+        .flatten()
+        .collect();
+    Ok(event_requirements(&event_quests(dump, &entries)?))
 }
 
-/// The quests a giver placed in the import's own scope starts or ends, by the giver's kind.
+/// Quests started or ended by placed and summoned givers.
 struct Givers {
     creature: [HashSet<u64>; 2],
     gameobject: [HashSet<u64>; 2],
@@ -432,8 +467,15 @@ impl Givers {
     }
 
     fn read(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Self> {
-        let creatures = placed_creatures(dump, &args.scope)?;
-        let gameobjects = collect_gameobject_spawns(dump, &args.scope)?.used_go;
+        let (creatures, gameobjects) = local_givers(dump, args)?;
+        Self::from_owners(dump, &creatures, &gameobjects)
+    }
+
+    fn from_owners(
+        dump: &impl TableRows,
+        creatures: &HashSet<u64>,
+        gameobjects: &HashSet<u64>,
+    ) -> Result<Self> {
         let quests = |table, owners| -> Result<HashSet<u64>> {
             Ok(super::quest_relations(dump, table, owners)?
                 .into_iter()
@@ -442,12 +484,12 @@ impl Givers {
         };
         Ok(Self {
             creature: [
-                quests("creature_questrelation", &creatures)?,
-                quests("creature_involvedrelation", &creatures)?,
+                quests("creature_questrelation", creatures)?,
+                quests("creature_involvedrelation", creatures)?,
             ],
             gameobject: [
-                quests("gameobject_questrelation", &gameobjects)?,
-                quests("gameobject_involvedrelation", &gameobjects)?,
+                quests("gameobject_questrelation", gameobjects)?,
+                quests("gameobject_involvedrelation", gameobjects)?,
             ],
         })
     }
@@ -555,6 +597,7 @@ fn script_rows(
 pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<DumpPlan> {
     let Catalogue {
         quests,
+        givers,
         item_templates,
         goober_entries,
     } = catalogue(dump, args)?;
@@ -562,13 +605,9 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
     let template_count = quests.templates.len() as u64;
     let (creature_ai, _) = super::vmangos_creature_ai(dump, args)?;
     let credit_sources = with_module_credit_quests(dump, &creature_ai.quest_event_entries)?;
-    let (_, without_source) = event_requirements(dump, &quests.entries, &credit_sources)?;
-    let (scripts, script_findings) = script_rows(
-        dump,
-        &Givers::read(dump, args)?,
-        &quests.entries,
-        &creature_ai,
-    )?;
+    let mut without_source = event_quests(dump, &quests.entries)?;
+    without_source.retain(|entry| !credit_sources.contains(entry));
+    let (scripts, script_findings) = script_rows(dump, &givers, &quests.entries, &creature_ai)?;
     let manifest = serde_json::to_string_pretty(&findings(
         dump,
         &quests,
@@ -621,10 +660,7 @@ fn findings(
                 crate::conditions::unavailable(condition, conditions).is_some(),
             );
         }
-        add(
-            "quests.flags",
-            row.number::<u32>("QuestFlags")? != 0 || row.number::<u32>("SpecialFlags")? & !3 != 0,
-        );
+        add("quests.flags", row.number::<u32>("SpecialFlags")? & !3 != 0);
         for slot in 1..=4 {
             let item = row.number::<u64>(&format!("ReqItemId{slot}"))?;
             let count = row.number::<u32>(&format!("ReqItemCount{slot}"))?;

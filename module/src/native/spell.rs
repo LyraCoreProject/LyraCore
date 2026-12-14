@@ -92,9 +92,87 @@ pub(crate) fn knock_back(
     super::send_raw_to_character(ctx, controller, opcode, body);
 }
 
+fn casting_selection(victim: u64, target: u64, effect: u8, flags: u32) -> u64 {
+    use lyracore_shared::spell::taxonomy::{
+        T_CHAIN_ALLY, T_CHAIN_ENEMY, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY,
+        T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
+    };
+    if flags & lyracore_shared::constants::creature_extra::NO_TARGET == 0
+        && target != 0
+        && matches!(
+            effect,
+            T_TARGET_ENEMY
+                | T_TARGET_ALLY
+                | T_TARGET_ANY
+                | T_CHAIN_ALLY
+                | T_CHAIN_ENEMY
+                | T_TARGET_SUBGROUP
+                | T_TARGET_GROUP_CLASS
+        )
+    {
+        target
+    } else {
+        victim
+    }
+}
+
+/// Spell::prepare temporarily overrides UNIT_FIELD_TARGET for explicitly aimed
+/// casts. Keep the AI victim and spell recipients independent of this display.
+pub(super) fn visible_target(ctx: &ReducerContext, unit: &crate::WorldEntity) -> u64 {
+    use crate::{game_creature_template, game_spell_effect};
+    if unit.is_player() {
+        return unit.target_guid;
+    }
+    let current = crate::spell::pending_cast(ctx, unit.guid)
+        .map(|cast| (cast.spell_id, cast.target_guid))
+        .or_else(|| {
+            crate::spell::channel_auras(ctx, unit.guid)
+                .min_by_key(|aura| aura.id)
+                .map(|aura| (aura.spell_id, aura.channel_target))
+        });
+    let Some((spell, target)) = current else {
+        return unit.target_guid;
+    };
+    let id = lyracore_package_delta::packed_spell_effect_id(spell, 0);
+    let Some(effect) = ctx.db.game_spell_effect().id().find(id) else {
+        return unit.target_guid;
+    };
+    let flags = ctx
+        .db
+        .game_creature_template()
+        .entry()
+        .find(unit.entry)
+        .map_or(0, |t| t.extra_flags);
+    casting_selection(unit.target_guid, target, effect.target, flags)
+}
+
+pub(crate) fn refresh_cast_target(ctx: &ReducerContext, caster: u64) {
+    if ctx.db.game_native_player().count() == 0 {
+        return;
+    }
+    if let Some(unit) = crate::pass::unit(ctx, caster).filter(|u| !u.is_player()) {
+        let (opcode, body) = codec::build_target_values(caster, visible_target(ctx, &unit));
+        super::visibility::broadcast(ctx, caster, opcode, body, false);
+    }
+}
+
+#[test]
+fn no_target_suppresses_the_casting_override_without_changing_the_victim() {
+    use lyracore_shared::spell::taxonomy::{T_SELF, T_TARGET_ALLY};
+    assert_eq!(casting_selection(1, 2, T_TARGET_ALLY, 0), 2);
+    assert_eq!(casting_selection(1, 2, T_TARGET_ALLY, 0x20000), 1);
+    assert_eq!(casting_selection(0, 2, T_TARGET_ALLY, 0x20000), 0);
+    assert_eq!(casting_selection(1, 2, T_SELF, 0), 1);
+}
+
 pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery: GoDelivery) {
     if ctx.db.game_native_player().count() == 0 {
         return;
+    }
+    if event.kind == SpellCastEventKind::Start as u8 && event.cast_time_ms != 0
+        || event.kind == SpellCastEventKind::Interrupt as u8
+    {
+        refresh_cast_target(ctx, event.caster_guid);
     }
     let launch = match delivery {
         GoDelivery::Pending => Some(go_targets(ctx, event)),
@@ -607,6 +685,21 @@ fn cast_event_messages(
     // Player::AddCooldown records ordinary recovery server-side. The client starts
     // its timer from SPELL_GO. Explicit cooldowns and cooldown events have separate senders.
     out
+}
+
+pub(crate) fn play_visual(ctx: &ReducerContext, caster: u64, kit: u32) {
+    let visual = wow_world_messages::vanilla::SMSG_PLAY_SPELL_VISUAL {
+        guid: Guid::new(caster),
+        spell_art_kit: kit,
+    };
+    deliver(
+        ctx,
+        caster,
+        EventAudience::Everyone,
+        message(ServerOpcodeMessage::SMSG_PLAY_SPELL_VISUAL(Box::new(
+            visual,
+        ))),
+    );
 }
 
 fn instant_kill_packet(target: u64, spell: u32) -> Packet {

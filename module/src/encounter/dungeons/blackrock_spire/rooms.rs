@@ -123,6 +123,18 @@ pub(crate) fn clear(ctx: &ReducerContext, instance: u64) {
 mod tests {
     use super::*;
     #[test]
+    fn veteran_death_releases_its_own_room_only_once() {
+        let mut rooms = vec![RuneRoom {
+            rune: 3,
+            guards: vec![44, 55],
+        }];
+        assert!(cleared(&mut rooms, 44).is_empty());
+        assert!(cleared(&mut rooms, 44).is_empty());
+        assert_eq!(cleared(&mut rooms, 55), [3]);
+        assert!(cleared(&mut rooms, 55).is_empty());
+    }
+
+    #[test]
     fn a_guard_can_hold_two_runes_and_each_fires_once() {
         let mut rooms = vec![
             RuneRoom {

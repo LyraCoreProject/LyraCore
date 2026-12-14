@@ -7,6 +7,7 @@ use crate::creatures::{
     SummonLocation,
 };
 use crate::encounter::dungeons::dialogue::zone_yell;
+use crate::game_creature_template;
 use crate::saved_variable::game_saved_variable;
 use crate::{game_melee_attack, game_world_entity, spell, time, WorldEntity};
 use spacetimedb::{rand::Rng, reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
@@ -49,6 +50,8 @@ pub struct CityAttack {
     pub heading: f32,
     // Keep failed slots empty so the remaining members retain their angles.
     pub escort: Vec<u64>,
+    pub minions: Vec<CityMinion>,
+    pub next_spawn_ms: u64,
 }
 
 #[table(accessor = game_scourge_city_action, scheduled(scourge_city_action))]
@@ -123,7 +126,7 @@ fn start(ctx: &ReducerContext, city: &City) {
         }),
     );
     let count = ctx.rng().gen_range(5..=9);
-    let escort = (0..count)
+    let escort: Vec<u64> = (0..count)
         .map(|_| {
             let at = SummonLocation {
                 x,
@@ -147,23 +150,196 @@ fn start(ctx: &ReducerContext, city: &City) {
         timer: city.timer,
         leader,
         heading: orientation,
+        minions: escort
+            .iter()
+            .copied()
+            .filter(|&id| id != 0)
+            .map(|id| CityMinion::new(id, time::now_ms(ctx), false))
+            .collect(),
+        next_spawn_ms: time::now_ms(ctx) + 5000,
         escort,
     });
     let first = time::now_ms(ctx) + 5000;
-    schedule(ctx, leader, first, first, 5000);
+    schedule(ctx, leader, first, first, 2000);
+}
+
+fn defender(entry: u32) -> bool {
+    matches!(
+        entry,
+        13839 | 1756 | 16432 | 5624 | 7980 | 68 | 1748 | 10181 | 2425
+    )
+}
+
+fn call_guards(ctx: &ReducerContext, unit: &WorldEntity) {
+    let at = crate::world::position(ctx, unit);
+    for guard in
+        crate::helpers::area_candidates(ctx, unit.map_id, unit.instance_id, at.x, at.y, 25.0)
+    {
+        if defender(guard.entry)
+            && !guard.dead
+            && !guard.is_player()
+            && crate::world::distance_sq(ctx, unit, &guard) <= 25.0 * 25.0
+            && ctx
+                .db
+                .game_melee_attack()
+                .attacker_guid()
+                .find(guard.guid)
+                .is_none()
+            && crate::nav::has_los(
+                ctx,
+                unit.map_id,
+                unit.instance_id,
+                at.point(),
+                crate::world::position(ctx, &guard).point(),
+            )
+        {
+            crate::combat::arm_creature_engagement(ctx, guard.guid, unit.guid, false);
+        }
+    }
+}
+
+#[derive(spacetimedb::SpacetimeType)]
+pub struct CityMinion {
+    pub id: u64,
+    pub pacified_until_ms: u64,
+    pub touch_ms: u64,
+    pub despawn_ms: u64,
+}
+
+impl CityMinion {
+    fn new(id: u64, now: u64, reinforcement: bool) -> Self {
+        Self {
+            id,
+            pacified_until_ms: if reinforcement { now + 3000 } else { 0 },
+            touch_ms: now + 2000,
+            despawn_ms: if reinforcement { now + 60000 } else { u64::MAX },
+        }
+    }
+    fn update(&mut self, ctx: &ReducerContext, unit: &WorldEntity, now: u64) {
+        if self.pacified_until_ms != 0 && now >= self.pacified_until_ms {
+            self.pacified_until_ms = 0;
+            let _ = mobility::set_react_state(
+                ctx,
+                unit.guid,
+                creatures::CreatureReactState::Aggressive,
+            );
+        }
+        call_guards(ctx, unit);
+        if now >= self.touch_ms {
+            if let Some(hit) = ctx.db.game_melee_attack().attacker_guid().find(unit.guid) {
+                let id = if ctx.random::<bool>() { 28314 } else { 28329 };
+                let _ =
+                    spell::cast_triggered(ctx, unit.guid, id, unit.level as u8, hit.target_guid);
+            }
+            self.touch_ms = now + ctx.rng().gen_range(30000..=45000);
+        }
+        if now >= self.despawn_ms {
+            self.despawn_ms = now + 60000;
+            if !crate::combat::is_engaged(ctx, unit.guid) {
+                let _ = spell::cast_triggered(ctx, unit.guid, 28091, unit.level as u8, unit.guid);
+            }
+        }
+    }
+}
+
+fn spawn_target(ctx: &ReducerContext, leader: &WorldEntity) -> Option<WorldEntity> {
+    let at = crate::world::position(ctx, leader);
+    let zone = crate::terrain::zone_id_at(ctx, leader.map_id, at.x, at.y)?;
+    let mut targets = Vec::new();
+    for unit in
+        crate::helpers::area_candidates(ctx, leader.map_id, leader.instance_id, at.x, at.y, 533.)
+    {
+        if unit.dead
+            || unit.is_player()
+            || !ctx
+                .db
+                .game_creature_template()
+                .entry()
+                .find(unit.entry)
+                .is_some_and(|t| t.calls_guards)
+        {
+            continue;
+        }
+        let pos = crate::world::position(ctx, &unit);
+        if crate::world::distance_sq(ctx, leader, &unit) <= 533. * 533.
+            && crate::terrain::zone_id_at(ctx, unit.map_id, pos.x, pos.y) == Some(zone)
+            && crate::combat::valid_attack_target(ctx, leader, &unit)
+            && eventai::scourge::nearby(ctx, &unit, 16383, 25).is_empty()
+        {
+            targets.push(unit);
+        }
+    }
+    (!targets.is_empty()).then(|| targets.swap_remove(ctx.rng().gen_range(0..targets.len())))
 }
 
 impl CityAttack {
+    fn update_minions(&mut self, ctx: &ReducerContext, leader: &WorldEntity, now: u64) {
+        self.minions.retain_mut(|member| {
+            let Some(unit) = ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(member.id)
+                .filter(|u| !u.dead && u.entry == 16383)
+            else {
+                return false;
+            };
+            if ctx
+                .db
+                .game_creature_ai_summon_origin()
+                .creature_guid()
+                .find(member.id)
+                .is_none_or(|o| o.summoner_guid != leader.guid)
+            {
+                return false;
+            }
+            member.update(ctx, &unit, now);
+            true
+        });
+        if now < self.next_spawn_ms {
+            return;
+        }
+        self.next_spawn_ms = now + 2000;
+        if self.minions.len() >= 30 {
+            return;
+        }
+        let Some(target) = spawn_target(ctx, leader) else {
+            return;
+        };
+        let at = crate::world::position(ctx, &target);
+        let x = at.x + 10. + crate::combat::reach::bounding_radius(ctx, &target);
+        let z = crate::terrain::snap_z(ctx, target.map_id, target.instance_id, x, at.y, at.z);
+        let location = SummonLocation {
+            x,
+            y: at.y,
+            z,
+            orientation: at.orientation,
+            lifetime_ms: 3600000,
+            despawn: mobility::SummonDespawn::TimedOrDead,
+        };
+        if let Ok(id) = creatures::place_temporary_summon(ctx, leader, 16383, location) {
+            let _ = mobility::set_active_object(ctx, id, true);
+            let _ = mobility::set_react_state(ctx, id, creatures::CreatureReactState::Passive);
+            if let Some(unit) = ctx.db.game_world_entity().guid().find(id) {
+                let _ = spell::cast_triggered(ctx, id, 28234, unit.level as u8, id);
+                self.minions.push(CityMinion::new(id, now, true));
+            }
+        }
+    }
+
     fn members<'a>(&'a self, ctx: &'a ReducerContext) -> impl Iterator<Item = u64> + 'a {
-        self.escort.iter().copied().filter(move |&guid| {
-            guid != 0
-                && ctx
-                    .db
-                    .game_creature_ai_summon_origin()
-                    .creature_guid()
-                    .find(guid)
-                    .is_some_and(|origin| origin.summoner_guid == self.leader)
-        })
+        self.minions
+            .iter()
+            .map(|member| member.id)
+            .filter(move |&guid| {
+                guid != 0
+                    && ctx
+                        .db
+                        .game_creature_ai_summon_origin()
+                        .creature_guid()
+                        .find(guid)
+                        .is_some_and(|origin| origin.summoner_guid == self.leader)
+            })
     }
 
     fn slot(&self, guid: u64) -> Option<CreatureFormation> {
@@ -203,14 +379,7 @@ fn schedule(ctx: &ReducerContext, leader: u64, yell_ms: u64, strike_ms: u64, del
 
 #[reducer]
 pub fn scourge_city_action(ctx: &ReducerContext, action: CityAction) {
-    if !time::scheduler_authorized(ctx)
-        || ctx
-            .db
-            .game_scourge_city()
-            .leader()
-            .find(action.leader)
-            .is_none()
-    {
+    if !time::scheduler_authorized(ctx) {
         return;
     }
     let Some(unit) = ctx
@@ -225,33 +394,24 @@ pub fn scourge_city_action(ctx: &ReducerContext, action: CityAction) {
     let now = time::now_ms(ctx);
     let mut strike = action.strike_ms;
     let mut yell = action.yell_ms;
-    let at = crate::world::position(ctx, &unit);
-    for guard in
-        crate::helpers::area_candidates(ctx, unit.map_id, unit.instance_id, at.x, at.y, 25.0)
-    {
-        if matches!(
-            guard.entry,
-            13839 | 1756 | 16432 | 5624 | 7980 | 68 | 1748 | 10181 | 2425
-        ) && !guard.dead
-            && !guard.is_player()
-            && crate::world::distance_sq(ctx, &unit, &guard) <= 25.0 * 25.0
-            && ctx
-                .db
-                .game_melee_attack()
-                .attacker_guid()
-                .find(guard.guid)
-                .is_none()
-            && crate::nav::has_los(
-                ctx,
-                unit.map_id,
-                unit.instance_id,
-                at.point(),
-                crate::world::position(ctx, &guard).point(),
-            )
-        {
-            crate::combat::arm_creature_engagement(ctx, guard.guid, unit.guid, false);
-        }
-    }
+    let cities = ctx.db.game_scourge_city();
+    let Some(mut attack) = cities.leader().find(unit.guid) else {
+        return;
+    };
+    call_guards(ctx, &unit);
+    attack.update_minions(ctx, &unit, now);
+    let next = attack
+        .minions
+        .iter()
+        .fold(attack.next_spawn_ms, |due, member| {
+            let due = due.min(member.touch_ms).min(member.despawn_ms);
+            if member.pacified_until_ms == 0 {
+                due
+            } else {
+                due.min(member.pacified_until_ms)
+            }
+        });
+    cities.timer().update(attack);
     if now >= strike {
         if let Some(attack) = ctx.db.game_melee_attack().attacker_guid().find(unit.guid) {
             let _ =
@@ -268,7 +428,7 @@ pub fn scourge_city_action(ctx: &ReducerContext, action: CityAction) {
         action.leader,
         yell,
         strike,
-        (strike.min(yell) - now).min(2000) as i64,
+        (strike.min(yell).min(next) - now).min(2000) as i64,
     );
 }
 
@@ -315,6 +475,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn undercity_elite_guardians_answer_both_leader_and_minion_sight() {
+        assert!(defender(16432));
+        assert!(defender(10181));
+        assert!(!defender(16394));
+        assert!(!defender(16383));
+    }
+    #[test]
+    fn pallid_horror_only_notifies_reinforcements_to_despawn() {
+        let escort = CityMinion::new(1, 5000, false);
+        let reinforcement = CityMinion::new(2, 5000, true);
+        assert_eq!(escort.pacified_until_ms, 0);
+        assert_eq!(reinforcement.pacified_until_ms, 8000);
+        assert_eq!(escort.touch_ms, 7000);
+        assert_eq!(reinforcement.touch_ms, 7000);
+        assert_eq!(escort.despawn_ms, u64::MAX);
+        assert_eq!(reinforcement.despawn_ms, 65000);
+    }
+    #[test]
     fn each_capital_waits_past_its_deadline_and_for_the_previous_leader_to_leave() {
         assert!(!due(99, 100, false));
         assert!(!due(100, 100, false));
@@ -337,6 +515,8 @@ mod tests {
             leader: 10,
             heading: 0.5,
             escort: vec![1, 0, 3, 4, 5, 6],
+            minions: vec![],
+            next_spawn_ms: 0,
         };
         let first = attack.slot(1).unwrap();
         let fourth = attack.slot(4).unwrap();

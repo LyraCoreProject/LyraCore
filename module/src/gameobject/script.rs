@@ -249,6 +249,15 @@ pub(crate) fn is_summon(guid: u64) -> bool {
 }
 
 pub(crate) fn creator(ctx: &ReducerContext, guid: u64) -> u64 {
+    if let Some(id) = banded_local_id(super::HUNTER_TRAP_BAND, guid) {
+        use crate::hunter_trap::game_hunter_trap;
+        return ctx
+            .db
+            .game_hunter_trap()
+            .id()
+            .find(id)
+            .map_or(0, |trap| trap.owner_guid);
+    }
     if !is_summon(guid) {
         return 0;
     }
@@ -478,6 +487,7 @@ impl ObjectSummon {
             animation_progress: 100,
             respawn_min_secs: 0,
             respawn_max_secs: 0,
+            spawn_flags: 0,
             despawned: false,
         };
         // Insertion publishes the create to nearby viewers, including GAMEOBJECT_CREATED_BY.
@@ -502,11 +512,18 @@ impl ObjectSummon {
         }
         row.guid = guid;
         objects.id().update(row);
-        object.try_insert(ctx).inspect_err(|_| {
-            forget_mask(ctx, guid);
-            ctx.db.game_script_object_client().go_guid().delete(guid);
-            objects.guid().delete(guid);
-        })
+        object
+            .try_insert(ctx)
+            .inspect(|go| {
+                if go.template_entry == 175584 && go.map_id == 229 && go.instance_id != 0 {
+                    crate::encounter::dungeons::blackrock_spire::urok::created(ctx, go);
+                }
+            })
+            .inspect_err(|_| {
+                forget_mask(ctx, guid);
+                ctx.db.game_script_object_client().go_guid().delete(guid);
+                objects.guid().delete(guid);
+            })
     }
 }
 

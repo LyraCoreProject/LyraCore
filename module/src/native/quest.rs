@@ -778,6 +778,7 @@ pub(super) fn receive(
                     return Ok(());
                 };
                 crate::spell::end_feign_death(ctx, guid);
+                crate::creatures::eventai::movement::pause_for_interaction(ctx, &npc);
                 super::gossip::prepare(ctx, connection, &actor, &npc)?;
                 return Ok(());
             }

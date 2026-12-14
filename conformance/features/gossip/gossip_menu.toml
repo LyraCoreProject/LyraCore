@@ -15,6 +15,10 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/world_import_gossip_tests.rs", function = "shared_option_keeps_the_creature_and_object_starting_pairs", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "wrenix_conjures_keep_the_apparatus_as_the_triggered_cast_target", rung = "unit" },
+    { path = "importer/src/world_import_gossip_tests.rs", function = "conditional_greeting_script_stays_on_its_text_for_both_callers", rung = "unit" },
+    { path = "importer/src/world_import_gossip_tests.rs", function = "retired_flower_options_and_greetings_have_no_active_caller", rung = "unit" },
     { path = "importer/src/world_import_locales.rs", function = "quest_two_and_greetings_keep_independent_translations", rung = "unit" },
     { path = "module/tests/gossip_options.rs", function = "object_gossip_checks_directional_reactions_and_nearby_players", rung = "durable_module" },
     { path = "module/src/creatures/riggle.rs", function = "crew_keeps_gossip_and_only_offers_before_the_first_reward", rung = "unit" },
@@ -104,30 +108,6 @@ description = "Creature group conditions 57 and 58 use imported groups. Script c
 path = "module/src/condition.rs"
 symbol = "group_leader"
 evidence = "World Source 46417908 has five type 57 rows naming groups with flags 2 and one type 58 row. Compare vmangos d9173eca Conditions.cpp:632-657 and CreatureGroups.cpp LoadCreatureGroup. module/tests/conditions.rs covers membership, ungrouped creatures, death and instance isolation."
-
-[[known_gaps]]
-description = "gossip.conditional-greeting: A greeting row with an unavailable condition graph (an unsupported source condition kind or flag, a missing reference, a cycle or a bad operand) is imported but never shown, and a row naming a condition id the source lacks is read as unconditional, as vmangos does. The Module shows the satisfied greeting with the highest condition id, else the last unconditional greeting, else source default 0xffffff. The Compatibility Manifest counts these rows after a gossip reimport."
-path = "importer/src/world_import_gossip.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest gossip.conditional-greeting; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "gossip.menu-script requires a reachable menu and a fully translated greeting script. The earlier count predates command 84 and quest credit support."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "compile_script"
-evidence = "See importer/src/world_import_gossip.rs plan_with_scripts and the historical census in conformance/vmangos-port-census/gossip.md. Remeasure after reimport."
-
-[[known_gaps]]
-description = "gossip.option-script historically selected 241 of 526. The import requires a reachable menu and every command to translate for each starting pair. Both compilers now support all 19 meeting stone commands. Remeasure after reimport to count the options reachable through imported menus."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "compile_script"
-evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest gossip.option-script confirms it. conformance/vmangos-port-census/gossip.md holds the 526 before the change."
-
-[[known_gaps]]
-description = "A gossip script shared by several kinds of caller needs one relay definition that works for every starting pair. The importer refuses a script when those pairs require different instructions."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "compile_script"
-evidence = "vmangos d9173eca Player.cpp:12294-12340 starts a GameObject option from the Character and a greeting from the object. gameobject_gossip_compiles_for_each_starting_pair checks the shared definition restriction."
 
 [[known_gaps]]
 description = "The Lore Keeper recordings exercise option scripts, and quest_area_condition sends CMSG_QUESTGIVER_HELLO. Selecting a plain option with action_menu_id 0, running a greeting script and receiving a point of interest remain unverified. The 30-yard refusal leaves the range boundary open."

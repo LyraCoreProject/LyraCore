@@ -22,7 +22,6 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
     }
     let mut links = Vec::new();
     let mut abilities = HashSet::new();
-    let mut missing_ranks = Vec::new();
     for row in source
         .columns("skill_line_ability", &["spell_id", "superseded_by_spell"])?
         .iter()
@@ -31,22 +30,20 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
         let next: u32 = row.number("superseded_by_spell")?;
         abilities.insert(id);
         if next != 0 {
-            if !known(id) || !known(next) {
-                missing_ranks.push(format!("{id}:{next}"));
-                continue;
-            }
+            // GetSpellBookSuccessorSpellId reads even an obsolete forward id.
             links.push((id, next));
         }
     }
     let successors = book_successors(&links)?;
     // LoadSpellChains skips obsolete forward targets with no ability row of their own.
     // They still retire the old spell in the book (e.g. Scare Beast 1513 -> 1528).
-    links.retain(|&(_, next)| abilities.contains(&next));
+    // LoadSpellChains ignores missing templates on either end. A book link alone
+    // never grants the absent spell or synthesizes a chain row.
+    links.retain(|&(id, next)| known(id) && known(next) && abilities.contains(&next));
     chains.extend(derived_spell_rank_rows(&links, &explicit)?);
 
     let mut learns = Vec::new();
     let mut parents = HashSet::new();
-    let mut inactive = Vec::new();
     for row in source.rows("spell_learn_spell")?.iter() {
         let parent: u32 = row.number("entry")?;
         let learn: u32 = row.number("SpellID")?;
@@ -59,16 +56,14 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
             active <= 1,
             "spell_learn_spell {parent}: unknown Active {active}"
         );
-        if active == 0 {
-            inactive.push(format!("{parent}:{learn}"));
-        }
         parents.insert(parent);
         let id = learns.len() + 1;
         learns.push(
             Row::new()
                 .with("id", id)
                 .with("parent_spell", parent)
-                .with("learn_spell", learn),
+                .with("learn_spell", learn)
+                .with("inactive", active == 0),
         );
     }
     use lyracore_shared::constants::armor_proficiency as armor;
@@ -82,12 +77,13 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
                 Row::new()
                     .with("id", id)
                     .with("parent_spell", parent)
-                    .with("learn_spell", learn),
+                    .with("learn_spell", learn)
+                    .with("inactive", false),
             );
         }
     }
 
-    let (procs, unsupported) = procs(source, &catalogue)?;
+    let procs = procs(source, &catalogue)?;
     let mut enchant_rates = Vec::new();
     for row in source.rows("spell_proc_item_enchant")?.iter() {
         let id: u32 = row.number("entry")?;
@@ -132,9 +128,6 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
         loads,
         world_source_manifest: Some(serde_json::to_string_pretty(
             &serde_json::json!({"format_version":1,"source":"vmangos","family":"spellmeta","patch":10,"client_build":5875,"findings":[
-                {"code":"spellmeta.inactive-learn","classification":"unsupported","occurrences":inactive.len(),"source_ids":inactive},
-            {"code":"spellmeta.proc-mask","classification":"unsupported","occurrences":unsupported.len(),"source_ids":unsupported},
-            {"code":"spellmeta.missing-rank-spell","classification":"unsupported","occurrences":missing_ranks.len(),"source_ids":missing_ranks}
             ]}),
         )?),
         ..Default::default()
@@ -247,12 +240,8 @@ const SHADOW_BOLT_WHIRL_TURNS: [(u32, i16); 8] = [
     (24838, -45),
 ];
 
-fn procs(
-    source: &impl TableRows,
-    catalogue: &spell::SpellCatalogue,
-) -> Result<(Vec<Row>, Vec<u32>)> {
+fn procs(source: &impl TableRows, catalogue: &spell::SpellCatalogue) -> Result<Vec<Row>> {
     let mut rows = Vec::new();
-    let mut unsupported = Vec::new();
     for row in source.rows("spell_proc_event")?.iter() {
         let id: u32 = row.number("entry")?;
         anyhow::ensure!(
@@ -268,17 +257,14 @@ fn procs(
             row.number("SpellFamilyMask1")?,
             row.number("SpellFamilyMask2")?,
         ];
-        let masks: BTreeSet<_> = if masks.iter().all(|mask| *mask == masks[0]) {
-            BTreeSet::from([masks[0]])
-        } else {
-            catalogue
-                .proc_effects
-                .get(&id)
-                .into_iter()
-                .flatten()
-                .map(|&index| masks[index])
-                .collect()
-        };
+        // Keep the legacy mask for single-effect readers. The Module freezes
+        // the exact mask of each effect, including a zero (unrestricted) mask.
+        let primary = catalogue
+            .proc_effects
+            .get(&id)
+            .and_then(|slots| slots.first())
+            .copied()
+            .unwrap_or(0);
         let flags: u32 = row.number("procFlags")?;
         let extra: u32 = row.number("procEx")?;
         let ppm: f32 = row.number("ppmRate")?;
@@ -291,11 +277,6 @@ fn procs(
         let cooldown = cooldown
             .checked_mul(1000)
             .context("spell_proc_event cooldown exceeds milliseconds")?;
-        if masks.len() != 1 {
-            unsupported.push(id);
-            continue;
-        }
-        let mask = masks.first().unwrap();
         let chance = chance.round().clamp(0.0, 100.0) as u8;
         rows.push(
             Row::new()
@@ -304,13 +285,17 @@ fn procs(
                 .with("proc_ex", extra)
                 .with("school_mask", school)
                 .with("family_name", family)
-                .with("family_flags", *mask)
+                .with("family_flags", masks[primary])
                 .with("ppm_rate", ppm)
                 .with("custom_chance", chance)
-                .with("icd_ms", cooldown),
+                .with("icd_ms", cooldown)
+                .with("effect_masks", true)
+                .with("mask_0", masks[0])
+                .with("mask_1", masks[1])
+                .with("mask_2", masks[2]),
         );
     }
-    Ok((rows, unsupported))
+    Ok(rows)
 }
 
 #[cfg(test)]
@@ -467,11 +452,11 @@ pub(crate) mod tests {
         }
         assert_eq!(
             rows("game_spell_proc_event"),
-            ["spell_id=10,proc_flags=64,proc_ex=2,school_mask=4,family_name=3,family_flags=5,ppm_rate=1.5,custom_chance=13,icd_ms=2000"]
+            ["spell_id=10,proc_flags=64,proc_ex=2,school_mask=4,family_name=3,family_flags=5,ppm_rate=1.5,custom_chance=13,icd_ms=2000,effect_masks=true,mask_0=5,mask_1=99,mask_2=88"]
         );
         assert_eq!(
             rows("game_spell_learn"),
-            ["id=1,parent_spell=10,learn_spell=20"]
+            ["id=1,parent_spell=10,learn_spell=20,inactive=true"]
         );
         assert_eq!(
             rows("game_spell_book_successor"),
@@ -494,12 +479,23 @@ pub(crate) mod tests {
             rows("game_spell_cone"),
             ["spell_id=20,cone_degrees=-120,turn_degrees=0"]
         );
-        let manifest: serde_json::Value =
-            serde_json::from_str(plan.world_source_manifest.as_ref().unwrap()).unwrap();
-        assert_eq!(
-            manifest["findings"][0]["source_ids"],
-            serde_json::json!(["10:20"])
-        );
+    }
+
+    #[test]
+    fn inactive_links_remain_known_dependencies_without_a_book_grant() {
+        let source = fixture();
+        source
+            .fixture_connection()
+            .execute("INSERT INTO spell_learn_spell VALUES (10,30,1,0,5875)", [])
+            .unwrap();
+        let plan = plan(&source).unwrap();
+        let rows = crate::load::loaded_text(&plan.loads, "game_spell_learn");
+        assert!(rows
+            .iter()
+            .any(|r| r.ends_with("learn_spell=20,inactive=true")));
+        assert!(rows
+            .iter()
+            .any(|r| r.ends_with("learn_spell=30,inactive=false")));
     }
 
     #[test]
@@ -564,7 +560,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn distinct_active_proc_masks_are_reported_without_loading_a_broader_mask() {
+    fn distinct_active_proc_masks_survive_in_slot_order() {
         let source = fixture();
         let connection = source.fixture_connection();
         connection
@@ -574,32 +570,26 @@ pub(crate) mod tests {
             )
             .unwrap();
         let plan = plan(&source).unwrap();
-        assert!(crate::load::loaded_text(&plan.loads, "game_spell_proc_event").is_empty());
-        assert!(plan
-            .world_source_manifest
-            .unwrap()
-            .contains("spellmeta.proc-mask"));
+        let rows = crate::load::loaded_text(&plan.loads, "game_spell_proc_event");
+        assert!(rows[0].ends_with("effect_masks=true,mask_0=5,mask_1=99,mask_2=88"));
     }
 
     #[test]
-    fn rank_links_to_absent_spells_are_reported_without_phantom_ranks() {
+    fn absent_forward_spell_is_a_book_successor_but_never_a_rank() {
         let source = fixture();
         let connection = source.fixture_connection();
         connection
             .execute("INSERT INTO skill_line_ability VALUES (2,5875,40,999)", [])
             .unwrap();
         let plan = plan(&source).unwrap();
-        assert!(!plan
-            .loads
-            .iter()
-            .flat_map(crate::load::TableLoad::text)
-            .any(|row| row.contains("=999,") || row.ends_with("=999")));
-        let manifest: serde_json::Value =
-            serde_json::from_str(plan.world_source_manifest.as_ref().unwrap()).unwrap();
-        assert_eq!(
-            manifest["findings"][2]["source_ids"],
-            serde_json::json!(["40:999"])
+        assert!(
+            crate::load::loaded_text(&plan.loads, "game_spell_book_successor")
+                .iter()
+                .any(|row| row == "spell_id=40,successor_spell_id=999")
         );
+        assert!(!crate::load::loaded_text(&plan.loads, "game_spell_chain")
+            .iter()
+            .any(|row| row.contains("999")));
     }
 
     #[test]

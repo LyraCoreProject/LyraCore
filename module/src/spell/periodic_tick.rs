@@ -23,6 +23,8 @@ pub struct PeriodicTickSchedule {
 pub struct ChannelRange {
     #[primary_key]
     pub aura_id: u64,
+    #[default(0i64)]
+    pub next_visual_micros: i64,
 }
 
 crate::outside_table_catalog!(game_periodic_tick_schedule, game_channel_range);
@@ -43,7 +45,10 @@ pub(crate) fn arm_for(ctx: &ReducerContext, aura: &Aura) {
     {
         let checks = ctx.db.game_channel_range();
         if checks.aura_id().find(aura.id).is_none() {
-            checks.insert(ChannelRange { aura_id: aura.id });
+            checks.insert(ChannelRange {
+                aura_id: aura.id,
+                next_visual_micros: 0,
+            });
             arm(ctx, crate::time::now(ctx).to_micros_since_unix_epoch() + 1);
         }
     }
@@ -80,6 +85,34 @@ pub(super) fn arm_next_expiry(ctx: &ReducerContext, now: Timestamp) {
     if let Some(end) = next {
         arm(ctx, end);
     }
+}
+
+const VISUAL_INTERVAL: i64 = 800_000;
+
+// One visual timer per channel, even when several targets carry its Auras.
+pub(super) fn start_visual(ctx: &ReducerContext, caster: u64, spell: &crate::Spell) {
+    if lyracore_shared::spell_custom::channel_kit(spell.custom_flags) == 0 {
+        return;
+    }
+    let Some(aura_id) = super::control::channel_auras(ctx, caster)
+        .filter(|aura| aura.spell_id == spell.spell_id)
+        .map(|aura| aura.id)
+        .min()
+    else {
+        return;
+    };
+    let next_visual_micros = crate::time::now(ctx).to_micros_since_unix_epoch() + VISUAL_INTERVAL;
+    let checks = ctx.db.game_channel_range();
+    let timer = ChannelRange {
+        aura_id,
+        next_visual_micros,
+    };
+    if checks.aura_id().find(aura_id).is_some() {
+        checks.aura_id().update(timer);
+    } else {
+        checks.insert(timer);
+    }
+    arm(ctx, next_visual_micros);
 }
 
 /// Whether the wake deals the Aura's next tick: one owed, unless a Ground Area's pass ticks it.
@@ -191,6 +224,19 @@ fn check_channel_ranges(ctx: &ReducerContext, now: Timestamp) {
         {
             checks.aura_id().delete(id);
             super::control::end_channel(ctx, aura.caster_guid, aura.spell_id);
+            continue;
+        }
+        if let Some(mut timer) = checks.aura_id().find(id).filter(|row| {
+            row.next_visual_micros > 0 && row.next_visual_micros <= now.to_micros_since_unix_epoch()
+        }) {
+            let kit = spell.map_or(0, |spell| {
+                lyracore_shared::spell_custom::channel_kit(spell.custom_flags)
+            });
+            if kit != 0 {
+                crate::native::spell::play_visual(ctx, aura.caster_guid, kit);
+            }
+            timer.next_visual_micros = now.to_micros_since_unix_epoch() + VISUAL_INTERVAL;
+            checks.aura_id().update(timer);
         }
     }
 }

@@ -84,6 +84,27 @@ pub(crate) fn send(
         return;
     };
     let focus = focus_of(ctx, &caster, effect).ok().flatten();
+    if event_id == 4777 && caster.map_id == 229 {
+        return crate::encounter::dungeons::blackrock_spire::urok::destroyed(ctx, caster_guid);
+    }
+    if matches!(event_id, 8420 | 8428) && caster.map_id == 429 {
+        if let Some(focus) = focus {
+            crate::encounter::dungeons::dire_maul::ritual::start(ctx, &caster, &focus, event_id);
+        }
+        return;
+    }
+    if event_id == 5246 {
+        return crate::creatures::u2_d::draw_water_sample(ctx, &caster);
+    }
+    if event_id == 8502 && caster.map_id == 109 {
+        if focus.is_some() {
+            crate::encounter::dungeons::sunken_temple::hakkar::start(ctx, &caster);
+        }
+        return;
+    }
+    if event_id == 9104 && caster.map_id == crate::encounter::dungeons::zulgurub::MAP {
+        return crate::encounter::dungeons::zulgurub::fished(ctx, &caster);
+    }
     let unit = if targetless(effect) { 0 } else { target };
     dispatch(
         ctx,

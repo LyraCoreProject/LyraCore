@@ -154,6 +154,10 @@ pub(crate) fn reset(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
     if unit.map_id != MAP || unit.instance_id == 0 || unit.dead {
         return false;
     }
+    if unit.entry == 12435 && !unit.in_combat() {
+        super::ruins::chase(ctx, unit.guid, true);
+        prepare_orb(ctx, unit);
+    }
     if unit.entry != TECH {
         victor::reset(ctx, unit);
         return false;
@@ -207,6 +211,9 @@ pub(crate) fn reset(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
 }
 
 pub(crate) fn ignores_sight(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
+    if unit.entry == ORB_TRIGGER && unit.map_id == MAP {
+        return true;
+    }
     unit.map_id == MAP
         && unit.entry == TECH
         && ctx
@@ -474,6 +481,65 @@ pub struct Wave {
 }
 crate::outside_table_catalog!(game_blackwing_wave);
 
+const ORB_TRIGGER: u32 = 14453;
+
+fn trigger(ctx: &ReducerContext, instance: u64) -> Option<WorldEntity> {
+    ctx.db
+        .game_world_entity()
+        .by_entry()
+        .filter(ORB_TRIGGER)
+        .find(|u| u.map_id == MAP && u.instance_id == instance && !u.dead)
+}
+
+fn orb_locked(ctx: &ReducerContext, object: &crate::GameObject, locked: bool) {
+    use crate::{game_gameobject_template, gameobject::script};
+    if let Some(template) = ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(object.template_entry)
+    {
+        let flags = script::flags(ctx, object.guid, template.flags);
+        let next = if locked { flags | 0x10 } else { flags & !0x10 };
+        if next != flags {
+            script::set_flags(ctx, object, next);
+        }
+    }
+}
+
+// SituationInitiale summons the invisible channeler. The orb can load after
+// Razorgore, so retry on the first pull when the spawn hook found no object.
+pub(crate) fn prepare_orb(ctx: &ReducerContext, boss: &WorldEntity) {
+    let Some(object) = orb(ctx, boss.instance_id).filter(|o| !o.despawned) else {
+        return;
+    };
+    orb_locked(ctx, &object, false);
+    if trigger(ctx, boss.instance_id).is_some() {
+        return;
+    }
+    let location = SummonLocation {
+        x: object.x,
+        y: object.y,
+        z: object.z,
+        orientation: object.orientation,
+        lifetime_ms: 0,
+        despawn: SummonDespawn::Manual,
+    };
+    match super::place_temporary_summon(ctx, boss, ORB_TRIGGER, location) {
+        Ok(guid) => {
+            if let Some(mut unit) = ctx.db.game_world_entity().guid().find(guid) {
+                unit.display_id = 11686;
+                unit.unit_flags |= lyracore_shared::constants::unit_flags::NOT_SELECTABLE;
+                unit.update(ctx);
+                super::ruins::chase(ctx, guid, false);
+                eventai::mobility::set_auto_attack(ctx, guid, false);
+                crate::native::aura::channel_values(ctx, guid, Some(boss.guid), 23014);
+            }
+        }
+        Err(error) => spacetimedb::log::warn!("Orb of Domination: {error}"),
+    }
+}
+
 pub(crate) fn start_waves(ctx: &ReducerContext, boss: &WorldEntity) {
     let rows = ctx.db.game_blackwing_wave();
     if rows.instance_id().find(boss.instance_id).is_some() {
@@ -487,6 +553,11 @@ pub(crate) fn start_waves(ctx: &ReducerContext, boss: &WorldEntity) {
         next_wave: now + 45000,
         controller: 0,
     });
+    prepare_orb(ctx, boss);
+    let channeler = trigger(ctx, boss.instance_id);
+    if let Some(unit) = &channeler {
+        eventai::start_zone_combat(ctx, unit.guid);
+    }
     for guard in ctx
         .db
         .game_world_entity()
@@ -496,15 +567,22 @@ pub(crate) fn start_waves(ctx: &ReducerContext, boss: &WorldEntity) {
             matches!(u.entry, 12557 | 14456)
                 && !u.dead
                 && !u.in_combat()
-                && world::distance_sq(ctx, boss, u) <= 150.0 * 150.0
+                && world::distance_sq(ctx, channeler.as_ref().unwrap_or(boss), u) <= 150.0 * 150.0
         })
     {
         eventai::start_zone_combat(ctx, guard.guid);
+        if guard.entry == 12557 {
+            crate::native::aura::channel_values(ctx, guard.guid, None, 0);
+        }
     }
 }
 
 pub(crate) fn stop_waves(ctx: &ReducerContext, instance: u64) {
     ctx.db.game_blackwing_wave().instance_id().delete(instance);
+    if let Some(unit) = trigger(ctx, instance) {
+        crate::native::aura::channel_values(ctx, unit.guid, None, 0);
+        super::despawn_creature_entity(ctx, unit.guid);
+    }
 }
 
 fn orb(ctx: &ReducerContext, instance: u64) -> Option<crate::GameObject> {
@@ -536,6 +614,7 @@ pub(crate) fn retreat(ctx: &ReducerContext, instance: u64) {
     let Some(orb) = orb(ctx, instance) else {
         return;
     };
+    orb_locked(ctx, &orb, true);
     let origins = ctx.db.game_creature_ai_summon_origin();
     for mut add in troops(ctx, &orb, 250.0) {
         let guid = add.guid;
@@ -554,13 +633,14 @@ pub(crate) fn retreat(ctx: &ReducerContext, instance: u64) {
 }
 
 // trigger_orb_of_commandAI::PhaseSwitch runs after the egg has stripped possession.
-pub(crate) fn restore_razorgore(ctx: &ReducerContext, wave: Wave) {
+pub(crate) fn restore_razorgore(ctx: &ReducerContext, wave: &Wave) {
     let units = ctx.db.game_world_entity();
     if units.guid().find(wave.boss).is_none_or(|u| {
         u.dead || u.entry != 12435 || u.instance_id != wave.instance_id || u.map_id != MAP
     }) {
         return;
     }
+    super::ruins::chase(ctx, wave.boss, true);
     let (reset, target) = wave.phase_threat(units.guid().find(wave.controller));
     threat::scale_all_threat(ctx, reset);
     if let Some((guid, amount)) = target {
@@ -597,8 +677,8 @@ fn gate_entry(count: usize, roll: u32) -> u32 {
 }
 
 impl Wave {
-    fn spawn(&self, ctx: &ReducerContext, boss: &WorldEntity) {
-        // The native orb object owns the waves in place of the invisible trigger.
+    fn spawn(&self, ctx: &ReducerContext) {
+        let channeler = trigger(ctx, self.instance_id);
         let Some(orb) = orb(ctx, self.instance_id) else {
             return;
         };
@@ -620,12 +700,16 @@ impl Wave {
                     lifetime_ms: 0,
                     despawn: SummonDespawn::AtDeath,
                 };
-                match place_object_summon(ctx, &orb, entry, location) {
+                let summon = match &channeler {
+                    Some(unit) => super::place_temporary_summon(ctx, unit, entry, location),
+                    None => place_object_summon(ctx, &orb, entry, location),
+                };
+                match summon {
                     Ok(guid) => {
                         count += 1;
                         eventai::start_zone_combat(ctx, guid);
-                        cycle::direct_attack(ctx, guid, boss.guid);
-                        threat::add_threat(ctx, guid, boss.guid, 10);
+                        cycle::direct_attack(ctx, guid, self.boss);
+                        threat::add_threat(ctx, guid, self.boss, 10);
                     }
                     Err(error) => {
                         spacetimedb::log::warn!("Blackwing reinforcement {entry}: {error}")
@@ -635,17 +719,25 @@ impl Wave {
         }
     }
 
-    fn control(&mut self, ctx: &ReducerContext) {
+    fn control(&mut self, ctx: &ReducerContext, mut boss: WorldEntity) {
         let controller = spell::charm::held(ctx, self.boss)
             .filter(|c| c.spell_id == 19832)
             .map_or(0, |c| c.charmer_guid);
-        if controller == self.controller {
+        if controller == 0 && self.controller == 0 {
             return;
         }
-        let Some(orb) = orb(ctx, self.instance_id) else {
-            return;
-        };
-        for add in troops(ctx, &orb, 150.0) {
+        let entering = controller != 0 && controller != self.controller;
+        if entering {
+            super::ruins::chase(ctx, self.boss, false);
+            leg::stop(ctx, &mut boss);
+        }
+        if possession_health(&mut boss, controller != 0) || entering {
+            boss.update(ctx);
+        }
+        let nearby = orb(ctx, self.instance_id)
+            .map(|orb| troops(ctx, &orb, 150.0))
+            .unwrap_or_default();
+        for add in nearby {
             if controller == 0 {
                 clear_threat(ctx, add.guid, self.boss);
             } else {
@@ -656,8 +748,28 @@ impl Wave {
                 }
             }
         }
+        if controller == 0 {
+            if let Some(unit) = trigger(ctx, self.instance_id) {
+                crate::native::aura::channel_values(ctx, unit.guid, None, 0);
+            }
+            restore_razorgore(ctx, self);
+        }
         self.controller = controller;
     }
+}
+
+fn possession_health(boss: &mut WorldEntity, held: bool) -> bool {
+    let max = if held {
+        225_000
+    } else {
+        crate::instance::blackwing_lair::MAX_HEALTH_DURING_POSSESSION
+    };
+    if boss.max_health == max {
+        return false;
+    }
+    boss.max_health = max;
+    boss.health = boss.health.min(max);
+    true
 }
 
 pub(crate) fn update(ctx: &ReducerContext, scope: &TickScope) {
@@ -679,7 +791,15 @@ pub(crate) fn update(ctx: &ReducerContext, scope: &TickScope) {
             stop_waves(ctx, wave.instance_id);
             continue;
         };
-        wave.control(ctx);
+        // Character death removes its charm before the next encounter tick.
+        if wave.controller != 0
+            && units.guid().find(wave.controller).is_some_and(|u| u.dead)
+            && threat::threat_list_len(ctx, wave.boss) == 0
+        {
+            combat::swing::evade_one(ctx, wave.boss);
+            continue;
+        }
+        wave.control(ctx, boss);
         let spawn = now > wave.next_wave;
         if spawn {
             wave.next_wave = now + 15000;
@@ -687,7 +807,7 @@ pub(crate) fn update(ctx: &ReducerContext, scope: &TickScope) {
         wave.due_ms = now + 1;
         let wave = waves.instance_id().update(wave);
         if spawn {
-            wave.spawn(ctx, &boss);
+            wave.spawn(ctx);
         }
     }
     let rows = ctx.db.game_blackwing_technician();
@@ -737,6 +857,19 @@ pub(crate) fn update(ctx: &ReducerContext, scope: &TickScope) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn possession_caps_health_and_release_does_not_heal() {
+        let mut boss = WorldEntity::blank(12, MAP, 7, [0.0; 4]);
+        boss.max_health = 450_000;
+        boss.health = 310_000;
+        assert!(possession_health(&mut boss, true));
+        assert_eq!((boss.max_health, boss.health), (225_000, 225_000));
+        boss.health = 100_000;
+        assert!(!possession_health(&mut boss, true));
+        assert!(possession_health(&mut boss, false));
+        assert_eq!((boss.max_health, boss.health), (450_000, 100_000));
+    }
+
     #[test]
     fn final_egg_resets_threat_even_when_the_controller_has_left() {
         let wave = Wave {

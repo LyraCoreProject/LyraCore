@@ -225,3 +225,23 @@ mod tests {
         assert!(decode_money_share("-1").is_none());
     }
 }
+
+// Preserve legacy basis-point rolls and their deterministic input stream. Below one
+// basis point store the cutoff on the full u32 draw, tagged outside 0..=10000.
+const FINE_CHANCE: u32 = 1 << 31;
+
+pub fn independent_chance(percent: f64) -> u32 {
+    if percent > 0.0 && percent < 0.01 {
+        FINE_CHANCE | ((percent / 100.0 * 4294967296.0).round() as u32).max(1)
+    } else {
+        (percent * 100.0).round().clamp(0.0, 10000.0) as u32
+    }
+}
+
+pub fn independent_drop(chance: u32, draw: u32) -> bool {
+    if chance & FINE_CHANCE != 0 {
+        draw < (chance & !FINE_CHANCE)
+    } else {
+        draw % 10000 < chance
+    }
+}

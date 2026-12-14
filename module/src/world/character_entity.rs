@@ -5,7 +5,7 @@ use crate::{game_active_taxi_flight, game_race_info, game_world_entity, Characte
 
 // Minimal worlds can omit game_race_info. Use the playable races' 1.12 ChrRaces.FactionID
 // values in that case, retaining the human default for unknown races.
-fn character_faction(race: u8, info: Option<&crate::config::RaceInfo>) -> u32 {
+pub(crate) fn character_faction(race: u8, info: Option<&crate::config::RaceInfo>) -> u32 {
     if let Some(info) = info {
         return info.faction_template;
     }
@@ -151,6 +151,7 @@ mod tests {
             male_display: 59,
             female_display: 60,
             faction_template: 35,
+            res_sickness_spell: 15007,
         };
         assert_eq!(super::character_faction(custom.race, Some(&custom)), 35);
     }

@@ -353,6 +353,7 @@ pub fn debug_spawn_gameobject_at_feet(
         animation_progress: 100,
         respawn_min_secs: 0,
         respawn_max_secs: 0,
+        spawn_flags: 0,
         despawned: false,
     }
     .try_insert(ctx)?;
@@ -891,6 +892,7 @@ pub fn debug_setup_gather_pool(
             animation_progress: 100,
             respawn_min_secs: 0,
             respawn_max_secs: 0,
+            spawn_flags: 0,
         });
         count += 1;
     }
@@ -974,6 +976,7 @@ pub fn debug_engage(
         swing_check_ms: 0,
         swing_interval_ms: 0,
         offhand_swing_interval_ms: 0,
+        unreachable_since_ms: 0,
     };
     if melee.attacker_guid().find(attacker_guid).is_some() {
         crate::MeleeAttack::update(ctx, row);

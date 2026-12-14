@@ -31,6 +31,11 @@ const MAP: u32 = 533;
 const FISSURE: u32 = 16129;
 const SLUDGE: u32 = 16142;
 const SHADE: u32 = 16164;
+const SPIRIT: u32 = 16449;
+
+fn opens_portal(entry: u32) -> bool {
+    matches!(entry, SHADE | SPIRIT)
+}
 const PORTAL: u32 = 16420;
 const STALK: u32 = 16236;
 const LOATHEB: u32 = 16011;
@@ -112,7 +117,7 @@ pub(super) fn forget(ctx: &ReducerContext, guid: u64) {
 pub(super) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayload) {
     if matches!(
         death.entry,
-        FISSURE | TUNNEL | SHADE | STALK | CHOW | SLIME | BLUE | GREEN | RED | ABOMINATION
+        FISSURE | TUNNEL | SHADE | SPIRIT | STALK | CHOW | SLIME | BLUE | GREEN | RED | ABOMINATION
     ) {
         forget(ctx, death.creature_guid);
     }
@@ -186,7 +191,7 @@ pub(super) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
                 let _ = mobility::force_despawn(ctx, unit.guid, 0);
             }
         }
-        SHADE => {
+        SHADE | SPIRIT => {
             forget(ctx, unit.guid);
             cast(ctx, unit, 18950, unit.guid, Triggered);
         }
@@ -249,7 +254,7 @@ pub(super) fn reset(ctx: &ReducerContext, unit: &WorldEntity) {
                 }
             }
         }
-        SHADE => forget(ctx, guid),
+        SHADE | SPIRIT => forget(ctx, guid),
         SLIME | BLUE | GREEN | RED => {
             forget(ctx, guid);
             color(ctx, unit);
@@ -319,12 +324,12 @@ pub(super) fn aggro(ctx: &ReducerContext, unit: &WorldEntity, target: u64) {
                 combat::answer_creature_help(ctx, boss.guid, target);
             }
         }
-        SHADE | SLIME | BLUE | GREEN | RED => {
+        SHADE | SPIRIT | SLIME | BLUE | GREEN | RED => {
             let rows = ctx.db.game_naxx_hazard();
             if rows.creature_guid().find(unit.guid).is_none() {
-                let delay = if unit.entry == SHADE { 5001 } else { 0 };
+                let delay = if opens_portal(unit.entry) { 5001 } else { 0 };
                 rows.insert(NaxxHazard::new(unit, time::now_ms(ctx) + delay));
-                if unit.entry != SHADE {
+                if !opens_portal(unit.entry) {
                     assistance::call_for_help(ctx, unit.guid, target, Some(10.0));
                 }
             }
@@ -562,7 +567,7 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
                 chase(ctx, &unit, gluth);
             }
             STALK => stalk(ctx, &unit, row.submerge_ms <= now),
-            SHADE | SLIME | BLUE | GREEN | RED => {
+            SHADE | SPIRIT | SLIME | BLUE | GREEN | RED => {
                 if ctx
                     .db
                     .game_melee_attack()
@@ -572,7 +577,7 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
                 {
                     continue;
                 }
-                if unit.entry == SHADE {
+                if opens_portal(unit.entry) {
                     let Ok(portal) = place_temporary_summon(
                         ctx,
                         &unit,
@@ -688,7 +693,11 @@ mod tests {
     }
 
     #[test]
-    fn shade_opens_a_timed_portal_at_its_current_position() {
+    fn both_naxxramas_spirits_open_a_timed_portal_at_their_current_position() {
+        assert!(opens_portal(16449));
+        assert!(opens_portal(16164));
+        assert!(!opens_portal(PORTAL));
+        assert!(!opens_portal(SLIME));
         let shade = WorldEntity::blank(1, MAP, 1, [2., 3., 4., 1.5]);
         let summon = portal_at(Position::stored(&shade));
         assert_eq!(

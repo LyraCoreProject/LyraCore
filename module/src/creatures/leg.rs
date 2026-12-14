@@ -47,17 +47,39 @@ impl Course {
         duration_ms: u32,
         run: bool,
     ) -> Self {
+        if super::alterac_troops::rider(mover) {
+            return Self::straight((to.0, to.1, z_fallback), duration_ms, true);
+        }
         let z = if mover.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0 {
             z_fallback
         } else {
             crate::terrain::snap_z(ctx, mover.map_id, mover.instance_id, to.0, to.1, z_fallback)
         };
+        if mover.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT == 0
+            && mover.unit_flags & 0x8000 != 0
+            && super::habitat::swims(super::habitat::of(ctx, mover))
+        {
+            if let Some(surface) = crate::terrain::liquid_level_at(ctx, mover.map_id, to.0, to.1)
+                .filter(|&level| crate::terrain::swimmable(z, level, None))
+            {
+                return Self::straight(
+                    (to.0, to.1, z_fallback.clamp(z, surface)),
+                    duration_ms,
+                    run,
+                );
+            }
+        }
         Self::straight((to.0, to.1, z), duration_ms, run)
     }
 
     /// Stamps `leg_ends_ms`, so the creature's idle passes leave the leg alone until it lands.
     pub(crate) fn held_until_landed(mut self, held: bool) -> Self {
         self.held_until_landed = held;
+        self
+    }
+
+    pub(super) fn flying(mut self, flying: bool) -> Self {
+        self.flying = flying;
         self
     }
 
@@ -148,8 +170,8 @@ pub(crate) fn begin(ctx: &ReducerContext, mover: &mut WorldEntity, course: Cours
         .map_or((x, y), |point| (point.x, point.y));
     CreatureSpline {
         run: course.run,
-        flying: course.flying,
-        ignore_ground: course.ignore_ground,
+        flying: course.flying || super::alterac_troops::rider(mover),
+        ignore_ground: course.ignore_ground || super::alterac_troops::rider(mover),
         facing: course.final_facing.is_some(),
         facing_angle: course.final_facing.unwrap_or_default(),
         path: course.path,
@@ -289,7 +311,7 @@ impl ScriptedMove {
         self.start_facing(ctx, creature_guid, None)
     }
 
-    pub(super) fn start_facing(
+    pub(crate) fn start_facing(
         &self,
         ctx: &ReducerContext,
         creature_guid: u64,
@@ -313,6 +335,19 @@ impl ScriptedMove {
         else {
             return Ok(());
         };
+        if self.pathfinding
+            && options & (0x08 | 0x40) == 0
+            && !super::habitat::accessible(
+                ctx,
+                mover.map_id,
+                super::habitat::of(ctx, &mover),
+                x,
+                y,
+                Some(z),
+            )
+        {
+            return Ok(());
+        }
         let from = (mover.x, mover.y, mover.z);
         let distance = flat.hypot(z - mover.z);
         let route = (self.pathfinding && flat > f32::EPSILON)

@@ -4,7 +4,6 @@ use std::path::Path;
 
 use anyhow::{ensure, Context, Result};
 
-use crate::dump::TableRows;
 use crate::world_source::{Row, WorldSource};
 
 #[derive(Clone, Copy)]
@@ -262,7 +261,7 @@ pub(crate) fn run(source: &Path, client: &Path, sha: &str) -> Result<String> {
     for spec in comparisons() {
         let bytes = chain.read_file(&format!("DBFilesClient\\{}.dbc", spec.client))?;
         let client = Records::read(&bytes, spec.width).with_context(|| spec.client)?;
-        let rows = source.rows(spec.source)?;
+        let rows = source.raw_rows(spec.source)?;
         output.push_str(&compare(&spec, &client, &rows)?);
     }
     Ok(output)

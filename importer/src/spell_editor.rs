@@ -150,10 +150,7 @@ fn compile(
         "provide 1 through 64 spell rows"
     );
     // The editor starts from the effective row. Reapplying World Source mods would undo edits.
-    let (spells, manifest) = crate::vmangos_spell::read_with_mods(
-        &source_rows(&source)?,
-        &crate::vmangos_spell::SpellMods::default(),
-    )?;
+    let (spells, manifest) = crate::vmangos_spell::read(&source_rows(&source)?)?;
     let ids = check_spells(&spells, &tables)?;
     tables.spells = spells;
     let curated =
@@ -302,9 +299,7 @@ fn effective_row(source: &impl TableRows, id: u32) -> Result<BTreeMap<String, St
         .iter()
         .find(|r| r.number::<u32>("entry").ok() == Some(id))
         .with_context(|| format!("World Source has no spell {id} for build 5875"))?;
-    crate::vmangos_spell::SpellMods::load(source)?
-        .apply(row)?
-        .named_values()
+    row.named_values()
 }
 
 #[cfg(test)]
@@ -355,6 +350,36 @@ mod tests {
             visuals: wow_dbc::vanilla_tables::spell_visual::SpellVisual { rows: vec![] },
         };
         (row, tables)
+    }
+
+    #[test]
+    fn dependency_projections_and_editor_share_modified_and_created_templates() {
+        let source = crate::vmangos_spell::fixture();
+        source
+            .fixture_connection()
+            .execute_batch(
+                "
+            INSERT INTO spell_mod (Id,rangeIndex) VALUES (2,7),(10,9),(11,4);
+            INSERT INTO spell_effect_mod (Id,EffectIndex,Effect) VALUES (2,0,73),(10,0,53);
+        ",
+            )
+            .unwrap();
+        let rows = source
+            .columns("spell_template", &["entry", "rangeIndex", "effect1"])
+            .unwrap();
+        assert_eq!(rows.len(), 2);
+        for (id, range, effect) in [(2, 7, 73), (10, 9, 53)] {
+            let row = rows
+                .iter()
+                .find(|r| r.number::<u32>("entry").unwrap() == id)
+                .unwrap();
+            assert_eq!(row.number::<u32>("rangeIndex").unwrap(), range);
+            assert_eq!(row.number::<u32>("effect1").unwrap(), effect);
+            let edit = effective_row(&source, id).unwrap();
+            assert_eq!(edit["effect1"], effect.to_string());
+            assert_eq!(edit["rangeIndex"], range.to_string());
+        }
+        assert!(effective_row(&source, 11).is_err());
     }
 
     #[test]

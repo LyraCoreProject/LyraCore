@@ -18,7 +18,37 @@ pub const TRIGGER_WEAPON_PROCS: u32 = 0x2000;
 // Derived after validating source flags. The packed aura_interrupt column has no free bits.
 pub const BREAK_ON_DISMOUNT: u32 = 0x8000_0000;
 pub const KNOWN: u32 = 0x3fff;
-pub const UNSUPPORTED: u32 = SEND_CHANNEL_VISUAL;
+pub const BREAK_IN_WATER: u32 = 1 << 30;
+pub const BREAK_ON_LAND: u32 = 1 << 29;
+
+// The space between the source flags and the three derived interrupt flags
+// holds the build-5875 channel visual kit (SpellVisual.dbc column 5).
+const CHANNEL_KIT_SHIFT: u32 = 14;
+const CHANNEL_KIT_MASK: u32 = 0x7fff;
+
+#[must_use]
+pub fn channel_kit(flags: u32) -> u32 {
+    if flags & SEND_CHANNEL_VISUAL == 0 {
+        0
+    } else {
+        (flags >> CHANNEL_KIT_SHIFT) & CHANNEL_KIT_MASK
+    }
+}
+
+#[must_use]
+pub fn derived_flags(interrupt: u32, kit: u32) -> u32 {
+    assert!(kit <= CHANNEL_KIT_MASK);
+    (kit << CHANNEL_KIT_SHIFT)
+        | (u32::from(interrupt & 0x40 != 0) * BREAK_ON_DISMOUNT)
+        | (u32::from(interrupt & 0x80 != 0) * BREAK_IN_WATER)
+        | (u32::from(interrupt & 0x100 != 0) * BREAK_ON_LAND)
+}
+
+/// The editor receives the compiled header including derived interrupt flags and kit.
+#[must_use]
+pub fn valid_header(flags: u32) -> bool {
+    flags & SEND_CHANNEL_VISUAL != 0 || flags & (CHANNEL_KIT_MASK << CHANNEL_KIT_SHIFT) == 0
+}
 
 #[must_use]
 pub fn is_negative(flags: u32, derived: bool) -> bool {

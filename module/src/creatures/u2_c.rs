@@ -171,47 +171,12 @@ fn arkonarin_only_attacks_the_living_spirit_in_her_own_partition() {
     assert!(!trey_target(&escort, &spirit));
 }
 
-pub(super) fn scarshield_equipment(
-    ctx: &ReducerContext,
-    unit: &crate::WorldEntity,
-) -> Option<[u32; 3]> {
-    use super::catalogue::game_creature_equipment;
-    use crate::game_creature_spawn;
-
-    scarshield_override(
-        unit.entry,
-        || {
-            let spawn = ctx.db.game_creature_spawn().guid().find(unit.guid)?;
-            Some(super::source_of(&spawn))
-        },
-        |source| {
-            let choice = ctx.db.game_creature_equipment().id().find(source)?;
-            Some([choice.main_hand, choice.off_hand, choice.ranged])
-        },
-    )
-}
-
-fn scarshield_override(
-    entry: u32,
-    spawn: impl FnOnce() -> Option<u64>,
-    equipment: impl FnOnce(u64) -> Option<[u32; 3]>,
-) -> Option<[u32; 3]> {
-    if !matches!(entry, 9097 | 9098) {
-        return None;
-    }
-    let source = spawn().filter(|id| lyracore_shared::guid::is_creature(*id))?;
-    equipment(source)
-}
-
 #[test]
 fn either_scarshield_roll_uses_the_authored_spawns_weapons() {
     use lyracore_shared::guid::creature;
     let lookup = |id| (id == creature(9097, 300451)).then_some([2711, 1900, 0]);
-    for entry in [9097, 9098] {
-        let gear = |guid| scarshield_override(entry, || Some(guid), lookup);
-        assert_eq!(gear(creature(9097, 300451)), Some([2711, 1900, 0]));
-        assert_eq!(gear(creature(9098, 42878)), None);
-        assert_eq!(gear(9097 << 8), None);
-    }
-    assert_eq!(scarshield_override(8901, || unreachable!(), lookup), None);
+    let gear = |guid| super::catalogue::spawn_override(guid, lookup);
+    assert_eq!(gear(creature(9097, 300451)), Some([2711, 1900, 0]));
+    assert_eq!(gear(creature(9098, 42878)), None);
+    assert_eq!(gear(9097 << 8), None);
 }

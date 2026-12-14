@@ -376,6 +376,7 @@ pub(crate) fn select_gate(
     // lock and Doom'rel's encounter guard even for an already displayed line.
     let visibility = if matches!(source, OptionSource::Unchecked)
         || kind == lyracore_shared::constants::gossip_condition::NEVER
+        || npc.entry == 9500
         || npc.entry == crate::encounter::blackrock_depths::DOOMREL
     {
         condition_gate(ctx, actor, npc, (kind, value1, value2))?
@@ -544,6 +545,9 @@ pub(crate) fn condition_gate(
     npc: &crate::WorldEntity,
     option: (u32, u32, u32),
 ) -> Result<Visibility, String> {
+    if npc.entry == 9500 && !crate::encounter::blackrock_depths::bar::rewarded(ctx, actor.guid) {
+        return Err("The Love Potion has not been rewarded".into());
+    }
     // Check the imported operands as well as the id before using the instance script.
     if npc.entry == crate::encounter::blackrock_depths::DOOMREL
         && option
@@ -624,6 +628,9 @@ pub(crate) fn open_entry_greeting(
     actor: &crate::WorldEntity,
     npc: &crate::WorldEntity,
 ) -> u32 {
+    if npc.entry == 9500 {
+        return crate::encounter::blackrock_depths::bar::greeting(ctx, actor.guid);
+    }
     let text_id = entry_greeting(ctx, actor, npc);
     start_script(
         ctx,
@@ -640,6 +647,9 @@ pub(crate) fn open_menu_greeting(
     source: u64,
     menu: &GossipMenuProfile,
 ) -> u32 {
+    if menu.menu_id == 2076 {
+        return crate::encounter::blackrock_depths::bar::greeting(ctx, character);
+    }
     use crate::condition::Party;
     let party = if lyracore_shared::guid::is_gameobject(source) {
         Party::Object(source)
@@ -815,6 +825,9 @@ pub(crate) fn apply_selection(
     let (target_menu, _) = select_gate(ctx, actor, npc, &selection, source)?;
     let character_guid = actor.guid;
     let npc_guid = npc.guid;
+    if npc.entry == 9500 && selection.action == gossip_option::GOSSIP {
+        crate::encounter::blackrock_depths::bar::reward(ctx, 9500, npc_guid, character_guid, 4201);
+    }
     if npc.entry == crate::encounter::dungeons::grubbis::EMI
         && selection.menu_id == 0
         && selection.action == gossip_option::GOSSIP

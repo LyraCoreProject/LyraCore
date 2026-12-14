@@ -1,4 +1,5 @@
 schema_version = 1
+known_gaps = []
 id = "spell_learning_links"
 system = "spells"
 scope = "Spell learning and proc links follow their source activation and rank rules."
@@ -18,23 +19,25 @@ symbol = "SpellMgr::LoadSpellLearnSpells"
 [real_client]
 status = "unverified"
 
-[[known_gaps]]
-description = "spellmeta.inactive-learn: Inactive source learn links remain active in the Module."
+[[tests]]
 path = "importer/src/world_import_spellmeta.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest spellmeta.inactive-learn; conformance/vmangos-port-census/spellmeta.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+function = "distinct_active_proc_masks_survive_in_slot_order"
+rung = "unit"
 
-[[known_gaps]]
-description = "spellmeta.missing-rank-spell: A rank link to a spell absent from the selected catalogue is omitted."
+[[tests]]
 path = "importer/src/world_import_spellmeta.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest spellmeta.missing-rank-spell; conformance/vmangos-port-census/spellmeta.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+function = "absent_forward_spell_is_a_book_successor_but_never_a_rank"
+rung = "unit"
 
-[[known_gaps]]
-description = "spellmeta.proc-mask: Distinct active proc masks cannot fit the Module’s single family mask."
+[[tests]]
+path = "module/src/spell/spellbook.rs"
+function = "feline_swiftness_learns_its_hidden_form_passive_before_the_visible_rank"
+rung = "unit"
+
+[[tests]]
 path = "importer/src/world_import_spellmeta.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest spellmeta.proc-mask; conformance/vmangos-port-census/spellmeta.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+function = "inactive_links_remain_known_dependencies_without_a_book_grant"
+rung = "unit"
 
 [[tests]]
 path = "crates/lyracore-protocol/src/codec/entity/tests.rs"

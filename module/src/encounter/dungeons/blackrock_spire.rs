@@ -1,6 +1,10 @@
 //! vmangos boss_halycon.cpp and boss_the_beast.cpp.
 pub(crate) mod rookery;
 pub(crate) mod rooms;
+mod sequence;
+pub(crate) mod urok;
+pub(in crate::encounter) use sequence::clear_sequences;
+use sequence::{later, SpireStep};
 
 pub(crate) mod stadium;
 use crate::creatures::{
@@ -169,4 +173,42 @@ fn only_skinning_the_beast_makes_the_skinner_summon_finkle() {
     assert_eq!(skinning_cast(&corpse, &skinner), Some((2, 16710, 60, 2)));
     corpse.entry = 10220;
     assert_eq!(skinning_cast(&corpse, &skinner), None);
+}
+
+// OnCreatureCreate rolls independently at each of three Firebrand Grunt spawns.
+fn placeholder(source: u64) -> bool {
+    [44020, 43764, 44327]
+        .into_iter()
+        .any(|id| source == lyracore_package_delta::packed_creature_spawn_guid(9259, id))
+}
+
+pub(super) fn bannok(ctx: &ReducerContext, unit: &WorldEntity) {
+    use crate::encounter::{
+        conditions::key, get_encounter_state, upsert_state_row, ENCOUNTER_DONE,
+    };
+    use crate::game_creature_spawn;
+    use spacetimedb::rand::Rng;
+    let event = key(MAP, 250);
+    if get_encounter_state(ctx, unit.instance_id, event) != ENCOUNTER_DONE
+        && ctx
+            .db
+            .game_creature_spawn()
+            .guid()
+            .find(unit.guid)
+            .is_some_and(|s| placeholder(s.source_guid))
+        && ctx.rng().gen_range(0..100) < 5
+        && crate::creatures::presentation::update_entry(ctx, unit.guid, 9596).is_ok()
+    {
+        upsert_state_row(ctx, unit.instance_id, event, ENCOUNTER_DONE, 0);
+    }
+}
+
+#[test]
+fn bannok_only_replaces_the_three_firebrand_placeholders() {
+    use lyracore_package_delta::packed_creature_spawn_guid as spawn;
+    for id in [44020, 43764, 44327] {
+        assert!(placeholder(spawn(9259, id)));
+    }
+    assert!(!placeholder(spawn(9259, 44021)));
+    assert!(!placeholder(spawn(9819, 44020)));
 }

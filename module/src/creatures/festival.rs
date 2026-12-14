@@ -449,6 +449,8 @@ mod tests {
 
     #[test]
     fn festival_displays_cover_the_twenty_five_summons_once() {
+        // Pat's Splash Guy shares the binding but is absent from Fireworks.
+        assert!(display(15140).is_none());
         let mut counts = [0; 3];
         let mut children = std::collections::BTreeSet::new();
         for entry in 15870..=15920 {

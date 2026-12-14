@@ -139,7 +139,8 @@ fn check_sight(ctx: &ReducerContext, unit: &WorldEntity, summons: &mut Vec<u64>)
             return false;
         }
         let eye = world::position(ctx, &attacker);
-        let radius = super::aggro_radius(attacker.level, unit.level, template.aggro_range, 0.);
+        let radius =
+            super::aggro_radius(attacker.level, unit.level, template.detection_range(), 0.);
         if eye.dist_sq(&at) <= radius * radius
             && combat::is_hostile_target(ctx, &attacker, unit)
             && crate::nav::has_los(ctx, unit.map_id, unit.instance_id, eye.point(), at.point())

@@ -939,7 +939,7 @@ pub(crate) fn roll_swing_with_range(
     target_faces_attacker: bool,
 ) -> SwingRoll {
     // vmangos RollMeleeOutcomeAgainst and SpellHitResult answer evade before any other outcome.
-    if crate::creatures::eventai::movement::returning_home(ctx, target.guid) {
+    if crate::creatures::eventai::movement::evading(ctx, target.guid) {
         return SwingRoll::zero(AttackOutcome::Evade);
     }
     let school_mask = attacker.melee_school_mask();
@@ -1227,7 +1227,7 @@ pub(crate) fn roll_ranged_swing(
         .spell_id()
         .find(ranged_spell_id)
         .map_or(SCHOOL_MASK_PHYSICAL, |spell| spell.school_mask);
-    if crate::creatures::eventai::movement::returning_home(ctx, target.guid) {
+    if crate::creatures::eventai::movement::evading(ctx, target.guid) {
         return RangedRoll::avoided(AttackOutcome::Evade);
     }
     // vmangos SpellHitResult: IsImmuneToSpell takes Shoot's school, IsImmuneToDamage the wand's.

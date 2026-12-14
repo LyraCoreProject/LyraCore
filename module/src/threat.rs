@@ -153,8 +153,16 @@ pub(crate) fn threat_after_percent_scale(current: i64, percent: i32) -> i64 {
     row.threat
 }
 
+fn permits_threat(unit: &WorldEntity) -> bool {
+    !unit.has_trait(lyracore_shared::constants::creature_traits::NO_THREAT_LIST)
+}
+
+fn forbids_threat(ctx: &ReducerContext, guid: u64) -> bool {
+    crate::pass::unit(ctx, guid).is_some_and(|unit| !permits_threat(&unit))
+}
+
 pub(crate) fn add_threat(ctx: &ReducerContext, creature_guid: u64, source_guid: u64, amount: i64) {
-    if returning_home(ctx, creature_guid) {
+    if returning_home(ctx, creature_guid) || forbids_threat(ctx, creature_guid) {
         return;
     }
     if amount < 0 {
@@ -165,7 +173,7 @@ pub(crate) fn add_threat(ctx: &ReducerContext, creature_guid: u64, source_guid: 
     if amount > 0 {
         crate::loot::tag::record_first_threat(ctx, creature_guid, source_guid);
     }
-    credit_threat(ctx, creature_guid, source_guid, amount);
+    credit_allowed_threat(ctx, creature_guid, source_guid, amount);
 }
 
 /// Charm release redirects aggression without awarding a Loot Tag.
@@ -187,6 +195,12 @@ pub(crate) fn credit_threat(
     source_guid: u64,
     amount: i64,
 ) {
+    if !forbids_threat(ctx, creature_guid) {
+        credit_allowed_threat(ctx, creature_guid, source_guid, amount);
+    }
+}
+
+fn credit_allowed_threat(ctx: &ReducerContext, creature_guid: u64, source_guid: u64, amount: i64) {
     let threats = ctx.db.game_threat();
     if let Some(mut row) = threats
         .by_creature()
@@ -635,7 +649,7 @@ fn taunt_lands(ctx: &ReducerContext, aura: &Aura) {
 /// or charms and whose template permits a threat list.
 fn can_have_threat_list(ctx: &ReducerContext, creature: &WorldEntity) -> bool {
     !creature.is_player()
-        && creature.traits & lyracore_shared::constants::creature_traits::NO_THREAT_LIST == 0
+        && permits_threat(creature)
         && !creature.dead
         && !creature.has_character_owner()
         && !crate::combat::is_totem(ctx, creature)
@@ -810,8 +824,7 @@ fn add_assist_threat(ctx: &ReducerContext, helper_guid: u64, helped_guid: u64, t
             entities
                 .guid()
                 .find(g)
-                .map(|e| !e.is_player())
-                .unwrap_or(false)
+                .is_some_and(|e| !e.is_player() && permits_threat(&e))
         })
         .collect();
     creatures.sort_unstable();
@@ -937,10 +950,11 @@ pub(crate) fn engage_without_threat(ctx: &ReducerContext, creature_guid: u64, so
         return;
     }
     let table = ctx.db.game_threat();
-    if !table
-        .by_creature()
-        .filter(&creature_guid)
-        .any(|row| row.source_guid == source_guid)
+    if !forbids_threat(ctx, creature_guid)
+        && !table
+            .by_creature()
+            .filter(&creature_guid)
+            .any(|row| row.source_guid == source_guid)
     {
         table.insert(ThreatEntry {
             id: 0,
@@ -1176,6 +1190,14 @@ mod tests {
         );
         assert!(!held(control_aura(1, M_POLY, 0)), "pacify");
         assert!(!held_out_of_assist_threat(&[], breaks));
+    }
+
+    #[test]
+    fn no_threat_list_excludes_a_creature_from_direct_and_shared_threat() {
+        let mut unit = WorldEntity::blank(42, 0, 0, [0.; 4]);
+        assert!(permits_threat(&unit));
+        unit.traits |= lyracore_shared::constants::creature_traits::NO_THREAT_LIST;
+        assert!(!permits_threat(&unit));
     }
 
     #[test]

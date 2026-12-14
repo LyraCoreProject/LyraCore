@@ -402,3 +402,163 @@ fn assistance_runs_to_the_nearest_eligible_body_or_falls_back_to_flight() {
     );
     assert_eq!(nearest(std::iter::empty()), None);
 }
+
+pub(super) fn can_assist_players(extra: u32, faction: u32) -> bool {
+    // Creature::CanAssistPlayers and FACTION_TEMPLATE_FLAG_ASSIST_PLAYERS.
+    extra & lyracore_shared::constants::creature_extra::CAN_ASSIST != 0 || faction & 0x800 != 0
+}
+
+/// Only an active escort or follower has AssistPlayerInCombat. Its own quest
+/// starter enables the AI, but any player's attacker can become the victim.
+pub(super) fn escort_ranges(
+    ctx: &ReducerContext,
+    active: &std::collections::HashSet<u64>,
+) -> Vec<(u64, f32)> {
+    use super::{
+        darkshore_follow::{game_darkshore_follow, DarkshoreStage},
+        felwood::game_felwood_escort,
+        ignatz::game_ignatz_escort,
+        remulos::game_remulos_escort,
+        u2_e::{follow::Stage, game_creature_reaction},
+    };
+    use crate::encounter::dungeons::{
+        razorfen::game_razorfen_escort, wailing_caverns::escort::game_naralex_escort,
+    };
+    let mut ranges = Vec::new();
+    for (guid, player, life) in ctx
+        .db
+        .game_ignatz_escort()
+        .iter()
+        .map(|e| (e.actor, e.player, e.life))
+        .chain(
+            ctx.db
+                .game_felwood_escort()
+                .iter()
+                .map(|e| (e.actor, e.player, e.life)),
+        )
+        .chain(
+            ctx.db
+                .game_remulos_escort()
+                .iter()
+                .map(|e| (e.actor, e.player, e.life)),
+        )
+        .chain(
+            ctx.db
+                .game_razorfen_escort()
+                .iter()
+                .map(|e| (e.actor, e.player, e.life)),
+        )
+        .chain(
+            ctx.db
+                .game_naralex_escort()
+                .iter()
+                .map(|e| (e.actor, e.starter, e.life)),
+        )
+    {
+        if player != 0 && active.contains(&guid) && super::current_life_seq(ctx, guid) == life {
+            ranges.push((guid, 40.0));
+        }
+    }
+    for row in ctx.db.game_darkshore_follow().iter() {
+        if active.contains(&row.creature_guid)
+            && row.player != 0
+            && row.stage == DarkshoreStage::Following
+        {
+            ranges.push((row.creature_guid, 100.0));
+        }
+    }
+    for row in ctx.db.game_creature_reaction().iter() {
+        if active.contains(&row.creature_guid)
+            && row.escort.is_some_and(|e| {
+                e.player != 0 && matches!(e.stage, Stage::Following | Stage::Wandering)
+            })
+        {
+            ranges.push((row.creature_guid, 100.0));
+        }
+    }
+    ranges.sort_unstable_by_key(|&(guid, _)| guid);
+    ranges.dedup_by_key(|e| e.0);
+    ranges
+}
+
+pub(super) fn escort_enemies(
+    ctx: &ReducerContext,
+    guid: u64,
+    range: f32,
+    attacks: &[crate::MeleeAttack],
+) -> Vec<u64> {
+    let Some(actor) = crate::pass::unit(ctx, guid) else {
+        return vec![];
+    };
+    if actor.dead
+        || actor.owner_guid != 0
+        || crate::spell::is_action_blocked(ctx, guid)
+        || crate::spell::feigns_death(ctx, guid)
+        || super::eventai::movement::returning_home(ctx, guid)
+        || super::react_state(ctx, guid) == super::CreatureReactState::Passive
+    {
+        return vec![];
+    }
+    let extra = ctx
+        .db
+        .game_creature_template()
+        .entry()
+        .find(actor.entry)
+        .map_or(0, |t| t.extra_flags);
+    let faction = ctx
+        .db
+        .game_faction_template()
+        .id()
+        .find(actor.faction_template)
+        .map_or(0, |f| f.flags);
+    if !can_assist_players(extra, faction) {
+        return vec![];
+    }
+    let at = crate::world::position(ctx, &actor);
+    let radius = bounding_radius(ctx, &actor);
+    let mut enemies = Vec::new();
+    for attack in attacks {
+        let Some(enemy) = crate::pass::unit(ctx, attack.attacker_guid) else {
+            continue;
+        };
+        if enemy.guid == guid
+            || enemy.dead
+            || enemy.godmode
+            || enemy.is_flying()
+            || !crate::helpers::in_same_partition(&enemy, actor.map_id, actor.instance_id)
+        {
+            continue;
+        }
+        let pos = crate::world::position(ctx, &enemy);
+        let distance = at.dist_sq(&pos);
+        if !within_call(distance, range, radius, bounding_radius(ctx, &enemy))
+            || !crate::pass::unit(ctx, attack.target_guid)
+                .is_some_and(|v| !v.dead && crate::pvp::affecting_character(ctx, &v).is_some())
+            || !crate::combat::flags_allow_harm(ctx, &actor, &enemy)
+            || crate::combat::area_may_help(ctx, &actor, &enemy)
+            || crate::spell::is_stealthed(ctx, enemy.guid)
+            || crate::npc_interaction::invisible_to_living(ctx, &enemy)
+            || !crate::nav::has_los(
+                ctx,
+                actor.map_id,
+                actor.instance_id,
+                at.point(),
+                pos.point(),
+            )
+        {
+            continue;
+        }
+        enemies.push((distance, enemy.guid));
+    }
+    enemies.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    enemies.into_iter().map(|(_, guid)| guid).collect()
+}
+
+#[test]
+fn player_assistance_uses_either_template_and_the_escort_or_follower_range() {
+    assert!(can_assist_players(0x80000, 0));
+    assert!(can_assist_players(0, 0x800));
+    assert!(!can_assist_players(0x10000, 1));
+    assert!(!within_call(41.0 * 41.0, 40., 0.5, 0.5));
+    assert!(within_call(41.0 * 41.0, 100., 0.5, 0.5));
+}

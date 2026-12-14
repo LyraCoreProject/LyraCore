@@ -246,10 +246,13 @@ fn hostile_bar(ctx: &ReducerContext, source: &WorldEntity) -> Result<(), String>
         return Ok(());
     }
     upsert_state_row(ctx, instance, id, ENCOUNTER_DONE, 0);
-    for entry in [9545, 9547, 9554] {
+    for entry in crate::encounter::blackrock_depths::bar::PATRONS {
         for unit in members(ctx, instance, entry) {
             apply_relay_faction(ctx, unit.guid, 54, false)?;
             crate::creatures::presentation::apply_relay_stand_state(ctx, unit.guid, 0)?;
+            if let Some(patron) = ctx.db.game_world_entity().guid().find(unit.guid) {
+                let _ = crate::creatures::rest::play_emote(ctx, patron, 0, 0);
+            }
             let revision = eventai::current_definition_revision(ctx, unit.guid);
             let idle = eventai::IdleMovementIntent::RandomAroundHomePosition(
                 eventai::RandomMovementIntent { radius_yd: 3 },

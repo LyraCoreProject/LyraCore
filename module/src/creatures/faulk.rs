@@ -71,7 +71,7 @@ pub(super) fn forget(ctx: &ReducerContext, guid: u64) {
 }
 
 pub(super) fn reset(ctx: &ReducerContext, creature: &WorldEntity) -> bool {
-    if creature.dead || thanks(creature.entry).is_none() {
+    if thanks(creature.entry).is_none() {
         return false;
     }
     let Some(mut unit) = ctx.db.game_world_entity().guid().find(creature.guid) else {

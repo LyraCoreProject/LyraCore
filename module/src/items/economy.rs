@@ -680,8 +680,39 @@ pub(crate) fn apply_player_repair(
     let slot = slot.into();
     let (mut player, npc) =
         crate::npc_interaction::gate(ctx, player_guid, npc_guid, NpcService::Repair)?;
-    let templates = ctx.db.game_item_template();
+    let discount_mod = vendor_price_modifier(ctx, player_guid, npc.faction_template);
+    let before = player.money;
+    repair(ctx, player_guid, slot, |tmpl, lost| {
+        let Some(cost) = wear_repair_cost(ctx, tmpl, lost) else {
+            return false;
+        };
+        let bill = repair_bill(cost, discount_mod);
+        if player.money < bill {
+            return false;
+        }
+        player.money -= bill;
+        true
+    })?;
+    if player.money != before {
+        // Repairing worn gear updated the Character row, so write the money onto a fresh read.
+        let mut fresh = crate::helpers::live_entity(ctx, player_guid)?;
+        fresh.money = player.money;
+        fresh.update(ctx);
+    }
+    Ok(())
+}
 
+pub(crate) fn repair_all_free(ctx: &ReducerContext, guid: u64) -> Result<(), String> {
+    repair(ctx, guid, REPAIR_ALL.into(), |_, _| true)
+}
+
+fn repair(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    slot: lyracore_shared::item::ItemSlot,
+    mut pay: impl FnMut(&ItemTemplate, u32) -> bool,
+) -> Result<(), String> {
+    let templates = ctx.db.game_item_template();
     let mut targets: Vec<ItemInstance> = if slot.slot == REPAIR_ALL {
         ctx.db
             .game_item_instance()
@@ -697,33 +728,16 @@ pub(crate) fn apply_player_repair(
     }
     targets.sort_by_key(|inst| inst.address().container().unwrap_or((0, inst.slot)));
 
-    let discount_mod = vendor_price_modifier(ctx, player_guid, npc.faction_template);
-    let mut spent = false;
     for mut inst in targets {
         let Some(tmpl) = templates.entry().find(inst.entry) else {
             continue;
         };
-        if tmpl.max_durability == 0 || inst.durability >= tmpl.max_durability {
-            continue;
+        if inst.durability < tmpl.max_durability
+            && pay(&tmpl, tmpl.max_durability - inst.durability)
+        {
+            inst.durability = tmpl.max_durability;
+            inst.update(ctx);
         }
-        let lost_durability = tmpl.max_durability - inst.durability;
-        let Some(cost) = wear_repair_cost(ctx, &tmpl, lost_durability) else {
-            continue;
-        };
-        let bill = repair_bill(cost, discount_mod);
-        if player.money < bill {
-            continue;
-        }
-        player.money -= bill;
-        spent = true;
-        inst.durability = tmpl.max_durability;
-        inst.update(ctx);
-    }
-    if spent {
-        // Repairing worn gear updated the Character row, so write the money onto a fresh read.
-        let mut fresh = crate::helpers::live_entity(ctx, player_guid)?;
-        fresh.money = player.money;
-        fresh.update(ctx);
     }
     Ok(())
 }

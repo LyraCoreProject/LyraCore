@@ -34,7 +34,7 @@ pub(crate) fn reflect(ctx: &ReducerContext, attacker_guid: u64, bearer_guid: u64
             continue;
         };
         let miss = if !attacker.is_player()
-            && crate::creatures::eventai::movement::returning_home(ctx, attacker_guid)
+            && crate::creatures::eventai::movement::evading(ctx, attacker_guid)
         {
             Some(MISS_EVADE)
         } else if crate::spell::school_refuses_spell(

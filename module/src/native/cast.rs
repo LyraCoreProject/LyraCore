@@ -97,6 +97,7 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
         R::AffectingCombat => code::AFFECTING_COMBAT,
         R::OnlyIndoors => code::ONLY_INDOORS,
         R::OnlyMounted => code::ONLY_MOUNTED,
+        R::OnlyUnderwater => code::ONLY_UNDERWATER,
         R::Moving => code::MOVING,
         R::CasterNotInFront => code::NOT_INFRONT,
         R::TargetAffectingCombat => code::TARGET_AFFECTING_COMBAT,
@@ -217,6 +218,7 @@ fn open_lock(
         None => return Err("pick_lock: no GameObject target in cast".to_string().into()),
     };
     let object = super::object::server_id(ctx, object);
+    use crate::spell::tables::game_spell_effect;
     if spell == 1842
         && caster.map_id == 469
         && caster.instance_id != 0
@@ -224,6 +226,30 @@ fn open_lock(
         && crate::gameobject::usable_go(ctx, caster.guid, object)
             .is_ok_and(|(go, _)| go.template_entry == 179784)
     {
+        return Ok(Some(object));
+    }
+    if ctx
+        .db
+        .game_spell_effect()
+        .by_spell()
+        .filter(spell)
+        .any(|e| {
+            e.kind == E_OPEN_LOCK
+                && e.target == lyracore_shared::spell::taxonomy::T_GAMEOBJECT
+                && e.p0 == 4
+        })
+    {
+        let (trap, template) = crate::gameobject::usable_go(ctx, caster.guid, object)
+            .map_err(|error| CastGateRefusal::other(CastRefusalReason::OutOfRange, error.detail))?;
+        if template.type_id != lyracore_shared::constants::go_type::TRAP
+            || !crate::hunter_trap::shows_to(ctx, &trap, caster.guid)
+        {
+            return Err(CastGateRefusal::other(
+                CastRefusalReason::BadTargets,
+                "Disarm Trap requires a visible trap",
+            ));
+        }
+        crate::hunter_trap::disarm(ctx, trap);
         return Ok(Some(object));
     }
     match crate::battleground::start_opening(ctx, caster.guid, spell, caster.level as u8, object) {
@@ -542,6 +568,7 @@ mod tests {
             (R::AffectingCombat, 0x00),
             (R::OnlyIndoors, 0x52),
             (R::OnlyMounted, 0x53),
+            (R::OnlyUnderwater, 0x58),
             (R::Moving, 0x2E),
             (R::CasterNotInFront, 0x36),
             (R::TargetAffectingCombat, 0x66),

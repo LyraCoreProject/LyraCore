@@ -100,17 +100,17 @@ fn definitions(dump: &(impl TableRows + ?Sized)) -> Result<BTreeMap<u32, Row>> {
     let mut rows = BTreeMap::new();
     for row in parse_table(dump, "game_event")?.iter() {
         let entry: u32 = row.number("entry")?;
-        if entry == 0 || row.number::<u32>("length")? == 0 {
+        let length: u32 = row.number("length")?;
+        if entry == 0 || length == 0 {
             continue;
         }
         let start = source_time_secs(row.text("start_time")?)?;
         let end = source_time_secs(row.text("end_time")?)?;
         let occurrence: u32 = row.number("occurence")?;
-        let length: u32 = row.number("length")?;
         let scripted = row.number::<u8>("hardcoded")? != 0;
         let min = row.number::<u32>("patch_min")?;
         let max = row.number::<u32>("patch_max")?;
-        // Invalid ranges use the reference's full 0..=10 range.
+        // GameEventMgr repairs malformed ranges to 0..=10.
         let disabled = row.number::<u8>("disabled")? != 0
             || (min <= max && max <= 10 && !(min..=max).contains(&crate::source_selection::PATCH));
         let description = row.optional_text("description")?.unwrap_or_default();
@@ -167,9 +167,15 @@ fn signed_links(dump: &(impl TableRows + ?Sized), table: &str) -> Result<Vec<(u3
 
 /// `game_event_quest` as quest to event. Event 0 is reserved in vmangos and skipped; of a quest's
 /// several events the first is kept.
-fn event_quests(rows: impl IntoIterator<Item = (u32, u32)>) -> BTreeMap<u32, u32> {
+fn event_quests(
+    rows: impl IntoIterator<Item = (u32, u32)>,
+    valid: impl Fn(u32) -> bool,
+) -> BTreeMap<u32, u32> {
     let mut quests = BTreeMap::new();
-    for (quest, event) in rows.into_iter().filter(|&(_, event)| event != 0) {
+    for (quest, event) in rows
+        .into_iter()
+        .filter(|&(_, event)| event != 0 && valid(event))
+    {
         quests.entry(quest).or_insert(event);
     }
     quests
@@ -192,7 +198,7 @@ struct CreatureDataSources<'a> {
     /// Each kept creature placement's spawn guid, by source guid.
     spawns: &'a BTreeMap<u32, u64>,
     /// `creature_equip_template` item choices by equipment entry.
-    equipment: &'a BTreeMap<u32, Vec<[u32; 3]>>,
+    equipment: &'a EquipmentChoices,
     creature_templates: &'a BTreeSet<u32>,
     spells: &'a BTreeSet<u32>,
     alternates: &'a BTreeMap<u32, u32>,
@@ -207,6 +213,7 @@ struct CreatureData {
     display: u32,
     alternate: u32,
     equipment: [u32; 3],
+    choices: Vec<[u32; 4]>,
     start_spell: u32,
     end_spell: u32,
 }
@@ -216,8 +223,6 @@ struct CreatureDataPlan {
     rows: Vec<CreatureData>,
     /// Rows whose placement the import leaves out.
     absent: usize,
-    /// Equipment entries with several item choices, of which the Module shows none.
-    equipment_choices: BTreeSet<u32>,
 }
 
 /// vmangos `GameEventMgr::LoadFromDB` for `game_event_creature_data`: event 0 is reserved, and an
@@ -235,13 +240,12 @@ fn creature_data(
             plan.absent += 1;
             continue;
         };
-        let equipment = match sources.equipment.get(&row.equipment).map(Vec::as_slice) {
-            Some([items]) => *items,
-            Some([]) | None => [0; 3],
-            Some(_) => {
-                plan.equipment_choices.insert(row.equipment);
-                [0; 3]
+        let (equipment, choices) = match sources.equipment.get(&row.equipment).map(Vec::as_slice) {
+            Some([[weight, a, b, c]]) if *weight != 0 && [*a, *b, *c] != [0; 3] => {
+                ([*a, *b, *c], Vec::new())
             }
+            Some(rows) if rows.iter().any(|choice| choice[0] != 0) => ([0; 3], rows.to_vec()),
+            _ => ([0; 3], Vec::new()),
         };
         let known = |spell: u32| {
             if sources.spells.contains(&spell) {
@@ -266,12 +270,14 @@ fn creature_data(
                 .filter(|id| sources.alternates.contains_key(id))
                 .unwrap_or(0),
             equipment,
+            choices,
             start_spell: known(row.start_spell),
             end_spell: known(row.end_spell),
         };
         if data.display != 0
             || data.entry != 0
             || data.equipment != [0; 3]
+            || !data.choices.is_empty()
             || data.start_spell != 0
             || data.end_spell != 0
         {
@@ -298,10 +304,14 @@ fn source_creature_data(dump: &(impl TableRows + ?Sized)) -> Result<Vec<SourceCr
         .collect()
 }
 
-fn equipment_choices(dump: &(impl TableRows + ?Sized)) -> Result<BTreeMap<u32, Vec<[u32; 3]>>> {
-    let mut choices: BTreeMap<u32, Vec<[u32; 3]>> = BTreeMap::new();
+// Probability followed by the three virtual slots.
+type EquipmentChoices = BTreeMap<u32, Vec<[u32; 4]>>;
+
+fn equipment_choices(dump: &(impl TableRows + ?Sized)) -> Result<EquipmentChoices> {
+    let mut choices: EquipmentChoices = BTreeMap::new();
     for row in parse_table(dump, "creature_equip_template")?.iter() {
         choices.entry(row.number("entry")?).or_default().push([
+            row.number("probability")?,
             row.number("item1")?,
             row.number("item2")?,
             row.number("item3")?,
@@ -412,9 +422,8 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
         parse_table(dump, "game_event_quest")?
             .iter()
             .map(|row| Ok((row.number("quest")?, row.number("event")?)))
-            .collect::<Result<Vec<_>>>()?
-            .into_iter()
-            .filter(|(_, event)| definitions.contains_key(event)),
+            .collect::<Result<Vec<_>>>()?,
+        |id| definitions.contains_key(&id),
     );
     let creature_templates = entries(dump, "creature_template")?;
     let mut rows = source_creature_data(dump)?;
@@ -437,7 +446,8 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
             .collect::<Result<BTreeMap<_, _>>>()?;
     }
     let event_creatures = creature_data(
-        rows,
+        rows.into_iter()
+            .filter(|row| definitions.contains_key(&row.event)),
         &CreatureDataSources {
             spawns: &creatures
                 .spawns
@@ -491,7 +501,6 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
         "client_build": crate::source_selection::CLIENT_BUILD,
         "findings": [
             {"code": "events.scripted", "classification": "unsupported", "occurrences": scripted.len(), "source_ids": scripted},
-            {"code": "events.equipment-choice", "classification": "unsupported", "occurrences": event_creatures.equipment_choices.len(), "source_ids": event_creatures.equipment_choices},
         ],
     });
     Ok(DumpPlan {
@@ -542,7 +551,7 @@ fn event_loads(
         .zip(1u64..)
         .map(|(data, data_id)| {
             let [main_hand, off_hand, ranged] = data.equipment;
-            Row::new()
+            let row = Row::new()
                 .with("data_id", data_id)
                 .with("spawn_guid", data.spawn_guid)
                 .with("event_entry", data.event)
@@ -553,7 +562,19 @@ fn event_loads(
                 .with("start_spell", data.start_spell)
                 .with("end_spell", data.end_spell)
                 .with("display_id", data.display)
-                .with("alternate_display_id", data.alternate)
+                .with("alternate_display_id", data.alternate);
+            if data.choices.is_empty() {
+                row
+            } else {
+                row.with(
+                    "equipment_choices",
+                    data.choices
+                        .iter()
+                        .flatten()
+                        .flat_map(|v| v.to_le_bytes())
+                        .collect::<Vec<u8>>(),
+                )
+            }
         })
         .collect();
     let mail_rows: Vec<Row> = mails
@@ -631,7 +652,7 @@ pub(crate) mod tests {
     #[test]
     fn a_quest_keeps_its_first_event_and_the_reserved_event_is_skipped() {
         assert_eq!(
-            event_quests([(8, 10), (9, 0), (8, 12), (11, 12)]),
+            event_quests([(8, 10), (9, 0), (8, 12), (11, 12)], |_| true),
             BTreeMap::from([(8, 10), (11, 12)])
         );
     }
@@ -660,8 +681,8 @@ pub(crate) mod tests {
             &CreatureDataSources {
                 spawns: &BTreeMap::from([(76, 900), (77, 901)]),
                 equipment: &BTreeMap::from([
-                    (50_001, vec![[2_715, 143, 0]]),
-                    (60, vec![[1, 0, 0], [2, 0, 0]]),
+                    (50_001, vec![[1, 2_715, 143, 0]]),
+                    (60, vec![[3, 1, 0, 0], [1, 2, 0, 0]]),
                 ]),
                 creature_templates: &BTreeSet::from([15_724]),
                 spells: &BTreeSet::from([26_115]),
@@ -688,6 +709,7 @@ pub(crate) mod tests {
                     entry: 0,
                     display: 0,
                     alternate: 0,
+                    choices: Vec::new(),
                     equipment: [2_715, 143, 0],
                     start_spell: 0,
                     end_spell: 0,
@@ -698,6 +720,7 @@ pub(crate) mod tests {
                     entry: 15_724,
                     display: 0,
                     alternate: 0,
+                    choices: Vec::new(),
                     equipment: [0; 3],
                     start_spell: 26_115,
                     end_spell: 0,
@@ -727,14 +750,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_model_survives_unsupported_equipment_choices() {
+    fn event_equipment_preserves_weighted_choices_and_model() {
         let plan = creature_data_of(&[SourceCreatureData {
             display: 1_236,
             ..source_row(76, 8, 15_724, 60, 0)
         }]);
         assert_eq!(plan.rows[0].display, 1_236);
         assert_eq!(plan.rows[0].alternate, 0);
-        assert_eq!(plan.equipment_choices, BTreeSet::from([60]));
+        assert_eq!(plan.rows[0].choices, [[3, 1, 0, 0], [1, 2, 0, 0]]);
         assert_eq!(plan.rows[0].equipment, [0; 3]);
     }
 
@@ -808,11 +831,32 @@ pub(crate) mod tests {
     fn a_game_event_keeps_its_holiday_and_invalid_events_are_absent() {
         let events = crate::load::loaded_text(&sample_loads(), "game_event");
         assert!(events[0].ends_with("holiday_id=301"));
-        assert_eq!(events.len(), 1);
+        assert!(!events
+            .iter()
+            .any(|event| event.starts_with("event_entry=9,")));
+        assert_eq!(events.len(), 2);
+    }
+
+    #[test]
+    fn out_of_patch_events_still_gate_links_but_invalid_events_do_not() {
+        let loads = sample_loads();
+        assert_eq!(
+            crate::load::loaded_text(&loads, "game_event_quest"),
+            [
+                "quest_entry=100,event_entry=7",
+                "quest_entry=101,event_entry=8"
+            ]
+        );
+        let events = crate::load::loaded_text(&loads, "game_event");
+        assert!(events[0].ends_with("holiday_id=301"));
+        assert_eq!(events.len(), 2);
+        assert!(events[1].contains("event_entry=8"));
+        assert!(events[1].contains("disabled=true"));
     }
 
     /// One load of every table the `events` family builds, each with rows but the cleared
-    /// statuses.
+    /// statuses. Quest 101 links event 8, which is outside the selected patch, so `game_event` also
+    /// holds its disabled row.
     pub(crate) fn sample_loads() -> Vec<TableLoad> {
         let source = crate::world_source::fixture_sql(
             "CREATE TABLE game_event (entry INTEGER, start_time TEXT, end_time TEXT,
@@ -820,7 +864,8 @@ pub(crate) mod tests {
                 description TEXT, patch_min INTEGER, patch_max INTEGER);
              INSERT INTO game_event VALUES
                 (7,'2006-01-01 06:00:00','2030-12-31 06:00:00',10080,240,301,0,0,'Fishing Extravaganza',0,10),
-                (8,'2006-01-01 06:00:00','2030-12-31 06:00:00',10080,0,0,0,0,'Invalid',0,10);",
+                (8,'0000-00-00 00:00:00','0000-00-00 00:00:00',60,5,0,0,0,'Earlier',0,9),
+                (9,'0000-00-00 00:00:00','0000-00-00 00:00:00',60,0,0,0,0,'Invalid',0,10);",
         );
         let mut links = resolved(&[(5, 7), (6, 7)], |guid| match guid {
             5 => Placement::Static,
@@ -834,10 +879,14 @@ pub(crate) mod tests {
             mail_template: 5,
             sender: 15_724,
         }];
+        let definitions = definitions(&source).unwrap();
+        let quests = event_quests([(100, 9), (100, 7), (101, 8), (102, 999)], |id| {
+            definitions.contains_key(&id)
+        });
         event_loads(
-            definitions(&source).unwrap(),
+            definitions,
             &links,
-            &event_quests([(100, 7), (101, 7)]),
+            &quests,
             &creature_data_of(&[source_row(77, 7, 15_724, 0, 26_115)]),
             &mails,
         )

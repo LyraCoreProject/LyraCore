@@ -1,5 +1,6 @@
 //! Dire Maul. A world port drops the entity before the relocation hook
 //! and recreates it at login. Remember only players currently inside the run.
+pub(crate) mod ritual;
 pub(crate) mod tribute;
 
 use super::*;
@@ -138,6 +139,9 @@ fn alzzin_preserves_script_values_across_failed_pulls() {
 }
 
 pub(super) const MOLDAR: u32 = key(DIRE_MAUL, 10);
+pub(crate) fn suit_used(ctx: &ReducerContext, instance: u64) {
+    upsert_state_row(ctx, instance, key(DIRE_MAUL, 8), ENCOUNTER_DONE, 3);
+}
 pub(crate) fn trap_repaired(ctx: &ReducerContext, instance: u64) {
     upsert_state_row(ctx, instance, key(DIRE_MAUL, 7), ENCOUNTER_DONE, 3);
 }
@@ -208,6 +212,7 @@ crate::game_hook!(on_logout, fn leave_dire_maul(ctx, payload) {
 });
 
 pub(crate) fn clear(ctx: &ReducerContext, instance: u64) {
+    ritual::clear(ctx, instance);
     ctx.db.game_dire_maul_visit().by_instance().delete(instance);
 }
 
@@ -267,7 +272,12 @@ pub(crate) fn check_observer(ctx: &ReducerContext, guid: u64, victim: u64) {
     if king.map_id != DIRE_MAUL || king.instance_id == 0 || king.dead {
         return;
     }
-    if let Some(observer) = living(ctx, &king, CHORUSH).filter(|unit| !unit.in_combat()) {
+    let partner = if king.entry == CHORUSH {
+        11501
+    } else {
+        CHORUSH
+    };
+    if let Some(observer) = living(ctx, &king, partner).filter(|unit| !unit.in_combat()) {
         let _ = crate::combat::apply_start_attack(ctx, observer.guid, victim);
     }
 }

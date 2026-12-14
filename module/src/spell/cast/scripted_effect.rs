@@ -105,6 +105,8 @@ fn outcome(
         (24693, E_SCRIPTED, 0) => HakkarPowerDown,
         (9009, E_SCRIPTED, 0) => Delayed(SpellAction::Dynamite(9002 + roll(2))),
         (28697, E_SCRIPTED, 0) => Delayed(SpellAction::Forgiveness),
+        (16031, E_SCRIPTED, 1) => Summon(summon::Summon::Wild(10290, Some(0))),
+        (14814, E_SCRIPTED, 0) => Summon(summon::Summon::Object(165578)),
         (14250, E_SCRIPTED, 0) => CaptureGrark,
         (6700, E_SCRIPTED, 0) => DimensionalPortal,
         (11511 | 11795, E_SCRIPTED, 0) => ActivateBombFace,
@@ -482,6 +484,9 @@ fn candle(entry: u32, roll: impl FnOnce(u32) -> u32) -> u32 {
 // Some areas have no spell_script_target row. They still use script-area targeting.
 pub(super) fn source_area(spell: u32, index: u8) -> Option<&'static [u32]> {
     match (spell, index) {
+        (8913, 0 | 2) => Some(&[1200]),
+        (24211, 0) => Some(&[15101]),
+        (20544, 0..=2) | (26644 | 28404, 0) => Some(&[]),
         (10252, 0) => Some(&[7076]),
         (10258, 0) => Some(&[10120]),
         (28441, 0) => Some(crate::encounter::dungeons::scarlet_monastery::ashbringer::REACTORS),
@@ -500,6 +505,10 @@ pub(super) fn selected_effect(spell: u32, roll: impl FnOnce(u32) -> u32) -> Opti
 
 // Elune's Candle runs once at launch, independently of the dummy effect's hit.
 pub(super) fn on_cast(ctx: &ReducerContext, request: &CastRequest) {
+    if request.spell_id == 27517 {
+        crate::encounter::blackrock_depths::arena::challenge(ctx, request.caster_guid);
+        return;
+    }
     if request.spell_id != 26374 {
         return;
     }
@@ -713,6 +722,20 @@ pub(super) fn apply(
         && e.p0 > 0
     {
         crate::spell::charm::possessed::create(ctx, caster, e, dest);
+        return true;
+    }
+    if e.spell_id == 3617
+        && e.effect_index == 0
+        && immediate == target
+        && ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(immediate)
+            .is_some_and(|u| u.entry == 2675 && !u.dead)
+    {
+        crate::native::spell::instant_kill(ctx, immediate, target, 3617);
+        crate::combat::force_creature_death(ctx, immediate);
         return true;
     }
     if e.spell_id == 13278 && e.effect_index == 1 {
