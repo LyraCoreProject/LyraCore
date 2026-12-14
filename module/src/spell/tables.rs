@@ -748,7 +748,89 @@ pub struct ItemAuraExpiry {
     pub scheduled_at: ScheduleAt,
 }
 
+// While a Character is logged out keep saved holders out of both deadline
+// indexes. The Aura owns this row, like its item provenance, until removal.
+#[table(accessor = game_paused_aura)]
+pub struct PausedAura {
+    #[primary_key]
+    pub aura_id: u64,
+    pub paused_at: Timestamp,
+    pub expires_at: Timestamp,
+    pub next_tick_micros: i64,
+}
+
+impl PausedAura {
+    pub(super) fn pause(aura: &mut Aura, now: Timestamp, attributes_ex_4: u32) -> Option<Self> {
+        const AURA_EXPIRES_OFFLINE: u32 = 0x0000_0004;
+        if attributes_ex_4 & AURA_EXPIRES_OFFLINE != 0
+            || aura.expires_at <= now
+            || aura.expires_at.to_micros_since_unix_epoch() == i64::MAX
+        {
+            return None;
+        }
+        let saved = Self {
+            aura_id: aura.id,
+            paused_at: now,
+            expires_at: aura.expires_at,
+            next_tick_micros: aura.next_tick_micros,
+        };
+        aura.expires_at = Timestamp::from_micros_since_unix_epoch(i64::MAX);
+        aura.next_tick_micros = 0;
+        Some(saved)
+    }
+
+    pub(super) fn resume(&self, aura: &mut Aura, now: Timestamp) {
+        let elapsed = now
+            .to_micros_since_unix_epoch()
+            .saturating_sub(self.paused_at.to_micros_since_unix_epoch())
+            .max(0);
+        let shift = |at: Timestamp| {
+            Timestamp::from_micros_since_unix_epoch(
+                at.to_micros_since_unix_epoch().saturating_add(elapsed),
+            )
+        };
+        aura.applied_at = shift(aura.applied_at);
+        aura.expires_at = shift(self.expires_at);
+        if self.next_tick_micros > 0 {
+            aura.next_tick_micros = self.next_tick_micros.saturating_add(elapsed);
+        }
+    }
+}
+
+pub(crate) fn pause_saved_auras(ctx: &ReducerContext, guid: u64) {
+    let now = crate::time::now(ctx);
+    for mut aura in auras_on(ctx, guid).collect::<Vec<_>>() {
+        if aura.expires_at.to_micros_since_unix_epoch() == i64::MAX
+            || super::area_aura::is_copy(ctx, aura.id)
+            || super::ground_area::gave(ctx, aura.id)
+        {
+            continue;
+        }
+        let Some(spell) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
+            continue;
+        };
+        if !spell.channelled() {
+            if let Some(saved) = PausedAura::pause(&mut aura, now, spell.attributes_ex_4) {
+                ctx.db.game_paused_aura().insert(saved);
+                aura.update(ctx);
+            }
+        }
+    }
+}
+
+pub(crate) fn resume_saved_auras(ctx: &ReducerContext, guid: u64) {
+    let paused = ctx.db.game_paused_aura();
+    for mut aura in auras_on(ctx, guid).collect::<Vec<_>>() {
+        if let Some(saved) = paused.aura_id().find(aura.id) {
+            paused.aura_id().delete(aura.id);
+            saved.resume(&mut aura, crate::time::now(ctx));
+            aura.update(ctx);
+        }
+    }
+}
+
 crate::outside_table_catalog!(
+    game_paused_aura,
     game_item_aura,
     game_item_aura_expiry,
     game_spell_book_successor,
@@ -915,10 +997,9 @@ impl Aura {
             crate::pass::forget_auras(old.target_guid);
         }
         crate::pass::forget_auras(aura.target_guid);
-        if previous
-            .as_ref()
-            .is_none_or(|old| old.next_tick_micros != aura.next_tick_micros)
-        {
+        if previous.as_ref().is_none_or(|old| {
+            old.next_tick_micros != aura.next_tick_micros || old.expires_at != aura.expires_at
+        }) {
             super::periodic_tick::arm_for(ctx, &aura);
         }
         if previous
@@ -964,6 +1045,7 @@ impl Aura {
             crate::pass::forget_auras(aura.target_guid);
         }
         super::stacking::dr_window_on_removal(ctx, id);
+        ctx.db.game_paused_aura().aura_id().delete(id);
         ctx.db.game_item_aura().aura_id().delete(id);
         ctx.db.game_item_aura_expiry().aura_id().delete(id);
         if let Some(aura) = &previous {
@@ -1228,6 +1310,12 @@ crate::character_owned!(transfer, fn sweep_transfer_game_aura(ctx, character_gui
                 aura.item_guid(ctx) == 0
                     && !super::area_aura::is_copy(ctx, aura.id)
                     && !super::ground_area::gave(ctx, aura.id)
+            })
+            .map(|mut aura| {
+                if let Some(saved) = ctx.db.game_paused_aura().aura_id().find(aura.id) {
+                    saved.resume(&mut aura, crate::time::now(ctx));
+                }
+                aura
             })
             .collect(),
         |ctx, mut aura: Aura| { aura.id = 0; aura.insert(ctx); },
@@ -1776,6 +1864,11 @@ pub struct PendingSpellImpact {
     pub can_trigger: bool,
     #[default(false)]
     pub secondary_target: bool,
+    // The proc stack is gone by the time a missile lands.
+    #[default(0u32)]
+    pub raising_spell: u32,
+    #[default(false)]
+    pub raised_by_proc: bool,
 }
 
 #[table(

@@ -36,6 +36,7 @@ pub struct EntityView {
     pub type_mask: u32,
     pub entry: u32,
     pub scale_x: f32,
+    pub cast_speed: Option<f32>,
     pub health: u32,
     pub max_health: u32,
     pub power: u32,
@@ -237,13 +238,18 @@ pub fn class_static_skills(class_b: u8) -> &'static [(Skill, u16, u16)] {
             (Skill::LanguageCommon, 300, 300),
         ],
         3 => &[
-            (Skill::BeastMastery, 1, 1),
+            // Beast Mastery arrives with the first spell that teaches its skill line.
             (Skill::Marksmanship, 1, 1),
             (Skill::Survival, 1, 1),
             (Skill::Defense, 1, 5),
             (Skill::Bows, 1, 5),
             (Skill::Guns, 1, 5),
             (Skill::Daggers, 1, 5),
+            (Skill::Axes, 1, 5),
+            (Skill::Unarmed, 1, 5),
+            (Skill::GenericDnd, 1, 1),
+            (Skill::Leather, 1, 1),
+            (Skill::Cloth, 1, 1),
             (Skill::LanguageCommon, 300, 300),
         ],
         4 => &[
@@ -421,7 +427,7 @@ fn build_unit_create_object(
         .set_u32(idx::UNIT_NATIVEDISPLAYID, entity.native_display_id)
         .set_u32(idx::UNIT_FLAGS, entity.unit_flags)
         .set_u32(idx::UNIT_BASEATTACKTIME, entity.base_attack_time_ms)
-        .set_f32(idx::UNIT_MOD_CAST_SPEED, 1.0);
+        .set_f32(idx::UNIT_MOD_CAST_SPEED, entity.cast_speed.unwrap_or(1.0));
     if let Some(extents) = entity.model_extents {
         fields
             .set_f32(idx::UNIT_BOUNDINGRADIUS, extents.bounding_radius)

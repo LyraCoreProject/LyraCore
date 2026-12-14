@@ -486,6 +486,27 @@ pub fn build_spell_log_miss(
     body
 }
 
+pub const SMSG_SPELLLOGEXECUTE_OPCODE: u16 = 0x024C;
+
+/// SpellLogExecute::AppendBodyTo writes one block per effect index, even when two indices
+/// both create items. The generated SpellLog binding only writes single-entry blocks.
+pub fn build_item_creation_log(caster: u64, spell: u32, items: &[(u8, u32)]) -> Vec<u8> {
+    let mut groups = std::collections::BTreeMap::<u8, Vec<u32>>::new();
+    for &(index, item) in items {
+        groups.entry(index).or_default().push(item);
+    }
+    let mut body = Vec::new();
+    write_packed_guid_u64(&mut body, caster);
+    body.extend(spell.to_le_bytes());
+    body.extend((groups.len() as u32).to_le_bytes());
+    for group in groups.into_values() {
+        body.extend(24_u32.to_le_bytes());
+        body.extend((group.len() as u32).to_le_bytes());
+        body.extend(group.into_iter().flat_map(u32::to_le_bytes));
+    }
+    body
+}
+
 pub fn build_spell_failed_other(caster_guid: u64, spell_id: u32) -> SMSG_SPELL_FAILED_OTHER {
     SMSG_SPELL_FAILED_OTHER {
         caster: Guid::new(caster_guid),
@@ -721,6 +742,18 @@ const VICTIMSTATE_IS_IMMUNE: u8 = 7;
 mod tests {
     use super::*;
     use wow_world_messages::vanilla::{HitInfo, SpellSchool};
+
+    #[test]
+    fn created_items_share_a_block_only_within_the_same_effect_index() {
+        let body = build_item_creation_log(51, 5504, &[(2, 9), (0, 5), (0, 7)]);
+        let mut expected = vec![1, 51];
+        expected.extend(
+            [5504_u32, 2, 24, 2, 5, 7, 24, 1, 9]
+                .into_iter()
+                .flat_map(u32::to_le_bytes),
+        );
+        assert_eq!(body, expected);
+    }
 
     #[test]
     fn spell_start_carries_cast_bar_timer() {

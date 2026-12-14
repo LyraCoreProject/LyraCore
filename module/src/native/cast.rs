@@ -17,7 +17,7 @@ use super::Rollback;
 use crate::spell::{CastGateRefusal, CastRefusalReason};
 use crate::Refusal;
 use crate::Spell;
-use crate::{game_item_instance, game_item_template, game_spell, game_spell_effect};
+use crate::{game_item_instance, game_item_template};
 
 enum Route {
     Ordinary,
@@ -39,6 +39,13 @@ fn failure(spell: u32, reason: CastRefusalReason) -> Packet {
     }
 }
 
+fn interrupts_at_start(reason: CastRefusalReason) -> bool {
+    matches!(
+        reason,
+        CastRefusalReason::NotBehind | CastRefusalReason::CasterNotInFront
+    )
+}
+
 // Spell::CheckCast calls SendInterrupted before reporting either positional error.
 fn append_cast_failure(
     replies: &mut Vec<Packet>,
@@ -46,10 +53,7 @@ fn append_cast_failure(
     spell: u32,
     reason: CastRefusalReason,
 ) -> Result<(), String> {
-    if matches!(
-        reason,
-        CastRefusalReason::NotBehind | CastRefusalReason::CasterNotInFront
-    ) {
+    if interrupts_at_start(reason) {
         replies.push(packet(ServerOpcodeMessage::SMSG_SPELL_FAILED_OTHER(
             Box::new(codec::build_spell_failed_other(guid, spell)),
         ))?);
@@ -267,24 +271,22 @@ pub(super) fn receive(
         )
     })?;
     let spell = request.spell;
-    let header = ctx.db.game_spell().spell_id().find(spell);
-    let effects: Vec<_> = ctx
-        .db
-        .game_spell_effect()
-        .by_spell()
-        .filter(spell)
-        .collect();
+    let loaded = crate::spell::LoadedSpell::load(ctx, spell).ok();
+    let header = loaded.as_ref().map(|spell| &spell.header);
+    let effects = loaded
+        .as_ref()
+        .map_or(&[][..], |spell| spell.effects.as_slice());
     let target = request
         .targets
         .target_flags
         .get_unit()
         .map_or(0, |target| target.unit_target.guid());
-    refuse_before_start(ctx, guid, spell, header.as_ref(), &request.targets)?;
+    refuse_before_start(ctx, guid, spell, header, &request.targets)?;
     let names_item = matches!(
         request.targets.target_flags.get_item(),
         Some(ItemTarget::Item { .. })
     );
-    let route = route_for(header.as_ref(), &effects, names_item);
+    let route = route_for(header, effects, names_item);
     let dest = request
         .targets
         .target_flags
@@ -298,10 +300,23 @@ pub(super) fn receive(
     let feeds_pet = effects
         .iter()
         .any(|row| row.kind == crate::spell::E_FEED_PET);
+    // A rollback can answer only this connection. Check position in normal gate order
+    // before queuing START so that a refused cast can commit the public interruption alone.
+    if let Some(reason) = loaded
+        .as_ref()
+        .filter(|_| {
+            matches!(route, Route::Ordinary) && !names_item && target != 0 && target != guid
+        })
+        .and_then(|loaded| loaded.position_refusal(ctx, &caster, target))
+        .filter(|_| known(ctx, guid, spell).is_ok())
+    {
+        super::spell::position_interruption(ctx, guid, spell, reason);
+        return Ok(());
+    }
     let mut picked = None;
     if matches!(route, Route::Fish)
         || matches!(route, Route::Ordinary)
-            && header.as_ref().is_none_or(|row| row.cast_time_ms == 0)
+            && header.is_none_or(|row| row.cast_time_ms == 0)
             && !effects.iter().any(|row| row.kind == E_NEXT_SWING)
     {
         // vmangos SendSpellStart echoes the unit the client named.
@@ -342,7 +357,7 @@ pub(super) fn receive(
                 item_slot(ctx, guid, request)?,
             )?),
             Route::Fish => {
-                let row = header.as_ref().ok_or_else(|| {
+                let row = header.ok_or_else(|| {
                     CastGateRefusal::other(
                         CastRefusalReason::Unreported,
                         "missing fishing spell".to_string(),

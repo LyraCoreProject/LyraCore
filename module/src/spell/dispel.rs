@@ -116,19 +116,7 @@ fn resistance(ctx: &ReducerContext, caster_guid: u64, spell: &Spell) -> u32 {
     let Some(caster) = entities.guid().find(caster_guid) else {
         return 0;
     };
-    // Unit::GetSpellModOwner delegates only pets and totems to their player owner.
-    let owner = if caster.is_player() {
-        caster_guid
-    } else if caster.owner_guid != 0
-        && (crate::creatures::pet_guid_for(caster.owner_guid) == caster_guid
-            || crate::combat::is_totem(ctx, &caster))
-        && entities
-            .guid()
-            .find(caster.owner_guid)
-            .is_some_and(|owner| owner.is_player())
-    {
-        caster.owner_guid
-    } else {
+    let Some(owner) = super::spell_modifier::modifier_owner(ctx, &caster) else {
         return 0;
     };
     super::spell_modified_value(ctx, owner, SPELLMOD_RESIST_DISPEL_CHANCE, spell, 0)

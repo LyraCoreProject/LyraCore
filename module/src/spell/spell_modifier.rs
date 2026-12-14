@@ -60,6 +60,26 @@ fn sums(rows: &[Aura]) -> (i32, i32) {
     })
 }
 
+/// Unit::GetSpellModOwner delegates only pets and totems to their player owner.
+pub(super) fn modifier_owner(ctx: &ReducerContext, caster: &WorldEntity) -> Option<u64> {
+    use crate::game_world_entity;
+    if caster.is_player() {
+        return Some(caster.guid);
+    }
+    if caster.owner_guid == 0
+        || !(crate::creatures::pet_guid_for(caster.owner_guid) == caster.guid
+            || crate::combat::is_totem(ctx, caster))
+    {
+        return None;
+    }
+    ctx.db
+        .game_world_entity()
+        .guid()
+        .find(caster.owner_guid)
+        .filter(|owner| owner.is_player())
+        .map(|owner| owner.guid)
+}
+
 /// The summed flat and percent `op` modifiers of the caster that affect `hdr`.
 pub(crate) fn spell_mod(
     ctx: &ReducerContext,

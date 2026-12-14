@@ -50,8 +50,7 @@ pub(super) fn take_level(
     pet.max_health = pools.max_health;
     pet.health = pet.max_health;
     if let Some(mana) = pools.max_mana {
-        pet.power = mana;
-        pet.max_power = mana;
+        pet.init_creature_power(mana);
     }
     true
 }
@@ -68,8 +67,7 @@ fn take_template_level(ctx: &ReducerContext, pet: &mut WorldEntity, level: u32) 
     if let Some(stats) = stats {
         pet.max_health = stats.health.max(1);
         pet.armor = stats.armor;
-        pet.power = stats.mana;
-        pet.max_power = stats.mana;
+        pet.init_creature_power(stats.mana);
     }
     pet.health = pet.max_health;
 }
@@ -128,7 +126,10 @@ pub(crate) fn refold_pools(ctx: &ReducerContext, pet: &mut WorldEntity) -> bool 
         return false;
     };
     let pools = pools(ctx, pet, &row, hunter);
-    let max_mana = pools.max_mana.unwrap_or(pet.max_power);
+    let max_mana = pools
+        .max_mana
+        .filter(|_| pet.power_type() == lyracore_shared::packing::power_type::MANA)
+        .unwrap_or(pet.max_power);
     if (pools.max_health, max_mana) == (pet.max_health, pet.max_power) {
         return false;
     }

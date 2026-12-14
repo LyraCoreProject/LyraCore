@@ -1050,11 +1050,14 @@ pub(crate) fn take_template(
         |stats| stats.mana,
     );
     let own = entity.own_pool();
-    if own.power_type == lyracore_shared::packing::power_type::MANA {
-        entity.set_own_pool(
-            mana_after_template_update(own.current, own.max, max_mana),
-            max_mana,
-        );
+    if own.power_type != lyracore_shared::packing::power_type::FOCUS {
+        entity.init_creature_power(max_mana);
+        if own.power_type == lyracore_shared::packing::power_type::MANA && max_mana != 0 {
+            entity.set_own_pool(
+                mana_after_template_update(own.current, own.max, max_mana),
+                max_mana,
+            );
+        }
     }
     entity.armor = stats.map_or(template.armor, |stats| stats.armor);
 }

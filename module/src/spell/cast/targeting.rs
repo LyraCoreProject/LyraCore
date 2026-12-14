@@ -2886,21 +2886,6 @@ fn teleport_to_spell_position(ctx: &ReducerContext, spell_id: u32, target_guid: 
 }
 
 /// vmangos `Spell::DoCreateItem`: another caster's cast fills the bags of the Character it targets.
-fn create_item_recipient(ctx: &ReducerContext, caster_guid: u64, target_guid: u64) -> u64 {
-    let is_character = |guid| {
-        ctx.db
-            .game_world_entity()
-            .guid()
-            .find(guid)
-            .is_some_and(|entity| entity.is_player())
-    };
-    if !is_character(caster_guid) && is_character(target_guid) {
-        target_guid
-    } else {
-        caster_guid
-    }
-}
-
 fn apply_inventory_effect(
     ctx: &ReducerContext,
     e: &SpellEffect,
@@ -2910,32 +2895,29 @@ fn apply_inventory_effect(
 ) -> EffectHit {
     match e.kind {
         E_CREATE_ITEM => {
-            let recipient = create_item_recipient(ctx, caster_guid, target_guid);
-            let entry = e.p0.max(0) as u32;
-            let count = points.max(1) as u32;
-            if entry == 0 {
-                log::info!(
-                    "spell {} E_CREATE_ITEM with no item entry (p0=0) — skipped",
-                    e.spell_id
-                );
-                return EffectHit {
-                    item: ItemGrantOutcome::Refused,
-                    ..EffectHit::default()
-                };
-            } else if let Err(err) = crate::items::grant_item(ctx, recipient, entry, count) {
-                log::info!(
-                    "spell {} E_CREATE_ITEM: could not grant {count}x item {entry} to {recipient}: {err}",
-                    e.spell_id
-                );
-                return EffectHit {
-                    item: ItemGrantOutcome::Refused,
-                    ..EffectHit::default()
-                };
-            }
-            EffectHit {
-                item: ItemGrantOutcome::Granted,
-                ..EffectHit::default()
-            }
+            let product = crate::spell::warlock::product(ctx, target_guid, e);
+            let result = ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(target_guid)
+                .filter(|unit| unit.is_player())
+                .ok_or_else(|| {
+                    crate::actor::ActionRefusal::from(
+                        "create item requires a player target".to_string(),
+                    )
+                })
+                .and_then(|_| {
+                    crate::items::grant_item_as(
+                        ctx,
+                        target_guid,
+                        product,
+                        points.max(1) as u32,
+                        None,
+                        crate::items::ItemPush::SPELL_CREATED,
+                    )
+                });
+            super::resolve::crafted_item_hit(e.spell_id, result)
         }
         E_PICKPOCKET => {
             let entities = ctx.db.game_world_entity();
@@ -3175,6 +3157,9 @@ fn apply_delegating_effect(
         }
         E_SCRIPTED if e.spell_id == 20178 && e.effect_index == 0 => {
             crate::combat::swing::reckoning(ctx, target_guid);
+        }
+        E_SCRIPTED if matches!(e.spell_id, 4050 | 23853) => {
+            super::cooldown::scripted(ctx, e.spell_id, caster_guid, target_guid);
             EffectHit::none()
         }
         E_SCRIPTED if e.spell_id == 24936 && e.effect_index == 0 => {

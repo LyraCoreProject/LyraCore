@@ -542,7 +542,9 @@ fn finish(ctx: &ReducerContext, ritual: SummoningRitual, data: &GameObjectRitual
     let landing = on_floor(ctx, beside, portal.map_id, portal.instance_id, portal.z);
     offer(ctx, &owner, ritual.summon_target_guid, landing);
     if let Some(spell) = ctx.db.game_spell().spell_id().find(ritual.spell_id) {
-        crate::spell::start_spell_cooldown(ctx, owner.guid, spell.spell_id, spell.cooldown_ms);
+        if !crate::spell::cast::cooldown::activate(ctx, owner.guid, &spell) {
+            crate::spell::start_spell_cooldown(ctx, owner.guid, spell.spell_id, spell.cooldown_ms);
+        }
     }
     if data.persistent {
         let ritual = ctx.db.game_summoning_ritual().id().update(SummoningRitual {

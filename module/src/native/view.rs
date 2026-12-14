@@ -173,6 +173,9 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         type_mask: e.type_mask,
         entry: e.entry,
         scale_x: e.scale_x,
+        cast_speed: Some(crate::modifiers::cast_speed_multiplier(
+            crate::modifiers::cast_speed_percents(ctx, e.guid),
+        )),
         health: e.health,
         max_health: e.max_health,
         power: e.power,

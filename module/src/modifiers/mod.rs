@@ -16,9 +16,9 @@ pub(crate) use resistance::{
     ResistanceItem,
 };
 pub(crate) use speed::{
-    base_run_speed, creature_run_speed, effective_move_speed, holds_in_place, move_speed_with_pct,
-    moves_run_speed, moves_swing_speed, ranged_swing_speed_percents, run_speed, swim_speed,
-    swing_speed_percents,
+    base_run_speed, cast_speed_multiplier, cast_speed_percents, creature_run_speed,
+    effective_move_speed, holds_in_place, move_speed_with_pct, moves_run_speed, moves_swing_speed,
+    ranged_swing_speed_percents, run_speed, swim_speed, swing_speed_percents,
 };
 pub(crate) use stats::{
     effective_stat, is_predatory_strikes, moves_sheet, moves_vitals, sheet_stat_bonus,

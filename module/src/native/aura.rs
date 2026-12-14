@@ -105,6 +105,36 @@ fn sync(guid: u64, before: &[Aura], now: &[Aura]) -> Option<Packet> {
     })
 }
 
+fn feign_mirror(ctx: &ReducerContext, timer: Option<&Aura>) -> Packet {
+    use lyracore_protocol::messages::vanilla::{
+        TimerType, SMSG_START_MIRROR_TIMER, SMSG_STOP_MIRROR_TIMER,
+    };
+    let Some(aura) = timer else {
+        return packet(ServerOpcodeMessage::SMSG_STOP_MIRROR_TIMER(
+            SMSG_STOP_MIRROR_TIMER {
+                timer: TimerType::FeignDeath,
+            },
+        ));
+    };
+    let millis_from = |start: spacetimedb::Timestamp| {
+        let micros = aura
+            .expires_at
+            .to_micros_since_unix_epoch()
+            .saturating_sub(start.to_micros_since_unix_epoch());
+        (micros / 1000).clamp(0, i64::from(u32::MAX)) as u32
+    };
+    packet(ServerOpcodeMessage::SMSG_START_MIRROR_TIMER(Box::new(
+        SMSG_START_MIRROR_TIMER {
+            timer: TimerType::FeignDeath,
+            time_remaining: millis_from(crate::time::now(ctx)),
+            duration: millis_from(aura.applied_at),
+            scale: (-1i32) as u32,
+            is_frozen: false,
+            id: aura.spell_id,
+        },
+    )))
+}
+
 fn duration(ctx: &ReducerContext, aura: &Aura) -> Option<Packet> {
     let expiry = aura.expires_at.to_micros_since_unix_epoch();
     // i64::MAX marks a permanent Aura.
@@ -647,6 +677,12 @@ fn relay(ctx: &ReducerContext, unit_guid: u64, change: &UnitChange) {
         return;
     }
     let mut packets = movement(ctx, unit_guid, &auras, &changed, true);
+    if changed
+        .iter()
+        .any(|aura| crate::spell::successful_feign(aura))
+    {
+        packets.push(feign_mirror(ctx, crate::spell::feign_timer(&auras)));
+    }
     if changed.iter().any(|aura| {
         matches!(
             aura.eff_kind,
@@ -698,6 +734,9 @@ fn durations(ctx: &ReducerContext, auras: &[Aura], timed: &[u64]) -> Vec<Packet>
 pub(super) fn replay(ctx: &ReducerContext, connection: ConnectionId, guid: u64) {
     let auras: Vec<_> = ctx.db.game_aura().by_target().filter(guid).collect();
     let mut packets = movement(ctx, guid, &auras, &auras.iter().collect::<Vec<_>>(), true);
+    if let Some(timer) = crate::spell::feign_timer(&auras) {
+        packets.push(feign_mirror(ctx, Some(timer)));
+    }
     packets.extend(modifiers(&auras, &[]));
     packets.extend(auras.iter().filter_map(|aura| duration(ctx, aura)));
     packets.extend(armor(ctx, guid, &auras));

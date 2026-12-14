@@ -272,6 +272,17 @@ impl ObjectCreate {
             .fields
             .iter()
             .filter(|&(index, value)| self.sends(index, value))
+            .map(|(index, value)| {
+                // Object::BuildValuesUpdate clamps casting speed after selecting the mask.
+                if index == idx::UNIT_MOD_CAST_SPEED
+                    && matches!(self.kind, ObjectKind::Unit | ObjectKind::Player)
+                    && f32::from_bits(value) < 0.001
+                {
+                    (index, 0)
+                } else {
+                    (index, value)
+                }
+            })
             .collect();
         if self.forces_dynamic_flags() {
             if let Err(at) = sent.binary_search_by_key(&idx::GAMEOBJECT_DYN_FLAGS, |&(i, _)| i) {

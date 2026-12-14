@@ -573,12 +573,13 @@ pub(crate) fn apply_hit(
                 crate::creatures::tick::critter::hit(ctx, target_guid, attacker_guid);
             }
             let periodic = is_periodic(ctx, hit);
+            crate::spell::proc::absorbed_fear_proc(ctx, &target, hit, damage.absorbed);
             crate::spell::break_auras_on_absorbed_hit(
                 ctx,
                 target_guid,
                 if weapon { attacker_guid } else { 0 },
                 periodic,
-                hit.spell_id,
+                hit.spared_spell(),
             );
             if !periodic {
                 crate::spell::interrupt_on_absorbed_hit(ctx, target_guid);

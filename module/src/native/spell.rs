@@ -227,16 +227,15 @@ pub(super) fn bind_packets(innkeeper: u64, player: u64) -> [Packet; 2] {
     let go = codec::build_spell_go(innkeeper, BIND, player, None);
     [
         message(ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(go))),
-        item_creation_log_message(innkeeper, BIND, &[HEARTHSTONE]),
+        item_creation_log_message(innkeeper, BIND, &[(0, HEARTHSTONE)]),
     ]
 }
 
-fn item_creation_log_message(caster: u64, spell: u32, items: &[u32]) -> Packet {
-    let logs = items
-        .iter()
-        .map(|&item| SpellLog::CreateItem { item })
-        .collect();
-    execute_log_message(caster, spell, logs)
+fn item_creation_log_message(caster: u64, spell: u32, items: &[(u8, u32)]) -> Packet {
+    Packet {
+        opcode: codec::SMSG_SPELLLOGEXECUTE_OPCODE,
+        body: codec::build_item_creation_log(caster, spell, items),
+    }
 }
 
 fn feed_pet_log_message(caster: u64, spell: u32, feed_pet_item: u32) -> Packet {
@@ -263,7 +262,12 @@ pub(crate) fn feed_pet_log(ctx: &ReducerContext, caster: u64, spell: u32, item: 
     }
 }
 
-pub(crate) fn item_creation_log(ctx: &ReducerContext, caster: u64, spell: u32, items: &[u32]) {
+pub(crate) fn item_creation_log(
+    ctx: &ReducerContext,
+    caster: u64,
+    spell: u32,
+    items: &[(u8, u32)],
+) {
     if items.is_empty() || ctx.db.game_native_player().count() == 0 {
         return;
     }
@@ -471,6 +475,43 @@ fn strike_swing(row: &SpellCastEvent) -> Option<Packet> {
     }))
 }
 
+pub(super) fn position_interruption(
+    ctx: &ReducerContext,
+    caster: u64,
+    spell: u32,
+    reason: CastRefusalReason,
+) {
+    for (audience, packet) in interruption_messages(caster, spell, Some(reason)) {
+        deliver(ctx, caster, audience, packet);
+    }
+}
+
+fn interruption_messages(
+    caster: u64,
+    spell: u32,
+    failure: Option<CastRefusalReason>,
+) -> Vec<(EventAudience, Packet)> {
+    let mut out = Vec::new();
+    // vmangos Spell::cancel and Spell::cast: teardown for everyone, then the caster's result.
+    out.push((
+        EventAudience::Everyone,
+        message(ServerOpcodeMessage::SMSG_SPELL_FAILED_OTHER(Box::new(
+            codec::build_spell_failed_other(caster, spell),
+        ))),
+    ));
+    // Only a failed SMSG_CAST_RESULT releases the client's in-flight cast and its cast bar.
+    if let Some(reason) = failure {
+        out.push((
+            EventAudience::Source,
+            Packet {
+                opcode: codec::SMSG_CAST_RESULT_OPCODE,
+                body: codec::build_cast_result_failed(spell, super::cast::cast_result(reason)),
+            },
+        ));
+    }
+    out
+}
+
 /// A GO row's packets; `launch` is `None` when [`cast_launch`] already sent its launch packets.
 fn cast_event_messages(
     row: &SpellCastEvent,
@@ -491,27 +532,11 @@ fn cast_event_messages(
         _ => return out,
     };
     if kind == SpellCastEventKind::Interrupt {
-        // vmangos Spell::cancel and Spell::cast: teardown for everyone, then the caster's result.
-        out.push((
-            EventAudience::Everyone,
-            message(ServerOpcodeMessage::SMSG_SPELL_FAILED_OTHER(Box::new(
-                codec::build_spell_failed_other(row.caster_guid, row.spell_id),
-            ))),
-        ));
-        // Only a failed SMSG_CAST_RESULT releases the client's in-flight cast and its cast bar.
-        if let Some(reason) = CastRefusalReason::from_failure_code(row.failure_reason) {
-            out.push((
-                EventAudience::Source,
-                Packet {
-                    opcode: codec::SMSG_CAST_RESULT_OPCODE,
-                    body: codec::build_cast_result_failed(
-                        row.spell_id,
-                        super::cast::cast_result(reason),
-                    ),
-                },
-            ));
-        }
-        return out;
+        return interruption_messages(
+            row.caster_guid,
+            row.spell_id,
+            CastRefusalReason::from_failure_code(row.failure_reason),
+        );
     }
     if kind == SpellCastEventKind::Pushback {
         let m = codec::build_spell_delayed(row.caster_guid, row.delay_ms);
@@ -1242,7 +1267,7 @@ mod tests {
 
     #[test]
     fn a_created_item_is_logged_as_an_execute_log() {
-        let packet = item_creation_log_message(51, 5504, &[5350]);
+        let packet = item_creation_log_message(51, 5504, &[(0, 5350)]);
         assert_eq!(packet.opcode, 0x024C);
         assert_eq!(
             packet.body,
@@ -1256,6 +1281,21 @@ mod tests {
             ]
             .concat()
         );
+    }
+
+    #[test]
+    fn a_positional_refusal_broadcasts_only_the_interruption_before_the_private_result() {
+        for reason in [
+            CastRefusalReason::NotBehind,
+            CastRefusalReason::CasterNotInFront,
+        ] {
+            let packets = interruption_messages(7, 1776, Some(reason));
+            assert_eq!(packets.len(), 2);
+            assert!(matches!(packets[0].0, EventAudience::Everyone));
+            assert_eq!(packets[0].1.opcode, 0x02A6);
+            assert!(matches!(packets[1].0, EventAudience::Source));
+            assert_eq!(packets[1].1.opcode, codec::SMSG_CAST_RESULT_OPCODE);
+        }
     }
 
     #[test]

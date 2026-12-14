@@ -7,6 +7,26 @@ use spacetimedb::ReducerContext;
 
 use super::{aura_amounts, AuraAmount};
 
+pub(crate) fn cast_speed_percents(ctx: &ReducerContext, guid: u64) -> impl Iterator<Item = i32> {
+    use lyracore_shared::spell::taxonomy::SPEED_CAST;
+    aura_amounts(ctx, guid)
+        .filter(|a| a.kind == A_MOD_SPEED && a.parameter == i32::from(SPEED_CAST))
+        .map(AuraAmount::total)
+}
+
+/// vmangos `Unit::UpdateCastSpeed` multiplies the active casting speed factors.
+pub(crate) fn cast_speed_multiplier(haste: impl Iterator<Item = i32>) -> f32 {
+    haste.fold(1.0_f32, |speed, amount| {
+        let pct = amount as f32;
+        speed
+            * if pct > 0.0 {
+                100.0 / (100.0 + pct)
+            } else {
+                (100.0 - pct) / 100.0
+            }
+    })
+}
+
 /// The percent of each melee swing speed Aura, haste positive and slow negative.
 pub(crate) fn swing_speed_percents(ctx: &ReducerContext, unit_guid: u64) -> Vec<i32> {
     speed_percents(
