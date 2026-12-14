@@ -156,6 +156,24 @@ fn vishas_yells_once_at_each_health_threshold_until_reset() {
 }
 
 #[test]
+fn lorik_blocks_holy_light_for_a_second_after_divine_shield() {
+    let mut f = fight(1846, 15, 4.0);
+    f.casters[0].named.as_mut().unwrap().mana = 1000;
+    let spells = |f: &Fight| -> Vec<u32> {
+        f.cast_spells()
+            .into_iter()
+            .filter(|&spell| spell != 8990)
+            .collect()
+    };
+    f.passes([T0, T0 + 2001]);
+    assert_eq!(spells(&f), [13874]);
+    f.pass(T0 + 3002);
+    assert_eq!(spells(&f), [13874]);
+    f.pass(T0 + 4003);
+    assert_eq!(spells(&f), [13874, 15493]);
+}
+
+#[test]
 fn malicia_repeats_healing_touch_from_the_timer_left_before_the_update() {
     for (remaining, delay) in [(0, 5500), (1, 5500), (2, 30000)] {
         let mut f = fight(10505, 100, 4.0);
