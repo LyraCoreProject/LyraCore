@@ -581,8 +581,8 @@ mod tests {
         samples[1] = 2.;
         samples[8] = f32::MIN;
         c.liquid_samples = Some(samples);
-        assert!(is_submerged(1., surface(&c, 512, 512, -1., -1.)));
-        assert!(!is_submerged(1., surface(&c, 512, 512, -1., -5.)));
+        assert!(is_submerged(1., surface(&c, 512, 512, -1., -1.), 2.0));
+        assert!(!is_submerged(1., surface(&c, 512, 512, -1., -5.), 2.0));
         assert_eq!(surface(&c, 512, 512, -5., -1.), None);
     }
 

@@ -166,7 +166,11 @@ pub(crate) fn place(
     if farsight && !caster.is_player() {
         return;
     }
-    let radius_yd = if farsight { 0.0 } else { super::area_aura::cast_radius(ctx, &caster, hdr, e.radius_yd) };
+    let radius_yd = if farsight {
+        0.0
+    } else {
+        super::area_aura::cast_radius(ctx, &caster, hdr, e.radius_yd)
+    };
     let dest = if e.target == T_GROUND_AREA_AT_TARGET_POSITION {
         target_position(ctx, e.spell_id, caster.map_id).or(dest)
     } else {

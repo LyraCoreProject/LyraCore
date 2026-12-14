@@ -1271,7 +1271,6 @@ mod tests {
         ("spell", "game_form_spell"),
         ("spell", "game_operator_spell_source"),
         ("spell", "game_spell"),
-        ("spell", "game_spell_channel_visual"),
         ("spell", "game_spell_area_mode"),
         ("spell", "game_spell_effect"),
         ("spell", "game_spell_follow_up"),

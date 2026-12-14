@@ -262,7 +262,8 @@ fn kill_creature_with_attribution(
         below_damage_threshold(ctx, &mut target, template.as_ref(), reward_source)
     } else {
         (
-            crate::loot::tag::kill_entitlement(ctx, &target, reward_source).or_else(|| creator_entitlement(ctx, &target)),
+            crate::loot::tag::kill_entitlement(ctx, &target, reward_source)
+                .or_else(|| creator_entitlement(ctx, &target)),
             true,
         )
     };
@@ -315,7 +316,9 @@ fn kill_creature_with_attribution(
         ctx,
         &mut target,
         target_guid,
-        entitlement.as_ref().filter(|_| allows_loot && !devoured && !no_loot),
+        entitlement
+            .as_ref()
+            .filter(|_| allows_loot && !devoured && !no_loot),
     );
     target.health = 0;
     target.dead = true;
@@ -404,8 +407,8 @@ pub(crate) fn award_tag_rewards(
     honorless: bool,
 ) {
     let target_guid = target.guid;
-    let gives_xp = template.is_none_or(crate::CreatureTemplate::gives_kill_xp)
-        && !target.no_kill_reward;
+    let gives_xp =
+        template.is_none_or(crate::CreatureTemplate::gives_kill_xp) && !target.no_kill_reward;
     let recipients = entitlement.recipients.as_slice();
     crate::xp::award_kill_xp(ctx, target, template, gives_xp, entitlement, share);
     for recipient in entitlement.quest_credited() {

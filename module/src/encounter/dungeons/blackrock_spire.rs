@@ -1,7 +1,7 @@
 //! vmangos boss_halycon.cpp and boss_the_beast.cpp.
 pub(crate) mod rookery;
 pub(crate) mod rooms;
-mod sequence;
+pub(crate) mod sequence;
 pub(crate) mod urok;
 pub(in crate::encounter) use sequence::clear_sequences;
 use sequence::{later, SpireStep};

@@ -244,9 +244,7 @@ pub(super) fn place(
                 .game_creature_template()
                 .entry()
                 .find(entry)
-                .is_some_and(|template| {
-                    template.creator_loot
-                });
+                .is_some_and(|template| template.creator_loot);
             let summon = if let Some(spell) = shredder::possession(effect.spell_id)
                 .or_else(|| creator_loot.then_some(effect.spell_id))
             {

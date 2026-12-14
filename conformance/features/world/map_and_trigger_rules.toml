@@ -9,6 +9,8 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["map_and_trigger_rules", "portal_rank_condition"]
 prerequisites = []
 
+known_gaps = []
+
 [vmangos]
 commit = "464179081673cfd240f7ffe7f0daf96bca0b5a70"
 path = "src/game/Maps/Map.cpp"

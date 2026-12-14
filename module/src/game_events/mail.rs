@@ -271,17 +271,18 @@ pub(crate) fn receive(ctx: &ReducerContext, mail: GameEventMail, guid: u64) -> R
     if mask_admits(mail.race_mask, character.race, ZeroMask::AdmitsNone)
         && (mail.quest_entry == 0 || rewarded(ctx, guid, mail.quest_entry))
     {
-        let (body, item) = match crate::mail_reward::template_letter(ctx, mail.mail_template_id) {
-            Ok(contents) => contents,
-            Err(missing) => {
-                log::error!(
-                    "game event {}: mail template {} not sent ({missing})",
-                    mail.event_entry,
-                    mail.mail_template_id
-                );
-                return Ok(());
-            }
-        };
+        let (body, item) =
+            match crate::mail_reward::template_letter(ctx, mail.mail_template_id, guid) {
+                Ok(contents) => contents,
+                Err(missing) => {
+                    log::error!(
+                        "game event {}: mail template {} not sent ({missing})",
+                        mail.event_entry,
+                        mail.mail_template_id
+                    );
+                    return Ok(());
+                }
+            };
         send(
             ctx,
             guid,

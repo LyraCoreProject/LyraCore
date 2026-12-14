@@ -547,14 +547,6 @@ pub struct SpellAreaMode {
     pub mode: u8,
 }
 
-// SpellVisual.dbc channelKit for SPELL_CUSTOM_SEND_CHANNEL_VISUAL.
-#[table(accessor = game_spell_channel_visual)]
-pub struct SpellChannelVisual {
-    #[primary_key]
-    pub spell_id: u32,
-    pub kit: u32,
-}
-
 // vmangos `spell_target_position`: where a spell aimed at TARGET_LOCATION_DATABASE (17) goes.
 #[table(accessor = game_spell_target_position)]
 pub struct SpellTargetPosition {
@@ -870,7 +862,6 @@ crate::outside_table_catalog!(
     game_item_aura,
     game_item_aura_expiry,
     game_spell_book_successor,
-    game_spell_channel_visual,
     game_spell_area_mode,
     game_spell_cone,
     game_spell_form,
