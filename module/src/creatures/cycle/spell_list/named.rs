@@ -40,7 +40,16 @@ enum Condition {
     PauseOutsideRange,
     HealingTouch,
     Melee,
-    ReplaceAtHealthOrTimeout { pct: u32, slot: usize, text: u32 },
+    ReplaceAtHealthOrTimeout {
+        pct: u32,
+        slot: usize,
+        text: u32,
+    },
+    /// A one-shot DoScriptText once health is at most `pct`; Reset rearms it.
+    SayAtHealth {
+        pct: u32,
+        text: u32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -323,6 +332,16 @@ impl Named {
                     }
                     continue;
                 }
+                Condition::SayAtHealth { pct, text } => {
+                    if ready != u64::MAX
+                        && u64::from(self.health) * 100
+                            <= u64::from(self.max_health) * u64::from(pct)
+                    {
+                        w.list_text(caster.guid, text);
+                        timers.ready_ms[index] = u64::MAX;
+                    }
+                    continue;
+                }
                 Condition::HealthAtMost(pct)
                     if self.health == 0
                         || u64::from(self.health) * 100
@@ -424,7 +443,8 @@ impl Named {
                 }
                 // Krastinov resets Backhand on attempt and Frenzy only on success.
                 (11261, 18103) => w.scale_victim_threat(caster, -100),
-                (11261, 8269) | (12464, 22428) => w.list_text(caster.guid, 7797),
+                // Grizzle emotes only after a successful Frenzy, like Krastinov.
+                (11261 | 9028, 8269) | (12464, 22428) => w.list_text(caster.guid, 7797),
                 _ => {}
             }
             timers.ready_ms[index] = if action.condition == Condition::HealingTouch
@@ -447,6 +467,7 @@ impl Named {
                         | Condition::HealingTouch
                         | Condition::PauseOutsideRange
                         | Condition::ReplaceAtHealthOrTimeout { .. }
+                        | Condition::SayAtHealth { .. }
                 )
         }) {
             timers.next_pass_ms = timers.ready_ms.iter().copied().min().unwrap_or(now);

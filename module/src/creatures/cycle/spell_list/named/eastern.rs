@@ -51,7 +51,18 @@ const LOKSEY: &[Action] = &[
     fixed(17164, Caster, 0, 0),
     fixed(6742, Caster, 20000, 20000),
 ];
-const VISHAS: &[Action] = &[on_attempt(2767, Victim, (5000, 5000), (5000, 15000))];
+// boss_interrogator_vishas yells once at 60% and once at 30% before Shadow Word: Pain.
+const VISHAS: &[Action] = &[
+    fixed(0, Caster, 0, 0).when(Condition::SayAtHealth {
+        pct: 60,
+        text: 6206,
+    }),
+    fixed(0, Caster, 0, 0).when(Condition::SayAtHealth {
+        pct: 30,
+        text: 6207,
+    }),
+    on_attempt(2767, Victim, (5000, 5000), (5000, 15000)),
+];
 const FAIRBANKS: &[Action] = &[
     fixed(12096, OTHER, 40000, 40000),
     fixed(11647, Caster, 0, 0).below(26),
@@ -347,7 +358,7 @@ mod tests {
         let cases: &[(u32, &[u32])] = &[
             (1846, &[8990, 10833]),
             (3974, &[17164, 6742]),
-            (3983, &[2767]),
+            (3983, &[0, 0, 2767]),
             (4542, &[12096, 11647, 8282]),
             (4971, &[7992, 15582]),
             (8400, &[12734, 10101]),
@@ -398,7 +409,7 @@ mod tests {
 
     #[test]
     fn eastern_cooldowns_distinguish_attempts_from_successful_casts() {
-        let pain = rotation(3983)[0];
+        let pain = rotation(3983)[2];
         assert_eq!(pain.reset, Reset::OnAttempt);
         assert_eq!(pain.slot.initial_ms, (5000, 5000));
         assert_eq!(pain.slot.repeat_ms, (5000, 15000));
