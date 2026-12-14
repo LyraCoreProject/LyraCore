@@ -557,6 +557,26 @@ fn normalized_speed_for(weapon: Option<(u8, u8)>) -> u32 {
     }
 }
 
+// vmangos AuraType SPELL_AURA_RANGED_ATTACK_POWER_ATTACKER_BONUS, kept in an A_FLAG effect's p1.
+const AURA_RANGED_ATTACKER_BONUS: i32 = 127;
+
+/// vmangos `SpellCaster::MeleeDamageBonusDone`: the ranged attack power that Auras on `victim`,
+/// such as Hunter's Mark, give each ranged attack against it.
+pub(crate) fn ranged_attacker_ap_bonus(ctx: &ReducerContext, victim_guid: u64) -> i32 {
+    crate::spell::auras_on(ctx, victim_guid)
+        .filter(|aura| {
+            aura.eff_kind == lyracore_shared::spell::taxonomy::A_FLAG
+                && aura.eff_p1 == AURA_RANGED_ATTACKER_BONUS
+        })
+        .map(|aura| aura.amount)
+        .sum()
+}
+
+/// The weapon damage `attack_power` adds at `speed_ms`: vmangos `APbonus / 14 * GetAPMultiplier`.
+pub(crate) fn attack_power_damage(attack_power: i32, speed_ms: u32) -> f32 {
+    attack_power as f32 / 14.0 * speed_ms as f32 / 1000.0
+}
+
 /// One weapon spell's damage terms; `percent` scales the weapon roll and `bonus` together.
 #[derive(Clone, Copy)]
 pub(crate) struct WeaponStrike {
@@ -575,6 +595,8 @@ pub(crate) fn weapon_strike_spell_damage(
     crit: bool,
 ) -> u32 {
     let (min, max) = strike_weapon_range(ctx, attacker, strike);
+    let marked = strike_marked_damage(ctx, attacker, target, strike);
+    let (min, max) = (min + marked, max + marked);
     let weapon = min + ctx.random::<u32>() % (max.saturating_sub(min) + 1);
     let mods = crate::spell::spell_mod(ctx, attacker.guid, crate::spell::SPELLMOD_OP_DAMAGE, spell);
     let mit_pct = if spell.school_mask == SCHOOL_MASK_PHYSICAL
@@ -723,6 +745,36 @@ fn chosen_ammunition_damage(
     chosen_ammo_template(ctx, player_guid, launcher).map_or(0.0, |ammo| {
         ammunition_damage(ammo.damage_min, ammo.damage_max, delay_ms)
     })
+}
+
+/// A Character's ranged weapon spell takes the victim's attacker bonus at its weapon speed, or at
+/// the normalized speed for a normalized strike, scaled by the ranged percent done.
+fn strike_marked_damage(
+    ctx: &ReducerContext,
+    attacker: &WorldEntity,
+    target: &WorldEntity,
+    strike: WeaponStrike,
+) -> u32 {
+    if !strike.ranged || !attacker.is_player() {
+        return 0;
+    }
+    let bonus = ranged_attacker_ap_bonus(ctx, target.guid);
+    let Some((_, _, delay, _)) = equipped_ranged_weapon(ctx, attacker.guid).filter(|_| bonus != 0)
+    else {
+        return 0;
+    };
+    let speed_ms = if strike.normalized {
+        normalized_speed_ms(ctx, attacker.guid, crate::items::equip_slot::RANGED)
+    } else {
+        delay
+    };
+    crate::spell::bonuses::weapon_strike_bonus(
+        ctx,
+        attacker,
+        crate::items::equip_slot::RANGED,
+        attack_power_damage(bonus, speed_ms),
+    )
+    .max(0.0) as u32
 }
 
 fn strike_weapon_range(
@@ -1295,6 +1347,18 @@ mod weapon_strike_tests {
             3300
         );
         assert_eq!(normalized_speed_for(Some((t::THROWN, ws::THROWN))), 2800);
+    }
+}
+
+#[cfg(test)]
+mod attacker_bonus_tests {
+    // Hunter's Mark rank 4 gives 110 ranged attack power: 22 damage on a 2.8 s bow, as vmangos
+    // MeleeDamageBonusDone adds APbonus / 14 times the speed in seconds.
+    #[test]
+    fn attacker_attack_power_adds_its_fourteenth_per_second_of_weapon_speed() {
+        assert_eq!(super::attack_power_damage(110, 2800), 22.0);
+        assert_eq!(super::attack_power_damage(20, 3500), 5.0);
+        assert_eq!(super::attack_power_damage(0, 2800), 0.0);
     }
 }
 
