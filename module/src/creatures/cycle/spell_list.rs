@@ -101,6 +101,12 @@ pub(crate) trait SpellListSink {
     fn list_threat(&self, caster: u64, slot: &ListSlot) -> Vec<ListUnit>;
     /// Units within `radius_yd` of the caster, the caster included.
     fn list_units_near(&self, caster: &ListCaster, radius_yd: u32) -> Vec<ListUnit>;
+    fn theldren_charge_target(&self, _caster: u64) -> Option<u64> {
+        None
+    }
+    fn list_missing_health(&self, _guid: u64) -> u32 {
+        0
+    }
     fn list_spawn(&self, _caster: u64, _source: u64) -> Option<u64> {
         None
     }
@@ -368,7 +374,22 @@ fn slot_target<W: SpellListSink>(w: &W, caster: &ListCaster, slot: &ListSlot) ->
     };
     match slot.target {
         SlotTarget::Caster => Some(caster.guid),
-        SlotTarget::Victim => (caster.victim != 0).then_some(caster.victim),
+        SlotTarget::Victim => {
+            match (caster.named.map(|ai| ai.entry), slot.spell_id) {
+                (Some(16059), 22911) => return w.theldren_charge_target(caster.guid),
+                (Some(16055), _) => {
+                    return named::arena::heal_target(w.list_units_near(caster, 40), |guid| {
+                        w.list_missing_health(guid)
+                    });
+                }
+                // Hand probes a random player after top threat, then hits the victim.
+                (Some(9019), 17492) => {
+                    pick(w, &threat(select_flag::PLAYER, 1))?;
+                }
+                _ => {}
+            }
+            (caster.victim != 0).then_some(caster.victim)
+        }
         SlotTarget::SecondThreat { select_flags } => threat(select_flags, 1).first().map(guid_of),
         SlotTarget::LastThreat { select_flags } => threat(select_flags, 0).last().map(guid_of),
         SlotTarget::RandomThreat { select_flags }

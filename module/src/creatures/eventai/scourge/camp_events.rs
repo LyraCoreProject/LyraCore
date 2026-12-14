@@ -1,8 +1,12 @@
 use super::*;
+use crate::creatures::eventai::{
+    self, IdleMovementIntent, MovementOperation, RandomMovementIntent,
+};
 use crate::creatures::{
     current_life_seq, eventai::RelayFlagOperation, presentation::apply_relay_unit_flags,
 };
 use crate::game_gameobject;
+use lyracore_protocol::codec::ChannelView;
 use spacetimedb::{reducer, table, ScheduleAt, Table, TimeDuration};
 
 const CULTIST: u32 = 16230;
@@ -11,6 +15,48 @@ const IMMUNE_TO_PLAYER: u32 = 0x100;
 const RUNE: u32 = 22484;
 const RARES: [u32; 3] = [16379, 14697, 16380];
 const MINIONS: [u32; 3] = [16298, 16141, 16299];
+
+const FINDER: u32 = 16356;
+const BUTTRESS: u32 = 28078;
+const SHADOW_LINES: [u32; 4] = [12420, 12421, 12422, 12243];
+
+fn boss_visual(player: u64) -> (u64, u32, u64) {
+    (player, 31315, player)
+}
+
+fn channel_fields(guid: u64, shard: Option<u64>) -> Option<ChannelView> {
+    let shard = shard?;
+    Some(ChannelView {
+        object: (guid != shard).then_some(shard),
+        spell_id: BUTTRESS,
+    })
+}
+
+// Late observers need the same fields as clients present at channel start.
+pub(crate) fn channel(ctx: &ReducerContext, unit: &WorldEntity) -> Option<ChannelView> {
+    if unit.dead || !matches!(unit.entry, CULTIST | DAMAGED) {
+        return None;
+    }
+    let state = ctx
+        .db
+        .game_creature_ai_state()
+        .creature_guid()
+        .find(unit.guid)?;
+    channel_fields(unit.guid, state.channel_shard)
+}
+
+fn set_channel(ctx: &ReducerContext, guid: u64, shard: Option<u64>) {
+    mobility::change_state(ctx, guid, |state| state.channel_shard = shard);
+    let view = channel_fields(guid, shard).unwrap_or(ChannelView {
+        object: Some(0),
+        spell_id: 0,
+    });
+    crate::native::aura::channel_values(ctx, guid, view.object, view.spell_id);
+}
+
+pub(super) fn stop_channel(ctx: &ReducerContext, guid: u64) {
+    set_channel(ctx, guid, None);
+}
 
 #[table(accessor = game_scourge_action, scheduled(scourge_action))]
 pub struct ScourgeAction {
@@ -46,7 +92,8 @@ pub(in crate::creatures::eventai) fn created(ctx: &ReducerContext, unit: &WorldE
         SHADOW => 5,
         DAMAGED => {
             schedule(ctx, unit.guid, 0, true);
-            0
+            start(ctx, unit);
+            return;
         }
         _ => return,
     };
@@ -88,9 +135,19 @@ pub(in crate::creatures::eventai) fn disrupt(
         }
         let _ = apply_relay_unit_flags(ctx, guid, IMMUNE_TO_PLAYER, RelayFlagOperation::Add);
         if let Some(shadow) = ctx.db.game_world_entity().guid().find(guid) {
-            let _ = spell::cast_triggered(ctx, guid, 10389, shadow.level as u8, guid);
+            let level = shadow.level as u8;
+            crate::encounter::dungeons::dialogue::speak(
+                ctx,
+                shadow,
+                SHADOW_LINES[ctx.rng().gen_range(0..SHADOW_LINES.len())],
+                player.guid,
+                Some(lyracore_shared::chat::broadcast_chat::SAY),
+            );
+            let _ = spell::cast_triggered(ctx, guid, 10389, level, guid);
         }
     }
+    let (caster, spell, target) = boss_visual(player.guid);
+    crate::native::spell::send_spell_go(ctx, caster, spell, target);
     crate::combat::force_creature_death(ctx, unit.guid);
 }
 
@@ -132,6 +189,26 @@ fn minion_pair(spawner: u32, rare: bool) -> Option<[u32; 2]> {
     }
 }
 
+fn minion_movement() -> MovementOperation {
+    MovementOperation::ReplaceIdle(IdleMovementIntent::RandomAroundHomePosition(
+        RandomMovementIntent { radius_yd: 1 },
+    ))
+}
+
+fn in_range(distance_sq: f32, first: f32, second: f32, range: f32) -> bool {
+    distance_sq < (range + first + second).powi(2)
+}
+
+fn within(ctx: &ReducerContext, unit: &WorldEntity, other: &WorldEntity, range: f32) -> bool {
+    use crate::combat::reach::bounding_radius;
+    in_range(
+        crate::world::distance_sq(ctx, unit, other),
+        bounding_radius(ctx, unit),
+        bounding_radius(ctx, other),
+        range,
+    )
+}
+
 fn spawn_minion(ctx: &ReducerContext, unit: &WorldEntity) {
     // UncommonMinionspawner counts corpses as well as living rares.
     let rare = ctx.rng().gen_range(1..=217) == 1
@@ -141,18 +218,22 @@ fn spawn_minion(ctx: &ReducerContext, unit: &WorldEntity) {
             unit.instance_id,
             unit.x,
             unit.y,
-            100.,
+            100. + lyracore_shared::spatial::GRID_CELL_SIZE,
         )
         .into_iter()
         .any(|other| {
-            !other.is_player()
-                && RARES.contains(&other.entry)
-                && crate::world::distance_sq(ctx, unit, &other) <= 10000.
+            !other.is_player() && RARES.contains(&other.entry) && within(ctx, unit, &other, 100.)
         });
     if let Some(pair) = minion_pair(unit.entry, rare) {
         let entry = pair[ctx.rng().gen_range(0..2)];
-        if mobility::place_temporary_summon(ctx, unit, entry, hour(unit)).is_ok() {
-            let _ = spell::cast_triggered(ctx, unit.guid, 28234, unit.level as u8, unit.guid);
+        if let Ok(guid) = mobility::place_temporary_summon(ctx, unit, entry, hour(unit)) {
+            eventai::movement::apply(
+                ctx,
+                guid,
+                eventai::current_definition_revision(ctx, guid),
+                minion_movement(),
+            );
+            crate::native::spell::send_spell_go(ctx, unit.guid, 28234, unit.guid);
         }
     }
 }
@@ -223,7 +304,9 @@ pub fn scourge_action(ctx: &ReducerContext, row: ScourgeAction) {
                 .first()
                 .and_then(|&guid| ctx.db.game_world_entity().guid().find(guid))
             {
-                spell::cast::resolve::apply_script_auras(ctx, 28078, shard.guid, &shard, false);
+                set_channel(ctx, unit.guid, Some(shard.guid));
+                set_channel(ctx, shard.guid, Some(shard.guid));
+                spell::cast::resolve::apply_script_auras(ctx, BUTTRESS, shard.guid, &shard, false);
             }
         }
         DAMAGED if row.cultists => cultists(ctx, unit),
@@ -232,15 +315,40 @@ pub fn scourge_action(ctx: &ReducerContext, row: ScourgeAction) {
     }
 }
 
-pub(super) fn start(ctx: &ReducerContext, guid: u64) {
-    schedule(ctx, guid, 0, false);
+pub(super) fn start(ctx: &ReducerContext, unit: &WorldEntity) {
+    // GetFindersAmount counts dead finders too.
+    let finders = crate::helpers::area_candidates(
+        ctx,
+        unit.map_id,
+        unit.instance_id,
+        unit.x,
+        unit.y,
+        60. + lyracore_shared::spatial::GRID_CELL_SIZE,
+    )
+    .into_iter()
+    .filter(|f| !f.is_player() && f.entry == FINDER && within(ctx, unit, f, 60.))
+    .count() as u32;
+    mobility::change_state(ctx, unit.guid, |state| state.camp_finders = finders);
+    schedule(ctx, unit.guid, 0, false);
+}
+
+fn living_minion(m: &WorldEntity) -> bool {
+    !m.is_player() && !m.dead && (MINIONS.contains(&m.entry) || RARES.contains(&m.entry))
 }
 
 fn finders(ctx: &ReducerContext, unit: &WorldEntity) {
-    let candidates = nearby(ctx, unit, 16356, 60);
+    let candidates = nearby(ctx, unit, FINDER, 60);
     if candidates.is_empty() {
-        // All finders can be waiting for their respawn at once.
-        schedule(ctx, unit.guid, 5, false);
+        // Disappeared finders leave this grid until their respawn timer fires.
+        if ctx
+            .db
+            .game_creature_ai_state()
+            .creature_guid()
+            .find(unit.guid)
+            .is_some_and(|state| state.camp_finders != 0)
+        {
+            schedule(ctx, unit.guid, 5, false);
+        }
         return;
     }
     let mut left = ctx.rng().gen_range(1..=3);
@@ -249,20 +357,13 @@ fn finders(ctx: &ReducerContext, unit: &WorldEntity) {
     let minions: Vec<_> =
         crate::helpers::area_candidates(ctx, unit.map_id, unit.instance_id, unit.x, unit.y, 70.)
             .into_iter()
-            .filter(|m| {
-                !m.is_player()
-                    && !m.dead
-                    && (MINIONS.contains(&m.entry) || RARES.contains(&m.entry))
-            })
+            .filter(living_minion)
             .collect();
     for guid in candidates {
         let Some(finder) = ctx.db.game_world_entity().guid().find(guid) else {
             continue;
         };
-        if minions
-            .iter()
-            .any(|m| crate::world::distance_sq(ctx, &finder, m) <= 25.)
-        {
+        if minions.iter().any(|m| within(ctx, &finder, m, 5.)) {
             continue;
         }
         if spell::cast_triggered(ctx, guid, 28203, finder.level as u8, unit.guid).is_err() {
@@ -288,27 +389,97 @@ pub(super) fn found(ctx: &ReducerContext, shard: &WorldEntity, caster: u64) {
         .game_world_entity()
         .guid()
         .find(caster)
-        .filter(|f| !f.dead && !f.is_player() && f.entry == 16356)
+        .filter(|f| !f.dead && !f.is_player() && f.entry == FINDER)
     else {
         return;
     };
-    // The three placeholder trap spells each have one summon effect.
-    let entry = match phase(ctx, shard.guid) {
-        1 => 16336, // 28186
-        2 => 16306, // 27883
-        3 => 16338, // 28187
-        _ => return,
+    let Some(camp) = ctx
+        .db
+        .game_creature_ai_state()
+        .creature_guid()
+        .find(shard.guid)
+    else {
+        return;
     };
-    let location = SummonLocation {
-        lifetime_ms: 10000,
-        ..hour(&finder)
-    };
-    let _ = mobility::place_temporary_summon(ctx, &finder, entry, location);
+    // HasMinion ignores its range argument and always uses ATTACK_DISTANCE.
+    let count = crate::helpers::area_candidates(
+        ctx,
+        shard.map_id,
+        shard.instance_id,
+        shard.x,
+        shard.y,
+        5. + lyracore_shared::spatial::GRID_CELL_SIZE,
+    )
+    .into_iter()
+    .filter(living_minion)
+    .filter(|m| within(ctx, shard, m, 5.))
+    .count() as u32;
+    if let Some(id) = trap(camp.camp_finders, count, |id| {
+        spell::has_aura(ctx, shard.guid, id)
+    }) {
+        let _ = spell::cast_triggered(ctx, finder.guid, id, finder.level as u8, finder.guid);
+    }
+}
+
+fn trap(finders: u32, minions: u32, has_aura: impl Fn(u32) -> bool) -> Option<u32> {
+    if minions > finders {
+        return None;
+    }
+    [(28197, 28186), (28198, 27883), (28199, 28187)]
+        .into_iter()
+        .find_map(|(aura, spell)| has_aura(aura).then_some(spell))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn finder_checks_surface_distance_and_the_initial_camp_limit() {
+        assert!(in_range(5.9_f32.powi(2), 0.25, 0.75, 5.));
+        assert!(!in_range(36., 0.25, 0.75, 5.));
+        for (aura, spell) in [(28197, 28186), (28198, 27883), (28199, 28187)] {
+            assert_eq!(trap(3, 3, |id| id == aura), Some(spell));
+        }
+        assert_eq!(trap(3, 4, |_| true), None);
+        assert_eq!(trap(3, 0, |_| false), None);
+        assert_eq!(trap(3, 0, |_| true), Some(28186));
+    }
+
+    #[test]
+    fn spawner_minions_wander_one_yard_from_home() {
+        assert!(matches!(
+            minion_movement(),
+            MovementOperation::ReplaceIdle(IdleMovementIntent::RandomAroundHomePosition(
+                RandomMovementIntent { radius_yd: 1 }
+            ))
+        ));
+    }
+
+    #[test]
+    fn only_the_cultist_targets_the_shard_during_buttress() {
+        assert_eq!(
+            channel_fields(1, Some(2)),
+            Some(ChannelView {
+                object: Some(2),
+                spell_id: 28078
+            })
+        );
+        assert_eq!(
+            channel_fields(2, Some(2)),
+            Some(ChannelView {
+                object: None,
+                spell_id: 28078
+            })
+        );
+        assert_eq!(channel_fields(2, None), None);
+    }
+
+    #[test]
+    fn shadow_has_four_taunts_and_the_invoker_shows_the_summon() {
+        assert_eq!(SHADOW_LINES, [12420, 12421, 12422, 12243]);
+        assert_eq!(boss_visual(42), (42, 31315, 42));
+    }
+
     #[test]
     fn each_spawner_draws_only_its_two_families_in_both_rarity_bands() {
         for (id, normal, rare) in [

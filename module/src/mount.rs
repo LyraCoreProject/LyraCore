@@ -234,6 +234,61 @@ fn is_submerged_here(ctx: &ReducerContext, entity: &WorldEntity) -> bool {
             .is_some_and(|level| at.z + 2.0 < level)
 }
 
+fn tank_map_refuses(map: u32, triggered: bool, dungeon: impl FnOnce() -> bool) -> bool {
+    !triggered && map != AHN_QIRAJ_MAP && !MOUNTABLE_INSTANCE_MAPS.contains(&map) && dungeon()
+}
+
+// SummonBlackQirajiBattleTankScript runs before the scripted effect chooses its mount.
+pub(crate) fn check_battle_tank(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    triggered: bool,
+) -> Result<(), CastGateRefusal> {
+    if caster.mount_display_id != 0 {
+        let spells: Vec<_> = crate::spell::auras_on(ctx, caster.guid)
+            .filter(|a| a.eff_kind == A_MOUNTED)
+            .map(|a| a.spell_id)
+            .collect();
+        let rows = crate::spell::auras_on(ctx, caster.guid)
+            .filter(|a| spells.contains(&a.spell_id))
+            .collect();
+        crate::spell::shed_auras(ctx, rows);
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::Unreported,
+            "battle tank dismounted",
+        ));
+    }
+    if is_submerged_here(ctx, caster)
+        || (!caster.is_player()
+            && caster.movement_flags & lyracore_shared::movement_flags::SWIMMING != 0)
+    {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::MountInDeepWater,
+            "you cannot mount in water",
+        ));
+    }
+    let at = crate::world::position(ctx, caster);
+    if (caster.is_player()
+        && (crate::transport::passenger(ctx, caster.guid).is_some()
+            || tank_map_refuses(caster.map_id, triggered, || {
+                crate::instance::dungeon_row(ctx, caster.map_id).is_some()
+            })))
+        || crate::terrain::area_id_at(ctx, caster.map_id, at.x, at.y) == Some(BOOTY_BAY_AREA)
+    {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::NoMountsAllowed,
+            "you cannot mount here",
+        ));
+    }
+    if crate::form::blocks_mounting(ctx, caster.guid) {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::NotShapeshift,
+            "you cannot mount in this Form",
+        ));
+    }
+    Ok(())
+}
+
 /// Asks no riding skill, as vmangos `Spell::CheckCast`: the mount item's required skill does.
 pub(crate) fn check_mount_cast(
     ctx: &ReducerContext,
@@ -295,6 +350,15 @@ pub(crate) fn check_mount_cast(
 mod tests {
     use super::*;
     use crate::spell::{A_MOD_SPEED, A_MOD_STAT, A_MOUNTED, A_PERIODIC_DAMAGE, SPEED_MOUNTED};
+
+    #[test]
+    fn black_battle_tank_allows_the_temple_and_triggered_mounts_in_dungeons() {
+        assert!(!tank_map_refuses(531, false, || true));
+        assert!(!tank_map_refuses(509, false, || true));
+        assert!(tank_map_refuses(469, false, || true));
+        assert!(!tank_map_refuses(469, true, || true));
+        assert!(!tank_map_refuses(1, false, || false));
+    }
 
     #[test]
     fn projected_mount_display_reads_the_mount_aura_only() {

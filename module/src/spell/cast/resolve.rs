@@ -1473,6 +1473,15 @@ fn run_spell_effects(
             if selected_effect.is_some_and(|index| e.effect_index != index) {
                 continue;
             }
+            if crate::encounter::dungeons::blackrock_spire::rookery::freeze(
+                ctx,
+                caster_guid,
+                hdr.spell_id,
+                e.effect_index,
+                request.item_target,
+            ) {
+                continue;
+            }
             let draw = crate::conformance_rolls::draw(
                 ctx,
                 crate::conformance_rolls::RollStream::Caster(caster_guid),
@@ -1823,6 +1832,7 @@ impl Drop for FollowUpInProgress {
 
 // Read docs/schema.md#follow-up-casts for its timing and its loop limit.
 fn cast_follow_up(ctx: &ReducerContext, request: &CastRequest, landed: &[(u64, u8)]) {
+    crate::spell::cannibalize::finish(ctx, request);
     crate::spell::priest::finish_holy_nova(ctx, request);
     // WolfsheadHelmScript::OnSuccessfulFinish runs even without a landed unit.
     if request.spell_id == 17770 {
@@ -2412,6 +2422,9 @@ pub(in crate::spell) fn cast_triggered_with_origin(
         &spell.effects,
         request.target_guid,
     )?;
+    if request.spell_id == 26656 {
+        crate::mount::check_battle_tank(ctx, &caster, true)?;
+    }
     if spell.effects.iter().any(|effect| effect.kind == A_MOUNTED) {
         crate::mount::check_mount_cast(ctx, &caster, &spell.header, true)?;
     }
@@ -2789,6 +2802,7 @@ fn check_cast_gates(
         |aura| crate::spell::has_aura(ctx, caster.guid, aura),
         |event| crate::map_event::active(ctx, caster.map_id, caster.instance_id, event),
     )?;
+    crate::spell::warlock::check_life_tap(ctx, caster, spell)?;
     if crate::spell::warlock::conflagrate(request.spell_id) {
         let unit = if request.target_guid == caster.guid {
             Some(caster)
@@ -3074,6 +3088,9 @@ impl GateCheck<'_> {
     }
 
     fn check_mount(&self) -> Result<(), CastGateRefusal> {
+        if self.spell.header.spell_id == 26656 {
+            crate::mount::check_battle_tank(self.ctx, self.caster, self.run.is_trigger_child())?;
+        }
         check_reindeer(self.ctx, self.caster.guid, self.spell.header.spell_id)?;
         // Mounts have their own ordered death, water and terrain checks.
         if !self.spell.effects.iter().any(|e| e.kind == A_MOUNTED) {
@@ -4110,6 +4127,7 @@ fn checks_ground_point(effects: &[SpellEffect], dest: Option<(f32, f32, f32)>) -
 pub(crate) fn requires_ground_point(effects: &[SpellEffect]) -> bool {
     effects.iter().any(|effect| {
         effect.kind == E_DISTRACT
+            || matches!(effect.spell_id, 1122 | 24670)
             || (effect.kind == E_SUMMON_GUARDIANS
                 && crate::creatures::target_dummy::summon_entry(effect.spell_id).is_some())
     })
@@ -4400,10 +4418,9 @@ fn check_heavy_armor_kit(item_level: u8) -> Result<(), CastGateRefusal> {
 // DarkmoonSteamTonkControlConsoleScript::OnInit frees the pet slot before the
 // summon gates. Keep a Hunter pet current so it can return on world entry.
 fn prepare_tonk_console(ctx: &ReducerContext, caster: &WorldEntity, spell_id: u32) {
-    if spell_id == 24934
-        && caster.is_player()
-        && crate::creatures::pet_of(ctx, caster.guid).is_some()
-    {
+    if crate::spell::tonk::releases_pet(spell_id, caster.is_player(), || {
+        crate::creatures::pet_of(ctx, caster.guid).is_some()
+    }) {
         crate::creatures::despawn_pets_on_departure(ctx, caster.guid);
     }
 }

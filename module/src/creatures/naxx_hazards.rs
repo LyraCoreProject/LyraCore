@@ -235,6 +235,20 @@ pub(super) fn reset(ctx: &ReducerContext, unit: &WorldEntity) {
                 .game_naxx_hazard()
                 .insert(NaxxHazard::new(unit, time::now_ms(ctx) + delay));
         }
+        ANUB => {
+            // JustReachedHome removes only this boss's manually summoned guards.
+            let origins = ctx.db.game_creature_ai_summon_origin();
+            for guard in ctx.db.game_world_entity().by_entry().filter(GUARD) {
+                if guard.instance_id == unit.instance_id
+                    && origins
+                        .creature_guid()
+                        .find(guard.guid)
+                        .is_some_and(|o| o.summoner_guid == guid)
+                {
+                    let _ = mobility::force_despawn(ctx, guard.guid, 0);
+                }
+            }
+        }
         SHADE => forget(ctx, guid),
         SLIME | BLUE | GREEN | RED => {
             forget(ctx, guid);
@@ -320,7 +334,29 @@ pub(super) fn aggro(ctx: &ReducerContext, unit: &WorldEntity, target: u64) {
     }
 }
 
+fn swarm_guard(unit: &WorldEntity, spell_id: u32) -> Option<SummonLocation> {
+    (unit.entry == ANUB && spell_id == 28785 && local(unit)).then_some(SummonLocation {
+        x: 3316.46,
+        y: -3476.23,
+        z: 287.26,
+        orientation: 3.18,
+        lifetime_ms: 0,
+        despawn: SummonDespawn::Manual,
+    })
+}
+
 pub(super) fn cast_started(ctx: &ReducerContext, unit: &WorldEntity, spell_id: u32) {
+    if let Some(location) = swarm_guard(unit, spell_id) {
+        let Ok(guard) = place_temporary_summon(ctx, unit, GUARD, location) else {
+            return;
+        };
+        eventai::start_zone_combat(ctx, guard);
+        let attackers = threat::ranked(ctx, guard);
+        if !attackers.is_empty() {
+            let target = attackers[ctx.rng().gen_range(0..attackers.len())].0;
+            let _ = combat::apply_start_attack(ctx, guard, target);
+        }
+    }
     if unit.entry == GUARD && local(unit) {
         match spell_id {
             28747 => dialogue::say_by_guid(ctx, unit.guid, 7798),
@@ -356,8 +392,28 @@ fn decimated(chow: &WorldEntity, caster: &WorldEntity, spell_id: u32) -> bool {
         && chow.instance_id == caster.instance_id
 }
 
+fn decimate_target(unit: &WorldEntity) -> bool {
+    unit.is_player() && !unit.dead
+}
+
 pub(super) fn spell_hit(ctx: &ReducerContext, unit: &WorldEntity, caster: u64, spell_id: u32) {
-    if unit.entry != CHOW || spell_id != 28374 {
+    if spell_id != 28374 {
+        return;
+    }
+    if unit.entry == GLUTH && local(unit) {
+        // SpellHit visits the entire run, including players outside Gluth's threat list.
+        for player in ctx
+            .db
+            .game_world_entity()
+            .by_cell()
+            .filter((MAP, unit.instance_id))
+            .filter(decimate_target)
+        {
+            cast(ctx, unit, 28375, player.guid, Triggered);
+        }
+        return;
+    }
+    if unit.entry != CHOW {
         return;
     }
     let units = ctx.db.game_world_entity();
@@ -551,6 +607,29 @@ mod tests {
         let mut unit = WorldEntity::blank(guid, MAP, 1, [0.; 4]);
         unit.entry = entry;
         unit
+    }
+
+    #[test]
+    fn locust_swarm_summons_a_manual_guard_at_anubs_start() {
+        let boss = creature(ANUB, 1);
+        let guard = swarm_guard(&boss, 28785).unwrap();
+        assert_eq!(
+            (guard.x, guard.y, guard.z, guard.orientation),
+            (3316.46, -3476.23, 287.26, 3.18)
+        );
+        assert_eq!(guard.despawn, SummonDespawn::Manual);
+        assert!(swarm_guard(&boss, 28747).is_none());
+        assert!(swarm_guard(&creature(GUARD, 2), 28785).is_none());
+    }
+
+    #[test]
+    fn decimate_hits_living_players_even_without_a_combat_target() {
+        let mut player = WorldEntity::blank(1, MAP, 1, [0.; 4]);
+        player.type_mask = lyracore_shared::constants::type_mask::PLAYER_BIT;
+        assert!(decimate_target(&player));
+        player.dead = true;
+        assert!(!decimate_target(&player));
+        assert!(!decimate_target(&creature(CHOW, 2)));
     }
 
     #[test]

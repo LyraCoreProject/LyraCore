@@ -1,7 +1,7 @@
 //! Zul'Gurub ScriptedAI callbacks (vMaNGOS d9173eca). The named spell pass
 //! owns combat timers. The totem may have no melee row of its own.
 use super::super::dialogue;
-use super::{encounter, get_encounter_data, living, DONE, MAP};
+use super::{encounter, get_encounter_data, jeklik, living, DONE, MAP};
 use crate::creatures::{
     eventai::{
         mobility::{game_creature_ai_summon_origin, SummonDespawn},
@@ -34,7 +34,10 @@ pub(crate) fn replaces(entry: u32, rule: u64) -> bool {
 pub(super) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
     const SPAWNING: u32 = 2;
     let flags = match unit.entry {
-        14965 => NOT_SELECTABLE,
+        jeklik::RIDER => {
+            jeklik::created(ctx, unit);
+            NOT_SELECTABLE
+        }
         SPIRIT => NOT_SELECTABLE | SPAWNING,
         SHADE => {
             spell::cast::resolve::apply_script_auras(ctx, 24307, unit.guid, unit, true);
@@ -49,6 +52,7 @@ pub(super) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
 
 pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
     match unit.entry {
+        jeklik::BOSS => jeklik::combat(ctx, unit, engaged),
         JINDO if engaged => dialogue::say_by_guid(ctx, unit.guid, 10449),
         14510 => eggs(ctx, unit, engaged),
         _ => {}
@@ -123,7 +127,7 @@ fn eggs(ctx: &ReducerContext, boss: &WorldEntity, engaged: bool) {
 
 fn priest(aspect: u32) -> Option<u32> {
     match aspect {
-        24687 => Some(14517),
+        24687 => Some(jeklik::BOSS),
         24688 => Some(14507),
         24686 => Some(14510),
         24689 => Some(14509),
@@ -267,13 +271,17 @@ fn explode(ctx: &ReducerContext, spirit: &WorldEntity, victim: u64) {
 }
 
 pub(crate) fn update(ctx: &ReducerContext, scope: &TickScope) {
-    for entry in [TOTEM, SHADE, SPIRIT] {
+    for entry in [TOTEM, SHADE, SPIRIT, jeklik::BOSS, jeklik::RIDER] {
         for unit in ctx.db.game_world_entity().by_entry().filter(entry) {
             if unit.dead
                 || unit.map_id != MAP
                 || unit.instance_id == 0
                 || !scope.owns(unit.guid, unit.instance_id)
             {
+                continue;
+            }
+            if matches!(entry, jeklik::BOSS | jeklik::RIDER) {
+                jeklik::update(ctx, &unit);
                 continue;
             }
             if entry == TOTEM {

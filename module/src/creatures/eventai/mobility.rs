@@ -155,6 +155,10 @@ pub struct CreatureAiSummonOrigin {
     /// Temporary summons have no spawn row for home-centered random movement.
     #[default(None::<CreaturePathPoint>)]
     pub home: Option<CreaturePathPoint>,
+    #[default(0u64)]
+    pub creator_guid: u64,
+    #[default(0u32)]
+    pub created_by_spell: u32,
 }
 
 #[table(
@@ -405,6 +409,8 @@ pub(super) fn initial_state(creature_guid: u64, lifecycle_id: u64) -> CreatureAi
         melee_enabled: true,
         original_ai_entry: 0,
         guardian_stay: false,
+        camp_finders: 0,
+        channel_shard: None,
     }
 }
 
@@ -666,6 +672,8 @@ pub(crate) fn mark_summon_origin_for_debug(
             creature_guid,
             summoner_guid,
             home: None,
+            creator_guid: 0,
+            created_by_spell: 0,
         });
 }
 
@@ -850,7 +858,8 @@ struct Summoner {
 
 enum SummonKind {
     Temporary,
-    Guardian(u32),
+    Guardian(u32, u32),
+    Scripted(u32),
     Totem { slot: u8, health: u32 },
 }
 
@@ -893,7 +902,7 @@ fn place_summon_entity(
     kind: SummonKind,
 ) {
     let guardian_seed = match kind {
-        SummonKind::Guardian(seed) => Some(seed),
+        SummonKind::Guardian(seed, _) => Some(seed),
         _ => None,
     };
     let expiry_table = ctx.db.game_creature_ai_summon_expiry();
@@ -938,7 +947,7 @@ fn place_summon_entity(
     if let Some(angle) = summoner.contact {
         place_at_contact(ctx, &mut entity, &mut home, location, angle);
     }
-    if !matches!(kind, SummonKind::Temporary) {
+    if !matches!(kind, SummonKind::Temporary | SummonKind::Scripted(_)) {
         entity.owner_guid = summoner.guid;
         entity.faction_template = summoner.faction_template;
         if let Some(owner) = ctx.db.game_world_entity().guid().find(summoner.guid) {
@@ -975,12 +984,18 @@ fn place_summon_entity(
             }
         }
     }
+    let (creator_guid, created_by_spell) = match kind {
+        SummonKind::Guardian(_, spell) | SummonKind::Scripted(spell) => (summoner.guid, spell),
+        _ => (0, 0),
+    };
     ctx.db
         .game_creature_ai_summon_origin()
         .insert(CreatureAiSummonOrigin {
             creature_guid: guid,
             summoner_guid: summoner.guid,
             home: Some(home),
+            creator_guid,
+            created_by_spell,
         });
     crate::creatures::insert_creature_entity(ctx, entity);
 }
@@ -1072,13 +1087,34 @@ pub(crate) fn place_guardian(
     location: SummonLocation,
     level_roll: u32,
 ) -> Result<u64, String> {
+    place_spell_guardian(ctx, caster, entry, location, level_roll, 0)
+}
+
+pub(crate) fn place_spell_guardian(
+    ctx: &ReducerContext,
+    caster: &crate::WorldEntity,
+    entry: u32,
+    location: SummonLocation,
+    level_roll: u32,
+    spell: u32,
+) -> Result<u64, String> {
     place_owned_summon(
         ctx,
         caster,
         entry,
         location,
-        SummonKind::Guardian(level_roll),
+        SummonKind::Guardian(level_roll, spell),
     )
+}
+
+pub(crate) fn place_scripted_summon(
+    ctx: &ReducerContext,
+    caster: &crate::WorldEntity,
+    entry: u32,
+    location: SummonLocation,
+    spell: u32,
+) -> Result<u64, String> {
+    place_owned_summon(ctx, caster, entry, location, SummonKind::Scripted(spell))
 }
 
 // SPELL_EFFECT_SUMMON_TOTEM (74) has no elemental slot and replaces no other totem.

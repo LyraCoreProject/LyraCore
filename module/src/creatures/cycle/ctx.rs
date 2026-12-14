@@ -233,6 +233,7 @@ impl<'a> CtxWorld<'a> {
             || crate::encounter::dungeons::maraudon::hidden(&c)
             || crate::encounter::dungeons::scholomance::paused(&c)
             || crate::creatures::renataki::hidden(&c)
+            || crate::creatures::stratholme_named::anastari::hidden(&c)
         {
             return None;
         }
@@ -316,6 +317,7 @@ impl<'a> CtxWorld<'a> {
             || crate::creatures::u2_e::orders::commanded(self.ctx, &c)
             || crate::encounter::dungeons::scholomance::paused(&c)
             || crate::creatures::renataki::hidden(&c)
+            || crate::creatures::stratholme_named::anastari::hidden(&c)
         {
             return None;
         }
@@ -1028,6 +1030,14 @@ impl IdleSink for CtxWorld<'_> {
             )
             .held_until_landed(planned.hold_until_landed)
             .final_facing(final_facing);
+            let course =
+                if crate::creatures::spirit_shade::completes_follow(self.ctx, &e, planned.to) {
+                    course
+                        .inform_on_landing(crate::creatures::spirit_shade::FOLLOW_END)
+                        .held_until_landed(true)
+                } else {
+                    course
+                };
             leg::start(self.ctx, e, course);
         }
     }
@@ -1885,6 +1895,7 @@ impl SpellListSink for CtxWorld<'_> {
                     || crate::encounter::dungeons::maraudon::hidden(&c)
                     || crate::encounter::dungeons::scholomance::paused(&c)
                     || crate::creatures::renataki::hidden(&c)
+                    || crate::creatures::stratholme_named::anastari::hidden(&c)
                 {
                     return None;
                 }
@@ -2031,6 +2042,41 @@ impl SpellListSink for CtxWorld<'_> {
             Some(candidate)
         })
         .collect()
+    }
+    fn theldren_charge_target(&self, caster: u64) -> Option<u64> {
+        let unit = self.ctx.db.game_world_entity().guid().find(caster)?;
+        let at = self.position_of(&unit);
+        let radius = crate::combat::reach::bounding_radius(self.ctx, &unit);
+        let players = crate::helpers::area_candidates(
+            self.ctx,
+            unit.map_id,
+            unit.instance_id,
+            at.x,
+            at.y,
+            8.0 + radius,
+        );
+        super::spell_list::named::arena::charge_target(
+            at,
+            radius,
+            players
+                .iter()
+                .filter(|p| p.is_player() && !p.dead && !p.godmode)
+                .map(|p| {
+                    (
+                        p.guid,
+                        self.position_of(p),
+                        crate::combat::reach::bounding_radius(self.ctx, p),
+                    )
+                }),
+        )
+    }
+    fn list_missing_health(&self, guid: u64) -> u32 {
+        self.ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(guid)
+            .map_or(0, |unit| unit.max_health.saturating_sub(unit.health))
     }
     fn list_spawn(&self, caster: u64, source: u64) -> Option<u64> {
         use crate::game_creature_spawn;
@@ -2938,7 +2984,13 @@ impl PetSink for CtxWorld<'_> {
                         .as_ref()
                         .map_or(pet::REACT_AGGRESSIVE, |row| row.react_state);
                     let movement = if state.is_some_and(|row| row.guardian_stay) {
-                        PetOrder::Stay(pet_at)
+                        let stay = if p.entry == 15901 {
+                            crate::creatures::patrol::summon_home(self.ctx, p.guid)
+                                .map_or(pet_at, |home| home.at)
+                        } else {
+                            pet_at
+                        };
+                        PetOrder::Stay(stay)
                     } else {
                         PetOrder::Follow
                     };
@@ -3028,6 +3080,7 @@ impl PetSink for CtxWorld<'_> {
                     dead: p.dead,
                     suppressed: p.unit_flags & lyracore_shared::constants::unit_flags::POSSESSED
                         != 0
+                        || (guardian && eventai::movement::script_follow(self.ctx, &p).is_some())
                         || crate::spell::is_self_movement_suppressed(self.ctx, p.guid),
                     casting: pet_spell::has_bar(&p)
                         && crate::spell::is_non_melee_spell_casting(self.ctx, p.guid),

@@ -112,6 +112,9 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         crate::creatures::scripted_text::aggro(ctx, &unit);
     }
     match (unit.entry, victim) {
+        (crate::encounter::sylvanas::ENTRY, _) => {
+            crate::encounter::sylvanas::combat(ctx, guid, victim.is_some())
+        }
         (412 | crate::creatures::stitches::selkin::ENTRY, _) => {
             crate::creatures::stitches::combat(ctx, guid, victim.is_some())
         }
@@ -168,6 +171,9 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         }
         if unit.map_id == 43 && unit.entry == 3678 {
             dungeons::wailing_caverns::escort::aggro(ctx, unit.guid, target);
+        }
+        if unit.map_id == 90 && unit.entry == dungeons::grubbis::EMI {
+            dungeons::grubbis::aggro(ctx, guid, target);
         }
         dungeons::razorfen::aggro(ctx, &unit, target);
         crate::creatures::onyxia::aggro(ctx, &unit);
@@ -317,6 +323,7 @@ crate::creatures::death_talon::reset(ctx,&creature);
     demetria::reset(ctx, &creature, true);
     match creature.entry {
         quest_escorts::THERYLUNE | quest_escorts::DALINDA => quest_escorts::spawn(ctx, creature.guid),
+        crate::creatures::gizelton::CORK => crate::creatures::gizelton::spawn(ctx, creature.guid),
         ashenvale_escorts::FEERO => ashenvale_escorts::spawn(ctx, creature.guid),
         remtravel::ENTRY => remtravel::spawn(ctx, creature.guid),
         volcor::ENTRY => volcor::spawn(ctx, creature.guid),
@@ -367,6 +374,8 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
         jail_break::WINDSOR | jail_break::REGINALD => {
             jail_break::died(ctx, payload.entry, payload.creature_guid, payload.instance_id);
         }
+        crate::creatures::gizelton::CORK => crate::creatures::gizelton::failed(ctx, payload.creature_guid),
+        crate::encounter::krug::ENTRY => crate::encounter::krug::forget(ctx, payload.creature_guid),
         crate::creatures::torek::ENTRY => crate::creatures::torek::died(ctx, payload.creature_guid),
         _ => {}
     }
@@ -583,6 +592,17 @@ pub(super) fn notify_summoner(ctx: &ReducerContext, kind: EventKind, summoner: u
     let Some(unit) = entities.guid().find(summon) else {
         return;
     };
+    if unit.entry == crate::encounter::krug::HUNTER {
+        match kind {
+            EventKind::OnSummonedDeath => {
+                crate::encounter::krug::hunter_died(ctx, summoner, summon)
+            }
+            EventKind::OnSummonedDespawn => {
+                crate::encounter::krug::hunter_removed(ctx, summoner, summon)
+            }
+            _ => {}
+        }
+    }
     if unit.entry == 1000 && kind == EventKind::OnSummonedDespawn {
         crate::creatures::stitches::blomberg::removed(ctx, summon);
     }
@@ -608,6 +628,12 @@ pub(super) fn notify_summoner(ctx: &ReducerContext, kind: EventKind, summoner: u
         || (owner.map_id, owner.instance_id) != (unit.map_id, unit.instance_id)
     {
         return;
+    }
+    if !owner.dead
+        && owner.entry == crate::creatures::gizelton::CORK
+        && kind == EventKind::OnSummonedDeath
+    {
+        crate::creatures::gizelton::died(ctx, summoner, summon);
     }
     if !owner.dead && owner.entry == ashenvale_escorts::FEERO && kind == EventKind::OnSummonedDeath
     {
@@ -707,6 +733,8 @@ pub(crate) fn movement_inform(
         if creature.entry == 4781 && point == 1 {
             dungeons::razorfen::gopher::arrived(ctx, &creature);
         }
+        crate::creatures::spirit_shade::arrived(ctx, &creature, point);
+        crate::encounter::foulweald::arrived(ctx, &creature, point);
         dungeons::thermaplugg::landed(ctx, &creature, point);
         dungeons::zulfarrak::arrived(ctx, &creature, point);
         dungeons::zulgurub::arrived(ctx, &creature, point);
@@ -762,6 +790,7 @@ pub(crate) fn eventai_on_spell_hit(
     crate::creatures::ouro::hit(ctx, caster_guid, target_guid, spell_id);
     if let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) {
         crate::creatures::wing_buffet::hit(ctx, caster_guid, &target, spell_id);
+        crate::encounter::foulweald::spell_hit(ctx, &target, spell_id);
         crate::creatures::students::spell_hit(ctx, &target, spell_id);
         crate::creatures::naxx_hazards::spell_hit(ctx, &target, caster_guid, spell_id);
         darkshore_follow::spell_hit(ctx, &target, spell_id);
@@ -817,6 +846,9 @@ pub(crate) fn eventai_on_spell_hit(
         if !caster.is_player() && super::spell_hit::despawn_after_hit(caster.entry, spell_id) {
             crate::creatures::despawn_creature_entity(ctx, caster_guid);
             return;
+        }
+        if spell_id == dungeons::zulgurub::jeklik::LIQUID_FIRE {
+            dungeons::zulgurub::jeklik::impact(ctx, &caster, target_guid);
         }
         if spell_id == 28157 {
             dungeons::naxxramas::slime_spray(ctx, &caster, target_guid);
@@ -885,6 +917,9 @@ pub(super) fn send_script_event(
         if let Some(player) = invoker {
             dungeons::wailing_caverns::escort::start(ctx, &creature, player);
         }
+    }
+    if creature.entry == crate::creatures::artorius::AMIABLE && !creature.dead {
+        crate::creatures::artorius::begin(ctx, &creature, invoker);
     }
     if creature.entry == 16230 && event == 7166 && data == 0 && !creature.dead {
         if let Some(player) = invoker {
@@ -1053,6 +1088,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
         return None;
     }
     crate::creatures::renataki::reset(ctx, &creature);
+    crate::creatures::stratholme_named::anastari::reset(ctx, creature.entry, creature.guid);
     crate::creatures::mandokir::reset(ctx, &creature);
     crate::creatures::arlokk::reset(ctx, &creature);
     crate::creatures::venoxis::reset(ctx, &creature);
@@ -1160,6 +1196,7 @@ pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntit
         return;
     }
     crate::creatures::renataki::reset(ctx, creature);
+    crate::creatures::stratholme_named::anastari::reset(ctx, creature.entry, creature.guid);
     crate::creatures::mandokir::reset(ctx, creature);
     crate::creatures::arlokk::reset(ctx, creature);
     crate::creatures::venoxis::reset(ctx, creature);
@@ -1212,6 +1249,8 @@ pub(crate) fn eventai_arrived_home(
     // vmangos `HomeMovementGenerator::Finalize` restores the rest state before `JustReachedHome`.
     crate::creatures::presentation::restore_temporary_faction(ctx, creature_guid, true);
     crate::creatures::rest::take_back(ctx, creature_guid);
+    dungeons::temple::twin_home(ctx, creature_guid);
+    crate::creatures::simone::reached_home(ctx, creature_guid);
     crate::creatures::magrami::reached_home(ctx, creature_guid);
     crate::creatures::u2_e::naxx::reached_home(ctx, creature_guid);
     crate::creatures::stormwind_duels::reached_home(ctx, creature_guid);
@@ -1523,6 +1562,7 @@ fn beneficiary_guid(ctx: &ReducerContext, guid: u64) -> Option<u64> {
 
 pub(crate) fn reset_creature_lifecycle(ctx: &ReducerContext, creature_guid: u64) {
     crate::game_events::scourge::forget_capital(ctx, creature_guid);
+    crate::creatures::artorius::forget(ctx, creature_guid);
     crate::creatures::scarlet_trainees::forget(ctx, creature_guid);
     crate::creatures::anubisath::forget(ctx, creature_guid);
     crate::creatures::alterac_command::forget(ctx, creature_guid);
@@ -1531,6 +1571,7 @@ pub(crate) fn reset_creature_lifecycle(ctx: &ReducerContext, creature_guid: u64)
     crate::creatures::wing_buffet::forget(ctx, creature_guid);
     crate::creatures::maws::forget(ctx, creature_guid);
     crate::creatures::renataki::forget(ctx, creature_guid);
+    crate::creatures::stratholme_named::anastari::forget(ctx, creature_guid);
     crate::creatures::mandokir::forget(ctx, creature_guid);
     crate::creatures::arlokk::forget(ctx, creature_guid);
     crate::creatures::ruins::forget(ctx, creature_guid);

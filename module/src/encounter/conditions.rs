@@ -7,6 +7,7 @@ fn field(binding: EncounterBinding) -> Option<u32> {
     use EncounterBinding::*;
     Some(match binding {
         BlackfathomDeepsKelris => 10,
+        DireMaulAlzzin => 11,
         ShadowfangKeepCourtyard => 1,
         ShadowfangKeepRethilgore => 2,
         ShadowfangKeepFenrus => 3,

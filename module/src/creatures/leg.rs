@@ -59,6 +59,11 @@ impl Course {
         self
     }
 
+    pub(super) fn inform_on_landing(mut self, point: u32) -> Self {
+        self.inform_point = Some(point);
+        self
+    }
+
     pub(crate) fn backing_off_from(mut self, victim: u64) -> Self {
         self.back_off_from = victim;
         self

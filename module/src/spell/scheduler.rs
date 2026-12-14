@@ -640,6 +640,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
     // Defer channel effects that may kill targets until folds and cadence updates finish.
     let mut channel_fires: Vec<(u32, u64, u32, u8, u64)> = Vec::new();
     let mut channel_end: Vec<u64> = Vec::new();
+    let mut ray_charges = std::collections::HashMap::new();
     let mut doom_kills = Vec::new();
     let mut mark_explosions = Vec::new();
     let mut charm_ticks: Vec<u64> = Vec::new();
@@ -722,9 +723,10 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                 // An enemy-targeted periodic spell on its own caster came back by reflection.
                 let effect = ctx.db.game_spell_effect().id().find(a.effect_id);
                 let reflected = caster.guid == target.guid
-                    && effect
-                        .as_ref()
-                        .is_some_and(|e| lyracore_shared::spell::taxonomy::harms_units(e.target));
+                    && (a.spell_id == 13493
+                        || effect.as_ref().is_some_and(|e| {
+                            lyracore_shared::spell::taxonomy::harms_units(e.target)
+                        }));
                 if !reflected && !crate::combat::may_harm(ctx, &caster, &target) {
                     continue;
                 }
@@ -784,6 +786,13 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     );
                     bonuses::round_damage(ctx, a.target_guid, damage)
                 });
+                let points = if a.spell_id == 13493 {
+                    let charge = super::death_ray::charge(ctx, a.target_guid, points);
+                    ray_charges.insert(a.id, charge);
+                    charge
+                } else {
+                    points
+                };
                 let after_resist = resist_magic_damage(
                     ctx,
                     a.target_guid,
@@ -1028,6 +1037,9 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                         },
                     );
                 }
+                if a.spell_id == 20578 {
+                    super::cannibalize::tick(ctx, target, a.eff_p0);
+                }
                 let effective = new_health.saturating_sub(cur);
                 crate::threat::add_spell_heal_threat(
                     ctx,
@@ -1166,6 +1178,10 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
         // actual tick, even when it drops several periods of backlog.
         if a2.spell_id == 24834 && a2.eff_kind == A_PERIODIC_SELF_TRIGGER {
             a2.eff_p1 = next_whirl_child(a2.eff_p1);
+        } else if a2.spell_id == 13493 {
+            if let Some(charge) = ray_charges.get(&a.id) {
+                a2.amount_remaining = a2.amount_remaining.saturating_add(*charge);
+            }
         } else if a2.eff_kind == A_PERIODIC_DAMAGE && a2.amount_remaining > 0 {
             a2.amount_remaining -= 1;
         }
@@ -1234,7 +1250,9 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
         if aura.eff_kind == A_FLAG {
             scripted_aura::tick(ctx, &aura);
         } else {
-            fire_self_trigger(ctx, &aura);
+            crate::encounter::blackrock_depths::exploding_heart::tick(ctx, aura, |aura| {
+                fire_self_trigger(ctx, aura)
+            });
         }
     }
 
@@ -1301,6 +1319,10 @@ fn fire_self_trigger(ctx: &ReducerContext, aura: &Aura) {
         return;
     }
     if super::shaman::missing_trigger(ctx, aura.spell_id, trigger_spell, unit.guid) {
+        return;
+    }
+    crate::encounter::dungeons::naxxramas::thaddius::periodic(ctx, &unit, aura.spell_id);
+    if aura.spell_id == 1010 && !super::warlock::reapply_idiocy(ctx, aura.caster_guid, unit.guid) {
         return;
     }
     if aura.spell_id == 23170

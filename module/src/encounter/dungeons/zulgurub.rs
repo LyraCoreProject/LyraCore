@@ -8,6 +8,7 @@ use crate::{game_creature_spawn, game_world_entity, spell, WorldEntity};
 use spacetimedb::ReducerContext;
 
 pub(crate) mod creatures;
+pub(crate) mod jeklik;
 
 pub(crate) const MAP: u32 = 309;
 const HAKKAR: u32 = 14834;
@@ -143,6 +144,9 @@ pub(super) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
 }
 
 pub(super) fn died(ctx: &ReducerContext, boss: &WorldEntity, id: u32) {
+    if boss.entry == jeklik::BOSS {
+        jeklik::forget(ctx, boss.guid);
+    }
     upsert_state_row(ctx, boss.instance_id, id, ENCOUNTER_DONE, DONE);
     refresh(ctx, boss);
 }

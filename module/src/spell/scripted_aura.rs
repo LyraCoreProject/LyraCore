@@ -294,6 +294,9 @@ fn removal(spell: u32, cause: Shed) -> Option<Removal> {
 }
 
 pub(super) fn removed(ctx: &ReducerContext, aura: &Aura, cause: Shed) {
+    if aura.spell_id == 13493 && aura.eff_kind == super::A_PERIODIC_DAMAGE {
+        super::death_ray::removed(ctx, aura, cause);
+    }
     super::grobbulus::removed(ctx, aura, cause);
     if temporary_health(aura.spell_id, aura.eff_kind) {
         if let Some(mut unit) = ctx.db.game_world_entity().guid().find(aura.target_guid) {
@@ -314,6 +317,14 @@ pub(super) fn removed(ctx: &ReducerContext, aura: &Aura, cause: Shed) {
         }
     }
     if aura.effect_id & 3 == 0 {
+        if aura.spell_id == 20578 {
+            super::cannibalize::end(ctx, aura.target_guid);
+        }
+        if let Some(amp) =
+            crate::encounter::dungeons::naxxramas::thaddius::amplification(aura.spell_id)
+        {
+            clear(ctx, aura.target_guid, amp);
+        }
         if let Some(child) = shadowmeld_child(aura.spell_id, || {
             ctx.db
                 .game_world_entity()
@@ -387,6 +398,8 @@ pub(super) fn removed(ctx: &ReducerContext, aura: &Aura, cause: Shed) {
 
 pub(super) fn period(spell: u32, kind: u8, index: u8) -> Option<u32> {
     match (spell, kind, index) {
+        (20556, A_FLAG, 0) => Some(1000),
+        (23410, A_FLAG, 0) => Some(5000),
         (6946 | 7057 | 16336, A_FLAG, 0) => Some(5000),
         (8067, A_FLAG, _) => Some(10000),
         (21094 | 23487, A_FLAG, _) => Some(5000),
@@ -465,6 +478,8 @@ pub(super) fn tick(ctx: &ReducerContext, aura: &Aura) {
         return;
     };
     match aura.spell_id {
+        20556 => return super::raid_scripts::trust(ctx, aura),
+        23410 => return super::raid_scripts::wild_magic(ctx, &unit),
         21094 | 23487 => {
             if separated(ctx, aura, &unit) {
                 let child = if aura.spell_id == 21094 { 21095 } else { 23492 };

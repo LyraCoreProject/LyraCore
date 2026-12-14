@@ -1339,7 +1339,9 @@ fn push_spell_effect_rows(
             None => (kind, p0, p0_kind),
         };
         let target = resolve_effect_target(s, i, kind, header);
-        let radius_yd = if matches!(spell_id, 14642 | 16602) && kind == E_SUMMON_GUARDIANS {
+        let radius_yd = if matches!(spell_id, 14642 | 16602 | 17166 | 26391 | 16381)
+            && kind == E_SUMMON_GUARDIANS
+        {
             // A single guardian starts at the caster. Radius applies to additional summons.
             0.0
         } else if spell_id == 29310 {
@@ -1690,7 +1692,12 @@ fn resolve_effect_kind(
         };
         (k, params)
     } else {
-        let k = if i == 0 && s.npc_guardian_entry.is_some() {
+        let k = if (i == 0 && s.npc_guardian_entry.is_some())
+            || (effect_id == 42
+                && matches!(
+                    (s.id, s.effect_misc_value[i]),
+                    (26391, 15901) | (16381, 10408) | (17166, 1..)
+                )) {
             E_SUMMON_GUARDIANS
         } else if is_enemy_charge(effect_id, s.implicit_target_a[i], s.implicit_target_b[i]) {
             E_CHARGE
@@ -1739,7 +1746,12 @@ fn resolve_effect_kind(
         if k == E_SCRIPTED && spell_overrides::friend_or_foe_cast(s.id).is_none() {
             *cov.unmapped_effect.entry(effect_id).or_default() += 1;
         }
-        if k == E_RESURRECT && effect_id == 113 {
+        if (s.id == 12766 && effect_id == 41 && i == 1)
+            || (matches!(s.id, 126 | 6272 | 11403) && effect_id == 73)
+            || (matches!(s.id, 1122 | 24670) && effect_id == 112)
+        {
+            (E_SCRIPTED, (s.effect_misc_value[i] as i32, P_ENTRY))
+        } else if k == E_RESURRECT && effect_id == 113 {
             // EffectResurrectNew carries flat mana even when the amount is zero.
             (k, (s.effect_misc_value[i] as i32, P_FLAT_MANA))
         } else {
@@ -1867,6 +1879,11 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
     let channeled = header.channeled;
     let target_a = s.implicit_target_a[i];
     let target_b = s.implicit_target_b[i];
+    if (s.id == 12766 && s.effect[i] == 41)
+        || (matches!(s.id, 126 | 6272 | 11403) && s.effect[i] == 73)
+    {
+        return T_SELF;
+    }
     if s.id == 16598 && target_a == 27 {
         // Shahram supplies its owner as the explicit recipient of Will.
         return T_TARGET_ALLY;
@@ -1911,6 +1928,7 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
         }
         // The player places the explosives. The mark is resolved as a spell focus at cast time.
         E_SCRIPTED if s.id == 19250 && i == 0 && target_a == 38 => T_SELF,
+        E_SCRIPTED if matches!(s.id, 1122 | 24670) && s.effect[i] == 112 => T_SELF,
         E_SCRIPTED if s.id == 25003 && s.effect[i] == 41 && target_a == 47 => T_SELF,
         // Voodoo Charm checks Rageclaw's entry and death state in item_required_target.
         // TARGET_UNIT on the dummy effect imposes no friendly reaction requirement.

@@ -5,6 +5,8 @@ use crate::{encounter::dungeons::dialogue, game_creature_spawn, game_world_entit
 use lyracore_package_delta::packed_creature_spawn_guid;
 use spacetimedb::ReducerContext;
 
+pub(crate) mod anastari;
+
 const MAP: u32 = 329;
 const MALOWN: u32 = 11143;
 const MALOWN_AGGRO: u32 = 6504;
@@ -23,6 +25,7 @@ fn in_stratholme(unit: &crate::WorldEntity) -> bool {
 }
 
 pub(crate) fn aggro(ctx: &ReducerContext, unit: &crate::WorldEntity) {
+    anastari::aggro(ctx, unit);
     if unit.entry == MALOWN && in_stratholme(unit) {
         dialogue::say_by_guid(ctx, unit.guid, MALOWN_AGGRO);
     }
@@ -43,6 +46,7 @@ fn spawner(source_guid: u64, entry: u32) -> bool {
 
 /// The guardsman of spawn 54070 brings Timmy out with a yell at its killer and leaves no corpse.
 pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayload) {
+    anastari::reset(ctx, death.entry, death.creature_guid);
     if death.entry != GUARDSMAN || death.instance_id == 0 {
         return;
     }

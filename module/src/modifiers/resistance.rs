@@ -453,6 +453,25 @@ mod tests {
     }
 
     #[test]
+    fn enrage_overrides_only_slot_zero_and_keeps_agility_out_of_the_armor_penalty() {
+        let armor = |dire, slot| {
+            let points = crate::spell::cast::enrage_points(dire, slot, -27);
+            let terms = resistance(
+                1,
+                [
+                    aura(1, 1000, 1, RESISTANCE_BASE_VALUE),
+                    aura(1, points, 1, RESISTANCE_BASE_PCT),
+                ],
+                [],
+            );
+            terms.resolve(EntityArmor::AgilityArmor(40))
+        };
+        assert_eq!(armor(false, 0), 730 + 40);
+        assert_eq!(armor(true, 0), 840 + 40);
+        assert_eq!(armor(true, 1), 730 + 40);
+    }
+
+    #[test]
     fn a_base_percent_multiplies_only_the_template_and_base_value_armor() {
         let auras = [
             aura(1, 180, 1, RESISTANCE_BASE_PCT),

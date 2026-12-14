@@ -442,6 +442,8 @@ pub(crate) fn read_with_mods(
                 (script_name, spell.id),
                 ("spell_thaddius_magnetic_pull", 28337)
                     | ("spell_maexxna_spider_web", 28434)
+                    | ("spell_five_fat_finger_exploding_heart_technique", 27673)
+                    | ("spell_ubrs_freeze_rookery_egg", 15748 | 16028)
                     | ("spell_stoneform", 20594)
                     | ("spell_reindeer_transformation", 25860)
                     | (

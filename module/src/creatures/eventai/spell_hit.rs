@@ -54,6 +54,10 @@ pub(super) fn on_hit(ctx: &ReducerContext, target: &WorldEntity, caster_guid: u6
     if target.is_player() {
         return;
     }
+    if target.entry == crate::creatures::windsor::WINDSOR && spell_id == 20465 {
+        crate::creatures::windsor::feign_death(ctx, target.guid);
+        return;
+    }
     let Some(action) = reaction(target.entry, spell_id) else {
         return;
     };
