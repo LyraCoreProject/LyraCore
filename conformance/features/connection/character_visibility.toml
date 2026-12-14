@@ -1,3 +1,4 @@
+known_gaps = []
 schema_version = 1
 id = "character_visibility"
 system = "connection"
@@ -483,32 +484,28 @@ symbol = "WorldSession::HandlePlayerLoginOpcode"
 [real_client]
 status = "unverified"
 
-[[known_gaps]]
-description = "The Module's spatial visibility check hides a stealthed Character from every other viewer. vmangos lets eligible non-hostile Group members see the Character and allows other viewers to detect Stealth by distance, skill and facing."
-path = "module/src/aoi.rs"
-symbol = "AoiViewer::sees_entity"
-evidence = "Source comparison with vmangos d9173eca Objects/Unit.cpp:6415–6455 IsVisibleForOrDetect and 6582–6617 CanDetectStealthOf. Creature aggro uses a separate check."
 
-[[known_gaps]]
-description = "The ghost visibility boundary uses center distance without object radii. GM rank also stands in for GM mode."
+[[tests]]
 path = "module/src/aoi.rs"
-symbol = "AoiViewer::sees_entity"
-evidence = "vmangos d9173eca Objects/Player.cpp Player::IsVisibleInGridForPlayer uses corpse IsWithinDistInMap and GM mode."
+function = "ghost_corpse_range_includes_both_radii_in_three_dimensions"
+rung = "unit"
 
-[[known_gaps]]
-description = "When a viewer moves far enough to lose sight of another Character, the Module sends SMSG_DESTROY_OBJECT. The batched visibility pass in vmangos puts the departing GUID in an out-of-range block of the object update."
+[[tests]]
+path = "module/src/aoi.rs"
+function = "stealth_uses_collision_facing_skill_and_the_level_gap_before_the_cap"
+rung = "unit"
+
+[[tests]]
 path = "module/src/native/visibility.rs"
-symbol = "grant_removed"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:18859-18878 Player::UpdateVisibilityOf<Player> calls Objects/Object.cpp:483 BuildOutOfRangeUpdateBlock. Objects/UpdateData.cpp:138-165 and Server/Packets/ObjectUpdate.cpp:37-52 send the packed GUID list. This differs from the separate direct destroy path in Player.cpp:18783. Core c16fa4b8f module/src/aoi.rs:509 calls native/visibility.rs:345-356 which builds a destroy packet for a connected viewer outside world port."
+function = "departing_peers_share_one_out_of_range_block_with_packed_guids"
+rung = "unit"
 
-[[known_gaps]]
-description = "An otherwise visible hostile Character with an Invisibility Aura remains visible to a nearby viewer without detection. Sharing an invisibility type, having sufficient detection or sobering below a type 6 target's invisibility level makes no difference to that visibility check."
-path = "module/src/aoi.rs"
-symbol = "AoiViewer::sees_entity"
-evidence = "At d9173eca, Objects/Unit.cpp:6401-6414,6502-6538 checks shared invisibility types or detection against Aura strength and uses the viewer's drunk value for type 6. Objects/Player.cpp:777-808 decreases that value while sobering. At c16fa4b8f, importer/src/spell_kind.rs maps ModInvisibility to A_FLAG. aoi.rs:68-99 checks stealth and concealment from living viewers, and spell/tables.rs is_stealthed reads only A_STEALTH."
+[[tests]]
+path = "module/src/spell/control.rs"
+function = "shared_invisibility_or_sufficient_detection_reveals_any_one_type"
+rung = "unit"
 
-[[known_gaps]]
-description = "Characters and creatures come into view within a square of 5 x 5 50-yard cells around the viewer's cell, about 100 to 150 yards depending on position, on every map. vmangos uses a circular radius: 100 yards on continents and in flight, 170 in instances and 180 in battlegrounds, with a 1-yard unit and 10-yard object grey margin before an object leaves view."
+[[tests]]
 path = "module/src/aoi.rs"
-symbol = "BOX_HALF_SPAN"
-evidence = "vmangos d9173eca src/game/World.cpp:832-867 visibility distances, src/game/Maps/Map.cpp:622 GetVisibilityDistance; mangosd.conf.dist.in:2597-2603 Visibility.Distance.Continents = 100, Instances = 170, BG = 180, InFlight = 100, Grey.Unit = 1, Grey.Object = 10. LyraCore crates/lyracore-shared/src/spatial.rs:5-7 GRID_CELL_SIZE 50, BOX_HALF_SPAN 2 and module/src/aoi.rs:173-189 compare cell indices only."
+function = "map_circles_reject_square_corners_and_keep_only_the_grey_margin"
+rung = "unit"

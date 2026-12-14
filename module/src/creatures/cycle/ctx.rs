@@ -783,13 +783,17 @@ impl MotionSink for CtxWorld<'_> {
             || crate::creatures::alterac_command::rooted(self.ctx, guid)
     }
     fn follow_leg(&mut self, leg: &LegInFlight, at: Point, landed: bool, moved_ms: u32) {
+        self.combat_rows.forget();
         let mover = self.legs.borrow_mut().as_mut().and_then(|legs| {
             if landed && leg.distancing() {
                 legs.finished_distancing.insert(leg.guid);
             }
             legs.movers.remove(&leg.guid)
         });
-        if mover.is_some_and(|mover| tick::leg_write_due(&mover, (at.x, at.y), landed)) {
+        if mover.is_some_and(|mover| {
+            tick::leg_write_due(&mover, (at.x, at.y), landed)
+                || crate::aoi::leg_crosses_sight(self.ctx, &mover)
+        }) {
             let heading = leg.drawn_heading(at, crate::time::now_micros(self.ctx));
             let placed = self.place(leg.guid, at, Some(moved_ms), heading);
             if landed {

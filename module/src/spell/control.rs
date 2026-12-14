@@ -1095,6 +1095,26 @@ pub(crate) fn hidden_without_detection(
     {
         return true;
     }
+    hidden_by_auras(ctx, caster, target, || {
+        caster.is_player()
+            && ctx
+                .db
+                .game_aoi_grant()
+                .by_viewer()
+                .filter((caster.guid, WORLD_ENTITY, target.guid))
+                .next()
+                .is_some()
+    })
+}
+
+// Spell impacts use the existing grant. The visibility pass must decide whether
+// to create that grant, so it supplies the active stealth check instead.
+pub(crate) fn hidden_by_auras(
+    ctx: &ReducerContext,
+    caster: &crate::WorldEntity,
+    target: &crate::WorldEntity,
+    detects_stealth: impl FnOnce() -> bool,
+) -> bool {
     let mut stealth = false;
     let mut invisible = [None::<i32>; 32];
     for aura in auras_on(ctx, target.guid) {
@@ -1118,16 +1138,7 @@ pub(crate) fn hidden_without_detection(
     {
         return false;
     }
-    if stealth
-        && (!caster.is_player()
-            || ctx
-                .db
-                .game_aoi_grant()
-                .by_viewer()
-                .filter((caster.guid, WORLD_ENTITY, target.guid))
-                .next()
-                .is_none())
-    {
+    if stealth && !detects_stealth() {
         return true;
     }
     if !has_invisibility {
@@ -1144,8 +1155,22 @@ pub(crate) fn hidden_without_detection(
     {
         return false;
     }
+    !detects_invisibility(
+        invisible,
+        auras_on(ctx, caster.guid),
+        caster
+            .is_player()
+            .then(|| crate::drunk::drunk_value(caster)),
+    )
+}
+
+fn detects_invisibility(
+    invisible: [Option<i32>; 32],
+    auras: impl Iterator<Item = crate::Aura>,
+    drunk: Option<u16>,
+) -> bool {
     let mut detection = [0; 32];
-    for aura in auras_on(ctx, caster.guid) {
+    for aura in auras {
         let Some(level) = detection.get_mut(aura.eff_p0 as usize) else {
             continue;
         };
@@ -1155,10 +1180,10 @@ pub(crate) fn hidden_without_detection(
             _ => {}
         }
     }
-    if caster.is_player() && detection[6] != i32::MAX {
-        detection[6] = i32::from(crate::drunk::drunk_value(caster));
+    if let Some(value) = drunk.filter(|_| detection[6] != i32::MAX) {
+        detection[6] = i32::from(value);
     }
-    !invisible
+    invisible
         .into_iter()
         .zip(detection)
         .any(|(level, seen)| level.is_some_and(|level| level <= seen))
@@ -2631,6 +2656,35 @@ mod tests {
             12
         ));
         assert!(!immunity_names_mechanic(MECHANIC_IMMUNITY_MASK, 1, 33));
+    }
+
+    #[test]
+    fn shared_invisibility_or_sufficient_detection_reveals_any_one_type() {
+        use super::{
+            detects_invisibility, AURA_MOD_INVISIBILITY, A_FLAG, MOD_INVISIBILITY_DETECTION,
+        };
+        let mut hidden = [None; 32];
+        hidden[2] = Some(30);
+        let mut detect = aura(A_FLAG, 2, MOD_INVISIBILITY_DETECTION);
+        detect.amount = 29;
+        assert!(!detects_invisibility(
+            hidden,
+            [detect.clone()].into_iter(),
+            Some(0)
+        ));
+        detect.amount = 30;
+        assert!(detects_invisibility(hidden, [detect].into_iter(), Some(0)));
+        hidden[6] = Some(512);
+        let shared = aura(A_FLAG, 6, AURA_MOD_INVISIBILITY);
+        assert!(detects_invisibility(hidden, [shared].into_iter(), Some(0)));
+        let mut magic = aura(A_FLAG, 6, MOD_INVISIBILITY_DETECTION);
+        magic.amount = 999;
+        assert!(detects_invisibility(hidden, std::iter::empty(), Some(512)));
+        assert!(!detects_invisibility(
+            hidden,
+            [magic].into_iter(),
+            Some(256)
+        ));
     }
 
     fn aura(eff_kind: u8, eff_p0: i32, eff_p1: i32) -> crate::Aura {

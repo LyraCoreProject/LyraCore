@@ -428,6 +428,43 @@ fn peer_item_slots(grant: &AoiGrant) -> Option<std::ops::RangeInclusive<u8>> {
         .then_some(0..=BACKPACK_SLOT_0 - 1)
 }
 
+// A batched viewer pass revokes each subscription but sends one packed GUID
+// list. Only a direct destroy also destroys the peer's equipment.
+pub(crate) fn out_of_range(ctx: &ReducerContext, gone: &[AoiGrant]) {
+    let Some(first) = gone.first() else {
+        return;
+    };
+    let Some(player) = super::world_session(ctx, first.viewer_guid) else {
+        return;
+    };
+    if player.teleport == Some(super::teleport::NativeTeleport::WorldPort) {
+        return;
+    }
+    // Even nine bytes per packed GUID keeps each update below the wire limit.
+    for batch in gone.chunks(3000) {
+        let guids: Vec<_> = batch
+            .iter()
+            .map(|grant| super::object::client_id(ctx, grant.entity_guid))
+            .collect();
+        let mut packet = Some(
+            codec::UpdateObject::new()
+                .out_of_range_guids(&guids)
+                .packet(),
+        );
+        for grant in batch {
+            recipient_packet(ctx, player.connection_id, grant, packet.take(), false);
+            if grant.layer == WORLD_ENTITY {
+                super::pet::removed(
+                    ctx,
+                    player.connection_id,
+                    grant.viewer_guid,
+                    grant.entity_guid,
+                );
+            }
+        }
+    }
+}
+
 pub(crate) fn grant_removed(ctx: &ReducerContext, grant: &AoiGrant) {
     if let Some(player) = super::world_session(ctx, grant.viewer_guid) {
         if player.teleport == Some(super::teleport::NativeTeleport::WorldPort) {
@@ -1045,6 +1082,21 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn departing_peers_share_one_out_of_range_block_with_packed_guids() {
+        let packet = codec::UpdateObject::new()
+            .out_of_range_guids(&[0x42, 0x0001_0003])
+            .packet();
+        assert_eq!(
+            packet.opcode,
+            codec::UpdateObject::new().out_of_range(1).packet().opcode
+        );
+        assert_eq!(
+            packet.body,
+            [1, 0, 0, 0, 0, 4, 2, 0, 0, 0, 1, 0x42, 5, 3, 1]
+        );
+    }
 
     #[test]
     fn departing_players_destroy_equipment_and_bags_but_no_backpack_items_for_peers() {

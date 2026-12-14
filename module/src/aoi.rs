@@ -8,9 +8,10 @@ use lyracore_shared::spatial::{
 };
 use spacetimedb::{table, ReducerContext, Table};
 
+use crate::combat::reach::bounding_radius;
 use crate::corpse::{game_corpse, Corpse};
 use crate::gameobject::{game_gameobject, game_gameobject_sight, sight, GameObject};
-use crate::world::{game_world_entity, WorldEntity};
+use crate::world::{game_world_entity, position, Position, WorldEntity};
 use crate::{game_dynamic_object, DynamicObject};
 
 pub(crate) const WORLD_ENTITY: u8 = 0;
@@ -18,7 +19,7 @@ pub(crate) const GAME_OBJECT: u8 = 1;
 pub(crate) const CORPSE: u8 = 2;
 pub(crate) const DYNAMIC_OBJECT: u8 = 3;
 pub(crate) const TRANSPORT: u8 = 4;
-// A cell move removes Grants only beyond one more cell, so a crowd at an AOI edge keeps its objects.
+// Include the flight grey distance and viewer cell jitter.
 const KEEP_HALF_SPAN: i32 = BOX_HALF_SPAN + 1;
 
 #[table(
@@ -76,15 +77,14 @@ crate::character_owned!(not_transported, fn sweep_transfer_game_aoi_viewer());
 /// What keeps a unit out of a viewer's sight.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Concealment {
-    stealthed: bool,
+    hidden: bool,
     from_living: bool,
 }
 
 impl Concealment {
     pub(crate) fn of(ctx: &ReducerContext, entity: &WorldEntity) -> Self {
         Self {
-            stealthed: hidden_from_viewers(ctx, entity)
-                || crate::spell::is_stealthed(ctx, entity.guid),
+            hidden: hidden_from_viewers(ctx, entity),
             // vmangos `Unit::IsVisibleForOrDetect`: a dead unit is hidden from nobody this way.
             from_living: !entity.dead && crate::npc_interaction::invisible_to_living(ctx, entity),
         }
@@ -117,14 +117,21 @@ fn invisible_trigger(entity: &WorldEntity) -> bool {
 
 impl AoiViewer {
     pub(crate) fn of(ctx: &ReducerContext, entity: &WorldEntity) -> Self {
+        let possession = crate::native::charm::possession_focus(ctx, entity);
         Self {
             guid: entity.guid,
             map_id: entity.map_id,
             instance_id: entity.instance_id,
-            cell: crate::native::charm::possession_cell(ctx, entity)
-                .or_else(|| crate::spell::ground_area::focus_cell(ctx, entity))
-                .unwrap_or(entity.cell),
-            focus: 0,
+            cell: possession.map_or_else(
+                || {
+                    crate::spell::ground_area::focus_position(ctx, entity)
+                        .map_or(entity.cell, |(x, y, _)| {
+                            lyracore_shared::spatial::cell_id_at(x, y)
+                        })
+                },
+                |(_, cell)| cell,
+            ),
+            focus: possession.map_or(0, |(guid, _)| guid),
             remote: false,
             is_ghost: entity.player_flags & GHOST != 0,
         }
@@ -136,116 +143,230 @@ impl AoiViewer {
         entity: &WorldEntity,
         concealment: Concealment,
     ) -> bool {
-        if entity.visibility_milliyards != 0
-            || entity.has_trait(lyracore_shared::constants::creature_traits::FRIENDLY_ONLY)
-        {
-            let Some(viewer) = ctx.db.game_world_entity().guid().find(self.guid) else {
-                return false;
+        Sight::new(ctx, self).is_some_and(|sight| {
+            sight.sees(
+                ctx,
+                entity,
+                concealment,
+                player_grant(ctx, self.guid, entity.guid).is_some(),
+            )
+        })
+    }
+}
+
+// Use one camera position and one model lookup throughout a viewer pass.
+struct Sight {
+    viewer: WorldEntity,
+    eye: Position,
+    radius: f32,
+    gm: bool,
+}
+
+impl Sight {
+    fn new(ctx: &ReducerContext, camera: &AoiViewer) -> Option<Self> {
+        let viewer = ctx.db.game_world_entity().guid().find(camera.guid)?;
+        let mut eye = position(ctx, &viewer);
+        let mut radius = bounding_radius(ctx, &viewer);
+        if camera.remote && camera.focus == focus_guid(viewer.guid) {
+            let focus = ctx.db.game_dynamic_object().guid().find(camera.focus)?;
+            (eye.x, eye.y, eye.z) = (focus.x, focus.y, focus.z);
+            radius = OBJECT_RADIUS;
+        } else if camera.remote && camera.focus != 0 {
+            let focus = ctx.db.game_world_entity().guid().find(camera.focus)?;
+            eye = position(ctx, &focus);
+            radius = bounding_radius(ctx, &focus);
+        } else if camera.remote {
+            // Cinematic waypoints store only their cell.
+            let (x, y) = grid_cell_of_id(camera.cell);
+            let center = |n: i32| {
+                lyracore_shared::spatial::MAP_COORD_MAX - (n as f32 + 0.5) * GRID_CELL_SIZE
             };
-            return sees_special_creature(ctx, &viewer, entity, concealment);
+            (eye.x, eye.y) = (center(x), center(y));
+        } else if let Some(point) = crate::spell::ground_area::focus_position(ctx, &viewer) {
+            (eye.x, eye.y, eye.z) = point;
+            radius = OBJECT_RADIUS;
         }
-        if !self.in_sight(entity, concealment) {
+        Some(Self {
+            gm: crate::gm::in_mode(ctx, viewer.guid),
+            viewer,
+            eye,
+            radius,
+        })
+    }
+
+    fn sees(
+        &self,
+        ctx: &ReducerContext,
+        entity: &WorldEntity,
+        concealment: Concealment,
+        held: bool,
+    ) -> bool {
+        let viewer = &self.viewer;
+        if viewer.map_id != entity.map_id || viewer.instance_id != entity.instance_id {
             return false;
         }
-        if self.guid == entity.guid || !entity.is_player() {
+        if viewer.guid == entity.guid {
             return true;
         }
-        let Some(viewer) = ctx.db.game_world_entity().guid().find(self.guid) else {
+        if concealment.hidden
+            || (concealment.from_living
+                && !viewer.dead
+                && viewer.player_flags & GHOST == 0
+                && !self.gm)
+        {
             return false;
+        }
+        let at = position(ctx, entity);
+        let distance = if viewer.is_flying() {
+            flight_range(true, held, 0.).max(entity.visibility_milliyards as f32 / 1000.)
+        } else {
+            creature_range(entity.map_id, entity.visibility_milliyards, held)
         };
-        if viewer.is_flying() || entity.is_flying() {
-            let held = player_grant(ctx, self.guid, entity.guid).is_some();
-            let limit = flight_range(viewer.is_flying(), held, player_radii(ctx, &viewer, entity));
-            if !within_flight_range(viewer.x - entity.x, viewer.y - entity.y, limit) {
+        if !within_range(
+            self.eye.x - at.x,
+            self.eye.y - at.y,
+            distance + self.radius + bounding_radius(ctx, entity),
+        ) {
+            return false;
+        }
+        if entity.has_trait(lyracore_shared::constants::creature_traits::FRIENDLY_ONLY)
+            && crate::combat::relation(ctx, entity, viewer) != crate::combat::Relation::Friendly
+        {
+            return false;
+        }
+        if entity.is_player() {
+            if entity.gm_invisible {
+                let rank = crate::auth::gm_level(ctx, viewer.account_id);
+                return rank > 0 && rank >= crate::auth::gm_level(ctx, entity.account_id);
+            }
+            if !self.grid_visible(ctx, entity, at) {
                 return false;
             }
         }
-        self.detects(ctx, entity)
+        self.gm
+            || viewer.guid == entity.owner_guid
+            || !crate::spell::hidden_by_auras(ctx, viewer, entity, || {
+                self.detects_stealth(ctx, entity, at, held)
+            })
     }
 
-    fn detects(&self, ctx: &ReducerContext, entity: &WorldEntity) -> bool {
-        if entity.gm_invisible && self.guid != entity.guid {
-            let Some(viewer) = crate::helpers::character_by_guid(ctx, self.guid) else {
-                return false;
-            };
-            let rank = crate::auth::gm_level(ctx, viewer.account_id);
-            return rank > 0 && rank >= crate::auth::gm_level(ctx, entity.account_id);
+    fn detects_stealth(
+        &self,
+        ctx: &ReducerContext,
+        entity: &WorldEntity,
+        at: Position,
+        held: bool,
+    ) -> bool {
+        let viewer = &self.viewer;
+        if viewer.dead || viewer.player_flags & GHOST != 0 {
+            return held;
         }
-        let released = entity.player_flags & GHOST != 0;
-        if !self.is_ghost && !released {
-            return true;
+        if !viewer.is_player()
+            || self.eye.dist_sq(&at) > 30.0 * 30.0
+            || crate::spell::is_stunned(ctx, viewer.guid)
+        {
+            return false;
         }
-        if crate::group::same_group(ctx, self.guid, entity.guid) {
-            return true;
-        }
-        let rank = |guid| {
-            crate::helpers::character_by_guid(ctx, guid).map_or(0, |character| {
-                crate::auth::gm_level(ctx, character.account_id)
-            })
+        let amounts = crate::modifiers::aura_amounts(ctx, entity.guid);
+        let skill = if entity.is_player() {
+            crate::modifiers::concealment(amounts).1.unwrap_or_default()
+        } else {
+            // A creature's level replaces the amount on ModStealth.
+            entity.level as i32 * 5
+                + amounts
+                    .filter(|a| a.kind == lyracore_shared::spell::taxonomy::A_FLAG && a.p1 == 154)
+                    .map(|a| a.total())
+                    .sum::<i32>()
         };
-        let viewer_rank = rank(self.guid);
-        if viewer_rank > 0 && viewer_rank >= rank(entity.guid) {
+        let (_, bonus) = crate::modifiers::detection(
+            crate::modifiers::aura_amounts(ctx, viewer.guid),
+            entity.level,
+        );
+        let facing = crate::geometry::in_arc(
+            viewer.orientation,
+            (at.x - viewer.x, at.y - viewer.y),
+            std::f32::consts::PI,
+        );
+        detects_stealth(
+            self.eye.dist_sq(&at).sqrt(),
+            facing,
+            viewer.level,
+            entity.level,
+            bonus,
+            skill,
+            entity.is_player(),
+        ) && crate::nav::has_los(
+            ctx,
+            entity.map_id,
+            entity.instance_id,
+            self.eye.point(),
+            at.point(),
+        )
+    }
+
+    fn grid_visible(&self, ctx: &ReducerContext, entity: &WorldEntity, at: Position) -> bool {
+        let viewer = &self.viewer;
+        let ghost = viewer.player_flags & GHOST != 0;
+        let released = entity.player_flags & GHOST != 0;
+        if !ghost && !released
+            || crate::group::same_group(ctx, viewer.guid, entity.guid)
+            || self.gm
+                && crate::auth::gm_level(ctx, viewer.account_id)
+                    >= crate::auth::gm_level(ctx, entity.account_id)
+        {
             return true;
         }
-        if !self.is_ghost {
+        if !ghost {
             return false;
         }
         if released {
-            return ctx
-                .db
-                .game_world_entity()
-                .guid()
-                .find(self.guid)
-                .is_some_and(|viewer| {
-                    matches!(
-                        crate::combat::relation(ctx, entity, &viewer),
-                        crate::combat::Relation::Friendly
-                    )
-                });
+            return crate::combat::relation(ctx, entity, viewer)
+                == crate::combat::Relation::Friendly;
         }
         !entity.dead
             && ctx
                 .db
                 .game_corpse()
                 .guid()
-                .find(crate::corpse::corpse_guid_for(self.guid))
+                .find(crate::corpse::corpse_guid_for(viewer.guid))
                 .is_some_and(|corpse| {
                     !corpse.is_bones
                         && corpse.map_id == entity.map_id
                         && corpse.instance_id == entity.instance_id
                         && near_ghost_corpse(
                             [corpse.x, corpse.y, corpse.z],
-                            [entity.x, entity.y, entity.z],
+                            [at.x, at.y, at.z],
+                            bounding_radius(ctx, entity),
                         )
                 })
     }
-
-    fn in_sight(&self, entity: &WorldEntity, concealment: Concealment) -> bool {
-        self.contains(entity.map_id, entity.instance_id, entity.cell)
-            && (self.guid == entity.guid || self.can_see(concealment))
-    }
-
-    fn can_see(&self, concealment: Concealment) -> bool {
-        !concealment.stealthed && (self.is_ghost || !concealment.from_living)
-    }
-
-    fn contains(&self, map_id: u32, instance_id: u64, cell: i64) -> bool {
-        self.within(map_id, instance_id, cell, BOX_HALF_SPAN)
-    }
-
-    fn keeps(&self, map_id: u32, instance_id: u64, cell: i64) -> bool {
-        self.within(map_id, instance_id, cell, KEEP_HALF_SPAN)
-    }
-
-    fn within(&self, map_id: u32, instance_id: u64, cell: i64, span: i32) -> bool {
-        let (x, y) = grid_cell_of_id(self.cell);
-        let (other_x, other_y) = grid_cell_of_id(cell);
-        self.map_id == map_id
-            && self.instance_id == instance_id
-            && x.abs_diff(other_x) <= span as u32
-            && y.abs_diff(other_y) <= span as u32
-    }
 }
+
+// Unit::CanDetectStealthOf caps the front distance before the rear penalty.
+fn detects_stealth(
+    distance: f32,
+    facing: bool,
+    level: u32,
+    target_level: u32,
+    bonus: i32,
+    stealth: i32,
+    player: bool,
+) -> bool {
+    if distance < 1.5 {
+        return true;
+    }
+    let per_level = if level.saturating_sub(target_level) > 3 {
+        3.
+    } else {
+        1.5
+    };
+    let base = if player { 9. } else { 21. };
+    let skill = level as f32 * 5. + bonus as f32 - stealth as f32;
+    let range = (base + skill * per_level / 5.).clamp(0., 30.);
+    distance <= if facing { range } else { range - 9. }
+}
+
+const OBJECT_RADIUS: f32 = 0.389;
 
 // WorldObject::IsWithinVisibilityDistanceOf uses horizontal distance. A passenger
 // keeps all subjects for the object grey distance, a ground viewer for the unit one.
@@ -258,12 +379,11 @@ fn flight_range(flying_viewer: bool, held: bool, radii: f32) -> f32 {
     lyracore_shared::spatial::DEFAULT_VISIBILITY_RADIUS + grey + radii
 }
 
-fn within_flight_range(dx: f32, dy: f32, limit: f32) -> bool {
+fn within_range(dx: f32, dy: f32, limit: f32) -> bool {
     dx * dx + dy * dy < limit * limit
 }
 
 fn player_radii(ctx: &ReducerContext, a: &WorldEntity, b: &WorldEntity) -> f32 {
-    use crate::combat::reach::bounding_radius;
     bounding_radius(ctx, a) + bounding_radius(ctx, b)
 }
 
@@ -293,7 +413,7 @@ impl FlightSight {
     }
 
     pub(crate) fn crosses(&self, x: f32, y: f32) -> bool {
-        within_flight_range(x - self.x, y - self.y, self.limit) != self.held
+        within_range(x - self.x, y - self.y, self.limit) != self.held
     }
 }
 
@@ -326,13 +446,11 @@ pub(crate) fn flight_sight(
             let mut reconcile = |viewer: &AoiViewer, subject: &WorldEntity, flying: bool| {
                 let existing = player_grant(ctx, viewer.guid, subject.guid);
                 let range = flight_range(flying, existing.is_some(), radii);
-                let inside = within_flight_range(dx, dy, range);
+                let inside = within_range(dx, dy, range);
                 match (existing, inside) {
                     (Some(row), false) => revoke(ctx, &row),
                     (None, true) => {
-                        if !viewer.can_see(Concealment::of(ctx, subject))
-                            || !viewer.detects(ctx, subject)
-                        {
+                        if !viewer.sees_entity(ctx, subject, Concealment::of(ctx, subject)) {
                             return true;
                         }
                         if !grant(ctx, viewer.guid, WORLD_ENTITY, subject.guid, false) {
@@ -356,55 +474,30 @@ pub(crate) fn flight_sight(
     Some(boundaries)
 }
 
-fn near_ghost_corpse(corpse: [f32; 3], subject: [f32; 3]) -> bool {
+fn near_ghost_corpse(corpse: [f32; 3], subject: [f32; 3], radius: f32) -> bool {
     corpse
         .into_iter()
         .zip(subject)
         .map(|(a, b)| (a - b) * (a - b))
         .sum::<f32>()
-        < 100.0 * 100.0
+        < (100.0 + OBJECT_RADIUS + radius).powi(2)
 }
 
-// A living player can cross the corpse radius without changing cells. Avoid
-// scanning unrelated viewers in the usual case where nobody has released.
-fn refresh_ghost_audience(ctx: &ReducerContext, entity: &WorldEntity) {
-    let viewers = ctx.db.game_aoi_viewer();
-    let ghosts = viewers.by_ghost();
-    let key = (entity.map_id, entity.instance_id, true);
-    let mut concealment = None;
-    for viewer in ghosts.filter(key) {
-        if !viewer.contains(entity.map_id, entity.instance_id, entity.cell) {
-            continue;
-        }
-        let existing = ctx
-            .db
-            .game_aoi_grant()
-            .by_viewer()
-            .filter((viewer.guid, WORLD_ENTITY, entity.guid))
-            .next();
-        let hidden = *concealment.get_or_insert_with(|| Concealment::of(ctx, entity));
-        match (existing, viewer.sees_entity(ctx, entity, hidden)) {
-            (Some(row), false) => revoke(ctx, &row),
-            (None, true) => {
-                grant(ctx, viewer.guid, WORLD_ENTITY, entity.guid, false);
-            }
-            _ => {}
-        }
+pub(crate) fn refresh_detection(ctx: &ReducerContext, guid: u64) {
+    if let Some(viewer) = ctx.db.game_aoi_viewer().guid().find(guid) {
+        refresh_viewer(ctx, &viewer);
     }
 }
 
 pub(crate) fn party_visibility_changed(ctx: &ReducerContext, guid: u64) {
     crate::native::object::refresh_quest_chests(ctx, guid);
-    if let Some(viewer) = ctx
-        .db
-        .game_aoi_viewer()
-        .guid()
-        .find(guid)
-        .filter(|v| v.is_ghost)
-    {
-        refresh_viewer(ctx, &viewer);
-        refresh_entity(ctx, guid);
-    }
+    refresh_detection(ctx, guid);
+    refresh_entity(ctx, guid);
+}
+
+fn sight_span(map: u32) -> i32 {
+    // The grid only finds candidates. Leave room for model radii and jitter.
+    ((map_visibility(map) + 10. + AOI_HYSTERESIS_YD) / GRID_CELL_SIZE).ceil() as i32 + 1
 }
 
 fn cells(cell: i64) -> impl Iterator<Item = i64> {
@@ -604,7 +697,7 @@ fn follow_cameras(ctx: &ReducerContext, target: u64, subject: Option<&WorldEntit
             crate::native::charm::far_sight(ctx, viewer.guid, 0);
             continue;
         };
-        if viewer.remote && viewer.cell != unit.cell {
+        if viewer.remote {
             viewer.switch_view(target, true, unit.cell, unit.cell);
             viewers.guid().update(viewer.clone());
             refresh_viewer(ctx, &viewer);
@@ -661,40 +754,43 @@ pub(crate) fn entity_changed(
             let jitter = !viewer.remote
                 && moved == viewer
                 && near_cell(previous.cell, entity.x, entity.y, AOI_HYSTERESIS_YD);
-            if old.is_some_and(|old| old.is_flying() && !entity.is_flying()) {
+            if previous != viewer && !jitter {
                 viewers.guid().update(viewer.clone());
-                refresh_viewer(ctx, &viewer);
-            } else if previous != viewer && !jitter {
-                viewers.guid().update(viewer.clone());
-                if moved == viewer && !viewer.remote {
-                    shift_viewer(ctx, &previous, &viewer);
-                } else {
-                    refresh_viewer(ctx, &viewer);
-                }
             }
-            if moved == viewer && old.is_none_or(|o| (o.x, o.y) != (entity.x, entity.y)) {
-                refresh_distant_objects(ctx, entity);
-                refresh_distant_creatures(ctx, entity, old);
+            if previous != viewer
+                || old.is_none_or(|o| {
+                    Position::stored(o) != Position::stored(entity)
+                        || o.level != entity.level
+                        || o.dead != entity.dead
+                        || o.player_bytes_3 != entity.player_bytes_3
+                        || o.display_id != entity.display_id
+                        || o.scale_x != entity.scale_x
+                        || o.is_flying() != entity.is_flying()
+                })
+            {
+                refresh_viewer(ctx, &viewer);
             }
         } else {
             viewers.guid().delete(entity.guid);
             remove_viewer_grants(ctx, entity.guid);
         }
     }
-    if old.is_some_and(|old| {
-        (old.cell, old.map_id, old.instance_id) != (entity.cell, entity.map_id, entity.instance_id)
-    }) {
+    let moved = old.is_some_and(|old| {
+        old.map_id != entity.map_id
+            || old.instance_id != entity.instance_id
+            || (old.x, old.y, old.z) != (entity.x, entity.y, entity.z)
+    });
+    if moved {
         follow_cameras(ctx, entity.guid, Some(entity));
     }
     match old {
         Some(old)
-            if old.map_id == entity.map_id
-                && old.instance_id == entity.instance_id
-                && (!old.is_flying() || entity.is_flying())
+            if !moved
                 && old.npc_flags == entity.npc_flags
                 && old.visibility_milliyards == entity.visibility_milliyards
-                && (entity.visibility_milliyards == 0
-                    || (old.x, old.y) == (entity.x, entity.y))
+                && old.level == entity.level
+                && old.display_id == entity.display_id
+                && old.scale_x == entity.scale_x
                 && (old.traits ^ entity.traits)
                     & (lyracore_shared::constants::creature_traits::FRIENDLY_ONLY
                         | lyracore_shared::constants::creature_traits::INVISIBLE)
@@ -703,82 +799,9 @@ pub(crate) fn entity_changed(
                     .has_trait(lyracore_shared::constants::creature_traits::FRIENDLY_ONLY)
                     || old.faction_template == entity.faction_template)
                 && (old.player_flags ^ entity.player_flags) & GHOST == 0
-                && (!entity.is_player() || old.dead == entity.dead) =>
-        {
-            if old.cell != entity.cell {
-                shift_subject(ctx, old.cell, entity);
-            }
-            if entity.is_player()
-                && !entity.dead
-                && (old.x, old.y, old.z) != (entity.x, entity.y, entity.z)
-            {
-                refresh_ghost_audience(ctx, entity);
-            }
-        }
+                && old.dead == entity.dead => {}
         _ => refresh_entity_with_freshness(ctx, entity.guid, old.is_none() && !entity.is_player()),
     }
-}
-
-/// A cell move adds the Grants of viewers that enter the entity's reach and removes those beyond
-/// its keep.
-fn shift_subject(ctx: &ReducerContext, from: i64, entity: &WorldEntity) {
-    if ctx.db.game_aoi_viewer().count() == 0 {
-        return;
-    }
-    let reach = |cell| AoiViewer {
-        guid: entity.guid,
-        map_id: entity.map_id,
-        instance_id: entity.instance_id,
-        cell,
-        is_ghost: false,
-        focus: 0,
-        remote: false,
-    };
-    let (before, after) = (reach(from), reach(entity.cell));
-    let (map_id, instance_id) = (entity.map_id, entity.instance_id);
-    let grants = ctx.db.game_aoi_grant();
-    let find = |viewer: u64| {
-        grants
-            .by_viewer()
-            .filter((viewer, WORLD_ENTITY, entity.guid))
-            .next()
-    };
-    for cell in
-        cells_within(from, KEEP_HALF_SPAN).filter(|&cell| !after.keeps(map_id, instance_id, cell))
-    {
-        for viewer in ctx
-            .db
-            .game_aoi_viewer()
-            .by_cell()
-            .filter((map_id, instance_id, cell))
-        {
-            if viewer.guid == entity.guid {
-                continue;
-            }
-            if let Some(grant) = find(viewer.guid) {
-                revoke(ctx, &grant);
-            }
-        }
-    }
-    let concealment = Concealment::of(ctx, entity);
-    crate::native::visibility::with_shared_creates(|| {
-        for cell in cells(entity.cell).filter(|&cell| !before.contains(map_id, instance_id, cell)) {
-            for viewer in ctx
-                .db
-                .game_aoi_viewer()
-                .by_cell()
-                .filter((map_id, instance_id, cell))
-            {
-                if viewer.sees_entity(ctx, entity, concealment)
-                    && find(viewer.guid).is_none()
-                    && !grant(ctx, viewer.guid, WORLD_ENTITY, entity.guid, false)
-                    && !subject_exists(ctx, WORLD_ENTITY, entity.guid)
-                {
-                    return;
-                }
-            }
-        }
-    });
 }
 
 pub(crate) fn refresh_camera(ctx: &ReducerContext, guid: u64) {
@@ -819,27 +842,10 @@ pub(crate) fn refresh_entity_with_freshness(ctx: &ReducerContext, guid: u64, new
         return;
     };
     let concealment = Concealment::of(ctx, &entity);
-    if entity.visibility_milliyards != 0 {
-        let wanted = [false, true]
-            .into_iter()
-            .flat_map(|ghost| {
-                ctx.db.game_aoi_viewer().by_ghost().filter((
-                    entity.map_id,
-                    entity.instance_id,
-                    ghost,
-                ))
-            })
-            .filter(|viewer| viewer.sees_entity(ctx, &entity, concealment))
-            .map(|viewer| viewer.guid)
-            .collect();
-        replace_subject(ctx, WORLD_ENTITY, guid, wanted, newly_added);
-        return;
-    }
-    let mut wanted: BTreeSet<_> =
-        nearby_viewers(ctx, entity.map_id, entity.instance_id, entity.cell)
-            .filter(|viewer| viewer.sees_entity(ctx, &entity, concealment))
-            .map(|viewer| viewer.guid)
-            .collect();
+    let mut wanted: BTreeSet<_> = unit_viewers(ctx, &entity)
+        .filter(|viewer| viewer.sees_entity(ctx, &entity, concealment))
+        .map(|viewer| viewer.guid)
+        .collect();
     if entity.is_player() && ctx.db.game_aoi_viewer().guid().find(entity.guid).is_some() {
         wanted.insert(entity.guid);
     }
@@ -861,104 +867,12 @@ fn map_visibility(map: u32) -> f32 {
     }
 }
 
-fn sees_special_creature(
-    ctx: &ReducerContext,
-    viewer: &WorldEntity,
-    creature: &WorldEntity,
-    concealment: Concealment,
-) -> bool {
-    if viewer.map_id != creature.map_id
-        || viewer.instance_id != creature.instance_id
-        || concealment.stealthed
-        || (concealment.from_living && viewer.player_flags & GHOST == 0)
-    {
-        return false;
-    }
-    if creature.has_trait(lyracore_shared::constants::creature_traits::FRIENDLY_ONLY)
-        && crate::combat::relation(ctx, creature, viewer) != crate::combat::Relation::Friendly
-    {
-        return false;
-    }
-    if creature.visibility_milliyards == 0 {
-        return AoiViewer::of(ctx, viewer).contains(
-            creature.map_id,
-            creature.instance_id,
-            creature.cell,
-        );
-    }
-    let held = ctx
-        .db
-        .game_aoi_grant()
-        .by_viewer()
-        .filter((viewer.guid, WORLD_ENTITY, creature.guid))
-        .next()
-        .is_some();
-    let distance = creature_range(creature.map_id, creature.visibility_milliyards, held);
-    let range = distance
-        + crate::combat::reach::bounding_radius(ctx, viewer)
-        + crate::combat::reach::bounding_radius(ctx, creature);
-    (viewer.x - creature.x).powi(2) + (viewer.y - creature.y).powi(2) < range * range
-}
-
-fn distant_creatures<'a>(
-    ctx: &'a ReducerContext,
-    viewer: &'a WorldEntity,
-    previous: Option<&'a WorldEntity>,
-) -> impl Iterator<Item = (u64, bool)> + 'a {
-    ctx.db
-        .game_world_entity()
-        .by_visibility()
-        .filter((viewer.map_id, viewer.instance_id, 1u32..))
-        .filter_map(move |creature| {
-            let limit = creature_range(creature.map_id, creature.visibility_milliyards, true)
-                + GRID_CELL_SIZE;
-            // A move can change only grants near one of its two endpoints.
-            let near =
-                |at: &WorldEntity| (at.x - creature.x).abs().max((at.y - creature.y).abs()) < limit;
-            if !near(viewer) {
-                return previous.is_some_and(near).then_some((creature.guid, false));
-            }
-            Some((
-                creature.guid,
-                sees_special_creature(ctx, viewer, &creature, Concealment::of(ctx, &creature)),
-            ))
-        })
-}
-
-fn refresh_distant_creatures(
-    ctx: &ReducerContext,
-    viewer: &WorldEntity,
-    previous: Option<&WorldEntity>,
-) {
-    for (guid, visible) in distant_creatures(ctx, viewer, previous) {
-        let existing = ctx
-            .db
-            .game_aoi_grant()
-            .by_viewer()
-            .filter((viewer.guid, WORLD_ENTITY, guid))
-            .next();
-        match (existing, visible) {
-            (Some(row), false) => revoke(ctx, &row),
-            (None, true) => {
-                if !grant(ctx, viewer.guid, WORLD_ENTITY, guid, false) {
-                    return;
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
 pub(crate) fn gameobject_changed(ctx: &ReducerContext, object: &GameObject, newly_added: bool) {
     if ctx.db.game_aoi_viewer().count() == 0 {
         return;
     }
-    let distance = sight(ctx, object).map(|s| s.distance_yd);
-    let span = distance.map_or(BOX_HALF_SPAN, |yd| {
-        // Include the grey distance, both radii and cell hysteresis.
-        ((object_range(object.map_id, yd, true) + AOI_HYSTERESIS_YD) / GRID_CELL_SIZE).ceil() as i32
-            + 1
-    });
+    let distance = sight(ctx, object).map_or(0., |s| s.distance_yd);
+    let span = sight_span(object.map_id).max((distance / GRID_CELL_SIZE).ceil() as i32 + 1);
     let wanted = cells_within(object.cell, span)
         .flat_map(|cell| {
             ctx.db
@@ -967,15 +881,7 @@ pub(crate) fn gameobject_changed(ctx: &ReducerContext, object: &GameObject, newl
                 .filter((object.map_id, object.instance_id, cell))
         })
         .filter(|viewer| {
-            if let Some(yd) = distance {
-                return ctx
-                    .db
-                    .game_world_entity()
-                    .guid()
-                    .find(viewer.guid)
-                    .is_some_and(|unit| sees_distant(ctx, &unit, object, yd));
-            }
-            sees_object(ctx, viewer.guid, object)
+            Sight::new(ctx, viewer).is_some_and(|eye| eye.object(ctx, object, distance))
         })
         .map(|viewer| viewer.guid)
         .collect();
@@ -996,93 +902,54 @@ fn object_range(map_id: u32, modifier: f32, held: bool) -> f32 {
 }
 
 fn in_object_range(dx: f32, dy: f32, distance: f32, radius: f32) -> bool {
-    let limit = distance + (0.389 + radius);
+    let limit = distance + (OBJECT_RADIUS + radius);
     dx * dx + dy * dy < limit * limit
 }
 
-fn sees_distant(ctx: &ReducerContext, viewer: &WorldEntity, object: &GameObject, yd: f32) -> bool {
-    let held = yd < object_range(object.map_id, yd, true)
-        && object_grant(ctx, viewer.guid, object.guid).is_some();
-    let range = object_range(object.map_id, yd, held);
-    let (dx, dy) = (viewer.x - object.x, viewer.y - object.y);
-    // Skip display lookups for distant viewers, allowing a full extra cell for both radii.
-    dx.abs().max(dy.abs()) < range + GRID_CELL_SIZE
-        && in_object_range(
-            dx,
-            dy,
-            range,
-            crate::combat::reach::bounding_radius(ctx, viewer),
-        )
-        && sees_object(ctx, viewer.guid, object)
-}
-
-fn object_grant(ctx: &ReducerContext, viewer: u64, guid: u64) -> Option<AoiGrant> {
-    ctx.db
-        .game_aoi_grant()
-        .by_viewer()
-        .filter((viewer, GAME_OBJECT, guid))
-        .next()
-}
-
-fn reconcile_object(ctx: &ReducerContext, viewer: u64, guid: u64, visible: bool) -> bool {
-    match (object_grant(ctx, viewer, guid), visible) {
-        (Some(held), false) => revoke(ctx, &held),
-        (None, true) => return grant(ctx, viewer, GAME_OBJECT, guid, false),
-        _ => {}
+impl Sight {
+    fn object(&self, ctx: &ReducerContext, object: &GameObject, modifier: f32) -> bool {
+        self.in_object_range(ctx, GAME_OBJECT, object.guid, object.x, object.y, modifier)
+            && sees_object(ctx, self.viewer.guid, object)
     }
-    true
-}
 
-// Only placements with a distance override take this path, including when a
-// viewer crosses the radius without changing cells.
-fn distant_objects<'a>(
-    ctx: &'a ReducerContext,
-    viewer: &'a WorldEntity,
-) -> impl Iterator<Item = (u64, bool)> + 'a {
-    ctx.db
-        .game_gameobject_sight()
-        .by_map()
-        .filter(viewer.map_id)
-        .filter_map(move |row| {
-            let object = row.object(ctx, viewer.instance_id)?;
-            Some((
-                object.guid,
-                sees_distant(ctx, viewer, &object, row.distance_yd),
-            ))
-        })
-}
-
-fn refresh_distant_objects(ctx: &ReducerContext, viewer: &WorldEntity) {
-    for (guid, visible) in distant_objects(ctx, viewer) {
-        if !reconcile_object(ctx, viewer.guid, guid, visible) {
-            return;
-        }
+    fn in_object_range(
+        &self,
+        ctx: &ReducerContext,
+        layer: u8,
+        guid: u64,
+        x: f32,
+        y: f32,
+        modifier: f32,
+    ) -> bool {
+        let map = if self.viewer.is_flying() {
+            0
+        } else {
+            self.viewer.map_id
+        };
+        let (dx, dy) = (self.eye.x - x, self.eye.y - y);
+        in_object_range(dx, dy, object_range(map, modifier, false), self.radius)
+            || (in_object_range(dx, dy, object_range(map, modifier, true), self.radius)
+                && ctx
+                    .db
+                    .game_aoi_grant()
+                    .by_viewer()
+                    .filter((self.viewer.guid, layer, guid))
+                    .next()
+                    .is_some())
     }
 }
 
 pub(crate) fn object_reaction_changed(ctx: &ReducerContext, guid: u64) {
-    let Some(viewer) = ctx.db.game_aoi_viewer().guid().find(guid) else {
-        return;
-    };
-    for cell in cells_within(viewer.cell, KEEP_HALF_SPAN) {
-        let key = (viewer.map_id, viewer.instance_id, cell);
-        for object in ctx.db.game_gameobject().by_cell().filter(key) {
-            if sight(ctx, &object).is_none()
-                && (viewer.contains(object.map_id, object.instance_id, cell)
-                    || object_grant(ctx, guid, object.guid).is_some())
-                && !reconcile_object(ctx, guid, object.guid, sees_object(ctx, guid, &object))
-            {
-                return;
-            }
-        }
-    }
-    if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
-        refresh_distant_objects(ctx, &unit);
-    }
+    refresh_detection(ctx, guid);
 }
 
 pub(crate) fn corpse_changed(ctx: &ReducerContext, corpse: &Corpse, newly_added: bool) {
-    let wanted = nearby_viewers(ctx, corpse.map_id, corpse.instance_id, corpse.cell)
+    let wanted = sight_viewers(ctx, corpse.map_id, corpse.instance_id, corpse.cell)
+        .filter(|v| {
+            Sight::new(ctx, v).is_some_and(|eye| {
+                eye.in_object_range(ctx, CORPSE, corpse.guid, corpse.x, corpse.y, 0.)
+            })
+        })
         .map(|viewer| viewer.guid)
         .collect();
     replace_subject(ctx, CORPSE, corpse.guid, wanted, newly_added);
@@ -1093,7 +960,12 @@ pub(crate) fn dynamic_object_changed(
     object: &DynamicObject,
     newly_added: bool,
 ) {
-    let wanted = nearby_viewers(ctx, object.map_id, object.instance_id, object.cell)
+    let wanted = sight_viewers(ctx, object.map_id, object.instance_id, object.cell)
+        .filter(|v| {
+            Sight::new(ctx, v).is_some_and(|eye| {
+                eye.in_object_range(ctx, DYNAMIC_OBJECT, object.guid, object.x, object.y, 0.)
+            })
+        })
         .map(|viewer| viewer.guid)
         .collect();
     replace_subject(ctx, DYNAMIC_OBJECT, object.guid, wanted, newly_added);
@@ -1113,89 +985,173 @@ pub(crate) fn nearby_viewers(
     })
 }
 
-/// The Grant subjects in one cell of `viewer`'s map; `all` skips the visibility test.
-fn subjects_in(ctx: &ReducerContext, viewer: &AoiViewer, cell: i64, all: bool) -> Vec<(u8, u64)> {
-    let key = (viewer.map_id, viewer.instance_id, cell);
-    let entities = ctx.db.game_world_entity().by_cell().filter(key);
-    let entities = entities
-        .filter(|entity| entity.visibility_milliyards == 0)
-        .filter(|entity| all || viewer.sees_entity(ctx, entity, Concealment::of(ctx, entity)))
-        .map(|entity| (WORLD_ENTITY, entity.guid));
-    let objects = ctx
-        .db
-        .game_gameobject()
-        .by_cell()
-        .filter(key)
-        .filter(|object| {
-            sight(ctx, object).is_none() && (all || sees_object(ctx, viewer.guid, object))
-        });
-    let corpses = ctx.db.game_corpse().by_cell().filter(key);
-    let dynamic = ctx.db.game_dynamic_object().by_cell().filter(key);
-    entities
-        .chain(objects.map(|object| (GAME_OBJECT, object.guid)))
-        .chain(corpses.map(|corpse| (CORPSE, corpse.guid)))
-        .chain(dynamic.map(|object| (DYNAMIC_OBJECT, object.guid)))
-        .collect()
+fn map_viewers(
+    ctx: &ReducerContext,
+    map_id: u32,
+    instance_id: u64,
+) -> impl Iterator<Item = AoiViewer> + '_ {
+    [false, true].into_iter().flat_map(move |ghost| {
+        ctx.db
+            .game_aoi_viewer()
+            .by_ghost()
+            .filter((map_id, instance_id, ghost))
+    })
 }
 
-/// A cell move adds the subjects that enter the AOI and removes those beyond its keep.
-fn shift_viewer(ctx: &ReducerContext, from: &AoiViewer, to: &AoiViewer) {
-    let grants = ctx.db.game_aoi_grant();
-    let find = |layer: u8, guid: u64| grants.by_viewer().filter((to.guid, layer, guid)).next();
-    let gone = |&cell: &i64| !to.keeps(to.map_id, to.instance_id, cell);
-    for cell in cells_within(from.cell, KEEP_HALF_SPAN).filter(gone) {
-        for (layer, guid) in subjects_in(ctx, from, cell, true) {
-            if let Some(grant) = find(layer, guid) {
-                revoke(ctx, &grant);
-            }
-        }
+fn unit_viewers<'a>(
+    ctx: &'a ReducerContext,
+    entity: &WorldEntity,
+) -> Box<dyn Iterator<Item = AoiViewer> + 'a> {
+    if entity.visibility_milliyards != 0 {
+        Box::new(map_viewers(ctx, entity.map_id, entity.instance_id))
+    } else {
+        sight_viewers(ctx, entity.map_id, entity.instance_id, entity.cell)
     }
-    for cell in cells(to.cell).filter(|&cell| !from.contains(from.map_id, from.instance_id, cell)) {
-        for (layer, entity_guid) in subjects_in(ctx, to, cell, false) {
-            if find(layer, entity_guid).is_none() {
-                grant(ctx, to.guid, layer, entity_guid, false);
-            }
-        }
+}
+
+pub(crate) fn sight_viewers(
+    ctx: &ReducerContext,
+    map_id: u32,
+    instance_id: u64,
+    cell: i64,
+) -> Box<dyn Iterator<Item = AoiViewer> + '_> {
+    let span = sight_span(map_id);
+    // Avoid a seek per empty cell on small realms, especially during creature movement.
+    if ctx.db.game_aoi_viewer().count() < 32 {
+        let (x, y) = grid_cell_of_id(cell);
+        return Box::new(map_viewers(ctx, map_id, instance_id).filter(move |v| {
+            let (vx, vy) = grid_cell_of_id(v.cell);
+            x.abs_diff(vx) <= span as u32 && y.abs_diff(vy) <= span as u32
+        }));
     }
+    Box::new(cells_within(cell, span).flat_map(move |cell| {
+        ctx.db
+            .game_aoi_viewer()
+            .by_cell()
+            .filter((map_id, instance_id, cell))
+    }))
+}
+
+// Spline positions can cross the sight boundary between stored cell changes.
+// Only write an extra pose when the crossing changes a grant.
+pub(crate) fn leg_crosses_sight(ctx: &ReducerContext, entity: &WorldEntity) -> bool {
+    if ctx.db.game_aoi_viewer().count() == 0 {
+        return false;
+    }
+    let concealment = Concealment::of(ctx, entity);
+    unit_viewers(ctx, entity).any(|v| {
+        let held = player_grant(ctx, v.guid, entity.guid).is_some();
+        Sight::new(ctx, &v).is_some_and(|sight| sight.sees(ctx, entity, concealment, held)) != held
+    })
 }
 
 fn refresh_viewer(ctx: &ReducerContext, viewer: &AoiViewer) {
-    let mut wanted: BTreeSet<_> = cells(viewer.cell)
-        .flat_map(|cell| subjects_in(ctx, viewer, cell, false))
-        .collect();
-    if let Some(unit) = ctx.db.game_world_entity().guid().find(viewer.guid) {
-        for (guid, visible) in distant_creatures(ctx, &unit, None) {
-            if visible {
-                wanted.insert((WORLD_ENTITY, guid));
-            }
-        }
-        wanted.insert((WORLD_ENTITY, viewer.guid));
-        for (guid, visible) in distant_objects(ctx, &unit) {
-            if visible {
-                wanted.insert((GAME_OBJECT, guid));
-            }
-        }
-    }
-    for transport in crate::transport::visible_on(ctx, viewer.map_id, viewer.instance_id) {
-        wanted.insert((TRANSPORT, transport));
-    }
+    let Some(view) = Sight::new(ctx, viewer) else {
+        return;
+    };
     let grants = ctx.db.game_aoi_grant();
     let existing: BTreeMap<_, _> = grants
         .by_viewer()
         .filter(viewer.guid)
         .map(|grant| ((grant.layer, grant.entity_guid), grant))
         .collect();
-    for (subject, grant) in existing {
-        if !wanted.remove(&subject) {
-            revoke(ctx, &grant);
+    let mut wanted = BTreeSet::from([(WORLD_ENTITY, viewer.guid)]);
+    let mut unit = |entity: WorldEntity| {
+        // A spline may be anywhere in its stored cell. Skip expensive model
+        // and aura reads for cells outside the circle even at their near edge.
+        let limit =
+            creature_range(viewer.map_id, entity.visibility_milliyards, true) + 2. * GRID_CELL_SIZE;
+        if (view.eye.x - entity.x)
+            .abs()
+            .max((view.eye.y - entity.y).abs())
+            > limit
+        {
+            return;
+        }
+        if view.sees(
+            ctx,
+            &entity,
+            Concealment::of(ctx, &entity),
+            existing.contains_key(&(WORLD_ENTITY, entity.guid)),
+        ) {
+            wanted.insert((WORLD_ENTITY, entity.guid));
+        }
+    };
+    let cells = |padding: f32| {
+        let radius = object_range(viewer.map_id, 0., true) + view.radius + padding;
+        let (x0, x1, y0, y1) =
+            lyracore_shared::spatial::covering_cell_box(view.eye.x, view.eye.y, radius);
+        (x0..=x1).flat_map(move |x| {
+            (y0..=y1).map(move |y| (viewer.map_id, viewer.instance_id, grid_cell_id(x, y)))
+        })
+    };
+    // Unit display radii vary. Objects use the fixed world-object radius.
+    for key in cells(GRID_CELL_SIZE) {
+        for entity in ctx
+            .db
+            .game_world_entity()
+            .by_cell()
+            .filter(key)
+            .filter(|e| e.visibility_milliyards == 0)
+        {
+            unit(entity);
         }
     }
+    for entity in ctx.db.game_world_entity().by_visibility().filter((
+        viewer.map_id,
+        viewer.instance_id,
+        1u32..,
+    )) {
+        unit(entity);
+    }
+    for key in cells(OBJECT_RADIUS) {
+        for object in ctx.db.game_gameobject().by_cell().filter(key) {
+            if sight(ctx, &object).is_none() && view.object(ctx, &object, 0.) {
+                wanted.insert((GAME_OBJECT, object.guid));
+            }
+        }
+        for corpse in ctx.db.game_corpse().by_cell().filter(key) {
+            if view.in_object_range(ctx, CORPSE, corpse.guid, corpse.x, corpse.y, 0.) {
+                wanted.insert((CORPSE, corpse.guid));
+            }
+        }
+        for object in ctx.db.game_dynamic_object().by_cell().filter(key) {
+            if view.in_object_range(ctx, DYNAMIC_OBJECT, object.guid, object.x, object.y, 0.) {
+                wanted.insert((DYNAMIC_OBJECT, object.guid));
+            }
+        }
+    }
+    for row in ctx
+        .db
+        .game_gameobject_sight()
+        .by_map()
+        .filter(viewer.map_id)
+    {
+        if let Some(object) = row.object(ctx, viewer.instance_id) {
+            if view.object(ctx, &object, row.distance_yd) {
+                wanted.insert((GAME_OBJECT, object.guid));
+            }
+        }
+    }
+    for transport in crate::transport::visible_on(ctx, viewer.map_id, viewer.instance_id) {
+        wanted.insert((TRANSPORT, transport));
+    }
+    let gone: Vec<_> = existing
+        .into_iter()
+        .filter_map(|(subject, grant)| (!wanted.remove(&subject)).then_some(grant))
+        .collect();
+    for grant in &gone {
+        grants.id().delete(grant.id);
+    }
+    crate::native::visibility::out_of_range(ctx, &gone);
     // A Passenger's CREATE names its Transport, so the client must already have that Transport.
     let (transports, others): (Vec<_>, Vec<_>) = wanted
         .into_iter()
         .partition(|(layer, _)| *layer == TRANSPORT);
     for (layer, entity_guid) in transports.into_iter().chain(others) {
-        grant(ctx, viewer.guid, layer, entity_guid, false);
+        if !grant(ctx, viewer.guid, layer, entity_guid, false) {
+            break;
+        }
     }
 }
 
@@ -1321,9 +1277,9 @@ mod tests {
         let radii = 0.389 + 0.389;
         for flying in [false, true] {
             let limit = flight_range(flying, false, radii);
-            assert!(within_flight_range(60.0, 80.0, limit));
-            assert!(!within_flight_range(80.0, 80.0, limit));
-            assert!(!within_flight_range(100.0 + radii, 0.0, limit));
+            assert!(within_range(60.0, 80.0, limit));
+            assert!(!within_range(80.0, 80.0, limit));
+            assert!(!within_range(100.0 + radii, 0.0, limit));
         }
         let sight = FlightSight::new(200.0, 0.0, radii, false, false);
         assert!(!sight.crosses(98.0, 0.0));
@@ -1371,55 +1327,60 @@ mod tests {
         let body = viewer.cell;
         let remote = grid_cell_id(9, 7);
         viewer.switch_view(42, true, body, remote);
-        assert!(viewer.contains(0, 7, remote));
-        assert!(!viewer.contains(0, 7, body));
+        assert_eq!(viewer.cell, remote);
         viewer.switch_view(42, false, body, remote);
         assert_eq!(viewer.focus, 42);
-        assert!(viewer.contains(0, 7, body));
-        assert!(!viewer.contains(0, 7, remote));
+        assert_eq!(viewer.cell, body);
         viewer.switch_view(viewer.focus, true, body, remote);
-        assert!(viewer.contains(0, 7, remote));
+        assert_eq!(viewer.cell, remote);
         viewer.switch_view(0, true, body, remote);
         assert!(!viewer.remote);
         assert_eq!(viewer.cell, body);
     }
 
     #[test]
-    fn aoi_includes_the_boundary_and_excludes_other_maps_and_instances() {
-        let viewer = viewer();
-        assert!(viewer.contains(0, 7, grid_cell_id(-2, 2)));
-        assert!(!viewer.contains(0, 7, grid_cell_id(3, 0)));
-        assert!(!viewer.contains(1, 7, grid_cell_id(0, 0)));
-        assert!(!viewer.contains(0, 8, grid_cell_id(0, 0)));
+    fn candidate_cells_cover_the_map_radius_plus_viewer_jitter() {
+        for map in [0, 1, 33, 489] {
+            let edge = object_range(map, 0., true) + AOI_HYSTERESIS_YD + 2.;
+            assert!((sight_span(map) as f32) * GRID_CELL_SIZE >= edge);
+        }
     }
 
     #[test]
-    fn ghosts_see_living_players_within_a_hundred_yards_of_the_corpse_in_three_dimensions() {
-        let corpse = [20.0, 30.0, 40.0];
-        assert!(near_ghost_corpse(corpse, [20.0, 90.0, 119.9]));
-        assert!(!near_ghost_corpse(corpse, [20.0, 90.0, 120.0]));
-        assert!(!near_ghost_corpse(corpse, [121.0, 30.0, 40.0]));
+    fn ghost_corpse_range_includes_both_radii_in_three_dimensions() {
+        let corpse = [0., 0., 0.];
+        assert!(near_ghost_corpse(corpse, [0., 60., 80.], 0.4));
+        assert!(near_ghost_corpse(corpse, [100.7, 0., 0.], 0.4));
+        assert!(!near_ghost_corpse(corpse, [100.7, 0., 0.], 0.2));
+        assert!(!near_ghost_corpse(corpse, [0., 60., 82.], 0.4));
     }
 
     #[test]
-    fn a_unit_hidden_from_the_living_requires_a_ghost_and_stealth_hides_peers() {
-        let mut viewer = viewer();
-        let mut entity = crate::helpers::tests::entity(2, 0, 0, 0, 0);
-        entity.instance_id = 7;
-        let hidden = Concealment {
-            from_living: true,
-            ..Default::default()
-        };
-        let stealthed = Concealment {
-            stealthed: true,
-            ..Default::default()
-        };
-        assert!(!viewer.in_sight(&entity, hidden));
-        viewer.is_ghost = true;
-        assert!(viewer.in_sight(&entity, hidden));
-        assert!(!viewer.in_sight(&entity, stealthed));
-        entity.guid = viewer.guid;
-        assert!(viewer.in_sight(&entity, stealthed));
+    fn stealth_uses_collision_facing_skill_and_the_level_gap_before_the_cap() {
+        let sees = |d, f, l, b| detects_stealth(d, f, l, 30, b, 150, true);
+        assert!(sees(1.49, false, 1, 0));
+        assert!(!sees(1.5, false, 30, 0));
+        assert!(sees(9., true, 30, 0));
+        assert!(!sees(9.1, true, 30, 0));
+        assert!(sees(10.5, true, 30, 5));
+        assert!(!sees(14., true, 33, 0));
+        assert!(sees(21., true, 34, 0));
+        assert!(sees(21., false, 60, 0));
+        assert!(!sees(21.1, false, 60, 0));
+        assert!(!sees(30.1, true, 60, 0));
+    }
+
+    #[test]
+    fn map_circles_reject_square_corners_and_keep_only_the_grey_margin() {
+        let sees = |map, held, x, y| within_range(x, y, creature_range(map, 0, held) + 0.8);
+        assert!(!sees(0, false, 80., 80.));
+        assert!(sees(33, false, 160., 0.));
+        assert!(!sees(33, false, 175., 0.));
+        assert!(sees(489, false, 175., 0.));
+        assert!(!sees(1, false, 101., 0.));
+        assert!(sees(1, true, 101., 0.));
+        assert!(!sees(1, true, 102., 0.));
+        assert!(in_object_range(109., 0., object_range(1, 0., true), 0.4));
     }
 
     #[test]
@@ -1429,28 +1390,13 @@ mod tests {
         assert!(!invisible_trigger(&trigger));
         trigger.traits = INVISIBLE;
         assert!(invisible_trigger(&trigger));
-        let concealment = Concealment {
-            stealthed: invisible_trigger(&trigger),
-            ..Default::default()
-        };
-        assert!(!viewer().in_sight(&trigger, concealment));
-    }
-
-    #[test]
-    fn a_cell_move_keeps_grants_one_cell_beyond_the_aoi() {
-        let viewer = viewer();
-        assert!(!viewer.contains(0, 7, grid_cell_id(3, -3)));
-        assert!(viewer.keeps(0, 7, grid_cell_id(3, -3)));
-        assert!(!viewer.keeps(0, 7, grid_cell_id(4, 0)));
-        assert!(!viewer.keeps(1, 7, grid_cell_id(0, 0)));
-        assert_eq!(cells_within(viewer.cell, KEEP_HALF_SPAN).count(), 49);
     }
 
     #[test]
     fn extreme_cells_do_not_wrap_into_the_aoi() {
         let mut viewer = viewer();
         viewer.cell = grid_cell_id(i32::MIN, i32::MIN);
-        assert!(!viewer.contains(0, 7, grid_cell_id(i32::MAX, i32::MAX)));
+        assert!(!cells(viewer.cell).any(|cell| cell == grid_cell_id(i32::MAX, i32::MAX)));
         assert_eq!(cells(viewer.cell).count(), 9);
     }
 }

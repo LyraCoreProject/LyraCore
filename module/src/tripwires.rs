@@ -3339,7 +3339,6 @@ mod combat_rows_forget_tripwire {
         "drop_autocaster",
         "drop_leg",
         "face",
-        "follow_leg",
         "halt",
         "note_spread",
         "queue_mound_player", // Only changes the target queue in game_ouro_mound.

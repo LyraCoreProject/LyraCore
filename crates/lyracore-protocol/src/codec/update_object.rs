@@ -349,10 +349,20 @@ impl UpdateObject {
         self
     }
 
-    pub fn out_of_range(mut self, guid: u64) -> Self {
+    pub fn out_of_range(self, guid: u64) -> Self {
+        self.out_of_range_guids(&[guid])
+    }
+
+    pub fn out_of_range_guids(mut self, guids: &[u64]) -> Self {
+        if guids.is_empty() {
+            return self;
+        }
         self.body.push(UPDATETYPE_OUT_OF_RANGE_OBJECTS);
-        self.body.extend_from_slice(&1u32.to_le_bytes());
-        write_packed_guid_u64(&mut self.body, guid);
+        self.body
+            .extend_from_slice(&(guids.len() as u32).to_le_bytes());
+        for &guid in guids {
+            write_packed_guid_u64(&mut self.body, guid);
+        }
         self.blocks += 1;
         self
     }

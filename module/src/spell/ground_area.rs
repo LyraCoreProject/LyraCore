@@ -254,12 +254,12 @@ fn focus(ctx: &ReducerContext, guid: u64) -> Option<GroundArea> {
         .max_by_key(|area| area.id)
 }
 
-pub(crate) fn focus_cell(ctx: &ReducerContext, unit: &WorldEntity) -> Option<i64> {
+pub(crate) fn focus_position(ctx: &ReducerContext, unit: &WorldEntity) -> Option<(f32, f32, f32)> {
     focus(ctx, unit.guid)
         .filter(|area| {
             area.viewing && area.map_id == unit.map_id && area.instance_id == unit.instance_id
         })
-        .map(|area| lyracore_shared::spatial::cell_id_at(area.x, area.y))
+        .map(|area| (area.x, area.y, area.z))
 }
 
 pub(crate) fn view_focus(ctx: &ReducerContext, guid: u64, viewing: bool) {

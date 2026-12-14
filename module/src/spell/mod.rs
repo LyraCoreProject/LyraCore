@@ -73,7 +73,6 @@ pub(crate) use cast::{
 };
 #[cfg(test)]
 pub(crate) use control::cc_blocks;
-pub(crate) use control::hidden_without_detection;
 pub(crate) use control::{
     aura_survives_death, break_auras_on_absorbed_hit, break_auras_on_aura_landed,
     break_auras_on_damage, break_auras_on_gameobject_use, break_auras_on_item_use,
@@ -97,6 +96,7 @@ pub(crate) use control::{
     battleground_object_blocked, breaks_on_damage, breaks_on_shapeshift, holds_stun_aura,
     is_taunt_aura, reveal_flag_user,
 };
+pub(crate) use control::{hidden_by_auras, hidden_without_detection};
 pub use control::{BuffStatus, BuffUnavailableReason, ControlReadError, UnitControl};
 pub(crate) use dispel::{check_dispel_target, dispel_target};
 pub(crate) use effects::{

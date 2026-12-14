@@ -951,9 +951,7 @@ impl Aura {
             });
             aura.arm_item_expiry(ctx);
         }
-        if aura.changes_sight() {
-            crate::aoi::refresh_entity(ctx, aura.target_guid);
-        }
+        aura.refresh_sight(ctx, None);
         if aura.spell_id == crate::pvp::silithyst::CARRY && aura.effect_id & 3 == 1 {
             crate::pvp::silithyst::flag_changed(ctx, aura.target_guid, true);
         }
@@ -1003,10 +1001,32 @@ impl Aura {
         }
     }
 
-    /// Stealth and the creature ghost Aura decide who sees the unit.
     fn changes_sight(&self) -> bool {
-        self.eff_kind == lyracore_shared::spell::taxonomy::A_STEALTH
-            || self.spell_id == crate::npc_interaction::CREATURE_GHOST_AURA
+        // Stealth, invisibility, Hunter's Mark and stealth level.
+        matches!(
+            super::control::source_aura(self.eff_kind, self.eff_p1),
+            Some(16 | 18 | 68 | 154)
+        ) || self.spell_id == crate::npc_interaction::CREATURE_GHOST_AURA
+    }
+
+    fn changes_detection(&self) -> bool {
+        use lyracore_shared::spell::taxonomy::{A_CONTROL, M_STUN};
+        // Stealth detection, shared invisibility and invisibility detection.
+        matches!(
+            super::control::source_aura(self.eff_kind, self.eff_p1),
+            Some(17..=19)
+        ) || (self.eff_kind == A_CONTROL && self.eff_p0 == M_STUN)
+    }
+
+    fn refresh_sight(&self, ctx: &ReducerContext, old: Option<&Self>) {
+        if self.changes_sight()
+            || old.is_some_and(|a| a.changes_sight() || a.eff_kind != self.eff_kind)
+        {
+            crate::aoi::refresh_entity(ctx, self.target_guid);
+        }
+        if self.changes_detection() || old.is_some_and(Self::changes_detection) {
+            crate::aoi::refresh_detection(ctx, self.target_guid);
+        }
     }
 
     /// vmangos releases loot on a stun, fear, confuse, charm or possess Aura and on spell 28410.
@@ -1049,12 +1069,7 @@ impl Aura {
         {
             aura.arm_item_expiry(ctx);
         }
-        if previous
-            .as_ref()
-            .is_some_and(|old| old.eff_kind != aura.eff_kind)
-        {
-            crate::aoi::refresh_entity(ctx, aura.target_guid);
-        }
+        aura.refresh_sight(ctx, previous.as_ref());
         crate::breath::aura_changed(ctx, previous.as_ref(), Some(&aura));
         crate::skill::aura_changed(ctx, previous.as_ref(), Some(&aura));
         crate::combat::disarm_changed(ctx, previous.as_ref(), Some(&aura));
@@ -1091,9 +1106,7 @@ impl Aura {
         ctx.db.game_item_aura().aura_id().delete(id);
         ctx.db.game_item_aura_expiry().aura_id().delete(id);
         if let Some(aura) = &previous {
-            if aura.changes_sight() {
-                crate::aoi::refresh_entity(ctx, aura.target_guid);
-            }
+            aura.refresh_sight(ctx, None);
             if aura.spell_id == crate::pvp::silithyst::CARRY && aura.effect_id & 3 == 1 {
                 crate::pvp::silithyst::flag_changed(ctx, aura.target_guid, false);
             }

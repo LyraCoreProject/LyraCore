@@ -5,7 +5,6 @@ mod support;
 use std::time::Duration;
 
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
-use lyracore_shared::spatial::{grid_cell, BOX_HALF_SPAN, GRID_CELL_SIZE, MAP_COORD_MAX};
 use serde_json::Value;
 use support::{fence_subscription, leg, number, poll_until, subscribe_with_fence, Row, Standalone};
 
@@ -59,9 +58,9 @@ fn cell_crossings_keep_surviving_grant_ids_and_remove_departures() {
     assert_eq!(number::<u64>(&grants(&shard, &wolf, 0)[0], "id"), original);
     teleport(&shard, "50");
     assert_eq!(number::<u64>(&grants(&shard, &wolf, 0)[0], "id"), original);
-    teleport(&shard, "150");
+    teleport(&shard, "101");
     assert_eq!(number::<u64>(&grants(&shard, &wolf, 0)[0], "id"), original);
-    teleport(&shard, "200");
+    teleport(&shard, "104");
     assert!(grants(&shard, &wolf, 0).is_empty());
     teleport(&shard, "0");
     assert_eq!(grants(&shard, &wolf, 0).len(), 1);
@@ -84,6 +83,7 @@ fn despawn_and_logout_remove_grants_in_the_same_transaction() {
 #[ignore = "requires the SpacetimeDB CLI and Wasm toolchain"]
 fn stealth_revokes_a_grant_and_damage_restores_it() {
     let (shard, wolf) = fixture("aoi-stealth");
+    teleport(&shard, "35");
     assert_eq!(grants(&shard, &wolf, 0).len(), 1);
     shard.assert_call("debug_force_cast", &[&wolf, "1784"]);
     assert!(grants(&shard, &wolf, 0).is_empty());
@@ -111,21 +111,15 @@ fn gameobjects_enter_and_leave_with_the_viewer() {
         number::<u64>(&grants(&shard, &object, 1)[0], "id"),
         original
     );
-    teleport(&shard, "150");
+    teleport(&shard, "109");
     assert_eq!(
         number::<u64>(&grants(&shard, &object, 1)[0], "id"),
         original
     );
-    teleport(&shard, "200");
+    teleport(&shard, "112");
     assert!(grants(&shard, &object, 1).is_empty());
     teleport(&shard, "0");
     assert_eq!(grants(&shard, &object, 1).len(), 1);
-}
-
-/// The x past which a subject east of the viewer along y = 0 is more than `cells` cells away.
-fn cell_edge(viewer_x: f32, cells: i32) -> f32 {
-    let (viewer_cell, _) = grid_cell(viewer_x, 0.0);
-    MAP_COORD_MAX - (viewer_cell - cells) as f32 * GRID_CELL_SIZE
 }
 
 fn number_of(value: &Value) -> f32 {
@@ -179,7 +173,7 @@ fn walk_until_grant_changes(
     let stored = transaction["game_world_entity"]["inserts"]
         .as_array()
         .and_then(|rows| rows.first())
-        .unwrap_or_else(|| panic!("the Grant changed without a stored cell change: {transaction}"));
+        .unwrap_or_else(|| panic!("the Grant changed without a stored pose change: {transaction}"));
     (number_of(&stored["x"]), speed_yd_per_ms)
 }
 
@@ -187,9 +181,10 @@ fn walk_until_grant_changes(
 #[ignore = "requires the SpacetimeDB CLI and Wasm toolchain"]
 fn a_walking_creature_enters_and_leaves_a_viewers_aoi_in_the_firing_after_it_crosses_the_edge() {
     let (shard, _) = fixture("aoi-walking-subject");
-    let reach_edge = cell_edge(0.0, BOX_HALF_SPAN);
-    let keep_edge = cell_edge(0.0, BOX_HALF_SPAN + 1);
-    let start_x = keep_edge - PAST_EDGE_YD;
+    // Both fixture displays use the default 0.389-yard radius.
+    let reach_edge = 100.0 + 2.0 * 0.389;
+    let keep_edge = reach_edge + 1.0;
+    let start_x = keep_edge + PAST_EDGE_YD;
     shard.assert_call(
         "debug_spawn_at_feet",
         &["1", &TEST_WOLF_ENTRY.to_string(), &start_x.to_string()],
