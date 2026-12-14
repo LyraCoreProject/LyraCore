@@ -649,6 +649,7 @@ fn drain_mana(ctx: &ReducerContext, effect: &SpellEffect, caster: u64, target: u
         &header,
         effect,
         caster,
+        target,
         effect.base_points as f32,
         false,
     );

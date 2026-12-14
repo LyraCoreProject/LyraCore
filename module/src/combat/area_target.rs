@@ -39,7 +39,7 @@ pub(crate) fn valid_attack_target(
     if !targetable_by(
         (caster.unit_flags, by.is_some()),
         (target.unit_flags, of.is_some()),
-    ) || (target.is_player() && target.godmode)
+    ) || (target.is_player() && (target.godmode || !player_allows_harm(ctx, target, true)))
     {
         return false;
     }
@@ -49,7 +49,39 @@ pub(crate) fn valid_attack_target(
     attack_allowed(by, of, to_target, to_caster, pvp_rivals)
 }
 
-/// The unit flags of vmangos `Unit::IsTargetableBy` that refuse a harmful spell, single or area.
+fn player_allows_harm(ctx: &ReducerContext, player: &WorldEntity, area: bool) -> bool {
+    harmful_target(
+        player.player_flags,
+        crate::native::cinematic_active(ctx, player.guid),
+        area,
+        crate::time::now_micros(ctx),
+        player.undetectable_until_ms.saturating_mul(1000),
+    )
+}
+
+fn harmful_target(
+    flags: u32,
+    cinematic: bool,
+    area: bool,
+    now: u64,
+    undetectable_until: u64,
+) -> bool {
+    flags & lyracore_shared::constants::player_flags::GM == 0
+        && !cinematic
+        && (area || now >= undetectable_until)
+}
+
+/// The unit flags and player state of vmangos `Unit::IsTargetableBy` for harmful spells.
+pub(crate) fn spell_targetable(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    target: &WorldEntity,
+    area: bool,
+) -> bool {
+    (!target.is_player() || player_allows_harm(ctx, target, area))
+        && flags_allow_harm(ctx, caster, target)
+}
+
 pub(crate) fn flags_allow_harm(
     ctx: &ReducerContext,
     caster: &WorldEntity,
@@ -73,6 +105,11 @@ pub(crate) fn area_may_help(
     caster: &WorldEntity,
     target: &WorldEntity,
 ) -> bool {
+    if !flags_allow_help(ctx, caster, target)
+        || !super::engage::pvp_permits_help(ctx, caster, target)
+    {
+        return false;
+    }
     let to_target = reaction_to(ctx, caster, target);
     help_allowed(
         same_master(
@@ -81,6 +118,16 @@ pub(crate) fn area_may_help(
         ),
         to_target,
     )
+}
+
+pub(crate) fn flags_allow_help(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    target: &WorldEntity,
+) -> bool {
+    target.unit_flags & UNIT_FLAG_NON_ATTACKABLE_2 == 0
+        && (target.unit_flags & IMMUNE_TO_PLAYER == 0
+            || crate::pvp::affecting_character(ctx, caster).is_none())
 }
 
 /// Directional unit reaction shared by assistance checks and condition 44.
@@ -157,8 +204,19 @@ fn reaction(
     (to, to_side): (&WorldEntity, Option<Combatant>),
     rivals: bool,
 ) -> u8 {
-    if let Some(rank) = crate::reputation::ashbringer::reaction(ctx, from, to) {
-        return rank;
+    if from.guid == to.guid || same_master((from.guid, from.owner_guid), (to.guid, to.owner_guid)) {
+        return REP_FRIENDLY;
+    }
+    let active_gm = |guid| {
+        crate::pass::unit(ctx, guid).is_some_and(|player| {
+            player.player_flags & lyracore_shared::constants::player_flags::GM != 0
+        })
+    };
+    if from_side
+        .or(to_side)
+        .is_some_and(|character| active_gm(character.guid))
+    {
+        return REP_NEUTRAL;
     }
     faction_reaction(
         ctx,
@@ -178,14 +236,42 @@ pub(crate) fn faction_reaction(
     match (from_side, to_side) {
         (Some(a), Some(b)) if a.guid == b.guid => return REP_FRIENDLY,
         (Some(_), Some(_)) if rivals => return REP_HOSTILE,
+        (Some(a), Some(b)) if crate::group::same_group(ctx, a.guid, b.guid) => return REP_FRIENDLY,
         (Some(character), None) => {
-            if let Some((_, at_war)) = reputation_with(ctx, character.guid, to) {
-                return toward_reputation_faction(at_war);
+            if let Some(template) = ctx.db.game_faction_template().id().find(to) {
+                if let Some(rank) = crate::reputation::ashbringer::forced_rank(
+                    ctx,
+                    character.guid,
+                    template.faction,
+                ) {
+                    return rank;
+                }
+                if let Some((_, at_war)) =
+                    crate::reputation::rank_and_war(ctx, character.guid, template.faction)
+                {
+                    return toward_reputation_faction(
+                        at_war || contested(ctx, character.guid, template.flags),
+                    );
+                }
             }
         }
         (None, Some(character)) => {
-            if let Some((rank, at_war)) = reputation_with(ctx, character.guid, from) {
-                return from_reputation_faction(rank, at_war);
+            if let Some(template) = ctx.db.game_faction_template().id().find(from) {
+                if contested(ctx, character.guid, template.flags) {
+                    return REP_HOSTILE;
+                }
+                if let Some(rank) = crate::reputation::ashbringer::forced_rank(
+                    ctx,
+                    character.guid,
+                    template.faction,
+                ) {
+                    return rank;
+                }
+                if let Some((rank, at_war)) =
+                    crate::reputation::rank_and_war(ctx, character.guid, template.faction)
+                {
+                    return from_reputation_faction(rank, at_war);
+                }
             }
         }
         _ => {}
@@ -196,10 +282,12 @@ pub(crate) fn faction_reaction(
     )
 }
 
-/// The Character's rank with the unit's faction and whether it is at war, for a reputation faction.
-fn reputation_with(ctx: &ReducerContext, character_guid: u64, template: u32) -> Option<(u8, bool)> {
-    let faction = ctx.db.game_faction_template().id().find(template)?.faction;
-    crate::reputation::rank_and_war(ctx, character_guid, faction)
+fn contested(ctx: &ReducerContext, guid: u64, faction_flags: u32) -> bool {
+    const ATTACK_PVP_ACTIVE_PLAYERS: u32 = 0x1000;
+    faction_flags & ATTACK_PVP_ACTIVE_PLAYERS != 0
+        && crate::pass::unit(ctx, guid).is_some_and(|player| {
+            player.player_flags & lyracore_shared::constants::player_flags::CONTESTED_PVP != 0
+        })
 }
 
 /// A Character sees a reputation faction as hostile only at war.
@@ -269,6 +357,22 @@ mod tests {
 
     fn hostile() -> u8 {
         template_reaction(true, false)
+    }
+
+    #[test]
+    fn gm_and_cinematic_protection_cover_areas_but_vanish_only_prevents_direct_targeting() {
+        for area in [false, true] {
+            assert!(!harmful_target(
+                lyracore_shared::constants::player_flags::GM,
+                false,
+                area,
+                0,
+                0
+            ));
+            assert!(!harmful_target(0, true, area, 0, 0));
+            assert_eq!(harmful_target(0, false, area, 999_999, 1_000_000), area);
+            assert!(harmful_target(0, false, area, 1_000_000, 1_000_000));
+        }
     }
 
     #[test]

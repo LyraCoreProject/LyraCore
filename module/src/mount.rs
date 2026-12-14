@@ -1,4 +1,4 @@
-use spacetimedb::ReducerContext;
+use spacetimedb::{table, ReducerContext};
 
 use crate::game_aura;
 use crate::game_player_spell;
@@ -9,6 +9,30 @@ use crate::spell::{CastGateRefusal, CastRefusalReason, A_MOD_SPEED, A_MOUNTED, S
 use crate::transport::{game_transport, TransportPassenger};
 use crate::Spell;
 use crate::WorldEntity;
+
+/// Transformed displays with an extended record and no model/race veto.
+#[table(accessor = game_mountable_display)]
+pub struct MountableDisplay {
+    #[primary_key]
+    pub display_id: u32,
+}
+
+crate::outside_table_catalog!(game_mountable_display);
+
+fn display_blocks_mounting(display: u32, native: u32, mountable: impl FnOnce(u32) -> bool) -> bool {
+    display != native && !mountable(display)
+}
+
+fn disallowed_mount_form(ctx: &ReducerContext, caster: &WorldEntity) -> bool {
+    crate::form::blocks_mounting(ctx, caster.guid)
+        || display_blocks_mounting(caster.display_id, caster.native_display_id, |id| {
+            ctx.db
+                .game_mountable_display()
+                .display_id()
+                .find(id)
+                .is_some()
+        })
+}
 
 pub(crate) fn mount_aura_moves_mount(eff_kind: u8, eff_p0: i32) -> bool {
     eff_kind == A_MOUNTED || (eff_kind == A_MOD_SPEED && eff_p0 == SPEED_MOUNTED as i32)
@@ -281,7 +305,7 @@ pub(crate) fn check_battle_tank(
             "you cannot mount here",
         ));
     }
-    if crate::form::blocks_mounting(ctx, caster.guid) {
+    if disallowed_mount_form(ctx, caster) {
         return Err(CastGateRefusal::other(
             CastRefusalReason::NotShapeshift,
             "you cannot mount in this Form",
@@ -338,7 +362,7 @@ pub(crate) fn check_mount_cast(
             "you cannot mount here",
         ));
     }
-    if crate::form::blocks_mounting(ctx, caster.guid) {
+    if disallowed_mount_form(ctx, caster) {
         return Err(CastGateRefusal::other(
             CastRefusalReason::NotShapeshift,
             "you cannot mount in this Form",
@@ -351,6 +375,15 @@ pub(crate) fn check_mount_cast(
 mod tests {
     use super::*;
     use crate::spell::{A_MOD_SPEED, A_MOD_STAT, A_MOUNTED, A_PERIODIC_DAMAGE, SPEED_MOUNTED};
+
+    #[test]
+    fn mounts_check_only_transformed_displays_and_refuse_missing_extensions() {
+        assert!(!display_blocks_mounting(49, 49, |_| panic!(
+            "native display"
+        )));
+        assert!(display_blocks_mounting(304, 49, |_| false));
+        assert!(!display_blocks_mounting(50, 49, |id| id == 50));
+    }
 
     #[test]
     fn black_battle_tank_allows_the_temple_and_triggered_mounts_in_dungeons() {

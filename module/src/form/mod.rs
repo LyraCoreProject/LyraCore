@@ -273,6 +273,19 @@ pub(crate) fn refreshed(ctx: &ReducerContext, guid: u64, spell_id: u32, form_id:
 pub(crate) fn exited(ctx: &ReducerContext, aura: &Aura) {
     let guid = aura.target_guid;
     end_form_bound(ctx, guid);
+    if aura.spell_id == 27827 {
+        if let Some(mut priest) = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(guid)
+            .filter(|unit| unit.redemption_killer.is_some())
+        {
+            priest.unit_flags |= lyracore_shared::constants::unit_flags::STUNNED;
+            priest.update(ctx);
+            crate::spell::delayed_script::SpellAction::RedemptionDeath.queue(ctx, guid, guid);
+        }
+    }
     if ctx
         .db
         .game_form()

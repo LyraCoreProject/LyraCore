@@ -365,7 +365,7 @@ fn apply_impact_effects(
     LoadedSpell { header, effects }: &LoadedSpell,
     logs: &mut UnitLogs,
 ) -> u8 {
-    let mut created_items = Vec::new();
+    let mut execute_entries = Vec::new();
     let mut burn_damage = 0u32;
     let mut landed = 0;
     let mut dr = crate::spell::stacking::DrHits::new(header, effects, impact.aura_triggered);
@@ -436,15 +436,14 @@ fn apply_impact_effects(
             caster_guid == target_guid,
         );
         // A positive flight speed makes even a triggered launch visible.
-        if let Some(item) = super::resolve::creation_log_entry(
+        super::resolve::record_execution(
+            &mut execute_entries,
             super::resolve::CastOrigin::Triggered,
             header,
             effects,
             e,
-            hit.item,
-        ) {
-            created_items.push(item);
-        }
+            &hit,
+        );
         if matches!(hit.item, crate::spell::ItemGrantOutcome::Granted) {
             super::targeting::gain_recipe_skill(ctx, target_guid, header.spell_id);
         }
@@ -452,12 +451,7 @@ fn apply_impact_effects(
         landed |= 1 << e.effect_index;
     }
 
-    crate::native::spell::item_creation_log(
-        ctx,
-        impact.caster_guid,
-        header.spell_id,
-        &created_items,
-    );
+    crate::native::spell::execute_log(ctx, impact.caster_guid, header.spell_id, &execute_entries);
     if burn_damage > 0 {
         let burn = crate::spell::source_behavior::mitigate_spell(
             ctx,

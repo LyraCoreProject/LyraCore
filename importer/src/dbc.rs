@@ -14,7 +14,9 @@ use wow_dbc::vanilla_tables::char_base_info::CharBaseInfo as DbcCharBaseInfo;
 use wow_dbc::vanilla_tables::char_start_outfit::CharStartOutfit as DbcCharStartOutfit;
 use wow_dbc::vanilla_tables::chr_races::{ChrRaces, ChrRacesKey};
 use wow_dbc::vanilla_tables::creature_display_info::{CreatureDisplayInfo, CreatureDisplayInfoKey};
+use wow_dbc::vanilla_tables::creature_display_info_extra::CreatureDisplayInfoExtra;
 use wow_dbc::vanilla_tables::creature_family::CreatureFamily as DbcCreatureFamily;
+use wow_dbc::vanilla_tables::creature_model_data::CreatureModelData;
 use wow_dbc::vanilla_tables::item_set::ItemSet as DbcItemSet;
 use wow_dbc::vanilla_tables::lock::Lock as DbcLock;
 use wow_dbc::vanilla_tables::mail_template::MailTemplate as DbcMailTemplate;
@@ -206,6 +208,12 @@ pub(crate) fn catalogue_loads(
         mail_templates(&read_table::<DbcMailTemplate>(&mut chain)?)?;
     let (char_base_load, cbi_count) = char_base_info(&read_table(&mut chain)?);
     let (race_load, race_count) = race_info(&races);
+    let mountable = mountable_displays(
+        &cdi,
+        &read_table(&mut chain)?,
+        &read_table(&mut chain)?,
+        &races,
+    );
     let (start_item_load, si_count) = start_items(&read_table(&mut chain)?);
     let (properties, _) = crate::item_property::catalogue(&mut chain)?;
     let durability = crate::durability::catalogue(&mut chain)?;
@@ -319,6 +327,7 @@ pub(crate) fn catalogue_loads(
         mail_template_load,
         char_base_load,
         race_load,
+        mountable,
         start_item_load,
         skill_line_load,
         ability_load,
@@ -544,6 +553,42 @@ fn item_set_bonuses(table: &DbcItemSet) -> (TableLoad, usize) {
     }
     let n = rows.len();
     (catalogue("game_item_set_bonus", rows), n)
+}
+
+// Unit::IsInDisallowedMountForm looks up the transformed display's race, not the caster's.
+fn mountable_displays(
+    displays: &CreatureDisplayInfo,
+    extras: &CreatureDisplayInfoExtra,
+    models: &CreatureModelData,
+    races: &ChrRaces,
+) -> TableLoad {
+    let races_by_extra: HashMap<_, _> = extras
+        .rows()
+        .iter()
+        .map(|extra| (extra.id.id, extra.display_race.id))
+        .collect();
+    let model_flags: HashMap<_, _> = models
+        .rows()
+        .iter()
+        .map(|model| (model.id.id, model.flags))
+        .collect();
+    let rows = displays
+        .rows()
+        .iter()
+        .filter_map(|display| {
+            let race = *races_by_extra.get(&display.extended_display_info.id)?;
+            let model = model_flags.get(&display.model.id).copied();
+            let race = races
+                .get(ChrRacesKey::new(race))
+                .map(|r| u32::from(r.flags.as_int()));
+            can_mount(model, race).then(|| Row::new().with("display_id", display.id.id))
+        })
+        .collect();
+    catalogue("game_mountable_display", rows)
+}
+
+fn can_mount(model: Option<i32>, race: Option<u32>) -> bool {
+    model.is_none_or(|flags| flags & 0x80 != 0) || race.is_none_or(|flags| flags & 0x04 != 0)
 }
 
 fn race_info(races: &ChrRaces) -> (TableLoad, usize) {
@@ -1221,6 +1266,15 @@ pub(crate) mod tests {
             fs::write(path, b"").unwrap();
         }
         dir
+    }
+
+    #[test]
+    fn mountable_display_requires_both_known_records_to_disallow_riding_before_refusing() {
+        assert!(!can_mount(Some(1), Some(2)));
+        assert!(can_mount(Some(0x80), Some(0)));
+        assert!(can_mount(Some(0), Some(4)));
+        assert!(can_mount(None, Some(0)));
+        assert!(can_mount(Some(0), None));
     }
 
     #[test]
@@ -2347,6 +2401,10 @@ pub(crate) mod tests {
                     sequence: wow_dbc::vanilla_tables::animation_data::AnimationDataKey::new(0),
                 }]
             }).unwrap(),
+            catalogue(
+                "game_mountable_display",
+                vec![Row::new().with("display_id", 49u32)],
+            ),
             auction_houses(&DbcAuctionHouse {
                 rows: vec![auction_house_row(
                     7,

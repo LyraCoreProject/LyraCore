@@ -11,6 +11,8 @@ pub enum SpellAction {
     DetectAmore(bool),
     AuraHeartbeat,
     VictimProc(super::proc::PendingVictimProc),
+    RedemptionVisual,
+    RedemptionDeath,
 }
 
 #[table(accessor = game_delayed_spell_action, scheduled(run_spell_action))]
@@ -48,7 +50,7 @@ impl SpellAction {
     fn delay_micros(self) -> i64 {
         match self {
             Self::Dynamite(_) | Self::DetectAmore(_) => 1_000,
-            Self::Forgiveness => 400_000, // Common.h BATCHING_INTERVAL
+            Self::Forgiveness | Self::RedemptionVisual | Self::RedemptionDeath => 400_000, // Common.h BATCHING_INTERVAL
             Self::Sleep => 500_000,
             // WorldObject::Heartbeat runs every thirteen batching intervals.
             Self::AuraHeartbeat => 13 * 400_000,
@@ -56,7 +58,7 @@ impl SpellAction {
         }
     }
 
-    pub(super) fn queue(self, ctx: &ReducerContext, caster: u64, target: u64) {
+    pub(crate) fn queue(self, ctx: &ReducerContext, caster: u64, target: u64) {
         let now = crate::time::now(ctx);
         let mut delay = self.delay_micros();
         if matches!(self, Self::AuraHeartbeat | Self::VictimProc(_)) {
@@ -196,6 +198,22 @@ pub(crate) fn run_spell_action(ctx: &ReducerContext, event: DelayedSpellAction) 
     match event.action {
         SpellAction::AuraHeartbeat => heartbeat(ctx, caster.guid),
         SpellAction::VictimProc(proc) => proc.fire(ctx, &caster, event.target_guid),
+        SpellAction::RedemptionVisual => {
+            if caster.redemption_killer.is_some() && super::has_aura(ctx, caster.guid, 27827) {
+                let _ =
+                    super::cast_triggered(ctx, caster.guid, 25100, caster.level as u8, caster.guid);
+            }
+        }
+        SpellAction::RedemptionDeath => {
+            if caster.redemption_killer.is_some() && !super::has_aura(ctx, caster.guid, 27827) {
+                caster.unit_flags &= !lyracore_shared::constants::unit_flags::STUNNED;
+                let caster = caster.update(ctx);
+                let _ =
+                    super::cast_triggered(ctx, caster.guid, 27965, caster.level as u8, caster.guid);
+                // A missing or scripted terminal spell must still complete the deferred death.
+                crate::combat::death::finish_redemption(ctx, caster.guid);
+            }
+        }
         SpellAction::Dynamite(child) => super::cast::start_self(ctx, &caster, child),
         SpellAction::Forgiveness => {
             if let Some(target) = units

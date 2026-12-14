@@ -39,39 +39,33 @@ pub(crate) fn remove(ctx: &ReducerContext, owner: u64) {
 }
 
 /// Spell::EffectSummonCritter checks the template before dismissing the previous occupant.
-pub(crate) fn summon(ctx: &ReducerContext, caster: u64, effect: &SpellEffect) {
-    let Some(guid) = slot(caster) else { return };
+pub(crate) fn summon(ctx: &ReducerContext, caster: u64, effect: &SpellEffect) -> Option<u64> {
+    let guid = slot(caster)?;
     if effect.p0_kind != crate::spell::P_ENTRY
         || !matches!(
             effect.p0,
             14305 | 14444 | 14878 | 15429 | 15698 | 15705 | 15706 | 15710 | 16085
         )
     {
-        return;
+        return None;
     }
     let entities = ctx.db.game_world_entity();
-    let Some(owner) = entities
+    let owner = entities
         .guid()
         .find(caster)
-        .filter(|owner| owner.is_player() && !owner.dead)
-    else {
-        return;
-    };
-    let Some(template) = ctx
+        .filter(|owner| owner.is_player() && !owner.dead)?;
+    let template = ctx
         .db
         .game_creature_template()
         .entry()
-        .find(effect.p0 as u32)
-    else {
-        return;
-    };
+        .find(effect.p0 as u32)?;
     if let Some(old) = entities.guid().find(guid) {
         if old.owner_guid != caster {
-            return;
+            return None;
         }
         super::despawn_creature_entity(ctx, guid);
         if old.entry == template.entry {
-            return;
+            return None;
         }
     }
     let pose = crate::world::position(ctx, &owner).pose();
@@ -83,6 +77,7 @@ pub(crate) fn summon(ctx: &ReducerContext, caster: u64, effect: &SpellEffect) {
     if template.entry == 15429 {
         let _ = crate::spell::cast_triggered(ctx, guid, 25163, level, guid);
     }
+    Some(guid)
 }
 
 #[cfg(test)]

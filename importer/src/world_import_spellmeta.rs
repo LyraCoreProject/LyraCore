@@ -173,12 +173,13 @@ fn spell_target_positions(
             row.number("target_position_y")?,
             row.number("target_position_z")?,
         );
+        let orientation: f32 = row.number("target_orientation")?;
         anyhow::ensure!(
             id != 0 && known(id),
             "spell_target_position {id}: missing spell"
         );
         anyhow::ensure!(
-            [x, y, z].iter().all(|n| n.is_finite()),
+            [x, y, z, orientation].iter().all(|n| n.is_finite()),
             "spell_target_position {id}: invalid position"
         );
         anyhow::ensure!(
@@ -191,7 +192,8 @@ fn spell_target_positions(
                 .with("map_id", map)
                 .with("x", x)
                 .with("y", y)
-                .with("z", z),
+                .with("z", z)
+                .with("orientation", orientation),
         );
     }
     Ok(rows)
@@ -432,7 +434,7 @@ pub(crate) mod tests {
             CREATE TABLE spell_threat (entry INTEGER,threat REAL,multiplier REAL,inverse_effect_mask INTEGER,build_min INTEGER,build_max INTEGER,PRIMARY KEY(entry,build_min,build_max));
             INSERT INTO spell_threat VALUES (10,20.5,2.25,2,0,5875),(20,99.0,1.0,0,0,5000);
             CREATE TABLE spell_target_position (id INTEGER,target_map INTEGER,target_position_x REAL,target_position_y REAL,target_position_z REAL,target_orientation REAL,build_min INTEGER,build_max INTEGER,PRIMARY KEY(id,target_map));
-            INSERT INTO spell_target_position VALUES (30,249,-52.5,-277.75,-92.75,0.0,0,5875),(40,1,1.0,2.0,3.0,0.0,0,5000);
+            INSERT INTO spell_target_position VALUES (30,249,-52.5,-277.75,-92.75,1.75,0,5875),(40,1,1.0,2.0,3.0,0.0,0,5000);
             CREATE TABLE spell_cone (entry INTEGER PRIMARY KEY,cone_degrees INTEGER);
             INSERT INTO spell_cone VALUES (20,-120);").unwrap();
         WorldSource::fixture(connection)
@@ -473,7 +475,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             rows("game_spell_target_position"),
-            ["spell_id=30,map_id=249,x=-52.5,y=-277.75,z=-92.75"]
+            ["spell_id=30,map_id=249,x=-52.5,y=-277.75,z=-92.75,orientation=1.75"]
         );
         assert_eq!(
             rows("game_spell_cone"),

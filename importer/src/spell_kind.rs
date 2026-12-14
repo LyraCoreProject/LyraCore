@@ -211,6 +211,8 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
         | SpiritOfRedemption
         | AllowChampionSpells
         | ModReputationGain
+        | ModDamageDoneCreature
+        | ModDamageDoneVersus
         | ModFactionReputationGain
         | UseNormalMovementSpeed => A_FLAG,
 
@@ -237,6 +239,7 @@ pub fn equip_aura_supported(aura: u32, misc: u32, equipment: [u32; 3]) -> bool {
         Some(ModResistance | ModDamageDone | ModDamageTaken | ModSpellCritChanceSchool) => {
             misc != 0 && misc & !0x7f == 0
         }
+        Some(ModDamageDoneCreature | ModDamageDoneVersus) => misc != 0,
         Some(ModCritPercent) => equipment[0] == u32::MAX,
         Some(ModPowerRegen) => misc == 0,
         Some(
@@ -285,7 +288,8 @@ pub fn supported_effect(name: &str, slot: &EffectSlot) -> bool {
         E_CHARGE
     } else if slot.effect == 5 && (slot.target_a == 9 || slot.target_b == 9) {
         E_RECALL_HOME
-    } else if slot.effect == 5 && slot.target_b == 17 {
+    } else if slot.effect == 5 && (slot.target_b == 17 || (slot.target_a, slot.target_b) == (17, 7))
+    {
         E_TELEPORT_UNITS
     } else {
         instant_effect_to_kind(slot.effect)

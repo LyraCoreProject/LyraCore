@@ -331,6 +331,13 @@ pub(crate) fn apply_gm_command(
         }
         GmCommand::God(explicit) => {
             caller.godmode = explicit.unwrap_or(!caller.godmode);
+            // SetGameMaster marks active GM mode separately from damage immunity.
+            let gm = lyracore_shared::constants::player_flags::GM;
+            if caller.godmode {
+                caller.player_flags |= gm;
+            } else {
+                caller.player_flags &= !gm;
+            }
             // vmangos `Player::SetGameMaster` ends FFA PvP, and its end runs `UpdateArea` again.
             let at = crate::world::position(ctx, &caller);
             let area = crate::terrain::area_at(ctx, caller.map_id, at.x, at.y);

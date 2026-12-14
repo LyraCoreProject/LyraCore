@@ -1219,6 +1219,9 @@ pub(crate) fn remove_live_character(
     entity: WorldEntity,
     departure: CharacterDeparture,
 ) {
+    if entity.redemption_killer.is_some() {
+        crate::combat::death::finish_redemption(ctx, entity.guid);
+    }
     if departure == CharacterDeparture::Logout {
         crate::battleground::logged_out(ctx, entity.guid);
         // vmangos `WorldSession::LogoutPlayer` releases a dead body; an Err means it already left.

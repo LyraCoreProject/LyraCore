@@ -213,26 +213,51 @@ fn cost_rank(ctx: &ReducerContext, caster: &WorldEntity, hdr: &Spell) -> u32 {
 fn percentage_pool(ctx: &ReducerContext, caster: &WorldEntity, power: u8) -> u32 {
     use lyracore_shared::packing::power_type::{HEALTH, MANA};
 
-    if caster.is_player() && matches!(power, HEALTH | MANA) {
-        if let Some(stats) = ctx
+    if !matches!(power, HEALTH | MANA) {
+        return caster.pool(power).map_or(0, |pool| pool.max);
+    }
+    let pool = |health, mana| if power == HEALTH { health } else { mana };
+    if caster.is_player() {
+        return ctx
             .db
             .game_class_level_stats()
             .class_level()
             .find(crate::stats::class_level_key(caster.class(), caster.level))
-        {
-            return if power == HEALTH {
-                stats.base_health
-            } else {
-                stats.base_mana
-            };
+            .map_or_else(
+                || pool(crate::xp::max_health_for_level(caster.level), 0),
+                |stats| pool(stats.base_health, stats.base_mana),
+            );
+    }
+    use crate::creatures::catalogue::{
+        game_creature_level_stats, pet_level_stats, HUNTER_PET_STATS_ENTRY,
+    };
+    use crate::game_creature_template;
+    if crate::creatures::pet_power::is_character_pet(caster) {
+        let entry = if caster.power_type() == lyracore_shared::packing::power_type::FOCUS {
+            HUNTER_PET_STATS_ENTRY
+        } else {
+            caster.entry
+        };
+        if let Some(stats) = pet_level_stats(ctx, entry, caster.level) {
+            return pool(stats.health, stats.mana);
         }
     }
-    // Creatures and worlds without class curves only expose the pool maximum.
-    if power == HEALTH {
-        caster.max_health
-    } else {
-        caster.pool(power).map_or(0, |pool| pool.max)
+    let key = (u64::from(caster.entry) << 8) | u64::from(caster.level);
+    if let Some(stats) = ctx
+        .db
+        .game_creature_level_stats()
+        .id()
+        .find(key)
+        .filter(|stats| stats.level == caster.level && stats.base_health != 0)
+    {
+        return pool(stats.base_health, stats.base_mana);
     }
+    // Authored creatures without a class curve start with the template's pools.
+    ctx.db
+        .game_creature_template()
+        .entry()
+        .find(caster.entry)
+        .map_or(0, |template| pool(template.health, template.mana))
 }
 
 fn base_cost(hdr: &Spell, rank: u32, pool: u32) -> i64 {

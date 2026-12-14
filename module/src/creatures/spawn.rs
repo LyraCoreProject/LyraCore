@@ -747,6 +747,7 @@ pub(crate) fn build_creature_entity(
     if let Some(stats) = super::catalogue::level_stats(ctx, tmpl, entity.level) {
         entity.max_health = stats.health;
         entity.armor = stats.armor;
+        entity.agility = stats.agility;
         entity.init_creature_power(stats.mana);
     }
     if !entity.dead {

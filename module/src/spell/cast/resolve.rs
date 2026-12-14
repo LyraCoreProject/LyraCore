@@ -1498,7 +1498,7 @@ fn run_spell_effects(
     }
     let triggered = origin.hits_as_triggered(hdr);
     let mut unit_logs = UnitLogs::default();
-    let mut created_items = Vec::new();
+    let mut execute_entries = Vec::new();
     let mut item_grants = 0;
     let mut item_refused = false;
     let mut shield_targets = std::collections::BTreeSet::new();
@@ -1526,10 +1526,16 @@ fn run_spell_effects(
             ) {
                 continue;
             }
-            let draw = crate::conformance_rolls::draw(
-                ctx,
-                crate::conformance_rolls::RollStream::Caster(caster_guid),
-            );
+            let ground = ground_area::places_area(e);
+            let draw = if ground {
+                // Persistent area dice are rolled separately when each unit enters.
+                0
+            } else {
+                crate::conformance_rolls::draw(
+                    ctx,
+                    crate::conformance_rolls::RollStream::Caster(caster_guid),
+                )
+            };
             let points = effect_amount(
                 e.base_points,
                 e.die_sides,
@@ -1539,7 +1545,7 @@ fn run_spell_effects(
                 hdr.max_level,
                 draw,
             ) + origin.added_points(e.effect_index);
-            if ground_area::places_area(e) {
+            if ground {
                 if targets.may_reach(caster_guid) {
                     ground_area::place(ctx, e, hdr, caster_guid, target_guid, points, dest);
                 }
@@ -1659,9 +1665,7 @@ fn run_spell_effects(
                 if hit.dealt > 0 || hit.absorbed > 0 || hit.blocked > 0 || hit.resisted > 0 {
                     crate::spell::control::break_auras_on_direct_damage(ctx, effect_caster, t);
                 }
-                if let Some(item) = creation_log_entry(origin, hdr, effects, e, hit.item) {
-                    created_items.push(item);
-                }
+                record_execution(&mut execute_entries, origin, hdr, effects, e, &hit);
                 match hit.item {
                     ItemGrantOutcome::None => {}
                     ItemGrantOutcome::Granted if t == caster_guid && craft.is_some() => {
@@ -1714,7 +1718,7 @@ fn run_spell_effects(
             craft,
             item_grants,
             item_refused,
-            &created_items,
+            &execute_entries,
         );
     };
     if queues_next_swing(effects) {
@@ -1907,21 +1911,41 @@ fn cast_follow_up(ctx: &ReducerContext, request: &CastRequest, landed: &[(u64, u
 
 // A deferred grant has no outcome at launch. EffectCreateItem logs even a refused item
 // once it runs, while a projectile that never lands has no entry.
-pub(super) fn creation_log_entry(
+pub(super) fn record_execution(
+    logs: &mut Vec<(u8, lyracore_protocol::codec::ExecuteLog)>,
+    origin: CastOrigin,
+    hdr: &Spell,
+    effects: &[SpellEffect],
+    effect: &SpellEffect,
+    hit: &EffectHit,
+) {
+    if let Some((index, item)) = creation_log_entry(origin, hdr, effects, effect, hit.item) {
+        logs.push((index, lyracore_protocol::codec::ExecuteLog::Item(item)));
+    }
+    if !hit.execute.is_empty() && logs_execution(origin, hdr, effects) {
+        logs.extend(
+            hit.execute
+                .iter()
+                .map(|&entry| (effect.effect_index, entry)),
+        );
+    }
+}
+
+fn creation_log_entry(
     origin: CastOrigin,
     hdr: &Spell,
     effects: &[SpellEffect],
     effect: &SpellEffect,
     outcome: ItemGrantOutcome,
 ) -> Option<(u8, u32)> {
-    if matches!(outcome, ItemGrantOutcome::None) || !logs_item_creation(origin, hdr, effects) {
+    if matches!(outcome, ItemGrantOutcome::None) || !logs_execution(origin, hdr, effects) {
         return None;
     }
     Some((effect.effect_index, effect.p0.max(0) as u32))
 }
 
 // Spell::_handle_immediate_phase suppresses the execute log for the entire spell.
-fn logs_item_creation(origin: CastOrigin, hdr: &Spell, effects: &[SpellEffect]) -> bool {
+fn logs_execution(origin: CastOrigin, hdr: &Spell, effects: &[SpellEffect]) -> bool {
     origin.sends_launch(hdr)
         && !crate::spell::warlock::scripted_healthstone(hdr.spell_id)
         && !effects
@@ -1936,7 +1960,7 @@ fn finish_item_creation(
     craft: Option<Craft>,
     item_grants: u32,
     mut item_refused: bool,
-    created_items: &[(u8, u32)],
+    execute_entries: &[(u8, lyracore_protocol::codec::ExecuteLog)],
 ) {
     if let Some(Craft { plan, used_up_item }) = craft {
         if !item_refused {
@@ -1958,7 +1982,7 @@ fn finish_item_creation(
             super::targeting::gain_recipe_skill(ctx, caster_guid, spell_id);
         }
     }
-    crate::native::spell::item_creation_log(ctx, caster_guid, spell_id, created_items);
+    crate::native::spell::execute_log(ctx, caster_guid, spell_id, execute_entries);
 }
 
 fn finish_weapon_hits(
@@ -3807,18 +3831,15 @@ fn check_target_faction(
     };
     // vmangos `Unit::IsTargetableBy`: a caster no Character controls cannot single out a unit in
     // feign death for a harmful spell.
-    let feigning = hits_enemy
+    let singles_out = effects
+        .iter()
+        .filter(counts)
+        .any(|e| matches!(e.target, T_TARGET_ENEMY | T_CHAIN_ENEMY));
+    let feigning = singles_out
         && !crate::spell::control::controlled_by_a_character(ctx, caster.guid)
         && crate::spell::control::feigns_death(ctx, target_guid);
-    // Unit::IsTargetableBy leaves area effects able to hit a vanished rogue.
-    let hidden = !target.detectable_at(crate::time::now_ms(ctx))
-        && effects
-            .iter()
-            .filter(counts)
-            .any(|e| matches!(e.target, T_TARGET_ENEMY | T_CHAIN_ENEMY));
-    let friendly = hidden
-        || !crate::combat::may_harm(ctx, caster, target)
-        || (hits_enemy && !crate::combat::flags_allow_harm(ctx, caster, target))
+    let friendly = !crate::combat::may_harm(ctx, caster, target)
+        || (hits_enemy && !crate::combat::spell_targetable(ctx, caster, target, !singles_out))
         || feigning;
     let hostile = !crate::combat::may_help(ctx, caster, target);
     match faction_target_violation(hits_enemy, hits_ally, friendly, hostile) {
@@ -5546,6 +5567,7 @@ fn place_loaded_auras(
                     level,
                     amount,
                     0,
+                    false,
                     None,
                 ),
                 None => aura_apply(
@@ -5969,28 +5991,24 @@ mod launch_packet_tests {
             },
             created,
         ];
-        assert!(logs_item_creation(
+        assert!(logs_execution(
             CastOrigin::Direct(CastPhase::Start),
             &header,
             &effects[1..]
         ));
-        assert!(!logs_item_creation(
+        assert!(!logs_execution(
             CastOrigin::Triggered,
             &header,
             &effects[1..]
         ));
         header.visual_id = 1;
-        assert!(logs_item_creation(
+        assert!(logs_execution(
             CastOrigin::Triggered,
             &header,
             &effects[1..]
         ));
-        assert!(!logs_item_creation(
-            CastOrigin::Triggered,
-            &header,
-            &effects
-        ));
-        assert!(!logs_item_creation(
+        assert!(!logs_execution(CastOrigin::Triggered, &header, &effects));
+        assert!(!logs_execution(
             CastOrigin::Direct(CastPhase::Start),
             &header,
             &effects

@@ -3,7 +3,7 @@
 use lyracore_shared::spell::taxonomy::{CAST_FLAG_AREA_AURA, CAST_FLAG_PET_AREA_AURA};
 use spacetimedb::{table, ReducerContext, Table};
 
-use crate::combat::{reach::bounding_radius, Relation};
+use crate::combat::reach::bounding_radius;
 use crate::spell::cast::{aura_points, place_aura, AuraPlacement};
 use crate::spell::tables::SPELL_ATTR_EX3_ONLY_ON_PLAYER;
 use crate::spell::SPELL_ATTR_PASSIVE;
@@ -195,11 +195,21 @@ impl Area {
     }
 
     fn friendly_to(&self, ctx: &ReducerContext, unit: &WorldEntity) -> bool {
-        matches!(
-            crate::combat::relation(ctx, &self.caster, unit),
-            Relation::Friendly | Relation::SelfUnit
-        )
+        crate::combat::area_may_help(ctx, &self.caster, unit)
     }
+}
+
+pub(super) fn cast_radius(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    spell: &Spell,
+    base: f32,
+) -> f32 {
+    const SPELLMOD_RADIUS: i32 = 6;
+    let modifiers = super::spell_modifier::modifier_owner(ctx, caster).map_or((0, 0), |owner| {
+        super::spell_mod(ctx, owner, SPELLMOD_RADIUS, spell)
+    });
+    modified_radius(base, modifiers)
 }
 
 // Player::ApplySpellMod applies the percent to the base plus the flat modifier.
@@ -234,13 +244,10 @@ fn keep_in_step(ctx: &ReducerContext, source: &Aura) {
         crate::spell::shed_auras(ctx, copies_of(ctx, source.id));
         return;
     };
-    const SPELLMOD_RADIUS: i32 = 6;
-    let modifiers = super::spell_modifier::modifier_owner(ctx, &caster).map_or((0, 0), |owner| {
-        super::spell_mod(ctx, owner, SPELLMOD_RADIUS, &spell)
-    });
     let area = Area {
         caster_at: crate::world::position(ctx, &caster),
-        radius_yd: modified_radius(effect.radius_yd, modifiers) + bounding_radius(ctx, &caster),
+        radius_yd: cast_radius(ctx, &caster, &spell, effect.radius_yd)
+            + bounding_radius(ctx, &caster),
         caster,
         reach,
     };
@@ -330,7 +337,7 @@ fn gains(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
     let mut units: Vec<WorldEntity> = match area.reach {
         Reach::Pet => owner.into_iter().collect(),
         Reach::Party if !owner_is_player => {
-            let mut units = same_faction_units(ctx, area);
+            let mut units = creature_group_units(ctx, area);
             let extra: Vec<WorldEntity> = owner
                 .into_iter()
                 .chain(crate::creatures::pet_of(ctx, caster.guid))
@@ -357,14 +364,17 @@ fn gains(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
                 .collect(),
         },
     };
-    units.retain(|unit| !unit.dead && area.within(ctx, unit));
+    units.retain(|unit| {
+        !unit.dead && area.within(ctx, unit) && crate::combat::flags_allow_help(ctx, caster, unit)
+    });
     units
 }
 
-/// vmangos `AREA_AURA_CREATURE_GROUP` for a creature without a creature group (the Module has
-/// none): `AnySameFactionUnitInObjectRangeCheck`, the units of the caster's faction template.
-fn same_faction_units(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
+/// vmangos `AnyCreatureGroupMembersInObjectRangeCheck` also admits a member's summons.
+fn creature_group_units(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
+    use crate::creatures::patrol::group_leader;
     let caster = &area.caster;
+    let group = group_leader(ctx, caster.guid);
     crate::helpers::area_candidates(
         ctx,
         caster.map_id,
@@ -375,8 +385,43 @@ fn same_faction_units(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
         area.radius_yd + lyracore_shared::spatial::GRID_CELL_SIZE,
     )
     .into_iter()
-    .filter(|unit| unit.guid != caster.guid && unit.faction_template == caster.faction_template)
+    .filter(|unit| unit.guid != caster.guid && !unit.dead)
+    .filter(|unit| belongs_to_group(ctx, group, caster, unit))
     .collect()
+}
+
+fn belongs_to_group(
+    ctx: &ReducerContext,
+    group: Option<u64>,
+    caster: &WorldEntity,
+    unit: &WorldEntity,
+) -> bool {
+    use crate::creatures::patrol::group_leader;
+    creature_group_member(
+        group,
+        unit.faction_template == caster.faction_template,
+        |leader| {
+            !unit.is_player()
+                && (group_leader(ctx, unit.guid) == Some(leader)
+                    || (unit.owner_guid != 0 && group_leader(ctx, unit.owner_guid) == Some(leader)))
+        },
+    )
+}
+
+fn creature_group_member(
+    group: Option<u64>,
+    same_faction: bool,
+    belongs: impl FnOnce(u64) -> bool,
+) -> bool {
+    group.map_or(same_faction, belongs)
+}
+
+#[test]
+fn a_grouped_creatures_party_aura_uses_membership_even_across_factions() {
+    assert!(creature_group_member(Some(3), false, |leader| leader == 3));
+    assert!(!creature_group_member(Some(3), true, |leader| leader == 4));
+    assert!(creature_group_member(None, true, |_| unreachable!()));
+    assert!(!creature_group_member(None, false, |_| unreachable!()));
 }
 
 /// vmangos `AREA_AURA_CREATURE_GROUP`: a party area Aura whose caster no Character owns.
@@ -416,15 +461,24 @@ fn keeps_copy(ctx: &ReducerContext, area: &Area, target_guid: u64) -> bool {
     let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) else {
         return false;
     };
-    if !area.within(ctx, &target) || !area.friendly_to(ctx, &target) {
+    let caster = &area.caster;
+    if !area.within(ctx, &target) || !crate::combat::flags_allow_help(ctx, caster, &target) {
         return false;
     }
-    let caster = &area.caster;
+    if matches!(area.reach, Reach::Party) && reaches_creature_group(ctx, caster) {
+        use crate::creatures::patrol::group_leader;
+        return caster.owner_guid == target.guid
+            || target.owner_guid == caster.guid
+            || belongs_to_group(ctx, group_leader(ctx, caster.guid), caster, &target);
+    }
+    if !area.friendly_to(ctx, &target) {
+        return false;
+    }
     let owner_or_pet = (caster.owner_guid != 0 && target.guid == caster.owner_guid)
         || target.owner_guid == caster.guid;
     match area.reach {
         Reach::Pet => caster.owner_guid != 0 && target.guid == caster.owner_guid,
-        Reach::Party if owner_or_pet || reaches_creature_group(ctx, caster) => true,
+        Reach::Party if owner_or_pet => true,
         Reach::Party => {
             let caster_subgroup = character_of(ctx, caster).and_then(|guid| subgroup_of(ctx, guid));
             caster_subgroup.is_some()
@@ -460,7 +514,14 @@ fn give_copy(ctx: &ReducerContext, source: &Aura, spell: &Spell, reach: Reach, u
     {
         source.amount
     } else {
-        aura_points(ctx, &effect, &rank, source.caster_guid, effect.base_points)
+        aura_points(
+            ctx,
+            &effect,
+            &rank,
+            source.caster_guid,
+            unit.guid,
+            effect.base_points,
+        )
     };
     // A channelled copy leaves its channel checks to the caster's own Aura; the pass checks range.
     let cast_target_guid = if rank.channelled() {
@@ -481,6 +542,7 @@ fn give_copy(ctx: &ReducerContext, source: &Aura, spell: &Spell, reach: Reach, u
             source_item: 0,
             expires: source.expires_at,
             relays_overflow: false,
+            triggered: false,
         },
     );
     let copy = ctx

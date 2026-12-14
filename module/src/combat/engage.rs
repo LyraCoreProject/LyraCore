@@ -801,7 +801,11 @@ fn pvp_permits_harm(ctx: &ReducerContext, attacker: &WorldEntity, target: &World
 
 /// vmangos `WorldObject::IsValidHelpfulTarget`: only a dueling Character and its own pet may help
 /// it once the Duel starts.
-fn pvp_permits_help(ctx: &ReducerContext, helper: &WorldEntity, target: &WorldEntity) -> bool {
+pub(super) fn pvp_permits_help(
+    ctx: &ReducerContext,
+    helper: &WorldEntity,
+    target: &WorldEntity,
+) -> bool {
     let (Some(by), Some(of)) = (
         crate::pvp::affecting_character(ctx, helper),
         crate::pvp::affecting_character(ctx, target),

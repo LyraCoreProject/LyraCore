@@ -7,7 +7,10 @@ use lyracore_shared::spell::taxonomy::{
 };
 
 use super::{auras_on, spell_mod, spell_power, SPELLMOD_OP_DAMAGE};
-use crate::{game_item_template, game_spell, game_world_entity, Aura, Spell, SpellEffect};
+use crate::{
+    game_creature_template, game_item_template, game_spell, game_world_entity, Aura, Spell,
+    SpellEffect,
+};
 
 fn amount(aura: &Aura) -> i32 {
     crate::modifiers::stacked_amount(aura.amount, aura.stacks)
@@ -130,6 +133,88 @@ fn weapon_damage_mods(ctx: &ReducerContext, unit: &crate::WorldEntity, slot: u8)
     (flat, multiplier)
 }
 
+pub(crate) fn target_mask(ctx: &ReducerContext, guid: u64) -> u32 {
+    let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
+        return 0;
+    };
+    if unit.is_player() {
+        // Cat, travel, aquatic, bear, dire bear and Ghost Wolf count as beasts.
+        return match crate::form::active_form(ctx, guid).map(|f| f.client_form) {
+            Some(1 | 3 | 4 | 5 | 8 | 16) => 1,
+            _ => 1 << (lyracore_shared::spell::taxonomy::HUMANOID_TYPE - 1),
+        };
+    }
+    ctx.db
+        .game_creature_template()
+        .entry()
+        .find(unit.entry)
+        .and_then(|t| t.creature_type.checked_sub(1))
+        .and_then(|bit| 1u32.checked_shl(u32::from(bit)))
+        .unwrap_or(0)
+}
+
+// SpellCaster::MeleeDamageBonusDone and SpellDamageBonusDone select the same Auras.
+pub(crate) struct CreatureBonus {
+    flat: f32,
+    multiplier: f32,
+}
+
+impl CreatureBonus {
+    pub(crate) const NONE: Self = Self {
+        flat: 0.0,
+        multiplier: 1.0,
+    };
+
+    fn of(ctx: &ReducerContext, caster: u64, target: u64) -> Self {
+        let mask = std::cell::OnceCell::new();
+        Self::from_auras(auras_on(ctx, caster), || {
+            *mask.get_or_init(|| target_mask(ctx, target))
+        })
+    }
+
+    fn from_auras(auras: impl Iterator<Item = Aura>, mask: impl Fn() -> u32) -> Self {
+        let mut bonus = Self::NONE;
+        for aura in
+            auras.filter(|aura| aura.eff_kind == super::A_FLAG && matches!(aura.eff_p1, 59 | 168))
+        {
+            if aura.eff_p0 as u32 & mask() == 0 {
+                continue;
+            }
+            if aura.eff_p1 == 59 {
+                bonus.flat += amount(&aura) as f32;
+            } else {
+                bonus.multiplier *= (100 + amount(&aura)) as f32 / 100.0;
+            }
+        }
+        bonus
+    }
+
+    pub(crate) fn weapon(
+        ctx: &ReducerContext,
+        attacker: &crate::WorldEntity,
+        target: u64,
+        slot: u8,
+    ) -> Self {
+        let mut bonus = Self::of(ctx, attacker.guid, target);
+        if bonus.flat != 0.0 {
+            bonus.flat = weapon_strike_bonus(ctx, attacker, slot, bonus.flat);
+        }
+        bonus
+    }
+
+    pub(crate) fn apply(&self, damage: u32) -> u32 {
+        ((damage as f32 + self.flat) * self.multiplier) as u32
+    }
+
+    fn spell_flat(&self, melee: bool, coefficient: f32) -> f32 {
+        if melee {
+            self.flat * coefficient
+        } else {
+            self.flat
+        }
+    }
+}
+
 pub(crate) fn hammer_of_wrath(id: u32) -> bool {
     matches!(id, 24239 | 24274 | 24275)
 }
@@ -145,12 +230,22 @@ pub(crate) fn spell_damage_done_float(
     hdr: &Spell,
     effect: &SpellEffect,
     caster: u64,
+    target: u64,
     points: f32,
     periodic: bool,
 ) -> f32 {
     // Both Paladin scripts apply spell bonuses first.
     let melee_bonuses = matches!(hdr.damage_class, 2 | 3) && !scripted_spell_bonus(hdr);
-    damage_done(ctx, hdr, effect, caster, points, periodic, melee_bonuses)
+    damage_done(
+        ctx,
+        hdr,
+        effect,
+        caster,
+        target,
+        points,
+        periodic,
+        melee_bonuses,
+    )
 }
 
 /// vmangos `CalculateSpellDamage` then gives the attack its melee bonuses as well.
@@ -165,16 +260,18 @@ pub(crate) fn scripted_melee_bonuses(
     if !scripted_spell_bonus(hdr) {
         return damage;
     }
-    let done = damage_done(ctx, hdr, effect, caster, damage, false, true);
+    let done = damage_done(ctx, hdr, effect, caster, target, damage, false, true);
     let bonus = taken_flat_bonus(ctx, hdr, effect, caster, target, 1);
     ((done + bonus) * damage_taken_multiplier(ctx, target, hdr.school_mask)).max(0.0)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn damage_done(
     ctx: &ReducerContext,
     hdr: &Spell,
     effect: &SpellEffect,
     caster: u64,
+    target: u64,
     points: f32,
     periodic: bool,
     melee_bonuses: bool,
@@ -228,8 +325,10 @@ fn damage_done(
     } else {
         spell_power(ctx, caster, hdr.school_mask)
     };
+    let coefficient = spell_coefficient(ctx, hdr, effect, caster, caster, true);
+    let versus = CreatureBonus::of(ctx, caster, target);
     let mut damage =
-        points + power as f32 * spell_coefficient(ctx, hdr, effect, caster, caster, true);
+        points + power as f32 * coefficient + versus.spell_flat(melee_bonuses, coefficient);
     for aura in auras_on(ctx, caster).filter(|aura| {
         aura.eff_kind == A_MOD_DAMAGE_DONE_PCT
             && (aura.eff_p0 & i32::from(hdr.school_mask) != 0 || (seal && aura.eff_p0 & 1 != 0))
@@ -270,6 +369,7 @@ fn damage_done(
             damage *= (100 + amount(&aura)) as f32 / 100.0;
         }
     }
+    damage *= versus.multiplier;
     let (flat, percent) = spell_mod(
         ctx,
         caster,
@@ -621,6 +721,29 @@ mod tests {
             proc_ready_micros: 0,
             modifier_mask_high: 0,
         }
+    }
+
+    #[test]
+    fn creature_damage_masks_stack_flat_and_multiply_percent_for_matching_targets() {
+        let aura = |mask, source, value| Aura {
+            eff_kind: super::super::A_FLAG,
+            ..attack_aura(mask, source, value)
+        };
+        let bonus = CreatureBonus::from_auras(
+            [
+                aura(0x201, 59, 6),
+                aura(0x200, 59, 2),
+                aura(1, 59, 100),
+                aura(0x200, 168, 25),
+                aura(0x200, 168, 20),
+                aura(1, 168, 100),
+            ]
+            .into_iter(),
+            || 0x200,
+        );
+        assert_eq!(bonus.spell_flat(false, 0.5), 8.0);
+        assert_eq!(bonus.spell_flat(true, 0.5), 4.0);
+        assert_eq!(bonus.apply(92), 150);
     }
 
     #[test]

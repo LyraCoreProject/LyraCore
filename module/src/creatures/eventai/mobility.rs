@@ -1496,7 +1496,7 @@ pub(crate) fn summon_totem(
     spell: &crate::Spell,
     effect: &crate::SpellEffect,
     points: i32,
-) -> Result<(), String> {
+) -> Result<u64, String> {
     let unslotted = effect.p1 == i32::from(NO_TOTEM_SLOT)
         && lyracore_shared::spell::unslotted_totem(spell.spell_id) == Some(effect.p0 as u32);
     if effect.p0_kind != crate::spell::P_ENTRY || (!unslotted && !(0..4).contains(&effect.p1)) {
@@ -1522,8 +1522,7 @@ pub(crate) fn summon_totem(
         points.max(0) as u32,
         spell.duration_ms,
         (!unslotted).then_some(slot),
-    )?;
-    Ok(())
+    )
 }
 
 fn place_owned_summon(

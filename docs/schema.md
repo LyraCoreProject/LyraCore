@@ -59,7 +59,9 @@ Reports](architecture.md#peer-reports). See [contacts across World
 Shards](architecture.md#contacts-across-world-shards).
 
 `game_creature_level_stats` holds final health, damage, armor and mana by template and level, and
-the intellect and spirit that set a creature's mana regeneration in combat. `game_creature_display`
+Agility for armor plus Intellect and Spirit for mana regeneration in combat. Percentage spell
+costs use `base_health` and `base_mana` before template multipliers. Older sources without these
+columns use the unscaled class pools. `game_creature_display`
 holds weighted display choices by template. A template stat change takes precedence over level rows
 when its endpoint values no longer match the imported endpoints. The presence of level rows for an
 entry preserves the imported stat convention even after an edit changes the template endpoints;
@@ -1369,8 +1371,8 @@ place of their `spell_cone` rows. It is private. The `spellmeta` dump family loa
 `game_spell_target_position` (`module/src/spell/tables.rs`) carries the vmangos
 `spell_target_position` row: the map and point of a spell aimed at TARGET_LOCATION_DATABASE (17).
 A [Ground Area](#ground-areas) with `T_GROUND_AREA_AT_TARGET_POSITION` is placed there, and an
-`E_TELEPORT_UNITS` effect (Spell.dbc effect 5 with target B 17, such as a Mage Teleport) sends a
-Character target there. That Character keeps its facing, because the row has no orientation. It is private.
+`E_TELEPORT_UNITS` effect (effect 5 with target B 17 or pair 17/7) moves a unit to the stored
+point and orientation. Only Characters can change maps. The table is private.
 The `spellmeta` dump family loads it, and packages cannot claim it.
 
 `game_spell_threat` (`module/src/spell/tables.rs`) carries the vmangos `spell_threat` row: a spell's flat
@@ -1445,9 +1447,9 @@ current. Each Aura pass, once a second, follows vmangos `AreaAura::Update`:
   their pets. It skips a dead member, a member in a Duel with someone else, an unfriendly one, and
   a PvP-flagged one when the caster is not flagged; a skipped member's pet is skipped too. With no
   Group it reaches the owner and the caster's pet. The party Aura of a caster that no Character
-  owns reaches the living units of the caster's faction template within the radius, its owner and
-  its pet, as vmangos `AREA_AURA_CREATURE_GROUP` does for a creature without a creature group, and
-  its copies skip the Subgroup check.
+  owns reaches living members of its creature group and their summons within the radius. Without
+  a creature group it reaches units of its faction template. Both include the caster's owner and
+  pet in range. Copies skip the Subgroup check.
 - A pet Aura reaches only its caster's owner.
 - A party Aura member gets the highest rank at most ten levels above their own
   (`SelectAuraRankForLevel`). The caster's rank passes on the caster's amount; a lower rank takes
@@ -1485,7 +1487,7 @@ wins; else a `T_GROUND_AREA` or `T_GROUND_AREA_AT_TARGET_POSITION` area goes on 
 and a `T_GROUND_AREA_AT_CASTER` area on the caster. Its periodic trigger (aura 23) imports as
 `A_PERIODIC_SELF_TRIGGER`, channel or not.
 The area lasts the spell's duration; a spell with no duration, or a permanent one, places none.
-`amount` holds the Aura's amount with the caster's bonus as the cast took it. `school_mask`,
+`amount` holds level-scaled points. Each entrant rolls its die and takes bonuses on entry. `school_mask`,
 `period_ms` and `next_tick_micros` are unread. A row of the kind `E_PERSISTENT_AREA`, from before
 the publish repair rewrites it, is read as the periodic damage Aura it stands for, with the target
 `T_GROUND_AREA_AT_CASTER` for `T_SELF` and `T_GROUND_AREA` for any other.
@@ -1501,8 +1503,9 @@ inside the vmap query cache and the nav cell cache, as the melee pass does:
   that holds no Aura of this effect from this caster. Two areas of one caster and effect share
   that Aura, and it goes with the area that gave it. A visit of an area that did not give it, of a
   spell that is not channelled, raises its end to that area's when that is later. The radius is
-  measured between the area's centre and the unit's centre. A harmful area never reaches its own
-  caster.
+  modified at cast time includes the unit's bounding radius. A non-channelled spell gives each
+  entrant its full Aura duration. The area still removes the Aura when it ends. A harmful area
+  never reaches its own caster.
 - `game_ground_area_visit` records when each area last visited each unit that it did not find
   immune. An area visits a unit again only more than 2 s after that, as vmangos
   `DynamicObject::NeedsRefresh` does, and forgets the unit when the unit loses the Aura the area

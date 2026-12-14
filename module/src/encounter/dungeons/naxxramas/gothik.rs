@@ -257,7 +257,7 @@ fn relocate(ctx: &ReducerContext, guid: u64, x: f32, y: f32, z: f32, orientation
     {
         unit.target_guid = 0;
         unit.leg_ends_ms = 0;
-        unit.orientation = orientation;
+        unit.turn(orientation);
         unit.place(x, y, z, world::MoveClock::Unchanged)
             .unexplored();
         leg::park_facing(ctx, &unit.update(ctx), orientation);
@@ -279,15 +279,7 @@ fn teleport(ctx: &ReducerContext, boss: &WorldEntity, id: u32) -> bool {
     }
     suspend_attacks(ctx, boss.guid, true);
     combat::stop_attack_for(ctx, boss.guid);
-    // SpellTargetPosition retains XYZ only. Headings from spell_target_position build 5875.
-    relocate(
-        ctx,
-        boss.guid,
-        to.x,
-        to.y,
-        to.z,
-        if id == RIGHT { 1.54487 } else { 4.70454 },
-    );
+    relocate(ctx, boss.guid, to.x, to.y, to.z, to.orientation);
     true
 }
 

@@ -1,5 +1,7 @@
 //! Visible aura limits. Rank whole holders only when the relevant range is full.
 use super::{AuraPlacement, ReducerContext, Spell, Timestamp};
+use crate::spell::cast::depth::ActiveHolder;
+use crate::spell::tables::game_triggered_debuff;
 use crate::{game_aura, game_spell, game_spell_effect};
 use lyracore_shared::constants::tracer_spell::{AURA_SLOTS, BUFF_SLOT_COUNT};
 use lyracore_shared::spell::taxonomy::*;
@@ -15,9 +17,9 @@ pub(super) fn make_room(
     } else {
         0..BUFF_SLOT_COUNT
     };
-    let score = |spell: &Spell, caster, item, expires: Timestamp| {
+    let score = |spell: &Spell, caster, item, expires: Timestamp, triggered| {
         if hdr.negative() {
-            debuff_score(ctx, spell)
+            debuff_score(ctx, spell, triggered)
         } else {
             buff_score(
                 expires.to_micros_since_unix_epoch() == i64::MAX,
@@ -31,6 +33,7 @@ pub(super) fn make_room(
         placement.caster_guid,
         placement.source_item,
         placement.expires,
+        placement.triggered,
     );
     let auras = ctx.db.game_aura();
     let mut seen = [false; AURA_SLOTS as usize];
@@ -39,7 +42,23 @@ pub(super) fn make_room(
             return None;
         }
         let spell = ctx.db.game_spell().spell_id().find(a.spell_id)?;
-        let priority = score(&spell, a.caster_guid, a.item_guid(ctx), a.expires_at);
+        if ActiveHolder::contains(ctx.timestamp, target, a.caster_guid, a.spell_id) {
+            return None;
+        }
+        let triggered = hdr.negative()
+            && ctx
+                .db
+                .game_triggered_debuff()
+                .aura_id()
+                .find(a.id)
+                .is_some();
+        let priority = score(
+            &spell,
+            a.caster_guid,
+            a.item_guid(ctx),
+            a.expires_at,
+            triggered,
+        );
         Some((priority, a.applied_at.to_micros_since_unix_epoch(), a.slot))
     });
     let slot = victim(
@@ -72,7 +91,7 @@ fn buff_score(permanent: bool, external: bool, item: bool) -> u8 {
     }
 }
 
-fn debuff_score(ctx: &ReducerContext, spell: &Spell) -> u8 {
+fn debuff_score(ctx: &ReducerContext, spell: &Spell, triggered: bool) -> u8 {
     if let Some(score) = override_score(
         spell.family_name,
         spell.family_flags,
@@ -80,13 +99,27 @@ fn debuff_score(ctx: &ReducerContext, spell: &Spell) -> u8 {
     ) {
         return score;
     }
-    let minimum = u8::from(spell.cast_flags & CAST_FLAG_CHANNELED != 0);
-    ctx.db
-        .game_spell_effect()
-        .by_spell()
-        .filter(spell.spell_id)
-        .map(|e| effect_score(e.kind, e.p0, e.p1))
-        .fold(minimum, u8::max)
+    let mut score = 0;
+    for effect in ctx.db.game_spell_effect().by_spell().filter(spell.spell_id) {
+        // Expose Weakness returns before the triggered adjustment.
+        if effect.kind == A_FLAG && effect.p1 == 127 {
+            return 3;
+        }
+        score = score.max(effect_score(effect.kind, effect.p0, effect.p1));
+    }
+    origin_score(score, triggered, spell.channelled())
+}
+
+fn origin_score(score: u8, triggered: bool, channelled: bool) -> u8 {
+    if triggered {
+        if score > 2 {
+            2
+        } else {
+            0
+        }
+    } else {
+        score.max(u8::from(channelled))
+    }
 }
 
 fn effect_score(kind: u8, misc: i32, source: i32) -> u8 {
@@ -166,6 +199,23 @@ mod tests {
         assert_eq!(victim(buffs.into_iter(), 0, 30), None);
         assert_eq!(victim(buffs.into_iter(), 1, 30), Some(2));
         assert_eq!(victim(buffs.into_iter(), 1, 15), None);
+    }
+
+    #[test]
+    fn triggered_debuffs_lose_priority_and_nested_callbacks_protect_their_holders() {
+        assert_eq!(origin_score(4, true, false), 2);
+        assert_eq!(origin_score(2, true, true), 0);
+        assert_eq!(origin_score(0, false, true), 1);
+        let at = Timestamp::UNIX_EPOCH;
+        let outer = ActiveHolder::enter(at, 1, 2, 3);
+        let inner = ActiveHolder::enter(at, 1, 2, 4);
+        assert!(ActiveHolder::contains(at, 1, 2, 3));
+        assert!(!ActiveHolder::contains(at, 1, 5, 3));
+        drop(inner);
+        assert!(!ActiveHolder::contains(at, 1, 2, 4));
+        assert!(ActiveHolder::contains(at, 1, 2, 3));
+        drop(outer);
+        assert!(!ActiveHolder::contains(at, 1, 2, 3));
     }
 
     #[test]

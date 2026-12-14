@@ -201,6 +201,10 @@ fn tick_in_scope(ctx: &ReducerContext, wake_due_micros: i64) {
     }
 }
 
+fn visual_due(next: i64, now: i64, end: i64) -> bool {
+    next != 0 && next <= now && now < end
+}
+
 fn check_channel_ranges(ctx: &ReducerContext, now: Timestamp) {
     use super::scheduler::{channel_aims_an_aura_away, channel_target_gone};
 
@@ -227,7 +231,7 @@ fn check_channel_ranges(ctx: &ReducerContext, now: Timestamp) {
             continue;
         }
         if let Some(mut timer) = checks.aura_id().find(id).filter(|row| {
-            row.next_visual_micros > 0 && row.next_visual_micros <= now.to_micros_since_unix_epoch()
+            visual_due(row.next_visual_micros, now.to_micros_since_unix_epoch(), aura.expires_at.to_micros_since_unix_epoch())
         }) {
             let kit = spell.map_or(0, |spell| {
                 lyracore_shared::spell_custom::channel_kit(spell.custom_flags)
@@ -244,6 +248,16 @@ fn check_channel_ranges(ctx: &ReducerContext, now: Timestamp) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn channel_visuals_wait_eight_hundred_ms_and_skip_the_final_update() {
+        let due = 100_000 + VISUAL_INTERVAL;
+        assert!(!visual_due(0, 900_000, 1_700_000));
+        assert!(!visual_due(due, 899_999, 1_700_000));
+        assert!(visual_due(due, 900_000, 1_700_000));
+        assert!(visual_due(due, 1_000_000, 1_700_000));
+        assert!(!visual_due(due + VISUAL_INTERVAL, 1_700_000, 1_700_000));
+    }
 
     #[test]
     fn a_finite_buff_wakes_on_its_first_map_update_without_a_periodic_tick() {

@@ -140,8 +140,15 @@ fn tap_cost(
 ) -> f32 {
     let (flat, pct) = super::spell_mod(ctx, caster, SPELLMOD_OP_COST, spell);
     let cost = super::apply_signed_spell_mod(i64::from(points), flat, pct).max(0);
-    let done =
-        super::bonuses::spell_damage_done_float(ctx, spell, effect, caster, cost as f32, false);
+    let done = super::bonuses::spell_damage_done_float(
+        ctx,
+        spell,
+        effect,
+        caster,
+        caster,
+        cost as f32,
+        false,
+    );
     super::bonuses::spell_damage_taken(ctx, spell, effect, caster, caster, done, 1)
 }
 

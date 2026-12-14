@@ -1399,6 +1399,12 @@ fn fire_holder(
         return;
     };
     let spell = header.as_ref().map(HolderSpell::from).unwrap_or_default();
+    let _holder = super::cast::depth::ActiveHolder::enter(
+        ctx.timestamp,
+        row.target_guid,
+        row.caster_guid,
+        row.spell_id,
+    );
     let results: Vec<AuraProc> = holder
         .iter()
         .map(|row| aura_proc(ctx, row, &spell, profile.charges, counterparty_guid, hit))
@@ -2359,6 +2365,7 @@ fn fire_proc_damage(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64) ->
                 &spell.header,
                 effect,
                 caster.guid,
+                target.guid,
                 row.amount as f32,
                 false,
             );

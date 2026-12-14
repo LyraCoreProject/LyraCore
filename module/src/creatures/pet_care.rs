@@ -399,8 +399,9 @@ fn feed_item(
 }
 
 /// Takes up to `amount` happiness from a living Hunter pet, as vmangos `EffectPowerDrain` does.
-pub(crate) fn drain_pet_happiness(ctx: &ReducerContext, pet_guid: u64, amount: i32) {
-    modify_happiness(ctx, pet_guid, -amount.max(0));
+pub(crate) fn drain_pet_happiness(ctx: &ReducerContext, pet_guid: u64, amount: i32) -> Option<u32> {
+    let before = hunter_pet_happiness(ctx, pet_guid)?;
+    modify_happiness(ctx, pet_guid, -amount.max(0)).then_some(before.min(amount.max(0) as u32))
 }
 
 /// Happiness lives on the durable Hunter pet, separately from the live unit's focus.

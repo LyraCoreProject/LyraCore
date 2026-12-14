@@ -17,6 +17,7 @@ struct ResolvingSpells {
     reducer: Option<Timestamp>,
     stack: Vec<ResolvingSpell>,
     nested_resolutions: u32,
+    active_holders: Vec<(u64, u64, u32)>,
     depth_warned: bool,
     budget_warned: bool,
 }
@@ -71,6 +72,43 @@ thread_local! {
     // Keyed by reducer timestamp, so a trapped reducer's leftover links never count.
     static RESOLVING: std::cell::RefCell<ResolvingSpells> =
         std::cell::RefCell::new(ResolvingSpells::default());
+}
+
+/// A callback can trigger another cast before it finishes using a multi-effect holder.
+pub(in crate::spell) struct ActiveHolder;
+
+impl ActiveHolder {
+    pub(in crate::spell) fn enter(
+        reducer: Timestamp,
+        target: u64,
+        caster: u64,
+        spell: u32,
+    ) -> Self {
+        RESOLVING.with_borrow_mut(|state| {
+            state
+                .in_reducer(reducer)
+                .active_holders
+                .push((target, caster, spell));
+        });
+        Self
+    }
+
+    pub(super) fn contains(reducer: Timestamp, target: u64, caster: u64, spell: u32) -> bool {
+        RESOLVING.with_borrow_mut(|state| {
+            state
+                .in_reducer(reducer)
+                .active_holders
+                .contains(&(target, caster, spell))
+        })
+    }
+}
+
+impl Drop for ActiveHolder {
+    fn drop(&mut self) {
+        RESOLVING.with_borrow_mut(|state| {
+            state.active_holders.pop();
+        });
+    }
 }
 
 /// One spell resolving on the call stack; dropping it ends the link.

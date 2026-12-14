@@ -489,23 +489,91 @@ pub fn build_spell_log_miss(
 
 pub const SMSG_SPELLLOGEXECUTE_OPCODE: u16 = 0x024C;
 
-/// SpellLogExecute::AppendBodyTo writes one block per effect index, even when two indices
-/// both create items. The generated SpellLog binding only writes single-entry blocks.
-pub fn build_item_creation_log(caster: u64, spell: u32, items: &[(u8, u32)]) -> Vec<u8> {
-    let mut groups = std::collections::BTreeMap::<u8, Vec<u32>>::new();
-    for &(index, item) in items {
-        groups.entry(index).or_default().push(item);
+/// Build 5875 SpellLogExecute::AppendBodyTo packs only the caster GUID.
+/// Heal and energize use their dedicated packets after build 1.9.4.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ExecuteLog {
+    Item(u32),
+    Target {
+        effect: u32,
+        guid: u64,
+    },
+    PowerDrain {
+        guid: u64,
+        amount: u32,
+        power: u8,
+        multiplier: f32,
+    },
+    ExtraAttacks {
+        guid: u64,
+        count: u32,
+    },
+    Interrupt {
+        guid: u64,
+        spell: u32,
+    },
+}
+
+impl ExecuteLog {
+    fn effect(self) -> u32 {
+        match self {
+            Self::Item(_) => 24,
+            Self::Target { effect, .. } => effect,
+            Self::PowerDrain { .. } => 8,
+            Self::ExtraAttacks { .. } => 19,
+            Self::Interrupt { .. } => 68,
+        }
+    }
+
+    fn append(self, body: &mut Vec<u8>) {
+        match self {
+            Self::Item(item) => body.extend(item.to_le_bytes()),
+            Self::Target { guid, .. } => body.extend(guid.to_le_bytes()),
+            Self::PowerDrain {
+                guid,
+                amount,
+                power,
+                multiplier,
+            } => {
+                body.extend(guid.to_le_bytes());
+                body.extend(amount.to_le_bytes());
+                body.extend(u32::from(power).to_le_bytes());
+                body.extend(multiplier.to_le_bytes());
+            }
+            Self::ExtraAttacks { guid, count } | Self::Interrupt { guid, spell: count } => {
+                body.extend(guid.to_le_bytes());
+                body.extend(count.to_le_bytes());
+            }
+        }
+    }
+}
+
+/// One block per effect index, with targets in hit order within each block.
+pub fn build_execute_log(caster: u64, spell: u32, entries: &[(u8, ExecuteLog)]) -> Vec<u8> {
+    let mut groups = std::collections::BTreeMap::<u8, Vec<ExecuteLog>>::new();
+    for &(index, entry) in entries {
+        groups.entry(index).or_default().push(entry);
     }
     let mut body = Vec::new();
     write_packed_guid_u64(&mut body, caster);
     body.extend(spell.to_le_bytes());
     body.extend((groups.len() as u32).to_le_bytes());
     for group in groups.into_values() {
-        body.extend(24_u32.to_le_bytes());
+        body.extend(group[0].effect().to_le_bytes());
         body.extend((group.len() as u32).to_le_bytes());
-        body.extend(group.into_iter().flat_map(u32::to_le_bytes));
+        for entry in group {
+            entry.append(&mut body);
+        }
     }
     body
+}
+
+pub fn build_item_creation_log(caster: u64, spell: u32, items: &[(u8, u32)]) -> Vec<u8> {
+    let entries: Vec<_> = items
+        .iter()
+        .map(|&(index, item)| (index, ExecuteLog::Item(item)))
+        .collect();
+    build_execute_log(caster, spell, &entries)
 }
 
 pub fn build_spell_failed_other(caster_guid: u64, spell_id: u32) -> SMSG_SPELL_FAILED_OTHER {
@@ -743,6 +811,37 @@ const VICTIMSTATE_IS_IMMUNE: u8 = 7;
 mod tests {
     use super::*;
     use wow_world_messages::vanilla::{HitInfo, SpellSchool};
+
+    #[test]
+    fn execute_log_groups_happiness_drain_and_pet_dismissal_by_effect_index() {
+        let guid = 0xf140_0000_0000_0042u64;
+        let body = build_execute_log(
+            51,
+            2641,
+            &[
+                (1, ExecuteLog::Target { effect: 102, guid }),
+                (
+                    0,
+                    ExecuteLog::PowerDrain {
+                        guid,
+                        amount: 50000,
+                        power: 4,
+                        multiplier: 0.0,
+                    },
+                ),
+            ],
+        );
+        let mut expected = vec![1, 51];
+        expected.extend([2641u32, 2, 8, 1].into_iter().flat_map(u32::to_le_bytes));
+        expected.extend(guid.to_le_bytes());
+        expected.extend(
+            [50000u32, 4, 0, 102, 1]
+                .into_iter()
+                .flat_map(u32::to_le_bytes),
+        );
+        expected.extend(guid.to_le_bytes());
+        assert_eq!(body, expected);
+    }
 
     #[test]
     fn created_items_share_a_block_only_within_the_same_effect_index() {

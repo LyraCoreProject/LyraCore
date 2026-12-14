@@ -24,6 +24,9 @@ struct ClassLevelStats {
     mana: f32,
     intellect: f32,
     spirit: f32,
+    agility: f32,
+    base_health: f32,
+    base_mana: f32,
 }
 
 impl ClassLevelStats {
@@ -37,6 +40,22 @@ impl ClassLevelStats {
             mana: base.number::<f32>("mana")?.abs(),
             intellect: base.number::<f32>("intellect")?.max(1.0),
             spirit: base.number::<f32>("spirit")?.max(1.0),
+            agility: base.number::<f32>("agility")?.max(1.0),
+            // Older World Sources have only the unscaled class pools.
+            base_health: base
+                .number::<f32>(if base.has_column("base_health") {
+                    "base_health"
+                } else {
+                    "health"
+                })?
+                .max(1.0),
+            base_mana: base
+                .number::<f32>(if base.has_column("base_mana") {
+                    "base_mana"
+                } else {
+                    "mana"
+                })?
+                .abs(),
         })
     }
 }
@@ -51,6 +70,9 @@ struct LevelStats {
     mana: u32,
     intellect: u32,
     spirit: u32,
+    agility: u32,
+    base_health: u32,
+    base_mana: u32,
 }
 
 fn derived_stats(template: &Row, base: &Row) -> Result<LevelStats> {
@@ -92,6 +114,9 @@ fn scaled_stats(template: &Row, base: &ClassLevelStats) -> Result<LevelStats> {
         base.mana * mana_multiplier,
         base.intellect,
         base.spirit,
+        base.agility,
+        base.base_health,
+        base.base_mana,
     ];
     anyhow::ensure!(
         result.iter().all(|n| n.is_finite() && *n < u32::MAX as f32),
@@ -105,6 +130,9 @@ fn scaled_stats(template: &Row, base: &ClassLevelStats) -> Result<LevelStats> {
         mana: result[4].round() as u32,
         intellect: result[5] as u32,
         spirit: result[6] as u32,
+        agility: result[7] as u32,
+        base_health: (result[8] as u32).max(1),
+        base_mana: result[9] as u32,
     })
 }
 
@@ -346,6 +374,9 @@ fn level_stats(
                     mana: extrapolate(|s| s.mana, true, false),
                     intellect: extrapolate(|s| s.intellect, true, false),
                     spirit: extrapolate(|s| s.spirit, true, false),
+                    agility: extrapolate(|s| s.agility, true, false),
+                    base_health: extrapolate(|s| s.base_health, true, false),
+                    base_mana: extrapolate(|s| s.base_mana, true, false),
                 },
             )
         })
@@ -1188,6 +1219,9 @@ fn templates(
                 mana,
                 intellect,
                 spirit,
+                agility,
+                base_health,
+                base_mana,
             } = level_stats;
             levels.push(
                 crate::load::Row::new()
@@ -1200,7 +1234,10 @@ fn templates(
                     .with("armor", *armor)
                     .with("mana", *mana)
                     .with("intellect", *intellect)
-                    .with("spirit", *spirit),
+                    .with("spirit", *spirit)
+                    .with("agility", *agility)
+                    .with("base_health", *base_health)
+                    .with("base_mana", *base_mana),
             );
         }
         let first = stats.first().copied().unwrap_or_default();
@@ -2529,7 +2566,7 @@ pub(crate) mod tests {
             CREATE TABLE creature_ai_events (creature_id INTEGER,action1_script INTEGER,action2_script INTEGER,action3_script INTEGER);
             CREATE TABLE creature_ai_scripts (id INTEGER,command INTEGER,datalong INTEGER,datalong2 INTEGER);
             CREATE TABLE creature_display_info_addon (display_id INTEGER, build INTEGER, gender INTEGER, display_id_other_gender INTEGER, bounding_radius REAL DEFAULT 0.389, combat_reach REAL DEFAULT 1.5, PRIMARY KEY(display_id,build));
-            CREATE TABLE creature_classlevelstats (class INTEGER, level INTEGER, health REAL, melee_damage REAL, armor REAL, mana INTEGER DEFAULT 0, intellect INTEGER DEFAULT 1, spirit INTEGER DEFAULT 1);
+            CREATE TABLE creature_classlevelstats (class INTEGER, level INTEGER, health REAL, melee_damage REAL, armor REAL, mana INTEGER DEFAULT 0, intellect INTEGER DEFAULT 1, spirit INTEGER DEFAULT 1, agility INTEGER DEFAULT 1);
             INSERT INTO creature_classlevelstats (class,level,health,melee_damage,armor) VALUES (1,10,100,20,50);
             CREATE TABLE creature_equip_template (entry INTEGER, probability INTEGER DEFAULT 1, item1 INTEGER DEFAULT 0, item2 INTEGER DEFAULT 0, item3 INTEGER DEFAULT 0, patch_min INTEGER DEFAULT 0, patch_max INTEGER DEFAULT 10, PRIMARY KEY (entry,item1,item2,item3));
             CREATE TABLE item_template (entry INTEGER, patch INTEGER DEFAULT 0, inventory_type INTEGER, PRIMARY KEY (entry,patch));")).unwrap();
@@ -4195,6 +4232,7 @@ pub(crate) mod tests {
                 ("mana", "101"),
                 ("intellect", "40"),
                 ("spirit", "35"),
+                ("agility", "24"),
             ],
         );
         let template = numbers(
@@ -4218,6 +4256,9 @@ pub(crate) mod tests {
                 mana: 152,
                 intellect: 40,
                 spirit: 35,
+                agility: 24,
+                base_health: 101,
+                base_mana: 101,
             }
         );
         let zero = numbers(
@@ -4229,12 +4270,19 @@ pub(crate) mod tests {
                 ("mana", "0"),
                 ("intellect", "0"),
                 ("spirit", "0"),
+                ("agility", "0"),
             ],
         );
         let zero = derived_stats(&template, &zero).unwrap();
         assert_eq!(
-            (zero.health, zero.mana, zero.intellect, zero.spirit),
-            (1, 0, 1, 1)
+            (
+                zero.health,
+                zero.mana,
+                zero.intellect,
+                zero.spirit,
+                zero.agility
+            ),
+            (1, 0, 1, 1, 1)
         );
         let negative_mana = numbers(
             "creature_classlevelstats",
@@ -4245,6 +4293,7 @@ pub(crate) mod tests {
                 ("mana", "-100"),
                 ("intellect", "1"),
                 ("spirit", "1"),
+                ("agility", "1"),
             ],
         );
         assert_eq!(derived_stats(&template, &negative_mana).unwrap().mana, 150);
@@ -4257,7 +4306,7 @@ pub(crate) mod tests {
             .fixture_connection()
             .execute_batch(
                 "UPDATE creature_template SET unit_class = 8, level_max = 11, mana_multiplier = 2;
-                INSERT INTO creature_classlevelstats VALUES (8,10,90,15,40,300,70,60),(8,11,99,16,44,330,74,63);",
+                INSERT INTO creature_classlevelstats VALUES (8,10,90,15,40,300,70,60,24),(8,11,99,16,44,330,74,63,26);",
             )
             .unwrap();
         let mut loads = Vec::new();
@@ -4290,6 +4339,74 @@ pub(crate) mod tests {
             levels,
             [[int(600), int(70), int(60)], [int(660), int(74), int(63)]]
         );
+    }
+
+    #[test]
+    fn percentage_cost_pools_ignore_creature_template_multipliers() {
+        let source = template_source();
+        source
+            .fixture_connection()
+            .execute_batch(
+                "ALTER TABLE creature_classlevelstats ADD COLUMN base_health INTEGER DEFAULT 67;
+             ALTER TABLE creature_classlevelstats ADD COLUMN base_mana INTEGER DEFAULT 19;
+             UPDATE creature_classlevelstats SET mana=90;
+             UPDATE creature_template SET health_multiplier=3, mana_multiplier=2;",
+            )
+            .unwrap();
+        let mut loads = Vec::new();
+        templates(
+            &source,
+            &HashSet::from([5090042]),
+            &HashSet::new(),
+            None,
+            &mut loads,
+            &mut Findings::new(),
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        let row = &loads
+            .iter()
+            .find(|load| load.table == "game_creature_level_stats")
+            .unwrap()
+            .rows[0];
+        for (key, value) in [
+            ("health", 300u32),
+            ("mana", 180),
+            ("base_health", 67),
+            ("base_mana", 19),
+        ] {
+            assert_eq!(row.get(key), Some(&Value::from(value)));
+        }
+    }
+
+    #[test]
+    fn creature_agility_is_independent_of_the_template_armor_multiplier() {
+        let source = template_source();
+        source
+            .fixture_connection()
+            .execute_batch(
+                "UPDATE creature_classlevelstats SET agility=37;
+             UPDATE creature_template SET armor_multiplier=2;",
+            )
+            .unwrap();
+        let mut loads = Vec::new();
+        templates(
+            &source,
+            &HashSet::from([5090042]),
+            &HashSet::new(),
+            None,
+            &mut loads,
+            &mut Findings::new(),
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        let row = &loads
+            .iter()
+            .find(|load| load.table == "game_creature_level_stats")
+            .unwrap()
+            .rows[0];
+        assert_eq!(row.get("armor"), Some(&Value::from(100u32)));
+        assert_eq!(row.get("agility"), Some(&Value::from(37u32)));
     }
 
     #[test]
@@ -4430,6 +4547,7 @@ pub(crate) mod tests {
                 ("mana", "0"),
                 ("intellect", "1"),
                 ("spirit", "1"),
+                ("agility", "1"),
             ],
         );
         for (variance, mana_multiplier) in [("-1", "1"), ("1.1", "1"), ("NaN", "1"), ("0", "-1")] {

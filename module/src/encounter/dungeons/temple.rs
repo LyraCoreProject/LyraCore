@@ -306,9 +306,8 @@ fn image_health(pct: f32, image_max: u32) -> (u32, u32) {
     (((cap as f32 * pct / 100.0) as u32).max(1), cap)
 }
 
-fn platforms(roll: usize) -> [(u32, f32); 3] {
-    // spell_target_position imports coordinates only. Keep its build 5875 facings here.
-    let mut points = [(4801, 5.04), (8195, 1.95), (20449, 0.407)];
+fn platforms(roll: usize) -> [u32; 3] {
+    let mut points = [4801, 8195, 20449];
     points.swap(0, roll % 3);
     points.swap(1, 1 + roll / 3 % 2);
     points
@@ -366,7 +365,7 @@ fn split(ctx: &ReducerContext, boss: &WorldEntity, row: &mut TempleFight, thresh
         return;
     }
     let [Some(first), Some(second), Some((blink, to))] = platforms(ctx.random::<u32>() as usize)
-        .map(|(id, orientation)| {
+        .map(|id| {
             let to = ctx
                 .db
                 .game_spell_target_position()
@@ -379,7 +378,7 @@ fn split(ctx: &ReducerContext, boss: &WorldEntity, row: &mut TempleFight, thresh
                     x: to.x,
                     y: to.y,
                     z: to.z,
-                    orientation,
+                    orientation: to.orientation,
                     lifetime_ms: 0,
                     despawn: mobility::SummonDespawn::AtDeath,
                 },
@@ -426,7 +425,7 @@ fn split(ctx: &ReducerContext, boss: &WorldEntity, row: &mut TempleFight, thresh
         current
             .place(to.x, to.y, to.z, world::MoveClock::Unchanged)
             .unexplored();
-        current.orientation = to.orientation;
+        current.turn(to.orientation);
         let current = current.update(ctx);
         leg::park_facing(ctx, &current, to.orientation);
         if threshold == 25 {
@@ -814,7 +813,7 @@ mod tests {
         assert_eq!(image_health(0.01, 1000), (1, 500));
         let mut orders = std::collections::BTreeSet::new();
         for roll in 0..6 {
-            let mut ids = platforms(roll).map(|p| p.0);
+            let mut ids = platforms(roll);
             assert!(orders.insert(ids));
             ids.sort_unstable();
             assert_eq!(ids, [4801, 8195, 20449]);

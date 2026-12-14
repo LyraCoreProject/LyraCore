@@ -1,5 +1,5 @@
 //! WarriorBloodthirstScript and WarriorShieldSlamScript change damage before mitigation.
-use super::{game_creature_template, game_world_entity, ReducerContext};
+use super::{game_world_entity, ReducerContext};
 use crate::modifiers::stacked_amount;
 
 pub(super) fn damage(
@@ -16,7 +16,7 @@ pub(super) fn damage(
                 return points;
             };
             let power = crate::combat::melee_attack_power(ctx, &unit);
-            let mask = target_mask(ctx, target);
+            let mask = crate::spell::bonuses::target_mask(ctx, target);
             let bonus: i32 = crate::spell::auras_on(ctx, caster)
                 .filter(|a| a.effect_id & 3 == 0 && versus_mask(a.spell_id) & mask != 0)
                 .map(|a| stacked_amount(a.amount, a.stacks))
@@ -39,26 +39,6 @@ fn shield_slam(points: i32, block: u32) -> i32 {
 
 fn bloodthirst(percent: i32, attack_power: f32, versus: i32) -> i32 {
     (percent as f32 * (attack_power + versus as f32) / 100.0) as i32
-}
-
-fn target_mask(ctx: &ReducerContext, guid: u64) -> u32 {
-    let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
-        return 0;
-    };
-    if unit.is_player() {
-        // Cat, travel, aquatic, bear, dire bear and Ghost Wolf count as beasts.
-        return match crate::form::active_form(ctx, guid).map(|f| f.client_form) {
-            Some(1 | 3 | 4 | 5 | 8 | 16) => 1,
-            _ => 0,
-        };
-    }
-    ctx.db
-        .game_creature_template()
-        .entry()
-        .find(unit.entry)
-        .and_then(|t| t.creature_type.checked_sub(1))
-        .and_then(|bit| 1u32.checked_shl(u32::from(bit)))
-        .unwrap_or(0)
 }
 
 // Build 5875 spell_template, EffectApplyAuraName1 = 102. A_INERT drops EffectMiscValue1.

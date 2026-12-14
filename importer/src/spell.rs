@@ -501,8 +501,16 @@ fn resolve_aura_params(kind: u8, aura: AuraMod, misc: u32) -> (i32, u8) {
             MechanicImmunity | MechanicImmunityMask => (misc as i32, P_MECHANIC),
             _ => (misc as i32, P_RAW),
         },
-        // Faction and class script IDs do not fit in a flag byte.
-        A_FLAG if matches!(aura, ModFactionReputationGain | OverrideClassScripts) => {
+        // Creature masks, faction and class script IDs need the full field.
+        A_FLAG
+            if matches!(
+                aura,
+                ModFactionReputationGain
+                    | OverrideClassScripts
+                    | ModDamageDoneCreature
+                    | ModDamageDoneVersus
+            ) =>
+        {
             (misc as i32, P_RAW)
         }
         A_FLAG => ((misc & 0xFF) as i32, P_FLAG),
@@ -744,6 +752,8 @@ pub(crate) fn derive_spell_rows(
             reagents: acc.reagent_rows,
             eventai_metadata: acc.eventai_metadata_rows,
             follow_ups: acc.follow_up_rows,
+            channel_visuals: acc.channel_visuals,
+            area_modes: acc.area_modes,
             trainers: trainer_rows,
             forms: crate::spell_form::form_rows(&dbc.shapeshift_forms),
         },
@@ -867,6 +877,8 @@ struct SpellAccumulator {
     reagent_rows: Vec<ReagentRow>,
     eventai_metadata_rows: Vec<AiMetadataRow>,
     follow_up_rows: Vec<(u32, u32)>,
+    channel_visuals: Vec<(u32, u32)>,
+    area_modes: Vec<(u32, u8, u8)>,
     samples: Vec<String>,
     spell_levels: BTreeMap<u32, u8>,
     wrapper_to_rank: BTreeMap<u32, u32>,
@@ -902,6 +914,7 @@ fn push_spell_header_row(
         spell_rows,
         eventai_metadata_rows,
         follow_up_rows,
+        channel_visuals,
         samples,
         spell_levels,
         ..
@@ -969,13 +982,18 @@ fn push_spell_header_row(
         cast_flags |= CAST_FLAG_CHANNELED;
         // Spell::SendChannelStart requires IS_CHANNELED specifically. vmangos d9173eca
         // SpellVisualEntry::channelKit is column 5, named state_done_kit by wow_dbc.
-        if s.attributes_ex1 & 0x04 != 0
-            && dbc
-                .visuals
-                .get(SpellVisualKey::new(s.visual_id))
-                .is_some_and(|visual| visual.state_done_kit.id != 0)
+        if let Some(kit) = dbc
+            .visuals
+            .get(SpellVisualKey::new(s.visual_id))
+            .map(|visual| visual.state_done_kit.id)
+            .filter(|&id| id != 0 && s.visual_id != 0)
         {
-            cast_flags |= CAST_FLAG_CHANNEL_TARGETS;
+            if s.attributes_ex1 & 0x04 != 0 {
+                cast_flags |= CAST_FLAG_CHANNEL_TARGETS;
+            }
+            if s.custom_flags & lyracore_shared::spell_custom::SEND_CHANNEL_VISUAL != 0 {
+                channel_visuals.push((spell_id, kit));
+            }
         }
     }
     if auto_repeat {
@@ -1289,6 +1307,7 @@ fn push_spell_effect_rows(
     let SpellAccumulator {
         cov,
         effect_rows,
+        area_modes,
         samples,
         wrapper_to_rank,
         ..
@@ -1461,6 +1480,10 @@ fn push_spell_effect_rows(
         let script_id = 0u32;
         let enters_combat = header.overrides.is_some_and(|spell| spell.enters_combat);
 
+        let mode = unit_selection_from_pair(s.implicit_target_a[i], s.implicit_target_b[i]);
+        if matches!(mode, 15 | 20 | 24 | 30) {
+            area_modes.push((spell_id, effect_index, mode as u8));
+        }
         effect_rows.push(GameSpellEffect {
             spell_id,
             effect_index,
@@ -1750,7 +1773,10 @@ fn resolve_effect_kind(
             kind
         } else if effect_id == 5 && (s.implicit_target_a[i] == 9 || s.implicit_target_b[i] == 9) {
             E_RECALL_HOME
-        } else if effect_id == 5 && s.implicit_target_b[i] == 17 {
+        } else if effect_id == 5
+            && (s.implicit_target_b[i] == 17
+                || (s.implicit_target_a[i], s.implicit_target_b[i]) == (17, 7))
+        {
             E_TELEPORT_UNITS
         } else if teaches_caster_pet(effect_id, s.implicit_target_a[i]) {
             // `creatures::pet_training::teach` gives a grimoire's spell to the caster's pet.
@@ -2128,6 +2154,28 @@ fn spell_loads(rows: &SpellRows, only: &[u32], curated_trainers_requested: bool)
                 })
                 .collect(),
         ),
+        load(
+            "game_spell_channel_visual",
+            rows.channel_visuals
+                .iter()
+                .map(|&(spell_id, kit)| Row::new().with("spell_id", spell_id).with("kit", kit))
+                .collect(),
+        ),
+        load(
+            "game_spell_area_mode",
+            rows.area_modes
+                .iter()
+                .map(|&(spell_id, index, mode)| {
+                    Row::new()
+                        .with(
+                            "id",
+                            lyracore_package_delta::packed_spell_effect_id(spell_id, index),
+                        )
+                        .with("spell_id", spell_id)
+                        .with("mode", mode)
+                })
+                .collect(),
+        ),
         load("game_spell_form", forms.collect()),
         load("game_operator_spell_source", Vec::new()),
     ];
@@ -2361,6 +2409,8 @@ pub(crate) mod tests {
                 aura_3: 0,
             }],
             follow_ups: vec![(133, 116)],
+            channel_visuals: vec![(133, 430)],
+            area_modes: vec![(133, 0, 15)],
             trainers: vec![TrainerRow {
                 id: CURATED_TRAINER_ID_FLOOR,
                 trainer_entry: 5_090_042,
@@ -4377,6 +4427,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn only_flagged_channels_replay_the_visuals_channel_kit() {
+        let mut dbc = fixture_tables();
+        dbc.visuals = authored_table(16, &[&[277, 0, 429, 0, 814, 430, 0]]);
+        dbc.spells[0].attributes_ex1 = 0x04;
+        dbc.spells[0].visual_id = 277;
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        assert!(rows.channel_visuals.is_empty());
+        dbc.spells[0].custom_flags = lyracore_shared::spell_custom::SEND_CHANNEL_VISUAL;
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        assert_eq!(rows.channel_visuals, [(dbc.spells[0].id, 430)]);
+    }
+
+    #[test]
     fn chain_targets_require_the_channel_attribute_and_vmangos_channel_kit() {
         let mut dbc = fixture_tables();
         // Mind Flay visual 277 from build 5875, and a visual with only column 6 set.
@@ -5217,6 +5280,7 @@ pub(crate) mod tests {
             (1784, 30),
             (2645, 16),
             (15473, 28),
+            (27827, 32),
         ] {
             let effect = first_effect(&rows, spell);
             assert_eq!(
@@ -5245,9 +5309,7 @@ pub(crate) mod tests {
             "Berserk locks the warrior in Berserker Stance"
         );
         assert!(!locks(2458));
-        for spell in [7090, 27827] {
-            assert_eq!(first_effect(&rows, spell).kind, A_FLAG);
-        }
+        assert_eq!(first_effect(&rows, 7090).kind, A_FLAG);
         let cancel = |spell: u32| {
             rows.headers
                 .iter()
@@ -5960,6 +6022,22 @@ pub(crate) mod tests {
                 (kind, misc as i32, P_SCHOOL_MASK, amount)
             );
         }
+    }
+
+    #[test]
+    fn creature_damage_auras_keep_the_full_target_mask_and_source_type() {
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![Spell {
+            id: 1,
+            effect: [6, 6, 0],
+            effect_aura: [59, 168, 0],
+            effect_misc_value: [0x201, 0x100, 0],
+            implicit_target_a: [1, 1, 0],
+            ..Default::default()
+        }];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let effects: Vec<_> = rows.effects.iter().map(|e| (e.kind, e.p0, e.p1)).collect();
+        assert_eq!(effects, [(A_FLAG, 0x201, 59), (A_FLAG, 0x100, 168)]);
     }
 
     #[test]
@@ -6697,6 +6775,21 @@ pub(crate) mod tests {
         let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
         assert_eq!(rows.effects[0].kind, E_TELEPORT_UNITS);
         assert_eq!(rows.effects[0].target, T_SELF);
+    }
+
+    #[test]
+    fn database_teleports_with_script_area_targets_select_the_area() {
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![Spell {
+            id: 1,
+            effect: [5, 0, 0],
+            implicit_target_a: [17, 0, 0],
+            implicit_target_b: [7, 0, 0],
+            ..Default::default()
+        }];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        assert_eq!(rows.effects[0].kind, E_TELEPORT_UNITS);
+        assert_eq!(rows.effects[0].target, T_AREA_NOT_HOSTILE);
     }
 
     #[test]
@@ -7644,6 +7737,8 @@ pub(crate) mod tests {
             "game_spell_reagent",
             "game_creature_ai_spell_metadata",
             "game_spell_follow_up",
+            "game_spell_channel_visual",
+            "game_spell_area_mode",
             "game_spell_form",
             "game_operator_spell_source",
         ];
