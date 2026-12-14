@@ -237,6 +237,7 @@ fn show_logging_out(
     logging_out: bool,
 ) -> Result<(), String> {
     let mut pose = None;
+    let mut stood_up = false;
     if can_free_move(ctx, guid) {
         let mut entity = crate::helpers::live_entity(ctx, guid)?;
         let was = entity.unit_bytes_1;
@@ -254,6 +255,7 @@ fn show_logging_out(
         };
         if let Some(next) = next {
             entity.unit_bytes_1 = was & !0xff | u32::from(next);
+            stood_up = next == STAND;
         }
         let stand_update = codec::stand_state_changed(was, entity.unit_bytes_1)
             .map(ServerOpcodeMessage::SMSG_STANDSTATE_UPDATE);
@@ -283,6 +285,9 @@ fn show_logging_out(
     if pose.is_some() {
         let (opcode, body) = codec::build_logout_values(guid, pose, None);
         super::visibility::broadcast(ctx, guid, opcode, body, true);
+    }
+    if stood_up {
+        crate::spell::break_auras_on_standing(ctx, guid);
     }
     Ok(())
 }

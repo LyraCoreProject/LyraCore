@@ -435,17 +435,12 @@ pub(super) fn query_response(
     ctx: &ReducerContext,
     request: &lyracore_protocol::messages::vanilla::CMSG_PETITION_QUERY,
 ) -> Option<ServerOpcodeMessage> {
-    resolve_query(request, |id| {
-        let petition = ctx.db.game_guild_petition().petition_id().find(id)?;
-        Some(query(&petition_view(ctx, petition)))
-    })
-}
-
-fn resolve_query<T>(
-    request: &lyracore_protocol::messages::vanilla::CMSG_PETITION_QUERY,
-    by_id: impl FnOnce(u32) -> Option<T>,
-) -> Option<T> {
-    by_id(request.guild_id)
+    let petition = ctx
+        .db
+        .game_guild_petition()
+        .petition_id()
+        .find(request.guild_id)?;
+    Some(query(&petition_view(ctx, petition)))
 }
 
 fn petition_view(ctx: &ReducerContext, petition: GuildPetition) -> codec::PetitionView {
@@ -555,23 +550,5 @@ pub(super) fn replay(ctx: &ReducerContext, guid: u64, connection: ConnectionId) 
         } else {
             crate::ItemInstance::delete(ctx, item.guid);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_petition_query_resolves_the_id_even_without_a_charter_guid() {
-        let mut request = lyracore_protocol::messages::vanilla::CMSG_PETITION_QUERY {
-            guild_id: 37,
-            petition: Guid::new(0),
-        };
-        let lookup = |id| (id == 37).then_some("Night Watch");
-        assert_eq!(resolve_query(&request, lookup), Some("Night Watch"));
-        request.guild_id = 0;
-        request.petition = Guid::new(37);
-        assert_eq!(resolve_query(&request, lookup), None);
     }
 }

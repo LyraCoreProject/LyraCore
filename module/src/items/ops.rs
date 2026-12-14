@@ -305,10 +305,11 @@ pub(crate) fn store_instance_state(
     tmpl: &ItemTemplate,
     guid: u64,
     snapshot: &ItemSnapshot,
+    push: super::ItemPush,
 ) -> Result<(), StoreRefusal> {
     let slot = free_slot_for(ctx, player_guid, tmpl).ok_or(StoreRefusal::InventoryFull)?;
     super::dynflags::restore(ctx, guid, player_guid, snapshot.dynflags);
-    crate::ItemInstance::insert(
+    crate::ItemInstance::insert_as(
         ctx,
         ItemInstance {
             guid,
@@ -326,6 +327,7 @@ pub(crate) fn store_instance_state(
             bank_position: 0,
             item_text_id: snapshot.item_text_id,
         },
+        Some(push),
     );
     Ok(())
 }

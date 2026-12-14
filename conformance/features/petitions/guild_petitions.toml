@@ -10,7 +10,7 @@ scenarios = ["guild_petitions"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
-    { path = "module/src/native/petition.rs", function = "a_petition_query_resolves_the_id_even_without_a_charter_guid", rung = "unit" },
+    { path = "module/tests/petition_reconcile.rs", function = "a_charter_purchase_reports_npc_receipt_and_queries_by_petition_id", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -39,12 +39,6 @@ description = "The high word of a new charter or copied letter GUID is 0x4000800
 path = "module/src/items/guids.rs"
 symbol = "allocate_item_guids"
 evidence = "guild_petitions step buy_charter and mail_delivery step keep_text, packet 169, objects[0].values.field_1 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:121 and src/game/Handlers/MailHandler.cpp:853 HandleMailCreateTextItem."
-
-[[known_gaps]]
-description = "The charter purchase sends SMSG_ITEM_PUSH_RESULT with received set to 0. vmangos sets it to 1."
-path = "module/src/guild/fee.rs"
-symbol = "create_charter"
-evidence = "guild_petitions step buy_charter, packet 358, received (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:130 SendNewItem."
 
 [[known_gaps]]
 description = "The charter owner sees petition number 1 in item field 22, but a fresh projection shows 0. This fails client_view_consistency in all five guild scenarios."
