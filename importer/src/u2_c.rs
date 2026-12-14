@@ -34,3 +34,29 @@ fn all_four_reservists_assist_angerforge_and_require_him_alive() {
         assert_eq!(gates.rows[i].get("requires_ready"), enabled);
     }
 }
+
+#[test]
+fn the_depths_imports_every_portrait_keeper_without_static_spawns() {
+    let source = tests::template_source();
+    let connection = source.fixture_connection();
+    for table in ScriptTable::ALL {
+        connection
+            .execute_batch(&format!(
+                "CREATE TABLE {} (command INTEGER,datalong INTEGER,datalong2 INTEGER);",
+                table.source_table()
+            ))
+            .unwrap();
+    }
+    connection
+        .execute_batch(
+            "CREATE TABLE creature (guid INTEGER, patch_min INTEGER, patch_max INTEGER);",
+        )
+        .unwrap();
+    for map in ["230", "229"] {
+        let args = crate::cli::world_import_args(["--dump", "fixture.sqlite", "--map", map]);
+        let entries = vmangos_creature_entries(&source, &args).unwrap();
+        for keeper in [9437, 9438, 9439, 9441, 9442, 9443] {
+            assert_eq!(entries.contains(&keeper), map == "230");
+        }
+    }
+}

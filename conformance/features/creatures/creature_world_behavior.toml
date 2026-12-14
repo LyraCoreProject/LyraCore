@@ -1333,6 +1333,16 @@ function = "all_four_reservists_assist_angerforge_and_require_him_alive"
 rung = "unit"
 
 [[tests]]
+path = "importer/src/u2_c.rs"
+function = "the_depths_imports_every_portrait_keeper_without_static_spawns"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/blackrock_depths.rs"
+function = "vault_roll_pairs_each_keeper_once_and_never_rerolls"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/u2_c.rs"
 function = "only_angerforges_four_linked_reservists_return_on_evade"
 rung = "unit"
@@ -1937,12 +1947,6 @@ description = "Creature 9237 War Master Voone: missing extra throws after misses
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/boss_warmaster_voone.cpp:154 `boss_warmaster_voone` (GetAI_boss_warmastervoone). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 9442 Dark Keeper Ofgut: missing movement or combat controls; No vmangos EventAI. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1133 `NPC_DARK_KEEPER_OFGUT`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 9458 Horde Axe Thrower: missing movement or combat controls; Refused translation: `eventai.command-condition:487`, `eventai.command:0:source-target-swap`, `eventai.command:16:parameters`. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."

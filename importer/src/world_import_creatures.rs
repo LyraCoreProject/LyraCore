@@ -1846,6 +1846,9 @@ fn formations(
 /// Creature templates and EventAI broadcasts must agree about scripted speakers.
 /// These summons have no local placement to bring them into a scoped import.
 pub(super) fn include_summoned_speakers(entries: &mut HashSet<u64>) {
+    if entries.contains(&10812) {
+        entries.extend([10813, 10390, 10391]);
+    }
     if entries.contains(&10162) {
         entries.insert(11583); // Victor Nefarius summons Nefarian.
     }
@@ -1954,9 +1957,6 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     }
     if entries.contains(&14507) {
         entries.extend([14877, 14884]);
-    }
-    if entries.contains(&10812) {
-        entries.extend([10813, 10390, 10391]);
     }
     if entries.contains(&9033) {
         entries.extend([8901, 8894]);
@@ -2182,7 +2182,7 @@ pub(crate) mod tests {
         builder.finish().remove(0)
     }
 
-    fn template_source() -> WorldSource {
+    pub(super) fn template_source() -> WorldSource {
         let connection = rusqlite::Connection::open_in_memory().unwrap();
         let fields = "entry patch unit_class level_min level_max health_multiplier damage_multiplier armor_multiplier mana_multiplier damage_variance static_flags1 static_flags2 display_total_probability display_id1 display_probability1 display_scale1 display_id2 display_probability2 display_scale2 display_id3 display_probability3 display_scale3 display_id4 display_probability4 display_scale4 faction npc_flags type pet_family rank base_attack_time gold_min gold_max pickpocket_loot_id skinning_loot_id trainer_type trainer_class spawn_spell_id totem_spell_id immunity_flags mechanic_immune_mask school_immune_mask flags_extra call_for_help_range equipment_id civilian racial_leader pet_spell_list_id mount_display_id damage_school";
         let columns = fields
@@ -2329,6 +2329,7 @@ pub(crate) mod tests {
             (3692, HashSet::from([3692, 3695])),
             (12920, HashSet::from([12920, 12923, 12924, 12925])),
             (12939, HashSet::from([12939, 12936, 12937, 12938])),
+            (10812, HashSet::from([10812, 10813, 10390, 10391])),
             (10162, HashSet::from([10162, 11583])),
             (14494, HashSet::from([14494, 14503])),
             (14531, HashSet::from([14531, 14503])),
@@ -2373,7 +2374,6 @@ pub(crate) mod tests {
             (12858, HashSet::from([12858, 12860, 12896, 12897])),
             (11152, HashSet::from([11152, 11075, 11076, 11077, 11078])),
             (14507, HashSet::from([14507, 14877, 14884])),
-            (10812, HashSet::from([10812, 10813, 10390, 10391])),
             (9033, HashSet::from([9033, 8901, 8894])),
             (3465, HashSet::from([3465])),
             (7780, HashSet::from([7780, 2691, 2694])),
