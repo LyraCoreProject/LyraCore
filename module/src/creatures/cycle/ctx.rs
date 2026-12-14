@@ -570,10 +570,8 @@ impl MotionSink for CtxWorld<'_> {
     }
     fn movement_blocked(&self, guid: u64) -> bool {
         // Confusion blocks voluntary movement, but its own walks can advance.
-        crate::spell::auras_on(self.ctx, guid).any(|a| {
-            crate::modifiers::holds_in_place(a.eff_kind, a.eff_p0)
-                && !crate::spell::flees_or_confuses(a.eff_kind, a.eff_p0, a.eff_p1)
-        }) || eventai::movement::intent(self.ctx, guid).is_some_and(|intent| intent.immobilized)
+        crate::spell::is_movement_blocked(self.ctx, guid)
+            || eventai::movement::intent(self.ctx, guid).is_some_and(|intent| intent.immobilized)
             || crate::creatures::alterac_command::rooted(self.ctx, guid)
     }
     fn movement_suppressed(&self, guid: u64) -> bool {
@@ -609,6 +607,9 @@ impl MotionSink for CtxWorld<'_> {
     }
     fn drop_leg(&mut self, guid: u64) {
         self.ctx.db.game_creature_spline().guid().delete(guid);
+        if let Some(owner) = crate::spell::charm::possessor_of(self.ctx, guid) {
+            crate::native::motion_permit::refresh_character(self.ctx, owner);
+        }
     }
 }
 
@@ -2835,8 +2836,8 @@ impl FearSink for CtxWorld<'_> {
             .chain(auras.by_kind_param().filter((A_CONTROL, M_POLY)))
             .filter(|a| crate::spell::flees_or_confuses(a.eff_kind, a.eff_p0, a.eff_p1))
             .filter_map(|a| {
-                let c = tick::feared_creature(self.ctx, a.target_guid, scope)?;
                 let confused = a.eff_p0 == M_POLY;
+                let c = tick::control_mover(self.ctx, a.target_guid, scope, confused)?;
                 if !confused && crate::spell::prevents_fleeing(self.ctx, c.guid) {
                     return None;
                 }

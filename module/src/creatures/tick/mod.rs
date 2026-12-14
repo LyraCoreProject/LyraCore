@@ -468,25 +468,36 @@ pub(crate) fn movable_creature(
     scope: &TickScope,
 ) -> Option<WorldEntity> {
     // A possessed creature moves and casts by its possessor's client.
-    feared_creature(ctx, guid, scope)
-        .filter(|c| c.unit_flags & lyracore_shared::constants::unit_flags::POSSESSED == 0)
+    living_mover(ctx, guid, scope).filter(|c| {
+        !c.is_player() && c.unit_flags & lyracore_shared::constants::unit_flags::POSSESSED == 0
+    })
 }
 
-/// A living creature a fear moves, possessed or not: vmangos `FearMovementGenerator` moves a
-/// possessed unit too.
-pub(crate) fn feared_creature(
+/// Fear also moves possessed Characters. Confusion walks Characters around their origin.
+pub(crate) fn control_mover(
     ctx: &ReducerContext,
     guid: u64,
     scope: &TickScope,
+    confused: bool,
 ) -> Option<WorldEntity> {
+    let c = living_mover(ctx, guid, scope)?;
+    if c.is_player()
+        && ((!confused && c.unit_flags & lyracore_shared::constants::unit_flags::POSSESSED == 0)
+            || c.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
+            || crate::native::is_teleporting(ctx, guid)
+            || crate::taxi::is_in_flight(ctx, guid))
+    {
+        return None;
+    }
+    Some(c)
+}
+
+fn living_mover(ctx: &ReducerContext, guid: u64, scope: &TickScope) -> Option<WorldEntity> {
     if !scope.slice().owns(guid) {
         return None;
     }
     let c = ctx.db.game_world_entity().guid().find(guid)?;
-    if c.is_player() || c.dead || !scope.covers(c.instance_id) {
-        return None;
-    }
-    Some(c)
+    (!c.dead && scope.covers(c.instance_id)).then_some(c)
 }
 
 // A delayed script can open a flee window on a healthy creature with no EventAI rule.
