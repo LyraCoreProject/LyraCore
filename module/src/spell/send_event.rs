@@ -117,6 +117,8 @@ pub(crate) fn send(
 #[derive(Debug, PartialEq, Eq)]
 enum Handler {
     Dreadsteed,
+    DreadsteedFinale,
+    DestroySpear,
     Foulweald,
     Endurance,
     WaterSample,
@@ -128,6 +130,8 @@ enum Handler {
 fn handler(event: u32, map: u32) -> Handler {
     match (event, map) {
         (8420, _) => Handler::Dreadsteed,
+        (8428, _) => Handler::DreadsteedFinale,
+        (4777, _) => Handler::DestroySpear,
         (747, _) => Handler::Endurance,
         (6721, _) => Handler::Foulweald,
         (5246, _) => Handler::WaterSample,
@@ -141,6 +145,8 @@ fn handler(event: u32, map: u32) -> Handler {
 pub(crate) fn dispatch(ctx: &ReducerContext, caster: &WorldEntity, event: u32, target: u64) {
     match handler(event, caster.map_id) {
         Handler::Dreadsteed => crate::gameobject::dreadsteed::start(ctx, caster.guid, target),
+        Handler::DreadsteedFinale => crate::gameobject::dreadsteed::summon(ctx, target),
+        Handler::DestroySpear => crate::gameobject::urok::destroy(ctx, caster, target),
         Handler::Endurance => crate::gameobject::endurance::start(ctx, caster, target),
         Handler::Foulweald => crate::gameobject::foulweald::start(ctx, target),
         Handler::WaterSample => crate::creatures::u2_d::draw_water_sample(ctx, caster),

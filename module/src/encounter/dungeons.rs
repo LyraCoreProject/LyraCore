@@ -506,7 +506,10 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
     }
     progress::died(ctx, death);
     blackrock_spire::stadium::died(ctx, death);
-    if matches!(death.entry, 15263 | 15589) {
+    if death.entry == 15589 {
+        temple::eye_died(ctx, instance);
+    }
+    if matches!(death.entry, 15263 | 15589 | 15727) {
         temple::forget(ctx, death.creature_guid);
     }
     if death.entry == 8580 && crate::instance::run_is_live(ctx, instance, TEMPLE) {

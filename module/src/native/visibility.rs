@@ -136,7 +136,7 @@ impl Shown {
                         .game_creature_ai_summon_origin()
                         .creature_guid()
                         .find(guid)
-                        .filter(|o| o.creator_guid != 0)
+                        .filter(|o| o.creator_guid != 0 || o.created_by_spell != 0)
                         .map(|o| (o.creator_guid, o.created_by_spell))
                 };
                 Subject::Unit(Box::new(Unit {

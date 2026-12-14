@@ -2852,6 +2852,15 @@ fn vmangos_creature_entries(
     if entries.contains(&11501) {
         entries.insert(14353); // King Gordok summons Mizzle, whose gossip reveals the tribute.
     }
+    if args.scope.contains_map(531) {
+        entries.extend([15589, 15800, 15802]); // Eye of C’Thun, stomach exit and flesh tentacles.
+    }
+    if args.scope.contains_map(249) {
+        entries.insert(11262); // Onyxian Whelp
+    }
+    if args.scope.contains_map(409) {
+        entries.extend([12018, 11663, 11664]); // Majordomo and his guards.
+    }
     // Chest scripts summon these creatures without a static placement.
     if args.scope.contains_map(48) {
         entries.insert(12876); // Fathom Stone summons Baron Aquanis.
@@ -2859,6 +2868,7 @@ fn vmangos_creature_entries(
     if args.scope.contains_map(429) {
         entries.extend([14482, 14483, 14502, 14504, 14506, 6066]);
         entries.insert(14351); // Ogre Tannin Basket summons a Gordok Bushwacker.
+        entries.extend([14482, 14483, 14502, 14506]); // Dreadsteed ritual waves and finale.
     }
     if args.scope.contains_map(230) {
         entries.extend([9437, 9438, 9439, 9441, 9442, 9443]); // Dark Keeper Portrait

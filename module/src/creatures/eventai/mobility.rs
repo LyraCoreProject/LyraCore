@@ -1106,6 +1106,7 @@ fn summon_contact(
 
 enum SummonKind {
     Temporary,
+    Wild(u32),
     Guardian(u32, u32),
     Scripted(u32),
     Totem { slot: u8, health: u32 },
@@ -1196,7 +1197,10 @@ fn place_summon_entity(
     if let Some(contact) = summoner.contact {
         place_at_contact(ctx, &mut entity, &mut home, location, contact);
     }
-    if !matches!(kind, SummonKind::Temporary | SummonKind::Scripted(_)) {
+    if !matches!(
+        kind,
+        SummonKind::Temporary | SummonKind::Scripted(_) | SummonKind::Wild(_)
+    ) {
         entity.owner_guid = summoner.guid;
         entity.faction_template = summoner.faction_template;
         if let Some(owner) = ctx.db.game_world_entity().guid().find(summoner.guid) {
@@ -1255,6 +1259,7 @@ fn place_summon_entity(
         }
     }
     let (creator_guid, created_by_spell) = match kind {
+        SummonKind::Wild(spell) => (0, spell),
         SummonKind::Guardian(_, spell) | SummonKind::Scripted(spell) => (summoner.guid, spell),
         _ => (0, 0),
     };
@@ -1518,7 +1523,17 @@ pub(crate) fn place_object_summon(
     ctx: &ReducerContext,
     go: &crate::GameObject,
     entry: u32,
+    location: SummonLocation,
+) -> Result<u64, String> {
+    place_object_spell_summon(ctx, go, entry, location, 0)
+}
+
+pub(crate) fn place_object_spell_summon(
+    ctx: &ReducerContext,
+    go: &crate::GameObject,
+    entry: u32,
     mut location: SummonLocation,
+    spell: u32,
 ) -> Result<u64, String> {
     let contact = summon_contact(
         &mut location,
@@ -1537,7 +1552,7 @@ pub(crate) fn place_object_summon(
         faction_template: 0,
         contact,
     };
-    create_summon(ctx, summoner, entry, location, SummonKind::Temporary)
+    create_summon(ctx, summoner, entry, location, SummonKind::Wild(spell))
 }
 
 fn create_summon(

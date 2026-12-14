@@ -323,24 +323,46 @@ pub(crate) fn update(ctx: &ReducerContext, scope: &TickScope) {
     }
 }
 
+fn fails_on_evade(entry: u32, temporary: impl FnOnce() -> bool) -> bool {
+    matches!(entry, 10442 | 10447 | 10742 | GYTH | REND) && temporary()
+}
+
 pub(crate) fn evade(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
-    if unit.map_id != MAP || unit.dead || !matches!(unit.entry, 10442 | 10447 | 10742 | GYTH | REND)
+    if unit.map_id != MAP
+        || unit.dead
+        || !fails_on_evade(unit.entry, || {
+            ctx.db
+                .game_creature_ai_summon_origin()
+                .creature_guid()
+                .find(unit.guid)
+                .is_some()
+        })
     {
         return false;
     }
     let Some(arena) = ctx.db.game_stadium().instance_id().find(unit.instance_id) else {
         return false;
     };
-    if arena.fighters.contains(&unit.guid) {
-        arena.fail(ctx);
-        return true;
+    if arena.phase == StadiumPhase::Departure {
+        return false;
     }
-    if unit.entry == REND && unit.guid != arena.rend && arena.phase == StadiumPhase::Fighting {
-        arena.fail(ctx);
+    arena.fail(ctx);
+    // Gyth summons his rider separately from the fighters owned by Nefarius.
+    if ctx.db.game_world_entity().guid().find(unit.guid).is_some() {
         let _ = mobility::force_despawn(ctx, unit.guid, 0);
-        return true;
     }
-    false
+    true
+}
+
+#[test]
+fn only_summoned_stadium_opponents_fail_the_event_on_evade() {
+    for entry in [10442, 10447, 10742, GYTH, REND] {
+        assert!(fails_on_evade(entry, || true));
+        assert!(!fails_on_evade(entry, || false));
+    }
+    for spectator in [9819, 10317, NEFARIUS] {
+        assert!(!fails_on_evade(spectator, || unreachable!()));
+    }
 }
 
 pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayload) {

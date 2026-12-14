@@ -29,6 +29,8 @@ pub fn native_vendor_stock_runtime(ctx: &ReducerContext, runtime_id: u128) -> Re
     crate::creatures::eventai::mobility::clear_on_restart(ctx);
     crate::native::logon::refresh_realms(ctx);
     crate::native::admission::reset_statistics(ctx);
+    crate::instance::blackwing_lair::restart(ctx);
+    crate::instance::molten_core::restart(ctx);
     crate::native::ticket::record_change(ctx);
     crate::game_events::announce_resumed(ctx);
     crate::guild::recover_ranks(ctx);

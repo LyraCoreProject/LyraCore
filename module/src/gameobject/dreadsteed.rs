@@ -356,6 +356,12 @@ fn defend(ctx: &ReducerContext, go: &GameObject, mut ritual: Ritual) {
         }
         if ritual.glyph == 9 && up.len() == 3 {
             finish(ctx, go, true, &ritual.flames);
+            lifecycle::schedule(
+                ctx,
+                go.guid,
+                ObjectAction::Finale(Finale::Waiting),
+                u64::MAX,
+            );
             return;
         }
         ritual.next_glyph += if ritual.glyph == 9 { 20000 } else { 45000 };
@@ -393,4 +399,123 @@ fn repaired_nodes_refresh_the_ritual_player_from_their_actual_caster() {
     assert_eq!(aura(PEDESTAL), None);
     assert_eq!(break_delay(4, 170000, 1), 70000);
     assert_eq!(break_delay(4, 210000, 1), 41000);
+}
+
+// The pedestal owns the phase, even when the circle or portal is missing.
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Finale {
+    Waiting,
+    Horse,
+    ClosePortal,
+    Lord,
+    Hostile(u64),
+    Finished,
+}
+
+fn second_part(action: &ObjectAction) -> Option<Finale> {
+    matches!(action, ObjectAction::Finale(Finale::Waiting)).then_some(Finale::Horse)
+}
+
+fn portal(ctx: &ReducerContext, pedestal: &GameObject) -> Option<GameObject> {
+    nearby(ctx, pedestal, 179681).filter(|go| {
+        (go.x - pedestal.x)
+            .hypot(go.y - pedestal.y)
+            .hypot(go.z - pedestal.z)
+            < 10.0 + 2.0 * 0.389
+    })
+}
+
+pub(crate) fn summon(ctx: &ReducerContext, target: u64) {
+    let objects = ctx.db.game_gameobject();
+    let Some(focus) = objects
+        .guid()
+        .find(target)
+        .filter(|go| go.map_id == 429 && !go.despawned)
+    else {
+        return;
+    };
+    let Some(pedestal) = super::nearest_object(
+        objects
+            .by_template_scope()
+            .filter((PEDESTAL, focus.map_id, focus.instance_id))
+            .filter(|go| !go.despawned),
+        [focus.x, focus.y, focus.z],
+        10.,
+    ) else {
+        return;
+    };
+    let Some(stage) = ctx
+        .db
+        .game_gameobject_ai_timer()
+        .go_guid()
+        .find(pedestal.guid)
+        .and_then(|row| second_part(&row.action))
+    else {
+        return;
+    };
+    lifecycle::schedule(ctx, pedestal.guid, ObjectAction::Finale(stage), 8_000_001);
+    if let Some(circle) = nearby(ctx, &pedestal, 179668) {
+        super::respawn(ctx, circle);
+        lifecycle::schedule(ctx, circle.guid, ObjectAction::Despawn, 1_000_000);
+    }
+    if let Some(portal) = portal(ctx, &pedestal) {
+        super::respawn(ctx, portal);
+    }
+}
+
+pub(super) fn finale(ctx: &ReducerContext, pedestal: &GameObject, stage: Finale) {
+    use Finale::*;
+    let spawn = |entry, x, y, orientation| {
+        place_object_summon(
+            ctx,
+            pedestal,
+            entry,
+            SummonLocation {
+                x,
+                y,
+                z: -29.4525,
+                orientation,
+                lifetime_ms: 0,
+                despawn: SummonDespawn::WithCorpse,
+            },
+        )
+    };
+    let (next, delay) = match stage {
+        Horse => {
+            let _ = spawn(14502, -39.0447, 812.591, 1.39626);
+            (ClosePortal, 2_000_000)
+        }
+        ClosePortal => {
+            if let Some(go) = portal(ctx, pedestal) {
+                super::hide(ctx, go);
+            }
+            (Lord, 8_000_001)
+        }
+        Lord => match spawn(14506, -39.5763, 812.786, 2.26893) {
+            Ok(guid) => {
+                crate::encounter::dungeons::dialogue::say_by_guid(ctx, guid, 9727);
+                (Hostile(guid), 5_000_000)
+            }
+            Err(_) => (Finished, u64::MAX),
+        },
+        Hostile(guid) => {
+            use crate::creatures::{
+                eventai::RelayFlagOperation, presentation::apply_relay_unit_flags,
+            };
+            let _ = apply_relay_unit_flags(ctx, guid, 0x100, RelayFlagOperation::Remove);
+            (Finished, u64::MAX)
+        }
+        Waiting | Finished => return,
+    };
+    lifecycle::schedule(ctx, pedestal.guid, ObjectAction::Finale(next), delay);
+}
+
+#[test]
+fn dreadsteed_second_part_consumes_only_the_waiting_phase() {
+    use Finale::*;
+    assert_eq!(second_part(&ObjectAction::Finale(Waiting)), Some(Horse));
+    for step in [Horse, ClosePortal, Lord, Hostile(5), Finished] {
+        assert_eq!(second_part(&ObjectAction::Finale(step)), None);
+    }
+    assert_eq!(second_part(&ObjectAction::RitualAura(4)), None);
 }
