@@ -119,9 +119,19 @@ def report(run):
     for (rule, op, field), cases in sorted(clusters.items(), key=lambda item: (-len(item[1]), str(item[0]))):
         location = {397: "complete_quest_screen", 401: "choose_reward", 382: "accept_notice",
                     358: "choose_reward", 169: "send_log_changes"}.get(op, "evaluations")
-        queue.append((len(cases), rule, op, field, min(cases), "module/src/native/quest.rs::" + location,
-                      "src/game/Handlers/QuestHandler.cpp"))
-    table("clusters.tsv", "scenarios rule opcode field example suspected_lyra reference", queue)
+        lyra = "module/src/native/quest.rs::" + location
+        vm = "src/game/Handlers/QuestHandler.cpp"
+        lead = "inspect"
+        if op == 292:
+            lyra = "module/src/reputation.rs::gain_reputation"
+            vm = "src/game/Objects/Player.cpp::RewardReputation"
+            lead = "verify faction and Diplomacy fixtures"
+        if op == 392:
+            lyra = "crates/lyracore-protocol/src/codec/quest.rs::build_quest_details_raw"
+            vm = "src/game/Server/Packets/Quest.cpp:385"
+            lead = "zero-filled detail emotes" if field.startswith("emotes.") else "verify follow-up reward fixtures"
+        queue.append((len(cases), rule, op, field, min(cases), lyra, vm, lead))
+    table("clusters.tsv", "scenarios rule opcode field example suspected_lyra reference lead", queue)
     completed = [r for r in results if r[2] in ("pass", "fail")]
     passed = sum(r[2] == "pass" for r in completed)
     n = len(completed)
