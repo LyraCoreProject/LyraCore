@@ -343,13 +343,23 @@ pub(super) fn equipment(ctx: &ReducerContext, guid: u64) -> Vec<codec::ItemInsta
         .collect()
 }
 
-pub(super) fn quests(ctx: &ReducerContext, guid: u64) -> Vec<codec::update_mask::QuestLogSlot> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum QuestProjection {
+    Fresh,
+    Live,
+}
+
+pub(super) fn quests(
+    ctx: &ReducerContext,
+    guid: u64,
+    projection: QuestProjection,
+) -> Vec<codec::update_mask::QuestLogSlot> {
     crate::quest::quest_log_entries(ctx, guid)
         .into_iter()
         .enumerate()
         .filter_map(|(slot, entry)| {
             crate::quest::character_quest_row(ctx, guid, entry)
-                .map(|quest| quest_slot(ctx, &quest, slot as u8))
+                .map(|quest| quest_slot(ctx, &quest, slot as u8, projection))
         })
         .collect()
 }
@@ -358,8 +368,9 @@ pub(super) fn quest_slot(
     ctx: &ReducerContext,
     quest: &crate::quest::CharacterQuest,
     slot: u8,
+    projection: QuestProjection,
 ) -> codec::update_mask::QuestLogSlot {
-    use crate::quest::{game_quest_objective, objective_kind};
+    use crate::quest::game_quest_objective;
     const QUEST_STATE_FAIL: u8 = 2;
     // Player::FailQuest replaces the absolute expiration time with 1.
     let (state, timer) = if quest.failed {
@@ -382,13 +393,12 @@ pub(super) fn quest_slot(
         let Some(count) = counts.get_mut(usize::from(objective.obj_index)) else {
             continue;
         };
-        match objective.kind {
-            // vmangos `ItemAddedQuestCheck` skips the counter for the quest's source item.
-            objective_kind::COLLECT_ITEM if objective.target_entry == source_item => *count = 0,
-            // vmangos `AreaExploredOrEventHappens` sets the quest state and no slot counter.
-            objective_kind::EXPLORE_AREATRIGGER => *count = 0,
-            _ => {}
-        }
+        *count = projected_count(
+            projection,
+            objective.kind,
+            objective.target_entry == source_item,
+            *count,
+        );
     }
     codec::update_mask::QuestLogSlot {
         slot,
@@ -396,6 +406,33 @@ pub(super) fn quest_slot(
         state,
         counts,
         timer,
+    }
+}
+
+// Player::_LoadQuestStatus restores creature and GameObject counters. Only a
+// live SendQuestUpdateAddItem writes a delivery counter into the packed field.
+fn projected_count(projection: QuestProjection, kind: u8, source_item: bool, count: u32) -> u32 {
+    use crate::quest::objective_kind;
+    match kind {
+        objective_kind::COLLECT_ITEM if projection == QuestProjection::Fresh || source_item => 0,
+        objective_kind::EXPLORE_AREATRIGGER => 0,
+        _ => count,
+    }
+}
+
+#[test]
+fn fresh_quest_fields_omit_delivery_counts_but_live_gains_and_kills_retain_them() {
+    use crate::quest::objective_kind::{COLLECT_ITEM, KILL_CREATURE};
+    use QuestProjection::{Fresh, Live};
+    for (quest, count) in [(11, 8), (20, 10), (34, 1)] {
+        assert_eq!(
+            projected_count(Fresh, COLLECT_ITEM, false, count),
+            0,
+            "quest {quest}"
+        );
+        assert_eq!(projected_count(Live, COLLECT_ITEM, false, count), count);
+        assert_eq!(projected_count(Live, COLLECT_ITEM, true, count), 0);
+        assert_eq!(projected_count(Fresh, KILL_CREATURE, false, count), count);
     }
 }
 

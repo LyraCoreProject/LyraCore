@@ -826,16 +826,21 @@ pub(super) fn receive(
             {
                 return Ok(());
             }
-            let before = super::view::quests(ctx, guid);
+            let before = super::view::quests(ctx, guid, super::view::QuestProjection::Live);
             let mut entries = quest_log_entries(ctx, guid);
             entries.swap(usize::from(q.slot1), usize::from(q.slot2));
             save_quest_log(ctx, guid, entries);
-            send_log_changes(ctx, guid, &before, &super::view::quests(ctx, guid));
+            send_log_changes(
+                ctx,
+                guid,
+                &before,
+                &super::view::quests(ctx, guid, super::view::QuestProjection::Live),
+            );
             Vec::new()
         }
         ClientOpcodeMessage::CMSG_QUESTLOG_REMOVE_QUEST(q) => {
             super::settled_actor(ctx, guid)?;
-            if let Some(slot) = super::view::quests(ctx, guid)
+            if let Some(slot) = super::view::quests(ctx, guid, super::view::QuestProjection::Live)
                 .into_iter()
                 .find(|slot| slot.slot == q.slot)
             {
@@ -873,7 +878,7 @@ fn refresh_states(ctx: &ReducerContext, guid: u64, quests: &[u32]) {
     }
     super::object::refresh_quest_chests(ctx, guid);
     let mut changes = UpdateMaskValues::new();
-    for slot in super::view::quests(ctx, guid) {
+    for slot in super::view::quests(ctx, guid, super::view::QuestProjection::Live) {
         if quests.contains(&slot.quest_id) {
             let field = quest_log_field(u16::from(slot.slot), 1);
             changes.set_u32(field, pack_quest_counts(&slot.counts, slot.state));
@@ -968,7 +973,9 @@ pub(crate) fn changed(
     let in_slot = |quest: Option<&CharacterQuest>| {
         quest
             .filter(|quest| !quest.rewarded && usize::from(slot) < MAX_QUEST_LOG_SIZE)
-            .map(|quest| super::view::quest_slot(ctx, quest, slot))
+            .map(|quest| {
+                super::view::quest_slot(ctx, quest, slot, super::view::QuestProjection::Live)
+            })
     };
     let before: Vec<_> = in_slot(old).into_iter().collect();
     let after: Vec<_> = in_slot(new)
@@ -985,8 +992,9 @@ pub(crate) fn changed(
                 .get(usize::from(slot))
                 .copied()
                 .filter(|entry| *entry != 0)?;
-            crate::quest::character_quest_row(ctx, row.character_guid, entry)
-                .map(|quest| super::view::quest_slot(ctx, &quest, slot))
+            crate::quest::character_quest_row(ctx, row.character_guid, entry).map(|quest| {
+                super::view::quest_slot(ctx, &quest, slot, super::view::QuestProjection::Live)
+            })
         })
         .into_iter()
         .collect();
