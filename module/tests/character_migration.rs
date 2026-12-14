@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 mod support;
 
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
