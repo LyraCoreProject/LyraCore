@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/eventai/relay/start_for_all.rs", function = "lunar_firecrackers_start_independently_in_cell_order", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_the_door_timer_and_object_selectors", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "activation_accepts_a_spellless_trap_with_animation_or_charges", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "direct_and_delayed_commands_keep_inherited_objects_after_a_swap", rung = "unit" },
@@ -734,12 +735,6 @@ description = "Both compilers support idle, random and ordinary waypoint default
 path = "module/src/creatures/eventai/movement.rs"
 symbol = "apply"
 evidence = "World Source 46417908, patch 10. Movement script 56851 switches to eight-yard wandering and back to waypoints under condition 120. Creature AI scripts 1763503 and 1799503 force five-yard wandering and also require commands 68 and 79. See vmangos d9173eca Map::ScriptCommand_SetDefaultMovement and MotionMaster::InitializeNewDefault."
-
-[[known_gaps]]
-description = "Both compilers translate command 68 and queue a generic script for each matching object with the final target. A refused child still blocks its callers. Lunar Festival scripts 1589101 and 1589201 pass each matching GameObject as the child source. Condition 7779 filters firecrackers before command 13 uses the inherited target as the user."
-path = "module/src/creatures/eventai/relay/start_for_all.rs"
-symbol = "queue"
-evidence = "World Source 46417908, patch 10. Of 35 rows, 32 select creatures, two select GameObjects and Sethir 690902 selects players within 15 yards. Generic 48842 includes dead Incarcerators and movement 243501 searches 500 yards. See vmangos d9173eca Map::ScriptCommand_StartScriptForAll, AllWorldObjectsInRange and WorldObject::IsWithinDist."
 
 [[known_gaps]]
 description = "Both compilers translate command 71 for static creature spawns. The Module removes the old life and arms the ordinary respawn tick. It cannot recreate temporary summons or pets. Teardown cancels source-bound scripts and does not replay the JUST_DIED transition for living creatures."

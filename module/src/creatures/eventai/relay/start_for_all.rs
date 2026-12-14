@@ -84,6 +84,7 @@ impl StartForAll {
         catalogue_version: u64,
     ) -> Result<(), String> {
         let mut sources = Vec::new();
+        let mut area = Vec::new();
         if self.kind == ScriptObjectKind::Group {
             sources = group_sources(ctx, actor, scope)?;
         } else if let ScriptObjectKind::Zone(ScriptZone { id, with_pets }) = self.kind {
@@ -109,7 +110,7 @@ impl StartForAll {
                 if self.matches(ScriptObjectKind::GameObjects, object.template_entry)
                     && self.contains(&center, object.x, object.y, OBJECT_RADIUS)
                 {
-                    sources.push(object.guid);
+                    area.push((object.guid, object.x, object.y, false, false));
                 }
             });
         } else {
@@ -135,7 +136,13 @@ impl StartForAll {
                 let at = crate::world::position(ctx, &unit);
                 let size = crate::combat::reach::bounding_radius(ctx, &unit);
                 if self.contains(&center, at.x, at.y, size) {
-                    sources.push(unit.guid);
+                    area.push((
+                        unit.guid,
+                        at.x,
+                        at.y,
+                        unit.is_player() || unit.owner_guid != 0,
+                        unit.is_player(),
+                    ));
                 }
             }
         }
@@ -143,13 +150,35 @@ impl StartForAll {
             self.kind,
             ScriptObjectKind::Group | ScriptObjectKind::Zone(_)
         ) {
-            sources.sort_unstable();
+            // Map::ScriptCommand_StartScriptForAll starts independent children in cell
+            // visitor order. A missing participant in one must not cancel the others.
+            for source in area_sources(
+                center.position.x,
+                center.position.y,
+                self.radius as f32 + center.radius,
+                area,
+            ) {
+                let _ = queue_script(ctx, self.relay_id, source, target, Some(catalogue_version));
+            }
+            return Ok(());
         }
         for source in sources {
             queue_script(ctx, self.relay_id, source, target, Some(catalogue_version))?;
         }
         Ok(())
     }
+}
+
+fn area_sources(
+    x: f32,
+    y: f32,
+    radius: f32,
+    area: Vec<(u64, f32, f32, bool, bool)>,
+) -> impl Iterator<Item = u64> {
+    super::super::friendly::ordered_visitors(x, y, radius, area, |&(_, x, y, world, player)| {
+        (x, y, world, player)
+    })
+    .map(|row| row.0)
 }
 
 fn group_sources(ctx: &ReducerContext, actor: u64, scope: (u32, u64)) -> Result<Vec<u64>, String> {
@@ -215,6 +244,19 @@ fn group_peers(source: u64, leader: u64, members: impl Iterator<Item = u64>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lunar_firecrackers_start_independently_in_cell_order() {
+        let objects = vec![
+            (10, -1., 1., false, false),
+            (91, 2., 1., false, false),
+            (92, 3., 2., false, false),
+        ];
+        assert_eq!(
+            area_sources(1., 1., 25., objects).collect::<Vec<_>>(),
+            [92, 91, 10]
+        );
+    }
 
     #[test]
     fn group_scripts_can_reach_corpses_only_in_the_original_instance() {
