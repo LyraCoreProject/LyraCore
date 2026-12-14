@@ -81,7 +81,7 @@ pub fn wake_creature_spell_list(ctx: &ReducerContext, wake: CreatureSpellListWak
             .scheduled_id()
             .delete(wake.scheduled_id)
     {
-        crate::pass::run(ctx, || super::cycle::wake_list(ctx, wake.actor));
+        super::cycle::wake_list(ctx, wake.actor);
     }
 }
 

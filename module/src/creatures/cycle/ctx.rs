@@ -166,7 +166,12 @@ pub(crate) fn stealth_relocated(ctx: &ReducerContext, mover: &WorldEntity, old_f
     }
     if let Some(character) = ctx.db.game_world_entity().guid().find(mover.guid) {
         // Small moves need not have crossed the position persistence threshold.
-        notice_character(ctx, &character, Position::stored(mover), Some(old_flags));
+        notice_character(
+            ctx,
+            &character,
+            crate::world::position(ctx, mover),
+            Some(old_flags),
+        );
     }
 }
 
