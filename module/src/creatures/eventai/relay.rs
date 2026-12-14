@@ -1444,12 +1444,13 @@ fn validate_definition_dependencies(
                     ));
                 }
                 RelayInstruction::SetGossipMenu(menu)
-                    if ctx
-                        .db
-                        .game_gossip_menu_profile()
-                        .menu_id()
-                        .find(menu.menu_id)
-                        .is_none() =>
+                    if menu.menu_id != 0
+                        && ctx
+                            .db
+                            .game_gossip_menu_profile()
+                            .menu_id()
+                            .find(menu.menu_id)
+                            .is_none() =>
                 {
                     return Err(missing_dependency(
                         definition,

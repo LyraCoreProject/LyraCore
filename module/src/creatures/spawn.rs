@@ -182,12 +182,13 @@ pub(crate) fn set_creature_gossip_menu(
         .find(creature_guid)
         .filter(|entity| !entity.is_player() && !entity.dead)
         .ok_or_else(|| format!("gossip creature {creature_guid} is unavailable"))?;
-    if ctx
-        .db
-        .game_gossip_menu_profile()
-        .menu_id()
-        .find(menu_id)
-        .is_none()
+    if menu_id != 0
+        && ctx
+            .db
+            .game_gossip_menu_profile()
+            .menu_id()
+            .find(menu_id)
+            .is_none()
     {
         return Err(format!("gossip menu profile {menu_id} is missing"));
     }

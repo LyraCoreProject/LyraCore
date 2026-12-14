@@ -170,12 +170,13 @@ fn validate_definition_dependencies(
                     CreatureInstruction::Presentation(
                         CreaturePresentationInstruction::SetGossipMenu { menu_id },
                     ) => {
-                        if ctx
-                            .db
-                            .game_gossip_menu_profile()
-                            .menu_id()
-                            .find(*menu_id)
-                            .is_none()
+                        if *menu_id != 0
+                            && ctx
+                                .db
+                                .game_gossip_menu_profile()
+                                .menu_id()
+                                .find(*menu_id)
+                                .is_none()
                         {
                             return Err(format!(
                                 "EventAI rule {rule_id} needs gossip menu {menu_id}"
@@ -1441,7 +1442,7 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
         )),
         ["set-gossip-menu", menu] => Ok(CreatureInstruction::Presentation(
             CreaturePresentationInstruction::SetGossipMenu {
-                menu_id: nonzero_u32(menu, "gossip menu")?,
+                menu_id: parse_u32(menu)?,
             },
         )),
         ["script-display", action, mode, id] => Ok(CreatureInstruction::Presentation(
@@ -2904,7 +2905,7 @@ mod tests {
                 menu_id: 6931
             })
         );
-        assert!(parse_instruction("set-gossip-menu:0").is_err());
+        assert!(parse_instruction("set-gossip-menu:0").is_ok());
         assert!(parse_instruction("set-gossip-menu:-1").is_err());
     }
 

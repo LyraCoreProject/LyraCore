@@ -472,7 +472,7 @@ fn send_menu(
             })
             .collect()
     } else {
-        profile_options(ctx, source)
+        profile_options(ctx, crate::gossip::profile_key(source))
     };
     options.sort_by_key(|(index, option)| (*index, option.row_id));
     // Quests and the synthesized service options belong to the menu the creature opens with.
