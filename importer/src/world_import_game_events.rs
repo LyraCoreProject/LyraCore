@@ -100,7 +100,7 @@ fn definitions(dump: &(impl TableRows + ?Sized)) -> Result<BTreeMap<u32, Row>> {
     let mut rows = BTreeMap::new();
     for row in parse_table(dump, "game_event")?.iter() {
         let entry: u32 = row.number("entry")?;
-        if entry == 0 {
+        if entry == 0 || row.number::<u32>("length")? == 0 {
             continue;
         }
         let start = source_time_secs(row.text("start_time")?)?;
@@ -108,7 +108,11 @@ fn definitions(dump: &(impl TableRows + ?Sized)) -> Result<BTreeMap<u32, Row>> {
         let occurrence: u32 = row.number("occurence")?;
         let length: u32 = row.number("length")?;
         let scripted = row.number::<u8>("hardcoded")? != 0;
-        let disabled = row.number::<u8>("disabled")? != 0;
+        let min = row.number::<u32>("patch_min")?;
+        let max = row.number::<u32>("patch_max")?;
+        // Invalid ranges use the reference's full 0..=10 range.
+        let disabled = row.number::<u8>("disabled")? != 0
+            || (min <= max && max <= 10 && !(min..=max).contains(&crate::source_selection::PATCH));
         let description = row.optional_text("description")?.unwrap_or_default();
         let row = definition(
             entry,
@@ -154,7 +158,7 @@ fn signed_links(dump: &(impl TableRows + ?Sized), table: &str) -> Result<Vec<(u3
         let guid: u32 = row.number("guid")?;
         let event: i32 = row.number("event")?;
         if event == 0 {
-            bail!("{table} {guid}: event zero");
+            continue;
         }
         links.push((guid, event));
     }
@@ -350,12 +354,7 @@ fn mail_sources(
     dump: &(impl TableRows + ?Sized),
     creature_templates: BTreeSet<u32>,
 ) -> Result<MailSources> {
-    let mut events = BTreeSet::new();
-    for row in parse_table(dump, "game_event")?.iter() {
-        if row.number::<u32>("length")? > 0 {
-            events.insert(row.number("entry")?);
-        }
-    }
+    let events = creature_population::valid_events(dump)?;
     Ok(MailSources {
         events,
         quests: entries(dump, "quest_template")?,
@@ -399,7 +398,9 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
     }
     resolve_object_links(
         &mut links,
-        signed_links(dump, "game_event_gameobject")?,
+        signed_links(dump, "game_event_gameobject")?
+            .into_iter()
+            .filter(|(_, event)| definitions.contains_key(&event.unsigned_abs())),
         |guid| match (kept.contains(&guid), pools.owns(guid), pools.root_of(guid)) {
             (false, _, _) | (true, true, None) => Placement::Absent,
             (true, true, Some(root)) => Placement::Pooled { root },
@@ -411,10 +412,13 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
         parse_table(dump, "game_event_quest")?
             .iter()
             .map(|row| Ok((row.number("quest")?, row.number("event")?)))
-            .collect::<Result<Vec<_>>>()?,
+            .collect::<Result<Vec<_>>>()?
+            .into_iter()
+            .filter(|(_, event)| definitions.contains_key(event)),
     );
     let creature_templates = entries(dump, "creature_template")?;
-    let rows = source_creature_data(dump)?;
+    let mut rows = source_creature_data(dump)?;
+    rows.retain(|row| definitions.contains_key(&row.event));
     // ObjectMgr::GetCreatureDisplayInfoRandomGender only substitutes an existing addon.
     let mut alternates = BTreeMap::new();
     if rows.iter().any(|row| row.display != 0) {
@@ -501,27 +505,12 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
 /// The family's loads: definitions, links, event pools, quests, creature data and mails, then the
 /// cleared statuses.
 fn event_loads(
-    mut definitions: BTreeMap<u32, Row>,
+    definitions: BTreeMap<u32, Row>,
     links: &Links,
     quests: &BTreeMap<u32, u32>,
     event_creatures: &CreatureDataPlan,
     mails: &[EventMail],
 ) -> Vec<TableLoad> {
-    // An event the World Source leaves out for patch 1.12 is disabled, as vmangos disables it, so
-    // its spawns stay hidden and its quests are not offered.
-    let linked = links
-        .spawns
-        .iter()
-        .map(|&(_, event, _)| event)
-        .chain(links.pools.values().copied())
-        .chain(quests.values().copied())
-        .chain(event_creatures.rows.iter().map(|data| data.event));
-    for event in linked {
-        definitions
-            .entry(event)
-            .or_insert_with(|| definition(event, (0, 0), (0, 0), 0, false, true, ""));
-    }
-
     let link_rows: Vec<Row> = links
         .spawns
         .iter()
@@ -816,22 +805,22 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_game_event_keeps_its_holiday_and_a_missing_event_has_none() {
+    fn a_game_event_keeps_its_holiday_and_invalid_events_are_absent() {
         let events = crate::load::loaded_text(&sample_loads(), "game_event");
         assert!(events[0].ends_with("holiday_id=301"));
-        assert!(events[1].ends_with("holiday_id=0"));
+        assert_eq!(events.len(), 1);
     }
 
     /// One load of every table the `events` family builds, each with rows but the cleared
-    /// statuses. Quest 101 links event 8, which the World Source leaves out, so `game_event` also
-    /// holds its disabled row.
+    /// statuses.
     pub(crate) fn sample_loads() -> Vec<TableLoad> {
         let source = crate::world_source::fixture_sql(
             "CREATE TABLE game_event (entry INTEGER, start_time TEXT, end_time TEXT,
                 occurence INTEGER, length INTEGER, holiday INTEGER, hardcoded INTEGER, disabled INTEGER,
                 description TEXT, patch_min INTEGER, patch_max INTEGER);
              INSERT INTO game_event VALUES
-                (7,'2006-01-01 06:00:00','2030-12-31 06:00:00',10080,240,301,0,0,'Fishing Extravaganza',0,10);",
+                (7,'2006-01-01 06:00:00','2030-12-31 06:00:00',10080,240,301,0,0,'Fishing Extravaganza',0,10),
+                (8,'2006-01-01 06:00:00','2030-12-31 06:00:00',10080,0,0,0,0,'Invalid',0,10);",
         );
         let mut links = resolved(&[(5, 7), (6, 7)], |guid| match guid {
             5 => Placement::Static,
@@ -848,7 +837,7 @@ pub(crate) mod tests {
         event_loads(
             definitions(&source).unwrap(),
             &links,
-            &event_quests([(100, 7), (101, 8)]),
+            &event_quests([(100, 7), (101, 7)]),
             &creature_data_of(&[source_row(77, 7, 15_724, 0, 26_115)]),
             &mails,
         )

@@ -627,6 +627,31 @@ impl Calendar {
     }
 }
 
+fn announce_start(ctx: &ReducerContext, event_entry: u32, recipients: &mut Option<Vec<u64>>) {
+    if let Some(event) = ctx.db.game_event().event_entry().find(event_entry) {
+        let players =
+            recipients.get_or_insert_with(|| crate::native::world_session_characters(ctx));
+        for &guid in players.iter() {
+            let _ = crate::chat::emit_system_message(ctx, guid, event.description.clone());
+        }
+    }
+}
+
+// GameEventMgr::ApplyNewEvent announces on resume too, without a new mail edge.
+pub(crate) fn announce_resumed(ctx: &ReducerContext) {
+    use mail::game_event_started;
+    if ctx.db.game_event_announcements().id().find(0u8).is_none() {
+        return;
+    }
+    let calendar = Calendar::load(ctx);
+    let mut recipients = None;
+    for event in ctx.db.game_event_started().iter() {
+        if calendar.state(event.event_entry) == GameEventState::Active {
+            announce_start(ctx, event.event_entry, &mut recipients);
+        }
+    }
+}
+
 /// Queues the mail of each event that started and sends a budget of the queued letters, then brings
 /// the spawns, pools and creature data of every event whose state is not yet applied toward that
 /// state, through the spawn lifecycle; docs/schema.md#game-events.
@@ -650,13 +675,7 @@ fn reconcile_within(ctx: &ReducerContext, mut budget: usize) {
             scourge::zone_changed(ctx, event_entry, !was_running);
         }
         if announce && !was_running && state == GameEventState::Active {
-            if let Some(event) = ctx.db.game_event().event_entry().find(event_entry) {
-                let players =
-                    recipients.get_or_insert_with(|| crate::native::world_session_characters(ctx));
-                for &guid in players.iter() {
-                    let _ = crate::chat::emit_system_message(ctx, guid, event.description.clone());
-                }
-            }
+            announce_start(ctx, event_entry, &mut recipients);
         }
         let status = retarget(
             statuses.event_entry().find(event_entry),

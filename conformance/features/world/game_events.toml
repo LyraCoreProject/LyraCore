@@ -31,6 +31,8 @@ scenarios = [
 ]
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "midsummer_guards_the_bonfire_despawn_and_all_six_capital_trap_relays", rung = "unit" },
+    { path = "importer/src/creature_population.rs", function = "only_defined_nonzero_duration_events_gate_spawns_even_outside_the_patch", rung = "unit" },
     { path = "module/tests/game_events.rs", function = "a_running_instances_copy_of_an_event_object_follows_the_event", rung = "durable_module" },
     { path = "module/tests/quest_gossip_scripts.rs", function = "quest_hello_runs_the_greeting_for_gossip_and_lists_but_skips_a_single_quest", rung = "durable_module" },
     { path = "module/tests/conformance/quest_turn_in.rs", function = "a_collector_counts_only_paid_supplies_and_cheers_after_the_completion_popup", rung = "durable_module" },
@@ -234,22 +236,10 @@ symbol = "resolved_state"
 evidence = "vmangos HardcodedEvents.cpp ElementalInvasion, DragonsOfNightmare, ScourgeInvasionEvent and WarEffortEvent, scripts/world/scourge_invasion.cpp PallidHorrorAI and SelectRandomFlameshockerSpawnTarget, scripts/world/elemental_invasions.cpp and world_event_wareffort.cpp."
 
 [[known_gaps]]
-description = "A link or event quest whose event vmangos does not load (absent from game_event, or zero length) is ignored there, so the spawn shows and the quest is offered all year; here the event is unscheduled, so they stay hidden. Patch selection leaves out-of-patch events absent too, which vmangos loads disabled, so the import cannot tell the two apart. The pinned World Source has no such link or quest."
-path = "importer/src/world_import_game_events.rs"
-symbol = "plan"
-evidence = "vmangos GameEventMgr::LoadFromDB and GameEventMgr::IsValidEvent at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
-
-[[known_gaps]]
 description = "An Operator start or stop holds on the Shard that took it; other Shards of the Realm follow their own calendar or holds."
 path = "module/src/game_events.rs"
 symbol = "debug_event_start"
 evidence = "vmangos GameEventMgr::StartEvent runs for the whole world server at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
-
-[[known_gaps]]
-description = "A script command's Game Event condition is not evaluated. Two enabled patch-10 events use this mechanism. The pinned World Source uses it in 4 creature_ai_scripts commands (Darkmaster Gandling, the Midsummer Bonfire, Bloodmage Thalnos), whose rules the import leaves out because a command keeps only a condition that is always true, and in 6 quest_end_scripts rows, which are not imported."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_event"
-evidence = "conditions type 12 counted per condition_id user in the pinned World Source; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 ConditionEntry::Meets CONDITION_ACTIVE_GAME_EVENT."
 
 [[known_gaps]]
 description = "Each Shard follows its own event starts, so a Character that changes Shard can get an event's start letter twice or not at all: a Transfer under way while the two Shards' passes see the start, a Transfer that ends while a mailing is queued, or two Shards with different Operator holds, can mail it from both or neither. The Reference Server is one world server that mails each Character once per start."
@@ -262,9 +252,3 @@ description = "An Operator start or stop of a scheduled Game Event survives rest
 path = "module/src/game_events.rs"
 symbol = "hold"
 evidence = "vmangos d9173eca src/game/GameEventMgr.cpp:72-113,673-695,725-745 GameEventMgr::StartEvent and StopEvent adjust in-memory dates. Initialize and Update use the prior active list for resume only after CheckOneGameEvent succeeds. hold stores game_event_override and Calendar::load passes it to event_state ahead of the calendar."
-
-[[known_gaps]]
-description = "Operator-enabled Game Event announcements send the description to online players on this Shard at start. A restart that resumes an active event does not repeat the announcement."
-path = "module/src/game_events.rs"
-symbol = "reconcile_within"
-evidence = "vmangos d9173eca src/game/World.cpp:738 and src/game/GameEventMgr.cpp:783-805 GameEventMgr::ApplyNewEvent gates SendWorldText on Event.Announce independently of resume. reconcile_within announces the start edge recorded by game_event_started, which survives restart."

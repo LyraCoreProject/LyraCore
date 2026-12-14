@@ -2090,6 +2090,66 @@ mod tests {
     }
 
     #[test]
+    fn midsummer_guards_the_bonfire_despawn_and_all_six_capital_trap_relays() {
+        let mut source = source();
+        script_conditions(
+            &mut source,
+            "(308,12,1,0,0,0,0),(309,12,1,0,0,0,1),
+        (201,4,1519,0,0,0,0),(207,4,1497,0,0,0,0),(202,4,1638,0,0,0,0),
+        (199,4,1537,0,0,0,0),(204,4,1637,0,0,0,0),(991,33,1,0,0,0,0),
+        (1520,-1,201,308,0,0,0),(1498,-1,207,308,0,0,0),(1639,-1,202,308,0,0,0),
+        (1538,-1,199,308,0,0,0),(1640,-1,204,308,0,0,0),(1659,-1,308,991,0,0,0)",
+        );
+        let mut despawn = step(18, [0; 4]);
+        despawn.flags = TARGET_SELF;
+        despawn.condition = 309;
+        source.scripts.insert(1659203, vec![despawn]);
+        source.spells.insert(29235);
+        source
+            .world
+            .object_types
+            .insert(181431, (lyracore_shared::constants::go_type::TRAP, 29235));
+        source.world.gameobject_templates.insert(181431);
+        let mut starts = Vec::new();
+        for (id, condition, first, last) in [
+            (9330, 1520, 36920, 36947),
+            (9326, 1498, 36962, 36987),
+            (9325, 1639, 36988, 37005),
+            (9331, 1538, 36948, 36961),
+            (9324, 1640, 37006, 37033),
+            (9332, 1659, 37034, 37064),
+        ] {
+            let mut start = launch_script(id);
+            start.condition = condition;
+            starts.push(start);
+            let traps = (first..=last)
+                .map(|spawn| {
+                    source.world.gameobject_spawns.insert(spawn, 181431);
+                    aimed(13, [0; 4], (14, [spawn, 0]), 0)
+                })
+                .collect();
+            start_from(&mut source, ScriptTable::Generic, id, traps);
+        }
+        start_from(&mut source, ScriptTable::QuestEnd, 9323, starts);
+        let entries = HashSet::from([16592, 16817, 16818]);
+        let scripts = Scripts::compile(&source, &entries);
+        let mut idle = event([1659203, 0, 0]);
+        idle.entry = 16592;
+        idle.kind = 1;
+        idle.condition = 309;
+        idle.params = [0, 0, 12000, 12000];
+        let (_, compiled) = source.compile_event(&idle, &entries, &scripts).unwrap();
+        assert_eq!(compiled.guards, [309]);
+        assert_eq!(compiled.instructions, ["force-despawn:0"]);
+        let root = ScriptTable::QuestEnd.relay_id(9323).unwrap();
+        assert_eq!(scripts.closure([root]).unwrap().len(), 7);
+        let script = scripts.definitions[&root].encode(root);
+        for condition in [1520, 1498, 1639, 1538, 1640, 1659] {
+            assert!(script.contains(&format!("skip-unless:{condition}")));
+        }
+    }
+
+    #[test]
     fn thalnos_keeps_the_scorn_event_guard_and_three_voiced_lines() {
         let mut source = source();
         script_conditions(&mut source, "(14693,12,17,0,0,0,0)");
