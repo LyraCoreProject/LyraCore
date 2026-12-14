@@ -927,6 +927,8 @@ mod tests {
             guid: lyracore_shared::guid::creature(15901, 1),
             entry: 15901,
             type_mask: 9,
+            // Warrior class, so the unit create passes its class check.
+            unit_bytes_0: 0x0000_0100,
             scale_x: 1.,
             level: 1,
             health: 1,
