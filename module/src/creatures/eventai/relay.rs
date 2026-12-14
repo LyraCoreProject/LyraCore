@@ -2173,7 +2173,7 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
     }
     let fields = encoded.split(':').collect::<Vec<_>>();
     match fields.as_slice() {
-        ["instance-guid" | "eternal-flames", ..] => {
+        ["instance-guid" | "eternal-flames" | "instance-encounter", ..] => {
             crate::encounter::script::InstanceWrite::parse(&fields)
                 .map(RelayInstruction::InstanceWrite)
         }
@@ -3039,12 +3039,19 @@ fn apply_leaf(
     participants: RelayParticipants,
     instruction: &RelayInstruction,
 ) -> Result<(), String> {
-    // A delayed map-only load can outlive both original participants.
-    if let RelayInstruction::CreatureGroup(command @ GroupCommand::Load(_)) = instruction {
-        if participants.source == RelaySubject::Source
-            && participants.target == RelaySubject::OptionalSelected
-        {
-            return command.apply(ctx, run, 0, 0);
+    // Map-only commands can outlive both original participants. Explicit
+    // searches and swaps still go through normal participant resolution.
+    if participants.source == RelaySubject::Source
+        && participants.target == RelaySubject::OptionalSelected
+    {
+        match instruction {
+            RelayInstruction::InstanceWrite(write) if write.encounter_map().is_some() => {
+                return write.apply(ctx, run.map_id, run.instance_id, 0);
+            }
+            RelayInstruction::CreatureGroup(command @ GroupCommand::Load(_)) => {
+                return command.apply(ctx, run, 0, 0);
+            }
+            _ => {}
         }
     }
     // A named spawn need not have a WorldEntity between decay and respawn.
@@ -5122,6 +5129,39 @@ fn parse_f32(value: &str) -> Result<f32, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generic_encounter_writes_translate_native_states_and_preserve_squad_signals() {
+        use crate::encounter::{
+            script::InstanceWrite, EncounterSignal::*, ENCOUNTER_DONE, ENCOUNTER_FAILED,
+            ENCOUNTER_IN_PROGRESS,
+        };
+        for (state, native, signal) in [
+            (1, ENCOUNTER_IN_PROGRESS, Begin),
+            (2, ENCOUNTER_FAILED, Fail),
+            (3, ENCOUNTER_DONE, Complete),
+        ] {
+            for (name, map, write) in [
+                ("darkreaver", 289, InstanceWrite::Darkreaver(native)),
+                ("avatar", 109, InstanceWrite::Avatar(signal)),
+                ("andorov", 509, InstanceWrite::Andorov(signal)),
+            ] {
+                assert_eq!(write.encounter_map(), Some(map));
+                assert_eq!(
+                    parse_instruction(&format!("instance-encounter:{name}:{state}")),
+                    Ok(RelayInstruction::InstanceWrite(write))
+                );
+            }
+        }
+        assert_eq!(InstanceWrite::Emberseer.encounter_map(), Some(229));
+        assert_eq!(
+            parse_instruction("instance-encounter:emberseer:3"),
+            Ok(RelayInstruction::InstanceWrite(InstanceWrite::Emberseer))
+        );
+        for invalid in ["emberseer:2", "rajaxx:3", "andorov:4", "avatar:0"] {
+            assert!(parse_instruction(&format!("instance-encounter:{invalid}")).is_err());
+        }
+    }
 
     #[test]
     fn delayed_instance_writes_and_runes_keep_the_resolved_participants() {

@@ -375,6 +375,21 @@ pub(super) fn open_gates(ctx: &ReducerContext, unit: &WorldEntity) {
     }
 }
 
+// SetData always rechecks the six faculty deaths, even for a Scryer
+// GameObject. A player entering an empty instance also runs restore.
+pub(crate) fn darkreaver(ctx: &ReducerContext, instance: u64, state: u8) {
+    upsert_state_row(ctx, instance, key(MAP, 15), state, 0);
+    if let Some(player) = ctx
+        .db
+        .game_world_entity()
+        .by_cell()
+        .filter((MAP, instance))
+        .find(|u| u.is_player())
+    {
+        restore(ctx, &player);
+    }
+}
+
 pub(super) fn restore(ctx: &ReducerContext, source: &WorldEntity) {
     let instance = source.instance_id;
     if !ready(|id| get_encounter_state(ctx, instance, id)) {

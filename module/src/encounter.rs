@@ -276,7 +276,9 @@ fn notify(
         | RazorfenDownsGong => return dungeons::notifications::apply(ctx, source, binding, signal),
         DireMaulAlzzin => return dungeons::dire_maul::notify(ctx, source, signal),
         RazorfenKraulWardKeepers => return dungeons::razorfen_kraul::notify(ctx, source, signal),
-        SunkenTempleAvatar => return dungeons::sunken_temple::notify(ctx, source, signal),
+        SunkenTempleAvatar => {
+            return dungeons::sunken_temple::notify(ctx, source.instance_id, signal)
+        }
         WailingCavernsAnacondra
         | WailingCavernsCobrahn
         | WailingCavernsPythas
@@ -297,7 +299,7 @@ fn notify(
         }
         StratholmeBaron => dungeons::stratholme::baron(ctx, source, signal),
         RuinsOfAhnQirajAndorov | RuinsOfAhnQirajRajaxx => {
-            dungeons::ruins::notify(ctx, source, binding, signal);
+            dungeons::ruins::notify(ctx, source.instance_id, binding, signal);
         }
         _ => {}
     }

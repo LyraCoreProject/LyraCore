@@ -7,7 +7,7 @@ use crate::creatures::{
     tick::game_creature_corpse_timer,
 };
 use crate::encounter::{EncounterBinding, EncounterSignal};
-use crate::{game_creature_spawn, game_world_entity, time, WorldEntity};
+use crate::{game_creature_spawn, game_world_entity, time};
 use lyracore_shared::constants::{npc_flags::VENDOR, unit_flags::IMMUNE_TO_NPC};
 use spacetimedb::{log, ReducerContext, TimeDuration};
 
@@ -66,28 +66,22 @@ fn changes(
 
 pub(crate) fn notify(
     ctx: &ReducerContext,
-    source: &WorldEntity,
+    instance: u64,
     binding: EncounterBinding,
     signal: EncounterSignal,
 ) {
-    if source.map_id != MAP || source.instance_id == 0 {
-        return;
-    }
     let kurinnaxx_done = signal == EncounterSignal::Reset
-        && get_encounter_state(ctx, source.instance_id, KURINNAXX) == ENCOUNTER_DONE;
+        && get_encounter_state(ctx, instance, KURINNAXX) == ENCOUNTER_DONE;
     let spawns = ctx.db.game_creature_spawn();
     for entry in [ANDOROV, ELITE] {
         for mut spawn in spawns.by_entry_map().filter((entry, MAP)) {
-            if spawn.instance_id != source.instance_id {
+            if spawn.instance_id != instance {
                 continue;
             }
             let guid = spawn.guid;
             let unit = ctx.db.game_world_entity().guid().find(guid);
             if unit.as_ref().is_some_and(|u| {
-                u.is_player()
-                    || u.entry != entry
-                    || u.map_id != MAP
-                    || u.instance_id != source.instance_id
+                u.is_player() || u.entry != entry || u.map_id != MAP || u.instance_id != instance
             }) {
                 continue;
             }
@@ -166,6 +160,16 @@ mod tests {
             );
             assert_eq!(
                 changes(Andorov, signal, ELITE, true, true),
+                Changes::default()
+            );
+        }
+    }
+
+    #[test]
+    fn wave_seven_completion_does_not_grant_rajaxx_victory_effects() {
+        for entry in [ANDOROV, ELITE] {
+            assert_eq!(
+                changes(Andorov, Complete, entry, true, true),
                 Changes::default()
             );
         }
