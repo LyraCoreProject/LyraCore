@@ -1956,7 +1956,7 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
         entries.extend([14877, 14884]);
     }
     if entries.contains(&10812) {
-        entries.insert(10813);
+        entries.extend([10813, 10390, 10391]);
     }
     if entries.contains(&9033) {
         entries.extend([8901, 8894]);
@@ -2369,7 +2369,7 @@ pub(crate) mod tests {
             (12858, HashSet::from([12858, 12860, 12896, 12897])),
             (11152, HashSet::from([11152, 11075, 11076, 11077, 11078])),
             (14507, HashSet::from([14507, 14877, 14884])),
-            (10812, HashSet::from([10812, 10813])),
+            (10812, HashSet::from([10812, 10813, 10390, 10391])),
             (9033, HashSet::from([9033, 8901, 8894])),
             (3465, HashSet::from([3465])),
             (7780, HashSet::from([7780, 2691, 2694])),

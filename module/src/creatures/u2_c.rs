@@ -1,4 +1,4 @@
-//! Named creature actions that take precedence over ordinary pursuit.
+//! Named creature movement and scripted summons.
 use super::{argelmach, leg::ScriptedMove};
 
 /// npc_golem_lord_argelmachAI::Aggro pushes point zero over the combat chase.
@@ -22,4 +22,70 @@ fn argelmach_resumes_pursuit_only_after_the_aggro_point_lands() {
     assert!(approaching_protectors(8983, movement.inform_point));
     assert!(!approaching_protectors(8983, None));
     assert!(!approaching_protectors(8906, movement.inform_point));
+}
+
+use super::{eventai::mobility::SummonDespawn, place_temporary_summon, SummonLocation};
+use spacetimedb::{rand::Rng, ReducerContext};
+
+// boss_dathrohan_balnazzarAI::JustDied. The seven packs beyond the first
+// have identical offsets from the front left post.
+fn skeletons(mut guardian: impl FnMut() -> bool) -> impl Iterator<Item = (u32, SummonLocation)> {
+    let first = [
+        (3444.156, -3090.626, 135.002, 2.24),
+        (3449.123, -3087.009, 135.002, 2.24),
+        (3446.246, -3093.466, 135.002, 2.24),
+        (3451.16, -3089.904, 135.002, 2.24),
+    ];
+    let packs = [
+        (3457.995, -3080.916, 135.002),
+        (3479.995, -3062.916, 135.002),
+        (3501.995, -3074.916, 134.997),
+        (3530.995, -3053.916, 134.997),
+        (3559.995, -3065.916, 134.997),
+        (3591.995, -3085.916, 135.664),
+        (3624.995, -3091.916, 134.122),
+    ];
+    let rest = packs.into_iter().flat_map(|(x, y, z)| {
+        [(0., 0.), (-3.693, 4.586), (2.98, 2.015), (-0.657, 6.937)]
+            .into_iter()
+            .map(move |(dx, dy)| (x + dx, y + dy, z, 3.784))
+    });
+    first
+        .into_iter()
+        .chain(rest)
+        .map(move |(x, y, z, orientation)| {
+            let entry = if guardian() { 10390 } else { 10391 };
+            let at = SummonLocation {
+                x,
+                y,
+                z,
+                orientation,
+                lifetime_ms: 3_600_000,
+                despawn: SummonDespawn::WithCorpse,
+            };
+            (entry, at)
+        })
+}
+
+pub(super) fn summon_skeletons(ctx: &ReducerContext, boss: &crate::WorldEntity) {
+    for (entry, at) in skeletons(|| ctx.rng().gen_range(0..2) == 1) {
+        if let Err(error) = place_temporary_summon(ctx, boss, entry, at) {
+            spacetimedb::log::warn!("Dathrohan summon {entry}: {error}");
+        }
+    }
+}
+
+#[test]
+fn each_of_the_eight_skeletal_packs_rolls_four_independent_summons() {
+    let mut rolls = (0..32).map(|i| i % 3 == 0);
+    let wave: Vec<_> = skeletons(|| rolls.next().unwrap()).collect();
+    assert_eq!(wave.len(), 32);
+    for (i, (entry, at)) in wave.iter().enumerate() {
+        assert_eq!(*entry, if i % 3 == 0 { 10390 } else { 10391 });
+        assert_eq!(at.despawn, SummonDespawn::WithCorpse);
+        assert_eq!(at.orientation, if i < 4 { 2.24 } else { 3.784 });
+        assert!(wave[..i].iter().all(|(_, p)| (p.x, p.y) != (at.x, at.y)));
+    }
+    assert_eq!(wave[0].1.x, 3444.156);
+    assert!((wave[31].1.y + 3084.979).abs() < 0.001);
 }
