@@ -295,7 +295,7 @@ fn explore_xp(exploration_level: u32, player_level: u32) -> u32 {
     }
 }
 
-const REST_ACCRUE_PERMILLE_PER_8H: u64 = 25;
+#[cfg(test)]
 const REST_EIGHT_HOURS_MICROS: u64 = 8 * 3600 * 1_000_000;
 const REST_CAP_PERMILLE: u64 = 750;
 
@@ -321,29 +321,25 @@ fn rest_timer_after_kill(pool: u32, level: u32, since_micros: u64, now_secs: u64
     (now_secs - elapsed % 10) * 1_000_000
 }
 
-fn rest_pool_after(pool: u32, offline_micros: u64, level: u32) -> u32 {
-    let level_xp = xp_to_next_level(level) as u64;
-    if level_xp == 0 {
-        return 0;
-    }
-    if offline_micros == 0 {
-        return pool;
-    }
-    // Widen before multiplying; long offline spans overflow u64 before the rested cap applies.
-    let accrued =
-        ((level_xp as u128) * (REST_ACCRUE_PERMILLE_PER_8H as u128) * (offline_micros as u128)
-            / (1000 * REST_EIGHT_HOURS_MICROS as u128)) as u64;
-    (pool as u64 + accrued).min(rest_cap(level_xp)) as u32
-}
-
-pub(crate) fn rest_accrue_live(pool: u32, elapsed_micros: u64, level: u32) -> u32 {
-    rest_pool_after(pool, elapsed_micros, level)
+pub(crate) fn rest_pool_after(
+    pool: u32,
+    fraction: &mut f32,
+    elapsed_micros: u64,
+    level: u32,
+) -> u32 {
+    let level_xp = xp_to_next_level(level);
+    // Player::ComputeRest and SetRestBonus keep a float. Only whole points can be spent.
+    let gained = elapsed_micros as f32 / 1_000_000.0 * (level_xp as f32 / 1_152_000.0);
+    let balance = (pool as f32 + *fraction + gained).min(rest_cap(level_xp.into()) as f32);
+    *fraction = balance.fract();
+    balance as u32
 }
 
 pub(crate) fn accrue_rested_on_login(
     now_micros: i64,
     last_logout_micros: u64,
     pool: u32,
+    fraction: &mut f32,
     level: u32,
     was_resting: bool,
 ) -> (u32, bool) {
@@ -352,7 +348,7 @@ pub(crate) fn accrue_rested_on_login(
     }
     let offline = (now_micros as u64).saturating_sub(last_logout_micros);
     let effective = if was_resting { offline } else { offline / 4 };
-    (rest_pool_after(pool, effective, level), true)
+    (rest_pool_after(pool, fraction, effective, level), true)
 }
 
 pub(crate) fn award_kill_xp(
@@ -424,20 +420,26 @@ fn award_xp(ctx: &ReducerContext, attacker_guid: u64, killed_guid: u64, base: u3
     }
     let chars = ctx.db.game_character();
     let award = match chars.guid().find(attacker_guid) {
-        Some(mut c) if c.rested_xp > 0 => {
+        Some(mut c) if c.rested_xp > 0 || c.resting => {
+            let previous = c.rested_xp;
             if c.resting {
-                c.rested_since_micros = rest_timer_after_kill(
-                    c.rested_xp,
-                    p.level,
-                    c.rested_since_micros,
-                    crate::time::now_secs(ctx),
-                );
+                let now = crate::time::now_secs(ctx);
+                crate::rest::accrue_due(&mut c, p.level, now);
+                c.rested_since_micros =
+                    rest_timer_after_kill(c.rested_xp, p.level, c.rested_since_micros, now);
             }
             let (granted, drained) = rest_bonus(base, c.rested_xp);
             c.rested_xp = c.rested_xp.saturating_sub(drained);
-            c.rest_state =
-                crate::rest::rest_state_after_bonus(c.rest_state, c.rested_xp, p.level as u8);
+            c.rest_state = crate::rest::rest_state_after_bonus(
+                c.rest_state,
+                c.rested_xp,
+                c.rested_fraction,
+                p.level as u8,
+            );
             crate::rest::set_rest_state_byte(&mut p, c.rest_state);
+            if previous != c.rested_xp {
+                crate::native::rested_xp_changed(ctx, c.guid, c.rested_xp);
+            }
             chars.guid().update(c);
             granted
         }
@@ -533,6 +535,11 @@ fn apply_xp(ctx: &ReducerContext, p: &mut WorldEntity, amount: u64) {
     if p.level >= LEVEL_CAP {
         if let Some(mut character) = crate::helpers::character_by_guid(ctx, p.guid) {
             character.level = p.level as u8;
+            if character.rested_xp != 0 {
+                crate::native::rested_xp_changed(ctx, p.guid, 0);
+            }
+            character.rested_xp = 0;
+            character.rested_fraction = 0.0;
             character.rest_state = lyracore_shared::packing::REST_STATE_NORMAL;
             ctx.db.game_character().guid().update(character);
         }
@@ -878,6 +885,18 @@ mod tests {
     }
 
     #[test]
+    fn short_rests_and_offline_fractions_add_up_to_spendable_points() {
+        let mut fraction = 0.0;
+        let now = REST_EIGHT_HOURS_MICROS + 1;
+        let (pool, _) = accrue_rested_on_login(now as i64, 1, 0, &mut fraction, 1, false);
+        assert_eq!(pool, 2);
+        assert_eq!(fraction, 0.5);
+        let pool = rest_pool_after(pool, &mut fraction, 1_440_000_000, 1);
+        assert_eq!(rest_bonus(10, pool), (13, 3));
+        assert_eq!(fraction, 0.0);
+    }
+
+    #[test]
     fn a_kill_cannot_refill_spent_rest_from_hours_at_the_cap() {
         let since = 1_000_000;
         let now = 1 + 8 * 3600 + 5;
@@ -885,7 +904,7 @@ mod tests {
         assert_eq!(timer, since + REST_EIGHT_HOURS_MICROS);
         let (_, spent) = rest_bonus(50, 300);
         let elapsed = now * 1_000_000 - timer;
-        assert_eq!(rest_pool_after(300 - spent, elapsed, 1), 250);
+        assert_eq!(rest_pool_after(300 - spent, &mut 0.0, elapsed, 1), 250);
         assert_eq!(super::rest_timer_after_kill(299, 1, since, now), since);
         assert_eq!(super::rest_timer_after_kill(300, 1, since, 10), since);
         assert_eq!(super::rest_timer_after_kill(300, 1, since, 11), 11_000_000);
@@ -894,13 +913,25 @@ mod tests {
 
     #[test]
     fn rest_pool_accrues_2_5pct_per_8h_capped_at_75pct_of_next_level() {
-        assert_eq!(rest_pool_after(0, REST_EIGHT_HOURS_MICROS, 1), 10);
-        assert_eq!(rest_pool_after(0, 3 * REST_EIGHT_HOURS_MICROS, 1), 30);
-        assert_eq!(rest_pool_after(100, REST_EIGHT_HOURS_MICROS, 1), 110);
-        assert_eq!(rest_pool_after(0, 10_000 * REST_EIGHT_HOURS_MICROS, 1), 300);
-        assert_eq!(rest_pool_after(123, 0, 1), 123);
-        assert_eq!(rest_pool_after(123, REST_EIGHT_HOURS_MICROS, 60), 0);
-        assert_eq!(rest_pool_after(123, 0, 60), 0);
+        assert_eq!(rest_pool_after(0, &mut 0.0, REST_EIGHT_HOURS_MICROS, 1), 10);
+        assert_eq!(
+            rest_pool_after(0, &mut 0.0, 3 * REST_EIGHT_HOURS_MICROS, 1),
+            30
+        );
+        assert_eq!(
+            rest_pool_after(100, &mut 0.0, REST_EIGHT_HOURS_MICROS, 1),
+            110
+        );
+        assert_eq!(
+            rest_pool_after(0, &mut 0.0, 10_000 * REST_EIGHT_HOURS_MICROS, 1),
+            300
+        );
+        assert_eq!(rest_pool_after(123, &mut 0.0, 0, 1), 123);
+        assert_eq!(
+            rest_pool_after(123, &mut 0.0, REST_EIGHT_HOURS_MICROS, 60),
+            0
+        );
+        assert_eq!(rest_pool_after(123, &mut 0.0, 0, 60), 0);
     }
 
     #[test]
@@ -916,14 +947,17 @@ mod tests {
     #[test]
     fn accrue_on_login_needs_a_prior_logout_and_is_consumed_once() {
         let now = 1_000_000 * 3600 * 24;
-        assert_eq!(accrue_rested_on_login(now, 0, 0, 1, true), (0, false));
+        assert_eq!(
+            accrue_rested_on_login(now, 0, 0, &mut 0.0, 1, true),
+            (0, false)
+        );
         let eight_h_ago = (now as u64) - REST_EIGHT_HOURS_MICROS;
         assert_eq!(
-            accrue_rested_on_login(now, eight_h_ago, 0, 1, true),
+            accrue_rested_on_login(now, eight_h_ago, 0, &mut 0.0, 1, true),
             (10, true)
         );
         assert_eq!(
-            accrue_rested_on_login(now, (now as u64) + 999, 5, 1, true),
+            accrue_rested_on_login(now, (now as u64) + 999, 5, &mut 0.0, 1, true),
             (5, true)
         );
     }
@@ -933,11 +967,11 @@ mod tests {
         let now = 1_000_000 * 3600 * 24;
         let eight_h_ago = (now as u64) - REST_EIGHT_HOURS_MICROS;
         assert_eq!(
-            accrue_rested_on_login(now, eight_h_ago, 0, 1, true),
+            accrue_rested_on_login(now, eight_h_ago, 0, &mut 0.0, 1, true),
             (10, true)
         );
         assert_eq!(
-            accrue_rested_on_login(now, eight_h_ago, 0, 1, false),
+            accrue_rested_on_login(now, eight_h_ago, 0, &mut 0.0, 1, false),
             (2, true)
         );
     }

@@ -43,6 +43,12 @@ pub fn build_player_flags_values(
     })
 }
 
+pub fn build_rested_xp_values(guid: u64, balance: u32) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields.set_u32(idx::PLAYER_REST_STATE_EXPERIENCE, balance);
+    })
+}
+
 pub fn build_bank_bag_slots_values(guid: u64, player_bytes_2: u32) -> (u16, Vec<u8>) {
     values(guid, |fields| {
         fields.set_u32(

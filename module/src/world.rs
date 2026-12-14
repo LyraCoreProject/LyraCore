@@ -817,8 +817,7 @@ fn relocate(
     if cross_map {
         persist_entity(ctx, &e, false);
         crate::combat::disengage(ctx, player_guid);
-        // ExecuteTeleportFar calls CombatStop even for an idle player, before TRANSFER_PENDING.
-        crate::native::combat::cancel_combat(ctx, player_guid);
+        // native::teleport::changed sends the combat cancellation with TRANSFER_PENDING.
         crate::spell::break_stealth(ctx, player_guid);
     }
     if cross_map && !sessionless {

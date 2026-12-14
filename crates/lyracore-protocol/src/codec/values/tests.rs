@@ -200,6 +200,17 @@ fn dynamic_flags_values_is_unit_only_no_object_type() {
 }
 
 #[test]
+fn rest_balance_updates_even_without_a_state_byte_change() {
+    for balance in [12, 13, 0] {
+        let update = sent_raw(&build_rested_xp_values(1, balance));
+        assert_eq!(update.guid, 1);
+        assert_eq!(update.field(1175), Some(balance));
+        assert_eq!(update.field(idx::PLAYER_BYTES_2), None);
+        assert_eq!(update.field(idx::OBJECT_TYPE), None);
+    }
+}
+
+#[test]
 fn coinage_values_is_player_mask_without_object_type() {
     let update = sent_raw(&build_coinage_values(1, 0x111));
     assert_eq!(update.guid, 1);
