@@ -9,6 +9,8 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["quest_sharing"]
 prerequisites = ["Quest templates and their QuestFlags are imported, or a Package claims `game_quest_flags` for a quest it adds."]
 tests = [
+    { path = "module/tests/quest_transfer.rs", function = "quest_progress_survives_cross_shard_transfer_and_world_port", rung = "durable_module" },
+    { path = "module/src/native/quest/remote.rs", function = "a_party_accept_checks_the_starters_session_then_returns_to_the_original_receiver", rung = "unit" },
     { path = "module/tests/native_conformance.rs", function = "character_health_reaches_strangers_as_a_percent_and_the_party_in_full", rung = "durable_module" },
     { path = "module/tests/native_conformance.rs", function = "a_taxi_passenger_can_share_a_quest_with_a_nearby_member", rung = "durable_module" },
     { path = "crates/lyracore-shared/src/quest.rs", function = "share_result_priority_order", rung = "unit" },
@@ -83,9 +85,3 @@ id = "push_failed_quest_retake"
 result = "A push to a member whose log holds a failed copy of the quest is offered, and the accept reuses that slot; the Reference Server answers HAVE_QUEST. When that member's log is full, the push says LOG_FULL though the accept would reuse the slot. A party accept asks such a member to confirm too, where the Reference Server tells it that it is already on the quest."
 reason = "This follows the failed_quest_retry deviation in quest_progress.toml: LyraCore lets a Character take a failed quest again without abandoning it."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/QuestHandler.cpp"
-
-[[known_gaps]]
-description = "On a split Realm, a Quest Share ends when either Character transfers to another Shard. A member who confirms a party-accept quest after its starter left for a map on another World Shard gets nothing; the Reference Server gives the quest wherever the starter is online. 169 quests carry QUEST_FLAGS_PARTY_ACCEPT."
-path = "module/src/character.rs"
-symbol = "finish_logout"
-evidence = "vmangos d9173eca HandleQuestConfirmAccept finds the starter with ObjectAccessor::FindPlayer. Count: quest_template at patch 10 of World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70, QuestFlags & 2."

@@ -1398,7 +1398,9 @@ fn finish_logout(
     crate::world::end_spells_before_leaving(ctx, guid);
     crate::combat::disengage(ctx, guid);
     crate::trade::cancel_trade_for(ctx, guid);
-    crate::quest::share::forget_quest_shares(ctx, guid);
+    if departure == CharacterDeparture::Logout {
+        crate::quest::share::forget_quest_shares(ctx, guid);
+    }
     if !keep_corpse {
         crate::corpse::delete_resurrectable_corpse(ctx, guid);
     }

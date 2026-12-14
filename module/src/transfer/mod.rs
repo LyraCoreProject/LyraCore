@@ -1495,7 +1495,9 @@ fn cascade_for_transfer(ctx: &ReducerContext, guid: u64, listing_holds: ListingH
     // Queue places belong to the match host, including the invitation the
     // incoming Transfer must still consume after this sweep.
     let seats = crate::battleground::queue::detach_for_transfer(ctx, guid);
+    let offers = crate::quest::share::detach_offers(ctx, guid);
     crate::character::cascade_delete_character(ctx, guid);
+    crate::quest::share::restore_offers(ctx, offers);
     crate::battleground::queue::restore_after_transfer(ctx, seats);
     for contact in incoming_contacts {
         ctx.db.game_character_contact().insert(contact);

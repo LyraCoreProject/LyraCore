@@ -113,6 +113,24 @@ fn quest_progress_survives_cross_shard_transfer_and_world_port() {
     let source = shard("quest-transfer-source", "0");
     let destination = shard("quest-transfer-destination", "1000000000");
     seed_quests(&source);
+    // Character 1 holds a prompt and has also offered one to a member staying behind.
+    for (receiver, starter) in [(1u64, 2u64), (3, 1)] {
+        source.insert_row(
+            "game_quest_share",
+            &[
+                ("receiver_guid", &receiver),
+                ("sharer_guid", &starter),
+                ("quest_entry", &FIRST_QUEST),
+                ("connection", &42u128),
+                ("offered", &17u64),
+            ],
+        );
+    }
+    let held = "SELECT * FROM game_quest_share WHERE receiver_guid = 1";
+    let given = "SELECT * FROM game_quest_share WHERE receiver_guid = 3";
+    let prompt = source.query_rows(held);
+    let other = source.query_rows(given);
+    assert_eq!((prompt.len(), other.len()), (1, 1));
     let before = quests(&source);
     let log_query =
         format!("SELECT entries FROM game_character_quest_log WHERE character_guid = {CHARACTER}");
@@ -172,6 +190,10 @@ fn quest_progress_survives_cross_shard_transfer_and_world_port() {
     assert!(quests(&source).is_empty(), "the source quests left once");
     assert!(source.query_rows(&log_query).is_empty());
     assert!(retakes(&source).is_empty());
+    assert_eq!(destination.query_rows(held), prompt);
+    assert!(source.query_rows(held).is_empty());
+    assert_eq!(source.query_rows(given), other);
+    assert!(destination.query_rows(given).is_empty());
     destination.assert_call("release_transfer", &[TRANSFER, &system]);
     assert_eq!(
         quests(&destination),

@@ -1,3 +1,4 @@
+pub(crate) mod remote;
 use super::locale;
 use crate::actor::{ActionRefusal, ActionRefusalKind};
 use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
@@ -749,7 +750,7 @@ fn accept_refusal(quest: u32, refusal: &AcceptQuestRefusal) -> Vec<Packet> {
 }
 
 fn confirm_accept(ctx: &ReducerContext, guid: u64, quest: u32) -> Vec<Packet> {
-    share::confirm_party_accept(ctx, guid, quest)
+    share::confirm_party_accept(ctx, guid, quest, None)
         .err()
         .and_then(|refusal| accept_notice(quest, &refusal))
         .map(super::bounded)
