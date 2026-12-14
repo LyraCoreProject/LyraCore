@@ -285,7 +285,7 @@ fn vmangos_gameobjects_select_versions_and_ranges_skip_disabled_and_translate_st
 fn gameobject_queries_keep_icons_and_signed_words_before_gameplay_packing() {
     let source = gameobject_source();
     edit_gameobject_source(&source,
-        "UPDATE gameobject_template SET icon='Interact',data3=1,data4=2,data5=4,data23=-1 WHERE entry=1731;
+        "UPDATE gameobject_template SET icon='Interact',faction=85,data3=1,data4=2,data5=4,data23=-1 WHERE entry=1731;
          UPDATE gameobject_template SET type=7,data1=3 WHERE entry=7");
     let plan = gameobject_plan(&source);
     let queries = plan
@@ -304,6 +304,7 @@ fn gameobject_queries_keep_icons_and_signed_words_before_gameplay_packing() {
         query(1731).get("icon"),
         Some(&Value::Text("Interact".into()))
     );
+    assert_eq!(query(1731).get("faction"), Some(&Value::Int(85)));
     let mut words = vec![0; 24];
     words[3..6].copy_from_slice(&[1, 2, 4]);
     words[23] = -1;

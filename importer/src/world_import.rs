@@ -2315,7 +2315,8 @@ fn gameobject_template_rows(
             Row::new()
                 .with("entry", entry)
                 .with("icon", meta.icon.as_str())
-                .with("data", Value::I32s(meta.query_data.to_vec())),
+                .with("data", Value::I32s(meta.query_data.to_vec()))
+                .with("faction", meta.faction),
         );
         go_template_rows.push(go_template_row(entry, meta, chest_respawn_secs, bounds));
         // GameObjectInfo::IsServerOnly reads a different word for each type.

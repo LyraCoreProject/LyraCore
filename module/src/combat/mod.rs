@@ -47,8 +47,8 @@ pub(crate) use leash::{beyond_combat_backstop, pursuit_deadline_ms, should_evade
 pub(crate) use tables::PURSUIT_WINDOW_MS;
 
 pub(crate) use area_target::{
-    area_may_harm, area_may_help, flags_allow_harm, immune_to_area, is_totem, reaction_to,
-    targetable_by, valid_attack_target,
+    area_may_harm, area_may_help, faction_reaction, flags_allow_harm, immune_to_area, is_totem,
+    reaction_to, targetable_by, valid_attack_target,
 };
 pub use engage::AttackStart;
 pub(crate) use engage::{
