@@ -891,6 +891,9 @@ impl Compiling<'_> {
             21 if a <= 1 => Ok(format!("set-active:{a}")),
             // vmangos TemporaryFactionFlags: 1 restores at respawn, 2 when combat stops.
             22 if a == 0 => Ok("restore-faction".into()),
+            22 if matches!(b, 4 | 5) && no_extra && source.factions.contains(&a) => {
+                Ok(format!("faction-until-home:{a}"))
+            }
             22 if b <= 3 && no_extra => {
                 if !source.factions.contains(&a) {
                     return Err(self.refused("faction-template"));
@@ -4576,6 +4579,30 @@ mod tests {
 
     // vmangos TemporaryFactionFlags and SCRIPT_COMMAND_MODIFY_FLAGS options.
     #[test]
+    fn fizzule_and_calvin_restore_faction_at_home_or_by_explicit_reset() {
+        let mut source = source();
+        source.factions.extend([35, 168]);
+        for (faction, flags, expected) in [
+            (35, 4, "faction-until-home:35"),
+            (168, 5, "faction-until-home:168"),
+            (0, 0, "restore-faction"),
+            (0, 1, "restore-faction"),
+        ] {
+            let command = step(22, [faction, flags, 0, 0]);
+            assert_eq!(
+                source
+                    .compile_command(&command, &mut Default::default(), &HashSet::new())
+                    .unwrap(),
+                expected
+            );
+            assert_eq!(
+                compiled(&source, &[command]).unwrap(),
+                [format!("source>optional-selected,{expected}")]
+            );
+        }
+    }
+
+    #[test]
     fn a_faction_or_flag_the_module_does_not_name_refuses_the_script() {
         let mut source = source();
         source.factions.insert(35);
@@ -4603,7 +4630,7 @@ mod tests {
         }
         for (command, reason) in [
             (step(22, [36, 0, 0, 0]), "command:22:faction-template"),
-            (step(22, [35, 4, 0, 0]), "command:22:parameters"),
+            (step(22, [35, 8, 0, 0]), "command:22:parameters"),
             (step(4, [147, 16, 1, 0]), "command:4:flags"),
             (step(4, [46, 4, 1, 0]), "command:4:flags"),
             (step(4, [46, 131974, 2, 0]), "command:4:flags"),

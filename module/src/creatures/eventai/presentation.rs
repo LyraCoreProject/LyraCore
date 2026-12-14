@@ -73,4 +73,5 @@ pub enum CreaturePresentationInstruction {
     GameObject(super::relay::EventAiGameObject),
     ModifyUnitFlags(super::RelayFlagChange),
     RestoreFaction,
+    FactionUntilHome { faction_template: u32 },
 }

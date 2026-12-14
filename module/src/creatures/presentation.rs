@@ -323,6 +323,8 @@ pub struct CreaturePresentation {
 pub struct CreatureRelayTemporaryFaction {
     #[primary_key]
     pub creature_guid: u64,
+    #[default(false)]
+    pub until_home: bool,
 }
 
 pub(crate) fn apply_eventai_instruction(
@@ -376,6 +378,9 @@ pub(crate) fn apply_eventai_instruction(
         });
     let mut display = None;
     match instruction {
+        CreaturePresentationInstruction::FactionUntilHome { faction_template } => {
+            return faction_until_home(ctx, creature_guid, faction_template).is_ok();
+        }
         CreaturePresentationInstruction::RestoreFaction => {
             ctx.db
                 .game_creature_relay_temporary_faction()
@@ -392,6 +397,10 @@ pub(crate) fn apply_eventai_instruction(
             {
                 return true;
             }
+            ctx.db
+                .game_creature_relay_temporary_faction()
+                .creature_guid()
+                .delete(creature_guid);
             state.faction_template_override = faction_template;
             state.has_faction_template_override = true;
         }
@@ -612,27 +621,47 @@ pub(crate) fn apply_relay_faction(
             "relay faction subject {creature_guid} refused faction change"
         ));
     }
-    let temporary = ctx.db.game_creature_relay_temporary_faction();
     if restore_on_combat_stop {
-        if temporary.creature_guid().find(creature_guid).is_none() {
-            temporary.insert(CreatureRelayTemporaryFaction { creature_guid });
-        }
-    } else {
-        temporary.creature_guid().delete(creature_guid);
+        let _ = ctx.db.game_creature_relay_temporary_faction().try_insert(
+            CreatureRelayTemporaryFaction {
+                creature_guid,
+                until_home: false,
+            },
+        );
     }
     Ok(())
 }
 
+pub(crate) fn faction_until_home(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    faction_template: u32,
+) -> Result<(), String> {
+    apply_relay_faction(ctx, creature_guid, faction_template, false)?;
+    let _ =
+        ctx.db
+            .game_creature_relay_temporary_faction()
+            .try_insert(CreatureRelayTemporaryFaction {
+                creature_guid,
+                until_home: true,
+            });
+    Ok(())
+}
+
 pub(crate) fn clear_relay_temporary_faction(ctx: &ReducerContext, creature_guid: u64) {
-    if !ctx
-        .db
-        .game_creature_relay_temporary_faction()
+    restore_temporary_faction(ctx, creature_guid, false);
+}
+
+pub(super) fn restore_temporary_faction(ctx: &ReducerContext, creature_guid: u64, at_home: bool) {
+    let temporary = ctx.db.game_creature_relay_temporary_faction();
+    if temporary
         .creature_guid()
-        .delete(creature_guid)
+        .find(creature_guid)
+        .is_some_and(|row| row.until_home == at_home)
     {
-        return;
+        temporary.creature_guid().delete(creature_guid);
+        restore_faction(ctx, creature_guid);
     }
-    restore_faction(ctx, creature_guid);
 }
 
 pub(super) fn restore_faction(ctx: &ReducerContext, creature_guid: u64) {
