@@ -43,6 +43,9 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "mathredis_replaces_gossip_with_questgiver_and_back", rung = "unit" },
+    { path = "module/src/creatures/presentation.rs", function = "valthalak_death_allows_attack_power_and_immunity_writes", rung = "unit" },
+    { path = "module/src/creatures/presentation.rs", function = "obsidian_nullifier_resets_maximum_mana_without_refilling_it", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "native_script_texts_keep_signed_ids_and_speech_metadata", rung = "unit" },
     { path = "module/src/encounter/dungeons/dire_maul.rs", function = "alzzin_breaks_the_wall_once_and_death_releases_shards_once", rung = "unit" },
     { path = "module/src/encounter/dungeons/dire_maul.rs", function = "alzzin_preserves_script_values_across_failed_pulls", rung = "unit" },
@@ -817,27 +820,6 @@ description = "A flee command that seeks assistance only makes the creature flee
 path = "module/src/creatures/eventai/combat.rs"
 symbol = "FleeForAssist"
 evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:1519-1520 SCRIPT_COMMAND_FLEE seekAssistance, src/game/Objects/Creature.cpp:1196-1222 Creature::DoFleeToGetAssistance, src/game/Movement/PointMovementGenerator.cpp:206-213 AssistanceMovementGenerator::Finalize; World.cpp:563,741 with mangosd.conf.dist.in:1532 CreatureFamilyFleeAssistanceRadius = 30 and :1534 CreatureFamilyAssistanceDelay = 1500. LyraCore module/src/creatures/eventai/combat.rs:529-544 only stamps a SCRIPT_FLEE_MS rout window."
-
-[[known_gaps]]
-description = "On aggro the Obsidian Nullifier cannot set its maximum mana to 52206 through EventAI. Command 2 also needs to clear that maximum on reset."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_command"
-evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:124-142 handles 2 SCRIPT_COMMAND_FIELD_SET. src/game/Objects/UpdateFields_1_12_1.h:56 identifies the field. World Source creature_ai_events 1531201 starts creature_ai_scripts 1531201, which writes 52206 to field 29. Actions 1531200 and 1531205 write zero on spawn and evade. LyraCore importer/src/eventai_vmangos.rs:1493-1499 accepts only fields 147, 23 and 37."
-
-
-[[known_gaps]]
-description = "Lord Valthalak's death script loses the attack power write and the immunity change when the compiler rejects field 165."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_command"
-evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:124-142 handles 2 SCRIPT_COMMAND_FIELD_SET. src/game/Objects/UpdateFields_1_12_1.h:104 identifies the field. World Source creature_ai_events 1604202 starts creature_ai_scripts 1604202 with command 4 and a command 2 write of 754 to field 165. LyraCore importer/src/eventai_vmangos.rs:1493-1499 rejects this field and importer/src/eventai_vmangos.rs:1033-1069 propagates the failure to the rule."
-
-
-[[known_gaps]]
-description = "Mathredis Firestar cannot alternate between gossip and quest giver flags through delayed command 2."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:124-142 handles 2 SCRIPT_COMMAND_FIELD_SET. src/game/Objects/UpdateFields_1_12_1.h:92 identifies the field. World Source gossip_scripts 230103 writes 1 and 2 to NPC flags field 147. LyraCore importer/src/eventai_vmangos_scripts.rs:769-791,982 has no field assignment. importer/src/eventai_vmangos.rs:1493-1499 handles different values in direct EventAI only."
-
 
 [[known_gaps]]
 description = "A scripted despawn cannot override the creature's next respawn delay. The Theramore Sentry should leave at point 1324 and respawn after 300 seconds."

@@ -1612,6 +1612,8 @@ impl Source {
             2 if actor => match (a, b) {
                 (147, 0) => Ok("npc-flags:clear".into()),
                 (147, 3) => Ok("npc-flags:gossip-and-quest".into()),
+                (29, max) => Ok(format!("max-mana:{max}")),
+                (165, ap) => Ok(format!("attack-power:{ap}")),
                 (23, 0) => Ok("mana:empty".into()),
                 (37, 0) => Ok("virtual-main-hand:clear".into()),
                 _ => Err(unsupported()),

@@ -493,6 +493,7 @@ pub enum RelayInstruction {
     FollowEscort(bool),
     RestoreFaction,
     FactionUntilHome(u32),
+    SetNpcFlags(crate::creatures::presentation::NpcFlagsProjection),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1916,6 +1917,16 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["set-stand-state", state] => Ok(RelayInstruction::SetStandState(RelayStandState {
             stand_state: parse_u8(state)?,
         })),
+        ["set-npc-flags", flags] => {
+            use crate::creatures::presentation::NpcFlagsProjection::*;
+            Ok(RelayInstruction::SetNpcFlags(match *flags {
+                "0" => Clear,
+                "1" => Gossip,
+                "2" => QuestGiver,
+                "3" => GossipAndQuest,
+                _ => return Err(format!("invalid NPC flags {flags}")),
+            }))
+        }
         ["modify-npc-flags", flags, operation] => {
             Ok(RelayInstruction::ModifyNpcFlags(RelayFlagChange {
                 flags: parse_u32(flags)?,
@@ -3096,6 +3107,9 @@ fn apply_leaf_for_pair(
         RelayInstruction::AttackStart => crate::combat::apply_start_attack(ctx, guid, target_guid),
         RelayInstruction::SetStandState(stand) => {
             crate::creatures::presentation::apply_relay_stand_state(ctx, guid, stand.stand_state)
+        }
+        RelayInstruction::SetNpcFlags(flags) => {
+            crate::creatures::presentation::assign_npc_flags(ctx, guid, *flags)
         }
         RelayInstruction::ModifyNpcFlags(change) => {
             crate::creatures::presentation::apply_relay_npc_flags(

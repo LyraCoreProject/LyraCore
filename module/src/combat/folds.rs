@@ -653,6 +653,9 @@ fn base_melee_attack_power_in(
     strength: u32,
     agility: u32,
 ) -> i32 {
+    if !unit.is_player() && unit.sheet_ap_base != 0 {
+        return unit.sheet_ap_base as i32;
+    }
     base_melee_attack_power_for(
         unit.class(),
         profile,

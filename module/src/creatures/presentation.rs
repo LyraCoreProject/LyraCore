@@ -287,6 +287,8 @@ pub enum NpcFlagsProjection {
     Base,
     Clear,
     GossipAndQuest,
+    Gossip,
+    QuestGiver,
 }
 
 #[table(accessor = game_creature_presentation)]
@@ -327,6 +329,29 @@ pub struct CreatureRelayTemporaryFaction {
     pub until_home: bool,
 }
 
+// FIELD_SET and FLAG_SET operate on the object while its corpse still exists.
+fn corpse_field_write(instruction: CreaturePresentationInstruction) -> bool {
+    use CreaturePresentationInstruction::*;
+    matches!(
+        instruction,
+        SetMaxMana(_)
+            | SetAttackPower(_)
+            | EmptyMana
+            | SetNpcFlags { .. }
+            | ModifyNpcFlags(_)
+            | ModifyUnitFlags(_)
+            | SetNotAttackable
+            | ClearNotAttackable
+            | SetImmuneToPlayers
+            | ClearImmuneToPlayers
+            | SetImmuneToCreatures
+            | ClearImmuneToCreatures
+            | SetImmuneToPlayersAndCreatures
+            | ClearImmuneToPlayersAndCreatures
+            | SetNotSelectable
+    )
+}
+
 pub(crate) fn apply_eventai_instruction(
     ctx: &ReducerContext,
     creature_guid: u64,
@@ -340,7 +365,7 @@ pub(crate) fn apply_eventai_instruction(
     };
     if entity.is_player()
         || (entity.owner_guid != 0 && !super::guardian::is_guardian(ctx, creature_guid))
-        || entity.dead
+        || (entity.dead && !corpse_field_write(instruction))
     {
         return false;
     }
@@ -424,12 +449,14 @@ pub(crate) fn apply_eventai_instruction(
         }
         CreaturePresentationInstruction::ModifyNpcFlags(change) => {
             let super::eventai::RelayFlagChange { flags, operation } = change;
-            if flags == 0 || flags & !3 != 0 {
+            if flags == 0 || flags & !(3 | lyracore_shared::constants::npc_flags::VENDOR) != 0 {
                 return false;
             }
             state.npc_flags_override = Some(apply_relay_flags(entity.npc_flags, flags, operation));
         }
         CreaturePresentationInstruction::SetCreatureMount { .. }
+        | CreaturePresentationInstruction::SetMaxMana(_)
+        | CreaturePresentationInstruction::SetAttackPower(_)
         | CreaturePresentationInstruction::EmptyMana => {}
         CreaturePresentationInstruction::SetEquipment(change) => {
             return apply_equipment(ctx, &entity, change).is_ok();
@@ -550,6 +577,9 @@ fn apply_once(entity: &mut crate::WorldEntity, instruction: CreaturePresentation
                 apply_relay_flags(entity.unit_flags, change.flags, change.operation);
         }
         CreaturePresentationInstruction::EmptyMana => entity.power = 0,
+        // SetUInt32Value changes only the named field, leaving current mana intact.
+        CreaturePresentationInstruction::SetMaxMana(max) => entity.max_power = max,
+        CreaturePresentationInstruction::SetAttackPower(ap) => entity.sheet_ap_base = ap,
         _ => {}
     }
 }
@@ -861,6 +891,23 @@ fn health_after_template_update(old_health: u32, old_max_health: u32, new_max_he
         .clamp(1, u64::from(new_max_health)) as u32
 }
 
+pub(crate) fn assign_npc_flags(
+    ctx: &ReducerContext,
+    guid: u64,
+    flags: NpcFlagsProjection,
+) -> Result<(), String> {
+    let (life, revision) = relay_presentation_version(ctx, guid);
+    apply_eventai_instruction(
+        ctx,
+        guid,
+        life,
+        revision,
+        CreaturePresentationInstruction::SetNpcFlags { flags },
+    )
+    .then_some(())
+    .ok_or_else(|| format!("cannot assign NPC flags to {guid}"))
+}
+
 pub(crate) fn apply_relay_npc_flags(
     ctx: &ReducerContext,
     creature_guid: u64,
@@ -983,6 +1030,8 @@ fn project(
     entity.npc_flags = state.npc_flags_override.unwrap_or(match state.npc_flags {
         NpcFlagsProjection::Base => base.npc_flags,
         NpcFlagsProjection::Clear => 0,
+        NpcFlagsProjection::Gossip => 1,
+        NpcFlagsProjection::QuestGiver => 2,
         NpcFlagsProjection::GossipAndQuest => 0x0000_0003,
     });
     entity.unit_flags = project_unit_flags(entity.unit_flags, base.unit_flags, state);
@@ -1040,6 +1089,27 @@ fn apply_flag_override(flags: u32, bit: u32, override_state: FlagOverride) -> u3
 mod tests {
     use super::*;
     use lyracore_shared::item::item_class::{ARMOR, WEAPON};
+
+    #[test]
+    fn obsidian_nullifier_resets_maximum_mana_without_refilling_it() {
+        let mut unit = crate::WorldEntity::blank(7, 0, 0, [0.; 4]);
+        unit.power = 7;
+        for max in [0, 52206, 0] {
+            apply_once(&mut unit, CreaturePresentationInstruction::SetMaxMana(max));
+            assert_eq!((unit.power, unit.max_power), (7, max));
+        }
+    }
+
+    #[test]
+    fn valthalak_death_allows_attack_power_and_immunity_writes() {
+        use CreaturePresentationInstruction::*;
+        let mut unit = crate::WorldEntity::blank(7, 0, 0, [0.; 4]);
+        unit.dead = true;
+        assert!(corpse_field_write(SetImmuneToPlayers));
+        assert!(corpse_field_write(SetAttackPower(754)));
+        apply_once(&mut unit, SetAttackPower(754));
+        assert_eq!(unit.sheet_ap_base, 754);
+    }
 
     fn held(entry: u32, class: u8, inventory_type: u8) -> HeldItem {
         HeldItem {
