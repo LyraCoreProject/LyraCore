@@ -19,6 +19,7 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/src/native/spell.rs", function = "a_ground_cast_reports_immediate_hits_and_misses_before_its_destination", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/update_object/tests.rs", function = "a_melee_create_appends_the_packed_victim_after_the_all_word", rung = "unit" },
     { path = "importer/src/world_import_source_tests.rs", function = "dodge_rates_interpolate_by_class_and_reject_duplicate_levels", rung = "unit" },
     { path = "importer/src/world_import_creatures.rs", function = "a_template_carries_its_rest_and_behaviour_columns", rung = "unit" },
@@ -107,12 +108,6 @@ description = "A queued strike's SMSG_ATTACKERSTATEUPDATE omits four vmangos hit
 path = "crates/lyracore-protocol/src/codec/combat.rs"
 symbol = "build_queued_strike_swing"
 evidence = "Source reading at d9173eca: Spell.cpp Spell::SendMeleeAttackingStateUpdate, SpellCaster.cpp RollMeleeOutcomeAgainst sets the ROLLED_* flags, Unit.cpp SetDamageIndependentHitInfoFlags and SetDamageDependentHitInfoFlags."
-
-[[known_gaps]]
-description = "A GO at a ground point lists no unit. vmangos Spell::WriteSpellGoTargets lists every unit target with its own hit or miss result, so the GO of a ground-point spell that hits units at once, such as Flamestrike, differs."
-path = "module/src/native/spell.rs"
-symbol = "spell_go"
-evidence = "Source reading at d9173eca: Spell.cpp:4625-4653 Spell::WriteSpellGoTargets writes m_UniqueTargetInfo. LyraCore: spell_go builds GoTargets::GroundPoint through codec::build_spell_go_dest, which writes no hit or miss."
 
 [[known_gaps]]
 description = "Weapon skill bonuses, controlled units and target-side hit and crit auras still need coverage. Bow and crossbow skill selection has no measured roll context."
