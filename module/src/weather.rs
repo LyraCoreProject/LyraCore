@@ -1,6 +1,8 @@
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
 
-use crate::helpers::require_operator;
+use crate::{
+    game_world_entity, helpers::require_operator, native::game_native_player, WorldEntity,
+};
 
 pub(crate) const WEATHER_FINE: u8 = 0;
 pub(crate) const WEATHER_RAIN: u8 = 1;
@@ -74,6 +76,59 @@ pub struct ZoneWeather {
     pub weather_type: u8,
     pub intensity: f32,
     pub changed_at_micros: i64,
+}
+
+// Explicit operator and invasion weather applies across the zone. Natural forecasts
+// belong to one Map, including its instance, and start clear when first visited.
+#[table(accessor = game_map_weather, index(accessor = by_zone, btree(columns = [zone_id])))]
+pub struct MapWeather {
+    #[primary_key]
+    pub key: u128,
+    pub zone_id: u32,
+    pub weather_type: u8,
+    pub intensity: f32,
+}
+
+fn forecast_key(map: u32, instance: u64, zone: u32) -> u128 {
+    (u128::from(map) << 96) | (u128::from(instance) << 32) | u128::from(zone)
+}
+
+pub(crate) fn scope(entity: &WorldEntity) -> u128 {
+    forecast_key(entity.map_id, entity.instance_id, entity.zone_id)
+}
+
+pub(crate) fn on_arrival(ctx: &ReducerContext, entity: &WorldEntity) -> WeatherState {
+    let zone_id = entity.zone_id;
+    if let Some(row) = ctx.db.game_zone_weather().zone_id().find(zone_id) {
+        return WeatherState {
+            weather_type: row.weather_type,
+            intensity: row.intensity,
+        };
+    }
+    let key = scope(entity);
+    let forecasts = ctx.db.game_map_weather();
+    if let Some(row) = forecasts.key().find(key) {
+        return WeatherState {
+            weather_type: row.weather_type,
+            intensity: row.intensity,
+        };
+    }
+    if ctx.db.game_weather().zone_id().find(zone_id).is_some() {
+        forecasts.insert(MapWeather {
+            key,
+            zone_id,
+            weather_type: WEATHER_FINE,
+            intensity: 0.0,
+        });
+    }
+    WeatherState::FINE
+}
+
+pub(crate) fn clear_forecasts(ctx: &ReducerContext) {
+    let rows = ctx.db.game_map_weather();
+    for key in rows.iter().map(|row| row.key).collect::<Vec<_>>() {
+        rows.key().delete(key);
+    }
 }
 
 #[table(accessor = game_weather_schedule, scheduled(tick_weather))]
@@ -255,7 +310,8 @@ fn apply_zone_weather(ctx: &ReducerContext, zone_id: u32, state: WeatherState, n
     } else {
         rows.insert(row)
     };
-    crate::native::environment::weather_changed(ctx, &row);
+    ctx.db.game_map_weather().by_zone().delete(zone_id);
+    crate::native::environment::weather_changed(ctx, &row, None);
 }
 
 pub(crate) fn invasion(ctx: &ReducerContext, zone: u32, active: bool) {
@@ -275,16 +331,15 @@ pub(crate) fn invasion(ctx: &ReducerContext, zone: u32, active: bool) {
     );
 }
 
-fn current_state(ctx: &ReducerContext, zone_id: u32) -> WeatherState {
-    ctx.db
-        .game_zone_weather()
-        .zone_id()
-        .find(zone_id)
-        .map(|row| WeatherState {
-            weather_type: row.weather_type,
-            intensity: row.intensity,
-        })
-        .unwrap_or(WeatherState::FINE)
+fn next_forecast(
+    current: WeatherState,
+    changed: Option<WeatherState>,
+    occupied: bool,
+) -> Option<WeatherState> {
+    match changed {
+        None => Some(current),
+        Some(next) => occupied.then_some(next),
+    }
 }
 
 fn draw_weather(ctx: &ReducerContext) -> WeatherDraw {
@@ -304,16 +359,60 @@ pub fn tick_weather(ctx: &ReducerContext, _schedule: WeatherSchedule) {
     }
     let now_micros = crate::time::now(ctx).to_micros_since_unix_epoch();
     let season = season_of(now_micros);
-    let zones: Vec<ZoneWeatherChance> = ctx.db.game_weather().iter().collect();
-    for weights in zones {
-        if crate::game_events::scourge::storm(ctx, weights.zone_id) {
+    let forecasts = ctx.db.game_map_weather();
+    let occupants: std::collections::BTreeSet<_> = ctx
+        .db
+        .game_native_player()
+        .iter()
+        .filter_map(|owner| ctx.db.game_world_entity().guid().find(owner.character_guid))
+        .map(|entity| scope(&entity))
+        .collect();
+    // A forced forecast seeds the next natural roll on every occupied map.
+    let overrides = ctx.db.game_zone_weather();
+    for row in overrides.iter().collect::<Vec<_>>() {
+        if crate::game_events::scourge::storm(ctx, row.zone_id) {
             continue;
         }
-        let draw = draw_weather(ctx);
-        let current = current_state(ctx, weights.zone_id);
-        if let Some(next) = regenerate(current, weights.season(season), draw) {
-            apply_zone_weather(ctx, weights.zone_id, next, now_micros);
+        overrides.zone_id().delete(row.zone_id);
+        for &key in occupants.iter().filter(|&&key| key as u32 == row.zone_id) {
+            forecasts.insert(MapWeather {
+                key,
+                zone_id: row.zone_id,
+                weather_type: row.weather_type,
+                intensity: row.intensity,
+            });
         }
+    }
+    for mut row in forecasts.iter().collect::<Vec<_>>() {
+        let Some(weights) = ctx.db.game_weather().zone_id().find(row.zone_id) else {
+            forecasts.key().delete(row.key);
+            continue;
+        };
+        let current = WeatherState {
+            weather_type: row.weather_type,
+            intensity: row.intensity,
+        };
+        let change = regenerate(current, weights.season(season), draw_weather(ctx));
+        let Some(next) = next_forecast(current, change, occupants.contains(&row.key)) else {
+            forecasts.key().delete(row.key);
+            continue;
+        };
+        if next == current {
+            continue;
+        }
+        row.weather_type = next.weather_type;
+        row.intensity = next.intensity;
+        let row = forecasts.key().update(row);
+        crate::native::environment::weather_changed(
+            ctx,
+            &ZoneWeather {
+                zone_id: row.zone_id,
+                weather_type: next.weather_type,
+                intensity: next.intensity,
+                changed_at_micros: now_micros,
+            },
+            Some(row.key),
+        );
     }
 }
 
@@ -376,6 +475,7 @@ pub(crate) fn seed_weather_weights(ctx: &ReducerContext) -> u64 {
 }
 
 pub(crate) fn rearm_weather_schedule(ctx: &ReducerContext) {
+    clear_forecasts(ctx);
     let schedule = ctx.db.game_weather_schedule();
     let stale: Vec<u64> = schedule.iter().map(|row| row.scheduled_id).collect();
     for scheduled_id in stale {
@@ -393,6 +493,28 @@ pub(crate) fn rearm_weather_schedule(ctx: &ReducerContext) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_maps_lose_their_forecast_on_the_first_change() {
+        let rain = WeatherState {
+            weather_type: WEATHER_RAIN,
+            intensity: 0.5,
+        };
+        assert_eq!(next_forecast(rain, None, false), Some(rain));
+        assert_eq!(next_forecast(rain, Some(WeatherState::FINE), false), None);
+        assert_eq!(
+            next_forecast(rain, Some(WeatherState::FINE), true),
+            Some(WeatherState::FINE)
+        );
+    }
+
+    #[test]
+    fn weather_partitions_the_same_zone_by_map_and_full_instance_id() {
+        let key = forecast_key(1, 2, 12);
+        assert_ne!(key, forecast_key(0, 2, 12));
+        assert_ne!(key, forecast_key(1, 2 + (1 << 32), 12));
+        assert_ne!(key, forecast_key(1, 2, 40));
+    }
 
     fn draw(branch: u32) -> WeatherDraw {
         WeatherDraw {
