@@ -1746,6 +1746,29 @@ fn dismounts(effect: &crate::SpellEffect) -> bool {
         && effect.p0 == MOUNT
 }
 
+/// vmangos `SpellEntry::IsTargetPowerTypeValid`: a spell whose every effect burns, drains or leeches
+/// a power the target lacks has nothing to do. Effect 8 with another power imports as scripted.
+fn target_power_type_valid(effects: &[crate::SpellEffect], target_power: u8) -> bool {
+    use lyracore_shared::packing::power_type::{HAPPINESS, MANA};
+    use lyracore_shared::spell::taxonomy::{
+        A_PERIODIC_ENERGIZE, E_DRAIN_HAPPINESS, E_DRAIN_MANA, E_POWER_BURN,
+    };
+    effects.is_empty()
+        || effects.iter().any(|effect| {
+            let needs = match effect.kind {
+                // The importer drops the power type of effect 62; the Module burns mana only.
+                E_POWER_BURN | E_DRAIN_MANA => MANA,
+                E_DRAIN_HAPPINESS => HAPPINESS,
+                // A negative p1 marks SPELL_AURA_PERIODIC_MANA_LEECH; p0 holds its power type.
+                A_PERIODIC_ENERGIZE if effect.p1 < 0 => {
+                    return effect.p0 == i32::from(target_power)
+                }
+                _ => return true,
+            };
+            needs == target_power
+        })
+}
+
 /// The checks vmangos `Creature::TryToCast` makes unless the cast carries `CF_FORCE_CAST`.
 pub(crate) fn unforced_cast_refused(
     ctx: &ReducerContext,
@@ -1774,6 +1797,8 @@ pub(crate) fn unforced_cast_refused(
     let charms_its_only_enemy = effects.iter().any(crate::spell::charm::is_charm_effect)
         && crate::threat::threat_list_len(ctx, caster.guid) == 1;
     immune
+        || (!crate::spell::cast::is_area_effect(effects)
+            && !target_power_type_valid(effects, target.power_type()))
         || (target.mount_display_id == 0 && effects.iter().any(dismounts))
         || charms_its_only_enemy
         || effects.iter().any(|effect| {
@@ -3098,6 +3123,43 @@ mod spell_target_tests {
             is_character: false,
             moving: false,
         }
+    }
+
+    #[test]
+    fn a_spell_that_only_drains_or_burns_mana_has_nothing_to_do_on_a_target_without_mana() {
+        use lyracore_shared::packing::power_type::{ENERGY, HAPPINESS, MANA, RAGE};
+        use lyracore_shared::spell::taxonomy::{
+            A_PERIODIC_ENERGIZE, E_DAMAGE, E_DRAIN_HAPPINESS, E_DRAIN_MANA, E_POWER_BURN,
+        };
+        let effect = |kind: u8, p0: i32, p1: i32| crate::SpellEffect {
+            kind,
+            p0,
+            p1,
+            ..crate::SpellEffect::blank(1, 0)
+        };
+        let mana_burn = [effect(E_POWER_BURN, 0, 50)];
+        assert!(target_power_type_valid(&mana_burn, MANA));
+        assert!(!target_power_type_valid(&mana_burn, RAGE));
+        let drain_mana = [effect(E_DRAIN_MANA, 0, 100)];
+        assert!(!target_power_type_valid(&drain_mana, ENERGY));
+        assert!(target_power_type_valid(
+            &[effect(E_DRAIN_HAPPINESS, 0, 0)],
+            HAPPINESS
+        ));
+        let mana_leech = [effect(A_PERIODIC_ENERGIZE, i32::from(MANA), -1)];
+        assert!(target_power_type_valid(&mana_leech, MANA));
+        assert!(!target_power_type_valid(&mana_leech, RAGE));
+        // A periodic energize restores power and asks nothing of the target.
+        assert!(target_power_type_valid(
+            &[effect(A_PERIODIC_ENERGIZE, i32::from(MANA), 0)],
+            RAGE
+        ));
+        // Any other effect gives the spell something to do.
+        assert!(target_power_type_valid(
+            &[effect(E_POWER_BURN, 0, 50), effect(E_DAMAGE, 0, 0)],
+            RAGE
+        ));
+        assert!(target_power_type_valid(&[], RAGE));
     }
 
     #[test]
