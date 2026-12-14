@@ -583,6 +583,9 @@ pub(crate) fn scale_health_for_rank(base_health: u32, rank: u8) -> u32 {
 )]
 pub(crate) fn insert_creature_entity(ctx: &spacetimedb::ReducerContext, mut entity: WorldEntity) {
     let worn = super::event_data::wear_at_spawn(ctx, &mut entity);
+    if entity.owner_guid == 0 && !entity.has_trait(constants::creature_traits::ALWAYS_RUN) {
+        entity.movement_flags |= lyracore_shared::movement_flags::WALK_MODE;
+    }
     // vmangos `Pet::InitStatsForLevel`: a 1.12 pet or guardian swings physical, whatever school its
     // template names.
     if entity.owner_guid != 0 {

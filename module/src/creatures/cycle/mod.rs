@@ -26,6 +26,7 @@ pub(crate) mod spell_list;
 pub(in crate::creatures) use spell_list::named::{angerforge, aq_trash, gargoyle, lorik};
 
 pub(in crate::creatures) use ctx::instance_target::resolve as instance_creature;
+pub(in crate::creatures) use ctx::set_chase_mode;
 pub(crate) use ctx::{
     character_arrived, direct_attack, home_of, leg_position, reselect_victim, run, start_follow,
     start_pet_chase, stop_on_stored_leg, unforced_cast_refused,
@@ -619,6 +620,7 @@ pub(crate) trait ThreatSink {
 
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Pursuit {
+    pub walking: bool,
     pub guid: u64,
     pub victim: u64,
     pub at: Point,
@@ -646,6 +648,7 @@ pub(crate) trait PursuitSink {
     fn spread_peers(&self, c: &Pursuit) -> (Vec<(u64, Point)>, usize);
     fn note_spread(&mut self, c: &Pursuit);
     fn pursuits(&self, scope: &TickScope) -> Vec<Pursuit>;
+    fn start_running(&mut self, guid: u64);
     fn authored_ranged_posture(&self, guid: u64) -> Option<(f32, f32)>;
     fn combat_movement_enabled(&self, _guid: u64) -> bool {
         true
@@ -1851,6 +1854,10 @@ fn chase_one<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         stand_and_face(w, &c);
         return;
     }
+    // ChaseMovementGenerator::Initialize changes mode even for a victim already in reach.
+    if c.walking {
+        w.start_running(c.guid);
+    }
     let back_off_from = c.leg.as_ref().map_or(0, |leg| leg.back_off_from);
     if back_off_from != 0 && (back_off_from != c.victim || w.casting(c.guid)) {
         stand_and_face(w, &c);
@@ -2607,6 +2614,7 @@ mod facing_tests {
 
     fn standing(orientation: f32, leg: Option<LegInFlight>) -> Pursuit {
         Pursuit {
+            walking: false,
             guid: 1,
             victim: 2,
             at: Point {

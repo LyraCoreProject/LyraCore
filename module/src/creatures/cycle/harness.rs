@@ -176,6 +176,7 @@ struct Scenario {
     flyers: HashSet<u64>,
     no_backing: HashSet<u64>,
     spreads: HashMap<u64, u8>,
+    run_toggles: Vec<u64>,
     confusion_origins: HashMap<u64, Point>,
     escape_retries: HashMap<u64, u64>,
     engaged: RefCell<HashSet<u64>>,
@@ -4013,6 +4014,9 @@ impl ThreatSink for Scenario {
 }
 
 impl PursuitSink for Scenario {
+    fn start_running(&mut self, guid: u64) {
+        self.run_toggles.push(guid);
+    }
     fn spread_peers(&self, c: &Pursuit) -> (Vec<(u64, Point)>, usize) {
         let mut count = 0;
         let mut peers = Vec::new();
@@ -4040,6 +4044,7 @@ impl PursuitSink for Scenario {
                 let c = creatures.get(&f.attacker)?;
                 let (victim_at, victim_movement_flags) = self.unit(f.victim)?;
                 scope.covers(c.instance_id).then_some(Pursuit {
+                    walking: !self.run_toggles.contains(&f.attacker),
                     guid: f.attacker,
                     victim: f.victim,
                     at: self.drawn_of(f.attacker, c),
@@ -6375,6 +6380,7 @@ fn a_sessile_creature_neither_turns_to_its_victim_nor_runs_to_it() {
     run_cycle(&mut w, tick);
 
     assert_eq!(w.pulls(), [(WOLF, HUNTER, Pull::Noticed)]);
+    assert!(w.run_toggles.is_empty());
     assert!(w.effects().is_empty(), "{:?}", w.effects());
 }
 
@@ -6421,6 +6427,19 @@ fn a_victim_past_the_pursuit_cutoff_is_left_alone() {
             "a chaser stops at the pursuit cutoff ({dist} yards)"
         );
     }
+}
+
+#[test]
+fn a_chase_switches_to_run_mode_once_even_when_its_destination_changes() {
+    let mut w = wolf_fighting(p(20.0, 0.0, 10.0)).attacking(WOLF, HUNTER);
+    let tick = w.tick(false, catch_all());
+    run_cycle(&mut w, tick);
+    assert_eq!(w.run_toggles, [WOLF]);
+    w.advance_clock(500_000);
+    w = w.kiting(HUNTER, p(15.0, 20.0, 10.0));
+    let tick = w.tick(false, catch_all());
+    run_cycle(&mut w, tick);
+    assert_eq!(w.run_toggles, [WOLF]);
 }
 
 #[test]

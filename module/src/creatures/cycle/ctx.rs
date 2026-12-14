@@ -243,6 +243,7 @@ impl<'a> CtxWorld<'a> {
         let at = crate::world::position_on_leg(&c, leg.as_ref(), now_micros);
         let victim_at = crate::world::position_on_leg(&victim, victim_leg.as_ref(), now_micros);
         Some(Pursuit {
+            walking: c.movement_flags & lyracore_shared::movement_flags::WALK_MODE != 0,
             guid: c.guid,
             victim: target,
             at: Point {
@@ -1517,6 +1518,26 @@ fn idle_gait_for(walking: Option<AuthoredWalkingMode>, always_run: bool, default
     }
 }
 
+// Unit::SetWalk changes the default gait independently of an individual spline.
+pub(in crate::creatures) fn set_chase_mode(ctx: &ReducerContext, guid: u64, chasing: bool) {
+    use lyracore_shared::movement_flags::WALK_MODE;
+    let Some(mut unit) = ctx.db.game_world_entity().guid().find(guid) else {
+        return;
+    };
+    let walking = !chasing
+        && unit.owner_guid == 0
+        && idle_gait_for(
+            eventai::movement::intent_of(ctx, &unit).map(|row| row.walking),
+            unit.has_trait(constants::creature_traits::ALWAYS_RUN),
+            Gait::Walk,
+        ) == Gait::Walk;
+    if (unit.movement_flags & WALK_MODE != 0) != walking {
+        unit.movement_flags ^= WALK_MODE;
+        unit.update(ctx);
+        crate::native::charm::walk_mode(ctx, guid, walking);
+    }
+}
+
 fn list_slot(row: &CreatureSpellListSlot) -> ListSlot {
     ListSlot {
         spell_id: row.spell_id,
@@ -2558,6 +2579,9 @@ pub struct CreatureSpread {
 crate::outside_table_catalog!(game_creature_spread);
 
 impl PursuitSink for CtxWorld<'_> {
+    fn start_running(&mut self, guid: u64) {
+        set_chase_mode(self.ctx, guid, true);
+    }
     fn spread_peers(&self, c: &Pursuit) -> (Vec<(u64, Point)>, usize) {
         let spreads = self.ctx.db.game_creature_spread();
         if spreads.creature_guid().find(c.guid).is_some_and(|s| {
