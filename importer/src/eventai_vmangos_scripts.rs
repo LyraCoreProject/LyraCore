@@ -776,6 +776,11 @@ fn compile_script(
                 false,
             )
         }
+        // All three Thekal resurrection callers pass the fallen instance
+        // creature as the target. The child swaps it into the actor slot.
+        ScriptTable::Generic if id == 14509 => {
+            return compile((Party::Source(Kind::Creature), Party::Target(Kind::Creature)))
+        }
         _ => return compile(roles(table)),
     };
     let mut compiled = None;
@@ -1656,11 +1661,15 @@ mod tests {
     }
 
     #[test]
-    fn object_removal_uses_the_final_source_and_rejects_a_player() {
+    fn object_removal_preserves_the_final_source_even_for_a_player() {
         let mut source = source();
         source.world.gameobject_spawns.insert(700, 180);
         let mut remove = step(41, [0; 4]);
-        assert!(compiled_for(&source, ScriptTable::GameObject, remove.clone()).is_err());
+        assert!(
+            compiled_for(&source, ScriptTable::GameObject, remove.clone())
+                .unwrap()
+                .ends_with("source>optional-selected,remove-object")
+        );
         remove.flags = SWAP_INITIAL;
         assert!(
             compiled_for(&source, ScriptTable::GameObject, remove.clone())
@@ -3652,7 +3661,7 @@ mod tests {
         }
         let percent = step(52, [1, 1, 0, 0]);
         assert_eq!(compile(&percent).unwrap(), "lethal-floor-percent:1");
-        assert!(compiled(&source, &[percent]).is_err());
+        assert!(compiled(&source, &[percent]).unwrap()[0].ends_with("health-floor-percent:1"));
         for invalid in [
             step(51, [3, 0, 0, 0]),
             step(52, [2, 0, 0, 0]),
@@ -5195,6 +5204,21 @@ mod tests {
                 .unwrap(),
             "cast:15281:target.nearby-creature.9816.30:0:direct:actor:selected:0:0:0:0:0:0"
         );
+    }
+
+    #[test]
+    fn thekal_revives_the_selected_zealot_instead_of_the_caster() {
+        let mut flag = step(4, [46, 33816576, 2, 0]);
+        flag.flags = SWAP_INITIAL;
+        let script = compile_script(
+            &source(),
+            &HashSet::new(),
+            ScriptTable::Generic,
+            14509,
+            &[flag],
+        )
+        .unwrap();
+        assert!(script.steps[1].ends_with("selected>source,modify-unit-flags:33816576:remove"));
     }
 
     #[test]

@@ -2536,7 +2536,7 @@ impl Command {
                     61..=66 | 69 => self.target != 24,
                     71 if self.target == 11 && flags == 2 => false,
                     85 if self.target == 10 && flags == 2 => false,
-                    3 if flags == 0 => false,
+                    3 | 10 if flags == 0 && !guarded => false,
                     _ => !self.extra_creature_action(),
                 }
             }
@@ -2544,6 +2544,9 @@ impl Command {
             22 if self.kind == 15 && flags == 2 && !guarded => false,
             22 | 23 => true,
             14 if self.kind == 39 && flags == 0 => false,
+            // The summoning circle instruction resolves its own random source.
+            // Stripping the selector here also loses the uniqueness check center.
+            29 if self.kind == 10 && flags == 6 && !guarded => false,
             28 | 29 => true,
             13 | 14 => {
                 !matches!(self.kind, 3 | 9 | 12 | 13 | 80..=82 | 87 | 89)
@@ -4351,6 +4354,7 @@ mod tests {
         keeper.target_params = [148998, 50];
         keeper.flags = 6;
         keeper.ints = [8, 0, -1, 1];
+        assert!(!keeper.needs_pair());
         assert!(source
             .compile_command(&keeper, &mut compiled, &templates)
             .is_err());
