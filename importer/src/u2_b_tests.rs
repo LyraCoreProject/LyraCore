@@ -363,3 +363,45 @@ fn thorsen_reopens_quest_giving_after_the_agents_die() {
     assert!(plan.definition_rows[0]
         .ends_with("speak:say:provided:100+restore-faction+npc-flags:2:add+phase:0"));
 }
+
+#[test]
+fn valve_summons_keep_the_quest_guard_and_address_the_user() {
+    let mut source = source();
+    source.evaluable.insert(900);
+    let talk = speech(&mut source, 4704);
+    register(&mut source, ScriptTable::Generic, 407201, vec![talk]);
+    let worker = |entry, position| {
+        let mut summon = step(10, [entry, 180000, 1, 15]);
+        summon.flags = SWAP_INITIAL;
+        summon.condition = 900;
+        summon.ints = [8, 407201, -1, 2];
+        summon.position = position;
+        summon
+    };
+    register(
+        &mut source,
+        ScriptTable::GameObject,
+        15722,
+        vec![
+            worker(3284, [826.776, -2674.53, 91.6667, 5.53466]),
+            worker(3285, [824.479, -2678.73, 91.6667, 6.04909]),
+        ],
+    );
+    register(
+        &mut source,
+        ScriptTable::GameObject,
+        15730,
+        vec![worker(3285, [843.523, -2669.85, 91.6668, 4.39584])],
+    );
+    let entries = HashSet::from([3284, 3285]);
+    let (plan, _) = source.assemble(&entries, &entries);
+    for id in [15722, 15730] {
+        assert!(plan.scripts.contains(&(ScriptTable::GameObject, id)));
+    }
+    let rows = plan.relay_definition_rows.join("\n");
+    assert_eq!(rows.matches("selected>source,skip-unless:900").count(), 3);
+    assert_eq!(rows.matches("selected>source,summon:3284:").count(), 1);
+    assert_eq!(rows.matches("selected>source,summon:3285:").count(), 2);
+    assert_eq!(rows.matches("timed-or-corpse:1:15:1:0:407201:0").count(), 3);
+    assert!(rows.contains("source>optional-selected,talk:4704"));
+}

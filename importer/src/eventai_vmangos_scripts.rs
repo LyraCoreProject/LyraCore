@@ -1003,6 +1003,9 @@ impl Compiling<'_> {
             20 if a == 7 && self.target.kind() == Kind::Creature => {}
             // Sethir's generic script swaps the original speaker back from the target slot.
             0 if matches!(self.actor, Party::Target(Kind::Unit)) => {}
+            // ScriptCommand_SummonCreature accepts a WorldObject. The valves swap
+            // the GameObject into the summoner slot and keep the player as target.
+            10 if self.actor.kind() == Kind::GameObject => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
             1 | 5 | 8 | 10 | 35 | 70 | 73 | 74 | 83 if self.actor.kind().is_unit() => {}
             5 | 8 | 10 | 35 | 70 | 73 | 74 | 83 => return Err(self.refused("source-kind")),
