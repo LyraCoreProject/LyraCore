@@ -390,15 +390,11 @@ fn creature_spawn_guid(ctx: &ReducerContext, guid: u64) -> u32 {
     lyracore_shared::guid::creature_spawn_id(crate::creatures::source_of(&spawn))
 }
 
-/// The World Source guid of a placed object; 0 for an Instance copy, a pool point or a Shard-local
-/// object, which keep no World Source guid.
-fn gameobject_spawn_guid(guid: u64) -> u32 {
-    let low = lyracore_shared::guid::low(guid);
-    if low >> 32 != 0 {
-        0
-    } else {
-        low as u32
-    }
+/// An Instance copy names its original placement. Pool points and local objects
+/// with no World Source guid cannot satisfy CONDITION_SPAWN_GUID.
+fn gameobject_spawn_guid(ctx: &ReducerContext, object: &GameObject) -> u32 {
+    let source = crate::gameobject::spawn_guid_of(ctx, object);
+    u32::try_from(lyracore_shared::guid::low(source)).unwrap_or_default()
 }
 
 impl ConditionFacts for Check<'_> {
@@ -412,7 +408,7 @@ impl ConditionFacts for Check<'_> {
             Some(Body::Object(object)) => Some(SubjectFacts {
                 kind: ObjectKind::GameObject,
                 entry: object.template_entry,
-                spawn_guid: gameobject_spawn_guid(object.guid),
+                spawn_guid: gameobject_spawn_guid(ctx, object),
                 gender: GENDER_NONE,
                 alive: true,
                 ..SubjectFacts::default()
