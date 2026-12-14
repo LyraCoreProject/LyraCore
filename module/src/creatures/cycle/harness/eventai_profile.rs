@@ -1142,6 +1142,10 @@ fn extra_creature_actions_use_the_first_matching_participant_and_never_the_calle
             action,
         })
     };
+    let change = RelayFlagChange {
+        flags: 131584,
+        operation: RelayFlagOperation::Add,
+    };
     let ai = definition(
         EventAiSubject::Entry(ENTRY),
         184204,
@@ -1149,6 +1153,7 @@ fn extra_creature_actions_use_the_first_matching_participant_and_never_the_calle
         vec![
             action(ExtraCreatureAction::Phase(SetPhaseInstruction { phase: 1 })),
             action(ExtraCreatureAction::AutoAttack(false)),
+            action(ExtraCreatureAction::UnitFlags(change)),
             action(ExtraCreatureAction::SpellList(vec![0; 100])),
         ],
     );
@@ -1188,6 +1193,15 @@ fn extra_creature_actions_use_the_first_matching_participant_and_never_the_calle
             scenario.eventai_spell_lists.get(&ALLY).copied(),
             registered.then_some(0)
         );
+        let changes = scenario.eventai_presentation.borrow();
+        assert_eq!(changes.len(), usize::from(registered));
+        if registered {
+            assert_eq!(changes[0].0, ALLY);
+            assert_eq!(
+                changes[0].3,
+                CreaturePresentationInstruction::ModifyUnitFlags(change)
+            );
+        }
         for guid in [CREATURE, other] {
             assert_eq!(scenario.eventai_creature_state(guid).phase, 0);
             assert!(!scenario.eventai_auto_attacks.borrow().contains_key(&guid));

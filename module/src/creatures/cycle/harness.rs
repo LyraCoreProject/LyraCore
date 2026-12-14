@@ -290,6 +290,8 @@ struct Scenario {
     eventai_encounter_notifications: RefCell<Vec<(u64, NotifyEncounterInstruction)>>,
     eventai_variables: Vec<crate::saved_variable::SavedVariable>,
     eventai_objects: Vec<(u64, CreatureInstruction)>,
+    eventai_object_copies: HashMap<(u64, u64), u64>,
+    eventai_instance_writes: Vec<(u64, u64, crate::encounter::script::InstanceWrite)>,
     eventai_door_commands: Vec<(u64, u64, eventai::ObjectCommand)>,
     eventai_map_events: Vec<(u64, u64, eventai::MapEventCommand)>,
     eventai_area_starts: RefCell<Vec<(u64, u64, eventai::relay::StartForAll, u64)>>,
@@ -3176,6 +3178,21 @@ impl EventAiWorld for Scenario {
         self.eventai_area_starts
             .borrow_mut()
             .push((source, target, command, catalogue_version));
+        true
+    }
+
+    fn eventai_object_target(&self, actor: u64, spawn: u64) -> Option<u64> {
+        let instance = self.eventai_unit(actor)?.instance_id;
+        self.eventai_object_copies.get(&(instance, spawn)).copied()
+    }
+
+    fn eventai_instance_write(
+        &mut self,
+        actor: u64,
+        source: u64,
+        write: crate::encounter::script::InstanceWrite,
+    ) -> bool {
+        self.eventai_instance_writes.push((actor, source, write));
         true
     }
 

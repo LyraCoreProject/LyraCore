@@ -254,6 +254,13 @@ pub(crate) trait EventAiWorld {
         command: super::relay::StartForAll,
         catalogue_version: u64,
     ) -> bool;
+    fn eventai_object_target(&self, actor: u64, spawn: u64) -> Option<u64>;
+    fn eventai_instance_write(
+        &mut self,
+        actor: u64,
+        source: u64,
+        write: crate::encounter::script::InstanceWrite,
+    ) -> bool;
     fn eventai_start_relay(
         &mut self,
         relay_id: u32,
@@ -584,6 +591,7 @@ fn evaluate_rule<W: EventAiWorld>(
                                 | CreatureInstruction::AsExtraCreature(_)
                                 | CreatureInstruction::AsSelectedCreature(_)
                                 | CreatureInstruction::Speak(_)
+                                | CreatureInstruction::InstanceWrite(_)
                                 | CreatureInstruction::StartRelay(_)
                                 | CreatureInstruction::StartForAll(_)
                         )
@@ -730,9 +738,15 @@ fn execute_guarded_instruction<W: EventAiWorld>(
         super::combat::unit_target(world, context, target, None, linked_choice)
             .or_else(|| (target == super::InstructionTarget::ProvidedTarget).then_some(0))
     };
+    let participant = |target| match target {
+        super::InstructionTarget::GameObjectTarget(spawn) => {
+            world.eventai_object_target(context.creature_guid, spawn)
+        }
+        _ => script_target(target),
+    };
     let script_pair = |target| {
         use super::InstructionTarget::*;
-        let selected = script_target(target)?;
+        let selected = participant(target)?;
         let (source, target) = match target {
             NearbyRelaySource(_) | CreatureSource(_) => (selected, context.creature_guid),
             CreatureSelf(_) => (selected, selected),
@@ -1043,6 +1057,36 @@ fn execute_guarded_instruction<W: EventAiWorld>(
                 ActionResult::Refused
             }
         }
+        CreatureInstruction::InstanceWrite(step) => {
+            let mut source = context.creature_guid;
+            let mut target = if step.target == super::InstructionTarget::ProvidedTarget {
+                context
+                    .event_target_guid
+                    .or(context.invoker_guid)
+                    .or(context.current_target_guid)
+                    .unwrap_or(0)
+            } else if let Some(guid) = participant(step.target) {
+                guid
+            } else {
+                return ActionResult::Refused;
+            };
+            if matches!(step.flags & 3, 1 | 2) {
+                std::mem::swap(&mut source, &mut target);
+            }
+            if step.flags & 4 != 0 {
+                target = source;
+            }
+            if condition != 0
+                && !world.eventai_condition_holds(
+                    source,
+                    (target != 0).then_some(target),
+                    condition,
+                )
+            {
+                return ActionResult::Refused;
+            }
+            action_outcome(world.eventai_instance_write(context.creature_guid, source, step.write))
+        }
         CreatureInstruction::NotifyEncounter(notification) => {
             if world.eventai_notify_encounter(context.creature_guid, *notification) {
                 ActionResult::Applied
@@ -1157,6 +1201,9 @@ fn execute_guarded_instruction<W: EventAiWorld>(
                 return ActionResult::Refused;
             };
             let action = match action {
+                ExtraCreatureAction::UnitFlags(change) => CreatureInstruction::Presentation(
+                    super::CreaturePresentationInstruction::ModifyUnitFlags(*change),
+                ),
                 ExtraCreatureAction::NpcFlags(change) => {
                     return action_outcome(world.eventai_change_npc_flags(source, *change));
                 }
@@ -1591,6 +1638,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::DistanceFromTarget(_)
         | CreatureInstruction::Follow(_)
         | CreatureInstruction::Object(_)
+        | CreatureInstruction::InstanceWrite(_)
         | CreatureInstruction::NotifyEncounter(_) => false,
     }
 }
@@ -2091,7 +2139,12 @@ impl EventAiWorld for DatabaseWorld<'_> {
 
     fn eventai_condition_holds(&self, creature_guid: u64, target: Option<u64>, id: u32) -> bool {
         use crate::condition::{Check, Party};
-        let check = Check::new(self.ctx).source(Party::Unit(creature_guid));
+        let source = if crate::gameobject::is_gameobject_guid(creature_guid) {
+            Party::Object(creature_guid)
+        } else {
+            Party::Unit(creature_guid)
+        };
+        let check = Check::new(self.ctx).source(source);
         match target {
             Some(target) if crate::gameobject::is_gameobject_guid(target) => {
                 check.target(Party::Object(target))
@@ -2902,6 +2955,34 @@ impl EventAiWorld for DatabaseWorld<'_> {
                 catalogue_version,
             )
             .is_ok()
+    }
+
+    fn eventai_object_target(&self, actor: u64, spawn: u64) -> Option<u64> {
+        use crate::game_gameobject;
+        let unit = self.eventai_unit(actor)?;
+        let guid = crate::gameobject::spawn_in(self.ctx, spawn, unit.instance_id);
+        self.ctx
+            .db
+            .game_gameobject()
+            .guid()
+            .find(guid)
+            .filter(|go| {
+                !go.despawned && (go.map_id, go.instance_id) == (unit.map_id, unit.instance_id)
+            })
+            .map(|go| go.guid)
+    }
+
+    fn eventai_instance_write(
+        &mut self,
+        actor: u64,
+        source: u64,
+        write: crate::encounter::script::InstanceWrite,
+    ) -> bool {
+        self.eventai_unit(actor).is_some_and(|unit| {
+            write
+                .apply(self.ctx, unit.map_id, unit.instance_id, source)
+                .is_ok()
+        })
     }
 
     fn eventai_start_relay(

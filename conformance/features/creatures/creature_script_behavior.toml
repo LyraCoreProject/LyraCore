@@ -43,6 +43,22 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "instance_guid_writes_keep_the_final_source_and_raw_zero", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "eternal_flame_850220_adds_to_the_instance_field", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "incarcerator_1031602_casts_on_the_nearest_emberseer", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "emberseer_981604_passes_each_rune_to_its_child_script", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "instance_object_state_keeps_the_lookup_key", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "taelan_184206_modifies_isilliens_unit_flags", rung = "unit" },
+    { path = "module/src/encounter/script.rs", function = "source_guid_is_full_width_and_raw_zero_is_a_write", rung = "unit" },
+    { path = "module/src/encounter/script.rs", function = "eternal_flames_accumulate_and_decrement_stops_at_zero", rung = "unit" },
+    { path = "module/src/encounter/dungeons/blackrock_spire/rooms.rs", function = "a_guard_can_hold_two_runes_and_each_fires_once", rung = "unit" },
+    { path = "module/src/encounter/dungeons/sunken_temple.rs", function = "the_six_statues_release_atalarion_only_in_order", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay.rs", function = "delayed_instance_writes_and_runes_keep_the_resolved_participants", rung = "unit" },
+    { path = "module/src/creatures/eventai/loader.rs", function = "instance_writes_and_object_targets_preserve_their_wire_types", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "encage_emberseer_skips_dead_and_nonlocal_creatures", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_instance_relay.rs", function = "emberseer_passes_the_local_rune_and_never_a_missing_copy", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_instance_relay.rs", function = "set_data64_keeps_the_instance_owner_and_uses_the_final_object_source", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "extra_creature_actions_use_the_first_matching_participant_and_never_the_caller", rung = "unit" },
     { path = "importer/src/spell.rs", function = "only_script_effects_carry_the_spell_script_dispatch_marker", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "spell_scripts_grant_an_item_and_cast_the_mount_flourish_for_the_rider", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_remove_items_and_reject_missing_items_or_zero_counts", rung = "unit" },
@@ -687,12 +703,6 @@ symbol = "apply"
 evidence = "World Source 46417908, patch 10. 51 supplied poses, 17 saves and 18 resets. Generic script 492402 sets Guard Jarad’s home at two seconds. See vmangos d9173eca Map::ScriptCommand_SetHomePosition and Creature::GetRespawnCoord."
 
 [[known_gaps]]
-description = "Script command 38 (SCRIPT_COMMAND_SET_INST_DATA64) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
-
-[[known_gaps]]
 description = "Delayed script command 41 removes the final object or creature source. Scripts starting with a player source cannot delete the clicked object without a source swap. Pool replacement and deferred removal differ."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
@@ -817,37 +827,3 @@ description = "A flee command that seeks assistance only makes the creature flee
 path = "module/src/creatures/eventai/combat.rs"
 symbol = "FleeForAssist"
 evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:1519-1520 SCRIPT_COMMAND_FLEE seekAssistance, src/game/Objects/Creature.cpp:1196-1222 Creature::DoFleeToGetAssistance, src/game/Movement/PointMovementGenerator.cpp:206-213 AssistanceMovementGenerator::Finalize; World.cpp:563,741 with mangosd.conf.dist.in:1532 CreatureFamilyFleeAssistanceRadius = 30 and :1534 CreatureFamilyAssistanceDelay = 1500. LyraCore module/src/creatures/eventai/combat.rs:529-544 only stamps a SCRIPT_FLEE_MS rout window."
-
-[[known_gaps]]
-description = "The Eternal Flame script in the Sunken Temple cannot increment the Instance counter. Command 37 needs to add one to the current value each time the script runs."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "vmangos d9173eca src/game/Maps/ScriptCommands.cpp:1224-1252 handles 37 SCRIPT_COMMAND_SET_INST_DATA. World Source generic_scripts 850220 supplies field 10, value 1 and operation 1. src/game/Maps/ScriptCommands.h:450 names the increment. src/scripts/eastern_kingdoms/swamp_of_sorrows/sunken_temple/sunken_temple.h:39 names field 10 and src/scripts/eastern_kingdoms/swamp_of_sorrows/sunken_temple/instance_sunken_temple.cpp:502-503,567-568 writes and reads it. LyraCore importer/src/eventai_vmangos_scripts.rs:667-685,769-982 only recognizes selected assignments. importer/src/eventai_vmangos.rs:1133-1145 rejects arithmetic operations."
-
-
-[[known_gaps]]
-description = "The Blackhand Incarcerator cannot cast Encage Emberseer on the nearest living Pyroguard Emberseer through direct EventAI."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_command"
-evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_NEAREST_CREATURE_WITH_ENTRY through src/game/ScriptMgr.cpp:2846-2852. LyraCore importer/src/eventai_vmangos.rs:1410-1414,1455-1469,1967-1970 accepts nearest-creature selection for speech and attack starts but routes command 15 to the zero-parameter target reader. World Source 46417908 has 26 creature_ai_scripts rows with target_type 10. Action 1031602 casts 15281 on the nearest entry 9816 within 30 yards."
-
-
-[[known_gaps]]
-description = "Pyroguard Emberseer cannot pass each rune GameObject by spawn GUID to its activation script."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "relay_target"
-evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_GAMEOBJECT_WITH_GUID through src/game/ScriptMgr.cpp:2890-2897. LyraCore importer/src/eventai_vmangos.rs:1035-1040,1950-1970 sends selector 14 to relay_target and rejects its spawn parameter. Command 89 has a separate lookup at lines 1382-1391. World Source 46417908 has 8 creature_ai_scripts rows with target_type 14. Action 981604 starts scripts 175266 and 175267 with eight distinct rune spawns including 397215. src/game/Maps/ScriptCommands.cpp:1316-1325 passes the selected GUID to the child."
-
-
-[[known_gaps]]
-description = "Direct EventAI cannot change the state of a GameObject selected through an Instance data key. No current action uses this selector."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "parties"
-evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_GAMEOBJECT_FROM_INSTANCE_DATA through src/game/ScriptMgr.cpp:2898-2905. LyraCore importer/src/eventai_vmangos.rs:1369-1370 uses importer/src/eventai_vmangos_scripts.rs:511-516. The match at lines 352-464 lacks selector 15 and rejects the action. World Source 46417908 has 0 creature_ai_scripts rows with target_type 15. Command 80 with selector 15 and a populated key in target_param1 resolves the stored GameObject. src/game/Maps/ScriptCommands.cpp:2285-2296 applies the requested state."
-
-
-[[known_gaps]]
-description = "Taelan's EventAI cannot swap Grand Inquisitor Isillien into the source of the unit flag change during In Dreams."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "extra_creature_action"
-evidence = "vmangos d9173eca src/game/Maps/Map.cpp:2592-2623 resolves TARGET_T_MAP_EVENT_EXTRA_TARGET through src/game/ScriptMgr.cpp:2952-2959. LyraCore importer/src/eventai_vmangos.rs:1922-1934 accepts swapped flag changes only for field 147. Lines 1411-1417 reject the swap before the field 46 handler at line 1504. World Source 46417908 has 13 creature_ai_scripts rows with target_type 24. Action 184206 command 4 selects extra creature 1840 in event 5944 with flags 2, field 46 and mask 131584. src/game/Maps/ScriptCommands.cpp:223-251 acts on the final source."

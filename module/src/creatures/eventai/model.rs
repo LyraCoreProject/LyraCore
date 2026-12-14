@@ -392,6 +392,7 @@ pub enum InstructionTarget {
     CreatureTarget(super::relay::RelaySubject),
     CreatureSource(super::relay::RelaySubject),
     CreatureSelf(super::relay::RelaySubject),
+    GameObjectTarget(u64),
     Friendly(super::friendly::FriendlyTarget),
     Threat(ThreatSelection),
     OwnerOrSelf,
@@ -932,6 +933,7 @@ pub enum CreatureInstruction {
     SetPvp(ScriptPvp),
     SelectedQuestCredit(SelectedQuestCredit),
     FollowEscort(bool),
+    InstanceWrite(DirectInstanceWrite),
     Change(ScriptChangeInstruction),
     DespawnAndReturn(ScriptDespawn),
     TaxiPath(ScriptTaxi),
@@ -947,6 +949,13 @@ pub struct ScriptTaxi {
 pub struct ScriptDespawn {
     pub delay_ms: u32,
     pub respawn_secs: u32,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DirectInstanceWrite {
+    pub target: InstructionTarget,
+    pub flags: u8,
+    pub write: crate::encounter::script::InstanceWrite,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1032,6 +1041,7 @@ pub enum ExtraCreatureAction {
     Speak(SpeakInstruction),
     Emote(u32),
     NpcFlags(super::RelayFlagChange),
+    UnitFlags(super::RelayFlagChange),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]

@@ -88,6 +88,7 @@ fn gate(map: u32, entry: u32) -> Option<u32> {
         (deadmines::MAP, 16399) => Some(deadmines::GILNID),
         (zulfarrak::MAP, 146084) => Some(zulfarrak::END_DOOR),
         (TEMPLE, 149431) => Some(PROTECTORS),
+        (blackrock_spire::MAP, blackrock_spire::rooms::DOOR) => Some(blackrock_spire::rooms::EVENT),
         (ULDAMAN, 124367) => Some(uldaman::KEEPERS),
         (ULDAMAN, 124372) => Some(uldaman::SEAL),
         (ULDAMAN, 124369) => Some(ARCHAEDAS),
@@ -276,6 +277,7 @@ fn hidden_by(map: u32, entry: u32, done: impl FnOnce(u32) -> bool) -> bool {
     match (map, entry) {
         (ULDAMAN, 4857) => done(uldaman::KEEPERS),
         (ULDAMAN, 7076 | 7077 | 7309 | 10120) => done(ARCHAEDAS),
+        (TEMPLE, 8580) => !done(sunken_temple::CIRCLE),
         (TEMPLE, 5720 | 5721) => !done(sunken_temple::JAMMALAN),
         (MARAUDON, 13716) => !done(CELEBRAS),
         (AQ, 15262 | 15264) => done(SKERAM),
@@ -444,6 +446,9 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
     }
     if matches!(death.entry, 15263 | 15589) {
         temple::forget(ctx, death.creature_guid);
+    }
+    if death.entry == 8580 && crate::instance::run_is_live(ctx, instance, TEMPLE) {
+        return sunken_temple::unlock_idol(ctx, instance);
     }
     if death.entry == 8497 && crate::instance::run_is_live(ctx, instance, TEMPLE) {
         return sunken_temple::hakkar::suppressor_died(ctx, instance, death.creature_guid);

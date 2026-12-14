@@ -2054,6 +2054,44 @@ fn target_casting_conditions_and_cast_filters_recognize_an_active_channel() {
 }
 
 #[test]
+fn encage_emberseer_skips_dead_and_nonlocal_creatures() {
+    let cast = CastInstruction {
+        spell_id: 15281,
+        target: InstructionTarget::CreatureTarget(relay::RelaySubject::NearbyCreature(
+            relay::RelayNearby {
+                entry: 9816,
+                radius_yd: 30,
+            },
+        )),
+        interrupt_previous: false,
+        start_mode: SpellStartMode::Direct,
+        caster_role: SpellCasterRole::Actor,
+        target_role: SpellTargetRole::Selected,
+        aura_absent: false,
+        character_only: false,
+        target_must_be_casting: false,
+        main_spell: false,
+        distance_after_start: false,
+    };
+    let mut scenario = world()
+        .creature(FRIEND, point(10.0))
+        .entry(FRIEND, 9816)
+        .creature(8200, point(1.0))
+        .entry(8200, 9816)
+        .corpse(8200)
+        .creature(8201, point(2.0))
+        .entry(8201, 9816)
+        .in_instance(8201, 5)
+        .creature(8202, point(12.0))
+        .entry(8202, 9816)
+        .eventai_native_definition(aggro_threat_definition(vec![CreatureInstruction::Cast(
+            cast,
+        )]));
+    dispatch_aggro(&mut scenario, Some(TARGET));
+    assert_eq!(scenario.casts(), [(CREATURE, 15281, FRIEND)]);
+}
+
+#[test]
 fn only_a_forced_cast_starts_a_spell_the_creature_judges_pointless() {
     let cast = CastInstruction {
         spell_id: 309,
