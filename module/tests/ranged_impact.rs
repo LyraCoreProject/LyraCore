@@ -884,3 +884,35 @@ fn health(standalone: &Standalone, guid: u64) -> u32 {
         .parse()
         .unwrap()
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn changing_to_ordinary_arrows_stops_an_exotic_repeat_before_spending() {
+    let mut shard = Standalone::start("ranged-impact-exotic-repeat");
+    let wolf = stage(&mut shard);
+    insert_shot_spell(&shard, AUTO_SHOT, PHYSICAL, DAMAGE_CLASS_RANGED);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET attributes = 8 WHERE spell_id = {AUTO_SHOT}"
+    ));
+    equip_ranged(&shard, BOW, 0);
+    for entry in [LIGHT_ARROWS, HEAVY_ARROWS] {
+        insert_projectile(&shard, entry, 2, (1.0, 2.0));
+        shard.assert_call("debug_grant_item", &["1", &entry.to_string(), "20"]);
+    }
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET item_flags = 8 WHERE entry = {HEAVY_ARROWS}"
+    ));
+    shard.assert_call("debug_set_ammo", &["1", &HEAVY_ARROWS.to_string()]);
+    aim(&shard, wolf, AUTO_SHOT);
+    shoot(&shard, &[NORMAL_TABLE_ROLL, 0, NOT_BLOCKING_ROLL]);
+    assert!(auto_repeating(&shard));
+    shard.assert_call("debug_set_ammo", &["1", &LIGHT_ARROWS.to_string()]);
+    launch(&shard, &[NORMAL_TABLE_ROLL, 0, NOT_BLOCKING_ROLL]);
+    assert!(!auto_repeating(&shard));
+    for (entry, expected) in [(HEAVY_ARROWS, 19), (LIGHT_ARROWS, 20)] {
+        let rows = shard.query_rows(&format!(
+            "SELECT stack_count FROM game_item_instance WHERE owner_guid = {PLAYER} AND entry = {entry}"
+        ));
+        assert_eq!(number(&rows[0], "stack_count"), expected);
+    }
+}
