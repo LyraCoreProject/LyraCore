@@ -2,6 +2,7 @@ mod support;
 
 use lyracore_package_delta::fixture_ids::SCENARIO_VENDOR_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_protocol::codec::values_mask::parse_values_updates;
 use lyracore_shared::spell::taxonomy::{A_MOD_HEALTH_REGEN_PCT, CAST_FLAG_CHANNELED, T_SELF};
 use lyracore_shared::{constants::npc_flags, guid};
 use serde_json::json;
@@ -21,6 +22,9 @@ const SMSG_LOGOUT_COMPLETE: u16 = 0x004D;
 const SMSG_LOGIN_VERIFY_WORLD: u16 = 0x0236;
 const SMSG_STABLE_RESULT: u16 = 0x0273;
 const SMSG_PET_NAME_QUERY_RESPONSE: u16 = 0x0053;
+const SMSG_UPDATE_OBJECT: u16 = 0x00A9;
+// PLAYER_FIELD_BYTES, field 1222, whose byte 0 holds PLAYER_FIELD_BYTE_CONTROLLING_PET (0x01).
+const PLAYER_FIELD_BYTES: u16 = 0x04C6;
 // vmangos `StableResultCode`.
 const ERR_MONEY: u8 = 0x01;
 const ERR_STABLE: u8 = 0x06;
@@ -57,6 +61,19 @@ fn send(wire: &mut ReducerConnection, opcode: u32, body: Vec<u8>) -> Vec<(u16, V
         .into_iter()
         .filter_map(|packet| packet.opcode.map(|opcode| (opcode, packet.body)))
         .collect()
+}
+
+/// The controlling-pet bit of the last PLAYER_FIELD_BYTES the owner was sent among `packets`.
+fn controlling_pet(owner: u64, packets: &[(u16, Vec<u8>)]) -> Option<bool> {
+    packets
+        .iter()
+        .filter(|(opcode, _)| *opcode == SMSG_UPDATE_OBJECT)
+        .flat_map(|(_, body)| parse_values_updates(body))
+        .filter(|update| update.guid == owner)
+        .flat_map(|update| update.fields)
+        .filter(|(field, _)| *field == PLAYER_FIELD_BYTES)
+        .map(|(_, value)| value & 0x01 != 0)
+        .last()
 }
 
 fn spawn_beside(shard: &Standalone, owner: u64, entry: u32, distance: &str) -> u64 {
@@ -274,7 +291,13 @@ fn a_hunter_buys_a_slot_stables_its_pet_and_swaps_it_for_a_second_tame() {
     );
     assert_eq!(stable.money(), 100);
 
-    assert_eq!(stable.results(CMSG_STABLE_PET, None), [SUCCESS_STABLE]);
+    let stabled = stable.request(CMSG_STABLE_PET, None);
+    assert!(stabled.contains(&(SMSG_STABLE_RESULT, vec![SUCCESS_STABLE])));
+    assert_eq!(
+        controlling_pet(stable.hunter, &stabled),
+        Some(false),
+        "vmangos Unit::SetPet clears the controlling-pet bit when the pet is stabled"
+    );
     assert_eq!(
         stable.live_pet_level(),
         None,
@@ -325,6 +348,11 @@ fn a_hunter_buys_a_slot_stables_its_pet_and_swaps_it_for_a_second_tame() {
         .expect("the swap succeeds");
     assert!(name < result, "the name precedes the result: {replies:x?}");
     assert!(replies[name].1[4..].starts_with(b"Fang\0"));
+    assert_eq!(
+        controlling_pet(stable.hunter, &replies),
+        Some(true),
+        "the retrieved pet sets the controlling-pet bit again"
+    );
     assert_eq!(
         stable.live_pet_level(),
         Some(12),

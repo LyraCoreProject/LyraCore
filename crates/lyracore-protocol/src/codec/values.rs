@@ -142,9 +142,11 @@ pub fn set_create_player_field_bytes(create: &mut ObjectCreate, bytes: PlayerFie
 }
 
 pub(super) fn set_player_field_bytes(fields: &mut UpdateMaskValues, bytes: PlayerFieldBytes) {
+    const CONTROLLING_PET: u8 = 0x01;
     const LOGGING_OUT: u8 = 0x04;
     const RELEASE_TIMER: u8 = 0x08;
-    let flags = (u8::from(bytes.logging_out) * LOGGING_OUT)
+    let flags = (u8::from(bytes.controlling_pet) * CONTROLLING_PET)
+        | (u8::from(bytes.logging_out) * LOGGING_OUT)
         | (u8::from(bytes.release_timer) * RELEASE_TIMER);
     fields.set_bytes(
         idx::PLAYER_FIELD_BYTES,
@@ -162,6 +164,8 @@ pub fn build_player_field_bytes_values(guid: u64, bytes: PlayerFieldBytes) -> (u
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PlayerFieldBytes {
+    /// vmangos `Unit::SetPet` sets PLAYER_FIELD_BYTE_CONTROLLING_PET while a pet is out.
+    pub controlling_pet: bool,
     pub release_timer: bool,
     pub logging_out: bool,
     pub combo_points: u8,
@@ -511,6 +515,19 @@ pub fn build_self_res_spell_values(guid: u64, spell_id: u32) -> (u16, Vec<u8>) {
 pub fn build_owner_summon_values(owner_guid: u64, pet_guid: u64) -> (u16, Vec<u8>) {
     values(owner_guid, |fields| {
         fields.set_u64(idx::UNIT_SUMMON, pet_guid);
+    })
+}
+
+/// UNIT_FIELD_SUMMON with the owner's own PLAYER_FIELD_BYTES, whose controlling-pet bit
+/// vmangos `Unit::SetPet` changes in the same update.
+pub fn build_owner_pet_values(
+    owner_guid: u64,
+    pet_guid: u64,
+    bytes: PlayerFieldBytes,
+) -> (u16, Vec<u8>) {
+    values(owner_guid, |fields| {
+        fields.set_u64(idx::UNIT_SUMMON, pet_guid);
+        set_player_field_bytes(fields, bytes);
     })
 }
 

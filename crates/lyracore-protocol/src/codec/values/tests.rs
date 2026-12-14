@@ -40,6 +40,10 @@ fn every_values_builder_serializes_without_the_object_type_bit() {
             build_owner_summon_values(g, 0xF130_0000_0000_0009),
         ),
         (
+            "owner_pet",
+            build_owner_pet_values(g, 0xF130_0000_0000_0009, PlayerFieldBytes::default()),
+        ),
+        (
             "skill",
             build_skill_values(
                 g,
@@ -772,4 +776,29 @@ fn sheet_stat_bonuses_are_integers_in_the_pos_and_neg_stat_fields() {
         Some(-4i32 as u32)
     );
     assert_eq!(update.field(idx::PLAYER_FIELD_NEGSTAT0 + 1), Some(0));
+}
+
+// pet_stables Golden Trace: the owner's field 1222 (PLAYER_FIELD_BYTES) is 1 beside the summon
+// link at unstable and 0 at stable; vmangos Unit::SetPet.
+#[test]
+fn the_owner_pet_link_carries_the_controlling_pet_bit_beside_the_other_bytes() {
+    let link = sent_raw(&build_owner_pet_values(
+        0x10,
+        0xF140_0000_0000_0009,
+        PlayerFieldBytes {
+            controlling_pet: true,
+            combo_points: 2,
+            highest_honor_rank: 9,
+            ..Default::default()
+        },
+    ));
+    assert_eq!(link.field(idx::UNIT_SUMMON), Some(0x0000_0009));
+    assert_eq!(link.field(idx::UNIT_SUMMON + 1), Some(0xF140_0000));
+    assert_eq!(link.field(idx::PLAYER_FIELD_BYTES), Some(0x0900_0201));
+    let unlinked = sent_raw(&build_owner_pet_values(
+        0x10,
+        0,
+        PlayerFieldBytes::default(),
+    ));
+    assert_eq!(unlinked.field(idx::PLAYER_FIELD_BYTES), Some(0));
 }

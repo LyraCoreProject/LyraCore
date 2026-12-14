@@ -12,6 +12,10 @@ prerequisites = []
 tests = [
     { path = "module/src/spell/cast/druid.rs", function = "ferocious_bite_uses_the_multiplier_of_each_rank", rung = "unit" },
     { path = "module/tests/druid.rs", function = "ferocious_bite_converts_only_the_energy_left_after_a_landed_cast", rung = "durable_module" },
+    { path = "module/src/combo.rs", function = "a_step_moves_the_count_by_its_points_within_zero_and_five", rung = "unit" },
+    { path = "module/tests/combo_finisher.rs", function = "a_builder_adds_every_point_of_its_effect", rung = "durable_module" },
+    { path = "module/tests/combo_finisher.rs", function = "premeditation_points_lapse_when_its_aura_runs_out_on_an_unchanged_count", rung = "durable_module" },
+    { path = "module/tests/combo_finisher.rs", function = "premeditation_points_stay_once_another_builder_changes_the_count", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -22,14 +26,3 @@ symbol = "Player::AddComboPoints"
 [real_client]
 status = "unverified"
 
-[[known_gaps]]
-description = "Cheap Shot (1833) grants one combo point even with room for two. vmangos grants both points from the effect amount."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectAddComboPoints. World Source spell_template at build 5875, effect 2. E_ADD_COMBO calls add_combo_point once."
-
-[[known_gaps]]
-description = "Temporary combo points remain when the retain-combo-points Aura expires on an unchanged target. vmangos subtracts the Aura amount on natural expiry and cancels the Aura without that subtraction when points change first."
-path = "module/src/combo.rs"
-symbol = "add_combo_point"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:5671 Aura::HandleAuraRetainComboPoints and Objects/Player.cpp:19048 Player::AddComboPoints and :19076 Player::ClearComboPoints. importer/src/spell_kind.rs aura_mod_to_kind maps RetainComboPoints to A_FLAG. Neither the Module combo rows nor module/src/spell/scheduler.rs tick_auras_in_scope implement this expiry debit."

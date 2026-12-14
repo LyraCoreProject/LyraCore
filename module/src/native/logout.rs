@@ -294,6 +294,7 @@ fn player_field_bytes(
 ) -> codec::PlayerFieldBytes {
     let session = super::world_session(ctx, guid);
     codec::PlayerFieldBytes {
+        controlling_pet: crate::creatures::pet::pet_of(ctx, guid).is_some(),
         logging_out: logging_out.unwrap_or_else(|| {
             session
                 .as_ref()

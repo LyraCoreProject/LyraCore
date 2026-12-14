@@ -30,6 +30,7 @@ const CHANNEL_INTERRUPT_ACTION_CANCELS: u32 = 0x04;
 const CHANNEL_INTERRUPT_MOVING_CANCELS: u32 = 0x08;
 const CHANNEL_INTERRUPT_TURNING_CANCELS: u32 = 0x10;
 const CHANNEL_INTERRUPT_ANIM_CANCELS: u32 = 0x20;
+const CHANNEL_INTERRUPT_SHEATHING_CANCELS: u32 = 0x200;
 const CHANNEL_INTERRUPT_INTERACTING_CANCELS: u32 = 0x400;
 const CHANNEL_INTERRUPT_DAMAGE_DELAYS: u32 = 0x4000;
 const PREVENTION_TYPE_SILENCE: u8 = 1;
@@ -209,6 +210,11 @@ impl Spell {
 
     pub(crate) fn channel_ends_on_animation(&self) -> bool {
         self.channel_interrupt_flags & CHANNEL_INTERRUPT_ANIM_CANCELS != 0
+    }
+
+    /// vmangos `InterruptSpellsWithChannelFlags(AURA_INTERRUPT_SHEATHING_CANCELS)`.
+    pub(crate) fn channel_ends_on_sheathing(&self) -> bool {
+        self.channel_interrupt_flags & CHANNEL_INTERRUPT_SHEATHING_CANCELS != 0
     }
 
     /// vmangos `InterruptSpellsWithChannelFlags(AURA_INTERRUPT_INTERACTING_CANCELS)`.
@@ -1107,6 +1113,9 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, cause: Shed) {
         super::source_behavior::wyvern_sting_removed(ctx, &aura);
         super::death_triggers::removed(ctx, &aura, cause);
         super::scripted_aura::removed(ctx, &aura, cause);
+        if cause == Shed::Expiry {
+            crate::combo::retain_aura_expired(ctx, &aura);
+        }
         if aura.spell_id == crate::pvp::silithyst::CARRY
             && aura.effect_id & 3 == 1
             && matches!(cause, Shed::Cancel | Shed::Death | Shed::Dispel)

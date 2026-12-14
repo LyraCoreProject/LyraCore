@@ -2939,10 +2939,21 @@ impl PetSink for CtxWorld<'_> {
                                 // MINI_PET_FOLLOW_ANGLE is π, a quarter turn past PET_FOLLOW_ANGLE.
                                 orientation += std::f32::consts::FRAC_PI_2;
                             }
-                            if guardian
-                                && (o.map_id != p.map_id
-                                    || o.instance_id != p.instance_id
-                                    || super::dist_sq(at, pet_at) > 120.0 * 120.0)
+                            if guardian && (o.map_id != p.map_id || o.instance_id != p.instance_id)
+                            {
+                                return None;
+                            }
+                            // Pet::Update unsummons a pet more than 120 yd from its owner on the
+                            // same map; a possessed pet is suppressed before this matters. A
+                            // following pet gets that far only when its owner teleports, which
+                            // vmangos answers by summoning it again; here it follows instead.
+                            let leashed = guardian
+                                || command != PetOrder::Follow
+                                || victim.is_some()
+                                || attack_target != 0;
+                            if leashed
+                                && crate::helpers::in_same_partition(&p, o.map_id, o.instance_id)
+                                && super::dist_sq(at, pet_at) > 120.0 * 120.0
                             {
                                 return None;
                             }
