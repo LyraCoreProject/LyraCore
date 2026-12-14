@@ -14,6 +14,8 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/src/loot/mod.rs", function = "a_raid_corpse_reaches_only_its_own_dungeon_instance", rung = "unit" },
+    { path = "importer/src/world_import_creatures.rs", function = "corpse_raid_maps_to_a_template_trait", rung = "unit" },
     { path = "module/tests/conformance/group_loot.rs", function = "a_master_open_marks_below_threshold_items_even_after_the_threshold_falls", rung = "durable_module" },
     { path = "module/tests/conformance/group_loot.rs", function = "a_need_winner_cannot_take_a_reserved_item_under_master_loot", rung = "durable_module" },
     { path = "module/tests/conformance/group_loot.rs", function = "disband_does_not_transfer_an_ineligible_looters_rights", rung = "durable_module" },
@@ -69,12 +71,6 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
-
-[[known_gaps]]
-description = "LootRewardReach leaves out a member beyond 74 yards of a dungeon boss flagged CREATURE_STATIC_FLAG_CORPSE_RAID, which LyraCore does not import. It decides who a kill pays, so such a member gets no experience, quest credit, honor, reputation or corpse eligibility from death_entitlement, and no place in SMSG_LOOT_MASTER_LIST. vmangos WorldObject::IsWithinLootXPDist counts every member in the map instance for such a creature on a non-raid dungeon map. At patch 10, 354 creature templates carry static_flags1 0x1000; 116 of them have 126 spawns (by creature.id) on non-raid dungeon maps."
-path = "module/src/loot/mod.rs"
-symbol = "LootRewardReach::includes"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp"
 
 [[known_gaps]]
 description = "A stock 1.12.1 client is not yet seen to show the give menu for a LOOT_SLOT_TYPE_MASTER row, to offer the members of SMSG_LOOT_MASTER_LIST and to send CMSG_LOOT_MASTER_GIVE. Durable tests check the bytes only."
