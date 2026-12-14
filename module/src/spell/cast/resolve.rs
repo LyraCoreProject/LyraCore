@@ -1313,6 +1313,22 @@ impl<'a> CastTargets<'a> {
         dest: Option<(f32, f32, f32)>,
     ) -> Vec<u64> {
         let (ctx, caster_guid, spell) = (self.ctx, self.caster_guid, self.spell);
+        // Use the same jump count for the search radius, links and final cap.
+        let chain;
+        let e = if matches!(e.target, T_CHAIN_ENEMY | T_CHAIN_ALLY) {
+            chain = SpellEffect {
+                chain_targets: crate::spell::spell_modifier::jump_targets(
+                    ctx,
+                    caster_guid,
+                    &spell.header,
+                    e.chain_targets,
+                ),
+                ..*e
+            };
+            &chain
+        } else {
+            e
+        };
         let selection = Selection {
             sight_from_dest: matches!(self.origin, CastOrigin::Trap),
             by_level: self.by_level,

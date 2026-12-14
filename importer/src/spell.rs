@@ -1591,8 +1591,9 @@ fn push_spell_effect_rows(
                     || (kind == A_FLAG && p1 == 109 && trigger_spell != 0
                         && s.family_name != 0 && (p0 != 0 || modifier_mask_high != 0))
                     || (matches!(kind, A_SPELLMOD_FLAT | A_SPELLMOD_PCT)
-                        && matches!(p0, 0 | 1 | 3..=12 | 14 | 18 | 22 | 24 | 27)
+                        && matches!(p0, 0 | 1 | 3..=12 | 14 | 16..=18 | 21 | 22 | 24 | 27 | 28)
                         && s.family_name != 0 && (p1 != 0 || modifier_mask_high != 0))
+                    || (kind == A_TRANSFORM && s.id == 16739 && p0 == 0)
                     || (kind == A_PERIODIC_SELF_TRIGGER && trigger_spell != 0 && period_ms > 0)
                     // Preserve the audited dummy holders, including those tested by other spells.
                     || (matches!(s.id, 16372 | 17619 | 17670 | 22683 | 23701 | 24748 | 24782 | 27539 | 28847 | 28849 | 28851 | 28853) && s.effect_aura[i] == AuraMod::Dummy as u32)
@@ -6553,6 +6554,31 @@ pub(crate) mod tests {
             let e = first_effect(&rows, id);
             assert!(e.equip_supported);
             assert_eq!((e.kind, e.p1, e.period_ms), (kind, p1, 2000));
+        }
+    }
+
+    #[test]
+    fn equip_uses_the_scripted_orb_display_and_masked_jump_cooldown_and_resistance_modifiers() {
+        assert!(equip_review_effect(16739, 56, 0, 0, (6, 1, 0)).equip_supported);
+        assert!(!equip_review_effect(900001, 56, 0, 0, (6, 1, 0)).equip_supported);
+        let mut dbc = fixture_tables();
+        for op in [16, 17, 21, 28] {
+            for mask in [0, 1u64 << 42] {
+                dbc.spells = vec![Spell {
+                    id: 900001,
+                    family_name: 3,
+                    effect: [6, 0, 0],
+                    effect_aura: [107, 0, 0],
+                    effect_item_type: [mask, 0, 0],
+                    effect_misc_value: [op, 0, 0],
+                    implicit_target_a: [1, 0, 0],
+                    ..Default::default()
+                }];
+                let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+                let effect = first_effect(&rows, 900001);
+                assert_eq!(effect.equip_supported, mask != 0, "op {op}");
+                assert_eq!(effect.modifier_mask_high, (mask >> 32) as u32);
+            }
         }
     }
 

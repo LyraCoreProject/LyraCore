@@ -129,6 +129,19 @@ fn owner_for_modifiers(ctx: &ReducerContext, caster: u64, hdr: &Spell) -> Option
     modifier_owner(ctx, &ctx.db.game_world_entity().guid().find(caster)?)
 }
 
+// Spell::SetTargetMap applies SPELLMOD_JUMP_TARGETS before gathering candidates.
+pub(super) fn jump_targets(ctx: &ReducerContext, caster: u64, hdr: &Spell, base: u8) -> u8 {
+    let Some(owner) = owner_for_modifiers(ctx, caster, hdr) else {
+        return base;
+    };
+    let (flat, pct) = spell_mod(ctx, owner, 17, hdr);
+    modified_jump_count(base, flat, pct)
+}
+
+fn modified_jump_count(base: u8, flat: i32, pct: i32) -> u8 {
+    apply_signed_spell_mod(i64::from(base), flat, pct).clamp(0, u8::MAX.into()) as u8
+}
+
 pub(super) fn aura_duration(ctx: &ReducerContext, caster: u64, hdr: &Spell, ms: u32) -> u32 {
     if ms == 0 || ms == u32::MAX {
         return ms;
@@ -732,6 +745,13 @@ mod tests {
         ];
         let used = used_rows(rows, &spell(0, 2000), cast(), 0);
         assert_eq!(used.iter().map(|row| row.spell_id).collect::<Vec<_>>(), [1]);
+    }
+
+    #[test]
+    fn chain_modifiers_add_jumps_before_scaling_and_never_wrap() {
+        assert_eq!(modified_jump_count(3, 1, 50), 6);
+        assert_eq!(modified_jump_count(2, -3, 0), 0);
+        assert_eq!(modified_jump_count(254, 2, 0), 255);
     }
 
     #[test]
