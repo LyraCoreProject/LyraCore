@@ -754,12 +754,12 @@ pub(crate) fn entity_changed(
                     DynamicObject::delete(ctx, previous.focus);
                 }
             }
-            let moved = AoiViewer {
+            let moved_viewer = AoiViewer {
                 cell: viewer.cell,
                 ..previous.clone()
             };
             let jitter = !viewer.remote
-                && moved == viewer
+                && moved_viewer == viewer
                 && near_cell(previous.cell, entity.x, entity.y, AOI_HYSTERESIS_YD);
             if previous != viewer && !jitter {
                 viewers.guid().update(viewer.clone());
