@@ -68,6 +68,16 @@ def group_cases(todo, size):
                 yield combine(members)
 
 
+def rejected_cases(batch, messages):
+    rejected = {name for name in batch if f"FAIL scenarios/{name}.toml" in messages}
+    # Single-case record-checked omits the per-scenario summary on rejection.
+    if len(batch) == 1 and ("Reference Server observations do not satisfy the scenario" in messages
+                            or "repeat differs under scenario Equivalence Rules" in messages
+                            or "Error: fixture spawn did not appear" in messages):
+        rejected.add(batch[0])
+    return rejected
+
+
 def split_chain(name, messages):
     members = [int(q) for q in name.split("_")[2:]]
     rejected = {int(q) for q in re.findall(r'"checkpoint": "q(\d+)_', messages)}
@@ -125,18 +135,19 @@ def record(count, lanes, size, family):
                     return
                 path = log / f"{time.time_ns()}.log"
             messages = path.read_text()
+            rejected = rejected_cases(batch, messages)
             verified = 0
             for name in batch:
                 if (D / "traces" / f"{name}.json").exists():
                     reference(name)
                     verified += 1
-                elif f"FAIL scenarios/{name}.toml" in messages:
+                elif name in rejected:
                     if name.startswith("census_chain_"):
                         retry.extend(split_chain(name, messages))
                     tag = digest(D / "cases" / f"{name}.toml")
                     (log / f"{name}.{tag}").write_text(path.name)
             print(path.name, verified, "verified of", len(batch), flush=True)
-            if rc and not verified and "FAIL scenarios/" not in messages:
+            if rc and not verified and not rejected:
                 raise SystemExit("Argus transport failed. Check " + str(path))
             if retry:
                 worker(retry)
