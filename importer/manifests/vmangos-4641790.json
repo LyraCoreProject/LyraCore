@@ -2900,6 +2900,22 @@
       },
       "locked_rows": 4251
     },
+    "locales_spell": {
+      "columns": {
+        "integer": [
+          "entry"
+        ],
+        "text": [
+          "name_loc1",
+          "name_loc2",
+          "name_loc3",
+          "name_loc4",
+          "name_loc5",
+          "name_loc6"
+        ]
+      },
+      "locked_rows": 22357
+    },
     "mail_loot_template": {
       "columns": {
         "integer": [

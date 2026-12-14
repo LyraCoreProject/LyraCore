@@ -19,6 +19,7 @@ const SOURCES: &[(&str, &str, &[(u32, &str)])] = &[
         "entry",
         &[(ITEM, "name_loc"), (DESCRIPTION, "description_loc")],
     ),
+    ("locales_spell", "entry", &[(SPELL_NAME, "name_loc")]),
     ("locales_area", "Entry", &[(AREA, "NameLoc")]),
     (
         "locales_broadcast_text",
@@ -61,7 +62,8 @@ pub(super) fn load(dump: &(impl TableRows + ?Sized), client: Option<&str>) -> Re
     for &(table, id, fields) in SOURCES {
         let source = dump.rows(table)?;
         for &(field, prefix) in fields {
-            let columns: Vec<_> = (1..=8).map(|i| format!("{prefix}{i}")).collect();
+            let slots = if field == SPELL_NAME { 6 } else { 8 };
+            let columns: Vec<_> = (1..=slots).map(|i| format!("{prefix}{i}")).collect();
             for record in source.iter() {
                 let field = if table == "quest_greeting" && record.number::<u8>("type")? == 1 {
                     GREETING_OBJECT
@@ -89,6 +91,9 @@ pub(super) fn load(dump: &(impl TableRows + ?Sized), client: Option<&str>) -> Re
                     let text = record.optional_text(column)?.unwrap_or_default();
                     present |= !text.is_empty();
                     row = row.with(format!("loc{}", i + 1), text);
+                }
+                for slot in slots + 1..=8 {
+                    row = row.with(format!("loc{slot}"), "");
                 }
                 if present {
                     rows.push(row);
@@ -143,8 +148,9 @@ pub(super) fn fixture(connection: &rusqlite::Connection) {
         if table == "quest_greeting" {
             columns.push("type INTEGER".into());
         }
-        for &(_, prefix) in fields {
-            columns.extend((1..=8).map(|i| format!("{prefix}{i} TEXT")));
+        for &(field, prefix) in fields {
+            let slots = if field == SPELL_NAME { 6 } else { 8 };
+            columns.extend((1..=slots).map(|i| format!("{prefix}{i} TEXT")));
         }
         connection
             .execute_batch(&format!("CREATE TABLE {table} ({})", columns.join(",")))
@@ -217,4 +223,30 @@ fn quest_two_and_greetings_keep_independent_translations() {
             .iter()
             .any(|r| r.contains(&format!("id={id},")) && r.contains(&format!("loc3='{value}'"))));
     }
+}
+
+#[test]
+fn spell_names_keep_six_locale_slots_and_skip_empty_translations() {
+    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    fixture(&connection);
+    connection
+        .execute_batch(
+            "INSERT INTO locales_spell (entry,name_loc1,name_loc6)
+             VALUES (42,'냉기','Escarcha'),(43,'',NULL)",
+        )
+        .unwrap();
+    crate::vmangos_profile::SourceProfile::load()
+        .unwrap()
+        .check_table(&connection, "locales_spell")
+        .unwrap();
+    let source = crate::world_source::WorldSource::fixture(connection);
+    let rows = load(&source, None).unwrap().text();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(
+        rows[2],
+        format!(
+            "id={},loc1='냉기',loc2='',loc3='',loc4='',loc5='',loc6='Escarcha',loc7='',loc8=''",
+            key(SPELL_NAME, 42)
+        )
+    );
 }
