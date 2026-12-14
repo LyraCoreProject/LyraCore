@@ -903,6 +903,13 @@ fn compile_with_roles(
             (ScriptTable::CreatureMovement, 384911 | 385012, 37, [1, 3, 0, 0], 0) => {
                 source.encounter_command(id / 100, command)?
             }
+            // instance_uldaman.cpp::SetData. These field numbers are map-local.
+            (ScriptTable::Event, 2228, 37, [1, 1, 0, 0], 0) if command.target == 0 => {
+                "notify-encounter:uldaman-stone-keepers:begin".into()
+            }
+            (ScriptTable::Event, 2268, 37, [2, 1, 0, 0], 0) if command.target == 0 => {
+                "notify-encounter:uldaman-archaedas:begin".into()
+            }
             (ScriptTable::Generic, 10000, 37, [5, 3, 0, 0], 0) => {
                 source.encounter_command(10000, command)?
             }
@@ -3693,6 +3700,34 @@ mod tests {
         command.longs[0] = 99;
         assert!(compile(&command).is_err());
         assert!(compiled(&source, &[command]).is_err());
+    }
+
+    #[test]
+    fn uldaman_altar_events_bind_only_their_own_set_data_commands() {
+        let mut source = source();
+        for (event, field, name) in [(2228, 1, "stone-keepers"), (2268, 2, "archaedas")] {
+            let begin = step(37, [field, 1, 0, 0]);
+            start_from(&mut source, ScriptTable::Event, event, vec![begin.clone()]);
+            for (table, command) in [
+                (ScriptTable::Generic, begin),
+                (ScriptTable::Event, step(37, [3 - field, 1, 0, 0])),
+                (ScriptTable::Event, step(37, [field, 3, 0, 0])),
+                (ScriptTable::Event, step(37, [field, 1, 1, 0])),
+            ] {
+                assert!(
+                    compile_script(&source, &HashSet::new(), table, event, &[command]).is_err()
+                );
+            }
+            let (plan, _) = source.assemble(&HashSet::new(), &HashSet::new());
+            assert!(plan.scripts.contains(&(ScriptTable::Event, event)));
+            let id = ScriptTable::Event.relay_id(event).unwrap();
+            assert!(plan.relay_definition_rows.iter().any(|row| {
+                row.starts_with(&format!("{id}@"))
+                    && row.ends_with(&format!(
+                        "0,0,1,source>optional-selected,notify-encounter:uldaman-{name}:begin"
+                    ))
+            }));
+        }
     }
 
     #[test]

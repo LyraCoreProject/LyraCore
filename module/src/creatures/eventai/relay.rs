@@ -7,6 +7,7 @@ use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, Timestamp};
 
 use super::loader::{nonzero_u32, parse_i32, parse_u32, parse_u64, parse_u8};
 use crate::creatures::tick::game_creature_spline;
+use crate::encounter::dungeons::uldaman::UldamanAltar;
 
 use crate::{
     game_creature_ai_broadcast_text, game_creature_ai_definition, game_creature_template,
@@ -524,6 +525,7 @@ pub enum RelayInstruction {
     InstanceWrite(crate::encounter::script::InstanceWrite),
     CreatureGroup(GroupCommand),
     HealthFloorPercent(u32),
+    UldamanAltar(UldamanAltar),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -2533,6 +2535,12 @@ fn parse_world_instruction(fields: &[&str]) -> Option<Result<RelayInstruction, S
         ["notify-encounter", "scarlet-monastery-mograine", "mograine-revived"] => {
             Ok(RelayInstruction::MograineRevived)
         }
+        ["notify-encounter", "uldaman-stone-keepers", "begin"] => {
+            Ok(RelayInstruction::UldamanAltar(UldamanAltar::StoneKeepers))
+        }
+        ["notify-encounter", "uldaman-archaedas", "begin"] => {
+            Ok(RelayInstruction::UldamanAltar(UldamanAltar::Archaedas))
+        }
         ["notify-encounter", "blackrock-depths-tomb-of-seven", "begin"] => {
             Ok(RelayInstruction::BeginTombOfSeven)
         }
@@ -3884,6 +3892,9 @@ fn apply_leaf_for_pair(
             crate::encounter::EncounterBinding::ScarletMonasteryMograine,
             crate::encounter::EncounterSignal::MograineRevived,
         ),
+        RelayInstruction::UldamanAltar(altar) => {
+            altar.activate(ctx, &script_unit_in_run(ctx, run, guid)?)
+        }
         RelayInstruction::BeginTombOfSeven => {
             crate::encounter::blackrock_depths::challenge(ctx, guid)
         }
@@ -5691,6 +5702,21 @@ mod tests {
             Ok(RelayInstruction::MograineRevived)
         );
         assert!(parse_instruction("notify-encounter:scarlet-monastery-mograine:complete").is_err());
+    }
+
+    #[test]
+    fn uldaman_relays_start_only_the_named_encounter() {
+        for (name, altar) in [
+            ("stone-keepers", UldamanAltar::StoneKeepers),
+            ("archaedas", UldamanAltar::Archaedas),
+        ] {
+            let wire = format!("notify-encounter:uldaman-{name}");
+            assert_eq!(
+                parse_instruction(&format!("{wire}:begin")),
+                Ok(RelayInstruction::UldamanAltar(altar))
+            );
+            assert!(parse_instruction(&format!("{wire}:complete")).is_err());
+        }
     }
 
     #[test]

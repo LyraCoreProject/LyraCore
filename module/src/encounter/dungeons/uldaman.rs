@@ -187,44 +187,94 @@ pub(crate) fn keystone(
     Ok(())
 }
 
+#[derive(SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub enum UldamanAltar {
+    StoneKeepers,
+    Archaedas,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+enum AltarAction {
+    NextKeeper,
+    AwakenBoss,
+    WakeWall,
+}
+
+impl UldamanAltar {
+    fn encounter(self) -> u32 {
+        match self {
+            Self::StoneKeepers => KEEPERS,
+            Self::Archaedas => ARCHAEDAS,
+        }
+    }
+
+    // instance_uldaman.cpp::SetData(IN_PROGRESS) also advances a running fight.
+    fn action(self, state: u8) -> Option<AltarAction> {
+        match (self, state) {
+            (_, ENCOUNTER_DONE) => None,
+            (Self::StoneKeepers, _) => Some(AltarAction::NextKeeper),
+            (Self::Archaedas, ENCOUNTER_IN_PROGRESS) => Some(AltarAction::WakeWall),
+            (Self::Archaedas, _) => Some(AltarAction::AwakenBoss),
+        }
+    }
+
+    pub(crate) fn activate(self, ctx: &ReducerContext, user: &WorldEntity) -> Result<(), String> {
+        if !live_altar(ctx, user) {
+            return Err("the altar is inactive".into());
+        }
+        let state = get_encounter_state(ctx, user.instance_id, self.encounter());
+        match self.action(state) {
+            None => return Ok(()),
+            Some(AltarAction::NextKeeper) => {
+                upsert_state_row(ctx, user.instance_id, KEEPERS, ENCOUNTER_IN_PROGRESS, 0);
+                next_keeper(ctx, user);
+            }
+            Some(AltarAction::WakeWall) => {
+                if let Some(boss) = living(ctx, user, 2748) {
+                    wake_wall(ctx, &boss);
+                }
+            }
+            Some(AltarAction::AwakenBoss) => {
+                let boss = living(ctx, user, 2748).ok_or("Archaedas is unavailable")?;
+                fight(ctx, &boss, ARCHAEDAS, ENCOUNTER_IN_PROGRESS);
+                if boss.unit_flags & IMMUNE != 0 {
+                    prepare_wake(ctx, &boss);
+                    // A landed hit replaces this check with Engage. Cancellation must not
+                    // strand a passive boss behind a closed temple door.
+                    arm(ctx, &boss, 500, UldamanAction::AwaitAwakening);
+                    if !cast(ctx, &boss, 10347, boss.guid) {
+                        fight(ctx, &boss, ARCHAEDAS, ENCOUNTER_FAILED);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn live_altar(ctx: &ReducerContext, user: &WorldEntity) -> bool {
+    user.map_id == ULDAMAN
+        && user.instance_id != 0
+        && crate::instance::run_is_live(ctx, user.instance_id, ULDAMAN)
+}
+
 pub(crate) fn altar_ready(
     ctx: &ReducerContext,
     user: &WorldEntity,
     entry: u32,
-) -> Result<u32, String> {
-    let id = match entry {
-        130511 => KEEPERS,
-        133234 => ARCHAEDAS,
+) -> Result<(), String> {
+    let altar = match entry {
+        130511 => UldamanAltar::StoneKeepers,
+        133234 => UldamanAltar::Archaedas,
         _ => return Err("unknown altar".into()),
     };
-    if user.map_id != ULDAMAN
-        || user.instance_id == 0
-        || !crate::instance::run_is_live(ctx, user.instance_id, ULDAMAN)
+    if !live_altar(ctx, user)
         || matches!(
-            get_encounter_state(ctx, user.instance_id, id),
+            get_encounter_state(ctx, user.instance_id, altar.encounter()),
             ENCOUNTER_IN_PROGRESS | ENCOUNTER_DONE
         )
     {
         return Err("the altar is inactive".into());
-    }
-    Ok(id)
-}
-
-pub(crate) fn altar(ctx: &ReducerContext, user: &WorldEntity, id: u32) -> Result<(), String> {
-    if id == KEEPERS {
-        living(ctx, user, 4857).ok_or("no Stone Keepers remain")?;
-        upsert_state_row(ctx, user.instance_id, KEEPERS, ENCOUNTER_IN_PROGRESS, 0);
-        next_keeper(ctx, user);
-    } else {
-        let boss = living(ctx, user, 2748).ok_or("Archaedas is unavailable")?;
-        fight(ctx, &boss, ARCHAEDAS, ENCOUNTER_IN_PROGRESS);
-        prepare_wake(ctx, &boss);
-        // A landed hit replaces this check with Engage. Cancellation must not
-        // strand a passive boss behind a closed temple door.
-        arm(ctx, &boss, 500, UldamanAction::AwaitAwakening);
-        if !cast(ctx, &boss, 10347, boss.guid) {
-            fight(ctx, &boss, ARCHAEDAS, ENCOUNTER_FAILED);
-        }
     }
     Ok(())
 }
@@ -628,6 +678,22 @@ pub fn advance_uldaman(ctx: &ReducerContext, timer: UldamanTimer) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_altar_commands_advance_the_fight_without_reawakening_the_boss() {
+        use AltarAction::*;
+        use UldamanAltar::*;
+        assert_eq!(StoneKeepers.encounter(), key(70, 1));
+        assert_eq!(Archaedas.encounter(), key(70, 2));
+        for state in [crate::encounter::ENCOUNTER_NOT_STARTED, ENCOUNTER_FAILED] {
+            assert_eq!(StoneKeepers.action(state), Some(NextKeeper));
+            assert_eq!(Archaedas.action(state), Some(AwakenBoss));
+        }
+        assert_eq!(StoneKeepers.action(ENCOUNTER_IN_PROGRESS), Some(NextKeeper));
+        assert_eq!(Archaedas.action(ENCOUNTER_IN_PROGRESS), Some(WakeWall));
+        assert_eq!(StoneKeepers.action(ENCOUNTER_DONE), None);
+        assert_eq!(Archaedas.action(ENCOUNTER_DONE), None);
+    }
 
     #[test]
     fn only_the_landed_awakening_for_each_minion_can_start_its_wake() {

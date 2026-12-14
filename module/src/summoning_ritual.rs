@@ -236,8 +236,7 @@ fn assist_altar(ctx: &ReducerContext, guid: u64, portal: &GameObject) -> Result<
     if !user.is_player() || user.instance_id != portal.instance_id || user.map_id != portal.map_id {
         return Err("only a player at the altar can participate".into());
     }
-    let encounter =
-        crate::encounter::dungeons::uldaman::altar_ready(ctx, &user, portal.template_entry)?;
+    crate::encounter::dungeons::uldaman::altar_ready(ctx, &user, portal.template_entry)?;
     let data = ctx
         .db
         .game_gameobject_ritual()
@@ -278,9 +277,8 @@ fn assist_altar(ctx: &ReducerContext, guid: u64, portal: &GameObject) -> Result<
         for participant in users {
             leave(ctx, participant.character_guid);
         }
-        // Events 2228 and 2268 start the instance script after the ritual cast.
+        // The spell sends event 2228 or 2268. Only its script starts the encounter.
         crate::spell::cast_triggered(ctx, guid, data.spell_id, user.level as u8, guid)?;
-        crate::encounter::dungeons::uldaman::altar(ctx, &user, encounter)?;
     }
     Ok(())
 }
