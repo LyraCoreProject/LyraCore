@@ -3138,12 +3138,6 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/eastern_plaguelands.cpp:1822-1859 npc_guard_didier. LyraCore daa2fe6e9 records creatures.script without installing the callback."
 
-[[known_gaps]]
-description = "Noth does not cast Cripple before blinking to a random destination and resetting threat every 30 to 40 seconds during ground combat."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_noth.cpp:158-165,184-196 boss_noth. LyraCore daa2fe6e9 records creatures.script without installing the callback."
-
 [[tests]]
 path = "module/src/creatures/eventai/edges.rs"
 function = "only_the_understudy_calls_for_help_on_aggro"
@@ -3740,4 +3734,9 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/u2_e/marks.rs"
 function = "a_rider_or_its_spirit_triggers_damage_only_for_its_own_stacked_mark"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/noth.rs"
+function = "noth_cripples_before_each_directional_blink_every_thirty_to_forty_seconds"
 rung = "unit"
