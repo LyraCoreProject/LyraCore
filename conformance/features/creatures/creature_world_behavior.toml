@@ -3162,12 +3162,6 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_noth.cpp:158-165,184-196 boss_noth. LyraCore daa2fe6e9 records creatures.script without installing the callback."
 
-[[known_gaps]]
-description = "When Instructor Razuvious returns home after a wipe, he does not replace surviving summons with a fresh group of four Deathknight Understudies."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_razuvious.cpp:160-197 boss_razuvious. LyraCore daa2fe6e9 records creatures.script without installing the callback."
-
 [[tests]]
 path = "module/src/creatures/eventai/edges.rs"
 function = "only_the_understudy_calls_for_help_on_aggro"
@@ -3182,12 +3176,6 @@ rung = "unit"
 path = "module/src/encounter/dungeons/naxxramas/sapphiron.rs"
 function = "sapphiron_blizzard_skips_top_threat_and_remembers_its_own_targets"
 rung = "unit"
-
-[[known_gaps]]
-description = "Stalagg and Feugen do not use Magnetic Pull to exchange their victims and swap the corresponding threat values."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_thaddius.cpp:332-385,449-453,1016-1024 boss_stalagg, boss_feugen. LyraCore daa2fe6e9 records creatures.script without installing the callback."
 
 [[known_gaps]]
 description = "A Tesla Coil does not interrupt its chain and repeatedly shock the nearest player on its threat list when its linked add moves more than 60 yards away."
@@ -3747,4 +3735,14 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/u2_e/web.rs"
 function = "only_a_living_local_player_loses_both_wrap_auras"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/naxx.rs"
+function = "razuvious_replaces_only_his_own_four_understudies"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/naxx.rs"
+function = "magnetic_pull_exchanges_both_tanks_threat_including_negative_deltas"
 rung = "unit"
