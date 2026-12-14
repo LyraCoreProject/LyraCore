@@ -1806,7 +1806,7 @@ fn resolve_effect_kind(
             E_RECALL_HOME
         } else if effect_id == 5
             && (s.implicit_target_b[i] == 17
-                || (s.implicit_target_a[i], s.implicit_target_b[i]) == (17, 7))
+                || s.implicit_target_a[i] == 17 && matches!(s.implicit_target_b[i], 7 | 8))
         {
             E_TELEPORT_UNITS
         } else if teaches_caster_pet(effect_id, s.implicit_target_a[i]) {
@@ -7126,10 +7126,9 @@ pub(crate) mod tests {
         };
         assert_eq!(effect(5729), (E_THREAT, T_AREA_ENEMY));
         assert_eq!(effect(20736), (E_THREAT, T_TARGET_ENEMY));
-        assert!(matches!(
-            effect(8913),
-            (E_THREAT, T_AREA_ENEMY | T_AREA_NOT_HOSTILE)
-        ));
+        // The scripted target keeps the source-area mode. Runtime resolves
+        // this mode before considering a nearby target (38).
+        assert_eq!(effect(8913), (E_THREAT, T_SCRIPTED));
         assert!(rows.area_modes.contains(&(8913, 0, 7)));
     }
 
