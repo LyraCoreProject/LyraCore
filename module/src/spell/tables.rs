@@ -30,6 +30,7 @@ const CHANNEL_INTERRUPT_ACTION_CANCELS: u32 = 0x04;
 const CHANNEL_INTERRUPT_MOVING_CANCELS: u32 = 0x08;
 const CHANNEL_INTERRUPT_TURNING_CANCELS: u32 = 0x10;
 const CHANNEL_INTERRUPT_ANIM_CANCELS: u32 = 0x20;
+const CHANNEL_INTERRUPT_SHEATHING_CANCELS: u32 = 0x200;
 const CHANNEL_INTERRUPT_INTERACTING_CANCELS: u32 = 0x400;
 const CHANNEL_INTERRUPT_DAMAGE_DELAYS: u32 = 0x4000;
 const PREVENTION_TYPE_SILENCE: u8 = 1;
@@ -209,6 +210,11 @@ impl Spell {
 
     pub(crate) fn channel_ends_on_animation(&self) -> bool {
         self.channel_interrupt_flags & CHANNEL_INTERRUPT_ANIM_CANCELS != 0
+    }
+
+    /// vmangos `InterruptSpellsWithChannelFlags(AURA_INTERRUPT_SHEATHING_CANCELS)`.
+    pub(crate) fn channel_ends_on_sheathing(&self) -> bool {
+        self.channel_interrupt_flags & CHANNEL_INTERRUPT_SHEATHING_CANCELS != 0
     }
 
     /// vmangos `InterruptSpellsWithChannelFlags(AURA_INTERRUPT_INTERACTING_CANCELS)`.

@@ -11,7 +11,7 @@ use lyracore_shared::spell::taxonomy::{
 use lyracore_shared::spell_custom::CHAN_NO_DIST_LIMIT;
 use spacetimedb::Timestamp;
 use support::{
-    event_rows, fence_subscription, number, subscribe_with_fence, Field, Row, Standalone,
+    actor, event_rows, fence_subscription, number, subscribe_with_fence, Field, Row, Standalone,
     TableSubscription,
 };
 
@@ -30,6 +30,9 @@ const SHIELD: u32 = 5_124_110;
 const DAMAGE_CANCELLED_CAST: u32 = 5_124_111;
 const DAMAGE_BROKEN_ROOT: u32 = 5_124_112;
 const PROC_ROOT: u32 = 5_124_113;
+const SHEATH_CHANNEL: u32 = 5_124_190;
+// vmangos AURA_INTERRUPT_SHEATHING_CANCELS, which Bending Shinbone (8855) names in its channel flags.
+const SHEATHING_CANCELS: u32 = 0x200;
 // vmangos PROC_FLAG_TAKEN_MELEE_HIT | PROC_FLAG_TAKEN_MELEE_SPELL_HIT.
 const TAKEN_MELEE_PROC_FLAGS: u32 = 0x28;
 // vmangos spell_template interrupt fields of Fireball 133, Drain Life 689 and First Aid 746.
@@ -753,6 +756,62 @@ fn leave_combat(shard: &Standalone, guid: u64) {
         "UPDATE game_world_entity SET unit_flags = {}, combat_until_ms = 0 WHERE guid = {guid}",
         unit_flags(shard, guid) & !IN_COMBAT
     ));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn sheathing_ends_a_channel_that_sheathing_cancels_even_without_a_change() {
+    let (shard, _wolf) = stage("sheath-channel");
+    insert_spell(
+        &shard,
+        SHEATH_CHANNEL,
+        &[
+            ("duration_ms", &CHANNEL_DURATION_MS),
+            ("cast_flags", &CAST_FLAG_CHANNELED),
+            ("is_negative", &false),
+            ("channel_interrupt_flags", &SHEATHING_CANCELS),
+        ],
+        &[
+            (
+                "kind",
+                &lyracore_shared::spell::taxonomy::A_MOD_HEALTH_REGEN_PCT,
+            ),
+            ("target", &T_SELF),
+            ("period_ms", &PERIOD_MS),
+        ],
+    );
+    let channel = |flags: u32| {
+        shard.assert_sql(&format!(
+            "UPDATE game_spell SET channel_interrupt_flags = {flags} WHERE spell_id = {SHEATH_CHANNEL}"
+        ));
+        shard.assert_call(
+            "debug_force_cast",
+            &[&CHARACTER.to_string(), &SHEATH_CHANNEL.to_string()],
+        );
+        assert!(
+            !auras_of(&shard, SHEATH_CHANNEL).is_empty(),
+            "the channel runs"
+        );
+    };
+    let sheathe = |state: &str| shard.assert_call("gw_set_sheathed", &[&actor(CHARACTER), state]);
+
+    channel(DRAIN_LIFE_CHANNEL_FLAGS);
+    sheathe("1");
+    assert!(
+        !auras_of(&shard, SHEATH_CHANNEL).is_empty(),
+        "a channel without the flag runs on"
+    );
+    shard.assert_call(
+        "debug_shed_spell_auras",
+        &[&CHARACTER.to_string(), &SHEATH_CHANNEL.to_string()],
+    );
+
+    channel(SHEATHING_CANCELS);
+    sheathe("1");
+    assert!(
+        auras_of(&shard, SHEATH_CHANNEL).is_empty(),
+        "vmangos HandleSetSheathedOpcode ends it even when the state is already melee"
+    );
 }
 
 fn stage(name: &str) -> (Standalone, u64) {

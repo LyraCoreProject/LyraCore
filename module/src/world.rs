@@ -1129,6 +1129,26 @@ fn apply_movement(
     Ok(())
 }
 
+/// A Character's CMSG_SETSHEATHED. vmangos `HandleSetSheathedOpcode` ends the channels and Auras
+/// that sheathing cancels before it sets the state, even when the state is unchanged.
+pub(crate) fn request_set_sheathed(
+    ctx: &ReducerContext,
+    actor: WorldEntity,
+    state: u8,
+) -> Result<(), crate::Refusal> {
+    if !sheath_state::is_valid(state) {
+        return Err(format!("invalid sheath state {state}").into());
+    }
+    crate::spell::interrupt_on_sheathing(ctx, actor.guid);
+    let actor = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(actor.guid)
+        .unwrap_or(actor);
+    apply_set_sheathed(ctx, actor, state)
+}
+
 pub(crate) fn apply_set_sheathed(
     ctx: &ReducerContext,
     mut actor: WorldEntity,

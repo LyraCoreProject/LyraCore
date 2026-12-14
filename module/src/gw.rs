@@ -287,7 +287,7 @@ pub fn gw_set_sheathed(
     require_operator(ctx)?;
     let actor_guid = crate::account_ownership::require_actor(ctx, request_actor)?;
     let actor = actor(ctx, actor_guid)?;
-    Ok(crate::world::apply_set_sheathed(ctx, actor, state)?)
+    Ok(crate::world::request_set_sheathed(ctx, actor, state)?)
 }
 
 #[reducer]

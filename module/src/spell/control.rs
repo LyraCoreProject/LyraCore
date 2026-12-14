@@ -575,6 +575,13 @@ fn interrupt_channel_and_auras(
     });
 }
 
+/// vmangos `HandleSetSheathedOpcode` ends the channel and the Auras that name
+/// `AURA_INTERRUPT_SHEATHING_CANCELS`. No Aura names it at build 5875, so `aura_interrupt` keeps
+/// no bit for it.
+pub(crate) fn interrupt_on_sheathing(ctx: &ReducerContext, unit_guid: u64) {
+    interrupt_channels(ctx, unit_guid, crate::Spell::channel_ends_on_sheathing);
+}
+
 pub(crate) fn interrupt_on_teleport(ctx: &ReducerContext, unit_guid: u64) {
     interrupt_channels(ctx, unit_guid, crate::Spell::channel_ends_on_teleport);
 }
