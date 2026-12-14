@@ -265,6 +265,12 @@ pub(crate) fn apply_initiate_trade(
     );
     match verdict {
         Err(kind) => push_trade_event(ctx, actor.guid, kind, target_guid),
+        Ok(())
+            if crate::auth::trial_restricted(ctx, actor.guid)
+                || crate::auth::trial_restricted(ctx, target_guid) =>
+        {
+            push_trade_event(ctx, actor.guid, event_kind::TRIAL_ACCOUNT, target_guid);
+        }
         Ok(()) => {
             ctx.db.game_trade_session().insert(TradeSession {
                 id: 0,

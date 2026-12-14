@@ -915,3 +915,46 @@ fn splits_and_unequip_grow_the_same_offer_and_require_fresh_accepts() {
             .any(|row| row["owner_guid"] == owner && row["stack_count"] == count));
     }
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn either_trial_account_refuses_the_invitation_before_a_trade_exists() {
+    let f = fixture("trade-trial");
+    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
+    f.shard.assert_call(
+        "provision_account",
+        &[r#""PARTNER""#, &credentials, &credentials],
+    );
+    let account = f
+        .shard
+        .query_rows("SELECT id FROM game_account WHERE username = 'PARTNER'")[0]["id"]
+        .clone();
+    f.shard.assert_sql(&format!(
+        "UPDATE game_character SET account_id = {account} WHERE guid = {}",
+        f.other
+    ));
+    f.shard
+        .assert_call("set_restrict_unverified_accounts", &["true"]);
+    // Tester has staff access. Only the partner is restricted.
+    f.shard.assert_call("gw_initiate_trade", &[ACTOR, &f.other]);
+    assert_eq!(f.events("1", event_kind::TRIAL_ACCOUNT).len(), 1);
+    assert!(f
+        .shard
+        .query_rows("SELECT * FROM game_trade_session")
+        .is_empty());
+    f.shard
+        .assert_call("set_account_verified", &[&account, "true"]);
+    f.shard.assert_call("set_gm_level", &[r#""Tester""#, "0"]);
+    f.shard.assert_call("gw_initiate_trade", &[ACTOR, &f.other]);
+    assert_eq!(f.events("1", event_kind::TRIAL_ACCOUNT).len(), 2);
+    assert!(f
+        .shard
+        .query_rows("SELECT * FROM game_trade_session")
+        .is_empty());
+    f.shard.assert_call("set_account_verified", &["1", "true"]);
+    f.open_trade();
+    assert_eq!(
+        f.shard.query_rows("SELECT * FROM game_trade_session").len(),
+        1
+    );
+}
