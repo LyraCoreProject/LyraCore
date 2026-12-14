@@ -1897,3 +1897,9 @@ description = "Tranquility and Starshards channel without their repeating visual
 path = "module/src/native/aura.rs"
 symbol = "channel_started"
 evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:4248-4258 resends m_channeledVisualKit, Spell.cpp:4918-4931 reads SPELL_CUSTOM_SEND_CHANNEL_VISUAL from src/game/Spells/SpellDefines.h:1013. World Source spell_template has 17 entries with customFlags & 2048, all Tranquility or Starshards ranks. LyraCore importer/src/spell_polarity.rs:104-107 reads only the polarity custom flags, and module/src/native/aura.rs:178 channel_started sends no visual."
+
+[[known_gaps]]
+description = "A default Realm has no world-model line of sight, height or indoor checks. game_config.vmap_enabled defaults to false, so buildings, caves and other world models do not block spells, aggro or blink, and do not count as indoors until an operator turns the setting on. vmangos ships with vmap line of sight, height and indoor checks on."
+path = "module/src/config.rs"
+symbol = "vmap_enabled"
+evidence = "vmangos src/game/World.cpp:943-957 and mangosd.conf.dist.in:409-411 vmap.enableLOS = 1, vmap.enableHeight = 1, vmap.enableIndoorCheck = 1. LyraCore module/src/config.rs:44-45,61 vmap_enabled defaults false; module/src/vmap.rs:879-904 vmap_enabled and rays_enabled gate every world-model ray; docs/operations/vmap-rollout.md:4 keeps it off until an approved rollout."
