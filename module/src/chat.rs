@@ -92,7 +92,7 @@ pub(crate) fn speak(
     message: String,
 ) -> Result<(), SpeechRefusal> {
     admit_player_line(chat_type, sender.race(), language)?;
-    write_chat_event(ctx, sender, 0, chat_type, language as u8, message)
+    write_chat_event(ctx, sender, 0, chat_type, language as u8, message, None)
 }
 
 fn admit_player_line(chat_type: u8, race: u8, language: u32) -> Result<(), SpeechRefusal> {
@@ -116,6 +116,18 @@ pub(crate) fn apply_send_chat_to(
     language: u8,
     message: String,
 ) -> Result<(), String> {
+    apply_broadcast_to(ctx, sender, target_guid, chat_type, language, message, None)
+}
+
+pub(crate) fn apply_broadcast_to(
+    ctx: &ReducerContext,
+    sender: crate::WorldEntity,
+    target_guid: u64,
+    chat_type: u8,
+    language: u8,
+    message: String,
+    broadcast_id: Option<u32>,
+) -> Result<(), String> {
     if !is_supported_chat_type(chat_type) {
         return Err(format!("unsupported chat type {chat_type}"));
     }
@@ -129,8 +141,16 @@ pub(crate) fn apply_send_chat_to(
     {
         return Err("creature whisper requires a Character recipient".to_string());
     }
-    write_chat_event(ctx, sender, target_guid, chat_type, language, message)
-        .map_err(|refusal| refusal.to_string())
+    write_chat_event(
+        ctx,
+        sender,
+        target_guid,
+        chat_type,
+        language,
+        message,
+        broadcast_id,
+    )
+    .map_err(|refusal| refusal.to_string())
 }
 
 fn write_chat_event(
@@ -140,6 +160,7 @@ fn write_chat_event(
     chat_type: u8,
     language: u8,
     message: String,
+    broadcast_id: Option<u32>,
 ) -> Result<(), SpeechRefusal> {
     if sender.dead && sender.is_player() {
         return Err(SpeechRefusal::DeadSpeaker);
@@ -164,7 +185,7 @@ fn write_chat_event(
         created_at: crate::time::now(ctx),
         target_guid,
     });
-    crate::native::chat::speech(ctx, &sender, &event);
+    crate::native::chat::speech(ctx, &sender, &event, broadcast_id);
     Ok(())
 }
 

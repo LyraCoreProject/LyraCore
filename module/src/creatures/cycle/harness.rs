@@ -2201,6 +2201,7 @@ impl EventAiWorld for Scenario {
         chat_type: u8,
         _language: u8,
         message: String,
+        _broadcast_id: Option<u32>,
     ) -> bool {
         if self.corpses.borrow().contains(&speaker_guid) {
             return false;

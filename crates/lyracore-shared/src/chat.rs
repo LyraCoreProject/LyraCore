@@ -334,3 +334,10 @@ mod tests {
         assert_eq!(chat_tag_for(0x10), 0);
     }
 }
+
+/// Localized broadcast variants share the base text table. Reserve the high bit
+/// for negative script_texts entries and keep locale zero on the original key.
+pub fn localized_broadcast_id(id: u32, locale: u8) -> Option<u32> {
+    (id < (1 << 24) && (1..=8).contains(&locale))
+        .then_some(0x4000_0000 | (u32::from(locale) << 24) | id)
+}

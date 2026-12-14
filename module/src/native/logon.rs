@@ -43,6 +43,8 @@ pub struct NativeLogonConnection {
     pub peer: String,
     pub attempts: u8,
     pub state: NativeLogonState,
+    #[default(0u8)]
+    pub locale: u8,
 }
 
 #[table(accessor = game_native_logon_address, index(accessor = by_expiry, btree(columns = [expires_micros])))]
@@ -126,6 +128,7 @@ pub fn native_logon_open(ctx: &ReducerContext, peer: String) -> Result<(), Strin
             connection_id,
             peer,
             attempts: 0,
+            locale: 0,
             state: NativeLogonState::AwaitingChallenge,
         });
     if ctx.db.game_native_logon_reaper().id().find(0).is_none() {
@@ -340,6 +343,18 @@ fn challenge(
         return Err("logon attempt limit reached".into());
     }
     connection.attempts += 1;
+    use lyracore_protocol::login_messages::all::Locale;
+    connection.locale = match request.locale {
+        Locale::KoKr => 1,
+        Locale::FrFr => 2,
+        Locale::DeDe => 3,
+        Locale::EnCn => 4,
+        Locale::ZhTw | Locale::EnTw => 5,
+        Locale::EsEs => 6,
+        Locale::EsMx => 7,
+        Locale::RuRu => 8,
+        _ => 0,
+    };
     if request.version.build != 5875 {
         return reject(
             ctx,
@@ -477,7 +492,13 @@ fn prove(
     binding.update(&ctx.database_identity().to_byte_array());
     binding.update(&account_id.to_le_bytes());
     let identity = Identity::from_byte_array(*binding.finalize().as_bytes());
-    crate::auth::establish_session(ctx, account_id, verified.session_key.to_vec(), identity)?;
+    crate::auth::establish_session_with_locale(
+        ctx,
+        account_id,
+        verified.session_key.to_vec(),
+        identity,
+        connection.locale,
+    )?;
     send(
         ctx,
         connection.connection_id,
