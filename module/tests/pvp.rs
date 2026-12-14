@@ -690,6 +690,40 @@ fn the_pvp_flag_and_pvp_desired_survive_logout_and_login_restarts_the_countdown(
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_near_teleport_stops_both_attacks_without_erasing_creature_threat() {
+    let (shard, rival, player) = flagged_ally_in_combat("pvp-near-teleport");
+    shard.clear_schedule("game_melee_schedule");
+    for (by, target) in [(player, rival), (rival, player)] {
+        shard.assert_call("debug_engage", &[&by.to_string(), &target.to_string()]);
+        assert_eq!(melee_target(&shard, by), Some(target.to_string()));
+    }
+    let creature = lyracore_shared::guid::creature(620, 1);
+    shard.insert_row(
+        "game_threat",
+        &[
+            ("creature_guid", &creature),
+            ("source_guid", &player),
+            ("threat", &10),
+        ],
+    );
+    assert_ne!(flags(&shard, player).0 & unit_flags::IN_COMBAT, 0);
+    shard.assert_call(
+        "debug_teleport",
+        &[&player.to_string(), "0", "300", "300", "30", "0"],
+    );
+    assert_eq!(flags(&shard, player).0 & unit_flags::IN_COMBAT, 0);
+    assert_eq!(melee_target(&shard, player), None);
+    assert_eq!(melee_target(&shard, rival), None);
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT threat FROM game_threat WHERE creature_guid = {creature} AND source_guid = {player}"
+        )).len(),
+        1
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_far_teleport_pauses_the_countdown_until_the_loading_screen_ends() {
     let (shard, account) = realm("pvp-far-teleport");
     shard.clear_schedule("game_creature_move_schedule");

@@ -11,6 +11,11 @@ prerequisites = []
 
 [[tests]]
 path = "module/tests/pvp.rs"
+function = "a_near_teleport_stops_both_attacks_without_erasing_creature_threat"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pvp.rs"
 function = "a_flag_effect_freezes_only_the_remaining_pvp_countdown"
 rung = "durable_module"
 
@@ -581,12 +586,6 @@ description = "A Character in an arena area shows PLAYER_FLAGS_FFA_PVP to every 
 path = "module/src/native/view.rs"
 symbol = "entity"
 evidence = "Source reading, not measured. At d9173eca, Object.cpp Object::BuildValuesUpdate sends PLAYER_FLAGS without PLAYER_FLAGS_FFA_PVP when the owner IsInSameRaidWith the target. native::view::entity builds one PLAYER_FLAGS for every viewer, and native::visibility::entity_changed sends one shared VALUES update."
-
-[[known_gaps]]
-description = "A teleport that stays on one map does not stop combat: the Character keeps its attack and the creatures keep their threat. vmangos stops combat for every Player::TeleportTo without TELE_TO_NOT_LEAVE_COMBAT, which a hearthstone, a summon, an AreaTrigger and a GM teleport use."
-path = "module/src/world.rs"
-symbol = "relocate"
-evidence = "At d9173eca, Player.cpp Player::TeleportTo calls CombatStop for a near teleport without TELE_TO_NOT_LEAVE_COMBAT. world.rs relocate calls combat::disengage only for another map."
 
 [[known_gaps]]
 description = "A civilian that a script marks as giving no kill reward is a Dishonorable Kill only when grey to the killer."
