@@ -317,6 +317,10 @@ pub(crate) fn respawn_on_evade(ctx: &ReducerContext, member: &WorldEntity) {
     let Some(spawn) = ctx.db.game_creature_spawn().guid().find(member.guid) else {
         return;
     };
+    let guards = crate::creatures::u2_c::returning_guards(ctx, source_of(&spawn));
+    if !guards.is_empty() {
+        respawn_peers(ctx, &spawn, guards, &mut None);
+    }
     let Some(slot) = ctx
         .db
         .game_creature_formation()
@@ -354,10 +358,19 @@ fn respawn_group(
         .by_leader()
         .filter(slot.leader_guid)
         .map(|row| row.source_guid);
+    respawn_peers(ctx, member, slot.ordered_peers(peers), next_waypoint_id);
+}
+
+fn respawn_peers(
+    ctx: &ReducerContext,
+    member: &CreatureSpawn,
+    sources: Vec<u64>,
+    next_waypoint_id: &mut Option<u64>,
+) {
     let now = crate::time::now(ctx);
     let spawns = ctx.db.game_creature_spawn();
     let timers = ctx.db.game_creature_corpse_timer();
-    for source in slot.ordered_peers(peers) {
+    for source in sources {
         for mut peer in spawn_and_copies(ctx, source) {
             if peer.map_id != member.map_id
                 || peer.instance_id != member.instance_id

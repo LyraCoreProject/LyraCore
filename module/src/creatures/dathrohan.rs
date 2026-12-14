@@ -37,6 +37,7 @@ pub(super) fn aggro(ctx: &ReducerContext, unit: &WorldEntity) {
     }
     let rows = ctx.db.game_dathrohan();
     if rows.creature_guid().find(unit.guid).is_none() {
+        dialogue::say_by_guid(ctx, unit.guid, 6441);
         rows.insert(Dathrohan {
             creature_guid: unit.guid,
             instance_id: unit.instance_id,
@@ -53,6 +54,16 @@ pub(super) fn forget(ctx: &ReducerContext, guid: u64) {
 pub(super) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayload) {
     if matches!(death.entry, DATHROHAN | BALNAZZAR) {
         forget(ctx, death.creature_guid);
+        if let Some(unit) = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(death.creature_guid)
+            .filter(boss)
+        {
+            dialogue::say_by_guid(ctx, unit.guid, 6442);
+            super::u2_c::summon_skeletons(ctx, &unit);
+        }
     }
 }
 

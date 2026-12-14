@@ -96,7 +96,7 @@ pub(crate) fn wear_default_equipment(
     creature: &crate::WorldEntity,
     event: Option<[u32; 3]>,
 ) {
-    let Some(items) = event else {
+    let Some(items) = event.or_else(|| super::u2_c::scarshield_equipment(ctx, creature)) else {
         let choice = super::catalogue::equipment(ctx, creature.entry);
         show_equipment(ctx, creature, wield_loot(ctx, creature, choice));
         return;

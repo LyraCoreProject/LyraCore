@@ -1328,6 +1328,81 @@ function = "lorik_blocks_holy_light_for_a_second_after_divine_shield"
 rung = "unit"
 
 [[tests]]
+path = "importer/src/u2_c.rs"
+function = "all_four_reservists_assist_angerforge_and_require_him_alive"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_c.rs"
+function = "the_depths_imports_every_portrait_keeper_without_static_spawns"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/blackrock_depths.rs"
+function = "vault_roll_pairs_each_keeper_once_and_never_rerolls"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_c.rs"
+function = "twilight_emissaries_assist_active_leaders_without_following_retired_ones"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_c.rs"
+function = "scarshield_addons_follow_both_random_spawns_and_leave_template_odds_alone"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_c.rs"
+function = "scarshield_spellbinders_assist_their_group_without_formation_motion"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/u2_c_muigin.rs"
+function = "muigin_sends_all_five_pests_on_the_guarded_route_every_six_minutes"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_c.rs"
+function = "either_scarshield_roll_uses_the_authored_spawns_weapons"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_c.rs"
+function = "doomrel_resolves_vilerel_in_his_own_tomb"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/blackrock_depths/seven.rs"
+function = "tomb_calls_every_thirty_seconds_and_stops_checking_at_doomrel"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_c.rs"
+function = "lakotas_bandits_do_not_inherit_a_scripted_spell_rotation_at_low_health"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_c.rs"
+function = "arkonarin_only_attacks_the_living_spirit_in_her_own_partition"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_c.rs"
+function = "only_angerforges_four_linked_reservists_return_on_evade"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_c.rs"
+function = "each_of_the_eight_skeletal_packs_rolls_four_independent_summons"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_c.rs"
+function = "argelmach_resumes_pursuit_only_after_the_aggro_point_lands"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/argelmach.rs"
 function = "argelmach_calls_protectors_whose_bounding_spheres_are_within_eighty_yards"
 rung = "unit"
@@ -1827,64 +1902,16 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2311 `npc_gnomish_battle_chicken` (GetAI_npc_gnomish_battle_chicken). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 8901 Anvilrage Reservist: missing flee or help; No vmangos EventAI. Bucket 1: creature_linking. Instance population 230, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, creature_linking: creature_linking 45955 flag 0x407; creature_linking 45956 flag 0x407; creature_linking 45958 flag 0x407; creature_linking 45959 flag 0x407. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 8913 Twilight Emissary: missing movement or combat controls; No vmangos EventAI for the missing behavior categories. Bucket 1: creature_groups. Instance population 230, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, creature_groups: creature_groups leader 47771 flags 0xe. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 8916 Arena Spectator: missing movement or combat controls; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:82 `NPC_ARENA_SPECTATOR`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 8983 Golem Lord Argelmach: Aggro does not walk him to (846.80, 16.28, -53.64) as the script's MovePoint does. His three timed casts, the protector call and the replaced EventAI run."
-path = "module/src/creatures/argelmach.rs"
-symbol = "aggro"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1384 npc_golem_lord_argelmachAI::Aggro calls GetMotionMaster()->MovePoint before setting DATA_ARGELMACH_AGGRO. The commented MonsterYell lines make it say nothing."
-
-[[known_gaps]]
-description = "Creature 9036 Vile'rel: missing phase or HP rules. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:76 `NPC_VILEREL`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 9097 Scarshield Legionnaire: missing presentation or state; No vmangos EventAI for the missing behavior categories. Bucket 1: creature_addon display or equipment. Instance population 229, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, creature_addon display or equipment: creature_addon 300451 display_id 0 equipment_id 918; creature_addon 300452 display_id 0 equipment_id 918. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 9098 Scarshield Spellbinder: missing movement or combat controls, presentation or state; No vmangos EventAI for the missing behavior categories. Bucket 1: creature_addon display or equipment; creature_groups. Instance population 229, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, creature_addon display or equipment, creature_groups: creature_groups leader 43462 flags 0xe; creature_addon 300451 display_id 0 equipment_id 918; creature_addon 300452 display_id 0 equipment_id 918. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 9157 Bloodpetal Pest: missing movement or combat controls; No vmangos EventAI. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 915701 command 20, rule 911901, refused eventai.command:10:parameters; generic_scripts 915701 command 3, rule 911901, refused eventai.command:10:parameters; generic_scripts 915701 command 59, rule 911901, refused eventai.command:10:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 9237 War Master Voone: missing extra throws after misses, hit-driven weapon changes and Unarmed Passive; vmangos C++ AI `boss_warmaster_voone`. Bucket 2: C++ script_name. Instance population 229, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/boss_warmaster_voone.cpp:154 `boss_warmaster_voone` (GetAI_boss_warmastervoone). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 9442 Dark Keeper Ofgut: missing movement or combat controls; No vmangos EventAI. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1133 `NPC_DARK_KEEPER_OFGUT`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 9458 Horde Axe Thrower: missing movement or combat controls; Refused translation: `eventai.command-condition:487`, `eventai.command:0:source-target-swap`, `eventai.command:16:parameters`. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."
@@ -1931,12 +1958,6 @@ rung = "unit"
 path = "module/src/creatures/cycle/spell_list/tests/named_casts.rs"
 function = "murkdeep_flees_before_attacking_once_below_fifteen_percent_per_fight"
 rung = "unit"
-
-[[known_gaps]]
-description = "Creature 10390 Skeletal Guardian: missing phase or HP rules; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Instance population 329, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_dathrohan_balnazzar.cpp:48 `NPC_SKEL_GUARDIAN`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 10416 Bile Spewer: missing speech; Refused translation: `eventai.encounter-binding:10416:4`. Bucket 2: C++ names the entry. Instance population 329, encounter support unverified."
@@ -2005,22 +2026,10 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/boss_urok.cpp:368 `npc_urok_ogre_magus` (GetAI_npc_urok_ogre_magus). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 10758 Grimtotem Bandit: missing casts; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/thousand_needles/thousand_needles.cpp:46 `NPC_GRIM_BANDIT`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 10917 Aurius: missing phase or HP rules; Refused translation: `eventai.command:73:parameters`, `eventai.condition:3758`. Bucket 1: EventAI rule LyraCore refuses. Instance population 329, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_events 1091703, refused eventai.command:73:parameters; creature_ai_events 1091704, refused eventai.command:73:parameters; creature_ai_events 1091705, refused eventai.condition:3758; creature_ai_scripts 1091703 command 44, rule 1091703, refused eventai.command:73:parameters; creature_ai_scripts 1091703 command 44, rule 1091704, refused eventai.command:73:parameters; generic_scripts 10917 command 44, rule 1044001, refused eventai.command-condition:3756. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 11141 Spirit of Trey Lightforge: missing movement or combat controls, phase or HP rules; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/felwood/felwood.cpp:144 `NPC_SPIRT_TREY`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 11199 Crimson Cannon: missing casts, movement or combat controls; vmangos C++ AI `npc_cannonball_runner`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
