@@ -2592,7 +2592,7 @@ fn apply_restore_effect(
             EffectHit::none()
         }
         E_ADD_COMBO => {
-            crate::combo::add_combo_point(ctx, caster_guid, target_guid);
+            crate::combo::add_combo_point(ctx, caster_guid, target_guid, points);
             EffectHit::none()
         }
         _ => EffectHit::none(),
