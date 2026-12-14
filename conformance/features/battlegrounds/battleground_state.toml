@@ -482,7 +482,7 @@ rung = "unit"
 # vmangos d9173eca src/scripts/battlegrounds/battleground_alterac.cpp:4878-4887
 [[tests]]
 path = "module/src/spell/cast/scripted_effect/summon/shredder.rs"
-function = "each_shredder_keeps_the_caster_and_its_possession_spell"
+function = "each_shredder_uses_its_factions_possession_spell"
 rung = "unit"
 
 [[known_gaps]]

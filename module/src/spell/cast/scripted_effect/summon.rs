@@ -161,8 +161,14 @@ pub(super) fn place(
             } else {
                 None
             };
-            place_temporary_summon(ctx, credited.as_ref().unwrap_or(&unit), entry, at).map(|guid| {
-                shredder::on_summon(ctx, effect.spell_id, caster, guid);
+            let summon = if let Some(spell) = shredder::possession(effect.spell_id) {
+                crate::creatures::eventai::mobility::place_scripted_summon(
+                    ctx, &unit, entry, at, spell,
+                )
+            } else {
+                place_temporary_summon(ctx, credited.as_ref().unwrap_or(&unit), entry, at)
+            };
+            summon.map(|guid| {
                 if let Some(text) =
                     eranikus_line(effect.spell_id, || super::caster_roll(ctx, caster, 7))
                 {
@@ -220,9 +226,14 @@ pub(super) fn place(
                         );
                         spawn.orientation = facing;
                     }
-                    if let Err(err) =
-                        crate::creatures::eventai::place_guardian(ctx, &unit, entry, spawn, seed)
-                    {
+                    if let Err(err) = crate::creatures::eventai::mobility::place_spell_guardian(
+                        ctx,
+                        &unit,
+                        entry,
+                        spawn,
+                        seed,
+                        effect.spell_id,
+                    ) {
                         log::warn!("Celebras guardian: {err}");
                     }
                 }
@@ -231,16 +242,22 @@ pub(super) fn place(
             if entry == 8996 && dest.is_none() {
                 at.orientation = -at.orientation;
             }
-            crate::creatures::eventai::place_guardian(ctx, &unit, entry, at, ctx.random()).map(
-                |guid| {
-                    // boss_doomrelAI::JustSummoned draws independently for each guardian.
-                    if unit.entry == crate::encounter::blackrock_depths::DOOMREL && entry == 8996 {
-                        if let Some(target) = super::threat::random_attacker(ctx, caster, caster) {
-                            crate::combat::arm_creature_engagement(ctx, guid, target, true);
-                        }
-                    }
-                },
+            crate::creatures::eventai::mobility::place_spell_guardian(
+                ctx,
+                &unit,
+                entry,
+                at,
+                ctx.random(),
+                effect.spell_id,
             )
+            .map(|guid| {
+                // boss_doomrelAI::JustSummoned draws independently for each guardian.
+                if unit.entry == crate::encounter::blackrock_depths::DOOMREL && entry == 8996 {
+                    if let Some(target) = super::threat::random_attacker(ctx, caster, caster) {
+                        crate::combat::arm_creature_engagement(ctx, guid, target, true);
+                    }
+                }
+            })
         }
         Summon::Infernal => {
             let lifetime = if duration == 0 { 3_600_000 } else { duration };

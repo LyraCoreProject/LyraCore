@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/visibility.rs", function = "summoned_guardian_create_includes_both_creator_words_and_the_spell", rung = "unit" },
     { path = "module/src/creatures/gizelton.rs", function = "each_gizelton_leg_ambushes_only_its_escort_and_consumes_credit_once", rung = "unit" },
     { path = "module/src/creatures/spirit_shade.rs", function = "only_the_final_follow_leg_requests_the_offering_callback", rung = "unit" },
     { path = "module/src/spell/charm/possessed.rs", function = "dying_eyes_remove_only_the_players_creating_spell", rung = "unit" },
@@ -560,12 +561,6 @@ description = "Direct EventAI still refuses instance data selectors outside comm
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_event"
 evidence = "World Source 46417908 creature_ai_scripts has 15 speech, 7 attack and 12 start rows using selectors 10, 11 or 24. All 16 swapped script starts use final swaps with selectors 10, 11, 24 or 28, including swap then self in 1486701 and condition 3756 in 1044001. Other commands, conditions and child scripts can still block their rules. vmangos d9173eca Map::FindScriptFinalTargets, ScriptMgr.cpp GetTargetByType and GridNotifiers.h NearestCreatureEntryWithLiveStateInObjectRangeCheck."
-
-[[known_gaps]]
-description = "Guardian creator GUID and creator spell fields are absent from client packets."
-path = "module/src/creatures/eventai/mobility.rs"
-symbol = "summon_guid"
-evidence = "conformance/vmangos-port-census/creature-ai.md: guardian presentation."
 
 [[known_gaps]]
 description = "C++ encounter handlers and their additional effects are absent even where an EventAI encounter notification translates."
