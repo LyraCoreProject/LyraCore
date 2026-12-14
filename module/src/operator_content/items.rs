@@ -143,6 +143,16 @@ pub enum ItemEdit {
     CreateItem(ItemCreate),
     UpdateItem(ItemUpdate),
     SetVendorOffers(VendorOffers),
+    SetItemUse(ItemUseSettings),
+}
+
+/// A separate edit keeps existing full-row editor requests compatible.
+#[derive(SpacetimeType, Clone, Debug)]
+pub struct ItemUseSettings {
+    pub entry: u32,
+    pub charges: Vec<i32>,
+    pub required_spell: u32,
+    pub required_honor_rank: u32,
 }
 
 /// Applies edits in order; any Refusal rolls back rows, stat refreshes and queued packets.
@@ -258,18 +268,7 @@ fn apply(
         }
         ItemEdit::UpdateItem(update) => {
             let entry = update.entry;
-            if is_package_item_id(entry) {
-                return Err(format!("item {entry} belongs to the Package Item Range"));
-            }
-            if is_fixture_reserved_item_id(entry) {
-                return Err(format!("item {entry} is Fixture-Reserved"));
-            }
-            let old = ctx
-                .db
-                .game_item_template()
-                .entry()
-                .find(entry)
-                .ok_or_else(|| format!("item {entry} does not exist"))?;
+            let old = editable_item(ctx, entry)?;
             check_fields(ctx, &update.fields, Some(&ItemFields::of_template(&old)))?;
             let changes = update.fields.changes(Some(&old));
             ctx.db
@@ -281,7 +280,52 @@ fn apply(
             Ok(format!("update item {entry}: {changes}"))
         }
         ItemEdit::SetVendorOffers(vendor) => replace_vendor(ctx, ids, vendor),
+        ItemEdit::SetItemUse(settings) => {
+            let entry = settings.entry;
+            let mut item = editable_item(ctx, entry)?;
+            let spell = settings.required_spell;
+            if spell != 0
+                && spell != item.required_spell
+                && ctx.db.game_spell().spell_id().find(spell).is_none()
+            {
+                return Err(format!("spell {spell} does not exist"));
+            }
+            if settings.required_honor_rank > 18 {
+                return Err("unsupported required_honor_rank".into());
+            }
+            let charges: [i32; 5] = settings
+                .charges
+                .as_slice()
+                .try_into()
+                .map_err(|_| "expected five item spell charges")?;
+            [
+                item.spellcharges_1,
+                item.spellcharges_2,
+                item.spellcharges_3,
+                item.spellcharges_4,
+                item.spellcharges_5,
+            ] = charges;
+            item.required_spell = spell;
+            item.required_honor_rank = settings.required_honor_rank;
+            ctx.db.game_item_template().entry().update(item);
+            changed.insert(entry);
+            Ok(format!("set item use {settings:?}"))
+        }
     }
+}
+
+fn editable_item(ctx: &ReducerContext, entry: u32) -> Result<ItemTemplate, String> {
+    if is_package_item_id(entry) {
+        return Err(format!("item {entry} belongs to the Package Item Range"));
+    }
+    if is_fixture_reserved_item_id(entry) {
+        return Err(format!("item {entry} is Fixture-Reserved"));
+    }
+    ctx.db
+        .game_item_template()
+        .entry()
+        .find(entry)
+        .ok_or_else(|| format!("item {entry} does not exist"))
 }
 
 fn replace_vendor(

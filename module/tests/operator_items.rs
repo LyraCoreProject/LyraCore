@@ -37,6 +37,7 @@ fn fields(shard: &Standalone) -> Value {
                             | "required_spell"
                             | "required_honor_rank"
                             | "duration_secs"
+                            | "extra_flags"
                     )
                     && !key.starts_with("spellppmrate_")
                     && !key.starts_with("spellcategory_")
@@ -310,4 +311,43 @@ fn an_update_keeps_an_imported_spell_reference_the_realm_lacks() {
         json!([{"updateItem": {"entry": FIRST_ITEM, "fields": fields}}]),
         "spell 4000000001 does not exist",
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn item_use_settings_survive_full_updates_and_reject_bad_references() {
+    let shard = realm("operator-item-use");
+    let fields = fields(&shard);
+    let edit = |entry: u32, spell: u32| {
+        json!({"setItemUse": {
+            "entry": entry, "charges": [-2, 3, 4, 5, 6], "required_spell": spell, "required_honor_rank": 7
+        }})
+    };
+    shard.insert_row(
+        "game_spell",
+        &[("spell_id", &5_152_109u32), ("name", &"Item prerequisite")],
+    );
+    apply(
+        &shard,
+        json!([
+            {"createItem": {"fields": fields}},
+            edit(FIRST_ITEM, 5_152_109),
+            {"updateItem": {"entry": FIRST_ITEM, "fields": fields}}
+        ]),
+    );
+    refusal(
+        &shard,
+        json!([edit(FIRST_ITEM, 4_000_000_000)]),
+        "spell 4000000000 does not exist",
+    );
+    refusal(&shard, json!([edit(7_000_000, 0)]), "Package Item Range");
+    let row = item(&shard, FIRST_ITEM).unwrap();
+    for (index, expected) in [-2, 3, 4, 5, 6].into_iter().enumerate() {
+        assert_eq!(
+            number::<i32>(&row, &format!("spellcharges_{}", index + 1)),
+            expected
+        );
+    }
+    assert_eq!(number::<u32>(&row, "required_spell"), 5_152_109);
+    assert_eq!(number::<u32>(&row, "required_honor_rank"), 7);
 }

@@ -1793,6 +1793,22 @@
       },
       "locked_rows": 262
     },
+    "gameobject_requirement": {
+      "columns": {
+        "integer": [
+          "guid",
+          "reqGuid",
+          "reqType"
+        ]
+      },
+      "locked_rows": 19,
+      "values": {
+        "reqType": [
+          0,
+          1
+        ]
+      }
+    },
     "gameobject_scripts": {
       "columns": {
         "integer": [

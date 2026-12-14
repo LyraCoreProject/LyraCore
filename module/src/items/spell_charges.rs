@@ -73,7 +73,7 @@ pub(crate) fn displayed_charges(template: &ItemTemplate, spent: u32) -> [i32; 5]
     if keeps_spent_charges(template) {
         for ((spell, _), charges) in super::equip::spells(template).into_iter().zip(&mut shown) {
             if spell != 0 && *charges != 0 {
-                *charges = charges.signum() * remaining(*charges, spent) as i32;
+                *charges = (remaining(*charges, spent) as i32).wrapping_mul(charges.signum());
             }
         }
     }
@@ -282,6 +282,13 @@ mod tests {
         assert_eq!(displayed_charges(&wand, 0), [-3, 4, 0, 0, 0]);
         assert_eq!(displayed_charges(&wand, 2), [-1, 2, 0, 0, 0]);
         assert_eq!(displayed_charges(&wand, 9), [0, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn the_most_negative_charge_count_keeps_its_sign() {
+        let item = template(1, [(123, i32::MIN), (0, 0)]);
+        assert_eq!(displayed_charges(&item, 0)[0], i32::MIN);
+        assert_eq!(displayed_charges(&item, 1)[0], i32::MIN + 1);
     }
 
     #[test]

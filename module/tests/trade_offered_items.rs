@@ -602,6 +602,33 @@ fn an_exotic_ammo_strike_checks_the_chosen_template_before_the_stack() {
     assert_eq!(f.stack_count(SPARE_ARROWS), (ARROW_STACK - 1).to_string());
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn auto_repeat_refuses_ordinary_arrows_for_an_exotic_shot() {
+    let f = fixture("ammunition-exotic-repeat");
+    let _wolf = stage_bow_strike(&f);
+    f.shard.assert_sql(&format!(
+        "UPDATE game_spell SET attributes = {} WHERE spell_id = {STRIKE}",
+        STRIKE_ATTRIBUTES | 0x08
+    ));
+    f.grant_at(SPARE_ARROWS, 23);
+    f.shard
+        .assert_call("debug_set_ammo", &["1", &SPARE_ARROWS.to_string()]);
+    let spell = STRIKE.to_string();
+    let args = ["1", spell.as_str()];
+    refused(
+        &f.shard,
+        "debug_ranged_attack_nearest",
+        &args,
+        "needs exotic ammo",
+    );
+    assert_eq!(f.stack_count(SPARE_ARROWS), "1");
+    f.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET item_flags = 8 WHERE entry = {SPARE_ARROWS}"
+    ));
+    f.shard.assert_call("debug_ranged_attack_nearest", &args);
+}
+
 impl Fixture {
     fn soulbound(&self, entry: u32) -> String {
         self.shard.query_rows(&format!(

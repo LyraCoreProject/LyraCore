@@ -104,6 +104,40 @@ mod tests {
     }
 
     #[test]
+    fn package_charges_and_use_requirements_reach_the_item_template() {
+        use crate::items::spell_charges::{cast_item_use, CastItemUse};
+        let fields = r#"{
+            "spellid_1":{"type":"u32","value":133},
+            "spellcharges_1":{"type":"i32","value":-2},
+            "spellcharges_2":{"type":"i32","value":3},
+            "spellcharges_3":{"type":"i32","value":4},
+            "spellcharges_4":{"type":"i32","value":5},
+            "spellcharges_5":{"type":"i32","value":6},
+            "required_spell":{"type":"u32","value":116},
+            "required_honor_rank":{"type":"u32","value":7}
+        }"#;
+        let plan = plan(&[artifact(
+            "example.charges",
+            &item_claim(REAL_ITEM, "update", fields),
+        )])
+        .unwrap();
+        let item: ItemTemplate =
+            updated(&plan.rows[0], Some(ItemTemplate::blank(REAL_ITEM, "Charm"))).unwrap();
+        assert_eq!((item.required_spell, item.required_honor_rank), (116, 7));
+        assert_eq!(
+            [
+                item.spellcharges_1,
+                item.spellcharges_2,
+                item.spellcharges_3,
+                item.spellcharges_4,
+                item.spellcharges_5
+            ],
+            [-2, 3, 4, 5, 6]
+        );
+        assert_eq!(cast_item_use(&item, 1), CastItemUse::UseUp);
+    }
+
+    #[test]
     fn an_inserted_item_carries_every_claimed_value_onto_the_row() {
         let plan = plan(&[artifact(
             "example.bolt",

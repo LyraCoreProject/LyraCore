@@ -1,10 +1,18 @@
 use crate::gameobject::{game_gameobject, game_gameobject_template, GameObject};
 use crate::go_model::game_go_model;
 use lyracore_shared::constants::go_type;
+use lyracore_shared::spatial::{cell_id_at, grid_cell, grid_cell_id};
 use lyracore_shared::vmap::{decode, segment_tri_hit, supports_walking};
 use spacetimedb::{reducer, table, ReducerContext, Table};
 
-#[table(accessor = game_go_collider, index(accessor = by_partition, btree(columns = [map_id, instance_id])))]
+// Keep oversized models and pre-migration rows in cell zero, checked by every ray.
+const LOCAL_RADIUS: f32 = 8.0;
+
+#[table(
+    accessor = game_go_collider,
+    index(accessor = by_partition, btree(columns = [map_id, instance_id])),
+    index(accessor = by_cell, btree(columns = [map_id, instance_id, cell]))
+)]
 pub struct GoCollider {
     #[primary_key]
     pub go_guid: u64,
@@ -15,6 +23,8 @@ pub struct GoCollider {
     pub y: f32,
     pub z: f32,
     pub radius_world: f32,
+    #[default(0i64)]
+    pub cell: i64,
 }
 
 pub(crate) fn register(ctx: &ReducerContext, go: &GameObject) {
@@ -30,7 +40,10 @@ pub(crate) fn register(ctx: &ReducerContext, go: &GameObject) {
     else {
         return;
     };
-    if !matches!(template.type_id, go_type::DOOR | go_type::BUTTON) {
+    if !matches!(
+        crate::gameobject::client_type(template.type_id, template.gather_skill_line),
+        go_type::DOOR | go_type::BUTTON | go_type::CHEST
+    ) {
         return;
     }
     let Some(model) = ctx.db.game_go_model().entry().find(go.template_entry) else {
@@ -66,6 +79,11 @@ pub(crate) fn register(ctx: &ReducerContext, go: &GameObject) {
         y: go.y,
         z: go.z,
         radius_world,
+        cell: if radius_world <= LOCAL_RADIUS {
+            cell_id_at(go.x, go.y)
+        } else {
+            0
+        },
     });
 }
 
@@ -165,6 +183,22 @@ pub(crate) fn floor_ray(
     cast(ctx, map_id, instance_id, a, b, true)
 }
 
+// Limit index probes on long diagonal rays. A long ray can scan the partition instead.
+fn ray_cells(a: [f32; 3], b: [f32; 3]) -> Option<impl Iterator<Item = i64>> {
+    let (x0, y0) = grid_cell(a[0].max(b[0]) + LOCAL_RADIUS, a[1].max(b[1]) + LOCAL_RADIUS);
+    let (x1, y1) = grid_cell(a[0].min(b[0]) - LOCAL_RADIUS, a[1].min(b[1]) - LOCAL_RADIUS);
+    if x0
+        .abs_diff(x1)
+        .saturating_add(1)
+        .saturating_mul(y0.abs_diff(y1).saturating_add(1))
+        > 64
+    {
+        return None;
+    }
+    let cells = (x0..=x1).flat_map(move |x| (y0..=y1).map(move |y| grid_cell_id(x, y)));
+    Some(std::iter::once(0).chain(cells.filter(|&cell| cell != 0)))
+}
+
 fn cast(
     ctx: &ReducerContext,
     map_id: u32,
@@ -174,12 +208,16 @@ fn cast(
     floor_only: bool,
 ) -> Option<[f32; 3]> {
     let mut nearest: Option<f32> = None;
-    for collider in ctx
-        .db
-        .game_go_collider()
-        .by_partition()
-        .filter((map_id, instance_id))
-    {
+    let cells = ray_cells(a, b);
+    let colliders = ctx.db.game_go_collider();
+    let wide = cells
+        .is_none()
+        .then(|| colliders.by_partition().filter((map_id, instance_id)));
+    let local = cells
+        .into_iter()
+        .flatten()
+        .flat_map(|cell| colliders.by_cell().filter((map_id, instance_id, cell)));
+    for collider in local.chain(wide.into_iter().flatten()) {
         if !overlaps_sphere(
             a,
             b,
@@ -191,7 +229,21 @@ fn cast(
         let Some(go) = ctx.db.game_gameobject().guid().find(collider.go_guid) else {
             continue;
         };
-        if go.state != 0 {
+        if go.despawned || go.state != 0 {
+            continue;
+        }
+        // A released chest can appear closed while its loot is still active or restocking.
+        if go.respawn_at_micros != 0
+            && ctx
+                .db
+                .game_gameobject_template()
+                .entry()
+                .find(go.template_entry)
+                .is_some_and(|t| {
+                    crate::gameobject::client_type(t.type_id, t.gather_skill_line) == go_type::CHEST
+                })
+            && crate::gameobject::opened_phase(ctx, &go) != crate::gameobject::ChestPhase::Ready
+        {
             continue;
         }
         let Some(model) = ctx.db.game_go_model().entry().find(collider.entry) else {
@@ -239,6 +291,19 @@ fn cast(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_rays_include_overlapping_cells_and_the_oversized_model_bucket() {
+        let cells: Vec<_> = ray_cells([-1.0, 1.0, 0.0], [1.0, 1.0, 0.0])
+            .unwrap()
+            .collect();
+        assert_eq!(cells.iter().filter(|&&cell| cell == 0).count(), 1);
+        for (x, y) in [(-8.0, -5.0), (8.0, 5.0), (1.0, -6.0)] {
+            assert!(cells.contains(&cell_id_at(x, y)));
+        }
+        assert!(!cells.contains(&cell_id_at(600.0, 10.0)));
+        assert!(ray_cells([0.0; 3], [500.0; 3]).is_none());
+    }
 
     #[test]
     fn sphere_rejects_only_segments_outside_the_bound() {

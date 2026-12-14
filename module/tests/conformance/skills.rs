@@ -640,3 +640,92 @@ fn an_existing_character_learns_a_new_starting_proficiency_at_its_level_cap() {
 
     assert_eq!(stored_skill(&shard, guid, 45), Some((5, 5)));
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn fishing_equipment_can_turn_a_guaranteed_miss_into_a_catch() {
+    use super::buy_in_slot::{grant, request, stage};
+    const NODE: u32 = 5_152_108;
+    let (shard, mut connection, guid, _) = stage("equipment-fishing-bonus");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET map_id = 0, x = 100, y = 100, z = 100 WHERE guid = {guid}"
+    ));
+    shard.assert_call("debug_set_skill", &[&guid.to_string(), "356", "1"]);
+    let cell = lyracore_shared::terrain::cell_index(100.0).unwrap();
+    let terrain = serde_json::json!([{
+        "cell_x": cell, "cell_y": cell, "area_id": 10, "heights": vec![100.0; 145],
+        "has_liquid": true, "liquid_level": 102.0, "deep_water_tiles": 0
+    }]);
+    shard.assert_call("debug_put_terrain_cells", &["0", &terrain.to_string()]);
+    shard.insert_row(
+        "game_gameobject_template",
+        &[
+            ("entry", &NODE),
+            ("type_id", &17u8),
+            ("name", &"Fishing Bobber"),
+        ],
+    );
+    let reel = |connection: &mut ReducerConnection| {
+        // A transmitted bobber is a script summon. Its deletion ends the fishing channel.
+        let bobber =
+            lyracore_shared::guid::compose(lyracore_shared::guid::GAMEOBJECT, (1 << 40) | 1);
+        let placement = lyracore_module::GameObject {
+            guid: bobber,
+            template_entry: NODE,
+            map_id: 0,
+            x: 100.0,
+            y: 100.0,
+            z: 102.0,
+            orientation: 0.0,
+            state: 1,
+            created_at: spacetimedb::Timestamp::UNIX_EPOCH,
+            respawn_at_micros: 0,
+            instance_id: 0,
+            grid_x: 0,
+            grid_y: 0,
+            cell: 0,
+            rotation_0: 0.0,
+            rotation_1: 0.0,
+            rotation_2: 0.0,
+            rotation_3: 0.0,
+            animation_progress: 100,
+            respawn_min_secs: 0,
+            respawn_max_secs: 0,
+            despawned: false,
+        };
+        shard.assert_load_rows(
+            "gameobjects",
+            "game_gameobject",
+            "insert",
+            &spacetimedb::sats::bsatn::to_vec(&vec![placement]).unwrap(),
+        );
+        shard.insert_row(
+            "game_script_object",
+            &[("id", &1u64), ("owner_guid", &guid), ("guid", &bobber)],
+        );
+        shard.insert_row(
+            "game_fishing_channel",
+            &[
+                ("owner_guid", &guid),
+                ("bobber", &bobber),
+                ("spell_id", &7620u32),
+                ("expires", &1_800_000_030_000_000u64),
+            ],
+        );
+        request(connection, 0x0b1, bobber.to_le_bytes().to_vec());
+        assert!(shard
+            .query_rows(&format!(
+                "SELECT bobber FROM game_fishing_channel WHERE owner_guid = {guid}"
+            ))
+            .is_empty());
+        stored_skill(&shard, guid, 356).unwrap().0
+    };
+    // Area 10 needs 55. At 151 even a roll of 100 succeeds. A catch below 75
+    // earned skill always grants a point, regardless of equipment.
+    assert_eq!(reel(&mut connection), 1);
+    skill_spell(&shard, 5_152_109, "Fishing bonus", 356, 150, 192, false);
+    shard.assert_sql("UPDATE game_item_template SET class = 4, subclass = 1, inventory_type = 11, required_level = 1, max_stack = 1, bonding = 0, spellid_1 = 5152109, spelltrigger_1 = 1, spellid_2 = 0, spellid_3 = 0, spellid_4 = 0, spellid_5 = 0 WHERE entry = 5090050");
+    grant(&shard, guid, 5090050, 1, 23);
+    request(&mut connection, 0x10a, vec![255, 23]);
+    assert_eq!(reel(&mut connection), 2);
+}
