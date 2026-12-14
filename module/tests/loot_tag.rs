@@ -17,7 +17,7 @@ const OUT_OF_REWARD_RANGE: f32 = 500.0;
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn loot_tag_owns_threat_lifetime_rewards_and_corpse_eligibility() {
     let mut standalone = Standalone::start("loot-tag");
-    standalone.publish_module_anonymous();
+    standalone.publish_module();
     standalone.assert_call("claim_operator", &[]);
     standalone.assert_call("install_guid_range", &["0"]);
     skinning::give_wolf_skinning_loot(&standalone, 10_000);
