@@ -15,6 +15,17 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/simone.rs", function = "franklin_and_simone_offer_the_challenge_only_while_stave_is_incomplete", rung = "unit" },
+    { path = "module/src/npc_interaction.rs", function = "gossip_refuses_the_exact_five_yard_boundary_between_models", rung = "unit" },
+    { path = "module/src/native/gossip.rs", function = "option_locale_follows_source_and_gender_without_overwriting_edits", rung = "unit" },
+    { path = "importer/src/world_import_locales.rs", function = "translated_options_keep_the_source_slot_including_menu_zero", rung = "unit" },
+    { path = "module/src/native/gossip/emissary.rs", function = "both_the_emissary_and_messenger_offer_the_invasion_report", rung = "unit" },
+    { path = "module/src/native/gossip/emissary.rs", function = "zone_reports_read_only_the_selected_counter_and_return_to_the_zone_list", rung = "unit" },
+    { path = "importer/src/world_import_gossip_tests.rs", function = "messenger_alone_imports_the_invasion_greeting_and_zone_reports", rung = "unit" },
+    { path = "module/src/creatures/artorius.rs", function = "franklin_points_before_revealing_klinfran", rung = "unit" },
+    { path = "module/src/creatures/artorius.rs", function = "artorius_roars_once_at_five_seconds_and_transforms_strictly_after_ten", rung = "unit" },
+    { path = "module/src/native/gossip.rs", function = "both_res_fixers_offer_one_chat_action", rung = "unit" },
+    { path = "importer/src/world_import_gossip_tests.rs", function = "either_res_fixer_imports_the_repair_greeting", rung = "unit" },
     { path = "importer/src/world_import_gossip_tests.rs", function = "shared_option_keeps_the_creature_and_object_starting_pairs", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "wrenix_conjures_keep_the_apparatus_as_the_triggered_cast_target", rung = "unit" },
     { path = "importer/src/world_import_gossip_tests.rs", function = "conditional_greeting_script_stays_on_its_text_for_both_callers", rung = "unit" },
@@ -110,16 +121,10 @@ symbol = "group_leader"
 evidence = "World Source 46417908 has five type 57 rows naming groups with flags 2 and one type 58 row. Compare vmangos d9173eca Conditions.cpp:632-657 and CreatureGroups.cpp LoadCreatureGroup. module/tests/conditions.rs covers membership, ungrouped creatures, death and instance isolation."
 
 [[known_gaps]]
-description = "The Lore Keeper recordings exercise option scripts, and quest_area_condition sends CMSG_QUESTGIVER_HELLO. Selecting a plain option with action_menu_id 0, running a greeting script and receiving a point of interest remain unverified. The 30-yard refusal leaves the range boundary open."
+description = "The Lore Keeper recordings exercise option scripts, and quest_area_condition sends CMSG_QUESTGIVER_HELLO. Selecting a plain option with action_menu_id 0, running a greeting script and receiving a point of interest remain unverified. The wire trace has a 30-yard refusal but does not probe the five-yard boundary between models."
 path = "module/src/gossip.rs"
 symbol = "apply_gossip_select"
 evidence = "wire-harness 46d6173 gossip_dwarf_reset step reset_dwarf and quest_area_condition step hello. See also https://github.com/LyraCoreProject/wire-harness/pull/59"
-
-[[known_gaps]]
-description = "Gossip option labels do not follow the session locale. vmangos uses localized broadcast text or the translated menu option when available."
-path = "module/src/native/gossip.rs"
-symbol = "send_menu"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:12090-12110 Player::PrepareGossipMenu reads GetSessionDbLocaleIndex. At e5550d70a native/gossip.rs:85-155,202-220 uses the stored option text with a gender substitution only."
 
 [[known_gaps]]
 description = "Sight checks for condition 37 use the shared navigation ray without model-specific eye heights. Condition 39 treats GameObjects as stationary, including moving platforms."
@@ -132,23 +137,3 @@ description = "Condition 49 distinguishes ready and activated objects but lacks 
 path = "module/src/condition.rs"
 symbol = "object_loot_state"
 evidence = "vmangos d9173eca Conditions.cpp:554-568. The Module projects two loot states in object_loot_state."
-
-[[known_gaps]]
-description = "Argent Messenger 16359 cannot show the Scourge battle count, the six zone counters or their follow-up gossip. Only Argent Emissary 16285 gets that menu."
-path = "module/src/native/gossip/emissary.rs"
-symbol = "ENTRY"
-evidence = "vmangos d9173eca src/scripts/world/scourge_invasion.cpp:1087-1098,1201-1224,1442-1445 uses one greeting and selection handler for both templates. Both have the gossip flag at patch 10. The World Source binds npc_argent_emissary to creature_template 16285,16359. module/src/native/gossip/emissary.rs:7 selects only 16285. module/src/native/gossip.rs:150-151,720-721 gates both routes on it and importer/src/world_import_gossip.rs:700 gates the reports on that entry."
-
-
-[[known_gaps]]
-description = "A Hunter with Stave of the Ancients incomplete cannot challenge Franklin the Friendly through gossip to begin Klinfran’s event."
-path = "module/src/native/gossip.rs"
-symbol = "hello"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/burning_steppes.cpp:628-641 offers the challenge while quest 7636 is incomplete and passes the player GUID to BeginEvent on selection. The World Source binds npc_klinfran to creature_template 14529,14534. module/src/native/gossip.rs:47-106,114-172 prepares no challenge for 14529. module/src/creatures/eventai/spell_hit.rs:33-36 handles the sting reaction only."
-
-
-[[known_gaps]]
-description = "The two Res Fixer templates lack the gossip option that removes the player’s racial resurrection sickness and repairs all equipment for free."
-path = "module/src/native/gossip.rs"
-symbol = "hello"
-evidence = "vmangos d9173eca src/scripts/world/npcs_special.cpp:2249-2269,2400-2403 opens text 6440 with option 8995, removes the race-specific aura or fallback, repairs all and closes gossip. The World Source binds npc_res_fixes to creature_template 13856,13857. module/src/native/gossip.rs:47-106,114-172 lacks this menu and action. Neither template has a primary spawn in creature on this pin. This is a bound callback gap with no demonstrated live encounter."

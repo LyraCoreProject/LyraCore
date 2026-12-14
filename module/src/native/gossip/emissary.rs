@@ -1,7 +1,7 @@
 //! GossipHello/Select_npc_argent_emissary in scourge_invasion.cpp.
 use spacetimedb::{rand::Rng, ConnectionId, ReducerContext};
 
-use super::{codec, scripted_menu, Refusal};
+use super::{broadcast_menu, codec, Refusal};
 use crate::{game_events::scourge, saved_variable::get};
 
 pub(super) fn handles(entry: u32) -> bool {
@@ -11,43 +11,44 @@ pub(super) fn handles(entry: u32) -> bool {
 const ROOT: u32 = 8434;
 const ZONES: u32 = 8573;
 const CLEAR: u32 = 8481;
-const BACK: &str = "I have another question.";
-const QUESTIONS: [&str; 4] = [
-    "What's happening?",
-    "What can I do?",
-    "Where are we battling the Scourge?",
-    "How many battles have we won?",
+type Line = (u32, &'static str);
+const BACK: Line = (12478, "I have another question.");
+const QUESTIONS: [Line; 4] = [
+    (12176, "What's happening?"),
+    (12207, "What can I do?"),
+    (12434, "Where are we battling the Scourge?"),
+    (12398, "How many battles have we won?"),
 ];
 
 // Menu order differs from world state order for Tanaris and Eastern Plaguelands.
-const REPORTS: [(&str, u32, u32); 6] = [
+const REPORTS: [(Line, u32, u32); 6] = [
     (
-        "Is Azshara currently under attack?",
+        (12476, "Is Azshara currently under attack?"),
         scourge::REMAINING[0],
         8593,
     ),
     (
-        "Are the Blasted Lands currently under attack?",
+        (12203, "Are the Blasted Lands currently under attack?"),
         scourge::REMAINING[1],
         8483,
     ),
     (
-        "Are the Burning Steppes currently under attack?",
+        (12205, "Are the Burning Steppes currently under attack?"),
         scourge::REMAINING[2],
         8484,
     ),
     (
-        "Is Tanaris currently under attack?",
+        (12201, "Is Tanaris currently under attack?"),
         scourge::REMAINING[4],
         8482,
     ),
     (
-        "Are the Eastern Plaguelands currently under attack?",
+        (12477, "Are the Eastern Plaguelands currently under attack?"),
         scourge::REMAINING[3],
         8594,
     ),
     (
-        "Is Winterspring currently under attack?",
+        (12198, "Is Winterspring currently under attack?"),
         scourge::REMAINING[5],
         8480,
     ),
@@ -62,7 +63,7 @@ pub(super) fn hello(
         let (opcode, body) = codec::build_update_world_state(state, count);
         super::super::send_raw(ctx, connection, opcode, body, false);
     }
-    scripted_menu(ctx, connection, npc, ROOT, ROOT, QUESTIONS)
+    broadcast_menu(ctx, connection, npc, ROOT, ROOT, QUESTIONS)
 }
 
 // The server keeps the displayed text id as the page. The client supplies only
@@ -100,8 +101,8 @@ pub(super) fn select(
 ) -> Result<(), Refusal> {
     let text = reply(page, index, |id| get(ctx, id), || ctx.rng().gen_range(0..3));
     match text {
-        ROOT => scripted_menu(ctx, connection, npc, text, text, QUESTIONS),
-        ZONES => scripted_menu(
+        ROOT => broadcast_menu(ctx, connection, npc, text, text, QUESTIONS),
+        ZONES => broadcast_menu(
             ctx,
             connection,
             npc,
@@ -109,7 +110,7 @@ pub(super) fn select(
             text,
             REPORTS.into_iter().map(|r| r.0).chain([BACK]),
         ),
-        _ => scripted_menu(ctx, connection, npc, text, text, [BACK]),
+        _ => broadcast_menu(ctx, connection, npc, text, text, [BACK]),
     }
 }
 

@@ -61,15 +61,20 @@ pub(super) fn apply(ctx: &ReducerContext, locale: u8, field: u32, entry: u32, ba
     if locale == 0 || entry == 0 {
         return;
     }
-    if let Some(text) = ctx
-        .db
-        .game_localized_text()
-        .id()
-        .find(key(field, entry))
-        .and_then(|row| row.select(locale))
-    {
+    if let Some(text) = lookup(ctx, locale, key(field, entry)) {
         *base = text;
     }
+}
+
+pub(super) fn lookup(ctx: &ReducerContext, locale: u8, id: u64) -> Option<String> {
+    if locale == 0 || id == 0 {
+        return None;
+    }
+    ctx.db
+        .game_localized_text()
+        .id()
+        .find(id)
+        .and_then(|row| row.select(locale))
 }
 
 #[cfg(test)]

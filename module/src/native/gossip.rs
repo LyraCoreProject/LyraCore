@@ -9,12 +9,12 @@ use lyracore_protocol::{
     },
     world::Packet,
 };
-use lyracore_shared::constants::{go_type, gossip_option, npc_flags, player_flags};
+use lyracore_shared::constants::{go_type, gossip_option, localized_text, npc_flags, player_flags};
 use spacetimedb::{ConnectionId, ReducerContext, SpacetimeType};
 
 use super::{game_native_player, Rollback, Unhandled};
-use crate::creatures::simone;
 use crate::creatures::windsor;
+use crate::creatures::{artorius, simone};
 use crate::creatures::{darkshore_follow, obsidion, omarion, plucky, redpath, regional_ai};
 use crate::encounter::dungeons::zulfarrak;
 use crate::encounter::krug;
@@ -158,7 +158,7 @@ pub(super) fn prepare(
         );
     }
     if let Some(line) = res_fixer(npc.entry) {
-        return scripted_menu(ctx, connection, npc.guid, 0, 6440, [line]);
+        return broadcast_menu(ctx, connection, npc.guid, 0, 6440, [(8995, line)]);
     }
     if npc.entry == redpath::JOSEPH {
         scripted_menu(ctx, connection, npc.guid, 0, 3861, std::iter::empty())?;
@@ -329,7 +329,7 @@ pub(super) fn prepare(
             &options,
         );
     }
-    if npc.entry == simone::ENTRY {
+    if matches!(npc.entry, simone::ENTRY | artorius::FRANKLIN) {
         let text = crate::gossip::open_entry_greeting(ctx, actor, npc);
         return scripted_menu(
             ctx,
@@ -337,7 +337,7 @@ pub(super) fn prepare(
             npc.guid,
             0,
             text,
-            simone::option(ctx, npc, guid),
+            simone::stave_challenge(ctx, npc, guid),
         );
     }
     if npc.entry == omarion::ENTRY {
@@ -412,7 +412,9 @@ pub(super) fn prepare(
     send_menu(ctx, connection, guid, npc, source, source, greeting)
 }
 
-fn scripted_options(lines: impl IntoIterator<Item = &'static str>) -> Vec<codec::GossipOptionView> {
+fn scripted_options(
+    lines: impl IntoIterator<Item = impl Into<String>>,
+) -> Vec<codec::GossipOptionView> {
     lines
         .into_iter()
         .map(|text| codec::GossipOptionView {
@@ -428,6 +430,35 @@ fn scripted_options(lines: impl IntoIterator<Item = &'static str>) -> Vec<codec:
         .collect()
 }
 
+// These scripted broadcasts have identical male and female base labels.
+fn broadcast_menu(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    source: u32,
+    text: u32,
+    lines: impl IntoIterator<Item = (u32, &'static str)>,
+) -> Result<(), Refusal> {
+    let player = ctx
+        .db
+        .game_native_player()
+        .connection_id()
+        .find(connection)
+        .ok_or("gossip Character is unavailable")?;
+    let field = if crate::helpers::character_by_guid(ctx, player.character_guid)
+        .is_some_and(|c| c.gender == 1)
+    {
+        localized_text::FEMALE
+    } else {
+        localized_text::MALE
+    };
+    let options = scripted_options(lines.into_iter().map(|(id, base)| {
+        super::locale::lookup(ctx, player.locale, localized_text::key(field, id))
+            .unwrap_or_else(|| base.into())
+    }));
+    show_scripted(ctx, connection, guid, source, text, &options)
+}
+
 fn scripted_menu(
     ctx: &ReducerContext,
     connection: ConnectionId,
@@ -436,8 +467,25 @@ fn scripted_menu(
     text: u32,
     lines: impl IntoIterator<Item = &'static str>,
 ) -> Result<(), Refusal> {
-    let options = scripted_options(lines);
-    let message = codec::build_gossip_message(guid, text, Vec::new(), &options);
+    show_scripted(
+        ctx,
+        connection,
+        guid,
+        source,
+        text,
+        &scripted_options(lines),
+    )
+}
+
+fn show_scripted(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    source: u32,
+    text: u32,
+    options: &[codec::GossipOptionView],
+) -> Result<(), Refusal> {
+    let message = codec::build_gossip_message(guid, text, Vec::new(), options);
     display(
         ctx,
         connection,
@@ -446,7 +494,7 @@ fn scripted_menu(
             root: 0,
             source,
         },
-        &options,
+        options,
         message,
     )
 }
@@ -731,6 +779,33 @@ fn send_menu(
     )
 }
 
+fn localize_label(
+    message: &mut String,
+    detail: crate::gossip::GossipOptionDetail,
+    female: bool,
+    lookup: impl FnOnce(u64) -> Option<String>,
+) {
+    // A package edit to the label supersedes translations of the imported text.
+    let marked = message.strip_suffix(Visibility::MARKER) == Some(detail.male_text.as_str());
+    if !marked && *message != detail.male_text {
+        return;
+    }
+    let female = female && !detail.female_text.is_empty();
+    let key = if female && detail.label_key != 0 {
+        localized_text::key(localized_text::FEMALE, detail.label_key as u32)
+    } else {
+        detail.label_key
+    };
+    *message = lookup(key).unwrap_or(if female {
+        detail.female_text
+    } else {
+        detail.male_text
+    });
+    if marked {
+        Visibility::GameMaster.mark(message);
+    }
+}
+
 fn publish(
     ctx: &ReducerContext,
     connection: ConnectionId,
@@ -746,6 +821,7 @@ fn publish(
         quests,
         options,
     );
+    let locale = super::locale::viewer(ctx, guid);
     let female =
         crate::helpers::character_by_guid(ctx, guid).is_some_and(|character| character.gender == 1);
     for (item, option) in message.gossips.iter_mut().zip(options) {
@@ -753,16 +829,9 @@ fn publish(
             crate::gossip::option_detail(ctx, menu.guid, menu.source, option.row_id)
         {
             item.coded = detail.coded;
-            if female && !detail.female_text.is_empty() {
-                if detail.male_text == item.message {
-                    item.message = detail.female_text;
-                } else if item.message.strip_suffix(Visibility::MARKER)
-                    == Some(&detail.male_text[..])
-                {
-                    item.message = detail.female_text;
-                    Visibility::GameMaster.mark(&mut item.message);
-                }
-            }
+            localize_label(&mut item.message, detail, female, |key| {
+                super::locale::lookup(ctx, locale, key)
+            });
         }
     }
     display(ctx, connection, menu, options, message)
@@ -1062,6 +1131,12 @@ fn select(
                 krug::start(ctx, &target, guid)?;
             }
             return complete(ctx, connection);
+        }
+        if target.entry == artorius::FRANKLIN {
+            clear_menu(ctx, connection).map_err(|reason| reason.to_string())?;
+            complete(ctx, connection)?;
+            artorius::begin(ctx, &target, Some(guid));
+            return Ok(());
         }
         if target.entry == simone::ENTRY {
             clear_menu(ctx, connection).map_err(|reason| reason.to_string())?;
@@ -1365,6 +1440,46 @@ pub(super) fn receive(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn option_locale_follows_source_and_gender_without_overwriting_edits() {
+        use localized_text::{key, FEMALE, GOSSIP, MALE};
+        let detail = |label_key, female: &str| crate::gossip::GossipOptionDetail {
+            id: 1,
+            scope: 0,
+            owner: 1,
+            poi_id: 0,
+            male_text: "Hello".into(),
+            female_text: female.into(),
+            npc_flags: 0,
+            coded: false,
+            label_key,
+        };
+        let mut label = format!("Hello{}", Visibility::MARKER);
+        localize_label(&mut label, detail(key(MALE, 50), "Hello"), true, |id| {
+            assert_eq!(id, key(FEMALE, 50));
+            Some("Bonjour".into())
+        });
+        assert_eq!(label, format!("Bonjour{}", Visibility::MARKER));
+        label = "Hello".into();
+        localize_label(&mut label, detail(key(MALE, 50), "Greetings"), true, |_| {
+            None
+        });
+        assert_eq!(label, "Greetings");
+        label = "Hello".into();
+        localize_label(&mut label, detail(key(MALE, 50), ""), true, |id| {
+            assert_eq!(id, key(MALE, 50));
+            None
+        });
+        assert_eq!(label, "Hello");
+        localize_label(&mut label, detail(key(GOSSIP, 0), ""), false, |id| {
+            assert_eq!(id, key(GOSSIP, 0));
+            Some("Hallo".into())
+        });
+        assert_eq!(label, "Hallo");
+        localize_label(&mut label, detail(key(MALE, 50), ""), false, |_| panic!());
+        assert_eq!(label, "Hallo");
+    }
 
     #[test]
     fn both_res_fixers_offer_one_chat_action() {

@@ -16,12 +16,15 @@ use spacetimedb::{table, ReducerContext, Table};
 pub(super) const AMIABLE: u32 = 14531;
 const DOOMBRINGER: u32 = 14535;
 const NELSON: u32 = 14536;
+pub(crate) const FRANKLIN: u32 = 14529;
+const KLINFRAN: u32 = 14534;
 
-// silithus.cpp npc_solenorAI and winterspring.cpp npc_artoriusAI share the reveal timers.
+// Solenor, Artorius and Klinfran share the same reveal timers.
 fn reveal(entry: u32) -> Option<(Emote, u32)> {
     match entry {
         AMIABLE => Some((Emote::OneshotRoar, DOOMBRINGER)),
         NELSON => Some((Emote::OneshotLaugh, SOLENOR)),
+        FRANKLIN => Some((Emote::OneshotPoint, KLINFRAN)),
         _ => None,
     }
 }
@@ -37,7 +40,7 @@ pub struct ArtoriusReveal {
 }
 crate::outside_table_catalog!(game_artorius_reveal);
 
-pub(super) fn begin(ctx: &ReducerContext, npc: &WorldEntity, invoker: Option<u64>) {
+pub(crate) fn begin(ctx: &ReducerContext, npc: &WorldEntity, invoker: Option<u64>) {
     if npc.dead || reveal(npc.entry).is_none() {
         return;
     }
@@ -142,6 +145,14 @@ pub(super) fn forget(ctx: &ReducerContext, actor: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn franklin_points_before_revealing_klinfran() {
+        let (emote, entry) = reveal(14529).unwrap();
+        assert_eq!(emote.as_int(), Emote::OneshotPoint.as_int());
+        assert_eq!(entry, 14534);
+        assert!(reveal(entry).is_none());
+    }
 
     #[test]
     fn nelson_laughs_before_revealing_solenor() {

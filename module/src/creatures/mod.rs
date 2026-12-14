@@ -7,7 +7,7 @@ pub(crate) mod anubisath;
 pub(crate) mod aq_actors;
 mod arathi_escorts;
 pub(crate) mod argelmach;
-mod artorius;
+pub(crate) mod artorius;
 pub(crate) mod ashenvale_escorts;
 pub(crate) mod assistance;
 mod barrens_escorts;

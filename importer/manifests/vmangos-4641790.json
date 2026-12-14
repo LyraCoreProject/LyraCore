@@ -2719,6 +2719,25 @@
       },
       "locked_rows": 8667
     },
+    "locales_gossip_menu_option": {
+      "columns": {
+        "integer": [
+          "menu_id",
+          "id"
+        ],
+        "text": [
+          "option_text_loc1",
+          "option_text_loc2",
+          "option_text_loc3",
+          "option_text_loc4",
+          "option_text_loc5",
+          "option_text_loc6",
+          "option_text_loc7",
+          "option_text_loc8"
+        ]
+      },
+      "locked_rows": 1458
+    },
     "locales_item": {
       "columns": {
         "integer": [
