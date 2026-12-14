@@ -158,7 +158,7 @@ fn local(ctx: &ReducerContext, unit: &WorldEntity, guid: u64) -> Option<WorldEnt
         .filter(|t| crate::helpers::in_same_partition(t, unit.map_id, unit.instance_id))
 }
 
-fn face(ctx: &ReducerContext, unit: &WorldEntity, target: u64) {
+pub(super) fn face(ctx: &ReducerContext, unit: &WorldEntity, target: u64) {
     if let Some(target) = local(ctx, unit, target) {
         let at = world::position(ctx, &target);
         let Some(mut mover) = ctx.db.game_world_entity().guid().find(unit.guid) else {

@@ -248,12 +248,6 @@ function = "login_requires_the_first_rank_and_only_upgrades_a_known_specializati
 rung = "durable_module"
 
 [[known_gaps]]
-description = "Turning in quest 553 at Helcular’s Grave does not summon Helcular’s Remains when the grave has no active summon."
-path = "module/src/quest.rs"
-symbol = "turn_in_offered_quest"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/hillsbrad_foothills/hillsbrad_foothills.cpp:13-52 (go_helcular_s_grave). The grave tracks creature 2433 to prevent duplicates. Quest 553 at object 1767 has no reward spell or completion script and the Module lacks the grave callback."
-
-[[known_gaps]]
 description = "Turning in the Dusty Rug quest does not bring nearby captured farmers to the tainted keg, create smoke and kill the gathered farmers."
 path = "module/src/quest.rs"
 symbol = "start_giver_script"

@@ -5,6 +5,7 @@ use spacetimedb::{table, Table};
 
 use super::mobility::game_creature_ai_summon_origin;
 use super::{EventAiRequest, EventCondition, EventContext, EventKind};
+use crate::creatures::arathi_escorts;
 use crate::creatures::cycle::{aq_trash, formation_slot, Home, Point};
 use crate::creatures::patrol::game_creature_formation;
 use crate::creatures::tick::CreaturePathPoint;
@@ -125,6 +126,9 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         (remtravel::ENTRY, Some(target)) => remtravel::aggro(ctx, guid, target),
         (volcor::ENTRY, Some(_)) => volcor::aggro(ctx, guid),
         (tapoke::ENTRY, Some(target)) => tapoke::aggro(ctx, &unit, target),
+        (arathi_escorts::KINELORY | arathi_escorts::PROFESSOR, Some(target)) => {
+            arathi_escorts::aggro(ctx, &unit, target)
+        }
         (rinji::ENTRY, Some(target)) => rinji::aggro(ctx, guid, target),
         (obsidion::OBSIDION, Some(_)) => obsidion::aggro(ctx, guid),
         (ignatz::ENTRY, Some(target)) => ignatz::aggro(ctx, &unit, target),
@@ -311,6 +315,9 @@ crate::creatures::death_talon::reset(ctx,&creature);
         tapoke::ENTRY => tapoke::spawn(ctx, &creature),
         _ => {}
     }
+    if creature.entry == arathi_escorts::KINELORY {
+        arathi_escorts::spawn(ctx, creature.guid);
+    }
     if creature.entry == rinji::ENTRY {
         rinji::spawn(ctx, creature.guid);
     }
@@ -368,6 +375,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
         remtravel::ENTRY |
         tapoke::ENTRY |
         volcor::ENTRY |
+        arathi_escorts::KINELORY | arathi_escorts::PROFESSOR |
         ame::ENTRY | erland::ENTRY | grark::ENTRY | ignatz::ENTRY | miran::ENTRY | rinji::ENTRY | barrens_escorts::GILTHARES | barrens_escorts::SHREDDER
             | thousand_needles::LAKOTA | thousand_needles::PAOKA
     ) {
