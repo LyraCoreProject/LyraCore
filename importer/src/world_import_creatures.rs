@@ -2617,6 +2617,7 @@ pub(crate) mod tests {
             "creature_movement_special",
             "creature_movement_scripts",
             "creature_groups",
+            "creature_groups_entry_limit",
             "creature_linking",
             "creature_linking_template",
         ] {

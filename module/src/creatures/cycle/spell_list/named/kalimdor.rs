@@ -354,22 +354,28 @@ impl super::Named {
         }
     }
 
-    /// mob_sartura_royal_guardAI::UpdateAI. The timers are Whirlwind, its end (0 outside it),
-    /// the next random threat switch and Knockback.
-    pub(super) fn update_royal_guard<W: super::SpellListSink>(
+    /// Sartura and her guards share the threat switch clock. Only guards use Knockback.
+    pub(super) fn update_whirlwind<W: super::SpellListSink>(
         self,
         w: &mut W,
         caster: &super::ListCaster,
         timers: &mut super::ListTimers,
         now: u64,
     ) {
-        let [whirlwind, knockback] = [ROYAL_GUARD[0], ROYAL_GUARD[1]];
+        let whirlwind = self.actions[0];
+        let guard = self.entry == 15984;
+        let duration = if guard { 8000 } else { 15000 };
+        let knockback = ROYAL_GUARD[1];
         if timers.ready_ms.len() != 4 {
             timers.ready_ms = vec![
                 now + super::rolled(w, whirlwind.slot.initial_ms),
                 0,
                 now + super::rolled(w, (5000, 7500)),
-                now + super::rolled(w, knockback.slot.initial_ms),
+                if guard {
+                    now + super::rolled(w, knockback.slot.initial_ms)
+                } else {
+                    0
+                },
             ];
         }
         if timers.ready_ms[1] != 0 {
@@ -380,21 +386,22 @@ impl super::Named {
             }
             if now >= timers.ready_ms[1] {
                 timers.ready_ms[1] = 0;
-                timers.ready_ms[0] = now + super::rolled(w, (2000, 6000));
+                let repeat = super::rolled(w, whirlwind.slot.repeat_ms);
+                timers.ready_ms[0] = now + repeat - duration;
                 timers.ready_ms[2] = now + super::rolled(w, (3000, 7000));
             }
             return;
         }
         if now > timers.ready_ms[0] && super::cast(w, caster, whirlwind, timers, now) {
             w.assign_random_threat(caster);
-            timers.ready_ms[1] = now + 8000;
+            timers.ready_ms[1] = now + duration;
             timers.ready_ms[2] = now + super::rolled(w, (1000, 2000));
         }
         if now > timers.ready_ms[2] {
             w.assign_random_threat(caster);
             timers.ready_ms[2] = now + super::rolled(w, (3000, 7000));
         }
-        if now > timers.ready_ms[3] {
+        if guard && now > timers.ready_ms[3] {
             // CanReachWithMeleeAutoAttack gates the attempt; a refusal retries next update.
             let reach = super::ListSlot {
                 cast_flags: lyracore_shared::creature_spell_list::cast_flag::ONLY_IN_MELEE

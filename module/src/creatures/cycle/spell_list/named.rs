@@ -233,8 +233,8 @@ impl Named {
         } else if matches!(self.entry, 10323 | 10418) {
             // The Crimson Guardsman flees once below 15 percent, as Murkdeep does.
             self.update_murkdeep(w, caster, &mut timers, now);
-        } else if self.entry == 15984 {
-            self.update_royal_guard(w, caster, &mut timers, now);
+        } else if matches!(self.entry, 15516 | 15984) {
+            self.update_whirlwind(w, caster, &mut timers, now);
         } else if self.entry == gordok_brute::ENTRY {
             gordok_brute::update(self, w, caster, &mut timers, now);
         } else if self.entry == moira::ENTRY {

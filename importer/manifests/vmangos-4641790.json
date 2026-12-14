@@ -745,6 +745,17 @@
       },
       "locked_rows": 5781
     },
+    "creature_groups_entry_limit": {
+      "columns": {
+        "integer": [
+          "creature_id",
+          "leader_guid",
+          "max_count",
+          "min_count"
+        ]
+      },
+      "locked_rows": 8
+    },
     "creature_involvedrelation": {
       "columns": {
         "integer": [
