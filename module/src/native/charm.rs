@@ -87,7 +87,7 @@ fn camera_cell(reset: bool, viewer: (u32, u64), target: (u32, u64), cell: i64) -
     (!reset && viewer == target).then_some(cell)
 }
 
-pub(crate) fn possession_focus(ctx: &ReducerContext, viewer: &WorldEntity) -> Option<(u64, i64)> {
+pub(crate) fn possession_focus(ctx: &ReducerContext, viewer: &WorldEntity) -> Option<WorldEntity> {
     let charm = crate::spell::charm::charm_of(ctx, viewer.guid).filter(Charm::moves_the_unit)?;
     let target = ctx.db.game_world_entity().guid().find(charm.charmed_guid)?;
     camera_cell(
@@ -96,7 +96,7 @@ pub(crate) fn possession_focus(ctx: &ReducerContext, viewer: &WorldEntity) -> Op
         (target.map_id, target.instance_id),
         target.cell,
     )
-    .map(|cell| (target.guid, cell))
+    .map(|_| target)
 }
 
 pub(super) fn view_possession(ctx: &ReducerContext, guid: u64, viewing: bool) -> bool {
