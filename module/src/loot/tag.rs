@@ -1039,9 +1039,16 @@ fn verify_payment_at_the_death(
     let orphaned = tagged_fixture_creature(ctx, origin, 23, x, A)?;
     crate::group::remove_member(ctx, A, Left);
     kill_and_expect_rewards(ctx, orphaned, B, &[A, B, E], &[], &[B, E])?;
-    crate::group::remove_member(ctx, B, Left);
     corpse_access_gate(ctx, B, orphaned)?;
     corpse_access_gate(ctx, E, orphaned)?;
+    // Creature::GetLootRecipient falls back to A on disband. Neither eligible
+    // member inherits A's access, and A was outside the Group at the kill.
+    crate::group::remove_member(ctx, B, Left);
+    if corpse_eligible_recipients(ctx, orphaned) != [B, E] {
+        return Err("disband changed eligibility recorded at the kill".to_string());
+    }
+    expect_loot_tag_refusal(corpse_access_gate(ctx, B, orphaned))?;
+    expect_loot_tag_refusal(corpse_access_gate(ctx, E, orphaned))?;
     expect_loot_tag_refusal(corpse_access_gate(ctx, A, orphaned))?;
 
     let far = tagged_fixture_creature(ctx, origin, 21, x, E)?;
