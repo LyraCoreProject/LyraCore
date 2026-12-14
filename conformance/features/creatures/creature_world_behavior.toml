@@ -3164,12 +3164,6 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:987-1001 (npc_knot_thimblejack)."
 
 [[known_gaps]]
-description = "Shay Leafrunner does not follow the player for quest 2845, pause to wander and grant group credit within 20 yards of Rockbiter."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/feralas.cpp:87-104,141-178,217-225 (npc_shay_leafrunner)."
-
-[[known_gaps]]
 description = "Kindal Moonweaver does not track the rescue for quest 2969, granting group credit after six sprite darters escape or failing the leader’s quest after six die."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
@@ -3316,12 +3310,6 @@ description = "Turning in quest 8181 does not send Yeh’kinya (8579) along his 
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/tanaris/tanaris.cpp:336-365,379-390 `npc_yehkinya` (binding at 399). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
-
-[[known_gaps]]
-description = "Accepting quest 1560 does not make Tooga follow the player and award group credit when he reaches Torta (6015) out of combat."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/scripts/kalimdor/tanaris/tanaris.cpp:83-95,183-190 `npc_tooga` (binding at 405). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
 
 [[tests]]
 path = "module/src/encounter/dungeons/zulfarrak.rs"
@@ -3738,4 +3726,14 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/u2_e/buru.rs"
 function = "buru_hatches_three_timed_adds_once_after_falling_below_twenty_percent"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/follow.rs"
+function = "shay_pauses_the_wander_clock_in_combat_and_can_reach_rockbiter_while_paused"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/u2_e/follow.rs"
+function = "tooga_requires_torta_at_interaction_distance_out_of_combat"
 rung = "unit"
