@@ -2,6 +2,7 @@ pub(crate) mod blackrock_depths;
 pub(crate) mod conditions;
 pub(crate) mod dungeons;
 pub(crate) mod foulweald;
+pub(crate) mod krug;
 pub(crate) mod sylvanas;
 
 pub(crate) use blackrock_depths::dark_keeper_portrait;

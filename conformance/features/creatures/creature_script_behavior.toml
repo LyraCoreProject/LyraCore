@@ -43,6 +43,8 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/encounter/krug.rs", function = "only_krugs_hunter_death_interrupts_speech_and_cues_the_grunts_once", rung = "unit" },
+    { path = "module/src/encounter/krug.rs", function = "krug_speaks_eight_lines_with_strict_delays_and_waits_for_the_kill", rung = "unit" },
     { path = "module/src/native/visibility.rs", function = "summoned_guardian_create_includes_both_creator_words_and_the_spell", rung = "unit" },
     { path = "module/src/creatures/gizelton.rs", function = "each_gizelton_leg_ambushes_only_its_escort_and_consumes_credit_once", rung = "unit" },
     { path = "module/src/creatures/spirit_shade.rs", function = "only_the_final_follow_leg_requests_the_offering_callback", rung = "unit" },
@@ -794,12 +796,6 @@ description = "Delayed scripts resolve a map event’s source, target and first 
 path = "module/src/map_event.rs"
 symbol = "execute"
 evidence = "vmangos d9173eca ScriptMgr.cpp GetTargetByType selects the extra target by entry in registration order. Maps/ScriptCommands.cpp commands 61–66 and 69 return ShouldAbortScript on failure. Both script engines now apply the failure policy to missing events and duplicate starts."
-
-[[known_gaps]]
-description = "Krug Skullsplit and the other speakers in his Silithus event still lack their scripted dialogue sequence. The nine lines are imported but have no encounter hooks."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "script_text"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/silithus.cpp:2310–2318 declares -1780131 through -1780139 and calls DoScriptText at 2535 and 2638–2700. The importer test native_script_texts_keep_signed_ids_and_speech_metadata covers negative IDs and the placeholder. Boss hooks now use the imported lines for Ragnaros, Anubisath Sentinels, Skeram, the Twin Emperors, C'Thun, Heigan, Gothik and Kel'Thuzad."
 
 [[known_gaps]]
 description = "A flee command that seeks assistance only makes the creature flee from its victim for 7 seconds. vmangos first looks for the nearest creature within 30 yards that can assist against the victim, runs to it, calls for help on arrival and stands distracted for 1.5 seconds; it flees for 7 seconds only when no such creature is found."

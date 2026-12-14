@@ -17,6 +17,7 @@ use crate::creatures::simone;
 use crate::creatures::windsor;
 use crate::creatures::{darkshore_follow, obsidion, omarion, plucky};
 use crate::encounter::dungeons::zulfarrak;
+use crate::encounter::krug;
 use crate::gameobject::{game_gameobject_query, GameObject};
 use crate::gossip::{OptionSource, Visibility};
 use crate::talent::ResetOutcome;
@@ -203,6 +204,27 @@ pub(super) fn prepare(
             codec::quest_menu_items(&evals),
             &[],
         );
+    }
+    if npc.entry == krug::ENTRY {
+        let text = crate::gossip::open_entry_greeting(ctx, actor, npc);
+        let page = krug::greeting(ctx, npc, guid);
+        if matches!(page, krug::Greeting::Quests) {
+            return publish(
+                ctx,
+                connection,
+                guid,
+                Menu {
+                    guid: npc.guid,
+                    root: 0,
+                    source: 0,
+                },
+                text,
+                codec::quest_menu_items(&super::quest::evaluations(ctx, npc.guid, guid)),
+                &[],
+            );
+        }
+        let line = matches!(page, krug::Greeting::Continue).then_some("Continue.");
+        return scripted_menu(ctx, connection, npc.guid, 1, text, line);
     }
     if npc.entry == emissary::ENTRY {
         return emissary::hello(ctx, connection, npc.guid);
@@ -774,6 +796,18 @@ fn select(
         if matches!(target.entry, windsor::ROWE | windsor::WINDSOR) {
             clear_menu(ctx, connection).map_err(|reason| reason.to_string())?;
             windsor::select(ctx, &target, guid);
+            return complete(ctx, connection);
+        }
+        if target.entry == krug::ENTRY {
+            if source == 1 {
+                let text = crate::gossip::open_entry_greeting(ctx, &actor, &target);
+                return scripted_menu(ctx, connection, npc, 2, text, ["Very well, let's go!"])
+                    .map_err(|reason| reason.to_string());
+            }
+            clear_menu(ctx, connection).map_err(|reason| reason.to_string())?;
+            if source == 2 {
+                krug::start(ctx, &target, guid)?;
+            }
             return complete(ctx, connection);
         }
         if target.entry == simone::ENTRY {

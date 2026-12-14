@@ -185,6 +185,7 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     crate::creatures::naxx_hazards::forget(ctx, guid);
     crate::encounter::dungeons::zulgurub::jeklik::forget(ctx, guid);
     crate::encounter::foulweald::forget(ctx, guid);
+    crate::encounter::krug::forget(ctx, guid);
     crate::encounter::sylvanas::forget(ctx, guid);
     crate::creatures::bat_rider::forget(ctx, guid);
     crate::creatures::smite::forget(ctx, guid);
