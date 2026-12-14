@@ -1056,6 +1056,69 @@ fn pet_care_rearms_after_each_happiness_loss() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn revive_pet_restores_only_death_persistent_buffs() {
+    let shard = hunter("hunter-pet-revive-buff");
+    let wild = wild_boar(&shard, HUNTER);
+    shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
+    seed_pet_spells(&shard);
+    make_tame_revive_pet(&shard);
+    for persistent in [false, true] {
+        if persistent {
+            shard.assert_sql(&format!(
+                "UPDATE game_spell SET attributes_ex_3 = 1048576 WHERE spell_id = {PET_BUFF}"
+            ));
+        }
+        cast_until_resolved(&shard, PET_BUFF);
+        assert!(pet_buff_expiry(&shard).is_some());
+        shard.assert_call("debug_kill_creature", &[HUNTER, &HUNTER_PET.to_string()]);
+        assert!(pet_buff_expiry(&shard).is_none());
+        cast_at_self(&shard);
+        assert!(live_pet(&shard).is_some());
+        assert_eq!(pet_buff_expiry(&shard).is_some(), persistent);
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn call_pet_restores_the_cast_item_of_a_saved_buff() {
+    let shard = hunter("hunter-pet-item-buff");
+    let wild = wild_boar(&shard, HUNTER);
+    shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
+    seed_pet_spells(&shard);
+    shard.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &5143103),
+            ("name", &"Pet buff item"),
+            ("max_stack", &1),
+            ("spellid_1", &PET_BUFF),
+        ],
+    );
+    shard.assert_call("debug_grant_item", &[HUNTER, "5143103", "1"]);
+    let item = &shard.query_rows(
+        "SELECT guid, slot FROM game_item_instance WHERE owner_guid = 1 AND entry = 5143103",
+    )[0];
+    shard.assert_call("gw_use_item", &[&actor(HUNTER), &item["slot"]]);
+    let source = || {
+        let aura = &shard.query_rows(&format!(
+            "SELECT id FROM game_aura WHERE target_guid = {HUNTER_PET} AND spell_id = {PET_BUFF}"
+        ))[0];
+        shard.query_rows(&format!(
+            "SELECT item_guid FROM game_item_aura WHERE aura_id = {}",
+            aura["id"]
+        ))[0]["item_guid"]
+            .clone()
+    };
+    assert_eq!(source(), item["guid"]);
+    shard.assert_call("debug_dismiss_pet", &[HUNTER]);
+    assert!(pet_buff_expiry(&shard).is_none());
+    make_tame_call_pet(&shard);
+    cast_at_self(&shard);
+    assert_eq!(source(), item["guid"]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn call_pet_brings_back_the_pets_buff_with_the_time_it_had_left() {
     let shard = hunter("hunter-pet-saved-aura");
     let wild = wild_boar(&shard, HUNTER);
@@ -1459,7 +1522,15 @@ fn a_hunter_renames_its_own_pet_once_and_the_name_outlives_logout() {
     assert_eq!(protocol_name(&shard), (family_name.clone(), tamed_at));
     assert_eq!(live_pet_flags(&shard) & 0x38, 0x38);
 
+    shard.assert_call("native_set_reserved_names", &[r#"["cLaW"]"#, "true"]);
+    shard.assert_call(
+        "native_set_player_name_policy",
+        &["2", "0", "1", r#"["bad"]"#, r#"["keeper"]"#],
+    );
     for (pet_guid, name, reason) in [
+        (pet, "Claw", PET_NAME_INVALID),
+        (pet, "Badger", PET_NAME_INVALID),
+        (pet, "Keeper", PET_NAME_INVALID),
         (wild.parse().unwrap(), "Fang", "has no live pet"),
         (pet, "Fang 2", PET_NAME_INVALID),
         (pet, "F", PET_NAME_INVALID),

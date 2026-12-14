@@ -449,10 +449,25 @@ fn a_stabled_pet_stays_stabled_through_logout_and_a_dead_one_unstables_without_a
         "the Current Pet is not stabled"
     );
 
+    let replies = stable.request(CMSG_UNSTABLE_PET, Some(second));
     assert_eq!(
-        stable.results(CMSG_UNSTABLE_PET, Some(second)),
+        replies
+            .iter()
+            .filter(|(opcode, _)| *opcode == SMSG_STABLE_RESULT)
+            .map(|(_, body)| body[0])
+            .collect::<Vec<_>>(),
         [SUCCESS_UNSTABLE]
     );
+    assert_eq!(replies.iter().filter(|(op, _)| *op == 0x0179).count(), 1);
+    let sheets = replies
+        .iter()
+        .filter(|(op, _)| *op == SMSG_UPDATE_OBJECT)
+        .flat_map(|(_, body)| parse_values_updates(body))
+        .filter(|update| update.guid == guid::character_pet(stable.hunter))
+        .flat_map(|update| update.fields)
+        .filter(|(field, _)| *field == lyracore_protocol::codec::update_mask::idx::UNIT_STAT0)
+        .count();
+    assert_eq!(sheets, 1);
     assert!(stable.live_pet_level().is_some(), "a living pet is built");
     assert_eq!(stable.pets(), [(second, 0, 1), (first, 1, DEAD)]);
 

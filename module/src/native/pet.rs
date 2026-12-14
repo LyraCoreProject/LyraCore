@@ -20,7 +20,17 @@ use crate::{
     creatures::PetRenameRefusal,
     game_class_level_stats, game_spell, game_world_entity,
 };
-use crate::{game_creature_template, game_hunter_pet_protocol, HunterPetProtocol};
+use crate::{
+    game_creature_template, game_hunter_pet_protocol, game_live_pet_kind, HunterPetProtocol,
+};
+
+/// Only Hunter pet identities publish UNIT_FIELD_PETNUMBER, the low word of their saved id.
+pub(super) fn queried_pet(kind: crate::creatures::PetKind, requested: u32) -> Option<u64> {
+    match kind {
+        crate::creatures::PetKind::Hunter { pet_id } if pet_id as u32 == requested => Some(pet_id),
+        _ => None,
+    }
+}
 
 pub(super) fn rename(
     ctx: &ReducerContext,
@@ -710,6 +720,17 @@ impl PetReplay {
             send_bar(ctx, connection, pet_spells(ctx, &pet));
             return Ok(());
         }
+        // Insertion grants visibility before the live kind, saved bar and passives are ready.
+        // pet_built sends the finished bar and sheet. Later grants still need both here.
+        if ctx
+            .db
+            .game_live_pet_kind()
+            .pet_guid()
+            .find(self.guid)
+            .is_none()
+        {
+            return Ok(());
+        }
         let (opcode, body) = sheet(ctx, &pet);
         super::send_raw(ctx, connection, opcode, body, false);
         send_bar(ctx, connection, pet_spells(ctx, &pet));
@@ -847,6 +868,16 @@ pub(crate) fn changed(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pet_queries_require_the_number_published_to_the_client() {
+        use crate::creatures::PetKind::{Hunter, Summoned};
+        let pet_id = 0x1_0000_002a;
+        assert_eq!(queried_pet(Hunter { pet_id }, 42), Some(pet_id));
+        assert_eq!(queried_pet(Hunter { pet_id }, 43), None);
+        assert_eq!(queried_pet(Summoned, 42), None);
+        assert_eq!(queried_pet(Summoned, 0), None);
+    }
 
     #[test]
     fn charm_owner_values_exclude_private_public_and_empty_fields() {
