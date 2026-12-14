@@ -10,6 +10,7 @@ scenarios = ["chat_messages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/chat/links.rs", function = "strict_links_close_every_sequence_and_check_item_colors_names_and_properties", rung = "unit" },
     { path = "module/src/native/save.rs", function = "player_save_observes_the_twenty_second_window_and_staff_bypass", rung = "unit" },
     { path = "module/src/native/chat.rs", function = "personal_xp_rates_obey_both_bounds_and_leave_the_world_command_alone", rung = "unit" },
     { path = "module/src/xp.rs", function = "play_limits_reduce_xp_before_personal_rates_and_rest", rung = "unit" },
@@ -102,7 +103,7 @@ symbol = "apply_gm_command"
 evidence = "Core gm.rs:135-143,236-255 rejects ordinary callers before parsing. vmangos d9173eca src/game/Chat/Chat.cpp:1267-1268 registers src/game/Commands/TeleportCommands.cpp:1039 HandleStartCommand and :1068 HandleUnstuckCommand. This concerns chat entry and recovery selection, separate from the Stuck spell effect."
 
 [[known_gaps]]
-description = "ChatStrictLinkChecking.Severity above 2 uses the level 2 sequence check."
+description = "Strict item and enchant links use imported names and suffixes. Localized captions outside the imported locale and enchantments without imported effects can still be refused."
 path = "module/src/native/chat.rs"
 symbol = "sanitize"
 evidence = "vmangos d9173eca Chat/Chat.cpp:2165-2229 checks the link contents at severity 3. Handlers/ChatHandler.cpp:44-63 optionally kicks the sender. World.cpp:756-759 defaults to severity 2 and no kick."
