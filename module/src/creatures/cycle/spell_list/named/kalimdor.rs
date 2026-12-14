@@ -217,7 +217,11 @@ const KRI: &[Action] = &[
 // Include the full whirlwind duration before the next cooldown. Threat switches,
 // Cleave and the guard's Knockback depend on the active phase.
 const SARTURA: &[Action] = &[retry(26083, Caster, (8000, 12000), (20000, 25000))];
-const ROYAL_GUARD: &[Action] = &[retry(26038, Caster, (8000, 10000), (10000, 14000))];
+// Whirlwind lasts 8 seconds and the next one follows 2 to 6 seconds after it ends.
+const ROYAL_GUARD: &[Action] = &[
+    retry(26038, Caster, (8000, 10000), (10000, 14000)),
+    retry(19813, Victim, (6000, 12000), (8000, 14000)),
+];
 // Fear also wipes threat. Heal chooses between Yauj and injured allies.
 const YAUJ: &[Action] = &[
     retry(19408, Caster, (10000, 20000), (20000, 20000)),
@@ -350,6 +354,61 @@ impl super::Named {
         }
     }
 
+    /// mob_sartura_royal_guardAI::UpdateAI. The timers are Whirlwind, its end (0 outside it),
+    /// the next random threat switch and Knockback.
+    pub(super) fn update_royal_guard<W: super::SpellListSink>(
+        self,
+        w: &mut W,
+        caster: &super::ListCaster,
+        timers: &mut super::ListTimers,
+        now: u64,
+    ) {
+        let [whirlwind, knockback] = [ROYAL_GUARD[0], ROYAL_GUARD[1]];
+        if timers.ready_ms.len() != 4 {
+            timers.ready_ms = vec![
+                now + super::rolled(w, whirlwind.slot.initial_ms),
+                0,
+                now + super::rolled(w, (5000, 7500)),
+                now + super::rolled(w, knockback.slot.initial_ms),
+            ];
+        }
+        if timers.ready_ms[1] != 0 {
+            // While spinning, switch to a random target every 1 to 2 seconds.
+            if now > timers.ready_ms[2] {
+                w.assign_random_threat(caster);
+                timers.ready_ms[2] = now + super::rolled(w, (1000, 2000));
+            }
+            if now >= timers.ready_ms[1] {
+                timers.ready_ms[1] = 0;
+                timers.ready_ms[0] = now + super::rolled(w, (2000, 6000));
+                timers.ready_ms[2] = now + super::rolled(w, (3000, 7000));
+            }
+            return;
+        }
+        if now > timers.ready_ms[0] && super::cast(w, caster, whirlwind, timers, now) {
+            w.assign_random_threat(caster);
+            timers.ready_ms[1] = now + 8000;
+            timers.ready_ms[2] = now + super::rolled(w, (1000, 2000));
+        }
+        if now > timers.ready_ms[2] {
+            w.assign_random_threat(caster);
+            timers.ready_ms[2] = now + super::rolled(w, (3000, 7000));
+        }
+        if now > timers.ready_ms[3] {
+            // CanReachWithMeleeAutoAttack gates the attempt; a refusal retries next update.
+            let reach = super::ListSlot {
+                cast_flags: lyracore_shared::creature_spell_list::cast_flag::ONLY_IN_MELEE
+                    | FORCE_CAST,
+                ..knockback.slot
+            };
+            if w.list_slot_allows(caster, &reach, caster.victim)
+                && super::cast(w, caster, knockback, timers, now)
+            {
+                timers.ready_ms[3] = now + super::rolled(w, knockback.slot.repeat_ms);
+            }
+        }
+    }
+
     pub(in crate::creatures::cycle::spell_list) fn mindslayer(self) -> bool {
         self.entry == 15246
     }
@@ -476,7 +535,7 @@ mod tests {
             (15543, &[19408, 24213]),
             (15620, &[15588, 11427, 25815]),
             (15630, &[26662]),
-            (15984, &[26038]),
+            (15984, &[26038, 19813]),
         ];
         for &(entry, spells) in cases {
             let rotation = Named::for_entry(entry, 100, 100, || 4.0).unwrap().actions;

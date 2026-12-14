@@ -2815,6 +2815,10 @@ mod creature_teardown_architecture_test {
         ("game_faulk", &[("module/src/creatures/faulk.rs", "forget")]),
         ("game_doan", &[("module/src/creatures/doan.rs", "forget")]),
         (
+            "game_vekniss",
+            &[("module/src/creatures/vekniss.rs", "forget")],
+        ),
+        (
             "game_renataki",
             &[("module/src/creatures/renataki.rs", "forget")],
         ),
