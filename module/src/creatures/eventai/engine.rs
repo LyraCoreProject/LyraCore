@@ -201,7 +201,20 @@ pub(crate) trait EventAiWorld {
         event: super::model::ScriptEventCondition,
     ) -> bool;
     fn eventai_remove_aura(&mut self, target_guid: u64, spell_id: u32) -> bool;
+    fn eventai_send_script_event(
+        &mut self,
+        source: u64,
+        target: Option<u64>,
+        event: super::model::ScriptEventCondition,
+    ) -> bool;
     fn eventai_send_nearby(&mut self, source: u64, send: super::NearbyEvent) -> bool;
+    fn eventai_subject(
+        &self,
+        actor: u64,
+        selected: u64,
+        subject: super::relay::RelaySubject,
+        choice: u64,
+    ) -> Option<u64>;
     fn eventai_group(
         &mut self,
         source: u64,
@@ -608,7 +621,12 @@ fn evaluate_rule<W: EventAiWorld>(
                 for index in start..end as usize {
                     let condition = guards.get(index).copied().unwrap_or(0);
                     let instruction = &rule.instructions[index];
-                    if condition != 0
+                    let selector = rule
+                        .selection
+                        .selectors()
+                        .and_then(|selectors| selectors[index]);
+                    if selector.is_none()
+                        && condition != 0
                         && !matches!(
                             instruction,
                             CreatureInstruction::Cast(_)
@@ -630,7 +648,10 @@ fn evaluate_rule<W: EventAiWorld>(
                         )
                         && !world.eventai_condition_holds(
                             context.creature_guid,
-                            context.invoker_guid.or(context.current_target_guid),
+                            context
+                                .event_target_guid
+                                .or(context.invoker_guid)
+                                .or(context.current_target_guid),
                             condition,
                         )
                     {
@@ -645,13 +666,11 @@ fn evaluate_rule<W: EventAiWorld>(
                     } else {
                         linked_choice
                     };
-                    let result = execute_guarded_instruction(
-                        world,
-                        &context,
-                        instruction,
-                        choice,
-                        condition,
-                    );
+                    let result = if let Some(selector) = selector {
+                        execute_resolved(world, &context, instruction, selector, choice, condition)
+                    } else {
+                        execute_guarded_instruction(world, &context, instruction, choice, condition)
+                    };
                     if result == ActionResult::Terminate
                         || (result != ActionResult::Applied
                             && lists.abort_on_failure.contains(&(index as u32)))
@@ -756,6 +775,90 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
     execute_guarded_instruction(world, context, instruction, linked_choice, 0)
 }
 
+// Map::FindScriptFinalTargets performs the lookup even when TARGET_SELF will
+// hide the result. A missing selection must still trigger abort-on-failure.
+fn execute_resolved<W: EventAiWorld>(
+    world: &mut W,
+    context: &EventContext,
+    instruction: &CreatureInstruction,
+    selector: super::model::DirectSelector,
+    choice: u64,
+    condition: u32,
+) -> ActionResult {
+    use super::model::DirectLookup;
+    let actor = context.creature_guid;
+    let provided = context
+        .event_target_guid
+        .or(context.invoker_guid)
+        .or(context.current_target_guid)
+        .unwrap_or(0);
+    let (mut source, initial) = if selector.flags & 1 != 0 {
+        (provided, actor)
+    } else {
+        (actor, provided)
+    };
+    let lookup = match selector.lookup {
+        DirectLookup::Provided => Some(initial),
+        DirectLookup::Subject(subject) => {
+            let roll = match subject {
+                super::relay::RelaySubject::CreatureSearch(search)
+                | super::relay::RelaySubject::ObjectSearch(search)
+                    if search.random =>
+                {
+                    u64::from(world.eventai_roll())
+                }
+                _ => choice,
+            };
+            world.eventai_subject(actor, provided, subject, roll)
+        }
+        DirectLookup::Unit(policy) => {
+            let origin = EventContext {
+                creature_guid: source,
+                event_target_guid: (initial != 0).then_some(initial),
+                ..*context
+            };
+            super::combat::unit_target(
+                world,
+                &origin,
+                policy,
+                None,
+                if random_target(policy) {
+                    u64::from(world.eventai_roll())
+                } else {
+                    choice
+                },
+            )
+        }
+    };
+    let Some(mut target) = lookup else {
+        return ActionResult::Refused;
+    };
+    if selector.flags & 2 != 0 {
+        std::mem::swap(&mut source, &mut target);
+    }
+    if selector.flags & 4 != 0 {
+        target = source;
+    }
+    let selected = (target != 0).then_some(target);
+    if condition != 0 && !world.eventai_condition_holds(source, selected, condition) {
+        return ActionResult::Refused;
+    }
+    if let CreatureInstruction::InstanceWrite(step) = instruction {
+        return action_outcome(world.eventai_instance_write(actor, source, step.write));
+    }
+    let resolved = EventContext {
+        creature_guid: source,
+        event_target_guid: selected,
+        invoker_guid: selected,
+        current_target_guid: selected,
+        invoker_is_player: selected
+            .and_then(|id| world.eventai_unit(id))
+            .map(|unit| unit.is_player),
+        ..*context
+    };
+    execute_instruction(world, &resolved, instruction, choice)
+}
+
 fn execute_guarded_instruction<W: EventAiWorld>(
     world: &mut W,
     context: &EventContext,
@@ -768,6 +871,13 @@ fn execute_guarded_instruction<W: EventAiWorld>(
             .or_else(|| (target == super::InstructionTarget::ProvidedTarget).then_some(0))
     };
     let participant = |target| match target {
+        super::InstructionTarget::ProvidedTarget => Some(
+            context
+                .event_target_guid
+                .or(context.invoker_guid)
+                .or(context.current_target_guid)
+                .unwrap_or(0),
+        ),
         super::InstructionTarget::GameObjectTarget(spawn) => {
             world.eventai_object_target(context.creature_guid, spawn)
         }
@@ -779,6 +889,9 @@ fn execute_guarded_instruction<W: EventAiWorld>(
             CreatureSource(super::relay::RelaySubject::Selected)
             | CreatureSelf(super::relay::RelaySubject::Selected) => {
                 script_target(ProvidedTarget).filter(|guid| *guid != 0)?
+            }
+            CreatureSource(subject) | CreatureSelf(subject) | CreatureTarget(subject) => {
+                world.eventai_subject(context.creature_guid, 0, subject, linked_choice)?
             }
             _ => participant(target)?,
         };
@@ -913,7 +1026,9 @@ fn execute_guarded_instruction<W: EventAiWorld>(
         CreatureInstruction::CreateItem(create) => {
             let Some(player) =
                 super::combat::unit_target(world, context, create.target, None, linked_choice)
-                    .filter(|&guid| world.eventai_unit(guid).is_some_and(|unit| unit.is_player))
+                    .into_iter()
+                    .chain([context.creature_guid])
+                    .find(|&guid| world.eventai_unit(guid).is_some_and(|unit| unit.is_player))
             else {
                 return ActionResult::Refused;
             };
@@ -993,6 +1108,16 @@ fn execute_guarded_instruction<W: EventAiWorld>(
                 ActionResult::Refused
             }
         }
+        CreatureInstruction::SendScriptEvent(event) => action_outcome(
+            world.eventai_send_script_event(
+                context.creature_guid,
+                context
+                    .event_target_guid
+                    .or(context.invoker_guid)
+                    .or(context.current_target_guid),
+                *event,
+            ),
+        ),
         CreatureInstruction::SendNearbyEvent(send) => {
             action_outcome(world.eventai_send_nearby(context.creature_guid, *send))
         }
@@ -1682,6 +1807,7 @@ pub(super) fn instruction_uses_linked_choice(instruction: &CreatureInstruction) 
         | CreatureInstruction::SetLethalDamageFloor(_)
         | CreatureInstruction::ForceDeath
         | CreatureInstruction::LethalSelfDamage
+        | CreatureInstruction::SendScriptEvent(_)
         | CreatureInstruction::SendNearbyEvent(_)
         | CreatureInstruction::RespawnCreature(_)
         | CreatureInstruction::ForceDespawn(_)
@@ -2228,7 +2354,12 @@ impl EventAiWorld for DatabaseWorld<'_> {
         } else {
             Party::Unit(creature_guid)
         };
-        let check = Check::new(self.ctx).source(source);
+        let check = Check::new(self.ctx);
+        let check = if creature_guid == 0 {
+            check
+        } else {
+            check.source(source)
+        };
         match target {
             Some(target) if crate::gameobject::is_gameobject_guid(target) => {
                 check.target(Party::Object(target))
@@ -2720,7 +2851,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
         event: u32,
         role: crate::map_event::Participant,
     ) -> Option<u64> {
-        crate::map_event::unit(self.ctx, actor.map_id, actor.instance_id, event, role)
+        crate::map_event::participant(self.ctx, actor.map_id, actor.instance_id, event, role)
     }
 
     fn eventai_first_attacker(&self, guid: u64) -> Option<u64> {
@@ -2831,6 +2962,20 @@ impl EventAiWorld for DatabaseWorld<'_> {
         true
     }
 
+    fn eventai_send_script_event(
+        &mut self,
+        source: u64,
+        target: Option<u64>,
+        event: super::model::ScriptEventCondition,
+    ) -> bool {
+        if self.eventai_unit(source).is_none_or(|unit| unit.is_player) {
+            return false;
+        }
+        let invoker = target.filter(|&id| self.eventai_unit(id).is_some());
+        super::edges::send_script_event(self.ctx, source, event.id, event.data, invoker);
+        true
+    }
+
     fn eventai_send_nearby(&mut self, source: u64, send: super::NearbyEvent) -> bool {
         let Some(actor) = self.ctx.db.game_world_entity().guid().find(source) else {
             return false;
@@ -2855,6 +3000,16 @@ impl EventAiWorld for DatabaseWorld<'_> {
         );
         true
     }
+    fn eventai_subject(
+        &self,
+        actor: u64,
+        selected: u64,
+        subject: super::relay::RelaySubject,
+        choice: u64,
+    ) -> Option<u64> {
+        super::relay::direct_subject(self.ctx, actor, selected, subject, choice)
+    }
+
     fn eventai_group(
         &mut self,
         source: u64,

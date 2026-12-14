@@ -2764,14 +2764,23 @@ impl EventAiWorld for Scenario {
                 if command.event_id != event {
                     return None;
                 }
-                let unit = same_map(source)?;
+                let valid = |guid| {
+                    same_map(guid).is_some()
+                        || self
+                            .eventai_object_copies
+                            .iter()
+                            .any(|(&(instance, _), &local)| {
+                                instance == actor.instance_id && local == guid
+                            })
+                };
+                if !valid(source) {
+                    return None;
+                }
                 match role {
                     Participant::Source if command.command == 61 => Some(source),
-                    Participant::Target if command.command == 61 => {
-                        same_map(target).map(|_| target)
-                    }
+                    Participant::Target if command.command == 61 => valid(target).then_some(target),
                     Participant::ExtraCreature(entry)
-                        if command.command == 63 && unit.entry == entry =>
+                        if command.command == 63 && same_map(source)?.entry == entry =>
                     {
                         Some(source)
                     }
@@ -2895,6 +2904,17 @@ impl EventAiWorld for Scenario {
         self.auras
             .borrow_mut()
             .retain(|&(guid, spell)| guid != target_guid || (spell_id != 0 && spell_id != spell));
+        true
+    }
+
+    fn eventai_send_script_event(
+        &mut self,
+        source: u64,
+        _target: Option<u64>,
+        event: eventai::ScriptEventCondition,
+    ) -> bool {
+        self.eventai_objects
+            .push((source, CreatureInstruction::SendScriptEvent(event)));
         true
     }
 
@@ -3214,6 +3234,67 @@ impl EventAiWorld for Scenario {
             .push((source, CreatureInstruction::CustomAnimation(anim)));
         true
     }
+    fn eventai_subject(
+        &self,
+        actor: u64,
+        selected: u64,
+        subject: eventai::relay::RelaySubject,
+        _choice: u64,
+    ) -> Option<u64> {
+        use eventai::relay::RelaySubject;
+        let unit = self.eventai_unit(actor)?;
+        let guid = match subject {
+            RelaySubject::CreatureGuid(guid) => guid,
+            RelaySubject::GameObjectGuid(spawn) => return self.eventai_object_target(actor, spawn),
+            RelaySubject::NearbyCreature(search) => {
+                let radius = search.radius_yd as f32;
+                let source_radius = self.eventai_bounding_radius(actor)?;
+                return self
+                    .eventai_units_near(&unit, radius + source_radius)
+                    .into_iter()
+                    .filter(|candidate| {
+                        !candidate.is_player
+                            && !candidate.dead
+                            && candidate.entry == search.entry
+                            && candidate.map_id == unit.map_id
+                            && candidate.instance_id == unit.instance_id
+                    })
+                    .filter_map(|candidate| {
+                        let distance = ((candidate.x - unit.x).powi(2)
+                            + (candidate.y - unit.y).powi(2)
+                            + (candidate.z - unit.z).powi(2))
+                        .sqrt();
+                        let distance = (distance
+                            - source_radius
+                            - self.eventai_bounding_radius(candidate.guid)?)
+                        .max(0.0);
+                        (distance < radius).then_some((distance, candidate.guid))
+                    })
+                    .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
+                    .map(|(_, guid)| guid);
+            }
+            RelaySubject::Selected => selected,
+            RelaySubject::Source => actor,
+            RelaySubject::MapEventSource(id) => {
+                return self.eventai_map_unit(&unit, id, crate::map_event::Participant::Source)
+            }
+            RelaySubject::MapEventTarget(id) => {
+                return self.eventai_map_unit(&unit, id, crate::map_event::Participant::Target)
+            }
+            RelaySubject::MapEventExtraCreature(extra) => {
+                return self.eventai_map_unit(
+                    &unit,
+                    extra.event,
+                    crate::map_event::Participant::ExtraCreature(extra.entry),
+                )
+            }
+            _ => return None,
+        };
+        self.eventai_unit(guid)
+            .filter(|other| (other.map_id, other.instance_id) == (unit.map_id, unit.instance_id))
+            .map(|other| other.guid)
+    }
+
     fn eventai_group(
         &mut self,
         source: u64,

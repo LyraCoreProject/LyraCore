@@ -424,6 +424,83 @@ fn a_reveler_starts_the_relay_from_another_living_reveler_in_its_instance() {
 }
 
 #[test]
+fn guarded_map_event_activation_uses_the_local_object_after_the_final_swap() {
+    let spawn = crate::gameobject::gameobject_guid(397215);
+    let local = crate::gameobject::gameobject_guid(crate::gameobject::GO_COPY_BAND | 11);
+    let rule = parse_rule(&format!(
+        "870001,death:always,100,4294967295,once,lists:0:2::0.3756,script:0:0:always,pair:0:gameobject-guid:{spawn}/map-event:61:44:30:0:0:0:0:0:0:provided+pair:2:map-event-target:44/activate-object:use:selected"
+    )).unwrap();
+    let subject = EventAiSubject::Entry(ENTRY);
+    let rules = vec![rule];
+    let script = EventAiDefinition {
+        subject,
+        revision: normalized_revision(subject, &rules),
+        rules,
+    };
+    let mut world = Scenario::new(1_000_000)
+        .creature(
+            CREATURE,
+            Point {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+        )
+        .entry(CREATURE, ENTRY)
+        .in_instance(CREATURE, 6)
+        .eventai_native_definition(script)
+        .eventai_condition_held(3756, Some(CREATURE));
+    world.eventai_object_copies.insert((6, spawn), local);
+    fire(&mut world);
+    assert_eq!(
+        world.eventai_door_commands,
+        [(
+            local,
+            CREATURE,
+            ObjectCommand::Activate(relay::RelaySubject::Selected)
+        )]
+    );
+}
+
+#[test]
+fn resolved_stand_state_checks_the_final_pair_and_aborts_on_lookup_failure() {
+    let point = Point {
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+    };
+    for (flags, instance, allowed, expected) in [
+        (2, 0, CREATURE, true),
+        (2, 0, 8702, false),
+        (6, 0, 8702, true),
+        (4, 5, CREATURE, false),
+    ] {
+        let rule = parse_rule(&format!(
+            "870001,death:always,100,4294967295,once,lists:0:2:0:3756.0,script:0:0:always,pair:{flags}:creature-guid:8702/set-stand-state:8+set-stand-state:3"
+        )).unwrap();
+        let subject = EventAiSubject::Entry(ENTRY);
+        let rules = vec![rule];
+        let script = EventAiDefinition {
+            subject,
+            revision: normalized_revision(subject, &rules),
+            rules,
+        };
+        let mut world = Scenario::new(1_000_000)
+            .creature(CREATURE, point)
+            .entry(CREATURE, ENTRY)
+            .creature(8702, point)
+            .entry(8702, ENTRY + 1)
+            .in_instance(8702, instance)
+            .eventai_native_definition(script)
+            .eventai_condition_held(3756, Some(allowed));
+        fire(&mut world);
+        let states = world.eventai_stand_states.borrow();
+        assert_eq!(states.get(&8702).copied(), expected.then_some(8));
+        assert_eq!(states.get(&CREATURE).copied(), expected.then_some(3));
+    }
+}
+
+#[test]
 fn named_speaker_checks_the_final_target_and_never_falls_back_to_the_caller() {
     let point = Point {
         x: 0.0,

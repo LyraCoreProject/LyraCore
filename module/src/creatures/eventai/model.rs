@@ -325,6 +325,7 @@ pub enum InstructionSelection {
     RandomOne,
     CommandLists(CommandLists),
     GuardedLists(GuardedLists),
+    ResolvedLists(ResolvedLists),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, Eq, PartialEq)]
@@ -333,9 +334,38 @@ pub struct GuardedLists {
     pub conditions: Vec<u32>,
 }
 
+#[derive(spacetimedb::SpacetimeType, Clone, Debug, Eq, PartialEq)]
+pub struct ResolvedLists {
+    pub guarded: GuardedLists,
+    pub selectors: Vec<Option<DirectSelector>>,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DirectSelector {
+    pub flags: u8,
+    pub lookup: DirectLookup,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DirectLookup {
+    Provided,
+    Subject(super::relay::RelaySubject),
+    Unit(InstructionTarget),
+}
+
 impl InstructionSelection {
+    pub(super) fn selectors(&self) -> Option<&[Option<DirectSelector>]> {
+        match self {
+            Self::ResolvedLists(resolved) => Some(&resolved.selectors),
+            _ => None,
+        }
+    }
+
     pub(super) fn lists(&self) -> Option<(&CommandLists, &[u32])> {
         match self {
+            Self::ResolvedLists(resolved) => {
+                Some((&resolved.guarded.lists, &resolved.guarded.conditions))
+            }
             Self::CommandLists(lists) => Some((lists, &[])),
             Self::GuardedLists(guarded) => Some((&guarded.lists, &guarded.conditions)),
             _ => None,
@@ -1102,6 +1132,7 @@ pub enum ObjectCommand {
     Activate(super::relay::RelaySubject),
     Reset(super::relay::RelaySubject),
     CloseSelectedDoor(SelectedDoor),
+    Resolved(super::relay::GameObjectCommand),
     Selected(super::relay::GameObjectCommand),
     Remove(super::relay::RelaySubject),
     Summon(SelectedObjectSummon),

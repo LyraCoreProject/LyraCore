@@ -90,7 +90,7 @@ fn key(map: u32, instance: u64, event: u32) -> u128 {
     (u128::from(instance) << 64) | (u128::from(map) << 32) | u128::from(event)
 }
 
-fn locate(ctx: &ReducerContext, guid: u64) -> Option<(u32, u64, Party)> {
+pub(crate) fn locate(ctx: &ReducerContext, guid: u64) -> Option<(u32, u64, Party)> {
     if guid == 0 {
         return None;
     }
@@ -341,7 +341,8 @@ pub(crate) fn data(ctx: &ReducerContext, map: u32, instance: u64, event: u32, in
         .map_or(0, |row| row.value(index))
 }
 
-/// Unit selectors 22 through 24 from vmangos GetTargetByType.
+/// WorldObject selectors 22 through 24 from vmangos GetTargetByType.
+/// The legacy ExtraCreature name also covers GameObjects with that entry.
 #[derive(Clone, Copy)]
 pub(crate) enum Participant {
     Source,
@@ -350,7 +351,7 @@ pub(crate) enum Participant {
 }
 
 impl ScriptedMapEvent {
-    fn select_unit(
+    fn select_participant(
         &self,
         role: Participant,
         mut entry: impl FnMut(u64) -> Option<u32>,
@@ -367,7 +368,7 @@ impl ScriptedMapEvent {
     }
 }
 
-pub(crate) fn unit(
+pub(crate) fn participant(
     ctx: &ReducerContext,
     map: u32,
     instance: u64,
@@ -379,13 +380,21 @@ pub(crate) fn unit(
         .game_scripted_map_event()
         .key()
         .find(key(map, instance, event))?;
-    row.select_unit(role, |guid| {
+    row.select_participant(role, |guid| {
         ctx.db
             .game_world_entity()
             .guid()
             .find(guid)
             .filter(|unit| unit.map_id == map && unit.instance_id == instance)
             .map(|unit| unit.entry)
+            .or_else(|| {
+                ctx.db
+                    .game_gameobject()
+                    .guid()
+                    .find(guid)
+                    .filter(|go| !go.despawned && go.map_id == map && go.instance_id == instance)
+                    .map(|go| go.template_entry)
+            })
     })
 }
 
@@ -425,6 +434,31 @@ mod tests {
     }
 
     #[test]
+    fn map_event_objects_compete_with_units_in_registration_order() {
+        let mut row = event();
+        row.source = 31;
+        row.target = 32;
+        for guid in [32, 33, 31] {
+            row.add(guid, MapEventRules::default());
+        }
+        let objects = [(31, 180), (32, 180)];
+        let units = [(33, 180)];
+        let entry = |guid| {
+            objects
+                .iter()
+                .chain(&units)
+                .find(|(id, _)| *id == guid)
+                .map(|(_, entry)| *entry)
+        };
+        assert_eq!(row.select_participant(Participant::Source, entry), Some(31));
+        assert_eq!(row.select_participant(Participant::Target, entry), Some(32));
+        let extra = Participant::ExtraCreature(180);
+        assert_eq!(row.select_participant(extra, entry), Some(32));
+        row.remove(32, 0, |_| false);
+        assert_eq!(row.select_participant(extra, entry), Some(33));
+    }
+
+    #[test]
     fn participant_selection_skips_missing_units_and_keeps_extra_target_order() {
         let mut row = event();
         row.source = 1;
@@ -437,14 +471,17 @@ mod tests {
             4 => Some(100),
             _ => Some(1840),
         };
-        assert_eq!(row.select_unit(Participant::Source, entry), Some(1));
-        assert_eq!(row.select_unit(Participant::Target, entry), Some(2));
-        assert_eq!(row.select_unit(Participant::Target, |_| None), None);
+        assert_eq!(row.select_participant(Participant::Source, entry), Some(1));
+        assert_eq!(row.select_participant(Participant::Target, entry), Some(2));
+        assert_eq!(row.select_participant(Participant::Target, |_| None), None);
         assert_eq!(
-            row.select_unit(Participant::ExtraCreature(1840), entry),
+            row.select_participant(Participant::ExtraCreature(1840), entry),
             Some(6)
         );
-        assert_eq!(row.select_unit(Participant::ExtraCreature(99), entry), None);
+        assert_eq!(
+            row.select_participant(Participant::ExtraCreature(99), entry),
+            None
+        );
     }
 
     #[test]

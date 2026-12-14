@@ -43,6 +43,11 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/cycle/harness/eventai_instance_relay.rs", function = "resolved_stand_state_checks_the_final_pair_and_aborts_on_lookup_failure", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_instance_relay.rs", function = "guarded_map_event_activation_uses_the_local_object_after_the_final_swap", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "direct_starts_search_from_the_initial_actor_and_attacks_swap_instance_creatures", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_engines_accept_map_event_objects_in_either_slot", rung = "unit" },
+    { path = "module/src/map_event.rs", function = "map_event_objects_compete_with_units_in_registration_order", rung = "unit" },
     { path = "module/src/encounter/conditions.rs", function = "native_boss_fields_keep_script_fail_done_and_special_distinct", rung = "unit" },
     { path = "module/src/encounter/dungeons/progress.rs", function = "temple_criteria_share_fields_only_for_twins_cthun_and_the_bug_trio", rung = "unit" },
     { path = "module/src/encounter/dungeons/notifications.rs", function = "scepter_failure_rewards_the_raid_but_only_the_champion_wins_the_shard", rung = "unit" },
@@ -646,12 +651,6 @@ symbol = "compile_event"
 evidence = "Compatibility Manifest eventai.command, 467 full-world in conformance/vmangos-port-census/creature-ai.md, less the 11 rules a model of the compiler keeps since emote 0 and every TempSummonType translate; the next manifest confirms it. In vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70, generic_scripts 6601 and 6602 add mask 898. On event 5944 data 1, creature_ai_scripts 184002 and 1212801 remove masks 642 and 898 before attacking Taelan. On reaching home, rule 184004 removes mask 131970, including PACIFIED, before attacking the target of map event 5944. Unit::CanAutoAttackTarget checks PACIFIED on the attacker and Spell::CheckCasterAuras checks prevention type 2."
 
 [[known_gaps]]
-description = "Direct casts, speech, script starts and selected creature actions evaluate command conditions on the resolved participants. Retargeted or swapped commands of other kinds and predicates unavailable to the shared evaluator still prevent translation."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_event"
-evidence = "Compatibility Manifest eventai.command-condition; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "EventAI and delayed command 3 resolve fixed points, target offsets, distances from the target edge and random ground points. The ground sampler falls back to the center on a blocked segment. It lacks Detour polygon sampling, flying and swimming placement and the alternate angles used for occupied near points. Instance creature keys require exactly one matching creature on the same map and instance."
 path = "module/src/creatures/eventai/relay/point.rs"
 symbol = "destination"
@@ -682,12 +681,6 @@ symbol = "ScriptedMove"
 evidence = "World Source 46417908 uses MOVE_STRAIGHT_PATH without pathfinding in generic_scripts 10917, quest_end_scripts 4505 and creature_movement_scripts 147895. MoveSplineInit::MoveTo reads that bit only with MOVE_PATHFINDING. Creature AI script 231902 combines pathfinding with slope exclusion. Generic script 10917 also uses SF_MOVETO_FORCED, which now bypasses the same immobilization check as direct EventAI. Compare vmangos d9173eca ScriptCommands.cpp and MoveSplineInit.h."
 
 [[known_gaps]]
-description = "Direct EventAI still refuses instance data selectors outside command 3, initial swaps for script starts and creature swaps for attack starts. Named creatures must be present in the same instance and generally alive. Nearest selection breaks distance ties by GUID and can miss a large creature beyond the searched cells."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_event"
-evidence = "World Source 46417908 creature_ai_scripts has 15 speech, 7 attack and 12 start rows using selectors 10, 11 or 24. All 16 swapped script starts use final swaps with selectors 10, 11, 24 or 28, including swap then self in 1486701 and condition 3756 in 1044001. Other commands, conditions and child scripts can still block their rules. vmangos d9173eca Map::FindScriptFinalTargets, ScriptMgr.cpp GetTargetByType and GridNotifiers.h NearestCreatureEntryWithLiveStateInObjectRangeCheck."
-
-[[known_gaps]]
 description = "Both compilers translate command 20 (SCRIPT_COMMAND_MOVEMENT) for idle and random movement with a whole-yard or default radius, waypoint paths and following the target at its offset and angle. EventAI also supports distancing against the supplied target. Delayed scripts also support targeted home motion. Delayed distancing and chase motions remain unsupported. The Module keeps one idle motion, so it cannot restore a previous motion from the Reference Server’s stack when clear is unset or when a later motion ends above a follow."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
@@ -710,9 +703,3 @@ description = "Both compilers support idle, random and ordinary waypoint default
 path = "module/src/creatures/eventai/movement.rs"
 symbol = "apply"
 evidence = "World Source 46417908, patch 10. Movement script 56851 switches to eight-yard wandering and back to waypoints under condition 120. Creature AI scripts 1763503 and 1799503 force five-yard wandering and also require commands 68 and 79. See vmangos d9173eca Map::ScriptCommand_SetDefaultMovement and MotionMaster::InitializeNewDefault."
-
-[[known_gaps]]
-description = "Delayed scripts resolve a map event’s source, target and first matching extra creature (selectors 22–24) only for units. GameObject participants remain unsupported for those selectors. Recursive notifications of the same event and data are suppressed and nesting stops at 16."
-path = "module/src/map_event.rs"
-symbol = "execute"
-evidence = "vmangos d9173eca ScriptMgr.cpp GetTargetByType selects the extra target by entry in registration order. Maps/ScriptCommands.cpp commands 61–66 and 69 return ShouldAbortScript on failure. Both script engines now apply the failure policy to missing events and duplicate starts."

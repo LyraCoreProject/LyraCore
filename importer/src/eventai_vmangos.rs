@@ -1078,7 +1078,11 @@ impl Source {
             let mut start = 0;
             for end in compiled.ends {
                 for instruction in &compiled.instructions[start..end as usize] {
-                    if instruction.starts_with("terminate-condition:") {
+                    if instruction
+                        .rsplit('/')
+                        .next()
+                        .is_some_and(|action| action.starts_with("terminate-condition:"))
+                    {
                         break;
                     }
                     match instruction.as_str() {
@@ -1134,6 +1138,9 @@ impl Source {
                 if command.delay != 0 {
                     return Err("event-command-delay".into());
                 }
+                if command.kind == 48 && command.flags & 4 == 0 {
+                    return Err("command:48:parameters".into());
+                }
                 if command.condition != 0
                     && self
                         .predicates
@@ -1141,20 +1148,32 @@ impl Source {
                         .and_then(Option::as_deref)
                         != Some("always")
                 {
-                    // These instructions evaluate guards after resolving their participants.
-                    let resolves_pair = matches!(command.kind, 0 | 19 | 23 | 24 | 38 | 39 | 61..=66 | 68 | 69 | 70 | 74 | 78 | 79 | 85 | 90..=92)
-                        || command.extra_creature_action()
-                        || command.friendly_cast()
-                        || (command.kind == 15 && command.flags & !(4 | 8) == 0);
-                    if (!resolves_pair && (command.target != 0 || command.flags & !8 != 0))
-                        || !self.evaluable.contains(&command.condition)
-                    {
+                    if !self.evaluable.contains(&command.condition) {
                         return Err(format!("command-condition:{}", command.condition));
                     }
                     compiled.guards.push(command.condition);
                 } else {
                     compiled.guards.push(0);
                 }
+                let original = command;
+                let local;
+                let (command, prefix) = if command.needs_pair() {
+                    let prefix = delayed::direct_selector(self, templates, command)?;
+                    local = Command {
+                        target: 0,
+                        target_params: [0; 2],
+                        flags: if matches!(command.kind, 48 | 74) {
+                            4
+                        } else {
+                            0
+                        },
+                        condition: 0,
+                        ..command.clone()
+                    };
+                    (&local, prefix)
+                } else {
+                    (command, String::new())
+                };
                 let instruction = if event.entry == 3977
                     && self
                         .source_maps
@@ -1184,6 +1203,11 @@ impl Source {
                     // Shadowfang's summon hook starts the script on the apparition.
                     compiled.relays.insert(427403);
                     compile_summon(command, &mut compiled)?
+                } else if !prefix.is_empty()
+                    && (matches!(command.kind, 9 | 12 | 13 | 80..=82 | 87 | 89)
+                        || matches!(command.kind, 2 | 4) && command.longs[0] == 9)
+                {
+                    delayed::resolved_object(self, original)?
                 } else if command.kind == 37
                     && (command.longs[2] == 0 || matches!(event.entry, 7349 | 7351))
                 {
@@ -1215,10 +1239,10 @@ impl Source {
                 } else {
                     self.compile_command(command, &mut compiled, templates)?
                 };
-                if command.flags & 8 != 0 {
+                if original.flags & 8 != 0 {
                     compiled.aborts.push(compiled.instructions.len() as u32);
                 }
-                compiled.instructions.push(instruction);
+                compiled.instructions.push(format!("{prefix}{instruction}"));
             }
             if compiled.instructions.len() != before {
                 compiled.ends.push(compiled.instructions.len() as u32);
@@ -2080,6 +2104,7 @@ impl Source {
             60 if actor => c.start_waypoints(),
             77 if c.target <= 1 && a <= 1 => Ok(format!("set-fly:{a}")),
             84 if c.target <= 1 => self.set_gossip_menu(a),
+            85 if actor => Ok(format!("send-script-event:{a}:{b}")),
             93 if actor && a <= 1 && c.flags & 4 == 0 => Ok(format!("follow-escort:{a}")),
             86 if a <= 1 => Ok(format!("set-pvp:{a}:{target}")),
             88 if c.target <= 1 => c.command_state(),
@@ -2340,6 +2365,61 @@ impl Command {
             return Err(format!("command:89:animation:{id}"));
         }
         Ok(format!("custom-anim:{id}"))
+    }
+
+    // Preserve the existing wire forms when an instruction already resolves its
+    // own participants. Other commands share the relay lookup before dispatch.
+    fn needs_pair(&self) -> bool {
+        if self.friendly_cast() || matches!(self.kind, 70 | 78 | 79 | 91) {
+            return false;
+        }
+        let flags = self.flags & 7;
+        let guarded = self.condition != 0 && (self.target != 0 || flags != 0);
+        let native_guard = matches!(self.kind, 0 | 15 | 38 | 39 | 61..=66 | 68 | 69 | 90 | 92)
+            || self.extra_creature_action();
+        if guarded && !native_guard {
+            return true;
+        }
+        match self.target {
+            12 => self.kind != 3 || flags != 0 || guarded,
+            15..=21 => true,
+            10 | 11 | 24 => {
+                if flags & 1 != 0 || flags & 6 == 4 {
+                    return true;
+                }
+                match self.kind {
+                    0 | 39 | 68 | 90 | 92 => false,
+                    26 => flags != 0,
+                    15 => {
+                        !(self.target == 10 && flags == 0
+                            || self.target == 24 && flags == 2 && !guarded)
+                    }
+                    61..=66 | 69 => self.target != 24,
+                    71 if self.target == 11 && flags == 2 => false,
+                    85 if self.target == 10 && flags == 2 => false,
+                    3 if flags == 0 => false,
+                    _ => !self.extra_creature_action(),
+                }
+            }
+            22 | 23 if matches!(self.kind, 15 | 26) && flags == 0 => false,
+            22 if self.kind == 15 && flags == 2 && !guarded => false,
+            22 | 23 => true,
+            14 if self.kind == 39 && flags == 0 => false,
+            28 | 29 => true,
+            13 | 14 => {
+                !matches!(self.kind, 3 | 9 | 12 | 13 | 80..=82 | 87 | 89)
+                    || flags & 5 != 0
+                    || guarded
+            }
+            26 if self.kind == 15 && flags == 0 => false,
+            25..=27 => true,
+            0 if self.kind == 73 && flags == 1 && !guarded => false,
+            _ => {
+                flags & 3 != 0 && !self.extra_creature_action()
+                    || flags & 4 != 0 && self.target != 0
+                    || guarded && matches!(self.kind, 38 | 39 | 68 | 90 | 92) && self.target != 0
+            }
+        }
     }
 
     fn friendly_cast(&self) -> bool {
@@ -3227,7 +3307,7 @@ mod tests {
                 ..step(44, [2, 0, 0, 0])
             },
             Command {
-                flags: 2,
+                flags: 32,
                 ..step(15, [42, 0, 0, 0])
             },
         ] {

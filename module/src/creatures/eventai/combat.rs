@@ -558,33 +558,7 @@ fn selected_creature<W: EventAiWorld>(
     actor: &EventAiUnit,
     subject: super::relay::RelaySubject,
 ) -> Option<u64> {
-    use super::relay::RelaySubject;
-    match subject {
-        RelaySubject::CreatureGuid(guid) => Some(guid),
-        RelaySubject::MapEventExtraCreature(extra) => world.eventai_map_unit(
-            actor,
-            extra.event,
-            crate::map_event::Participant::ExtraCreature(extra.entry),
-        ),
-        RelaySubject::NearbyCreature(search) => {
-            let radius = search.radius_yd as f32;
-            let source_radius = world.eventai_bounding_radius(actor.guid)?;
-            world
-                .eventai_units_near(actor, radius + source_radius)
-                .into_iter()
-                .filter(|unit| !unit.is_player && !unit.dead && unit.entry == search.entry)
-                .filter_map(|unit| {
-                    let distance = (distance_yd(actor, &unit)
-                        - source_radius
-                        - world.eventai_bounding_radius(unit.guid)?)
-                    .max(0.0);
-                    (distance < radius).then_some((distance, unit.guid))
-                })
-                .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
-                .map(|(_, guid)| guid)
-        }
-        _ => None,
-    }
+    world.eventai_subject(actor.guid, 0, subject, 0)
 }
 
 pub(super) fn target<W: EventAiWorld>(
