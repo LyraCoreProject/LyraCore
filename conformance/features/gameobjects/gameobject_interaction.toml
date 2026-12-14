@@ -23,6 +23,8 @@ tests = [
     # GameObject.cpp:2512-2535,2611-2641. spell_template entries 1804, 2366
     # and 2575 use OPEN_LOCK effect slot zero with lock types 1, 2 and 3.
     { path = "module/src/gameobject.rs", function = "unlocking_effects_match_their_own_lock_slot_and_skill_line", rung = "unit" },
+    { path = "module/src/gameobject.rs", function = "unlocking_effects_also_match_lock_types_without_a_skill_line", rung = "unit" },
+    { path = "importer/src/dbc.rs", function = "lock_sql_emits_only_non_none_indices_with_item_and_skill_kinds", rung = "unit" },
     # GameObjectDefines.h:602-619, GameObject.cpp:1411, SpellEffects.cpp:2117
     # and SpellAuras.cpp:4123-4154. Spells 642 and 1022 use aura 39 and
     # attributesEx 32768. Both flag stands and both drops set noDamageImmune.
@@ -97,12 +99,6 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
-
-[[known_gaps]]
-description = "Learned unlocking spells override interaction range for Lockpicking, Herbalism and Mining. Other lock types lose their identity during import and still use template range."
-path = "module/src/gameobject.rs"
-symbol = "lock_spell_range"
-evidence = "vmangos d9173eca GameObject.cpp:2512-2535,2611-2641 compares raw Lock.dbc indices. importer/src/dbc.rs locks maps only types 1, 2 and 3 to skill lines and stores zero for other types."
 
 [[known_gaps]]
 description = "The recordings show a seated Character, a goober activation, a quest offer and a spell that despawns a chest. Opening a chest for loot, buttons with linked traps, automatic closing and the silent response to CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE remain unverified."
