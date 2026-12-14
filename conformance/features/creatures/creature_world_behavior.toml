@@ -1467,6 +1467,16 @@ path = "importer/src/u2_b_tests.rs"
 function = "norman_clucks_and_grants_credit_on_the_quest_emote"
 rung = "unit"
 
+[[tests]]
+path = "module/src/creatures/eventai/relay.rs"
+function = "stormwind_patrol_commands_preserve_the_leader_and_fixed_offset"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/eventai/loader.rs"
+function = "restoring_a_temporary_faction_is_distinct_from_assigning_zero"
+rung = "unit"
+
 [[known_gaps]]
 description = "Lunar Festival displays cast at insertion, so observers may see coalesced movement."
 path = "module/src/creatures/festival.rs"

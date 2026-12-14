@@ -2732,6 +2732,15 @@ mod tests {
     }
 
     #[test]
+    fn restoring_a_temporary_faction_is_distinct_from_assigning_zero() {
+        assert!(matches!(
+            parse_instruction("restore-faction").unwrap(),
+            CreatureInstruction::Presentation(CreaturePresentationInstruction::RestoreFaction)
+        ));
+        assert!(parse_instruction("faction:0").is_err());
+    }
+
+    #[test]
     fn presentation_vocabulary_has_no_generic_unit_field_or_flag_form() {
         let faction = parse_instruction("faction:777").unwrap();
         assert!(matches!(

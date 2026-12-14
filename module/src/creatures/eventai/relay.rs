@@ -4115,6 +4115,29 @@ fn parse_f32(value: &str) -> Result<f32, String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn stormwind_patrol_commands_preserve_the_leader_and_fixed_offset() {
+        let step = parse_step("0,0,3,creature-guid:79817>source,join-patrol:2.19769:1.9").unwrap();
+        assert_eq!(step.participants.source, RelaySubject::CreatureGuid(79817));
+        assert_eq!(step.participants.target, RelaySubject::Source);
+        let RelayInstruction::JoinPatrol(offset) = step.instruction else {
+            panic!("expected a formation slot");
+        };
+        assert_eq!(f32::from_bits(offset.offset_bits), 2.19769);
+        assert_eq!(f32::from_bits(offset.angle_bits), 1.9);
+        assert!(!offset.random_angle);
+        assert!(parse_instruction("join-patrol:1:random").is_err());
+        assert!(parse_instruction("join-patrol:-1:0").is_err());
+        assert_eq!(
+            parse_instruction("leave-patrol").unwrap(),
+            RelayInstruction::LeavePatrol
+        );
+        assert_eq!(
+            parse_instruction("refresh-pvp").unwrap(),
+            RelayInstruction::RefreshPvp
+        );
+    }
+
     fn step(offset_ms: u32, instruction: RelayInstruction) -> RelayStep {
         RelayStep {
             offset_ms,
