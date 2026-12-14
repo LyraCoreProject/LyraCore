@@ -2671,7 +2671,12 @@ fn leave_result(member: &str, result: u32) -> Vec<u8> {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_uninvite_inside_a_battleground_removes_nobody() {
-    let shard = warsong("battleground-uninvite", 1);
+    uninvite_after_arrival("battleground-uninvite", false);
+    uninvite_after_arrival("battleground-leader-uninvite", true);
+}
+
+fn uninvite_after_arrival(name: &str, leads_on_arrival: bool) {
+    let shard = warsong(name, 1);
     let (mut connection, guid) = world_session(&shard);
     // The first Alliance test Character arrives first, so it leads the Battleground Raid.
     fill_at_level(&shard, 1, 1, 1);
@@ -2683,30 +2688,34 @@ fn an_uninvite_inside_a_battleground_removes_nobody() {
             json!([guid, WARSONG_GULCH, false]),
         )
         .unwrap();
+    stage(&shard, MEMBER, 1);
+    if leads_on_arrival {
+        stage_group(&shard, guid, &[MEMBER]);
+    }
     receive(&mut connection, CMSG_BATTLEFIELD_PORT, &enter_request());
     receive(&mut connection, MSG_MOVE_WORLDPORT_ACK, &[]);
-    stage(&shard, MEMBER, 1);
-
+    // Forming a party later cannot displace the incumbent raid leader.
+    if !leads_on_arrival {
+        assert_eq!(
+            party_results(
+                &mut connection,
+                CMSG_GROUP_UNINVITE_GUID,
+                &MEMBER.to_le_bytes()
+            ),
+            [leave_result("", 6)],
+            "ERR_NOT_LEADER before forming a party"
+        );
+        stage_group(&shard, guid, &[MEMBER]);
+    }
+    let expected = if leads_on_arrival { 10 } else { 6 };
     assert_eq!(
         party_results(
             &mut connection,
             CMSG_GROUP_UNINVITE_GUID,
             &MEMBER.to_le_bytes()
         ),
-        [leave_result("", 6)],
-        "ERR_NOT_LEADER"
-    );
-
-    // An arrival that leads its own Group leads the Battleground Raid.
-    stage_group(&shard, guid, &[MEMBER]);
-    assert_eq!(
-        party_results(
-            &mut connection,
-            CMSG_GROUP_UNINVITE_GUID,
-            &MEMBER.to_le_bytes()
-        ),
-        [leave_result("", 10)],
-        "ERR_INTERNAL_BATTLEGROUND"
+        [leave_result("", expected)],
+        "ERR_INTERNAL_BATTLEGROUND for raid leaders, ERR_NOT_LEADER otherwise"
     );
     assert_eq!(
         party_results(&mut connection, CMSG_GROUP_UNINVITE, b"Stranger\0"),
