@@ -1660,6 +1660,9 @@ mod gc_reap_tripwire {
     use lyracore_test_support::source_scan::code_only;
 
     const EXEMPT_ACCESSORS: &[&str] = &[
+        // group::end_invitations removes unanswered invites on logout. Formed
+        // parties also cancel them on disband. Only notifications have a TTL.
+        "game_group_invite",
         "game_mail",
         // Keep source Intents until their Transfer completes.
         "game_bot_transfer_intent",
