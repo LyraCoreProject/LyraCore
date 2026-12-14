@@ -15,6 +15,13 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/combat/engage.rs", function = "a_failed_chase_needs_neither_a_spell_list_nor_an_evade_timer", rung = "unit" },
+    { path = "crates/lyracore-shared/src/condition/tests.rs", function = "has_flag_uses_the_selected_sources_descriptor_size_and_any_matching_bit", rung = "unit" },
+    { path = "module/src/creatures/u2_b.rs", function = "scripted_join_and_leave_override_the_condition_leader_for_one_copy", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay.rs", function = "creature_groups_share_validation_between_direct_and_delayed_actions", rung = "unit" },
+    { path = "module/src/gameobject.rs", function = "sight_uses_the_scaled_collision_center_when_display_bounds_are_missing", rung = "unit" },
+    { path = "module/src/transport/timetable.rs", function = "ship_movement_condition_changes_at_departure_and_arrival", rung = "unit" },
+    { path = "module/src/gameobject.rs", function = "loot_state_distinguishes_waiting_bobbers_restock_and_queued_deactivation", rung = "unit" },
     { path = "module/src/creatures/simone.rs", function = "franklin_and_simone_offer_the_challenge_only_while_stave_is_incomplete", rung = "unit" },
     { path = "module/src/npc_interaction.rs", function = "gossip_refuses_the_exact_five_yard_boundary_between_models", rung = "unit" },
     { path = "module/src/native/gossip.rs", function = "option_locale_follows_source_and_gender_without_overwriting_edits", rung = "unit" },
@@ -103,37 +110,7 @@ symbol = "WorldSession::HandleGossipSelectOptionOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "Condition 13 reads a recent failed chase path for a fighting creature with spell list state. Creatures without that state cannot record the failure. The timestamp approximates movement generator reachability."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
-
-[[known_gaps]]
-description = "Condition 31 reads unit and NPC flags, including the quest giver bit in condition 14871 for menu 6227. It also reads projected GameObject flags. Other source update fields remain unavailable."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
-
-[[known_gaps]]
-description = "Creature group conditions 57 and 58 use imported groups. Script commands 78 and 79 cannot yet change membership at runtime."
-path = "module/src/condition.rs"
-symbol = "group_leader"
-evidence = "World Source 46417908 has five type 57 rows naming groups with flags 2 and one type 58 row. Compare vmangos d9173eca Conditions.cpp:632-657 and CreatureGroups.cpp LoadCreatureGroup. module/tests/conditions.rs covers membership, ungrouped creatures, death and instance isolation."
-
-[[known_gaps]]
 description = "The Lore Keeper recordings exercise option scripts, and quest_area_condition sends CMSG_QUESTGIVER_HELLO. Selecting a plain option with action_menu_id 0, running a greeting script and receiving a point of interest remain unverified. The wire trace has a 30-yard refusal but does not probe the five-yard boundary between models."
 path = "module/src/gossip.rs"
 symbol = "apply_gossip_select"
 evidence = "wire-harness 46d6173 gossip_dwarf_reset step reset_dwarf and quest_area_condition step hello. See also https://github.com/LyraCoreProject/wire-harness/pull/59"
-
-[[known_gaps]]
-description = "Sight checks for condition 37 use the shared navigation ray without model-specific eye heights. Condition 39 treats GameObjects as stationary, including moving platforms."
-path = "module/src/condition.rs"
-symbol = "line_of_sight"
-evidence = "vmangos d9173eca Conditions.cpp:445-466 and Object.cpp:1754-1774. Snapshot 46417908 uses 2319 for reversed sight and 981 and 268 for movement."
-
-[[known_gaps]]
-description = "Condition 49 distinguishes ready and activated objects but lacks separate not-ready and just-deactivated states."
-path = "module/src/condition.rs"
-symbol = "object_loot_state"
-evidence = "vmangos d9173eca Conditions.cpp:554-568. The Module projects two loot states in object_loot_state."

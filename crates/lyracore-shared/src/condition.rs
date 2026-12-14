@@ -868,7 +868,14 @@ fn leaf<F: ConditionFacts + ?Sized>(
             i64::from(fact(kind, facts.facts.last_waypoint(source))?),
             b,
         ),
-        K::HasFlag => fact(kind, facts.facts.flag_field(source, a))? & b != 0,
+        K::HasFlag => {
+            let end = match fact(kind, facts.subject(Subject::Source))?.kind {
+                ObjectKind::GameObject => 0x1a,
+                ObjectKind::Creature => 0xbc,
+                ObjectKind::Character => 0x502,
+            };
+            a < end && fact(kind, facts.facts.flag_field(source, a))? & b != 0
+        }
         K::Reaction => compare(
             i64::from(fact(kind, facts.facts.reaction_to(target, source))?),
             i64::from(a),
@@ -1076,8 +1083,9 @@ fn operands(row: Condition) -> Result<(), Unavailable> {
         K::NearbyPlayer => a <= 2 && signed_b > 0,
         K::Gender => a <= 1,
         K::HealthPercent | K::ManaPercent => (1..=100).contains(&a) && b <= 2,
-        // GameObject, unit and NPC flags in build 5875.
-        K::HasFlag => matches!(a, 9 | 46 | 147),
+        // Conditions.cpp excludes OBJECT_FIELD_ENTRY and earlier fields.
+        // PLAYER_END is the largest source descriptor in build 5875.
+        K::HasFlag => (4..0x502).contains(&a),
         K::Reaction => a <= 7 && b <= 2,
         K::PvpRank => a <= 14 && b <= 2,
         K::LocalTime => a <= 23 && b <= 59 && c <= 23 && d <= 59,

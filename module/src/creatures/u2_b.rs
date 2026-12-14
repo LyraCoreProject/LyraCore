@@ -68,17 +68,30 @@ fn source(ctx: &ReducerContext, guid: u64) -> u64 {
 }
 
 pub(crate) fn slot(ctx: &ReducerContext, guid: u64) -> Option<CreatureFormation> {
-    if let Some(row) = ctx.db.game_patrol_member().creature_guid().find(guid) {
-        return (row.leader_guid != 0).then(|| row.slot());
+    effective_slot(
+        ctx.db.game_patrol_member().creature_guid().find(guid),
+        || {
+            let spawn = ctx.db.game_creature_spawn().guid().find(guid)?;
+            if super::students::unlinked(ctx, &spawn) {
+                return None;
+            }
+            ctx.db
+                .game_creature_formation()
+                .source_guid()
+                .find(super::source_of(&spawn))
+        },
+    )
+}
+
+// A scripted leave shadows the imported group until this map copy is cleared.
+fn effective_slot(
+    change: Option<PatrolMember>,
+    imported: impl FnOnce() -> Option<CreatureFormation>,
+) -> Option<CreatureFormation> {
+    match change {
+        None => imported(),
+        Some(row) => (row.leader_guid != 0).then(|| row.slot()),
     }
-    let spawn = ctx.db.game_creature_spawn().guid().find(guid)?;
-    if super::students::unlinked(ctx, &spawn) {
-        return None;
-    }
-    ctx.db
-        .game_creature_formation()
-        .source_guid()
-        .find(super::source_of(&spawn))
 }
 
 pub(crate) fn members(ctx: &ReducerContext, instance: u64, leader: u64) -> Vec<CreatureFormation> {
@@ -332,4 +345,26 @@ fn only_the_original_leader_disbands_the_whole_formation() {
     };
     assert_eq!(departed(11), [11]);
     assert_eq!(departed(10), [10, 11, 12]);
+}
+
+#[test]
+fn scripted_join_and_leave_override_the_condition_leader_for_one_copy() {
+    let changed = |leader_guid| PatrolMember {
+        creature_guid: 3001,
+        source_guid: 101,
+        instance_id: 3,
+        leader_guid,
+        distance: 0.0,
+        angle: 0.0,
+        options: 2,
+        respawn_in_formation: false,
+    };
+    let imported = || Some(changed(100).slot());
+    assert_eq!(effective_slot(None, imported).unwrap().leader_guid, 100);
+    assert!(effective_slot(Some(changed(0)), imported).is_none());
+    let joined = effective_slot(Some(changed(200)), imported).unwrap();
+    assert_eq!((joined.source_guid, joined.leader_guid), (101, 200));
+    let departing = departing_members(joined, |_| panic!("a follower cannot disband the group"));
+    assert_eq!(departing.len(), 1);
+    assert_eq!(departing[0].source_guid, 101);
 }

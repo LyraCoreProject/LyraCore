@@ -94,6 +94,8 @@ mod view;
 pub(crate) mod visibility;
 mod who;
 mod world;
+pub(crate) use transport::create as ship_descriptor;
+pub(crate) use world::unit_descriptor;
 
 // `module/build.rs` names `character_owned!` and `game_tick_pass!` markers by their top-level module.
 pub(crate) use instance_shard::{

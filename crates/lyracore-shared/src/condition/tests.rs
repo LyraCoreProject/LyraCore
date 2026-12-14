@@ -168,7 +168,12 @@ impl ConditionFacts for Facts {
         (who == Subject::Source).then_some(7)
     }
     fn flag_field(&mut self, who: Subject, field: u32) -> Option<u32> {
-        (field == 147).then_some(if who == Subject::Source { 2 } else { 0 })
+        match field {
+            147 => Some(if who == Subject::Source { 2 } else { 0 }),
+            0x20 => Some(0x21),
+            0x501 => Some(0x80),
+            _ => None,
+        }
     }
 
     fn reaction_to(&mut self, from: Subject, to: Subject) -> Option<u8> {
@@ -397,7 +402,8 @@ fn unsupported_missing_cyclic_and_invalid_conditions_stay_unavailable_under_nega
         row(ConditionKind::LastWaypoint, 7, 3),
         row(ConditionKind::Reaction, 8, 0),
         row(ConditionKind::Reaction, 4, 3),
-        row(ConditionKind::HasFlag, 999, 2),
+        row(ConditionKind::HasFlag, 0x502, 2),
+        row(ConditionKind::HasFlag, 3, 2),
         row(ConditionKind::Unsupported(99), 0, 0),
         row(ConditionKind::Not, 99, 0),
         row(ConditionKind::Not, 2, 0),
@@ -822,4 +828,30 @@ fn movement_conditions_read_the_source_and_compare_the_authored_point_first() {
         let rows = HashMap::from([(1, row(ConditionKind::from_code(32), point, op))]);
         assert_eq!(eval(1, &mut facts, &rows), Ok(pass));
     }
+}
+
+#[test]
+fn has_flag_uses_the_selected_sources_descriptor_size_and_any_matching_bit() {
+    let mut facts = Facts::default();
+    for (field, mask, swap, expected) in [
+        (0x20, 0x30, false, true),
+        (0x20, 0x10, false, false),
+        (0x501, 0x80, false, false),
+        (0x501, 0x80, true, true),
+    ] {
+        let mut test = row(ConditionKind::HasFlag, field, mask);
+        if swap {
+            test.flags = flag::SWAP_TARGETS;
+        }
+        assert_eq!(evaluate(1, &mut facts, |_| Some(test)), Ok(expected));
+    }
+    facts.source.as_mut().unwrap().kind = ObjectKind::GameObject;
+    assert_eq!(
+        evaluate(1, &mut facts, |_| Some(row(
+            ConditionKind::HasFlag,
+            0x20,
+            1
+        ))),
+        Ok(false)
+    );
 }

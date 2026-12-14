@@ -2004,6 +2004,7 @@ mod swing_check_tests {
             swing_interval_ms: 0,
             offhand_swing_interval_ms: 0,
             unreachable_since_ms: 0,
+            chase_failed: false,
         }
     }
 

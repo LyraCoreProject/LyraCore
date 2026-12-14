@@ -1583,6 +1583,54 @@ pub(crate) fn spawn_respawn_secs(
     low + u32::try_from(u64::from(draw) % span).expect("a remainder below the span fits in u32")
 }
 
+/// GameObject::getLootState is independent of the visible GO_STATE and summon lifetime.
+pub(crate) fn loot_state(ctx: &ReducerContext, object: &GameObject, kind: u8) -> u8 {
+    use script::game_script_object_pending;
+    let pending = ctx
+        .db
+        .game_script_object_pending()
+        .go_guid()
+        .find(object.guid)
+        .is_some_and(|row| row.respawn_secs.is_some());
+    let restocking = kind == go_type::CHEST && chest::restocking(ctx, object.guid);
+    loot_state_for(kind, object.state, pending, restocking, || match kind {
+        go_type::DOOR | go_type::BUTTON => door_or_button_active(ctx, object.guid),
+        go_type::CHEST => opened_phase(ctx, object) == ChestPhase::Opened,
+        go_type::GOOBER => object.state != 0,
+        go_type::FISHING_NODE | go_type::FISHING_HOLE => loot_window_open(ctx, object.guid),
+        _ => false,
+    })
+}
+
+fn loot_state_for(
+    kind: u8,
+    state: u8,
+    pending: bool,
+    restocking: bool,
+    active: impl FnOnce() -> bool,
+) -> u8 {
+    if pending {
+        3
+    } else if restocking || (kind == go_type::FISHING_NODE && state == 0) {
+        0
+    } else if active() {
+        2
+    } else {
+        1
+    }
+}
+
+#[test]
+fn loot_state_distinguishes_waiting_bobbers_restock_and_queued_deactivation() {
+    use go_type::{CHEST, DOOR, FISHING_NODE};
+    assert_eq!(loot_state_for(FISHING_NODE, 0, false, false, || false), 0);
+    assert_eq!(loot_state_for(FISHING_NODE, 1, false, false, || false), 1);
+    assert_eq!(loot_state_for(CHEST, 0, false, true, || true), 0);
+    assert_eq!(loot_state_for(CHEST, 0, false, false, || true), 2);
+    assert_eq!(loot_state_for(DOOR, 1, false, false, || false), 1);
+    assert_eq!(loot_state_for(DOOR, 0, true, false, || true), 3);
+}
+
 /// Where a chest stands in its use, read from its row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ChestPhase {
@@ -2710,6 +2758,16 @@ struct InteractionBounds {
 }
 
 impl InteractionBounds {
+    fn new(go: &GameObject, tmpl: &GameObjectTemplate) -> Self {
+        let size = if tmpl.size > 0.0 { tmpl.size } else { 1.0 };
+        Self {
+            min: [tmpl.bound_min_x, tmpl.bound_min_y, tmpl.bound_min_z].map(|v| v * size),
+            max: [tmpl.bound_max_x, tmpl.bound_max_y, tmpl.bound_max_z].map(|v| v * size),
+            rotation: [go.rotation_0, go.rotation_1, go.rotation_2, go.rotation_3],
+            yaw: go.orientation,
+        }
+    }
+
     fn contains(&self, delta: [f32; 3], radius: f32) -> bool {
         if self.min == [0.0; 3] && self.max == [0.0; 3] {
             return delta.iter().map(|v| v * v).sum::<f32>() <= radius * radius;
@@ -2718,6 +2776,19 @@ impl InteractionBounds {
         crate::go_collider::local_point(delta, [0.0; 3], self.rotation, self.yaw, 1.0).is_some_and(
             |p| (0..3).all(|i| p[i] >= self.min[i] - radius && p[i] <= self.max[i] + radius),
         )
+    }
+
+    fn use_model(&mut self, vertices: impl IntoIterator<Item = [f32; 3]>, scale: f32) {
+        let mut vertices = vertices.into_iter();
+        let Some(first) = vertices.next() else { return };
+        self.min = first.map(|v| v * scale);
+        self.max = self.min;
+        for point in vertices {
+            for (i, v) in point.into_iter().enumerate() {
+                self.min[i] = self.min[i].min(v * scale);
+                self.max[i] = self.max[i].max(v * scale);
+            }
+        }
     }
 
     fn sight_target(&self, origin: [f32; 3]) -> [f32; 3] {
@@ -2732,6 +2803,38 @@ impl InteractionBounds {
                 .unwrap_or_default();
         std::array::from_fn(|i| origin[i] + offset[i])
     }
+}
+
+/// GameObject::GetLosCheckPosition prefers display bounds, then collision geometry.
+pub(crate) fn sight_target(ctx: &ReducerContext, go: &GameObject) -> Option<[f32; 3]> {
+    use crate::go_model::game_go_model;
+    let template = ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(go.template_entry)?;
+    let mut bounds = InteractionBounds::new(go, &template);
+    if bounds.min == [0.0; 3] && bounds.max == [0.0; 3] {
+        if let Some(model) = ctx.db.game_go_model().entry().find(go.template_entry) {
+            if let Ok(triangles) = lyracore_shared::vmap::decode(&model.blob) {
+                bounds.use_model(triangles.iter().flat_map(|t| t.verts), model.scale);
+            }
+        }
+    }
+    Some(bounds.sight_target([go.x, go.y, go.z]))
+}
+
+#[test]
+fn sight_uses_the_scaled_collision_center_when_display_bounds_are_missing() {
+    let mut bounds = InteractionBounds {
+        min: [0.0; 3],
+        max: [0.0; 3],
+        rotation: [0.0; 4],
+        yaw: 0.0,
+    };
+    assert_eq!(bounds.sight_target([5.0; 3]), [5.0, 5.0, 6.0]);
+    bounds.use_model([[1.0, -1.0, 2.0], [3.0, 1.0, 4.0]], 2.0);
+    assert_eq!(bounds.sight_target([5.0; 3]), [9.0, 5.0, 11.0]);
 }
 
 // Object.cpp, IsWithinLOSInMap. Overlapping objects already have sight.
@@ -2794,13 +2897,7 @@ fn reachable_go(
             "chest is restocking",
         )));
     }
-    let size = if tmpl.size > 0.0 { tmpl.size } else { 1.0 };
-    let bounds = InteractionBounds {
-        min: [tmpl.bound_min_x, tmpl.bound_min_y, tmpl.bound_min_z].map(|v| v * size),
-        max: [tmpl.bound_max_x, tmpl.bound_max_y, tmpl.bound_max_z].map(|v| v * size),
-        rotation: [go.rotation_0, go.rotation_1, go.rotation_2, go.rotation_3],
-        yaw: go.orientation,
-    };
+    let bounds = InteractionBounds::new(&go, &tmpl);
     let delta = [at.x - go.x, at.y - go.y, at.z - go.z];
     let within = match lock_spell_range(ctx, &player, &tmpl) {
         Some(radius) if tmpl.type_id == SPELL_FOCUS => {

@@ -2414,6 +2414,7 @@ pub fn debug_stage_eventai_revision_fixture(
                 swing_interval_ms: 0,
                 offhand_swing_interval_ms: 0,
                 unreachable_since_ms: 0,
+                chase_failed: false,
             },
         );
     }

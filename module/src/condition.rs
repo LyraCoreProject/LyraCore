@@ -57,6 +57,11 @@ pub(crate) enum Party {
 enum Body {
     Unit(Box<WorldEntity>),
     Object(Box<GameObject>),
+    Ship {
+        entry: u32,
+        pose: crate::transport::timetable::Pose,
+        moving: bool,
+    },
     Gone,
 }
 
@@ -157,7 +162,21 @@ impl<'a> Check<'a> {
                     .game_gameobject()
                     .guid()
                     .find(guid)
-                    .map_or(Body::Gone, |object| Body::Object(Box::new(object))),
+                    .map(|object| Body::Object(Box::new(object)))
+                    .or_else(|| {
+                        let ship = crate::transport::find(self.ctx, guid)?;
+                        let timetable = crate::transport::timetable(self.ctx, &ship)?;
+                        let at = crate::transport::path_progress_ms(
+                            &ship,
+                            crate::time::now_ms(self.ctx),
+                        );
+                        Some(Body::Ship {
+                            entry: ship.entry,
+                            pose: timetable.pose(at),
+                            moving: timetable.moving(at),
+                        })
+                    })
+                    .unwrap_or(Body::Gone),
             };
             self.bodies[index] = Some(body);
         }
@@ -167,7 +186,7 @@ impl<'a> Check<'a> {
     fn unit(&mut self, who: Subject) -> Option<&WorldEntity> {
         match self.body(who)? {
             Body::Unit(unit) => Some(unit.as_ref()),
-            Body::Object(_) | Body::Gone => None,
+            Body::Object(_) | Body::Ship { .. } | Body::Gone => None,
         }
     }
 
@@ -219,9 +238,92 @@ impl<'a> Check<'a> {
                 object.instance_id,
                 [object.x, object.y, object.z],
             ),
+            Body::Ship { pose, .. } => (pose.map_id, 0, pose.position),
             Body::Gone => return None,
         })
     }
+}
+
+// Read common words directly and include live links sent after the initial CREATE.
+fn unit_field(ctx: &ReducerContext, unit: &WorldEntity, field: u16) -> Option<u32> {
+    use lyracore_protocol::codec::update_mask::idx;
+    let guid_word = |base: u16, guid: u64| (guid >> (32 * (field - base))) as u32;
+    Some(match field {
+        idx::OBJECT_SCALE_X => unit.scale_x.to_bits(),
+        idx::UNIT_FLAGS => unit.unit_flags,
+        idx::UNIT_NPC_FLAGS => unit.npc_flags,
+        idx::UNIT_DYNAMIC_FLAGS => unit.dynamic_flags,
+        idx::UNIT_HEALTH => unit.health,
+        idx::UNIT_MAXHEALTH => unit.max_health,
+        idx::UNIT_LEVEL => unit.level,
+        idx::UNIT_DISPLAYID => unit.display_id,
+        idx::UNIT_FACTIONTEMPLATE => unit.faction_template,
+        idx::UNIT_BYTES_0 => unit.unit_bytes_0,
+        idx::UNIT_BYTES_1 => unit.unit_bytes_1,
+        idx::UNIT_BYTES_2 => unit.unit_bytes_2,
+        idx::UNIT_AURASTATE => unit.aura_state,
+        // BuildValuesUpdate converts these floats to integers only for the wire.
+        i if (idx::PLAYER_FIELD_POSSTAT0..idx::PLAYER_FIELD_RESISTANCEBUFFMODSPOSITIVE)
+            .contains(&i) =>
+        {
+            let offset = usize::from(i - idx::PLAYER_FIELD_POSSTAT0);
+            let bonus = [
+                unit.sheet_str_bonus,
+                unit.sheet_agi_bonus,
+                unit.sheet_sta_bonus,
+                unit.sheet_int_bonus,
+                unit.sheet_spi_bonus,
+            ][offset % 5];
+            let value = if offset < 5 {
+                bonus.max(0)
+            } else {
+                bonus.min(0)
+            };
+            (value as f32).to_bits()
+        }
+        i if (idx::UNIT_RESISTANCES..idx::UNIT_RESISTANCES + 7).contains(&i)
+            || (idx::PLAYER_FIELD_RESISTANCEBUFFMODSPOSITIVE
+                ..idx::PLAYER_FIELD_MOD_DAMAGE_DONE_POS)
+                .contains(&i) =>
+        {
+            use crate::game_aura;
+            let auras = ctx
+                .db
+                .game_aura()
+                .by_target()
+                .filter(unit.guid)
+                .collect::<Vec<_>>();
+            let values = crate::modifiers::resistance_values(ctx, unit, &auras);
+            if i >= idx::PLAYER_FIELD_RESISTANCEBUFFMODSNEGATIVE {
+                values.malus[usize::from(i - idx::PLAYER_FIELD_RESISTANCEBUFFMODSNEGATIVE)]
+                    .to_bits()
+            } else if i >= idx::PLAYER_FIELD_RESISTANCEBUFFMODSPOSITIVE {
+                values.buff[usize::from(i - idx::PLAYER_FIELD_RESISTANCEBUFFMODSPOSITIVE)].to_bits()
+            } else {
+                values.total[usize::from(i - idx::UNIT_RESISTANCES)]
+            }
+        }
+        idx::PLAYER_DUEL_TEAM => crate::duel::active_duel_of(ctx, unit.guid).map_or(0, |duel| {
+            if duel.initiator_guid == unit.guid {
+                1
+            } else {
+                2
+            }
+        }),
+        i if (idx::PLAYER_DUEL_ARBITER..idx::PLAYER_FLAGS).contains(&i) => guid_word(
+            idx::PLAYER_DUEL_ARBITER,
+            crate::duel::duel_involving(ctx, unit.guid).map_or(0, |duel| duel.flag_guid),
+        ),
+        i if (idx::PLAYER_FIELD_COMBO_TARGET..idx::PLAYER_XP).contains(&i) => guid_word(
+            idx::PLAYER_FIELD_COMBO_TARGET,
+            crate::combo::held(ctx, unit.guid).map_or(0, |combo| combo.target_guid),
+        ),
+        i if unit.is_player() && (idx::UNIT_SUMMON..idx::UNIT_CHARMEDBY).contains(&i) => guid_word(
+            idx::UNIT_SUMMON,
+            crate::creatures::pet::pet_of(ctx, unit.guid).map_or(0, |pet| pet.guid),
+        ),
+        _ => crate::native::unit_descriptor(ctx, unit)?.field_value(field),
+    })
 }
 
 fn object_faction(ctx: &ReducerContext, object: &GameObject) -> u32 {
@@ -272,6 +374,7 @@ impl Body {
                 OBJECT_RADIUS,
                 None,
             ),
+            Self::Ship { pose, .. } => (pose.map_id, 0, pose.position.into(), OBJECT_RADIUS, None),
             Self::Gone => return None,
         };
         let within = |(x, y, z): (f32, f32, f32), other_size: f32| {
@@ -443,6 +546,13 @@ impl ConditionFacts for Check<'_> {
                 alive: true,
                 ..SubjectFacts::default()
             }),
+            Some(Body::Ship { entry, .. }) => Some(SubjectFacts {
+                kind: ObjectKind::GameObject,
+                entry: *entry,
+                gender: GENDER_NONE,
+                alive: true,
+                ..SubjectFacts::default()
+            }),
             Some(Body::Gone) | None => None,
         };
         self.subjects[slot(who)] = Some(facts);
@@ -463,7 +573,7 @@ impl ConditionFacts for Check<'_> {
         let ctx = self.ctx;
         match self.body(who)? {
             Body::Unit(unit) => Some(crate::combat::reach::bounding_radius(ctx, unit)),
-            Body::Object(_) => Some(0.389),
+            Body::Object(_) | Body::Ship { .. } => Some(0.389),
             Body::Gone => None,
         }
     }
@@ -490,8 +600,6 @@ impl ConditionFacts for Check<'_> {
     }
 
     fn object_loot_state(&mut self, who: Subject) -> Option<u8> {
-        use crate::gameobject::game_gameobject_template;
-        use lyracore_shared::constants::go_type;
         let ctx = self.ctx;
         let object = self.object(who)?;
         if object.despawned {
@@ -502,13 +610,7 @@ impl ConditionFacts for Check<'_> {
             .game_gameobject_template()
             .entry()
             .find(object.template_entry)?;
-        let activated = match template.type_id {
-            go_type::DOOR | go_type::BUTTON => {
-                crate::gameobject::door_or_button_active(ctx, object.guid)
-            }
-            _ => object.state != 0 || object.respawn_at_micros != 0,
-        };
-        Some(if activated { 2 } else { 1 })
+        Some(crate::gameobject::loot_state(ctx, object, template.type_id))
     }
 
     fn saved_variable(&mut self, index: u32) -> Option<u32> {
@@ -594,6 +696,8 @@ impl ConditionFacts for Check<'_> {
         let ctx = self.ctx;
         match self.body(who)? {
             Body::Gone => None,
+            Body::Ship { moving, .. } => Some(*moving),
+            // Only ShipTransport overrides WorldObject::IsMoving, even for elevators.
             Body::Object(_) => Some(false),
             Body::Unit(unit) => Some(
                 unit.movement_flags & lyracore_shared::movement_flags::MASK_MOVING != 0
@@ -635,10 +739,27 @@ impl ConditionFacts for Check<'_> {
         }
         let radii = self.bounding_radius(source)? + self.bounding_radius(target)?;
         let distance_sq = (x - tx).powi(2) + (y - ty).powi(2) + (z - tz).powi(2);
-        Some(
-            distance_sq < radii * radii
-                || crate::nav::has_los(self.ctx, map, instance, (x, y, z), (tx, ty, tz)),
-        )
+        if distance_sq < radii * radii {
+            return Some(true);
+        }
+        // WorldObject::IsWithinLOSAtPosition adds the source collision height.
+        // Only GameObject overrides the target's one-yard GetLosCheckPosition.
+        let ctx = self.ctx;
+        let height = self.unit(source).map_or(1.0, |unit| {
+            crate::combat::reach::collision_height(ctx, unit)
+        });
+        let end = if let Some(object) = self.object(target) {
+            crate::gameobject::sight_target(ctx, object)?
+        } else {
+            [tx, ty, tz + 1.0]
+        };
+        Some(crate::nav::has_los(
+            ctx,
+            map,
+            instance,
+            (x, y, z + height),
+            end.into(),
+        ))
     }
 
     fn position(&mut self, who: Subject) -> Option<[f32; 3]> {
@@ -696,9 +817,18 @@ impl ConditionFacts for Check<'_> {
 
     fn cant_path_to_victim(&mut self, source: Subject) -> Option<bool> {
         let guid = self.unit(source)?.guid;
-        Some(crate::creatures::spell_list::cant_path_to_victim(
-            self.ctx, guid,
-        ))
+        use crate::game_melee_attack;
+        Some(
+            self.ctx
+                .db
+                .game_melee_attack()
+                .attacker_guid()
+                .find(guid)
+                .is_some_and(|attack| {
+                    attack.cant_path_to_victim()
+                        && !crate::creatures::spell_list::holds_position(self.ctx, guid)
+                }),
+        )
     }
     fn last_waypoint(&mut self, source: Subject) -> Option<u32> {
         let guid = self.unit(source)?.guid;
@@ -707,15 +837,33 @@ impl ConditionFacts for Check<'_> {
     fn flag_field(&mut self, source: Subject, field: u32) -> Option<u32> {
         use lyracore_protocol::codec::update_mask::idx;
         let ctx = self.ctx;
-        match u16::try_from(field).ok()? {
-            idx::GAMEOBJECT_FLAGS => Some(
-                crate::native::object::view(ctx, self.object(source)?)
+        let field = u16::try_from(field).ok()?;
+        match self.body(source)? {
+            Body::Unit(unit) => unit_field(ctx, unit, field),
+            Body::Object(object) => {
+                let view = crate::native::object::view(ctx, object).ok()?;
+                Some(match field {
+                    idx::GAMEOBJECT_FLAGS => view.flags,
+                    idx::GAMEOBJECT_FACTION => object_faction(ctx, object),
+                    index if (idx::GAMEOBJECT_ROTATION..idx::GAMEOBJECT_STATE).contains(&index) => {
+                        [
+                            view.rotation_0,
+                            view.rotation_1,
+                            view.rotation_2,
+                            view.rotation_3,
+                        ][usize::from(index - idx::GAMEOBJECT_ROTATION)]
+                        .to_bits()
+                    }
+                    _ => lyracore_protocol::codec::build_gameobject_create_object(&view)
+                        .field_value(field),
+                })
+            }
+            Body::Ship { entry, .. } => Some(
+                crate::native::ship_descriptor(ctx, crate::transport::guid(*entry))
                     .ok()?
-                    .flags,
+                    .field_value(field),
             ),
-            idx::UNIT_FLAGS => Some(self.unit(source)?.unit_flags),
-            idx::UNIT_NPC_FLAGS => Some(self.unit(source)?.npc_flags),
-            _ => None,
+            Body::Gone => None,
         }
     }
 

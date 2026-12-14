@@ -214,6 +214,11 @@ impl ObjectCreate {
         self.guid
     }
 
+    /// The descriptor word before the CREATE mask omits zero values.
+    pub fn field_value(&self, index: u16) -> u32 {
+        self.fields.get(index).unwrap_or_default()
+    }
+
     pub fn set_melee_victim(&mut self, victim: u64) {
         if let CreateMovement::Living { melee_victim, .. } = &mut self.movement {
             *melee_victim = (victim != 0).then_some(victim);

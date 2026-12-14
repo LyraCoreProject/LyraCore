@@ -3,7 +3,7 @@ use spacetimedb::ReducerContext;
 
 use crate::WorldEntity;
 
-pub(super) fn create(ctx: &ReducerContext, guid: u64) -> Result<codec::ObjectCreate, String> {
+pub(crate) fn create(ctx: &ReducerContext, guid: u64) -> Result<codec::ObjectCreate, String> {
     let transport =
         crate::transport::find(ctx, guid).ok_or("AOI Grant refers to missing Transport")?;
     let now_ms = crate::time::now_ms(ctx);
