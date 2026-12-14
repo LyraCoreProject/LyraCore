@@ -2286,12 +2286,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/world/dragons_of_nightmare/boss_dragon_of_nightmare.cpp:276 `npc_dream_fog` (GetAI_npc_dream_fog). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 15233 Vekniss Guardian: missing the Impale assist, where each other living guardian within 45 yards in line of sight runs at 2.5 times its run speed to a guardian that drops below a quarter of health and casts Impale on arrival; vmangos C++ AI `mob_vekniss_guardian`. Bucket 2: C++ script_name. Instance population 531, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ script_name: src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_sartura.cpp:610 `mob_vekniss_guardian` (GetAI_mob_vekniss_guardian). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 15334 Giant Eye Tentacle: missing casts, movement or combat controls; vmangos C++ AI `mob_giant_eye_tentacle`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"

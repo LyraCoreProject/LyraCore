@@ -239,6 +239,13 @@ impl<'a> CtxWorld<'a> {
         let victim = self.ctx.db.game_world_entity().guid().find(target)?;
         let now_micros = crate::time::now_micros(self.ctx);
         let leg = self.leg_of(&c);
+        // ImpaleAssist owns the point move until MovementInform resumes the chase.
+        if c.entry == 15233
+            && c.map_id == 531
+            && leg.as_ref().is_some_and(|s| s.inform_point == Some(1))
+        {
+            return None;
+        }
         let victim_leg = self.leg_of(&victim);
         let at = crate::world::position_on_leg(&c, leg.as_ref(), now_micros);
         let victim_at = crate::world::position_on_leg(&victim, victim_leg.as_ref(), now_micros);

@@ -695,6 +695,7 @@ pub(crate) fn movement_inform(
         crate::creatures::maws::arrived(ctx, &creature, point);
         crate::creatures::magrami::arrived(ctx, &creature, point);
         crate::creatures::mandokir::arrived(ctx, &creature, point);
+        crate::creatures::vekniss::arrived(ctx, &creature, point);
         piznik::arrived(ctx, &creature, point);
         crate::creatures::festival::arrived(ctx, &creature, point);
         crate::gameobject::deadmines::overseer_arrived(ctx, &creature, point);
