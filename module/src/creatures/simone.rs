@@ -43,13 +43,25 @@ pub struct SimonePair {
 }
 crate::outside_table_catalog!(game_simone_pair);
 
-pub(crate) fn option(ctx: &ReducerContext, npc: &WorldEntity, player: u64) -> Option<&'static str> {
-    (npc.npc_flags & GOSSIP != 0 && quest::quest_is_incomplete(ctx, player, STAVE))
+pub(crate) fn stave_challenge(
+    ctx: &ReducerContext,
+    npc: &WorldEntity,
+    player: u64,
+) -> Option<&'static str> {
+    challenge(
+        npc.entry,
+        npc.npc_flags,
+        quest::quest_is_incomplete(ctx, player, STAVE),
+    )
+}
+
+fn challenge(entry: u32, flags: u32, incomplete: bool) -> Option<&'static str> {
+    (matches!(entry, ENTRY | super::artorius::FRANKLIN) && flags & GOSSIP != 0 && incomplete)
         .then_some("Show me your real face, demon.")
 }
 
 pub(crate) fn begin(ctx: &ReducerContext, npc: WorldEntity, player: u64) {
-    if option(ctx, &npc, player).is_none()
+    if stave_challenge(ctx, &npc, player).is_none()
         || ctx.db.game_simone_reveal().actor().find(npc.guid).is_some()
     {
         return;
@@ -276,6 +288,19 @@ crate::game_hook!(on_damage_taken, fn precious_damaged(ctx, payload) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn franklin_and_simone_offer_the_challenge_only_while_stave_is_incomplete() {
+        for entry in [14529, 14527] {
+            assert_eq!(
+                challenge(entry, GOSSIP, true),
+                Some("Show me your real face, demon.")
+            );
+            assert_eq!(challenge(entry, GOSSIP, false), None);
+            assert_eq!(challenge(entry, 0, true), None);
+        }
+        assert_eq!(challenge(14534, GOSSIP, true), None);
+    }
 
     #[test]
     fn simone_shouts_once_at_five_seconds_and_reveals_strictly_after_ten() {

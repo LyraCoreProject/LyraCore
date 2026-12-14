@@ -563,6 +563,12 @@ pub mod localized_text {
     pub const SYSTEM: u32 = 22;
     pub const GREETING_CREATURE: u32 = 23;
     pub const GREETING_OBJECT: u32 = 24;
+    pub const GOSSIP: u32 = 25;
+
+    // ObjectMgr::LoadGossipMenuItemsLocales uses MAKE_PAIR32(menu_id, id).
+    pub fn gossip_option(menu: u16, slot: u16) -> u32 {
+        u32::from(menu) | (u32::from(slot) << 16)
+    }
 
     pub fn key(field: u32, entry: u32) -> u64 {
         (u64::from(field) << 32) | u64::from(entry)

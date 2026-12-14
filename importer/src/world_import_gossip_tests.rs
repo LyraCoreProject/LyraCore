@@ -535,6 +535,40 @@ fn emissary_reports_are_imported_only_with_the_emissary() {
     check(true);
 }
 
+fn scripted_greeting(entry: u32, text: u32) {
+    let source = source();
+    edit_source(&source, &format!("
+        INSERT INTO creature_template (entry, gossip_menu_id, patch, npc_flags) VALUES ({entry}, 0, 10, 1);
+        UPDATE npc_text SET ID = {text} WHERE ID = 68;
+    "));
+    let args = crate::cli::world_import_args([
+        "--dump",
+        "fixture.sqlite",
+        "--family",
+        "gossip",
+        "--world-profile",
+        "full-world",
+    ]);
+    let plan = plan_with_scripts(&source, &args, &BTreeSet::new()).unwrap();
+    assert!(crate::load::loaded_text(&plan.loads, "game_npc_text_slot")
+        .iter()
+        .any(|row| row.contains(&format!("text_id={text},slot_index=3,"))));
+}
+
+#[test]
+fn messenger_alone_imports_the_invasion_greeting_and_zone_reports() {
+    for text in [8434, 8573, 8481, 8594] {
+        scripted_greeting(16359, text);
+    }
+}
+
+#[test]
+fn either_res_fixer_imports_the_repair_greeting() {
+    for entry in [13856, 13857] {
+        scripted_greeting(entry, 6440);
+    }
+}
+
 #[test]
 fn plucky_imports_both_phrase_texts_without_a_menu_or_npc_flags() {
     let source = source();
@@ -659,15 +693,21 @@ fn an_option_keeps_its_point_of_interest_and_female_label_beside_its_row() {
         rows("game_point_of_interest"),
         ["entry=600,x=-8885.5,y=640,icon=6,flags=99,data=0,name='Stormwind Bank'"]
     );
+    use localized_text::{gossip_option, key, GOSSIP, MALE};
+    let directions = key(GOSSIP, gossip_option(900, 2));
+    let coded = key(GOSSIP, gossip_option(900, 9));
+    let default_option = key(GOSSIP, gossip_option(0, 0));
+    let greeting = key(MALE, 50);
     // Option 900:2 is entry 100's first row and menu 900's first; 900:7 has a female label.
     assert_eq!(
-        &rows("game_gossip_option_detail")[..5],
+        &rows("game_gossip_option_detail")[..6],
         [
-            "id=1,scope=0,owner=1,poi_id=600,male_text='',female_text='',npc_flags=0,coded=false",
-            "id=2,scope=0,owner=2,poi_id=0,male_text='',female_text='',npc_flags=0,coded=true",
-            "id=3,scope=1,owner=1,poi_id=600,male_text='',female_text='',npc_flags=1,coded=false",
-            "id=4,scope=1,owner=2,poi_id=0,male_text='雪''s greeting',female_text='NULL',npc_flags=4,coded=false",
-            "id=5,scope=1,owner=3,poi_id=0,male_text='',female_text='',npc_flags=1,coded=true",
+            format!("id=1,scope=0,owner=1,poi_id=600,male_text='123',female_text='',npc_flags=0,coded=false,label_key={directions}"),
+            format!("id=2,scope=0,owner=2,poi_id=0,male_text='123',female_text='',npc_flags=0,coded=true,label_key={coded}"),
+            format!("id=3,scope=0,owner=3,poi_id=0,male_text='123',female_text='',npc_flags=0,coded=false,label_key={default_option}"),
+            format!("id=4,scope=1,owner=1,poi_id=600,male_text='123',female_text='',npc_flags=1,coded=false,label_key={directions}"),
+            format!("id=5,scope=1,owner=2,poi_id=0,male_text='雪''s greeting',female_text='NULL',npc_flags=4,coded=false,label_key={greeting}"),
+            format!("id=6,scope=1,owner=3,poi_id=0,male_text='123',female_text='',npc_flags=1,coded=true,label_key={coded}"),
         ]
     );
     let manifest: serde_json::Value =
@@ -866,8 +906,8 @@ fn profile_masks_survive_even_without_a_point_or_female_label() {
         .unwrap()
         .contains("action=1,action_menu_id=0,cond_type=9,"));
     let details = crate::load::loaded_text(&loads, "game_gossip_option_detail");
-    assert!(details.iter().any(|detail| detail.ends_with(
-        "scope=1,owner=5,poi_id=0,male_text='',female_text='',npc_flags=64,coded=false"
+    assert!(details.iter().any(|detail| detail.contains(
+        "scope=1,owner=5,poi_id=0,male_text='123',female_text='',npc_flags=64,coded=false,"
     )));
 }
 

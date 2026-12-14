@@ -10,6 +10,11 @@ const SOURCES: &[(&str, &str, &[(u32, &str)])] = &[
     ),
     ("locales_gameobject", "entry", &[(GAMEOBJECT, "name_loc")]),
     (
+        "locales_gossip_menu_option",
+        "menu_id",
+        &[(GOSSIP, "option_text_loc")],
+    ),
+    (
         "locales_item",
         "entry",
         &[(ITEM, "name_loc"), (DESCRIPTION, "description_loc")],
@@ -63,7 +68,12 @@ pub(super) fn load(dump: &(impl TableRows + ?Sized)) -> Result<TableLoad> {
                 } else {
                     field
                 };
-                let mut row = Row::new().with("id", key(field, record.number(id)?));
+                let entry = if field == GOSSIP {
+                    gossip_option(record.number(id)?, record.number("id")?)
+                } else {
+                    record.number(id)?
+                };
+                let mut row = Row::new().with("id", key(field, entry));
                 let mut present = false;
                 for (i, column) in columns.iter().enumerate() {
                     let text = record.optional_text(column)?.unwrap_or_default();
@@ -83,6 +93,9 @@ pub(super) fn load(dump: &(impl TableRows + ?Sized)) -> Result<TableLoad> {
 pub(super) fn fixture(connection: &rusqlite::Connection) {
     for &(table, id, fields) in SOURCES {
         let mut columns = vec![format!("{id} INTEGER")];
+        if table == "locales_gossip_menu_option" {
+            columns.push("id INTEGER".into());
+        }
         if table == "quest_greeting" {
             columns.push("type INTEGER".into());
         }
@@ -105,6 +118,30 @@ fn creature_names_and_titles_keep_independent_locale_slots() {
     assert_eq!(rows.len(), 2);
     assert!(rows[0].contains("loc2='Vermine kobold',loc3=''"));
     assert!(rows[1].contains("loc2='',loc3='Händler'"));
+}
+
+#[test]
+fn translated_options_keep_the_source_slot_including_menu_zero() {
+    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    fixture(&connection);
+    connection
+        .execute_batch(
+            "INSERT INTO locales_gossip_menu_option (menu_id,id,option_text_loc3)
+        VALUES (0,0,'Standard'),(900,2,'Weg'),(900,9,'Passwort')",
+        )
+        .unwrap();
+    let source = crate::world_source::WorldSource::fixture(connection);
+    let rows = load(&source).unwrap().text();
+    for (entry, label) in [
+        (0, "Standard"),
+        (900 + (2 << 16), "Weg"),
+        (900 + (9 << 16), "Passwort"),
+    ] {
+        assert!(rows.iter().any(
+            |row| row.starts_with(&format!("id={},", key(GOSSIP, entry)))
+                && row.contains(&format!("loc3='{label}'"))
+        ));
+    }
 }
 
 #[test]

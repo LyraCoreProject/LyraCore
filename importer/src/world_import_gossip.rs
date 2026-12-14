@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use lyracore_shared::condition::flag;
-use lyracore_shared::constants::{gossip_condition, gossip_option};
+use lyracore_shared::constants::{gossip_condition, gossip_option, localized_text};
 use lyracore_shared::eventai::{gossip_script_scope, ScriptTable};
 
 use super::*;
@@ -18,6 +18,7 @@ struct OptionRow {
     script: u32,
     point: u32,
     coded: bool,
+    label_key: u64,
     male_label: String,
     female_label: String,
 }
@@ -194,20 +195,19 @@ impl SideRows {
             self.scripts.push(scope, row_id, 0, option.script);
         }
         let profile = scope == gossip_script_scope::PROFILE_OPTION;
-        if profile || option.coded || option.point != 0 || !option.female_label.is_empty() {
-            let id = self.details.len() + 1;
-            self.details.push(
-                NamedRow::new()
-                    .with("id", id)
-                    .with("scope", scope)
-                    .with("owner", row_id)
-                    .with("poi_id", option.point)
-                    .with("male_text", option.male_label.as_str())
-                    .with("female_text", option.female_label.as_str())
-                    .with("npc_flags", if profile { option.npc_flags } else { 0 })
-                    .with("coded", option.coded),
-            );
-        }
+        let id = self.details.len() + 1;
+        self.details.push(
+            NamedRow::new()
+                .with("id", id)
+                .with("scope", scope)
+                .with("owner", row_id)
+                .with("poi_id", option.point)
+                .with("male_text", option.male_label.as_str())
+                .with("female_text", option.female_label.as_str())
+                .with("npc_flags", if profile { option.npc_flags } else { 0 })
+                .with("coded", option.coded)
+                .with("label_key", option.label_key),
+        );
     }
 }
 
@@ -288,9 +288,7 @@ fn option_labels(
     let reference = row.number::<u64>("option_broadcast_text")?;
     if reference != 0 {
         if let Some((male, female, _)) = broadcast.get(&reference) {
-            let label = if male.is_empty() { female } else { male };
-            let other = if female == label { "" } else { female };
-            return Ok((label.clone(), other.to_string()));
+            return Ok((male.clone(), female.clone()));
         }
         finding(findings, "gossip.missing-option-broadcast", reference);
     }
@@ -430,11 +428,14 @@ fn options(
             npc_flags,
             point,
             coded: row.number::<u64>("box_coded")? != 0,
-            male_label: if female_text.is_empty() {
-                String::new()
-            } else {
-                text.clone()
+            label_key: match row.number::<u32>("option_broadcast_text")? {
+                0 => localized_text::key(
+                    localized_text::GOSSIP,
+                    localized_text::gossip_option(menu.try_into()?, id.try_into()?),
+                ),
+                broadcast => localized_text::key(localized_text::MALE, broadcast),
             },
+            male_label: text.clone(),
             female_label: female_text,
             fields: NamedRow::new()
                 .with("icon", icon)
@@ -644,18 +645,31 @@ fn plan_with_scripts(
                 .map(|line| line.0.as_str())
                 .filter(|text| !text.is_empty())
                 .unwrap_or("I am ready to begin.");
-            gossip.option_rows.push(
-                NamedRow::new()
-                    .with("row_id", gossip.option_rows.len() + 1)
-                    .with("entry", entry)
-                    .with("option_index", 0u32)
-                    .with("icon", 0u32)
-                    .with("text", text)
-                    .with("action", gossip_option::GOSSIP)
-                    .with("action_menu_id", gossip_option::CLOSE_MENU)
-                    .with("cond_type", gossip_condition::NONE)
-                    .with("cond_value_1", 0u32)
-                    .with("cond_value_2", 0u32),
+            side.push_option(
+                &mut gossip.option_rows,
+                gossip_script_scope::ENTRY_OPTION,
+                ("entry", entry),
+                0,
+                &OptionRow {
+                    npc_flags: 0,
+                    script: 0,
+                    point: 0,
+                    coded: false,
+                    label_key: localized_text::key(localized_text::MALE, 4084),
+                    male_label: text.into(),
+                    female_label: broadcast
+                        .get(&4084)
+                        .map(|line| line.1.clone())
+                        .unwrap_or_default(),
+                    fields: NamedRow::new()
+                        .with("icon", 0u32)
+                        .with("text", text)
+                        .with("action", gossip_option::GOSSIP)
+                        .with("action_menu_id", gossip_option::CLOSE_MENU)
+                        .with("cond_type", gossip_condition::NONE)
+                        .with("cond_value_1", 0u32)
+                        .with("cond_value_2", 0u32),
+                },
             );
             continue;
         }
@@ -746,7 +760,10 @@ fn plan_with_scripts(
     if entries.contains(&6626) {
         needed.extend([720, 738]); // Plucky’s greeting and answer bypass gossip_menu.
     }
-    if entries.contains(&16285) {
+    if entries.contains(&13856) || entries.contains(&13857) {
+        needed.insert(6440);
+    }
+    if entries.contains(&16285) || entries.contains(&16359) {
         // Argent Emissary greeting, replies, victory variants and zone reports.
         needed.extend([
             8434, 8471, 8486, 8573, 8551, 8554, 8555, 8481, 8593, 8483, 8484, 8482, 8594, 8480,

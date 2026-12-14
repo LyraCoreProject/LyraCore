@@ -186,7 +186,7 @@ pub struct GossipOptionDetail {
     pub owner: u32,
     // 0 marks no point.
     pub poi_id: u32,
-    // The imported label and its female form; both empty when the source has one label.
+    // Only translate an unchanged imported label. Older rows may omit the base text.
     pub male_text: String,
     pub female_text: String,
     // Profile masks are checked when preparing the menu. Older rows have no restriction.
@@ -194,6 +194,9 @@ pub struct GossipOptionDetail {
     pub npc_flags: u32,
     #[default(false)]
     pub coded: bool,
+    // Original broadcast or menu/slot key, independent of the filtered option index.
+    #[default(0u64)]
+    pub label_key: u64,
 }
 
 crate::outside_table_catalog!(
