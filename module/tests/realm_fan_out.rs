@@ -863,3 +863,105 @@ fn parked_lines_go_back_when_the_character_departs_at_adoption() {
     assert_eq!(parked(), 0);
     assert_eq!(realm.counted(world, "hand_back"), 2);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn ticket_settings_and_operator_actions_reach_the_owning_world() {
+    use serde_json::json;
+    let realm = Realm::start("ticket-queue", 2);
+    let owner = &realm.worlds[1];
+    let wait = Duration::from_secs(30);
+    let rows = |database: &str, sql: &str| realm.shard.query_database_rows(database, sql);
+    realm.call(owner, "install_guid_range", &["1000000000"]);
+    let credentials = format!("{:?}", [0u8; 32]);
+    realm.call(
+        owner,
+        "provision_account",
+        &[r#""ASKER""#, &credentials, &credentials],
+    );
+    let account = rows(
+        owner,
+        "SELECT id FROM game_account WHERE username = 'ASKER'",
+    )[0]["id"]
+        .clone();
+    realm.call(
+        owner,
+        "create_character",
+        &[
+            &account,
+            r#""Asker""#,
+            "1",
+            "1",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    let guid = support::number::<u64>(
+        &rows(
+            owner,
+            "SELECT guid FROM game_character WHERE name = 'Asker'",
+        )[0],
+        "guid",
+    );
+    assert!(poll_until(wait, || !rows(
+        &realm.realm,
+        "SELECT guid FROM game_character_profile WHERE name = 'Asker'"
+    )
+    .is_empty()));
+
+    realm.call(&realm.realm, "set_gm_ticket_system", &["false", "8"]);
+    assert!(poll_until(wait, || realm.worlds.iter().all(|world| !rows(
+        world,
+        "SELECT id FROM game_gm_ticket_system WHERE enabled = false AND min_level = 8"
+    )
+    .is_empty())));
+    realm.call(&realm.worlds[0], "set_gm_ticket_system", &["true", "0"]);
+    assert!(poll_until(wait, || !rows(
+        owner,
+        "SELECT id FROM game_gm_ticket_system WHERE enabled = true AND min_level = 0"
+    )
+    .is_empty()));
+
+    let mut wire = realm.listen(1);
+    wire.call("native_world_open", json!([42])).unwrap();
+    wire.call("debug_native_enter_world", json!([guid]))
+        .unwrap();
+    wire.drain_packets();
+    let mut body = vec![0u8; 17];
+    body.extend_from_slice(b"Help\0\0");
+    wire.call("native_world_receive", json!([0x0205, body]))
+        .unwrap();
+    assert_eq!(
+        rows(owner, "SELECT character_guid FROM game_gm_ticket").len(),
+        1
+    );
+    assert!(poll_until(wait, || !rows(
+        &realm.worlds[0],
+        "SELECT revision FROM game_ticket_queue_ages"
+    )
+    .is_empty()));
+    realm.call(
+        &realm.realm,
+        "complete_gm_ticket",
+        &[r#""Asker""#, r#""Answered here""#],
+    );
+    assert!(poll_until(wait, || rows(
+        owner,
+        "SELECT answer FROM game_gm_ticket"
+    )[0]["answer"]
+        .contains("Answered here")));
+    wire.call("native_world_receive", json!([0x0205, body]))
+        .unwrap();
+    realm.call(&realm.realm, "close_gm_ticket", &[r#""Asker""#]);
+    assert!(poll_until(wait, || rows(
+        owner,
+        "SELECT character_guid FROM game_gm_ticket"
+    )
+    .is_empty()));
+    assert_eq!(rows(owner, "SELECT id FROM game_closed_gm_ticket").len(), 2);
+    assert!(rows(&realm.realm, "SELECT id FROM game_closed_gm_ticket").is_empty());
+}
