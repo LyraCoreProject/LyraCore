@@ -170,7 +170,11 @@ impl Shown {
                             | lyracore_shared::constants::go_type::MO_TRANSPORT
                     ),
                     follow_up: Some(codec::build_gameobject_rotation_values(&view)),
-                    create: codec::build_gameobject_create_object(&view),
+                    create: codec::build_gameobject_create_with_progress(
+                        &view,
+                        (view.type_id == lyracore_shared::constants::go_type::ELEVATOR)
+                            .then(|| crate::transport::elevator_age(ctx, &object) as u32),
+                    ),
                 }
             }
             CORPSE => {

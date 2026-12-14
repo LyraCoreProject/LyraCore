@@ -81,6 +81,13 @@ pub fn build_gameobject_activation_values(
 }
 
 pub fn build_gameobject_create_object(go: &GameObjectView) -> ObjectCreate {
+    build_gameobject_create_with_progress(go, None)
+}
+
+pub fn build_gameobject_create_with_progress(
+    go: &GameObjectView,
+    transport_progress_ms: Option<u32>,
+) -> ObjectCreate {
     let mut fields = UpdateMaskValues::new();
     fields
         .set_u32(idx::OBJECT_ENTRY, go.template_entry)
@@ -103,7 +110,15 @@ pub fn build_gameobject_create_object(go: &GameObjectView) -> ObjectCreate {
         go.guid,
         ObjectKind::GameObject,
         CreateFreshness::New,
-        placed(go.x, go.y, go.z, go.orientation),
+        CreateMovement::Position {
+            position: Vector3d {
+                x: go.x,
+                y: go.y,
+                z: go.z,
+            },
+            orientation: go.orientation,
+            transport_progress_ms,
+        },
         fields,
     )
 }

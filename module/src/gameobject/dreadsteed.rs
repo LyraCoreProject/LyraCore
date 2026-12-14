@@ -455,8 +455,9 @@ pub(crate) fn summon(ctx: &ReducerContext, target: u64) {
     };
     lifecycle::schedule(ctx, pedestal.guid, ObjectAction::Finale(stage), 8_000_001);
     if let Some(circle) = nearby(ctx, &pedestal, 179668) {
+        let circle_guid = circle.guid;
         super::respawn(ctx, circle);
-        lifecycle::schedule(ctx, circle.guid, ObjectAction::Despawn, 1_000_000);
+        lifecycle::schedule(ctx, circle_guid, ObjectAction::Despawn, 1_000_000);
     }
     if let Some(portal) = portal(ctx, &pedestal) {
         super::respawn(ctx, portal);

@@ -1168,6 +1168,7 @@ mod tests {
         ("dbc", "game_taxi_path_node"),
         ("dbc", "game_taxi_path_transition"),
         ("dbc", "game_transport"),
+        ("dbc", "game_transport_animation"),
         ("events", "game_event"),
         ("events", "game_event_creature_data"),
         ("events", "game_event_link"),
