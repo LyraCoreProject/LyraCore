@@ -268,6 +268,41 @@ path = "module/src/creatures/eventai/relay.rs"
 function = "mizzle_gossip_can_only_complete_tribute"
 rung = "unit"
 
+[[tests]]
+path = "module/src/encounter/dungeons/naxxramas/frostwyrm_lair.rs"
+function = "only_a_living_player_before_the_encounter_wakes_an_absent_sapphiron"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/naxxramas/frostwyrm_lair.rs"
+function = "the_exchange_alternates_speakers_and_opens_the_door_after_the_fifth_line"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/naxxramas/horsemen.rs"
+function = "the_fourth_rider_death_completes_the_shared_counter"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/stratholme.rs"
+function = "the_third_postbox_summons_malown_and_later_ones_do_nothing"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/blackrock_depths/bar.rs"
+function = "plugger_warns_twice_and_attacks_the_third_thief"
+rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/zulgurub.rs"
+function = "gahzranka_resets_until_he_dies_and_answers_only_an_unstarted_lure"
+rung = "unit"
+
+[[tests]]
+path = "module/src/instance/blackwing_lair.rs"
+function = "razorgore_boasts_on_half_of_his_egg_breaks"
+rung = "unit"
+
 [[known_gaps]]
 description = "The first Majordomo summon lacks the rune announcement. Defeating his guards does not trigger surrender or unlock the later summon in Ragnaros’s chamber."
 path = "module/src/instance/molten_core.rs"
@@ -275,10 +310,10 @@ symbol = "summon_majordomo"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/molten_core/instance_molten_core.cpp:718-835 UpdateRune and GOHello_go_rune_MC, boss_majordomo_executus.cpp:148-206,350-368. The Module records seven boss-gated runes and a per-run summon guard, places the eight guards immediately and lacks TYPE_MAJORDOMO completion and chamber recovery."
 
 [[known_gaps]]
-description = "The thirtieth egg enables Razorgore’s defeat, but the possession path does not clear his auras, adjust his maximum health or cast Warming Flames. An unfinished attempt can retain consumed eggs across a server restart."
+description = "An unfinished Razorgore attempt retains its consumed eggs across a server restart. vmangos deletes used eggs and does not load the egg count, so a restart brings back all thirty."
 path = "module/src/instance/blackwing_lair.rs"
 symbol = "use_egg"
-evidence = "vmangos d9173eca instance_blackwing_lair.cpp:59,790-806,886-909,980-1027 counts every egg use, applies the final effects only for Razorgore and omits the egg count on load. LyraCore counts consumed copies until failure or raid reset."
+evidence = "vmangos d9173eca instance_blackwing_lair.cpp:790-806 SetData DATA_EGG, 886-909 Load and 1022 go_egg_razAI::OnUse Delete. LyraCore counts consumed copies until failure or raid reset."
 
 [[known_gaps]]
 description = "Blackwing Lair does not distinguish the Red Scepter Shard champion from the rest of the raid when evaluating reward conditions. After a failed attempt vmangos instead allows the letter condition for everyone."
@@ -287,28 +322,16 @@ symbol = "EncounterBinding"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/instance_blackwing_lair.cpp:846-872 CheckConditionCriteriaMeet. LyraCore 9b976670f has no Scepter run status or champion GUID binding. The reference rejects both conditions when no champion was recorded."
 
 [[known_gaps]]
-description = "The Four Horsemen do not share a completion counter in Naxxramas. A wipe should reset the count and respawn fallen riders. The fourth death should activate the reward chest and remove nearby spirits."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:861-893 SetData TYPE_FOUR_HORSEMEN. LyraCore 9b976670f has no Naxxramas binding for the SPECIAL, FAIL and DONE transitions across the four riders."
-
-[[known_gaps]]
-description = "Defeating Sapphiron does not start the timed exchange between Kel’Thuzad and the Lich King that opens the inner door after the final line."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:940-953 SetData and 1293-1315 Update. LyraCore 9b976670f has no Sapphiron completion handler to update the waterfall gate separately and schedule the dialogue 12 seconds later."
-
-[[known_gaps]]
 description = "An Onyxia whelp spawner (176510) now summons a whelp at its location on creation. Egg proximity and spell 17647 still need to create the spawner, and the direct summon lacks the GameObject spell cast and created-by-spell attribution for 17646."
 path = "module/src/creatures/onyxia.rs"
 symbol = "created"
 evidence = "vmangos d9173eca src/scripts/kalimdor/dustwallow_marsh/onyxias_lair/instance_onyxia_lair.cpp OnObjectCreate and src/game/Spells/SpellEffects.cpp EffectSummonObjectWild and EffectSummonWild. World Source map 249 has 119 eggs (176511), no static 176510. Spell 17647 effect 76 creates 176510. Spell 17646 effect 41 summons one 11262. GameObject::try_insert applies that summon with the imported duration."
 
 [[known_gaps]]
-description = "The Zul’Gurub fishing event does not respawn Gahz’ranka and mark the encounter in progress. vmangos accepts the player event only while the encounter is unstarted and casts 12816 before looking up the boss."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/instance_zulgurub.cpp:442-468 ProcessEventId_event_summon_gahzranka. LyraCore 9b976670f binds only Ohgan for Zul’Gurub and provides no Gahz’ranka event handler."
+description = "A respawned Gahz’ranka does not disappear for 72 hours unless the fishing event is in progress, and when it is he does not walk ashore and take the beach as his home."
+path = "module/src/encounter/dungeons/zulgurub.rs"
+symbol = "fished"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_gahzranka.cpp:80-108 JustRespawned, CheckSpawnStatus and MovementInform. LyraCore respawns the authored spawn without a spawn-status check."
 
 [[known_gaps]]
 description = "Grimstone does not replace the normal Ring of Law boss with Theldren, one random healer and three random damage dealers when the arena challenge is active and the challenger is present."
@@ -347,12 +370,6 @@ symbol = "EncounterBinding"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1200-1238 (go_thunderbrew_laguer_keg). instance_blackrock_depths.cpp:836-843 counts uses of 164911. The Module has no TYPE_THUNDERBREW counter or summon for 9537."
 
 [[known_gaps]]
-description = "Stealing Dark Iron Ale Mugs does not provoke Plugger’s warnings and his attack on the third theft."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1696-1719 (go_bar_ale_mug). instance_blackrock_depths.cpp:915-925 counts thefts. Chest use for 165738 and 165739 has no Plugger response."
-
-[[known_gaps]]
 description = "Opening the Blackrock Depths cell doors does not signal the Jail Break escort to resume or start the corresponding prisoner encounter."
 path = "module/src/encounter.rs"
 symbol = "EncounterBinding"
@@ -375,18 +392,6 @@ description = "Blackwing Lair suppression devices do not pulse every five second
 path = "module/src/encounter.rs"
 symbol = "EncounterBinding"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/instance_blackwing_lair.cpp:1040-1096 (go_suppression). Template 179784 supplies spell 22247. module/src/gameobject.rs activate_trap_from_relay has no periodic cast or boss-dependent reset."
-
-[[known_gaps]]
-description = "A living non-GM player triggering Sapphiron Birth before the encounter does not start the 22-second summon delay when Sapphiron is absent."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_sapphiron.cpp:626-656 (go_sapphiron_birth). instance_naxxramas.cpp:945-948 and 1374-1381 schedule and summon the boss, with SPAWN_ANIM_TIMER in naxxramas.h. Trap 181356 has no spell or Module encounter handler."
-
-[[known_gaps]]
-description = "Opening Stratholme postboxes does not summon three Undead Postmen per opening through the third box or summon Postmaster Malown on that third opening."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/stratholme.cpp:39-65 (go_stratholme_postbox). instance_stratholme.cpp:612-622 counts openings. The six gameobject_scripts rows only respawn parcels and the Module lacks the 11142 summons and spell 24627."
 
 [[known_gaps]]
 description = "Destroy Spear (16558) does not end an active Challenge to Urok. vmangos clears the challenge, removes its runes and despawns the challenge object even when the underling has to find the object itself."
