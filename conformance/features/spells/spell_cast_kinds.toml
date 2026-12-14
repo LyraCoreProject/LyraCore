@@ -72,6 +72,11 @@ symbol = "Spell::cast"
 status = "unverified"
 
 [[tests]]
+path = "module/src/modifiers/resistance.rs"
+function = "enrage_overrides_only_slot_zero_and_keeps_agility_out_of_the_armor_penalty"
+rung = "unit"
+
+[[tests]]
 path = "module/src/spell/death_ray.rs"
 function = "death_ray_fires_the_accumulated_damage_at_the_current_target_only_on_expiry"
 rung = "unit"
@@ -2396,12 +2401,6 @@ description = "Wild creature and object summons lack their creating spell ID, in
 path = "module/src/spell/cast/scripted_effect/summon.rs"
 symbol = "place"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:2750-2755 sets UNIT_CREATED_BY_SPELL and :3636-3641 calls SetSpellId. Module place_temporary_summon and ObjectSummon::place_at carry lifetime and placement without that spell metadata."
-
-[[known_gaps]]
-description = "Druid Enrage (5229) triggers 25503, but the effective armor reduction in Dire Bear Form still needs verification."
-path = "module/src/spell/cast/scripted_effect/custom.rs"
-symbol = "apply"
-evidence = "vmangos d9173eca spell_druid.cpp:80 and SpellCaster.cpp:2326 pass -16 or -27 at index 0. Build 5464 of 25503 places its armor aura at index 1. The Module preserves that index mismatch."
 
 [[tests]]
 path = "module/src/combat/attack_table.rs"
