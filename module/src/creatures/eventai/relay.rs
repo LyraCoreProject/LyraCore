@@ -487,6 +487,7 @@ pub enum RelayInstruction {
     InterruptDelayedCasts(u32),
     Follow(super::FollowInstruction),
     Teleport(ScriptTeleport),
+    SetPvp(bool),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1655,6 +1656,7 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["custom-anim", id] => Ok(RelayInstruction::CustomAnimation(
             crate::gameobject::script::animation_id(id)?,
         )),
+        ["set-pvp", enabled] => Ok(RelayInstruction::SetPvp(parse_bool(enabled)?)),
         ["meeting-stone", area] => Ok(RelayInstruction::MeetingStone(super::loader::nonzero_u32(
             area,
             "meeting stone area",
@@ -2509,6 +2511,15 @@ fn apply_leaf_for_pair(
                     event.event_id, event.command
                 )
             }),
+        RelayInstruction::SetPvp(enabled) => {
+            let player = [target_guid, guid]
+                .into_iter()
+                .filter_map(|id| live_unit_in_run(ctx, run, id).ok())
+                .find(crate::WorldEntity::is_player)
+                .ok_or("script PvP flag needs a player")?;
+            crate::pvp::script_flag(ctx, player, *enabled);
+            Ok(())
+        }
         RelayInstruction::CreateItem(_) | RelayInstruction::MeetingStone(_) => {
             let player = [target_guid, guid]
                 .into_iter()

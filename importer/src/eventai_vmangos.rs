@@ -1709,6 +1709,7 @@ impl Source {
             60 if actor => c.start_waypoints(),
             76 if actor => self.summon_object(c),
             84 if c.target <= 1 => self.set_gossip_menu(a),
+            86 if a <= 1 => Ok(format!("set-pvp:{a}:{target}")),
             88 if c.target <= 1 => c.command_state(),
             _ => Err(unsupported()),
         }

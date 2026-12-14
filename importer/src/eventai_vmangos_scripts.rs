@@ -966,6 +966,7 @@ impl Compiling<'_> {
             60 => c.start_waypoints(),
             80..=82 => gameobject_command(source, c),
             84 => source.set_gossip_menu(a),
+            86 if a <= 1 => Ok(format!("set-pvp:{a}")),
             88 => Ok(format!("creature-control:{}", c.command_state()?)),
             68 | 90 | 92 => {
                 let instruction = source.start_for_all(c, self.imported)?;
@@ -989,7 +990,7 @@ impl Compiling<'_> {
         match c.kind {
             // Object commands check their own participants. Termination accepts any source.
             9 | 11..=13 | 16 | 17 | 31 | 32 | 54 | 61..=66 | 68 | 69 | 76 | 80..=82 | 87 | 89 => {}
-            41 | 92 => {}
+            41 | 86 | 92 => {}
             33 | 34 if self.target.kind() == Kind::Creature => {}
             20 if a == 7 && self.target.kind() == Kind::Creature => {}
             // Sethir's generic script swaps the original speaker back from the target slot.
@@ -2756,6 +2757,43 @@ mod tests {
                 && row.contains("source>source,skip-unless:117")
                 && row.contains("source>source,set-movement:random-home:8:inherit")
         }));
+    }
+
+    #[test]
+    fn wildhammer_message_keeps_falstads_line_and_flags_the_player() {
+        let mut source = source();
+        spoken(&mut source, 10009);
+        source.world.creature_spawns.insert(92849, 5635);
+        let mut line = step(0, [0; 4]);
+        line.ints[0] = 10009;
+        line.target = 11;
+        line.target_params = [92849, 0];
+        line.flags = SWAP_FINAL;
+        let flag = step(86, [1, 0, 0, 0]);
+        let script = compile_script(
+            &source,
+            &HashSet::from([5635]),
+            ScriptTable::Event,
+            8608,
+            &[line, flag.clone()],
+        )
+        .unwrap();
+        assert!(script
+            .steps
+            .iter()
+            .any(|s| s.ends_with(">source,talk:10009")));
+        assert!(script
+            .steps
+            .iter()
+            .any(|s| s.ends_with("source>optional-selected,set-pvp:1")));
+        let direct = source
+            .compile_command(
+                &flag,
+                &mut super::super::Compiled::default(),
+                &HashSet::new(),
+            )
+            .unwrap();
+        assert_eq!(direct, "set-pvp:1:provided");
     }
 
     #[test]
