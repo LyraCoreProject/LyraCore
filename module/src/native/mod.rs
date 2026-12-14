@@ -71,6 +71,7 @@ pub(crate) mod realm_shard;
 pub(crate) mod replacement;
 pub(crate) mod reputation;
 mod rollback;
+pub(crate) mod save;
 mod social;
 pub(crate) mod spell;
 mod stable;
@@ -396,6 +397,7 @@ mod proof {
 }
 
 #[table(accessor = game_native_player,
+    index(accessor = by_save, btree(columns = [next_save_micros])),
     index(accessor = by_open_loot, btree(columns = [open_loot])),
     index(accessor = by_zone, btree(columns = [zone_id]))
 )]
@@ -435,6 +437,8 @@ pub struct NativePlayer {
     pub confirmed_speeds: Option<movement_orders::ConfirmedSpeeds>,
     #[default(None::<movement_orders::MovementTail>)]
     pub movement_tail: Option<movement_orders::MovementTail>,
+    #[default(0i64)]
+    pub next_save_micros: i64,
 }
 
 pub(crate) fn group_event(

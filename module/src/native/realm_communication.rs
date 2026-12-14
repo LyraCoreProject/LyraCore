@@ -2078,6 +2078,7 @@ pub(super) mod fixture_parts {
                 movement_tail: None,
                 current_banker_guid: 0,
                 release_timer: false,
+                next_save_micros: i64::MAX,
                 cinematic_active: false,
             });
             ctx.db

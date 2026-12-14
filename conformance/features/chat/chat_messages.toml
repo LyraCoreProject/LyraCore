@@ -10,6 +10,7 @@ scenarios = ["chat_messages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/save.rs", function = "player_save_observes_the_twenty_second_window_and_staff_bypass", rung = "unit" },
     { path = "module/src/native/chat.rs", function = "personal_xp_rates_obey_both_bounds_and_leave_the_world_command_alone", rung = "unit" },
     { path = "module/src/xp.rs", function = "play_limits_reduce_xp_before_personal_rates_and_rest", rung = "unit" },
     { path = "module/tests/conformance/chat_emotes.rs", function = "personal_xp_is_bounded_and_expires_on_a_fresh_login", rung = "durable_module" },
@@ -93,12 +94,6 @@ description = "The .server motd reply uses English system strings regardless of 
 path = "module/src/native/chat.rs"
 symbol = "server_motd"
 evidence = "vmangos d9173eca src/game/Commands/ServerCommands.cpp:318 HandleServerMotdCommand uses LANG_MOTD_CURRENT. src/game/World.cpp appends GetPatchName() at configuration load. src/mangosd/mangosd.conf.dist.in defaults to WowPatch 10 and Welcome to World of Warcraft!"
-
-[[known_gaps]]
-description = "The .save command acknowledges each invocation against durable live state. It does not checkpoint the Character row on the vmangos save interval."
-path = "module/src/native/chat.rs"
-symbol = "receive"
-evidence = "vmangos d9173eca src/game/Commands/CharacterCommands.cpp:1241 HandleSaveCommand conditionally calls SaveToDB. Core module/src/character.rs persist_entity closes the played-time span on departure."
 
 [[known_gaps]]
 description = "Players cannot invoke .start or .unstuck through chat. The former casts Stuck (7355) outside combat and taxi flight. The latter checks level, combat, battleground, taxi, cooldown and corpse state, casts Undying Soul for a living player, and gives a ghost resurrection sickness, a cooldown when the spell exists and a graveyard teleport with faction fallback."
