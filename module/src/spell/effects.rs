@@ -43,6 +43,15 @@ pub(super) fn endurance_changed(ctx: &ReducerContext, unit_guid: u64) {
     crate::pass::run(ctx, || write_vitals(ctx, unit_guid, true));
 }
 
+// Aura::HandleAuraModIncreaseHealthPercent preserves the living unit's health percentage.
+fn endurance_health(health: u32, old_max: u32, new_max: u32) -> u32 {
+    if health == 0 || old_max == new_max {
+        return health;
+    }
+    let percent = health as f32 * 100.0 / old_max.max(1) as f32;
+    ((new_max as f32 * percent / 100.0) as u32).max(1)
+}
+
 fn write_vitals(ctx: &ReducerContext, unit_guid: u64, preserve_health_percent: bool) {
     let entities = ctx.db.game_world_entity();
     let Some(mut e) = entities.guid().find(unit_guid) else {
@@ -87,10 +96,8 @@ fn write_vitals(ctx: &ReducerContext, unit_guid: u64, preserve_health_percent: b
         return;
     }
 
-    // Aura::HandleAuraModIncreaseHealthPercent preserves the living unit's health percentage.
-    if preserve_health_percent && e.health > 0 && new_max_health != e.max_health {
-        let percent = e.health as f32 * 100.0 / e.max_health.max(1) as f32;
-        e.health = ((new_max_health as f32 * percent / 100.0) as u32).max(1);
+    if preserve_health_percent {
+        e.health = endurance_health(e.health, e.max_health, new_max_health);
     }
     e.max_health = new_max_health;
     e.health = e.health.min(new_max_health);
@@ -403,4 +410,17 @@ fn absorb_with_shields(
     }
     shed_auras(ctx, depleted);
     drain.remaining_damage
+}
+
+#[cfg(test)]
+mod tests {
+    use super::endurance_health;
+
+    #[test]
+    fn endurance_preserves_full_and_injured_health_without_reviving() {
+        assert_eq!(endurance_health(469, 469, 492), 492);
+        assert_eq!(endurance_health(246, 492, 469), 234);
+        assert_eq!(endurance_health(1, 492, 469), 1);
+        assert_eq!(endurance_health(0, 469, 492), 0);
+    }
 }
