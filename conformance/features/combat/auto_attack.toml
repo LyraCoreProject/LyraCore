@@ -75,6 +75,7 @@ tests = [
     { path = "module/tests/swing_clock.rs", function = "a_ranged_haste_between_two_auto_shots_speeds_the_shot_after_the_next", rung = "durable_module" },
     { path = "module/tests/swing_clock.rs", function = "the_off_hand_swings_at_its_hasted_interval", rung = "durable_module" },
     { path = "module/src/combat/swing_clock.rs", function = "a_hand_waits_the_interval_its_deciding_stamp_began", rung = "unit" },
+    { path = "module/tests/interrupt_cast.rs", function = "sheathing_ends_a_channel_that_sheathing_cancels_even_without_a_change", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -121,12 +122,6 @@ description = "Aura type 127 (SPELL_AURA_RANGED_ATTACK_POWER_ATTACKER_BONUS) imp
 path = "importer/src/spell_kind.rs"
 symbol = "aura_mod_to_kind"
 evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:192 (Aura::HandleNoImmediateEffect); src/game/Objects/SpellCaster.cpp SpellCaster::MeleeDamageBonusDone reads it."
-
-[[known_gaps]]
-description = "A valid sheath request leaves channels and Auras that should end on sheathing active, including when the Character requests the same sheath state again."
-path = "module/src/world.rs"
-symbol = "apply_set_sheathed"
-evidence = "LyraCore 867dc2487 world.rs:1100-1115 only updates unit_bytes_2. vmangos d9173eca CombatHandler.cpp:80-88 interrupts channels and removes Auras with AURA_INTERRUPT_SHEATHING_CANCELS before SetSheath."
 
 [[known_gaps]]
 description = "A damaging rear swing from an uncontrolled creature never rolls the automatic Daze spell. vmangos uses the victim's level and defense and the attacker's melee skill, with a 40% cap."
