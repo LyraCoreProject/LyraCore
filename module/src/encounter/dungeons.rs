@@ -327,7 +327,7 @@ pub(crate) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
         return;
     }
     match unit.map_id {
-        AQ if unit.entry == temple::CTHUN => temple::start_whispers(ctx, unit),
+        AQ if unit.entry == temple::CTHUN_ENTRY => temple::start_whispers(ctx, unit),
         DIRE_MAUL if unit.entry == dire_maul::CHORUSH => {
             dire_maul::tribute::observer_created(ctx, unit)
         }

@@ -18,7 +18,7 @@ use dialogue::{game_dungeon_speech, script};
 
 const VEKNILASH: u32 = 15275;
 const VEKLOR: u32 = 15276;
-pub(super) const CTHUN: u32 = 15727;
+pub(super) const CTHUN_ENTRY: u32 = 15727;
 const PROPHET: u32 = 15263;
 const EYE: u32 = 15589;
 const FREEZE: u32 = 16245;
@@ -100,7 +100,7 @@ fn whispers(ctx: &ReducerContext, scope: &TickScope, now: u64) {
     let units = ctx.db.game_world_entity();
     for mut row in due {
         let Some(boss) = units.guid().find(row.creature_guid).filter(|u| {
-            !u.dead && u.entry == CTHUN && u.map_id == AQ && u.instance_id == row.instance_id
+            !u.dead && u.entry == CTHUN_ENTRY && u.map_id == AQ && u.instance_id == row.instance_id
         }) else {
             rows.instance_id().delete(row.instance_id);
             continue;
@@ -727,7 +727,7 @@ mod tests {
             [0.0, std::f32::consts::FRAC_PI_2],
         );
         assert_eq!(pose, [10.1, 20.1, 100.4, 4.25]);
-        assert_eq!(death_event(15727, || true), Some((AQ, CTHUN)));
+        assert_eq!(death_event(CTHUN_ENTRY, || true), Some((AQ, CTHUN)));
         let mut exit = CthunExit {
             character_guid: 1,
             instance_id: 7,
