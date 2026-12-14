@@ -32,13 +32,14 @@ packets = []
     body += step("turn_in", "QUESTGIVER_CHOOSE_REWARD", replies, arg + ", choice = 0", role,
                  check=(401, "entry", entry), values=True)
     body = body.replace('stream = "values" }]', 'stream = "values" }, { opcode = 259, stream = "emote" }]')
-    if awarded:
-        body += '''
+    for slot in range(awarded):
+        identity = "reward_stack" if slot == 0 else f"reward_stack_{slot}"
+        body += f'''
 [[rules.identities]]
-name = "reward_stack"
+name = "{identity}"
 reason = "The reward has an allocated item GUID. Identity consistency is unchecked: single sample."
 opcode = 169
-path = ["objects", "0", "values", "field_536"]
+path = ["objects", "0", "values", "field_{536 + 2 * slot}"]
 '''
     emit("quest", f"{entry}_collection", body, entry, 50, "ordinary")
 
