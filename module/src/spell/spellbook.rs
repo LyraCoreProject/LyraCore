@@ -112,14 +112,57 @@ pub(crate) fn learn_talent_rank(ctx: &ReducerContext, guid: u64, spell_id: u32) 
 }
 
 fn learn(ctx: &ReducerContext, guid: u64, spell_id: u32, start: SkillStart) {
-    // vmangos `Player::AddSpell` sets a profession rank spell's skill, whose spells the client
-    // learns before the rank spell itself.
-    if !knows_spell(ctx, guid, spell_id) {
-        crate::skill::learn_spell_skill(ctx, guid, spell_id);
+    let order = learn_order(
+        spell_id,
+        |id| knows_spell(ctx, guid, id),
+        |id| {
+            ctx.db
+                .game_spell_chain()
+                .spell_id()
+                .find(id)
+                .map_or(0, |chain| chain.prev_spell)
+        },
+        |id| {
+            ctx.db
+                .game_spell_learn()
+                .by_parent()
+                .filter(id)
+                .map(|row| row.learn_spell)
+                .collect()
+        },
+    );
+    for id in order {
+        // A profession can teach additional spells while this grant is in progress.
+        if !knows_spell(ctx, guid, id) {
+            crate::skill::learn_spell_skill(ctx, guid, id);
+        }
+        if let Some(change) = record(ctx, guid, id, start) {
+            cast_learned_passive(ctx, guid, id, &change);
+        }
     }
-    if let Some(change) = record(ctx, guid, spell_id, start) {
-        cast_learned_passive(ctx, guid, spell_id, &change);
+}
+
+// Player::AddSpell learns the previous rank first. Player::LearnSpell announces each
+// dependent before its parent. Talent ranks enter record directly, bypassing this walk.
+fn learn_order(
+    root: u32,
+    known: impl Fn(u32) -> bool,
+    previous: impl Fn(u32) -> u32,
+    links: impl Fn(u32) -> Vec<u32>,
+) -> Vec<u32> {
+    let mut seen = HashSet::new();
+    let mut pending = vec![(root, false)];
+    let mut order = Vec::new();
+    while let Some((id, expanded)) = pending.pop() {
+        if expanded {
+            order.push(id);
+        } else if id != 0 && seen.insert(id) && !known(id) {
+            pending.push((id, true));
+            pending.extend(links(id).into_iter().rev().map(|dep| (dep, false)));
+            pending.push((previous(id), false));
+        }
     }
+    order
 }
 
 /// Writes a spell the Character did not know; `None` when it knew it.
@@ -321,20 +364,7 @@ pub struct SpellLearn {
     pub learn_spell: u32,
 }
 
-// vmangos Player::LearnSpell announces the parent after its dependents.
-pub(crate) fn learn_spell_with_dependents(ctx: &ReducerContext, guid: u64, spell_id: u32) {
-    let rows: Vec<(u32, u32)> = ctx
-        .db
-        .game_spell_learn()
-        .by_parent()
-        .filter(&spell_id)
-        .map(|r| (r.parent_spell, r.learn_spell))
-        .collect();
-    for dep in dependent_spell_ids(&rows, spell_id) {
-        learn_spell(ctx, guid, dep);
-    }
-    learn_spell(ctx, guid, spell_id);
-}
+pub(crate) use self::learn_spell as learn_spell_with_dependents;
 
 /// vmangos `Spell::EffectLearnSpell`: a Character target learns the spell; any other unit does not.
 pub(crate) fn learn_from_effect(ctx: &ReducerContext, target_guid: u64, spell_id: u32) {
@@ -352,7 +382,8 @@ pub(crate) fn learn_from_effect(ctx: &ReducerContext, target_guid: u64, spell_id
     }
 }
 
-pub(crate) fn dependent_spell_ids(rows: &[(u32, u32)], parent_spell: u32) -> Vec<u32> {
+#[cfg(test)]
+fn dependent_spell_ids(rows: &[(u32, u32)], parent_spell: u32) -> Vec<u32> {
     rows.iter()
         .filter(|&&(parent, _)| parent == parent_spell)
         .map(|&(_, learn)| learn)
@@ -361,8 +392,28 @@ pub(crate) fn dependent_spell_ids(rows: &[(u32, u32)], parent_spell: u32) -> Vec
 
 #[cfg(test)]
 mod tests {
-    use super::dependent_spell_ids;
+    use super::{dependent_spell_ids, learn_order};
     use crate::seed::CREATEINFO_KIT;
+
+    #[test]
+    fn beast_training_announces_both_growls_before_the_parent() {
+        let rows = [(5149, 1853), (5149, 14922)];
+        let order = learn_order(5149, |_| false, |_| 0, |id| dependent_spell_ids(&rows, id));
+        assert_eq!(order, [1853, 14922, 5149]);
+    }
+
+    #[test]
+    fn nested_links_preserve_sibling_order_and_break_cycles_and_diamonds() {
+        let rows = [(1, 2), (1, 3), (2, 4), (4, 1), (3, 4)];
+        let order = learn_order(1, |_| false, |_| 0, |id| dependent_spell_ids(&rows, id));
+        assert_eq!(order, [4, 2, 3, 1]);
+    }
+
+    #[test]
+    fn a_direct_rank_grant_fills_only_missing_predecessors_first() {
+        let order = learn_order(4, |id| id == 1, |id| id - 1, |_| vec![]);
+        assert_eq!(order, [2, 3, 4]);
+    }
 
     #[test]
     fn dependent_spell_ids_filters_by_parent_and_is_empty_for_no_match_or_empty_table() {
