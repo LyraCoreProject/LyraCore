@@ -21,7 +21,7 @@ fn admits(name: &str, proximity: bool, carries: impl FnOnce(u32) -> bool) -> boo
         "go_arathi_cannon_fire" => false,
         "" => true,
         "go_transpolyporter" => carries(9173),
-        // Other named traps have their own proximity rules.
+        // Named traps with special targeting are handled before this check.
         _ => !proximity,
     }
 }
@@ -62,6 +62,10 @@ pub(super) fn allowed(
     entry: u32,
     proximity: bool,
 ) -> bool {
+    if alterac_mine(object.template_entry) && owner.is_none() {
+        trigger_mine(ctx, target, object, data.faction, trap.spell_id);
+        return;
+    }
     let settings = ctx.db.game_gameobject_script_start().entry().find(entry);
     admits(
         settings.as_ref().map_or("", |s| s.script_name.as_str()),
@@ -70,9 +74,129 @@ pub(super) fn allowed(
     )
 }
 
+fn owned_radius(entry: u32, radius: i32, charges: u32) -> Option<f32> {
+    if charges == 0 || radius <= 0 {
+        return None;
+    }
+    Some(match entry {
+        2561 | 164638 | 164639 | 164839 | 164872..=164877 | 164879 | 164880 => 2.5,
+        _ => radius as f32,
+    })
+}
+
+fn ready(ctx: &ReducerContext, guid: u64, now_secs: u64) -> bool {
+    !ctx.db
+        .game_gameobject_trap_cooldown()
+        .go_guid()
+        .find(guid)
+        .is_some_and(|timer| cooling_down(timer.ready_at.to_micros_since_unix_epoch(), now_secs))
+}
+
+fn mine_veto(name: &str, hostile: impl FnOnce() -> bool) -> Option<bool> {
+    (name == "go_av_landmine").then(|| !hostile())
+}
+
+fn activate(
+    ctx: &ReducerContext,
+    object: GameObject,
+    trap: &GameObjectTrap,
+    data: &GameObjectQuery,
+    owner: Option<&crate::WorldEntity>,
+    target: &crate::WorldEntity,
+) {
+    let settings = ctx
+        .db
+        .game_gameobject_script_start()
+        .entry()
+        .find(object.template_entry);
+    let name = settings.as_ref().map_or("", |s| s.script_name.as_str());
+    let mine = mine_veto(name, || match owner {
+        Some(unit) => crate::combat::is_hostile_target(ctx, unit, target),
+        None => crate::reputation::trap_is_hostile(ctx, data.faction, target),
+    });
+    if mine.unwrap_or_else(|| {
+        !admits(name, true, |item| {
+            target.is_player() && crate::items::item_count(ctx, target.guid, item) > 0
+        })
+    }) {
+        return;
+    }
+    start_trap_cooldown(ctx, &object, trap_cooldown_secs(trap.cooldown_secs));
+    if let Some(owner) = owner {
+        crate::hunter_trap::spring(ctx, owner, &object, target.guid);
+    } else if cast_object_spell(
+        ctx,
+        target,
+        object.guid,
+        [object.x, object.y, object.z],
+        trap.spell_id,
+    ) {
+        return;
+    }
+    let charges = data.data.get(4).copied().unwrap_or(0).max(0) as u32;
+    if mine.is_some() || spend_use(ctx, object.guid, charges) {
+        deactivate_from_script(ctx, object, 0);
+    }
+}
+
+// A charged summon can spring on an NPC even when no player is nearby.
+fn owned_traps(ctx: &ReducerContext, now_secs: u64, visited: &mut HashSet<u64>) {
+    use super::script::game_script_object;
+    for row in ctx.db.game_script_object().iter() {
+        if row.owner_guid == 0 || is_gameobject_guid(row.owner_guid) {
+            continue;
+        }
+        let Some(object) = ctx
+            .db
+            .game_gameobject()
+            .guid()
+            .find(row.guid)
+            .filter(|o| !o.despawned)
+        else {
+            continue;
+        };
+        let entry = object.template_entry;
+        let Some(trap) = ctx
+            .db
+            .game_gameobject_trap()
+            .entry()
+            .find(entry)
+            .filter(|t| t.spell_id != 0)
+        else {
+            continue;
+        };
+        let Some(data) = ctx.db.game_gameobject_query().entry().find(entry) else {
+            continue;
+        };
+        let Some(radius) = owned_radius(
+            entry,
+            data.data.get(2).copied().unwrap_or(0),
+            data.data.get(4).copied().unwrap_or(0).max(0) as u32,
+        ) else {
+            continue;
+        };
+        let Some(owner) = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(row.owner_guid)
+            .filter(|u| crate::helpers::in_same_partition(u, object.map_id, object.instance_id))
+        else {
+            continue;
+        };
+        visited.insert(object.guid);
+        if ready(ctx, object.guid, now_secs) {
+            if let Some(target) = crate::hunter_trap::nearest_enemy(ctx, &owner, &object, radius) {
+                activate(ctx, object, &trap, &data, Some(&owner), &target);
+            }
+        }
+    }
+}
+
 pub(super) fn advance(ctx: &ReducerContext) -> usize {
     let mut visited = HashSet::new();
     let now_secs = crate::time::now_secs(ctx);
+    owned_traps(ctx, now_secs, &mut visited);
     for session in ctx.db.game_native_player().iter() {
         let guid = session.character_guid;
         let Ok(player) = crate::helpers::live_entity(ctx, guid) else {
@@ -91,7 +215,6 @@ pub(super) fn advance(ctx: &ReducerContext) -> usize {
                 let cell = (player.map_id, player.instance_id, grid_cell_id(x, y));
                 for object in ctx.db.game_gameobject().by_cell().filter(cell) {
                     if object.despawned
-                        || script::is_summon(object.guid)
                         || banded_local_id(HUNTER_TRAP_BAND, object.guid).is_some()
                         || visited.contains(&object.guid)
                     {
@@ -110,38 +233,20 @@ pub(super) fn advance(ctx: &ReducerContext) -> usize {
                     };
                     if trap.spell_id == 0
                         || !in_range(delta, data.data.get(2).copied().unwrap_or(0), padding)
-                        || ctx
-                            .db
-                            .game_gameobject_trap_cooldown()
-                            .go_guid()
-                            .find(object.guid)
-                            .is_some_and(|timer| {
-                                cooling_down(timer.ready_at.to_micros_since_unix_epoch(), now_secs)
-                            })
+                        || !ready(ctx, object.guid, now_secs)
                     {
                         continue;
                     }
                     // PlayerSearcher selects a player before AI::OnUse can veto the cast.
                     visited.insert(object.guid);
-                    if alterac_mine(entry) {
-                        trigger_mine(ctx, &player, object, data.faction, trap.spell_id);
-                    } else {
-                        if !allowed(ctx, &player, entry, true) {
-                            continue;
-                        }
-                        start_trap_cooldown(ctx, &object, trap_cooldown_secs(trap.cooldown_secs));
-                        let deactivated = cast_object_spell(
-                            ctx,
-                            &player,
-                            object.guid,
-                            [object.x, object.y, object.z],
-                            trap.spell_id,
-                        );
-                        let charges = data.data.get(4).copied().unwrap_or(0).max(0) as u32;
-                        if !deactivated && spend_use(ctx, object.guid, charges) {
-                            deactivate_from_script(ctx, object, 0);
-                        }
-                    }
+                    let creator = script::creator(ctx, object.guid);
+                    let owner = (creator != 0)
+                        .then(|| ctx.db.game_world_entity().guid().find(creator))
+                        .flatten()
+                        .filter(|u| {
+                            crate::helpers::in_same_partition(u, object.map_id, object.instance_id)
+                        });
+                    activate(ctx, object, &trap, &data, owner.as_ref(), &player);
                     // A teleport or lethal spell invalidates the original search position.
                     if crate::native::is_world_porting(ctx, guid)
                         || crate::helpers::live_entity(ctx, guid)
@@ -181,6 +286,16 @@ mod tests {
     }
 
     #[test]
+    fn charged_summons_search_units_and_only_hostile_players_spring_mines() {
+        assert_eq!(owned_radius(164638, 3, 1), Some(2.5));
+        assert_eq!(owned_radius(179324, 4, 1), Some(4.0));
+        assert_eq!(owned_radius(179325, 4, 0), None);
+        assert_eq!(mine_veto("go_av_landmine", || false), Some(true));
+        assert_eq!(mine_veto("go_av_landmine", || true), Some(false));
+        assert_eq!(mine_veto("", || unreachable!()), None);
+    }
+
+    #[test]
     fn proximity_waits_until_the_second_after_the_cooldown() {
         assert!(cooling_down(3_000_000, 3));
         assert!(cooling_down(3_999_999, 3));
@@ -200,7 +315,7 @@ mod tests {
         assert!(admits("go_transpolyporter", true, |item| item == 9173));
         assert!(!admits("go_transpolyporter", true, |_| false));
         assert!(!admits("go_arathi_cannon_fire", true, |_| unreachable!()));
-        assert!(!admits("go_av_landmine", true, |_| unreachable!()));
+
         assert!(admits("", true, |_| unreachable!()));
         assert!(!admits("go_transpolyporter", false, |_| false));
         assert!(!admits("go_arathi_cannon_fire", false, |_| unreachable!()));

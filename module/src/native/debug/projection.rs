@@ -405,6 +405,8 @@ pub fn debug_native_project(
                         .find(guid)
                         .ok_or("projected GameObject is missing")?;
                     let view = native::object::view(ctx, &object)?;
+                    let active = (view.type_id == lyracore_shared::constants::go_type::CHEST)
+                        .then(|| native::object::quest_chest(ctx, viewer, view.template_entry));
                     let (body, extra) = encoded(
                         ctx,
                         connection_id,
@@ -412,6 +414,7 @@ pub fn debug_native_project(
                         full,
                         &(
                             &view,
+                            active,
                             [
                                 view.x,
                                 view.y,
@@ -426,8 +429,12 @@ pub fn debug_native_project(
                             .map(f32::to_bits),
                         ),
                         || {
+                            let mut create = codec::build_gameobject_create_object(&view);
+                            if let Some(active) = active {
+                                codec::set_create_gameobject_activation(&mut create, active);
+                            }
                             Ok((
-                                codec::build_gameobject_create_object(&view),
+                                create,
                                 Some(codec::build_gameobject_rotation_values(&view).1),
                             ))
                         },

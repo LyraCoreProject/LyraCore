@@ -81,6 +81,66 @@ fn script_state(state: u8) -> u32 {
     }
 }
 
+const MIND_EXHAUSTION: u32 = 23958;
+const POSSESS: u32 = 19832;
+
+fn take_control(
+    destroyed: usize,
+    exhausted: bool,
+    possessed: bool,
+    evading: bool,
+    fighting: bool,
+    mut cast: impl FnMut(u32) -> bool,
+) -> bool {
+    destroyed < EGGS_COUNT
+        && !exhausted
+        && !possessed
+        && !evading
+        && fighting
+        && cast(MIND_EXHAUSTION)
+        && cast(POSSESS)
+}
+
+// GOHello_go_orb_of_domination always consumes the use, even on a failed cast.
+pub(crate) fn use_orb(ctx: &ReducerContext, orb: &GameObject, player: &WorldEntity) {
+    if orb.map_id != MAP
+        || live_instance_for(ctx, orb.instance_id, MAP)
+            .is_none_or(|run| run.blackwing_done & RAZORGORE != 0)
+    {
+        return;
+    }
+    let find = |entry: u32| {
+        ctx.db
+            .game_world_entity()
+            .by_entry()
+            .filter(entry)
+            .find(|u| !u.dead && u.map_id == MAP && u.instance_id == orb.instance_id)
+    };
+    let Some(boss) = find(BOSSES[0]) else { return };
+    if !take_control(
+        destroyed_eggs(ctx, orb.instance_id).count(),
+        crate::spell::has_aura(ctx, player.guid, MIND_EXHAUSTION),
+        crate::spell::charm::possessor_of(ctx, boss.guid).is_some(),
+        crate::creatures::eventai::movement::returning_home(ctx, boss.guid),
+        crate::combat::is_engaged(ctx, boss.guid),
+        |spell| {
+            let target = if spell == POSSESS {
+                boss.guid
+            } else {
+                player.guid
+            };
+            crate::spell::cast_triggered(ctx, player.guid, spell, player.level as u8, target)
+                .is_ok()
+        },
+    ) {
+        return;
+    }
+    if let Some(trigger) = find(14453) {
+        crate::threat::add_threat(ctx, boss.guid, trigger.guid, 100);
+        crate::native::aura::channel_values(ctx, trigger.guid, Some(boss.guid), 23014);
+    }
+}
+
 // go_egg_razAI::OnUse consumes the egg for any user. Keep the hidden copies
 // until failure so each GUID contributes once and no timer brings it back.
 pub(crate) fn use_egg(ctx: &ReducerContext, egg: &mut GameObject, user: &WorldEntity) -> bool {
@@ -433,6 +493,42 @@ pub(crate) fn blocks_respawn(ctx: &ReducerContext, spawn: &CreatureSpawn) -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_orb_requires_a_free_fighting_boss_and_successful_exhaustion_before_possession() {
+        for (eggs, tired, held, evade, fight) in [
+            (30, false, false, false, true),
+            (29, true, false, false, true),
+            (29, false, true, false, true),
+            (29, false, false, true, true),
+            (29, false, false, false, false),
+        ] {
+            assert!(!take_control(
+                eggs,
+                tired,
+                held,
+                evade,
+                fight,
+                |_| unreachable!()
+            ));
+        }
+        for failure in [23958, 19832, 0] {
+            let mut casts = Vec::new();
+            let success = take_control(29, false, false, false, true, |spell| {
+                casts.push(spell);
+                spell != failure
+            });
+            assert_eq!(success, failure == 0);
+            assert_eq!(
+                casts,
+                if failure == 23958 {
+                    vec![23958]
+                } else {
+                    vec![23958, 19832]
+                }
+            );
+        }
+    }
 
     #[test]
     fn razorgore_boasts_on_half_of_his_egg_breaks() {

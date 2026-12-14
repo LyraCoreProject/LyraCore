@@ -23,8 +23,7 @@ pub(crate) struct LootConditions<'a> {
     ctx: &'a ReducerContext,
     source: Option<Party>,
     looters: Vec<u64>,
-    /// The Character whose team vmangos `Loot::GetTeam` reads. Only body loot has one; any other
-    /// fill is vmangos `TEAM_CROSSFACTION`.
+    /// A representative of the body or chest loot team. None means TEAM_CROSSFACTION.
     owner: Option<u64>,
     unattended: Option<Check<'a>>,
     checks: Vec<Check<'a>>,
@@ -49,6 +48,18 @@ impl<'a> LootConditions<'a> {
         Self {
             owner: looters.first().copied(),
             ..Self::new(ctx, source_of(corpse_guid), looters)
+        }
+    }
+
+    pub(crate) fn for_group_chest(
+        ctx: &'a ReducerContext,
+        chest: u64,
+        looters: &[u64],
+        owner: Option<u64>,
+    ) -> Self {
+        Self {
+            owner,
+            ..Self::new(ctx, Some(Party::Object(chest)), looters)
         }
     }
 

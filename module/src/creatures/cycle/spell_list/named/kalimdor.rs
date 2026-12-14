@@ -244,6 +244,7 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         7604 => BLY,
         7607 => WEEGLI,
         10321 => EMBERSTRIFE,
+        4490 => &[], // Grenka only flees below 15% health.
         10323 => MURKDEEP,
         11447 => MUSHGOG,
         11480 => ARCANE_ABERRATION,

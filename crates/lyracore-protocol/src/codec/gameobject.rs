@@ -61,6 +61,25 @@ fn set_gameobject_pose(fields: &mut UpdateMaskValues, x: f32, y: f32, z: f32, or
         .set_f32(idx::GAMEOBJECT_FACING, orientation);
 }
 
+/// GO_DYNFLAG_LO_ACTIVATE is viewer-specific, including on the initial CREATE.
+pub fn set_create_gameobject_activation(create: &mut ObjectCreate, active: bool) {
+    create
+        .fields_mut()
+        .set_u32(idx::GAMEOBJECT_DYN_FLAGS, u32::from(active));
+}
+
+pub fn build_gameobject_activation_values(
+    guid: u64,
+    progress: u32,
+    active: bool,
+) -> (u16, Vec<u8>) {
+    let mut fields = UpdateMaskValues::new();
+    fields
+        .set_u32(idx::GAMEOBJECT_DYN_FLAGS, u32::from(active))
+        .set_u32(idx::GAMEOBJECT_ANIMPROGRESS, progress);
+    build_values_update_raw(guid, &fields)
+}
+
 pub fn build_gameobject_create_object(go: &GameObjectView) -> ObjectCreate {
     let mut fields = UpdateMaskValues::new();
     fields
@@ -295,6 +314,35 @@ mod tests {
             assert_eq!(update.field(idx::GAMEOBJECT_ANIMPROGRESS), Some(100));
             assert_eq!(update.field(idx::OBJECT_ENTRY), None);
             assert_eq!(update.field(idx::GAMEOBJECT_POS_X), None);
+        }
+    }
+
+    #[test]
+    fn quest_chest_activation_is_private_to_each_create_and_can_be_cleared_in_view() {
+        let chest = GameObjectView {
+            guid: 7,
+            type_id: 3,
+            ..Default::default()
+        };
+        let shared = build_gameobject_create_object(&chest);
+        let mut eligible = shared.clone();
+        set_create_gameobject_activation(&mut eligible, true);
+        assert_eq!(
+            sent(&eligible.packet()).field(idx::GAMEOBJECT_DYN_FLAGS),
+            Some(1)
+        );
+        assert_eq!(
+            sent(&shared.packet()).field(idx::GAMEOBJECT_DYN_FLAGS),
+            Some(0)
+        );
+        for active in [false, true] {
+            let update = sent_raw(&build_gameobject_activation_values(7, 100, active));
+            assert_eq!(
+                update.field(idx::GAMEOBJECT_DYN_FLAGS),
+                Some(u32::from(active))
+            );
+            assert_eq!(update.field(idx::GAMEOBJECT_ANIMPROGRESS), Some(100));
+            assert_eq!(update.field(idx::GAMEOBJECT_STATE), None);
         }
     }
 

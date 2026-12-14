@@ -2049,6 +2049,9 @@ impl RewardAftermath {
             },
         );
         let handled = match &self.giver {
+            GiverKind::GameObject(_) if self.tmpl.entry == 8743 => {
+                crate::gameobject::scarab::reward(ctx, self.giver_guid, self.character_guid)
+            }
             GiverKind::GameObject(1767) if self.tmpl.entry == 553 => {
                 named::grave(ctx, self.giver_guid);
                 true

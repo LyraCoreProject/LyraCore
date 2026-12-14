@@ -192,7 +192,7 @@ fn run_pass(ctx: &ReducerContext) {
             remove(ctx, &trap);
             continue;
         };
-        if let Some(unit) = nearest_enemy(ctx, &owner, &object) {
+        if let Some(unit) = nearest_enemy(ctx, &owner, &object, REACH_YD) {
             spring(ctx, &owner, &object, unit.guid);
             remove(ctx, &trap);
         }
@@ -223,10 +223,11 @@ fn standing(
 
 /// vmangos `UnitLastSearcher` with `HunterTrapTargetSelectorCheck`: the nearest unit that may
 /// spring the trap.
-fn nearest_enemy(
+pub(crate) fn nearest_enemy(
     ctx: &ReducerContext,
     owner: &WorldEntity,
     object: &GameObject,
+    radius: f32,
 ) -> Option<WorldEntity> {
     let owner_combatant = crate::pvp::affecting_character(ctx, owner);
     crate::helpers::area_candidates(
@@ -235,16 +236,16 @@ fn nearest_enemy(
         object.instance_id,
         object.x,
         object.y,
-        SEARCH_YD,
+        SEARCH_YD + radius - REACH_YD,
     )
     .into_iter()
     .filter_map(|unit| {
         let gap = gap_to(ctx, object, &unit);
         // vmangos `HunterTrapTargetSelectorCheck` gives a totem a third of the trap's reach.
         let reach = if crate::combat::is_totem(ctx, &unit) {
-            REACH_YD / 3.0
+            radius / 3.0
         } else {
-            REACH_YD
+            radius
         };
         (gap <= reach).then_some((gap, unit))
     })
@@ -285,7 +286,12 @@ fn springs_on(
 }
 
 /// vmangos `owner->CastSpell(target, trapSpell, true, nullptr, nullptr, GetObjectGuid())`.
-fn spring(ctx: &ReducerContext, owner: &WorldEntity, object: &GameObject, unit_guid: u64) {
+pub(crate) fn spring(
+    ctx: &ReducerContext,
+    owner: &WorldEntity,
+    object: &GameObject,
+    unit_guid: u64,
+) {
     let Some(spell_id) = ctx
         .db
         .game_gameobject_trap()

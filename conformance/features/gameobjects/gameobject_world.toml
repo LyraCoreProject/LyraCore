@@ -9,6 +9,9 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["gameobject_world"]
 prerequisites = []
 tests = [
+    { path = "module/src/gameobject/environment.rs", function = "charged_summons_search_units_and_only_hostile_players_spring_mines", rung = "unit" },
+    { path = "module/src/spell/cast/object.rs", function = "the_invasion_circle_spell_summons_one_shard_at_the_casting_object", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/gameobject.rs", function = "quest_chest_activation_is_private_to_each_create_and_can_be_cleared_in_view", rung = "unit" },
     { path = "importer/src/go_model.rs", function = "chest_models_join_doors_and_buttons_but_fishing_holes_do_not", rung = "unit" },
     { path = "module/src/go_collider.rs", function = "short_rays_include_overlapping_cells_and_the_oversized_model_bucket", rung = "unit" },
     { path = "module/tests/go_collision.rs", function = "closed_doors_block_only_their_own_instance", rung = "durable_module" },
@@ -133,12 +136,6 @@ symbol = "check_bell"
 evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:213-252 checks event activity on AI updates and reads localtime. check_bell now rechecks event 78 while waiting and consumes the trigger once per appearance, but still derives the hour directly from Unix time."
 
 [[known_gaps]]
-description = "The environmental trap search covers placed traps near connected players. Script summons and named traps with special targeting such as Alterac Valley mines need separate handling."
-path = "module/src/gameobject/environment.rs"
-symbol = "advance"
-evidence = "vmangos d9173eca GameObject.cpp:464-551 distinguishes owner targeting and AI vetoes. battleground_alterac.cpp:3870-3911 checks hostility and despawns the mine. The dump assigns go_av_landmine to 179324 and 179325."
-
-[[known_gaps]]
 description = "The Relic Bundle does not stage the Battle of Darrowshire, from the first defenders through Horgus and Redpath’s corruption to Joseph Redpath’s appearance."
 path = "module/src/gameobject.rs"
 symbol = "GameObjectTemplate"
@@ -161,15 +158,3 @@ description = "During the Fireworks event, Cheer Speakers do not play cheers and
 path = "importer/src/world_import.rs"
 symbol = "collect_gameobject_spawns"
 evidence = "vmangos d9173eca src/scripts/world/fireworks_show.cpp:624-743 go_cheer_speaker. LyraCore daa2fe6e9 has no clock-driven show for speaker 180749 even when the event is active."
-
-[[known_gaps]]
-description = "A Scourge Invasion Circle summons its Necrotic Shard directly without a GameObject cast of 28344."
-path = "module/src/creatures/eventai/scourge.rs"
-symbol = "circle"
-evidence = "vmangos d9173eca src/scripts/world/scourge_invasion.cpp:261-268 scourge_invasion_go_circle. World Source 46417908 spell_template 28344 has one summon effect for 16136."
-
-[[known_gaps]]
-description = "A quest chest that has loot for the viewer lacks the activation flag on CREATE. A change in quest eligibility also fails to refresh that flag while the chest stays in view."
-path = "crates/lyracore-protocol/src/codec/update_object.rs"
-symbol = "sent_fields"
-evidence = "vmangos d9173eca src/game/Objects/GameObject.cpp:1180-1231 GameObject::ActivateToQuest checks quest loot. Objects/Object.cpp:645-687,910-935 writes GO_DYNFLAG_LO_ACTIVATE and Objects/Player.cpp:19608-19634 refreshes visible objects when eligibility changes. Core c16fa4b8f codec/gameobject.rs:60-96,131-142 supplies no quest flag, codec/update_object.rs:245-255 inserts zero and native/visibility.rs:221-231,310-313 clones a shared object CREATE."

@@ -220,6 +220,84 @@ fn deactivate(
     }
 }
 
+// Player::SendLoot runs UpdateLooterGuid twice. Keep the current eligible turn
+// for this fill, then select the next eligible member for the following fill.
+fn next_turn(method: u8, cursor: u32, nearby: &[bool]) -> Option<u32> {
+    use crate::group::loot_method;
+    use crate::loot::rolls::advance_rr_cursor;
+    if matches!(method, loot_method::MASTER | loot_method::FFA) {
+        return None;
+    }
+    let (_, after) = advance_rr_cursor(nearby, cursor)?;
+    advance_rr_cursor(nearby, after).map(|(index, _)| index as u32)
+}
+
+pub(super) fn group_fill(
+    ctx: &ReducerContext,
+    chest: &GameObject,
+    template: &GameObjectTemplate,
+    opener: &crate::WorldEntity,
+) -> (Vec<u64>, Option<u64>) {
+    use crate::{game_character, game_group};
+    use lyracore_shared::faction::team_for_race;
+    // GameObjectDefines.h chest.groupLootRules is query word 15.
+    if template.data1 == 0
+        || template.type_id != go_type::CHEST
+        || !ctx
+            .db
+            .game_gameobject_query()
+            .entry()
+            .find(template.entry)
+            .is_some_and(|query| query.data.get(15).is_some_and(|&word| word != 0))
+    {
+        return (Vec::new(), None);
+    }
+    let Some((mut group, mut members)) = crate::group::group_with_members(ctx, opener.guid)
+        .ok()
+        .flatten()
+    else {
+        return (Vec::new(), None);
+    };
+    members.sort_unstable_by_key(|member| member.id);
+    let reach = crate::loot::LootRewardReach::of_gameobject(chest);
+    let mut looters = Vec::new();
+    let mut nearby = Vec::new();
+    let mut owner = Some(opener.guid);
+    for member in members {
+        let guid = member.character_guid;
+        let unit = ctx.db.game_world_entity().guid().find(guid);
+        let race = unit
+            .as_ref()
+            .map(crate::WorldEntity::race)
+            .or_else(|| ctx.db.game_character().guid().find(guid).map(|c| c.race));
+        if race.is_some_and(|race| team_for_race(race) != team_for_race(opener.race())) {
+            owner = None;
+        }
+        // FillLoot receives no distance anchor for chests. Only rotation is local.
+        nearby.push(unit.as_ref().is_some_and(|unit| reach.includes(ctx, unit)));
+        if unit.is_some() {
+            looters.push(guid);
+        }
+    }
+    if let Some(next) = next_turn(group.loot_method, group.rr_cursor, &nearby) {
+        group.rr_cursor = next;
+        ctx.db.game_group().group_id().update(group);
+    }
+    (looters, owner)
+}
+
+#[test]
+fn group_chests_skip_absent_turns_and_leave_master_and_free_loot_alone() {
+    use crate::group::loot_method::*;
+    let nearby = [false, true, false, true];
+    assert_eq!(next_turn(GROUP, 0, &nearby), Some(3));
+    assert_eq!(next_turn(ROUND_ROBIN, 3, &nearby), Some(1));
+    assert_eq!(next_turn(NEED_BEFORE_GREED, 2, &nearby), Some(1));
+    assert_eq!(next_turn(GROUP, 0, &[false, true]), Some(1));
+    assert_eq!(next_turn(MASTER, 1, &nearby), None);
+    assert_eq!(next_turn(FFA, 1, &nearby), None);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

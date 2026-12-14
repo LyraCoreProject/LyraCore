@@ -169,6 +169,16 @@ pub(super) fn on_spawn(ctx: &ReducerContext, unit: &WorldEntity) {
     });
 }
 
+// The pedestal summons the imp, then assigns the player for his farewell.
+pub(crate) fn released(ctx: &ReducerContext, actor: u64, player: u64) {
+    let timers = ctx.db.game_jeevee();
+    if let Some(mut row) = timers.actor().find(actor) {
+        row.player = player;
+        timers.scheduled_id().update(row);
+        dialogue::say_by_guid(ctx, actor, 9705);
+    }
+}
+
 // Scholomance's Reset deliberately preserves progress.
 pub(crate) fn reset(ctx: &ReducerContext, unit: &WorldEntity) {
     if unit.entry == ENTRY && unit.map_id == DIRE_MAUL && !unit.dead {
