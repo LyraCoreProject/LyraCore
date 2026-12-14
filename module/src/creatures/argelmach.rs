@@ -17,6 +17,7 @@ pub(crate) fn aggro(ctx: &ReducerContext, unit: &WorldEntity, victim: u64) {
     if unit.entry != ENTRY || unit.map_id != MAP || unit.instance_id == 0 || unit.dead {
         return;
     }
+    let _ = super::u2_c::ARGELMACH_MOVE.start(ctx, unit.guid);
     let units = ctx.db.game_world_entity();
     let reach = combat::reach::bounding_radius(ctx, unit);
     let protectors: Vec<u64> = PROTECTORS

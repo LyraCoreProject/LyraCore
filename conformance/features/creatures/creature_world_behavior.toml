@@ -1328,6 +1328,11 @@ function = "lorik_blocks_holy_light_for_a_second_after_divine_shield"
 rung = "unit"
 
 [[tests]]
+path = "module/src/creatures/u2_c.rs"
+function = "argelmach_resumes_pursuit_only_after_the_aggro_point_lands"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/argelmach.rs"
 function = "argelmach_calls_protectors_whose_bounding_spheres_are_within_eighty_yards"
 rung = "unit"
@@ -1893,12 +1898,6 @@ description = "Creature 8916 Arena Spectator: missing movement or combat control
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:82 `NPC_ARENA_SPECTATOR`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 8983 Golem Lord Argelmach: Aggro does not walk him to (846.80, 16.28, -53.64) as the script's MovePoint does. His three timed casts, the protector call and the replaced EventAI run."
-path = "module/src/creatures/argelmach.rs"
-symbol = "aggro"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1384 npc_golem_lord_argelmachAI::Aggro calls GetMotionMaster()->MovePoint before setting DATA_ARGELMACH_AGGRO. The commented MonsterYell lines make it say nothing."
 
 [[known_gaps]]
 description = "Creature 9036 Vile'rel: missing phase or HP rules. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
