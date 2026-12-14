@@ -266,6 +266,17 @@ pub(crate) fn evade(ctx: &ReducerContext, unit: &WorldEntity) {
     }
 }
 
+pub(crate) fn grethok(ctx: &ReducerContext, unit: &WorldEntity, state: u8) {
+    if state == ENCOUNTER_IN_PROGRESS {
+        combat(ctx, unit, true);
+    } else if live_instance_for(ctx, unit.instance_id, MAP)
+        .is_some_and(|run| run.blackwing_done & RAZORGORE == 0)
+    {
+        record(ctx, unit.instance_id, 12435, state);
+        set_doors(ctx, unit.instance_id, &[ENTRANCE], true);
+    }
+}
+
 fn encounter_entry(entry: u32, engaged: bool) -> Option<u32> {
     match entry {
         10162 => Some(11583),
@@ -293,6 +304,9 @@ pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
                 .is_none_or(|spawn| spawn.source_guid == 0))
     {
         return;
+    }
+    if unit.entry == 13020 && engaged {
+        crate::encounter::dungeons::notifications::vael_engaged(ctx, unit.instance_id);
     }
     if unit.entry == 10162 {
         blackwing::victor::combat(ctx, unit, engaged);
@@ -357,6 +371,9 @@ pub(crate) fn creature_died(ctx: &ReducerContext, map: u32, instance: u64, entry
             fail_razorgore(ctx, &unit);
         }
         return;
+    }
+    if killed == NEFARIAN {
+        crate::encounter::dungeons::notifications::nefarian_died(ctx, instance);
     }
     record(ctx, instance, entry, ENCOUNTER_DONE);
     run.blackwing_done |= killed;

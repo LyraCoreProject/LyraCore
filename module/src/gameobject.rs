@@ -3469,7 +3469,15 @@ fn trigger_trap(
 
 crate::game_hook!(on_creature_death, fn object_boss_died(ctx, payload) {
     named_use::finish_encounter(ctx, payload.instance_id, payload.entry);
-    razorfen_downs::died(ctx, payload.instance_id, payload.entry);
+    // Imported death lists increment the gong themselves. Keep the native
+    // fallback for populations without those lists, once per death.
+    if matches!(payload.entry, 7349 | 7351)
+        && !crate::creatures::eventai::has_encounter_notification(
+            ctx, payload.creature_guid, crate::encounter::EncounterBinding::RazorfenDownsGong,
+        )
+    {
+        razorfen_downs::died(ctx, payload.instance_id, payload.entry);
+    }
 });
 
 /// vmangos keys gameobject_scripts by the original spawn, including inside instances.

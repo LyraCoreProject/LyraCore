@@ -121,6 +121,9 @@ pub(super) fn aggro(ctx: &ReducerContext, boss: &WorldEntity) {
     let Some(call) = rally(boss.entry) else {
         return;
     };
+    if get_encounter_state(ctx, boss.instance_id, call.encounter) == ENCOUNTER_IN_PROGRESS {
+        return;
+    }
     if call.encounter == ERANIKUS {
         let _ = apply_relay_stand_state(ctx, boss.guid, STAND);
     }

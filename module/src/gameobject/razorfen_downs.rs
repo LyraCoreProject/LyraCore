@@ -95,7 +95,7 @@ pub(super) fn use_gong(ctx: &ReducerContext, go: &GameObject) -> Result<bool, St
     Ok(true)
 }
 
-pub(super) fn died(ctx: &ReducerContext, instance: u64, entry: u32) {
+pub(crate) fn died(ctx: &ReducerContext, instance: u64, entry: u32) {
     if !matches!(entry, FIEND | REAVER)
         || instance == 0
         || !crate::instance::run_is_live(ctx, instance, MAP)

@@ -1184,7 +1184,9 @@ impl Source {
                     // Shadowfang's summon hook starts the script on the apparition.
                     compiled.relays.insert(427403);
                     compile_summon(command, &mut compiled)?
-                } else if command.kind == 37 && command.longs[2] == 0 {
+                } else if command.kind == 37
+                    && (command.longs[2] == 0 || matches!(event.entry, 7349 | 7351))
+                {
                     self.encounter_command(event.entry, command)?
                 } else if matches!(command.kind, 39 | 68 | 90 | 92) {
                     let target = if command.kind == 39 && command.target == 14 {
@@ -1319,15 +1321,31 @@ impl Source {
         command: &Command,
     ) -> std::result::Result<String, String> {
         let [field, state, operation, unused] = command.longs;
+        let gong = matches!(entry, 7349 | 7351) && command.longs == [1, 1, 1, 0];
         if command.target != 0
             || command.target_params != [0, 0]
             || command.flags & !(4 | 8 | 16) != 0
-            || operation != 0
+            || (operation != 0 && !gong)
             || unused != 0
         {
             return Err("encounter-parameters".into());
         }
         let (map, binding) = match (entry, field) {
+            (4789, 4) => (48, "blackfathom-deeps-shrine-four"),
+            (5710, 6) => (109, "sunken-temple-jammalan"),
+            (5709, 9) => (109, "sunken-temple-eranikus"),
+            (1853, 0) => (289, "scholomance-gandling"),
+            (10506, 7) => (289, "scholomance-kirtonos"),
+            (5712..=5717, 5) => (109, "sunken-temple-protectors"),
+            (9156, 43) => (230, "blackrock-depths-flamelash"),
+            (9545 | 9547 | 9554, 100) if state == 2 => (230, "blackrock-depths-bar-patrons"),
+            (10363, 7) => (229, "blackrock-spire-drakkisath"),
+            (10394 | 10416 | 10417 | 10439 | 11030, 4) => (329, "stratholme-ramstein"),
+            (11982, 5) => (409, "molten-core-magmadar"),
+            (12557, 0) => (469, "blackwing-lair-razorgore"),
+            (13533, 0) => (349, "maraudon-larva-spewer"),
+            (14322, 6) if state == 4 => (429, "dire-maul-kreeg"),
+            (7349 | 7351, 1) if gong => (129, "razorfen-downs-gong"),
             (3976, 1) if state <= 3 => (189, "scarlet-monastery-mograine"),
             (3977, 1) if state == 0 => (189, "scarlet-monastery-mograine"),
             (4832, 10) => (48, "blackfathom-deeps-kelris"),
@@ -1361,10 +1379,11 @@ impl Source {
             (15341, 2) => (509, "ruins-of-ahnqiraj-rajaxx"),
             _ => return Err(format!("encounter-binding:{entry}:{field}")),
         };
-        if self
-            .source_maps
-            .get(&entry)
-            .is_some_and(|maps| !maps.contains(&map))
+        if entry != 4789
+            && self
+                .source_maps
+                .get(&entry)
+                .is_some_and(|maps| !maps.contains(&map))
         {
             return Err(format!("encounter-cross-map:{entry}:{field}"));
         }
@@ -1376,6 +1395,13 @@ impl Source {
             2 => "fail",
             3 => "complete",
             4 if map == 309 && matches!(field, 7 | 8) => "record-time",
+            4 if matches!(
+                entry,
+                3671 | 11391 | 14322 | 10394 | 10416 | 10417 | 10439 | 11030
+            ) =>
+            {
+                "special"
+            }
             4 if entry == 11492 => "break-alzzin-crumble-wall",
             _ => return Err(format!("encounter-state:{entry}:{field}:{state}")),
         };
@@ -4262,6 +4288,47 @@ mod tests {
     }
 
     #[test]
+    fn instance_notifications_keep_each_encounters_map_field_and_signal() {
+        let source = source();
+        for (entry, command, expected) in [
+            (4789, [4, 1, 0, 0], "blackfathom-deeps-shrine-four:begin"),
+            (5710, [6, 1, 0, 0], "sunken-temple-jammalan:begin"),
+            (5709, [9, 1, 0, 0], "sunken-temple-eranikus:begin"),
+            (1853, [0, 3, 0, 0], "scholomance-gandling:complete"),
+            (10506, [7, 3, 0, 0], "scholomance-kirtonos:complete"),
+            (5712, [5, 3, 0, 0], "sunken-temple-protectors:complete"),
+            (5713, [5, 3, 0, 0], "sunken-temple-protectors:complete"),
+            (5714, [5, 3, 0, 0], "sunken-temple-protectors:complete"),
+            (5715, [5, 3, 0, 0], "sunken-temple-protectors:complete"),
+            (5716, [5, 3, 0, 0], "sunken-temple-protectors:complete"),
+            (5717, [5, 3, 0, 0], "sunken-temple-protectors:complete"),
+            (9156, [43, 3, 0, 0], "blackrock-depths-flamelash:complete"),
+            (9545, [100, 2, 0, 0], "blackrock-depths-bar-patrons:fail"),
+            (9547, [100, 2, 0, 0], "blackrock-depths-bar-patrons:fail"),
+            (9554, [100, 2, 0, 0], "blackrock-depths-bar-patrons:fail"),
+            (10363, [7, 3, 0, 0], "blackrock-spire-drakkisath:complete"),
+            (10394, [4, 3, 0, 0], "stratholme-ramstein:complete"),
+            (10416, [4, 3, 0, 0], "stratholme-ramstein:complete"),
+            (10417, [4, 3, 0, 0], "stratholme-ramstein:complete"),
+            (10439, [4, 3, 0, 0], "stratholme-ramstein:complete"),
+            (11030, [4, 3, 0, 0], "stratholme-ramstein:complete"),
+            (11982, [5, 3, 0, 0], "molten-core-magmadar:complete"),
+            (12557, [0, 1, 0, 0], "blackwing-lair-razorgore:begin"),
+            (13533, [0, 1, 0, 0], "maraudon-larva-spewer:begin"),
+            (14322, [6, 4, 0, 0], "dire-maul-kreeg:special"),
+            (7349, [1, 1, 1, 0], "razorfen-downs-gong:begin"),
+            (7351, [1, 1, 1, 0], "razorfen-downs-gong:begin"),
+            (3671, [0, 4, 0, 0], "wailing-caverns-anacondra:special"),
+            (11391, [5, 4, 0, 0], "zul-gurub-ohgan:special"),
+        ] {
+            assert_eq!(
+                source.encounter_command(entry, &step(37, command)).unwrap(),
+                format!("notify-encounter:{expected}")
+            );
+        }
+    }
+
+    #[test]
     fn encounter_fields_and_states_follow_vmangos_instance_scripts() {
         let mut source = source();
         for (entry, field, binding) in [
@@ -4307,9 +4374,7 @@ mod tests {
             (4832, 1, 3, "encounter-binding:4832:1"),
             (9034, 4, 3, "encounter-binding:9034:4"),
             (9039, 4, 2, "encounter-binding:9039:4"),
-            (11391, 5, 4, "encounter-state:11391:5:4"),
             (8440, 8, 4, "encounter-state:8440:8:4"),
-            (3671, 0, 4, "encounter-state:3671:0:4"),
         ] {
             assert_eq!(
                 source

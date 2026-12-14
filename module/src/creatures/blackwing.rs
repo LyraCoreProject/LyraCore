@@ -232,6 +232,7 @@ pub(crate) fn enter_vael_room(ctx: &ReducerContext, player: &WorldEntity) {
     {
         return;
     }
+    crate::encounter::conditions::vael_room(ctx, player.instance_id);
     let packs = ctx.db.game_blackwing_pack();
     let Some(mut pack) = packs
         .instance_id()
