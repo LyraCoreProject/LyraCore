@@ -214,8 +214,8 @@ pub(super) fn receive(
                 start(ctx, guid, Operation::TurnIn(charter), 0)?;
             }
         }
-        message => {
-            match &message {
+        mut message => {
+            match &mut message {
                 C::CMSG_PETITION_SHOW_SIGNATURES(request)
                     if !petition::holds_charter(ctx, guid, request.item.guid()) =>
                 {
@@ -226,11 +226,15 @@ pub(super) fn receive(
                 {
                     return Ok(())
                 }
-                C::CMSG_OFFER_PETITION(request)
-                    if !petition::holds_charter(ctx, guid, request.petition.guid())
-                        || super::available_entity(ctx, request.target.guid()).is_err() =>
-                {
-                    return Ok(())
+                C::CMSG_OFFER_PETITION(request) => {
+                    if super::available_entity(ctx, request.target.guid()).is_err() {
+                        return Ok(());
+                    }
+                    // Only World can verify possession. A zero item requests target checks
+                    // alone, so a stale Realm petition can never authorize a missing item.
+                    if !petition::holds_charter(ctx, guid, request.petition.guid()) {
+                        request.petition = Guid::new(0);
+                    }
                 }
                 _ => {}
             }
@@ -679,14 +683,18 @@ pub(super) fn request(
                 .find(request.target.guid())
                 .filter(|row| super::realm_guild::counts_online(ctx, &row.facts.character))
                 .ok_or_else(|| Rollback::silent("petition target is not in world"))?;
-            run(
-                GuildOp::OfferPetition(GuildPetitionOffer {
-                    charter_item_guid: request.petition.guid(),
-                    target_guid: target.guid,
-                    target_team: team_for_race(target.facts.character.race),
-                }),
-                &|refusal| wire::standing_refusal(refusal, &actor.name),
-            )?;
+            let offer = GuildPetitionOffer {
+                charter_item_guid: request.petition.guid(),
+                target_guid: target.guid,
+                target_team: team_for_race(target.facts.character.race),
+            };
+            let reply = |refusal| wire::standing_refusal(refusal, &actor.name);
+            if offer.charter_item_guid == 0 {
+                petition::offer_target(ctx, actor.team, &offer)
+                    .map_err(|cause| wire::refused(cause.as_tag().into(), &reply))?;
+            } else {
+                run(GuildOp::OfferPetition(offer), &reply)?;
+            }
             Ok(None)
         }
         C::CMSG_PETITION_SIGN(request) => {

@@ -75,6 +75,12 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+// The petition number is sent in a VALUES packet after purchase and on login.
+// Include it in the cache key so a newly issued charter invalidates its old projection.
+fn charter_fields(guid: u64, petition: u32) -> Vec<u8> {
+    codec::build_charter_petition_values(guid, petition).1
+}
+
 fn item_projection(
     ctx: &ReducerContext,
     connection_id: ConnectionId,
@@ -89,12 +95,23 @@ fn item_projection(
             .collect()
     };
     contents.sort_unstable();
+    let petition = if view.entry == lyracore_shared::guild::GUILD_CHARTER_ENTRY {
+        use crate::guild::petition::game_guild_petition;
+        ctx.db
+            .game_guild_petition()
+            .charter_item_guid()
+            .find(view.guid)
+            .filter(|row| row.owner_guid == view.owner_guid)
+            .map(|row| row.petition_id)
+    } else {
+        None
+    };
     let (body, extra) = encoded(
         ctx,
         connection_id,
         view.guid,
         full,
-        &(view, &contents),
+        &(view, &contents, petition),
         || {
             let extra = if view.container_slots != 0 {
                 let mut mask = codec::update_mask::UpdateMaskValues::new();
@@ -114,7 +131,7 @@ fn item_projection(
                 let (_, slots) = codec::build_values_update_raw(view.guid, &mask);
                 Some(slots)
             } else {
-                None
+                petition.map(|number| charter_fields(view.guid, number))
             };
             Ok((codec::build_item_create_object(view), extra))
         },
@@ -546,4 +563,18 @@ fn fresh_projection_keeps_the_owner_link_and_the_pets_name_stamp_separate() {
     let identity = replay_fields(pet, &packets);
     assert_eq!(identity.get(idx::UNIT_PET_NAME_TIMESTAMP), Some(123));
     assert_eq!(identity.get(idx::UNIT_SUMMON), None);
+}
+
+#[test]
+fn fresh_charter_projection_replays_the_petition_number_on_the_charter_only() {
+    let charter = 0x4000_8000_0000_0052;
+    let updates = [(169, charter_fields(charter, 1))];
+    assert_eq!(
+        replay_fields(charter, &updates).get(idx::ITEM_ENCHANTMENT),
+        Some(1)
+    );
+    assert_eq!(
+        replay_fields(charter + 1, &updates).get(idx::ITEM_ENCHANTMENT),
+        None
+    );
 }
