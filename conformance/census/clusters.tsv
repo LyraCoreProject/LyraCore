@@ -1,9 +1,10 @@
 scenarios	rule	opcode	field	example	suspected_lyra	reference	lead
-7	exact_field	392	emotes.0.emote	census_chain_1021_1274_1282/q1274	crates/lyracore-protocol/src/codec/quest.rs::build_quest_details_raw	src/game/Server/Packets/Quest.cpp:385	zero-filled detail emotes
+12	exact_field	392	emotes.0.emote	census_chain_1021_1274_1282/q1274	crates/lyracore-protocol/src/codec/quest.rs::build_quest_details_raw	src/game/Server/Packets/Quest.cpp:385	zero-filled detail emotes
+5	exact_field	392	emotes.1.emote	census_chain_1021_1274_1282/q1274	crates/lyracore-protocol/src/codec/quest.rs::build_quest_details_raw	src/game/Server/Packets/Quest.cpp:385	zero-filled detail emotes
 3	client_view_consistency	169	field_199	census_quest_11_collection	module/src/native/view.rs::quest_slot	src/game/Objects/Player.cpp:12870	Fresh projection includes item counts absent from the client quest log
-2	exact_field	392	emotes.1.emote	census_chain_1021_1274_1282/q1274	crates/lyracore-protocol/src/codec/quest.rs::build_quest_details_raw	src/game/Server/Packets/Quest.cpp:385	zero-filled detail emotes
+3	exact_field	392	emotes.2.emote	census_chain_1021_1274_1282/q1274	crates/lyracore-protocol/src/codec/quest.rs::build_quest_details_raw	src/game/Server/Packets/Quest.cpp:385	zero-filled detail emotes
 2	extra_packet	169	objects.0.values.field_536	census_quest_11_collection	module/src/native/quest.rs::choose_reward	src/game/Objects/Player.cpp:13088	Core clears the backpack slot before assigning the replacement reward
 2	extra_packet	169	objects.0.values.field_537	census_quest_11_collection	module/src/native/quest.rs::choose_reward	src/game/Objects/Player.cpp:13088	Core clears the backpack slot before assigning the replacement reward
 2	guid_bijection	169	objects.0.values.field_536	census_quest_11_collection	module/src/native/quest.rs::choose_reward	src/game/Objects/Player.cpp:13088	Core clears the backpack slot before assigning the replacement reward
 2	guid_bijection	169	objects.0.values.field_537	census_quest_11_collection	module/src/native/quest.rs::choose_reward	src/game/Objects/Player.cpp:13088	Core clears the backpack slot before assigning the replacement reward
-1	exact_field	392	emotes.2.emote	census_chain_1021_1274_1282/q1274	crates/lyracore-protocol/src/codec/quest.rs::build_quest_details_raw	src/game/Server/Packets/Quest.cpp:385	zero-filled detail emotes
+1	exact_field	392	emotes.1.delay	census_chain_886_1061/q1061	crates/lyracore-protocol/src/codec/quest.rs::build_quest_details_raw	src/game/Server/Packets/Quest.cpp:385	zero-filled detail emotes
