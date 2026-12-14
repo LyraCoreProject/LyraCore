@@ -10,6 +10,7 @@ scenarios = ["chat_messages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/chat_emotes.rs", function = "invalid_chat_links_disconnect_only_when_configured", rung = "durable_module" },
     { path = "module/src/native/chat.rs", function = "ordinary_chat_collapses_only_reference_invisible_characters_before_length_checks", rung = "unit" },
     { path = "module/src/native/chat.rs", function = "link_checks_accept_escaped_pipes_and_distinguish_command_order", rung = "unit" },
     { path = "module/src/native/chat_flood.rs", function = "configured_flood_limits_can_disable_or_extend_the_burst", rung = "unit" },
@@ -119,7 +120,7 @@ symbol = "apply_gm_command"
 evidence = "Core gm.rs:135-143,236-255 rejects ordinary callers before parsing. vmangos d9173eca src/game/Chat/Chat.cpp:1267-1268 registers src/game/Commands/TeleportCommands.cpp:1039 HandleStartCommand and :1068 HandleUnstuckCommand. This concerns chat entry and recovery selection, separate from the Stuck spell effect."
 
 [[known_gaps]]
-description = "ChatStrictLinkChecking.Severity above 2 uses the level 2 sequence check. Invalid links are dropped without kicking the sender even if ChatStrictLinkChecking.Kick is enabled."
+description = "ChatStrictLinkChecking.Severity above 2 uses the level 2 sequence check."
 path = "module/src/native/chat.rs"
 symbol = "sanitize"
 evidence = "vmangos d9173eca Chat/Chat.cpp:2165-2229 checks the link contents at severity 3. Handlers/ChatHandler.cpp:44-63 optionally kicks the sender. World.cpp:756-759 defaults to severity 2 and no kick."
