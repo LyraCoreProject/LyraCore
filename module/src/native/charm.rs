@@ -6,7 +6,7 @@ use lyracore_protocol::messages::vanilla::{
     SMSG_CLIENT_CONTROL_UPDATE, SMSG_SPLINE_MOVE_SET_RUN_MODE, SMSG_SPLINE_MOVE_SET_WALK_MODE,
 };
 use lyracore_protocol::messages::Guid;
-use spacetimedb::{ReducerContext, Table};
+use spacetimedb::{reducer, table, ConnectionId, ReducerContext, ScheduleAt, Table, TimeDuration};
 
 use super::game_native_player;
 use crate::spell::charm::{mover_of, Charm, Mover};
@@ -58,7 +58,71 @@ pub(crate) fn walk_mode(ctx: &ReducerContext, unit: u64, walking: bool) {
     }
 }
 
+#[table(accessor = game_native_camera, scheduled(apply_camera))]
+pub struct NativeCamera {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub scheduled_at: ScheduleAt,
+    #[unique]
+    pub connection_id: ConnectionId,
+    pub viewed_guid: u64,
+}
+
+crate::outside_table_catalog!(game_native_camera);
+
+pub(super) fn clear_camera(ctx: &ReducerContext, connection: ConnectionId) {
+    ctx.db
+        .game_native_camera()
+        .connection_id()
+        .delete(connection);
+}
+
+// Player::ScheduleCameraUpdate sends an unopposed reset immediately.
+fn camera_delay(pending: u64, next: u64) -> Option<TimeDuration> {
+    (pending != 0 || next != 0).then(|| TimeDuration::from_micros(400_000))
+}
+
 fn far_sight(ctx: &ReducerContext, character_guid: u64, viewed_guid: u64) {
+    let Some(player) = super::world_session(ctx, character_guid) else {
+        return;
+    };
+    let connection_id = player.connection_id;
+    let timers = ctx.db.game_native_camera();
+    let pending = timers
+        .connection_id()
+        .find(connection_id)
+        .map_or(0, |row| row.viewed_guid);
+    clear_camera(ctx, connection_id);
+    if let Some(delay) = camera_delay(pending, viewed_guid) {
+        timers.insert(NativeCamera {
+            id: 0,
+            scheduled_at: crate::time::schedule_time(ctx, crate::time::now(ctx) + delay),
+            connection_id,
+            viewed_guid,
+        });
+    } else {
+        send_camera(ctx, character_guid, viewed_guid);
+    }
+}
+
+#[reducer]
+pub fn apply_camera(ctx: &ReducerContext, row: NativeCamera) {
+    if !crate::time::scheduler_authorized(ctx) {
+        return;
+    }
+    ctx.db.game_native_camera().id().delete(row.id);
+    if let Some(player) = ctx
+        .db
+        .game_native_player()
+        .connection_id()
+        .find(row.connection_id)
+    {
+        send_camera(ctx, player.character_guid, row.viewed_guid);
+    }
+}
+
+fn send_camera(ctx: &ReducerContext, character_guid: u64, viewed_guid: u64) {
     let (opcode, body) = codec::build_far_sight_values(character_guid, viewed_guid);
     super::send_raw_to_character(ctx, character_guid, opcode, body);
 }
@@ -194,6 +258,14 @@ pub(crate) fn lifted(ctx: &ReducerContext, charm: &Charm, unit: Option<&WorldEnt
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn possession_release_replaces_a_pending_camera_switch_for_one_batch() {
+        let batch = Some(TimeDuration::from_micros(400_000));
+        assert_eq!(camera_delay(0, 42), batch);
+        assert_eq!(camera_delay(42, 0), batch);
+        assert_eq!(camera_delay(0, 0), None);
+    }
 
     #[test]
     fn possession_gait_packets_pack_the_movers_guid() {
