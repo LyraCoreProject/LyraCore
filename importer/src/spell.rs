@@ -1909,6 +1909,8 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
         {
             T_TARGET_ANY
         }
+        // The player places the explosives. The mark is resolved as a spell focus at cast time.
+        E_SCRIPTED if s.id == 19250 && i == 0 && target_a == 38 => T_SELF,
         E_SCRIPTED if s.id == 25003 && s.effect[i] == 41 && target_a == 47 => T_SELF,
         // Voodoo Charm checks Rageclaw's entry and death state in item_required_target.
         // TARGET_UNIT on the dummy effect imposes no friendly reaction requirement.
@@ -5531,6 +5533,22 @@ pub(crate) mod tests {
         let other = taming_rod_fixture(10);
         let dummy = other.iter().find(|e| e.effect_index == 1).unwrap();
         assert_eq!((dummy.kind, dummy.trigger_spell), (A_FLAG, 0));
+    }
+
+    #[test]
+    fn smokeys_explosives_dispatch_the_first_dummy_to_the_player() {
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![Spell {
+            id: 19250,
+            name: "Placing Smokey's Explosives".to_string(),
+            effect: [3, 76, 3],
+            requires_spell_focus: 983,
+            implicit_target_a: [38, 1, 38],
+            ..Default::default()
+        }];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let effect = &rows.effects[0];
+        assert_eq!((effect.kind, effect.target), (E_SCRIPTED, T_SELF));
     }
 
     #[test]

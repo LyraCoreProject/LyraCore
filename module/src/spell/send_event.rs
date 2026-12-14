@@ -36,6 +36,14 @@ pub(crate) fn check_focus(
     caster: &WorldEntity,
     effects: &[SpellEffect],
 ) -> Result<(), CastGateRefusal> {
+    if effects.iter().any(crate::quest::smokey::explosives)
+        && crate::quest::smokey::mark(ctx, caster).is_none()
+    {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::OutOfRange,
+            "no Mark of Detonation in reach",
+        ));
+    }
     effects
         .iter()
         .filter(|effect| matches!(effect.kind, E_SEND_EVENT | E_QUEST_COMPLETE))
