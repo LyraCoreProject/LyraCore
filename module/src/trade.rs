@@ -1412,6 +1412,7 @@ mod tests {
             item_text_id: 0,
         };
         let gift = crate::items::dynflags::DynFlags {
+            crafter_guid: 0,
             unlocked: false,
             wrapped_entry: 25,
             wrapped_unlocked: false,

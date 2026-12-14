@@ -180,6 +180,15 @@ pub struct ItemTemplate {
 }
 
 impl ItemTemplate {
+    // ItemPrototype::HasSignature, applied by Spell::DoCreateItem.
+    fn has_signature(&self) -> bool {
+        const ITEM_FLAG_NO_CREATOR: u32 = 0x0002_0000;
+        self.max_stack == 1
+            && !matches!(self.class, 0 | 12)
+            && self.item_flags & ITEM_FLAG_NO_CREATOR == 0
+            && self.entry != 6948
+    }
+
     pub(crate) fn blank(entry: u32, name: &str) -> Self {
         Self {
             name: name.to_string(),
@@ -283,6 +292,27 @@ impl ItemInstance {
     }
 
     pub(super) fn insert_as(ctx: &ReducerContext, row: Self, source: Option<ItemPush>) -> Self {
+        if source.is_some_and(|push| matches!(push.creation_type, NewItemCreationType::Created))
+            && ctx
+                .db
+                .game_item_template()
+                .entry()
+                .find(row.entry)
+                .is_some_and(|t| t.has_signature())
+        {
+            super::dynflags::store(
+                ctx,
+                super::dynflags::ItemDynFlags {
+                    item_guid: row.guid,
+                    owner_guid: row.owner_guid,
+                    crafter_guid: row.owner_guid,
+                    unlocked: false,
+                    wrapped_entry: 0,
+                    wrapped_unlocked: false,
+                    gift_creator_guid: 0,
+                },
+            );
+        }
         let row = Self::insert_stack(ctx, row, source);
         delivery_changed(ctx, &row, DeliveryChange::Added(row.stack_count));
         row
@@ -723,3 +753,24 @@ crate::character_owned!(delete, fn sweep_delete_game_character_buyback(ctx, char
 });
 // Legacy snapshots cannot restore an Item identity; see docs/schema.md when upgrading buyback.
 crate::character_owned!(not_transported, fn sweep_transfer_game_character_buyback());
+
+#[test]
+fn only_eligible_nonstackable_products_bear_the_crafters_signature() {
+    let mut template = ItemTemplate::blank(123, "Craft");
+    template.max_stack = 1;
+    template.class = 4;
+    assert!(template.has_signature());
+    template.max_stack = 2;
+    assert!(!template.has_signature());
+    template.max_stack = 1;
+    for class in [0, 12] {
+        template.class = class;
+        assert!(!template.has_signature());
+    }
+    template.class = 4;
+    template.item_flags = 0x20000;
+    assert!(!template.has_signature());
+    template.item_flags = 0;
+    template.entry = 6948;
+    assert!(!template.has_signature());
+}

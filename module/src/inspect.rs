@@ -31,6 +31,7 @@ pub(crate) fn apply_inspect(
         .map_err(|_| "no such inspect target".to_string())?;
     let dist_sq = crate::world::distance_sq(ctx, &inspector, &target);
     let attackable = inspector.guid != target.guid
+        && target.detectable_at(crate::time::now_ms(ctx))
         && !target.dead
         && !target.godmode
         && crate::combat::flags_allow_harm(ctx, &inspector, &target)
@@ -83,4 +84,13 @@ mod tests {
             "inspect target is attackable"
         );
     }
+}
+
+#[test]
+fn vanish_permits_inspection_only_until_detection_resumes() {
+    let mut rogue = crate::WorldEntity::blank(1, 0, 0, [0.; 4]);
+    rogue.undetectable_until_ms = 2100;
+    let inspect = |now| can_inspect(true, true, false, 1., rogue.detectable_at(now));
+    assert!(inspect(2099).is_ok());
+    assert!(inspect(2100).is_err());
 }

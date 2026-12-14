@@ -857,6 +857,7 @@ fn migrated_dynflags(
     gift: Option<MigratedGift>,
 ) -> Option<DynFlags> {
     (unlocked || gift.is_some()).then(|| DynFlags {
+        crafter_guid: 0,
         unlocked,
         wrapped_entry: gift.map_or(0, |gift| gift.entry),
         wrapped_unlocked: gift.is_some_and(|gift| gift.unlocked),

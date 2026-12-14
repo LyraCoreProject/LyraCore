@@ -278,7 +278,7 @@ pub(super) fn item(ctx: &ReducerContext, item: &crate::ItemInstance) -> codec::I
         unlocked: flags.as_ref().is_some_and(|flags| flags.unlocked),
         wrapped: flags.as_ref().is_some_and(|flags| flags.wrapped_entry != 0),
         creator_guid: if item.item_text_id == 0 {
-            0
+            flags.as_ref().map_or(0, |flags| flags.crafter_guid)
         } else {
             ctx.db
                 .game_item_text()

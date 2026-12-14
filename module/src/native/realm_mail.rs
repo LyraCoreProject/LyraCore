@@ -450,6 +450,7 @@ mod tests {
     #[test]
     fn a_waiting_parcel_keeps_its_items_dynflags() {
         let dynflags = DynFlags {
+            crafter_guid: 0,
             unlocked: false,
             wrapped_entry: 25,
             wrapped_unlocked: true,

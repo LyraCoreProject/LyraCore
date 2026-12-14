@@ -411,12 +411,6 @@ symbol = "reconcile"
 evidence = "The pinned World Source audit found 13 of 238 ItemSet.dbc bonus spells with inert effects. Ironweave Battlesuit (27733, build 5464) has only two effects, both aura 117, which aura_mod_to_kind now maps to A_FLAG."
 
 [[known_gaps]]
-description = "The item GUID high word is 0x40008000 in LyraCore and 0x40000000 in the Golden Trace, including references to a bag."
-path = "module/src/items/guids.rs"
-symbol = "allocate_item_guids"
-evidence = "bag_management split, opcode 169 fields 1, 9 and 51 on modified fb8e9b7cf. FORMAT_BIT at 867dc2487 sets bit 47. vmangos d9173eca Item.cpp 209 Item::Create."
-
-[[known_gaps]]
 description = "The Module does not track remaining item lifetime or destroy expired items. Of 160 timed item templates in patch 10, vmangos counts only online time for 128 and also counts offline time for the 32 with ITEM_FLAG_REAL_DURATION."
 path = "module/src/items/tables.rs"
 symbol = "ItemInstance"
@@ -427,12 +421,6 @@ description = "A living Character loses carried items bound to another zone when
 path = "module/src/items/tables.rs"
 symbol = "ItemTemplate"
 evidence = "vmangos d9173eca Item.cpp Item::IsLimitedToAnotherMapOrZone and Player.cpp lines 6655 and 15525. World Source 46417908 item_template area_bound and map_bound."
-
-[[known_gaps]]
-description = "Crafted items omit the creator GUID. vmangos records the crafter on eligible nonstackable items."
-path = "module/src/items/exchange.rs"
-symbol = "new_stack"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:1960 Spell::DoCreateItem and Objects/ItemPrototype.h:535 HasSignature. Build-5875 profession CREATE_ITEM spells reference 766 distinct signature-eligible products in patch 10 (World Source 46417908)."
 
 [[known_gaps]]
 description = "If a saved inventory item has lost its template, login keeps the item and includes it in the owner’s item list. vmangos removes the inventory and item records and records the lost entry and count for recovery."
@@ -562,4 +550,14 @@ rung = "durable_module"
 [[tests]]
 path = "module/src/items/inventory.rs"
 function = "an_item_bound_to_a_map_or_zone_is_limited_anywhere_else"
+rung = "unit"
+
+[[tests]]
+path = "module/src/items/guids.rs"
+function = "ordinary_item_counters_keep_the_reference_high_word_without_aliasing_wide_ranges"
+rung = "unit"
+
+[[tests]]
+path = "module/src/items/tables.rs"
+function = "only_eligible_nonstackable_products_bear_the_crafters_signature"
 rung = "unit"

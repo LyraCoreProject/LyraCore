@@ -15,6 +15,8 @@ pub struct ItemDynFlags {
     // `unlocked` as the wrapped Item had it.
     pub wrapped_unlocked: bool,
     pub gift_creator_guid: u64,
+    #[default(0)]
+    pub crafter_guid: u64,
 }
 
 crate::outside_table_catalog!(game_item_dynflags);
@@ -26,6 +28,7 @@ pub struct DynFlags {
     pub wrapped_entry: u32,
     pub wrapped_unlocked: bool,
     pub gift_creator_guid: u64,
+    pub crafter_guid: u64,
 }
 
 impl DynFlags {
@@ -75,6 +78,7 @@ pub(crate) fn carried(ctx: &ReducerContext, item_guid: u64) -> Option<DynFlags> 
         wrapped_entry: row.wrapped_entry,
         wrapped_unlocked: row.wrapped_unlocked,
         gift_creator_guid: row.gift_creator_guid,
+        crafter_guid: row.crafter_guid,
     })
 }
 
@@ -95,6 +99,7 @@ pub(crate) fn restore(
                 wrapped_entry: flags.wrapped_entry,
                 wrapped_unlocked: flags.wrapped_unlocked,
                 gift_creator_guid: flags.gift_creator_guid,
+                crafter_guid: flags.crafter_guid,
             },
         );
     }
@@ -103,7 +108,7 @@ pub(crate) fn restore(
 /// A row that would say nothing is removed.
 pub(super) fn store(ctx: &ReducerContext, flags: ItemDynFlags) {
     forget_item(ctx, flags.item_guid);
-    if flags.unlocked || flags.wrapped_entry != 0 {
+    if flags.unlocked || flags.wrapped_entry != 0 || flags.crafter_guid != 0 {
         ctx.db.game_item_dynflags().insert(flags);
     }
 }
@@ -116,6 +121,7 @@ pub(crate) fn unlock(ctx: &ReducerContext, item: &ItemInstance) {
         wrapped_entry: 0,
         wrapped_unlocked: false,
         gift_creator_guid: 0,
+        crafter_guid: 0,
     });
     flags.unlocked = true;
     store(ctx, flags);
