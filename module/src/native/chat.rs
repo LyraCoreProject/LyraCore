@@ -1,3 +1,4 @@
+mod help;
 mod info;
 mod recovery;
 use lyracore_protocol::{
@@ -83,7 +84,6 @@ enum PlayerCommand {
     Dismount,
     Commands,
     Help,
-    HelpTopic(&'static str),
     ServerMotd,
     ServerInfo,
     GmInGame,
@@ -91,19 +91,6 @@ enum PlayerCommand {
     InvalidWhisperRestriction,
 }
 
-// ShowHelpForSubCommands lists SEC_PLAYER entries in table order, including
-// commands whose handlers are still missing here and the unnamed account leaf.
-const COMMANDS: &str = "Commands available to you:
-    account ...
-    gm ...
-    server ...
-    commands
-    dismount
-    help
-    save
-    start
-    unstuck
-    wr";
 const NO_HELP: &str = "There is no help for that command";
 const NO_COMMAND: &str = "There is no such command";
 
@@ -117,54 +104,6 @@ fn abbreviation(name: &str, full: &str, min: usize) -> bool {
         && full
             .get(..name.len())
             .is_some_and(|prefix| prefix.eq_ignore_ascii_case(name))
-}
-
-// The stock command table supplies no help text for player leaves.
-fn player_help(topic: &str) -> &'static str {
-    let (name, args) = command_parts(topic);
-    let (sub, _) = command_parts(args);
-    if abbreviation(name, "account", 1) {
-        if abbreviation(sub, "cleardata", 2)
-            || abbreviation(sub, "lock", 1)
-            || abbreviation(sub, "password", 1)
-        {
-            return NO_HELP;
-        }
-        return "Command account have subcommands:\n    cleardata\n    lock\n    password\n    ";
-    }
-    if abbreviation(name, "gm", 1) {
-        return if abbreviation(sub, "ingame", 1) {
-            NO_HELP
-        } else {
-            "Command gm have subcommands:\n    ingame"
-        };
-    }
-    if abbreviation(name, "server", 1) {
-        return if abbreviation(sub, "info", 2) || abbreviation(sub, "motd", 1) {
-            NO_HELP
-        } else {
-            "Command server have subcommands:\n    info\n    motd"
-        };
-    }
-    if abbreviation(name, "modify", 1) {
-        return if abbreviation(sub, "xprate", 1) {
-            NO_HELP
-        } else {
-            "Command modify have subcommands:\n    xprate"
-        };
-    }
-    if abbreviation(name, "commands", 2)
-        || abbreviation(name, "dismount", 3)
-        || abbreviation(name, "help", 2)
-        || abbreviation(name, "save", 2)
-        || abbreviation(name, "start", 2)
-        || abbreviation(name, "unstuck", 3)
-        || abbreviation(name, "wr", 2)
-    {
-        NO_HELP
-    } else {
-        NO_COMMAND
-    }
 }
 
 fn patch_name(patch: u32) -> &'static str {
@@ -316,11 +255,7 @@ fn player_command(body: &str) -> Option<PlayerCommand> {
     } else if abbreviation(name, "commands", 2) {
         Some(PlayerCommand::Commands)
     } else if abbreviation(name, "help", 2) {
-        Some(if args.is_empty() {
-            PlayerCommand::Help
-        } else {
-            PlayerCommand::HelpTopic(player_help(args))
-        })
+        Some(PlayerCommand::Help)
     } else if abbreviation(name, "gm", 1) && abbreviation(subcommand, "ingame", 1) {
         Some(PlayerCommand::GmInGame)
     } else if abbreviation(name, "server", 1) && abbreviation(subcommand, "info", 2) {
@@ -511,12 +446,13 @@ pub(super) fn receive(
                             return Ok(());
                         }
                     }
-                    Some(PlayerCommand::Commands) => Some(COMMANDS.into()),
-                    Some(PlayerCommand::Help) => Some(format!("{NO_HELP}\n{COMMANDS}")),
-                    Some(PlayerCommand::HelpTopic(text)) => Some(text.into()),
-                    Some(PlayerCommand::GmInGame) => Some(info::staff(ctx, guid)),
-                    Some(PlayerCommand::ServerInfo) => Some(info::server(ctx, guid)),
-                    Some(PlayerCommand::ServerMotd) => Some(server_motd(ctx, guid)),
+                    Some(PlayerCommand::Commands) => Some(help::reply(ctx, guid, "")),
+                    Some(PlayerCommand::Help) if args.is_empty() => Some(format!(
+                        "{}\n{}",
+                        help::reply(ctx, guid, "help"),
+                        help::reply(ctx, guid, "")
+                    )),
+                    Some(PlayerCommand::Help) => Some(help::reply(ctx, guid, args)),
                     Some(PlayerCommand::InvalidWhisperRestriction) => Some(INVALID_ON_OFF.into()),
                     Some(PlayerCommand::WhisperRestriction(change)) => {
                         let on = crate::realm_chat::whisper_preference(ctx, guid, change);
@@ -1866,18 +1802,10 @@ mod tests {
 
     #[test]
     fn player_help_resolves_topics_without_executing_them() {
-        for topic in ["a cl", "sa", "dis", "gm i", "m xp", "s mo", "ser in", "wr"] {
-            assert_eq!(player_help(topic), NO_HELP);
-        }
+        assert_eq!(player_command("He   S   M"), Some(PlayerCommand::Help));
         assert_eq!(
-            player_help("a"),
-            "Command account have subcommands:\n    cleardata\n    lock\n    password\n    "
-        );
-        assert_eq!(player_help("g"), "Command gm have subcommands:\n    ingame");
-        assert_eq!(player_help("badcommand"), NO_COMMAND);
-        assert_eq!(
-            player_command("He   S   M"),
-            Some(PlayerCommand::HelpTopic(NO_HELP))
+            player_command("help ticket close"),
+            Some(PlayerCommand::Help)
         );
     }
 

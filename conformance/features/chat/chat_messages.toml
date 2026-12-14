@@ -10,6 +10,8 @@ scenarios = ["chat_messages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/chat/help.rs", function = "help_resolves_staff_topics_before_filtering_the_listing", rung = "unit" },
+    { path = "module/src/native/chat/help.rs", function = "command_overrides_and_account_masks_only_filter_listings", rung = "unit" },
     { path = "module/tests/conformance/chat_emotes.rs", function = "strict_enchant_links_accept_translations_only_for_the_named_spell", rung = "durable_module" },
     { path = "module/src/native/chat/links.rs", function = "strict_item_links_keep_each_locales_name_suffix_and_word_order_together", rung = "unit" },
     { path = "module/src/native/realm_party.rs", function = "chat_during_login_targets_the_assigned_connection_before_presence_arrives", rung = "unit" },
@@ -73,12 +75,6 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): CMSG_CHAT_FILTERED (https://samwhosung.github.io/benilla-re/op/0x331.html) has a client send site at 0x49ab87 that vmangos ignores, as LyraCore does."
-
-[[known_gaps]]
-description = "Help covers the stock player command tree only. A player asking about a staff-only command may receive a different response. Core does not load command help overrides or RBAC grants."
-path = "module/src/native/chat.rs"
-symbol = "player_help"
-evidence = "vmangos d9173eca src/game/Chat/Chat.cpp:1327 loads command overrides. ShowHelpForCommand at 2117 resolves topics before ShowHelpForSubCommands at 2081 filters available entries. The cached 4641790 command table has no player help overrides."
 
 [[known_gaps]]
 description = "Strict enchant links accept localized spell names, but the World importer does not populate SPELL_NAME rows from locales_spell.name_loc1 through name_loc6."
