@@ -57,6 +57,10 @@ fn stage_duel(name: &str, state: u8) -> StagedDuel {
     standalone.assert_call("install_guid_range", &["0"]);
     standalone.assert_call("debug_seed_scenario_fixtures", &[]);
     standalone.assert_call("debug_spawn_player_entity", &[&PLAYER.to_string()]);
+    // A duelist has finished the opening cinematic and can be targeted by hostile spells.
+    standalone.assert_sql(&format!(
+        "UPDATE game_character SET played_total_secs = 1 WHERE guid = {PLAYER}"
+    ));
     let mut wire = standalone.connect_reducers(&["SELECT * FROM game_native_packet"]);
     wire.call("native_world_open", json!([42])).unwrap();
     wire.call("debug_native_enter_world", json!([PLAYER]))

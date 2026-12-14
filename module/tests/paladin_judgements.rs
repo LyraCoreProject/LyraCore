@@ -51,6 +51,7 @@ type Effect = (u8, u8, i32, u8, i32);
 fn judgement_of_light_heals_the_attacker_who_strikes_the_judged_unit_and_not_its_caster() {
     let mut shard = Standalone::start("judgement-of-light");
     stage(&mut shard);
+    shard.clear_schedule("game_melee_schedule");
     let judge = spawn_wolf(&shard);
     let attacker = spawn_wolf(&shard);
     for wolf in [judge, attacker] {
@@ -71,7 +72,7 @@ fn judgement_of_light_heals_the_attacker_who_strikes_the_judged_unit_and_not_its
     );
     cast(&shard, judge, JUDGEMENT_OF_LIGHT, PLAYER);
 
-    strike(&shard, PLAYER, attacker);
+    strike_for_reward(&shard, PLAYER, attacker);
 
     assert_eq!(
         health(&shard, attacker),
@@ -86,6 +87,7 @@ fn judgement_of_light_heals_the_attacker_who_strikes_the_judged_unit_and_not_its
 fn judgement_of_light_heals_more_when_its_paladin_held_the_redemption_bonus() {
     let mut shard = Standalone::start("judgement-of-light-redemption");
     stage(&mut shard);
+    shard.clear_schedule("game_melee_schedule");
     let judge = spawn_wolf(&shard);
     let attacker = spawn_wolf(&shard);
     set_health(&shard, attacker, WOUNDED);
@@ -119,7 +121,7 @@ fn judgement_of_light_heals_more_when_its_paladin_held_the_redemption_bonus() {
         ],
     );
 
-    strike(&shard, PLAYER, attacker);
+    strike_for_reward(&shard, PLAYER, attacker);
 
     assert_eq!(
         health(&shard, attacker),
@@ -133,6 +135,7 @@ fn judgement_of_light_heals_more_when_its_paladin_held_the_redemption_bonus() {
 fn judgement_of_wisdom_restores_mana_to_the_attacker_who_strikes_the_judged_unit() {
     let mut shard = Standalone::start("judgement-of-wisdom");
     stage(&mut shard);
+    shard.clear_schedule("game_melee_schedule");
     let wolf = spawn_wolf(&shard);
     use_mana(&shard);
     judgement(
@@ -150,7 +153,7 @@ fn judgement_of_wisdom_restores_mana_to_the_attacker_who_strikes_the_judged_unit
     );
     cast(&shard, PLAYER, JUDGEMENT_OF_WISDOM, wolf);
 
-    strike(&shard, wolf, PLAYER);
+    strike_for_reward(&shard, wolf, PLAYER);
 
     assert_eq!(
         number::<u32>(&entity(&shard, PLAYER, "power"), "power"),
@@ -477,6 +480,12 @@ fn cast(shard: &Standalone, caster: u64, spell_id: u32, target: u64) {
         ],
     );
     shard.assert_call("debug_advance_virtual_clock", &["50000"]);
+}
+
+fn strike_for_reward(shard: &Standalone, target: u64, attacker: u64) {
+    strike(shard, target, attacker);
+    // The attacker's 800 ms update processes the judged victim's procs.
+    shard.assert_call("debug_advance_roll_batch", &["16"]);
 }
 
 /// A landed main-hand hit of one point.
