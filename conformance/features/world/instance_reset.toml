@@ -20,7 +20,10 @@ path = "src/game/Handlers/MiscHandler.cpp"
 symbol = "WorldSession::HandleResetInstancesOpcode"
 
 [real_client]
-status = "unverified"
+status = "verified"
+date = "2026-12-14"
+checked_by = "benilla-re client reverse engineering"
+evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for MSG_SET_DUNGEON_DIFFICULTY (https://samwhosung.github.io/benilla-re/op/0x329.html)."
 
 [[deliberate_deviations]]
 id = "moved_member_counts_online"
@@ -28,9 +31,3 @@ result = "A Group member whose World Session a cross-Shard Transfer has moved co
 reason = "The Realm Shard hears that the member is in the world only after its client is. Counting the moved World Session online keeps a reset sent right after the member's arrival from being refused; occupancy still protects the dungeon while a member loads into it."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
 
-[[known_gaps]]
-description = "Stock-client use of MSG_SET_DUNGEON_DIFFICULTY is unverified; vmangos marks it unhandled. Check whether the client sends it and what result to preserve."
-path = "module/src/native/mod.rs"
-symbol = "receive"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
-needs_real_client = true

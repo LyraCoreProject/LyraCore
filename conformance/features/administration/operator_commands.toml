@@ -4,7 +4,6 @@ system = "administration"
 scope = "Legacy command, broadcast and script requests receive vmangos's unhandled result."
 requests = ["0x0227", "0x02B2", "0x02B5"]
 replies = []
-scope_verification = "stock_client_use_unverified"
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["operator_commands"]
@@ -20,11 +19,8 @@ path = "src/game/Server/Protocol/Opcodes.cpp"
 symbol = "BuildOpcodeList"
 
 [real_client]
-status = "unverified"
+status = "verified"
+date = "2026-12-14"
+checked_by = "benilla-re client reverse engineering"
+evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_SERVER_COMMAND (https://samwhosung.github.io/benilla-re/op/0x227.html), CMSG_SERVER_BROADCAST (https://samwhosung.github.io/benilla-re/op/0x2b2.html), CMSG_RUN_SCRIPT (https://samwhosung.github.io/benilla-re/op/0x2b5.html)."
 
-[[known_gaps]]
-description = "Stock-client use of CMSG_SERVER_COMMAND, CMSG_SERVER_BROADCAST, CMSG_RUN_SCRIPT is unverified; vmangos marks them unhandled. Check whether the client sends any of them and what result to preserve."
-path = "module/src/native/mod.rs"
-symbol = "receive"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
-needs_real_client = true

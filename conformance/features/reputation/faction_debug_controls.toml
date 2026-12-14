@@ -4,7 +4,6 @@ system = "reputation"
 scope = "Legacy faction standing edit requests receive vmangos's unhandled result."
 requests = ["0x0126", "0x0281"]
 replies = []
-scope_verification = "stock_client_use_unverified"
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["faction_debug_controls"]
@@ -18,11 +17,8 @@ path = "src/game/Server/Protocol/Opcodes.cpp"
 symbol = "BuildOpcodeList"
 
 [real_client]
-status = "unverified"
+status = "verified"
+date = "2026-12-14"
+checked_by = "benilla-re client reverse engineering"
+evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_SET_FACTION_CHEAT (https://samwhosung.github.io/benilla-re/op/0x126.html), CMSG_RESET_FACTION_CHEAT (https://samwhosung.github.io/benilla-re/op/0x281.html)."
 
-[[known_gaps]]
-description = "Stock-client use of CMSG_SET_FACTION_CHEAT, CMSG_RESET_FACTION_CHEAT is unverified; vmangos marks them unhandled. Check whether the client sends any of them and what result to preserve."
-path = "module/src/native/mod.rs"
-symbol = "receive"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
-needs_real_client = true

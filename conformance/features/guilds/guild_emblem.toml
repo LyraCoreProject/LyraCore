@@ -16,14 +16,10 @@ path = "src/game/Handlers/NPCHandler.cpp"
 symbol = "WorldSession::HandleTabardVendorActivateOpcode"
 
 [real_client]
-status = "unverified"
-
-[[known_gaps]]
-description = "Stock-client use of CMSG_EMBLAZON_TABARD_OBSOLETE, CMSG_UNEMBLAZON_TABARD_OBSOLETE is unverified; vmangos marks them unhandled. Check whether the client sends any of them and what result to preserve."
-path = "module/src/native/mod.rs"
-symbol = "receive"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
-needs_real_client = true
+status = "verified"
+date = "2026-12-14"
+checked_by = "benilla-re client reverse engineering"
+evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_EMBLAZON_TABARD_OBSOLETE (https://samwhosung.github.io/benilla-re/op/0xd.html), CMSG_UNEMBLAZON_TABARD_OBSOLETE (https://samwhosung.github.io/benilla-re/op/0xe.html)."
 
 [[known_gaps]]
 description = "Not yet compared field by field with guild_emblem; the implementer measures it with tier 1."

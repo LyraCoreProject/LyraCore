@@ -4,7 +4,6 @@ system = "administration"
 scope = "Legacy creature and GameObject creation and control requests receive vmangos's unhandled result."
 requests = ["0x0011", "0x0012", "0x0014", "0x0016", "0x0018", "0x0019", "0x001A", "0x0021", "0x0022", "0x002E", "0x022B", "0x026C"]
 replies = []
-scope_verification = "stock_client_use_unverified"
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["creature_controls"]
@@ -18,11 +17,8 @@ path = "src/game/Server/Protocol/Opcodes.cpp"
 symbol = "BuildOpcodeList"
 
 [real_client]
-status = "unverified"
+status = "verified"
+date = "2026-12-14"
+checked_by = "benilla-re client reverse engineering"
+evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_CREATEMONSTER (https://samwhosung.github.io/benilla-re/op/0x11.html), CMSG_DESTROYMONSTER (https://samwhosung.github.io/benilla-re/op/0x12.html), CMSG_CREATEGAMEOBJECT (https://samwhosung.github.io/benilla-re/op/0x14.html), CMSG_MAKEMONSTERATTACKGUID (https://samwhosung.github.io/benilla-re/op/0x16.html), CMSG_FORCEACTION (https://samwhosung.github.io/benilla-re/op/0x18.html), CMSG_FORCEACTIONONOTHER (https://samwhosung.github.io/benilla-re/op/0x19.html), CMSG_FORCEACTIONSHOW (https://samwhosung.github.io/benilla-re/op/0x1a.html), CMSG_BEASTMASTER (https://samwhosung.github.io/benilla-re/op/0x21.html), CMSG_GODMODE (https://samwhosung.github.io/benilla-re/op/0x22.html), CMSG_DEBUG_AISTATE (https://samwhosung.github.io/benilla-re/op/0x2e.html), CMSG_GM_SUMMONMOB (https://samwhosung.github.io/benilla-re/op/0x22b.html), CMSG_PLAYER_AI_CHEAT (https://samwhosung.github.io/benilla-re/op/0x26c.html)."
 
-[[known_gaps]]
-description = "Stock-client use of CMSG_CREATEMONSTER, CMSG_DESTROYMONSTER, CMSG_CREATEGAMEOBJECT, CMSG_MAKEMONSTERATTACKGUID, CMSG_FORCEACTION, CMSG_FORCEACTIONONOTHER, CMSG_FORCEACTIONSHOW, CMSG_BEASTMASTER, CMSG_GODMODE, CMSG_DEBUG_AISTATE, CMSG_GM_SUMMONMOB, CMSG_PLAYER_AI_CHEAT is unverified; vmangos marks them unhandled. Check whether the client sends any of them and what result to preserve."
-path = "module/src/native/mod.rs"
-symbol = "receive"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
-needs_real_client = true

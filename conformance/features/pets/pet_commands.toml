@@ -114,11 +114,10 @@ function = "migrated_training_debt_survives_level_gains_and_loyalty_loss"
 rung = "unit"
 
 [[known_gaps]]
-description = "SMSG_PET_SPELLS ends with the cooldown list as vmangos writes it: a u16 count and, for each cooldown, a u32 spell id, a u16 category and two u32 times. The 1.12 message definition and cmangos-classic have a u8 count and a u16 spell id. No real client has been checked with a running cooldown."
+description = "SMSG_PET_SPELLS ends with the cooldown list as vmangos writes it: a u16 count and, for each cooldown, a u32 spell id, a u16 category and two u32 times. The stock 1.12.1 client handler 0x4bd990 reads a u8 count and, for each cooldown, a u16 spell id, a u16 category and two u32 times (benilla-re 1a97971, https://samwhosung.github.io/benilla-re/systems/ui/petbar.md), so a pet spell list with a running cooldown is misread. Write the u8 count and u16 spell id."
 path = "crates/lyracore-protocol/src/codec/pet.rs"
 symbol = "build_pet_spells"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::WritePetSpellsCooldown; https://github.com/cmangos/mangos-classic/blob/master/src/game/Entities/Unit.cpp Unit::CharmCooldownInitialize; wow_world_messages SMSG_PET_SPELLS"
-needs_real_client = true
 
 [[tests]]
 path = "module/src/creatures/pet.rs"

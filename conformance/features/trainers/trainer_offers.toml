@@ -68,14 +68,10 @@ path = "src/game/ObjectMgr.cpp"
 symbol = "ObjectMgr::LoadTrainers"
 
 [real_client]
-status = "unverified"
-
-[[known_gaps]]
-description = "Within each direct or shared group the importer orders offers by spell id. vmangos iterates a std::unordered_map for each group. The scenario treats the order as data, so which order the stock client shows needs a real-client check."
-path = "module/src/native/trainer.rs"
-symbol = "list"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/trainer_offers.toml"
-needs_real_client = true
+status = "verified"
+date = "2026-12-14"
+checked_by = "benilla-re client reverse engineering"
+evidence = "benilla-re 1a97971 (WoW.exe 5875): the SMSG_TRAINER_LIST rows are re-sorted by the client (visible, group, required level, required skill, name, rank; comparators 0x4d85c0, 0x4d8760, 0x4d8850) so the server order shows only for rows tied on every key (https://samwhosung.github.io/benilla-re/systems/ui/trainerlist.md); ."
 
 [[known_gaps]]
 description = "Uncovered: pet trainers, mount and profession trainers, race-named mount trainers and the Exalted exception, offers closed by SkillLineAbility race or class rows, required skill values, the primary profession limit, successor retirement, multi-spell offers, reputation and rank discounts and the wrong-class texts of the other six classes."
