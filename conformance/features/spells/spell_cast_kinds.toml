@@ -72,6 +72,26 @@ symbol = "Spell::cast"
 status = "unverified"
 
 [[tests]]
+path = "module/src/spell/cast/scripted_effect/summon.rs"
+function = "eranikus_whisper_draws_from_all_eight_lines_only_for_poison_cloud"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/guardian_scripts.rs"
+function = "yeti_chases_the_local_quest_npc_and_selects_their_response"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/guardian_scripts.rs"
+function = "tentacle_call_holds_only_the_summoned_tentacle_at_its_origin"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/guardian_scripts.rs"
+function = "rockwings_take_the_eyes_victim_then_its_first_attacker"
+rung = "unit"
+
+[[tests]]
 path = "module/src/mount.rs"
 function = "black_battle_tank_allows_the_temple_and_triggered_mounts_in_dungeons"
 rung = "unit"
@@ -2356,12 +2376,6 @@ symbol = "fire_self_trigger"
 evidence = "vmangos d9173eca spell_thaddius_positive_charge_aura src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_thaddius.cpp:1090, spell_thaddius_negative_charge_aura src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_thaddius.cpp:1153. The periodic trigger casts its child without recounting nearby charges. Aura deletion has no matching cleanup."
 
 [[known_gaps]]
-description = "Rockwing Gargoyles summoned by the Eye of Naxxramas (16381) do not immediately attack the target selected by the Eyeâ€™s GetAttackerForHelper."
-path = "importer/src/vmangos_spell.rs"
-symbol = "npc_guardian_entry"
-evidence = "vmangos d9173eca spell_eye_of_naxxramas_summon_rockwing_gargoyles src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/stratholme.cpp:686. The guardian import accepts only 5200. Effect 42 for creature 10408 has no summon attack order."
-
-[[known_gaps]]
 description = "Druid Enrage (5229) triggers 25503, but the effective armor reduction in Dire Bear Form still needs verification."
 path = "module/src/spell/cast/scripted_effect/custom.rs"
 symbol = "apply"
@@ -2372,18 +2386,6 @@ description = "Gnomish Death Ray (13278) fails to start 13493, which rolls 100â€
 path = "importer/src/spell.rs"
 symbol = "push_spell_effect_rows"
 evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_gdr_channel at 259 (GDRChannelScript), spell_gdr_periodic at 274 (GDRPeriodicDamageScript). The channel retains trigger 13280 and an unbound dummy effect. The periodic damage row has no channel accumulator or expiry cast."
-
-[[known_gaps]]
-description = "Release Umi's Yeti (17166) omits the chase in which the yeti follows nearby Quixxil, Sprinkle or Legacki by area and the NPC runs its waypoint path."
-path = "importer/src/vmangos_spell.rs"
-symbol = "npc_guardian_entry"
-evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_release_umis_yeti at 344 (ReleaseUmisYetiScript). The importer maps guardian effect 42 only for spell 5200."
-
-[[known_gaps]]
-description = "Tentacle Call (26391) fails to summon 15901 in Stay mode with follow disabled and its stay position saved."
-path = "importer/src/vmangos_spell.rs"
-symbol = "npc_guardian_entry"
-evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_vanquished_tentacle_of_cthun at 391 (VanquishedTentacleofCthunScript). The importer maps guardian effect 42 only for spell 5200."
 
 [[tests]]
 path = "module/src/combat/attack_table.rs"
@@ -2703,10 +2705,3 @@ description = "A Character's non-triggered spell with delayable effects lands on
 path = "module/src/spell/cast/impact.rs"
 symbol = "impact_toward"
 evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:829-863 CanDelaySpellDueToBatching and GetSpellBatchingEffectDelay, src/game/World.cpp:3236-3241 GetDelayUntilNextSpellBatchingInterval; World.cpp:997 and mangosd.conf.dist.in:1352 Spell.EffectDelay = 400. LyraCore module/src/spell/cast/impact.rs:118-127 returns None (lands in the cast) for a zero-speed spell."
-
-
-[[known_gaps]]
-description = "The summon from Chained Essence of Eranikus (12766) does not whisper a random line from 4438 through 4445 to the caster."
-path = "module/src/spell/cast/scripted_effect/summon.rs"
-symbol = "place"
-evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp:326-336 implements spell_chained_essence_of_eranikus (registration at src/scripts/spells/spell_item.cpp:839). OnSummon chooses a text ID and calls MonsterWhisper. Build 5875 spell_template uses summon effect 41 in slot two. importer/src/spell.rs:1660-1691 has no special case for this summon and module/src/spell/cast/scripted_effect/summon.rs:103-237 has no whisper on placement."
