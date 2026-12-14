@@ -3071,6 +3071,7 @@ impl PetSink for CtxWorld<'_> {
                     dead: p.dead,
                     suppressed: p.unit_flags & lyracore_shared::constants::unit_flags::POSSESSED
                         != 0
+                        || (guardian && eventai::movement::script_follow(self.ctx, &p).is_some())
                         || crate::spell::is_self_movement_suppressed(self.ctx, p.guid),
                     casting: pet_spell::has_bar(&p)
                         && crate::spell::is_non_melee_spell_casting(self.ctx, p.guid),
