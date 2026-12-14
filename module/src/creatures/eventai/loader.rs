@@ -1082,6 +1082,7 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
             id: animation_id(id)?,
             spawn: parse_u64(spawn)?,
         })),
+        ["follow-escort", enabled] => Ok(CreatureInstruction::FollowEscort(parse_bool(enabled)?)),
         ["set-pvp", enabled, target] => Ok(CreatureInstruction::SetPvp(super::model::ScriptPvp {
             enabled: parse_bool(enabled)?,
             target: parse_target(target)?,

@@ -488,6 +488,8 @@ pub enum RelayInstruction {
     Follow(super::FollowInstruction),
     Teleport(ScriptTeleport),
     SetPvp(bool),
+    FollowEscort(bool),
+    RestoreFaction,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1656,6 +1658,7 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["custom-anim", id] => Ok(RelayInstruction::CustomAnimation(
             crate::gameobject::script::animation_id(id)?,
         )),
+        ["follow-escort", enabled] => Ok(RelayInstruction::FollowEscort(parse_bool(enabled)?)),
         ["set-pvp", enabled] => Ok(RelayInstruction::SetPvp(parse_bool(enabled)?)),
         ["meeting-stone", area] => Ok(RelayInstruction::MeetingStone(super::loader::nonzero_u32(
             area,
@@ -1742,6 +1745,7 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["set-active", enabled] => Ok(RelayInstruction::SetActive(RelayEnabled {
             enabled: parse_bool(enabled)?,
         })),
+        ["restore-faction"] => Ok(RelayInstruction::RestoreFaction),
         ["set-faction", faction, restoration] => Ok(RelayInstruction::SetFaction(RelayFaction {
             faction_template: parse_u32(faction)?,
             restoration: match *restoration {
@@ -2691,6 +2695,12 @@ fn apply_leaf_for_pair(
             crate::spell::interrupt_scripted(ctx, guid, *spell_id, true);
             Ok(())
         }
+        RelayInstruction::FollowEscort(enabled) => {
+            live_unit_in_run(ctx, run, guid)?;
+            super::movement::escort(ctx, guid, enabled.then_some(target_guid))
+                .then_some(())
+                .ok_or_else(|| "escort cannot follow that unit".into())
+        }
         RelayInstruction::Follow(follow) => {
             live_unit_in_run(ctx, run, guid)?;
             let target = live_unit_in_run(ctx, run, target_guid)?;
@@ -2871,6 +2881,18 @@ fn apply_leaf_for_pair(
         .ok_or_else(|| format!("cannot start waypoints for {guid}")),
         RelayInstruction::SetMovement(movement) => {
             super::movement::apply_relay_idle(ctx, guid, movement.idle, movement.forced)
+        }
+        RelayInstruction::RestoreFaction => {
+            use crate::creatures::presentation::game_creature_relay_temporary_faction;
+            if live_unit_in_run(ctx, run, guid)?.is_player() {
+                return Err("faction restoration requires a creature".into());
+            }
+            ctx.db
+                .game_creature_relay_temporary_faction()
+                .creature_guid()
+                .delete(guid);
+            crate::creatures::presentation::restore_faction(ctx, guid);
+            Ok(())
         }
         RelayInstruction::SetFaction(faction) => {
             crate::creatures::presentation::apply_relay_faction(

@@ -76,6 +76,21 @@ pub struct CreatureScriptFollow {
     pub offset_yd: f32,
     /// Radians from the target's facing.
     pub angle: f32,
+    /// Command 93 remembers the escort independently of the current motion.
+    #[default(0u64)]
+    pub escort_guid: u64,
+}
+
+impl CreatureScriptFollow {
+    fn resume_escort(&mut self) -> bool {
+        if self.escort_guid == 0 {
+            return false;
+        }
+        self.target_guid = self.escort_guid;
+        self.offset_yd = 2.0;
+        self.angle = std::f32::consts::PI;
+        true
+    }
 }
 
 crate::outside_table_catalog!(game_creature_script_follow);
@@ -218,7 +233,7 @@ pub(crate) fn apply(
                 crate::creatures::patrol::forget(ctx, creature_guid);
             } else {
                 // MoveIdle, MoveRandom and MoveWaypoint replace a scripted follow.
-                stop_follow(ctx, creature_guid);
+                replace_motion(ctx, creature_guid);
                 // A waypoint script can run after the patrol launched its next leg.
                 if !matches!(idle, IdleMovementIntent::Patrol(_)) {
                     crate::creatures::patrol::resume(ctx, creature_guid);
@@ -285,7 +300,7 @@ pub(crate) fn apply(
             }
             crate::creatures::patrol::forget(ctx, creature_guid);
             end_return(ctx, creature_guid);
-            stop_follow(ctx, creature_guid);
+            replace_motion(ctx, creature_guid);
             creature.wp_target = cursor;
             creature.leg_ends_ms = crate::time::now_ms_u32(ctx).wrapping_add(start.delay_ms);
             creature.update(ctx);
@@ -792,13 +807,96 @@ pub(crate) fn follow(
     // MotionMaster::Clear drops a return home without its reached-home event.
     end_return(ctx, creature_guid);
     let follows = ctx.db.game_creature_script_follow();
+    let escort_guid = follows
+        .creature_guid()
+        .find(creature_guid)
+        .map_or(0, |row| row.escort_guid);
     follows.creature_guid().delete(creature_guid);
     follows.insert(CreatureScriptFollow {
         creature_guid,
         target_guid: target.guid,
         offset_yd: f32::from_bits(follow.offset_bits),
         angle,
+        escort_guid,
     });
+    true
+}
+
+/// Map::ScriptCommand_FollowEscort. Clearing the leader leaves the current motion
+/// alone. Mist and Raze explicitly switch to idle as a separate step.
+pub(super) fn escort(ctx: &ReducerContext, guid: u64, leader: Option<u64>) -> bool {
+    let units = ctx.db.game_world_entity();
+    let Some(unit) = units.guid().find(guid) else {
+        return false;
+    };
+    if unit.is_player() || unit.owner_guid != 0 || crate::spell::charm::held(ctx, guid).is_some() {
+        return false;
+    }
+    let follows = ctx.db.game_creature_script_follow();
+    let existing = follows.creature_guid().find(guid);
+    let Some(leader) = leader else {
+        if let Some(mut row) = existing {
+            row.escort_guid = 0;
+            if row.target_guid == 0 {
+                stop_follow(ctx, guid);
+            } else {
+                follows.creature_guid().update(row);
+            }
+        }
+        return true;
+    };
+    let Some(target) = units.guid().find(leader) else {
+        return false;
+    };
+    if unit.dead
+        || target.dead
+        || guid == leader
+        || !crate::helpers::in_same_partition(&target, unit.map_id, unit.instance_id)
+        || crate::combat::relation(ctx, &unit, &target) == crate::combat::Relation::Hostile
+    {
+        return false;
+    }
+    let mut row = existing.unwrap_or(CreatureScriptFollow {
+        creature_guid: guid,
+        target_guid: 0,
+        offset_yd: 0.,
+        angle: 0.,
+        escort_guid: 0,
+    });
+    row.escort_guid = leader;
+    if unit.target_guid == 0 {
+        end_return(ctx, guid);
+        row.resume_escort();
+    }
+    follows.creature_guid().delete(guid);
+    follows.insert(row);
+    true
+}
+
+/// Replacing a movement generator does not erase the escort's remembered leader.
+fn replace_motion(ctx: &ReducerContext, guid: u64) {
+    let follows = ctx.db.game_creature_script_follow();
+    if let Some(mut row) = follows.creature_guid().find(guid) {
+        if row.escort_guid == 0 {
+            stop_follow(ctx, guid);
+        } else {
+            row.target_guid = 0;
+            follows.creature_guid().update(row);
+        }
+    }
+}
+
+pub(super) fn resume_escort(ctx: &ReducerContext, guid: u64) -> bool {
+    let follows = ctx.db.game_creature_script_follow();
+    let Some(mut row) = follows.creature_guid().find(guid) else {
+        return false;
+    };
+    if !row.resume_escort() {
+        stop_follow(ctx, guid);
+        return false;
+    }
+    end_return(ctx, guid);
+    follows.creature_guid().update(row);
     true
 }
 
@@ -820,6 +918,9 @@ pub(crate) fn script_follow(
         .game_creature_script_follow()
         .creature_guid()
         .find(creature.guid)?;
+    if follow.target_guid == 0 {
+        return None;
+    }
     let target = ctx
         .db
         .game_world_entity()
@@ -879,6 +980,25 @@ mod follow_tests {
 
     fn p(x: f32, y: f32) -> Point {
         Point { x, y, z: 0.0 }
+    }
+
+    #[test]
+    fn only_an_escort_restores_its_leader_and_trailing_position_on_evade() {
+        let mut row = super::CreatureScriptFollow {
+            creature_guid: 1,
+            target_guid: 2,
+            offset_yd: 5.,
+            angle: 0.,
+            escort_guid: 0,
+        };
+        assert!(!row.resume_escort());
+        row.escort_guid = 3;
+        assert!(row.resume_escort());
+        assert_eq!(row.target_guid, 3);
+        assert_eq!(row.offset_yd, 2.);
+        assert_eq!(row.angle, std::f32::consts::PI);
+        row.escort_guid = 0;
+        assert!(!row.resume_escort());
     }
 
     #[test]

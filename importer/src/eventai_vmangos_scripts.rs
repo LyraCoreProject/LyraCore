@@ -865,7 +865,8 @@ impl Compiling<'_> {
             20 => Ok(format!("set-movement:{}:inherit", c.idle_movement()?)),
             21 if a <= 1 => Ok(format!("set-active:{a}")),
             // vmangos TemporaryFactionFlags: 1 restores at respawn, 2 when combat stops.
-            22 if a != 0 && b <= 3 && no_extra => {
+            22 if a == 0 => Ok("restore-faction".into()),
+            22 if b <= 3 && no_extra => {
                 if !source.factions.contains(&a) {
                     return Err(self.refused("faction-template"));
                 }
@@ -963,6 +964,12 @@ impl Compiling<'_> {
             60 => c.start_waypoints(),
             80..=82 => gameobject_command(source, c),
             84 => source.set_gossip_menu(a),
+            93 if a <= 1 => {
+                if a == 1 {
+                    self.unit_target()?;
+                }
+                Ok(format!("follow-escort:{a}"))
+            }
             86 if a <= 1 => Ok(format!("set-pvp:{a}")),
             88 => Ok(format!("creature-control:{}", c.command_state()?)),
             68 | 90 | 92 => {
@@ -4666,6 +4673,51 @@ mod tests {
         assert!(relay.contains("5000,0,9,source>source-owner,talk:5940"));
         assert!(relay
             .contains("5000,0,11,source>optional-selected,creature-control:command-state:follow"));
+    }
+
+    #[test]
+    fn mist_starts_following_and_clears_the_escort_before_respawning_on_failure() {
+        let mut source = source();
+        source.evaluable.extend([3519, 6303]);
+        source.factions.insert(10);
+        source.quests.insert(938);
+        let mut start = step(61, [938, 540, 0, 0]);
+        start.flags = ABORT_ON_FAILURE;
+        start.ints = [3519, 93801, 6303, 93802];
+        let follow = step(93, [1, 0, 0, 0]);
+        let commands = [
+            start,
+            step(22, [10, 1, 0, 0]),
+            step(4, [46, 512, 2, 0]),
+            step(4, [147, 2, 2, 0]),
+            follow.clone(),
+        ];
+        let entries = HashSet::from([100]);
+        let start =
+            compile_script(&source, &entries, ScriptTable::QuestStart, 938, &commands).unwrap();
+        assert!(start
+            .steps
+            .last()
+            .unwrap()
+            .ends_with("source>optional-selected,follow-escort:1"));
+        let failure = [
+            step(70, [938, 0, 0, 0]),
+            step(93, [0; 4]),
+            step(4, [46, 768, 1, 0]),
+            step(4, [147, 2, 1, 0]),
+            step(22, [0; 4]),
+            step(71, [1, 0, 0, 0]),
+        ];
+        let end = compile_script(&source, &entries, ScriptTable::Generic, 93802, &failure).unwrap();
+        assert!(end.steps[2].ends_with(",follow-escort:0"));
+        assert!(end.steps[5].ends_with(",restore-faction"));
+        assert!(end.steps[6].ends_with(",respawn-creature:1"));
+        assert_eq!(
+            source
+                .compile_command(&follow, &mut super::super::Compiled::default(), &entries)
+                .unwrap(),
+            "follow-escort:1"
+        );
     }
 
     #[test]
