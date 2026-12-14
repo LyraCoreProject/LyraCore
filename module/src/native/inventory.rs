@@ -268,6 +268,44 @@ pub(crate) fn destroy_replaced_stack(ctx: &ReducerContext, old: &ItemInstance) {
     );
 }
 
+/// A player enters nearby viewers' AOI before login validates saved equipment and
+/// opens the owner's session. Relay only the public slot, never private item packets.
+fn relay_loading_equipment(
+    ctx: &ReducerContext,
+    owner: u64,
+    old: Option<&ItemInstance>,
+    new: Option<&ItemInstance>,
+) {
+    use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
+    let visible = |item: &ItemInstance| {
+        item.bank_position == 0 && codec::visible_item_field(item.slot).is_some()
+    };
+    let before = old.filter(|item| visible(item)).map(|item| item.slot);
+    let after = new.filter(|item| visible(item)).map(|item| item.slot);
+    if (before.is_none() && after.is_none())
+        || !ctx
+            .db
+            .game_aoi_grant()
+            .by_subject()
+            .filter((WORLD_ENTITY, owner))
+            .any(|grant| grant.viewer_guid != owner)
+    {
+        return;
+    }
+    for slot in before
+        .into_iter()
+        .filter(|slot| Some(*slot) != after)
+        .chain(after)
+    {
+        let view = item_in_slot(ctx, owner, slot)
+            .map(|row| super::view::item(ctx, &row))
+            .unwrap_or_default();
+        if let Some((opcode, body)) = codec::build_visible_item_values(owner, slot, &view) {
+            super::visibility::broadcast(ctx, owner, opcode, body, true);
+        }
+    }
+}
+
 pub(crate) fn item_changed(
     ctx: &ReducerContext,
     previous: Option<&ItemInstance>,
@@ -302,6 +340,7 @@ pub(crate) fn item_changed(
         return;
     };
     if !super::has_world_session(ctx, row.owner_guid) {
+        relay_loading_equipment(ctx, row.owner_guid, previous, current);
         return;
     }
     let mut packets = Vec::new();

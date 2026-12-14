@@ -18,6 +18,8 @@ pub const ACTIONS: &[&str] = &[
     "INSERT INTO game_createinfo_action (row_id,race,class,button,action,action_type) VALUES (900002,1,1,83,117,128)",
     "INSERT INTO game_createinfo_spell (id,race,class,spell_id) VALUES (900100,1,1,78)",
     "INSERT INTO game_createinfo_spell (id,race,class,spell_id) VALUES (900101,1,1,6603)",
+    // Saved-slot validation needs the starting weapon proficiency before login.
+    "INSERT INTO game_createinfo_spell (id,race,class,spell_id) VALUES (900105,1,1,201)",
 ];
 pub const GUILD: &[&str] = &[
     "DELETE FROM game_creature_template WHERE entry = 4974",

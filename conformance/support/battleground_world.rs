@@ -33,6 +33,8 @@ const ORC_ACTIONS: &[&str] = &[
     "INSERT INTO game_createinfo_spell (id,race,class,spell_id) VALUES (900102,2,1,78)",
     "INSERT INTO game_createinfo_spell (id,race,class,spell_id) VALUES (900103,2,1,6603)",
     "INSERT INTO game_createinfo_spell (id,race,class,spell_id) VALUES (900104,2,1,20572)",
+    // Saved-slot validation needs the starting weapon proficiency before login.
+    "INSERT INTO game_createinfo_spell (id,race,class,spell_id) VALUES (900106,2,1,197)",
 ];
 
 pub fn warrior_world() -> impl Iterator<Item = &'static str> {
@@ -41,6 +43,20 @@ pub fn warrior_world() -> impl Iterator<Item = &'static str> {
         .chain(super::social_world::ACTIONS)
         .chain(ORC_ACTIONS)
         .copied()
+}
+
+#[test]
+fn starting_warriors_keep_their_main_hand_when_login_checks_proficiency() {
+    use lyracore_shared::item::{item_class, weapon_subclass, Proficiency};
+    for (race, subclass) in [(1, weapon_subclass::SWORD_1H), (2, weapon_subclass::AXE_2H)] {
+        let book = Proficiency::from_spellbook(1, |spell| {
+            warrior_world().any(|row| {
+                row.starts_with("INSERT INTO game_createinfo_spell ")
+                    && row.ends_with(&format!(",{race},1,{spell})"))
+            })
+        });
+        assert!(book.can_equip(item_class::WEAPON, subclass));
+    }
 }
 
 #[test]
