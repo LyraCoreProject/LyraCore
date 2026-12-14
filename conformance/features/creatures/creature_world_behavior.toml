@@ -2262,12 +2262,6 @@ symbol = "plan"
 evidence = "Bucket 1, gossip_scripts the importer refuses: gossip_scripts 56002 command 26, refused command:14:source-kind. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 14668 Corrupted Infernal: missing despawn or emote; No vmangos EventAI. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_nefarian.cpp:63 `NPC_CORRUPTED_INFERNAL`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 14720 High Overlord Saurfang: missing presentation or state; vmangos C++ AI `npc_aqwar_saurfang`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
