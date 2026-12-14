@@ -22,6 +22,16 @@ pub(super) enum HealthBuff {
     GiftOfLife,
 }
 
+impl WorldEntity {
+    pub(crate) fn enter_berserking(&mut self) -> bool {
+        // Unit::ModifyAuraState numbers its bits from one. Build 5875
+        // keeps this state after the haste aura ends.
+        let before = self.aura_state;
+        self.aura_state |= 1 << (3 - 1);
+        before != self.aura_state
+    }
+}
+
 impl HealthBuff {
     fn child(self, maximum: u32) -> (u32, i32) {
         // The two scripts multiply in different precisions before truncating.
@@ -34,7 +44,7 @@ impl HealthBuff {
 
 impl Effect {
     pub(super) fn apply(self, ctx: &ReducerContext, caster: u64, target: u64, points: i32) {
-        let Ok(unit) = crate::helpers::live_entity(ctx, caster) else {
+        let Ok(mut unit) = crate::helpers::live_entity(ctx, caster) else {
             return;
         };
         let (id, recipient, amount) = match self {
@@ -58,7 +68,12 @@ impl Effect {
                 };
                 (23234, caster, amount)
             }
-            Self::Berserking => (26635, caster, berserking(unit.health, unit.max_health)),
+            Self::Berserking => {
+                if unit.enter_berserking() {
+                    unit = unit.update(ctx);
+                }
+                (26635, caster, berserking(unit.health, unit.max_health))
+            }
             Self::EggExplosion => {
                 let Ok(victim) = crate::helpers::live_entity(ctx, target) else {
                     return;

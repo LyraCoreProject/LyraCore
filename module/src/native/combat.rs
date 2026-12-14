@@ -141,6 +141,25 @@ pub(crate) fn spell_log_miss(ctx: &ReducerContext, caster: u64, target: u64, spe
     );
 }
 
+fn proc_resist_packet(caster: u64, target: u64, spell: u32) -> ServerOpcodeMessage {
+    use lyracore_protocol::messages::vanilla::SMSG_PROCRESIST;
+    ServerOpcodeMessage::SMSG_PROCRESIST(Box::new(SMSG_PROCRESIST {
+        caster: Guid::new(caster),
+        target: Guid::new(target),
+        id: spell,
+        log_format: Default::default(),
+    }))
+}
+
+pub(crate) fn proc_resist(ctx: &ReducerContext, caster: u64, target: u64, spell: u32) {
+    emit(
+        ctx,
+        caster,
+        proc_resist_packet(caster, target, spell),
+        false,
+    );
+}
+
 pub(crate) fn spell_or_damage_immune(ctx: &ReducerContext, caster: u64, target: u64, spell: u32) {
     use lyracore_protocol::messages::vanilla::SMSG_SPELLORDAMAGE_IMMUNE;
     emit(
@@ -405,6 +424,20 @@ mod tests {
             [0x2b4, 0x14e]
         );
         assert!(packets.iter().all(|packet| packet.body.is_empty()));
+    }
+
+    #[test]
+    fn resisted_damage_proc_reports_both_full_guids_and_default_log_format() {
+        let caster = 0xf130_0000_0000_0001u64;
+        let target = 0x0102u64;
+        let packet =
+            lyracore_protocol::world::encode(&proc_resist_packet(caster, target, 324)).unwrap();
+        assert_eq!(packet.opcode, 0x260);
+        let mut expected = caster.to_le_bytes().to_vec();
+        expected.extend(target.to_le_bytes());
+        expected.extend(324u32.to_le_bytes());
+        expected.push(0);
+        assert_eq!(packet.body, expected);
     }
 
     #[test]

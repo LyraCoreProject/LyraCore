@@ -5,7 +5,10 @@ use std::f32::consts::FRAC_PI_4;
 
 use spacetimedb::{log, ReducerContext};
 
-use crate::creatures::{eventai::mobility::SummonDespawn, place_temporary_summon, SummonLocation};
+use crate::creatures::{
+    eventai::mobility::{place_wild_summon, SummonDespawn},
+    place_temporary_summon, SummonLocation,
+};
 use crate::gameobject::script::ObjectSummon;
 use crate::{game_creature_spawn, game_spell, game_world_entity, SpellEffect, WorldEntity};
 
@@ -86,6 +89,28 @@ fn location(
     }
 }
 
+type Point = (f32, f32, f32);
+
+fn directional_endpoint(
+    start: Point,
+    angle: f32,
+    radius: f32,
+    deck: Option<crate::transport::timetable::Pose>,
+    route: impl FnOnce(Point) -> Option<Point>,
+) -> Point {
+    let (x, y, z) = start;
+    if let Some(deck) = deck {
+        // Decks have no world navigation cells. Use a direct path in passenger
+        // coordinates, preserving deck height even above water or terrain.
+        let [x, y, z, facing] = deck.relative([x, y, z, angle]);
+        let (sin, cos) = facing.sin_cos();
+        let [x, y, z, _] = deck.carry([x + radius * cos, y + radius * sin, z, facing]);
+        return (x, y, z);
+    }
+    let (sin, cos) = angle.sin_cos();
+    route((x + radius * cos, y + radius * sin, z)).unwrap_or(start)
+}
+
 fn offset(
     ctx: &ReducerContext,
     unit: &WorldEntity,
@@ -94,21 +119,57 @@ fn offset(
     radius: f32,
 ) {
     let angle = at.orientation + f32::from(turns) * FRAC_PI_4;
-    let (sin, cos) = angle.sin_cos();
-    let x = at.x + radius * cos;
-    let y = at.y + radius * sin;
-    let ground = |x, y| crate::terrain::snap_z(ctx, unit.map_id, unit.instance_id, x, y, at.z);
-    let z = ground(x, y);
+    let start = (at.x, at.y, at.z);
+    let deck = crate::transport::passenger_frame(ctx, unit);
+    let (x, y, z) = directional_endpoint(start, angle, radius, deck, |destination| {
+        crate::nav::route_path(ctx, unit.map_id, unit.instance_id, start, destination, 0.0)
+            .points
+            .last()
+            .copied()
+    });
+    let ground = |x, y, z| {
+        if deck.is_some() {
+            z
+        } else {
+            crate::terrain::snap_z(ctx, unit.map_id, unit.instance_id, x, y, z)
+        }
+    };
+    let z = ground(x, y, z);
     let from = [at.x, at.y, at.z + 1.0];
     let to = [x, y, z + 1.0];
     if let Some(hit) = crate::vmap::collision_ray(ctx, unit.map_id, unit.instance_id, from, to) {
-        let distance = ((hit[0] - at.x).hypot(hit[1] - at.y) - 1.0).max(0.0);
-        at.x += distance * cos;
-        at.y += distance * sin;
-        at.z = ground(at.x, at.y);
+        let distance = (hit[0] - at.x).hypot(hit[1] - at.y);
+        if distance <= 1.0 {
+            return;
+        }
+        let scale = (distance - 1.0) / distance;
+        at.x += (hit[0] - at.x) * scale;
+        at.y += (hit[1] - at.y) * scale;
+        at.z = ground(at.x, at.y, at.z + (hit[2] - from[2]) * scale);
     } else {
         (at.x, at.y, at.z) = (x, y, z);
     }
+}
+
+#[test]
+fn directional_summons_take_partial_paths_and_preserve_deck_offsets() {
+    let start = (100.0, 202.0, 32.0);
+    let partial = directional_endpoint(start, 0.0, 10.0, None, |dest| {
+        assert_eq!(dest, (110.0, 202.0, 32.0));
+        Some((104.0, 203.0, 33.0))
+    });
+    assert_eq!(partial, (104.0, 203.0, 33.0));
+    assert_eq!(
+        directional_endpoint(start, 0.0, 10.0, None, |_| None),
+        start
+    );
+    let deck = crate::transport::timetable::Pose {
+        map_id: 0,
+        position: [100.0, 200.0, 30.0],
+        orientation: std::f32::consts::FRAC_PI_2,
+    };
+    let end = directional_endpoint(start, deck.orientation, 5.0, Some(deck), |_| unreachable!());
+    assert_eq!(end, (100.0, 207.0, 32.0));
 }
 
 fn eranikus_line(spell: u32, roll: impl FnOnce() -> u32) -> Option<u32> {
@@ -151,7 +212,13 @@ pub(super) fn place(
             }
             // EffectSummonObjectWild leaves the object unowned.
             object
-                .place_at(ctx, (unit.map_id, unit.instance_id), point, 0, [0.0; 4])
+                .place_by_spell(
+                    ctx,
+                    (unit.map_id, unit.instance_id),
+                    point,
+                    0,
+                    effect.spell_id,
+                )
                 .map(drop)
         }
         Summon::Wild(entry, turns) => {
@@ -176,7 +243,13 @@ pub(super) fn place(
                     ctx, &unit, entry, at, spell,
                 )
             } else {
-                place_temporary_summon(ctx, credited.as_ref().unwrap_or(&unit), entry, at)
+                place_wild_summon(
+                    ctx,
+                    credited.as_ref().unwrap_or(&unit),
+                    entry,
+                    at,
+                    effect.spell_id,
+                )
             };
             summon.map(|guid| {
                 if let Some(text) =
@@ -219,7 +292,7 @@ pub(super) fn place(
                 // EffectSummonGuardian checks the cap once for the whole cast.
                 // The first guardian occupies the caster destination.
                 let seed = ctx.random();
-                let facing = unit.orientation;
+                let facing = crate::world::position(ctx, &unit).orientation;
                 for index in 0..3 {
                     let mut spawn = at;
                     if index == 0 {
@@ -280,7 +353,7 @@ pub(super) fn place(
             } else {
                 14668
             };
-            place_temporary_summon(ctx, &unit, entry, at).map(|guid| {
+            place_wild_summon(ctx, &unit, entry, at, effect.spell_id).map(|guid| {
                 if let Some(mut demon) = ctx.db.game_world_entity().guid().find(guid) {
                     demon.level = unit.level;
                     demon.update(ctx);
@@ -296,6 +369,13 @@ pub(super) fn place(
     }
 }
 
+// GameObject::SetRespawnTime treats a nonpositive difference as no timer.
+fn prison_seconds(now: i64, respawn: Option<i64>) -> u32 {
+    let Some(end) = respawn else { return 0 };
+    let seconds = end.div_euclid(1_000_000) - now.div_euclid(1_000_000);
+    seconds.clamp(0, i64::from(u32::MAX)) as u32
+}
+
 pub(super) fn crystal_prison(ctx: &ReducerContext, caster: u64, target: u64) {
     let Ok(unit) = crate::helpers::live_entity(ctx, target) else {
         return;
@@ -309,22 +389,15 @@ pub(super) fn crystal_prison(ctx: &ReducerContext, caster: u64, target: u64) {
         return;
     }
 
-    // Living spawns normally have no armed respawn timer. Use one roll for
-    // both the prison's expiry and the captured creature's return.
-    let spawns = ctx.db.game_creature_spawn();
-    let spawn = spawns.guid().find(target);
-    let now = crate::time::now(ctx);
-    let seconds = match &spawn {
-        Some(row) if row.respawn_at > now && !crate::time::is_never(ctx, row.respawn_at) => {
-            let remaining =
-                row.respawn_at.to_micros_since_unix_epoch() - now.to_micros_since_unix_epoch();
-            ((remaining + 999_999) / 1_000_000) as u32
-        }
-        Some(row) if row.respawn_secs != 0 || row.respawn_max_secs != 0 => {
-            row.respawn_delays(ctx.random(), ctx.random()).1.max(1)
-        }
-        _ => (crate::combat::RESPAWN_MICROS / 1_000_000) as u32,
-    };
+    // Read the old timer before ForcedDespawn rolls the creature's next respawn.
+    let respawn = ctx
+        .db
+        .game_creature_spawn()
+        .guid()
+        .find(target)
+        .filter(|row| !crate::time::is_never(ctx, row.respawn_at))
+        .map(|row| row.respawn_at.to_micros_since_unix_epoch());
+    let seconds = prison_seconds(crate::time::now(ctx).to_micros_since_unix_epoch(), respawn);
     let prison = ObjectSummon {
         entry: 179644,
         seconds,
@@ -333,12 +406,12 @@ pub(super) fn crystal_prison(ctx: &ReducerContext, caster: u64, target: u64) {
         z_bits: 0,
         orientation_bits: 0,
     };
-    let object = match prison.place_at(
+    let object = match prison.place_by_spell(
         ctx,
         (unit.map_id, unit.instance_id),
         crate::world::position(ctx, &unit),
         caster,
-        [0.; 4],
+        23019,
     ) {
         Ok(object) => object,
         Err(err) => {
@@ -346,14 +419,92 @@ pub(super) fn crystal_prison(ctx: &ReducerContext, caster: u64, target: u64) {
             return;
         }
     };
+    let _ = crate::creatures::eventai::mobility::force_despawn(ctx, target, 0);
     crate::native::object::spawn_anim(ctx, object.guid);
-    crate::creatures::despawn_creature_entity(ctx, target);
-    if let Some(mut row) = spawn {
-        row.respawn_at =
-            spacetimedb::Timestamp::from_micros_since_unix_epoch(object.respawn_at_micros as i64);
-        row.despawn_at = crate::time::timer_never(ctx);
-        crate::creatures::population::reroll_dead_members_place(ctx, &mut row);
-        spawns.guid().update(row);
+}
+
+fn mug_walk(to: (f32, f32, f32)) -> crate::creatures::leg::ScriptedMove {
+    crate::creatures::leg::ScriptedMove {
+        to,
+        run: false,
+        travel_ms: 0,
+        pathfinding: false,
+        inform_point: Some(1),
+    }
+}
+
+fn drunk_mug() -> ObjectSummon {
+    ObjectSummon {
+        entry: 165738,
+        seconds: 30,
+        x_bits: 0,
+        y_bits: 0,
+        z_bits: 0,
+        orientation_bits: 0,
+    }
+}
+
+pub(super) fn mug(ctx: &ReducerContext, spell: u32, caster: u64, original: u64, target: u64) {
+    use crate::game_gameobject;
+    use crate::world::Position;
+    let units = ctx.db.game_world_entity();
+    let Some(drinker) = units
+        .guid()
+        .find(target)
+        .filter(|u| !u.dead && !u.is_player())
+    else {
+        return;
+    };
+    let partition = (drinker.map_id, drinker.instance_id);
+    let objects = ctx.db.game_gameobject();
+    let mug = if spell == 14813 {
+        if crate::spell::has_aura(ctx, target, 14823) {
+            return;
+        }
+        objects
+            .guid()
+            .find(original)
+            .filter(|go| !go.despawned && (go.map_id, go.instance_id) == partition)
+    } else {
+        let Some(source) = units
+            .guid()
+            .find(caster)
+            .filter(|u| (u.map_id, u.instance_id) == partition)
+        else {
+            return;
+        };
+        let at = crate::world::position(ctx, &source);
+        let candidates = objects
+            .by_template_scope()
+            .filter((165578u32, source.map_id, source.instance_id))
+            .filter(|go| !go.despawned);
+        crate::gameobject::nearest_object(
+            candidates,
+            [at.x, at.y, at.z],
+            3.0 + crate::combat::reach::bounding_radius(ctx, &source) - 0.389,
+        )
+    };
+    let Some(mug) = mug else { return };
+    let at = crate::world::position(ctx, &drinker);
+    let center = Position {
+        x: mug.x,
+        y: mug.y,
+        z: mug.z,
+        orientation: (at.y - mug.y).atan2(at.x - mug.x),
+    };
+    let reach = 0.389 + 0.5 + crate::combat::reach::bounding_radius(ctx, &drinker);
+    let to = if at.dist_2d_sq(&center) < reach * reach {
+        at.point()
+    } else {
+        crate::world::near_point(ctx, mug.guid, center, 0.389, &drinker, 0.5)
+    };
+    if let Err(err) = mug_walk(to).start(ctx, target) {
+        log::info!("Mug spell {spell}: {err}");
+    }
+    if spell == 14813 {
+        if let Err(err) = drunk_mug().place(ctx, caster) {
+            log::info!("Dark Iron Drunk Mug: {err}");
+        }
     }
 }
 
@@ -449,7 +600,7 @@ pub(super) fn merge_oozes(ctx: &ReducerContext, caster: u64, target: u64) {
 
 #[cfg(test)]
 mod tests {
-    use super::{child, object_seconds, Summon::*};
+    use super::{child, drunk_mug, mug_walk, object_seconds, prison_seconds, Summon::*};
 
     #[test]
     fn camp_traps_summon_the_matching_spawner_at_the_finder() {
@@ -490,6 +641,23 @@ mod tests {
         assert_eq!(child(28240), Some(Wild(16363, None)));
         assert_eq!(child(16710), Some(Wild(10776, Some(1))));
         assert_eq!(child(28561), Some(Wild(16474, Some(1))));
+    }
+
+    #[test]
+    fn both_mug_scripts_walk_to_point_one_and_the_dark_iron_object_lasts_thirty_seconds() {
+        let walk = mug_walk((1.0, 2.0, 3.0));
+        assert_eq!(walk.to, (1.0, 2.0, 3.0));
+        assert!(!walk.run);
+        assert_eq!(walk.inform_point, Some(1));
+        assert_eq!((drunk_mug().entry, drunk_mug().seconds), (165738, 30));
+    }
+
+    #[test]
+    fn crystal_prison_uses_only_the_timer_armed_before_capture() {
+        assert_eq!(prison_seconds(1_900_000, None), 0);
+        assert_eq!(prison_seconds(1_900_000, Some(0)), 0);
+        assert_eq!(prison_seconds(1_900_000, Some(1_950_000)), 0);
+        assert_eq!(prison_seconds(1_900_000, Some(6_100_000)), 5);
     }
 
     #[test]

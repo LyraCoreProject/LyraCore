@@ -346,7 +346,11 @@ fn nearest_hostile_near(
     for target in
         crate::helpers::area_candidates(ctx, pet.map_id, pet.instance_id, at.x, at.y, search)
     {
-        if target.guid == pet.guid || target.guid == owner.guid || target.dead {
+        if target.guid == pet.guid
+            || target.guid == owner.guid
+            || target.dead
+            || !target.detectable_at(crate::time::now_ms(ctx))
+        {
             continue;
         }
         if pet.has_trait(constants::creature_traits::PVP_PROXIMITY_ONLY)

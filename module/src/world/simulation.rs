@@ -55,6 +55,7 @@ impl WorldEntity {
     }
 
     pub(crate) fn insert(mut self, ctx: &ReducerContext) -> Self {
+        self.world_entry_micros = crate::time::now(ctx).to_micros_since_unix_epoch();
         self.stamp_simulation();
         let entity = ctx.db.game_world_entity().insert(self);
         crate::pass::forget_unit(entity.guid);

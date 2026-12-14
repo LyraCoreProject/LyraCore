@@ -720,6 +720,14 @@ pub(super) fn apply(
         crate::encounter::blackrock_depths::begin_theldren(ctx, original);
         return true;
     }
+    if e.kind == E_SCRIPTED && e.effect_index == 0 && matches!(e.spell_id, 14813 | 23845) {
+        summon::mug(ctx, e.spell_id, immediate, original, target);
+        return true;
+    }
+    if e.kind == E_SCRIPTED && e.p1 == 84 {
+        crate::world::unstuck(ctx, target);
+        return true;
+    }
     if matches!(e.spell_id, 126 | 6272 | 11403)
         && e.kind == E_SCRIPTED
         && e.p0_kind == lyracore_shared::spell::taxonomy::P_ENTRY

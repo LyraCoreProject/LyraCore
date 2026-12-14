@@ -149,6 +149,9 @@ fn finish(
         {
             request.dest = Some((object.x, object.y, object.z));
         }
+        if id == 14813 {
+            request.original_caster = Some(object.guid);
+        }
         if let Err(reason) = crate::spell::cast_from_trap(ctx, &request) {
             spacetimedb::log::info!("gameobject {} spell {id}: {reason}", object.guid);
             return false;

@@ -488,7 +488,7 @@ pub(crate) fn refresh_leash(ctx: &ReducerContext, guid_a: u64, guid_b: u64) {
 }
 
 pub(crate) fn disengage(ctx: &ReducerContext, guid: u64) {
-    disengage_with_combat_check(ctx, guid, false, false);
+    disengage_with_combat_check(ctx, guid, false, false, &[]);
 }
 
 impl crate::WorldEntity {
@@ -506,11 +506,15 @@ impl crate::WorldEntity {
 /// `disengage`, but `guid` keeps its Loot Tag: vmangos `CombatStop` leaves the loot recipient,
 /// which only an evade or a respawn resets.
 pub(crate) fn disengage_keeping_tag(ctx: &ReducerContext, guid: u64) {
-    disengage_with_combat_check(ctx, guid, false, true);
+    disengage_with_combat_check(ctx, guid, false, true, &[]);
 }
 
 pub(crate) fn suspend_hostile_references(ctx: &ReducerContext, guid: u64) {
-    disengage_with_combat_check(ctx, guid, true, false);
+    disengage_with_combat_check(ctx, guid, true, false, &[]);
+}
+
+pub(crate) fn vanish(ctx: &ReducerContext, guid: u64, guards: &[u64]) {
+    disengage_with_combat_check(ctx, guid, false, false, guards);
 }
 
 fn disengage_with_combat_check(
@@ -518,12 +522,14 @@ fn disengage_with_combat_check(
     guid: u64,
     defer_character_exit: bool,
     keeps_own_tag: bool,
+    guards: &[u64],
 ) {
     let melee = ctx.db.game_melee_attack();
     let attackers_of_guid: Vec<u64> = melee
         .by_target()
         .filter(&guid)
         .map(|a| a.attacker_guid)
+        .filter(|attacker| !guards.contains(attacker))
         .collect();
     for a in melee
         .attacker_guid()
@@ -547,7 +553,7 @@ fn disengage_with_combat_check(
                 .map(|entry| entry.creature_guid),
         )
         .collect::<Vec<_>>();
-    crate::threat::clear_for_unit(ctx, guid);
+    crate::threat::clear_except(ctx, guid, guards);
     clear_target(ctx, guid);
     for a in &attackers_of_guid {
         clear_target(ctx, *a);
@@ -1200,7 +1206,8 @@ fn attack_target(
         return Err(AttackRefusal::DeadTarget);
     }
     // Isillien remains immune to players after his protection against NPCs ends.
-    if !flags_allow_harm(ctx, attacker, &target) {
+    if !target.detectable_at(crate::time::now_ms(ctx)) || !flags_allow_harm(ctx, attacker, &target)
+    {
         return Err(AttackRefusal::UnselectableTarget);
     }
     if target_guid == attacker.guid

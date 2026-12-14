@@ -149,6 +149,9 @@ pub(crate) fn character_arrived(ctx: &ReducerContext, guid: u64) {
     let Some(character) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
+    if !character.detectable_at(crate::time::now_ms(ctx)) {
+        return;
+    }
     let at = crate::world::position(ctx, &character);
     let target = aggro_target(ctx, &character, at);
     if !super::is_aggro_candidate(target.dead, target.godmode, target.taxi_flying) {
@@ -1386,10 +1389,11 @@ impl EngageSink for CtxWorld<'_> {
     }
     fn proximity_targets(&self, scope: &TickScope) -> Vec<AggroTarget> {
         let entities = self.ctx.db.game_world_entity();
+        let now = crate::time::now_ms(self.ctx);
         let mut targets: Vec<_> = entities
             .by_entry()
             .filter(0u32)
-            .filter(|e| e.is_player() && scope.covers(e.instance_id))
+            .filter(|e| e.is_player() && scope.covers(e.instance_id) && e.detectable_at(now))
             .map(|entity| aggro_target(self.ctx, &entity, self.position_of(&entity)))
             .collect();
         for controlled in entities

@@ -1387,8 +1387,8 @@ fn push_spell_effect_rows(
             } else {
                 effect_id - 87
             }
-        } else if kind == E_SCRIPTED && matches!(effect_id, 77 | 91) {
-            // Preserve SCRIPT_EFFECT for Relay dispatch. EffectUnused still participates in effect immunity (zzOLDBrainwash).
+        } else if kind == E_SCRIPTED && matches!(effect_id, 77 | 84 | 91) {
+            // Preserve Script Effect for Relay dispatch, Stuck for safe recall, and Unused for immunity.
             effect_id
         } else if matches!(kind, A_FLAG | A_CONTROL)
             // Minor Tremor names this source, not every kind of power tick.

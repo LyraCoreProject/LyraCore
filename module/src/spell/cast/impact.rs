@@ -72,6 +72,9 @@ impl<'a> SpellFlights<'a> {
                 *impact.points_mut(e.effect_index) = points;
             }
         } else {
+            if e.kind == E_HEAL {
+                impact.heal_crit = weapon_crit;
+            }
             impact.effect_mask |= 1 << e.effect_index;
             *impact.points_mut(e.effect_index) = points;
         }
@@ -185,6 +188,7 @@ impl<'a> SpellFlights<'a> {
                 0
             },
             raised_by_proc: self.triggered && TriggerLink::innermost_raised_by_proc(reducer),
+            heal_crit: None,
         }
     }
 }
@@ -367,7 +371,8 @@ fn apply_impact_effects(
     let mut dr = crate::spell::stacking::DrHits::new(header, effects, impact.aura_triggered);
     for e in effects.iter().filter(|e| impact.lands(e)) {
         let (caster_guid, target_guid) = (impact.caster_guid, impact.target_guid);
-        if (target.dead && refused_by_dead_unit(e.kind))
+        if (e.kind != E_DAMAGE && super::targeting::effect_resisted(ctx, target_guid, header, e))
+            || (target.dead && refused_by_dead_unit(e.kind))
             || crate::spell::is_immune_to_effect(ctx, caster_guid, target, header, e)
         {
             continue;
@@ -420,7 +425,11 @@ fn apply_impact_effects(
             None,
             impact.triggered,
             &mut dr,
-            None,
+            if e.kind == E_HEAL {
+                impact.heal_crit
+            } else {
+                None
+            },
             None,
             None,
             false,

@@ -728,6 +728,8 @@ impl Source {
                 .into_iter()
                 .filter(|id| self.broadcasts.contains_key(id)),
         );
+        // Force Create Elemental Totem (13910) speaks from its aura caster.
+        used_texts.extend(self.broadcasts.range(5428..=5428).map(|(&id, _)| id));
         // Native scripts reference negative IDs outside the EventAI command graph.
         used_texts.extend(self.broadcasts.range((1u32 << 31)..).map(|(&id, _)| id));
         // Eastern Plaguelands defense messages have no creature speaker.
@@ -4071,6 +4073,23 @@ mod tests {
         assert!(plan.broadcast_rows.is_empty());
         let (plan, _) = source.assemble(&entries, &HashSet::from([15855, 14720]));
         assert_eq!(plan.broadcast_rows.len(), 3);
+    }
+
+    #[test]
+    fn elemental_totem_imports_the_aura_casters_line_without_an_ai_script() {
+        let mut source = source();
+        for id in [5428u32, 5429] {
+            source.broadcasts.insert(
+                id,
+                Broadcast {
+                    row: crate::load::Row::new().with("id", id),
+                    supported: true,
+                },
+            );
+        }
+        let (plan, _) = source.assemble(&HashSet::new(), &HashSet::new());
+        assert_eq!(plan.broadcast_rows.len(), 1);
+        assert_eq!(plan.broadcast_rows[0].get("id"), Some(&5428u32.into()));
     }
 
     #[test]

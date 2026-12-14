@@ -17,12 +17,13 @@ const ROGUE_VANISH: u64 = 0x800;
 /// not friendly to `unit` stops a cast in progress or a channel aimed at it. `kill_delayed` also
 /// drops the missiles of the spells it aimed at the unit before they land.
 pub(crate) fn interrupt_casts_on(ctx: &ReducerContext, unit: &WorldEntity, kill_delayed: bool) {
+    let at = crate::world::position(ctx, unit);
     let nearby = crate::helpers::entities_near(
         ctx,
         unit.map_id,
         unit.instance_id,
-        unit.x,
-        unit.y,
+        at.x,
+        at.y,
         CAST_ON_ME_RANGE,
     );
     for other in nearby {
@@ -60,14 +61,55 @@ pub(crate) fn interrupt_casts_on(ctx: &ReducerContext, unit: &WorldEntity, kill_
     }
 }
 
-/// vmangos `Unit::InterruptAttacksOnMe`: every unit attacking `unit` stops its attack.
-fn interrupt_attacks_on(ctx: &ReducerContext, unit: &WorldEntity) {
+fn contested_guard(flags: u32) -> bool {
+    flags & 0x1000 != 0
+}
+
+fn guards_on(ctx: &ReducerContext, target: u64) -> Vec<u64> {
+    use crate::{game_faction_template, game_threat};
+    let mut enemies: Vec<_> = ctx
+        .db
+        .game_threat()
+        .by_source()
+        .filter(target)
+        .map(|r| r.creature_guid)
+        .chain(
+            ctx.db
+                .game_melee_attack()
+                .by_target()
+                .filter(target)
+                .map(|r| r.attacker_guid),
+        )
+        .collect();
+    enemies.sort_unstable();
+    enemies.dedup();
+    enemies.retain(|guid| {
+        ctx.db
+            .game_world_entity()
+            .guid()
+            .find(*guid)
+            .filter(|u| !u.is_player())
+            .and_then(|u| ctx.db.game_faction_template().id().find(u.faction_template))
+            .is_some_and(|template| contested_guard(template.flags))
+    });
+    enemies
+}
+
+impl WorldEntity {
+    pub(crate) fn detectable_at(&self, now_ms: u64) -> bool {
+        self.undetectable_until_ms <= now_ms
+    }
+}
+
+/// Unit::InterruptAttacksOnMe spares contested guards under the 1.12 Vanish rule.
+fn interrupt_attacks_on(ctx: &ReducerContext, unit: &WorldEntity, guards: &[u64]) {
     let attackers: Vec<u64> = ctx
         .db
         .game_melee_attack()
         .by_target()
         .filter(&unit.guid)
         .map(|attack| attack.attacker_guid)
+        .filter(|guid| !guards.contains(guid))
         .collect();
     let entities = ctx.db.game_world_entity();
     for attacker in attackers {
@@ -90,16 +132,26 @@ pub(super) fn is_vanish(spell: &Spell) -> bool {
 }
 
 /// The effect on its target: casts, missiles and attacks at it stop, and a Vanish also ends the
-/// target's combat and every threat link to it. Another sanctuary empties a creature's own threat.
+/// target's combat except for contested guards. Another sanctuary empties a creature's own threat.
 pub(crate) fn apply(ctx: &ReducerContext, spell: &Spell, target_guid: u64) {
     let Some(unit) = ctx.db.game_world_entity().guid().find(target_guid) else {
         return;
     };
     interrupt_casts_on(ctx, &unit, true);
-    interrupt_attacks_on(ctx, &unit);
     if is_vanish(spell) {
-        crate::combat::disengage(ctx, unit.guid);
-    } else if !unit.is_player() {
+        let guards = guards_on(ctx, target_guid);
+        interrupt_attacks_on(ctx, &unit, &guards);
+        crate::combat::engage::vanish(ctx, target_guid, &guards);
+        if guards.is_empty() && unit.is_player() {
+            if let Some(mut rogue) = ctx.db.game_world_entity().guid().find(target_guid) {
+                rogue.undetectable_until_ms = crate::time::now_ms(ctx) + 1000;
+                rogue.update(ctx);
+            }
+        }
+        return;
+    }
+    interrupt_attacks_on(ctx, &unit, &[]);
+    if !unit.is_player() {
         // Unit::DoResetThreat lowers each threat on the unit's own list to zero.
         crate::threat::scale_all_threat(
             ctx,
@@ -114,6 +166,16 @@ pub(crate) fn apply(ctx: &ReducerContext, spell: &Spell, target_guid: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vanish_spares_contested_guards_and_detection_returns_at_one_second() {
+        assert!(contested_guard(0x1001));
+        assert!(!contested_guard(0x0401));
+        let mut rogue = WorldEntity::blank(1, 0, 0, [0.0; 4]);
+        rogue.undetectable_until_ms = 12_000;
+        assert!(!rogue.detectable_at(11_999));
+        assert!(rogue.detectable_at(12_000));
+    }
 
     #[test]
     fn only_a_rogue_spell_with_the_vanish_family_flag_is_a_vanish() {

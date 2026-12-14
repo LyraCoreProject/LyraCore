@@ -913,11 +913,20 @@ pub(crate) fn add_table_threat(
 }
 
 pub(crate) fn clear_for_unit(ctx: &ReducerContext, guid: u64) {
+    clear_except(ctx, guid, &[]);
+}
+
+pub(crate) fn clear_except(ctx: &ReducerContext, guid: u64, guards: &[u64]) {
     let threats = ctx.db.game_threat();
     let stale: Vec<u64> = threats
         .by_creature()
         .filter(&guid)
-        .chain(threats.by_source().filter(&guid))
+        .chain(
+            threats
+                .by_source()
+                .filter(&guid)
+                .filter(|r| !guards.contains(&r.creature_guid)),
+        )
         .map(|r| r.id)
         .collect();
     for id in stale {

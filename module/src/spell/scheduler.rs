@@ -685,7 +685,9 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
         let Some(target) = entities.guid().find(a.target_guid) else {
             continue;
         };
-        if target.dead || broken_earlier_in_pass(ctx, a, &dot_damaged, &dot_absorbed) {
+        if (target.dead && !scripted_aura::animal_link(a))
+            || broken_earlier_in_pass(ctx, a, &dot_damaged, &dot_absorbed)
+        {
             continue;
         }
         let spell = ctx.db.game_spell().spell_id().find(a.spell_id);
@@ -1587,6 +1589,7 @@ pub fn debug_stage_virtual_spell_impact(
             aura_triggered: false,
             can_trigger: true,
             raising_spell: 0,
+            heal_crit: None,
             raised_by_proc: false,
             secondary_target: false,
         });

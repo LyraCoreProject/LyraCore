@@ -904,6 +904,12 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
         .flatten()
         .map(values),
     );
+    if old.aura_state != new.aura_state {
+        out.push(values(codec::build_aura_state_values(
+            new.guid,
+            new.aura_state,
+        )));
+    }
     // Mount display and TAXI_FLIGHT must reach the client in one mask.
     let taxi_flight_toggled = (old.unit_flags ^ new.unit_flags)
         & lyracore_shared::constants::unit_flags::TAXI_FLIGHT
@@ -1006,6 +1012,17 @@ mod tests {
     }
 
     #[test]
+    fn berserking_adds_state_three_to_the_public_aura_state_word() {
+        let mut old = druid();
+        old.aura_state = 1;
+        let mut new = druid();
+        new.aura_state = old.aura_state;
+        assert!(new.enter_berserking());
+        assert!(!new.enter_berserking());
+        assert_eq!(sent_fields(&updates(&old, &new)[0]), [(125, 5)]);
+    }
+
+    #[test]
     fn a_character_starts_and_stops_dancing_in_the_public_emote_field() {
         let standing = druid();
         let mut dancing = druid();
@@ -1048,6 +1065,29 @@ mod tests {
             [(24, 0), (30, 1000), (36, new.unit_bytes_0)],
             "mana stays as the client has it; rage starts at zero"
         );
+    }
+
+    #[test]
+    fn wild_summons_report_the_spell_without_a_creator_guid() {
+        use lyracore_protocol::codec;
+        let view = codec::EntityView {
+            guid: lyracore_shared::guid::creature(16119, 1),
+            entry: 16119,
+            type_mask: 9,
+            // Warrior class, so the unit create passes its class check.
+            unit_bytes_0: 0x0000_0100,
+            scale_x: 1.,
+            level: 1,
+            health: 1,
+            max_health: 1,
+            run_speed: 7.,
+            ..Default::default()
+        };
+        let mut create = codec::build_peer_create_object(&view, &[]).unwrap();
+        codec::set_summon_creator(&mut create, 0, 27690);
+        let words: std::collections::BTreeMap<_, _> = create.sent_fields().into_iter().collect();
+        assert_eq!(words[&146], 27690);
+        assert!(!words.contains_key(&14) && !words.contains_key(&15));
     }
 
     #[test]
