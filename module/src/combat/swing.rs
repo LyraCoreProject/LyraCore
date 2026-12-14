@@ -730,6 +730,28 @@ pub struct ExtraAttack {
 
 crate::outside_table_catalog!(game_extra_attack);
 
+fn reckoning_count(held: u8) -> Option<u8> {
+    (held < 4).then(|| held + 1)
+}
+
+// PaladinReckoningScript banks swings even before the paladin starts attacking.
+pub(crate) fn reckoning(ctx: &ReducerContext, guid: u64) {
+    let attacks = ctx.db.game_extra_attack();
+    if let Some(mut held) = attacks.attacker_guid().find(guid) {
+        let Some(count) = reckoning_count(held.count) else {
+            return;
+        };
+        held.count = count;
+        attacks.attacker_guid().update(held);
+    } else {
+        attacks.insert(ExtraAttack {
+            attacker_guid: guid,
+            count: 1,
+        });
+    }
+    crate::MeleeAttack::wake(ctx, guid);
+}
+
 // vmangos SPELL_EFFECT_ADD_EXTRA_ATTACKS: a unit that still holds Extra Attacks gains none.
 pub(crate) fn grant_extra_attacks(ctx: &ReducerContext, guid: u64, count: i32) {
     let alive = ctx
@@ -1875,6 +1897,17 @@ mod swing_check_tests {
         swing_check_due, swing_check_wait_ms, swing_wait_ms, Hand, MeleeAttack, SwingClock,
         SwingHands, MAX_SWING_CHECK_WAIT_MS,
     };
+
+    #[test]
+    fn reckoning_banks_one_swing_per_proc_without_overwriting_a_full_stack() {
+        let mut held = 0;
+        for expected in 1..=4 {
+            held = super::reckoning_count(held).unwrap();
+            assert_eq!(held, expected);
+        }
+        assert_eq!(super::reckoning_count(held), None);
+        assert_eq!(super::reckoning_count(5), None);
+    }
 
     const NOW_MS: u32 = 10_000;
 

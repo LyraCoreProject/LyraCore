@@ -1028,6 +1028,9 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                         },
                     );
                 }
+                if a.spell_id == 20578 {
+                    super::cannibalize::tick(ctx, target, a.eff_p0);
+                }
                 let effective = new_health.saturating_sub(cur);
                 crate::threat::add_spell_heal_threat(
                     ctx,

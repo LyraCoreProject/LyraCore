@@ -1823,6 +1823,7 @@ impl Drop for FollowUpInProgress {
 
 // Read docs/schema.md#follow-up-casts for its timing and its loop limit.
 fn cast_follow_up(ctx: &ReducerContext, request: &CastRequest, landed: &[(u64, u8)]) {
+    crate::spell::cannibalize::finish(ctx, request);
     crate::spell::priest::finish_holy_nova(ctx, request);
     // WolfsheadHelmScript::OnSuccessfulFinish runs even without a landed unit.
     if request.spell_id == 17770 {
