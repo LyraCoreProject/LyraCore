@@ -395,12 +395,6 @@ symbol = "enter_zone"
 evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_state back_a1 and back_h1, unexpected opcodes 706 and 756 against vmangos d9173eca."
 
 [[known_gaps]]
-description = "The battleground fixture shows the returning orc warrior with faction template 1, display 49 and weapon 25. vmangos shows template 2, display 51 and weapon 12282, with three additional visible clothing items."
-path = "module/tests/conformance/tier1.rs"
-symbol = "seed_battleground_world"
-evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_state back_h1, opcode 169 fields 35, 131, 132, 440 and missing fields 296, 332 and 344 against vmangos d9173eca."
-
-[[known_gaps]]
 description = "Alterac Valley mine layers and explosives experts do not lay mines with 22498 in combat, throw bombs at their victim or target players in weaponless shapeshift forms or pets within 35 yards with Flash Bomb."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
