@@ -1238,6 +1238,37 @@ fn effect_trigger(s: &Spell, i: usize, kind: u8) -> u32 {
         .unwrap_or(trigger_spell)
 }
 
+// SpellAuras.cpp::_IsExclusiveSpellAura and Aura::ComputeExclusive. Zero keeps
+// additive effects (including old imports) separate from item type zero.
+fn stat_exclusion_group(s: &Spell, i: usize) -> i32 {
+    if s.attributes & SPELL_ATTR_PASSIVE != 0 || s.effect_aura[i] != 29 {
+        return 0;
+    }
+    let additive_family_mask = match s.family_name {
+        4 | 11 => 1 << 16,          // Battle Shout, Strength of Earth
+        5 => 1 << 23,               // Blood Pact
+        9 => 1 << 20,               // Aspect of the Hawk
+        10 => (1 << 1) | (1 << 28), // Blessings
+        _ => 0,
+    };
+    let exclusive = match s.id {
+        17538 => i == 0, // Elixir of the Mongoose
+        10693 | 10691 | 10668 | 10671 | 10667 | 10670 | 10669 | 10672 | 10692 | 10690 | 24382
+        | 25804 | 20875 | 25722 | 25037 | 22789 | 22790 | 6114 | 5020 | 5021 | 23179 | 20007
+        | 20572 | 17038 | 16329 | 25891 | 18264 | 12022 | 22817 | 19506 | 20905 | 20906 | 18262
+        | 24932 | 24907 | 22888 | 15366 | 22820 | 17628 | 22730 | 18141 | 18125 | 18192 | 18191
+        | 25661 | 24427 | 17528 | 23697 | 27664 | 27665 | 27666 | 27669 | 27670 | 27671 => false,
+        _ => s.attributes_ex2 & 0x8000_0000 == 0 && s.family_flags & additive_family_mask == 0,
+    };
+    if !exclusive || s.effect[i] == 132 {
+        return 0;
+    }
+    i32::try_from(s.effect_item_type[i])
+        .ok()
+        .and_then(|item| item.checked_add(1))
+        .unwrap_or(0)
+}
+
 fn push_spell_effect_rows(
     s: &Spell,
     header: &SpellHeader,
@@ -1375,6 +1406,8 @@ fn push_spell_effect_rows(
                 AuraMod::from_int(s.effect_aura[i]),
                 Ok(AuraMod::ModMeleeDamageTakenPct | AuraMod::ModRangedDamageTakenPct)
             ))
+        } else if kind == A_MOD_STAT {
+            stat_exclusion_group(s, i)
         } else if kind == A_MOD_RESISTANCE {
             AuraMod::from_int(s.effect_aura[i]).map_or(0, resistance_layer)
         } else if matches!(kind, E_SUMMON_HOSTILE | E_SEND_EVENT | E_QUEST_COMPLETE) {
@@ -4381,6 +4414,36 @@ pub(crate) mod tests {
         let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
         let effect = &rows.effects[0];
         assert_eq!((effect.kind, effect.p0, effect.p1), (A_FLAG, 26, 117));
+    }
+
+    #[test]
+    fn flat_stat_competition_exempts_passives_food_and_stacking_buffs() {
+        let mut dbc = fixture_tables();
+        let spell = &mut dbc.spells[0];
+        spell.id = 17538;
+        spell.attributes = 0;
+        spell.effect = [6, 6, 0];
+        spell.effect_aura = [29, 29, 0];
+        spell.effect_item_type = [0, 7, 0];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        assert_eq!((rows.effects[0].p1, rows.effects[1].p1), (1, 0));
+        let spell = &mut dbc.spells[0];
+        spell.id = 8115;
+        spell.attributes_ex2 = 0;
+        spell.family_flags = 0;
+        assert_eq!(stat_exclusion_group(spell, 1), 8);
+        spell.attributes = SPELL_ATTR_PASSIVE;
+        assert_eq!(stat_exclusion_group(spell, 0), 0);
+        spell.attributes = 0;
+        spell.attributes_ex2 = 0x8000_0000;
+        assert_eq!(stat_exclusion_group(spell, 0), 0);
+        spell.attributes_ex2 = 0;
+        spell.id = 10669;
+        assert_eq!(stat_exclusion_group(spell, 0), 0);
+        spell.id = 8076;
+        spell.family_name = 11;
+        spell.family_flags = 1 << 16;
+        assert_eq!(stat_exclusion_group(spell, 0), 0);
     }
 
     #[test]
