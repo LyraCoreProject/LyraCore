@@ -532,6 +532,10 @@ pub(crate) fn apply_zone_transition(
     if let Some(mut character) = crate::helpers::character_by_guid(ctx, entity.guid) {
         character.zone_id = zone;
         ctx.db.game_character().guid().update(character);
+        // vmangos Player::UpdateZone: a living Character drops items bound to another zone.
+        if !entity.dead {
+            crate::items::destroy_zone_limited_items(ctx, entity.guid, entity.map_id, zone, false);
+        }
     }
 }
 
