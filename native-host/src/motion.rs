@@ -79,7 +79,7 @@ impl Mover {
         let Ok(bytes) = <&[u8; 12]>::try_from(body) else {
             return;
         };
-        if !permitted.is_some_and(|guid| guid.to_le_bytes() == bytes[..8]) {
+        if permitted.is_none_or(|guid| guid.to_le_bytes() != bytes[..8]) {
             return;
         }
         if let Some(time) = self.time_ms.as_mut().filter(|time| **time != 0) {
@@ -99,7 +99,10 @@ impl Mover {
 
     /// Records a pose; returns whether the Module should receive it as a sample.
     pub(super) fn accept(&mut self, pose: Pose, now: Instant) -> bool {
-        self.time_ms = Some(pose.time_ms);
+        // As in apply_movement, a zero timestamp leaves the previous clock intact.
+        if pose.time_ms != 0 {
+            self.time_ms = Some(pose.time_ms);
+        }
         let due = pose.opcode != HEARTBEAT
             || self.sampled.is_none_or(|(at, x, y)| {
                 now.duration_since(at) >= SAMPLE_INTERVAL
@@ -136,8 +139,10 @@ mod tests {
         let body = [7u64.to_le_bytes().as_slice(), &10u32.to_le_bytes()].concat();
         accepted(&mut mover, movement(0x0ee, 0, 0, 0.0), now);
         mover.skip_time(Some(7), &body);
-        assert_eq!(mover.time_ms, Some(0));
+        assert_eq!(mover.time_ms, None);
         accepted(&mut mover, movement(0x0ee, 0, u32::MAX - 4, 0.0), now);
+        accepted(&mut mover, movement(0x0ee, 0, 0, 0.0), now);
+        mover.skip_time(None, &body);
         mover.skip_time(Some(8), &body);
         mover.skip_time(Some(7), &body[..11]);
         assert_eq!(mover.time_ms, Some(u32::MAX - 4));
