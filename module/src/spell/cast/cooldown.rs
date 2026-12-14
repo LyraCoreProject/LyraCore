@@ -106,6 +106,7 @@ pub(super) struct Recovery {
     shared: u32,
     item_id: u32,
     on_event: bool,
+    charmer: Option<u64>,
 }
 
 impl Recovery {
@@ -116,6 +117,7 @@ impl Recovery {
             shared: spell.category_cooldown_ms,
             item_id: 0,
             on_event: spell.attributes & COOLDOWN_ON_EVENT != 0,
+            charmer: None,
         }
     }
 
@@ -221,6 +223,16 @@ pub(super) fn recovery(
     source: Option<&ItemInstance>,
 ) -> Recovery {
     if !caster.is_player() {
+        if let Some(own) = crate::creatures::pet_spell::slot_recovery(ctx, caster, spell.spell_id) {
+            return Recovery {
+                own,
+                category: spell.category,
+                shared: spell.category_cooldown_ms,
+                charmer: crate::spell::charm::is_character_charm(caster)
+                    .then_some(caster.owner_guid),
+                ..Default::default()
+            };
+        }
         return Recovery {
             own: spell.cooldown_ms,
             ..Default::default()
@@ -259,6 +271,12 @@ impl Recovery {
                 crate::time::now(ctx),
                 self.own,
             );
+        }
+        if let Some(owner) = self.charmer {
+            let ms = if self.own != 0 { self.own } else { self.shared };
+            if ms != 0 {
+                crate::native::pet::charm_cooldown(ctx, owner, caster, spell_id, ms);
+            }
         }
         if self.on_event || self.own != 0 || (self.category != 0 && self.shared != 0) {
             self.record(ctx, caster, spell_id);

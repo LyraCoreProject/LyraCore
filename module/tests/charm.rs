@@ -207,7 +207,11 @@ fn seed_charm_fixtures(shard: &Standalone) {
         shard,
         CLAW,
         "Claw fixture",
-        &[("range_yd", &30), ("is_negative", &true)],
+        &[
+            ("range_yd", &30),
+            ("is_negative", &true),
+            ("cast_flags", &always_hits),
+        ],
         &[
             ("kind", &E_DAMAGE),
             ("target", &T_TARGET_ENEMY),
@@ -803,6 +807,69 @@ fn a_charmed_creature_casts_its_slot_spell_by_its_button_and_obeys_dismiss() {
     );
     assert!(!warlock.holds(boar, CHARM));
     assert_eq!(number::<u64>(&warlock.unit(boar), "owner_guid"), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_wild_creatures_zero_slot_overrides_normal_spell_recovery() {
+    let warlock = charmer("wild-slot");
+    let boar = warlock.boar(5, CHARM_LEVEL_CAP);
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_creature_charm_spell SET cooldown_min_secs = 0, cooldown_max_secs = 0 WHERE spell_id = {CLAW}"
+    ));
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_spell SET cooldown_ms = 60000 WHERE spell_id = {CLAW}"
+    ));
+    for _ in 0..2 {
+        warlock.shard.assert_call(
+            "debug_begin_cast",
+            &[
+                &boar.to_string(),
+                &CLAW.to_string(),
+                &warlock.guid.to_string(),
+            ],
+        );
+    }
+    assert!(warlock
+        .shard
+        .query_rows(&format!(
+            "SELECT spell_id FROM game_spell_cd WHERE caster_guid = {boar} AND spell_id = {CLAW}"
+        ))
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_timed_charm_spell_starts_its_slot_recovery_only_when_it_finishes() {
+    const SMSG_SPELL_COOLDOWN: u16 = 0x0134;
+    let mut warlock = charmer("charm-recovery");
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_time_ms = 2000, cooldown_ms = 60000 WHERE spell_id = {CLAW}"
+    ));
+    let boar = warlock.boar(5, CHARM_LEVEL_CAP);
+    let victim = warlock.boar(8, CHARM_LEVEL_CAP);
+    warlock.cast(CHARM, boar);
+    warlock.settled();
+    warlock.press(boar, button(CLAW, ACT_DISABLED), victim);
+    let timers = format!(
+        "SELECT spell_id FROM game_spell_cd WHERE caster_guid = {boar} AND spell_id = {CLAW}"
+    );
+    assert_eq!(
+        warlock
+            .shard
+            .query_rows(&format!(
+                "SELECT spell_id FROM game_pending_cast WHERE caster_guid = {boar}"
+            ))
+            .len(),
+        1
+    );
+    assert!(warlock.shard.query_rows(&timers).is_empty());
+    warlock.advance_seconds(3);
+    assert_eq!(warlock.shard.query_rows(&timers).len(), 1);
+    let mut expected = boar.to_le_bytes().to_vec();
+    expected.extend(CLAW.to_le_bytes());
+    expected.extend((CLAW_COOLDOWN_SECS * 1000).to_le_bytes());
+    assert_eq!(warlock.own_packets(SMSG_SPELL_COOLDOWN), [expected]);
 }
 
 #[test]
