@@ -442,9 +442,11 @@ fn equipped_and_cast_skill_bonuses_stack_expire_and_repair_without_changing_prog
         ),
         ("189", "43", "-100")
     );
+    // Both swings grant guaranteed sword practice at this rank, including the miss.
+    // The reduction changes the effective skill without consuming that progress.
     assert_eq!(
         skill(&fields(&mut reconnect, guid), 43),
-        (1, 100, -100, if imported { 5 } else { 0 })
+        (2, 100, -100, if imported { 5 } else { 0 })
     );
     assert_eq!(
         shard.query_rows(&format!(
@@ -489,7 +491,7 @@ fn equipped_and_cast_skill_bonuses_stack_expire_and_repair_without_changing_prog
     assert_eq!(skill(&values, 95), (defense_current, 100, 0, 0));
     assert_eq!(
         skill(&values, 43),
-        (1, 100, 0, if imported { 5 } else { 0 })
+        (3, 100, 0, if imported { 5 } else { 0 })
     );
 }
 
