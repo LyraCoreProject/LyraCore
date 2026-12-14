@@ -169,6 +169,16 @@ pub(crate) fn melee_enabled(ctx: &ReducerContext, creature_guid: u64) -> bool {
     super::eventai::melee_enabled(ctx, creature_guid) && !holds_position(ctx, creature_guid)
 }
 
+/// vmangos `CreatureAI::SetMeleeAttack`: whether the main ranged spell's hold turning on or off
+/// stops (`Some(false)`) or resumes (`Some(true)`) the swings a script has left on.
+pub(crate) fn melee_toggled(
+    held_before: bool,
+    held_after: bool,
+    script_melee: bool,
+) -> Option<bool> {
+    (held_before != held_after && script_melee).then_some(!held_after)
+}
+
 impl CreatureSpellListState {
     pub(crate) fn failed_path(&self, now_ms: u64) -> bool {
         !self.holds_position
@@ -198,5 +208,23 @@ pub(crate) fn note_victim_unreachable(ctx: &ReducerContext, creature_guid: u64) 
     if let Some(mut state) = states.creature_guid().find(creature_guid) {
         state.victim_unreachable_ms = crate::time::now_ms(ctx);
         states.creature_guid().update(state);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hold_change_stops_or_resumes_swings_a_script_left_on() {
+        assert_eq!(melee_toggled(false, true, true), Some(false));
+        assert_eq!(melee_toggled(true, false, true), Some(true));
+        assert_eq!(melee_toggled(true, true, true), None);
+        assert_eq!(melee_toggled(false, false, true), None);
+        assert_eq!(
+            melee_toggled(false, true, false),
+            None,
+            "a script stopped them"
+        );
     }
 }

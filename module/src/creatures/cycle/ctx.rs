@@ -2361,6 +2361,7 @@ impl SpellListSink for CtxWorld<'_> {
         {
             return;
         }
+        let held_before = stored.as_ref().is_some_and(|row| row.holds_position);
         let state = CreatureSpellListState {
             creature_guid: caster.guid,
             list_id: caster.list_id,
@@ -2377,6 +2378,13 @@ impl SpellListSink for CtxWorld<'_> {
             states.creature_guid().update(state);
         } else {
             states.insert(state);
+        }
+        if let Some(enabled) = spell_list::melee_toggled(
+            held_before,
+            timers.holds_position,
+            eventai::melee_enabled(self.ctx, caster.guid),
+        ) {
+            crate::native::combat::melee_toggled(self.ctx, caster.guid, enabled);
         }
     }
 }

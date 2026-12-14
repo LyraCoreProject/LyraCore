@@ -273,6 +273,34 @@ pub(crate) fn engagement_changed(
     }
 }
 
+/// vmangos `CreatureAI::SetMeleeAttack`: a creature with a melee victim shows its viewers its
+/// swings stopping or resuming.
+pub(crate) fn melee_toggled(ctx: &ReducerContext, attacker_guid: u64, enabled: bool) {
+    let Some(row) = ctx
+        .db
+        .game_melee_attack()
+        .attacker_guid()
+        .find(attacker_guid)
+        .filter(|row| row.ranged_spell_id == 0 && row.target_guid != 0)
+    else {
+        return;
+    };
+    let message = if !enabled {
+        ServerOpcodeMessage::SMSG_ATTACKSTOP(Box::new(codec::build_attack_stop(
+            attacker_guid,
+            row.target_guid,
+        )))
+    } else if sends_attack_start(ctx, attacker_guid) {
+        ServerOpcodeMessage::SMSG_ATTACKSTART(Box::new(codec::build_attack_start(
+            attacker_guid,
+            row.target_guid,
+        )))
+    } else {
+        return;
+    };
+    emit(ctx, attacker_guid, message, false);
+}
+
 /// vmangos `Attack(victim, meleeAttack = false)` sends no SMSG_ATTACKSTART.
 fn sends_attack_start(ctx: &ReducerContext, attacker_guid: u64) -> bool {
     !lyracore_shared::guid::is_unit(attacker_guid)
