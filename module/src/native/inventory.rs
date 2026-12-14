@@ -256,6 +256,15 @@ pub(crate) fn item_restored(ctx: &ReducerContext, item: &ItemInstance, new_slot:
     super::send_packets_to_character(ctx, item.owner_guid, packets);
 }
 
+pub(crate) fn destroy_replaced_stack(ctx: &ReducerContext, old: &ItemInstance) {
+    super::send_to_character(
+        ctx,
+        old.owner_guid,
+        ServerOpcodeMessage::SMSG_DESTROY_OBJECT(codec::build_destroy_object(old.guid)),
+        super::EncodeFailure::Panic,
+    );
+}
+
 pub(crate) fn item_changed(
     ctx: &ReducerContext,
     previous: Option<&ItemInstance>,

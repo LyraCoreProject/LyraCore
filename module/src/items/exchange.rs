@@ -700,6 +700,15 @@ impl ItemStoragePlan {
             .filter(|item| item.guid == 0)
             .count();
         let mut guids = allocate_item_guids(ctx, new_guids)?.into_iter();
+        // A single exchange commits one final inventory image. Do not clear a
+        // consumed backpack or bag position on the wire if a new stack takes it.
+        let filled: Vec<_> = self
+            .items
+            .iter()
+            .skip(self.original_stacks.len())
+            .filter(|item| item.stack_count != 0)
+            .map(ItemInstance::address)
+            .collect();
         for (index, mut item) in self.items.into_iter().enumerate() {
             match self.original_stacks.get(index) {
                 Some(&(slot, count, soulbound))
@@ -707,7 +716,8 @@ impl ItemStoragePlan {
                         != (item.slot, item.stack_count, item.soulbound) =>
                 {
                     if item.stack_count == 0 {
-                        crate::ItemInstance::delete(ctx, item.guid);
+                        let reused = item.slot >= 23 && filled.contains(&item.address());
+                        crate::ItemInstance::delete_for_exchange(ctx, item.guid, reused);
                     } else if restored {
                         item.update_restored(ctx);
                     } else {
