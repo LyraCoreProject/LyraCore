@@ -1347,6 +1347,9 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
                 percent: parse_threat_percent(percent)?,
             },
         )),
+        ["restore-faction"] => Ok(CreatureInstruction::Presentation(
+            CreaturePresentationInstruction::RestoreFaction,
+        )),
         ["faction", faction_template] => {
             let faction_template = parse_u32(faction_template)?;
             if faction_template == 0 {

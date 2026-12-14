@@ -375,6 +375,14 @@ pub(crate) fn apply_eventai_instruction(
         });
     let mut display = None;
     match instruction {
+        CreaturePresentationInstruction::RestoreFaction => {
+            ctx.db
+                .game_creature_relay_temporary_faction()
+                .creature_guid()
+                .delete(creature_guid);
+            restore_faction(ctx, creature_guid);
+            return true;
+        }
         CreaturePresentationInstruction::SetFaction { faction_template } => {
             // Grark's two-minute EventAI reset must not turn him hostile mid-escort.
             if entity.entry == super::grark::ENTRY
