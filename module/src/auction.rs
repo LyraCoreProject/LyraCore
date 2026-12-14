@@ -1387,6 +1387,22 @@ fn bid_request(
     }
 }
 
+#[table(accessor = game_auction_sale)]
+pub struct AuctionSale {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub recorded_at: Timestamp,
+    pub auction_id: u32,
+    pub seller_guid: u64,
+    pub winner_guid: u64,
+    pub item_guid: u64,
+    pub item_entry: u32,
+    pub item_count: u32,
+    pub price: u32,
+}
+crate::outside_table_catalog!(game_auction_sale);
+
 struct CtxExpiry<'a> {
     ctx: &'a ReducerContext,
 }
@@ -1429,6 +1445,19 @@ impl ExpirySink for CtxExpiry<'_> {
                 );
             }
             ExpiryCompletion::Sold(mail) => {
+                if crate::package_config::enabled(self.ctx, "auction", "LogsDB.Transactions") {
+                    self.ctx.db.game_auction_sale().insert(AuctionSale {
+                        id: 0,
+                        recorded_at: crate::time::now(self.ctx),
+                        auction_id: auction.id,
+                        seller_guid: owner_guid,
+                        winner_guid: auction.highest_bidder_guid,
+                        item_guid: auction.listing.request.item_guid,
+                        item_entry: item.entry,
+                        item_count: item.stack_count,
+                        price: auction.highest_bid,
+                    });
+                }
                 mail.into_iter()
                     .for_each(|mail| insert_auction_mail(self.ctx, mail));
                 settlement_notices(

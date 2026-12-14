@@ -10,6 +10,11 @@ scenarios = ["vendor_transactions"]
 prerequisites = []
 
 [[tests]]
+path = "module/tests/operator_items.rs"
+function = "vendor_replacement_allocates_above_imported_ids_and_preserves_list_order"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/conformance/buy_in_slot.rs"
 function = "buyback_ends_feign_death_only_after_vendor_validation_even_for_an_empty_slot"
 rung = "durable_module"
@@ -139,7 +144,7 @@ symbol = "kept_condition"
 evidence = "Source reading: VendorOffer and the Operator loot rows have no condition field."
 
 [[known_gaps]]
-description = "An Operator edit gives a row the condition of the old row with the same item and group, else of the first old row with that item, so an item listed twice in one loot group, twice ungrouped or twice on one vendor under different conditions keeps only one of them. The pinned World Source has no such row. The 24 (creature, item) pairs that carry two conditions, all on Onyxia 10184, Ragnaros 11502 and Baron Geddon 12056, each come through their own reference group, as Baron Geddon's item 16836 does through references 30349 (Horde) and 30351 (Alliance), so each keeps its own."
+description = "An Operator loot edit gives a row the condition of the old row with the same item and group, else of the first old row with that item. An item listed twice in one loot group or twice ungrouped under different conditions keeps only one of them. Vendor replacement refuses to retain an item with conflicting conditions. The pinned World Source has no such row. The 24 (creature, item) pairs that carry two conditions, all on Onyxia 10184, Ragnaros 11502 and Baron Geddon 12056, each come through their own reference group, as Baron Geddon's item 16836 does through references 30349 (Horde) and 30351 (Alliance), so each keeps its own."
 path = "module/src/operator_content.rs"
 symbol = "kept_condition"
 evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10 after the importer's reference flattening: 24 (creature, item) pairs and 0 (creature, item, group) keys with more than one condition in creature loot, 0 of either in pickpocket and skinning loot, and 0 (creature, item) pairs in npc_vendor with npc_vendor_template. operator_content.rs an_edited_loot_row_keeps_the_condition_of_its_own_old_row."

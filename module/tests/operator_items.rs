@@ -186,6 +186,10 @@ fn vendor_replacement_allocates_above_imported_ids_and_preserves_list_order() {
         "game_npc_vendor",
         &[
             ("id", &90000000),
+            ("condition_id", &42),
+            ("restock_seconds", &600),
+            ("stock_flags", &2),
+            ("max_count", &5),
             ("creature_entry", &VENDOR),
             ("item_entry", &25),
             ("slot", &1),
@@ -209,6 +213,34 @@ fn vendor_replacement_allocates_above_imported_ids_and_preserves_list_order() {
     assert_eq!(number::<u64>(&rows[1], "id"), 90_000_002);
     assert_eq!(number::<u32>(&rows[1], "item_entry"), 25);
     assert_eq!(number::<u32>(&rows[1], "slot"), 1);
+    assert_eq!(rows[1]["condition_id"], "42");
+    assert_eq!(rows[1]["restock_seconds"], "600");
+    assert_eq!(rows[1]["stock_flags"], "2");
+    assert_eq!(rows[0]["condition_id"], "0");
+    shard.insert_row(
+        "game_npc_vendor",
+        &[
+            ("id", &90000003),
+            ("creature_entry", &VENDOR),
+            ("item_entry", &25),
+            ("slot", &2),
+            ("condition_id", &43),
+        ],
+    );
+    refusal(
+        &shard,
+        json!([{"setVendorOffers": {"creature_entry": VENDOR, "offers": [
+            {"item_entry": 25, "max_count": 1}
+        ]}}]),
+        "vendor item 25 has multiple conditions",
+    );
+    let preserved = shard.query_rows(&format!(
+        "SELECT condition_id FROM game_npc_vendor WHERE creature_entry = {VENDOR} AND item_entry = 25"
+    ));
+    assert_eq!(preserved.len(), 2);
+    for id in ["42", "43"] {
+        assert!(preserved.iter().any(|row| row["condition_id"] == id));
+    }
     apply(
         &shard,
         json!([{"setVendorOffers": {"creature_entry": VENDOR, "offers": []}}]),
