@@ -942,8 +942,10 @@ fn a_ground_area_tick_sends_a_periodic_aura_log_from_its_caster() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_game_master_character_gets_no_aura_from_a_ground_area() {
     let (shard, wolf) = stage("ground-area-game-master");
+    // GM visibility is independent of the godmode damage override.
     shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET godmode = true WHERE guid = {CHARACTER}"
+        "UPDATE game_world_entity SET player_flags = {} WHERE guid = {CHARACTER}",
+        lyracore_shared::constants::player_flags::GM
     ));
 
     shard.assert_call(
@@ -1164,9 +1166,6 @@ fn a_fire_trap_effects_hit_activates_its_casters_trap_proc_and_another_hunter_sp
     };
 
     strike();
-    // The first strike uses the Freezing Trap family mask. It lands at the
-    // next crowd-control batch, before we change the spell to a fire trap.
-    shard.assert_call("debug_advance_roll_batch", &["7"]);
     assert!(health(&shard, wolf) < WOLF_HEALTH);
     assert_eq!(
         trap_activations(&shard),
@@ -1219,6 +1218,8 @@ fn a_banished_unit_inside_an_area_casts_no_periodic_trigger() {
             &wolf.to_string(),
         ],
     );
+    // Banish lands on the next 400 ms control batch.
+    shard.assert_call("debug_advance_roll_batch", &["8"]);
     assert_eq!(auras(&shard, wolf, BANISH_LIKE).len(), 1);
 
     cast_area(&shard, FROST_TRAP_TRIGGER_LIKE);
