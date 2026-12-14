@@ -670,7 +670,7 @@ pub(crate) trait ThreatSink {
 
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Pursuit {
-    pub unreachable_since_ms: u64,
+    pub chase_failed: bool,
     pub walking: bool,
     pub guid: u64,
     pub victim: u64,
@@ -2121,7 +2121,7 @@ fn chase_one<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
 ) {
     match chase_result(w, now_ms, &c) {
         ChaseResult::Unreachable => w.chase_reachability(&c, true),
-        ChaseResult::Clear if c.unreachable_since_ms != 0 => w.chase_reachability(&c, false),
+        ChaseResult::Clear if c.chase_failed => w.chase_reachability(&c, false),
         _ => {}
     }
 }
@@ -3032,7 +3032,7 @@ mod facing_tests {
 
     fn standing(orientation: f32, leg: Option<LegInFlight>) -> Pursuit {
         Pursuit {
-            unreachable_since_ms: 0,
+            chase_failed: false,
             walking: false,
             guid: 1,
             victim: 2,

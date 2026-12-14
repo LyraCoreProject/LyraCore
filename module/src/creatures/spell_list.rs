@@ -351,21 +351,6 @@ impl CreatureSpellListState {
     }
 }
 
-pub(crate) fn cant_path_to_victim(ctx: &ReducerContext, guid: u64) -> bool {
-    use crate::game_melee_attack;
-    let Some(fight) = ctx.db.game_melee_attack().attacker_guid().find(guid) else {
-        return false;
-    };
-    fight.target_guid != 0
-        && fight.rout_ends_ms == 0
-        && ctx
-            .db
-            .game_creature_spell_list_state()
-            .creature_guid()
-            .find(guid)
-            .is_some_and(|state| state.failed_path(crate::time::now_ms(ctx)))
-}
-
 pub(crate) fn note_victim_unreachable(ctx: &ReducerContext, creature_guid: u64) {
     let states = ctx.db.game_creature_spell_list_state();
     if let Some(mut state) = states.creature_guid().find(creature_guid) {

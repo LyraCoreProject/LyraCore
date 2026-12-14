@@ -356,6 +356,7 @@ fn start_creature_attack(ctx: &ReducerContext, creature_guid: u64, target_guid: 
             swing_interval_ms: 0,
             offhand_swing_interval_ms: 0,
             unreachable_since_ms: 0,
+            chase_failed: false,
         },
     );
     let entities = ctx.db.game_world_entity();
@@ -843,6 +844,9 @@ pub struct MeleeAttack {
     /// Start of the current uninterrupted chase failure, scoped to this victim.
     #[default(0u64)]
     pub unreachable_since_ms: u64,
+    /// A chase can fail even when the creature is exempt from unreachable evade.
+    #[default(false)]
+    pub chase_failed: bool,
 }
 
 // SpellShapeshiftForm.dbc 1.12 SHAPESHIFT_FLAG_DONT_USE_WEAPON (0x10).
@@ -923,6 +927,10 @@ pub(crate) fn weapon_changed(ctx: &ReducerContext, character_guid: u64, slot: u8
 }
 
 impl MeleeAttack {
+    pub(crate) fn cant_path_to_victim(&self) -> bool {
+        self.target_guid != 0 && self.rout_ends_ms == 0 && self.chase_failed
+    }
+
     pub(crate) fn unreachable_evade(&self, now: u64) -> bool {
         self.unreachable_since_ms != 0 && now.saturating_sub(self.unreachable_since_ms) > 3000
     }
@@ -947,6 +955,7 @@ impl MeleeAttack {
             }
             if old.target_guid != row.target_guid {
                 row.unreachable_since_ms = 0;
+                row.chase_failed = false;
                 crate::creatures::pet_spell::victim_taken(ctx, row.attacker_guid);
             }
             if old.swing_inputs_differ(&row) {
@@ -1387,6 +1396,7 @@ fn start_attack(
         swing_interval_ms: 0,
         offhand_swing_interval_ms: 0,
         unreachable_since_ms: 0,
+        chase_failed: false,
     };
     if ctx
         .db
@@ -1524,6 +1534,7 @@ pub(crate) fn apply_start_ranged_attack(
         swing_interval_ms: first_shot.interval_ms,
         offhand_swing_interval_ms: 0,
         unreachable_since_ms: 0,
+        chase_failed: false,
     };
     if current.is_some() {
         crate::MeleeAttack::update(ctx, row);
@@ -1540,6 +1551,20 @@ pub(crate) fn stop_attack_for(ctx: &ReducerContext, attacker_guid: u64) {
 #[cfg(test)]
 mod swing_input_tests {
     use super::MeleeAttack;
+
+    #[test]
+    fn a_failed_chase_needs_neither_a_spell_list_nor_an_evade_timer() {
+        let mut row = attack();
+        assert!(!row.cant_path_to_victim());
+        row.chase_failed = true;
+        assert!(row.cant_path_to_victim());
+        assert!(!row.unreachable_evade(30_000));
+        row.rout_ends_ms = 10;
+        assert!(!row.cant_path_to_victim());
+        row.rout_ends_ms = 0;
+        row.target_guid = 0;
+        assert!(!row.cant_path_to_victim());
+    }
 
     #[test]
     fn a_failed_chase_enters_temporary_evade_only_after_three_seconds() {
@@ -1578,6 +1603,7 @@ mod swing_input_tests {
             swing_interval_ms: 0,
             offhand_swing_interval_ms: 0,
             unreachable_since_ms: 0,
+            chase_failed: false,
         }
     }
 

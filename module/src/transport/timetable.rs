@@ -235,14 +235,23 @@ impl Timetable {
         })
     }
 
-    pub(crate) fn pose(&self, cycle_ms: u32) -> Pose {
+    fn frame_at(&self, cycle_ms: u32) -> (&Frame, u32) {
         let cycle_ms = cycle_ms % self.period_ms;
         let index = self
             .frames
             .iter()
             .position(|frame| cycle_ms < frame.next_arrival_ms)
             .unwrap_or(self.frames.len() - 1);
-        let frame = &self.frames[index];
+        (&self.frames[index], cycle_ms)
+    }
+
+    pub(crate) fn moving(&self, cycle_ms: u32) -> bool {
+        let (frame, at) = self.frame_at(cycle_ms);
+        at >= frame.departure_ms
+    }
+
+    pub(crate) fn pose(&self, cycle_ms: u32) -> Pose {
+        let (frame, cycle_ms) = self.frame_at(cycle_ms);
         if cycle_ms < frame.departure_ms || frame.next_dist <= 0.0 {
             return Pose {
                 map_id: frame.map_id,
@@ -393,6 +402,17 @@ mod tests {
         // At thirds the curve passes through (8/3, 3) and (19/3, 3).
         let expected = (2.0 * 145.0_f32.sqrt() + 11.0) / 3.0;
         assert!((segment_length(&leg, 1) - expected).abs() < 1e-5);
+    }
+
+    #[test]
+    fn ship_movement_condition_changes_at_departure_and_arrival() {
+        let ferry = ferry();
+        assert!(!ferry.moving(9_999));
+        assert!(ferry.moving(10_000));
+        assert!(ferry.moving(41_999));
+        assert!(!ferry.moving(42_000));
+        assert!(ferry.moving(52_000));
+        assert!(!ferry.moving(75_000));
     }
 
     #[test]

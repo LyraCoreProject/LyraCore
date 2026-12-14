@@ -651,7 +651,7 @@ pub(crate) fn path_progress_ms(transport: &Transport, now_ms: u64) -> u32 {
     (now_ms % u64::from(transport.period_ms.max(1))) as u32
 }
 
-fn timetable(ctx: &ReducerContext, transport: &Transport) -> Option<Timetable> {
+pub(crate) fn timetable(ctx: &ReducerContext, transport: &Transport) -> Option<Timetable> {
     let mut nodes: Vec<_> = ctx
         .db
         .game_taxi_path_node()

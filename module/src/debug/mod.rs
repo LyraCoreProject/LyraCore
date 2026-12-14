@@ -977,6 +977,7 @@ pub fn debug_engage(
         swing_interval_ms: 0,
         offhand_swing_interval_ms: 0,
         unreachable_since_ms: 0,
+        chase_failed: false,
     };
     if melee.attacker_guid().find(attacker_guid).is_some() {
         crate::MeleeAttack::update(ctx, row);

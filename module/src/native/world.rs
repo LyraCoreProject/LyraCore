@@ -311,6 +311,89 @@ fn send_login_sequence(
     Ok(cinematic)
 }
 
+fn player_descriptor(
+    ctx: &ReducerContext,
+    live: &crate::WorldEntity,
+    entity: &codec::EntityView,
+    items: &[codec::ItemInstanceView],
+    projection: super::view::QuestProjection,
+    field_bytes: codec::PlayerFieldBytes,
+) -> Result<codec::ObjectCreate, String> {
+    let guid = live.guid;
+    let skills = ctx
+        .db
+        .game_player_skill()
+        .by_character()
+        .filter(guid)
+        .map(|skill| skill.view(ctx))
+        .collect::<Vec<_>>();
+    let quests = super::view::quests(ctx, guid, projection);
+    let mut self_create = codec::build_self_create_object(
+        entity,
+        &super::view::defence(ctx, live),
+        super::book::unspent_talent_points(ctx, guid, live.level),
+        items,
+        &skills,
+        &quests,
+    )
+    .map_err(|error| error.to_string())?;
+    codec::set_create_explored_zones(
+        &mut self_create,
+        &super::progression::explored_words(ctx, guid),
+    );
+    codec::set_create_sheet_stats(&mut self_create, &super::view::sheet_stats(live));
+    codec::set_create_damage_bonuses(
+        &mut self_create,
+        &crate::spell::bonuses::damage_fields(ctx, guid),
+    );
+    codec::set_create_power_costs(
+        &mut self_create,
+        &crate::spell::power_cost_fields(ctx, guid),
+    );
+    codec::set_create_honor(
+        &mut self_create,
+        &crate::honor::view(ctx, guid),
+        field_bytes,
+    );
+    let ammo = crate::client_state::ammo(ctx, guid);
+    if ammo != 0 {
+        codec::set_create_ammo(&mut self_create, ammo);
+    }
+    Ok(self_create)
+}
+
+pub(crate) fn unit_descriptor(
+    ctx: &ReducerContext,
+    unit: &crate::WorldEntity,
+) -> Option<codec::ObjectCreate> {
+    let entity = super::view::entity(ctx, unit);
+    if unit.is_player() {
+        return player_descriptor(
+            ctx,
+            unit,
+            &entity,
+            &super::view::items(ctx, unit.guid),
+            super::view::QuestProjection::Live,
+            super::logout::held_player_field_bytes(ctx, unit.guid),
+        )
+        .ok();
+    }
+    let mut create = codec::build_peer_create_object(&entity, &[]).ok()?;
+    if crate::creatures::pet_power::is_character_pet(unit) {
+        codec::apply_pet_sheet(&mut create, &super::pet::sheet_view(ctx, unit));
+    }
+    use crate::creatures::eventai::mobility::game_creature_ai_summon_origin;
+    if let Some(origin) = ctx
+        .db
+        .game_creature_ai_summon_origin()
+        .creature_guid()
+        .find(unit.guid)
+    {
+        codec::set_summon_creator(&mut create, origin.creator_guid, origin.created_by_spell);
+    }
+    Some(create)
+}
+
 pub(super) fn enter_character(
     ctx: &ReducerContext,
     connection: NativeWorldConnection,
@@ -372,13 +455,6 @@ pub(super) fn enter_character(
     let mut entity = super::view::entity(ctx, &live);
     super::taxi::create_spline(ctx, guid, &mut entity);
     let items = super::view::items(ctx, guid);
-    let skills = ctx
-        .db
-        .game_player_skill()
-        .by_character()
-        .filter(guid)
-        .map(|skill| skill.view(ctx))
-        .collect::<Vec<_>>();
     let cinematic = send_login_sequence(
         ctx,
         connection.connection_id,
@@ -398,47 +474,23 @@ pub(super) fn enter_character(
             false,
         );
     }
-    let quests = super::view::quests(ctx, guid, super::view::QuestProjection::Fresh);
-    let mut self_create = codec::build_self_create_object(
-        &entity,
-        &super::view::defence(ctx, &live),
-        super::book::unspent_talent_points(ctx, guid, live.level),
-        &items,
-        &skills,
-        &quests,
-    )
-    .map_err(|error| error.to_string())?;
-    codec::set_create_explored_zones(
-        &mut self_create,
-        &super::progression::explored_words(ctx, guid),
-    );
-    codec::set_create_sheet_stats(&mut self_create, &super::view::sheet_stats(&live));
-    codec::set_create_damage_bonuses(
-        &mut self_create,
-        &crate::spell::bonuses::damage_fields(ctx, guid),
-    );
-    codec::set_create_power_costs(
-        &mut self_create,
-        &crate::spell::power_cost_fields(ctx, guid),
-    );
     // A ghost may have crossed maps on release. Use the corpse's map on login.
     let release_timer = live.dead
         && crate::corpse::resurrectable_corpse_map(ctx, guid).map_or_else(
             || crate::ghost::death(ctx, guid).is_some_and(|row| row.release_at.is_some()),
             |map| !crate::instance::is_instanceable(ctx, map),
         );
-    codec::set_create_honor(
-        &mut self_create,
-        &crate::honor::view(ctx, guid),
+    let mut self_create = player_descriptor(
+        ctx,
+        &live,
+        &entity,
+        &items,
+        super::view::QuestProjection::Fresh,
         codec::PlayerFieldBytes {
             release_timer,
             ..Default::default()
         },
-    );
-    let ammo = crate::client_state::ammo(ctx, guid);
-    if ammo != 0 {
-        codec::set_create_ammo(&mut self_create, ammo);
-    }
+    )?;
     self_create.set_freshness(codec::CreateFreshness::Known);
     let mut grants: Vec<_> = ctx.db.game_aoi_grant().by_viewer().filter(guid).collect();
     grants.sort_by_key(|grant| grant.layer != crate::aoi::TRANSPORT);

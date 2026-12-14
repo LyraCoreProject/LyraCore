@@ -4454,7 +4454,7 @@ impl PursuitSink for Scenario {
                 let c = creatures.get(&f.attacker)?;
                 let (victim_at, victim_movement_flags) = self.unit(f.victim)?;
                 scope.covers(c.instance_id).then_some(Pursuit {
-                    unreachable_since_ms: 0,
+                    chase_failed: false,
                     walking: !self.run_toggles.contains(&f.attacker),
                     guid: f.attacker,
                     victim: f.victim,

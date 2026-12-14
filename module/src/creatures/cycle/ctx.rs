@@ -397,7 +397,7 @@ impl<'a> CtxWorld<'a> {
         let at = crate::world::position_on_leg(&c, leg.as_ref(), now_micros);
         let victim_at = crate::world::position_on_leg(&victim, victim_leg.as_ref(), now_micros);
         Some(Pursuit {
-            unreachable_since_ms: 0,
+            chase_failed: false,
             walking: c.movement_flags & lyracore_shared::movement_flags::WALK_MODE != 0,
             guid: c.guid,
             victim: target,
@@ -3510,7 +3510,7 @@ impl PursuitSink for CtxWorld<'_> {
             .iter()
             .filter_map(|row| {
                 let mut pursuit = self.pursuit(scope, row.attacker_guid, row.target_guid)?;
-                pursuit.unreachable_since_ms = row.unreachable_since_ms;
+                pursuit.chase_failed = row.chase_failed || row.unreachable_since_ms != 0;
                 Some(pursuit)
             })
             .collect()
@@ -3594,7 +3594,8 @@ impl PursuitSink for CtxWorld<'_> {
                 },
             );
         }
-        if since != attack.unreachable_since_ms {
+        if since != attack.unreachable_since_ms || failed != attack.chase_failed {
+            attack.chase_failed = failed;
             attack.unreachable_since_ms = since;
             MeleeAttack::update(self.ctx, attack);
         }
