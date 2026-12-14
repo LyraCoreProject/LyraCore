@@ -585,7 +585,50 @@ pub(crate) fn killer_needs_item(ctx: &ReducerContext, killer: Option<u64>, item:
             objective.required_count,
             held,
         )
-    })
+    }) || needs_source_item(ctx, killer_guid, item, in_raid)
+}
+
+fn source_limit(unique: u32, required: u32, stack: u32) -> u32 {
+    unique.max(if required == 0 { stack } else { required })
+}
+
+fn needs_source_item(ctx: &ReducerContext, owner: u64, item: u32, in_raid: bool) -> bool {
+    use crate::quest::game_quest_source_requirement;
+    let mut owned = None;
+    ctx.db
+        .game_quest_source_requirement()
+        .by_item()
+        .filter(item)
+        .any(|req| {
+            if !crate::quest::quest_is_incomplete(ctx, owner, req.quest_entry)
+                || !lyracore_shared::quest::quest_progresses_for_raid(
+                    in_raid,
+                    crate::quest::quest_type_of(ctx, req.quest_entry),
+                    crate::quest::quest_flags(ctx, req.quest_entry),
+                )
+            {
+                return false;
+            }
+            let Some(template) = ctx.db.game_item_template().entry().find(item) else {
+                return false;
+            };
+            // Player::HasQuestForItem includes banked copies, unlike delivery counters.
+            let held = owned.get_or_insert_with(|| {
+                ctx.db
+                    .game_item_instance()
+                    .by_owner_guid()
+                    .filter(owner)
+                    .filter(|row| row.entry == item)
+                    .map(|row| u64::from(row.stack_count))
+                    .sum::<u64>()
+            });
+            *held
+                < u64::from(source_limit(
+                    template.max_count,
+                    req.required_count,
+                    template.max_stack,
+                ))
+        })
 }
 
 fn needs_quest_item(
@@ -1768,6 +1811,14 @@ mod tests {
         assert!(rank_money_multiplier_permille(1) > rank_money_multiplier_permille(0));
         assert!(rank_money_multiplier_permille(3) > rank_money_multiplier_permille(1));
         assert!(scale_money_for_rank(u32::MAX, 3) >= u32::MAX / 2);
+    }
+
+    #[test]
+    fn the_dull_iron_key_uses_a_source_count_and_unspecified_counts_use_stacks() {
+        assert_eq!(source_limit(1, 1, 20), 1);
+        assert_eq!(source_limit(0, 0, 20), 20);
+        assert_eq!(source_limit(0, 3, 20), 3);
+        assert_eq!(source_limit(5, 3, 20), 5);
     }
 
     #[test]

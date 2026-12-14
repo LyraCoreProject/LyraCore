@@ -1237,6 +1237,7 @@ mod tests {
         ("quests", "game_quest_reward_item"),
         ("quests", "game_quest_reward_mail"),
         ("quests", "game_quest_script"),
+        ("quests", "game_quest_source_requirement"),
         ("quests", "game_quest_template"),
         ("quests", "game_quest_text"),
         ("spell", "game_creature_ai_spell_metadata"),

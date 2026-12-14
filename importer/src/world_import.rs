@@ -681,6 +681,7 @@ struct QuestEtl {
     greetings: Vec<Row>,
     texts: Vec<Row>,
     objectives: Vec<Row>,
+    source_requirements: Vec<Row>,
     cast_objectives: Vec<Row>,
     reward_items: Vec<Row>,
     reward_choices: Vec<Row>,
@@ -747,6 +748,7 @@ fn build_quests(
     let mut quest_emote_rows = Vec::new();
     let mut quest_text_rows: Vec<Row> = Vec::new();
     let mut objective_rows: Vec<Row> = Vec::new();
+    let mut source_requirements = Vec::new();
     let mut reputation_objectives = Vec::new();
     let mut cast_objective_rows: Vec<Row> = Vec::new();
     let mut reward_item_rows: Vec<Row> = Vec::new();
@@ -962,6 +964,18 @@ fn build_quests(
             }
         }
         for i in 0..4 {
+            // ReqSource items unlock quest-only drops without adding a delivery counter.
+            let source: u32 = row.number(&format!("ReqSourceId{}", i + 1))?;
+            if source != 0 {
+                let count: u32 = row.number(&format!("ReqSourceCount{}", i + 1))?;
+                source_requirements.push(
+                    Row::new()
+                        .with("id", entry * 4 + i as u64)
+                        .with("quest_entry", entry)
+                        .with("item_entry", source)
+                        .with("required_count", count),
+                );
+            }
             let item: i64 = row.number(&format!("ReqItemId{}", i + 1))?;
             let count: u32 = row.number(&format!("ReqItemCount{}", i + 1))?;
             if item > 0 && count > 0 && item_templates.contains(&(item as u64)) {
@@ -1100,6 +1114,7 @@ fn build_quests(
         )?,
         texts: quest_text_rows,
         objectives: objective_rows,
+        source_requirements,
         cast_objectives: cast_objective_rows,
         reward_items: reward_item_rows,
         reward_choices: reward_choice_rows,
@@ -2703,6 +2718,7 @@ fn quest_loads(quests: QuestEtl, mail_loot: Vec<Row>) -> Vec<TableLoad> {
         load("game_quest_emote", quests.emotes),
         load("game_quest_greeting", quests.greetings),
         load("game_quest_objective", quests.objectives),
+        load("game_quest_source_requirement", quests.source_requirements),
         load("game_quest_cast_objective", quests.cast_objectives),
         load("game_quest_reward_item", quests.reward_items),
         load("game_quest_reward_choice", quests.reward_choices),

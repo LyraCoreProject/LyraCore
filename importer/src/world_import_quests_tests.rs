@@ -46,6 +46,8 @@ fn quest<'a>(
         ("ReqCreatureOrGOId2", N(-300)),
         ("ReqCreatureOrGOCount2", N(1)),
         ("ReqItemId1", N(900)),
+        ("ReqSourceId4", N(3467)),
+        ("ReqSourceCount4", N(1)),
         ("ReqItemCount1", N(3)),
         ("RewItemId1", N(901)),
         ("RewItemCount1", N(1)),
@@ -85,6 +87,8 @@ fn source_with_method(method: i64) -> WorldSource {
             "ReqCreatureOrGOId",
             "ReqCreatureOrGOCount",
             "ReqSpellCast",
+            "ReqSourceId",
+            "ReqSourceCount",
             "ReqItemId",
             "ReqItemCount",
             "RewItemId",
@@ -267,6 +271,26 @@ fn source_with_method(method: i64) -> WorldSource {
         },
     ])
     .unwrap()
+}
+
+#[test]
+fn source_items_do_not_consume_delivery_slots() {
+    let source = source_with_method(2);
+    let quests = build_quests(
+        &source,
+        &HashSet::from([200]),
+        &HashSet::from([300]),
+        &HashSet::from([300]),
+        &HashSet::from([900, 3467]),
+        None,
+    )
+    .unwrap();
+    assert!(crate::load::texts(&quests.source_requirements)
+        .iter()
+        .any(|row| row == "id=403,quest_entry=100,item_entry=3467,required_count=1"));
+    assert!(!crate::load::texts(&quests.objectives)
+        .iter()
+        .any(|row| row.contains("target_entry=3467")));
 }
 
 #[test]

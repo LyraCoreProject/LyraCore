@@ -302,6 +302,15 @@ pub struct QuestText {
     pub request_items_text: String,
 }
 
+#[table(accessor = game_quest_source_requirement, index(accessor = by_item, btree(columns = [item_entry])))]
+pub struct QuestSourceRequirement {
+    #[primary_key]
+    pub id: u64,
+    pub quest_entry: u32,
+    pub item_entry: u32,
+    pub required_count: u32,
+}
+
 #[table(accessor = game_quest_objective, public, index(accessor = by_quest, btree(columns = [quest_entry])))]
 pub struct QuestObjective {
     #[primary_key]
@@ -443,6 +452,7 @@ pub struct CharacterQuestLog {
 }
 
 crate::outside_table_catalog!(
+    game_quest_source_requirement,
     game_quest_flags,
     game_quest_emote,
     game_quest_greeting,

@@ -61,6 +61,7 @@ use crate::operator_content::spells::game_operator_spell_source;
 use crate::quest::{
     game_quest_acceptance, game_quest_availability, game_quest_emote, game_quest_flags,
     game_quest_greeting, game_quest_no_spillover, game_quest_prerequisite, game_quest_script,
+    game_quest_source_requirement,
 };
 use crate::spell::chance_on_hit::game_enchant_proc_rate;
 use crate::spell::stacking::{game_spell_group, game_spell_group_rule};
@@ -476,6 +477,12 @@ fn quest_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(
         "game_quest_emote" => keyed!(db, mode, rows, game_quest_emote.quest_entry, |row| {
             row.quest_entry > 0
         }),
+        "game_quest_source_requirement" => {
+            keyed!(db, mode, rows, game_quest_source_requirement.id, |row| row
+                .quest_entry
+                > 0
+                && row.item_entry > 0)
+        }
         "game_quest_objective" => keyed!(db, mode, rows, game_quest_objective.id, |row| row.id > 0),
         "game_quest_cast_objective" => {
             keyed!(db, mode, rows, game_quest_cast_objective.id, |row| row.id
