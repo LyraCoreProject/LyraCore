@@ -2318,7 +2318,19 @@ fn permanent_taxi_abort_sends_dismount_result() {
         ))
             .is_empty()
     ));
-    let rows = connection.wait_for_packets(Duration::from_secs(5)).unwrap();
+    // An earlier movement transaction can arrive ahead of the abort.
+    let mut rows = Vec::new();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while std::time::Instant::now() < deadline {
+        let batch = connection
+            .wait_for_packets(deadline.saturating_duration_since(std::time::Instant::now()))
+            .unwrap();
+        let done = batch.iter().any(|p| p.opcode == Some(367));
+        rows.extend(batch);
+        if done {
+            break;
+        }
+    }
     assert!(
         rows.iter().any(|packet| {
             matches!(packet.audience, NativeAudience::Connection(_))
@@ -2838,7 +2850,10 @@ fn neutral_capital_does_not_rest_on_ffa_pvp_realm() {
         "SELECT resting,player_flags FROM game_world_entity WHERE guid = {character}"
     ))[0];
     assert_eq!(row["resting"], "false");
-    assert_eq!(row["player_flags"], "0");
+    assert_eq!(
+        row["player_flags"],
+        lyracore_shared::constants::player_flags::FFA_PVP.to_string()
+    );
 }
 
 #[test]

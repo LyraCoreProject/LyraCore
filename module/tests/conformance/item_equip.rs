@@ -391,7 +391,9 @@ fn passive_equip_auras_are_hidden_permanent_and_not_cancellable_or_dispellable()
         &[&guid.to_string(), &USE.to_string(), &guid.to_string()],
     );
     assert!(
-        String::from_utf8_lossy(&dispel.stderr).contains("finds nothing to dispel"),
+        !dispel.status.success()
+            && String::from_utf8_lossy(&dispel.stderr)
+                .contains(&format!("spell {USE} cannot dispel on {guid}")),
         "vmangos Spell::CheckCast refuses a dispel that finds no Aura it removes"
     );
     assert_effect(&shard, guid, 1);
@@ -477,6 +479,10 @@ fn login_reconnect_and_resurrection_rebuild_equip_auras_once_without_a_new_coold
     let original = auras(&shard, guid);
     shard.assert_call("debug_repair_after_publish", &[]);
     assert_eq!(auras(&shard, guid), original);
+    shard.assert_call(
+        "native_set_world_settings",
+        &[r#""Welcome to LyraCore.""#, "false", "1", "false"],
+    );
     drop(connection);
     assert!(poll_until(POLL_TIMEOUT, || shard
         .query_rows(&format!(
@@ -1119,7 +1125,9 @@ fn equip_review_an_inert_cast_aura_keeps_its_visible_refreshable_dispellable_hol
         &[&guid.to_string(), "527", &guid.to_string()],
     );
     assert!(
-        String::from_utf8_lossy(&helpful.stderr).contains("finds nothing to dispel"),
+        !helpful.status.success()
+            && String::from_utf8_lossy(&helpful.stderr)
+                .contains(&format!("spell 527 cannot dispel on {guid}")),
         "a helpful dispel finds nothing to remove and is refused"
     );
     assert_eq!(read().len(), 1, "a helpful dispel must keep the inert aura");

@@ -451,8 +451,9 @@ fn a_dodged_queued_strike_sends_its_go_miss_then_a_dodge_swing() -> Result<()> {
         assert_eq!(misses, &vec![dodge]);
         let swing = &packets[1];
         assert_eq!(unsigned(swing, "victim_state"), 2);
-        // vmangos HITINFO_NOACTION | HITINFO_SUPPRESS_MISS_TEXT; ROLLED_* flags are not sent.
-        assert_eq!(unsigned(swing, "hit_info"), 0x11000);
+        // SpellCaster::RollMeleeOutcomeAgainst sets each ROLLED bit as its check runs.
+        // Dodge stops here. Glancing and block both pass dodge and parry first.
+        assert_eq!(unsigned(swing, "hit_info"), 0x11100);
         assert_eq!(unsigned(swing, "spell"), u64::from(spec::SPELL_ID));
         assert_eq!(strike.counts()?, Counts::new([0, 1, 0, 0, 0, 0, 0]));
     }
@@ -476,7 +477,7 @@ fn a_glancing_queued_strike_sends_go_then_a_glancing_swing_then_its_damage_log()
         let (swing, log) = (&packets[1], &packets[2]);
         assert_eq!(unsigned(swing, "victim_state"), 1);
         // Heroic Strike's ON_NEXT_SWING_NO_DAMAGE leaves the swing's damage to the log.
-        assert_eq!(unsigned(swing, "hit_info"), 0x15002);
+        assert_eq!(unsigned(swing, "hit_info"), 0x15302);
         assert_eq!(unsigned(swing, "damage"), 0);
         assert!(unsigned(log, "damage") > 0);
         assert_eq!(unsigned(log, "blocked"), 0);
@@ -502,7 +503,7 @@ fn a_fully_blocked_queued_strike_still_sends_its_swing_and_a_damage_log() -> Res
         );
         let (swing, log) = (&packets[1], &packets[2]);
         assert_eq!(unsigned(swing, "victim_state"), 1);
-        assert_eq!(unsigned(swing, "hit_info"), 0x11c02);
+        assert_eq!(unsigned(swing, "hit_info"), 0x11f02);
         assert_eq!(unsigned(log, "damage"), 0);
         assert!(unsigned(log, "blocked") > 0);
         assert_eq!(strike.counts()?, Counts::new([0, 0, 0, 0, 0, 1, 1]));

@@ -411,7 +411,7 @@ pub(crate) fn refuse_chest(ctx: &ReducerContext, guid: u64, target: u64) {
     super::send_to_character(
         ctx,
         guid,
-        release_response(target),
+        release_response(super::object::client_id(ctx, target)),
         super::EncodeFailure::Panic,
     );
 }
