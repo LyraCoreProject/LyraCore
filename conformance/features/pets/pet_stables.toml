@@ -30,12 +30,6 @@ symbol = "pet_guid_for"
 evidence = "At 867dc2487 pet_guid_for uses guid::UNIT and the Character's low GUID. In the pet_stables Golden Trace, stable destroys 17383894562002436118 and unstable creates 17383894562002436119. vmangos d9173eca src/game/Objects/Pet.cpp:226-228 Pet::LoadPetFromDB."
 
 [[known_gaps]]
-description = "The owner's PLAYER_FIELD_BYTES lacks the controlling-pet bit when the pet is out. vmangos clears the bit on stabling and sets it again on retrieval."
-path = "crates/lyracore-protocol/src/codec/values.rs"
-symbol = "set_player_field_bytes"
-evidence = "pet_stables Golden Trace, SMSG_UPDATE_OBJECT field_1222 is 0 at stable and 1 at unstable. At 867dc2487 only the logout flag is written in that byte. vmangos d9173eca src/game/Objects/Unit.cpp:4905-4912 Unit::SetPet."
-
-[[known_gaps]]
 description = "When the follow point is blocked, a retrieved pet appears at the Hunter’s feet. Nearby units do not affect placement."
 path = "module/src/creatures/hunter_pet.rs"
 symbol = "materialize_beside"
@@ -81,6 +75,11 @@ rung = "unit"
 path = "module/tests/pet_stable.rs"
 function = "a_stable_master_request_ends_a_flagged_channel_and_aura_and_a_banker_request_neither"
 rung = "durable_module"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/values/tests.rs"
+function = "the_owner_pet_link_carries_the_controlling_pet_bit_beside_the_other_bytes"
+rung = "unit"
 
 [[deliberate_deviations]]
 id = "refused_npc_request_keeps_channel_and_auras"
