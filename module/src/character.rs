@@ -536,7 +536,10 @@ fn insert_with_start(
         pvp_desired: false,
         form_power: 0,
         form_power_type: u8::MAX,
-        hidden_energy: 0,
+        // Player::InitStatsForLevel fills energy even when mana or rage is shown.
+        hidden_energy: crate::world::power_pool::physical_pool_max(
+            lyracore_shared::packing::power_type::ENERGY,
+        ),
         level_played_start_secs: 0,
     };
 

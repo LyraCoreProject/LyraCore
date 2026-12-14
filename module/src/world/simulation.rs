@@ -264,6 +264,18 @@ mod tests {
     }
 
     #[test]
+    fn a_new_hunter_has_no_energy_tick_during_silent_pet_commands() {
+        let mut hunter = entity();
+        hunter.type_mask = lyracore_shared::constants::type_mask::PLAYER;
+        hunter.unit_bytes_0 = lyracore_shared::packing::unit_bytes_0(3, 3, 0, power_type::MANA);
+        hunter.power = hunter.max_power;
+        hunter.hidden_energy = crate::world::power_pool::physical_pool_max(power_type::ENERGY);
+        hunter.stamp_simulation();
+        assert_eq!(hunter.hidden_energy_pool().unwrap().current, 100);
+        assert!(!hunter.regeneration_pending);
+    }
+
+    #[test]
     fn a_character_ticks_until_hidden_energy_and_reserved_physical_pools_settle() {
         let mut player = entity();
         player.type_mask = lyracore_shared::constants::type_mask::PLAYER;
