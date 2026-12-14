@@ -971,6 +971,26 @@ pub(crate) fn failed(ctx: &ReducerContext, quest: &CharacterQuest) {
     );
 }
 
+pub(crate) fn delivery_update(
+    ctx: &ReducerContext,
+    old: CharacterQuest,
+    slot: u8,
+    write: impl FnOnce(CharacterQuest) -> CharacterQuest,
+) {
+    let guid = old.character_guid;
+    if usize::from(slot) >= MAX_QUEST_LOG_SIZE || !super::has_world_session(ctx, guid) {
+        write(old);
+        return;
+    }
+    let project = |quest: &CharacterQuest| {
+        super::view::quest_slot(ctx, quest, slot, super::view::QuestProjection::Live)
+    };
+    let before = project(&old);
+    let after = project(&write(old));
+    send_log_changes(ctx, guid, &[before], &[after]);
+    super::object::refresh_quest_chests(ctx, guid);
+}
+
 pub(crate) fn changed(
     ctx: &ReducerContext,
     old: Option<&CharacterQuest>,

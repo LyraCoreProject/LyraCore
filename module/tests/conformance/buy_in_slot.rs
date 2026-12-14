@@ -655,7 +655,8 @@ fn review_quest_toast_precedes_item_updates_and_one_total_receipt() {
     );
     assert_eq!(
         &packets[toast].1,
-        &[THREAD.to_le_bytes(), 3u32.to_le_bytes()].concat()
+        // ItemAddedQuestCheck caps the toast at the one item still outstanding.
+        &[THREAD.to_le_bytes(), 1u32.to_le_bytes()].concat()
     );
     assert_eq!(
         packets
@@ -1094,12 +1095,16 @@ fn vendor_stock_ordinary_respawn_keeps_the_counter_and_elapsed_time() {
     shard.assert_sql(&format!(
         "UPDATE game_npc_vendor SET restock_seconds = 1000 WHERE item_entry = {THREAD}"
     ));
+    // Let the normal five-minute corpse decay before the vendor respawns.
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_spawn SET respawn_secs = 600, respawn_max_secs = 0 WHERE guid = {vendor}"
+    ));
     ordinary_buy(&mut connection, vendor, 3);
     shard.assert_call(
         "debug_kill_creature",
         &[&guid.to_string(), &vendor.to_string()],
     );
-    stock_time(&shard, 61);
+    stock_time(&shard, 301);
     shard.assert_call("tick_creatures", &[r#"{"scheduled_id":0,"scheduled_at":{"Interval":{"__time_duration_micros__":100000}},"instance_id":18446744073709551615}"#]);
     assert!(shard
         .query_rows(&format!(

@@ -1,6 +1,6 @@
 use super::*;
 
-fn translated(ctx: &ReducerContext, locale: u8, id: u32, english: &str) -> String {
+pub(super) fn translated(ctx: &ReducerContext, locale: u8, id: u32, english: &str) -> String {
     let mut text = english.to_owned();
     crate::native::locale::apply(
         ctx,

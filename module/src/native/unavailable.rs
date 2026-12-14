@@ -1,30 +1,7 @@
-use lyracore_protocol::{
-    codec::{self, *},
-    messages::vanilla::opcodes::{ClientOpcodeMessage, ServerOpcodeMessage},
-    world::Packet,
-};
-use spacetimedb::{ConnectionId, ReducerContext};
-
-use super::bounded as message;
-
-/// Returns true if the request was answered or discarded before decoding.
-pub(super) fn intercept(
-    ctx: &ReducerContext,
-    connection_id: ConnectionId,
-    opcode: u32,
-    body: &[u8],
-) -> bool {
-    let Some(packets) = raw_responses(opcode, body) else {
-        return false;
-    };
-    for packet in packets {
-        super::send_raw(ctx, connection_id, packet.opcode, packet.body, false);
-    }
-    true
-}
+use lyracore_protocol::{codec::*, messages::vanilla::opcodes::ClientOpcodeMessage};
 
 // Obsolete controls are discarded before readers inspect untrusted sizes, compressed data or enums.
-fn is_obsolete(opcode: u32) -> bool {
+pub(super) fn is_obsolete(opcode: u32) -> bool {
     matches!(
         opcode,
         CMSG_WORLD_TELEPORT_OPCODE
@@ -154,43 +131,22 @@ fn is_obsolete(opcode: u32) -> bool {
             | CMSG_NEW_SPELL_SLOT_OPCODE
             | CMSG_UNLEARN_SPELL_OPCODE
             | CMSG_DECHARGE_OPCODE
+            // Only an in-world player can use this command, handled before this check.
+            | CMSG_TELEPORT_TO_UNIT_OPCODE
+            | CMSG_SET_LOOKING_FOR_GROUP_OPCODE
+            | CMSG_DISABLE_PVP_CHEAT_OPCODE
+            | CMSG_SET_PVP_RANK_CHEAT_OPCODE
+            | CMSG_ADD_PVP_MEDAL_CHEAT_OPCODE
+            | CMSG_DEL_PVP_MEDAL_CHEAT_OPCODE
+            | CMSG_SET_PVP_TITLE_OPCODE
+            | CMSG_AUTOSTORE_GROUND_ITEM_OPCODE
+            | CMSG_STORE_LOOT_IN_SLOT_OPCODE
+            | CMSG_SET_FACTION_CHEAT_OPCODE
+            | CMSG_RESET_FACTION_CHEAT_OPCODE
+            | CMSG_SKILL_BUY_STEP_OPCODE
+            | CMSG_SKILL_BUY_RANK_OPCODE
+            | CMSG_BUY_LOTTERY_TICKET_OBSOLETE_OPCODE
     )
-}
-
-fn raw_responses(opcode: u32, body: &[u8]) -> Option<Vec<Packet>> {
-    if is_obsolete(opcode) {
-        return Some(Vec::new());
-    }
-    match opcode {
-        // vmangos drops overlong names before checking permission for `.goname`.
-        CMSG_TELEPORT_TO_UNIT_OPCODE => {
-            let name = body.split(|byte| *byte == 0).next().unwrap_or_default();
-            Some(if name.len() <= 12 {
-                vec![message(ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(
-                    codec::build_gm_system_message(
-                        "This command is not available to you.".to_owned(),
-                    ),
-                )))]
-            } else {
-                vec![]
-            })
-        }
-        // vmangos skips unhandled packets before decoding their bodies.
-        CMSG_SET_LOOKING_FOR_GROUP_OPCODE
-        | CMSG_DISABLE_PVP_CHEAT_OPCODE
-        | CMSG_SET_PVP_RANK_CHEAT_OPCODE
-        | CMSG_ADD_PVP_MEDAL_CHEAT_OPCODE
-        | CMSG_DEL_PVP_MEDAL_CHEAT_OPCODE
-        | CMSG_SET_PVP_TITLE_OPCODE
-        | CMSG_AUTOSTORE_GROUND_ITEM_OPCODE
-        | CMSG_STORE_LOOT_IN_SLOT_OPCODE
-        | CMSG_SET_FACTION_CHEAT_OPCODE
-        | CMSG_RESET_FACTION_CHEAT_OPCODE
-        | CMSG_SKILL_BUY_STEP_OPCODE
-        | CMSG_SKILL_BUY_RANK_OPCODE
-        | CMSG_BUY_LOTTERY_TICKET_OBSOLETE_OPCODE => Some(vec![]),
-        _ => None,
-    }
 }
 
 /// In-world requests the Realm accepts without an answer.
@@ -209,11 +165,7 @@ mod tests {
 
     #[test]
     fn obsolete_chair_use_is_consumed_without_decoding_or_replying() {
-        for body in [&[][..], &[0xff], &123_u64.to_le_bytes()] {
-            assert!(raw_responses(CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE_OPCODE, body)
-                .expect("obsolete chair use must stop before normal object dispatch")
-                .is_empty());
-        }
+        assert!(is_obsolete(CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE_OPCODE));
     }
 
     #[test]
@@ -246,10 +198,6 @@ mod tests {
 
     #[test]
     fn looking_for_group_preferences_are_discarded_without_reading_the_body() {
-        for body in [&[][..], &[0xff], &[0; 13]] {
-            let packets = raw_responses(CMSG_SET_LOOKING_FOR_GROUP_OPCODE, body)
-                .expect("the opcode must be intercepted before world decoding");
-            assert!(packets.is_empty());
-        }
+        assert!(is_obsolete(CMSG_SET_LOOKING_FOR_GROUP_OPCODE));
     }
 }

@@ -229,6 +229,21 @@ fn a_character_submits_reads_edits_and_deletes_its_ticket() {
     let after_relog = request(&mut connection, CMSG_GMTICKET_GETTICKET, Vec::new());
     assert_eq!(after_relog.len(), 2, "{after_relog:?}");
     assert_eq!(shown(&after_relog[1]), ("My sword is gone".to_string(), 4));
+    shard.assert_call("set_gm_ticket_admin_security", &["6"]);
+    assert_eq!(
+        shard.query_rows("SELECT admin_security FROM game_gm_ticket_system")[0]["admin_security"],
+        "6"
+    );
+    shard.insert_row(
+        "game_gm_ticket_review",
+        &[
+            ("character_guid", &guid),
+            ("status", &2),
+            ("viewed", &true),
+            ("comment", &"investigating"),
+            ("response", &"draft"),
+        ],
+    );
 
     assert_eq!(
         request(&mut connection, CMSG_GMTICKET_DELETETICKET, Vec::new()),
@@ -238,10 +253,15 @@ fn a_character_submits_reads_edits_and_deletes_its_ticket() {
         ]
     );
     assert!(tickets(&shard).is_empty());
-    let history = shard.query_rows("SELECT ticket, closed_by FROM game_closed_gm_ticket");
+    let history = shard.query_rows("SELECT ticket, closed_by, review FROM game_closed_gm_ticket");
     assert_eq!(history.len(), 1);
+    assert!(history[0]["review"].contains("investigating"));
+    assert!(history[0]["review"].contains("draft"));
+    assert!(shard
+        .query_rows("SELECT * FROM game_gm_ticket_review")
+        .is_empty());
     assert!(history[0]["ticket"].contains("My sword is gone"));
-    assert_eq!(history[0]["closed_by"], format!("(Player = {guid})"));
+    assert_eq!(history[0]["closed_by"], format!("(player = {guid})"));
     assert!(
         request(&mut connection, CMSG_GMTICKET_DELETETICKET, Vec::new()).is_empty(),
         "vmangos answers nothing when there is no ticket"
@@ -364,11 +384,11 @@ fn an_operator_completes_or_closes_a_ticket_and_the_character_is_told() {
     assert!(history
         .iter()
         .any(|row| row["ticket"].contains("Try /unstuck.")
-            && row["closed_by"] == format!("(Player = {guid})")));
+            && row["closed_by"] == format!("(player = {guid})")));
     assert!(history
         .iter()
         .any(|row| row["ticket"].contains("still stuck")
-            && row["closed_by"].starts_with("(Operator = ")));
+            && row["closed_by"].starts_with("(operator = ")));
     assert!(shard
         .query_rows_anonymous("SELECT * FROM game_closed_gm_ticket")
         .is_err());

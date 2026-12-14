@@ -233,6 +233,7 @@ fn migration(catalogue: &Catalogue, source_guid: u64, name: &str) -> Value {
         "pvp_desired": false,
         "ammo_id": 2516,
         "action_bars": 3,
+        "ticket": {"none":[]},
         "honor": {
             "rank_points": 4200.5, "highest_rank": 9, "standing": 14,
             "last_week_honorable_kills": 10, "last_week_honor": 821,
@@ -265,7 +266,9 @@ fn refusal(output: &std::process::Output) -> String {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_migrated_character_arrives_with_its_source_state() {
     let (shard, catalogue) = realm("character-migration-arrival");
-    let output = migrate(&shard, &migration(&catalogue, 7, "Migrant"));
+    let mut plan = migration(&catalogue, 7, "Migrant");
+    plan["ticket"] = json!({"some":{"category":7,"message":"Quest help","map_id":1,"x":1.0,"y":2.0,"z":3.0,"created_secs":100,"modified_secs":111,"completed":false,"response":"","comment":"checking","viewed":true,"escalation":3,"assigned_to":45}});
+    let output = migrate(&shard, &plan);
     shard.assert_output_success(&output, "migrate_character");
 
     let accounts =
@@ -274,6 +277,14 @@ fn a_migrated_character_arrives_with_its_source_state() {
     let character = &shard.query_rows("SELECT * FROM game_character WHERE name = 'Migrant'")[0];
     assert_eq!(character["account_id"], accounts[0]["id"]);
     assert_eq!(character["level"], "20");
+    let ticket =
+        &shard.query_rows("SELECT character_guid, modified_at_micros FROM game_gm_ticket")[0];
+    assert_eq!(ticket["character_guid"], character["guid"]);
+    assert_eq!(ticket["modified_at_micros"], "111000000");
+    assert_eq!(
+        shard.query_rows("SELECT status FROM game_gm_ticket_review")[0]["status"],
+        "2"
+    );
     assert_eq!(character["money"], "12345");
     assert_eq!(character["x"].parse::<f32>().unwrap(), 10.0);
     assert_eq!(character["home_x"], "50");

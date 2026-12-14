@@ -497,6 +497,11 @@ fn crash_recovery_discards_buyback_before_the_next_login() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn transport_loss_discards_buyback_without_a_logout_request() {
     let (shard, mut connection, guid, vendor) = stage("buyback-disconnect");
+    // This scenario exercises immediate logout. The virtual clock never advances through grace.
+    shard.assert_call(
+        "native_set_world_settings",
+        &[r#""Welcome to LyraCore.""#, "false", "1", "false"],
+    );
     let item = grant(&shard, guid, FIXTURE_BLADE, 1);
     sell(&mut connection, vendor, item, 0);
     drop(connection);
@@ -720,6 +725,10 @@ fn login_discards_orphaned_buyback_without_any_previous_world_presence() {
     let (shard, mut connection, guid, vendor) = stage("buyback-orphaned-login");
     let item = grant(&shard, guid, FIXTURE_BLADE, 1);
     sell(&mut connection, vendor, item, 0);
+    // Simulate a missing previous session, including its unique mover permit.
+    shard.assert_sql(&format!(
+        "DELETE FROM game_native_motion_permit WHERE character_guid = {guid}"
+    ));
     shard.assert_sql(&format!(
         "DELETE FROM game_native_player WHERE character_guid = {guid}"
     ));

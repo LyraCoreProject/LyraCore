@@ -484,6 +484,7 @@ crate::outside_table_catalog!(
     game_quest_availability,
     game_quest_prerequisite,
     game_quest_script,
+    game_character_quest_delivery,
     game_character_quest_log,
     game_character_quest_retake
 );
@@ -517,6 +518,9 @@ impl CharacterQuest {
         let old = table.id().find(self.id);
         let row = table.id().update(self);
         crate::native::quest::changed(ctx, old.as_ref(), Some(&row), slot, target_guid);
+        if !row.is_active() {
+            QuestDelivery::clear(ctx, &row);
+        }
         row
     }
     pub(crate) fn delete(ctx: &ReducerContext, id: u64) -> bool {
@@ -530,6 +534,7 @@ impl CharacterQuest {
         if let Some(row) = old {
             CharacterQuestRetake::clear(ctx, row.character_guid, row.quest_entry);
             crate::native::quest::changed(ctx, Some(&row), None, slot, 0);
+            QuestDelivery::clear(ctx, &row);
         }
         removed
     }
@@ -770,12 +775,96 @@ fn recount_deliveries(ctx: &ReducerContext, guid: u64, quest: u32, counts: &mut 
     changed
 }
 
+// The saved completion status and the counters in the client's quest log are
+// independent of AdjustQuestReqItemCount's carried-and-banked objective totals.
+#[table(accessor = game_character_quest_delivery,
+    index(accessor = by_attempt, btree(columns = [character_guid, quest_entry])))]
+pub struct QuestDelivery {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub character_guid: u64,
+    pub quest_entry: u32,
+    pub incomplete: bool,
+    pub displayed: Vec<u32>,
+}
+crate::character_owned!(delete, fn sweep_delete_game_character_quest_delivery(ctx, character_guid) {
+    ctx.db.game_character_quest_delivery().by_attempt().delete(character_guid);
+});
+crate::character_owned!(transfer, fn sweep_transfer_game_character_quest_delivery(ctx, character_guid, io) {
+    table = game_character_quest_delivery,
+    by = by_attempt,
+    remint = id,
+});
+
+impl QuestDelivery {
+    pub(crate) fn read(ctx: &ReducerContext, quest: &CharacterQuest) -> Self {
+        ctx.db
+            .game_character_quest_delivery()
+            .by_attempt()
+            .filter((quest.character_guid, quest.quest_entry))
+            .next()
+            .unwrap_or(Self {
+                id: 0,
+                character_guid: quest.character_guid,
+                quest_entry: quest.quest_entry,
+                incomplete: false,
+                displayed: Vec::new(),
+            })
+    }
+
+    fn clear(ctx: &ReducerContext, quest: &CharacterQuest) {
+        ctx.db
+            .game_character_quest_delivery()
+            .by_attempt()
+            .delete((quest.character_guid, quest.quest_entry));
+    }
+
+    fn save(self, ctx: &ReducerContext) {
+        let rows = ctx.db.game_character_quest_delivery();
+        if !self.incomplete && self.displayed.is_empty() {
+            if self.id != 0 {
+                rows.id().delete(self.id);
+            }
+        } else if self.id == 0 {
+            rows.insert(self);
+        } else {
+            rows.id().update(self);
+        }
+    }
+
+    fn login(&mut self, previously_complete: bool, now_satisfied: bool) {
+        self.displayed.clear();
+        self.incomplete = !previously_complete && now_satisfied;
+    }
+
+    fn credit(&mut self, index: usize, previous: u32, next: u32) {
+        self.incomplete = false;
+        if next > previous {
+            if self.displayed.len() <= index {
+                self.displayed.resize(index + 1, 0);
+            }
+            self.displayed[index] = next;
+        }
+    }
+}
+
 pub(crate) fn recount_deliveries_at_login(ctx: &ReducerContext, guid: u64) {
     let quests = ctx.db.game_character_quest();
     for mut quest in quests.by_character_active().filter((guid, false, false)) {
-        if recount_deliveries(ctx, guid, quest.quest_entry, &mut quest.counts) {
+        let mut state = QuestDelivery::read(ctx, &quest);
+        let mut counts = quest.counts.clone();
+        if recount_deliveries(ctx, guid, quest.quest_entry, &mut counts) {
+            let was_complete = !state.incomplete && objectives_satisfied(ctx, &quest);
+            quest.counts = counts;
+            state.login(was_complete, objectives_satisfied(ctx, &quest));
             quests.id().update(quest);
+        } else if !state.displayed.is_empty() {
+            state.displayed.clear();
+        } else {
+            continue;
         }
+        state.save(ctx);
     }
 }
 
@@ -836,8 +925,8 @@ pub(crate) fn delivery_changed(
     // The stack write has landed. A full counter uses the remaining carried
     // quantity directly unless the debit was from the bank or a partial sale.
     let mut carried = None;
-    for (mut quest, objective) in deliveries_for_item(ctx, item.owner_guid, item.entry) {
-        let Some(count) = quest.counts.get_mut(usize::from(objective.obj_index)) else {
+    for (quest, objective) in deliveries_for_item(ctx, item.owner_guid, item.entry) {
+        let Some(count) = quest.counts.get(usize::from(objective.obj_index)) else {
             continue;
         };
         let next = change.apply(
@@ -850,14 +939,27 @@ pub(crate) fn delivery_changed(
             },
             crate::items::is_bank_slot(item.slot),
         );
-        if next != *count {
-            *count = next;
-            quest.update(ctx);
+        let previous = *count;
+        let mut state = QuestDelivery::read(ctx, &quest);
+        if previous == next && !(state.incomplete && matches!(change, DeliveryChange::Added(_))) {
+            continue;
         }
+        let index = usize::from(objective.obj_index);
+        let slot = set_quest_log_entry(ctx, quest.character_guid, quest.quest_entry, true);
+        crate::native::quest::delivery_update(ctx, quest, slot, |mut current| {
+            state.credit(index, previous, next);
+            state.save(ctx);
+            current.counts[index] = next;
+            ctx.db.game_character_quest().id().update(current)
+        });
     }
 }
 
 pub(crate) fn quest_is_complete(ctx: &ReducerContext, cq: &CharacterQuest) -> bool {
+    objectives_satisfied(ctx, cq) && !QuestDelivery::read(ctx, cq).incomplete
+}
+
+fn objectives_satisfied(ctx: &ReducerContext, cq: &CharacterQuest) -> bool {
     // A shared timer can reach zero before the next quest timer pass.
     if cq.deadline_micros > 0
         && cq.deadline_micros <= crate::time::now(ctx).to_micros_since_unix_epoch()
@@ -3529,8 +3631,62 @@ pub(crate) use share::{
 mod tests {
     use super::{
         eventai_credit_recipient_set, pick_choice_reward, quest_payout, EventAiQuestCreditContext,
-        QuestCreditRecipientPolicy, QuestPayout,
+        QuestCreditRecipientPolicy, QuestDelivery, QuestPayout,
     };
+
+    #[test]
+    fn quest_101_consuming_three_stacks_clears_completion_without_rewriting_item_fields() {
+        use lyracore_protocol::codec::update_mask::{pack_quest_counts, quest_log_field};
+        assert_eq!(quest_log_field(0, 1), 199);
+        for live in [false, true] {
+            let mut state = QuestDelivery {
+                id: 1,
+                character_guid: 2,
+                quest_entry: 101,
+                incomplete: false,
+                displayed: vec![],
+            };
+            let amounts = [10, 5, 10];
+            if live {
+                for (index, count) in amounts.into_iter().enumerate() {
+                    state.credit(index, 0, count);
+                }
+            }
+            let mut word = pack_quest_counts(&state.displayed, 1);
+            let mut writes = Vec::new();
+            for (index, count) in amounts.into_iter().enumerate() {
+                state.credit(index, count, 0);
+                let next = pack_quest_counts(&state.displayed, 0);
+                if word != next {
+                    writes.push(next);
+                }
+                word = next;
+            }
+            assert_eq!(writes, [if live { 10 | (5 << 6) | (10 << 12) } else { 0 }]);
+        }
+    }
+
+    #[test]
+    fn bank_recounts_do_not_recomplete_a_reopened_quest_or_replay_item_counts() {
+        let mut state = QuestDelivery {
+            id: 1,
+            character_guid: 2,
+            quest_entry: 11,
+            incomplete: false,
+            displayed: vec![],
+        };
+        state.credit(0, 0, 8);
+        state.credit(0, 8, 2);
+        assert_eq!(state.displayed, [8]);
+        state.login(false, true);
+        assert!(state.incomplete);
+        assert!(state.displayed.is_empty());
+        state.credit(0, 8, 8);
+        assert!(!state.incomplete);
+        assert!(state.displayed.is_empty());
+        state.login(true, true);
+        assert!(!state.incomplete);
+    }
 
     #[test]
     fn full_delivery_removals_recount_carried_items_and_partial_ones_keep_their_credit() {

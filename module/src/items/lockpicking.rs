@@ -144,6 +144,18 @@ pub(super) fn instance_lock(spell: u32, item: u32) -> Option<u32> {
     }
 }
 
+pub(super) fn targets_object_lock(effects: &[SpellEffect]) -> bool {
+    open_lock_effect(effects)
+        .is_some_and(|effect| effect.target == lyracore_shared::spell::taxonomy::T_GAMEOBJECT)
+}
+
+fn quest_key(kind: u8, item: Option<u32>, mut locks: impl Iterator<Item = GameLock>) -> bool {
+    kind == lyracore_shared::constants::go_type::GOOBER
+        && locks.any(|row| {
+            row.kind == LOCK_KIND_ITEM && row.property != 0 && Some(row.property) == item
+        })
+}
+
 /// `rolls_attempt` is set once per cast, when it resolves.
 pub(crate) fn check_item_lock(
     ctx: &ReducerContext,
@@ -203,6 +215,22 @@ pub(crate) fn check_item_lock(
     let refuse = |reason| {
         CastGateRefusal::other(reason, format!("cannot open the lock of item {item_guid}"))
     };
+    if crate::gameobject::is_gameobject_guid(item_guid) && targets_object_lock(effects) {
+        let (_, template) = crate::gameobject::usable_go(ctx, caster_guid, item_guid)
+            .map_err(|_| refuse(CastRefusalReason::BadTargets))?;
+        if template.lock_id != 0
+            && quest_key(
+                template.type_id,
+                cast_item_entry,
+                ctx.db.game_lock().by_lock().filter(template.lock_id),
+            )
+            && !crate::gameobject::immune_use(ctx, caster_guid, &template)
+            && !crate::gameobject::door_or_button_active(ctx, item_guid)
+        {
+            return Ok(());
+        }
+        return Err(refuse(CastRefusalReason::BadTargets));
+    }
     let (_, opening) =
         item_opening(ctx, caster_guid, effect, item_guid, cast_item_entry).map_err(refuse)?;
     if let Opening::Skill {
@@ -236,11 +264,14 @@ pub(crate) fn unlock_item_target(
     } else if effect.spell_id == 12253 {
         let (go, _) = crate::gameobject::usable_go(ctx, caster_guid, item_guid).ok()?;
         hakkar::douse(ctx, go);
-    } else if matches!(effect.spell_id, 3366 | 13478)
-        && crate::gameobject::is_gameobject_guid(item_guid)
+    } else if crate::gameobject::is_gameobject_guid(item_guid)
+        && (targets_object_lock(effects) || matches!(effect.spell_id, 3366 | 13478))
     {
-        crate::gameobject::unlock_gameobject(ctx, caster_guid, item_guid).ok()?;
-        let _ = crate::gameobject::use_picked_chest(ctx, caster_guid, item_guid);
+        let opened = crate::gameobject::unlock_gameobject(ctx, caster_guid, item_guid).ok()?;
+        crate::gameobject::use_picked_chest(ctx, caster_guid, item_guid).ok()?;
+        if let Some(object) = opened {
+            crate::quest::on_gameobject_cast(ctx, caster_guid, &object, effect.spell_id);
+        }
     } else {
         let (item, opening) =
             item_opening(ctx, caster_guid, effect, item_guid, cast_item_entry).ok()?;
@@ -267,6 +298,20 @@ pub(crate) fn lock_log(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_rod_of_helcular_requires_the_flames_own_item_lock() {
+        use lyracore_shared::constants::go_type;
+        let mut effect = SpellEffect::blank(1538, 0);
+        effect.kind = E_OPEN_LOCK;
+        effect.target = lyracore_shared::spell::taxonomy::T_GAMEOBJECT;
+        assert!(targets_object_lock(&[effect]));
+        let lock = || std::iter::once(entry(0, LOCK_KIND_ITEM, 3710, 0));
+        assert!(quest_key(go_type::GOOBER, Some(3710), lock()));
+        assert!(!quest_key(go_type::GOOBER, Some(5068), lock()));
+        assert!(!quest_key(go_type::DOOR, Some(3710), lock()));
+        assert!(!quest_key(go_type::GOOBER, None, lock()));
+    }
 
     #[test]
     fn open_lock_logs_the_imported_variant_index_and_actual_target() {

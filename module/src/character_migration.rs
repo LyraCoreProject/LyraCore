@@ -243,6 +243,24 @@ pub struct MigratedHonorDay {
 }
 
 #[derive(SpacetimeType, Clone, Debug, PartialEq)]
+pub struct MigratedTicket {
+    pub category: u8,
+    pub message: String,
+    pub map_id: u32,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub created_secs: u64,
+    pub modified_secs: u64,
+    pub completed: bool,
+    pub response: String,
+    pub comment: String,
+    pub viewed: bool,
+    pub escalation: u8,
+    pub assigned_to: u64,
+}
+
+#[derive(SpacetimeType, Clone, Debug, PartialEq)]
 pub struct CharacterMigration {
     pub source: String,
     pub source_guid: u64,
@@ -288,6 +306,7 @@ pub struct CharacterMigration {
     pub ammo_id: u32,
     pub action_bars: u8,
     pub honor: MigratedHonor,
+    pub ticket: Option<MigratedTicket>,
 }
 
 const SOURCE_LABEL_MAX_LEN: usize = 64;
@@ -440,6 +459,14 @@ pub fn migrate_character(
     character.taxi_nodes(&migration.taxi_nodes)?;
     if let Some(pet) = &migration.hunter_pet {
         character.hunter_pet(pet, migration.class, migration.level, &item_guids)?;
+    }
+    if let Some(ticket) = migration.ticket {
+        let assignee = if ticket.assigned_to == 0 {
+            0
+        } else {
+            migrated_guid(ctx, &migration.source, ticket.assigned_to)?.unwrap_or(0)
+        };
+        crate::native::ticket::restore(ctx, character_guid, ticket, assignee)?;
     }
     crate::native::directory::changed(ctx, account.id, character_guid, true);
     Ok(())

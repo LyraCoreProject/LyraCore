@@ -390,6 +390,7 @@ pub(super) fn quest_slot(
         )
     };
     let mut counts = quest.counts.clone();
+    let mut deliveries = None;
     let source_item = crate::quest::source_item(ctx, quest.quest_entry);
     for objective in ctx
         .db
@@ -400,6 +401,17 @@ pub(super) fn quest_slot(
         let Some(count) = counts.get_mut(usize::from(objective.obj_index)) else {
             continue;
         };
+        if objective.kind == crate::quest::objective_kind::COLLECT_ITEM
+            && projection == QuestProjection::Live
+        {
+            let state =
+                deliveries.get_or_insert_with(|| crate::quest::QuestDelivery::read(ctx, quest));
+            *count = state
+                .displayed
+                .get(usize::from(objective.obj_index))
+                .copied()
+                .unwrap_or(0);
+        }
         *count = projected_count(
             projection,
             objective.kind,

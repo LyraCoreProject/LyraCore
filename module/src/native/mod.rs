@@ -24,6 +24,7 @@ pub(crate) mod economy;
 pub(crate) mod environment;
 mod equipment_display;
 pub(crate) mod fact_report;
+mod goname;
 pub(crate) mod gossip;
 pub(crate) mod guild;
 mod handoff;
@@ -862,7 +863,7 @@ fn receive(
             select(ctx, connection, account_id, opcode, body)
         }
         NativeWorldState::Queued { .. } => {
-            if unavailable::intercept(ctx, connection_id, opcode, &body) {
+            if unavailable::is_obsolete(opcode) {
                 return Ok(());
             }
             let message = lyracore_protocol::world::decode(opcode, &body)
@@ -888,10 +889,16 @@ fn receive(
                 .connection_id()
                 .find(connection_id)
                 .filter(|player| player.character_guid == character_guid);
+            if opcode == codec::CMSG_TELEPORT_TO_UNIT_OPCODE {
+                if let Some(player) = player {
+                    goname::packet(ctx, &player, &body);
+                }
+                return Ok(());
+            }
             if player.is_none() && transfer::pending(ctx, connection_id) {
                 return Ok(());
             }
-            if unavailable::intercept(ctx, connection_id, opcode, &body) {
+            if unavailable::is_obsolete(opcode) {
                 return Ok(());
             }
             let player = player.ok_or("native World Session is no longer current")?;

@@ -608,7 +608,8 @@ impl ItemUseTarget {
             Self::GameObject(guid)
                 if id == crate::instance::molten_core::DOUSE
                     || crate::encounter::dungeons::blackrock_spire::rookery::freezes_egg(id)
-                    || super::lockpicking::instance_lock(id, item.entry).is_some() =>
+                    || super::lockpicking::instance_lock(id, item.entry).is_some()
+                    || super::lockpicking::targets_object_lock(&spell.effects) =>
             {
                 request.item_target = Some(guid);
             }

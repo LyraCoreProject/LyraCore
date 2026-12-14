@@ -619,7 +619,7 @@ fn count_transported_equip_auras(hex: &str) -> usize {
     let rows = blob
         .payload
         .iter()
-        .find(|rows| rows.table == "game_aura")
+        .find(|rows| rows.table == "game_aura@modifier-mask-1")
         .unwrap();
     let auras: Vec<lyracore_module::Aura> =
         spacetimedb::sats::bsatn::from_slice(&rows.rows).unwrap();

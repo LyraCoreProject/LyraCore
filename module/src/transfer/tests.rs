@@ -1125,7 +1125,7 @@ fn the_instance_removal_dies_with_the_source_copy_and_is_not_carried() {
     );
 }
 
-const OLD_BLOBS_MAY_LACK: [&str; 38] = [
+const OLD_BLOBS_MAY_LACK: [&str; 39] = [
     "game_auction_bid_hold",
     "game_auction_hold",
     "game_battleground_port_pet",
@@ -1136,6 +1136,7 @@ const OLD_BLOBS_MAY_LACK: [&str; 38] = [
     "game_character_client_state",
     "game_character_honor",
     "game_character_login_redirect",
+    "game_character_quest_delivery",
     "game_character_quest_log",
     "game_character_quest_retake",
     "game_character_regeneration",
@@ -1312,6 +1313,7 @@ fn a_filled_old_payload_covers_every_transport_arm() {
         ("game_character_client_state", count),
         ("game_character_honor", count),
         ("game_character_login_redirect", count),
+        ("game_character_quest_delivery", count),
         ("game_character_quest_log", count),
         ("game_character_quest_retake", count),
         ("game_character_regeneration", count),

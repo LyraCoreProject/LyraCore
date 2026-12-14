@@ -1,4 +1,5 @@
 mod info;
+mod recovery;
 use lyracore_protocol::{
     codec,
     messages::vanilla::{
@@ -77,6 +78,8 @@ enum PlayerCommand {
     Account,
     ClearAccountData,
     Save,
+    Start,
+    Unstuck,
     Dismount,
     Commands,
     Help,
@@ -302,6 +305,10 @@ fn player_command(body: &str) -> Option<PlayerCommand> {
             Ok(change) => PlayerCommand::WhisperRestriction(change),
             Err(_) => PlayerCommand::InvalidWhisperRestriction,
         })
+    } else if abbreviation(name, "start", 2) {
+        Some(PlayerCommand::Start)
+    } else if abbreviation(name, "unstuck", 3) {
+        Some(PlayerCommand::Unstuck)
     } else if abbreviation(name, "save", 2) {
         Some(PlayerCommand::Save)
     } else if abbreviation(name, "dismount", 3) {
@@ -443,6 +450,14 @@ pub(super) fn receive(
                 let (verb, args) = command_parts(&chat.message[1..]);
                 let reply = match command {
                     None if route == CommandRoute::DotSay
+                        && verb.eq_ignore_ascii_case("goname") =>
+                    {
+                        if let Some(player) = super::world_session(ctx, guid) {
+                            super::goname::run(ctx, &player, args);
+                        }
+                        return Ok(());
+                    }
+                    None if route == CommandRoute::DotSay
                         && verb.eq_ignore_ascii_case("ticket") =>
                     {
                         let Some(account) = connection.state.account_id() else {
@@ -484,6 +499,8 @@ pub(super) fn receive(
                         super::save::requested(ctx, guid);
                         Some("Player saved.".into())
                     }
+                    Some(PlayerCommand::Start) => Some(recovery::run(ctx, guid, false)),
+                    Some(PlayerCommand::Unstuck) => Some(recovery::run(ctx, guid, true)),
                     Some(PlayerCommand::Dismount) => {
                         if crate::taxi::is_in_flight(ctx, guid) {
                             Some("Cannot do that while flying.".into())
