@@ -1680,3 +1680,71 @@ fn script_condition_reads_the_invoker_and_holds_without_one_when_it_needs_none()
         assert_eq!(!scenario.eventai_emotes().is_empty(), expected);
     }
 }
+
+// conformance/ai_breadth.py::wave_evidence identifies event 46603 by the
+// invoker, text emote, speaker entry, chat kind, addressee and exact text.
+#[test]
+fn marcus_jonathan_wave_matches_the_recorded_monster_say_fields() {
+    use lyracore_protocol::messages::vanilla::ServerMessage;
+    let speaker = lyracore_shared::guid::creature(466, 1);
+    let mut response = definition(
+        EventAiSubject::Entry(466),
+        46603,
+        InstructionSelection::All,
+        vec![CreatureInstruction::Speak(SpeakInstruction {
+            mode: SpeechMode::Say,
+            broadcast_ids: vec![11389],
+            legacy_text: String::new(),
+            target: InstructionTarget::ProvidedTarget,
+        })],
+    );
+    response.rules[0].event = EventCondition::OnReceiveEmote(ReceiveEmoteCondition {
+        emote_id: 101,
+        predicate: EventPredicate::Alliance,
+    });
+    response.revision = normalized_revision(response.subject, &response.rules);
+    let mut scenario = Scenario::new(1_000_000)
+        .creature(speaker, point(0.))
+        .entry(speaker, 466)
+        .player(TARGET, point(2.))
+        .eventai_broadcast(11389, "Greetings, citizen.", crate::chat::CHAT_SAY)
+        .eventai_native_definition(response);
+    for emote in [78, 101] {
+        evaluate(
+            &mut scenario,
+            EventAiRequest::Edge(EventContext {
+                invoker_guid: Some(TARGET),
+                beneficiary_guid: Some(TARGET),
+                emote_id: Some(emote),
+                ..EventContext::empty(EventKind::OnReceiveEmote, speaker, 1000)
+            }),
+        );
+        if emote == 78 {
+            assert!(scenario.eventai_speech().is_empty());
+        }
+    }
+    assert_eq!(scenario.eventai_speech_targets(), [(speaker, TARGET)]);
+    let (sender, kind, text) = scenario.eventai_speech().pop().unwrap();
+    let target = scenario.eventai_speech_targets()[0].1;
+    let name = "General Marcus Jonathan";
+    let message = lyracore_protocol::codec::build_chat_message_to(
+        sender,
+        Some(name.into()),
+        target,
+        kind,
+        0,
+        text,
+        0,
+    );
+    let mut wire = Vec::new();
+    message.write_unencrypted_server(&mut wire).unwrap();
+    let mut expected = vec![0x96, 0, 11, 0, 0, 0, 0];
+    expected.extend(speaker.to_le_bytes());
+    expected.extend(((name.len() + 1) as u32).to_le_bytes());
+    expected.extend(name.as_bytes());
+    expected.push(0);
+    expected.extend(TARGET.to_le_bytes());
+    expected.extend(20u32.to_le_bytes());
+    expected.extend(b"Greetings, citizen.\0\0");
+    assert_eq!(&wire[2..], expected);
+}
