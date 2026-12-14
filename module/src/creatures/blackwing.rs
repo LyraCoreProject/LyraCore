@@ -17,6 +17,8 @@ use crate::{
 };
 use spacetimedb::{table, ReducerContext, SpacetimeType, Table};
 
+pub(crate) mod victor;
+
 const MAP: u32 = 469;
 const TECH: u32 = 13996;
 const SPAWNING: u32 = 2;
@@ -143,6 +145,7 @@ pub(crate) fn clear(ctx: &ReducerContext, instance: u64) {
         .game_blackwing_technician()
         .by_instance()
         .delete(instance);
+    victor::clear(ctx, instance);
     stop_waves(ctx, instance);
 }
 
@@ -311,6 +314,7 @@ pub(crate) fn died(ctx: &ReducerContext, unit: &WorldEntity) {
     if unit.map_id != MAP || unit.instance_id == 0 {
         return;
     }
+    victor::died(ctx, unit);
     if unit.is_player() {
         let packs = ctx.db.game_blackwing_pack();
         if let Some(mut pack) = packs.instance_id().find(unit.instance_id) {
@@ -544,6 +548,44 @@ pub(crate) fn retreat(ctx: &ReducerContext, instance: u64) {
     }
 }
 
+// trigger_orb_of_commandAI::PhaseSwitch runs after the egg has stripped possession.
+pub(crate) fn restore_razorgore(ctx: &ReducerContext, wave: Wave) {
+    let units = ctx.db.game_world_entity();
+    if units.guid().find(wave.boss).is_none_or(|u| {
+        u.dead || u.entry != 12435 || u.instance_id != wave.instance_id || u.map_id != MAP
+    }) {
+        return;
+    }
+    let (reset, target) = wave.phase_threat(units.guid().find(wave.controller));
+    threat::scale_all_threat(ctx, reset);
+    if let Some((guid, amount)) = target {
+        cycle::direct_attack(ctx, wave.boss, guid);
+        threat::credit_threat(ctx, wave.boss, guid, amount);
+    }
+    eventai::start_zone_combat(ctx, wave.boss);
+}
+
+impl Wave {
+    fn phase_threat(
+        &self,
+        controller: Option<WorldEntity>,
+    ) -> (threat::ScaleAllThreat, Option<(u64, i64)>) {
+        let reset = threat::ScaleAllThreat {
+            creature_guid: self.boss,
+            percent: -100,
+        };
+        let target = controller
+            .filter(|u| {
+                self.controller != 0
+                    && u.guid == self.controller
+                    && u.map_id == MAP
+                    && u.instance_id == self.instance_id
+            })
+            .map(|u| (u.guid, 1_000_000));
+        (reset, target)
+    }
+}
+
 fn gate_entry(count: usize, roll: u32) -> u32 {
     // PopAdd puts all three entries in lDrake and leaves lOrc empty.
     [LEGIONNAIRE, MAGE, DRAGONSPAWN][(roll % if count >= 12 { 2 } else { 3 }) as usize]
@@ -615,6 +657,7 @@ impl Wave {
 
 pub(crate) fn update(ctx: &ReducerContext, scope: &TickScope) {
     let now = time::now_ms(ctx);
+    victor::update(ctx, scope, now);
     let waves = ctx.db.game_blackwing_wave();
     let units = ctx.db.game_world_entity();
     for mut wave in waves
@@ -689,6 +732,29 @@ pub(crate) fn update(ctx: &ReducerContext, scope: &TickScope) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn final_egg_resets_threat_even_when_the_controller_has_left() {
+        let wave = Wave {
+            instance_id: 7,
+            boss: 12,
+            controller: 45,
+            due_ms: 0,
+            next_wave: 0,
+        };
+        for controller in [None, Some(WorldEntity::blank(45, MAP, 8, [0.0; 4]))] {
+            let (reset, target) = wave.phase_threat(controller);
+            assert_eq!(
+                (reset.creature_guid, reset.percent, target),
+                (12, -100, None)
+            );
+        }
+        let (reset, target) = wave.phase_threat(Some(WorldEntity::blank(45, MAP, 7, [0.0; 4])));
+        assert_eq!(
+            (reset.creature_guid, reset.percent, target),
+            (12, -100, Some((45, 1_000_000)))
+        );
+    }
+
     #[test]
     fn lashlayer_locks_warlocks_and_the_three_neighboring_guard_types() {
         for entry in [12459, 13996, 12457, 12461] {

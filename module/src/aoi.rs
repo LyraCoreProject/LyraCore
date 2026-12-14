@@ -79,6 +79,7 @@ impl Concealment {
                 || crate::creatures::malfurion::hidden(ctx, entity)
                 || crate::creatures::renataki::hidden(entity)
                 || crate::creatures::spirit_shade::hidden(ctx, entity)
+                || crate::creatures::blackwing::victor::hidden(ctx, entity)
                 || crate::creatures::viscidus::hidden(ctx, entity)
                 || crate::creatures::ouro::hidden(ctx, entity)
                 || crate::areatrigger::named::timed::hidden_murkdeep(entity)
