@@ -452,7 +452,7 @@ pub enum RelayInstruction {
     ForcedCastWithOptions(super::CastInstruction),
     SetSpellList(Vec<u32>),
     TargetedEmote(u32),
-    InterruptCasts(u32),
+    InterruptCasts(u32, bool),
     PlaySound(super::ScriptSound),
     ScriptDisplay(super::ScriptDisplay),
     BeginTombOfSeven,
@@ -1557,7 +1557,10 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["add-aura", spell, permanent] => Ok(RelayInstruction::AddAura(
             super::loader::parse_script_aura(spell, permanent)?,
         )),
-        ["interrupt-casts", spell] => Ok(RelayInstruction::InterruptCasts(parse_u32(spell)?)),
+        ["interrupt-casts", spell, rest @ ..] => {
+            let (spell, with_delayed) = super::loader::parse_interruption(spell, rest)?;
+            Ok(RelayInstruction::InterruptCasts(spell, with_delayed))
+        }
         ["creature-control", rest @ ..] => Ok(RelayInstruction::CreatureControl(
             super::relay_control::RelayCreatureControl::parse(rest)?,
         )),
@@ -2589,9 +2592,9 @@ fn apply_leaf_for_pair(
             );
             Ok(())
         }
-        RelayInstruction::InterruptCasts(spell_id) => {
+        RelayInstruction::InterruptCasts(spell_id, with_delayed) => {
             live_unit_in_run(ctx, run, guid)?;
-            crate::spell::interrupt_non_melee_spells(ctx, guid, *spell_id);
+            crate::spell::interrupt_scripted(ctx, guid, *spell_id, *with_delayed);
             Ok(())
         }
         RelayInstruction::ChoosePhase(phases) => {
@@ -4116,10 +4119,16 @@ mod tests {
         for spell in [0, 22313] {
             assert_eq!(
                 parse_instruction(&format!("interrupt-casts:{spell}")).unwrap(),
-                RelayInstruction::InterruptCasts(spell)
+                RelayInstruction::InterruptCasts(spell, false)
+            );
+            assert_eq!(
+                parse_instruction(&format!("interrupt-casts:{spell}:delayed")).unwrap(),
+                RelayInstruction::InterruptCasts(spell, true)
             );
         }
         assert!(parse_instruction("interrupt-casts:-1").is_err());
+        assert!(parse_instruction("interrupt-casts:0:1").is_err());
+        assert!(parse_instruction("interrupt-casts:0:delayed:1").is_err());
     }
 
     #[test]

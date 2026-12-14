@@ -254,6 +254,7 @@ pub(crate) mod character_owned_tripwire {
             &[
                 "game_channel_delay",
                 "game_dynamic_object",
+                "game_generic_launch",
                 "game_global_cooldown",
                 "game_ground_area",
                 "game_ground_area_visit",

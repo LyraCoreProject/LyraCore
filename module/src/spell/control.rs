@@ -9,8 +9,8 @@ use super::tables::DamageResponse;
 use super::*;
 use crate::{
     game_aura, game_creature_template, game_global_cooldown, game_ground_area, game_pending_cast,
-    game_school_lockout, game_spell, game_spell_effect, game_world_entity, Aura, GroundArea,
-    PendingCast, SchoolLockout, SpellCastEvent,
+    game_pending_spell_impact, game_school_lockout, game_spell, game_spell_effect,
+    game_world_entity, Aura, GroundArea, PendingCast, SchoolLockout, SpellCastEvent,
 };
 
 /// The delays damage has made to a caster's channel, as vmangos `Spell::m_delayAtDamageCount`.
@@ -33,7 +33,99 @@ pub struct TriggeredChannel {
     spell_id: u32,
 }
 
-crate::outside_table_catalog!(game_channel_delay, game_triggered_channel);
+/// The impacts still due from a caster's last non-triggered travelling spell. vmangos keeps that
+/// spell in `CURRENT_GENERIC_SPELL` as `SPELL_STATE_DELAYED` until another generic cast takes the
+/// slot, so only `InterruptNonMeleeSpells(withDelayed = true)` can still cancel it.
+#[table(accessor = game_generic_launch)]
+pub struct GenericLaunch {
+    #[primary_key]
+    caster_guid: u64,
+    spell_id: u32,
+    impacts: Vec<u64>,
+}
+
+crate::outside_table_catalog!(
+    game_channel_delay,
+    game_triggered_channel,
+    game_generic_launch
+);
+
+/// A non-triggered cast took the generic slot: it holds the impacts this launch scheduled, if any.
+pub(crate) fn hold_generic_launch(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    spell_id: u32,
+    impacts: Vec<u64>,
+) {
+    let launches = ctx.db.game_generic_launch();
+    launches.caster_guid().delete(caster_guid);
+    if !impacts.is_empty() {
+        launches.insert(GenericLaunch {
+            caster_guid,
+            spell_id,
+            impacts,
+        });
+    }
+}
+
+/// Another cast took the generic slot, or the caster's impacts were dropped.
+pub(crate) fn release_generic_launch(ctx: &ReducerContext, caster_guid: u64) {
+    ctx.db
+        .game_generic_launch()
+        .caster_guid()
+        .delete(caster_guid);
+}
+
+/// The spell finishes once its last target is reached and no longer counts as delayed.
+pub(crate) fn generic_impact_landed(ctx: &ReducerContext, caster_guid: u64, scheduled_id: u64) {
+    let launches = ctx.db.game_generic_launch();
+    let Some(mut launch) = launches.caster_guid().find(caster_guid) else {
+        return;
+    };
+    let before = launch.impacts.len();
+    launch.impacts.retain(|id| *id != scheduled_id);
+    if launch.impacts.is_empty() {
+        launches.caster_guid().delete(caster_guid);
+    } else if launch.impacts.len() != before {
+        launches.caster_guid().update(launch);
+    }
+}
+
+/// vmangos `Spell::cancel` on a `SPELL_STATE_DELAYED` spell: the targets it has not reached are
+/// never hit, and `SendInterrupted` reports it. Older missiles of the same spell keep flying.
+fn cancel_generic_launch(ctx: &ReducerContext, caster_guid: u64, spell_id: u32) {
+    let launches = ctx.db.game_generic_launch();
+    let Some(launch) = launches
+        .caster_guid()
+        .find(caster_guid)
+        .filter(|launch| spell_id == 0 || launch.spell_id == spell_id)
+    else {
+        return;
+    };
+    launches.caster_guid().delete(caster_guid);
+    let impacts = ctx.db.game_pending_spell_impact();
+    let mut cancelled = false;
+    for id in launch.impacts {
+        cancelled |= impacts.scheduled_id().delete(id);
+    }
+    if cancelled {
+        channel_cancelled(ctx, caster_guid, launch.spell_id, None);
+    }
+}
+
+/// vmangos `SpellCaster::InterruptNonMeleeSpells(withDelayed, spell_id)` as script command 5 and
+/// EventAI call it. `with_delayed` also cancels a travelling spell that still holds the generic slot.
+pub(crate) fn interrupt_scripted(
+    ctx: &ReducerContext,
+    guid: u64,
+    spell_id: u32,
+    with_delayed: bool,
+) {
+    if with_delayed {
+        cancel_generic_launch(ctx, guid, spell_id);
+    }
+    super::interrupt_non_melee_spells(ctx, guid, spell_id);
+}
 
 pub(crate) fn record_channel_origin(
     ctx: &ReducerContext,

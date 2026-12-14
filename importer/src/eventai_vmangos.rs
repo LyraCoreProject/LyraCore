@@ -1202,15 +1202,15 @@ impl Source {
 
     fn interrupt_casts(&self, command: &Command) -> std::result::Result<String, String> {
         let [with_delayed, spell, ..] = command.longs;
-        // Pending impacts have no current-cast identity. Cancelling every missile of
-        // this spell would also cancel older casts that have left the generic slot.
-        if with_delayed != 0 {
-            return Err("command:5:with-delayed".into());
-        }
         if spell != 0 && !self.spells.contains(&spell) {
             return Err("command:5:missing-spell".into());
         }
-        Ok(format!("interrupt-casts:{spell}"))
+        // `withDelayed` also cancels the travelling spell still in the generic slot.
+        Ok(if with_delayed == 0 {
+            format!("interrupt-casts:{spell}")
+        } else {
+            format!("interrupt-casts:{spell}:delayed")
+        })
     }
 
     // Map::ScriptCommand_CreatureSpells rolls once. Both an explicit zero and the

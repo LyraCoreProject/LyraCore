@@ -263,3 +263,19 @@ pub fn debug_script_speech_override(ctx: &ReducerContext) -> Result<(), String> 
     crate::creatures::start_imported_relay(ctx, 90_104, FIXTURE_OWNER_GUID, 0, 1, version)?;
     Ok(())
 }
+
+/// Runs script command 5 from `source_guid` through a one-step delayed script.
+#[reducer]
+pub fn debug_script_interrupt_casts(
+    ctx: &ReducerContext,
+    source_guid: u64,
+    spell_id: u32,
+    with_delayed: bool,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let delayed = if with_delayed { ":delayed" } else { "" };
+    let instruction = format!("interrupt-casts:{spell_id}{delayed}");
+    let version = crate::creatures::replace_single_relay_for_debug(ctx, 90_105, &instruction)?;
+    crate::creatures::start_imported_relay(ctx, 90_105, source_guid, 0, 1, version)?;
+    Ok(())
+}

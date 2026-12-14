@@ -2687,7 +2687,7 @@ impl EventAiWorld for Scenario {
         if !self.in_combat(guid) && !self.eventai_is_engaged(guid) {
             return;
         }
-        self.eventai_interrupt_casts(guid, 0);
+        self.eventai_interrupt_casts(guid, 0, false);
         self.fights
             .borrow_mut()
             .retain(|fight| fight.attacker != guid && fight.victim != guid);
@@ -2703,7 +2703,7 @@ impl EventAiWorld for Scenario {
         self.set_eventai_phase(guid, phase);
     }
 
-    fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32) {
+    fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32, _with_delayed: bool) {
         for slot in [&self.casting, &self.channeling] {
             let mut spells = slot.borrow_mut();
             if spell_id == 0 || spells.get(&guid) == Some(&spell_id) {

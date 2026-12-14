@@ -757,6 +757,7 @@ pub(crate) fn end_spells_before_leaving(ctx: &ReducerContext, unit_guid: u64) {
         .game_pending_spell_impact()
         .by_caster()
         .delete(unit_guid);
+    crate::spell::release_generic_launch(ctx, unit_guid);
     crate::spell::shed_auras(
         ctx,
         crate::spell::source_behavior::single_target_auras_across(ctx, unit_guid),
