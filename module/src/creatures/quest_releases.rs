@@ -105,12 +105,19 @@ pub(super) fn leader_in_range(
         return Some(player);
     }
     // A nearby member keeps a living leader's follow active. Only death transfers leadership.
-    let member = quest::script_group(ctx, player)?
+    let members = quest::script_group(ctx, player)?
         .into_iter()
-        .filter_map(|guid| entities.guid().find(guid))
-        .filter(local)
-        .find(|u| (!owner.dead || !u.dead) && near(u))?;
-    Some(if owner.dead { member.guid } else { player })
+        .filter_map(|guid| entities.guid().find(guid));
+    group_leader(&owner, members, |u| local(u) && near(u))
+}
+
+fn group_leader(
+    owner: &WorldEntity,
+    mut members: impl Iterator<Item = WorldEntity>,
+    nearby: impl Fn(&WorldEntity) -> bool,
+) -> Option<u64> {
+    let member = members.find(|u| (!owner.dead || !u.dead) && nearby(u))?;
+    Some(if owner.dead { member.guid } else { owner.guid })
 }
 
 pub(super) fn following(ctx: &ReducerContext, unit: &WorldEntity) -> Option<u64> {
@@ -279,6 +286,31 @@ mod tests {
         assert!(!row.advance(500_006, true, |_| unreachable!()));
         bear.instance_id += 1;
         assert!(!row.matches(&bear));
+    }
+
+    #[test]
+    fn a_dead_leader_is_replaced_by_the_first_living_member_in_range() {
+        let (bear, mut owner) = actors(RABID_BEAR);
+        let mut row =
+            QuestRelease::begin(&bear, TRAPPED_BEAR, &owner, 0, || unreachable!()).unwrap();
+        let members = || {
+            (3..=6).map(|guid| {
+                let mut member = actors(RABID_BEAR).1;
+                member.guid = guid;
+                member.dead = guid == 3;
+                member
+            })
+        };
+        let nearby = |unit: &WorldEntity| unit.guid != 4;
+        assert_eq!(group_leader(&owner, members(), nearby), Some(owner.guid));
+        owner.dead = true;
+        assert_eq!(group_leader(&owner, members().take(2), nearby), None);
+        assert!(row.advance(2501, false, |_| group_leader(&owner, members(), nearby)));
+        assert_eq!(row.leader, Some(5));
+        assert!(row.advance(2802, false, |leader| {
+            assert_eq!(leader, 5);
+            Some(leader)
+        }));
     }
 
     #[test]

@@ -93,6 +93,9 @@ pub(crate) trait EventAiWorld {
         message: String,
     ) -> bool;
     fn eventai_meeting_stone(&mut self, player: u64, area: u32) -> bool;
+    fn eventai_set_pvp(&mut self, _player: u64, _enabled: bool) -> bool {
+        false
+    }
     fn eventai_create_item(&mut self, player: u64, item: super::relay::ScriptItem);
     fn eventai_play_sound(&mut self, source: u64, id: u32, playback: super::SoundPlayback) -> bool;
     fn eventai_deliver_sound(&mut self, source_guid: u64, sound_id: u32, chat_type: u8);
@@ -123,6 +126,9 @@ pub(crate) trait EventAiWorld {
         operation: super::MovementOperation,
     ) -> bool;
     fn eventai_move_to(&mut self, guid: u64, selected: u64, step: super::model::PointMove) -> bool;
+    fn eventai_teleport(&mut self, _guid: u64, _step: super::relay::ScriptTeleport) -> bool {
+        false
+    }
     fn eventai_change_npc_flags(&mut self, guid: u64, change: super::RelayFlagChange) -> bool;
     fn eventai_nearest_player(&self, guid: u64, radius: u32) -> Option<u64>;
     fn eventai_turn(&mut self, guid: u64, angle: f32, only_stopped: bool) -> bool;
@@ -158,6 +164,9 @@ pub(crate) trait EventAiWorld {
     fn eventai_combat_stop(&mut self, guid: u64);
     fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32, with_delayed: bool);
     fn eventai_follow(&mut self, guid: u64, target: u64, follow: super::FollowInstruction) -> bool;
+    fn eventai_escort(&mut self, _guid: u64, _leader: Option<u64>) -> bool {
+        false
+    }
     fn eventai_add_aura(&mut self, guid: u64, aura: super::ScriptAura) -> bool;
     fn eventai_remove_aura(&mut self, target_guid: u64, spell_id: u32) -> bool;
     fn eventai_send_nearby(&mut self, source: u64, send: super::NearbyEvent) -> bool;
@@ -672,6 +681,17 @@ fn execute_guarded_instruction<W: EventAiWorld>(
         CreatureInstruction::LethalSelfDamage => {
             action_outcome(world.eventai_lethal_self_damage(context.creature_guid))
         }
+        CreatureInstruction::FollowEscort(enabled) => {
+            let leader = if *enabled {
+                script_target(super::InstructionTarget::ProvidedTarget)
+            } else {
+                None
+            };
+            action_outcome(world.eventai_escort(context.creature_guid, leader))
+        }
+        CreatureInstruction::Teleport(step) => {
+            action_outcome(world.eventai_teleport(context.creature_guid, *step))
+        }
         CreatureInstruction::MoveTo(step) => {
             let selected = context
                 .event_target_guid
@@ -721,6 +741,11 @@ fn execute_guarded_instruction<W: EventAiWorld>(
         | CreatureInstruction::RandomPhase(_)
         | CreatureInstruction::RandomPhaseRange(_) => {
             execute_phase(world, context, instruction, linked_choice)
+        }
+        CreatureInstruction::SetPvp(flag) => {
+            let player =
+                super::combat::unit_target(world, context, flag.target, None, linked_choice);
+            action_outcome(player.is_some_and(|guid| world.eventai_set_pvp(guid, flag.enabled)))
         }
         CreatureInstruction::MeetingStone(stone) => {
             let joined =
@@ -932,6 +957,22 @@ fn execute_guarded_instruction<W: EventAiWorld>(
                 super::quest_credit::execute(world, &credit, &request);
             }
             ActionResult::Terminate
+        }
+        CreatureInstruction::SelectedQuestCredit(credit) => {
+            let Some(player) =
+                super::combat::unit_target(world, context, credit.target, None, linked_choice)
+            else {
+                return ActionResult::Refused;
+            };
+            let selected = EventContext {
+                invoker_guid: Some(player),
+                ..*context
+            };
+            super::quest_credit::execute(
+                world,
+                &selected,
+                &CreatureInstruction::QuestCredit(credit.request),
+            )
         }
         CreatureInstruction::QuestCredit(_) => {
             super::quest_credit::execute(world, context, instruction)
@@ -1364,6 +1405,8 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         CreatureInstruction::Emote(emote) | CreatureInstruction::TargetedEmote(emote) => {
             random_target(emote.target)
         }
+        CreatureInstruction::SelectedQuestCredit(credit) => random_target(credit.target),
+        CreatureInstruction::SetPvp(flag) => random_target(flag.target),
         CreatureInstruction::MeetingStone(stone) => random_target(stone.target),
         CreatureInstruction::CreateItem(create) => random_target(create.target),
         CreatureInstruction::PlaySound(play) => random_target(play.target),
@@ -1423,6 +1466,8 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::TerminateCondition(_)
         | CreatureInstruction::QuestCredit(_)
         | CreatureInstruction::Movement(_)
+        | CreatureInstruction::FollowEscort(_)
+        | CreatureInstruction::Teleport(_)
         | CreatureInstruction::MoveTo(_)
         | CreatureInstruction::TurnTo(_)
         | CreatureInstruction::DistanceFromTarget(_)
@@ -2069,6 +2114,17 @@ impl EventAiWorld for DatabaseWorld<'_> {
         .is_ok()
     }
 
+    fn eventai_set_pvp(&mut self, player: u64, enabled: bool) -> bool {
+        let Some(unit) = self.ctx.db.game_world_entity().guid().find(player) else {
+            return false;
+        };
+        if !unit.is_player() {
+            return false;
+        }
+        crate::pvp::script_flag(self.ctx, unit, enabled);
+        true
+    }
+
     fn eventai_meeting_stone(&mut self, player: u64, area: u32) -> bool {
         crate::native::meeting_stone::script_join(self.ctx, player, area)
     }
@@ -2174,6 +2230,15 @@ impl EventAiWorld for DatabaseWorld<'_> {
             change.operation,
         )
         .is_ok()
+    }
+
+    fn eventai_teleport(&mut self, guid: u64, step: super::relay::ScriptTeleport) -> bool {
+        self.ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(guid)
+            .is_some_and(|unit| step.apply(self.ctx, unit))
     }
 
     fn eventai_move_to(&mut self, guid: u64, selected: u64, step: super::model::PointMove) -> bool {
@@ -2322,6 +2387,10 @@ impl EventAiWorld for DatabaseWorld<'_> {
 
     fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32, with_delayed: bool) {
         crate::spell::interrupt_scripted(self.ctx, guid, spell_id, with_delayed);
+    }
+
+    fn eventai_escort(&mut self, guid: u64, leader: Option<u64>) -> bool {
+        super::movement::escort(self.ctx, guid, leader)
     }
 
     fn eventai_follow(&mut self, guid: u64, target: u64, follow: super::FollowInstruction) -> bool {
@@ -2602,6 +2671,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
             .queue(
                 self.ctx,
                 (actor.map_id, actor.instance_id),
+                source,
                 super::relay::SearchCenter::unit(self.ctx, &actor),
                 target,
                 catalogue_version,

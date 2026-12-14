@@ -907,6 +907,22 @@ pub enum CreatureInstruction {
     InterruptDelayedCasts(u32),
     /// Command 20 motion type 15: follow the provided target.
     Follow(FollowInstruction),
+    Teleport(super::relay::ScriptTeleport),
+    SetPvp(ScriptPvp),
+    SelectedQuestCredit(SelectedQuestCredit),
+    FollowEscort(bool),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SelectedQuestCredit {
+    pub request: crate::quest::EventAiQuestCredit,
+    pub target: InstructionTarget,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScriptPvp {
+    pub enabled: bool,
+    pub target: InstructionTarget,
 }
 
 /// vmangos `MotionMaster::MoveFollow`: the offset from both model edges, and the angle from the

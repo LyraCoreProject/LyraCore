@@ -1082,6 +1082,11 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
             id: animation_id(id)?,
             spawn: parse_u64(spawn)?,
         })),
+        ["follow-escort", enabled] => Ok(CreatureInstruction::FollowEscort(parse_bool(enabled)?)),
+        ["set-pvp", enabled, target] => Ok(CreatureInstruction::SetPvp(super::model::ScriptPvp {
+            enabled: parse_bool(enabled)?,
+            target: parse_target(target)?,
+        })),
         ["meeting-stone", area, target] => Ok(CreatureInstruction::MeetingStone(
             super::MeetingStoneInstruction {
                 area: nonzero_u32(area, "meeting stone area")?,
@@ -1232,6 +1237,9 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
             spell, permanent,
         )?)),
         ["interrupt-casts", spell] => Ok(CreatureInstruction::InterruptCasts(parse_u32(spell)?)),
+        ["teleport", map, x, y, z, o] => Ok(CreatureInstruction::Teleport(
+            super::relay::ScriptTeleport::parse(map, [x, y, z, o])?,
+        )),
         ["interrupt-casts", spell, "delayed"] => Ok(CreatureInstruction::InterruptDelayedCasts(
             parse_u32(spell)?,
         )),
@@ -1463,6 +1471,19 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
         ["fail-quest", quest] => Ok(CreatureInstruction::QuestCredit(
             crate::quest::EventAiQuestCredit::FailQuest(nonzero_u32(quest, "quest")?),
         )),
+        ["talk-credit", target] | ["fail-quest", _, target] => {
+            let request = if fields[0] == "talk-credit" {
+                crate::quest::EventAiQuestCredit::TalkCredit
+            } else {
+                crate::quest::EventAiQuestCredit::FailQuest(nonzero_u32(fields[1], "quest")?)
+            };
+            Ok(CreatureInstruction::SelectedQuestCredit(
+                super::model::SelectedQuestCredit {
+                    request,
+                    target: parse_target(target)?,
+                },
+            ))
+        }
         ["talk-credit"] => Ok(CreatureInstruction::QuestCredit(
             crate::quest::EventAiQuestCredit::TalkCredit,
         )),
@@ -2913,6 +2934,18 @@ mod tests {
     }
 
     #[test]
+    fn selected_quest_credit_keeps_the_opponent_instead_of_the_invoker() {
+        for wire in ["talk-credit:opponent", "fail-quest:41:opponent"] {
+            let CreatureInstruction::SelectedQuestCredit(credit) = parse_instruction(wire).unwrap()
+            else {
+                panic!("expected targeted credit");
+            };
+            assert_eq!(credit.target, InstructionTarget::CurrentOpponent);
+        }
+        assert!(parse_instruction("fail-quest:0:opponent").is_err());
+    }
+
+    #[test]
     fn relay_and_eventai_decode_quest_failure_and_talk_credit() {
         use crate::creatures::eventai::relay_control::RelayCreatureControl;
         use crate::quest::EventAiQuestCredit;
@@ -2961,6 +2994,15 @@ mod tests {
         assert!(RelayCreatureControl::parse(&["command-state", "2"]).is_err());
         assert!(RelayCreatureControl::parse(&["zone-combat", "2"]).is_err());
         assert!(RelayCreatureControl::parse(&["help", "-1"]).is_err());
+    }
+
+    #[test]
+    fn pvp_command_keeps_the_supplied_player_and_validates_the_flag() {
+        assert!(matches!(
+            parse_instruction("set-pvp:1:provided"),
+            Ok(CreatureInstruction::SetPvp(flag)) if flag.enabled && flag.target == InstructionTarget::ProvidedTarget
+        ));
+        assert!(parse_instruction("set-pvp:2:provided").is_err());
     }
 
     #[test]

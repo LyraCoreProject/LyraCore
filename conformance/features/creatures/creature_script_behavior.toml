@@ -43,6 +43,20 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/quest_gossip_scripts.rs", function = "a_group_escort_keeps_its_player_and_a_zone_script_flags_the_player", rung = "durable_module" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "mist_starts_following_and_clears_the_escort_before_respawning_on_failure", rung = "unit" },
+    { path = "module/src/creatures/eventai/movement.rs", function = "only_an_escort_restores_its_leader_and_trailing_position_on_evade", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "talk_and_failure_accept_object_pairs_swaps_and_selected_players", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay.rs", function = "talk_credit_needs_one_player_and_one_speaker_in_either_order", rung = "unit" },
+    { path = "module/src/creatures/darkshore_follow.rs", function = "only_a_resolved_kerlonian_leader_can_fail_the_group_on_death", rung = "unit" },
+    { path = "module/src/creatures/quest_releases.rs", function = "a_dead_leader_is_replaced_by_the_first_living_member_in_range", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "wildhammer_message_keeps_falstads_line_and_flags_the_player", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "teleport_keeps_the_source_pose_and_refuses_unsupported_options", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay.rs", function = "barthilas_teleports_inside_his_own_instance_and_faces_the_exit", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay/start_for_all.rs", function = "zone_starts_keep_pet_inclusion_separate_from_the_zone_id", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay/start_for_all.rs", function = "group_runs_the_original_leader_before_other_members_and_never_repeats_the_source", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "dragonslayer_keeps_the_speaker_as_target_even_without_a_waypoint_invoker", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "group_starts_pin_the_child_and_reject_missing_or_weighted_scripts", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "selarin_walks_and_speaks_to_terenthis_on_both_escort_rewards", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "falfindel_walks_once_and_the_forest_spirits_repeat_the_default_path", rung = "unit" },
     { path = "module/src/creatures/battle_standards.rs", function = "standards_keep_owner_flags_and_cast_the_captured_template_spell_after_the_visual", rung = "unit" },
@@ -561,12 +575,6 @@ symbol = "eventai_on_receive_emote"
 evidence = "creature_script_behavior step wave; vmangos d9173eca src/game/AI/CreatureEventAI.cpp:838 ReceiveEmote, src/game/Handlers/ChatHandler.cpp:752"
 
 [[known_gaps]]
-description = "Script command 6 (SCRIPT_COMMAND_TELEPORT_TO) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 10 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
-
-[[known_gaps]]
 description = "Command 12 prefers a named door, then the final GameObject target, then the source. An already activated door stays in use until reset."
 path = "module/src/gameobject.rs"
 symbol = "switch_door_from_relay"
@@ -651,7 +659,7 @@ symbol = "queue"
 evidence = "World Source 46417908, patch 10. Of 35 rows, 32 select creatures, two select GameObjects and Sethir 690902 selects players within 15 yards. Generic 48842 includes dead Incarcerators and movement 243501 searches 500 yards. See vmangos d9173eca Map::ScriptCommand_StartScriptForAll, AllWorldObjectsInRange and WorldObject::IsWithinDist."
 
 [[known_gaps]]
-description = "Command 70 can fail incomplete quests across a group. EventAI requires the original source and target. Delayed scripts accept swapped units, but other unsupported commands can still prevent an escort failure script from loading."
+description = "Command 70 accepts a selected player or a swapped original pair in EventAI and either player role in delayed scripts. EventAI still refuses swaps combined with a selector or condition. Unsupported sibling commands can prevent an escort failure script from loading."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "World Source 46417908, patch 10. All 22 rows are in generic_scripts. Scripts 590 and 12732 swap the initial parties. See vmangos ScriptCommands.cpp Map::ScriptCommand_FailQuest and Player::GroupEventFailHappens. Only online members with an incomplete quest fail, regardless of distance."
@@ -711,12 +719,6 @@ symbol = "load_from_script"
 evidence = "World Source 46417908, patch 10. Of 35 rows, eight generic_scripts commands name disabled goobers of entry 148998. The rest name ordinary placements. vmangos Map::LoadGameObjectSpawn returns resident objects unchanged, otherwise loads from spawn data in a loaded grid."
 
 [[known_gaps]]
-description = "Command 83 credits a conversation with a creature. Delayed scripts cannot use a GameObject as the other party, although vmangos accepts any non-player world object. EventAI requires the provided target."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. Six creature_ai_scripts rows, four gossip_scripts rows and event_scripts 9417. Gossip 3650 and 7170 swap the initial parties. Event 9417 searches for creature 15415 within 100 yards. See vmangos ScriptCommands.cpp Map::ScriptCommand_QuestCredit and Player::TalkedToCreature."
-
-[[known_gaps]]
 description = "Both compilers translate command 84 for a living creature and an existing nonzero gossip menu. Menu zero remains unsupported. A menu change alone does not add the new menu’s scripts to the imported gossip roots."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "set_gossip_menu"
@@ -727,12 +729,6 @@ description = "Command 85 dispatches the six EventAI death sends to the nearest 
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 12 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
-
-[[known_gaps]]
-description = "Script command 86 (SCRIPT_COMMAND_SET_PVP) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
 description = "Both compilers translate command 87 for doors and buttons selected by spawn or nearby entry. The Module infers activation from the template’s starting state, so a spawn with a different initial state can reset incorrectly."
@@ -753,28 +749,10 @@ symbol = "compile_command"
 evidence = "World Source 46417908, patch 10. All 83 rows are delayed. 75 select a GameObject guid, including 29 with final swap. Eight generic_scripts rows select a creature with target type 10 and require an object source for playback. See vmangos d9173eca Map::ScriptCommand_PlayCustomAnim and ScriptMgr.cpp animation bounds."
 
 [[known_gaps]]
-description = "Script command 90 (SCRIPT_COMMAND_START_SCRIPT_ON_GROUP) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 14 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
-
-[[known_gaps]]
 description = "Script command 91 (SCRIPT_COMMAND_LOAD_CREATURE_SPAWN) is refused by both the EventAI and delayed script compilers."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 19 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
-
-[[known_gaps]]
-description = "Script command 92 (SCRIPT_COMMAND_START_SCRIPT_ON_ZONE) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 5 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
-
-[[known_gaps]]
-description = "Script command 93 (SCRIPT_COMMAND_FOLLOW_ESCORT) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 6 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
 description = "The spell script table has no Relay import or table dispatch. The patch-10 source has 40 spell_scripts command rows. The mount_flourish Golden Trace records command 15 in spell_scripts 5784 as the follow-on cast of 31725."
@@ -883,12 +861,6 @@ description = "EventAI chooses the lowest GUID among qualifying friends for crow
 path = "module/src/creatures/eventai/combat.rs"
 symbol = "friendly_candidate"
 evidence = "vmangos d9173eca src/game/Objects/Unit.cpp Unit::FindFriendlyUnitCC uses UnitSearcher and Unit::FindFriendlyUnitMissingBuff returns the first list entry after VisitGridObjects. src/game/AI/CreatureEventAI.cpp CreatureEventAI::ProcessEvent calls both."
-
-[[known_gaps]]
-description = "A scripted quest follower cannot transfer leadership after its leader dies. vmangos chooses a living group member within 100 yards on the same map and remembers the replacement. If the follower dies during the quest with a resolvable leader, group members with the quest incomplete fail it."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "follow_authored"
-evidence = "Core c16fa4b8f lines 1732-1758 move toward a supplied point without a quest leader or replacement. module/src/creatures/eventai/edges.rs creature_ai_on_creature_death handles EventAI without a follower quest. vmangos d9173eca src/game/AI/ScriptedFollowerAI.cpp:18,101-128,337-361 FollowerAI::JustDied and GetLeaderForFollower."
 
 [[known_gaps]]
 description = "EventAI speech uses one base string for every listener. On aggro, a Dark Iron Raider (2149) says 'Get him!' even to a German client, which should receive 'Schnappt ihn!'"

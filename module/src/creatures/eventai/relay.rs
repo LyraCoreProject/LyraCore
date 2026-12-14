@@ -488,7 +488,72 @@ pub enum RelayInstruction {
     Follow(super::FollowInstruction),
     JoinPatrol(super::FollowInstruction),
     LeavePatrol,
-    RefreshPvp,
+    Teleport(ScriptTeleport),
+    SetPvp(bool),
+    FollowEscort(bool),
+    RestoreFaction,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScriptTeleport {
+    map: u32,
+    pose: super::HomePose,
+}
+
+impl ScriptTeleport {
+    pub(super) fn parse(map: &str, pose: [&str; 4]) -> Result<Self, String> {
+        let [x, y, z, o] = pose.map(parse_f32);
+        let pose = [x?, y?, z?, o?];
+        if !pose.into_iter().all(f32::is_finite) {
+            return Err("invalid teleport coordinate".into());
+        }
+        let [x, y, z, facing] = pose.map(f32::to_bits);
+        Ok(Self {
+            map: parse_u32(map)?,
+            pose: super::HomePose { x, y, z, facing },
+        })
+    }
+
+    // Unit::NearTeleportTo leaves a creature on its own map, even when the command names map 0.
+    fn place_creature(self, unit: &mut crate::WorldEntity, clock: crate::world::MoveClock) {
+        let point = self.pose.point();
+        unit.place(point.x, point.y, point.z, clock).unexplored();
+        unit.turn(f32::from_bits(self.pose.facing));
+        unit.leg_ends_ms = 0;
+    }
+
+    pub(super) fn apply(self, ctx: &ReducerContext, mut unit: crate::WorldEntity) -> bool {
+        if !unit.is_player() {
+            let clock = crate::world::MoveClock::realm(ctx, &unit, crate::time::now_ms_u32(ctx));
+            self.place_creature(&mut unit, clock);
+            crate::creatures::leg::park_facing(ctx, &unit, f32::from_bits(self.pose.facing));
+            unit.update(ctx);
+            return true;
+        }
+        let instance = if self.map == unit.map_id {
+            unit.instance_id
+        } else if crate::instance::is_dungeon_map(self.map) {
+            if crate::instance::raid_entry_refused(ctx, unit.guid, self.map) {
+                return false;
+            }
+            let Ok(run) = crate::instance::resolve_or_create_instance(ctx, unit.guid, self.map)
+            else {
+                return false;
+            };
+            run
+        } else {
+            0
+        };
+        let point = self.pose.point();
+        crate::world::teleport(
+            ctx,
+            unit.guid,
+            self.map,
+            instance,
+            [point.x, point.y, point.z, f32::from_bits(self.pose.facing)],
+        )
+        .is_ok()
+    }
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1541,6 +1606,10 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
     }
     let fields = encoded.split(':').collect::<Vec<_>>();
     match fields.as_slice() {
+        ["teleport", map, x, y, z, o] => Ok(RelayInstruction::Teleport(ScriptTeleport::parse(
+            map,
+            [x, y, z, o],
+        )?)),
         ["set-home" | "default-movement", ..] => {
             super::loader::parse_home_or_default(&fields).map(RelayInstruction::ScriptMovement)
         }
@@ -1569,7 +1638,6 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["join-patrol", offset, angle] if *angle != "random" => Ok(RelayInstruction::JoinPatrol(
             super::loader::parse_follow(offset, angle)?,
         )),
-        ["refresh-pvp"] => Ok(RelayInstruction::RefreshPvp),
         ["leave-patrol"] => Ok(RelayInstruction::LeavePatrol),
         ["follow", offset, angle] => Ok(RelayInstruction::Follow(super::loader::parse_follow(
             offset, angle,
@@ -1596,6 +1664,8 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["custom-anim", id] => Ok(RelayInstruction::CustomAnimation(
             crate::gameobject::script::animation_id(id)?,
         )),
+        ["follow-escort", enabled] => Ok(RelayInstruction::FollowEscort(parse_bool(enabled)?)),
+        ["set-pvp", enabled] => Ok(RelayInstruction::SetPvp(parse_bool(enabled)?)),
         ["meeting-stone", area] => Ok(RelayInstruction::MeetingStone(super::loader::nonzero_u32(
             area,
             "meeting stone area",
@@ -1681,6 +1751,7 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["set-active", enabled] => Ok(RelayInstruction::SetActive(RelayEnabled {
             enabled: parse_bool(enabled)?,
         })),
+        ["restore-faction"] => Ok(RelayInstruction::RestoreFaction),
         ["set-faction", faction, restoration] => Ok(RelayInstruction::SetFaction(RelayFaction {
             faction_template: parse_u32(faction)?,
             restoration: match *restoration {
@@ -2384,6 +2455,14 @@ fn apply_leaf(
     Ok(())
 }
 
+fn talk_pair(source: u64, target: u64, player: impl Fn(u64) -> bool) -> Option<(u64, u64)> {
+    match (player(source), player(target)) {
+        (true, false) if target != 0 => Some((source, target)),
+        (false, true) if source != 0 => Some((target, source)),
+        _ => None,
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 fn apply_leaf_for_pair(
     ctx: &ReducerContext,
@@ -2392,6 +2471,14 @@ fn apply_leaf_for_pair(
     target_guid: u64,
     instruction: &RelayInstruction,
 ) -> Result<(), String> {
+    use super::relay_control::RelayCreatureControl;
+    let player = || {
+        [target_guid, guid]
+            .into_iter()
+            .filter_map(|id| live_unit_in_run(ctx, run, id).ok())
+            .find(crate::WorldEntity::is_player)
+            .ok_or("relay requires a player target or source")
+    };
     match instruction {
         RelayInstruction::Talk(talk) | RelayInstruction::TalkAs(RelayTalkOverride { talk, .. }) => {
             if talk.broadcast_ids.is_empty() {
@@ -2450,17 +2537,12 @@ fn apply_leaf_for_pair(
                     event.event_id, event.command
                 )
             }),
+        RelayInstruction::SetPvp(enabled) => {
+            crate::pvp::script_flag(ctx, player()?, *enabled);
+            Ok(())
+        }
         RelayInstruction::CreateItem(_) | RelayInstruction::MeetingStone(_) => {
-            let player = [target_guid, guid]
-                .into_iter()
-                .find(|&id| {
-                    ctx.db
-                        .game_world_entity()
-                        .guid()
-                        .find(id)
-                        .is_some_and(|unit| unit.is_player())
-                })
-                .ok_or("relay requires a player target or source")?;
+            let player = player()?.guid;
             if let RelayInstruction::CreateItem(item) = instruction {
                 item.store(ctx, player);
             } else if let RelayInstruction::MeetingStone(area) = instruction {
@@ -2610,6 +2692,10 @@ fn apply_leaf_for_pair(
             crate::spell::interrupt_non_melee_spells(ctx, guid, *spell_id);
             Ok(())
         }
+        RelayInstruction::Teleport(step) => step
+            .apply(ctx, live_unit_in_run(ctx, run, guid)?)
+            .then_some(())
+            .ok_or_else(|| "script teleport refused".into()),
         RelayInstruction::InterruptDelayedCasts(spell_id) => {
             live_unit_in_run(ctx, run, guid)?;
             crate::spell::interrupt_scripted(ctx, guid, *spell_id, true);
@@ -2621,19 +2707,15 @@ fn apply_leaf_for_pair(
             live_unit_in_run(ctx, run, target_guid)?,
             *offset,
         ),
-        RelayInstruction::RefreshPvp => {
-            let player = [target_guid, guid]
-                .into_iter()
-                .filter_map(|id| live_unit_in_run(ctx, run, id).ok())
-                .find(|unit| unit.is_player())
-                .ok_or("refresh-pvp needs a player")?;
-            // The same five-minute refresh as accepting a PvP quest, without combat.
-            crate::pvp::accepted_pvp_quest(ctx, player.guid);
-            Ok(())
-        }
         RelayInstruction::LeavePatrol => {
             crate::creatures::u2_b::forget(ctx, guid);
             Ok(())
+        }
+        RelayInstruction::FollowEscort(enabled) => {
+            live_unit_in_run(ctx, run, guid)?;
+            super::movement::escort(ctx, guid, enabled.then_some(target_guid))
+                .then_some(())
+                .ok_or_else(|| "escort cannot follow that unit".into())
         }
         RelayInstruction::Follow(follow) => {
             live_unit_in_run(ctx, run, guid)?;
@@ -2651,16 +2733,29 @@ fn apply_leaf_for_pair(
             super::mobility::change_state(ctx, guid, |state| state.phase = phase);
             Ok(())
         }
+        RelayInstruction::CreatureControl(RelayCreatureControl::TalkCredit) => {
+            let (player, other) = talk_pair(guid, target_guid, |id| {
+                live_unit_in_run(ctx, run, id).is_ok_and(|unit| unit.is_player())
+            })
+            .ok_or("talk credit needs one player and one speaker")?;
+            let entry = live_unit_in_run(ctx, run, other)
+                .map(|unit| unit.entry)
+                .or_else(|_| live_gameobject_in_run(ctx, run, other).map(|go| go.template_entry))?;
+            crate::quest::script_talk(ctx, player, entry, other);
+            Ok(())
+        }
+        RelayInstruction::CreatureControl(RelayCreatureControl::FailQuest(quest)) => {
+            match crate::quest::fail_script_group(ctx, player()?.guid, *quest) {
+                crate::quest::QuestCreditOutcome::Applied => Ok(()),
+                crate::quest::QuestCreditOutcome::Refused => Err("quest failure refused".into()),
+            }
+        }
         RelayInstruction::CreatureControl(control) => {
-            use super::relay_control::RelayCreatureControl;
             let source = live_unit_in_run(ctx, run, guid)?;
             if source.is_player()
                 && !matches!(
                     control,
-                    RelayCreatureControl::KillCredit(_)
-                        | RelayCreatureControl::GroupKillCredit(_)
-                        | RelayCreatureControl::FailQuest(_)
-                        | RelayCreatureControl::TalkCredit
+                    RelayCreatureControl::KillCredit(_) | RelayCreatureControl::GroupKillCredit(_)
                 )
             {
                 return Err("script control source must be a creature".into());
@@ -2759,6 +2854,7 @@ fn apply_leaf_for_pair(
         RelayInstruction::StartForAll(start) => start.queue(
             ctx,
             (run.map_id, run.instance_id),
+            guid,
             search_center(ctx, run, guid)?,
             target_guid,
             run.catalogue_version,
@@ -2801,6 +2897,18 @@ fn apply_leaf_for_pair(
         .ok_or_else(|| format!("cannot start waypoints for {guid}")),
         RelayInstruction::SetMovement(movement) => {
             super::movement::apply_relay_idle(ctx, guid, movement.idle, movement.forced)
+        }
+        RelayInstruction::RestoreFaction => {
+            use crate::creatures::presentation::game_creature_relay_temporary_faction;
+            if live_unit_in_run(ctx, run, guid)?.is_player() {
+                return Err("faction restoration requires a creature".into());
+            }
+            ctx.db
+                .game_creature_relay_temporary_faction()
+                .creature_guid()
+                .delete(guid);
+            crate::creatures::presentation::restore_faction(ctx, guid);
+            Ok(())
         }
         RelayInstruction::SetFaction(faction) => {
             crate::creatures::presentation::apply_relay_faction(
@@ -4133,9 +4241,37 @@ mod tests {
             RelayInstruction::LeavePatrol
         );
         assert_eq!(
-            parse_instruction("refresh-pvp").unwrap(),
-            RelayInstruction::RefreshPvp
+            parse_instruction("set-pvp:1").unwrap(),
+            RelayInstruction::SetPvp(true)
         );
+    }
+
+    #[test]
+    fn talk_credit_needs_one_player_and_one_speaker_in_either_order() {
+        let player = |id| id == 7 || id == 8;
+        assert_eq!(talk_pair(7, 12, player), Some((7, 12)));
+        assert_eq!(talk_pair(12, 7, player), Some((7, 12)));
+        assert_eq!(talk_pair(7, 8, player), None);
+        assert_eq!(talk_pair(7, 0, player), None);
+        assert_eq!(talk_pair(11, 12, player), None);
+    }
+
+    #[test]
+    fn barthilas_teleports_inside_his_own_instance_and_faces_the_exit() {
+        let RelayInstruction::Teleport(step) =
+            parse_instruction("teleport:0:4068.74:-3535.97:122.825:2.47837").unwrap()
+        else {
+            panic!("expected teleport");
+        };
+        let mut unit = crate::WorldEntity::blank(11, 329, 77, [0.; 4]);
+        unit.leg_ends_ms = 9000;
+        step.place_creature(&mut unit, crate::world::MoveClock::At(10));
+        assert_eq!((unit.map_id, unit.instance_id), (329, 77));
+        let mut expected =
+            crate::WorldEntity::blank(11, 329, 77, [4068.74, -3535.97, 122.825, 2.47837]);
+        expected.last_move_ms = 10;
+        assert!(unit == expected);
+        assert!(parse_instruction("teleport:0:NaN:0:1:2").is_err());
     }
 
     fn step(offset_ms: u32, instruction: RelayInstruction) -> RelayStep {
