@@ -1448,6 +1448,12 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
                 },
             },
         )),
+        ["max-mana", max] => Ok(CreatureInstruction::Presentation(
+            CreaturePresentationInstruction::SetMaxMana(parse_u32(max)?),
+        )),
+        ["attack-power", ap] => Ok(CreatureInstruction::Presentation(
+            CreaturePresentationInstruction::SetAttackPower(parse_u32(ap)?),
+        )),
         ["mana", "empty"] => Ok(CreatureInstruction::Presentation(
             CreaturePresentationInstruction::EmptyMana,
         )),

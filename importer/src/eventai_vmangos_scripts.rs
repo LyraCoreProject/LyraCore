@@ -825,6 +825,10 @@ impl Compiling<'_> {
             2 | 4 if a == 9 && self.actor.kind() == Kind::GameObject => {
                 gameobject_command(source, c)
             }
+            2 if a == 147 && b <= 3 && no_extra => {
+                self.creature_acts()?;
+                Ok(format!("set-npc-flags:{b}"))
+            }
             4 if d <= 2 => {
                 let (field, named) = match a {
                     46 => ("unit", super::SCRIPT_UNIT_FLAGS),
@@ -4600,6 +4604,18 @@ mod tests {
                 [format!("source>optional-selected,{expected}")]
             );
         }
+    }
+
+    #[test]
+    fn mathredis_replaces_gossip_with_questgiver_and_back() {
+        let script = [step(2, [147, 1, 0, 0]), step(2, [147, 2, 0, 0])];
+        assert_eq!(
+            compiled(&source(), &script).unwrap(),
+            [
+                "source>optional-selected,set-npc-flags:1",
+                "source>optional-selected,set-npc-flags:2",
+            ]
+        );
     }
 
     #[test]
