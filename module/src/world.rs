@@ -973,7 +973,21 @@ pub(crate) fn apply_movement_update(
     relay_body: Option<RelayedMotion<'_>>,
 ) -> Result<(), String> {
     crate::geometry_generation::with_active_generations(|| {
-        apply_movement(ctx, mover, opcode, movement, relay_body)
+        apply_movement(ctx, mover, opcode, movement, relay_body, false)
+    })
+}
+
+/// A matched spline receipt ends server movement. Its final pose must be persisted
+/// even when it arrives as a short heartbeat in the same tick as the launch.
+pub(crate) fn complete_spline(
+    ctx: &ReducerContext,
+    mover: WorldEntity,
+    opcode: u16,
+    movement: &ClientMovement,
+    relay: RelayedMotion<'_>,
+) -> Result<(), String> {
+    crate::geometry_generation::with_active_generations(|| {
+        apply_movement(ctx, mover, opcode, movement, Some(relay), true)
     })
 }
 
@@ -983,6 +997,7 @@ fn apply_movement(
     opcode: u16,
     movement: &ClientMovement,
     relay_body: Option<RelayedMotion<'_>>,
+    spline_done: bool,
 ) -> Result<(), String> {
     let info = movement.info();
     let (x, y, z) = (info.position.x, info.position.y, info.position.z);
@@ -990,14 +1005,14 @@ fn apply_movement(
     if mover.instance_id != 0 && crate::battleground::match_ended(ctx, mover.guid) {
         return Ok(());
     }
-    if crate::taxi::is_in_flight(ctx, mover.guid) {
+    if !spline_done && crate::taxi::is_in_flight(ctx, mover.guid) {
         return Ok(());
     }
     if mover.dead && mover.player_flags & lyracore_shared::constants::player_flags::GHOST == 0 {
         return Ok(());
     }
     // vmangos drops a packet for a mover the server moves.
-    if crate::spell::charm::moves_on_its_own(ctx, &mover) {
+    if !spline_done && crate::spell::charm::moves_on_its_own(ctx, &mover) {
         return Ok(());
     }
 
@@ -1010,7 +1025,7 @@ fn apply_movement(
         return Ok(());
     }
 
-    if !valid_movement(mover.last_move_ms, movement) {
+    if !spline_done && !valid_movement(mover.last_move_ms, movement) {
         return Ok(());
     }
 
@@ -1085,18 +1100,19 @@ fn apply_movement(
     }
 
     let in_void = mover.is_player() && z < -500.0 && !crate::auth::is_game_master(ctx, mover_guid);
-    let mover = if snapshot_needs_persist(
-        opcode,
-        grid_x != old_gx || grid_y != old_gy,
-        mover.movement_flags != old_flags,
-        in_void
-            || rose
-            || ends_emote
-            || mover.resting != old_resting
-            || mover.health != old_health
-            || (mover.unit_flags, mover.player_flags) != old_pvp_state,
-        drift_sq,
-    ) {
+    let mover = if spline_done
+        || snapshot_needs_persist(
+            opcode,
+            grid_x != old_gx || grid_y != old_gy,
+            mover.movement_flags != old_flags,
+            in_void
+                || rose
+                || ends_emote
+                || mover.resting != old_resting
+                || mover.health != old_health
+                || (mover.unit_flags, mover.player_flags) != old_pvp_state,
+            drift_sq,
+        ) {
         mover.update(ctx)
     } else {
         mover

@@ -2066,6 +2066,7 @@ pub(super) mod fixture_parts {
                 teleport_started_micros: 0,
                 teleport_origin: None,
                 movement_orders: None,
+                pending_spline: None,
                 current_banker_guid: 0,
                 release_timer: false,
                 cinematic_active: false,

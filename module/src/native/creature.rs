@@ -147,6 +147,20 @@ pub(crate) fn spline_changed(ctx: &ReducerContext, row: &CreatureSpline) {
         return;
     }
     if let Some(packet) = packet(row, None) {
+        let controller = if lyracore_shared::guid::is_unit(row.guid) {
+            crate::spell::charm::possessor_of(ctx, row.guid)
+        } else {
+            Some(row.guid)
+        };
+        if let Some(controller) = controller {
+            super::spline::launched(
+                ctx,
+                controller,
+                row.guid,
+                row.spline_id,
+                [row.dx, row.dy, row.dz],
+            );
+        }
         super::visibility::broadcast(ctx, row.guid, packet.opcode, packet.body, false);
     } else {
         spacetimedb::log::warn!(

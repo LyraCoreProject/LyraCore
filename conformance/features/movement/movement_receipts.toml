@@ -76,11 +76,10 @@ path = "module/src/native/spell.rs"
 function = "sprint_starts_recovery_from_spell_go_without_a_cooldown_packet"
 rung = "unit"
 
-[[known_gaps]]
-description = "LyraCore ignores CMSG_MOVE_SPLINE_DONE. vmangos consumes the pending completion once, relocates the mover and sends observers a heartbeat or stop according to its movement flags."
-path = "module/src/native/unavailable.rs"
-symbol = "is_ignored"
-evidence = "Source reading at d9173eca. MovementHandler.cpp WorldSession::HandleMoveSplineDoneOpcode matches the active mover and spline id, clears SetSplineDonePending and calls HandleMoverRelocation before SendMovementMessageToSet."
+[[tests]]
+path = "module/src/native/spline.rs"
+function = "only_the_latest_mover_spline_finishes_once_and_relays_its_gait"
+rung = "unit"
 
 [[known_gaps]]
 description = "Forced speeds, hover, feather fall, root, water walking and knockback share a controller session counter. Teleport still uses a separate counter. Unanswered orders expire lazily after four seconds without broadcasting the final flag state or extending the deadline during teleports."
