@@ -66,10 +66,11 @@ pub(crate) enum CallKind {
     /// A kill on a World Shard found the Group's master offline.
     OfflineMaster = 70,
     GroupReputation = 71,
+    QuestShare = 72,
 }
 
 impl CallKind {
-    const ALL: [Self; 25] = [
+    const ALL: [Self; 26] = [
         Self::PackageCreation,
         Self::PackageGuild,
         Self::PackageRelocation,
@@ -95,6 +96,7 @@ impl CallKind {
         Self::SoloKill,
         Self::OfflineMaster,
         Self::GroupReputation,
+        Self::QuestShare,
     ];
 
     fn of(kind: u16) -> Option<Self> {
@@ -280,6 +282,7 @@ fn apply(ctx: &ReducerContext, kind: u16, payload: &[u8]) -> Result<(), String> 
         CallKind::TransferResolve => transfer_resolve::apply(ctx, decode(payload)?),
         CallKind::TicketNotice => decode::<super::ticket::TicketNotice>(payload)?.apply(ctx),
         CallKind::AreaAlert => super::pvp::apply_alert(ctx, decode(payload)?),
+        CallKind::QuestShare => decode::<super::quest::remote::Message>(payload)?.apply(ctx),
         CallKind::OfflineMaster => realm_party::apply_offline_master(ctx, decode(payload)?),
         CallKind::GroupReputation => {
             super::pvp::remote_kill::apply_reputation(ctx, decode(payload)?)
@@ -423,7 +426,7 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
             }
             Err(error) => error,
         },
-        Some(CallKind::OfflineMaster) => {
+        Some(CallKind::OfflineMaster | CallKind::QuestShare) => {
             return match outcome {
                 Outcome::Undelivered(_) => Answer::Resend,
                 _ => Answer::Settled,
@@ -516,6 +519,9 @@ fn subject(call: &PeerCall) -> String {
         Some(CallKind::Battleground) => {
             decode::<super::battleground::route::Message>(&call.payload)
                 .map(|message| message.subject())
+        }
+        Some(CallKind::QuestShare) => {
+            decode::<super::quest::remote::Message>(&call.payload).map(|message| message.subject())
         }
         Some(CallKind::OfflineMaster) => {
             decode::<realm_party::OfflineMaster>(&call.payload).map(|message| message.subject())
