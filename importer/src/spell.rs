@@ -1425,8 +1425,14 @@ fn push_spell_effect_rows(
             } else {
                 effect_id - 87
             }
-        } else if kind == E_SCRIPTED && matches!(effect_id, 46 | 77 | 84 | 91 | 116) {
-            // Keep script dispatch, safe recall, immunity and battleground corpse skinning distinct.
+        } else if (kind == E_OPEN_LOCK && effect_id == 59)
+            || (kind == E_SCRIPTED
+                && matches!(
+                    effect_id,
+                    28 | 41 | 42 | 46 | 50 | 76 | 77 | 84 | 91 | 104..=107 | 111 | 112 | 116 | 125
+                ))
+        {
+            // Script dispatch and SpellLogExecute need the original DBC effect number.
             effect_id
         } else if matches!(kind, A_FLAG | A_CONTROL)
             // Minor Tremor names this source, not every kind of power tick.
@@ -1503,7 +1509,7 @@ fn push_spell_effect_rows(
         let enters_combat = header.overrides.is_some_and(|spell| spell.enters_combat);
 
         let mode = unit_selection_from_pair(s.implicit_target_a[i], s.implicit_target_b[i]);
-        if matches!(mode, 15 | 20 | 24 | 30) {
+        if matches!(mode, 7 | 8 | 15 | 20 | 24 | 30) {
             area_modes.push((spell_id, effect_index, mode as u8));
         }
         effect_rows.push(GameSpellEffect {
@@ -1821,6 +1827,9 @@ fn resolve_effect_kind(
             || (matches!(s.id, 1122 | 24670) && effect_id == 112)
         {
             (E_SCRIPTED, (s.effect_misc_value[i] as i32, P_ENTRY))
+        } else if effect_id == 111 {
+            // Negative slots address all equipment (-1) or inventory as well (-2).
+            (k, (s.effect_misc_value[i] as i32, P_RAW))
         } else if k == E_RESURRECT && effect_id == 113 {
             // EffectResurrectNew carries flat mana even when the amount is zero.
             (k, (s.effect_misc_value[i] as i32, P_FLAT_MANA))
@@ -1983,7 +1992,7 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
         {
             T_SCRIPTED
         }
-        E_THREAT if target == T_AREA_ENEMY => target,
+        E_THREAT if matches!(target, T_AREA_ENEMY | T_AREA_NOT_HOSTILE) => target,
         E_CHARGE | E_JUDGEMENT | E_PICKPOCKET | E_INTERRUPT | E_NEXT_SWING | E_TAUNT | E_THREAT
         | E_TAME_CREATURE => T_TARGET_ENEMY,
         E_RESURRECT => T_TARGET_ALLY,
@@ -4519,6 +4528,22 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn execute_logs_keep_lock_variants_scripted_summons_and_signed_durability_slots() {
+        for effect in [33, 59, 41, 42, 76, 111, 112, 125] {
+            let mut dbc = fixture_tables();
+            dbc.spells[0].effect = [effect, 0, 0];
+            dbc.spells[0].effect_aura = [0; 3];
+            dbc.spells[0].effect_misc_value[0] = if effect == 111 { (-2i32) as u32 } else { 1 };
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            let row = first_effect(&rows, dbc.spells[0].id);
+            assert_eq!(row.p1, if effect == 33 { 0 } else { effect });
+            if effect == 111 {
+                assert_eq!(row.p0, -2);
+            }
+        }
+    }
+
+    #[test]
     fn instakill_and_spawn_keep_their_source_kind_for_spell_go_ordering() {
         for effect in [EFFECT_INSTAKILL, 46] {
             let mut dbc = fixture_tables();
@@ -6826,17 +6851,20 @@ pub(crate) mod tests {
 
     #[test]
     fn database_teleports_with_script_area_targets_select_the_area() {
-        let mut dbc = fixture_tables();
-        dbc.spells = vec![Spell {
-            id: 1,
-            effect: [5, 0, 0],
-            implicit_target_a: [17, 0, 0],
-            implicit_target_b: [7, 0, 0],
-            ..Default::default()
-        }];
-        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
-        assert_eq!(rows.effects[0].kind, E_TELEPORT_UNITS);
-        assert_eq!(rows.effects[0].target, T_AREA_NOT_HOSTILE);
+        for mode in [7, 8] {
+            let mut dbc = fixture_tables();
+            dbc.spells = vec![Spell {
+                id: 1,
+                effect: [5, 0, 0],
+                implicit_target_a: [17, 0, 0],
+                implicit_target_b: [mode, 0, 0],
+                ..Default::default()
+            }];
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            assert_eq!(rows.area_modes, [(1, 0, mode as u8)]);
+            assert_eq!(rows.effects[0].kind, E_TELEPORT_UNITS);
+            assert_eq!(rows.effects[0].target, T_AREA_NOT_HOSTILE);
+        }
     }
 
     #[test]
@@ -7090,7 +7118,7 @@ pub(crate) mod tests {
             ..Default::default()
         };
         let mut dbc = fixture_tables();
-        dbc.spells = vec![spell(5729, 22, 15), spell(20736, 6, 0)];
+        dbc.spells = vec![spell(5729, 22, 15), spell(20736, 6, 0), spell(8913, 22, 7)];
         let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
         let effect = |id| {
             let effect = rows.effects.iter().find(|e| e.spell_id == id).unwrap();
@@ -7098,6 +7126,11 @@ pub(crate) mod tests {
         };
         assert_eq!(effect(5729), (E_THREAT, T_AREA_ENEMY));
         assert_eq!(effect(20736), (E_THREAT, T_TARGET_ENEMY));
+        assert!(matches!(
+            effect(8913),
+            (E_THREAT, T_AREA_ENEMY | T_AREA_NOT_HOSTILE)
+        ));
+        assert!(rows.area_modes.contains(&(8913, 0, 7)));
     }
 
     #[test]

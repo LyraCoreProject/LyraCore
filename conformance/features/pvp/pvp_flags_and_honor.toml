@@ -456,12 +456,22 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/honor/mod.rs"
-function = "a_withheld_week_rolls_the_counters_and_leaves_rank_points_alone"
+function = "a_realm_award_preserves_kills_and_rank_losses_after_the_snapshot"
 rung = "unit"
 
 [[tests]]
-path = "module/src/honor/standing.rs"
-function = "a_withheld_pass_gives_no_standing_and_changes_no_rank_points"
+path = "module/src/honor/mod.rs"
+function = "a_realm_pool_combines_worlds_before_ranking_and_selecting_city_protectors"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/realm_honor.rs"
+function = "all_worlds_must_report_even_when_empty_and_pages_count_once_in_any_order"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/realm_honor.rs"
+function = "honor_waits_for_transfers_and_retries_only_uncommitted_calls"
 rung = "unit"
 
 [[tests]]
@@ -579,12 +589,6 @@ id = "last_day_dishonorable_kills_counted_once"
 result = "A Dishonorable Kill on the last day of an Honor Week counts once in the lifetime total after the weekly pass. The Reference Server shows it twice until the next weekly pass."
 reason = "FlushRankPoints adds the week's Dishonorable Kills to honor_stored_dk and keeps the last day's records for the Yesterday line; HonorMgr::Update then counts every kept Dishonorable Kill record again, whatever its date."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/HonorMgr.cpp"
-
-[[known_gaps]]
-description = "On a split Realm no Character earns or loses rank points in the weekly pass. A Shard with a Shard role holds only part of each team, so its pass moves the week to last week and the kills into the lifetime counts, but gives standing 0 and neither awards nor decays rank points; the Honor Rank changes only through Dishonorable Kills. A Character in a Transfer at the roll is closed by the destination's next nightly roll. vmangos ranks every Character of a team in one pool."
-path = "module/src/honor/mod.rs"
-symbol = "standings"
-evidence = "At d9173eca, HonorMgr.cpp HonorMaintenancer::LoadWeeklyScores reads every row of character_honor_cp and characters. honor/mod.rs standings withholds the pass when peer::role names a role, because per-Shard standings pay inflated rank points: a pool of one earns 3000 for any 15 kills. No Peer Call carries a week's scores to the Realm Shard or the standings back."
 
 # vmangos d9173eca Object.cpp:828-835 BuildValuesUpdate.
 [[tests]]

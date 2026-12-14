@@ -6,6 +6,7 @@ mod holiday;
 mod summon;
 mod threat;
 
+use lyracore_protocol::codec::ExecuteLog;
 use lyracore_shared::packing::power_type;
 use lyracore_shared::spell::taxonomy::{A_FLAG, E_DAMAGE, E_RESURRECT, E_SCRIPTED, E_TRIGGER};
 use spacetimedb::{log, ReducerContext};
@@ -631,20 +632,21 @@ fn clear(ctx: &ReducerContext, target: u64, ids: &[u32]) {
 
 // The two raid drains have fixed base points, one die side, and a 2.0 multiplier.
 // Their second effect sends the visual back even if the drain found no mana.
-fn drain_mana(ctx: &ReducerContext, effect: &SpellEffect, caster: u64, target: u64) {
+fn drain_mana(
+    ctx: &ReducerContext,
+    effect: &SpellEffect,
+    caster: u64,
+    target: u64,
+) -> Option<ExecuteLog> {
     use crate::game_spell;
     use crate::spell::bonuses;
 
     let units = ctx.db.game_world_entity();
-    let Some(mut victim) = units.guid().find(target) else {
-        return;
-    };
+    let mut victim = units.guid().find(target)?;
     if victim.dead || victim.power_type() != power_type::MANA || effect.base_points < 0 {
-        return;
+        return None;
     }
-    let Some(header) = ctx.db.game_spell().spell_id().find(effect.spell_id) else {
-        return;
-    };
+    let header = ctx.db.game_spell().spell_id().find(effect.spell_id)?;
     let done = bonuses::spell_damage_done_float(
         ctx,
         &header,
@@ -664,6 +666,12 @@ fn drain_mana(ctx: &ReducerContext, effect: &SpellEffect, caster: u64, target: u
             source.update(ctx);
         }
     }
+    Some(ExecuteLog::PowerDrain {
+        guid: target,
+        amount: drained,
+        power: power_type::MANA,
+        multiplier: if caster == target { 0.0 } else { 2.0 },
+    })
 }
 
 fn brazier_flags(flags: u32) -> u32 {
@@ -715,6 +723,7 @@ pub(super) fn apply(
     item_target: Option<u64>,
     points: i32,
     dest: Option<(f32, f32, f32)>,
+    execute: &mut Vec<ExecuteLog>,
 ) -> bool {
     use Outcome::*;
     let caster = script_caster(e.spell_id, e.effect_index, immediate, original);
@@ -763,6 +772,7 @@ pub(super) fn apply(
             e,
             summon::Summon::Wild(e.p0 as u32, None),
             dest,
+            execute,
         );
         return true;
     }
@@ -925,7 +935,7 @@ pub(super) fn apply(
             return crate::encounter::dungeons::thermaplugg::activate(ctx, target);
         }
         SandTrap => {
-            summon::sand_trap(ctx, caster);
+            summon::sand_trap(ctx, caster, e, execute);
             return true;
         }
         ConjureRift => return crate::creatures::remulos::conjure_rift(ctx, caster),
@@ -935,11 +945,11 @@ pub(super) fn apply(
             return false;
         }
         HarvestEgg => {
-            summon::harvest_egg(ctx, caster, e);
+            summon::harvest_egg(ctx, caster, e, execute);
             return true;
         }
         Summon(child) => {
-            summon::place(ctx, caster, original, e, child, dest);
+            summon::place(ctx, caster, original, e, child, dest, execute);
             return true;
         }
         MergeOozes => {
@@ -947,7 +957,7 @@ pub(super) fn apply(
             return true;
         }
         DrainMana => {
-            drain_mana(ctx, e, caster, target);
+            execute.extend(drain_mana(ctx, e, caster, target));
             return true;
         }
         Snowball => {

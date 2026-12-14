@@ -904,31 +904,33 @@ negative for a Dishonorable Kill.
 
 `game_honor_roll_schedule` is one interval row that fires `roll_honor` every minute, as vmangos
 `HonorMaintenancer::CheckMaintenanceDay` looks at the day once a minute. A firing returns at once
-unless the UTC day differs from the row's `rolled_day`. Then it rolls and writes the new day to the
-row as its last write. The row is an interval and not a one-shot that re-arms itself: SpacetimeDB
+unless the configured local day differs from the row's `rolled_day`. The roll ends by writing
+the new day to the row. The row is an interval and not a one-shot that re-arms itself: SpacetimeDB
 2.14 deletes a fired one-shot row even when the reducer traps
 ([Taxi route clock migration](danger-zones.md#taxi-route-clock-migration)), which would end every
 later roll. A trapped roll leaves `rolled_day` as it was and runs again a minute later. A row armed
 anew has `rolled_day` 0, so its first firing rolls.
 
 A roll closes the Honor Week of every row whose `week_start_day` lies before the current week's
-Wednesday, as `HonorMaintenancer::DoMaintenance` does at the first start after the week ends. The
-open week becomes last week and its kills join the lifetime counts. On a Realm of one Shard,
+maintenance day (Wednesday by default). As in `HonorMaintenancer::DoMaintenance`, the open week
+becomes last week and its kills join the lifetime counts. With the default settings,
 Characters with at least 15 honorable kills in the week stand by week honor, one pool per team.
-Equal scores earn equal points and take consecutive places. LyraCore keeps input order for ties,
+Equal scores earn equal points and take consecutive places. LyraCore uses GUID order for ties,
 whose order vmangos leaves unspecified. A fifth of the old rank points decays, a net loss
 is halved and capped at 2500, and the Character's level caps the result. A Character below 15 kills
 only decays, and a row that missed several weeks decays once for each. The roll then sends every
 Character with a World Session its Honor tab for the new day; vmangos shows it at the Player's next
 save.
 
-A Shard with a Shard role is part of a split Realm and holds only some of each team's Characters.
-Standings among them would pay too much: a pool of one earns 3000 rank points for any 15 kills, and
-the highest rank is permanent and opens rank gear. So such a Shard closes the day and the week as
-above but gives standing 0 and neither awards nor decays rank points, until a pass over the whole
-Realm exists. A Dishonorable Kill still costs rank points at once. `week_start_day` keeps a
-Character that crosses Shards around the roll from being closed twice. A Character in a Transfer at
-the roll is skipped, and the destination's next nightly roll closes it.
+On a split Realm, the default World's calendar and settings govern the weekly pass.
+`game_honor_round` on the Realm tracks the participating Worlds and which pages remain.
+Each World drains Transfers of participating Characters and records its readiness in
+`game_honor_snapshot`. Once all are ready, each World rotates its counters and sends its
+scores in pages of up to 1024 Characters. Even an empty World sends one page. The Realm stores
+the pages in `game_honor_scores` until all have arrived, then ranks the combined pool and
+queues awards and City Protector titles in the same transaction that removes the pages.
+Each World applies each award page once, preserves new kills and rank losses since the snapshot,
+and lets participating Characters transfer again after the last page arrives.
 `game_character_honor` crosses with its Character; `game_honor_damage` does not.
 
 LyraCore leaves vmangos in three results, recorded as Deliberate Deviations in
@@ -1890,6 +1892,8 @@ The other tables are runtime state and belong to the Shard:
 - `game_battleground_queue_player` is a Character's place in one queue, with the pose it returns
   to. A Character holds at most one row per `kind` and three in all, one per `queue_slot`.
   `offline_since_micros` is nonzero while the Character holds no World Session.
+  On remote acceptance, `admitted_from`, `admitted_connection` and `admitted_until_micros` bind
+  the seat to the source World Session through the World Port deadline.
 - `game_battleground_wait` keeps the last ten waits of one side of one queue. `key` is
   `kind << 16 | bracket << 8 | side`.
 - `game_battleground` is a battleground in play, keyed by its Instance. `status` moves from
@@ -1929,8 +1933,10 @@ The other tables are runtime state and belong to the Shard:
 `game_battleground_entry_point`, `game_battleground_queue_player`, `game_battleground_player`,
 `game_battleground_opening` and `game_battleground_score` are Character-owned. Deleting a Character
 clears its entry point and removes it from its queues, its battleground and the final scoreboard.
-None of these rows travels in a Character Transfer. Battlegrounds run only on a Realm of one
-Shard, where no Transfer happens.
+These rows stay on their Shard. The match host preserves queue places around both Transfer
+sweeps, including the invitation consumed by an arriving Character. The Realm's deletion report
+removes a deleted Character's remaining places on a remote host. See
+[Battlegrounds](instance-lifecycle.md#battlegrounds).
 
 ### Global cooldowns (`module/src/spell/tables.rs`)
 

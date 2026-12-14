@@ -1719,11 +1719,36 @@ path = "crates/lyracore-protocol/src/codec/combat.rs"
 function = "execute_log_groups_happiness_drain_and_pet_dismissal_by_effect_index"
 rung = "unit"
 
-[[known_gaps]]
-description = "Execute logs still omit some object summons, open lock, durability damage and other scripted effects."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_effect"
-evidence = "At d9173eca, SpellEffects.cpp records the created object GUID for these summons and logs other successful effects. Heal and energize execute blocks are compiled only through client build 1.9.4. Build 5875 uses their separate packets."
+# vmangos d9173eca SpellEffects.cpp and Server/Packets/Spell.cpp, build 5875.
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/combat.rs"
+function = "execute_log_writes_durability_sentinels_and_full_object_guids"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "execute_logs_keep_lock_variants_scripted_summons_and_signed_durability_slots"
+rung = "unit"
+
+[[tests]]
+path = "module/src/items/lockpicking.rs"
+function = "open_lock_logs_the_imported_variant_index_and_actual_target"
+rung = "unit"
+
+[[tests]]
+path = "module/src/items/ops.rs"
+function = "durability_damage_uses_signed_points_and_clamps_at_both_ends"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/scripted_effect/summon.rs"
+function = "scripted_summons_log_the_created_guid_only_for_summon_effects"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "execute_logs_keep_scripted_spawn_order_and_skip_hidden_or_damaging_casts"
+rung = "unit"
 
 [[tests]]
 path = "module/src/spell/cast/resolve.rs"
@@ -1785,11 +1810,30 @@ path = "module/src/spell/cast/targeting.rs"
 function = "only_moving_player_source_areas_party_and_forward_cones_gain_leeway"
 rung = "unit"
 
-[[known_gaps]]
-description = "Script areas (targets 7 and 8) use named exceptions instead of importing spell_script_target and its effect masks. Target 30 uses a unit as the source even for a GameObject world buff. The Module has no independent GM visibility switch and area spells also spare entities whose damage immunity was set directly. Chain visibility uses the available concealment state."
+[[tests]]
+path = "importer/src/world_import_spellmeta.rs"
+function = "script_targets_keep_active_entries_and_inverse_masks"
+rung = "unit"
+
+[[tests]]
 path = "module/src/spell/cast/targeting.rs"
-symbol = "select_targets"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp SpellNotifierCreatureAndPlayer skips a unit out of line of sight unless SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT and adds GetCombatReach to the radius for a unit no Character controls; SetTargetMap adds GetLeewayBonusRadius for targets 15, 20 and 24, fills targets 2 and 6 by chain jumps of at most 10 yd, searched within the radius plus 10 yd per jump for a spell that is not melee, checked for line of sight between jumps unless SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT and for SPELL_ATTR_EX3_ONLY_ON_PLAYER, and targets 7 and 8 from spell_script_target. SetTargetMap fills TARGET_ENUM_UNITS_ENEMY_WITHIN_CASTER_RANGE (36) with SPELL_TARGETS_HOSTILE. importer/src/spell.rs resolve_target maps 24 and 54 to T_CONE_ENEMY and 36 to T_AREA_ENEMY_AT_CASTER. spell_template at build 5875 in the vmangos 4641790 snapshot, counted by query: target 54 in 12 effects of 11 spells, target 36 in 5 effects of 5 spells as target A."
+function = "script_area_masks_select_live_units_corpses_and_players_per_effect"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/object.rs"
+function = "a_world_buff_checks_three_dimensional_range_from_the_object"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/targeting.rs"
+function = "gm_visibility_blocks_help_and_harm_while_damage_immunity_does_not_hide_a_player"
+rung = "unit"
+
+[[tests]]
+path = "module/src/gm.rs"
+function = "gm_visibility_is_a_separate_staff_command"
+rung = "unit"
 
 [[tests]]
 path = "module/src/combat/area_target.rs"

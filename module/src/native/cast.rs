@@ -403,6 +403,18 @@ pub(super) fn receive(
                 if let Some(bobber) = crate::gameobject::fishing::cast(ctx, &caster, row)? {
                     super::aura::channel_started(ctx, guid, spell, row.duration_ms);
                     super::aura::channel_values(ctx, guid, Some(bobber), spell);
+                    if let Some(effect) = effects.iter().find(|e| e.kind == E_FISH) {
+                        let entry = codec::ExecuteLog::Target {
+                            effect: 50,
+                            guid: super::object::client_id(ctx, bobber),
+                        };
+                        super::spell::execute_log(
+                            ctx,
+                            guid,
+                            spell,
+                            &[(effect.effect_index, entry)],
+                        );
+                    }
                 } else {
                     // EffectTransmitted reports NOT_FISHABLE after the cast completes.
                     const NOT_FISHABLE: u8 = 52;
@@ -532,6 +544,7 @@ pub(super) fn receive(
         }
     }
     if let Some(object) = picked {
+        let client_guid = super::object::client_id(ctx, object);
         if crate::gameobject::use_picked_chest(ctx, guid, object)? {
             super::loot::show_chest(
                 ctx,
@@ -539,6 +552,14 @@ pub(super) fn receive(
                 guid,
                 object,
                 codec::LOOT_TYPE_PICKPOCKETING,
+            );
+        }
+        if let Some(effect) = effects.iter().find(|e| e.kind == E_OPEN_LOCK) {
+            super::spell::execute_log(
+                ctx,
+                guid,
+                spell,
+                &[crate::items::lock_log(effect, client_guid)],
             );
         }
     }

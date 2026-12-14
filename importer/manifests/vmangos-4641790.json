@@ -4083,6 +4083,22 @@
       },
       "locked_rows": 4
     },
+    "spell_script_target": {
+      "locked_rows": 1008,
+      "columns": {
+        "integer": [
+          "build_max",
+          "build_min",
+          "entry",
+          "inverseEffectMask",
+          "targetEntry",
+          "type"
+        ]
+      },
+      "values": {
+        "type": [0, 1, 2, 3]
+      }
+    },
     "spell_target_position": {
       "columns": {
         "integer": [

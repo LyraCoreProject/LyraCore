@@ -10,7 +10,7 @@ mod arathi;
 mod battle;
 mod debug;
 mod opening;
-mod queue;
+pub(crate) mod queue;
 pub(crate) mod raid;
 pub(crate) mod rewards;
 mod rules;
@@ -19,7 +19,9 @@ pub(crate) mod tables;
 mod warsong;
 
 pub(crate) use alterac::{armor_menu, blocks_respawn, creature_died, reward_quest, upgrade_armor};
-pub(crate) use battle::{leave, resurrection_declined, reward_tamed_mount, Departure};
+pub(crate) use battle::{
+    leave, prepare_transfer, resurrection_declined, reward_tamed_mount, Departure,
+};
 pub(crate) use opening::{complete as complete_opening, start as start_opening, start_insignia};
 pub(crate) use queue::{JoinRefusal, JoinSource};
 pub(crate) use tables::{
@@ -45,9 +47,9 @@ fn elapsed_ms(since_micros: i64, now_micros: i64) -> u32 {
     (now_micros.saturating_sub(since_micros).max(0) / 1000).min(i64::from(u32::MAX)) as u32
 }
 
-/// False on a Shard with a Realm Shard; docs/instance-lifecycle.md#battlegrounds says why.
+/// Split Realms share a single queue and match host.
 pub(crate) fn offered(ctx: &ReducerContext) -> bool {
-    crate::peer::realm_shard(ctx).is_none()
+    crate::native::battleground::route::host(ctx).is_some()
 }
 
 pub(crate) fn template(ctx: &ReducerContext, kind: u8) -> Option<BattlegroundTemplate> {
@@ -56,6 +58,9 @@ pub(crate) fn template(ctx: &ReducerContext, kind: u8) -> Option<BattlegroundTem
 
 /// The template of a battleground type this Module can run, by its map.
 pub(crate) fn playable_on(ctx: &ReducerContext, map_id: u32) -> Option<BattlegroundTemplate> {
+    if !crate::native::battleground::route::serves(ctx, map_id) {
+        return None;
+    }
     let kind = shared::kind_of_map(map_id)?;
     rules::of(kind)?;
     template(ctx, kind)
@@ -67,11 +72,6 @@ pub(crate) fn battlemaster_kind(ctx: &ReducerContext, creature_entry: u32) -> Op
         .creature_entry()
         .find(creature_entry)
         .map(|row| row.kind)
-}
-
-fn side_of(ctx: &ReducerContext, character_guid: u64) -> Option<Side> {
-    crate::helpers::character_by_guid(ctx, character_guid)
-        .map(|character| Side::of_race(character.race))
 }
 
 pub(crate) fn player(ctx: &ReducerContext, character_guid: u64) -> Option<BattlegroundPlayer> {
@@ -137,6 +137,14 @@ pub(crate) fn listing(
     template: &BattlegroundTemplate,
 ) -> Option<(u8, Vec<u32>)> {
     let level = crate::helpers::character_by_guid(ctx, character_guid)?.level;
+    Some(listing_for_level(ctx, level, template))
+}
+
+pub(crate) fn listing_for_level(
+    ctx: &ReducerContext,
+    level: u8,
+    template: &BattlegroundTemplate,
+) -> (u8, Vec<u32>) {
     let bracket = list_bracket(template.min_level, level);
     let mut instances: Vec<u32> = ctx
         .db
@@ -147,7 +155,7 @@ pub(crate) fn listing(
         .map(|battleground| battleground.client_instance)
         .collect();
     instances.sort_unstable();
-    Some((bracket, instances))
+    (bracket, instances)
 }
 
 pub(crate) fn level_admits(template: &BattlegroundTemplate, level: u8) -> bool {
@@ -308,7 +316,14 @@ pub(crate) fn flag_removed(ctx: &ReducerContext, target_guid: u64) {
 
 /// Takes `level` from the caller: the stored Character holds its old level during a level-up.
 pub(crate) fn level_changed(ctx: &ReducerContext, character_guid: u64, level: u32) {
-    queue::level_changed(ctx, character_guid, level.min(255) as u8);
+    use crate::native::battleground::route;
+    if !route::submit(
+        ctx,
+        character_guid,
+        route::Action::Level(level.min(255) as u8),
+    ) {
+        queue::level_changed(ctx, character_guid, level.min(255) as u8);
+    }
 }
 
 pub(crate) fn session_began(ctx: &ReducerContext, character_guid: u64) {

@@ -310,19 +310,12 @@ fn resolve_in_pass(
         CastOrigin::Direct(phase),
         craft,
         launched,
+        source.map(|item| item.entry),
     );
     if let Some(charges) = modifier_charges {
         link.reserve_modifiers(Vec::new());
         charges.spend(ctx);
     }
-    // An item target is no unit, so its OPEN_LOCK effect lands outside the target pass.
-    crate::items::unlock_item_target(
-        ctx,
-        caster_guid,
-        effects,
-        request.item_target,
-        source.map(|item| item.entry),
-    );
 
     // vmangos Spell::TakeCastItem runs after SMSG_SPELL_GO and the effects.
     if let Some((item_guid, item_use)) = cast_item.filter(|_| !plan_takes_cast_item) {
@@ -1221,12 +1214,16 @@ impl<'a> CastTargets<'a> {
         for e in &spell.effects {
             let mut units = self.select(e, target_guid, dest);
             units.retain(|&target| {
-                let accepted = super::encounter::accepts_target(
-                    e.spell_id,
-                    |id| crate::spell::has_aura(self.ctx, target, id),
-                    || is_stealthed(self.ctx, target),
-                );
-                if accepted && self.may_reach(target) {
+                let accepted = (target == self.caster_guid
+                    || crate::pass::unit(self.ctx, target).is_none_or(|unit| {
+                        super::targeting::gm_allows_spell(self.ctx, &unit, &spell.header)
+                    }))
+                    && super::encounter::accepts_target(
+                        e.spell_id,
+                        |id| crate::spell::has_aura(self.ctx, target, id),
+                        || is_stealthed(self.ctx, target),
+                    );
+                if accepted && self.may_reach(e, target) {
                     self.admit(e, target);
                 }
                 accepted
@@ -1245,7 +1242,9 @@ impl<'a> CastTargets<'a> {
         if gathers_living(e.target) {
             units
                 .into_iter()
-                .filter(|&t| is_alive(self.ctx, t))
+                .filter(|&t| {
+                    is_alive(self.ctx, t) || super::targeting::script_corpse(self.ctx, e, t)
+                })
                 .collect()
         } else {
             units
@@ -1253,12 +1252,13 @@ impl<'a> CastTargets<'a> {
     }
 
     /// Whether a triggered cast may reach the target; any other cast may.
-    fn may_reach(&self, t: u64) -> bool {
+    fn may_reach(&self, e: &SpellEffect, t: u64) -> bool {
         !self.origin.is_triggered()
             // Silithyst and Emeriss summon wild objects at the dead carrier.
             || (matches!(self.spell.header.spell_id, crate::pvp::silithyst::DROP | 24904) && t == self.caster_guid)
             || crate::creatures::mandokir::revive_target(self.ctx, self.spell.header.spell_id, self.caster_guid, t)
             || triggered_target_admitted(self.origin, self.caster_guid, t, is_alive(self.ctx, t))
+            || super::targeting::script_corpse(self.ctx, e, t)
     }
 
     /// The target's roll and effect immunity, or `None` when it is immune to the whole spell.
@@ -1549,6 +1549,7 @@ fn run_spell_effects(
     origin: CastOrigin,
     mut craft: Option<Craft>,
     launched: Launched<'_>,
+    cast_item_entry: Option<u32>,
 ) {
     let Launched {
         mut targets,
@@ -1663,7 +1664,7 @@ fn run_spell_effects(
                 draw,
             ) + origin.added_points(e.effect_index);
             if ground {
-                if targets.may_reach(caster_guid) {
+                if targets.may_reach(e, caster_guid) {
                     ground_area::place(ctx, e, hdr, caster_guid, target_guid, points, dest);
                 }
                 continue;
@@ -1686,7 +1687,7 @@ fn run_spell_effects(
                 },
             );
             for t in targets.settled(e) {
-                if !targets.may_reach(t) {
+                if !targets.may_reach(e, t) {
                     continue;
                 }
                 let admission = targets.admit(e, t);
@@ -1846,6 +1847,21 @@ fn run_spell_effects(
         && targets.immunity.miss(target_guid).is_none()
     {
         crate::combo::spend_combo(ctx, caster_guid);
+    }
+    // Items have no unit hit. Group the successful unlock with any other effects.
+    if (matches!(origin, CastOrigin::Direct(_)) || cast_item_entry.is_some())
+        && request.item_target.is_some()
+    {
+        let unlocked = crate::items::unlock_item_target(
+            ctx,
+            caster_guid,
+            effects,
+            request.item_target,
+            cast_item_entry,
+        );
+        if logs_execution(origin, hdr, effects) {
+            execute_entries.extend(unlocked);
+        }
     }
     let finish_items = |craft: Option<Craft>| {
         finish_item_creation(
@@ -2703,15 +2719,7 @@ impl LoadedSpell {
             Some(entry),
             true,
         )?;
-        cast_triggered_with_origin(ctx, request, self, CastOrigin::Triggered)?;
-        crate::items::unlock_item_target(
-            ctx,
-            caster,
-            &self.effects,
-            request.item_target,
-            Some(entry),
-        );
-        Ok(())
+        cast_triggered_with_item_entry(ctx, request, self, CastOrigin::Triggered, Some(entry))
     }
 }
 
@@ -2729,6 +2737,16 @@ pub(in crate::spell) fn cast_triggered_with_origin(
     request: &CastRequest,
     spell: &LoadedSpell,
     origin: CastOrigin,
+) -> Result<(), CastGateRefusal> {
+    cast_triggered_with_item_entry(ctx, request, spell, origin, None)
+}
+
+fn cast_triggered_with_item_entry(
+    ctx: &ReducerContext,
+    request: &CastRequest,
+    spell: &LoadedSpell,
+    origin: CastOrigin,
+    cast_item_entry: Option<u32>,
 ) -> Result<(), CastGateRefusal> {
     let caster_guid = request.caster_guid;
     let _link = TriggerLink::enter(
@@ -2759,7 +2777,7 @@ pub(in crate::spell) fn cast_triggered_with_origin(
     }
     take_triggered_reagents(ctx, &caster, request, origin)?;
     let launched = launch_cast(ctx, spell, request, origin);
-    run_spell_effects(ctx, spell, request, origin, None, launched);
+    run_spell_effects(ctx, spell, request, origin, None, launched, cast_item_entry);
     Ok(())
 }
 
@@ -6227,6 +6245,65 @@ mod launch_packet_tests {
         assert_eq!(logs.take_for_launch(7, 42, 7).damage, 0);
         assert_eq!(logs.take_for_launch(42, 42, 7).damage, 10);
         assert_eq!(logs.take_for_launch(42, 42, 7).damage, 0);
+    }
+
+    #[test]
+    fn execute_logs_keep_scripted_spawn_order_and_skip_hidden_or_damaging_casts() {
+        use lyracore_protocol::codec::ExecuteLog;
+        let mut header = Spell::blank(21968, "Guardians");
+        let effect = SpellEffect {
+            kind: E_SCRIPTED,
+            p1: 42,
+            ..SpellEffect::blank(21968, 1)
+        };
+        let hit = EffectHit {
+            execute: [31, 27, 49]
+                .map(|guid| ExecuteLog::Target { effect: 42, guid })
+                .to_vec(),
+            ..EffectHit::default()
+        };
+        let mut entries = Vec::new();
+        let effects = std::slice::from_ref(&effect);
+        record_execution(
+            &mut entries,
+            CastOrigin::Triggered,
+            &header,
+            effects,
+            &effect,
+            &hit,
+        );
+        assert!(entries.is_empty());
+        header.visual_id = 1;
+        record_execution(
+            &mut entries,
+            CastOrigin::Triggered,
+            &header,
+            effects,
+            &effect,
+            &hit,
+        );
+        assert_eq!(
+            entries,
+            [
+                (1, hit.execute[0]),
+                (1, hit.execute[1]),
+                (1, hit.execute[2])
+            ]
+        );
+        let damage = SpellEffect {
+            kind: E_DAMAGE,
+            ..SpellEffect::blank(21968, 0)
+        };
+        entries.clear();
+        record_execution(
+            &mut entries,
+            CastOrigin::Triggered,
+            &header,
+            &[damage],
+            &effect,
+            &hit,
+        );
+        assert!(entries.is_empty());
     }
 
     #[test]

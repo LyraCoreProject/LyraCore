@@ -16,7 +16,7 @@ use crate::gameobject::{game_gameobject_template, GameObject};
 
 pub(super) use crate::gameobject::script::server_id;
 
-pub(super) fn client_id(ctx: &ReducerContext, guid: u64) -> u64 {
+pub(crate) fn client_id(ctx: &ReducerContext, guid: u64) -> u64 {
     use crate::game_gameobject;
     if !crate::gameobject::is_gameobject_guid(guid) {
         return guid;
@@ -306,6 +306,24 @@ fn object_launch(
     let mut go = codec::build_spell_go(guid, spell, target, None);
     go.caster = Guid::new(0);
     go
+}
+
+pub(crate) fn execute_log(
+    ctx: &ReducerContext,
+    guid: u64,
+    spell: u32,
+    entries: &[(u8, codec::ExecuteLog)],
+) {
+    if !entries.is_empty() {
+        broadcast(
+            ctx,
+            guid,
+            (
+                codec::SMSG_SPELLLOGEXECUTE_OPCODE,
+                codec::build_execute_log(client_id(ctx, guid), spell, entries),
+            ),
+        );
+    }
 }
 
 pub(crate) fn spell_go(ctx: &ReducerContext, guid: u64, spell: u32, target: u64) {

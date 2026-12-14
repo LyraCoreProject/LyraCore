@@ -13,7 +13,7 @@ use crate::spell::{
     CastGateRefusal, CastRefusalKind, CastRefusalReason, CastRequest, CastStart,
     CreatureSpellCasterAdmission,
 };
-use crate::{game_corpse, game_spell, game_world_entity, WorldEntity};
+use crate::{game_corpse, game_spell, game_spell_effect, game_world_entity, WorldEntity};
 
 /// vmangos `Spell::CheckRange` leeway at start and end; the sum is floored to whole yards.
 const START_LEEWAY_YD: f32 = 1.25;
@@ -113,7 +113,7 @@ pub(crate) fn start_insignia(
         caster.instance_id,
         crate::corpse::corpse_guid_for(victim_guid),
     )? {
-        remove_insignia(ctx, caster.guid, &victim)?;
+        remove_insignia(ctx, caster.guid, spell_id, &victim)?;
     }
     Ok(())
 }
@@ -174,6 +174,7 @@ fn check_insignia(
 fn remove_insignia(
     ctx: &ReducerContext,
     caster_guid: u64,
+    spell_id: u32,
     victim: &WorldEntity,
 ) -> Result<(), CastGateRefusal> {
     crate::ghost::do_repop(ctx, victim.guid)?;
@@ -185,6 +186,24 @@ fn remove_insignia(
         .map_or(0, |template| template.player_loot_id);
     crate::loot::stock_insignia(ctx, source, victim.level, loot_id);
     crate::native::loot::show_insignia(ctx, caster_guid, source);
+    if let Some(effect) = ctx
+        .db
+        .game_spell_effect()
+        .by_spell()
+        .filter(spell_id)
+        .find(|e| e.kind == crate::spell::E_SCRIPTED && e.p1 == 116)
+    {
+        let entry = lyracore_protocol::codec::ExecuteLog::Target {
+            effect: 116,
+            guid: victim.guid,
+        };
+        crate::native::spell::execute_log(
+            ctx,
+            caster_guid,
+            spell_id,
+            &[(effect.effect_index, entry)],
+        );
+    }
     Ok(())
 }
 
@@ -216,7 +235,7 @@ pub(crate) fn complete(
             COMPLETION_LEEWAY_YD,
         )?;
         complete_cast()?;
-        return remove_insignia(ctx, caster.guid, &victim);
+        return remove_insignia(ctx, caster.guid, spell_id, &victim);
     }
     let object = held(ctx, opening.go_guid).ok_or_else(|| bad_target("the GameObject is gone"))?;
     check(
@@ -232,6 +251,41 @@ pub(crate) fn complete(
 }
 
 fn finish_opening(ctx: &ReducerContext, caster_guid: u64, spell_id: u32, object: &GameObject) {
+    // EffectOpenLock returns before logging a flag stand or a battleground banner.
+    use crate::gameobject::game_gameobject_query;
+    use lyracore_shared::{constants::go_type, spell::taxonomy::E_OPEN_LOCK};
+    let flag = ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(object.template_entry)
+        .is_some_and(|template| {
+            template.type_id == go_type::FLAG_STAND
+                || (template.type_id == go_type::BUTTON
+                    && ctx
+                        .db
+                        .game_gameobject_query()
+                        .entry()
+                        .find(object.template_entry)
+                        .is_some_and(|query| query.data.get(4).is_some_and(|&v| v != 0)))
+        });
+    if !flag {
+        if let Some(effect) = ctx
+            .db
+            .game_spell_effect()
+            .by_spell()
+            .filter(spell_id)
+            .find(|e| e.kind == E_OPEN_LOCK)
+        {
+            let guid = crate::gameobject::script::client_id(ctx, object);
+            crate::native::spell::execute_log(
+                ctx,
+                caster_guid,
+                spell_id,
+                &[crate::items::lock_log(&effect, guid)],
+            );
+        }
+    }
     // AV_BeaconInvocationObjectAI consumes the object only after the channel succeeds.
     // GameObject::delete also cancels the pending flyer.
     if super::shared::alterac_beacon(object.template_entry).is_some() {

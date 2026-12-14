@@ -83,25 +83,30 @@ pub(crate) struct Concealment {
 impl Concealment {
     pub(crate) fn of(ctx: &ReducerContext, entity: &WorldEntity) -> Self {
         Self {
-            stealthed: crate::encounter::dungeons::scholomance::hidden(entity)
-                || crate::gameobject::endurance::hidden(entity)
-                || crate::encounter::blackrock_depths::arena::hidden(ctx, entity)
-                || crate::creatures::malfurion::hidden(ctx, entity)
-                || crate::creatures::regional_ai::hidden(entity)
-                || crate::creatures::renataki::hidden(entity)
-                || crate::creatures::stratholme_named::anastari::hidden(entity)
-                || crate::creatures::spirit_shade::hidden(ctx, entity)
-                || crate::creatures::blackwing::victor::hidden(ctx, entity)
-                || crate::creatures::viscidus::hidden(ctx, entity)
-                || crate::creatures::ouro::hidden(ctx, entity)
-                || crate::creatures::aq_actors::hidden(ctx, entity)
-                || crate::areatrigger::named::timed::hidden_murkdeep(entity)
-                || crate::spell::is_stealthed(ctx, entity.guid)
-                || invisible_trigger(entity),
+            stealthed: hidden_from_viewers(ctx, entity)
+                || crate::spell::is_stealthed(ctx, entity.guid),
             // vmangos `Unit::IsVisibleForOrDetect`: a dead unit is hidden from nobody this way.
             from_living: !entity.dead && crate::npc_interaction::invisible_to_living(ctx, entity),
         }
     }
+}
+
+/// Script and GM visibility overrides apply independently of aura detection.
+pub(crate) fn hidden_from_viewers(ctx: &ReducerContext, entity: &WorldEntity) -> bool {
+    crate::encounter::blackrock_depths::arena::hidden(ctx, entity)
+        || crate::creatures::regional_ai::hidden(entity)
+        || crate::creatures::aq_actors::hidden(ctx, entity)
+        || crate::encounter::dungeons::scholomance::hidden(entity)
+        || crate::gameobject::endurance::hidden(entity)
+        || crate::creatures::malfurion::hidden(ctx, entity)
+        || crate::creatures::renataki::hidden(entity)
+        || crate::creatures::stratholme_named::anastari::hidden(entity)
+        || crate::creatures::spirit_shade::hidden(ctx, entity)
+        || crate::creatures::blackwing::victor::hidden(ctx, entity)
+        || crate::creatures::viscidus::hidden(ctx, entity)
+        || crate::creatures::ouro::hidden(ctx, entity)
+        || crate::areatrigger::named::timed::hidden_murkdeep(entity)
+        || invisible_trigger(entity)
 }
 
 /// vmangos `Creature::IsVisibleInGridForPlayer`: a CREATURE_FLAG_EXTRA_INVISIBLE creature is

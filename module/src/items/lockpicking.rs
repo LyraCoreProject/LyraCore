@@ -195,40 +195,65 @@ pub(crate) fn unlock_item_target(
     effects: &[SpellEffect],
     item_target: Option<u64>,
     cast_item_entry: Option<u32>,
-) {
-    let Some((effect, item_guid)) = open_lock_effect(effects).zip(item_target) else {
-        return;
-    };
+) -> Option<(u8, lyracore_protocol::codec::ExecuteLog)> {
+    let (effect, item_guid) = open_lock_effect(effects).zip(item_target)?;
+    let guid = crate::native::object::client_id(ctx, item_guid);
     if effect.spell_id == crate::instance::molten_core::DOUSE {
-        crate::instance::molten_core::douse(ctx, caster_guid, item_guid);
-        return;
-    }
-    if effect.spell_id == 12253 {
-        if let Ok((go, _)) = crate::gameobject::usable_go(ctx, caster_guid, item_guid) {
-            hakkar::douse(ctx, go);
+        // The cast gate validated the key. A spell can use a NO_INTERACT object.
+        let (go, _) = crate::gameobject::usable_go(ctx, caster_guid, item_guid).ok()?;
+        crate::instance::molten_core::use_rune(ctx, caster_guid, go);
+    } else if effect.spell_id == 12253 {
+        let (go, _) = crate::gameobject::usable_go(ctx, caster_guid, item_guid).ok()?;
+        hakkar::douse(ctx, go);
+    } else if matches!(effect.spell_id, 3366 | 13478)
+        && crate::gameobject::is_gameobject_guid(item_guid)
+    {
+        crate::gameobject::unlock_gameobject(ctx, caster_guid, item_guid).ok()?;
+        let _ = crate::gameobject::use_picked_chest(ctx, caster_guid, item_guid);
+    } else {
+        let (item, opening) =
+            item_opening(ctx, caster_guid, effect, item_guid, cast_item_entry).ok()?;
+        super::dynflags::unlock(ctx, &item);
+        crate::loot::open_picked_item(ctx, caster_guid, &item);
+        if let (Opening::Skill { line, required, .. }, None) = (opening, cast_item_entry) {
+            crate::skill::gain_lock_skill(ctx, caster_guid, line, required);
         }
-        return;
     }
-    if matches!(effect.spell_id, 3366 | 13478) && crate::gameobject::is_gameobject_guid(item_guid) {
-        if crate::gameobject::unlock_gameobject(ctx, caster_guid, item_guid).is_ok() {
-            let _ = crate::gameobject::use_picked_chest(ctx, caster_guid, item_guid);
-        }
-        return;
-    }
-    let Ok((item, opening)) = item_opening(ctx, caster_guid, effect, item_guid, cast_item_entry)
-    else {
-        return;
-    };
-    super::dynflags::unlock(ctx, &item);
-    crate::loot::open_picked_item(ctx, caster_guid, &item);
-    if let (Opening::Skill { line, required, .. }, None) = (opening, cast_item_entry) {
-        crate::skill::gain_lock_skill(ctx, caster_guid, line, required);
-    }
+    Some(lock_log(effect, guid))
+}
+
+pub(crate) fn lock_log(
+    effect: &SpellEffect,
+    guid: u64,
+) -> (u8, lyracore_protocol::codec::ExecuteLog) {
+    let code = if effect.p1 == 59 { 59 } else { 33 };
+    (
+        effect.effect_index,
+        lyracore_protocol::codec::ExecuteLog::Target { effect: code, guid },
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_lock_logs_the_imported_variant_index_and_actual_target() {
+        for (p1, code) in [(0, 33), (59, 59)] {
+            let mut effect = SpellEffect::blank(1804, 2);
+            effect.p1 = p1;
+            assert_eq!(
+                lock_log(&effect, 123),
+                (
+                    2,
+                    lyracore_protocol::codec::ExecuteLog::Target {
+                        effect: code,
+                        guid: 123
+                    }
+                )
+            );
+        }
+    }
 
     fn entry(index: u8, kind: u8, property: u32, required_skill: u32) -> GameLock {
         GameLock {

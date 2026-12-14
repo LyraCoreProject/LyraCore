@@ -112,6 +112,7 @@ impl TeleSpot {
 pub(crate) enum GmCommand {
     Speed(f32),
     Mode(bool),
+    Visible(bool),
     God(Option<bool>),
     XpRate(u32),
     Level(u32),
@@ -197,7 +198,9 @@ pub(crate) fn parse_gm_command(text: &str) -> Result<GmCommand, String> {
         "gm" => match rest.as_slice() {
             [arg] if arg.eq_ignore_ascii_case("on") => Ok(GmCommand::Mode(true)),
             [arg] if arg.eq_ignore_ascii_case("off") => Ok(GmCommand::Mode(false)),
-            _ => Err("usage: .gm on|off".into()),
+            ["visible", arg] if arg.eq_ignore_ascii_case("on") => Ok(GmCommand::Visible(true)),
+            ["visible", arg] if arg.eq_ignore_ascii_case("off") => Ok(GmCommand::Visible(false)),
+            _ => Err("usage: .gm [visible] on|off".into()),
         },
         "god" => match rest.first().map(|s| s.to_ascii_lowercase()) {
             None => Ok(GmCommand::God(None)),
@@ -280,6 +283,7 @@ pub fn set_gm_level(ctx: &ReducerContext, character_name: String, level: u8) -> 
             if let Some(mut unit) = ctx.db.game_world_entity().guid().find(character.guid) {
                 set_mode_flag(&mut unit.player_flags, false);
                 unit.update(ctx);
+                crate::aoi::refresh_entity(ctx, character.guid);
             }
         }
     }
@@ -328,6 +332,12 @@ pub(crate) fn apply_gm_command(
             }
             set_mode_flag(&mut caller.player_flags, enabled);
             caller.update(ctx);
+        }
+        GmCommand::Visible(visible) => {
+            let guid = caller.guid;
+            caller.gm_invisible = !visible;
+            caller.update(ctx);
+            crate::aoi::refresh_entity(ctx, guid);
         }
         GmCommand::God(explicit) => {
             caller.godmode = explicit.unwrap_or(!caller.godmode);
@@ -575,6 +585,17 @@ mod tests {
             assert_eq!(flags, expected);
         }
         assert!(parse_gm_command(".gm maybe").is_err());
+    }
+
+    #[test]
+    fn gm_visibility_is_a_separate_staff_command() {
+        for (text, visible) in [(".gm visible on", true), (".gm visible off", false)] {
+            let command = parse_gm_command(text).unwrap();
+            assert_eq!(command, GmCommand::Visible(visible));
+            assert!(!command_is_authorized(gm_authority(0, true), command));
+            assert!(command_is_authorized(gm_authority(1, false), command));
+        }
+        assert!(parse_gm_command(".gm visible maybe").is_err());
     }
 
     #[test]

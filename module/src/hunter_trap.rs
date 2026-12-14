@@ -74,7 +74,7 @@ pub(crate) fn place(
     effect: &crate::SpellEffect,
     dest: Option<(f32, f32, f32)>,
     slot: Option<u8>,
-) {
+) -> Option<u64> {
     use crate::gameobject::game_gameobject_query;
     let spell_id = spell.spell_id;
     let entry = effect.p0 as u32;
@@ -85,7 +85,7 @@ pub(crate) fn place(
         .find(caster_guid)
         .filter(|_| is_trap(ctx, entry))
     else {
-        return;
+        return None;
     };
     if let Some(slot) = slot {
         if let Some(earlier) = ctx
@@ -128,7 +128,7 @@ pub(crate) fn place(
     ) else {
         log::warn!("Hunter Trap {} has no free object guid", trap.id);
         traps.id().delete(trap.id);
-        return;
+        return None;
     };
     let [x, y, z, orientation] = if let Some((x, y, z)) = dest {
         [x, y, z, crate::world::position(ctx, &caster).orientation]
@@ -171,15 +171,15 @@ pub(crate) fn place(
     if let Err(error) = object.try_insert(ctx) {
         log::warn!("Hunter Trap {} object did not insert: {error}", trap.id);
         traps.id().delete(trap.id);
-        return;
+        return None;
     }
-    crate::native::object::spawn_anim(ctx, go_guid);
     trap.go_guid = go_guid;
     traps.id().update(trap);
     if slot.is_some() {
         crate::native::object::spawn_anim(ctx, go_guid);
     }
     arm_pass(ctx);
+    Some(go_guid)
 }
 
 /// vmangos sets the trap's respawn time to the spell's duration; none leaves it until it fires.

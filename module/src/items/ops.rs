@@ -994,6 +994,46 @@ pub(crate) fn apply_spirit_healer_durability_loss(ctx: &ReducerContext, player_g
     );
 }
 
+// Spell::EffectDurabilityDamage logs a valid occupied slot even if no points changed.
+pub(crate) fn damage_durability(
+    ctx: &ReducerContext,
+    owner: u64,
+    slot: i32,
+    points: i32,
+) -> Option<u32> {
+    let mut items = Vec::new();
+    let entry = if slot < 0 {
+        items.extend(super::equipped_items(ctx, owner));
+        if slot < -1 {
+            items.extend(super::items_in_slots(ctx, owner, 23..=38));
+            for range in (19..=22).flat_map(lyracore_shared::item::bag_content_runs) {
+                items.extend(super::items_in_slots(ctx, owner, range));
+            }
+        }
+        u32::MAX
+    } else {
+        let item = item_in_slot(ctx, owner, u8::try_from(slot).ok().filter(|&s| s < 23)?)?;
+        let entry = item.entry;
+        items.push(item);
+        entry
+    };
+    for mut item in items {
+        let Some(template) = ctx.db.game_item_template().entry().find(item.entry) else {
+            continue;
+        };
+        let after = durability_after_points(item.durability, template.max_durability, points);
+        if after != item.durability {
+            item.durability = after;
+            item.update(ctx);
+        }
+    }
+    Some(entry)
+}
+
+fn durability_after_points(current: u32, max: u32, points: i32) -> u32 {
+    (i64::from(current) - i64::from(points)).clamp(0, i64::from(max)) as u32
+}
+
 fn lose_durability(
     ctx: &ReducerContext,
     owner_guid: u64,
@@ -1126,6 +1166,16 @@ mod tests {
         tmpl.spellid_1 = 0;
         assert_eq!(use_spell_for(&tmpl, Some(4)), Some(50112));
         assert_eq!(use_spell_for(&tmpl, None), Some(50112));
+    }
+
+    #[test]
+    fn durability_damage_uses_signed_points_and_clamps_at_both_ends() {
+        use super::durability_after_points;
+        assert_eq!(durability_after_points(40, 100, 7), 33);
+        assert_eq!(durability_after_points(40, 100, 80), 0);
+        assert_eq!(durability_after_points(40, 100, -12), 52);
+        assert_eq!(durability_after_points(40, 100, i32::MIN), 100);
+        assert_eq!(durability_after_points(0, 0, -1), 0);
     }
 
     #[test]

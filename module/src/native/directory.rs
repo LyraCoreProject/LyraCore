@@ -713,6 +713,7 @@ pub(super) fn project_profiles(ctx: &ReducerContext, profiles: Vec<CharacterProf
 fn deleted_elsewhere(ctx: &ReducerContext, guid: u64) {
     super::social::deleted(ctx, guid);
     super::realm_party::forget_deleted(ctx, guid);
+    crate::battleground::queue::forget_character(ctx, guid);
 }
 
 #[reducer(on_result(game_character_profiles))]

@@ -57,6 +57,15 @@ fn snapshot_flags(flags: u32, pvp: bool) -> u32 {
 }
 
 impl MemberEntity {
+    pub(super) fn battleground_eligibility(&self) -> (u8, bool) {
+        (
+            self.level.min(u32::from(u8::MAX)) as u8,
+            self.auras
+                .iter()
+                .any(|aura| aura.spell_id == lyracore_shared::battleground::DESERTER_SPELL),
+        )
+    }
+
     pub(super) fn alive(&self) -> bool {
         !self.dead
     }

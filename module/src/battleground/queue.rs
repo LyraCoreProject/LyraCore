@@ -142,7 +142,7 @@ fn free_slot(ctx: &ReducerContext, character_guid: u64) -> Option<u8> {
     (0..shared::QUEUE_SLOTS).find(|slot| !used.contains(slot))
 }
 
-fn deserter(ctx: &ReducerContext, character_guid: u64) -> bool {
+pub(crate) fn deserter(ctx: &ReducerContext, character_guid: u64) -> bool {
     crate::spell::has_aura(ctx, character_guid, shared::DESERTER_SPELL)
 }
 
@@ -355,7 +355,11 @@ fn seat(
             ],
         )
     } else {
-        remember_entry_point(ctx, character_guid, returns_to);
+        if crate::native::has_world_session(ctx, character_guid)
+            || crate::peer::realm_shard(ctx).is_none()
+        {
+            remember_entry_point(ctx, character_guid, returns_to);
+        }
         returns_to
     };
     let (return_map, [return_x, return_y, return_z, return_o]) = returns_to;
@@ -374,26 +378,43 @@ fn seat(
             return_o,
             offline_since_micros: 0,
             reminded: false,
+            admitted_from: None,
+            admitted_connection: 0,
+            admitted_until_micros: 0,
         })
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy)]
+pub(crate) struct Applicant {
+    pub guid: u64,
+    pub race: u8,
+    pub level: u8,
+    pub deserter: bool,
+}
+
+fn local_applicant(ctx: &ReducerContext, guid: u64) -> Option<Applicant> {
+    let character = crate::helpers::character_by_guid(ctx, guid)?;
+    ctx.db.game_world_entity().guid().find(guid)?;
+    Some(Applicant {
+        guid,
+        race: character.race,
+        level: character.level,
+        deserter: deserter(ctx, guid),
+    })
 }
 
 /// Checks in the order of vmangos `Group::CanJoinBattleGroundQueue`.
 fn member_refusal(
     ctx: &ReducerContext,
-    member_guid: u64,
+    member: Option<Applicant>,
     side: Side,
     kind: u8,
 ) -> Option<JoinRefusal> {
-    let in_world = ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(member_guid)
-        .is_some();
-    if !in_world {
+    let Some(member) = member else {
         return Some(JoinRefusal::GroupOfflineMember);
-    }
-    if super::side_of(ctx, member_guid) != Some(side) {
+    };
+    let member_guid = member.guid;
+    if Side::of_race(member.race) != side {
         return Some(JoinRefusal::GroupMixedFaction);
     }
     if row_of(ctx, member_guid, kind).is_some()
@@ -401,7 +422,7 @@ fn member_refusal(
     {
         return Some(JoinRefusal::GroupMemberQueued);
     }
-    if deserter(ctx, member_guid) {
+    if member.deserter {
         return Some(JoinRefusal::GroupDeserter);
     }
     if free_slot(ctx, member_guid).is_none() {
@@ -425,9 +446,7 @@ pub(super) fn join(
         .guid()
         .find(character_guid)
         .ok_or(JoinRefusal::Ignored)?;
-    let character =
-        crate::helpers::character_by_guid(ctx, character_guid).ok_or(JoinRefusal::Ignored)?;
-    let side = Side::of_race(character.race);
+    let applicant = local_applicant(ctx, character_guid).ok_or(JoinRefusal::Ignored)?;
     let returns_to = match source {
         JoinSource::Battlemaster(npc_guid) => {
             if !at_battlemaster(ctx, &actor, npc_guid) {
@@ -453,8 +472,56 @@ pub(super) fn join(
     if super::participates(ctx, character_guid) {
         return Err(JoinRefusal::Ignored);
     }
+    if notify::route::join(
+        ctx,
+        character_guid,
+        map_id,
+        wanted_instance,
+        as_group,
+        returns_to,
+    ) {
+        return Ok(());
+    }
+    let roster = if as_group {
+        let own = crate::group::group_of(ctx, character_guid).ok_or(JoinRefusal::Ignored)?;
+        Some(
+            crate::group::members_of(ctx, own.group_id)
+                .into_iter()
+                .map(|member| local_applicant(ctx, member.character_guid))
+                .collect(),
+        )
+    } else {
+        None
+    };
+    enqueue(
+        ctx,
+        applicant,
+        &template,
+        wanted_instance,
+        roster,
+        returns_to,
+    )
+}
+
+pub(crate) fn enqueue(
+    ctx: &ReducerContext,
+    applicant: Applicant,
+    template: &BattlegroundTemplate,
+    wanted_instance: u32,
+    roster: Option<Vec<Option<Applicant>>>,
+    returns_to: (u32, [f32; 4]),
+) -> Result<(), JoinRefusal> {
+    let character_guid = applicant.guid;
+    if notify::route::host(ctx) != Some(ctx.database_identity())
+        || super::participates(ctx, character_guid)
+    {
+        return Err(JoinRefusal::Ignored);
+    }
+    let map_id = template.map_id;
+    let side = Side::of_race(applicant.race);
+    let as_group = roster.is_some();
     let bracket =
-        shared::bracket_of(template.min_level, character.level).ok_or(JoinRefusal::Ignored)?;
+        shared::bracket_of(template.min_level, applicant.level).ok_or(JoinRefusal::Ignored)?;
     let now = now_micros(ctx);
     let mut entry = BattlegroundQueueGroup {
         id: 0,
@@ -468,50 +535,47 @@ pub(super) fn join(
         premade: false,
         normal_since_micros: 0,
     };
-    let seated: Vec<(BattlegroundQueuePlayer, BattlegroundQueueGroup)> = if as_group {
-        let own = crate::group::group_of(ctx, character_guid).ok_or(JoinRefusal::Ignored)?;
-        let roster = crate::group::members_of(ctx, own.group_id);
-        if roster.len() as u32 > template.max_players_per_team {
-            return Err(JoinRefusal::GroupTooLarge);
-        }
-        // vmangos checks every member before it seats or answers any of them.
-        let refusal = roster
-            .iter()
-            .find_map(|member| member_refusal(ctx, member.character_guid, side, template.kind));
-        if let Some(refusal) = refusal {
-            return Err(refusal);
-        }
-        entry.premade = premade_wait(ctx) != 0 && roster.len() as u32 >= premade_size(ctx);
-        let entry = ctx.db.game_battleground_queue_group().insert(entry);
-        let mut seated = Vec::new();
-        for member in &roster {
-            let guid = member.character_guid;
-            let level = crate::helpers::character_by_guid(ctx, guid).map(|member| member.level);
-            let fits = level.and_then(|level| shared::bracket_of(template.min_level, level))
-                == Some(bracket);
-            match free_slot(ctx, guid).filter(|_| fits) {
-                Some(slot) => {
-                    seated.push((seat(ctx, guid, &entry, slot, returns_to), entry.clone()))
-                }
-                None => notify::group_joined(ctx, guid, group_join::FAILED),
+    let seated: Vec<(BattlegroundQueuePlayer, BattlegroundQueueGroup)> =
+        if let Some(roster) = roster {
+            if roster.len() as u32 > template.max_players_per_team {
+                return Err(JoinRefusal::GroupTooLarge);
             }
-        }
-        if seated.is_empty() {
-            ctx.db.game_battleground_queue_group().id().delete(entry.id);
-            return Err(JoinRefusal::Ignored);
-        }
-        seated
-    } else {
-        if deserter(ctx, character_guid) {
-            return Err(JoinRefusal::Deserter);
-        }
-        if row_of(ctx, character_guid, template.kind).is_some() {
-            return Err(JoinRefusal::Ignored);
-        }
-        let slot = free_slot(ctx, character_guid).ok_or(JoinRefusal::Ignored)?;
-        let entry = ctx.db.game_battleground_queue_group().insert(entry);
-        vec![(seat(ctx, character_guid, &entry, slot, returns_to), entry)]
-    };
+            // vmangos checks every member before it seats or answers any of them.
+            let refusal = roster
+                .iter()
+                .find_map(|member| member_refusal(ctx, *member, side, template.kind));
+            if let Some(refusal) = refusal {
+                return Err(refusal);
+            }
+            entry.premade = premade_wait(ctx) != 0 && roster.len() as u32 >= premade_size(ctx);
+            let entry = ctx.db.game_battleground_queue_group().insert(entry);
+            let mut seated = Vec::new();
+            for member in roster.into_iter().flatten() {
+                let guid = member.guid;
+                let fits = shared::bracket_of(template.min_level, member.level) == Some(bracket);
+                match free_slot(ctx, guid).filter(|_| fits) {
+                    Some(slot) => {
+                        seated.push((seat(ctx, guid, &entry, slot, returns_to), entry.clone()))
+                    }
+                    None => notify::group_joined(ctx, guid, group_join::FAILED),
+                }
+            }
+            if seated.is_empty() {
+                ctx.db.game_battleground_queue_group().id().delete(entry.id);
+                return Err(JoinRefusal::Ignored);
+            }
+            seated
+        } else {
+            if applicant.deserter {
+                return Err(JoinRefusal::Deserter);
+            }
+            if row_of(ctx, character_guid, template.kind).is_some() {
+                return Err(JoinRefusal::Ignored);
+            }
+            let slot = free_slot(ctx, character_guid).ok_or(JoinRefusal::Ignored)?;
+            let entry = ctx.db.game_battleground_queue_group().insert(entry);
+            vec![(seat(ctx, character_guid, &entry, slot, returns_to), entry)]
+        };
     let mode = setting(ctx, "Battleground.QueueAnnouncer.Join", 0).min(2);
     if mode != 0 && !seated[0].1.premade {
         let counts = waiting(ctx, template.kind, bracket)
@@ -552,7 +616,7 @@ pub(super) fn join(
         }
     }
     ensure_tick(ctx);
-    update(ctx, &template, bracket);
+    update(ctx, template, bracket);
     Ok(())
 }
 
@@ -566,8 +630,7 @@ pub(super) fn entrance_entered(ctx: &ReducerContext, character_guid: u64, trigge
     else {
         return false;
     };
-    let Some(template) = super::template(ctx, entrance.kind)
-        .filter(|template| super::rules::of(template.kind).is_some())
+    let Some(template) = shared::map_of(entrance.kind).and_then(|map| super::playable_on(ctx, map))
     else {
         return true;
     };
@@ -643,7 +706,7 @@ fn unseat(ctx: &ReducerContext, row: &BattlegroundQueuePlayer) {
 }
 
 /// CMSG_BATTLEFIELD_PORT with action 0, and every other way out of one queue.
-pub(super) fn leave(ctx: &ReducerContext, character_guid: u64, kind: u8, tell: bool) {
+pub(crate) fn leave(ctx: &ReducerContext, character_guid: u64, kind: u8, tell: bool) {
     let Some(row) = row_of(ctx, character_guid, kind) else {
         return;
     };
@@ -659,6 +722,175 @@ pub(super) fn leave(ctx: &ReducerContext, character_guid: u64, kind: u8, tell: b
     if let (Some(group), Some(template)) = (group, super::template(ctx, kind)) {
         update(ctx, &template, group.bracket);
     }
+}
+
+/// Temporarily remove seats without releasing the group during a Transfer sweep.
+pub(crate) fn detach_for_transfer(ctx: &ReducerContext, guid: u64) -> Vec<BattlegroundQueuePlayer> {
+    let seats = rows_of(ctx, guid);
+    for seat in &seats {
+        ctx.db.game_battleground_queue_player().id().delete(seat.id);
+    }
+    seats
+}
+
+pub(crate) fn restore_after_transfer(ctx: &ReducerContext, seats: Vec<BattlegroundQueuePlayer>) {
+    for seat in seats {
+        ctx.db.game_battleground_queue_player().insert(seat);
+    }
+}
+
+/// Keep the invitation counted until the Character's Transfer imports. A
+/// refused World Port leaves the same slot available for a second answer.
+pub(crate) fn reserve(
+    ctx: &ReducerContext,
+    actor: Applicant,
+    kind: u8,
+    source: spacetimedb::Identity,
+    connection: u128,
+) {
+    use notify::route::{self, Admit, Message};
+    let Some(mut row) = row_of(ctx, actor.guid, kind) else {
+        return;
+    };
+    let Some(group) = ctx
+        .db
+        .game_battleground_queue_group()
+        .id()
+        .find(row.group_id)
+    else {
+        return;
+    };
+    let Some(battle) = battleground_of(ctx, &group) else {
+        return;
+    };
+    let Some(template) = super::template(ctx, kind) else {
+        return;
+    };
+    let Some(side) = Side::from_index(group.side) else {
+        return;
+    };
+    let Some(start) = battle::start_position(ctx, &template, side) else {
+        return;
+    };
+    let now = now_micros(ctx);
+    if row.offline_since_micros != 0
+        || battle.kind != kind
+        || battle.bracket != group.bracket
+        || Side::of_race(actor.race) != side
+    {
+        return;
+    }
+    if actor.deserter {
+        notify::group_joined(ctx, actor.guid, group_join::DESERTERS);
+    }
+    if now >= group.invite_expires_micros
+        || actor.deserter
+        || shared::bracket_of(template.min_level, actor.level) != Some(group.bracket)
+        || u32::from(battle.status) == status::WAIT_LEAVE
+    {
+        leave(ctx, actor.guid, kind, true);
+        return;
+    }
+    let player = battle::entrant(&battle, side, &row);
+    let status = lyracore_protocol::codec::build_battlefield_status(&battle::inside_status(
+        &battle, &player, now,
+    ))
+    .1;
+    row.admitted_from = Some(source);
+    row.admitted_connection = connection;
+    // A timely answer has a separate World Port deadline, as for dungeon admission.
+    row.admitted_until_micros = now.saturating_add(60_000_000);
+    let expires = row.admitted_until_micros;
+    ctx.db.game_battleground_queue_player().id().update(row);
+    route::admit(
+        ctx,
+        source,
+        Message::Admit(Admit {
+            guid: actor.guid,
+            connection,
+            map: battle.map_id,
+            instance: battle.instance_id,
+            expires,
+            x: start.x,
+            y: start.y,
+            z: start.z,
+            o: start.o,
+            status,
+        }),
+    );
+}
+
+pub(crate) fn refused_port(
+    ctx: &ReducerContext,
+    source: spacetimedb::Identity,
+    port: &notify::route::Admit,
+) {
+    let Some(kind) = shared::kind_of_map(port.map) else {
+        return;
+    };
+    let Some(mut row) = row_of(ctx, port.guid, kind) else {
+        return;
+    };
+    if row.admitted_from == Some(source)
+        && row.admitted_connection == port.connection
+        && row.admitted_until_micros == port.expires
+    {
+        row.admitted_from = None;
+        row.admitted_until_micros = 0;
+        ctx.db.game_battleground_queue_player().id().update(row);
+    }
+}
+
+fn matches_admission(
+    reserved: (Option<spacetimedb::Identity>, u128, u64),
+    arrival: (spacetimedb::Identity, u128, u64),
+    now: i64,
+    deadline: i64,
+) -> bool {
+    arrival.2 != 0 && reserved == (Some(arrival.0), arrival.1, arrival.2) && now < deadline
+}
+
+pub(crate) fn imported(
+    ctx: &ReducerContext,
+    guid: u64,
+    connection: u128,
+    map: u32,
+    instance: u64,
+) -> Result<(), String> {
+    use super::tables::game_battleground_player;
+    let Some(kind) = shared::kind_of_map(map) else {
+        return Ok(());
+    };
+    let row = row_of(ctx, guid, kind).ok_or("no battleground invitation")?;
+    let group = ctx
+        .db
+        .game_battleground_queue_group()
+        .id()
+        .find(row.group_id)
+        .ok_or("no battleground queue group")?;
+    let battle = battleground_of(ctx, &group).ok_or("battleground ended")?;
+    if !matches_admission(
+        (
+            row.admitted_from,
+            row.admitted_connection,
+            group.invited_instance,
+        ),
+        (ctx.sender(), connection, instance),
+        now_micros(ctx),
+        row.admitted_until_micros,
+    ) || row.offline_since_micros != 0
+        || battle.map_id != map
+        || battle.bracket != group.bracket
+        || u32::from(battle.status) == status::WAIT_LEAVE
+    {
+        return Err("battleground admission is missing or expired".into());
+    }
+    let side = Side::from_index(group.side).ok_or("invalid battleground side")?;
+    ctx.db
+        .game_battleground_player()
+        .insert(battle::entrant(&battle, side, &row));
+    unseat(ctx, &row);
+    Ok(())
 }
 
 /// CMSG_BATTLEFIELD_PORT with action 1, as vmangos `HandleBattleFieldPortOpcode`.
@@ -1005,7 +1237,7 @@ pub(super) fn tick(ctx: &ReducerContext, now: i64) {
             // releases everyone, even during the offline grace period.
             let mut released = false;
             for row in members(ctx, group.id) {
-                if !over && row.offline_since_micros != 0 {
+                if !over && (row.offline_since_micros != 0 || now < row.admitted_until_micros) {
                     continue;
                 }
                 unseat(ctx, &row);
@@ -1024,7 +1256,7 @@ pub(super) fn tick(ctx: &ReducerContext, now: i64) {
         }
         let map_id = battleground.map_or(0, |battleground| battleground.map_id);
         for mut row in members(ctx, group.id) {
-            if row.reminded || row.offline_since_micros != 0 {
+            if row.reminded || row.offline_since_micros != 0 || now < row.admitted_until_micros {
                 continue;
             }
             row.reminded = true;
@@ -1049,7 +1281,7 @@ pub(super) fn tick(ctx: &ReducerContext, now: i64) {
 }
 
 /// The Character's World Session ended; it keeps its places for `OFFLINE_QUEUE_MS`.
-pub(super) fn session_ended(ctx: &ReducerContext, character_guid: u64) {
+pub(crate) fn session_ended(ctx: &ReducerContext, character_guid: u64) {
     let rows = rows_of(ctx, character_guid);
     if rows.is_empty() {
         ctx.db
@@ -1061,6 +1293,8 @@ pub(super) fn session_ended(ctx: &ReducerContext, character_guid: u64) {
     let now = now_micros(ctx);
     for mut row in rows {
         row.offline_since_micros = now;
+        row.admitted_from = None;
+        row.admitted_until_micros = 0;
         ctx.db.game_battleground_queue_player().id().update(row);
     }
 }
@@ -1091,7 +1325,7 @@ pub(super) fn session_began(ctx: &ReducerContext, character_guid: u64) {
     }
 }
 
-pub(super) fn level_changed(ctx: &ReducerContext, character_guid: u64, level: u8) {
+pub(crate) fn level_changed(ctx: &ReducerContext, character_guid: u64, level: u8) {
     for row in rows_of(ctx, character_guid) {
         let queued_in = ctx
             .db
@@ -1107,7 +1341,7 @@ pub(super) fn level_changed(ctx: &ReducerContext, character_guid: u64, level: u8
     }
 }
 
-pub(super) fn forget_character(ctx: &ReducerContext, character_guid: u64) {
+pub(crate) fn forget_character(ctx: &ReducerContext, character_guid: u64) {
     for row in rows_of(ctx, character_guid) {
         leave(ctx, character_guid, row.kind, false);
     }
@@ -1128,6 +1362,26 @@ pub(super) fn accept_sessionless(ctx: &ReducerContext) -> Result<(), crate::acto
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_accepting_world_session_can_import_before_the_port_deadline() {
+        let world = spacetimedb::Identity::from_byte_array([1; 32]);
+        let other = spacetimedb::Identity::from_byte_array([2; 32]);
+        let reservation = (Some(world), 7, 44);
+        let arrival = (world, 7, 44);
+        assert!(matches_admission(reservation, arrival, 99, 100));
+        assert!(!matches_admission(reservation, arrival, 100, 100));
+        assert!(!matches_admission(reservation, (other, 7, 44), 99, 100));
+        assert!(!matches_admission(reservation, (world, 8, 44), 99, 100));
+        assert!(!matches_admission(reservation, (world, 7, 45), 99, 100));
+        assert!(!matches_admission((None, 7, 44), arrival, 99, 100));
+        assert!(!matches_admission(
+            (Some(world), 7, 0),
+            (world, 7, 0),
+            99,
+            100
+        ));
+    }
 
     #[test]
     fn announcer_reports_shortfall_without_underflow_for_a_full_team() {

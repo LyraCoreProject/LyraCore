@@ -1,7 +1,7 @@
 schema_version = 1
 id = "battleground_entry"
 system = "battlegrounds"
-scope = "A portal join checks the Character’s last battleground entry point on the same map within 50 yards plus its bounding radius. A Character opens a battleground's list at its battlemaster or entrance, joins the queue alone or with its Group in its level bracket, answers the invitation within 80 seconds, which ends its taxi flight and its AFK status, enters Warsong Gulch, Arathi Basin or Alterac Valley at its side's start, and leaves by request, by going AFK out of combat, by its side's tunnel or when the battleground ends. A Group can queue a member who is playing the other battleground and keeps that member’s original return point. A Character invited to both battlegrounds can switch directly to the other without Deserter. A refused teleport keeps the invitation, any current match and any taxi flight. A Character that otherwise leaves a battleground in play is a Deserter. This includes a Character that disconnects while loading in. Its side sees it join and leave. Each Character returns to where it queued. Inside, a request to leave its own Group or to make it a Raid does nothing, and an uninvite is refused. A battlemaster join requires an interactable battlemaster within five yards plus both bounding radii, even when the request names a different playable map from its greeting. An Operator can randomize each side’s queue and disable the default balanced invitations. BattleGround.PremadeGroupWaitForMatch (0 ms by default) reserves groups of at least BattleGround.PremadeQueue.MinGroupSize (6 by default) for premade matches. On a failed premade match the first uninvited group at the head of each side moves to the normal queue if its wait has expired or its size is below the team minimum. For a normal match the balanced queue tries to fill the smaller side and allows a difference of up to two players. Running matches balance open places by replacing whole groups. On a debug Shard an Operator can allow a single Character to start a match and pause the early finish while a side is short. On a Shard offering battlegrounds, direct greetings require a mapped battlemaster in the same map and Instance. Only joining checks interaction distance. List, join and port requests for non-battleground maps receive no reply. A direct list request below the minimum level returns bracket 255 with no instances. The battlegrounds package supports Battleground.QueueAnnouncer.Join (0 off, 1 leader, 2 world), Battleground.QueueAnnouncer.Start (off), Battleground.CastDeserter (on) and BattleGround.PrematureFinishTimer (300000 ms, 0 disables). Changes to testing mode announce the new player count to the Shard's World Sessions."
+scope = "A portal join checks the Character’s last battleground entry point on the same map within 50 yards plus its bounding radius. A Character opens a battleground's list at its battlemaster or entrance, joins the queue alone or with its Group in its level bracket, answers the invitation within 80 seconds, which ends its taxi flight and its AFK status, enters Warsong Gulch, Arathi Basin or Alterac Valley at its side's start, and leaves by request, by going AFK out of combat, by its side's tunnel or when the battleground ends. A Group can queue a member who is playing the other battleground and keeps that member’s original return point. A Character invited to both battlegrounds can switch directly to the other without Deserter. A refused teleport keeps the invitation, any current match and any taxi flight. A Character that otherwise leaves a battleground in play is a Deserter. This includes a Character that disconnects while loading in. Its side sees it join and leave. Each Character returns to where it queued. Inside, a request to leave its own Group or to make it a Raid does nothing, and an uninvite is refused. A battlemaster join requires an interactable battlemaster within five yards plus both bounding radii, even when the request names a different playable map from its greeting. An Operator can randomize each side’s queue and disable the default balanced invitations. BattleGround.PremadeGroupWaitForMatch (0 ms by default) reserves groups of at least BattleGround.PremadeQueue.MinGroupSize (6 by default) for premade matches. On a failed premade match the first uninvited group at the head of each side moves to the normal queue if its wait has expired or its size is below the team minimum. For a normal match the balanced queue tries to fill the smaller side and allows a difference of up to two players. Running matches balance open places by replacing whole groups. On a debug Shard an Operator can allow a single Character to start a match and pause the early finish while a side is short. On a Shard offering battlegrounds, direct greetings require a mapped battlemaster in the same map and Instance. Only joining checks interaction distance. List, join and port requests for non-battleground maps receive no reply. A direct list request below the minimum level returns bracket 255 with no instances. The battlegrounds package supports Battleground.QueueAnnouncer.Join (0 off, 1 leader, 2 world), Battleground.QueueAnnouncer.Start (off), Battleground.CastDeserter (on) and BattleGround.PrematureFinishTimer (300000 ms, 0 disables). Changes to testing mode announce the new player count to the Shard's World Sessions. In Alterac Valley, the two sides collect separate assault supplies. Wing commanders offer a beacon or take flight. Both hides and mounts are needed for cavalry. Either mine can supply ground orders. The first 200 offerings send the side’s ritual escort to summon its world boss."
 requests = ["0x023C", "0x023E", "0x02D5", "0x02D7", "0x02EE", "0x02E1", "0x0032"]
 replies = ["0x023D", "0x02D4", "0x02E8", "0x0096"]
 dependencies = ["battleground_queue"]
@@ -192,11 +192,25 @@ path = "module/tests/battlegrounds.rs"
 function = "a_battlemaster_in_combat_refuses_a_join_then_accepts_a_different_map"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "On a Realm with a Realm Shard every battleground request answers as before battlegrounds existed: an empty list, empty queue slots and the 'Battlegrounds are not available on this realm.' line, and a battleground entrance does nothing. The Battleground Queue and the battleground live on one Shard, and nothing shares them between World Shards."
-path = "module/src/battleground/mod.rs"
-symbol = "offered"
-evidence = "module/src/native/battleground.rs unoffered; docs/instance-lifecycle.md#battlegrounds"
+[[tests]]
+path = "module/src/native/battleground/route.rs"
+function = "requests_follow_the_match_host_and_group_joins_always_consult_the_realm"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/battleground/route.rs"
+function = "a_split_realm_needs_one_owner_for_all_configured_battlegrounds"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/battleground/route.rs"
+function = "a_group_join_round_trips_with_its_source_and_return_point"
+rung = "unit"
+
+[[tests]]
+path = "module/src/battleground/queue.rs"
+function = "only_the_accepting_world_session_can_import_before_the_port_deadline"
+rung = "unit"
 
 # vmangos d9173eca Player.cpp:13093-13095 and BattleGroundAV.cpp:501-773.
 [[tests]]
@@ -210,11 +224,32 @@ path = "module/src/battleground/alterac/turnin.rs"
 function = "defenders_use_collected_scraps_while_armor_upgrades_require_honored_and_a_new_tier"
 rung = "unit"
 
-[[known_gaps]]
-description = "Alterac Valley quest rewards advance the side's counters, crate and stable displays, announcements and team reputation. The armorers upgrade controlled defenders. The NPC scripts that launch air, ground, cavalry and world boss assaults are incomplete."
-path = "module/src/battleground/alterac/turnin.rs"
-symbol = "reward_quest"
-evidence = "vmangos d9173eca BattleGroundAV.cpp:439-499 UpgradeArmor and src/scripts/battlegrounds/battleground_alterac.cpp:2477-2560,3299-3328,3643-3649."
+# vmangos d9173eca BattleGroundAV.cpp:114-274 and battleground_alterac.cpp:1545-1798,2477-2560,2900-3119,3299-3649.
+[[tests]]
+path = "module/src/creatures/alterac_troops.rs"
+function = "either_mine_funds_ground_orders_at_its_own_sides_price"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/alterac_troops.rs"
+function = "cavalry_requires_both_contributions_from_the_same_side"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/alterac_troops.rs"
+function = "guse_returns_at_74_and_requires_ninety_soldier_flesh"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/alterac_troops.rs"
+function = "thurloga_mounts_the_shamans_then_dismounts_before_invocation"
+rung = "unit"
+
+# vmangos d9173eca battleground_alterac.cpp:1938-2120,3159-3194.
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "alterac_summoned_leaders_stop_at_their_scripted_endpoints_and_pause_to_muster"
+rung = "unit"
 
 # vmangos d9173eca BattleGround::AddOrSetPlayerToCorrectBgGroup and Group::Create.
 [[tests]]

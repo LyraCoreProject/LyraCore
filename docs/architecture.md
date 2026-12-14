@@ -754,10 +754,11 @@ Listings, and still holds local Listings, refuses Auction requests.
 
 ### Honor across World Shards
 
-Honor stays with its Character: `game_character_honor` lives on the Character's World Shard and
-crosses in the Transfer manifest. No Peer Call carries honor, so no Shard of a split Realm sees a
-whole team. Each such Shard closes the Honor Week of the Characters resident on it, but gives
-standing 0 and neither awards nor decays rank points until a pass over the whole Realm exists.
+The default World Shard opens the weekly pass using its honor settings. The Realm Shard requests
+scores from every configured World Shard by Peer Call 63, ranks each team in one pool and returns
+awards to the Worlds that submitted the scores. Each World waits for Transfers in progress and
+holds new departures of participating Characters until its awards arrive. The Character's
+`game_character_honor` row stays on its World and crosses in the Transfer manifest.
 [Honor](schema.md#honor-modulesrchonor) gives the pass and what keeps a Character from being closed
 twice.
 

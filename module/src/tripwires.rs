@@ -18,6 +18,10 @@ pub(crate) mod character_owned_tripwire {
 
     const NOT_CHARACTER_OWNED: &[(&[&str], &str)] = &[
         (
+            &["game_battlefield_status_request"],
+            "A one-shot request belongs to the connection and is discarded if its Character changed before the session update.",
+        ),
+        (
             &["game_regional_ai"],
             "The creature owns its timers. Grenka checks the initiating player before each attack and teardown discards the reference.",
         ),

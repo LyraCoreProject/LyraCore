@@ -1,11 +1,12 @@
 //! Casts without a Unit caster. The object owns the cast and supplies its grid.
-use super::resolve::CastOrigin;
+use super::resolve::{CastOrigin, CastPhase};
 use crate::creatures::{
     eventai::mobility::{self, SummonDespawn},
     SummonLocation,
 };
 use crate::spell::SpellCastEventKind;
-use crate::{GameObject, SpellCastEvent};
+use crate::{game_world_entity, GameObject, SpellCastEvent, WorldEntity};
+use lyracore_protocol::codec::ExecuteLog;
 use spacetimedb::ReducerContext;
 
 fn launch(ctx: &ReducerContext, object: &GameObject, spell_id: u32, target: u64, visible: bool) {
@@ -81,8 +82,15 @@ pub(crate) fn summon(ctx: &ReducerContext, object: &GameObject, id: u32) {
         .as_ref()
         .is_some_and(|h| CastOrigin::Triggered.sends_launch(h));
     launch(ctx, object, id, object.guid, visible);
-    if let Err(error) = mobility::place_object_spell_summon(ctx, object, entry, location, id) {
-        spacetimedb::log::warn!("GameObject spell {id}: {error}");
+    match mobility::place_object_spell_summon(ctx, object, entry, location, id) {
+        Ok(guid) if visible => crate::native::object::execute_log(
+            ctx,
+            object.guid,
+            id,
+            &[(0, ExecuteLog::Target { effect: 41, guid })],
+        ),
+        Ok(_) => {}
+        Err(error) => spacetimedb::log::warn!("GameObject spell {id}: {error}"),
     }
     resolved(ctx, object.guid, id, object.guid);
 }
@@ -94,13 +102,8 @@ pub(crate) fn hatch(ctx: &ReducerContext, egg: &GameObject, target: u64) {
     let Some(header) = ctx.db.game_spell().spell_id().find(17647) else {
         return;
     };
-    launch(
-        ctx,
-        egg,
-        17647,
-        target,
-        CastOrigin::Triggered.sends_launch(&header),
-    );
+    let visible = CastOrigin::Triggered.sends_launch(&header);
+    launch(ctx, egg, 17647, target, visible);
     let spawner = ObjectSummon {
         entry: 176510,
         seconds: if header.duration_ms == u32::MAX {
@@ -113,10 +116,98 @@ pub(crate) fn hatch(ctx: &ReducerContext, egg: &GameObject, target: u64) {
         z_bits: 0,
         orientation_bits: 0,
     };
-    if let Err(error) = spawner.place(ctx, egg.guid) {
-        spacetimedb::log::warn!("Onyxia egg {}: {error}", egg.guid);
+    match spawner.place_for_cast(ctx, egg.guid) {
+        Ok(guid) if visible => crate::native::object::execute_log(
+            ctx,
+            egg.guid,
+            17647,
+            &[(0, ExecuteLog::Target { effect: 76, guid })],
+        ),
+        Ok(_) => {}
+        Err(error) => spacetimedb::log::warn!("Onyxia egg {}: {error}", egg.guid),
     }
     resolved(ctx, egg.guid, 17647, target);
+}
+
+// GameObject::IsFriendlyTo uses the unit's owner and checks forced reaction
+// and reputation before the object's directional faction-template relation.
+fn friendly(ctx: &ReducerContext, faction: u32, unit: &WorldEntity) -> bool {
+    use crate::game_faction_template;
+    let owner = (unit.owner_guid != 0)
+        .then(|| ctx.db.game_world_entity().guid().find(unit.owner_guid))
+        .flatten();
+    let unit = owner.as_ref().unwrap_or(unit);
+    if unit.is_player() && unit.player_flags & lyracore_shared::constants::player_flags::GM != 0 {
+        return true;
+    }
+    if faction == 0 {
+        return false;
+    }
+    if unit.is_player() {
+        if let Some(template) = ctx.db.game_faction_template().id().find(faction) {
+            let rank = crate::reputation::ashbringer::forced_rank(ctx, unit.guid, template.faction)
+                .or_else(|| {
+                    crate::reputation::rank_and_war(ctx, unit.guid, template.faction)
+                        .map(|(rank, _)| rank)
+                });
+            if let Some(rank) = rank {
+                return rank >= 4;
+            }
+        }
+    }
+    crate::faction::is_friendly(ctx, faction, unit.faction_template)
+}
+
+fn in_object_area(origin: (f32, f32, f32), at: (f32, f32, f32), radius: f32) -> bool {
+    (origin.0 - at.0).powi(2) + (origin.1 - at.1).powi(2) + (origin.2 - at.2).powi(2)
+        <= radius.powi(2)
+}
+
+fn friendly_area(
+    ctx: &ReducerContext,
+    object: &GameObject,
+    header: &crate::Spell,
+    effect: &crate::SpellEffect,
+) -> Vec<u64> {
+    use crate::gameobject::game_gameobject_query;
+    let faction = ctx
+        .db
+        .game_gameobject_query()
+        .entry()
+        .find(object.template_entry)
+        .map_or(0, |row| row.faction);
+    let origin = (object.x, object.y, object.z);
+    let radius = super::targeting::area_radius(effect);
+    crate::helpers::area_candidates(
+        ctx,
+        object.map_id,
+        object.instance_id,
+        object.x,
+        object.y,
+        radius + lyracore_shared::spatial::GRID_CELL_SIZE,
+    )
+    .into_iter()
+    .filter(|u| {
+        !u.dead && !crate::combat::immune_to_area(ctx, u) && crate::combat::object_may_help(u)
+    })
+    .filter(|u| {
+        let at = crate::world::position(ctx, u).point();
+        in_object_area(origin, at, super::targeting::area_reach(ctx, u, radius))
+            && friendly(ctx, faction, u)
+            && (header.attributes_ex_2 & crate::spell::tables::SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT
+                != 0
+                || crate::nav::has_los(ctx, object.map_id, object.instance_id, origin, at))
+    })
+    .map(|u| u.guid)
+    .collect()
+}
+
+#[test]
+fn a_world_buff_checks_three_dimensional_range_from_the_object() {
+    let object = (10., 20., 30.);
+    assert!(in_object_area(object, (13., 24., 30.), 5.));
+    assert!(!in_object_area(object, (13., 24., 31.), 5.));
+    assert!(!in_object_area(object, (0., 0., 0.), 5.));
 }
 
 /// The object has already selected a single unit target. There is no
@@ -142,50 +233,89 @@ pub(crate) fn cast_on_unit(
     let caster = object.guid;
     let level = hdr.spell_level.max(1);
     let mut dr = spell::stacking::DrHits::new(hdr, &rank.effects, false);
+    let origin = if triggered {
+        CastOrigin::Triggered
+    } else {
+        CastOrigin::Direct(CastPhase::Start)
+    };
     launch(
         ctx,
         object,
         hdr.spell_id,
         target.guid,
-        !triggered || CastOrigin::Triggered.sends_launch(hdr),
+        origin.sends_launch(hdr),
     );
-    let mut landed = false;
-    for effect in &rank.effects {
-        if spell::is_immune_to_effect(ctx, caster, target, hdr, effect) {
-            continue;
+    let mut entries = Vec::new();
+    let mut landed = std::collections::BTreeSet::new();
+    let mut capped = super::targeting::CappedPicks::default();
+    let selections: Vec<_> = rank
+        .effects
+        .iter()
+        .map(|effect| {
+            if super::targeting::area_mode(ctx, effect) != 30 {
+                return vec![target.guid];
+            }
+            let hits = friendly_area(ctx, object, hdr, effect);
+            match super::targeting::affected_target_cap(hdr.max_affected_targets, effect, || {
+                ctx.random()
+            }) {
+                Some(cap) => capped.pick(hits, cap, target.guid, || ctx.random()),
+                None => hits,
+            }
+        })
+        .collect();
+    for (effect, hits) in rank.effects.iter().zip(selections) {
+        for guid in hits {
+            let Some(recipient) = ctx.db.game_world_entity().guid().find(guid) else {
+                continue;
+            };
+            if !super::targeting::gm_allows_spell(ctx, &recipient, hdr)
+                || spell::is_immune_to_effect(ctx, caster, &recipient, hdr, effect)
+            {
+                continue;
+            }
+            let points = spell::effect_amount(
+                effect.base_points,
+                effect.die_sides,
+                effect.per_level,
+                u32::from(level),
+                hdr.spell_level,
+                hdr.max_level,
+                ctx.random(),
+            );
+            let hit = spell::apply_effect(
+                ctx,
+                effect,
+                hdr,
+                (caster, caster),
+                guid,
+                target.guid,
+                level,
+                points,
+                Some((object.x, object.y, object.z)),
+                triggered,
+                &mut dr,
+                None,
+                None,
+                None,
+                false,
+                false,
+            );
+            super::resolve::record_execution(
+                &mut entries,
+                origin,
+                hdr,
+                &rank.effects,
+                effect,
+                &hit,
+            );
+            landed.insert(guid);
         }
-        let points = spell::effect_amount(
-            effect.base_points,
-            effect.die_sides,
-            effect.per_level,
-            u32::from(level),
-            hdr.spell_level,
-            hdr.max_level,
-            ctx.random(),
-        );
-        spell::apply_effect(
-            ctx,
-            effect,
-            hdr,
-            (caster, caster),
-            target.guid,
-            target.guid,
-            level,
-            points,
-            Some((object.x, object.y, object.z)),
-            triggered,
-            &mut dr,
-            None,
-            None,
-            None,
-            false,
-            false,
-        );
-        landed = true;
     }
-    if landed {
-        super::resolve::on_unit_hit(ctx, caster, target.guid, rank);
+    for guid in landed {
+        super::resolve::on_unit_hit(ctx, caster, guid, rank);
     }
+    crate::native::object::execute_log(ctx, caster, hdr.spell_id, &entries);
     resolved(ctx, caster, hdr.spell_id, target.guid);
 }
 

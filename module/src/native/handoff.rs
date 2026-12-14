@@ -109,6 +109,9 @@ pub(super) fn abandon(ctx: &ReducerContext, connection_id: ConnectionId) {
         .character_guid
         .filter(|guid| handoff.transfer_id != 0 && !super::has_world_session(ctx, *guid))
     {
+        if crate::battleground::participates(ctx, guid) {
+            crate::battleground::logged_out(ctx, guid);
+        }
         super::transfer::clear_pending_playtest(ctx, guid);
     }
     super::realm_shard::report_closed(ctx, connection_id, handoff.account_id);

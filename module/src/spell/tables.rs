@@ -538,6 +538,16 @@ pub struct SpellThreat {
     pub inverse_effect_mask: u8,
 }
 
+#[table(accessor = game_spell_script_target, index(accessor = by_spell, btree(columns = [spell_id])))]
+pub struct SpellScriptTarget {
+    #[primary_key]
+    pub id: u64,
+    pub spell_id: u32,
+    pub target_type: u8,
+    pub target_entry: u32,
+    pub inverse_effect_mask: u32,
+}
+
 // Implicit targets that share a target kind but use a distinct centre or player leeway.
 #[table(accessor = game_spell_area_mode)]
 pub struct SpellAreaMode {
@@ -865,6 +875,7 @@ crate::outside_table_catalog!(
     game_spell_area_mode,
     game_spell_cone,
     game_spell_form,
+    game_spell_script_target,
     game_spell_target_position,
     game_spell_threat
 );

@@ -400,27 +400,78 @@ fn area_leeway(mode: u8, player: bool, movement: u32) -> f32 {
     }
 }
 
+pub(super) fn area_mode(ctx: &ReducerContext, e: &SpellEffect) -> u8 {
+    use crate::spell::tables::game_spell_area_mode;
+    ctx.db
+        .game_spell_area_mode()
+        .id()
+        .find(e.id)
+        .map_or(0, |row| row.mode)
+}
+
+// Spell::CheckTarget applies this to other players after the target cap.
+pub(super) fn gm_allows_spell(_ctx: &ReducerContext, unit: &WorldEntity, hdr: &Spell) -> bool {
+    !unit.is_player() || player_accepts_spell(unit, unit.gm_invisible, hdr.negative())
+}
+
+fn player_accepts_spell(unit: &WorldEntity, invisible: bool, harmful: bool) -> bool {
+    !invisible
+        && (!harmful || unit.player_flags & lyracore_shared::constants::player_flags::GM == 0)
+}
+
+fn script_includes_caster(mode: u8, is_caster: bool) -> bool {
+    mode == 8 || !is_caster
+}
+
+fn script_match(
+    rows: &[crate::spell::tables::SpellScriptTarget],
+    index: u8,
+    unit: &WorldEntity,
+) -> bool {
+    rows.iter()
+        .find(|row| row.inverse_effect_mask & (1 << index) == 0 && row.target_entry == unit.entry)
+        .is_some_and(|row| match row.target_type {
+            1 | 3 => !unit.dead,
+            2 => !unit.is_player() && unit.dead,
+            _ => false,
+        })
+}
+
+pub(super) fn script_corpse(ctx: &ReducerContext, e: &SpellEffect, guid: u64) -> bool {
+    use crate::spell::tables::game_spell_script_target;
+    if !matches!(area_mode(ctx, e), 7 | 8) {
+        return false;
+    }
+    let Some(unit) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .filter(|u| u.dead)
+    else {
+        return false;
+    };
+    let rows: Vec<_> = ctx
+        .db
+        .game_spell_script_target()
+        .by_spell()
+        .filter(e.spell_id)
+        .collect();
+    script_match(&rows, e.effect_index, &unit)
+}
+
 fn modified_area(
     ctx: &ReducerContext,
     caster: &WorldEntity,
     e: &SpellEffect,
     hdr: &Spell,
-) -> (u8, f32) {
-    use crate::spell::tables::game_spell_area_mode;
-    let mode = ctx
-        .db
-        .game_spell_area_mode()
-        .id()
-        .find(e.id)
-        .map_or(0, |row| row.mode);
+    mode: u8,
+) -> f32 {
     let radius = crate::spell::area_aura::cast_radius(ctx, caster, hdr, area_radius(e));
-    (
-        mode,
-        radius + area_leeway(mode, caster.is_player(), caster.movement_flags),
-    )
+    radius + area_leeway(mode, caster.is_player(), caster.movement_flags)
 }
 
-fn area_reach(ctx: &ReducerContext, unit: &WorldEntity, radius: f32) -> f32 {
+pub(super) fn area_reach(ctx: &ReducerContext, unit: &WorldEntity, radius: f32) -> f32 {
     if crate::pvp::affecting_character(ctx, unit).is_some() {
         radius
     } else {
@@ -471,14 +522,31 @@ pub(crate) fn select_targets(
     if e.spell_id == 30882 && e.effect_index == 0 {
         return vec![caster_guid];
     }
-    // TARGET_ENUM_UNITS_SCRIPT_AOE_AT_SRC_LOC excludes the caster and bypasses faction
-    // selection. Apply spell_script_target before the existing per-cast target cap.
-    if let Some(entries) = super::scripted_effect::source_area(e.spell_id, e.effect_index) {
+    // Hand-authored fixtures and older packages have no implicit mode. Imported
+    // effects always use the database rows, including an intentionally empty list.
+    let legacy = super::scripted_effect::source_area(e.spell_id, e.effect_index);
+    let mode = area_mode(ctx, e);
+    if matches!(mode, 7 | 8) || (mode == 0 && legacy.is_some()) {
+        use crate::spell::tables::game_spell_script_target;
+        use lyracore_shared::spell::taxonomy::{E_SUMMON_HOSTILE, E_SUMMON_OBJECT};
+        if mode == 8 && matches!(e.kind, E_SUMMON_HOSTILE | E_SUMMON_OBJECT) {
+            return vec![caster_guid];
+        }
         let Ok(caster) = crate::helpers::live_entity(ctx, caster_guid) else {
             return Vec::new();
         };
-        let mut center = crate::world::position(ctx, &caster);
-        if e.spell_id == 17278 {
+        let rows: Vec<_> = ctx
+            .db
+            .game_spell_script_target()
+            .by_spell()
+            .filter(e.spell_id)
+            .collect();
+        let source = crate::world::position(ctx, &caster);
+        let origin = dest
+            .filter(|_| selection.sight_from_dest)
+            .unwrap_or(source.point());
+        let mut center = source;
+        (center.x, center.y, center.z) = if e.spell_id == 17278 {
             // Cannon Fire uses TARGET_LOCATION_DATABASE with a scripted area (17, 8).
             let Some(point) = cannon_destination(
                 caster.map_id,
@@ -489,13 +557,20 @@ pub(crate) fn select_targets(
             ) else {
                 return Vec::new();
             };
-            (center.x, center.y, center.z) = point;
-        } else if let Some(point) =
-            dest.filter(|_| e.spell_id == 20863 && selection.sight_from_dest)
-        {
-            (center.x, center.y, center.z) = point;
-        }
-        let radius = modified_area(ctx, &caster, e, hdr).1;
+            point
+        } else if mode == 8 {
+            dest.or_else(|| {
+                ctx.db
+                    .game_world_entity()
+                    .guid()
+                    .find(explicit)
+                    .map(|unit| crate::world::position(ctx, &unit).point())
+            })
+            .unwrap_or(origin)
+        } else {
+            origin
+        };
+        let radius = modified_area(ctx, &caster, e, hdr, mode);
         return crate::helpers::area_candidates(
             ctx,
             caster.map_id,
@@ -505,13 +580,29 @@ pub(crate) fn select_targets(
             radius + lyracore_shared::spatial::GRID_CELL_SIZE,
         )
         .into_iter()
+        .filter(|u| script_includes_caster(mode, u.guid == caster_guid))
         .filter(|u| {
-            !u.dead && u.guid != caster_guid && (entries.is_empty() || entries.contains(&u.entry))
+            if !rows.is_empty() {
+                return script_match(&rows, e.effect_index, u);
+            }
+            if mode == 0 {
+                return !u.dead
+                    && legacy
+                        .is_some_and(|entries| entries.is_empty() || entries.contains(&u.entry));
+            }
+            mode == 7
+                || (!u.dead
+                    && if hdr.negative() {
+                        crate::combat::spell_targetable(ctx, &caster, u, true)
+                    } else {
+                        crate::combat::flags_allow_help(ctx, &caster, u)
+                    })
         })
         .filter(|u| {
             let at = crate::world::position(ctx, u);
             at.dist_sq(&center) <= area_reach(ctx, u, radius).powi(2)
-                && caster_sees(ctx, &caster, center.point(), u, at, hdr)
+                && !crate::combat::immune_to_area(ctx, u)
+                && caster_sees(ctx, &caster, origin, u, at, hdr)
         })
         .map(|u| u.guid)
         .collect();
@@ -574,7 +665,7 @@ pub(crate) fn select_targets(
     }
     // Intimidating Shout stuns the selected victim separately from its caster-centred fear.
     if e.spell_id == 5246 && e.effect_index != 0 {
-        let mut nearby = enemies_around_caster(ctx, caster_guid, e, hdr);
+        let mut nearby = enemies_around_caster(ctx, caster_guid, e, hdr, mode);
         nearby.retain(|&guid| guid != explicit);
         return nearby;
     }
@@ -592,7 +683,7 @@ pub(crate) fn select_targets(
             let raid = e.target == T_RAID_AREA;
             let area = PartyArea {
                 raid,
-                radius: modified_area(ctx, &caster, e, hdr).1,
+                radius: modified_area(ctx, &caster, e, hdr, mode),
                 selected: caster.guid,
                 by_level: selection.by_level,
             };
@@ -601,7 +692,9 @@ pub(crate) fn select_targets(
         T_TARGET_SUBGROUP | T_CHAIN_ALLY | T_TARGET_GROUP_CLASS => {
             selected_unit_targets(ctx, caster_guid, one, e, hdr, selection)
         }
-        T_CONE_ENEMY | T_AREA_ENEMY_AT_CASTER => enemies_around_caster(ctx, caster_guid, e, hdr),
+        T_CONE_ENEMY | T_AREA_ENEMY_AT_CASTER => {
+            enemies_around_caster(ctx, caster_guid, e, hdr, mode)
+        }
         T_AREA_ENEMY | T_AREA_ALLY | T_AREA_NOT_HOSTILE | T_CHAIN_ENEMY => {
             let entities = ctx.db.game_world_entity();
             let Some(caster) = entities.guid().find(caster_guid) else {
@@ -609,19 +702,21 @@ pub(crate) fn select_targets(
             };
             // vmangos gathers a chain with `IsWithinDistInMap`, which adds both bounding radii.
             const CHAIN_FROM_CASTER: u32 = 0x1000;
-            let (mode, base_radius) = modified_area(ctx, &caster, e, hdr);
-            let from_caster = matches!(mode, 15 | 30)
+            let base_radius = modified_area(ctx, &caster, e, hdr, mode);
+            let from_caster = mode == 15
+                || (mode == 30 && !selection.sight_from_dest)
                 || (e.target == T_CHAIN_ENEMY && hdr.attributes_ex_2 & CHAIN_FROM_CASTER != 0);
             let dest = dest.filter(|_| !from_caster && e.target != T_CHAIN_ENEMY);
             let mut anchor_radius = 0.0;
             let (a_map, a_inst, ax, ay, az) = if let Some((dx, dy, dz)) = dest {
                 (caster.map_id, caster.instance_id, dx, dy, dz)
             } else {
-                let anchor_guid = if from_caster || explicit == 0 || explicit == caster_guid {
-                    caster_guid
-                } else {
-                    explicit
-                };
+                let anchor_guid =
+                    if from_caster || mode == 30 || explicit == 0 || explicit == caster_guid {
+                        caster_guid
+                    } else {
+                        explicit
+                    };
                 let Some(anchor) = entities.guid().find(anchor_guid) else {
                     return vec![one];
                 };
@@ -677,6 +772,7 @@ pub(crate) fn select_targets(
                 let (harmed, helped) = if want_enemy {
                     let visible = e.target != T_CHAIN_ENEMY
                         || (c.detectable_at(crate::time::now_ms(ctx))
+                            && !crate::aoi::hidden_from_viewers(ctx, c)
                             && crate::aoi::AoiViewer::of(ctx, &caster).sees_entity(
                                 ctx,
                                 c,
@@ -738,12 +834,13 @@ fn enemies_around_caster(
     caster_guid: u64,
     e: &SpellEffect,
     hdr: &Spell,
+    mode: u8,
 ) -> Vec<u64> {
     let Some(caster) = ctx.db.game_world_entity().guid().find(caster_guid) else {
         return Vec::new();
     };
     let from = crate::world::position(ctx, &caster);
-    let radius = modified_area(ctx, &caster, e, hdr).1;
+    let radius = modified_area(ctx, &caster, e, hdr, mode);
     let cone = (e.target == T_CONE_ENEMY).then(|| {
         ctx.db
             .game_spell_cone()
@@ -990,7 +1087,7 @@ fn subgroup_targets(
     hits
 }
 
-fn area_radius(e: &SpellEffect) -> f32 {
+pub(super) fn area_radius(e: &SpellEffect) -> f32 {
     if e.radius_yd > 0.0 {
         e.radius_yd
     } else {
@@ -2161,6 +2258,7 @@ pub(crate) fn apply_effect(
     if e.effect_index == 0 && crate::spell::warlock::conflagrate(e.spell_id) {
         crate::spell::warlock::consume_immolate(ctx, caster_guid, target_guid);
     }
+    let mut scripted = EffectHit::default();
     if super::scripted_effect::apply(
         ctx,
         e,
@@ -2171,8 +2269,9 @@ pub(crate) fn apply_effect(
         item_target,
         points,
         dest,
+        &mut scripted.execute,
     ) {
-        return EffectHit::none();
+        return scripted;
     }
     let kind = match EffectKind::try_from(e.kind) {
         Ok(kind) => kind,
@@ -2204,12 +2303,14 @@ pub(crate) fn apply_effect(
         // Ground areas are placed once before unit selection.
         EffectKind::AddFarsight => EffectHit::none(),
         EffectKind::PlaceTrap => {
-            crate::hunter_trap::place(ctx, caster_guid, hdr, e, dest, Some(e.p1 as u8));
-            EffectHit::none()
+            crate::hunter_trap::place(ctx, caster_guid, hdr, e, dest, Some(e.p1 as u8))
+                .map_or_else(EffectHit::none, |guid| {
+                    EffectHit::target(104 + e.p1 as u32, guid)
+                })
         }
         EffectKind::SummonObject if crate::hunter_trap::is_trap(ctx, e.p0 as u32) => {
-            crate::hunter_trap::place(ctx, caster_guid, hdr, e, dest, None);
-            EffectHit::none()
+            crate::hunter_trap::place(ctx, caster_guid, hdr, e, dest, None)
+                .map_or_else(EffectHit::none, |guid| EffectHit::target(50, guid))
         }
         EffectKind::SummonPossessed => {
             if e.p0 > 0 {
@@ -2358,6 +2459,40 @@ pub(crate) fn apply_effect(
         // Learning sets skills. The attack table reads Parry and Block from the active spellbook.
         EffectKind::SetStance | EffectKind::Skill | EffectKind::Parry | EffectKind::Block => {
             EffectHit::none()
+        }
+        EffectKind::Scripted if e.p1 == 111 => {
+            if !ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(target_guid)
+                .is_some_and(|unit| unit.is_player())
+            {
+                return EffectHit::none();
+            }
+            crate::items::damage_durability(ctx, target_guid, e.p0, points).map_or_else(
+                EffectHit::none,
+                |item| {
+                    EffectHit::logged(ExecuteLog::DurabilityDamage {
+                        guid: target_guid,
+                        item,
+                    })
+                },
+            )
+        }
+        EffectKind::Scripted if e.p1 == 125 => {
+            if crate::gameobject::is_gameobject_guid(immediate_caster) {
+                return EffectHit::none();
+            }
+            crate::threat::scale_selected_threat(
+                ctx,
+                crate::threat::ScaleSelectedThreat {
+                    creature_guid: target_guid,
+                    source_guid: immediate_caster,
+                    percent: points,
+                },
+            );
+            EffectHit::target(125, target_guid)
         }
         EffectKind::InstaKill
         | EffectKind::Trigger
@@ -3157,7 +3292,7 @@ fn apply_reposition_effect(
                 target_guid,
                 if e.p0 == 0 { 21 } else { e.p0 },
             );
-            EffectHit::none()
+            EffectHit::target(108, target_guid)
         }
         _ => EffectHit::none(),
     }
@@ -3645,8 +3780,8 @@ fn apply_character_effect(
             EffectHit::none()
         }
         E_SUMMON_OBJECT if e.spell_id == crate::pvp::silithyst::DROP && e.p0 == 181597 => {
-            crate::pvp::silithyst::place_mound(ctx, caster_guid, hdr.duration_ms);
-            EffectHit::none()
+            crate::pvp::silithyst::place_mound(ctx, caster_guid, hdr.duration_ms)
+                .map_or_else(EffectHit::none, |guid| EffectHit::target(76, guid))
         }
         E_SUMMON_OBJECT
             if matches!(
@@ -3676,21 +3811,20 @@ fn apply_character_effect(
                                 0,
                                 [0.0; 4],
                             )
-                            .map(drop)
+                            .map(|go| crate::gameobject::script::client_id(ctx, &go))
                     })
                 } else {
-                    visual.place(ctx, caster_guid)
+                    visual.place_for_cast(ctx, caster_guid)
                 };
-                if let Err(error) = placed {
-                    spacetimedb::log::warn!("object summon failed: {error}");
+                match placed {
+                    Ok(guid) => return EffectHit::target(76, guid),
+                    Err(error) => spacetimedb::log::warn!("object summon failed: {error}"),
                 }
             }
             EffectHit::none()
         }
-        E_SUMMON_OBJECT => {
-            crate::summoning_ritual::place(ctx, caster_guid, hdr, e, dest);
-            EffectHit::none()
-        }
+        E_SUMMON_OBJECT => crate::summoning_ritual::place(ctx, caster_guid, hdr, e, dest)
+            .map_or_else(EffectHit::none, |guid| EffectHit::target(50, guid)),
         E_SUMMON_PLAYER => {
             crate::summoning_ritual::summon_to_caster(ctx, caster_guid, target_guid);
             EffectHit::none()
@@ -4144,6 +4278,51 @@ mod effect_handler_tests {
             super::super::scripted_effect::source_area(17278, 0),
             Some([11054].as_slice())
         );
+    }
+
+    #[test]
+    fn gm_visibility_blocks_help_and_harm_while_damage_immunity_does_not_hide_a_player() {
+        let mut player = crate::helpers::tests::entity(1, 0, 0, 341, 341);
+        player.type_mask = lyracore_shared::constants::type_mask::PLAYER;
+        player.godmode = true;
+        for harmful in [false, true] {
+            assert!(super::player_accepts_spell(&player, false, harmful));
+            assert!(!super::player_accepts_spell(&player, true, harmful));
+        }
+        player.player_flags |= lyracore_shared::constants::player_flags::GM;
+        assert!(super::player_accepts_spell(&player, false, false));
+        assert!(!super::player_accepts_spell(&player, false, true));
+    }
+
+    #[test]
+    fn script_area_masks_select_live_units_corpses_and_players_per_effect() {
+        assert!(!super::script_includes_caster(7, true));
+        assert!(super::script_includes_caster(8, true));
+        assert!(super::script_includes_caster(7, false));
+        let row = |target_type, target_entry, inverse_effect_mask| {
+            crate::spell::tables::SpellScriptTarget {
+                id: 1,
+                spell_id: 1,
+                target_type,
+                target_entry,
+                inverse_effect_mask,
+            }
+        };
+        let rows = [row(1, 7, 1), row(2, 7, 2), row(3, 0, 4), row(0, 8, 0)];
+        let mut unit = crate::helpers::tests::entity(1, 0, 0, 341, 341);
+        unit.entry = 7;
+        assert!(!super::script_match(&rows, 0, &unit));
+        assert!(super::script_match(&rows, 1, &unit));
+        unit.dead = true;
+        assert!(super::script_match(&rows, 0, &unit));
+        assert!(!super::script_match(&rows, 1, &unit));
+        unit.dead = false;
+        unit.entry = 8;
+        assert!(!super::script_match(&rows, 0, &unit));
+        unit.entry = 0;
+        unit.type_mask |= lyracore_shared::constants::type_mask::PLAYER_BIT;
+        assert!(super::script_match(&rows, 0, &unit));
+        assert!(!super::script_match(&rows, 2, &unit));
     }
 
     #[test]

@@ -184,7 +184,7 @@ pub(crate) fn place(
     spell: &crate::Spell,
     effect: &crate::SpellEffect,
     dest: Option<(f32, f32, f32)>,
-) {
+) -> Option<u64> {
     let spell_id = spell.spell_id;
     let entry = effect.p0.max(0) as u32;
     let kind = ctx
@@ -194,9 +194,7 @@ pub(crate) fn place(
         .find(entry)
         .map(|template| template.type_id);
     if kind == Some(go_type::SPELLCASTER) {
-        let Some(duration) = spell_duration_micros(ctx, spell_id) else {
-            return;
-        };
+        let duration = spell_duration_micros(ctx, spell_id)?;
         let portal = crate::gameobject::script::ObjectSummon {
             entry,
             seconds: (duration / 1_000_000).max(1) as u32,
@@ -205,20 +203,21 @@ pub(crate) fn place(
             z_bits: 0,
             orientation_bits: 0,
         };
-        let Some(caster) = ctx.db.game_world_entity().guid().find(caster_guid) else {
-            return;
-        };
+        let caster = ctx.db.game_world_entity().guid().find(caster_guid)?;
         let at = portal_position(ctx, &caster, spell, effect.radius_yd, dest);
-        if let Err(error) = portal.place_at(
+        return match portal.place_at(
             ctx,
             (caster.map_id, caster.instance_id),
             at,
             caster_guid,
             [0.0; 4],
         ) {
-            log::warn!("spell {spell_id} failed to place portal {entry}: {error}");
-        }
-        return;
+            Ok(go) => Some(crate::gameobject::script::client_id(ctx, &go)),
+            Err(error) => {
+                log::warn!("spell {spell_id} failed to place portal {entry}: {error}");
+                None
+            }
+        };
     }
     let is_ritual = kind == Some(go_type::SUMMONING_RITUAL);
     let summons = ctx
@@ -231,7 +230,7 @@ pub(crate) fn place(
     let (true, true, Some(caster)) = (is_ritual, summons, caster.filter(WorldEntity::is_player))
     else {
         log::info!("spell {spell_id} places GameObject {entry}, which has no cast path (no-op)");
-        return;
+        return None;
     };
     leave(ctx, caster_guid);
     let rituals = ctx.db.game_summoning_ritual();
@@ -251,7 +250,7 @@ pub(crate) fn place(
     else {
         log::warn!("Summoning Ritual {} has no free object guid", ritual.id);
         rituals.id().delete(ritual.id);
-        return;
+        return None;
     };
     let at = crate::world::position(ctx, &caster);
     let portal = GameObject {
@@ -285,12 +284,13 @@ pub(crate) fn place(
             ritual.id
         );
         rituals.id().delete(ritual.id);
-        return;
+        return None;
     }
     ritual.go_guid = go_guid;
     let ritual = rituals.id().update(ritual);
     schedule(ctx, ritual.id, ritual.expires_at);
     join(ctx, &ritual, caster_guid, spell_id);
+    Some(go_guid)
 }
 
 fn join(ctx: &ReducerContext, ritual: &SummoningRitual, character_guid: u64, channel_spell: u32) {
@@ -373,7 +373,6 @@ fn assist_altar(ctx: &ReducerContext, guid: u64, portal: &GameObject) -> Result<
         for participant in users {
             leave(ctx, participant.character_guid);
         }
-        // Uldaman sends a scripted event. The Alterac events have no event_scripts rows.
         crate::spell::cast_triggered(ctx, guid, data.spell_id, user.level as u8, guid)?;
         if portal.map_id == 30 {
             crate::creatures::alterac_troops::call_boss(ctx, portal, &user)?;

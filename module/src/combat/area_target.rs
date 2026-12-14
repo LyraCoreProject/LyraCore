@@ -39,7 +39,7 @@ pub(crate) fn valid_attack_target(
     if !targetable_by(
         (caster.unit_flags, by.is_some()),
         (target.unit_flags, of.is_some()),
-    ) || (target.is_player() && (target.godmode || !player_allows_harm(ctx, target, true)))
+    ) || (target.is_player() && !player_allows_harm(ctx, target, true))
     {
         return false;
     }
@@ -50,13 +50,14 @@ pub(crate) fn valid_attack_target(
 }
 
 fn player_allows_harm(ctx: &ReducerContext, player: &WorldEntity, area: bool) -> bool {
-    harmful_target(
-        player.player_flags,
-        crate::native::cinematic_active(ctx, player.guid),
-        area,
-        crate::time::now_micros(ctx),
-        player.undetectable_until_ms.saturating_mul(1000),
-    )
+    !player.gm_invisible
+        && harmful_target(
+            player.player_flags,
+            crate::native::cinematic_active(ctx, player.guid),
+            area,
+            crate::time::now_micros(ctx),
+            player.undetectable_until_ms.saturating_mul(1000),
+        )
 }
 
 fn harmful_target(
@@ -120,12 +121,16 @@ pub(crate) fn area_may_help(
     )
 }
 
+pub(crate) fn object_may_help(target: &WorldEntity) -> bool {
+    target.unit_flags & UNIT_FLAG_NON_ATTACKABLE_2 == 0
+}
+
 pub(crate) fn flags_allow_help(
     ctx: &ReducerContext,
     caster: &WorldEntity,
     target: &WorldEntity,
 ) -> bool {
-    target.unit_flags & UNIT_FLAG_NON_ATTACKABLE_2 == 0
+    object_may_help(target)
         && (target.unit_flags & IMMUNE_TO_PLAYER == 0
             || crate::pvp::affecting_character(ctx, caster).is_none())
 }

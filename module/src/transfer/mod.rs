@@ -1488,7 +1488,11 @@ fn cascade_for_transfer(ctx: &ReducerContext, guid: u64, listing_holds: ListingH
     // A Group join marker is Shard projection state; the arriving payload settles it.
     let join_reset = crate::native::realm_party::join_reset_of(ctx, guid);
     mail_text::release(ctx, guid, matches!(listing_holds, ListingHolds::Delete));
+    // Queue places belong to the match host, including the invitation the
+    // incoming Transfer must still consume after this sweep.
+    let seats = crate::battleground::queue::detach_for_transfer(ctx, guid);
     crate::character::cascade_delete_character(ctx, guid);
+    crate::battleground::queue::restore_after_transfer(ctx, seats);
     for contact in incoming_contacts {
         ctx.db.game_character_contact().insert(contact);
     }

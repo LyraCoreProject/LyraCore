@@ -799,6 +799,7 @@ pub fn idc_return_to_selection(
         return Err("World Session belongs to another World Shard".into());
     }
     super::chat::end_whispers(ctx, away.character_guid);
+    super::battleground::route::away_ended(ctx, away.character_guid, away.world);
     crate::meeting_stone::remove_solo_seeker(ctx, away.character_guid);
     ctx.db.game_native_away().account_id().delete(account_id);
     super::handoff::expect(
@@ -848,6 +849,7 @@ pub(super) fn drop_away(
     }) {
         super::play_time::leave(ctx, account_id);
         super::chat::end_whispers(ctx, away.character_guid);
+        super::battleground::route::away_ended(ctx, away.character_guid, away.world);
         crate::meeting_stone::remove_solo_seeker(ctx, away.character_guid);
         aways.account_id().delete(account_id);
         super::realm_guild::away_ended(ctx, &away);

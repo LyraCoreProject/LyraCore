@@ -626,6 +626,29 @@ pub(crate) fn teleport(
     Ok(())
 }
 
+/// A remote match host authorized this World Port. It checks the invitation
+/// again at import, where the queue and match rows live.
+pub(crate) fn transfer_to_battleground(
+    ctx: &ReducerContext,
+    guid: u64,
+    map: u32,
+    instance: u64,
+    pose: [f32; 4],
+) -> Result<(), crate::actor::ActionRefusal> {
+    if instance == 0
+        || lyracore_shared::battleground::kind_of_map(map).is_none()
+        || crate::native::directory::transfer_target(ctx, map) != Some(ctx.sender())
+    {
+        return Err(crate::actor::ActionRefusal::new(
+            crate::actor::ActionRefusalKind::Prerequisite,
+            "only the remote battleground map owner may admit a Character",
+        ));
+    }
+    relocate(ctx, guid, map, instance, pose, None, false)?;
+    crate::pvp::landed(ctx, guid);
+    Ok(())
+}
+
 /// A `teleport` that casts no Honorless Target, for a spell leap: vmangos `NearTeleportTo`.
 pub(crate) fn leap(
     ctx: &ReducerContext,

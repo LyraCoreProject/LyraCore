@@ -627,6 +627,13 @@ fn import_arrival(ctx: &ReducerContext, arrival: Arrival) -> Result<(), String> 
         return Err("World Port Transfer has no buyback World Session state".into());
     }
     if first_import {
+        crate::battleground::queue::imported(
+            ctx,
+            character_guid,
+            connection,
+            decoded.dest_map_id,
+            decoded.dest_instance_id,
+        )?;
         super::instance_shard::imported(
             ctx,
             character_guid,

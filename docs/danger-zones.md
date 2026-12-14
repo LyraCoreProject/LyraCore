@@ -1155,9 +1155,10 @@ honor roll; without it no day or week ever rolls.
 
 Reimport the `creatures` family: until then no kill is a Dishonorable Kill and a leader's death pays
 no honor. The Operator Content API does not carry the two template columns. A blob from a Shard
-before the publish carries no honor, so update both Shards before you move a Character. A Shard of
-a split Realm closes each week but awards and decays no rank points; see
-[Honor](schema.md#honor-modulesrchonor).
+before the publish carries no honor, so update both Shards before you move a Character. For a split
+Realm, upgrade all Shards before weekly maintenance. Keep the configured Worlds and their Peer
+Calls in place until all Worlds have acknowledged payment. An abandoned call can leave the
+[Honor](schema.md#honor-modulesrchonor) pass waiting and delay Transfers.
 
 ### Spell modifier mask migration
 

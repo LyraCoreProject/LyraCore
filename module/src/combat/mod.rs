@@ -48,7 +48,8 @@ pub(crate) use tables::PURSUIT_WINDOW_MS;
 
 pub(crate) use area_target::{
     area_may_harm, area_may_help, faction_reaction, flags_allow_harm, flags_allow_help,
-    immune_to_area, is_totem, reaction_to, spell_targetable, targetable_by, valid_attack_target,
+    immune_to_area, is_totem, object_may_help, reaction_to, spell_targetable, targetable_by,
+    valid_attack_target,
 };
 pub use engage::AttackStart;
 pub(crate) use engage::{

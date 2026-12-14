@@ -3,6 +3,7 @@ mod shredder;
 
 use std::f32::consts::FRAC_PI_4;
 
+use lyracore_protocol::codec::ExecuteLog;
 use spacetimedb::{log, ReducerContext};
 
 use crate::creatures::{
@@ -176,6 +177,31 @@ fn eranikus_line(spell: u32, roll: impl FnOnce() -> u32) -> Option<u32> {
     (spell == 12766).then(|| 4438 + roll())
 }
 
+// A dummy script can spawn the same creature as an actual summon effect.
+// Only the latter calls AddExecuteLogInfo.
+fn summon_log(source: i32, guid: u64) -> Option<ExecuteLog> {
+    matches!(source, 28 | 41 | 42 | 50 | 76 | 104..=107 | 112).then_some(ExecuteLog::Target {
+        effect: source as u32,
+        guid,
+    })
+}
+
+#[test]
+fn scripted_summons_log_the_created_guid_only_for_summon_effects() {
+    for effect in [28, 41, 42, 50, 76, 104, 105, 106, 107, 112] {
+        assert_eq!(
+            summon_log(effect, 987),
+            Some(ExecuteLog::Target {
+                effect: effect as u32,
+                guid: 987
+            })
+        );
+    }
+    for effect in [0, 3, 61, 73, 77] {
+        assert_eq!(summon_log(effect, 987), None);
+    }
+}
+
 pub(super) fn place(
     ctx: &ReducerContext,
     caster: u64,
@@ -183,6 +209,7 @@ pub(super) fn place(
     effect: &SpellEffect,
     summon: Summon,
     dest: Option<(f32, f32, f32)>,
+    execute: &mut Vec<ExecuteLog>,
 ) {
     let Some(unit) = ctx.db.game_world_entity().guid().find(caster) else {
         return;
@@ -191,6 +218,11 @@ pub(super) fn place(
         return;
     };
     let duration = spell.duration_ms;
+    let mut record = |guid| {
+        if let Some(entry) = summon_log(effect.p1, guid) {
+            execute.push(entry);
+        }
+    };
     let result = match summon {
         Summon::Object(entry) => {
             let mut position = crate::world::position(ctx, &unit);
@@ -219,7 +251,7 @@ pub(super) fn place(
                     0,
                     effect.spell_id,
                 )
-                .map(drop)
+                .map(|go| record(crate::gameobject::script::client_id(ctx, &go)))
         }
         Summon::Wild(entry, turns) => {
             let rule = if duration == 0 {
@@ -261,6 +293,7 @@ pub(super) fn place(
                 )
             };
             summon.map(|guid| {
+                record(guid);
                 if creator_loot {
                     crate::loot::tag::record_first_threat(ctx, guid, unit.guid);
                 }
@@ -321,7 +354,7 @@ pub(super) fn place(
                         );
                         spawn.orientation = facing;
                     }
-                    if let Err(err) = crate::creatures::eventai::mobility::place_spell_guardian(
+                    match crate::creatures::eventai::mobility::place_spell_guardian(
                         ctx,
                         &unit,
                         entry,
@@ -329,7 +362,8 @@ pub(super) fn place(
                         seed,
                         effect.spell_id,
                     ) {
-                        log::warn!("Celebras guardian: {err}");
+                        Ok(guid) => record(guid),
+                        Err(err) => log::warn!("Celebras guardian: {err}"),
                     }
                 }
                 return;
@@ -346,6 +380,7 @@ pub(super) fn place(
                 effect.spell_id,
             )
             .map(|guid| {
+                record(guid);
                 // boss_doomrelAI::JustSummoned draws independently for each guardian.
                 if unit.entry == crate::encounter::blackrock_depths::DOOMREL && entry == 8996 {
                     if let Some(target) = super::threat::random_attacker(ctx, caster, caster) {
@@ -366,6 +401,7 @@ pub(super) fn place(
                 14668
             };
             place_wild_summon(ctx, &unit, entry, at, effect.spell_id).map(|guid| {
+                record(guid);
                 if let Some(mut demon) = ctx.db.game_world_entity().guid().find(guid) {
                     demon.level = unit.level;
                     demon.update(ctx);
@@ -520,7 +556,12 @@ pub(super) fn mug(ctx: &ReducerContext, spell: u32, caster: u64, original: u64, 
     }
 }
 
-pub(super) fn sand_trap(ctx: &ReducerContext, caster: u64) {
+pub(super) fn sand_trap(
+    ctx: &ReducerContext,
+    caster: u64,
+    effect: &SpellEffect,
+    execute: &mut Vec<ExecuteLog>,
+) {
     let Ok(unit) = crate::helpers::live_entity(ctx, caster) else {
         return;
     };
@@ -542,8 +583,12 @@ pub(super) fn sand_trap(ctx: &ReducerContext, caster: u64) {
         z_bits: 0,
         orientation_bits: 0,
     };
-    if let Err(err) = trap.place_at(ctx, (unit.map_id, unit.instance_id), at, caster, [0.0; 4]) {
-        log::info!("Sand Trap summon failed: {err}");
+    match trap.place_at(ctx, (unit.map_id, unit.instance_id), at, caster, [0.0; 4]) {
+        Ok(go) => execute.extend(summon_log(
+            effect.p1,
+            crate::gameobject::script::client_id(ctx, &go),
+        )),
+        Err(err) => log::info!("Sand Trap summon failed: {err}"),
     }
 }
 
@@ -568,7 +613,12 @@ pub(super) fn hatch(nearby: bool, roll: impl FnOnce(u32) -> u32) -> bool {
     !nearby && roll(99) < 20
 }
 
-pub(super) fn harvest_egg(ctx: &ReducerContext, caster: u64, effect: &SpellEffect) {
+pub(super) fn harvest_egg(
+    ctx: &ReducerContext,
+    caster: u64,
+    effect: &SpellEffect,
+    execute: &mut Vec<ExecuteLog>,
+) {
     let Ok(unit) = crate::helpers::live_entity(ctx, caster) else {
         return;
     };
@@ -586,7 +636,15 @@ pub(super) fn harvest_egg(ctx: &ReducerContext, caster: u64, effect: &SpellEffec
                     < (range + crate::combat::reach::bounding_radius(ctx, &other)).powi(2)
         });
     if hatch(nearby, |max| super::caster_roll(ctx, caster, max)) {
-        place(ctx, caster, caster, effect, Summon::Wild(3503, None), None);
+        place(
+            ctx,
+            caster,
+            caster,
+            effect,
+            Summon::Wild(3503, None),
+            None,
+            execute,
+        );
     }
 }
 

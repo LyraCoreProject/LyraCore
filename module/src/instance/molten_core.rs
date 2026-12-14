@@ -139,13 +139,6 @@ fn activate(progress: &mut u32, i: u32) -> bool {
     true
 }
 
-pub(crate) fn douse(ctx: &ReducerContext, caster: u64, target: u64) {
-    // The cast gate already validated the key. A spell can use a NO_INTERACT object.
-    if let Ok((go, _)) = crate::gameobject::usable_go(ctx, caster, target) {
-        use_rune(ctx, caster, go);
-    }
-}
-
 pub(crate) fn is_rune(map: u32, entry: u32) -> bool {
     map == MAP && index(entry, FIRST_RUNE).is_some()
 }

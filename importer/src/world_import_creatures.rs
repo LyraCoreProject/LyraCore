@@ -1445,6 +1445,81 @@ fn waypoint_paths(
     Ok(paths)
 }
 
+/// ScriptMgr::LoadScriptWaypoints uses a separate namespace from command 60.
+/// One-shot patrols set their home at the final included waypoint.
+fn escort_waypoints(
+    dump: &impl TableRows,
+    spawns: &[CreatureSpawnRow],
+    scripted: &mut Vec<crate::load::Row>,
+) -> Result<()> {
+    let escorts = [7998u32, 11625].map(|entry| {
+        spawns
+            .iter()
+            .any(|spawn| spawn.1 == u64::from(entry))
+            .then_some(entry)
+    });
+    // The troop leaders and bosses are summoned, so have no spawn of their own.
+    let alterac = spawns.iter().any(|spawn| {
+        matches!(
+            spawn.1,
+            12096 | 12097 | 13179..=13181 | 13236 | 13437..=13439 | 13441 | 13442 | 13577
+        )
+    });
+    if alterac || escorts.iter().any(Option::is_some) {
+        let rows = dump.rows("script_waypoint")?;
+        let mut ordered = BTreeMap::new();
+        for row in rows.iter() {
+            let entry = row.number::<u32>("entry")?;
+            let last = match entry {
+                13179 => 74,
+                13180 => 84,
+                13181 => 97,
+                13438 => 66,
+                13439 => 76,
+                13437 => 92,
+                13441 => 81,
+                13577 => 92,
+                13446 => 48,
+                13449 => 53,
+                13442 => 49,
+                13236 => 43,
+                13419 => 21,
+                13256 => 31,
+                _ if escorts.contains(&Some(entry)) => u32::MAX,
+                _ => continue,
+            };
+            let point = row.number::<u32>("pointid")?;
+            if point > last || (!alterac && last != u32::MAX) {
+                continue;
+            }
+            ordered.insert((entry, point), row);
+        }
+        for ((entry, point), row) in ordered {
+            let wait = if matches!((entry, point), (13446 | 13449 | 13441, 2) | (13577, 5)) {
+                6000
+            } else {
+                row.number::<u32>("waittime")?
+            };
+            scripted.push(
+                crate::load::Row::new()
+                    .with("id", scripted.len() + 1)
+                    .with("origin", 4u8)
+                    .with("owner", entry)
+                    .with("point", point)
+                    .with("x", row.number::<f32>("location_x")?)
+                    .with("y", row.number::<f32>("location_y")?)
+                    .with("z", row.number::<f32>("location_z")?)
+                    .with("wait_ms", wait)
+                    .with("orientation", 100.0f32)
+                    .with("wander_yd", 0.0f32)
+                    .with("script_id", 0u32)
+                    .with("special_path", 0u32),
+            );
+        }
+    }
+    Ok(())
+}
+
 /// The waypoints of every spawn with waypoint movement: its own path, else its template's, as
 /// vmangos `WaypointManager::GetDefaultPath`. A point reached by a special path walks that path's
 /// points first, as `WaypointMovementGenerator::StartMove` moves by it.
@@ -1491,40 +1566,7 @@ fn waypoints(
             }
         }
     }
-    // ScriptMgr::LoadScriptWaypoints uses a separate namespace from command 60.
-    let escorts = [7998u32, 11625].map(|entry| {
-        spawns
-            .iter()
-            .any(|spawn| spawn.1 == u64::from(entry))
-            .then_some(entry)
-    });
-    // The world bosses are summoned and have no authored spawn of their own.
-    let alterac = spawns.iter().any(|s| matches!(s.1, 13179..=13181 | 13236 | 13442 | 13446 | 13449 | 13437..=13439 | 13441 | 13577 | 12096 | 12097));
-    if alterac || escorts.iter().any(Option::is_some) {
-        for row in dump.rows("script_waypoint")?.iter() {
-            let entry = row.number::<u32>("entry")?;
-            let assault = alterac
-                && matches!(entry, 13179..=13181 | 13236 | 13256 | 13419 | 13442 | 13446 | 13449 | 13437..=13439 | 13441 | 13577);
-            if !assault && !escorts.contains(&Some(entry)) {
-                continue;
-            }
-            scripted.push(
-                crate::load::Row::new()
-                    .with("id", scripted.len() + 1)
-                    .with("origin", 4u8)
-                    .with("owner", entry)
-                    .with("point", row.number::<u32>("pointid")?)
-                    .with("x", row.number::<f32>("location_x")?)
-                    .with("y", row.number::<f32>("location_y")?)
-                    .with("z", row.number::<f32>("location_z")?)
-                    .with("wait_ms", row.number::<u32>("waittime")?)
-                    .with("orientation", 100.0f32)
-                    .with("wander_yd", 0.0f32)
-                    .with("script_id", 0u32)
-                    .with("special_path", 0u32),
-            );
-        }
-    }
+    escort_waypoints(dump, spawns, &mut scripted)?;
     loads.push(TableLoad::new(
         lyracore_package_delta::CREATURE_FAMILY,
         "game_creature_script_waypoint",
@@ -4413,6 +4455,42 @@ pub(crate) mod tests {
         assert_eq!(extrapolated_stat(0.0, 0.0, 3, 2, true), 1.0);
         assert_eq!(extrapolated_stat(0.0, 5.0, 3, 2, true), 9.0);
         assert_eq!(extrapolated_stat(0.0, 5.0, 3, 2, false), 10.0);
+    }
+
+    #[test]
+    fn alterac_summoned_leaders_stop_at_their_scripted_endpoints_and_pause_to_muster() {
+        let connection = rusqlite::Connection::open_in_memory().unwrap();
+        connection.execute_batch(
+            "CREATE TABLE script_waypoint (entry INTEGER, pointid INTEGER, location_x REAL, location_y REAL, location_z REAL, waittime INTEGER);
+             INSERT INTO script_waypoint VALUES
+                (13446,49,1,2,3,0),(13446,48,1,2,3,0),(13446,2,1,2,3,0),
+                (13449,54,1,2,3,0),(13449,53,1,2,3,0),(13449,2,1,2,3,0),
+                (13577,5,1,2,3,0),(13441,2,1,2,3,0),(13442,49,1,2,3,500);"
+        ).unwrap();
+        let source = crate::world_source::WorldSource::fixture(connection);
+        let mut rows = Vec::new();
+        escort_waypoints(&source, &[(1, 12096, 0., 0., 0., 0., 0, 60, 0)], &mut rows).unwrap();
+        let actual: Vec<_> = rows
+            .iter()
+            .map(|row| {
+                ["owner", "point", "wait_ms"].map(|key| match row.get(key) {
+                    Some(crate::load::Value::Int(n)) => *n,
+                    other => panic!("expected an integer for {key}, got {other:?}"),
+                })
+            })
+            .collect();
+        assert_eq!(
+            actual,
+            [
+                [13441, 2, 6000],
+                [13442, 49, 500],
+                [13446, 2, 6000],
+                [13446, 48, 0],
+                [13449, 2, 6000],
+                [13449, 53, 0],
+                [13577, 5, 6000],
+            ]
+        );
     }
 
     const PASSED: &str = "wait_ms=0,orientation=0,wander_yd=0,script_id=0";
