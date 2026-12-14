@@ -1530,8 +1530,7 @@ pub(crate) fn summon_totem(
         spell.duration_ms,
         (!unslotted).then_some(slot),
         spell.spell_id,
-    )?;
-    Ok(())
+    )
 }
 
 fn place_owned_summon(

@@ -1139,13 +1139,14 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                         },
                     );
                 }
+                let was_full = cur == target.max_health;
                 if a.spell_id == 20578 {
                     super::cannibalize::tick(ctx, target, a.eff_p0);
                 }
                 let effective = new_health.saturating_sub(cur);
                 let mut hit = tick_hit(a.spell_id);
                 hit.original_spell_damage = healing.max(0) as u32;
-                periodic_hits.note_heal(a, hit, effective, cur == target.max_health);
+                periodic_hits.note_heal(a, hit, effective, was_full);
                 crate::threat::add_spell_heal_threat(
                     ctx,
                     a.caster_guid,

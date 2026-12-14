@@ -623,12 +623,12 @@ fn apply_impact_effects(
             None,
             impact.triggered,
             &mut dr,
-            matches!(e.kind, E_WEAPON_STRIKE | E_FINISHER_DAMAGE).then_some(impact.is_crit),
-            if e.kind == E_HEAL {
-                impact.heal_crit
-            } else {
-                None
+            match e.kind {
+                E_WEAPON_STRIKE | E_FINISHER_DAMAGE => Some(impact.is_crit),
+                E_HEAL => impact.heal_crit,
+                _ => None,
             },
+            None,
             None,
             impact.secondary_target,
             caster_guid == target_guid && impact.cast_target_guid != caster_guid,
