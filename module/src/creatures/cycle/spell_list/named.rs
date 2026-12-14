@@ -15,6 +15,7 @@ mod nightmare;
 mod noxxion;
 mod phalanx;
 mod rotations;
+mod stratholme;
 mod thermaplugg;
 mod uldaman;
 
@@ -208,8 +209,11 @@ impl Named {
             aq_trash::update(self, w, caster, &mut timers, now);
         } else if self.entry == crate::creatures::ahnqiraj::MOAM {
             self.update_moam(w, caster, &mut timers, now);
-        } else if self.entry == 10323 {
+        } else if matches!(self.entry, 10323 | 10418) {
+            // The Crimson Guardsman flees once below 15 percent, as Murkdeep does.
             self.update_murkdeep(w, caster, &mut timers, now);
+        } else if stratholme::handles(self.entry) {
+            stratholme::update(self, w, caster, &mut timers, now);
         } else if alterac::commander(self.entry) {
             alterac::update_commander(self, w, caster, &mut timers, now);
         } else if matches!(self.entry, 9568 | 9819 | 10430) {
@@ -424,6 +428,8 @@ impl Named {
                 }
                 // Krastinov resets Backhand on attempt and Frenzy only on success.
                 (11261, 18103) => w.scale_victim_threat(caster, -100),
+                // Ramstein's Knockout drops the victim's threat only when it starts.
+                (10439, 17307) => w.scale_victim_threat(caster, -100),
                 (11261, 8269) | (12464, 22428) => w.list_text(caster.guid, 7797),
                 _ => {}
             }

@@ -170,6 +170,7 @@ fn encounter_combat(ctx: &ReducerContext, guid: u64, victim: Option<u64>) {
         crate::creatures::smite::aggro(ctx, &unit);
         crate::creatures::students::aggro(ctx, &unit);
         crate::creatures::dathrohan::aggro(ctx, &unit);
+        crate::creatures::stratholme_named::aggro(ctx, &unit);
         crate::creatures::wing_buffet::aggro(ctx, &unit);
         crate::creatures::renataki::aggro(ctx, &unit);
         crate::creatures::mandokir::aggro(ctx, &unit, target);
@@ -396,6 +397,7 @@ if matches!(payload.entry,11497|11484){if let Some(unit)=ctx.db.game_world_entit
     crate::creatures::smite::died(ctx, payload);
     crate::creatures::students::died(ctx, payload);
     crate::creatures::dathrohan::died(ctx, payload);
+    crate::creatures::stratholme_named::died(ctx, payload);
     crate::creatures::wing_buffet::died(ctx, payload);
     crate::creatures::maws::died(ctx, payload);
     crate::creatures::magrami::died(ctx, payload);
@@ -505,6 +507,7 @@ crate::game_hook!(on_death, fn creature_ai_on_unit_death(ctx, payload) {
     if lyracore_shared::guid::is_creature(payload.killer_guid) {
         dungeons::thermaplugg::slay(ctx, payload.killer_guid);
         aq_trash::slay(ctx, payload.killer_guid, payload.victim_guid);
+        crate::creatures::stratholme_named::slay(ctx, payload.killer_guid);
     }
     if !payload.victim_is_player || payload.killer_guid == 0 {
         return;

@@ -1609,3 +1609,69 @@ fn angerforge_alarm_pauses_at_thirty_percent_and_waits_past_equality() {
     assert_eq!(f.alarms, [CREATURE, CREATURE]);
     assert_eq!(f.texts, [(CREATURE, 5286); 2]);
 }
+
+#[test]
+fn crimson_guardsman_flees_once_below_fifteen_percent_before_casting() {
+    let mut f = fight(10418, 90, 3.0);
+    f.pass(T0);
+    actor(&mut f, 10418, 14, 3.0);
+    f.pass(T0 + 1);
+    assert_eq!(f.flees, [CREATURE]);
+    assert!(f.casts.is_empty());
+    f.passes([T0 + 2000, T0 + 5000, T0 + 7000]);
+    assert_eq!(f.flees, [CREATURE]);
+    assert_eq!(f.cast_spells(), [15749, 11972, 6713]);
+}
+
+#[test]
+fn ramstein_knockout_drops_the_victims_threat_only_when_it_starts() {
+    let mut f = fight(10439, 100, 4.0);
+    f.pass(T0);
+    f.refused.borrow_mut().insert(17307);
+    f.pass(T0 + 12000);
+    assert!(f.threat_changes.is_empty());
+    f.refused.borrow_mut().clear();
+    f.pass(T0 + 12001);
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 17307, VICTIM)));
+    assert_eq!(f.threat_changes, [(CREATURE, VICTIM, -100)]);
+}
+
+#[test]
+fn barthilas_casts_furious_anger_every_four_seconds_for_twenty_six_attempts() {
+    let mut f = fight(10435, 100, 4.0);
+    f.pass(T0);
+    f.pass(T0 + 5000);
+    assert!(!f.cast_spells().contains(&16791));
+    let mut now = T0 + 5001;
+    for _ in 0..30 {
+        f.pass(now);
+        now += 4001;
+    }
+    let angers: Vec<_> = f.casts.iter().filter(|c| c.1 == 16791).collect();
+    assert_eq!(angers.len(), 26);
+    assert!(angers
+        .iter()
+        .all(|&&cast| cast == (CREATURE, 16791, CREATURE)));
+}
+
+#[test]
+fn nerubenkan_webs_restore_the_victims_threat_and_scarabs_attack_a_random_attacker() {
+    let mut f = fight(10437, 100, 4.0).rolling([0, 1, 2]);
+    f.victim_threat = 500;
+    f.pass(T0);
+    f.pass(T0 + 3001);
+    assert_eq!(f.scarabs, [(CREATURE, 10577, 8, HEALER)]);
+    f.pass(T0 + 7001);
+    assert_eq!(f.casts.last(), Some(&(CREATURE, 4962, VICTIM)));
+    assert_eq!(f.threat_changes, [(CREATURE, VICTIM, -100)]);
+    f.auras.insert((VICTIM, 4962));
+    f.pass(T0 + 7002);
+    assert!(f.restored_threat.is_empty());
+    f.auras.clear();
+    f.pass(T0 + 7003);
+    assert_eq!(f.restored_threat, [(CREATURE, VICTIM, 500)]);
+    f.pass(T0 + 7004);
+    assert_eq!(f.restored_threat.len(), 1);
+    f.pass(T0 + 9002);
+    assert_eq!(f.scarabs[1], (CREATURE, 10876, 1, HEALER));
+}

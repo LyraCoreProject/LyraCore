@@ -104,6 +104,7 @@ pub(crate) mod silithus_summons;
 
 mod shahram;
 pub(crate) mod spirit_shade;
+mod stratholme_named;
 pub(crate) mod terenthis;
 pub(crate) mod tick;
 mod torek;
