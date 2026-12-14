@@ -710,6 +710,7 @@ pub(crate) fn movement_inform(
         if creature.entry == 4781 && point == 1 {
             dungeons::razorfen::gopher::arrived(ctx, &creature);
         }
+        crate::creatures::spirit_shade::arrived(ctx, &creature, point);
         crate::encounter::foulweald::arrived(ctx, &creature, point);
         dungeons::thermaplugg::landed(ctx, &creature, point);
         dungeons::zulfarrak::arrived(ctx, &creature, point);
