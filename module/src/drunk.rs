@@ -83,6 +83,16 @@ pub(crate) fn start_sobering(ctx: &ReducerContext, character_guid: u64) {
     }
 }
 
+/// One due step of `Player::HandleSobering`: the Character loses at most 256, and vmangos resets
+/// its timer, so the next step is a full interval from now however late this one ran.
+fn sobering_step(value: u32, due: Timestamp, now: Timestamp) -> Option<(u32, Timestamp)> {
+    (now >= due).then(|| {
+        let mut next = now;
+        next += TimeDuration::from_micros(SOBERING_INTERVAL_MICROS);
+        (value.saturating_sub(SOBERING_STEP), next)
+    })
+}
+
 /// vmangos `Player::HandleSobering`: every 10 seconds a drunk Character loses 256.
 pub(crate) fn tick_sobering(ctx: &ReducerContext) {
     let now = crate::time::now(ctx);
@@ -101,19 +111,15 @@ pub(crate) fn tick_sobering(ctx: &ReducerContext) {
             timers.character_guid().delete(guid);
             continue;
         }
-        let overdue =
-            now.to_micros_since_unix_epoch() - timer.next_step_at.to_micros_since_unix_epoch();
-        if overdue < 0 {
+        let Some((sobered, next_step_at)) = sobering_step(value, timer.next_step_at, now) else {
             continue;
-        }
-        let steps = 1 + overdue / SOBERING_INTERVAL_MICROS;
-        let sobered = value.saturating_sub(SOBERING_STEP.saturating_mul(steps as u32));
+        };
         set_drunk_value(&mut entity, sobered);
         entity.update(ctx);
         if sobered == 0 {
             timers.character_guid().delete(guid);
         } else {
-            timer.next_step_at += TimeDuration::from_micros(steps * SOBERING_INTERVAL_MICROS);
+            timer.next_step_at = next_step_at;
             timers.character_guid().update(timer);
         }
     }
@@ -133,6 +139,22 @@ mod tests {
         assert_eq!(sobered_offline(12_000, logout, at(5)), 8_000);
         assert_eq!(sobered_offline(12_800, logout, at(15)), 0);
         assert_eq!(sobered_offline(12_800, logout, at(60)), 0);
+    }
+
+    #[test]
+    fn a_late_sobering_step_loses_one_step_and_restarts_the_interval() {
+        let at = |seconds: i64| Timestamp::from_micros_since_unix_epoch(seconds * 1_000_000);
+        assert_eq!(sobering_step(12_800, at(100), at(99)), None);
+        assert_eq!(
+            sobering_step(12_800, at(100), at(100)),
+            Some((12_544, at(110)))
+        );
+        // An hour late still loses only 256; the excess time is discarded.
+        assert_eq!(
+            sobering_step(12_800, at(100), at(3_700)),
+            Some((12_544, at(3_710)))
+        );
+        assert_eq!(sobering_step(100, at(100), at(105)), Some((0, at(115))));
     }
 
     #[test]
