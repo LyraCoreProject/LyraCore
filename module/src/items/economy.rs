@@ -418,6 +418,7 @@ pub(crate) fn apply_buyback_item(
             super::temporary_enchantment::resume(ctx, &item, paused);
         }
     } else {
+        super::lifetime::forget(ctx, row.item_guid);
         crate::native::economy::buyback_destroyed(ctx, &row);
         crate::mail_text::drop_letter_text(ctx, row.item.item_text_id);
     }

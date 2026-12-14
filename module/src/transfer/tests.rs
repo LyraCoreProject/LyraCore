@@ -1125,7 +1125,7 @@ fn the_instance_removal_dies_with_the_source_copy_and_is_not_carried() {
     );
 }
 
-const OLD_BLOBS_MAY_LACK: [&str; 37] = [
+const OLD_BLOBS_MAY_LACK: [&str; 38] = [
     "game_auction_bid_hold",
     "game_auction_hold",
     "game_battleground_port_pet",
@@ -1155,6 +1155,7 @@ const OLD_BLOBS_MAY_LACK: [&str; 37] = [
     "game_instance_entry",
     "game_instance_removal",
     "game_item_dynflags",
+    "game_item_lifetime",
     "game_item_spell_charges",
     "game_loot_money",
     "game_pet_bar",
@@ -1330,6 +1331,7 @@ fn a_filled_old_payload_covers_every_transport_arm() {
         ("game_instance_entry", count),
         ("game_instance_removal", count),
         ("game_item_dynflags", count),
+        ("game_item_lifetime", count),
         ("game_item_spell_charges", count),
         ("game_loot_money", count),
         ("game_pet_bar", count),

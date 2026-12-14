@@ -18,6 +18,10 @@ pub(crate) mod character_owned_tripwire {
 
     const NOT_CHARACTER_OWNED: &[(&[&str], &str)] = &[
         (
+            &["game_deleted_item"],
+            "The realm retains recovery records after the owner transfers or is deleted.",
+        ),
+        (
             &["game_battlefield_status_request"],
             "A one-shot request belongs to the connection and is discarded if its Character changed before the session update.",
         ),

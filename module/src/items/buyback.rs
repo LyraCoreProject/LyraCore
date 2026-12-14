@@ -107,6 +107,7 @@ pub(crate) fn entries(ctx: &ReducerContext, character_guid: u64) -> Vec<BuybackI
 pub(crate) fn clear(ctx: &ReducerContext, character_guid: u64) {
     for row in entries(ctx, character_guid) {
         ctx.db.game_buyback_item().item_guid().delete(row.item_guid);
+        super::lifetime::forget(ctx, row.item_guid);
         super::forget_temporary_enchantment(ctx, row.item_guid);
         super::spell_charges::forget_item(ctx, row.item_guid);
         super::dynflags::forget_item(ctx, row.item_guid);
@@ -204,6 +205,7 @@ pub(super) fn sell(
     let evicted = old.into_iter().find(|row| row.slot == slot);
     if let Some(row) = &evicted {
         ctx.db.game_buyback_item().item_guid().delete(row.item_guid);
+        super::lifetime::forget(ctx, row.item_guid);
         super::forget_temporary_enchantment(ctx, row.item_guid);
         super::spell_charges::forget_item(ctx, row.item_guid);
         super::dynflags::forget_item(ctx, row.item_guid);
@@ -249,6 +251,7 @@ pub(super) fn sell(
     } else {
         None
     };
+    super::lifetime::pause(ctx, row.item_guid, original.guid);
     original.sell(ctx, remaining, &row, evicted.as_ref());
     Ok(())
 }

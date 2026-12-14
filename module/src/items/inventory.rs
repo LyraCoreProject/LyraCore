@@ -1,4 +1,4 @@
-use spacetimedb::ReducerContext;
+use spacetimedb::{table, ReducerContext, Table};
 
 use lyracore_shared::constants::starter_item;
 use lyracore_shared::item::{
@@ -62,14 +62,13 @@ fn limited_to_another_place(area_bound: u32, map_bound: u32, map_id: u32, zone_i
 }
 
 /// vmangos `Player::DestroyZoneLimitedItem`: a living Character loses the carried items bound to
-/// another map or zone, on a zone change and when it logs in. Worn items go only at login, because
-/// the callers of a zone change still hold the Character's entity row. Returns whether any went.
+/// another map or zone, including equipment. Player::_LoadInventory checks the bank too.
 pub(crate) fn destroy_zone_limited_items(
     ctx: &ReducerContext,
     owner: u64,
     map_id: u32,
     zone_id: u32,
-    include_worn: bool,
+    include_bank: bool,
 ) -> bool {
     let queries = ctx.db.game_item_query();
     let doomed: Vec<_> = ctx
@@ -77,8 +76,7 @@ pub(crate) fn destroy_zone_limited_items(
         .game_item_instance()
         .by_owner_guid()
         .filter(owner)
-        .filter(|item| is_carried_slot(item.slot))
-        .filter(|item| include_worn || item.slot > BAG_SLOT_END_INCL)
+        .filter(|item| is_carried_slot(item.slot) || (include_bank && is_bank_slot(item.slot)))
         .filter(|item| {
             queries.entry().find(item.entry).is_some_and(|query| {
                 limited_to_another_place(query.area_bound, query.map_bound, map_id, zone_id)
@@ -254,6 +252,7 @@ fn split_item(
         let first = ItemSlot::in_bag(bag, 0).ok_or(ItemRefusal::WrongSlot)?;
         check_slot_family(ctx, player_guid, inst.entry, first)?;
     }
+    let original = inst.guid;
     inst.stack_count -= count;
     if let Some(slot) = target.filter(|&slot| slot.slot <= BAG_SLOT_END_INCL) {
         if crate::helpers::live_entity(ctx, player_guid)
@@ -275,7 +274,7 @@ fn split_item(
             None
         };
         inst.update_merged(ctx);
-        ItemInstance::insert_split(ctx, equipped);
+        ItemInstance::split_from(ctx, equipped, original);
         if let Some(item) = off_hand {
             item.update(ctx);
         }
@@ -308,7 +307,7 @@ fn split_item(
         dst.update_merged(ctx);
     }
     for new_stack in inserts {
-        ItemInstance::insert_split(ctx, new_stack);
+        ItemInstance::split_from(ctx, new_stack, original);
     }
     Ok(())
 }
@@ -698,6 +697,157 @@ fn move_item_directed(
     Ok(())
 }
 
+/// vmangos character_deleted_items is a recovery log on the source realm.
+#[table(accessor = game_deleted_item)]
+pub struct DeletedItem {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub owner_guid: u64,
+    pub item_guid: u64,
+    pub entry: u32,
+    pub stack_count: u32,
+}
+crate::outside_table_catalog!(game_deleted_item);
+
+fn lost_item(item: &ItemInstance) -> DeletedItem {
+    DeletedItem {
+        id: 0,
+        owner_guid: item.owner_guid,
+        item_guid: item.guid,
+        entry: item.entry,
+        stack_count: item.stack_count,
+    }
+}
+
+pub(crate) fn remove_unknown_items(ctx: &ReducerContext, owner: u64) -> bool {
+    let templates = ctx.db.game_item_template();
+    let mut changed = false;
+    for item in owned_items(ctx, owner) {
+        if templates.entry().find(item.entry).is_none() {
+            ctx.db.game_deleted_item().insert(lost_item(&item));
+            ItemInstance::delete(ctx, item.guid);
+            crate::mail_text::drop_letter_text(ctx, item.item_text_id);
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// Player::_LoadInventory loads equipment before the backpack and then bag contents.
+/// Keep the first valid placement, so a second quiver or a conflicting off hand loses.
+pub(crate) fn check_saved_slots(ctx: &ReducerContext, owner: u64) -> Result<(), String> {
+    let player = crate::helpers::live_entity(ctx, owner)?;
+    let mut items = owned_items(ctx, owner);
+    items.sort_by_key(|i| {
+        (
+            i.address().container().is_some(),
+            i.slot,
+            i.bank_position,
+            i.guid,
+        )
+    });
+    let mut accepted = std::collections::HashSet::new();
+    let mut counts = std::collections::HashMap::<u32, u32>::new();
+    let mut rejected = Vec::new();
+    for item in items {
+        let Some(template) = ctx.db.game_item_template().entry().find(item.entry) else {
+            continue;
+        };
+        let count = counts.entry(item.entry).or_default();
+        let total = count.saturating_add(item.stack_count);
+        if !accepted.contains(&item.address())
+            && (template.max_count == 0 || total <= template.max_count)
+            && saved_slot_valid(ctx, &player, &item, &template)
+        {
+            accepted.insert(item.address());
+            *count = total;
+            continue;
+        }
+        let mut snapshot = super::ItemSnapshot::from(&item);
+        snapshot.dynflags = super::dynflags::carried(ctx, item.guid);
+        ItemInstance::delete(ctx, item.guid);
+        rejected.push((item.guid, snapshot));
+    }
+    for (guid, snapshot) in rejected.into_iter().rev() {
+        let letter = recovery_letter(owner, snapshot);
+        crate::mail::insert_letter_with_guid(ctx, guid, letter)?;
+    }
+    Ok(())
+}
+
+fn recovery_letter(owner: u64, snapshot: super::ItemSnapshot) -> crate::mail::Letter {
+    crate::mail::Letter::from_character(
+        owner,
+        owner,
+        "Item could not be equipped".into(),
+        String::new(),
+        0,
+        0,
+        snapshot,
+    )
+}
+
+fn saved_slot_valid(
+    ctx: &ReducerContext,
+    player: &crate::WorldEntity,
+    item: &ItemInstance,
+    template: &crate::ItemTemplate,
+) -> bool {
+    let address = item.address();
+    if !valid_dest_slot(item.slot) || (item.bank_position != 0 && !BANK_BAGS.contains(&item.slot)) {
+        return false;
+    }
+    if item.slot <= BAG_SLOT_END_INCL || address.bank_socket() {
+        if address.bank_socket() && item.slot - *BANK_BAGS.start() >= player.bank_bag_slots {
+            return false;
+        }
+        if item.slot == equip_slot::OFFHAND
+            && item_in_slot(ctx, player.guid, equip_slot::MAINHAND)
+                .and_then(|main| ctx.db.game_item_template().entry().find(main.entry))
+                .is_some_and(|main| main.inventory_type == invtype::TWO_HAND_WEAPON)
+        {
+            return false;
+        }
+        return validate_placement(ctx, player, template, item.slot, None, true).is_ok()
+            && meets_required_reputation(
+                template.required_reputation_faction,
+                template.required_reputation_rank,
+                crate::reputation::reputation(
+                    ctx,
+                    player.guid,
+                    template.required_reputation_faction,
+                ),
+            );
+    }
+    validate_bag_dest_slot(ctx, player.guid, address).is_ok()
+        && check_slot_family(ctx, player.guid, item.entry, address).is_ok()
+}
+
+fn fits_equipment_slot(
+    template: &crate::ItemTemplate,
+    slot: u8,
+    class: u8,
+    can_dual_wield: bool,
+) -> bool {
+    if slot >= BAG_SLOT_START {
+        matches!(template.class, 1 | 11)
+            && template.inventory_type == invtype::BAG
+            && template.container_slots > 0
+    } else if template.inventory_type == invtype::RELIC {
+        slot == equip_slot::RANGED && super::rules::can_equip_relic(class, template.subclass)
+    } else if slot == equip_slot::OFFHAND && template.inventory_type == invtype::WEAPON_OFFHAND {
+        template.class == lyracore_shared::item::item_class::WEAPON && can_dual_wield
+    } else {
+        can_equip_into(
+            template.class,
+            template.inventory_type,
+            slot,
+            can_dual_wield,
+        )
+    }
+}
+
 fn check_equip(
     ctx: &ReducerContext,
     player_guid: u64,
@@ -745,39 +895,37 @@ pub(super) fn validate_equipment(
     {
         return Err(InventoryResult::CantDoRightNow);
     }
+    validate_placement(ctx, &character, template, slot, moving, false)
+}
+
+fn validate_placement(
+    ctx: &ReducerContext,
+    character: &crate::WorldEntity,
+    template: &crate::ItemTemplate,
+    slot: u8,
+    moving: Option<u64>,
+    loading: bool,
+) -> Result<(), lyracore_protocol::messages::vanilla::InventoryResult> {
+    use lyracore_protocol::messages::vanilla::InventoryResult;
+    let character_guid = character.guid;
     let can_dual_wield = crate::spell::knows_spell(
         ctx,
         character_guid,
         lyracore_shared::constants::dual_wield::SPELL_ID,
     );
-    let fits = if slot >= BAG_SLOT_START {
-        matches!(template.class, 1 | 11)
-            && template.inventory_type == invtype::BAG
-            && template.container_slots > 0
-    } else if template.inventory_type == invtype::RELIC {
-        slot == equip_slot::RANGED
-            && super::rules::can_equip_relic(character.class(), template.subclass)
-    } else {
-        can_equip_into(
-            template.class,
-            template.inventory_type,
-            slot,
-            can_dual_wield,
-        )
-    };
-    if !fits {
+    if !fits_equipment_slot(template, slot, character.class(), can_dual_wield) {
         return Err(InventoryResult::ItemCantBeEquipped);
     }
-    check_user_requirements(ctx, &character, template)?;
+    check_user_requirements(ctx, character, template, loading)?;
     if !meets_required_level(character.level, template.required_level) {
         return Err(InventoryResult::CantEquipLevelI);
     }
-    if !has_proficiency(ctx, &character, template) {
+    if !has_proficiency(ctx, character, template) {
         return Err(InventoryResult::NoRequiredProficiency);
     }
-    if template.class == QUIVER_CLASS {
+    if template.class == QUIVER_CLASS && !BANK_BAGS.contains(&slot) {
         let other_bags = (BAG_SLOT_START..=BAG_SLOT_END_INCL)
-            .filter(|&bag_slot| bag_slot != slot)
+            .filter(|&bag_slot| bag_slot != slot && (!loading || bag_slot < slot))
             .filter_map(|bag_slot| item_in_slot(ctx, character_guid, bag_slot))
             .filter(|bag| Some(bag.guid) != moving)
             .filter_map(|bag| ctx.db.game_item_template().entry().find(bag.entry));
@@ -826,6 +974,7 @@ fn check_user_requirements(
     ctx: &ReducerContext,
     character: &crate::WorldEntity,
     template: &crate::ItemTemplate,
+    loading: bool,
 ) -> Result<(), lyracore_protocol::messages::vanilla::InventoryResult> {
     use lyracore_protocol::messages::vanilla::InventoryResult;
     if !mask_admits(
@@ -855,6 +1004,10 @@ fn check_user_requirements(
         && !crate::spell::knows_spell(ctx, character.guid, template.required_spell)
     {
         return Err(InventoryResult::NoRequiredProficiency);
+    }
+    // Player::CanUseItem skips rank while loading saved equipment.
+    if loading {
+        return Ok(());
     }
     let highest_rank = u32::from(crate::honor::highest_rank(ctx, character.guid));
     if !meets_required_honor_rank(highest_rank, template.required_honor_rank) {
@@ -892,7 +1045,7 @@ pub(crate) fn check_can_use_ammo(
     if user.dead {
         return Err(ItemRefusal::PlayerDead);
     }
-    check_user_requirements(ctx, user, template)
+    check_user_requirements(ctx, user, template, false)
         .map_err(|result| equipment_refusal(result, template.required_level))?;
     if !meets_required_level(user.level, template.required_level) {
         return Err(ItemRefusal::CantEquipLevel(template.required_level));
@@ -1973,6 +2126,54 @@ mod tests {
             bank_position: 0,
             item_text_id: 0,
         }
+    }
+
+    #[test]
+    fn lost_template_recovery_keeps_the_original_owner_entry_and_full_stack() {
+        let mut stack = item(98, BACKPACK_SLOT_0, 121);
+        stack.stack_count = 17;
+        let record = super::lost_item(&stack);
+        assert_eq!(
+            (
+                record.owner_guid,
+                record.item_guid,
+                record.entry,
+                record.stack_count
+            ),
+            (1, 98, 121, 17)
+        );
+    }
+
+    #[test]
+    fn rejected_equipment_returns_to_its_owner_bound_and_enchanted_without_cod() {
+        let mut gear = item(42, equip_slot::HEAD, 109);
+        gear.soulbound = true;
+        gear.enchant_id = 38;
+        let letter = super::recovery_letter(gear.owner_guid, (&gear).into());
+        assert_eq!(letter.recipient_guid, gear.owner_guid);
+        assert_eq!(letter.item, crate::items::ItemSnapshot::from(&gear));
+        assert_eq!(letter.cod, 0);
+        assert_eq!(letter.check_flags, lyracore_shared::mail::CHECK_MASK_COPIED);
+    }
+
+    #[test]
+    fn saved_slots_reject_changed_equipment_and_require_dual_wield_for_offhand_weapons() {
+        use super::{fits_equipment_slot, invtype};
+        let mut template = crate::ItemTemplate::blank(8, "");
+        template.class = 4;
+        template.inventory_type = invtype::ROBE;
+        assert!(fits_equipment_slot(&template, equip_slot::CHEST, 1, false));
+        template.inventory_type = invtype::HEAD;
+        assert!(!fits_equipment_slot(&template, equip_slot::CHEST, 1, false));
+        template.class = 2;
+        template.inventory_type = invtype::WEAPON_OFFHAND;
+        assert!(!fits_equipment_slot(
+            &template,
+            equip_slot::OFFHAND,
+            1,
+            false
+        ));
+        assert!(fits_equipment_slot(&template, equip_slot::OFFHAND, 1, true));
     }
 
     fn backpack_filler(except: &[u8]) -> Vec<ItemInstance> {

@@ -935,6 +935,7 @@ fn can_receive_offer(
 }
 
 struct Leaving {
+    lifetime: Option<crate::items::lifetime::ItemLifetime>,
     spent_charges: u32,
     enchantment: Option<crate::items::temporary_enchantment::PausedEnchantment>,
     dynflags: Option<crate::items::dynflags::DynFlags>,
@@ -965,6 +966,9 @@ fn deliver_item(
     let mut plan = crate::items::ItemStoragePlan::read(ctx, recipient.guid);
     let retained = plan.restore(ctx, &tmpl, &inst).map_err(String::from)?;
     if retained {
+        if let Some(row) = leaving.lifetime {
+            crate::items::lifetime::restore_trade(ctx, row, recipient.guid);
+        }
         crate::items::dynflags::restore(
             ctx,
             guid,
@@ -1154,6 +1158,7 @@ fn run_trade_commit(
                 items
                     .iter()
                     .map(|inst| Leaving {
+                        lifetime: crate::items::lifetime::carried(ctx, inst.guid),
                         spent_charges: crate::items::spent_charges(ctx, inst.guid),
                         enchantment: crate::items::temporary_enchantment::pause(ctx, inst.guid),
                         dynflags: crate::items::dynflags::carried(ctx, inst.guid),

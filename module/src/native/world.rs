@@ -687,35 +687,15 @@ fn replay_features(
     Ok(())
 }
 
-fn remaining_lifetime(duration: u32, created_micros: i64, now_micros: i64) -> u32 {
-    let elapsed = now_micros.saturating_sub(created_micros).max(0) / 1_000_000;
-    duration.saturating_sub(u32::try_from(elapsed).unwrap_or(u32::MAX))
-}
-
-// Only ITEM_FLAG_REAL_DURATION ticks while offline. Other items need a saved online timer.
-fn item_time_update(
-    ctx: &ReducerContext,
-    item: &codec::ItemInstanceView,
-) -> Option<ServerOpcodeMessage> {
-    use crate::{game_item_instance, game_item_template};
+pub(super) fn item_time_update(ctx: &ReducerContext, guid: u64) -> Option<ServerOpcodeMessage> {
     use lyracore_protocol::messages::{vanilla::SMSG_ITEM_TIME_UPDATE, Guid};
-    const REAL_DURATION: u32 = 0x0001_0000;
-    let template = ctx.db.game_item_template().entry().find(item.entry)?;
-    if template.duration_secs == 0 || template.item_flags & REAL_DURATION == 0 {
-        return None;
-    }
-    let row = ctx.db.game_item_instance().guid().find(item.guid)?;
-    let duration = remaining_lifetime(
-        template.duration_secs,
-        row.created_at.to_micros_since_unix_epoch(),
-        crate::time::now(ctx).to_micros_since_unix_epoch(),
-    );
-    (duration != 0).then(|| {
-        ServerOpcodeMessage::SMSG_ITEM_TIME_UPDATE(Box::new(SMSG_ITEM_TIME_UPDATE {
-            guid: Guid::new(item.guid),
+    let duration = crate::items::lifetime::seconds(ctx, guid)?;
+    Some(ServerOpcodeMessage::SMSG_ITEM_TIME_UPDATE(Box::new(
+        SMSG_ITEM_TIME_UPDATE {
+            guid: Guid::new(guid),
             duration,
-        }))
-    })
+        },
+    )))
 }
 
 fn replay_item_details(
@@ -744,7 +724,7 @@ fn replay_item_details(
         )?;
     }
     for item in items {
-        if let Some(message) = item_time_update(ctx, item) {
+        if let Some(message) = item_time_update(ctx, item.guid) {
             super::send(ctx, connection_id, message, false)?;
         }
         let address = lyracore_shared::item::ItemSlot {
@@ -1501,14 +1481,6 @@ mod tests {
             ["one", " two "]
         );
         assert_eq!(motd_lines("").count(), 0);
-    }
-
-    #[test]
-    fn real_duration_counts_whole_seconds_and_stops_at_zero() {
-        assert_eq!(remaining_lifetime(10, 2_000_000, 1_000_000), 10);
-        assert_eq!(remaining_lifetime(10, 2_000_000, 5_999_999), 7);
-        assert_eq!(remaining_lifetime(10, 2_000_000, 12_000_000), 0);
-        assert_eq!(remaining_lifetime(10, 0, i64::MAX), 0);
     }
 
     #[test]
