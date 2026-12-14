@@ -68,7 +68,7 @@ pub struct CreatureAiBroadcastText {
 }
 
 impl CreatureAiBroadcastText {
-    pub(super) fn text_for_gender(&self, gender: u8) -> &str {
+    pub(crate) fn text_for_gender(&self, gender: u8) -> &str {
         if matches!(gender, 1 | 2) && !self.female_text.is_empty() {
             &self.female_text
         } else {
