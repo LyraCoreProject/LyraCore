@@ -47,3 +47,37 @@ fn world_port_keeps_rested_state_below_the_login_threshold() {
         "1"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn first_login_credits_time_since_creation() {
+    let mut shard = Standalone::start("first-login-rest");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.assert_call(
+        "create_character",
+        &["1", "\"Sleeper\"", "2", "1", "0", "0", "0", "0", "0", "0"],
+    );
+    let query = "SELECT guid, last_logout_micros FROM game_character WHERE name = 'Sleeper'";
+    let saved = &shard.query_rows(query)[0];
+    let created = saved["last_logout_micros"].parse::<u64>().unwrap();
+    assert!(created > 0);
+    let guid = &saved["guid"];
+    let login = created + 32 * 3600 * 1_000_000;
+    shard.assert_call("debug_start_virtual_clock", &[&login.to_string()]);
+    let key = serde_json::to_string(&vec![7u8; 40]).unwrap();
+    shard.assert_call(
+        "establish_session",
+        &["1", &key, r#"{"__identity__":"0x1"}"#],
+    );
+    shard.assert_call("gw_player_login", &["1", &actor(guid)]);
+    let logged_in = &shard.query_rows(&format!(
+        "SELECT rested_xp, last_logout_micros FROM game_character WHERE guid = {guid}"
+    ))[0];
+    // Level 1 requires 400 XP. Outside an inn, 32 hours earns 2.5% of that.
+    assert_eq!(logged_in["rested_xp"], "10");
+    assert_eq!(logged_in["last_logout_micros"], "0");
+}

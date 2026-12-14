@@ -10,6 +10,7 @@ scenarios = ["world_entry"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/rest_world_port.rs", function = "first_login_credits_time_since_creation", rung = "durable_module" },
     { path = "module/src/native/name_policy.rs", function = "login_checks_stored_case_without_normalizing_again", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/char.rs", function = "char_enum_preserves_rename_alongside_other_flags", rung = "unit" },
     { path = "module/src/transport/mod.rs", function = "login_checks_saved_offsets_and_the_carried_world_position", rung = "unit" },
@@ -31,12 +32,6 @@ symbol = "WorldSession::HandlePlayerLoginOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "A Character earns no rested XP between creation and first login. vmangos records creation time as the initial logout time and credits the elapsed offline rest on entry."
-path = "module/src/character.rs"
-symbol = "insert_new_character"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:16307-16310 SaveNewPlayer, 14884-14885,14956-14960 LoadFromDB and 8229-8248 ComputeRest. LyraCore e5550d70a module/src/character.rs:287-288,635-642 passes a zero logout timestamp to xp.rs:334-346, which skips accrual."
 
 [[known_gaps]]
 description = "Login replays real-time item durations, but items that tick only during play lack saved remaining time for SMSG_ITEM_TIME_UPDATE."

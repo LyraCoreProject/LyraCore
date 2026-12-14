@@ -279,7 +279,7 @@ pub(crate) fn account_has_room(ctx: &ReducerContext, account_id: u64) -> bool {
         .by_account()
         .filter(&account_id)
         .count()
-        < CHARACTERS_PER_ACCOUNT
+        < usize::from(crate::config::server_config(ctx).characters_per_realm)
 }
 
 fn starting_position(
@@ -317,7 +317,7 @@ fn insert_with_start(
         return Err(CreateCharacterRefusal::AccountFull);
     }
     let chars = ctx.db.game_character();
-    let _ = ctx
+    let account = ctx
         .db
         .game_account()
         .id()
@@ -331,6 +331,12 @@ fn insert_with_start(
     }
     let next_guid = next_character_guid(ctx);
 
+    let config = crate::config::server_config(ctx);
+    let level = if account.gm_level > 0 {
+        config.start_gm_level
+    } else {
+        config.start_player_level
+    };
     let row = Character {
         guid: next_guid,
         account_id,
@@ -344,9 +350,9 @@ fn insert_with_start(
         hair_style: appearance.hair_style,
         hair_color: appearance.hair_color,
         facial_hair: appearance.facial_hair,
-        level: 1,
+        level,
         xp: 0,
-        next_level_xp: crate::xp::xp_to_next_level(1),
+        next_level_xp: crate::xp::xp_to_next_level(u32::from(level)),
         map_id: sp.map_id,
         zone_id: sp.zone_id,
         x: sp.x,
@@ -355,9 +361,9 @@ fn insert_with_start(
         orientation: sp.orientation,
         first_login: true,
         online: false,
-        money: 0,
+        money: config.start_player_money,
         rested_xp: 0,
-        last_logout_micros: 0,
+        last_logout_micros: crate::time::now(ctx).to_micros_since_unix_epoch() as u64,
         home_map: sp.map_id,
         home_zone: sp.zone_id,
         home_x: sp.x,
