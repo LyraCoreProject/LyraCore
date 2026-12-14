@@ -2305,23 +2305,17 @@ fn minimap_ping_on(
     Ok(())
 }
 
-fn normalized_roll_range(min_roll: u32, max_roll: u32) -> (u32, u32) {
-    const ROLL_MAX: u32 = 10_000;
-    let lo = min_roll.min(max_roll).min(ROLL_MAX);
-    let hi = min_roll.max(max_roll).min(ROLL_MAX);
-    (lo, hi)
-}
-
 fn random_roll_on(
     ctx: &ReducerContext,
     actor_guid: u64,
     min_roll: u64,
     max_roll: u64,
 ) -> Result<(), GroupOpError> {
-    let (lo, hi) = normalized_roll_range(
-        wire_u32(min_roll, "roll minimum")?,
-        wire_u32(max_roll, "roll maximum")?,
-    );
+    let lo = wire_u32(min_roll, "roll minimum")?;
+    let hi = wire_u32(max_roll, "roll maximum")?;
+    if lo > hi || hi > 1_000_000 {
+        return Ok(());
+    }
     let result = lo + ctx.random::<u32>() % (hi - lo + 1);
     let payload = lyracore_shared::group::encode_random_roll(lo, hi, result);
     match checked_group_membership(ctx, actor_guid)? {
@@ -2363,20 +2357,6 @@ mod tests {
     }
 
     use super::*;
-
-    #[test]
-    fn roll_range_swaps_an_inverted_pair_and_caps_both_ends_at_10000() {
-        assert_eq!(normalized_roll_range(1, 100), (1, 100));
-        assert_eq!(normalized_roll_range(100, 1), (1, 100));
-        assert_eq!(normalized_roll_range(5, 5), (5, 5));
-        assert_eq!(normalized_roll_range(0, 0), (0, 0));
-        assert_eq!(normalized_roll_range(1, 2_000_000), (1, 10_000));
-        assert_eq!(
-            normalized_roll_range(3_000_000, 2_000_000),
-            (10_000, 10_000)
-        );
-        assert_eq!(normalized_roll_range(1, 10_000), (1, 10_000));
-    }
 
     #[test]
     fn broken_group_relationship_is_not_a_gameplay_refusal() {

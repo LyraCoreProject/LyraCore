@@ -11,10 +11,7 @@ use lyracore_protocol::{
 use lyracore_shared::group::{self, event_kind, GroupRefusal, RosterPayload};
 use spacetimedb::{log, ConnectionId, ReducerContext, SpacetimeType};
 
-use super::{
-    character::player_name, game_native_world_connection, NativeWorldConnection, Rollback,
-    Unhandled,
-};
+use super::{character::player_name, NativeWorldConnection, Rollback, Unhandled};
 use crate::{
     game_world_entity,
     group::{game_group_invite, GroupAction, GroupOpError, Plane},
@@ -22,25 +19,10 @@ use crate::{
 
 #[derive(SpacetimeType, Default, Clone)]
 pub struct BroadcastCooldowns {
-    // Retained for stored World Sessions. Ready checks have no cooldown.
+    // Retained for stored World Sessions. Party broadcasts have no cooldown.
     ready_until_micros: i64,
     ping_until_micros: i64,
     roll_until_micros: i64,
-}
-
-impl BroadcastCooldowns {
-    fn admit(&mut self, now: i64, action: GroupAction) -> bool {
-        let until = match action {
-            GroupAction::MinimapPing { .. } => &mut self.ping_until_micros,
-            GroupAction::RandomRoll { .. } => &mut self.roll_until_micros,
-            _ => return true,
-        };
-        if now < *until {
-            return false;
-        }
-        *until = now + 1_000_000;
-        true
-    }
 }
 
 pub(super) enum CommandReply {
@@ -183,28 +165,6 @@ pub(super) fn receive(
             guid,
             request,
         )?);
-    }
-    let limited_action = match &request {
-        PartyRequest::MinimapPing(_) => Some(A::MinimapPing {
-            x_bits: 0,
-            y_bits: 0,
-        }),
-        PartyRequest::RandomRoll(_) => Some(A::RandomRoll { min: 0, max: 0 }),
-        _ => None,
-    };
-    if let Some(action) = limited_action {
-        let mut connection = connection.clone();
-        if !connection
-            .group_broadcasts
-            .get_or_insert_default()
-            .admit(crate::time::now(ctx).to_micros_since_unix_epoch(), action)
-        {
-            return Ok(());
-        }
-        ctx.db
-            .game_native_world_connection()
-            .connection_id()
-            .update(connection);
     }
     if super::realm_party::submit(ctx, connection.connection_id, guid, &message)? {
         return Ok(());
@@ -727,15 +687,5 @@ mod tests {
         assert!(CommandReply::Uninvite("Guest".into())
             .packet(PartyResult::Success)
             .is_none());
-    }
-
-    #[test]
-    fn consecutive_ready_checks_are_admitted_while_rolls_are_rate_limited() {
-        let mut cooldowns = BroadcastCooldowns::default();
-        let roll = GroupAction::RandomRoll { min: 1, max: 100 };
-        assert!(cooldowns.admit(1, roll));
-        assert!(cooldowns.admit(1, GroupAction::ReadyCheckStart));
-        assert!(cooldowns.admit(1, GroupAction::ReadyCheckStart));
-        assert!(!cooldowns.admit(1, roll));
     }
 }

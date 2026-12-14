@@ -42,6 +42,8 @@ mod item_learn;
 mod item_loot;
 #[path = "conformance/loot_refusals.rs"]
 mod loot_refusals;
+#[path = "conformance/party_broadcasts.rs"]
+mod party_broadcasts;
 #[path = "conformance/passives.rs"]
 mod passives;
 #[path = "../../conformance/support/pet_world.rs"]
@@ -118,6 +120,9 @@ mod weapon_strike_spec;
 mod weapon_strikes;
 #[path = "../../conformance/support/world_loot_world.rs"]
 mod world_loot_world;
+
+#[path = "conformance/who_search.rs"]
+mod who_search;
 
 fn fixture(name: &str) -> (Standalone, u64, String) {
     fixture_in(Standalone::start(name))

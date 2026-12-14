@@ -35,9 +35,9 @@ function = "a_converted_raid_takes_members_past_five_into_the_next_subgroup"
 rung = "durable_module"
 
 [[tests]]
-path = "module/src/native/party.rs"
-function = "consecutive_ready_checks_are_admitted_while_rolls_are_rate_limited"
-rung = "unit"
+path = "module/tests/conformance/party_broadcasts.rs"
+function = "repeated_party_broadcasts_reach_members_without_a_delay"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "On a split Realm the conversion result and roster travel independently. Their order is unverified, and repeating conversion with an unchanged roster sends no refresh. vmangos sends success first and refreshes the roster on every conversion."

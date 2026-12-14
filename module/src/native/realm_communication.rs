@@ -411,7 +411,15 @@ fn start_query(ctx: &ReducerContext, request: Request, mute_seconds: i64) -> Res
             .collect::<Vec<_>>()
     };
     let remaining = match &request.command {
-        Command::Who(_) => every_world(),
+        Command::Who(_) => {
+            if ctx.db.game_realm_query().iter().any(|pending| {
+                pending.request.actor == request.actor
+                    && matches!(pending.request.command, Command::Who(_))
+            }) {
+                return Ok(());
+            }
+            every_world()
+        }
         Command::Whisper(whisper) => match whereabouts(ctx, &whisper.target_name) {
             Whereabouts::On(world) => vec![world],
             Whereabouts::Nowhere => {
