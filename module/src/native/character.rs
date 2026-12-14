@@ -152,15 +152,25 @@ pub(super) fn create_outcome(refusal: &CreateCharacterRefusal) -> codec::CharCre
     }
 }
 
+pub(super) fn validate_rename(
+    ctx: &ReducerContext,
+    account_id: u64,
+    raw: &str,
+) -> Result<String, codec::CharCreateOutcome> {
+    checked_name(raw, |name| check_new_name(ctx, account_id, name))
+}
+
 pub(super) fn rename(
     ctx: &ReducerContext,
     account_id: u64,
     guid: u64,
     raw: &str,
 ) -> ServerOpcodeMessage {
-    let result = checked_name(raw, |name| check_new_name(ctx, account_id, name)).and_then(|name| {
-        // A split Realm needs a Realm reservation before the World can change its row.
-        if crate::peer::role(ctx).is_some() {
+    let result = validate_rename(ctx, account_id, raw).and_then(|name| {
+        // Only a request relayed by the Realm has a replacement reservation.
+        if (crate::peer::role(ctx).is_some() && crate::peer::realm_shard(ctx) != Some(ctx.sender()))
+            || crate::transfer::is_in_transit(ctx, guid)
+        {
             return Err(codec::CharCreateOutcome::Failed);
         }
         let mut character = crate::helpers::character_by_guid(ctx, guid)

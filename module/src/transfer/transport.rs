@@ -35,6 +35,7 @@ pub(crate) const MANIFEST_EXCLUDE: &[&str] = &[
     "game_undermap_position",
     "game_gm_mode",
     "game_local_character_name",
+    "game_selection_summon",
     "game_charm",
     "game_pet_world_guid",
     "game_character_relocation",

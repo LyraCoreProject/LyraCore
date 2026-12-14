@@ -16,6 +16,9 @@ pub struct CharacterName {
     pub guid: u64,
     #[default(0u8)]
     pub race: u8,
+    /// A replacement reserves a spelling without taking another Character slot.
+    #[default(0u64)]
+    pub rename_guid: u64,
 }
 
 #[table(accessor = game_character_names_ready)]
@@ -87,14 +90,7 @@ pub(super) fn reported(ctx: &ReducerContext, report: NameReport) -> Result<(), S
     Ok(())
 }
 
-pub(super) fn reserve(
-    ctx: &ReducerContext,
-    name: &str,
-    account_id: u64,
-    world: Identity,
-    selection_id: u64,
-    race: u8,
-) -> Result<(), CreateCharacterRefusal> {
+fn available_name(ctx: &ReducerContext, name: &str) -> Result<String, CreateCharacterRefusal> {
     if directory::worlds(ctx).iter().any(|world| {
         ctx.db
             .game_character_names_ready()
@@ -111,6 +107,40 @@ pub(super) fn reserve(
     if names.name().find(&name).is_some() {
         return Err(CreateCharacterRefusal::NameInUse);
     }
+    Ok(name)
+}
+
+pub(super) fn reserve_rename(
+    ctx: &ReducerContext,
+    name: &str,
+    account_id: u64,
+    world: Identity,
+    selection_id: u64,
+    guid: u64,
+) -> Result<(), CreateCharacterRefusal> {
+    let name = available_name(ctx, name)?;
+    ctx.db.game_character_name().insert(CharacterName {
+        name,
+        account_id,
+        world,
+        selection_id,
+        guid: 0,
+        race: 0,
+        rename_guid: guid,
+    });
+    Ok(())
+}
+
+pub(super) fn reserve(
+    ctx: &ReducerContext,
+    name: &str,
+    account_id: u64,
+    world: Identity,
+    selection_id: u64,
+    race: u8,
+) -> Result<(), CreateCharacterRefusal> {
+    let name = available_name(ctx, name)?;
+    let names = ctx.db.game_character_name();
     if !account_has_room(ctx, account_id) {
         return Err(CreateCharacterRefusal::AccountFull);
     }
@@ -119,6 +149,7 @@ pub(super) fn reserve(
     let first = names
         .by_account()
         .filter(account_id)
+        .filter(|r| r.rename_guid == 0)
         .min_by_key(|r| (r.guid == 0, r.guid, r.selection_id))
         .map(|r| {
             use super::directory::game_character_profile;
@@ -140,6 +171,7 @@ pub(super) fn reserve(
         world,
         selection_id,
         guid: 0,
+        rename_guid: 0,
     });
     Ok(())
 }
@@ -149,7 +181,7 @@ pub(crate) fn account_has_room(ctx: &ReducerContext, account_id: u64) -> bool {
     let pending = names
         .by_account()
         .filter(account_id)
-        .filter(|name| name.guid == 0)
+        .filter(|name| name.guid == 0 && name.rename_guid == 0)
         .count();
     let existing = ctx
         .db
@@ -170,6 +202,15 @@ pub(super) fn release_package(ctx: &ReducerContext, name: &str, account_id: u64,
     }
 }
 
+impl CharacterName {
+    fn reserved_for(&self, profile: &CharacterProfile) -> bool {
+        self.guid == 0
+            && self.account_id == profile.account_id
+            && self.world == profile.world
+            && (self.rename_guid == 0 || self.rename_guid == profile.guid)
+    }
+}
+
 pub(super) fn observe(ctx: &ReducerContext, profile: &CharacterProfile) -> Result<(), String> {
     if profile.deleted {
         deleted(ctx, profile.guid);
@@ -178,9 +219,7 @@ pub(super) fn observe(ctx: &ReducerContext, profile: &CharacterProfile) -> Resul
     let names = ctx.db.game_character_name();
     let name = profile.name.to_lowercase();
     if let Some(old) = names.name().find(&name) {
-        let reserved =
-            old.guid == 0 && old.account_id == profile.account_id && old.world == profile.world;
-        if old.guid != profile.guid && !reserved {
+        if old.guid != profile.guid && !old.reserved_for(profile) {
             return Err(format!(
                 "Character name conflicts with another reservation: {}",
                 profile.name
@@ -196,6 +235,7 @@ pub(super) fn observe(ctx: &ReducerContext, profile: &CharacterProfile) -> Resul
         world: profile.world,
         selection_id: 0,
         guid: profile.guid,
+        rename_guid: 0,
     });
     Ok(())
 }
@@ -261,4 +301,38 @@ pub(super) fn deleted(ctx: &ReducerContext, guid: u64) {
     for name in released {
         names.name().delete(name);
     }
+}
+
+#[test]
+fn a_replacement_name_is_reserved_only_for_the_renaming_character() {
+    let world = Identity::from_byte_array([1; 32]);
+    let reservation = CharacterName {
+        name: "ada".into(),
+        account_id: 7,
+        world,
+        selection_id: 12,
+        guid: 0,
+        race: 0,
+        rename_guid: 42,
+    };
+    let mut profile = CharacterProfile {
+        guid: 42,
+        account_id: 7,
+        world,
+        revision: 10,
+        name: "Ada".into(),
+        race: 1,
+        class: 9,
+        gender: 0,
+        deleted: false,
+    };
+    assert!(reservation.reserved_for(&profile));
+    profile.guid = 43;
+    assert!(!reservation.reserved_for(&profile));
+    profile.guid = 42;
+    profile.account_id = 8;
+    assert!(!reservation.reserved_for(&profile));
+    profile.account_id = 7;
+    profile.world = Identity::from_byte_array([2; 32]);
+    assert!(!reservation.reserved_for(&profile));
 }

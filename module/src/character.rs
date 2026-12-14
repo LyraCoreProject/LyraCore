@@ -208,6 +208,58 @@ impl From<CreateCharacterRefusal> for String {
     }
 }
 
+pub(crate) const CLASS_WARLOCK: u8 = 9;
+
+/// The current summon shown at selection. Like the local name index this is
+/// only read on the World holding the offline Character.
+#[table(accessor = game_selection_summon)]
+pub struct SelectionSummon {
+    #[primary_key]
+    pub character_guid: u64,
+    pub creature_entry: u32,
+    pub display_id: u32,
+    pub level: u32,
+}
+
+crate::outside_table_catalog!(game_selection_summon);
+crate::character_owned!(delete, fn sweep_delete_game_selection_summon(ctx, character_guid) {
+    ctx.db.game_selection_summon().character_guid().delete(character_guid);
+});
+crate::character_owned!(not_transported, fn sweep_transfer_game_selection_summon());
+
+fn selection_summon(pet: &WorldEntity) -> Option<SelectionSummon> {
+    // Pet::SavePetToDB excludes dead summons and saves the untransformed model.
+    (!pet.dead && pet.health != 0).then_some(SelectionSummon {
+        character_guid: pet.owner_guid,
+        creature_entry: pet.entry,
+        display_id: pet.native_display_id,
+        level: pet.level,
+    })
+}
+
+#[test]
+fn selection_saves_a_living_summons_native_model_and_level() {
+    let mut pet = WorldEntity::blank(1, 0, 0, [0.0; 4]);
+    pet.owner_guid = 42;
+    pet.entry = 416;
+    pet.health = 50;
+    pet.native_display_id = 4449;
+    pet.display_id = 123;
+    pet.level = 17;
+    let saved = selection_summon(&pet).unwrap();
+    assert_eq!(
+        (
+            saved.character_guid,
+            saved.creature_entry,
+            saved.display_id,
+            saved.level
+        ),
+        (42, 416, 4449, 17)
+    );
+    pet.dead = true;
+    assert!(selection_summon(&pet).is_none());
+}
+
 // A Shard-local index. Realm reservations have a different lifetime: they survive Transfer.
 #[table(accessor = game_local_character_name, index(accessor = by_name, btree(columns = [folded])))]
 pub struct LocalCharacterName {
@@ -1249,6 +1301,15 @@ pub(crate) fn remove_live_character(
         }
         if !entity.dead || !crate::ghost::save_deferred_graveyard(ctx, entity.guid) {
             save_dungeon_exit(ctx, &entity);
+        }
+        if entity.class() == CLASS_WARLOCK {
+            let summons = ctx.db.game_selection_summon();
+            summons.character_guid().delete(entity.guid);
+            if let Some(saved) =
+                crate::creatures::pet_of(ctx, entity.guid).and_then(|pet| selection_summon(&pet))
+            {
+                summons.insert(saved);
+            }
         }
     }
 

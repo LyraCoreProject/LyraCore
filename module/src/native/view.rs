@@ -52,7 +52,7 @@ pub(super) fn character(ctx: &ReducerContext, character: Character) -> codec::Ch
         x: character.x,
         y: character.y,
         z: character.z,
-        current_pet: selection_pet(ctx, character.guid),
+        current_pet: selection_pet(ctx, character.guid, character.class),
         equipment,
         played_total_secs: character.played_total_secs,
         session_start_micros: character.session_start_micros,
@@ -66,16 +66,23 @@ pub(super) fn character(ctx: &ReducerContext, character: Character) -> codec::Ch
     }
 }
 
-fn selection_pet(ctx: &ReducerContext, guid: u64) -> Option<codec::SelectionPet> {
-    let pet = crate::creatures::hunter_pet_for_owner(ctx, guid)?;
-    let template = ctx
-        .db
-        .game_creature_template()
-        .entry()
-        .find(pet.creature_entry)?;
+fn selection_pet(ctx: &ReducerContext, guid: u64, class: u8) -> Option<codec::SelectionPet> {
+    let (entry, display_id, level) = match class {
+        crate::creatures::hunter_pet::CLASS_HUNTER => {
+            let pet = crate::creatures::hunter_pet_for_owner(ctx, guid)?;
+            (pet.creature_entry, pet.display_id, pet.level)
+        }
+        crate::character::CLASS_WARLOCK => {
+            use crate::character::game_selection_summon;
+            let pet = ctx.db.game_selection_summon().character_guid().find(guid)?;
+            (pet.creature_entry, pet.display_id, pet.level)
+        }
+        _ => return None,
+    };
+    let template = ctx.db.game_creature_template().entry().find(entry)?;
     Some(codec::SelectionPet {
-        display_id: pet.display_id,
-        level: pet.level.try_into().ok()?,
+        display_id,
+        level: level.try_into().ok()?,
         family: template.creature_family,
     })
 }

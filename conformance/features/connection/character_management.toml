@@ -10,6 +10,8 @@ scenarios = ["character_management"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/character.rs", function = "selection_saves_a_living_summons_native_model_and_level", rung = "unit" },
+    { path = "module/src/native/character_names.rs", function = "a_replacement_name_is_reserved_only_for_the_renaming_character", rung = "unit" },
     { path = "module/tests/conformance/auction_offered_item.rs", function = "another_character_on_the_account_counts_toward_the_market_limit", rung = "durable_module" },
     { path = "module/src/native/mod.rs", function = "only_a_successful_rename_invalidates_the_other_players_name_cache", rung = "unit" },
     { path = "module/src/items/ops.rs", function = "starter_copies_equip_one_at_a_time_then_fill_backpack_stacks", rung = "unit" },
@@ -47,15 +49,3 @@ description = "Operators supply the name patterns and exact reservations on each
 path = "module/src/native/name_policy.rs"
 symbol = "native_set_player_name_policy"
 evidence = "vmangos d9173eca src/game/Database/DBCStores.cpp:236-276,617-627 loads case-insensitive wregex validators and ObjectMgr.cpp:9454-9504 loads reserved_name. LyraCore defaults both pattern lists and the indexed reservation table to empty."
-
-[[known_gaps]]
-description = "Character selection still lacks a saved current pet for Warlocks. The Module reads the Hunter current slot, while summoned pets only have a live kind."
-path = "module/src/native/view.rs"
-symbol = "selection_pet"
-evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:168-182 and Objects/Player.cpp:1688-1710 include a current pet for both non-ghost Hunters and Warlocks. Module creatures/hunter_pet.rs hunter_pet_for_owner reads game_hunter_pet and mark_summoned_pet records only a live association."
-
-[[known_gaps]]
-description = "Split Realms refuse otherwise valid rename requests. The Realm cannot yet reserve the replacement name while the owning World commits the change and the Realm releases the original reservation."
-path = "module/src/native/character.rs"
-symbol = "rename"
-evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:763-840 checks ownership, rename flag and uniqueness in one Character database. LyraCore only changes the local name index when the Shard holds the entire Realm."
