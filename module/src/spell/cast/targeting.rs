@@ -2074,6 +2074,10 @@ pub(crate) fn apply_effect(
             EffectHit::none()
         }
         EffectKind::Dispel => apply_dispel(ctx, e, hdr, caster_guid, target_guid, level, points),
+        EffectKind::Sanctuary => {
+            crate::spell::sanctuary::apply(ctx, hdr, target_guid);
+            EffectHit::none()
+        }
         EffectKind::EnchantItemTemporary => {
             enchant_item_temporarily(ctx, e, caster_guid, item_target, points);
             EffectHit::none()

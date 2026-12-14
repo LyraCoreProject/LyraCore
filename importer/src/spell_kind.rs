@@ -45,6 +45,7 @@ pub fn instant_effect_to_kind(effect_id: i32) -> u8 {
         103 => E_REPUTATION,
         45 => E_ADD_HONOR,
         118 => E_SKILL,
+        79 => E_SANCTUARY,
         _ => E_SCRIPTED,
     }
 }
@@ -297,6 +298,12 @@ mod tests {
     fn learned_defenses_have_distinct_effects() {
         assert_eq!(super::instant_effect_to_kind(22), super::E_PARRY);
         assert_eq!(super::instant_effect_to_kind(23), super::E_BLOCK);
+    }
+
+    #[test]
+    fn health_leech_and_sanctuary_have_module_kinds() {
+        assert_eq!(super::instant_effect_to_kind(9), super::E_DAMAGE);
+        assert_eq!(super::instant_effect_to_kind(79), super::E_SANCTUARY);
     }
 
     fn slot(effect: i32, aura: u32, target_b: i32, misc: i32) -> EffectSlot {

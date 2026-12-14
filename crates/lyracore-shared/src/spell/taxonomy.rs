@@ -183,6 +183,9 @@ effect_kinds! {
     E_SUMMON_CRITTER => SummonCritter = 0x44,
     // Effect 8 on mana. p1 is the caster's return percentage, zero defaults to 100.
     E_DRAIN_MANA => DrainMana = 0x45,
+    // Spell.dbc effect 79: hostile units stop their casts, missiles and attacks at the target; a
+    // Vanish also takes the target out of combat.
+    E_SANCTUARY => Sanctuary = 0x46,
 }
 
 pub const KIND_AURA_BIT: u8 = 0x80;
@@ -420,6 +423,7 @@ mod tests {
         assert_eq!(E_BLOCK, 0x43);
         assert_eq!(E_SUMMON_CRITTER, 0x44);
         assert_eq!(E_DRAIN_MANA, 0x45);
+        assert_eq!(E_SANCTUARY, 0x46);
         assert_eq!(A_PERIODIC_DAMAGE, 0x90);
         assert_eq!(A_PERIODIC_HEAL, 0x91);
         assert_eq!(A_PERIODIC_SELF_TRIGGER, 0x94);
