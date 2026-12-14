@@ -1098,7 +1098,8 @@ fn movement_receipt(
 ) -> Result<(), Rollback> {
     let guid = player.character_guid;
     // vmangos `GetMoverFromGuid`: a receipt moves the Character or the unit its client took.
-    if mover != guid && !super::motion_permit::is_confirmed_mover(ctx, guid, mover) {
+    let active = super::motion_permit::is_confirmed_mover(ctx, guid, mover);
+    if mover != guid && !active {
         return Ok(());
     }
     let pending_spline = player
@@ -1108,7 +1109,7 @@ fn movement_receipt(
     let Some(change) = super::movement_orders::consume(ctx, player, mover, opcode, message) else {
         return Ok(());
     };
-    let entity = crate::helpers::live_entity(ctx, mover)?;
+    let mut entity = crate::helpers::live_entity(ctx, mover)?;
     // A valid order still changes speed when its accompanying pose is stale or off-map.
     // Several rates can be acknowledged in one client tick.
     let speed = matches!(change, super::movement_orders::MovementChange::Speed(_));
@@ -1126,11 +1127,19 @@ fn movement_receipt(
     }
     let rejected_speed =
         speed && (pending_spline || !crate::world::valid_movement(entity.last_move_ms, &movement));
+    // HandleForceSpeedChangeAckOpcodes allows a Character controlling another unit
+    // to acknowledge its own speed and flags, but only the active mover can relocate.
+    let flags_only = speed && !active && !rejected_speed;
+    if flags_only {
+        entity.movement_flags = lyracore_shared::movement_flags::corrected(movement.flags());
+        entity = entity.update(ctx);
+    }
     if rejected_speed
+        || flags_only
         || (entity.dead
             && entity.player_flags & lyracore_shared::constants::player_flags::GHOST == 0)
     {
-        let mut info = if rejected_speed {
+        let mut info = if rejected_speed || flags_only {
             let tail = super::world_session(ctx, guid).and_then(|player| player.movement_tail);
             super::movement_orders::stored_info(ctx, &entity, tail.as_ref())
         } else {
