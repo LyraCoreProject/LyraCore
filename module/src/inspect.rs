@@ -5,19 +5,18 @@ use crate::npc_interaction::INTERACTION_RANGE_SQ;
 pub(crate) fn can_inspect(
     target_is_player: bool,
     same_map: bool,
+    cinematic: bool,
     dist_sq: f32,
     attackable: bool,
 ) -> Result<(), String> {
     if !target_is_player {
         return Err("inspect target is not a player".to_string());
     }
-    if !same_map {
-        return Err("inspect target on another map".to_string());
-    }
     if dist_sq > INTERACTION_RANGE_SQ {
         return Err("inspect target out of range".to_string());
     }
-    if attackable {
+    // GetDistance3dToCenter compares coordinates globally. Only attacks require the same map.
+    if same_map && !cinematic && attackable {
         return Err("inspect target is attackable".to_string());
     }
     Ok(())
@@ -40,6 +39,7 @@ pub(crate) fn apply_inspect(
     Ok(can_inspect(
         target.is_player(),
         target.map_id == inspector.map_id && target.instance_id == inspector.instance_id,
+        crate::native::cinematic_active(ctx, target.guid),
         dist_sq,
         attackable,
     )?)
@@ -50,24 +50,36 @@ mod tests {
     use super::{can_inspect, INTERACTION_RANGE_SQ};
 
     #[test]
+    fn cinematic_players_are_temporarily_unattackable_but_range_still_applies() {
+        assert!(can_inspect(true, true, true, INTERACTION_RANGE_SQ, true).is_ok());
+        assert!(can_inspect(true, true, true, INTERACTION_RANGE_SQ + 1.0, true).is_err());
+    }
+
+    #[test]
+    fn inspection_across_maps_still_checks_distance_but_cannot_be_an_attack() {
+        assert!(can_inspect(true, false, false, 0.0, false).is_ok());
+        assert!(can_inspect(true, false, false, INTERACTION_RANGE_SQ, true).is_ok());
+        assert_eq!(
+            can_inspect(true, false, false, INTERACTION_RANGE_SQ + 1.0, true).unwrap_err(),
+            "inspect target out of range"
+        );
+    }
+
+    #[test]
     fn inspection_requires_an_in_range_player_the_inspector_cannot_attack() {
-        assert!(can_inspect(true, true, 0.0, false).is_ok());
-        assert!(can_inspect(true, true, INTERACTION_RANGE_SQ, false).is_ok());
+        assert!(can_inspect(true, true, false, 0.0, false).is_ok());
+        assert!(can_inspect(true, true, false, INTERACTION_RANGE_SQ, false).is_ok());
 
         assert_eq!(
-            can_inspect(false, true, 0.0, false).unwrap_err(),
+            can_inspect(false, true, false, 0.0, false).unwrap_err(),
             "inspect target is not a player"
         );
         assert_eq!(
-            can_inspect(true, false, 0.0, false).unwrap_err(),
-            "inspect target on another map"
-        );
-        assert_eq!(
-            can_inspect(true, true, INTERACTION_RANGE_SQ + 1.0, false).unwrap_err(),
+            can_inspect(true, true, false, INTERACTION_RANGE_SQ + 1.0, false).unwrap_err(),
             "inspect target out of range"
         );
         assert_eq!(
-            can_inspect(true, true, 0.0, true).unwrap_err(),
+            can_inspect(true, true, false, 0.0, true).unwrap_err(),
             "inspect target is attackable"
         );
     }
