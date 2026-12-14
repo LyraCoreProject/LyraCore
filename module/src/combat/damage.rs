@@ -401,6 +401,7 @@ pub(crate) fn fold_incoming_damage(
         incoming,
         school_mask,
         spell_id,
+        false,
         |guid| entities.guid().find(guid),
     );
     let dealt = landed_amount(entities.guid().find(target_guid).as_ref(), dealt);
@@ -449,14 +450,15 @@ pub(crate) fn land_split_damage(
     caster: &WorldEntity,
     spell_id: u32,
     school_mask: u8,
-    amount: u32,
-    absorbed: u32,
+    (amount, absorbed): (u32, u32),
+    periodic: bool,
 ) {
     let prevented = caster.is_flying() || returning_home(ctx, caster.guid);
     let dealt = if prevented { 0 } else { amount };
     let (map_id, instance_id, grid_x, grid_y) = crate::helpers::grid_of(ctx, attacker_guid);
-    crate::SpellImpactEvent::insert(
+    crate::SpellImpactEvent::insert_split(
         ctx,
+        periodic,
         crate::SpellImpactEvent {
             id: 0,
             caster_guid: attacker_guid,

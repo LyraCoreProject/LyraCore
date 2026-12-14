@@ -100,6 +100,19 @@ fn needed(mut data: impl FnMut(u32) -> u32) -> u8 {
         .count() as u8
 }
 
+// InstanceData::SetData(TYPE_HAKKAR_POWER, 0) recalculates the stacks from priest deaths.
+pub(crate) fn power_down(ctx: &ReducerContext, caster: u64) {
+    if let Some(source) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(caster)
+        .filter(|unit| unit.map_id == MAP && unit.instance_id != 0)
+    {
+        refresh(ctx, &source);
+    }
+}
+
 fn refresh(ctx: &ReducerContext, source: &WorldEntity) {
     let Some(boss) = living(ctx, source, HAKKAR) else {
         return;

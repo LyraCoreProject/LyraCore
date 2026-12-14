@@ -1,7 +1,5 @@
 use crate::creatures::catalogue::game_display_combat_reach;
-use crate::{
-    game_aura, game_creature_template, game_spell, game_world_entity, CreatureTemplate, WorldEntity,
-};
+use crate::{game_aura, game_creature_template, game_spell, game_world_entity, WorldEntity};
 use lyracore_shared::faction::{team_for_race, TEAM_HORDE};
 use lyracore_shared::spell::taxonomy::{A_TRANSFORM, P_ENTRY};
 use spacetimedb::ReducerContext;
@@ -9,39 +7,40 @@ use spacetimedb::ReducerContext;
 /// Shows the unit's transform Aura model, else its Form's model for its team, else its own model,
 /// each at its scale over the unit's base scale. See docs/schema.md "Forms".
 pub(crate) fn recompute_display(ctx: &ReducerContext, guid: u64) {
-    show_model(ctx, guid, transform_template(ctx, guid).as_ref());
+    show_model(ctx, guid, transform_model(ctx, guid));
 }
 
 /// vmangos `Aura::HandleAuraTransform`: the model, and the equipment a creature wears with it.
 /// An Aura that is not the current transform changes nothing as it ends, so the equipment is
 /// chosen again only when the model changes.
 pub(crate) fn project_transform(ctx: &ReducerContext, guid: u64) {
-    let transform = transform_template(ctx, guid);
+    let transform = transform_model(ctx, guid);
     let shown = ctx
         .db
         .game_world_entity()
         .guid()
         .find(guid)
         .map(|unit| (unit.display_id, unit.scale_x));
-    let Some(unit) = show_model(ctx, guid, transform.as_ref()).filter(|unit| !unit.is_player())
-    else {
+    let Some(unit) = show_model(ctx, guid, transform).filter(|unit| !unit.is_player()) else {
         return;
     };
     if shown == Some((unit.display_id, unit.scale_x)) {
         return;
     }
-    let entry = transform.map_or(unit.entry, |template| template.entry);
+    let entry = transform
+        .and_then(|model| model.equipment)
+        .unwrap_or(unit.entry);
     crate::creatures::presentation::wear_template_equipment(ctx, &unit, entry);
 }
 
 fn show_model(
     ctx: &ReducerContext,
     guid: u64,
-    transform: Option<&CreatureTemplate>,
+    transform: Option<Transform>,
 ) -> Option<WorldEntity> {
     let mut entity = ctx.db.game_world_entity().guid().find(guid)?;
     let (display, model_scale) = transform
-        .map(template_model)
+        .map(|model| (model.display, model.scale))
         .or_else(|| form_display(ctx, &entity))
         .unwrap_or((entity.native_display_id, 1.0));
     let scale = base_scale(ctx, &entity).map_or(entity.scale_x, |base| base * model_scale);
@@ -66,17 +65,56 @@ pub(super) fn wild_polymorph(ctx: &ReducerContext, guid: u64) {
     }
 }
 
-fn template_model(template: &CreatureTemplate) -> (u32, f32) {
-    let scale = if template.scale > 0.0 {
-        template.scale
-    } else {
-        1.0
-    };
-    (template.display_id, scale)
+#[derive(Clone, Copy)]
+struct Transform {
+    display: u32,
+    scale: f32,
+    equipment: Option<u32>,
 }
 
-/// The creature template of the current transform among the Auras that name one with a model.
-fn transform_template(ctx: &ReducerContext, guid: u64) -> Option<CreatureTemplate> {
+fn orb_display(race: u8, gender: u8) -> Option<u32> {
+    let pair = match race {
+        1 => [10137, 10138],
+        2 => [10139, 10140],
+        3 => [10141, 10142],
+        4 => [10143, 10144],
+        5 => [10146, 10145],
+        6 => [10136, 10147],
+        7 => [10148, 10149],
+        8 => [10135, 10134],
+        _ => return None,
+    };
+    Some(pair[usize::from(gender != 0)])
+}
+
+fn orb_scale(display: u32, native: f32) -> f32 {
+    match display {
+        10136 | 10147 => 1.15 / native,
+        10148 => 1.35 / native,
+        10149 => 1.25 / native,
+        _ => 1.,
+    }
+}
+
+// Freeze the choice on the Aura so a Form change or another transform ending cannot change it.
+pub(super) fn scripted_display(
+    ctx: &ReducerContext,
+    target: u64,
+    effect: &crate::SpellEffect,
+) -> Option<i32> {
+    if effect.kind != A_TRANSFORM || effect.spell_id != 16739 || effect.p0 != 0 {
+        return None;
+    }
+    let unit = ctx.db.game_world_entity().guid().find(target)?;
+    let gender = if unit.is_player() && unit.display_id == unit.native_display_id {
+        lyracore_shared::packing::unpack4(unit.unit_bytes_0).2
+    } else {
+        crate::creatures::catalogue::display_gender(ctx, unit.display_id)
+    };
+    orb_display(unit.race(), gender).map(|display| display as i32)
+}
+
+fn transform_model(ctx: &ReducerContext, guid: u64) -> Option<Transform> {
     let spells = ctx.db.game_spell();
     current_transform(
         ctx.db
@@ -85,13 +123,35 @@ fn transform_template(ctx: &ReducerContext, guid: u64) -> Option<CreatureTemplat
             .filter(&guid)
             .filter(|a| a.eff_kind == A_TRANSFORM && a.eff_p0_kind == P_ENTRY)
             .filter_map(|a| {
-                let entry = u32::try_from(a.eff_p0).ok()?;
-                let template = ctx.db.game_creature_template().entry().find(entry)?;
+                let model = if a.spell_id == 16739 && a.eff_p1 > 0 {
+                    let display = a.eff_p1 as u32;
+                    let unit = ctx.db.game_world_entity().guid().find(guid)?;
+                    Transform {
+                        display,
+                        scale: orb_scale(
+                            display,
+                            native_character_scale(ctx, unit.native_display_id),
+                        ),
+                        equipment: None,
+                    }
+                } else {
+                    let entry = u32::try_from(a.eff_p0).ok()?;
+                    let template = ctx.db.game_creature_template().entry().find(entry)?;
+                    Transform {
+                        display: template.display_id,
+                        scale: if template.scale > 0. {
+                            template.scale
+                        } else {
+                            1.
+                        },
+                        equipment: Some(template.entry),
+                    }
+                };
                 let negative = spells
                     .spell_id()
                     .find(a.spell_id)
                     .is_some_and(|spell| spell.negative());
-                (template.display_id != 0).then_some(((a.applied_at, a.id), negative, template))
+                (model.display != 0).then_some(((a.applied_at, a.id), negative, model))
             }),
     )
 }
@@ -172,6 +232,33 @@ mod tests {
             [0, 1, 2].map(wild_model),
             [(1060, 1.0), (4473, 1.0), (7898, 1.0)]
         );
+    }
+
+    #[test]
+    fn deception_uses_the_display_gender_and_exchanges_gnome_and_tauren_scales() {
+        for (race, male, female) in [
+            (1, 10137, 10138),
+            (2, 10139, 10140),
+            (3, 10141, 10142),
+            (4, 10143, 10144),
+            (5, 10146, 10145),
+            (6, 10136, 10147),
+            (7, 10148, 10149),
+            (8, 10135, 10134),
+        ] {
+            assert_eq!(orb_display(race, 0), Some(male));
+            assert_eq!(orb_display(race, 1), Some(female));
+        }
+        assert_eq!(orb_display(0, 0), None);
+        for (display, native, expected) in [
+            (10136, 1.35, 1.15),
+            (10147, 1.25, 1.15),
+            (10148, 1.15, 1.35),
+            (10149, 1.15, 1.25),
+            (10145, 1., 1.),
+        ] {
+            assert!((orb_scale(display, native) * native - expected).abs() < 0.0001);
+        }
     }
 
     #[test]

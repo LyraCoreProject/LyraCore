@@ -83,7 +83,7 @@ fn camera_delay(pending: u64, next: u64) -> Option<TimeDuration> {
     (pending != 0 || next != 0).then(|| TimeDuration::from_micros(400_000))
 }
 
-fn far_sight(ctx: &ReducerContext, character_guid: u64, viewed_guid: u64) {
+pub(crate) fn far_sight(ctx: &ReducerContext, character_guid: u64, viewed_guid: u64) {
     let Some(player) = super::world_session(ctx, character_guid) else {
         return;
     };

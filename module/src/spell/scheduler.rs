@@ -818,6 +818,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     incoming,
                     crate::spell::damage_school_mask(school),
                     a.spell_id,
+                    true,
                     |guid| {
                         // The share lands immediately. Earlier ticks on its recipient must
                         // reach the row first, or the batch would overwrite the transfer.

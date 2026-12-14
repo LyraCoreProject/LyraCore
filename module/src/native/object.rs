@@ -4,7 +4,7 @@ use lyracore_protocol::{
         vanilla::{
             opcodes::ServerOpcodeMessage, SMSG_GAMEOBJECT_CUSTOM_ANIM,
             SMSG_GAMEOBJECT_DESPAWN_ANIM, SMSG_GAMEOBJECT_PAGETEXT, SMSG_GAMEOBJECT_RESET_STATE,
-            SMSG_PLAY_MUSIC,
+            SMSG_GAMEOBJECT_SPAWN_ANIM, SMSG_PLAY_MUSIC,
         },
         Guid,
     },
@@ -289,6 +289,36 @@ pub(crate) fn reset_state(ctx: &ReducerContext, guid: u64) {
     );
 }
 
+// Totems use the GameObject packet, but their viewers track a world entity.
+fn spawn_message(guid: u64) -> (u8, ServerOpcodeMessage) {
+    let layer = if lyracore_shared::guid::is_gameobject(guid) {
+        crate::aoi::GAME_OBJECT
+    } else {
+        crate::aoi::WORLD_ENTITY
+    };
+    (
+        layer,
+        ServerOpcodeMessage::SMSG_GAMEOBJECT_SPAWN_ANIM(SMSG_GAMEOBJECT_SPAWN_ANIM {
+            guid: Guid::new(guid),
+        }),
+    )
+}
+
+pub(crate) fn spawn_anim(ctx: &ReducerContext, guid: u64) {
+    let (layer, message) = spawn_message(guid);
+    let packet = super::bounded(message);
+    super::visibility::broadcast_aoi(
+        ctx,
+        super::NativeAoi {
+            layer,
+            entity_guid: guid,
+            exclude_connection: None,
+        },
+        packet.opcode,
+        packet.body,
+    );
+}
+
 pub(crate) fn despawn_anim(ctx: &ReducerContext, guid: u64) {
     broadcast_message(
         ctx,
@@ -309,6 +339,21 @@ fn broadcast_message(ctx: &ReducerContext, guid: u64, message: ServerOpcodeMessa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn totems_and_slot_objects_animate_for_their_own_viewers() {
+        use lyracore_shared::guid;
+        for (id, expected) in [
+            (guid::creature(2523, 1), crate::aoi::WORLD_ENTITY),
+            (guid::compose(guid::GAMEOBJECT, 2), crate::aoi::GAME_OBJECT),
+        ] {
+            let (layer, message) = spawn_message(id);
+            assert_eq!(layer, expected);
+            let packet = lyracore_protocol::world::encode(&message).unwrap();
+            assert_eq!(packet.opcode, 0x214);
+            assert_eq!(packet.body, id.to_le_bytes());
+        }
+    }
 
     #[test]
     fn anub_adds_no_interact_and_the_keystone_replaces_flags_before_activation() {

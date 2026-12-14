@@ -41,6 +41,7 @@ pub(crate) fn knock_back(
     target_guid: u64,
     effect: &crate::SpellEffect,
     vertical_tenths: i32,
+    dest: Option<(f32, f32, f32)>,
 ) {
     let entities = ctx.db.game_world_entity();
     let Some(target) = entities.guid().find(target_guid) else {
@@ -76,7 +77,16 @@ pub(crate) fn knock_back(
     if repeating {
         crate::MeleeAttack::end_auto_repeat(ctx, target_guid);
     }
-    if !target.is_player() || !crate::native::has_world_session(ctx, target_guid) {
+    let Some(controller) = controller(
+        target_guid,
+        target.is_player(),
+        super::charm::possessor_of(ctx, target_guid),
+    ) else {
+        return;
+    };
+    if !crate::native::has_world_session(ctx, controller)
+        || super::charm::moves_on_its_own(ctx, &target)
+    {
         return;
     }
     let source = entities.guid().find(source_guid);
@@ -96,7 +106,7 @@ pub(crate) fn knock_back(
             .max(0.);
             let (horizontal, vertical) = magnetic_pull(effect.p0, distance);
             (
-                launch_angle(ctx, Some(&source), &target),
+                launch_angle(ctx, Some(&source), &target, None),
                 horizontal,
                 vertical,
             )
@@ -108,12 +118,24 @@ pub(crate) fn knock_back(
                 ctx,
                 source.as_ref().filter(|s| s.guid != target_guid),
                 &target,
+                dest.filter(|_| effect.spell_id == 21155),
             ),
             effect.p0 as f32 / 10.,
             (vertical_tenths / 10) as f32,
         )
     };
-    launch(ctx, target_guid, angle, horizontal_speed, vertical_speed);
+    launch_controlled(
+        ctx,
+        controller,
+        target_guid,
+        angle,
+        horizontal_speed,
+        vertical_speed,
+    );
+}
+
+fn controller(target: u64, player: bool, possessor: Option<u64>) -> Option<u64> {
+    possessor.or_else(|| player.then_some(target))
 }
 
 pub(crate) fn launch(
@@ -123,14 +145,37 @@ pub(crate) fn launch(
     horizontal_speed: f32,
     vertical_speed: f32,
 ) {
+    launch_controlled(
+        ctx,
+        target_guid,
+        target_guid,
+        angle,
+        horizontal_speed,
+        vertical_speed,
+    );
+}
+
+fn launch_controlled(
+    ctx: &ReducerContext,
+    controller: u64,
+    target_guid: u64,
+    angle: f32,
+    horizontal_speed: f32,
+    vertical_speed: f32,
+) {
     crate::native::spell::knock_back(
         ctx,
+        controller,
         target_guid,
         (angle.cos(), angle.sin()),
         horizontal_speed,
         // vmangos `Unit::KnockBack` sends the 1.12 client the vertical speed negated.
         -vertical_speed,
     );
+    // vmangos records the flight on a Character only, never on its controlled creature.
+    if lyracore_shared::guid::is_unit(target_guid) {
+        return;
+    }
     let flight = KnockBackFlight {
         character_guid: target_guid,
         until_micros: crate::time::now(ctx)
@@ -168,14 +213,21 @@ fn magnetic_pull(tenths: i32, distance: f32) -> (f32, f32) {
 
 /// vmangos `WorldObject::GetAngle` from the source to the target; a unit that throws itself flies
 /// backwards from its facing.
-fn launch_angle(ctx: &ReducerContext, source: Option<&WorldEntity>, target: &WorldEntity) -> f32 {
+fn launch_angle(
+    ctx: &ReducerContext,
+    source: Option<&WorldEntity>,
+    target: &WorldEntity,
+    trap: Option<(f32, f32, f32)>,
+) -> f32 {
     let to = crate::world::position(ctx, target);
-    match source {
-        Some(source) => {
-            let from = crate::world::position(ctx, source);
-            (to.y - from.y).atan2(to.x - from.x)
-        }
-        None => to.orientation + std::f32::consts::PI,
+    let origin = trap.or_else(|| source.map(|unit| crate::world::position(ctx, unit).point()));
+    throw_angle(origin, to.point(), to.orientation)
+}
+
+fn throw_angle(origin: Option<(f32, f32, f32)>, (x, y, _): (f32, f32, f32), facing: f32) -> f32 {
+    match origin {
+        Some((sx, sy, _)) => (y - sy).atan2(x - sx),
+        None => facing + std::f32::consts::PI,
     }
 }
 
@@ -218,6 +270,24 @@ pub(crate) fn landed(ctx: &ReducerContext, character_guid: u64, opcode: u16, fla
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_possessed_creature_sends_the_order_to_its_controller() {
+        assert_eq!(controller(7, false, Some(9)), Some(9));
+        assert_eq!(controller(7, false, None), None);
+        assert_eq!(controller(7, true, None), Some(7));
+        assert_eq!(controller(7, true, Some(9)), Some(9));
+    }
+
+    #[test]
+    fn might_of_ragnaros_throws_away_from_the_trap_instead_of_the_users_facing() {
+        let to = (3., 4., 6.);
+        assert_eq!(
+            throw_angle(Some((3., 1., 8.)), to, 0.),
+            std::f32::consts::FRAC_PI_2
+        );
+        assert_eq!(throw_angle(None, to, 0.), std::f32::consts::PI);
+    }
+
     #[test]
     fn web_aims_at_the_caster_while_magnetic_pull_reverses_the_outward_speed() {
         assert_eq!(

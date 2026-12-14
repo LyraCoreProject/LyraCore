@@ -113,6 +113,7 @@ pub(crate) fn place(ctx: &ReducerContext, caster_guid: u64, spell_id: u32, entry
         traps.id().delete(trap.id);
         return;
     }
+    crate::native::object::spawn_anim(ctx, go_guid);
     trap.go_guid = go_guid;
     traps.id().update(trap);
     arm_pass(ctx);

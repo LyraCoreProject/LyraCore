@@ -12,7 +12,7 @@ use spacetimedb::{log, ReducerContext};
 
 use super::resolve::{apply_spell_auras, cast_trigger_request, CastRequest};
 use crate::conformance_rolls::{draw, RollStream};
-use crate::spell::{rolls::integer_candidate, SpellCastEventKind};
+use crate::spell::{delayed_script::SpellAction, rolls::integer_candidate, SpellCastEventKind};
 use crate::{game_world_entity, SpellCastEvent, SpellEffect, WorldEntity};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -29,6 +29,8 @@ enum Outcome {
     HarvestEgg,
     DespawnTentacles,
     WidowsEmbrace,
+    HakkarPowerDown,
+    Delayed(SpellAction),
     Nothing,
     Cast(u32),
     SelfCast(u32),
@@ -100,6 +102,9 @@ fn outcome(
     use custom::{Effect, HealthBuff};
     use Outcome::*;
     match (spell, kind, index) {
+        (24693, E_SCRIPTED, 0) => HakkarPowerDown,
+        (9009, E_SCRIPTED, 0) => Delayed(SpellAction::Dynamite(9002 + roll(2))),
+        (28697, E_SCRIPTED, 0) => Delayed(SpellAction::Forgiveness),
         (14250, E_SCRIPTED, 0) => CaptureGrark,
         (6700, E_SCRIPTED, 0) => DimensionalPortal,
         (11511 | 11795, E_SCRIPTED, 0) => ActivateBombFace,
@@ -650,6 +655,35 @@ fn drain_mana(ctx: &ReducerContext, effect: &SpellEffect, caster: u64, target: u
     }
 }
 
+fn brazier_flags(flags: u32) -> u32 {
+    flags | 0x10 // GO_FLAG_NO_INTERACT
+}
+
+fn lock_brazier(ctx: &ReducerContext, caster: u64, dest: Option<(f32, f32, f32)>) {
+    use crate::{game_gameobject, game_gameobject_template, gameobject};
+    const BRAZIER: u32 = 178247;
+    let Some(unit) = ctx.db.game_world_entity().guid().find(caster) else {
+        return;
+    };
+    let (x, y, z) = dest.unwrap_or_else(|| {
+        let at = crate::world::position(ctx, &unit);
+        (at.x, at.y, at.z)
+    });
+    let objects = ctx
+        .db
+        .game_gameobject()
+        .by_template_scope()
+        .filter((BRAZIER, unit.map_id, unit.instance_id))
+        .filter(|go| !go.despawned);
+    let Some(object) = gameobject::nearest_object(objects, [x, y, z], 30.) else {
+        return;
+    };
+    if let Some(template) = ctx.db.game_gameobject_template().entry().find(BRAZIER) {
+        let flags = gameobject::script::flags(ctx, object.guid, template.flags);
+        gameobject::script::set_flags(ctx, &object, brazier_flags(flags));
+    }
+}
+
 pub(in crate::spell) fn start_self(ctx: &ReducerContext, unit: &WorldEntity, id: u32) {
     let request = CastRequest::new(unit.guid, id, unit.level as u8, unit.guid);
     if let Err(err) = super::begin_cast(ctx, &request, super::CreatureSpellCasterAdmission::Living)
@@ -772,6 +806,14 @@ pub(super) fn apply(
             }
             return true;
         }
+        Delayed(action) => {
+            action.queue(ctx, immediate, target);
+            return true;
+        }
+        HakkarPowerDown => {
+            crate::encounter::dungeons::zulgurub::power_down(ctx, immediate);
+            return true;
+        }
         WidowsEmbrace => {
             if let Some(unit) = ctx
                 .db
@@ -835,7 +877,7 @@ pub(super) fn apply(
             return true;
         }
         Wondervolt => {
-            holiday::wondervolt(ctx, caster, target);
+            holiday::wondervolt(ctx, caster, target, dest);
             return true;
         }
         DimensionalPortal => {
@@ -904,6 +946,7 @@ pub(super) fn apply(
                 crate::creatures::eventai::mobility::change_state(ctx, target, |state| {
                     state.phase = 2
                 });
+                lock_brazier(ctx, caster, dest);
             }
             return true;
         }
@@ -1172,6 +1215,29 @@ mod tests {
     };
 
     #[test]
+    fn coarse_dynamite_picks_one_of_three_normal_casts_before_queueing() {
+        use super::SpellAction::Dynamite;
+        distribution(
+            9009,
+            E_SCRIPTED,
+            &[
+                (1, Delayed(Dynamite(9002))),
+                (1, Delayed(Dynamite(9003))),
+                (1, Delayed(Dynamite(9004))),
+            ],
+        );
+    }
+
+    #[test]
+    fn hakkar_power_down_refreshes_the_instance_on_the_script_effect_only() {
+        distribution(24693, E_SCRIPTED, &[(1, HakkarPowerDown)]);
+        assert_eq!(
+            outcome(24693, E_TRIGGER, 0, false, || false, |_| None, |_| panic!()),
+            Continue
+        );
+    }
+
+    #[test]
     fn capture_grark_only_handles_the_first_dummy_effect() {
         distribution(14250, E_SCRIPTED, &[(1, CaptureGrark)]);
         for (kind, index) in [(E_SCRIPTED, 1), (E_TRIGGER, 0)] {
@@ -1291,6 +1357,12 @@ mod tests {
         assert_eq!(hit(31929, 1, Some(0), None), Nothing);
         assert_eq!(hit(32061, 0, Some(0), None), TowerCredit);
         assert_eq!(hit(32061, 0, None, Some(0)), Nothing);
+    }
+
+    #[test]
+    fn locking_the_brazier_preserves_other_flags_and_never_toggles() {
+        assert_eq!(super::brazier_flags(5), 21);
+        assert_eq!(super::brazier_flags(21), 21);
     }
 
     #[test]

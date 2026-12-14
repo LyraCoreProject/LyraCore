@@ -1239,6 +1239,9 @@ fn place_summon_entity(
             created_by_spell,
         });
     crate::creatures::insert_creature_entity(ctx, entity);
+    if matches!(kind, SummonKind::Totem { .. }) {
+        crate::native::object::spawn_anim(ctx, guid);
+    }
 }
 
 pub(super) fn engage_summon(ctx: &ReducerContext, creature_guid: u64, target_guid: u64) {

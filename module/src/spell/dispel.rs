@@ -148,7 +148,9 @@ fn select(
     mut priority: Option<usize>,
     points: i32,
     mut roll: impl FnMut(u32) -> u32,
-) {
+) -> (Vec<usize>, Vec<usize>) {
+    let mut successes = Vec::new();
+    let mut failures = Vec::new();
     let mut pool: Vec<_> = (0..holders.len()).collect();
     let attempts = if points == 0 { 1 } else { points };
     for _ in 0..attempts {
@@ -158,15 +160,23 @@ fn select(
         let index = priority
             .take()
             .unwrap_or_else(|| roll(pool.len() as u32 - 1) as usize);
-        let holder = &mut holders[pool[index]];
+        let selected = pool[index];
+        let holder = &mut holders[selected];
         holder.remaining -= 1;
         if holder.remaining == 0 {
             pool.remove(index);
         }
         if roll(99) >= holder.resist {
+            // Each holder is logged once, in order of its first successful draw.
+            if holder.successes == 0 {
+                successes.push(selected);
+            }
             holder.successes += 1;
+        } else {
+            failures.push(selected);
         }
     }
+    (successes, failures)
 }
 
 pub(crate) fn dispel_target(
@@ -176,17 +186,17 @@ pub(crate) fn dispel_target(
     dispel: &Spell,
     category: i32,
     points: i32,
-) -> u32 {
+) -> (u32, Vec<u32>) {
     let entities = ctx.db.game_world_entity();
     let (Some(caster), Some(target)) = (
         entities.guid().find(caster_guid),
         entities.guid().find(target_guid),
     ) else {
-        return 0;
+        return (0, Vec::new());
     };
     let roll = |maximum| super::rolls::integer_roll(ctx, target_guid, maximum);
     if !attempts_dispel(dispel, roll) {
-        return 0;
+        return (0, Vec::new());
     }
     let policy = DispelTarget::new(ctx, &caster, &target);
     let ignore_faction = spellstone(dispel);
@@ -219,16 +229,26 @@ pub(crate) fn dispel_target(
             resist: resistance(ctx, source, &spell),
         });
     }
-    select(&mut holders, priority, points, roll);
-
-    remove_stacks(
+    let (successes, failures) = select(&mut holders, priority, points, roll);
+    let failed = failures
+        .into_iter()
+        .map(|i| holders[i].rows[0].spell_id)
+        .collect();
+    let spells = successes
+        .iter()
+        .map(|&i| holders[i].rows[0].spell_id)
+        .collect();
+    let removed = remove_stacks(
         ctx,
         target_guid,
         Shed::Dispel,
-        holders
-            .into_iter()
-            .map(|holder| (holder.successes, holder.rows)),
-    )
+        successes.into_iter().map(|i| {
+            let holder = &mut holders[i];
+            (holder.successes, std::mem::take(&mut holder.rows))
+        }),
+    );
+    crate::native::aura::dispel_log(ctx, caster_guid, target_guid, spells, true);
+    (removed, failed)
 }
 
 /// Unit::RemoveAuraHolderFromStack for a trinket proc. All effects lose one stack together.
@@ -308,6 +328,15 @@ mod tests {
         });
         assert_eq!(holders[0].successes, 0);
         assert_eq!(holders[1].successes, 1);
+    }
+
+    #[test]
+    fn dispel_logs_each_holder_once_and_every_resisted_attempt_in_draw_order() {
+        let mut holders = [holder(2, 100), holder(2, 0), holder(1, 0)];
+        let mut draws = [2, 1, 0, 1, 1, 1, 1, 1, 0, 1].into_iter();
+        let (successes, failures) = select(&mut holders, None, 5, |_| draws.next().unwrap());
+        assert_eq!(successes, [2, 1]);
+        assert_eq!(failures, [0, 0]);
     }
 
     #[test]

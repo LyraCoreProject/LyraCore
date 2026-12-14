@@ -27,7 +27,7 @@ pub(super) fn cast(
     }
 }
 
-fn clear(ctx: &ReducerContext, target: u64, spell: u32) {
+pub(super) fn clear(ctx: &ReducerContext, target: u64, spell: u32) {
     let rows = auras_on(ctx, target)
         .filter(|a| a.spell_id == spell)
         .collect();
@@ -170,6 +170,56 @@ fn permanent_feign(unit: &mut WorldEntity, apply: bool) {
     }
 }
 
+fn sentry_view(apply: bool, mut totems: impl Iterator<Item = (u64, Option<u8>)>) -> u64 {
+    if !apply {
+        return 0;
+    }
+    totems
+        .find_map(|(guid, slot)| (slot == Some(3)).then_some(guid))
+        .unwrap_or(0)
+}
+
+fn sentry_totem(ctx: &ReducerContext, target: u64, apply: bool) {
+    let units = ctx.db.game_world_entity();
+    if !units
+        .guid()
+        .find(target)
+        .is_some_and(|unit| unit.is_player())
+    {
+        return;
+    }
+    let owned = units.by_owner_guid().filter(target).map(|unit| {
+        (
+            unit.guid,
+            crate::creatures::eventai::mobility::totem_slot(ctx, unit.guid),
+        )
+    });
+    crate::native::charm::far_sight(ctx, target, sentry_view(apply, owned));
+}
+
+fn stone_caster(unit: &mut WorldEntity, apply: bool) -> bool {
+    if unit.is_player() {
+        return false;
+    }
+    if apply {
+        unit.unit_flags |= unit_flags::NOT_SELECTABLE;
+    } else {
+        unit.unit_flags &= !unit_flags::NOT_SELECTABLE;
+    }
+    true
+}
+
+fn stoned(ctx: &ReducerContext, caster: u64, apply: bool) {
+    if let Some(mut unit) = ctx.db.game_world_entity().guid().find(caster) {
+        if stone_caster(&mut unit, apply) {
+            if apply {
+                crate::creatures::leg::stop(ctx, &mut unit);
+            }
+            unit.update(ctx);
+        }
+    }
+}
+
 fn stoneform(unit: &mut WorldEntity, apply: bool) {
     // MAX_UNIT_STAND_STATE, including the out-of-range visual used by the gargoyle.
     unit.unit_bytes_1 = (unit.unit_bytes_1 & !0xff) | if apply { 10 } else { 0 };
@@ -196,6 +246,9 @@ fn dance(spell: u32, player: bool, combat: bool) -> bool {
 pub(super) fn applied(ctx: &ReducerContext, spell: u32, caster: u64, target: u64) {
     let units = ctx.db.game_world_entity();
     match spell {
+        6606 | 16093 | 14915 | 26681 | 26682 => {
+            super::delayed_script::aura_changed(ctx, spell, target, true)
+        }
         6758 | 24984 | 25165 => {
             if let Some(unit) = units.guid().find(target) {
                 if dance(
@@ -207,6 +260,8 @@ pub(super) fn applied(ctx: &ReducerContext, spell: u32, caster: u64, target: u64
                 }
             }
         }
+        6495 => sentry_totem(ctx, target, true),
+        10255 => stoned(ctx, caster, true),
         11920 if units.guid().find(caster).is_some_and(|u| !u.is_player()) => {
             crate::threat::scale_selected_threat(
                 ctx,
@@ -274,6 +329,7 @@ enum Removal {
     Sleep,
     Sting,
     Itch(u32),
+    ItemCast(u32),
     Shake,
     Hex,
     Clear(u32),
@@ -282,6 +338,7 @@ enum Removal {
 
 fn removal(spell: u32, cause: Shed) -> Option<Removal> {
     match spell {
+        11826 if cause == Shed::Expiry => Some(Removal::ItemCast(11828)),
         24002 | 24003 if cause == Shed::Expiry => Some(Removal::Sleep),
         26180 if cause == Shed::Dispel => Some(Removal::Sting),
         25185 if cause == Shed::Expiry => Some(Removal::Itch(25187)),
@@ -293,11 +350,32 @@ fn removal(spell: u32, cause: Shed) -> Option<Removal> {
     }
 }
 
-pub(super) fn removed(ctx: &ReducerContext, aura: &Aura, cause: Shed) {
+fn item_child(
+    caster: &WorldEntity,
+    target: u64,
+    child: u32,
+    cast_item: Option<u64>,
+) -> Option<super::cast::CastRequest> {
+    caster.is_player().then(|| super::cast::CastRequest {
+        cast_item,
+        ..super::cast::CastRequest::new(caster.guid, child, caster.level as u8, target)
+    })
+}
+
+pub(super) fn removed(ctx: &ReducerContext, aura: &Aura, cause: Shed, cast_item: Option<u64>) {
     if aura.spell_id == 13493 && aura.eff_kind == super::A_PERIODIC_DAMAGE {
         super::death_ray::removed(ctx, aura, cause);
     }
     super::grobbulus::removed(ctx, aura, cause);
+    if aura.spell_id == 6495 && aura.eff_kind == A_FLAG {
+        sentry_totem(ctx, aura.target_guid, false);
+    }
+    if aura.spell_id == 10255 && aura.eff_kind == A_FLAG {
+        stoned(ctx, aura.caster_guid, false);
+    }
+    if matches!(aura.spell_id, 26681 | 26682) && aura.eff_kind == A_FLAG {
+        super::delayed_script::aura_changed(ctx, aura.spell_id, aura.target_guid, false);
+    }
     if temporary_health(aura.spell_id, aura.eff_kind) {
         if let Some(mut unit) = ctx.db.game_world_entity().guid().find(aura.target_guid) {
             shift_health(&mut unit, aura.amount.saturating_neg());
@@ -378,6 +456,27 @@ pub(super) fn removed(ctx: &ReducerContext, aura: &Aura, cause: Shed) {
                 target
             };
             cast(ctx, source, target, 26233, None);
+        }
+        Removal::ItemCast(child) => {
+            use crate::game_item_instance;
+            let Some(unit) = units.guid().find(caster) else {
+                return;
+            };
+            let item = cast_item.filter(|guid| {
+                ctx.db
+                    .game_item_instance()
+                    .guid()
+                    .find(*guid)
+                    .is_some_and(|item| item.owner_guid == caster)
+            });
+            if let Some(request) = item_child(&unit, target, child, item) {
+                if let Err(err) = super::cast_periodic_trigger(ctx, aura.spell_id, &request) {
+                    log::info!(
+                        "expired aura {} failed to cast {child}: {err}",
+                        aura.spell_id
+                    );
+                }
+            }
         }
         Removal::Itch(child) => cast(ctx, caster, target, child, None),
         Removal::Shake => cast(ctx, caster, caster, 12816, None),
@@ -578,6 +677,29 @@ mod tests {
     }
 
     #[test]
+    fn expiry_of_11826_keeps_the_players_original_item_and_target() {
+        assert_eq!(removal(11826, Shed::Expiry), Some(Removal::ItemCast(11828)));
+        for cause in [Shed::Death, Shed::Cancel, Shed::Dispel, Shed::Removal] {
+            assert_eq!(removal(11826, cause), None);
+        }
+        let mut caster = WorldEntity::blank(7, 0, 0, [0.; 4]);
+        assert!(item_child(&caster, 9, 11828, Some(12)).is_none());
+        caster.type_mask = lyracore_shared::constants::type_mask::PLAYER;
+        for item in [Some(12), None] {
+            let child = item_child(&caster, 9, 11828, item).unwrap();
+            assert_eq!(
+                (
+                    child.caster_guid,
+                    child.target_guid,
+                    child.spell_id,
+                    child.cast_item
+                ),
+                (7, 9, 11828, item)
+            );
+        }
+    }
+
+    #[test]
     fn expiry_dispel_and_death_choose_distinct_removal_casts() {
         for cause in [
             Shed::Expiry,
@@ -700,6 +822,30 @@ mod tests {
         permanent_feign(&mut unit, false);
         assert_eq!(unit.dynamic_flags, 1);
     }
+    #[test]
+    fn sentry_view_uses_only_the_air_totem_and_resets_without_it_or_on_removal() {
+        let owned = [(7, None), (8, Some(1)), (9, Some(3))];
+        assert_eq!(sentry_view(true, owned.into_iter()), 9);
+        assert_eq!(sentry_view(true, owned.into_iter().take(2)), 0);
+        assert_eq!(sentry_view(false, owned.into_iter()), 0);
+    }
+
+    #[test]
+    fn stoned_holds_only_the_creature_caster_and_releases_selectability() {
+        let mut unit = WorldEntity::blank(1, 0, 0, [0.; 4]);
+        unit.unit_flags = unit_flags::IN_COMBAT;
+        assert!(stone_caster(&mut unit, true));
+        assert_eq!(
+            unit.unit_flags,
+            unit_flags::IN_COMBAT | unit_flags::NOT_SELECTABLE
+        );
+        assert!(stone_caster(&mut unit, false));
+        assert_eq!(unit.unit_flags, unit_flags::IN_COMBAT);
+        unit.type_mask = lyracore_shared::constants::type_mask::PLAYER;
+        assert!(!stone_caster(&mut unit, true));
+        assert_eq!(unit.unit_flags, unit_flags::IN_COMBAT);
+    }
+
     #[test]
     fn stoneform_changes_only_the_stand_byte_and_selectability() {
         let mut unit = WorldEntity::blank(1, 0, 0, [0.; 4]);

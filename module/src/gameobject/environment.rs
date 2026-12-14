@@ -50,7 +50,9 @@ pub(super) fn trigger_mine(
     mine_on_use(
         crate::faction::is_hostile(ctx, faction, user.faction_template),
         || deactivate_from_script(ctx, object, 0),
-        || cast_object_spell(ctx, user, guid, origin, spell),
+        || {
+            cast_object_spell(ctx, user, guid, origin, spell);
+        },
     );
 }
 
@@ -128,7 +130,7 @@ pub(super) fn advance(ctx: &ReducerContext) -> usize {
                             continue;
                         }
                         start_trap_cooldown(ctx, &object, trap_cooldown_secs(trap.cooldown_secs));
-                        cast_object_spell(
+                        let deactivated = cast_object_spell(
                             ctx,
                             &player,
                             object.guid,
@@ -136,7 +138,7 @@ pub(super) fn advance(ctx: &ReducerContext) -> usize {
                             trap.spell_id,
                         );
                         let charges = data.data.get(4).copied().unwrap_or(0).max(0) as u32;
-                        if spend_use(ctx, object.guid, charges) {
+                        if !deactivated && spend_use(ctx, object.guid, charges) {
                             deactivate_from_script(ctx, object, 0);
                         }
                     }

@@ -1685,7 +1685,8 @@ fn place_aura_with_dr(
         // The permanent dummy aura grants the same state as SPELL_AURA_FEIGN_DEATH.
         66
     } else {
-        frozen_eff_p1(e)
+        crate::spell::presentation::scripted_display(ctx, target_guid, e)
+            .unwrap_or_else(|| frozen_eff_p1(e))
     };
     // Refreshing refills proc charges but preserves any running internal cooldown.
     let proc = crate::spell::proc::freeze_profile(ctx, hdr, caster_guid);
@@ -2076,7 +2077,7 @@ pub(crate) fn apply_effect(
         | EffectKind::TeleportUnits
         | EffectKind::Dismount
         | EffectKind::KnockBack => {
-            apply_reposition_effect(ctx, e, caster_guid, target_guid, points)
+            apply_reposition_effect(ctx, e, caster_guid, target_guid, points, dest)
         }
         // A row from before the publish repair, which `spell::ground_area` reads as its Aura.
         EffectKind::PersistentArea => EffectHit::none(),
@@ -2235,7 +2236,10 @@ fn apply_aura_effect(
         level,
         amount,
         cast_item
-            .filter(|_| lyracore_shared::guid::high(target_guid) == lyracore_shared::guid::PET)
+            .filter(|_| {
+                hdr.spell_id == 11826
+                    || lyracore_shared::guid::high(target_guid) == lyracore_shared::guid::PET
+            })
             .unwrap_or(0),
         hit,
     );
@@ -2667,10 +2671,11 @@ fn apply_dispel(
     level: u8,
     points: i32,
 ) -> EffectHit {
-    let removed = dispel_target(ctx, caster_guid, target_guid, hdr, e.p0, points);
+    let (removed, failed) = dispel_target(ctx, caster_guid, target_guid, hdr, e.p0, points);
     if removed > 0 && e.effect_index == 0 {
         crate::spell::warlock::successful_dispel(ctx, caster_guid, level, e.spell_id);
     }
+    crate::native::aura::dispel_log(ctx, caster_guid, target_guid, failed, false);
     log::info!(
         "dispel (cat {}) on {target_guid} removed {removed} stack(s)",
         e.p0
@@ -2797,10 +2802,11 @@ fn apply_reposition_effect(
     caster_guid: u64,
     target_guid: u64,
     points: i32,
+    dest: Option<(f32, f32, f32)>,
 ) -> EffectHit {
     match e.kind {
         E_KNOCK_BACK => {
-            crate::spell::knock_back::knock_back(ctx, caster_guid, target_guid, e, points);
+            crate::spell::knock_back::knock_back(ctx, caster_guid, target_guid, e, points, dest);
             EffectHit::none()
         }
         E_CHARGE => {

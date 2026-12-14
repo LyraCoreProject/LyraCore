@@ -339,6 +339,7 @@ pub(super) fn crystal_prison(ctx: &ReducerContext, caster: u64, target: u64) {
             return;
         }
     };
+    crate::native::object::spawn_anim(ctx, object.guid);
     crate::creatures::despawn_creature_entity(ctx, target);
     if let Some(mut row) = spawn {
         row.respawn_at =

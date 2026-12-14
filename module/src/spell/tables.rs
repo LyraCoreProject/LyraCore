@@ -765,7 +765,7 @@ pub(crate) fn expire_item_aura(ctx: &ReducerContext, expiry: ItemAuraExpiry) {
     }
     if let Some(aura) = ctx.db.game_aura().id().find(expiry.aura_id) {
         if aura.expires_at <= crate::time::now(ctx) {
-            shed_auras(ctx, vec![aura]);
+            expire_auras(ctx, vec![aura]);
         }
     }
 }
@@ -1114,12 +1114,16 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, cause: Shed) {
     for aura in auras {
         // Deliberate Deviation `an_area_aura_copy_never_ends_the_channel`.
         let copy = super::area_aura::is_copy(ctx, aura.id);
+        // delete_row also drops the source item link.
+        let cast_item = (aura.spell_id == 11826 && cause == Shed::Expiry)
+            .then(|| aura.item_guid(ctx))
+            .filter(|&id| id != 0);
         let Some(aura) = Aura::delete_row(ctx, aura.id) else {
             continue;
         };
         super::source_behavior::wyvern_sting_removed(ctx, &aura);
         super::death_triggers::removed(ctx, &aura, cause);
-        super::scripted_aura::removed(ctx, &aura, cause);
+        super::scripted_aura::removed(ctx, &aura, cause, cast_item);
         if let Some(control) = super::tonk::Control::removed(
             aura.spell_id,
             aura.effect_id,
@@ -1362,7 +1366,12 @@ pub const CAST_MISS_REFLECT: u8 = 11;
 
 impl SpellImpactEvent {
     pub(crate) fn insert(ctx: &ReducerContext, row: Self) -> Self {
-        crate::native::spell::spell_impact(ctx, &row);
+        crate::native::spell::spell_impact(ctx, &row, None);
+        ctx.db.game_spell_impact_event_live().insert(row)
+    }
+
+    pub(crate) fn insert_split(ctx: &ReducerContext, periodic: bool, row: Self) -> Self {
+        crate::native::spell::spell_impact(ctx, &row, Some(periodic));
         ctx.db.game_spell_impact_event_live().insert(row)
     }
 }
