@@ -631,9 +631,9 @@ a Package gives such a creature a Flat Cast with `game_creature_spell` rows.
 
 ### Scripted creature spell list migration
 
-The Module appends `SetSpellList` to the stored `CreatureInstruction` and `RelayInstruction`
-enums. Existing rows keep their variant numbers. No table backfill or
-`debug_repair_after_publish` is needed.
+The Module appends `SetSpellList` to `CreatureInstruction` and encodes the relay command in
+[`steps_bsatn_v1`](#relay-definition-migration). Existing rows keep their variant numbers.
+No spell list backfill is needed.
 
 Publish the Module first. On each Shard reimport `--family casts` to load lists that only
 scripts name, then `--family creature-ai` with the same importer and the usual Package replay.
@@ -1768,10 +1768,9 @@ world, reimport `--family spell` to replace the scripted rows for effects 87 thr
 
 The private `game_quest_script` and `game_gossip_script` tables start empty.
 `game_creature_ai_summon_expiry` gains `despawn`, END-appended with default `TimedOrCorpse`. The
-stored `RelayInstruction` gains `Move`, `Summon` and `TurnToTarget` after its existing variants.
-Appended variants disconnect no client while the type keeps its size and alignment; the new column
-disconnects every client, so publish as a planned update with gameplay closed. The publish deletes
-no data.
+[relay definition migration](#relay-definition-migration) stores `Move`, `Summon` and
+`TurnToTarget` in the new column. The added columns disconnect every client, so publish as
+a planned update with gameplay closed. The publish deletes no data.
 
 Reimport with one command: `--family creature-ai` with the updated importer, and `--packages` as
 for a `quests` or `gossip` import. It writes the `quests` and `gossip` families in the same run and
@@ -1857,11 +1856,23 @@ migration](#quest-and-gossip-script-migration), on each Shard of a split Realm. 
 summon leaves at death as before and the newly translated scripts stay out. A Module older than the
 importer refuses the new definitions.
 
+### Relay definition migration
+
+The `steps` column of `game_creature_ai_relay_definition` keeps the layout from `859c7257`.
+Existing rows default to `None` in the appended `steps_bsatn_v1` column and remain executable
+without a backfill. New imports store the complete BSATN step vector in that column and leave
+`steps` empty. Runs retain their definition ID, catalogue version and next step across reimports.
+Keep the v1 variant order and payload layouts stable, including nested types. A change to an
+existing tag or payload needs a versioned decoder for retained definitions.
+
+A Shard published with the larger typed `steps` layout (including `45925a88a`) needs a separate
+reviewed migration. SpacetimeDB cannot shrink those nested enums on publish, even after a
+reimport. Check the installed revision before upgrading.
+
 ### EventAI forced cast migration
 
-`CreatureInstruction` gains `ForcedCast` and `RelayInstruction` gains `ForcedCastWithOptions`, both
-after the existing variants and with an existing payload, so neither type changes size. The publish
-deletes no data, disconnects no client and needs no `debug_repair_after_publish`.
+`CreatureInstruction` gains `ForcedCast` after the existing variants with an existing payload.
+New relay definitions encode `ForcedCastWithOptions` in `steps_bsatn_v1`.
 
 Reimport with `--family creature-ai` and the updated importer on each Shard of a split Realm. Until
 then every stored EventAI and Relay cast is unforced, so it makes the `Creature::TryToCast` checks,
