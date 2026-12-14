@@ -897,6 +897,14 @@ pub fn debug_verify_loot_tag_fixture(ctx: &ReducerContext) -> Result<(), String>
 
     let taunted = fixture_creature_guid(9);
     insert_fixture_entity(ctx, &origin, taunted, base_x, false, 0);
+    // Effect 114 only copies an existing victim's threat. Charm release starts
+    // combat without a tag, leaving the first positive tagging threat to the taunt.
+    crate::threat::taunt(ctx, taunted, LOOT_TAG_FIXTURE_CHARACTER_A);
+    if tagger(ctx, taunted).is_some() {
+        return Err("taunting an idle creature awarded a Loot Tag".to_string());
+    }
+    crate::combat::arm_creature_engagement(ctx, taunted, LOOT_TAG_FIXTURE_CHARACTER_B, false);
+    crate::threat::add_charm_threat(ctx, taunted, LOOT_TAG_FIXTURE_CHARACTER_B, 10);
     crate::threat::taunt(ctx, taunted, LOOT_TAG_FIXTURE_CHARACTER_A);
     expect_tagger(ctx, taunted, LOOT_TAG_FIXTURE_CHARACTER_A)?;
 

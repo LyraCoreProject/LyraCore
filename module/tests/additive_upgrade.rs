@@ -307,6 +307,9 @@ fn populated_old_module_upgrades_without_clearing() {
         "melee_school",
         "traits",
         "ranged_swing_time_ms",
+        "defense_target",
+        "hunter_parry_target",
+        "hunter_parry_until_ms",
     ] {
         assert!(!entity_before.contains_key(column));
         assert_eq!(entity_after.remove(column).as_deref(), Some("0"));
