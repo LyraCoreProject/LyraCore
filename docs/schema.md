@@ -3233,3 +3233,13 @@ Character counts and security are live. The local Realm uses the Character
 directory on a split deployment. For every other Realm, publish per-Account
 counts and security through `set_external_realm_membership(account, realm, count, security)`.
 Missing memberships have count and security zero.
+
+### Item discovery
+
+Use `set_item_discovery_restrictions(true)` to hide undiscovered templates from
+ordinary item queries and template updates. This also indexes existing items and
+public sources such as vendors, quests, starter outfits, crafted items and
+reagents. Full world import refreshes the index. After a partial content update,
+repeat the setting to index newly exposed sources. Discovery is per database.
+Loot generation and inventory creation reveal items even when restrictions are
+off. Staff and stationery queries bypass the restriction.

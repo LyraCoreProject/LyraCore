@@ -291,6 +291,7 @@ impl ItemInstance {
     fn insert_stack(ctx: &ReducerContext, row: Self, source: Option<ItemPush>) -> Self {
         let row = ctx.db.game_item_instance().insert(row);
         super::equipped::forget(row.owner_guid);
+        crate::native::query::discovery::mark(ctx, row.entry);
         crate::native::inventory::item_changed(ctx, None, Some(&row), source);
         written(ctx, None, Some(&row));
         row
@@ -390,6 +391,7 @@ impl ItemInstance {
     pub(super) fn insert_restored(self, ctx: &ReducerContext) {
         let row = ctx.db.game_item_instance().insert(self);
         super::equipped::forget(row.owner_guid);
+        crate::native::query::discovery::mark(ctx, row.entry);
         crate::native::inventory::item_restored(ctx, &row, true, row.stack_count);
         delivery_changed(ctx, &row, DeliveryChange::Added(row.stack_count));
         written(ctx, None, Some(&row));
@@ -507,6 +509,7 @@ crate::character_owned!(transfer, fn sweep_transfer_game_item_instance(ctx, char
         |ctx: &ReducerContext, row: ItemInstance| {
             let row = ctx.db.game_item_instance().insert(row);
             super::equipped::forget(row.owner_guid);
+            crate::native::query::discovery::mark(ctx,row.entry);
         },
     );
 });

@@ -954,9 +954,12 @@ pub(super) fn receive(
                 player.locale,
             )?);
         }
-        ClientOpcodeMessage::CMSG_ITEM_QUERY_SINGLE(request) => {
-            super::query::item(ctx, request.item, player.locale)
-        }
+        ClientOpcodeMessage::CMSG_ITEM_QUERY_SINGLE(request) => super::query::item(
+            ctx,
+            request.item,
+            player.locale,
+            crate::auth::gm_level(ctx, player.account_id) > 0,
+        ),
         ClientOpcodeMessage::CMSG_NPC_TEXT_QUERY(request) => {
             super::query::npc_text(ctx, request.text_id, player.locale)
         }

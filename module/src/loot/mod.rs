@@ -777,6 +777,7 @@ pub(crate) fn insert_corpse_rows(
                 random_property_id,
                 condition_id,
             };
+            crate::native::query::discovery::mark(ctx, item_entry);
             let row = ctx.db.game_corpse_loot().insert(row);
             if winner.quest_only {
                 ctx.db.game_loot_quest_slots().insert(QuestSlots {
