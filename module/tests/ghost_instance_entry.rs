@@ -654,6 +654,65 @@ fn a_character_that_logs_out_dead_in_a_dungeon_leaves_its_corpse_there_and_retur
     assert!(has_ghost_aura(&shard, sleeper));
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_login_into_a_full_dungeon_run_lands_at_its_go_back_trigger() {
+    const OUT_OF_DEADMINES: u32 = 5_340_997;
+    let shard = realm("full-run-login");
+    insert_portal(
+        &shard,
+        OUT_OF_DEADMINES,
+        DEADMINES,
+        0,
+        [111.0, 222.0, 333.0],
+    );
+    let (sleeper, mut wire) = enter_viewer(&shard, "Sleeper");
+    enter_trigger(&shard, sleeper, TO_DEADMINES);
+    wire.call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
+        .unwrap();
+    let run = entity(&shard, sleeper)["instance_id"].clone();
+    assert_eq!(dungeon_runs(&shard), [run.clone()]);
+    // Earlier connections stay open: dropping one would end the session of the next.
+    let mut rejoined = log_out_and_back_in(&shard, sleeper, &mut wire);
+    let back = entity(&shard, sleeper);
+    assert_eq!(
+        (&back["map_id"][..], &back["instance_id"]),
+        ("36", &run),
+        "a run with room takes its Character back"
+    );
+
+    shard.assert_sql("UPDATE game_map SET player_limit = 0 WHERE id = 36");
+    let _again = log_out_and_back_in(&shard, sleeper, &mut rejoined);
+    let refused = entity(&shard, sleeper);
+    assert_eq!(
+        (&refused["map_id"][..], &refused["instance_id"][..]),
+        ("0", "0")
+    );
+    assert_eq!(
+        ["x", "y", "z"].map(|axis| number::<f32>(&refused, axis)),
+        [111.0, 222.0, 333.0]
+    );
+    assert_eq!(character(&shard, sleeper)["pending_instance_id"], "0");
+}
+
+fn log_out_and_back_in(
+    shard: &Standalone,
+    guid: u64,
+    wire: &mut support::ReducerConnection,
+) -> support::ReducerConnection {
+    // Resting, the logout is instant.
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET player_flags = 32 WHERE guid = {guid}"
+    ));
+    wire.call("native_world_receive", json!([CMSG_LOGOUT_REQUEST, []]))
+        .unwrap();
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([43])).unwrap();
+    wire.call("debug_native_enter_world", json!([guid]))
+        .unwrap();
+    wire
+}
+
 fn dungeon_runs(shard: &Standalone) -> Vec<String> {
     shard
         .query_rows(&format!(
