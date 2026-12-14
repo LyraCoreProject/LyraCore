@@ -129,6 +129,28 @@ fn valuables_wait_an_hour_on_send_and_only_cross_account_items_wait_on_return() 
     };
     let waits = delayed("delivery: item", "0", &swords[0], "false");
     assert_take_refused(&standalone, &friend, &waits["id"]);
+    support::refused(
+        &standalone,
+        "realm_mail_mark_read",
+        &[&tester, &waits["id"]],
+        NOT_YOUR_MAIL,
+    );
+    standalone.assert_call("realm_mail_mark_read", &[&friend, &waits["id"]]);
+    let pending = standalone.query_rows(&format!(
+        "SELECT was_read FROM game_mail WHERE id = {}",
+        waits["id"]
+    ));
+    assert_eq!(pending[0]["was_read"], "true");
+    assert_eq!(
+        standalone
+            .query_rows(&format!(
+                "SELECT expires FROM game_mail_read_deadline WHERE mail_id = {}",
+                waits["id"]
+            ))
+            .len(),
+        1
+    );
+    assert_take_refused(&standalone, &friend, &waits["id"]);
     let alt = delayed("delivery: alt", "0", &swords[1], "true");
     assert_take_refused(&standalone, &friend, &alt["id"]);
     let copper = delayed("delivery: copper", "100", "0", "false");
@@ -560,9 +582,17 @@ fn mail_logs_gifts_at_send_and_cod_at_collection_without_extending_expiry() {
     assert_eq!(due.len(), 1);
     shard.assert_call("realm_mail_take_item", &[&actor(&buyer), &id]);
     assert_eq!(timer(), due);
+    let deadline = || {
+        shard.query_rows(&format!(
+            "SELECT expires FROM game_mail_read_deadline WHERE mail_id = {id}"
+        ))
+    };
+    let original = deadline();
+    assert_eq!(original.len(), 1);
     // Reading a day-old letter after paying must not start a fresh three-day clock.
     shard.assert_call("realm_mail_mark_read", &[&actor(&buyer), &id]);
     assert_eq!(timer(), due);
+    assert_eq!(deadline(), original);
     assert_eq!(letter(&shard, &buyer, "timer: sale")["cod"], "0");
     assert_eq!(letter(&shard, TESTER, "timer: sale")["money"], "250");
     let settled = records();

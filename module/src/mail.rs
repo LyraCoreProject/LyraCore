@@ -949,7 +949,11 @@ pub(crate) fn apply_mark_read(
     recipient_guid: u64,
     mail_id: u64,
 ) -> Result<(), crate::Refusal> {
-    let row = delivered_mail(ctx, mail_id)
+    let row = ctx
+        .db
+        .game_mail()
+        .id()
+        .find(mail_id)
         .filter(|m| m.recipient_guid == recipient_guid)
         .ok_or_else(|| lyracore_shared::mail::NOT_YOUR_MAIL.to_string())?;
     crate::mail_timer::mark_read(ctx, &row);

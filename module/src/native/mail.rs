@@ -340,6 +340,7 @@ fn item_text(ctx: &ReducerContext, guid: u64, text_id: u32, item_hint: u32) -> S
 }
 
 fn view(ctx: &ReducerContext, mail: core::Mail) -> codec::MailView {
+    let template = ctx.db.game_item_template().entry().find(mail.item_entry);
     codec::MailView {
         read_deadline_secs: crate::mail_timer::read_deadline(ctx, mail.id)
             .map(|at| at.to_micros_since_unix_epoch().div_euclid(1_000_000)),
@@ -350,12 +351,8 @@ fn view(ctx: &ReducerContext, mail: core::Mail) -> codec::MailView {
         item_entry: mail.item_entry,
         item_stack_count: mail.item_stack_count,
         item_durability: mail.item_durability,
-        max_durability: ctx
-            .db
-            .game_item_template()
-            .entry()
-            .find(mail.item_entry)
-            .map_or(0, |template| template.max_durability),
+        item_spell_charges: template.as_ref().map_or(0, |t| t.spellcharges_1),
+        max_durability: template.map_or(0, |t| t.max_durability),
         item_enchant_id: mail.item_enchant_id,
         item_soulbound: mail.item_soulbound,
         money: mail.money,
