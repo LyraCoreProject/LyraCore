@@ -312,6 +312,45 @@ pub fn revoke_alpha_test_tools(ctx: &ReducerContext, account_name: String) -> Re
     set_account_alpha_test_tools(ctx, &account_name, false)
 }
 
+/// Positive verification from the account service. No email address is stored here.
+#[table(accessor = game_verified_account)]
+pub struct VerifiedAccount {
+    #[primary_key]
+    pub account_id: u64,
+}
+
+#[reducer]
+pub fn set_account_verified(
+    ctx: &ReducerContext,
+    account_id: u64,
+    verified: bool,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    if ctx.db.game_account().id().find(account_id).is_none() {
+        return Err("unknown account".into());
+    }
+    let accounts = ctx.db.game_verified_account();
+    if !verified {
+        accounts.account_id().delete(account_id);
+    } else if accounts.account_id().find(account_id).is_none() {
+        accounts.insert(VerifiedAccount { account_id });
+    }
+    Ok(())
+}
+
+pub(crate) fn trial_restricted(ctx: &ReducerContext, guid: u64) -> bool {
+    crate::config::server_config(ctx).restrict_unverified_accounts
+        && crate::helpers::character_by_guid(ctx, guid).is_some_and(|character| {
+            gm_level(ctx, character.account_id) == 0
+                && ctx
+                    .db
+                    .game_verified_account()
+                    .account_id()
+                    .find(character.account_id)
+                    .is_none()
+        })
+}
+
 pub(crate) fn gm_level(ctx: &ReducerContext, account_id: u64) -> u8 {
     ctx.db
         .game_account()

@@ -406,12 +406,18 @@ pub(crate) fn award_kill_xp(
     }
 }
 
+// Player::GiveXP checks the level before the award, not after each level gained.
+fn xp_capped(ctx: &ReducerContext, player: &WorldEntity) -> bool {
+    player.level >= LEVEL_CAP
+        || (player.level >= 20 && crate::auth::trial_restricted(ctx, player.guid))
+}
+
 fn award_xp(ctx: &ReducerContext, attacker_guid: u64, killed_guid: u64, base: u32) {
     let entities = ctx.db.game_world_entity();
     let Some(mut p) = entities.guid().find(attacker_guid) else {
         return;
     };
-    if p.dead || p.level >= LEVEL_CAP || base == 0 {
+    if p.dead || base == 0 || xp_capped(ctx, &p) {
         return;
     }
     let base = u32::try_from(adjusted_xp(ctx, base)).unwrap_or(u32::MAX);
@@ -476,7 +482,7 @@ pub(crate) fn grant_xp_with_notice(
     amount: u32,
     announce: impl FnOnce(u32),
 ) {
-    if p.dead || p.level >= LEVEL_CAP || amount == 0 {
+    if p.dead || amount == 0 || xp_capped(ctx, p) {
         return;
     }
     let amount = adjusted_xp(ctx, amount);

@@ -10,6 +10,7 @@ scenarios = ["level_sarkoth"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/xp_cap.rs", function = "trial_xp_stops_at_twenty_until_verification_or_staff_access", rung = "durable_module" },
     { path = "module/src/xp.rs", function = "level_up_refills_energy_and_health_but_preserves_rage_up_to_max", rung = "unit" },
     { path = "module/src/xp.rs", function = "level_up_reports_creation_gains_and_refills_both_cat_form_pools", rung = "unit" },
     { path = "module/src/xp.rs", function = "xp_progression_keeps_the_remainder_when_the_award_reaches_the_cap", rung = "unit" },
@@ -25,12 +26,6 @@ symbol = "Player::GiveXP"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "A level 20 Character on an unverified ordinary account can still gain XP. With RestrictUnverifiedAccounts enabled, vmangos refuses XP awards starting at level 20."
-path = "module/src/xp.rs"
-symbol = "grant_xp_with_notice"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:3033 Player::GiveXP checks TRIAL_MAX_LEVEL (src/game/Database/DBCEnums.h:41) and src/game/Server/WorldSession.cpp:372 HasTrialRestrictions. grant_xp_with_notice checks death, the common level cap and amount without an account restriction."
 
 [[known_gaps]]
 description = "Consecutive play time never reduces XP. With play time limits enabled, vmangos halves XP at three hours and stops awarding it at five hours."

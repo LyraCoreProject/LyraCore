@@ -5,7 +5,9 @@ use lyracore_shared::item::weapon_subclass;
 use lyracore_shared::race_class::{mask_admits, ZeroMask};
 use lyracore_shared::spell::taxonomy::{A_MOD_SKILL, E_SKILL};
 
-use crate::skilldata::{game_skill_ability, game_skill_availability, SkillAbility};
+use crate::skilldata::{
+    game_skill_ability, game_skill_availability, game_skill_line, SkillAbility,
+};
 use crate::{
     game_creature_template, game_player_spell, game_spell_effect, game_world_entity, Aura,
     WorldEntity,
@@ -845,13 +847,34 @@ fn gathering_chance_bp(current: u32, required: u32) -> u32 {
     }
 }
 
+fn trial_skill_cap(line: u32, category: Option<u32>) -> Option<u32> {
+    match (line, category) {
+        (skill_line::FISHING, _) | (_, Some(9)) => Some(150),
+        (_, Some(11)) => Some(100),
+        _ => None,
+    }
+}
+
 fn roll_skill_point(
     ctx: &ReducerContext,
     guid: u64,
     line: u32,
     chance_bp: impl FnOnce(u32) -> u32,
 ) {
-    let Some(new_current) = roll_and_raise_skill(ctx, guid, line, chance_bp) else {
+    let Some(new_current) = roll_and_raise_skill(ctx, guid, line, |current| {
+        if current >= 100 && crate::auth::trial_restricted(ctx, guid) {
+            let category = ctx
+                .db
+                .game_skill_line()
+                .skill_line()
+                .find(line)
+                .map(|row| row.category);
+            if trial_skill_cap(line, category).is_some_and(|cap| current >= cap) {
+                return 0;
+            }
+        }
+        chance_bp(current)
+    }) else {
         return;
     };
     if ctx.db.game_world_entity().guid().find(guid).is_some() {
@@ -1297,6 +1320,15 @@ pub fn debug_reseed_skills(ctx: &ReducerContext, character_guid: u64) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trial_skill_limits_follow_profession_category_and_cover_fishing_without_metadata() {
+        assert_eq!(trial_skill_cap(171, Some(11)), Some(100));
+        assert_eq!(trial_skill_cap(185, Some(9)), Some(150));
+        assert_eq!(trial_skill_cap(skill_line::FISHING, None), Some(150));
+        assert_eq!(trial_skill_cap(633, Some(6)), None);
+        assert_eq!(trial_skill_cap(171, None), None);
+    }
 
     #[test]
     fn a_lock_teaches_less_the_further_the_skill_is_above_it() {
