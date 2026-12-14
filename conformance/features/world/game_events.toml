@@ -31,6 +31,8 @@ scenarios = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/game_events.rs", function = "a_running_instances_copy_of_an_event_object_follows_the_event", rung = "durable_module" },
+    { path = "module/tests/quest_gossip_scripts.rs", function = "quest_hello_runs_the_greeting_for_gossip_and_lists_but_skips_a_single_quest", rung = "durable_module" },
     { path = "module/tests/conformance/quest_turn_in.rs", function = "a_collector_counts_only_paid_supplies_and_cheers_after_the_completion_popup", rung = "durable_module" },
     { path = "module/src/game_events/war_effort.rs", function = "only_shared_supplies_use_separate_team_counters", rung = "unit" },
     { path = "module/tests/game_events.rs", function = "omen_minions_stay_until_the_boss_leaves_the_world", rung = "durable_module" },
@@ -239,7 +241,7 @@ symbol = "plan"
 evidence = "vmangos GameEventMgr::LoadFromDB and GameEventMgr::IsValidEvent at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
 
 [[known_gaps]]
-description = "A running Instance's GameObject copies, and its event pools, keep the event state of the moment the Instance was created; its creature copies follow their source."
+description = "A running Instance's event pools keep the event state of the moment the Instance was created; its GameObject and creature copies follow their source."
 path = "module/src/instance.rs"
 symbol = "create_instance"
 evidence = "vmangos GameObject::SpawnInMaps and PoolManager::SpawnPoolInMaps at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
@@ -279,12 +281,6 @@ description = "When an event ends and a GameObject of a child pool becomes eligi
 path = "module/src/gameobject.rs"
 symbol = "show_pool_point_for_events"
 evidence = "vmangos PoolManager::UpdatePool at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
-
-[[known_gaps]]
-description = "During Children's Week, greeting creature 14450 opens quest 1468 directly. The Reference Server shows the gossip menu with text 7011 and quest 1468 as an option."
-path = "module/src/native/quest.rs"
-symbol = "menu"
-evidence = "game_events running_event_offer at harness 050b2854 expects SMSG_GOSSIP_MESSAGE (381). Tier 1 on 6d170d8be sent SMSG_QUESTGIVER_QUEST_DETAILS (392). Both event status checks matched. See vmangos d9173eca src/game/Handlers/QuestHandler.cpp HandleQuestgiverHelloOpcode."
 
 [[known_gaps]]
 description = "An Operator start or stop of a scheduled Game Event survives restart and continues to override the calendar until cleared. vmangos reevaluates the configured schedule on startup, so a forced start outside the scheduled window can lapse at restart."

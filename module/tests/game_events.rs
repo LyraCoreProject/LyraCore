@@ -310,6 +310,97 @@ fn an_operator_start_and_stop_hold_over_the_calendar_until_cleared() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_running_instances_copy_of_an_event_object_follows_the_event() {
+    const DUNGEON: u32 = 36;
+    const TO_DUNGEON: u32 = 5_300_900;
+    const FLAME: u32 = 5_300_901;
+    const FLAME_SPAWN: u32 = 5_300_902;
+    const GOOBER: u8 = 10;
+    let (shard, at) = realm("game-event-instance-copy");
+    festival(&shard, VIRTUAL_START_SECS + 86_400, 1, Kind::Calendar);
+    shard.insert_row(
+        "game_map",
+        &[
+            ("id", &DUNGEON),
+            ("internal_name", &"Fixture"),
+            ("name", &"Fixture"),
+            ("map_type", &1u32),
+            ("player_limit", &5u32),
+            ("reset_delay", &0u32),
+        ],
+    );
+    shard.insert_row(
+        "game_area_trigger",
+        &[
+            ("id", &TO_DUNGEON),
+            ("map_id", &at.map_id),
+            ("x", &at.x),
+            ("y", &at.y),
+            ("z", &at.z),
+            ("radius", &5.0f32),
+        ],
+    );
+    shard.insert_row(
+        "game_areatrigger_teleport",
+        &[
+            ("trigger_id", &TO_DUNGEON),
+            ("target_map", &DUNGEON),
+            ("x", &10.0f32),
+            ("y", &20.0f32),
+            ("z", &30.0f32),
+            ("o", &0.0f32),
+            ("name", &"Fixture entrance"),
+        ],
+    );
+    shard.insert_row(
+        "game_gameobject_template",
+        &[
+            ("entry", &FLAME),
+            ("type_id", &GOOBER),
+            ("name", &"Festival flame"),
+        ],
+    );
+    let source = lantern_guid(FLAME_SPAWN);
+    link(&shard, source, false);
+    load_placements(
+        &shard,
+        "insert",
+        &[world_placement(
+            source,
+            FLAME,
+            DUNGEON,
+            [10.0, 25.0, 30.0],
+            1,
+        )],
+    );
+    settle(&shard);
+    assert!(!shown(&shard, source), "the festival has not started");
+
+    shard.assert_call(
+        "debug_enter_areatrigger",
+        &[&CHARACTER.to_string(), &TO_DUNGEON.to_string()],
+    );
+    let copies = shard.query_rows(&format!(
+        "SELECT guid FROM game_gameobject_copy WHERE source_guid = {source}"
+    ));
+    assert_eq!(copies.len(), 1, "the run copies the hidden flame");
+    let copy: u64 = number(&copies[0], "guid");
+    assert!(!shown(&shard, copy), "and keeps it hidden");
+
+    shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
+    settle(&shard);
+    assert!(
+        shown(&shard, copy),
+        "a start shows the copy in the running Instance"
+    );
+
+    shard.assert_call("debug_event_stop", &[&FESTIVAL.to_string()]);
+    settle(&shard);
+    assert!(!shown(&shard, copy), "a stop hides it again");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_negative_link_spawn_shows_while_its_event_is_stopped_and_leaves_while_it_runs() {
     let (shard, at) = realm("game-event-negative-link");
     festival(&shard, VIRTUAL_START_SECS - 30, 1, Kind::Scripted);

@@ -267,18 +267,6 @@ symbol = "login_sequence_messages"
 evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_entry arrive and back, unexpected 521 and 295, reordered 542, 341 and 66. At arrive, the raid list (125) also falls out of order. vmangos d9173eca Player.cpp:19107 Player::SendInitialPacketsBeforeAddToMap."
 
 [[known_gaps]]
-description = "The Character receives SMSG_RAID_GROUP_ONLY both on arrival in Warsong Gulch and on return to the battlemaster. Neither reply appears in the Golden Trace."
-path = "module/src/native/instance.rs"
-symbol = "replay"
-evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_entry arrive and back, unexpected opcode 646 against vmangos d9173eca."
-
-[[known_gaps]]
-description = "The world port omits the login effect on arrival in Warsong Gulch and on return. Nearby Characters also miss the effect when the player returns."
-path = "module/src/native/world.rs"
-symbol = "enter_character"
-evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_entry arrive and back, missing SMSG_SPELL_GO (306) for spell 836. vmangos d9173eca MovementHandler.cpp:146 and Player.cpp:19153."
-
-[[known_gaps]]
 description = "The battleground fixture gives warriors different action buttons and initial faction flags on each world port. Faction slot 0 has flags 0 where vmangos sends 2."
 path = "module/tests/conformance/tier1.rs"
 symbol = "seed_battleground_world"
@@ -301,3 +289,8 @@ evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), properties in battlegroun
 path = "module/src/battleground/queue.rs"
 function = "announcer_reports_shortfall_without_underflow_for_a_full_team"
 rung = "unit"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "a_world_port_into_a_battleground_and_back_plays_the_login_effect_without_a_raid_reminder"
+rung = "durable_module"

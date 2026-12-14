@@ -637,10 +637,10 @@ symbol = "creature_fields"
 evidence = "operator_content/creatures.rs into_template takes civilian and racial_leader from the kept row; CreatureFields has no field for them."
 
 [[known_gaps]]
-description = "A login into a full Instance, or into a raid Instance whose encounter is engaged, enters it. vmangos refuses the map and teleports the Player out from the login, which casts Honorless Target in a PvP-enforced area."
+description = "A refused login does not show the refusal: vmangos sends SMSG_TRANSFER_ABORTED and a far teleport (SMSG_TRANSFER_PENDING, SMSG_NEW_WORLD) to the go-back AreaTrigger, while the Module enters the Character at that place directly. When that place is on another World Shard, the Character transfers without Honorless Target."
 path = "module/src/character.rs"
 symbol = "apply_player_login"
-evidence = "At d9173eca, Map.cpp DungeonMap::CanEnter refuses both, CharacterHandler.cpp WorldSession::HandlePlayerLogin then calls Player::TeleportTo to the go-back AreaTrigger or the homebind, and Player::ExecuteTeleportFar schedules DELAYED_CAST_HONORLESS_TARGET. apply_player_login checks neither the player limit nor an encounter. A reset Instance is not this case: Player::LoadFromDB relocates that Player without a teleport. The pinned World Source has 22 dungeon and 8 raid maps."
+evidence = "At d9173eca, Map.cpp DungeonMap::CanEnter refuses both, CharacterHandler.cpp WorldSession::HandlePlayerLogin then calls Player::TeleportTo to the go-back AreaTrigger or the homebind, and Player::ExecuteTeleportFar schedules DELAYED_CAST_HONORLESS_TARGET. restore_reaped_instance now refuses both through instance::login_refused and places the Character at the go-back AreaTrigger. A reset Instance is not this case: Player::LoadFromDB relocates that Player without a teleport. The pinned World Source has 22 dungeon and 8 raid maps."
 
 [[known_gaps]]
 description = "The pvp_flags_and_honor scenario does not cover the honorable kill and SMSG_PVP_CREDIT (no kill Fixture Verb, and a melee fight to death has random swings), or Honor Rank and honor statistics with standing (no `honor` Fixture Verb)."
@@ -663,3 +663,8 @@ rung = "unit"
 path = "module/src/native/pvp.rs"
 function = "the_opposing_team_receives_the_alert_across_the_same_map_instance"
 rung = "unit"
+
+[[tests]]
+path = "module/tests/ghost_instance_entry.rs"
+function = "a_login_into_a_full_dungeon_run_lands_at_its_go_back_trigger"
+rung = "durable_module"

@@ -644,6 +644,17 @@ fn reconcile_within(ctx: &ReducerContext, mut budget: usize) {
     }
 }
 
+/// The objects running Instances copied from world spawn `spawn_guid`.
+fn gameobject_copies(ctx: &ReducerContext, spawn_guid: u64) -> Vec<u64> {
+    use crate::gameobject::game_gameobject_copy;
+    ctx.db
+        .game_gameobject_copy()
+        .by_source()
+        .filter(spawn_guid)
+        .map(|copy| copy.guid)
+        .collect()
+}
+
 /// Brings the event's links, then its pools, then its creature data rows, from the status cursors
 /// toward its state, until `budget` changes are spent.
 fn advance(
@@ -670,7 +681,12 @@ fn advance(
             }
             let shows = calendar.spawn_shows(ctx, spawn_guid);
             let changed = if crate::gameobject::is_gameobject_guid(spawn_guid) {
-                usize::from(crate::gameobject::show_for_events(ctx, spawn_guid, shows))
+                // vmangos GameObject::SpawnInMaps reaches every map that holds the spawn, so a
+                // running Instance's copies follow the event as the world spawn does.
+                std::iter::once(spawn_guid)
+                    .chain(gameobject_copies(ctx, spawn_guid))
+                    .filter(|&guid| crate::gameobject::show_for_events(ctx, guid, shows))
+                    .count()
             } else {
                 crate::creatures::show_spawn_for_events(ctx, spawn_guid, shows)
             };
