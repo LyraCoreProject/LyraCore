@@ -1947,6 +1947,7 @@ pub(crate) fn apply_effect(
                 cast_target_guid,
                 level,
                 points,
+                cast_item,
                 dr,
             );
         }
@@ -2166,6 +2167,7 @@ pub(crate) fn apply_effect(
             cast_target_guid,
             level,
             points,
+            cast_item,
             dr,
         ),
     }
@@ -2181,6 +2183,7 @@ fn apply_aura_effect(
     cast_target_guid: u64,
     level: u8,
     points: i32,
+    cast_item: Option<u64>,
     dr: &mut stacking::DrHits,
 ) -> EffectHit {
     let hit = dr.on_aura(ctx, caster_guid, target_guid);
@@ -2194,7 +2197,9 @@ fn apply_aura_effect(
         cast_target_guid,
         level,
         amount,
-        0,
+        cast_item
+            .filter(|_| lyracore_shared::guid::high(target_guid) == lyracore_shared::guid::PET)
+            .unwrap_or(0),
         hit,
     );
     // Check action blocking after placement so the new control aura participates.
@@ -3102,6 +3107,8 @@ fn apply_delegating_effect(
         E_SCRIPTED if lyracore_shared::trainer::teaches_pet(e.kind, e.target) => {
             if e.trigger_spell != 0 {
                 crate::creatures::pet_training::teach(ctx, target_guid, e.trigger_spell);
+            } else {
+                crate::creatures::pet_training::change_pet_aura(ctx, caster_guid, e.spell_id, true);
             }
             EffectHit::none()
         }

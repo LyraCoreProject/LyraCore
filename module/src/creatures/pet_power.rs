@@ -1,12 +1,44 @@
 use lyracore_shared::packing::power_type::FOCUS;
 
-use crate::WorldEntity;
+use crate::{game_live_pet_kind, game_world_entity, WorldEntity};
+use spacetimedb::ReducerContext;
 
 /// vmangos `Unit::GetCreatePowers(POWER_FOCUS)` for a Hunter pet.
 const MAX_FOCUS: u32 = 100;
 /// vmangos `Pet::RegenerateFocus`: 25 focus on each tick of its 4 s focus timer.
 const FOCUS_PER_REGENERATION: u32 = 25;
-pub(crate) const FOCUS_REGEN_MS: u64 = 4_000;
+pub(super) fn next_focus(hunter_pet_id: u64, now_ms: u64) -> u64 {
+    if hunter_pet_id == 0 {
+        return u64::MAX;
+    }
+    now_ms.saturating_add(4_000)
+}
+
+/// Pet::RegenerateAll restarts the timer even at full focus and never pays missed ticks.
+pub(super) fn regenerate_due(ctx: &ReducerContext) -> usize {
+    let now = crate::time::now_ms(ctx);
+    let pets = ctx.db.game_live_pet_kind();
+    let due: Vec<_> = pets.by_focus_due().filter(..=now).collect();
+    let count = due.len();
+    for mut row in due {
+        let credit = row.focus_due_ms != 0 && row.hunter_pet_id != 0;
+        let guid = row.pet_guid;
+        row.focus_due_ms = next_focus(row.hunter_pet_id, now);
+        pets.pet_guid().update(row);
+        if !credit {
+            continue;
+        }
+        let Some(mut pet) = ctx.db.game_world_entity().guid().find(guid) else {
+            continue;
+        };
+        if !pet.dead && pet.power < pet.max_power && pet.power_type() == FOCUS {
+            let rate = crate::modifiers::power_regen_rate(ctx, guid, FOCUS);
+            pet.power = regenerated_focus(&pet, 1, rate);
+            pet.update(ctx);
+        }
+    }
+    count
+}
 
 /// Whether `entity` is a Character's pet: not its guardian, totem or any other owned unit.
 pub(crate) fn is_character_pet(entity: &WorldEntity) -> bool {
@@ -35,6 +67,14 @@ pub(crate) fn regenerated_focus(pet: &WorldEntity, regenerations: u32, regen_rat
 mod tests {
     use super::*;
     use lyracore_shared::packing::power_type::MANA;
+
+    #[test]
+    fn focus_is_due_four_seconds_from_each_build_or_late_tick() {
+        assert_eq!(next_focus(42, 3_999), 7_999);
+        assert_eq!(next_focus(43, 4_001), 8_001);
+        assert_eq!(next_focus(42, 12_345), 16_345);
+        assert_eq!(next_focus(0, 3_999), u64::MAX);
+    }
 
     fn hunter_pet(focus: u32) -> WorldEntity {
         let mut pet = crate::helpers::tests::entity(7, 0, 0, 0, 0);

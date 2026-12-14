@@ -30,12 +30,6 @@ symbol = "abandon_pet"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/PetHandler.cpp WorldSession::HandlePetAbandon"
 
 [[known_gaps]]
-description = "A Hunter pet keeps no Aura cast from an item across Call Pet, and a dead pet keeps none for Revive Pet. vmangos saves an item Aura with its cast item, and a pet that dies saves the death-persistent Auras it still holds."
-path = "module/src/creatures/hunter_pet_aura.rs"
-symbol = "save"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Pet.cpp Pet::_SaveAuras"
-
-[[known_gaps]]
 description = "A spell aimed at the caster's pet is refused with SPELL_FAILED_NO_PET when the caster's summoned pet, such as a Warlock demon, is dead. LyraCore removes a summoned pet at death and keeps no record of it; vmangos keeps the corpse as the caster's pet and refuses with SPELL_FAILED_TARGETS_DEAD until it is gone."
 path = "module/src/creatures/pet.rs"
 symbol = "check_caster_pet"

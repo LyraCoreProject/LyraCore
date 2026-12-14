@@ -170,11 +170,17 @@ crate::character_owned!(transfer, fn sweep_transfer_game_hunter_pet_protocol(ctx
     keep_key,
 });
 
-#[table(accessor = game_live_pet_kind)]
+#[table(
+    accessor = game_live_pet_kind,
+    index(accessor = by_focus_due, btree(columns = [focus_due_ms]))
+)]
 pub struct LivePetKind {
     #[primary_key]
     pub pet_guid: u64,
     pub hunter_pet_id: u64,
+    // Zero arms a pre-upgrade pet on the next world update.
+    #[default(0u64)]
+    pub focus_due_ms: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -276,6 +282,7 @@ fn mark_live_pet_kind(ctx: &ReducerContext, pet_guid: u64, hunter_pet_id: u64) {
     table.insert(LivePetKind {
         pet_guid,
         hunter_pet_id,
+        focus_due_ms: super::pet_power::next_focus(hunter_pet_id, crate::time::now_ms(ctx)),
     });
 }
 
@@ -796,7 +803,7 @@ pub(super) fn save_hunter_pet(ctx: &ReducerContext, live: &WorldEntity) {
     if let Some(mut pet) = ctx.db.game_hunter_pet().pet_id().find(pet_id) {
         pet.saved_health = live.health;
         ctx.db.game_hunter_pet().pet_id().update(pet);
-        super::hunter_pet_aura::save(ctx, pet_id, live);
+        super::hunter_pet_aura::save(ctx, pet_id, live, false);
     }
 }
 
@@ -996,7 +1003,7 @@ pub(crate) fn rename_hunter_pet(
     if !pet.rename_allowed {
         return Err(format!("pet rename: Hunter pet {pet_id} was already renamed").into());
     }
-    if !is_valid_pet_name(name) {
+    if !is_valid_pet_name(name) || !crate::native::pet_name_allowed(ctx, name) {
         return Err(PetRenameRefusal::InvalidName);
     }
 

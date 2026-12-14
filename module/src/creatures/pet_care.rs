@@ -445,12 +445,11 @@ pub(crate) fn on_pet_death(ctx: &ReducerContext, pet_guid: u64) {
         return;
     };
     if let Some(mut pet) = ctx.db.game_hunter_pet().pet_id().find(kind.hunter_pet_id) {
-        let in_battleground = ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(pet_guid)
-            .is_some_and(|live| BATTLEGROUND_MAPS.contains(&live.map_id));
+        let live = ctx.db.game_world_entity().guid().find(pet_guid);
+        if let Some(live) = &live {
+            super::hunter_pet_aura::save(ctx, pet.pet_id, live, true);
+        }
+        let in_battleground = live.is_some_and(|live| BATTLEGROUND_MAPS.contains(&live.map_id));
         if !in_battleground {
             pet.happiness = pet.happiness.saturating_sub(HAPPINESS_BAND);
         }
