@@ -1206,6 +1206,7 @@ pub(crate) fn eventai_arrived_home(
     crate::creatures::patrol::resume(ctx, creature_guid);
     // vmangos `HomeMovementGenerator::Finalize` restores the rest state before `JustReachedHome`.
     crate::creatures::rest::take_back(ctx, creature_guid);
+    crate::creatures::simone::reached_home(ctx, creature_guid);
     crate::creatures::magrami::reached_home(ctx, creature_guid);
     crate::creatures::u2_e::naxx::reached_home(ctx, creature_guid);
     crate::creatures::stormwind_duels::reached_home(ctx, creature_guid);

@@ -13,6 +13,7 @@ use lyracore_shared::constants::{go_type, gossip_option, npc_flags, player_flags
 use spacetimedb::{ConnectionId, ReducerContext, SpacetimeType};
 
 use super::{game_native_player, Rollback, Unhandled};
+use crate::creatures::simone;
 use crate::creatures::{darkshore_follow, obsidion, omarion, plucky};
 use crate::encounter::dungeons::zulfarrak;
 use crate::gameobject::{game_gameobject_query, GameObject};
@@ -119,6 +120,17 @@ pub(super) fn prepare(
 ) -> Result<(), Refusal> {
     let guid = actor.guid;
     crate::spell::interrupt_on_npc_interaction(ctx, guid);
+    if npc.entry == simone::ENTRY {
+        let text = crate::gossip::open_entry_greeting(ctx, actor, npc);
+        return scripted_menu(
+            ctx,
+            connection,
+            npc.guid,
+            0,
+            text,
+            simone::option(ctx, npc, guid),
+        );
+    }
     if npc.entry == omarion::ENTRY {
         let page = omarion::hello(ctx, actor.guid, npc.guid);
         return scripted_menu(
@@ -714,6 +726,11 @@ fn select(
         return Ok(());
     };
     if row_id == codec::SYNTHESIZED_ROW_ID && action == gossip_option::GOSSIP {
+        if target.entry == simone::ENTRY {
+            clear_menu(ctx, connection).map_err(|reason| reason.to_string())?;
+            simone::begin(ctx, target, guid);
+            return complete(ctx, connection);
+        }
         if target.entry == omarion::ENTRY {
             if let Some(page) = omarion::select(ctx, &actor, source, index) {
                 return scripted_menu(ctx, connection, npc, page.source, page.text, page.lines)
