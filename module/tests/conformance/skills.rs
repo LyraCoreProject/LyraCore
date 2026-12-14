@@ -444,6 +444,8 @@ fn equipped_and_cast_skill_bonuses_stack_expire_and_repair_without_changing_prog
         0x10
     );
     shard.assert_call("debug_clear_creatures", &["0"]);
+    // Disengaging leaves a six-second combat timer. Rings cannot be removed in combat.
+    shard.assert_call("debug_advance_roll_batch", &["121"]);
     let defense_current = shard.query_rows(&format!(
         "SELECT current FROM game_player_skill WHERE character_guid = {guid} AND skill_line = 95"
     ))[0]["current"]

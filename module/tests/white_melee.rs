@@ -385,15 +385,19 @@ fn a_usable_weapon_change_in_combat_restarts_the_main_hand_swing() {
         "vmangos Aura::HandleAuraModDisarm restarts the main hand as the Disarm lands"
     );
     shard.assert_sql("DELETE FROM game_swing_clock WHERE character_guid = 1");
-    assert!(
-        !unequip_restarts(&shard),
-        "a disarmed main hand holds no weapon"
+    // Player::CanUnequipItem rejects the change before any swing reset.
+    support::refused(
+        &shard,
+        "debug_unequip_item",
+        &["1", MAINHAND],
+        "item:not_while_disarmed",
     );
-    shard.assert_sql(&format!(
-        "DELETE FROM game_aura WHERE target_guid = 1 AND spell_id = {DISARM}"
-    ));
+    assert!(shard
+        .query_rows("SELECT main_hand_ms FROM game_swing_clock WHERE character_guid = 1")
+        .is_empty());
+    shard.assert_call("debug_shed_spell_auras", &["1", &DISARM.to_string()]);
+    shard.assert_sql("DELETE FROM game_swing_clock WHERE character_guid = 1");
 
-    equip(&shard);
     shard.assert_sql(
         "UPDATE game_item_instance SET durability = 0 WHERE owner_guid = 1 AND slot = 15",
     );
