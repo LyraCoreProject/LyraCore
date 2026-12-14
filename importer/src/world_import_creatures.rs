@@ -1722,6 +1722,48 @@ fn spawn_links(
     ))
 }
 
+/// The aggro bits of creature_linking: vmangos `DoCreatureLinkingEvent(LINKING_EVENT_AGGRO)`
+/// sends a follower after its master's enemy (FLAG_AGGRO_ON_AGGRO) and a master after its
+/// follower's (FLAG_TO_AGGRO_ON_AGGRO). Template links reach these only through a search range,
+/// which the Module does not hold, so only GUID links are read.
+fn aggro_links(dump: &impl TableRows, spawns: &[CreatureSpawnRow]) -> Result<TableLoad> {
+    const AGGRO_ON_AGGRO: u16 = 0x0001;
+    const TO_AGGRO_ON_AGGRO: u16 = 0x0002;
+    let retained: HashMap<_, _> = spawns.iter().map(|s| (s.0, (s.1, s.8))).collect();
+    let mut links = BTreeMap::new();
+    for row in dump.rows("creature_linking")?.iter() {
+        let guid = row.number::<u64>("guid")?;
+        let master = row.number::<u64>("master_guid")?;
+        let flags = row.number::<u16>("flag")?;
+        let (Some(&(entry, map)), Some(&(master_entry, master_map))) =
+            (retained.get(&guid), retained.get(&master))
+        else {
+            continue;
+        };
+        if map == master_map && guid != master && (1..0x8000).contains(&flags) {
+            links
+                .entry(guid)
+                .or_insert((entry, master, master_entry, flags));
+        }
+    }
+    let rows = links
+        .into_iter()
+        .filter(|(_, (_, _, _, flags))| flags & (AGGRO_ON_AGGRO | TO_AGGRO_ON_AGGRO) != 0)
+        .map(|(guid, (entry, master, master_entry, flags))| {
+            crate::load::Row::new()
+                .with("source_guid", world_guid(entry, guid))
+                .with("master_guid", world_guid(master_entry, master))
+                .with("on_master_aggro", flags & AGGRO_ON_AGGRO != 0)
+                .with("to_master_on_aggro", flags & TO_AGGRO_ON_AGGRO != 0)
+        })
+        .collect();
+    Ok(TableLoad::new(
+        lyracore_package_delta::CREATURE_FAMILY,
+        "game_creature_aggro_link",
+        rows,
+    ))
+}
+
 fn formations(
     dump: &impl TableRows,
     spawns: &[CreatureSpawnRow],
@@ -2056,6 +2098,7 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
         plan.loads.extend(population.loads());
         plan.loads
             .push(spawn_links(dump, &population.spawns, &mut findings)?);
+        plan.loads.push(aggro_links(dump, &population.spawns)?);
         let retained = population
             .spawns
             .iter()
@@ -2492,6 +2535,58 @@ pub(crate) mod tests {
             );
             assert_eq!(row.get("requires_ready"), Some(&Value::Bool(ready)));
         }
+    }
+
+    #[test]
+    fn aggro_links_carry_both_directions_of_same_map_guid_links() {
+        let source = crate::world_source::fixture_sql(
+            "CREATE TABLE creature_linking (guid INTEGER, master_guid INTEGER, flag INTEGER);
+             INSERT INTO creature_linking VALUES (16239,16238,3),(45955,45954,1031),
+                 (88079,88100,1024),(4,16238,1),(5,999,1),(6,16238,32769);",
+        );
+        let spawn = |guid, entry, map| (guid, entry, 0.0, 0.0, 0.0, 0.0, 0, 60, map);
+        let spawns = [
+            spawn(16238, 3866, 33),
+            spawn(16239, 3866, 33),
+            spawn(45954, 1, 0),
+            spawn(45955, 2, 0),
+            spawn(88079, 16243, 533),
+            spawn(88100, 15954, 533),
+            spawn(4, 3866, 1),
+            spawn(5, 3866, 33),
+            spawn(6, 3866, 33),
+        ];
+        let load = aggro_links(&source, &spawns).unwrap();
+        assert_eq!(load.table, "game_creature_aggro_link");
+        let read: Vec<_> = load
+            .rows
+            .iter()
+            .map(|row| {
+                (
+                    int(row, "source_guid"),
+                    int(row, "master_guid"),
+                    row.get("on_master_aggro").cloned(),
+                    row.get("to_master_on_aggro").cloned(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (
+                    i128::from(world_guid(3866, 16239)),
+                    i128::from(world_guid(3866, 16238)),
+                    Some(Value::Bool(true)),
+                    Some(Value::Bool(true)),
+                ),
+                (
+                    i128::from(world_guid(2, 45955)),
+                    i128::from(world_guid(1, 45954)),
+                    Some(Value::Bool(true)),
+                    Some(Value::Bool(true)),
+                ),
+            ]
+        );
     }
 
     #[test]
@@ -4104,7 +4199,7 @@ pub(crate) mod tests {
         let paths = crate::world_source::WorldSource::fixture(connection);
         paths.fixture_connection().execute_batch(
             "CREATE TABLE creature_linking (guid INTEGER, master_guid INTEGER, flag INTEGER);
-             INSERT INTO creature_linking VALUES (1,2,1024);
+             INSERT INTO creature_linking VALUES (1,2,1027);
              CREATE TABLE creature_groups (leader_guid INTEGER, member_guid INTEGER, dist REAL, angle REAL, flags INTEGER);
              INSERT INTO creature_groups VALUES (1,2,3,1.25,1);
              CREATE TABLE creature_linking_template (entry INTEGER, map INTEGER, master_entry INTEGER, flag INTEGER, search_range INTEGER);"
@@ -4115,6 +4210,7 @@ pub(crate) mod tests {
         ];
         loads.push(formations(&paths, &spawns, &mut Findings::new()).unwrap());
         loads.push(spawn_links(&paths, &spawns, &mut Findings::new()).unwrap());
+        loads.push(aggro_links(&paths, &spawns).unwrap());
         waypoints(&paths, &spawns, &mut loads).unwrap();
         loads.extend(crate::creature_population::tests::sample_loads());
         loads.push(spawn_load(&spawns, &HashMap::new()));
