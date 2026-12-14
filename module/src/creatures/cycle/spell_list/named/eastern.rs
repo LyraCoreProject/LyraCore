@@ -42,11 +42,7 @@ const DEMETRIA: &[Action] = &[
     retry(13704, Caster, (0, 0), (0, 0)).when(Condition::HealthBelow(30)),
 ];
 
-// Western Plaguelands, Scarlet Monastery and Wetlands
-const LORIK: &[Action] = &[
-    retry(8990, Caster, (0, 0), NEXT_UPDATE).flags(TRIGGERED | AURA_NOT_PRESENT),
-    retry(10833, Victim, (7000, 7000), (10000, 12000)),
-];
+// Scarlet Monastery and Wetlands
 const LOKSEY: &[Action] = &[
     fixed(17164, Caster, 0, 0),
     fixed(6742, Caster, 20000, 20000),
@@ -294,7 +290,6 @@ const CRYPT_GUARD: &[Action] = &[
 
 pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
     Some(match entry {
-        1846 => LORIK,
         3974 => LOKSEY,
         3983 => VISHAS,
         4542 => FAIRBANKS,
@@ -356,7 +351,6 @@ mod tests {
     #[test]
     fn eastern_scripts_keep_their_cast_order_and_entry_variants() {
         let cases: &[(u32, &[u32])] = &[
-            (1846, &[8990, 10833]),
             (3974, &[17164, 6742]),
             (3983, &[0, 0, 2767]),
             (4542, &[12096, 11647, 8282]),

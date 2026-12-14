@@ -10,6 +10,7 @@ mod dire_maul;
 mod eastern;
 pub(in crate::creatures) mod gargoyle;
 mod kalimdor;
+pub(in crate::creatures) mod lorik;
 mod molten_core;
 mod nightmare;
 mod noxxion;
@@ -182,6 +183,7 @@ impl Named {
             .or_else(|| (entry == angerforge::ENTRY).then_some(angerforge::ACTIONS))
             .or_else(|| (entry == 7800).then_some(thermaplugg::ACTIONS))
             .or_else(|| (entry == 13282).then_some(noxxion::ACTIONS))
+            .or_else(|| (entry == lorik::ENTRY).then_some(lorik::ACTIONS))
             .or_else(|| uldaman::actions(entry))?;
         let victim_distance = if actions.iter().any(|a| a.within_yd.is_some()) {
             distance()
@@ -211,6 +213,8 @@ impl Named {
             noxxion::update(w, caster, &mut timers, now);
         } else if self.entry == angerforge::ENTRY {
             angerforge::update(self, w, caster, &mut timers, now);
+        } else if self.entry == lorik::ENTRY {
+            lorik::update(self, w, caster, &mut timers, now);
         } else if self.entry == 7800 {
             thermaplugg::update(self, w, caster, &mut timers, now);
         } else if matches!(self.entry, 15324 | 15335) {
