@@ -23,6 +23,12 @@ result = "Each raid map resets every reset_delay days at 04:00 UTC counted from 
 reason = "Every Shard of a Realm, and every Realm, agrees on the schedule. Only the phase differs."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/MapPersistentStateMgr.cpp"
 
+[[deliberate_deviations]]
+id = "twins_intro_event_steps_silent"
+result = "Two seconds into the Twin Emperors introduction, the Master's Eye turns without speaking. The Reference Server passes the event step id 1 to DoScriptText, so the eye says broadcast text 1, \"Help help!  I'm being repressed!\"."
+reason = "The line is unrelated to the encounter; the event step ids name actions, not text."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/AI/ScriptedInstance.cpp"
+
 [[tests]]
 path = "importer/src/map_catalogue.rs"
 function = "ghost_entrances_require_a_selected_continent_and_valid_coordinates"
@@ -222,18 +228,6 @@ symbol = "apply_enter_areatrigger"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/instance_temple_of_ahnqiraj.cpp:580-596 TeleportPlayerToCThun, 624-657 HandleStomachTriggers and 731-746 UpdateStomachOfCthun. LyraCore 9b976670f routes battleground, quest, tavern and portal triggers at lines 384-442 without a C’Thun handler."
 
 [[known_gaps]]
-description = "Crossing Shadowforge Bridge does not summon the two Anvilrage guards or mark the encounter complete. In vmangos the lead guard calls out and approaches the first living non-GM entrant with the other guard following."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca at_shadowforge_bridge src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1463."
-
-[[known_gaps]]
-description = "Entering Upper Blackrock Spire at trigger 2046 with the Seal of Ascension (12344) does not start the door opening timer."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca at_blackrock_spire src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/instance_blackrock_spire.cpp:893–900, 414–417."
-
-[[known_gaps]]
 description = "Crossing stadium trigger 2026 does not start the Upper Blackrock Spire arena event or respawn Nefarius and Rend if dead."
 path = "module/src/areatrigger.rs"
 symbol = "apply_enter_areatrigger"
@@ -305,12 +299,6 @@ rung = "durable_module"
 path = "module/tests/conditions.rs"
 function = "sentry_point_extends_the_waiting_mages_visit_only_for_a_new_quest_entrant"
 rung = "durable_module"
-
-[[known_gaps]]
-description = "Approaching the Twin Emperors at trigger 4047 does not start their introductory dialogue on the first visit."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "vmangos d9173eca at_temple_ahnqiraj src/scripts/kalimdor/silithus/temple_of_ahnqiraj/instance_temple_of_ahnqiraj.cpp:173–181, 547–558."
 
 [[tests]]
 path = "module/src/encounter/dungeons/zulfarrak.rs"
@@ -417,3 +405,23 @@ rung = "durable_module"
 path = "module/tests/conditions.rs"
 function = "sentry_point_guards_salute_three_seconds_into_the_visit"
 rung = "durable_module"
+
+[[tests]]
+path = "module/src/areatrigger/named/blackrock.rs"
+function = "the_lead_guard_runs_to_contact_range_on_the_line_from_the_entrant"
+rung = "unit"
+
+[[tests]]
+path = "module/src/areatrigger/named/blackrock.rs"
+function = "the_second_guard_stops_two_yards_short_of_the_lead_guard"
+rung = "unit"
+
+[[tests]]
+path = "module/src/areatrigger/named/blackrock.rs"
+function = "the_spire_door_lights_three_brazier_pairs_before_the_door"
+rung = "unit"
+
+[[tests]]
+path = "module/src/areatrigger/named/temple.rs"
+function = "the_twins_intro_follows_the_reference_dialogue_timings"
+rung = "unit"
