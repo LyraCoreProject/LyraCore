@@ -16,7 +16,11 @@ pub struct PackageConfig {
     pub value: String,
 }
 
-fn config_row(ctx: &ReducerContext, package_name: &str, key: &str) -> Option<PackageConfig> {
+pub(crate) fn config_row(
+    ctx: &ReducerContext,
+    package_name: &str,
+    key: &str,
+) -> Option<PackageConfig> {
     ctx.db
         .game_package_config()
         .by_package_key()

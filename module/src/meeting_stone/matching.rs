@@ -43,6 +43,38 @@ fn role_priority(class: u8, role: Role) -> u8 {
     }
 }
 
+pub(super) fn preferred_tree(class: u8, level: u8, points: [u32; 3]) -> u8 {
+    use self::class::*;
+    if level < 10 {
+        return match class {
+            SHAMAN | DRUID | WARRIOR => 2,
+            PRIEST => 1,
+            _ => 0,
+        };
+    }
+    // Ties, including three empty trees, go to the leftmost tab.
+    if points[0] >= points[1] && points[0] >= points[2] {
+        0
+    } else if points[1] >= points[2] {
+        1
+    } else {
+        2
+    }
+}
+
+fn accepts(class: u8, tree: u8, role: Role) -> bool {
+    use self::class::*;
+    if tree > 2 {
+        return fills(class, role);
+    }
+    match (class, tree) {
+        (PRIEST, 0 | 1) | (SHAMAN | DRUID, 2) | (PALADIN, 0) => role == Role::Healer,
+        (WARRIOR, 2) | (PALADIN, 1) => role == Role::Tank,
+        (DRUID, 1) => role != Role::Healer,
+        _ => role == Role::Damage && fills(class, role),
+    }
+}
+
 fn fills(class: u8, role: Role) -> bool {
     role_priority(class, role) > 0
 }
@@ -78,20 +110,34 @@ impl OpenRoles {
     }
 }
 
-pub(super) fn open_roles(classes: &[u8]) -> OpenRoles {
+#[cfg(test)]
+fn open_roles(classes: &[u8]) -> OpenRoles {
+    open_party_roles(
+        &classes
+            .iter()
+            .map(|&class| (class, u8::MAX))
+            .collect::<Vec<_>>(),
+    )
+}
+
+pub(super) fn open_party_roles(classes: &[(u8, u8)]) -> OpenRoles {
     let mut open = OpenRoles::ALL;
     let mut placed = vec![false; classes.len()];
-    for (seat, &class) in classes.iter().enumerate() {
+    for (seat, &(class, tree)) in classes.iter().enumerate() {
         let outranked = |role: Role| {
-            classes.iter().enumerate().any(|(other, &other_class)| {
-                other != seat
-                    && !placed[other]
-                    && role_priority(other_class, role) > role_priority(class, role)
-            })
+            classes
+                .iter()
+                .enumerate()
+                .any(|(other, &(other_class, other_tree))| {
+                    other != seat
+                        && !placed[other]
+                        && accepts(other_class, other_tree, role)
+                        && role_priority(other_class, role) > role_priority(class, role)
+                })
         };
         let taken = ROLE_ORDER
             .into_iter()
-            .find(|&role| fills(class, role) && open.is_open(role) && !outranked(role));
+            .find(|&role| accepts(class, tree, role) && open.is_open(role) && !outranked(role));
         if let Some(role) = taken {
             open.fill(role);
             placed[seat] = true;
@@ -113,7 +159,7 @@ pub(super) fn next_stone_add(open: OpenRoles, solos: &[MeetingStoneSeeker]) -> O
             solos
                 .iter()
                 .enumerate()
-                .filter(|(_, seeker)| fills(seeker.class, role))
+                .filter(|(_, seeker)| accepts(seeker.class, seeker.talent_tree, role))
                 .min_by_key(|(_, seeker)| wait_order(seeker))
                 .map(|(index, _)| index)
         })
@@ -198,12 +244,33 @@ mod tests {
             character_guid,
             area_id: 1581,
             team: 469,
+            talent_tree: u8::MAX,
             class,
             group_id: 0,
             queued_at: Timestamp::from_micros_since_unix_epoch(
                 1_000_000_000_000 - waited_secs * 1_000_000,
             ),
         }
+    }
+
+    #[test]
+    fn a_shadow_priest_waits_for_damage_until_the_talent_preference_expires() {
+        let mut priest = seeker(1, class::PRIEST, 0);
+        priest.talent_tree = preferred_tree(priest.class, 60, [10, 0, 31]);
+        assert_eq!(
+            open_party_roles(&[(priest.class, priest.talent_tree)]),
+            open(true, true, 2)
+        );
+        let mut queue = [priest];
+        assert_eq!(picked(open(false, true, 0), &queue), None);
+        assert_eq!(picked(open(false, true, 1), &queue), Some(1));
+        queue[0].talent_tree = u8::MAX;
+        assert_eq!(picked(open(false, true, 0), &queue), Some(1));
+        assert_eq!(preferred_tree(class::WARRIOR, 9, [0; 3]), 2);
+        assert_eq!(preferred_tree(class::WARRIOR, 10, [0; 3]), 0);
+        assert!(accepts(class::DRUID, 1, Role::Tank));
+        assert!(accepts(class::DRUID, 1, Role::Damage));
+        assert!(!accepts(class::DRUID, 1, Role::Healer));
     }
 
     fn picked(open: OpenRoles, solos: &[MeetingStoneSeeker]) -> Option<u64> {

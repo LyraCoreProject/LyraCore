@@ -13,7 +13,7 @@ use lyracore_shared::meeting_stone::{
 
 mod matching;
 
-use matching::{formation, next_stone_add, open_roles};
+use matching::{formation, next_stone_add, open_party_roles};
 
 use crate::game_group;
 use crate::group::{GroupAction, JoinPlan, JoinTarget};
@@ -45,6 +45,9 @@ pub struct MeetingStoneSeeker {
     pub class: u8,
     pub group_id: u64,
     pub queued_at: Timestamp,
+    /// 0..=2 until the matchmaking timeout, then class roles.
+    #[default(255u8)]
+    pub talent_tree: u8,
 }
 
 #[table(
@@ -214,11 +217,46 @@ pub fn realm_meeting_stone_op(
     })
 }
 
+pub(crate) fn talent_tree(ctx: &ReducerContext, guid: u64) -> Option<u8> {
+    use crate::talent::{game_character_talent, game_talent, game_talent_tab};
+    let player = crate::helpers::character_by_guid(ctx, guid)?;
+    let mut points = [0u32; 3];
+    for row in ctx.db.game_character_talent().by_character().filter(guid) {
+        let Some(talent) = ctx.db.game_talent().talent_id().find(row.talent_id) else {
+            continue;
+        };
+        let Some(tab) = ctx.db.game_talent_tab().tab_id().find(talent.tab_id) else {
+            continue;
+        };
+        if let Some(total) = points.get_mut(usize::from(tab.order_index)) {
+            *total += u32::from(row.rank);
+        }
+    }
+    Some(matching::preferred_tree(player.class, player.level, points))
+}
+
+fn match_delay(ctx: &ReducerContext) -> i64 {
+    crate::package_config::config_row(ctx, "lfg", "LFG.MatchmakingTimer")
+        .and_then(|row| row.value.parse::<u32>().ok())
+        .map_or(600, i64::from)
+        * 1_000_000
+}
+
 pub(crate) fn join(
     ctx: &ReducerContext,
     actor_guid: u64,
     area_id: u32,
     seekers: &[SeekerFacts],
+) -> Result<(), StoneOpError> {
+    join_with_tree(ctx, actor_guid, area_id, seekers, None)
+}
+
+pub(crate) fn join_with_tree(
+    ctx: &ReducerContext,
+    actor_guid: u64,
+    area_id: u32,
+    seekers: &[SeekerFacts],
+    tree: Option<u8>,
 ) -> Result<(), StoneOpError> {
     if area_id == 0 {
         return Err(MeetingStoneRefusal::UnknownArea.into());
@@ -253,6 +291,15 @@ pub(crate) fn join(
         queue_party(ctx, group.group_id, bucket, &members, next_reminder_at);
     } else {
         upsert_seeker(ctx, actor_guid, bucket, actor.class, 0);
+        if crate::package_config::enabled(ctx, "lfg", "LFG.Matchmaking") && match_delay(ctx) > 0 {
+            if let Some(tree) = tree.or_else(|| talent_tree(ctx, actor_guid)) {
+                let seekers = ctx.db.game_meeting_stone_seeker();
+                if let Some(mut seeker) = seekers.character_guid().find(actor_guid) {
+                    seeker.talent_tree = tree;
+                    seekers.character_guid().update(seeker);
+                }
+            }
+        }
         push_queue(ctx, actor_guid, area_id, queue_status::JOINED_QUEUE);
     }
     match_bucket(ctx, bucket).map_err(StoneOpError::Invalid)
@@ -310,6 +357,7 @@ fn upsert_seeker(
     group_id: u64,
 ) {
     let row = MeetingStoneSeeker {
+        talent_tree: u8::MAX,
         character_guid,
         area_id: bucket.area_id,
         team: bucket.team,
@@ -500,11 +548,22 @@ fn fill_party(
             complete_party(ctx, party.group_id);
             return Ok(());
         }
-        let classes: Vec<u8> = members
+        let specialized = crate::package_config::enabled(ctx, "lfg", "LFG.Matchmaking");
+        let classes: Vec<_> = members
             .iter()
-            .map(|&guid| party_class(ctx, guid, party.group_id))
+            .map(|&guid| {
+                let tree = if specialized && is_online(ctx, guid, Online::SessionOrClaim) {
+                    talent_tree(ctx, guid)
+                } else {
+                    None
+                };
+                (
+                    party_class(ctx, guid, party.group_id),
+                    tree.unwrap_or(u8::MAX),
+                )
+            })
             .collect();
-        let Some(pick) = next_stone_add(open_roles(&classes), solos) else {
+        let Some(pick) = next_stone_add(open_party_roles(&classes), solos) else {
             return Ok(());
         };
         let joiner = solos.remove(pick);
@@ -723,7 +782,22 @@ pub fn remind_queued_parties(
     let parties = ctx.db.game_meeting_stone_party();
     let due: Vec<_> = parties.by_reminder().filter(..=now).collect();
     let ready = ready_bucket(ctx);
-    if due.is_empty() && ready.is_none() {
+    let mut expanded = BTreeSet::new();
+    let seekers = ctx.db.game_meeting_stone_seeker();
+    let delay = match_delay(ctx);
+    for mut seeker in seekers.by_group().filter(0u64) {
+        if seeker.talent_tree <= 2
+            && now
+                .to_micros_since_unix_epoch()
+                .saturating_sub(seeker.queued_at.to_micros_since_unix_epoch())
+                >= delay
+        {
+            seeker.talent_tree = u8::MAX;
+            expanded.insert((seeker.area_id, seeker.team));
+            seekers.character_guid().update(seeker);
+        }
+    }
+    if due.is_empty() && ready.is_none() && expanded.is_empty() {
         return Ok(());
     }
     let Some(next_reminder_at) =
@@ -742,7 +816,10 @@ pub fn remind_queued_parties(
         });
     }
     if let Some(bucket) = ready {
-        match_bucket(ctx, bucket)?;
+        expanded.insert((bucket.area_id, bucket.team));
+    }
+    for (area_id, team) in expanded {
+        match_bucket(ctx, Bucket { area_id, team })?;
     }
     if let Some(mark) = mark {
         crate::native::realm_party::publish(ctx, BTreeSet::new(), &[], mark);

@@ -521,19 +521,13 @@ pub(crate) enum StoneRequest {
     Join(u32),
     Leave,
     Info,
+    JoinWithTree(StonePreference),
 }
 
-impl StoneRequest {
-    fn frame(self) -> (u32, Vec<u8>) {
-        match self {
-            Self::Join(area) => (
-                codec::CMSG_MEETINGSTONE_JOIN_OPCODE,
-                area.to_le_bytes().to_vec(),
-            ),
-            Self::Leave => (codec::CMSG_MEETINGSTONE_LEAVE_OPCODE, Vec::new()),
-            Self::Info => (codec::CMSG_MEETINGSTONE_INFO_OPCODE, Vec::new()),
-        }
-    }
+#[derive(SpacetimeType, Clone, Copy)]
+pub(crate) struct StonePreference {
+    pub area: u32,
+    pub tree: u8,
 }
 
 #[derive(SpacetimeType)]
@@ -650,6 +644,13 @@ pub(super) fn submit_stone(
         return Ok(false);
     }
     let character = sender(ctx, connection, guid)?;
+    let request = match request {
+        StoneRequest::Join(area) => crate::meeting_stone::talent_tree(ctx, guid)
+            .map_or(request, |tree| {
+                StoneRequest::JoinWithTree(StonePreference { area, tree })
+            }),
+        other => other,
+    };
     send(ctx, Message::MeetingStone(StoneCall { character, request }))
 }
 
@@ -814,9 +815,8 @@ pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String
             super::instance_reset::dispatch(ctx, call.character, call.bindings, call.expires)
         }
         Message::MeetingStone(call) => {
-            let (opcode, body) = call.request.frame();
             let mark = event_mark(ctx);
-            super::meeting_stone::apply_realm(ctx, guid, opcode, &body)
+            super::meeting_stone::apply_realm(ctx, guid, call.request)
                 .map_err(Rollback::into_reducer_error)?;
             publish(ctx, BTreeSet::new(), &[guid], mark);
             Ok(())
