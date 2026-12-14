@@ -2896,7 +2896,7 @@ fn use_resolved_gameobject(
             if !scripted && locked_shut(ctx, go.guid, tmpl.lock_id) {
                 return Err("it is locked".to_string());
             }
-            if crate::instance::blackwing_lair::use_egg(ctx, &mut go) {
+            if crate::instance::blackwing_lair::use_egg(ctx, &mut go, &user) {
                 go.update(ctx);
                 return Ok(false);
             }

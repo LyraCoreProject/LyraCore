@@ -298,6 +298,11 @@ path = "module/src/encounter/dungeons/zulgurub.rs"
 function = "gahzranka_resets_until_he_dies_and_answers_only_an_unstarted_lure"
 rung = "unit"
 
+[[tests]]
+path = "module/src/instance/blackwing_lair.rs"
+function = "razorgore_boasts_on_half_of_his_egg_breaks"
+rung = "unit"
+
 [[known_gaps]]
 description = "The first Majordomo summon lacks the rune announcement. Defeating his guards does not trigger surrender or unlock the later summon in Ragnaros’s chamber."
 path = "module/src/instance/molten_core.rs"
@@ -305,10 +310,10 @@ symbol = "summon_majordomo"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/molten_core/instance_molten_core.cpp:718-835 UpdateRune and GOHello_go_rune_MC, boss_majordomo_executus.cpp:148-206,350-368. The Module records seven boss-gated runes and a per-run summon guard, places the eight guards immediately and lacks TYPE_MAJORDOMO completion and chamber recovery."
 
 [[known_gaps]]
-description = "The thirtieth egg enables Razorgore’s defeat, but the possession path does not clear his auras, adjust his maximum health or cast Warming Flames. An unfinished attempt can retain consumed eggs across a server restart."
+description = "An unfinished Razorgore attempt retains its consumed eggs across a server restart. vmangos deletes used eggs and does not load the egg count, so a restart brings back all thirty."
 path = "module/src/instance/blackwing_lair.rs"
 symbol = "use_egg"
-evidence = "vmangos d9173eca instance_blackwing_lair.cpp:59,790-806,886-909,980-1027 counts every egg use, applies the final effects only for Razorgore and omits the egg count on load. LyraCore counts consumed copies until failure or raid reset."
+evidence = "vmangos d9173eca instance_blackwing_lair.cpp:790-806 SetData DATA_EGG, 886-909 Load and 1022 go_egg_razAI::OnUse Delete. LyraCore counts consumed copies until failure or raid reset."
 
 [[known_gaps]]
 description = "Blackwing Lair does not distinguish the Red Scepter Shard champion from the rest of the raid when evaluating reward conditions. After a failed attempt vmangos instead allows the letter condition for everyone."
