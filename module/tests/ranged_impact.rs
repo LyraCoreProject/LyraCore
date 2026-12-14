@@ -14,6 +14,8 @@ const PLAYER_HEALTH: u32 = 10_000;
 const WOLF_HEALTH: u32 = 100_000;
 const WOLF_LEVEL: u32 = 63;
 const AUTO_SHOT: u32 = 75;
+// Spell.dbc AttributesEx2 of Auto Shot: SPELL_ATTR_EX2_AUTO_REPEAT.
+const AUTO_SHOT_ATTRIBUTES_EX_2: u32 = 0x20;
 const SHOOT: u32 = 5019;
 const RANGED_SLOT: u8 = 17;
 const ARCANE: u32 = 0x40;
@@ -57,8 +59,10 @@ const INVTYPE_THROWN: u8 = 25;
 const THROWN_STACK: u32 = 20;
 const WATCH_CHARGES: u8 = 3;
 const DURATION_MS: u32 = 600_000;
-// vmangos SpellDefines.h ProcFlags and ProcFlagsEx.
+// vmangos SpellDefines.h ProcFlags and ProcFlagsEx. Spell::prepareDataForTriggerSystem gives an
+// auto-repeat ranged spell the ranged hit, and any other ranged spell, such as Throw, the ability.
 const TAKEN_RANGED_HIT: u32 = 0x80;
+const TAKEN_RANGED_ABILITY: u32 = 0x200;
 const PROC_EX_MISS: u32 = 0x4;
 const PROC_EX_BLOCK: u32 = 0x40;
 const PROC_EX_ABSORB: u32 = 0x400;
@@ -173,7 +177,7 @@ fn a_fully_resisted_wand_shot_keeps_the_victims_default_proc_charge() {
          WHERE entry = {FIXTURE_BLADE}"
     ));
     aim(&standalone, wolf, SHOOT);
-    stage_proc_watch(&standalone, wolf, None);
+    stage_proc_watch(&standalone, wolf, TAKEN_RANGED_HIT, None);
     standalone.insert_row(
         "game_conformance_spell_random",
         &[
@@ -394,7 +398,7 @@ fn assert_full_block_charges(name: &str, proc_ex: Option<u32>) {
     let wolf = stage(&mut standalone);
     stage_strike(&standalone, 5);
     face_each_other(&standalone, wolf);
-    stage_proc_watch(&standalone, wolf, proc_ex);
+    stage_proc_watch(&standalone, wolf, TAKEN_RANGED_ABILITY, proc_ex);
     seed_caster(&standalone, wolf, BLOCKING_CASTER_STATE);
     let events = subscribe_with_fence(&standalone, &[DAMAGE_LOG_EVENTS]);
     assert_eq!(watch_charges(&standalone, wolf), Some(WATCH_CHARGES));
@@ -422,7 +426,12 @@ fn a_cast_ranged_strike_that_an_absorb_takes_whole_fires_the_victims_absorb_proc
     stage_strike(&standalone, 40);
     face_each_other(&standalone, wolf);
     stage_absorb_shield(&standalone, wolf);
-    stage_proc_watch(&standalone, wolf, Some(PROC_EX_ABSORB));
+    stage_proc_watch(
+        &standalone,
+        wolf,
+        TAKEN_RANGED_ABILITY,
+        Some(PROC_EX_ABSORB),
+    );
     seed_caster(&standalone, wolf, CLEAR_CASTER_STATE);
 
     throw(&standalone, wolf);
@@ -485,7 +494,7 @@ fn a_missed_auto_shot_fires_the_victims_miss_proc() {
     insert_shot_spell(&standalone, AUTO_SHOT, PHYSICAL, DAMAGE_CLASS_RANGED);
     equip_ranged(&standalone, THROWN, 0);
     aim(&standalone, wolf, AUTO_SHOT);
-    stage_proc_watch(&standalone, wolf, Some(PROC_EX_MISS));
+    stage_proc_watch(&standalone, wolf, TAKEN_RANGED_HIT, Some(PROC_EX_MISS));
 
     shoot(&standalone, &[0, 0]);
 
@@ -639,6 +648,14 @@ fn insert_shot_spell(standalone: &Standalone, spell_id: u32, school_mask: u32, d
             ("school_mask", &school_mask),
             ("damage_class", &damage_class),
             ("cast_flags", &CAST_FLAG_RANGED_AUTO_REPEAT),
+            (
+                "attributes_ex_2",
+                &if spell_id == AUTO_SHOT {
+                    AUTO_SHOT_ATTRIBUTES_EX_2
+                } else {
+                    0
+                },
+            ),
         ],
     );
 }
@@ -745,9 +762,9 @@ fn insert_strike_spell(standalone: &Standalone) {
     );
 }
 
-// A Charged Aura on the wolf that spends a charge on a ranged hit it takes; without a proc_ex
-// the default applies.
-fn stage_proc_watch(standalone: &Standalone, wolf: u64, proc_ex: Option<u32>) {
+// A Charged Aura on the wolf that spends a charge on a ranged hit of `proc_flags` it takes;
+// without a proc_ex the default applies.
+fn stage_proc_watch(standalone: &Standalone, wolf: u64, proc_flags: u32, proc_ex: Option<u32>) {
     standalone.insert_row(
         "game_spell",
         &[
@@ -757,7 +774,7 @@ fn stage_proc_watch(standalone: &Standalone, wolf: u64, proc_ex: Option<u32>) {
             ("range_yd", &30),
             ("duration_ms", &DURATION_MS),
             ("spell_level", &1),
-            ("proc_flags", &TAKEN_RANGED_HIT),
+            ("proc_flags", &proc_flags),
             ("proc_chance", &100),
             ("proc_charges", &WATCH_CHARGES),
         ],
@@ -847,8 +864,12 @@ fn seed_caster(standalone: &Standalone, wolf: u64, state: u64) {
     );
 }
 
-// Casts the strike and lets it land.
+// Casts the strike and lets it land. vmangos Player::AddCooldown gives a ranged slot spell such as
+// Throw a recovery of the ranged attack time, so each throw here first clears it.
 fn throw(standalone: &Standalone, wolf: u64) {
+    standalone.assert_sql(&format!(
+        "DELETE FROM game_spell_cd WHERE caster_guid = {PLAYER} AND spell_id = {STRIKE}"
+    ));
     standalone.assert_call(
         "debug_cast_at",
         &[&PLAYER.to_string(), &STRIKE.to_string(), &wolf.to_string()],
