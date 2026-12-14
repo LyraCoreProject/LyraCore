@@ -18,10 +18,6 @@ pub(crate) mod character_owned_tripwire {
 
     const NOT_CHARACTER_OWNED: &[(&[&str], &str)] = &[
         (
-            &["game_slaughter_abomination"],
-            "These are creature spawns selected by the Stratholme instance. Instance teardown clears the selection.",
-        ),
-        (
             &["game_scepter_run"],
             "The Blackwing Lair run owns the champion selection until instance teardown. A departing or deleted champion cannot transfer the shard to another Character.",
         ),
@@ -3027,6 +3023,9 @@ mod creature_teardown_architecture_test {
     ];
 
     const KEPT: &[(&str, &str)] = &[(
+        "game_slaughter_abomination",
+        "Stratholme retains its selected spawns across evades and respawns until instance teardown",
+    ),(
         "game_creature_ai_reset_deferral",
         "death dispatch marker, removed when the dispatch finishes",
     )];
@@ -3248,7 +3247,6 @@ mod combat_rows_forget_tripwire {
         "follow_leg",
         "halt",
         "note_spread",
-        "patrol_step",
         "queue_mound_player", // Only changes the target queue in game_ouro_mound.
         "reached_owner",      // Only clears command_follow on game_pet_command.
         "restore",
