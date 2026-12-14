@@ -225,7 +225,7 @@ impl NavigationCellRow {
             walk_bytes,
         ));
         row.extend(0u32.to_le_bytes());
-        row.extend(0u32.to_le_bytes()); // no Detour mesh
+        row.push(1); // None, no Detour mesh
         row
     }
 }

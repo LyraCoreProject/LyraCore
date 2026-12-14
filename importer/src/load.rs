@@ -364,6 +364,7 @@ enum ColumnType {
     I32s,
     F32s,
     Bytes,
+    OptionalBytes,
     /// A SpacetimeDB `Timestamp`, which a row names as its microseconds since the Unix epoch.
     Timestamp,
     /// A column only its published default can fill.
@@ -633,6 +634,14 @@ fn column_type(ty: &Json) -> ColumnType {
             Some(inner) if inner == "U8" => ColumnType::Bytes,
             _ => ColumnType::Composite,
         },
+        "Sum"
+            if matches!(ty["Sum"]["variants"].as_array().map(Vec::as_slice), Some([some,none])
+            if some["name"]["some"]=="some" && none["name"]["some"]=="none"
+            && column_type(&some["algebraic_type"])==ColumnType::Bytes
+            && none["algebraic_type"]["Product"]["elements"].as_array().is_some_and(Vec::is_empty)) =>
+        {
+            ColumnType::OptionalBytes
+        }
         "Product" if is_timestamp(&ty["Product"]) => ColumnType::Timestamp,
         _ => ColumnType::Composite,
     }
@@ -712,6 +721,10 @@ fn encode_value(out: &mut Vec<u8>, ty: ColumnType, value: &Value) -> Result<()> 
                 out.extend_from_slice(&value.to_le_bytes());
             }
         }
+        (ColumnType::OptionalBytes, Value::Bytes(_)) => {
+            out.push(0);
+            encode_value(out, ColumnType::Bytes, value)?;
+        }
         (ColumnType::Bytes, Value::Bytes(bytes)) => {
             let length = u32::try_from(bytes.len()).context("the bytes are over 4 GiB")?;
             out.extend_from_slice(&length.to_le_bytes());
@@ -769,6 +782,17 @@ pub(crate) fn load_into(node: &lyracore_test_support::Standalone, loads: &[Table
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn navigation_mesh_bytes_use_the_some_variant_and_length_prefix() {
+        let ty = column_type(&json!({"Sum":{"variants":[
+            {"name":{"some":"some"},"algebraic_type":{"Array":{"U8":[]}}},
+            {"name":{"some":"none"},"algebraic_type":{"Product":{"elements":[]}}}
+        ]}}));
+        let mut bytes = Vec::new();
+        encode_value(&mut bytes, ty, &Value::Bytes(vec![1, 7])).unwrap();
+        assert_eq!(bytes, [0, 2, 0, 0, 0, 1, 7]);
+    }
     use std::collections::BTreeSet;
 
     fn definition(load_rows: Option<(&[&str], &[&str])>) -> Json {

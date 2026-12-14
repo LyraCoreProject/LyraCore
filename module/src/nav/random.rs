@@ -30,13 +30,17 @@ pub(crate) fn ground_point(
         if cells
             .filter(generation)
             .next()
-            .is_some_and(|row| !row.polygons.is_empty())
+            .is_some_and(|row| row.polygons.is_some())
         {
             let mut mesh = Mesh::new();
             for x in range(center[0]) {
                 let keys = cell_key(map, x, *ys.start())..=cell_key(map, x, *ys.end());
                 for cell in cells.filter((generation, keys)) {
-                    let Some(mut bytes) = cell.polygons.strip_prefix(&[1]) else {
+                    let Some(mut bytes) = cell
+                        .polygons
+                        .as_deref()
+                        .and_then(|data| data.strip_prefix(&[1]))
+                    else {
                         continue;
                     };
 

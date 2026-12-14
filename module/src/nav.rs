@@ -22,9 +22,9 @@ pub struct NavigationCell {
     pub base_z: f32,
     pub walk: Vec<u8>,
     pub obs: Vec<u8>,
-    /// Empty without a mesh, otherwise format version followed by whole polygons.
-    #[default(Vec::<u8>::new())]
-    pub polygons: Vec<u8>,
+    /// None without a mesh, otherwise format version followed by whole polygons.
+    #[default(None::<Vec<u8>>)]
+    pub polygons: Option<Vec<u8>>,
 }
 
 crate::outside_table_catalog!(game_navigation_cell);
@@ -193,9 +193,8 @@ pub fn append_navigation_cells(
             ));
         }
         check_cell(generation.map_id, cell.key, &cell.walk, &cell.obs)?;
-        if !cell.polygons.is_empty() {
-            let mut bytes = cell
-                .polygons
+        if let Some(polygons) = &cell.polygons {
+            let mut bytes = polygons
                 .strip_prefix(&[1])
                 .ok_or("unknown polygon format")?;
             while !bytes.is_empty() {
@@ -331,7 +330,7 @@ pub(crate) fn put_fixture_cells(
             base_z: fixture.base_z,
             walk: fixture.walk,
             obs: fixture.obs,
-            polygons: Vec::new(),
+            polygons: None,
         });
     }
     generation.expected_cells = generation.stored_cells;

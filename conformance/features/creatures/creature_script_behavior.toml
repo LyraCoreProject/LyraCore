@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/load.rs", function = "navigation_mesh_bytes_use_the_some_variant_and_length_prefix", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "spewed_larva_arrival_only_binds_the_maraudon_waypoint", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "fathom_stone_guards_both_the_unique_summon_and_aquanis_start", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "ogre_tannin_sets_the_spawn_condition_before_the_delayed_bushwacker", rung = "unit" },
