@@ -22,6 +22,7 @@ Both references rejected each seated request before the positive action. The com
 | 6 | 15632 Distracting Shot | Seated SMSG_CAST_RESULT (304) result 2 reason 62 expected, got result 0 without a reason. Spell.cpp:5307–5309. |
 | 15 | 14283 Arcane Shot | Seated SMSG_CAST_RESULT (304) result 2 reason 62 expected, got result 0 without a reason. Spell.cpp:5307–5309. |
 | 25 | 19740 Blessing of Might | Seated SMSG_CAST_RESULT (304) result 2 reason 62 expected, got result 0 without a reason. Spell.cpp:5307–5309. |
+| 78 | 1244 Power Word: Fortitude | Seated SMSG_CAST_RESULT (304) result 2 reason 62 expected, got result 0 without a reason. Spell.cpp:5307–5309. |
 
 ## Item casts identify the character as the item
 
@@ -35,6 +36,10 @@ The first GUID in [spell start](https://github.com/vmangos/core/blob/d9173eca3ea
 | 17 | 15866 Recipe: Mystery Stew | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387939 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
 | 19 | 2553 Recipe: Goretusk Liver Pie | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387977 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
 | 29 | 10717 Summon Crimson Snake | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387987 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
+| 38 | 8117 Agility | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387919 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
+| 40 | 3383 Recipe: Barbecued Buzzard Wing | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387941 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
+| 41 | 15975 Plans: Searing Golden Blade | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387957 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
+| 43 | 13484 Plant Gor'tesh Head | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387999 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
 
 ## Creature tracking
 
@@ -59,9 +64,21 @@ Both references agree on duration, destroyed reagent entries, output and refusal
 | 34 | 15296 Dark Iron Plate | SMSG_SPELL_START (305) duration expected 15000 ms at skill 300, got 45000 ms. SpellEntry.cpp:483–485. Reagent destroys (170) precede result (304), Core sends them after go (306). Spell.cpp:3717–3720. |
 | 36 | 18441 Ghostweave Pants | SMSG_SPELL_START (305) duration expected 30000 ms at skill 300, got 60000 ms. SpellEntry.cpp:483–485. Reagent destroys (170) precede result (304), Core sends them after go (306). Spell.cpp:3717–3720. |
 | 37 | 19669 Arcanite Skeleton Key | SMSG_SPELL_START (305) duration expected 4000 ms at skill 300, got 8000 ms. SpellEntry.cpp:483–485. Reagent destroys (170) precede result (304), Core sends them after go (306). Spell.cpp:3717–3720. |
+| 39 | 2394 Blue Linen Shirt | SMSG_SPELL_START (305) duration expected 3000 ms at skill 300, got 5125 ms. SpellEntry.cpp:483–485. Reagent destroys (170) precede result (304), Core sends them after go (306). Spell.cpp:3717–3720. |
+| 42 | 10630 Gauntlets of the Sea | SMSG_SPELL_START (305) duration expected 30000 ms at skill 300, got 60000 ms. SpellEntry.cpp:483–485. Reagent destroys (170) precede result (304), Core sends them after go (306). Spell.cpp:3717–3720. |
 
 ## Other
 
 | Draw | Spell | Reference and Core |
 | --- | --- | --- |
 | 22 | 17432 Opening Stratholme Postbox | SMSG_CAST_RESULT (304) result expected 0 on postbox 176346 with key 13302, Core returned 2 reason 10. Both references hit the object and executed effect 59. Spell.cpp:3720 and SpellEffects.cpp:2100–2116. |
+
+## Agility and armor
+
+Draw 38 (8117) also fails Core's client view consistency check. In both references SMSG_UPDATE_OBJECT (169) increases agility (field_151) from 80 to 93 and armor (field_155) from 167 to 193, then restores both when the effect ends. Core updates agility but sends no armor change. Its fresh projection contains 193 while the client still has 167. [Player::UpdateArmor](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/StatSystem.cpp#L128-L145) adds two armor per point of agility. This is a second symptom for one draw and contributes no extra failure.
+
+## Crimson Snake setup correction
+
+Draw 29 (10717) remains a mismatch. In both references SMSG_SPELL_GO (306) includes destination coordinates and target flags 64. Core omits the destination and writes 0. The item GUID error also stands. See [the target copy](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L4555).
+
+The first replay seeded effect 68 but omitted creature template 7567. I withdraw attribution of the missing summon creation, movement, speed and execution messages (169, 221, 766, 588) to Core. The raw comparison still lists those observations to preserve the first replay. They provide no evidence for or against the implementation of the summon itself.
