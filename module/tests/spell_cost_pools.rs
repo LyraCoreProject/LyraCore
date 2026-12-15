@@ -357,7 +357,7 @@ fn a_creature_without_mana_casts_a_mana_spell_free() {
         number::<u32>(&before, "unit_bytes_0") >> 24,
         u32::from(RAGE)
     );
-    assert_eq!(number::<u32>(&before, "max_power"), 1000);
+    assert_eq!(number::<u32>(&before, "max_power"), 0);
     assert_eq!(number::<u8>(&before, "reserve_power_type"), u8::MAX);
     assert_eq!(number::<u32>(&before, "reserve_max_power"), 0);
     cast_creature_spell(&shard, creature);
@@ -406,10 +406,8 @@ fn a_creature_in_a_stance_casts_a_rage_spell_at_0_rage_and_keeps_0_rage() {
         number::<u32>(&in_stance, "unit_bytes_0") >> 24,
         u32::from(RAGE)
     );
-    assert!(
-        number::<u32>(&in_stance, "max_power") > 0,
-        "the stance shows a rage pool"
-    );
+    // SpellAuras.cpp:2522 only switches pools when the power type changes.
+    assert_eq!(number::<u32>(&in_stance, "max_power"), 0);
     assert_eq!(number::<u32>(&in_stance, "power"), 0);
     cast_creature_spell(&shard, creature);
     assert!(holds_spell_aura(&shard, creature));
