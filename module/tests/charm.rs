@@ -1924,3 +1924,76 @@ fn ffa_hostility_uses_the_charmers_flag_instead_of_the_charmed_players() {
     );
     priest.force_cast(fighter, CLAW, rival);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn rc_tank_control_possesses_the_summoned_tonk() {
+    use lyracore_shared::spell::taxonomy::{E_SCRIPTED, P_ENTRY};
+    let owner = charmer("rc-tank-control");
+    let shard = &owner.shard;
+    shard.insert_row(
+        "game_creature_template",
+        &[
+            ("entry", &15328),
+            ("name", &"Steam Tonk"),
+            ("level", &20),
+            ("max_level", &20),
+            ("health", &100),
+            ("max_level_health", &100),
+            ("scale", &1),
+            ("faction_template", &14),
+            ("base_attack_time_ms", &2000),
+            ("creature_type", &9),
+        ],
+    );
+    seed_spell(
+        shard,
+        24934,
+        "RC Tank",
+        &[("duration_ms", &300000), ("range_yd", &100)],
+        &[
+            ("kind", &E_SCRIPTED),
+            ("target", &T_SELF),
+            ("p_0", &15328),
+            ("p_0_kind", &P_ENTRY),
+            ("p_1", &112),
+        ],
+    );
+    seed_spell(
+        shard,
+        24936,
+        "RC Tank Control",
+        &[],
+        &[("kind", &E_SCRIPTED), ("target", &T_SELF), ("p_1", &77)],
+    );
+    seed_spell(
+        shard,
+        24937,
+        "Possess Tonk",
+        &[
+            ("duration_ms", &60000),
+            ("range_yd", &30),
+            (
+                "cast_flags",
+                &(CAST_FLAG_IGNORE_RESISTANCES | CAST_FLAG_ALWAYS_HIT),
+            ),
+        ],
+        &[
+            ("kind", &A_CONTROL),
+            ("target", &T_TARGET_ENEMY),
+            ("p_0", &M_CHARM),
+            ("p_0_kind", &P_MECHANIC),
+            ("p_1", &AURA_MOD_POSSESS),
+        ],
+    );
+    owner.force_cast(owner.guid, 24934, owner.guid);
+    let tanks = shard.query_rows("SELECT guid FROM game_world_entity WHERE entry = 15328");
+    assert_eq!(tanks.len(), 1);
+    owner.force_cast(owner.guid, 24936, owner.guid);
+    shard.assert_call("debug_advance_roll_batch", &["8"]);
+    let rows = owner.charms();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["charmed_guid"], tanks[0]["guid"]);
+    assert_eq!(rows[0]["charmer_guid"], owner.guid.to_string());
+    assert_eq!(rows[0]["spell_id"], "24937");
+}

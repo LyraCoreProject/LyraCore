@@ -1467,8 +1467,23 @@ fn push_spell_effect_rows(
             || (kind == E_SCRIPTED
                 && matches!(
                     effect_id,
-                    28 | 34 | 41 | 42 | 46 | 50 | 75 | 76 | 77 | 84 | 86 | 91 | 95 | 104
-                        ..=107 | 111 | 112 | 116 | 125
+                    5 | 7
+                        | 28
+                        | 29
+                        | 34
+                        | 41
+                        | 42
+                        | 43
+                        | 46
+                        | 50
+                        | 75
+                        | 76
+                        | 77
+                        | 84
+                        | 86
+                        | 91
+                        | 95
+                        | 104..=107 | 111 | 112 | 116 | 123 | 125
                 ))
         {
             // Script dispatch and SpellLogExecute need the original DBC effect number.
@@ -1559,6 +1574,13 @@ fn push_spell_effect_rows(
 
         let mode = unit_selection_from_pair(s.implicit_target_a[i], s.implicit_target_b[i]);
         if kind == E_SCRIPTED
+            && matches!(effect_id, 5 | 29 | 43)
+            && matches!(s.implicit_target_b[i], 17 | 18 | 47 | 48)
+        {
+            area_modes.push((spell_id, effect_index, s.implicit_target_b[i] as u8));
+        } else if kind == E_SCRIPTED && effect_id == 86 && mode == 52 {
+            area_modes.push((spell_id, effect_index, 52));
+        } else if kind == E_SCRIPTED
             && matches!(effect_id, 28 | 41 | 42 | 76)
             && matches!(mode, 17 | 32 | 41..=44 | 46..=50 | 53)
         {
@@ -1920,7 +1942,7 @@ fn resolve_effect_kind(
                     },
                 ),
             )
-        } else if matches!(effect_id, 86 | 111) {
+        } else if matches!(effect_id, 86 | 111 | 123) {
             // Negative slots address all equipment (-1) or inventory as well (-2).
             (k, (s.effect_misc_value[i] as i32, P_RAW))
         } else if (effect_id == 8 && k == E_SCRIPTED) || k == E_POWER_BURN {
@@ -2139,7 +2161,11 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
         E_SCRIPTED if s.id == 3488 && matches!(s.effect[i], 41 | 1) => T_SELF,
         E_SCRIPTED if s.effect[i] == 34 => T_SELF,
         E_SCRIPTED if s.effect[i] == 95 => T_TARGET_ANY,
-        E_SCRIPTED if s.effect[i] == 116 || (s.effect[i] == 86 && target_a == 40) => T_SELF,
+        E_SCRIPTED
+            if s.effect[i] == 116 || (s.effect[i] == 86 && (target_a == 40 || target_b == 52)) =>
+        {
+            T_SELF
+        }
         // The player places the explosives. The mark is resolved as a spell focus at cast time.
         E_SCRIPTED if s.id == 19250 && i == 0 && target_a == 38 => T_SELF,
         E_SCRIPTED
@@ -3451,6 +3477,9 @@ pub(crate) mod tests {
     #[test]
     fn standards_are_unslotted_and_require_the_matching_template() {
         for (id, entry) in [
+            (8832, 6386),
+            (12506, 8510),
+            (15869, 10218),
             (23034, 14465),
             (23035, 14466),
             (23538, 14751),
@@ -7376,6 +7405,29 @@ pub(crate) mod tests {
         let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
         assert_eq!(rows.effects[0].kind, E_TELEPORT_UNITS);
         assert_eq!(rows.effects[0].target, T_SELF);
+    }
+
+    #[test]
+    fn world_casts_keep_the_destination_separate_from_the_unit_target() {
+        for (id, effect, a, b, target) in [
+            (15734, 43, 6, 47, T_TARGET_ENEMY),
+            (25371, 5, 6, 48, T_TARGET_ENEMY),
+            (29207, 29, 1, 47, T_SELF),
+            (17731, 86, 18, 52, T_SELF),
+        ] {
+            let mut dbc = fixture_tables();
+            dbc.spells = vec![Spell {
+                id,
+                effect: [effect, 0, 0],
+                implicit_target_a: [a, 0, 0],
+                implicit_target_b: [b, 0, 0],
+                ..Default::default()
+            }];
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            assert_eq!(rows.area_modes, [(id, 0, b as u8)]);
+            let row = &rows.effects[0];
+            assert_eq!((row.kind, row.p1, row.target), (E_SCRIPTED, effect, target));
+        }
     }
 
     #[test]

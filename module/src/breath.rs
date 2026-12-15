@@ -261,35 +261,50 @@ fn tick_magma(ctx: &ReducerContext, now: Timestamp) {
         };
         let pulse = state.tick(now);
         states.entity_guid().update(state);
-        if !pulse || crate::spell::immune_to_school(ctx, &unit, FIRE) {
-            continue;
+        if pulse {
+            let rolled = 605 + ctx.random::<u32>() % 6;
+            fire_damage(
+                ctx,
+                &unit,
+                rolled,
+                lyracore_protocol::messages::vanilla::EnvironmentalDamageType::Lava,
+            );
         }
-        let rolled = 605 + ctx.random::<u32>() % 6;
-        let after_resist =
-            crate::spell::apply_resistance(ctx, guid, guid, FIRE, rolled as i32, 0).max(0) as u32;
-        let damage =
-            crate::spell::absorb_incoming(ctx, guid, guid, after_resist, FIRE, 0, false, |id| {
-                ctx.db.game_world_entity().guid().find(id)
-            });
-        let hit = crate::combat::damage::environmental_hit(
-            ctx,
-            guid,
-            damage,
-            FIRE,
-            |ctx, guid, damage| {
-                crate::native::environment::damage_log(
-                    ctx,
-                    guid,
-                    lyracore_protocol::messages::vanilla::EnvironmentalDamageType::Lava,
-                    damage,
-                    after_resist.saturating_sub(damage),
-                    rolled.saturating_sub(after_resist),
-                );
-            },
-        );
-        if hit == EnvironmentalHit::Hurt {
-            crate::combat::wear_for_environmental_damage(ctx, guid, 1);
-        }
+    }
+}
+
+pub(crate) fn fire_damage(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    rolled: u32,
+    kind: lyracore_protocol::messages::vanilla::EnvironmentalDamageType,
+) {
+    if !eligible(unit)
+        || unit.player_flags & lyracore_shared::constants::player_flags::GM != 0
+        || crate::spell::immune_to_school(ctx, unit, FIRE)
+    {
+        return;
+    }
+    let guid = unit.guid;
+    let after_resist =
+        crate::spell::apply_resistance(ctx, guid, guid, FIRE, rolled as i32, 0).max(0) as u32;
+    let damage =
+        crate::spell::absorb_incoming(ctx, guid, guid, after_resist, FIRE, 0, false, |id| {
+            ctx.db.game_world_entity().guid().find(id)
+        });
+    let hit =
+        crate::combat::damage::environmental_hit(ctx, guid, damage, FIRE, |ctx, guid, damage| {
+            crate::native::environment::damage_log(
+                ctx,
+                guid,
+                kind,
+                damage,
+                after_resist.saturating_sub(damage),
+                rolled.saturating_sub(after_resist),
+            );
+        });
+    if hit == EnvironmentalHit::Hurt {
+        crate::combat::wear_for_environmental_damage(ctx, guid, 1);
     }
 }
 

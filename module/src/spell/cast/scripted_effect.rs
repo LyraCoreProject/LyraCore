@@ -4,6 +4,7 @@ mod custom;
 mod exceptions_tests;
 mod holiday;
 mod summon;
+pub(super) use summon::destination;
 mod threat;
 
 use lyracore_protocol::codec::ExecuteLog;

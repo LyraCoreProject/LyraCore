@@ -58,7 +58,7 @@ pub fn instant_effect_to_kind(effect_id: i32) -> u8 {
 // Spell::OnSpellLaunch moves the caster toward a unit. The Module's charge
 // always selects an enemy, so leave destination-only and neutral charges alone.
 pub fn is_enemy_charge(effect: i32, target_a: i32, target_b: i32) -> bool {
-    (effect, target_a, target_b) == (96, 6, 0)
+    matches!((effect, target_a, target_b), (96, 6 | 53, 0))
 }
 
 pub fn correct_script_effect_kind(name: &str, kind: u8, aura: AuraMod) -> u8 {
@@ -388,7 +388,10 @@ mod tests {
         let mut charge = slot(96, 0, 0, 0);
         for target in [6, 25, 53] {
             charge.target_a = target;
-            assert_eq!(supported_effect("Stinger Charge", &charge), target == 6);
+            assert_eq!(
+                supported_effect("Stinger Charge", &charge),
+                matches!(target, 6 | 53)
+            );
         }
     }
 

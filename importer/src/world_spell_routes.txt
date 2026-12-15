@@ -1,10 +1,6 @@
 a0/inert	Conflagration spell_effect_mod clears the periodic aura	16805.0
-e111/script	Open in creature_world_behavior. Melt Weapon does not damage the durability of the player’s main hand.	21388.0
-e112/script	Open in creature_world_behavior. Summon RC Tank checks for an existing pet but does not create the controlled unit.	24934.0
 e112/script	spell/cast/scripted_effect/summon.rs child and place	23426.0
 e121/dropped	importer/spell.rs weapon strike fold	53.0 2589.0 2590.0 2591.0 8721.0
-e123/script	Open in creature_world_behavior. William Kielar’s gossip options cast Flight Path without starting a flight to the selected tower.	29931.0 29934.0 29994.0
-e29/script	Open in creature_world_behavior. Copy of Blink does not move the caster forward.	29207.0
 e3/script	No separate ID case in d9173eca EffectDummy or bound spell script	84.0 3204.2 3644.0 3659.0 3660.0 4043.1 4093.0 4983.0 4984.0 4985.0 5001.0 5002.0 5026.0 6245.0 6354.0 6421.0 6657.0 6924.0 7078.0 7079.0 7083.1 7105.0 7132.1 7143.0 7272.1 7437.0 7670.1 7739.2 7791.0 7794.0 7964.1 7998.1 8259.1 8268.0 8603.0 8606.1 8822.1 8894.0 8912.0 8995.0 8996.0 8997.0 9008.0 9012.0 9096.0 9144.0 9156.0 9157.0 9173.0 9200.0 9372.0 9439.0 9457.0 9744.0 9795.0 9798.1 9874.2 10061.1 10251.2 10387.0 10389.1 10451.2 10666.0 10666.1 10805.0 10834.0 10835.0 10836.0 10987.2 11018.1 11023.1 11352.0 11504.2 11893.0 11983.1 12134.0 12139.1 12151.1 12198.0 12218.0 12244.0 12380.1 12508.1 12511.0 12639.0 12948.0 13489.1 13586.2 13727.0 14208.0 14291.0 14292.0 15050.0 15651.0 16047.0 16049.0 16134.0 16135.0 16141.2 16328.1 16354.0 16507.0 16510.0 16572.0 16633.0 16743.0 16767.0 16768.0 16772.0 16775.0 16776.0 16777.0 16778.0 16779.0 16780.0 17117.0 17231.1 17276.2 17285.0 17442.0 17673.0 17678.0 18110.0 18113.0 18269.0 18476.0 18969.0 18994.0 19032.0 19033.0 19227.0 19473.0 19869.0 20041.0 20492.0 20528.0 20721.0 20723.0 20783.0 20862.0 21052.0 21157.1 21227.1 21790.2 21917.0 22313.0 22393.0 22715.1 22913.0 23053.0 23137.0 23488.0 23878.0 23949.0 23950.0 24085.0 24171.0 24204.0 24207.0 24214.0 24699.0 25098.1 25100.0 25952.0 26381.0 26553.0 26638.0 26646.0 27651.0 27678.0 27824.0 28033.0 28158.1 28353.1 28388.0 28433.2 28860.1 28861.0 29126.0 29135.0 29136.0 29137.0 29138.0 29139.0 29173.0 29403.0 29785.0 30215.0 31770.0
 e3/script	No separate server action in d9173eca EffectDummy	5017.0 6668.0 8265.1 8377.1 11543.0 25002.0 26545.0
 e3/script	battleground/warsong.rs object_used and spell/control.rs break_stealth	23383.0 23384.0
@@ -22,14 +18,10 @@ e41/script	spell/cast/object.rs hatch and summon	28344.0
 e41/script	spell/cast/scripted_effect/summon.rs child and place	9998.0 22392.0 27690.0 27696.0 27883.0 28186.0 28187.0 28389.0
 e42/script	spell/cast/scripted_effect/summon.rs child	11088.0
 e42/script	spell/cast/scripted_effect/summon.rs child and place	11894.0
-e43/script	Open in creature_world_behavior. Summon Player and related casts do not move their targets to face the caster, including Patchwerk’s pull.	15734.0 20477.0 21727.0 22951.0 22995.0 26229.0
 e43/script	spell/cast/scripted_effect/threat.rs ArcaneVacuum	21150.0
 e44/script	trainer.rs taught_profession follows the learned E_SKILL rank	7733.1
 e46/script	spell/cast/targeting.rs finish_spawn	3390.0 7398.0 7741.0 7762.0 10389.0 10418.0 12980.0 15750.0 16634.0 17321.0 20480.0 21896.0 24240.0 25035.0 26047.0
 e47/script	EffectTradeSkill has no server action	2842.0 9787.0 9788.0 17039.0 17040.0 17041.0
-e5/script	Open in creature_world_behavior. Entangle and Consume apply other effects but omit the teleport.	22994.2 25371.0
-e7/script	Open in creature_world_behavior. Environmental trap casts do not deal the fire damage to nearby players.	7897.0 7902.0 12796.0 20533.0 20676.0 21650.0 23485.0 29115.0
-e74/script	Open in creature_world_behavior. Ward of Zanzil, Atal’ai Skeleton Totem and Superior Healing Ward do not place totems.	8832.0 12506.0 15869.0
 e76/script	spell/cast/object.rs hatch and summon	17647.0
 e77/script	No separate ID case in d9173eca EffectScriptEffect or bound spell script	5249.0 15735.1 15790.1 17334.1 17607.1 17608.1 17609.1 17610.1 17611.1 18670.2 18813.2 18945.2 20686.2 23969.0 24728.1 25006.0 25185.1 25186.0 25654.1 26077.1 26686.1 28147.1 28412.2 28859.0 30121.2 30238.0
 e77/script	battleground/opening.rs object_used and arathi.rs use_banner	23932.0 23935.0 23936.0 23937.0 23938.0
@@ -38,8 +30,5 @@ e77/script	spell/cast/scripted_effect.rs conditional or apply	27548.0 27549.0
 e77/script	spell/cast/scripted_effect.rs outcome and apply	10101.2 24731.0 24751.0 25671.1 25676.0 26218.0 26275.0 26457.0 26663.0 26923.0 27541.0 27547.0 27550.0 27686.0 28352.0 29182.0 29188.0 29710.0
 e77/script	spell/cast/targeting.rs control_tonk	24936.0
 e77/script	spell/cast/targeting.rs starts spell_scripts	15792.1 15794.1 24236.0 24935.0 26393.1 26406.0 26408.0 26409.0 26410.0 26412.0 26414.0 29126.2 29135.2 29136.2 29137.2 29138.2 29139.2
-e86/script	Open in creature_world_behavior. Object activations such as Awaken Zul’Farrak Zombie do not reach the target object through the spell.	9735.2 10731.0 10731.1 11195.0 11440.0 15746.0 17731.1 18655.0 18804.0 20038.1 23361.1 24731.1 24871.1
-e86/script	Open in spell_cast_kinds. The object activation is lost, including firework launcher animations and quest objects.	11792.1 26286.0 26291.1 26304.0
 e86/script	creatures/silithus_summons.rs activate places the summon and deactivates the stone	24734.0 24744.0 24756.0 24758.0 24760.0 24763.0 24765.0 24768.0 24770.0 24772.0 24784.0 24786.0 24788.0 24789.0 24790.0
-e96/script	Open in creature_world_behavior. Surge and Rampage do not move the attacking creature to the destination.	19196.0 25744.0
 e76/script	EffectSummonObjectWild ignores an empty object entry	13487.0

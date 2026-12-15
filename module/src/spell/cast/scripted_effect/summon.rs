@@ -128,7 +128,7 @@ type Point = (f32, f32, f32);
 
 // None means a required destination does not exist. Some(None) uses the
 // ordinary placement rule for an unpositioned summon.
-pub(super) fn destination(
+pub(in crate::spell::cast) fn destination(
     ctx: &ReducerContext,
     e: &SpellEffect,
     caster: u64,
@@ -155,6 +155,7 @@ pub(super) fn destination(
             }
             (at.x, at.y, at.z)
         }
+        18 => crate::world::position(ctx, &unit).point(),
         53 => crate::world::position(ctx, &units.guid().find(target)?).point(),
         46 => {
             let spell = ctx.db.game_spell().spell_id().find(e.spell_id)?;

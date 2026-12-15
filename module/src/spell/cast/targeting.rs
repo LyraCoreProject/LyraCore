@@ -455,6 +455,44 @@ pub(super) fn script_match(
         })
 }
 
+// TARGET_ENUM_GAMEOBJECTS_SCRIPT_AOE_AT_DEST_LOC visits all matching objects.
+// Only the single-object lookup evaluates a script target condition.
+fn activation_targets(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    spell: &Spell,
+    e: &SpellEffect,
+    dest: Option<(f32, f32, f32)>,
+) -> Vec<crate::GameObject> {
+    use crate::game_gameobject;
+    use crate::spell::tables::game_spell_script_target;
+    if area_mode(ctx, e) != 52 {
+        return activation_target(ctx, caster, spell, e)
+            .into_iter()
+            .collect();
+    }
+    let (x, y, z) = dest.unwrap_or_else(|| crate::world::position(ctx, caster).point());
+    let objects = ctx.db.game_gameobject();
+    ctx.db
+        .game_spell_script_target()
+        .by_spell()
+        .filter(spell.spell_id)
+        .filter(|row| row.target_type == 0 && row.inverse_effect_mask & (1 << e.effect_index) == 0)
+        .flat_map(|row| {
+            objects.by_template_scope().filter((
+                row.target_entry,
+                caster.map_id,
+                caster.instance_id,
+            ))
+        })
+        .filter(|go| {
+            !go.despawned
+                && (go.x - x).powi(2) + (go.y - y).powi(2) + (go.z - z).powi(2)
+                    <= e.radius_yd.powi(2)
+        })
+        .collect()
+}
+
 pub(super) fn activation_target(
     ctx: &ReducerContext,
     caster: &WorldEntity,
@@ -2654,6 +2692,21 @@ pub(crate) fn apply_effect(
         EffectKind::SetStance | EffectKind::Skill | EffectKind::Parry | EffectKind::Block => {
             EffectHit::none()
         }
+        EffectKind::Scripted if matches!(e.p1, 5 | 29 | 43) => {
+            teleport_relative(ctx, e, immediate_caster, target_guid, dest);
+            EffectHit::none()
+        }
+        EffectKind::Scripted if e.p1 == 7 => {
+            if let Some(unit) = ctx.db.game_world_entity().guid().find(target_guid) {
+                crate::breath::fire_damage(
+                    ctx,
+                    &unit,
+                    points.max(0) as u32,
+                    lyracore_protocol::messages::vanilla::EnvironmentalDamageType::Fire,
+                );
+            }
+            EffectHit::none()
+        }
         EffectKind::Scripted if e.p1 == 34 => {
             if let Some(item) = cast_item.filter(|_| e.p0 > 0) {
                 crate::items::change_cast_item(ctx, caster_guid, item, e.p0 as u32);
@@ -2677,7 +2730,7 @@ pub(crate) fn apply_effect(
         }
         EffectKind::Scripted if e.p1 == 86 => {
             if let Some(caster) = ctx.db.game_world_entity().guid().find(immediate_caster) {
-                if let Some(object) = activation_target(ctx, &caster, hdr, e) {
+                for object in activation_targets(ctx, &caster, hdr, e, dest) {
                     match e.p0 {
                         1..=4 => {
                             crate::native::object::custom_anim(ctx, object.guid, (e.p0 - 1) as u32)
@@ -2688,6 +2741,19 @@ pub(crate) fn apply_effect(
                                 caster.guid,
                                 object.guid,
                             );
+                        }
+                        12 => {
+                            use crate::game_gameobject_template;
+                            if let Some(template) = ctx
+                                .db
+                                .game_gameobject_template()
+                                .entry()
+                                .find(object.template_entry)
+                            {
+                                crate::gameobject::use_alternative_door_or_button(
+                                    ctx, object, &template,
+                                );
+                            }
                         }
                         15 => crate::gameobject::deactivate_from_script(ctx, object, 0),
                         _ => {}
@@ -2715,6 +2781,19 @@ pub(crate) fn apply_effect(
                     })
                 },
             )
+        }
+        EffectKind::Scripted if e.p1 == 123 => {
+            if e.p0 > 0
+                && ctx
+                    .db
+                    .game_world_entity()
+                    .guid()
+                    .find(target_guid)
+                    .is_some_and(|unit| unit.is_player())
+            {
+                crate::taxi::script_flight(ctx, target_guid, e.p0 as u32);
+            }
+            EffectHit::none()
         }
         EffectKind::Scripted if e.p1 == 125 => {
             if crate::gameobject::is_gameobject_guid(immediate_caster) {
@@ -3540,6 +3619,58 @@ fn apply_reposition_effect(
 }
 
 /// vmangos `Spell::EffectTeleportUnits` allows only players to change maps.
+fn teleport_relative(
+    ctx: &ReducerContext,
+    e: &SpellEffect,
+    caster: u64,
+    target: u64,
+    dest: Option<(f32, f32, f32)>,
+) {
+    let units = ctx.db.game_world_entity();
+    let (Some(source), Some(mut victim)) = (units.guid().find(caster), units.guid().find(target))
+    else {
+        return;
+    };
+    if crate::taxi::is_in_flight(ctx, target) {
+        return;
+    }
+    let origin = crate::world::position(ctx, &source);
+    let point = super::scripted_effect::destination(ctx, e, caster, target, dest).flatten();
+    let (x, y, z) = match point {
+        Some(point) => point,
+        None if e.p1 == 43 => {
+            let distance = e.radius_yd
+                + crate::combat::reach::bounding_radius(ctx, &source)
+                + crate::combat::reach::bounding_radius(ctx, &victim);
+            let (x, y) = blink_dest(origin.x, origin.y, origin.orientation, distance);
+            (x, y, origin.z)
+        }
+        None => return,
+    };
+    let facing = if e.p1 == 43 {
+        ((y - origin.y).atan2(x - origin.x) - std::f32::consts::PI)
+            .rem_euclid(std::f32::consts::TAU)
+    } else {
+        crate::world::position(ctx, &victim).orientation
+    };
+    if victim.is_player() {
+        let _ = crate::world::leap(
+            ctx,
+            target,
+            victim.map_id,
+            victim.instance_id,
+            [x, y, z, facing],
+        );
+    } else {
+        victim.leg_ends_ms = 0;
+        victim.turn(facing);
+        victim
+            .place(x, y, z, crate::world::MoveClock::Unchanged)
+            .unexplored();
+        crate::creatures::leg::park_facing(ctx, &victim.update(ctx), facing);
+    }
+}
+
 fn teleport_to_spell_position(ctx: &ReducerContext, spell_id: u32, target_guid: u64) {
     let Some(to) = ctx
         .db
