@@ -1807,7 +1807,20 @@ pub(crate) fn aura_points(
             } else {
                 points
             };
-            source_behavior::bonus_magnitude(points, power, e.bonus_coefficient, hdr.custom_flags)
+            let scaled = source_behavior::bonus_magnitude(
+                points,
+                power,
+                e.bonus_coefficient,
+                hdr.custom_flags,
+            );
+            if e.kind == A_PERIODIC_HEAL
+                && hdr.custom_flags & custom::FIXED_DAMAGE == 0
+                && hdr.attributes_ex_3 & SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS == 0
+            {
+                (scaled as f32 * bonuses::flag_multiplier(ctx, caster_guid, 136)) as i32
+            } else {
+                scaled
+            }
         }
     } else {
         points
@@ -2836,6 +2849,7 @@ fn direct_spell_crit_chance(
                 0.0
             } else {
                 magic_crit_chance(ctx, hdr, caster_guid)
+                    + bonuses::target_crit_bonus(ctx, hdr, caster_guid, target_guid)
             }
         })
         .map_or(0.0, |chance| {
@@ -3989,6 +4003,11 @@ fn apply_heal(
     };
     let scaled = points as f32
         + power as f32 * bonuses::spell_coefficient(ctx, hdr, e, caster_guid, caster_guid, true);
+    let scaled = if fixed {
+        scaled
+    } else {
+        scaled * bonuses::flag_multiplier(ctx, caster_guid, 136)
+    };
     let scaled = bonuses::healing_taken(ctx, hdr, e, target_guid, scaled, 1);
     let crit = cast_crit.unwrap_or_else(|| {
         let chance = nonweapon_crit_chance(hdr, || magic_crit_chance(ctx, hdr, caster_guid))

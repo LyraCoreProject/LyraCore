@@ -1774,7 +1774,7 @@ fn resolve_effect_kind(
         } else if aura == AuraMod::OverrideClassScripts
             && matches!(
                 s.effect_misc_value[i],
-                2388..=2390 | 3736 | 4086 | 4087 | 4235 | 4415 | 4418 | 4533 | 4537 | 4554 | 4555
+                849 | 910..=913 | 2388..=2390 | 3736 | 4086 | 4087 | 4235 | 4415 | 4418 | 4533 | 4537 | 4554 | 4555
             )
         {
             A_FLAG
@@ -5669,6 +5669,23 @@ pub(crate) mod tests {
             .iter()
             .find(|effect| effect.spell_id == spell_id)
             .unwrap()
+    }
+
+    #[test]
+    fn combat_and_spell_bonuses_keep_their_source_and_mask() {
+        for (aura, misc) in [
+            (28, 0),
+            (122, 0),
+            (150, 0),
+            (136, 126),
+            (174, 126),
+            (175, 0),
+            (179, 16),
+            (112, 913),
+        ] {
+            let e = equip_review_effect(11170, aura, 4, misc, (6, 1, 0));
+            assert_eq!((e.kind, e.p0, e.p1), (A_FLAG, misc as i32, aura as i32));
+        }
     }
 
     fn equip_review_effect(
