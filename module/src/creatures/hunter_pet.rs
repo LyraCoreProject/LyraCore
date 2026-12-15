@@ -282,8 +282,13 @@ pub(crate) fn live_pet_kind(ctx: &ReducerContext, pet_guid: u64) -> PetKind {
     )
 }
 
-pub(crate) fn mark_summoned_pet(ctx: &ReducerContext, pet: &WorldEntity, spell: u32) {
-    mark_live_pet_kind(ctx, pet, 0, spell);
+pub(crate) fn mark_summoned_pet(
+    ctx: &ReducerContext,
+    pet: &WorldEntity,
+    spell: u32,
+    pools: (u32, u32),
+) {
+    mark_live_pet_kind(ctx, pet, 0, spell, pools);
 }
 
 fn mark_live_pet_kind(
@@ -291,6 +296,7 @@ fn mark_live_pet_kind(
     pet: &WorldEntity,
     hunter_pet_id: u64,
     creating_spell: u32,
+    (create_health, create_mana): (u32, u32),
 ) {
     let pet_guid = pet.guid;
     let table = ctx.db.game_live_pet_kind();
@@ -299,8 +305,8 @@ fn mark_live_pet_kind(
         pet_guid,
         hunter_pet_id,
         creating_spell,
-        create_health: pet.max_health,
-        create_mana: pet.max_power,
+        create_health,
+        create_mana,
         focus_due_ms: super::pet_power::next_focus(hunter_pet_id, crate::time::now_ms(ctx)),
     });
 }
@@ -1216,7 +1222,7 @@ fn materialize(
     super::pet::forget_orders(ctx, pet.owner_guid);
     // Pet::Create sets melee sheath and the three pet misc flags before AddToMap.
     live.unit_bytes_2 = (live.unit_bytes_2 & !0xffff) | 0x3801;
-    mark_live_pet_kind(ctx, &live, pet.pet_id, 0);
+    mark_live_pet_kind(ctx, &live, pet.pet_id, 0, (live.max_health, live.max_power));
     // Make identity available to the first visibility grant, before any VALUES relay.
     publish_hunter_pet_protocol(ctx, &pet, pet_guid);
     super::spawn::insert_creature_entity(ctx, live);

@@ -609,6 +609,14 @@ pub fn set_summon_creator(create: &mut ObjectCreate, creator: u64, spell: u32) {
     }
 }
 
+pub fn set_create_pet_pools(create: &mut ObjectCreate, health: u32, mana: u32) {
+    let fields = create.fields_mut();
+    fields.set_u32(idx::UNIT_BASE_HEALTH, health);
+    if mana != 0 {
+        fields.set_u32(idx::UNIT_BASE_MANA, mana);
+    }
+}
+
 pub fn set_create_totem_stats(create: &mut ObjectCreate, stats: [u32; 5], base_health: u32) {
     let fields = create.fields_mut();
     for (index, value) in (idx::UNIT_STAT0..).zip(stats) {
