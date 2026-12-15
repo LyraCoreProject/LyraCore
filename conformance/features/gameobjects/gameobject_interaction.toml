@@ -124,3 +124,9 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE (https://samwhosung.github.io/benilla-re/op/0xb2.html)."
+
+[[known_gaps]]
+description = "Opening casts report a self target and a caster hit instead of the chest, vein or herb in SPELL_START and SPELL_GO."
+path = "module/src/native/cast.rs"
+symbol = "build_spell_start"
+evidence = "Quest 4681 recording at 110012273 and vmangos d9173eca Spell.cpp WriteSpellGoTargets include the object in mask 0x0800 and the hit list."
