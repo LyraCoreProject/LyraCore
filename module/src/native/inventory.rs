@@ -376,6 +376,7 @@ pub(crate) fn item_changed(
     current: Option<&ItemInstance>,
     push: Option<ItemPush>,
     before: Option<EquipmentBefore>,
+    merged: &[u64],
 ) {
     if ctx.db.game_native_player().count() == 0 {
         return;
@@ -397,8 +398,8 @@ pub(crate) fn item_changed(
         .zip(current)
         .is_some_and(|(old, row)| old.owner_guid != row.owner_guid)
     {
-        item_changed(ctx, previous, None, push, None);
-        item_changed(ctx, None, current, push, None);
+        item_changed(ctx, previous, None, push, None, &[]);
+        item_changed(ctx, None, current, push, None, merged);
         return;
     }
     let Some(row) = current.or(previous) else {
@@ -408,6 +409,13 @@ pub(crate) fn item_changed(
         relay_loading_equipment(ctx, row.owner_guid, previous, current);
         return;
     }
+    let destroy_merged = |packets: &mut Vec<Packet>| {
+        for &guid in merged {
+            packets.push(packet(ServerOpcodeMessage::SMSG_DESTROY_OBJECT(
+                codec::build_destroy_object(guid),
+            )));
+        }
+    };
     let mut packets = Vec::new();
     match (previous, current) {
         (None, Some(row)) => {
@@ -417,6 +425,7 @@ pub(crate) fn item_changed(
             if let Some(message) = super::world::item_time_update(ctx, row.guid) {
                 packets.push(packet(message));
             }
+            destroy_merged(&mut packets);
             if let Some(push) = push {
                 gain(ctx, row, row.stack_count, false, push, &mut packets);
             }
@@ -489,6 +498,7 @@ pub(crate) fn item_changed(
                     (old.durability != row.durability).then_some(row.durability),
                 )));
             }
+            destroy_merged(&mut packets);
             if let Some(push) = push.filter(|_| old.address() == row.address()) {
                 gain(
                     ctx,

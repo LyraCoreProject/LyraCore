@@ -825,3 +825,59 @@ fn lethal_spell_damage_precedes_the_kill_and_attack_stop() {
         "{opcodes:?}"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_full_stack_merge_destroys_only_the_temporary_item() {
+    let mut shard = Standalone::start("grant-merge");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    prepare_kill_target(&shard);
+    let (owner, mut wire) = support::enter_viewer(&shard, "Stacker");
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_stack = 20 WHERE entry = {FIXTURE_JERKY}"
+    ));
+    let grant = || {
+        shard.assert_call(
+            "debug_grant_item",
+            &[&owner.to_string(), &FIXTURE_JERKY.to_string(), "1"],
+        )
+    };
+    let stacks = || {
+        shard.query_rows(&format!("SELECT guid, stack_count FROM game_item_instance WHERE owner_guid = {owner} AND entry = {FIXTURE_JERKY}"))
+    };
+    grant();
+    let before = stacks();
+    assert_eq!(before.len(), 1);
+    wire.call(
+        "native_world_receive",
+        serde_json::json!([0x1dcu32, vec![0u8; 8]]),
+    )
+    .unwrap();
+    wire.drain_packets();
+    grant();
+    wire.call(
+        "native_world_receive",
+        serde_json::json!([0x1dcu32, vec![0u8; 8]]),
+    )
+    .unwrap();
+    let packets = wire.drain_packets();
+    let destroy: Vec<_> = packets
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.opcode == Some(170))
+        .collect();
+    assert_eq!(destroy.len(), 1);
+    let id = u64::from_le_bytes(destroy[0].1.body[..8].try_into().unwrap());
+    assert_ne!(id, 0);
+    assert_ne!(id, number::<u64>(&before[0], "guid"));
+    assert!(destroy[0].0 < packets.iter().position(|p| p.opcode == Some(358)).unwrap());
+    let after = stacks();
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0]["guid"], before[0]["guid"]);
+    assert_eq!(
+        number::<u32>(&after[0], "stack_count"),
+        number::<u32>(&before[0], "stack_count") + 1
+    );
+}

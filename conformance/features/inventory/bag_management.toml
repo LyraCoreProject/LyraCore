@@ -729,3 +729,14 @@ rung = "durable_module"
 path = "module/tests/conformance/item_loot.rs"
 function = "opening_a_clam_gives_its_item_and_money_and_destroys_the_emptied_clam"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "A new item wholly merged into another stack loses its temporary GUID and the owner never receives its destruction before the receipt."
+path = "module/src/items/exchange.rs"
+symbol = "plan_grant"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+
+[[tests]]
+path = "module/tests/loot_tag.rs"
+function = "a_full_stack_merge_destroys_only_the_temporary_item"
+rung = "durable_module"
