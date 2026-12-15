@@ -287,6 +287,51 @@ fn equip_cooldown_packets_gate_zero_cooldown_use_and_preserve_longer_delays() {
     );
 }
 
+// Spell.cpp:4511,4545 at d9173eca writes the cast item, then the unit caster.
+fn assert_item_launch(packets: &[(u16, Vec<u8>)], item: u64, caster: u64, spell: u32) {
+    use lyracore_protocol::codec::write_packed_guid_u64;
+    let mut prefix = Vec::new();
+    write_packed_guid_u64(&mut prefix, item);
+    write_packed_guid_u64(&mut prefix, caster);
+    prefix.extend(spell.to_le_bytes());
+    for opcode in [0x131, 0x132] {
+        assert!(
+            packets
+                .iter()
+                .any(|(op, body)| *op == opcode && body.starts_with(&prefix)),
+            "opcode {opcode} missing item, caster or spell: {packets:?}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_timed_recipe_names_the_consumed_book_before_its_reader_on_start_and_go() {
+    use super::buy_in_slot::delivered_while;
+    use lyracore_shared::spell::taxonomy::{E_LEARN_SPELL, T_TARGET_ALLY};
+    let (shard, mut connection, guid, _) = fixture("item-recipe-launch");
+    shard.assert_sql(&format!("UPDATE game_item_template SET class = 9, subclass = 0, max_stack = 1, spellid_1 = {USE}, spelltrigger_1 = 0, spellcharges_1 = -1, spellcategory_1 = 0 WHERE entry = {FIXTURE_JERKY}"));
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_time_ms = 100, duration_ms = 0 WHERE spell_id = {USE}"
+    ));
+    shard.assert_sql(&format!("UPDATE game_spell_effect SET kind = {E_LEARN_SPELL}, target = {T_TARGET_ALLY}, trigger_spell = {FORM}, p0_kind = 0, p0 = 0 WHERE spell_id = {USE}"));
+    let book = grant(&shard, guid, FIXTURE_JERKY, 1, 23);
+    let start = request(&mut connection, 0xab, use_item_frame(23, 0));
+    assert!(start.iter().any(|(op, _)| *op == 0x131), "{start:?}");
+    assert!(!start.iter().any(|(op, _)| *op == 0x132));
+    advance(&shard, 100);
+    let packets = delivered_while(&mut connection, start, |p| {
+        !p.iter().any(|(op, _)| *op == 0x132)
+    });
+    assert_item_launch(&packets, book, guid, USE);
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_item_instance WHERE guid = {book}"
+        ))
+        .is_empty());
+    assert_eq!(shard.query_rows(&format!("SELECT id FROM game_player_spell WHERE character_guid = {guid} AND spell_id = {FORM}")).len(),1);
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_item_cast_sends_its_spell_go_before_it_destroys_the_used_up_item() {
@@ -303,6 +348,7 @@ fn an_item_cast_sends_its_spell_go_before_it_destroys_the_used_up_item() {
         "SELECT item_id FROM game_spell_cd WHERE caster_guid = {guid} AND spell_id = {USE}"
     ));
     assert_eq!(rows[0]["item_id"], FIXTURE_JERKY.to_string());
+    assert_item_launch(&packets, jerky, guid, USE);
     let spell_go = packets.iter().position(|(opcode, _)| *opcode == 0x132);
     let destroy = packets
         .iter()
