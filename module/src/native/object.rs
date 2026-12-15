@@ -12,7 +12,7 @@ use lyracore_protocol::{
 use lyracore_shared::constants::{go_activation, go_type};
 use spacetimedb::{ReducerContext, Table};
 
-use crate::gameobject::{game_gameobject_template, GameObject};
+use crate::gameobject::{game_gameobject_template, GameObject, SPELL_FOCUS};
 
 pub(super) use crate::gameobject::script::server_id;
 
@@ -31,7 +31,7 @@ pub(crate) fn client_id(ctx: &ReducerContext, guid: u64) -> u64 {
 pub(super) fn quest_activation_entry(view: &codec::GameObjectView) -> Option<u32> {
     matches!(
         view.type_id,
-        go_type::CHEST | go_type::GOOBER | go_type::QUESTGIVER
+        go_type::CHEST | go_type::GOOBER | go_type::QUESTGIVER | go_type::GENERIC | SPELL_FOCUS
     )
     .then_some(view.template_entry)
 }
@@ -50,31 +50,26 @@ pub(super) fn quest_active(ctx: &ReducerContext, viewer: u64, entry: u32) -> boo
     if template.type_id == go_type::QUESTGIVER {
         return crate::quest::object_offers_quest(ctx, viewer, entry);
     }
-    if template.type_id == go_type::GOOBER {
-        return match ctx
-            .db
-            .game_gameobject_query()
-            .entry()
-            .find(entry)
-            .and_then(|q| q.data.get(1).copied())
-        {
-            // ObjectMgr::LoadGameObjectForQuests only registers positive quest IDs.
-            Some(id) if id > 0 => crate::quest::quest_is_incomplete(ctx, viewer, id as u32),
-            _ => false,
-        };
-    }
-    let quest = ctx
+    // GameObject::ActivateToQuest reads a different quest word per type.
+    let word = match template.type_id {
+        go_type::GOOBER => 1,
+        go_type::GENERIC => 5,
+        SPELL_FOCUS => 4,
+        go_type::CHEST => 8,
+        _ => return false,
+    };
+    if ctx
         .db
         .game_gameobject_query()
         .entry()
         .find(entry)
-        .and_then(|q| q.data.get(8).copied())
-        .and_then(|id| u32::try_from(id).ok())
-        .unwrap_or(0);
-    if quest != 0 && crate::quest::quest_is_incomplete(ctx, viewer, quest) {
+        .and_then(|q| q.data.get(word).copied())
+        .is_some_and(|id| id > 0 && crate::quest::quest_is_incomplete(ctx, viewer, id as u32))
+    {
         return true;
     }
-    template.data1 != 0
+    template.type_id == go_type::CHEST
+        && template.data1 != 0
         && ctx
             .db
             .game_gameobject_loot()
@@ -289,7 +284,15 @@ fn projected(object: &GameObject) -> (u32, u8, u32, [f32; 8]) {
 /// Encounter changes can alter interaction flags without changing the pose.
 pub(crate) fn flags_changed(ctx: &ReducerContext, object: &GameObject) {
     let Ok(view) = view(ctx, object) else { return };
-    broadcast(ctx, object.guid, codec::build_door_state_values(&view));
+    if view.type_id == go_type::SPELLCASTER {
+        broadcast(
+            ctx,
+            object.guid,
+            codec::build_gameobject_flags_values(&view),
+        );
+    } else {
+        broadcast(ctx, object.guid, codec::build_door_state_values(&view));
+    }
 }
 
 pub(crate) fn changed(ctx: &ReducerContext, old: &GameObject, object: &GameObject) {
@@ -336,12 +339,17 @@ pub(crate) fn changed(ctx: &ReducerContext, old: &GameObject, object: &GameObjec
             _ => {}
         }
     }
-    broadcast(ctx, object.guid, codec::build_gameobject_values(&view));
-    broadcast(
-        ctx,
-        object.guid,
-        codec::build_gameobject_rotation_values(&view),
-    );
+    use crate::aoi::{game_aoi_grant, GAME_OBJECT};
+    for grant in ctx
+        .db
+        .game_aoi_grant()
+        .by_subject()
+        .filter((GAME_OBJECT, object.guid))
+    {
+        let (opcode, body) =
+            codec::build_gameobject_viewer_values(&view, grant.chest_active.unwrap_or(false));
+        super::send_raw_to_character(ctx, grant.viewer_guid, opcode, body);
+    }
 }
 
 pub(crate) struct Activation {
@@ -474,6 +482,7 @@ pub(crate) fn banner_art(ctx: &ReducerContext, guid: u64, art: u32, animation: u
     let mut fields = UpdateMaskValues::new();
     fields
         .set_u32(idx::GAMEOBJECT_ARTKIT, art)
+        .set_u32(idx::GAMEOBJECT_DYN_FLAGS, 0)
         .set_u32(idx::GAMEOBJECT_ANIMPROGRESS, 100);
     broadcast(
         ctx,

@@ -106,6 +106,7 @@ pub fn build_gameobject_create_with_progress(
             idx::GAMEOBJECT_ANIMPROGRESS,
             go.animation_progress.unwrap_or(100),
         );
+    set_gameobject_rotation(&mut fields, go);
     set_gameobject_pose(&mut fields, go.x, go.y, go.z, go.orientation);
     ObjectCreate::new(
         go.guid,
@@ -178,6 +179,14 @@ pub fn build_transport_create_object(transport: &TransportView) -> ObjectCreate 
     )
 }
 
+pub fn build_gameobject_flags_values(go: &GameObjectView) -> (u16, Vec<u8>) {
+    let mut fields = UpdateMaskValues::new();
+    fields
+        .set_u32(idx::GAMEOBJECT_FLAGS, go.flags)
+        .set_u32(idx::GAMEOBJECT_DYN_FLAGS, 0);
+    gameobject_update(go, fields)
+}
+
 /// A stationary door changes state without resending its pose or rotation.
 pub fn build_door_state_values(go: &GameObjectView) -> (u16, Vec<u8>) {
     let mut fields = UpdateMaskValues::new();
@@ -206,6 +215,10 @@ pub fn build_gameobject_state_delta(
 }
 
 pub fn build_gameobject_values(go: &GameObjectView) -> (u16, Vec<u8>) {
+    build_gameobject_viewer_values(go, false)
+}
+
+pub fn build_gameobject_viewer_values(go: &GameObjectView, active: bool) -> (u16, Vec<u8>) {
     let mut fields = UpdateMaskValues::new();
     fields
         .set_u32(idx::OBJECT_ENTRY, go.template_entry)
@@ -215,31 +228,39 @@ pub fn build_gameobject_values(go: &GameObjectView) -> (u16, Vec<u8>) {
         .set_u32(idx::GAMEOBJECT_STATE, u32::from(go.state))
         .set_u32(idx::GAMEOBJECT_TYPE_ID, u32::from(go.type_id));
     set_gameobject_pose(&mut fields, go.x, go.y, go.z, go.orientation);
-    gameobject_update(go, fields)
-}
-
-pub fn build_gameobject_rotation_values(go: &GameObjectView) -> (u16, Vec<u8>) {
-    let (rot0, rot1, rot2, rot3) = if go.rotation_0 == 0.0
-        && go.rotation_1 == 0.0
-        && go.rotation_2 == 0.0
-        && go.rotation_3 == 0.0
-    {
-        let half = go.orientation * 0.5;
-        (0.0, 0.0, half.sin(), half.cos())
-    } else {
-        (go.rotation_0, go.rotation_1, go.rotation_2, go.rotation_3)
-    };
-    let mut fields = UpdateMaskValues::new();
-    for (offset, value) in (0..).zip([rot0, rot1, rot2, rot3]) {
-        fields.set_f32(idx::GAMEOBJECT_ROTATION + offset, value);
+    set_gameobject_rotation(&mut fields, go);
+    if active {
+        fields.set_u32(idx::GAMEOBJECT_DYN_FLAGS, 1);
     }
     gameobject_update(go, fields)
 }
 
-// vmangos Object::BuildValuesUpdate forces animation progress on non-transport VALUES.
+pub fn build_gameobject_rotation_values(go: &GameObjectView) -> (u16, Vec<u8>) {
+    let mut fields = UpdateMaskValues::new();
+    set_gameobject_rotation(&mut fields, go);
+    gameobject_update(go, fields)
+}
+
+fn set_gameobject_rotation(fields: &mut UpdateMaskValues, go: &GameObjectView) {
+    // GameObject::UpdateRotationFields preserves pitch and roll independently.
+    let (z, w) = if go.rotation_2 == 0.0 && go.rotation_3 == 0.0 {
+        let half = f64::from(go.orientation) * 0.5;
+        (half.sin() as f32, half.cos() as f32)
+    } else {
+        (go.rotation_2, go.rotation_3)
+    };
+    for (offset, value) in (0..).zip([go.rotation_0, go.rotation_1, z, w]) {
+        fields.set_f32(idx::GAMEOBJECT_ROTATION + offset, value);
+    }
+}
+
+// vmangos Object::BuildValuesUpdate forces dynamic flags and animation progress on non-transport VALUES.
 fn gameobject_update(go: &GameObjectView, mut fields: UpdateMaskValues) -> (u16, Vec<u8>) {
     use lyracore_shared::constants::go_type::{ELEVATOR, MO_TRANSPORT};
     let transport = matches!(go.type_id, ELEVATOR | MO_TRANSPORT);
+    if !transport && fields.get(idx::GAMEOBJECT_DYN_FLAGS).is_none() {
+        fields.set_u32(idx::GAMEOBJECT_DYN_FLAGS, 0);
+    }
     if let Some(progress) = go.animation_progress.filter(|_| !transport) {
         fields.set_u32(idx::GAMEOBJECT_ANIMPROGRESS, progress);
     }
