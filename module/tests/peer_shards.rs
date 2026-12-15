@@ -1042,23 +1042,8 @@ fn a_teleport_too_large_for_its_destination_shard_is_refused_before_anything_cha
     );
     let toward_second = ["1", "1", "0", "0", "0", "0"];
 
-    let refused = shard.call_database(&first, "debug_teleport", &toward_second);
-
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&refused.stdout),
-        String::from_utf8_lossy(&refused.stderr)
-    );
-    assert!(
-        !refused.status.success() && text.contains("too large to move"),
-        "the teleport should be refused for its size: {text}"
-    );
-    assert_eq!(
-        state(),
-        before,
-        "the refused teleport changed the Character"
-    );
-
+    // The first size measurement sends the notice. Exercise the native
+    // summon before the operator request can populate the measurement cache.
     shard.assert_call_database(
         &first,
         "debug_offer_summon",
@@ -1097,6 +1082,27 @@ fn a_teleport_too_large_for_its_destination_shard_is_refused_before_anything_cha
         "accepting spends the offer"
     );
     assert_eq!(count(&shard, &first, "game_native_player"), 1);
+
+    shard.assert_sql_database(
+        &first,
+        &format!("UPDATE game_world_entity SET unit_flags = {in_combat} WHERE guid = 1"),
+    );
+    let refused = shard.call_database(&first, "debug_teleport", &toward_second);
+
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&refused.stdout),
+        String::from_utf8_lossy(&refused.stderr)
+    );
+    assert!(
+        !refused.status.success() && text.contains("too large to move"),
+        "the teleport should be refused for its size: {text}"
+    );
+    assert_eq!(
+        state(),
+        before,
+        "the refused teleport changed the Character"
+    );
 
     shard.assert_call_database(&first, "operator_delete_oldest_mail", &["1", "1", "false"]);
     assert_eq!(count(&shard, &first, "game_mail"), LETTERS - 1);

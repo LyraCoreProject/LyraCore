@@ -161,13 +161,19 @@ impl Scene {
 
     /// What each viewer received from `packets` about `subject`, in delivery order.
     fn fan(&self, packets: &[NativePacket], subject: u64) -> Fan {
+        let wire_guid = if lyracore_shared::guid::is_gameobject(subject) {
+            // The fixture spawns each object with its entry as the low GUID.
+            subject | (lyracore_shared::guid::low(subject) << 24)
+        } else {
+            subject
+        };
         let mut by_viewer = BTreeMap::new();
         for viewer in &self.viewers {
             let received: Vec<_> = self
                 .received(packets, viewer.name)
                 .into_iter()
                 .filter(|packet| {
-                    names(packet) == Some(subject)
+                    names(packet) == Some(wire_guid)
                         || matches!(packet.audience,
                             NativeAudience::Grant(to) | NativeAudience::Revoke(to)
                                 if to.entity_guid == subject)
@@ -175,12 +181,17 @@ impl Scene {
                 .collect();
             by_viewer.insert(viewer.name, received);
         }
-        Fan { subject, by_viewer }
+        Fan {
+            subject,
+            wire_guid,
+            by_viewer,
+        }
     }
 }
 
 struct Fan {
     subject: u64,
+    wire_guid: u64,
     by_viewer: BTreeMap<&'static str, Vec<NativePacket>>,
 }
 
@@ -217,7 +228,7 @@ impl Fan {
         let creates: Vec<_> = self
             .of(viewer)
             .iter()
-            .filter(|packet| create_of(packet, self.subject).is_some())
+            .filter(|packet| create_of(packet, self.wire_guid).is_some())
             .collect();
         assert_eq!(
             creates.len(),
@@ -230,7 +241,7 @@ impl Fan {
             matches!(creates[0].audience, NativeAudience::Grant(to) if to.entity_guid == self.subject),
             "{viewer}'s CREATE travels with its Grant"
         );
-        create_of(creates[0], self.subject).unwrap()
+        create_of(creates[0], self.wire_guid).unwrap()
     }
 
     /// Asserts a viewer's Grant with its CREATE, then exactly `expected` about the subject.
@@ -507,11 +518,10 @@ fn self_aura(shard: &Standalone, spell_id: u32, kind: u8, points: i32, parameter
 }
 
 fn spawn_gameobject(scene: &mut Scene, entry: u32, type_id: u8) -> Fan {
-    let mut packets = scene.step(
+    let packets = scene.step(
         "debug_spawn_gameobject",
         json!([entry, type_id, 10, 0, 0, 2.0, 2.0, 0.0, 0, 0, 0, 0]),
     );
-    packets.extend(scene.step("debug_advance_roll_batch", json!([1])));
     let guid = gameobject(&scene.shard, entry);
     scene.fan(&packets, guid)
 }
@@ -852,13 +862,27 @@ fn the_party_sees_a_pets_real_health_and_its_owner_alone_its_owner_values() {
             "{name} sees the pet's health"
         );
     }
-    let health_words = BTreeSet::from([idx::UNIT_HEALTH, idx::UNIT_MAXHEALTH]);
+    let owner_fields = BTreeSet::from([
+        idx::UNIT_POWER1 + 4,
+        idx::UNIT_MAXPOWER1 + 1,
+        idx::UNIT_MAXPOWER1 + 3,
+        idx::UNIT_MAXPOWER1 + 4,
+        idx::UNIT_BYTES_1,
+        idx::UNIT_PETNUMBER,
+        idx::UNIT_PET_NAME_TIMESTAMP,
+        idx::UNIT_PETNEXTLEVELEXP,
+        idx::UNIT_CREATED_BY_SPELL,
+        idx::UNIT_BASE_HEALTH,
+    ]);
+    let mut stranger_fields = owner_fields.clone();
+    stranger_fields.extend([idx::UNIT_HEALTH, idx::UNIT_MAXHEALTH]);
     assert_creates_differ_only_in(
         &pets,
         &NAMES,
         &BTreeMap::from([
-            ("Stranger", health_words.clone()),
-            ("Witness", health_words),
+            ("Tagger", owner_fields),
+            ("Stranger", stranger_fields.clone()),
+            ("Witness", stranger_fields),
         ]),
     );
     let owner_only = [idx::UNIT_PETEXPERIENCE, idx::UNIT_PETNEXTLEVELEXP];
@@ -915,12 +939,31 @@ fn a_character_is_known_to_its_peers_and_replays_its_own_auras_to_itself() {
     scene
         .shard
         .assert_call("debug_set_level", &[&hunter_id, "60"]);
-    for spell in [STAMINA_BUFF, SLOW] {
-        scene
-            .shard
-            .assert_call("debug_force_cast", &[&hunter_id, &spell.to_string()]);
+    scene.step("debug_force_cast", json!([hunter, STAMINA_BUFF]));
+    let orders = scene.step("debug_force_cast", json!([hunter, SLOW]));
+    // A peer replays only the speeds the mover has acknowledged.
+    let (x, y, z) = position(
+        &scene.shard.query_rows(&format!(
+            "SELECT x, y, z FROM game_world_entity WHERE guid = {hunter}"
+        ))[0],
+    );
+    for (time, force) in [(1u32, 0xe2u16), (2, 0xe4), (3, 0xe6)] {
+        let order = orders
+            .iter()
+            .find(|packet| packet.opcode == Some(force))
+            .unwrap();
+        let counter = 1 + order.body[0].count_ones() as usize;
+        let mut body = hunter.to_le_bytes().to_vec();
+        body.extend(&order.body[counter..counter + 4]);
+        body.extend(0u32.to_le_bytes());
+        body.extend(time.to_le_bytes());
+        for value in [x, y, z, 0.0] {
+            body.extend(value.to_le_bytes());
+        }
+        body.extend(0u32.to_le_bytes());
+        body.extend(&order.body[counter + 4..]);
+        scene.step("native_world_receive", json!([force + 1, body]));
     }
-    scene.shard.assert_call("debug_advance_roll_batch", &["8"]);
     scene
         .shard
         .assert_call("debug_set_health", &[&hunter_id, "500"]);

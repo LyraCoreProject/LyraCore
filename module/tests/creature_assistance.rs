@@ -165,12 +165,21 @@ fn group_assistance_is_immediate_and_only_helpers_that_join_share_the_leash() {
     );
     stage_hit(&shard, &caller);
     clock.advance(IMPACT_MICROS);
-    let leash = |guid: &str| {
-        shard.query_rows(&format!("SELECT pursuit_ends_ms, leash_x FROM game_melee_attack WHERE attacker_guid = {guid}")).remove(0)
+    let deadline = |guid: &str| {
+        shard.query_rows(&format!(
+            "SELECT pursuit_ends_ms FROM game_melee_attack WHERE attacker_guid = {guid}"
+        ))[0]["pursuit_ends_ms"]
+            .clone()
     };
-    let (a, b) = (leash(&caller), leash(&helper));
-    assert_eq!(a["pursuit_ends_ms"], b["pursuit_ends_ms"]);
-    assert_ne!(a["leash_x"], b["leash_x"]);
+    let anchor = |guid: &str| {
+        shard.query_rows(&format!(
+            "SELECT combat_start FROM game_creature_ai_state WHERE creature_guid = {guid}"
+        ))[0]["combat_start"]
+            .clone()
+    };
+    assert_ne!(deadline(&caller), "0");
+    assert_eq!(deadline(&caller), deadline(&helper));
+    assert_ne!(anchor(&caller), anchor(&helper));
     shard.assert_call("debug_kill_creature", &["1", &helper]);
     assert!(shard
         .query_rows(&format!(
@@ -539,6 +548,7 @@ fn a_members_respawn_brings_back_the_dead_leader_but_leaves_living_peers_alone()
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_fleeing_caller_runs_to_the_nearest_helper_then_waits_for_the_call() {
     let shard = stage("creature-seek-assistance");
+    shard.assert_call("debug_teleport", &["1", "0", "0", "0", "0", "0"]);
     let mut clock = Clock::new(&shard);
     faction(&shard, 9001, RESPONDS);
     set_call_for_help_range(&shard, 10.0);
