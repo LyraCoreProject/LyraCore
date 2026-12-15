@@ -1130,3 +1130,74 @@ fn only_a_new_host_runtime_clears_an_untimed_temporary_summon() {
     assert_eq!(dead(&shard, &guid), None);
     assert!(expiries(&shard, 0).is_empty());
 }
+
+fn scripted_quest_session(shard: &Standalone) -> support::ReducerConnection {
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([42])).unwrap();
+    wire.call("debug_native_enter_world", json!([1])).unwrap();
+    wire.drain_packets();
+    wire
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_quest_emote_names_its_creature_and_addresses_the_character() {
+    let (shard, npc) = stage("quest-script-addressed-emote");
+    let mut wire = scripted_quest_session(&shard);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    shard.insert_row(
+        "game_creature_ai_broadcast_text",
+        &[("id", &1330), ("male_text", &"%s nods."), ("chat_type", &2)],
+    );
+    quest_scripts(&shard, ACCEPT_SCRIPT, 0);
+    load_scripts(
+        &shard,
+        &[(
+            ScriptTable::QuestStart,
+            ACCEPT_SCRIPT,
+            "0,0,0,source>source,failure-policy:abort~0,0,1,source>selected,talk:1330".into(),
+        )],
+    );
+    accept(&shard, npc);
+    let result = wire.call("debug_advance_roll_batch", json!([1])).unwrap();
+    let body = &result
+        .packets()
+        .iter()
+        .find(|p| p.opcode == Some(150) && p.body[0] == 13)
+        .expect("monster emote")
+        .body;
+    let name_len = u32::from_le_bytes(body[5..9].try_into().unwrap()) as usize;
+    let name = &shard.query_rows(&format!(
+        "SELECT name FROM game_creature_template WHERE entry = {SCENARIO_QUESTGIVER_ENTRY}"
+    ))[0]["name"];
+    assert_eq!(&body[9..9 + name_len], format!("{name}\0").as_bytes());
+    assert_eq!(&body[9 + name_len..17 + name_len], &1u64.to_le_bytes());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_delayed_quest_event_credits_at_the_next_game_second() {
+    let (shard, npc) = stage("quest-script-game-second");
+    let mut wire = scripted_quest_session(&shard);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000650000"]);
+    shard.insert_row(
+        "game_quest_event_requirement",
+        &[("id", &QUEST), ("quest_entry", &QUEST)],
+    );
+    quest_scripts(&shard, ACCEPT_SCRIPT, 0);
+    // The same one-second command as Mist's map-event success script 93801.
+    load_scripts(&shard, &[(ScriptTable::QuestStart, ACCEPT_SCRIPT,
+        format!("0,0,0,source>source,failure-policy:continue~1000,0,1,source>optional-selected,creature-control:script-quest-event:{QUEST}:80:1"))]);
+    accept(&shard, npc);
+    let mut completions = |ticks: u32| {
+        wire.call("debug_advance_roll_batch", json!([ticks]))
+            .unwrap()
+            .packets()
+            .iter()
+            .filter(|packet| packet.opcode == Some(408) && packet.body == QUEST.to_le_bytes())
+            .count()
+    };
+    assert_eq!(completions(6), 0);
+    assert_eq!(completions(1), 1);
+    assert_eq!(completions(20), 0);
+}

@@ -2877,7 +2877,14 @@ fn advance_run(ctx: &ReducerContext, run_id: u64) -> Result<(), String> {
     let start_ms = run.started_at.to_micros_since_unix_epoch().max(0) as u64 / 1000;
     let steps = definition.execution_steps()?;
     while let Some(step) = steps.get(run.next_step as usize) {
-        let due_ms = start_ms.saturating_add(u64::from(step.offset_ms));
+        // Map::ScriptsStart adds SQL delays to whole game seconds. Preserve
+        // millisecond precision for custom steps with a fractional delay.
+        let base = if step.offset_ms.is_multiple_of(1000) {
+            start_ms / 1000 * 1000
+        } else {
+            start_ms
+        };
+        let due_ms = base.saturating_add(u64::from(step.offset_ms));
         if due_ms > now_ms {
             run.due_at = Timestamp::from_micros_since_unix_epoch(
                 i64::try_from(due_ms.saturating_mul(1000)).unwrap_or(i64::MAX),

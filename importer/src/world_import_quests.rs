@@ -673,7 +673,10 @@ fn findings(
             let count = row.number::<u32>(&format!("ReqCreatureOrGOCount{slot}"))?;
             add(
                 "quests.non-goober-objective",
-                target < 0 && count != 0 && !goobers.contains(&target.unsigned_abs()),
+                target < 0
+                    && count != 0
+                    && row.number::<u32>(&format!("ReqSpellCast{slot}"))? == 0
+                    && !goobers.contains(&target.unsigned_abs()),
             );
         }
     }
