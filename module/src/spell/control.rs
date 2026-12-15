@@ -2364,7 +2364,7 @@ pub(crate) fn feign_timer(auras: &[Aura]) -> Option<&Aura> {
 }
 
 /// Spell ids of a unit's channel Auras, channelled ground areas and Summoning Ritual channel.
-pub(super) fn channel_spell_ids(ctx: &ReducerContext, unit_guid: u64) -> Vec<u32> {
+pub(crate) fn channel_spell_ids(ctx: &ReducerContext, unit_guid: u64) -> Vec<u32> {
     let mut spell_ids: Vec<u32> = channel_auras(ctx, unit_guid)
         .map(|aura| aura.spell_id)
         .chain(channelled_areas(ctx, unit_guid).map(|area| area.spell_id))
