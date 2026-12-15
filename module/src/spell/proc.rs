@@ -1916,11 +1916,11 @@ fn sweeping_strikes(
         let Some(effect) = spell.effects.iter_mut().find(|e| e.effect_index == 0) else {
             return AuraProc::Failed;
         };
-        let mitigation = crate::combat::armor_mitigation_pct(
+        let reduced = crate::combat::armor_mitigated(
+            100,
             super::armor_against(ctx, warrior.guid, &first),
             warrior.level,
         );
-        let reduced = crate::combat::armor_mitigated(100, mitigation);
         effect.base_points =
             (u64::from(amount) * 100 / u64::from(reduced)).min(i32::MAX as u64) as i32;
     }
