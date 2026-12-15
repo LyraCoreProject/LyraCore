@@ -39,7 +39,12 @@ pub(crate) fn remove(ctx: &ReducerContext, owner: u64) {
 }
 
 /// Spell::EffectSummonCritter checks the template before dismissing the previous occupant.
-pub(crate) fn summon(ctx: &ReducerContext, caster: u64, effect: &SpellEffect) -> Option<u64> {
+pub(crate) fn summon(
+    ctx: &ReducerContext,
+    caster: u64,
+    effect: &SpellEffect,
+    destination: bool,
+) -> Option<u64> {
     let guid = slot(caster)?;
     if effect.p0_kind != crate::spell::P_ENTRY || effect.p0 <= 0 {
         return None;
@@ -73,10 +78,23 @@ pub(crate) fn summon(ctx: &ReducerContext, caster: u64, effect: &SpellEffect) ->
     }
     let pose = crate::world::position(ctx, &owner).pose();
     let mut pet = super::pet::build_owned_pet(ctx, &owner, &template, guid, pose);
+    if destination {
+        super::pet::place_beside(ctx, &owner, &mut pet, std::f32::consts::FRAC_PI_4);
+    }
+    pet.unit_bytes_2 |= 0x3800;
     // Pet::Create makes mini-pets immune to both players and NPCs.
     pet.unit_flags |= 0x100 | 0x200;
     let level = pet.level as u8;
     super::spawn::insert_creature_entity(ctx, pet);
+    if let Some(mut live) = entities.guid().find(guid) {
+        let at = crate::world::position(ctx, &live);
+        let facing = (pose[1] - at.y)
+            .atan2(pose[0] - at.x)
+            .rem_euclid(std::f32::consts::TAU);
+        super::leg::face(ctx, &mut live, facing);
+        super::pet::begin_follow(ctx, &live);
+        live.update(ctx);
+    }
     if template.entry == 15429 {
         let _ = crate::spell::cast_triggered(ctx, guid, 25163, level, guid);
     }

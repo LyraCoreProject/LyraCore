@@ -611,21 +611,43 @@ pub(crate) fn family_passives(ctx: &ReducerContext, pet: &WorldEntity) -> Vec<u3
 // inserts its iteration into PetSpellMap, another unordered container. For the
 // small family books the reference libstdc++ starts with 13 buckets. A new key
 // precedes its bucket, or the whole list for a previously unused bucket.
-fn passive_book_order(mut spells: Vec<u32>) -> Vec<u32> {
-    for _ in 0..2 {
-        let mut ordered = Vec::with_capacity(spells.len());
-        for spell in spells {
-            if !ordered.contains(&spell) {
-                let index = ordered
-                    .iter()
-                    .position(|id| id % 13 == spell % 13)
-                    .unwrap_or(0);
-                ordered.insert(index, spell);
-            }
+fn book_order(spells: impl IntoIterator<Item = u32>) -> Vec<u32> {
+    let mut ordered = Vec::new();
+    for spell in spells {
+        if !ordered.contains(&spell) {
+            let index = ordered
+                .iter()
+                .position(|id| id % 13 == spell % 13)
+                .unwrap_or(0);
+            ordered.insert(index, spell);
         }
-        spells = ordered;
     }
-    spells
+    ordered
+}
+
+fn passive_book_order(spells: Vec<u32>) -> Vec<u32> {
+    book_order(book_order(spells))
+}
+
+// InitPetCreateSpells adds active spells first. Family spells enter the
+// same PetSpellMap, so an existing bucket can change the order of both.
+pub(crate) fn visible_bar(ctx: &ReducerContext, pet: &WorldEntity, bar: Bar) -> Bar {
+    let family = Training::of(ctx, pet).family_passives(ctx);
+    if super::live_pet_kind(ctx, pet.guid) != PetKind::Summoned {
+        return bar.with_passives(passive_book_order(family));
+    }
+    summoned_book(bar, family)
+}
+
+fn summoned_book(bar: Bar, family: Vec<u32>) -> Bar {
+    let mut bar = bar.with_passives(book_order(family));
+    let order = book_order(bar.known_spells());
+    bar.spells.sort_by_key(|button| {
+        order
+            .iter()
+            .position(|id| *id == pet_spell::action_of(*button))
+    });
+    bar
 }
 
 /// The first owner CREATE already includes the Hunter pet's passive stat bonuses.
@@ -822,6 +844,19 @@ mod tests {
         assert_eq!(balance, 19);
         assert_eq!(progress_points(balance, (22, 4), (22, 3)), -3);
         assert_eq!(progress_points(-7, (0, 0), (20, 3)), -7);
+    }
+
+    #[test]
+    fn felhunter_family_spells_share_the_bucket_of_devour_magic() {
+        let mut bar = super::Bar::default();
+        bar.spells.push(2164280369);
+        let buttons = bar.buttons;
+        let bar = super::summoned_book(bar, vec![18730, 18738, 18739, 19007]);
+        assert_eq!(
+            bar.spells,
+            [16795946, 16795955, 16796223, 16795954, 2164280369]
+        );
+        assert_eq!(bar.buttons, buttons);
     }
 
     #[test]
