@@ -2050,6 +2050,23 @@ pub(crate) fn interrupt_cast(ctx: &ReducerContext, caster_guid: u64) -> bool {
     interrupt_cast_with_outcome(ctx, caster_guid, CastFinish::Cancelled)
 }
 
+pub(super) fn report_interruption(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    spell_id: u32,
+    requested_spell: Option<u32>,
+) {
+    crate::SpellCastEvent::insert_at(
+        ctx,
+        SpellCastEvent {
+            is_interrupted: true,
+            failure_reason: CAST_FAIL_INTERRUPTED,
+            ..SpellCastEvent::signal(ctx, caster_guid, spell_id, SpellCastEventKind::Interrupt)
+        },
+        crate::native::spell::GoDelivery::Interrupted { requested_spell },
+    );
+}
+
 fn interrupt_cast_with_outcome(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -2075,15 +2092,7 @@ fn interrupt_cast_with_outcome(
         let requested_spell = cast.extras.and_then(|e| e.requested_spell);
         pending.scheduled_id().delete(id);
         clear_dead_callback_cast_admission(ctx, caster_guid, spell_id);
-        crate::SpellCastEvent::insert_at(
-            ctx,
-            SpellCastEvent {
-                is_interrupted: true,
-                failure_reason: CAST_FAIL_INTERRUPTED,
-                ..SpellCastEvent::signal(ctx, caster_guid, spell_id, SpellCastEventKind::Interrupt)
-            },
-            crate::native::spell::GoDelivery::Interrupted { requested_spell },
-        );
+        report_interruption(ctx, caster_guid, spell_id, requested_spell);
         crate::hooks::fire_on_cast_finished(
             ctx,
             &crate::hooks::CastFinishedPayload {

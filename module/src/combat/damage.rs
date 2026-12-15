@@ -432,6 +432,17 @@ pub(crate) fn taken_rage(ctx: &ReducerContext, target: &WorldEntity, lost: u32) 
     rage_from_damage(target.level, lost, false, berserker)
 }
 
+// GameObject.cpp:533-537 sends owned traps through their owner. For an object
+// caster SpellCaster.cpp:1880-1886 delegates DealDamage to the victim itself.
+// Keep the original spell source for mitigation and the combat log.
+fn damage_dealer(source: u64, victim: u64) -> u64 {
+    if crate::gameobject::is_gameobject_guid(source) {
+        victim
+    } else {
+        source
+    }
+}
+
 fn reward_taken_rage(
     ctx: &ReducerContext,
     target: &mut WorldEntity,
@@ -646,19 +657,20 @@ pub(crate) fn apply_hit(
     }
 
     let periodic = is_periodic(ctx, hit);
+    let dealer = damage_dealer(attacker_guid, target_guid);
     let duel = duel_finished_by(ctx, attacker.as_ref(), &target, hit.reflected);
     // resolve_damage has already applied the Lethal Damage Floor.
     let result = damage_result(target.health, dmg, duel, || false);
     if let DamageResult::EndsDuel(finish) = result {
         let before = target.health;
         target.health = 1;
-        reward_taken_rage(ctx, &mut target, attacker_guid, before);
+        reward_taken_rage(ctx, &mut target, dealer, before);
         target.update(ctx);
         // vmangos `Unit::DealDamage` breaks the loser's Auras and pushes back its cast and channel
         // before the Duel ends.
         crate::spell::break_auras_on_damage(ctx, target_guid, 0, periodic, hit.spared_spell());
         if !periodic {
-            crate::spell::pushback_on_damage(ctx, target_guid, attacker_guid);
+            crate::spell::pushback_on_damage(ctx, target_guid, dealer);
         }
         super::wear::wear_for_landed_damage(ctx, attacker.as_ref(), target_guid, target_is_player);
         crate::duel::end_duel_fight(
@@ -715,7 +727,7 @@ pub(crate) fn apply_hit(
     }
     let before = target.health;
     target.health = crate::spell::damaged_value(target.health, dmg as i32);
-    reward_taken_rage(ctx, &mut target, attacker_guid, before);
+    reward_taken_rage(ctx, &mut target, dealer, before);
     target.update(ctx);
     if !weapon
         && !periodic
@@ -745,7 +757,7 @@ pub(crate) fn apply_hit(
     );
     // vmangos `Unit::DealDamage` neither delays nor cancels a cast or channel for DOT damage.
     if !periodic {
-        crate::spell::pushback_on_damage(ctx, target_guid, attacker_guid);
+        crate::spell::pushback_on_damage(ctx, target_guid, dealer);
     }
     if !target_is_player && attacker.is_some() {
         crate::creatures::tick::critter::hit(ctx, target_guid, attacker_guid);
@@ -947,7 +959,7 @@ pub(crate) fn deal_damage(
 }
 
 fn unit_may_enter_combat_with(ctx: &ReducerContext, attacker_guid: u64, target_guid: u64) -> bool {
-    attacker_guid != target_guid
+    damage_dealer(attacker_guid, target_guid) != target_guid
         && !ctx
             .db
             .game_world_entity()
@@ -1108,7 +1120,7 @@ pub(crate) fn immune_to_environmental_damage(ctx: &ReducerContext, victim: &Worl
 }
 
 // vmangos SPELL_ATTR_EX3_TREAT_AS_PERIODIC, kept in `attributes_ex_3`.
-const SPELL_ATTR_EX3_TREAT_AS_PERIODIC: u32 = 0x0200_0000;
+pub(crate) const SPELL_ATTR_EX3_TREAT_AS_PERIODIC: u32 = 0x0200_0000;
 
 // An Aura tick, or a spell vmangos DealSpellDamage deals as DOT, keeps stealth.
 fn is_periodic(ctx: &ReducerContext, hit: Hit) -> bool {
