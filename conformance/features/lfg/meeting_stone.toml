@@ -10,6 +10,7 @@ scenarios = ["meeting_stone"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/tier1.rs", function = "meeting_stone_matches_its_golden_trace", rung = "durable_module" },
     { path = "module/src/group.rs", function = "a_stone_assignment_preserves_the_earlier_manual_party_on_both_shards", rung = "unit" },
     { path = "module/src/meeting_stone/mod.rs", function = "explicitly_requeuing_a_party_preserves_its_members_solo_reservations", rung = "unit" },
     { path = "module/src/native/member_stats.rs", function = "premade_member_reports_keep_all_three_trees_and_legacy_class_matching", rung = "unit" },
@@ -33,9 +34,3 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_MEETINGSTONE_CHEAT (https://samwhosung.github.io/benilla-re/op/0x294.html)."
-
-[[known_gaps]]
-description = "Not yet compared field by field with meeting_stone; the implementer measures it with tier 1."
-path = "module/src/native/meeting_stone.rs"
-symbol = "receive"
-evidence = "meeting_stone step join_alone; vmangos d9173eca src/game/LFG/LFGHandler.cpp:31 HandleMeetingStoneJoinOpcode (Opcodes.cpp:754)"

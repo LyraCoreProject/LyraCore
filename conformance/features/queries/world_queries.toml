@@ -10,6 +10,7 @@ scenarios = ["world_queries"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/tier1.rs", function = "world_queries_matches_its_golden_trace", rung = "durable_module" },
     { path = "module/src/native/query/discovery.rs", function = "ordinary_item_queries_hide_only_undiscovered_non_stationery_when_restricted", rung = "unit" },
     { path = "module/src/native/locale.rs", function = "logon_locale_selects_the_matching_template_column_or_preserves_base_text", rung = "unit" },
     { path = "importer/src/world_import_locales.rs", function = "creature_names_and_titles_keep_independent_locale_slots", rung = "unit" },
@@ -46,9 +47,3 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_ITEM_QUERY_MULTIPLE (https://samwhosung.github.io/benilla-re/op/0x57.html), CMSG_DBLOOKUP (https://samwhosung.github.io/benilla-re/op/0x2.html), CMSG_QUERY_OBJECT_POSITION (https://samwhosung.github.io/benilla-re/op/0x4.html), CMSG_QUERY_OBJECT_ROTATION (https://samwhosung.github.io/benilla-re/op/0x6.html); CMSG_ZONE_MAP (https://samwhosung.github.io/benilla-re/op/0xa.html) is sent only from unreached code at 0x6738d3."
-
-[[known_gaps]]
-description = "Not yet compared field by field with world_queries; the implementer measures it with tier 1."
-path = "module/src/native/world.rs"
-symbol = "receive"
-evidence = "world_queries all steps; vmangos d9173eca src/game/Handlers/ItemHandler.cpp:269 HandleItemQuerySingleOpcode, :1022 HandleItemNameQueryOpcode; src/game/Handlers/QueryHandler.cpp:113 HandleCreatureQueryOpcode, :134 HandleGameObjectQueryOpcode, :301 SendQueryTimeResponse"
