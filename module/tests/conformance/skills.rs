@@ -942,8 +942,10 @@ fn orc_creation_saves_the_starter_spell_lines_before_first_login() {
         ["guid"]
         .parse()
         .unwrap();
+    // Player.cpp:16858–16907,20539–20619. Login preserves the saved
+    // spell-grant traversal, including the shared buckets for these 13 lines.
     let lines = [
-        26u64, 43, 44, 95, 109, 125, 162, 172, 183, 413, 414, 415, 433,
+        26u64, 95, 43, 433, 44, 109, 172, 162, 183, 413, 414, 415, 125,
     ];
     let expected = lines
         .into_iter()
