@@ -152,11 +152,12 @@ fn a_state_immunity_removes_the_auras_of_its_aura_type_only() {
         &[],
         &[(A_MOD_DAMAGE_TAKEN, T_TARGET_ENEMY, 0, P_RAW, 0)],
     );
-    // A state immunity does not let a feared caster act, so the purged state is a silence.
+    // CheckCasterAuras grants no casting exception for state immunity. Use a
+    // physical ward so Silence allows the cast and the purge can run.
     insert_spell(
         &standalone,
         WARD,
-        &[("attributes_ex", &PURGES_EFFECT)],
+        &[("attributes_ex", &PURGES_EFFECT), ("prevention_type", &2u8)],
         &[(
             A_IMMUNITY,
             T_SELF,
