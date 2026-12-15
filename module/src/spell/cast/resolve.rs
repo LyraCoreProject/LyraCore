@@ -1692,7 +1692,13 @@ impl<'a> CastTargets<'a> {
             || lyracore_shared::guid::is_item(selected);
         let activation = |e: &SpellEffect| e.kind == E_SCRIPTED && e.p1 == 86;
         let mut hits = self.go_units();
-        if !explicit && !self.spell.effects.iter().any(activation) {
+        if !explicit
+            && !self
+                .spell
+                .effects
+                .iter()
+                .any(|e| activation(e) || crate::spell::send_event::targetless(e))
+        {
             return hits;
         }
         hits.retain(|&(unit, _)| {
@@ -1700,6 +1706,8 @@ impl<'a> CastTargets<'a> {
                 e.target != T_GAMEOBJECT
                     && e.kind != E_OPEN_LOCK
                     && !activation(e)
+                    // Spell.cpp:3952 runs a targetless event without a unit.
+                    && !crate::spell::send_event::targetless(e)
                     && self.admitted.contains_key(&(e.effect_index, unit))
             })
         });
