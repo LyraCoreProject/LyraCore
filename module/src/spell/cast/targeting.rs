@@ -2730,8 +2730,9 @@ pub(crate) fn apply_effect(
             }
         }
         EffectKind::Distract => {
-            if let Some(point) = dest {
-                crate::creatures::distraction::distract(ctx, target_guid, point, points);
+            if dest.is_some_and(|point| {
+                crate::creatures::distraction::distract(ctx, target_guid, point, points)
+            }) {
                 return EffectHit::target(69, target_guid);
             }
             EffectHit::none()

@@ -83,8 +83,7 @@ pub(crate) fn distract(
     let Some(mut creature) = entities.guid().find(creature_guid) else {
         return false;
     };
-    if creature.is_player()
-        || creature.dead
+    if creature.dead
         || creature.unit_flags & unit_flags::IN_COMBAT != 0
         || crate::combat::is_engaged(ctx, creature_guid)
         || super::eventai::movement::returning_home(ctx, creature_guid)
@@ -98,6 +97,12 @@ pub(crate) fn distract(
         )
     {
         return false;
+    }
+    // EffectDistract turns players too, but only creatures get a movement timer.
+    if creature.is_player() {
+        super::leg::stop_facing(ctx, &mut creature, (dest.0, dest.1));
+        creature.update(ctx);
+        return true;
     }
     // DistractMovementGenerator::Initialize stands the creature before it turns.
     creature.unit_bytes_1 &= !0xff;
