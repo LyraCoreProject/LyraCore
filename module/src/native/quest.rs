@@ -1003,7 +1003,7 @@ pub(crate) fn changed(
     };
     // A sessionless Group member's quest ids still reach the rest of the Group.
     if !super::has_world_session(ctx, row.character_guid)
-        && crate::group::group_of(ctx, row.character_guid).is_none()
+        && crate::group::active_group_of(ctx, row.character_guid).is_none()
     {
         return;
     }
@@ -1114,7 +1114,7 @@ fn send_log_changes(
 }
 
 fn group_mates(ctx: &ReducerContext, guid: u64) -> Vec<u64> {
-    let Some(membership) = crate::group::group_of(ctx, guid) else {
+    let Some(membership) = crate::group::active_group_of(ctx, guid) else {
         return Vec::new();
     };
     crate::group::members_of(ctx, membership.group_id)
