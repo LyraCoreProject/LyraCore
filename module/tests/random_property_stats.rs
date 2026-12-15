@@ -459,8 +459,18 @@ fn weapon_damage_uses_the_selected_main_off_and_ranged_item() {
     );
     shard.assert_call("debug_set_level", &["1", "1"]);
     let broken_ranged = world_row(&shard);
-    assert_eq!(broken_ranged["sheet_ranged_dmg_min"], "0");
-    assert_eq!(broken_ranged["sheet_ranged_dmg_max"], "0");
+    // The broken wand loses both its damage and its enchant. The default
+    // attack still has Unit's 1..2 range plus two seconds of ranged AP.
+    let power = broken_ranged["sheet_ranged_ap"].parse::<u32>().unwrap() as i32;
+    let bonus = power.max(0) as f32 / 14.0 * 2.0;
+    for (side, base) in [("min", 1.0), ("max", 2.0)] {
+        let key = format!("sheet_ranged_dmg_{side}");
+        let whole = broken_ranged[&key].parse::<f32>().unwrap();
+        let fraction = broken_ranged[&format!("{key}_fraction")]
+            .parse::<f32>()
+            .unwrap();
+        assert_eq!(whole + fraction, base + bonus);
+    }
 
     shard.assert_sql(&format!(
         "UPDATE game_item_template SET inventory_type = 22, subclass = 7 WHERE entry = {ITEM}"
