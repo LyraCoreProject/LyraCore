@@ -219,7 +219,8 @@ pub(crate) trait MotionSink {
     fn movement_blocked(&self, guid: u64) -> bool;
     fn movement_suppressed(&self, guid: u64) -> bool;
     /// `leg` has carried its mover to `at`, where it ends when `landed`.
-    fn follow_leg(&mut self, leg: &LegInFlight, at: Point, landed: bool, moved_ms: u32);
+    /// Returns false if relocation cancelled the leg without reaching its destination.
+    fn follow_leg(&mut self, leg: &LegInFlight, at: Point, landed: bool, moved_ms: u32) -> bool;
     fn halt(&mut self, leg: &LegInFlight, at: Point);
     fn drop_leg(&mut self, guid: u64);
     fn movement_inform(&mut self, guid: u64, arrival: MovementInform) -> bool;
@@ -1038,7 +1039,9 @@ fn advance_legs<W: MotionSink>(w: &mut W, tick: &TickContext) -> usize {
             w.halt(&leg, at);
             continue;
         }
-        w.follow_leg(&leg, at, arrived, tick.now_ms);
+        if !w.follow_leg(&leg, at, arrived, tick.now_ms) {
+            continue;
+        }
         if arrived {
             w.drop_leg(leg.guid);
             if let Some(point) = leg.inform_point {

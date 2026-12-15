@@ -44,6 +44,9 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/combat/inactive_grid.rs", function = "keeping_a_grid_active_does_not_load_it_across_the_extra_cell_margin", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/movement.rs", function = "monster_move_facing_carries_the_angle_and_a_degenerate_single_point_spline", rung = "unit" },
+    { path = "module/tests/quest_gossip_scripts.rs", function = "a_scripted_departure_into_an_unloaded_grid_returns_the_actor_for_later_commands", rung = "durable_module" },
     { path = "importer/src/creature_population.rs", function = "andorovs_native_load_keeps_the_disabled_formation_together", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "both_aurius_triggers_keep_the_fake_death_sequence", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "andorov_failure_targets_each_squad_member_before_the_group_despawn", rung = "unit" },

@@ -617,6 +617,33 @@ impl<'a> CtxWorld<'a> {
         MeleeBody::on_leg(self.ctx, unit, self.leg_of(unit))
     }
 
+    // Map::CreatureCellRelocation and CreatureRespawnRelocation. Core models loaded
+    // grids by the visibility margin around players and active objects.
+    fn unloaded_grid_home(&self, mover: &WorldEntity, at: Point) -> Option<crate::CreatureSpawn> {
+        use crate::combat::{grid_loaded_at, same_grid};
+        use crate::game_creature_spawn;
+
+        if mover.is_player()
+            || mover.owner_guid != 0
+            || same_grid((mover.x, mover.y), (at.x, at.y))
+            || !self.leg_of(mover).is_some_and(|s| s.scripted_point)
+            || self
+                .ctx
+                .db
+                .game_creature_ai_state()
+                .creature_guid()
+                .find(mover.guid)
+                .is_some_and(|s| s.active_object)
+            || grid_loaded_at(self.ctx, mover.map_id, mover.instance_id, at.x, at.y)
+        {
+            return None;
+        }
+        let home = self.ctx.db.game_creature_spawn().guid().find(mover.guid)?;
+        (same_grid((mover.x, mover.y), (home.x, home.y))
+            || grid_loaded_at(self.ctx, mover.map_id, mover.instance_id, home.x, home.y))
+        .then_some(home)
+    }
+
     // Position, grid address and packed cell must change in one entity write.
     fn place(
         &self,
@@ -783,7 +810,7 @@ impl MotionSink for CtxWorld<'_> {
             || eventai::movement::intent(self.ctx, guid).is_some_and(|intent| intent.immobilized)
             || crate::creatures::alterac_command::rooted(self.ctx, guid)
     }
-    fn follow_leg(&mut self, leg: &LegInFlight, at: Point, landed: bool, moved_ms: u32) {
+    fn follow_leg(&mut self, leg: &LegInFlight, at: Point, landed: bool, moved_ms: u32) -> bool {
         self.combat_rows.forget();
         let mover = self.legs.borrow_mut().as_mut().and_then(|legs| {
             if landed && leg.distancing() {
@@ -791,10 +818,20 @@ impl MotionSink for CtxWorld<'_> {
             }
             legs.movers.remove(&leg.guid)
         });
-        if mover.is_some_and(|mover| {
-            tick::leg_write_due(&mover, (at.x, at.y), landed)
-                || crate::aoi::leg_crosses_sight(self.ctx, &mover)
-        }) {
+        let Some(mut mover) = mover else { return true };
+        if tick::leg_write_due(&mover, (at.x, at.y), landed)
+            || crate::aoi::leg_crosses_sight(self.ctx, &mover)
+        {
+            if let Some(home) = self.unloaded_grid_home(&mover, at) {
+                self.drop_leg(mover.guid);
+                eventai::movement::replace_motion(self.ctx, mover.guid);
+                let clock = MoveClock::realm(self.ctx, &mover, moved_ms);
+                mover.place(home.x, home.y, home.z, clock).unexplored();
+                mover.turn(home.orientation);
+                mover.leg_ends_ms = 0;
+                mover.update(self.ctx);
+                return false;
+            }
             let heading = leg.drawn_heading(at, crate::time::now_micros(self.ctx));
             let placed = self.place(leg.guid, at, Some(moved_ms), heading);
             if landed {
@@ -815,6 +852,7 @@ impl MotionSink for CtxWorld<'_> {
                 }
             }
         }
+        true
     }
     fn halt(&mut self, leg: &LegInFlight, at: Point) {
         let heading = leg.drawn_heading(at, crate::time::now_micros(self.ctx));
@@ -1130,13 +1168,13 @@ impl IdleSink for CtxWorld<'_> {
                 .collect();
             if let Some(points) = movement_path::wire_points(&points).filter(|p| !p.is_empty()) {
                 let from = self.point_of(&actor);
-                let length = movement_path::length((from.x, from.y, from.z), &points);
+                let start = (from.x, from.y, from.z);
                 let speed = self.speed_of(guid, if run { Gait::Run } else { Gait::Walk });
                 let course = leg::path_course(
                     self.ctx,
                     actor.map_id,
                     &points,
-                    (length / speed * 1000.0) as u32,
+                    leg::scripted_duration_ms(0, speed, 0.0, start, &points),
                     run,
                 )
                 .authored_path()

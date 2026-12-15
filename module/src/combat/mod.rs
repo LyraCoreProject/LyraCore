@@ -13,7 +13,9 @@ pub(crate) use regeneration::{
 };
 mod folds;
 mod inactive_grid;
-pub(crate) use inactive_grid::{grid_activation_distance, grid_active_at};
+pub(crate) use inactive_grid::{
+    grid_activation_distance, grid_active_at, grid_loaded_at, same_grid,
+};
 mod leash;
 pub(crate) mod queued_strike;
 pub(crate) mod reach;

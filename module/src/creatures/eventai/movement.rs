@@ -525,6 +525,14 @@ pub(crate) fn apply(
             intent.combat_movement_enabled = switch.enabled;
         }
         MovementOperation::SetWalking(mode) => {
+            if matches!(mode, WalkingMode::WalkByDefault | WalkingMode::RunByDefault) {
+                let walking = matches!(mode, WalkingMode::WalkByDefault);
+                let mut creature = creature;
+                if crate::spell::charm::set_walk(&mut creature.movement_flags, walking) {
+                    creature.update(ctx);
+                    crate::native::charm::walk_mode(ctx, creature_guid, walking);
+                }
+            }
             intent.walking = match mode {
                 WalkingMode::RunByDefault => AuthoredWalkingMode::RunByDefault,
                 WalkingMode::WalkByDefault => AuthoredWalkingMode::WalkByDefault,
