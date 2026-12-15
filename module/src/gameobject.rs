@@ -2962,6 +2962,52 @@ pub(crate) fn apply_pick_lock(
     unlock_gameobject(ctx, caster_guid, go_guid, None).map(|_| ())
 }
 
+// Spell.cpp 5657 and 6008. Immunity applies at preparation as well.
+// Busy objects are checked at resolution, after competing casts may have landed.
+pub(crate) fn check_opening_state(
+    ctx: &ReducerContext,
+    guid: u64,
+    go: &GameObject,
+    template: &GameObjectTemplate,
+    resolving: bool,
+) -> Result<(), CastGateRefusal> {
+    if immune_use(ctx, guid, template) {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::DamageImmune,
+            "cannot open this lock while immune",
+        ));
+    }
+    if resolving
+        && opening_busy(
+            template.type_id,
+            || loot_window_open(ctx, go.guid),
+            || crate::native::object::view(ctx, go).is_ok_and(|view| view.flags & 1 != 0),
+        )
+    {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::ChestInUse,
+            "object is already in use",
+        ));
+    }
+    Ok(())
+}
+
+fn opening_busy(kind: u8, looted: impl FnOnce() -> bool, in_use: impl FnOnce() -> bool) -> bool {
+    (kind == go_type::CHEST && looted()) || in_use()
+}
+
+#[test]
+fn opening_checks_looters_only_for_chests_and_in_use_for_every_object() {
+    for (kind, loot, active, expected) in [
+        (go_type::CHEST, true, false, true),
+        (go_type::CHEST, false, false, false),
+        (go_type::BUTTON, true, false, false),
+        (go_type::GOOBER, false, true, true),
+    ] {
+        assert_eq!(opening_busy(kind, || loot, || active), expected);
+    }
+}
+
 /// Returns the object only when this action actually opens the lock.
 pub(crate) fn unlock_gameobject(
     ctx: &ReducerContext,
@@ -2976,9 +3022,7 @@ pub(crate) fn unlock_gameobject(
         };
         CastGateRefusal::other(reason, crate::actor::ActionRefusal::from(refusal).detail)
     })?;
-    if immune_use(ctx, caster_guid, &tmpl) {
-        return Err("cannot open this lock while immune".to_string().into());
-    }
+    check_opening_state(ctx, caster_guid, &go, &tmpl, true)?;
     if tmpl.lock_id == 0 {
         return Err(CastGateRefusal::other(
             CastRefusalReason::AlreadyOpen,
