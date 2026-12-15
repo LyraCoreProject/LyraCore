@@ -964,7 +964,9 @@ fn send_update(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity, updat
             );
         }
         Update::Health => {
-            super::health::send(ctx, new);
+            if !new.is_player() || !crate::combat::regeneration::defer_health(ctx, old, new) {
+                super::health::send(ctx, new);
+            }
         }
         Update::ModelExtents => {
             let extents = crate::creatures::presentation::model_extents(ctx, new);
