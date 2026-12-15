@@ -28,3 +28,28 @@ The shared finisher defect is a missing SMSG_PARTYKILLLOG (501). After 18761, vM
 The [opening audit](opening.md) corrects the earlier missing-cast claims. All seven investigated abilities appear when opening events are included.
 
 For nonattackable creatures, both reference factions reject the harmful spell. The observation rows report the final faction's two recordings, creature create fields, 221 movement during the eight-second window, gossip response and attack refusal. The rejection is enforced by [Spell.cpp](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L5604-L5611) and [Object.cpp](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp#L3745-L3790). When Core permits an attack, later movement and gossip can depend on that combat.
+
+## Reference repeat audit
+
+The [100 original reference pairs](repeats.tsv) were checked again using only the saved captures and the recorder comparator. **All 88 combat pairs had rule differences. All 12 observation pairs were comparator clean.** No pair had a data difference in the comparator's separate classification. Zero data differences does not establish equal gameplay. The following counts overlap and do not assign new verdicts.
+
+| Changed between first and repeat | Draws |
+| --- | ---: |
+| Loot entry, count, property or slot order, excluding money | 71 |
+| Incoming swing sequence by spell, victim state or hit flags, excluding damage amount | 59 |
+| XP packet amounts or presence | 41 |
+| Combat event order or count across incoming swings, non-player spell goes and player cast results | 35 |
+| Non-player 306 list, including opening and summoned actors | 12 |
+| Set of non-player 306 spell IDs | 3 |
+| Player cast result, spell, reason or checkpoint | 1 |
+| Ordered death and kill credit opcodes | 0 |
+
+The 12 changed 306 lists are 3, 9, 16, 23, 38, 39, 40, 44, 59, 86, 87 and 92. Only 38, 44 and 86 use different spell sets. On 23 the first pressure cast succeeds before 6982. The repeat receives 6982 during aggro and refuses pressure with reason 100. The other 23 of 35 combat-order changes keep the same 306 list. The TSV flags are 1 for different and 0 for same. The level flag compares the opening level field. The root flag compares checkpoint and opcode for root and unroot. These are screens, not proof that each differing roll is legal.
+
+### Draw 94 with the corrected client
+
+The [movement proof](../packs/opening.md) is a separate diagnostic reference pair. The frozen pair had 72 differences. The corrected pair has 63 (49 exact-field checks, six extra packets, seven missing packets and one list shape). Both corrected fights deliver 3148 then 6533, both root and unroot the player, both kill with 18761, and both award 236 XP. The first pressure cast 11659 succeeds at +4537 ms before 3148 goes at +4737 ms. The repeat has 3148 at +2715 ms before 11659 succeeds at +3718 ms. The root clears during loot in the first and during death in the repeat. Both fights contain eight swing packets. Money is 257 and 171, within entry 781's range 78–388. The first also gives one 2728, an optional 0.9675% row in creature_loot_template 781. The repeat gives no item.
+
+[Matches in effect, rates checked separately](../../RULES.md#matches-in-effect-rates-checked-separately) requires each realized path to satisfy its own eligibility, timers, targets, order and consequences. List 7810 allows initial delays of 5–7 seconds and 1–10 seconds for 3148 and 6533 respectively. The exact engagement time before the opening is unknown. The pressure timestamps alone cannot verify either timer. The rule does not allow ignoring all 63 differences or choosing whichever reference matches Core. An unproved alternative stays unresolved. A deterministic violation that is independent of the differing roll still decides a mismatch. Both original references require a dead attacker stop on 94, and frozen Core fails it. No frozen mismatch relies on selecting a favorable outcome from two different branches.
+
+For sample 2, freeze the branch decision before drawing. Record both realized paths, identify independent invariants, and require evidence for each allowed alternative. Compare a replay against the consequences of its own legal rolls, without swapping the first reference. If the branch cannot be verified and no independent violation decides the draw, report unresolved. Report rate coverage separately.
