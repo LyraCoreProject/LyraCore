@@ -1903,3 +1903,63 @@ fn conflagrate_requires_and_consumes_only_the_casters_immolate() {
     assert_eq!(remaining.len(), 1);
     assert_eq!(number::<u64>(&remaining[0], "caster_guid"), owner.pet());
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pet_checks_combat_before_an_invalid_self_target() {
+    let mut hunter = owner("pet-command-combat-before-target");
+    hunter.tame();
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_spell SET attributes = 268435456 WHERE spell_id = {BITE}"
+    ));
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {} WHERE guid = {}",
+        unit_flags::IN_COMBAT,
+        hunter.pet()
+    ));
+    let mut tail = BITE.to_le_bytes().to_vec();
+    tail.extend_from_slice(&0u16.to_le_bytes());
+    let mut cleared = BITE.to_le_bytes().to_vec();
+    cleared.extend_from_slice(&hunter.pet().to_le_bytes());
+    assert_eq!(
+        hunter.send(CMSG_PET_CAST_SPELL, hunter.pet_request(&tail)),
+        Err(vec![
+            pet_cast_failed(BITE, 0x00),
+            (SMSG_CLEAR_COOLDOWN, cleared)
+        ])
+    );
+    assert_eq!(hunter.focus(), MAX_FOCUS);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pet_cannot_pay_a_spell_cost_from_an_absent_energy_pool() {
+    let mut hunter = owner("pet-absent-energy");
+    hunter.tame();
+    let boar = hunter.wild_boar();
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_spell SET power_type = 3 WHERE spell_id = {BITE}"
+    ));
+    assert_eq!(
+        hunter.press(button(BITE, ACT_DISABLED), boar),
+        Err(vec![pet_cast_failed(BITE, SPELL_FAILED_NO_POWER)])
+    );
+    assert_eq!(hunter.focus(), MAX_FOCUS);
+    assert!(!hunter.on_cooldown(BITE));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pet_inside_minimum_combat_range_is_too_close() {
+    let mut hunter = owner("pet-minimum-range");
+    hunter.tame();
+    let boar = hunter.wild_boar();
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_spell SET min_range_yd = 25 WHERE spell_id = {BITE}"
+    ));
+    assert_eq!(
+        hunter.press(button(BITE, ACT_DISABLED), boar),
+        Err(vec![pet_cast_failed(BITE, 0x76)])
+    );
+    assert_eq!(hunter.focus(), MAX_FOCUS);
+}
