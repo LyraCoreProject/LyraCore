@@ -1,5 +1,4 @@
 schema_version = 1
-known_gaps = []
 id = "world_loot"
 system = "loot"
 scope = "A loot source applies item conditions, counts and source type."
@@ -64,3 +63,9 @@ symbol = "LootTemplate::Process"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "The native Pick Pocket collection and subsequent corpse loot sequence returns LOOT_ERROR_DIDNT_KILL instead of the expected loot window on Argus."
+path = "module/src/native/loot.rs"
+symbol = "receive"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
