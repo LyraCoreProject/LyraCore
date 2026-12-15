@@ -10,3 +10,33 @@ vMaNGOS [Spell.cpp lines 5307–5309](https://github.com/vmangos/core/blob/d9173
 | 2 | 8004 Lesser Healing Wave | cast, SMSG_UPDATE_OBJECT (169) field_23, mana | 2440 | 2335 |
 
 Both sides acknowledged sitting. Core completed the seated cast during the stand checkpoint. The player paid the 105 mana cost twice. The two reference captures first differed only in the legal noncritical heal amounts 193 and 191. The amount varies independently of the refusal.
+
+## Other seated casts
+
+Both references rejected each seated request before the positive action. The comparison is decided by that deterministic refusal. Hunter hit rolls and subsequent enemy actions do not enter this decision.
+
+| Draw | Spell | Reference and Core |
+| --- | --- | --- |
+| 1 | 20914 Blessing of Sanctuary | Seated SMSG_CAST_RESULT (304) result 2 reason 62 expected, got result 0 without a reason. Spell.cpp:5307–5309. |
+| 3 | 14290 Multi-Shot | Seated SMSG_CAST_RESULT (304) result 2 reason 62 expected, got result 0 without a reason. Spell.cpp:5307–5309. |
+| 6 | 15632 Distracting Shot | Seated SMSG_CAST_RESULT (304) result 2 reason 62 expected, got result 0 without a reason. Spell.cpp:5307–5309. |
+| 15 | 14283 Arcane Shot | Seated SMSG_CAST_RESULT (304) result 2 reason 62 expected, got result 0 without a reason. Spell.cpp:5307–5309. |
+
+## Item casts identify the character as the item
+
+The first GUID in [spell start](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L4510-L4516) and [spell go](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L4544-L4550) identifies the item. The unit GUID separately identifies the caster. The invalid spell slot refusal binds the item on each side before the valid cast. Mapping both the player and item to one GUID violates consistent renaming.
+
+| Draw | Spell | Reference and Core |
+| --- | --- | --- |
+| 9 | 2555 Recipe: Cooked Crab Claw | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387978 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
+| 13 | 16695 Plans: Runic Plate Shoulders | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387956 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
+| 17 | 15866 Recipe: Mystery Stew | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387939 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
+| 19 | 2553 Recipe: Goretusk Liver Pie | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387977 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
+
+## Creature tracking
+
+[HandleAuraTrackCreatures](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp#L2918-L2920) changes the tracking mask. Both spells have aura type 44 with misc values 1 and 5.
+
+| Draw | Spell | Reference and Core |
+| --- | --- | --- |
+| 10 | 19882 Track Giants | SMSG_UPDATE_OBJECT (169) field_1104 expected 1 then 16, absent both times. Aura 19882 should replace 1494 in field_47, Core adds field_48. SpellAuras.cpp:2918–2920. |
