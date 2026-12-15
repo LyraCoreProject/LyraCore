@@ -22,3 +22,9 @@ The [protocol](../protocol.md) treats incomplete observations and ambiguous refe
 
 * Draw 5 ends its 500 ms reward window exactly when Core reports field 26 at 80. Neither recording shows this tick. The trace ends before the 100 ms tolerance beyond the boundary can be checked.
 * Draw 8 has a 500 ms reward window. Both recordings include the start of spell 25770. Its quest-end script has a one-second delay. The reference schedules on whole game seconds in `Maps/Map.cpp:2540`. Seeing the cast within 500 ms is possible. Its absence in that window cannot establish that the deadline was missed.
+
+## Replacement object correction
+
+The initial draw 17 pack omitted the template, query and script-start rows emitted for a reward replacement referenced in Module code. The invalid attempt and one diagnostic both lost the world session. The diagnostic recorded a CREATE failure for the missing template and a native disconnect during reward processing. The WebSocket stayed open until client teardown. The [attempt digests](corrections.tsv) retain the original, diagnostic, new opening check and first valid comparison. Only the last contributes to the score. The replacement pack had the same opening and login hashes. Both the receipt and the replacement arrived, with no destruction of the original giver.
+
+The spawn check covered 100 packs against both captures, the source dependency lists, spell summons and the scripted replacements. Later visibility of ordinary road spawns was checked separately from new summons.
