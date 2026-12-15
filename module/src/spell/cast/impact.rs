@@ -381,7 +381,13 @@ impl PendingSpellImpact {
         }
     }
 
-    fn raise_proc(&self, ctx: &ReducerContext, spell: &LoadedSpell, harmful: bool, result: u32) {
+    fn raise_proc(
+        &self,
+        ctx: &ReducerContext,
+        spell: &LoadedSpell,
+        harmful: bool,
+        result: proc::CastHit,
+    ) {
         if self.can_trigger {
             proc::run_no_damage_cast_pass(
                 ctx,
@@ -539,8 +545,8 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
         .as_ref()
         .filter(|_| impact.carries_damage || landed != 0)
     {
-        if !impact.carries_damage && proc::non_damaging_control_hit(spell, landed) {
-            impact.raise_proc(ctx, spell, harmful, proc::PROC_EX_NORMAL_HIT);
+        if !impact.carries_damage {
+            impact.raise_proc(ctx, spell, harmful, proc::CastHit::Landed(landed));
         }
         let hdr = &spell.header;
         super::resolve::on_unit_hit(ctx, impact.caster_guid, impact.target_guid, spell);
@@ -712,7 +718,12 @@ fn answer_immune_impact(
         let unblocked = u32::try_from(impact.after_resist).unwrap_or(0);
         log_impact_damage(ctx, impact, 0, unblocked.saturating_add(impact.resisted), 0);
     }
-    impact.raise_proc(ctx, spell, harmful, proc::PROC_EX_IMMUNE);
+    impact.raise_proc(
+        ctx,
+        spell,
+        harmful,
+        proc::CastHit::Refused(proc::PROC_EX_IMMUNE),
+    );
     if !harmful {
         return;
     }

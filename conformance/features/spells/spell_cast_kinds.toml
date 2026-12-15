@@ -2867,3 +2867,13 @@ description = "Effect 63 can change threat and report success on player-owned pe
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_threat_effect"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "active_casts_do_not_double_direct_damage_or_count_mana_shields"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/periodic_ticks.rs"
+function = "a_dot_and_its_refresh_each_trigger_one_spell_hit_before_the_first_tick"
+rung = "durable_module"
