@@ -10,7 +10,6 @@ scenarios = ["remote_camera"]
 deliberate_deviations = []
 prerequisites = []
 
-known_gaps = []
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -29,3 +28,15 @@ rung = "unit"
 path = "module/src/aoi.rs"
 function = "far_sight_switches_grids_without_forgetting_the_bound_target"
 rung = "unit"
+
+[[known_gaps]]
+description = "The early far sight handler consumes Bind Sight camera switches before the bound unit can return the view to the player or restore it."
+path = "module/src/native/world.rs"
+symbol = "receive"
+evidence = "vmangos d9173eca MiscHandler.cpp:1138-1155"
+
+[[known_gaps]]
+description = "A ground Far Sight focus is created as a dynamic object but looked up as a unit. Its owner never receives PLAYER_FARSIGHT."
+path = "module/src/aoi.rs"
+symbol = "viewpoint"
+evidence = "vmangos d9173eca SpellEffects.cpp:2663-2682"
