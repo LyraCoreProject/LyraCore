@@ -506,7 +506,13 @@ pub(super) fn enter_character(
     });
     let movement = carrier.and_then(|_| super::transport::passenger_movement(ctx, &live));
     if let (Some(index), Some(movement)) = (carrier, movement) {
-        super::visibility::create(ctx, connection.connection_id, &grants.remove(index), false)?;
+        super::visibility::create(
+            ctx,
+            connection.connection_id,
+            &grants.remove(index),
+            false,
+            Some(entry),
+        )?;
         self_create
             .set_passenger_movement(&movement)
             .map_err(|error| error.to_string())?;
@@ -550,7 +556,7 @@ pub(super) fn enter_character(
 
     // Relays find the Character through its `game_native_player` row, so they follow its insert.
     for grant in grants {
-        super::visibility::create(ctx, connection_id, &grant, false)?;
+        super::visibility::create(ctx, connection_id, &grant, false, Some(entry))?;
     }
     if entry == crate::character::WorldEntry::Login {
         crate::character::resume_login(ctx, guid)?;
@@ -560,6 +566,9 @@ pub(super) fn enter_character(
         if entered_new_zone(previous_zone, live.zone_id) {
             super::environment::enter_zone(ctx, connection_id, &live);
         }
+        // HandleMoveWorldportAckOpcode processes delayed Honorless Target only
+        // after the destination CREATEs, battleground raid and UpdateZone.
+        crate::pvp::landed(ctx, guid);
     }
     if carrier.is_none() {
         crate::transport::rejoin(ctx, guid);

@@ -1080,7 +1080,7 @@ pub(crate) fn apply_player_login(
         crate::creatures::restore_hunter_pet(ctx, character_guid);
         crate::battleground::restore_port_pet(ctx, character_guid);
     }
-    if entry == WorldEntry::WorldPort || refused.is_some() {
+    if entry == WorldEntry::Login && refused.is_some() {
         crate::pvp::landed(ctx, character_guid);
     }
     crate::hooks::fire_on_login(ctx, &crate::hooks::LoginPayload { character_guid });

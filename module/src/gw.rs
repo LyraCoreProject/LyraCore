@@ -619,6 +619,8 @@ fn enter_world(
     crate::character::apply_player_login(ctx, &account, character_guid, entry)?;
     if entry == crate::character::WorldEntry::Login {
         crate::character::resume_login(ctx, character_guid)?;
+    } else {
+        crate::pvp::landed(ctx, character_guid);
     }
     Ok(())
 }
