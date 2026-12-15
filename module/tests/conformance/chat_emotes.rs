@@ -937,13 +937,11 @@ fn strict_enchant_links_accept_translations_only_for_the_named_spell() {
     }
 }
 
-fn channel_notices(own: &mut ReducerConnection, opcode: u16, body: &str) -> Vec<Vec<u8>> {
-    own.call("native_world_receive", json!([opcode, body.as_bytes()]))
-        .unwrap()
-        .packets()
-        .iter()
-        .filter(|packet| packet.opcode == Some(0x99))
-        .map(|packet| packet.body.clone())
+fn channel_notices(own: &mut ReducerConnection, opcode: u32, body: &str) -> Vec<Vec<u8>> {
+    // Replay refusals through native_world_reply just as the Host does.
+    super::buy_in_slot::request(own, opcode, body.as_bytes().to_vec())
+        .into_iter()
+        .filter_map(|(opcode, body)| (opcode == 0x99).then_some(body))
         .collect()
 }
 
