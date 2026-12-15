@@ -641,7 +641,6 @@ pub(crate) fn do_reset_talents(
         trainer_guid,
         crate::npc_interaction::NpcService::Trainer,
     )?;
-    crate::spell::remove_feign_death(ctx, character_guid);
 
     let learned = ctx.db.game_character_talent();
     let rows: Vec<_> = learned.by_character().filter(&character_guid).collect();

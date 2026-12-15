@@ -244,16 +244,43 @@ fn alive(entity: &WorldEntity) -> bool {
 }
 
 // Player::CanInteractWithNPC uses IsWithinDistInMap with both bounding radii.
-fn gossip_in_range(distance_sq: f32, npc_radius: f32, player_radius: f32) -> bool {
+pub(crate) fn within_interaction_distance(
+    distance_sq: f32,
+    npc_radius: f32,
+    player_radius: f32,
+) -> bool {
     let limit = 5.0 + (npc_radius + player_radius);
     distance_sq < limit * limit
 }
 
 #[test]
 fn gossip_refuses_the_exact_five_yard_boundary_between_models() {
-    assert!(gossip_in_range(5.99_f32.powi(2), 0.75, 0.25));
-    assert!(!gossip_in_range(36.0, 0.75, 0.25));
-    assert!(!gossip_in_range(30.0_f32.powi(2), 0.75, 0.25));
+    assert!(within_interaction_distance(5.99_f32.powi(2), 0.75, 0.25));
+    assert!(!within_interaction_distance(36.0, 0.75, 0.25));
+    assert!(!within_interaction_distance(30.0_f32.powi(2), 0.75, 0.25));
+}
+
+pub(crate) fn in_range(ctx: &ReducerContext, actor: &WorldEntity, npc: &WorldEntity) -> bool {
+    within_interaction_distance(
+        crate::world::distance_sq(ctx, actor, npc),
+        crate::combat::reach::bounding_radius(ctx, npc),
+        crate::combat::reach::bounding_radius(ctx, actor),
+    )
+}
+
+pub(crate) fn player_blocked(ctx: &ReducerContext, guid: u64) -> bool {
+    crate::taxi::is_in_flight(ctx, guid) || crate::spell::cannot_react_or_lost_control(ctx, guid)
+}
+
+fn npc_blocked(flags: u32, charmed: bool) -> bool {
+    flags & (unit_flags::IN_COMBAT | unit_flags::NOT_SELECTABLE) != 0 || charmed
+}
+
+#[test]
+fn service_refuses_fighting_and_charmed_npcs_but_allows_owned_pets() {
+    assert!(npc_blocked(unit_flags::IN_COMBAT, false));
+    assert!(npc_blocked(0, true));
+    assert!(!npc_blocked(0, false));
 }
 
 fn refusal(
@@ -275,22 +302,17 @@ fn refusal(
     if alive(actor) && invisible_to_living(ctx, npc) {
         return Some(NpcGate::NpcAbsent);
     }
-    if npc.unit_flags & unit_flags::NOT_SELECTABLE != 0 {
+    if npc_blocked(
+        npc.unit_flags,
+        crate::spell::charm::is_charmed(ctx, npc.guid),
+    ) || player_blocked(ctx, actor.guid)
+    {
         return Some(NpcGate::NotSelectable);
     }
     if !crate::helpers::in_same_partition(npc, actor.map_id, actor.instance_id) {
         return Some(NpcGate::OtherMap);
     }
-    let distance_sq = crate::world::distance_sq(ctx, actor, npc);
-    let in_range = match service {
-        NpcService::Gossip => gossip_in_range(
-            distance_sq,
-            crate::combat::reach::bounding_radius(ctx, npc),
-            crate::combat::reach::bounding_radius(ctx, actor),
-        ),
-        _ => distance_sq <= INTERACTION_RANGE_SQ,
-    };
-    if !in_range {
+    if !in_range(ctx, actor, npc) {
         return Some(NpcGate::OutOfRange);
     }
     if crate::reputation::npc_refuses_service(ctx, npc, actor) {

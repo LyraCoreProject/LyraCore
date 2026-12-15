@@ -221,8 +221,7 @@ path = "conformance/tests/test_audit.py"
 function = "test_reconnect_flight_starts_with_fine_weather_in_both_zones"
 rung = "unit"
 
-[[known_gaps]]
-description = "Flight master activation and non-gossip NPC services accept a flat ten yards instead of five yards between model edges."
+[[tests]]
 path = "module/src/taxi.rs"
-symbol = "flight_master_gate"
-evidence = "vmangos d9173eca Player.cpp:2524 and Object.cpp:1738-1751"
+function = "flight_master_checks_five_yards_between_model_edges"
+rung = "unit"

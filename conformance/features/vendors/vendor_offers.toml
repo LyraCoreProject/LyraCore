@@ -9,7 +9,11 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["vendor_offers"]
 deliberate_deviations = []
 prerequisites = []
+known_gaps = []
 tests = [
+    { path = "module/tests/conformance/buy_in_slot.rs", function = "a_vendor_refuses_the_list_and_preserves_feign_death", rung = "durable_module" },
+    { path = "module/tests/conformance/buy_in_slot.rs", function = "listing_a_missing_vendor_returns_the_empty_sell_error", rung = "durable_module" },
+    { path = "module/tests/conformance/buy_in_slot.rs", function = "browsing_pauses_a_roaming_vendor_for_three_minutes", rung = "durable_module" },
     { path = "module/tests/conformance/buy_in_slot.rs", function = "vendor_visibility_checks_race_pickup_class_and_vendor_rank", rung = "durable_module" },
     { path = "module/tests/conformance/buy_in_slot.rs", function = "vendor_lists_only_the_first_128_visible_offers_before_reading_stock", rung = "durable_module" },
     { path = "importer/src/world_import_items_tests.rs", function = "vendor_stock_import_retains_direct_and_shared_restock_policies", rung = "unit" },
@@ -23,21 +27,3 @@ symbol = "ObjectMgr::LoadVendors"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Vendor and other NPC requests proceed after a successful Feign Death or loss of control, and can strip the feign instead of refusing service."
-path = "module/src/npc_interaction.rs"
-symbol = "refusal"
-evidence = "vmangos d9173eca Player.cpp:2477 and UnitDefines.h UNIT_STATE_CAN_NOT_REACT_OR_LOST_CONTROL"
-
-[[known_gaps]]
-description = "A failed list request rolls back silently instead of returning the missing-vendor sell error."
-path = "module/src/native/economy.rs"
-symbol = "vendor"
-evidence = "vmangos d9173eca ItemHandler.cpp:701-710"
-
-[[known_gaps]]
-description = "A patrolling vendor walks away while a Character browses its offers."
-path = "module/src/native/economy.rs"
-symbol = "vendor"
-evidence = "vmangos d9173eca ItemHandler.cpp:716-718"

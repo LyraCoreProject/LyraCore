@@ -229,7 +229,6 @@ fn visit_vendor(
     vendor_guid: u64,
 ) -> Result<(), NpcRefusal> {
     crate::npc_interaction::gate(ctx, player_guid, vendor_guid, NpcService::Vendor)?;
-    crate::spell::remove_feign_death(ctx, player_guid);
     Ok(())
 }
 

@@ -33,8 +33,24 @@ pub(super) fn vendor(
     menu_mask: u32,
 ) -> Result<(), Refusal> {
     const MAX_VENDOR_ITEMS: usize = 128;
-    let (character, npc) = interaction(ctx, guid, npc, NpcService::Vendor)?;
-    crate::spell::remove_feign_death(ctx, guid);
+    let character = super::settled_actor(ctx, guid)?;
+    if character.dead || character.health == 0 {
+        return Ok(());
+    }
+    let Ok(npc) = crate::npc_interaction::serving_npc(ctx, &character, npc, NpcService::Vendor)
+    else {
+        return Ok(super::send(
+            ctx,
+            connection,
+            ServerOpcodeMessage::SMSG_SELL_ITEM(Box::new(codec::build_sell_item_refusal(
+                0,
+                0,
+                SellItemResult::CantFindVendor,
+            ))),
+            false,
+        )?);
+    };
+    crate::creatures::eventai::movement::pause_for_interaction(ctx, &npc);
     crate::spell::interrupt_on_npc_interaction(ctx, guid);
     // Player::OnGossipSelect treats a zero mask as VENDOR_MENU_ALL.
     const NORMAL: u32 = 1;
