@@ -343,6 +343,19 @@ fn spend_use(ctx: &ReducerContext, guid: u64, limit: u32) -> bool {
 pub struct GameObjectUnlocked {
     #[primary_key]
     pub go_guid: u64,
+    #[default(Vec::new())]
+    pub skilled_players: Vec<u64>,
+}
+
+impl GameObjectUnlocked {
+    // Spell::EffectOpenLock adds the player to the spawn's skill-up list only on success.
+    fn try_skill(&mut self, player: u64, gain: impl FnOnce() -> bool) -> bool {
+        if self.skilled_players.contains(&player) || !gain() {
+            return false;
+        }
+        self.skilled_players.push(player);
+        true
+    }
 }
 
 #[table(
@@ -2969,8 +2982,21 @@ pub(crate) fn unlock_gameobject(
         ));
     }
     let climb = if let Some((effect, item)) = cast {
-        crate::items::object_opening(ctx, caster_guid, effect, tmpl.lock_id, item)
-            .map_err(|reason| CastGateRefusal::other(reason, "this spell cannot open the lock"))?
+        crate::items::object_opening(
+            ctx,
+            caster_guid,
+            effect,
+            tmpl.lock_id,
+            item,
+            item.is_none()
+                && ctx
+                    .db
+                    .game_spell()
+                    .spell_id()
+                    .find(effect.spell_id)
+                    .is_some_and(|spell| spell.cast_time_ms > 0),
+        )
+        .map_err(|reason| CastGateRefusal::other(reason, "this spell cannot open the lock"))?
     } else {
         let mut satisfied = false;
         let mut climb: Option<(u32, u32)> = None;
@@ -2997,22 +3023,24 @@ pub(crate) fn unlock_gameobject(
         }
         climb
     };
-    if ctx
-        .db
-        .game_gameobject_unlocked()
-        .go_guid()
-        .find(go_guid)
-        .is_some()
-    {
-        return Ok(None);
+    let locks = ctx.db.game_gameobject_unlocked();
+    let existing = locks.go_guid().find(go_guid);
+    let first = existing.is_none();
+    let mut lock = existing.unwrap_or_else(|| GameObjectUnlocked {
+        go_guid,
+        skilled_players: Vec::new(),
+    });
+    let gained = climb.is_some_and(|(line, required)| {
+        lock.try_skill(caster_guid, || {
+            crate::skill::gain_lock_skill(ctx, caster_guid, line, required)
+        })
+    });
+    if first {
+        locks.insert(lock);
+    } else if gained {
+        locks.go_guid().update(lock);
     }
-    ctx.db
-        .game_gameobject_unlocked()
-        .insert(GameObjectUnlocked { go_guid });
-    if let Some((line, required)) = climb {
-        crate::skill::gain_lock_skill(ctx, caster_guid, line, required);
-    }
-    Ok(Some(go))
+    Ok(first.then_some(go))
 }
 
 pub(crate) fn request_use_gameobject(
@@ -4135,6 +4163,19 @@ fn clear_placements(ctx: &ReducerContext) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_spawn_allows_one_successful_skill_gain_per_player() {
+        let mut lock = GameObjectUnlocked {
+            go_guid: 1,
+            skilled_players: vec![],
+        };
+        assert!(!lock.try_skill(7, || false));
+        assert!(lock.try_skill(7, || true));
+        assert!(!lock.try_skill(7, || panic!("already gained")));
+        assert!(lock.try_skill(8, || true));
+        assert_eq!(lock.skilled_players, [7, 8]);
+    }
 
     #[test]
     fn unlocking_effects_match_their_own_lock_slot_and_skill_line() {

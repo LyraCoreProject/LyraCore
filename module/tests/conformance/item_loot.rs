@@ -2031,9 +2031,7 @@ fn a_fully_looted_chest_disappears_at_its_release_and_respawns_its_delay_later()
             && body == &wire_guid(chest).to_le_bytes()));
     assert_eq!(stage.loot_rows(chest), 0);
 
-    stage
-        .shard
-        .insert_row("game_gameobject_unlocked", &[("go_guid", &chest)]);
+    // Opening the chest installed its lock state before the despawn.
     stage.force_due(chest);
 
     assert_eq!(stage.chest_row(chest), ("0".to_string(), 0));
