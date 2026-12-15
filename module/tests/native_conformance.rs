@@ -602,6 +602,118 @@ fn operator_connection_enters_world_and_receives_pong() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn guild_note_errors_use_the_normalized_target_and_ignore_empty_names() {
+    let (shard, guid, _) = fixture("guild-note-names");
+    let create = json!({"gmCreate": {
+        "leader_guid": guid, "leader_name": "Conformance", "leader_team": 469,
+        "leader_realm_account": guid, "gm_level": 1, "name": "Note Guild"
+    }});
+    shard.assert_call(
+        "realm_guild_op",
+        &[&lyracore_test_support::actor(guid), &create.to_string()],
+    );
+    let mut connection = enter(&shard, guid);
+    for opcode in [0x234, 0x235] {
+        let mut edit = |name: &str| {
+            let body = format!("{name}\0Note\0").into_bytes();
+            buy_in_slot::request(&mut connection, opcode, body)
+        };
+        assert!(!edit("").iter().any(|(op, _)| *op == 0x93));
+        let packets = edit("aBSent");
+        let (_, body) = packets.iter().find(|(op, _)| *op == 0x93).unwrap();
+        assert_eq!(&body[4..11], b"Absent\0");
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn guild_windows_require_a_nearby_vendor_out_of_combat() {
+    use buy_in_slot::{request, stage};
+    use lyracore_shared::constants::{npc_flags, unit_flags};
+
+    let (shard, mut connection, guid, npc) = stage("guild-window-reach");
+    let flags = npc_flags::PETITIONER | npc_flags::TABARDDESIGNER;
+    let x = shard.query_rows(&format!(
+        "SELECT x FROM game_world_entity WHERE guid = {guid}"
+    ))[0]["x"]
+        .parse::<f32>()
+        .unwrap();
+    for (distance, state, visible) in [
+        (9.0, 0, false),
+        (1.0, unit_flags::IN_COMBAT, false),
+        (1.0, 0, true),
+    ] {
+        shard.assert_sql(&format!("UPDATE game_world_entity SET npc_flags = {flags}, unit_flags = {state}, x = {} WHERE guid = {npc}", x + distance));
+        for (opcode, reply) in [(0x1bb, 0x1bc), (0x1f2, 0x1f2)] {
+            let packets = request(&mut connection, opcode, npc.to_le_bytes().to_vec());
+            assert_eq!(packets.iter().any(|(op, _)| *op == reply), visible);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn only_buying_a_charter_needs_a_petitioner_who_also_designs_tabards() {
+    use buy_in_slot::{money, request, stage};
+    use lyracore_shared::constants::npc_flags::{PETITIONER, TABARDDESIGNER};
+
+    let (shard, mut connection, guid, npc) = stage("charter-list-flags");
+    let list = npc.to_le_bytes().to_vec();
+    let mut buy = list.clone();
+    buy.extend([0; 12]);
+    buy.extend(b"Night Watch\0");
+    buy.extend([0; 51]);
+    let flags = |value: u32| {
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET npc_flags = {value} WHERE guid = {npc}"
+        ));
+    };
+    flags(TABARDDESIGNER);
+    assert!(!request(&mut connection, 0x1bb, list.clone())
+        .iter()
+        .any(|(op, _)| *op == 0x1bc));
+    flags(PETITIONER);
+    request(&mut connection, 0x1bd, buy);
+    assert_eq!(money(&shard, guid), "50000");
+    assert!(request(&mut connection, 0x1bb, list.clone())
+        .iter()
+        .any(|(op, body)| *op == 0x1bc && body.starts_with(&list)));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn feign_death_blocks_guild_purchases_before_debit() {
+    use buy_in_slot::{feign_death, money, request, stage};
+    use lyracore_shared::constants::npc_flags::{PETITIONER, TABARDDESIGNER};
+
+    for (name, opcode) in [("charter-feign", 0x1bd), ("emblem-feign", 0x1f1)] {
+        let (shard, mut connection, guid, npc) = stage(name);
+        let held = feign_death(&shard, guid);
+        assert!(held());
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET npc_flags = {} WHERE guid = {npc}",
+            PETITIONER | TABARDDESIGNER
+        ));
+        let mut body = npc.to_le_bytes().to_vec();
+        if opcode == 0x1bd {
+            body.extend([0; 12]);
+            body.extend(b"Night Watch\0");
+            body.extend([0; 51]);
+            shard.assert_call("debug_set_money", &[&guid.to_string(), "0"]);
+        } else {
+            body.extend([0; 20]);
+        }
+        let before = money(&shard, guid);
+        let packets = request(&mut connection, opcode, body);
+        assert!(held());
+        assert_eq!(money(&shard, guid), before);
+        assert!(!packets.iter().any(|(op, _)| *op == 0x1a5));
+        assert!(!packets.contains(&(0x1f1, 0u32.to_le_bytes().to_vec())));
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn guild_queries_at_selection_return_the_unbought_emblem_or_a_command_error() {
     let (shard, guid, _) = fixture("native-guild-query");
     let create = json!({"gmCreate": {
