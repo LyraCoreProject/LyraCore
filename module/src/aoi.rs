@@ -1011,11 +1011,13 @@ fn unit_viewers<'a>(
     ctx: &'a ReducerContext,
     entity: &WorldEntity,
 ) -> Box<dyn Iterator<Item = AoiViewer> + 'a> {
-    if entity.visibility_milliyards != 0 {
-        Box::new(map_viewers(ctx, entity.map_id, entity.instance_id))
-    } else {
-        sight_viewers(ctx, entity.map_id, entity.instance_id, entity.cell)
-    }
+    let span = unit_span(entity.map_id, entity.visibility_milliyards);
+    viewers_in_span(ctx, entity.map_id, entity.instance_id, entity.cell, span)
+}
+
+fn unit_span(map: u32, milliyards: u32) -> i32 {
+    let distance = creature_range(map, milliyards, true).max(flight_range(true, true, 0.));
+    sight_span(map).max(((distance + AOI_HYSTERESIS_YD) / GRID_CELL_SIZE).ceil() as i32 + 1)
 }
 
 pub(crate) fn sight_viewers(
@@ -1024,9 +1026,19 @@ pub(crate) fn sight_viewers(
     instance_id: u64,
     cell: i64,
 ) -> Box<dyn Iterator<Item = AoiViewer> + '_> {
-    let span = sight_span(map_id);
-    // Avoid a seek per empty cell on small realms, especially during creature movement.
-    if ctx.db.game_aoi_viewer().count() < 32 {
+    viewers_in_span(ctx, map_id, instance_id, cell, sight_span(map_id))
+}
+
+fn viewers_in_span(
+    ctx: &ReducerContext,
+    map_id: u32,
+    instance_id: u64,
+    cell: i64,
+    span: i32,
+) -> Box<dyn Iterator<Item = AoiViewer> + '_> {
+    // For exceptionally long ranges a scan costs less than probing empty cells.
+    let width = 2 * span as u64 + 1;
+    if ctx.db.game_aoi_viewer().count() < 32.max(width * width / 4) {
         let (x, y) = grid_cell_of_id(cell);
         return Box::new(map_viewers(ctx, map_id, instance_id).filter(move |v| {
             let (vx, vy) = grid_cell_of_id(v.cell);
@@ -1345,6 +1357,16 @@ mod tests {
         viewer.switch_view(0, true, body, remote);
         assert!(!viewer.remote);
         assert_eq!(viewer.cell, body);
+    }
+
+    #[test]
+    fn custom_visibility_keeps_the_map_floor_and_covers_distant_held_targets() {
+        for map in [0, 33, 489] {
+            assert_eq!(unit_span(map, 1000), sight_span(map));
+            let span = unit_span(map, 550_000);
+            assert!(span > sight_span(map));
+            assert!(span as f32 * GRID_CELL_SIZE >= 550. + AOI_HYSTERESIS_YD + GRID_CELL_SIZE);
+        }
     }
 
     #[test]

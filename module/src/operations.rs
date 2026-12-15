@@ -2,13 +2,11 @@ use spacetimedb::{log, reducer, ReducerContext, Table};
 
 use crate::game_world_entity;
 use crate::{game_auction, game_auction_expiry, game_aura, game_spell, AuctionExpiry};
-use crate::{game_combat_event, game_spell_cast_event, game_spell_impact_event};
 
 #[reducer]
 pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     crate::items::discard_legacy_buyback(ctx);
-    let retired_motion_rows = crate::motion::empty_retired_tables(ctx);
     let stealth_remnants = crate::spell::shed_stealth_remnants(ctx);
     let absent_unit_auras = crate::spell::shed_absent_unit_auras(ctx);
     crate::spell::repair_cast_auras(ctx);
@@ -44,7 +42,6 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
     let summoned_copies = crate::gameobject::link_summoned_copies(ctx);
     let area_aura_sources = crate::spell::area_aura::record_existing_sources(ctx);
     let ground_area_effects = crate::spell::ground_area::repair_persistent_area_effects(ctx);
-    let retired_rows = empty_retired_tables(ctx);
     let client_state = crate::client_state::backfill(ctx);
     let learn_targets = crate::trainer::repair_missed_learn_targets(ctx);
     let legacy_pets = crate::creatures::rekey_legacy_character_pets(ctx);
@@ -64,8 +61,6 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
         + summoned_copies
         + area_aura_sources
         + ground_area_effects
-        + retired_rows
-        + retired_motion_rows
         + client_state
         + learn_targets
         + legacy_pets;
@@ -79,19 +74,10 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
          {proc_profiles} Proc profile(s), {opened_chests} opened chest(s), \
          {summoned_copies} summoned Instance copy(ies), \
          {area_aura_sources} area Aura source(s), {ground_area_effects} Ground Area effect(s), \
-         {retired_rows} retired row(s), \
-         {retired_motion_rows} retired motion row(s), {client_state} client state row(s), \
+         {client_state} client state row(s), \
          {learn_targets} trainer learn target(s), {legacy_pets} legacy-guid pet(s)"
     );
     Ok(())
-}
-
-// Nothing in the Module writes these tables (docs/danger-zones.md#native-relay-events).
-fn empty_retired_tables(ctx: &ReducerContext) -> u64 {
-    let db = &ctx.db;
-    db.game_combat_event().clear()
-        + db.game_spell_cast_event().clear()
-        + db.game_spell_impact_event().clear()
 }
 
 // Preserve one-shot Auction expiries; restore only missing schedule rows.

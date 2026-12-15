@@ -2209,6 +2209,7 @@ pub(super) mod fixture_parts {
                 next_save_micros: i64::MAX,
                 cinematic_active: false,
                 invisibility_rank: None,
+                ack_due_micros: u64::MAX,
             });
             ctx.db
                 .game_native_conformance_connection()

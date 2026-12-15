@@ -1,5 +1,8 @@
 # Operate a native Realm
 
+> This release needs a fresh database and a World import. Keep the previous database intact.
+> Use the update procedure below only within this release.
+
 This runbook updates a deployed Realm. A Realm runs one Native Host and one Shard. The Host owns
 the HTTP, logon and world listeners. The Module owns Accounts, gameplay, AOI and packet
 construction.

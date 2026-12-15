@@ -5,7 +5,7 @@ use lyracore_protocol::{
         SMSG_NOTIFICATION,
     },
 };
-use spacetimedb::{ConnectionId, ReducerContext, SpacetimeType, Table};
+use spacetimedb::{ConnectionId, ReducerContext, SpacetimeType};
 
 use super::{game_native_player, transfer::Departure, NativePlayer, NativeWorldConnection};
 use crate::{game_character, game_world_entity, peer::OversizedMessage, world::TeleportEvent};
@@ -164,6 +164,7 @@ fn begin_move(
     player.gossip_menu = None;
     let counter = player.teleport_counter;
     let connection_id = player.connection_id;
+    schedule_ack(&mut player);
     ctx.db.game_native_player().connection_id().update(player);
     super::motion_permit::withdraw(ctx, connection_id);
     Some(counter)
@@ -434,6 +435,7 @@ fn finish_near(
     player.teleport = None;
     player.teleport_started_micros = 0;
     let connection_id = player.connection_id;
+    schedule_ack(&mut player);
     ctx.db.game_native_player().connection_id().update(player);
     if send_heartbeat {
         super::send_raw(
@@ -492,13 +494,42 @@ pub(super) fn expire(ctx: &ReducerContext, player: NativePlayer) -> Result<Nativ
     finish_near(ctx, player, counter, true)
 }
 
+pub(super) fn schedule_ack(player: &mut NativePlayer) {
+    let teleport = match player.teleport {
+        Some(NativeTeleport::WorldPort) => {
+            player.ack_due_micros = u64::MAX;
+            return;
+        }
+        Some(_) => player
+            .teleport_started_micros
+            .saturating_add(NEAR_ACK_TIMEOUT_MICROS)
+            .max(0) as u64,
+        None => u64::MAX,
+    };
+    let order = player.movement_orders.as_ref().map_or(u64::MAX, |orders| {
+        orders.due_micros(player.teleport.is_some())
+    });
+    player.ack_due_micros = teleport.min(order);
+}
+
 crate::game_tick_pass!(fn expire_near_teleports_pass(ctx) {
-    for mut player in ctx.db.game_native_player().iter() {
+    let now = crate::time::now_micros(ctx);
+    let players = ctx.db.game_native_player();
+    for mut player in players.by_ack().filter(..=now) {
         super::movement_orders::expire(ctx, &mut player);
         let connection_id = player.connection_id;
-        if let Err(error) = expire(ctx, player) {
-            spacetimedb::log::error!("near teleport expiry failed for {connection_id:?}: {error}");
-            super::disconnect(ctx, connection_id);
+        match expire(ctx, player) {
+            // A consumed order may leave an early wakeup. Recheck the current
+            // head here instead of maintaining the index on every ACK.
+            Ok(mut player) if player.ack_due_micros <= now => {
+                schedule_ack(&mut player);
+                players.connection_id().update(player);
+            }
+            Ok(_) => {}
+            Err(error) => {
+                spacetimedb::log::error!("near teleport expiry failed for {connection_id:?}: {error}");
+                super::disconnect(ctx, connection_id);
+            }
         }
     }
 });

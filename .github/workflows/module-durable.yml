@@ -30,10 +30,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  UPGRADE_BASELINE: 859c7257c74d2c371dea8ed743cfbccd596cac11
-  UPGRADE_BASELINE_WASM: ${{ github.workspace }}/.lyracore-upgrade-baseline.wasm
-
 # A PR runs these jobs once, when the full-ci label is added, because each Boat VM counts against
 # the plan's start limits. Later pushes skip them; remove the label and add it again to rerun them.
 # Pushes to main run them on GitHub's runners.
@@ -106,7 +102,7 @@ jobs:
             fi
           done
           echo "targets: ${targets[*]}"
-          libtest=(--ignored --test-threads="$(nproc)" --skip deadmines --skip populated_old_module_upgrades_without_clearing)
+          libtest=(--ignored --test-threads="$(nproc)" --skip deadmines)
           cargo test -p lyracore-module "${args[@]}" "${gate[@]}" --no-run
           if [ "${#args[@]}" -gt 0 ]; then
             cargo test -p lyracore-module "${args[@]}" -- "${libtest[@]}"
@@ -144,35 +140,6 @@ jobs:
           path: ${{ runner.temp }}/conformance-scoreboard/
           if-no-files-found: error
           retention-days: 90
-
-      - id: baseline-cache
-        if: matrix.shard == 1
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ env.UPGRADE_BASELINE_WASM }}
-          key: durable-upgrade-baseline-${{ env.UPGRADE_BASELINE }}-${{ hashFiles('module/tests/fixtures/upgrade-baseline.patch') }}
-
-      - name: Check out the populated-upgrade baseline
-        if: matrix.shard == 1 && steps.baseline-cache.outputs.cache-hit != 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.UPGRADE_BASELINE }}
-          path: .lyracore-upgrade-baseline
-          persist-credentials: false
-
-      - name: Build the populated-upgrade baseline
-        if: matrix.shard == 1 && steps.baseline-cache.outputs.cache-hit != 'true'
-        run: |
-          git -C .lyracore-upgrade-baseline apply "$PWD/module/tests/fixtures/upgrade-baseline.patch"
-          baseline_target="$RUNNER_TEMP/lyracore-upgrade-baseline-target"
-          cargo build --manifest-path .lyracore-upgrade-baseline/Cargo.toml --target-dir "$baseline_target" --release --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers,package_test_fixture
-          cp "$baseline_target/wasm32-unknown-unknown/release/lyracore_module.wasm" "$UPGRADE_BASELINE_WASM"
-
-      - name: Verify the populated Module upgrade
-        if: matrix.shard == 1
-        env:
-          LYRACORE_TEST_BASELINE_WASM: ${{ env.UPGRADE_BASELINE_WASM }}
-        run: cargo test -p lyracore-module --test additive_upgrade populated_old_module_upgrades_without_clearing -- --ignored --exact --test-threads=1
 
       - name: Upload the standalone logs and tier 1 evidence
         if: failure()

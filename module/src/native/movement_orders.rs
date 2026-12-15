@@ -283,6 +283,14 @@ impl MovementChange {
     }
 }
 
+fn wait_ms(teleporting: bool) -> u64 {
+    if teleporting {
+        20_000
+    } else {
+        4_000
+    }
+}
+
 impl MovementOrders {
     pub(super) fn arriving(next: u32) -> Self {
         Self {
@@ -300,13 +308,22 @@ impl MovementOrders {
         }
     }
 
+    pub(super) fn due_micros(&self, teleporting: bool) -> u64 {
+        self.pending.first().map_or(u64::MAX, |order| {
+            order
+                .sent_ms
+                .saturating_add(wait_ms(teleporting) + 1)
+                .saturating_mul(1000)
+        })
+    }
+
     fn expire(
         &mut self,
         now: u64,
         teleporting: bool,
         mut resolve: impl FnMut(&MovementOrder),
     ) -> bool {
-        let wait = if teleporting { 20_000 } else { 4_000 };
+        let wait = wait_ms(teleporting);
         let mut expired = 0;
         for (index, order) in self.pending.iter().enumerate() {
             if now.saturating_sub(order.sent_ms) <= wait {
@@ -461,6 +478,7 @@ pub(super) fn issue(
         crate::time::now_ms(ctx),
         external,
     );
+    super::teleport::schedule_ack(&mut player);
     ctx.db.game_native_player().connection_id().update(player);
     counter
 }
@@ -526,6 +544,18 @@ pub(super) fn consume(
 #[cfg(test)]
 mod tests {
     use super::{KnockBackMotion, MovementChange::*, MovementOrders};
+
+    #[test]
+    fn deadline_tracks_the_oldest_order_and_the_strict_timeout() {
+        let mut orders = MovementOrders::default();
+        assert_eq!(orders.due_micros(false), u64::MAX);
+        let first = orders.issue(1, Root(true), 10, None);
+        orders.issue(1, WaterWalk(true), 20, None);
+        assert_eq!(orders.due_micros(false), 4_011_000);
+        assert_eq!(orders.due_micros(true), 20_011_000);
+        assert!(orders.consume(1, first, &Root(true)));
+        assert_eq!(orders.due_micros(false), 4_021_000);
+    }
 
     #[test]
     fn orders_match_the_mover_counter_and_state_once_in_any_order() {
