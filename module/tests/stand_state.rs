@@ -130,6 +130,7 @@ fn an_allowed_request_interrupts_animation_but_only_standing_ends_a_seated_aura(
             &[
                 ("spell_id", &spell),
                 ("name", &format!("Animation blocker {spell}")),
+                ("attributes", &0x0800_0000u32), // SPELL_ATTR_ALLOW_WHILE_SITTING
                 ("duration_ms", &60_000),
                 ("attributes_ex", &0x0004_0000u32),
             ],
@@ -158,6 +159,7 @@ fn an_allowed_request_interrupts_animation_but_only_standing_ends_a_seated_aura(
             &[
                 ("spell_id", &spell),
                 ("name", &format!("Stand state fixture {spell}")),
+                ("attributes", &0x0800_0000u32), // SPELL_ATTR_ALLOW_WHILE_SITTING
                 ("cost", &0),
                 ("duration_ms", &60_000),
                 ("cast_flags", &cast_flags),

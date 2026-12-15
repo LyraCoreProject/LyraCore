@@ -932,14 +932,16 @@ fn the_opening_start_goes_to_everyone_who_sees_the_caster() {
         starts[0].audience
     );
     let caster = packed_guid(HORDE);
-    // Cast item and caster, then the spell, CAST_FLAG_UNKNOWN2, the cast time and no target.
+    // Opening explicitly targets the battleground copy of the banner.
+    let object = packed_guid(number::<u64>(&banner, "guid"));
     let expected = [
         &caster[..],
         &caster[..],
         &OPENING.to_le_bytes(),
         &2u16.to_le_bytes(),
         &OPENING_MS.to_le_bytes(),
-        &0u16.to_le_bytes(),
+        &0x0800u16.to_le_bytes(),
+        &object[..],
     ]
     .concat();
     assert_eq!(starts[0].body, expected);
