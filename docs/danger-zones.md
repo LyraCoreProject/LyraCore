@@ -2038,6 +2038,13 @@ release, so apply them with this Module.
 transfer rows keep their current reset price until the next paid reset supplies a date. After that,
 `respec_count` stores the price multiplier, capped at 10 and reduced when the price is requested.
 
+### Hidden energy on character migration
+
+Use the matching Migrator and Module. The `migrate_character` argument now includes
+`hidden_energy` from `characters.power4`. Older plans without that field assume full
+hidden energy. Regenerate the plan from the source to preserve a partial or empty pool.
+Existing LyraCore saves retain their stored value.
+
 ### Level played time migration
 
 `game_character` gains `level_played_start_secs`, END-appended with default 0. `/played` reports an

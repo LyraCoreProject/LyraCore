@@ -198,6 +198,7 @@ fn migration(catalogue: &Catalogue, source_guid: u64, name: &str) -> Value {
         "home": position(0, 50.0),
         "played_total_secs": 3600,
         "played_level_secs": 600,
+        "hidden_energy": 60,
         "rested_xp": 500,
         "logout_resting": true,
         "last_logout_secs": 1_700_000_000u64,
@@ -277,6 +278,7 @@ fn a_migrated_character_arrives_with_its_source_state() {
     let character = &shard.query_rows("SELECT * FROM game_character WHERE name = 'Migrant'")[0];
     assert_eq!(character["account_id"], accounts[0]["id"]);
     assert_eq!(character["level"], "20");
+    assert_eq!(character["hidden_energy"], "60");
     let ticket =
         &shard.query_rows("SELECT character_guid, modified_at_micros FROM game_gm_ticket")[0];
     assert_eq!(ticket["character_guid"], character["guid"]);
