@@ -5,18 +5,24 @@ import tomllib
 from generate import db, OUT
 
 
+def presentation(row):
+    columns = ["quest_entry", "point_map_id", "point_x", "point_y", "point_opt",
+               "end_text", "objective_text_1", "objective_text_2", "objective_text_3", "objective_text_4"]
+    values = [row["entry"], row["PointMapId"], row["PointX"], row["PointY"], row["PointOpt"],
+              "''", "''", "''", "''", "''"]
+    for i in range(1, 5):
+        columns.extend((f"emote_{i}", f"emote_delay_{i}"))
+        values.extend((row[f"DetailsEmote{i}"], row[f"DetailsEmoteDelay{i}"]))
+    return f"INSERT INTO game_quest_presentation ({','.join(columns)}) VALUES ({','.join(map(str, values))})"
+
+
 def statements(path, packed=()):
     scenario = tomllib.loads(path.read_text())
     quest = scenario["steps"][0]["send"]["entry"]
     db.row_factory = sqlite3.Row
     q = db.execute("SELECT * FROM quest_template WHERE entry=? AND patch<=10 ORDER BY patch DESC LIMIT 1", (quest,)).fetchone()
     level = scenario["fixtures"][0]["level"]
-    # Humans start with Diplomacy. The minimal Tier 1 spell rows omit its passive effect.
-    yield "DELETE FROM game_spell WHERE spell_id = 20599"
-    yield "DELETE FROM game_spell_effect WHERE spell_id = 20599"
-    yield "INSERT INTO game_spell (spell_id,name,power_type,cost,cast_time_ms,gcd_ms,cooldown_ms,range_yd,duration_ms,school_mask,dispel_type,mechanic,max_stacks,aura_interrupt,attributes,spell_level,max_level,is_negative) VALUES (20599,'Diplomacy',0,0,0,0,0,0,0,1,0,0,0,0,80,0,0,false)"
-    yield "INSERT INTO game_spell_effect (id,spell_id,effect_index,kind,base_points,die_sides,per_level,period_ms,target,radius_yd,chain_targets,trigger_spell,effect_mechanic,p0,p0_kind,p1,script_id) VALUES (82396,20599,0,190,10,1,0.0,0,0,0.0,0,0,0,0,0,156,0)"
-    for faction in {q["RewRepFaction1"], q["RewRepFaction2"]} - {0, 72}:
+    for faction in {q["RewRepFaction1"], q["RewRepFaction2"]} - {0}:
         row = db.execute("SELECT * FROM faction WHERE id=? AND build<=5875 ORDER BY build DESC LIMIT 1", (faction,)).fetchone()
         if row and row["reputation_list_id"] >= 0:
             yield f"DELETE FROM game_faction WHERE faction_id = {faction}"
@@ -28,6 +34,13 @@ def statements(path, packed=()):
                     fields.append(target if target == "base_standing" and n == 1 else f"{target}_{n}")
                     values.append(row[f"{source}{n}"])
             yield f"INSERT INTO game_faction ({','.join(fields)}) VALUES ({','.join(map(str, values))})"
+    if "_choice_" in path.stem:
+        return
+    # Humans start with Diplomacy. The minimal Tier 1 spell rows omit its passive effect.
+    yield "DELETE FROM game_spell WHERE spell_id = 20599"
+    yield "DELETE FROM game_spell_effect WHERE spell_id = 20599"
+    yield "INSERT INTO game_spell (spell_id,name,power_type,cost,cast_time_ms,gcd_ms,cooldown_ms,range_yd,duration_ms,school_mask,dispel_type,mechanic,max_stacks,aura_interrupt,attributes,spell_level,max_level,is_negative) VALUES (20599,'Diplomacy',0,0,0,0,0,0,0,1,0,0,0,0,80,0,0,false)"
+    yield "INSERT INTO game_spell_effect (id,spell_id,effect_index,kind,base_points,die_sides,per_level,period_ms,target,radius_yd,chain_targets,trigger_spell,effect_mechanic,p0,p0_kind,p1,script_id) VALUES (82396,20599,0,190,10,1,0.0,0,0,0.0,0,0,0,0,0,156,0)"
     race = {"human": 1, "orc": 2}[scenario["fixtures"][0]["race"]]
     if race == 2:
         start = db.execute("SELECT map, zone, position_x, position_y, position_z, orientation FROM playercreateinfo WHERE race=2 AND class=1").fetchone()
@@ -45,6 +58,7 @@ def statements(path, packed=()):
         VALUES ({quest},{q['MinLevel']},{max(q['QuestLevel'], 0)},'Quest {quest}',{max(q['RewOrReqMoney'],0)},{q['RewXP']},{q['ZoneOrSort']},{q['RewRepFaction1']},{q['RewRepValue1']},{q['RewRepFaction2']},{q['RewRepValue2']},{q['NextQuestInChain']},{q['RewMoneyMaxLevel']},{q['Type']})""".replace("\n", " ")
     yield f"INSERT INTO game_quest_flags (quest_entry,flags) VALUES ({quest},{q['QuestFlags']})"
     yield f"INSERT INTO game_quest_text (quest_entry,details,objectives,offer_reward_text,request_items_text) VALUES ({quest},'Details','Objectives','Reward','Request')"
+    yield presentation(q)
     values = [q["IncompleteEmote"], q["CompleteEmote"]]
     for prefix in ("OfferRewardEmote", "OfferRewardEmoteDelay"):
         values.extend(q[f"{prefix}{i}"] for i in range(1, 5))
@@ -83,10 +97,12 @@ def statements(path, packed=()):
         (finish, following),
     ).fetchone():
         return
-    if following not in packed and following not in (7, 15, 433, 2158):
+    if following not in packed:
         link = db.execute("SELECT * FROM quest_template WHERE entry=? AND patch<=10 ORDER BY patch DESC LIMIT 1", (following,)).fetchone()
         if not link:
             return
+        yield presentation(link)
+    if following not in packed and following not in (7, 15, 433, 2158):
         yield f"INSERT INTO game_quest_template (entry,min_level,quest_level,title,reward_money,reward_xp) VALUES ({following},{link['MinLevel']},{max(0, link['QuestLevel'])},'Next quest',{max(0, link['RewOrReqMoney'])},{link['RewXP']})"
         yield f"INSERT INTO game_quest_text (quest_entry,details,objectives,offer_reward_text,request_items_text) VALUES ({following},'Details','Objectives','Reward','Request')"
         for prefix, size in (("RewChoiceItem", 6), ("RewItem", 4)):

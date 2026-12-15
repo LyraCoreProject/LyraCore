@@ -1,10 +1,10 @@
 # Ordinary quest census
 
-[Results](clusters.md) · [Work queue](clusters.tsv) · [Trace index](traces.tsv) · [Baseline on 44b43e962](baseline/44b43e962/clusters.md)
+[Quest results](clusters.md) · [Tier 1 sample on 95341e281](tier1-95341e281.md) · [Work queue](clusters.tsv) · [Trace index](traces.tsv) · [Baseline on 44b43e962](baseline/44b43e962/clusters.md)
 
 The unit is one player accepting a quest, completing it and choosing a reward. Count only repeat-verified Reference Server traces with a quest log update at acceptance, a reward offer at completion and a reward receipt for the right quest. A setup failure, a query or a matched refusal cannot prove a successful transaction.
 
-The first lane covers two reward choices for quest 2158 and 120 candidate deliveries with creature givers and no listed kill, item or previous quest prerequisite. The fixtures use the same schema 3 verbs on each server. The Reference Server adapter uses GM commands. Tier 1 calls debug reducers on a disposable Shard. For deliveries, the runner also supplies the missing quest, giver, relation and level rows from the patch 10 World Source. Tier 1 uses simplified NPC stats and placeholder text. Check the seed before attributing a difference to Core.
+The first lane covers two reward choices for quest 2158 and 120 candidate deliveries with creature givers and no listed kill, item or previous quest prerequisite. The fixtures use the same schema 3 verbs on each server. The Reference Server adapter uses GM commands. Tier 1 calls debug reducers on a disposable Shard. For deliveries, the runner also supplies the missing quest, giver, relation and level rows from the patch 10 World Source. Tier 1 uses simplified NPC stats and placeholder text. The census loads the reward factions’ initial standings and visibility flags, including Stormwind for both reward choices. It also loads detail emotes and delays for follow-up quests, even when Tier 1 already supplies their templates. Comparing the same traces across revisions reflects changes to both Core and the fixture rows.
 
 Use the [quest type definitions](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/QuestDef.h#L133-L145) and suggested group size for the first split. Keep raids and known coordinated play separate. Review elite, dungeon and PvP content before assigning it. A single-player attempt at a multi-player objective does not qualify. Route encounter work to Swarm B.
 
