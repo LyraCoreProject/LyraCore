@@ -125,7 +125,9 @@ fn flat_resurrection_revives_hunter_pets_and_summons_on_their_original_guid() {
         }
         let pet = support::live_pet_guid(&shard, 1).unwrap();
         shard.assert_call("debug_kill_creature", &[HUNTER, &pet.to_string()]);
-        let body = pet_body(&shard, pet).expect("a targetable corpse");
+        make_tame_dismiss_pet(&shard);
+        shard.assert_call("debug_force_cast", &[HUNTER, TAME]);
+        let body = pet_body(&shard, pet).expect("Dismiss Pet leaves a targetable corpse");
         assert_eq!(body["dead"], "true");
         assert_eq!(body["health"], "0");
         assert_eq!(body["dynamic_flags"], "0");
