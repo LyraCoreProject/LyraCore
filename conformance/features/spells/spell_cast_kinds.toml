@@ -3139,3 +3139,13 @@ description = "Disenchant rolls loot immediately on the client request instead o
 path = "module/src/native/cast.rs"
 symbol = "route_for"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[tests]]
+path = "module/src/items/exchange.rs"
+function = "spell_creation_keeps_only_the_roll_that_fits_one_stack_and_the_unique_limit"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/item_cast.rs"
+function = "a_variable_craft_checks_the_rolled_quantity_before_spending_the_item"
+rung = "durable_module"
