@@ -14,7 +14,7 @@ fn reconnect_counts_time_before_and_during_disconnect_once() {
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     shard.assert_call("debug_seed_scenario_fixtures", &[]);
-    let (guid, first) = enter_viewer(&shard, "Traveler");
+    let (guid, mut first) = enter_viewer(&shard, "Traveler");
     let played = || {
         let rows = shard.query_rows(&format!(
             "SELECT played_total_secs FROM game_character WHERE guid = {guid}"
@@ -22,7 +22,11 @@ fn reconnect_counts_time_before_and_during_disconnect_once() {
         number::<u32>(&rows[0], "played_total_secs")
     };
     let initial = played();
-    shard.assert_call("debug_advance_virtual_clock", &["3000000"]);
+    for _ in 0..60 {
+        first
+            .call("debug_advance_virtual_clock", json!([50000]))
+            .unwrap();
+    }
     drop(first);
     let waiting = || {
         !shard
@@ -33,7 +37,12 @@ fn reconnect_counts_time_before_and_during_disconnect_once() {
     };
     assert!(poll_until(Duration::from_secs(5), waiting));
     assert_eq!(played(), initial + 3);
-    shard.assert_call("debug_advance_virtual_clock", &["2000000"]);
+    let mut clock = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    for _ in 0..40 {
+        clock
+            .call("debug_advance_virtual_clock", json!([50000]))
+            .unwrap();
+    }
     let mut second = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
     second.call("native_world_open", json!([42])).unwrap();
     second
@@ -55,17 +64,7 @@ fn abandoned_return_to_selection_stops_the_account_clock() {
         "provision_account",
         &["\"TRAVELER\"", &credentials, &credentials],
     );
-    let account = number::<u64>(&shard.query_rows("SELECT id FROM game_account")[0], "id");
-    shard.insert_row(
-        "game_account_play_time",
-        &[
-            ("account_id", &account),
-            ("played_secs", &12u64),
-            ("since_secs", &1799999995u64),
-            ("online", &true),
-            ("next_secs", &u64::MAX),
-        ],
-    );
+
     let socket = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
     let id = socket.connection_id();
     shard.assert_call(
@@ -76,6 +75,18 @@ fn abandoned_return_to_selection_stops_the_account_clock() {
             "\"TRAVELER\"",
             "0",
             "[]",
+        ],
+    );
+    let handoffs = shard.query_rows("SELECT account_id FROM game_native_handoff");
+    let account = number::<u64>(&handoffs[0], "account_id");
+    shard.insert_row(
+        "game_account_play_time",
+        &[
+            ("account_id", &account),
+            ("played_secs", &12u64),
+            ("since_secs", &1799999995u64),
+            ("online", &true),
+            ("next_secs", &u64::MAX),
         ],
     );
     drop(socket);
