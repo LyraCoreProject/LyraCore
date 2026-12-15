@@ -1,0 +1,103 @@
+vmangos_d9173eca_5875	function	line	SpellCastResult	Core_ecee6be98	Core_after_audit
+Spell.cpp	CheckPetCast	6490	SPELL_FAILED_CASTER_DEAD	pet_spell::cast_by_command pet life, casting, owner life	pet_spell::cast_by_command pet life, casting, owner life
+Spell.cpp	CheckPetCast	6494	SPELL_FAILED_SPELL_IN_PROGRESS	pet_spell::cast_by_command pet life, casting, owner life	pet_spell::cast_by_command pet life, casting, owner life
+Spell.cpp	CheckPetCast	6497	SPELL_FAILED_AFFECTING_COMBAT	gap NonCombat after owner and target	pet_combat_blocks
+Spell.cpp	CheckPetCast	6504	SPELL_FAILED_CASTER_DEAD	pet_spell::cast_by_command pet life, casting, owner life	pet_spell::cast_by_command pet life, casting, owner life
+Spell.cpp	CheckPetCast	6521	SPELL_FAILED_BAD_IMPLICIT_TARGETS	needs_unit partial for collapsed implicit target 53	needs_unit partial for collapsed implicit target 53
+Spell.cpp	CheckPetCast	6535	SPELL_FAILED_BAD_TARGETS	gap cast_by_command checks self harm only before prepare	cast_by_command dead target and pet_target_allowed, partial for normalized targets
+Spell.cpp	CheckPetCast	6541	SPELL_FAILED_BAD_TARGETS	gap cast_by_command checks self harm only before prepare	pet_target_allowed
+Spell.cpp	CheckPetCast	6554	SPELL_FAILED_BAD_TARGETS	gap cast_by_command checks self harm only before prepare	pet_target_allowed and combat::valid_attack_target, partial for collapsed source target
+Spell.cpp	CheckPetCast	6559	SPELL_FAILED_NOT_READY	ready at opcode and check_spell_ready at cast	ready with school_locked_at
+Spell.cpp	CheckPetCast	6562	CheckCast(true)	begin_cast	begin_cast
+Spell.cpp	CheckCasterAuras	6568	SPELL_CAST_OK	unit casts only, object path separate	unit casts only, object path separate
+Spell.cpp	CheckCasterAuras	6571	SPELL_CAST_OK	gap only pacification_blocks bypasses restrictions	ignores_control
+Spell.cpp	CheckCasterAuras	6595	SPELL_CAST_OK	CastGate::CasterControl fallthrough	CastGate::CasterControl fallthrough
+Spell.cpp	CheckCasterAuras	6609	SPELL_FAILED_STUNNED	gap caster_is_blocked ignores cast time and stun interrupt	prevention with timed completion
+Spell.cpp	CheckCasterAuras	6611	SPELL_FAILED_CONFUSED	gap caster_is_blocked folds confusion and fear into Stunned	prevention Confused
+Spell.cpp	CheckCasterAuras	6613	SPELL_FAILED_FLEEING	gap caster_is_blocked folds confusion and fear into Stunned	prevention Fleeing
+Spell.cpp	CheckCasterAuras	6619	SPELL_FAILED_SILENCED	gap check_spell_ready reports SchoolLocked before control and omits silence flag	prevention Silenced, player readiness still precedes this per SpellCaster.cpp 2510
+Spell.cpp	CheckCasterAuras	6621	SPELL_FAILED_PACIFIED	pacification_blocks	prevention Pacified
+Spell.cpp	CheckCasterAuras	6654	SPELL_FAILED_STUNNED	Covered::covers school, dispel and mechanics	holder_control and Covered::covers
+Spell.cpp	CheckCasterAuras	6658	SPELL_FAILED_CONFUSED	gap caster_is_blocked folds confusion and fear into Stunned	holder_control
+Spell.cpp	CheckCasterAuras	6662	SPELL_FAILED_FLEEING	gap caster_is_blocked folds confusion and fear into Stunned	holder_control
+Spell.cpp	CheckCasterAuras	6668	SPELL_FAILED_PACIFIED	gap no pacify or silence holder recheck	holder_control
+Spell.cpp	CheckCasterAuras	6670	SPELL_FAILED_SILENCED	gap no pacify or silence holder recheck	holder_control
+Spell.cpp	CheckCasterAuras	6680	prevented_reason	CastGate::CasterControl	caster_control_reason
+Spell.cpp	CheckCasterAuras	6682	SPELL_CAST_OK	CastGate::CasterControl fallthrough	CastGate::CasterControl fallthrough
+Spell.cpp	CheckRange	6876	SPELL_CAST_OK	gap check_range uses generic reach and check_facing after range, no combat or self index	gap check_range uses generic reach and check_facing after range, no combat or self index
+Spell.cpp	CheckRange	6883	SPELL_CAST_OK	gap check_range uses generic reach and check_facing after range, no combat or self index	gap check_range uses generic reach and check_facing after range, no combat or self index
+Spell.cpp	CheckRange	6887	SPELL_FAILED_UNIT_NOT_INFRONT	gap check_range uses generic reach and check_facing after range, no combat or self index	gap check_range uses generic reach and check_facing after range, no combat or self index
+Spell.cpp	CheckRange	6901	SPELL_CAST_OK / SPELL_FAILED_OUT_OF_RANGE	gap check_range uses generic reach and check_facing after range, no combat or self index	gap check_range uses generic reach and check_facing after range, no combat or self index
+Spell.cpp	CheckRange	6926	SPELL_FAILED_OUT_OF_RANGE	gap resolved_object omits leeway and imposes minimum	object_in_range
+Spell.cpp	CheckRange	6934	SPELL_FAILED_OUT_OF_RANGE	check_range substitutes caster pet and adds reach and leeway	check_range substitutes caster pet and adds reach and leeway
+Spell.cpp	CheckRange	6936	SPELL_FAILED_TOO_CLOSE	gap check_min_range only for players	unit_minimum and check_min_range
+Spell.cpp	CheckRange	6940	SPELL_FAILED_UNIT_NOT_INFRONT	check_facing FACE_TARGET	check_facing FACE_TARGET
+Spell.cpp	CheckRange	6947	SPELL_FAILED_OUT_OF_RANGE	gap check_ground_range ignores destination_only for maximum	check_ground_range destination_only
+Spell.cpp	CheckRange	6949	SPELL_FAILED_TOO_CLOSE	gap check_min_range only for players	check_ground_range destination_only
+Spell.cpp	CheckRange	6952	SPELL_CAST_OK	check_range and check_ground_range fallthrough	check_range and check_ground_range fallthrough
+Spell.cpp	CheckPower	7033	SPELL_CAST_OK	skipped_by_trigger_child, gap item bypass after combo	check_power early item return
+Spell.cpp	CheckPower	7038	SPELL_FAILED_BAD_TARGETS / SPELL_FAILED_NO_COMBO_POINTS	gap check_power lacks warrior exception and checks held points on self	spends_points_on_target and missing_combo_reason
+Spell.cpp	CheckPower	7044	SPELL_FAILED_CASTER_AURASTATE	spendable_power reserves one health and cost_refusal_reason	spendable_power reserves one health and cost_refusal_reason
+Spell.cpp	CheckPower	7045	SPELL_CAST_OK	spendable_power reserves one health and cost_refusal_reason	spendable_power reserves one health and cost_refusal_reason
+Spell.cpp	CheckPower	7052	SPELL_FAILED_DONT_REPORT	gap check_power treats unknown pool as empty	valid_cost_pool
+Spell.cpp	CheckPower	7059	SPELL_CAST_OK	refuses_short_cost_in uses held mana and owner proxy	cost_requires_pool
+Spell.cpp	CheckPower	7064	SPELL_FAILED_NO_POWER	gap cost_gate_blocks exempts pets without the pool	cost_requires_pool and cost_gate_blocks
+Spell.cpp	CheckPower	7066	SPELL_CAST_OK	check_power fallthrough	check_power fallthrough
+Spell.cpp	CheckItems	7099	SPELL_FAILED_EQUIPPED_ITEM	gap disarmed creature with weapon damage	check_creature_weapon
+Spell.cpp	CheckItems	7106	SPELL_CAST_OK	individual player guards	individual player guards
+Spell.cpp	CheckItems	7112	SPELL_FAILED_ITEM_GONE	check_cast_item trade and carried copy	check_cast_item trade and carried copy
+Spell.cpp	CheckItems	7116	SPELL_FAILED_ITEM_NOT_READY	check_cast_item trade and carried copy	check_cast_item trade and carried copy
+Spell.cpp	CheckItems	7120	SPELL_FAILED_ITEM_NOT_READY	gap item_charges_remain accepts missing template	check_cast_charges
+Spell.cpp	CheckItems	7125	SPELL_FAILED_NO_CHARGES_REMAIN	gap check_cast_item checks charges after consumable	check_cast_charges and cast_first_item_spell
+Spell.cpp	CheckItems	7136	SPELL_CAST_OK	items/ops::consumable_refusal scans first spell only	items/ops::consumable_refusal scans first spell only
+Spell.cpp	CheckItems	7147	SPELL_FAILED_ALREADY_AT_FULL_HEALTH	items/ops::consumable_refusal scans first spell only	items/ops::consumable_refusal scans first spell only
+Spell.cpp	CheckItems	7152	SPELL_CAST_OK	items/ops::consumable_refusal scans first spell only	items/ops::consumable_refusal scans first spell only
+Spell.cpp	CheckItems	7162	SPELL_FAILED_ALREADY_AT_FULL_POWER	items/ops::consumable_refusal scans first spell only	items/ops::consumable_refusal scans first spell only
+Spell.cpp	CheckItems	7169	SPELL_FAILED_ALREADY_AT_FULL_POWER	items/ops::consumable_refusal scans first spell only	items/ops::consumable_refusal scans first spell only
+Spell.cpp	CheckItems	7174	SPELL_CAST_OK	items/ops::consumable_refusal scans first spell only	items/ops::consumable_refusal scans first spell only
+Spell.cpp	CheckItems	7180	failReason	items/ops::consumable_refusal scans first spell only	cast_item_spells checks secondary consumables
+Spell.cpp	CheckItems	7190	SPELL_FAILED_DONT_REPORT / SPELL_FAILED_BAD_TARGETS	unreachable after 7106	unreachable after 7106
+Spell.cpp	CheckItems	7194	SPELL_FAILED_DONT_REPORT / SPELL_FAILED_ITEM_GONE	gap check_item_target limited enchants and trigger suppression	check_item_requirements
+Spell.cpp	CheckItems	7198	SPELL_FAILED_DONT_REPORT / SPELL_FAILED_EQUIPPED_ITEM_CLASS	gap trade_spell checks masks as BadTargets, no general target fit	fits_spell
+Spell.cpp	CheckItems	7202	SPELL_FAILED_DONT_REPORT / SPELL_FAILED_MAINHAND_EMPTY	gap held-only slot	item_target_failure
+Spell.cpp	CheckItems	7216	SPELL_FAILED_DONT_REPORT	gap check_dagger only, Unreported	equipment_failure
+Spell.cpp	CheckItems	7220	SPELL_FAILED_EQUIPPED_ITEM_CLASS_MAINHAND	gap check_dagger only, Unreported	equipment_failure
+Spell.cpp	CheckItems	7225	SPELL_FAILED_EQUIPPED_ITEM_CLASS_OFFHAND	gap check_dagger only, Unreported	equipment_failure
+Spell.cpp	CheckItems	7228	SPELL_FAILED_EQUIPPED_ITEM_CLASS	gap check_dagger only, Unreported	equipment_failure
+Spell.cpp	CheckItems	7243	SPELL_FAILED_REQUIRES_SPELL_FOCUS	gap check_spell_focus only selected summons and events	gap check_spell_focus only selected summons and events
+Spell.cpp	CheckItems	7264	SPELL_FAILED_ITEM_NOT_READY	gap item_charges_remain accepts missing template	check_cast_charges
+Spell.cpp	CheckItems	7278	SPELL_FAILED_ITEM_NOT_READY	CastReagents::check MissingReagent	CastReagents::check MissingReagent
+Spell.cpp	CheckItems	7298	SPELL_FAILED_ITEM_GONE	check_tools	check_tools
+Spell.cpp	CheckItems	7312	SPELL_FAILED_BAD_TARGETS	gap product_storage assumes caster	product_recipient, partial for target B
+Spell.cpp	CheckItems	7321	SPELL_FAILED_DONT_REPORT	check_product_storage attaches equip refusal	check_product_storage attaches equip refusal
+Spell.cpp	CheckItems	7332	SPELL_FAILED_ITEM_GONE	check_item_target Heavy Armor Kit and check_trade_enchant, limited permanent coverage	check_item_target permanent
+Spell.cpp	CheckItems	7335	SPELL_FAILED_LOWLEVEL	check_item_target Heavy Armor Kit and check_trade_enchant, limited permanent coverage	check_item_target permanent and check_trade_enchant
+Spell.cpp	CheckItems	7341	SPELL_FAILED_NOT_TRADEABLE	check_trade_enchant own-only and soulbinding	check_trade_enchant own-only and soulbinding
+Spell.cpp	CheckItems	7346	SPELL_FAILED_ERROR	gap trade_spell uses BadTargets for missing enchant	trade_spell EnchantError
+Spell.cpp	CheckItems	7348	SPELL_FAILED_NOT_TRADEABLE	check_trade_enchant own-only and soulbinding	check_trade_enchant own-only and soulbinding
+Spell.cpp	CheckItems	7356	SPELL_FAILED_ITEM_GONE	check_item_target temporary	check_item_target temporary
+Spell.cpp	CheckItems	7362	SPELL_FAILED_NOT_TRADEABLE	check_trade_enchant own-only and soulbinding	check_trade_enchant own-only and soulbinding
+Spell.cpp	CheckItems	7367	SPELL_FAILED_ERROR	gap trade_spell uses BadTargets for missing enchant	trade_spell EnchantError
+Spell.cpp	CheckItems	7369	SPELL_FAILED_NOT_TRADEABLE	check_trade_enchant own-only and soulbinding	check_trade_enchant own-only and soulbinding
+Spell.cpp	CheckItems	7379	SPELL_FAILED_CANT_BE_DISENCHANTED	gap loot/item::disenchant and can_disenchant separate route without this reason	gap loot/item::disenchant and can_disenchant separate route without this reason
+Spell.cpp	CheckItems	7383	SPELL_FAILED_CANT_BE_DISENCHANTED	gap loot/item::disenchant and can_disenchant separate route without this reason	gap loot/item::disenchant and can_disenchant separate route without this reason
+Spell.cpp	CheckItems	7387	SPELL_FAILED_CANT_BE_DISENCHANTED	gap loot/item::disenchant and can_disenchant separate route without this reason	gap loot/item::disenchant and can_disenchant separate route without this reason
+Spell.cpp	CheckItems	7391	SPELL_FAILED_CANT_BE_DISENCHANTED	gap loot/item::disenchant and can_disenchant separate route without this reason	gap loot/item::disenchant and can_disenchant separate route without this reason
+Spell.cpp	CheckItems	7398	SPELL_FAILED_TARGET_NOT_PLAYER	unreachable after 7106	unreachable after 7106
+Spell.cpp	CheckItems	7403	SPELL_FAILED_EQUIPPED_ITEM	gap check_ranged_weapon rejects wand and reports Unreported	ranged_requirement
+Spell.cpp	CheckItems	7411	SPELL_FAILED_NO_AMMO	gap thrown stack	check_ranged_weapon untraded stack
+Spell.cpp	CheckItems	7420	SPELL_FAILED_NO_AMMO	combat::find_ammo selection, template, projectile class, arrow, bullet and stack	combat::find_ammo selection, template, projectile class, arrow, bullet and stack
+Spell.cpp	CheckItems	7424	SPELL_FAILED_NO_AMMO	combat::find_ammo selection, template, projectile class, arrow, bullet and stack	combat::find_ammo selection, template, projectile class, arrow, bullet and stack
+Spell.cpp	CheckItems	7428	SPELL_FAILED_NEED_EXOTIC_AMMO	check_ranged_weapon exotic flag	check_ranged_weapon exotic flag
+Spell.cpp	CheckItems	7431	SPELL_FAILED_NO_AMMO	combat::find_ammo selection, template, projectile class, arrow, bullet and stack	combat::find_ammo selection, template, projectile class, arrow, bullet and stack
+Spell.cpp	CheckItems	7439	SPELL_FAILED_NO_AMMO	combat::find_ammo selection, template, projectile class, arrow, bullet and stack	combat::find_ammo selection, template, projectile class, arrow, bullet and stack
+Spell.cpp	CheckItems	7443	SPELL_FAILED_NO_AMMO	combat::find_ammo selection, template, projectile class, arrow, bullet and stack	combat::find_ammo selection, template, projectile class, arrow, bullet and stack
+Spell.cpp	CheckItems	7446	SPELL_FAILED_NO_AMMO	unreachable inside bow, crossbow and gun cases	unreachable inside bow, crossbow and gun cases
+Spell.cpp	CheckItems	7450	SPELL_FAILED_NO_AMMO	combat::find_ammo selection, template, projectile class, arrow, bullet and stack	combat::find_ammo selection, template, projectile class, arrow, bullet and stack
+Spell.cpp	CheckItems	7465	SPELL_CAST_OK	item gates fallthrough	item gates fallthrough
+SpellHandler.cpp	HandleUseItemOpcode	113	SPELL_CAST_OK	apply_item_use_on validates and binds before required_target_matches and shapeshift, ItemUseOutcome uses requested slot	apply_item_use_on validates and binds before required_target_matches and shapeshift, ItemUseOutcome uses requested slot
+SpellHandler.cpp	HandleUseItemOpcode	116	SPELL_FAILED_BAD_TARGETS	apply_item_use_on validates and binds before required_target_matches and shapeshift, ItemUseOutcome uses requested slot	apply_item_use_on validates and binds before required_target_matches and shapeshift, ItemUseOutcome uses requested slot
+SpellHandler.cpp	HandleUseItemOpcode	124	SPELL_FAILED_NO_ITEMS_WHILE_SHAPESHIFTED	apply_item_use_on validates and binds before required_target_matches and shapeshift, ItemUseOutcome uses requested slot	apply_item_use_on validates and binds before required_target_matches and shapeshift, ItemUseOutcome uses requested slot
+SpellHandler.cpp	HandleUseItemOpcode	135	itemCastCheckResult	apply_item_use_on validates and binds before required_target_matches and shapeshift, ItemUseOutcome uses requested slot	apply_item_use_on validates and binds before required_target_matches and shapeshift, ItemUseOutcome uses requested slot
+SpellHandler.cpp	HandleUseItemOpcode	139	CastItemUseSpell	cast_item_spells skips unknown spells and triggers subsequent slots	cast_item_spells skips unknown spells and triggers subsequent slots
+Player.cpp	CastItemUseSpell	7392	prepare	cast_first_item_spell then trigger_item_use	cast_first_item_spell then trigger_item_use

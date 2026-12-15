@@ -920,3 +920,22 @@ fn changing_to_ordinary_arrows_stops_an_exotic_repeat_before_spending() {
         assert_eq!(number(&rows[0], "stack_count"), expected);
     }
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_thrown_strike_requires_an_available_copy_of_the_weapon() {
+    let mut standalone = Standalone::start("ranged-empty-thrown-stack");
+    let wolf = stage(&mut standalone);
+    stage_strike(&standalone, 40);
+    face_each_other(&standalone, wolf);
+    standalone.assert_sql(&format!("UPDATE game_item_instance SET stack_count = 0 WHERE owner_guid = {PLAYER} AND entry = {FIXTURE_BLADE}"));
+    let result = standalone.call(
+        "debug_begin_cast",
+        &[&PLAYER.to_string(), &STRIKE.to_string(), &wolf.to_string()],
+    );
+    let message = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        !result.status.success() && message.contains("no thrown weapon remaining"),
+        "{message}"
+    );
+}

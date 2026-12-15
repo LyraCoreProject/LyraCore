@@ -14,7 +14,7 @@ use super::control::{
 };
 use super::formulas::dispel_mask;
 use super::school_immunity::SOURCE_SCHOOL_IMMUNITY;
-use super::{auras_on, is_action_blocked, shed_auras};
+use super::{auras_on, shed_auras, CastRefusalReason as Reason};
 use crate::{game_spell, game_spell_effect, Aura, Spell, SpellEffect};
 
 pub(super) const SPELL_ATTR_EX_IMMUNITY_PURGES_EFFECT: u32 = 0x8000;
@@ -155,7 +155,7 @@ const CONFUSED_MECHANIC_MASK: u32 = (1 << 1) | (1 << 16);
 const MECHANIC_FEAR_BIT: u32 = 1 << 4;
 const MECHANIC_STUN_BIT: u32 = 1 << 11;
 
-/// What a purging Spell makes its caster immune to, for `caster_is_blocked`.
+/// What a purging Spell makes its caster immune to, for `caster_control_reason`.
 #[derive(Default)]
 struct Covered {
     schools: u8,
@@ -185,10 +185,15 @@ impl Covered {
     }
 
     fn covers(&self, ctx: &ReducerContext, aura: &Aura, held: &Spell) -> bool {
-        let state_mechanics = match aura.eff_p0 {
-            M_STUN => MECHANIC_STUN_BIT,
-            M_FEAR => MECHANIC_FEAR_BIT,
-            _ => CONFUSED_MECHANIC_MASK,
+        let state_mechanics = if aura.eff_kind == A_CONTROL {
+            match aura.eff_p0 {
+                M_STUN => MECHANIC_STUN_BIT,
+                M_FEAR => MECHANIC_FEAR_BIT,
+                M_POLY => CONFUSED_MECHANIC_MASK,
+                _ => 0,
+            }
+        } else {
+            0
         };
         held.school_mask & self.schools != 0
             || dispel_in(self.dispel_types, held)
@@ -196,51 +201,164 @@ impl Covered {
     }
 }
 
-/// vmangos `Spell::CheckCasterAuras`: a stun, fear or polymorph stops a cast, unless the Spell
-/// purges and its immunity covers every Aura that causes the state.
-pub(crate) fn caster_is_blocked(
-    ctx: &ReducerContext,
-    caster_guid: u64,
-    spell: &Spell,
-    effects: &[SpellEffect],
-) -> bool {
-    if !is_action_blocked(ctx, caster_guid) {
-        return false;
+const SILENCED: u32 = 0x2000;
+const CONFUSED: u32 = 0x0040_0000;
+const FLEEING: u32 = 0x0080_0000;
+const PREVENTION_TYPE_PACIFY: u8 = 2;
+const IGNORE_RESTRICTIONS: u32 = 0x0080_0000;
+use lyracore_shared::constants::unit_flags::{PACIFIED, STUNNED};
+
+fn prevention(flags: u32, spell: &Spell, immunity: u32, timed_completion: bool) -> Option<Reason> {
+    const INTERRUPT_STUN: u32 = 4;
+    if flags & STUNNED != 0
+        && immunity & MECHANIC_STUN_BIT == 0
+        && (!timed_completion || spell.interrupt_flags & INTERRUPT_STUN != 0)
+    {
+        Some(Reason::Stunned)
+    } else if flags & CONFUSED != 0 && immunity & CONFUSED_MECHANIC_MASK == 0 {
+        Some(Reason::Confused)
+    } else if flags & FLEEING != 0 && immunity & MECHANIC_FEAR_BIT == 0 {
+        Some(Reason::Fleeing)
+    } else if flags & (SILENCED | STUNNED) == SILENCED && spell.silenceable() {
+        Some(Reason::Silenced)
+    } else if flags & PACIFIED != 0 && spell.prevention_type == PREVENTION_TYPE_PACIFY {
+        Some(Reason::Pacified)
+    } else {
+        None
     }
-    let covered = Covered::of(spell, effects);
-    if covered.is_empty() {
-        return true;
-    }
-    let spells = ctx.db.game_spell();
-    let feared = is_feared(ctx, caster_guid);
-    auras_on(ctx, caster_guid)
-        .filter(|aura| {
-            aura.eff_kind == A_CONTROL
-                && (matches!(aura.eff_p0, M_STUN | M_POLY) || (aura.eff_p0 == M_FEAR && feared))
-        })
-        .any(|aura| {
-            !spells
-                .spell_id()
-                .find(aura.spell_id)
-                .is_some_and(|held| covered.covers(ctx, &aura, &held))
-        })
 }
 
-// A script-set flag has no blocking aura left to check when the cast grants immunity.
-pub(super) fn pacification_blocks(flags: u32, spell: &Spell, effects: &[SpellEffect]) -> bool {
-    const PREVENTION_TYPE_PACIFY: u8 = 2;
-    const SPELL_ATTR_EX_IGNORE_RESTRICTIONS: u32 = 0x0080_0000;
-    flags & lyracore_shared::constants::unit_flags::PACIFIED != 0
-        && spell.prevention_type == PREVENTION_TYPE_PACIFY
-        && spell.attributes_ex & SPELL_ATTR_EX_IGNORE_RESTRICTIONS == 0
-        && spell.attributes_ex_3 & super::control::SPELL_ATTR_EX3_IGNORE_RESTRICTIONS == 0
-        && Covered::of(spell, effects).is_empty()
+fn ignores_control(spell: &Spell) -> bool {
+    spell.attributes_ex & IGNORE_RESTRICTIONS != 0
+        || spell.attributes_ex_3 & super::control::SPELL_ATTR_EX3_IGNORE_RESTRICTIONS != 0
+}
+
+fn holder_control(kind: u8, mechanic: i32, source: i32, spell: &Spell) -> Option<Reason> {
+    match (kind, mechanic) {
+        (A_CONTROL, M_STUN) => Some(Reason::Stunned),
+        (A_CONTROL, M_POLY) => Some(Reason::Confused),
+        (A_CONTROL, M_FEAR) => Some(Reason::Fleeing),
+        // MOD_PACIFY, MOD_SILENCE and MOD_PACIFY_SILENCE share the second-pass check.
+        _ if matches!(source_aura(kind, source), Some(25 | 27 | 60)) => {
+            if spell.silenceable() {
+                Some(Reason::Silenced)
+            } else if spell.prevention_type == PREVENTION_TYPE_PACIFY {
+                Some(Reason::Pacified)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Spell::CheckCasterAuras first uses unit state, then rechecks surviving holders for a purge.
+pub(super) fn caster_control_reason(
+    ctx: &ReducerContext,
+    caster: &crate::WorldEntity,
+    spell: &Spell,
+    effects: &[SpellEffect],
+    timed_completion: bool,
+    locked: impl FnOnce() -> bool,
+) -> Option<Reason> {
+    if ignores_control(spell) {
+        return None;
+    }
+    let covered = Covered::of(spell, effects);
+    let mut flags = caster.unit_flags;
+    for aura in auras_on(ctx, caster.guid).filter(|a| a.eff_kind == A_CONTROL) {
+        flags |= match aura.eff_p0 {
+            M_STUN => STUNNED,
+            M_POLY => CONFUSED,
+            M_FEAR if is_feared(ctx, caster.guid) => FLEEING,
+            _ => 0,
+        };
+    }
+    if spell.silenceable() && flags & STUNNED == 0 && locked() {
+        flags |= SILENCED;
+    }
+    let reason = prevention(flags, spell, covered.mechanics, timed_completion)?;
+    if covered.is_empty() {
+        return Some(reason);
+    }
+    let spells = ctx.db.game_spell();
+    auras_on(ctx, caster.guid).find_map(|aura| {
+        let reason = holder_control(aura.eff_kind, aura.eff_p0, aura.eff_p1, spell)?;
+        if spells
+            .spell_id()
+            .find(aura.spell_id)
+            .is_some_and(|held| covered.covers(ctx, &aura, &held))
+        {
+            None
+        } else {
+            Some(reason)
+        }
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lyracore_shared::constants::unit_flags::PACIFIED;
+    fn pacification_blocks(flags: u32, spell: &Spell, effects: &[SpellEffect]) -> bool {
+        !ignores_control(spell)
+            && Covered::of(spell, effects).is_empty()
+            && prevention(flags, spell, 0, false) == Some(Reason::Pacified)
+    }
+
+    #[test]
+    fn stun_interrupts_instant_casts_and_only_flagged_timed_casts() {
+        let mut spell = Spell::blank(1, "Stun");
+        assert_eq!(prevention(STUNNED, &spell, 0, false), Some(Reason::Stunned));
+        spell.cast_time_ms = 500;
+        assert_eq!(prevention(STUNNED, &spell, 0, false), Some(Reason::Stunned));
+        assert_eq!(prevention(STUNNED, &spell, 0, true), None);
+        spell.interrupt_flags = 4;
+        assert_eq!(prevention(STUNNED, &spell, 0, true), Some(Reason::Stunned));
+    }
+
+    #[test]
+    fn confusion_and_fear_precede_silence_unless_covered() {
+        let mut spell = Spell::blank(1, "Control");
+        spell.prevention_type = 1;
+        let flags = CONFUSED | FLEEING | SILENCED;
+        assert_eq!(prevention(flags, &spell, 0, false), Some(Reason::Confused));
+        assert_eq!(
+            prevention(flags, &spell, CONFUSED_MECHANIC_MASK, false),
+            Some(Reason::Fleeing)
+        );
+        assert_eq!(
+            prevention(
+                flags,
+                &spell,
+                CONFUSED_MECHANIC_MASK | MECHANIC_FEAR_BIT,
+                false
+            ),
+            Some(Reason::Silenced)
+        );
+        assert_eq!(
+            prevention(STUNNED | SILENCED, &spell, MECHANIC_STUN_BIT, false),
+            None
+        );
+        spell.attributes_ex = IGNORE_RESTRICTIONS;
+        assert!(ignores_control(&spell));
+    }
+
+    #[test]
+    fn surviving_pacify_and_silence_holders_use_the_cast_prevention_type() {
+        let mut spell = Spell::blank(1, "Silence");
+        for source in [25, 27, 60] {
+            spell.prevention_type = 1;
+            assert_eq!(
+                holder_control(A_FLAG, 0, source, &spell),
+                Some(Reason::Silenced)
+            );
+            spell.prevention_type = 2;
+            assert_eq!(
+                holder_control(A_FLAG, 0, source, &spell),
+                Some(Reason::Pacified)
+            );
+        }
+    }
 
     #[test]
     fn stoneform_purges_disease_and_poison_but_other_poison_immunities_do_not() {

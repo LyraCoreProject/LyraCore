@@ -511,3 +511,24 @@ fn stage(standalone: &mut Standalone) -> u64 {
     ));
     wolf
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_fear_reports_fleeing_and_an_unrestricted_cast_bypasses_it() {
+    let mut standalone = Standalone::start("fear-cast-reason");
+    let wolf = stage(&mut standalone);
+    insert_fear(&standalone);
+    insert_will_of_the_forsaken(&standalone, 0);
+    cast(&standalone, wolf, FEAR, PLAYER);
+    let ward = WARD.to_string();
+    let result = standalone.call("debug_begin_cast", &["1", &ward, "1"]);
+    let message = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        !result.status.success() && message.contains("Fleeing"),
+        "{message}"
+    );
+    standalone.assert_sql(&format!(
+        "UPDATE game_spell SET attributes_ex = 8388608 WHERE spell_id = {WARD}"
+    ));
+    standalone.assert_call("debug_begin_cast", &["1", &ward, "1"]);
+}

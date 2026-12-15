@@ -145,6 +145,15 @@ cast_refusal_reasons! {
     TargetNotDead = 77,
     TargetNotLooted = 78,
     TargetUnskinnable = 79,
+    Confused = 110,
+    Fleeing = 111,
+    Silenced = 112,
+    EquippedItem = 113,
+    EquippedItemClass = 114,
+    EquippedItemClassMainhand = 115,
+    EquippedItemClassOffhand = 116,
+    MainhandEmpty = 117,
+    EnchantError = 118,
 }
 
 impl CastRefusalReason {
