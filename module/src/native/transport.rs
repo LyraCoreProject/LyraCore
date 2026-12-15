@@ -37,10 +37,10 @@ pub(super) fn passenger_movement(ctx: &ReducerContext, entity: &WorldEntity) -> 
 }
 
 /// Refresh only the rider's client. The AOI grant remains in force throughout.
-pub(super) fn refresh(ctx: &ReducerContext, viewer: u64, mover: u64) -> Result<(), String> {
+pub(super) fn refresh(ctx: &ReducerContext, viewer: u64, mover: u64) {
     use crate::aoi::game_aoi_grant;
     let Some(passenger) = crate::transport::passenger(ctx, mover) else {
-        return Ok(());
+        return;
     };
     let carrier = crate::transport::guid(passenger.transport_entry);
     if ctx
@@ -51,7 +51,15 @@ pub(super) fn refresh(ctx: &ReducerContext, viewer: u64, mover: u64) -> Result<(
         .next()
         .is_some()
     {
-        let mut ship = create(ctx, carrier)?;
+        let Ok(mut ship) = create(ctx, carrier) else {
+            // The carrier disappeared since boarding. Retire only existing grants.
+            spacetimedb::log::warn!(
+                "Missing transport {} during boarding refresh",
+                passenger.transport_entry
+            );
+            crate::aoi::remove_subject(ctx, crate::aoi::TRANSPORT, carrier);
+            return;
+        };
         ship.set_freshness(codec::CreateFreshness::Known);
         super::send_packets_to_character(
             ctx,
@@ -62,5 +70,4 @@ pub(super) fn refresh(ctx: &ReducerContext, viewer: u64, mover: u64) -> Result<(
             ],
         );
     }
-    Ok(())
 }

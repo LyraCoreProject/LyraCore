@@ -240,7 +240,6 @@ pub(crate) fn changed(ctx: &ReducerContext, old: &GameObject, object: &GameObjec
         return;
     }
     let Ok(view) = view(ctx, object) else {
-        spacetimedb::log::warn!("GameObject {} has no template", object.guid);
         return;
     };
     if same_projection && view.type_id != go_type::GOOBER {

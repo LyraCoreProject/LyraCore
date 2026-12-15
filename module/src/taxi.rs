@@ -1229,9 +1229,7 @@ fn arm_route_clock(
     flyer: &WorldEntity,
 ) {
     let viewer = ctx.db.game_aoi_viewer().guid().find(flyer.guid);
-    let Some(sight) = crate::aoi::flight_sight(ctx, flyer, viewer.as_ref()) else {
-        return;
-    };
+    let sight = crate::aoi::flight_sight(ctx, flyer, viewer.as_ref());
     let due = started_micros.saturating_add(route.next_due_micros(
         elapsed_micros,
         point_index,

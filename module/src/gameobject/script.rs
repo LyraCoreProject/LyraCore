@@ -561,18 +561,18 @@ impl ObjectSummon {
         if inherited_mask.is_some() && self.entry > 0xff_ffff {
             return Err("gameobject entry exceeds the client GUID field".into());
         }
+        let type_id = ctx
+            .db
+            .game_gameobject_template()
+            .entry()
+            .find(self.entry)
+            .ok_or_else(|| format!("cannot summon gameobject without template {}", self.entry))?
+            .type_id;
         let position = self.placement(source);
         // Beacon AI clears ownership and owns expiry, even if the placing player leaves.
         let beacon = lyracore_shared::battleground::alterac_beacon(self.entry).is_some();
         let owner_guid = if beacon { 0 } else { owner_guid };
-        let owner_group = if owner_guid != 0
-            && self.seconds > 0
-            && ctx
-                .db
-                .game_gameobject_template()
-                .entry()
-                .find(self.entry)
-                .is_some_and(|t| t.type_id == go_type::SPELLCASTER)
+        let owner_group = if owner_guid != 0 && self.seconds > 0 && type_id == go_type::SPELLCASTER
         {
             crate::group::group_of(ctx, owner_guid).map_or(0, |member| member.group_id)
         } else {
@@ -580,14 +580,8 @@ impl ObjectSummon {
         };
         let caster_level = if owner_guid != 0
             && (created_by_spell != 0
-                || ctx
-                    .db
-                    .game_gameobject_template()
-                    .entry()
-                    .find(self.entry)
-                    .is_some_and(|t| {
-                        matches!(t.type_id, go_type::FISHING_NODE | go_type::SPELLCASTER)
-                    })) {
+                || matches!(type_id, go_type::FISHING_NODE | go_type::SPELLCASTER))
+        {
             ctx.db
                 .game_world_entity()
                 .guid()

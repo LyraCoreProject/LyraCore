@@ -593,6 +593,47 @@ fn a_quest_completion_script_runs_when_the_quest_is_rewarded() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_missing_summon_template_does_not_leave_an_object_or_abort_the_reward() {
+    let (shard, npc) = stage("quest-script-missing-template");
+    quest_scripts(&shard, ACCEPT_SCRIPT, REWARD_SCRIPT);
+    // Loading validates the dependency. Lose it only after the script is resident.
+    shard.insert_row(
+        "game_gameobject_template",
+        &[("entry", &141980), ("type_id", &5)],
+    );
+    load_scripts(
+        &shard,
+        &[(
+            ScriptTable::QuestEnd,
+            REWARD_SCRIPT,
+            "0,0,0,source>source,failure-policy:continue\
+         ~0,0,1,source>optional-selected,summon-object:141980:300:0:-2:0:0\
+         ~0,0,2,source>optional-selected,set-stand-state:7"
+                .into(),
+        )],
+    );
+    shard.assert_sql("DELETE FROM game_gameobject_template WHERE entry = 141980");
+    shard.assert_call("debug_grant_quest", &[CHARACTER, &QUEST.to_string()]);
+    shard.assert_call(
+        "debug_turn_in_quest",
+        &[CHARACTER, &npc.to_string(), &QUEST.to_string(), "0"],
+    );
+
+    assert_stands(&shard, npc, 7, "the script stopped at a missing template");
+    assert!(shard
+        .query_rows("SELECT guid FROM game_gameobject WHERE template_entry = 141980")
+        .is_empty());
+    assert!(shard
+        .query_rows("SELECT guid FROM game_script_object")
+        .is_empty());
+    let quest = shard.query_rows(&format!(
+        "SELECT rewarded FROM game_character_quest WHERE quest_entry = {QUEST}"
+    ));
+    assert_eq!(quest[0]["rewarded"], "true");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_gossip_option_script_runs_when_the_option_is_chosen() {
     let (shard, npc) = stage("gossip-script-option");
     for (row_id, option_index) in [(OPTION, 0u32), (OPTION + 1, 1)] {
