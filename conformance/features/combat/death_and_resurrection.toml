@@ -69,3 +69,9 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_GHOST (https://samwhosung.github.io/benilla-re/op/0x1e5.html), MSG_DELAY_GHOST_TELEPORT (https://samwhosung.github.io/benilla-re/op/0x32e.html)."
+
+[[known_gaps]]
+description = "The corpse sweep removes bodies and bones during the last valid second instead of waiting until their whole-second age exceeds the expiry period."
+path = "module/src/corpse.rs"
+symbol = "sweep_corpse_expiry"
+evidence = "vmangos d9173eca Corpse.cpp Corpse::IsExpired 287-292 and mangosd.conf.dist.in 2855"
