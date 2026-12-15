@@ -21,9 +21,9 @@ deliberate_deviations = [
 prerequisites = []
 known_gaps = [
   { description = "The defense adjustment to melee crit uses integer basis points.", path = "module/src/combat/attack_table.rs", symbol = "attack_table", evidence = "d9173eca Unit.cpp:2586-2594 and SpellCaster.cpp:511 truncate after float percentage scaling. With 5 percent base crit against a player with 20 more defense the crit band is 419 instead of 420." },
-  { description = "Melee miss adjusts whole basis points before low level scaling.", path = "module/src/combat/attack_table.rs", symbol = "attack_table", evidence = "d9173eca SpellCaster.cpp:367-380,465 truncates after float percentage scaling. At skill 40 against a level 9 creature with defense 45 the miss band is 494 instead of 495." },
 ]
 tests = [
+    { path = "module/src/combat/attack_table.rs", function = "melee_miss_truncates_after_level_scaling_and_hit_suppression", rung = "unit" },
     { path = "module/src/combat/tables.rs", function = "armor_keeps_fractional_reduction_until_damage_is_truncated", rung = "unit" },
     { path = "module/tests/chance_on_hit.rs", function = "a_weapon_skips_only_the_proc_sharing_the_strikes_global_cooldown", rung = "durable_module" },
     { path = "module/src/spell/chance_on_hit.rs", function = "enchantment_chance_modifiers_apply_after_rate_selection_before_the_cap", rung = "unit" },

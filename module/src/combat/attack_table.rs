@@ -13,7 +13,7 @@ use super::folds::{
 use super::tables::{crushing_chance_bp, dodge_chance_bp, BLOCK_BP, PARRY_BP};
 
 const BASE_MISS_BP: u32 = 500;
-const MAX_MISS_BP: f32 = 6000.0;
+const MAX_MISS_PERCENT: f32 = 60.0;
 const DUAL_WIELD_MISS_BP: u32 = BASE_MISS_BP + 1900;
 
 // vmangos d9173eca SpellCaster.cpp:336-364, GetMeleeMissChance. Both white
@@ -307,11 +307,11 @@ pub(crate) fn attack_table(facts: &AttackFacts) -> AttackTable {
     };
     let avoidance_per_skill = if skills.target_is_character { 4 } else { 10 };
     let miss_per_skill = if skills.target_is_character {
-        4
+        0.04
     } else if full < -10 {
-        20
+        0.2
     } else {
-        10
+        0.1
     };
     let hit_bonus = if full < -10 && facts.hit_bonus > 0 {
         facts.hit_bonus - 100
@@ -319,9 +319,10 @@ pub(crate) fn attack_table(facts: &AttackFacts) -> AttackTable {
         facts.hit_bonus
     };
     // SpellCaster.cpp:395-424 suppresses only the attacker's first point of hit.
-    let hit_bonus = hit_bonus + facts.target_chances.hit;
-    let miss = (((base.miss as i32 - full * miss_per_skill) as f32 * low_level) - hit_bonus as f32)
-        .clamp(0.0, MAX_MISS_BP) as u32;
+    let miss = (base.miss as f32 / 100.0 - full as f32 * miss_per_skill) * low_level
+        - hit_bonus as f32 / 100.0
+        - facts.target_chances.hit as f32 / 100.0;
+    let miss = (miss.clamp(0.0, MAX_MISS_PERCENT) * 100.0) as u32;
     let dodge =
         ((base.dodge as i32 - difference * avoidance_per_skill) as f32 * low_level).max(0.0) as u32;
     let parry = if base.parry > 0 {
@@ -1045,6 +1046,31 @@ mod tests {
                 AttackOutcome::Normal,
             ]
         );
+    }
+
+    #[test]
+    fn melee_miss_truncates_after_level_scaling_and_hit_suppression() {
+        // SpellCaster.cpp:336-425,465. The level-nine result is 4.9499998%.
+        for (skill, level, player, hit, expected) in [
+            (40, 9, false, 0, 494),
+            (45, 10, false, 0, 550),
+            (300, 62, false, 100, 500),
+            (299, 62, false, 100, 720),
+            (300, 63, false, 100, 800),
+            (300, 63, true, 100, 560),
+            (303, 60, false, 0, 469),
+            (307, 60, true, 0, 471),
+            (300, 1, false, 0, 0),
+            (5, 60, false, 0, 6000),
+        ] {
+            let mut attack = facts(skill, skill, level * 5, level as u32, hit);
+            attack.skills.target_is_character = player;
+            assert_eq!(
+                attack_table(&attack).miss,
+                expected,
+                "skill {skill}, level {level}"
+            );
+        }
     }
 
     #[test]
