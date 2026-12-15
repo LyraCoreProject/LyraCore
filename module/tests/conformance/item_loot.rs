@@ -3688,3 +3688,61 @@ fn repair_bot_schematic_targets_the_engineer_on_start_and_launch() {
     );
     assert!(cast[0].1.ends_with(&target) && cast[2].1.ends_with(&target));
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_missing_grid_explores_zero_and_reports_the_linked_zone() {
+    let mut stage = stage("explore-empty-grid");
+    request(&mut stage.connection, 0xfc, vec![]);
+    let shard = &stage.shard;
+    shard.insert_row(
+        "game_area",
+        &[
+            ("id", &2918),
+            ("map_id", &449),
+            ("area_bit", &989),
+            ("name", &"Champions Hall"),
+        ],
+    );
+    shard.insert_row(
+        "game_map",
+        &[
+            ("id", &449),
+            ("linked_zone", &2918),
+            ("name", &"Champions Hall"),
+        ],
+    );
+    let explore = || {
+        shard.assert_call(
+            "debug_explore_at",
+            &[&stage.character.to_string(), "449", "16000", "14300"],
+        )
+    };
+    explore();
+    let rows = || {
+        shard.query_rows(&format!("SELECT area_bit FROM game_character_explored WHERE character_guid = {} AND area_id = 2918", stage.character))
+    };
+    assert_eq!(rows()[0]["area_bit"], "0");
+    let packets = delivered_while(&mut stage.connection, Vec::new(), |p| {
+        !p.iter().any(|p| p.0 == 504)
+    });
+    assert!(
+        packets.contains(&lyracore_protocol::codec::build_explored_zones_values(
+            stage.character,
+            0,
+            1
+        )),
+        "{packets:?}"
+    );
+    assert!(
+        packets.contains(&lyracore_protocol::codec::build_exploration_experience_raw(
+            2918, 0
+        )),
+        "{packets:?}"
+    );
+    let cell = |v| lyracore_shared::terrain::cell_index(v).unwrap();
+    let terrain = super::taxi_route::terrain_cell(2918, (cell(16000.0), cell(14300.0)));
+    shard.assert_call("debug_put_terrain_cells", &["449", &format!("[{terrain}]")]);
+    explore();
+    assert!(rows().iter().any(|row| row["area_bit"] == "989"));
+}

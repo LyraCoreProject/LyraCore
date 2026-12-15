@@ -331,8 +331,20 @@ pub(crate) fn area_at(
     if ctx.db.game_area().count() == 0 {
         return None;
     }
-    let area_id = area_id_at(ctx, map_id, x, y)?;
-    ctx.db.game_area().id().find(area_id)
+    use crate::game_map;
+    if let Some(area_id) = area_id_at(ctx, map_id, x, y) {
+        return ctx.db.game_area().id().find(area_id);
+    }
+    // An empty GridMap has flag zero. AreaEntry::GetByAreaFlagAndMap
+    // resolves that flag through linkedZone, but Player::CheckAreaExplore
+    // marks the original flag. Only the sample carries this override.
+    let zone = ctx.db.game_map().id().find(map_id)?.linked_zone;
+    if zone == 0 {
+        return None;
+    }
+    let mut area = ctx.db.game_area().id().find(zone)?;
+    area.area_bit = 0;
+    Some(area)
 }
 
 pub(crate) fn zone_of(area: &crate::GameArea) -> u32 {
