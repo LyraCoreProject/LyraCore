@@ -1225,6 +1225,14 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     crate::threat::HealDelivery::Periodic,
                 );
             }
+            A_PERIODIC_ENERGIZE if a.eff_p1 == super::control::AURA_MOD_POWER_REGEN => {
+                // ModifyPower affects only the active bar and emits no periodic spell log.
+                if i32::from(target.power_type()) == a.eff_p0 && !dying.contains_key(&a.target_guid)
+                {
+                    let power = pending_power.entry(a.target_guid).or_insert(target.power);
+                    *power = energized_value(*power, target.max_power, a.amount);
+                }
+            }
             A_PERIODIC_ENERGIZE => {
                 use lyracore_shared::{
                     packing::power_type::HAPPINESS, spell::taxonomy::P_POWER_TYPE,

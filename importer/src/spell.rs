@@ -1496,7 +1496,7 @@ fn push_spell_effect_rows(
             || (kind == A_PERIODIC_ENERGIZE
                 && matches!(
                     AuraMod::from_int(s.effect_aura[i]),
-                    Ok(AuraMod::PeriodicEnergize)
+                    Ok(AuraMod::PeriodicEnergize | AuraMod::ModPowerRegen)
                 ))
             || (kind == A_MOD_SPEED && s.effect_aura[i] == AuraMod::ModDecreaseSpeed as u32)
         {
@@ -6978,6 +6978,7 @@ pub(crate) mod tests {
 
         let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
         let rage = first_effect(&rows, 12296);
+        assert_eq!(rage.p1, AuraMod::ModPowerRegen as i32);
         assert_eq!(
             (
                 rage.kind,
