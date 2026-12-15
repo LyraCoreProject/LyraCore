@@ -5,7 +5,6 @@ scope = "Cheat Death checks the health crossing on each damaging tick. Direct ma
 requests = []
 replies = []
 dependencies = []
-known_gaps = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = [
   "block_both_strikes",
@@ -2649,3 +2648,9 @@ rung = "unit"
 path = "module/tests/conformance/tier1.rs"
 function = "both_spell_recordings_open_in_hillsbrad_with_pvp_set_before_combat"
 rung = "unit"
+
+[[known_gaps]]
+description = "Enchant Held Item (effect 92) falls through as a script with no handler. Windfury and Flametongue Totems and Firestones never put their temporary enchantment on the recipient's main hand."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
