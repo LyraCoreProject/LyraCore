@@ -3584,12 +3584,15 @@ fn apply_threat_effect(
             EffectHit::none()
         }
         E_THREAT => {
-            if ctx
-                .db
-                .game_world_entity()
+            let entities = ctx.db.game_world_entity();
+            if entities
                 .guid()
-                .find(target_guid)
-                .is_some_and(|target| !target.is_player() && !target.dead)
+                .find(caster_guid)
+                .is_some_and(|caster| !caster.dead)
+                && entities
+                    .guid()
+                    .find(target_guid)
+                    .is_some_and(|target| crate::threat::can_have_threat_list(ctx, &target))
             {
                 crate::threat::add_effect_threat(
                     ctx,
