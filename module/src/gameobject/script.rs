@@ -264,13 +264,15 @@ pub(crate) fn flags(ctx: &ReducerContext, guid: u64, base: u32) -> u32 {
 }
 
 pub(crate) fn set_flags(ctx: &ReducerContext, object: &GameObject, flags: u32) {
-    let rows = ctx.db.game_script_object_flags();
-    rows.guid().delete(object.guid);
-    rows.insert(ScriptObjectFlags {
-        guid: object.guid,
-        flags,
-    });
+    store_flags(ctx, object.guid, flags);
     crate::native::object::flags_changed(ctx, object);
+}
+
+// Activation resets publish the flags with the state change.
+pub(super) fn store_flags(ctx: &ReducerContext, guid: u64, flags: u32) {
+    let rows = ctx.db.game_script_object_flags();
+    rows.guid().delete(guid);
+    rows.insert(ScriptObjectFlags { guid, flags });
 }
 
 pub(super) fn clear_flags(ctx: &ReducerContext, guid: u64) {
