@@ -421,14 +421,12 @@ path = "module/src/native/instance_allocation.rs"
 function = "a_handover_follows_the_current_leader_and_ignores_replayed_placements"
 rung = "unit"
 
-[[known_gaps]]
-description = "Login can take an unrelated portal to a different continent instead of the dungeon ghost entrance map."
+[[tests]]
 path = "module/src/instance.rs"
-symbol = "imported_exit"
-evidence = "vmangos d9173eca ObjectMgr.cpp:7789"
+function = "the_go_back_trigger_must_land_on_the_selected_continent"
+rung = "unit"
 
-[[known_gaps]]
-description = "A reset Naxxramas run can send the player to a portal source or hearthstone instead of the fixed Eastern Kingdoms exit."
-path = "module/src/character.rs"
-symbol = "restore_reaped_instance"
-evidence = "vmangos d9173eca Player.cpp:14869-14880"
+[[tests]]
+path = "module/src/instance.rs"
+function = "a_reset_naxxramas_save_has_a_fixed_exit_without_a_portal"
+rung = "unit"
