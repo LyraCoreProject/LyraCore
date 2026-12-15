@@ -125,5 +125,20 @@ pub(crate) fn summon_hostile(
 ) -> Result<u64, String> {
     let caster = crate::helpers::live_entity(ctx, caster_guid)?;
     let location = check_hostile_summon(ctx, &caster, spell, effect)?;
-    super::place_temporary_summon(ctx, &caster, effect.p0 as u32, location)
+    // The two binding rituals arrive through EffectSendEvent. EffectSummonWild
+    // instead records the spell and uses the caster's facing even at a launcher.
+    if matches!(spell.spell_id, 7728 | 8674) {
+        return super::place_temporary_summon(ctx, &caster, effect.p0 as u32, location);
+    }
+    super::eventai::mobility::place_wild_summon(
+        ctx,
+        &caster,
+        effect.p0 as u32,
+        SummonLocation {
+            orientation: crate::world::position(ctx, &caster).orientation,
+            despawn: SummonDespawn::TimedDeath,
+            ..location
+        },
+        spell.spell_id,
+    )
 }

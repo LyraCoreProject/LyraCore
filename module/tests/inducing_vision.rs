@@ -81,6 +81,11 @@ fn tribal_fire_allows_one_plains_vision_to_start_walking_from_the_caster() {
     assert_eq!(position(&spawned[0]), position(&caster[0]));
     assert_eq!(spawned[0]["orientation"], caster[0]["orientation"]);
     let guid = number::<u64>(&spawned[0], "guid");
+    let origin = shard.query_rows(&format!(
+        "SELECT creator_guid, created_by_spell FROM game_creature_ai_summon_origin WHERE creature_guid = {guid}"
+    ));
+    assert_eq!(origin[0]["creator_guid"], "0");
+    assert_eq!(origin[0]["created_by_spell"], "4981");
     let walk = shard.query_rows(&format!(
         "SELECT point, life FROM game_plains_vision WHERE actor = {guid}"
     ));
