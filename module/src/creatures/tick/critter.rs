@@ -24,7 +24,6 @@ pub struct CritterEscape {
     // An idle critter keeps its remaining combat time until combat resumes.
     pub evade_at_ms: u64,
     pub remaining_ms: u64,
-    #[default(0u64)]
     pub rout_resume_ms: u64,
 }
 
