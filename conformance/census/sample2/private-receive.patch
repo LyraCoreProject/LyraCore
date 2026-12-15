@@ -1,0 +1,61 @@
+--- a/adapters/mod.rs
++++ b/adapters/mod.rs
+@@ -446,6 +446,9 @@
+         );
+     }
+     let guid = character.guid.guid();
++    if std::env::var_os("CENSUS_REJECTED").is_some() {
++        client.census_frames = Some(Vec::new());
++    }
+     Observation::login_clock(true);
+     client.start_player_login(guid)?;
+     let mut opening = Vec::new();
+@@ -1140,6 +1143,12 @@
+             })?;
+         header.character_guid = client.client.self_guid;
+         let result = wire_client::runner::run_on(&scenario, &mut client);
++        if let (Some(dir), Some(frames)) = (std::env::var_os("CENSUS_REJECTED"), client.client.census_frames.take()) {
++            let name = format!("{}.receive.{}.json", scenario.id, header.recorded_at_unix_ms);
++            let dest = std::path::Path::new(&dir).join(name);
++            let file = std::fs::File::create_new(dest)?;
++            serde_json::to_writer(std::io::BufWriter::new(file), &frames)?;
++        }
+         drop(client);
+         let cleanup = adapter.cleanup();
+         let observed = result?;
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -618,6 +618,7 @@
+     dec: DecrypterHalf,
+     /// The logged-in character's guid (set by [`WireClient::player_login`]).
+     pub self_guid: u64,
++    pub census_frames: Option<Vec<(u64, u16, Vec<u8>)>>,
+     mover: movement::Mover,
+     /// guids seen in CREATE_OBJECT updates (mobs/peers), newest last.
+     pub seen_guids: Vec<u64>,
+@@ -746,6 +747,7 @@
+             enc,
+             dec,
+             self_guid: 0,
++            census_frames: None,
+             mover: Default::default(),
+             seen_guids: Vec::new(),
+             own_character_health: None,
+@@ -850,6 +852,9 @@
+     /// Resumes partial frames after timeouts; may alternate with `recv` at frame boundaries.
+     pub fn recv_raw(&mut self) -> Result<(u16, Vec<u8>)> {
+         let frame = read_frame(&mut self.stream, &mut self.dec, &mut self.frame_log)?;
++        if let Some(frames) = &mut self.census_frames {
++            frames.push((scenario::Observation::login_clock(false), frame.opcode, frame.body.clone()));
++        }
+         if matches!(frame.opcode, 0x00a9 | 0x01f6) && self.self_guid != 0 {
+             use decode::Field;
+             let update = scenario::Observation::opening(frame.opcode, &frame.body);
+@@ -1574,6 +1579,7 @@
+             enc,
+             dec,
+             self_guid: 0,
++            census_frames: None,
+             mover: Default::default(),
+             seen_guids: Vec::new(),
+             own_character_health: None,
