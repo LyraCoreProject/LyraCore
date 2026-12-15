@@ -46,3 +46,9 @@ symbol = "WorldSession::HandleLootOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "Corpse money multiplies the template roll by rank and rolls every copper even across wide ranges."
+path = "module/src/loot/wielded.rs"
+symbol = "body_money"
+evidence = "World 46417908 rare Lost Soul 1531 has 1–12 copper and Teremus 7846 has 8283–41416. vmangos d9173eca Creature.cpp:1650 and LootMgr.cpp:735-745 use the template bounds and steps of 256 for spans of at least 32700 at World.cpp:505 default rate 1."

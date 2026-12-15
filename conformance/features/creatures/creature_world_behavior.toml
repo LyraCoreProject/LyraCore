@@ -1,5 +1,4 @@
 schema_version = 1
-known_gaps = []
 id = "creature_world_behavior"
 system = "creatures"
 scope = "A creature follows its source spawn, movement, cast and combat behavior."
@@ -3752,3 +3751,9 @@ rung = "unit"
 path = "module/src/creatures/u2_d.rs"
 function = "only_a_player_drawing_water_draws_three_toxicologists"
 rung = "unit"
+
+[[known_gaps]]
+description = "Creature defense rows discard signed template resistances, so spells ignore both Young Wendigo’s Frost resistance and Tar Beast’s Fire vulnerability."
+path = "importer/src/world_import_creatures.rs"
+symbol = "templates"
+evidence = "World 46417908 entries 1134 and 6517 have frost_res 40 and fire_res -51. vmangos d9173eca Creature.cpp:606-611, StatSystem.cpp:753-761 and Unit.cpp:7906-7933 apply signed base values before aura modifiers and force Holy to zero."
