@@ -592,7 +592,14 @@ pub(crate) fn enter_world(ctx: &ReducerContext, guid: u64) {
     let entered_default = !holds_form
         && default_form(ctx, unit.class()).is_some_and(|form| {
             apply_form_spell(ctx, &unit, &form);
-            shapeshift_auras(ctx, guid).next().is_some()
+            let entered = shapeshift_auras(ctx, guid).next().is_some();
+            if entered {
+                // Player::_LoadAuras casts the default stance, including category recovery.
+                if let Some(spell) = ctx.db.game_spell().spell_id().find(form.spell_id) {
+                    crate::spell::cast::cooldown::start_default_form_recovery(ctx, &unit, &spell);
+                }
+            }
+            entered
         });
     // Entering the default Form projects through its Aura.
     if !entered_default {

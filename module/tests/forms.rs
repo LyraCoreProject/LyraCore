@@ -261,6 +261,10 @@ fn every_form_projects_its_rules_and_leaving_it_restores_the_unit() {
 fn a_warrior_without_a_stance_enters_the_world_in_battle_stance() {
     let shard = fixture("forms-default-stance");
     let _wire = log_in(&shard, 42);
+    let timers = shard.query_rows("SELECT category, category_ready_micros FROM game_spell_cd WHERE caster_guid = 1 AND spell_id = 2457");
+    assert_eq!(timers.len(), 1);
+    assert_eq!(timers[0]["category"], "47");
+    assert!(timers[0]["category_ready_micros"].parse::<i64>().unwrap() > 0);
     assert_eq!(shapeshift_spells(&shard), vec![BATTLE_STANCE]);
     assert!(aura_spells(&shard).contains(&BATTLE_PASSIVE));
     assert_eq!(client_form(&shard), 17);

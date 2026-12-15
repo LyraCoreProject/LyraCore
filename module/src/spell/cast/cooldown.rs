@@ -619,6 +619,14 @@ fn clear_script_cooldowns(ctx: &ReducerContext, caster: u64, player: bool) {
     }
 }
 
+pub(crate) fn start_default_form_recovery(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    spell: &Spell,
+) {
+    recovery(ctx, caster, spell, None, None).start(ctx, caster.guid, spell.spell_id);
+}
+
 pub(crate) fn start_spell_cooldown(
     ctx: &ReducerContext,
     caster_guid: u64,

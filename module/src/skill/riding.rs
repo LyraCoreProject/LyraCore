@@ -5,7 +5,7 @@ use crate::{game_item_instance, game_item_template};
 
 // Skill lines 1.12 replaced with Riding: horse, wolf, tiger, ram, raptor, mechanostrider, undead
 // horse and kodo.
-const OLD_RIDING_LINES: [u32; 8] = [148, 149, 150, 152, 533, 553, 554, 713];
+pub(super) const OLD_RIDING_LINES: [u32; 8] = [148, 149, 150, 152, 533, 553, 554, 713];
 const APPRENTICE_RIDING: u32 = 33388;
 const JOURNEYMAN_RIDING: u32 = 33391;
 const CLASS_MOUNTS: [u32; 2] = [13819, 5784];
