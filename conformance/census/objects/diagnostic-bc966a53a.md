@@ -39,3 +39,11 @@ The original seed omitted `first_unit_target`. We restored 22 on Roar and 18 on 
 ### Silithyst Geyser 181598
 
 The first fixture omitted child spell 29519. A separate control seeded 29519, its child 30176 and the World restriction `spell_area(29519,1377)`. Outside Silithus, the reference rejected 29519 with 304, reason 93, argument 1377. Core sent 306 and applied aura 29519. Follow the triggered cast from `spell/cast/scripted_effect.rs:1065–1066,573–578` to `spell/cast/resolve.rs:3166–3192` and compare the location check at lines 4230–4233 and `spell/cast/rules.rs:161–184`. After animation 533 the reference destroyed the object and Core reset it. That second difference depends on placement delay at `gameobject.rs:1938–1954`, so it needs a matching respawn fixture before attribution.
+
+## Follow-up on despawn and reconnect
+
+Nine controls found no additional Core failure specific to despawn or reconnect. They leave the diagnostic counts above unchanged.
+
+- The reference fixture uses `.gobject add` without a delay. vMaNGOS `GameObject.cpp:81,924–925` defaults to 25 seconds. Core's standalone fixture sets both bounds to zero in `module/src/debug/mod.rs:354–357`. Giving 181598 the same 25-second bounds produced 533 then 170 on both sides. The separate 29519 cast difference remains.
+- We compared the opening and returning CREATE packets for 13891, 104569, 161527, 334, 164781, 85563, 3726 and 1733. We restored Northshire bit 125, level 60 warrior stats and World bonding 4 for items 5339, 7345, 11114, 2659 and 6782. All five bound flags then matched at pickup and reconnect.
+- All eight inventory slot maps matched by item entry. Each side retained exactly the item and count from its own loot window. For 164781 the reference rolled two of 11188 and Core rolled three, both within the seeded range of one to three. The remaining differences in the player, starter items and object values were present before opening the loot window. They give no evidence of a new persistence failure.
