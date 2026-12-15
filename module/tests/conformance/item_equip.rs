@@ -2324,9 +2324,11 @@ fn crimson_snake_adds_the_minion_point_at_launch_and_logs_the_spawned_pet() {
     let at = &shard.query_rows(&format!(
         "SELECT x,y,z FROM game_world_entity WHERE guid = {guid}"
     ))[0];
+    let mut owner_position = Vec::new();
     let mut target = 64u16.to_le_bytes().to_vec();
     for axis in ["x", "y", "z"] {
         let value = at[axis].parse::<f32>().unwrap();
+        owner_position.extend(value.to_le_bytes());
         // No map geometry or display metadata in this fixture. The collision path
         // ends one default collision height above the caster.
         target.extend((if axis == "z" { value + 2.0 } else { value }).to_le_bytes());
@@ -2340,7 +2342,8 @@ fn crimson_snake_adds_the_minion_point_at_launch_and_logs_the_spawned_pet() {
     );
     advance(&shard, 100);
     let packets = super::buy_in_slot::delivered_while(&mut connection, start, |p| {
-        !p.iter().any(|(op, _)| *op == 766)
+        // The pet turns at creation and follows after matching the owner's speed.
+        !p.iter().skip_while(|p| p.0 != 766).any(|p| p.0 == 221)
     });
     assert_item_launch(&packets, item, guid, spell);
     assert!(
@@ -2365,7 +2368,15 @@ fn crimson_snake_adds_the_minion_point_at_launch_and_logs_the_spawned_pet() {
         .filter(|p| matches!(p.0, 221 | 588 | 766))
         .map(|p| p.0)
         .collect();
-    assert_eq!(order, [221, 588, 766], "{packets:?}");
+    assert_eq!(order, [221, 588, 766, 221], "{packets:?}");
+    let mut mover = Vec::new();
+    lyracore_protocol::codec::write_packed_guid_u64(&mut mover, pet);
+    let mut moves = packets.iter().filter(|p| p.0 == 221);
+    assert!(moves.next().unwrap().1.starts_with(&mover));
+    let follow = &moves.next().unwrap().1;
+    assert!(follow.starts_with(&mover));
+    // Without a walk mesh the follower uses the owner's safe position.
+    assert!(follow.ends_with(&owner_position), "{follow:?}");
     let speed = &packets.iter().find(|p| p.0 == 766).unwrap().1;
     assert!(speed.ends_with(&7f32.to_le_bytes()));
     assert!(
