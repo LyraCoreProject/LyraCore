@@ -8,6 +8,11 @@ use crate::read::{
     WRAPPED_FLAG,
 };
 
+// Older plans omit power4 and otherwise start with fresh vitals.
+fn legacy_hidden_energy() -> u32 {
+    100
+}
+
 pub(crate) const PLAN_FORMAT_VERSION: u32 = 5;
 // Linux limits one argv string to 128 KiB; `spacetime call` passes each argument as one.
 const MAX_REDUCER_ARGUMENT_BYTES: usize = 120_000;
@@ -260,6 +265,8 @@ pub(crate) struct CharacterMigration {
     pub(crate) home: MigratedPosition,
     pub(crate) played_total_secs: u32,
     pub(crate) played_level_secs: u32,
+    #[serde(default = "legacy_hidden_energy")]
+    pub(crate) hidden_energy: u32,
     pub(crate) rested_xp: u32,
     pub(crate) logout_resting: bool,
     pub(crate) last_logout_secs: u64,
@@ -739,6 +746,7 @@ fn migrated_character(
         },
         played_total_secs: character.played_total_secs,
         played_level_secs: character.played_level_secs,
+        hidden_energy: character.hidden_energy,
         rested_xp: character.rest_bonus.max(0.0) as u32,
         logout_resting: character.logout_resting,
         last_logout_secs: character.logout_secs,
@@ -1522,6 +1530,7 @@ mod tests {
             online: false,
             played_total_secs: 60,
             played_level_secs: 20,
+            hidden_energy: 60,
             logout_secs: 1_700_000_000,
             logout_resting: false,
             locked_for_transfer: false,
