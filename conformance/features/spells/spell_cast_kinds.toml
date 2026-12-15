@@ -3143,3 +3143,21 @@ rung = "unit"
 path = "module/tests/item_cast.rs"
 function = "a_variable_craft_checks_the_rolled_quantity_before_spending_the_item"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Effect 50 ignores non-portal objects including Basic Campfire, the Scrying Bowl and Ectoplasmic Distiller. A successful cast can consume its item without creating the object."
+path = "module/src/summoning_ritual.rs"
+symbol = "place"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[known_gaps]]
+description = "Ritual of Doom 18540 cannot create its portal because the ritual code requires a player-summoning spell. The five participants must trigger the demon summon and one random participant must cast the sacrifice."
+path = "module/src/summoning_ritual.rs"
+symbol = "finish"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp"
+
+[[known_gaps]]
+description = "Disarm Trap removes the trap without flagging the rogue for PvP against a flagged owner. The disarm should mark the aggressor without starting combat."
+path = "module/src/hunter_trap.rs"
+symbol = "disarm"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
