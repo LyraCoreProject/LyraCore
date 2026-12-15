@@ -3329,7 +3329,7 @@ dependencies = [
 [[package]]
 name = "wire-client"
 version = "0.2.0-conformance.5"
-source = "git+https://github.com/LyraCoreProject/wire-harness?rev=46d61732c87048182ae510e374e860f533d19620#46d61732c87048182ae510e374e860f533d19620"
+source = "git+https://github.com/LyraCoreProject/wire-harness?rev=dc846e1489e94487084000d8e893c35abc3118c4#dc846e1489e94487084000d8e893c35abc3118c4"
 dependencies = [
  "anyhow",
  "flate2",

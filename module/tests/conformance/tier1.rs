@@ -1249,6 +1249,206 @@ fn seed_spell_cast_world(
     seed_statements(shard, super::spell_cast_world::STATEMENTS)
 }
 
+fn seed_rear_offhand_world(
+    shard: &Standalone,
+    scenario: &wire_client::scenario::Scenario,
+) -> Result<()> {
+    use lyracore_package_delta::packed_spell_effect_id;
+    use lyracore_shared::spell::taxonomy::{
+        A_MOD_COMBAT, A_MOD_RESISTANCE, A_MOD_SKILL, COMBAT_CRIT, COMBAT_HIT, E_DUEL,
+        P_COMBAT_PERCENT, P_GAMEOBJECT_ENTRY, P_SCHOOL_MASK, P_SKILL_LINE, T_SELF, T_TARGET_ENEMY,
+    };
+
+    seed_inventory_world(shard, scenario)?;
+    shard.assert_sql("INSERT INTO game_start_position (race_class,race,class,map_id,zone_id,x,y,z,orientation,display_id) VALUES (261,1,5,0,12,-8949.95,-132.493,83.5312,0.0,49)");
+    shard.assert_sql("INSERT INTO game_level_stats (race_class_level,race,class,level,strength,agility,stamina,intellect,spirit) VALUES (66817,1,5,1,20,20,20,22,23)");
+    shard.assert_sql("INSERT INTO game_class_level_stats (class_level,class,level,base_health,base_mana) VALUES (1281,5,1,32,110)");
+    shard.assert_sql("DELETE FROM game_start_item WHERE race_class = 261");
+    for (entry, name, display, slot, armor, durability, price) in [
+        (51, "Neophyte's Boots", 9946, 8, 0, 0, 5),
+        (52, "Neophyte's Pants", 9945, 7, 2, 25, 5),
+        (53, "Neophyte's Shirt", 9944, 4, 0, 0, 1),
+        (6098, "Neophyte's Robe", 12679, 20, 3, 35, 4),
+    ] {
+        shard.assert_sql(&format!(
+            "DELETE FROM game_item_template WHERE entry = {entry}"
+        ));
+        shard.insert_row(
+            "game_item_template",
+            &[
+                ("entry", &entry),
+                ("class", &4),
+                ("subclass", &u8::from(armor > 0)),
+                ("name", &name),
+                ("display_id", &display),
+                ("quality", &u8::from(armor == 0)),
+                ("inventory_type", &slot),
+                ("item_level", &1),
+                ("required_level", &u8::from(armor > 0)),
+                ("stat_armor", &armor),
+                ("max_durability", &durability),
+                ("buy_price", &price),
+                ("sell_price", &1),
+                ("max_stack", &1),
+                ("allowed_class", &1503),
+                ("allowed_race", &255),
+            ],
+        );
+        shard.insert_row(
+            "game_start_item",
+            &[
+                ("id", &(26100 + slot)),
+                ("race_class", &261),
+                ("item_entry", &entry),
+                ("count", &1),
+            ],
+        );
+    }
+    shard.assert_sql("DELETE FROM game_spell_effect WHERE spell_id = 20597");
+    shard.assert_sql("DELETE FROM game_spell WHERE spell_id = 20597");
+    shard.insert_row(
+        "game_createinfo_spell",
+        &[
+            ("id", &910101),
+            ("race", &1),
+            ("class", &1),
+            ("spell_id", &20597),
+        ],
+    );
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &20597),
+            ("name", &"Sword Specialization"),
+            ("school_mask", &1),
+            ("attributes", &80),
+            ("max_stacks", &1),
+        ],
+    );
+    for (index, line) in [(0, 43), (1, 55)] {
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(20597, index)),
+                ("spell_id", &20597),
+                ("effect_index", &index),
+                ("kind", &A_MOD_SKILL),
+                ("target", &T_SELF),
+                ("base_points", &5),
+                ("p_0", &line),
+                ("p_0_kind", &P_SKILL_LINE),
+                ("p_1", &1),
+                ("equip_supported", &true),
+            ],
+        );
+    }
+    shard.insert_row(
+        "game_gameobject_template",
+        &[
+            ("entry", &21680),
+            ("type_id", &16),
+            ("display_id", &787),
+            ("name", &"Duel Flag"),
+        ],
+    );
+    shard.insert_row(
+        "game_createinfo_spell",
+        &[
+            ("id", &910100),
+            ("race", &1),
+            ("class", &1),
+            ("spell_id", &7266),
+        ],
+    );
+    for (id, name, duration) in [
+        (7266, "Duel", 0),
+        (16551, "Felstriker", 3000),
+        (17540, "Greater Stoneshield", 120000),
+    ] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &id),
+                ("name", &name),
+                ("school_mask", &1),
+                ("max_stacks", &1),
+                ("duration_ms", &duration),
+                ("range_yd", &30),
+            ],
+        );
+    }
+    for (spell, index, kind, target, points, param, tag) in [
+        (
+            7266,
+            0,
+            E_DUEL,
+            T_TARGET_ENEMY,
+            0,
+            21680,
+            P_GAMEOBJECT_ENTRY,
+        ),
+        (
+            16551,
+            0,
+            A_MOD_COMBAT,
+            T_SELF,
+            100,
+            i32::from(COMBAT_CRIT),
+            P_COMBAT_PERCENT,
+        ),
+        (
+            16551,
+            1,
+            A_MOD_COMBAT,
+            T_SELF,
+            100,
+            i32::from(COMBAT_HIT),
+            P_COMBAT_PERCENT,
+        ),
+        (17540, 0, A_MOD_RESISTANCE, T_SELF, 2000, 1, P_SCHOOL_MASK),
+    ] {
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(spell, index)),
+                ("spell_id", &spell),
+                ("effect_index", &index),
+                ("kind", &kind),
+                ("target", &target),
+                ("base_points", &points),
+                ("p_0", &param),
+                ("p_0_kind", &tag),
+            ],
+        );
+    }
+    shard.assert_call("debug_seed_warrior_forms", &[]);
+    shard.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &4560),
+            ("class", &2),
+            ("subclass", &7),
+            ("name", &"Fine Scimitar"),
+            ("display_id", &4788),
+            ("quality", &1),
+            ("inventory_type", &13),
+            ("item_level", &6),
+            ("required_level", &1),
+            ("max_durability", &30),
+            ("buy_price", &185),
+            ("sell_price", &37),
+            ("max_stack", &1),
+            ("damage_min", &3.0),
+            ("damage_max", &6.0),
+            ("delay_ms", &1900),
+            ("sheath", &3),
+            ("allowed_class", &1503),
+            ("allowed_race", &255),
+        ],
+    );
+    Ok(())
+}
+
 fn seed_inventory_world(
     shard: &Standalone,
     scenario: &wire_client::scenario::Scenario,
@@ -1508,6 +1708,8 @@ golden_trace_tests! {
         run_scenario("readable_pages", seed_social_world, None);
     fn world_queries_matches_its_golden_trace() =
         run_scenario("world_queries", seed_query_world, None);
+    fn rear_offhand_swing_matches_its_golden_trace() =
+        run_multi_scenario("rear_offhand_swing", seed_rear_offhand_world);
     fn raid_management_matches_its_golden_trace() =
         run_multi_scenario("raid_management", seed_social_world);
     fn mailbox_matches_its_golden_trace() =

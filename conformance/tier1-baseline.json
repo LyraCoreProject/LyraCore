@@ -4,7 +4,7 @@
     {
       "scenario": "account_controls",
       "behavior": "account_controls",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "da12ee1be28654dc313af7dd9598c7330d5f57b972948050ffc498a7212225d2",
       "rule": [],
       "data": []
@@ -12,7 +12,7 @@
     {
       "scenario": "account_preferences",
       "behavior": "account_preferences",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "7f06e26345a2269b4362a372eef3294b17ae5768b1634694bd34bfdb25e3d780",
       "rule": [],
       "data": []
@@ -20,7 +20,7 @@
     {
       "scenario": "action_buttons",
       "behavior": "action_buttons",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "7bad3b2df15c123de70f5a6f15b236a59718b447d1d5b9d547f8810c9ea687c3",
       "rule": [],
       "data": []
@@ -28,7 +28,7 @@
     {
       "scenario": "active_mover",
       "behavior": "active_mover",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "ea6fded82a0396c5edcec539e339ec4d6a68d22e855e27d520e1b647f0e81dd9",
       "rule": [],
       "data": []
@@ -36,7 +36,7 @@
     {
       "scenario": "ammunition",
       "behavior": "ammunition",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "edec3c2a60db26abc7153936bb60fd62b144ed18e0822c1a3f4abfe1b9ea8513",
       "rule": [],
       "data": []
@@ -44,7 +44,7 @@
     {
       "scenario": "area_updates",
       "behavior": "area_updates",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "7007b6206af17555465948c3d5cef0bdd50d1cb55e9a69a586d86860c561bb2c",
       "rule": [],
       "data": []
@@ -52,7 +52,7 @@
     {
       "scenario": "auction_house",
       "behavior": "auction_house",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "e1d2148a99d225d6a6582fcd6df857dd99db19c6268f37cad765cc682f7066b9",
       "rule": [],
       "data": []
@@ -60,7 +60,7 @@
     {
       "scenario": "bag_management",
       "behavior": "bag_management",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "51520908b4a66927bd320bf3530ca26d7d42592489019424f49e80f0e3ba7cf1",
       "rule": [],
       "data": []
@@ -68,7 +68,7 @@
     {
       "scenario": "bank_slot_purchase",
       "behavior": "bank_slot_purchase",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "d73644183fd921f24df5f209ffe3f79ca4573ff04ea8e41d478a768c98ccf358",
       "rule": [],
       "data": []
@@ -76,7 +76,7 @@
     {
       "scenario": "bank_slot_purchase__observer",
       "behavior": "bank_slot_purchase",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "e7fd829b9432beadb28d0a8cd81cae77e4e60aa74799e4f8eb2321364ded6c1e",
       "rule": [],
       "data": []
@@ -84,7 +84,7 @@
     {
       "scenario": "bank_slot_purchase__spawn_beside_viewer",
       "behavior": "bank_slot_purchase",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "7ddc32d010796a0b11139ba05fec0fe07c3013cf5125b77b304628109300e424",
       "rule": [],
       "data": []
@@ -92,7 +92,7 @@
     {
       "scenario": "battleground_entry",
       "behavior": "battleground_entry",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "24c70dabaa8e91b155a34097356ec19eac486b4bb36f77582dee0dda153c4963",
       "rule": [
         {
@@ -196,7 +196,7 @@
     {
       "scenario": "battleground_queue",
       "behavior": "battleground_queue",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "a64f02acf6e3cfd73353c8a91014f4690f06a7615676eec828740f631b96f12d",
       "rule": [],
       "data": []
@@ -204,7 +204,7 @@
     {
       "scenario": "battleground_state",
       "behavior": "battleground_state",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "88d1b73d4643fe872f0cfb553931a62ec82a0bfaab9b29860e18b04ee2cfaf83",
       "rule": [
         {
@@ -402,7 +402,7 @@
     {
       "scenario": "bug_reports",
       "behavior": "bug_reports",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "cae70865d84546cca256527cbea55d1a048851b32666cc7531c57bc2777e6af3",
       "rule": [],
       "data": []
@@ -410,7 +410,7 @@
     {
       "scenario": "cast_and_interrupt",
       "behavior": "cast_and_interrupt",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "5be9d598a7da6c8f5a28cca50ad4952ff12e4ecc5db4f9c3780b32ed42ebde33",
       "rule": [],
       "data": []
@@ -418,7 +418,7 @@
     {
       "scenario": "channel_membership",
       "behavior": "channel_membership",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "7f8cebf17ba5fbbc9034ba4d37b1949fc5ec527c9145509c4a7232a162c78e37",
       "rule": [],
       "data": []
@@ -426,7 +426,7 @@
     {
       "scenario": "channel_settings",
       "behavior": "channel_settings",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "82ac554c97c2460e8436e995fa114375c8bab7dd814cf5c53f0ec18d6987ba1d",
       "rule": [],
       "data": []
@@ -434,7 +434,7 @@
     {
       "scenario": "character_management",
       "behavior": "character_management",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "3344cdfcf544887b1b3772d1038478bd884e7a810176f18c0cbf5b2efb52e51d",
       "rule": [],
       "data": []
@@ -442,7 +442,7 @@
     {
       "scenario": "character_presence",
       "behavior": "character_presence",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "aa9d4d97afb4c185cd3e16e8326c7268003e3a0cf9561d4b7a34a83b9988f27d",
       "rule": [],
       "data": []
@@ -450,7 +450,7 @@
     {
       "scenario": "character_progression",
       "behavior": "character_progression",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "139e0124951b9b6e314a2dac825ddd268ac2f28a5c1bfe35481746a39c44d4eb",
       "rule": [],
       "data": []
@@ -458,7 +458,7 @@
     {
       "scenario": "chat_emotes",
       "behavior": "chat_emotes",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "d9b9de803fc4f2260216bfaa881a465c7fe67bff67cf18135d42c79e5f3e917b",
       "rule": [],
       "data": []
@@ -466,7 +466,7 @@
     {
       "scenario": "chat_messages",
       "behavior": "chat_messages",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "460755278a360f9876a51e8f509116b441cef3e9c68705f03e255ad3aa10519b",
       "rule": [],
       "data": []
@@ -474,7 +474,7 @@
     {
       "scenario": "cinematics",
       "behavior": "cinematics",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "6a364c1a252450828d4661015a84beb6b8102dc99f3a8bf3b19e91bc6fbb3f68",
       "rule": [],
       "data": []
@@ -482,7 +482,7 @@
     {
       "scenario": "connection_identity",
       "behavior": "connection_identity",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "36fc53aa842da673a2c4a91712b163b04f6bbeccb3d96730e3cacd5e90ee9f3e",
       "rule": [],
       "data": []
@@ -490,7 +490,7 @@
     {
       "scenario": "corpse_controls",
       "behavior": "corpse_controls",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "f81fa5c4dfd5c39bf6626a6a1a04cf9b2bc5da48b910c8ca400c5c9733b61eae",
       "rule": [],
       "data": []
@@ -498,7 +498,7 @@
     {
       "scenario": "corpse_loot",
       "behavior": "corpse_loot",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "14fe5ba828b33b9df6f4460462599c6c68ba0a7a0c66797d697bcde715914d25",
       "rule": [],
       "data": []
@@ -506,7 +506,7 @@
     {
       "scenario": "creature_controls",
       "behavior": "creature_controls",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "632f14e22eee23355e4ac6dc4e324c15c4fd3b7486b019fb6313a46df1e205a9",
       "rule": [],
       "data": []
@@ -514,7 +514,7 @@
     {
       "scenario": "debug_motion_controls",
       "behavior": "debug_motion_controls",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "a9bd001ffc133d57e161443852cfe2f838bd9a7ede6cd0694555b6cf22dfc19f",
       "rule": [],
       "data": []
@@ -522,7 +522,7 @@
     {
       "scenario": "direct_trade",
       "behavior": "direct_trade",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "8f6484b605ca1f12e139a531a5816152f79f3d5a89c83a6491e538f191631613",
       "rule": [],
       "data": []
@@ -530,7 +530,7 @@
     {
       "scenario": "equipment_display",
       "behavior": "equipment_display",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "981affa4a2e8daeea0be0f736a7aafbfe275dfa35138257a7c1477c005172ca9",
       "rule": [],
       "data": []
@@ -538,7 +538,7 @@
     {
       "scenario": "faction_debug_controls",
       "behavior": "faction_debug_controls",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "edfbdab34b1411582943ba91bf6484bbca74cb8767cc16b690c070c75c76aa19",
       "rule": [],
       "data": []
@@ -546,7 +546,7 @@
     {
       "scenario": "faction_preferences",
       "behavior": "faction_preferences",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "29b3382583841460ae7d6621a471c9623c5a4147d48763a6def90d91bc6a2003",
       "rule": [],
       "data": []
@@ -554,7 +554,7 @@
     {
       "scenario": "friends_and_ignores",
       "behavior": "friends_and_ignores",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "26fd084b39fd815833f2efb4a2be17bdc8b38842be33259480cc7b21c19962af",
       "rule": [],
       "data": []
@@ -562,7 +562,7 @@
     {
       "scenario": "game_events",
       "behavior": "game_events",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "f43161624ec5617b0167ba32d523e384c7d0f90159fef822a82505a9e1aa9d0a",
       "rule": [],
       "data": []
@@ -570,7 +570,7 @@
     {
       "scenario": "gameobject_interaction",
       "behavior": "gameobject_interaction",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "fca148c583b428decd8f4832edef74a05f2a3d485477c79ee55d63860a0bc7d2",
       "rule": [],
       "data": []
@@ -578,7 +578,7 @@
     {
       "scenario": "gm_tickets",
       "behavior": "gm_tickets",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "bb378912778923ae5cbd4597d1a143d5c72148f2b9ccfac69312e42cbc6d9fd5",
       "rule": [],
       "data": []
@@ -586,7 +586,7 @@
     {
       "scenario": "gossip_conditions",
       "behavior": "gossip_conditions",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "7537f3d92b5dcf40c4a363ce917fabe6e48cc1c0af705604a73c62d68ad8316b",
       "rule": [],
       "data": []
@@ -594,7 +594,7 @@
     {
       "scenario": "gossip_menu",
       "behavior": "gossip_menu",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "7c947cc5d3c12accdf75133bdcce02bd9646b6e44243b3d3c3ad03ff4eafca01",
       "rule": [],
       "data": [
@@ -631,7 +631,7 @@
     {
       "scenario": "guild_authority",
       "behavior": "guild_authority",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "327a21fd77e0d93f575974b0dc48ede2a5d6494578dfbe16f563dfb405998ec5",
       "rule": [],
       "data": []
@@ -639,7 +639,7 @@
     {
       "scenario": "guild_emblem",
       "behavior": "guild_emblem",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "40bc64f69fc33e0a5f208fc65e8dcb84818527ce14a63e715dfbe6ac759fe763",
       "rule": [],
       "data": []
@@ -647,7 +647,7 @@
     {
       "scenario": "guild_membership",
       "behavior": "guild_membership",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "f48ce6464a382c2d02e02c274a3127332319f5e1bbaedea80ad373045a37b3f8",
       "rule": [],
       "data": []
@@ -655,7 +655,7 @@
     {
       "scenario": "guild_petitions",
       "behavior": "guild_petitions",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "588c05238d79e79f4d7a7e3c120b74d356da8ab59e07f7429ed002ff5d950fa9",
       "rule": [],
       "data": []
@@ -663,7 +663,7 @@
     {
       "scenario": "guild_roster",
       "behavior": "guild_roster",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "5329e92fc2520b8306de1595b60772a1a22ca205b89f7748ccf930782ceb453e",
       "rule": [],
       "data": []
@@ -671,7 +671,7 @@
     {
       "scenario": "hunter_pet_rename",
       "behavior": "hunter_pet_rename",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "1ef180d1177e0aac16565bbef3f17b67487e09eb0c48529ba64ddacf817c366c",
       "rule": [],
       "data": []
@@ -679,7 +679,7 @@
     {
       "scenario": "instance_reset",
       "behavior": "instance_reset",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "ae6e04e9acbd3b212e7395bfdf43722412a5a85129f812a3a34127873a128d62",
       "rule": [],
       "data": []
@@ -687,7 +687,7 @@
     {
       "scenario": "item_controls",
       "behavior": "item_controls",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "35c1c955998b74dc7120f692733a7d58bbfc3a72817bdd4cd9bb6ef89e430426",
       "rule": [],
       "data": []
@@ -695,7 +695,7 @@
     {
       "scenario": "item_inspection",
       "behavior": "item_inspection",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "ad423d544f398e2a773dd2790422fd3c9cdb8240a0f8f47aa296e907fdff03e4",
       "rule": [],
       "data": []
@@ -703,7 +703,7 @@
     {
       "scenario": "item_use",
       "behavior": "item_use",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "3032f695598514b9e52573a49093982ecdb8018946f70fac48ac8b2fd328768b",
       "rule": [
         {
@@ -848,7 +848,7 @@
     {
       "scenario": "legacy_macro_request",
       "behavior": "legacy_macro_request",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "c403784ef9ace17af7ceaf17e48c33b8939745728382a5007415a176e7c51d30",
       "rule": [],
       "data": []
@@ -856,7 +856,7 @@
     {
       "scenario": "legacy_motion_controls",
       "behavior": "legacy_motion_controls",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "589d8c3abc58c089ec090d949145ec3029b09d242cdf81071f2dda60d731e7a0",
       "rule": [],
       "data": []
@@ -864,7 +864,7 @@
     {
       "scenario": "legacy_session_requests",
       "behavior": "legacy_session_requests",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "a61e54b758a75553ee8cf2fe9d33df6ab0d51da11ab02bda5262f0a8124e01b2",
       "rule": [],
       "data": []
@@ -872,7 +872,7 @@
     {
       "scenario": "legacy_spell_controls",
       "behavior": "legacy_spell_controls",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "09607a153b46121150245c590f9e9ced66dca209758615c041786a9d31fbceb0",
       "rule": [],
       "data": []
@@ -880,7 +880,7 @@
     {
       "scenario": "lottery_requests",
       "behavior": "lottery_requests",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "5913b989503cc57b1701373845c6f4fe84929ebb38dc54e80650e81a1104e3c1",
       "rule": [],
       "data": []
@@ -888,7 +888,7 @@
     {
       "scenario": "mail_delivery",
       "behavior": "mail_delivery",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "7c52aeb98edd3e27d4a9b2def32d70703bc3c002c0acb3afee8d9a9ccd062f3d",
       "rule": [],
       "data": []
@@ -896,7 +896,7 @@
     {
       "scenario": "mailbox",
       "behavior": "mailbox",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "b9294d0e3dbc8fc33e72a3d5e9c7b1605e9eb7c4500e3e25d3cff3b9e7da3937",
       "rule": [],
       "data": []
@@ -904,7 +904,7 @@
     {
       "scenario": "map_and_trigger_rules",
       "behavior": "map_and_trigger_rules",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "c75eb8e0207e67284d99e42faa1d6a2b0c9707d099f7e522e43736457accce6d",
       "rule": [],
       "data": []
@@ -912,7 +912,7 @@
     {
       "scenario": "meeting_stone",
       "behavior": "meeting_stone",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "76636e5b5ce267c45115c8158a50e2c3300027860b63ae8cedff86698947f8aa",
       "rule": [],
       "data": []
@@ -920,7 +920,7 @@
     {
       "scenario": "minigame_requests",
       "behavior": "minigame_requests",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "91d487c05ccbfd6db04cfeba11684ff7740692fa195c0f53669c3510b3911f22",
       "rule": [],
       "data": []
@@ -928,7 +928,7 @@
     {
       "scenario": "operator_commands",
       "behavior": "operator_commands",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "56c204c234abeedf6c6cd7f900d3621713ca324309efe8c6e94dbf0b1cee087a",
       "rule": [],
       "data": []
@@ -936,7 +936,7 @@
     {
       "scenario": "pet_debug_controls",
       "behavior": "pet_debug_controls",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "4dcff47972d7891ab7832a3fedec740ac39c49b0c3b8ecbd4bc93b815e2247c1",
       "rule": [],
       "data": []
@@ -944,7 +944,7 @@
     {
       "scenario": "pet_stables",
       "behavior": "pet_stables",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "c4e6db96d473af1a411ea1a9083dec18fa85707aa4f3ac0cc5908de163080e1a",
       "rule": [],
       "data": []
@@ -952,7 +952,7 @@
     {
       "scenario": "portal_entry",
       "behavior": "portal_entry",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "fba78644630914e4b96efebde525c94c3821e373ed94c8902f51ebcc8512e339",
       "rule": [
         {
@@ -972,7 +972,7 @@
     {
       "scenario": "pvp_debug_controls",
       "behavior": "pvp_debug_controls",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "c2129f3c50acae6a5698f8394e6085a75ca837f753866b58be356cc27d5bc699",
       "rule": [],
       "data": []
@@ -980,7 +980,7 @@
     {
       "scenario": "pvp_flags_and_honor",
       "behavior": "pvp_flags_and_honor",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "be6d9584fdf64ce5e2e4ae7d70a94de890b8e28f73e88c6641e03f6e65398677",
       "rule": [],
       "data": []
@@ -988,7 +988,7 @@
     {
       "scenario": "quest_completion",
       "behavior": "quest_completion",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "a16eb52d824819c94f81314fd949c3f3f3c652529ecb3362e6a763564ed4e69c",
       "rule": [],
       "data": [
@@ -1069,7 +1069,7 @@
     {
       "scenario": "quest_debug_controls",
       "behavior": "quest_debug_controls",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "58ccef7d60dfa64c613ff4d7242e6b9e1111801b6de3cf16914e9aa0a781f35e",
       "rule": [],
       "data": []
@@ -1077,7 +1077,7 @@
     {
       "scenario": "quest_log",
       "behavior": "quest_log",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "f33b52b3118a8608db2cb3140491ceac12cd9a988442b7d5cb9a4757624f273b",
       "rule": [],
       "data": []
@@ -1085,7 +1085,7 @@
     {
       "scenario": "quest_offers",
       "behavior": "quest_offers",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "17234c713e80e0728a21ecbf45233a06619d14d57bc15794d9cf99eb7316ad54",
       "rule": [],
       "data": [
@@ -1202,7 +1202,7 @@
     {
       "scenario": "quest_progress",
       "behavior": "quest_progress",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "6f66e88e351cf39997db5e32eaf6e9b1263588fd61306b1c9dfc5158f0359457",
       "rule": [],
       "data": [
@@ -1271,7 +1271,7 @@
     {
       "scenario": "quest_reward",
       "behavior": "quest_reward",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "8db6390434c393b76389a00152e7dcc041264fad7ab879f98bd180bcf789c9e2",
       "rule": [],
       "data": [
@@ -1328,7 +1328,7 @@
     {
       "scenario": "quest_sharing",
       "behavior": "quest_sharing",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "8455f029341f773d97f9f6eee6ba11210e82d6403fc20e8dd47ab8cddfbd11c7",
       "rule": [],
       "data": [
@@ -1415,7 +1415,7 @@
     {
       "scenario": "raid_management",
       "behavior": "raid_management",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "a3af2343a477df0bfaf87b76e6900aa597c99d3b2b1ecc313496fde2159784e8",
       "rule": [],
       "data": []
@@ -1423,7 +1423,7 @@
     {
       "scenario": "readable_pages",
       "behavior": "readable_pages",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "c94bf7b94170309f35cc2bf9aca1eac7f423f116db6a4fa111f2349d5417a596",
       "rule": [],
       "data": [
@@ -1442,9 +1442,17 @@
       ]
     },
     {
+      "scenario": "rear_offhand_swing",
+      "behavior": "auto_attack",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
+      "scenario_sha256": "e9d97b564dea831feaf454fc6d95c9f24bdbbc106a64d78ba5e774ae407ad95a",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "reputation_gain",
       "behavior": "reputation_gain",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "cff518b4bce7f2d1c070a169317bf5aa0a9dfcc1644d1a11d3a9e7dc0a708cbb",
       "rule": [],
       "data": [
@@ -1525,7 +1533,7 @@
     {
       "scenario": "skill_unlearning",
       "behavior": "skill_unlearning",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "ac961fd572ec8025d85fd4dd2970a9b939e81645c629fabd3651da15c468decb",
       "rule": [],
       "data": []
@@ -1533,7 +1541,7 @@
     {
       "scenario": "spell_cast_channel",
       "behavior": "spell_cast_kinds",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "083542976db2a009dbfc086d61a05a1865efd820f706754b09f80956cf9e22aa",
       "rule": [],
       "data": []
@@ -1541,7 +1549,7 @@
     {
       "scenario": "spell_cast_kinds",
       "behavior": "spell_cast_kinds",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "6090359ac165f0c7939d5647c67a3159a7fdbea508e6f815fb7feeeefb78bf21",
       "rule": [],
       "data": []
@@ -1549,7 +1557,7 @@
     {
       "scenario": "spell_direct_damage_outcomes",
       "behavior": "cast_and_interrupt",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "9557d716512cbae222a713ba0da6c33d35557cb6a5efbdf86968a0a9419a2d2a",
       "rule": [],
       "data": []
@@ -1557,7 +1565,7 @@
     {
       "scenario": "spell_learning_links",
       "behavior": "spell_learning_links",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "bb57677a588803d99102ab327b769e7fd6c5cdf2e9153a98959d32e330535247",
       "rule": [
         {
@@ -1596,7 +1604,7 @@
     {
       "scenario": "stand_state",
       "behavior": "stand_state",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "672d4901033bf6961ba178e5f7d0e4d7c78d432b98686eff84f939fbb1fa6eda",
       "rule": [],
       "data": []
@@ -1604,7 +1612,7 @@
     {
       "scenario": "talent_learning",
       "behavior": "talent_learning",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "3e1bb4993a6583282e53cd168f55724ec1d11d9c8aefe0937fae29a812abf3d1",
       "rule": [],
       "data": []
@@ -1612,7 +1620,7 @@
     {
       "scenario": "taxi_chains",
       "behavior": "taxi_chains",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "3a3ec26a461350836fff212d53d6d8e25d1be715f4a16bfa633ba250d0669de5",
       "rule": [],
       "data": [
@@ -1633,7 +1641,7 @@
     {
       "scenario": "taxi_node_controls",
       "behavior": "taxi_node_controls",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "e61aa89f52ab5375b1504430cc9fcb20d5c345c65c7dc8a39b786792e54ef829",
       "rule": [],
       "data": []
@@ -1641,7 +1649,7 @@
     {
       "scenario": "taxi_single_hop",
       "behavior": "taxi_single_hop",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "bb3bd01d74fe631dbce63b31a826ae95838c9e599b511c293ff6a88c635abe31",
       "rule": [],
       "data": [
@@ -1674,7 +1682,7 @@
     {
       "scenario": "taxi_single_hop__late_observer",
       "behavior": "taxi_single_hop",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "8be2dd91517ff0a34ad814b1e68ba2ea548fa0bd224ef22bd211759a6dcb1473",
       "rule": [
         {
@@ -1723,7 +1731,7 @@
     {
       "scenario": "taxi_single_hop__reconnect",
       "behavior": "taxi_single_hop",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "c912d20c44e3c02a89ee2939697e37d70cf79c492c47fee437ca47599536b793",
       "rule": [
         {
@@ -2280,7 +2288,7 @@
     {
       "scenario": "time_and_played",
       "behavior": "time_and_played",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "7f773c88484444db0aecab39d521bfb81a6d1498c201ddbb19257549fd23a88f",
       "rule": [],
       "data": []
@@ -2288,7 +2296,7 @@
     {
       "scenario": "time_controls",
       "behavior": "time_controls",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "b61479c12a6ae9155b265f854ab8df2530d0fecfec5b563f65506cf1e47edb7a",
       "rule": [],
       "data": []
@@ -2296,7 +2304,7 @@
     {
       "scenario": "trainer_offers",
       "behavior": "trainer_offers",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "646b48e41e774fa3125c6019fc5bf1f51a3a9638852c705d15edb04e117e47ca",
       "rule": [],
       "data": [
@@ -2329,7 +2337,7 @@
     {
       "scenario": "trainer_purchases",
       "behavior": "trainer_purchases",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "77273cf0ff804509e6e5ae8faf42bd87a9c2cc86e22c85b2cdacfb561dc639a7",
       "rule": [],
       "data": [
@@ -2386,7 +2394,7 @@
     {
       "scenario": "two_character_visibility",
       "behavior": "character_visibility",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "51126d4da33601aa9f2862073408b3e6575fe48ab07152b52a557b691b0a4b6f",
       "rule": [],
       "data": [
@@ -2411,7 +2419,7 @@
     {
       "scenario": "two_character_visibility__opposite_faction",
       "behavior": "character_visibility",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "0866a16fd1084a8df7f52271205c2cd55d074525b4aa80c682e8e50447edd8c6",
       "rule": [],
       "data": [
@@ -2436,7 +2444,7 @@
     {
       "scenario": "unavailable_pet_controls",
       "behavior": "unavailable_pet_controls",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "2d0870e91efa2ea3e82c50136b407726a613464d069e1a715a3a438472a4ff83",
       "rule": [],
       "data": []
@@ -2444,7 +2452,7 @@
     {
       "scenario": "vendor_offers",
       "behavior": "vendor_offers",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "435f39c8caca44b261e12f74680b6c21ebc4553e7b10fce2eaf2e4cd7416af29",
       "rule": [],
       "data": []
@@ -2452,7 +2460,7 @@
     {
       "scenario": "vendor_transactions",
       "behavior": "vendor_transactions",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "e5ef06ea30275a5a1ffa5a340dda642c7c51cb346e8bc876955a2e7fca64aa54",
       "rule": [],
       "data": []
@@ -2460,7 +2468,7 @@
     {
       "scenario": "white_melee_outcomes",
       "behavior": "auto_attack",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "52c55709d94ea782d9d7c17122096b18fdbf81c74f9ac67ff8156ab7286a74b5",
       "rule": [],
       "data": []
@@ -2468,7 +2476,7 @@
     {
       "scenario": "who_search",
       "behavior": "who_search",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "5dc0eb5253315802fae523dfbe542a29485eafd8f32308bd24892b5bf5a3d168",
       "rule": [],
       "data": []
@@ -2476,7 +2484,7 @@
     {
       "scenario": "world_controls",
       "behavior": "world_controls",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "e17de56833ba2e1bf09fbef271216722eafd6d9ebe9303f95c999ec15611ed07",
       "rule": [],
       "data": []
@@ -2484,7 +2492,7 @@
     {
       "scenario": "world_entry",
       "behavior": "world_entry",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "fbcd920dcbad2e76485f15b7c068f4741c709dec509a6866d5ee6f67197b7f21",
       "rule": [],
       "data": []
@@ -2492,7 +2500,7 @@
     {
       "scenario": "world_loot",
       "behavior": "world_loot",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "7ff28475f3a9d817f1d21d0400c491c1982f89b12ff6dbd5b2b19a055ede975f",
       "rule": [],
       "data": []
@@ -2500,7 +2508,7 @@
     {
       "scenario": "world_queries",
       "behavior": "world_queries",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "1e604091eb7493661095e9eed38e6b4129d43e205374808e4e9ba1d7e67b9e45",
       "rule": [],
       "data": [
@@ -2581,7 +2589,7 @@
     {
       "scenario": "world_state_controls",
       "behavior": "world_state_controls",
-      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "a3b0eef973a21fbb7857d143b89bf03f4c2da0d90a4a45aebe465070e28df9fe",
       "rule": [],
       "data": []
