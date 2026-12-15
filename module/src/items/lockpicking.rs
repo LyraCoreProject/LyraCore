@@ -117,12 +117,35 @@ pub(crate) fn object_opening(
     effect: &SpellEffect,
     lock_id: u32,
     cast_item_entry: Option<u32>,
+    rolls_attempt: bool,
 ) -> Result<Option<(u32, u32)>, CastRefusalReason> {
     let result = opening(ctx, caster_guid, effect, lock_id, cast_item_entry)?;
+    if let Opening::Skill {
+        line,
+        required,
+        value,
+    } = result
+    {
+        if rolls_attempt
+            && object_attempt_fails(line, required, value, || {
+                crate::conformance_rolls::draw(
+                    ctx,
+                    crate::conformance_rolls::RollStream::Caster(caster_guid),
+                )
+            })
+        {
+            return Err(CastRefusalReason::TryAgain);
+        }
+    }
     Ok(match (result, cast_item_entry) {
         (Opening::Skill { line, required, .. }, None) => Some((line, required)),
         _ => None,
     })
+}
+
+// Spell::CheckCast at cast completion. Max-rank gathering cannot fail, picking still can.
+fn object_attempt_fails(line: u32, required: u32, value: i64, draw: impl FnOnce() -> u32) -> bool {
+    (line == skill_line::LOCKPICKING || value < 300) && attempt_fails(required, value, draw())
 }
 
 fn opening(
@@ -252,9 +275,16 @@ pub(crate) fn check_item_lock(
         {
             return Err(refuse(CastRefusalReason::BadTargets));
         }
-        return object_opening(ctx, caster_guid, effect, template.lock_id, cast_item_entry)
-            .map(drop)
-            .map_err(refuse);
+        return object_opening(
+            ctx,
+            caster_guid,
+            effect,
+            template.lock_id,
+            cast_item_entry,
+            rolls_attempt,
+        )
+        .map(drop)
+        .map_err(refuse);
     }
     let (_, opening) =
         item_opening(ctx, caster_guid, effect, item_guid, cast_item_entry).map_err(refuse)?;
@@ -478,6 +508,28 @@ mod tests {
             lock_opening(&lockbox, 16, 150, Some(4367), |_| 0),
             Err(CastRefusalReason::BadTargets)
         );
+    }
+
+    #[test]
+    fn capped_gatherers_skip_the_failure_roll_but_lockpicking_can_still_fail() {
+        for line in [skill_line::MINING, skill_line::HERBALISM] {
+            assert!(object_attempt_fails(line, 299, 299, || 0));
+            assert!(!object_attempt_fails(line, 300, 300, || panic!(
+                "no roll at cap"
+            )));
+        }
+        assert!(object_attempt_fails(
+            skill_line::LOCKPICKING,
+            300,
+            300,
+            || 24
+        ));
+        assert!(!object_attempt_fails(
+            skill_line::LOCKPICKING,
+            300,
+            300,
+            || 25
+        ));
     }
 
     #[test]

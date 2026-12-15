@@ -18,6 +18,8 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/gameobject.rs", function = "a_spawn_allows_one_successful_skill_gain_per_player", rung = "unit" },
+    { path = "module/src/items/lockpicking.rs", function = "capped_gatherers_skip_the_failure_roll_but_lockpicking_can_still_fail", rung = "unit" },
     { path = "module/src/items/lockpicking.rs", function = "opening_matches_the_object_lock_type_and_counts_the_cast_bonus", rung = "unit" },
     { path = "module/src/items/lockpicking.rs", function = "a_chest_key_can_target_a_locked_object_with_its_own_item_entry", rung = "unit" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "questgiver_opening_keeps_the_data_zero_lock", rung = "unit" },
@@ -122,15 +124,3 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE (https://samwhosung.github.io/benilla-re/op/0xb2.html)."
-
-[[known_gaps]]
-description = "The first opener prevents later skill attempts by everyone, including after a failed gain roll."
-path = "module/src/gameobject.rs"
-symbol = "unlock_gameobject"
-evidence = "vmangos d9173eca SpellEffects.cpp:2192-2209"
-
-[[known_gaps]]
-description = "Timed gathering and lockpicking on world objects skip their failure roll at cast resolution."
-path = "module/src/items/lockpicking.rs"
-symbol = "object_opening"
-evidence = "vmangos d9173eca Spell.cpp:6049-6059"
