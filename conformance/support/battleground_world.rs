@@ -1,3 +1,5 @@
+pub const ORC_WARRIOR_START: &str = "INSERT INTO game_start_position (race_class,race,class,map_id,zone_id,x,y,z,orientation,display_id) VALUES (513,2,1,1,14,-618.518,-4251.67,38.718,0.0,51)";
+
 // The battlegrounds Import Family rows the battleground scenarios need, as pinned vmangos database
 // commit 464179081673cfd240f7ffe7f0daf96bca0b5a70 has them at patch 10: Warsong Gulch, its three
 // battlemasters and its two start locations (WorldSafeLocs.dbc positions, facing from
@@ -7,7 +9,7 @@ pub const STATEMENTS: &[&str] = &[
     "INSERT INTO game_graveyard (id,map_id,x,y,z,o,name) VALUES (769,489,1519.530273,1481.868408,352.023743,3.14159,'Warsong Gulch Alliance start')",
     "INSERT INTO game_graveyard (id,map_id,x,y,z,o,name) VALUES (770,489,933.331482,1433.723999,345.535675,0.0,'Warsong Gulch Horde start')",
     "INSERT INTO game_area (id,map_id,parent_area_id,area_bit,flags,exploration_level,faction_group,name) VALUES (3277,489,0,1025,0,0,0,'Warsong Gulch')",
-    "INSERT INTO game_start_position (race_class,race,class,map_id,zone_id,x,y,z,orientation,display_id) VALUES (513,2,1,1,14,-618.518,-4251.67,38.718,0.0,51)",
+    ORC_WARRIOR_START,
     "INSERT INTO game_start_item (id,race_class,item_entry,count) VALUES (51304,513,117,4)",
     "INSERT INTO game_start_item (id,race_class,item_entry,count) VALUES (51305,513,6948,1)",
     "INSERT INTO game_battlemaster (creature_entry,kind) VALUES (2302,2)",

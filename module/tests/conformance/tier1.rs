@@ -1616,6 +1616,7 @@ fn seed_instance_world(shard: &Standalone, _: &wire_client::scenario::Scenario) 
 
 // Ragefire Chasm entrance in Orgrimmar, trigger 2230. Both actors are within the volume.
 fn seed_portal_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    shard.assert_sql(super::battleground_world::ORC_WARRIOR_START);
     for (id, kind, name) in [(1, 0, "Kalimdor"), (389, 1, "Ragefire Chasm")] {
         shard.insert_row(
             "game_map",

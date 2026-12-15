@@ -208,6 +208,110 @@
       "data": []
     },
     {
+      "scenario": "battleground_entry",
+      "behavior": "battleground_entry",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "scenario_sha256": "24c70dabaa8e91b155a34097356ec19eac486b4bb36f77582dee0dda153c4963",
+      "rule": [
+        {
+          "rule": "extra_packet",
+          "character": "a1",
+          "checkpoint": "arrive",
+          "stream": {
+            "kind": "reply",
+            "id": "arrive"
+          },
+          "opcode": 311,
+          "field_path": []
+        },
+        {
+          "rule": "extra_packet",
+          "character": "a1",
+          "checkpoint": "back",
+          "stream": {
+            "kind": "reply",
+            "id": "back"
+          },
+          "opcode": 311,
+          "field_path": []
+        },
+        {
+          "rule": "extra_packet",
+          "character": "a1",
+          "checkpoint": "back",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": []
+        },
+        {
+          "rule": "missing_packet",
+          "character": "a1",
+          "checkpoint": "arrive",
+          "stream": {
+            "kind": "reply",
+            "id": "arrive"
+          },
+          "opcode": 311,
+          "field_path": []
+        },
+        {
+          "rule": "missing_packet",
+          "character": "a1",
+          "checkpoint": "back",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": []
+        },
+        {
+          "rule": "time_tolerance",
+          "character": "a1",
+          "checkpoint": "back",
+          "stream": {
+            "kind": "reply",
+            "id": "back"
+          },
+          "opcode": 311,
+          "field_path": [
+            "duration"
+          ]
+        }
+      ],
+      "data": [
+        {
+          "rule": "login_game_time",
+          "character": "a1",
+          "checkpoint": "arrive",
+          "stream": {
+            "kind": "reply",
+            "id": "arrive"
+          },
+          "opcode": 66,
+          "field_path": [
+            "game_time"
+          ]
+        },
+        {
+          "rule": "login_game_time",
+          "character": "a1",
+          "checkpoint": "back",
+          "stream": {
+            "kind": "reply",
+            "id": "back"
+          },
+          "opcode": 66,
+          "field_path": [
+            "game_time"
+          ]
+        }
+      ]
+    },
+    {
       "scenario": "battleground_queue",
       "behavior": "battleground_queue",
       "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
@@ -227,6 +331,204 @@
         }
       ],
       "data": []
+    },
+    {
+      "scenario": "battleground_state",
+      "behavior": "battleground_state",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "scenario_sha256": "88d1b73d4643fe872f0cfb553931a62ec82a0bfaab9b29860e18b04ee2cfaf83",
+      "rule": [
+        {
+          "rule": "extra_packet",
+          "character": "a1",
+          "checkpoint": "arrive_a1",
+          "stream": {
+            "kind": "reply",
+            "id": "arrive_a1"
+          },
+          "opcode": 311,
+          "field_path": []
+        },
+        {
+          "rule": "extra_packet",
+          "character": "a1",
+          "checkpoint": "back_a1",
+          "stream": {
+            "kind": "reply",
+            "id": "back_a1"
+          },
+          "opcode": 311,
+          "field_path": []
+        },
+        {
+          "rule": "extra_packet",
+          "character": "a1",
+          "checkpoint": "back_a1",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": []
+        },
+        {
+          "rule": "extra_packet",
+          "character": "h1",
+          "checkpoint": "arrive_h1",
+          "stream": {
+            "kind": "reply",
+            "id": "arrive_h1"
+          },
+          "opcode": 311,
+          "field_path": []
+        },
+        {
+          "rule": "extra_packet",
+          "character": "h1",
+          "checkpoint": "back_h1",
+          "stream": {
+            "kind": "reply",
+            "id": "back_h1"
+          },
+          "opcode": 311,
+          "field_path": []
+        },
+        {
+          "rule": "extra_packet",
+          "character": "h1",
+          "checkpoint": "back_h1",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": []
+        },
+        {
+          "rule": "missing_packet",
+          "character": "a1",
+          "checkpoint": "arrive_a1",
+          "stream": {
+            "kind": "reply",
+            "id": "arrive_a1"
+          },
+          "opcode": 311,
+          "field_path": []
+        },
+        {
+          "rule": "missing_packet",
+          "character": "a1",
+          "checkpoint": "back_a1",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": []
+        },
+        {
+          "rule": "missing_packet",
+          "character": "h1",
+          "checkpoint": "arrive_h1",
+          "stream": {
+            "kind": "reply",
+            "id": "arrive_h1"
+          },
+          "opcode": 311,
+          "field_path": []
+        },
+        {
+          "rule": "missing_packet",
+          "character": "h1",
+          "checkpoint": "back_h1",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": []
+        },
+        {
+          "rule": "time_tolerance",
+          "character": "a1",
+          "checkpoint": "back_a1",
+          "stream": {
+            "kind": "reply",
+            "id": "back_a1"
+          },
+          "opcode": 311,
+          "field_path": [
+            "duration"
+          ]
+        },
+        {
+          "rule": "time_tolerance",
+          "character": "h1",
+          "checkpoint": "back_h1",
+          "stream": {
+            "kind": "reply",
+            "id": "back_h1"
+          },
+          "opcode": 311,
+          "field_path": [
+            "duration"
+          ]
+        }
+      ],
+      "data": [
+        {
+          "rule": "login_game_time",
+          "character": "a1",
+          "checkpoint": "arrive_a1",
+          "stream": {
+            "kind": "reply",
+            "id": "arrive_a1"
+          },
+          "opcode": 66,
+          "field_path": [
+            "game_time"
+          ]
+        },
+        {
+          "rule": "login_game_time",
+          "character": "a1",
+          "checkpoint": "back_a1",
+          "stream": {
+            "kind": "reply",
+            "id": "back_a1"
+          },
+          "opcode": 66,
+          "field_path": [
+            "game_time"
+          ]
+        },
+        {
+          "rule": "login_game_time",
+          "character": "h1",
+          "checkpoint": "arrive_h1",
+          "stream": {
+            "kind": "reply",
+            "id": "arrive_h1"
+          },
+          "opcode": 66,
+          "field_path": [
+            "game_time"
+          ]
+        },
+        {
+          "rule": "login_game_time",
+          "character": "h1",
+          "checkpoint": "back_h1",
+          "stream": {
+            "kind": "reply",
+            "id": "back_h1"
+          },
+          "opcode": 66,
+          "field_path": [
+            "game_time"
+          ]
+        }
+      ]
     },
     {
       "scenario": "bug_reports",
@@ -1194,6 +1496,151 @@
       "data": []
     },
     {
+      "scenario": "item_use",
+      "behavior": "item_use",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "scenario_sha256": "3032f695598514b9e52573a49093982ecdb8018946f70fac48ac8b2fd328768b",
+      "rule": [
+        {
+          "rule": "exact_field",
+          "checkpoint": "drink",
+          "stream": {
+            "kind": "reply",
+            "id": "drink"
+          },
+          "opcode": 311,
+          "field_path": [
+            "slot"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "drink",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_101"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "drink",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_134"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "drink",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_135"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "drink",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_95"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "checkpoint": "drink",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_47"
+          ]
+        },
+        {
+          "rule": "guid_bijection",
+          "checkpoint": "drink",
+          "stream": {
+            "kind": "reply",
+            "id": "drink"
+          },
+          "opcode": 305,
+          "field_path": [
+            "cast_item"
+          ]
+        },
+        {
+          "rule": "guid_bijection",
+          "checkpoint": "drink",
+          "stream": {
+            "kind": "reply",
+            "id": "drink"
+          },
+          "opcode": 306,
+          "field_path": [
+            "cast_item"
+          ]
+        },
+        {
+          "rule": "missing_packet",
+          "checkpoint": "drink",
+          "stream": {
+            "kind": "reply",
+            "id": "drink"
+          },
+          "opcode": 304,
+          "field_path": []
+        },
+        {
+          "rule": "missing_packet",
+          "checkpoint": "drink",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_48"
+          ]
+        }
+      ],
+      "data": []
+    },
+    {
       "scenario": "legacy_macro_request",
       "behavior": "legacy_macro_request",
       "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
@@ -1846,6 +2293,26 @@
             "id": "run_speed"
           },
           "opcode": 766,
+          "field_path": []
+        }
+      ],
+      "data": []
+    },
+    {
+      "scenario": "portal_entry",
+      "behavior": "portal_entry",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "scenario_sha256": "fba78644630914e4b96efebde525c94c3821e373ed94c8902f51ebcc8512e339",
+      "rule": [
+        {
+          "rule": "missing_packet",
+          "character": "short",
+          "checkpoint": "enter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "departure"
+          },
+          "opcode": 170,
           "field_path": []
         }
       ],
@@ -3688,7 +4155,7 @@
     {
       "scenario": "world_loot",
       "behavior": "world_loot",
-      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
       "scenario_sha256": "7ff28475f3a9d817f1d21d0400c491c1982f89b12ff6dbd5b2b19a055ede975f",
       "rule": [],
       "data": []
