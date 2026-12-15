@@ -30,9 +30,9 @@ pub(in crate::creatures) use ctx::instance_target::resolve as instance_creature;
 pub(in crate::creatures) use ctx::instance_target::{lookup as instance_target, shield_member};
 pub(in crate::creatures) use ctx::wake_list;
 pub(crate) use ctx::{
-    character_arrived, direct_attack, home_of, leg_position, pet_lost_victim, refresh_follow,
-    reselect_victim, run, start_follow, start_pet_chase, stealth_relocated, stop_on_stored_leg,
-    unforced_cast_refused, visit_autocaster,
+    character_arrived, direct_attack, home_of, initialize_chase, leg_position, pet_lost_victim,
+    refresh_follow, reselect_victim, run, start_follow, start_pet_chase, stealth_relocated,
+    stop_on_stored_leg, unforced_cast_refused, visit_autocaster,
 };
 pub(in crate::creatures) use ctx::{selectable_for_attack, set_chase_mode};
 pub(crate) use pet_autocast::PetAutocastSink;
