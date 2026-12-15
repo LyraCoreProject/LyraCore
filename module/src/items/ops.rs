@@ -801,6 +801,13 @@ fn cast_first_item_spell(
 ) -> Result<ItemUseOutcome, ItemRefusal> {
     let player_guid = player.guid;
     let spell_id = first.header.spell_id;
+    // Player::CastItemUseSpell triggers only subsequent slots.
+    crate::spell::cast::resolve::check_standing(player, &first.header).map_err(|error| {
+        ItemRefusal::CastRefused {
+            spell: spell_id,
+            reason: error.reason.failure_code(),
+        }
+    })?;
     let category = super::equip::use_category(tmpl, spell_id);
     if first.header.attributes & crate::spell::SPELL_ATTR_PASSIVE == 0
         && first.header.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_RANGED_AUTO_REPEAT

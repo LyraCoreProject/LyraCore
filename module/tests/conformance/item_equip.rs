@@ -1559,6 +1559,55 @@ fn a_refused_cast_binds_the_item_without_spending_another_charge() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn sitting_refuses_the_paid_cast_and_first_item_slot_but_allows_the_trigger() {
+    let (shard, mut connection, guid, _) = fixture("seated-spell-and-item");
+    let item = two_spell_consumable(&shard, guid);
+    shard.assert_call("debug_learn_spell", &[&guid.to_string(), &USE.to_string()]);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_time_ms = 1500, cost = 105 WHERE spell_id = {USE}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET power = 200, max_power = 200 WHERE guid = {guid}"
+    ));
+    request(&mut connection, 0x101, 1u32.to_le_bytes().to_vec());
+    let mut cast = USE.to_le_bytes().to_vec();
+    cast.extend([0, 0]);
+    let refused = (
+        0x130,
+        lyracore_protocol::codec::build_cast_result_failed(USE, 62),
+    );
+    assert_eq!(request(&mut connection, 0x12e, cast), [refused.clone()]);
+    let packets = request(&mut connection, 0xab, use_item_frame(23, 0));
+    assert!(packets.contains(&refused), "{packets:?}");
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT spell_id FROM game_pending_cast WHERE caster_guid = {guid}"
+        ))
+        .is_empty());
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT power FROM game_world_entity WHERE guid = {guid}"
+        ))[0]["power"],
+        "200"
+    );
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT stack_count FROM game_item_instance WHERE guid = {item}"
+        ))[0]["stack_count"],
+        "1"
+    );
+    assert_eq!(
+        shard
+            .query_rows(&format!(
+                "SELECT id FROM game_aura WHERE target_guid = {guid} AND spell_id = {EQUIP}"
+            ))
+            .len(),
+        1
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn two_on_use_spells_apply_both_auras_and_spend_one_item() {
     let (shard, mut connection, guid, _) = fixture("item-use-multiple");
     shard.assert_sql(&format!(
