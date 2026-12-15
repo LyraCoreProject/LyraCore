@@ -2928,3 +2928,9 @@ rung = "durable_module"
 path = "module/tests/character_regeneration.rs"
 function = "anger_management_waits_five_seconds_then_ticks_every_three"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Stealth admission and removal check only Rogue Stealth. Nine other holders of aura 16, including Prowl, Shadowmeld and Vanish, also grant stealth and must keep the visible flags until the last holder ends."
+path = "module/src/spell/tables.rs"
+symbol = "is_stealthed"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
