@@ -89,7 +89,7 @@ enum Subject {
     Object {
         create: codec::ObjectCreate,
         always_known: bool,
-        chest_entry: Option<u32>,
+        quest_object_entry: Option<u32>,
         follow_up: Option<(u16, Vec<u8>)>,
     },
 }
@@ -172,8 +172,12 @@ impl Shown {
                 let (creator, level) = crate::gameobject::script::spell_fields(ctx, guid);
                 codec::set_create_spell_object(&mut create, creator, level);
                 Subject::Object {
-                    chest_entry: (view.type_id == lyracore_shared::constants::go_type::CHEST)
-                        .then_some(view.template_entry),
+                    quest_object_entry: matches!(
+                        view.type_id,
+                        lyracore_shared::constants::go_type::CHEST
+                            | lyracore_shared::constants::go_type::QUESTGIVER
+                    )
+                    .then_some(view.template_entry),
                     always_known: matches!(
                         view.type_id,
                         lyracore_shared::constants::go_type::ELEVATOR
@@ -212,7 +216,7 @@ impl Shown {
             TRANSPORT => Subject::Object {
                 create: super::transport::create(ctx, guid)?,
                 always_known: true,
-                chest_entry: None,
+                quest_object_entry: None,
                 follow_up: None,
             },
             _ => return Err("unknown AOI layer".into()),
@@ -263,7 +267,7 @@ impl Shown {
             },
             Subject::Object {
                 always_known,
-                chest_entry,
+                quest_object_entry,
                 ..
             } => Variant {
                 freshness: if *always_known {
@@ -271,9 +275,9 @@ impl Shown {
                 } else {
                     fresh
                 },
-                dynamic_flags: chest_entry.map_or(0, |entry| {
+                dynamic_flags: quest_object_entry.map_or(0, |entry| {
                     use crate::aoi::game_aoi_grant;
-                    let active = super::object::quest_chest(ctx, viewer, entry);
+                    let active = super::object::quest_active(ctx, viewer, entry);
                     if grant.chest_active != Some(active) {
                         ctx.db.game_aoi_grant().id().update(AoiGrant {
                             chest_active: Some(active),
@@ -357,7 +361,7 @@ impl Subject {
         Self::Object {
             create,
             always_known: false,
-            chest_entry: None,
+            quest_object_entry: None,
             follow_up: None,
         }
     }
@@ -418,11 +422,11 @@ impl Subject {
             }
             Self::Object {
                 create,
-                chest_entry,
+                quest_object_entry,
                 ..
             } => {
                 let mut message = create.clone();
-                if chest_entry.is_some() {
+                if quest_object_entry.is_some() {
                     codec::set_create_gameobject_activation(
                         &mut message,
                         variant.dynamic_flags != 0,
