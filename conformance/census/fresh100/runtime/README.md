@@ -15,3 +15,10 @@ Every digest is SHA-256 of the original bytes. The loaded digest covers the exac
 [Admission records](approval.tsv) include the recorded inventory fixture hash and the approved opening hash. The latter binds the Wasm, loaded stream, scenario and trace hashes to the checked player and fixture state. A separate disposable run repeats the login checks and validates the admission record before its first request. It reserves a unique attempt for that draw before forwarding gameplay. A changed opening stops before the reservation.
 
 All 100 returned with the cinematic over and no undetectable deadline. Skill descriptors differed on 41 draws, including class defaults added by `crates/lyracore-protocol/src/codec/entity.rs:176,324`. In 18 non-warrior openings field 30, the unused rage maximum, read 0 instead of 1000. These login observations remain separate. A consequence during the quest counts under the frozen scoring rules. The other findings distinguish creature level rolls, movement and unit flags from changes during the login window. For the three early attacks, initial player health matched before a fixture creature hit the player. Keep those attacks and their consequences in the evidence.
+
+## Timing stops
+
+The [protocol](../protocol.md) treats incomplete observations and ambiguous reference evidence as unresolved. The [variation amendment](../reference-variation.md) requires a contradiction before a timing difference can establish failure. The first valid comparison is final, so neither rule permits retrying a valid but inconclusive window.
+
+* Draw 5 ends its 500 ms reward window exactly when Core reports field 26 at 80. Neither recording shows this tick. The trace ends before the 100 ms tolerance beyond the boundary can be checked.
+* Draw 8 has a 500 ms reward window. Both recordings include the start of spell 25770. Its quest-end script has a one-second delay. The reference schedules on whole game seconds in `Maps/Map.cpp:2540`. Seeing the cast within 500 ms is possible. Its absence in that window cannot establish that the deadline was missed.
