@@ -47,7 +47,7 @@ fn insert_spell(node: &Standalone, spell: u32, entry: u32, kind: u8) {
             ("cast_time_ms", &50),
             ("cooldown_ms", &180000),
             ("range_yd", &10),
-            ("duration_ms", &360000),
+            ("duration_ms", &180000),
             ("school_mask", &1),
             ("spell_level", &1),
         ],
@@ -249,7 +249,7 @@ fn assert_first_aggro(node: &Standalone, summon: &BTreeMap<String, String>) {
     );
 }
 
-// TimedOrCorpse suspends its countdown during combat. Death rearms the
+// TimedOrDead suspends its countdown during combat. Death rearms the
 // deadline, so there is no periodic schedule ID change to wait for here.
 fn assert_combat_lifetime(node: &Standalone, summon: &BTreeMap<String, String>) -> u64 {
     let expiry = node.query_rows(&format!(
@@ -259,9 +259,9 @@ fn assert_combat_lifetime(node: &Standalone, summon: &BTreeMap<String, String>) 
     assert_eq!(expiry.len(), 1);
     let life = expiry[0]["life_seq"].parse::<u64>().unwrap();
     assert_ne!(life, 0);
-    assert_eq!(expiry[0]["despawn"], "(timedOrCorpse = ())");
+    assert_eq!(expiry[0]["despawn"], "(timedOrDead = ())");
     assert_eq!(expiry[0]["remaining_ms"], expiry[0]["lifetime_ms"]);
-    assert_eq!(expiry[0]["lifetime_ms"], "360000");
+    assert_eq!(expiry[0]["lifetime_ms"], "180000");
     life
 }
 
@@ -432,13 +432,15 @@ fn binding_items_require_the_circle_and_complete_both_quest_variants_without_rep
             .is_some_and(|row| row["counts"] == "1")));
         let progress = node.query_rows(&progress_query);
         assert_eq!(progress[0]["counts"], "1");
-        assert!(poll_until(POLL_TIMEOUT, || summoned(&node, creature).is_empty()));
-        assert!(node
-            .query_rows(&format!(
-                "SELECT creature_guid FROM game_creature_ai_summon_expiry WHERE creature_guid = {}",
-                summon["guid"]
-            ))
-            .is_empty());
+        let corpse = summoned(&node, creature);
+        assert_eq!(corpse.len(), 1);
+        assert_eq!(corpse[0]["guid"], summon["guid"]);
+        assert_eq!(corpse[0]["dead"], "true");
+        let timers = node.query_rows(&format!(
+            "SELECT creature_guid FROM game_creature_corpse_timer WHERE creature_guid = {}",
+            summon["guid"]
+        ));
+        assert_eq!(timers.len(), 1);
         assert_refused(&node, "debug_kill_creature", &[PLAYER, &summon["guid"]]);
         assert_eq!(
             node.query_rows(&format!(
