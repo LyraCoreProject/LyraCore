@@ -2406,6 +2406,23 @@ fn place_aura_with_dr(
         {
             return false;
         }
+        // Unit::RemoveNoStackAurasDueToAuraHolder permits one Paladin Aura per
+        // caster. Removing its source also removes its party copies and armor.
+        if crate::spell::area_aura::paladin_aura(hdr) {
+            let previous = auras
+                .by_target()
+                .filter(&target_guid)
+                .filter(|a| a.caster_guid == caster_guid && a.spell_id != hdr.spell_id)
+                .filter(|a| {
+                    ctx.db
+                        .game_spell()
+                        .spell_id()
+                        .find(a.spell_id)
+                        .is_some_and(|spell| crate::spell::area_aura::paladin_aura(&spell))
+                })
+                .collect();
+            shed_auras(ctx, previous);
+        }
         // A group may have removed the same ranks. Do not shed their effects twice.
         other_ranks.retain(|a| auras.id().find(a.id).is_some());
         shed_auras(ctx, other_ranks);

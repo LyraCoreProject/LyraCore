@@ -3171,3 +3171,48 @@ rung = "durable_module"
 path = "module/tests/conformance/item_loot.rs"
 function = "an_owned_permanent_enchant_requires_its_recipe_and_pays_at_completion"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/queued_strikes.rs"
+function = "a_queued_strike_starts_once_before_the_swing_sends_go"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_spell_list.rs"
+function = "a_caster_slot_names_the_creature_as_a_unit_in_both_spell_packets"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_spell_list.rs"
+function = "a_bone_armor_aggro_script_names_its_caster_in_both_spell_packets"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/native_conformance.rs"
+function = "retribution_replaces_devotion_in_the_same_slot_and_removes_its_armor"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/party_area_auras.rs"
+function = "switching_paladin_auras_removes_its_copies_and_keeps_the_other_paladins_aura"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/native_conformance.rs"
+function = "ranged_launch_without_equipment_keeps_ammo_fields_for_every_viewer"
+rung = "durable_module"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "a_ranged_slot_spell_casts_for_half_a_second_more_unless_it_repeats"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/forms.rs"
+function = "feral_passives_scale_attack_power_from_spell_level_up_to_their_own_cap"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/item_equip.rs"
+function = "an_equipped_minor_recombobulator_heals_the_user_after_equip_recovery"
+rung = "durable_module"

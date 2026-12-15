@@ -10,6 +10,7 @@ scenarios = ["skill_enchant_bracer"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/skills.rs", function = "starting_class_general_and_racial_skills_follow_level_while_swords_need_practice", rung = "durable_module" },
     { path = "module/src/skill.rs", function = "shipped_skinning_chances_do_not_halve_at_apprentice_cap", rung = "unit" },
     { path = "module/tests/conformance/item_loot.rs", function = "native_disenchant_opens_loot_without_training_a_grey_recipe", rung = "durable_module" },
     { path = "module/src/spell/proc.rs", function = "landed_weapon_abilities_practice_their_attack_type_only_with_a_weapon_requirement", rung = "unit" },

@@ -107,7 +107,7 @@ const EFFECT_NORMALIZED_WEAPON_DAMAGE: i32 = 121;
 const EFFECT_WEAPON_PERCENT_DAMAGE: i32 = 31;
 const WEAPON_DAMAGE_FULL_PCT: i32 = 100;
 // vmangos adds this to the cast time of every ranged-slot spell that does not auto-repeat.
-const RANGED_SLOT_CAST_MS: u32 = 500;
+const RANGED_SLOT_CAST_MS: i32 = 500;
 
 const ITEM_CLASS_WEAPON: u32 = 2;
 const SPELL_RANGE_IDX_COMBAT: u32 = 2;
@@ -327,12 +327,15 @@ fn is_weapon_damage_effect(effect_id: i32, kind: u8) -> bool {
     kind == E_WEAPON_STRIKE || (kind == E_DAMAGE && effect_id == EFFECT_WEAPON_PERCENT_DAMAGE)
 }
 
-fn ranged_slot_cast_time(cast_time_ms: u32, attributes: u32, auto_repeat: bool) -> u32 {
-    if attributes & SPELL_ATTR_USES_RANGED_SLOT != 0 && !auto_repeat {
-        cast_time_ms + RANGED_SLOT_CAST_MS
+fn ranged_slot_cast_time(cast_time_ms: i32, attributes: u32, auto_repeat: bool) -> u32 {
+    // SpellEntry::GetCastTime adds the ranged delay before clamping to zero.
+    // Row 18 has a negative base *and* minimum, so it remains instant.
+    let adjusted = if attributes & SPELL_ATTR_USES_RANGED_SLOT != 0 && !auto_repeat {
+        cast_time_ms.saturating_add(RANGED_SLOT_CAST_MS)
     } else {
         cast_time_ms
-    }
+    };
+    adjusted.max(0) as u32
 }
 
 const EFFECT_APPLY_AURA: i32 = 6;
@@ -1044,10 +1047,13 @@ fn push_spell_header_row(
     let cast_time = dbc
         .cast_times
         .get(SpellCastTimesKey::new(s.casting_time_index));
-    let cast_time_ms = cast_time.map_or(0, |r| r.base.max(0) as u32);
+    let cast_time_ms = cast_time.map_or(0, |r| {
+        ranged_slot_cast_time(r.base, s.attributes, auto_repeat)
+    });
     let cast_time_per_level_ms = cast_time.map_or(0, |r| r.per_level_increase);
-    let min_cast_time_ms = cast_time.map_or(0, |r| r.minimum.max(0) as u32);
-    let cast_time_ms = ranged_slot_cast_time(cast_time_ms, s.attributes, auto_repeat);
+    let min_cast_time_ms = cast_time.map_or(0, |r| {
+        ranged_slot_cast_time(r.minimum, s.attributes, auto_repeat)
+    });
     // Either spell or category recovery can carry the real cooldown.
     let cooldown_ms = s.recovery_time.max(s.category_recovery_time);
     let (min_range_yd, range_yd) = dbc
@@ -1784,8 +1790,9 @@ fn spell_bonus_coefficient(s: &Spell, dbc: &SpellTables, index: usize, kind: u8)
     let cast_time = dbc
         .cast_times
         .get(SpellCastTimesKey::new(s.casting_time_index))
-        .map_or(0, |row| row.base.max(0) as u32);
-    let cast_time = ranged_slot_cast_time(cast_time, s.attributes, false);
+        .map_or(0, |row| {
+            ranged_slot_cast_time(row.base.max(row.minimum), s.attributes, false)
+        });
     let mut bonus_time = if channeled { duration } else { cast_time }.clamp(1500, 7000);
     if periodic && !channeled {
         bonus_time = 3500;
@@ -7496,8 +7503,26 @@ pub(crate) mod tests {
     #[test]
     fn a_ranged_slot_spell_casts_for_half_a_second_more_unless_it_repeats() {
         let mut dbc = fixture_tables();
-        dbc.cast_times = authored_table(4, &[&[1, 0, 0, 0]]);
+        dbc.cast_times = authored_table(
+            4,
+            &[
+                &[1, 0, 0, 0],
+                &[18, (-1_000_000i32) as u32, 0, (-1_000_000i32) as u32],
+            ],
+        );
         dbc.spells = vec![
+            // SpellEntry::GetCastTime floors row 18 at its minimum before adding 500 ms.
+            Spell {
+                id: 13554,
+                name: "Serpent Sting".into(),
+                casting_time_index: 18,
+                attributes: 65538,
+                attributes_ex2: 131072,
+                effect: [6, 0, 0],
+                effect_aura: [3, 0, 0],
+                implicit_target_a: [6, 0, 0],
+                ..Default::default()
+            },
             Spell {
                 casting_time_index: 1,
                 ..melee_ability(2764, "Throw", 0x0041_0012, [58, 0, 0])
@@ -7521,6 +7546,7 @@ pub(crate) mod tests {
                 .unwrap()
                 .cast_time_ms
         };
+        assert_eq!(cast_ms(13554), 0);
         assert_eq!((cast_ms(2764), cast_ms(75), cast_ms(1752)), (500, 0, 0));
     }
 

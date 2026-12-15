@@ -603,3 +603,59 @@ fn an_aggro_script_replaces_or_clears_the_template_list_until_combat_stops() {
         assert!(list_states(&shard, &creature).is_empty());
     }
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_caster_slot_names_the_creature_as_a_unit_in_both_spell_packets() {
+    // Decaying Horror 1813 uses TARGET_CASTER for 17052 in spell list 18130.
+    const SPELL: u32 = 17052;
+    let shard = stage("spell-list-self-packets");
+    aura_spell(&shard, SPELL, T_SELF, 0);
+    give_wolves_the_list(&shard, &[Slot::at_once(1, SPELL, TARGET_CASTER)]);
+    assert_explicit_creature_target(&shard, SPELL);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_bone_armor_aggro_script_names_its_caster_in_both_spell_packets() {
+    // Thuzadin Necromancer 10400, creature_ai_scripts 1040001.
+    let shard = stage("aggro-bone-armor");
+    aura_spell(&shard, 16431, T_SELF, 0);
+    let rules =
+        "1040001,aggro,100,4294967295,once,all,ordinary,any-posture,cast:16431:self:0:0:0:0:0";
+    shard.assert_call(
+        "import_creature_ai_definitions",
+        &[&lyracore_shared::eventai::encode_definition(
+            &format!("entry:{TEST_WOLF_ENTRY}"),
+            rules,
+        )],
+    );
+    assert_explicit_creature_target(&shard, 16431);
+}
+
+fn assert_explicit_creature_target(shard: &Standalone, spell: u32) {
+    use serde_json::json;
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([42])).unwrap();
+    wire.call("debug_native_enter_world", json!([1])).unwrap();
+    let creature = wolf(shard, 2.0);
+    let mut packed = Vec::new();
+    lyracore_protocol::codec::write_packed_guid_u64(&mut packed, creature.parse().unwrap());
+    let mut target = vec![2, 0];
+    target.extend_from_slice(&packed);
+    pull(shard, &creature);
+    wire.call("debug_advance_roll_batch", json!([20])).unwrap();
+    let mut seen = Vec::new();
+    for packet in wire.drain_packets() {
+        if let Some(opcode @ (305 | 306)) = packet.opcode {
+            let body = &packet.body;
+            if body.starts_with(&packed)
+                && body[packed.len() * 2..].starts_with(&spell.to_le_bytes())
+            {
+                assert!(body.ends_with(&target), "opcode {opcode}, body {body:?}");
+                seen.push(opcode);
+            }
+        }
+    }
+    assert_eq!(seen, [305, 306]);
+}

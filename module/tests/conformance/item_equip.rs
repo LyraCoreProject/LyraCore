@@ -2421,3 +2421,74 @@ fn a_warrior_can_drink_great_rage_in_combat() {
         .unwrap();
     assert!((300..=600).contains(&power), "{power}");
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_equipped_minor_recombobulator_heals_the_user_after_equip_recovery() {
+    use lyracore_shared::spell::taxonomy::{
+        E_DISMOUNT, E_ENERGIZE, E_HEAL, P_POWER_TYPE, P_RAW, T_TARGET_ALLY,
+    };
+    let (shard, mut connection, guid, _) = fixture("minor-recombobulator");
+    const SPELL: u32 = 18805;
+    shard.assert_sql(&format!("UPDATE game_world_entity SET level = 60, health = 100, max_health = 100 WHERE guid = {guid}"));
+    shard.assert_call("debug_set_skill", &[&guid.to_string(), "202", "300"]);
+    shard.assert_sql(&format!("UPDATE game_item_template SET class = 7, subclass = 3, inventory_type = 12, required_skill = 202, required_skill_rank = 140, spellid_1 = {SPELL}, spelltrigger_1 = 0, spellcharges_1 = -10, spellcategory_1 = 1153, spellid_5 = 0 WHERE entry = {ITEM}"));
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &SPELL),
+            ("name", &"Recombobulate"),
+            ("range_yd", &30),
+            ("gcd_ms", &0),
+            ("school_mask", &64),
+        ],
+    );
+    for (index, kind, points, param, param_kind) in [
+        (0u8, E_DISMOUNT, 1, 17, P_RAW),
+        (1, E_HEAL, 150, 0, 0),
+        (2, E_ENERGIZE, 150, 0, P_POWER_TYPE),
+    ] {
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                (
+                    "id",
+                    &lyracore_package_delta::packed_spell_effect_id(SPELL, index),
+                ),
+                ("effect_index", &index),
+                ("spell_id", &SPELL),
+                ("kind", &kind),
+                ("target", &T_TARGET_ALLY),
+                ("p_0", &param),
+                ("p_0_kind", &param_kind),
+                ("base_points", &points),
+            ],
+        );
+    }
+    let item = grant(&shard, guid, ITEM, 1, 25);
+    let equipped = equip(&mut connection, 25);
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT slot FROM game_item_instance WHERE guid = {item}"
+        ))[0]["slot"],
+        "12",
+        "{equipped:?}"
+    );
+    advance(&shard, 30_050);
+    let invalid = request(&mut connection, 0xab, use_item_frame(12, 4));
+    assert!(
+        invalid.iter().any(|(op, b)| *op == 274 && b[0] == 23),
+        "{invalid:?}"
+    );
+    let packets = request(&mut connection, 0xab, use_item_frame(12, 0));
+    assert_item_launch(&packets, item, guid, SPELL);
+    assert_eq!(
+        packets
+            .iter()
+            .map(|p| p.0)
+            .filter(|op| matches!(op, 305 | 304 | 306 | 336))
+            .collect::<Vec<_>>(),
+        [305, 304, 306, 336],
+        "{packets:?}"
+    );
+}
