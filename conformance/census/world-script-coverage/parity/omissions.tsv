@@ -1,0 +1,44 @@
+source_table	source_type_id	event_or_command	world_rows	not_emitted	unsupported	dead_data	excluded	wrongly_excluded	reason_counts
+creature_ai_events	0	TIMER_IN_COMBAT	457	133	0	0	133	0	not-event-ai=133
+creature_ai_events	1	TIMER_OOC	613	22	0	0	22	0	not-event-ai=22
+creature_ai_events	2	HP	2056	34	0	0	34	0	named-ai-precedence=2 | not-event-ai=32
+creature_ai_events	3	MANA	17	6	0	0	6	0	not-event-ai=6
+creature_ai_events	4	AGGRO	724	32	0	0	32	0	named-ai-precedence=2 | not-event-ai=30
+creature_ai_events	5	KILL	29	4	0	0	4	0	not-event-ai=4
+creature_ai_events	6	DEATH	234	27	0	0	27	0	named-ai-precedence=1 | not-event-ai=26
+creature_ai_events	7	EVADE	158	6	0	0	6	0	not-event-ai=6
+creature_ai_events	9	RANGE	803	23	0	0	23	0	named-ai-precedence=1 | not-event-ai=22
+creature_ai_events	10	OOC_LOS	28	2	0	0	2	0	not-event-ai=2
+creature_ai_events	11	SPAWNED	321	16	0	0	16	0	named-ai-precedence=2 | not-event-ai=14
+creature_ai_events	21	REACHED_HOME	47	4	0	0	4	0	not-event-ai=4
+creature_ai_events	23	AURA	3	1	0	0	1	0	not-event-ai=1
+creature_ai_events	24	TARGET_AURA	68	2	0	0	2	0	not-event-ai=2
+creature_ai_events	27	MISSING_AURA	68	3	0	0	3	0	not-event-ai=3
+creature_ai_events	28	TARGET_MISSING_AURA	78	3	0	0	3	0	not-event-ai=3
+creature_ai_scripts	0	TALK	1009	34	0	0	34	0	not-event-ai=34
+creature_ai_scripts	2	FIELD_SET	25	20	0	0	20	0	not-event-ai=20
+creature_ai_scripts	4	MODIFY_FLAGS	58	1	0	0	1	0	not-event-ai=1
+creature_ai_scripts	10	TEMP_SUMMON_CREATURE	197	2	0	0	2	0	not-event-ai=2
+creature_ai_scripts	14	REMOVE_AURA	97	1	0	0	1	0	not-event-ai=1
+creature_ai_scripts	15	CAST_SPELL	2605	247	0	0	247	0	named-ai-precedence=7 | not-event-ai=240
+creature_ai_scripts	18	DESPAWN_CREATURE	87	3	0	0	3	0	not-event-ai=3
+creature_ai_scripts	29	MODIFY_THREAT	22	2	0	0	2	0	not-event-ai=2
+creature_ai_scripts	37	SET_INST_DATA	107	5	0	0	5	0	not-event-ai=5
+creature_ai_scripts	42	SET_MELEE_ATTACK	49	3	0	0	3	0	not-event-ai=3
+creature_ai_scripts	43	SET_COMBAT_MOVEMENT	49	13	0	0	13	0	not-event-ai=13
+creature_ai_scripts	44	SET_PHASE	516	47	0	0	47	0	not-event-ai=47
+creature_ai_scripts	47	FLEE	1573	2	0	0	2	0	named-ai-precedence=1 | not-event-ai=1
+creature_ai_scripts	48	DEAL_DAMAGE	4	1	0	0	1	0	not-event-ai=1
+creature_ai_scripts	49	ZONE_COMBAT_PULSE	26	3	0	0	3	0	not-event-ai=3
+creature_ai_scripts	50	CALL_FOR_HELP	40	3	0	0	3	0	not-event-ai=3
+creature_ai_scripts	91	LOAD_CREATURE_SPAWN	7	1	0	0	1	0	not-event-ai=1
+generic_scripts	0	TALK	489	1	0	1	0	0	no-translated-event-starts-script=1 (superseded quest starter)
+generic_scripts	7	QUEST_EXPLORED	22	1	0	1	0	0	no-translated-event-starts-script=1 (superseded quest starter)
+generic_scripts	18	DESPAWN_CREATURE	31	1	0	1	0	0	no-translated-event-starts-script=1 (superseded quest starter)
+generic_scripts	20	MOVEMENT	64	1	0	1	0	0	no-translated-event-starts-script=1 (superseded quest starter)
+generic_scripts	61	START_MAP_EVENT	30	1	0	1	0	0	no-translated-event-starts-script=1 (superseded quest starter)
+generic_scripts	70	FAIL_QUEST	22	1	0	1	0	0	no-translated-event-starts-script=1 (superseded quest starter)
+gossip_scripts	15	CAST_SPELL	267	4	0	4	0	0	no-imported-row-starts-script=4 (superseded object menus)
+gossip_scripts	41	REMOVE_OBJECT	4	4	0	4	0	0	no-imported-row-starts-script=4 (superseded object menus)
+quest_start_scripts	10	TEMP_SUMMON_CREATURE	127	1	0	1	0	0	no-imported-row-starts-script=1 (superseded quest starter)
+spell_scripts	15	CAST_SPELL	33	1	0	1	0	0	no-imported-row-starts-script=1 (superseded spell effect)
