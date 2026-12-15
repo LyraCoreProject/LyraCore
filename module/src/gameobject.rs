@@ -1795,15 +1795,42 @@ fn close_loot_windows(ctx: &ReducerContext, go_guid: u64) {
     }
 }
 
-/// Drops a looted chest's loot and hides it until its respawn, as vmangos GO_JUST_DEACTIVATED.
-fn despawn_chest(ctx: &ReducerContext, mut chest: GameObject, template: &GameObjectTemplate) {
+// DoLootRelease clears loot immediately. GameObject::Update processes
+// GO_JUST_DEACTIVATED after the spell has sent its loot window and execution log.
+fn despawn_chest(ctx: &ReducerContext, chest: GameObject, template: &GameObjectTemplate) {
+    crate::loot::reap_corpse_loot_family(ctx, chest.guid);
+    close_loot_windows(ctx, chest.guid);
+    if crate::pass::with_open(|pass| pass.depleted_chests.push(chest.guid)).is_none() {
+        hide_depleted_chest(ctx, chest, template);
+    }
+}
+
+pub(crate) fn finish_depleted_chest(ctx: &ReducerContext, guid: u64) {
+    let Some(chest) = ctx
+        .db
+        .game_gameobject()
+        .guid()
+        .find(guid)
+        .filter(|go| !go.despawned)
+    else {
+        return;
+    };
+    if let Some(template) = ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(chest.template_entry)
+    {
+        hide_depleted_chest(ctx, chest, &template);
+    }
+}
+
+fn hide_depleted_chest(ctx: &ReducerContext, mut chest: GameObject, template: &GameObjectTemplate) {
     if summoned_only(ctx, &chest) {
         hide(ctx, chest);
         return;
     }
     deactivation_visuals(ctx, &chest, template);
-    crate::loot::reap_corpse_loot_family(ctx, chest.guid);
-    close_loot_windows(ctx, chest.guid);
     let delay = placement_delay(
         ctx,
         chest.spawn_flags,
