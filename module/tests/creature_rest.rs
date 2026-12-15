@@ -618,7 +618,6 @@ fn a_periodic_rest_aura_ticks_on_a_creature_that_stays_asleep() {
             .is_empty()
     };
 
-    // A wander is a 35% roll each 4 s: 240 s leaves no realistic chance of none.
     let mut near_wandered = false;
     for second in 0..240 {
         shard.assert_call("debug_advance_roll_batch", &["20"]);

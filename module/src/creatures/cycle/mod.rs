@@ -5,8 +5,7 @@ use spacetimedb::log;
 use super::ai::{
     aggro_radius, feared_flee_step, finite_point, flee_step, hp_pct_below, is_aggro_candidate,
     leg_in_flight, leg_toward, nearest_waypoint_idx, next_waypoint_idx, spline_t, stealth_response,
-    wander_point, StealthResponse, CHASE_LEASH_SQ, CHASE_REPATH_COS, FLEE_LEG_YD,
-    WANDER_CHANCE_PCT, WANDER_RADIUS,
+    wander_point, StealthResponse, CHASE_LEASH_SQ, CHASE_REPATH_COS, FLEE_LEG_YD, WANDER_RADIUS,
 };
 use super::cast_condition;
 use super::eventai::{EventAiRequest, MovementInform};
@@ -1182,6 +1181,18 @@ fn patrol_destination<W: IdleSink + MotionSink>(
     (!terminal && here.wait_ms == 0).then_some(next.at)
 }
 
+fn wander_pause_ms(w: &impl IdleSink, progress: &mut PatrolProgress, radius: f32) -> u32 {
+    // RandomMovementGenerator starts with zero steps. Its first move earns a full rest.
+    if progress.wander_steps == 0 {
+        let pause = (4 + w.roll() % 7) * 1000;
+        progress.wander_steps = (w.roll() % if radius <= 1.0 { 3 } else { 9 }) as u8;
+        pause
+    } else {
+        progress.wander_steps -= 1;
+        50
+    }
+}
+
 /// vmangos `MoveRandom` around a waypoint for its wait, then back to the point and a second there.
 fn wander_at_waypoint<W: IdleSink>(
     w: &mut W,
@@ -1229,15 +1240,7 @@ fn wander_at_waypoint<W: IdleSink>(
     let gait = w.idle_gait(c.guid, Gait::Walk);
     let speed = w.speed_of(c.guid, gait);
     let (x, y, dur_ms) = leg_toward((c.at.x, c.at.y), step, speed)?;
-    // RandomMovementGenerator starts with zero steps. Its first move earns a full rest.
-    let pause_ms = if progress.wander_steps == 0 {
-        let pause = (4 + w.roll() % 7) * 1000;
-        progress.wander_steps = (w.roll() % if here.wander_yd <= 1.0 { 3 } else { 9 }) as u8;
-        pause
-    } else {
-        progress.wander_steps -= 1;
-        50
-    };
+    let pause_ms = wander_pause_ms(w, &mut progress, here.wander_yd);
     w.commit_leg(
         c.guid,
         Leg {
@@ -2761,9 +2764,6 @@ fn loiter<W: IdleSink>(w: &mut W, tick: &TickContext, c: &IdleCreature, home: Ho
         }
         return;
     }
-    if w.roll() % 100 >= WANDER_CHANCE_PCT {
-        return;
-    }
     let (hx, hy) = wander_point(home.at.x, home.at.y, w.roll(), w.roll(), home.wander_yd);
     let gait = w.idle_gait(c.guid, Gait::Walk);
     let speed = w.speed_of(c.guid, gait);
@@ -2778,7 +2778,19 @@ fn loiter<W: IdleSink>(w: &mut W, tick: &TickContext, c: &IdleCreature, home: Ho
         gait,
         hold_until_landed: true,
     };
+    let mut progress = w.patrol_progress(c.guid);
+    let pause = wander_pause_ms(w, &mut progress, home.wander_yd);
     w.commit_leg(c.guid, leg);
+    w.patrol_step(
+        c.guid,
+        PatrolStep {
+            cursor: c.wp_target,
+            hold_ms: dur_ms.saturating_add(pause),
+            progress,
+            facing: None,
+            script_id: 0,
+        },
+    );
 }
 
 fn regenerate<W: RegenSink>(w: &mut W, flagged: &[u64]) -> usize {

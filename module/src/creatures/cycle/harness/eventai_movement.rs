@@ -351,7 +351,7 @@ fn a_zero_script_radius_uses_the_spawn_distance_even_when_it_is_zero() {
 fn scripted_random_movement_overrides_the_spawn_radius_and_widens_the_leash() {
     let mut world = idle_wolf(p(0.0, 20.0, 10.0), true)
         .wander_distance(WOLF, 3.0)
-        .rolls([99]);
+        .rolls([0, u32::MAX, 0, 0]);
     assert!(apply(
         &mut world,
         WOLF,
@@ -360,10 +360,7 @@ fn scripted_random_movement_overrides_the_spawn_radius_and_widens_the_leash() {
         )),
     ));
     fire(&mut world, 0);
-    assert!(
-        world.effects().is_empty(),
-        "still inside the scripted radius"
-    );
+    assert!(!world.effects()[0].run, "still inside the scripted radius");
 }
 
 #[test]
