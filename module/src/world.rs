@@ -600,7 +600,7 @@ pub(crate) fn apply_zone_transition(
 }
 
 /// vmangos `HandleZoneUpdateOpcode`: settles the Character in the zone at its position. Movement
-/// alone only does so as the Character enters a grid cell.
+/// alone only does so as the Character crosses a terrain or visibility cell boundary.
 pub(crate) fn refresh_zone(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
     let mut entity = crate::helpers::live_entity(ctx, character_guid)?;
     // A taxi flight tracks its own zones, and keeps a tavern's rest until it lands.
@@ -1128,7 +1128,6 @@ fn apply_movement(
     }
 
     let (old_x, old_y, old_z) = (mover.x, mover.y, mover.z);
-    let (old_gx, old_gy) = (mover.grid_x, mover.grid_y);
     let old_move_ms = mover.last_move_ms;
     let (old_flags, old_resting, old_health) = (mover.movement_flags, mover.resting, mover.health);
     let old_pvp_state = (mover.unit_flags, mover.player_flags);
@@ -1150,7 +1149,6 @@ fn apply_movement(
     );
     let [x, y, z, o] = carried.unwrap_or(reported);
     let crossing = mover.place(x, y, z, clock);
-    let (grid_x, grid_y) = (mover.grid_x, mover.grid_y);
     mover.orientation = o;
     mover.movement_flags = movement_flags::corrected(movement.flags());
     crate::native::movement_orders::remember(
@@ -1175,15 +1173,11 @@ fn apply_movement(
             crate::rest::check_rest_state(ctx, &mut mover, area.as_ref());
         }
     }
-    if (x, y, z) != (old_x, old_y, old_z)
+    let relocated = (x, y, z) != (old_x, old_y, old_z);
+    let check_environment = relocated
         || old_flags != mover.movement_flags
         || move_time_ms / 1000 != old_move_ms / 1000
-        || old_move_ms == 0
-    {
-        crate::breath::update_environment(ctx, &mover);
-    }
-    let area_check_due =
-        mover.is_player() && crate::mount::place_check_is_due(old_move_ms, move_time_ms);
+        || old_move_ms == 0;
     let drift_sq = (x - old_x).powi(2) + (y - old_y).powi(2) + (z - old_z).powi(2);
     let delta = MovementDelta {
         opcode,
@@ -1210,7 +1204,7 @@ fn apply_movement(
     let mover = if spline_done
         || snapshot_needs_persist(
             opcode,
-            grid_x != old_gx || grid_y != old_gy,
+            crossing.changed(),
             mover.movement_flags != old_flags,
             in_void
                 || rose
@@ -1224,6 +1218,11 @@ fn apply_movement(
     } else {
         mover
     };
+    // Water interrupts can dismount or change form. Publish the movement snapshot first
+    // so it cannot overwrite the new display and speed projected by aura removal.
+    if check_environment {
+        crate::breath::update_environment(ctx, &mover);
+    }
     // Releasing corpse loot clears UNIT_FLAG_LOOTING on the stored entity.
     if mover.is_player() && mover.movement_flags & movement_flags::MASK_MOVING != 0 {
         crate::native::loot::close_on_move(ctx, mover_guid);
@@ -1242,7 +1241,7 @@ fn apply_movement(
     }
 
     // Aura changes project onto the stored entity, so apply them after the snapshot write.
-    if area_check_due {
+    if mover.is_player() && relocated {
         crate::mount::check_area_auras(ctx, mover_guid, map_id, [x, y, z], false);
     }
 

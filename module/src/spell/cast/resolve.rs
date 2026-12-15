@@ -3651,12 +3651,18 @@ impl GateCheck<'_> {
                     != 0
                 {
                     let at = crate::world::position(ctx, caster);
-                    let depth = crate::terrain::liquid_at(ctx, caster.map_id, at)
-                        .map(|liquid| liquid.level - at.z);
+                    let deep =
+                        crate::terrain::liquid_at(ctx, caster.map_id, at).is_some_and(|liquid| {
+                            crate::breath::swimming_depth(
+                                at.z,
+                                liquid.level,
+                                crate::combat::reach::collision_height(ctx, caster),
+                            )
+                        });
                     if let Some(reason) = water_refusal(
                         hdr.custom_flags,
                         caster.movement_flags & lyracore_shared::movement_flags::SWIMMING != 0,
-                        crate::breath::swimming_depth(depth),
+                        deep,
                     ) {
                         return Err(CastGateRefusal::other(
                             reason,
