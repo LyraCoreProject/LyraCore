@@ -3787,3 +3787,21 @@ description = "Outdoor creatures stop noticing additional enemies after acquirin
 path = "module/src/creatures/cycle/ctx.rs"
 symbol = "sensing_creatures"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/AI/BasicAI.cpp"
+
+[[known_gaps]]
+description = "Creature::Update refreshes the shared pursuit timer every three seconds during UNIT_STATE_NO_FREE_MOVE. The melee pass can expire outdoor pursuit while the creature is rooted, stunned, confused or fleeing."
+path = "module/src/combat/swing.rs"
+symbol = "leash_pass"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
+
+[[known_gaps]]
+description = "GuardAI and GuardEventAI check IsValidAttackTarget and also defend against creatures hostile to players. The NPC search discards every target outside the guard’s outgoing hostility mask, even when the target is hostile to the guard and to players."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "npc_targets"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/AI/GuardAI.cpp"
+
+[[known_gaps]]
+description = "Creature::CanInitiateAttack refuses spawning, unselectable and feigning creatures. The sight scan filters the victim’s flags but lets a creature in those states start a new attack."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "sensing_creatures"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
