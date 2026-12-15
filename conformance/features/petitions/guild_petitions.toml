@@ -27,3 +27,15 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for MSG_DELETE_GUILD_CHARTER (https://samwhosung.github.io/benilla-re/op/0x2c0.html)."
+
+[[known_gaps]]
+description = "A petitioner without the tabard designer flag silently drops the charter list request. Only buying the charter needs both flags."
+path = "module/src/native/petition.rs"
+symbol = "receive"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/PetitionsHandler.cpp"
+
+[[known_gaps]]
+description = "Listing or buying a charter at a valid NPC leaves Feign Death active, including when a later purchase check refuses the sale."
+path = "module/src/native/petition.rs"
+symbol = "receive"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/PetitionsHandler.cpp"
