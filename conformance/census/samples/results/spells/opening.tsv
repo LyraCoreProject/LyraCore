@@ -949,6 +949,19 @@ draw	entry	seed coverage	group	field or slot	reference	core
 79	10201	Importer loads	field	135	1091717413	1091567616
 79	10201	Importer loads	field	163	1370	0
 79	10201	Importer loads	target	1813	[[9,1813,100,0,0,0,0,0,100,0,0,0,0,0,57,14,16908544]]	[9,1813,100,0,0,0,0,0,100,0,1000,0,0,0,56,14,16908544]
+80	9752	Importer loads	skill	54	null	[0,19660801,0]
+80	9752	Importer loads	skill	113	[0,19661100,0]	null
+80	9752	Importer loads	skill	126	[0,19661100,0]	null
+80	9752	Importer loads	skill	134	[0,19661100,0]	[0,65537,0]
+80	9752	Importer loads	skill	183	[0,19661100,0]	null
+80	9752	Importer loads	skill	374	null	[0,65537,0]
+80	9752	Importer loads	skill	573	[0,19661100,0]	null
+80	9752	Importer loads	skill	574	[0,19661100,0]	[0,65537,0]
+80	9752	Importer loads	field	30	1000	0
+80	9752	Importer loads	field	134	1103386566	1103101952
+80	9752	Importer loads	field	135	1104435142	1104150528
+80	9752	Importer loads	field	163	1483	0
+80	9752	Importer loads	target	5286	[[9,5286,100,0,0,0,0,0,100,0,0,0,0,0,40,38,16908544]]	[9,5286,100,0,0,0,0,0,100,0,1000,0,0,0,40,38,16908544]
 81	8131	Importer loads	skill	56	[0,19661100,0]	[0,65537,0]
 81	8131	Importer loads	skill	78	null	[0,65537,0]
 81	8131	Importer loads	skill	136	null	[0,327681,0]
@@ -1015,6 +1028,14 @@ draw	entry	seed coverage	group	field or slot	reference	core
 86	13554	Importer loads	field	135	1107880463	1107820544
 86	13554	Importer loads	field	163	1467	0
 86	13554	Importer loads	target	1813	[[9,1813,100,0,0,0,0,0,100,0,0,0,0,0,56,14,16908544]]	[9,1813,100,0,0,0,0,0,100,0,1000,0,0,0,56,14,16908544]
+87	23712	Importer loads	cooldowns	set difference	[2457]	[]
+87	23712	Importer loads	skill	26	[0,19661100,0]	[0,65537,0]
+87	23712	Importer loads	skill	165	[4,19661100,0]	[0,19661100,0]
+87	23712	Importer loads	skill	183	[0,19661100,0]	null
+87	23712	Importer loads	skill	754	[0,19661100,0]	null
+87	23712	Importer loads	field	134	1113400466	1113325568
+87	23712	Importer loads	field	135	1113924754	1113849856
+87	23712	Importer loads	field	163	1689	0
 88	10005	Importer loads	cooldowns	set difference	[2457]	[]
 88	10005	Importer loads	skill	26	[0,19661100,0]	[0,65537,0]
 88	10005	Importer loads	skill	164	[4,19661100,0]	[0,19661100,0]
@@ -1083,6 +1104,19 @@ draw	entry	seed coverage	group	field or slot	reference	core
 95	18805	Importer loads	field	134	1113400466	1113325568
 95	18805	Importer loads	field	135	1113924754	1113849856
 95	18805	Importer loads	field	163	1689	0
+96	23246	Importer loads	cooldowns	set difference	[2457]	[]
+96	23246	Importer loads	skill	26	[0,19661100,0]	[0,65537,0]
+96	23246	Importer loads	skill	44	null	[0,19660801,0]
+96	23246	Importer loads	skill	54	null	[0,19660801,0]
+96	23246	Importer loads	skill	98	null	[0,19661100,0]
+96	23246	Importer loads	skill	109	[0,19661100,0]	null
+96	23246	Importer loads	skill	183	[0,19661100,0]	null
+96	23246	Importer loads	skill	220	[0,19661100,0]	null
+96	23246	Importer loads	skill	673	[0,19661100,0]	null
+96	23246	Importer loads	skill	762	[2,9830550,0]	[0,9830550,0]
+96	23246	Importer loads	field	134	1113329313	1113325568
+96	23246	Importer loads	field	135	1113853601	1113849856
+96	23246	Importer loads	field	163	1689	0
 97	18497	Importer loads	cooldowns	set difference	[2457]	[]
 97	18497	Importer loads	skill	26	[0,19661100,0]	[0,65537,0]
 97	18497	Importer loads	skill	183	[0,19661100,0]	null
