@@ -2034,16 +2034,36 @@ fn launch_cast<'a>(
                 && e.kind != E_DUEL
         })
         .min_by_key(|e| e.effect_index);
-    let dest = request.dest.or_else(|| {
-        super::scripted_effect::destination(
-            ctx,
-            directional?,
-            request.caster_guid,
-            target_guid,
-            None,
-        )
-        .flatten()
+    // Spell.cpp:3130-3140. TRANS_DOOR at caster destination rolls once,
+    // before later effects test whether a destination already exists.
+    let transmitted = spell.effects.iter().find(|e| {
+        e.kind == lyracore_shared::spell::taxonomy::E_SUMMON_OBJECT
+            && hdr.admission_flags & lyracore_shared::spell::taxonomy::admission::SELF_RANGE == 0
+            && super::targeting::area_mode(ctx, e) == 18
     });
+    let dest = if transmitted.is_some() {
+        crate::pass::unit(ctx, request.caster_guid)
+            .map(|unit| {
+                let (x, y, z) = crate::world::position(ctx, &unit).point();
+                let [x, y, z] = crate::nav::ground_point(ctx, unit.map_id, [x, y, z], 5.0, || {
+                    ctx.random::<f32>()
+                })
+                .unwrap_or([x, y, z]);
+                (x, y, z)
+            })
+            .or(request.dest)
+    } else {
+        request.dest.or_else(|| {
+            super::scripted_effect::destination(
+                ctx,
+                directional?,
+                request.caster_guid,
+                target_guid,
+                None,
+            )
+            .flatten()
+        })
+    };
     targets.settle(target_guid, dest, magnet.is_some());
     let row = SpellCastEvent {
         target_guid: magnet.unwrap_or_else(|| cast_packet_target(ctx, request)),
@@ -2100,7 +2120,7 @@ fn launch_cast<'a>(
                     } else {
                         None
                     },
-                    minion: if request.dest.is_none() && dest.is_some() {
+                    minion: if dest != request.dest {
                         dest
                     } else if matches!(hdr.first_unit_target, 32 | 41..=44)
                         && dest.is_none()
