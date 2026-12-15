@@ -42,3 +42,47 @@ fn reconnect_counts_time_before_and_during_disconnect_once() {
     assert!(!waiting());
     assert_eq!(played(), initial + 5);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB CLI and Wasm toolchain"]
+fn abandoned_return_to_selection_stops_the_account_clock() {
+    let mut shard = Standalone::start("disconnect-return");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let credentials = serde_json::to_string(&[0u8; 32]).unwrap();
+    shard.assert_call(
+        "provision_account",
+        &["\"TRAVELER\"", &credentials, &credentials],
+    );
+    let account = number::<u64>(&shard.query_rows("SELECT id FROM game_account")[0], "id");
+    shard.insert_row(
+        "game_account_play_time",
+        &[
+            ("account_id", &account),
+            ("played_secs", &12u64),
+            ("since_secs", &1799999995u64),
+            ("online", &true),
+            ("next_secs", &u64::MAX),
+        ],
+    );
+    let socket = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    let id = socket.connection_id();
+    shard.assert_call(
+        "debug_native_expect_handoff",
+        &[
+            &format!(r#"{{"__connection_id__":{id}}}"#),
+            "0",
+            "\"TRAVELER\"",
+            "0",
+            "[]",
+        ],
+    );
+    drop(socket);
+    assert!(poll_until(Duration::from_secs(5), || shard
+        .query_rows("SELECT connection_id FROM game_native_handoff")
+        .is_empty()));
+    let rows = shard.query_rows("SELECT * FROM game_account_play_time");
+    assert_eq!(rows[0]["online"], "false");
+    assert_eq!(number::<u64>(&rows[0], "played_secs"), 17);
+}
