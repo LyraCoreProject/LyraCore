@@ -1438,11 +1438,6 @@ pub(crate) enum SpellCastEventKind {
     PercentPeriodicLog = 9,
 }
 
-#[table(
-    accessor = game_spell_cast_event,
-    public,
-    index(accessor = by_grid, btree(columns = [map_id, instance_id, grid_x, grid_y]))
-)]
 #[table(accessor = game_spell_cast_event_live, public, event)]
 pub struct SpellCastEvent {
     #[primary_key]
@@ -2000,11 +1995,6 @@ pub struct PendingSpellImpact {
     pub threat_targets: Option<Vec<ImpactThreatTarget>>,
 }
 
-#[table(
-    accessor = game_spell_impact_event,
-    public,
-    index(accessor = by_grid, btree(columns = [map_id, instance_id, grid_x, grid_y]))
-)]
 #[table(accessor = game_spell_impact_event_live, public, event)]
 pub struct SpellImpactEvent {
     #[primary_key]

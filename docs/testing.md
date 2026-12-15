@@ -54,9 +54,6 @@ The Deadmines targets need the separately installed dungeons Package, so CI skip
 `native_debug_gate` builds the Module with other features, and this replaces the fixture build, so
 the workflow runs it in the last group and no other target rebuilds the fixture. Keep a step that
 needs the fixture build out of that group, or expect about 100 seconds more.
-`populated_old_module_upgrades_without_clearing` needs a baseline Wasm built by the workflow from
-[`upgrade-baseline.patch`](../module/tests/fixtures/upgrade-baseline.patch); other runs must skip it
-unless `LYRACORE_TEST_BASELINE_WASM` names that Wasm.
 
 The `debug_accelerate_session_reaper` control is for disposable test instances; its shorter interval
 persists if used on an existing Shard.

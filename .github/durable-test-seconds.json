@@ -9,7 +9,6 @@
   ],
   "target_seconds": {
     "account_ownership": 3,
-    "additive_upgrade": 1,
     "aoi": 18,
     "auction_expiry": 5,
     "aura_tick": 3,
