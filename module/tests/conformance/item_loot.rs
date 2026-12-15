@@ -719,16 +719,28 @@ pub(super) fn open_chest(
     character: u64,
     chest: u64,
 ) -> Vec<(u16, Vec<u8>)> {
+    cast_opening(shard, connection, character, chest, OPENING, OPENING, 5)
+}
+
+fn cast_opening(
+    shard: &Standalone,
+    connection: &mut ReducerConnection,
+    character: u64,
+    chest: u64,
+    spell: u32,
+    lock: u32,
+    property: i32,
+) -> Vec<(u16, Vec<u8>)> {
     if shard
         .query_rows(&format!(
-            "SELECT spell_id FROM game_spell WHERE spell_id = {OPENING}"
+            "SELECT spell_id FROM game_spell WHERE spell_id = {spell}"
         ))
         .is_empty()
     {
         shard.insert_row(
             "game_spell",
             &[
-                ("spell_id", &OPENING),
+                ("spell_id", &spell),
                 ("name", &"Opening"),
                 ("school_mask", &1u8),
                 ("spell_level", &1),
@@ -737,31 +749,31 @@ pub(super) fn open_chest(
         shard.insert_row(
             "game_spell_effect",
             &[
-                ("id", &packed_spell_effect_id(OPENING, 0)),
-                ("spell_id", &OPENING),
+                ("id", &packed_spell_effect_id(spell, 0)),
+                ("spell_id", &spell),
                 ("kind", &E_OPEN_LOCK),
                 ("target", &lyracore_shared::spell::taxonomy::T_GAMEOBJECT),
-                ("p_0", &5),
+                ("p_0", &property),
                 ("p_0_kind", &P_RAW),
             ],
         );
         shard.insert_row(
             "game_lock",
             &[
-                ("id", &OPENING),
-                ("lock_id", &OPENING),
+                ("id", &spell),
+                ("lock_id", &lock),
                 ("kind", &3),
-                ("property", &5),
+                ("property", &property),
             ],
         );
         shard.assert_call(
             "debug_learn_spell",
-            &[&character.to_string(), &OPENING.to_string()],
+            &[&character.to_string(), &spell.to_string()],
         );
     }
     send_cast(
         connection,
-        OPENING,
+        spell,
         SpellCastTargets_SpellCastTargetFlags::new_gameobject(
             SpellCastTargets_SpellCastTargetFlags_Gameobject::Gameobject {
                 gameobject: Guid::new(wire_guid(chest)),
@@ -1749,6 +1761,42 @@ fn only_the_home_collector_consumes_silithyst_and_awards_victory_once() {
             "0"
         );
     }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn opening_lock_43_with_spell_22810_succeeds_and_sends_type_two_loot() {
+    let mut stage = stage("quest-chest-lock-43");
+    let chest = stage.spawn_chest(
+        RESPAWNING_CHEST,
+        &[("data_0", &FIXTURE_JERKY), ("lock_id", &43)],
+    );
+    let replies = cast_opening(
+        &stage.shard,
+        &mut stage.connection,
+        stage.character,
+        chest,
+        22810,
+        43,
+        13,
+    );
+    let body = |opcode: u16| replies.iter().find(|p| p.0 == opcode).unwrap().1.as_slice();
+    assert_eq!(body(304), [0x1a, 0x59, 0, 0, 0]);
+    assert_eq!(window(&replies, chest)[8], 2);
+    let guid = wire_guid(chest).to_le_bytes();
+    let mut target = vec![0, 8, 0];
+    for (i, byte) in guid.into_iter().enumerate() {
+        if byte != 0 {
+            target[2] |= 1 << i;
+            target.push(byte);
+        }
+    }
+    assert!(body(305).ends_with(&target));
+    let mut hit = vec![1];
+    hit.extend(guid);
+    hit.push(0);
+    hit.extend(target);
+    assert!(body(306).ends_with(&hit));
 }
 
 #[test]

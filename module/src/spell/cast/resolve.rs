@@ -1763,6 +1763,17 @@ struct Launched<'a> {
     batching: bool,
 }
 
+// Object keys ride in the non-unit slot. Keep the unit used by effects
+// separate from the object the client selected in START and GO.
+fn cast_packet_target(ctx: &ReducerContext, request: &CastRequest) -> u64 {
+    request
+        .item_target
+        .filter(|&id| crate::gameobject::is_gameobject_guid(id))
+        .map_or(request.target_guid, |id| {
+            crate::native::object::client_id(ctx, id)
+        })
+}
+
 /// Settles the cast's targets and sends its GO. Call it after the last Refusal.
 fn launch_cast<'a>(
     ctx: &'a ReducerContext,
@@ -1774,7 +1785,7 @@ fn launch_cast<'a>(
     let mut targets = CastTargets::new(ctx, spell, request, origin);
     targets.settle(request.target_guid, request.dest);
     let row = SpellCastEvent {
-        target_guid: request.target_guid,
+        target_guid: cast_packet_target(ctx, request),
         is_completion: origin.is_completion(),
         miss_info: targets.miss_info(request.target_guid),
         cooldown_ms: hdr.cooldown_ms,
@@ -5359,7 +5370,6 @@ pub(crate) fn begin_loaded_cast(
     let CastRequest {
         caster_guid,
         spell_id,
-        target_guid,
         ..
     } = *request;
     let hdr = &spell.header;
@@ -5439,7 +5449,7 @@ pub(crate) fn begin_loaded_cast(
     crate::SpellCastEvent::insert_at(
         ctx,
         SpellCastEvent {
-            target_guid,
+            target_guid: cast_packet_target(ctx, request),
             cast_time_ms: cast_ms,
             ..SpellCastEvent::signal(ctx, caster_guid, spell_id, SpellCastEventKind::Start)
         },

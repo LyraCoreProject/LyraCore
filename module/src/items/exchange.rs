@@ -16,6 +16,7 @@ pub(crate) fn exchange_items(
     consumed: &[(u32, u32)],
     granted: &[(u32, u32)],
     push: ItemPush,
+    before_write: impl FnOnce(),
 ) -> Result<(), ActionRefusal> {
     let _ = crate::helpers::live_entity(ctx, character_guid)
         .map_err(|_| "player not in world".to_string())?;
@@ -32,7 +33,7 @@ pub(crate) fn exchange_items(
             .ok_or_else(|| format!("no such item {entry}"))?;
         plan.grant(ctx, &template, count.max(1), false, None)?;
     }
-    plan.commit_with_source(ctx, push)
+    plan.commit_planned(ctx, Some(push), false, before_write)
 }
 
 pub(super) fn consume_item_stacks(
@@ -628,11 +629,11 @@ impl ItemStoragePlan {
         ctx: &ReducerContext,
         source: ItemPush,
     ) -> Result<(), ActionRefusal> {
-        self.commit_planned(ctx, Some(source), false)
+        self.commit_planned(ctx, Some(source), false, || {})
     }
 
     pub(crate) fn commit_restored(self, ctx: &ReducerContext) -> Result<(), ActionRefusal> {
-        self.commit_planned(ctx, None, true)
+        self.commit_planned(ctx, None, true, || {})
     }
 
     pub(crate) fn commit_purchase(
@@ -648,7 +649,7 @@ impl ItemStoragePlan {
             .find(|item| item.slot == last_slot)
             .expect("the purchase plan has a final destination");
         crate::native::inventory::item_purchase_started(ctx, purchased, count);
-        self.commit_planned(ctx, None, false)?;
+        self.commit_planned(ctx, None, false, || {})?;
         let item = super::item_in_slot(ctx, character_guid, last_slot)
             .expect("the purchase plan committed its final destination");
         crate::native::inventory::item_purchased(ctx, &item, count);
@@ -664,6 +665,7 @@ impl ItemStoragePlan {
         ctx: &ReducerContext,
         source: Option<ItemPush>,
         restored: bool,
+        before_write: impl FnOnce(),
     ) -> Result<(), ActionRefusal> {
         self.check_trade_offers(ctx)?;
         if ctx
@@ -700,6 +702,7 @@ impl ItemStoragePlan {
             .filter(|item| item.guid == 0)
             .count();
         let mut guids = allocate_item_guids(ctx, new_guids)?.into_iter();
+        before_write();
         // A single exchange commits one final inventory image. Do not clear a
         // consumed backpack or bag position on the wire if a new stack takes it.
         let filled: Vec<_> = self
