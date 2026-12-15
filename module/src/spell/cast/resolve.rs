@@ -2000,7 +2000,14 @@ fn launch_cast<'a>(
                     explicit_self: request.explicit_self,
                     extras: request.extras.clone(),
                     // SetTargetMap generates these points after START, before GO.
-                    source: if hdr.first_unit_target == 22 {
+                    source: if hdr.first_unit_target == 22 || {
+                        use crate::game_creature_ai_spell_metadata;
+                        ctx.db
+                            .game_creature_ai_spell_metadata()
+                            .spell_id()
+                            .find(hdr.spell_id)
+                            .is_some_and(|m| m.later_source)
+                    } {
                         crate::pass::unit(ctx, request.caster_guid)
                             .map(|unit| crate::world::position(ctx, &unit).point())
                     } else {
@@ -2011,7 +2018,10 @@ fn launch_cast<'a>(
                     {
                         crate::pass::unit(ctx, request.caster_guid).map(|unit| {
                             let [x, y, z, o] = crate::world::position(ctx, &unit).pose();
-                            minion_point(
+                            // MovePositionToFirstCollision starts its path at the caster
+                            // and aims one collision height above the destination.
+                            // UpdateAllowedPositionZ projects it back onto a known floor.
+                            let (dx, dy, _) = minion_point(
                                 [x, y, z, o],
                                 spell
                                     .effects
@@ -2019,7 +2029,18 @@ fn launch_cast<'a>(
                                     .find(|e| e.effect_index == 0)
                                     .map_or(0., |e| e.radius_yd),
                                 hdr.first_unit_target,
-                            )
+                            );
+                            let elevated = z + crate::combat::reach::collision_height(ctx, &unit);
+                            let height = crate::terrain::walking_z(
+                                ctx,
+                                unit.map_id,
+                                unit.instance_id,
+                                dx,
+                                dy,
+                                z,
+                                elevated,
+                            );
+                            (dx, dy, height)
                         })
                     } else {
                         None
