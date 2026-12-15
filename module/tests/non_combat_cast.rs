@@ -254,6 +254,8 @@ fn timed_spell(shard: &Standalone, spell_id: u32, attributes: u32) {
 }
 
 fn grant_peaceful_items(shard: &Standalone) -> String {
+    // Both heals need a deficit, including the instant cast after the timed one.
+    shard.assert_sql("UPDATE game_world_entity SET health = 5000 WHERE guid = 1");
     shard.insert_row(
         "game_item_template",
         &[

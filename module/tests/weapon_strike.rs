@@ -63,6 +63,8 @@ fn a_landed_throw_trains_the_thrown_skill_and_not_the_main_hand_line() {
     let wolf = stage(&mut standalone);
     stage_strike(&standalone, THROW, "Throw", THROW_ATTRIBUTES, 30, 0);
     equip_thrown(&standalone, LANDED_THROWS * ATTEMPTS);
+    // Throw trains a weapon line only when EquippedItemClass is WEAPON.
+    standalone.assert_sql(&format!("UPDATE game_spell SET equipped_item_class = 2, equipped_item_subclass_mask = {} WHERE spell_id = {THROW}",1u32 << THROWN));
     // At level 10 a skill of 1 out of 50 rises on most hits.
     standalone.assert_sql(&format!(
         "UPDATE game_world_entity SET level = 10 WHERE guid = {PLAYER}"
@@ -197,6 +199,12 @@ fn stage_strike(
 // Casts until one strike lands; returns the casts made and the health the hit took.
 fn strike_until_hit(standalone: &Standalone, spell_id: u32, wolf: u64) -> (u32, u32) {
     for attempt in 1..=ATTEMPTS {
+        // Each Throw starts ranged recovery, including misses. Isolate each skill roll.
+        if spell_id == THROW {
+            standalone.assert_sql(&format!(
+                "DELETE FROM game_spell_cd WHERE caster_guid = {PLAYER} AND spell_id = {THROW}"
+            ));
+        }
         let events = standalone
             .subscribe(&["SELECT * FROM game_spell_cast_event_live WHERE caster_guid = 1"]);
         standalone.assert_call(

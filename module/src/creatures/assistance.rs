@@ -129,7 +129,7 @@ pub(crate) fn call_assistance(ctx: &ReducerContext, caller_guid: u64, victim_gui
         Kin::SameFactionTemplate,
     )
     .iter()
-    .filter(|n| answers_against(ctx, n))
+    .filter(|n| answers_against(ctx, n, &victim))
     .map(|n| n.guid)
     .collect();
     if assistant_guids.is_empty() {
@@ -173,7 +173,7 @@ pub(crate) fn call_for_help(
     let mut neighbours = called_neighbours(ctx, &caller, &victim, range, Kin::Friendly);
     neighbours.sort_unstable_by_key(|n| n.guid);
     for neighbour in neighbours {
-        if answers_against(ctx, &neighbour) {
+        if answers_against(ctx, &neighbour, &victim) {
             crate::combat::answer_creature_help(ctx, neighbour.guid, victim.guid);
         } else if flees_from(
             ctx,
@@ -208,9 +208,10 @@ pub fn answer_assistance_call(ctx: &ReducerContext, call: AssistanceCall) {
     for guid in call.assistant_guids {
         if entities.guid().find(guid).is_some_and(|assistant| {
             can_be_called(ctx, &assistant, &caller, &victim, Kin::SameFactionTemplate)
-                && answers_against(ctx, &assistant)
+                && answers_against(ctx, &assistant, &victim)
         }) {
             crate::combat::answer_creature_assistance(ctx, guid, victim.guid);
+            crate::combat::engage::link_delayed_assistant(ctx, caller.guid, guid);
         }
     }
 }
@@ -234,7 +235,10 @@ fn called_by_row(neighbour: &WorldEntity, caller: &WorldEntity, victim: &WorldEn
         && !neighbour.is_player()
         && !neighbour.dead
         && neighbour.owner_guid == 0
-        && neighbour.unit_flags & (unit_flags::IN_COMBAT | unit_flags::NOT_SELECTABLE) == 0
+        && crate::helpers::in_same_partition(neighbour, caller.map_id, caller.instance_id)
+        && neighbour.unit_flags
+            & (unit_flags::IN_COMBAT | unit_flags::NOT_SELECTABLE | unit_flags::SPAWNING)
+            == 0
         && !victim.dead
 }
 
@@ -248,11 +252,8 @@ fn called_by_state(
 ) -> bool {
     (neighbour.faction_template == caller.faction_template
         || (kin == Kin::Friendly
-            && crate::faction::is_friendly(
-                ctx,
-                neighbour.faction_template,
-                caller.faction_template,
-            )))
+            && crate::faction::creature_reaction(ctx, neighbour, caller)
+                == crate::combat::Relation::Friendly))
         && ctx
             .db
             .game_faction_template()
@@ -260,12 +261,16 @@ fn called_by_state(
             .find(neighbour.faction_template)
             .is_some_and(|template| template.reacts_to_call_for_help())
         && !crate::combat::is_engaged(ctx, neighbour.guid)
-        && !crate::spell::is_action_blocked(ctx, neighbour.guid)
-        && crate::combat::may_harm(ctx, neighbour, victim)
+        && !crate::spell::auras_on(ctx, neighbour.guid)
+            .any(|a| crate::spell::blocks_creature_assistance(&a))
+        && crate::faction::creature_reaction(ctx, neighbour, victim)
+            != crate::combat::Relation::Friendly
+        && crate::combat::spell_targetable(ctx, neighbour, victim, false)
+        && !crate::spell::feigns_death(ctx, victim.guid)
 }
 
 /// vmangos `Creature::CanRespondToCallForHelpAgainst`.
-fn answers_against(ctx: &ReducerContext, neighbour: &WorldEntity) -> bool {
+fn answers_against(ctx: &ReducerContext, neighbour: &WorldEntity, victim: &WorldEntity) -> bool {
     !neighbour.has_trait(lyracore_shared::constants::creature_traits::NO_ASSIST)
         && ctx
             .db
@@ -275,6 +280,57 @@ fn answers_against(ctx: &ReducerContext, neighbour: &WorldEntity) -> bool {
             .is_some_and(|template| template.answers_call_for_help())
         && super::react_state(ctx, neighbour.guid) != super::CreatureReactState::Passive
         && !super::eventai::movement::returning_home(ctx, neighbour.guid)
+        && (crate::pvp::affecting_character(ctx, victim).is_none()
+            || crate::instance::dungeon_row(ctx, neighbour.map_id).is_some()
+            || visible_to_enemy(
+                crate::world::position(ctx, neighbour),
+                crate::world::position(ctx, victim),
+                crate::aoi::creature_range(
+                    neighbour.map_id,
+                    neighbour.visibility_milliyards,
+                    false,
+                ),
+                bounding_radius(ctx, neighbour),
+                bounding_radius(ctx, victim),
+            ))
+}
+
+// WorldObject::IsWithinVisibilityDistanceOf uses horizontal distance, with no held-unit margin.
+fn visible_to_enemy(
+    helper: crate::world::Position,
+    enemy: crate::world::Position,
+    range: f32,
+    helper_radius: f32,
+    enemy_radius: f32,
+) -> bool {
+    within_call(
+        helper.dist_2d_sq(&enemy),
+        range,
+        helper_radius,
+        enemy_radius,
+    )
+}
+
+#[test]
+fn outdoor_assistance_requires_visibility_to_the_enemy_on_the_horizontal_plane() {
+    let at = |x, z| crate::world::Position {
+        x,
+        y: 0.,
+        z,
+        orientation: 0.,
+    };
+    let visible = |x, modifier| {
+        visible_to_enemy(
+            at(0., 0.),
+            at(x, 50.),
+            crate::aoi::creature_range(0, modifier, false),
+            0.5,
+            1.,
+        )
+    };
+    assert!(visible(101.49, 0));
+    assert!(!visible(101.5, 0));
+    assert!(visible(101.5, 150_000));
 }
 
 /// vmangos `Creature::CanFleeFromCallForHelpAgainst`.
@@ -332,7 +388,9 @@ pub(crate) fn seek(ctx: &ReducerContext, guid: u64) -> bool {
     let Some(helper) = nearest(
         choices
             .iter()
-            .filter(|n| answers_against(ctx, n) && !crate::spell::charm::is_charmed(ctx, n.guid))
+            .filter(|n| {
+                answers_against(ctx, n, &victim) && !crate::spell::charm::is_charmed(ctx, n.guid)
+            })
             .map(|n| {
                 (
                     (crate::world::position(ctx, n).dist_sq(&at).sqrt()

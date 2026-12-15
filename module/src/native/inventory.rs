@@ -15,8 +15,6 @@ use super::{bounded as packet, game_native_player, Rollback, Unhandled};
 use crate::items::{item_in_slot, ItemPush, ItemUseOutcome, ItemUseTarget};
 use crate::{game_item_instance, game_item_template, game_spell, ItemInstance};
 
-const SPELL_ATTR_COOLDOWN_ON_EVENT: u32 = 0x02000000;
-
 fn update((opcode, body): (u16, Vec<u8>)) -> Packet {
     Packet { opcode, body }
 }
@@ -538,7 +536,7 @@ fn cast_result_refusal(ctx: &ReducerContext, refusal: ItemRefusal) -> Option<(u3
                 .game_spell()
                 .spell_id()
                 .find(spell)
-                .is_some_and(|header| header.attributes & SPELL_ATTR_COOLDOWN_ON_EVENT != 0);
+                .is_some_and(|header| header.attributes & super::cast::COOLDOWN_ON_EVENT != 0);
             let failure = if on_event {
                 codec::cast_failure::DONT_REPORT
             } else {
@@ -914,7 +912,7 @@ pub(super) fn receive(
         if let Some((spell, failure)) = cast_result_refusal(ctx, reason) {
             return Packet {
                 opcode: codec::SMSG_CAST_RESULT_OPCODE,
-                body: super::cast::failure_body(ctx, spell, failure),
+                body: super::cast::failure_body(ctx, guid, spell, failure),
             };
         }
         if reason == ItemRefusal::Indestructible {
@@ -1031,10 +1029,26 @@ pub(super) fn receive(
                     guid,
                     source,
                     Some(c.spell_index),
+                    Some(super::cast::explicit_mask(&c.targets)),
                     target,
                 )?;
                 match outcome {
                     ItemUseOutcome::Cast => {}
+                    ItemUseOutcome::FullHealth(spell) | ItemUseOutcome::FullPower(spell) => {
+                        // SpellCastResult for ALREADY_AT_FULL_HEALTH and ALREADY_AT_FULL_POWER.
+                        let code = if matches!(outcome, ItemUseOutcome::FullHealth(_)) {
+                            1
+                        } else {
+                            2
+                        };
+                        super::send_raw(
+                            ctx,
+                            connection,
+                            codec::SMSG_CAST_RESULT_OPCODE,
+                            super::cast::failure_body(ctx, guid, spell, code),
+                            false,
+                        );
+                    }
                     ItemUseOutcome::BoundRefusal(reason) => {
                         let reply = refusal_packet(reason);
                         super::send_raw(ctx, connection, reply.opcode, reply.body, false);
@@ -1051,7 +1065,7 @@ pub(super) fn receive(
                                 ctx,
                                 connection,
                                 codec::SMSG_CAST_RESULT_OPCODE,
-                                codec::build_cast_result_failed(spell, failure),
+                                super::cast::failure_body(ctx, guid, spell, failure),
                                 false,
                             );
                         }

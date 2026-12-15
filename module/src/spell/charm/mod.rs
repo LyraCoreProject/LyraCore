@@ -630,6 +630,30 @@ fn owner_allows(hold: Hold, owner: u64, caster: u64) -> bool {
     hold != Hold::PetPossession || owner == caster
 }
 
+// SpellAuras.cpp HandleModCharm. Reserve a separate range from the summoned
+// demon bar ids so two successive charms cannot reuse the client's pet name.
+fn demon_identity(unit: &mut WorldEntity, aura_id: u64, timestamp: u32) {
+    if unit.class() == 0 {
+        unit.unit_bytes_0 |= 8 << 8;
+    }
+    unit.charm_pet_number = 0x4000_0000 | (aura_id as u32 & 0x3fff_ffff);
+    unit.charm_name_timestamp = timestamp;
+}
+
+#[test]
+fn demon_charm_supplies_a_class_and_a_distinct_name_cache_key() {
+    let mut unit = crate::helpers::tests::entity(1, 0, 0, 0, 0);
+    unit.unit_bytes_0 = 0x01000001;
+    demon_identity(&mut unit, 1, 123);
+    assert_eq!(unit.unit_bytes_0, 0x01000801);
+    let first = unit.charm_pet_number;
+    unit.unit_bytes_0 = 0x01000301;
+    demon_identity(&mut unit, 2, 124);
+    assert_eq!(unit.unit_bytes_0, 0x01000301);
+    assert_ne!(first, unit.charm_pet_number);
+    assert_eq!(unit.charm_name_timestamp, 124);
+}
+
 fn land(ctx: &ReducerContext, hold: Hold, aura: &Aura) {
     let entities = ctx.db.game_world_entity();
     let (Some(unit), Some(charmer)) = (
@@ -713,6 +737,17 @@ fn land(ctx: &ReducerContext, hold: Hold, aura: &Aura) {
         // rests again at home.
         if hold == Hold::Charm {
             unit.leave_rest();
+            if charmer.is_player()
+                && charmer.class() == 9
+                && ctx
+                    .db
+                    .game_creature_template()
+                    .entry()
+                    .find(unit.entry)
+                    .is_some_and(|template| template.creature_type == 3)
+            {
+                demon_identity(&mut unit, aura.id, crate::time::now_secs(ctx) as u32);
+            }
         }
         if hold != Hold::PetPossession {
             unit.owner_guid = charmer.guid;
@@ -852,6 +887,7 @@ fn lift(ctx: &ReducerContext, charm: &Charm, turns_on_charmer: bool) {
 
 fn restore(ctx: &ReducerContext, unit: &mut WorldEntity, charm: &Charm, hold: Hold) {
     unit.faction_template = charm.own_faction;
+    unit.charm_pet_number = 0;
     unit.unit_flags &= !POSSESSED;
     if unit.is_player() {
         unit.unit_flags |= PLAYER_CONTROLLED;

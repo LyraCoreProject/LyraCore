@@ -689,7 +689,7 @@ fn a_row_under_a_loot_roll_shows_as_roll_ongoing_and_leaves_open_windows_when_wo
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_departed_member_can_skin_only_after_the_timer_expires() {
-    let mut stage = stage("group-loot-leaver-skins");
+    let mut stage = super::loot_refusals::stage_with_skin("group-loot-leaver-skins", true);
     let (second, mut second_connection) = stage.second_looter();
     let group = group_with(&stage, &[second]);
     stage.shard.assert_sql(&format!(
@@ -724,23 +724,27 @@ fn a_departed_member_can_skin_only_after_the_timer_expires() {
         stage.corpse
     ));
     teach_skinning(&stage.shard, second);
-    super::skinning::give_wolf_skinning_loot(&stage.shard, 10_000);
     stage.shard.assert_sql(&format!(
         "UPDATE game_creature_corpse_timer SET public_skinning_micros = 9000000000000000000 WHERE creature_guid = {}",
         stage.corpse
     ));
-    let mut refused = request(
-        &mut second_connection,
-        CMSG_LOOT,
-        stage.corpse.to_le_bytes().into(),
+    let refused = super::loot_refusals::cast_skin(&mut second_connection, stage.corpse);
+    assert!(
+        refused.contains(&(
+            0x130,
+            lyracore_protocol::codec::build_cast_result_failed(8613, 112)
+        )),
+        "{refused:?}"
     );
-    refused.retain(|(opcode, _)| *opcode != SMSG_MONSTER_MOVE);
-    assert_loot_error(&refused, stage.corpse, LOOT_ERROR_DIDNT_KILL);
     stage.shard.assert_sql(&format!(
         "UPDATE game_creature_corpse_timer SET public_skinning_micros = 0 WHERE creature_guid = {}",
         stage.corpse
     ));
-    assert_eq!(open_corpse_on(&mut second_connection, stage.corpse), [0]);
+    let opened = super::loot_refusals::cast_skin(&mut second_connection, stage.corpse);
+    assert!(
+        opened.iter().any(|p| p.0 == 0x160 && p.1[8] == 2),
+        "{opened:?}"
+    );
     assert_eq!(carried_by(&stage.shard, second, 2318), 0);
     take(&mut second_connection);
 

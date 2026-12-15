@@ -50,7 +50,19 @@ fn spawn_wolf(name: &str) -> (Standalone, u64, u64) {
 }
 
 pub(super) fn stage(name: &str) -> Stage {
+    stage_with_skin(name, false)
+}
+pub(super) fn stage_with_skin(name: &str, skin: bool) -> Stage {
     let (shard, character, corpse) = spawn_wolf(name);
+    if skin {
+        give_wolf_skinning_loot(&shard, 10000);
+        // Damage establishes the loot recipient at death. Adding eligibility
+        // after the kill cannot retroactively set UNIT_FLAG_SKINNABLE.
+        shard.assert_call(
+            "debug_apply_damage",
+            &[&corpse.to_string(), "1", &character.to_string()],
+        );
+    }
     shard.assert_call(
         "debug_kill_creature",
         &[&character.to_string(), &corpse.to_string()],
@@ -58,14 +70,16 @@ pub(super) fn stage(name: &str) -> Stage {
     shard.assert_sql(&format!(
         "DELETE FROM game_corpse_loot WHERE corpse_guid = {corpse}"
     ));
-    shard.insert_row(
-        "game_corpse_loot_eligible",
-        &[
-            ("id", &900_002),
-            ("corpse_guid", &corpse),
-            ("eligible_guid", &character),
-        ],
-    );
+    if !skin {
+        shard.insert_row(
+            "game_corpse_loot_eligible",
+            &[
+                ("id", &900_002),
+                ("corpse_guid", &corpse),
+                ("eligible_guid", &character),
+            ],
+        );
+    }
     shard.insert_row(
         "game_corpse_loot",
         &[
@@ -370,7 +384,44 @@ fn party_drops(
     (stage, second, second_connection)
 }
 
+pub(super) fn cast_skin(connection: &mut ReducerConnection, corpse: u64) -> Vec<(u16, Vec<u8>)> {
+    request(
+        connection,
+        0x12e,
+        super::strike_collector::cast_request(8613, corpse),
+    )
+}
+
 pub(super) fn teach_skinning(shard: &Standalone, character: u64) {
+    use lyracore_shared::spell::taxonomy::{E_SCRIPTED, T_TARGET_ANY};
+    let spell = 8613u32;
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &spell),
+            ("name", &"Skinning"),
+            ("range_yd", &5),
+            ("gcd_ms", &0),
+            ("interrupt_flags", &31),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            (
+                "id",
+                &lyracore_package_delta::packed_spell_effect_id(spell, 0),
+            ),
+            ("spell_id", &spell),
+            ("kind", &E_SCRIPTED),
+            ("target", &T_TARGET_ANY),
+            ("p_1", &95),
+        ],
+    );
+    shard.assert_call(
+        "debug_learn_spell",
+        &[&character.to_string(), &spell.to_string()],
+    );
     const SKINNING_SKILL_LINE: u32 = 393;
     shard.insert_row(
         "game_player_skill",
@@ -386,7 +437,22 @@ pub(super) fn teach_skinning(shard: &Standalone, character: u64) {
 }
 
 fn quest_drop_stage(name: &str, needs_jerky: bool) -> Stage {
+    quest_drop_stage_with_skin(name, needs_jerky, None)
+}
+
+fn quest_drop_stage_with_skin(name: &str, needs_jerky: bool, skin_chance: Option<u32>) -> Stage {
+    staged_drop(name, needs_jerky, skin_chance, false)
+}
+
+fn staged_drop(name: &str, needs_jerky: bool, skin_chance: Option<u32>, timed: bool) -> Stage {
     let (shard, character, corpse) = spawn_wolf(name);
+    if timed {
+        // Anchor the corpse and respawn deadlines to the same clock as the cast.
+        shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    }
+    if let Some(chance) = skin_chance {
+        give_wolf_skinning_loot(&shard, chance);
+    }
     insert_jerky_quest(&shard);
     if needs_jerky {
         grant_jerky_quest(&shard, &[character]);
@@ -1059,12 +1125,21 @@ fn a_needer_whose_objective_completes_cannot_take_their_party_loot_copy() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_corpse_whose_only_drop_is_an_unneeded_quest_item_is_not_lootable_and_can_be_skinned() {
-    let stage = quest_drop_stage("loot-quest-item-unneeded", false);
+    let stage = quest_drop_stage_with_skin("loot-quest-item-unneeded", false, Some(10_000));
     assert_eq!(stage.loot_rows(), 0);
     assert!(!stage.corpse_flag_lootable());
 
     teach_skinning(&stage.shard, stage.character);
-    give_wolf_skinning_loot(&stage.shard, 10_000);
+    let skinnable = || {
+        let flags = stage.shard.query_rows(&format!(
+            "SELECT unit_flags FROM game_world_entity WHERE guid = {}",
+            stage.corpse
+        ))[0]["unit_flags"]
+            .parse::<u32>()
+            .unwrap();
+        flags & lyracore_shared::constants::unit_flags::SKINNABLE != 0
+    };
+    assert!(skinnable());
     // Dragonkin also use the template's skinning table.
     stage.shard.assert_sql(&format!(
         "UPDATE game_creature_template SET creature_type = 2 WHERE entry = {TEST_WOLF_ENTRY}"
@@ -1074,6 +1149,7 @@ fn a_corpse_whose_only_drop_is_an_unneeded_quest_item_is_not_lootable_and_can_be
         .assert_call("debug_skin_nearest", &[&stage.character.to_string()]);
 
     assert!(is_skinned(&stage));
+    assert!(!skinnable());
     assert_eq!(stage.carried(LIGHT_LEATHER), 1);
 }
 
@@ -1089,9 +1165,9 @@ fn is_skinned(stage: &Stage) -> bool {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn skinning_grants_a_quest_drop_only_to_a_needer() {
     for needs in [false, true] {
-        let stage = quest_drop_stage(&format!("loot-skin-quest-{needs}"), false);
+        let stage =
+            quest_drop_stage_with_skin(&format!("loot-skin-quest-{needs}"), false, Some(10_000));
         teach_skinning(&stage.shard, stage.character);
-        give_wolf_skinning_loot(&stage.shard, 10_000);
         stage.shard.assert_sql(&format!(
             "UPDATE game_skinning_loot SET quest_only = true WHERE id = {SKIN_LOOT_ID}"
         ));
@@ -1112,18 +1188,22 @@ fn skinning_grants_a_quest_drop_only_to_a_needer() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_beast_needs_a_populated_skinning_table_and_an_empty_roll_grants_nothing() {
-    let mut stage = quest_drop_stage("loot-skin-table", false);
+    let mut stage = quest_drop_stage_with_skin("loot-skin-table", false, Some(0));
     teach_skinning(&stage.shard, stage.character);
-    give_wolf_skinning_loot(&stage.shard, 0);
     for id in [0, SKIN_LOOT_ID + 1, SKIN_LOOT_ID] {
         stage.shard.assert_sql(&format!(
             "UPDATE game_creature_template SET skin_loot_id = {id} WHERE entry = {TEST_WOLF_ENTRY}"
         ));
-        request(
-            &mut stage.connection,
-            CMSG_LOOT,
-            stage.corpse.to_le_bytes().into(),
-        );
+        let packets = cast_skin(&mut stage.connection, stage.corpse);
+        if id != SKIN_LOOT_ID {
+            assert!(
+                packets.contains(&(
+                    0x130,
+                    lyracore_protocol::codec::build_cast_result_failed(8613, 116)
+                )),
+                "{packets:?}"
+            );
+        }
         assert_eq!(is_skinned(&stage), id == SKIN_LOOT_ID);
         assert_eq!(stage.carried(LIGHT_LEATHER), 0);
     }
@@ -1229,17 +1309,29 @@ fn release_shortens_an_empty_corpse_only_after_the_last_item_leaves() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn release_preserves_a_skinnable_body_until_the_skinning_window_closes() {
-    let mut stage = stage("loot-release-skinned");
-    give_wolf_skinning_loot(&stage.shard, 10_000);
+    let mut stage = stage_with_skin("loot-release-skinned", true);
     teach_skinning(&stage.shard, stage.character);
     let original = corpse_deadline(&stage);
+    let refused = cast_skin(&mut stage.connection, stage.corpse);
+    assert!(
+        refused.contains(&(
+            0x130,
+            lyracore_protocol::codec::build_cast_result_failed(8613, 112)
+        )),
+        "{refused:?}"
+    );
     stage.open_corpse();
     request(&mut stage.connection, CMSG_LOOT_MONEY, Vec::new());
     assert_eq!(stage.corpse_money(), "0");
     stage.take(0);
     stage.release(stage.corpse);
     assert_eq!(corpse_deadline(&stage), original);
-    assert_eq!(stage.open_corpse(), [0]);
+    let skin = cast_skin(&mut stage.connection, stage.corpse);
+    assert!(
+        skin.iter()
+            .any(|p| p.0 == SMSG_LOOT_RESPONSE && p.1[8] == 2),
+        "{skin:?}"
+    );
     assert!(is_skinned(&stage));
     assert_eq!(stage.carried(LIGHT_LEATHER), 0);
     stage.release(stage.corpse);
@@ -1291,42 +1383,33 @@ fn opening_a_corpse_interrupts_casts_and_removes_looting_auras() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn skinning_cast_opens_collectible_private_loot_on_an_empty_corpse() {
-    use lyracore_shared::spell::taxonomy::{E_SCRIPTED, T_TARGET_ANY};
-    let mut stage = quest_drop_stage("skin-cast-window", false);
+    let mut stage = staged_drop("skin-cast-window", false, Some(10000), true);
     teach_skinning(&stage.shard, stage.character);
-    give_wolf_skinning_loot(&stage.shard, 10000);
     let spell = 8613u32;
-    stage.shard.insert_row(
-        "game_spell",
-        &[
-            ("spell_id", &spell),
-            ("name", &"Skinning"),
-            ("range_yd", &5),
-            ("gcd_ms", &0),
-        ],
-    );
-    stage.shard.insert_row(
-        "game_spell_effect",
-        &[
-            (
-                "id",
-                &lyracore_package_delta::packed_spell_effect_id(spell, 0),
-            ),
-            ("spell_id", &spell),
-            ("kind", &E_SCRIPTED),
-            ("target", &T_TARGET_ANY),
-            ("p_1", &95),
-        ],
-    );
-    stage.shard.assert_call(
-        "debug_learn_spell",
-        &[&stage.character.to_string(), &spell.to_string()],
-    );
-    let packets = request(
+    let _ = request(
         &mut stage.connection,
-        0x12e,
-        super::strike_collector::cast_request(spell, stage.corpse),
+        CMSG_LOOT,
+        stage.corpse.to_le_bytes().into(),
     );
+    assert!(!is_skinned(&stage));
+    stage.release(stage.corpse);
+    stage
+        .shard
+        .assert_sql("UPDATE game_spell SET cast_time_ms = 2000 WHERE spell_id = 8613");
+    let start = cast_skin(&mut stage.connection, stage.corpse);
+    assert!(start.iter().any(|p| p.0 == 0x131), "{start:?}");
+    assert!(!is_skinned(&stage));
+    request(&mut stage.connection, 0x12f, spell.to_le_bytes().to_vec());
+    stage.shard.assert_call("debug_advance_roll_batch", &["40"]);
+    assert!(!is_skinned(&stage));
+    let second = cast_skin(&mut stage.connection, stage.corpse);
+    assert!(second.iter().any(|p| p.0 == 0x131), "{second:?}");
+    stage.shard.assert_call("debug_advance_roll_batch", &["39"]);
+    assert!(!is_skinned(&stage));
+    stage.shard.assert_call("debug_advance_roll_batch", &["1"]);
+    let packets = super::buy_in_slot::delivered_while(&mut stage.connection, vec![], |p| {
+        !p.iter().any(|p| p.0 == SMSG_LOOT_RESPONSE)
+    });
     let window = &packets
         .iter()
         .find(|(opcode, body)| *opcode == SMSG_LOOT_RESPONSE && body[8] == 2)

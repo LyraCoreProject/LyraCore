@@ -867,6 +867,7 @@ impl ScriptItem {
             &[],
             &[(self.entry, self.count)],
             crate::items::ItemPush::FROM_NPC,
+            || {},
         );
     }
 }

@@ -18,6 +18,8 @@ mod battleground_world;
 mod buy_in_slot;
 #[path = "conformance/buyback.rs"]
 mod buyback;
+#[path = "conformance/cast_rules.rs"]
+mod cast_rules;
 #[path = "../../conformance/support/character_world.rs"]
 mod character_world;
 #[path = "conformance/chat_emotes.rs"]
@@ -86,6 +88,8 @@ mod skinning;
 mod social_world;
 #[path = "../../conformance/support/spell_cast_world.rs"]
 mod spell_cast_world;
+#[path = "conformance/spell_fields.rs"]
+mod spell_fields;
 #[path = "../../conformance/support/spell_learning_world.rs"]
 mod spell_learning_world;
 #[path = "conformance/spell_rolls.rs"]
@@ -108,6 +112,8 @@ mod taxi_chain_route;
 mod taxi_route;
 #[path = "conformance/tier1.rs"]
 mod tier1;
+#[path = "conformance/tracking.rs"]
+mod tracking;
 #[path = "../../conformance/support/trainer_world.rs"]
 mod trainer_world;
 #[path = "../../conformance/support/transaction_world.rs"]
@@ -310,8 +316,10 @@ fn native_login_calls_nearby_pack_assistance() {
             ],
         ],
     );
+    // Creature::CanBeTargetedByCallForHelp checks Unit::IsTargetableBy,
+    // which excludes a player watching the first-login cinematic.
     shard.assert_sql(&format!(
-        "UPDATE game_character SET x = 0, y = 0, z = 0, orientation = 0, level = 1 WHERE guid = {character}"
+        "UPDATE game_character SET played_total_secs = 1, x = 0, y = 0, z = 0, orientation = 0, level = 1 WHERE guid = {character}"
     ));
     shard.assert_call("debug_spawn_player_entity", &[&character.to_string()]);
     for distance in [15, 23] {
@@ -1652,6 +1660,76 @@ fn spawn_wolf(shard: &Standalone, subject: u64, offset: &str) -> u64 {
     ))[0]["guid"]
         .parse()
         .unwrap()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn ranged_launch_without_equipment_keeps_ammo_fields_for_every_viewer() {
+    let (shard, subject, mut own) = relay_fixture("spell-packets-ranged");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET attributes = 2 WHERE spell_id = {RELAY_THREE_EFFECTS}"
+    ));
+    let packets = force_cast(&mut own, subject, RELAY_THREE_EFFECTS);
+    let result = packets.iter().find(|p| p.opcode == Some(0x130)).unwrap();
+    assert_eq!(
+        result.audience,
+        NativeAudience::Connection(own.connection_id())
+    );
+    assert_eq!(
+        result.body,
+        [&RELAY_THREE_EFFECTS.to_le_bytes()[..], &[0]].concat()
+    );
+    for (opcode, flags) in [(0x131, 0x22u16), (SMSG_SPELL_GO, 0x120)] {
+        let packet = packets.iter().find(|p| p.opcode == Some(opcode)).unwrap();
+        assert!(
+            matches!(packet.audience, NativeAudience::Aoi {entity_guid, exclude_connection: None, ..} if entity_guid == subject)
+        );
+        let body = &packet.body;
+        let offset = 2
+            * (1 + subject
+                .to_le_bytes()
+                .iter()
+                .filter(|&&byte| byte != 0)
+                .count());
+        assert_eq!(
+            &body[offset..offset + 4],
+            &RELAY_THREE_EFFECTS.to_le_bytes()
+        );
+        assert_eq!(&body[offset + 4..offset + 6], &flags.to_le_bytes());
+        assert_eq!(&body[body.len() - 8..], &[0; 8]);
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn damage_to_a_preparing_player_addresses_delay_to_the_world_connection() {
+    let (shard, subject, mut own) = relay_fixture("spell-packets-delay");
+    let wolf = spawn_wolf(&shard, subject, "3");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET godmode = false, health = 10000, max_health = 10000 WHERE guid = {subject}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_time_ms = 10000, interrupt_flags = 15 WHERE spell_id = {RELAY_THREE_EFFECTS}"
+    ));
+    relay_call(
+        &mut own,
+        "debug_begin_cast",
+        json!([subject, RELAY_THREE_EFFECTS, subject]),
+    );
+    let packets = relay_call(
+        &mut own,
+        "debug_force_cast_at",
+        json!([wolf, RELAY_STRIKE, subject]),
+    );
+    let mut delays = packets.iter().filter(|p| p.opcode == Some(0x1e2));
+    let delay = delays.next().expect("direct damage pushes the cast back");
+    assert!(delays.next().is_none());
+    assert_eq!(
+        delay.audience,
+        NativeAudience::Connection(own.connection_id())
+    );
+    // At full cast time the clamped delay is zero, and the packet still goes out.
+    assert_eq!(delay.body, [&subject.to_le_bytes()[..], &[0; 4]].concat());
 }
 
 #[test]

@@ -17,7 +17,7 @@ use super::Rollback;
 use crate::spell::{CastGateRefusal, CastRefusalReason};
 use crate::Refusal;
 use crate::Spell;
-use crate::{game_item_instance, game_item_template, game_world_entity};
+use crate::{game_item_instance, game_spell, game_spell_cd, game_world_entity};
 
 enum Route {
     Ordinary,
@@ -33,18 +33,57 @@ fn packet(message: ServerOpcodeMessage) -> Result<Packet, String> {
     lyracore_protocol::world::encode(&message).map_err(|error| error.to_string())
 }
 
-pub(super) fn failure_body(ctx: &ReducerContext, spell: u32, code: u8) -> Vec<u8> {
-    if code == codec::cast_failure::REQUIRES_AREA {
-        codec::build_cast_requires_area(spell, crate::mount::required_area(ctx, spell))
-    } else {
-        codec::build_cast_result_failed(spell, code)
-    }
+pub(super) const COOLDOWN_ON_EVENT: u32 = 0x0200_0000;
+
+pub(super) fn failure_body(ctx: &ReducerContext, guid: u64, spell: u32, code: u8) -> Vec<u8> {
+    let header = ctx.db.game_spell().spell_id().find(spell);
+    let argument = match code {
+        94 => header.as_ref().map(|spell| spell.spell_focus),
+        codec::cast_failure::REQUIRES_AREA => Some(crate::mount::required_area(ctx, spell)),
+        codec::cast_failure::NOT_READY
+            if header
+                .as_ref()
+                .is_some_and(|h| h.attributes & COOLDOWN_ON_EVENT != 0) =>
+        {
+            let held = ctx
+                .db
+                .game_spell_cd()
+                .by_caster()
+                .filter(guid)
+                .any(|row| row.spell_id == spell && row.held());
+            Some(u32::from(held))
+        }
+        _ => None,
+    };
+    reported_failure(spell, header.as_ref(), code, argument)
 }
 
-fn failure(spell: u32, reason: CastRefusalReason) -> Packet {
+fn reported_failure(
+    spell: u32,
+    header: Option<&Spell>,
+    code: u8,
+    argument: Option<u32>,
+) -> Vec<u8> {
+    const DO_NOT_REPORT_SPELL_FAILURE: u32 = 0x80;
+    if header.is_some_and(|h| h.attributes_ex_2 & DO_NOT_REPORT_SPELL_FAILURE != 0) {
+        return codec::build_cast_result_ok(spell);
+    }
+    let reason = if header.is_some_and(|h| h.attributes & crate::spell::SPELL_ATTR_PASSIVE != 0) {
+        codec::cast_failure::DONT_REPORT
+    } else {
+        code
+    };
+    let mut body = codec::build_cast_result_failed(spell, reason);
+    if let Some(value) = argument {
+        body.extend(value.to_le_bytes());
+    }
+    body
+}
+
+fn failure(ctx: &ReducerContext, guid: u64, spell: u32, reason: CastRefusalReason) -> Packet {
     Packet {
         opcode: codec::SMSG_CAST_RESULT_OPCODE,
-        body: codec::build_cast_result_failed(spell, cast_result(reason)),
+        body: failure_body(ctx, guid, spell, cast_result(reason)),
     }
 }
 
@@ -61,13 +100,17 @@ fn append_cast_failure(
     guid: u64,
     spell: u32,
     reason: CastRefusalReason,
+    body: Vec<u8>,
 ) -> Result<(), String> {
     if interrupts_at_start(reason) {
         replies.push(packet(ServerOpcodeMessage::SMSG_SPELL_FAILED_OTHER(
             Box::new(codec::build_spell_failed_other(guid, spell)),
         ))?);
     }
-    replies.push(failure(spell, reason));
+    replies.push(Packet {
+        opcode: codec::SMSG_CAST_RESULT_OPCODE,
+        body,
+    });
     Ok(())
 }
 
@@ -81,6 +124,20 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
         R::CasterAuraState => code::CASTER_AURASTATE,
         R::TargetAuraState => code::TARGET_AURASTATE,
         R::NotReady => code::NOT_READY,
+        R::NotStanding => code::NOT_STANDING,
+        R::SpellInProgress => code::SPELL_IN_PROGRESS,
+        R::SpellUnavailable => code::SPELL_UNAVAILABLE,
+        R::CantCastOnTapped => code::CANT_CAST_ON_TAPPED,
+        R::AuraBounced => code::AURA_BOUNCED,
+        R::OnlyBattlegrounds => code::ONLY_BATTLEGROUNDS,
+        R::NotOnTaxi => code::NOT_ON_TAXI,
+        R::TargetNotDead => code::TARGET_NOT_DEAD,
+        R::TargetNotLooted => code::TARGET_NOT_LOOTED,
+        R::Rooted => 95,
+        R::NoPath => 50,
+        R::TargetIsPlayer => 109,
+        R::RequiresSpellFocus => 94,
+        R::TargetUnskinnable => code::TARGET_UNSKINNABLE,
         R::NotTradeable => code::NOT_TRADEABLE,
         R::OutOfRange => code::OUT_OF_RANGE,
         R::TooClose => code::TOO_CLOSE,
@@ -96,6 +153,15 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
         R::SchoolLocked => code::NOT_READY,
         R::ReactWindowClosed => code::CASTER_AURASTATE,
         R::Stunned => code::STUNNED,
+        R::Confused => 0x16,
+        R::Fleeing => 0x1E,
+        R::Silenced => 0x60,
+        R::EquippedItem => 0x18,
+        R::EquippedItemClass => 0x19,
+        R::EquippedItemClassMainhand => 0x1A,
+        R::EquippedItemClassOffhand => 0x1B,
+        R::MainhandEmpty => 0x2D,
+        R::EnchantError => 0x1C,
         R::Pacified => code::PACIFIED,
         R::LevelTooLow => code::LEVEL_REQUIREMENT,
         R::TargetLevelTooLow => code::LOW_LEVEL,
@@ -203,7 +269,7 @@ fn refuse_before_start(
     // vmangos Spell::CheckCast: SPELL_FAILED_DONT_REPORT once the battleground has ended.
     if crate::battleground::match_ended(ctx, guid) {
         return Err(Rollback::replies(
-            vec![failure(spell, CastRefusalReason::Unreported)],
+            vec![failure(ctx, guid, spell, CastRefusalReason::Unreported)],
             "the Character's battleground has ended",
         ));
     }
@@ -211,7 +277,7 @@ fn refuse_before_start(
         && refuses_self_cast(header, guid, selected_unit(targets, guid))
     {
         return Err(Rollback::replies(
-            vec![failure(spell, CastRefusalReason::BadTargets)],
+            vec![failure(ctx, guid, spell, CastRefusalReason::BadTargets)],
             "a negative spell cannot target its caster",
         ));
     }
@@ -306,15 +372,37 @@ fn route_for(header: Option<&Spell>, effects: &[crate::SpellEffect], names_item:
     }
 }
 
+// An item is in SpellCastTargets, never in WriteSpellGoTargets' unit list.
+fn short_go(
+    guid: u64,
+    spell: u32,
+    target: u64,
+    targets: &SpellCastTargets,
+    ammo: Option<(u32, u32)>,
+) -> Result<Packet, String> {
+    let mut go = if targets.target_flags.get_item().is_some() {
+        codec::build_spell_go_units(guid, spell, target, ammo, &[])
+    } else {
+        codec::build_spell_go(guid, spell, target, ammo)
+    };
+    go.targets = targets.clone();
+    packet(ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(go)))
+}
+
 pub(super) fn receive(
     ctx: &ReducerContext,
     connection: ConnectionId,
     guid: u64,
     request: &CMSG_CAST_SPELL,
 ) -> Result<(), Rollback> {
-    let caster = super::actor(ctx, guid).map_err(|refusal| {
+    let caster = super::settled_actor(ctx, guid).map_err(|refusal| {
         Rollback::replies(
-            vec![failure(request.spell, CastRefusalReason::Unreported)],
+            vec![failure(
+                ctx,
+                guid,
+                request.spell,
+                CastRefusalReason::Unreported,
+            )],
             refusal,
         )
     })?;
@@ -324,6 +412,15 @@ pub(super) fn receive(
         .get_unit()
         .map_or(0, |target| target.unit_target.guid());
     let mut loaded = crate::spell::LoadedSpell::load(ctx, request.spell).ok();
+    // The short routes (including fishing, ranged repeat and opening)
+    // bypass begin_loaded_cast. Refuse before even the instant START.
+    if let Some(spell) = loaded.as_ref() {
+        if known(ctx, guid, request.spell).is_ok() {
+            crate::spell::cast::rules::prepare(ctx, &caster, &spell.header).map_err(|error| {
+                Rollback::replies(vec![failure(ctx, guid, request.spell, error.reason)], error)
+            })?;
+        }
+    }
     refuse_before_start(
         ctx,
         guid,
@@ -345,20 +442,44 @@ pub(super) fn receive(
         loaded = crate::spell::LoadedSpell::load(ctx, rank.spell_id).ok();
     }
     let header = loaded.as_ref().map(|spell| &spell.header);
+    if header.is_some_and(|spell| {
+        !crate::spell::cast::rules::valid_mask(spell, explicit_mask(&request.targets))
+            && known(ctx, guid, request.spell).is_ok()
+    }) {
+        return Err(Rollback::replies(
+            vec![failure(
+                ctx,
+                guid,
+                request.spell,
+                CastRefusalReason::BadTargets,
+            )],
+            "invalid spell target mask",
+        ));
+    }
     let spell = header.map_or(request.spell, |row| row.spell_id);
     let effects = loaded
         .as_ref()
         .map_or(&[][..], |spell| spell.effects.as_slice());
     if let Some(ItemTarget::TradeItem { trade_item }) = request.targets.target_flags.get_item() {
         // CheckCast remembers the spell until both traders accept, without START or GO.
-        return crate::trade::offer_spell(ctx, &caster, spell, trade_item.guid(), None)
-            .map_err(|error| Rollback::replies(vec![failure(spell, error.reason)], error));
+        return crate::trade::offer_spell(ctx, &caster, spell, trade_item.guid(), None).map_err(
+            |error| Rollback::replies(vec![failure(ctx, guid, spell, error.reason)], error),
+        );
     }
     let names_item = matches!(
         request.targets.target_flags.get_item(),
         Some(ItemTarget::Item { .. })
     );
     let route = route_for(header, effects, names_item);
+    if caster.is_flying()
+        && !matches!(route, Route::Ordinary)
+        && header.is_none_or(|h| crate::spell::cast::rules::needs_dismount(h.attributes))
+    {
+        return Err(Rollback::replies(
+            vec![failure(ctx, guid, spell, CastRefusalReason::NotOnTaxi)],
+            "cannot cast in flight",
+        ));
+    }
     let dest = request
         .targets
         .target_flags
@@ -391,26 +512,27 @@ pub(super) fn receive(
             && header.is_none_or(|row| row.cast_time_ms == 0)
             && !effects.iter().any(|row| row.kind == E_NEXT_SWING)
     {
-        // vmangos SendSpellStart echoes the unit the client named.
-        let start = dest.map_or_else(
-            || codec::build_spell_start(guid, spell, 0, target, None),
-            |dest| codec::build_spell_start_dest(guid, spell, dest),
-        );
-        let mut prelude = vec![
-            packet(ServerOpcodeMessage::SMSG_SPELL_START(Box::new(start)))?,
-            Packet {
-                opcode: codec::SMSG_CAST_RESULT_OPCODE,
-                body: codec::build_cast_result_ok(request.spell),
-            },
-        ];
-        // A resolved cast sends its GO after the hit roll; item-target spells and fishing have no cast event.
-        if targets_item || matches!(route, Route::Fish) {
-            let go = codec::build_spell_go(guid, spell, target, None);
-            prelude.push(packet(ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(go)))?);
+        let short = targets_item || matches!(route, Route::Fish);
+        let ammo = super::spell::cast_projectile(ctx, guid, spell);
+        let mut start = codec::build_spell_start(guid, spell, 0, target, ammo);
+        start.targets = request.targets.clone();
+        let start = packet(ServerOpcodeMessage::SMSG_SPELL_START(Box::new(start)))?;
+        // A resolved cast sends peers their START at launch. Short routes have no launch event.
+        if short {
+            super::visibility::broadcast(ctx, guid, start.opcode, start.body, false);
+        } else {
+            super::send_raw(ctx, connection, start.opcode, start.body, false);
         }
-        // vmangos Spell::prepare and Spell::cast send these before the cast's effects.
-        for packet in &prelude {
-            super::send_raw(ctx, connection, packet.opcode, packet.body.clone(), false);
+        super::send_raw(
+            ctx,
+            connection,
+            codec::SMSG_CAST_RESULT_OPCODE,
+            codec::build_cast_result_ok(request.spell),
+            false,
+        );
+        if short {
+            let go = short_go(guid, spell, target, &request.targets, ammo)?;
+            super::visibility::broadcast(ctx, guid, go.opcode, go.body, false);
         }
     }
     let result = (|| -> Result<(), CastGateRefusal> {
@@ -461,7 +583,7 @@ pub(super) fn receive(
                         ctx,
                         connection,
                         codec::SMSG_CAST_RESULT_OPCODE,
-                        codec::build_cast_result_failed(spell, NOT_FISHABLE),
+                        failure_body(ctx, guid, spell, NOT_FISHABLE),
                         false,
                     );
                     super::aura::channel_ended(ctx, guid);
@@ -557,7 +679,7 @@ pub(super) fn receive(
     })();
     if let Err(refusal) = result {
         if matches!(route, Route::Ranged) {
-            let response = failure(spell, refusal.reason);
+            let response = failure(ctx, guid, spell, refusal.reason);
             // Ranged Gates precede all writes; a refused retarget still cancels the old repeat loop.
             crate::spell::scheduler::cancel_repeat(ctx, guid, 0);
             super::send_raw(ctx, connection, response.opcode, response.body, false);
@@ -572,59 +694,40 @@ pub(super) fn receive(
         if let Some(pet_refusal) = refusal.pet_refusal {
             replies.push(super::pet::tame_failure_packet(pet_refusal));
         }
-        if refusal.reason == CastRefusalReason::RequiresArea {
-            replies.push(Packet {
-                opcode: codec::SMSG_CAST_RESULT_OPCODE,
-                body: failure_body(ctx, request.spell, cast_result(refusal.reason)),
-            });
-        } else {
-            append_cast_failure(&mut replies, guid, request.spell, refusal.reason)?;
-        }
+        append_cast_failure(
+            &mut replies,
+            guid,
+            request.spell,
+            refusal.reason,
+            failure_body(ctx, guid, request.spell, cast_result(refusal.reason)),
+        )?;
         return Err(Rollback::replies(replies, refusal));
     }
     match route {
         Route::Ordinary | Route::Fish | Route::Insignia => {}
         // The timed cast's own events send its START, and its GO when it completes.
         Route::OpenLock if picked.is_none() => {}
-        Route::Ranged => {
-            let ammo = crate::combat::equipped_ranged_weapon(ctx, guid)
-                .filter(|weapon| matches!(weapon.3, 2 | 3 | 18))
-                .and_then(|weapon| crate::combat::find_ammo(ctx, guid, weapon.3))
-                .and_then(|item| ctx.db.game_item_template().entry().find(item.entry))
-                .map(|template| (template.display_id, 24));
-            super::send(
-                ctx,
-                connection,
-                ServerOpcodeMessage::SMSG_SPELL_START(Box::new(codec::build_spell_start(
-                    guid, spell, 0, target, ammo,
-                ))),
-                false,
-            )?;
-        }
         _ => {
-            super::send(
-                ctx,
-                connection,
-                ServerOpcodeMessage::SMSG_SPELL_START(Box::new(codec::build_spell_start(
-                    guid, spell, 0, 0, None,
-                ))),
-                false,
-            )?;
-            super::send_raw(
-                ctx,
-                connection,
-                codec::SMSG_CAST_RESULT_OPCODE,
-                codec::build_cast_result_ok(spell),
-                false,
-            );
-            super::send(
-                ctx,
-                connection,
-                ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(codec::build_spell_go(
-                    guid, spell, 0, None,
-                ))),
-                false,
-            )?;
+            let target = picked.map_or(target, |object| super::object::client_id(ctx, object));
+            let ammo = super::spell::cast_projectile(ctx, guid, spell);
+            let mut start = codec::build_spell_start(guid, spell, 0, target, ammo);
+            if picked.is_none() {
+                start.targets = request.targets.clone();
+            }
+            let targets = start.targets.clone();
+            let start = packet(ServerOpcodeMessage::SMSG_SPELL_START(Box::new(start)))?;
+            super::visibility::broadcast(ctx, guid, start.opcode, start.body, false);
+            if !matches!(route, Route::Ranged) {
+                super::send_raw(
+                    ctx,
+                    connection,
+                    codec::SMSG_CAST_RESULT_OPCODE,
+                    codec::build_cast_result_ok(request.spell),
+                    false,
+                );
+                let go = short_go(guid, spell, target, &targets, ammo)?;
+                super::visibility::broadcast(ctx, guid, go.opcode, go.body, false);
+            }
         }
     }
     if let Some(object) = picked {
@@ -660,6 +763,20 @@ mod tests {
             (R::CasterAuraState, 0x12),
             (R::TargetAuraState, 0x67),
             (R::NotReady, 0x3C),
+            (R::NotStanding, 0x3E),
+            (R::SpellInProgress, 0x61),
+            (R::SpellUnavailable, 0x63),
+            (R::CantCastOnTapped, 0x0E),
+            (R::AuraBounced, 0x07),
+            (R::OnlyBattlegrounds, 0x87),
+            (R::NotOnTaxi, 0x3A),
+            (R::TargetNotDead, 110),
+            (R::TargetNotLooted, 112),
+            (R::TargetUnskinnable, 116),
+            (R::Rooted, 95),
+            (R::NoPath, 50),
+            (R::TargetIsPlayer, 109),
+            (R::RequiresSpellFocus, 94),
             (R::NotTradeable, 0x3F),
             (R::OutOfRange, 0x59),
             (R::TooClose, 0x76),
@@ -675,6 +792,15 @@ mod tests {
             (R::SchoolLocked, 0x3C),
             (R::ReactWindowClosed, 0x12),
             (R::Stunned, 0x64),
+            (R::Confused, 0x16),
+            (R::Fleeing, 0x1E),
+            (R::Silenced, 0x60),
+            (R::EquippedItem, 0x18),
+            (R::EquippedItemClass, 0x19),
+            (R::EquippedItemClassMainhand, 0x1A),
+            (R::EquippedItemClassOffhand, 0x1B),
+            (R::MainhandEmpty, 0x2D),
+            (R::EnchantError, 0x1C),
             (R::Pacified, 0x5A),
             (R::LevelTooLow, 0x29),
             (R::TargetLevelTooLow, 0x2b),
@@ -769,7 +895,14 @@ mod tests {
         use CastRefusalReason as R;
         for (reason, code) in [(R::NotBehind, 0x33), (R::CasterNotInFront, 0x36)] {
             let mut replies = Vec::new();
-            append_cast_failure(&mut replies, 7, 1776, reason).unwrap();
+            append_cast_failure(
+                &mut replies,
+                7,
+                1776,
+                reason,
+                reported_failure(1776, None, cast_result(reason), None),
+            )
+            .unwrap();
             assert_eq!(replies.len(), 2);
             assert_eq!(replies[0].opcode, 0x02A6);
             assert_eq!(
@@ -780,15 +913,89 @@ mod tests {
             assert_eq!(replies[1].body.last(), Some(&code));
         }
         let mut replies = Vec::new();
-        append_cast_failure(&mut replies, 7, 1776, R::NotInFront).unwrap();
+        append_cast_failure(
+            &mut replies,
+            7,
+            1776,
+            R::NotInFront,
+            reported_failure(1776, None, cast_result(R::NotInFront), None),
+        )
+        .unwrap();
         assert_eq!(replies.len(), 1);
         assert_eq!(replies[0].opcode, 0x0130);
     }
 
     #[test]
+    fn a_short_enchant_names_the_item_without_inventing_a_self_hit() {
+        let targets = SpellCastTargets {
+            target_flags: SpellCastTargets_SpellCastTargetFlags::new_item(ItemTarget::Item {
+                item: Guid::new(0x4000_0000_0000_0007),
+            }),
+        };
+        let go = short_go(1, 42, 0, &targets, None).unwrap();
+        assert_eq!(&go.body[10..], &[0, 0, 16, 0, 0x81, 7, 0x40]);
+    }
+
+    #[test]
+    fn failure_reporting_respects_passive_suppression_and_zero_arguments() {
+        let mut header = spell_with(0, false);
+        let code = codec::cast_failure::NOT_READY;
+        assert_eq!(
+            reported_failure(133, Some(&header), code, Some(0)),
+            [133, 0, 0, 0, 2, 0x3c, 0, 0, 0, 0]
+        );
+        header.attributes |= crate::spell::SPELL_ATTR_PASSIVE;
+        assert_eq!(
+            reported_failure(133, Some(&header), code, Some(1)),
+            [133, 0, 0, 0, 2, 0x17, 1, 0, 0, 0]
+        );
+        header.attributes_ex_2 |= 0x80;
+        assert_eq!(
+            reported_failure(133, Some(&header), code, Some(1)),
+            [133, 0, 0, 0, 0]
+        );
+    }
+
+    #[test]
     fn a_refused_cast_sends_its_reason_in_smsg_cast_result() {
-        let packet = failure(133, CastRefusalReason::NoPower);
-        assert_eq!(packet.opcode, 0x0130);
-        assert_eq!(packet.body, vec![133, 0, 0, 0, 0x02, 0x4D]);
+        assert_eq!(
+            reported_failure(133, None, cast_result(CastRefusalReason::NoPower), None),
+            [133, 0, 0, 0, 0x02, 0x4D]
+        );
+    }
+}
+
+// Reconstruct the verifiable flags the decoder retains. Other flags still
+// distinguish a non-empty target from a spell that permits no target at all.
+pub(super) fn explicit_mask(targets: &SpellCastTargets) -> u32 {
+    use lyracore_protocol::messages::vanilla::SpellCastTargets_SpellCastTargetFlags_Corpse as Corpse;
+    let t = &targets.target_flags;
+    let mut mask = 0;
+    if t.get_unit().is_some() {
+        mask |= 2;
+    }
+    if t.get_source_location().is_some() {
+        mask |= 0x20;
+    }
+    if t.get_dest_location().is_some() {
+        mask |= 0x40;
+    }
+    if matches!(t.get_gameobject(), Some(GoTarget::Gameobject { .. })) {
+        mask |= 0x800;
+    }
+    mask |= match t.get_item() {
+        Some(ItemTarget::Item { .. }) => 0x10,
+        Some(ItemTarget::TradeItem { .. }) => 0x1000,
+        None => 0,
+    };
+    mask |= match t.get_corpse() {
+        Some(Corpse::Corpse { .. }) => 0x8000,
+        Some(Corpse::PvpCorpse { .. }) => 0x200,
+        None => 0,
+    };
+    if mask == 0 && !t.is_empty() {
+        1
+    } else {
+        mask
     }
 }

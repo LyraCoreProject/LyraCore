@@ -34,7 +34,7 @@ function = "only_pet_possession_requires_the_summoner_to_cast"
 rung = "unit"
 
 [[tests]]
-path = "module/src/spell/charm/heartbeat.rs"
+path = "module/src/spell/resist.rs"
 function = "heartbeat_matches_school_area_and_dispel_before_binary_resistance"
 rung = "unit"
 
@@ -269,7 +269,7 @@ function = "possession_changes_only_walk_mode_and_only_on_a_transition"
 rung = "unit"
 
 [[tests]]
-path = "module/src/spell/charm/heartbeat.rs"
+path = "module/src/spell/resist.rs"
 function = "creature_heartbeat_applies_hit_modifiers_before_resistance_and_caps_last"
 rung = "unit"
 

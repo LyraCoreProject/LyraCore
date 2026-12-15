@@ -863,7 +863,7 @@ pub(crate) fn refresh_entity_with_freshness(ctx: &ReducerContext, guid: u64, new
 
 // WorldObject::IsVisibleForInState uses the larger of the modifier and
 // the map range. Only the latter gets the held unit's one-yard margin.
-fn creature_range(map: u32, milliyards: u32, held: bool) -> f32 {
+pub(crate) fn creature_range(map: u32, milliyards: u32, held: bool) -> f32 {
     let base = map_visibility(map);
     (milliyards as f32 / 1000.).max(base + if held { 1. } else { 0. })
 }

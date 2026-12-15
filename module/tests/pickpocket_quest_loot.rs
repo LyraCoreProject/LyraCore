@@ -19,7 +19,7 @@ fn rogue_beside_wolf(name: &str) -> (Standalone, u64) {
         &["1", &TEST_WOLF_ENTRY.to_string(), "1"],
     );
     shard.assert_sql(&format!(
-        "UPDATE game_creature_template SET pickpocket_loot_id = 1 WHERE entry = {TEST_WOLF_ENTRY}"
+        "UPDATE game_creature_template SET pickpocket_loot_id = {TEST_WOLF_ENTRY} WHERE entry = {TEST_WOLF_ENTRY}"
     ));
     shard.insert_row(
         "game_spell",

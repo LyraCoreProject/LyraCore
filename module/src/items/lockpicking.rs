@@ -405,6 +405,26 @@ mod tests {
     }
 
     #[test]
+    fn the_drawing_kit_opens_rune_chests_by_item_entry() {
+        let mut effect = SpellEffect::blank(12304, 0);
+        effect.kind = E_OPEN_LOCK;
+        effect.target = lyracore_shared::spell::taxonomy::T_GAMEOBJECT;
+        effect.p1 = 59;
+        assert!(targets_object_lock(&[effect]));
+        let mut rune = entry(0, LOCK_KIND_ITEM, 10445, 0);
+        rune.lock_id = 540;
+        let lock = [rune];
+        assert_eq!(
+            lock_opening(&lock, 0, 0, Some(10445), |_| 0),
+            Ok(Opening::Key)
+        );
+        assert_eq!(
+            lock_opening(&lock, 0, 0, Some(10446), |_| 300),
+            Err(CastRefusalReason::BadTargets)
+        );
+    }
+
+    #[test]
     fn a_chest_key_can_target_a_locked_object_with_its_own_item_entry() {
         let mut effect = SpellEffect::blank(3366, 0);
         effect.kind = E_OPEN_LOCK;

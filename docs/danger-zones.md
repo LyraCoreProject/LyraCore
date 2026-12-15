@@ -1134,6 +1134,12 @@ The private Character-owned `game_group_join_reset` table starts empty. A blob f
 lacks it, and the destination resets nothing on that import. An older destination refuses a blob
 that names the table, so update every World Shard before moving active World Sessions.
 
+### Creature combat leash migration
+
+The new `game_creature_template.leash_range` column is appended with default 0. Reimport
+`creatures` to apply the five template leashes in the patch-10 World. Until then those
+creatures keep the ordinary pursuit rules. The reimport respawns creatures.
+
 ### Kill rewards and refused dungeon logins
 
 Publish all Shards before resuming gameplay. The new `game_character_login_redirect` table

@@ -57,6 +57,77 @@ pub(crate) fn open_skinning(
     skin(ctx, looter_guid, corpse_guid, true)
 }
 
+// Spell::CheckCast 5940-5965. Only the current timed cast rolls, never a readiness probe.
+fn skinning_roll_fails(
+    required: u32,
+    skill: u32,
+    completion: bool,
+    draw: impl FnOnce() -> u32,
+) -> bool {
+    completion
+        && skill < 300
+        && i64::from(required) > i64::from(skill) - 25 + i64::from(draw() % 63)
+}
+
+pub(crate) fn check_skinning(
+    ctx: &ReducerContext,
+    caster: &crate::WorldEntity,
+    target: Option<&crate::WorldEntity>,
+    completion: bool,
+) -> Result<(), crate::spell::CastGateRefusal> {
+    use crate::spell::{CastGateRefusal as Error, CastRefusalReason as R};
+    let Some(corpse) = target.filter(|u| caster.is_player() && !u.is_player()) else {
+        return Err(Error::other(R::BadTargets, "Skinning requires a creature"));
+    };
+    if !corpse.dead {
+        return Err(Error::other(R::TargetNotDead, "the creature is alive"));
+    }
+    if corpse.unit_flags & lyracore_shared::constants::unit_flags::SKINNABLE == 0
+        || corpse.skinned
+        || skinning_rows(ctx, corpse.entry).is_empty()
+    {
+        return Err(Error::other(R::TargetUnskinnable, "creature has no skin"));
+    }
+    crate::loot::reach_corpse_to_skin(ctx, caster.guid, corpse.guid)
+        .map_err(|_| Error::other(R::TargetNotLooted, "corpse is reserved"))?;
+    let skill =
+        crate::skill::skill_value(ctx, caster.guid, crate::skill::skill_line::SKINNING, false);
+    let required = required_skinning(corpse.level, skill);
+    if skill == 0 || skill < required {
+        return Err(Error::other(R::LowCastLevel, "Skinning skill is too low"));
+    }
+    if !critter(ctx, corpse.entry) && !crate::loot::corpse_is_looted(ctx, corpse.guid, corpse.money)
+    {
+        return Err(Error::other(R::TargetNotLooted, "corpse still has loot"));
+    }
+    if skinning_roll_fails(required, skill, completion, || {
+        crate::conformance_rolls::draw(
+            ctx,
+            crate::conformance_rolls::RollStream::Caster(caster.guid),
+        )
+    }) {
+        return Err(Error::other(R::TryAgain, "Skinning attempt failed"));
+    }
+    Ok(())
+}
+fn critter(ctx: &ReducerContext, entry: u32) -> bool {
+    ctx.db
+        .game_creature_template()
+        .entry()
+        .find(entry)
+        .is_some_and(|t| t.creature_type == crate::spell::CRITTER_TYPE)
+}
+
+#[test]
+fn skinning_rolls_only_on_completion_below_cap_and_ties_succeed() {
+    assert!(!skinning_roll_fails(299, 299, false, || panic!()));
+    assert!(!skinning_roll_fails(300, 300, true, || panic!()));
+    assert!(skinning_roll_fails(299, 299, true, || 24));
+    assert!(!skinning_roll_fails(299, 299, true, || 25));
+    assert!(!skinning_roll_fails(299, 299, true, || 62));
+    assert!(skinning_roll_fails(0, 1, true, || 0));
+}
+
 pub(crate) fn skinning_target(
     ctx: &ReducerContext,
     looter_guid: u64,
@@ -83,7 +154,8 @@ pub(crate) fn skinning_target(
         )
         .into());
     }
-    if !crate::loot::corpse_is_looted(ctx, corpse_guid, corpse.money) {
+    if !critter(ctx, corpse.entry) && !crate::loot::corpse_is_looted(ctx, corpse_guid, corpse.money)
+    {
         return Err("corpse still has loot".into());
     }
 
@@ -104,11 +176,9 @@ fn skin(
     );
     let winners = crate::loot::roll_loot_rows(ctx, corpse_guid, rows, &mut conditions);
     if window {
-        use crate::loot::tag::game_corpse_kill_group;
-        ctx.db
-            .game_corpse_kill_group()
-            .corpse_guid()
-            .delete(corpse_guid);
+        crate::native::loot::close_window(ctx, looter_guid);
+        crate::loot::purge_corpse_residue(ctx, corpse_guid);
+        corpse.money = 0;
         crate::loot::tag::record_corpse_eligibility(ctx, corpse_guid, &[looter_guid]);
         crate::loot::insert_corpse_rows(
             ctx,
@@ -133,6 +203,7 @@ fn skin(
     crate::skill::gain_skinning_skill(ctx, looter_guid, corpse.level, elite);
 
     corpse.skinned = true;
+    corpse.unit_flags &= !lyracore_shared::constants::unit_flags::SKINNABLE;
     let corpse = corpse.update(ctx);
     crate::encounter::dungeons::blackrock_spire::skinned(ctx, &corpse, &skinner);
     if window {

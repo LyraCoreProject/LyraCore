@@ -1,7 +1,10 @@
 use lyracore_shared::constants::{creature_traits, unit_flags};
 use spacetimedb::{table, ReducerContext, Table};
 
-use crate::{game_creature_template, game_spell, game_threat, game_world_entity, WorldEntity};
+use crate::{
+    game_creature_template, game_skinning_loot, game_spell, game_threat, game_world_entity,
+    WorldEntity,
+};
 
 pub(crate) const RESPAWN_MICROS: i64 = 15_000_000;
 
@@ -212,7 +215,7 @@ fn kill_creature_with_attribution(
         if guardian {
             if let Some(entitlement) = creator_entitlement(ctx, &target) {
                 if let Some(mut corpse) = entities.guid().find(target_guid) {
-                    roll_corpse_loot(ctx, &mut corpse, target_guid, Some(&entitlement));
+                    roll_corpse_loot(ctx, &mut corpse, 0, Some(&entitlement));
                     corpse.update(ctx);
                 }
             }
@@ -312,7 +315,7 @@ fn kill_creature_with_attribution(
     roll_corpse_loot(
         ctx,
         &mut target,
-        target_guid,
+        template.as_ref().map_or(0, |row| row.skin_loot_id),
         entitlement
             .as_ref()
             .filter(|_| allows_loot && !devoured && !no_loot),
@@ -473,9 +476,11 @@ fn creator_loot_follows_the_original_player_on_the_same_map() {
 fn roll_corpse_loot(
     ctx: &ReducerContext,
     target: &mut WorldEntity,
-    target_guid: u64,
+    skin_loot_id: u32,
     entitlement: Option<&crate::loot::tag::DeathEntitlement>,
 ) {
+    let target_guid = target.guid;
+    target.unit_flags &= !unit_flags::SKINNABLE;
     if target.pickpocketed {
         crate::native::loot::close_source(ctx, target_guid);
         target.pickpocketed = false;
@@ -491,6 +496,18 @@ fn roll_corpse_loot(
         return;
     };
     crate::loot::tag::record_corpse_kill(ctx, target_guid, entitlement);
+    // Creature::SetDeathState requires a recipient even when body loot rolls empty.
+    if skin_loot_id != 0
+        && ctx
+            .db
+            .game_skinning_loot()
+            .by_skin()
+            .filter(skin_loot_id)
+            .next()
+            .is_some()
+    {
+        target.unit_flags |= unit_flags::SKINNABLE;
+    }
     let dropped = crate::loot::roll_creature_loot(ctx, target);
     let loot = target.money;
     crate::loot::apply_group_loot_rules(ctx, target_guid, entitlement);

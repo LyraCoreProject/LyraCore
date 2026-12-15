@@ -719,16 +719,28 @@ pub(super) fn open_chest(
     character: u64,
     chest: u64,
 ) -> Vec<(u16, Vec<u8>)> {
+    cast_opening(shard, connection, character, chest, OPENING, OPENING, 5)
+}
+
+fn cast_opening(
+    shard: &Standalone,
+    connection: &mut ReducerConnection,
+    character: u64,
+    chest: u64,
+    spell: u32,
+    lock: u32,
+    property: i32,
+) -> Vec<(u16, Vec<u8>)> {
     if shard
         .query_rows(&format!(
-            "SELECT spell_id FROM game_spell WHERE spell_id = {OPENING}"
+            "SELECT spell_id FROM game_spell WHERE spell_id = {spell}"
         ))
         .is_empty()
     {
         shard.insert_row(
             "game_spell",
             &[
-                ("spell_id", &OPENING),
+                ("spell_id", &spell),
                 ("name", &"Opening"),
                 ("school_mask", &1u8),
                 ("spell_level", &1),
@@ -737,31 +749,31 @@ pub(super) fn open_chest(
         shard.insert_row(
             "game_spell_effect",
             &[
-                ("id", &packed_spell_effect_id(OPENING, 0)),
-                ("spell_id", &OPENING),
+                ("id", &packed_spell_effect_id(spell, 0)),
+                ("spell_id", &spell),
                 ("kind", &E_OPEN_LOCK),
                 ("target", &lyracore_shared::spell::taxonomy::T_GAMEOBJECT),
-                ("p_0", &5),
+                ("p_0", &property),
                 ("p_0_kind", &P_RAW),
             ],
         );
         shard.insert_row(
             "game_lock",
             &[
-                ("id", &OPENING),
-                ("lock_id", &OPENING),
+                ("id", &spell),
+                ("lock_id", &lock),
                 ("kind", &3),
-                ("property", &5),
+                ("property", &property),
             ],
         );
         shard.assert_call(
             "debug_learn_spell",
-            &[&character.to_string(), &OPENING.to_string()],
+            &[&character.to_string(), &spell.to_string()],
         );
     }
     send_cast(
         connection,
-        OPENING,
+        spell,
         SpellCastTargets_SpellCastTargetFlags::new_gameobject(
             SpellCastTargets_SpellCastTargetFlags_Gameobject::Gameobject {
                 gameobject: Guid::new(wire_guid(chest)),
@@ -846,6 +858,7 @@ fn dragons_eye_opens_one_disenchant_window_and_auto_stores_the_shard_on_release(
     );
     let (eye, slot) = stage.grant(EYE);
     let character = stage.character.to_string();
+    let source = slot;
     let slot = slot.to_string();
     let args = &[character.as_str(), slot.as_str()];
     assert!(!stage.shard.call("debug_disenchant", args).status.success());
@@ -879,6 +892,12 @@ fn dragons_eye_opens_one_disenchant_window_and_auto_stores_the_shard_on_release(
     assert_eq!(stage.held(SHARD), 0);
     assert_eq!(stage.held(EYE), 1);
     assert!(!stage.shard.call("debug_disenchant", args).status.success());
+    let swap = request(
+        &mut stage.connection,
+        0x10c,
+        vec![BACKPACK, 24, BACKPACK, source],
+    );
+    assert!(swap.contains(&inventory_failure(49, eye)), "{swap:?}"); // EQUIP_ERR_ALREADY_LOOTED
     assert_eq!(stage.loot_rows(eye), 1);
     stage.release(eye);
     assert_eq!(stage.held(SHARD), 1);
@@ -935,9 +954,15 @@ fn opening_a_clam_gives_its_item_and_money_and_destroys_the_emptied_clam() {
         ],
     );
     let (clam, slot) = stage.grant(CLAM);
+    assert_eq!(slot, 23);
+    request(
+        &mut stage.connection,
+        0x10c,
+        vec![BACKPACK, 24, BACKPACK, slot],
+    );
     let money_before = stage.money();
 
-    let window = window(&stage.open(slot), clam);
+    let window = window(&stage.open(24), clam);
     assert_eq!(window[8], LOOT_CORPSE);
     assert_eq!(window_money(&window), CLAM_COPPER);
     assert_eq!(window[13], 1, "one item in the window");
@@ -945,6 +970,14 @@ fn opening_a_clam_gives_its_item_and_money_and_destroys_the_emptied_clam() {
     assert_eq!(
         u32::from_le_bytes(window[15..19].try_into().unwrap()),
         FIXTURE_JERKY
+    );
+    // Auto-store can move persistent loot back to the first backpack slot.
+    request(&mut stage.connection, 0x10b, vec![BACKPACK, 24, BACKPACK]);
+    assert_eq!(
+        stage.shard.query_rows(&format!(
+            "SELECT slot FROM game_item_instance WHERE guid = {clam}"
+        ))[0]["slot"],
+        "23"
     );
     assert_eq!(stage.open_loot(), clam.to_string());
 
@@ -1837,6 +1870,42 @@ fn only_the_home_collector_consumes_silithyst_and_awards_victory_once() {
             "0"
         );
     }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn opening_lock_43_with_spell_22810_succeeds_and_sends_type_two_loot() {
+    let mut stage = stage("quest-chest-lock-43");
+    let chest = stage.spawn_chest(
+        RESPAWNING_CHEST,
+        &[("data_0", &FIXTURE_JERKY), ("lock_id", &43)],
+    );
+    let replies = cast_opening(
+        &stage.shard,
+        &mut stage.connection,
+        stage.character,
+        chest,
+        22810,
+        43,
+        13,
+    );
+    let body = |opcode: u16| replies.iter().find(|p| p.0 == opcode).unwrap().1.as_slice();
+    assert_eq!(body(304), [0x1a, 0x59, 0, 0, 0]);
+    assert_eq!(window(&replies, chest)[8], 2);
+    let guid = wire_guid(chest).to_le_bytes();
+    let mut target = vec![0, 8, 0];
+    for (i, byte) in guid.into_iter().enumerate() {
+        if byte != 0 {
+            target[2] |= 1 << i;
+            target.push(byte);
+        }
+    }
+    assert!(body(305).ends_with(&target));
+    let mut hit = vec![1];
+    hit.extend(guid);
+    hit.push(0);
+    hit.extend(target);
+    assert!(body(306).ends_with(&hit));
 }
 
 #[test]
@@ -2856,6 +2925,138 @@ fn rockets_and_coffers_wait_for_respawn_but_a_putrid_mushroom_is_deleted() {
     assert!(!stage.despawned(coffer));
 }
 
+fn disenchant_fixture(name: &str) -> (Stage, u64, u32) {
+    use lyracore_shared::spell::taxonomy::E_DISENCHANT;
+    const SPELL: u32 = 5_093_093;
+    let mut stage = stage(name);
+    stage.shard.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &TRINKET),
+            ("class", &4),
+            ("quality", &3),
+            ("name", &"Fixture trinket"),
+            ("max_stack", &1),
+        ],
+    );
+    stage.shard.insert_row(
+        "game_item_disenchant",
+        &[("entry", &TRINKET), ("disenchant_id", &900_507)],
+    );
+    let character = stage.character.to_string();
+    stage
+        .shard
+        .assert_call("debug_set_level", &[&character, "20"]);
+    stage
+        .shard
+        .assert_call("debug_set_skill", &[&character, "333", "50"]);
+    stage.shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &SPELL),
+            ("name", &"Disenchant fixture"),
+            ("school_mask", &1u8),
+            ("spell_level", &1),
+        ],
+    );
+    stage.shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(SPELL, 0)),
+            ("spell_id", &SPELL),
+            ("kind", &E_DISENCHANT),
+            ("target", &T_SCRIPTED),
+        ],
+    );
+    stage.shard.insert_row(
+        "game_skill_ability",
+        &[
+            ("id", &SPELL),
+            ("spell_id", &SPELL),
+            ("skill_line", &333),
+            ("green", &25),
+            ("gray", &50),
+        ],
+    );
+    stage
+        .shard
+        .assert_call("debug_learn_spell", &[&character, &SPELL.to_string()]);
+    let (item, _) = stage.grant(TRINKET);
+    stage.connection.drain_packets();
+    (stage, item, SPELL)
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn disenchant_broadcasts_the_item_target_and_keeps_the_result_private() {
+    use lyracore_test_support::NativeAudience;
+    let (mut stage, item, spell) = disenchant_fixture("spell-packets-disenchant");
+    let mut frame = Vec::new();
+    CMSG_CAST_SPELL {
+        spell,
+        targets: SpellCastTargets {
+            target_flags: SpellCastTargets_SpellCastTargetFlags::new_item(
+                SpellCastTargets_SpellCastTargetFlags_Item::Item {
+                    item: Guid::new(item),
+                },
+            ),
+        },
+    }
+    .write_unencrypted_client(&mut Cursor::new(&mut frame))
+    .unwrap();
+    stage
+        .connection
+        .call(
+            "native_world_receive",
+            serde_json::json!([CMSG_CAST_SPELL_OPCODE, &frame[6..]]),
+        )
+        .unwrap();
+    let packets = stage.connection.drain_packets();
+    let launch: Vec<_> = packets
+        .iter()
+        .filter(|p| matches!(p.opcode, Some(0x130..=0x132)))
+        .collect();
+    let [start, result, go] = launch.as_slice() else {
+        panic!("unexpected launch {launch:?}")
+    };
+    assert_eq!(
+        [start.opcode, result.opcode, go.opcode],
+        [Some(0x131), Some(0x130), Some(0x132)]
+    );
+    assert_eq!(
+        result.audience,
+        NativeAudience::Connection(stage.connection.connection_id())
+    );
+    for packet in [start, go] {
+        assert!(
+            matches!(packet.audience, NativeAudience::Aoi {entity_guid, exclude_connection: None, ..} if entity_guid == stage.character)
+        );
+        assert!(packet.body.ends_with(&frame[10..]));
+    }
+    let end = go.body.len() - frame[10..].len();
+    assert_eq!(&go.body[end - 2..end], &[0, 0]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn native_disenchant_opens_loot_without_training_a_grey_recipe() {
+    let (mut stage, item, spell) = disenchant_fixture("grey-disenchant");
+    let character = stage.character;
+    let packets = stage.cast_target(
+        spell,
+        SpellCastTargets_SpellCastTargetFlags::new_item(
+            SpellCastTargets_SpellCastTargetFlags_Item::Item {
+                item: Guid::new(item),
+            },
+        ),
+    );
+    assert_eq!(window(&stage.until_window(packets, item), item)[8], 4);
+    let rows = stage.shard.query_rows(&format!(
+        "SELECT * FROM game_player_skill WHERE character_guid = {character} AND skill_line = 333"
+    ));
+    assert_eq!(rows[0]["current"], "50");
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn pick_pocket_collects_once_in_stealth_then_leaves_the_body_loot_intact() {
@@ -3048,81 +3249,6 @@ fn pick_pocket_collects_once_in_stealth_then_leaves_the_body_loot_intact() {
     assert_eq!((body[8], window_money(&body)), (LOOT_CORPSE, 37));
     stage.take_money_and_blade(wolf);
     assert_eq!(stage.money(), before + 77);
-}
-
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn native_disenchant_opens_loot_without_training_a_grey_recipe() {
-    use lyracore_shared::spell::taxonomy::E_DISENCHANT;
-    const SPELL: u32 = 5_093_093;
-    let mut stage = stage("grey-disenchant");
-    stage.shard.insert_row(
-        "game_item_template",
-        &[
-            ("entry", &TRINKET),
-            ("class", &4),
-            ("quality", &3),
-            ("name", &"Fixture trinket"),
-            ("max_stack", &1),
-        ],
-    );
-    stage.shard.insert_row(
-        "game_item_disenchant",
-        &[("entry", &TRINKET), ("disenchant_id", &900_507)],
-    );
-    let character = stage.character.to_string();
-    stage
-        .shard
-        .assert_call("debug_set_level", &[&character, "20"]);
-    stage
-        .shard
-        .assert_call("debug_set_skill", &[&character, "333", "50"]);
-    stage.shard.insert_row(
-        "game_spell",
-        &[
-            ("spell_id", &SPELL),
-            ("name", &"Disenchant fixture"),
-            ("school_mask", &1u8),
-            ("spell_level", &1),
-        ],
-    );
-    stage.shard.insert_row(
-        "game_spell_effect",
-        &[
-            ("id", &packed_spell_effect_id(SPELL, 0)),
-            ("spell_id", &SPELL),
-            ("kind", &E_DISENCHANT),
-            ("target", &T_SCRIPTED),
-        ],
-    );
-    stage.shard.insert_row(
-        "game_skill_ability",
-        &[
-            ("id", &SPELL),
-            ("spell_id", &SPELL),
-            ("skill_line", &333),
-            ("green", &25),
-            ("gray", &50),
-        ],
-    );
-    stage
-        .shard
-        .assert_call("debug_learn_spell", &[&character, &SPELL.to_string()]);
-    let (item, _) = stage.grant(TRINKET);
-    stage.connection.drain_packets();
-    let packets = stage.cast_target(
-        SPELL,
-        SpellCastTargets_SpellCastTargetFlags::new_item(
-            SpellCastTargets_SpellCastTargetFlags_Item::Item {
-                item: Guid::new(item),
-            },
-        ),
-    );
-    assert_eq!(window(&stage.until_window(packets, item), item)[8], 4);
-    let rows = stage.shard.query_rows(&format!(
-        "SELECT * FROM game_player_skill WHERE character_guid = {character} AND skill_line = 333"
-    ));
-    assert_eq!(rows[0]["current"], "50");
 }
 
 #[test]

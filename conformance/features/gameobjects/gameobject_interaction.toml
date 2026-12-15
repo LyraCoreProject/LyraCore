@@ -18,6 +18,11 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/battleground/opening.rs", function = "opening_keeps_the_banner_separate_from_an_insignia_corpse", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/combat.rs", function = "openings_name_the_packed_object_and_hit_it_instead_of_the_caster", rung = "codec" },
+    { path = "module/src/native/spell.rs", function = "drawing_kit_hits_the_rune_even_when_the_unit_effect_targets_self", rung = "unit" },
+    { path = "module/src/items/lockpicking.rs", function = "the_drawing_kit_opens_rune_chests_by_item_entry", rung = "unit" },
+    { path = "module/tests/conformance/item_loot.rs", function = "opening_lock_43_with_spell_22810_succeeds_and_sends_type_two_loot", rung = "durable_module" },
     { path = "module/src/gameobject.rs", function = "a_spawn_allows_one_successful_skill_gain_per_player", rung = "unit" },
     { path = "module/src/items/lockpicking.rs", function = "capped_gatherers_skip_the_failure_roll_but_lockpicking_can_still_fail", rung = "unit" },
     { path = "module/src/items/lockpicking.rs", function = "opening_matches_the_object_lock_type_and_counts_the_cast_bonus", rung = "unit" },

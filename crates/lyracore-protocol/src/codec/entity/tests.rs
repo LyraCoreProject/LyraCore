@@ -1480,6 +1480,8 @@ fn a_pending_logout_preserves_the_other_three_bytes_in_create_and_values() {
             .unwrap();
     let bytes = crate::codec::PlayerFieldBytes {
         controlling_pet: false,
+        aura_flags: 0,
+        track_stealthed: false,
         logging_out: true,
         release_timer: true,
         combo_points: 2,
@@ -1656,4 +1658,32 @@ fn battle_shout_adds_fury_in_warrior_slot_thirteen() {
     assert_eq!(after[13].line, 256);
     let update = crate::codec::values::build_skill_values(9, 13, after[13]).unwrap();
     assert_eq!(sent_raw(&update).field(757), Some(256));
+}
+
+#[test]
+fn feigning_player_create_shows_dynamic_flags_to_owner_and_peer() {
+    let player = EntityView {
+        dynamic_flags: 0x20,
+        ..warrior_entity()
+    };
+    for create in [self_sent(&player, &[], &[]), peer_sent(&player, &[])] {
+        assert_eq!(create.field(idx::UNIT_DYNAMIC_FLAGS), Some(0x20));
+    }
+}
+
+#[test]
+fn empathy_adds_only_the_two_damage_ranges_and_seven_resistances() {
+    let fields = empathy_fields(
+        [1.5, 3.0],
+        [0.0, 0.0],
+        &DefenceView {
+            armor: 500,
+            magic_resistances: [1, 2, 3, 4, 5, 6],
+        },
+    );
+    assert_eq!(fields.iter().count(), 11);
+    assert_eq!(fields.get(134), Some(1.5f32.to_bits()));
+    assert_eq!(fields.get(137), Some(0));
+    assert_eq!(fields.get(155), Some(500));
+    assert_eq!(fields.get(161), Some(6));
 }

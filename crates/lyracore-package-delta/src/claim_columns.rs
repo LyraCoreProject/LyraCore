@@ -110,6 +110,14 @@ const GAME_SPELL: &[Column] = &[
     Column { name: "cost_percentage", ty: FieldType::U32, has_default: true },
     Column { name: "cost_per_second_per_level", ty: FieldType::U32, has_default: true },
     Column { name: "recovery_ms", ty: FieldType::U32, has_default: true },
+    Column { name: "required_targets", ty: FieldType::U32, has_default: true },
+    Column { name: "allowed_targets", ty: FieldType::U32, has_default: true },
+    Column { name: "spell_focus", ty: FieldType::U32, has_default: true },
+    Column { name: "target_creature_type", ty: FieldType::U32, has_default: true },
+    Column { name: "caster_aura_state", ty: FieldType::U32, has_default: true },
+    Column { name: "target_aura_state", ty: FieldType::U32, has_default: true },
+    Column { name: "max_target_level", ty: FieldType::U32, has_default: true },
+    Column { name: "first_unit_target", ty: FieldType::U32, has_default: true },
 ];
 
 const GAME_SPELL_EFFECT: &[Column] = &[
@@ -570,6 +578,7 @@ const GAME_CREATURE_TEMPLATE: &[Column] = &[
     Column { name: "inhabit_type", ty: FieldType::U8, has_default: true },
     Column { name: "extra_flags", ty: FieldType::U32, has_default: true },
     Column { name: "xp_multiplier", ty: FieldType::F32, has_default: true },
+    Column { name: "leash_range", ty: FieldType::F32, has_default: true },
 ];
 
 const GAME_CREATURE_SPAWN: &[Column] = &[
@@ -681,6 +690,7 @@ const GAME_FORM: &[Column] = &[
     Column { name: "alliance_display_id", ty: FieldType::U32, has_default: true },
     Column { name: "horde_display_id", ty: FieldType::U32, has_default: true },
     Column { name: "display_scale", ty: FieldType::F32, has_default: true },
+    Column { name: "creature_type", ty: FieldType::U8, has_default: true },
 ];
 
 const GAME_FORM_SPELL: &[Column] = &[

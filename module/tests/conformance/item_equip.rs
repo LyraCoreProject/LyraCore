@@ -287,6 +287,51 @@ fn equip_cooldown_packets_gate_zero_cooldown_use_and_preserve_longer_delays() {
     );
 }
 
+// Spell.cpp:4511,4545 at d9173eca writes the cast item, then the unit caster.
+fn assert_item_launch(packets: &[(u16, Vec<u8>)], item: u64, caster: u64, spell: u32) {
+    use lyracore_protocol::codec::write_packed_guid_u64;
+    let mut prefix = Vec::new();
+    write_packed_guid_u64(&mut prefix, item);
+    write_packed_guid_u64(&mut prefix, caster);
+    prefix.extend(spell.to_le_bytes());
+    for opcode in [0x131, 0x132] {
+        assert!(
+            packets
+                .iter()
+                .any(|(op, body)| *op == opcode && body.starts_with(&prefix)),
+            "opcode {opcode} missing item, caster or spell: {packets:?}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_timed_recipe_names_the_consumed_book_before_its_reader_on_start_and_go() {
+    use super::buy_in_slot::delivered_while;
+    use lyracore_shared::spell::taxonomy::{E_LEARN_SPELL, T_TARGET_ALLY};
+    let (shard, mut connection, guid, _) = fixture("item-recipe-launch");
+    shard.assert_sql(&format!("UPDATE game_item_template SET class = 9, subclass = 0, max_stack = 1, spellid_1 = {USE}, spelltrigger_1 = 0, spellcharges_1 = -1, spellcategory_1 = 0 WHERE entry = {FIXTURE_JERKY}"));
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_time_ms = 100, duration_ms = 0 WHERE spell_id = {USE}"
+    ));
+    shard.assert_sql(&format!("UPDATE game_spell_effect SET kind = {E_LEARN_SPELL}, target = {T_TARGET_ALLY}, trigger_spell = {FORM}, p0_kind = 0, p0 = 0 WHERE spell_id = {USE}"));
+    let book = grant(&shard, guid, FIXTURE_JERKY, 1, 23);
+    let start = request(&mut connection, 0xab, use_item_frame(23, 0));
+    assert!(start.iter().any(|(op, _)| *op == 0x131), "{start:?}");
+    assert!(!start.iter().any(|(op, _)| *op == 0x132));
+    advance(&shard, 100);
+    let packets = delivered_while(&mut connection, start, |p| {
+        !p.iter().any(|(op, _)| *op == 0x132)
+    });
+    assert_item_launch(&packets, book, guid, USE);
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_item_instance WHERE guid = {book}"
+        ))
+        .is_empty());
+    assert_eq!(shard.query_rows(&format!("SELECT id FROM game_player_spell WHERE character_guid = {guid} AND spell_id = {FORM}")).len(),1);
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_item_cast_sends_its_spell_go_before_it_destroys_the_used_up_item() {
@@ -303,6 +348,7 @@ fn an_item_cast_sends_its_spell_go_before_it_destroys_the_used_up_item() {
         "SELECT item_id FROM game_spell_cd WHERE caster_guid = {guid} AND spell_id = {USE}"
     ));
     assert_eq!(rows[0]["item_id"], FIXTURE_JERKY.to_string());
+    assert_item_launch(&packets, jerky, guid, USE);
     let spell_go = packets.iter().position(|(opcode, _)| *opcode == 0x132);
     let destroy = packets
         .iter()
@@ -634,8 +680,31 @@ fn partner(shard: &Standalone) -> u64 {
 fn trade_and_mail_keep_effects_with_equipment_and_not_with_carried_items() {
     let (shard, mut connection, guid, _) = fixture("equip-trade-mail");
     let other = partner(&shard);
-    grant(&shard, guid, ITEM, 1, 23);
+    let ring = grant(&shard, guid, ITEM, 1, 23);
     equip(&mut connection, 23);
+    request(&mut connection, 0x4b, Vec::new());
+    assert_eq!(
+        shard.query_rows("SELECT id FROM game_native_logout").len(),
+        1
+    );
+    let refused = shard.call(
+        "realm_mail_send",
+        &[
+            &actor(guid),
+            &other.to_string(),
+            "\"During logout\"",
+            "\"\"",
+            "0",
+            "0",
+            &ring.to_string(),
+            "true",
+        ],
+    );
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr)
+        .contains(lyracore_shared::mail::ITEM_CANNOT_BE_UNEQUIPPED));
+    assert_effect(&shard, guid, 1);
+    request(&mut connection, 0x4e, Vec::new());
     shard.assert_call("gw_initiate_trade", &[&actor(guid), &other.to_string()]);
     shard.assert_call("gw_begin_trade", &[&actor(other)]);
     shard.assert_call("gw_set_trade_item", &[&actor(guid), "0", "10"]);
@@ -1536,6 +1605,55 @@ fn a_refused_cast_binds_the_item_without_spending_another_charge() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn sitting_refuses_the_paid_cast_and_first_item_slot_but_allows_the_trigger() {
+    let (shard, mut connection, guid, _) = fixture("seated-spell-and-item");
+    let item = two_spell_consumable(&shard, guid);
+    shard.assert_call("debug_learn_spell", &[&guid.to_string(), &USE.to_string()]);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_time_ms = 1500, cost = 105 WHERE spell_id = {USE}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET power = 200, max_power = 200 WHERE guid = {guid}"
+    ));
+    request(&mut connection, 0x101, 1u32.to_le_bytes().to_vec());
+    let mut cast = USE.to_le_bytes().to_vec();
+    cast.extend([0, 0]);
+    let refused = (
+        0x130,
+        lyracore_protocol::codec::build_cast_result_failed(USE, 62),
+    );
+    assert_eq!(request(&mut connection, 0x12e, cast), [refused.clone()]);
+    let packets = request(&mut connection, 0xab, use_item_frame(23, 0));
+    assert!(packets.contains(&refused), "{packets:?}");
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT spell_id FROM game_pending_cast WHERE caster_guid = {guid}"
+        ))
+        .is_empty());
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT power FROM game_world_entity WHERE guid = {guid}"
+        ))[0]["power"],
+        "200"
+    );
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT stack_count FROM game_item_instance WHERE guid = {item}"
+        ))[0]["stack_count"],
+        "1"
+    );
+    assert_eq!(
+        shard
+            .query_rows(&format!(
+                "SELECT id FROM game_aura WHERE target_guid = {guid} AND spell_id = {EQUIP}"
+            ))
+            .len(),
+        1
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn two_on_use_spells_apply_both_auras_and_spend_one_item() {
     let (shard, mut connection, guid, _) = fixture("item-use-multiple");
     shard.assert_sql(&format!(
@@ -1716,6 +1834,26 @@ fn an_item_use_with_no_charges_left_answers_no_charges_remain_and_the_client_see
     ));
     let jerky = grant(&shard, guid, FIXTURE_JERKY, 1, 23);
 
+    // A full pool refuses the cast without consuming the only charge.
+    use lyracore_shared::spell::taxonomy::{E_ENERGIZE, E_HEAL, P_POWER_TYPE};
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET health = 100, max_health = 100, power = 1000, max_power = 1000 WHERE guid = {guid}"
+    ));
+    for (kind, failure) in [(E_HEAL, 0x01), (E_ENERGIZE, 0x02)] {
+        shard.assert_sql(&format!(
+            "UPDATE game_spell_effect SET kind = {kind}, p0 = 1, p0_kind = {P_POWER_TYPE} WHERE spell_id = {USE}"
+        ));
+        assert_eq!(
+            request(&mut connection, 0xab, use_item_frame(23, 0)),
+            vec![(
+                0x130,
+                lyracore_protocol::codec::build_cast_result_failed(USE, failure)
+            )]
+        );
+    }
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET kind = 162, p0 = 2, p0_kind = 1 WHERE spell_id = {USE}"
+    ));
     let packets = request(&mut connection, 0xab, use_item_frame(23, 0));
     let charge_words_after_use = packets
         .iter()

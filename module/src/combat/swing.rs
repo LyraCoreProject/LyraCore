@@ -38,6 +38,26 @@ fn leash_pass(ctx: &ReducerContext) {
     let entities = ctx.db.game_world_entity();
     let now_ms = crate::time::now_ms_u32(ctx);
 
+    // Refresh the shared clock before testing any peer, independent of melee row order.
+    let pulse = now_ms % 3_000 < 100;
+    if pulse {
+        let held: Vec<_> = melee
+            .iter()
+            .filter(|row| !super::swing_clock::is_character(row.attacker_guid))
+            .filter(|row| {
+                super::leash::refresh_under_control(now_ms, row.rout_ends_ms, || {
+                    let guid = row.attacker_guid;
+                    crate::spell::is_rooted(ctx, guid)
+                        || crate::spell::holds_stun_aura(ctx, guid)
+                        || crate::spell::is_fleeing_or_confused(ctx, guid)
+                })
+            })
+            .map(|row| row.attacker_guid)
+            .collect();
+        for guid in held {
+            super::refresh_leash(ctx, guid, 0);
+        }
+    }
     let mut evaders: Vec<u64> = Vec::new();
     let mut seeds = Vec::new();
     for atk in melee.iter() {
@@ -50,10 +70,16 @@ fn leash_pass(ctx: &ReducerContext) {
         let Some(attacker) = entities.guid().find(atk.attacker_guid) else {
             continue;
         };
+        if attacker.is_player() {
+            continue;
+        }
+        // Creature::Update checks the template leash every three seconds (100 ms melee tick).
+        if pulse && super::leash::outside_template_leash(ctx, &attacker) {
+            evaders.push(attacker.guid);
+            continue;
+        }
         // vmangos `Creature::IsOutOfThreatArea` is false for NO_LEASH_EVADE.
-        if attacker.is_player()
-            || attacker.has_trait(lyracore_shared::constants::creature_traits::NO_LEASH_EVADE)
-        {
+        if attacker.has_trait(lyracore_shared::constants::creature_traits::NO_LEASH_EVADE) {
             continue;
         }
         let Some(target) = entities.guid().find(atk.target_guid) else {

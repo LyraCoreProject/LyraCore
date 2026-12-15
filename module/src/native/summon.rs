@@ -35,7 +35,7 @@ pub(crate) fn cast_refused(
         ctx,
         guid,
         codec::SMSG_CAST_RESULT_OPCODE,
-        codec::build_cast_result_failed(spell_id, super::cast::cast_result(reason)),
+        super::cast::failure_body(ctx, guid, spell_id, super::cast::cast_result(reason)),
     );
 }
 

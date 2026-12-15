@@ -86,7 +86,7 @@ pub(crate) fn refresh_on_melee_damage(ctx: &ReducerContext, attacker_guid: u64, 
 }
 
 /// vmangos `SPELL_SEAL`: a caster holds one Seal at a time.
-pub(super) fn is_seal(hdr: &Spell) -> bool {
+pub(crate) fn is_seal(hdr: &Spell) -> bool {
     hdr.family_name == SPELL_FAMILY_PALADIN && hdr.family_flags & SEAL_FAMILY_FLAGS != 0
 }
 

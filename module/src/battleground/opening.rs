@@ -57,6 +57,17 @@ fn begin(
 }
 
 // A pending cast carries a GameObject or corpse GUID. The latter stays stable across release.
+fn opening_object(target: u64) -> Option<u64> {
+    guid::is_gameobject(target).then_some(target)
+}
+
+#[test]
+fn opening_keeps_the_banner_separate_from_an_insignia_corpse() {
+    let banner = guid::compose(guid::GAMEOBJECT, 19);
+    assert_eq!(opening_object(banner), Some(banner));
+    assert_eq!(opening_object(guid::compose(guid::CORPSE, 19)), None);
+}
+
 fn cast(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -66,6 +77,7 @@ fn cast(
     go_guid: u64,
 ) -> Result<bool, CastGateRefusal> {
     let request = CastRequest {
+        battleground_object: opening_object(go_guid),
         client_initiated: true,
         ..CastRequest::new(caster_guid, spell_id, level, caster_guid)
     };
@@ -212,11 +224,11 @@ pub(crate) fn complete(
     ctx: &ReducerContext,
     scheduled_id: u64,
     spell_id: u32,
-    complete_cast: impl FnOnce() -> Result<(), CastGateRefusal>,
+    complete_cast: impl FnOnce(Option<u64>) -> Result<(), CastGateRefusal>,
 ) -> Result<(), CastGateRefusal> {
     let openings = ctx.db.game_battleground_opening();
     let Some(opening) = openings.scheduled_id().find(scheduled_id) else {
-        return complete_cast();
+        return complete_cast(None);
     };
     openings.caster_guid().delete(opening.caster_guid);
     if guid::high(opening.go_guid) == guid::CORPSE {
@@ -234,7 +246,7 @@ pub(crate) fn complete(
             spell_id,
             COMPLETION_LEEWAY_YD,
         )?;
-        complete_cast()?;
+        complete_cast(None)?;
         return remove_insignia(ctx, caster.guid, spell_id, &victim);
     }
     let object = held(ctx, opening.go_guid).ok_or_else(|| bad_target("the GameObject is gone"))?;
@@ -245,7 +257,7 @@ pub(crate) fn complete(
         &object,
         COMPLETION_LEEWAY_YD,
     )?;
-    complete_cast()?;
+    complete_cast(opening_object(opening.go_guid))?;
     finish_opening(ctx, opening.caster_guid, spell_id, &object);
     Ok(())
 }

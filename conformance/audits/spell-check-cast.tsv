@@ -1,0 +1,190 @@
+Spell.cpp@d9173eca	phase	result or delegated check	Core gate or review boundary
+3384	prepare	SPELL_IN_PROGRESS	rules::prepare
+3391	prepare	SPELL_UNAVAILABLE	rules::prepare
+3403	prepare	SpellCastResult result = CheckCast(true)	CheckCast(strict)
+3413	prepare	result	CheckCast(strict)
+3424	prepare	TRY_AGAIN	script chance
+5305	CheckCast	SPELL_CAST_OK	excluded:cheat
+5309	CheckCast	NOT_STANDING	Standing
+5316	CheckCast	DONT_REPORT / NOT_READY	SpellReady
+5323	CheckCast	DONT_REPORT	CasterAlive
+5325	CheckCast	CASTER_DEAD	CasterAlive
+5333	CheckCast	DONT_REPORT / NOT_READY	GlobalCooldown
+5339	CheckCast	DONT_REPORT	native::cast::refuse_before_start and items::ops
+5344	CheckCast	AFFECTING_COMBAT	NonCombat
+5347	CheckCast	BAD_TARGETS	rules::valid_mask
+5351	CheckCast	shapeError	Form
+5354	CheckCast	ONLY_STEALTHED	Stealth
+5361	CheckCast	ONLY_ABOVEWATER	Water
+5364	CheckCast	ONLY_ABOVEWATER	Water
+5371	CheckCast	ONLY_UNDERWATER	Water
+5374	CheckCast	ONLY_UNDERWATER	Water
+5384	CheckCast	ONLY_OUTDOORS	Mount and terrain_refusal
+5388	CheckCast	ONLY_INDOORS	Mount and terrain_refusal
+5393	CheckCast	CASTER_AURASTATE	ReactWindow and rules::caster_state
+5403	CheckCast	MOVING	Movement
+5423	CheckCast	FIZZLE	gap:Corrupted Mind
+5433	CheckCast	DONT_REPORT	hunter_pet::check_active_pet
+5443	CheckCast	AURA_BOUNCED	rules::aura_strength
+5447	CheckCast	BAD_TARGETS	AuraInterruptTarget
+5451	CheckCast	BAD_TARGETS	AuraInterruptTarget
+5456	CheckCast	TARGET_NOT_DEAD	rules::death_only
+5460	CheckCast	LOWLEVEL	TargetLevel
+5464	CheckCast	HIGHLEVEL	TargetLevel
+5470	CheckCast	TARGET_IN_COMBAT	excluded:pre-5875
+5479	CheckCast	BAD_TARGETS	TaxiTarget
+5484	CheckCast	LINE_OF_SIGHT	LineOfSight
+5488	CheckCast	TARGET_AFFECTING_COMBAT	PeacefulTarget
+5496	CheckCast	LOWLEVEL	BuffRank
+5506	CheckCast	CANT_CAST_ON_TAPPED	Tap
+5510	CheckCast	BAD_TARGETS	PlayerTarget
+5525	CheckCast	BAD_TARGETS	gap:second slot selection
+5534	CheckCast	BAD_TARGETS	gap:self Fire Shield and Arcane Missiles
+5539	CheckCast	BAD_TARGETS	gap:self Fire Shield and Arcane Missiles
+5557	CheckCast	DONT_REPORT	CasterPet
+5559	CheckCast	NO_PET	CasterPet
+5564	CheckCast	DONT_REPORT	CasterPet
+5566	CheckCast	TARGETS_DEAD	CasterPet
+5569	CheckCast	LINE_OF_SIGHT	CasterPet
+5573	CheckCast	BAD_TARGETS	CasterPet
+5583	CheckCast	TARGET_IS_PLAYER	HumanoidTarget and rules::creature_allowed
+5585	CheckCast	BAD_TARGETS	HumanoidTarget and rules::creature_allowed
+5600	CheckCast	BAD_TARGETS	TargetFaction
+5610	CheckCast	BAD_TARGETS	TargetFaction
+5624	CheckCast	BAD_TARGETS	TargetFaction
+5629	CheckCast	BAD_TARGETS	TargetFaction
+5636	CheckCast	TARGET_AURASTATE	TargetImmunity
+5642	CheckCast	NOT_BEHIND	Behind / check_gouge
+5649	CheckCast	NOT_INFRONT	Behind / check_gouge
+5657	CheckCast	DAMAGE_IMMUNE	gap:immune object use
+5668	CheckCast	LINE_OF_SIGHT	GroundPointLineOfSight
+5677	CheckCast	locRes	rules::location
+5684	CheckCast	NOT_ON_TAXI	Location
+5691	CheckCast	NOT_MOUNTED	excluded:unreachable
+5698	CheckCast	SpellCastResult castResult = CheckItems()	CheckItems
+5700	CheckCast	castResult	CheckItems
+5707	CheckCast	SpellCastResult castResult = CheckRange(strict)	CheckRange
+5709	CheckCast	castResult	CheckRange
+5713	CheckCast	castResult = bg->CheckSpellCast(playerCaster, m_spellInfo)	battleground::CheckSpellCast
+5715	CheckCast	castResult	battleground::CheckSpellCast
+5721	CheckCast	SpellCastResult castResult = CheckPower()	CheckPower
+5723	CheckCast	castResult	CheckPower
+5726	CheckCast	castResult = CheckCasterAuras()	CheckCasterAuras
+5728	CheckCast	castResult	CheckCasterAuras
+5733	CheckCast	NOT_READY	rules::possessed_enrage
+5742	CheckCast	BAD_IMPLICIT_TARGETS	rules::low_health_target
+5745	CheckCast	BAD_TARGETS	rules::low_health_target
+5752	CheckCast	BAD_TARGETS	Tame
+5758	CheckCast	DONT_REPORT	Tame
+5768	CheckCast	ALREADY_BEING_TAMED	Tame
+5784	CheckCast	BAD_TARGETS	resurrection
+5787	CheckCast	LINE_OF_SIGHT	resurrection
+5796	CheckCast	BAD_TARGETS	Tame
+5802	CheckCast	DONT_REPORT	Tame
+5815	CheckCast	NO_PET	pet learning
+5820	CheckCast	NOT_KNOWN	pet learning
+5824	CheckCast	TOO_MANY_SKILLS	pet learning
+5826	CheckCast	FIZZLE	excluded:pre-5875
+5830	CheckCast	LOWLEVEL	pet learning
+5833	CheckCast	TRAINING_POINTS	pet learning
+5842	CheckCast	NO_PET	pet learning
+5847	CheckCast	NOT_KNOWN	pet learning
+5851	CheckCast	TOO_MANY_SKILLS	pet learning
+5853	CheckCast	FIZZLE	excluded:pre-5875
+5857	CheckCast	LOWLEVEL	pet learning
+5860	CheckCast	TRAINING_POINTS	pet learning
+5867	CheckCast	BAD_TARGETS	pet feeding
+5871	CheckCast	BAD_TARGETS	pet feeding
+5876	CheckCast	NO_PET	pet feeding
+5879	CheckCast	WRONG_PET_FOOD	pet feeding
+5882	CheckCast	FOOD_LOWLEVEL	pet feeding
+5885	CheckCast	AFFECTING_COMBAT	pet feeding
+5896	CheckCast	BAD_TARGETS	rules::drain_pool
+5902	CheckCast	DONT_REPORT	rules::check_charge
+5906	CheckCast	ROOTED	rules::check_charge
+5931	CheckCast	NOPATH	rules::check_charge
+5934	CheckCast	NOPATH	rules::check_charge
+5943	CheckCast	BAD_TARGETS	professions::check_skinning
+5946	CheckCast	TARGET_UNSKINNABLE	professions::check_skinning
+5950	CheckCast	TARGET_NOT_LOOTED	professions::check_skinning
+5956	CheckCast	LOW_CASTLEVEL	professions::check_skinning
+5959	CheckCast	TARGET_NOT_LOOTED	professions::check_skinning
+5965	CheckCast	TRY_AGAIN	professions::check_skinning
+5972	CheckCast	BAD_TARGETS	open lock
+5976	CheckCast	PLAY_TIME	excluded:play time off
+5983	CheckCast	BAD_TARGETS	open lock
+5994	CheckCast	BAD_TARGETS	open lock
+5996	CheckCast	TRY_AGAIN	open lock
+6001	CheckCast	ALREADY_OPEN	open lock
+6004	CheckCast	TRY_AGAIN	open lock
+6008	CheckCast	CHEST_IN_USE	gap:busy or immune opening
+6011	CheckCast	CHEST_IN_USE	gap:busy or immune opening
+6016	CheckCast	DAMAGE_IMMUNE	gap:busy or immune opening
+6026	CheckCast	ITEM_GONE	open lock / CanOpenLock
+6032	CheckCast	ALREADY_OPEN	open lock / CanOpenLock
+6035	CheckCast	BAD_TARGETS	open lock / CanOpenLock
+6046	CheckCast	res	open lock / CanOpenLock
+6058	CheckCast	TRY_AGAIN	open lock / CanOpenLock
+6066	CheckCast	BAD_TARGETS	pick pocket
+6069	CheckCast	TARGET_NO_POCKETS	pick pocket
+6084	CheckCast	DONT_REPORT	revive pet
+6101	CheckCast	DONT_REPORT	revive pet
+6107	CheckCast	DONT_REPORT	revive pet
+6113	CheckCast	NO_PET	revive pet
+6122	CheckCast	ALREADY_HAVE_CHARM	Guardian
+6133	CheckCast	ALREADY_HAVE_SUMMON	Guardian
+6138	CheckCast	ALREADY_HAVE_CHARM	Guardian
+6146	CheckCast	BAD_TARGETS	trans door
+6153	CheckCast	BAD_TARGETS	SummonTarget
+6155	CheckCast	BAD_TARGETS	SummonTarget
+6157	CheckCast	BAD_TARGETS	SummonTarget
+6161	CheckCast	BAD_TARGETS	SummonTarget
+6168	CheckCast	TARGET_NOT_IN_INSTANCE	SummonTarget
+6171	CheckCast	NOT_HERE	SummonTarget
+6181	CheckCast	TRY_AGAIN	leap / teleport
+6184	CheckCast	NOT_ON_TRANSPORT	leap / teleport
+6190	CheckCast	BAD_TARGETS	duel
+6194	CheckCast	BAD_TARGETS	duel
+6197	CheckCast	NOT_ON_TRANSPORT	duel
+6200	CheckCast	TARGET_DUELING	duel
+6232	CheckCast	BAD_TARGETS	SomethingToDispel
+6262	CheckCast	HIGHLEVEL	SomethingToDispel
+6266	CheckCast	HIGHLEVEL	SomethingToDispel
+6270	CheckCast	HIGHLEVEL	SomethingToDispel
+6286	CheckCast	NOTHING_TO_DISPEL	SomethingToDispel
+6298	CheckCast	BAD_TARGETS	charm and possession
+6305	CheckCast	BAD_TARGETS	charm and possession
+6310	CheckCast	BAD_IMPLICIT_TARGETS	charm and possession
+6314	CheckCast	CHARMED	charm and possession
+6316	CheckCast	FIZZLE	excluded:pre-5875
+6320	CheckCast	HIGHLEVEL	charm and possession
+6328	CheckCast	ALREADY_HAVE_SUMMON	charm and possession
+6334	CheckCast	ALREADY_HAVE_CHARM	charm and possession
+6338	CheckCast	CHARMED	charm and possession
+6340	CheckCast	FIZZLE	excluded:pre-5875
+6348	CheckCast	BAD_TARGETS	charm and possession
+6352	CheckCast	CHARMED	charm and possession
+6354	CheckCast	FIZZLE	excluded:pre-5875
+6359	CheckCast	NO_PET	charm and possession
+6362	CheckCast	ALREADY_HAVE_CHARM	charm and possession
+6366	CheckCast	CHARMED	charm and possession
+6368	CheckCast	FIZZLE	excluded:pre-5875
+6376	CheckCast	BAD_TARGETS	Mount
+6379	CheckCast	NO_MOUNTS_ALLOWED	Mount
+6384	CheckCast	NO_MOUNTS_ALLOWED	Mount
+6387	CheckCast	NO_MOUNTS_ALLOWED	Mount
+6390	CheckCast	NOT_SHAPESHIFT	Mount
+6397	CheckCast	BAD_IMPLICIT_TARGETS	ranged attack power
+6401	CheckCast	TARGET_FRIENDLY	ranged attack power
+6410	CheckCast	BAD_IMPLICIT_TARGETS	gap:mana leech pool
+6416	CheckCast	BAD_TARGETS	gap:mana leech pool
+6429	CheckCast	TARGET_NO_WEAPONS	rules::check_disarm
+6436	CheckCast	NOT_SHAPESHIFT	rules::restricted_form
+6442	CheckCast	BAD_IMPLICIT_TARGETS	gap:stalked
+6447	CheckCast	BAD_TARGETS	gap:stalked
+6459	CheckCast	NOT_TRADING	trade slot
+6465	CheckCast	NOT_TRADING	trade slot
+6469	CheckCast	ITEM_NOT_READY	trade slot
+6476	CheckCast	DONT_REPORT	trade slot
+6481	CheckCast	m_spellScript->OnCheckCast(this, strict)	spell script
+6484	CheckCast	SPELL_CAST_OK	spell script

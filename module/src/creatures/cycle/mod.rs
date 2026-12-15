@@ -418,6 +418,7 @@ pub(crate) trait IdleSink {
     }
     fn home_of(&self, guid: u64) -> Option<Home>;
     fn home_facing(&self, guid: u64) -> Option<f32>;
+    fn respawn_point(&self, guid: u64) -> Option<Point>;
     fn return_home_of(&self, guid: u64) -> Option<Home> {
         self.home_of(guid)
     }
@@ -497,7 +498,7 @@ pub(crate) struct Sensor {
     pub can_assist: bool,
     pub entry: u32,
     pub victim: Option<u64>,
-    pub dungeon: bool,
+    pub notices_additional: bool,
     pub guid: u64,
     pub at: Point,
     pub level: u32,
@@ -539,6 +540,11 @@ pub(crate) struct Combatant {
     pub combat_until_ms: u64,
 }
 
+// BasicAI::IsProximityAggroAllowedFor keeps scanning during combat. GuardAI never does.
+fn notices_additional(dungeon: bool, guard: bool, no_leash: bool) -> bool {
+    !guard && (dungeon || no_leash)
+}
+
 pub(crate) trait EngageSink {
     fn npc_targets(&self, sensor: &Sensor) -> Vec<AggroTarget>;
     fn escort_assists(&self, _active: &HashSet<u64>) -> Vec<(u64, Vec<u64>)> {
@@ -552,10 +558,11 @@ pub(crate) trait EngageSink {
         true
     }
     fn forced_friendly(&self, creature: u64, target: u64) -> bool;
-    fn hostile(&self, faction_template: u32, other: u32) -> bool;
-    fn friendly(&self, faction_template: u32, other: u32) -> bool;
-    /// Faction and NPC flags of the unit under attack, independent of target selection.
-    fn attack_victim(&self, attacker: u64) -> Option<(u32, u32)>;
+    fn valid_guard_target(&self, sensor: &Sensor, target: &AggroTarget) -> bool;
+    fn hostile_to_players(&self, target: &AggroTarget) -> bool;
+    fn sight_reaction(&self, sensor: &Sensor, guid: u64, faction: u32) -> crate::combat::Relation;
+    /// Identity, faction and NPC flags of the unit under attack.
+    fn attack_victim(&self, attacker: u64) -> Option<(u64, u32, u32)>;
     /// `eye` is where the looker is, when the caller already knows it.
     fn line_of_sight(&self, looker: u64, eye: Option<Point>, at: Point) -> bool;
     fn sensor_radius(&self, creature: u64) -> f32;
@@ -1353,7 +1360,7 @@ fn aggro_with_targets<W: EngageSink + IdleSink>(
             if let Some(enemy) = guard_enemy(w, s, targets, range) {
                 calls.push((s.guid, enemy));
             }
-            if s.victim.is_some() && !s.dungeon {
+            if s.victim.is_some() && !s.notices_additional {
                 continue;
             }
         }
@@ -1435,7 +1442,7 @@ fn guard_enemy<W: EngageSink>(
                 || p.taxi_flying
                 || p.map_id != s.map_id
                 || p.instance_id != s.instance_id
-                || !guard_candidate(s.victim, s.dungeon, can_attack, p.guid)
+                || !guard_candidate(s.victim, s.notices_additional, can_attack, p.guid)
                 || s.pvp_only && p.unit_flags & lyracore_shared::constants::unit_flags::PVP == 0
             {
                 return false;
@@ -1458,15 +1465,20 @@ fn guard_enemy<W: EngageSink>(
                 }
             }
             crate::combat::targetable_by((s.unit_flags, false), (p.unit_flags, true))
-                && w.hostile(s.faction_template, p.faction_template)
-                && !w.forced_friendly(s.guid, p.guid)
+                && w.sight_reaction(s, p.guid, p.faction_template)
+                    == crate::combat::Relation::Hostile
                 && w.accessible(s, p.at)
                 && w.line_of_sight(s.guid, Some(s.at), p.at)
         })
         .map(|p| p.guid)
 }
-fn guard_candidate(victim: Option<u64>, dungeon: bool, can_attack: bool, player: u64) -> bool {
-    victim == Some(player) || (!can_attack && (victim.is_none() || dungeon))
+fn guard_candidate(
+    victim: Option<u64>,
+    notices_additional: bool,
+    can_attack: bool,
+    player: u64,
+) -> bool {
+    victim == Some(player) || (!can_attack && (victim.is_none() || notices_additional))
 }
 
 #[test]
@@ -1566,14 +1578,18 @@ fn nearest_noticed<W: EngageSink>(
                     if s.guard
                         && p.is_player
                         && d2 < radius.max(30.0).powi(2)
-                        && !w.friendly(s.faction_template, p.faction_template)
+                        && w.sight_reaction(s, p.guid, p.faction_template)
+                            != crate::combat::Relation::Friendly
                     {
                         defending = p.contested
-                            || w.attack_victim(p.guid).is_some_and(|(faction, npc_flags)| {
-                                // Unit::IsTaxi checks UNIT_NPC_FLAG_FLIGHTMASTER.
-                                npc_flags & lyracore_shared::constants::npc_flags::TAXI != 0
-                                    || w.friendly(s.faction_template, faction)
-                            });
+                            || w.attack_victim(p.guid).is_some_and(
+                                |(victim, faction, npc_flags)| {
+                                    // Unit::IsTaxi checks UNIT_NPC_FLAG_FLIGHTMASTER.
+                                    npc_flags & lyracore_shared::constants::npc_flags::TAXI != 0
+                                        || w.sight_reaction(s, victim, faction)
+                                            == crate::combat::Relation::Friendly
+                                },
+                            );
                         if defending {
                             radius = radius.max(30.0);
                         }
@@ -1600,14 +1616,17 @@ fn nearest_noticed<W: EngageSink>(
                 _ => return None,
             };
             if !crate::combat::targetable_by((s.unit_flags, false), (p.unit_flags, controlled))
-                || (!defending && !w.hostile(s.faction_template, p.faction_template))
-                || w.forced_friendly(s.guid, p.guid)
+                || (s.guard && !w.valid_guard_target(s, p))
+                || !(defending
+                    || w.sight_reaction(s, p.guid, p.faction_template)
+                        == crate::combat::Relation::Hostile
+                    || s.guard && w.hostile_to_players(p))
                 || !w.accessible(s, p.at)
                 || !w.line_of_sight(s.guid, Some(s.at), p.at)
             {
                 return None;
             }
-            if s.dungeon && matches!(notice, Notice::Attack(_)) {
+            if s.notices_additional && matches!(notice, Notice::Attack(_)) {
                 noticed.push(p.guid);
             }
             // A visible attacker takes precedence over a warning, even if farther away.
@@ -2091,15 +2110,15 @@ const CALL_FOR_HELP_PERIOD_MICROS: u64 = 1_000_000;
 const CALL_FOR_HELP_FROM_RESPAWN_YD: f32 = 10.0;
 
 // A creature runs every tick period, so its first tick of each second is vmangos's 1000 ms timer.
-fn call_for_help<W: PursuitSink + IdleSink>(w: &mut W, tick: &TickContext) -> usize {
+fn call_for_help<W: PursuitSink + IdleSink + EngageSink>(w: &mut W, tick: &TickContext) -> usize {
     let tick_micros = (f64::from(tick.tick_secs) * 1_000_000.0) as u64;
     if tick.now_micros % CALL_FOR_HELP_PERIOD_MICROS >= tick_micros {
         return 0;
     }
     let mut calls = 0;
     for c in w.pursuits(&tick.scope) {
-        let away = w.return_home_of(c.guid).is_some_and(|home| {
-            dist_sq(c.at, home.at) > CALL_FOR_HELP_FROM_RESPAWN_YD * CALL_FOR_HELP_FROM_RESPAWN_YD
+        let away = w.respawn_point(c.guid).is_some_and(|home| {
+            dist_sq(c.at, home) > (CALL_FOR_HELP_FROM_RESPAWN_YD + w.sensor_radius(c.guid)).powi(2)
         });
         if away {
             w.call_for_help(c.guid, c.victim);

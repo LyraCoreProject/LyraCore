@@ -1262,6 +1262,34 @@ fn first_effect_selects_unit(effects: &[SpellEffect]) -> bool {
 
 fn ready(ctx: &ReducerContext, pet: &WorldEntity, spell: &Spell) -> bool {
     crate::items::equip::spell_ready(ctx, pet.guid, spell.spell_id, spell.category)
+        && !(spell.silenceable()
+            && crate::spell::cast::resolve::school_locked_at(
+                ctx,
+                pet.guid,
+                spell,
+                crate::time::now(ctx),
+            ))
+}
+
+fn pet_combat_blocks(flags: u32, spell: &Spell) -> bool {
+    flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0 && spell.non_combat()
+}
+
+fn pet_target_allowed(
+    positive: bool,
+    hostile: bool,
+    effects: &[SpellEffect],
+    attackable: impl FnOnce() -> bool,
+) -> bool {
+    if positive {
+        return !hostile;
+    }
+    effects.iter().any(|effect| {
+        matches!(
+            effect.target,
+            T_TARGET_ANY | lyracore_shared::spell::taxonomy::T_CONE_ENEMY
+        )
+    }) || attackable()
 }
 
 /// Where `target` stands, when the pet does not face it.
@@ -1355,6 +1383,12 @@ pub(crate) fn cast_by_command(
         if casting {
             return Err(PetCastRefusal::SpellInProgress);
         }
+        if pet_combat_blocks(pet.unit_flags, hdr) {
+            return Err(refused(
+                CastRefusalReason::AffectingCombat,
+                "the pet is in combat",
+            ));
+        }
         if owner.dead {
             return Err(refused(
                 CastRefusalReason::CasterDead,
@@ -1364,11 +1398,27 @@ pub(crate) fn cast_by_command(
         if target.is_none() && spell.effects.iter().any(|effect| needs_unit(effect.target)) {
             return Err(PetCastRefusal::BadImplicitTargets);
         }
-        if harms_itself {
-            return Err(refused(
-                CastRefusalReason::BadTargets,
-                "the pet cannot harm itself",
-            ));
+        if let Some(unit) = target.as_ref().filter(|_| selects_unit) {
+            let hostile = matches!(
+                crate::combat::relation(ctx, &pet, unit),
+                crate::combat::Relation::Hostile
+            );
+            let targetable = if hdr.negative() {
+                crate::combat::spell_targetable(ctx, &pet, unit, false)
+            } else {
+                crate::combat::flags_allow_help(ctx, &pet, unit)
+            };
+            if unit.dead
+                || !targetable
+                || !pet_target_allowed(!hdr.negative(), hostile, &spell.effects, || {
+                    !harms_itself && crate::combat::valid_attack_target(ctx, &pet, unit)
+                })
+            {
+                return Err(refused(
+                    CastRefusalReason::BadTargets,
+                    "invalid pet spell target",
+                ));
+            }
         }
     }
     let target = target.filter(|_| selects_unit || !by_button);
@@ -2356,6 +2406,30 @@ mod tests {
                 ..SpellEffect::blank(1, index as u8)
             })
             .collect()
+    }
+
+    #[test]
+    fn a_peaceful_pet_spell_checks_combat_before_the_target() {
+        use lyracore_shared::constants::unit_flags::IN_COMBAT;
+        let mut spell = Spell::blank(1, "Pet spell");
+        assert!(!pet_combat_blocks(IN_COMBAT, &spell));
+        spell.attributes = 0x1000_0000;
+        assert!(pet_combat_blocks(IN_COMBAT, &spell));
+        assert!(!pet_combat_blocks(0, &spell));
+    }
+
+    #[test]
+    fn pet_targets_distinguish_hostility_from_attack_validity() {
+        let enemy = effects_aimed_at(&[T_TARGET_ENEMY]);
+        assert!(!pet_target_allowed(true, true, &enemy, || true));
+        assert!(pet_target_allowed(true, false, &enemy, || false));
+        assert!(!pet_target_allowed(false, false, &enemy, || false));
+        assert!(pet_target_allowed(
+            false,
+            false,
+            &effects_aimed_at(&[T_TARGET_ANY]),
+            || false
+        ));
     }
 
     #[test]

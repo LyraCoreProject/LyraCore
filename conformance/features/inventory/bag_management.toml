@@ -714,3 +714,18 @@ rung = "unit"
 path = "module/tests/ammunition.rs"
 function = "a_rogue_equips_the_whole_starting_stack"
 rung = "durable_module"
+
+[[tests]]
+path = "module/src/items/inventory.rs"
+function = "fishing_poles_and_spears_check_their_skill_even_without_a_template_requirement"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/item_loot.rs"
+function = "dragons_eye_opens_one_disenchant_window_and_auto_stores_the_shard_on_release"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/item_loot.rs"
+function = "opening_a_clam_gives_its_item_and_money_and_destroys_the_emptied_clam"
+rung = "durable_module"

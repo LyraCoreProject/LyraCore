@@ -4449,6 +4449,21 @@ mod tests {
     }
 
     #[test]
+    fn a_quest_object_uses_its_model_and_questgiver_reach_at_acceptance() {
+        let mut bounds = InteractionBounds {
+            min: [0.0; 3],
+            max: [0.0; 3],
+            rotation: [0.0; 4],
+            yaw: 0.0,
+        };
+        let reach = interaction_radius(go_type::QUESTGIVER);
+        assert!(bounds.contains([5.55, 0.0, 0.0], reach));
+        assert!(!bounds.contains([5.56, 0.0, 0.0], reach));
+        bounds.max = [6.0, 1.0, 1.0];
+        assert!(bounds.contains([11.0, 0.0, 0.0], reach));
+    }
+
+    #[test]
     fn interaction_range_expands_rotated_bounds_and_uses_center_for_unbounded_gates() {
         let mut bounds = InteractionBounds {
             min: [0.0; 3],

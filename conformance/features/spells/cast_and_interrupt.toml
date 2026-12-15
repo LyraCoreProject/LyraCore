@@ -1,7 +1,7 @@
 schema_version = 1
 id = "cast_and_interrupt"
 system = "spells"
-scope = "The unit inside a Ground Area casts the periodic child on itself with the source caster credited unless the wearer owns the trigger. Moving Characters cannot cast Auras that standing cancels, including Food and Drink. At cast start a spell requiring peaceful targets, including Duel and Sap, refuses another selected unit in combat with result 0x66. Summon Player bypasses the taxi target refusal. Gouge requires its caster in the target’s forward half-circle, including its boundary. A failed Gouge or behind requirement sends the caster SMSG_SPELL_FAILED_OTHER before the cast result. Queuing a next-swing strike leaves a channel running. A projectile ends an unfriendly unit’s hostile-action Auras once at launch even on an immune miss. A damaging impact checks again before applying its own Auras. At cast start the stealth-only attribute requires stealth even for a self-cast, and a player-only spell refuses a creature selected as its single target unless the creature is the caster. A mounted unit refuses a single-target Aura that mounting cancels, including on completion and triggered casts. Mongoose Bite and Counterattack require the attacker that opened the Hunter’s four-second defense or parry window respectively. Feral shapeshifting preserves icon-15 slows with dispel type zero and no snare mechanic. A Character can cast and interrupt spells and cancel active auras. At cast start and completion a different unit below the spell's minimum combat distance is too close. A destination alone with three nonzero coordinates checks the minimum from the caster's bounding radius. A periodic Aura deals each tick on the first 100 ms map update at or after it falls due, the last one on the map update of the Aura's end, as vmangos Aura::Update does. A passive spell a Character learns, from a trainer, a quest, an item or a talent's granted spell, gives its Aura at once and again at every world entry while it is the rank the spellbook shows; a later rank that retires it ends its Aura, and forgetting it ends its Aura. A spell that lands on a unit its caster is not friendly to, a Hunter Trap's spell as its owner's, ends the unit's stealth and non-passive invisibility unless the spell is allowed while stealthed, allowed while invisible or not an action. A cast spares stealth by attribute or icon. At cast start and completion, a Character casting a spell with the Sap icon rolls separately for Improved Sap at 30, 60 or 90 percent by rank."
+scope = "Spell admission checks pet combat before targets, minimum distance for creatures, valid power pools, item charges before consumable deficits, equipment fit and the specific control preventing a cast. The unit inside a Ground Area casts the periodic child on itself with the source caster credited unless the wearer owns the trigger. Moving Characters cannot cast Auras that standing cancels, including Food and Drink. At cast start a spell requiring peaceful targets, including Duel and Sap, refuses another selected unit in combat with result 0x66. Summon Player bypasses the taxi target refusal. Gouge requires its caster in the target’s forward half-circle, including its boundary. A failed Gouge or behind requirement sends the caster SMSG_SPELL_FAILED_OTHER before the cast result. Queuing a next-swing strike leaves a channel running. A projectile ends an unfriendly unit’s hostile-action Auras once at launch even on an immune miss. A damaging impact checks again before applying its own Auras. At cast start the stealth-only attribute requires stealth even for a self-cast, and a player-only spell refuses a creature selected as its single target unless the creature is the caster. A mounted unit refuses a single-target Aura that mounting cancels, including on completion and triggered casts. Mongoose Bite and Counterattack require the attacker that opened the Hunter’s four-second defense or parry window respectively. Feral shapeshifting preserves icon-15 slows with dispel type zero and no snare mechanic. A Character can cast and interrupt spells and cancel active auras. At cast start and completion a different unit below the spell's minimum combat distance is too close. A destination alone with three nonzero coordinates checks the minimum from the caster's bounding radius. A periodic Aura deals each tick on the first 100 ms map update at or after it falls due, the last one on the map update of the Aura's end, as vmangos Aura::Update does. A passive spell a Character learns, from a trainer, a quest, an item or a talent's granted spell, gives its Aura at once and again at every world entry while it is the rank the spellbook shows; a later rank that retires it ends its Aura, and forgetting it ends its Aura. A spell that lands on a unit its caster is not friendly to, a Hunter Trap's spell as its owner's, ends the unit's stealth and non-passive invisibility unless the spell is allowed while stealthed, allowed while invisible or not an action. A cast spares stealth by attribute or icon. At cast start and completion, a Character casting a spell with the Sap icon rolls separately for Improved Sap at 30, 60 or 90 percent by rank."
 requests = ["0x012E", "0x012F", "0x0136", "0x013B", "0x026D", "0x029B"]
 replies = ["0x01F3", "0x0131", "0x0134", "0x02A6", "0x0130", "0x0132", "0x0166", "0x024C", "0x0250"]
 dependencies = []
@@ -15,7 +15,111 @@ deliberate_deviations = [
   { id = "a_ground_area_keeps_its_last_tick", result = "A unit inside a Ground Area that is not channelled from cast to end takes every tick of the duration, the last one at the area's end: Consecration 8 of 8 and the burn of Flamestrike 4 of 4. vmangos gives a Character, or a creature in the grid cell of the DynamicObject, one tick less: 7 of 8 and 3 of 4.", reason = "vmangos DynamicObject::Update takes the time of each update from m_aliveDuration (DynamicObject.cpp 190) and deletes an object that is not channelled when none is left (194). The Aura of a unit starts at the first update of the object, and a Character or a creature of the cell updates before the DynamicObject (GridDefines.h 64), so the object is gone one update before the last tick is due and PersistentAreaAura::Update removes the Aura without that tick (SpellAuras.cpp 900-916). The vmangos comment at DynamicObject.cpp 185-187 names this lost tick and keeps the object only for a channelled spell. A burn that deals one tick less than its duration holds makes no sense, so the Module keeps every tick for both.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/DynamicObject.cpp#L185-L195" },
 ]
 prerequisites = []
-known_gaps = []
+[[known_gaps]]
+description = "The separate disenchant route does not report CANT_BE_DISENCHANTED for each invalid target. The imported create-item target cannot distinguish every target B override."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_spell_focus"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L7234-L7391"
+
+[[known_gaps]]
+description = "The imported range does not distinguish combat and self indices for facing and next-swing exemptions."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_range"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L6872-L6901"
+
+[[known_gaps]]
+description = "CheckPetCast uses normalized targets. Location target 53 and caster-source exceptions cannot always be distinguished from other scripted targets."
+path = "module/src/creatures/pet_spell.rs"
+symbol = "needs_unit"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L6509-L6554"
+
+[[known_gaps]]
+description = "Natural channel removal sends zero immediately instead of waiting for the guarded one-second reset."
+path = "module/src/native/aura.rs"
+symbol = "channel"
+evidence = "vmangos d9173eca Spell.cpp:4804-4824,8341-8357 and Unit.cpp:10747-10754"
+
+[[known_gaps]]
+description = "Resolved casts retain a unit, item or object and destination but cannot reproduce every original target mask, including explicit self, source, corpse and string."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "CastRequest"
+evidence = "vmangos d9173eca SpellCastTargetsInfo.cpp:180-233"
+
+# vmangos d9173eca Spell.cpp:4434-4651,7468-7502 and Server/Packets/Spell.cpp:368-447.
+[[tests]]
+path = "module/src/native/object.rs"
+function = "a_naga_beam_has_no_unit_caster_on_either_packet"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/combat.rs"
+function = "sand_trap_hides_only_the_start_from_the_combat_log"
+rung = "codec"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/combat.rs"
+function = "spell_go_caps_hits_and_misses_independently_in_selection_order"
+rung = "codec"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/combat.rs"
+function = "a_target_item_is_packed_after_the_lists_and_never_a_unit_hit"
+rung = "codec"
+
+[[tests]]
+path = "module/src/native/spell.rs"
+function = "ranged_slot_always_writes_both_projectile_words"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/spell.rs"
+function = "pushback_reports_the_full_guid_and_delay_only_to_the_caster"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/spell.rs"
+function = "observers_see_the_same_destination_on_start_and_go"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/spell.rs"
+function = "an_instant_player_launch_without_a_prelude_acknowledges_before_go"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/cast.rs"
+function = "a_short_enchant_names_the_item_without_inventing_a_self_hit"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/cast.rs"
+function = "failure_reporting_respects_passive_suppression_and_zero_arguments"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "a_refused_trigger_reports_the_child_spell_to_its_caster_only"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/native_conformance.rs"
+function = "ranged_launch_without_equipment_keeps_ammo_fields_for_every_viewer"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/native_conformance.rs"
+function = "damage_to_a_preparing_player_addresses_delay_to_the_world_connection"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/item_loot.rs"
+function = "disenchant_broadcasts_the_item_target_and_keeps_the_result_private"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pet_spells.rs"
+function = "a_suppressed_dispel_refusal_reports_ok_without_committing_the_cast"
+rung = "durable_module"
 
 # vmangos d9173eca SpellCaster.cpp:797-923,1742-1752,1805-1811,
 # SpellEntry.cpp:619-635 and Unit.cpp:2597-2641,5240-5250.
@@ -1995,4 +2099,279 @@ rung = "unit"
 [[tests]]
 path = "module/src/spell/scheduler.rs"
 function = "publish_repair_defers_a_new_periodic_timer_until_login"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "sitting_blocks_direct_and_channel_casts_but_not_triggers_or_sitting_spells"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/item_equip.rs"
+function = "sitting_refuses_the_paid_cast_and_first_item_slot_but_allows_the_trigger"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "a_preparing_spell_precedes_the_disabled_spell_check"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "command_is_disabled_in_the_pinned_world"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "power_chains_bounce_only_strictly_weaker_members"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "only_flagged_player_casts_on_creatures_check_the_tap"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "area_requirements_allow_both_positive_and_negative_aura_conditions"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "battleground_recall_requires_a_member_past_preparation"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "passive_and_mount_compatible_spells_leave_the_rider_mounted"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "water_and_tap_repeat_at_completion_but_skip_triggered_casts"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/cast_rules.rs"
+function = "preparation_strength_and_location_refusals_precede_launch_and_leave_the_first_cast_intact"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/creatures/pet_spell.rs"
+function = "a_peaceful_pet_spell_checks_combat_before_the_target"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/pet_spell.rs"
+function = "pet_targets_distinguish_hostility_from_attack_validity"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "a_missing_template_and_spent_charges_have_distinct_results"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "ranged_requirements_distinguish_missing_thrown_and_wand"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "an_explicit_product_recipient_must_be_a_player"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "disarmed_creatures_need_a_weapon_only_for_weapon_strikes"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "triggered_equipment_failures_are_silent_before_hand_selection"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "item_fit_precedes_the_held_item_slot_and_allows_minor_agility_cloaks"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "minimum_range_exempts_only_self_and_zero_minimum"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "invalid_cost_pools_exclude_health_and_include_the_first_unknown_type"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "pets_require_even_an_absent_pool_while_creatures_only_require_existing_mana"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "a_later_enemy_effect_does_not_make_a_self_finisher_require_a_combo_target"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "a_warriors_missing_combo_target_is_a_bad_target"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/immunity_purge.rs"
+function = "stun_interrupts_instant_casts_and_only_flagged_timed_casts"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/immunity_purge.rs"
+function = "confusion_and_fear_precede_silence_unless_covered"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/immunity_purge.rs"
+function = "surviving_pacify_and_silence_holders_use_the_cast_prevention_type"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/immunity_purge.rs"
+function = "a_fear_reports_fleeing_and_an_unrestricted_cast_bypasses_it"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/item_cast.rs"
+function = "an_empty_consumable_reports_charges_before_full_health"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pet_spells.rs"
+function = "a_pet_checks_combat_before_an_invalid_self_target"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pet_spells.rs"
+function = "a_pet_cannot_pay_a_spell_cost_from_an_absent_energy_pool"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pet_spells.rs"
+function = "a_pet_inside_minimum_combat_range_is_too_close"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/ranged_impact.rs"
+function = "a_thrown_strike_requires_an_available_copy_of_the_weapon"
+rung = "durable_module"
+
+[[known_gaps]]
+description = "Seated cast refusals await the paid spell and item test plus the stand, emote and dragon mark reruns after correcting their caster setup."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_standing"
+evidence = "vmangos d9173eca Spell.cpp:5308-5309 and SpellEffects.cpp:1297-1317"
+
+[[known_gaps]]
+description = "Corrupted Mind 4327 does not fizzle restricted heals, dispels and priest exceptions at admission."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:5406-5423 (Movement)"
+
+[[known_gaps]]
+description = "Self targeting omits the second-effect selection fallback and family exceptions for Fire Shield and Arcane Missiles."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:5513-5539 (TargetFaction)"
+
+[[known_gaps]]
+description = "Opening does not consistently refuse objects under immunity or busy chests before launch."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:5657,6008-6016 (Location)"
+
+[[known_gaps]]
+description = "Ranged attack bonuses, periodic mana leech and stalked effects lack their final explicit target checks."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:6394-6416,6442-6447 (EffectData)"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "only_possessed_enrage_is_blocked"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "power_burn_and_drain_read_the_source_pool_not_the_spell_cost"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "a_ground_charge_requires_a_path_and_airborne_charge_still_has_a_length_limit"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "warrior_class_call_blocks_only_form_changes"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell_groups.rs"
+function = "a_strength_scroll_loads_stronger_peers_without_importing_their_spells"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/cast_rules.rs"
+function = "a_rooted_charge_is_refused_before_start_and_never_moves_the_player"
+rung = "durable_module"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "both_implicit_targets_contribute_only_on_populated_effects"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "explicit_mask_accepts_unreleased_corpses_and_trade_items_but_not_trade_locks"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "creature_type_masks_use_one_based_types_and_spare_unknown_creatures"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "low_health_is_strict_even_when_the_pool_does_not_divide_evenly"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "a_missing_low_health_target_is_not_an_unhealthy_unit"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/cast_rules.rs"
+function = "target_masks_and_focus_report_the_first_missing_requirement"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/creatures/hunter_pet.rs"
+function = "a_charm_alone_blocks_no_active_pet_spells"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "explicit_death_only_spells_reject_a_living_target_before_level_checks"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "a_disarming_strike_can_still_hit_an_unarmed_target"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "maximum_target_level_is_inclusive_and_zero_removes_the_cap"
 rung = "unit"

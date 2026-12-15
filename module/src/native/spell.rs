@@ -38,8 +38,11 @@ fn deliver(ctx: &ReducerContext, caster: u64, audience: EventAudience, packet: P
 pub(crate) enum GoDelivery {
     /// The event itself.
     Pending,
-    /// Timed item casts announce the item before the launch can spend it.
-    ItemStart(u64),
+    /// Timed casts need the item and destination before the launch.
+    Start {
+        item: Option<u64>,
+        destination: Option<(f32, f32, f32)>,
+    },
     /// The launch path delivered it separately.
     Sent,
     Strike {
@@ -52,7 +55,11 @@ pub(crate) enum GoDelivery {
 /// spell engine does not run.
 pub(crate) fn instant_cast(ctx: &ReducerContext, caster: u64, spell: u32, target: u64) {
     let start = ServerOpcodeMessage::SMSG_SPELL_START(Box::new(codec::build_spell_start(
-        caster, spell, 0, target, None,
+        caster,
+        spell,
+        0,
+        target,
+        cast_projectile(ctx, caster, spell),
     )));
     deliver(ctx, caster, EventAudience::Everyone, message(start));
     send_spell_go(ctx, caster, spell, target);
@@ -61,7 +68,10 @@ pub(crate) fn instant_cast(ctx: &ReducerContext, caster: u64, spell: u32, target
 /// Scripted SendSpellGo can show an effect without starting a cast.
 pub(crate) fn send_spell_go(ctx: &ReducerContext, caster: u64, spell: u32, target: u64) {
     let go = ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(codec::build_spell_go(
-        caster, spell, target, None,
+        caster,
+        spell,
+        target,
+        cast_projectile(ctx, caster, spell),
     )));
     deliver(ctx, caster, EventAudience::Everyone, message(go));
 }
@@ -126,6 +136,11 @@ fn casting_selection(victim: u64, target: u64, effect: u8, flags: u32) -> u64 {
 /// casts. Keep the AI victim and spell recipients independent of this display.
 pub(super) fn visible_target(ctx: &ReducerContext, unit: &crate::WorldEntity) -> u64 {
     use crate::{game_creature_template, game_spell_effect};
+    if unit.unit_flags & lyracore_shared::constants::unit_flags::TAXI_FLIGHT == 0
+        && crate::spell::holds_stun_aura(ctx, unit.guid)
+    {
+        return 0;
+    }
     if unit.is_player() {
         use crate::game_melee_attack;
         let attack = ctx.db.game_melee_attack().attacker_guid().find(unit.guid);
@@ -191,8 +206,8 @@ pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery:
         refresh_cast_target(ctx, event.caster_guid);
     }
     let (launched, context) = match delivery {
-        GoDelivery::ItemStart(item) => {
-            let packet = spell_start(event, projectile(ctx, event), Some(item));
+        GoDelivery::Start { item, destination } => {
+            let packet = spell_start(event, projectile(ctx, event), item, destination);
             return deliver(ctx, event.caster_guid, EventAudience::Everyone, packet);
         }
         GoDelivery::Pending => (false, Default::default()),
@@ -200,15 +215,13 @@ pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery:
         GoDelivery::Strike { context, launched } => (launched, context),
     };
     let launch = (!launched).then(|| go_targets(ctx, event));
-    for (audience, mut packet) in
-        cast_event_messages(event, projectile(ctx, event), launch, context)
-    {
-        if packet.opcode == codec::SMSG_CAST_RESULT_OPCODE
-            && event.failure_reason == CastRefusalReason::RequiresArea.failure_code()
-        {
-            packet.body =
-                super::cast::failure_body(ctx, event.spell_id, codec::cast_failure::REQUIRES_AREA);
-        }
+    for (audience, packet) in cast_event_messages(
+        event,
+        projectile(ctx, event),
+        launch,
+        context,
+        |spell, code| super::cast::failure_body(ctx, event.caster_guid, spell, code),
+    ) {
         deliver(ctx, event.caster_guid, audience, packet);
     }
 }
@@ -489,17 +502,27 @@ fn cooldown_message(caster_guid: u64, spell_id: u32, cooldown_ms: u32) -> Option
 
 // vmangos sets CAST_FLAG_AMMO on START and GO for every ranged-slot spell.
 fn projectile(ctx: &ReducerContext, event: &SpellCastEvent) -> Option<(u32, u32)> {
-    use crate::game_spell;
     if event.kind != SpellCastEventKind::Start as u8 && event.kind != SpellCastEventKind::Go as u8 {
         return None;
     }
-    ctx.db
-        .game_spell()
-        .spell_id()
-        .find(event.spell_id)
-        .filter(|spell| spell.attributes & crate::spell::SPELL_ATTR_USES_RANGED_SLOT != 0)?;
-    crate::creatures::presentation::projectile(ctx, event.caster_guid)
-        .or_else(|| crate::combat::ranged_projectile(ctx, event.caster_guid))
+    cast_projectile(ctx, event.caster_guid, event.spell_id)
+}
+
+pub(super) fn cast_projectile(ctx: &ReducerContext, caster: u64, spell: u32) -> Option<(u32, u32)> {
+    use crate::game_spell;
+    let attributes = ctx.db.game_spell().spell_id().find(spell)?.attributes;
+    ranged_visual(attributes, || {
+        crate::creatures::presentation::projectile(ctx, caster)
+            .or_else(|| crate::combat::ranged_projectile(ctx, caster))
+    })
+}
+
+fn ranged_visual(
+    attributes: u32,
+    lookup: impl FnOnce() -> Option<(u32, u32)>,
+) -> Option<(u32, u32)> {
+    (attributes & crate::spell::SPELL_ATTR_USES_RANGED_SLOT != 0)
+        .then(|| lookup().unwrap_or_default())
 }
 
 pub(crate) fn spell_impact(
@@ -629,7 +652,9 @@ pub(super) fn position_interruption(
     spell: u32,
     reason: CastRefusalReason,
 ) {
-    for (audience, packet) in interruption_messages(caster, spell, Some(reason)) {
+    for (audience, packet) in interruption_messages(caster, spell, Some(reason), |spell, code| {
+        super::cast::failure_body(ctx, caster, spell, code)
+    }) {
         deliver(ctx, caster, audience, packet);
     }
 }
@@ -638,6 +663,7 @@ fn interruption_messages(
     caster: u64,
     spell: u32,
     failure: Option<CastRefusalReason>,
+    report: impl FnOnce(u32, u8) -> Vec<u8>,
 ) -> Vec<(EventAudience, Packet)> {
     let mut out = Vec::new();
     // vmangos Spell::cancel and Spell::cast: teardown for everyone, then the caster's result.
@@ -653,7 +679,7 @@ fn interruption_messages(
             EventAudience::Source,
             Packet {
                 opcode: codec::SMSG_CAST_RESULT_OPCODE,
-                body: codec::build_cast_result_failed(spell, super::cast::cast_result(reason)),
+                body: report(spell, super::cast::cast_result(reason)),
             },
         ));
     }
@@ -666,6 +692,7 @@ fn cast_event_messages(
     ammo: Option<(u32, u32)>,
     launch: Option<GoTargets>,
     context: codec::SwingContext,
+    report: impl FnOnce(u32, u8) -> Vec<u8>,
 ) -> Vec<(EventAudience, Packet)> {
     let mut out = Vec::new();
     let kind = match row.kind {
@@ -685,12 +712,13 @@ fn cast_event_messages(
             row.caster_guid,
             row.spell_id,
             CastRefusalReason::from_failure_code(row.failure_reason),
+            report,
         );
     }
     if kind == SpellCastEventKind::Pushback {
         let m = codec::build_spell_delayed(row.caster_guid, row.delay_ms);
         out.push((
-            EventAudience::Everyone,
+            EventAudience::Source,
             message(ServerOpcodeMessage::SMSG_SPELL_DELAYED(Box::new(m))),
         ));
         return out;
@@ -719,7 +747,7 @@ fn cast_event_messages(
         return out;
     }
     if kind == SpellCastEventKind::Start {
-        out.push((EventAudience::Everyone, spell_start(row, ammo, None)));
+        out.push((EventAudience::Everyone, spell_start(row, ammo, None, None)));
         return out;
     }
     if let Some(go_targets) = launch {
@@ -788,10 +816,7 @@ pub(crate) fn fizzle(ctx: &ReducerContext, caster: u64, spell: u32) {
         EventAudience::Source,
         Packet {
             opcode: codec::SMSG_CAST_RESULT_OPCODE,
-            body: codec::build_cast_result_failed(
-                spell,
-                super::cast::cast_result(CastRefusalReason::Fizzle),
-            ),
+            body: super::cast::failure_body(ctx, caster, spell, codec::cast_failure::FIZZLE),
         },
     );
 }
@@ -820,7 +845,12 @@ pub(crate) fn energize_at_impact(
 }
 
 // Spell::SendSpellStart and SendSpellGo put the casting item before the unit GUID.
-fn spell_start(row: &SpellCastEvent, ammo: Option<(u32, u32)>, cast_item: Option<u64>) -> Packet {
+fn spell_start(
+    row: &SpellCastEvent,
+    ammo: Option<(u32, u32)>,
+    cast_item: Option<u64>,
+    destination: Option<(f32, f32, f32)>,
+) -> Packet {
     let mut start = codec::build_spell_start(
         row.caster_guid,
         row.spell_id,
@@ -828,6 +858,9 @@ fn spell_start(row: &SpellCastEvent, ammo: Option<(u32, u32)>, cast_item: Option
         row.target_guid,
         ammo,
     );
+    if let Some(point) = destination {
+        start.targets = codec::with_destination(start.targets, point);
+    }
     if let Some(item) = cast_item {
         start.cast_item = Guid::new(item);
     }
@@ -849,10 +882,17 @@ fn launch_messages(
         EventAudience::Everyone
     };
     if !row.is_completion && !triggered {
-        out.push((start_audience, spell_start(row, ammo, cast_item)));
+        let destination = match &go_targets {
+            GoTargets::Units { ground_point, .. } => *ground_point,
+            _ => None,
+        };
+        out.push((
+            start_audience,
+            spell_start(row, ammo, cast_item, destination),
+        ));
     }
-    // CMSG_CAST_SPELL sends its own instant result. CMSG_USE_ITEM relies on the launch.
-    if !row.client_initiated && !triggered && (row.is_completion || cast_item.is_some()) {
+    // CMSG_CAST_SPELL sends its own instant result. Source delivery requires a player session.
+    if !row.client_initiated && !triggered {
         out.push((
             EventAudience::Source,
             Packet {
@@ -920,8 +960,11 @@ fn spell_go(
     go_targets: GoTargets,
 ) -> wow_world_messages::vanilla::SMSG_SPELL_GO {
     let (caster, spell) = (row.caster_guid, row.spell_id);
+    if lyracore_shared::guid::is_gameobject(row.target_guid) {
+        return codec::build_spell_go(caster, spell, row.target_guid, ammo);
+    }
     match go_targets {
-        GoTargets::Area => codec::build_spell_go_area(caster, spell),
+        GoTargets::Area => codec::build_spell_go_units(caster, spell, 0, ammo, &[]),
         GoTargets::UnitArea(point) => {
             use wow_world_messages::vanilla::SpellCastTargets_SpellCastTargetFlags_Unit;
             let mut go = codec::build_spell_go_dest(caster, spell, point);
@@ -948,7 +991,7 @@ fn spell_go(
             let mut go =
                 codec::build_spell_go_units(caster, spell, row.target_guid, ammo, &results);
             if let Some(point) = ground_point {
-                go.targets = codec::build_spell_go_dest(caster, spell, point).targets;
+                go.targets = codec::with_destination(go.targets, point);
             }
             go
         }
@@ -1043,6 +1086,67 @@ fn periodic_log_outbound(row: &SpellCastEvent, percent_of_max: bool) -> Option<P
 mod tests {
     use super::*;
 
+    fn event_packets(
+        row: &SpellCastEvent,
+        ammo: Option<(u32, u32)>,
+        launch: Option<GoTargets>,
+        context: codec::SwingContext,
+    ) -> Vec<(EventAudience, Packet)> {
+        cast_event_messages(row, ammo, launch, context, codec::build_cast_result_failed)
+    }
+
+    #[test]
+    fn ranged_slot_always_writes_both_projectile_words() {
+        let ranged = crate::spell::SPELL_ATTR_USES_RANGED_SLOT;
+        assert_eq!(ranged_visual(0, || panic!()), None);
+        assert_eq!(ranged_visual(ranged, || None), Some((0, 0)));
+        assert_eq!(ranged_visual(ranged, || Some((0, 26))), Some((0, 26)));
+        let packets = launch_messages(&event(), Some((0, 0)), GoTargets::Area, false, None);
+        for (index, flags) in [(0, 0x22u16), (2, 0x120)] {
+            let body = &packets[index].1.body;
+            assert_eq!(&body[8..10], &flags.to_le_bytes());
+            assert_eq!(&body[body.len() - 8..], &[0; 8]);
+        }
+    }
+
+    #[test]
+    fn pushback_reports_the_full_guid_and_delay_only_to_the_caster() {
+        let mut row = event();
+        row.kind = SpellCastEventKind::Pushback as u8;
+        for delay in [0u32, 800] {
+            row.delay_ms = delay;
+            let packets = event_packets(&row, None, None, Default::default());
+            let [(EventAudience::Source, packet)] = packets.as_slice() else {
+                panic!("expected one private delay")
+            };
+            assert_eq!(packet.opcode, 0x01e2);
+            assert_eq!(
+                packet.body,
+                [&row.caster_guid.to_le_bytes()[..], &delay.to_le_bytes()].concat()
+            );
+        }
+    }
+
+    #[test]
+    fn observers_see_the_same_destination_on_start_and_go() {
+        let mut row = event();
+        row.client_initiated = true;
+        row.target_guid = 2;
+        let targets = GoTargets::Units {
+            results: vec![],
+            reflect_result: 0,
+            ground_point: Some((1., 2., 3.)),
+        };
+        let packets = launch_messages(&row, None, targets, false, None);
+        let [(EventAudience::Peers, start), (EventAudience::Everyone, go)] = packets.as_slice()
+        else {
+            panic!("missing launch")
+        };
+        assert_eq!(&start.body[14..18], &[0x42, 0, 1, 2]);
+        assert_eq!(&start.body[14..], &go.body[12..]);
+        assert_eq!(start.body.len(), 30);
+    }
+
     #[test]
     fn channel_targets_use_full_guids_in_cast_order_and_skip_an_empty_list() {
         let caster = 0x1234_5678_9abc_def0u64;
@@ -1131,15 +1235,12 @@ mod tests {
     fn zero_damage_still_logs_absorption_and_resistance() {
         let mut row = event();
         row.kind = SpellCastEventKind::ProcLog as u8;
-        assert!(
-            cast_event_messages(&row, None, Some(GoTargets::Unit), Default::default()).is_empty()
-        );
+        assert!(event_packets(&row, None, Some(GoTargets::Unit), Default::default()).is_empty());
         for (damage, absorbed, resisted) in [(1, 0, 0), (0, 1, 0), (0, 0, 1)] {
             row.damage = damage;
             row.absorbed = absorbed;
             row.resisted = resisted;
-            let packets =
-                cast_event_messages(&row, None, Some(GoTargets::Unit), Default::default());
+            let packets = event_packets(&row, None, Some(GoTargets::Unit), Default::default());
             assert_eq!(packets.len(), 1);
             assert_eq!(packets[0].1.opcode, 0x0250);
             assert!(matches!(packets[0].0, EventAudience::Everyone));
@@ -1183,7 +1284,7 @@ mod tests {
         damage.caster_guid = CASTER;
         damage.target_guid = DRAINED;
         damage.damage = 30;
-        let packets = cast_event_messages(&damage, None, None, Default::default());
+        let packets = event_packets(&damage, None, None, Default::default());
         assert_eq!(packets.len(), 1);
         assert_eq!(packets[0].1.opcode, 0x0250, "SMSG_SPELLNONMELEEDAMAGELOG");
         // Packed target and attacker guids, spell, damage, school, absorbed, resisted, periodic.
@@ -1198,7 +1299,7 @@ mod tests {
         heal.caster_guid = CASTER;
         heal.target_guid = CASTER;
         heal.healed = 0;
-        let packets = cast_event_messages(&heal, None, None, Default::default());
+        let packets = event_packets(&heal, None, None, Default::default());
         assert_eq!(packets.len(), 1, "a heal of 0 is logged too");
         assert_eq!(packets[0].1.opcode, 0x0150, "SMSG_SPELLHEALLOG");
         assert_eq!(&packets[0].1.body[..4], &[1, CASTER as u8, 1, CASTER as u8]);
@@ -1210,7 +1311,7 @@ mod tests {
         row.kind = SpellCastEventKind::ProcLog as u8;
         row.target_guid = 9;
         row.healed = 120;
-        let opcodes: Vec<_> = cast_event_messages(&row, None, None, Default::default())
+        let opcodes: Vec<_> = event_packets(&row, None, None, Default::default())
             .iter()
             .map(|(_, packet)| packet.opcode)
             .collect();
@@ -1226,7 +1327,7 @@ mod tests {
         row.cooldown_ms = 0;
         row.blocked_amount = 14;
         row.strike_swing_report = StrikeSwingReport::WithoutDamage as u8;
-        let packets = cast_event_messages(&row, None, Some(GoTargets::Unit), Default::default());
+        let packets = event_packets(&row, None, Some(GoTargets::Unit), Default::default());
         let opcodes: Vec<_> = packets.iter().map(|(_, packet)| packet.opcode).collect();
         assert_eq!(
             opcodes,
@@ -1250,8 +1351,7 @@ mod tests {
             StrikeSwingReport::WithoutDamage,
         ] {
             row.strike_swing_report = report as u8;
-            let packets =
-                cast_event_messages(&row, None, Some(GoTargets::Unit), Default::default());
+            let packets = event_packets(&row, None, Some(GoTargets::Unit), Default::default());
             let opcodes: Vec<_> = packets.iter().map(|(_, packet)| packet.opcode).collect();
             assert_eq!(opcodes, [codec::SMSG_CAST_RESULT_OPCODE, 0x0132, 0x014a]);
             // The four trailing words are victim state, attacker state, spell and block.
@@ -1269,11 +1369,10 @@ mod tests {
         row.cooldown_ms = 0;
         row.swing_hit_info = 3;
         row.strike_swing_report = StrikeSwingReport::WithoutDamage as u8;
-        let opcodes: Vec<_> =
-            cast_event_messages(&row, None, Some(GoTargets::Unit), Default::default())
-                .iter()
-                .map(|(_, packet)| packet.opcode)
-                .collect();
+        let opcodes: Vec<_> = event_packets(&row, None, Some(GoTargets::Unit), Default::default())
+            .iter()
+            .map(|(_, packet)| packet.opcode)
+            .collect();
         assert_eq!(opcodes, [codec::SMSG_CAST_RESULT_OPCODE, 0x0132, 0x014a]);
     }
 
@@ -1283,12 +1382,51 @@ mod tests {
         row.spell_id = 2983;
         row.cooldown_ms = 300_000;
         row.client_initiated = true;
-        let packets = cast_event_messages(&row, None, Some(GoTargets::Unit), Default::default());
+        let packets = event_packets(&row, None, Some(GoTargets::Unit), Default::default());
         assert!(packets.iter().any(|(audience, packet)| matches!(
             audience,
             EventAudience::Everyone
         ) && packet.opcode == 0x0132));
         assert!(packets.iter().all(|(_, packet)| packet.opcode != 0x0134));
+    }
+
+    #[test]
+    fn drawing_kit_hits_the_rune_even_when_the_unit_effect_targets_self() {
+        let mut row = event();
+        row.spell_id = 12304;
+        row.target_guid = 0xf110_0000_0000_0001;
+        let packets = launch_messages(
+            &row,
+            None,
+            GoTargets::Units {
+                results: vec![(row.caster_guid, None)],
+                reflect_result: 0,
+                ground_point: None,
+            },
+            false,
+            Some(0x4000_0000_0000_0021),
+        );
+        let (_, go) = packets.last().unwrap();
+        let mut hit = vec![1];
+        hit.extend(row.target_guid.to_le_bytes());
+        hit.extend([0, 0, 8, 0xc1, 1, 0x10, 0xf1]);
+        assert!(go.body.ends_with(&hit));
+    }
+
+    #[test]
+    fn an_instant_player_launch_without_a_prelude_acknowledges_before_go() {
+        let row = event();
+        let packets = launch_messages(&row, None, GoTargets::Unit, false, None);
+        let [(EventAudience::Everyone, start), (EventAudience::Source, result), (EventAudience::Everyone, go)] =
+            packets.as_slice()
+        else {
+            panic!("expected one private result")
+        };
+        assert_eq!(
+            [start.opcode, result.opcode, go.opcode],
+            [0x131, 0x130, 0x132]
+        );
+        assert_eq!(result.body, codec::build_cast_result_ok(row.spell_id));
     }
 
     #[test]
@@ -1390,7 +1528,7 @@ mod tests {
         let mut row = event();
         row.target_guid = 9;
         row.damage = 40;
-        let opcodes: Vec<_> = cast_event_messages(&row, None, None, Default::default())
+        let opcodes: Vec<_> = event_packets(&row, None, None, Default::default())
             .iter()
             .map(|(_, packet)| packet.opcode)
             .collect();
@@ -1412,8 +1550,7 @@ mod tests {
             (crate::spell::CAST_MISS_IMMUNE, 7),
         ] {
             row.miss_info = miss_info;
-            let packets =
-                cast_event_messages(&row, None, Some(GoTargets::Unit), Default::default());
+            let packets = event_packets(&row, None, Some(GoTargets::Unit), Default::default());
             let opcodes: Vec<_> = packets.iter().map(|(_, packet)| packet.opcode).collect();
             assert_eq!(opcodes, [0x0131, 0x0132], "START to peers, then the GO");
             assert!(matches!(packets[0].0, EventAudience::Peers));
@@ -1542,7 +1679,8 @@ mod tests {
             CastRefusalReason::NotBehind,
             CastRefusalReason::CasterNotInFront,
         ] {
-            let packets = interruption_messages(7, 1776, Some(reason));
+            let packets =
+                interruption_messages(7, 1776, Some(reason), codec::build_cast_result_failed);
             assert_eq!(packets.len(), 2);
             assert!(matches!(packets[0].0, EventAudience::Everyone));
             assert_eq!(packets[0].1.opcode, 0x02A6);
@@ -1557,7 +1695,7 @@ mod tests {
         row.kind = SpellCastEventKind::Interrupt as u8;
         row.is_interrupted = true;
         row.failure_reason = CastRefusalReason::OutOfRange.failure_code();
-        let packets = cast_event_messages(&row, None, Some(GoTargets::Unit), Default::default());
+        let packets = event_packets(&row, None, Some(GoTargets::Unit), Default::default());
         assert_eq!(packets.len(), 2);
         assert!(matches!(packets[0].0, EventAudience::Everyone));
         assert_ne!(packets[0].1.opcode, codec::SMSG_CAST_RESULT_OPCODE);
@@ -1574,7 +1712,7 @@ mod tests {
         let mut row = event();
         row.kind = SpellCastEventKind::Interrupt as u8;
         row.is_interrupted = true;
-        let packets = cast_event_messages(&row, None, Some(GoTargets::Unit), Default::default());
+        let packets = event_packets(&row, None, Some(GoTargets::Unit), Default::default());
         assert_eq!(packets.len(), 1);
         assert!(matches!(packets[0].0, EventAudience::Everyone));
     }

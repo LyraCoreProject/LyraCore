@@ -111,12 +111,16 @@ fn mounted(slot: ItemSlot) -> bool {
     is_equipped_bag_slot(slot.slot) || slot.bank_socket()
 }
 
-/// Player::CanUnequipItem guards both sides of a swap and even a partial destroy.
-fn check_unequip(
+/// CanStoreItem and CanBankItem also refuse loose items holding temporary loot.
+/// CanUnequipItem checks worn items even for a partial destroy.
+pub(crate) fn check_unequip(
     ctx: &ReducerContext,
     item: &ItemInstance,
     swapping_bags: bool,
 ) -> Result<(), ItemRefusal> {
+    if crate::loot::has_temporary_loot(ctx, item.guid) {
+        return Err(ItemRefusal::AlreadyLooted);
+    }
     if item.slot > BAG_SLOT_END_INCL && !item.address().bank_socket() {
         return Ok(());
     }
@@ -166,7 +170,9 @@ pub(crate) fn apply_item_destroy(
         .entry()
         .find(item.entry)
         .ok_or(ItemRefusal::ItemNotFound)?;
-    check_unequip(ctx, &item, false)?;
+    if item.slot <= BAG_SLOT_END_INCL || item.address().bank_socket() {
+        check_unequip(ctx, &item, false)?;
+    }
     if template.item_flags & 0x20 != 0 {
         return Err(ItemRefusal::Indestructible);
     }
@@ -986,14 +992,35 @@ fn has_proficiency(
     character: &crate::WorldEntity,
     template: &crate::ItemTemplate,
 ) -> bool {
-    use lyracore_shared::item::item_class::{ARMOR, WEAPON};
-    if template.inventory_type == invtype::RELIC || !matches!(template.class, ARMOR | WEAPON) {
-        return true;
+    item_proficiency(
+        template,
+        |line| crate::skill::skill_value(ctx, character.guid, line, false),
+        || {
+            Proficiency::from_spellbook(character.class(), |spell_id| {
+                crate::spell::knows_spell(ctx, character.guid, spell_id)
+            })
+        },
+    )
+}
+
+// GetProficiencySkill has exceptions that the client weapon mask cannot express.
+fn item_proficiency(
+    template: &crate::ItemTemplate,
+    skill: impl FnOnce(u32) -> u32,
+    learned: impl FnOnce() -> Proficiency,
+) -> bool {
+    use lyracore_shared::item::{item_class, weapon_subclass};
+    match (template.class, template.subclass) {
+        (item_class::WEAPON, weapon_subclass::FISHING_POLE) => {
+            skill(crate::skill::skill_line::FISHING) != 0
+        }
+        (item_class::WEAPON, 17) => skill(253) != 0, // Assassination
+        (item_class::ARMOR, _) if template.inventory_type == invtype::RELIC => true,
+        (item_class::WEAPON, 0..=8 | 10 | 13 | 15 | 16 | 18 | 19) | (item_class::ARMOR, _) => {
+            learned().can_equip(template.class, template.subclass)
+        }
+        _ => true,
     }
-    Proficiency::from_spellbook(character.class(), |spell_id| {
-        crate::spell::knows_spell(ctx, character.guid, spell_id)
-    })
-    .can_equip(template.class, template.subclass)
 }
 
 /// vmangos `Player::CanUseItem`: the class and race masks, the required skill and its rank, the
@@ -1349,9 +1376,6 @@ fn store_item(
         bank_access(ctx, player_guid)?;
     }
     check_unequip(ctx, &src, false)?;
-    if crate::loot::has_generated_loot(ctx, src.guid) {
-        return Err(ItemRefusal::AlreadyLooted);
-    }
     let template = ctx
         .db
         .game_item_template()
@@ -2044,6 +2068,23 @@ impl BankTransfer {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fishing_poles_and_spears_check_their_skill_even_without_a_template_requirement() {
+        let mut weapon = crate::ItemTemplate::blank(6256, "Fishing Pole");
+        weapon.class = 2;
+        let check = |weapon: &crate::ItemTemplate, known| {
+            super::item_proficiency(weapon, |line| u32::from(line == known), || panic!())
+        };
+        weapon.subclass = 20;
+        assert!(!check(&weapon, 0));
+        assert!(check(&weapon, 356));
+        weapon.subclass = 17;
+        assert!(!check(&weapon, 356));
+        assert!(check(&weapon, 253));
+        weapon.subclass = 11;
+        assert!(check(&weapon, 0));
+    }
+
     #[test]
     fn equipment_refusals_distinguish_class_skill_and_level() {
         use super::equipment_refusal;
