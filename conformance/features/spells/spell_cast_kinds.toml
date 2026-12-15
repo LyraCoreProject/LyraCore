@@ -3234,3 +3234,9 @@ description = "The fatal blow never raises the kill event on its dealer. Spinal 
 path = "module/src/combat/death.rs"
 symbol = "kill_creature_with_attribution"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp#L1102-L1104"
+
+[[known_gaps]]
+description = "The zero-visual dummy filter also skips scripted effects. Brittle Armor and Mercurial Shield retain their stacks and six Rockbiter weapon procs lose their threat."
+path = "module/src/spell/proc.rs"
+symbol = "placeholder"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp#L4548-L4560"
