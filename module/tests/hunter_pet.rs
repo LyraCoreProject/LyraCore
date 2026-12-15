@@ -869,6 +869,9 @@ fn a_dead_pet_answers_neither_call_pet_nor_world_entry() {
     assert_eq!(pet_happiness(&shard), 367_000);
     assert!(live_pet(&shard).is_none());
     assert_eq!(presence(&shard), DEAD);
+    make_tame_call_pet(&shard);
+    advance_seconds(&shard, 2);
+    assert_cast_refused(&shard, "already has a pet");
     bind_session(&shard);
     relog(&shard);
     assert!(pet_body(&shard, hunter_pet).is_none());
