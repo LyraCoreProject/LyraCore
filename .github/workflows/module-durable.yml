@@ -30,20 +30,19 @@ concurrency:
 permissions:
   contents: read
 
-# A PR runs these jobs once, when the full-ci label is added, because each Boat VM counts against
-# the plan's start limits. Later pushes skip them; remove the label and add it again to rerun them.
-# Pushes to main run them on GitHub's runners.
+# A PR runs these jobs once, when the full-ci label is added, because they take about half an hour.
+# Later pushes skip them; remove the label and add it again to rerun them. Pushes to main run them too.
 jobs:
   durable:
     if: >-
       github.event_name == 'push' ||
       (github.event.action == 'labeled' && github.event.label.name == 'full-ci')
-    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || 'boat-large' }}
-    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1]
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,7 +84,7 @@ jobs:
         run: cargo test -p lyracore-module --test gm_level -- --ignored
 
       # Each test owns a standalone process; one thread per core keeps memory use in bounds.
-      - name: Run the durable suite, shard ${{ matrix.shard }} of 2
+      - name: Run the durable suite, shard ${{ matrix.shard }} of 4
         id: durable-suite
         run: |
           mapfile -t targets < <(python3 scripts/durable-test-targets.py "${{ matrix.shard }}")

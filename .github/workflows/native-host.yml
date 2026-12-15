@@ -29,9 +29,8 @@ permissions:
 env:
   HOST_CHECKOUT: .lyracore/native-host/SpacetimeDB
 
-# A PR runs these jobs once, when the full-ci label is added, because each Boat VM counts against
-# the plan's start limits. Later pushes skip them; remove the label and add it again to rerun them.
-# Pushes to main run them on GitHub's runners.
+# A PR runs these jobs once, when the full-ci label is added, because they take about half an hour.
+# Later pushes skip them; remove the label and add it again to rerun them. Pushes to main run them too.
 jobs:
   host:
     if: >-
@@ -137,7 +136,7 @@ jobs:
       github.event_name == 'push' ||
       (github.event.action == 'labeled' && github.event.label.name == 'full-ci')
     needs: [host, module]
-    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || 'boat-large' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

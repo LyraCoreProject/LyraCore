@@ -5,7 +5,9 @@
   ],
   "job_seconds": [
     57,
-    13
+    13,
+    0,
+    0
   ],
   "target_seconds": {
     "account_ownership": 3,

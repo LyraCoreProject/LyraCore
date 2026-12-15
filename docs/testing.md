@@ -1,8 +1,8 @@
 # Testing
 
-Rust and Runtime Scripts run on draft pull requests, forks included, on GitHub's runners. Module
-durable and the Native Host checks run on Boat VMs, which the plan limits by starts, so a PR runs
-them once, when the `full-ci` label is added, subject to the path filters in the workflows. Later
+Every check runs on GitHub's runners. Rust and Runtime Scripts run on draft pull requests, forks
+included. Module durable and the Native Host checks take about half an hour, so a PR runs them
+once, when the `full-ci` label is added, subject to the path filters in the workflows. Later
 pushes skip them; to run them on a new head, remove the label and add it again. This page tells you
 how to reproduce a CI failure: run the failing step from the workflow, not every command. A green
 unit tier does not prove the durable tier, and neither proves what a real client shows.
