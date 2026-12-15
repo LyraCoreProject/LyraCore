@@ -9,7 +9,7 @@ Each pair had identical invariant sequences and neither run had a violation or a
 | Creatures 1, 2, 4, 5 | No creature spell-list deadline on the bound fixtures. Checked the existing combat, XP and loot invariants and direct guaranteed loot. |
 | Creature 3 | Neither run has a timed 316 or 323. Opening START of immediate slot 10452 and its GO 1,270 or 1,222 ms into aggro allow starts at −930 or −978 ms given 2,200 ms duration. Both fit inside the opening. Taking these as possible engagement times puts 10733 at 10,674 or 8,265 ms into combat, inside 7,600–14,400 ms. A competing 10733 overlaps the repeat window of 10452 in both runs. The ready slot can resume after that cast. |
 | Spell 1 | Aura 20914 appears and clears after 300 seconds within tolerance. |
-| Spell 2 | Noncritical heals of 193 and 181 both fit 170–194. |
+| Spell 2 | Noncritical heals of 193 and 181 both fit 170–195. |
 | Spell 3 | Hit with positive damage versus miss reason 1 without damage. The target's 17052 is observed in one run. In the other the observation ends before the latest eligible start. No absence verdict is due. |
 | Spell 4 | Dispel removes 3409. |
 | Spell 5 | Effect 97 binds the newly created 15186. |

@@ -1,0 +1,199 @@
+scenario	result	first	repeat	slot checks
+census_creature_001_8596	clear	-	-	0
+census_creature_002_1412	clear	-	-	0
+census_creature_003_7037	clear	-	-	4
+census_creature_004_2652	clear	-	-	0
+census_creature_005_5286	clear	-	-	0
+census_creature_006_1224	clear	-	-	0
+census_creature_007_3792	unresolved	unchecked opening	unchecked opening	2
+census_creature_008_3114	unresolved	unchecked initial	unchecked initial	4
+census_creature_009_2605	unresolved	unchecked initial	unchecked anchor	5
+census_creature_010_12277	clear	-	-	0
+census_creature_011_1418	unresolved	unchecked initial	unchecked initial	4
+census_creature_012_61	unresolved	unchecked anchor	unchecked anchor	2
+census_creature_013_15498	clear	-	-	0
+census_creature_014_4007	unresolved	unchecked anchor	unchecked anchor	2
+census_creature_015_694	unresolved	unchecked anchor	unchecked anchor	2
+census_creature_016_3458	unresolved	unchecked initial	unchecked initial	4
+census_creature_017_5481	unresolved	unchecked initial	unchecked initial	4
+census_creature_018_11797	clear	-	-	0
+census_creature_019_8546	unresolved	unchecked initial	unchecked initial	4
+census_creature_020_7132	unresolved	unchecked opening	unchecked opening	2
+census_creature_021_5425	clear	-	-	0
+census_creature_022_1848	unresolved	unchecked opening	unchecked opening	2
+census_creature_023_2963	unresolved	-	unchecked anchor	3
+census_creature_024_2560	unresolved	unchecked initial	unchecked initial	4
+census_creature_025_3446	clear	-	-	0
+census_creature_026_205	unresolved	unchecked initial	unchecked opening	3
+census_creature_027_15677	clear	-	-	0
+census_creature_028_2025	clear	-	-	0
+census_creature_029_9779	clear	-	-	0
+census_creature_030_2971	clear	-	-	0
+census_creature_031_5356	unresolved	unchecked initial	unchecked initial	4
+census_creature_032_5863	clear	-	-	0
+census_creature_033_215	unresolved	unchecked anchor	unchecked anchor	2
+census_creature_034_1547	clear	-	-	0
+census_creature_035_11913	clear	-	-	2
+census_creature_036_2925	clear	-	-	0
+census_creature_037_2354	clear	-	-	0
+census_creature_038_10659	clear	-	-	0
+census_creature_039_2567	clear	-	-	4
+census_creature_040_4032	clear	-	-	2
+census_creature_041_768	clear	-	-	0
+census_creature_042_3127	clear	-	-	0
+census_creature_043_7858	unresolved	unchecked initial	unchecked initial	4
+census_creature_044_1109	unresolved	unchecked initial	unchecked anchor	3
+census_creature_045_548	clear	-	-	2
+census_creature_046_2650	clear	-	-	0
+census_creature_047_8553	unresolved	unchecked initial	unchecked initial	4
+census_creature_048_1043	clear	-	-	2
+census_creature_049_4729	unresolved	unchecked initial	unchecked initial	4
+census_creature_050_117	clear	-	-	0
+census_creature_051_2413	clear	-	-	0
+census_creature_052_5276	clear	-	-	0
+census_creature_053_2170	unresolved	unchecked initial	unchecked initial	4
+census_creature_054_10302	clear	-	-	0
+census_creature_055_677	unresolved	unchecked opening	unchecked opening	2
+census_creature_056_2831	unresolved	unchecked initial	unchecked initial	4
+census_creature_057_4382	clear	-	-	0
+census_creature_058_3471	clear	-	-	0
+census_creature_059_14432	unresolved	unchecked initial	unchecked initial	4
+census_creature_060_7111	clear	-	-	6
+census_creature_061_9316	clear	-	-	0
+census_creature_062_1121	unresolved	unchecked initial	unchecked initial	4
+census_creature_063_3817	clear	-	-	0
+census_creature_064_8219	unresolved	unchecked opening	unchecked opening	2
+census_creature_065_4385	clear	-	-	0
+census_creature_066_7034	unresolved	unchecked initial	unchecked initial	6
+census_creature_067_473	unresolved	unchecked opening	unchecked opening	2
+census_creature_068_16435	clear	-	-	0
+census_creature_069_2530	clear	-	-	0
+census_creature_070_2323	clear	-	-	0
+census_creature_071_3283	unresolved	unchecked initial	unchecked initial	6
+census_creature_072_2778	clear	-	-	0
+census_creature_073_8296	unresolved	unchecked opening	unchecked opening	2
+census_creature_074_1804	clear	-	-	0
+census_creature_075_7166	clear	-	-	0
+census_creature_076_2850	clear	-	-	0
+census_creature_077_80	clear	-	-	0
+census_creature_078_3664	clear	-	-	2
+census_creature_079_11036	clear	-	-	0
+census_creature_080_213	clear	-	-	0
+census_creature_081_118	clear	-	-	0
+census_creature_082_8529	unresolved	unchecked initial	unchecked initial	4
+census_creature_083_7157	unresolved	unchecked initial	unchecked initial	4
+census_creature_084_5787	clear	-	-	0
+census_creature_085_1142	clear	-	-	0
+census_creature_086_1689	clear	-	-	0
+census_creature_087_4027	clear	-	-	4
+census_creature_088_4635	clear	-	-	2
+census_creature_089_6006	unresolved	unchecked initial	unchecked initial	4
+census_creature_090_123	clear	-	-	0
+census_creature_091_8667	unresolved	unchecked initial	unchecked initial	4
+census_creature_092_9167	unresolved	unchecked initial	unchecked initial	6
+census_creature_093_524	clear	-	-	0
+census_creature_094_781	unresolved	unchecked initial	unchecked initial	6
+census_creature_095_4841	clear	-	-	0
+census_creature_096_3783	clear	-	-	0
+census_creature_097_1082	clear	-	-	0
+census_creature_098_10647	clear	-	-	4
+census_creature_099_4714	clear	-	-	0
+census_creature_100_12941	clear	-	-	0
+census_spell_001_20914	clear	-	-	0
+census_spell_002_8004	clear	-	-	0
+census_spell_003_14290	clear	-	-	2
+census_spell_004_4987	clear	-	-	0
+census_spell_005_24696	clear	-	-	0
+census_spell_006_15632	clear	-	-	2
+census_spell_007_25974	clear	-	-	0
+census_spell_008_18234	clear	-	-	0
+census_spell_009_2555	clear	-	-	0
+census_spell_010_19882	clear	-	-	0
+census_spell_011_18397	clear	-	-	0
+census_spell_012_691	clear	-	-	0
+census_spell_013_16695	clear	-	-	0
+census_spell_015_14283	clear	-	-	2
+census_spell_016_3947	clear	-	-	0
+census_spell_017_15866	clear	-	-	0
+census_spell_018_9970	clear	-	-	0
+census_spell_019_2553	clear	-	-	0
+census_spell_020_15294	clear	-	-	0
+census_spell_021_24352	clear	-	-	0
+census_spell_022_17432	clear	-	-	0
+census_spell_023_23469	clear	-	-	0
+census_spell_025_19740	clear	-	-	0
+census_spell_026_2667	clear	-	-	0
+census_spell_027_18422	clear	-	-	0
+census_spell_028_18560	clear	-	-	0
+census_spell_029_10717	clear	-	-	0
+census_spell_030_6390	unresolved	unchecked initial	unchecked initial	4
+census_spell_031_6364	unresolved	unchecked initial	unchecked initial	4
+census_spell_032_24733	unresolved	unchecked party	unchecked party	0
+census_spell_033_10013	clear	-	-	0
+census_spell_034_15296	clear	-	-	0
+census_spell_035_19699	clear	-	-	0
+census_spell_036_18441	clear	-	-	0
+census_spell_037_19669	clear	-	-	0
+census_spell_038_8117	clear	-	-	0
+census_spell_039_2394	clear	-	-	0
+census_spell_040_3383	clear	-	-	0
+census_spell_041_15975	clear	-	-	0
+census_spell_042_10630	clear	-	-	0
+census_spell_043_13484	clear	-	-	0
+census_spell_044_6805	clear	-	-	0
+census_spell_045_20282	unresolved	unchecked opening	unchecked initial	3
+census_spell_046_23679	clear	-	-	0
+census_spell_047_24245	clear	-	-	0
+census_spell_048_5246	unresolved	unchecked initial,unchecked delay	unchecked initial,unchecked delay	4
+census_spell_049_20427	clear	-	-	0
+census_spell_050_3761	clear	-	-	0
+census_spell_051_6780	clear	-	-	2
+census_spell_052_3977	clear	-	-	0
+census_spell_053_18439	clear	-	-	0
+census_spell_054_19878	clear	-	-	0
+census_spell_055_26439	clear	-	-	0
+census_spell_056_19157	clear	-	-	0
+census_spell_057_19187	clear	-	-	0
+census_spell_058_20069	clear	-	-	0
+census_spell_059_8972	unresolved	unchecked initial	unchecked initial	4
+census_spell_060_18452	clear	-	-	0
+census_spell_061_21944	clear	-	-	0
+census_spell_062_18563	clear	-	-	0
+census_spell_063_23248	clear	-	-	0
+census_spell_064_9472	clear	-	-	0
+census_spell_065_2169	clear	-	-	0
+census_spell_066_18809	clear	-	-	2
+census_spell_067_15255	clear	-	-	0
+census_spell_068_9785	clear	-	-	0
+census_spell_069_26407	clear	-	-	0
+census_spell_070_2944	clear	-	-	2
+census_spell_071_11349	clear	-	-	0
+census_spell_072_10300	clear	-	-	0
+census_spell_073_26427	clear	-	-	0
+census_spell_074_9933	clear	-	-	0
+census_spell_075_21149	clear	-	-	0
+census_spell_076_6129	clear	-	-	0
+census_spell_077_20269	clear	-	-	0
+census_spell_078_1244	clear	-	-	0
+census_spell_079_10201	unresolved	unchecked initial	unchecked anchor	3
+census_spell_080_9752	clear	-	-	0
+census_spell_081_8131	clear	-	-	2
+census_spell_082_26677	clear	-	-	0
+census_spell_083_7651	clear	-	-	2
+census_spell_084_26265	clear	-	-	0
+census_spell_085_1123	clear	-	-	0
+census_spell_086_13554	clear	-	-	2
+census_spell_087_23712	clear	-	-	0
+census_spell_088_10005	clear	-	-	0
+census_spell_089_3502	clear	-	-	0
+census_spell_090_12083	clear	-	-	0
+census_spell_091_9972	clear	-	-	0
+census_spell_092_8334	clear	-	-	0
+census_spell_093_14752	clear	-	-	0
+census_spell_094_20431	clear	-	-	0
+census_spell_095_18805	clear	-	-	0
+census_spell_096_23246	clear	-	-	0
+census_spell_097_18497	clear	-	-	0
+census_spell_098_7931	clear	-	-	0
+census_spell_099_20709	clear	-	-	0
+census_spell_100_10600	clear	-	-	0
