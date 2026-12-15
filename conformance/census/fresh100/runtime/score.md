@@ -41,3 +41,7 @@ See the [database audit](README.md#dependency-and-database-audit) for the scope 
 ## Could the missing stance passive reverse the two packets?
 
 No. In the eight warrior draws with immediate lethal hits, the first hit in each capture landed and killed the same mapped victim. Spell 21156 supplies a −20% threat modifier. At `bc966a53a`, `module/src/threat.rs:368–388` scales the threat amount. It does not change the rolled damage, the tap or the synchronous call order. The damage call enters death processing and emits 501 there (`module/src/combat/death.rs:290`). The impact log follows damage resolution (`module/src/spell/cast/impact.rs:761–787`). For comparison, `Spells/Spell.cpp:1429,1456` logs damage before applying it. The other stance-dependent possibility, a later change of aggro, cannot move a damage log ahead of the death of that same target on the same hit. The eight ordering verdicts stand. This argument does not resolve the multi-attacker draw.
+
+## Draw 9 evidence note
+
+The [packet comparison](packets/009.md) shows opcode 632 in one reference opening and in the Core offer window. This could be a random ambient sound. The saved Core observation lacks its body, so the sound ID and source cannot be verified. The published mismatch remains unchanged pending source review. The [other packet comparisons](packets/) use three-digit draw numbers and the original first valid attempts.
