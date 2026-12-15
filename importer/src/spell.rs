@@ -2301,6 +2301,7 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
             T_TARGET_ANY
         }
         E_KNOCK_BACK if s.id == 28337 && target_a == 25 => T_TARGET_ANY,
+        E_DISPEL if target_a == 25 => T_TARGET_ANY,
         E_DUEL | E_CAST_FRIEND_OR_FOE => T_TARGET_ANY,
         _ => target,
     };
@@ -5009,6 +5010,27 @@ pub(crate) mod tests {
             } else {
                 assert_eq!((row.kind, row.p1), (E_SCRIPTED, effect));
             }
+        }
+    }
+
+    #[test]
+    fn dispels_keep_the_distinction_between_unit_enemy_and_ally() {
+        for (id, raw, target) in [
+            (527, 25, T_TARGET_ANY),
+            (19505, 25, T_TARGET_ANY),
+            (370, 6, T_TARGET_ENEMY),
+            (1152, 21, T_TARGET_ALLY),
+        ] {
+            let mut dbc = fixture_tables();
+            dbc.spells = vec![Spell {
+                id,
+                name: "Dispel".into(),
+                effect: [38, 0, 0],
+                implicit_target_a: [raw, 0, 0],
+                ..Default::default()
+            }];
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            assert_eq!(first_effect(&rows, id).target, target, "spell {id}");
         }
     }
 

@@ -519,6 +519,7 @@ pub(crate) fn backfill_dbc_form_sets(ctx: &ReducerContext) -> u64 {
     index(accessor = by_kind, btree(columns = [kind])),
     index(accessor = by_trigger_spell, btree(columns = [trigger_spell]))
 )]
+#[derive(Clone)]
 pub struct SpellEffect {
     #[primary_key]
     pub id: u64, // Deterministic id = (spell_id << 2) | effect_index.

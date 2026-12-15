@@ -40,6 +40,62 @@ const MISS_EVADE: u8 = 6;
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn chain_lightning_reduces_the_spell_power_bonus_on_each_jump() {
+    use lyracore_shared::spell::taxonomy::{A_MOD_DAMAGE_DONE_FLAT, P_SCHOOL_MASK, T_SELF};
+    let (shard, wolves) = stage("enemy-chain-power");
+    const POWER: u32 = 5_133_203;
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &POWER),
+            ("name", &"Nature power"),
+            ("duration_ms", &60000),
+            ("equipped_item_class", &-1),
+            ("gcd_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(POWER, 0)),
+            ("spell_id", &POWER),
+            ("kind", &A_MOD_DAMAGE_DONE_FLAT),
+            ("target", &T_SELF),
+            ("base_points", &100),
+            ("p_0", &NATURE),
+            ("p_0_kind", &P_SCHOOL_MASK),
+        ],
+    );
+    shard.assert_call("debug_force_cast", &["1", &POWER.to_string()]);
+    insert_chain(
+        &shard,
+        421,
+        E_DAMAGE,
+        &[
+            ("school_mask", &NATURE),
+            ("damage_class", &DAMAGE_CLASS_MAGIC),
+            ("family_name", &11),
+            ("family_flags", &2),
+            (
+                "cast_flags",
+                &(CAST_FLAG_IGNORE_RESISTANCES | CAST_FLAG_ALWAYS_HIT | CAST_FLAG_CANNOT_CRIT),
+            ),
+        ],
+        &[("base_points", &11), ("bonus_coefficient", &1.0)],
+    );
+    cast_and_land(&shard, 421, wolves[0]);
+    let damage = wolves.map(|wolf| {
+        let rows = shard.query_rows(&format!(
+            "SELECT health FROM game_world_entity WHERE guid = {wolf}"
+        ));
+        WOLF_HEALTH - number::<u32>(&rows[0], "health")
+    });
+    // Base 11, 7, 5 plus spell power 100, 70, 49.
+    assert_eq!(damage, [111, 77, 54, 0]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn chain_lightning_jumps_from_its_target_to_two_more_enemies() {
     let (shard, wolves) = stage("enemy-chain-lightning");
 
