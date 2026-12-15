@@ -123,7 +123,8 @@ fn patch_name(patch: u32) -> &'static str {
     }
 }
 
-fn server_motd(ctx: &ReducerContext, guid: u64) -> String {
+// World.cpp:487 builds the greeting once for both login and .server motd.
+pub(super) fn configured_motd(ctx: &ReducerContext) -> String {
     use crate::package_config::game_package_config;
     let welcome = ctx
         .db
@@ -136,6 +137,10 @@ fn server_motd(ctx: &ReducerContext, guid: u64) -> String {
             |row| row.value,
         );
     let patch = patch_name(crate::realm_chat::level_setting(ctx, "WowPatch", 10));
+    format!("{welcome}\n{patch} is now live!")
+}
+
+fn server_motd(ctx: &ReducerContext, guid: u64) -> String {
     let mut template = "Current Message of the day: \n%s".to_owned();
     super::locale::apply(
         ctx,
@@ -144,7 +149,7 @@ fn server_motd(ctx: &ReducerContext, guid: u64) -> String {
         56,
         &mut template,
     );
-    let mut reply = template.replacen("%s", &format!("{welcome}\n{patch} is now live!"), 1);
+    let mut reply = template.replacen("%s", &configured_motd(ctx), 1);
     // PSendSysMessage formats into a 2048-byte buffer including the terminator.
     reply.truncate(reply.floor_char_boundary(2047));
     reply
