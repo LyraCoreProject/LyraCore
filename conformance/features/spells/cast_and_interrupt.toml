@@ -2547,3 +2547,15 @@ rung = "durable_module"
 path = "module/tests/conformance/cast_rules.rs"
 function = "ordinary_mount_auras_acknowledge_both_transitions_once"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Opening an inventory lock adds the caster to the hit list even without a unit effect."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "launch_targets"
+evidence = "vmangos d9173eca Spell.cpp:4625-4648 and draw 99."
+
+[[known_gaps]]
+description = "Seated food installs its own aura before the child buff, reversing slots and durations."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "run_spell_effects"
+evidence = "vmangos d9173eca Spell.cpp:1744-1808 and draw 8."
