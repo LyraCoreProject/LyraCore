@@ -33,12 +33,6 @@ path = "module/src/creatures/pet_training.rs"
 function = "wolf_family_passives_match_the_recorded_stable_and_action_bar_order"
 rung = "unit"
 
-[[known_gaps]]
-description = "Tier 1 compares the high words of the retrieved pet GUID and its owner’s summon link as raw values. The shard assigns a fresh pet GUID on retrieval."
-path = "module/src/native/stable.rs"
-symbol = "receive"
-evidence = "Scenario pet_stables step unstable, SMSG_UPDATE_OBJECT fields 1 and 9. Harness 46d61732c src/compare.rs guid_high_path does not pair these with fields 0 and 8."
-
 [[tests]]
 path = "module/src/creatures/pet.rs"
 function = "a_retrieved_pet_has_a_new_world_guid_separate_from_the_mini_pet"
@@ -104,3 +98,8 @@ rung = "unit"
 path = "module/src/native/stable.rs"
 function = "stabling_clears_the_bar_and_owner_link_and_reports_success"
 rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/tier1.rs"
+function = "pet_stables_matches_its_golden_trace"
+rung = "durable_module"
