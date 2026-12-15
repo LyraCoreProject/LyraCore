@@ -722,12 +722,20 @@ pub(crate) fn summon_to_caster(ctx: &ReducerContext, caster_guid: u64, target_gu
     offer(ctx, &caster, target_guid, landing);
 }
 
+// EffectSummonPlayer hides Evil Twin from the summoner. The cast still completes.
+fn suppresses_summon(mut aura_spells: impl Iterator<Item = u32>) -> bool {
+    aura_spells.any(|spell| spell == 23445)
+}
+
 fn offer(
     ctx: &ReducerContext,
     summoner: &WorldEntity,
     target_guid: u64,
     (x, y, z): (f32, f32, f32),
 ) {
+    if suppresses_summon(crate::spell::auras_on(ctx, target_guid).map(|aura| aura.spell_id)) {
+        return;
+    }
     let offers = ctx.db.game_summon_offer();
     offers.target_guid().delete(target_guid);
     let offer = offers.insert(SummonOffer {
@@ -807,6 +815,12 @@ pub(crate) fn character_left(ctx: &ReducerContext, character_guid: u64) {
 #[cfg(test)]
 mod tests {
     use super::{active_offer, landing_beside, Timestamp};
+
+    #[test]
+    fn only_evil_twin_silently_suppresses_the_summon_effect() {
+        assert!(!super::suppresses_summon([23444, 23446].into_iter()));
+        assert!(super::suppresses_summon([23444, 23445, 23446].into_iter()));
+    }
 
     #[test]
     fn unanswered_summons_lapse_and_missing_offers_cannot_start_travel() {
