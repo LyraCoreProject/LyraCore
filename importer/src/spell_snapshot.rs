@@ -135,7 +135,7 @@ pub(crate) struct SpellRows {
 }
 
 impl SpellRows {
-    fn resolved_effects(&self) -> BTreeMap<u64, &GameSpellEffect> {
+    pub(crate) fn resolved_effects(&self) -> BTreeMap<u64, &GameSpellEffect> {
         let mut resolved = BTreeMap::new();
         for row in self.effects.iter().chain(&self.fishing) {
             resolved.insert(row.row_id(), row);

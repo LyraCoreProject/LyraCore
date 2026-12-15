@@ -33,6 +33,12 @@ pub(crate) fn spell_crit_chance(ctx: &ReducerContext, caster_guid: u64) -> f32 {
 
 pub(crate) fn spell_power(ctx: &ReducerContext, caster_guid: u64, school_mask: u8) -> i32 {
     super::bonuses::damage_power(ctx, caster_guid, school_mask)
+        .saturating_add(super::bonuses::spirit_power(
+            ctx,
+            caster_guid,
+            school_mask,
+            false,
+        ))
         .saturating_add(crate::modifiers::combat_field_bonus(
             ctx,
             caster_guid,
@@ -48,6 +54,12 @@ pub(crate) fn spell_power(ctx: &ReducerContext, caster_guid: u64, school_mask: u
 
 pub(crate) fn healing_power(ctx: &ReducerContext, caster_guid: u64, school_mask: u8) -> i32 {
     crate::modifiers::combat_field_bonus(ctx, caster_guid, COMBAT_SPELL_POWER)
+        .saturating_add(super::bonuses::spirit_power(
+            ctx,
+            caster_guid,
+            school_mask,
+            true,
+        ))
         .saturating_add(crate::modifiers::aura_total(ctx, caster_guid, |aura| {
             aura.eff_kind == A_MOD_HEALING && aura.eff_p0 & i32::from(school_mask) != 0
         }))

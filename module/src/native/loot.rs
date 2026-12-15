@@ -300,7 +300,7 @@ pub(crate) fn show_disenchant(ctx: &ReducerContext, guid: u64, item_guid: u64) -
     true
 }
 
-pub(crate) fn show_insignia(ctx: &ReducerContext, guid: u64, source: u64) {
+pub(crate) fn show_private_window(ctx: &ReducerContext, guid: u64, source: u64) {
     if let Some(player) = super::world_session(ctx, guid) {
         show_source_window(
             ctx,
@@ -312,10 +312,20 @@ pub(crate) fn show_insignia(ctx: &ReducerContext, guid: u64, source: u64) {
     }
 }
 
-pub(crate) fn show_item(ctx: &ReducerContext, guid: u64, item_guid: u64) {
-    if let Some(player) = super::world_session(ctx, guid) {
-        let loot_type = codec::LOOT_TYPE_PICKPOCKETING;
-        show_source_window(ctx, player.connection_id, guid, item_guid, loot_type);
+pub(crate) fn pocket_out_of_range(ctx: &ReducerContext, guid: u64, source: u64) {
+    let (opcode, body) = codec::build_loot_error_response(source, LootMethodError::TooFar);
+    super::send_raw_to_character(ctx, guid, opcode, body);
+}
+
+pub(crate) fn close_source(ctx: &ReducerContext, source: u64) {
+    let viewers: Vec<_> = ctx
+        .db
+        .game_native_player()
+        .by_open_loot()
+        .filter(source)
+        .collect();
+    for viewer in viewers {
+        release(ctx, viewer.connection_id, viewer.character_guid, source);
     }
 }
 
@@ -400,7 +410,13 @@ pub(super) fn release_source(ctx: &ReducerContext, looter_guid: u64, source: u64
         }
     } else if guid::is_gameobject(source) {
         crate::gameobject::chest_loot_released(ctx, looter_guid, source);
-    } else {
+    } else if ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(source)
+        .is_some_and(|unit| unit.dead)
+    {
         crate::loot::release_designated_rows(ctx, looter_guid, source);
         crate::creatures::corpse_looted(ctx, source);
     }

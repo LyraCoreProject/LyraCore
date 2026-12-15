@@ -35,6 +35,7 @@ pub fn instant_effect_to_kind(effect_id: i32) -> u8 {
         19 => E_ADD_EXTRA_ATTACKS,
         53 => E_ENCHANT_ITEM,
         54 => E_ENCHANT_ITEM_TEMPORARY,
+        92 => E_ENCHANT_HELD_ITEM,
         50 => E_SUMMON_OBJECT,
         104 | 105 => E_PLACE_TRAP,
         85 => E_SUMMON_PLAYER,
@@ -171,7 +172,16 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
         Transform => A_TRANSFORM,
         ModDetectRange => A_MOD_DETECT_RANGE,
 
-        Dummy
+        ModOffhandDamagePct
+        | ModShieldBlockvaluePct
+        | ModSpellDamageOfStatPercent
+        | ModSpellHealingOfStatPercent
+        | ModHealingDonePercent
+        | ModAttackerSpellCritChance
+        | ReflectSpells
+        | SplitDamagePct
+        | SpellMagnet
+        | Dummy
         | BindSight
         | ModTaunt
         | ModStealth
