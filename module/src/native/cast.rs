@@ -81,6 +81,7 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
         R::CasterAuraState => code::CASTER_AURASTATE,
         R::TargetAuraState => code::TARGET_AURASTATE,
         R::NotReady => code::NOT_READY,
+        R::NotStanding => code::NOT_STANDING,
         R::NotTradeable => code::NOT_TRADEABLE,
         R::OutOfRange => code::OUT_OF_RANGE,
         R::TooClose => code::TOO_CLOSE,
@@ -96,6 +97,15 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
         R::SchoolLocked => code::NOT_READY,
         R::ReactWindowClosed => code::CASTER_AURASTATE,
         R::Stunned => code::STUNNED,
+        R::Confused => 0x16,
+        R::Fleeing => 0x1E,
+        R::Silenced => 0x60,
+        R::EquippedItem => 0x18,
+        R::EquippedItemClass => 0x19,
+        R::EquippedItemClassMainhand => 0x1A,
+        R::EquippedItemClassOffhand => 0x1B,
+        R::MainhandEmpty => 0x2D,
+        R::EnchantError => 0x1C,
         R::Pacified => code::PACIFIED,
         R::LevelTooLow => code::LEVEL_REQUIREMENT,
         R::TargetLevelTooLow => code::LOW_LEVEL,
@@ -324,6 +334,15 @@ pub(super) fn receive(
         .get_unit()
         .map_or(0, |target| target.unit_target.guid());
     let mut loaded = crate::spell::LoadedSpell::load(ctx, request.spell).ok();
+    // The short routes (including fishing, ranged repeat and opening)
+    // bypass begin_loaded_cast. Refuse before even the instant START.
+    if let Some(spell) = loaded.as_ref().filter(|_| !caster.is_standing_up()) {
+        if known(ctx, guid, request.spell).is_ok() {
+            crate::spell::cast::resolve::check_standing(&caster, &spell.header).map_err(
+                |error| Rollback::replies(vec![failure(request.spell, error.reason)], error),
+            )?;
+        }
+    }
     refuse_before_start(
         ctx,
         guid,
@@ -605,11 +624,12 @@ pub(super) fn receive(
             )?;
         }
         _ => {
+            let target = picked.map_or(0, |object| super::object::client_id(ctx, object));
             super::send(
                 ctx,
                 connection,
                 ServerOpcodeMessage::SMSG_SPELL_START(Box::new(codec::build_spell_start(
-                    guid, spell, 0, 0, None,
+                    guid, spell, 0, target, None,
                 ))),
                 false,
             )?;
@@ -624,7 +644,7 @@ pub(super) fn receive(
                 ctx,
                 connection,
                 ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(codec::build_spell_go(
-                    guid, spell, 0, None,
+                    guid, spell, target, None,
                 ))),
                 false,
             )?;
@@ -663,6 +683,7 @@ mod tests {
             (R::CasterAuraState, 0x12),
             (R::TargetAuraState, 0x67),
             (R::NotReady, 0x3C),
+            (R::NotStanding, 0x3E),
             (R::NotTradeable, 0x3F),
             (R::OutOfRange, 0x59),
             (R::TooClose, 0x76),
@@ -678,6 +699,15 @@ mod tests {
             (R::SchoolLocked, 0x3C),
             (R::ReactWindowClosed, 0x12),
             (R::Stunned, 0x64),
+            (R::Confused, 0x16),
+            (R::Fleeing, 0x1E),
+            (R::Silenced, 0x60),
+            (R::EquippedItem, 0x18),
+            (R::EquippedItemClass, 0x19),
+            (R::EquippedItemClassMainhand, 0x1A),
+            (R::EquippedItemClassOffhand, 0x1B),
+            (R::MainhandEmpty, 0x2D),
+            (R::EnchantError, 0x1C),
             (R::Pacified, 0x5A),
             (R::LevelTooLow, 0x29),
             (R::TargetLevelTooLow, 0x2b),

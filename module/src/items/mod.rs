@@ -56,10 +56,10 @@ pub(crate) use inventory::bag_contents;
 pub(crate) use inventory::{
     apply_auto_bank_item, apply_autostore_item, apply_equip_item, apply_equip_profile_upgrade,
     apply_item_destroy, apply_item_move, apply_item_split, apply_item_swap, apply_unequip_item,
-    auto_equip, bank_access, can_receive, changes_equip_state_in_combat, check_can_use,
-    check_can_use_ammo, check_saved_slots, destroy_zone_limited_items, expire_conjured_items,
-    first_free_storage_slot, has_free_slot, is_bank_slot, is_carried_slot, is_equipped_bag_slot,
-    is_unequipped_carried_slot, reconcile_saved_items, validate_bag_dest_slot, BankTransfer,
+    auto_equip, bank_access, can_receive, check_can_use, check_can_use_ammo, check_saved_slots,
+    check_unequip, destroy_zone_limited_items, expire_conjured_items, first_free_storage_slot,
+    has_free_slot, is_bank_slot, is_carried_slot, is_equipped_bag_slot, is_unequipped_carried_slot,
+    reconcile_saved_items, validate_bag_dest_slot, BankTransfer,
 };
 pub(crate) use lifetime::{sweep_delete_game_item_lifetime, sweep_transfer_game_item_lifetime};
 pub(crate) use lockpicking::{
@@ -80,10 +80,9 @@ pub(crate) use properties::{
 };
 pub(crate) use set_bonus::{item_set_of, worn_set_spells};
 pub(crate) use spell_charges::{
-    cast_item_use_of, charged_sale_value, displayed_charges, has_spent_charges,
-    item_charges_remain, record_spent, show_spent_charges, spent_charges,
-    sweep_delete_game_item_spell_charges, sweep_transfer_game_item_spell_charges, take_cast_item,
-    CastItemUse,
+    cast_item_use_of, charged_sale_value, charges_remain, displayed_charges, has_spent_charges,
+    record_spent, show_spent_charges, spent_charges, sweep_delete_game_item_spell_charges,
+    sweep_transfer_game_item_spell_charges, take_cast_item, CastItemUse,
 };
 pub(crate) use tables::ItemPush;
 pub(crate) use wrapping::{check_wrapper, unwrap_gift, wrap_item};

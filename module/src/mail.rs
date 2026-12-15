@@ -10,6 +10,7 @@ use crate::items::{ItemSnapshot, StoreRefusal};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum MailRefusal {
+    CantCarryMore,
     InventoryFull,
     NotEnoughMoney,
     CodNotAffordable,
@@ -35,6 +36,7 @@ impl From<crate::Refusal> for MailRefusal {
 impl From<StoreRefusal> for MailRefusal {
     fn from(refusal: StoreRefusal) -> Self {
         match refusal {
+            StoreRefusal::CantCarryMore => Self::CantCarryMore,
             StoreRefusal::InventoryFull => Self::InventoryFull,
             StoreRefusal::Refused(refusal) => Self::Refused(refusal),
         }
@@ -45,6 +47,9 @@ impl std::fmt::Display for MailRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         use lyracore_shared::mail as text;
         match self {
+            Self::CantCarryMore => {
+                f.write_str(lyracore_shared::item::ItemRefusal::CantCarryMore.as_tag())
+            }
             Self::InventoryFull => text::INVENTORY_FULL.fmt(f),
             Self::NotEnoughMoney => text::NOT_ENOUGH_MONEY.fmt(f),
             Self::CodNotAffordable => text::COD_NOT_AFFORDABLE.fmt(f),
@@ -277,27 +282,16 @@ fn validate_attachment(
     }
     Ok(snapshot)
 }
-// vmangos Player::CanUnequipItem; the Module has no logout countdown to check.
+
+// Item::CanBeTraded uses the same unequip checks as an inventory move.
 pub(crate) fn can_unequip_now(
     ctx: &ReducerContext,
     character_guid: u64,
     item: &crate::ItemInstance,
 ) -> bool {
-    if item.slot == crate::items::equip_slot::MAINHAND
-        && crate::spell::is_disarmed(ctx, character_guid)
-    {
-        return false;
-    }
-    let in_combat = crate::helpers::acting_entity_by_guid(ctx, character_guid)
-        .is_some_and(|character| character.combat_active);
-    !in_combat
-        || ctx
-            .db
-            .game_item_template()
-            .entry()
-            .find(item.entry)
-            .is_some_and(|template| crate::items::changes_equip_state_in_combat(&template))
+    item.owner_guid == character_guid && crate::items::check_unequip(ctx, item, false).is_ok()
 }
+
 pub(crate) fn grant_snapshot(
     ctx: &ReducerContext,
     payee_guid: u64,

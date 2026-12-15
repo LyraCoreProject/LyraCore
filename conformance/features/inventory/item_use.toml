@@ -14,6 +14,9 @@ scenarios = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/item_equip.rs", function = "a_timed_recipe_names_the_consumed_book_before_its_reader_on_start_and_go", rung = "durable_module" },
+    { path = "module/src/items/ops.rs", function = "rejuvenation_accepts_either_deficit_and_skips_pet_and_periodic_effects", rung = "unit" },
+    { path = "module/src/items/ops.rs", function = "rage_potion_and_thistle_tea_check_the_named_pool_instead_of_mana", rung = "unit" },
     { path = "module/src/items/temporary_enchantment.rs", function = "a_parked_enchantment_expires_on_world_port_at_its_original_deadline", rung = "unit" },
     { path = "module/src/transfer/transport.rs", function = "a_transferred_temporary_enchantment_keeps_its_charges_and_absolute_deadline", rung = "unit" },
     # Tier 1 run 48945810333 measured 15 differences. The codec check covers the named replies only.

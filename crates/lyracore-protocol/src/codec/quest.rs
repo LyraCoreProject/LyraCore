@@ -36,6 +36,8 @@ pub struct QuestDetailView {
     pub presentation: QuestPresentationView,
     pub quest_id: u32,
     pub quest_level: u32,
+    pub auto_complete: bool,
+    pub quest_type: u32,
     pub zone_or_sort: i32,
     pub reputation_objective: (u32, i32),
     pub title: String,
@@ -408,10 +410,10 @@ pub fn build_quest_query_response_raw(d: &QuestDetailView) -> (u16, Vec<u8>) {
     let mut body = Vec::with_capacity(256);
     let u32le = |body: &mut Vec<u8>, v: u32| body.extend_from_slice(&v.to_le_bytes());
     u32le(&mut body, d.quest_id);
-    u32le(&mut body, 2);
+    u32le(&mut body, if d.auto_complete { 0 } else { 2 });
     u32le(&mut body, d.quest_level);
     body.extend_from_slice(&d.zone_or_sort.to_le_bytes());
-    u32le(&mut body, 0);
+    u32le(&mut body, d.quest_type);
     u32le(&mut body, d.reputation_objective.0);
     body.extend_from_slice(&d.reputation_objective.1.to_le_bytes());
     u32le(&mut body, 0);
@@ -731,9 +733,35 @@ mod tests {
     }
 
     #[test]
+    fn quest_query_preserves_the_auto_complete_method() {
+        for (auto_complete, method) in [(true, 0u32), (false, 2)] {
+            let d = QuestDetailView {
+                auto_complete,
+                ..detail_view()
+            };
+            let (_, body) = build_quest_query_response_raw(&d);
+            assert_eq!(&body[4..8], method.to_le_bytes());
+        }
+    }
+
+    #[test]
+    fn quest_query_preserves_the_world_type_after_zone_or_sort() {
+        for quest_type in [0, 1, 21, 41, 62, 81, 82] {
+            let d = QuestDetailView {
+                quest_type,
+                ..detail_view()
+            };
+            let (_, body) = build_quest_query_response_raw(&d);
+            assert_eq!(&body[16..20], quest_type.to_le_bytes());
+        }
+    }
+
+    #[test]
     fn quest_query_response_raw_is_well_formed() {
         let d = QuestDetailView {
             quest_id: 783,
+            auto_complete: false,
+            quest_type: 0,
             quest_level: 1,
             zone_or_sort: 12,
             reputation_objective: (47, -3000),
@@ -862,6 +890,8 @@ mod tests {
     fn detail_view() -> QuestDetailView {
         QuestDetailView {
             quest_id: 7,
+            auto_complete: false,
+            quest_type: 0,
             quest_level: 1,
             zone_or_sort: 12,
             reputation_objective: (0, 0),
@@ -938,6 +968,8 @@ mod tests {
     fn complete_popup_carries_resolved_rewards() {
         let d = QuestDetailView {
             quest_id: 7,
+            auto_complete: false,
+            quest_type: 0,
             quest_level: 2,
             zone_or_sort: 12,
             reputation_objective: (0, 0),

@@ -1477,13 +1477,6 @@ pub(crate) fn roll_ranged_swing(
     }
 }
 
-pub(crate) fn roll_money(ctx: &ReducerContext, min: u32, max: u32) -> u32 {
-    if max == 0 || max < min {
-        return 0;
-    }
-    min + ctx.random::<u32>() % (max - min + 1)
-}
-
 #[cfg(test)]
 mod weapon_strike_tests {
     use super::{normalized_speed_for, strike_amount};

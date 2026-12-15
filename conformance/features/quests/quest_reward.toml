@@ -278,3 +278,13 @@ rung = "durable_module"
 path = "module/tests/conformance/quest_reward_spell.rs"
 function = "hex_of_weakness_reward_opens_shadow_at_the_priests_level_cap"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "a_multi_item_turn_in_does_not_publish_intermediate_delivery_counts"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/quest.rs"
+function = "requesting_a_reward_rechecks_a_delivery_recounted_at_login"
+rung = "unit"

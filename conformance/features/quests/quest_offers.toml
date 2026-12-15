@@ -10,6 +10,11 @@ scenarios = ["quest_area_condition", "quest_offers"]
 known_gaps = []
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-protocol/src/codec/quest.rs", function = "quest_query_preserves_the_world_type_after_zone_or_sort", rung = "codec" },
+    { path = "crates/lyracore-protocol/src/codec/quest.rs", function = "quest_query_preserves_the_auto_complete_method", rung = "codec" },
+    { path = "module/tests/conformance/quest_availability.rs", function = "accepting_a_quest_casts_its_start_spell_on_the_character", rung = "durable_module" },
+    { path = "module/src/gameobject.rs", function = "a_quest_object_uses_its_model_and_questgiver_reach_at_acceptance", rung = "unit" },
+    { path = "module/src/quest.rs", function = "accepting_from_an_object_rechecks_control_and_giver_type", rung = "unit" },
     { path = "importer/src/world_import_locales.rs", function = "quest_two_and_greetings_keep_independent_translations", rung = "unit" },
     { path = "importer/src/world_import_quests_tests.rs", function = "quest_import_keeps_map_text_and_details_emotes_in_source_slots", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/quest.rs", function = "quest_packets_preserve_emote_delays_map_points_closing_text_and_label_slots", rung = "unit" },

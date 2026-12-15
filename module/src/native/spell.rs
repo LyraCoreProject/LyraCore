@@ -935,6 +935,9 @@ fn spell_go(
     go_targets: GoTargets,
 ) -> wow_world_messages::vanilla::SMSG_SPELL_GO {
     let (caster, spell) = (row.caster_guid, row.spell_id);
+    if lyracore_shared::guid::is_gameobject(row.target_guid) {
+        return codec::build_spell_go(caster, spell, row.target_guid, ammo);
+    }
     match go_targets {
         GoTargets::Area => codec::build_spell_go_area(caster, spell),
         GoTargets::UnitArea(point) => {
@@ -1304,6 +1307,29 @@ mod tests {
             EventAudience::Everyone
         ) && packet.opcode == 0x0132));
         assert!(packets.iter().all(|(_, packet)| packet.opcode != 0x0134));
+    }
+
+    #[test]
+    fn drawing_kit_hits_the_rune_even_when_the_unit_effect_targets_self() {
+        let mut row = event();
+        row.spell_id = 12304;
+        row.target_guid = 0xf110_0000_0000_0001;
+        let packets = launch_messages(
+            &row,
+            None,
+            GoTargets::Units {
+                results: vec![(row.caster_guid, None)],
+                reflect_result: 0,
+                ground_point: None,
+            },
+            false,
+            Some(0x4000_0000_0000_0021),
+        );
+        let (_, go) = packets.last().unwrap();
+        let mut hit = vec![1];
+        hit.extend(row.target_guid.to_le_bytes());
+        hit.extend([0, 0, 8, 0xc1, 1, 0x10, 0xf1]);
+        assert!(go.body.ends_with(&hit));
     }
 
     #[test]

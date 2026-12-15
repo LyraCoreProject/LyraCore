@@ -135,6 +135,16 @@ cast_refusal_reasons! {
     NotTradeable = 67,
     RequiresArea = 68,
     TargetNoPockets = 69,
+    NotStanding = 70,
+    Confused = 110,
+    Fleeing = 111,
+    Silenced = 112,
+    EquippedItem = 113,
+    EquippedItemClass = 114,
+    EquippedItemClassMainhand = 115,
+    EquippedItemClassOffhand = 116,
+    MainhandEmpty = 117,
+    EnchantError = 118,
 }
 
 impl CastRefusalReason {

@@ -56,6 +56,8 @@ pub(crate) struct CastRequest {
     pub client_initiated: bool,
     pub dest: Option<(f32, f32, f32)>,
     pub item_target: Option<u64>,
+    /// The battleground stores this separately and performs its own range and lock checks.
+    pub battleground_object: Option<u64>,
     /// The item that started the cast; its spell charges decide what the cast takes from it.
     pub cast_item: Option<u64>,
     pub cooldown_category: Option<u32>,
@@ -75,6 +77,7 @@ impl CastRequest {
             client_initiated: false,
             dest: None,
             item_target: None,
+            battleground_object: None,
             cast_item: None,
             cooldown_category: None,
             list_pass_ms: None,
@@ -812,29 +815,33 @@ pub(crate) fn trade_spell(
             .entry()
             .find(item.entry)
             .ok_or_else(invalid)?;
-        let enchantments = ctx.db.game_item_enchantment();
-        let by_enchant = enchantments.by_enchant();
-        let mut effects = by_enchant.filter(enchant).peekable();
-        if effects.peek().is_none() {
+        if !matches!(template.class, 2 | 4) {
             return Err(invalid());
+        }
+        if let Some(reason) = item_target_failure(hdr, &template, item.slot) {
+            return Err(CastGateRefusal::other(reason, "invalid enchantment target"));
         }
         check_trade_enchant(
             temporary,
             template.item_level,
             hdr.base_level,
             hdr.attributes_ex_2,
-            effects.any(|row| row.kind == lyracore_shared::item_property::SOULBIND),
+            false,
         )?;
-        let fits = |mask: u32, value: u8| {
-            mask == 0 || mask & 1u32.checked_shl(value.into()).unwrap_or(0) != 0
-        };
-        if !matches!(template.class, 2 | 4)
-            || (hdr.equipped_item_class >= 0
-                && hdr.equipped_item_class != i32::from(template.class))
-            || !fits(hdr.equipped_item_subclass_mask, template.subclass)
-            || !fits(hdr.equipped_item_inventory_mask, template.inventory_type)
-        {
-            return Err(invalid());
+        let enchantments = ctx.db.game_item_enchantment();
+        let by_enchant = enchantments.by_enchant();
+        let mut effects = by_enchant.filter(enchant).peekable();
+        if effects.peek().is_none() {
+            return Err(CastGateRefusal::other(
+                CastRefusalReason::EnchantError,
+                "missing enchantment",
+            ));
+        }
+        if effects.any(|row| row.kind == lyracore_shared::item_property::SOULBIND) {
+            return Err(CastGateRefusal::other(
+                CastRefusalReason::NotTradeable,
+                "enchantment binds the item",
+            ));
         }
     }
     let mut request = CastRequest::new(caster.guid, spell_id, caster.level as u8, caster.guid);
@@ -1850,6 +1857,18 @@ fn grounding_accepts_magic_and_the_visual_exception_but_excludes_poison_and_abil
     assert!(can_ground(&hdr));
 }
 
+// Object keys ride in the non-unit slot. Keep the unit used by effects
+// separate from the object the client selected in START and GO.
+fn cast_packet_target(ctx: &ReducerContext, request: &CastRequest) -> u64 {
+    request
+        .battleground_object
+        .or(request.item_target)
+        .filter(|&id| crate::gameobject::is_gameobject_guid(id))
+        .map_or(request.target_guid, |id| {
+            crate::native::object::client_id(ctx, id)
+        })
+}
+
 /// Settles the cast's targets and sends its GO. Call it after the last Refusal.
 fn launch_cast<'a>(
     ctx: &'a ReducerContext,
@@ -1864,7 +1883,7 @@ fn launch_cast<'a>(
     let target_guid = magnet.unwrap_or(request.target_guid);
     targets.settle(target_guid, request.dest, magnet.is_some());
     let row = SpellCastEvent {
-        target_guid,
+        target_guid: magnet.unwrap_or_else(|| cast_packet_target(ctx, request)),
         is_completion: origin.is_completion(),
         miss_info: targets.miss_info(target_guid),
         cooldown_ms: hdr.cooldown_ms,
@@ -3164,7 +3183,7 @@ impl LoadedSpell {
             check.gate(CastGate::GroundPointRange)?;
             check.gate(CastGate::Guardian)?;
         }
-        check_item_target(ctx, request, &self.effects)?;
+        check_item_target(ctx, request, &self.effects, true)?;
         crate::items::check_item_lock(
             ctx,
             caster,
@@ -3420,6 +3439,7 @@ impl GateRun {
 /// One cast Gate; [`cast_gate_order`] decides which Gates a run checks and in what order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CastGate {
+    Standing,
     SpellReady,
     CasterAlive,
     CasterLevel,
@@ -3464,7 +3484,8 @@ enum CastGate {
 }
 
 /// vmangos `Spell::CheckCast` order, cut down to the Gates LyraCore has.
-const CHECK_CAST_ORDER: [CastGate; 41] = [
+const CHECK_CAST_ORDER: [CastGate; 42] = [
+    CastGate::Standing,
     CastGate::SpellReady,
     CastGate::CasterAlive,
     CastGate::CasterLevel,
@@ -3513,7 +3534,8 @@ impl CastGate {
     fn skipped_by_trigger_child(self) -> bool {
         matches!(
             self,
-            Self::SpellReady
+            Self::Standing
+                | Self::SpellReady
                 | Self::CasterAlive
                 | Self::GlobalCooldown
                 | Self::NonCombat
@@ -3593,6 +3615,19 @@ fn check_cast_gates(
         target: target.as_ref(),
     };
     cast_gate_order(run).try_for_each(|gate| check.gate(gate))?;
+    if spell
+        .effects
+        .iter()
+        .any(|effect| effect.kind == crate::spell::E_PICKPOCKET)
+    {
+        check_pickpocket(check.target, |entry| {
+            ctx.db
+                .game_creature_template()
+                .entry()
+                .find(entry)
+                .is_some_and(|row| row.pickpocket_loot_id != 0)
+        })?;
+    }
     check_hunter_reaction(
         caster,
         request.spell_id,
@@ -3614,6 +3649,28 @@ fn check_cast_gates(
             check.target
         };
         crate::spell::warlock::check_conflagrate(ctx, caster.guid, unit.map(|u| u.guid))?;
+    }
+    Ok(())
+}
+
+fn check_pickpocket(
+    target: Option<&WorldEntity>,
+    has_pockets: impl FnOnce(u32) -> bool,
+) -> Result<(), CastGateRefusal> {
+    let Some(creature) =
+        target.filter(|unit| !unit.is_player() && !unit.dead && !unit.has_character_owner())
+    else {
+        return Err(CastGateRefusal::new(
+            CastRefusalKind::BadTargets,
+            CastRefusalReason::BadTargets,
+            "Pick Pocket requires a creature without a player owner",
+        ));
+    };
+    if !has_pockets(creature.entry) {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::TargetNoPockets,
+            "target has no pockets",
+        ));
     }
     Ok(())
 }
@@ -3724,6 +3781,7 @@ impl GateCheck<'_> {
         let (spell_id, target_guid) = (request.spell_id, request.target_guid);
         let aims_at_ground_point = checks_ground_point(effects, request.dest);
         match gate {
+            CastGate::Standing => check_standing(caster, hdr),
             CastGate::SpellReady => check_spell_ready(ctx, caster, hdr, request, self.run),
             CastGate::CasterAlive => self.check_caster_alive(),
             CastGate::CasterLevel => {
@@ -3909,13 +3967,25 @@ impl GateCheck<'_> {
                 check_ground_point_los(ctx, caster, request.dest)
             }
             CastGate::GroundPointLineOfSight => Ok(()),
-            CastGate::Dagger => check_dagger(ctx, caster.guid, hdr),
+            CastGate::Dagger if caster.is_player() && hdr.equipped_item_class < 0 => {
+                check_dagger(ctx, caster.guid, hdr)
+            }
+            CastGate::Dagger => Ok(()),
             CastGate::SpellFocus => check_spell_focus(ctx, caster, hdr, effects),
-            CastGate::CastItem => check_cast_item(ctx, request),
+            CastGate::CastItem => {
+                if !caster.is_player() {
+                    return check_creature_weapon(effects, || {
+                        crate::spell::is_disarmed(ctx, caster.guid)
+                            && crate::creatures::presentation::has_weapon(ctx, caster.guid, false)
+                    });
+                }
+                check_cast_item(ctx, request)?;
+                check_item_requirements(ctx, request, hdr, self.run.is_trigger_child())
+            }
             CastGate::Reagents => self.check_reagents(),
             CastGate::ProductStorage => self.check_product_storage(),
             CastGate::ItemTarget => {
-                check_item_target(ctx, request, effects)?;
+                check_item_target(ctx, request, effects, self.run.is_strict())?;
                 let resolves = matches!(
                     self.run,
                     GateRun::Resolve(CastPhase::Start | CastPhase::Completion)
@@ -3940,22 +4010,19 @@ impl GateCheck<'_> {
             CastGate::GroundPointRange => self.check_ground_range(aims_at_ground_point),
             CastGate::Power => check_power(ctx, caster, spell, request),
             CastGate::CasterControl => {
-                if crate::spell::caster_is_blocked(ctx, caster.guid, hdr, effects) {
-                    return Err(CastGateRefusal::new(
-                        CastRefusalKind::CannotAct,
-                        CastRefusalReason::Stunned,
-                        format!("caster {} cannot act (stun/poly/fear)", caster.guid),
-                    ));
-                }
-                if crate::spell::immunity_purge::pacification_blocks(
-                    caster.unit_flags,
+                if let Some(reason) = crate::spell::immunity_purge::caster_control_reason(
+                    ctx,
+                    caster,
                     hdr,
                     effects,
+                    // Spell::prepare calculates cast time only after its strict check.
+                    !self.run.is_strict(),
+                    || school_locked(ctx, request, hdr),
                 ) {
                     return Err(CastGateRefusal::new(
                         CastRefusalKind::CannotAct,
-                        CastRefusalReason::Pacified,
-                        format!("caster {} is pacified", caster.guid),
+                        reason,
+                        format!("caster {} cannot act ({reason:?})", caster.guid),
                     ));
                 }
                 Ok(())
@@ -4008,7 +4075,8 @@ impl GateCheck<'_> {
     }
 
     fn check_product_storage(&self) -> Result<(), CastGateRefusal> {
-        product_storage(self.ctx, self.caster, self.spell, self.request.level).map_err(|refusal| {
+        let recipient = product_recipient(&self.spell.effects, self.caster, self.target)?;
+        product_storage(self.ctx, recipient, self.spell, self.request.level).map_err(|refusal| {
             CastGateRefusal {
                 item_refusal: Some(refusal),
                 ..CastGateRefusal::other(
@@ -4045,7 +4113,7 @@ impl GateCheck<'_> {
         let Some(target) = pet.as_ref().or(self.target) else {
             return Ok(());
         };
-        let minimum = caster.is_player() && hdr.min_range_yd > 0.0 && target.guid != caster.guid;
+        let minimum = unit_minimum(hdr.min_range_yd, caster.guid, target.guid);
         if hdr.range_yd == 0 && !minimum {
             return Ok(());
         }
@@ -4076,16 +4144,18 @@ impl GateCheck<'_> {
 
     fn check_ground_range(&self, aims_at_ground_point: bool) -> Result<(), CastGateRefusal> {
         let (ctx, caster, hdr) = (self.ctx, self.caster, &self.spell.header);
-        let minimum =
-            caster.is_player() && hdr.min_range_yd > 0.0 && destination_only(self.request);
-        if !aims_at_ground_point && !minimum {
+        if !aims_at_ground_point && self.request.dest.is_none() {
             return Ok(());
         }
         let (x, y, z) = ground_point(self.request.dest)?;
+        if !destination_only(self.request) {
+            return Ok(());
+        }
+        let minimum = hdr.min_range_yd > 0.0;
         let at = crate::world::position(ctx, caster);
         let dist = distance_3d(at.x, at.y, at.z, x, y, z);
         let radius = crate::combat::reach::bounding_radius(ctx, caster);
-        if aims_at_ground_point {
+        if hdr.range_yd > 0 {
             let allowance = range_leeway_yd(self.run.is_strict(), caster.is_player());
             let range = crate::spell::source_behavior::modified_range(
                 ctx,
@@ -4576,32 +4646,6 @@ fn check_target_faction(
             CastGateRefusal::other(CastRefusalReason::BadTargets, "not a skinnable corpse")
         })?;
     }
-    if effects.iter().any(|effect| effect.kind == E_PICKPOCKET) {
-        let target = other
-            .filter(|unit| {
-                !unit.is_player()
-                    && !unit.dead
-                    && (unit.owner_guid == 0 || lyracore_shared::guid::high(unit.owner_guid) != 0)
-            })
-            .ok_or_else(|| {
-                CastGateRefusal::other(
-                    CastRefusalReason::BadTargets,
-                    "expected a living creature without a player owner",
-                )
-            })?;
-        if !ctx
-            .db
-            .game_creature_template()
-            .entry()
-            .find(target.entry)
-            .is_some_and(|template| template.pickpocket_loot_id != 0)
-        {
-            return Err(CastGateRefusal::other(
-                CastRefusalReason::TargetNoPockets,
-                "target has no pockets",
-            ));
-        }
-    }
     super::execute::check_target(ctx, spell_id, target_guid)?;
     // Target kinds determine faction eligibility; is_negative only describes aura polarity.
     if target_guid == caster.guid {
@@ -4662,6 +4706,19 @@ fn paced_by_spell_list(ctx: &ReducerContext, request: &CastRequest, run: GateRun
             && crate::creatures::spell_list::is_casting(ctx, request.caster_guid, request.spell_id))
 }
 
+// vmangos d9173eca Spell::CheckCast, before cooldowns on both strict and final checks.
+pub(crate) fn check_standing(caster: &WorldEntity, hdr: &Spell) -> Result<(), CastGateRefusal> {
+    const ALLOW_WHILE_SITTING: u32 = 0x0800_0000;
+    if caster.is_standing_up() || hdr.attributes & ALLOW_WHILE_SITTING != 0 {
+        Ok(())
+    } else {
+        Err(CastGateRefusal::other(
+            CastRefusalReason::NotStanding,
+            "the caster must be standing",
+        ))
+    }
+}
+
 // vmangos `SpellCaster::IsSpellReady`: the spell's own cooldown, then its school lockout.
 fn check_spell_ready(
     ctx: &ReducerContext,
@@ -4691,13 +4748,11 @@ fn check_spell_ready(
             "spell not ready (cooldown)".to_string(),
         ));
     }
-    if hdr.silenceable()
-        && ctx
-            .db
-            .game_school_lockout()
-            .by_caster()
-            .filter(&caster_guid)
-            .any(|r| r.school & hdr.school_mask != 0 && r.until > request.clock(ctx))
+    if caster.is_player()
+        && hdr.attributes & SPELL_ATTR_PASSIVE == 0
+        && hdr.cast_flags & CAST_FLAG_RANGED_AUTO_REPEAT == 0
+        && hdr.silenceable()
+        && school_locked(ctx, request, hdr)
     {
         return Err(CastGateRefusal::other(
             CastRefusalReason::SchoolLocked,
@@ -4708,6 +4763,23 @@ fn check_spell_ready(
         ));
     }
     Ok(())
+}
+
+fn school_locked(ctx: &ReducerContext, request: &CastRequest, hdr: &Spell) -> bool {
+    school_locked_at(ctx, request.caster_guid, hdr, request.clock(ctx))
+}
+
+pub(crate) fn school_locked_at(
+    ctx: &ReducerContext,
+    caster: u64,
+    hdr: &Spell,
+    now: Timestamp,
+) -> bool {
+    ctx.db
+        .game_school_lockout()
+        .by_caster()
+        .filter(&caster)
+        .any(|r| r.school & hdr.school_mask != 0 && r.until > now)
 }
 
 fn check_form(
@@ -4773,6 +4845,137 @@ fn check_react_window(
     Ok(())
 }
 
+fn check_creature_weapon(
+    effects: &[SpellEffect],
+    disarmed_weapon: impl FnOnce() -> bool,
+) -> Result<(), CastGateRefusal> {
+    if effects.iter().any(|effect| effect.kind == E_WEAPON_STRIKE) && disarmed_weapon() {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::EquippedItem,
+            "creature cannot use its weapon",
+        ));
+    }
+    Ok(())
+}
+
+const REQUIRES_MAIN_HAND: u32 = 0x400;
+const REQUIRES_OFF_HAND: u32 = 0x0100_0000;
+
+fn equipment_failure(flags: u32, triggered: bool) -> CastRefusalReason {
+    if triggered {
+        CastRefusalReason::Unreported
+    } else if flags & REQUIRES_MAIN_HAND != 0 {
+        CastRefusalReason::EquippedItemClassMainhand
+    } else if flags & REQUIRES_OFF_HAND != 0 {
+        CastRefusalReason::EquippedItemClassOffhand
+    } else {
+        CastRefusalReason::EquippedItemClass
+    }
+}
+
+// Item::IsFitToSpellRequirements includes the Minor Agility cloak data exception.
+fn fits_spell(hdr: &Spell, template: &crate::ItemTemplate) -> bool {
+    let fits =
+        |mask: u32, value: u8| mask == 0 || mask & 1u32.checked_shl(value.into()).unwrap_or(0) != 0;
+    if hdr.equipped_item_class != -1 {
+        if hdr.spell_id == 13419 && template.inventory_type == crate::items::invtype::CLOAK {
+            return true;
+        }
+        if (hdr.spell_id != 13419 && hdr.equipped_item_class != i32::from(template.class))
+            || !fits(hdr.equipped_item_subclass_mask, template.subclass)
+        {
+            return false;
+        }
+    }
+    hdr.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_ITEM_TARGET == 0
+        || fits(hdr.equipped_item_inventory_mask, template.inventory_type)
+}
+
+fn item_target_failure(
+    hdr: &Spell,
+    template: &crate::ItemTemplate,
+    slot: u8,
+) -> Option<CastRefusalReason> {
+    const HELD_ITEM_ONLY: u32 = 0x200;
+    if !fits_spell(hdr, template) {
+        Some(CastRefusalReason::EquippedItemClass)
+    } else if hdr.attributes & HELD_ITEM_ONLY != 0 && slot != crate::items::equip_slot::MAINHAND {
+        Some(CastRefusalReason::MainhandEmpty)
+    } else {
+        None
+    }
+}
+
+fn check_item_requirements(
+    ctx: &ReducerContext,
+    request: &CastRequest,
+    hdr: &Spell,
+    triggered: bool,
+) -> Result<(), CastGateRefusal> {
+    use crate::items::equip_slot::{MAINHAND, OFFHAND, RANGED};
+    if let Some(guid) = request
+        .item_target
+        .filter(|&g| !crate::gameobject::is_gameobject_guid(g))
+    {
+        let item = ctx.db.game_item_instance().guid().find(guid);
+        let trade = item
+            .as_ref()
+            .is_some_and(|i| crate::trade::is_enchant_target(ctx, request.caster_guid, i));
+        let fail = |reason| {
+            CastGateRefusal::other(
+                if triggered && !trade {
+                    CastRefusalReason::Unreported
+                } else {
+                    reason
+                },
+                "invalid spell item target",
+            )
+        };
+        let item = item
+            .filter(|i| i.owner_guid == request.caster_guid || trade)
+            .ok_or_else(|| fail(CastRefusalReason::ItemGone))?;
+        let template = ctx
+            .db
+            .game_item_template()
+            .entry()
+            .find(item.entry)
+            .ok_or_else(|| fail(CastRefusalReason::ItemGone))?;
+        if let Some(reason) = item_target_failure(hdr, &template, item.slot) {
+            return Err(fail(reason));
+        }
+        return Ok(());
+    }
+    if hdr.equipped_item_class < 0 {
+        return Ok(());
+    }
+    let offhand = hdr.attributes_ex_3 & REQUIRES_OFF_HAND != 0;
+    let ranged = hdr.attributes & SPELL_ATTR_USES_RANGED_SLOT != 0;
+    let fits = crate::items::equipped_items(ctx, request.caster_guid).any(|item| {
+        let slot = item.slot;
+        let candidate = if hdr.equipped_item_class == 2 {
+            slot == RANGED
+                || (slot == MAINHAND && !offhand)
+                || (slot == OFFHAND && (ranged || offhand))
+        } else {
+            hdr.equipped_item_class == 4 && (slot < MAINHAND || matches!(slot, OFFHAND | RANGED))
+        };
+        candidate
+            && ctx
+                .db
+                .game_item_template()
+                .entry()
+                .find(item.entry)
+                .is_some_and(|t| !crate::items::item_is_broken(&t, &item) && fits_spell(hdr, &t))
+    });
+    if !fits {
+        return Err(CastGateRefusal::other(
+            equipment_failure(hdr.attributes_ex_3, triggered),
+            "required equipment is missing",
+        ));
+    }
+    Ok(())
+}
+
 fn check_dagger(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -4796,7 +4999,7 @@ fn check_dagger(
             .unwrap_or(false);
     if !has_dagger {
         return Err(CastGateRefusal::other(
-            CastRefusalReason::Unreported,
+            CastRefusalReason::EquippedItemClassMainhand,
             format!(
                 "spell {} requires a dagger equipped in the main hand (caster {caster_guid})",
                 hdr.spell_id
@@ -4804,6 +5007,30 @@ fn check_dagger(
         ));
     }
     Ok(())
+}
+
+fn missing_combo_reason(class: u8) -> CastRefusalReason {
+    const WARRIOR: u8 = 1;
+    if class == WARRIOR {
+        CastRefusalReason::BadTargets
+    } else {
+        CastRefusalReason::NoComboPoints
+    }
+}
+
+fn cost_requires_pool(
+    pool: u8,
+    player: bool,
+    pet: impl FnOnce() -> bool,
+    has_mana: impl FnOnce() -> bool,
+) -> bool {
+    use lyracore_shared::packing::power_type::{HEALTH, MANA};
+    player || pool == HEALTH || (pool == MANA && has_mana()) || pet()
+}
+
+fn valid_cost_pool(pool: u8) -> bool {
+    crate::world::power_pool::is_power_type(pool)
+        || pool == lyracore_shared::packing::power_type::HEALTH
 }
 
 // vmangos `Spell::CheckPower`: combo points, then power.
@@ -4815,25 +5042,37 @@ fn check_power(
 ) -> Result<(), CastGateRefusal> {
     let (hdr, effects) = (&spell.header, spell.effects.as_slice());
     let (spell_id, target_guid, caster_guid) = (hdr.spell_id, request.target_guid, caster.guid);
-    // Creature spells such as NPC Slice and Dice share the finisher flags but hold no points.
-    let combo_points = if !caster.is_player() || hdr.cast_flags & CAST_FLAG_COMBO_FINISHER == 0 {
-        None
-    } else if spends_points_on_target(effects) {
-        Some(crate::combo::combo_points(ctx, caster_guid, target_guid))
-    } else {
-        Some(crate::combo::held_points(ctx, caster_guid))
-    };
-    if combo_points == Some(0) {
+    if request.is_item_cast() {
+        return Ok(());
+    }
+    if caster.is_player()
+        && hdr.cast_flags & CAST_FLAG_COMBO_FINISHER != 0
+        && spends_points_on_target(effects)
+        && crate::combo::combo_points(ctx, caster_guid, target_guid) == 0
+    {
         return Err(CastGateRefusal::other(
-            CastRefusalReason::NoComboPoints,
+            missing_combo_reason(caster.class()),
             format!("spell {spell_id} needs combo points on target {target_guid}"),
         ));
     }
-
-    // vmangos `Spell::CheckPower` passes a cast an item starts.
+    if !valid_cost_pool(hdr.power_type) {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::Unreported,
+            "unknown spell power type",
+        ));
+    }
     let power = caster.spendable_power(hdr.power_type);
     let cost = crate::spell::spell_cost(ctx, caster, hdr);
-    let refuses = !request.is_item_cast() && caster.refuses_short_cost_in(hdr.power_type);
+    let refuses = cost_requires_pool(
+        hdr.power_type,
+        caster.is_player(),
+        || {
+            crate::creatures::pet::is_pet(caster.guid, caster.owner_guid, || {
+                crate::creatures::guardian::is_guardian(ctx, caster.guid)
+            })
+        },
+        || caster.refuses_short_cost_in(hdr.power_type),
+    );
     if cost_gate_blocks(refuses, power, cost) {
         return Err(CastGateRefusal::new(
             CastRefusalKind::InsufficientPower,
@@ -5180,6 +5419,10 @@ fn destination_only(request: &CastRequest) -> bool {
             .is_some_and(|(x, y, z)| x != 0.0 && y != 0.0 && z != 0.0)
 }
 
+fn unit_minimum(minimum: f32, caster: u64, target: u64) -> bool {
+    minimum > 0.0 && caster != target
+}
+
 // GetCombatDistance discounts both units' reaches. IsWithinDist3d adds just the caster's
 // bounding radius for a point. Neither minimum gets the extra yards allowed at completion.
 fn check_min_range(what: &str, dist: f32, minimum: f32, size: f32) -> Result<(), CastGateRefusal> {
@@ -5269,6 +5512,19 @@ fn is_ranged_weapon_strike(hdr: &Spell, effects: &[SpellEffect]) -> bool {
         && effects.iter().any(|e| e.kind == E_WEAPON_STRIKE)
 }
 
+fn ranged_requirement(
+    weapon: Option<u8>,
+    has_thrown: impl FnOnce() -> bool,
+) -> Result<(), CastRefusalReason> {
+    match weapon {
+        None => Err(CastRefusalReason::EquippedItem),
+        Some(crate::items::weapon_subclass::THROWN) if !has_thrown() => {
+            Err(CastRefusalReason::NoAmmo)
+        }
+        _ => Ok(()),
+    }
+}
+
 fn check_ranged_weapon(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -5278,46 +5534,71 @@ fn check_ranged_weapon(
     const SPELL_ATTR_NEED_EXOTIC_AMMO: u32 = 0x08;
     const ITEM_FLAG_EXOTIC: u32 = 0x08;
     let spell_id = spell.spell_id;
-    match crate::combat::equipped_ranged_weapon(ctx, caster_guid) {
-        None | Some((_, _, _, ws::WAND)) => Err(CastGateRefusal::other(
-            CastRefusalReason::Unreported,
-            format!("spell {spell_id} needs a ranged weapon (caster {caster_guid})"),
-        )),
-        Some((_, _, _, launcher @ (ws::BOW | ws::GUN | ws::CROSSBOW))) => {
-            // CheckItems tests the selected template before compatibility and stack count.
-            if spell.attributes & SPELL_ATTR_NEED_EXOTIC_AMMO != 0 {
-                let chosen = crate::client_state::ammo(ctx, caster_guid);
-                if chosen != 0
-                    && ctx
-                        .db
-                        .game_item_template()
-                        .entry()
-                        .find(chosen)
-                        .is_some_and(|ammo| ammo.item_flags & ITEM_FLAG_EXOTIC == 0)
-                {
-                    return Err(CastGateRefusal::other(
-                        CastRefusalReason::NeedExoticAmmo,
-                        format!("spell {spell_id} needs exotic ammo (caster {caster_guid})"),
-                    ));
-                }
-            }
-            if crate::combat::find_ammo(ctx, caster_guid, launcher).is_none() {
+    let weapon = crate::combat::equipped_ranged_weapon(ctx, caster_guid).map(|profile| profile.3);
+    ranged_requirement(weapon, || {
+        let item = crate::items::item_in_slot(ctx, caster_guid, crate::items::equip_slot::RANGED);
+        item.is_some_and(|weapon| {
+            let offered = crate::trade::offered_items(ctx, caster_guid);
+            ctx.db
+                .game_item_instance()
+                .by_owner_guid()
+                .filter(&caster_guid)
+                .any(|i| {
+                    i.entry == weapon.entry
+                        && crate::items::is_carried_slot(i.slot)
+                        && i.stack_count > 0
+                        && !offered.contains(&i.guid)
+                })
+        })
+    })
+    .map_err(|reason| {
+        CastGateRefusal::other(
+            reason,
+            if reason == CastRefusalReason::NoAmmo {
+                "no thrown weapon remaining"
+            } else {
+                "ranged weapon required"
+            },
+        )
+    })?;
+    if let Some(launcher @ (ws::BOW | ws::GUN | ws::CROSSBOW)) = weapon {
+        // CheckItems tests the selected template before compatibility and stack count.
+        if spell.attributes & SPELL_ATTR_NEED_EXOTIC_AMMO != 0 {
+            let chosen = crate::client_state::ammo(ctx, caster_guid);
+            if chosen != 0
+                && ctx
+                    .db
+                    .game_item_template()
+                    .entry()
+                    .find(chosen)
+                    .is_some_and(|ammo| ammo.item_flags & ITEM_FLAG_EXOTIC == 0)
+            {
                 return Err(CastGateRefusal::other(
-                    CastRefusalReason::NoAmmo,
-                    format!("spell {spell_id} needs ammo (caster {caster_guid})"),
+                    CastRefusalReason::NeedExoticAmmo,
+                    format!("spell {spell_id} needs exotic ammo (caster {caster_guid})"),
                 ));
             }
-            Ok(())
         }
-        Some(_) => Ok(()),
+        if crate::combat::find_ammo(ctx, caster_guid, launcher).is_none() {
+            return Err(CastGateRefusal::other(
+                CastRefusalReason::NoAmmo,
+                format!("spell {spell_id} needs ammo (caster {caster_guid})"),
+            ));
+        }
     }
+    Ok(())
 }
 
 // Slice and Dice pairs a self aura with an enemy-targeted dummy, so dummies do not count.
 fn spends_points_on_target(effects: &[SpellEffect]) -> bool {
-    effects
-        .iter()
-        .any(|e| e.target == T_TARGET_ENEMY && e.kind != E_SCRIPTED)
+    effects.iter().any(|e| {
+        e.effect_index == 0
+            && e.kind != E_SCRIPTED
+            && matches!(
+                e.target,
+                T_TARGET_ENEMY | T_TARGET_ALLY | T_TARGET_ANY | T_CHAIN_ALLY | T_TARGET_GROUP_CLASS
+            )
+    })
 }
 
 fn caster_life_allows(is_player: bool, dead: bool, dead_callback: bool) -> bool {
@@ -5353,13 +5634,55 @@ fn check_cast_item(ctx: &ReducerContext, request: &CastRequest) -> Result<(), Ca
             format!("no available carried copy of item {}", item.entry),
         ));
     }
-    if !crate::items::item_charges_remain(ctx, item_guid) {
+    let template = ctx.db.game_item_template().entry().find(item.entry);
+    check_cast_charges(
+        template.as_ref(),
+        crate::items::spent_charges(ctx, item_guid),
+    )
+}
+
+fn check_cast_charges(
+    template: Option<&crate::ItemTemplate>,
+    spent: u32,
+) -> Result<(), CastGateRefusal> {
+    let template = template.ok_or_else(|| {
+        CastGateRefusal::other(
+            CastRefusalReason::ItemNotReady,
+            "missing cast item template",
+        )
+    })?;
+    if !crate::items::charges_remain(template, spent) {
         return Err(CastGateRefusal::other(
             CastRefusalReason::NoChargesRemain,
-            format!("the cast item {item_guid} has no charges left"),
+            "the cast item has no charges left",
         ));
     }
     Ok(())
+}
+
+fn product_recipient<'a>(
+    effects: &[SpellEffect],
+    caster: &'a WorldEntity,
+    target: Option<&'a WorldEntity>,
+) -> Result<&'a WorldEntity, CastGateRefusal> {
+    if caster.is_player()
+        && effects.iter().any(|e| {
+            e.effect_index == 0
+                && e.kind == E_CREATE_ITEM
+                && matches!(e.target, T_TARGET_ALLY | T_TARGET_ANY | T_TARGET_ENEMY)
+        })
+    {
+        if let Some(target) = target {
+            if !target.is_player() {
+                return Err(CastGateRefusal::other(
+                    CastRefusalReason::BadTargets,
+                    "item recipient must be a player",
+                ));
+            }
+            return Ok(target);
+        }
+    }
+    Ok(caster)
 }
 
 /// vmangos `Spell::CheckItems`: effect 0's product must fit; its fewest count draws no roll.
@@ -5415,6 +5738,14 @@ fn resolved_object(
     ctx: &ReducerContext,
     request: &CastRequest,
 ) -> Result<crate::GameObject, CastGateRefusal> {
+    object_in_range(ctx, request, false)
+}
+
+fn object_in_range(
+    ctx: &ReducerContext,
+    request: &CastRequest,
+    strict: bool,
+) -> Result<crate::GameObject, CastGateRefusal> {
     use crate::game_gameobject;
     let missing =
         || CastGateRefusal::other(CastRefusalReason::BadTargets, "missing GameObject target");
@@ -5447,12 +5778,14 @@ fn resolved_object(
     if hdr.range_yd > 0 {
         let range =
             crate::spell::source_behavior::modified_range(ctx, &caster, &hdr, hdr.range_yd as f32);
-        check_cast_range(RangeTarget::Point, distance, range, radius)?;
+        check_cast_range(
+            RangeTarget::Point,
+            distance,
+            range,
+            radius + range_leeway_yd(strict, caster.is_player()),
+        )?;
     } else {
         crate::gameobject::usable_go(ctx, caster.guid, guid).map_err(|_| missing())?;
-    }
-    if hdr.min_range_yd > 0.0 {
-        check_min_range("GameObject", distance, hdr.min_range_yd, radius)?;
     }
     Ok(object)
 }
@@ -5462,12 +5795,16 @@ fn check_item_target(
     ctx: &ReducerContext,
     request: &CastRequest,
     effects: &[SpellEffect],
+    strict: bool,
 ) -> Result<(), CastGateRefusal> {
     if ordinary_object(effects) {
-        resolved_object(ctx, request)?;
+        object_in_range(ctx, request, strict)?;
     }
     let heavy_kit = request.spell_id == 2833;
-    if !heavy_kit && !effects.iter().any(|e| e.kind == E_ENCHANT_ITEM_TEMPORARY) {
+    let permanent = effects
+        .iter()
+        .any(|e| e.kind == lyracore_shared::spell::taxonomy::E_ENCHANT_ITEM);
+    if !heavy_kit && !permanent && !effects.iter().any(|e| e.kind == E_ENCHANT_ITEM_TEMPORARY) {
         return Ok(());
     }
     let missing = || {
@@ -5485,14 +5822,27 @@ fn check_item_target(
                     || crate::trade::is_enchant_target(ctx, request.caster_guid, item))
         })
         .ok_or_else(missing)?;
-    if heavy_kit {
+    if permanent || heavy_kit {
         let template = ctx
             .db
             .game_item_template()
             .entry()
             .find(item.entry)
             .ok_or_else(missing)?;
-        check_heavy_armor_kit(template.item_level)?;
+        if heavy_kit {
+            check_heavy_armor_kit(template.item_level)?;
+        } else if ctx
+            .db
+            .game_spell()
+            .spell_id()
+            .find(request.spell_id)
+            .is_some_and(|spell| u32::from(template.item_level) < spell.base_level)
+        {
+            return Err(CastGateRefusal::other(
+                CastRefusalReason::TargetLevelTooLow,
+                "item level below enchantment requirement",
+            ));
+        }
     }
     Ok(())
 }
@@ -5535,7 +5885,6 @@ pub(crate) fn begin_loaded_cast(
     let CastRequest {
         caster_guid,
         spell_id,
-        target_guid,
         ..
     } = *request;
     let hdr = &spell.header;
@@ -5615,7 +5964,7 @@ pub(crate) fn begin_loaded_cast(
     crate::SpellCastEvent::insert_at(
         ctx,
         SpellCastEvent {
-            target_guid,
+            target_guid: cast_packet_target(ctx, request),
             cast_time_ms: cast_ms,
             ..SpellCastEvent::signal(ctx, caster_guid, spell_id, SpellCastEventKind::Start)
         },
@@ -5842,6 +6191,34 @@ mod ground_point_tests {
     }
 
     #[test]
+    fn pickpocket_checks_ownership_before_the_template_loot_id() {
+        let mut target = WorldEntity::blank(123, 0, 0, [0.0; 4]);
+        target.entry = 14428;
+        assert!(check_pickpocket(Some(&target), |entry| entry == 14428).is_ok());
+        assert_eq!(
+            check_pickpocket(Some(&target), |_| false)
+                .unwrap_err()
+                .reason,
+            CastRefusalReason::TargetNoPockets
+        );
+        target.owner_guid = 1;
+        assert_eq!(
+            check_pickpocket(Some(&target), |_| panic!())
+                .unwrap_err()
+                .reason,
+            CastRefusalReason::BadTargets
+        );
+        target.owner_guid = 0;
+        target.type_mask = lyracore_shared::constants::type_mask::PLAYER_BIT;
+        for unit in [Some(&target), None] {
+            assert_eq!(
+                check_pickpocket(unit, |_| panic!()).unwrap_err().reason,
+                CastRefusalReason::BadTargets
+            );
+        }
+    }
+
+    #[test]
     fn quest_items_check_the_turban_on_players_and_the_flutes_selected_rat() {
         let turban = |player, aura| {
             check_quest_item_script(25720, player, None, |id| id == aura, |_| panic!())
@@ -5930,6 +6307,153 @@ mod ground_point_tests {
             &effects(E_DAMAGE),
             Some((0.0, 0.0, 0.0))
         ));
+    }
+
+    #[test]
+    fn a_missing_template_and_spent_charges_have_distinct_results() {
+        assert_eq!(
+            check_cast_charges(None, 0).unwrap_err().reason,
+            CastRefusalReason::ItemNotReady
+        );
+        let mut item = crate::ItemTemplate::blank(1, "Rod");
+        item.spellid_1 = 1;
+        item.spellcharges_1 = 1;
+        assert_eq!(
+            check_cast_charges(Some(&item), 1).unwrap_err().reason,
+            CastRefusalReason::NoChargesRemain
+        );
+        assert!(check_cast_charges(Some(&item), 0).is_ok());
+    }
+
+    #[test]
+    fn ranged_requirements_distinguish_missing_thrown_and_wand() {
+        use crate::items::weapon_subclass::{THROWN, WAND};
+        assert_eq!(
+            ranged_requirement(None, || true),
+            Err(CastRefusalReason::EquippedItem)
+        );
+        assert_eq!(
+            ranged_requirement(Some(THROWN), || false),
+            Err(CastRefusalReason::NoAmmo)
+        );
+        assert!(ranged_requirement(Some(THROWN), || true).is_ok());
+        assert!(ranged_requirement(Some(WAND), || false).is_ok());
+    }
+
+    #[test]
+    fn an_explicit_product_recipient_must_be_a_player() {
+        let mut caster = WorldEntity::blank(1, 0, 0, [0.0; 4]);
+        caster.type_mask = lyracore_shared::constants::type_mask::PLAYER;
+        let mut target = WorldEntity::blank(2, 0, 0, [0.0; 4]);
+        target.type_mask = lyracore_shared::constants::type_mask::CREATURE;
+        let mut create = effects(E_CREATE_ITEM);
+        create[0].target = T_TARGET_ALLY;
+        assert_eq!(
+            product_recipient(&create, &caster, Some(&target))
+                .err()
+                .unwrap()
+                .reason,
+            CastRefusalReason::BadTargets
+        );
+        target.type_mask = caster.type_mask;
+        assert_eq!(
+            product_recipient(&create, &caster, Some(&target))
+                .unwrap()
+                .guid,
+            target.guid
+        );
+    }
+
+    #[test]
+    fn disarmed_creatures_need_a_weapon_only_for_weapon_strikes() {
+        assert!(check_creature_weapon(&effects(E_DAMAGE), || true).is_ok());
+        assert!(check_creature_weapon(&effects(E_WEAPON_STRIKE), || false).is_ok());
+        assert_eq!(
+            check_creature_weapon(&effects(E_WEAPON_STRIKE), || true)
+                .unwrap_err()
+                .reason,
+            CastRefusalReason::EquippedItem
+        );
+    }
+
+    #[test]
+    fn triggered_equipment_failures_are_silent_before_hand_selection() {
+        assert_eq!(
+            equipment_failure(REQUIRES_MAIN_HAND, true),
+            CastRefusalReason::Unreported
+        );
+        assert_eq!(
+            equipment_failure(REQUIRES_MAIN_HAND, false),
+            CastRefusalReason::EquippedItemClassMainhand
+        );
+        assert_eq!(
+            equipment_failure(REQUIRES_OFF_HAND, false),
+            CastRefusalReason::EquippedItemClassOffhand
+        );
+        assert_eq!(
+            equipment_failure(0, false),
+            CastRefusalReason::EquippedItemClass
+        );
+    }
+
+    #[test]
+    fn item_fit_precedes_the_held_item_slot_and_allows_minor_agility_cloaks() {
+        let mut spell = Spell::blank(1, "Enchant");
+        spell.equipped_item_class = 2;
+        spell.attributes = 0x200;
+        let mut template = crate::ItemTemplate::blank(1, "Target");
+        template.class = 4;
+        assert_eq!(
+            item_target_failure(&spell, &template, 23),
+            Some(CastRefusalReason::EquippedItemClass)
+        );
+        template.class = 2;
+        assert_eq!(
+            item_target_failure(&spell, &template, 23),
+            Some(CastRefusalReason::MainhandEmpty)
+        );
+        assert_eq!(item_target_failure(&spell, &template, 15), None);
+        spell.spell_id = 13419;
+        template.class = 4;
+        template.inventory_type = crate::items::invtype::CLOAK;
+        assert!(fits_spell(&spell, &template));
+    }
+
+    #[test]
+    fn minimum_range_exempts_only_self_and_zero_minimum() {
+        assert!(unit_minimum(8.0, 1, 2));
+        assert!(!unit_minimum(8.0, 1, 1));
+        assert!(!unit_minimum(0.0, 1, 2));
+    }
+
+    #[test]
+    fn invalid_cost_pools_exclude_health_and_include_the_first_unknown_type() {
+        assert!(valid_cost_pool(4));
+        assert!(valid_cost_pool(254));
+        assert!(!valid_cost_pool(5));
+        assert!(!valid_cost_pool(255));
+    }
+
+    #[test]
+    fn pets_require_even_an_absent_pool_while_creatures_only_require_existing_mana() {
+        assert!(cost_requires_pool(3, false, || true, || false));
+        assert!(!cost_requires_pool(3, false, || false, || true));
+        assert!(!cost_requires_pool(0, false, || false, || false));
+        assert!(cost_requires_pool(0, false, || false, || true));
+    }
+
+    #[test]
+    fn a_later_enemy_effect_does_not_make_a_self_finisher_require_a_combo_target() {
+        let mut later = SpellEffect::blank(1, 1);
+        later.kind = E_DAMAGE;
+        later.target = T_TARGET_ENEMY;
+        assert!(!spends_points_on_target(&[later]));
+    }
+
+    #[test]
+    fn a_warriors_missing_combo_target_is_a_bad_target() {
+        assert_eq!(missing_combo_reason(1), CastRefusalReason::BadTargets);
+        assert_eq!(missing_combo_reason(4), CastRefusalReason::NoComboPoints);
     }
 
     #[test]
@@ -6044,6 +6568,33 @@ mod gate_order_tests {
     }
 
     #[test]
+    fn sitting_blocks_direct_and_channel_casts_but_not_triggers_or_sitting_spells() {
+        let mut unit = crate::helpers::tests::entity(1, 0, 0, 0, 0);
+        let mut spell = Spell::blank(8004, "Lesser Healing Wave");
+        for flags in [0, lyracore_shared::spell::taxonomy::CAST_FLAG_CHANNELED] {
+            spell.cast_flags = flags;
+            for state in 0..=8 {
+                unit.unit_bytes_1 = 0x100 | state;
+                spell.attributes = 0;
+                if matches!(state, 0 | 7) {
+                    assert!(check_standing(&unit, &spell).is_ok());
+                } else {
+                    assert_eq!(
+                        check_standing(&unit, &spell).unwrap_err().reason,
+                        CastRefusalReason::NotStanding
+                    );
+                }
+                spell.attributes = 0x0800_0000;
+                assert!(check_standing(&unit, &spell).is_ok());
+            }
+        }
+        for run in [START, COMPLETION, GateRun::Resolve(CastPhase::Start)] {
+            assert_before(run, G::Standing, &[G::SpellReady]);
+        }
+        assert!(!order(GateRun::Resolve(CastPhase::Trigger)).contains(&G::Standing));
+    }
+
+    #[test]
     fn standing_cancelled_auras_refuse_moving_players_in_every_cast_phase() {
         use lyracore_shared::movement_flags::{FORWARD, JUMPING, PITCH_DOWN, TURN_LEFT};
         let mut caster = crate::helpers::tests::entity(1, 0, 0, 0, 0);
@@ -6132,8 +6683,9 @@ mod gate_order_tests {
     #[test]
     fn a_start_checks_cooldown_then_death_then_the_global_cooldown_first() {
         assert_eq!(
-            order(START)[..4],
+            order(START)[..5],
             [
+                G::Standing,
                 G::SpellReady,
                 G::CasterAlive,
                 G::CasterLevel,
@@ -6291,6 +6843,7 @@ mod gate_order_tests {
     fn a_trigger_child_cast_skips_the_gates_vmangos_runs_only_for_an_untriggered_spell() {
         let trigger = order(GateRun::Resolve(CastPhase::Trigger));
         for gate in [
+            G::Standing,
             G::SpellReady,
             G::CasterAlive,
             G::GlobalCooldown,

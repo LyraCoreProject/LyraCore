@@ -348,6 +348,8 @@ pub struct WorldEntity {
     pub sheet_dmg_min_fraction: f32,
     #[default(0.0f32)]
     pub sheet_dmg_max_fraction: f32,
+    #[default(0u32)]
+    pub sheet_track_creatures: u32,
 }
 
 impl WorldEntity {
@@ -436,6 +438,7 @@ impl WorldEntity {
             redemption_killer: None,
             redemption_durability_loss: false,
             hidden_energy: 0,
+            sheet_track_creatures: 0,
             sheet_track_resources: 0,
             sheet_block_pct: 0.0,
             sheet_dodge_pct: 0.0,

@@ -349,6 +349,15 @@ pub(crate) fn is_disarmed(ctx: &ReducerContext, unit_guid: u64) -> bool {
 const AURA_MOD_CONFUSE: i32 = 5;
 const AURA_MOD_STUN: i32 = 12;
 
+/// Creature::CanBeTargetedByCallForHelp checks stun state and the invisibility mask.
+pub(crate) fn blocks_creature_assistance(aura: &Aura) -> bool {
+    match source_aura(aura.eff_kind, aura.eff_p1) {
+        Some(AURA_MOD_STUN) => true,
+        Some(AURA_MOD_INVISIBILITY) => (0..32).contains(&aura.eff_p0),
+        _ => false,
+    }
+}
+
 /// vmangos `UNIT_STATE_STUNNED`: a stun Aura of any mechanic, Gouge's among them.
 pub(crate) fn holds_stun_aura(ctx: &ReducerContext, unit_guid: u64) -> bool {
     auras_on(ctx, unit_guid)
@@ -2680,6 +2689,25 @@ mod tests {
             12
         ));
         assert!(!immunity_names_mechanic(MECHANIC_IMMUNITY_MASK, 1, 33));
+    }
+
+    #[test]
+    fn stunned_or_invisible_helpers_ignore_a_call_but_stealth_does_not_block_it() {
+        use super::{
+            blocks_creature_assistance, AURA_MOD_INVISIBILITY, AURA_MOD_STUN, A_CONTROL, A_FLAG,
+            A_STEALTH,
+        };
+        assert!(blocks_creature_assistance(&aura(
+            A_CONTROL,
+            0,
+            AURA_MOD_STUN
+        )));
+        assert!(blocks_creature_assistance(&aura(
+            A_FLAG,
+            2,
+            AURA_MOD_INVISIBILITY
+        )));
+        assert!(!blocks_creature_assistance(&aura(A_STEALTH, 0, 0)));
     }
 
     #[test]

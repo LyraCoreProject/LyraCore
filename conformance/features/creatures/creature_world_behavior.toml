@@ -3888,3 +3888,108 @@ rung = "durable_module"
 path = "module/tests/charm.rs"
 function = "rc_tank_control_possesses_the_summoned_tonk"
 rung = "durable_module"
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "the_combat_leash_is_independent_of_the_call_for_help_range"
+rung = "unit"
+
+[[tests]]
+path = "module/src/combat/leash.rs"
+function = "control_and_active_flight_extend_pursuit_until_they_end"
+rung = "unit"
+
+[[tests]]
+path = "module/src/combat/leash.rs"
+function = "the_template_leash_uses_the_creature_body_at_the_exact_boundary"
+rung = "unit"
+
+[[tests]]
+path = "module/src/combat/leash.rs"
+function = "either_body_can_keep_the_fight_inside_the_threat_area"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/assistance.rs"
+function = "outdoor_assistance_requires_visibility_to_the_enemy_on_the_horizontal_plane"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/ctx.rs"
+function = "spawning_unselectable_and_feigning_creatures_cannot_initiate_an_attack"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_guard_protects_players_from_a_valid_enemy_outside_its_own_hostile_mask"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "an_outdoor_creature_without_a_leash_adds_enemies_without_switching_victims"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "proximity_uses_each_characters_current_reputation_before_selecting_a_victim"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "help_starts_only_when_the_callers_body_is_over_ten_yards_from_spawn"
+rung = "unit"
+
+[[tests]]
+path = "module/src/faction.rs"
+function = "unfriendly_rank_neither_starts_a_fight_nor_prevents_assistance"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/control.rs"
+function = "stunned_or_invisible_helpers_ignore_a_call_but_stealth_does_not_block_it"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/creature_assistance.rs"
+function = "a_spell_pull_brings_a_same_template_neighbour_within_ten_yards_after_one_and_a_half_seconds"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/modifiers/resistance.rs"
+function = "creature_resistance_uses_the_first_school_and_only_innate_vulnerabilities"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/control.rs"
+function = "mechanical_and_elemental_creatures_are_immune_to_poison_and_disease"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/control.rs"
+function = "a_mechanical_creature_refuses_heals_periodic_heals_and_leeches_only"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/control.rs"
+function = "a_template_immunity_flag_names_its_taunt_stat_and_cast_speed_effects"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/control.rs"
+function = "a_template_immunity_flag_names_a_curse_disease_or_poison_and_no_other_dispel_type"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/rolls.rs"
+function = "creature_level_resistance_is_separate_from_gear_and_binary_resistance"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "a_threat_target_must_be_attackable_in_spell_range_and_match_its_power_and_kind"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "a_friend_missing_an_aura_or_under_control_is_a_fighting_unit_that_is_not_hostile"
+rung = "unit"
