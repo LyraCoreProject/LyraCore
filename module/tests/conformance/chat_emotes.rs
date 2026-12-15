@@ -936,3 +936,77 @@ fn strict_enchant_links_accept_translations_only_for_the_named_spell() {
         );
     }
 }
+
+fn channel_notices(own: &mut ReducerConnection, opcode: u16, body: &str) -> Vec<Vec<u8>> {
+    own.call("native_world_receive", json!([opcode, body.as_bytes()]))
+        .unwrap()
+        .packets()
+        .iter()
+        .filter(|packet| packet.opcode == Some(0x99))
+        .map(|packet| packet.body.clone())
+        .collect()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn default_staff_channels_refuse_players_and_do_not_announce_joins() {
+    let (shard, guid, _) = fixture("channel-staff");
+    let observer = add_observer(&shard, 0, 0);
+    let mut own = enter(&shard, guid);
+    for name in [
+        "Warden",
+        "Anticrash",
+        "Antiflood",
+        "ItemsCheck",
+        "GoldDupe",
+        "SAC",
+        "MailsAC",
+        "BotsDetector",
+        "ChatSpam",
+        "LowLevelBots",
+    ] {
+        let notices = channel_notices(&mut own, 0x97, &format!("{name}\0\0"));
+        assert_eq!(notices, [format!("\x04{name}\0").into_bytes()]);
+    }
+    shard.assert_call("set_gm_level", &[r#""Conformance""#, "1"]);
+    shard.assert_call("set_gm_level", &[r#""Observer""#, "1"]);
+    let mut staff = enter(&shard, observer);
+    let first = channel_notices(&mut own, 0x97, "ChatSpam\0\0");
+    assert_eq!(first[0][0], 2);
+    let next = channel_notices(&mut staff, 0x97, "ChatSpam\0\0");
+    assert_eq!(next.len(), 1);
+    assert_eq!(next[0][0], 2);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn channel_access_survives_empty_builtin_and_sole_owner_ban() {
+    let (shard, guid, _) = fixture("channel-empty");
+    shard.assert_call("set_gm_level", &[r#""Conformance""#, "3"]);
+    let mut own = enter(&shard, guid);
+    for name in ["Trade - City", "Warden", "Raiders"] {
+        channel_notices(&mut own, 0x97, &format!("{name}\0\0"));
+        let password = channel_notices(&mut own, 0x9c, &format!("{name}\0secret\0"));
+        assert_eq!(password[0][0], 7);
+        channel_notices(&mut own, 0x98, &format!("{name}\0"));
+        let retry = channel_notices(&mut own, 0x97, &format!("{name}\0\0"));
+        assert_eq!(retry[0][0], if name == "Raiders" { 2 } else { 4 });
+    }
+    let ban = channel_notices(&mut own, 0xa5, "Raiders\0Conformance\0");
+    assert_eq!(ban[0][0], 0x14);
+    let retry = channel_notices(&mut own, 0x97, "Raiders\0\0");
+    assert_eq!(retry, [b"\x13Raiders\0".to_vec()]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn channel_management_normalizes_every_named_target_before_lookup() {
+    let (shard, guid, _) = fixture("channel-target");
+    let mut own = enter(&shard, guid);
+    channel_notices(&mut own, 0x97, "Raiders\0\0");
+    for opcode in [0x9d, 0x9f, 0xa0, 0xa1, 0xa2, 0xa4, 0xa5, 0xa6] {
+        let notices = channel_notices(&mut own, opcode, "Raiders\0élÈNE\0");
+        assert_eq!(notices, ["\x09Raiders\0Élène\0".as_bytes().to_vec()]);
+        assert!(channel_notices(&mut own, opcode, "Raiders\0\0").is_empty());
+    }
+}
