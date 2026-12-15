@@ -213,65 +213,130 @@ pub(super) fn advance(ctx: &ReducerContext) -> usize {
         }
         // go_sapphiron_birth: an 80-yard trap without a spell, beyond MAX_RADIUS.
         crate::encounter::dungeons::naxxramas::frostwyrm_lair::approach(ctx, &player);
-        let at = crate::world::position(ctx, &player);
-        let padding = OBJECT_RADIUS + crate::combat::reach::bounding_radius(ctx, &player);
-        let (x0, x1, y0, y1) = covering_cell_box(at.x, at.y, MAX_RADIUS as f32 + padding);
-        'cells: for x in x0..=x1 {
-            for y in y0..=y1 {
-                let cell = (player.map_id, player.instance_id, grid_cell_id(x, y));
-                for object in ctx.db.game_gameobject().by_cell().filter(cell) {
-                    if object.despawned
-                        || !environmental(object.template_entry, script::is_summon(object.guid))
-                        || banded_local_id(HUNTER_TRAP_BAND, object.guid).is_some()
-                        || visited.contains(&object.guid)
-                    {
-                        continue;
-                    }
-                    let delta = [at.x - object.x, at.y - object.y, at.z - object.z];
-                    if !in_range(delta, MAX_RADIUS, padding) {
-                        continue;
-                    }
-                    let entry = object.template_entry;
-                    let Some(trap) = ctx.db.game_gameobject_trap().entry().find(entry) else {
-                        continue;
-                    };
-                    let Some(data) = ctx.db.game_gameobject_query().entry().find(entry) else {
-                        continue;
-                    };
-                    if trap.spell_id == 0
-                        || !in_range(delta, data.data.get(2).copied().unwrap_or(0), padding)
-                        || !ready(ctx, object.guid, now_secs)
-                    {
-                        continue;
-                    }
-                    // PlayerSearcher selects a player before AI::OnUse can veto the cast.
-                    visited.insert(object.guid);
-                    let creator = script::creator(ctx, object.guid);
-                    let owner = (creator != 0)
-                        .then(|| ctx.db.game_world_entity().guid().find(creator))
-                        .flatten()
-                        .filter(|u| {
-                            crate::helpers::in_same_partition(u, object.map_id, object.instance_id)
-                        });
-                    activate(ctx, object, &trap, &data, owner.as_ref(), &player);
-                    // A teleport or lethal spell invalidates the original search position.
-                    if crate::native::is_world_porting(ctx, guid)
-                        || crate::helpers::live_entity(ctx, guid)
-                            .ok()
-                            .is_none_or(|unit| {
-                                unit.dead
-                                    || unit.map_id != player.map_id
-                                    || unit.instance_id != player.instance_id
-                                    || crate::world::position(ctx, &unit).dist_sq(&at) > 0.0
-                            })
-                    {
-                        break 'cells;
-                    }
+        search(ctx, &player, now_secs, &mut visited, false);
+    }
+    visited.len()
+}
+
+// Keep only players near a ready trap on the fast clock. The normal
+// environment pass still covers stationary players and expired cooldowns.
+#[table(accessor = game_trap_approach)]
+pub struct TrapApproach {
+    #[primary_key]
+    pub guid: u64,
+}
+crate::outside_table_catalog!(game_trap_approach);
+
+pub(crate) fn approach(ctx: &ReducerContext, player: &crate::WorldEntity) -> bool {
+    let pending = ctx.db.game_trap_approach();
+    if pending.guid().find(player.guid).is_some() {
+        return true;
+    }
+    if !search(
+        ctx,
+        player,
+        crate::time::now_secs(ctx),
+        &mut HashSet::new(),
+        true,
+    ) {
+        return false;
+    }
+    pending.insert(TrapApproach { guid: player.guid });
+    true
+}
+
+pub(super) fn check_approaches(ctx: &ReducerContext) {
+    let pending = ctx.db.game_trap_approach();
+    let mut visited = HashSet::new();
+    for row in pending.iter() {
+        pending.guid().delete(row.guid);
+        let Some(session) = crate::native::world_session(ctx, row.guid) else {
+            continue;
+        };
+        let Ok(player) = crate::helpers::live_entity(ctx, row.guid) else {
+            continue;
+        };
+        if !player.dead && session.teleport.is_none() {
+            search(
+                ctx,
+                &player,
+                crate::time::now_secs(ctx),
+                &mut visited,
+                false,
+            );
+        }
+    }
+}
+
+fn search(
+    ctx: &ReducerContext,
+    player: &crate::WorldEntity,
+    now_secs: u64,
+    visited: &mut HashSet<u64>,
+    probing: bool,
+) -> bool {
+    let guid = player.guid;
+    let at = crate::world::position(ctx, player);
+    let padding = OBJECT_RADIUS + crate::combat::reach::bounding_radius(ctx, player);
+    let (x0, x1, y0, y1) = covering_cell_box(at.x, at.y, MAX_RADIUS as f32 + padding);
+    'cells: for x in x0..=x1 {
+        for y in y0..=y1 {
+            let cell = (player.map_id, player.instance_id, grid_cell_id(x, y));
+            for object in ctx.db.game_gameobject().by_cell().filter(cell) {
+                if object.despawned
+                    || !environmental(object.template_entry, script::is_summon(object.guid))
+                    || banded_local_id(HUNTER_TRAP_BAND, object.guid).is_some()
+                    || visited.contains(&object.guid)
+                {
+                    continue;
+                }
+                let delta = [at.x - object.x, at.y - object.y, at.z - object.z];
+                if !in_range(delta, MAX_RADIUS, padding) {
+                    continue;
+                }
+                let entry = object.template_entry;
+                let Some(trap) = ctx.db.game_gameobject_trap().entry().find(entry) else {
+                    continue;
+                };
+                let Some(data) = ctx.db.game_gameobject_query().entry().find(entry) else {
+                    continue;
+                };
+                if trap.spell_id == 0
+                    || !in_range(delta, data.data.get(2).copied().unwrap_or(0), padding)
+                    || !ready(ctx, object.guid, now_secs)
+                {
+                    continue;
+                }
+                if probing {
+                    return true;
+                }
+                // PlayerSearcher selects a player before AI::OnUse can veto the cast.
+                visited.insert(object.guid);
+                let creator = script::creator(ctx, object.guid);
+                let owner = (creator != 0)
+                    .then(|| ctx.db.game_world_entity().guid().find(creator))
+                    .flatten()
+                    .filter(|u| {
+                        crate::helpers::in_same_partition(u, object.map_id, object.instance_id)
+                    });
+                activate(ctx, object, &trap, &data, owner.as_ref(), player);
+                // A teleport or lethal spell invalidates the original search position.
+                if crate::native::is_world_porting(ctx, guid)
+                    || crate::helpers::live_entity(ctx, guid)
+                        .ok()
+                        .is_none_or(|unit| {
+                            unit.dead
+                                || unit.map_id != player.map_id
+                                || unit.instance_id != player.instance_id
+                                || crate::world::position(ctx, &unit).dist_sq(&at) > 0.0
+                        })
+                {
+                    break 'cells;
                 }
             }
         }
     }
-    visited.len()
+    false
 }
 
 #[cfg(test)]

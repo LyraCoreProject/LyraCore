@@ -1,7 +1,7 @@
 use lyracore_package_delta::packed_creature_spawn_guid;
 use spacetimedb::{ReducerContext, TimeDuration, Timestamp};
 
-use crate::{game_corpse_loot, game_gameobject, game_loot_roll};
+use crate::{game_corpse_loot, game_loot_roll};
 
 use super::*;
 use crate::creatures::patrol::{self, CreatureFormation, RESPAWN_TOGETHER};
@@ -756,23 +756,6 @@ fn arm_shown_spawn(ctx: &ReducerContext, source_guid: u64) -> usize {
         changed += 1;
     }
     changed
-}
-
-pub(crate) fn pass_gameobject_respawn(ctx: &ReducerContext) -> usize {
-    let now = crate::time::now(ctx).to_micros_since_unix_epoch() as u64;
-    let mut visited = 0usize;
-    let due: Vec<u64> = ctx
-        .db
-        .game_gameobject()
-        .by_respawn_at()
-        .filter(1..=now)
-        .inspect(|_| visited += 1)
-        .map(|g| g.guid)
-        .collect();
-    for guid in due {
-        crate::gameobject::respawn_timer_elapsed(ctx, guid);
-    }
-    visited + crate::gameobject::lifecycle::advance(ctx, now)
 }
 
 #[cfg(test)]
