@@ -9,7 +9,6 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["summon_ritual_accept"]
 deliberate_deviations = []
 prerequisites = []
-known_gaps = []
 tests = [
     { path = "module/src/summoning_ritual.rs", function = "unanswered_summons_lapse_and_missing_offers_cannot_start_travel", rung = "unit" },
     { path = "module/tests/summoning_ritual.rs", function = "two_participants_complete_the_ritual_and_the_accepted_target_lands_at_the_portal", rung = "durable_module" },
@@ -25,3 +24,9 @@ symbol = "WorldSession::HandleSummonResponseOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "Ritual and direct summons replace the invitation and notify a target affected by Evil Twin (23445). The effect must silently leave any existing invitation alone."
+path = "module/src/summoning_ritual.rs"
+symbol = "offer"
+evidence = "vmangos d9173eca SpellEffects.cpp:4784-4803 EffectSummonPlayer"
