@@ -851,33 +851,19 @@ fn descriptors(values: &BTreeMap<String, Field>) -> Vec<(u32, u64)> {
         .collect()
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn orc_creation_saves_the_starter_spell_lines_before_first_login() {
-    let (shard, _, account) = fixture("orc-skill-creation");
-    shard.assert_sql(super::battleground_world::ORC_WARRIOR_START);
-    // One playercreateinfo_spell link per line for race 2, class 1, build 5875.
-    for (line, spell, category, flags) in [
-        (26, 78, 7, 1040),
-        (43, 201, 6, 128),
-        (44, 196, 6, 128),
-        (95, 81, 6, 128),
-        (109, 669, 10, 128),
-        (125, 20572, 9, 1170),
-        (162, 203, 6, 128),
-        (172, 197, 6, 128),
-        (183, 2382, 12, 1170),
-        (413, 8737, 8, 128),
-        (414, 9077, 8, 128),
-        (415, 9078, 8, 128),
-        (433, 9116, 8, 128),
-    ] {
+pub(super) fn seed_starter_skills(
+    shard: &Standalone,
+    race: u8,
+    class: u8,
+    rows: &[(u32, u32, u32, i32)],
+) {
+    for &(line, spell, category, flags) in rows {
         shard.insert_row(
             "game_createinfo_spell",
             &[
                 ("id", &(950_000 + line)),
-                ("race", &2),
-                ("class", &1),
+                ("race", &race),
+                ("class", &class),
                 ("spell_id", &spell),
             ],
         );
@@ -903,12 +889,40 @@ fn orc_creation_saves_the_starter_spell_lines_before_first_login() {
             &[
                 ("id", &line),
                 ("skill_line", &line),
-                ("race_mask", &2),
-                ("class_mask", &1),
+                ("race_mask", &(1u32 << (race - 1))),
+                ("class_mask", &(1u32 << (class - 1))),
                 ("flags", &flags),
             ],
         );
     }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn orc_creation_saves_the_starter_spell_lines_before_first_login() {
+    let (shard, _, account) = fixture("orc-skill-creation");
+    shard.assert_sql(super::battleground_world::ORC_WARRIOR_START);
+    // One playercreateinfo_spell link per line for race 2, class 1, build 5875.
+    seed_starter_skills(
+        &shard,
+        2,
+        1,
+        &[
+            (26, 78, 7, 1040),
+            (43, 201, 6, 128),
+            (44, 196, 6, 128),
+            (95, 81, 6, 128),
+            (109, 669, 10, 128),
+            (125, 20572, 9, 1170),
+            (162, 203, 6, 128),
+            (172, 197, 6, 128),
+            (183, 2382, 12, 1170),
+            (413, 8737, 8, 128),
+            (414, 9077, 8, 128),
+            (415, 9078, 8, 128),
+            (433, 9116, 8, 128),
+        ],
+    );
     shard.assert_call(
         "create_character",
         &[
