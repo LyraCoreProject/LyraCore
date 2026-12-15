@@ -84,7 +84,7 @@ pub(super) fn glancing_multiplier(difference: i32, wand_user: bool, draw: u32) -
     low + (high - low) * (draw as f32 / u32::MAX as f32)
 }
 
-pub(super) fn sheet_crit_bp(
+pub(super) fn sheet_crit_percent(
     agility: u32,
     class: u8,
     level: u32,
@@ -92,16 +92,16 @@ pub(super) fn sheet_crit_bp(
     weapon: i32,
     maximum: i32,
     bonus: i32,
-) -> u32 {
+) -> f32 {
     let Some(rate) = rate.filter(|rate| rate.is_finite() && *rate > 0.0) else {
         let agility_bp = i64::from(agility) * 100 / (i64::from(level) + 4);
-        return (1000 + agility_bp + i64::from(bonus)).clamp(0, 10_000) as u32;
+        return (1000 + agility_bp + i64::from(bonus)).clamp(0, 10_000) as f32 / 100.0;
     };
-    let offset = agility_offset_bp(class);
-    let agility = agility as f32 / rate * 100.0;
+    let base = agility as f32 / rate + bonus as f32 / 100.0;
+    let offset = agility_offset_bp(class) as f32 / 100.0;
     // Player::UpdateCritPercentage only floors the displayed chance. A guaranteed
     // crit aura still exposes the character's skill and agility contribution.
-    (agility + (offset + bonus + (weapon - maximum) * 4) as f32).max(0.0) as u32
+    (base + offset + (weapon - maximum) as f32 * 0.04).max(0.0)
 }
 
 fn warrior_attack_power(strength: u32, level: u32) -> i32 {
@@ -900,27 +900,66 @@ mod tests {
 
     #[test]
     fn felstriker_preserves_weapon_skill_on_the_sheet_above_one_hundred_percent() {
-        assert_eq!(sheet_crit_bp(20, 1, 1, Some(4.0), 6, 5, 10_000), 10504);
-        assert_eq!(sheet_crit_bp(20, 1, 1, Some(4.0), 0, 5, 10_000), 10480);
+        assert_eq!(
+            (sheet_crit_percent(20, 1, 1, Some(4.0), 6, 5, 10_000) * 100.0) as u32,
+            10504
+        );
+        assert_eq!(
+            (sheet_crit_percent(20, 1, 1, Some(4.0), 0, 5, 10_000) * 100.0) as u32,
+            10480
+        );
     }
 
     #[test]
     fn crit_uses_class_rates_offsets_and_actual_weapon_skill() {
-        assert_eq!(sheet_crit_bp(100, 1, 60, Some(20.0), 300, 300, 0), 500);
-        assert_eq!(sheet_crit_bp(20, 1, 1, Some(4.0), 5, 5, 0), 500);
-        assert_eq!(sheet_crit_bp(100, 4, 60, Some(28.9855), 300, 300, 0), 345);
-        assert_eq!(sheet_crit_bp(100, 8, 60, Some(19.4553), 300, 300, 0), 833);
-        assert_eq!(sheet_crit_bp(100, 1, 60, Some(20.0), 295, 300, 0), 480);
-        assert_eq!(sheet_crit_bp(100, 1, 60, Some(20.0), 305, 300, 0), 520);
+        assert_eq!(
+            (sheet_crit_percent(100, 1, 60, Some(20.0), 300, 300, 0) * 100.0) as u32,
+            500
+        );
+        assert_eq!(
+            (sheet_crit_percent(20, 1, 1, Some(4.0), 5, 5, 0) * 100.0) as u32,
+            500
+        );
+        assert_eq!(
+            (sheet_crit_percent(100, 4, 60, Some(28.9855), 300, 300, 0) * 100.0) as u32,
+            345
+        );
+        assert_eq!(
+            (sheet_crit_percent(100, 8, 60, Some(19.4553), 300, 300, 0) * 100.0) as u32,
+            833
+        );
+        assert_eq!(
+            (sheet_crit_percent(100, 1, 60, Some(20.0), 295, 300, 0) * 100.0) as u32,
+            480
+        );
+        assert_eq!(
+            (sheet_crit_percent(100, 1, 60, Some(20.0), 305, 300, 0) * 100.0) as u32,
+            520
+        );
     }
 
     #[test]
     fn missing_crit_rate_preserves_the_previous_formula() {
-        assert_eq!(sheet_crit_bp(100, 8, 60, None, 300, 300, 0), 1156);
-        assert_eq!(sheet_crit_bp(100, 8, 60, None, 295, 300, 200), 1356);
-        assert_eq!(sheet_crit_bp(20, 4, 1, None, 5, 5, 0), 1400);
-        assert_eq!(sheet_crit_bp(100, 8, 60, None, 300, 300, -1500), 0);
-        assert_eq!(sheet_crit_bp(100, 8, 60, None, 300, 300, 10_000), 10_000);
+        assert_eq!(
+            (sheet_crit_percent(100, 8, 60, None, 300, 300, 0) * 100.0) as u32,
+            1156
+        );
+        assert_eq!(
+            (sheet_crit_percent(100, 8, 60, None, 295, 300, 200) * 100.0) as u32,
+            1356
+        );
+        assert_eq!(
+            (sheet_crit_percent(20, 4, 1, None, 5, 5, 0) * 100.0) as u32,
+            1400
+        );
+        assert_eq!(
+            (sheet_crit_percent(100, 8, 60, None, 300, 300, -1500) * 100.0) as u32,
+            0
+        );
+        assert_eq!(
+            (sheet_crit_percent(100, 8, 60, None, 300, 300, 10_000) * 100.0) as u32,
+            10_000
+        );
     }
 
     #[test]

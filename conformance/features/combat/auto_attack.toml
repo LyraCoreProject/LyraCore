@@ -21,9 +21,9 @@ deliberate_deviations = [
 prerequisites = []
 known_gaps = [
   { description = "Weapon spells apply school crit before the defense penalty can floor base crit.", path = "module/src/combat/attack_table.rs", symbol = "attack_table", evidence = "d9173eca Unit.cpp:2586-2594,5300-5301 adds school crit after GetUnitCriticalChance. With 5 percent base crit against a creature 6 levels higher a 2 percent school bonus still gives 2 percent." },
-  { description = "The defense adjustment to melee crit uses integer basis points.", path = "module/src/combat/attack_table.rs", symbol = "attack_table", evidence = "d9173eca Unit.cpp:2586-2594 and SpellCaster.cpp:511 truncate after float percentage scaling. With 5 percent base crit against a player with 20 more defense the crit band is 419 instead of 420." },
 ]
 tests = [
+    { path = "module/src/combat/attack_table.rs", function = "melee_crit_applies_defense_in_percent_before_truncating", rung = "unit" },
     { path = "module/src/combat/attack_table.rs", function = "melee_miss_truncates_after_level_scaling_and_hit_suppression", rung = "unit" },
     { path = "module/src/combat/tables.rs", function = "armor_keeps_fractional_reduction_until_damage_is_truncated", rung = "unit" },
     { path = "module/tests/chance_on_hit.rs", function = "a_weapon_skips_only_the_proc_sharing_the_strikes_global_cooldown", rung = "durable_module" },
