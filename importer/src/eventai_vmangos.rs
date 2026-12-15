@@ -302,6 +302,17 @@ fn commands(
     }
     for steps in commands.values_mut() {
         steps.sort_by_key(|step| (step.delay, step.priority, step.order));
+        // ScriptMgr orders only by delay and priority within a script. For
+        // tied, unconditional questgiver cues the reference plays the emote
+        // before credit. Leave guards, other actors and explicit priorities alone.
+        for cues in steps.chunk_by_mut(|a, b| {
+            let cue = |c: &Command| {
+                matches!(c.kind, 1 | 7) && c.target == 0 && c.flags == 0 && c.condition == 0
+            };
+            cue(a) && cue(b) && (a.delay, a.priority) == (b.delay, b.priority)
+        }) {
+            cues.sort_by_key(|c| c.kind == 7);
+        }
     }
     Ok(commands)
 }
