@@ -1,0 +1,23 @@
+# Solo quest follow-up by recipe
+
+These are 27 fixed draws from [solo100](../baseline/solo100/README.md). The [results](results.tsv) keep the original rank and report only this assignment. Missing rows are pending. Blocked rows remain in the sample. No replacement draws or gameplay changes were made.
+
+| Shared recipe | Quest IDs |
+| --- | --- |
+| Reward packets | 8275, 5925, 8235, 892, 5236, 286, 8822 |
+| Corpse loot | 1126, 3824, 4642, 7731, 6024, 8333 |
+| Kill credit | 245, 7828, 5535, 2980 |
+| Object interaction | 498, 4288, 957 |
+| Turn-in target | 8930, 95 |
+| Escort | 4770, 938 |
+| Scripted encounter | 6002, 6085, 1324 |
+
+No quest in this set has an area trigger relation. Targeted item use occurs in the object, turn-in and encounter recipes.
+
+Argus recorded [vMaNGOS d9173eca](https://github.com/vmangos/core/tree/d9173eca3ea08dd985c52dabbcc826898d1d0b77) with world revision `464179081673cfd240f7ffe7f0daf96bca0b5a70` and binary SHA-256 `6fadf9dd692fdffccec1ad75aea15ff3e8d75b92a162f750f6affc9da6fd7d88`. Tier 1 replayed Core `1263a9aefff4a01265a23b80bc06f78b8675cebc`. Both captures must show the quest log entry, intended action, offer, receipt and cleared slot. The first valid Core comparison is final. A deterministic difference present against both captures can settle a failure before a later random outcome.
+
+The [evidence](evidence.tsv) binds the original and revised TOML, first and repeat recordings, disposable world seed, Tier 1 report and Core observations by SHA-256. A dash means no artifact. The [attempts](attempts.tsv) start at the [original outcome](../baseline/solo100/results.tsv) and preserve subsequent recipes and recording batch logs. A pair can need manual adjudication even when both recordings completed. Raw captures stay private.
+
+## Reward packets
+
+The adapter decodes faction visibility (291) and records standings (292) separately from the required receipt (401). We check their actual indices, values and order. The solo transaction comparison allows fixture prose, GUID mapping and per-object update batching. Network arrival times include reference transport latency. Script durations and effect ordering are checked separately. Quests 8275 and 5925 both start at acceptance and include the follow-up offer.
