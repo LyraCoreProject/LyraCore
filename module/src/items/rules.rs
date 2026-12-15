@@ -75,10 +75,6 @@ pub(crate) fn merge_amount(src: u32, dst: u32, max_stack: u32) -> u32 {
     src.min(max_stack.saturating_sub(dst))
 }
 
-pub(crate) fn can_equip_mainhand(class: u8, inventory_type: u8) -> bool {
-    class == 2 && matches!(inventory_type, 13 | 17 | 21)
-}
-
 pub mod bonding {
     pub const NONE: u8 = 0;
     pub const BIND_ON_PICKUP: u8 = 1;
@@ -215,9 +211,6 @@ pub(crate) fn can_equip_into(
     can_dual_wield: bool,
 ) -> bool {
     use equip_slot as e;
-    if dest_slot == e::MAINHAND {
-        return can_equip_mainhand(class, inventory_type);
-    }
     if dest_slot == e::OFFHAND && can_dual_wield && class == 2 && inventory_type == invtype::WEAPON
     {
         return true;
@@ -444,13 +437,27 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn can_equip_mainhand_only_accepts_mainhand_weapon_types() {
-        assert!(can_equip_mainhand(2, 21));
-        assert!(can_equip_mainhand(2, 13));
-        assert!(can_equip_mainhand(2, 17));
-        assert!(!can_equip_mainhand(0, 21));
-        assert!(!can_equip_mainhand(4, 21));
-        assert!(!can_equip_mainhand(2, 5));
+    fn mainhand_uses_inventory_type_even_for_miscellaneous_armor() {
+        for class in [0, 2, 4] {
+            for inventory_type in [
+                invtype::WEAPON,
+                invtype::TWO_HAND_WEAPON,
+                invtype::WEAPON_MAINHAND,
+            ] {
+                assert!(can_equip_into(
+                    class,
+                    inventory_type,
+                    equip_slot::MAINHAND,
+                    false
+                ));
+            }
+            assert!(!can_equip_into(
+                class,
+                invtype::CHEST,
+                equip_slot::MAINHAND,
+                false
+            ));
+        }
     }
 
     #[test]
