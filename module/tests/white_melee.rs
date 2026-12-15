@@ -722,6 +722,54 @@ fn a_negative_base_attack_power_reaches_the_sheet_as_a_signed_value() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn physical_damage_buffs_compete_on_the_weapon_sheet_and_resume_on_removal() {
+    use lyracore_shared::spell::taxonomy::{A_MOD_DAMAGE_DONE_FLAT, P_SCHOOL_MASK};
+    let mut shard = Standalone::start("white-melee-exclusive-damage");
+    beside_a_wolf(&mut shard, "");
+    let minimum = || sheet_value::<u32>(&shard, "sheet_dmg_min");
+    for (spell, points) in [(5091970, 18), (5091971, 40)] {
+        combat_field_aura(&shard, spell, 1, points);
+        shard.assert_sql(&format!(
+            "UPDATE game_spell SET equipped_item_class = -1 WHERE spell_id = {spell}"
+        ));
+        shard.assert_sql(&format!("UPDATE game_spell_effect SET kind = {A_MOD_DAMAGE_DONE_FLAT}, p_0_kind = {P_SCHOOL_MASK}, p_1 = 1 WHERE spell_id = {spell}"));
+        shard.assert_call("debug_force_cast", &["1", &spell.to_string()]);
+    }
+    let strongest = minimum();
+    shard.assert_call("debug_shed_spell_auras", &["1", "5091971"]);
+    let weaker = minimum();
+    shard.assert_call("debug_shed_spell_auras", &["1", "5091970"]);
+    let base = minimum();
+    assert_eq!([strongest, weaker], [base + 40, base + 18]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn screech_resumes_when_the_stronger_demoralizing_shout_ends() {
+    use lyracore_shared::spell::taxonomy::COMBAT_ATTACK_POWER;
+    let mut shard = Standalone::start("white-melee-exclusive-ap");
+    beside_a_wolf(
+        &mut shard,
+        "UPDATE game_character SET class = 1, level = 60 WHERE guid = 1",
+    );
+    let mods = || sheet_value::<i32>(&shard, "sheet_ap_mods");
+    let initial = mods();
+    for (spell, amount) in [(24579, -100), (11556, -140)] {
+        combat_field_aura(&shard, spell, COMBAT_ATTACK_POWER, amount);
+        shard.assert_sql(&format!(
+            "UPDATE game_spell_effect SET p_1 = 1 WHERE spell_id = {spell}"
+        ));
+        shard.assert_call("debug_force_cast", &["1", &spell.to_string()]);
+        assert_eq!(mods(), initial + amount);
+    }
+    shard.assert_call("debug_shed_spell_auras", &["1", "11556"]);
+    assert_eq!(mods(), initial - 100);
+    shard.assert_call("debug_shed_spell_auras", &["1", "24579"]);
+    assert_eq!(mods(), initial);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn attack_power_percent_auras_multiply_and_scale_the_swing() {
     use lyracore_shared::spell::taxonomy::{COMBAT_ATTACK_POWER, COMBAT_ATTACK_POWER_PCT};
     const FLAT: u32 = 5_090_416;

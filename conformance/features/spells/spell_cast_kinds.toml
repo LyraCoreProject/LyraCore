@@ -3232,3 +3232,23 @@ description = "Flat damage modifiers of the same school mask, item type and sign
 path = "module/src/spell/bonuses.rs"
 symbol = "weapon_damage_mods"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "combat_competition_preserves_battle_shout_and_threat_masks"
+rung = "unit"
+
+[[tests]]
+path = "module/src/modifiers/mod.rs"
+function = "exclusive_modifiers_compete_by_mask_item_type_and_sign_after_stacking"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/white_melee.rs"
+function = "screech_resumes_when_the_stronger_demoralizing_shout_ends"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/white_melee.rs"
+function = "physical_damage_buffs_compete_on_the_weapon_sheet_and_resume_on_removal"
+rung = "durable_module"

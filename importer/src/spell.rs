@@ -1394,8 +1394,10 @@ fn effect_trigger(s: &Spell, i: usize, kind: u8) -> u32 {
 
 // SpellAuras.cpp::_IsExclusiveSpellAura and Aura::ComputeExclusive. Zero keeps
 // additive effects (including old imports) separate from item type zero.
-fn stat_exclusion_group(s: &Spell, i: usize) -> i32 {
-    if s.attributes & SPELL_ATTR_PASSIVE != 0 || s.effect_aura[i] != 29 {
+fn modifier_exclusion_group(s: &Spell, i: usize) -> i32 {
+    if s.attributes & SPELL_ATTR_PASSIVE != 0
+        || !matches!(s.effect_aura[i], 13 | 29 | 99 | 124 | 166 | 167)
+    {
         return 0;
     }
     let additive_family_mask = match s.family_name {
@@ -1607,8 +1609,8 @@ fn push_spell_effect_rows(
             ))
         } else if kind == A_MOD_COMBAT && s.effect_aura[i] == AuraMod::ModThreat as u32 {
             (s.effect_misc_value[i] & 0x7f) as i32
-        } else if kind == A_MOD_STAT {
-            stat_exclusion_group(s, i)
+        } else if matches!(kind, A_MOD_STAT | A_MOD_COMBAT | A_MOD_DAMAGE_DONE_FLAT) {
+            modifier_exclusion_group(s, i)
         } else if kind == A_MOD_RESISTANCE {
             AuraMod::from_int(s.effect_aura[i]).map_or(0, resistance_layer)
         } else if matches!(kind, E_SUMMON_HOSTILE | E_SEND_EVENT | E_QUEST_COMPLETE) {
@@ -5185,6 +5187,30 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn combat_competition_preserves_battle_shout_and_threat_masks() {
+        let mut dbc = fixture_tables();
+        let spell = &mut dbc.spells[0];
+        spell.id = 24579;
+        spell.attributes = 0;
+        spell.attributes_ex2 = 0;
+        spell.family_flags = 0;
+        spell.effect = [6; 3];
+        spell.effect_aura = [99, 124, 10];
+        spell.effect_misc_value = [0, 0, 2];
+        spell.effect_item_type = [0; 3];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        assert_eq!(
+            rows.effects.iter().map(|e| e.p1).collect::<Vec<_>>(),
+            [1, 1, 2]
+        );
+        let spell = &mut dbc.spells[0];
+        spell.id = 6673;
+        spell.family_name = 4;
+        spell.family_flags = 1 << 16;
+        assert_eq!(modifier_exclusion_group(spell, 0), 0);
+    }
+
+    #[test]
     fn flat_stat_competition_exempts_passives_food_and_stacking_buffs() {
         let mut dbc = fixture_tables();
         let spell = &mut dbc.spells[0];
@@ -5199,19 +5225,19 @@ pub(crate) mod tests {
         spell.id = 8115;
         spell.attributes_ex2 = 0;
         spell.family_flags = 0;
-        assert_eq!(stat_exclusion_group(spell, 1), 8);
+        assert_eq!(modifier_exclusion_group(spell, 1), 8);
         spell.attributes = SPELL_ATTR_PASSIVE;
-        assert_eq!(stat_exclusion_group(spell, 0), 0);
+        assert_eq!(modifier_exclusion_group(spell, 0), 0);
         spell.attributes = 0;
         spell.attributes_ex2 = 0x8000_0000;
-        assert_eq!(stat_exclusion_group(spell, 0), 0);
+        assert_eq!(modifier_exclusion_group(spell, 0), 0);
         spell.attributes_ex2 = 0;
         spell.id = 10669;
-        assert_eq!(stat_exclusion_group(spell, 0), 0);
+        assert_eq!(modifier_exclusion_group(spell, 0), 0);
         spell.id = 8076;
         spell.family_name = 11;
         spell.family_flags = 1 << 16;
-        assert_eq!(stat_exclusion_group(spell, 0), 0);
+        assert_eq!(modifier_exclusion_group(spell, 0), 0);
     }
 
     #[test]
