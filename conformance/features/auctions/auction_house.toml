@@ -9,6 +9,8 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["auction_house"]
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/auction_offered_item.rs", function = "an_item_offered_in_a_trade_cannot_be_listed_until_the_trade_ends", rung = "durable_module" },
+    { path = "module/tests/conformance/tier1.rs", function = "auction_house_matches_its_golden_trace", rung = "durable_module" },
     { path = "module/src/native/auction.rs", function = "localized_property_search_observes_word_order_and_spacing", rung = "unit" },
     { path = "module/src/auction/tests.rs", function = "fresh_listings_unlock_only_on_an_update_strictly_after_five_minutes", rung = "unit" },
     { path = "module/src/native/realm_auction.rs", function = "auction_requests_carry_the_search_session_and_accept_legacy_requests", rung = "unit" },
@@ -51,12 +53,6 @@ symbol = "WorldSession::HandleAuctionHelloOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Not yet compared field by field with auction_house; the implementer measures it with tier 1."
-path = "module/src/native/auction.rs"
-symbol = "receive"
-evidence = "auction_house step sell; vmangos d9173eca src/game/Handlers/AuctionHouseHandler.cpp:230 HandleAuctionSellItem (Opcodes.cpp:690)"
 
 [[deliberate_deviations]]
 id = "invalid_buyout_reply"

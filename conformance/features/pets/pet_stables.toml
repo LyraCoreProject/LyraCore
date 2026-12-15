@@ -34,10 +34,10 @@ function = "wolf_family_passives_match_the_recorded_stable_and_action_bar_order"
 rung = "unit"
 
 [[known_gaps]]
-description = "Recheck the retrieved wolf CREATE, run speed, owner updates and spell order against the Tier 1 recording."
+description = "Tier 1 compares the high words of the retrieved pet GUID and its owner’s summon link as raw values. The shard assigns a fresh pet GUID on retrieval."
 path = "module/src/native/stable.rs"
 symbol = "receive"
-evidence = "Scenario pet_stables step stable. vmangos d9173eca src/game/Handlers/NPCHandler.cpp:609 WorldSession::HandleStablePet."
+evidence = "Scenario pet_stables step unstable, SMSG_UPDATE_OBJECT fields 1 and 9. Harness 46d61732c src/compare.rs guid_high_path does not pair these with fields 0 and 8."
 
 [[tests]]
 path = "module/src/creatures/pet.rs"
