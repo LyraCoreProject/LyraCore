@@ -1,0 +1,21 @@
+primary diagnostic finding	count	draws
+Hostile movement	8	3, 6, 15, 51, 66, 70, 81, 86
+Summon placement and movement	5	5, 12, 29, 49, 94
+Full-health heal log	3	2, 64, 95
+Totem behavior	3	30, 31, 100
+Channel and movement	2	35, 83
+Dispel and movement protocol	2	4, 82
+Mount and speed protocol	2	63, 96
+Object target list	2	77, 99
+Swing and cast timing	2	79, 80
+Tracking transition	2	10, 54
+Fear effects	1	48
+Food aura order	1	8
+Ineligible party fixture	1	32
+Item caster	1	46
+Judgement damage	1	45
+Object loot	1	44
+Object state	1	22
+Periodic aura stream	1	75
+Queued attack sequence	1	59
+Resource ticks	1	23
