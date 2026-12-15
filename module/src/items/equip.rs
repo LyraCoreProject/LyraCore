@@ -46,7 +46,7 @@ pub(crate) fn use_category(item: &ItemTemplate, spell: u32) -> u32 {
             item.spellcategory_4,
             item.spellcategory_5,
         ])
-        .find(|((id, trigger), _)| *id == spell && *trigger == 0)
+        .find(|((id, _), _)| *id == spell)
         .map_or(0, |(_, category)| category)
 }
 
@@ -120,7 +120,12 @@ pub(super) fn changed(
         }
         if let Some(current) = current.filter(|item| equipped(item)) {
             if previous.is_none_or(|old| !equipped(old) || old.owner_guid != current.owner_guid) {
-                reconcile_item(ctx, current.owner_guid, Some(current.guid), false, true);
+                reconcile_item(
+                    ctx,
+                    current.owner_guid,
+                    Some(current.guid),
+                    Reconcile::Equip,
+                );
             }
             if previous
                 .is_none_or(|old| old.owner_guid != current.owner_guid || old.slot != current.slot)
@@ -148,7 +153,7 @@ pub(super) fn changed(
 }
 
 pub(crate) fn reconcile(ctx: &ReducerContext, guid: u64) {
-    reconcile_item(ctx, guid, None, false, false);
+    reconcile_item(ctx, guid, None, Reconcile::Refresh);
     super::set_bonus::reconcile(ctx, guid);
 }
 
@@ -165,7 +170,7 @@ pub(crate) fn repair(ctx: &ReducerContext, guid: u64) {
 }
 
 pub(crate) fn restore(ctx: &ReducerContext, guid: u64) {
-    reconcile_item(ctx, guid, None, true, false);
+    reconcile_item(ctx, guid, None, Reconcile::Restore);
     super::set_bonus::reconcile(ctx, guid);
 }
 
@@ -186,16 +191,16 @@ fn well_cleansing_and_sharp_dresser_trigger_only_on_the_equipped_item() {
 }
 
 pub(super) fn enchantment_changed(ctx: &ReducerContext, item: &ItemInstance) {
-    reconcile_item(ctx, item.owner_guid, Some(item.guid), false, false);
+    reconcile_item(ctx, item.owner_guid, Some(item.guid), Reconcile::Refresh);
 }
 
-fn reconcile_item(
-    ctx: &ReducerContext,
-    guid: u64,
-    changed_item: Option<u64>,
-    restoring: bool,
-    newly_equipped: bool,
-) {
+enum Reconcile {
+    Equip,
+    Refresh,
+    Restore,
+}
+
+fn reconcile_item(ctx: &ReducerContext, guid: u64, changed_item: Option<u64>, reason: Reconcile) {
     crate::native::aura::relay_scope(ctx, || {
         let Some(entity) = ctx.db.game_world_entity().guid().find(guid) else {
             return;
@@ -247,7 +252,7 @@ fn reconcile_item(
                         )
                         .is_none()
                 {
-                    desired.insert((item.guid, spell), (header, mask));
+                    desired.insert((item.guid, spell), (header, mask, item.entry));
                 }
             }
         }
@@ -262,9 +267,11 @@ fn reconcile_item(
             })
             .collect();
         crate::spell::shed_auras(ctx, removed);
-        for ((item, _), (header, mask)) in desired {
-            if !entity.dead || (restoring && header.equip_passive()) {
-                if newly_equipped && casts_on_equip(header.spell_id, changed_item, item) {
+        for ((item, _), (header, mask, entry)) in desired {
+            if !entity.dead || (matches!(reason, Reconcile::Restore) && header.equip_passive()) {
+                if matches!(reason, Reconcile::Equip)
+                    && casts_on_equip(header.spell_id, changed_item, item)
+                {
                     let mut request = crate::spell::CastRequest::new(
                         guid,
                         header.spell_id,
@@ -274,14 +281,7 @@ fn reconcile_item(
                     request.cast_item = Some(item);
                     let _ = crate::spell::cast::resolve::cast_trigger_request(ctx, &request);
                 } else {
-                    crate::spell::apply_item_auras(
-                        ctx,
-                        &header,
-                        guid,
-                        entity.level as u8,
-                        item,
-                        mask,
-                    );
+                    crate::spell::apply_item_auras(ctx, &header, &entity, item, entry, mask);
                 }
             }
         }

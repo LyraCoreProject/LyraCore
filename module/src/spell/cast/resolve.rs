@@ -295,7 +295,7 @@ fn resolve_in_pass(
             &caster,
             hdr,
             request.cooldown_category,
-            source.as_ref(),
+            source.as_ref().map(|item| item.entry),
         )
     });
     let mut craft = take_reagents(ctx, &caster, spell_id, effects, &reagents, used_up_item)?;
@@ -942,8 +942,14 @@ pub(crate) fn trade_spell(
         let reagents = CastReagents::of(ctx, caster, &request, origin);
         take_reagents(ctx, caster, spell_id, &[], &reagents, None)?;
         if let Some(source) = source {
-            super::cooldown::recovery(ctx, caster, hdr, request.cooldown_category, Some(&source))
-                .start(ctx, caster.guid, spell_id);
+            super::cooldown::recovery(
+                ctx,
+                caster,
+                hdr,
+                request.cooldown_category,
+                Some(source.entry),
+            )
+            .start(ctx, caster.guid, spell_id);
             if !reagents.include_cast_item {
                 crate::items::take_cast_item(
                     ctx,
@@ -3389,6 +3395,11 @@ fn cast_triggered_with_item_entry(
         crate::mount::check_mount_cast(ctx, &caster, &spell.header, true)?;
     }
     take_triggered_reagents(ctx, &caster, request, origin)?;
+    if let Some(entry) =
+        cast_item_entry.or_else(|| request.owned_cast_item(ctx).map(|item| item.entry))
+    {
+        super::cooldown::triggered_item(ctx, &caster, &spell.header, entry);
+    }
     let launched = launch_cast(ctx, spell, request, origin, None);
     run_spell_effects(ctx, spell, request, origin, None, launched, cast_item_entry);
     Ok(())
@@ -7488,11 +7499,14 @@ fn place_loaded_auras(
 pub(crate) fn apply_item_auras(
     ctx: &ReducerContext,
     header: &Spell,
-    guid: u64,
-    level: u8,
+    wearer: &WorldEntity,
     item: u64,
+    entry: u32,
     effect_mask: u8,
 ) {
+    let guid = wearer.guid;
+    let level = wearer.level as u8;
+    let mut started = false;
     let mut header = header.clone();
     if header.equip_passive() && (header.duration_index == 0 || header.visual_id == 0) {
         header.duration_ms = u32::MAX;
@@ -7519,6 +7533,10 @@ pub(crate) fn apply_item_auras(
                 .any(|aura| aura.effect_id == effect.id && aura.item_guid(ctx) == item)
             {
                 continue;
+            }
+            if !started {
+                super::cooldown::triggered_item(ctx, wearer, &header, entry);
+                started = true;
             }
             let points = effect_amount(
                 effect.base_points,
