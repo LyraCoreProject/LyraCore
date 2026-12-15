@@ -137,6 +137,37 @@ fn hot_marks_name_only_real_manifest_tables() {
 }
 
 #[test]
+fn world_ports_carry_global_and_school_deadlines_without_starting_them_again() {
+    use crate::spell::tables::{GlobalCooldown, SchoolLockout};
+    for table in ["game_global_cooldown", "game_school_lockout"] {
+        assert!(manifest().iter().any(|entry| entry.table == table));
+        assert!(crate::CHARACTER_OWNED_TRANSFER_NAMES.contains(&table));
+        assert!(!crate::CHARACTER_OWNED_NOT_TRANSPORTED.contains(&table));
+    }
+    let end = Timestamp::from_micros_since_unix_epoch(1_500_000);
+    let global = encode_rows(vec![GlobalCooldown {
+        id: 1,
+        caster_guid: 7,
+        category: 133,
+        ready_at: end,
+    }])
+    .unwrap();
+    let school = encode_rows(vec![SchoolLockout {
+        id: 2,
+        caster_guid: 7,
+        school: 4,
+        until: end,
+    }])
+    .unwrap();
+    let mut result = Ok(());
+    let gcd = decode_rows::<GlobalCooldown>(&global, &mut result);
+    let locks = decode_rows::<SchoolLockout>(&school, &mut result);
+    result.unwrap();
+    assert_eq!((gcd[0].category, gcd[0].ready_at), (133, end));
+    assert_eq!((locks[0].school, locks[0].until), (4, end));
+}
+
+#[test]
 fn aura_rows_are_a_manifest_table_marked_hot() {
     let m = manifest();
     assert!(
@@ -1125,7 +1156,7 @@ fn the_instance_removal_dies_with_the_source_copy_and_is_not_carried() {
     );
 }
 
-const OLD_BLOBS_MAY_LACK: [&str; 41] = [
+const OLD_BLOBS_MAY_LACK: [&str; 43] = [
     "game_auction_bid_hold",
     "game_auction_hold",
     "game_battleground_port_pet",
@@ -1145,6 +1176,7 @@ const OLD_BLOBS_MAY_LACK: [&str; 41] = [
     "game_character_xp_rate",
     "game_drunk_sobering",
     "game_fatigue_state",
+    "game_global_cooldown",
     "game_gm_ticket",
     "game_gm_ticket_listener",
     "game_gm_ticket_review",
@@ -1166,6 +1198,7 @@ const OLD_BLOBS_MAY_LACK: [&str; 41] = [
     "game_quest_share",
     "game_raid_lockout",
     "game_saved_passenger",
+    "game_school_lockout",
     "game_spell_cd",
 ];
 
@@ -1324,6 +1357,7 @@ fn a_filled_old_payload_covers_every_transport_arm() {
         ("game_character_xp_rate", count),
         ("game_drunk_sobering", count),
         ("game_fatigue_state", count),
+        ("game_global_cooldown", count),
         ("game_gm_ticket", count),
         ("game_gm_ticket_listener", count),
         ("game_gm_ticket_review", count),
@@ -1345,6 +1379,7 @@ fn a_filled_old_payload_covers_every_transport_arm() {
         ("game_quest_share", count),
         ("game_raid_lockout", count),
         ("game_saved_passenger", count),
+        ("game_school_lockout", count),
         ("game_spell_cd", count),
     ];
     let carried = [TableRows {
