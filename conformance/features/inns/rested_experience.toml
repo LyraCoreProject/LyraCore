@@ -25,3 +25,9 @@ symbol = "Player::ComputeRest"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "Offline rest uses elapsed microseconds instead of subtracting the saved and current whole seconds, changing fractional credit at login."
+path = "module/src/xp.rs"
+symbol = "accrue_rested_on_login"
+evidence = "vmangos d9173eca Player.cpp 14685, 14884, 14960, 16451"
