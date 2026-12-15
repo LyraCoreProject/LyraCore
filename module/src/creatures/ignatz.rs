@@ -154,7 +154,11 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
         ctx,
         actor,
         eventai::RelayMovement::Stationary,
-        eventai::RelayForcedMovement::Inherit,
+        if running(entry, quest, 0) {
+            eventai::RelayForcedMovement::Run
+        } else {
+            eventai::RelayForcedMovement::Walk
+        },
     );
     if let Some(faction) = faction {
         let _ = apply_relay_faction(ctx, actor, faction, false);
@@ -479,6 +483,21 @@ fn finished(path: &[Waypoint], next: u8, elapsed_ms: u64) -> bool {
             .is_some_and(|&(_, wait)| elapsed_ms >= u64::from(wait))
 }
 
+fn running(entry: u32, quest: u32, next: u8) -> bool {
+    entry == YEHKINYA
+        || matches!(entry, jail_break::DUGHAL | jail_break::TOBIAS)
+        || entry == torek::ENTRY
+        || entry == ashenvale_escorts::FEERO
+        || melizza::running(entry, next)
+        || quest_escorts::running(entry, next)
+        || volcor::running(entry, quest)
+        || daphne::running(entry, next)
+        || tapoke::running(entry, next)
+        || barrens_escorts::running(entry, next)
+        || arathi_escorts::running(entry, next)
+        || rinji::running(entry, next)
+}
+
 fn flying(entry: u32, next: u8) -> bool {
     entry == YEHKINYA && next == 2
 }
@@ -535,18 +554,7 @@ fn advance(
         }
         let movement = ScriptedMove {
             to,
-            run: unit.entry == YEHKINYA
-                || matches!(unit.entry, jail_break::DUGHAL | jail_break::TOBIAS)
-                || unit.entry == torek::ENTRY
-                || unit.entry == ashenvale_escorts::FEERO
-                || melizza::running(unit.entry, row.next)
-                || quest_escorts::running(unit.entry, row.next)
-                || volcor::running(unit.entry, row.quest)
-                || daphne::running(unit.entry, row.next)
-                || tapoke::running(unit.entry, row.next)
-                || barrens_escorts::running(unit.entry, row.next)
-                || arathi_escorts::running(unit.entry, row.next)
-                || rinji::running(unit.entry, row.next),
+            run: running(unit.entry, row.quest, row.next),
             travel_ms: 0,
             pathfinding: unit.entry != tapoke::ENTRY && !flying(unit.entry, row.next),
             inform_point: None,

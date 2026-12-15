@@ -47,8 +47,24 @@ fn show_model(
     if entity.display_id == display && entity.scale_x == scale {
         return Some(entity);
     }
+    // HandleAuraTransform updates the creature's rate before the model
+    // fields are flushed. A changed display can override its template speed.
+    let speed = |unit: &WorldEntity| {
+        crate::modifiers::effective_move_speed(
+            ctx,
+            unit.guid,
+            crate::modifiers::creature_run_speed(ctx, unit),
+        )
+    };
+    let previous = (!entity.is_player() && entity.display_id != display).then(|| speed(&entity));
     entity.display_id = display;
     entity.scale_x = scale;
+    if let Some(before) = previous {
+        let after = speed(&entity);
+        if before != after {
+            crate::native::aura::creature_run_speed(ctx, guid, after);
+        }
+    }
     Some(entity.update(ctx))
 }
 
