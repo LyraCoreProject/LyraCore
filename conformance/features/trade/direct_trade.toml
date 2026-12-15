@@ -62,3 +62,9 @@ description = "Death cancels an existing trade and acceptance repeats the invita
 path = "module/src/trade.rs"
 symbol = "apply_accept_trade"
 evidence = "vmangos d9173eca Player.cpp:1507-1553,2216,4699-4716,11582-11598 and TradeHandler.cpp:245-280,567-613"
+
+[[known_gaps]]
+description = "Movement or a same-map teleport beyond five yards plus both bounding radii leaves the trade open, including when a dead trader releases to a distant graveyard."
+path = "module/src/trade.rs"
+symbol = "cancel_trade_for"
+evidence = "vmangos d9173eca Player.cpp:5938-5979, ObjectDefines.h:24 and Object.cpp:1621-1631,1738-1752"
