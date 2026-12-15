@@ -459,7 +459,7 @@ pub(super) fn receive(
         && header.is_none_or(|h| crate::spell::cast::rules::needs_dismount(h.attributes))
     {
         return Err(Rollback::replies(
-            vec![failure(spell, CastRefusalReason::NotOnTaxi)],
+            vec![failure(ctx, guid, spell, CastRefusalReason::NotOnTaxi)],
             "cannot cast in flight",
         ));
     }
