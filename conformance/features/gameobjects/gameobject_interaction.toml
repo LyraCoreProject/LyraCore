@@ -122,3 +122,15 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE (https://samwhosung.github.io/benilla-re/op/0xb2.html)."
+
+[[known_gaps]]
+description = "The first opener prevents later skill attempts by everyone, including after a failed gain roll."
+path = "module/src/gameobject.rs"
+symbol = "unlock_gameobject"
+evidence = "vmangos d9173eca SpellEffects.cpp:2192-2209"
+
+[[known_gaps]]
+description = "Timed gathering and lockpicking on world objects skip their failure roll at cast resolution."
+path = "module/src/items/lockpicking.rs"
+symbol = "object_opening"
+evidence = "vmangos d9173eca Spell.cpp:6049-6059"
