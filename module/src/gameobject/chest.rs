@@ -35,25 +35,30 @@ fn summon_end(ctx: &ReducerContext, chest: &GameObject) -> u64 {
 pub(super) fn close(ctx: &ReducerContext, mut chest: GameObject, restock_secs: u32) {
     let summon_end = summon_end(ctx, &chest);
     let restocking = restock_secs != 0;
-    let delay = if restocking {
-        u64::from(restock_secs) * 1_000_000
+    let due = if restocking {
+        // GameObject::Update readies the chest at cooldownTime <= time(nullptr).
+        (crate::time::now_secs(ctx) + u64::from(restock_secs)) * 1_000_000
     } else {
-        PARTLY_LOOTED_CHEST_MICROS
+        now_micros(ctx) + PARTLY_LOOTED_CHEST_MICROS
     };
-    let due = now_micros(ctx) + delay;
     clear(ctx, chest.guid);
     ctx.db.game_chest_cooldown().insert(ChestCooldown {
         go_guid: chest.guid,
         restocking,
         summon_end,
     });
+    let already_closed = chest.state == 0;
     chest.state = 0;
     chest.respawn_at_micros = if summon_end == 0 {
         due
     } else {
         due.min(summon_end)
     };
-    chest.update(ctx);
+    let chest = chest.update(ctx);
+    // Closing an open chest already sends the dynamic flags with its state.
+    if restocking && already_closed {
+        crate::native::object::restock_changed(ctx, &chest);
+    }
 }
 
 pub(super) fn elapsed(ctx: &ReducerContext, mut chest: GameObject, template: &GameObjectTemplate) {
@@ -63,7 +68,8 @@ pub(super) fn elapsed(ctx: &ReducerContext, mut chest: GameObject, template: &Ga
         } else if timer.restocking {
             clear(ctx, chest.guid);
             chest.respawn_at_micros = timer.summon_end;
-            chest.update(ctx);
+            let chest = chest.update(ctx);
+            crate::native::object::restock_changed(ctx, &chest);
         } else {
             deactivate(ctx, chest, template, settings(ctx, template.entry));
         }
