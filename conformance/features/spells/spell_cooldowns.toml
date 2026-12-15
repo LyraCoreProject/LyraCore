@@ -37,3 +37,9 @@ description = "Player logout retains global recovery and fractional seconds in s
 path = "module/src/character.rs"
 symbol = "finish_logout"
 evidence = "vmangos d9173eca Player.cpp:3994-4021 writes spell and category deadlines via Clock::to_time_t and omits global recovery."
+
+[[known_gaps]]
+description = "An interrupted school stays locked through an immediate logout and login."
+path = "module/src/character.rs"
+symbol = "finish_logout"
+evidence = "vmangos d9173eca SpellCaster.cpp:2527-2534 keeps school lockouts in m_lockoutMap. Player.cpp:3994 saves only m_cooldownMap."
