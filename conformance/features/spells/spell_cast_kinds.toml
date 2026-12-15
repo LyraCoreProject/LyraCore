@@ -3250,3 +3250,9 @@ description = "Shadowguard's six ranks all point at placeholder 28376. The Pries
 path = "module/src/spell/proc.rs"
 symbol = "fire_proc"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
+
+[[known_gaps]]
+description = "Aspect of the Cheetah and Aspect of the Pack do not reject events of one damage or less, including the synthetic point for a successful harmful effect. Aftermath can try to daze its own Warlock on Hellfire damage."
+path = "module/src/spell/proc.rs"
+symbol = "fire_proc"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
