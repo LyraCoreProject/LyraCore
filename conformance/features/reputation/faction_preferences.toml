@@ -8,8 +8,12 @@ dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["faction_preferences"]
 deliberate_deviations = []
+known_gaps = []
 prerequisites = []
 tests = [
+    { path = "module/tests/instant_area_spell_targets.rs", function = "direct_harm_preserves_unaffiliated_targets_and_creature_initiative", rung = "durable_module" },
+    { path = "module/tests/pet_spells.rs", function = "a_pet_attack_order_uses_the_owners_war_preference", rung = "durable_module" },
+    { path = "module/tests/conformance/reputation.rs", function = "direct_harm_and_melee_require_war_with_a_neutral_reputation_faction", rung = "durable_module" },
     { path = "module/src/reputation/session.rs", function = "only_a_new_war_can_be_temporary_and_hostile_keeps_it", rung = "unit" },
     { path = "module/tests/conformance/reputation.rs", function = "a_hostile_faction_can_stay_at_peace_until_a_standing_change", rung = "durable_module" },
     { path = "module/tests/conformance/reputation.rs", function = "a_peace_forced_faction_cannot_be_set_at_war", rung = "durable_module" },
@@ -25,9 +29,3 @@ symbol = "WorldSession::HandleSetFactionAtWarOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Direct harmful casts, melee and pet orders can attack a neutral reputation faction at peace. Templates 474 and 994 let 11707 and 11708 start combat instead of refusing with BAD_TARGETS."
-path = "module/src/combat/engage.rs"
-symbol = "relation"
-evidence = "vmangos d9173eca Spell.cpp:5604-5611 and Object.cpp:3671-3692,3745-3790. Creature draws 10, 13 and 18."
