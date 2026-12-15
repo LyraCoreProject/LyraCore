@@ -1035,6 +1035,21 @@ pub(super) fn receive(
                 )?;
                 match outcome {
                     ItemUseOutcome::Cast => {}
+                    ItemUseOutcome::FullHealth(spell) | ItemUseOutcome::FullPower(spell) => {
+                        // SpellCastResult for ALREADY_AT_FULL_HEALTH and ALREADY_AT_FULL_POWER.
+                        let code = if matches!(outcome, ItemUseOutcome::FullHealth(_)) {
+                            1
+                        } else {
+                            2
+                        };
+                        super::send_raw(
+                            ctx,
+                            connection,
+                            codec::SMSG_CAST_RESULT_OPCODE,
+                            codec::build_cast_result_failed(spell, code),
+                            false,
+                        );
+                    }
                     ItemUseOutcome::BoundRefusal(reason) => {
                         let reply = refusal_packet(reason);
                         super::send_raw(ctx, connection, reply.opcode, reply.body, false);
