@@ -1677,6 +1677,16 @@ fn a_summoned_pet_takes_its_owners_faction_so_its_attack_spares_a_friend_and_lan
         "vmangos Unit::SummonPet gives the pet its owner's faction"
     );
 
+    // This wolf was summoned by a Warlock. Give its attack a matching mana
+    // cost and fund it, leaving the Hunter pet Focus checks intact.
+    let mana = lyracore_shared::packing::power_type::MANA;
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_spell SET power_type = {mana} WHERE spell_id = {BITE}"
+    ));
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET power = 100, max_power = 100 WHERE guid = {}",
+        warlock.pet()
+    ));
     const FRIEND: u64 = 1;
     warlock
         .shard
