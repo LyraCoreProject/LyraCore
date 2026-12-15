@@ -302,6 +302,7 @@ fn quest_import_keeps_map_text_and_details_emotes_in_source_slots() {
         &HashSet::from([300]),
         &HashSet::from([300]),
         &HashSet::from([900]),
+        false,
         None,
     )
     .unwrap();
@@ -321,6 +322,7 @@ fn source_items_do_not_consume_delivery_slots() {
         &HashSet::from([300]),
         &HashSet::from([300]),
         &HashSet::from([900, 3467]),
+        false,
         None,
     )
     .unwrap();
@@ -349,6 +351,7 @@ fn reputation_objectives_follow_existing_counters_and_keep_signed_standing() {
         &HashSet::from([300]),
         &HashSet::from([300]),
         &HashSet::from([900]),
+        false,
         None,
     )
     .unwrap();
@@ -379,6 +382,7 @@ fn delivery_keeps_items_without_local_drops_but_skips_missing_templates() {
         &HashSet::from([300]),
         &HashSet::from([300]),
         &templates,
+        false,
         None,
     )
     .unwrap();
@@ -407,6 +411,7 @@ fn spell_objectives_on_chests_keep_the_target_and_spell() {
         &HashSet::from([300]),
         &HashSet::new(),
         &HashSet::from([900]),
+        false,
         None,
     )
     .unwrap();
@@ -429,6 +434,7 @@ fn named_quests_select_revisions_relations_mail_money_xp_flags_and_reward_spells
         &HashSet::from([300]),
         &HashSet::from([300]),
         &HashSet::from([900]),
+        false,
         None,
     )
     .unwrap();
@@ -542,6 +548,7 @@ fn disabled_quests_keep_details_only_for_selected_item_starters() {
             &HashSet::from([300]),
             &HashSet::from([300]),
             &HashSet::from([900]),
+            false,
             None,
         )
         .unwrap();
@@ -565,6 +572,7 @@ fn local_givers_do_not_change_the_selected_quest_catalogue() {
         &HashSet::from([300]),
         &HashSet::from([300]),
         &HashSet::from([900]),
+        false,
         Some((&HashSet::new(), &HashSet::new())),
     )
     .unwrap();
@@ -738,6 +746,7 @@ fn invalid_reward_numbers_cannot_silently_remove_a_spell_or_item() {
             &HashSet::from([300]),
             &HashSet::from([300]),
             &HashSet::from([900]),
+            false,
             None,
         )
         .err()
@@ -820,6 +829,7 @@ fn breadcrumbs_import_target_rules_without_a_giver_and_clear_unknown_targets() {
         &HashSet::new(),
         &HashSet::new(),
         &HashSet::from([900]),
+        false,
         None,
     )
     .unwrap();
@@ -995,6 +1005,7 @@ pub(crate) fn sample_loads() -> Vec<TableLoad> {
         &HashSet::from([300]),
         &HashSet::from([300]),
         &HashSet::from([900]),
+        false,
         None,
     )
     .unwrap();
@@ -1139,7 +1150,8 @@ fn preserved_quest_flags_are_not_unsupported_special_flags() {
         let creatures = HashSet::from([200]);
         let objects = HashSet::from([300]);
         let items = HashSet::from([900]);
-        let quests = build_quests(&source, &creatures, &objects, &objects, &items, None).unwrap();
+        let quests =
+            build_quests(&source, &creatures, &objects, &objects, &items, false, None).unwrap();
         assert_eq!(
             crate::load::texts(&quests.flags),
             ["quest_entry=100,flags=8"]
