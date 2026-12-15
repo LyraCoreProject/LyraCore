@@ -10,18 +10,18 @@ quest	reference_blocker	attempted_fixtures	attempted_steps
 5535	The casts did not complete the kill objectives	spell 28524,quest 5535,creature 11548,creature 6116,creature 6116,creature 6116,creature 6116,creature 6116,creature 6116,creature 6117,creature 6117,creature 6117,creature 6117,creature 6117,creature 6117	cast_0,cast_1,complete,turn_in
 5925	Reference could not decode faction visibility (291)	creature 3602,creature 4217	accept,complete,turn_in
 8235	Reference could not decode faction visibility (291)	item 20023,quest 8235,creature 8379	complete,offer,turn_in
-6002	Moonkin Stone ritual and scripted encounter		
-6085	Scripted taming sequence		
+6002	Moonkin Stone ritual and scripted encounter	-	-
+6085	Scripted taming sequence	-	-
 6024	Harness rejects a gameobject target for quest turn-in	quest 6024,gameobject 177675,creature_corpse 12248	open_0,take_0,release_0,complete,offer,turn_in
 1126	The Character did not hit the corpse fixture	quest 1126,creature 13220,creature_corpse 13301	open_0,take_0,release_0,complete,offer,turn_in
 286	Reputation standing changed between reference captures (292)	quest 286,creature 1242	complete,offer,turn_in
 892	Four faction visibility packets failed the expected sequence	quest 892,creature 3391	complete,offer,turn_in
-1324	Scripted surrender encounter		
+1324	Scripted surrender encounter	-	-
 4642	Character did not hit the corpse fixture	quest 4642,creature 10136,creature_corpse 9621	open_0,take_0,release_0,complete,offer,turn_in
-4770	Escort route outside the isolated fixture		
+4770	Escort route outside the isolated fixture	-	-
 95	Harness rejects a gameobject target for quest turn-in	creature 311,gameobject 59	accept,complete,turn_in
 7731	Character did not hit the corpse fixture	quest 7731,creature 7875,creature_corpse 14661	open_0,take_0,release_0,complete,offer,turn_in
-938	Escort route outside the isolated fixture		
+938	Escort route outside the isolated fixture	-	-
 5236	Reference emitted undeclared visibility and cooldown packets	quest 5236,creature 11055	complete,offer,turn_in
 8822	Reputation standing changed between reference captures (292)	item 21436,creature 15766	accept,complete,offer,turn_in
 245	The two casts did not complete the spider kills	spell 28524,quest 245,creature 888,creature 539,creature 539,creature 539,creature 539,creature 539,creature 539,creature 539,creature 539,creature 539,creature 539,creature 539,creature 539,creature 539,creature 539,creature 539	cast_0,cast_1,complete,turn_in

@@ -25,3 +25,5 @@ At `1263a9aef`, `skill_availability` in `importer/src/dbc.rs` loads every row in
 [All three comparisons](5656.tsv) lack fields 748 and 749 at turn-in and have zero property violations. The missing fixture row did not explain the mismatch. For a Priest, `grant_combat_skill_on_learn` in `module/src/skill.rs` skips the class tab check before it reads availability. Quest 5656 still counts as one Core mismatch.
 
 The [next 17 comparisons](seventeen.md) cover item starts, multiple stacks, repeat reward offers and dialogue.
+
+The [failure table](bugs.md) groups quest mismatches and identifies overlapping failures.
