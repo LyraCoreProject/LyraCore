@@ -9,7 +9,6 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["map_and_trigger_rules", "portal_rank_condition"]
 prerequisites = []
 
-known_gaps = []
 
 [vmangos]
 commit = "464179081673cfd240f7ffe7f0daf96bca0b5a70"
@@ -421,3 +420,15 @@ rung = "unit"
 path = "module/src/native/instance_allocation.rs"
 function = "a_handover_follows_the_current_leader_and_ignores_replayed_placements"
 rung = "unit"
+
+[[known_gaps]]
+description = "Login can take an unrelated portal to a different continent instead of the dungeon ghost entrance map."
+path = "module/src/instance.rs"
+symbol = "imported_exit"
+evidence = "vmangos d9173eca ObjectMgr.cpp:7789"
+
+[[known_gaps]]
+description = "A reset Naxxramas run can send the player to a portal source or hearthstone instead of the fixed Eastern Kingdoms exit."
+path = "module/src/character.rs"
+symbol = "restore_reaped_instance"
+evidence = "vmangos d9173eca Player.cpp:14869-14880"
