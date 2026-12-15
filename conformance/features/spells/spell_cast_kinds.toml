@@ -2956,3 +2956,9 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 path = "module/tests/spell_damage_done.rs"
 function = "blessing_of_light_selects_the_recipient_bonus_before_the_heal_coefficient"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "All 112 player mount spells import aura 78's creature entry as a display ID. The 101 distinct entries all differ from the mount models. Brown Horse 458 should show model 2404 from creature 284."
+path = "module/src/mount.rs"
+symbol = "recompute_mount"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
