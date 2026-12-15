@@ -2982,3 +2982,8 @@ rung = "unit"
 path = "importer/src/spell.rs"
 function = "mounted_aura_keeps_the_mount_creature_entry"
 rung = "unit"
+
+[[tests]]
+path = "module/tests/distract.rs"
+function = "distract_faces_a_player_without_installing_creature_movement"
+rung = "durable_module"
