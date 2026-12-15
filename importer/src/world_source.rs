@@ -204,7 +204,8 @@ impl Row {
         Ok(match self.cell(column)? {
             StoredCell::Null => "NULL",
             StoredCell::Zero => "0",
-            StoredCell::Number(value) | StoredCell::Text(value) => self.value(value).trim(),
+            StoredCell::Number(value) => self.value(value).trim(),
+            StoredCell::Text(value) => self.value(value),
         })
     }
 }

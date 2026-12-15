@@ -95,7 +95,7 @@ pub(crate) fn catalogue(
         let display = number(got::DISPLAY_ID)?;
         let mut row = Row::new()
             .with("entry", entry)
-            .with("name", template.text(got::NAME)?.trim())
+            .with("name", template.text(got::NAME)?)
             .with("display_id", display)
             .with("size", size)
             .with("flags", number(got::FLAGS)?)
