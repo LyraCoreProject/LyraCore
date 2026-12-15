@@ -10,6 +10,8 @@ scenarios = ["kill_bogling"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/xp.rs", function = "group_share_is_truncated_before_the_rest_bonus", rung = "unit" },
+    { path = "module/src/xp.rs", function = "kill_xp_at_level_breakpoints_matches_the_reference_rounding", rung = "unit" },
     { path = "module/src/xp.rs", function = "rest_bonus_doubles_until_the_pool_drains", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/leveling.rs", function = "benilla_decodes_kill_rested_and_nonkill_xp_without_a_tail", rung = "codec" },
     { path = "module/tests/kill_xp.rs", function = "a_solo_kill_pays_the_1_12_figure_for_the_level_difference", rung = "durable_module" },

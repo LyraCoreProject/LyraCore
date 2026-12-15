@@ -366,6 +366,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn repair_truncates_quality_before_rounding_the_discount() {
+        // Player.cpp:4932-4958. Zero wear is skipped by the repair loop.
+        for (lost, multiplier, quality, discount, raw, bill) in [
+            (1, 7, 0.0, 1.0, 0, 1),
+            (1, 1, 0.5, 0.9, 0, 1),
+            (3, 1, 0.5, 1.0, 1, 1),
+            (3, 3, 0.5, 0.9, 4, 4),
+            (5, 1, 1.0, 0.9, 5, 5),
+            (6, 1, 1.0, 0.9, 6, 5),
+            (7, 3, 1.5, 0.9, 31, 28),
+            (100, 7, 1.5, 1.0, 1050, 1050),
+        ] {
+            let cost = repair_cost(lost, multiplier, quality);
+            assert_eq!(cost, raw);
+            assert_eq!(repair_bill(cost, discount), bill);
+        }
+    }
+
+    #[test]
     fn repair_cost_scales_lost_points_by_multiplier_and_quality() {
         assert_eq!(repair_cost(10, 7, 1.5), 105);
         assert_eq!(repair_cost(40, 12, 1.0), 480);

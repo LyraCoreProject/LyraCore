@@ -1729,16 +1729,29 @@ mod tests {
 
     #[test]
     fn fall_damage_curve() {
-        assert_eq!(fall_damage(14.56, 1_000, 0, 1.0), 0);
-        assert_eq!(fall_damage(14.57, 1_000, 0, 1.0), 19);
-        assert_eq!(fall_damage(21.7, 100, 0, 1.0), 14);
-        assert_eq!(fall_damage(21.7, 1_000, 0, 1.0), 148);
-        assert_eq!(fall_damage(21.7, 100, 17, 1.0), 0);
-        assert_eq!(fall_damage(38.6, 100, 0, 1.0), 45);
-        assert_eq!(fall_damage(38.6, 100, 17, 1.0), 14);
-        // Apply physical damage modifiers before truncation and the maximum-health cap.
-        assert_eq!(fall_damage(100.0, 100, 0, 0.5), 77);
-        assert_eq!(fall_damage(100.0, 100, 0, 1.0), 100);
+        // Player.cpp:20815-20865. Gate the original height before safe fall,
+        // then apply physical modifiers before truncation and the health cap.
+        for (yards, hp, safe, physical, expected) in [
+            (14.56, 1000, 0, 1.0, 0),
+            (14.57, 1000, 0, 1.0, 19),
+            (21.7, 100, 0, 1.0, 14),
+            (21.7, 1000, 0, 1.0, 148),
+            (21.7, 100, 17, 1.0, 0),
+            (30.47, 10000, 17, 1.0, 0),
+            (30.49, 10000, 17, 1.0, 2),
+            (38.6, 100, 0, 1.0, 45),
+            (38.6, 100, 17, 1.0, 14),
+            (69.03, 1000, 0, 1.0, 999),
+            (69.04, 1000, 0, 1.0, 1000),
+            (100.0, 100, 0, 0.5, 77),
+            (100.0, 100, 0, 1.0, 100),
+        ] {
+            assert_eq!(
+                fall_damage(yards, hp, safe, physical),
+                expected,
+                "fall of {yards} yards"
+            );
+        }
     }
 
     #[test]

@@ -193,3 +193,8 @@ rung = "durable_module"
 path = "module/tests/conformance/repair.rs"
 function = "a_valid_armorer_interrupts_interaction_auras_before_looking_up_the_item"
 rung = "durable_module"
+
+[[tests]]
+path = "module/src/items/rules.rs"
+function = "repair_truncates_quality_before_rounding_the_discount"
+rung = "unit"
