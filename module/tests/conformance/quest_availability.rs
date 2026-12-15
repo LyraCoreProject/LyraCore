@@ -1274,3 +1274,36 @@ fn source_item_requires_room_before_accept_then_reuses_the_starter_slot() {
     assert_eq!(source.len(), 1);
     assert_eq!(source[0]["slot"], "23");
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn accepting_the_badge_quest_clears_its_activation_for_the_quest_taker() {
+    let mut stage = stage("quest-badge");
+    let entry = 21042u32;
+    let quest = 1252u32;
+    offer(&stage, quest, 1, 1);
+    stage.shard.insert_row(
+        "game_gameobject_quest",
+        &[
+            ("id", &entry),
+            ("go_entry", &entry),
+            ("quest_entry", &quest),
+            ("role", &0),
+        ],
+    );
+    stage.shard.insert_row(
+        "game_gameobject_template",
+        &[("entry", &entry), ("type_id", &2), ("display_id", &1)],
+    );
+    stage.shard.assert_call(
+        "debug_spawn_gameobject_at_feet",
+        &[&stage.guid.to_string(), &entry.to_string(), "1"],
+    );
+    stage.giver =
+        lyracore_package_delta::packed_gameobject_spawn_guid(entry) | (u64::from(entry) << 24);
+    let replies = accept(&mut stage, quest);
+    assert!(has_quest(&stage, quest), "{replies:?}");
+    let refresh =
+        lyracore_protocol::codec::build_gameobject_activation_values(stage.giver, 100, false);
+    assert!(replies.contains(&refresh), "{replies:?}");
+}

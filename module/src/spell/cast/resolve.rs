@@ -1991,7 +1991,13 @@ fn launch_cast<'a>(
                 item: request.cast_item,
                 explicit_self: request.explicit_self,
                 extras: request.extras.clone(),
-                // SetTargetMap generates this point after START, before GO.
+                // SetTargetMap generates these points after START, before GO.
+                source: if hdr.first_unit_target == 22 {
+                    crate::pass::unit(ctx, request.caster_guid)
+                        .map(|unit| crate::world::position(ctx, &unit).point())
+                } else {
+                    None
+                },
                 minion: if matches!(hdr.first_unit_target, 32 | 41..=44) && request.dest.is_none() {
                     crate::pass::unit(ctx, request.caster_guid).map(|unit| {
                         let [x, y, z, o] = crate::world::position(ctx, &unit).pose();
