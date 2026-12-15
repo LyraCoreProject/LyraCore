@@ -50,6 +50,8 @@ fn learning_a_taxi_node_requires_a_character_and_an_existing_node() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn learning_a_taxi_node_is_idempotent_without_flight_or_packets() {
     let (shard, guid) = fixture("taxi-learn-state");
+    // The whole player row must stay stable while learning the node twice.
+    shard.clear_schedule("game_melee_schedule");
     let mut connection = super::enter(&shard, guid);
     connection.drain_packets();
     let character = shard.query_rows("SELECT * FROM game_character");
