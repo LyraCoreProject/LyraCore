@@ -20,7 +20,7 @@
     {
       "scenario": "action_buttons",
       "behavior": "action_buttons",
-      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
       "scenario_sha256": "7bad3b2df15c123de70f5a6f15b236a59718b447d1d5b9d547f8810c9ea687c3",
       "rule": [],
       "data": []
@@ -28,7 +28,7 @@
     {
       "scenario": "active_mover",
       "behavior": "active_mover",
-      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
       "scenario_sha256": "ea6fded82a0396c5edcec539e339ec4d6a68d22e855e27d520e1b647f0e81dd9",
       "rule": [],
       "data": []
@@ -60,115 +60,9 @@
     {
       "scenario": "bag_management",
       "behavior": "bag_management",
-      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
       "scenario_sha256": "51520908b4a66927bd320bf3530ca26d7d42592489019424f49e80f0e3ba7cf1",
-      "rule": [
-        {
-          "rule": "exact_field",
-          "checkpoint": "equip_bag",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_1"
-          ]
-        },
-        {
-          "rule": "exact_field",
-          "checkpoint": "move",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_1"
-          ]
-        },
-        {
-          "rule": "exact_field",
-          "checkpoint": "split",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_1"
-          ]
-        },
-        {
-          "rule": "exact_field",
-          "checkpoint": "split",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_51"
-          ]
-        },
-        {
-          "rule": "exact_field",
-          "checkpoint": "split",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_9"
-          ]
-        },
-        {
-          "rule": "exact_field",
-          "checkpoint": "take_out",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_1"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "checkpoint": "move",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_16"
-          ]
-        }
-      ],
+      "rule": [],
       "data": []
     },
     {
@@ -545,7 +439,7 @@
     {
       "scenario": "channel_settings",
       "behavior": "channel_settings",
-      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
       "scenario_sha256": "82ac554c97c2460e8436e995fa114375c8bab7dd814cf5c53f0ec18d6987ba1d",
       "rule": [],
       "data": []
@@ -577,7 +471,7 @@
     {
       "scenario": "chat_emotes",
       "behavior": "chat_emotes",
-      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
       "scenario_sha256": "d9b9de803fc4f2260216bfaa881a465c7fe67bff67cf18135d42c79e5f3e917b",
       "rule": [],
       "data": []
@@ -585,7 +479,7 @@
     {
       "scenario": "chat_messages",
       "behavior": "chat_messages",
-      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
       "scenario_sha256": "460755278a360f9876a51e8f509116b441cef3e9c68705f03e255ad3aa10519b",
       "rule": [],
       "data": []
@@ -649,7 +543,7 @@
     {
       "scenario": "equipment_display",
       "behavior": "equipment_display",
-      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
       "scenario_sha256": "981affa4a2e8daeea0be0f736a7aafbfe275dfa35138257a7c1477c005172ca9",
       "rule": [],
       "data": []
@@ -673,7 +567,7 @@
     {
       "scenario": "friends_and_ignores",
       "behavior": "friends_and_ignores",
-      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
       "scenario_sha256": "26fd084b39fd815833f2efb4a2be17bdc8b38842be33259480cc7b21c19962af",
       "rule": [],
       "data": []
@@ -681,29 +575,9 @@
     {
       "scenario": "game_events",
       "behavior": "game_events",
-      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
       "scenario_sha256": "f43161624ec5617b0167ba32d523e384c7d0f90159fef822a82505a9e1aa9d0a",
-      "rule": [
-        {
-          "rule": "missing_packet",
-          "checkpoint": "running_event_offer",
-          "stream": {
-            "kind": "reply",
-            "id": "running_event_offer"
-          },
-          "opcode": 381,
-          "field_path": []
-        },
-        {
-          "rule": "unexpected_packet",
-          "checkpoint": "running_event_offer",
-          "stream": {
-            "kind": "unexpected"
-          },
-          "opcode": 392,
-          "field_path": []
-        }
-      ],
+      "rule": [],
       "data": []
     },
     {
@@ -1422,7 +1296,7 @@
     {
       "scenario": "instance_reset",
       "behavior": "instance_reset",
-      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
       "scenario_sha256": "ae6e04e9acbd3b212e7395bfdf43722412a5a85129f812a3a34127873a128d62",
       "rule": [],
       "data": []
@@ -1438,7 +1312,7 @@
     {
       "scenario": "item_inspection",
       "behavior": "item_inspection",
-      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
       "scenario_sha256": "ad423d544f398e2a773dd2790422fd3c9cdb8240a0f8f47aa296e907fdff03e4",
       "rule": [],
       "data": []
@@ -1755,7 +1629,7 @@
     {
       "scenario": "map_and_trigger_rules",
       "behavior": "map_and_trigger_rules",
-      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
       "scenario_sha256": "c75eb8e0207e67284d99e42faa1d6a2b0c9707d099f7e522e43736457accce6d",
       "rule": [],
       "data": []
@@ -1854,7 +1728,7 @@
     {
       "scenario": "pvp_flags_and_honor",
       "behavior": "pvp_flags_and_honor",
-      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
       "scenario_sha256": "be6d9584fdf64ce5e2e4ae7d70a94de890b8e28f73e88c6641e03f6e65398677",
       "rule": [],
       "data": []
@@ -2394,7 +2268,7 @@
     {
       "scenario": "skill_unlearning",
       "behavior": "skill_unlearning",
-      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
       "scenario_sha256": "ac961fd572ec8025d85fd4dd2970a9b939e81645c629fabd3651da15c468decb",
       "rule": [],
       "data": []
@@ -2480,7 +2354,7 @@
     {
       "scenario": "spell_learning_links",
       "behavior": "spell_learning_links",
-      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
       "scenario_sha256": "bb57677a588803d99102ab327b769e7fd6c5cdf2e9153a98959d32e330535247",
       "rule": [
         {
@@ -2527,35 +2401,9 @@
     {
       "scenario": "talent_learning",
       "behavior": "talent_learning",
-      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
       "scenario_sha256": "3e1bb4993a6583282e53cd168f55724ec1d11d9c8aefe0937fae29a812abf3d1",
-      "rule": [
-        {
-          "rule": "extra_packet",
-          "checkpoint": "reset",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": []
-        },
-        {
-          "rule": "field_shape",
-          "checkpoint": "reset",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_1176"
-          ]
-        }
-      ],
+      "rule": [],
       "data": []
     },
     {
@@ -3656,7 +3504,7 @@
     {
       "scenario": "who_search",
       "behavior": "who_search",
-      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
       "scenario_sha256": "5dc0eb5253315802fae523dfbe542a29485eafd8f32308bd24892b5bf5a3d168",
       "rule": [],
       "data": []
