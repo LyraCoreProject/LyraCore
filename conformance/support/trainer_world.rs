@@ -757,4 +757,17 @@ pub const STATEMENTS: &[&str] = &[
     "INSERT INTO game_level_stats (race_class_level,race,class,level,strength,agility,stamina,intellect,spirit) VALUES (65802,1,1,10,33,26,31,21,24)",
     "DELETE FROM game_class_level_stats WHERE class_level = 266",
     "INSERT INTO game_class_level_stats (class_level,class,level,base_health,base_mana) VALUES (266,1,10,101,0)",
+    // The starter kit already teaches Sword Specialization (20597). Add the
+    // native language and general spell, then link all three to their skill lines.
+    "INSERT INTO game_createinfo_spell (id,race,class,spell_id) VALUES (900110,1,1,668)",
+    "INSERT INTO game_createinfo_spell (id,race,class,spell_id) VALUES (900111,1,1,2382)",
+    "INSERT INTO game_skill_line (skill_line,category,name) VALUES (98,10,'Language: Common')",
+    "INSERT INTO game_skill_availability (id,skill_line,race_mask,class_mask,flags,min_level) VALUES (35,98,77,1503,128,0)",
+    "INSERT INTO game_skill_ability (id,spell_id,skill_line,race_mask,class_mask,min_skill,acquire_method,gray,green,training_points) VALUES (590,668,98,0,0,1,2,0,0,0)",
+    "INSERT INTO game_skill_line (skill_line,category,name) VALUES (183,12,'GENERIC (DND)')",
+    "INSERT INTO game_skill_availability (id,skill_line,race_mask,class_mask,flags,min_level) VALUES (98,183,511,1535,1170,0)",
+    "INSERT INTO game_skill_ability (id,spell_id,skill_line,race_mask,class_mask,min_skill,acquire_method,gray,green,training_points) VALUES (1441,2382,183,0,0,1,2,0,0,0)",
+    "INSERT INTO game_skill_line (skill_line,category,name) VALUES (754,9,'Racial - Human')",
+    "INSERT INTO game_skill_availability (id,skill_line,race_mask,class_mask,flags,min_level) VALUES (200,754,1,1503,1170,0)",
+    "INSERT INTO game_skill_ability (id,spell_id,skill_line,race_mask,class_mask,min_skill,acquire_method,gray,green,training_points) VALUES (11730,20597,754,1,0,1,2,0,0,0)",
 ];
