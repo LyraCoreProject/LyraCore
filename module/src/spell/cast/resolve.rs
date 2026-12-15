@@ -1669,6 +1669,43 @@ impl<'a> CastTargets<'a> {
         }
     }
 
+    // Spell::WriteSpellGoTargets lists real unit hits before unique object
+    // hits. Object handlers borrow the caster for execution, not as a victim.
+    fn launch_targets(&self, selected: u64, dest: Option<(f32, f32, f32)>) -> Vec<(u64, u8)> {
+        use lyracore_shared::spell::taxonomy::{E_OPEN_LOCK, T_GAMEOBJECT};
+        let explicit = crate::gameobject::is_gameobject_guid(selected);
+        let activation = |e: &SpellEffect| e.kind == E_SCRIPTED && e.p1 == 86;
+        let mut hits = self.go_units();
+        if !explicit && !self.spell.effects.iter().any(activation) {
+            return hits;
+        }
+        hits.retain(|&(unit, _)| {
+            self.spell.effects.iter().any(|e| {
+                e.target != T_GAMEOBJECT
+                    && e.kind != E_OPEN_LOCK
+                    && !activation(e)
+                    && self.admitted.contains_key(&(e.effect_index, unit))
+            })
+        });
+        for e in self.spell.effects.iter().filter(|e| activation(e)) {
+            if let Some(caster) = crate::pass::unit(self.ctx, self.caster_guid) {
+                for object in super::targeting::activation_targets(
+                    self.ctx,
+                    &caster,
+                    &self.spell.header,
+                    e,
+                    dest,
+                ) {
+                    let id = crate::native::object::client_id(self.ctx, object.guid);
+                    if !hits.iter().any(|&(guid, _)| guid == id) {
+                        hits.push((id, crate::spell::CAST_MISS_NONE));
+                    }
+                }
+            }
+        }
+        hits
+    }
+
     /// Each admitted unit with the `CAST_MISS_*` code the GO reports for it.
     fn go_units(&self) -> Vec<(u64, u8)> {
         self.units.iter().map(|&t| (t, self.miss_info(t))).collect()
@@ -1994,7 +2031,7 @@ fn launch_cast<'a>(
                 ctx,
                 &row,
                 request.dest,
-                &targets.go_units(),
+                &targets.launch_targets(row.target_guid, request.dest),
                 triggered,
                 targets.reflect_result,
                 crate::native::spell::LaunchSelection {
@@ -3434,6 +3471,13 @@ fn cast_triggered_with_item_entry(
     }
     if spell.effects.iter().any(|effect| effect.kind == A_MOUNTED) {
         crate::mount::check_mount_cast(ctx, &caster, &spell.header, true)?;
+    } else if let Err(refusal) = super::rules::location(ctx, &caster, &spell.header) {
+        // Spell::CheckCast checks the location even on a triggered cast. A
+        // scripted child has no cast bar and reports its own result privately.
+        if caster.is_player() && !matches!(origin, CastOrigin::Unseen) {
+            crate::native::summon::cast_refused(ctx, caster_guid, request.spell_id, refusal.reason);
+        }
+        return Err(refusal);
     }
     take_triggered_reagents(ctx, &caster, request, origin)?;
     let launched = launch_cast(ctx, spell, request, origin, None, false);

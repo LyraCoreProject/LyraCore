@@ -3605,6 +3605,43 @@ fn fissures_launch_at_the_object_and_report_the_damage_to_their_viewers() {
             ("die_sides", &1),
         ],
     );
+    // Both spells have ACTIVATE_OBJECT as their second effect, aimed at
+    // target 52. The actor is alone, so Roar has no enemy unit hit.
+    use lyracore_shared::spell::taxonomy::E_SCRIPTED;
+    let roar = 18431u32;
+    stage.shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &roar),
+            ("name", &"Bellowing Roar"),
+            ("first_unit_target", &22),
+            ("visual_id", &1),
+        ],
+    );
+    for id in [roar, spell] {
+        let effect = packed_spell_effect_id(id, 1);
+        stage.shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &effect),
+                ("spell_id", &id),
+                ("effect_index", &1),
+                ("kind", &E_SCRIPTED),
+                ("target", &T_SELF),
+                ("p_1", &86),
+                ("p_0", &5),
+                ("radius_yd", &10.0f32),
+            ],
+        );
+        stage.shard.insert_row(
+            "game_spell_area_mode",
+            &[("id", &effect), ("spell_id", &id), ("mode", &52)],
+        );
+    }
+    stage.shard.assert_call(
+        "debug_learn_spell",
+        &[&player.to_string(), &roar.to_string()],
+    );
     let mut health = 10000;
     for entry in [176912u32, 176919] {
         let trap = stage.spawn_chest(entry, &[("lock_id", &0)]);
@@ -3619,13 +3656,42 @@ fn fissures_launch_at_the_object_and_report_the_damage_to_their_viewers() {
                 ("cooldown_secs", &10),
             ],
         );
+        for id in [roar, spell] {
+            stage.shard.assert_sql(&format!(
+                "DELETE FROM game_spell_script_target WHERE spell_id = {id}"
+            ));
+            stage.shard.insert_row(
+                "game_spell_script_target",
+                &[
+                    ("id", &u64::from(id)),
+                    ("spell_id", &id),
+                    ("target_type", &0),
+                    ("target_entry", &entry),
+                    ("inverse_effect_mask", &1),
+                ],
+            );
+        }
         let at = stage.position();
-        let mut suffix = 66u16.to_le_bytes().to_vec();
+        let packets = send_cast(&mut stage.connection, roar, Default::default());
+        let mut roar_suffix = vec![1];
+        roar_suffix.extend(wire_guid(trap).to_le_bytes());
+        roar_suffix.extend([0, 32, 0]);
+        let mut suffix = vec![2];
+        suffix.extend(player.to_le_bytes());
+        suffix.extend(wire_guid(trap).to_le_bytes());
+        suffix.extend([0, 66, 0]);
         codec::write_packed_guid_u64(&mut suffix, player);
         for axis in ["x", "y", "z"] {
-            suffix.extend(at[axis].parse::<f32>().unwrap().to_le_bytes());
+            let bytes = at[axis].parse::<f32>().unwrap().to_le_bytes();
+            roar_suffix.extend(bytes);
+            suffix.extend(bytes);
         }
-        let packets = stage.use_object(trap);
+        assert!(
+            packets
+                .iter()
+                .any(|p| p.0 == 306 && p.1.ends_with(&roar_suffix)),
+            "{packets:?}"
+        );
         let go = packets
             .iter()
             .position(|(op, b)| *op == 306 && b.ends_with(&suffix))
@@ -3687,4 +3753,112 @@ fn repair_bot_schematic_targets_the_engineer_on_start_and_launch() {
         "{packets:?}"
     );
     assert!(cast[0].1.ends_with(&target) && cast[2].1.ends_with(&target));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_practice_lockbox_opens_an_empty_window_until_release() {
+    let mut stage = stage("practice-lockbox-empty");
+    let chest = stage.spawn_chest(178245, &[("lock_id", &5)]);
+    teach_opening(&stage.shard, stage.character, 1804, 5, 1, 0);
+    stage.shard.assert_call(
+        "debug_set_skill",
+        &[&stage.character.to_string(), "633", "300"],
+    );
+    let packets = cast_opening(&mut stage.connection, chest, 1804);
+    assert_eq!(window(&packets, chest)[8..], [2, 0, 0, 0, 0, 0]);
+    assert_eq!(stage.open_loot(), chest.to_string());
+    assert!(!stage.despawned(chest));
+    assert!(stage
+        .release(chest)
+        .contains(&(170, wire_guid(chest).to_le_bytes().to_vec())));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn gathering_lists_the_skill_recipient_before_the_opened_object() {
+    use lyracore_shared::spell::taxonomy::{E_SKILL, P_SKILL_LINE};
+    let mut stage = stage("gathering-launch");
+    let player = stage.character;
+    for (entry, spell, lock, kind, line) in
+        [(3726u32, 2366u32, 30u32, 2, 182), (1733, 10248, 40, 3, 186)]
+    {
+        let chest = stage.spawn_chest(
+            entry,
+            &[("lock_id", &lock), ("money_min", &1), ("money_max", &1)],
+        );
+        teach_opening(&stage.shard, player, spell, lock, kind, 0);
+        stage.shard.assert_call(
+            "debug_set_skill",
+            &[&player.to_string(), &line.to_string(), "300"],
+        );
+        stage.shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(spell, 1)),
+                ("spell_id", &spell),
+                ("effect_index", &1),
+                ("kind", &E_SKILL),
+                ("target", &T_SELF),
+                ("p_0_kind", &P_SKILL_LINE),
+                ("p_0", &line),
+            ],
+        );
+        let packets = cast_opening(&mut stage.connection, chest, spell);
+        let mut suffix = vec![2];
+        suffix.extend(player.to_le_bytes());
+        suffix.extend(wire_guid(chest).to_le_bytes());
+        suffix.extend([0, 0, 8]);
+        lyracore_protocol::codec::write_packed_guid_u64(&mut suffix, wire_guid(chest));
+        assert!(
+            packets.iter().any(|p| p.0 == 306 && p.1.ends_with(&suffix)),
+            "{packets:?}"
+        );
+        assert_eq!(window(&packets, chest)[8], 2);
+        stage.release(chest);
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_geyser_reports_the_child_spells_required_area_before_applying_silithyst() {
+    use lyracore_shared::spell::taxonomy::{E_SCRIPTED, T_TARGET_ALLY};
+    let mut stage = stage("geyser-location");
+    stage.define_flag_aura(29519);
+    stage.shard.insert_row(
+        "game_spell_area",
+        &[("id", &29519u64), ("spell_id", &29519), ("area_id", &1377)],
+    );
+    stage.shard.insert_row(
+        "game_spell",
+        &[("spell_id", &29518), ("name", &"Silithus Flag Click")],
+    );
+    stage.shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(29518, 0)),
+            ("spell_id", &29518),
+            ("kind", &E_SCRIPTED),
+            ("target", &T_TARGET_ALLY),
+        ],
+    );
+    let geyser = stage.spawn_chest(181598, &[("lock_id", &0)]);
+    stage
+        .shard
+        .assert_sql("UPDATE game_gameobject_template SET type_id = 10 WHERE entry = 181598");
+    stage.shard.insert_row(
+        "game_gameobject_script_start",
+        &[("entry", &181598), ("goober_spell", &29518)],
+    );
+    let packets = stage.use_object(geyser);
+    let mut failure = lyracore_protocol::codec::build_cast_result_failed(29519, 93);
+    failure.extend(1377u32.to_le_bytes());
+    assert!(packets.contains(&(304, failure)), "{packets:?}");
+    assert!(stage
+        .shard
+        .query_rows(&format!(
+            "SELECT id FROM game_aura WHERE target_guid = {} AND spell_id = 29519",
+            stage.character
+        ))
+        .is_empty());
 }
