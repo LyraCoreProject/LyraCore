@@ -60,3 +60,9 @@ The [setup ledger](setup.tsv) retains unsuccessful or incomplete Core fixtures s
 ## Turn-in targets
 
 Quest 95 starts at NPC 311 and ends at object 59. Its offer of 230 required the object's separate start relation. Quest 8930 starts staged with the source item. With aura 27614 on NPC 16016, both servers first showed the ghost at the reveal checkpoint and both paid the reward. The same item identity difference as in 498 occurs at spell start.
+
+## Escorts
+
+Mist starts with sentinel 3519 within the ten-yard event condition. The player accepts the timed quest. Script 93801 schedules command 7 at one second. [Event credit](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L14326) reached Core 882 ms later than the slower reference, outside the 100 ms tolerance. The discrepancy precedes the scripted departure. The absolute quest deadline depends on the server clock and does not decide the result.
+
+Homeward Bound requires [the ambush at waypoint 15 and credit at 27](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/scripts/kalimdor/thousand_needles/thousand_needles.cpp#L168). The first and last waypoints differ by 265 yards in x alone. The escort [resets when the player falls behind](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/AI/ScriptedEscortAI.cpp#L266). The stationary setup cannot follow a route that pauses for combat. The real turn-in NPC is another 281 yards south of the last waypoint. Schema 3 also limits creature placement to 100 yards from the opening character. Neither staging completion nor placing the NPC at the start would exercise this route.
