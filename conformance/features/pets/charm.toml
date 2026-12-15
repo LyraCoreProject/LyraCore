@@ -68,6 +68,7 @@ path = "module/tests/charm.rs"
 function = "a_walking_possessor_switches_an_idle_running_creature_to_walk"
 rung = "durable_module"
 
+# The GitHub run at fbd3897da confirmed client control precedes the charm bar.
 [[tests]]
 path = "module/tests/charm.rs"
 function = "a_charmed_creature_takes_its_charmers_faction_and_a_bar_of_its_charm_spell_slots"
