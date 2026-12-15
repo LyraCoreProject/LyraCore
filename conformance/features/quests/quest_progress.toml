@@ -525,3 +525,15 @@ description = "Gaining a stack of 200 Thorium Shells for A Fair Trade (7341) dis
 path = "module/src/quest.rs"
 symbol = "QuestDelivery::credit"
 evidence = "vmangos d9173eca Player.cpp:14443-14466 writes the pre-gain count plus each batch of at most 63, with the last write retained."
+
+[[known_gaps]]
+description = "With 63 Darkmoon Faire tickets already credited, gaining another writes a byte of 64. LyraCore loses the high bits that the reference retains in the next counter."
+path = "module/src/quest.rs"
+symbol = "QuestDelivery::credit"
+evidence = "vmangos d9173eca Player.cpp:14443-14466 and Player.h:1103-1109 clear six bits and OR in the full counter byte for each batch. World quest 7940 needs 1200 tickets."
+
+[[known_gaps]]
+description = "After exploring and then losing a required delivery item, the quest log must clear its complete bit until completion or login restores it, while retaining exploration credit."
+path = "module/src/native/view.rs"
+symbol = "quest_slot"
+evidence = "vmangos d9173eca Player.cpp:13953-13990,13026-13034,15776-15784. World quest 437 needs exploration and item 3622."
