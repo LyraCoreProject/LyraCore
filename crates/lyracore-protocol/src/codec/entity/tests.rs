@@ -673,7 +673,7 @@ fn warrior_create_carries_skills_and_serializes() {
     );
     assert_eq!(create.field(idx::PLAYER_CHARACTER_POINTS1), Some(2));
     let tabs = |slot: u16| idx::PLAYER_SKILL_INFO_1_1 + slot * 3;
-    assert!((0..128).all(|slot| !matches!(create.field(tabs(slot)), Some(256 | 257))));
+    assert!((0..128).all(|slot| create.field(tabs(slot)).unwrap_or_default() == 0));
     let fury = SkillView {
         line: 256,
         current: 1,
@@ -728,7 +728,7 @@ fn player_create_seeds_inventory_slot_descriptor() {
 }
 
 #[test]
-fn skill_block_reads_learned_rows_override_and_append() {
+fn skill_block_contains_only_supplied_rows() {
     let skill = |line, current| SkillView {
         line,
         current,
@@ -750,7 +750,7 @@ fn skill_block_reads_learned_rows_override_and_append() {
     assert_eq!(
         ranks(95),
         Some(75 << 16 | 37),
-        "learned row overrides the static Defense 1/5"
+        "Defense keeps its saved rank"
     );
     assert_eq!(ranks(186), Some(75 << 16 | 12), "learned Mining appends");
     assert_eq!(
@@ -763,8 +763,6 @@ fn skill_block_reads_learned_rows_override_and_append() {
 #[test]
 fn feed_pet_adds_beast_mastery_after_the_hunters_starting_skills() {
     let line = Skill::BeastMastery.as_int();
-    let before = skill_slot_layout(3, &[]);
-    assert!(before.iter().all(|skill| skill.line != line));
     let learned = SkillView {
         line: u32::from(line),
         current: 60,
@@ -772,7 +770,14 @@ fn feed_pet_adds_beast_mastery_after_the_hunters_starting_skills() {
         temporary_bonus: 0,
         permanent_bonus: 0,
     };
-    let after = skill_slot_layout(3, &[learned]);
+    // The Dwarf Hunter has twelve starter lines including both languages.
+    let mut rows = [44, 46, 51, 95, 98, 101, 111, 162, 163, 183, 414, 415]
+        .map(|line| SkillView { line, ..learned })
+        .to_vec();
+    let before = skill_slot_layout(&rows);
+    assert!(before.iter().all(|skill| skill.line != line));
+    rows.push(learned);
+    let after = skill_slot_layout(&rows);
     assert_eq!(&after[..12], &before);
     let values = crate::codec::values::build_skill_values(9, 12, after[12]).unwrap();
     let update = sent_raw(&values);
@@ -782,16 +787,13 @@ fn feed_pet_adds_beast_mastery_after_the_hunters_starting_skills() {
 
 #[test]
 fn skill_values_carry_the_temporary_bonus_low_and_the_permanent_bonus_high() {
-    let layout = skill_slot_layout(
-        1,
-        &[SkillView {
-            line: 43,
-            current: 1,
-            maximum: 5,
-            temporary_bonus: -100,
-            permanent_bonus: 5,
-        }],
-    );
+    let layout = skill_slot_layout(&[SkillView {
+        line: 43,
+        current: 1,
+        maximum: 5,
+        temporary_bonus: -100,
+        permanent_bonus: 5,
+    }]);
     let slot = layout.iter().position(|skill| skill.line == 43).unwrap();
     let values = crate::codec::values::build_skill_values(0x9, slot as u8, layout[slot]).unwrap();
     // PLAYER_SKILL_INFO_1_1 is field 718; each slot holds line, ranks and bonuses.
@@ -1588,6 +1590,43 @@ fn a_create_carries_the_auras_in_their_client_slots() {
 }
 
 #[test]
+fn character_creates_include_all_class_power_maximums() {
+    use lyracore_shared::packing::{power_type, unit_bytes_0};
+
+    for (race, class) in [
+        (2, 1),
+        (1, 2),
+        (3, 3),
+        (1, 4),
+        (1, 5),
+        (2, 7),
+        (1, 8),
+        (1, 9),
+        (4, 11),
+    ] {
+        let power = power_type::for_class(class);
+        let character = EntityView {
+            unit_bytes_0: unit_bytes_0(race, class, 0, power),
+            max_power: match power {
+                power_type::RAGE => 1000,
+                power_type::ENERGY => 100,
+                _ => 650,
+            },
+            ..warrior_entity()
+        };
+        for create in [self_sent(&character, &[], &[]), peer_sent(&character, &[])] {
+            let mana = (power == power_type::MANA).then_some(650);
+            assert_eq!(
+                [29, 30, 31, 32, 33].map(|index| create.field(index)),
+                [mana, Some(1000), None, Some(100), None],
+                "class {class}"
+            );
+            assert_eq!(create.field(24), None, "no current rage for class {class}");
+        }
+    }
+}
+
+#[test]
 fn character_create_projects_partial_energy_to_owner_and_peers() {
     let warrior = EntityView {
         hidden_energy: 60,
@@ -1652,8 +1691,13 @@ fn battle_shout_adds_fury_in_warrior_slot_thirteen() {
         temporary_bonus: 0,
         permanent_bonus: 0,
     };
-    let before = skill_slot_layout(1, &[]);
-    let after = skill_slot_layout(1, &[fury]);
+    assert_eq!(skill_slot_layout(&[fury])[0].line, 256);
+    let mut rows = [26, 43, 44, 54, 95, 98, 162, 183, 413, 414, 415, 433, 754]
+        .map(|line| SkillView { line, ..fury })
+        .to_vec();
+    let before = skill_slot_layout(&rows);
+    rows.push(fury);
+    let after = skill_slot_layout(&rows);
     assert_eq!(&after[..before.len()], &before);
     assert_eq!(after[13].line, 256);
     let update = crate::codec::values::build_skill_values(9, 13, after[13]).unwrap();

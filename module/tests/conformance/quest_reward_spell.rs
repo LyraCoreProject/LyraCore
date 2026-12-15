@@ -37,6 +37,15 @@ struct Stage {
 
 fn stage(name: &str, reward_spell: u32, reward_spell_cast: u32) -> Stage {
     let (shard, character, _) = fixture(name);
+    stage_character(shard, character, reward_spell, reward_spell_cast)
+}
+
+fn stage_character(
+    shard: Standalone,
+    character: u64,
+    reward_spell: u32,
+    reward_spell_cast: u32,
+) -> Stage {
     shard.assert_call("debug_seed_scenario_fixtures", &[]);
     // The seeded chicken and wolf wander into the replies unless the creature cycle stops.
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
@@ -463,16 +472,70 @@ fn elder_reward_names_the_player_as_both_hit_and_selected_unit() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn hex_of_weakness_reward_opens_shadow_at_the_priests_level_cap() {
-    let mut stage = stage("quest-shadow-skill", 0, 19325);
-    let guid = stage.character;
-    // The shared fixture starts as a Warrior. Keep only skills shared with
-    // the level ten Troll Priest in the quest recording.
-    stage.shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET unit_bytes_0 = 1288, level = 10 WHERE guid = {guid}"
-    ));
-    stage.shard.assert_sql(&format!(
-        "DELETE FROM game_player_skill WHERE character_guid = {guid}"
-    ));
+    let (shard, _, account) = fixture("quest-shadow-skill");
+    shard.insert_row(
+        "game_start_position",
+        &[
+            ("race_class", &2053),
+            ("race", &8),
+            ("class", &5),
+            ("map_id", &1),
+            ("zone_id", &14),
+            ("x", &-618.518),
+            ("y", &-4251.67),
+            ("z", &38.718),
+            ("orientation", &0.0),
+            ("display_id", &1478),
+        ],
+    );
+    shard.assert_call("set_character_creation_rules", &["10", "10", "10", "0"]);
+    // One imported playercreateinfo_spell link per Troll Priest starter skill, build 5875.
+    super::skills::seed_starter_skills(
+        &shard,
+        8,
+        5,
+        &[
+            (54, 198, 6, 128),
+            (56, 585, 7, 1040),
+            (95, 81, 6, 128),
+            (109, 669, 10, 128),
+            (162, 203, 6, 128),
+            (183, 2382, 12, 1170),
+            (228, 5009, 6, 128),
+            (315, 7341, 10, 128),
+            (415, 9078, 8, 128),
+            (733, 20554, 9, 1170),
+        ],
+    );
+    shard.assert_call(
+        "create_character",
+        &[
+            &account,
+            r#""Hexpriest""#,
+            "8",
+            "5",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    let guid: u64 = shard.query_rows("SELECT guid FROM game_character WHERE name = 'Hexpriest'")[0]
+        ["guid"]
+        .parse()
+        .unwrap();
+    let mut saved = shard
+        .query_rows(&format!(
+            "SELECT skill_line FROM game_player_skill WHERE character_guid = {guid}"
+        ))
+        .iter()
+        .map(|row| row["skill_line"].parse::<u32>().unwrap())
+        .collect::<Vec<_>>();
+    saved.sort_unstable();
+    assert_eq!(saved, [54, 56, 95, 109, 162, 183, 228, 315, 415, 733]);
+    let mut stage = stage_character(shard, guid, 0, 19325);
     stage.shard.insert_row(
         "game_skill_ability",
         &[
