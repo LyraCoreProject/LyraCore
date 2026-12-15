@@ -389,6 +389,14 @@ pub(crate) mod tests {
     use super::*;
 
     #[test]
+    fn spellmeta_cannot_replace_talent_ranks_without_client_data() {
+        let args =
+            crate::cli::world_import_args(["--dump", "world.sqlite", "--family", "spellmeta"]);
+        let error = build_vmangos_plan(&fixture(), &args).err().unwrap();
+        assert!(error.to_string().contains("spellmeta requires --dbc"));
+    }
+
+    #[test]
     fn higher_interrupt_talents_share_the_first_ranks_proc_mask_without_book_supersession() {
         let mut links = vec![];
         for ranks in [[11255, 12598, 0], [12311, 12958, 0], [13754, 13867, 0]] {

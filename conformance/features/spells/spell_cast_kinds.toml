@@ -2851,8 +2851,7 @@ path = "module/tests/interrupt_cast.rs"
 function = "improved_counterspell_uses_the_first_rank_mask_even_against_an_idle_target"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "A standalone spellmeta import without client data silently replaces talent rank links and loses first-rank proc masks."
-path = "importer/src/world_import.rs"
-symbol = "vmangos_family_plan"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellMgr.cpp"
+[[tests]]
+path = "importer/src/world_import_spellmeta.rs"
+function = "spellmeta_cannot_replace_talent_ranks_without_client_data"
+rung = "unit"
