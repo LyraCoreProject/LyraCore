@@ -1301,9 +1301,45 @@ fn seed_rear_offhand_world(
     };
 
     seed_inventory_world(shard, scenario)?;
-    shard.assert_sql("INSERT INTO game_start_position (race_class,race,class,map_id,zone_id,x,y,z,orientation,display_id) VALUES (261,1,5,0,12,-8949.95,-132.493,83.5312,0.0,49)");
-    shard.assert_sql("INSERT INTO game_level_stats (race_class_level,race,class,level,strength,agility,stamina,intellect,spirit) VALUES (66817,1,5,1,20,20,20,22,23)");
-    shard.assert_sql("INSERT INTO game_class_level_stats (class_level,class,level,base_health,base_mana) VALUES (1281,5,1,32,110)");
+    shard.insert_row(
+        "game_start_position",
+        &[
+            ("race_class", &261),
+            ("race", &1),
+            ("class", &5),
+            ("map_id", &0),
+            ("zone_id", &12),
+            ("x", &-8949.95),
+            ("y", &-132.493),
+            ("z", &83.5312),
+            ("orientation", &0.0),
+            ("display_id", &49),
+        ],
+    );
+    shard.insert_row(
+        "game_level_stats",
+        &[
+            ("race_class_level", &66817),
+            ("race", &1),
+            ("class", &5),
+            ("level", &1),
+            ("strength", &20),
+            ("agility", &20),
+            ("stamina", &20),
+            ("intellect", &22),
+            ("spirit", &23),
+        ],
+    );
+    shard.insert_row(
+        "game_class_level_stats",
+        &[
+            ("class_level", &1281),
+            ("class", &5),
+            ("level", &1),
+            ("base_health", &32),
+            ("base_mana", &110),
+        ],
+    );
     shard.assert_sql("DELETE FROM game_start_item WHERE race_class = 261");
     for (entry, name, display, slot, armor, durability, price) in [
         (51, "Neophyte's Boots", 9946, 8, 0, 0, 5),
