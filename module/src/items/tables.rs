@@ -335,7 +335,7 @@ impl ItemInstance {
         super::equipped::forget(row.owner_guid);
         crate::native::query::discovery::mark(ctx, row.entry);
         super::lifetime::inserted(ctx, &row, original.unwrap_or(row.guid));
-        crate::native::inventory::item_changed(ctx, None, Some(&row), source);
+        crate::native::inventory::item_changed(ctx, None, Some(&row), source, None);
         written(ctx, None, Some(&row));
         row
     }
@@ -399,12 +399,15 @@ impl ItemInstance {
     fn update_stack(self, ctx: &ReducerContext, source: Option<ItemPush>) -> (Self, Option<Self>) {
         let items = ctx.db.game_item_instance();
         let previous = items.guid().find(self.guid);
+        let before = previous
+            .as_ref()
+            .and_then(|old| crate::native::inventory::before_move(ctx, old, &self));
         let row = items.guid().update(self);
         forget_owners(previous.as_ref(), &row);
         if let Some(old) = &previous {
             super::lifetime::changed(ctx, old, &row);
         }
-        crate::native::inventory::item_changed(ctx, previous.as_ref(), Some(&row), source);
+        crate::native::inventory::item_changed(ctx, previous.as_ref(), Some(&row), source, before);
         written(ctx, previous.as_ref(), Some(&row));
         (row, previous)
     }
@@ -503,7 +506,7 @@ impl ItemInstance {
             if slot_reused {
                 crate::native::inventory::destroy_replaced_stack(ctx, row);
             } else {
-                crate::native::inventory::item_changed(ctx, Some(row), None, None);
+                crate::native::inventory::item_changed(ctx, Some(row), None, None, None);
             }
             written(ctx, Some(row), None);
         }

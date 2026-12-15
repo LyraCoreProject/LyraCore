@@ -79,6 +79,7 @@ struct Variant {
     npc_flags: u32,
     player_flags: u32,
     health: (u32, u32),
+    duel: Option<(u64, u32)>,
     owner_pet_sheet: bool,
 }
 
@@ -246,6 +247,11 @@ impl Shown {
                 npc_flags: visible_services(ctx, &unit.entity, viewer),
                 health: unit.health.to(viewer),
                 player_flags: unit.flags.to(viewer),
+                duel: if unit.entity.is_player() {
+                    super::duel::player_fields(ctx, viewer, unit.entity.guid)
+                } else {
+                    None
+                },
                 owner_pet_sheet: unit.entity.owner_guid == viewer
                     && crate::creatures::pet_power::is_character_pet(&unit.entity),
             },
@@ -273,6 +279,7 @@ impl Shown {
                 player_flags: 0,
                 npc_flags: 0,
                 health: (0, 0),
+                duel: None,
                 owner_pet_sheet: false,
             },
         };
@@ -364,6 +371,9 @@ impl Subject {
                 }
                 let mut message = codec::build_peer_create_object(&unit.view, &unit.items)
                     .map_err(|error| error.to_string())?;
+                if let Some((flag, team)) = variant.duel {
+                    codec::set_create_duel(&mut message, flag, team);
+                }
                 if variant.owner_pet_sheet {
                     if let Some(pet) = &unit.pet {
                         pet.apply_initial_fields(ctx, &mut message);

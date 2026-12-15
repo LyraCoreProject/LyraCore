@@ -56,13 +56,18 @@ fn slot(
     ctx: &ReducerContext,
     item: &ItemInstance,
     view: &codec::ItemInstanceView,
+    previous: Option<&codec::ItemInstanceView>,
     packets: &mut Vec<Packet>,
 ) {
     let guid = item.owner_guid;
     let slot = item.slot;
     if item.bank_position == 0 {
         packets.extend(codec::build_inv_slot_values(guid, slot, view.guid).map(update));
-        if let Some(values) = codec::build_visible_item_values(guid, slot, view) {
+        let visible = match previous {
+            Some(old) => codec::build_visible_item_change_values(guid, slot, old, view),
+            None => codec::build_visible_item_values(guid, slot, view),
+        };
+        if let Some(values) = visible {
             let packet = update(values);
             super::visibility::broadcast(ctx, guid, packet.opcode, packet.body.clone(), true);
             packets.push(packet);
@@ -101,7 +106,14 @@ pub(crate) fn bag_replaced(
 fn clear_slot(ctx: &ReducerContext, item: &ItemInstance, packets: &mut Vec<Packet>) {
     // A swap can already have filled the vacated slot with another item.
     if item_in_slot(ctx, item.owner_guid, item.address()).is_none() {
-        slot(ctx, item, &codec::ItemInstanceView::default(), packets);
+        let previous = codec::visible_item_field(item.slot).map(|_| super::view::item(ctx, item));
+        slot(
+            ctx,
+            item,
+            &codec::ItemInstanceView::default(),
+            previous.as_ref(),
+            packets,
+        );
     }
 }
 
@@ -263,7 +275,7 @@ pub(crate) fn item_restored(ctx: &ReducerContext, item: &ItemInstance, new_slot:
     let view = super::view::item(ctx, item);
     create_item(&view, &mut packets);
     if new_slot {
-        slot(ctx, item, &view, &mut packets);
+        slot(ctx, item, &view, None, &mut packets);
         if let Some(message) = super::world::item_time_update(ctx, item.guid) {
             packets.push(packet(message));
         }
@@ -321,11 +333,51 @@ fn relay_loading_equipment(
     }
 }
 
+pub(crate) struct EquipmentBefore {
+    destination: codec::ItemInstanceView,
+    fields: codec::update_mask::UpdateMaskValues,
+}
+
+fn equipment_fields(
+    ctx: &ReducerContext,
+    owner: u64,
+) -> Option<codec::update_mask::UpdateMaskValues> {
+    use crate::game_world_entity;
+    let entity = ctx.db.game_world_entity().guid().find(owner)?;
+    let auras: Vec<_> = crate::spell::auras_on(ctx, owner).collect();
+    let mut fields =
+        codec::resistance_fields(&crate::modifiers::resistance_values(ctx, &entity, &auras));
+    codec::write_offhand_damage(&mut fields, super::view::offhand_damage(ctx, &entity));
+    Some(fields)
+}
+
+pub(crate) fn before_move(
+    ctx: &ReducerContext,
+    old: &ItemInstance,
+    new: &ItemInstance,
+) -> Option<EquipmentBefore> {
+    if old.owner_guid != new.owner_guid
+        || old.address() == new.address()
+        || (old.slot > 18 && new.slot > 18)
+        || !super::has_world_session(ctx, new.owner_guid)
+    {
+        return None;
+    }
+    let destination = item_in_slot(ctx, new.owner_guid, new.address())
+        .map(|item| super::view::item(ctx, &item))
+        .unwrap_or_default();
+    Some(EquipmentBefore {
+        destination,
+        fields: equipment_fields(ctx, new.owner_guid)?,
+    })
+}
+
 pub(crate) fn item_changed(
     ctx: &ReducerContext,
     previous: Option<&ItemInstance>,
     current: Option<&ItemInstance>,
     push: Option<ItemPush>,
+    before: Option<EquipmentBefore>,
 ) {
     if ctx.db.game_native_player().count() == 0 {
         return;
@@ -347,8 +399,8 @@ pub(crate) fn item_changed(
         .zip(current)
         .is_some_and(|(old, row)| old.owner_guid != row.owner_guid)
     {
-        item_changed(ctx, previous, None, push);
-        item_changed(ctx, None, current, push);
+        item_changed(ctx, previous, None, push, None);
+        item_changed(ctx, None, current, push, None);
         return;
     }
     let Some(row) = current.or(previous) else {
@@ -363,7 +415,7 @@ pub(crate) fn item_changed(
         (None, Some(row)) => {
             let view = super::view::item(ctx, row);
             create_item(&view, &mut packets);
-            slot(ctx, row, &view, &mut packets);
+            slot(ctx, row, &view, None, &mut packets);
             if let Some(message) = super::world::item_time_update(ctx, row.guid) {
                 packets.push(packet(message));
             }
@@ -388,7 +440,7 @@ pub(crate) fn item_changed(
                 )));
                 create_item(&view, &mut packets);
                 if old.address() == row.address() {
-                    slot(ctx, row, &view, &mut packets);
+                    slot(ctx, row, &view, None, &mut packets);
                 }
             } else if old.address() != row.address() {
                 // vmangos sends the create block again when `Player::RemoveItem` takes an Item
@@ -401,7 +453,13 @@ pub(crate) fn item_changed(
             }
             if old.address() != row.address() {
                 clear_slot(ctx, old, &mut packets);
-                slot(ctx, row, &view, &mut packets);
+                slot(
+                    ctx,
+                    row,
+                    &view,
+                    before.as_ref().map(|saved| &saved.destination),
+                    &mut packets,
+                );
                 let mut mask = codec::update_mask::UpdateMaskValues::new();
                 mask.set_u64(
                     codec::update_mask::idx::ITEM_CONTAINED,
@@ -421,7 +479,7 @@ pub(crate) fn item_changed(
                         view.enchantment,
                     )));
                     if old.address() == row.address() {
-                        slot(ctx, row, &view, &mut packets);
+                        slot(ctx, row, &view, None, &mut packets);
                     }
                 }
             }
@@ -455,7 +513,17 @@ pub(crate) fn item_changed(
         }
         _ => row.slot <= 18,
     };
-    if affects_resistances {
+    if let Some(saved) = before {
+        if let Some(now) = equipment_fields(ctx, row.owner_guid) {
+            let changed = now.changed_from(&saved.fields);
+            if !changed.is_empty() {
+                packets.push(update(codec::build_values_update_raw(
+                    row.owner_guid,
+                    &changed,
+                )));
+            }
+        }
+    } else if affects_resistances {
         armor_and_resistances(ctx, row.owner_guid, &mut packets);
     }
     super::send_packets_to_character(ctx, row.owner_guid, packets);

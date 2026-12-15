@@ -65,21 +65,26 @@ pub struct Duel {
     pub transport_entry: u32,
 }
 
+impl Duel {
+    pub(crate) fn client_flag_guid(&self, ctx: &ReducerContext) -> u64 {
+        ctx.db
+            .game_script_object_client()
+            .go_guid()
+            .find(self.flag_guid)
+            .map_or(self.flag_guid, |row| row.client_id)
+    }
+}
+
 pub struct DuelEvent {
     pub recipient_guid: u64,
     pub kind: u8,
     pub completion_kind: u8,
     pub duel_id: u64,
     pub flag_guid: u64,
-    pub flag_entry: u32,
     pub initiator_guid: u64,
     pub challenged_guid: u64,
     pub winner_guid: u64,
     pub loser_guid: u64,
-    pub flag_x: f32,
-    pub flag_y: f32,
-    pub flag_z: f32,
-    pub flag_orientation: f32,
     pub winner_name: String,
     pub loser_name: String,
 }
@@ -329,21 +334,11 @@ fn push_event(
         kind,
         completion_kind,
         duel_id: duel.id,
-        flag_guid: ctx
-            .db
-            .game_script_object_client()
-            .go_guid()
-            .find(duel.flag_guid)
-            .map_or(duel.flag_guid, |row| row.client_id),
-        flag_entry: duel.flag_entry,
+        flag_guid: duel.client_flag_guid(ctx),
         initiator_guid: duel.initiator_guid,
         challenged_guid: duel.challenged_guid,
         winner_guid,
         loser_guid,
-        flag_x: duel.flag_x,
-        flag_y: duel.flag_y,
-        flag_z: duel.flag_z,
-        flag_orientation: duel.flag_orientation,
         winner_name: crate::helpers::character_by_guid(ctx, winner_guid)
             .map(|character| character.name)
             .unwrap_or_default(),
@@ -351,7 +346,7 @@ fn push_event(
             .map(|character| character.name)
             .unwrap_or_default(),
     };
-    crate::native::duel::event(ctx, &event, duel.state == state::ACTIVE);
+    crate::native::duel::event(ctx, &event, duel);
 }
 
 fn push_both(ctx: &ReducerContext, duel: &Duel, kind: u8) {

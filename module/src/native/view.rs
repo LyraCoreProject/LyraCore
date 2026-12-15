@@ -547,6 +547,37 @@ pub(super) fn item_template(t: crate::ItemTemplate, item_set: u32) -> codec::Ite
     }
 }
 
+// Player::CalculateMinMaxDamage keeps the fractional AP contribution on the sheet.
+fn offhand_range(
+    (min, max, delay): (u32, u32, u32),
+    power: f32,
+    apply: impl Fn(f32) -> f32,
+) -> [f32; 2] {
+    let bonus = power / 14.0 * (delay as f32 / 1000.0);
+    [min, max].map(|damage| apply(damage as f32 + bonus) * 0.5)
+}
+
+#[test]
+fn offhand_sheet_retains_fractional_attack_power_before_halving() {
+    assert_eq!(
+        offhand_range((3, 6, 1900), 29.0, |base| base).map(f32::to_bits),
+        [1079898463, 1084160176]
+    );
+}
+
+pub(super) fn offhand_damage(ctx: &ReducerContext, unit: &crate::WorldEntity) -> [f32; 2] {
+    let Some(weapon) = crate::combat::equipped_offhand_weapon_damage(ctx, unit.guid) else {
+        return [0.0; 2];
+    };
+    offhand_range(
+        weapon,
+        crate::combat::melee_attack_power(ctx, unit),
+        |base| {
+            crate::spell::bonuses::weapon_damage(ctx, unit, crate::items::equip_slot::OFFHAND, base)
+        },
+    )
+}
+
 pub(super) fn sheet_stats(e: &WorldEntity) -> codec::SheetStatsValues {
     // Strength, agility, stamina and intellect are base values; spirit is already effective.
     codec::SheetStatsValues {
