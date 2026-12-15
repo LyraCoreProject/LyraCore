@@ -112,7 +112,7 @@ pub(super) fn resistance_chance(
         return 0.0;
     }
     if resistance < 0 {
-        return (resistance as f32 / (target_level as f32 * 5.0).max(100.0)).max(-0.75);
+        return (resistance as f32 / (caster_level as f32 * 5.0).max(100.0)).max(-0.75);
     }
     let innate = if innate && !target_is_character {
         let difference = i64::from(target_level) - i64::from(caster_level);
@@ -295,7 +295,20 @@ mod tests {
         assert_eq!(resistance_chance(0, 63, 60, false, true), 0.0);
         assert_eq!(resistance_chance(3000, 60, 60, true, true), 0.75);
         assert_eq!(resistance_chance(-300, 60, 60, true, true), -0.75);
-        assert_eq!(resistance_chance(-50, 60, 1, true, true), -0.5);
+    }
+
+    #[test]
+    fn vulnerability_uses_caster_skill_with_a_level_twenty_floor() {
+        // SpellCaster.cpp:898-906 and SpellCaster.h:284.
+        for (caster, target, expected) in [
+            (1, 60, -0.5),
+            (19, 60, -0.5),
+            (20, 1, -0.5),
+            (21, 60, -50.0 / 105.0),
+            (60, 1, -50.0 / 300.0),
+        ] {
+            assert_eq!(resistance_chance(-50, caster, target, true, true), expected);
+        }
     }
 
     #[test]
