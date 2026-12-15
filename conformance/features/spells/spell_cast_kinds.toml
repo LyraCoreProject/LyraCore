@@ -2877,3 +2877,8 @@ rung = "unit"
 path = "module/tests/periodic_ticks.rs"
 function = "a_dot_and_its_refresh_each_trigger_one_spell_hit_before_the_first_tick"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/threat_victim_margin.rs"
+function = "direct_threat_changes_a_wild_wolfs_threat_but_not_a_player_pets"
+rung = "durable_module"
