@@ -221,9 +221,7 @@ pub(crate) fn buff_group_status(
                         effect.base_points,
                         effect.die_sides,
                         effect.per_level,
-                        u32::from(caster_level),
-                        header.spell_level,
-                        header.max_level,
+                        header.effect_level_delta(u32::from(caster_level)),
                         0,
                     )
                     .saturating_abs(),

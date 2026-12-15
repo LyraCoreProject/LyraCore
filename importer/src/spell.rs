@@ -2116,6 +2116,9 @@ fn resolve_effect_kind(
         rage
     } else if kind == E_ENCHANT_ITEM_TEMPORARY && s.effect_base_points[i] == 0 {
         unset_temporary_enchantment_seconds(s.family_name as u8)
+    } else if kind == E_WEAPON_STRIKE && s.effect_die_sides[i] == 0 {
+        // Unmodified weapon hits (e.g. Stormstrike) have no implicit +1.
+        s.effect_base_points[i].saturating_add(s.effect_base_dice[i] as i32)
     } else if rage_regen {
         dbc_flat_amount(s.effect_base_points[i]) * 3 / 5
     } else {
@@ -7426,6 +7429,7 @@ pub(crate) mod tests {
     fn every_weapon_effect_of_an_instant_spell_folds_into_one_strike() {
         let mut dbc = fixture_tables();
         dbc.spells = vec![
+            melee_ability(17364, "Stormstrike", 0x0005_0010, [58, 0, 0]),
             Spell {
                 effect_base_points: [9, 149, 0],
                 effect_die_sides: [1, 1, 1],
@@ -7454,6 +7458,7 @@ pub(crate) mod tests {
                 })
                 .collect::<Vec<_>>()
         };
+        assert_eq!(strikes(17364)[0].1, 0);
         assert_eq!(strikes(53), [(1, 10, 1, 150, 3)]);
         assert!(rows
             .effects

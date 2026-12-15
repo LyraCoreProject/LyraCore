@@ -230,12 +230,25 @@ fn energized_value_clamps() {
 
 #[test]
 fn effect_amount_scales() {
-    assert_eq!(effect_amount(50, 0, 0.0, 1, 1, 0, 0), 50);
-    assert_eq!(effect_amount(5, 8, 0.0, 1, 1, 0, 0), 5);
-    assert_eq!(effect_amount(5, 8, 0.0, 1, 1, 0, 3), 8);
-    assert_eq!(effect_amount(100, 0, 10.0, 5, 1, 60, 0), 140);
-    assert_eq!(effect_amount(100, 0, 10.0, 80, 1, 60, 0), 690);
-    assert_eq!(effect_amount(100, 0, 10.0, 1, 5, 0, 0), 100);
+    assert_eq!(effect_amount(50, 0, 0.0, 0, 0), 50);
+    assert_eq!(effect_amount(5, 8, 0.0, 0, 0), 5);
+    assert_eq!(effect_amount(5, 8, 0.0, 0, 3), 8);
+    let mut spell = Spell::blank(1, "Fixture");
+    spell.base_level = 1;
+    spell.spell_level = 1;
+    spell.max_level = 60;
+    let value = |s: &Spell, level| effect_amount(100, 0, 10.0, s.effect_level_delta(level), 0);
+    assert_eq!(value(&spell, 5), 140);
+    assert_eq!(value(&spell, 80), 690);
+    spell.base_level = 5;
+    spell.spell_level = 5;
+    assert_eq!(value(&spell, 1), 100);
+    // Mind Rot (606) has a rank level higher than its cap.
+    spell.base_level = 38;
+    spell.spell_level = 99;
+    spell.max_level = 43;
+    assert_eq!(spell.effect_level_delta(12), -61);
+    assert_eq!(spell.effect_level_delta(60), -56);
 }
 
 #[test]

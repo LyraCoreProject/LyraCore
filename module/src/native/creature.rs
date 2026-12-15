@@ -319,6 +319,7 @@ mod tests {
             flying: false,
             ignore_ground: false,
             scripted_point: false,
+            charge_victim: 0,
         }
     }
 

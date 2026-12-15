@@ -287,9 +287,7 @@ pub(crate) fn cast_on_unit(
                 effect.base_points,
                 effect.die_sides,
                 effect.per_level,
-                u32::from(level),
-                hdr.spell_level,
-                hdr.max_level,
+                hdr.effect_level_delta(u32::from(level)),
                 ctx.random(),
             );
             let hit = spell::apply_effect(

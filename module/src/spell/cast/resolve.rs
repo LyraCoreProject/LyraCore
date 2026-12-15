@@ -984,9 +984,7 @@ pub(crate) fn trade_spell(
             effect.base_points,
             effect.die_sides,
             effect.per_level,
-            caster.level,
-            hdr.spell_level,
-            hdr.max_level,
+            hdr.effect_level_delta(caster.level),
             draw,
         );
         Ok(TradeEnchant::Temporary {
@@ -1655,9 +1653,7 @@ impl<'a> CastTargets<'a> {
                     effect.base_points,
                     effect.die_sides,
                     effect.per_level,
-                    u32::from(self.level),
-                    source.spell_level,
-                    source.max_level,
+                    source.effect_level_delta(u32::from(self.level)),
                     draw,
                 );
                 let chance =
@@ -2012,6 +2008,13 @@ fn launch_cast<'a>(
             go.send(ctx);
         }
     }
+    if spell
+        .effects
+        .iter()
+        .any(|effect| effect.kind == crate::spell::E_CHARGE)
+    {
+        super::targeting::charge_to_target(ctx, request.caster_guid, target_guid, hdr);
+    }
     Launched {
         targets,
         row,
@@ -2175,9 +2178,7 @@ fn run_spell_effects(
                 e.base_points,
                 e.die_sides,
                 e.per_level,
-                level as u32,
-                hdr.spell_level,
-                hdr.max_level,
+                hdr.effect_level_delta(level as u32),
                 draw,
             ) + origin.added_points(e.effect_index);
             if ground {
@@ -5949,9 +5950,7 @@ fn product_storage(
         effect.base_points,
         effect.die_sides,
         effect.per_level,
-        u32::from(level),
-        hdr.spell_level,
-        hdr.max_level,
+        hdr.effect_level_delta(u32::from(level)),
         0,
     )
     .max(1) as u32;
@@ -7424,9 +7423,7 @@ pub(crate) fn apply_item_auras(
                 effect.base_points,
                 effect.die_sides,
                 effect.per_level,
-                level as u32,
-                header.spell_level,
-                header.max_level,
+                header.effect_level_delta(level as u32),
                 ctx.random::<u32>(),
             );
             aura_apply(ctx, &effect, &header, guid, guid, guid, level, points, item);
