@@ -21,12 +21,12 @@ def remote():
     return os.getenv("CENSUS_REMOTE") or (D / "remote-private").read_text().strip()
 
 
-def preserve_verified(output, pid, names):
+def preserve_verified(output, pid, names, destination):
     # The wrapper deletes its remote output on interruption. Copy only confirmed repeats.
     pattern = (r"repeat matches; Golden Trace written to /[^ ]+/argus-record/"
                rf"([0-9a-f]{{12}}/calls/[0-9T]+-{pid}-[0-9]+/out/(census_[a-z0-9_]+)\.json)$")
     for relative, name in re.findall(pattern, output, re.M):
-        dest = D / "traces" / f"{name}.json"
+        dest = Path(destination) / f"{name}.json"
         if name not in names or dest.exists():
             continue
         subprocess.run(["rsync", "-a", "-e", "ssh -o BatchMode=yes -o ConnectTimeout=4",
@@ -74,11 +74,13 @@ def invoke(command, log, minimum=8192):
                 memory = available()
                 output = log.read_text()
                 latest = output.splitlines()[-1:]
-                queued = latest and "waiting for one of" in latest[0]
+                queued = latest and ("waiting for one of" in latest[0] or
+                                     "building vanilla-wire" in latest[0] or
+                                     "waiting for recording memory" in latest[0])
                 if memory < 5120 and not queued:
                     print("Argus reserve reached at", memory, "MiB", flush=True)
                     return 75
-                preserve_verified(output, process.pid, command[3:])
+                preserve_verified(output, process.pid, command[3:], command[2])
                 time.sleep(2)
         finally:
             if process.poll() is None:

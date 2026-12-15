@@ -1,0 +1,101 @@
+rank	quest	title	verdict	start	action	fixture_item_counts	source_item	detail
+1	7798	A Donation of Silk	not recorded	accept	turn-in	4306x60	-	Required count exceeds one item fixture stack
+2	8333	Medallion of Station	not recorded	staged	corpse loot	14344x1	-	The Character did not hit the corpse fixture
+3	810	<UNUSED>	not recorded	-	-	-	-	No patch 10 turn-in relation
+4	8930	In Search of Anthion	not recorded	accept	turn-in	-	22115	Unable to spawn the quest giver
+5	7738	Perfect Yeti Hide	not recorded	staged	turn-in	-	18972	Item starter required, quest absent from opening log
+6	9458	<UNUSED>Potion of Heightened Senses	not recorded	-	-	-	-	No patch 10 turn-in relation
+7	5890	Salve via Skinning	not recorded	staged	turn-in	11512x5	-	Reference returned a reward offer instead of completion
+8	7667	Material Assistance	setup	accept	turn-in	12800x1,18335x1	-	Missing faction 67 spillover rows and shaman starting inventory
+9	2662	Noggenfogger Elixir	pass	staged	turn-in	-	-	-
+10	5506	<UNUSED>	not recorded	-	-	-	-	No patch 10 turn-in relation
+11	637	Sully Balloo's Letter	not recorded	staged	turn-in	-	4432	Item starter required, quest absent from opening log
+12	1394	Final Passage	setup	staged	turn-in	-	-	Missing faction 67 spillover rows for 68, 76, 81 and 530
+13	8275	Taking Back Silithus	not recorded	accept	turn-in	-	-	Reference could not decode faction visibility (291)
+14	498	The Rescue	not recorded	accept	use object	3467x1,3499x1	-	Neither chain released its captive on object use
+15	8635	Splitrock the Elder	setup	accept	turn-in	-	-	Missing faction 67 and 469 spillover rows and spell 25716 (Force Self - Bow)
+16	8876	Small Rockets	pass	accept	turn-in	21100x5	-	-
+17	123	The Collector	not recorded	staged	turn-in	-	2223	Item starter required, quest absent from opening log
+18	1530	Call of Water	pass	accept	turn-in	-	-	-
+19	3095	Simple Scroll	setup	staged	turn-in	-	9546	quest fixture 3095 has unexpected progress: 1
+20	7828	Stalking the Stalkers	not recorded	staged	kill	-	-	Moving target failed spawn position check
+21	8496	Bandages for the Field	not recorded	staged	turn-in	14530x30,8545x30,6451x30	20806	Item starter required, quest absent from opening log
+22	345	Ink Supplies	pass	staged	turn-in	-	-	-
+23	3824	Gor'tesh the Brute Lord	not recorded	staged	corpse loot	-	-	Loot slot zero contained another item
+24	1020	Orendil's Cure	setup	staged	turn-in	-	5460	quest fixture 1020 has unexpected progress: 1
+25	8766	The Changing of Paths - Conqueror No More	not recorded	staged	turn-in	21205x1,20864x15,20865x15,20858x15	-	Reference returned a reward offer instead of completion
+26	4288	The Western Pylon	not recorded	staged	use object	-	-	The pylon opened gossip without granting completion
+27	957	Bashal'Aran	not recorded	staged	use object	-	5338	Reference earned credit but the harness checked a player update against the object GUID
+28	5535	Spiritual Unrest	not recorded	staged	kill	-	-	The casts did not complete the kill objectives
+29	8682	Skyseer the Elder	setup	accept	turn-in	-	-	Missing faction 67 and 469 spillover rows and spell 25716 (Force Self - Bow)
+30	1358	Sample for Helbrim	setup	staged	turn-in	-	6016	quest fixture 1358 has unexpected progress: 1
+31	5925	Heeding the Call	not recorded	accept	turn-in	-	-	Reference could not decode faction visibility (291)
+32	414	Stout to Kadrell	setup	staged	turn-in	-	3086	quest fixture 414 has unexpected progress: 1
+33	592	Saving Yenniku	setup	staged	turn-in	3913x1	3912	quest fixture 592 has unexpected progress: 1
+34	2847	Wild Leather Armor	setup	staged	turn-in	4304x10	-	quest fixture 2847 has unexpected progress: 10
+35	3141	Loramus	setup	staged	dialogue	-	-	quest fixture field_199: expected 0, actual 16777216
+36	8235	Encoded Fragments	not recorded	staged	turn-in	20023x10	-	Reference could not decode faction visibility (291)
+37	6002	Body and Heart	not recorded	-	-	-	15710	Moonkin Stone ritual and scripted encounter
+38	785	A Strategic Alliance	not recorded	-	-	-	-	No patch 10 turn-in relation
+39	4882	Guarding Secrets	not recorded	staged	turn-in	-	12558	Item starter required, quest absent from opening log
+40	6085	Taming the Beast	not recorded	-	-	-	15908	Scripted taming sequence
+41	1145	The Swarm Grows	pass	accept	turn-in	-	5846	-
+42	270	The Doomed Fleet	pass	staged	turn-in	-	-	-
+43	6390	A Plague Upon Thee	setup	staged	turn-in	-	15044	quest fixture 6390 has unexpected progress: 1
+44	3914	Linken's Sword	setup	staged	turn-in	-	11162	quest fixture 3914 has unexpected progress: 1
+45	3425	<UNUSED>	not recorded	-	-	-	-	No patch 10 turn-in relation
+46	4785	Fine Gold Thread	not recorded	staged	turn-in	-	-	Reference returned a reward offer instead of completion
+47	4244	Chasing A-Me 01	setup	staged	turn-in	10561x1	-	quest fixture 4244 has unexpected progress: 1
+48	6024	Hameya's Plea	not recorded	staged	corpse loot	-	-	Harness rejects a gameobject target for quest turn-in
+49	485	Find OOX-09/HL!	not recorded	staged	turn-in	-	8704	Item starter required, quest absent from opening log
+50	5202	A Strange Red Key	not recorded	staged	turn-in	-	13140	Item starter required, quest absent from opening log
+51	8865	Festive Lunar Pant Suits	pass	accept	turn-in	21100x5	-	-
+52	3761	Un'Goro Soil	not recorded	accept	chest	11018x19	-	No loot on chest use
+53	1535	Call of Water	setup	staged	turn-in	7769x1	7766	quest fixture 1535 has unexpected progress: 1
+54	1126	Hive in the Tower	not recorded	staged	corpse loot	-	-	The Character did not hit the corpse fixture
+55	7623	Lord Banehollow	pass	staged	turn-in	-	-	-
+56	1465	Vahlarriel's Search	setup	staged	turn-in	-	6479	quest fixture 1465 has unexpected progress: 1
+57	329	The Spy Revealed!	setup	staged	turn-in	-	2720	quest fixture 329 has unexpected progress: 1
+58	1174	Gnomes Win!	not recorded	-	-	-	-	No patch 10 turn-in relation
+59	286	Return the Statuette	not recorded	staged	turn-in	-	2625	Reputation standing changed between reference captures (292)
+60	1508	Blind Cazul	pass	staged	turn-in	-	-	-
+61	986	A Lost Master	setup	staged	turn-in	5386x5	-	quest fixture 986 has unexpected progress: 5
+62	8864	Festive Lunar Dresses	pass	accept	turn-in	21100x5	-	-
+63	5656	Hex of Weakness	setup	accept	turn-in	-	-	Missing reward spell 19325 and its learn effect for 9035
+64	892	The Missing Shipment	not recorded	staged	turn-in	-	5080	Four faction visibility packets failed the expected sequence
+65	1324	The Missing Diplomat	not recorded	-	-	-	-	Scripted surrender encounter
+66	4642	Melding of Influences	not recorded	staged	corpse loot	-	12288	Character did not hit the corpse fixture
+67	1441	<UNUSED>	not recorded	-	-	-	-	No patch 10 turn-in relation
+68	3741	Hilary's Necklace	not recorded	accept	chest	-	-	No loot on chest use
+69	2378	Find the Shattered Hand	pass	accept	turn-in	-	-	-
+70	6000	Swearing to Gakin	not recorded	-	-	-	-	No patch 10 turn-in relation
+71	369	A New Plague	setup	staged	turn-in	2872x4	-	quest fixture 369 has unexpected progress: 4
+72	4770	Homeward Bound	not recorded	-	-	-	-	Escort route outside the isolated fixture
+73	4681	Washed Ashore	not recorded	staged	chest	-	-	No loot on chest use
+74	95	Sven's Revenge	not recorded	accept	turn-in	-	-	Harness rejects a gameobject target for quest turn-in
+75	2933	Venom Bottles	setup	staged	turn-in	-	9321	quest fixture 2933 has unexpected progress: 1
+76	7941	More Armor Kits	not recorded	staged	turn-in	15564x8	-	Reference returned a reward offer instead of completion
+77	1478	Halgar's Summons	pass	accept	turn-in	-	-	-
+78	525	Further Mysteries	setup	staged	turn-in	-	3518	quest fixture 525 has unexpected progress: 1
+79	7626	Bell of Dethmoora	not recorded	staged	turn-in	9264x10	-	Required count exceeds one item fixture stack
+80	8679	Grimtotem the Elder	setup	accept	turn-in	-	-	Missing faction 67 and 469 spillover rows and spell 25716 (Force Self - Bow)
+81	6566	What the Wind Carries	setup	staged	dialogue	-	-	quest fixture field_199: expected 0, actual 16777216
+82	483	The Relics of Wakening	not recorded	staged	chest	-	-	The four chests returned no loot on object use
+83	7823	A Donation of Runecloth	not recorded	accept	turn-in	14047x60	-	Required count exceeds one item fixture stack
+84	7731	Stinglasher	not recorded	staged	corpse loot	-	-	Character did not hit the corpse fixture
+85	938	Mist	not recorded	-	-	-	-	Escort route outside the isolated fixture
+86	2763	The Art of the Imbue	not recorded	staged	turn-in	3860x40,3864x4	-	Required count exceeds one item fixture stack
+87	5236	Return to the Bulwark	not recorded	staged	turn-in	-	13193	Reference emitted undeclared visibility and cooldown packets
+88	3106	Simple Rune	setup	staged	turn-in	-	9543	quest fixture 3106 has unexpected progress: 1
+89	3626	Return to the Blasted Lands	pass	staged	turn-in	-	-	-
+90	829	Neeru Fireblade	setup	staged	turn-in	-	6658	quest fixture 829 has unexpected progress: 1
+91	1779	The Tome of Divinity	pass	staged	turn-in	-	6866	-
+92	8822	Ten Commendation Signets	not recorded	accept	turn-in	21436x10	-	Reputation standing changed between reference captures (292)
+93	245	Eight-Legged Menaces	not recorded	staged	kill	-	-	The two casts did not complete the spider kills
+94	2541	The Sleeping Druid	pass	accept	turn-in	8363x1	-	-
+95	2764	Galvan's Finest Pupil	pass	staged	turn-in	-	-	-
+96	3369	In Nightmares	setup	staged	turn-in	-	10649	quest fixture 3369 has unexpected progress: 1
+97	2745	Infiltrating the Castle	pass	staged	turn-in	-	-	-
+98	1786	The Tome of Divinity	pass	staged	turn-in	-	-	-
+99	3449	Arcane Runes	not recorded	staged	chest	-	10445	No loot on chest use
+100	2980	The Ogres of Feralas	not recorded	staged	kill	-	-	Casts failed to earn kill credit
