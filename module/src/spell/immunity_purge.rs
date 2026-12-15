@@ -319,7 +319,21 @@ mod tests {
     fn confusion_and_fear_precede_silence_unless_covered() {
         let mut spell = Spell::blank(1, "Control");
         spell.prevention_type = 1;
-        let flags = CONFUSED | FLEEING | SILENCED;
+        let flags = CONFUSED | FLEEING | SILENCED | PACIFIED;
+        assert_eq!(
+            prevention(flags | STUNNED, &spell, 0, false),
+            Some(Reason::Stunned)
+        );
+        spell.prevention_type = PREVENTION_TYPE_PACIFY;
+        assert_eq!(
+            prevention(FLEEING | PACIFIED, &spell, 0, false),
+            Some(Reason::Fleeing)
+        );
+        assert_eq!(
+            prevention(PACIFIED | SILENCED, &spell, 0, false),
+            Some(Reason::Pacified)
+        );
+        spell.prevention_type = 1;
         assert_eq!(prevention(flags, &spell, 0, false), Some(Reason::Confused));
         assert_eq!(
             prevention(flags, &spell, CONFUSED_MECHANIC_MASK, false),

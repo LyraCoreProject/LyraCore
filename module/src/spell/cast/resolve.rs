@@ -2219,16 +2219,24 @@ fn run_spell_effects(
                 crate::spell::control::break_auras_on_hostile_action(ctx, caster_guid, unit);
             }
         }
-        // Spell::DoAllEffectOnTarget attaches the food holder after EffectTriggerSpell
-        // has installed its buff. Keep the original effect indices for admission and rolls.
+        // Spell::DoAllEffectOnTarget attaches the holder only after its effects.
+        // Food triggers and DruidEnrageScript both install a child buff first.
+        // Keep the original indices for admission, rolls and effect logs.
         let food = hdr.aura_interrupt & crate::spell::control::BREAK_ON_STANDING != 0;
-        let immediate =
-            |e: &&SpellEffect| food && e.kind == lyracore_shared::spell::taxonomy::E_TRIGGER;
-        let triggers = effects
+        let early = |e: &&SpellEffect| {
+            (food && e.kind == lyracore_shared::spell::taxonomy::E_TRIGGER)
+                || (hdr.spell_id == 5229 && e.effect_index == 1 && e.kind == E_SCRIPTED)
+        };
+        let pending = if food || hdr.spell_id == 5229 {
+            effects
+        } else {
+            &[]
+        };
+        for e in pending
             .iter()
-            .take(if food { effects.len() } else { 0 })
-            .filter(immediate);
-        for e in triggers.chain(effects.iter().filter(|e| !immediate(e))) {
+            .filter(early)
+            .chain(effects.iter().filter(|e| !early(e)))
+        {
             // EffectKnockBack belongs to the swing and uses its actual victim and hit table.
             if queued && e.kind == lyracore_shared::spell::taxonomy::E_KNOCK_BACK {
                 continue;
