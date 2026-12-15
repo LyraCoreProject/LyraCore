@@ -1,0 +1,33 @@
+sample	quest	result	observation
+3	5891	P	Text matches.
+3	4116	M	After the health buff Core sends 1661/1811 then 1708/1811 at +100 ms. Reference sends the latter pair first.
+3	8495	P	Payment removal before push.
+3	8527	P	Payment removal before push.
+3	3639	P	Raw 490 maps to 10791 for 1209600 s. Fractional spillover 16/17.
+3	1513	U	Run mode corrected. Both references remove creature 3296 at variable times, Core lacks this 170. Independent ambient cause unverified.
+3	549	M	Attack starts correctly. Extra transient victim field 46, 524288 then 0.
+3	4975	P	Emote before credit.
+3	1819	M	Attack starts correctly. Extra transient victim field 46, 557056 then 32768.
+3	2381	P	Text matches.
+3	3382	M	All waves reach credit. Extra transient victim field 46, 524288 then 0.
+3	8857	P	Raw 490 maps to 21534 for 7200 s. Raw 291 indices 7,9,28,1.
+3	309	M	Escort credit 408 at +4167 ms versus +1621/1654 ms.
+3	5217	M	After the health buff Core sends 1799/2229 then 1829/2229 at +100 ms. Reference sends the latter pair first.
+3	3621	P	Text matches.
+3	3508	P	Text matches.
+3	2975	M	Extra transient victim field 46, 524288 then 0.
+3	29	U	Timed item counting down but opening remaining seconds differ (300/299 versus 297 or 296/295). Cannot establish matching initial phase.
+3	2118	U	Trap Z corrected. Bear stopped 2.988 yd away, outside strict 2.90835 yd trigger. Different wander and combat trajectory, no receipt.
+3	3502	P	Text matches.
+3	1687	M	Pet created at Z 10.959415 versus 11.009526. Follow leg 666 ms versus 661.
+3	3645	P	Both raw 490 packets map to distinct 10790 items for 1209600 s.
+3	1439	P	Text matches.
+3	8883	P	Level 2 field 163 now 29. Crit and skill capacities agree by skill ID.
+3	7929	P	Level 2 field 163 now 29. Crit and skill capacities agree by skill ID.
+3	8464	M	Extra transient victim field 46, 524288 then 0.
+3	2744	P	Text matches.
+3	8303	P	Followup details match including line endings. Raw 291 verified.
+3	5096	U	Thirteen distinct hunters summon once. Random destination within 5 yd. Additional 170 for 1817 remains unattributed.
+3	7928	P	Level 2 field 163 now 29. Crit and skill capacities agree by skill ID.
+3	995	M	Accept 781/259/382 versus 781/382/259. Extra speed 766 to 8.00002 before removal. Credit +20050 ms versus +15268/15135.
+3	1395	P	Raw 490 and field 15 grant 6091 for 3600 s. Countdown first tick at 1 s vs earlier second phases. Consumed at 1.5 s.
