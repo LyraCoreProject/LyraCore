@@ -73,3 +73,9 @@ date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): a type 2 row (LOOT_SLOT_TYPE_MASTER) opens the give menu on the wire type alone, the candidates are the u8 count and guids of SMSG_LOOT_MASTER_LIST (0x61c550), and SendMasterLootGive 0x4c2940 sends CMSG_LOOT_MASTER_GIVE (0x2a3) as source guid, slot byte, candidate guid (https://samwhosung.github.io/benilla-re/systems/ui/masterloot.md); CMSG_STORE_LOOT_IN_SLOT (https://samwhosung.github.io/benilla-re/op/0x109.html) has a client send site at 0x5e1ba9 that vmangos ignores, as LyraCore does."
 
+
+[[known_gaps]]
+description = "Creature loot rotates over eligible GUIDs in numeric order. A lower GUID can take the first turn from the founding leader, and a member moving out of reach shifts the next turn."
+path = "module/src/loot/rolls.rs"
+symbol = "apply_group_loot_rules"
+evidence = "vmangos d9173eca Group.cpp:134,1573,2477-2545 and Unit.cpp:1037-1078 keep the current eligible looter and select the next eligible slot in join order at the kill."
