@@ -351,7 +351,8 @@ pub const BINDING_SUMMONS: &[BindingSummon] = &[
         creature: 5677,
     },
 ];
-pub const BINDING_SUMMON_DURATION_MS: u32 = 360_000;
+// event_scripts 1131 and 1134, command 10, datalong2 (despawn delay).
+pub const BINDING_SUMMON_DURATION_MS: u32 = 180_000;
 pub const BINDING_SUMMON_COOLDOWN_MS: u32 = 180_000;
 
 pub fn binding_summon(spell: u32, effect: i32, event: u32, focus: u32) -> Option<i32> {

@@ -3915,3 +3915,13 @@ rung = "unit"
 path = "module/src/creatures/cycle/spell_list.rs"
 function = "a_friend_missing_an_aura_or_under_control_is_a_fighting_unit_that_is_not_hostile"
 rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "binding_source_events_import_one_hostile_summon_and_keep_the_focus"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/binding_quests.rs"
+function = "binding_items_require_the_circle_and_complete_both_quest_variants_without_replacing_a_pet"
+rung = "durable_module"

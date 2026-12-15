@@ -1,3 +1,7 @@
+#[path = "aura_charges/class_talents.rs"]
+mod class_talents;
+#[path = "aura_charges/item_procs.rs"]
+mod item_procs;
 mod support;
 
 use lyracore_package_delta::fixture_ids::{
