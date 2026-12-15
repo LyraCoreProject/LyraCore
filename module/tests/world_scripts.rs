@@ -510,9 +510,10 @@ fn two_scripted_trap_uses_spend_both_charges_without_a_default_cooldown() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn removing_then_loading_a_static_object_restores_its_placement() {
     let shard = publish("world-scripts-reload-object");
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET map_id = 0, x = 100, y = 100, z = 100 WHERE guid = {CHARACTER}"
-    ));
+    shard.assert_call(
+        "debug_teleport",
+        &[&CHARACTER.to_string(), "0", "100", "100", "100", "0"],
+    );
     spawn_gameobject(&shard, BUTTON_ENTRY, BUTTON, 100.0);
     spawn_gameobject(&shard, SUMMONED_ENTRY, GOOBER, 104.0);
     let guid = packed_gameobject_spawn_guid(SUMMONED_ENTRY);
@@ -545,9 +546,10 @@ fn removing_then_loading_a_static_object_restores_its_placement() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn script_load_reveals_disabled_objects_and_preserves_a_pending_respawn() {
     let shard = publish("world-scripts-load-object");
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET map_id = 0, x = 100, y = 100, z = 100 WHERE guid = {CHARACTER}"
-    ));
+    shard.assert_call(
+        "debug_teleport",
+        &[&CHARACTER.to_string(), "0", "100", "100", "100", "0"],
+    );
     spawn_gameobject(&shard, BUTTON_ENTRY, BUTTON, 100.0);
     spawn_gameobject(&shard, SUMMONED_ENTRY, GOOBER, 104.0);
     let guid = packed_gameobject_spawn_guid(SUMMONED_ENTRY);

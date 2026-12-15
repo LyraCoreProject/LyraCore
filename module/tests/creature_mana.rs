@@ -11,7 +11,6 @@ const MAX_MANA: u32 = 300;
 const COST: u32 = 10;
 const CREATURE_SPELL: u32 = 5_142_202;
 const SUMMON_PET: u32 = 5_142_203;
-const PET: u64 = lyracore_shared::guid::character_pet(1);
 // Build 5875 UNIT_FIELD_POWER1 and UNIT_FIELD_MAXPOWER1.
 const POWER1: &str = "field_23";
 const MAXPOWER1: &str = "field_29";
@@ -195,7 +194,7 @@ fn a_summoned_pet_holds_its_templates_mana_or_the_pet_stats_of_its_owners_level(
     );
     shard.assert_call("debug_force_cast_at", &["1", &SUMMON_PET.to_string(), "1"]);
     assert_eq!(
-        mana(&shard, PET),
+        mana(&shard, support::live_pet_guid(&shard, 1).unwrap()),
         (MAX_MANA, MAX_MANA),
         "vmangos Pet::InitStatsForLevel falls back to the template's class-level mana"
     );
@@ -218,9 +217,10 @@ fn a_summoned_pet_holds_its_templates_mana_or_the_pet_stats_of_its_owners_level(
         "UPDATE game_spell SET gcd_ms = 0, cooldown_ms = 0 WHERE spell_id = {SUMMON_PET}"
     ));
     shard.assert_call("debug_force_cast_at", &["1", &SUMMON_PET.to_string(), "1"]);
+    let pet_guid = support::live_pet_guid(&shard, 1).unwrap();
     let pet = &shard.query_rows(&format!(
         "SELECT level, health, max_health, power, max_power, armor FROM game_world_entity \
-         WHERE guid = {PET}"
+         WHERE guid = {pet_guid}"
     ))[0];
     let stat = |column| number::<u32>(pet, column);
     assert_eq!(

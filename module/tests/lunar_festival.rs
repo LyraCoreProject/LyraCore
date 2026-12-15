@@ -74,6 +74,13 @@ fn the_green_cluster_places_five_transient_visuals_relative_to_one_launcher() {
     }
     shard.assert_call("debug_spawn_gameobject_at_feet", &["1", "180772", "3.0"]);
     shard.assert_call("debug_force_cast_at", &["1", "26327", "1"]);
+    // The display fires on the summoned creature's first update.
+    assert!(support::poll_until(support::POLL_TIMEOUT, || {
+        shard
+            .query_rows("SELECT guid FROM game_gameobject WHERE template_entry = 180851")
+            .len()
+            == 5
+    }));
     let launcher =
         shard.query_rows("SELECT x, y, z FROM game_gameobject WHERE template_entry = 180772");
     let (x, y, z) = position(&launcher[0]);

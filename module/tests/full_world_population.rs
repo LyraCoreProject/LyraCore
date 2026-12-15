@@ -142,18 +142,21 @@ fn legacy_pools_choose_one_position_and_keep_instance_lives_independent() {
             copies[1]
         ));
         assert_eq!(survivor[0]["dead"], "false");
-        shard.query_rows(&format!(
-            "SELECT life_seq FROM game_creature_spawn WHERE guid = {}",
-            copies[0]
-        ))[0]["life_seq"]
-            == "2"
+        // A pool may reroll another placement instead of reusing the dead copy.
+        let living = shard.query_rows(
+            "SELECT guid FROM game_world_entity WHERE instance_id = 901 AND dead = false",
+        );
+        living.len() == 1
+            && (living[0]["guid"] != copies[0]
+                || shard.query_rows(&format!(
+                    "SELECT life_seq FROM game_creature_spawn WHERE guid = {}",
+                    copies[0]
+                ))[0]["life_seq"]
+                    == "2")
     }));
     shard.assert_call("debug_reap_instance", &["901"]);
     assert!(shard
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE guid = {}",
-            copies[0]
-        ))
+        .query_rows("SELECT guid FROM game_world_entity WHERE instance_id = 901")
         .is_empty());
     assert_eq!(
         shard

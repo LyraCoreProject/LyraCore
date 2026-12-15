@@ -768,7 +768,10 @@ fn a_hunter_arrives_with_its_pet() {
     assert_eq!(pet["rename_allowed"], "false");
     assert_eq!(pet["level"], "18");
     assert_eq!(pet["loyalty_level"], "4");
-    assert_eq!(pet["happiness"], "1000000");
+    assert_eq!(
+        pet["happiness"],
+        lyracore_shared::constants::MAX_HUNTER_PET_HAPPINESS.to_string()
+    );
 }
 
 #[test]
@@ -814,7 +817,10 @@ fn a_migrated_pet_keeps_its_react_state_its_last_untraining_and_the_spells_and_b
     let state = &shard.query_rows(&format!(
         "SELECT react, untrain_cost, training_points FROM game_pet_state WHERE owner_guid = {guid}"
     ))[0];
-    assert!(state["training_points"].contains("12"));
+    assert_eq!(
+        state["training_points"].trim_matches(|c: char| !c.is_ascii_digit() && c != '-'),
+        "12"
+    );
     assert_eq!(
         [state["react"].as_str(), state["untrain_cost"].as_str()],
         ["0", "5000"],
