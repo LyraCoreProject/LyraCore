@@ -724,3 +724,9 @@ symbol = "CreatureAI::UpdateAI"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "In escort 938 the final waypoint movement packet reaches the client alongside the gait change during completion. The recording receives the same route and duration after turn-in starts. The source starts pathfinding immediately. The cause of the observed delivery delay remains unverified."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "launch_script_waypoint"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Movement/WaypointMovementGenerator.cpp#L235-L241"
