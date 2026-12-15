@@ -671,6 +671,10 @@ pub(crate) fn changed(ctx: &ReducerContext, previous: Option<&Aura>, current: Op
     }
 }
 
+pub(super) fn tracks_hidden(aura: &Aura) -> bool {
+    aura.eff_kind == crate::spell::A_FLAG && aura.eff_p1 == 151
+}
+
 fn relay(ctx: &ReducerContext, unit_guid: u64, change: &UnitChange) {
     let auras: Vec<_> = ctx.db.game_aura().by_target().filter(unit_guid).collect();
     if change.visible {
@@ -707,6 +711,11 @@ fn relay(ctx: &ReducerContext, unit_guid: u64, change: &UnitChange) {
     // The self CREATE after a world port replays these; sent now, they would precede it.
     if !super::has_world_session(ctx, unit_guid) || super::is_world_porting(ctx, unit_guid) {
         return;
+    }
+    if changed.iter().any(|a| tracks_hidden(a))
+        && change.before(&auras).iter().any(tracks_hidden) != auras.iter().any(tracks_hidden)
+    {
+        super::logout::show_player_field_bytes(ctx, unit_guid);
     }
     let mut packets = movement(ctx, unit_guid, &auras, &changed, true);
     if changed

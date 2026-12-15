@@ -378,19 +378,15 @@ pub(super) fn quest_slot(
     projection: QuestProjection,
 ) -> codec::update_mask::QuestLogSlot {
     use crate::quest::game_quest_objective;
-    const QUEST_STATE_FAIL: u8 = 2;
+    let delivery = crate::quest::QuestDelivery::read(ctx, quest);
+    let state = crate::quest::quest_log_state(ctx, quest, &delivery);
     // Player::FailQuest replaces the absolute expiration time with 1.
-    let (state, timer) = if quest.failed {
-        (QUEST_STATE_FAIL, 1)
+    let timer = if quest.failed {
+        1
     } else {
-        let expires = (quest.deadline_micros / 1_000_000).clamp(0, i64::from(u32::MAX));
-        (
-            u8::from(crate::quest::quest_is_complete(ctx, quest)),
-            expires as u32,
-        )
+        (quest.deadline_micros / 1_000_000).clamp(0, i64::from(u32::MAX)) as u32
     };
     let mut counts = quest.counts.clone();
-    let mut deliveries = None;
     let source_item = crate::quest::source_item(ctx, quest.quest_entry);
     for objective in ctx
         .db
@@ -398,26 +394,38 @@ pub(super) fn quest_slot(
         .by_quest()
         .filter(quest.quest_entry)
     {
-        let Some(count) = counts.get_mut(usize::from(objective.obj_index)) else {
+        let index = usize::from(objective.obj_index);
+        let Some(&saved) = quest.counts.get(index) else {
             continue;
         };
-        if objective.kind == crate::quest::objective_kind::COLLECT_ITEM
-            && projection == QuestProjection::Live
-        {
-            let state =
-                deliveries.get_or_insert_with(|| crate::quest::QuestDelivery::read(ctx, quest));
-            *count = state
-                .displayed
-                .get(usize::from(objective.obj_index))
-                .copied()
-                .unwrap_or(0);
+        let item = objective.kind == crate::quest::objective_kind::COLLECT_ITEM;
+        let count = if item && projection == QuestProjection::Live {
+            delivery.displayed.get(index).copied().unwrap_or(0)
+        } else {
+            saved
+        };
+        let position = super::quest::objective_slot(quest.quest_entry, item, index);
+        if position != index {
+            counts[index] = 0;
+            if position >= crate::quest::MAX_OBJECTIVES {
+                continue;
+            }
+            if position >= counts.len() {
+                counts.resize(position + 1, 0);
+            }
         }
-        *count = projected_count(
+        counts[position] = projected_count(
             projection,
             objective.kind,
             objective.target_entry == source_item,
-            *count,
+            count,
         );
+    }
+    // SetQuestSlotCounter can write into the next field even without another objective.
+    if projection == QuestProjection::Live {
+        if let Some(extra) = delivery.displayed.get(counts.len()..) {
+            counts.extend_from_slice(extra);
+        }
     }
     codec::update_mask::QuestLogSlot {
         slot,
@@ -591,6 +599,7 @@ pub(super) fn sheet_stats(e: &WorldEntity) -> codec::SheetStatsValues {
         ranged_dmg_min: e.sheet_ranged_dmg_min as f32 + e.sheet_ranged_dmg_min_fraction,
         ranged_dmg_max: e.sheet_ranged_dmg_max as f32 + e.sheet_ranged_dmg_max_fraction,
         // PLAYER_CRIT_PERCENTAGE uses percent; sheet_crit_bp uses basis points.
+        track_creatures: e.sheet_track_creatures,
         track_resources: e.sheet_track_resources,
         block_pct: e.sheet_block_pct,
         dodge_pct: e.sheet_dodge_pct,

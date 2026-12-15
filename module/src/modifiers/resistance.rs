@@ -7,6 +7,7 @@ use lyracore_shared::spell::taxonomy::{
 use spacetimedb::ReducerContext;
 
 use super::{aura_amounts, percent_factor, AuraAmount};
+use crate::creatures::catalogue::{game_creature_defense, CreatureDefense};
 use crate::{Aura, WorldEntity};
 
 // vmangos UpdateResistances sets the Holy resistance field to 0 whatever Auras name it.
@@ -206,14 +207,41 @@ fn scripted_resistance(ctx: &ReducerContext, guid: u64, school_mask: u8) -> Opti
         .resistance(index)
 }
 
-/// The signed resistance of a school, before any floor at zero.
-pub(crate) fn resistance_bonus(ctx: &ReducerContext, unit_guid: u64, school_mask: u8) -> i32 {
-    if let Some(value) = scripted_resistance(ctx, unit_guid, school_mask) {
-        return value;
+// Unit::GetTotalResistanceValue only permits vulnerability from a negative create value.
+fn creature_resistance(
+    defense: Option<&CreatureDefense>,
+    school_mask: u8,
+    auras: impl IntoIterator<Item = AuraAmount>,
+) -> i32 {
+    let Some(index @ 2..=6) = school_index(school_mask) else {
+        return 0;
+    };
+    let school_mask = SCHOOL_BITS[index];
+    let create = defense.map_or(0, |row| match index {
+        2 => row.fire_res,
+        3 => row.nature_res,
+        4 => row.frost_res,
+        5 => row.shadow_res,
+        6 => row.arcane_res,
+        _ => 0,
+    });
+    let mut terms = gear_terms(school_mask, []);
+    terms.base = create;
+    let terms = terms.with_auras(school_mask, auras);
+    if terms.total_pct <= 0.0 {
+        return 0;
     }
-    unit_gear_terms(ctx, unit_guid, school_mask)
-        .with_auras(school_mask, aura_amounts(ctx, unit_guid))
-        .resolve_school(school_mask, EntityArmor::None)
+    let value = terms.resolve(EntityArmor::None);
+    if create < 0 {
+        value
+    } else {
+        value.max(0)
+    }
+}
+
+/// The signed school value used before spell penetration.
+pub(crate) fn resistance_bonus(ctx: &ReducerContext, unit: &WorldEntity, school_mask: u8) -> i32 {
+    resistance_with(ctx, unit, school_mask, aura_amounts(ctx, unit.guid))
 }
 
 /// Whether a change to `changed` moves the resistance a Character shows: a resistance Aura, an
@@ -237,7 +265,7 @@ pub(crate) fn effective_resistance(
     unit: &WorldEntity,
     school_mask: u8,
 ) -> u32 {
-    resistance_with(ctx, unit, school_mask, aura_amounts(ctx, unit.guid))
+    resistance_bonus(ctx, unit, school_mask).max(0) as u32
 }
 
 /// The school's UNIT_FIELD_RESISTANCES value while the unit holds `auras`.
@@ -246,19 +274,19 @@ fn resistance_with(
     unit: &WorldEntity,
     school_mask: u8,
     auras: impl IntoIterator<Item = AuraAmount>,
-) -> u32 {
-    if !unit.is_player() {
+) -> i32 {
+    if !unit.is_player() && school_mask != RESIST_ARMOR {
         if let Some(value) = scripted_resistance(ctx, unit.guid, school_mask) {
-            return value.max(0) as u32;
+            return value;
         }
+        let defense = ctx.db.game_creature_defense().entry().find(unit.entry);
+        return creature_resistance(defense.as_ref(), school_mask, auras);
     }
     let mut terms = unit_gear_terms(ctx, unit.guid, school_mask).with_auras(school_mask, auras);
     if terms.intellect_pct != 0 && school_mask == RESIST_ARMOR && unit.is_player() {
         terms.intellect = super::effective_stat(ctx, unit, STAT_INT);
     }
-    terms
-        .resolve_school(school_mask, EntityArmor::of(ctx, unit, school_mask))
-        .max(0) as u32
+    terms.resolve_school(school_mask, EntityArmor::of(ctx, unit, school_mask))
 }
 
 /// The resistance fields of a Character holding `auras`: each school's total, and the green buff
@@ -274,7 +302,8 @@ pub(crate) fn resistance_values(
     let in_order: Vec<AuraAmount> = in_order.into_iter().map(AuraAmount::from).collect();
     let mut values = lyracore_protocol::codec::ResistanceValues::default();
     for (index, school_mask) in SCHOOL_BITS.into_iter().enumerate() {
-        values.total[index] = resistance_with(ctx, unit, school_mask, in_order.iter().copied());
+        values.total[index] =
+            resistance_with(ctx, unit, school_mask, in_order.iter().copied()).max(0) as u32;
         let gear = unit_gear_terms(ctx, unit.guid, school_mask);
         (values.buff[index], values.malus[index]) =
             recorded_changes(&in_order, school_mask, |held| {
@@ -374,6 +403,40 @@ mod tests {
         items: impl IntoIterator<Item = ResistanceItem>,
     ) -> ResistanceTerms {
         gear_terms(school_mask, items).with_auras(school_mask, auras)
+    }
+
+    #[test]
+    fn creature_resistance_uses_the_first_school_and_only_innate_vulnerabilities() {
+        let defense = CreatureDefense {
+            entry: 6517,
+            no_parry: false,
+            no_block: false,
+            no_defense: false,
+            immune_to_area: false,
+            no_spell_defense: false,
+            fire_res: -51,
+            nature_res: 51,
+            frost_res: 40,
+            shadow_res: 17,
+            arcane_res: 1000,
+        };
+        for (school, expected) in [
+            (2, 0),
+            (4, -51),
+            (8, 51),
+            (16, 40),
+            (32, 17),
+            (64, 1000),
+            (12, -51),
+        ] {
+            assert_eq!(creature_resistance(Some(&defense), school, []), expected);
+        }
+        let curse = || aura(124, -70, 1, RESISTANCE_TOTAL_VALUE);
+        assert_eq!(creature_resistance(Some(&defense), 4, [curse()]), -121);
+        assert_eq!(creature_resistance(Some(&defense), 8, [curse()]), 0);
+        assert_eq!(creature_resistance(None, 8, [curse()]), 0);
+        let bonus = aura(16, 50, 1, RESISTANCE_BASE_PCT);
+        assert_eq!(creature_resistance(Some(&defense), 16, [bonus]), 60);
     }
 
     #[test]

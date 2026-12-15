@@ -15,7 +15,7 @@ def check_operator_creatures(host):
                  'damage_school', 'immunity_flags', 'spawn_spell_id', 'traits',
                  'run_speed_rate', 'totem_spell_id', 'xp_multiplier', 'aggro_shortfall', 'visibility_mod',
                  'combat_ping', 'force_raid_combat', 'calls_guards', 'training_dummy',
-                 'creator_loot', 'no_owner_threat', 'inhabit_type', 'extra_flags'):
+                 'creator_loot', 'no_owner_threat', 'inhabit_type', 'extra_flags', 'leash_range'):
         del fields[kept]
     host.restore('game_faction_template', 'id = 50909')
     if not host.rows('SELECT id FROM game_faction_template WHERE id = 50909'):

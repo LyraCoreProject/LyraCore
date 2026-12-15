@@ -847,7 +847,15 @@ fn accepting_a_quest_casts_its_start_spell_on_the_character() {
     start_spell_fixture(&stage);
     assert!(start_spell_casters(&stage).is_empty());
 
-    accepted(&mut stage, FIRST);
+    let replies = accept(&mut stage, FIRST);
+    assert!(has_quest(&stage, FIRST));
+    assert!(!replies.iter().any(|p| p.0 == SMSG_QUESTGIVER_QUEST_INVALID));
+    let close = replies
+        .iter()
+        .position(|p| p.0 == SMSG_GOSSIP_COMPLETE)
+        .unwrap();
+    let duration = replies.iter().position(|p| p.0 == 0x0137).unwrap();
+    assert!(close < duration, "{replies:?}");
 
     assert_eq!(start_spell_casters(&stage), [stage.guid.to_string()]);
 }

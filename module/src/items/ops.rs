@@ -316,6 +316,7 @@ fn store_item_typed(
 }
 
 pub(crate) enum StoreRefusal {
+    CantCarryMore,
     InventoryFull,
     Refused(crate::Refusal),
 }
@@ -329,6 +330,7 @@ impl From<String> for StoreRefusal {
 impl From<StoreRefusal> for String {
     fn from(refusal: StoreRefusal) -> Self {
         match refusal {
+            StoreRefusal::CantCarryMore => ItemRefusal::CantCarryMore.as_tag().into(),
             StoreRefusal::InventoryFull => lyracore_shared::mail::INVENTORY_FULL.into(),
             StoreRefusal::Refused(refusal) => refusal.into(),
         }
@@ -420,6 +422,7 @@ pub(crate) fn store_snapshot(
     snapshot: &ItemSnapshot,
 ) -> Result<(), StoreRefusal> {
     let store_refusal = |refusal: ActionRefusal| match refusal.kind {
+        crate::actor::ActionRefusalKind::DuplicateItem => StoreRefusal::CantCarryMore,
         crate::actor::ActionRefusalKind::InventoryFull => StoreRefusal::InventoryFull,
         _ => StoreRefusal::Refused(String::from(refusal).into()),
     };
@@ -578,16 +581,36 @@ pub(crate) fn use_up_one(ctx: &ReducerContext, item_guid: u64) {
     }
 }
 
-fn is_mana_class(ctx: &ReducerContext, player_guid: u64) -> bool {
-    ctx.db
-        .game_character()
-        .guid()
-        .find(player_guid)
-        .map(|c| {
-            lyracore_shared::packing::power_type::for_class(c.class)
-                == lyracore_shared::packing::power_type::MANA
-        })
-        .unwrap_or(false)
+// Spell::CheckItems accepts a rejuvenation potion if any direct effect can help.
+// Otherwise the last applicable effect determines the reported failure.
+fn consumable_refusal(
+    target: &crate::WorldEntity,
+    effects: &[crate::SpellEffect],
+) -> Option<ItemUseOutcome> {
+    use crate::spell::{E_ENERGIZE, E_HEAL, T_CASTER_PET};
+    let mut failure = None;
+    for effect in effects {
+        if effect.target == T_CASTER_PET {
+            continue;
+        }
+        match effect.kind {
+            E_HEAL if target.health == target.max_health => {
+                failure = Some(ItemUseOutcome::FullHealth(effect.spell_id));
+            }
+            E_HEAL => return None,
+            E_ENERGIZE => {
+                if target
+                    .energized_pool(effect.p0_kind, effect.p0)
+                    .is_some_and(|pool| pool.current != pool.max)
+                {
+                    return None;
+                }
+                failure = Some(ItemUseOutcome::FullPower(effect.spell_id));
+            }
+            _ => {}
+        }
+    }
+    failure
 }
 
 pub(crate) fn apply_item_use(
@@ -604,6 +627,8 @@ pub(crate) enum ItemUseOutcome {
     Cast,
     Shapeshifted(u32),
     BadTargets(u32),
+    FullHealth(u32),
+    FullPower(u32),
     BoundRefusal(ItemRefusal),
 }
 
@@ -616,6 +641,7 @@ impl ItemUseOutcome {
                 spell,
                 reason: crate::spell::CastRefusalReason::BadTargets.failure_code(),
             }),
+            Self::FullHealth(_) | Self::FullPower(_) => Err(ItemRefusal::ItemNotUsable),
             Self::Shapeshifted(_) => Err(ItemRefusal::NotRightNow),
         }
     }
@@ -777,11 +803,13 @@ pub(crate) fn apply_item_use_on(
         return Ok(ItemUseOutcome::Shapeshifted(requested()));
     }
     match cast_item_spells(ctx, &player, &inst, &tmpl, target) {
-        Ok(()) => Ok(ItemUseOutcome::Cast),
+        Ok(outcome) => Ok(outcome),
         Err((reason, committed)) if binds || committed => Ok(ItemUseOutcome::BoundRefusal(reason)),
         Err((reason, _)) => Err(reason),
     }
 }
+
+const ITEM_CLASS_CONSUMABLE: u8 = 0;
 
 fn cast_item_spells(
     ctx: &ReducerContext,
@@ -789,7 +817,7 @@ fn cast_item_spells(
     inst: &ItemInstance,
     tmpl: &ItemTemplate,
     target: ItemUseTarget,
-) -> Result<(), (ItemRefusal, bool)> {
+) -> Result<ItemUseOutcome, (ItemRefusal, bool)> {
     let mut spells = on_use_spells(tmpl);
     // CastItemUseSpell skips unknown spell entries without counting them as casts.
     let first = spells
@@ -809,6 +837,16 @@ fn cast_item_spells(
         };
         committed |= crate::spell::break_auras_on_item_use(ctx, player.guid, &spell.header);
         let request = target.request(player, inst, &spell);
+        if tmpl.class == ITEM_CLASS_CONSUMABLE {
+            let unit = ctx.db.game_world_entity().guid().find(request.target_guid);
+            if unit
+                .as_ref()
+                .and_then(|target| consumable_refusal(target, &spell.effects))
+                .is_some()
+            {
+                continue;
+            }
+        }
         match spell.trigger_item_use(ctx, &request, inst.entry) {
             Ok(()) => committed = true,
             Err(reason) => {
@@ -826,22 +864,16 @@ fn cast_first_item_spell(
     tmpl: &ItemTemplate,
     target: ItemUseTarget,
     first: &crate::spell::LoadedSpell,
-) -> Result<(), ItemRefusal> {
+) -> Result<ItemUseOutcome, ItemRefusal> {
     let player_guid = player.guid;
     let spell_id = first.header.spell_id;
-    // Energize restores rage or energy on non-mana classes, allowing out-of-combat preloading.
-    let restores_power = first.effects.iter().any(|effect| {
-        matches!(
-            effect.kind,
-            crate::spell::E_ENERGIZE | crate::spell::A_PERIODIC_ENERGIZE
-        )
-    });
-    if restores_power && !is_mana_class(ctx, player_guid) {
-        return Err(refuse(
-            ItemRefusal::ItemNotUsable,
-            "only mana users can use that",
-        ));
-    }
+    // Player::CastItemUseSpell triggers only subsequent slots.
+    crate::spell::cast::resolve::check_standing(player, &first.header).map_err(|error| {
+        ItemRefusal::CastRefused {
+            spell: spell_id,
+            reason: error.reason.failure_code(),
+        }
+    })?;
     let category = super::equip::use_category(tmpl, spell_id);
     if first.header.attributes & crate::spell::SPELL_ATTR_PASSIVE == 0
         && first.header.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_RANGED_AUTO_REPEAT
@@ -863,14 +895,36 @@ fn cast_first_item_spell(
         ));
     }
     if let ItemUseTarget::Trade(slot) = target {
-        return crate::trade::offer_spell(ctx, player, spell_id, slot, Some(inst.guid)).map_err(
+        crate::trade::offer_spell(ctx, player, spell_id, slot, Some(inst.guid)).map_err(
             |error| ItemRefusal::CastRefused {
                 spell: spell_id,
                 reason: error.reason.failure_code(),
             },
-        );
+        )?;
+        return Ok(ItemUseOutcome::Cast);
     }
     let mut request = target.request(player, inst, first);
+    if tmpl.class == ITEM_CLASS_CONSUMABLE {
+        // CheckItems checks every limited slot before considering a full target.
+        if !super::charges_remain(tmpl, super::spent_charges(ctx, inst.guid)) {
+            return Err(ItemRefusal::NoChargesRemain(spell_id));
+        }
+        let failure = if request.target_guid == player_guid {
+            consumable_refusal(player, &first.effects)
+        } else {
+            ctx.db
+                .game_world_entity()
+                .guid()
+                .find(request.target_guid)
+                .filter(|unit| {
+                    crate::helpers::in_same_partition(unit, player.map_id, player.instance_id)
+                })
+                .and_then(|unit| consumable_refusal(&unit, &first.effects))
+        };
+        if let Some(failure) = failure {
+            return Ok(failure);
+        }
+    }
     request.cooldown_category = Some(category);
     crate::spell::begin_loaded_cast(
         ctx,
@@ -888,6 +942,15 @@ fn cast_first_item_spell(
             R::NoChargesRemain => ItemRefusal::NoChargesRemain(spell_id),
             // The client reports these failures against the spell on the item.
             R::ItemNotReady
+            | R::EquippedItem
+            | R::EquippedItemClass
+            | R::EquippedItemClassMainhand
+            | R::EquippedItemClassOffhand
+            | R::MainhandEmpty
+            | R::EnchantError
+            | R::Confused
+            | R::Fleeing
+            | R::Silenced
             | R::AlreadyOpen
             | R::LowCastLevel
             | R::MountIndoors
@@ -900,7 +963,7 @@ fn cast_first_item_spell(
         };
         refuse(refusal, detail)
     })?;
-    Ok(())
+    Ok(ItemUseOutcome::Cast)
 }
 
 pub(crate) fn resistance_items(
@@ -1133,6 +1196,68 @@ fn lose_durability(
 #[cfg(test)]
 mod tests {
     use super::{durability_loss, profile_item_target_admitted, use_spell_for};
+
+    #[test]
+    fn rage_potion_and_thistle_tea_check_the_named_pool_instead_of_mana() {
+        use super::{consumable_refusal, ItemUseOutcome};
+        use lyracore_shared::packing::{power_type, unit_bytes_0};
+        for (spell, class, power, max) in [
+            (6612, 1, power_type::RAGE, 1000),
+            (9512, 4, power_type::ENERGY, 100),
+        ] {
+            let mut user = crate::WorldEntity::blank(1, 0, 0, [0.; 4]);
+            user.unit_bytes_0 = unit_bytes_0(1, class, 0, power);
+            user.max_power = max;
+            user.power = max - 1;
+            let mut effect = crate::SpellEffect::blank(spell, 0);
+            effect.kind = crate::spell::E_ENERGIZE;
+            effect.p0_kind = crate::spell::P_POWER_TYPE;
+            effect.p0 = i32::from(power);
+            let check =
+                |unit: &crate::WorldEntity| consumable_refusal(unit, std::slice::from_ref(&effect));
+            assert!(check(&user).is_none());
+            user.power = max;
+            assert!(matches!(check(&user), Some(ItemUseOutcome::FullPower(id)) if id == spell));
+            user.power = 0;
+            effect.p0 = 0;
+            assert!(matches!(
+                consumable_refusal(&user, &[effect]),
+                Some(ItemUseOutcome::FullPower(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn rejuvenation_accepts_either_deficit_and_skips_pet_and_periodic_effects() {
+        use super::{consumable_refusal, ItemUseOutcome};
+        let mut user = crate::WorldEntity::blank(1, 0, 0, [0.; 4]);
+        user.max_health = 100;
+        user.max_power = 100;
+        user.health = 100;
+        user.power = 100;
+        let mut effects = [
+            crate::SpellEffect::blank(2370, 0),
+            crate::SpellEffect::blank(2370, 1),
+        ];
+        effects[0].kind = crate::spell::E_ENERGIZE;
+        effects[1].kind = crate::spell::E_HEAL;
+        assert!(matches!(
+            consumable_refusal(&user, &effects),
+            Some(ItemUseOutcome::FullHealth(2370))
+        ));
+        user.power = 99;
+        assert!(consumable_refusal(&user, &effects).is_none());
+        user.power = 100;
+        user.health = 99;
+        assert!(consumable_refusal(&user, &effects).is_none());
+        effects[1].target = crate::spell::T_CASTER_PET;
+        assert!(matches!(
+            consumable_refusal(&user, &effects),
+            Some(ItemUseOutcome::FullPower(2370))
+        ));
+        effects[0].kind = crate::spell::A_PERIODIC_ENERGIZE;
+        assert!(consumable_refusal(&user, &effects).is_none());
+    }
 
     #[test]
     fn required_targets_match_creature_entry_and_life_state_before_casting() {

@@ -464,9 +464,10 @@ fn a_multi_item_turn_in_does_not_publish_intermediate_delivery_counts() {
             ("required_count", &1),
         ],
     );
+    // Live pickups populate the displayed count, unlike items owned at acceptance.
+    grant_quest(&shard, guid, OBJECTIVE_QUEST);
     grant(&shard, guid, FIXTURE_REINS, REQUIRED_COUNT, 23);
     grant(&shard, guid, FIXTURE_JERKY, 1, 24);
-    grant_quest(&shard, guid, OBJECTIVE_QUEST);
     let replies = quest_request(
         &mut connection,
         CMSG_QUESTGIVER_CHOOSE_REWARD,

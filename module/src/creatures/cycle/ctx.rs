@@ -1298,6 +1298,12 @@ impl IdleSink for CtxWorld<'_> {
             eventai::movement::intent(self.ctx, guid)?.home?.facing,
         ))
     }
+    fn respawn_point(&self, guid: u64) -> Option<Point> {
+        let intent = eventai::movement::intent(self.ctx, guid);
+        crate::creatures::patrol::base_home(self.ctx, guid, intent.as_ref())
+            .or_else(|| crate::creatures::patrol::summon_home(self.ctx, guid))
+            .map(|home| home.at)
+    }
     fn return_home_of(&self, guid: u64) -> Option<Home> {
         crate::creatures::patrol::return_point(self.ctx, guid)
     }
@@ -1542,6 +1548,20 @@ impl IdleSink for CtxWorld<'_> {
     }
 }
 
+fn cannot_initiate(flags: u32, feigning: bool) -> bool {
+    use constants::unit_flags::{NOT_SELECTABLE, SPAWNING};
+    flags & (NOT_SELECTABLE | SPAWNING) != 0 || feigning
+}
+
+#[test]
+fn spawning_unselectable_and_feigning_creatures_cannot_initiate_an_attack() {
+    use constants::unit_flags::{NOT_SELECTABLE, SPAWNING};
+    assert!(cannot_initiate(SPAWNING, false));
+    assert!(cannot_initiate(NOT_SELECTABLE, false));
+    assert!(cannot_initiate(0, true));
+    assert!(!cannot_initiate(0, false));
+}
+
 impl EngageSink for CtxWorld<'_> {
     fn npc_targets(&self, sensor: &Sensor) -> Vec<AggroTarget> {
         let radius =
@@ -1562,7 +1582,12 @@ impl EngageSink for CtxWorld<'_> {
                 && u.guid != sensor.guid
                 && super::is_aggro_candidate(u.dead, u.godmode, u.is_flying())
                 && !u.has_trait(constants::creature_traits::INVISIBLE)
-                && self.hostile(sensor.faction_template, u.faction_template)
+                && (crate::faction::is_hostile(
+                    self.ctx,
+                    sensor.faction_template,
+                    u.faction_template,
+                ) || sensor.guard
+                    && crate::faction::hostile_to_players(self.ctx, u.faction_template))
                 && !eventai::movement::returning_home(self.ctx, u.guid)
         })
         .map(|unit| aggro_target(self.ctx, &unit, self.position_of(&unit)))
@@ -1673,9 +1698,6 @@ impl EngageSink for CtxWorld<'_> {
                     .as_ref()
                     .filter(|t| t.calls_guards)
                     .map(|t| t.detection_range());
-                if victim.is_some() && !dungeon && guard_range.is_none() {
-                    return None;
-                }
                 let guard = template
                     .as_ref()
                     .is_some_and(|t| t.traits & constants::creature_traits::GUARD_AI != 0);
@@ -1686,7 +1708,12 @@ impl EngageSink for CtxWorld<'_> {
                 {
                     return None;
                 }
-                if guard && victim.is_some() {
+                let notices_additional = super::notices_additional(
+                    dungeon,
+                    guard,
+                    c.has_trait(constants::creature_traits::NO_LEASH_EVADE),
+                );
+                if victim.is_some() && (guard || (!notices_additional && guard_range.is_none())) {
                     return None;
                 }
                 let at = self.position_of(&c);
@@ -1711,7 +1738,7 @@ impl EngageSink for CtxWorld<'_> {
                     ),
                     entry: c.entry,
                     victim,
-                    dungeon: dungeon && !guard,
+                    notices_additional,
                     guid: c.guid,
                     at: Point {
                         x: at.x,
@@ -1741,16 +1768,33 @@ impl EngageSink for CtxWorld<'_> {
                         .map(|t| t.detection_range()),
                     detect_range_mod,
                     detect_bonus,
-                    cannot_act: crate::spell::is_action_blocked(self.ctx, c.guid),
+                    cannot_act: cannot_initiate(
+                        c.unit_flags,
+                        crate::spell::feigns_death(self.ctx, c.guid),
+                    ) || crate::spell::is_action_blocked(self.ctx, c.guid),
                     react_state: eventai::mobility::scripted_react_state(self.ctx, c.guid),
                 })
             })
             .collect()
     }
-    fn friendly(&self, faction_template: u32, other: u32) -> bool {
-        crate::faction::is_friendly(self.ctx, faction_template, other)
+    fn valid_guard_target(&self, sensor: &Sensor, target: &AggroTarget) -> bool {
+        crate::pass::unit(self.ctx, sensor.guid)
+            .zip(crate::pass::unit(self.ctx, target.guid))
+            .is_some_and(|(guard, enemy)| {
+                crate::combat::valid_attack_target(self.ctx, &guard, &enemy)
+            })
     }
-    fn attack_victim(&self, attacker: u64) -> Option<(u32, u32)> {
+    fn hostile_to_players(&self, target: &AggroTarget) -> bool {
+        crate::faction::hostile_to_players(self.ctx, target.faction_template)
+    }
+    fn sight_reaction(&self, sensor: &Sensor, guid: u64, _faction: u32) -> crate::combat::Relation {
+        crate::pass::unit(self.ctx, sensor.guid)
+            .zip(crate::pass::unit(self.ctx, guid))
+            .map_or(crate::combat::Relation::Neutral, |(actor, target)| {
+                crate::faction::creature_reaction(self.ctx, &actor, &target)
+            })
+    }
+    fn attack_victim(&self, attacker: u64) -> Option<(u64, u32, u32)> {
         let attack = self
             .ctx
             .db
@@ -1758,7 +1802,7 @@ impl EngageSink for CtxWorld<'_> {
             .attacker_guid()
             .find(attacker)?;
         let victim = crate::pass::unit(self.ctx, attack.target_guid)?;
-        (!victim.dead).then_some((victim.faction_template, victim.npc_flags))
+        (!victim.dead).then_some((victim.guid, victim.faction_template, victim.npc_flags))
     }
     fn accessible(&self, sensor: &Sensor, at: Point) -> bool {
         crate::creatures::habitat::accessible(
@@ -1777,9 +1821,6 @@ impl EngageSink for CtxWorld<'_> {
                 crate::reputation::ashbringer::reaction(self.ctx, &actor, &victim)
                     .is_some_and(|rank| rank >= 4)
             })
-    }
-    fn hostile(&self, faction_template: u32, other: u32) -> bool {
-        crate::faction::is_hostile(self.ctx, faction_template, other)
     }
     fn line_of_sight(&self, looker: u64, eye: Option<Point>, at: Point) -> bool {
         self.ctx
@@ -3398,6 +3439,11 @@ impl ThreatSink for CtxWorld<'_> {
     fn can_attack(&self, creature: u64, target: u64) -> bool {
         let entities = self.ctx.db.game_world_entity();
         match (entities.guid().find(creature), entities.guid().find(target)) {
+            (Some(attacker), Some(target)) if !attacker.is_player() && attacker.owner_guid == 0 => {
+                crate::combat::spell_targetable(self.ctx, &attacker, &target, false)
+                    && crate::faction::creature_reaction(self.ctx, &attacker, &target)
+                        != crate::combat::Relation::Friendly
+            }
             (Some(attacker), Some(target)) => crate::combat::may_harm(self.ctx, &attacker, &target),
             _ => false,
         }

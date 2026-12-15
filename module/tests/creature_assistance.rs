@@ -115,6 +115,13 @@ fn victim_of(shard: &Standalone, creature: &str) -> Option<String> {
         .map(|row| row["target_guid"].clone())
 }
 
+fn deadline(shard: &Standalone, guid: &str) -> String {
+    shard.query_rows(&format!(
+        "SELECT pursuit_ends_ms FROM game_melee_attack WHERE attacker_guid = {guid}"
+    ))[0]["pursuit_ends_ms"]
+        .clone()
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn group_assistance_is_immediate_and_only_helpers_that_join_share_the_leash() {
@@ -165,20 +172,14 @@ fn group_assistance_is_immediate_and_only_helpers_that_join_share_the_leash() {
     );
     stage_hit(&shard, &caller);
     clock.advance(IMPACT_MICROS);
-    let deadline = |guid: &str| {
-        shard.query_rows(&format!(
-            "SELECT pursuit_ends_ms FROM game_melee_attack WHERE attacker_guid = {guid}"
-        ))[0]["pursuit_ends_ms"]
-            .clone()
-    };
     let anchor = |guid: &str| {
         shard.query_rows(&format!(
             "SELECT combat_start FROM game_creature_ai_state WHERE creature_guid = {guid}"
         ))[0]["combat_start"]
             .clone()
     };
-    assert_ne!(deadline(&caller), "0");
-    assert_eq!(deadline(&caller), deadline(&helper));
+    assert_ne!(deadline(&shard, &caller), "0");
+    assert_eq!(deadline(&shard, &caller), deadline(&shard, &helper));
     assert_ne!(anchor(&caller), anchor(&helper));
     shard.assert_call("debug_kill_creature", &["1", &helper]);
     assert!(shard
@@ -215,6 +216,10 @@ fn a_spell_pull_brings_a_same_template_neighbour_within_ten_yards_after_one_and_
         Some("1"),
         "the neighbour 8 yards from the caller attacks its victim"
     );
+    let pursuits = shard.query_rows("SELECT pursuit_id FROM game_creature_group_pursuit");
+    assert_eq!(pursuits.len(), 2);
+    assert_eq!(pursuits[0]["pursuit_id"], pursuits[1]["pursuit_id"]);
+    assert_eq!(deadline(&shard, &caller), deadline(&shard, &neighbour));
     clock.advance(ASSISTANCE_DELAY_MICROS);
     assert_eq!(
         victim_of(&shard, &beyond_radius),
@@ -226,6 +231,10 @@ fn a_spell_pull_brings_a_same_template_neighbour_within_ten_yards_after_one_and_
         None,
         "a creature that answers does not call in turn"
     );
+    stage_hit(&shard, &caller);
+    clock.advance(IMPACT_MICROS);
+    assert_ne!(deadline(&shard, &caller), "0");
+    assert_eq!(deadline(&shard, &caller), deadline(&shard, &neighbour));
 }
 
 #[test]

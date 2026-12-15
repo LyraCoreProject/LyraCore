@@ -35,8 +35,8 @@ pub(crate) use wielded::{forget_wielded_loot, roll_wielded_loot};
 
 mod item;
 pub(crate) use item::{
-    disenchant, forget_item_loot, has_generated_loot, open_item, open_picked_item, release_item,
-    OpenItemRefusal, OpenedItem,
+    disenchant, forget_item_loot, has_generated_loot, has_temporary_loot, open_item,
+    open_picked_item, release_item, OpenItemRefusal, OpenedItem,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,22 +200,6 @@ pub(crate) fn group_pick(member_bp: &[u32], roll_0_9999: u32) -> Option<usize> {
         }
     }
     None
-}
-
-pub(crate) fn rank_money_multiplier_permille(rank: u8) -> u32 {
-    match rank {
-        0 => 1000, // Normal.
-        1 => 1500, // Elite.
-        2 => 2000, // Rare elite.
-        3 => 3000, // Boss.
-        4 => 2000, // Rare.
-        _ => 1000,
-    }
-}
-
-pub(crate) fn scale_money_for_rank(money: u32, rank: u8) -> u32 {
-    let permille = rank_money_multiplier_permille(rank);
-    ((money as u64 * permille as u64) / 1000) as u32
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1412,7 +1396,8 @@ pub(crate) fn claim_money(
     Ok(())
 }
 
-// Player::LootMoney restricts each share after division, leaving group notifications unchanged.
+// Player::LootMoney applies the recipient's restriction after division. Group notifications
+// still carry the original quotient, even when the purse receives less.
 pub(crate) fn credited_money(purse: u32, share: u32, flags: u32) -> u32 {
     use lyracore_shared::constants::player_flags;
     let payment = if flags & player_flags::PARTIAL_PLAY_TIME != 0 {
@@ -1974,27 +1959,6 @@ mod tests {
         assert_eq!(money_in_range(0, 32_700, || 127), 127 * 256);
         assert_eq!(money_in_range(0, 32_700, || 128), 0);
         assert_eq!(money_in_range(1_000, 100_000, || 0), 768);
-    }
-
-    #[test]
-    fn rank_money_scales_and_rank0_is_identity() {
-        for money in [0u32, 1, 17, 1000, 1_000_000, u32::MAX] {
-            assert_eq!(
-                scale_money_for_rank(money, 0),
-                money,
-                "rank-0 money must be identity for {money}"
-            );
-        }
-        assert_eq!(scale_money_for_rank(100, 1), 150);
-        assert_eq!(scale_money_for_rank(100, 2), 200);
-        assert_eq!(scale_money_for_rank(100, 3), 300);
-        assert_eq!(scale_money_for_rank(100, 4), 200);
-        assert_eq!(scale_money_for_rank(100, 9), 100);
-        assert_eq!(scale_money_for_rank(0, 3), 0);
-        assert_eq!(rank_money_multiplier_permille(0), 1000);
-        assert!(rank_money_multiplier_permille(1) > rank_money_multiplier_permille(0));
-        assert!(rank_money_multiplier_permille(3) > rank_money_multiplier_permille(1));
-        assert!(scale_money_for_rank(u32::MAX, 3) >= u32::MAX / 2);
     }
 
     #[test]
