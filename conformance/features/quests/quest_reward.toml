@@ -15,7 +15,6 @@ scenarios = [
   "quest_tammra_sapling",
   "quest_zamek",
 ]
-known_gaps = []
 prerequisites = ["Quest templates, objectives, giver relations and reward item templates are imported."]
 
 [vmangos]
@@ -252,3 +251,15 @@ rung = "durable_module"
 path = "module/tests/conformance/quest_reward_spell.rs"
 function = "login_requires_the_first_rank_and_only_upgrades_a_known_specialization"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Lunar Festival elders 8635, 8679 and 8682. The triggered reward casts on the player but SMSG_SPELL_GO drops the explicit unit target when the player is also the caster."
+path = "module/src/native/spell.rs"
+symbol = "launch_messages"
+evidence = "https://github.com/LyraCoreProject/LyraCore/blob/f2a8b6278/conformance/census/quest-followup/results.tsv"
+
+[[known_gaps]]
+description = "Quest 5656 teaches Hex of Weakness but omits the priest Shadow skill line and its level cap from the character update."
+path = "module/src/skill.rs"
+symbol = "grant_class_tab"
+evidence = "https://github.com/LyraCoreProject/LyraCore/blob/f2a8b6278/conformance/census/quest-followup/results.tsv"
