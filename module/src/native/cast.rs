@@ -235,11 +235,11 @@ fn object_target(ctx: &ReducerContext, targets: &SpellCastTargets) -> Result<u64
 fn open_lock(
     ctx: &ReducerContext,
     caster: &crate::WorldEntity,
-    spell: u32,
+    effect: &crate::SpellEffect,
     targets: &SpellCastTargets,
 ) -> Result<Option<u64>, CastGateRefusal> {
     let object = object_target(ctx, targets)?;
-    use crate::spell::tables::game_spell_effect;
+    let spell = effect.spell_id;
     if spell == 1842
         && caster.map_id == 469
         && caster.instance_id != 0
@@ -249,17 +249,7 @@ fn open_lock(
     {
         return Ok(Some(object));
     }
-    if ctx
-        .db
-        .game_spell_effect()
-        .by_spell()
-        .filter(spell)
-        .any(|e| {
-            e.kind == E_OPEN_LOCK
-                && e.target == lyracore_shared::spell::taxonomy::T_GAMEOBJECT
-                && e.p0 == 4
-        })
-    {
+    if effect.target == lyracore_shared::spell::taxonomy::T_GAMEOBJECT && effect.p0 == 4 {
         let (trap, template) = crate::gameobject::usable_go(ctx, caster.guid, object)
             .map_err(|error| CastGateRefusal::other(CastRefusalReason::OutOfRange, error.detail))?;
         if template.type_id != lyracore_shared::constants::go_type::TRAP
@@ -276,7 +266,12 @@ fn open_lock(
     match crate::battleground::start_opening(ctx, caster.guid, spell, caster.level as u8, object) {
         Some(started) => started.map(|()| None),
         None => {
-            if let Some(opened) = crate::gameobject::unlock_gameobject(ctx, caster.guid, object)? {
+            if let Some(opened) = crate::gameobject::unlock_gameobject(
+                ctx,
+                caster.guid,
+                object,
+                Some((effect, None)),
+            )? {
                 crate::quest::on_gameobject_cast(ctx, caster.guid, &opened, spell);
             }
             Ok(Some(object))
@@ -462,9 +457,16 @@ pub(super) fn receive(
                 };
                 crate::battleground::start_insignia(ctx, &caster, spell, victim)
             }
-            Route::OpenLock => {
-                open_lock(ctx, &caster, spell, &request.targets).map(|object| picked = object)
-            }
+            Route::OpenLock => open_lock(
+                ctx,
+                &caster,
+                effects
+                    .iter()
+                    .find(|e| e.kind == E_OPEN_LOCK)
+                    .expect("OpenLock route requires an opening effect"),
+                &request.targets,
+            )
+            .map(|object| picked = object),
             Route::Ordinary => {
                 let casts_on_object = crate::spell::cast::resolve::targets_object(effects);
                 if casts_on_item || casts_on_object {
@@ -586,15 +588,7 @@ pub(super) fn receive(
     }
     if let Some(object) = picked {
         let client_guid = super::object::client_id(ctx, object);
-        if crate::gameobject::use_picked_chest(ctx, guid, object)? {
-            super::loot::show_chest(
-                ctx,
-                connection,
-                guid,
-                object,
-                codec::LOOT_TYPE_PICKPOCKETING,
-            );
-        }
+        crate::gameobject::use_picked_chest(ctx, guid, object)?;
         if let Some(effect) = effects.iter().find(|e| e.kind == E_OPEN_LOCK) {
             super::spell::execute_log(
                 ctx,

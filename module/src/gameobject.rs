@@ -2942,7 +2942,7 @@ pub(crate) fn apply_pick_lock(
     caster_guid: u64,
     go_guid: u64,
 ) -> Result<(), CastGateRefusal> {
-    unlock_gameobject(ctx, caster_guid, go_guid).map(|_| ())
+    unlock_gameobject(ctx, caster_guid, go_guid, None).map(|_| ())
 }
 
 /// Returns the object only when this action actually opens the lock.
@@ -2950,6 +2950,7 @@ pub(crate) fn unlock_gameobject(
     ctx: &ReducerContext,
     caster_guid: u64,
     go_guid: u64,
+    cast: Option<(&crate::SpellEffect, Option<u32>)>,
 ) -> Result<Option<GameObject>, CastGateRefusal> {
     let (go, tmpl) = reachable_go(ctx, caster_guid, go_guid).map_err(|refusal| {
         let reason = match refusal {
@@ -2962,8 +2963,40 @@ pub(crate) fn unlock_gameobject(
         return Err("cannot open this lock while immune".to_string().into());
     }
     if tmpl.lock_id == 0 {
-        return Err("it is not locked".to_string().into());
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::AlreadyOpen,
+            "it is not locked",
+        ));
     }
+    let climb = if let Some((effect, item)) = cast {
+        crate::items::object_opening(ctx, caster_guid, effect, tmpl.lock_id, item)
+            .map_err(|reason| CastGateRefusal::other(reason, "this spell cannot open the lock"))?
+    } else {
+        let mut satisfied = false;
+        let mut climb: Option<(u32, u32)> = None;
+        for row in ctx.db.game_lock().by_lock().filter(&tmpl.lock_id) {
+            if !is_real_lock_opener(row.kind, row.property) {
+                continue;
+            }
+            if row.kind == LOCK_KIND_SKILL {
+                let current = crate::skill::skill_value(ctx, caster_guid, row.property, false);
+                if current >= row.required_skill {
+                    satisfied = true;
+                    climb = Some((row.property, row.required_skill));
+                    break;
+                }
+            } else if row.kind == LOCK_KIND_ITEM
+                && crate::items::item_count(ctx, caster_guid, row.property) > 0
+            {
+                satisfied = true;
+                break;
+            }
+        }
+        if !satisfied {
+            return Err("your Lockpicking is too low".to_string().into());
+        }
+        climb
+    };
     if ctx
         .db
         .game_gameobject_unlocked()
@@ -2972,29 +3005,6 @@ pub(crate) fn unlock_gameobject(
         .is_some()
     {
         return Ok(None);
-    }
-    let mut satisfied = false;
-    let mut climb: Option<(u32, u32)> = None;
-    for row in ctx.db.game_lock().by_lock().filter(&tmpl.lock_id) {
-        if !is_real_lock_opener(row.kind, row.property) {
-            continue;
-        }
-        if row.kind == LOCK_KIND_SKILL {
-            let current = crate::skill::skill_value(ctx, caster_guid, row.property, false);
-            if current >= row.required_skill {
-                satisfied = true;
-                climb = Some((row.property, row.required_skill));
-                break;
-            }
-        } else if row.kind == LOCK_KIND_ITEM
-            && crate::items::item_count(ctx, caster_guid, row.property) > 0
-        {
-            satisfied = true;
-            break;
-        }
-    }
-    if !satisfied {
-        return Err("your Lockpicking is too low".to_string().into());
     }
     ctx.db
         .game_gameobject_unlocked()
@@ -3020,26 +3030,31 @@ pub(crate) fn apply_use_gameobject(
     go_guid: u64,
 ) -> Result<(), String> {
     let (go, tmpl) = usable_go(ctx, caster_guid, go_guid).map_err(String::from)?;
-    use_resolved_gameobject(ctx, caster_guid, go, tmpl, UseSource::Request).map(drop)
+    use_resolved_gameobject(ctx, caster_guid, go, tmpl, UseSource::Operator).map(drop)
 }
 
 pub(crate) fn use_picked_chest(
     ctx: &ReducerContext,
     guid: u64,
     target: u64,
-) -> Result<bool, crate::actor::ActionRefusal> {
+) -> Result<(), crate::actor::ActionRefusal> {
     let (object, template) = reachable_go(ctx, guid, target)?;
     if object.template_entry == 179784 && object.map_id == 469 && object.instance_id != 0 {
         lifecycle::suppress(ctx, object);
-        return Ok(false);
+        return Ok(());
     }
     // Spell::SendLoot invokes Use before the GOOpen callback, including on
     // doors, buttons and goobers. Only a chest can request a loot window.
     if !matches!(
         template.type_id,
-        go_type::CHEST | go_type::DOOR | go_type::BUTTON | go_type::GOOBER
+        go_type::QUESTGIVER
+            | SPELL_FOCUS
+            | go_type::CHEST
+            | go_type::DOOR
+            | go_type::BUTTON
+            | go_type::GOOBER
     ) {
-        return Ok(false);
+        return Ok(());
     }
     let brazier = template.type_id == go_type::BUTTON
         && ctx
@@ -3057,7 +3072,10 @@ pub(crate) fn use_picked_chest(
             named_use::brazier(ctx, &user, &object)?;
         }
     }
-    Ok(show)
+    if show {
+        crate::native::loot::show_picked_chest(ctx, guid, target);
+    }
+    Ok(())
 }
 
 // Project onto the row of slots perpendicular to the chair's facing. Numbering
@@ -3135,6 +3153,7 @@ fn usable_mounted(kind: u8, allow_mounted: bool) -> bool {
 }
 
 enum UseSource {
+    Operator,
     Request,
     Spell,
     Script,
@@ -3152,7 +3171,7 @@ fn use_resolved_gameobject(
     // HandleGameObjectUseOpcode checks the template flags before scripts and hooks.
     const GO_FLAG_NO_INTERACT: u32 = 0x10;
     use crate::encounter::dungeons::blackfathom;
-    if !scripted
+    if matches!(source, UseSource::Request | UseSource::Operator)
         && (script::flags(ctx, go.guid, tmpl.flags) & GO_FLAG_NO_INTERACT != 0
             || named_use::anub_door_used(ctx, &go)
             || blackfathom::lit(ctx, &go))
@@ -3166,7 +3185,7 @@ fn use_resolved_gameobject(
         }
         return Err("generic gameobjects cannot be used".to_string());
     }
-    if matches!(source, UseSource::Request) {
+    if matches!(source, UseSource::Request | UseSource::Operator) {
         crate::spell::break_auras_on_gameobject_use(ctx, caster_guid);
     }
     let settings = ctx
@@ -3353,7 +3372,14 @@ fn use_resolved_gameobject(
             deactivate_from_script(ctx, go, 0);
         }
         // Use starts the script and linked trap. Opening loot is a separate player request.
-        go_type::CHEST if scripted => {}
+        go_type::CHEST if scripted || matches!(source, UseSource::Request) => {}
+        go_type::TRAP => {
+            let trap = ctx.db.game_gameobject_trap().entry().find(tmpl.entry);
+            let spell = trap
+                .as_ref()
+                .and_then(|t| ctx.db.game_spell().spell_id().find(t.spell_id));
+            trigger_trap(ctx, &user, go, &tmpl, trap, spell);
+        }
         go_type::CHEST => {
             show_loot = use_chest(ctx, &user, go, &tmpl, settings.as_ref())?;
         }
