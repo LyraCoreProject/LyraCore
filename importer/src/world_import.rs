@@ -330,7 +330,7 @@ fn build_areatrigger_teleport(dump: &(impl crate::dump::TableRows + ?Sized)) -> 
                 .with("y", r.number::<f32>(at::TARGET_Y)?)
                 .with("z", r.number::<f32>(at::TARGET_Z)?)
                 .with("o", r.number::<f32>(at::TARGET_O)?)
-                .with("name", r.text(at::NAME)?.trim())
+                .with("name", r.text(at::NAME)?)
                 .with("condition_id", r.number::<u32>(at::REQUIRED_CONDITION)?)
                 .with("required_level", r.number::<u32>(at::REQUIRED_LEVEL)?)
                 .with("message", r.text(at::MESSAGE)?))
@@ -2015,7 +2015,7 @@ fn collect_gameobject_spawns(
                 return Ok(None);
             };
             let disp: u32 = row.number(got::DISPLAY_ID)?;
-            let name = row.text(got::NAME)?.trim().to_string();
+            let name = row.text(got::NAME)?.to_string();
             let data0: u32 = row.number(got::DATA0)?;
             let data1 = match stored_type {
                 GO_CHEST | GO_FISHINGHOLE | GO_DOOR | GO_BUTTON | GO_MEETINGSTONE | GO_CAMERA
@@ -2125,7 +2125,7 @@ fn collect_gameobject_spawns(
                 } else {
                     0
                 },
-                script_name: row.text("script_name")?.trim().to_owned(),
+                script_name: row.text("script_name")?.to_owned(),
                 goober_spell: if stored_type == GO_GOOBER {
                     positive("data10")?
                 } else {
@@ -3364,7 +3364,7 @@ fn gameobject_findings(dump: &impl TableRows, args: &WorldImportArgs) -> Result<
         add(
             "gameobjects.script",
             !matches!(
-                row.text("script_name")?.trim(),
+                row.text("script_name")?,
                 "" | "go_warpwood_pod"
                     | "go_unforged_seal"
                     | "go_forged_seal"

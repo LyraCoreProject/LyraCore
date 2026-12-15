@@ -121,7 +121,7 @@ fn definitions(dump: &(impl TableRows + ?Sized)) -> Result<BTreeMap<u32, Row>> {
             row.number("holiday")?,
             scripted,
             disabled,
-            description.trim(),
+            description,
         );
         if rows.insert(entry, row).is_some() {
             bail!("game_event {entry}: duplicate entry");
