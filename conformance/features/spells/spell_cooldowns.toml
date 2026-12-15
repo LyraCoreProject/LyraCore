@@ -9,7 +9,6 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["frost_nova_shared_cooldown"]
 deliberate_deviations = []
 prerequisites = []
-known_gaps = []
 tests = [
     { path = "module/tests/cast_global_cooldown.rs", function = "logout_discards_global_and_held_recovery_but_a_loaded_aura_starts_its_timer_on_removal", rung = "durable_module" },
     { path = "module/tests/interrupt_cast.rs", function = "logout_clears_school_lockouts_before_the_next_login", rung = "durable_module" },
@@ -35,3 +34,9 @@ symbol = "Player::AddCooldown"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "Cross-shard world ports reset global recovery and school lockouts before their deadlines."
+path = "module/src/spell/tables.rs"
+symbol = "GlobalCooldown"
+evidence = "vmangos d9173eca Player.cpp:2045-2060 keeps the player through a map change. SpellCaster.cpp:2527-2558 stores global recovery and lockouts on that caster."
