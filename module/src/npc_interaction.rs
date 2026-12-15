@@ -38,7 +38,8 @@ impl NpcService {
             Self::Trainer => npc_flags::TRAINER,
             Self::Auctioneer => npc_flags::AUCTIONEER,
             Self::QuestGiver => npc_flags::QUESTGIVER,
-            Self::Gossip => return flags != 0,
+            // Gossip hello, selection and quest-giver hello all request UNIT_NPC_FLAG_NONE.
+            Self::Gossip => return true,
             Self::GuildEmblem => npc_flags::TABARDDESIGNER,
             Self::PetitionList => npc_flags::PETITIONER,
             Self::GuildCharter => npc_flags::PETITIONER | npc_flags::TABARDDESIGNER,
