@@ -37,3 +37,7 @@ Draw 86 also stopped twice before gameplay. An opening swing changed health in o
 Eight other findings occurred once each. They concern object sound, replacement destruction, giver movement, reoffered reward, gossip credit, early reward spell, charm control and summon position. No draw depended on finisher 18761.
 
 See the [database audit](README.md#dependency-and-database-audit) for the scope and limitations of the post-comparison readbacks.
+
+## Could the missing stance passive reverse the two packets?
+
+No. In the eight warrior draws with immediate lethal hits, the first hit in each capture landed and killed the same mapped victim. Spell 21156 supplies a −20% threat modifier. At `bc966a53a`, `module/src/threat.rs:368–388` scales the threat amount. It does not change the rolled damage, the tap or the synchronous call order. The damage call enters death processing and emits 501 there (`module/src/combat/death.rs:290`). The impact log follows damage resolution (`module/src/spell/cast/impact.rs:761–787`). For comparison, `Spells/Spell.cpp:1429,1456` logs damage before applying it. The other stance-dependent possibility, a later change of aggro, cannot move a damage log ahead of the death of that same target on the same hit. The eight ordering verdicts stand. This argument does not resolve the multi-attacker draw.
