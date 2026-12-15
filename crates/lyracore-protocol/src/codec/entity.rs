@@ -199,7 +199,10 @@ pub fn class_static_skills(class_b: u8) -> &'static [(Skill, u16, u16)] {
         5 => &[
             (Skill::Holy, 1, 1),
             (Skill::Discipline, 1, 1),
-            (Skill::Shadow, 1, 1),
+            // Shadow arrives with its first learned spell. Generic and Unarmed
+            // are starting skills, even when a quest is the first trainer.
+            (Skill::GenericDnd, 1, 1),
+            (Skill::Unarmed, 1, 5),
             (Skill::Cloth, 1, 1),
             (Skill::Maces, 1, 5),
             (Skill::Staves, 1, 5),
