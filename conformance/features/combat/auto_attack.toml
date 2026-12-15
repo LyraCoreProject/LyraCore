@@ -19,10 +19,8 @@ deliberate_deviations = [
   { id = "moving_character_reach_floor", result = "A moving Character that swings at a moving unit other than a Character reaches at least 9 yd. vmangos gives a normal pair 5 + 2.66 = 7.66 yd.", reason = "A creature's stored position moves to its rendered point once per 0.5 s movement tick, and swings run every 100 ms. A creature that flees at run speed is then up to 3.5 yd behind where the client draws it, so a Character at its rendered back needs 5 + 3.5 yd. A Character's position follows its own client movement, so two Characters keep 7.66 yd.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp#L1890" },
 ]
 prerequisites = []
-known_gaps = [
-  { description = "Weapon spells apply school crit before the defense penalty can floor base crit.", path = "module/src/combat/attack_table.rs", symbol = "attack_table", evidence = "d9173eca Unit.cpp:2586-2594,5300-5301 adds school crit after GetUnitCriticalChance. With 5 percent base crit against a creature 6 levels higher a 2 percent school bonus still gives 2 percent." },
-]
 tests = [
+    { path = "module/src/combat/attack_table.rs", function = "weapon_spell_school_crit_survives_the_defense_floor", rung = "unit" },
     { path = "module/src/combat/attack_table.rs", function = "melee_crit_applies_defense_in_percent_before_truncating", rung = "unit" },
     { path = "module/src/combat/attack_table.rs", function = "melee_miss_truncates_after_level_scaling_and_hit_suppression", rung = "unit" },
     { path = "module/src/combat/tables.rs", function = "armor_keeps_fractional_reduction_until_damage_is_truncated", rung = "unit" },

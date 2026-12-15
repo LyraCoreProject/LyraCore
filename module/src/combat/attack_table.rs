@@ -184,6 +184,7 @@ pub(crate) struct BaseChances {
     pub(crate) parry: u32,
     pub(crate) block: u32,
     pub(crate) crit_percent: f32,
+    pub(crate) school_crit_percent: f32,
     pub(crate) crushing: u32,
 }
 
@@ -364,7 +365,9 @@ pub(crate) fn attack_table(facts: &AttackFacts) -> AttackTable {
         // Unit.cpp:2579-2594 clamps after both target auras and skill.
         let crit =
             (base.crit_percent + facts.target_chances.crit as f32 / 100.0 + crit_bonus).max(0.0);
-        let percent = crate::spell::crit_chance_under(crit, facts.crit_modifier);
+        // Unit.cpp:5300-5301 adds the school bonus after the defense floor.
+        let percent =
+            crate::spell::crit_chance_under(crit + base.school_crit_percent, facts.crit_modifier);
         (percent * 100.0) as u32
     };
     let can_crit = !facts.spell.is_some_and(|spell| spell.cannot_crit);
@@ -517,8 +520,6 @@ pub(crate) fn attack_table_for(
         (None, AttackType::Ranged) => 1 << super::folds::ranged_school(ctx, attacker.guid),
         (None, AttackType::Melee | AttackType::OffHand) => 0,
     };
-    let crit_percent =
-        (crit + crate::spell::bonuses::school_crit(ctx, attacker.guid, school_mask)).max(0.0);
     let flags = (!target_is_character)
         .then(|| ctx.db.game_creature_defense().entry().find(target.entry))
         .flatten();
@@ -575,7 +576,12 @@ pub(crate) fn attack_table_for(
             dodge,
             parry,
             block,
-            crit_percent,
+            crit_percent: crit,
+            school_crit_percent: crate::spell::bonuses::school_crit(
+                ctx,
+                attacker.guid,
+                school_mask,
+            ),
             crushing: creature_crushing_bp(
                 attacker,
                 maximum as i32,
@@ -815,6 +821,7 @@ mod tests {
                 parry: 500,
                 block: 500,
                 crit_percent: 5.0,
+                school_crit_percent: 0.0,
                 crushing: 0,
             },
             target_chances: TargetChances::default(),
@@ -1291,6 +1298,16 @@ mod tests {
         cast.spell = Some(hammer);
         let table = attack_table(&cast);
         assert_eq!([table.miss, table.dodge, table.crit], [500, 500, 300]);
+    }
+
+    #[test]
+    fn weapon_spell_school_crit_survives_the_defense_floor() {
+        for (level, expected) in [(64, 300), (65, 200), (66, 200)] {
+            let mut attack = facts(300, 300, level * 5, level as u32, 0);
+            attack.spell = Some(CAST);
+            attack.base.school_crit_percent = 2.0;
+            assert_eq!(attack_table(&attack).crit, expected);
+        }
     }
 
     #[test]
