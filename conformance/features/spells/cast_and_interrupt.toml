@@ -2394,6 +2394,7 @@ function = "prohibited_disenchant_reports_the_spell_failure_and_keeps_the_item"
 rung = "durable_module"
 
 # GitHub run 49514747691 verified cast rules, skinning, pet orders and Throw at 4b5d820ee.
+# GitHub run 49521157135 verified explicit self and summon destinations on 912ebb7dd.
 [[tests]]
 path = "module/src/native/spell.rs"
 function = "explicit_self_keeps_the_unit_bit_on_both_packets"

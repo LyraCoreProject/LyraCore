@@ -196,10 +196,24 @@ fn a_delayed_power_burn_joins_launch_damage_in_one_impact_log() {
             ("target", &T_TARGET_ENEMY),
         ],
     );
+    // Spell::CheckCast (d9173eca, Spell.cpp:5889-5897) checks even the
+    // third effect against the explicit target before launching the bolt.
+    support::refused(
+        &shard,
+        "debug_cast_at",
+        &[
+            &PLAYER.to_string(),
+            &SLOW_BOLT.to_string(),
+            &wolf.to_string(),
+        ],
+        "drain requires the target's active power type",
+    );
+    support::give_active_mana(&shard, wolf, 100);
     let events = subscribe_with_fence(&shard, &["SELECT * FROM game_spell_impact_event_live"]);
     cast(&shard, wolf);
+    // EffectPowerBurn caps against the remaining mana on arrival.
     shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET unit_bytes_0 = 0, power = 20, max_power = 100 WHERE guid = {wolf}"
+        "UPDATE game_world_entity SET power = 20 WHERE guid = {wolf}"
     ));
     shard.assert_call("debug_advance_roll_batch", &[FLIGHT_TICKS]);
     fence_subscription(&shard, &events);

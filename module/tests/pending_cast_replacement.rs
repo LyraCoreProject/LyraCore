@@ -21,6 +21,7 @@ fn a_new_timed_cast_replaces_only_the_casters_pending_rows() {
     let mut standalone = Standalone::start("pending-cast-replacement");
     standalone.publish_module();
     standalone.assert_call("debug_spawn_player_entity", &["1"]);
+    support::give_active_mana(&standalone, TEST_WOLF_GUID, 100);
     standalone
         .assert_sql("UPDATE game_spell SET cast_time_ms = 60000, gcd_ms = 0 WHERE spell_id = 8129");
 
@@ -86,6 +87,7 @@ fn permanent_feign_death_interrupts_a_hostile_cast_at_the_creature() {
     let mut standalone = Standalone::start("permanent-feign-death-interrupt");
     standalone.publish_module();
     standalone.assert_call("debug_spawn_player_entity", &["1"]);
+    support::give_active_mana(&standalone, TEST_WOLF_GUID, 100);
     standalone
         .assert_sql("UPDATE game_spell SET cast_time_ms = 60000, gcd_ms = 0 WHERE spell_id = 8129");
     // 29266 as the spell import shapes it: a self Dummy Aura (Spell.dbc aura 4).
