@@ -16,6 +16,7 @@ CHILDREN = {
     10431: (26370,), 10432: (26363,),
 }
 KEY = {
+    "creature_template": "entry", "skinning_loot": "id",
     "spell": "spell_id", "spell_effect": "id", "item_template": "entry",
     "item_loot": "id", "creature_loot": "id", "gameobject_loot": "id",
     "item_property_weight": "id", "item_random_property": "property_id",
@@ -48,7 +49,7 @@ def observed(paths):
                     yield value
 
 
-def expand(lookup, keep, *, spells=(), items=(), loot=(), references=()):
+def expand(lookup, keep, *, spells=(), items=(), creatures=(), loot=(), references=()):
     """Return importer gaps separately. A failed lookup must raise, not return []."""
     queue = deque()
     seen = set()
@@ -60,6 +61,8 @@ def expand(lookup, keep, *, spells=(), items=(), loot=(), references=()):
 
     for spell in set(spells).union(observed(references)):
         add("spell", "spell_id", spell)
+    for entry in creatures:
+        add("creature_template", "entry", entry)
     for entry in items:
         add("item_template", "entry", entry)
     for row in loot:
@@ -77,7 +80,13 @@ def expand(lookup, keep, *, spells=(), items=(), loot=(), references=()):
             if row[column] != value:
                 raise ValueError(f"bad lookup for {key}")
             keep(table, row)
-            if table == "item_template":
+            if table == "creature_template":
+                # Creature::SetDeathState tests the presence of skinning loot
+                # even if the player never opens a skinning transaction.
+                add("skinning_loot", "skin_loot_id", row["skin_loot_id"], False)
+            elif table == "skinning_loot":
+                add("item_template", "entry", row["item_entry"])
+            elif table == "item_template":
                 add("item_loot", "lootable_entry", value, False)
                 add("item_property_weight", "pool_id", abs(row["random_property"]))
             elif table == "item_loot":
