@@ -353,3 +353,167 @@ fn soul_shards(realm: &Standalone) -> u32 {
         .map(|row| number::<u32>(row, "stack_count"))
         .sum()
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn ritual_of_doom_summons_at_the_portal_and_sacrifices_one_of_five_users() {
+    use lyracore_shared::spell::taxonomy::{E_INSTAKILL, E_SCRIPTED, P_ENTRY};
+    let realm = start("ritual-of-doom");
+    let helpers = [PARTICIPANT_A, PARTICIPANT_B, WARLOCK + 5, WARLOCK + 6];
+    for guid in &helpers[2..] {
+        stage(&realm, *guid, WARRIOR_CLASS, ALTAR);
+    }
+    stage_group(&realm, WARLOCK, &helpers);
+    let entry = 177193u32;
+    realm.insert_row(
+        "game_gameobject_template",
+        &[
+            ("entry", &entry),
+            ("type_id", &18),
+            ("display_id", &1327),
+            ("name", &"Doom Portal"),
+            ("size", &1.0),
+        ],
+    );
+    realm.insert_row(
+        "game_gameobject_ritual",
+        &[
+            ("entry", &entry),
+            ("required_participants", &5),
+            ("spell_id", &18541),
+            ("anim_spell_id", &18540),
+            ("casters_grouped", &true),
+        ],
+    );
+    let mut data = vec![0_i32; 24];
+    data[4] = 20625;
+    realm.assert_load_rows(
+        "gameobjects",
+        "game_gameobject_query",
+        "insert",
+        &spacetimedb::sats::bsatn::to_vec(&vec![(entry, String::new(), data, 0u32)]).unwrap(),
+    );
+    for (id, kind, target, p0, tag, source) in [
+        (
+            18540u32,
+            E_SUMMON_OBJECT,
+            T_SELF,
+            entry,
+            P_GAMEOBJECT_ENTRY,
+            0,
+        ),
+        (18541, E_SCRIPTED, T_SELF, TEST_WOLF_ENTRY, P_ENTRY, 112),
+        (20625, E_INSTAKILL, T_TARGET_ALLY, 0, 0, 0),
+    ] {
+        let flags = if id == 18540 { CAST_FLAG_CHANNELED } else { 0 };
+        realm.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &id),
+                ("name", &format!("Doom {id}")),
+                ("cast_flags", &flags),
+                ("cast_time_ms", &if id == 18541 { 100 } else { 0 }),
+                ("duration_ms", &60000),
+                ("range_yd", &30),
+                ("school_mask", &32),
+            ],
+        );
+        realm.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(id, 0)),
+                ("spell_id", &id),
+                ("kind", &kind),
+                ("target", &target),
+                ("p_0", &p0),
+                ("p_0_kind", &tag),
+                ("p_1", &source),
+                ("base_points", &1),
+            ],
+        );
+    }
+    realm.assert_call("debug_force_cast", &[&WARLOCK.to_string(), "18540"]);
+    let portals =
+        || realm.query_rows("SELECT guid,x,y,z FROM game_gameobject WHERE template_entry = 177193");
+    let demons = || {
+        realm.query_rows(&format!(
+            "SELECT guid,x,y,z FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+        ))
+    };
+    let portal = &portals()[0];
+    for user in helpers {
+        assert!(demons().is_empty());
+        realm.assert_call(
+            "debug_use_gameobject",
+            &[&user.to_string(), &portal["guid"]],
+        );
+    }
+    assert!(poll_until(POLL_TIMEOUT, || !demons().is_empty()));
+    let summons = demons();
+    assert_eq!(summons.len(), 1);
+    assert!(distance(position(&summons[0]), position(portal)) < 2.0);
+    assert!(portals().is_empty());
+    assert!(summon_offers(&realm).is_empty());
+    let dead = std::iter::once(WARLOCK)
+        .chain(helpers)
+        .filter(|guid| {
+            realm.query_rows(&format!(
+                "SELECT health FROM game_world_entity WHERE guid = {guid}"
+            ))[0]["health"]
+                == "0"
+        })
+        .count();
+    assert_eq!(dead, 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn basic_campfire_creates_a_temporary_object_at_the_effect_destination() {
+    let realm = start("basic-campfire");
+    realm.insert_row(
+        "game_gameobject_template",
+        &[
+            ("entry", &29784),
+            ("type_id", &8),
+            ("name", &"Basic Campfire"),
+            ("size", &1.0),
+        ],
+    );
+    realm.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &818),
+            ("name", &"Basic Campfire"),
+            ("duration_ms", &60000),
+            ("school_mask", &1),
+        ],
+    );
+    let id = packed_spell_effect_id(818, 0);
+    realm.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &id),
+            ("spell_id", &818),
+            ("kind", &E_SUMMON_OBJECT),
+            ("target", &T_SELF),
+            ("p_0", &29784),
+            ("p_0_kind", &P_GAMEOBJECT_ENTRY),
+            ("radius_yd", &3.0),
+        ],
+    );
+    realm.insert_row(
+        "game_spell_area_mode",
+        &[("id", &id), ("spell_id", &818), ("mode", &32)],
+    );
+    realm.assert_call("debug_force_cast", &[&WARLOCK.to_string(), "818"]);
+    let created = realm
+        .query_rows("SELECT guid,owner_guid FROM game_script_object WHERE created_by_spell = 818");
+    assert_eq!(created.len(), 1);
+    assert_eq!(created[0]["owner_guid"], WARLOCK.to_string());
+    let fire = &realm.query_rows(&format!(
+        "SELECT x,y,z,template_entry FROM game_gameobject WHERE guid = {}",
+        created[0]["guid"]
+    ))[0];
+    assert_eq!(fire["template_entry"], "29784");
+    assert!((distance(position(fire), ALTAR) - 3.0).abs() < 0.1);
+}

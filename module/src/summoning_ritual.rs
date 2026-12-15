@@ -6,8 +6,8 @@ use spacetimedb::{
 
 use crate::actor::{ActionRefusal, ActionRefusalKind};
 use crate::gameobject::{
-    game_gameobject, game_gameobject_ritual, game_gameobject_template, GameObject,
-    GameObjectRitual, RITUAL_BAND,
+    game_gameobject, game_gameobject_query, game_gameobject_ritual, game_gameobject_template,
+    GameObject, GameObjectRitual, RITUAL_BAND,
 };
 use crate::spell::{CastRefusalReason, SpellCastEventKind};
 use crate::{game_spell, game_spell_effect, game_world_entity, SpellCastEvent, WorldEntity};
@@ -177,7 +177,7 @@ fn portal_position(
     }
 }
 
-/// EffectTransmitted creates both party portals and summoning rituals.
+/// EffectTransmitted places the object and starts a channel only for rituals.
 pub(crate) fn place(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -192,46 +192,41 @@ pub(crate) fn place(
         .game_gameobject_template()
         .entry()
         .find(entry)
-        .map(|template| template.type_id);
-    if kind == Some(go_type::SPELLCASTER) {
-        let duration = spell_duration_micros(ctx, spell_id)?;
+        .map(|template| template.type_id)?;
+    let caster = ctx.db.game_world_entity().guid().find(caster_guid)?;
+    let at = if kind == go_type::SUMMONING_RITUAL && dest.is_none() {
+        crate::world::position(ctx, &caster)
+    } else {
+        portal_position(ctx, &caster, spell, effect.radius_yd, dest)
+    };
+    if kind != go_type::SUMMONING_RITUAL {
         let portal = crate::gameobject::script::ObjectSummon {
             entry,
-            seconds: (duration / 1_000_000).max(1) as u32,
+            seconds: spell_duration_micros(ctx, spell_id).map_or(0, |us| (us / 1_000_000) as u32),
             x_bits: 0,
             y_bits: 0,
             z_bits: 0,
             orientation_bits: 0,
         };
-        let caster = ctx.db.game_world_entity().guid().find(caster_guid)?;
-        let at = portal_position(ctx, &caster, spell, effect.radius_yd, dest);
-        return match portal.place_at(
+        return match portal.place_by_spell(
             ctx,
             (caster.map_id, caster.instance_id),
             at,
             caster_guid,
-            [0.0; 4],
+            spell_id,
         ) {
             Ok(go) => Some(crate::gameobject::script::client_id(ctx, &go)),
             Err(error) => {
-                log::warn!("spell {spell_id} failed to place portal {entry}: {error}");
+                log::warn!("spell {spell_id} failed to place object {entry}: {error}");
                 None
             }
         };
     }
-    let is_ritual = kind == Some(go_type::SUMMONING_RITUAL);
-    let summons = ctx
-        .db
-        .game_gameobject_ritual()
-        .entry()
-        .find(entry)
-        .is_some_and(|data| summons_player(ctx, data.spell_id));
-    let caster = ctx.db.game_world_entity().guid().find(caster_guid);
-    let (true, true, Some(caster)) = (is_ritual, summons, caster.filter(WorldEntity::is_player))
-    else {
-        log::info!("spell {spell_id} places GameObject {entry}, which has no cast path (no-op)");
+    if !caster.is_player() {
         return None;
-    };
+    }
+    let data = ctx.db.game_gameobject_ritual().entry().find(entry)?;
+    let player_summon = summons_player(ctx, data.spell_id);
     leave(ctx, caster_guid);
     let rituals = ctx.db.game_summoning_ritual();
     let duration = spell_duration_micros(ctx, spell_id);
@@ -242,7 +237,7 @@ pub(crate) fn place(
         owner_guid: caster_guid,
         spell_id,
         // vmangos EffectTransmitted takes the caster's selection as the summon target.
-        summon_target_guid: caster.target_guid,
+        summon_target_guid: if player_summon { caster.target_guid } else { 0 },
         caster_level: caster.level,
         phase: RitualPhase::Gathering,
         expires_at: duration.map_or_else(|| crate::time::timer_never(ctx), |us| after(ctx, us)),
@@ -253,7 +248,6 @@ pub(crate) fn place(
         rituals.id().delete(ritual.id);
         return None;
     };
-    let at = crate::world::position(ctx, &caster);
     let portal = GameObject {
         guid: go_guid,
         template_entry: entry,
@@ -445,7 +439,7 @@ pub(crate) fn assist(
         return Ok(());
     };
     // vmangos Spell::prepare refuses the ritual spell before its cast bar starts.
-    if let Err(reason) = summon_refusal(ctx, &owner, ritual.summon_target_guid) {
+    if let Err(reason) = check_ritual_target(ctx, &owner, &ritual, &data) {
         crate::native::summon::cast_refused(ctx, owner.guid, data.spell_id, reason);
         ctx.db.game_summoning_ritual().id().update(SummoningRitual {
             phase: RitualPhase::Spent,
@@ -467,7 +461,11 @@ pub(crate) fn assist(
     SpellCastEvent::insert(
         ctx,
         SpellCastEvent {
-            target_guid: ritual.summon_target_guid,
+            target_guid: if summons_player(ctx, data.spell_id) {
+                ritual.summon_target_guid
+            } else {
+                crate::native::object::client_id(ctx, ritual.go_guid)
+            },
             cast_time_ms: cast_ms,
             ..SpellCastEvent::signal_at(ctx, &owner, data.spell_id, SpellCastEventKind::Start)
         },
@@ -599,19 +597,27 @@ pub fn advance_summoning_ritual(ctx: &ReducerContext, row: SummoningRitualSchedu
     }
 }
 
+fn check_ritual_target(
+    ctx: &ReducerContext,
+    owner: &WorldEntity,
+    ritual: &SummoningRitual,
+    data: &GameObjectRitual,
+) -> Result<(), CastRefusalReason> {
+    if summons_player(ctx, data.spell_id) {
+        summon_refusal(ctx, owner, ritual.summon_target_guid)?;
+    }
+    Ok(())
+}
+
 /// The ritual spell completes, as vmangos `Spell::cast` and `GameObject::FinishRitual`.
 fn finish(ctx: &ReducerContext, ritual: SummoningRitual, data: &GameObjectRitual) {
     let entities = ctx.db.game_world_entity();
     let portal = ctx.db.game_gameobject().guid().find(ritual.go_guid);
-    let (Some(owner), Some(portal), true) = (
-        entities.guid().find(ritual.owner_guid),
-        portal,
-        summons_player(ctx, data.spell_id),
-    ) else {
+    let (Some(owner), Some(portal)) = (entities.guid().find(ritual.owner_guid), portal) else {
         end(ctx, ritual);
         return;
     };
-    if let Err(reason) = summon_refusal(ctx, &owner, ritual.summon_target_guid) {
+    if let Err(reason) = check_ritual_target(ctx, &owner, &ritual, data) {
         SpellCastEvent::insert(
             ctx,
             SpellCastEvent {
@@ -632,15 +638,47 @@ fn finish(ctx: &ReducerContext, ritual: SummoningRitual, data: &GameObjectRitual
         schedule(ctx, ritual.id, ritual.expires_at);
         return;
     }
-    SpellCastEvent::insert(
-        ctx,
-        SpellCastEvent {
-            target_guid: ritual.summon_target_guid,
-            is_completion: true,
-            ..SpellCastEvent::signal_at(ctx, &owner, data.spell_id, SpellCastEventKind::Go)
-        },
-    );
-    offer(ctx, &owner, ritual.summon_target_guid, Some(&portal));
+    if summons_player(ctx, data.spell_id) {
+        SpellCastEvent::insert(
+            ctx,
+            SpellCastEvent {
+                target_guid: ritual.summon_target_guid,
+                is_completion: true,
+                ..SpellCastEvent::signal_at(ctx, &owner, data.spell_id, SpellCastEventKind::Go)
+            },
+        );
+        offer(ctx, &owner, ritual.summon_target_guid, Some(&portal));
+    } else {
+        // EffectSummonDemon uses the ritual object's location, even if the owner moved.
+        let mut request = crate::spell::CastRequest::new(
+            owner.guid,
+            data.spell_id,
+            owner.level as u8,
+            owner.guid,
+        );
+        request.item_target = Some(portal.guid);
+        request.dest = Some((portal.x, portal.y, portal.z));
+        if let Err(error) = crate::spell::cast::resolve::cast_trigger_request(ctx, &request) {
+            log::warn!("ritual {} failed: {error}", ritual.spell_id);
+            end(ctx, ritual);
+            return;
+        }
+    }
+    // GameObject::FinishRitual chooses among all unique users, including the owner.
+    // End the channels before a participant's death can cancel the completed cast.
+    let secondary = ctx
+        .db
+        .game_gameobject_query()
+        .entry()
+        .find(ritual.entry)
+        .and_then(|query| query.data.get(4).copied())
+        .filter(|&spell| spell > 0)
+        .and_then(|spell| {
+            let users = participants(ctx, ritual.id);
+            let index = ctx.random::<usize>().checked_rem(users.len())?;
+            let user = entities.guid().find(users[index].character_guid)?;
+            Some((user.guid, user.level as u8, spell as u32))
+        });
     if let Some(spell) = ctx.db.game_spell().spell_id().find(ritual.spell_id) {
         if !crate::spell::cast::cooldown::activate(ctx, owner.guid, &spell) {
             crate::spell::start_spell_cooldown(ctx, owner.guid, spell.spell_id, spell.cooldown_ms);
@@ -654,6 +692,11 @@ fn finish(ctx: &ReducerContext, ritual: SummoningRitual, data: &GameObjectRitual
         schedule(ctx, ritual.id, ritual.expires_at);
     } else {
         end(ctx, ritual);
+    }
+    if let Some((guid, level, spell)) = secondary {
+        if let Err(error) = crate::spell::cast_triggered(ctx, guid, spell, level, guid) {
+            log::warn!("ritual participant spell {spell} failed: {error}");
+        }
     }
 }
 

@@ -353,7 +353,8 @@ pub(crate) fn unlock_item_target(
             if suppression_device(effect, &object) {
                 crate::gameobject::use_picked_chest(ctx, caster_guid, item_guid).ok()?;
             } else {
-                crate::hunter_trap::disarm(ctx, object);
+                let caster = crate::pass::unit(ctx, caster_guid)?;
+                crate::hunter_trap::disarm(ctx, &caster, object);
             }
             return Some(lock_log(effect, guid));
         }

@@ -229,3 +229,60 @@ fn summoned_trap_create_carries_caster_level_and_owner() {
         &[(22, u32::MAX, level), (6, u32::MAX, guid as u32)],
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn disarming_a_flagged_hunters_trap_flags_the_rogue_without_combat() {
+    use lyracore_shared::constants::unit_flags::{IN_COMBAT, PVP};
+    let (shard, mut connection, guid, _) = stage("spell-fields-disarm");
+    let at = &shard.query_rows(&format!(
+        "SELECT map_id,x,y,z FROM game_world_entity WHERE guid = {guid}"
+    ))[0];
+    let hunter = 5094211u64;
+    shard.assert_call(
+        "debug_stage_meeting_stone_character",
+        &[
+            &hunter.to_string(),
+            &hunter.to_string(),
+            "3",
+            "3",
+            "20",
+            &at["map_id"],
+            &at["x"],
+            &at["y"],
+            &at["z"],
+        ],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {PVP} WHERE guid = {hunter}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = 0 WHERE guid = {guid}"
+    ));
+    let entry = 512713;
+    shard.insert_row(
+        "game_gameobject_template",
+        &[("entry", &entry), ("type_id", &6), ("name", &"Trap")],
+    );
+    shard.insert_row(
+        "game_gameobject_trap",
+        &[("entry", &entry), ("spell_id", &SPELL)],
+    );
+    seed(&shard, &[(E_PLACE_TRAP, P_GAMEOBJECT_ENTRY, entry, 0)]);
+    change(&shard, hunter, true);
+    let traps = || {
+        shard.query_rows(&format!(
+            "SELECT go_guid FROM game_hunter_trap WHERE owner_guid = {hunter}"
+        ))
+    };
+    let trap = traps()[0]["go_guid"].parse().unwrap();
+    super::item_loot::teach_opening(&shard, guid, 1842, 1842, 4, 0);
+    let packets = super::item_loot::cast_opening(&mut connection, trap, 1842);
+    assert!(traps().is_empty(), "{packets:?}");
+    let flags = shard.query_rows(&format!(
+        "SELECT unit_flags FROM game_world_entity WHERE guid = {guid}"
+    ))[0]["unit_flags"]
+        .parse::<u32>()
+        .unwrap();
+    assert_eq!(flags & (PVP | IN_COMBAT), PVP);
+}

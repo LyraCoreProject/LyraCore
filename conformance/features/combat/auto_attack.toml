@@ -94,6 +94,8 @@ tests = [
     { path = "module/src/combat/swing_clock.rs", function = "a_parry_saves_two_fifths_of_base_delay_but_spares_the_last_fifth", rung = "unit" },
     { path = "module/tests/swing_clock.rs", function = "resending_the_attack_request_keeps_the_swing_clock", rung = "durable_module" },
     { path = "module/tests/swing_clock.rs", function = "lethal_spell_stops_both_directions_once_without_rearming_the_corpse", rung = "durable_module" },
+    { path = "module/tests/swing_clock.rs", function = "instakill_and_periodic_death_stop_the_existing_victim_once_each_way", rung = "durable_module" },
+    { path = "module/tests/swing_clock.rs", function = "a_lethal_swing_stops_the_creature_then_every_attacker_once", rung = "durable_module" },
     { path = "module/tests/swing_clock.rs", function = "promoting_a_spell_victim_is_silent_and_switching_or_stopping_ends_each_attack_once", rung = "durable_module" },
     { path = "module/tests/swing_clock.rs", function = "stun_and_fear_pause_swings_without_ending_the_attack", rung = "durable_module" },
     { path = "module/tests/swing_clock.rs", function = "logout_ends_the_spell_victim_and_the_retaliation_once", rung = "durable_module" },
