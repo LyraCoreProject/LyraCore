@@ -207,7 +207,6 @@ pub(crate) fn spend_charge(ctx: &ReducerContext, item_guid: u64) {
     let Some(mut row) = temporary_enchantment(ctx, item_guid) else {
         return;
     };
-    let expired = (row.charges == 1).then_some(row.enchant_id);
     match row.charges {
         0 => return,
         1 => {
@@ -227,9 +226,7 @@ pub(crate) fn spend_charge(ctx: &ReducerContext, item_guid: u64) {
         }
     }
     if let Some(item) = ctx.db.game_item_instance().guid().find(item_guid) {
-        if let Some(old) = expired {
-            super::properties::temporary_defense_changed(ctx, &item, old, 0);
-        }
+        super::properties::temporary_defense_changed(ctx, &item, row.enchant_id, 0);
         changed(ctx, &item);
     }
 }
