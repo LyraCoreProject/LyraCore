@@ -2027,13 +2027,13 @@ rung = "unit"
 [[known_gaps]]
 description = "Auras 27 and 60. Silence does not interrupt silence-prevented casts or channels, block the next cast with SPELL_FAILED_SILENCED, or set UNIT_FLAG_SILENCED for observers. Includes Priest Silence and Improved Counterspell."
 path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cooldown"
+symbol = "check_spell_ready"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
 
 [[known_gaps]]
 description = "Auras 25 and 60. Pacify is treated as polymorph, blocking all actions and movement instead of setting UNIT_FLAG_PACIFIED and refusing only abilities with pacify prevention."
 path = "module/src/spell/immunity_purge.rs"
-symbol = "pacification_blocks"
+symbol = "caster_control_reason"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
 
 [[tests]]
@@ -2156,4 +2156,24 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/ranged_impact.rs"
 function = "a_thrown_strike_requires_an_available_copy_of_the_weapon"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/interrupt_cast.rs"
+function = "silence_interrupts_a_priest_and_expires_without_a_school_lockout"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/interrupt_cast.rs"
+function = "pacify_and_silence_restrict_distinct_creature_spells_until_the_last_holder_ends"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/interrupt_cast.rs"
+function = "silence_ends_only_channels_with_silence_prevention"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pet_spells.rs"
+function = "a_silenced_pet_reports_the_prevention_reason_without_paying_or_starting_cooldown"
 rung = "durable_module"

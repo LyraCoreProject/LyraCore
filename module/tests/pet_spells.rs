@@ -1963,3 +1963,66 @@ fn a_pet_inside_minimum_combat_range_is_too_close() {
     );
     assert_eq!(hunter.focus(), MAX_FOCUS);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_silenced_pet_reports_the_prevention_reason_without_paying_or_starting_cooldown() {
+    use lyracore_shared::spell::taxonomy::{
+        A_FLAG, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_IGNORE_RESISTANCES,
+    };
+    let mut hunter = owner("pet-spells-silence");
+    hunter.tame();
+    let boar = hunter.wild_boar();
+    let pet = hunter.pet();
+    const SILENCE: u32 = 5_124_205;
+    seed_spell(
+        &hunter.shard,
+        SILENCE,
+        "Silence",
+        &[
+            ("duration_ms", &5000),
+            ("is_negative", &true),
+            (
+                "cast_flags",
+                &(CAST_FLAG_ALWAYS_HIT | CAST_FLAG_IGNORE_RESISTANCES),
+            ),
+        ],
+    );
+    seed_effect(
+        &hunter.shard,
+        SILENCE,
+        &[("kind", &A_FLAG), ("target", &T_TARGET_ENEMY), ("p_1", &27)],
+    );
+    // Use the known button and give its fixture the prevention type of a pet spell like Firebolt.
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_spell SET prevention_type = 1 WHERE spell_id = {BITE}"
+    ));
+    let observer = hunter.connection.connection_id();
+    let check_flags = |packets: &[support::NativePacket], silenced| {
+        // Build 5875 UNIT_FIELD_FLAGS on the pet as seen by its owner.
+        let seen = support::object_updates(packets, observer, pet)
+            .into_iter()
+            .filter_map(|(_, values)| values.get("field_46").copied())
+            .next_back();
+        assert_eq!(seen.map(|flags| flags & 0x2000 != 0), Some(silenced));
+    };
+    let applied = hunter
+        .connection
+        .call("debug_force_cast_at", json!([boar, SILENCE, pet]))
+        .unwrap();
+    check_flags(applied.packets(), true);
+    assert_eq!(
+        hunter.press(button(BITE, ACT_DISABLED), boar),
+        Err(vec![pet_cast_failed(BITE, 0x60)])
+    );
+    assert_eq!(hunter.focus(), MAX_FOCUS);
+    assert!(!hunter.on_cooldown(BITE));
+    let removed = hunter
+        .connection
+        .call("debug_shed_spell_auras", json!([pet, SILENCE]))
+        .unwrap();
+    check_flags(removed.packets(), false);
+    hunter
+        .press(button(BITE, ACT_DISABLED), boar)
+        .expect("pet can cast after silence ends");
+}
