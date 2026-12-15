@@ -1486,23 +1486,25 @@ impl Command {
         } else {
             "none".into()
         };
+        // '+' separates instructions in an EventAI rule. Route options
+        // must stay inside the movement instruction in both wire formats.
         let mut route = if options & PATHFINDING != 0 {
             "path".to_owned()
         } else {
             "straight".to_owned()
         };
         if options & FLY != 0 {
-            route.push_str("+fly");
+            route.push_str(".fly");
         }
         if options & PATHFINDING != 0 {
             if options & FORCE_DESTINATION != 0 {
-                route.push_str("+force");
+                route.push_str(".force");
             }
             if options & 0x80 != 0 {
-                route.push_str("+gentle");
+                route.push_str(".gentle");
             }
             if options & 0x100 != 0 {
-                route.push_str("+line");
+                route.push_str(".line");
             }
         }
         // MonsterMoveWithSpeed ignores dataint. Only MovePoint reports an arrival.
@@ -5662,7 +5664,7 @@ mod tests {
         let (_, rule) = source.compile_event(&trigger, &imported, &scripts).unwrap();
         assert_eq!(
             rule.instructions,
-            ["point-move:0:at:instance-creature.3:move-inform:101:around:run:3:0:0:none:0:path+force"]
+            ["point-move:0:at:instance-creature.3:move-inform:101:around:run:3:0:0:none:0:path.force"]
         );
     }
 
@@ -5736,7 +5738,7 @@ mod tests {
         command.longs[2] = 0x1cd;
         assert_eq!(
             source.compile_command(&command, &mut Default::default(), &HashSet::new()).unwrap(),
-            "point-move:1:move-inform:1:run:-219.311:2147.68:80.9921:3.63082:0:path+fly+force+gentle+line"
+            "point-move:1:move-inform:1:run:-219.311:2147.68:80.9921:3.63082:0:path.fly.force.gentle.line"
         );
         command.longs[2] = 68;
         command.longs[0] = 2;
@@ -5767,7 +5769,7 @@ mod tests {
             source
                 .compile_command(&whitemane, &mut Default::default(), &HashSet::new())
                 .unwrap(),
-            "point-move:0:at:instance-creature.2:move-inform:101:around:run:3:0:0:none:0:path+force"
+            "point-move:0:at:instance-creature.2:move-inform:101:around:run:3:0:0:none:0:path.force"
         );
         command.longs[0] = 4;
         assert!(source
@@ -5878,7 +5880,7 @@ mod tests {
         )
         .unwrap();
         assert!(script.steps[1].ends_with("instance-encounter:ironbark:3"));
-        assert!(script.steps[2].ends_with(":10000:path+force"));
+        assert!(script.steps[2].ends_with(":10000:path.force"));
         let door = crate::world_import::go_guid(363231);
         assert!(script.steps[6].starts_with("10000,"));
         assert!(script.steps[6].ends_with(&format!("gameobject-guid:{door}>source,set-go-state:2")));
@@ -6821,7 +6823,7 @@ mod tests {
             (
                 [0, 1800, 0x45, 2],
                 0.0,
-                "move-inform:0:run:10.5:-20.25:3:none:1800:path+force",
+                "move-inform:0:run:10.5:-20.25:3:none:1800:path.force",
             ),
             (
                 [0, 0, 0x2, 0],
