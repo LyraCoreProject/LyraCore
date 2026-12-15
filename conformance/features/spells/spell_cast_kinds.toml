@@ -2808,3 +2808,18 @@ description = "Aura 3. Garrote lacks the per-tick bonus of three percent of mele
 path = "module/src/spell/cast/targeting.rs"
 symbol = "aura_points"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "absorb_scaling_uses_the_family_and_the_low_level_penalty"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/targeting.rs"
+function = "garrote_adds_three_percent_attack_power_without_changing_rupture"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "priest_shields_take_healing_and_mage_wards_take_damage_power"
+rung = "durable_module"
