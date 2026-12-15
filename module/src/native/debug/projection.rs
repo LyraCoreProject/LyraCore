@@ -1,7 +1,6 @@
 use crate::aoi::game_aoi_grant;
 use crate::game_item_instance;
 use crate::native::{self, game_native_player, game_native_world_connection};
-use crate::skill::game_player_skill;
 use crate::{game_aura, game_corpse, game_dynamic_object, game_gameobject, game_world_entity};
 use lyracore_protocol::codec::{self, update_mask::idx};
 use spacetimedb::{reducer, table, ConnectionId, ReducerContext, Table};
@@ -180,17 +179,13 @@ fn entity_projection(
         Vec::new()
     };
     let skills = if viewer == guid {
-        ctx.db
-            .game_player_skill()
-            .by_character()
-            .filter(guid)
-            .map(|skill| skill.view(ctx))
-            .collect::<Vec<_>>()
+        native::book::skills(ctx, guid)
     } else {
         Vec::new()
     };
     let quests = if viewer == guid {
-        native::view::quests(ctx, guid, native::view::QuestProjection::Fresh)
+        // Rebuild the current session, including delivery credits since login.
+        native::view::quests(ctx, guid, native::view::QuestProjection::Live)
     } else {
         Vec::new()
     };

@@ -352,7 +352,7 @@ pub(super) fn equipment(ctx: &ReducerContext, guid: u64) -> Vec<codec::ItemInsta
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum QuestProjection {
-    Fresh,
+    Login,
     Live,
 }
 
@@ -433,7 +433,7 @@ pub(super) fn quest_slot(
 fn projected_count(projection: QuestProjection, kind: u8, source_item: bool, count: u32) -> u32 {
     use crate::quest::objective_kind;
     match kind {
-        objective_kind::COLLECT_ITEM if projection == QuestProjection::Fresh || source_item => 0,
+        objective_kind::COLLECT_ITEM if projection == QuestProjection::Login || source_item => 0,
         objective_kind::EXPLORE_AREATRIGGER => 0,
         _ => count,
     }
@@ -442,17 +442,31 @@ fn projected_count(projection: QuestProjection, kind: u8, source_item: bool, cou
 #[test]
 fn fresh_quest_fields_omit_delivery_counts_but_live_gains_and_kills_retain_them() {
     use crate::quest::objective_kind::{COLLECT_ITEM, KILL_CREATURE};
-    use QuestProjection::{Fresh, Live};
+    use QuestProjection::{Live, Login};
     for (quest, count) in [(11, 8), (20, 10), (34, 1)] {
         assert_eq!(
-            projected_count(Fresh, COLLECT_ITEM, false, count),
+            projected_count(Login, COLLECT_ITEM, false, count),
             0,
             "quest {quest}"
         );
         assert_eq!(projected_count(Live, COLLECT_ITEM, false, count), count);
         assert_eq!(projected_count(Live, COLLECT_ITEM, true, count), 0);
-        assert_eq!(projected_count(Fresh, KILL_CREATURE, false, count), count);
+        assert_eq!(projected_count(Login, KILL_CREATURE, false, count), count);
     }
+}
+
+#[test]
+fn world_loot_keeps_the_second_objective_in_field_199_until_login() {
+    use crate::quest::objective_kind::COLLECT_ITEM;
+    use codec::update_mask::{pack_quest_counts, quest_log_field};
+    let packed = |projection| {
+        let source = projected_count(projection, COLLECT_ITEM, true, 1);
+        let looted = projected_count(projection, COLLECT_ITEM, false, 1);
+        pack_quest_counts(&[source, looted], 1)
+    };
+    assert_eq!(quest_log_field(0, 1), 199);
+    assert_eq!(packed(QuestProjection::Live), (1 << 24) | (1 << 6));
+    assert_eq!(packed(QuestProjection::Login), 1 << 24);
 }
 
 pub(super) fn item_template(t: crate::ItemTemplate, item_set: u32) -> codec::ItemTemplateView {

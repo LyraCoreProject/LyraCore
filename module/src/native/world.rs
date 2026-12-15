@@ -5,7 +5,6 @@ use spacetimedb::{reducer, table, ConnectionId, ReducerContext, Table};
 use crate::aoi::game_aoi_grant;
 use crate::character::{game_character_login_redirect, CharacterDeparture, LoginRedirect};
 use crate::game_world_entity;
-use crate::skill::game_player_skill;
 
 use super::{
     game_native_player, game_native_world_connection, NativeActive, NativePlayer,
@@ -320,13 +319,7 @@ fn player_descriptor(
     field_bytes: codec::PlayerFieldBytes,
 ) -> Result<codec::ObjectCreate, String> {
     let guid = live.guid;
-    let skills = ctx
-        .db
-        .game_player_skill()
-        .by_character()
-        .filter(guid)
-        .map(|skill| skill.view(ctx))
-        .collect::<Vec<_>>();
+    let skills = super::book::skills(ctx, guid);
     let quests = super::view::quests(ctx, guid, projection);
     let mut self_create = codec::build_self_create_object(
         entity,
@@ -487,7 +480,11 @@ pub(super) fn enter_character(
         &live,
         &entity,
         &items,
-        super::view::QuestProjection::Fresh,
+        if entry == crate::character::WorldEntry::Login {
+            super::view::QuestProjection::Login
+        } else {
+            super::view::QuestProjection::Live
+        },
         codec::PlayerFieldBytes {
             release_timer,
             ..Default::default()
