@@ -18,6 +18,10 @@ known_gaps = [
   { description = "Cast speed changes reach CREATE only.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:5089 and Unit.cpp:9729 compared with ecee6be98 native/view.rs and native/aura.rs" },
   { description = "Scale auras do not project their percentage over model scale.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:2950 compared with ecee6be98 native/view.rs and native/aura.rs" },
   { description = "Frost stuns, frost roots and seals lack their aura state bits.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:3565,3807,6817,6899 compared with ecee6be98 native/view.rs and native/aura.rs" },
+  { description = "Spell-created objects lack GAMEOBJECT_LEVEL outside duel flags.", path = "module/src/native/visibility.rs", symbol = "read", evidence = "vmangos d9173eca SpellEffects.cpp:5206,5774 compared with ecee6be98" },
+  { description = "Warlock demon charm omits the pet number, cache timestamp and zero-class fallback.", path = "module/src/native/charm.rs", symbol = "landed", evidence = "vmangos d9173eca SpellAuras.cpp:3287-3300,3362 compared with ecee6be98" },
+  { description = "Untrackable omits the public visibility bit.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:5620-5622 compared with ecee6be98" },
+  { description = "Detect Magic omits AURAS_VISIBLE.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:4583 compared with ecee6be98" },
 ]
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = [
