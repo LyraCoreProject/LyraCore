@@ -29,3 +29,16 @@ The revised recipe kills the source creature with 18761, opens the corpse and us
 The strict verdict includes [SMSG_PARTYKILLLOG](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp#L1020) after the supplied finisher. The first reference GUIDs appear in the results. Both recordings link the killer to the character and the victim to the hit and instant kill. Core omitted 501. The secondary column removes only this packet from the same comparison. All five still fail. When the victim stops attacking the player, [GetHealth() == 0](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp#L2347) sets [the last word in 324](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Packets/Combat.cpp#L80) to 1. Core sent 0.
 
 For 8333 all four sources of 20513 have static flag 32. The [Wind Stone script](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/scripts/kalimdor/silithus/silithus.cpp#L131) removes immunity and assigns the loot recipient after eight seconds. The direct spawn, direct spell, channel, longer observation and Silithus location attempts did not establish that path. The blocked row preserves the original draw.
+
+## Kill credit
+
+A single cast at each living target replaced the unsuccessful area casts. The adapter spaced the requests and placed fixtures far enough apart to survive the entire sequence. Both references and Core gave the full sequence of [409 counters](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L14479) and the receipt in each case.
+
+| Quest | Target entry and count |
+| --- | --- |
+| 245 | 539 × 15 |
+| 7828 | 2926 × 15, 2925 × 15 |
+| 5535 | 6116 × 6, 6117 × 6 |
+| 2980 | 5236 × 10, 5240 × 10, 5234 × 5 |
+
+The same 501 and 324 differences apply. None of the nine completed death recipes fails solely because of 501. The [preflight evidence](preflight.tsv) hashes filtered world rows as sorted compact JSON objects with sorted keys, ASCII escaping and a newline after each row.
