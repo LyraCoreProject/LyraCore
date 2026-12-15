@@ -54,6 +54,16 @@ fn instance_teardown_settles_open_loot_rolls_before_it_removes_their_items() {
         .expect("the spawned creature is in the run");
     shard.assert_call("debug_enter_instance", &[&WINNER.to_string(), "0"]);
 
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &[&WINNER.to_string(), &TEST_WOLF_ENTRY.to_string(), "3"],
+    );
+    let outside = || {
+        shard.query_rows(&format!("SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY} AND instance_id = 0")).len()
+    };
+    let outside_before = outside();
+    assert!(outside_before > 0);
+
     for (row, slot, roll) in [(900_101, 0, WON_ROLL), (900_102, 1, PASSED_ROLL)] {
         shard.insert_row(
             "game_corpse_loot",
@@ -109,6 +119,8 @@ fn instance_teardown_settles_open_loot_rolls_before_it_removes_their_items() {
     let held_before = jerky_held(&shard);
 
     shard.assert_call("debug_reap_instance", &[&run]);
+    assert!(wolves_in_run().is_empty());
+    assert_eq!(outside(), outside_before);
 
     assert_eq!(
         jerky_held(&shard),
