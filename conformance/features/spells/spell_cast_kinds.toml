@@ -3346,3 +3346,9 @@ rung = "durable_module"
 path = "module/tests/selected_unit_spell_targets.rs"
 function = "chain_heal_halves_the_healing_bonus_with_each_jump"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Direct heals report only health gained in SMSG_SPELLHEALLOG and disappear on full-health targets. SpellCaster::DealHeal reports the full roll to players, credits a healing totem's owner and returns only the gain for threat."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_heal"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/SpellCaster.cpp"
