@@ -2538,6 +2538,7 @@ path = "module/tests/conformance/item_loot.rs"
 function = "fissures_launch_at_the_object_and_report_the_damage_to_their_viewers"
 rung = "durable_module"
 
+# The GitHub run at fbd3897da passed the next six tests, including mount and food after the delivery wait fix.
 [[tests]]
 path = "module/tests/conformance/cast_rules.rs"
 function = "a_channel_starts_once_before_announcing_the_chain"
@@ -2566,4 +2567,14 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/interrupt_cast.rs"
 function = "channel_pushback_does_not_skip_a_pulse_due_on_the_same_update"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/native/spell.rs"
+function = "automatic_rank_selection_changes_only_the_private_result_id"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/cast_rules.rs"
+function = "a_downranked_buff_reports_the_requested_rank_on_cancel_and_success"
 rung = "durable_module"

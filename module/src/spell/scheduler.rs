@@ -45,7 +45,7 @@ pub(crate) fn fire_pending_cast(ctx: &ReducerContext, sched: PendingCast) {
             crate::native::pet::pet_refused(ctx, sched.caster_guid, refusal);
         }
         // The failed SMSG_CAST_RESULT names the refusing Gate (vmangos) and clears the cast bar.
-        crate::SpellCastEvent::insert(
+        crate::SpellCastEvent::insert_at(
             ctx,
             SpellCastEvent {
                 is_interrupted: true,
@@ -56,6 +56,9 @@ pub(crate) fn fire_pending_cast(ctx: &ReducerContext, sched: PendingCast) {
                     sched.spell_id,
                     SpellCastEventKind::Interrupt,
                 )
+            },
+            crate::native::spell::GoDelivery::Interrupted {
+                requested_spell: sched.extras.as_ref().and_then(|e| e.requested_spell),
             },
         );
     }

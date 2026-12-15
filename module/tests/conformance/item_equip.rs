@@ -1843,6 +1843,59 @@ fn a_later_ground_area_uses_the_point_ignored_by_the_first_spell() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_item_places_its_transmitted_object_at_the_advertised_point() {
+    use lyracore_shared::spell::taxonomy::E_SUMMON_OBJECT;
+    use wow_world_messages::vanilla::{
+        SpellCastTargets_SpellCastTargetFlags_DestLocation as Point, Vector3d,
+    };
+
+    let (shard, mut connection, guid, _) = fixture("item-transmitted-object");
+    two_spell_consumable(&shard, guid);
+    shard.insert_row(
+        "game_gameobject_template",
+        &[
+            ("entry", &19586),
+            ("type_id", &5),
+            ("name", &"Flying machine"),
+        ],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET visual_id = 1, range_yd = 30 WHERE spell_id = {USE}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET kind = {E_SUMMON_OBJECT}, p_0 = 19586 WHERE spell_id = {USE}"
+    ));
+    let at = &shard.query_rows(&format!(
+        "SELECT x, y, z FROM game_world_entity WHERE guid = {guid}"
+    ))[0];
+    let x = at["x"].parse::<f32>().unwrap() + 4.0;
+    let y = at["y"].parse::<f32>().unwrap() - 2.0;
+    let z = at["z"].parse::<f32>().unwrap();
+    let flags = SpellCastTargets_SpellCastTargetFlags::new_dest_location(Point {
+        destination: Vector3d { x, y, z },
+    });
+    let packets = request(&mut connection, 0xab, targeted_use_frame(23, 0, flags));
+    let point = [x, y, z]
+        .into_iter()
+        .flat_map(f32::to_le_bytes)
+        .collect::<Vec<_>>();
+    assert!(
+        packets
+            .iter()
+            .any(|(op, body)| *op == 306 && body.ends_with(&point)),
+        "{packets:?}"
+    );
+    let areas = shard.query_rows(&format!(
+        "SELECT x, y, z FROM game_gameobject WHERE template_entry = 19586"
+    ));
+    assert_eq!(areas.len(), 1, "{packets:?}");
+    for (axis, expected) in [("x", x), ("y", y), ("z", z)] {
+        assert_eq!(areas[0][axis].parse::<f32>().unwrap(), expected);
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_item_use_with_no_charges_left_answers_no_charges_remain_and_the_client_sees_each_charge() {
     let (shard, mut connection, guid, _) = fixture("item-use-no-charges");
     shard.assert_sql(&format!(

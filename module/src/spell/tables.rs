@@ -2266,6 +2266,7 @@ mod pending_cast_tests {
             extras: Some(crate::native::spell::CastExtras {
                 corpse: 5,
                 text: Some("saved".into()),
+                requested_spell: Some(42),
                 ..Default::default()
             }),
             cast_item: Some(9),
