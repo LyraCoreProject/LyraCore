@@ -709,3 +709,9 @@ rung = "durable_module"
 path = "module/src/items/inventory.rs"
 function = "saved_durability_respects_a_lower_maximum_without_repairing_wear"
 rung = "unit"
+
+[[known_gaps]]
+description = "At 1df2c36ff the weapon mask admits Fishing Pole 6256 without Fishing and rejects weapon subclass 11 even though it has no proficiency line. Player::CanUseItem checks Fishing independently of the explicit RequiredSkill on the template and checks Assassination for subclass 17."
+path = "module/src/items/inventory.rs"
+symbol = "has_proficiency"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Item.cpp#L698-L728"
