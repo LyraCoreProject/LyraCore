@@ -54,6 +54,19 @@ const SNAPSHOT_PVP: u32 = 1 << 31;
 // Two more snapshot-only bits carry the preferred tree plus one. Zero
 // preserves class matching for reports written before trees were included.
 const SNAPSHOT_TREE: u32 = 3 << 29;
+// A World reports temporary battleground membership to the Realm leader election.
+// Like the tree, this bit belongs only to the snapshot, never the wire flags.
+const SNAPSHOT_IN_BATTLE_RAID: u32 = 1 << 28;
+
+pub(crate) fn in_battle_raid(ctx: &ReducerContext, guid: u64) -> bool {
+    use super::realm_party::game_party_character;
+    ctx.db
+        .game_party_character()
+        .guid()
+        .find(guid)
+        .and_then(|c| c.stats)
+        .is_some_and(|s| s.player_flags & SNAPSHOT_IN_BATTLE_RAID != 0)
+}
 
 fn with_tree(flags: u32, tree: Option<u8>) -> u32 {
     let encoded = tree
@@ -64,6 +77,12 @@ fn with_tree(flags: u32, tree: Option<u8>) -> u32 {
 
 fn reported_tree(flags: u32) -> Option<u8> {
     (((flags & SNAPSHOT_TREE) >> 29) as u8).checked_sub(1)
+}
+
+pub(crate) fn battle_raid_changed(ctx: &ReducerContext, guid: u64) {
+    if crate::peer::realm_shard(ctx).is_some() && super::has_world_session(ctx, guid) {
+        super::realm_party::presence(ctx, guid, true);
+    }
 }
 
 pub(crate) fn talents_changed(ctx: &ReducerContext, guid: u64) {
@@ -233,6 +252,9 @@ pub(super) fn snapshot(ctx: &ReducerContext, guid: u64) -> Option<MemberEntity> 
                 entity.player_flags,
                 crate::meeting_stone::talent_tree(ctx, guid),
             );
+            if crate::battleground::raid::member(ctx, guid).is_some() {
+                entity.player_flags |= SNAPSHOT_IN_BATTLE_RAID;
+            }
             Some(entity)
         }
         _ => None,
@@ -307,7 +329,8 @@ impl MemberEntity {
             y: self.y,
             dead: self.dead,
             pvp: self.player_flags & SNAPSHOT_PVP != 0,
-            player_flags: self.player_flags & !(SNAPSHOT_PVP | SNAPSHOT_TREE),
+            player_flags: self.player_flags
+                & !(SNAPSHOT_PVP | SNAPSHOT_TREE | SNAPSHOT_IN_BATTLE_RAID),
             auras: auras(&self.auras),
             pet: self.pet.as_ref().map(|pet| codec::MemberPetEntity {
                 guid: pet.guid,
