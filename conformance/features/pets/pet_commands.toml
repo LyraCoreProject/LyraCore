@@ -7,6 +7,7 @@ replies = ["0x0138", "0x013C", "0x0179", "0x01DE", "0x02C6", "0x02FE", "0x0300",
 dependencies = []
 required_rungs = ["durable_module", "tier1", "conformance_audit", "real_client"]
 scenarios = ["pet_commands"]
+known_gaps = []
 prerequisites = ["Reimport spells for source dispel classification and health and power Aura types. Reimport dbc or gameobjects with the transport model tiles in VMANGOS_MMAPS or the client mmaps directory for deck routing.", "Reimport the spell family for Tainted Blood and Sacrifice to carry CAST_FLAG_PET_COMBAT_BUFF.", "Reimport pets for game_pet_create_spell and game_pet_level_stats. A Summon Pet entry without pet_levelstats uses its class stats at the owner’s level with the template multipliers.", "Training points, family passives and what a pet may learn need a `dbc` reimport for the creature family skill lines and the SkillLineAbility training point costs; owner pet Auras, the Stats of each level row and what a Hunter learns from its pet need a `pets` reimport; Beast Training needs a `spell` reimport that imports SPELL_EFFECT_LEARN_PET_SPELL aimed at the caster's pet."]
 
 [vmangos]
@@ -693,9 +694,3 @@ rung = "unit"
 path = "module/src/nav/random.rs"
 function = "a_deck_route_crosses_only_connected_model_polygons"
 rung = "unit"
-
-[[known_gaps]]
-description = "A cancellation addressed to a retained pet corpse receives no FEEDBACK_PET_DEAD even when the spell exists and the pet is on its owner's map."
-path = "module/src/native/pet.rs"
-symbol = "cancel_aura"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/SpellHandler.cpp"
