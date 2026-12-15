@@ -12,6 +12,8 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/src/items/exchange.rs", function = "restoring_an_attachment_checks_bank_and_carried_copies_before_merging", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/mail.rs", function = "taking_a_duplicate_unique_attachment_reports_the_inventory_limit", rung = "codec" },
     { path = "module/src/items/guids.rs", function = "copied_letters_use_the_classic_item_high_word_without_aliasing_legacy_items", rung = "unit" },
     { path = "module/src/native/realm_mail.rs", function = "the_remote_mailbox_limit_precedes_team_and_attachment_errors", rung = "unit" },
     { path = "module/src/native/realm_mail.rs", function = "excessive_cod_reaches_other_worlds_without_echoing_to_local_staff", rung = "unit" },
@@ -63,9 +65,3 @@ symbol = "WorldSession::HandleSendMail"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "At 1df2c36ff collecting a mailed item through store_snapshot can exceed MaxCount, including when another copy is in the bank. HandleMailTakeItem calls CanStoreItem before removing the attachment and returns the inventory error when it fails. An unbound Defias Mage Ring 1077 has MaxCount one."
-path = "module/src/items/exchange.rs"
-symbol = "ItemStoragePlan::restore"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L597-L674"

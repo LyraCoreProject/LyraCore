@@ -262,6 +262,7 @@ fn store_item_typed(
 }
 
 pub(crate) enum StoreRefusal {
+    CantCarryMore,
     InventoryFull,
     Refused(crate::Refusal),
 }
@@ -275,6 +276,7 @@ impl From<String> for StoreRefusal {
 impl From<StoreRefusal> for String {
     fn from(refusal: StoreRefusal) -> Self {
         match refusal {
+            StoreRefusal::CantCarryMore => ItemRefusal::CantCarryMore.as_tag().into(),
             StoreRefusal::InventoryFull => lyracore_shared::mail::INVENTORY_FULL.into(),
             StoreRefusal::Refused(refusal) => refusal.into(),
         }
@@ -366,6 +368,7 @@ pub(crate) fn store_snapshot(
     snapshot: &ItemSnapshot,
 ) -> Result<(), StoreRefusal> {
     let store_refusal = |refusal: ActionRefusal| match refusal.kind {
+        crate::actor::ActionRefusalKind::DuplicateItem => StoreRefusal::CantCarryMore,
         crate::actor::ActionRefusalKind::InventoryFull => StoreRefusal::InventoryFull,
         _ => StoreRefusal::Refused(String::from(refusal).into()),
     };
