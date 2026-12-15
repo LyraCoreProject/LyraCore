@@ -518,6 +518,20 @@ pub fn debug_stage_loot_roll_fixture(ctx: &ReducerContext) -> Result<(), String>
     Ok(())
 }
 
+impl LootRollVote {
+    fn cast(&mut self, vote: u8, now: i64, deadline: i64) -> Result<(), &'static str> {
+        if now >= deadline {
+            return Err("roll expired");
+        }
+        if self.voted {
+            return Err("already voted");
+        }
+        self.voted = true;
+        self.vote = vote;
+        Ok(())
+    }
+}
+
 pub(crate) fn cast_vote_on(
     ctx: &ReducerContext,
     corpse_guid: u64,
@@ -541,11 +555,10 @@ pub(crate) fn cast_vote_on(
         .filter(&roll.id)
         .find(|v| v.voter_guid == voter_guid)
         .ok_or_else(|| refused(LootRefusal::RollUnavailable, "voter is not on this roll"))?;
-    if my_vote.voted {
-        return Err(refused(LootRefusal::RollUnavailable, "already voted").into());
-    }
-    my_vote.voted = true;
-    my_vote.vote = vote;
+    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+    my_vote
+        .cast(vote, now, roll.deadline_micros)
+        .map_err(|detail| refused(LootRefusal::RollUnavailable, detail))?;
     votes.id().update(my_vote);
 
     let all: Vec<LootRollVote> = votes.by_roll().filter(&roll.id).collect();
@@ -1090,6 +1103,24 @@ mod tests {
             (group.loot_method, group.loot_threshold),
             (loot_method::GROUP, 2)
         );
+    }
+
+    #[test]
+    fn a_late_need_cannot_beat_greed_while_the_roll_awaits_cleanup() {
+        let mut ballot = LootRollVote {
+            id: 1,
+            roll_id: 2,
+            voter_guid: 3,
+            voted: false,
+            vote: vote_kind::PASS,
+            rolled: 0,
+        };
+        let mut on_time = ballot.clone();
+        assert!(on_time.cast(vote_kind::GREED, 999, 1_000).is_ok());
+        assert!(ballot.cast(vote_kind::NEED, 1_000, 1_000).is_err());
+        assert!(ballot.cast(vote_kind::NEED, 1_001, 1_000).is_err());
+        assert!(!ballot.voted);
+        assert_eq!(contending_tier(&[on_time.vote, ballot.vote]), vec![0]);
     }
 
     #[test]

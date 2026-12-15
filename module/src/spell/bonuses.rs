@@ -96,6 +96,92 @@ fn restricted_crit_matches_its_cast_weapon_and_never_counts_a_talent_twice() {
     assert!(crit_source_matches(4, RANGED, || Some(4)));
 }
 
+pub(crate) fn flag_multiplier(ctx: &ReducerContext, guid: u64, source: i32) -> f32 {
+    flag_product(auras_on(ctx, guid), source)
+}
+
+fn flag_product(auras: impl Iterator<Item = Aura>, source: i32) -> f32 {
+    auras
+        .filter(|a| a.eff_kind == super::A_FLAG && a.eff_p1 == source)
+        .map(|a| (100.0 + amount(&a) as f32) / 100.0)
+        .product()
+}
+
+pub(crate) fn spirit_power(ctx: &ReducerContext, guid: u64, school: u8, healing: bool) -> i32 {
+    let mut spirit = None;
+    auras_on(ctx, guid)
+        .filter(|a| {
+            a.eff_kind == super::A_FLAG
+                && if healing {
+                    a.eff_p1 == 175
+                } else {
+                    a.eff_p1 == 174 && a.eff_p0 & i32::from(school) != 0
+                }
+        })
+        .map(|a| {
+            let stat = *spirit.get_or_insert_with(|| {
+                ctx.db
+                    .game_world_entity()
+                    .guid()
+                    .find(guid)
+                    .filter(|u| u.is_player())
+                    .map_or(0, |u| u.spirit)
+            });
+            (stat as f32 * amount(&a) as f32 / 100.0) as i32
+        })
+        .sum()
+}
+
+fn shatter_bonus(script: i32) -> i32 {
+    match script {
+        849 => 10,
+        910..=913 => 20 + (script - 910) * 10,
+        _ => 0,
+    }
+}
+
+fn incoming_crit(a: &Aura, school: u8) -> i32 {
+    if a.eff_kind == super::A_FLAG && a.eff_p1 == 179 && a.eff_p0 & i32::from(school) != 0 {
+        amount(a)
+    } else {
+        0
+    }
+}
+
+pub(crate) fn target_crit_bonus(
+    ctx: &ReducerContext,
+    hdr: &Spell,
+    caster: u64,
+    target: u64,
+) -> f32 {
+    if !hdr.is_negative {
+        return 0.0;
+    }
+    let mut chance = 0;
+    let mut frozen = false;
+    for a in auras_on(ctx, target) {
+        chance += incoming_crit(&a, hdr.school_mask);
+        if hdr.family_name == 3
+            && a.eff_kind == super::A_CONTROL
+            && matches!(a.eff_p1 & super::control::SOURCE_AURA_MASK, 12 | 26)
+        {
+            frozen |= ctx
+                .db
+                .game_spell()
+                .spell_id()
+                .find(a.spell_id)
+                .is_some_and(|s| s.school_mask & 16 != 0);
+        }
+    }
+    if frozen {
+        chance += auras_on(ctx, caster)
+            .filter(|a| a.eff_kind == super::A_FLAG && a.eff_p1 == 112)
+            .map(|a| shatter_bonus(a.eff_p0))
+            .sum::<i32>();
+    }
+    chance as f32
+}
+
 pub(crate) fn damage_power(ctx: &ReducerContext, guid: u64, school: u8) -> i32 {
     auras_on(ctx, guid)
         .filter(|aura| {
@@ -158,12 +244,19 @@ pub(crate) fn weapon_strike_bonus(
 fn weapon_damage_mods(ctx: &ReducerContext, unit: &crate::WorldEntity, slot: u8) -> (i32, f32) {
     let mut flat = 0;
     let mut multiplier = 1.0;
-    for aura in auras_on(ctx, unit.guid).filter(|aura| {
-        matches!(
+    for aura in auras_on(ctx, unit.guid) {
+        if aura.eff_kind == super::A_FLAG
+            && aura.eff_p1 == 122
+            && slot == crate::items::equip_slot::OFFHAND
+        {
+            multiplier *= (100.0 + amount(&aura) as f32) / 100.0;
+        }
+        if !matches!(
             aura.eff_kind,
             A_MOD_DAMAGE_DONE_FLAT | A_MOD_DAMAGE_DONE_PCT
-        )
-    }) {
+        ) {
+            continue;
+        }
         let Some(header) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
             continue;
         };
@@ -213,6 +306,8 @@ pub(crate) fn slaying_power(ctx: &ReducerContext, caster: u64, target: u64, rang
 
 // SpellCaster::MeleeDamageBonusDone and SpellDamageBonusDone select the same Auras.
 pub(crate) struct CreatureBonus {
+    crit_percent: i32,
+    pub(crate) crit_multiplier: f32,
     flat: f32,
     spell_power: f32,
     melee_power: i32,
@@ -222,6 +317,8 @@ pub(crate) struct CreatureBonus {
 
 impl CreatureBonus {
     pub(crate) const NONE: Self = Self {
+        crit_percent: 0,
+        crit_multiplier: 1.0,
         flat: 0.0,
         spell_power: 0.0,
         melee_power: 0,
@@ -229,7 +326,11 @@ impl CreatureBonus {
         multiplier: 1.0,
     };
 
-    fn of(ctx: &ReducerContext, caster: u64, target: u64) -> Self {
+    pub(crate) fn white_crit(&self, base: u32) -> u32 {
+        (base as f32 * ((200.0 + self.crit_percent as f32) / 100.0)) as u32
+    }
+
+    pub(crate) fn of(ctx: &ReducerContext, caster: u64, target: u64) -> Self {
         let mask = std::cell::OnceCell::new();
         Self::from_auras(auras_on(ctx, caster), || {
             *mask.get_or_init(|| target_mask(ctx, target))
@@ -239,7 +340,8 @@ impl CreatureBonus {
     fn from_auras(auras: impl Iterator<Item = Aura>, mask: impl Fn() -> u32) -> Self {
         let mut bonus = Self::NONE;
         for aura in auras.filter(|aura| {
-            aura.eff_kind == super::A_FLAG && matches!(aura.eff_p1, 59 | 102 | 131 | 168 | 180)
+            aura.eff_kind == super::A_FLAG
+                && matches!(aura.eff_p1, 59 | 102 | 131 | 168 | 169 | 180)
         }) {
             if aura.eff_p0 as u32 & mask() == 0 {
                 continue;
@@ -249,6 +351,10 @@ impl CreatureBonus {
                 102 => bonus.melee_power += amount(&aura),
                 131 => bonus.ranged_power += amount(&aura),
                 168 => bonus.multiplier *= (100 + amount(&aura)) as f32 / 100.0,
+                169 => {
+                    bonus.crit_percent += amount(&aura);
+                    bonus.crit_multiplier *= (100.0 + amount(&aura) as f32) / 100.0;
+                }
                 180 => bonus.spell_power += amount(&aura) as f32,
                 _ => unreachable!(),
             }
@@ -863,6 +969,27 @@ mod tests {
         assert_eq!(healing_percent([-20, -50, 10, 25].into_iter()), 0.625);
         assert_eq!(healing_percent([-100, 50].into_iter()), 0.);
     }
+    #[test]
+    fn combat_flags_distinguish_slots_schools_stacks_and_shatter_ranks() {
+        let flag = |source, points| Aura {
+            eff_kind: super::super::A_FLAG,
+            ..attack_aura(16, source, points)
+        };
+        assert_eq!(
+            flag_product([flag(150, 25), flag(136, 20)].into_iter(), 150),
+            1.25
+        );
+        assert_eq!(flag_product([flag(122, 50)].into_iter(), 136), 1.0);
+        let mut chill = flag(179, 2);
+        chill.stacks = 5;
+        assert_eq!(incoming_crit(&chill, 16), 10);
+        assert_eq!(incoming_crit(&chill, 4), 0);
+        assert_eq!(
+            [849, 910, 911, 912, 913, 914].map(shatter_bonus),
+            [10, 20, 30, 40, 50, 0]
+        );
+    }
+
     fn attack_aura(eff_p0: i32, eff_p1: i32, amount: i32) -> Aura {
         Aura {
             id: 0,

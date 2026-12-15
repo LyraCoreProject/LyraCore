@@ -555,6 +555,8 @@ pub struct SpellScriptTarget {
     pub target_type: u8,
     pub target_entry: u32,
     pub inverse_effect_mask: u32,
+    #[default(0)]
+    pub condition_id: u32,
 }
 
 // Implicit targets that share a target kind but use a distinct centre or player leeway.

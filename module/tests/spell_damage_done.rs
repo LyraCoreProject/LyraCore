@@ -320,6 +320,10 @@ fn a_judgement_under_seal_of_command_lands_its_judgement_of_command_and_ends_the
 
 fn land_stun(shard: &Standalone, wolf: u64) {
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    cast_stun(shard, wolf);
+}
+
+fn cast_stun(shard: &Standalone, wolf: u64) {
     shard.assert_call(
         "debug_cast_at",
         &["1", &STUN.to_string(), &wolf.to_string()],
@@ -635,5 +639,244 @@ fn learning_the_seal_that_succeeds_another_moves_the_bar_button_to_it() {
         damage_from(&shard, wolf, JUDGEMENT),
         RIGHTEOUSNESS_DAMAGE as u32,
         "Judgement under the Seal that remains casts Judgement of Righteousness"
+    );
+}
+
+fn flag(shard: &Standalone, source: i32, misc: i32, points: i32) -> u32 {
+    let id = 5_094_000 + source as u32;
+    self_aura(
+        shard,
+        id,
+        &format!("Source aura {source}"),
+        lyracore_shared::spell::taxonomy::A_FLAG,
+        points,
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET p_0 = {misc}, p_1 = {source} WHERE spell_id = {id}"
+    ));
+    id
+}
+
+fn apply_flag(shard: &Standalone, unit: u64, spell: u32) {
+    shard.assert_call("debug_force_cast", &[&unit.to_string(), &spell.to_string()]);
+}
+
+fn unit_health(shard: &Standalone, unit: u64) -> u32 {
+    support::number(
+        &shard.query_rows(&format!(
+            "SELECT health FROM game_world_entity WHERE guid = {unit}"
+        ))[0],
+        "health",
+    )
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn spirit_and_outgoing_healing_change_landed_damage_and_healing() {
+    use lyracore_shared::spell::taxonomy::E_HEAL;
+    const HEAL: u32 = 5_094_300;
+    let (shard, wolf) = stage();
+    self_aura(&shard, HEAL, "Direct heal", E_HEAL, 100);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_flags = {CAST_FLAG_CANNOT_CRIT} WHERE spell_id = {HEAL}"
+    ));
+    for id in [RIGHTEOUSNESS, HEAL] {
+        shard.assert_sql(&format!(
+            "UPDATE game_spell_effect SET bonus_coefficient = 1 WHERE spell_id = {id}"
+        ));
+    }
+    let heal = || {
+        shard.assert_sql("UPDATE game_world_entity SET health = 100, max_health = 1000, spirit = 100 WHERE guid = 1");
+        apply_flag(&shard, PLAYER, HEAL);
+        unit_health(&shard, PLAYER) - 100
+    };
+    assert_eq!(heal(), 100);
+    let base = damage_from(&shard, wolf, RIGHTEOUSNESS);
+    apply_flag(&shard, PLAYER, flag(&shard, 174, HOLY, 20));
+    assert_eq!(damage_from(&shard, wolf, RIGHTEOUSNESS), base + 20);
+    assert_eq!(heal(), 100);
+    apply_flag(&shard, PLAYER, flag(&shard, 175, 0, 20));
+    assert_eq!(heal(), 120);
+    apply_flag(&shard, PLAYER, flag(&shard, 136, 0, 25));
+    assert_eq!(heal(), 150);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn frost_crit_requires_the_chill_stacks_or_a_frozen_shatter_target() {
+    let (shard, wolf) = stage();
+    command_fixture(&shard);
+    let flags = CAST_FLAG_ALWAYS_HIT | CAST_FLAG_IGNORE_RESISTANCES;
+    shard.assert_sql(&format!("UPDATE game_spell SET school_mask = 16, family_name = 3, cast_flags = {flags} WHERE spell_id = {RIGHTEOUSNESS}"));
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET school_mask = 16 WHERE spell_id = {STUN}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET p_1 = 12 WHERE spell_id = {STUN}"
+    ));
+    shard.insert_row(
+        "game_conformance_held_spell_draw",
+        &[
+            ("caster_guid", &PLAYER),
+            ("target_guid", &wolf),
+            ("draw", &(1u32 << 30)),
+        ],
+    );
+    let hit = || damage_from(&shard, wolf, RIGHTEOUSNESS);
+    let normal = hit();
+    assert_eq!(normal, 50);
+    // Two 15-point stacks cross the held 25% roll. One stack does not.
+    let chill = flag(&shard, 179, 16, 15);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET max_stacks = 5 WHERE spell_id = {chill}"
+    ));
+    apply_flag(&shard, wolf, chill);
+    assert_eq!(hit(), normal);
+    apply_flag(&shard, wolf, chill);
+    assert_eq!(hit(), 75);
+    shard.assert_call(
+        "debug_shed_spell_auras",
+        &[&wolf.to_string(), &chill.to_string()],
+    );
+    // Start the clock before applying Shatter so its ten-minute duration spans the stun.
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let shatter = flag(&shard, 112, 913, 0);
+    apply_flag(&shard, PLAYER, shatter);
+    assert_eq!(hit(), normal);
+    cast_stun(&shard, wolf);
+    assert_eq!(aura_count(&shard, PLAYER, shatter), 1);
+    assert_eq!(hit(), 75);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn universal_reflection_returns_the_hit_and_barkskin_removes_its_linked_aura() {
+    let (shard, wolf) = stage();
+    shard.assert_sql("UPDATE game_world_entity SET godmode = false, health = 1000, max_health = 1000 WHERE guid = 1");
+    apply_flag(&shard, wolf, flag(&shard, 28, 0, 100));
+    assert_eq!(damage_from(&shard, wolf, RIGHTEOUSNESS), 0);
+    assert_eq!(unit_health(&shard, PLAYER), 950);
+    let parent = flag(&shard, 192, DAMAGE_DONE_BUFF as i32, 0);
+    apply_flag(&shard, PLAYER, parent);
+    assert_eq!(aura_count(&shard, PLAYER, DAMAGE_DONE_BUFF), 1);
+    shard.assert_call("debug_shed_spell_auras", &["1", &parent.to_string()]);
+    assert_eq!(aura_count(&shard, PLAYER, DAMAGE_DONE_BUFF), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn offhand_specialization_and_shield_block_value_scale_their_own_hand() {
+    use lyracore_package_delta::fixture_ids::FIXTURE_BLADE;
+    let (shard, wolf) = stage();
+    shard.assert_sql(&format!("UPDATE game_item_template SET damage_min = 40, damage_max = 40, inventory_type = 13 WHERE entry = {FIXTURE_BLADE}"));
+    shard.assert_call("debug_equip_offhand", &["1", &FIXTURE_BLADE.to_string()]);
+    let swing = |attacker: u64, defender: u64, key: &str, column: &str| -> u32 {
+        shard.assert_call(
+            "debug_compute_swing",
+            &[&attacker.to_string(), &defender.to_string()],
+        );
+        support::number(
+            &shard.query_rows(&format!(
+                "SELECT * FROM game_debug_readout WHERE key = '{key}'"
+            ))[0],
+            column,
+        )
+    };
+    let off = || swing(PLAYER, wolf, "offhand_swing", "base_min");
+    let main = || swing(PLAYER, wolf, "swing", "base_min");
+    let (before, primary) = (off(), main());
+    assert!(before > 0);
+    apply_flag(&shard, PLAYER, flag(&shard, 122, 0, 100));
+    assert!((before * 2..=before * 2 + 1).contains(&off()));
+    assert_eq!(main(), primary);
+    shard.assert_sql(&format!("UPDATE game_item_template SET class = 4, subclass = 6, inventory_type = 14, block_value = 20 WHERE entry = {FIXTURE_BLADE}"));
+    shard.assert_sql("UPDATE game_world_entity SET unit_bytes_2 = 1, strength = 20 WHERE guid = 1");
+    let block = || swing(wolf, PLAYER, "swing", "block_value");
+    let value = block();
+    assert_eq!(value, 20, "shield + strength / 20 - 1");
+    apply_flag(&shard, PLAYER, flag(&shard, 150, 0, 50));
+    assert_eq!(block(), value * 3 / 2);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn slaying_scales_matching_crits_and_critical_threat_uses_the_school_mask() {
+    let (shard, wolf) = stage();
+    let flags = CAST_FLAG_ALWAYS_HIT | CAST_FLAG_IGNORE_RESISTANCES;
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_flags = {flags} WHERE spell_id = {RIGHTEOUSNESS}"
+    ));
+    shard.insert_row(
+        "game_conformance_held_spell_draw",
+        &[
+            ("caster_guid", &PLAYER),
+            ("target_guid", &wolf),
+            ("draw", &0u32),
+        ],
+    );
+    apply_flag(&shard, wolf, flag(&shard, 179, HOLY, 100));
+    apply_flag(&shard, PLAYER, flag(&shard, 169, 1, 20));
+    apply_flag(&shard, PLAYER, flag(&shard, 183, HOLY, -25));
+    let threat = || -> i64 {
+        shard
+            .query_rows(&format!(
+                "SELECT threat FROM game_threat WHERE creature_guid = {wolf} AND source_guid = 1"
+            ))
+            .first()
+            .map_or(0, |r| support::number(r, "threat"))
+    };
+    let before = threat();
+    assert_eq!(damage_from(&shard, wolf, RIGHTEOUSNESS), 90);
+    assert_eq!(threat() - before, 67);
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET creature_type = 7 WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    assert_eq!(damage_from(&shard, wolf, RIGHTEOUSNESS), 75);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn mechanical_patch_heals_a_living_machine() {
+    use lyracore_shared::spell::taxonomy::{E_SCRIPTED, MECHANICAL_TYPE, T_TARGET_ALLY};
+    let (shard, wolf) = stage();
+    let faction = shard.query_rows("SELECT faction_template FROM game_world_entity WHERE guid = 1")
+        [0]["faction_template"]
+        .clone();
+    shard.assert_sql(&format!("UPDATE game_creature_template SET creature_type = {MECHANICAL_TYPE} WHERE entry = {TEST_WOLF_ENTRY}"));
+    shard.assert_sql(&format!("UPDATE game_world_entity SET faction_template = {faction}, health = 100, max_health = 1000 WHERE guid = {wolf}"));
+    self_aura(&shard, 15057, "Mechanical Patch Kit", E_SCRIPTED, 700);
+    shard.assert_sql("UPDATE game_spell SET range_yd = 10 WHERE spell_id = 15057");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET p_1 = 75, target = {T_TARGET_ALLY} WHERE spell_id = 15057"
+    ));
+    shard.assert_call("debug_cast_at", &["1", "15057", &wolf.to_string()]);
+    assert_eq!(unit_health(&shard, wolf), 800);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn death_item_auras_grant_one_shard_and_a_separate_capture_item() {
+    use lyracore_package_delta::fixture_ids::FIXTURE_JERKY;
+    use lyracore_shared::spell::taxonomy::A_FLAG;
+    let (shard, wolf) = stage();
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET level = 60 WHERE guid = {wolf}"
+    ));
+    for (id, item) in [(5094111, 6265), (5094112, 6265), (5094113, FIXTURE_JERKY)] {
+        self_aura(&shard, id, &format!("Death reward {id}"), A_FLAG, 1);
+        shard.assert_sql(&format!("UPDATE game_spell SET range_yd = 10, is_negative = true, cast_flags = {CAST_FLAG_ALWAYS_HIT} WHERE spell_id = {id}"));
+        shard.assert_sql(&format!("UPDATE game_spell_effect SET p_0 = {item}, p_1 = 86, target = {T_TARGET_ENEMY} WHERE spell_id = {id}"));
+        shard.assert_call("debug_cast_at", &["1", &id.to_string(), &wolf.to_string()]);
+        assert_eq!(aura_count(&shard, wolf, id), 1);
+    }
+    let held = |entry: u32| -> u32 {
+        shard.query_rows(&format!("SELECT stack_count FROM game_item_instance WHERE owner_guid = 1 AND entry = {entry}")).iter().map(|r|support::number::<u32>(r,"stack_count")).sum()
+    };
+    let before = (held(6265), held(FIXTURE_JERKY));
+    shard.assert_call("debug_apply_damage", &[&wolf.to_string(), "10", "1"]);
+    shard.assert_call("debug_kill_creature", &["1", &wolf.to_string()]);
+    assert_eq!(
+        (held(6265), held(FIXTURE_JERKY)),
+        (before.0 + 1, before.1 + 1)
     );
 }

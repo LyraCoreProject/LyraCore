@@ -32,12 +32,12 @@ use crate::spell::{
     CAST_FLAG_COMBO_FINISHER, CAST_FLAG_INCAP_OPENER, CAST_FLAG_REQ_BEHIND, CAST_FLAG_REQ_DAGGER,
     CAST_FLAG_REQ_OVERPOWER, CAST_FLAG_REQ_REVENGE, CAST_FLAG_REQ_STEALTH, CAST_FLAG_WEAPON_PROCS,
     E_BLINK, E_CREATE_ITEM, E_DAMAGE, E_DISTRACT, E_DUEL, E_ENCHANT_ITEM_TEMPORARY,
-    E_FINISHER_DAMAGE, E_INTERRUPT, E_NEXT_SWING, E_SCRIPTED, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE,
-    E_TAME_CREATURE, E_WEAPON_STRIKE, HUMANOID_TYPE, KIND_AURA_BIT, SPELLMOD_OP_CASTING_TIME,
-    SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE,
-    T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER,
-    T_GROUND_AREA_AT_TARGET_POSITION, T_PARTY_AREA, T_RAID_AREA, T_TARGET_ALLY, T_TARGET_ANY,
-    T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
+    E_FINISHER_DAMAGE, E_INTERRUPT, E_NEXT_SWING, E_PICKPOCKET, E_SCRIPTED, E_SUMMON_GUARDIANS,
+    E_SUMMON_HOSTILE, E_TAME_CREATURE, E_WEAPON_STRIKE, HUMANOID_TYPE, KIND_AURA_BIT,
+    SPELLMOD_OP_CASTING_TIME, SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT, T_AREA_ALLY,
+    T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY, T_GROUND_AREA,
+    T_GROUND_AREA_AT_CASTER, T_GROUND_AREA_AT_TARGET_POSITION, T_PARTY_AREA, T_RAID_AREA,
+    T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
 };
 use crate::{
     game_aura, game_global_cooldown, game_pending_cast, game_school_lockout, game_spell,
@@ -217,7 +217,6 @@ fn resolve_in_pass(
     let CastRequest {
         caster_guid,
         spell_id,
-        target_guid,
         ..
     } = *request;
     let (hdr, effects) = (&spell.header, spell.effects.as_slice());
@@ -310,6 +309,7 @@ fn resolve_in_pass(
         crate::spell::control::break_auras_on_cast_completion(ctx, caster_guid, hdr);
     }
 
+    let target_guid = launched.row.target_guid;
     let target_miss = launched.row.miss_info;
     run_spell_effects(
         ctx,
@@ -1400,10 +1400,14 @@ impl<'a> CastTargets<'a> {
     }
 
     /// Admits every target the effects select now, before any effect changes the world.
-    fn settle(&mut self, target_guid: u64, dest: Option<(f32, f32, f32)>) {
+    fn settle(&mut self, target_guid: u64, dest: Option<(f32, f32, f32)>, redirected: bool) {
         let spell = self.spell;
         for e in &spell.effects {
-            let mut units = self.select(e, target_guid, dest);
+            let mut units = if redirected && e.target == T_CHAIN_ENEMY {
+                vec![target_guid]
+            } else {
+                self.select(e, target_guid, dest)
+            };
             units.retain(|&target| {
                 let accepted = (target == self.caster_guid
                     || crate::pass::unit(self.ctx, target).is_none_or(|unit| {
@@ -1783,6 +1787,78 @@ fn cast_packet_target(ctx: &ReducerContext, request: &CastRequest) -> u64 {
         })
 }
 
+fn can_ground(hdr: &Spell) -> bool {
+    const NO_REDIRECTION: u32 = 0x8;
+    const SUPPRESS_TARGET_PROCS: u32 = 0x20000;
+    const ABILITY: u32 = 0x10;
+    const POISON: u8 = 4;
+    (hdr.damage_class == 1 || hdr.visual_id == 7250)
+        && hdr.dispel_type != POISON
+        && hdr.attributes & ABILITY == 0
+        && hdr.attributes_ex & NO_REDIRECTION == 0
+        && hdr.attributes_ex_3 & SUPPRESS_TARGET_PROCS == 0
+}
+
+fn magnet_target(ctx: &ReducerContext, spell: &LoadedSpell, request: &CastRequest) -> Option<u64> {
+    if request.target_guid == 0
+        || !can_ground(&spell.header)
+        || !spell
+            .effects
+            .iter()
+            .any(|e| matches!(e.target, T_TARGET_ENEMY | T_CHAIN_ENEMY))
+    {
+        return None;
+    }
+    for aura in crate::spell::auras_on(ctx, request.target_guid).filter(|a| {
+        a.eff_kind == A_FLAG
+            && a.eff_p1 == 96
+            && a.caster_guid != a.target_guid
+            && a.expires_at > crate::time::now(ctx)
+    }) {
+        let entities = ctx.db.game_world_entity();
+        let caster = entities.guid().find(request.caster_guid)?;
+        let Some(unit) = entities.guid().find(aura.caster_guid) else {
+            continue;
+        };
+        if unit.dead
+            || unit.is_flying()
+            || (caster.map_id, caster.instance_id) != (unit.map_id, unit.instance_id)
+            || (!unit.is_player()
+                && spell.header.attributes_ex_3 & SPELL_ATTR_EX3_ONLY_ON_PLAYER != 0)
+            || !super::targeting::gm_allows_spell(ctx, &unit, &spell.header)
+            || check_targeted_los(ctx, &caster, spell, unit.guid).is_err()
+        {
+            continue;
+        }
+        crate::spell::area_aura::spend_magnet(ctx, aura);
+        return Some(unit.guid);
+    }
+    None
+}
+
+#[test]
+fn grounding_accepts_magic_and_the_visual_exception_but_excludes_poison_and_abilities() {
+    let mut hdr = Spell::blank(133, "Fireball");
+    hdr.damage_class = 1;
+    assert!(can_ground(&hdr));
+    hdr.dispel_type = 4;
+    assert!(!can_ground(&hdr));
+    hdr.dispel_type = 0;
+    hdr.attributes = 0x10;
+    assert!(!can_ground(&hdr));
+    hdr.attributes = 0;
+    hdr.attributes_ex = 8;
+    assert!(!can_ground(&hdr));
+    hdr.attributes_ex = 0;
+    hdr.attributes_ex_3 = 0x20000;
+    assert!(!can_ground(&hdr));
+    hdr.attributes_ex_3 = 0;
+    hdr.damage_class = 0;
+    assert!(!can_ground(&hdr));
+    hdr.visual_id = 7250;
+    assert!(can_ground(&hdr));
+}
+
 /// Settles the cast's targets and sends its GO. Call it after the last Refusal.
 fn launch_cast<'a>(
     ctx: &'a ReducerContext,
@@ -1792,11 +1868,13 @@ fn launch_cast<'a>(
 ) -> Launched<'a> {
     let hdr = &spell.header;
     let mut targets = CastTargets::new(ctx, spell, request, origin);
-    targets.settle(request.target_guid, request.dest);
+    let magnet = magnet_target(ctx, spell, request);
+    let target_guid = magnet.unwrap_or(request.target_guid);
+    targets.settle(target_guid, request.dest, magnet.is_some());
     let row = SpellCastEvent {
-        target_guid: cast_packet_target(ctx, request),
+        target_guid: magnet.unwrap_or_else(|| cast_packet_target(ctx, request)),
         is_completion: origin.is_completion(),
-        miss_info: targets.miss_info(request.target_guid),
+        miss_info: targets.miss_info(target_guid),
         cooldown_ms: hdr.cooldown_ms,
         client_initiated: request.client_initiated,
         ..SpellCastEvent::signal(
@@ -1873,6 +1951,10 @@ fn run_spell_effects(
         pending_go,
         batching,
     } = launched;
+    let request = &CastRequest {
+        target_guid: launch.target_guid,
+        ..*request
+    };
     let (caster_guid, target_guid) = (request.caster_guid, request.target_guid);
     let effect_caster = request.original_caster.unwrap_or(caster_guid);
     let (level, dest) = (request.level, request.dest);
@@ -2555,9 +2637,12 @@ impl HitTable {
     /// A queued strike rolls when its swing fires.
     fn of(hdr: &Spell, effects: &[SpellEffect]) -> Option<Self> {
         let harmful = hdr.negative()
-            || effects
-                .iter()
-                .any(|e| matches!(e.kind, E_DAMAGE | E_WEAPON_STRIKE | E_FINISHER_DAMAGE));
+            || effects.iter().any(|e| {
+                matches!(
+                    e.kind,
+                    E_DAMAGE | E_WEAPON_STRIKE | E_FINISHER_DAMAGE | E_PICKPOCKET
+                )
+            });
         if !harmful || queues_next_swing(effects) {
             return None;
         }
@@ -2596,8 +2681,9 @@ fn reflects(
     }
     let chance: i32 = crate::spell::auras_on(ctx, target)
         .filter(|a| {
-            a.eff_kind == lyracore_shared::spell::taxonomy::A_REFLECT_SCHOOL
-                && a.eff_p0 & i32::from(hdr.school_mask) != 0
+            ((a.eff_kind == lyracore_shared::spell::taxonomy::A_REFLECT_SCHOOL
+                && a.eff_p0 & i32::from(hdr.school_mask) != 0)
+                || (a.eff_kind == crate::spell::A_FLAG && a.eff_p1 == 28))
                 && a.expires_at > crate::time::now(ctx)
         })
         .map(|a| crate::modifiers::AuraAmount::from(&a).total())
@@ -3514,19 +3600,6 @@ fn check_cast_gates(
         target: target.as_ref(),
     };
     cast_gate_order(run).try_for_each(|gate| check.gate(gate))?;
-    if spell
-        .effects
-        .iter()
-        .any(|effect| effect.kind == crate::spell::E_PICKPOCKET)
-    {
-        check_pickpocket(check.target, |entry| {
-            ctx.db
-                .game_creature_template()
-                .entry()
-                .find(entry)
-                .is_some_and(|row| row.pickpocket_loot_id != 0)
-        })?;
-    }
     check_hunter_reaction(
         caster,
         request.spell_id,
@@ -3556,7 +3629,8 @@ fn check_pickpocket(
     target: Option<&WorldEntity>,
     has_pockets: impl FnOnce(u32) -> bool,
 ) -> Result<(), CastGateRefusal> {
-    let Some(creature) = target.filter(|unit| !unit.is_player() && !unit.has_character_owner())
+    let Some(creature) =
+        target.filter(|unit| !unit.dead && !unit.is_player() && !unit.has_character_owner())
     else {
         return Err(CastGateRefusal::new(
             CastRefusalKind::BadTargets,
@@ -4539,6 +4613,42 @@ fn check_target_faction(
     target_guid: u64,
     spell_id: u32,
 ) -> Result<(), CastGateRefusal> {
+    if effects.iter().any(|e| e.kind == E_SCRIPTED && e.p1 == 75)
+        && !other.is_some_and(|u| {
+            !u.dead
+                && !u.is_player()
+                && ctx
+                    .db
+                    .game_creature_template()
+                    .entry()
+                    .find(u.entry)
+                    .is_some_and(|t| {
+                        t.creature_type == lyracore_shared::spell::taxonomy::MECHANICAL_TYPE
+                    })
+        })
+    {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::BadTargets,
+            "expected a living mechanical target",
+        ));
+    }
+    if effects
+        .iter()
+        .any(|effect| effect.kind == E_SCRIPTED && effect.p1 == 95)
+    {
+        crate::professions::skinning_target(ctx, caster.guid, target_guid).map_err(|_| {
+            CastGateRefusal::other(CastRefusalReason::BadTargets, "not a skinnable corpse")
+        })?;
+    }
+    if effects.iter().any(|effect| effect.kind == E_PICKPOCKET) {
+        check_pickpocket(other, |entry| {
+            ctx.db
+                .game_creature_template()
+                .entry()
+                .find(entry)
+                .is_some_and(|t| t.pickpocket_loot_id != 0)
+        })?;
+    }
     super::execute::check_target(ctx, spell_id, target_guid)?;
     // Target kinds determine faction eligibility; is_negative only describes aura polarity.
     if target_guid == caster.guid {
@@ -4815,6 +4925,19 @@ fn check_effect_data(
     spell: &LoadedSpell,
 ) -> Result<(), CastGateRefusal> {
     let (spell_id, effects) = (spell.header.spell_id, spell.effects.as_slice());
+    // CheckScriptTargeting makes nearby object targets optional except for these quest spells.
+    if matches!(spell_id, 15958 | 16447 | 24973)
+        && effects.iter().any(|e| {
+            e.kind == E_SCRIPTED
+                && e.p1 == 86
+                && super::targeting::activation_target(ctx, caster, &spell.header, e).is_none()
+        })
+    {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::BadTargets,
+            "required spell object missing",
+        ));
+    }
     for effect in effects.iter().filter(|effect| effect.kind == E_BLINK) {
         if caster.is_player() && crate::battleground::blink_refused(ctx, caster.guid) {
             return Err(CastGateRefusal::other(
@@ -6911,6 +7034,11 @@ mod hit_table_tests {
             ..SpellEffect::blank(1, 0)
         };
         HitTable::of(&hdr, &[effect])
+    }
+
+    #[test]
+    fn pick_pocket_rolls_for_resist_without_a_damage_effect() {
+        assert_eq!(table(1, false, E_PICKPOCKET), Some(HitTable::Spell));
     }
 
     #[test]

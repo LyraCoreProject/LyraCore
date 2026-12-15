@@ -1035,12 +1035,10 @@ pub(crate) fn apply_take_money(
         .money;
     let mut taker = crate::helpers::acting_entity_by_guid(ctx, recipient_guid)
         .ok_or_else(|| lyracore_shared::mail::NOT_IN_WORLD.to_string())?;
-    // Player::GetMaxMoney for ordinary Accounts.
-    const MAX_MONEY: u32 = 0x7fff_fffe;
     taker.money = taker
         .money
         .checked_add(money)
-        .filter(|&sum| sum <= MAX_MONEY)
+        .filter(|&sum| sum <= crate::items::MAX_MONEY)
         .ok_or("mail: money cap exceeded")?;
     if money == 0 {
         return Ok(());

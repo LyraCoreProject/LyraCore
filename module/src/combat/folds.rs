@@ -703,7 +703,8 @@ pub(crate) fn weapon_strike_spell_damage(
     let base = crate::spell::apply_spell_mod(versus.apply(base), mods.0, mods.1);
     let base = crate::spell::bonuses::weapon_spell_damage_taken(ctx, spell, target.guid, base);
     let damage = if crit {
-        crate::spell::critical_damage(ctx, attacker.guid, spell, base)
+        (crate::spell::critical_damage(ctx, attacker.guid, spell, base) as f32
+            * versus.crit_multiplier) as u32
     } else {
         base
     };
@@ -1142,13 +1143,14 @@ fn effective_block_value(shield: u32, strength: u32, bonus: i32) -> u32 {
 
 pub(crate) fn defender_block_value(ctx: &ReducerContext, target: &WorldEntity) -> u32 {
     if target.is_player() {
-        effective_block_value(
+        let value = effective_block_value(
             equipped_shield_block(ctx, target),
             crate::modifiers::effective_stat(ctx, target, crate::spell::STAT_STR),
             crate::modifiers::aura_total(ctx, target.guid, |a| {
                 a.eff_kind == crate::spell::A_FLAG && a.eff_p1 == 158
             }),
-        )
+        );
+        (value as f32 * crate::spell::bonuses::flag_multiplier(ctx, target.guid, 150)) as u32
     } else {
         target.level / 2
             + crate::modifiers::effective_stat(ctx, target, crate::spell::STAT_STR) / 20
@@ -1205,10 +1207,13 @@ fn resolve_swing(
         // double the truncated armored hit and never read spell modifiers.
         AttackOutcome::Crit => match strike {
             Some(strike) => after_armor(
-                crate::spell::critical_damage_under(base, 2, strike.crit_mods),
+                (crate::spell::critical_damage_under(base, 2, strike.crit_mods) as f32
+                    * defender.versus.crit_multiplier) as u32,
                 defender.reduction,
             ),
-            None => after_armor(base, defender.reduction).saturating_mul(CRIT_MULT),
+            None => defender
+                .versus
+                .white_crit(after_armor(base, defender.reduction)),
         },
         AttackOutcome::Glancing => {
             let damage = after_armor(base, defender.reduction);
@@ -1393,14 +1398,14 @@ pub(crate) fn roll_ranged_swing(
         crate::conformance_rolls::RollStream::Swing(attacker.guid),
     );
     let base = dmin + weapon % (dmax.saturating_sub(dmin) + 1);
-    let base = creature_bonus(
+    let versus = creature_bonus(
         ctx,
         attacker,
         target.guid,
         crate::items::equip_slot::RANGED,
         false,
-    )
-    .apply(base);
+    );
+    let base = versus.apply(base);
     let base = if school == 0 {
         crate::spell::bonuses::weapon_damage_taken(ctx, target.guid, base, true)
     } else {
@@ -1416,8 +1421,8 @@ pub(crate) fn roll_ranged_swing(
         | AttackOutcome::Immune
         | AttackOutcome::Resist
         | AttackOutcome::Evade => return RangedRoll::avoided(outcome),
-        AttackOutcome::Crit if school == 0 => base * CRIT_MULT,
-        AttackOutcome::Crit => base + base / 2,
+        AttackOutcome::Crit if school == 0 => versus.white_crit(base),
+        AttackOutcome::Crit => ((base + base / 2) as f32 * versus.crit_multiplier) as u32,
         AttackOutcome::Normal
         | AttackOutcome::Glancing
         | AttackOutcome::Crushing

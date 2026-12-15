@@ -2,8 +2,8 @@ use lyracore_shared::constants::{creature_traits, unit_flags};
 use spacetimedb::{table, ReducerContext, Table};
 
 use crate::{
-    game_aura, game_creature_template, game_skinning_loot, game_spell, game_threat,
-    game_world_entity, WorldEntity,
+    game_creature_template, game_skinning_loot, game_spell, game_threat, game_world_entity,
+    WorldEntity,
 };
 
 pub(crate) const RESPAWN_MICROS: i64 = 15_000_000;
@@ -296,7 +296,6 @@ fn kill_creature_with_attribution(
             &target,
             template.as_ref(),
             entitlement,
-            reward_source,
             share,
             template
                 .as_ref()
@@ -403,7 +402,6 @@ pub(crate) fn award_tag_rewards(
     target: &WorldEntity,
     template: Option<&crate::CreatureTemplate>,
     entitlement: &crate::loot::tag::DeathEntitlement,
-    reward_source: Option<u64>,
     share: f32,
     honorless: bool,
 ) {
@@ -417,39 +415,6 @@ pub(crate) fn award_tag_rewards(
     }
     if !honorless {
         crate::honor::creature_killed(ctx, target, template, recipients);
-    }
-    let is_critter = template.is_some_and(|t| t.creature_type == crate::spell::CRITTER_TYPE);
-    if let Some(reward_guid) = reward_source.filter(|guid| recipients.contains(guid)) {
-        let reward_level = ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(reward_guid)
-            .map(|character| character.level)
-            .unwrap_or(0);
-        let yields_xp = gives_xp && !crate::xp::is_grey_kill(reward_level, target.level);
-        // vmangos `spell_chain` ranks Drain Soul from 1120; every rank grants the shard.
-        let draining_soul = ctx
-            .db
-            .game_aura()
-            .by_target()
-            .filter(&target_guid)
-            .any(|a| {
-                a.caster_guid == reward_guid
-                    && crate::spell::first_rank(ctx, a.spell_id) == DRAIN_SOUL_SPELL_ID
-            });
-        if !is_critter && yields_xp && draining_soul {
-            if let Err(refusal) =
-                crate::items::request_grant_item(ctx, reward_guid, SOUL_SHARD_ENTRY, 1, None)
-            {
-                if refusal.kind != crate::actor::ActionRefusalKind::InventoryFull {
-                    spacetimedb::log::warn!(
-                        "soul shard for {reward_guid} after killing {target_guid} refused: {}",
-                        refusal.detail
-                    );
-                }
-            }
-        }
     }
 }
 
@@ -516,6 +481,10 @@ fn roll_corpse_loot(
 ) {
     let target_guid = target.guid;
     target.unit_flags &= !unit_flags::SKINNABLE;
+    if target.pickpocketed {
+        crate::native::loot::close_source(ctx, target_guid);
+        target.pickpocketed = false;
+    }
     crate::loot::purge_corpse_residue(ctx, target_guid);
     let Some(entitlement) = entitlement
         .filter(|_| !crate::creatures::breen::unrewarded(ctx, target))

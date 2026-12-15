@@ -131,5 +131,5 @@ fn a_pickpocket_keeps_a_quest_item_its_rogue_needs() {
     pickpocket(&shard, wolf);
 
     assert_eq!(loot_rows(&shard, wolf), 1);
-    assert!(lootable(&shard, wolf));
+    assert!(!lootable(&shard, wolf));
 }

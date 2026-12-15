@@ -497,6 +497,17 @@ fn current_group_id(ctx: &ReducerContext, character_guid: u64) -> Option<u64> {
     crate::group::active_group_of(ctx, character_guid).map(|membership| membership.group_id)
 }
 
+pub(crate) fn tapped_by(ctx: &ReducerContext, creature: u64, player: u64) -> bool {
+    tagger(ctx, creature).is_some_and(|owner| {
+        has_tag_rights(
+            owner,
+            player,
+            living_tag_group(ctx, creature),
+            current_group_id(ctx, player),
+        )
+    })
+}
+
 pub(crate) fn live_loot_tag_eligibility(
     ctx: &ReducerContext,
     creature_guid: u64,

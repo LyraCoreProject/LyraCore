@@ -79,7 +79,7 @@ pub(crate) fn open_picked_item(ctx: &ReducerContext, looter_guid: u64, item: &It
         return;
     };
     generate_loot(ctx, looter_guid, item, &template);
-    crate::native::loot::show_item(ctx, looter_guid, item.guid);
+    crate::native::loot::show_private_window(ctx, looter_guid, item.guid);
 }
 
 // vmangos keeps ITEM_FLAG_LOOTABLE only on items that cannot be equipped.

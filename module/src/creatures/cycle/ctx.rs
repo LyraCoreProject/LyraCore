@@ -1818,7 +1818,8 @@ impl EngageSink for CtxWorld<'_> {
         crate::pass::unit(self.ctx, creature)
             .zip(crate::pass::unit(self.ctx, target))
             .is_some_and(|(actor, victim)| {
-                crate::reputation::ashbringer::reaction(self.ctx, &actor, &victim).is_some()
+                crate::reputation::ashbringer::reaction(self.ctx, &actor, &victim)
+                    .is_some_and(|rank| rank >= 4)
             })
     }
     fn line_of_sight(&self, looker: u64, eye: Option<Point>, at: Point) -> bool {

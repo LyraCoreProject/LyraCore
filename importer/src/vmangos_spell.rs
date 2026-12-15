@@ -250,7 +250,8 @@ fn guardian_entry(row: &Row) -> Result<Option<u32>> {
     };
     let entry = row.number::<u32>("effectMiscValue1")?;
     Ok((row.text("script_name")? == script
-        && row.number::<u32>("effect1")? == 42
+        && (row.number::<u32>("effect1")? == 42
+            || (script == "spell_target_dummy" && row.number::<u32>("effect1")? == 41))
         && row.number::<u32>("effect2")? == 0
         && row.number::<u32>("effect3")? == 0
         && row.number::<u32>("effectImplicitTargetA1")? == target
@@ -711,6 +712,13 @@ mod tests {
                     .npc_guardian_entry
             };
             assert_eq!(summon(), Some(entry));
+            if !script.is_empty() {
+                db.execute_batch(&format!(
+                    "UPDATE spell_template SET effect1=41 WHERE entry={id}"
+                ))
+                .unwrap();
+                assert_eq!(summon(), Some(entry));
+            }
             for change in [
                 "targets=0",
                 "targets=64,script_name='unknown'",
