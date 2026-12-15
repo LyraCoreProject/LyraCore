@@ -47,3 +47,8 @@ rung = "durable_module"
 path = "module/tests/conformance/party_broadcasts.rs"
 function = "repeated_party_broadcasts_reach_members_without_a_delay"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/tier1.rs"
+function = "raid_management_matches_its_golden_trace"
+rung = "durable_module"

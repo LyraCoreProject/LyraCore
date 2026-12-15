@@ -9,6 +9,7 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["direct_trade"]
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/tier1.rs", function = "direct_trade_matches_its_golden_trace", rung = "durable_module" },
     { path = "module/tests/trade_bag_items.rs", function = "a_trade_detaches_the_givers_item_and_restores_it_without_a_loot_receipt", rung = "durable_module" },
     { path = "module/src/native/inventory.rs", function = "trade_enchant_log_identifies_the_partner_as_caster", rung = "unit" },
     { path = "module/src/spell/cast/resolve.rs", function = "partner_enchants_check_binding_ownership_and_permanent_item_level", rung = "unit" },
