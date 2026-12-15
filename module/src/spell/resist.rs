@@ -92,6 +92,30 @@ pub(crate) fn resist_magic_damage(
     super::rolls::damage_after_resistance(dmg, quarters, dither)
 }
 
+pub(super) fn opponent_levels(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    level: u32,
+    target: Option<&crate::WorldEntity>,
+) -> (u32, u32) {
+    let Some(unit) = target else {
+        return (level, level);
+    };
+    let caster_level = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(caster_guid)
+        .filter(|caster| !caster.is_player())
+        .map_or(level, |caster| {
+            crate::skill::level_for_opponent(ctx, &caster, unit.level)
+        });
+    (
+        caster_level,
+        crate::skill::level_for_opponent(ctx, unit, level),
+    )
+}
+
 pub(super) fn resistance_roll(
     ctx: &ReducerContext,
     target_guid: u64,
@@ -114,10 +138,12 @@ pub(super) fn resistance_roll(
     }
     let target = ctx.db.game_world_entity().guid().find(target_guid);
     let (guid, level) = caster;
+    let (caster_level, target_level) = opponent_levels(ctx, guid, level, target.as_ref());
     let chance = super::rolls::resistance_chance(
         resistance_against(ctx, guid, target_guid, school_mask),
         level,
-        target.as_ref().map_or(level, |target| target.level),
+        caster_level,
+        target_level,
         target.as_ref().is_some_and(|target| target.is_player()),
         true,
     );
