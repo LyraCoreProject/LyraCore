@@ -5,7 +5,20 @@ scope = "Cheat Death checks the health crossing on each damaging tick. Direct ma
 requests = []
 replies = []
 dependencies = []
-known_gaps = []
+known_gaps = [
+  { description = "Confusion and unsuppressed fear are absent from UNIT_FIELD_FLAGS.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca Unit.cpp:9125-9147 compared with ecee6be98 native/view.rs and native/aura.rs" },
+  { description = "Stuns omit the visible stun bit and target suppression.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:3568-3569,3620-3624 compared with ecee6be98 native/view.rs and native/aura.rs" },
+  { description = "Disarm omits the disarmed flag.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:3526-3541 compared with ecee6be98 native/view.rs and native/aura.rs" },
+  { description = "Pacify, silence and their combined aura omit their unit flags.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:3869-3883,5625-5636 compared with ecee6be98 native/view.rs and native/aura.rs" },
+  { description = "Unattackable and positive purging school immunity omit their unit flags.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:4124-4154,5696 compared with ecee6be98 native/view.rs and native/aura.rs" },
+  { description = "Stealth, invisibility and Detect Amore omit visibility bytes and honor writes erase the flags.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:3656-3750,3789 compared with ecee6be98 native/view.rs and native/aura.rs" },
+  { description = "Ghost aura fields depend on spirit release instead of the active aura.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:5646-5654 compared with ecee6be98 native/view.rs and native/aura.rs" },
+  { description = "Stalked lacks caster-specific dynamic tracking and Empathy lacks special info.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:4222-4226,5603 and Object.cpp:774-778 compared with ecee6be98 native/view.rs and native/aura.rs" },
+  { description = "Feign death lacks the dead appearance and player CREATE omits dynamic flags.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca Unit.cpp:9263-9274 compared with ecee6be98 native/view.rs and native/aura.rs" },
+  { description = "Cast speed changes reach CREATE only.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:5089 and Unit.cpp:9729 compared with ecee6be98 native/view.rs and native/aura.rs" },
+  { description = "Scale auras do not project their percentage over model scale.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:2950 compared with ecee6be98 native/view.rs and native/aura.rs" },
+  { description = "Frost stuns, frost roots and seals lack their aura state bits.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:3565,3807,6817,6899 compared with ecee6be98 native/view.rs and native/aura.rs" },
+]
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = [
   "block_both_strikes",
