@@ -543,3 +543,15 @@ description = "Trigger 2208 for Verifying the Corruption (5156) and 4096 for Inv
 path = "module/src/quest.rs"
 symbol = "advance_objectives"
 evidence = "vmangos d9173eca MiscHandler.cpp:652-659 and Player.cpp:13846-13865 store exploration separately from the four visible counters. World has two kill slots and three entrances for 5156, one item and four entrances for 9260."
+
+[[known_gaps]]
+description = "Quest query replies append deliveries after creature objectives instead of pairing both sets by source slot. The Four Dukes (8538) consequently omits its required item 20948."
+path = "module/src/native/quest.rs"
+symbol = "quest_detail_view"
+evidence = "vmangos d9173eca Server/Packets/Quest.cpp:701-718 serializes four parallel creature or GameObject and item slots with their corresponding labels."
+
+[[known_gaps]]
+description = "Compacting empty objective slots shifts the cage for Saving Sharpbeak (2994) away from the second label and gives The Disruption Ends (872) a visible item counter outside the reference four-counter range."
+path = "module/src/native/view.rs"
+symbol = "quest_slot"
+evidence = "vmangos d9173eca Player.cpp:14457-14463,14487-14490,15786-15788 preserve the raw creature index and offset the raw item index by the creature count. Server/Packets/Quest.cpp:701-718 also retains empty slots."
