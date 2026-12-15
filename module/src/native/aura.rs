@@ -268,7 +268,7 @@ pub(super) fn channel_view(ctx: &ReducerContext, caster_guid: u64) -> Option<cod
     }
     if let Some(cast) = crate::gameobject::fishing::channel(ctx, caster_guid) {
         return Some(codec::ChannelView {
-            object: Some(cast.bobber),
+            object: Some(super::object::client_id(ctx, cast.bobber)),
             spell_id: cast.spell_id,
         });
     }
@@ -280,7 +280,7 @@ pub(super) fn channel_view(ctx: &ReducerContext, caster_guid: u64) -> Option<cod
     {
         return (row.spell_id != 0).then_some(codec::ChannelView {
             spell_id: row.spell_id,
-            object: (row.object != 0).then_some(row.object),
+            object: (row.object != 0).then(|| super::object::client_id(ctx, row.object)),
         });
     }
     let aura = first_channel_aura(ctx, caster_guid)?;
@@ -288,7 +288,7 @@ pub(super) fn channel_view(ctx: &ReducerContext, caster_guid: u64) -> Option<cod
         return None;
     }
     Some(codec::ChannelView {
-        object: channel_object(&aura),
+        object: channel_object(&aura).map(|guid| super::object::client_id(ctx, guid)),
         spell_id: aura.spell_id,
     })
 }
@@ -342,6 +342,7 @@ pub(crate) fn channel_values(
     object: Option<u64>,
     spell_id: u32,
 ) {
+    let object = object.map(|guid| super::object::client_id(ctx, guid));
     let (opcode, body) = codec::build_channel_values(caster_guid, object, spell_id);
     super::visibility::broadcast(ctx, caster_guid, opcode, body, false);
 }
