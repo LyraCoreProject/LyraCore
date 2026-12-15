@@ -30,6 +30,9 @@ crate::character_owned!(transfer, fn sweep_transfer_game_character_regeneration(
 });
 
 const TICK_MS: u64 = 2000;
+// WorldUpdateCounter::timeElapsed(now) is zero until UpdateRealTime first
+// resets it. Player::RegenerateAll pays the first tick then starts its timer.
+const FIRST_UPDATE: u64 = 0;
 // Parked deadlines start here plus their grid phase: nothing to regenerate, or out of the world.
 const PARKED_MS: u64 = u64::MAX - TICK_MS;
 
@@ -48,11 +51,11 @@ fn state(ctx: &ReducerContext, e: &WorldEntity) -> CharacterRegeneration {
         rows.insert(CharacterRegeneration {
             character_guid: e.guid,
             health_fraction: 0.0,
-            next_tick_ms: now_ms(ctx).saturating_add(if e.regeneration_pending {
-                0
+            next_tick_ms: if e.regeneration_pending {
+                FIRST_UPDATE
             } else {
-                TICK_MS
-            }),
+                now_ms(ctx).saturating_add(TICK_MS)
+            },
         })
     })
 }
@@ -71,7 +74,7 @@ pub(crate) fn enter_character_regeneration(ctx: &ReducerContext, e: &WorldEntity
 /// Makes the Character's next tick due now instead of on its two-second grid.
 pub(crate) fn regenerate_at_once(ctx: &ReducerContext, e: &WorldEntity) {
     let mut row = state(ctx, e);
-    row.next_tick_ms = now_ms(ctx);
+    row.next_tick_ms = FIRST_UPDATE;
     ctx.db
         .game_character_regeneration()
         .character_guid()
@@ -262,7 +265,11 @@ pub(super) fn regenerate_characters(ctx: &ReducerContext) {
             rows.character_guid().update(row);
             continue;
         };
-        row.next_tick_ms = next_tick_after(row.next_tick_ms.min(now), now);
+        row.next_tick_ms = if row.next_tick_ms == FIRST_UPDATE {
+            now.saturating_add(TICK_MS)
+        } else {
+            next_tick_after(row.next_tick_ms.min(now), now)
+        };
         let bonuses = Bonuses::read(ctx, &e);
         // An armed attack can be waiting for its first swing outside combat.
         let in_combat = e.in_combat();
