@@ -41,6 +41,41 @@ const SWING_EVENTS: &str = "SELECT * FROM game_combat_event_live WHERE attacker_
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_weapon_skips_only_the_proc_sharing_the_strikes_global_cooldown() {
+    const SECOND_PROC: u32 = 18104;
+    let mut standalone = Standalone::start("chance-on-hit-gcd");
+    let wolf = stage(&mut standalone);
+    stage_sinister_strike(&standalone);
+    stage_spell(
+        &standalone,
+        SECOND_PROC,
+        "Second strike",
+        0,
+        (E_DAMAGE, T_TARGET_ENEMY),
+        (0, P_NONE),
+    );
+    standalone.assert_sql(&format!(
+        "UPDATE game_spell SET gcd_category = 133, gcd_ms = 1500 WHERE spell_id = {SINISTER_STRIKE}"
+    ));
+    standalone.assert_sql(&format!(
+        "UPDATE game_spell SET gcd_category = 133 WHERE spell_id = {THUNDERFURY_PROC}"
+    ));
+    standalone.assert_sql(&format!(
+        "UPDATE game_item_template SET spellid_2 = {SECOND_PROC}, spelltrigger_2 = {CHANCE_ON_HIT}, \
+         spellppmrate_2 = {CERTAIN_PPM:.1} WHERE entry = {FIXTURE_BLADE}"
+    ));
+    let events = subscribe_with_fence(&standalone, &[CAST_EVENTS]);
+    standalone.assert_call(
+        "debug_cast_at",
+        &["1", &SINISTER_STRIKE.to_string(), &wolf.to_string()],
+    );
+    fence_subscription(&standalone, &events);
+    assert_eq!(gos_of(&events, THUNDERFURY_PROC), 0);
+    assert_eq!(gos_of(&events, SECOND_PROC), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_avoided_weapon_ability_still_casts_the_main_hand_chance_on_hit_spell() {
     let mut standalone = Standalone::start("chance-on-hit-strike");
     let wolf = stage(&mut standalone);
