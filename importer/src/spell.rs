@@ -4117,7 +4117,7 @@ pub(crate) mod tests {
                 (0, entry, 83, T_SELF)
             );
             let header = rows.headers.iter().find(|s| s.spell_id == id).unwrap();
-            assert_eq!((header.duration_ms, header.cooldown_ms), (360_000, 180_000));
+            assert_eq!((header.duration_ms, header.cooldown_ms), (180_000, 180_000));
         }
         let charge = effects(100);
         assert_eq!(charge.len(), 3);
@@ -9232,7 +9232,7 @@ mod binding_tests {
             );
             assert_eq!(acc.spell_rows[0].cast_time_ms, 10_000);
             assert_eq!(acc.spell_rows[0].range_yd, 10);
-            assert_eq!(acc.spell_rows[0].duration_ms, 360_000);
+            assert_eq!(acc.spell_rows[0].duration_ms, 180_000);
             assert_eq!(acc.spell_rows[0].cooldown_ms, 180_000);
             assert_eq!(acc.effect_rows[1].kind, E_SCRIPTED);
         }

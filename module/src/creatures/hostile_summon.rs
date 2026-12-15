@@ -67,7 +67,8 @@ pub(crate) fn check_hostile_summon(
         z: focus.z,
         orientation: focus.orientation,
         lifetime_ms: spell.duration_ms,
-        despawn: SummonDespawn::TimedOrCorpse,
+        // Binding events 1131 and 1134 set dataint4 to 1, retaining the corpse.
+        despawn: SummonDespawn::TimedOrDead,
     })
 }
 
