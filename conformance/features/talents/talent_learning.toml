@@ -31,3 +31,14 @@ date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_UNLEARN_TALENTS (https://samwhosung.github.io/benilla-re/op/0x213.html)."
 
+[[known_gaps]]
+description = "Learning an active talent and entering the world both apply its aura effects to the learner without a cast. Player::AddSpell only casts qualifying spells on learning."
+path = "module/src/talent.rs"
+symbol = "apply_talent_rank"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L3709-L3765"
+
+[[known_gaps]]
+description = "Paid talent resets strip rank auras but leave auras triggered by rank effects on the player. Player::ResetTalents removes those auras too."
+path = "module/src/talent.rs"
+symbol = "do_reset_talents"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L4116-L4125"
