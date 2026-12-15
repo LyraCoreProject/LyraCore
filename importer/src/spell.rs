@@ -7452,8 +7452,20 @@ pub(crate) mod tests {
     #[test]
     fn a_ranged_slot_spell_casts_for_half_a_second_more_unless_it_repeats() {
         let mut dbc = fixture_tables();
-        dbc.cast_times = authored_table(4, &[&[1, 0, 0, 0]]);
+        dbc.cast_times = authored_table(4, &[&[1, 0, 0, 0], &[18, (-1_000_000i32) as u32, 0, 0]]);
         dbc.spells = vec![
+            // SpellEntry::GetCastTime floors row 18 at its minimum before adding 500 ms.
+            Spell {
+                id: 13554,
+                name: "Serpent Sting".into(),
+                casting_time_index: 18,
+                attributes: 65538,
+                attributes_ex2: 131072,
+                effect: [6, 0, 0],
+                effect_aura: [3, 0, 0],
+                implicit_target_a: [6, 0, 0],
+                ..Default::default()
+            },
             Spell {
                 casting_time_index: 1,
                 ..melee_ability(2764, "Throw", 0x0041_0012, [58, 0, 0])
@@ -7477,6 +7489,7 @@ pub(crate) mod tests {
                 .unwrap()
                 .cast_time_ms
         };
+        assert_eq!(cast_ms(13554), 500);
         assert_eq!((cast_ms(2764), cast_ms(75), cast_ms(1752)), (500, 0, 0));
     }
 
