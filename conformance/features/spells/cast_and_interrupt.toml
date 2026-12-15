@@ -2272,3 +2272,105 @@ description = "Seated cast refusals await the paid spell and item test plus the 
 path = "module/src/spell/cast/resolve.rs"
 symbol = "check_standing"
 evidence = "vmangos d9173eca Spell.cpp:5308-5309 and SpellEffects.cpp:1297-1317"
+
+[[known_gaps]]
+description = "Client casts do not check the full explicit target mask against every effect and the spell header."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:5347,6685-6760 (NonCombat)"
+
+[[known_gaps]]
+description = "Reactive spell windows do not cover every imported caster aura state."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:5393 (ReactWindow)"
+
+[[known_gaps]]
+description = "Corrupted Mind 4327 does not fizzle restricted heals, dispels and priest exceptions at admission."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:5406-5423 (Movement)"
+
+[[known_gaps]]
+description = "The no-active-pets attribute is checked after targeting and ignores a charm without a pet."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:5430-5433 (Tame)"
+
+[[known_gaps]]
+description = "An explicitly selected living unit can pass the generic death-only spell check."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:5454-5456 (TargetLevel)"
+
+[[known_gaps]]
+description = "Self targeting omits the second-effect selection fallback and family exceptions for Fire Shield and Arcane Missiles."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:5513-5539 (TargetFaction)"
+
+[[known_gaps]]
+description = "The humanoid gate cannot enforce the full creature type mask or player-specific reason."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:5579-5585,7577-7606 (HumanoidTarget)"
+
+[[known_gaps]]
+description = "Opening does not consistently refuse objects under immunity or busy chests before launch."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:5657,6008-6016 (Location)"
+
+[[known_gaps]]
+description = "Possession does not prevent category 21 Enrage."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:5733 (CasterControl)"
+
+[[known_gaps]]
+description = "The shared check for a target below 20 percent is absent beyond individual spell checks."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:5742-5745 (EffectData)"
+
+[[known_gaps]]
+description = "Player power drains and burns can start on a different unit with the wrong active pool."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:5896 (EffectData)"
+
+[[known_gaps]]
+description = "Charge can launch while rooted or when teleporting and lacks the strict path refusal."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:5906-5934 (EffectData)"
+
+[[known_gaps]]
+description = "Ranged attack bonuses, periodic mana leech and stalked effects lack their final explicit target checks."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:6394-6416,6442-6447 (EffectData)"
+
+[[known_gaps]]
+description = "Disarm checks omit unarmed players and apply to multi-effect strikes."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:6429 (TargetFaction)"
+
+[[known_gaps]]
+description = "Warrior Class Call 23397 does not prevent shapeshifting."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:6436 (EffectData)"
+
+[[known_gaps]]
+description = "Partial aura imports can omit stronger spell-chain peers such as Strength scrolls, bypassing AURA_BOUNCED."
+path = "importer/src/spell_groups.rs"
+symbol = "loads"
+evidence = "vmangos d9173eca Spell.cpp:5443 and spell_group_stack_rules group 1017"
+
+[[known_gaps]]
+description = "The spell header drops maxTargetLevel, allowing ordinary unit casts over the cap."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:5462-5464"
