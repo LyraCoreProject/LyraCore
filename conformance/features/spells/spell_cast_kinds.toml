@@ -3198,11 +3198,7 @@ path = "module/src/creatures/eventai/mobility.rs"
 symbol = "place_summon_entity"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
 
-[[known_gaps]]
-description = "Trigger Damage (aura 43) reuses one damage roll for the entire aura. Iron, Mithril and Thorium Shield Spikes and Bonespike should roll their damage on each successful proc."
-path = "module/src/spell/proc.rs"
-symbol = "fire_proc_damage"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
+# Trigger Damage rerolls the effect after every successful hit. Verified by thorium_shield_spike_rolls_again_on_each_block.
 
 [[known_gaps]]
 description = "A direct second guardian cast on the scripted path stacks another guardian instead of dismissing the old one. Both paths should replace it only when the spell has a duration and category. The fifteen-guardian limit belongs to NPCs."
@@ -3225,3 +3221,32 @@ description = "Focus-based wild summons use the anonymous temporary spawn path. 
 path = "module/src/creatures/hostile_summon.rs"
 symbol = "summon_hostile"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[tests]]
+path = "module/tests/inducing_vision.rs"
+function = "tribal_fire_allows_one_plains_vision_to_start_walking_from_the_caster"
+rung = "durable_module"
+
+[[known_gaps]]
+description = "Direct heals skip generic Trigger Spell auras. Critical heals can miss Inspiration and Ancestral Healing, and Holy Shock's triggered heal never reaches the direct heal proc pass."
+path = "module/src/spell/proc.rs"
+symbol = "direct_heal"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
+
+[[known_gaps]]
+description = "Illumination ranks 20210 and 20212–20215 have a dummy trigger. A critical heal must cast 20272 on the Paladin with the original spell's mana cost, including Holy Shock's parent cost."
+path = "module/src/spell/proc.rs"
+symbol = "fire_proc"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
+
+[[known_gaps]]
+description = "Blessed Recovery 27811, 27815 and 27816 use Dummy Trigger instead of healing their holder over three ticks for a share of damage taken."
+path = "module/src/spell/proc.rs"
+symbol = "fire_proc"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
+
+[[known_gaps]]
+description = "Shadowguard's six ranks all point at placeholder 28376. The Priest must retaliate against the attacker with the matching rank 28377–28382."
+path = "module/src/spell/proc.rs"
+symbol = "fire_proc"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
