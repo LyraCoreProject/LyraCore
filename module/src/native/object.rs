@@ -276,7 +276,7 @@ pub(super) fn broadcast(ctx: &ReducerContext, guid: u64, (opcode, body): (u16, V
 /// A GameObject casting a visual dummy spell on itself (Naga Beam).
 pub(crate) fn self_cast(ctx: &ReducerContext, guid: u64, spell: u32) {
     spell_start(ctx, guid, spell, 0, client_id(ctx, guid));
-    spell_go(ctx, guid, spell, guid);
+    spell_go(ctx, guid, spell, guid, &[]);
 }
 
 pub(crate) fn spell_start(ctx: &ReducerContext, guid: u64, spell: u32, ms: u32, target: u64) {
@@ -328,7 +328,7 @@ pub(crate) fn execute_log(
     }
 }
 
-pub(crate) fn spell_go(ctx: &ReducerContext, guid: u64, spell: u32, target: u64) {
+pub(crate) fn spell_go(ctx: &ReducerContext, guid: u64, spell: u32, target: u64, objects: &[u64]) {
     use crate::{game_gameobject, game_spell};
     let mut go = object_launch(client_id(ctx, guid), spell, client_id(ctx, target));
     if let Some(kind @ (18 | 22)) = ctx
@@ -345,6 +345,12 @@ pub(crate) fn spell_go(ctx: &ReducerContext, guid: u64, spell: u32, target: u64)
             } else {
                 super::spell::set_source(&mut go.targets, point);
             }
+        }
+    }
+    for &id in objects {
+        let hit = Guid::new(client_id(ctx, id));
+        if go.hits.len() < u8::MAX as usize && !go.hits.contains(&hit) {
+            go.hits.push(hit);
         }
     }
     broadcast_message(ctx, guid, ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(go)));

@@ -2091,15 +2091,32 @@ fn check_key_opening(name: &str, spell: u32, entry: u32, lock: u32, key: u32, ki
             ("property", &key),
         ],
     );
+    // The Ancient Brazier rolls a quest drop invisible to this opener.
+    let empty = entry == 20807;
+    let money = u32::from(!empty);
+    if empty {
+        shard.insert_row(
+            "game_gameobject_loot",
+            &[
+                ("id", &3315),
+                ("loot_id", &3315),
+                ("item_entry", &FIXTURE_JERKY),
+                ("chance_bp", &10000),
+                ("count", &1),
+                ("quest_only", &true),
+            ],
+        );
+    }
     shard.insert_row(
         "game_gameobject_template",
         &[
             ("entry", &entry),
             ("type_id", &kind),
             ("name", &"Locked object"),
-            ("flags", &if entry == 20807 { 4u32 } else { 0 }),
-            ("money_min", &1),
-            ("money_max", &1),
+            ("flags", &if empty { 4u32 } else { 0 }),
+            ("data_1", &if empty { 3315 } else { 0 }),
+            ("money_min", &money),
+            ("money_max", &money),
             ("lock_id", &lock),
         ],
     );
@@ -2120,6 +2137,10 @@ fn check_key_opening(name: &str, spell: u32, entry: u32, lock: u32, key: u32, ki
     let packets = super::buy_in_slot::delivered_while(&mut connection, start, |p| {
         !p.iter()
             .any(|p| p.0 == if kind == 3 { 0x160 } else { 0x132 })
+            || (empty
+                && !p
+                    .iter()
+                    .any(|p| p.0 == 170 && p.1.starts_with(&item.to_le_bytes())))
     });
     assert!(
         packets.contains(&(0x130, build_cast_result_ok(spell))),
@@ -2170,6 +2191,24 @@ fn check_key_opening(name: &str, spell: u32, entry: u32, lock: u32, key: u32, ki
             "SELECT guid FROM game_item_instance WHERE guid = {item}"
         ))
         .is_empty());
+    if empty {
+        let visible: Vec<_> = packets
+            .into_iter()
+            .filter(|p| matches!(p.0, 352 | 170))
+            .collect();
+        assert_eq!(
+            visible,
+            [
+                lyracore_protocol::codec::build_loot_response_raw(wire, 2, 0, &[]),
+                (170, item.to_le_bytes().to_vec()),
+            ]
+        );
+        let released = request(&mut connection, 0x15f, wire.to_le_bytes().to_vec());
+        assert!(
+            released.contains(&(170, wire.to_le_bytes().to_vec())),
+            "{released:?}"
+        );
+    }
 }
 
 #[test]
@@ -2550,4 +2589,47 @@ fn a_consumable_rechecks_full_health_at_completion_and_keeps_its_last_charge() {
         ))[0]["stack_count"],
         "1"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_casting_reagent_names_the_item_on_start_and_the_player_on_go() {
+    use lyracore_protocol::codec::write_packed_guid_u64;
+    use lyracore_shared::spell::taxonomy::{E_CREATE_ITEM, T_SELF};
+    let (shard, mut connection, guid, _) = fixture("casting-reagent-launch");
+    shard.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE owner_guid = {guid}"
+    ));
+    shard.assert_sql(&format!("UPDATE game_item_template SET spellid_1 = {USE}, spelltrigger_1 = 0, spellcharges_1 = -1, spellcategory_1 = 0 WHERE entry = {FIXTURE_JERKY}"));
+    shard.assert_sql(&format!("UPDATE game_spell_effect SET kind = {E_CREATE_ITEM}, target = {T_SELF}, base_points = 1, p0 = {ITEM} WHERE spell_id = {USE}"));
+    shard.insert_row(
+        "game_spell_reagent",
+        &[
+            ("id", &(u64::from(USE) << 3)),
+            ("spell_id", &USE),
+            ("item_entry", &FIXTURE_JERKY),
+            ("count", &1),
+        ],
+    );
+    let item = grant(&shard, guid, FIXTURE_JERKY, 1, 23);
+    let packets = request(&mut connection, 0xab, use_item_frame(23, 0));
+    let prefix = |source| {
+        let mut bytes = Vec::new();
+        write_packed_guid_u64(&mut bytes, source);
+        write_packed_guid_u64(&mut bytes, guid);
+        bytes.extend(USE.to_le_bytes());
+        bytes
+    };
+    let sequence: Vec<_> = packets
+        .iter()
+        .filter(|p| matches!(p.0, 305 | 170 | 306))
+        .collect();
+    assert_eq!(
+        sequence.iter().map(|p| p.0).collect::<Vec<_>>(),
+        [305, 170, 306],
+        "{packets:?}"
+    );
+    assert!(sequence[0].1.starts_with(&prefix(item)));
+    assert_eq!(sequence[1].1, item.to_le_bytes());
+    assert!(sequence[2].1.starts_with(&prefix(guid)));
 }

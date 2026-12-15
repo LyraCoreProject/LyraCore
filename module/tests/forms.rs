@@ -2859,3 +2859,49 @@ fn feral_passives_scale_attack_power_from_spell_level_up_to_their_own_cap() {
         leave(&shard, form);
     }
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn furor_and_enrage_children_take_their_slots_before_the_parent_holder() {
+    let (shard, _wire) = druid_with_entry_chance("form-entry-slots", 17061, &[1, 5, 8]);
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &((u64::from(FUROR_RAGE) << 2) | 1)),
+            ("spell_id", &FUROR_RAGE),
+            ("effect_index", &1),
+            ("target", &T_SELF),
+            ("kind", &A_FLAG),
+            ("p_0_kind", &P_FLAG),
+            ("p_1", &94),
+        ],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET duration_ms = 3000 WHERE spell_id = {FUROR_RAGE}"
+    ));
+    let slot = |spell: u32| -> u32 {
+        let rows = shard.query_rows(&format!(
+            "SELECT slot FROM game_aura WHERE target_guid = 1 AND spell_id = {spell}"
+        ));
+        assert!(!rows.is_empty(), "missing aura {spell}");
+        let n = number(&rows[0], "slot");
+        assert!(n < 32, "invisible buff {spell}");
+        n
+    };
+    enter(&shard, BEAR_FORM);
+    assert!(slot(FUROR_RAGE) < slot(BEAR_FORM));
+    insert_spell(&shard, 25503, "Armor penalty", (0, 0, 0), &[]);
+    add_armor_effect(&shard, 25503, 1, -27, RESISTANCE_BASE_PCT);
+    insert_spell(
+        &shard,
+        5229,
+        "Enrage",
+        (0, 0, 0),
+        &[(A_FLAG, 0, 0, P_FLAG), (E_SCRIPTED, 0, 0, P_NONE)],
+    );
+    shard.assert_sql(
+        "UPDATE game_spell SET duration_ms = 10000 WHERE spell_id = 25503 OR spell_id = 5229",
+    );
+    cast(&shard, 5229);
+    assert!(slot(25503) < slot(5229));
+}

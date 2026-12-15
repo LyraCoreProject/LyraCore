@@ -1,6 +1,6 @@
 use lyracore_shared::spell::taxonomy::{
-    CAST_FLAG_CHANNEL_TARGETS, CAST_FLAG_DISCOUNT_POWER_ON_MISS, CAST_FLAG_RANGED_AUTO_REPEAT,
-    E_DISENCHANT, E_DISMISS_PET, E_DISPEL, E_ENCHANT_ITEM, T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
+    CAST_FLAG_DISCOUNT_POWER_ON_MISS, CAST_FLAG_RANGED_AUTO_REPEAT, E_DISENCHANT, E_DISMISS_PET,
+    E_DISPEL, E_ENCHANT_ITEM, T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
 };
 use lyracore_shared::spell_custom as custom;
 use spacetimedb::{log, ReducerContext, Table, TimeDuration, Timestamp};
@@ -314,6 +314,7 @@ fn resolve_in_pass(
         request,
         CastOrigin::Direct(phase),
         craft.as_mut().filter(|_| !reagents.items.is_empty()),
+        reagents.include_cast_item,
     );
     if let Some(timer) = &recovery {
         launched.row.cooldown_ms = timer.client_ms();
@@ -1681,6 +1682,44 @@ impl<'a> CastTargets<'a> {
         }
     }
 
+    // Spell::WriteSpellGoTargets lists real unit hits before unique object
+    // hits. Object handlers borrow the caster for execution, not as a victim.
+    fn launch_targets(&self, selected: u64, dest: Option<(f32, f32, f32)>) -> Vec<(u64, u8)> {
+        use lyracore_shared::spell::taxonomy::{E_OPEN_LOCK, T_GAMEOBJECT};
+        let explicit = crate::gameobject::is_gameobject_guid(selected)
+            || lyracore_shared::guid::is_item(selected);
+        let activation = |e: &SpellEffect| e.kind == E_SCRIPTED && e.p1 == 86;
+        let mut hits = self.go_units();
+        if !explicit && !self.spell.effects.iter().any(activation) {
+            return hits;
+        }
+        hits.retain(|&(unit, _)| {
+            self.spell.effects.iter().any(|e| {
+                e.target != T_GAMEOBJECT
+                    && e.kind != E_OPEN_LOCK
+                    && !activation(e)
+                    && self.admitted.contains_key(&(e.effect_index, unit))
+            })
+        });
+        for e in self.spell.effects.iter().filter(|e| activation(e)) {
+            if let Some(caster) = crate::pass::unit(self.ctx, self.caster_guid) {
+                for object in super::targeting::activation_targets(
+                    self.ctx,
+                    &caster,
+                    &self.spell.header,
+                    e,
+                    dest,
+                ) {
+                    let id = crate::native::object::client_id(self.ctx, object.guid);
+                    if !hits.iter().any(|&(guid, _)| guid == id) {
+                        hits.push((id, crate::spell::CAST_MISS_NONE));
+                    }
+                }
+            }
+        }
+        hits
+    }
+
     /// Each admitted unit with the `CAST_MISS_*` code the GO reports for it.
     fn go_units(&self) -> Vec<(u64, u8)> {
         self.units.iter().map(|&t| (t, self.miss_info(t))).collect()
@@ -1971,6 +2010,7 @@ fn launch_cast<'a>(
     request: &CastRequest,
     origin: CastOrigin,
     craft: Option<&mut Craft>,
+    cast_item_is_reagent: bool,
 ) -> Launched<'a> {
     let hdr = &spell.header;
     let mut targets = CastTargets::new(ctx, spell, request, origin);
@@ -2005,11 +2045,15 @@ fn launch_cast<'a>(
                 ctx,
                 &row,
                 request.dest,
-                &targets.go_units(),
+                &targets.launch_targets(row.target_guid, request.dest),
                 triggered,
                 targets.reflect_result,
                 crate::native::spell::LaunchSelection {
                     item: request.cast_item,
+                    // TakeReagents clears m_CastItem even when another copy remains
+                    // in the stack. A craft commits its reagent plan just before GO.
+                    clear_item_on_go: cast_item_is_reagent
+                        || (request.cast_item.is_some() && request.owned_cast_item(ctx).is_none()),
                     explicit_self: request.explicit_self,
                     extras: request.extras.clone(),
                     // SetTargetMap generates these points after START, before GO.
@@ -2138,7 +2182,11 @@ fn run_spell_effects(
     let mut landed = Vec::new();
     if hdr.channelled() {
         targets.fire_target_triggers();
-        if hdr.duration_ms != 0 && hdr.cast_flags & CAST_FLAG_CHANNEL_TARGETS != 0 {
+        // Spell::SendChannelStart sends the private bar before the public chain.
+        if hdr.announces_chain_at_launch() || direct_tame_channel(hdr, effects) {
+            crate::native::aura::channel_started(ctx, caster_guid, hdr.spell_id, hdr.duration_ms);
+        }
+        if hdr.announces_chain_at_launch() {
             // Only an item cast whose first effect targets the caster includes the caster.
             let include_caster = request.cast_item.is_some()
                 && matches!(
@@ -2152,11 +2200,6 @@ fn run_spell_effects(
                 &targets.units,
                 include_caster,
             );
-        }
-        // A direct EffectTameCreature finishes during the first effect pass. Unlike Tame
-        // Beast's periodic trigger it has no channel Aura to announce the channel.
-        if direct_tame_channel(hdr, effects) {
-            crate::native::aura::channel_started(ctx, caster_guid, hdr.spell_id, hdr.duration_ms);
         }
         crate::spell::record_channel_origin(
             ctx,
@@ -2189,7 +2232,24 @@ fn run_spell_effects(
                 crate::spell::control::break_auras_on_hostile_action(ctx, caster_guid, unit);
             }
         }
-        for e in effects {
+        // Spell::DoAllEffectOnTarget attaches the holder only after its effects.
+        // Food triggers and DruidEnrageScript both install a child buff first.
+        // Keep the original indices for admission, rolls and effect logs.
+        let food = hdr.aura_interrupt & crate::spell::control::BREAK_ON_STANDING != 0;
+        let early = |e: &&SpellEffect| {
+            (food && e.kind == lyracore_shared::spell::taxonomy::E_TRIGGER)
+                || (hdr.spell_id == 5229 && e.effect_index == 1 && e.kind == E_SCRIPTED)
+        };
+        let pending = if food || hdr.spell_id == 5229 {
+            effects
+        } else {
+            &[]
+        };
+        for e in pending
+            .iter()
+            .filter(early)
+            .chain(effects.iter().filter(|e| !early(e)))
+        {
             // EffectKnockBack belongs to the swing and uses its actual victim and hit table.
             if queued && e.kind == lyracore_shared::spell::taxonomy::E_KNOCK_BACK {
                 continue;
@@ -3455,6 +3515,13 @@ fn cast_triggered_with_item_entry(
     }
     if spell.effects.iter().any(|effect| effect.kind == A_MOUNTED) {
         crate::mount::check_mount_cast(ctx, &caster, &spell.header, true)?;
+    } else if let Err(refusal) = super::rules::location(ctx, &caster, &spell.header) {
+        // Spell::CheckCast checks the location even on a triggered cast. A
+        // scripted child has no cast bar and reports its own result privately.
+        if caster.is_player() && !matches!(origin, CastOrigin::Unseen) {
+            crate::native::summon::cast_refused(ctx, caster_guid, request.spell_id, refusal.reason);
+        }
+        return Err(refusal);
     }
     take_triggered_reagents(ctx, &caster, request, origin)?;
     if let Some(entry) =
@@ -3462,7 +3529,7 @@ fn cast_triggered_with_item_entry(
     {
         super::cooldown::triggered_item(ctx, &caster, &spell.header, entry);
     }
-    let launched = launch_cast(ctx, spell, request, origin, None);
+    let launched = launch_cast(ctx, spell, request, origin, None, false);
     run_spell_effects(ctx, spell, request, origin, None, launched, cast_item_entry);
     Ok(())
 }
