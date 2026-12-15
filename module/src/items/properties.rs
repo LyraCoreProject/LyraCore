@@ -67,24 +67,25 @@ pub(crate) fn select_property(ctx: &ReducerContext, tmpl: &ItemTemplate) -> Resu
         .filter(tmpl.random_property)
         .map(|row| (row.property_id, row.weight))
         .collect();
-    if members.iter().any(|(id, _)| {
-        ctx.db
-            .game_item_random_property()
-            .property_id()
-            .find(id)
-            .is_none()
-    }) {
-        return Err(format!(
-            "property pool {} has a missing Random Property",
-            tmpl.random_property
-        ));
-    }
-    property_pick(members, ctx.random::<u32>() % 10_000).ok_or_else(|| {
+    let id = property_pick(members, ctx.random::<u32>() % 10_000).ok_or_else(|| {
         format!(
             "invalid property pool {} for item {}",
             tmpl.random_property, tmpl.entry
         )
-    })
+    })?;
+    if ctx
+        .db
+        .game_item_random_property()
+        .property_id()
+        .find(id)
+        .is_none()
+    {
+        return Err(format!(
+            "property pool {} has a missing Random Property {id}",
+            tmpl.random_property
+        ));
+    }
+    Ok(id)
 }
 
 pub(crate) fn select_loot_property(ctx: &ReducerContext, entry: u32) -> Result<u32, String> {
@@ -94,7 +95,12 @@ pub(crate) fn select_loot_property(ctx: &ReducerContext, entry: u32) -> Result<u
         .entry()
         .find(entry)
         .ok_or_else(|| format!("no template for loot item {entry}"))?;
-    select_property(ctx, &tmpl)
+    // LootItem keeps the drop even when GenerateItemRandomPropertyId
+    // cannot resolve the enchantment pool or the selected DBC row.
+    Ok(select_property(ctx, &tmpl).unwrap_or_else(|reason| {
+        spacetimedb::log::error!("loot item {entry}: {reason}");
+        0
+    }))
 }
 
 pub(crate) fn enchant_stat(ctx: &ReducerContext, enchant_id: u32, stat_kind: u8) -> i32 {

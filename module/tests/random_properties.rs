@@ -185,7 +185,7 @@ fn create_spell(shard: &Standalone) {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_missing_property_pool_does_not_leave_an_empty_loot_cursor() {
+fn a_missing_property_pool_leaves_a_plain_lootable_item() {
     let shard = fixture("property-missing-loot-pool");
     shard.assert_sql(
         &format!("UPDATE game_creature_template SET money_min = 0, money_max = 0 WHERE entry = {TEST_WOLF_ENTRY}"),
@@ -217,19 +217,17 @@ fn a_missing_property_pool_does_not_leave_an_empty_loot_cursor() {
     let guid = &wolf[0]["guid"];
     shard.assert_call("debug_apply_damage", &[guid, "10", "1"]);
     shard.assert_call("debug_kill_creature", &["1", guid]);
-    assert!(shard
-        .query_rows("SELECT id FROM game_corpse_loot")
-        .is_empty());
+    assert_plain_drops(&shard, guid, false);
     let corpse = shard.query_rows(&format!(
         "SELECT dynamic_flags FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
     ));
     let flags: u32 = corpse[0]["dynamic_flags"].parse().unwrap();
-    assert_eq!(flags & 1, 0, "an omitted drop must not set LOOTABLE");
+    assert_eq!(flags & 1, 1, "the plain item must set LOOTABLE");
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn invalid_creature_drops_leave_valid_loot_at_slot_zero() {
+fn a_plain_creature_drop_keeps_its_slot_before_other_loot() {
     let shard = fixture("property-mixed-creature");
     shard.assert_sql("DELETE FROM game_item_property_weight WHERE id = 5090100");
     shard.assert_sql(&format!(
@@ -270,18 +268,28 @@ fn invalid_creature_drops_leave_valid_loot_at_slot_zero() {
     assert_eq!(wolf.len(), 1);
     shard.assert_call("debug_apply_damage", &[&wolf[0]["guid"], "10", "1"]);
     shard.assert_call("debug_kill_creature", &["1", &wolf[0]["guid"]]);
-    let loot =
-        shard.query_rows("SELECT slot,item_entry,count,random_property_id FROM game_corpse_loot");
-    assert_eq!(loot.len(), 1);
+    assert_plain_drops(&shard, &wolf[0]["guid"], true);
+}
+
+fn assert_plain_drops(shard: &Standalone, guid: &str, mixed: bool) {
+    let mut loot = shard.query_rows(&format!("SELECT slot,item_entry,count,random_property_id FROM game_corpse_loot WHERE corpse_guid = {guid}"));
+    loot.sort_by_key(|row| row["slot"].clone());
+    assert_eq!(loot.len(), if mixed { 2 } else { 1 });
     assert_eq!(loot[0]["slot"], "0");
-    assert_eq!(loot[0]["item_entry"], FIXTURE_JERKY.to_string());
-    assert_eq!(loot[0]["count"], "2");
+    assert_eq!(loot[0]["item_entry"], ITEM);
+    assert_eq!(loot[0]["count"], "1");
     assert_eq!(loot[0]["random_property_id"], "0");
+    if mixed {
+        assert_eq!(loot[1]["slot"], "1");
+        assert_eq!(loot[1]["item_entry"], FIXTURE_JERKY.to_string());
+        assert_eq!(loot[1]["count"], "2");
+        assert_eq!(loot[1]["random_property_id"], "0");
+    }
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn invalid_chest_properties_preserve_valid_drops_and_finish_empty_fallbacks() {
+fn a_missing_property_pool_preserves_chest_drops_and_fallback_items() {
     let shard = fixture("property-mixed-chest");
     shard.assert_sql("UPDATE game_world_entity SET x = 100, y = 100, z = 100 WHERE guid = 1");
     shard.assert_sql("DELETE FROM game_item_property_weight WHERE id = 5090100");
@@ -316,16 +324,7 @@ fn invalid_chest_properties_preserve_valid_drops_and_finish_empty_fallbacks() {
             "SELECT guid,state FROM game_gameobject WHERE template_entry = {entry}"
         ));
         assert_eq!(chest[0]["state"], "1");
-        let loot = shard.query_rows(&format!("SELECT slot,item_entry,count,random_property_id FROM game_corpse_loot WHERE corpse_guid = {}", chest[0]["guid"]));
-        if loot_id == "0" {
-            assert!(loot.is_empty());
-        } else {
-            assert_eq!(loot.len(), 1);
-            assert_eq!(loot[0]["slot"], "0");
-            assert_eq!(loot[0]["item_entry"], FIXTURE_JERKY.to_string());
-            assert_eq!(loot[0]["count"], "2");
-            assert_eq!(loot[0]["random_property_id"], "0");
-        }
+        assert_plain_drops(&shard, &chest[0]["guid"], loot_id != "0");
     }
 }
 
