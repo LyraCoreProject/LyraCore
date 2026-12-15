@@ -1467,7 +1467,8 @@ fn push_spell_effect_rows(
             || (kind == E_SCRIPTED
                 && matches!(
                     effect_id,
-                    28 | 41 | 42 | 46 | 50 | 76 | 77 | 84 | 91 | 104..=107 | 111 | 112 | 116 | 125
+                    28 | 34 | 41 | 42 | 46 | 50 | 75 | 76 | 77 | 84 | 86 | 91 | 95 | 104
+                        ..=107 | 111 | 112 | 116 | 125
                 ))
         {
             // Script dispatch and SpellLogExecute need the original DBC effect number.
@@ -1599,8 +1600,7 @@ fn push_spell_effect_rows(
                     || (matches!(kind, A_SPELLMOD_FLAT | A_SPELLMOD_PCT) && (0..29).contains(&p0))
                     // Preserve the audited dummy holders, including those tested by other spells.
                     || (matches!(s.id, 16372 | 17619 | 17670 | 22683 | 23701 | 24748 | 24782 | 27539 | 28847 | 28849 | 28851 | 28853) && s.effect_aura[i] == AuraMod::Dummy as u32)
-                    // AshbringerAuraScript uses the holder even though faction 529 stays inert.
-                    || (s.id == 28282 && i == 0 && s.effect_aura[i] == AuraMod::ForceReaction as u32)),
+                    || (kind==A_FLAG && matches!(p1,139|169|183))),
         });
 
         cov.effects += 1;
@@ -1764,7 +1764,11 @@ fn resolve_effect_kind(
         aura == AuraMod::ModPowerRegen && s.effect_misc_value[i] == u32::from(power_type::RAGE);
     let (kind, (p0, p0_kind)) = if is_aura_effect(effect_id) || s.effect_aura[i] != 0 {
         // Aura::HandleDummy installs a flat modifier on the mage's ward family.
-        let k = if s.effect_aura[i] == 192 && s.effect_trigger_spell[i] != 0 {
+        let k = if matches!(s.effect_aura[i], 139 | 169 | 183)
+            || (s.effect_aura[i] == 86 && s.effect_item_type[i] != 0)
+        {
+            A_FLAG
+        } else if s.effect_aura[i] == 192 && s.effect_trigger_spell[i] != 0 {
             // vmangos adds AuraAuraSpell after the last client AuraMod.
             A_FLAG
         } else if aura == AuraMod::Dummy && ward_modifier_mask(s.id, i).is_some() {
@@ -1815,7 +1819,11 @@ fn resolve_effect_kind(
                 .entry(format!("{} ({aura:?})", s.effect_aura[i]))
                 .or_default() += 1;
         }
-        let params = if k == A_FLAG && s.effect_aura[i] == 192 {
+        let params = if matches!(s.effect_aura[i], 139 | 169 | 183) {
+            (s.effect_misc_value[i] as i32, P_RAW)
+        } else if k == A_FLAG && s.effect_aura[i] == 86 {
+            (s.effect_item_type[i] as i32, P_ITEM_ENTRY)
+        } else if k == A_FLAG && s.effect_aura[i] == 192 {
             (s.effect_trigger_spell[i] as i32, P_SPELL_ID)
         } else if k == A_SPELLMOD_FLAT && aura == AuraMod::Dummy {
             (SPELLMOD_OP_RESIST_MISS_CHANCE, P_SPELLMOD_OP)
@@ -1889,11 +1897,24 @@ fn resolve_effect_kind(
         if k == E_SCRIPTED && spell_overrides::friend_or_foe_cast(s.id).is_none() {
             *cov.unmapped_effect.entry(effect_id).or_default() += 1;
         }
-        if (s.id == 12766 && effect_id == 41 && i == 1)
-            || (matches!(s.id, 1122 | 24670) && effect_id == 112)
+        if effect_id == 34 {
+            (k, (s.effect_item_type[i] as i32, P_ITEM_ENTRY))
+        } else if k == E_SCRIPTED
+            && matches!(effect_id, 41 | 42 | 76 | 112)
+            && s.effect_misc_value[i] > 0
         {
-            (E_SCRIPTED, (s.effect_misc_value[i] as i32, P_ENTRY))
-        } else if effect_id == 111 {
+            (
+                k,
+                (
+                    s.effect_misc_value[i] as i32,
+                    if effect_id == 76 {
+                        P_GAMEOBJECT_ENTRY
+                    } else {
+                        P_ENTRY
+                    },
+                ),
+            )
+        } else if matches!(effect_id, 86 | 111) {
             // Negative slots address all equipment (-1) or inventory as well (-2).
             (k, (s.effect_misc_value[i] as i32, P_RAW))
         } else if (effect_id == 8 && k == E_SCRIPTED) || k == E_POWER_BURN {
@@ -2110,12 +2131,17 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
             T_TARGET_ANY
         }
         E_SCRIPTED if s.id == 3488 && matches!(s.effect[i], 41 | 1) => T_SELF,
-        // Battleground opening tracks and checks the dead unit or released body across the cast.
-        E_SCRIPTED if s.effect[i] == 116 => T_SELF,
+        E_SCRIPTED if s.effect[i] == 34 => T_SELF,
+        E_SCRIPTED if s.effect[i] == 95 => T_TARGET_ANY,
+        E_SCRIPTED if s.effect[i] == 116 || (s.effect[i] == 86 && target_a == 40) => T_SELF,
         // The player places the explosives. The mark is resolved as a spell focus at cast time.
         E_SCRIPTED if s.id == 19250 && i == 0 && target_a == 38 => T_SELF,
-        E_SCRIPTED if matches!(s.id, 1122 | 24670) && s.effect[i] == 112 => T_SELF,
-        E_SCRIPTED if s.id == 25003 && s.effect[i] == 41 && target_a == 47 => T_SELF,
+        E_SCRIPTED
+            if matches!(s.effect[i], 41 | 42 | 76 | 112)
+                && matches!(target_a, 0 | 1 | 8 | 18 | 22 | 32 | 38 | 47) =>
+        {
+            T_SELF
+        }
         // Voodoo Charm checks Rageclaw's entry and death state in item_required_target.
         // TARGET_UNIT on the dummy effect imposes no friendly reaction requirement.
         E_SCRIPTED if matches!(s.id, 10617 | 19512 | 27662) && i == 0 && target_a == 25 => {
@@ -2136,7 +2162,13 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
         Some(area) if kind == E_DAMAGE => area,
         _ => target,
     };
-    if channeled && kind == A_FLAG {
+    if kind == A_FLAG && s.effect_aura[i] == 86 {
+        if target_a == 38 {
+            T_SCRIPTED
+        } else {
+            target
+        }
+    } else if channeled && kind == A_FLAG {
         T_SELF
     } else {
         target
@@ -3330,6 +3362,23 @@ pub(crate) mod tests {
             (split.kind, split.p0, split.p1, split.base_points),
             (A_FLAG, 127, 81, 30)
         );
+    }
+
+    #[test]
+    fn item_summons_keep_the_entry_and_select_the_caster_for_placement() {
+        for (effect, entry, implicit, tag) in [
+            (86, 4, 40, P_RAW),
+            (41, 14337, 0, P_ENTRY),
+            (42, 2678, 18, P_ENTRY),
+            (76, 181084, 18, P_GAMEOBJECT_ENTRY),
+            (112, 11859, 18, P_ENTRY),
+        ] {
+            let row=temporary_enchantment_effect(&format!("UPDATE spell_template SET effect1={effect},effectApplyAuraName1=0,effectMiscValue1={entry},effectImplicitTargetA1={implicit},effectImplicitTargetB1=0,targets=0,spellFamilyName=0,effect2=0 WHERE build=5875"));
+            assert_eq!(
+                (row.kind, row.target, row.p0_kind, row.p0, row.p1),
+                (E_SCRIPTED, T_SELF, tag, entry, effect)
+            );
+        }
     }
 
     fn temporary_enchantment_effect(update: &str) -> GameSpellEffect {

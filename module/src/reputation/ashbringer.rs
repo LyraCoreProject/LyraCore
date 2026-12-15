@@ -11,27 +11,33 @@ fn grants_reaction(spell: u32, effect: u64) -> bool {
     spell == 28282 && effect & 3 == 0
 }
 
-// Faction 56 has no reputation slot. The aura itself owns the temporary rank.
-pub(crate) fn rank(ctx: &ReducerContext, guid: u64) -> Option<u8> {
+fn modifiers(a: &crate::Aura) -> impl Iterator<Item = (u32, u8)> + use<> {
+    let primary =
+        (a.eff_kind == lyracore_shared::spell::taxonomy::A_FLAG && a.eff_p1 == 139 && a.eff_p0 > 0)
+            .then_some((a.eff_p0 as u32, a.amount.clamp(0, 7) as u8));
+    primary
+        .into_iter()
+        .chain(grants_reaction(a.spell_id, a.effect_id).then_some((SCARLET_CRUSADE, RANK)))
+}
+
+pub(crate) fn ranks(ctx: &ReducerContext, guid: u64) -> std::collections::BTreeMap<u32, u8> {
     crate::spell::tables::auras_on(ctx, guid)
-        .any(|a| grants_reaction(a.spell_id, a.effect_id))
-        .then_some(RANK)
+        .flat_map(|a| modifiers(&a))
+        .collect()
 }
 
 pub(crate) fn forced_rank(ctx: &ReducerContext, guid: u64, faction: u32) -> Option<u8> {
-    if faction == SCARLET_CRUSADE {
-        rank(ctx, guid)
-    } else {
-        None
-    }
+    crate::spell::tables::auras_on(ctx, guid)
+        .filter_map(|a| modifiers(&a).find_map(|(id, rank)| (id == faction).then_some(rank)))
+        .last()
 }
 
-fn scarlet(ctx: &ReducerContext, template: u32) -> bool {
+fn faction_of(ctx: &ReducerContext, template: u32) -> Option<u32> {
     ctx.db
         .game_faction_template()
         .id()
         .find(template)
-        .is_some_and(|t| t.faction == SCARLET_CRUSADE)
+        .map(|t| t.faction)
 }
 
 pub(crate) fn reaction(
@@ -45,10 +51,12 @@ pub(crate) fn reaction(
         (false, true) => (other, unit),
         _ => return None,
     };
-    if !scarlet(ctx, npc.faction_template) {
-        return None;
-    }
-    rank(ctx, crate::pvp::affecting_character(ctx, character)?.guid)
+    let faction = faction_of(ctx, npc.faction_template)?;
+    forced_rank(
+        ctx,
+        crate::pvp::affecting_character(ctx, character)?.guid,
+        faction,
+    )
 }
 
 fn stop_required(forced: Option<u8>, standing: Option<i32>) -> bool {
@@ -59,15 +67,20 @@ fn stop_required(forced: Option<u8>, standing: Option<i32>) -> bool {
 
 pub(crate) fn changed(ctx: &ReducerContext, aura: &crate::Aura) {
     let guid = aura.target_guid;
-    if !grants_reaction(aura.spell_id, aura.effect_id)
+    if modifiers(aura).next().is_none()
         || !crate::pass::unit(ctx, guid).is_some_and(|u| u.is_player())
     {
         return;
     }
     crate::aoi::object_reaction_changed(ctx, guid);
-    let forced = rank(ctx, guid);
+    let forced = ranks(ctx, guid);
+    let stopped: Vec<_> = modifiers(aura)
+        .filter_map(|(id, _)| {
+            stop_required(forced.get(&id).copied(), super::reputation(ctx, guid, id)).then_some(id)
+        })
+        .collect();
     crate::native::reputation::forced_reactions(ctx, guid, forced);
-    if !stop_required(forced, super::reputation(ctx, guid, SCARLET_CRUSADE)) {
+    if stopped.is_empty() {
         return;
     }
     let pet = crate::creatures::pet_of(ctx, guid).map(|p| p.guid);
@@ -85,13 +98,17 @@ pub(crate) fn changed(ctx: &ReducerContext, aura: &crate::Aura) {
         .chain(charm)
         .chain(guardians)
     {
-        stop_attacks(ctx, unit);
+        stop_attacks(ctx, unit, &stopped);
     }
 }
 
 // Unit::StopAttackFaction preserves other victims and other sources on each threat list.
-fn stop_attacks(ctx: &ReducerContext, guid: u64) {
-    let matches = |id| crate::pass::unit(ctx, id).is_some_and(|u| scarlet(ctx, u.faction_template));
+fn stop_attacks(ctx: &ReducerContext, guid: u64, stopped: &[u32]) {
+    let matches = |id| {
+        crate::pass::unit(ctx, id).is_some_and(|u| {
+            faction_of(ctx, u.faction_template).is_some_and(|id| stopped.contains(&id))
+        })
+    };
     let melee = ctx.db.game_melee_attack();
     if melee
         .attacker_guid()

@@ -57,13 +57,12 @@ pub(crate) fn open_skinning(
     skin(ctx, looter_guid, corpse_guid, true)
 }
 
-fn skin(
+pub(crate) fn skinning_target(
     ctx: &ReducerContext,
     looter_guid: u64,
     corpse_guid: u64,
-    window: bool,
-) -> Result<(), crate::Refusal> {
-    let (skinner, mut corpse) =
+) -> Result<(crate::WorldEntity, crate::WorldEntity, Vec<LootRow>), crate::Refusal> {
+    let (skinner, corpse) =
         crate::loot::reach_corpse_to_skin(ctx, looter_guid, corpse_guid).map_err(String::from)?;
     if corpse.skinned {
         return Err("already skinned".into());
@@ -88,6 +87,16 @@ fn skin(
         return Err("corpse still has loot".into());
     }
 
+    Ok((skinner, corpse, rows))
+}
+
+fn skin(
+    ctx: &ReducerContext,
+    looter_guid: u64,
+    corpse_guid: u64,
+    window: bool,
+) -> Result<(), crate::Refusal> {
+    let (skinner, mut corpse, rows) = skinning_target(ctx, looter_guid, corpse_guid)?;
     let mut conditions = crate::loot::LootConditions::new(
         ctx,
         Some(crate::condition::Party::Unit(corpse_guid)),

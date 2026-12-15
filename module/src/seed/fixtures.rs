@@ -454,6 +454,18 @@ pub(crate) fn seed_soul_shard_item(ctx: &ReducerContext) {
 
 pub(crate) fn seed_drain_soul_fixture(ctx: &ReducerContext) {
     const DRAIN_SOUL: u32 = crate::combat::DRAIN_SOUL_SPELL_ID;
+    upsert_effect(
+        ctx,
+        SpellEffect {
+            kind: lyracore_shared::spell::taxonomy::A_FLAG,
+            base_points: 1,
+            target: 1,
+            p0: crate::combat::SOUL_SHARD_ENTRY as i32,
+            p0_kind: lyracore_shared::spell::taxonomy::P_ITEM_ENTRY,
+            p1: 86,
+            ..SpellEffect::blank(DRAIN_SOUL, 1)
+        },
+    );
     if ctx.db.game_spell().spell_id().find(DRAIN_SOUL).is_none() {
         ctx.db.game_spell().insert(Spell {
             range_yd: 30,

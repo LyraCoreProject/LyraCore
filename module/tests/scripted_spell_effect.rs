@@ -959,3 +959,79 @@ fn xp(standalone: &Standalone, guid: u64) -> u32 {
         .parse()
         .expect("xp is a number")
 }
+
+fn world_effect(shard: &Standalone, id: u32, source: i32, value: u32, tag: u8) {
+    insert_spell(shard, id, &format!("World effect {id}"), 0);
+    insert_effect(shard, id, 0, E_SCRIPTED.into(), 1, T_SELF.into(), 0);
+    shard.assert_sql(&format!("UPDATE game_spell SET range_yd = 30, duration_ms = 60000, gcd_ms = 0 WHERE spell_id = {id}"));
+    shard.assert_sql(&format!("UPDATE game_spell_effect SET p_0 = {value}, p_0_kind = {tag}, p_1 = {source} WHERE spell_id = {id}"));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn world_summons_spawn_wild_guardian_and_demon_with_distinct_ownership() {
+    use lyracore_shared::spell::taxonomy::P_ENTRY;
+    let mut shard = Standalone::start("world-summons");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.clear_schedule("game_creature_move_schedule");
+    shard.clear_schedule("game_melee_schedule");
+    let mut known = std::collections::BTreeSet::new();
+    let units = || {
+        shard.query_rows(&format!(
+            "SELECT * FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+        ))
+    };
+    for row in units() {
+        known.insert(row["guid"].clone());
+    }
+    for (id, source, owner) in [(22700, 41, "0"), (4073, 42, "1"), (18541, 112, "0")] {
+        world_effect(&shard, id, source, TEST_WOLF_ENTRY, P_ENTRY);
+        shard.assert_call("debug_force_cast", &["1", &id.to_string()]);
+        let created: Vec<_> = units()
+            .into_iter()
+            .filter(|row| known.insert(row["guid"].clone()))
+            .collect();
+        assert_eq!(created.len(), 1, "source {source}");
+        assert_eq!(created[0]["owner_guid"], owner);
+        if source == 112 {
+            assert_eq!(created[0]["level"], entity(&shard, PLAYER)["level"]);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_wild_object_is_removed_only_by_an_activation_whose_effect_mask_allows_it() {
+    use lyracore_shared::spell::taxonomy::{P_GAMEOBJECT_ENTRY, P_RAW};
+    let mut shard = Standalone::start("world-object-activation");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    world_effect(&shard, 10772, 76, 181247, P_GAMEOBJECT_ENTRY);
+    world_effect(&shard, 5094001, 86, 15, P_RAW);
+    shard.insert_row(
+        "game_spell_script_target",
+        &[
+            ("id", &1u64),
+            ("spell_id", &5094001),
+            ("target_type", &0),
+            ("target_entry", &181247),
+            ("inverse_effect_mask", &1),
+        ],
+    );
+    let active = || {
+        shard.query_rows("SELECT guid FROM game_gameobject WHERE template_entry = 181247 AND despawned = false").len()
+    };
+    shard.assert_call("debug_force_cast", &["1", "10772"]);
+    assert_eq!(active(), 1);
+    shard.assert_call("debug_force_cast", &["1", "5094001"]);
+    assert_eq!(active(), 1);
+    shard.assert_sql(
+        "UPDATE game_spell_script_target SET inverse_effect_mask = 0 WHERE spell_id = 5094001",
+    );
+    shard.assert_call("debug_force_cast", &["1", "5094001"]);
+    assert_eq!(active(), 0);
+}

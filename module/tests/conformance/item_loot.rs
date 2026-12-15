@@ -2934,13 +2934,27 @@ fn pick_pocket_collects_once_in_stealth_then_leaves_the_body_loot_intact() {
         .is_empty());
     stage.shard.assert_call(
         "debug_apply_damage",
-        &[&wolf.to_string(), &guid.to_string(), "1"],
+        &[&wolf.to_string(), "10", &guid.to_string()],
+    );
+    assert_eq!(
+        stage.shard.query_rows(&format!(
+            "SELECT character_guid FROM game_creature_quest_tap WHERE creature_guid = {wolf} AND character_guid = {guid}"
+        )).len(),
+        1,
+        "the Rogue's hit must tag the living target"
     );
     stage.shard.assert_call(
         "debug_kill_creature",
         &[&guid.to_string(), &wolf.to_string()],
     );
     assert_eq!(stage.open_loot(), "0");
+    assert_eq!(
+        stage.shard.query_rows(&format!(
+            "SELECT eligible_guid FROM game_corpse_loot_eligible WHERE corpse_guid = {wolf} AND eligible_guid = {guid}"
+        )).len(),
+        1,
+        "the Rogue must retain corpse loot rights after Pick Pocket"
+    );
     let packets = request(&mut stage.connection, 0x15d, wolf.to_le_bytes().to_vec());
     let body = window(&stage.until_window(packets, wolf), wolf);
     assert_eq!((body[8], window_money(&body)), (LOOT_CORPSE, 37));
@@ -3021,4 +3035,53 @@ fn native_disenchant_opens_loot_without_training_a_grey_recipe() {
         "SELECT * FROM game_player_skill WHERE character_guid = {character} AND skill_line = 333"
     ));
     assert_eq!(rows[0]["current"], "50");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn forced_reactions_retain_the_other_faction_when_a_disguise_ends() {
+    let mut stage = stage("forced-reaction-list");
+    let guid = stage.character.to_string();
+    for (id, faction) in [(5094150u32, 56), (5094151, 529)] {
+        stage.shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &id),
+                ("name", &format!("Disguise {id}")),
+                ("duration_ms", &60000),
+                ("gcd_ms", &0),
+            ],
+        );
+        stage.shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(id, 0)),
+                ("spell_id", &id),
+                ("kind", &A_FLAG),
+                ("target", &T_SELF),
+                ("p_0", &faction),
+                ("p_1", &139),
+                ("base_points", &4),
+            ],
+        );
+        stage
+            .shard
+            .assert_call("debug_force_cast", &[&guid, &id.to_string()]);
+    }
+    let packet = |values: &[u32]| {
+        (
+            0x02a5u16,
+            values
+                .iter()
+                .flat_map(|x| x.to_le_bytes())
+                .collect::<Vec<_>>(),
+        )
+    };
+    let both = packet(&[2, 56, 4, 529, 4]);
+    assert!(delivered_until(&mut stage.connection, &both).contains(&both));
+    stage
+        .shard
+        .assert_call("debug_shed_spell_auras", &[&guid, "5094150"]);
+    let remaining = packet(&[1, 529, 4]);
+    assert!(delivered_until(&mut stage.connection, &remaining).contains(&remaining));
 }
