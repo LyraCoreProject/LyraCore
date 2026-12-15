@@ -539,7 +539,7 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
         .as_ref()
         .filter(|_| impact.carries_damage || landed != 0)
     {
-        if !impact.carries_damage && proc::non_damaging_fear(spell, landed) {
+        if !impact.carries_damage && proc::non_damaging_control_hit(spell, landed) {
             impact.raise_proc(ctx, spell, harmful, proc::PROC_EX_NORMAL_HIT);
         }
         let hdr = &spell.header;

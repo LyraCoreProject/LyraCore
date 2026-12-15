@@ -841,9 +841,13 @@ fn no_damage_bits(hit: &Hit, spell: &LoadedSpell, harmful: bool) -> (u32, u32) {
     )
 }
 
-pub(super) fn non_damaging_fear(spell: &LoadedSpell, landed: u8) -> bool {
+pub(super) fn non_damaging_control_hit(spell: &LoadedSpell, landed: u8) -> bool {
     landed != 0
-        && spell.header.mechanic == MECHANIC_FEAR
+        && (spell.header.mechanic == MECHANIC_FEAR
+            || spell
+                .effects
+                .iter()
+                .any(|e| e.kind == super::E_INTERRUPT && landed & (1 << e.effect_index) != 0))
         && !spell.effects.iter().any(|e| {
             landed & (1 << e.effect_index) != 0
                 && matches!(
@@ -3140,8 +3144,8 @@ mod tests {
                 &spell.header,
                 true
             ));
-            assert!(!non_damaging_fear(&spell, 0));
-            assert!(non_damaging_fear(&spell, 1));
+            assert!(!non_damaging_control_hit(&spell, 0));
+            assert!(non_damaging_control_hit(&spell, 1));
             let hit = Hit::spell(HitSource::Spell, id, false);
             assert_eq!(
                 no_damage_bits(&hit, &spell, true).1,
@@ -3169,8 +3173,8 @@ mod tests {
                 },
             ],
         };
-        assert!(non_damaging_fear(&spell, 1));
-        assert!(!non_damaging_fear(&spell, 3));
+        assert!(non_damaging_control_hit(&spell, 1));
+        assert!(!non_damaging_control_hit(&spell, 3));
         let hit = Hit::spell(HitSource::Spell, 5782, false);
         let (dealer_bits, victim_bits) = no_damage_bits(&hit, &spell, true);
         assert_eq!(victim_bits, PROC_FLAG_TAKEN_NEGATIVE_SPELL_HIT);

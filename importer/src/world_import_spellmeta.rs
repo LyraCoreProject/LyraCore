@@ -2,7 +2,24 @@ use std::collections::{BTreeSet, HashSet};
 
 use super::*;
 
-pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
+#[cfg(test)]
+fn plan(source: &impl TableRows) -> Result<DumpPlan> {
+    plan_with_client(source, None)
+}
+
+// SpellMgr::LoadSpellChains reads Talent.dbc before skill abilities. Most
+// passive talents have no skill-line successor and no SQL spell_chain rows.
+fn talent_links(ranks: &[u32], known: impl Fn(u32) -> bool) -> Vec<(u32, u32)> {
+    ranks
+        .windows(2)
+        .filter_map(|pair| {
+            let (prev, next) = (pair[0], pair[1]);
+            (prev != 0 && next != 0 && known(prev) && known(next)).then_some((prev, next))
+        })
+        .collect()
+}
+
+pub(super) fn plan_with_client(source: &impl TableRows, client: Option<&str>) -> Result<DumpPlan> {
     let catalogue = spell::source_catalogue(source)?;
     let known = |id: u32| id == 0 || catalogue.ids.contains(&u64::from(id));
     let mut chains = Vec::new();
@@ -40,6 +57,14 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
     // LoadSpellChains ignores missing templates on either end. A book link alone
     // never grants the absent spell or synthesizes a chain row.
     links.retain(|&(id, next)| known(id) && known(next) && abilities.contains(&next));
+    if let Some(client) = client {
+        use wow_dbc::{vanilla_tables::talent::Talent, DbcTable};
+        let mut chain = crate::dbc::open_chain(std::path::Path::new(client))?;
+        let talents: Talent = crate::dbc::read_table(&mut chain)?;
+        for talent in talents.rows() {
+            links.extend(talent_links(&talent.spell_rank, known));
+        }
+    }
     chains.extend(derived_spell_rank_rows(&links, &explicit)?);
 
     let mut learns = Vec::new();
@@ -362,6 +387,22 @@ fn procs(source: &impl TableRows, catalogue: &spell::SpellCatalogue) -> Result<V
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn higher_interrupt_talents_share_the_first_ranks_proc_mask_without_book_supersession() {
+        let mut links = vec![];
+        for ranks in [[11255, 12598, 0], [12311, 12958, 0], [13754, 13867, 0]] {
+            links.extend(talent_links(&ranks, |_| true));
+        }
+        let rows = derived_spell_rank_rows(&links, &BTreeSet::new()).unwrap();
+        assert_eq!(rows.len(), 6);
+        for (first, second) in links {
+            let expected = format!(
+                "spell_id={second},prev_spell={first},first_spell={first},rank=2,req_spell=0"
+            );
+            assert!(rows.iter().any(|row| row.text() == expected));
+        }
+    }
 
     #[test]
     fn derived_ranks_are_ordered_and_ignore_duplicate_or_zero_links() {

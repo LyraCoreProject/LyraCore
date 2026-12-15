@@ -1393,3 +1393,84 @@ fn silence_ends_only_channels_with_silence_prevention() {
         shard.assert_call("debug_shed_spell_auras", &["1", &SILENCE.to_string()]);
     }
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn improved_counterspell_uses_the_first_rank_mask_even_against_an_idle_target() {
+    use lyracore_shared::constants::unit_flags::SILENCED;
+    use lyracore_shared::spell::taxonomy::{A_PROC_TRIGGER, CAST_FLAG_ALWAYS_HIT};
+    let (shard, wolf) = stage("improved-counterspell");
+    const FIRST: u32 = 5_124_210;
+    const TALENT: u32 = 5_124_211;
+    const SILENCE: u32 = 5_124_212;
+    const INTERRUPT: u32 = 5_124_213;
+    prevention_aura(&shard, SILENCE, 27);
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &TALENT),
+            ("name", &"Improved Counterspell"),
+            ("duration_ms", &600_000),
+            ("gcd_ms", &0),
+            ("family_name", &3),
+            ("proc_flags", &87376),
+            ("proc_chance", &100),
+            ("equipped_item_class", &-1),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(TALENT, 0)),
+            ("spell_id", &TALENT),
+            ("kind", &A_PROC_TRIGGER),
+            ("target", &T_SELF),
+            ("trigger_spell", &SILENCE),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_chain",
+        &[
+            ("spell_id", &TALENT),
+            ("prev_spell", &FIRST),
+            ("first_spell", &FIRST),
+            ("rank", &2),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_proc_event",
+        &[
+            ("spell_id", &FIRST),
+            ("family_name", &3),
+            ("family_flags", &16384),
+        ],
+    );
+    shard.assert_call("debug_force_cast", &["1", &TALENT.to_string()]);
+    insert_spell(
+        &shard,
+        INTERRUPT,
+        &[
+            ("family_name", &3),
+            ("family_flags", &1),
+            ("damage_class", &1),
+            (
+                "cast_flags",
+                &(CAST_FLAG_ALWAYS_HIT | CAST_FLAG_IGNORE_RESISTANCES),
+            ),
+        ],
+        &[("kind", &E_INTERRUPT), ("target", &T_TARGET_ENEMY)],
+    );
+    let cast = || {
+        shard.assert_call(
+            "debug_begin_cast",
+            &["1", &INTERRUPT.to_string(), &wolf.to_string()],
+        )
+    };
+    cast();
+    assert_eq!(prevention_bits(&shard, wolf), 0);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET family_flags = 278528 WHERE spell_id = {INTERRUPT}"
+    ));
+    cast();
+    assert_eq!(prevention_bits(&shard, wolf), SILENCED);
+}
