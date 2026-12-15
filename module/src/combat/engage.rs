@@ -414,9 +414,13 @@ fn start_creature_attack(ctx: &ReducerContext, creature_guid: u64, target_guid: 
     );
     let entities = ctx.db.game_world_entity();
     if let Some(mut creature) = entities.guid().find(creature_guid) {
-        if creature.target_guid != target_guid {
+        let running = crate::creatures::cycle::initialize_chase(ctx, &mut creature, target_guid);
+        if running || creature.target_guid != target_guid {
             creature.target_guid = target_guid;
             creature.update(ctx);
+        }
+        if running {
+            crate::native::charm::walk_mode(ctx, creature_guid, false);
         }
     }
     true

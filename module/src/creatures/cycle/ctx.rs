@@ -216,21 +216,30 @@ fn notice_character(
     for attack in ctx.db.game_melee_attack().by_target().filter(&guid) {
         world.enter_combat(attack.attacker_guid);
         world.enter_combat(guid);
-        if previous.is_some() {
-            continue;
-        }
-        // AttackStart initializes the chase before the arriving viewer gets
-        // CREATE. Existing observers see the toggle. Navigation waits for the tick.
-        if let Some(c) = world.pursuit(
-            &TickScope::Only(character.instance_id),
-            attack.attacker_guid,
-            guid,
-        ) {
-            if c.walking && super::chase_allowed(&world, &c) && !super::must_stand(&world, &c) {
-                world.start_running(c.guid);
-            }
-        }
     }
+}
+
+// ChaseMovementGenerator::Initialize sets run mode during AttackStart.
+// Only path selection waits for the next movement update.
+pub(crate) fn initialize_chase(
+    ctx: &ReducerContext,
+    creature: &mut WorldEntity,
+    target: u64,
+) -> bool {
+    if creature.movement_flags & lyracore_shared::movement_flags::WALK_MODE == 0 {
+        return false;
+    }
+    let world = CtxWorld::between_ticks(ctx);
+    let Some(chase) = world.pursuit(
+        &TickScope::Only(creature.instance_id),
+        creature.guid,
+        target,
+    ) else {
+        return false;
+    };
+    super::chase_allowed(&world, &chase)
+        && !super::must_stand(&world, &chase)
+        && crate::spell::charm::set_walk(&mut creature.movement_flags, false)
 }
 
 /// Picks a creature's victim now, as the threat pass of the next Sense tick would. vmangos
