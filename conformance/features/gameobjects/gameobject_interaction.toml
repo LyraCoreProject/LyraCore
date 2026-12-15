@@ -133,3 +133,9 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE (https://samwhosung.github.io/benilla-re/op/0xb2.html)."
+
+[[known_gaps]]
+description = "Direct world-object Open Lock bypasses the spell timer. Opening 22810 reports zero instead of 5000 ms and can unlock, credit and loot before the cast can be interrupted."
+path = "module/src/native/cast.rs"
+symbol = "open_lock"
+evidence = "vmangos d9173eca Spell.cpp:3432-3442,4492-4521,5968-6060 and SpellEffects.cpp:2100-2116"
