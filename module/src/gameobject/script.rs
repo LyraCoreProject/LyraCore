@@ -541,14 +541,26 @@ impl ObjectSummon {
         owner: u64,
         spell: u32,
     ) -> Result<GameObject, String> {
-        self.insert_at(
-            ctx,
-            partition,
-            position,
-            (owner, spell),
-            [0.0; 4],
-            (owner != 0).then(|| world_mask(ctx, owner)),
-        )
+        let mask = (owner != 0).then(|| world_mask(ctx, owner));
+        let parent = self.insert_at(ctx, partition, position, (owner, spell), [0.0; 4], mask)?;
+        // GameObject::SummonLinkedTrapIfAny creates one independent sibling.
+        // Only the primary object is reported in the spell execution log.
+        if let Some(entry) = ctx
+            .db
+            .game_gameobject_script_start()
+            .entry()
+            .find(self.entry)
+            .map(|settings| settings.linked_trap)
+            .filter(|entry| *entry != 0)
+        {
+            let linked = Self { entry, ..self };
+            if let Err(error) =
+                linked.insert_at(ctx, partition, position, (owner, spell), [0.0; 4], mask)
+            {
+                spacetimedb::log::warn!("Object {} linked trap {entry}: {error}", self.entry);
+            }
+        }
+        Ok(parent)
     }
 
     fn insert_at(
