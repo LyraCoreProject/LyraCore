@@ -5,7 +5,6 @@ scope = "A creature follows its source event, condition, command and script prog
 requests = []
 replies = []
 dependencies = []
-known_gaps = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = [
   "creature_script_behavior",
