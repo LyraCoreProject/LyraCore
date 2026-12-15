@@ -28,7 +28,7 @@ tests = [
     { path = "importer/src/spell.rs", function = "target_weapon_chances_keep_their_aura_type", rung = "unit" },
     # https://github.com/vmangos/core/blob/d9173eca/src/game/Objects/SpellCaster.cpp#L336-L565
     # https://github.com/vmangos/core/blob/d9173eca/src/game/Objects/Unit.cpp#L127
-    # https://github.com/vmangos/core/blob/d9173eca/src/game/Objects/StatSystem.cpp#L354-L454
+    # https://github.com/vmangos/core/blob/d9173eca/src/game/StatSystem.cpp#L354-L454
     # https://github.com/vmangos/core/blob/d9173eca/src/game/Objects/Unit.cpp#L2288-L2330
     { path = "module/src/combat/attack_table.rs", function = "behind_a_creature_only_dodge_remains_and_behind_a_character_none_does", rung = "unit" },
     { path = "module/src/combat/attack_table.rs", function = "both_white_hands_sweep_every_front_and_rear_defense_band", rung = "unit" },
@@ -114,13 +114,13 @@ path = "src/game/Handlers/CombatHandler.cpp"
 symbol = "WorldSession::HandleAttackSwingOpcode"
 
 [real_client]
-status = "verified"
-date = "2026-12-14"
-checked_by = "benilla-re client reverse engineering"
-evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_SHEATHE_OBSOLETE (https://samwhosung.github.io/benilla-re/op/0x152.html)."
-
-[[known_gaps]]
-description = "Full TCP audits still report white_melee_sample because the diagnostic does not supply the pinned per-level samples. Stock-client melee remains unverified. Exhaustive unit rolls cover rear and offhand rates, and rear_offhand_swing checks the packets."
-path = "conformance/examples/audit/melee.rs"
-symbol = "collect"
-evidence = "docs/adr/0007-statistical-roll-conformance.md"
+# Build 5875, benilla-re 1a97971. Static evidence identifies the wire paths.
+# https://github.com/samwhosung/benilla-re/blob/1a97971/tables/opcode_sends.tsv
+# SelectTarget and ReleaseTarget send 0x13D at 0x49388d and 0x493a64.
+# StartMeleeAttack sends 0x141 at 0x5ecd3c, SendAttackStop sends 0x142 at
+# 0x6243a9 and SetSheatheState sends 0x1E0 at 0x611dbc. The table lists
+# no send site for obsolete SET_TARGET (0x13E) or SHEATHE (0x152).
+# HandleUnitCombatMessage (0x6255b0) handles start, stop, dead target,
+# cannot attack and attacker state (0x143, 0x144, 0x148, 0x149, 0x14A).
+# https://samwhosung.github.io/benilla-re/a/6255b0.html
+status = "unverified"
