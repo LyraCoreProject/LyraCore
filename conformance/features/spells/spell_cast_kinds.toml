@@ -2951,3 +2951,8 @@ description = "All six Flash of Light ranks collapse the heal from spell 19993 b
 path = "importer/src/spell.rs"
 symbol = "spell_bonus_coefficient"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "blessing_of_light_selects_the_recipient_bonus_before_the_heal_coefficient"
+rung = "durable_module"
