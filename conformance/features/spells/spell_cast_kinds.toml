@@ -3236,31 +3236,6 @@ path = "module/tests/inducing_vision.rs"
 function = "tribal_fire_allows_one_plains_vision_to_start_walking_from_the_caster"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Direct heals skip generic Trigger Spell auras. Critical heals can miss Inspiration and Ancestral Healing, and Holy Shock's triggered heal never reaches the direct heal proc pass."
-path = "module/src/spell/proc.rs"
-symbol = "direct_heal"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
-
-[[known_gaps]]
-description = "Illumination ranks 20210 and 20212–20215 have a dummy trigger. A critical heal must cast 20272 on the Paladin with the original spell's mana cost, including Holy Shock's parent cost."
-path = "module/src/spell/proc.rs"
-symbol = "fire_proc"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
-
-[[known_gaps]]
-description = "Blessed Recovery 27811, 27815 and 27816 use Dummy Trigger instead of healing their holder over three ticks for a share of damage taken."
-path = "module/src/spell/proc.rs"
-symbol = "fire_proc"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
-
-[[known_gaps]]
-description = "Shadowguard's six ranks all point at placeholder 28376. The Priest must retaliate against the attacker with the matching rank 28377–28382."
-path = "module/src/spell/proc.rs"
-symbol = "fire_proc"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
-
-
 [[tests]]
 path = "module/src/spell/proc.rs"
 function = "aspects_need_damage_above_one_and_aftermath_excludes_the_caster"
@@ -3346,3 +3321,48 @@ rung = "durable_module"
 path = "module/tests/selected_unit_spell_targets.rs"
 function = "chain_heal_halves_the_healing_bonus_with_each_jump"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_charges/class_talents.rs"
+function = "illumination_refunds_the_original_cost_for_every_rank_and_holy_shock_heal"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_charges/class_talents.rs"
+function = "shadowguard_retaliates_with_the_damage_spell_of_each_rank"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_charges/class_talents.rs"
+function = "blessed_recovery_heals_its_holder_over_three_ticks_at_the_talent_rank"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_charges/class_talents.rs"
+function = "blade_flurry_copies_the_hit_once_to_another_enemy"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_charges/class_talents.rs"
+function = "master_of_elements_refunds_the_ranked_fraction_only_on_a_critical_hit"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_charges/class_talents.rs"
+function = "magic_absorption_restores_max_mana_percentage_on_a_resist"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_charges/class_talents.rs"
+function = "eye_for_an_eye_returns_a_share_of_a_magic_crit_capped_at_half_max_health"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/holy_shock.rs"
+function = "inspiration_and_ancestral_healing_bless_the_patient_only_on_critical_heals"
+rung = "durable_module"
+
+[[tests]]
+path = "importer/src/world_import_spellmeta.rs"
+function = "source_metadata_selects_builds_derives_missing_ranks_and_uses_the_active_proc_mask"
+rung = "unit"

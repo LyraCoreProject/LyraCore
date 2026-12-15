@@ -485,3 +485,114 @@ fn go_event(standalone: &Standalone, spell_id: u32, target: u64) -> support::Row
         .pop()
         .expect("the child cast completes")
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn inspiration_and_ancestral_healing_bless_the_patient_only_on_critical_heals() {
+    use lyracore_shared::spell::taxonomy::{
+        A_MOD_COMBAT, A_MOD_RESISTANCE, A_PROC_TRIGGER, CAST_FLAG_CANNOT_CRIT, COMBAT_SPELL_CRIT,
+        P_COMBAT_FIELD, P_SCHOOL_MASK, RESIST_ARMOR,
+    };
+    let mut s = Standalone::start("critical-heal-procs");
+    stage(&mut s);
+    let ally = spawn_ally(&s);
+    spell(&s, 5141010, 0, 0);
+    s.assert_sql("UPDATE game_spell SET duration_ms = 600000 WHERE spell_id = 5141010");
+    s.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(5141010, 0)),
+            ("spell_id", &5141010),
+            ("kind", &A_MOD_COMBAT),
+            ("target", &T_SELF),
+            ("base_points", &10000),
+            ("p_0", &COMBAT_SPELL_CRIT),
+            ("p_0_kind", &P_COMBAT_FIELD),
+        ],
+    );
+    s.assert_call("debug_force_cast", &["1", "5141010"]);
+    for (family, heal, flag, mask, ranks) in [
+        (
+            6,
+            2060,
+            0x1000u64,
+            17448312320u64,
+            [(14892, 14893, 8), (15362, 15357, 16), (15363, 15359, 25)],
+        ),
+        (
+            11,
+            331,
+            0x40,
+            448,
+            [(16176, 16177, 8), (16235, 16236, 16), (16240, 16237, 25)],
+        ),
+    ] {
+        spell(&s, heal, DAMAGE_CLASS_MAGIC, 0);
+        s.assert_sql(&format!("UPDATE game_spell SET family_name = {family}, family_flags = {flag} WHERE spell_id = {heal}"));
+        s.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(heal, 0)),
+                ("spell_id", &heal),
+                ("kind", &E_HEAL),
+                ("target", &T_TARGET_ALLY),
+                ("base_points", &100),
+            ],
+        );
+        s.insert_row(
+            "game_spell_proc_event",
+            &[
+                ("spell_id", &ranks[0].0),
+                ("family_name", &family),
+                ("family_flags", &mask),
+                ("proc_ex", &2),
+            ],
+        );
+        for (talent, child, bonus) in ranks {
+            for (id, kind, target, points) in [
+                (talent, A_PROC_TRIGGER, T_SELF, 0),
+                (child, A_MOD_RESISTANCE, T_TARGET_ALLY, bonus),
+            ] {
+                spell(&s, id, 0, 0);
+                s.assert_sql(&format!("UPDATE game_spell SET family_name = {family}, family_flags = 0, duration_ms = 15000 WHERE spell_id = {id}"));
+                s.insert_row(
+                    "game_spell_effect",
+                    &[
+                        ("id", &packed_spell_effect_id(id, 0)),
+                        ("spell_id", &id),
+                        ("kind", &kind),
+                        ("target", &target),
+                        ("base_points", &points),
+                        ("trigger_spell", &if id == talent { child } else { 0 }),
+                        ("p_0", &RESIST_ARMOR),
+                        ("p_0_kind", &P_SCHOOL_MASK),
+                    ],
+                );
+            }
+            s.assert_sql(&format!("UPDATE game_spell SET proc_chance = 100, proc_flags = 87376 WHERE spell_id = {talent}"));
+            s.assert_call("debug_force_cast", &["1", &talent.to_string()]);
+            s.assert_call("debug_advance_virtual_clock", &["50000"]);
+            for flags in [CAST_FLAG_CANNOT_CRIT, 0] {
+                set_health(&s, ally, 1);
+                s.assert_sql(&format!(
+                    "UPDATE game_spell SET cast_flags = {flags} WHERE spell_id = {heal}"
+                ));
+                s.assert_call(
+                    "debug_cast_at",
+                    &["1", &heal.to_string(), &ally.to_string()],
+                );
+                let rows = s.query_rows(&format!(
+                    "SELECT target_guid,amount FROM game_aura WHERE spell_id = {child}"
+                ));
+                if flags != 0 {
+                    assert!(rows.is_empty(), "ordinary heal with {talent}");
+                } else {
+                    assert_eq!(rows.len(), 1, "critical heal with {talent}");
+                    assert_eq!(rows[0]["target_guid"], ally.to_string());
+                    assert_eq!(rows[0]["amount"], bonus.to_string());
+                }
+            }
+            s.assert_call("debug_shed_spell_auras", &["1", &talent.to_string()]);
+        }
+    }
+}
