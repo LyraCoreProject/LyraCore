@@ -1050,7 +1050,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     crate::creatures::minion_casts::damage_taken(ctx, &target);
                     crate::creatures::maws::damage_taken(ctx, &target);
                     crate::creatures::ruins::damage_taken(ctx, &target);
-                    crate::loot::tag::count_damage(ctx, &target, Some(&caster), amount);
+                    crate::loot::tag::record_damage(ctx, &target, Some(&caster), amount);
                     crate::honor::damaged(ctx, Some(&caster), &target, amount);
                     if !target.is_player() && caster.is_player() {
                         crate::threat::add_hit_threat(

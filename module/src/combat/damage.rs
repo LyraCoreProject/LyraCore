@@ -632,12 +632,9 @@ pub(crate) fn apply_hit(
     if crate::instance::molten_core::reactions::prevent_damage(ctx, &mut target, dmg) {
         return miss;
     }
-    if !target_is_player {
-        crate::loot::tag::count_damage(ctx, &target, attacker.as_ref(), dmg);
-        if crate::loot::tag::record_first_threat(ctx, target_guid, attacker_guid) {
-            // Preserve the tap when this pre-hit snapshot writes the new health.
-            target.dynamic_flags |= lyracore_shared::constants::unit_dynamic_flags::TAPPED;
-        }
+    if crate::loot::tag::record_damage(ctx, &target, attacker.as_ref(), dmg) {
+        // Preserve the tap when this pre-hit snapshot writes the new health.
+        target.dynamic_flags |= lyracore_shared::constants::unit_dynamic_flags::TAPPED;
     }
     crate::honor::damaged(ctx, attacker.as_ref(), &target, dmg);
     reward_dealt_rage(dmg);

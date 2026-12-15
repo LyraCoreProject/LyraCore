@@ -74,15 +74,27 @@ impl CreatureDamageOrigin {
     }
 }
 
-pub(crate) fn count_damage(
+/// Unit::DealDamage assigns the first recipient on damaging hits, including
+/// DOTs. Return whether the caller's pre-hit snapshot needs the new tap bit.
+pub(crate) fn record_damage(
+    ctx: &ReducerContext,
+    target: &crate::WorldEntity,
+    source: Option<&crate::WorldEntity>,
+    damage: u32,
+) -> bool {
+    if target.is_player() || damage == 0 {
+        return false;
+    }
+    count_damage(ctx, target, source, damage);
+    source.is_some_and(|unit| record_first_threat(ctx, target.guid, unit.guid))
+}
+
+fn count_damage(
     ctx: &ReducerContext,
     target: &crate::WorldEntity,
     source: Option<&crate::WorldEntity>,
     damage: u32,
 ) {
-    if target.is_player() || damage == 0 {
-        return;
-    }
     let from_player_or_self = source.is_some_and(|unit| {
         unit.guid == target.guid
             || unit.is_player()
@@ -130,7 +142,7 @@ pub(crate) fn damage_share(ctx: &ReducerContext, guid: u64, raid_corpse: bool) -
         .xp_share(raid_corpse)
 }
 
-/// Debug kills simulate a lethal blow while leaving first-threat selection to the fixture.
+/// Debug kills simulate a lethal blow while leaving tap selection to the fixture.
 #[cfg(feature = "debug_reducers")]
 pub(crate) fn fixture_kill(ctx: &ReducerContext, target_guid: u64, killer_guid: u64) -> bool {
     let entities = ctx.db.game_world_entity();
