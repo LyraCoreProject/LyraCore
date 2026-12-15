@@ -751,7 +751,9 @@ fn interrupt_channel_and_auras(
     aura_bit: u16,
 ) {
     interrupt_channels(ctx, unit_guid, ends_channel);
-    break_flagged_auras(ctx, unit_guid, 0, |spell| {
+    // Unit::RemoveAurasWithInterruptFlags checks every matching holder.
+    // An earlier request can share this timestamp even on a separate interaction.
+    break_matching_auras(ctx, auras_on(ctx, unit_guid), 0, |spell| {
         spell.aura_interrupt & aura_bit != 0
     });
 }

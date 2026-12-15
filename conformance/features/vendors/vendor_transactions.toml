@@ -198,9 +198,3 @@ rung = "durable_module"
 path = "module/src/items/rules.rs"
 function = "repair_truncates_quality_before_rounding_the_discount"
 rung = "unit"
-
-[[known_gaps]]
-description = "An armorer leaves interaction-sensitive auras active if they were applied at the same clock instant as the request."
-path = "module/src/spell/control.rs"
-symbol = "interrupt_channel_and_auras"
-evidence = "vmangos d9173eca NPCHandler.cpp:1003-1016 and Unit.cpp:3735-3751 check flags without comparing aura application times. Argus dcf83e808 repair regression."
