@@ -1131,10 +1131,11 @@ fn offset(passenger: &TransportPassenger) -> [f32; 4] {
 }
 
 fn carry(ctx: &ReducerContext, mut entity: WorldEntity, [x, y, z, orientation]: [f32; 4]) {
+    let relocated = (entity.x, entity.y, entity.z) != (x, y, z);
     entity.turn(orientation);
     entity
         .place(x, y, z, MoveClock::Unchanged)
-        .explore(ctx, &mut entity);
+        .explore(ctx, &mut entity, relocated);
     entity.update(ctx);
 }
 

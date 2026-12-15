@@ -334,7 +334,10 @@ pub struct QuestSourceRequirement {
     pub required_count: u32,
 }
 
-#[table(accessor = game_quest_objective, public, index(accessor = by_quest, btree(columns = [quest_entry])))]
+#[table(accessor = game_quest_objective, public,
+    index(accessor = by_quest, btree(columns = [quest_entry])),
+    index(accessor = by_target, btree(columns = [kind, target_entry]))
+)]
 pub struct QuestObjective {
     #[primary_key]
     #[auto_inc]
@@ -1229,6 +1232,30 @@ fn credit_event(ctx: &ReducerContext, quest: &CharacterQuest) {
             quest_entry: quest.quest_entry,
         },
     );
+}
+
+/// Player::HasQuestForGO runs before the template quest-id check.
+pub(crate) fn needs_gameobject(ctx: &ReducerContext, viewer: u64, entry: u32) -> bool {
+    ctx.db
+        .game_quest_objective()
+        .by_target()
+        .filter((objective_kind::USE_GAMEOBJECT, entry))
+        .any(|obj| {
+            character_quest_row(ctx, viewer, obj.quest_entry).is_some_and(|quest| {
+                quest.is_active()
+                    && quest
+                        .counts
+                        .get(usize::from(obj.obj_index))
+                        .copied()
+                        .unwrap_or(0)
+                        < obj.required_count
+                    && (!crate::group::in_raid(ctx, viewer)
+                        || allowed_in_raid(
+                            quest_type_of(ctx, obj.quest_entry),
+                            quest_flags(ctx, obj.quest_entry),
+                        ))
+            })
+        })
 }
 
 /// vmangos QUEST_STATUS_INCOMPLETE: taken, not failed, and its objectives not yet met.
