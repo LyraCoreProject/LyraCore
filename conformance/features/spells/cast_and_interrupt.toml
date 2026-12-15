@@ -1934,3 +1934,15 @@ rung = "unit"
 path = "module/src/vmap.rs"
 function = "initial_vmap_approval_requires_the_reviewed_active_set_and_a_finished_import"
 rung = "unit"
+
+[[known_gaps]]
+description = "Skill-dependent cast times ignore the rank adjustment and minimum. At skill 300, spells 3947 and 9970 start for 5125 and 60000 ms instead of 3000 and 30000 ms."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "begin_loaded_cast"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEntry.cpp"
+
+[[known_gaps]]
+description = "Consumed reagent destruction can follow the successful cast result or SPELL_GO. Both spellbook and item casts must publish the removal before those packets."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "take_reagents"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
