@@ -2268,11 +2268,19 @@ fn run_spell_effects(
         // Food triggers and DruidEnrageScript both install a child buff first.
         // Keep the original indices for admission, rolls and effect logs.
         let food = hdr.aura_interrupt & crate::spell::control::BREAK_ON_STANDING != 0;
+        // Spell.cpp:1808 installs the holder before CalculateSpellDamage (1398).
+        // Missiles instead snapshot damage at launch, before their auras land.
+        let immediate_damage = !delayed && effects.iter().any(|e| e.kind == E_DAMAGE);
         let early = |e: &&SpellEffect| {
-            (food && e.kind == lyracore_shared::spell::taxonomy::E_TRIGGER)
+            use lyracore_shared::spell::taxonomy::{
+                A_MOD_DAMAGE_TAKEN, A_MOD_DAMAGE_TAKEN_FLAT, E_TRIGGER,
+            };
+            (food && e.kind == E_TRIGGER)
                 || (hdr.spell_id == 5229 && e.effect_index == 1 && e.kind == E_SCRIPTED)
+                || (immediate_damage
+                    && matches!(e.kind, A_MOD_DAMAGE_TAKEN_FLAT | A_MOD_DAMAGE_TAKEN))
         };
-        let pending = if food || hdr.spell_id == 5229 {
+        let pending = if food || hdr.spell_id == 5229 || immediate_damage {
             effects
         } else {
             &[]
