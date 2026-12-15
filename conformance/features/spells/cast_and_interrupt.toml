@@ -15,7 +15,53 @@ deliberate_deviations = [
   { id = "a_ground_area_keeps_its_last_tick", result = "A unit inside a Ground Area that is not channelled from cast to end takes every tick of the duration, the last one at the area's end: Consecration 8 of 8 and the burn of Flamestrike 4 of 4. vmangos gives a Character, or a creature in the grid cell of the DynamicObject, one tick less: 7 of 8 and 3 of 4.", reason = "vmangos DynamicObject::Update takes the time of each update from m_aliveDuration (DynamicObject.cpp 190) and deletes an object that is not channelled when none is left (194). The Aura of a unit starts at the first update of the object, and a Character or a creature of the cell updates before the DynamicObject (GridDefines.h 64), so the object is gone one update before the last tick is due and PersistentAreaAura::Update removes the Aura without that tick (SpellAuras.cpp 900-916). The vmangos comment at DynamicObject.cpp 185-187 names this lost tick and keeps the object only for a channelled spell. A burn that deals one tick less than its duration holds makes no sense, so the Module keeps every tick for both.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/DynamicObject.cpp#L185-L195" },
 ]
 prerequisites = []
-known_gaps = []
+[[known_gaps]]
+description = "Pet spell commands check combat too late and omit explicit target validity before prepare."
+path = "module/src/creatures/pet_spell.rs"
+symbol = "cast_by_command"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L6496-L6554"
+
+[[known_gaps]]
+description = "Caster controls collapse fear and confusion into stun and omit silence, restriction bypass and stun interrupt rules."
+path = "module/src/spell/immunity_purge.rs"
+symbol = "caster_is_blocked"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L6565-L6682"
+
+[[known_gaps]]
+description = "Creature minimum range is skipped and destination and ordinary object limits differ."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_range"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L6922-L6949"
+
+[[known_gaps]]
+description = "Item casts reach combo checks, invalid pools are accepted at zero cost and pets can use missing pools."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_power"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L7031-L7064"
+
+[[known_gaps]]
+description = "A missing template passes the charge gate and a full consumable target masks exhausted charges."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_item"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L7111-L7180"
+
+[[known_gaps]]
+description = "Missing ranged weapons fail silently, wands are rejected and thrown stacks are unchecked."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_ranged_weapon"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L7395-L7450"
+
+[[known_gaps]]
+description = "Creature disarm, item fit, equipment, focus, recipient storage, enchant and disenchant checks have partial coverage as listed in conformance/spell-special-checks.tsv."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_item_target"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L7091-L7391"
+
+[[known_gaps]]
+description = "The imported range does not distinguish combat and self indices for facing and next-swing exemptions."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_range"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L6872-L6901"
 
 # vmangos d9173eca SpellCaster.cpp:797-923,1742-1752,1805-1811,
 # SpellEntry.cpp:619-635 and Unit.cpp:2597-2641,5240-5250.
