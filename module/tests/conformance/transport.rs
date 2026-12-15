@@ -374,6 +374,13 @@ fn prepare_character_with_history(
         "debug_set_level",
         &[&guid.to_string(), &level.to_string()],
     );
+    // The reference logs out after setup. Even at level one, the logout wait
+    // fills inactive energy (Player.cpp:2283,16479). Our setup takes no ticks.
+    // Stage the saved pool before history overrides and the live entity copy.
+    shard.assert_sql_database(
+        shard_name,
+        &format!("UPDATE game_character SET hidden_energy = 100 WHERE guid = {guid}"),
+    );
     history(guid);
     shard.assert_call_database(
         shard_name,
