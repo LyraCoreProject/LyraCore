@@ -276,13 +276,19 @@ pub(crate) fn set_character_level(
         ));
     }
     if let Some(mut e) = live {
+        let changed = e.level != level;
         e.level = level;
         e.xp = 0;
         e.next_level_xp = crate::xp::xp_to_next_level(level);
         apply_level_stats(ctx, &mut e, race, class, level);
-        e.health = e.max_health;
-        let max_power = e.own_pool().max;
-        e.set_own_pool(max_power, max_power);
+        if changed {
+            crate::xp::refill_level_pools(&mut e);
+        } else {
+            // Same-level fixture refreshes do not grant a level or fill hidden energy.
+            e.health = e.max_health;
+            let max_power = e.own_pool().max;
+            e.set_own_pool(max_power, max_power);
+        }
         e.update(ctx);
         crate::spell::recompute_sheet(ctx, character_guid);
     }
@@ -291,6 +297,8 @@ pub(crate) fn set_character_level(
     if let Some(mut c) = chars.guid().find(character_guid) {
         if u32::from(c.level) != level {
             c.level_played_start_secs = crate::character::played_total_now(ctx, &c);
+            // GiveLevel fills energy even before the first WorldEntity exists.
+            c.hidden_energy = crate::world::power_pool::physical_pool_max(power_type::ENERGY);
             if c.first_login && c.health != 0 {
                 let base = level_base(ctx, race, class, level);
                 c.health = base.health;
