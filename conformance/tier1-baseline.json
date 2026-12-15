@@ -1643,6 +1643,14 @@
       "data": []
     },
     {
+      "scenario": "meeting_stone",
+      "behavior": "meeting_stone",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "scenario_sha256": "76636e5b5ce267c45115c8158a50e2c3300027860b63ae8cedff86698947f8aa",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "minigame_requests",
       "behavior": "minigame_requests",
       "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
@@ -3514,6 +3522,87 @@
       "scenario_sha256": "7ff28475f3a9d817f1d21d0400c491c1982f89b12ff6dbd5b2b19a055ede975f",
       "rule": [],
       "data": []
+    },
+    {
+      "scenario": "world_queries",
+      "behavior": "world_queries",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "scenario_sha256": "1e604091eb7493661095e9eed38e6b4129d43e205374808e4e9ba1d7e67b9e45",
+      "rule": [],
+      "data": [
+        {
+          "rule": "world_text_709_name",
+          "checkpoint": "item_name",
+          "stream": {
+            "kind": "reply",
+            "id": "item_name"
+          },
+          "opcode": 709,
+          "field_path": [
+            "name"
+          ]
+        },
+        {
+          "rule": "world_text_88_name",
+          "checkpoint": "item",
+          "stream": {
+            "kind": "reply",
+            "id": "item"
+          },
+          "opcode": 88,
+          "field_path": [
+            "name"
+          ]
+        },
+        {
+          "rule": "world_text_88_name",
+          "checkpoint": "item_with_spell",
+          "stream": {
+            "kind": "reply",
+            "id": "item_with_spell"
+          },
+          "opcode": 88,
+          "field_path": [
+            "name"
+          ]
+        },
+        {
+          "rule": "world_text_95_name",
+          "checkpoint": "gameobject",
+          "stream": {
+            "kind": "reply",
+            "id": "gameobject"
+          },
+          "opcode": 95,
+          "field_path": [
+            "name"
+          ]
+        },
+        {
+          "rule": "world_text_97_name",
+          "checkpoint": "creature",
+          "stream": {
+            "kind": "reply",
+            "id": "creature"
+          },
+          "opcode": 97,
+          "field_path": [
+            "name"
+          ]
+        },
+        {
+          "rule": "world_text_97_subname",
+          "checkpoint": "creature",
+          "stream": {
+            "kind": "reply",
+            "id": "creature"
+          },
+          "opcode": 97,
+          "field_path": [
+            "subname"
+          ]
+        }
+      ]
     },
     {
       "scenario": "world_state_controls",

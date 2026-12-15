@@ -40,6 +40,10 @@ pub const MAIL: &[&str] = &[
     "INSERT INTO game_item_template (entry,class,subclass,name,display_id,quality,inventory_type,item_level,required_level,max_durability,buy_price,sell_price,max_stack,damage_min,damage_max,delay_ms,stat_strength,stat_agility,stat_stamina,stat_intellect,stat_spirit,stat_crit,stat_hit,stat_armor,block_value,restores_power,spellid_1,spelltrigger_1,spellid_2,spelltrigger_2,container_slots,sheath,bonding,holy_res,fire_res,nature_res,frost_res,shadow_res,arcane_res,spellid_3,spelltrigger_3,spellid_4,spelltrigger_4,spellid_5,spelltrigger_5,required_skill,required_skill_rank,required_reputation_faction,required_reputation_rank,max_count,item_flags,page_text,start_quest,bag_family,buy_count,food_type,allowed_class,allowed_race,random_property,spellppmrate_1,spellppmrate_2,spellppmrate_3,spellppmrate_4,spellppmrate_5) VALUES (8383,15,0,'Fixture item 8383',7798,1,0,0,0,0,0,0,1,0.0,0.0,0,0,0,0,0,0,0,0,0,0,false,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1503,255,0,0.0,0.0,0.0,0.0,0.0)",
 ];
 pub const MEETING_STONES: &[&str] = &[
+    "DELETE FROM game_level_stats WHERE race_class_level = 65822",
+    "INSERT INTO game_level_stats (race_class_level,race,class,level,strength,agility,stamina,intellect,spirit) VALUES (65822,1,1,30,62,44,57,24,31)",
+    "DELETE FROM game_class_level_stats WHERE class_level = 286",
+    "INSERT INTO game_class_level_stats (class_level,class,level,base_health,base_mana) VALUES (286,1,30,374,0)",
     "DELETE FROM game_gameobject_template WHERE entry = 178825",
     "INSERT INTO game_gameobject_template (entry,type_id,display_id,name,data0,data1,gather_skill_line,respawn_secs,gather_gray,lock_id,size,money_min,money_max) VALUES (178825,23,5491,'Fixture gameobject 178825',29,38,0,0,0,0,1.0,0,0)",
     "DELETE FROM game_meeting_stone WHERE entry = 178825",

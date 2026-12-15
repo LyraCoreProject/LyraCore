@@ -1293,6 +1293,61 @@ fn seed_social_world(shard: &Standalone, scenario: &wire_client::scenario::Scena
     Ok(())
 }
 
+fn seed_query_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
+    seed_social_world(shard, scenario)?;
+    // World Source item masks of -1 are preserved as all 32 bits by the importer.
+    for entry in [25, 6948] {
+        shard.assert_sql(&format!(
+            "UPDATE game_item_template SET allowed_class = 4294967295, allowed_race = 4294967295 WHERE entry = {entry}"
+        ));
+    }
+    shard.assert_sql("UPDATE game_spell SET category = 89, cooldown_ms = 3600000, category_cooldown_ms = 3600000 WHERE spell_id = 8690");
+
+    // The importer keeps query-only fields separately from the gameplay templates.
+    #[derive(Default, spacetimedb::SpacetimeType)]
+    struct ItemQuery {
+        entry: u32,
+        description: String,
+        page_language: u32,
+        page_material: u32,
+        material: i32,
+        required_city_rank: u32,
+        ammo_type: u32,
+        range_mod: f32,
+        area_bound: u32,
+        map_bound: u32,
+        stat_types: Vec<u8>,
+        stat_values: Vec<i32>,
+        damage_min: Vec<f32>,
+        damage_max: Vec<f32>,
+        damage_school: Vec<u8>,
+        cooldowns: Vec<i32>,
+        category_cooldowns: Vec<i32>,
+    }
+    let sword = ItemQuery {
+        entry: 25,
+        page_language: 1,
+        material: 1,
+        ..Default::default()
+    };
+    shard.assert_load_rows(
+        "items",
+        "game_item_query",
+        "insert",
+        &spacetimedb::sats::bsatn::to_vec(&vec![sword]).unwrap(),
+    );
+    let mut data = vec![0_i32; 24];
+    data[..6].copy_from_slice(&[38, 1502, 0, 1, 2, 4]);
+    let vein = (1731_u32, String::new(), data, 0_u32);
+    shard.assert_load_rows(
+        "gameobjects",
+        "game_gameobject_query",
+        "insert",
+        &spacetimedb::sats::bsatn::to_vec(&vec![vein]).unwrap(),
+    );
+    Ok(())
+}
+
 fn seed_skill_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
     shard.assert_sql(super::character_world::DWARF_WARRIOR_START);
     seed_statements(shard, super::skill_world::STATEMENTS)
@@ -1439,10 +1494,14 @@ golden_trace_tests! {
         run_scenario("minigame_requests", |_, _| Ok(()), None);
     fn pet_debug_controls_matches_its_golden_trace() =
         run_scenario("pet_debug_controls", |_, _| Ok(()), None);
+    fn meeting_stone_matches_its_golden_trace() =
+        run_multi_scenario("meeting_stone", seed_social_world);
     fn guild_petitions_matches_its_golden_trace() =
         run_multi_scenario("guild_petitions", seed_social_world);
     fn readable_pages_matches_its_golden_trace() =
         run_scenario("readable_pages", seed_social_world, None);
+    fn world_queries_matches_its_golden_trace() =
+        run_scenario("world_queries", seed_query_world, None);
     fn raid_management_matches_its_golden_trace() =
         run_multi_scenario("raid_management", seed_social_world);
     fn mailbox_matches_its_golden_trace() =
