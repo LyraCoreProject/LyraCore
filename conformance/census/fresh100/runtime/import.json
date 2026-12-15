@@ -1,0 +1,734 @@
+{
+  "files": {
+    "ai.batches": [
+      3377,
+      "8e4d08f9009139a9b0a8015b1619edef07de8e8dfe7610bd8f3f8bacebd301e6"
+    ],
+    "game_area.jsonl": [
+      1081,
+      "b65689fc8016b3883a1401ab0fe28752f4de57df56da5160861efbf821357ac7"
+    ],
+    "game_area_trigger.jsonl": [
+      449,
+      "515612890510e197fe813b2312eb2a96869dcb63ae0b7e99444cd11f035ca561"
+    ],
+    "game_areatrigger_locale.jsonl": [
+      384,
+      "72a38b87565288bf8be74bc2e6c54fc1cd94884b74048df609a798693e08f168"
+    ],
+    "game_areatrigger_teleport.jsonl": [
+      115,
+      "0cf86ad7fba5fd7cc881c54e4a7a174f1fbe3faf36f42163263b716c9bf70c1f"
+    ],
+    "game_auction_house.jsonl": [
+      7,
+      "b0144c48c9fe4ff7493f7f85ce8b1696c97bc617360eef49b739b42fdce98744"
+    ],
+    "game_auction_house_bot.jsonl": [
+      78,
+      "3ce441f15f8fcd826c12769a11fc442351bf19b4a4f20fbcef64f539d190a473"
+    ],
+    "game_battleground_entrance.jsonl": [
+      6,
+      "005c92bf6e566866b00cb5418da7f48c17b2d821583609d87476dfbe823a26ac"
+    ],
+    "game_battleground_loot.jsonl": [
+      16,
+      "26debf4aa0bf8fad026b4de9c431987cb74c804d6b1f3b9c9306e414d0940fec"
+    ],
+    "game_battleground_spawn.jsonl": [
+      2404,
+      "42efa6bde3fbbe4b41e61a11cdb8df46adb2d07f849ea872976bccb23ad865c4"
+    ],
+    "game_battleground_template.jsonl": [
+      3,
+      "611d9b96c889583f0dc385f8c1414527199adb9baa1e4fca034bfa997a936db8"
+    ],
+    "game_battleground_text.jsonl": [
+      63,
+      "18e9e529eed18c159a36170c1a2108ca5c5aa8169e1dbbc2d6b625e9f39b8156"
+    ],
+    "game_battlemaster.jsonl": [
+      24,
+      "80a522d57b77ea5128d1d57c6db8c3c7b636fd774168e9b5bd5744b3a03a897d"
+    ],
+    "game_char_base_info.jsonl": [
+      41,
+      "f97d366b3c7f36c0c441e470137fcc991189b0bc45a2c3db3efc191e384cfd5c"
+    ],
+    "game_cinematic_waypoint.jsonl": [
+      47,
+      "10a2c16d183364aea71097f2c2181ce858958172bb382704f2c246861f5b44a4"
+    ],
+    "game_class_level_stats.jsonl": [
+      540,
+      "651dd17693a904d9bf9c7f336763c9004e81653006a83bcf9e98371f53cd5dc6"
+    ],
+    "game_createinfo_action.jsonl": [
+      214,
+      "e2f5ef2463df9763d983efe0c34064c75876dfbaa5a5fcb791c2e0506b992c26"
+    ],
+    "game_createinfo_spell.jsonl": [
+      1497,
+      "97b2a745f7a9fd512c7b1ec5b4340d3277043f71d0d98e8ea0db1d4656b98019"
+    ],
+    "game_creature_aggro_link.jsonl": [
+      233,
+      "917d51cd9b7d5b46d4aa8df6d2ae7002b33840319c4d0c9d0bb0e864592d0efb"
+    ],
+    "game_creature_ai_broadcast_text.jsonl": [
+      29970,
+      "8be25fea6ada6ad337dcd26c8ecb3346c2e6ae9fc22cb3a4c568b592dfff504b"
+    ],
+    "game_creature_ai_spell_metadata.jsonl": [
+      11674,
+      "b4165b7ba0778e78596bd48a0e71146ba44cc3202dae03d50ea49d9bfe531900"
+    ],
+    "game_creature_ai_summon.jsonl": [
+      48,
+      "ffb3ff572680eb4b35b4d4a148e69d6ae7b4c7f624ce805eae985e2841259d60"
+    ],
+    "game_creature_cast.jsonl": [
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "game_creature_charm_spell.jsonl": [
+      2638,
+      "4a373d61370e76efa994c129c0f51192c75e0b8f220b6dc3f181588e4c912bb5"
+    ],
+    "game_creature_defense.jsonl": [
+      10381,
+      "70d9c5bf8455aaf102af24e4625318f3703fad243fea508ba5862315a0967654"
+    ],
+    "game_creature_display.jsonl": [
+      12694,
+      "416b345452d6515adca0ad08bf48b4daafcf1fc4849858ef1862a7a1e096fa29"
+    ],
+    "game_creature_equipment.jsonl": [
+      5223,
+      "b30eb4ac4bc337869c817317c59abe80f962a989c80146addf171f8281d5fd06"
+    ],
+    "game_creature_family.jsonl": [
+      23,
+      "b9bc2c7021bf2605d290eb5e51f8387da764bfa137ab14add433c23983ccdbef"
+    ],
+    "game_creature_formation.jsonl": [
+      6630,
+      "936ae208f4179c2d634f40b8645ffb9326bfefc9f7c1dac829d12aa485a6634c"
+    ],
+    "game_creature_level_stats.jsonl": [
+      15301,
+      "b2e402ccd67060263ec5c202d862a92f7fcf8514aa45146a9f193d27dd33d89a"
+    ],
+    "game_creature_loot.jsonl": [
+      1595242,
+      "5105981acd52b1ea1401fdbee23c6336218e34d54aef7892cafcff78d1c8a8de"
+    ],
+    "game_creature_onkill_reputation.jsonl": [
+      640,
+      "4b4b800b351d8030110b3638c0cd79c658d1c9b7b3aefa8c2347bd1a571db23a"
+    ],
+    "game_creature_pet_spell_list.jsonl": [
+      332,
+      "50a2891f0661d0fb0177481717e71e641274e3627165af41b0cbc87658cc3d12"
+    ],
+    "game_creature_population.jsonl": [
+      9740,
+      "793fcce2c506cfe1076a671383370350f067a5f9129cdfc173b840b3a98a94e0"
+    ],
+    "game_creature_population_member.jsonl": [
+      10014,
+      "33a33cf26394a9a888299b8ecb43a383a6df7977502923b08a938d824af4388f"
+    ],
+    "game_creature_population_selection.jsonl": [
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "game_creature_quest.jsonl": [
+      7809,
+      "b3559823383140f2814b621a23af5de80fa367d34a197461f473c8f914e91793"
+    ],
+    "game_creature_script_waypoint.jsonl": [
+      88736,
+      "5b71cff59aea430be7652781c62948276e3087a3dee96cecea11a4c4d53c2de4"
+    ],
+    "game_creature_spawn.jsonl": [
+      66001,
+      "4b45d28ef051995c64513648f9f9e63a2ce9b8c9ed56f63d7f05f65e9d5bd4c3"
+    ],
+    "game_creature_spawn_link.jsonl": [
+      514,
+      "c23740b0c1ae7bb3ca67eb63f648c4d3e6ff251643e68e29e9540e579e58400c"
+    ],
+    "game_creature_spell.jsonl": [
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "game_creature_spell_list.jsonl": [
+      2634,
+      "40d29a3d24a61334f2272bcac082db82937ad349fd128e418f0f03e6be1d8283"
+    ],
+    "game_creature_spell_list_slot.jsonl": [
+      4559,
+      "06b5efb976b7d1e2a44399bc7a49f6e278a11a8ae2801493316c07f5704d3150"
+    ],
+    "game_creature_template.jsonl": [
+      10381,
+      "bd487f0adcae3f1833a19f0a15724fb79c9e5710fa3b827dd3d972df58df4cd6"
+    ],
+    "game_creature_waypoint.jsonl": [
+      83159,
+      "7305a14f397039bf72d4600b5df4bdb1809e1da8a5017c9741c2f2c957a2f6b8"
+    ],
+    "game_crit_per_agility.jsonl": [
+      540,
+      "dd1706330572a704696057a41d282859b4dce559f806e24aff9d649a38785abd"
+    ],
+    "game_disenchant_loot.jsonl": [
+      79,
+      "16acbe728826b7b9e8064932a6bf709fb72a5382cf1b042cef3d937966a30f16"
+    ],
+    "game_display_combat_reach.jsonl": [
+      10534,
+      "725106ffd3893143e4e163c6da895a5a955ba1bde461d1ad91bd8e8a171a628a"
+    ],
+    "game_dodge_per_agility.jsonl": [
+      540,
+      "7b94c16252fd869b618d0abb252464d81add73003e2c95ed824ec40d03ecea12"
+    ],
+    "game_durability_cost.jsonl": [
+      8700,
+      "03f72df8a7db5d88fdbba826fbeb9643ec2b023cbdb92229009f9b94dcb33c15"
+    ],
+    "game_durability_quality.jsonl": [
+      14,
+      "8259a0bb2ac659fee848f4c1df0b8fdfb037e7bc5f788857c73f97818e0a40d0"
+    ],
+    "game_enchant_proc_rate.jsonl": [
+      4,
+      "f94c30567a4bb6496e9de7d7907af7328480a83184dc845518d4bc575bcc2b26"
+    ],
+    "game_event.jsonl": [
+      94,
+      "2dc3b2f467a1e8e4b66d36f0067afc7a39796a6fef4a675abe19296a78745003"
+    ],
+    "game_event_creature_data.jsonl": [
+      576,
+      "5f4aed4cbf7d34fe85fe61acd0b0f4459214d13cc5718affb76057e374f960cc"
+    ],
+    "game_event_link.jsonl": [
+      14191,
+      "e38af281385808558ecdc05497c7f18de998cb482cbae4f827303d55d454372c"
+    ],
+    "game_event_mail.jsonl": [
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "game_event_pool.jsonl": [
+      355,
+      "c4118c51de6150187ca438e02a551fdece5a026e84e41254df11d411be9f26cb"
+    ],
+    "game_event_quest.jsonl": [
+      69,
+      "c02f910eb86bdb703d67c0b9f6c84339a5d2a472746d7bc0b94ae8ae2ba1a828"
+    ],
+    "game_event_status.jsonl": [
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "game_faction.jsonl": [
+      190,
+      "3c0fdfaed5858dfe7e487dea2cd489bc89abefabfecbb59c09016726b89d7a04"
+    ],
+    "game_faction_template.jsonl": [
+      314,
+      "6d6246602bc9d99dd9f7f1c0c8a0514a0b39d23a1140429a3ec574e58bed51d6"
+    ],
+    "game_fishing_loot.jsonl": [
+      2484,
+      "85f1c4a62678737cd59340e6e4917ccc8812ace9e5656df502c079ab034bd843"
+    ],
+    "game_form.jsonl": [
+      13,
+      "39e4eb866bd916284d2c19aa27f6a26d750055809ce05e3fe4694acf572b2589"
+    ],
+    "game_form_spell.jsonl": [
+      19,
+      "1c70056a7ee0f7c9a844046da593cb54f19acab5d8bf7b45539de8ca93a1e8c9"
+    ],
+    "game_gameobject.jsonl": [
+      24076,
+      "7c14cb9be598c01c3580ee008fd0b347e3e36bf72e04538da940f64bd568ff45"
+    ],
+    "game_gameobject_capture_point.jsonl": [
+      7,
+      "2f13ea973261c370a85bd11bb36080add03e18208950a9399e2bf1bfa20ed15a"
+    ],
+    "game_gameobject_loot.jsonl": [
+      13931,
+      "250d517c49725f2dbab057d7c8ae672074506421fd9a4a9670aac8ecbe80ca46"
+    ],
+    "game_gameobject_pool.jsonl": [
+      7318,
+      "cec9c54eb1de16eb7111e6d34fc1e1f66a058746cfb739ab87f5a95444416fed"
+    ],
+    "game_gameobject_pool_link.jsonl": [
+      7318,
+      "bb37338931658d6a0e1f3aced73405cbf1af48b96ef78a5ab21f77235566539b"
+    ],
+    "game_gameobject_pool_member.jsonl": [
+      32550,
+      "fac36cac3c83a6835907d2e19a4bb6d64ee667da3af01bb04b336b569a8cce1e"
+    ],
+    "game_gameobject_query.jsonl": [
+      9368,
+      "c0e433dbc5407cd76cb29397a4db2a12cc126b89037264240514233abb1b076f"
+    ],
+    "game_gameobject_quest.jsonl": [
+      467,
+      "67a7048629ab53d7177adc2177fa2bebb7c4915915556f07c3df1eedf330a43f"
+    ],
+    "game_gameobject_requirement.jsonl": [
+      19,
+      "5731d8a29f399db769b83e6475e2c834e09e950a294fcce8de2ef79484e5f597"
+    ],
+    "game_gameobject_ritual.jsonl": [
+      12,
+      "6c8b20d68bbc0200240b7b9622ebbf1775c469a7fd69cce945ab377a7bf61aca"
+    ],
+    "game_gameobject_script_start.jsonl": [
+      2171,
+      "f64d3e2fe89a08181f8895cc8b4ac5a78330b2341ff8fad172b9fcdde5569865"
+    ],
+    "game_gameobject_sight.jsonl": [
+      4,
+      "20476fa52b13ef1b41b121acedd8bbe65410c5c162f3320c9bcd773a02267edc"
+    ],
+    "game_gameobject_summoned_spawn.jsonl": [
+      498,
+      "45e3bc683c31cbcf2b71fd21bf5d78425e7f0a1d5e9965af96799b8fdf230f17"
+    ],
+    "game_gameobject_template.jsonl": [
+      9368,
+      "83ac20d3e76fac8826ff722ed284d40fcee284db376bc57116d76d71d280609e"
+    ],
+    "game_gameobject_trap.jsonl": [
+      327,
+      "53a1b8c6ef835b7aeb76467a0e1538a2958282415b93ba4599f2cfed8bb043b1"
+    ],
+    "game_gameobject_visibility.jsonl": [
+      308,
+      "bc14f10aab204b5e35b16baf4b186e6d18e5613de64f3070e24174e7e4785795"
+    ],
+    "game_gossip_condition.jsonl": [
+      1882,
+      "ed3faae98ef0f61adb4fc2e85a09d9c6a13eed8feedbe82906d711adfa368071"
+    ],
+    "game_gossip_greeting.jsonl": [
+      1013,
+      "c298e1611076e348e3b33bc262aebf57baa0418f070a683270f68688fa5ab763"
+    ],
+    "game_gossip_menu.jsonl": [
+      1367,
+      "df213d0a62f67b750483a64ee795c7f8ae0846f0c579e11c5b8ce0cfc4459fb0"
+    ],
+    "game_gossip_menu_profile.jsonl": [
+      2218,
+      "c535990e60cb813e4fb759bbb7386a2a8b5e6288a9f3413684c64456b8b84219"
+    ],
+    "game_gossip_menu_profile_greeting.jsonl": [
+      1280,
+      "76c68eba927b456be51d09bbbc911d1a7601cba2f2ca52e65cd61cff712e22ac"
+    ],
+    "game_gossip_menu_profile_option.jsonl": [
+      2576,
+      "678f2aede0bf4bc7b07197810b329b902aef5b2d3fffaf260ea4ce006a34ff09"
+    ],
+    "game_gossip_option.jsonl": [
+      5327,
+      "e829a829a14fef2480bd4cf6948bed456204fa8bd39d785e5288c294134c5d0f"
+    ],
+    "game_gossip_option_detail.jsonl": [
+      7903,
+      "7e17a612c512ec42be8fc101917e8f72db52fa5f0e4ce6144624f4edeee85296"
+    ],
+    "game_gossip_script.jsonl": [
+      846,
+      "38f7d0b58478b078c695c9016de97e99a2b7d4c15b02734431f4bd0ea376966c"
+    ],
+    "game_gossip_spawn_greeting.jsonl": [
+      8,
+      "a14d280a9a52b998cc90db05a43fc96ce7d164d9d8faaf37d921a205ec60faf8"
+    ],
+    "game_graveyard.jsonl": [
+      122,
+      "2ce5d852dbe2dca8cab1be6dbe0c491b9891caa4b2c19f74093c914a74a5951c"
+    ],
+    "game_graveyard_zone.jsonl": [
+      189,
+      "a08c7a2a8f4031c2e392815391dc8b2083d1d7bcf7a27684c2a2f56449040730"
+    ],
+    "game_item_disenchant.jsonl": [
+      6641,
+      "942efa3a44eecbd8c06ed292cc46d0784192b6549b7657775107afbb7960a0e8"
+    ],
+    "game_item_enchantment.jsonl": [
+      1771,
+      "c092791d3bd1642ef45da7ad85313656610dd5f231fad984a2a2143c793b72d6"
+    ],
+    "game_item_loot.jsonl": [
+      4592,
+      "a8f83a42d27b721e37d4cc2267ff9ee586534008f43f243eba5086b51394efc7"
+    ],
+    "game_item_property_weight.jsonl": [
+      27686,
+      "8b9462705ded679a8aa198b4f97d8a2405e957989d22108d53f433fe73707a10"
+    ],
+    "game_item_query.jsonl": [
+      17707,
+      "f95dec3060821c445ef6585bfc12ccbc6ff9a2f2a5d58302f9dab4634f91b707"
+    ],
+    "game_item_random_property.jsonl": [
+      2012,
+      "440f03863af3d10a14a1c0ad0371190adfc21c35581eb3e18d101d52ad4b4e4c"
+    ],
+    "game_item_required_target.jsonl": [
+      37,
+      "6fc9f0e52c0fa9a0a2a31bd35277bc32fe1bfc72e7896536d9a9c3041451e1c2"
+    ],
+    "game_item_set_bonus.jsonl": [
+      471,
+      "9e068f3fb05541919f90da89f9a70703ecfff6e0ae0010acb00420e0c1c4544c"
+    ],
+    "game_item_set_item.jsonl": [
+      952,
+      "a3246da8d55c805474973ab4b46a8e0f2cc6b48e1aedef7db28e392db507f356"
+    ],
+    "game_item_template.jsonl": [
+      17707,
+      "eff23856ad896e2dc074833292324a3edef441d84e07c2f675fe10219f87bdd0"
+    ],
+    "game_item_wrapper.jsonl": [
+      9,
+      "3424be39f9ddcf6d0915a53149693df56c6e3b7a5e2b2e50f80d85335a597c1f"
+    ],
+    "game_level_stats.jsonl": [
+      2400,
+      "fec559ab1f504252b4ba64ece0d70a18fbf6d0de56b533740cd66e4b0fd89585"
+    ],
+    "game_localized_text.jsonl": [
+      103688,
+      "c79cdefb9fbf5f24217d06d4c1f5862d3f53003d18441c4e77b81d528ab155bd"
+    ],
+    "game_lock.jsonl": [
+      295,
+      "e955a84a54d3d68db6616078e5779cb7989ab7a2face8c699dc4cedc1cf514da"
+    ],
+    "game_mail_loot.jsonl": [
+      72,
+      "1b40ca2d3ba0104bddb6544d7e0d59c635821bf604e2a5fe71ce160fdff94eb7"
+    ],
+    "game_mail_template.jsonl": [
+      96,
+      "f90886cd613c7ce622857f8828ad285fde4b0bb42f787eb24ffded87176818fd"
+    ],
+    "game_map.jsonl": [
+      44,
+      "03b064951a216a0b2d614200e89d5778a3f42a92f492879a83a4bb9186e626e6"
+    ],
+    "game_meeting_stone.jsonl": [
+      22,
+      "24995d54144aa7bdfe9662403e1723b65d12527017e4e45f8c85aa242dcd38d9"
+    ],
+    "game_mountable_display.jsonl": [
+      6672,
+      "b3ec1954a2fcc46c0dfbd0e60105e42551c319f96cc9fbfa406a9a3b227910af"
+    ],
+    "game_npc_text.jsonl": [
+      2549,
+      "7588cb400ac2be62bae81c3ef1ea5340cad82784d3eff8c802af20fef3c744ea"
+    ],
+    "game_npc_text_slot.jsonl": [
+      3092,
+      "0a9c14aa119d75c44b96e67884929fc0f15b97653d51a973c2324081e9e4cd8c"
+    ],
+    "game_npc_vendor.jsonl": [
+      13651,
+      "0bbe5eb0748ff1422a64ab10f8b95553e7d853d8c0113543ebca9ec46e7a1d4e"
+    ],
+    "game_operator_spell_source.jsonl": [
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "game_page_text.jsonl": [
+      1257,
+      "2aa9aa32d60effdb1efe343f245464f3146c1eb644e348d149253668a18ada15"
+    ],
+    "game_pet_create_spell.jsonl": [
+      339,
+      "82cd070e762c7c7e9e23527c2a6a54f898f1185042bc6350e6757d3a8c2870f7"
+    ],
+    "game_pet_level_stats.jsonl": [
+      1743,
+      "b4f88300bbcdebe2efda8108f5253f899c069c9d83e437bfd11e95eb87ab8aa7"
+    ],
+    "game_pet_name_part.jsonl": [
+      260,
+      "35d41514a1dd39a33b6ba67fdf3ca44aae2e46f2072d98e0d2d78e6f258412b8"
+    ],
+    "game_pet_owner_aura.jsonl": [
+      23,
+      "6ebd43ba8819fe71e4984b63284adc71ec9bc13e4e9bf2ddadbcd6405b485499"
+    ],
+    "game_pet_teach_spell.jsonl": [
+      410,
+      "7e7112deac87a7843ed14690d965bce615a8f0a8abc9c0c4dd54d9e94cb93d90"
+    ],
+    "game_pickpocket_loot.jsonl": [
+      6911,
+      "26efcbe78e5e02070a388c476074592f17356a5898163b6c5a1ef7df02e4b4c5"
+    ],
+    "game_point_of_interest.jsonl": [
+      250,
+      "96dfd466b281c6c0196f83b67fc6293d0e564822d0f85b9fda07b9e0c179fdd9"
+    ],
+    "game_quest_acceptance.jsonl": [
+      722,
+      "124da88619f8aec8ad1bcf58ffd247eb00391483f08bd2cc49e5e1f738b9b601"
+    ],
+    "game_quest_availability.jsonl": [
+      525,
+      "a52fba015019457c12a709c793d9e4d72e6360d2f25a4b6082895ce9d1a80edc"
+    ],
+    "game_quest_cast_objective.jsonl": [
+      21,
+      "10d33c2754aa6c71b98c9270129d0c7057f30c687fe553b6722dcc21bae0ed4c"
+    ],
+    "game_quest_emote.jsonl": [
+      3613,
+      "a24aef2110588cd10e38217c745b12f89a4fa2cb69bd05d0f4ed1209b41b4f71"
+    ],
+    "game_quest_event_requirement.jsonl": [
+      176,
+      "bfa51e38325d19dcb7d135d144df8579af17152cb67e35ea2bd7bec9ec848930"
+    ],
+    "game_quest_flags.jsonl": [
+      4226,
+      "83b2309d6bb56234e1b4d22d580a3b75bce5297348760e136e572917e2492604"
+    ],
+    "game_quest_greeting.jsonl": [
+      204,
+      "e46f963ff4703e3b43836293bbc5a2c87f07f5855ad80055d88800a45e74177f"
+    ],
+    "game_quest_no_spillover.jsonl": [
+      722,
+      "ff39b656fc6fb5f5ca9f5ba445b178911d0faa748df572e956f02eb037c1e180"
+    ],
+    "game_quest_objective.jsonl": [
+      5105,
+      "ccc7ffbac5975fd0abab5dce2e1cc0420797b15131f463e363d573c10a748e28"
+    ],
+    "game_quest_prerequisite.jsonl": [
+      324,
+      "193bbf0045a014e2dda75120428008614aef16eebe72093bc6c903a271468be9"
+    ],
+    "game_quest_presentation.jsonl": [
+      4226,
+      "dbe2bd0aab47920b2a277d458732c6c70175460c86f6cc4987821868f6f11f99"
+    ],
+    "game_quest_reward_choice.jsonl": [
+      1380,
+      "2b41bcbee99832997f0eb29fcf62294cfbbbf52328bf3bbbd810fa40b1f38b6b"
+    ],
+    "game_quest_reward_item.jsonl": [
+      1553,
+      "c9b7fd164e429cf12f93b448810d0b400a53f06a52fa7ce8b2b2973b64be8e1d"
+    ],
+    "game_quest_reward_mail.jsonl": [
+      73,
+      "5fda01d4a9273a7afd143b2f72ad1e7ced38bd2aef79a026b6d8e701eef2227f"
+    ],
+    "game_quest_script.jsonl": [
+      342,
+      "42c6726fd80ac5946e11a10b4a3c22945cc3d66cf1e45cb1cac2c97da79e3e1c"
+    ],
+    "game_quest_source_requirement.jsonl": [
+      76,
+      "7672bda3e386e77c41d5078f61e2f2de8b8d0622e19b3bf67a8d624835ec9ed3"
+    ],
+    "game_quest_template.jsonl": [
+      4226,
+      "12b9ae092849a8efca29fd88149446d013bf7d22d700506ecf548e59cd6d9cda"
+    ],
+    "game_quest_text.jsonl": [
+      4226,
+      "05f0aba9844e56506dc5ae3074910f2572b78caf52699d73301908619d5b06dc"
+    ],
+    "game_race_info.jsonl": [
+      9,
+      "bba71584b8d35f0443f086d1620a62b7a43edaf35eada286a3579a3dd37441b7"
+    ],
+    "game_reputation_reward_rate.jsonl": [
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "game_reputation_spillover.jsonl": [
+      7,
+      "f299ccf1d68c0da8454792af0a72e5a9d5732dac569764b5c62565eb1066fbdd"
+    ],
+    "game_skill_ability.jsonl": [
+      5072,
+      "b698700024bb3f634064978b93bbc8316c575ffffea96808433eefafb6ff5855"
+    ],
+    "game_skill_availability.jsonl": [
+      201,
+      "82dce4ea5a7d170d99aa7c2f73a51ef686b5b42e3f5ea1f9184a5b48477cc10a"
+    ],
+    "game_skill_line.jsonl": [
+      123,
+      "4ab6aff6b5b8e42d4098e05f531b61fe3c0a0b0c2a5052b8d8b3c1f598fac095"
+    ],
+    "game_skinning_loot.jsonl": [
+      2968,
+      "75b8f2d1ea3f67db92b444c513f330524cb22b5ff804adbbe95468e96faecf0c"
+    ],
+    "game_spell.jsonl": [
+      22424,
+      "c3ec1e36f676caf18982e6514b63ec843f49576851e6d2f227451314f37b6483"
+    ],
+    "game_spell_area.jsonl": [
+      71,
+      "18f3ac97a1c8e221f16965d6d1a3a4e1e1df291074e3b70a6b3bb0a78d391b62"
+    ],
+    "game_spell_area_mode.jsonl": [
+      2058,
+      "86b07cf730ca0e2e427fed148da1694225b3734e9cf04ee56753db3ad8c0e61d"
+    ],
+    "game_spell_book_successor.jsonl": [
+      406,
+      "17bf691e86256fed0451ab6f648c5a7a39f38f9b09f1ba91c9a5a8848197c5b8"
+    ],
+    "game_spell_chain.jsonl": [
+      2850,
+      "f017fff50cae0ce457ba7bee7ff6e45a4e929c633cebadb41321d2e403dc2d61"
+    ],
+    "game_spell_cone.jsonl": [
+      103,
+      "26698313b420ec6aa4dbe298c44e1586c29a82041d61fc9a729605866d2e6c42"
+    ],
+    "game_spell_effect.jsonl": [
+      27055,
+      "915a2c2fe3a33e276c0942807bf2001a592e7f1900811bb40aeb3104ad66a546"
+    ],
+    "game_spell_enchant_charges.jsonl": [
+      19,
+      "7c18143648590e672bd918e62c398224937711aed0e9107039c78503cac184f8"
+    ],
+    "game_spell_follow_up.jsonl": [
+      37,
+      "407592ef21fe21e1bfb919c2cbdefdb88f40120b1d54dc560d28ea19fb6d066d"
+    ],
+    "game_spell_form.jsonl": [
+      983,
+      "9ea83ef635e3e8df5a751db0c9c212adba42966c74d736fb8e8703d9409718f5"
+    ],
+    "game_spell_group.jsonl": [
+      322,
+      "97b55ffb3641f41b04019cc6fbf350db2944c826e3888db9148d15039d15ae39"
+    ],
+    "game_spell_group_rule.jsonl": [
+      46,
+      "4b33b9237e9638cad51709baf761a0bd5db99f4d8abee5af19ec8e9a648ef4c9"
+    ],
+    "game_spell_learn.jsonl": [
+      7,
+      "1d4957d55a19fcb9d3da8b3c4b2b59d6082ce06c497e315d4e67f2e8ce6a950d"
+    ],
+    "game_spell_proc_event.jsonl": [
+      199,
+      "c126be279da8c9e212b79d83d465de216117c5b92111800951ae49ce2d327d32"
+    ],
+    "game_spell_reagent.jsonl": [
+      4440,
+      "0e14df6b1b3232bf86c4774e587c5d814571a0ccec3acb3dcbcc91b6c2a80f52"
+    ],
+    "game_spell_script_target.jsonl": [
+      1008,
+      "a2f7f7852fe607186bf6db1837182d537454152bdffd62759b7d76ef25a3293c"
+    ],
+    "game_spell_target_position.jsonl": [
+      307,
+      "b142aaac80c49b9a695688d2009f88d20355971a45d3c11bcefb8d85736e22a6"
+    ],
+    "game_spell_threat.jsonl": [
+      411,
+      "111f53275f0671dcfbe6f90f2a7e27e8568ded46984271ed68e9e714b8ebec35"
+    ],
+    "game_spell_tool.jsonl": [
+      684,
+      "2735fdc0dd8d61dadeed701f387338430bf6bf6b169a20cc702b5b698601ee24"
+    ],
+    "game_start_item.jsonl": [
+      382,
+      "fd43ddf0bc6036d7e42f17427d52cf2d91b71023daa151ba96a63fa4ebd6e3aa"
+    ],
+    "game_start_position.jsonl": [
+      40,
+      "e4dc8b59f415bcd3f818b9e9f905f6720a5ff7cafc95c372604552485835a9f3"
+    ],
+    "game_tavern_area_trigger.jsonl": [
+      42,
+      "e413e82d737ab07734be434fa1153fe18dc5fbc0fc2ad20c55a552c22616d619"
+    ],
+    "game_taxi_node.jsonl": [
+      87,
+      "59dd0ad9df80448066c97e6313e112597d3b1a19d4c18c5d2494c4262fb32341"
+    ],
+    "game_taxi_path.jsonl": [
+      287,
+      "6efff824744b36c8bf722a28da93523ca78744517ea51a9412472770d7f6abbb"
+    ],
+    "game_taxi_path_node.jsonl": [
+      9486,
+      "51ebb7f8073a2c0984d1ab0f6c587a92f8831d25c4215c776891908124407ded"
+    ],
+    "game_taxi_path_transition.jsonl": [
+      355,
+      "868c61308e992145706e07efa5017fd17d31320520735ef338110ae5c044391e"
+    ],
+    "game_trainer_greeting.jsonl": [
+      492,
+      "2ef1968943022a01fe2d1348d382cbc70b755d49f3145dee6a3d7d2f0b48cd91"
+    ],
+    "game_trainer_prerequisite.jsonl": [
+      17,
+      "36c14690d9e4a7047245b00bfaac1c9d841b82bb8d1c78fe00948390653157b7"
+    ],
+    "game_trainer_race.jsonl": [
+      15,
+      "3e32ef9898f6de0503e50bfff0a1d938b697d75b69274e147d3998d6cf15708d"
+    ],
+    "game_trainer_spell.jsonl": [
+      34484,
+      "ac72809be160a0256c12d907ff5dddf05664f360fffdcf0babb6c270589f505c"
+    ],
+    "game_transport.jsonl": [
+      18,
+      "f7b61d3eb2872fef10fb5ae95b6bd4a71aa0055ccc3151f49b1dea526c17f7a7"
+    ],
+    "game_transport_animation.jsonl": [
+      630,
+      "07348376c82da9fabd288fc0657bdcd9e4d982ef3f09cab91a814918da694d53"
+    ],
+    "pool.batches": [
+      28,
+      "a90c20162581793c09f039c9a4991b1fb23f7c8e8e138cc98414a33c9a710688"
+    ],
+    "relay.batches": [
+      2364,
+      "b0c7e8ab4fd8a0aa33d8cf59373b728f717907d21046154ec7403051e1604992"
+    ]
+  },
+  "importer_commit": "bc966a53a535e0057108069ecff39aed8a6cd3d0",
+  "log_sha256": "c8f4d1706258a04d9e42bf4c3742a813985a09d53be36384c7c3a44c0816e641"
+}
