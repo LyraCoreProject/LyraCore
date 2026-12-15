@@ -3915,3 +3915,9 @@ rung = "unit"
 path = "module/src/creatures/cycle/spell_list.rs"
 function = "a_friend_missing_an_aura_or_under_control_is_a_fighting_unit_that_is_not_hostile"
 rung = "unit"
+
+[[known_gaps]]
+description = "Binding spells 7728 and 8674 summon for 360 seconds and remove the corpse at death. Event scripts 1131 and 1134 specify 180 seconds out of combat and retain the corpse until decay."
+path = "module/src/creatures/hostile_summon.rs"
+symbol = "check_hostile_summon"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/ScriptCommands.cpp"
