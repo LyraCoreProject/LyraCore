@@ -103,6 +103,42 @@ fn make_tame_dismiss_pet_with_drain(shard: &Standalone) {
     );
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn owner_death_retires_live_and_dead_summons_and_refunds_once_before_release() {
+    use lyracore_package_delta::fixture_ids::FIXTURE_JERKY;
+    for (name, kill_first) in [("owner-death-live", false), ("owner-death-dead", true)] {
+        let shard = hunter(name);
+        shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+        seed_pet_spells(&shard);
+        cast_until_resolved(&shard, SUMMON_WOLF);
+        let pet = support::live_pet_guid(&shard, 1).unwrap();
+        shard.insert_row(
+            "game_spell_reagent",
+            &[
+                ("id", &(u64::from(SUMMON_WOLF) << 3)),
+                ("spell_id", &SUMMON_WOLF),
+                ("item_entry", &FIXTURE_JERKY),
+                ("count", &2),
+            ],
+        );
+        let count = || {
+            shard.query_rows(&format!("SELECT stack_count FROM game_item_instance WHERE owner_guid = 1 AND entry = {FIXTURE_JERKY}")).iter().map(|row|number::<u32>(row,"stack_count")).sum::<u32>()
+        };
+        let before = count();
+        if kill_first {
+            shard.assert_call("debug_kill_creature", &[HUNTER, &pet.to_string()]);
+            assert_eq!(count(), before);
+            assert!(pet_body(&shard, pet).is_some());
+        }
+        shard.assert_call("debug_set_health", &[HUNTER, "0"]);
+        assert!(pet_body(&shard, pet).is_none());
+        assert_eq!(count(), before + 2);
+        advance_seconds(&shard, 2);
+        assert_eq!(count(), before + 2);
+    }
+}
+
 fn pet_body(shard: &Standalone, guid: u64) -> Option<Row> {
     shard.query_rows(&format!("SELECT health, dead, unit_flags, dynamic_flags FROM game_world_entity WHERE guid = {guid}")).pop()
 }

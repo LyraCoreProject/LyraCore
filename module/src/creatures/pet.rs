@@ -1039,14 +1039,19 @@ fn refund_reagents<E>(
 pub(crate) fn dismiss_with_reagent_refund(ctx: &ReducerContext, owner_guid: u64) {
     use crate::{game_live_pet_kind, game_spell_reagent, items};
 
-    let Some(pet) = pet_of(ctx, owner_guid) else {
+    // Player::RemovePet includes the corpse while it still occupies the owner's slot.
+    let Some(pet_guid) = pet_of(ctx, owner_guid).map(|pet| pet.guid).or_else(|| {
+        let owner = ctx.db.game_world_entity().guid().find(owner_guid)?;
+        corpse(ctx, &owner).map(|_| last_pet_guid(ctx, owner_guid))
+    }) else {
+        retire_corpse(ctx, owner_guid);
         return;
     };
     if let Some(kind) = ctx
         .db
         .game_live_pet_kind()
         .pet_guid()
-        .find(pet.guid)
+        .find(pet_guid)
         .filter(|kind| kind.creating_spell != 0)
     {
         let reagents = ctx
