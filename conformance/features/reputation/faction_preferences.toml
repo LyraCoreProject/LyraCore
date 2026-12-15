@@ -8,7 +8,6 @@ dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["faction_preferences"]
 deliberate_deviations = []
-known_gaps = []
 prerequisites = []
 tests = [
     { path = "module/src/reputation/session.rs", function = "only_a_new_war_can_be_temporary_and_hostile_keeps_it", rung = "unit" },
@@ -26,3 +25,9 @@ symbol = "WorldSession::HandleSetFactionAtWarOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "Direct harmful casts, melee and pet orders can attack a neutral reputation faction at peace. Templates 474 and 994 let 11707 and 11708 start combat instead of refusing with BAD_TARGETS."
+path = "module/src/combat/engage.rs"
+symbol = "relation"
+evidence = "vmangos d9173eca Spell.cpp:5604-5611 and Object.cpp:3671-3692,3745-3790. Creature draws 10, 13 and 18."
