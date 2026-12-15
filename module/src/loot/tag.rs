@@ -820,7 +820,11 @@ pub fn debug_verify_loot_tag_fixture(ctx: &ReducerContext) -> Result<(), String>
     }
     let first_tag = fixture_creature_guid(1);
     insert_fixture_entity(ctx, &origin, first_tag, base_x, false, 0);
-    crate::threat::add_threat(ctx, first_tag, LOOT_TAG_FIXTURE_CHARACTER_A, 10);
+    crate::threat::add_threat(ctx, first_tag, LOOT_TAG_FIXTURE_CHARACTER_B, 10);
+    if tagger(ctx, first_tag).is_some() {
+        return Err("non-damaging threat awarded a Loot Tag".to_string());
+    }
+    record_first_threat(ctx, first_tag, LOOT_TAG_FIXTURE_CHARACTER_A);
     crate::threat::add_threat(ctx, first_tag, LOOT_TAG_FIXTURE_CHARACTER_B, 100);
     expect_tagger(ctx, first_tag, LOOT_TAG_FIXTURE_CHARACTER_A)?;
 
@@ -843,7 +847,7 @@ pub fn debug_verify_loot_tag_fixture(ctx: &ReducerContext) -> Result<(), String>
     );
     let pet_target = fixture_creature_guid(4);
     insert_fixture_entity(ctx, &origin, pet_target, base_x, false, 0);
-    crate::threat::add_threat(ctx, pet_target, pet, 10);
+    record_first_threat(ctx, pet_target, pet);
     expect_tagger(ctx, pet_target, LOOT_TAG_FIXTURE_CHARACTER_B)?;
 
     let tagless = fixture_creature_guid(5);
@@ -923,7 +927,7 @@ pub fn debug_verify_loot_tag_fixture(ctx: &ReducerContext) -> Result<(), String>
     }
     let grouped = fixture_creature_guid(6);
     insert_fixture_entity(ctx, &origin, grouped, base_x, false, 0);
-    crate::threat::add_threat(ctx, grouped, LOOT_TAG_FIXTURE_CHARACTER_A, 10);
+    record_first_threat(ctx, grouped, LOOT_TAG_FIXTURE_CHARACTER_A);
     expect_live_loot_tag_eligibility(
         ctx,
         grouped,
@@ -984,7 +988,7 @@ pub fn debug_verify_loot_tag_fixture(ctx: &ReducerContext) -> Result<(), String>
 
     let departed_tagger = fixture_creature_guid(14);
     insert_fixture_entity(ctx, &origin, departed_tagger, base_x, false, 0);
-    crate::threat::add_threat(ctx, departed_tagger, LOOT_TAG_FIXTURE_CHARACTER_A, 10);
+    record_first_threat(ctx, departed_tagger, LOOT_TAG_FIXTURE_CHARACTER_A);
     crate::group::remove_member(
         ctx,
         LOOT_TAG_FIXTURE_CHARACTER_A,
@@ -1025,7 +1029,7 @@ pub fn debug_verify_loot_tag_fixture(ctx: &ReducerContext) -> Result<(), String>
 
     let retained = fixture_creature_guid(7);
     insert_fixture_entity(ctx, &origin, retained, base_x, false, 0);
-    crate::threat::add_threat(ctx, retained, LOOT_TAG_FIXTURE_CHARACTER_F, 10);
+    record_first_threat(ctx, retained, LOOT_TAG_FIXTURE_CHARACTER_F);
     crate::combat::arm_creature_engagement(ctx, retained, LOOT_TAG_FIXTURE_CHARACTER_F, false);
     crate::MeleeAttack::insert(
         ctx,
@@ -1080,12 +1084,14 @@ pub fn debug_verify_loot_tag_fixture(ctx: &ReducerContext) -> Result<(), String>
         LOOT_TAG_FIXTURE_CHARACTER_A,
         20,
     );
-    expect_tagger(ctx, healed_target, LOOT_TAG_FIXTURE_CHARACTER_B)?;
+    if tagger(ctx, healed_target).is_some() {
+        return Err("healing threat awarded a Loot Tag".to_string());
+    }
 
     let taunted = fixture_creature_guid(9);
     insert_fixture_entity(ctx, &origin, taunted, base_x, false, 0);
     // Effect 114 only copies an existing victim's threat. Charm release starts
-    // combat without a tag, leaving the first positive tagging threat to the taunt.
+    // combat without a tag, and copying that threat still deals no damage.
     crate::threat::taunt(ctx, taunted, LOOT_TAG_FIXTURE_CHARACTER_A);
     if tagger(ctx, taunted).is_some() {
         return Err("taunting an idle creature awarded a Loot Tag".to_string());
@@ -1093,7 +1099,9 @@ pub fn debug_verify_loot_tag_fixture(ctx: &ReducerContext) -> Result<(), String>
     crate::combat::arm_creature_engagement(ctx, taunted, LOOT_TAG_FIXTURE_CHARACTER_B, false);
     crate::threat::add_charm_threat(ctx, taunted, LOOT_TAG_FIXTURE_CHARACTER_B, 10);
     crate::threat::taunt(ctx, taunted, LOOT_TAG_FIXTURE_CHARACTER_A);
-    expect_tagger(ctx, taunted, LOOT_TAG_FIXTURE_CHARACTER_A)?;
+    if tagger(ctx, taunted).is_some() {
+        return Err("copying threat awarded a Loot Tag".to_string());
+    }
 
     let lethal = fixture_creature_guid(10);
     insert_fixture_entity(ctx, &origin, lethal, base_x, false, 0);
@@ -1314,7 +1322,7 @@ fn tagged_fixture_creature(
 ) -> Result<u64, String> {
     let creature = fixture_creature_guid(low);
     insert_fixture_entity(ctx, origin, creature, x, false, 0);
-    crate::threat::add_threat(ctx, creature, tagger_guid, 10);
+    record_first_threat(ctx, creature, tagger_guid);
     expect_tagger(ctx, creature, tagger_guid)?;
     Ok(creature)
 }
