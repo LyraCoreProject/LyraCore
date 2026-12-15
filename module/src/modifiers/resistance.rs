@@ -6,7 +6,7 @@ use lyracore_shared::spell::taxonomy::{
 };
 use spacetimedb::ReducerContext;
 
-use super::{aura_amounts, AuraAmount};
+use super::{aura_amounts, percent_factor, AuraAmount};
 use crate::{Aura, WorldEntity};
 
 // vmangos UpdateResistances sets the Holy resistance field to 0 whatever Auras name it.
@@ -154,16 +154,6 @@ impl ResistanceTerms {
         let intellect_armor = self.intellect as f32 * (self.intellect_pct as f32 * 0.01);
         (base * self.base_pct + total as f32 + intellect_armor) * self.total_pct
     }
-}
-
-fn percent_factor(percent: i32) -> f32 {
-    // vmangos ApplyPercentModFloatVar keeps a -100 percent modifier from zeroing the unit modifier.
-    let percent = if percent == -100 {
-        -99.99
-    } else {
-        percent as f32
-    };
-    (100.0 + percent) / 100.0
 }
 
 fn gear_terms(school_mask: u8, items: impl IntoIterator<Item = ResistanceItem>) -> ResistanceTerms {
