@@ -2834,3 +2834,15 @@ rung = "codec"
 path = "module/tests/conformance/tracking.rs"
 function = "selected_tracking_reuses_the_slot_and_follows_relogin_cancellation_and_death"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Higher talent ranks without spell_chain or skill supersession rows can lose their first rank’s proc mask. Improved Kick, Improved Shield Bash and Improved Counterspell can trigger on unrelated abilities."
+path = "module/src/spell/proc.rs"
+symbol = "freeze_profile"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellMgr.cpp"
+
+[[known_gaps]]
+description = "A landed interrupt with no damage, including Counterspell, does not raise a normal hit for Improved Counterspell. The cast-end pass does not satisfy its hit requirement."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "answer_whole_refusals"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
