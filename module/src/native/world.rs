@@ -255,14 +255,18 @@ fn resumed_login(entry: crate::character::WorldEntry, pending: bool) -> bool {
 fn send_login_sequence(
     ctx: &ReducerContext,
     connection_id: ConnectionId,
-    account_id: u64,
+    character: &crate::Character,
     entity: &codec::EntityView,
     entry: crate::character::WorldEntry,
     redirect: bool,
     cinematic: Option<u32>,
 ) -> Result<(), String> {
+    let account_id = character.account_id;
     let guid = entity.guid;
-    let learned = crate::spell::active_spells(ctx, guid);
+    let mut learned = crate::spell::active_spells(ctx, guid);
+    if entry == crate::character::WorldEntry::Login {
+        super::book::order_proficiencies(ctx, guid, character.first_login, &mut learned);
+    }
     let reputations = crate::reputation::initial_factions(
         ctx,
         guid,
@@ -323,6 +327,7 @@ fn player_descriptor(
     live: &crate::WorldEntity,
     entity: &codec::EntityView,
     items: &[codec::ItemInstanceView],
+    sheet: &codec::SheetStatsValues,
     projection: super::view::QuestProjection,
     field_bytes: codec::PlayerFieldBytes,
 ) -> Result<codec::ObjectCreate, String> {
@@ -349,7 +354,7 @@ fn player_descriptor(
         super::view::base_pools(ctx, live),
         &resistances,
     );
-    codec::set_create_sheet_stats(&mut self_create, &super::view::sheet_stats(live));
+    codec::set_create_sheet_stats(&mut self_create, sheet);
     codec::set_create_damage_bonuses(
         &mut self_create,
         &crate::spell::bonuses::damage_fields(ctx, guid),
@@ -385,6 +390,7 @@ pub(crate) fn unit_descriptor(
             unit,
             &entity,
             &super::view::items(ctx, unit.guid),
+            &super::view::sheet_stats(unit),
             super::view::QuestProjection::Live,
             super::logout::held_player_field_bytes(ctx, unit.guid),
         )
@@ -486,7 +492,7 @@ pub(super) fn enter_character(
     send_login_sequence(
         ctx,
         connection.connection_id,
-        account_id,
+        &character,
         &entity,
         entry,
         redirect,
@@ -498,11 +504,16 @@ pub(super) fn enter_character(
             || crate::ghost::death(ctx, guid).is_some_and(|row| row.release_at.is_some()),
             |map| !crate::instance::is_instanceable(ctx, map),
         );
+    let mut sheet = super::view::sheet_stats(&live);
+    if entry == crate::character::WorldEntry::Login && !reconnect {
+        sheet.ranged_attack_time_ms = crate::combat::login_ranged_time(ctx, &live);
+    }
     let mut self_create = player_descriptor(
         ctx,
         &live,
         &entity,
         &items,
+        &sheet,
         if entry == crate::character::WorldEntry::Login {
             super::view::QuestProjection::Login
         } else {
@@ -632,6 +643,13 @@ pub(super) fn enter_character(
         codec::build_login_effect_go(guid),
     )));
     super::visibility::broadcast(ctx, guid, go.opcode, go.body, false);
+    if sheet.ranged_attack_time_ms != live.ranged_swing_time_ms {
+        use codec::update_mask::{idx, UpdateMaskValues};
+        let mut fields = UpdateMaskValues::new();
+        fields.set_u32(idx::UNIT_RANGEDATTACKTIME, live.ranged_swing_time_ms);
+        let (opcode, body) = codec::build_values_update_raw(guid, &fields);
+        super::send_raw(ctx, connection_id, opcode, body, false);
+    }
     if entry == crate::character::WorldEntry::WorldPort && crate::auth::mac_client(ctx, account_id)
     {
         if let Some(movement) = super::transport::passenger_movement(ctx, &live) {

@@ -89,7 +89,7 @@ pub(crate) fn repair_cast_auras(ctx: &ReducerContext) {
             character.class(),
             crate::skill::SkillStart::LevelCap,
         );
-        crate::native::book::load_skill_slots(ctx, character.guid, false);
+        crate::native::book::load_skill_slots(ctx, character.guid, false, false);
     }
     let auras: Vec<_> = ctx
         .db

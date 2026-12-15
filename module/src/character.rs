@@ -478,6 +478,9 @@ fn insert_with_start(
     } else {
         config.start_player_level
     };
+    // SaveNewPlayer saves unmodified level stats. Login restores these after
+    // applying equipment and racial bonuses to the maxima.
+    let base = crate::stats::level_base(ctx, race, class, level.into());
     let row = Character {
         guid: next_guid,
         account_id,
@@ -512,8 +515,11 @@ fn insert_with_start(
         home_z: sp.z,
         played_total_secs: 0,
         session_start_micros: 0,
-        health: 0,
-        power: 0,
+        health: base.health,
+        power: crate::stats::starting_power(
+            lyracore_shared::packing::power_type::for_class(class),
+            base.power,
+        ),
         respec_count: 0,
         last_respec_secs: 0,
         rename_required: false,
@@ -536,10 +542,8 @@ fn insert_with_start(
         pvp_desired: false,
         form_power: 0,
         form_power_type: u8::MAX,
-        // Player::InitStatsForLevel fills energy even when mana or rage is shown.
-        hidden_energy: crate::world::power_pool::physical_pool_max(
-            lyracore_shared::packing::power_type::ENERGY,
-        ),
+        // Player::SaveNewPlayer stores only the active pool. Hidden energy fills on ticks.
+        hidden_energy: 0,
         level_played_start_secs: 0,
     };
 
@@ -976,6 +980,9 @@ pub(crate) fn apply_player_login(
             crate::time::now(ctx).to_micros_since_unix_epoch(),
         );
     }
+    let restored_form = entry == WorldEntry::Login
+        && replaced.is_none()
+        && crate::form::active_form(ctx, character_guid).is_some();
     let entity = world_entry_entity(ctx, &character, entry);
     let (entered_map, entered_run) = (entity.map_id, entity.instance_id);
     if entered_run != 0 {
@@ -1003,6 +1010,9 @@ pub(crate) fn apply_player_login(
     if opening {
         crate::items::grant_starter_item(ctx, character.guid)?;
     }
+    if restored_form {
+        crate::form::restore_default_recovery(ctx, character_guid);
+    }
     let skill_start = crate::skill::SkillStart::at_login(character.first_login);
     crate::spell::spellbook::grant_createinfo_spells(
         ctx,
@@ -1020,7 +1030,12 @@ pub(crate) fn apply_player_login(
         skill_start,
     );
 
-    crate::native::book::load_skill_slots(ctx, character_guid, entry == WorldEntry::Login);
+    crate::native::book::load_skill_slots(
+        ctx,
+        character_guid,
+        entry == WorldEntry::Login,
+        character.first_login,
+    );
     if entry == WorldEntry::Login {
         crate::items::check_saved_slots(ctx, character_guid)?;
         crate::quest::restore_at_login(ctx, character_guid, offline_since);
