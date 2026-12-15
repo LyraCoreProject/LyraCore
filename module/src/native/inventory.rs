@@ -115,17 +115,53 @@ fn clear_slot(ctx: &ReducerContext, item: &ItemInstance, packets: &mut Vec<Packe
     }
 }
 
+// StoreNewItem and DestroyItemCount send CREATE synchronously. Changes to
+// individual fields follow the cast packets in Map::SendObjectUpdates.
+// Triggered spells share the outer cast's update queue.
+thread_local! {
+    static SPELL_VALUES: std::cell::RefCell<Option<Vec<(u64, Packet)>>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(crate) struct SpellValues<'a>(&'a ReducerContext);
+
+pub(crate) fn spell_values(ctx: &ReducerContext) -> Option<SpellValues<'_>> {
+    SPELL_VALUES.with_borrow_mut(|pending| {
+        if pending.is_some() {
+            return None;
+        }
+        *pending = Some(Vec::new());
+        Some(SpellValues(ctx))
+    })
+}
+
+impl Drop for SpellValues<'_> {
+    fn drop(&mut self) {
+        for (owner, packet) in SPELL_VALUES.take().unwrap_or_default() {
+            super::quest::send_items(self.0, owner, vec![packet]);
+        }
+    }
+}
+
+fn item_values(owner: u64, packet: Packet, immediate: &mut Vec<Packet>) {
+    SPELL_VALUES.with_borrow_mut(|pending| match pending {
+        Some(batch) => batch.push((owner, packet)),
+        None => immediate.push(packet),
+    });
+}
+
 pub(crate) fn item_signed(ctx: &ReducerContext, item: &ItemInstance) {
     if !super::has_world_session(ctx, item.owner_guid) {
         return;
     }
     let mut fields = codec::update_mask::UpdateMaskValues::new();
     fields.set_u64(codec::update_mask::idx::ITEM_CREATOR, item.owner_guid);
-    super::quest::send_items(
-        ctx,
+    let mut packets = Vec::new();
+    item_values(
         item.owner_guid,
-        vec![update(codec::build_values_update_raw(item.guid, &fields))],
+        update(codec::build_values_update_raw(item.guid, &fields)),
+        &mut packets,
     );
+    super::quest::send_items(ctx, item.owner_guid, packets);
 }
 
 pub(crate) fn duration_changed(ctx: &ReducerContext, item: &ItemInstance, seconds: u32) {
@@ -530,11 +566,15 @@ pub(crate) fn item_changed(
                 }
             }
             if old.stack_count != row.stack_count || old.durability != row.durability {
-                packets.push(update(codec::build_item_values(
-                    row.guid,
-                    (old.stack_count != row.stack_count).then_some(row.stack_count),
-                    (old.durability != row.durability).then_some(row.durability),
-                )));
+                item_values(
+                    row.owner_guid,
+                    update(codec::build_item_values(
+                        row.guid,
+                        (old.stack_count != row.stack_count).then_some(row.stack_count),
+                        (old.durability != row.durability).then_some(row.durability),
+                    )),
+                    &mut packets,
+                );
             }
             destroy_merged(&mut packets);
             if let Some(push) = push.filter(|_| old.address() == row.address()) {
