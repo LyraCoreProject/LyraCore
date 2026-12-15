@@ -511,3 +511,35 @@ fn a_fully_blocked_queued_strike_still_sends_its_swing_and_a_damage_log() -> Res
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_queued_strike_starts_once_before_the_swing_sends_go() -> Result<()> {
+    let golden = wire_client::catalogue::get("white_melee_outcomes")?;
+    let mut shard = Standalone::start_persistent("queued-strike-start");
+    let name = super::rolls::fresh_shards(&mut shard, "start", 1).remove(0);
+    let (mut receiver, mut characters) =
+        prepare(&shard, &name, golden.scenario(), PUBLIC_SEEDS[0], 0, 0)?;
+    for character in &mut characters {
+        queue_strike(character).map_err(anyhow::Error::msg)?;
+    }
+    receiver
+        .call("debug_advance_roll_batch", json!([TICKS_PER_SWING]))
+        .map_err(anyhow::Error::msg)?;
+    let rows = receiver.drain_packets();
+    for character in &mut characters {
+        let mut sequence = Vec::new();
+        for packet in character.delivery.route_rows(&rows)? {
+            if matches!(packet.opcode, 0x131 | SMSG_SPELL_GO) {
+                let decoded = decode(packet.opcode, &packet.body)?;
+                if decoded.fields.get("caster") == Some(&Field::Guid(character.guid))
+                    && unsigned(&decoded, "spell") == u64::from(spec::SPELL_ID)
+                {
+                    sequence.push(packet.opcode);
+                }
+            }
+        }
+        assert_eq!(sequence, [0x131, SMSG_SPELL_GO]);
+    }
+    Ok(())
+}

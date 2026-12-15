@@ -3461,7 +3461,12 @@ fn start_creature_cast(
 ) -> Result<(), String> {
     let route = creature_spell_route(request);
     let spell = LoadedSpell::load(ctx, request.spell_id)?;
+    // SpellCaster::CastSpell sets a supplied unit target even when it is the caster.
+    // Destination spells use the target's position instead.
+    const TARGET_FLAG_DEST_LOCATION: u32 = 0x40;
     let cast = CastRequest {
+        explicit_self: route.target_guid == request.caster_guid
+            && spell.header.required_targets & TARGET_FLAG_DEST_LOCATION == 0,
         list_pass_ms,
         ..CastRequest::new(
             request.caster_guid,

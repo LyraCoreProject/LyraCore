@@ -46,6 +46,12 @@ fn reach_of(spell: &Spell) -> Option<Reach> {
     }
 }
 
+/// SpellEntry::GetSpellSpecific classifies Paladin party effects as SPELL_AURA.
+pub(crate) fn paladin_aura(spell: &Spell) -> bool {
+    const SPELL_FAMILY_PALADIN: u8 = 10;
+    spell.family_name == SPELL_FAMILY_PALADIN && reach_of(spell) == Some(Reach::Party)
+}
+
 /// vmangos gives a totem's own party Aura `SPELL_AURA_NONE`: it holds the Aura with no amount.
 pub(crate) fn own_points(
     ctx: &ReducerContext,
