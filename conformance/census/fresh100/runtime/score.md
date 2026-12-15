@@ -44,4 +44,4 @@ No. In the eight warrior draws with immediate lethal hits, the first hit in each
 
 ## Draw 9 evidence note
 
-The [packet comparison](packets/009.md) shows opcode 632 in one reference opening and in the Core offer window. This could be a random ambient sound. The saved Core observation lacks its body, so the sound ID and source cannot be verified. The published mismatch remains unchanged pending source review. The [other packet comparisons](packets/) use three-digit draw numbers and the original first valid attempts.
+The [packet comparison](packets/009.md) shows opcode 632 in one reference opening and in the Core offer window. The giver’s out-of-combat EventAI 361601 plays sound 6528 after 100–5000 ms and then every 40–90 seconds on both servers. The extra packet is probably legal ambient sound. Its attribution remains inferred because the saved Core observation lacks the body, including sound ID and source GUID. The mismatch stays in the score and no Core change follows. The [other packet comparisons](packets/) use three-digit draw numbers and the original first valid attempts.
