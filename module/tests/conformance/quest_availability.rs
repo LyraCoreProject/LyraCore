@@ -1228,3 +1228,49 @@ fn abandoning_replaces_a_different_source_item_with_the_consumed_starter() {
     assert!(!has_quest(&stage, FIRST));
     assert_eq!(only_item(&stage), FIXTURE_BLADE);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn source_item_requires_room_before_accept_then_reuses_the_starter_slot() {
+    const DESTROY: u16 = 0xaa;
+    const PUSH: u16 = 0x166;
+    const FAILED: u16 = 0x192;
+    let mut stage = item_offer("quest-starter-slot");
+    require(
+        &stage,
+        FIRST,
+        &format!("src_item = {FIXTURE_JERKY}, src_item_count = 1"),
+    );
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_stack = 1 WHERE entry = {FIXTURE_BLADE}"
+    ));
+    stage.shard.assert_call(
+        "debug_grant_item",
+        &[&stage.guid.to_string(), &FIXTURE_BLADE.to_string(), "15"],
+    );
+    let refused = accept(&mut stage, FIRST);
+    assert!(refused.iter().any(|p| p.0 == FAILED), "{refused:?}");
+    assert!(!has_quest(&stage, FIRST));
+    assert!(starter_present(&stage));
+    stage.shard.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE owner_guid = {} AND slot = 38",
+        stage.guid
+    ));
+    let packets = accept(&mut stage, FIRST);
+    assert!(has_quest(&stage, FIRST));
+    assert!(!starter_present(&stage));
+    assert_eq!(
+        packets
+            .iter()
+            .map(|p| p.0)
+            .filter(|&op| matches!(op, DESTROY | PUSH))
+            .collect::<Vec<_>>(),
+        [DESTROY, PUSH]
+    );
+    let source = stage.shard.query_rows(&format!(
+        "SELECT slot FROM game_item_instance WHERE owner_guid = {} AND entry = {FIXTURE_JERKY}",
+        stage.guid
+    ));
+    assert_eq!(source.len(), 1);
+    assert_eq!(source[0]["slot"], "23");
+}

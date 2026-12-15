@@ -1934,6 +1934,14 @@ pub(crate) fn accept_offered_quest(
             let _ = crate::items::request_grant_item(ctx, player_guid, item, 1, None);
         }
     }
+    let starter = match giver {
+        GiverKind::Item { entry, text_id }
+            if entry != tmpl.src_item && !quest_collects(ctx, quest_entry, entry) =>
+        {
+            Some((giver_guid, text_id))
+        }
+        _ => None,
+    };
     apply_accept_effects(
         ctx,
         player_guid,
@@ -1941,6 +1949,7 @@ pub(crate) fn accept_offered_quest(
         &tmpl,
         existing,
         deadline_micros,
+        starter,
     )?;
     if quest_entry == 7622 && matches!(giver, GiverKind::Creature(14494)) {
         crate::creatures::havenfire::accept(ctx, giver_guid, player_guid);
@@ -1953,16 +1962,6 @@ pub(crate) fn accept_offered_quest(
     }
     if quest_entry == 7046 && matches!(giver, GiverKind::Creature(13716)) {
         crate::encounter::dungeons::maraudon::accept(ctx, giver_guid, player_guid);
-    }
-    // Player::AddQuest destroys the selected stack, unless the quest still needs it.
-    // Finish fallible source-item storage first so a refused accept keeps its starter.
-    if let GiverKind::Item { entry, text_id } = giver {
-        if entry != tmpl.src_item
-            && !quest_collects(ctx, quest_entry, entry)
-            && crate::ItemInstance::delete(ctx, giver_guid)
-        {
-            crate::mail_text::drop_letter_text(ctx, text_id);
-        }
     }
     share::settle_on_accept(ctx, player_guid);
     start_giver_script(
@@ -2125,8 +2124,44 @@ fn apply_accept_effects(
     tmpl: &QuestTemplate,
     existing: Option<CharacterQuest>,
     deadline_micros: i64,
+    starter: Option<(u64, u32)>,
 ) -> Result<(), ActionRefusal> {
-    if tmpl.src_item != 0 {
+    if let Some((guid, text_id)) = starter {
+        let mut plan = crate::items::ItemStoragePlan::read(ctx, character_guid);
+        let missing = if tmpl.src_item == 0 {
+            0
+        } else {
+            tmpl.src_item_count
+                .max(1)
+                .saturating_sub(plan.owned_count(tmpl.src_item))
+        };
+        // Player::CanAddQuest checks the original bags. Player::AddQuest then
+        // destroys the starter before choosing the actual delivery position.
+        let source = if missing > 0 {
+            let template = ctx
+                .db
+                .game_item_template()
+                .entry()
+                .find(tmpl.src_item)
+                .ok_or_else(|| {
+                    ActionRefusal::new(
+                        ActionRefusalKind::MissingResource,
+                        format!("no such item {}", tmpl.src_item),
+                    )
+                })?;
+            crate::items::ItemStoragePlan::read(ctx, character_guid)
+                .positions_for_new(ctx, &template, missing)?;
+            Some(template)
+        } else {
+            None
+        };
+        plan.remove_starter(guid)?;
+        if let Some(template) = source {
+            plan.grant(ctx, &template, missing, false, None)?;
+        }
+        plan.commit_with_source(ctx, crate::items::ItemPush::FROM_NPC)?;
+        crate::mail_text::drop_letter_text(ctx, text_id);
+    } else if tmpl.src_item != 0 {
         // vmangos reads a source item count of 0 as 1, and pushes it as received from the NPC.
         crate::items::request_missing_items(
             ctx,
@@ -2208,7 +2243,7 @@ pub(crate) fn grant_quest_unchecked(
         .guid()
         .find(character_guid)
         .ok_or_else(|| format!("character {character_guid} not in world"))?;
-    apply_accept_effects(ctx, character_guid, quest_entry, &tmpl, None, 0).map_err(Into::into)
+    apply_accept_effects(ctx, character_guid, quest_entry, &tmpl, None, 0, None).map_err(Into::into)
 }
 
 fn pick_choice_reward(

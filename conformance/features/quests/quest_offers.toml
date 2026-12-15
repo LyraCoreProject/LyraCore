@@ -7,11 +7,11 @@ replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["quest_area_condition", "quest_offers"]
-known_gaps = [
-    { description = "Item-started quests store a different source item before destroying the selected starter. This reverses the destroy and push packets and skips the released inventory slot.", path = "module/src/quest.rs", symbol = "accept_offered_quest", evidence = "vmangos d9173eca Player.cpp 12579-12587, 12896-12916 and 13643-13696. Census quests 123 and 637." },
-]
+known_gaps = []
 prerequisites = []
 tests = [
+    { path = "module/src/items/exchange.rs", function = "only_the_selected_starter_stack_releases_its_position", rung = "unit" },
+    { path = "module/tests/conformance/quest_availability.rs", function = "source_item_requires_room_before_accept_then_reuses_the_starter_slot", rung = "durable_module" },
     { path = "crates/lyracore-protocol/src/codec/quest.rs", function = "quest_query_preserves_the_world_type_after_zone_or_sort", rung = "codec" },
     { path = "crates/lyracore-protocol/src/codec/quest.rs", function = "quest_query_preserves_the_auto_complete_method", rung = "codec" },
     { path = "module/tests/conformance/quest_availability.rs", function = "accepting_a_quest_casts_its_start_spell_on_the_character", rung = "durable_module" },

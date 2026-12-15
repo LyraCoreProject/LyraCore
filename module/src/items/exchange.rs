@@ -179,6 +179,24 @@ impl ItemStoragePlan {
             .expect("count capped to matching untraded stacks");
     }
 
+    pub(crate) fn owned_count(&self, entry: u32) -> u32 {
+        self.items
+            .iter()
+            .filter(|item| item.entry == entry)
+            .map(|item| item.stack_count)
+            .fold(0, u32::saturating_add)
+    }
+
+    pub(crate) fn remove_starter(&mut self, guid: u64) -> Result<(), ActionRefusal> {
+        let item = self
+            .items
+            .iter_mut()
+            .find(|item| item.guid == guid && item.stack_count > 0)
+            .ok_or_else(|| ActionRefusal::from(format!("quest starter {guid} is gone")))?;
+        item.stack_count = 0;
+        Ok(())
+    }
+
     pub(crate) fn use_up_one(&mut self, item_guid: u64) -> Result<(), ActionRefusal> {
         let item = self
             .items
@@ -802,6 +820,16 @@ mod tests {
 
     fn no_bags(items: &[ItemInstance], template: &ItemTemplate, property: u32) -> Placement {
         placement_for(items, template, Some(property), 1, |_| None)
+    }
+
+    #[test]
+    fn only_the_selected_starter_stack_releases_its_position() {
+        let mut bag = plan(vec![item(23, 1, 2), item(24, 1, 3)]);
+        let selected = bag.items[1].guid;
+        bag.remove_starter(selected).unwrap();
+        grant(&mut bag, &crate::ItemTemplate::blank(2, "source"), 1).unwrap();
+        assert_eq!(bag.owned_count(1), 2);
+        assert_eq!(bag.items.last().unwrap().slot, 24);
     }
 
     #[test]
