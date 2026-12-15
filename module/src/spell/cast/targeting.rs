@@ -2364,6 +2364,7 @@ fn insert_aura_with_dr(
     // Refreshing refills proc charges but preserves any running internal cooldown.
     let proc = crate::spell::proc::freeze_profile(ctx, hdr, caster_guid, e.effect_index);
     let refreshing = existing.is_some();
+    let mut defer_form_slot = false;
     let aura_id = if let Some(mut a) = existing {
         let stacks = next_stacks(a.stacks, hdr.max_stacks);
         // SetStackAmount recomputes a shared stack with the original holder's caster.
@@ -2518,12 +2519,18 @@ fn insert_aura_with_dr(
             }
             return false;
         };
+        // Unit::AddSpellAuraHolder applies the form (including Furor) before
+        // _AddSpellAuraHolder chooses the visible slot. The form must already be
+        // queryable while its entry spell checks the active power type.
+        defer_form_slot = e.kind == lyracore_shared::spell::taxonomy::A_SHAPESHIFT
+            && visible
+            && !existing.iter().any(|&(_, id)| id == hdr.spell_id);
         Aura {
             id: 0,
             target_guid,
             caster_guid,
             spell_id: hdr.spell_id,
-            slot,
+            slot: if defer_form_slot { u8::MAX } else { slot },
             level,
             flags: aura_flags(hdr, e.effect_index),
             applied_at: now,
@@ -2596,6 +2603,25 @@ fn insert_aura_with_dr(
             crate::form::refreshed(ctx, target_guid, hdr.spell_id, form_id);
         } else {
             crate::form::entered(ctx, target_guid, hdr.spell_id, form_id);
+            if defer_form_slot {
+                if let Some(mut form) = auras.id().find(aura_id) {
+                    let occupied: Vec<_> = auras
+                        .by_target()
+                        .filter(&target_guid)
+                        .map(|a| (a.slot, a.spell_id))
+                        .collect();
+                    if let Some(slot) = pick_aura_slot(
+                        &occupied,
+                        hdr.spell_id,
+                        hdr.negative(),
+                        tracer_spell::BUFF_SLOT_COUNT,
+                        tracer_spell::AURA_SLOTS,
+                    ) {
+                        form.slot = slot;
+                        form.update(ctx);
+                    }
+                }
+            }
         }
     }
 
