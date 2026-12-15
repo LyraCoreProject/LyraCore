@@ -27,9 +27,3 @@ symbol = "Player::CheckAreaExploreAndOutdoor"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "A missing terrain grid should discover raw flag zero while reporting the linked area, as in Champions Hall."
-path = "module/src/terrain.rs"
-symbol = "area_at"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/GridMap.cpp"
