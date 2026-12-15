@@ -3111,5 +3111,21 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 [[known_gaps]]
 description = "Weapon effects without a base die gain an invented point of damage. Multi-Shot 2643, Shoot 5019 and Stormstrike 17364 all have zero base points and zero dice."
 path = "importer/src/spell.rs"
-symbol = "resolve_effect"
+symbol = "resolve_effect_kind"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellCaster.cpp"
+
+[[tests]]
+path = "module/tests/charge.rs"
+function = "a_charging_character_reports_no_swing_error_and_swings_once_it_lands"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/charge.rs"
+function = "a_hostile_charge_starts_melee_on_landing_only_if_the_victim_is_still_selected"
+rung = "durable_module"
+
+[[known_gaps]]
+description = "Create Item checks the smallest possible yield before casting and can discard the whole rolled batch at delivery. Variable recipes such as Coarse Dynamite and Iron Grenade should check a separate roll, then deliver up to one stack within the recipient's remaining space and unique limit."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "product_storage"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
