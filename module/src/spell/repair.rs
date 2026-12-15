@@ -109,7 +109,17 @@ pub(crate) fn repair_cast_auras(ctx: &ReducerContext) {
             shed_auras(ctx, vec![aura]);
             continue;
         };
-        let p1 = super::cast::frozen_eff_p1(&effect);
+        let p1 = if matches!(
+            effect.kind,
+            A_MOUNTED | lyracore_shared::spell::taxonomy::A_TRANSFORM
+        ) && effect.p0_kind == P_ENTRY
+            && (aura.eff_kind, aura.eff_p0_kind, aura.eff_p0)
+                == (effect.kind, effect.p0_kind, effect.p0)
+        {
+            aura.eff_p1
+        } else {
+            super::cast::frozen_eff_p1(&effect)
+        };
         let p1 = super::control::preserve_feign_roll(&aura, effect.kind, p1);
         let period_ms = if effect.period_ms == 0 && header.cast_flags & CAST_FLAG_CHANNELED != 0 {
             100

@@ -2967,3 +2967,8 @@ description = "Distract ignores hostile players and reports creatures that refus
 path = "module/src/creatures/distraction.rs"
 symbol = "distract"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[tests]]
+path = "module/tests/ghost.rs"
+function = "transforms_use_weighted_models_and_the_missing_template_placeholder"
+rung = "durable_module"
