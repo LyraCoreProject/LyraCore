@@ -9,7 +9,6 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["summon_ritual_accept"]
 deliberate_deviations = []
 prerequisites = []
-known_gaps = []
 tests = [
     { path = "module/src/summoning_ritual.rs", function = "unanswered_summons_lapse_and_missing_offers_cannot_start_travel", rung = "unit" },
     { path = "module/tests/summoning_ritual.rs", function = "two_participants_complete_the_ritual_and_the_accepted_target_lands_at_the_portal", rung = "durable_module" },
@@ -25,3 +24,9 @@ symbol = "WorldSession::HandleSummonResponseOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "A player accepting a summon after leaving the raid loses the offer without the raid-required message."
+path = "module/src/world.rs"
+symbol = "raid_gate"
+evidence = "vmangos d9173eca Player::TeleportTo calls MapManager::CanPlayerEnter (MapManager.cpp:180-204) with Instance.IgnoreRaid = 0."
