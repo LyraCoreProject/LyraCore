@@ -985,3 +985,41 @@ fn priest_shields_take_healing_and_mage_wards_take_damage_power() {
         );
     }
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn blessing_of_light_selects_the_recipient_bonus_before_the_heal_coefficient() {
+    use lyracore_shared::spell::taxonomy::{A_FLAG, E_HEAL};
+    let (shard, _) = stage();
+    let blessing = flag(&shard, 4, 0, 400);
+    shard.assert_sql(&format!("UPDATE game_spell SET family_name = 10, family_flags = 268435456, visual_id = 300 WHERE spell_id = {blessing}"));
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(blessing, 1)),
+            ("spell_id", &blessing),
+            ("effect_index", &1),
+            ("kind", &A_FLAG),
+            ("base_points", &114),
+            ("target", &T_SELF),
+            ("p_1", &4),
+        ],
+    );
+    apply_flag(&shard, PLAYER, blessing);
+    for (id, mask, expected) in [
+        (5_094_310, 0x8000_0000u64, 400),
+        (5_094_311, 0x4000_2000, 257),
+        (5_094_312, 0x4000, 200),
+    ] {
+        self_aura(&shard, id, "Paladin heal", E_HEAL, 100);
+        shard.assert_sql(&format!("UPDATE game_spell SET damage_class = 1, family_name = 10, family_flags = {mask}, cast_flags = {CAST_FLAG_CANNOT_CRIT} WHERE spell_id = {id}"));
+        shard.assert_sql(&format!(
+            "UPDATE game_spell_effect SET bonus_coefficient = 0.5 WHERE spell_id = {id}"
+        ));
+        shard.assert_sql(
+            "UPDATE game_world_entity SET health = 100, max_health = 1000 WHERE guid = 1",
+        );
+        apply_flag(&shard, PLAYER, id);
+        assert_eq!(unit_health(&shard, PLAYER), expected);
+    }
+}

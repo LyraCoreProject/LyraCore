@@ -334,12 +334,11 @@ fn aura_interrupt_bits(raw: u32) -> u16 {
         })
 }
 
-// A modifier aimed at the collapsed child must match the effect the parent now carries.
-fn collapsed_child_family_flags(overrides: Option<&NamedSpell>, spells: &[Spell]) -> u64 {
+// The parent carries both the child heal's modifier mask and its coefficient.
+fn collapsed_child<'a>(overrides: Option<&NamedSpell>, spells: &'a [Spell]) -> Option<&'a Spell> {
     overrides
         .and_then(|spell| spell.collapsed_child)
         .and_then(|child| spells.iter().find(|spell| spell.id == child))
-        .map_or(0, |child| child.family_flags)
 }
 
 fn is_channeled(attributes_ex1: u32, overrides: Option<&NamedSpell>) -> bool {
@@ -1113,7 +1112,8 @@ fn push_spell_header_row(
         lyracore_shared::spell_custom::is_negative(s.custom_flags, spell_is_negative(s));
 
     let family_name = s.family_name as u8;
-    let family_flags = s.family_flags | collapsed_child_family_flags(overrides, &dbc.spells);
+    let family_flags = s.family_flags
+        | collapsed_child(overrides, &dbc.spells).map_or(0, |child| child.family_flags);
     let (proc_flags, proc_chance, proc_charges) =
         proc_header_fields(s.proc_flags, s.proc_chance, s.proc_charges);
     spell_rows.push(GameSpell {
@@ -1611,7 +1611,12 @@ fn push_spell_effect_rows(
             script_id,
             enters_combat,
             points_per_combo: s.effect_points_per_combo[i],
-            bonus_coefficient: spell_bonus_coefficient(s, dbc, i, kind),
+            bonus_coefficient: if effect_id == 77 && kind == E_HEAL {
+                let heal = collapsed_child(spell_overrides::named(name), &dbc.spells).unwrap_or(s);
+                spell_bonus_coefficient(heal, dbc, i, kind)
+            } else {
+                spell_bonus_coefficient(s, dbc, i, kind)
+            },
             modifier_mask_high,
             equip_supported: (effect_id == 6 || (effect_id == 35 && matches!(s.effect_aura[i], 4 | 13 | 29 | 57 | 85 | 135)))
                 && s.implicit_target_a[i] == 1
@@ -5449,6 +5454,8 @@ pub(crate) mod tests {
             paladin(20249, "Improved Flash of Light", 0, 6, 107, 7, 0x2000),
         ];
 
+        dbc.spells[1].bonus_coefficient = Some([0.0; 3]);
+        dbc.spells[2].bonus_coefficient = Some([0.429, 0.0, 0.0]);
         let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
         let family_flags = |id| {
             rows.headers
@@ -5460,6 +5467,7 @@ pub(crate) mod tests {
         let mask = |id| rows.effects.iter().find(|e| e.spell_id == id).unwrap().p1 as u32;
         assert_eq!(family_flags(635), 0x8000_0000);
         assert_eq!(family_flags(19750), 0x4000_2000);
+        assert_eq!(first_effect(&rows, 19750).bonus_coefficient, 0.429);
         assert_eq!(mask(20216), 0x8020_2000);
         assert_eq!(first_effect(&rows, 20216).modifier_mask_high, 0);
         assert_eq!(mask(20249), 0x2000);
