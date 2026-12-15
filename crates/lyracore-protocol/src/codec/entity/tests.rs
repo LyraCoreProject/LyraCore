@@ -1299,7 +1299,7 @@ fn player_create_carries_each_worn_items_permanent_enchant_for_self_and_peer() {
 fn login_sequence_carries_both_proficiency_masks_with_the_initial_state() {
     let msgs = login_sequence_messages(
         &warrior_entity(),
-        &[9116, 9078, 9077, 8737, 9125, 196, 198, 201, 2382, 196],
+        &[196, 198, 201, 2382, 9125, 8737, 9077, 9078, 9116, 196],
         &[],
         &[],
         WorldEntry::FreshLogin,
@@ -1323,10 +1323,10 @@ fn login_sequence_carries_both_proficiency_masks_with_the_initial_state() {
             (2, 17),
             (2, 145),
             (2, 16529),
-            (4, 8),
-            (4, 12),
-            (4, 14),
-            (4, 78),
+            (4, 1),
+            (4, 9),
+            (4, 13),
+            (4, 15),
             (4, 79)
         ]
     );

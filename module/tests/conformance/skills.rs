@@ -942,10 +942,10 @@ fn orc_creation_saves_the_starter_spell_lines_before_first_login() {
         ["guid"]
         .parse()
         .unwrap();
-    // Player.cpp:16858–16907,20539–20619. Login preserves the saved
-    // spell-grant traversal, including the shared buckets for these 13 lines.
+    // SaveNewPlayer has no saved skill rows yet. LearnDefaultSpells grants
+    // these lines in creation spell order before the first save and reload.
     let lines = [
-        26u64, 95, 43, 433, 44, 109, 172, 162, 183, 413, 414, 415, 125,
+        26u64, 95, 44, 172, 43, 162, 109, 183, 413, 414, 415, 433, 125,
     ];
     let expected = lines
         .into_iter()
