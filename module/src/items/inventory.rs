@@ -986,14 +986,35 @@ fn has_proficiency(
     character: &crate::WorldEntity,
     template: &crate::ItemTemplate,
 ) -> bool {
-    use lyracore_shared::item::item_class::{ARMOR, WEAPON};
-    if template.inventory_type == invtype::RELIC || !matches!(template.class, ARMOR | WEAPON) {
-        return true;
+    item_proficiency(
+        template,
+        |line| crate::skill::skill_value(ctx, character.guid, line, false),
+        || {
+            Proficiency::from_spellbook(character.class(), |spell_id| {
+                crate::spell::knows_spell(ctx, character.guid, spell_id)
+            })
+        },
+    )
+}
+
+// GetProficiencySkill has exceptions that the client weapon mask cannot express.
+fn item_proficiency(
+    template: &crate::ItemTemplate,
+    skill: impl FnOnce(u32) -> u32,
+    learned: impl FnOnce() -> Proficiency,
+) -> bool {
+    use lyracore_shared::item::{item_class, weapon_subclass};
+    match (template.class, template.subclass) {
+        (item_class::WEAPON, weapon_subclass::FISHING_POLE) => {
+            skill(crate::skill::skill_line::FISHING) != 0
+        }
+        (item_class::WEAPON, 17) => skill(253) != 0, // Assassination
+        (item_class::ARMOR, _) if template.inventory_type == invtype::RELIC => true,
+        (item_class::WEAPON, 0..=8 | 10 | 13 | 15 | 16 | 18 | 19) | (item_class::ARMOR, _) => {
+            learned().can_equip(template.class, template.subclass)
+        }
+        _ => true,
     }
-    Proficiency::from_spellbook(character.class(), |spell_id| {
-        crate::spell::knows_spell(ctx, character.guid, spell_id)
-    })
-    .can_equip(template.class, template.subclass)
 }
 
 /// vmangos `Player::CanUseItem`: the class and race masks, the required skill and its rank, the
@@ -2044,6 +2065,23 @@ impl BankTransfer {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fishing_poles_and_spears_check_their_skill_even_without_a_template_requirement() {
+        let mut weapon = crate::ItemTemplate::blank(6256, "Fishing Pole");
+        weapon.class = 2;
+        let check = |weapon: &crate::ItemTemplate, known| {
+            super::item_proficiency(weapon, |line| u32::from(line == known), || panic!())
+        };
+        weapon.subclass = 20;
+        assert!(!check(&weapon, 0));
+        assert!(check(&weapon, 356));
+        weapon.subclass = 17;
+        assert!(!check(&weapon, 356));
+        assert!(check(&weapon, 253));
+        weapon.subclass = 11;
+        assert!(check(&weapon, 0));
+    }
+
     #[test]
     fn equipment_refusals_distinguish_class_skill_and_level() {
         use super::equipment_refusal;
