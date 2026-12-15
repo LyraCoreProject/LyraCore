@@ -719,7 +719,7 @@ fn is_call_pet(effect: &SpellEffect) -> bool {
 
 /// The Call Pet Gate; vmangos `Unit::UnsummonOldPetBeforeNewSummon` refuses while any pet is out.
 fn validate_call_pet(ctx: &ReducerContext, caster: &WorldEntity) -> Result<(), CastGateRefusal> {
-    if super::pet_of(ctx, caster.guid).is_some() {
+    if super::pet_of(ctx, caster.guid).is_some() || super::pet::corpse(ctx, caster).is_some() {
         return Err(CastGateRefusal::other(
             CastRefusalReason::AlreadyHaveSummon,
             PetSummonRefusal::AnotherPetOut.to_string(),
