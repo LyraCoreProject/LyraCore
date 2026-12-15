@@ -224,7 +224,8 @@ fn silent_gm(ctx: &ReducerContext, guid: u64) -> bool {
 
 fn minimum_rank(key: &str) -> u8 {
     match key {
-        "warden" => 3,
+        "warden" | "anticrash" | "antiflood" | "itemscheck" | "golddupe" | "sac" | "mailsac"
+        | "botsdetector" | "lowlevelbots" => 3,
         "chatspam" => 1,
         _ => 0,
     }
@@ -617,7 +618,13 @@ fn depart(
         .next()
         .is_none();
     if empty {
-        delete_channel(ctx, channel.channel_id);
+        // ChannelMgr::LeftChannel runs on leave and logout, never on kick or ban.
+        if matches!(departure, Departure::Leave)
+            && channel.builtin_id == 0
+            && minimum_rank(&channel.name_key) == 0
+        {
+            delete_channel(ctx, channel.channel_id);
+        }
         return;
     }
     let hands_over = channel.owner_guid == member.character_guid && channel.builtin_id == 0;
@@ -865,7 +872,7 @@ fn create(ctx: &ReducerContext, team: u32, mut name: ChannelName) -> ChatChannel
         match name.key.as_str() {
             "world" => (channel_flag::GENERAL, false),
             "china" | "中国" => (channel_flag::CUSTOM, false),
-            _ => (channel_flag::CUSTOM, true),
+            _ => (channel_flag::CUSTOM, minimum_rank(&name.key) == 0),
         }
     };
     ctx.db.game_chat_channel().insert(ChatChannel {
