@@ -3014,11 +3014,6 @@ function = "a_casts_clear_reloads_every_spell_list_row"
 rung = "durable_module"
 
 [[tests]]
-path = "importer/src/world_import_creatures.rs"
-function = "a_template_carries_its_rest_and_behaviour_columns"
-rung = "unit"
-
-[[tests]]
 path = "module/src/creatures/cycle/harness.rs"
 function = "watcher_jan_chases_at_the_template_run_rate"
 rung = "unit"
