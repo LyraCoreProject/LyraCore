@@ -2003,11 +2003,15 @@ fn delay_channel(ctx: &ReducerContext, caster_guid: u64, spell: &crate::Spell) {
             let expires = shortened(aura.expires_at);
             aura.expires_at = Timestamp::from_micros_since_unix_epoch(expires);
             if aura.period_ms > 0 && aura.next_tick_micros != 0 {
-                aura.next_tick_micros = realigned_next_tick(
-                    now_micros,
-                    expires - now_micros,
-                    i64::from(aura.period_ms) * 1000,
-                );
+                let period = i64::from(aura.period_ms) * 1000;
+                // Map::Update runs player channels before creature AI. If a swing
+                // wins the scheduler tie, keep the pulse due now when it is still
+                // on the shortened channel's grid. A pulse already dealt has a
+                // future deadline and cannot be repeated.
+                if aura.next_tick_micros != now_micros || (expires - now_micros) % period != 0 {
+                    aura.next_tick_micros =
+                        realigned_next_tick(now_micros, expires - now_micros, period);
+                }
             }
             aura.update(ctx);
         }

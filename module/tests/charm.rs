@@ -724,9 +724,21 @@ fn a_charmed_creature_takes_its_charmers_faction_and_a_bar_of_its_charm_spell_sl
     );
     assert!(warlock.holds(boar, HIDE), "a passive slot spell is applied");
 
-    let bar_packets = warlock.own_packets(SMSG_PET_SPELLS);
-    assert_eq!(bar_packets.len(), 1, "the charmer is sent the bar once");
-    let packet = &bar_packets[0];
+    let own = NativeAudience::Connection(warlock.connection.connection_id());
+    let packets: Vec<_> = warlock
+        .settled()
+        .into_iter()
+        .filter(|p| {
+            p.audience == own
+                && matches!(p.opcode, Some(SMSG_CLIENT_CONTROL_UPDATE | SMSG_PET_SPELLS))
+        })
+        .collect();
+    assert_eq!(
+        packets.iter().filter_map(|p| p.opcode).collect::<Vec<_>>(),
+        [SMSG_CLIENT_CONTROL_UPDATE, SMSG_PET_SPELLS]
+    );
+    assert_eq!(packets[0].body, client_control(boar, true));
+    let packet = &packets[1].body;
     assert_eq!(packet[..8], boar.to_le_bytes());
     let duration = u32::from_le_bytes(packet[8..12].try_into().unwrap());
     assert!(
