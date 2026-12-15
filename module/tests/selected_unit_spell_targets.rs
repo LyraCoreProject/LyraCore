@@ -25,6 +25,53 @@ const RAID: u8 = 1;
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn chain_heal_halves_the_healing_bonus_with_each_jump() {
+    use lyracore_shared::spell::taxonomy::{
+        A_MOD_HEALING, CAST_FLAG_CANNOT_CRIT, P_SCHOOL_MASK, T_SELF,
+    };
+    let shard = stage("friendly-chain-power");
+    let target = character(&shard, "Target", WARRIOR, 5.0);
+    let mate = character(&shard, "Mate", WARRIOR, 14.0);
+    let last = spawn_wolf(&shard, 22.0);
+    group(&shard, &[(target, 0), (mate, 0)]);
+    for unit in [target, mate, last] {
+        wound(&shard, unit, 500);
+    }
+    const POWER: u32 = 5_131_305;
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &POWER),
+            ("name", &"Healing power"),
+            ("duration_ms", &60000),
+            ("gcd_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(POWER, 0)),
+            ("spell_id", &POWER),
+            ("kind", &A_MOD_HEALING),
+            ("target", &T_SELF),
+            ("base_points", &100),
+            ("p_0", &8),
+            ("p_0_kind", &P_SCHOOL_MASK),
+        ],
+    );
+    cast_at(&shard, POWER, CHARACTER);
+    insert_heal(&shard, 1064, T_CHAIN_ALLY, 3, 0.0, CHAIN_HEAL_RANGE_YD);
+    shard.assert_sql(&format!("UPDATE game_spell SET family_name = 11, family_flags = 256, school_mask = 8, damage_class = 1, cast_flags = {CAST_FLAG_CANNOT_CRIT} WHERE spell_id = 1064"));
+    shard.assert_sql("UPDATE game_spell_effect SET bonus_coefficient = 1.0 WHERE spell_id = 1064");
+    cast_at(&shard, 1064, target);
+    assert_eq!(
+        [target, mate, last].map(|unit| health(&shard, unit) - 500),
+        [110, 55, 27]
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_subgroup_spell_reaches_the_selected_characters_subgroup_and_pets_near_it() {
     let shard = stage("selected-subgroup");
     let target = character(&shard, "Target", WARRIOR, 20.0);

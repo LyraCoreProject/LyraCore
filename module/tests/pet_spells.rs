@@ -7,7 +7,7 @@ use lyracore_shared::guid;
 use lyracore_shared::packing::power_type::FOCUS;
 use lyracore_shared::spell::taxonomy::{
     A_INERT, A_PERIODIC_DAMAGE, CAST_FLAG_ALWAYS_HIT, E_DAMAGE, E_DISPEL, E_HEAL, E_SCRIPTED,
-    E_SUMMON_PET, P_ENTRY, T_CASTER_PET, T_SELF, T_TARGET_ENEMY,
+    E_SUMMON_PET, P_ENTRY, T_CASTER_PET, T_SELF, T_TARGET_ANY, T_TARGET_ENEMY,
 };
 use serde_json::json;
 use support::{distance, number, position, ReducerConnection, Row, Standalone};
@@ -556,7 +556,7 @@ fn a_dispel_at_a_unit_holding_nothing_it_removes_is_refused_with_nothing_to_disp
         "Devour fixture",
         &[
             ("range_yd", &30),
-            ("is_negative", &true),
+            ("damage_class", &1),
             ("cast_flags", &CAST_FLAG_ALWAYS_HIT),
         ],
     );
@@ -565,7 +565,7 @@ fn a_dispel_at_a_unit_holding_nothing_it_removes_is_refused_with_nothing_to_disp
         DEVOUR,
         &[
             ("kind", &E_DISPEL),
-            ("target", &T_TARGET_ENEMY),
+            ("target", &T_TARGET_ANY),
             ("p_0", &DISPEL_MAGIC),
         ],
     );
