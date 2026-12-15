@@ -106,10 +106,6 @@ pub(crate) fn restore_mount_on_rebuild(ctx: &ReducerContext, guid: u64) {
     }
 }
 
-pub(crate) fn place_check_is_due(old_move_ms: u32, move_time_ms: u32) -> bool {
-    move_time_ms / 100 != old_move_ms / 100
-}
-
 /// The dungeon and raid maps vmangos `Map::IsMountAllowed` still lets a Character ride on.
 const MOUNTABLE_INSTANCE_MAPS: [u32; 4] = [209, 269, 309, 509];
 const BOOTY_BAY_AREA: u32 = 35;

@@ -55,12 +55,12 @@ pub(crate) fn mitigate_spell(
         && damage > 0.0
     {
         if let Some((caster, target)) = &units {
-            let percent = crate::combat::armor_mitigation_pct(
+            // CalcArmorReducedDamage truncates before and after armor and floors at 1.
+            damage = crate::combat::armor_mitigated(
+                (damage as u32).max(1),
                 super::armor_against(ctx, caster.guid, target),
                 caster.level,
-            );
-            // vmangos CalcArmorReducedDamage truncates before and after armor and floors at 1.
-            damage = crate::combat::armor_mitigated((damage as u32).max(1), percent) as f32;
+            ) as f32;
         }
     }
     let before_block = bonuses::round_damage(ctx, target, damage).max(0) as u32;

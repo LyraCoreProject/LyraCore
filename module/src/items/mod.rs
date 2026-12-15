@@ -59,10 +59,12 @@ pub(crate) use inventory::{
     auto_equip, bank_access, can_receive, changes_equip_state_in_combat, check_can_use,
     check_can_use_ammo, check_saved_slots, destroy_zone_limited_items, expire_conjured_items,
     first_free_storage_slot, has_free_slot, is_bank_slot, is_carried_slot, is_equipped_bag_slot,
-    is_unequipped_carried_slot, remove_unknown_items, validate_bag_dest_slot, BankTransfer,
+    is_unequipped_carried_slot, reconcile_saved_items, validate_bag_dest_slot, BankTransfer,
 };
 pub(crate) use lifetime::{sweep_delete_game_item_lifetime, sweep_transfer_game_item_lifetime};
-pub(crate) use lockpicking::{check_item_lock, lock_log, pick_trade_lock, unlock_item_target};
+pub(crate) use lockpicking::{
+    check_item_lock, lock_log, object_opening, pick_trade_lock, unlock_item_target,
+};
 pub(crate) use ops::{
     apply_death_durability_loss, apply_item_use, apply_item_use_on,
     apply_spirit_healer_durability_loss, change_cast_item, damage_durability,
@@ -97,7 +99,6 @@ pub use rules::weapon_subclass;
 pub(crate) use tables::{equipped_items, item_in_slot, item_is_broken, items_in_slots};
 pub(crate) use temporary_enchantment::{
     enchant_item_temporarily, forget_item as forget_temporary_enchantment,
-    resume_after_offline as resume_temporary_enchantments_after_offline,
     spend_charge as spend_temporary_enchantment_charge, temporary_enchant_id,
     temporary_enchantment,
 };

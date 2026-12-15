@@ -11,6 +11,9 @@ deliberate_deviations = []
 prerequisites = []
 known_gaps = []
 tests = [
+    { path = "module/src/group.rs", function = "reconnecting_between_sweeps_restarts_the_full_leader_grace_period", rung = "unit" },
+    { path = "module/src/group.rs", function = "only_persistent_raids_replace_an_absent_leader_on_the_timer", rung = "unit" },
+    { path = "module/src/group.rs", function = "an_assistant_in_another_active_raid_does_not_block_succession", rung = "unit" },
     { path = "module/src/battleground/battle.rs", function = "the_last_party_leader_to_arrive_keeps_the_raid_until_displaced_or_gone", rung = "unit" },
     { path = "module/src/group.rs", function = "an_absent_leader_keeps_the_party_for_five_minutes_and_until_someone_can_lead", rung = "unit" },
     { path = "module/src/group.rs", function = "an_online_member_precedes_offline_assistants_when_a_leader_leaves", rung = "unit" },

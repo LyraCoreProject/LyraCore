@@ -75,6 +75,17 @@ pub(crate) fn roll_chance_on_hit(
         {
             return;
         }
+        // Triggered casts skip the normal GCD gate. Only the weapon's own spells check it.
+        if super::global_cooldown_end(
+            ctx,
+            attacker_guid,
+            spell.gcd_category,
+            crate::time::now(ctx),
+        )
+        .is_some()
+        {
+            continue;
+        }
         let chance_bp = chance_bp(spell.proc_chance, ppm, weapon.delay_ms);
         cast_on_roll(ctx, &attacker, spell_id, chance_bp, target_guid, item.guid);
     }
@@ -85,8 +96,17 @@ pub(crate) fn roll_chance_on_hit(
         }) else {
             continue;
         };
-        let chance_bp =
-            enchant_chance_bp(enchant_rate(ctx, spell_id), enchant.amount, weapon.delay_ms);
+        let chance_bp = enchant_chance_bp(
+            enchant_rate(ctx, spell_id),
+            enchant.amount,
+            weapon.delay_ms,
+            super::spell_mod(
+                ctx,
+                attacker_guid,
+                super::proc::SPELLMOD_OP_CHANCE_OF_SUCCESS,
+                &spell,
+            ),
+        );
         let effect_targets = ctx
             .db
             .game_spell_effect()
@@ -290,14 +310,18 @@ fn chance_bp(proc_chance: u8, ppm: f32, weapon_delay_ms: u32) -> u32 {
 }
 
 // vmangos takes the rate table first, then the enchantment's own percent, then one proc per minute.
-fn enchant_chance_bp(ppm: f32, amount: i32, weapon_delay_ms: u32) -> u32 {
-    if ppm != 0.0 {
-        chance_bp(0, ppm, weapon_delay_ms)
-    } else if amount != 0 {
-        chance_bp(amount.clamp(0, 100) as u8, 0.0, weapon_delay_ms)
+fn enchant_chance_bp(ppm: f32, amount: i32, weapon_delay_ms: u32, chance_mod: (i32, i32)) -> u32 {
+    let base = if ppm == 0.0 && amount != 0 {
+        amount as f32
     } else {
-        chance_bp(0, UNKNOWN_RATE_PPM, weapon_delay_ms)
-    }
+        let rate = if ppm == 0.0 {
+            UNKNOWN_RATE_PPM
+        } else {
+            ppm.max(0.0)
+        };
+        rate * weapon_delay_ms as f32 / super::proc::PPM_DIVISOR_PCT
+    };
+    super::proc::modified_chance_bp(base, chance_mod)
 }
 
 #[cfg(test)]
@@ -361,11 +385,19 @@ mod tests {
     #[test]
     fn an_enchantment_takes_its_rate_then_its_percent_then_one_proc_per_minute() {
         // Fiery Weapon: 6 procs per minute on a 2.4 second weapon is 24 percent.
-        assert_eq!(enchant_chance_bp(6.0, 15, 2400), 2400);
-        assert_eq!(enchant_chance_bp(0.0, 15, 2400), 1500);
-        assert_eq!(enchant_chance_bp(0.0, 0, 2400), 400);
-        assert_eq!(enchant_chance_bp(-1.0, 15, 2400), 0);
-        assert_eq!(enchant_chance_bp(0.0, -5, 2400), 0);
+        assert_eq!(enchant_chance_bp(6.0, 15, 2400, (0, 0)), 2400);
+        assert_eq!(enchant_chance_bp(0.0, 15, 2400, (0, 0)), 1500);
+        assert_eq!(enchant_chance_bp(0.0, 0, 2400, (0, 0)), 400);
+        assert_eq!(enchant_chance_bp(-1.0, 15, 2400, (0, 0)), 0);
+        assert_eq!(enchant_chance_bp(0.0, -5, 2400, (0, 0)), 0);
+    }
+
+    #[test]
+    fn enchantment_chance_modifiers_apply_after_rate_selection_before_the_cap() {
+        assert_eq!(enchant_chance_bp(6.0, 15, 2400, (2, 50)), 3900);
+        assert_eq!(enchant_chance_bp(0.0, 15, 2400, (5, 0)), 2000);
+        assert_eq!(enchant_chance_bp(0.0, 0, 2400, (0, -50)), 200);
+        assert_eq!(enchant_chance_bp(30.0, 0, 2400, (-30, 0)), 9000);
     }
 
     #[test]

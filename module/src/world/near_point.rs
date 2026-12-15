@@ -139,3 +139,19 @@ fn vacuum_avoids_occupied_and_hidden_angles_then_falls_back_to_the_original() {
         (3.5, 0.0)
     );
 }
+
+#[test]
+fn a_summon_uses_both_radii_along_the_facing_and_avoids_occupied_landings() {
+    let point = |offset: f32, radii: f32| {
+        let (sin, cos) = (std::f32::consts::FRAC_PI_2 + offset).sin_cos();
+        (10.0 + radii * cos, 20.0 + radii * sin)
+    };
+    let landing = |occupied: &[(f32, f32)]| {
+        arrival_point(point, 0.0, 0.388_888_9, 1.5, occupied, |_, _| true)
+    };
+    let (x, y) = landing(&[]);
+    assert!((x - 10.0).abs() < 1e-4 && (y - 21.888_89).abs() < 1e-4);
+    let (x, y) = landing(&[(0.0, 0.7)]);
+    assert!(x > 10.0);
+    assert!(((x - 10.0).hypot(y - 20.0) - 0.388_888_9).abs() < 1e-4);
+}

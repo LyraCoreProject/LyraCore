@@ -71,7 +71,8 @@ pub(crate) fn apply_push_quest_to_party(
     }
     let sender_entity = crate::helpers::live_entity(ctx, sender_guid)
         .map_err(|_| "player not in world".to_string())?;
-    let m = crate::group::group_of(ctx, sender_guid).ok_or_else(|| "not in a group".to_string())?;
+    let m = crate::group::active_group_of(ctx, sender_guid)
+        .ok_or_else(|| "not in a group".to_string())?;
     let tmpl = ctx
         .db
         .game_quest_template()
@@ -113,7 +114,7 @@ pub(super) fn offer_to_party(ctx: &ReducerContext, starter_guid: u64, tmpl: &Que
     if quest_flags(ctx, tmpl.entry) & QUEST_FLAG_PARTY_ACCEPT == 0 {
         return;
     }
-    let Some(membership) = crate::group::group_of(ctx, starter_guid) else {
+    let Some(membership) = crate::group::active_group_of(ctx, starter_guid) else {
         return;
     };
     let entities = ctx.db.game_world_entity();
@@ -181,7 +182,7 @@ pub(crate) fn confirm_party_accept(
         return Ok(());
     };
     let subgroup = |guid| {
-        crate::group::group_of(ctx, guid)
+        crate::group::active_group_of(ctx, guid)
             .map(|member| crate::group::raid_slot_of(&member).subgroup())
     };
     let same_subgroup = subgroup(receiver_guid) == subgroup(share.sharer_guid);
@@ -376,7 +377,7 @@ fn held_share(ctx: &ReducerContext, receiver_guid: u64) -> Option<QuestShare> {
         .game_quest_share()
         .receiver_guid()
         .find(receiver_guid)?;
-    let group_of = |guid| crate::group::group_of(ctx, guid).map(|member| member.group_id);
+    let group_of = |guid| crate::group::active_group_of(ctx, guid).map(|member| member.group_id);
     let grouped = group_of(receiver_guid).is_some_and(|id| group_of(share.sharer_guid) == Some(id));
     grouped.then_some(share)
 }

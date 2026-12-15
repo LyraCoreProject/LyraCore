@@ -259,11 +259,6 @@ pub(crate) fn liquid_at(
         });
     }
     let (cx, cy, cell, legacy) = cell_at(ctx, map_id, x, y)?;
-    let level = surface(&cell, cx, cy, x, y)?;
-    let ground = lyracore_shared::terrain::interpolate(&cell.heights, cx, cy, x, y)?;
-    if !has_liquid_at(level, ground, z) {
-        return None;
-    }
     let tiles = if legacy {
         ctx.db
             .game_terrain_deep_water()
@@ -273,9 +268,23 @@ pub(crate) fn liquid_at(
     } else {
         cell.deep_water_tiles
     };
+    terrain_liquid(&cell, (cx, cy), (x, y, z), tiles)
+}
+
+fn terrain_liquid(
+    cell: &TerrainCell,
+    (cx, cy): (u16, u16),
+    (x, y, z): (f32, f32, f32),
+    tiles: u64,
+) -> Option<Liquid> {
+    let level = surface(cell, cx, cy, x, y)?;
+    let ground = lyracore_shared::terrain::interpolate(&cell.heights, cx, cy, x, y)?;
+    if !has_liquid_at(level, ground, z) {
+        return None;
+    }
     Some(Liquid {
         level,
-        magma: ((cell.liquid_level - (z + LIQUID_SAMPLE_OFFSET)) * 10.0) as i32 >= 0
+        magma: ((level - (z + LIQUID_SAMPLE_OFFSET)) * 10.0) as i32 >= 0
             && lyracore_shared::terrain::is_deep_water_at(cell.magma_tiles, cx, cy, x, y),
         deep: lyracore_shared::terrain::is_deep_water_at(tiles, cx, cy, x, y),
     })
@@ -584,6 +593,24 @@ mod tests {
         assert!(is_submerged(1., surface(&c, 512, 512, -1., -1.), 2.0));
         assert!(!is_submerged(1., surface(&c, 512, 512, -1., -5.), 2.0));
         assert_eq!(surface(&c, 512, 512, -5., -1.), None);
+    }
+
+    #[test]
+    fn magma_contact_uses_the_tile_surface_below_the_cell_maximum() {
+        let mut c = cell(0, 145);
+        c.has_liquid = true;
+        c.liquid_level = 10.0;
+        c.magma_tiles = u64::MAX;
+        let mut samples = vec![10.0; 64];
+        samples[1] = 3.0;
+        c.liquid_samples = Some(samples);
+        let contact = |z| {
+            terrain_liquid(&c, (512, 512), (-1.0, -5.0, z), 0)
+                .unwrap()
+                .magma
+        };
+        assert!(!contact(4.0));
+        assert!(contact(3.0));
     }
 
     #[test]

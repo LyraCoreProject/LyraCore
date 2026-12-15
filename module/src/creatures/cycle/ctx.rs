@@ -1889,6 +1889,7 @@ impl EngageSink for CtxWorld<'_> {
         crate::combat::enter_combat(self.ctx, guid);
     }
     fn flagged_in_combat(&self, candidates: &[u64]) -> Vec<Combatant> {
+        let now = crate::time::now_ms(self.ctx);
         let entities = self.ctx.db.game_world_entity();
         let escapes = self.ctx.db.game_critter_escape();
         candidates
@@ -1896,6 +1897,9 @@ impl EngageSink for CtxWorld<'_> {
             .filter_map(|guid| entities.guid().find(guid))
             .filter(|e| e.unit_flags & constants::unit_flags::IN_COMBAT != 0)
             .filter(|e| e.is_player() || escapes.creature_guid().find(e.guid).is_none())
+            .filter(|e| {
+                e.combat_until_ms > now || !crate::combat::regeneration::holds_combat(self.ctx, e)
+            })
             .map(|e| Combatant {
                 guid: e.guid,
                 combat_until_ms: e.combat_until_ms,

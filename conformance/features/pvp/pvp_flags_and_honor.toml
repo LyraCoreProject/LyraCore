@@ -690,3 +690,8 @@ rung = "durable_module"
 path = "module/src/combat/death.rs"
 function = "guard_alerts_use_the_map_area_or_zero_when_terrain_is_missing"
 rung = "unit"
+
+[[tests]]
+path = "module/src/honor/gain.rs"
+function = "level_brackets_and_party_size_bound_the_honor_award"
+rung = "unit"

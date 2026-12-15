@@ -704,3 +704,8 @@ rung = "unit"
 path = "module/tests/bag_families.rs"
 function = "auto_equip_from_a_special_bank_bag_returns_displaced_gear_only_to_the_bank"
 rung = "durable_module"
+
+[[tests]]
+path = "module/src/items/inventory.rs"
+function = "saved_durability_respects_a_lower_maximum_without_repairing_wear"
+rung = "unit"

@@ -96,15 +96,18 @@ dormant at instance zero. A battleground Instance copies every GameObject of its
 type; see [Battlegrounds](#battlegrounds).
 
 Dungeon exits and graveyard release use imported Area Trigger, area, and graveyard metadata.
-Missing exit metadata sends a reaped-instance login to the Character's home. The small fixture keeps
-its Deadmines bootstrap fallback. A run admits players up to its map's imported `player_limit`, as
+On login, the saved run must still match the Character's personal binding or, if none exists,
+the current Group's binding. This also covers a member removed while offline. A stale save uses
+the exit to the map's ghost entrance continent. Naxxramas has a fixed exit in the Eastern
+Plaguelands. Without an exit, the server tries the entrance and then the Character's home.
+The small fixture keeps its Deadmines bootstrap fallback.
+
+A run admits players up to its map's imported `player_limit`, as
 vmangos `DungeonMap::CanEnter` does; GMs enter a full run and do not count. A refused entry gets
 `SMSG_TRANSFER_ABORTED` with `TRANSFER_ABORT_MAX_PLAYERS`. Group size does not limit entry. A map
 whose imported `game_map.map_type` is 2 (raid) admits only a member of a Raid or a GM.
-`world::teleport_gate` refuses every other teleport into it. Only the Area Trigger and the Instance
-entry of a remote Shard also send `SMSG_RAID_GROUP_ONLY` with no countdown and error 1. vmangos sends
-it on every far teleport through `Player::TeleportTo` and `MapManager::CanPlayerEnter`, so a refused
-summon shows no message here.
+`world::teleport_gate` refuses every other teleport into it. A refused Area Trigger, summon or remote
+Instance admission sends `SMSG_RAID_GROUP_ONLY` with no countdown and error 1.
 
 Creature copies set `INSTANCE_POP_LOW_BAND` (bit 23) in the low field, and skip any guid that a
 spawn row or entity already holds.

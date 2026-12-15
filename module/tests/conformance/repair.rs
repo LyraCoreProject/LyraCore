@@ -277,6 +277,8 @@ fn a_damaged_item_worth_less_than_its_repair_sells_for_one_copper() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_valid_armorer_interrupts_interaction_auras_before_looking_up_the_item() {
     let (shard, mut connection, guid, vendor) = stage("repair-missing-item");
+    // The synthetic mount normally has no interrupt flags. Import maps
+    // AURA_INTERRUPT_INTERACTING_CANCELS (0x400) to 0x80. Keep the clock frozen.
     shard.assert_sql(&format!(
         "UPDATE game_spell SET aura_interrupt = 128 WHERE spell_id = {FIXTURE_MOUNT_SPELL}"
     ));

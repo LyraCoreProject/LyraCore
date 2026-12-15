@@ -69,3 +69,18 @@ rung = "unit"
 path = "crates/lyracore-shared/src/vmap.rs"
 function = "model_water_requires_a_matching_floor_and_never_blocks_movement"
 rung = "unit"
+
+[[tests]]
+path = "module/src/terrain.rs"
+function = "magma_contact_uses_the_tile_surface_below_the_cell_maximum"
+rung = "unit"
+
+[[tests]]
+path = "module/src/breath.rs"
+function = "swim_depth_tracks_the_scaled_model_and_excludes_the_exact_threshold"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/fatigue.rs"
+function = "entering_water_clears_both_the_mount_aura_and_its_display"
+rung = "durable_module"

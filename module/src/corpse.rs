@@ -306,6 +306,26 @@ pub(crate) fn revive_ghost_bound_for_corpse_map(
     }
 }
 
+// Player::CreateCorpse never saves a battleground body to the character database.
+// Keep it during a live port. A fresh login will revive a ghost without a body.
+fn keep_body_on_entry(ghost: bool, entry: crate::character::WorldEntry, map: u32) -> bool {
+    ghost
+        && (entry == crate::character::WorldEntry::WorldPort
+            || lyracore_shared::battleground::kind_of_map(map).is_none())
+}
+
+pub(crate) fn restore_body(
+    ctx: &ReducerContext,
+    character: &crate::Character,
+    entry: crate::character::WorldEntry,
+) {
+    if resurrectable_corpse_map(ctx, character.guid)
+        .is_some_and(|map| !keep_body_on_entry(character.pending_ghost, entry, map))
+    {
+        Corpse::delete(ctx, corpse_guid_for(character.guid));
+    }
+}
+
 /// vmangos `Player::LoadCorpse`: a ghost that logs in without a resurrectable corpse revives.
 pub(crate) fn revive_ghost_without_corpse(ctx: &ReducerContext, character_guid: u64) -> bool {
     let has_resurrectable_corpse = resurrectable_corpse_map(ctx, character_guid).is_some();
@@ -344,12 +364,21 @@ pub(crate) fn delete_resurrectable_corpse(ctx: &ReducerContext, owner_guid: u64)
     }
 }
 
+// Corpse::IsExpired compares whole seconds with a strict inequality.
+fn expired_before(now: Timestamp, lifetime: i64) -> std::ops::RangeTo<Timestamp> {
+    ..Timestamp::from_micros_since_unix_epoch(reclaim_time(now).saturating_sub(lifetime))
+}
+
+pub(crate) fn corpse_expires_at(created: Timestamp) -> i64 {
+    reclaim_time(created).saturating_add(CORPSE_EXPIRY_MICROS + 1_000_000)
+}
+
 pub(crate) fn sweep_corpse_expiry(ctx: &ReducerContext) {
     let t = ctx.db.game_corpse();
-    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+    let now = crate::time::now(ctx);
     let expired: Vec<u64> = t
         .by_created_at()
-        .filter(..=Timestamp::from_micros_since_unix_epoch(now - CORPSE_EXPIRY_MICROS))
+        .filter(expired_before(now, CORPSE_EXPIRY_MICROS))
         .filter(|c| !c.is_bones)
         .map(|c| c.guid)
         .collect();
@@ -358,7 +387,7 @@ pub(crate) fn sweep_corpse_expiry(ctx: &ReducerContext) {
     }
     let to_despawn: Vec<u64> = t
         .by_created_at()
-        .filter(..=Timestamp::from_micros_since_unix_epoch(now - BONES_EXPIRY_MICROS))
+        .filter(expired_before(now, BONES_EXPIRY_MICROS))
         .filter(|c| c.is_bones)
         .map(|c| c.guid)
         .collect();
@@ -373,6 +402,34 @@ mod tests {
         corpse_appearance_bytes, corpse_guid_for, death_expiry, guid, reclaim_delay,
         STREAK_RUNG_MICROS,
     };
+
+    #[test]
+    fn corpse_and_bones_survive_the_last_whole_second_of_their_lifetime() {
+        use super::{
+            corpse_expires_at, expired_before, Timestamp, BONES_EXPIRY_MICROS, CORPSE_EXPIRY_MICROS,
+        };
+        let at = Timestamp::from_micros_since_unix_epoch;
+        let created = at(2_250_000);
+        for lifetime in [CORPSE_EXPIRY_MICROS, BONES_EXPIRY_MICROS] {
+            assert!(!expired_before(at(2_999_999 + lifetime), lifetime).contains(&created));
+            assert!(expired_before(at(3_000_000 + lifetime), lifetime).contains(&created));
+        }
+        assert_eq!(corpse_expires_at(created), 3_000_000 + CORPSE_EXPIRY_MICROS);
+    }
+
+    #[test]
+    fn a_battleground_body_survives_a_live_port_but_not_a_fresh_login() {
+        use crate::character::WorldEntry::{Login, WorldPort};
+        use lyracore_shared::battleground::WARSONG_GULCH_MAP;
+        assert!(super::keep_body_on_entry(
+            true,
+            WorldPort,
+            WARSONG_GULCH_MAP
+        ));
+        assert!(!super::keep_body_on_entry(true, Login, WARSONG_GULCH_MAP));
+        assert!(super::keep_body_on_entry(true, Login, 409));
+        assert!(!super::keep_body_on_entry(false, Login, 409));
+    }
 
     #[test]
     fn a_dungeon_corpse_keeps_its_map_run_and_release_time_across_transfer() {

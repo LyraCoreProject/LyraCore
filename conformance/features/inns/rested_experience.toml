@@ -10,6 +10,8 @@ scenarios = ["inn_rest_kill"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/character.rs", function = "a_world_port_does_not_earn_offline_rest_during_handoff", rung = "unit" },
+    { path = "module/src/xp.rs", function = "offline_rest_counts_second_boundaries_before_applying_the_rate", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/values/tests.rs", function = "rest_balance_updates_even_without_a_state_byte_change", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/entity/tests.rs", function = "rested_balance_is_private_on_create", rung = "unit" },
     { path = "module/src/xp.rs", function = "short_rests_and_offline_fractions_add_up_to_spendable_points", rung = "unit" },

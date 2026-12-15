@@ -218,6 +218,79 @@ impl Fixture {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn death_keeps_an_open_trade_until_logout_clears_the_offer_and_notifies_the_partner() {
+    let f = fixture("trade-death-logout");
+    f.equip_bag();
+    f.grant_at(FIXTURE_JERKY, 5, BAG_SLOT, false);
+    f.open_trade();
+    f.shard
+        .assert_call("gw_set_trade_item", &[ACTOR, "0", BAG_SLOT]);
+    f.shard.assert_call("debug_set_health", &["1", "0"]);
+    assert_eq!(f.offered_rows().len(), 1);
+    assert!(f.events(&f.other, event_kind::TRADE_CANCELED).is_empty());
+    support::expire_trade_delay(&f.shard);
+    f.shard.assert_call("gw_accept_trade", &[&f.partner]);
+    assert_eq!(f.events("1", event_kind::TRADE_ACCEPT).len(), 1);
+
+    f.shard.assert_call("debug_logout_character", &["1"]);
+    assert!(f.offered_rows().is_empty());
+    assert!(f
+        .shard
+        .query_rows("SELECT * FROM game_trade_session")
+        .is_empty());
+    assert_eq!(f.events(&f.other, event_kind::TRADE_CANCELED).len(), 1);
+    assert_eq!(
+        f.shard.query_rows(&format!(
+            "SELECT owner_guid FROM game_item_instance WHERE entry = {FIXTURE_JERKY}"
+        ))[0]["owner_guid"],
+        "1"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn moving_or_teleporting_out_of_interaction_range_cancels_both_trade_windows() {
+    use lyracore_shared::opcodes::movement::MSG_MOVE_HEARTBEAT;
+
+    let f = fixture("trade-move-away");
+    let map = f
+        .shard
+        .query_rows("SELECT map_id FROM game_world_entity WHERE guid = 1")[0]["map_id"]
+        .clone();
+    let teleport = |x: &str| {
+        f.shard
+            .assert_call("debug_teleport", &["1", &map, x, "100", "100", "0"])
+    };
+    f.open_trade();
+    teleport("104");
+    assert!(f.events(&f.other, event_kind::TRADE_CANCELED).is_empty());
+    teleport("109");
+    // Nine yards still permits a fresh invitation.
+    f.open_trade();
+    f.shard.assert_call(
+        "gw_movement_update",
+        &[
+            &f.partner,
+            &MSG_MOVE_HEARTBEAT.to_string(),
+            "[]",
+            "99",
+            "100",
+            "100",
+            "0",
+            "1",
+        ],
+    );
+    for guid in ["1", f.other.as_str()] {
+        assert_eq!(f.events(guid, event_kind::TRADE_CANCELED).len(), 2);
+    }
+    assert!(f
+        .shard
+        .query_rows("SELECT * FROM game_trade_session")
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn busy_and_ignore_cancel_pending_and_open_trades_for_both_characters() {
     let f = fixture("trade-busy-ignore");
     f.equip_bag();

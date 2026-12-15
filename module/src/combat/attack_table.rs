@@ -7,13 +7,13 @@ use crate::{
 };
 
 use super::folds::{
-    effective_crit_bp, effective_ranged_crit_bp, equipped_shield_block,
+    effective_crit_percent, effective_ranged_crit_percent, equipped_shield_block,
     SPELL_ATTR_EX3_COMPLETELY_BLOCKED, SPELL_ATTR_NO_ACTIVE_DEFENSE,
 };
 use super::tables::{crushing_chance_bp, dodge_chance_bp, BLOCK_BP, PARRY_BP};
 
 const BASE_MISS_BP: u32 = 500;
-const MAX_MISS_BP: f32 = 6000.0;
+const MAX_MISS_PERCENT: f32 = 60.0;
 const DUAL_WIELD_MISS_BP: u32 = BASE_MISS_BP + 1900;
 
 // vmangos d9173eca SpellCaster.cpp:336-364, GetMeleeMissChance. Both white
@@ -175,7 +175,7 @@ pub(crate) struct Skills {
     pub(crate) target_is_character: bool,
 }
 
-/// Basis-point chances before skill, facing, stand state and attack facts adjust them.
+/// Chances before skill and facing adjustments, in basis points except for crit.
 #[derive(Clone, Copy)]
 pub(crate) struct BaseChances {
     pub(crate) miss: u32,
@@ -183,7 +183,8 @@ pub(crate) struct BaseChances {
     pub(crate) dodge: u32,
     pub(crate) parry: u32,
     pub(crate) block: u32,
-    pub(crate) crit: u32,
+    pub(crate) crit_percent: f32,
+    pub(crate) school_crit_percent: f32,
     pub(crate) crushing: u32,
 }
 
@@ -307,11 +308,11 @@ pub(crate) fn attack_table(facts: &AttackFacts) -> AttackTable {
     };
     let avoidance_per_skill = if skills.target_is_character { 4 } else { 10 };
     let miss_per_skill = if skills.target_is_character {
-        4
+        0.04
     } else if full < -10 {
-        20
+        0.2
     } else {
-        10
+        0.1
     };
     let hit_bonus = if full < -10 && facts.hit_bonus > 0 {
         facts.hit_bonus - 100
@@ -319,9 +320,10 @@ pub(crate) fn attack_table(facts: &AttackFacts) -> AttackTable {
         facts.hit_bonus
     };
     // SpellCaster.cpp:395-424 suppresses only the attacker's first point of hit.
-    let hit_bonus = hit_bonus + facts.target_chances.hit;
-    let miss = (((base.miss as i32 - full * miss_per_skill) as f32 * low_level) - hit_bonus as f32)
-        .clamp(0.0, MAX_MISS_BP) as u32;
+    let miss = (base.miss as f32 / 100.0 - full as f32 * miss_per_skill) * low_level
+        - hit_bonus as f32 / 100.0
+        - facts.target_chances.hit as f32 / 100.0;
+    let miss = (miss.clamp(0.0, MAX_MISS_PERCENT) * 100.0) as u32;
     let dodge =
         ((base.dodge as i32 - difference * avoidance_per_skill) as f32 * low_level).max(0.0) as u32;
     let parry = if base.parry > 0 {
@@ -350,9 +352,9 @@ pub(crate) fn attack_table(facts: &AttackFacts) -> AttackTable {
     };
     let weapon_difference = skills.weapon - skills.defense;
     let crit_bonus = if skills.target_is_character || weapon_difference > 0 {
-        weapon_difference * 4
+        weapon_difference as f32 * 0.04
     } else {
-        (skills.weapon.min(skills.maximum) - skills.defense) * 20
+        (skills.weapon.min(skills.maximum) - skills.defense) as f32 * 0.2
     };
     let crit = if facts
         .spell
@@ -361,14 +363,12 @@ pub(crate) fn attack_table(facts: &AttackFacts) -> AttackTable {
         0
     } else {
         // Unit.cpp:2579-2594 clamps after both target auras and skill.
-        let crit = (base.crit as i32 + facts.target_chances.crit + crit_bonus).max(0) as u32;
-        if facts.crit_modifier == (0, 0) {
-            crit
-        } else {
-            // vmangos RollMeleeOutcomeAgainst truncates int32(GetSpellCritChance * 100).
-            let percent = crate::spell::crit_chance_under(crit as f32 / 100.0, facts.crit_modifier);
-            (percent * 100.0) as u32
-        }
+        let crit =
+            (base.crit_percent + facts.target_chances.crit as f32 / 100.0 + crit_bonus).max(0.0);
+        // Unit.cpp:5300-5301 adds the school bonus after the defense floor.
+        let percent =
+            crate::spell::crit_chance_under(crit + base.school_crit_percent, facts.crit_modifier);
+        (percent * 100.0) as u32
     };
     let can_crit = !facts.spell.is_some_and(|spell| spell.cannot_crit);
 
@@ -487,11 +487,11 @@ pub(crate) fn attack_table_for(
     let (weapon, crit) = match attack_type {
         AttackType::Melee => (
             crate::skill::effective_weapon_skill(ctx, attacker),
-            effective_crit_bp(ctx, attacker),
+            effective_crit_percent(ctx, attacker),
         ),
         AttackType::OffHand if !attacker.is_player() => (
             crate::skill::effective_weapon_skill(ctx, attacker),
-            effective_crit_bp(ctx, attacker),
+            effective_crit_percent(ctx, attacker),
         ),
         AttackType::OffHand => {
             let skill = offhand.map_or(0, |(_, _, _, subclass)| {
@@ -499,14 +499,14 @@ pub(crate) fn attack_table_for(
                 crate::skill::skill_value(ctx, attacker.guid, line, false)
             });
             // Both hands use PLAYER_CRIT_PERCENTAGE, then adjust for the swinging weapon.
-            (skill, effective_crit_bp(ctx, attacker))
+            (skill, effective_crit_percent(ctx, attacker))
         }
         AttackType::Ranged => (
             crate::skill::effective_ranged_weapon_skill(ctx, attacker),
             if spell.is_some_and(DeliveredSpell::uses_melee_crit) {
-                effective_crit_bp(ctx, attacker)
+                effective_crit_percent(ctx, attacker)
             } else {
-                effective_ranged_crit_bp(ctx, attacker)
+                effective_ranged_crit_percent(ctx, attacker)
             },
         ),
     };
@@ -520,9 +520,6 @@ pub(crate) fn attack_table_for(
         (None, AttackType::Ranged) => 1 << super::folds::ranged_school(ctx, attacker.guid),
         (None, AttackType::Melee | AttackType::OffHand) => 0,
     };
-    let crit = crit.saturating_add_signed(
-        (crate::spell::bonuses::school_crit(ctx, attacker.guid, school_mask) * 100.0) as i32,
-    );
     let flags = (!target_is_character)
         .then(|| ctx.db.game_creature_defense().entry().find(target.entry))
         .flatten();
@@ -579,7 +576,12 @@ pub(crate) fn attack_table_for(
             dodge,
             parry,
             block,
-            crit,
+            crit_percent: crit,
+            school_crit_percent: crate::spell::bonuses::school_crit(
+                ctx,
+                attacker.guid,
+                school_mask,
+            ),
             crushing: creature_crushing_bp(
                 attacker,
                 maximum as i32,
@@ -818,7 +820,8 @@ mod tests {
                 dodge: 500,
                 parry: 500,
                 block: 500,
-                crit: 500,
+                crit_percent: 5.0,
+                school_crit_percent: 0.0,
                 crushing: 0,
             },
             target_chances: TargetChances::default(),
@@ -868,8 +871,8 @@ mod tests {
     fn skilled_attack(rank: u16, temporary: i16, permanent: i16) -> AttackFacts {
         let weapon = i32::from(crate::skill::skill_with_bonuses(rank, temporary, permanent));
         let mut attack = facts(weapon, 300, 315, 63, 0);
-        attack.base.crit =
-            super::super::tables::sheet_crit_bp(100, 3, 60, Some(20.0), weapon, 300, 0);
+        attack.base.crit_percent =
+            super::super::tables::sheet_crit_percent(100, 3, 60, Some(20.0), weapon, 300, 0);
         attack
     }
 
@@ -878,10 +881,10 @@ mod tests {
         // SpellCaster.cpp:116-140, 390-400, 629-644. Crossing -10 restores +1% hit.
         let mut below = skilled_attack(300, 2, 2);
         below.hit_bonus = 100;
-        assert_eq!(sweep(&below), [720, 610, 1400, 4000, 500, 216, 0, 2554]);
+        assert_eq!(sweep(&below), [720, 610, 1400, 4000, 500, 215, 0, 2555]);
         let mut at = skilled_attack(300, 2, 3);
         at.hit_bonus = 100;
-        assert_eq!(sweep(&at), [500, 600, 1400, 4000, 500, 220, 0, 2780]);
+        assert_eq!(sweep(&at), [500, 600, 1400, 4000, 500, 219, 0, 2781]);
     }
 
     #[test]
@@ -897,7 +900,7 @@ mod tests {
             sweep(&shot)
         };
         assert_eq!(shoot(2), [900, 0, 0, 0, 0, 80, 0, 9020]);
-        assert_eq!(shoot(18), [600, 0, 0, 0, 0, 220, 0, 9180]);
+        assert_eq!(shoot(18), [600, 0, 0, 0, 0, 219, 0, 9181]);
     }
 
     #[test]
@@ -1048,6 +1051,31 @@ mod tests {
     }
 
     #[test]
+    fn melee_miss_truncates_after_level_scaling_and_hit_suppression() {
+        // SpellCaster.cpp:336-425,465. The level-nine result is 4.9499998%.
+        for (skill, level, player, hit, expected) in [
+            (40, 9, false, 0, 494),
+            (45, 10, false, 0, 550),
+            (300, 62, false, 100, 500),
+            (299, 62, false, 100, 720),
+            (300, 63, false, 100, 800),
+            (300, 63, true, 100, 560),
+            (303, 60, false, 0, 469),
+            (307, 60, true, 0, 471),
+            (300, 1, false, 0, 0),
+            (5, 60, false, 0, 6000),
+        ] {
+            let mut attack = facts(skill, skill, level * 5, level as u32, hit);
+            attack.skills.target_is_character = player;
+            assert_eq!(
+                attack_table(&attack).miss,
+                expected,
+                "skill {skill}, level {level}"
+            );
+        }
+    }
+
+    #[test]
     fn white_melee_intervals_follow_skill_caps_and_low_level_rules() {
         assert_eq!(
             bands(attack_table(&level_60())),
@@ -1166,6 +1194,31 @@ mod tests {
     }
 
     #[test]
+    fn melee_crit_applies_defense_in_percent_before_truncating() {
+        // Unit.cpp:2586-2594. Creature penalties cap weapon skill unless it beats defense.
+        for (weapon, defense, player, expected) in [
+            (300, 295, false, 520),
+            (300, 300, false, 500),
+            (300, 304, false, 419),
+            (300, 310, false, 300),
+            (305, 315, false, 200),
+            (315, 315, false, 200),
+            (316, 315, false, 504),
+            (300, 325, false, 0),
+            (300, 315, true, 440),
+            (300, 320, true, 419),
+        ] {
+            let mut attack = facts(weapon, 300, defense, defense as u32 / 5, 0);
+            attack.skills.target_is_character = player;
+            assert_eq!(
+                attack_table(&attack).crit,
+                expected,
+                "skill {weapon}, defense {defense}"
+            );
+        }
+    }
+
+    #[test]
     fn character_defenders_use_four_basis_points_per_skill() {
         let mut duel = facts(315, 315, 300, 60, 0);
         duel.skills.defense_maximum = 300;
@@ -1248,6 +1301,16 @@ mod tests {
     }
 
     #[test]
+    fn weapon_spell_school_crit_survives_the_defense_floor() {
+        for (level, expected) in [(64, 300), (65, 200), (66, 200)] {
+            let mut attack = facts(300, 300, level * 5, level as u32, 0);
+            attack.spell = Some(CAST);
+            attack.base.school_crit_percent = 2.0;
+            assert_eq!(attack_table(&attack).crit, expected);
+        }
+    }
+
+    #[test]
     fn a_crit_chance_modifier_changes_a_spells_crit_band_after_the_skill_bonus() {
         let mut cold_blood = level_60();
         cold_blood.spell = Some(CAST);
@@ -1259,7 +1322,7 @@ mod tests {
         assert_eq!(attack_table(&percent).crit, 300);
         let mut truncated = level_60();
         truncated.spell = Some(CAST);
-        truncated.base.crit = 525;
+        truncated.base.crit_percent = 5.25;
         truncated.crit_modifier = (0, 10);
         assert_eq!(
             attack_table(&truncated).crit,
@@ -1405,7 +1468,7 @@ mod tests {
         let mut sitting = level_60();
         sitting.skills.target_is_character = true;
         sitting.target_standing = false;
-        sitting.base.crit = attacker_crit;
+        sitting.base.crit_percent = attacker_crit as f32 / 100.0;
         sitting
     }
 

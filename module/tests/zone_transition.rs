@@ -64,6 +64,60 @@ fn accepted_movement_across_a_zone_boundary_updates_the_live_and_durable_zone_on
     assert_eq!(character_zone(&standalone), WESTFALL);
 }
 
+fn boundary_fixture(name: &str) -> Standalone {
+    let mut shard = Standalone::start(name);
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    import_areas(&shard);
+    shard.assert_sql("UPDATE game_area SET exploration_level = 1 WHERE id = 40");
+    let cells = [(1.0, ELWYNN), (-1.0, WESTFALL)].map(|(x, area)| {
+        let (cx, cy) = terrain_cell(x, -132.0);
+        support::flat_terrain_cell(cx, cy, 0.0, area)
+    });
+    support::put_terrain_cells(&shard, MAP_ID, &cells);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_short_heartbeat_discovers_a_zone_inside_one_visibility_cell() {
+    assert_eq!(grid_cell(1.0, -132.0), grid_cell(-1.0, -132.0));
+    let shard = boundary_fixture("short-zone-crossing");
+    move_to(&shard, (1.0, -132.0, 1.0), 1000);
+    assert_eq!(entity_zone(&shard), ELWYNN);
+    move_to(&shard, (-1.0, -132.0, 1.0), 1050);
+    assert_eq!(entity_zone(&shard), WESTFALL);
+    assert_eq!(character_zone(&shard), WESTFALL);
+    let player = shard.query_rows("SELECT xp FROM game_world_entity WHERE guid = 1");
+    assert_eq!(support::number::<u32>(&player[0], "xp"), 5);
+    assert_eq!(
+        shard
+            .query_rows(
+                "SELECT id FROM game_character_explored WHERE character_guid = 1 AND area_id = 40"
+            )
+            .len(),
+        1
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_ghost_changes_zone_without_discovering_it() {
+    let shard = boundary_fixture("ghost-zone-crossing");
+    shard.assert_call("debug_set_health", &["1", "0"]);
+    shard.assert_call("debug_repop", &["1"]);
+    move_to(&shard, (-1.0, -132.0, 1.0), 1000);
+    assert_eq!(entity_zone(&shard), WESTFALL);
+    assert_eq!(character_zone(&shard), WESTFALL);
+    assert!(shard
+        .query_rows(
+            "SELECT id FROM game_character_explored WHERE character_guid = 1 AND area_id = 40"
+        )
+        .is_empty());
+}
+
 fn assert_distinct_cells() {
     let cells: Vec<_> = [IN_GOLDSHIRE, IN_ELWYNN, IN_WESTFALL]
         .iter()

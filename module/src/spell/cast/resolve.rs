@@ -3436,6 +3436,7 @@ enum CastGate {
     TaxiTarget,
     LineOfSight,
     PeacefulTarget,
+    BuffRank,
     PlayerTarget,
     CasterPet,
     HumanoidTarget,
@@ -3463,7 +3464,7 @@ enum CastGate {
 }
 
 /// vmangos `Spell::CheckCast` order, cut down to the Gates LyraCore has.
-const CHECK_CAST_ORDER: [CastGate; 40] = [
+const CHECK_CAST_ORDER: [CastGate; 41] = [
     CastGate::SpellReady,
     CastGate::CasterAlive,
     CastGate::CasterLevel,
@@ -3480,6 +3481,7 @@ const CHECK_CAST_ORDER: [CastGate; 40] = [
     CastGate::TaxiTarget,
     CastGate::LineOfSight,
     CastGate::PeacefulTarget,
+    CastGate::BuffRank,
     CastGate::PlayerTarget,
     CastGate::CasterPet,
     CastGate::HumanoidTarget,
@@ -3519,6 +3521,7 @@ impl CastGate {
                 | Self::Stealth
                 | Self::LineOfSight
                 | Self::PeacefulTarget
+                | Self::BuffRank
                 | Self::PlayerTarget
                 | Self::ProductStorage
                 | Self::Range
@@ -3761,12 +3764,18 @@ impl GateCheck<'_> {
                     != 0
                 {
                     let at = crate::world::position(ctx, caster);
-                    let depth = crate::terrain::liquid_at(ctx, caster.map_id, at)
-                        .map(|liquid| liquid.level - at.z);
+                    let deep =
+                        crate::terrain::liquid_at(ctx, caster.map_id, at).is_some_and(|liquid| {
+                            crate::breath::swimming_depth(
+                                at.z,
+                                liquid.level,
+                                crate::combat::reach::collision_height(ctx, caster),
+                            )
+                        });
                     if let Some(reason) = water_refusal(
                         hdr.custom_flags,
                         caster.movement_flags & lyracore_shared::movement_flags::SWIMMING != 0,
-                        crate::breath::swimming_depth(depth),
+                        deep,
                     ) {
                         return Err(CastGateRefusal::other(
                             reason,
@@ -3840,6 +3849,23 @@ impl GateCheck<'_> {
             CastGate::TaxiTarget => check_taxi_target(self.target, effects),
             CastGate::LineOfSight => check_targeted_los(ctx, caster, spell, target_guid),
             CastGate::PeacefulTarget => check_peaceful_target(hdr, effects, self.target),
+            CastGate::BuffRank => {
+                const ALLOW_LOW_LEVEL_BUFF: u32 = 0x8;
+                if let Some(target) = self.target.filter(|target| {
+                    caster.is_player()
+                        && !request.is_item_cast()
+                        && hdr.attributes_ex_2 & ALLOW_LOW_LEVEL_BUFF == 0
+                        && target.level + 10 < u32::from(hdr.spell_level)
+                        && crate::spell::area_aura::selects_buff_rank(spell)
+                        && crate::spell::stacking::rank_of(ctx, spell_id) != 0
+                }) {
+                    return crate::spell::source_behavior::check_target_level(
+                        u32::from(hdr.spell_level).saturating_sub(10),
+                        target.level,
+                    );
+                }
+                Ok(())
+            }
             CastGate::PlayerTarget => match self.target {
                 Some(target)
                     if hdr.attributes_ex_3 & SPELL_ATTR_EX3_ONLY_ON_PLAYER != 0
@@ -6153,7 +6179,9 @@ mod gate_order_tests {
     fn target_level_taxi_line_of_sight_and_faction_come_before_immunity() {
         assert_before(START, G::TargetLevel, &[G::TaxiTarget, G::LineOfSight]);
         assert_before(START, G::TaxiTarget, &[G::LineOfSight]);
-        assert_before(START, G::LineOfSight, &[G::PlayerTarget]);
+        assert_before(START, G::PeacefulTarget, &[G::BuffRank]);
+        assert_before(START, G::BuffRank, &[G::PlayerTarget]);
+        assert_before(COMPLETION, G::LineOfSight, &[G::BuffRank]);
         assert_before(START, G::PlayerTarget, &[G::CasterPet, G::TargetFaction]);
         assert_before(START, G::TargetFaction, &[G::TargetImmunity]);
         assert_before(START, G::TargetImmunity, &[G::Behind]);
@@ -6270,6 +6298,7 @@ mod gate_order_tests {
             G::Form,
             G::Stealth,
             G::PeacefulTarget,
+            G::BuffRank,
             G::PlayerTarget,
             G::ProductStorage,
             G::LineOfSight,

@@ -14,6 +14,9 @@ tests = [
     { path = "module/src/spell/tests.rs", function = "only_passive_outdoor_spells_return_without_a_cast", rung = "unit" },
     { path = "module/tests/vmap_generation_removal.rs", function = "indoor_checks_strip_outdoor_auras_and_restore_only_eligible_passives", rung = "durable_module" },
     { path = "module/src/xp.rs", function = "explore_xp_scales_off_area_level_and_caps", rung = "unit" },
+    { path = "module/tests/zone_transition.rs", function = "a_short_heartbeat_discovers_a_zone_inside_one_visibility_cell", rung = "durable_module" },
+    { path = "module/tests/zone_transition.rs", function = "a_ghost_changes_zone_without_discovering_it", rung = "durable_module" },
+    { path = "module/tests/vmap_generation_removal.rs", function = "moving_indoors_in_the_same_clock_bucket_dismounts_the_rider", rung = "durable_module" },
 ]
 
 [vmangos]
