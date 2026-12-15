@@ -1779,7 +1779,9 @@ pub(crate) fn request_accept_quest(
     giver_guid: u64,
     quest_entry: u32,
 ) -> Result<(), ActionRefusal> {
-    accept_offered_quest(ctx, player_guid, giver_guid, quest_entry).map_err(Into::into)
+    accept_offered_quest(ctx, player_guid, giver_guid, quest_entry).map_err(ActionRefusal::from)?;
+    cast_start_spell(ctx, player_guid, quest_entry);
+    Ok(())
 }
 
 pub(crate) fn accept_offered_quest(
@@ -1917,7 +1919,6 @@ pub(crate) fn accept_offered_quest(
         crate::creatures::felwood::accept(ctx, giver_guid, player_guid, quest_entry);
     }
     share::offer_to_party(ctx, player_guid, &tmpl);
-    cast_start_spell(ctx, player_guid, quest_entry);
     Ok(())
 }
 
@@ -1945,7 +1946,7 @@ fn accept_deadline(ctx: &ReducerContext, tmpl: &QuestTemplate) -> i64 {
 }
 
 /// vmangos `HandleQuestgiverAcceptQuestOpcode` casts `SrcSpell` on the Character, triggered.
-fn cast_start_spell(ctx: &ReducerContext, character_guid: u64, quest_entry: u32) {
+pub(crate) fn cast_start_spell(ctx: &ReducerContext, character_guid: u64, quest_entry: u32) {
     let Some(spell_id) = ctx
         .db
         .game_quest_acceptance()
