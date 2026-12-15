@@ -2786,3 +2786,13 @@ description = "Direct and periodic healing omit the spell family modifiers appli
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_heal"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellCaster.cpp"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "totem_periodic_spells_snapshot_owner_bonuses_but_keep_the_totem_as_caster"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "force_of_will_scales_only_the_matching_holy_nova_heal"
+rung = "durable_module"

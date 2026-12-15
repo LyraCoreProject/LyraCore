@@ -903,3 +903,56 @@ fn lay_on_hands_uses_caster_health_and_only_percentage_healing_bonuses() {
     );
     assert_eq!(unit_health(&shard, wolf), 350);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn totem_periodic_spells_snapshot_owner_bonuses_but_keep_the_totem_as_caster() {
+    use lyracore_shared::spell::taxonomy::{A_PERIODIC_DAMAGE, A_PERIODIC_HEAL, TOTEM_TYPE};
+    let (shard, totem) = stage();
+    shard.assert_sql(&format!("UPDATE game_creature_template SET creature_type = {TOTEM_TYPE} WHERE entry = {TEST_WOLF_ENTRY}"));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET owner_guid = 1 WHERE guid = {totem}"
+    ));
+    apply_flag(&shard, PLAYER, DAMAGE_DONE_BUFF);
+    apply_flag(&shard, PLAYER, flag(&shard, 136, 0, 25));
+    for (id, kind, expected) in [
+        (5_094_302, A_PERIODIC_HEAL, 125),
+        (5_094_303, A_PERIODIC_DAMAGE, 120),
+    ] {
+        self_aura(&shard, id, "Totem pulse", kind, 100);
+        shard.assert_sql(&format!(
+            "UPDATE game_spell SET damage_class = 1 WHERE spell_id = {id}"
+        ));
+        shard.assert_sql(&format!(
+            "UPDATE game_spell_effect SET period_ms = 10000 WHERE spell_id = {id}"
+        ));
+        apply_flag(&shard, totem, id);
+        let rows=shard.query_rows(&format!("SELECT caster_guid, amount FROM game_aura WHERE spell_id = {id} AND target_guid = {totem}"));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["caster_guid"], totem.to_string());
+        assert_eq!(rows[0]["amount"], expected.to_string());
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn force_of_will_scales_only_the_matching_holy_nova_heal() {
+    use lyracore_shared::spell::taxonomy::{A_SPELLMOD_PCT, E_HEAL, P_SPELLMOD_OP};
+    let (shard, _) = stage();
+    let talent = 5_094_304;
+    self_aura(&shard, talent, "Force of Will", A_SPELLMOD_PCT, 5);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET family_name = 6 WHERE spell_id = {talent}"
+    ));
+    shard.assert_sql(&format!("UPDATE game_spell_effect SET p_0 = 0, p_0_kind = {P_SPELLMOD_OP}, p_1 = 5775504 WHERE spell_id = {talent}"));
+    apply_flag(&shard, PLAYER, talent);
+    for (id, mask, expected) in [(5_094_305, 138412032, 205), (5_094_306, 134217728, 200)] {
+        self_aura(&shard, id, "Holy Nova", E_HEAL, 100);
+        shard.assert_sql(&format!("UPDATE game_spell SET damage_class = 1, family_name = 6, family_flags = {mask}, cast_flags = {CAST_FLAG_CANNOT_CRIT} WHERE spell_id = {id}"));
+        shard.assert_sql(
+            "UPDATE game_world_entity SET health = 100, max_health = 1000 WHERE guid = 1",
+        );
+        apply_flag(&shard, PLAYER, id);
+        assert_eq!(unit_health(&shard, PLAYER), expected);
+    }
+}

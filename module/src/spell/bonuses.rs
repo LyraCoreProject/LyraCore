@@ -414,6 +414,18 @@ fn scripted_spell_bonus(hdr: &Spell) -> bool {
     hammer_of_wrath(hdr.spell_id) || hdr.cast_flags & CAST_FLAG_JUDGEMENT_OF_COMMAND != 0
 }
 
+// SpellCaster delegates spell bonuses to a totem's owner. The casting GUID
+// still identifies the totem for aura ownership, combat logs and threat.
+fn bonus_source(ctx: &ReducerContext, caster: u64) -> u64 {
+    let units = ctx.db.game_world_entity();
+    units
+        .guid()
+        .find(caster)
+        .filter(|u| u.owner_guid != 0 && crate::combat::is_totem(ctx, u))
+        .and_then(|u| units.guid().find(u.owner_guid))
+        .map_or(caster, |owner| owner.guid)
+}
+
 pub(crate) fn spell_damage_done_float(
     ctx: &ReducerContext,
     hdr: &Spell,
@@ -491,6 +503,11 @@ fn damage_done(
     {
         return points;
     }
+    let caster = if melee_bonuses {
+        caster
+    } else {
+        bonus_source(ctx, caster)
+    };
     let seal = hdr.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_RIGHTEOUSNESS != 0;
     let power = if melee_bonuses && !seal {
         // vmangos MeleeDamageBonusDone: melee Spells need physical bonuses, ranged any school.
@@ -780,7 +797,7 @@ fn healing_script(family: u8, flags: u64, script: i32, points: i32) -> i32 {
     }
 }
 
-pub(crate) fn scripted_healing(ctx: &ReducerContext, hdr: &Spell, caster: u64) -> i32 {
+fn scripted_healing(ctx: &ReducerContext, hdr: &Spell, caster: u64) -> i32 {
     // The importer collapses the Flash of Light child into the parent heal.
     if hdr.family_name == 10 && hdr.family_flags & 0x4000_0000 != 0 {
         let mut light = false;
@@ -804,6 +821,32 @@ pub(crate) fn scripted_healing(ctx: &ReducerContext, hdr: &Spell, caster: u64) -
         .filter(|a| a.eff_kind == super::A_FLAG && a.eff_p1 == 112)
         .map(|a| healing_script(hdr.family_name, hdr.family_flags, a.eff_p0, amount(&a)))
         .sum()
+}
+
+pub(crate) fn healing_done(
+    ctx: &ReducerContext,
+    hdr: &Spell,
+    effect: &SpellEffect,
+    caster: u64,
+    points: i32,
+) -> f32 {
+    if (hdr.damage_class == 0 && hdr.attributes & super::SPELL_ATTR_PASSIVE != 0)
+        || hdr.custom_flags & lyracore_shared::spell_custom::FIXED_DAMAGE != 0
+        || hdr.attributes_ex_3 & super::tables::SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS != 0
+    {
+        return points.max(0) as f32;
+    }
+    let source = bonus_source(ctx, caster);
+    let power = super::healing_power(ctx, source, hdr.school_mask);
+    let scaled = (points.saturating_add(scripted_healing(ctx, hdr, source)) as f32
+        + power as f32 * spell_coefficient(ctx, hdr, effect, source, source, true))
+        * flag_multiplier(ctx, source, 136);
+    let operation = if effect.kind == super::A_PERIODIC_HEAL {
+        22
+    } else {
+        SPELLMOD_OP_DAMAGE
+    };
+    super::spell_modifier::modified_float(scaled, spell_mod(ctx, source, operation, hdr)).max(0.)
 }
 
 // SpellHealingBonusTaken multiplies the strongest reduction and increase,

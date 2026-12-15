@@ -1872,48 +1872,26 @@ pub(crate) fn aura_points(
     // vmangos `Aura::HandleAuraModTotalHealthPercentRegen` adds no healing bonus to a percent heal.
     let percent_heal = e.kind == A_PERIODIC_HEAL
         && e.p1 == lyracore_shared::spell::taxonomy::PERIODIC_PERCENT_OF_MAX;
-    if matches!(e.kind, A_PERIODIC_DAMAGE | A_PERIODIC_HEAL | A_ABSORB) && !percent_heal {
-        let power = if e.kind == A_PERIODIC_HEAL {
-            healing_power(ctx, caster_guid, hdr.school_mask)
-        } else {
-            spell_power(ctx, caster_guid, hdr.school_mask)
-        };
-        if e.kind == A_PERIODIC_DAMAGE {
-            bonuses::spell_damage_done_float(
-                ctx,
-                hdr,
-                e,
-                caster_guid,
-                target_guid,
-                points as f32,
-                true,
-            ) as i32
-        } else {
-            let points = if e.kind == A_PERIODIC_HEAL
-                && hdr.custom_flags & custom::FIXED_DAMAGE == 0
-                && hdr.attributes_ex_3 & SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS == 0
-            {
-                points.saturating_add(bonuses::scripted_healing(ctx, hdr, caster_guid))
-            } else {
-                points
-            };
-            let scaled = source_behavior::bonus_magnitude(
-                points,
-                power,
-                e.bonus_coefficient,
-                hdr.custom_flags,
-            );
-            if e.kind == A_PERIODIC_HEAL
-                && hdr.custom_flags & custom::FIXED_DAMAGE == 0
-                && hdr.attributes_ex_3 & SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS == 0
-            {
-                (scaled as f32 * bonuses::flag_multiplier(ctx, caster_guid, 136)) as i32
-            } else {
-                scaled
-            }
+    match e.kind {
+        A_PERIODIC_DAMAGE => bonuses::spell_damage_done_float(
+            ctx,
+            hdr,
+            e,
+            caster_guid,
+            target_guid,
+            points as f32,
+            true,
+        ) as i32,
+        A_PERIODIC_HEAL if !percent_heal => {
+            bonuses::healing_done(ctx, hdr, e, caster_guid, points) as i32
         }
-    } else {
-        points
+        A_ABSORB => source_behavior::bonus_magnitude(
+            points,
+            spell_power(ctx, caster_guid, hdr.school_mask),
+            e.bonus_coefficient,
+            hdr.custom_flags,
+        ),
+        _ => points,
     }
 }
 
@@ -4225,28 +4203,12 @@ fn apply_heal(
             .guid()
             .find(caster_guid)
             .map_or(target.max_health, |caster| caster.max_health);
-        health as f32
+        health as f32 * bonuses::flag_multiplier(ctx, caster_guid, 136)
     } else {
         let Some(points) = super::druid::heal_points(ctx, target_guid, e, points) else {
             return EffectHit::none();
         };
-        let power = if fixed {
-            0
-        } else {
-            healing_power(ctx, caster_guid, hdr.school_mask)
-        };
-        let points = if fixed {
-            points
-        } else {
-            points.saturating_add(bonuses::scripted_healing(ctx, hdr, caster_guid))
-        };
-        points as f32
-            + power as f32 * bonuses::spell_coefficient(ctx, hdr, e, caster_guid, caster_guid, true)
-    };
-    let scaled = if fixed {
-        scaled
-    } else {
-        scaled * bonuses::flag_multiplier(ctx, caster_guid, 136)
+        bonuses::healing_done(ctx, hdr, e, caster_guid, points)
     };
     let scaled = bonuses::healing_taken(ctx, hdr, e, target_guid, scaled, 1);
     let crit = cast_crit.unwrap_or_else(|| {

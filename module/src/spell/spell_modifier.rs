@@ -173,7 +173,7 @@ pub(super) fn activation_time(ctx: &ReducerContext, caster: u64, hdr: &Spell, ba
     }
 }
 
-fn modified_float(base: f32, (flat, pct): (i32, i32)) -> f32 {
+pub(super) fn modified_float(base: f32, (flat, pct): (i32, i32)) -> f32 {
     if base == 0.0 {
         return flat as f32;
     }
