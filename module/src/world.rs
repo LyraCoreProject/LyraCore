@@ -819,6 +819,7 @@ fn raid_gate(
     map_id: u32,
 ) -> Result<(), crate::actor::ActionRefusal> {
     if crate::instance::raid_entry_refused(ctx, player_guid, map_id) {
+        crate::native::instance::raid_group_required(ctx, player_guid);
         return Err(crate::actor::ActionRefusal::new(
             crate::actor::ActionRefusalKind::Prerequisite,
             "a Raid is required to enter this map",
