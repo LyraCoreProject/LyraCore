@@ -43,6 +43,8 @@ pub struct CastExtras {
     pub corpse: u64,
     pub pvp_corpse: bool,
     pub text: Option<String>,
+    /// Book rank before SelectAuraRankForLevel, used only by SMSG_CAST_RESULT.
+    pub requested_spell: Option<u32>,
 }
 #[derive(Clone, Debug, PartialEq, spacetimedb::SpacetimeType)]
 pub struct CastPoint {
@@ -90,6 +92,7 @@ impl CastExtras {
             corpse,
             pvp_corpse,
             text: flags.get_string().map(|s| s.target_string.clone()),
+            requested_spell: None,
         };
         (value != Self::default()).then_some(value)
     }
@@ -143,6 +146,8 @@ pub(crate) enum GoDelivery {
         item: Option<u64>,
         destination: Option<(f32, f32, f32)>,
     },
+    /// An interrupted buff reports the book rank privately but broadcasts the cast rank.
+    Interrupted { requested_spell: Option<u32> },
     /// The launch path delivered it separately.
     Sent,
     Strike {
@@ -318,7 +323,14 @@ pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery:
         }
         return;
     }
+    let mut requested_spell = None;
     let (launched, context) = match delivery {
+        GoDelivery::Interrupted {
+            requested_spell: original,
+        } => {
+            requested_spell = original;
+            (false, Default::default())
+        }
         GoDelivery::Start {
             extras,
             item,
@@ -345,7 +357,14 @@ pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery:
         projectile(ctx, event),
         launch,
         context,
-        |spell, code| super::cast::failure_body(ctx, event.caster_guid, spell, code),
+        |spell, code| {
+            super::cast::failure_body(
+                ctx,
+                event.caster_guid,
+                requested_spell.unwrap_or(spell),
+                code,
+            )
+        },
     ) {
         deliver(ctx, event.caster_guid, audience, packet);
     }
@@ -820,10 +839,11 @@ pub(super) fn position_interruption(
     ctx: &ReducerContext,
     caster: u64,
     spell: u32,
+    requested: u32,
     reason: CastRefusalReason,
 ) {
-    for (audience, packet) in interruption_messages(caster, spell, Some(reason), |spell, code| {
-        super::cast::failure_body(ctx, caster, spell, code)
+    for (audience, packet) in interruption_messages(caster, spell, Some(reason), |_, code| {
+        super::cast::failure_body(ctx, caster, requested, code)
     }) {
         deliver(ctx, caster, audience, packet);
     }
@@ -1137,7 +1157,13 @@ fn selected_launch(
             EventAudience::Source,
             Packet {
                 opcode: codec::SMSG_CAST_RESULT_OPCODE,
-                body: codec::build_cast_result_ok(row.spell_id),
+                body: codec::build_cast_result_ok(
+                    selection
+                        .extras
+                        .as_ref()
+                        .and_then(|e| e.requested_spell)
+                        .unwrap_or(row.spell_id),
+                ),
             },
         ));
     }
@@ -1710,6 +1736,7 @@ mod tests {
                 z: 6.,
             }),
             text: Some("test".into()),
+            requested_spell: None,
         };
         let mut targets = wow_world_messages::vanilla::SpellCastTargets::default();
         extra.apply(&mut targets);
@@ -1782,6 +1809,28 @@ mod tests {
             assert!(packets.first().unwrap().1.body.ends_with(suffix));
             assert!(packets.last().unwrap().1.body.ends_with(suffix));
         }
+    }
+
+    #[test]
+    fn automatic_rank_selection_changes_only_the_private_result_id() {
+        let row = event();
+        let selected = launch_messages(&row, None, GoTargets::Unit, false, None);
+        let requested = selected_launch(
+            &row,
+            None,
+            GoTargets::Unit,
+            false,
+            LaunchSelection {
+                extras: Some(CastExtras {
+                    requested_spell: Some(9999),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        );
+        assert_eq!(requested[0].1.body, selected[0].1.body);
+        assert_eq!(requested[1].1.body, codec::build_cast_result_ok(9999));
+        assert_eq!(requested[2].1.body, selected[2].1.body);
     }
 
     #[test]

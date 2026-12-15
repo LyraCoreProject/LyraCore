@@ -362,7 +362,7 @@ pub(super) fn receive(
         .target_flags
         .get_unit()
         .map_or(0, |target| target.unit_target.guid());
-    let extras = super::spell::CastExtras::read(&request.targets);
+    let mut extras = super::spell::CastExtras::read(&request.targets);
     let mut loaded = crate::spell::LoadedSpell::load(ctx, request.spell).ok();
     // The short routes (including fishing and ranged repeat)
     // bypass begin_loaded_cast. Refuse before even the instant START.
@@ -430,6 +430,10 @@ pub(super) fn receive(
         ));
     }
     let spell = header.map_or(request.spell, |row| row.spell_id);
+    // SpellHandler.cpp:311 retains the book rank only for the private cast result.
+    if spell != request.spell {
+        extras.get_or_insert_with(Default::default).requested_spell = Some(request.spell);
+    }
     let effects = loaded
         .as_ref()
         .map_or(&[][..], |spell| spell.effects.as_slice());
@@ -480,7 +484,7 @@ pub(super) fn receive(
         .and_then(|loaded| loaded.position_refusal(ctx, &caster, target))
         .filter(|_| known(ctx, guid, request.spell).is_ok())
     {
-        super::spell::position_interruption(ctx, guid, spell, reason);
+        super::spell::position_interruption(ctx, guid, spell, request.spell, reason);
         return Ok(());
     }
     if matches!(route, Route::Fish)

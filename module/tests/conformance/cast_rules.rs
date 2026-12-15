@@ -606,3 +606,90 @@ fn food_installs_the_triggered_buff_before_its_own_seated_aura() {
     assert_eq!((times[0].1, times[1].1), (600000, 27000));
     assert!(times[0].0 < times[1].0);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_downranked_buff_reports_the_requested_rank_on_cancel_and_success() {
+    use lyracore_protocol::codec::{
+        build_cast_result_failed, build_cast_result_ok, write_packed_guid_u64,
+    };
+    use lyracore_shared::spell::taxonomy::T_TARGET_ALLY;
+    let (shard, mut connection, guid, _) = stage("buff-result-rank");
+    let target = super::loot_refusals::provision_second(&shard);
+    let _recipient = super::enter(&shard, target);
+    let [low, high] = [5414170u32, 5414171];
+    for (id, level, prev, rank) in [(low, 1, 0, 1), (high, 30, low, 2)] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &id),
+                ("name", &"Ranked blessing"),
+                ("spell_level", &level),
+                ("duration_ms", &60000),
+                ("cast_time_ms", &1000),
+                ("range_yd", &40),
+                ("visual_id", &1),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_chain",
+            &[
+                ("spell_id", &id),
+                ("first_spell", &low),
+                ("prev_spell", &prev),
+                ("rank", &rank),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(id, 0)),
+                ("spell_id", &id),
+                ("kind", &A_FLAG),
+                ("target", &T_TARGET_ALLY),
+                ("p_0_kind", &P_FLAG),
+                ("p_1", &17),
+            ],
+        );
+    }
+    shard.assert_call("debug_learn_spell", &[&guid.to_string(), &high.to_string()]);
+    let mut cast = high.to_le_bytes().to_vec();
+    cast.extend(2u16.to_le_bytes());
+    write_packed_guid_u64(&mut cast, target);
+    let mut prefix = vec![];
+    write_packed_guid_u64(&mut prefix, guid);
+    write_packed_guid_u64(&mut prefix, guid);
+    prefix.extend(low.to_le_bytes());
+    let start = request(&mut connection, 0x12e, cast.clone());
+    assert!(
+        start
+            .iter()
+            .any(|(op, b)| *op == 305 && b.starts_with(&prefix)),
+        "{start:?}"
+    );
+    let cancel = request(&mut connection, 0x12f, low.to_le_bytes().to_vec());
+    assert!(
+        cancel.contains(&(304, build_cast_result_failed(high, 0x23))),
+        "{cancel:?}"
+    );
+    assert!(
+        cancel
+            .iter()
+            .any(|(op, b)| *op == 0x2a6 && b.ends_with(&low.to_le_bytes())),
+        "{cancel:?}"
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_time_ms = 0 WHERE spell_id = {low}"
+    ));
+    let launch = request(&mut connection, 0x12e, cast);
+    assert!(
+        launch.contains(&(304, build_cast_result_ok(high))),
+        "{launch:?}"
+    );
+    assert!(
+        launch
+            .iter()
+            .any(|(op, b)| *op == 306 && b.starts_with(&prefix)),
+        "{launch:?}"
+    );
+}
