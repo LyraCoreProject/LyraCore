@@ -8,7 +8,6 @@ dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["friends_and_ignores"]
 deliberate_deviations = []
-known_gaps = []
 prerequisites = []
 tests = [
     { path = "module/src/native/social.rs", function = "remote_friends_and_who_use_realm_rank_even_without_a_local_account", rung = "unit" },
@@ -28,3 +27,9 @@ symbol = "WorldSession::HandleFriendListOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "Friend and ignore lists follow contact storage order instead of the ascending player GUID order of PlayerSocialMap. Adding higher GUIDs first can change client list positions across a reload."
+path = "module/src/native/social.rs"
+symbol = "friend_list"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/SocialMgr.h"
