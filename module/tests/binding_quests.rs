@@ -311,11 +311,12 @@ fn binding_items_require_the_circle_and_complete_both_quest_variants_without_rep
     );
     let focus_guid = guid::compose(guid::GAMEOBJECT, u64::from(FOCUS)).to_string();
 
-    for (variant, reward) in [(0u32, 50_944), (1, 50_945)] {
+    // These IDs select the binding rituals' Send Event lifetime. A synthetic
+    // hostile summon would follow Summon Wild instead.
+    for (variant, spell, reward) in [(0u32, 7728, 50_944), (1, 8674, 50_945)] {
         let quest = 5_091_041 + variant;
         let item = 5_091_041 + variant;
         let creature = 51_941 + variant;
-        let spell = 50_941 + variant;
         copy_template(
             &node,
             "game_creature_template",
