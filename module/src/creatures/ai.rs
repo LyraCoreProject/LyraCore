@@ -176,8 +176,6 @@ pub(crate) const RETURN_LEASH_SQ: f32 = 225.0;
 
 pub(crate) const WANDER_RADIUS: f32 = 6.0;
 
-pub(crate) const WANDER_CHANCE_PCT: u32 = 35;
-
 pub(crate) fn wander_point(
     home_x: f32,
     home_y: f32,

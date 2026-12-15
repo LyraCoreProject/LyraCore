@@ -5559,7 +5559,7 @@ fn a_creature_that_runs_home_does_not_also_wander_in_the_same_firing() {
 
 #[test]
 fn a_creature_that_reaches_home_loiters_again() {
-    let mut w = idle_wolf(p(0.0, 16.0, 10.0), true).rolls([0, 0, 0]);
+    let mut w = idle_wolf(p(0.0, 16.0, 10.0), true).rolls([0, 0, 0, 0]);
     let tick = w.tick(true, catch_all());
     run_cycle(&mut w, tick);
     w.advance_clock(500_000);
@@ -5579,38 +5579,29 @@ fn a_creature_that_reaches_home_loiters_again() {
 }
 
 #[test]
-fn an_idle_creature_loiters_near_its_post_on_about_a_third_of_firings() {
-    for (chance_roll, hops) in [(0u32, true), (99, false)] {
-        let mut w = idle_wolf(p(0.0, 0.0, 10.0), true).rolls([chance_roll, 0, u32::MAX]);
-        let tick = w.tick(true, catch_all());
-        run_cycle(&mut w, tick);
-
-        assert_eq!(
-            w.effects().len(),
-            usize::from(hops),
-            "a loiterer pauses between hops (roll {chance_roll})"
-        );
-    }
-
-    let mut w = idle_wolf(p(0.0, 0.0, 10.0), true).rolls([0, 0, u32::MAX]);
-    let tick = w.tick(true, catch_all());
-    run_cycle(&mut w, tick);
+fn a_ground_wanderer_rests_after_landing_then_takes_short_steps() {
+    let mut w = idle_wolf(p(0.0, 0.0, 10.0), true)
+        .wander_distance(WOLF, WANDER_RADIUS)
+        .rolls([0, u32::MAX, 0, 2, 0, 0]);
+    fire(&mut w, 0);
     let effect = w.effects()[0];
     assert_eq!(
         (effect.dest, effect.run, effect.dur_ms),
-        (p(WANDER_RADIUS, 0.0, 10.0), false, 2400),
-        "the hop stays inside the post's wander radius at walk pace"
+        (p(WANDER_RADIUS, 0.0, 10.0), false, 2400)
     );
+    fire(&mut w, 6_399_000);
+    assert_eq!(w.effects().len(), 1);
+    fire(&mut w, 1000);
+    assert_eq!(w.effects().len(), 2);
     assert_eq!(
         w.at(WOLF).leg_ends_ms,
-        (HALF_WAY / 1000) as u32 + 2400,
-        "the hop is held to completion"
+        (HALF_WAY / 1000) as u32 + 6400 + 2400 + 50
     );
 }
 
 #[test]
 fn loitering_waits_for_a_sense_firing_but_walking_home_does_not() {
-    let mut loiterer = idle_wolf(p(0.0, 0.0, 10.0), true).rolls([0, 0, u32::MAX]);
+    let mut loiterer = idle_wolf(p(0.0, 0.0, 10.0), true).rolls([0, u32::MAX, 0, 0]);
     let tick = loiterer.tick(false, catch_all());
     run_cycle(&mut loiterer, tick);
 
@@ -5667,7 +5658,7 @@ fn a_flying_wanderer_circles_at_spawn_height_and_resumes_after_landing() {
 fn a_spawns_wander_distance_is_the_radius_it_loiters_in() {
     let mut w = idle_wolf(p(0.0, 0.0, 10.0), true)
         .wander_distance(WOLF, 3.0)
-        .rolls([0, 0, u32::MAX]);
+        .rolls([0, u32::MAX, 0, 0]);
     let tick = w.tick(true, catch_all());
     run_cycle(&mut w, tick);
 
@@ -5679,12 +5670,12 @@ fn a_spawns_wander_distance_is_the_radius_it_loiters_in() {
 fn a_creature_inside_a_wander_distance_longer_than_the_leash_is_home() {
     let mut w = idle_wolf(p(0.0, 20.0, 10.0), true)
         .wander_distance(WOLF, 25.0)
-        .rolls([99]);
+        .rolls([0, u32::MAX, 0, 0]);
     let tick = w.tick(true, catch_all());
     run_cycle(&mut w, tick);
 
     assert!(
-        w.effects().is_empty(),
+        !w.effects()[0].run,
         "20 yd out is past the default leash and inside a 25 yd wander"
     );
 }
@@ -6453,7 +6444,7 @@ fn a_player_just_outside_the_aggro_range_is_never_noticed() {
 
 #[test]
 fn a_proximity_firing_leaves_wandering_and_pets_to_the_sense_firing() {
-    let mut loiterer = idle_wolf(p(0.0, 0.0, 10.0), true).rolls([0, 0, u32::MAX]);
+    let mut loiterer = idle_wolf(p(0.0, 0.0, 10.0), true).rolls([0, u32::MAX, 0, 0]);
     let tick = loiterer.tick_at(TickCadence::Proximity, catch_all());
     run_cycle(&mut loiterer, tick);
 
