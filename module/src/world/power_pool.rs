@@ -29,7 +29,7 @@ pub(crate) fn physical_pool_max(power_type: u8) -> u32 {
 
 impl WorldEntity {
     /// vmangos `Creature::SetInitCreaturePowerType`. A Form can hide the creature's own pool.
-    pub(crate) fn init_creature_power(&mut self, mana: u32) {
+    pub(crate) fn init_creature_power(&mut self, mana: u32, is_pet: bool) {
         let power = match (mana, self.class()) {
             (0, 4) => power_type::ENERGY,
             (0, _) => power_type::RAGE,
@@ -40,9 +40,11 @@ impl WorldEntity {
         } else {
             self.unit_bytes_0 = (self.unit_bytes_0 & 0x00ff_ffff) | (u32::from(power) << 24);
         }
+        // Creature::UpdateAllStats rebuilds maxima after SetInitCreaturePowerType.
+        // Only pets add GetCreatePowers to the base modifier (StatSystem.cpp:795).
         self.set_own_pool(
             mana,
-            if mana == 0 {
+            if is_pet && mana == 0 {
                 physical_pool_max(power)
             } else {
                 mana
