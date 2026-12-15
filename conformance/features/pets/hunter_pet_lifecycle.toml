@@ -266,3 +266,9 @@ description = "A returning permanent summon loses its saved auras during a world
 path = "module/src/battleground/battle.rs"
 symbol = "port_pet"
 evidence = "vmangos d9173eca Pet.cpp:480-488,1691-1779 saves and restores auras for current summoned pets."
+
+[[known_gaps]]
+description = "Restored pets inherit the previous periodic tick phase."
+path = "module/src/creatures/hunter_pet_aura.rs"
+symbol = "restored"
+evidence = "vmangos d9173eca Pet.cpp:1757-1766 reconstructs effects. SpellAuras.cpp:293,8112 and SpellAuras.h:484-491 restart the periodic timer."
