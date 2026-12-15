@@ -439,6 +439,11 @@ pub(crate) fn spell_damage_done_float(
     points: f32,
     periodic: bool,
 ) -> f32 {
+    let points = if effect.kind == super::E_DAMAGE && !periodic {
+        super::spell_modifier::scaled_effect(ctx, caster, hdr, effect, points)
+    } else {
+        points
+    };
     // Both Paladin scripts apply spell bonuses first.
     let melee_bonuses = matches!(hdr.damage_class, 2 | 3) && !scripted_spell_bonus(hdr);
     damage_done(
