@@ -3371,3 +3371,39 @@ rung = "durable_module"
 path = "module/src/native/spell.rs"
 function = "zero_rolls_keep_their_direct_and_periodic_heal_packets"
 rung = "unit"
+
+[[known_gaps]]
+description = "Generated minion and totem destinations retain foot height when the collision path has no floor, unlike WorldObject::MovePositionToFirstCollision."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "launch_cast"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp"
+
+[[known_gaps]]
+description = "New demons and mini-pets spawn at the caster instead of the close point, omit the follow run rate and skip the mini-pet turn."
+path = "module/src/creatures/pet.rs"
+symbol = "summon_pet"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[known_gaps]]
+description = "A summoned pet lists its create spells before the family book without reproducing the shared spell map iteration order."
+path = "module/src/native/pet.rs"
+symbol = "pet_spells"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Pet.cpp"
+
+[[known_gaps]]
+description = "A player totem replays a charm bar and can cast before the spawn animation. Its creation fields and placement differ from Totem::Summon."
+path = "module/src/creatures/eventai/mobility.rs"
+symbol = "place_summon_entity"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Totem.cpp"
+
+[[known_gaps]]
+description = "A later source-location effect is missing from SPELL_GO and crowd control delays even a mixed trigger spell that the World classified as immediate, including Intimidating Shout."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "launch_cast"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
+
+[[known_gaps]]
+description = "Food and drink visual kits are deduplicated across the active effects of a meal such as Egg Nog. Unit::TriggerAuraHeartbeat visits every effect."
+path = "module/src/spell/delayed_script.rs"
+symbol = "heartbeat"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
