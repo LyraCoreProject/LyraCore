@@ -1,0 +1,10 @@
+draw	spell	checkpoint	opcode	ordinal	first index	first ms	first decoded	repeat index	repeat ms	repeat decoded	Core index	Core ms	Core decoded	supplemental Core bytes and decoded fields
+75	21149	cast	304	1	27	26	{"result":0,"spell":21149}	27	93	{"result":0,"spell":21149}	30	0	{"result":0,"spell":21149}	-
+75	21149	cast	305	1	26	26	{"cast_item":4611686018427387931,"caster":6,"duration":0,"flags":2,"spell":21149,"targets":{"flags":0}}	26	93	{"cast_item":4611686018427387939,"caster":7,"duration":0,"flags":2,"spell":21149,"targets":{"flags":0}}	29	0	{"cast_item":4611686018427387914,"caster":2,"duration":0,"flags":2,"spell":21149,"targets":{"flags":0}}	-
+75	21149	cast	306	1	28	26	{"cast_item":4611686018427387931,"caster":6,"flags":256,"hits":[6],"misses":[],"spell":21149,"targets":{"flags":0}}	28	93	{"cast_item":4611686018427387939,"caster":7,"flags":256,"hits":[7],"misses":[],"spell":21149,"targets":{"flags":0}}	31	0	{"cast_item":4611686018427387914,"caster":2,"flags":256,"hits":[2],"misses":[],"spell":21149,"targets":{"flags":0}}	-
+75	21149	cast	499	1	34	3331	{"caster":6,"visual":406}	34	3200	{"caster":7,"visual":406}	40	3200	{"decoder":"incomplete"}	020000000000000096010000 {"caster":2,"visual":406}
+75	21149	cast	499	2	35	3331	{"caster":6,"visual":406}	35	3200	{"caster":7,"visual":406}	41	8400	{"decoder":"incomplete"}	020000000000000096010000 {"caster":2,"visual":406}
+75	21149	cast	499	3	36	8543	{"caster":6,"visual":406}	36	8409	{"caster":7,"visual":406}	50	13600	{"decoder":"incomplete"}	020000000000000096010000 {"caster":2,"visual":406}
+75	21149	cast	499	4	37	8543	{"caster":6,"visual":406}	37	8409	{"caster":7,"visual":406}	-	-	-	-
+75	21149	cast	499	5	41	13751	{"caster":6,"visual":406}	40	13615	{"caster":7,"visual":406}	-	-	-	-
+75	21149	cast	499	6	42	13751	{"caster":6,"visual":406}	41	13615	{"caster":7,"visual":406}	-	-	-	-

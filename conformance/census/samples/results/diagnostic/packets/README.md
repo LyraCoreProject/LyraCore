@@ -1,0 +1,7 @@
+# Diagnostic packet excerpts
+
+Each file is named by spell draw. Values come from saved first and repeat reference captures and the saved bc966a53a diagnostic. Times are milliseconds within the checkpoint. Packet indices are zero-based within each capture and preserve the original ordering. Each row pairs the same opcode by occurrence within a checkpoint, so a row alone does not establish causal equivalence. A dash means no corresponding packet or value.
+
+The files include differing opcodes and cast context, including 306 spell IDs. For 169 they include the relevant changed fields and creature or object CREATE movement, including position. In draws 5, 12 and 30 the extraction explicitly includes 766, 221 and 377. If an opcode is absent from a file it was absent on all three sides during the actions. GUIDs are disposable in-game object identifiers. Compare the object role within its capture. Free text is omitted.
+
+When the pinned decoder failed, the last column provides hexadecimal bytes from the separate, already completed diagnostic transport capture when available. It pairs by opcode occurrence and has no independent timestamp. Do not treat these as bytes of the primary timed packet. For opcode 499 the first eight bytes give the caster and the last four give the visual, both little-endian. The original reference traces retain decoded fields only. No additional gameplay replay was run to produce these excerpts.
