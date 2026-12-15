@@ -304,6 +304,9 @@ impl ItemInstance {
         source: Option<ItemPush>,
         merged: &[u64],
     ) -> Self {
+        // StoreNewItem sends the unsigned CREATE. DoCreateItem sets the
+        // signature afterwards, so the client sees it in a separate update.
+        let row = Self::insert_stack(ctx, row, source, None, merged);
         if source.is_some_and(|push| matches!(push.creation_type, NewItemCreationType::Created))
             && ctx
                 .db
@@ -324,8 +327,8 @@ impl ItemInstance {
                     gift_creator_guid: 0,
                 },
             );
+            crate::native::inventory::item_signed(ctx, &row);
         }
-        let row = Self::insert_stack(ctx, row, source, None, merged);
         delivery_changed(ctx, &row, DeliveryChange::Added(row.stack_count));
         row
     }
