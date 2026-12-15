@@ -359,6 +359,11 @@ fn realm(name: &str) -> (Standalone, String) {
     );
     let account =
         shard.query_rows("SELECT id FROM game_account WHERE username = 'LOOTTAG'")[0]["id"].clone();
+    prepare_kill_target(&shard);
+    (shard, account)
+}
+
+fn prepare_kill_target(shard: &Standalone) {
     // No creature acts on the stopped clock; the seeded wolf goes so that a test's own is unique.
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     for table in ["game_creature_spawn", "game_world_entity"] {
@@ -366,7 +371,6 @@ fn realm(name: &str) -> (Standalone, String) {
             "DELETE FROM {table} WHERE entry = {TEST_WOLF_ENTRY}"
         ));
     }
-    (shard, account)
 }
 
 fn character(shard: &Standalone, account: &str, name: &str) -> u64 {
@@ -671,8 +675,7 @@ fn instant_kill_logs_the_tap_once_for_solo_party_and_only_the_taps_raid_subgroup
         shard.publish_module();
         shard.assert_call("claim_operator", &[]);
         shard.assert_call("install_guid_range", &["0"]);
-        shard.clear_schedule("game_melee_schedule");
-        shard.clear_schedule("game_creature_move_schedule");
+        prepare_kill_target(&shard);
         let (tap, mut wire) = enter_viewer(&shard, "Tapper");
         let (mate, peer) = enter_viewer_beside(&shard, "Helper", tap);
         let (other, outsider) = enter_viewer_beside(&shard, "Finisher", tap);
