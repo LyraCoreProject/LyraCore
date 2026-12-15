@@ -362,3 +362,63 @@ fn a_buffs_table_threat_is_split_among_the_creatures_fighting_its_target() {
     cast(shard, PALADIN_GUID, FIXTURE_FORTITUDE, PLAYER);
     assert_eq!(healing.paladin_threat(), [Some(FORTITUDE_THREAT / 2); 2]);
 }
+
+fn threat_aura(shard: &Standalone, id: u32, field: u8, schools: u8, points: i32) {
+    use lyracore_shared::spell::taxonomy::{A_MOD_COMBAT, P_COMBAT_FIELD, T_SELF};
+    spell(shard, id, "Threat aura", false);
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(id, 0)),
+            ("spell_id", &id),
+            ("kind", &A_MOD_COMBAT),
+            ("base_points", &points),
+            ("target", &T_SELF),
+            ("p_0_kind", &P_COMBAT_FIELD),
+            ("p_0", &i32::from(field)),
+            ("p_1", &i32::from(schools)),
+        ],
+    );
+    shard.assert_call("debug_force_cast", &["1", &id.to_string()]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn fade_temporarily_reduces_only_existing_references_and_preserves_new_threat() {
+    use lyracore_shared::spell::taxonomy::COMBAT_TEMPORARY_THREAT;
+    let shard = stage("fade-threat");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let first = wolf(&shard);
+    let second = wolf(&shard);
+    let gain = |unit: u64, amount: &str| {
+        shard.assert_call("debug_add_threat", &[&unit.to_string(), "1", amount]);
+    };
+    gain(first, "100");
+    threat_aura(&shard, 586, COMBAT_TEMPORARY_THREAT, 0, -55);
+    assert_eq!(threat(&shard, first, PLAYER), Some(45));
+    gain(first, "20");
+    gain(second, "40");
+    assert_eq!(threat(&shard, first, PLAYER), Some(65));
+    shard.assert_call("debug_advance_roll_batch", &["601"]);
+    assert_eq!(threat(&shard, first, PLAYER), Some(120));
+    assert_eq!(threat(&shard, second, PLAYER), Some(40));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn righteous_fury_multiplies_salvation_only_for_holy_threat() {
+    use lyracore_shared::spell::taxonomy::COMBAT_THREAT;
+    let shard = stage("school-threat");
+    let target = wolf(&shard);
+    threat_aura(&shard, 25780, COMBAT_THREAT, 2, 60);
+    threat_aura(&shard, 1038, COMBAT_THREAT, 127, -30);
+    shard.assert_call("debug_add_threat", &[&target.to_string(), "1", "100"]);
+    assert_eq!(threat(&shard, target, PLAYER), Some(70));
+    debuff(&shard, FIXTURE_CURSE, "Holy threat");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET school_mask = 2 WHERE spell_id = {FIXTURE_CURSE}"
+    ));
+    table_threat(&shard, FIXTURE_CURSE, 100, 1.0);
+    cast(&shard, PLAYER, FIXTURE_CURSE, target);
+    assert_eq!(threat(&shard, target, PLAYER), Some(182));
+}

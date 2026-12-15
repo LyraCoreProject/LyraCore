@@ -3657,7 +3657,8 @@ fn apply_threat_effect(
                     ctx,
                     target_guid,
                     caster_guid,
-                    crate::spell::modified_threat(ctx, caster_guid, hdr, points as f32) as i64,
+                    crate::spell::modified_threat(ctx, caster_guid, hdr, points as f32),
+                    hdr.school_mask,
                     hdr.attributes_ex & crate::spell::tables::SPELL_ATTR_EX_NO_THREAT == 0,
                 );
                 return EffectHit::target(63, target_guid);

@@ -55,7 +55,7 @@ scenarios = [
   "spell_whirlwind",
   "stun_effect_immunity",
 ]
-prerequisites = []
+prerequisites = ["Reimport spells for the school masks of threat modifiers and the temporary threat field used by Fade."]
 
 [[deliberate_deviations]]
 id = "resist_and_block_at_launch"
@@ -3077,11 +3077,21 @@ rung = "durable_module"
 [[known_gaps]]
 description = "Aura 103 (eight spells including Fade) scales future threat instead of temporarily changing existing hostile references by a flat amount and restoring that amount on removal."
 path = "module/src/threat.rs"
-symbol = "source_threat_pct"
+symbol = "temporary_threat"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Threat/HostileRefManager.cpp"
 
 [[known_gaps]]
 description = "Aura 10 (40 spells) loses the school mask and adds percentages. Righteous Fury raises physical threat and Salvation stacks additively with stances instead of multiplying."
 path = "module/src/threat.rs"
-symbol = "source_threat_pct"
+symbol = "school_threat"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[tests]]
+path = "module/tests/threat_spell_table.rs"
+function = "fade_temporarily_reduces_only_existing_references_and_preserves_new_threat"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/threat_spell_table.rs"
+function = "righteous_fury_multiplies_salvation_only_for_holy_threat"
+rung = "durable_module"
