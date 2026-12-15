@@ -2913,3 +2913,13 @@ description = "Anger Management starts restoring rage at three seconds. ModPower
 path = "module/src/spell/cast/targeting.rs"
 symbol = "first_tick_micros"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[tests]]
+path = "module/tests/spell_hit_stealth.rs"
+function = "stealth_interrupts_a_preparing_enemy_unless_that_enemy_has_marked_the_rogue"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/native_conformance.rs"
+function = "cancelling_stealth_clears_both_visibility_flags_and_the_vanish_buff"
+rung = "durable_module"

@@ -3687,3 +3687,56 @@ fn a_taxi_passenger_can_share_a_quest_with_a_nearby_member() {
     assert_eq!(offers[0]["sharer_guid"], guid.to_string());
     assert_eq!(offers[0]["quest_entry"], QUEST.to_string());
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn cancelling_stealth_clears_both_visibility_flags_and_the_vanish_buff() {
+    use lyracore_shared::spell::taxonomy::{A_INERT, A_STEALTH, SPELL_FAMILY_ROGUE, T_SELF};
+    let (shard, guid, mut own) = relay_fixture("stealth-fields");
+    for (spell, kind, name, flags) in [
+        (11327u32, A_INERT, "Vanish", 0x800u64),
+        (1784, A_STEALTH, "Stealth", 0x0040_0000),
+    ] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell),
+                ("name", &name),
+                ("family_name", &SPELL_FAMILY_ROGUE),
+                ("family_flags", &flags),
+                ("duration_ms", &10000),
+                ("gcd_ms", &0),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &(u64::from(spell) * 4)),
+                ("spell_id", &spell),
+                ("kind", &kind),
+                ("target", &T_SELF),
+            ],
+        );
+    }
+    force_cast(&mut own, guid, 11327);
+    let applied = fields(force_cast(&mut own, guid, 1784), guid);
+    assert_ne!(applied[&138] & 0x0200_0000, 0);
+    assert_ne!(applied[&1260] & 0x2000, 0);
+    let vanish = || {
+        shard.query_rows(&format!(
+            "SELECT id FROM game_aura WHERE target_guid = {guid} AND spell_id = 11327"
+        ))
+    };
+    assert_eq!(vanish().len(), 1);
+    let cleared = fields(
+        relay_call(
+            &mut own,
+            "native_world_receive",
+            json!([0x0136, 1784u32.to_le_bytes()]),
+        ),
+        guid,
+    );
+    assert_eq!(cleared[&138] & 0x0200_0000, 0);
+    assert_eq!(cleared[&1260], applied[&1260] & !0x2000);
+    assert!(vanish().is_empty());
+}

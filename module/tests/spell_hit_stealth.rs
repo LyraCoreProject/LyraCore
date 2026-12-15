@@ -383,3 +383,40 @@ fn auras(shard: &Standalone, unit: u64, spell_id: u32) -> Vec<Row> {
         "SELECT id FROM game_aura WHERE target_guid = {unit} AND spell_id = {spell_id}"
     ))
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn stealth_interrupts_a_preparing_enemy_unless_that_enemy_has_marked_the_rogue() {
+    for (name, marked) in [("stealth-interrupt", false), ("stealth-marked", true)] {
+        let (shard, wolf) = stage(name);
+        if marked {
+            insert_spell(
+                &shard,
+                1130,
+                &[("duration_ms", &AURA_MS)],
+                &[("kind", &A_FLAG), ("target", &T_TARGET_ENEMY), ("p_1", &68)],
+            );
+            cast(&shard, wolf, 1130, CHARACTER);
+        }
+        shard.assert_sql(&format!(
+            "UPDATE game_spell SET cast_time_ms = 3000 WHERE spell_id = {HOSTILE_MARK}"
+        ));
+        shard.assert_call(
+            "debug_begin_cast",
+            &[
+                &wolf.to_string(),
+                &HOSTILE_MARK.to_string(),
+                &CHARACTER.to_string(),
+            ],
+        );
+        shard.assert_call("debug_advance_virtual_clock", &["50000"]);
+        let pending = || {
+            shard.query_rows(&format!(
+                "SELECT spell_id FROM game_pending_cast WHERE caster_guid = {wolf}"
+            ))
+        };
+        assert_eq!(pending().len(), 1);
+        cast_on_self(&shard, CHARACTER, STEALTH_LIKE);
+        assert_eq!(pending().len(), usize::from(marked));
+    }
+}

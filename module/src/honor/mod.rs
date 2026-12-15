@@ -409,6 +409,7 @@ impl CharacterHonor {
                 .saturating_add(self.week_dishonorable_kills),
             highest_rank: self.highest_rank,
             rank_progress: rank::progress_bar(self.rank_points),
+            stealthed: false,
             action_bars: 0,
         }
     }
@@ -568,6 +569,7 @@ pub(crate) fn highest_rank(ctx: &ReducerContext, character_guid: u64) -> u8 {
 pub(crate) fn view(ctx: &ReducerContext, character_guid: u64) -> HonorView {
     HonorView {
         action_bars: crate::client_state::action_bars(ctx, character_guid),
+        stealthed: crate::spell::is_stealthed(ctx, character_guid),
         ..read(ctx, character_guid).view()
     }
 }
