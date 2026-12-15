@@ -363,10 +363,12 @@ pub struct PartyPresence {
 }
 
 pub(super) fn presence(ctx: &ReducerContext, guid: u64, online: bool) {
-    if !online && realm_shard(ctx).is_none() {
-        group::end_invitations(ctx, guid);
-    }
-    if realm_shard(ctx).is_some() {
+    if realm_shard(ctx).is_none() {
+        group::leader_presence(ctx, guid, online);
+        if !online {
+            group::end_invitations(ctx, guid);
+        }
+    } else {
         if let Some(character) = facts(ctx, guid, online) {
             super::fact_report::report_native(ctx, character, true);
         }
@@ -480,6 +482,7 @@ pub(super) fn record_presence(
         .into_iter()
         .collect();
     if presence_changed {
+        group::leader_presence(ctx, guid, online(ctx, guid));
         // Capture the old group above so a repaired disband reaches its mirrors.
         group::restore_membership(ctx, guid);
         if let Some(member) = group::group_of(ctx, guid) {

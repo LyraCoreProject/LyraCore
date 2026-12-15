@@ -678,6 +678,7 @@ fn join_raid(ctx: &ReducerContext, mut battleground: Battleground, mut player: B
         .game_battleground_player()
         .character_guid()
         .update(player);
+    crate::native::member_stats::battle_raid_changed(ctx, character_guid);
     if battleground.prepared_micros == 0 {
         battleground.prepared_micros = now;
         battleground = ctx
@@ -855,6 +856,9 @@ fn depart(ctx: &ReducerContext, character_guid: u64, departure: Departure, retur
         .character_guid()
         .delete(character_guid);
     super::raid::left(ctx, &player);
+    if player.entered {
+        crate::native::member_stats::battle_raid_changed(ctx, character_guid);
+    }
     let battleground = ctx
         .db
         .game_battleground()
