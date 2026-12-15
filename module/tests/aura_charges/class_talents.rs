@@ -5,6 +5,23 @@ use lyracore_shared::spell::taxonomy::{
 
 const CRITICAL: u32 = 2;
 
+// The proc pass runs on the next update. Keep melee retaliation out of that update.
+fn passive_target(s: &mut Standalone) -> u64 {
+    let wolf = stage(s);
+    s.assert_sql(&format!(
+        "DELETE FROM game_creature_ai_state WHERE creature_guid = {wolf}"
+    ));
+    s.insert_row(
+        "game_creature_ai_state",
+        &[
+            ("creature_guid", &wolf),
+            ("engagement_id", &1),
+            ("react_state", &0),
+        ],
+    );
+    wolf
+}
+
 fn carrier(s: &Standalone, id: u32, family: u8, flags: u32, kind: u8, points: i32, child: u32) {
     aura_spell(
         s,
@@ -32,6 +49,13 @@ fn gate(s: &Standalone, first: u32, family: u8, mask: u64, result: u32) {
             ("family_flags", &mask),
             ("proc_ex", &result),
         ],
+    );
+}
+
+fn melee_special(s: &Standalone, flags: u32) {
+    effect_spell(
+        s, COSTLY_BOLT, (E_DAMAGE, T_TARGET_ENEMY, 0, P_NONE),
+        &format!("damage_class = 2, school_mask = 1, attributes = {ATTR_NO_ACTIVE_DEFENSE}, cast_flags = {flags}"),
     );
 }
 
@@ -113,7 +137,7 @@ fn illumination_refunds_the_original_cost_for_every_rank_and_holy_shock_heal() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn shadowguard_retaliates_with_the_damage_spell_of_each_rank() {
     let mut s = Standalone::start("shadowguard-ranks");
-    let wolf = stage(&mut s);
+    let wolf = passive_target(&mut s);
     bolt(
         &s,
         FIRE_BOLT,
@@ -167,7 +191,7 @@ fn shadowguard_retaliates_with_the_damage_spell_of_each_rank() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn blessed_recovery_heals_its_holder_over_three_ticks_at_the_talent_rank() {
     let mut s = Standalone::start("blessed-recovery-ranks");
-    let wolf = stage(&mut s);
+    let wolf = passive_target(&mut s);
     gate(&s, 27811, 0, 0, CRITICAL);
     aura_spell(
         &s,
@@ -181,7 +205,7 @@ fn blessed_recovery_heals_its_holder_over_three_ticks_at_the_talent_rank() {
         &[(A_MOD_COMBAT, 10000, i32::from(COMBAT_CRIT), P_COMBAT_FIELD)],
     );
     cast(&s, CERTAIN_SPELL_CRIT, PLAYER);
-    effect_spell(&s,COSTLY_BOLT,(E_DAMAGE,T_TARGET_ENEMY,0,P_NONE),&format!("damage_class = 2, school_mask = 1, attributes = {ATTR_NO_ACTIVE_DEFENSE}, cast_flags = {CAST_FLAG_ALWAYS_HIT}"));
+    melee_special(&s, CAST_FLAG_ALWAYS_HIT);
     s.assert_sql(&format!(
         "UPDATE game_spell_effect SET base_points = 600 WHERE spell_id = {COSTLY_BOLT}"
     ));
@@ -232,7 +256,7 @@ fn blade_flurry_copies_the_hit_once_to_another_enemy() {
     carrier(&s, 13877, 8, 0x14, A_FLAG, 0, 22482);
     let flags = CAST_FLAG_ALWAYS_HIT | CAST_FLAG_CANNOT_CRIT;
     bolt(&s, 22482, PHYSICAL, flags);
-    effect_spell(&s,COSTLY_BOLT,(E_DAMAGE,T_TARGET_ENEMY,0,P_NONE),&format!("damage_class = 2, school_mask = 1, attributes = {ATTR_NO_ACTIVE_DEFENSE}, cast_flags = {flags}"));
+    melee_special(&s, flags);
     cast(&s, 13877, PLAYER);
     cast(&s, COSTLY_BOLT, first);
     assert!(health(&s, first) < WOLF_HEALTH);
@@ -243,7 +267,7 @@ fn blade_flurry_copies_the_hit_once_to_another_enemy() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn master_of_elements_refunds_the_ranked_fraction_only_on_a_critical_hit() {
     let mut s = Standalone::start("master-of-elements");
-    let wolf = stage(&mut s);
+    let wolf = passive_target(&mut s);
     use_mana(&s);
     certain_spell_crit(&s);
     cast(&s, CERTAIN_SPELL_CRIT, PLAYER);
@@ -254,6 +278,16 @@ fn master_of_elements_refunds_the_ranked_fraction_only_on_a_critical_hit() {
     for (id, pct) in [(29074, 10), (29075, 20), (29076, 30)] {
         carrier(&s, id, 3, DEAL_HARMFUL_SPELL, A_FLAG, pct, 0);
         cast(&s, id, PLAYER);
+        let flags = CAST_FLAG_ALWAYS_HIT | CAST_FLAG_IGNORE_RESISTANCES;
+        set_spell(
+            &s,
+            FIRE_BOLT,
+            &format!("cast_flags = {}", flags | CAST_FLAG_CANNOT_CRIT),
+        );
+        let before = power(&s);
+        cast(&s, FIRE_BOLT, wolf);
+        assert_eq!(power(&s), before - 100);
+        set_spell(&s, FIRE_BOLT, &format!("cast_flags = {flags}"));
         let before = power(&s);
         cast(&s, FIRE_BOLT, wolf);
         assert_eq!(power(&s), before - 100 + pct as u32);
@@ -265,7 +299,7 @@ fn master_of_elements_refunds_the_ranked_fraction_only_on_a_critical_hit() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn magic_absorption_restores_max_mana_percentage_on_a_resist() {
     let mut s = Standalone::start("magic-absorption");
-    let wolf = stage(&mut s);
+    let wolf = passive_target(&mut s);
     use_mana(&s);
     set_level(&s, PLAYER, 60);
     s.assert_call("debug_set_power", &["1", "500"]);
@@ -287,7 +321,7 @@ fn magic_absorption_restores_max_mana_percentage_on_a_resist() {
             ("state", &SPELL_ROLL_SEED),
         ],
     );
-    cast_by(&s, wolf, FIRE_BOLT, PLAYER);
+    assert_eq!(cast_miss_code(&s, wolf, FIRE_BOLT, PLAYER), "2");
     settle_victim_procs(&s);
     assert_eq!(health(&s, PLAYER), PLAYER_HEALTH);
     assert_eq!(power(&s), 550);
@@ -297,7 +331,7 @@ fn magic_absorption_restores_max_mana_percentage_on_a_resist() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn eye_for_an_eye_returns_a_share_of_a_magic_crit_capped_at_half_max_health() {
     let mut s = Standalone::start("eye-for-an-eye");
-    let wolf = stage(&mut s);
+    let wolf = passive_target(&mut s);
     certain_spell_crit(&s);
     cast(&s, CERTAIN_SPELL_CRIT, PLAYER);
     gate(&s, 9799, 0, 0, 0x402);
@@ -315,4 +349,26 @@ fn eye_for_an_eye_returns_a_share_of_a_magic_crit_capped_at_half_max_health() {
     assert_eq!(damage, 300);
     settle_victim_procs(&s);
     assert_eq!(before - health(&s, PLAYER), damage * 30 / 100);
+
+    // With 250 absorbed the paladin survives. The cap still applies to the original 300.
+    aura_spell(
+        &s,
+        Charged {
+            spell_id: POWER_WORD_SHIELD,
+            school_mask: HOLY,
+            target: T_SELF,
+            proc_flags: 0,
+            charges: 0,
+        },
+        &[(A_ABSORB, 250, i32::from(FIRE), P_SCHOOL_MASK)],
+    );
+    cast_by(&s, wolf, POWER_WORD_SHIELD, wolf);
+    s.assert_sql(&format!(
+        "UPDATE game_world_entity SET health = 150, max_health = 150 WHERE guid = {wolf}"
+    ));
+    let before = health(&s, PLAYER);
+    cast(&s, FIRE_BOLT, wolf);
+    assert_eq!(health(&s, wolf), 100);
+    settle_victim_procs(&s);
+    assert_eq!(before - health(&s, PLAYER), 75);
 }

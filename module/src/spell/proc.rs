@@ -1810,8 +1810,10 @@ fn armor_resistance(school_mask: u8) -> Option<u32> {
 // Dummy effects whose successful custom cast starts the holder cooldown.
 fn dummy_trigger(row: &Aura) -> bool {
     row.eff_kind == A_FLAG
-        && matches!(row.spell_id,
-        27539 | 28847 | 13877 | 9799 | 25988 | 29074..=29076 | 29441 | 29444..=29447)
+        && matches!(
+            talent_first_rank(row.spell_id).unwrap_or(row.spell_id),
+            27539 | 28847 | 13877 | 9799 | 29074 | 29441
+        )
 }
 
 fn custom_proc(
@@ -1822,10 +1824,15 @@ fn custom_proc(
     target: u64,
     points: u32,
 ) -> bool {
+    // TriggerProccedSpell uses the ordinary spell base points when all overrides are zero.
+    let raising_spell = hit.spell.map_or(0, |spell| spell.spell_id);
+    if points == 0 {
+        return cast_proc(ctx, row, child, target, raising_spell);
+    }
     let request = CastRequest::new(row.target_guid, child, row.level, target);
     let origin = CastOrigin::AuraTriggered {
         source_spell: row.spell_id,
-        raising_spell: hit.spell.map_or(0, |spell| spell.spell_id),
+        raising_spell,
         added_points: 0,
     };
     super::cast::resolve::custom_cast(ctx, request, origin, points as i32).is_ok()
@@ -1842,14 +1849,15 @@ fn dummy_proc(
     victim: u64,
     hit: &ProcHit,
 ) -> AuraProc {
-    if matches!(row.spell_id, 9799 | 25988 | 29074..=29076 | 29441 | 29444..=29447) {
+    let talent = talent_first_rank(row.spell_id).unwrap_or(row.spell_id);
+    if matches!(talent, 9799 | 29074 | 29441) {
         let Some(owner) = ctx.db.game_world_entity().guid().find(row.target_guid) else {
             return AuraProc::Failed;
         };
         // Unit::HandleDummyAuraProc uses original damage, original mana cost,
         // and maximum mana respectively, before applying the talent percentage.
-        let (child, target, points) = match row.spell_id {
-            9799 | 25988 => {
+        let (child, target, points) = match talent {
+            9799 => {
                 if !hit.crit()
                     || !hit
                         .spell
@@ -1863,7 +1871,7 @@ fn dummy_proc(
                     percent(hit.original_spell_damage, row.amount).min(owner.max_health / 2),
                 )
             }
-            29074..=29076 => {
+            29074 => {
                 let Some(spell) = hit.spell.and_then(|s| triggering_spell(ctx, s.spell_id)) else {
                     return AuraProc::Failed;
                 };
