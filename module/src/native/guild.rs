@@ -9,7 +9,7 @@ use lyracore_shared::{
     faction::team_for_race,
     guild::{event_kind, has_right, rights, GuildRefusal},
 };
-use spacetimedb::ReducerContext;
+use spacetimedb::{ConnectionId, ReducerContext};
 
 use super::{character::player_name, NativeWorldConnection, Rollback, Unhandled};
 use crate::{
@@ -756,7 +756,7 @@ pub(crate) fn event(ctx: &ReducerContext, event: &GuildEvent) {
     }
 }
 
-pub(super) fn presence(ctx: &ReducerContext, guid: u64, online: bool) {
+pub(super) fn presence(ctx: &ReducerContext, guid: u64, login: Option<ConnectionId>) {
     if crate::peer::realm_shard(ctx).is_some() {
         return;
     }
@@ -768,7 +768,11 @@ pub(super) fn presence(ctx: &ReducerContext, guid: u64, online: bool) {
     let Some(character) = crate::helpers::character_by_guid(ctx, guid) else {
         return;
     };
-    let op = if online {
+    let op = if let Some(connection) = login {
+        if let Some(guild) = own_guild(ctx, guid) {
+            let (opcode, body) = codec::build_guild_event_raw(event_kind::MOTD, &[guild.motd], 0);
+            super::send_raw(ctx, connection, opcode, body, false);
+        }
         GuildOp::SignOn {
             actor_name: character.name,
         }
@@ -777,12 +781,6 @@ pub(super) fn presence(ctx: &ReducerContext, guid: u64, online: bool) {
     };
     if let Err(refusal) = guild::apply_op(ctx, guid, character.account_id, op) {
         spacetimedb::log::warn!("guild presence of {guid}: {}", refusal.as_tag());
-    }
-    if online {
-        if let Some(guild) = own_guild(ctx, guid) {
-            let (opcode, body) = codec::build_guild_event_raw(event_kind::MOTD, &[guild.motd], 0);
-            super::send_raw_to_character(ctx, guid, opcode, body);
-        }
     }
 }
 
