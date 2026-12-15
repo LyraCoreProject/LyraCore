@@ -612,7 +612,15 @@ pub(crate) fn record_corpse_eligibility(
             eligible_guid,
         });
     }
-    if let Some(corpse) = ctx.db.game_world_entity().guid().find(corpse_guid) {
+    // A kill records eligibility while the creature is still alive. Its
+    // death update publishes the new flags once the corpse is ready.
+    if let Some(corpse) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(corpse_guid)
+        .filter(|unit| unit.dead)
+    {
         crate::native::visibility::loot_flags(ctx, &corpse);
     }
 }
