@@ -854,6 +854,7 @@ fn escrowed_spell_cd_gains_the_default_item_id() {
     assert_eq!(row.ready_at, Timestamp::from_micros_since_unix_epoch(123));
     assert_eq!(row.category, 5);
     assert_eq!(row.category_ready_micros, 6);
+    assert_eq!(row.held_spell_ready_micros, 0);
     assert_eq!(row.item_id, 0);
 }
 

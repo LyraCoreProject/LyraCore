@@ -183,6 +183,7 @@ impl From<LegacySpellCd> for SpellCd {
             ready_at: row.ready_at,
             category: row.category,
             category_ready_micros: row.category_ready_micros,
+            held_spell_ready_micros: 0,
             item_id: 0,
         }
     }
