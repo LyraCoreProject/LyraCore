@@ -3444,3 +3444,9 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 path = "module/src/native/spell.rs"
 function = "zero_rolls_keep_their_direct_and_periodic_heal_packets"
 rung = "unit"
+
+[[known_gaps]]
+description = "A direct hostile missile arms the victim at launch, before the hit or miss reaches it. Spell::DoSpellHitOnUnit calls AttackedBy on arrival."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "run_spell_effects"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"

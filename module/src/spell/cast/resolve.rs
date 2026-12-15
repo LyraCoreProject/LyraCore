@@ -366,7 +366,7 @@ fn resolve_in_pass(
 
     let target_guid = launched.row.target_guid;
     let target_miss = launched.row.miss_info;
-    run_spell_effects(
+    let missile_pending = run_spell_effects(
         ctx,
         spell,
         request,
@@ -385,26 +385,16 @@ fn resolve_in_pass(
         crate::items::take_cast_item(ctx, item_guid, item_use);
     }
 
-    let cast_hits_enemy = effects.iter().any(|e| names_enemy(e.target));
-    let caster_is_player = ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(caster_guid)
-        .map(|c| c.is_player())
-        .unwrap_or(false);
     // Spend after the effects so the last thrown weapon still strikes with its own damage.
-    if caster_is_player && is_ranged_weapon_strike(hdr, effects) {
+    let ranged_strike = is_ranged_weapon_strike(hdr, effects);
+    if player_cast && ranged_strike {
         crate::combat::spend_ranged_ammo(ctx, caster_guid);
     }
-    // A charmed target fights for its caster, so a charm arms no retaliation, as it adds no threat.
-    let charms = effects.iter().any(crate::spell::charm::is_charm_effect);
-    if caster_is_player
-        && cast_hits_enemy
-        && !charms
-        && spell_starts_combat(hdr, target_miss, false)
-    {
-        crate::spell::effects::arm_spell_retaliation(ctx, caster_guid, target_guid);
+    // Weapon strikes have their own ranged impact schedule. Misses use SpellFlights.
+    let strike_pending =
+        ranged_strike && hdr.speed_yps > 0.0 && target_miss == crate::spell::CAST_MISS_NONE;
+    if player_cast && !missile_pending && !strike_pending {
+        retaliate_on_arrival(ctx, spell, caster_guid, target_guid, target_miss);
     }
 
     // A cooldown reset must leave its own newly started timer intact.
@@ -2094,6 +2084,26 @@ fn trigger_target(miss: u8, reflected: u8, unit: u64, caster: u64) -> Option<u64
     }
 }
 
+// Spell::DoSpellHitOnUnit and the miss path answer at arrival. A charm changes sides.
+pub(super) fn retaliate_on_arrival(
+    ctx: &ReducerContext,
+    spell: &LoadedSpell,
+    caster_guid: u64,
+    target_guid: u64,
+    miss: u8,
+) {
+    if spell.effects.iter().any(|e| names_enemy(e.target))
+        && !spell
+            .effects
+            .iter()
+            .any(crate::spell::charm::is_charm_effect)
+        && spell_starts_combat(&spell.header, miss, false)
+    {
+        crate::spell::effects::arm_spell_retaliation(ctx, caster_guid, target_guid);
+    }
+}
+
+/// Returns whether a projectile is still travelling to the explicit target.
 fn run_spell_effects(
     ctx: &ReducerContext,
     spell: &LoadedSpell,
@@ -2102,7 +2112,7 @@ fn run_spell_effects(
     mut craft: Option<Craft>,
     launched: Launched<'_>,
     cast_item_entry: Option<u32>,
-) {
+) -> bool {
     let Launched {
         mut targets,
         row: launch,
@@ -2461,6 +2471,7 @@ fn run_spell_effects(
         &mut targets.weapon_targets,
         |unit| targets.units.first().is_some_and(|&first| first != unit),
     );
+    let missile_pending = hdr.speed_yps > 0.0 && in_flight.contains(&target_guid);
     // SpellCaster::SetCurrentCastedSpell: a non-triggered cast takes the generic slot, which a
     // travelling spell keeps until another generic cast replaces it.
     if !origin.is_triggered_for_launch()
@@ -2512,7 +2523,7 @@ fn run_spell_effects(
     };
     if queued {
         finish_items(craft);
-        return;
+        return missile_pending;
     }
     if landed.iter().any(|(target, _)| !in_flight.contains(target)) {
         crate::threat::add_table_threat(ctx, caster_guid, hdr.spell_id, &landed);
@@ -2533,7 +2544,7 @@ fn run_spell_effects(
     }
     if matches!(origin, CastOrigin::Unseen) {
         cast_follow_up(ctx, request, &landed);
-        return;
+        return missile_pending;
     }
     if let Some(go) = pending_go {
         go.send(ctx);
@@ -2559,6 +2570,7 @@ fn run_spell_effects(
     finish_items(craft);
     finish_weapon_hits(ctx, caster_guid, targets.weapon_targets, shield_targets);
     cast_follow_up(ctx, request, &landed);
+    missile_pending
 }
 
 /// What a cast's effects did to one unit.
