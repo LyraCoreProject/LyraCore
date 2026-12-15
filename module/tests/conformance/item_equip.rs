@@ -2030,19 +2030,30 @@ fn an_immediate_product_needs_its_own_slot_before_the_last_charge_disappears() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn market_row_key_opens_the_button_and_names_the_postbox_on_both_packets() {
+    check_key_opening("market-row-key", 17432, 176346, 1079, 13302, 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn dead_tooths_key_names_the_strongbox_on_start_and_hits_it_after_five_seconds() {
+    check_key_opening("strongbox-key", 8517, 85563, 239, 6783, 3);
+}
+
+fn check_key_opening(name: &str, spell: u32, entry: u32, lock: u32, key: u32, kind: u8) {
     use lyracore_protocol::codec::{build_cast_result_ok, write_packed_guid_u64};
     use lyracore_shared::spell::taxonomy::{E_OPEN_LOCK, T_GAMEOBJECT};
     use wow_world_messages::{
         vanilla::SpellCastTargets_SpellCastTargetFlags_Gameobject as Target, Guid,
     };
-    let (shard, mut connection, guid, _) = fixture("market-row-key");
-    let (spell, entry, lock, key) = (17432u32, 176346u32, 1079u32, 13302u32);
+    let (shard, mut connection, guid, _) = fixture(name);
     shard.insert_row(
         "game_spell",
         &[
             ("spell_id", &spell),
-            ("name", &"Market Row Postbox"),
-            ("cast_time_ms", &100),
+            ("name", &"Locked object"),
+            ("money_min", &1),
+            ("money_max", &1),
+            ("cast_time_ms", &5000),
             ("required_targets", &0x4000u32),
             ("allowed_targets", &0x5810u32),
             ("range_yd", &5),
@@ -2065,7 +2076,7 @@ fn market_row_key_opens_the_button_and_names_the_postbox_on_both_packets() {
         "game_item_template",
         &[
             ("entry", &key),
-            ("name", &"Market Row Postbox Key"),
+            ("name", &"Fixture key"),
             ("max_stack", &1),
             ("spellid_1", &spell),
             ("spellcharges_1", &-1),
@@ -2084,8 +2095,10 @@ fn market_row_key_opens_the_button_and_names_the_postbox_on_both_packets() {
         "game_gameobject_template",
         &[
             ("entry", &entry),
-            ("type_id", &1),
-            ("name", &"Market Row Postbox"),
+            ("type_id", &kind),
+            ("name", &"Locked object"),
+            ("money_min", &1),
+            ("money_max", &1),
             ("lock_id", &lock),
         ],
     );
@@ -2101,23 +2114,48 @@ fn market_row_key_opens_the_button_and_names_the_postbox_on_both_packets() {
     });
     let start = request(&mut connection, 0xab, targeted_use_frame(23, 0, flags));
     assert!(start.iter().any(|p| p.0 == 0x131), "{start:?}");
-    advance(&shard, 100);
+    assert!(!start.iter().any(|p| matches!(p.0, 304 | 306)));
+    advance(&shard, 5000);
     let packets = super::buy_in_slot::delivered_while(&mut connection, start, |p| {
-        !p.iter().any(|p| p.0 == 0x132)
+        !p.iter()
+            .any(|p| p.0 == if kind == 3 { 0x160 } else { 0x132 })
     });
     assert!(
         packets.contains(&(0x130, build_cast_result_ok(spell))),
         "{packets:?}"
     );
     assert_item_launch(&packets, item, guid, spell);
+    let order: Vec<_> = packets
+        .iter()
+        .map(|p| p.0)
+        .filter(|op| matches!(*op, 304 | 305 | 306))
+        .collect();
+    assert_eq!(order, [305, 304, 306]);
+    if kind == 3 {
+        let loot = &packets
+            .iter()
+            .find(|p| p.0 == 0x160)
+            .expect("strongbox loot")
+            .1;
+        assert_eq!(&loot[..8], &wire.to_le_bytes());
+        assert_eq!(loot[8], 2);
+    }
     let mut suffix = 0x800u16.to_le_bytes().to_vec();
     write_packed_guid_u64(&mut suffix, wire);
-    for op in [0x131, 0x132] {
-        assert!(
-            packets.iter().any(|p| p.0 == op && p.1.ends_with(&suffix)),
-            "{packets:?}"
-        );
-    }
+    let mut timer = 5000u32.to_le_bytes().to_vec();
+    timer.extend(&suffix);
+    assert!(
+        packets.iter().any(|p| p.0 == 305 && p.1.ends_with(&timer)),
+        "{packets:?}"
+    );
+    let mut hit = vec![1];
+    hit.extend(wire.to_le_bytes());
+    hit.push(0);
+    hit.extend(suffix);
+    assert!(
+        packets.iter().any(|p| p.0 == 306 && p.1.ends_with(&hit)),
+        "{packets:?}"
+    );
     assert_eq!(
         shard
             .query_rows(&format!(
