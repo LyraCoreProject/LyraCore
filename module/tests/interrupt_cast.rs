@@ -100,6 +100,19 @@ fn an_interrupt_ends_a_channelled_ground_area_and_locks_its_school() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn logout_clears_school_lockouts_before_the_next_login() {
+    let (shard, wolf) = stage("interrupt-logout");
+    begin_cast(&shard, SLOW_CAST, wolf);
+    cast_until(&shard, wolf, KICK, CHARACTER, || {
+        pending_casts(&shard).is_empty()
+    });
+    assert_eq!(locked_schools(&shard), [FIRE]);
+    shard.assert_call("debug_logout_character", &[&CHARACTER.to_string()]);
+    assert!(locked_schools(&shard).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_interrupt_cancels_a_cast_in_progress_and_locks_its_school() {
     let (shard, wolf) = stage("interrupt-cast-in-progress");
     begin_cast(&shard, SLOW_CAST, wolf);

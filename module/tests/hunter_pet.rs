@@ -1252,6 +1252,59 @@ fn a_summoned_pet_starts_without_the_auras_of_the_pet_before_it() {
     );
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_permanent_summon_returns_with_its_own_buff_after_logout() {
+    let shard = hunter("summon-current-login");
+    seed_pet_spells(&shard);
+    bind_session(&shard);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    cast_until_resolved(&shard, SUMMON_WOLF);
+    cast_until_resolved(&shard, PET_BUFF);
+    let before = live_pet(&shard).unwrap();
+    let expiry = pet_buff_expiry(&shard).unwrap();
+    shard.assert_call("debug_logout_character", &[HUNTER]);
+    assert!(live_pet(&shard).is_none());
+    advance_seconds(&shard, 20);
+    shard.assert_call("gw_player_login", &[HUNTER, &actor(HUNTER)]);
+    let after = live_pet(&shard).unwrap();
+    assert_eq!(before["entry"], after["entry"]);
+    assert_ne!(before["guid"], after["guid"]);
+    assert_eq!(pet_buff_expiry(&shard), Some(expiry + 20_000_000));
+    shard.assert_call("debug_dismiss_pet", &[HUNTER]);
+    relog(&shard);
+    assert!(live_pet(&shard).is_none());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_map_change_rebuilds_the_pet_and_its_auras_beside_the_owner() {
+    let shard = hunter("summon-world-port");
+    shard.insert_row(
+        "game_map",
+        &[("id", &1), ("map_type", &0), ("name", &"Kalimdor")],
+    );
+    seed_pet_spells(&shard);
+    cast_until_resolved(&shard, SUMMON_WOLF);
+    cast_until_resolved(&shard, PET_BUFF);
+    let old = support::live_pet_guid(&shard, 1).unwrap();
+    shard.assert_call("debug_teleport", &[HUNTER, "1", "0", "0", "0", "0"]);
+    let new = support::live_pet_guid(&shard, 1).unwrap();
+    assert_ne!(old, new);
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE guid = {old}"
+        ))
+        .is_empty());
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT map_id FROM game_world_entity WHERE guid = {new}"
+        ))[0]["map_id"],
+        "1"
+    );
+    assert!(pet_buff_expiry(&shard).is_some());
+}
+
 struct NativeHunter {
     shard: Standalone,
     connection: ReducerConnection,

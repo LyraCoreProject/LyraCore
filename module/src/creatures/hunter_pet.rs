@@ -1162,7 +1162,7 @@ fn materialize(
     if revive_percent.is_some() {
         crate::spell::warlock::clear_sacrifice(ctx, pet.owner_guid);
     }
-    super::hunter_pet_aura::restore(ctx, pet.pet_id, pet_guid);
+    super::hunter_pet_aura::restore(ctx, pet.owner_guid, pet.pet_id, pet_guid);
     if let Some(live) = ctx.db.game_world_entity().guid().find(pet_guid) {
         super::pet_spell::pet_built(ctx, &live);
         crate::native::pet::start_following(ctx, &live);
