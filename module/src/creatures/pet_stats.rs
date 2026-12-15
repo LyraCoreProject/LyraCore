@@ -150,7 +150,7 @@ pub(super) fn init_level(
         template_pools(pet)
     };
     if !hunter {
-        pet.init_creature_power(mana);
+        pet.init_creature_power(mana, true);
     }
     let pools = pools(ctx, pet, health, mana, hunter);
     pet.max_health = pools.max_health;
@@ -188,7 +188,7 @@ fn take_template_level(ctx: &ReducerContext, pet: &mut WorldEntity, level: u32) 
         pet.max_health = stats.health.max(1);
         pet.armor = stats.armor;
         pet.agility = stats.agility;
-        pet.init_creature_power(stats.mana);
+        pet.init_creature_power(stats.mana, true);
     }
     pet.health = pet.max_health;
 }
