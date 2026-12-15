@@ -4,15 +4,14 @@ use super::{refuse, CorpseLoot, LootRefusal, LootSource};
 use crate::actor::{ActionRefusal, ActionRefusalKind};
 use crate::game_corpse_loot;
 use crate::game_item_template;
-use crate::items::ItemPush;
 
-/// `taken` runs before the item reaches the bags. A refusal must roll back the transaction.
+/// Notify the loot window after storage, while the row still has its original slot.
 pub(crate) fn take_item(
     ctx: &ReducerContext,
     looter_guid: u64,
     source_guid: u64,
     loot_slot: u8,
-    taken: impl FnOnce(&CorpseLoot) -> ItemPush,
+    taken: impl FnOnce(&CorpseLoot),
 ) -> Result<(), LootRefusal> {
     let (_, source) = super::reach(ctx, looter_guid, source_guid)?;
     let source_is_corpse = matches!(source, LootSource::Corpse(_));
@@ -35,7 +34,7 @@ pub(super) fn store_row(
     looter_guid: u64,
     row: &CorpseLoot,
     source_is_corpse: bool,
-    taken: impl FnOnce(&CorpseLoot) -> ItemPush,
+    taken: impl FnOnce(&CorpseLoot),
 ) -> Result<(), LootRefusal> {
     let source_guid = row.corpse_guid;
     if !row.takeable_by(ctx, looter_guid) {
@@ -75,9 +74,8 @@ pub(super) fn store_row(
         })?;
     let count = row.count.max(1);
     // Grant before deleting the loot row; failed storage leaves it available for retry.
-    let mut plan = crate::items::ItemStoragePlan::read(ctx, looter_guid);
-    plan.grant(ctx, &tmpl, count, false, Some(row.random_property_id))
-        .and_then(|()| plan.commit_with_source(ctx, taken(row)))
+    crate::items::ItemStoragePlan::read(ctx, looter_guid)
+        .store_loot(ctx, &tmpl, count, row.random_property_id, || taken(row))
         .map_err(|cause| {
             let refusal = match cause.kind {
                 ActionRefusalKind::InventoryFull => LootRefusal::InventoryFull,
@@ -109,9 +107,7 @@ pub(crate) fn request_take_loot(
     source_guid: u64,
     loot_slot: u8,
 ) -> Result<(), ActionRefusal> {
-    take_item(ctx, looter_guid, source_guid, loot_slot, |_| {
-        ItemPush::LOOTED
-    })?;
+    take_item(ctx, looter_guid, source_guid, loot_slot, |_| {})?;
     Ok(())
 }
 
@@ -121,8 +117,6 @@ pub(crate) fn apply_take_loot(
     source_guid: u64,
     loot_slot: u8,
 ) -> Result<(), String> {
-    take_item(ctx, looter_guid, source_guid, loot_slot, |_| {
-        ItemPush::LOOTED
-    })?;
+    take_item(ctx, looter_guid, source_guid, loot_slot, |_| {})?;
     Ok(())
 }

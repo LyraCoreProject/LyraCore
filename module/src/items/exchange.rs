@@ -51,9 +51,7 @@ pub(crate) fn exchange_items(
     }
     plan.commit_planned(ctx, None, false, None, || {
         before_write();
-        if push.quest_toast {
-            crate::native::inventory::exchange_progress(ctx, character_guid, &receipts);
-        }
+        crate::native::inventory::exchange_progress(ctx, character_guid, &receipts);
     })?;
     crate::native::inventory::exchange_receipts(ctx, character_guid, &receipts, push);
     Ok(())
@@ -234,6 +232,29 @@ impl ItemStoragePlan {
         Ok(())
     }
 
+    /// StoreNewItem completes all stack writes before NotifyItemRemoved.
+    /// SendNewItem then describes the whole grant at its final destination.
+    pub(crate) fn store_loot(
+        mut self,
+        ctx: &ReducerContext,
+        template: &ItemTemplate,
+        count: u32,
+        property: u32,
+        notify_removed: impl FnOnce(),
+    ) -> Result<(), ActionRefusal> {
+        let owner = self.character_guid;
+        let last = self
+            .grant_destination(ctx, template, count, false, Some(property))?
+            .expect("loot grants at least one item");
+        let receipt = [(self.items[last].clone(), count)];
+        self.commit_planned(ctx, None, false, None, || {
+            crate::native::inventory::exchange_progress(ctx, owner, &receipt);
+        })?;
+        notify_removed();
+        crate::native::inventory::exchange_receipts(ctx, owner, &receipt, ItemPush::LOOTED);
+        Ok(())
+    }
+
     pub(crate) fn grant(
         &mut self,
         ctx: &ReducerContext,
@@ -242,6 +263,18 @@ impl ItemStoragePlan {
         force_soulbound: bool,
         preselected_property: Option<u32>,
     ) -> Result<(), ActionRefusal> {
+        self.grant_destination(ctx, template, count, force_soulbound, preselected_property)
+            .map(drop)
+    }
+
+    fn grant_destination(
+        &mut self,
+        ctx: &ReducerContext,
+        template: &ItemTemplate,
+        count: u32,
+        force_soulbound: bool,
+        preselected_property: Option<u32>,
+    ) -> Result<Option<usize>, ActionRefusal> {
         let character_guid = self.character_guid;
         self.plan_grant(
             template,
@@ -251,7 +284,6 @@ impl ItemStoragePlan {
             || select_property(ctx, template),
             |items, property| placement_in(ctx, character_guid, items, template, Some(property)),
         )
-        .map(|_| ())
     }
 
     /// Spell::DoCreateItem rolls independently of CheckItems. Only the part of
