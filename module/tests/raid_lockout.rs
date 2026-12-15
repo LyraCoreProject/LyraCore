@@ -449,9 +449,36 @@ fn a_character_that_logs_in_inside_a_saved_run_takes_its_lockout() {
     );
 
     // The same saved coordinates do not give a removed member access to the raid.
-    let _former = session(&shard, removed);
+    let mut former = session(&shard, removed);
     assert_eq!(standing(&shard, removed), (0, 0));
     assert_eq!(locked(&shard), [(1, run)]);
+
+    // A summon offered before removal no longer grants entry. The refusal
+    // must reach the accepting player, even though the offer is consumed.
+    shard.assert_call(
+        "debug_offer_summon",
+        &[
+            &removed.to_string(),
+            "1",
+            &MOLTEN_CORE.to_string(),
+            &run.to_string(),
+            "10",
+            "20",
+            "30",
+        ],
+    );
+    let reply = former
+        .call("native_world_receive", json!([0x2ac, 1u64.to_le_bytes()]))
+        .unwrap();
+    assert_eq!(
+        bodies(reply.packets(), 0x0286),
+        [vec![0, 0, 0, 0, 1, 0, 0, 0]]
+    );
+    assert!(shard
+        .query_rows("SELECT * FROM game_summon_offer")
+        .is_empty());
+    assert_eq!(standing(&shard, removed), (0, 0));
+
     let _wire = session(&shard, raider);
     assert_eq!(standing(&shard, raider), (MOLTEN_CORE, run));
     assert_eq!(
