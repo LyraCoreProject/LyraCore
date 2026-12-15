@@ -115,6 +115,19 @@ fn clear_slot(ctx: &ReducerContext, item: &ItemInstance, packets: &mut Vec<Packe
     }
 }
 
+pub(crate) fn item_signed(ctx: &ReducerContext, item: &ItemInstance) {
+    if !super::has_world_session(ctx, item.owner_guid) {
+        return;
+    }
+    let mut fields = codec::update_mask::UpdateMaskValues::new();
+    fields.set_u64(codec::update_mask::idx::ITEM_CREATOR, item.owner_guid);
+    super::quest::send_items(
+        ctx,
+        item.owner_guid,
+        vec![update(codec::build_values_update_raw(item.guid, &fields))],
+    );
+}
+
 pub(crate) fn duration_changed(ctx: &ReducerContext, item: &ItemInstance, seconds: u32) {
     let mut fields = codec::update_mask::UpdateMaskValues::new();
     fields.set_u32(codec::update_mask::idx::ITEM_DURATION, seconds);
