@@ -24,3 +24,28 @@ rank	quest	verdict	note
 23	3382	M	After four kills 169 next five wave actors absent through full next wave checkpoint. Both references reach nine, Core stays at four, no credit or reward. ScriptCommands.cpp:404-449
 24	8857	M	490 duration 7200, item 169 field 15 expected 7200 and countdown, absent. Item.cpp:228,256
 25	2855	P	Bijection checked by creation, entry, owner, slot and history
+26	309	M	Escort fails 406 during follow instead of reaching credit 408 and payout 401. Player.cpp:13251,13858
+27	5217	M	Reward max health 1799 to 2229. Both references 169 field 22 = 1829 then 1859, Core 1799 then 1829 (one missing tick). Player.cpp:2271-2286,2355
+28	3621	M	World text newline stripped on 392 details (359 to 358) and 397 offer (169 to 168). Server/Packets/Quest.cpp:343,432
+29	3508	M	World text trailing space stripped on 392 details (431 to 430). Server/Packets/Quest.cpp:343
+30	3119	P	Both gameplay traces match
+31	4902	P	Bijection checked by creation, entry, owner, slot and history
+32	8902	P	Bijection checked by creation, entry, owner, slot and history
+33	1321	P	Both gameplay traces match
+34	8569	P	Bijection checked by creation, entry, owner, slot and history
+35	2975	M	First lethal hit 316/323 at launch 200 ms before 592 instead of at impact (same tick both references). Spell.cpp:1208,1673,1418
+36	8723	P	Bijection checked by creation, entry, owner, slot and history
+37	8552	P	Both gameplay traces match
+38	554	P	Both gameplay traces match
+39	5727	U	Invalid pack. 381 missing secondary menu quest 5761 at greeting. Emitted creature_quest role 0 and template absent from pack. GossipDef.cpp:198-208
+40	5884	P	Bijection checked by creation, entry, owner, slot and history
+41	1707	P	292 index 7 standing 83/82 to 83, all three spillovers 41. Human base 75 x 1.1, Player.cpp:6351, rate unchecked
+42	8415	P	Both gameplay traces match
+43	1492	P	Bijection checked by creation, entry, owner, slot and history
+44	3370	P	Bijection checked by creation, entry, owner, slot and history
+45	4964	P	Bijection checked by creation, entry, owner, slot and history
+46	162	P	Both gameplay traces match
+47	29	M	Timed item field 15 is missing throughout use (references start 297 and count down through cast). Item.cpp:228,256
+48	980	P	Both gameplay traces match
+49	733	P	Bijection checked by creation, entry, owner, slot and history
+50	200	P	292 index 19 standing 83/83 to 82 for human base 75 x 1.1. Player.cpp:6351, rate unchecked
