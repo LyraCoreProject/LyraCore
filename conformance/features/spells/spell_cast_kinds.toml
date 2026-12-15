@@ -2967,3 +2967,9 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 path = "module/tests/mount.rs"
 function = "reins_resolve_the_mount_creature_to_its_model_on_cast_and_rebuild"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Transform always picks the first model for 13 player spells with weighted creature variants, including Polymorph, Discombobulate and disguises. Illusion 8324 has no creature template and misses the reference placeholder display."
+path = "module/src/spell/presentation.rs"
+symbol = "transform_model"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
