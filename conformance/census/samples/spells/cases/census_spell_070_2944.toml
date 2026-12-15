@@ -1,0 +1,70 @@
+schema_version = 3
+id = "census_spell_070_2944"
+behavior = "spell_cast_kinds"
+
+[opening]
+window_ms = 1000
+
+[rules]
+time_tolerance_ms = 100
+wall_clock_tolerance_ms = 2000
+
+[rules.character_scope]
+name = "fixture_object_updates"
+reason = "Compare every field on every object in order, allowing different packet batching."
+all_objects = true
+packets = []
+
+[[fixtures]]
+verb = "character"
+name = "Censuscs"
+race = "undead"
+class = "priest"
+level = 60
+at = { map = 1, x = 16222.1, y = 16252.1, z = 12.5872, orientation = 0.0 }
+
+[[fixtures]]
+verb = "creature"
+id = "victim"
+entry = 1813
+offset = 3.0
+
+[[fixtures]]
+verb = "spell"
+spell_id = 2944
+
+[[steps]]
+id = "refuse_self"
+send = { opcode = "CMSG_CAST_SPELL", spell_id = 2944, target = "character" }
+[steps.checkpoint]
+window_ms = 1200
+replies = [304]
+broadcasts = [
+  { opcode = 169, stream = "values" },
+]
+expect = [
+  { opcode = 304, path = ["spell"], value = { type = "unsigned", value = 2944 }, count = 1 },
+  { opcode = 304, path = ["result"], value = { type = "unsigned", value = 2 }, count = 1 },
+]
+
+[[steps]]
+id = "cast"
+send = { opcode = "CMSG_CAST_SPELL", spell_id = 2944, target = { fixture = "victim" } }
+[steps.checkpoint]
+window_ms = 26200
+replies = [305, 304, 306, 313, 314, 358, 378, 815]
+broadcasts = [
+  { opcode = 169, stream = "values" },
+  { opcode = 330, stream = "swings" },
+  { opcode = 590, stream = "periodic" },
+  { opcode = 592, stream = "damage" },
+  { opcode = 336, stream = "healing" },
+  { opcode = 316, stream = "reaction" },
+  { opcode = 588, stream = "execute" },
+  { opcode = 324, stream = "stop" },
+  { opcode = 782, stream = "death" },
+  { opcode = 221, stream = "death" },
+]
+expect = [
+  { opcode = 306, path = ["spell"], value = { type = "unsigned", value = 2944 }, count = 1 },
+]

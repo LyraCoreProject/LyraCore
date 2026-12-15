@@ -1,0 +1,101 @@
+order	entry	scenario	name	player_level	min_level	max_level	faction	observe_ms	spell_list	potential_spells	event_ids	script	loot	gold_min	gold_max	xp
+1	8596	census_creature_001_8596	Plaguehound Runt	56	53	54	14	8000	0	-	-	-	8596	0	0	kill
+2	1412	census_creature_002_1412	Squirrel	4	1	1	31	8000	0	-	-	-	0	0	0	zero
+3	7037	census_creature_003_7037	Thaurissan Firewalker	56	53	55	54	16000	70370	10452,10733	-	-	7037	114	209	kill
+4	2652	census_creature_004_2652	Witherbark Venomblood	46	43	43	654	8000	0	-	265201	-	2652	76	415	kill
+5	5286	census_creature_005_5286	Longtooth Runner	43	40	41	38	8000	0	-	-	-	5286	0	0	kill
+6	1224	census_creature_006_1224	Young Threshadon	22	19	20	16	8000	0	-	-	-	1224	0	0	kill
+7	3792	census_creature_007_3792	Terrowulf Packlord	35	32	32	16	14000	37920	6507,6576	-	-	3792	49	69	kill
+8	3114	census_creature_008_3114	Razormane Battleguard	12	9	10	109	8000	31140	3248	311402	-	3114	3	17	kill
+9	2605	census_creature_009_2605	Zalas Witherbark	43	40	40	654	11000	26050	512,851,4974,9081	260501	-	2605	72	362	kill
+10	12277	census_creature_010_12277	Melizza Brimbuzzle	42	39	39	474	8000	0	-	-	npc_melizza_brimbuzzle	0	0	0	kill
+11	1418	census_creature_011_1418	Bluegill Raider	31	28	29	18	18000	14180	10277,12024	141801	-	1418	41	59	kill
+12	61	census_creature_012_61	Thuros Lightfingers	14	11	11	17	8000	610	7159	6101	-	61	11	19	kill
+13	15498	census_creature_013_15498	Windcaller Yessendra	58	55	57	994	8000	0	-	-	-	0	0	0	zero
+14	4007	census_creature_014_4007	Deepmoss Venomspitter	20	17	18	22	8000	40070	7951	-	-	4007	0	0	kill
+15	694	census_creature_015_694	Bloodscalp Axe Thrower	36	33	34	28	8000	6940	8599,10277	69401,69402	-	694	53	230	kill
+16	3458	census_creature_016_3458	Razormane Seer	26	23	24	109	14000	34580	6274,6363	345801,345802	-	3458	17	104	kill
+17	5481	census_creature_017_5481	Thistleshrub Dew Collector	50	47	48	16	31000	54810	11922	-	-	5481	86	528	kill
+18	11797	census_creature_018_11797	Moren Riverbend	59	60	60	994	8000	0	-	-	-	0	0	0	zero
+19	8546	census_creature_019_8546	Dark Adept	59	58	59	21	9000	85460	8646	-	-	8546	142	959	kill
+20	7132	census_creature_020_7132	Toxic Horror	56	53	54	16	12000	71320	7947,13582	713201	-	7132	0	0	kill
+21	5425	census_creature_021_5425	Starving Blisterpaw	44	41	42	38	8000	0	-	-	-	5425	0	0	kill
+22	1848	census_creature_022_1848	Lord Maldazzar	59	56	56	21	19000	18480	12471,17173,17204	184801	-	1848	108	302	kill
+23	2963	census_creature_023_2963	Windfury Wind Witch	11	8	9	514	8000	29630	6982,9532	296301	-	2963	2	15	kill
+24	2560	census_creature_024_2560	Highland Thrasher	36	33	34	48	15000	25600	3391	-	-	2560	0	0	kill
+25	3446	census_creature_025_3446	Mebok Mizzyrix	20	17	17	69	8000	0	-	-	-	0	0	0	zero
+26	205	census_creature_026_205	Nightbane Dark Runner	31	28	29	24	8000	2050	6595	-	-	205	28	144	kill
+27	15677	census_creature_027_15677	Auctioneer Graves	53	50	50	120	8000	0	-	-	-	0	0	0	zero
+28	2025	census_creature_028_2025	Timberling Bark Ripper	10	7	8	14	8000	0	6016	202501	-	2025	3	13	kill
+29	9779	census_creature_029_9779	Flamekin Rager	57	54	56	90	8000	0	15716	977901	-	9779	71	97	zero
+30	2971	census_creature_030_2971	Taloned Swoop	11	8	10	73	8000	0	5708	297101	-	2971	0	0	kill
+31	5356	census_creature_031_5356	Snarler	45	42	42	38	14000	53560	5543	-	-	5356	0	0	kill
+32	5863	census_creature_032_5863	Geopriest Gukk'rok	22	19	19	111	8000	0	600,2054,6075	586301,586302,586303,586304	-	5863	22	34	kill
+33	215	census_creature_033_215	Defias Night Runner	27	24	25	17	9000	2150	2589,22766	21501,21503	-	215	33	110	kill
+34	1547	census_creature_034_1547	Decrepit Darkhound	8	5	6	38	8000	0	-	-	-	1547	0	0	kill
+35	11913	census_creature_035_11913	Grimtotem Sorcerer	18	15	16	16	8000	119130	12160,20802	1191301	-	11913	10	38	kill
+36	2925	census_creature_036_2925	Silvermane Howler	48	45	46	38	8000	0	-	-	-	2925	0	0	kill
+37	2354	census_creature_037_2354	Vicious Gray Bear	25	22	23	44	8000	0	-	-	-	2354	0	0	kill
+38	10659	census_creature_038_10659	Cobalt Whelp	57	54	55	103	8000	0	13443,15089	1065901	-	10659	117	158	kill
+39	2567	census_creature_039_2567	Boulderfist Magus	39	36	37	45	13000	25670	11831,12544,20822	256701,256702,256703	-	2567	46	281	kill
+40	4032	census_creature_040_4032	Young Chimaera	26	23	25	16	8000	40320	9532	-	-	4032	0	0	kill
+41	768	census_creature_041_768	Shadow Panther	42	39	40	14	8000	0	1785	76801	-	768	0	0	kill
+42	3127	census_creature_042_3127	Venomtail Scorpid	12	9	10	413	8000	0	5416	312701	-	3127	0	0	kill
+43	7858	census_creature_043_7858	Southsea Swashbuckler	47	44	45	230	26000	78580	6713	785801,785802	-	7858	73	451	kill
+44	1109	census_creature_044_1109	Fleshripper	16	13	14	73	16000	11090	12166	-	-	1109	0	0	kill
+45	548	census_creature_045_548	Murloc Minor Tidecaller	20	17	18	18	8000	5480	547,9672	54801	-	548	7	52	kill
+46	2650	census_creature_046_2650	Witherbark Zealot	44	41	42	654	8000	0	8599	265001	-	2650	74	359	kill
+47	8553	census_creature_047_8553	Necromancer	57	54	55	21	10000	85530	11443,12420,16592	855301,855302	-	8553	100	136	kill
+48	1043	census_creature_048_1043	Lost Whelp	27	24	25	60	8000	10430	11839	-	-	1043	31	46	kill
+49	4729	census_creature_049_4729	Hulking Gritjaw Basilisk	38	35	36	49	17000	47290	3636	-	-	4729	0	0	kill
+50	117	census_creature_050_117	Riverpaw Gnoll	14	11	12	20	8000	0	-	11701,11702	-	117	3	24	kill
+51	2413	census_creature_051_2413	Dermot	37	34	34	7	8000	0	-	241301	-	2413	54	202	kill
+52	5276	census_creature_052_5276	Sprite Dragon	50	47	50	7	8000	0	17630	527601	-	5276	84	114	kill
+53	2170	census_creature_053_2170	Blackwood Ursa	21	18	19	82	8000	21700	1058	217002	-	2170	8	59	kill
+54	10302	census_creature_054_10302	Krakle	59	60	60	474	8000	0	-	-	-	0	0	0	zero
+55	677	census_creature_055_677	Venture Co. Tinkerer	43	40	41	47	12000	6770	7979,12544,20823	67701,67702,67703	-	677	61	264	kill
+56	2831	census_creature_056_2831	Giant Buzzard	42	39	41	73	19000	28310	3427	-	-	2831	0	0	kill
+57	4382	census_creature_057_4382	Withervine Creeper	38	35	36	14	8000	0	-	-	-	4382	59	164	kill
+58	3471	census_creature_058_3471	Tinkerer Sniggles	19	16	16	16	8000	0	-	347101	-	3471	18	32	kill
+59	14432	census_creature_059_14432	Threggil	9	6	6	90	8000	144320	11976	1443201	-	14432	4	11	kill
+60	7111	census_creature_060_7111	Jadefire Hellcaller	56	53	54	1434	16000	71110	11990,13578,20823	-	-	7111	93	718	kill
+61	9316	census_creature_061_9316	Wenikee Boltbucket	22	19	19	69	8000	0	-	-	-	0	0	0	zero
+62	1121	census_creature_062_1121	Frostmane Snowstrider	11	8	9	37	8000	11210	467,6950	112101,112103,112104	-	1121	1	20	kill
+63	3817	census_creature_063_3817	Shadowhorn Stag	25	22	23	189	8000	0	6921	381701	-	3817	0	0	kill
+64	8219	census_creature_064_8219	Zul'arek Hatefowler	46	43	43	795	8000	82190	17228	821901	-	8219	78	107	kill
+65	4385	census_creature_065_4385	Withervine Rager	41	38	39	14	8000	0	8599	438501	-	4385	65	90	kill
+66	7034	census_creature_066_7034	Firegut Ogre Mage	54	51	52	45	24000	70340	6742,13381	703401	-	7034	119	680	kill
+67	473	census_creature_067_473	Morgan the Collector	13	10	10	17	8000	4730	1776	-	-	473	5	18	kill
+68	16435	census_creature_068_16435	Argent Dawn Cleric	58	55	55	814	8000	0	-	-	-	0	0	0	zero
+69	2530	census_creature_069_2530	Yenniku	44	41	41	28	8000	0	-	-	mob_yenniku	2530	74	363	kill
+70	2323	census_creature_070_2323	Giant Foreststrider	20	17	19	7	8000	0	-	-	-	2323	0	0	kill
+71	3283	census_creature_071_3283	Venture Co. Enforcer	19	16	17	47	25000	32830	6713,9128	328301	-	3283	10	36	kill
+72	2778	census_creature_072_2778	Deckhand Moishe	40	37	37	120	8000	0	-	-	-	0	0	0	kill
+73	8296	census_creature_073_8296	Mojo the Twisted	51	48	48	45	8000	82960	17228,20825	-	-	8296	78	428	kill
+74	1804	census_creature_074_1804	Wailing Death	59	56	57	21	8000	0	7713	180401	-	1804	125	492	kill
+75	7166	census_creature_075_7166	Wrenix's Gizmotronic Apparatus	23	20	20	69	8000	0	-	-	-	0	0	0	zero
+76	2850	census_creature_076_2850	Broken Tooth	40	37	37	16	8000	0	-	-	-	2850	0	0	kill
+77	80	census_creature_077_80	Kobold Laborer	6	3	4	25	8000	0	-	8001	-	80	1	5	kill
+78	3664	census_creature_078_3664	Ilkrud Magthrull	27	24	24	90	8000	36640	6487,8722,20791	366401,366402,366403	-	3664	34	69	kill
+79	11036	census_creature_079_11036	Leonid Barthalomew the Revered	59	60	60	794	8000	0	-	-	-	0	0	0	zero
+80	213	census_creature_080_213	Starving Dire Wolf	22	19	20	38	8000	0	-	-	-	213	0	0	kill
+81	118	census_creature_081_118	Prowler	12	9	10	38	8000	0	-	-	-	118	0	0	kill
+82	8529	census_creature_082_8529	Scourge Champion	59	59	60	21	11000	85290	13737	-	-	8529	134	998	kill
+83	7157	census_creature_083_7157	Deadwood Avenger	57	54	55	82	14000	71570	8599,13583	715701,715702	-	7157	114	754	kill
+84	5787	census_creature_084_5787	Enforcer Emilgund	14	11	11	16	8000	0	-	-	-	5787	10	22	kill
+85	1142	census_creature_085_1142	Mosh'Ogg Brute	39	36	37	45	8000	0	-	-	-	1142	44	275	kill
+86	1689	census_creature_086_1689	Scarred Crag Boar	12	9	10	189	8000	0	6268	168901	-	1689	0	0	kill
+87	4027	census_creature_087_4027	Bloodfury Storm Witch	29	26	27	514	13000	40270	6535,9532	402701	-	4027	21	115	kill
+88	4635	census_creature_088_4635	Kolkar Windchaser	34	31	32	130	14000	46350	6728,9532	463501	-	4635	32	189	kill
+89	6006	census_creature_089_6006	Shadowsworn Adept	55	52	53	90	12000	60060	7154,11015	600602	-	6006	117	706	kill
+90	123	census_creature_090_123	Riverpaw Mongrel	16	13	14	20	39000	0	8016	12301,12302,12303	-	123	4	28	kill
+91	8667	census_creature_091_8667	Gusting Vortex	46	43	45	91	27000	86670	6982	-	-	8667	0	0	kill
+92	9167	census_creature_092_9167	Frenzied Pterrordax	55	52	54	14	15000	91670	3391,7399	-	-	9167	0	0	kill
+93	524	census_creature_093_524	Rockhide Boar	10	7	8	189	8000	0	6268	52401	-	524	0	0	kill
+94	781	census_creature_094_781	Skullsplitter Headhunter	46	43	44	30	13000	7810	3148,6533,10277	78101	-	781	78	388	kill
+95	4841	census_creature_095_4841	Deadmire	48	45	45	16	8000	0	-	-	-	4841	0	0	kill
+96	3783	census_creature_096_3783	Shadethicket Raincaller	25	22	23	16	8000	0	6535,9532	378301,378302	-	3783	28	48	kill
+97	1082	census_creature_097_1082	Sawtooth Crocolisk	41	38	39	16	8000	0	-	-	-	1082	0	0	kill
+98	10647	census_creature_098_10647	Prince Raze	35	32	32	90	8000	106470	6925,9053,11969,16570	1064701,1064702	-	10647	52	156	kill
+99	4714	census_creature_099_4714	Slitherblade Myrmidon	37	34	35	74	8000	0	7947	471401,471402	-	4714	36	239	kill
+100	12941	census_creature_100_12941	Jase Farlane	59	56	56	794	8000	0	-	-	-	0	0	0	zero

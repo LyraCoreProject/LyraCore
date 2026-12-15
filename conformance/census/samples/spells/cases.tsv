@@ -19,3 +19,83 @@ order	entry	scenario	name	source	source_id	duration_ms	observation_ms	requiremen
 18	9970	census_spell_018_9970	Heavy Mithril Helm	profession	164	0	62200	-
 19	2553	census_spell_019_2553	Recipe: Goretusk Liver Pie	item	2697	0	5200	verify skill 185 >= 50
 20	15294	census_spell_020_15294	Dark Iron Sunderer	profession	164	0	47200	-
+21	24352	census_spell_021_24352	Devilsaur Fury	item	19991	20000	22200	-
+22	17432	census_spell_022_17432	Opening Stratholme Postbox	item	13302	0	7200	schema 3 UseItem has no gameobject selector; verify special target before credit
+23	23469	census_spell_023_23469	Minor Healthstone	item	19005	0	2200	-
+24	25997	census_spell_024_25997	Eye for an Eye	class	2	0	30000	require incoming spell crit and Eye for an Eye retaliation
+25	19740	census_spell_025_19740	Blessing of Might	class	2	300000	302200	-
+26	2667	census_spell_026_2667	Runed Copper Breastplate	profession	164	0	14700	-
+27	18422	census_spell_027_18422	Cloak of Fire	profession	197	0	62200	-
+28	18560	census_spell_028_18560	Mooncloth	profession	197	0	62200	-
+29	10717	census_spell_029_10717	Summon Crimson Snake	item	10392	-1	3200	-
+30	6390	census_spell_030_6390	Stoneclaw Totem	class	7	15000	17200	-
+31	6364	census_spell_031_6364	Searing Totem	class	7	40000	42200	-
+32	24733	census_spell_032_24733	Bat Costume	item	20410	0	2200	needs another party member, outside solo scope; verify special target before credit
+33	10013	census_spell_033_10013	Ebon Shiv	profession	164	0	62200	-
+34	15296	census_spell_034_15296	Dark Iron Plate	profession	164	0	47200	-
+35	19699	census_spell_035_19699	Tame Nightsaber Stalker	item	15922	20000	22200	schema 3 UseItem has no unit selector; verify special target before credit
+36	18441	census_spell_036_18441	Ghostweave Pants	profession	197	0	62200	-
+37	19669	census_spell_037_19669	Arcanite Skeleton Key	profession	164	0	10200	-
+38	8117	census_spell_038_8117	Agility	item	4425	1800000	1802200	-
+39	2394	census_spell_039_2394	Blue Linen Shirt	profession	197	0	7325	-
+40	3383	census_spell_040_3383	Recipe: Barbecued Buzzard Wing	item	4609	0	5200	verify skill 185 >= 175
+41	15975	census_spell_041_15975	Plans: Searing Golden Blade	item	12261	0	5200	verify skill 164 >= 190
+42	10630	census_spell_042_10630	Gauntlets of the Sea	profession	165	0	62200	-
+43	13484	census_spell_043_13484	Plant Gor'tesh Head	item	11079	0	7200	schema 3 UseItem has no gameobject selector; verify special target before credit
+44	6805	census_spell_044_6805	Dousing	item	5868	0	7200	schema 3 UseItem has no gameobject selector; verify special target before credit
+45	20282	census_spell_045_20282	Judgement of Righteousness	class	2	0	2200	-
+46	23679	census_spell_046_23679	Elementals Deck	item	19268	0	5200	-
+47	24245	census_spell_047_24245	String Together Heads	item	19883	0	4200	-
+48	5246	census_spell_048_5246	Intimidating Shout	class	1	8000	10200	-
+49	20427	census_spell_049_20427	Devour Magic	item	16382	0	5200	verify special target before credit
+50	3761	census_spell_050_3761	Fine Leather Tunic	profession	165	0	14700	-
+51	6780	census_spell_051_6780	Wrath	class	11	0	4200	-
+52	3977	census_spell_052_3977	Crude Scope	profession	202	0	10200	-
+53	18439	census_spell_053_18439	Brightcloth Pants	profession	197	0	62200	-
+54	19878	census_spell_054_19878	Track Demons	class	3	-1	2200	-
+55	26439	census_spell_055_26439	Schematic: Large Green Rocket Cluster	item	21734	0	5200	verify skill 202 >= 275
+56	19157	census_spell_056_19157	Pattern: Green Dragonscale Breastplate	item	15726	0	5200	verify skill 165 >= 260
+57	19187	census_spell_057_19187	Pattern: Wicked Leather Headband	item	15744	0	5200	verify skill 165 >= 280
+58	20069	census_spell_058_20069	Formula: Enchant Shield - Greater Stamina	item	16217	0	5200	verify skill 333 >= 265
+59	8972	census_spell_059_8972	Maul	class	11	0	4200	-
+60	18452	census_spell_060_18452	Mooncloth Circlet	profession	197	0	62200	-
+61	21944	census_spell_061_21944	Pattern: Gloves of the Greatfather	item	17722	0	5200	verify skill 165 >= 190
+62	18563	census_spell_062_18563	Ritual: Mooncloth	item	14526	0	5200	verify skill 197 >= 250
+63	23248	census_spell_063_23248	Great Gray Kodo	item	18795	-1	5200	verify skill 762 >= 150
+64	9472	census_spell_064_9472	Flash Heal	class	5	0	3700	-
+65	2169	census_spell_065_2169	Dark Leather Tunic	profession	165	0	14700	-
+66	18809	census_spell_066_18809	Pyroblast	class	8	12000	20200	-
+67	15255	census_spell_067_15255	Mechanical Repair Kit	profession	202	0	10200	-
+68	9785	census_spell_068_9785	Blacksmithing	profession	164	0	2200	skill training effect, verify ordinary player initiation
+69	26407	census_spell_069_26407	Festive Red Pant Suit	profession	197	0	47200	-
+70	2944	census_spell_070_2944	Devouring Plague	class	5	24000	26200	-
+71	11349	census_spell_071_11349	Armor	item	8951	3600000	3602200	-
+72	10300	census_spell_072_10300	Retribution Aura	class	2	-1	2200	-
+73	26427	census_spell_073_26427	Large Green Rocket Cluster	profession	202	0	7325	-
+74	9933	census_spell_074_9933	Heavy Mithril Pants	profession	164	0	62200	-
+75	21149	census_spell_075_21149	Egg Nog	item	17198	18000	20200	-
+76	6129	census_spell_076_6129	Conjure Food	class	8	0	5200	-
+77	20269	census_spell_077_20269	Enchanted Gaea Seed	item	16208	0	7200	schema 3 UseItem has no gameobject selector; verify special target before credit
+78	1244	census_spell_078_1244	Power Word: Fortitude	class	5	1800000	1802200	-
+79	10201	census_spell_079_10201	Arcane Explosion	class	8	0	2200	-
+80	9752	census_spell_080_9752	Rip	class	11	12000	14200	check combo count and Rip ticks
+81	8131	census_spell_081_8131	Mana Burn	class	5	0	5200	-
+82	26677	census_spell_082_26677	Cure Poison	item	3386	0	2200	-
+83	7651	census_spell_083_7651	Drain Life	class	9	5000	7200	-
+84	26265	census_spell_084_26265	Create Elune Stone	item	21540	0	6200	-
+85	1123	census_spell_085_1123	Ritual of Doom	item	4213	0	5200	-
+86	13554	census_spell_086_13554	Serpent Sting	class	3	15000	17200	-
+87	23712	census_spell_087_23712	Pattern: Dawn Treaders	item	19328	0	5200	verify skill 165 >= 290
+88	10005	census_spell_088_10005	Dazzling Mithril Rapier	profession	164	0	62200	-
+89	3502	census_spell_089_3502	Green Iron Helm	profession	164	0	27200	-
+90	12083	census_spell_090_12083	Stormcloth Headband	profession	197	0	62200	-
+91	9972	census_spell_091_9972	Ornate Mithril Breastplate	profession	164	0	62200	-
+92	8334	census_spell_092_8334	Practice Lock	profession	202	0	10200	-
+93	14752	census_spell_093_14752	Divine Spirit	class	5	1800000	1802200	-
+94	20431	census_spell_094_20431	Tainted Blood	item	16386	0	5200	verify special target before credit
+95	18805	census_spell_095_18805	Recombobulate	item	4381	0	2200	verify skill 202 >= 140
+96	23246	census_spell_096_23246	Purple Skeletal Warhorse	item	18791	-1	5200	verify skill 762 >= 150
+97	18497	census_spell_097_18497	Pattern: Runecloth Boots	item	14488	0	5200	verify skill 197 >= 280
+98	7931	census_spell_098_7931	Heavy Silk Bandage	item	16112	0	5200	verify skill 129 >= 180
+99	20709	census_spell_099_20709	Arcanite Skeleton Key	item	15872	0	7200	verify skill 164 >= 275; verify special target before credit
+100	10600	census_spell_100_10600	Nature Resistance Totem	class	7	120000	122200	-

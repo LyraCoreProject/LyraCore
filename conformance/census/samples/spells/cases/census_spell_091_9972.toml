@@ -1,0 +1,105 @@
+schema_version = 3
+id = "census_spell_091_9972"
+behavior = "spell_cast_kinds"
+
+[opening]
+window_ms = 1000
+
+[rules]
+time_tolerance_ms = 100
+wall_clock_tolerance_ms = 2000
+
+[rules.character_scope]
+name = "fixture_object_updates"
+reason = "Compare every field on every object in order, allowing different packet batching."
+all_objects = true
+packets = []
+
+[[fixtures]]
+verb = "character"
+name = "Censusdn"
+race = "human"
+class = "warrior"
+level = 60
+at = { map = 1, x = 16222.1, y = 16252.1, z = 12.5872, orientation = 0.0 }
+
+[[fixtures]]
+verb = "gameobject"
+id = "focus"
+entry = 1744
+offset = 2.0
+
+[[fixtures]]
+verb = "spell"
+spell_id = 9785
+
+[[fixtures]]
+verb = "spell"
+spell_id = 9972
+
+[[fixtures]]
+verb = "item"
+id = "item_3860"
+entry = 3860
+count = 16
+
+[[fixtures]]
+verb = "item"
+id = "item_6037"
+entry = 6037
+count = 6
+
+[[fixtures]]
+verb = "item"
+id = "item_7077"
+entry = 7077
+count = 1
+
+[[fixtures]]
+verb = "item"
+id = "item_7966"
+entry = 7966
+count = 1
+
+[[fixtures]]
+verb = "item"
+id = "item_5956"
+entry = 5956
+count = 1
+
+[[steps]]
+id = "cast"
+send = { opcode = "CMSG_CAST_SPELL", spell_id = 9972 }
+[steps.checkpoint]
+window_ms = 62200
+replies = [305, 304, 306, 313, 314, 358, 378, 815]
+broadcasts = [
+  { opcode = 169, stream = "values" },
+  { opcode = 330, stream = "swings" },
+  { opcode = 590, stream = "periodic" },
+  { opcode = 592, stream = "damage" },
+  { opcode = 336, stream = "healing" },
+  { opcode = 316, stream = "reaction" },
+  { opcode = 588, stream = "execute" },
+  { opcode = 324, stream = "stop" },
+  { opcode = 782, stream = "death" },
+  { opcode = 221, stream = "death" },
+]
+expect = [
+  { opcode = 306, path = ["spell"], value = { type = "unsigned", value = 9972 }, count = 1 },
+  { opcode = 358, path = ["entry"], value = { type = "unsigned", value = 7935 }, count = 1 },
+]
+
+[[steps]]
+id = "refuse_spent_materials"
+send = { opcode = "CMSG_CAST_SPELL", spell_id = 9972 }
+[steps.checkpoint]
+window_ms = 1500
+replies = [304]
+broadcasts = [
+  { opcode = 169, stream = "values" },
+]
+expect = [
+  { opcode = 304, path = ["spell"], value = { type = "unsigned", value = 9972 }, count = 1 },
+  { opcode = 304, path = ["result"], value = { type = "unsigned", value = 2 }, count = 1 },
+]

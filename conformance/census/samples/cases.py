@@ -3,7 +3,7 @@ import csv
 import json
 from collections import Counter
 
-from frames import ROOT, db, draw, items, latest, spell_frame, spells
+from frames import ROOT, db, draw, spell_frame, spells, items
 
 ACTORS = {1: ("human", "warrior"), 2: ("human", "paladin"), 3: ("nightelf", "hunter"),
           4: ("human", "rogue"), 5: ("human", "priest"), 7: ("orc", "shaman"),
@@ -30,8 +30,9 @@ def step(key, request, ms, replies, checks=(), logs=(169,)):
         text += "," + request.split(",", 1)[1]
     text += f' }}\n[steps.checkpoint]\nwindow_ms = {ms}\nreplies = {replies}\n'
     if logs:
+        streams = logs if isinstance(logs, dict) else LOGS
         text += "broadcasts = [\n" + "".join(
-            f'  {{ opcode = {op}, stream = "{LOGS[op]}" }},\n' for op in logs) + "]\n"
+            f'  {{ opcode = {op}, stream = "{streams[op]}" }},\n' for op in logs) + "]\n"
     if checks:
         text += "expect = [\n" + "".join(
             f'  {{ opcode = {op}, path = {json.dumps(path.split("."))}, value = {{ type = "unsigned", value = {value} }}, count = 1 }},\n'
@@ -119,7 +120,7 @@ def spell_case(name, index, entry, kind, src):
         actor = {25974: ACTORS[4], 24352: ACTORS[3], 19699: ACTORS[3],
                  20427: ACTORS[9], 20431: ACTORS[9], 1123: ACTORS[9],
                  23248: ("tauren", "warrior"), 23246: ("undead", "warrior")}.get(entry, actor)
-        fixtures += item(src, 1)
+        fixtures += item(src, max(1, gear.pop(src, 0)))
         slot = 23 + db.execute("select count(*) from playercreateinfo_item where race=? and class=? and itemid in (select entry from item_template where inventory_type=0)",
                                ({"human": 1, "nightelf": 4, "undead": 5, "tauren": 6}[actor[0]],
                                 {"warrior": 1, "hunter": 3, "rogue": 4, "warlock": 9}[actor[1]])).fetchone()[0]
@@ -136,6 +137,22 @@ def spell_case(name, index, entry, kind, src):
         use = f"USE_ITEM, bag = 255, slot = {slot}, spell_slot = "
         before += step("refuse_unused_effect", use + "4", 1000, [274], [(274, "reason", 23)])
         request = use + "0"
+        if entry == 20709:
+            fixtures += item(5758, 1)
+            request += ', item_target = "item_5758"'
+        if entry in (20427, 20431):
+            known.add(691)
+            gear[6265] += 1
+            before += success("summon_felhunter", cast(691), 691, 12000)
+        if entry == 19699:
+            fixtures += spawn(2043, 8)
+            notes.append("schema 3 UseItem has no unit selector")
+        if target == 23:
+            obj_id = {17432: 176346, 13484: 160840, 6805: 16393, 20269: 177929}[entry]
+            fixtures += spawn(obj_id, 2, "gameobject", "objective")
+            notes.append("schema 3 UseItem has no gameobject selector")
+        if entry == 24733:
+            notes.append("needs another party member, outside solo scope")
         if entry == 18234:
             before += posture(1)
         if obj["map_bound"] or obj["area_bound"]:
@@ -148,11 +165,26 @@ def spell_case(name, index, entry, kind, src):
         known.add(entry)
         if entry == 2944:
             actor = ("undead", "priest")
-        if target == 6 or entry == 10201:
+        if entry == 25997:
+            # Eye for an Eye is a retaliation proc. Never teach the proc directly.
+            known.remove(entry)
+            known.update((9799, 20271, 20289))
+            fixtures += spawn(6199, 7)
+        elif target == 6 or entry in (10201, 6364, 6390):
             fixtures += spawn(10400 if entry == 8131 else 1813, 12 if src == 3 else 3)
         request = cast(entry, TARGET if target == 6 else SELF if target == 21 else None)
         reject = [(304, "spell", entry), (304, "result", 2)]
-        if kind == "profession" and any(s[f"reagent{j}"] for j in range(1, 9)):
+        if entry in (20282, 25997):
+            known.discard(entry)
+            known.update((20289, 20271))
+            request = cast(20271, TARGET)
+            before += step("refuse_without_seal", request, 1500, [304],
+                           [(304, "spell", 20271), (304, "result", 2)])
+            before += success("seal", cast(20289), 20289, 1800)
+            if entry == 25997:
+                window = 30000
+                notes.append("require incoming spell crit and Eye for an Eye retaliation")
+        elif kind == "profession" and any(s[f"reagent{j}"] for j in range(1, 9)):
             after += step("refuse_spent_materials", request, 1500, [304], reject)
         elif target == 6:
             before += step("refuse_self", cast(entry, SELF), 1200, [304], reject)
@@ -163,12 +195,32 @@ def spell_case(name, index, entry, kind, src):
             before += step("refuse_during_cooldown", request, 1800, [304], reject)
         else:
             before += posture(1) + step("refuse_seated", request, 1000, [304], reject) + posture(0)
+        if entry == 5246:
+            gear[5633] = 1
+            before += success("gain_rage", "USE_ITEM, bag = 255, slot = 25, spell_slot = 0",
+                              6613, 1800)
+        if entry == 8972:
+            known.update((5487, 5229, 17061))
+            before += success("bear", cast(5487), 5487, 1800)
+            before += success("gain_rage", cast(5229), 5229, 6500)
+            before += step("attack", f"ATTACKSWING, target = {TARGET}", 500, [323], (), LOGS)
+            window = 4200
+        if entry == 9752:
+            known.update((768, 17061, 1082))
+            before += success("cat", cast(768), 768, 8000)
+            before += success("combo", cast(1082, TARGET), 1082, 2000)
+            notes.append("check combo count and Rip ticks")
+        if entry == 9785:
+            notes.append("skill training effect, verify ordinary player initiation")
     for spell in sorted(known):
         fixtures += learn(spell)
     for material, count in gear.items():
         fixtures += item(material, count)
     checks = [(358, "entry", s["effectItemType1"])] if s["effect1"] == 24 else []
-    body = success("cast", request, entry, min(window, 175000), checks)
+    if entry in (20282, 25997):
+        checks.append((592, "spell", entry))
+    body = success("cast", request, 20271 if entry in (20282, 25997) else entry,
+                   min(window, 175000), checks)
     remaining = window - 175000
     part = 0
     while remaining > 0:

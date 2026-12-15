@@ -1,0 +1,160 @@
+schema_version = 3
+id = "census_creature_046_2650"
+behavior = "kill_experience"
+
+[opening]
+window_ms = 1000
+
+[rules]
+time_tolerance_ms = 100
+wall_clock_tolerance_ms = 2000
+
+[rules.character_scope]
+name = "fixture_object_updates"
+reason = "Compare every field on every object in order, allowing different packet batching."
+all_objects = true
+packets = []
+
+[[fixtures]]
+verb = "character"
+name = "Censusfq"
+race = "human"
+class = "warlock"
+level = 44
+at = { map = 1, x = 16222.1, y = 16252.1, z = 12.5872, orientation = 0.0 }
+
+[[fixtures]]
+verb = "creature"
+id = "victim"
+entry = 2650
+offset = 2.0
+
+[[fixtures]]
+verb = "spell"
+spell_id = 11707
+
+[[fixtures]]
+verb = "spell"
+spell_id = 18761
+
+[[fixtures]]
+verb = "spell"
+spell_id = 11659
+
+[[steps]]
+id = "aggro"
+send = { opcode = "CMSG_CAST_SPELL", spell_id = 11707, target = { fixture = "victim" } }
+[steps.checkpoint]
+window_ms = 2000
+replies = [305, 304, 306]
+broadcasts = [
+  { opcode = 169, stream = "values" },
+  { opcode = 330, stream = "swings" },
+  { opcode = 590, stream = "periodic" },
+  { opcode = 592, stream = "damage" },
+  { opcode = 336, stream = "healing" },
+  { opcode = 316, stream = "reaction" },
+  { opcode = 588, stream = "execute" },
+  { opcode = 324, stream = "stop" },
+  { opcode = 782, stream = "death" },
+  { opcode = 221, stream = "death" },
+  { opcode = 150, stream = "chat" },
+  { opcode = 311, stream = "duration" },
+  { opcode = 323, stream = "attack" },
+  { opcode = 781, stream = "combat" },
+  { opcode = 766, stream = "speed" },
+  { opcode = 337, stream = "energize" },
+  { opcode = 313, stream = "channel" },
+  { opcode = 314, stream = "channel" },
+]
+expect = [
+  { opcode = 306, path = ["spell"], value = { type = "unsigned", value = 11707 }, count = 1 },
+]
+
+[[steps]]
+id = "pressure"
+send = { opcode = "CMSG_CAST_SPELL", spell_id = 11659, target = { fixture = "victim" } }
+[steps.checkpoint]
+window_ms = 8000
+replies = [305, 304, 306]
+broadcasts = [
+  { opcode = 169, stream = "values" },
+  { opcode = 330, stream = "swings" },
+  { opcode = 590, stream = "periodic" },
+  { opcode = 592, stream = "damage" },
+  { opcode = 336, stream = "healing" },
+  { opcode = 316, stream = "reaction" },
+  { opcode = 588, stream = "execute" },
+  { opcode = 324, stream = "stop" },
+  { opcode = 782, stream = "death" },
+  { opcode = 221, stream = "death" },
+  { opcode = 150, stream = "chat" },
+  { opcode = 311, stream = "duration" },
+  { opcode = 323, stream = "attack" },
+  { opcode = 781, stream = "combat" },
+  { opcode = 766, stream = "speed" },
+  { opcode = 337, stream = "energize" },
+  { opcode = 313, stream = "channel" },
+  { opcode = 314, stream = "channel" },
+]
+expect = [
+  { opcode = 306, path = ["spell"], value = { type = "unsigned", value = 11659 }, count = 1 },
+]
+
+[[steps]]
+id = "death"
+send = { opcode = "CMSG_CAST_SPELL", spell_id = 18761, target = { fixture = "victim" } }
+[steps.checkpoint]
+window_ms = 2000
+replies = [305, 304, 306, 815, 501, 464]
+broadcasts = [
+  { opcode = 169, stream = "values" },
+  { opcode = 330, stream = "swings" },
+  { opcode = 590, stream = "periodic" },
+  { opcode = 592, stream = "damage" },
+  { opcode = 336, stream = "healing" },
+  { opcode = 316, stream = "reaction" },
+  { opcode = 588, stream = "execute" },
+  { opcode = 324, stream = "stop" },
+  { opcode = 782, stream = "death" },
+  { opcode = 221, stream = "death" },
+  { opcode = 150, stream = "chat" },
+  { opcode = 311, stream = "duration" },
+  { opcode = 323, stream = "attack" },
+  { opcode = 781, stream = "combat" },
+  { opcode = 766, stream = "speed" },
+  { opcode = 337, stream = "energize" },
+  { opcode = 313, stream = "channel" },
+  { opcode = 314, stream = "channel" },
+]
+expect = [
+  { opcode = 306, path = ["spell"], value = { type = "unsigned", value = 18761 }, count = 1 },
+  { opcode = 815, path = ["spell"], value = { type = "unsigned", value = 18761 }, count = 1 },
+  { opcode = 464, path = ["kind"], value = { type = "unsigned", value = 0 }, count = 1 },
+]
+
+[[steps]]
+id = "loot"
+send = { opcode = "CMSG_LOOT", target = { fixture = "victim" } }
+[steps.checkpoint]
+window_ms = 1200
+replies = [352, 353]
+broadcasts = [
+  { opcode = 169, stream = "values" },
+]
+expect = [
+  { opcode = 352, path = ["loot_type"], value = { type = "unsigned", value = 1 }, count = 1 },
+]
+
+[[steps]]
+id = "release"
+send = { opcode = "CMSG_LOOT_RELEASE", target = { fixture = "victim" } }
+[steps.checkpoint]
+window_ms = 1000
+replies = [353]
+broadcasts = [
+  { opcode = 169, stream = "values" },
+]
+expect = [
+  { opcode = 353, path = ["result"], value = { type = "unsigned", value = 1 }, count = 1 },
+]
