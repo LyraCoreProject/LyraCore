@@ -69,3 +69,9 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_GHOST (https://samwhosung.github.io/benilla-re/op/0x1e5.html), MSG_DELAY_GHOST_TELEPORT (https://samwhosung.github.io/benilla-re/op/0x32e.html)."
+
+[[known_gaps]]
+description = "A second resurrection cast logs a target in SMSG_SPELLLOGEXECUTE even when the pending offer prevents any new request. Both resurrection effects return before adding an execute log for a duplicate."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_character_effect"
+evidence = "vmangos d9173eca SpellEffects.cpp:255-266 and 5238-5252"
