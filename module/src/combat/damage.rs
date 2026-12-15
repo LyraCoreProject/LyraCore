@@ -771,7 +771,8 @@ pub(crate) fn apply_hit(
             dmg as f32,
             hit.crit,
         );
-        if !weapon && !indirect {
+        // A periodic tick adds threat but does not repeat the cast's AttackedBy.
+        if !weapon && !indirect && !periodic {
             crate::spell::arm_spell_retaliation(ctx, attacker_guid, target_guid);
         }
     }

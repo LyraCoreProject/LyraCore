@@ -7,7 +7,7 @@ use super::{
     melizza, miran,
     presentation::{apply_relay_faction, apply_relay_npc_flags, apply_relay_stand_state},
     quest_escorts, remtravel, rinji, tapoke, thousand_needles,
-    tick::game_creature_spline,
+    tick::{game_creature_spline, CreaturePathPoint},
     torek, volcor,
 };
 use crate::encounter::dungeons::dialogue;
@@ -79,6 +79,8 @@ pub struct IgnatzEscort {
     pub remaining_summons: u8,
     #[default(1000u64)]
     pub range_check_ms: u64,
+    #[default(None::<CreaturePathPoint>)]
+    pub destination: Option<CreaturePathPoint>,
 }
 crate::outside_table_catalog!(game_ignatz_escort);
 
@@ -209,6 +211,7 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
         player,
         quest,
         next: 0,
+        destination: None,
         elapsed_ms: 0,
         summons: None,
         last_ms: crate::time::now_ms(ctx),
@@ -517,7 +520,12 @@ fn advance(
     let mut leg = ctx.db.game_creature_spline().guid().find(unit.guid);
     if !crate::world::leg_in_flight(unit, leg.as_ref(), now) {
         let at = crate::world::position_on_leg(unit, leg.as_ref(), now);
-        if (at.x - to.0).hypot(at.y - to.1) <= 0.5 {
+        // MovementInform completes a launched point, including repeated points
+        // and paths that navigation ended short of the requested coordinates.
+        if row.destination.take().is_some_and(|end| {
+            lyracore_shared::movement_path::distance((at.x, at.y, at.z), (end.x, end.y, end.z))
+                <= 0.5
+        }) {
             reached(ctx, unit, row);
             return wait_before(path, row.next);
         }
@@ -548,7 +556,16 @@ fn advance(
             spacetimedb::log::warn!("Escort {} waypoint {}: {error}", unit.entry, row.next);
             return 1000;
         }
+        let previous = leg.map(|spline| spline.spline_id);
         leg = ctx.db.game_creature_spline().guid().find(unit.guid);
+        row.destination = leg
+            .as_ref()
+            .filter(|spline| spline.scripted_point && Some(spline.spline_id) != previous)
+            .map(|spline| CreaturePathPoint {
+                x: spline.dx,
+                y: spline.dy,
+                z: spline.dz,
+            });
     }
     leg.map_or(1000, |leg| {
         (leg.start_micros + u64::from(leg.dur_ms) * 1000)
