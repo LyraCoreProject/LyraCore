@@ -18,6 +18,7 @@ pub(crate) struct Pass {
     pub(crate) object_health: Vec<u64>,
     pub(crate) object_credit:
         std::collections::BTreeMap<u64, lyracore_protocol::codec::update_mask::UpdateMaskValues>,
+    pub(crate) depleted_chests: Vec<u64>,
     pub(crate) activations: Vec<crate::native::object::Activation>,
     depth: u32,
     opened_at: Timestamp,
@@ -64,6 +65,7 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
                     object_hit_depth: 0,
                     object_health: Vec::new(),
                     object_credit: Default::default(),
+                    depleted_chests: Vec::new(),
                     activations: Vec::new(),
                     depth: 1,
                     opened_at: ctx.timestamp,
@@ -94,6 +96,7 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
             (
                 std::mem::take(&mut pass.combat_entries),
                 std::mem::take(&mut pass.following_pets),
+                std::mem::take(&mut pass.depleted_chests),
                 std::mem::take(&mut pass.activations),
                 std::mem::take(&mut pass.object_health),
                 std::mem::take(&mut pass.object_credit),
@@ -102,7 +105,9 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
     })
     .flatten();
     drop(exit);
-    if let Some((combat_entries, pets, activations, health, object_credit)) = pending {
+    if let Some((combat_entries, pets, depleted_chests, activations, health, object_credit)) =
+        pending
+    {
         for guid in combat_entries {
             crate::native::visibility::send_combat_entry(ctx, guid);
         }
@@ -119,6 +124,9 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
         }
         for (owner, fields) in object_credit {
             crate::native::quest::send_log_fields(ctx, owner, &fields);
+        }
+        for guid in depleted_chests {
+            crate::gameobject::finish_depleted_chest(ctx, guid);
         }
         for activation in activations {
             activation.send(ctx);
