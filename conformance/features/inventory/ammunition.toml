@@ -35,3 +35,9 @@ symbol = "WorldSession::HandleSetAmmoOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "New characters leave their starting bags and ammunition in the backpack, displacing later items even when the outfit supplies a matching quiver or ammo pouch."
+path = "module/src/items/ops.rs"
+symbol = "grant_starter_item"
+evidence = "https://github.com/vmangos/core/blob/d9173eca/src/game/Objects/Player.cpp#L531-L575"
