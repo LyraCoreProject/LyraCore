@@ -3075,12 +3075,6 @@ function = "distract_faces_a_player_without_installing_creature_movement"
 rung = "durable_module"
 
 [[known_gaps]]
-description = "Aura 103 (eight spells including Fade) scales future threat instead of temporarily changing existing hostile references by a flat amount and restoring that amount on removal."
-path = "module/src/threat.rs"
-symbol = "temporary_threat"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Threat/HostileRefManager.cpp"
-
-[[known_gaps]]
 description = "Aura 10 (40 spells) loses the school mask and adds percentages. Righteous Fury raises physical threat and Salvation stacks additively with stances instead of multiplying."
 path = "module/src/threat.rs"
 symbol = "school_threat"

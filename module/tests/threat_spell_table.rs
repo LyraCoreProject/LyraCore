@@ -363,9 +363,9 @@ fn a_buffs_table_threat_is_split_among_the_creatures_fighting_its_target() {
     assert_eq!(healing.paladin_threat(), [Some(FORTITUDE_THREAT / 2); 2]);
 }
 
-fn threat_aura(shard: &Standalone, id: u32, field: u8, schools: u8, points: i32) {
+fn threat_aura(shard: &Standalone, id: u32, name: &str, field: u8, schools: u8, points: i32) {
     use lyracore_shared::spell::taxonomy::{A_MOD_COMBAT, P_COMBAT_FIELD, T_SELF};
-    spell(shard, id, "Threat aura", false);
+    spell(shard, id, name, false);
     shard.insert_row(
         "game_spell_effect",
         &[
@@ -394,7 +394,7 @@ fn fade_temporarily_reduces_only_existing_references_and_preserves_new_threat() 
         shard.assert_call("debug_add_threat", &[&unit.to_string(), "1", amount]);
     };
     gain(first, "100");
-    threat_aura(&shard, 586, COMBAT_TEMPORARY_THREAT, 0, -55);
+    threat_aura(&shard, 586, "Fade", COMBAT_TEMPORARY_THREAT, 0, -55);
     assert_eq!(threat(&shard, first, PLAYER), Some(45));
     gain(first, "20");
     gain(second, "40");
@@ -410,8 +410,23 @@ fn righteous_fury_multiplies_salvation_only_for_holy_threat() {
     use lyracore_shared::spell::taxonomy::COMBAT_THREAT;
     let shard = stage("school-threat");
     let target = wolf(&shard);
-    threat_aura(&shard, 25780, COMBAT_THREAT, 2, 60);
-    threat_aura(&shard, 1038, COMBAT_THREAT, 127, -30);
+    threat_aura(&shard, 25780, "Righteous Fury", COMBAT_THREAT, 2, 60);
+    threat_aura(
+        &shard,
+        1038,
+        "Blessing of Salvation",
+        COMBAT_THREAT,
+        127,
+        -30,
+    );
+    // Two copies of the same placeholder name cause rank replacement before the hit.
+    for (id, mask) in [(25780, "2"), (1038, "127")] {
+        let rows = shard.query_rows(&format!(
+            "SELECT eff_p1 FROM game_aura WHERE target_guid = {PLAYER} AND spell_id = {id}"
+        ));
+        assert_eq!(rows.len(), 1, "missing threat aura {id}");
+        assert_eq!(rows[0]["eff_p1"], mask);
+    }
     shard.assert_call("debug_add_threat", &[&target.to_string(), "1", "100"]);
     assert_eq!(threat(&shard, target, PLAYER), Some(70));
     debuff(&shard, FIXTURE_CURSE, "Holy threat");
