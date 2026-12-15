@@ -1035,3 +1035,196 @@ fn a_wild_object_is_removed_only_by_an_activation_whose_effect_mask_allows_it() 
     shard.assert_call("debug_force_cast", &["1", "5094001"]);
     assert_eq!(active(), 0);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn creature_casts_keep_one_pet_and_place_wild_guardian_and_object_summons() {
+    use lyracore_shared::spell::taxonomy::{P_ENTRY, P_GAMEOBJECT_ENTRY};
+    let mut shard = Standalone::start("creature-template-summons");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.clear_schedule("game_creature_move_schedule");
+    shard.clear_schedule("game_melee_schedule");
+    let owner = spawn_wolf(&shard);
+    let cast =
+        |id: u32| shard.assert_call("debug_force_cast", &[&owner.to_string(), &id.to_string()]);
+    let owned = || {
+        shard.query_rows(&format!("SELECT guid, level, faction_template FROM game_world_entity WHERE owner_guid = {owner}"))
+    };
+    world_effect(&shard, 3612, 28, TEST_WOLF_ENTRY, P_ENTRY);
+    cast(3612);
+    let first = owned();
+    assert_eq!(first.len(), 1);
+    let caster = entity(&shard, owner);
+    assert_eq!(first[0]["level"], caster["level"]);
+    assert_eq!(first[0]["faction_template"], caster["faction_template"]);
+    cast(3612);
+    assert_eq!(owned(), first);
+    world_effect(&shard, 3107, 42, TEST_WOLF_ENTRY, P_ENTRY);
+    cast(3107);
+    assert_eq!(owned().len(), 2);
+    let wild = || {
+        shard.query_rows(&format!("SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY} AND owner_guid = 0")).len()
+    };
+    let before = wild();
+    world_effect(&shard, 3428, 41, TEST_WOLF_ENTRY, P_ENTRY);
+    cast(3428);
+    assert_eq!(wild(), before + 1);
+    world_effect(&shard, 6464, 76, 181247, P_GAMEOBJECT_ENTRY);
+    cast(6464);
+    assert_eq!(shard.query_rows("SELECT guid FROM game_gameobject WHERE template_entry = 181247 AND despawned = false").len(),1);
+}
+
+fn creature_spell_stage(name: &str) -> (Standalone, u64) {
+    let mut shard = Standalone::start(name);
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.clear_schedule("game_creature_move_schedule");
+    shard.clear_schedule("game_melee_schedule");
+    let caster = spawn_wolf(&shard);
+    (shard, caster)
+}
+
+fn location_mode(shard: &Standalone, id: u32, mode: u8) {
+    shard.insert_row(
+        "game_spell_area_mode",
+        &[
+            ("id", &packed_spell_effect_id(id, 0)),
+            ("spell_id", &id),
+            ("mode", &mode),
+        ],
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn pull_faces_the_caster_but_consume_keeps_the_targets_facing() {
+    use lyracore_shared::spell::taxonomy::{P_RAW, T_TARGET_ENEMY};
+    let (shard, caster) = creature_spell_stage("creature-pull");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET orientation = 0 WHERE guid = {caster}"
+    ));
+    let x: f32 = support::number(&entity(&shard, caster), "x");
+    for (id, source, mode, delta, angle) in [
+        (15734, 43, 47, 5.0, std::f32::consts::PI),
+        (25371, 5, 48, -1.0, 0.75),
+    ] {
+        world_effect(&shard, id, source, 0, P_RAW);
+        location_mode(&shard, id, mode);
+        shard.assert_sql(&format!("UPDATE game_spell_effect SET target = {T_TARGET_ENEMY}, radius_yd = {} WHERE spell_id = {id}", f32::abs(delta)));
+        shard.assert_sql("UPDATE game_world_entity SET orientation = 0.75 WHERE guid = 1");
+        shard.assert_call(
+            "debug_force_cast_at",
+            &[&caster.to_string(), &id.to_string(), "1"],
+        );
+        let unit = entity(&shard, PLAYER);
+        let at: f32 = support::number(&unit, "x");
+        let facing: f32 = support::number(&unit, "orientation");
+        assert!(
+            (at - x - delta).abs() < 0.02 && (facing - angle).abs() < 0.01,
+            "{id} at {at} facing {facing}, caster at {x}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn eruption_activates_only_nearby_traps_and_fire_hits_players_around_each_trap() {
+    use lyracore_shared::spell::taxonomy::{P_RAW, T_AREA_ENEMY};
+    let (shard, caster) = creature_spell_stage("creature-eruption");
+    let (gx, gy) = lyracore_shared::spatial::grid_cell(100.0, 100.0);
+    let cell = lyracore_shared::spatial::grid_cell_id(gx, gy);
+    for guid in [PLAYER, caster] {
+        shard.assert_sql(&format!("UPDATE game_world_entity SET map_id = 0, x = 100, y = 100, z = 100, grid_x = {gx}, grid_y = {gy}, cell = {cell}, health = 1000, max_health = 1000 WHERE guid = {guid}"));
+    }
+    world_effect(&shard, 17731, 86, 5, P_RAW);
+    location_mode(&shard, 17731, 52);
+    world_effect(&shard, 7897, 7, 0, P_RAW);
+    shard.assert_sql("UPDATE game_spell_effect SET radius_yd = 13 WHERE spell_id = 17731");
+    shard.assert_sql(&format!("UPDATE game_spell_effect SET target = {T_AREA_ENEMY}, base_points = 100, radius_yd = 30 WHERE spell_id = 7897"));
+    for (entry, x) in [(176513u32, 101), (176514, 102), (176515, 120)] {
+        shard.assert_call(
+            "debug_spawn_gameobject",
+            &[
+                &entry.to_string(),
+                "6",
+                "10",
+                "0",
+                "0",
+                &x.to_string(),
+                "100",
+                "100",
+                "0",
+                "0",
+                "0",
+                "0",
+            ],
+        );
+        shard.insert_row(
+            "game_gameobject_trap",
+            &[
+                ("entry", &entry),
+                ("spell_id", &7897),
+                ("cooldown_secs", &0),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_script_target",
+            &[
+                ("id", &entry),
+                ("spell_id", &17731),
+                ("target_type", &0),
+                ("target_entry", &entry),
+            ],
+        );
+    }
+    shard.assert_call("debug_force_cast", &[&caster.to_string(), "17731"]);
+    assert_eq!(entity(&shard, PLAYER)["health"], "800");
+    assert_eq!(entity(&shard, caster)["health"], "1000");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn creature_blinks_forward_then_charges_the_selected_unit() {
+    use lyracore_shared::spell::taxonomy::{E_CHARGE, P_RAW, T_TARGET_ENEMY};
+    let (shard, caster) = creature_spell_stage("blink-charge");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET orientation = 0 WHERE guid = {caster}"
+    ));
+    let start: f32 = support::number(&entity(&shard, caster), "x");
+    world_effect(&shard, 29207, 29, 0, P_RAW);
+    location_mode(&shard, 29207, 47);
+    shard.assert_sql("UPDATE game_spell_effect SET radius_yd = 20 WHERE spell_id = 29207");
+    shard.assert_call("debug_force_cast", &[&caster.to_string(), "29207"]);
+    let end: f32 = support::number(&entity(&shard, caster), "x");
+    assert!(
+        (end - start - 20.0).abs() < 0.02,
+        "blink from {start} to {end}"
+    );
+    insert_spell(&shard, 19196, "Surge", 0);
+    insert_effect(
+        &shard,
+        19196,
+        0,
+        E_CHARGE.into(),
+        1,
+        T_TARGET_ENEMY.into(),
+        0,
+    );
+    shard.assert_sql(
+        "UPDATE game_spell SET range_yd = 40, is_negative = true WHERE spell_id = 19196",
+    );
+    shard.assert_call("debug_force_cast_at", &[&caster.to_string(), "19196", "1"]);
+    assert_eq!(
+        shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_creature_spline WHERE guid = {caster}"
+            ))
+            .len(),
+        1
+    );
+}

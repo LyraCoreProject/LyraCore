@@ -200,8 +200,19 @@ fn check_routes(roots: fn(&Connection, &Path) -> BTreeSet<u32>, routes: &str) {
                 }
                 if row.kind == E_SCRIPTED && row.p1 == effect {
                     let handled = match effect {
+                        5 | 43 => row.target == T_TARGET_ENEMY,
+                        29 => row.target == T_SELF && row.radius_yd > 0.0,
+                        111 => {
+                            row.target == T_TARGET_ENEMY
+                                && row.p0_kind == lyracore_shared::spell::taxonomy::P_RAW
+                        }
+                        123 => {
+                            row.p0 > 0
+                                && row.target == lyracore_shared::spell::taxonomy::T_TARGET_ALLY
+                        }
+                        7 => row.target == lyracore_shared::spell::taxonomy::T_AREA_ENEMY,
                         34 => row.target == T_SELF && row.p0 > 0 && row.p0_kind == P_ITEM_ENTRY,
-                        41 | 42 | 112 => {
+                        28 | 41 | 42 | 112 => {
                             row.p0 > 0
                                 && row.p0_kind == P_ENTRY
                                 && matches!(row.target, T_SELF | T_TARGET_ENEMY)
@@ -210,7 +221,7 @@ fn check_routes(roots: fn(&Connection, &Path) -> BTreeSet<u32>, routes: &str) {
                         76 => {
                             row.target == T_SELF && row.p0 > 0 && row.p0_kind == P_GAMEOBJECT_ENTRY
                         }
-                        86 => row.target == T_SELF && matches!(row.p0, 1..=5 | 8 | 15),
+                        86 => row.target == T_SELF && matches!(row.p0, 1..=5 | 8 | 12 | 15),
                         95 => row.target == T_TARGET_ANY,
                         _ => false,
                     };

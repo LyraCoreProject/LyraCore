@@ -866,12 +866,24 @@ fn launch_messages(
         GoTargets::Units { reflect_result, .. } => *reflect_result,
         _ => crate::spell::CAST_MISS_NONE,
     };
-    // DuelHandler casts Beg on the loser with an explicit unit target.
+    // SpellCaster::CastSpell(Unit*) selects even the caster explicitly. A client
+    // self-cast uses TARGET_FLAG_SELF. The settled hit list is independent.
+    let selected_self = triggered
+        && row.target_guid != 0
+        && row.target_guid == row.caster_guid
+        && matches!(
+            go_targets,
+            GoTargets::Unit
+                | GoTargets::Units {
+                    ground_point: None,
+                    ..
+                }
+        );
     let mut go = spell_go(row, ammo, go_targets);
     if let Some(item) = cast_item {
         go.cast_item = Guid::new(item);
     }
-    if triggered && row.spell_id == crate::duel::BEG_SPELL && row.target_guid == row.caster_guid {
+    if selected_self {
         go.targets = codec::explicit_unit_targets(row.caster_guid);
     }
     out.push((EventAudience::Everyone, go_packet(go, reflect_result)));
@@ -1339,6 +1351,30 @@ mod tests {
         assert_eq!(packets[0].1.opcode, 0x0132);
         assert!(matches!(packets[0].0, EventAudience::Everyone));
         assert_eq!(&packets[0].1.body[20..], &[2, 0, 1, 1]);
+    }
+
+    #[test]
+    fn explicit_triggered_self_targets_keep_the_unit_mask_and_hit() {
+        let row = event();
+        for triggered in [true, false] {
+            let targets = GoTargets::Units {
+                results: vec![(row.caster_guid, None)],
+                reflect_result: crate::spell::CAST_MISS_NONE,
+                ground_point: None,
+            };
+            let packets = launch_messages(&row, None, targets, triggered, None);
+            let go = &packets.last().unwrap().1.body;
+            assert_eq!(go[10], 1);
+            assert_eq!(&go[11..19], &row.caster_guid.to_le_bytes());
+            assert_eq!(
+                &go[20..],
+                if triggered {
+                    &[2, 0, 1, 1][..]
+                } else {
+                    &[0, 0][..]
+                }
+            );
+        }
     }
 
     #[test]

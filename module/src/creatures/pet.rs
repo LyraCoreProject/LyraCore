@@ -1153,15 +1153,43 @@ pub(crate) fn summon_pet(ctx: &ReducerContext, caster_guid: u64, entry: u32, spe
     };
     super::hunter_pet::delete_replaced_hunter_pet(ctx, caster_guid);
     despawn_pets(ctx, caster_guid);
+    create_pet(
+        ctx,
+        &caster,
+        entry,
+        spell_id,
+        crate::world::position(ctx, &caster).pose(),
+    );
+}
+
+// EffectSummon (28) cannot replace the caster's existing pet.
+pub(crate) fn summon_if_empty(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    entry: u32,
+    spell_id: u32,
+    pose: [f32; 4],
+) -> Option<u64> {
+    if summoned_pet(ctx, caster.guid).is_some() {
+        return None;
+    }
+    create_pet(ctx, caster, entry, spell_id, pose);
+    summoned_pet(ctx, caster.guid).map(|pet| pet.guid)
+}
+
+fn create_pet(ctx: &ReducerContext, caster: &WorldEntity, entry: u32, spell_id: u32, at: [f32; 4]) {
+    let caster_guid = caster.guid;
+    let entities = ctx.db.game_world_entity();
     match ctx.db.game_creature_template().entry().find(entry) {
         Some(tmpl) => {
-            let at = crate::world::position(ctx, &caster).pose();
-            let mut pet = build_pet_entity(ctx, &caster, &tmpl, at, 0);
+            let mut pet = build_pet_entity(ctx, caster, &tmpl, at, 0);
             super::pet_stats::take_level(ctx, &mut pet, PetKind::Summoned, caster.level);
             let pet_guid = pet.guid;
             super::mark_summoned_pet(ctx, &pet, spell_id);
             super::spawn::insert_creature_entity(ctx, pet);
-            crate::spell::warlock::clear_sacrifice(ctx, caster_guid);
+            if caster.is_player() {
+                crate::spell::warlock::clear_sacrifice(ctx, caster_guid);
+            }
             if let Some(pet) = entities.guid().find(pet_guid) {
                 super::pet_spell::pet_built(ctx, &pet);
             }

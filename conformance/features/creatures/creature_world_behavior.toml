@@ -3809,7 +3809,7 @@ symbol = "apply_effect"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
 
 [[known_gaps]]
-description = "Effect 86. Object activations such as Awaken Zul’Farrak Zombie do not reach the target object through the spell. World IDs 9735, 10731, 11195, 11440, 15746, 17731, 18655, 18804, 20038, 23361, 24731, 24871."
+description = "Effect 86. Object activations such as Awaken Zul’Farrak Zombie do not reach the target object through the spell. In the pinned World, 18804 and 20038 have no script targets for the area selection. World IDs 9735, 10731, 11195, 11440, 15746, 17731, 18655, 18804, 20038, 23361, 24731, 24871."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_effect"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
@@ -3843,3 +3843,48 @@ description = "Aura 139. Scarlet Illusion and King of the Gordok do not override
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_effect"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[tests]]
+path = "module/tests/scripted_spell_effect.rs"
+function = "creature_casts_keep_one_pet_and_place_wild_guardian_and_object_summons"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/item_loot.rs"
+function = "forced_reactions_retain_the_other_faction_when_a_disguise_ends"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/scripted_spell_effect.rs"
+function = "pull_faces_the_caster_but_consume_keeps_the_targets_facing"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/scripted_spell_effect.rs"
+function = "eruption_activates_only_nearby_traps_and_fire_hits_players_around_each_trap"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/scripted_spell_effect.rs"
+function = "creature_blinks_forward_then_charges_the_selected_unit"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/totem_summon.rs"
+function = "world_wards_do_not_replace_one_another"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/repair.rs"
+function = "melt_weapon_damages_only_the_equipped_main_hand"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/taxi_activation.rs"
+function = "flight_master_spell_starts_the_specified_free_route"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/charm.rs"
+function = "rc_tank_control_possesses_the_summoned_tonk"
+rung = "durable_module"

@@ -15,6 +15,7 @@ use crate::{game_creature_spawn, game_spell, game_world_entity, SpellEffect, Wor
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Summon {
+    Pet(u32),
     Object(u32),
     Wild(u32, Option<i8>),
     Guardian(u32),
@@ -26,6 +27,7 @@ pub(super) fn from_template(effect: &SpellEffect) -> Option<Summon> {
     use lyracore_shared::spell::taxonomy::{P_ENTRY, P_GAMEOBJECT_ENTRY};
     let entry = u32::try_from(effect.p0).ok().filter(|&id| id != 0)?;
     match (effect.p1, effect.p0_kind) {
+        (28, P_ENTRY) => Some(Summon::Pet(entry)),
         (41, P_ENTRY) => Some(Summon::Wild(entry, None)),
         (42, P_ENTRY) => Some(Summon::Guardian(entry)),
         (76, P_GAMEOBJECT_ENTRY) => Some(Summon::Object(entry)),
@@ -38,6 +40,7 @@ pub(super) fn from_template(effect: &SpellEffect) -> Option<Summon> {
 fn summoned_templates_distinguish_guards_wild_units_objects_and_demons() {
     use lyracore_shared::spell::taxonomy::{P_ENTRY, P_GAMEOBJECT_ENTRY};
     for (source, tag, expected) in [
+        (28, P_ENTRY, Summon::Pet(42)),
         (41, P_ENTRY, Summon::Wild(42, None)),
         (42, P_ENTRY, Summon::Guardian(42)),
         (76, P_GAMEOBJECT_ENTRY, Summon::Object(42)),
@@ -122,6 +125,89 @@ fn location(
 }
 
 type Point = (f32, f32, f32);
+
+// None means a required destination does not exist. Some(None) uses the
+// ordinary placement rule for an unpositioned summon.
+pub(in crate::spell::cast) fn destination(
+    ctx: &ReducerContext,
+    e: &SpellEffect,
+    caster: u64,
+    target: u64,
+    dest: Option<Point>,
+) -> Option<Option<Point>> {
+    use super::super::targeting;
+    use crate::spell::tables::{game_spell_script_target, game_spell_target_position};
+    let mode = targeting::area_mode(ctx, e);
+    if dest.is_some() || mode == 0 {
+        return Some(dest);
+    }
+    let units = ctx.db.game_world_entity();
+    let unit = units.guid().find(caster)?;
+    let point = match mode {
+        17 => {
+            let at = ctx
+                .db
+                .game_spell_target_position()
+                .spell_id()
+                .find(e.spell_id)?;
+            if at.map_id != unit.map_id {
+                return None;
+            }
+            (at.x, at.y, at.z)
+        }
+        18 => crate::world::position(ctx, &unit).point(),
+        53 => crate::world::position(ctx, &units.guid().find(target)?).point(),
+        46 => {
+            let spell = ctx.db.game_spell().spell_id().find(e.spell_id)?;
+            if let Some(go) = targeting::activation_target(ctx, &unit, &spell, e) {
+                (go.x, go.y, go.z)
+            } else {
+                let rows: Vec<_> = ctx
+                    .db
+                    .game_spell_script_target()
+                    .by_spell()
+                    .filter(e.spell_id)
+                    .collect();
+                let at = crate::world::position(ctx, &unit);
+                let range = spell.range_yd as f32;
+                let nearest = crate::helpers::area_candidates(
+                    ctx,
+                    unit.map_id,
+                    unit.instance_id,
+                    at.x,
+                    at.y,
+                    range,
+                )
+                .into_iter()
+                .filter(|u| targeting::script_match(&rows, e.effect_index, u))
+                .map(|u| (crate::world::distance_sq(ctx, &unit, &u), u))
+                .filter(|(distance, _)| *distance <= range * range)
+                .min_by_key(|(distance, u)| (distance.to_bits(), u.guid))?
+                .1;
+                crate::world::position(ctx, &nearest).point()
+            }
+        }
+        _ => {
+            let turns = match mode {
+                32 | 44 => 1,
+                41 => -1,
+                42 => -3,
+                43 => 3,
+                47 => 0,
+                48 => 4,
+                49 => 2,
+                50 => -2,
+                _ => return Some(None),
+            };
+            let mut at = location(ctx, &unit, 0, SummonDespawn::WithCorpse);
+            if e.radius_yd > 0.0 {
+                offset(ctx, &unit, &mut at, turns, e.radius_yd);
+            }
+            (at.x, at.y, at.z)
+        }
+    };
+    Some(Some(point))
+}
 
 fn directional_endpoint(
     start: Point,
@@ -255,6 +341,20 @@ pub(super) fn place(
         }
     };
     let result = match summon {
+        Summon::Pet(entry) => {
+            let at = crate::world::position(ctx, &unit);
+            let (x, y, z) = dest.unwrap_or(at.point());
+            if let Some(guid) = crate::creatures::pet::summon_if_empty(
+                ctx,
+                &unit,
+                entry,
+                effect.spell_id,
+                [x, y, z, -at.orientation],
+            ) {
+                record(guid);
+            }
+            return;
+        }
         Summon::Object(entry) => {
             let mut position = crate::world::position(ctx, &unit);
             if let Some((x, y, z)) =

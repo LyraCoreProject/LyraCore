@@ -269,3 +269,38 @@ fn a_passive_totem_pulses_and_replacement_starts_a_timed_attack() {
         ))
         .is_empty());
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn world_wards_do_not_replace_one_another() {
+    let mut shard = Standalone::start("world-wards");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.insert_row(
+        "game_creature_template",
+        &[
+            ("entry", &6386),
+            ("name", &"Ward"),
+            ("level", &20),
+            ("max_level", &20),
+            ("health", &100),
+            ("max_level_health", &100),
+            ("scale", &1),
+            ("faction_template", &14),
+            ("base_attack_time_ms", &2000),
+            ("creature_type", &TOTEM_TYPE),
+        ],
+    );
+    summon_spell(&shard, 8832, 4, 5, 20000);
+    shard.assert_sql("UPDATE game_spell_effect SET p_0 = 6386 WHERE spell_id = 8832");
+    cast(&shard, 1, 8832);
+    cast(&shard, 1, 8832);
+    assert_eq!(
+        shard
+            .query_rows("SELECT guid FROM game_world_entity WHERE owner_guid = 1 AND entry = 6386")
+            .len(),
+        2
+    );
+}
