@@ -1,0 +1,101 @@
+scenario	group	verdict	rules	data	properties	most_frequent_rule_differences
+account_controls	single	clean	0	0	0	-
+account_preferences	single	clean	0	0	0	-
+action_buttons	single	clean	0	0	0	-
+active_mover	multi	clean	0	0	0	-
+ammunition	single	clean	0	0	0	-
+area_updates	single	clean	0	0	0	-
+auction_house	multi	rule	1	0	0	169 missing_packet (1)
+bag_management	single	clean	0	0	0	-
+bank_slot_purchase	single	setup				-
+bank_slot_purchase__observer	multi	clean	0	0	0	-
+bank_slot_purchase__spawn_beside_viewer	multi	clean	0	0	0	-
+battleground_entry	multi	rule	10	2	0	169 extra_packet (3), 169 missing_packet (3), 311 extra_packet (2)
+battleground_queue	single	clean	0	0	0	-
+battleground_state	multi	rule	16	4	0	311 extra_packet (4), 169 extra_packet (4), 169 missing_packet (4)
+bug_reports	single	clean	0	0	0	-
+cast_and_interrupt	single	clean	0	0	0	-
+channel_membership	multi	clean	0	0	0	-
+channel_settings	multi	clean	0	0	0	-
+character_management	single	clean	0	0	0	-
+character_presence	single	clean	0	0	0	-
+character_progression	single	clean	0	0	0	-
+chat_emotes	multi	clean	0	0	0	-
+chat_messages	multi	clean	0	0	0	-
+cinematics	single	clean	0	0	0	-
+connection_identity	single	clean	0	0	0	-
+corpse_controls	single	clean	0	0	0	-
+corpse_loot	single	clean	0	0	0	-
+creature_controls	single	clean	0	0	0	-
+debug_motion_controls	single	clean	0	0	0	-
+direct_trade	multi	rule	2	0	0	358 unexpected_packet (1), 169 missing_packet (1)
+equipment_display	single	clean	0	0	0	-
+faction_debug_controls	single	clean	0	0	0	-
+faction_preferences	single	clean	0	0	0	-
+friends_and_ignores	multi	clean	0	0	0	-
+game_events	single	clean	0	0	0	-
+gameobject_interaction	single	clean	0	0	0	-
+gm_tickets	single	clean	0	0	0	-
+gossip_conditions	single	clean	0	0	0	-
+gossip_menu	single	data only	0	2	0	-
+guild_authority	multi	clean	0	0	0	-
+guild_emblem	multi	clean	0	0	0	-
+guild_membership	multi	clean	0	0	0	-
+guild_roster	multi	data only	0	3	0	-
+hunter_pet_rename	single	clean	0	0	0	-
+instance_reset	single	clean	0	0	0	-
+item_controls	single	clean	0	0	0	-
+item_inspection	multi	clean	0	0	0	-
+item_use	single	rule	10	0	0	169 exact_field (4), 305 guid_bijection (1), 304 missing_packet (1)
+legacy_macro_request	single	clean	0	0	0	-
+legacy_motion_controls	single	clean	0	0	0	-
+legacy_session_requests	single	clean	0	0	0	-
+legacy_spell_controls	single	clean	0	0	0	-
+lottery_requests	single	clean	0	0	0	-
+mail_delivery	multi	clean	0	0	0	-
+mailbox	multi	clean	0	0	0	-
+map_and_trigger_rules	single	clean	0	0	0	-
+minigame_requests	single	clean	0	0	0	-
+operator_commands	single	clean	0	0	0	-
+pet_debug_controls	single	clean	0	0	0	-
+pet_stables	single	rule	15	0	0	169 extra_packet (12), 169 exact_field (3)
+portal_entry	multi	rule	3	0	0	170 missing_packet (3)
+pvp_debug_controls	single	clean	0	0	0	-
+pvp_flags_and_honor	multi	clean	0	0	0	-
+quest_completion	single	data only	0	6	0	-
+quest_debug_controls	single	clean	0	0	0	-
+quest_log	single	clean	0	0	0	-
+quest_offers	single	data only	0	9	0	-
+quest_progress	single	rule	1	5	0	291 unexpected_packet (1)
+quest_reward	single	rule	1	4	0	291 unexpected_packet (1)
+quest_sharing	multi	data only	0	6	0	-
+raid_management	raid	rule	8	0	0	169 extra_packet (6), 124 unexpected_packet (2)
+rear_offhand_swing	multi	property	97	0	18	169 extra_packet (67), 169 exact_field (12), 169 missing_packet (8)
+reputation_gain	single	rule	1	6	0	291 unexpected_packet (1)
+skill_unlearning	single	property	0	0	7	-
+spell_cast_channel	single	clean	0	0	0	-
+spell_cast_kinds	single	clean	0	0	0	-
+spell_direct_damage_outcomes	single	clean	0	0	0	-
+spell_learning_links	single	rule	2	0	0	169 missing_packet (2)
+stand_state	single	clean	0	0	0	-
+talent_learning	single	clean	0	0	0	-
+taxi_chains	single	rule	2	2	0	706 zone_world_states_delivery (1), 756 zone_weather_delivery (1)
+taxi_node_controls	single	clean	0	0	0	-
+taxi_single_hop	single	data only	0	3	0	-
+taxi_single_hop__late_observer	multi	rule	1	3	0	197 viewer_teleport_clock (1)
+taxi_single_hop__reconnect	single	rule	34	3	0	169 extra_packet (22), 169 field_shape (4), 169 exact_field (4)
+time_and_played	single	clean	0	0	0	-
+time_controls	single	clean	0	0	0	-
+trainer_offers	single	data only	0	2	0	-
+trainer_purchases	single	rule	3	4	0	169 field_shape (2), 169 extra_packet (1)
+two_character_visibility	multi	data only	0	1	0	-
+two_character_visibility__opposite_faction	multi	data only	0	1	0	-
+unavailable_pet_controls	single	clean	0	0	0	-
+vendor_offers	single	clean	0	0	0	-
+vendor_transactions	single	clean	0	0	0	-
+white_melee_outcomes	single	timeout				-
+who_search	multi	clean	0	0	0	-
+world_controls	single	clean	0	0	0	-
+world_entry	single	clean	0	0	0	-
+world_loot	single	property	0	0	1	-
+world_state_controls	single	clean	0	0	0	-

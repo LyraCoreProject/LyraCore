@@ -53,7 +53,7 @@ def stage(ids):
     rust = rust.replace('let report = serde_json::to_string_pretty(comparison)?;',
                         'if id.starts_with("census_") { return Ok(()); }\n    let report = serde_json::to_string_pretty(comparison)?;', 1)
     rust += """
-fn seed_delivery_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
+fn seed_census_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
     seed_quest_transaction_world(shard, scenario)?;
     let file = core_root().join("census-input").join(format!("{}.sql", scenario.id));
     for statement in std::fs::read_to_string(file)?.lines() {
@@ -68,21 +68,15 @@ fn seed_delivery_world(shard: &Standalone, scenario: &wire_client::scenario::Sce
 #[ignore = "Runs in the census lane"]
 fn census_matches_its_golden_trace() -> Result<()> {
     let id = std::env::var("CENSUS_ID")?;
-    let seed = if id.ends_with("_delivery") || id.ends_with("_collection") || id.starts_with("census_chain_") {
-        seed_delivery_world
-    } else {
-        seed_quest_transaction_world
-    };
-    run_scenario(&id, seed, None)
+    run_scenario(&id, seed_census_world, None)
 }
 """
     for name in ids:
         assert name.startswith("census_") and name.isidentifier()
         shutil.copy2(D / "traces" / f"{name}.json", fixture)
         shutil.copy2(D / "cases" / f"{name}.toml", fixture)
-        if name.endswith(("_delivery", "_collection")) or name.startswith("census_chain_"):
-            queries = session(fixture / f"{name}.toml")
-            (fixture / f"{name}.sql").write_text("\n".join(queries))
+        queries = session(fixture / f"{name}.toml")
+        (fixture / f"{name}.sql").write_text("\n".join(queries))
     (CORE / path).write_text(rust)
     run = original("conformance/run")
     start = run.index('                ["cargo", "test"')
