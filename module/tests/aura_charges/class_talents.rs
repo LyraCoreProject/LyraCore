@@ -120,6 +120,10 @@ fn shadowguard_retaliates_with_the_damage_spell_of_each_rank() {
         FIRE,
         CAST_FLAG_ALWAYS_HIT | CAST_FLAG_CANNOT_CRIT,
     );
+    s.insert_row(
+        "game_spell_proc_event",
+        &[("spell_id", &18137), ("proc_ex", &0x403), ("icd_ms", &3500)],
+    );
     for (id, child, damage) in [
         (18137, 28377, 20),
         (19308, 28378, 35),
@@ -145,6 +149,16 @@ fn shadowguard_retaliates_with_the_damage_spell_of_each_rank() {
         settle_victim_procs(&s);
         assert_eq!(before - health(&s, wolf), damage as u32, "Shadowguard {id}");
         assert_eq!(charges(&s, PLAYER, id), Some(2));
+        if id == 18137 {
+            cast_by(&s, wolf, FIRE_BOLT, PLAYER);
+            settle_victim_procs(&s);
+            assert_eq!(charges(&s, PLAYER, id), Some(2));
+            s.assert_call("debug_advance_virtual_clock", &["2650000"]);
+            cast_by(&s, wolf, FIRE_BOLT, PLAYER);
+            settle_victim_procs(&s);
+            assert_eq!(charges(&s, PLAYER, id), Some(1));
+            assert_eq!(before - health(&s, wolf), 2 * damage as u32);
+        }
         remove(&s, PLAYER, id);
     }
 }

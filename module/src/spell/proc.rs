@@ -1867,12 +1867,15 @@ fn dummy_proc(
                 let Some(spell) = hit.spell.and_then(|s| triggering_spell(ctx, s.spell_id)) else {
                     return AuraProc::Failed;
                 };
-                let base = super::spell_modifier::percentage_pool(
-                    ctx,
-                    &owner,
-                    lyracore_shared::packing::power_type::MANA,
-                );
-                let cost = spell.cost + spell.cost_percentage * base / 100;
+                let mut cost = spell.cost;
+                if spell.cost_percentage != 0 {
+                    let base = super::spell_modifier::percentage_pool(
+                        ctx,
+                        &owner,
+                        lyracore_shared::packing::power_type::MANA,
+                    );
+                    cost = cost.saturating_add(percent(base, spell.cost_percentage as i32));
+                }
                 let refund = percent(cost, row.amount);
                 if refund == 0 {
                     return AuraProc::Failed;
@@ -1974,29 +1977,29 @@ fn dummy_proc(
 // Unit::SelectRandomUnfriendlyTarget measures from the warrior, excluding the first victim.
 fn sweep_target(
     ctx: &ReducerContext,
-    warrior: &crate::WorldEntity,
+    attacker: &crate::WorldEntity,
     first: u64,
     radius: f32,
 ) -> Option<crate::WorldEntity> {
-    let at = crate::world::position(ctx, warrior);
-    let reach = radius + crate::combat::reach::bounding_radius(ctx, warrior);
+    let at = crate::world::position(ctx, attacker);
+    let reach = radius + crate::combat::reach::bounding_radius(ctx, attacker);
     // CanAttackWithoutEnablingPvP also protects flagged players from an unflagged sweep.
-    let unflagged = crate::pvp::affecting_character(ctx, warrior).filter(|by| !by.flagged);
+    let unflagged = crate::pvp::affecting_character(ctx, attacker).filter(|by| !by.flagged);
     let mut targets: Vec<_> = crate::helpers::area_candidates(
         ctx,
-        warrior.map_id,
-        warrior.instance_id,
+        attacker.map_id,
+        attacker.instance_id,
         at.x,
         at.y,
         reach,
     )
     .into_iter()
-    .filter(|unit| !unit.dead && unit.guid != first && unit.guid != warrior.guid)
+    .filter(|unit| !unit.dead && unit.guid != first && unit.guid != attacker.guid)
     .filter(|unit| {
         let other = crate::world::position(ctx, unit);
         at.dist_sq(&other) <= (reach + crate::combat::reach::bounding_radius(ctx, unit)).powi(2)
-            && crate::combat::flags_allow_harm(ctx, warrior, unit)
-            && crate::combat::may_harm(ctx, warrior, unit)
+            && crate::combat::flags_allow_harm(ctx, attacker, unit)
+            && crate::combat::may_harm(ctx, attacker, unit)
             && unflagged.is_none_or(|by| {
                 crate::pvp::affecting_character(ctx, unit).is_none_or(|other| {
                     by.both_ffa(other) || crate::duel::active_opponents(ctx, by.guid, other.guid)
@@ -2004,8 +2007,8 @@ fn sweep_target(
             })
             && crate::nav::has_los(
                 ctx,
-                warrior.map_id,
-                warrior.instance_id,
+                attacker.map_id,
+                attacker.instance_id,
                 at.point(),
                 other.point(),
             )
@@ -2013,11 +2016,11 @@ fn sweep_target(
     .collect();
     let last = targets.len().checked_sub(1)?;
     targets.sort_unstable_by_key(|unit| unit.guid);
-    let pick = super::rolls::integer_roll(ctx, warrior.guid, last as u32);
+    let pick = super::rolls::integer_roll(ctx, attacker.guid, last as u32);
     Some(targets.swap_remove(pick as usize))
 }
 
-// Unit::HandleDummyAuraProc cases 12292 and 18765. Undo the first target's armor before
+// Unit::HandleDummyAuraProc cases 12292, 18765 and 13877. Undo the first target's armor before
 // the triggered spell applies the second target's armor.
 fn sweeping_strikes(
     ctx: &ReducerContext,
@@ -2027,15 +2030,16 @@ fn sweeping_strikes(
     amount: u32,
 ) -> AuraProc {
     let blade_flurry = row.spell_id == 13877;
-    if if blade_flurry {
+    let recursive = if blade_flurry {
         raising_spell == 22482
     } else {
-        amount <= 1 || matches!(raising_spell, 12723 | 26654)
-    } {
+        matches!(raising_spell, 12723 | 26654)
+    };
+    if recursive || (!blade_flurry && amount <= 1) {
         return AuraProc::Failed;
     }
     let units = ctx.db.game_world_entity();
-    let (Some(warrior), Some(first)) = (
+    let (Some(attacker), Some(first)) = (
         units.guid().find(row.target_guid),
         units.guid().find(victim),
     ) else {
@@ -2046,7 +2050,7 @@ fn sweeping_strikes(
     } else {
         5.0
     };
-    let Some(second) = sweep_target(ctx, &warrior, victim, radius) else {
+    let Some(second) = sweep_target(ctx, &attacker, victim, radius) else {
         return AuraProc::Failed;
     };
     // Execute copies a normal weapon swing against a second victim above 20% health.
@@ -2070,13 +2074,13 @@ fn sweeping_strikes(
         };
         let reduced = crate::combat::armor_mitigated(
             100,
-            super::armor_against(ctx, warrior.guid, &first),
-            warrior.level,
+            super::armor_against(ctx, attacker.guid, &first),
+            attacker.level,
         );
         effect.base_points =
             (u64::from(amount) * 100 / u64::from(reduced)).min(i32::MAX as u64) as i32;
     }
-    let request = CastRequest::new(warrior.guid, strike, row.level, second.guid);
+    let request = CastRequest::new(attacker.guid, strike, row.level, second.guid);
     let origin = CastOrigin::AuraTriggered {
         source_spell: row.spell_id,
         raising_spell,
@@ -2084,7 +2088,7 @@ fn sweeping_strikes(
     };
     if let Err(err) = cast_triggered_with_origin(ctx, &request, &spell, origin) {
         log::info!(
-            "Sweeping Strikes {strike} could not strike {}: {err}",
+            "Cleave spell {strike} could not strike {}: {err}",
             second.guid
         );
     }
