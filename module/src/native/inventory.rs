@@ -199,6 +199,21 @@ fn create_item(view: &codec::ItemInstanceView, packets: &mut Vec<Packet>) {
     packets.extend(codec::build_item_followup_values(view).map(update));
 }
 
+fn create_detached_item(mut view: codec::ItemInstanceView, packets: &mut Vec<Packet>) {
+    view.contained_guid = Some(0);
+    create_item(&view, packets);
+}
+
+/// Player::MoveItemFromInventory clears the container before the old owner loses the item.
+pub(crate) fn item_detached(ctx: &ReducerContext, item: &ItemInstance) {
+    if !super::has_world_session(ctx, item.owner_guid) {
+        return;
+    }
+    let mut packets = Vec::new();
+    create_detached_item(super::view::item(ctx, item), &mut packets);
+    super::send_packets_to_character(ctx, item.owner_guid, packets);
+}
+
 fn armor_and_resistances(ctx: &ReducerContext, guid: u64, packets: &mut Vec<Packet>) {
     let auras: Vec<_> = crate::spell::auras_on(ctx, guid).collect();
     packets.extend(super::aura::armor(ctx, guid, &auras));
@@ -378,11 +393,7 @@ pub(crate) fn item_changed(
             } else if old.address() != row.address() {
                 // vmangos sends the create block again when `Player::RemoveItem` takes an Item
                 // out of its slot, and again when the next slot gets it.
-                let removed = codec::ItemInstanceView {
-                    contained_guid: Some(0),
-                    ..view.clone()
-                };
-                create_item(&removed, &mut packets);
+                create_detached_item(view.clone(), &mut packets);
                 create_item(&view, &mut packets);
             } else if old.stack_count != row.stack_count {
                 // `Player::SplitItem`, `_StoreItem` and `DestroyItemCount` do so for a new count.
