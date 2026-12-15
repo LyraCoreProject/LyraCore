@@ -1664,8 +1664,10 @@ fn an_aggressive_pet_needs_its_pvp_flag_to_seek_a_flagged_enemy_character() {
 fn a_summoned_pet_takes_its_owners_faction_so_its_attack_spares_a_friend_and_lands_on_an_enemy() {
     let mut warlock = owner("pet-spells-owner-faction");
     seed_opposing_factions(&warlock.shard);
+    // Give the summon a mana pool at creation. Funding the default wolf
+    // after summoning would fill rage instead.
     warlock.shard.assert_sql(&format!(
-        "UPDATE game_creature_template SET faction_template = {ENEMY_FACTION} \
+        "UPDATE game_creature_template SET unit_class = 8, mana = 120, faction_template = {ENEMY_FACTION} \
          WHERE entry = {TEST_WOLF_ENTRY}"
     ));
     warlock.set_faction(warlock.guid, OWNER_FACTION);
@@ -1680,15 +1682,10 @@ fn a_summoned_pet_takes_its_owners_faction_so_its_attack_spares_a_friend_and_lan
         "vmangos Unit::SummonPet gives the pet its owner's faction"
     );
 
-    // This wolf was summoned by a Warlock. Give its attack a matching mana
-    // cost and fund it, leaving the Hunter pet Focus checks intact.
+    // Only this summon pays mana for Bite. Hunter pets still pay focus.
     let mana = lyracore_shared::packing::power_type::MANA;
     warlock.shard.assert_sql(&format!(
         "UPDATE game_spell SET power_type = {mana} WHERE spell_id = {BITE}"
-    ));
-    warlock.shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET power = 100, max_power = 100 WHERE guid = {}",
-        warlock.pet()
     ));
     const FRIEND: u64 = 1;
     warlock

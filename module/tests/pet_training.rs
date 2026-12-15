@@ -1098,11 +1098,16 @@ fn a_summon_without_level_rows_refolds_buffs_over_its_original_template_roll() {
     warlock
         .shard
         .assert_call("debug_set_level", &[&owner, "20"]);
+    // This template supplies the summon’s mana without any level rows.
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET unit_class = 8, mana = 120 WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
     seed_summon(&warlock.shard);
     seed_pool_buffs(&warlock.shard);
     warlock.cast(SUMMON);
     let pools = ["max_health", "max_power"];
     let [health, mana] = warlock.pet_values(pools);
+    assert_eq!(mana, 120);
     warlock.cast(STAMINA_BUFF);
     warlock.cast(INTELLECT_BUFF);
     assert_eq!(warlock.pet_values(pools), [health + 100, mana + 300]);
