@@ -23,6 +23,7 @@ pub(crate) enum NpcService {
     QuestGiver,
     Gossip,
     GuildEmblem,
+    PetitionList,
     GuildCharter,
     StableMaster,
 }
@@ -39,6 +40,7 @@ impl NpcService {
             Self::QuestGiver => npc_flags::QUESTGIVER,
             Self::Gossip => return flags != 0,
             Self::GuildEmblem => npc_flags::TABARDDESIGNER,
+            Self::PetitionList => npc_flags::PETITIONER,
             Self::GuildCharter => npc_flags::PETITIONER | npc_flags::TABARDDESIGNER,
             Self::StableMaster => npc_flags::STABLEMASTER,
         };
@@ -55,7 +57,7 @@ impl NpcService {
             Self::Auctioneer => "auctioneer",
             Self::QuestGiver => "quest giver",
             Self::Gossip => "gossip creature",
-            Self::GuildEmblem | Self::GuildCharter => "guild NPC",
+            Self::GuildEmblem | Self::GuildCharter | Self::PetitionList => "guild NPC",
             Self::StableMaster => "stable master",
         }
     }
@@ -70,7 +72,7 @@ impl NpcService {
             Self::Auctioneer => "use the auction house",
             Self::QuestGiver => "talk to a quest giver",
             Self::Gossip => "use gossip",
-            Self::GuildEmblem | Self::GuildCharter => "pay a guild fee",
+            Self::GuildEmblem | Self::GuildCharter | Self::PetitionList => "pay a guild fee",
             Self::StableMaster => "use the stable",
         }
     }
@@ -85,7 +87,9 @@ impl NpcService {
             Self::Auctioneer => "target is not an auctioneer",
             Self::QuestGiver => "target is not a quest giver",
             Self::Gossip => "target has no gossip",
-            Self::GuildEmblem | Self::GuildCharter => "target does not serve guild fees",
+            Self::GuildEmblem | Self::GuildCharter | Self::PetitionList => {
+                "target does not serve guild fees"
+            }
             Self::StableMaster => "target is not a stable master",
         }
     }

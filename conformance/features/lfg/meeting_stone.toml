@@ -10,6 +10,7 @@ scenarios = ["meeting_stone"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/charm.rs", function = "only_meeting_stone_join_requires_control_of_your_own_body", rung = "unit" },
     { path = "module/tests/conformance/tier1.rs", function = "meeting_stone_matches_its_golden_trace", rung = "durable_module" },
     { path = "module/src/group.rs", function = "a_stone_assignment_preserves_the_earlier_manual_party_on_both_shards", rung = "unit" },
     { path = "module/src/meeting_stone/mod.rs", function = "explicitly_requeuing_a_party_preserves_its_members_solo_reservations", rung = "unit" },
