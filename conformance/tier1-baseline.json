@@ -954,19 +954,7 @@
       "behavior": "portal_entry",
       "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "fba78644630914e4b96efebde525c94c3821e373ed94c8902f51ebcc8512e339",
-      "rule": [
-        {
-          "rule": "missing_packet",
-          "character": "short",
-          "checkpoint": "enter",
-          "stream": {
-            "kind": "broadcast",
-            "id": "departure"
-          },
-          "opcode": 170,
-          "field_path": []
-        }
-      ],
+      "rule": [],
       "data": []
     },
     {
@@ -1567,38 +1555,7 @@
       "behavior": "spell_learning_links",
       "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "bb57677a588803d99102ab327b769e7fd6c5cdf2e9153a98959d32e330535247",
-      "rule": [
-        {
-          "rule": "missing_packet",
-          "checkpoint": "linked_reward",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_754"
-          ]
-        },
-        {
-          "rule": "missing_packet",
-          "checkpoint": "linked_reward",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_755"
-          ]
-        }
-      ],
+      "rule": [],
       "data": []
     },
     {
