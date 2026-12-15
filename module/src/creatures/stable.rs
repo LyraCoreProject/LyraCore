@@ -259,7 +259,9 @@ pub(crate) fn swap_pet(
 
 /// vmangos `Pet::SavePetToDB` removes a pet's Auras before it saves the pet to a stable slot.
 fn stable_live_pet(ctx: &ReducerContext, owner_guid: u64) {
-    super::despawn_pets_on_departure(ctx, owner_guid);
+    // The pet leaves view with its passives. Relay their removal only after despawn,
+    // so losing the family armor bonus cannot send a final pet sheet before DESTROY.
+    crate::native::aura::relay_scope(ctx, || super::despawn_pets_on_departure(ctx, owner_guid));
     if let Some(current) = hunter_pet_for_owner(ctx, owner_guid) {
         super::hunter_pet_aura::forget(ctx, current.pet_id);
     }
