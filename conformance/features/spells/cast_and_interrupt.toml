@@ -2567,3 +2567,9 @@ rung = "durable_module"
 path = "module/tests/interrupt_cast.rs"
 function = "channel_pushback_does_not_skip_a_pulse_due_on_the_same_update"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "When the server selects a lower buff rank, the private cast result names that rank instead of the spell the client requested. This also affects interrupted timed casts."
+path = "module/src/native/spell.rs"
+symbol = "selected_launch"
+evidence = "vmangos d9173eca SpellHandler.cpp:279-312 retains the original spell for Spell.cpp:4445 SendCastResult."
