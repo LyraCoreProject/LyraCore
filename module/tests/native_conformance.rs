@@ -1704,6 +1704,13 @@ fn ranged_launch_without_equipment_keeps_ammo_fields_for_every_viewer() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn damage_to_a_preparing_player_addresses_delay_to_the_world_connection() {
     let (shard, subject, mut own) = relay_fixture("spell-packets-delay");
+    // Unit::IsTargetableBy excludes a player in the opening cinematic.
+    // Complete it before the wolf attempts its hostile strike.
+    relay_call(
+        &mut own,
+        "native_world_receive",
+        json!([0xfcu32, Vec::<u8>::new()]),
+    );
     let wolf = spawn_wolf(&shard, subject, "3");
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET godmode = false, health = 10000, max_health = 10000 WHERE guid = {subject}"

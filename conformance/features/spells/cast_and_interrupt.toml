@@ -2267,12 +2267,6 @@ function = "a_thrown_strike_requires_an_available_copy_of_the_weapon"
 rung = "durable_module"
 
 [[known_gaps]]
-description = "Seated cast refusals await the paid spell and item test plus the stand, emote and dragon mark reruns after correcting their caster setup."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_standing"
-evidence = "vmangos d9173eca Spell.cpp:5308-5309 and SpellEffects.cpp:1297-1317"
-
-[[known_gaps]]
 description = "Corrupted Mind 4327 does not fizzle restricted heals, dispels and priest exceptions at admission."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "check_cast_gates"
@@ -2375,3 +2369,19 @@ rung = "unit"
 path = "module/src/spell/cast/rules.rs"
 function = "maximum_target_level_is_inclusive_and_zero_removes_the_cap"
 rung = "unit"
+
+# GitHub 49513428212 confirmed the emote and stand-state reruns on b4445a3ca.
+[[tests]]
+path = "module/tests/conformance/chat_emotes.rs"
+function = "only_allowed_animations_interrupt_channels_and_auras"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/stand_state.rs"
+function = "an_allowed_request_interrupts_animation_but_only_standing_ends_a_seated_aura"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/scripted_spell_effect.rs"
+function = "both_dragon_auras_trigger_both_marks_and_strip_bandage_and_stealth"
+rung = "durable_module"

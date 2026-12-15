@@ -11,6 +11,7 @@ const ASSISTANCE_DELAY_MICROS: i64 = 1_500_000;
 const IMPACT_MICROS: i64 = 50_000;
 // `debug_advance_virtual_clock` stays inside one 50 ms scheduler window.
 const WINDOW_MICROS: i64 = 50_000;
+const START_MICROS: i64 = 1_800_000_000_000_000;
 const LATER_COMBAT_UNTIL_MS: u64 = 1_800_000_100_000;
 const CHASE_SECONDS: i64 = 5;
 // World x of the Character at the origin and of the callers' homes, friends and victims.
@@ -32,7 +33,7 @@ fn stage(name: &str) -> Standalone {
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_spawn_player_entity", &["1"]);
-    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    shard.assert_call("debug_start_virtual_clock", &[&START_MICROS.to_string()]);
     shard.assert_sql("UPDATE game_world_entity SET godmode = true WHERE guid = 1");
     shard
 }
@@ -577,18 +578,24 @@ fn a_fleeing_caller_runs_to_the_nearest_helper_then_waits_for_the_call() {
         ))
         .remove(0);
     assert!((leg["dx"].parse::<f32>().unwrap() - FRIEND_X).abs() < 0.1);
-    clock.advance(leg["dur_ms"].parse::<i64>().unwrap() * 1000 + 250_000);
+    // The rendered spline can reach its endpoint between movement passes.
+    // AssistanceMovementGenerator::Finalize starts the wait on the first pass
+    // that observes arrival, not when a viewer interpolates the endpoint.
+    const MOVEMENT_PASS_MICROS: i64 = 500_000;
+    let arrival = clock.elapsed + leg["dur_ms"].parse::<i64>().unwrap() * 1000;
+    clock.advance(arrival - clock.elapsed + MOVEMENT_PASS_MICROS);
     assert_eq!(victim_of(&shard, &helper), None);
     assert!((drawn_x(&shard, &caller) - FRIEND_X).abs() < 0.1);
-    assert_eq!(
-        shard
-            .query_rows(&format!(
-                "SELECT ends_ms FROM game_creature_distraction WHERE creature_guid = {caller}"
-            ))
-            .len(),
-        1
-    );
-    clock.advance(ASSISTANCE_DELAY_MICROS);
+    let wait = shard.query_rows(&format!(
+        "SELECT ends_ms FROM game_creature_distraction WHERE creature_guid = {caller}"
+    ));
+    assert_eq!(wait.len(), 1);
+    let due = wait[0]["ends_ms"].parse::<i64>().unwrap() * 1000 - START_MICROS;
+    assert!((arrival - 1000..=arrival + MOVEMENT_PASS_MICROS)
+        .contains(&(due - ASSISTANCE_DELAY_MICROS)));
+    clock.advance(due - clock.elapsed - WINDOW_MICROS);
+    assert_eq!(victim_of(&shard, &helper), None);
+    clock.advance(WINDOW_MICROS + 1000); // ends_ms truncates the scheduler time.
     assert_eq!(victim_of(&shard, &helper).as_deref(), Some("1"));
     assert_eq!(victim_of(&shard, &farther), None);
 }
