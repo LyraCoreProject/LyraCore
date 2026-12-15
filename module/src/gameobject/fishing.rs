@@ -34,9 +34,13 @@ pub(super) fn finish(ctx: &ReducerContext, guid: u64) {
     let channels = ctx.db.game_fishing_channel();
     if let Some(cast) = channels.bobber().find(guid) {
         channels.owner_guid().delete(cast.owner_guid);
-        crate::native::aura::channel_ended(ctx, cast.owner_guid);
-        crate::native::aura::channel_values(ctx, cast.owner_guid, Some(0), 0);
+        end_channel(ctx, cast.owner_guid);
     }
+}
+
+fn end_channel(ctx: &ReducerContext, owner: u64) {
+    crate::native::aura::channel_ended(ctx, owner);
+    crate::native::aura::channel_values(ctx, owner, Some(0), 0);
 }
 
 // The reference checks whole seconds with a strict > at the start and >= at expiry.
@@ -234,10 +238,14 @@ pub(super) fn reel(ctx: &ReducerContext, user: &crate::WorldEntity, mut node: Ga
         return;
     }
     crate::skill::gain_profession_skill(ctx, owner, FISHING, 1, 0);
-    finish(ctx, node.guid);
+    // GameObject::Use detaches the bobber before SendLoot. Deleting the
+    // node must not finish the channel until its viewers see it disappear.
+    ctx.db.game_fishing_channel().owner_guid().delete(owner);
     if let Some((hole, template)) = nearby_hole(ctx, &node) {
-        GameObject::delete(ctx, node.guid);
         open_hole(ctx, owner, hole, &template);
+        crate::native::object::despawn_anim(ctx, node.guid);
+        GameObject::delete(ctx, node.guid);
+        end_channel(ctx, owner);
         return;
     }
     let at = crate::world::position(ctx, user);
@@ -260,6 +268,7 @@ pub(super) fn reel(ctx: &ReducerContext, user: &crate::WorldEntity, mut node: Ga
     let guid = node.guid;
     node.update(ctx);
     open(ctx, owner, guid, drops);
+    end_channel(ctx, owner);
 }
 
 pub(super) fn open_hole(
