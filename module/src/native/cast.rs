@@ -374,7 +374,7 @@ pub(super) fn receive(
     let mut picked = None;
     if matches!(route, Route::Fish)
         || matches!(route, Route::Ordinary)
-            && header.is_none_or(|row| row.cast_time_ms == 0)
+            && header.is_none_or(|row| row.ranked_cast_time(ctx, &caster) == 0)
             && !effects.iter().any(|row| row.kind == E_NEXT_SWING)
     {
         // vmangos SendSpellStart echoes the unit the client named.

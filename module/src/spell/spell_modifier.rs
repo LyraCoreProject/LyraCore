@@ -558,7 +558,13 @@ impl ModifierCharges {
         let cost_base = unmodified_cost(ctx, caster, hdr) + i64::from(school_flat);
         Self {
             carrier_guid: caster_guid,
-            used: used_rows(chargeable, hdr, cast(), cost_base),
+            used: used_rows(
+                chargeable,
+                hdr,
+                cast(),
+                cost_base,
+                hdr.ranked_cast_time(ctx, caster),
+            ),
         }
     }
 
@@ -605,7 +611,13 @@ impl ModifierCharges {
 }
 
 // Read docs/schema.md#spell-modifiers for the rows a cast uses and the cost base they read.
-fn used_rows(rows: Vec<Aura>, hdr: &Spell, cast: ModifiedCast, cost_base: i64) -> Vec<Aura> {
+fn used_rows(
+    rows: Vec<Aura>,
+    hdr: &Spell,
+    cast: ModifiedCast,
+    cost_base: i64,
+    cast_ms: u32,
+) -> Vec<Aura> {
     let fixed_cast_time = |row: &Aura| row.applied_at <= cast.began_at;
     let instant = rows
         .iter()
@@ -616,7 +628,7 @@ fn used_rows(rows: Vec<Aura>, hdr: &Spell, cast: ModifiedCast, cost_base: i64) -
                 && match row.eff_p0 {
                     SPELLMOD_OP_CASTING_TIME => {
                         fixed_cast_time(row)
-                            && changes(row, i64::from(hdr.cast_time_ms))
+                            && changes(row, i64::from(cast_ms))
                             && !(instant && row.eff_kind == A_SPELLMOD_FLAT)
                     }
                     SPELLMOD_OP_COST => {
@@ -712,7 +724,7 @@ mod tests {
     }
 
     fn uses(rows: Vec<Aura>, hdr: &Spell, cast: ModifiedCast) -> usize {
-        used_rows(rows, hdr, cast, i64::from(hdr.cost)).len()
+        used_rows(rows, hdr, cast, i64::from(hdr.cost), hdr.cast_time_ms).len()
     }
 
     #[test]
@@ -789,7 +801,8 @@ mod tests {
     fn a_percent_cost_modifier_is_kept_when_a_school_flat_cost_leaves_a_zero_base() {
         let clearcasting = || vec![modifier(A_SPELLMOD_PCT, SPELLMOD_OP_COST, -100, 1)];
         // Insight's -500 takes a 500 cost to 0 and a 100 cost to -400.
-        let used = |cost_base| used_rows(clearcasting(), &spell(500, 0), cast(), cost_base).len();
+        let used =
+            |cost_base| used_rows(clearcasting(), &spell(500, 0), cast(), cost_base, 0).len();
         assert_eq!(used(0), 0);
         assert_eq!(used(-400), 1);
     }
@@ -829,7 +842,7 @@ mod tests {
                 ..modifier(A_SPELLMOD_FLAT, SPELLMOD_OP_CASTING_TIME, -500, 1)
             },
         ];
-        let used = used_rows(rows, &spell(0, 2000), cast(), 0);
+        let used = used_rows(rows, &spell(0, 2000), cast(), 0, 2000);
         assert_eq!(used.iter().map(|row| row.spell_id).collect::<Vec<_>>(), [1]);
     }
 
