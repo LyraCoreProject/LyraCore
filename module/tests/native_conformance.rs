@@ -18,6 +18,8 @@ mod battleground_world;
 mod buy_in_slot;
 #[path = "conformance/buyback.rs"]
 mod buyback;
+#[path = "conformance/cast_rules.rs"]
+mod cast_rules;
 #[path = "../../conformance/support/character_world.rs"]
 mod character_world;
 #[path = "conformance/chat_emotes.rs"]

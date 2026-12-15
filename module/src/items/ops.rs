@@ -802,7 +802,7 @@ fn cast_first_item_spell(
     let player_guid = player.guid;
     let spell_id = first.header.spell_id;
     // Player::CastItemUseSpell triggers only subsequent slots.
-    crate::spell::cast::resolve::check_standing(player, &first.header).map_err(|error| {
+    crate::spell::cast::rules::prepare(ctx, player, &first.header).map_err(|error| {
         ItemRefusal::CastRefused {
             spell: spell_id,
             reason: error.reason.failure_code(),
@@ -873,6 +873,10 @@ fn cast_first_item_spell(
             R::NoChargesRemain => ItemRefusal::NoChargesRemain(spell_id),
             // The client reports these failures against the spell on the item.
             R::ItemNotReady
+            | R::CantCastOnTapped
+            | R::OnlyBattlegrounds
+            | R::NotOnTaxi
+            | R::AuraBounced
             | R::AlreadyOpen
             | R::LowCastLevel
             | R::MountIndoors

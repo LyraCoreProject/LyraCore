@@ -11,6 +11,7 @@ mod impact;
 mod judgement;
 pub(crate) mod object;
 pub(crate) mod resolve;
+pub(crate) mod rules;
 mod scripted_effect;
 mod targeting;
 

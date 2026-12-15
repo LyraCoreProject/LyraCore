@@ -82,6 +82,12 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
         R::TargetAuraState => code::TARGET_AURASTATE,
         R::NotReady => code::NOT_READY,
         R::NotStanding => code::NOT_STANDING,
+        R::SpellInProgress => code::SPELL_IN_PROGRESS,
+        R::SpellUnavailable => code::SPELL_UNAVAILABLE,
+        R::CantCastOnTapped => code::CANT_CAST_ON_TAPPED,
+        R::AuraBounced => code::AURA_BOUNCED,
+        R::OnlyBattlegrounds => code::ONLY_BATTLEGROUNDS,
+        R::NotOnTaxi => code::NOT_ON_TAXI,
         R::NotTradeable => code::NOT_TRADEABLE,
         R::OutOfRange => code::OUT_OF_RANGE,
         R::TooClose => code::TOO_CLOSE,
@@ -313,7 +319,7 @@ pub(super) fn receive(
     guid: u64,
     request: &CMSG_CAST_SPELL,
 ) -> Result<(), Rollback> {
-    let caster = super::actor(ctx, guid).map_err(|refusal| {
+    let caster = super::settled_actor(ctx, guid).map_err(|refusal| {
         Rollback::replies(
             vec![failure(request.spell, CastRefusalReason::Unreported)],
             refusal,
@@ -327,11 +333,11 @@ pub(super) fn receive(
     let mut loaded = crate::spell::LoadedSpell::load(ctx, request.spell).ok();
     // The short routes (including fishing, ranged repeat and opening)
     // bypass begin_loaded_cast. Refuse before even the instant START.
-    if let Some(spell) = loaded.as_ref().filter(|_| !caster.is_standing_up()) {
+    if let Some(spell) = loaded.as_ref() {
         if known(ctx, guid, request.spell).is_ok() {
-            crate::spell::cast::resolve::check_standing(&caster, &spell.header).map_err(
-                |error| Rollback::replies(vec![failure(request.spell, error.reason)], error),
-            )?;
+            crate::spell::cast::rules::prepare(ctx, &caster, &spell.header).map_err(|error| {
+                Rollback::replies(vec![failure(request.spell, error.reason)], error)
+            })?;
         }
     }
     refuse_before_start(
@@ -369,6 +375,15 @@ pub(super) fn receive(
         Some(ItemTarget::Item { .. })
     );
     let route = route_for(header, effects, names_item);
+    if caster.is_flying()
+        && !matches!(route, Route::Ordinary)
+        && header.is_none_or(|h| crate::spell::cast::rules::needs_dismount(h.attributes))
+    {
+        return Err(Rollback::replies(
+            vec![failure(spell, CastRefusalReason::NotOnTaxi)],
+            "cannot cast in flight",
+        ));
+    }
     let dest = request
         .targets
         .target_flags
@@ -672,6 +687,12 @@ mod tests {
             (R::TargetAuraState, 0x67),
             (R::NotReady, 0x3C),
             (R::NotStanding, 0x3E),
+            (R::SpellInProgress, 0x61),
+            (R::SpellUnavailable, 0x63),
+            (R::CantCastOnTapped, 0x0E),
+            (R::AuraBounced, 0x07),
+            (R::OnlyBattlegrounds, 0x87),
+            (R::NotOnTaxi, 0x3A),
             (R::NotTradeable, 0x3F),
             (R::OutOfRange, 0x59),
             (R::TooClose, 0x76),

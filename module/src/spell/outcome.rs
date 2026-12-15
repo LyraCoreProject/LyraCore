@@ -136,6 +136,12 @@ cast_refusal_reasons! {
     RequiresArea = 68,
     TargetNoPockets = 69,
     NotStanding = 70,
+    SpellInProgress = 71,
+    SpellUnavailable = 72,
+    CantCastOnTapped = 73,
+    AuraBounced = 74,
+    OnlyBattlegrounds = 75,
+    NotOnTaxi = 76,
 }
 
 impl CastRefusalReason {
