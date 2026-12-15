@@ -15,29 +15,30 @@ deliberate_deviations = [
   { id = "a_ground_area_keeps_its_last_tick", result = "A unit inside a Ground Area that is not channelled from cast to end takes every tick of the duration, the last one at the area's end: Consecration 8 of 8 and the burn of Flamestrike 4 of 4. vmangos gives a Character, or a creature in the grid cell of the DynamicObject, one tick less: 7 of 8 and 3 of 4.", reason = "vmangos DynamicObject::Update takes the time of each update from m_aliveDuration (DynamicObject.cpp 190) and deletes an object that is not channelled when none is left (194). The Aura of a unit starts at the first update of the object, and a Character or a creature of the cell updates before the DynamicObject (GridDefines.h 64), so the object is gone one update before the last tick is due and PersistentAreaAura::Update removes the Aura without that tick (SpellAuras.cpp 900-916). The vmangos comment at DynamicObject.cpp 185-187 names this lost tick and keeps the object only for a channelled spell. A burn that deals one tick less than its duration holds makes no sense, so the Module keeps every tick for both.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/DynamicObject.cpp#L185-L195" },
 ]
 prerequisites = []
-[[known_gaps]]
-description = "The imported range does not distinguish combat and self indices for facing and next-swing exemptions."
+[[tests]]
 path = "module/src/spell/cast/resolve.rs"
-symbol = "check_range"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L6872-L6901"
+function = "combat_spell_range_has_a_strict_horizontal_edge_and_no_retry_allowance"
+rung = "unit"
 
-[[known_gaps]]
-description = "CheckPetCast uses normalized targets. Location target 53 and caster-source exceptions cannot always be distinguished from other scripted targets."
-path = "module/src/creatures/pet_spell.rs"
-symbol = "needs_unit"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L6509-L6554"
+[[tests]]
+path = "importer/src/spell.rs"
+function = "pet_checks_keep_minion_location_and_caster_source_distinct"
+rung = "unit"
 
-[[known_gaps]]
-description = "Natural channel removal sends zero immediately instead of waiting for the guarded one-second reset."
+[[tests]]
 path = "module/src/native/aura.rs"
-symbol = "channel"
-evidence = "vmangos d9173eca Spell.cpp:4804-4824,8341-8357 and Unit.cpp:10747-10754"
+function = "natural_channel_end_delays_only_the_visual_reset"
+rung = "unit"
 
-[[known_gaps]]
-description = "Resolved casts retain a unit, item or object and destination but cannot reproduce every original target mask, including source, corpse and string."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "CastRequest"
-evidence = "vmangos d9173eca SpellCastTargetsInfo.cpp:180-233"
+[[tests]]
+path = "module/tests/conformance/cast_rules.rs"
+function = "an_expired_channel_resets_after_one_second_unless_recast"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/native/spell.rs"
+function = "corpse_source_destination_and_text_survive_both_launch_packets"
+rung = "unit"
 
 # vmangos d9173eca Spell.cpp:4434-4651,7468-7502 and Server/Packets/Spell.cpp:368-447.
 [[tests]]
@@ -2260,23 +2261,20 @@ path = "module/tests/ranged_impact.rs"
 function = "a_thrown_strike_requires_an_available_copy_of_the_weapon"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Corrupted Mind 4327 does not fizzle restricted heals, dispels and priest exceptions at admission."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos d9173eca Spell.cpp:5406-5423 (Movement)"
+[[tests]]
+path = "importer/src/spell.rs"
+function = "corrupted_mind_only_restricts_healing_families_and_priest_exceptions"
+rung = "unit"
 
-[[known_gaps]]
-description = "Self targeting omits the second-effect selection fallback and family exceptions for Fire Shield and Arcane Missiles."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos d9173eca Spell.cpp:5513-5539 (TargetFaction)"
+[[tests]]
+path = "importer/src/spell.rs"
+function = "self_selection_distinguishes_the_second_enemy_slot_and_exact_family_masks"
+rung = "unit"
 
-[[known_gaps]]
-description = "Ranged attack bonuses, periodic mana leech and stalked effects lack their final explicit target checks."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos d9173eca Spell.cpp:6394-6416,6442-6447 (EffectData)"
+[[tests]]
+path = "importer/src/spell.rs"
+function = "aura_targets_keep_area_leech_and_mind_vision_exceptions"
+rung = "unit"
 
 [[tests]]
 path = "module/src/spell/cast/rules.rs"
@@ -2386,6 +2384,7 @@ rung = "unit"
 
 [[tests]]
 path = "module/tests/conformance/item_loot.rs"
+# GitHub 49518118477 passed the chest and disenchant checks on 023593e33.
 function = "an_in_use_chest_refuses_opening_without_giving_loot"
 rung = "durable_module"
 
@@ -2413,4 +2412,9 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/conformance/item_equip.rs"
 function = "crimson_snake_adds_the_minion_point_at_launch_and_logs_the_spawned_pet"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/cast_rules.rs"
+function = "family_and_aura_target_refusals_leave_no_launch_or_aura"
 rung = "durable_module"

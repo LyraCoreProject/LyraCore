@@ -1030,7 +1030,10 @@ pub(super) fn receive(
                     guid,
                     source,
                     Some(c.spell_index),
-                    Some(super::cast::explicit_mask(&c.targets)),
+                    Some((
+                        super::cast::explicit_mask(&c.targets),
+                        super::spell::CastExtras::read(&c.targets),
+                    )),
                     target,
                 )?;
                 match outcome {

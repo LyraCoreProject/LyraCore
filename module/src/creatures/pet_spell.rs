@@ -878,6 +878,7 @@ impl SavedPetCooldown {
             ready_at: spacetimedb::Timestamp::from_micros_since_unix_epoch(self.deadline()),
             category: 0,
             category_ready_micros: 0,
+            held_spell_ready_micros: 0,
             item_id: 0,
         }
     }
@@ -1355,7 +1356,13 @@ pub(crate) fn cast_by_command(
         .then(|| ctx.db.game_world_entity().guid().find(target_guid))
         .flatten()
         .filter(|unit| crate::helpers::in_same_partition(unit, pet.map_id, pet.instance_id));
-    let selects_unit = first_effect_selects_unit(&spell.effects);
+    use lyracore_shared::spell::taxonomy::admission::*;
+    let raw = !by_button && hdr.admission_flags & PET_TARGETS_KNOWN != 0;
+    let selects_unit = if raw {
+        hdr.admission_flags & PET_EXPLICIT != 0
+    } else {
+        first_effect_selects_unit(&spell.effects)
+    };
     let harms_itself =
         selects_unit && hdr.negative() && target.as_ref().is_some_and(|unit| unit.guid == pet.guid);
     let excludes_itself = hdr.attributes_ex & SPELL_ATTR_EX_EXCLUDE_CASTER != 0
@@ -1395,7 +1402,12 @@ pub(crate) fn cast_by_command(
                 "the pet's owner is dead",
             ));
         }
-        if target.is_none() && spell.effects.iter().any(|effect| needs_unit(effect.target)) {
+        let requires_unit = if raw {
+            hdr.admission_flags & PET_NEEDS_UNIT != 0
+        } else {
+            spell.effects.iter().any(|effect| needs_unit(effect.target))
+        };
+        if target.is_none() && requires_unit {
             return Err(PetCastRefusal::BadImplicitTargets);
         }
         if let Some(unit) = target.as_ref().filter(|_| selects_unit) {
@@ -1410,9 +1422,17 @@ pub(crate) fn cast_by_command(
             };
             if unit.dead
                 || !targetable
-                || !pet_target_allowed(!hdr.negative(), hostile, &spell.effects, || {
-                    !harms_itself && crate::combat::valid_attack_target(ctx, &pet, unit)
-                })
+                || !pet_target_allowed(
+                    !hdr.negative(),
+                    hostile,
+                    if raw { &[] } else { &spell.effects },
+                    || {
+                        if raw && hdr.admission_flags & PET_SKIP_ATTACK != 0 {
+                            return true;
+                        }
+                        !harms_itself && crate::combat::valid_attack_target(ctx, &pet, unit)
+                    },
+                )
             {
                 return Err(refused(
                     CastRefusalReason::BadTargets,

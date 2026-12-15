@@ -71,6 +71,7 @@ pub(crate) struct GameSpell {
     pub(crate) target_aura_state: u32,
     pub(crate) max_target_level: u32,
     pub(crate) first_unit_target: u32,
+    pub(crate) admission_flags: u32,
 }
 
 impl GameSpell {
@@ -165,6 +166,7 @@ impl GameSpell {
             ("target_aura_state", FieldValue::U32(self.target_aura_state)),
             ("max_target_level", FieldValue::U32(self.max_target_level)),
             ("first_unit_target", FieldValue::U32(self.first_unit_target)),
+            ("admission_flags", FieldValue::U32(self.admission_flags)),
         ]
     }
 }

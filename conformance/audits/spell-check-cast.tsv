@@ -23,7 +23,7 @@ Spell.cpp@d9173eca	phase	result or delegated check	Core gate or review boundary
 5388	CheckCast	ONLY_INDOORS	Mount and terrain_refusal
 5393	CheckCast	CASTER_AURASTATE	ReactWindow and rules::caster_state
 5403	CheckCast	MOVING	Movement
-5423	CheckCast	FIZZLE	gap:Corrupted Mind
+5423	CheckCast	FIZZLE	CastGate::Movement and admission::CORRUPTED_MIND
 5433	CheckCast	DONT_REPORT	hunter_pet::check_active_pet
 5443	CheckCast	AURA_BOUNCED	rules::aura_strength
 5447	CheckCast	BAD_TARGETS	AuraInterruptTarget
@@ -38,9 +38,9 @@ Spell.cpp@d9173eca	phase	result or delegated check	Core gate or review boundary
 5496	CheckCast	LOWLEVEL	BuffRank
 5506	CheckCast	CANT_CAST_ON_TAPPED	Tap
 5510	CheckCast	BAD_TARGETS	PlayerTarget
-5525	CheckCast	BAD_TARGETS	gap:second slot selection
-5534	CheckCast	BAD_TARGETS	gap:self Fire Shield and Arcane Missiles
-5539	CheckCast	BAD_TARGETS	gap:self Fire Shield and Arcane Missiles
+5525	CheckCast	BAD_TARGETS	native::cast::receive
+5534	CheckCast	BAD_TARGETS	CastGate::TargetPartition
+5539	CheckCast	BAD_TARGETS	CastGate::TargetPartition
 5557	CheckCast	DONT_REPORT	CasterPet
 5559	CheckCast	NO_PET	CasterPet
 5564	CheckCast	DONT_REPORT	CasterPet
@@ -56,7 +56,7 @@ Spell.cpp@d9173eca	phase	result or delegated check	Core gate or review boundary
 5636	CheckCast	TARGET_AURASTATE	TargetImmunity
 5642	CheckCast	NOT_BEHIND	Behind / check_gouge
 5649	CheckCast	NOT_INFRONT	Behind / check_gouge
-5657	CheckCast	DAMAGE_IMMUNE	gap:immune object use
+5657	CheckCast	DAMAGE_IMMUNE	gameobject::unlock_gameobject
 5668	CheckCast	LINE_OF_SIGHT	GroundPointLineOfSight
 5677	CheckCast	locRes	rules::location
 5684	CheckCast	NOT_ON_TAXI	Location
@@ -117,9 +117,9 @@ Spell.cpp@d9173eca	phase	result or delegated check	Core gate or review boundary
 5996	CheckCast	TRY_AGAIN	open lock
 6001	CheckCast	ALREADY_OPEN	open lock
 6004	CheckCast	TRY_AGAIN	open lock
-6008	CheckCast	CHEST_IN_USE	gap:busy or immune opening
-6011	CheckCast	CHEST_IN_USE	gap:busy or immune opening
-6016	CheckCast	DAMAGE_IMMUNE	gap:busy or immune opening
+6008	CheckCast	CHEST_IN_USE	gameobject::opening_busy and unlock_gameobject
+6011	CheckCast	CHEST_IN_USE	gameobject::opening_busy and unlock_gameobject
+6016	CheckCast	DAMAGE_IMMUNE	gameobject::opening_busy and unlock_gameobject
 6026	CheckCast	ITEM_GONE	open lock / CanOpenLock
 6032	CheckCast	ALREADY_OPEN	open lock / CanOpenLock
 6035	CheckCast	BAD_TARGETS	open lock / CanOpenLock
@@ -174,14 +174,14 @@ Spell.cpp@d9173eca	phase	result or delegated check	Core gate or review boundary
 6384	CheckCast	NO_MOUNTS_ALLOWED	Mount
 6387	CheckCast	NO_MOUNTS_ALLOWED	Mount
 6390	CheckCast	NOT_SHAPESHIFT	Mount
-6397	CheckCast	BAD_IMPLICIT_TARGETS	ranged attack power
-6401	CheckCast	TARGET_FRIENDLY	ranged attack power
-6410	CheckCast	BAD_IMPLICIT_TARGETS	gap:mana leech pool
-6416	CheckCast	BAD_TARGETS	gap:mana leech pool
+6397	CheckCast	BAD_IMPLICIT_TARGETS	rules::aura_target
+6401	CheckCast	TARGET_FRIENDLY	rules::aura_target
+6410	CheckCast	BAD_IMPLICIT_TARGETS	rules::aura_target
+6416	CheckCast	BAD_TARGETS	rules::aura_target
 6429	CheckCast	TARGET_NO_WEAPONS	rules::check_disarm
 6436	CheckCast	NOT_SHAPESHIFT	rules::restricted_form
-6442	CheckCast	BAD_IMPLICIT_TARGETS	gap:stalked
-6447	CheckCast	BAD_TARGETS	gap:stalked
+6442	CheckCast	BAD_IMPLICIT_TARGETS	rules::aura_target
+6447	CheckCast	BAD_TARGETS	rules::aura_target
 6459	CheckCast	NOT_TRADING	trade slot
 6465	CheckCast	NOT_TRADING	trade slot
 6469	CheckCast	ITEM_NOT_READY	trade slot
