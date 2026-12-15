@@ -16,7 +16,7 @@ use lyracore_shared::spell_custom as custom;
 use spacetimedb::{log, ReducerContext, Table, TimeDuration, Timestamp};
 
 use crate::game_item_instance;
-use crate::{game_character, game_creature_template, game_world_entity, WorldEntity};
+use crate::{game_character, game_world_entity, WorldEntity};
 
 use crate::spell::tables::{
     game_spell_cone, game_spell_target_position, SPELL_ATTR_DO_NOT_DISPLAY,
@@ -3452,29 +3452,7 @@ fn apply_inventory_effect(
             super::resolve::crafted_item_hit(e.spell_id, result)
         }
         E_PICKPOCKET => {
-            let entities = ctx.db.game_world_entity();
-            if let Some(mut target) = entities.guid().find(target_guid) {
-                if !target.is_player() && !target.dead && !target.pickpocketed {
-                    let copper = ctx
-                        .db
-                        .game_creature_template()
-                        .entry()
-                        .find(target.entry)
-                        .filter(|t| t.money_max > 0)
-                        .map(|t| crate::combat::roll_money(ctx, t.money_min, t.money_max))
-                        .unwrap_or_else(|| pickpocket_copper(target.level));
-                    if let Some(mut rogue) = entities.guid().find(caster_guid) {
-                        rogue.money =
-                            crate::loot::credited_money(rogue.money, copper, rogue.player_flags);
-                        rogue.update(ctx);
-                    }
-
-                    let target_entry = target.entry;
-                    target.pickpocketed = true;
-                    target.update(ctx);
-                    crate::loot::roll_pickpocket_loot(ctx, target_entry, target_guid, caster_guid);
-                }
-            }
+            crate::loot::pick_pocket(ctx, caster_guid, target_guid);
             EffectHit::none()
         }
         _ => EffectHit::none(),
@@ -4341,10 +4319,6 @@ pub(crate) fn resurrection_percent(target: &WorldEntity, points: i32) -> (u32, u
     )
 }
 
-fn pickpocket_copper(level: u32) -> u32 {
-    level.saturating_mul(13).max(1)
-}
-
 #[cfg(test)]
 mod effect_handler_tests {
     #[test]
@@ -4542,12 +4516,6 @@ mod effect_handler_tests {
         target.max_health = u32::MAX;
         assert_eq!(super::resurrection_percent(&target, 70).0, 3_006_477_106);
         assert_eq!(super::resurrection_percent(&target, 0), (1, 0));
-    }
-
-    #[test]
-    fn pickpocket_copper_scales_with_level_and_is_never_zero() {
-        assert_eq!(super::pickpocket_copper(10), 130);
-        assert_eq!(super::pickpocket_copper(0), 1);
     }
 
     #[test]

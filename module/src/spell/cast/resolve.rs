@@ -32,12 +32,12 @@ use crate::spell::{
     CAST_FLAG_COMBO_FINISHER, CAST_FLAG_INCAP_OPENER, CAST_FLAG_REQ_BEHIND, CAST_FLAG_REQ_DAGGER,
     CAST_FLAG_REQ_OVERPOWER, CAST_FLAG_REQ_REVENGE, CAST_FLAG_REQ_STEALTH, CAST_FLAG_WEAPON_PROCS,
     E_BLINK, E_CREATE_ITEM, E_DAMAGE, E_DISTRACT, E_DUEL, E_ENCHANT_ITEM_TEMPORARY,
-    E_FINISHER_DAMAGE, E_INTERRUPT, E_NEXT_SWING, E_SCRIPTED, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE,
-    E_TAME_CREATURE, E_WEAPON_STRIKE, HUMANOID_TYPE, KIND_AURA_BIT, SPELLMOD_OP_CASTING_TIME,
-    SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE,
-    T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER,
-    T_GROUND_AREA_AT_TARGET_POSITION, T_PARTY_AREA, T_RAID_AREA, T_TARGET_ALLY, T_TARGET_ANY,
-    T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
+    E_FINISHER_DAMAGE, E_INTERRUPT, E_NEXT_SWING, E_PICKPOCKET, E_SCRIPTED, E_SUMMON_GUARDIANS,
+    E_SUMMON_HOSTILE, E_TAME_CREATURE, E_WEAPON_STRIKE, HUMANOID_TYPE, KIND_AURA_BIT,
+    SPELLMOD_OP_CASTING_TIME, SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT, T_AREA_ALLY,
+    T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY, T_GROUND_AREA,
+    T_GROUND_AREA_AT_CASTER, T_GROUND_AREA_AT_TARGET_POSITION, T_PARTY_AREA, T_RAID_AREA,
+    T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
 };
 use crate::{
     game_aura, game_global_cooldown, game_pending_cast, game_school_lockout, game_spell,
@@ -2535,9 +2535,12 @@ impl HitTable {
     /// A queued strike rolls when its swing fires.
     fn of(hdr: &Spell, effects: &[SpellEffect]) -> Option<Self> {
         let harmful = hdr.negative()
-            || effects
-                .iter()
-                .any(|e| matches!(e.kind, E_DAMAGE | E_WEAPON_STRIKE | E_FINISHER_DAMAGE));
+            || effects.iter().any(|e| {
+                matches!(
+                    e.kind,
+                    E_DAMAGE | E_WEAPON_STRIKE | E_FINISHER_DAMAGE | E_PICKPOCKET
+                )
+            });
         if !harmful || queues_next_swing(effects) {
             return None;
         }
@@ -4413,6 +4416,32 @@ fn check_target_faction(
     target_guid: u64,
     spell_id: u32,
 ) -> Result<(), CastGateRefusal> {
+    if effects.iter().any(|effect| effect.kind == E_PICKPOCKET) {
+        let target = other
+            .filter(|unit| {
+                !unit.is_player()
+                    && !unit.dead
+                    && (unit.owner_guid == 0 || lyracore_shared::guid::high(unit.owner_guid) != 0)
+            })
+            .ok_or_else(|| {
+                CastGateRefusal::other(
+                    CastRefusalReason::BadTargets,
+                    "expected a living creature without a player owner",
+                )
+            })?;
+        if !ctx
+            .db
+            .game_creature_template()
+            .entry()
+            .find(target.entry)
+            .is_some_and(|template| template.pickpocket_loot_id != 0)
+        {
+            return Err(CastGateRefusal::other(
+                CastRefusalReason::TargetNoPockets,
+                "target has no pockets",
+            ));
+        }
+    }
     super::execute::check_target(ctx, spell_id, target_guid)?;
     // Target kinds determine faction eligibility; is_negative only describes aura polarity.
     if target_guid == caster.guid {
@@ -6696,6 +6725,11 @@ mod hit_table_tests {
             ..SpellEffect::blank(1, 0)
         };
         HitTable::of(&hdr, &[effect])
+    }
+
+    #[test]
+    fn pick_pocket_rolls_for_resist_without_a_damage_effect() {
+        assert_eq!(table(1, false, E_PICKPOCKET), Some(HitTable::Spell));
     }
 
     #[test]
