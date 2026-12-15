@@ -640,8 +640,11 @@ fn apply_xp(ctx: &ReducerContext, p: &mut WorldEntity, amount: u64) {
     }
 }
 
-fn refill_level_pools(p: &mut WorldEntity) {
-    p.health = p.max_health;
+/// Player::GiveLevel (d9173eca, Player.cpp:3201–3210) also fills inactive energy.
+pub(crate) fn refill_level_pools(p: &mut WorldEntity) {
+    if !p.dead {
+        p.health = p.max_health;
+    }
     p.set_each_pool(|pool| match pool.power_type {
         power_type::MANA | power_type::ENERGY => pool.max,
         power_type::RAGE => pool.current,
