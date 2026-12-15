@@ -2819,13 +2819,27 @@ fn pick_pocket_collects_once_in_stealth_then_leaves_the_body_loot_intact() {
         .is_empty());
     stage.shard.assert_call(
         "debug_apply_damage",
-        &[&wolf.to_string(), &guid.to_string(), "1"],
+        &[&wolf.to_string(), "10", &guid.to_string()],
+    );
+    assert_eq!(
+        stage.shard.query_rows(&format!(
+            "SELECT character_guid FROM game_creature_quest_tap WHERE creature_guid = {wolf} AND character_guid = {guid}"
+        )).len(),
+        1,
+        "the Rogue's hit must tag the living target"
     );
     stage.shard.assert_call(
         "debug_kill_creature",
         &[&guid.to_string(), &wolf.to_string()],
     );
     assert_eq!(stage.open_loot(), "0");
+    assert_eq!(
+        stage.shard.query_rows(&format!(
+            "SELECT eligible_guid FROM game_corpse_loot_eligible WHERE corpse_guid = {wolf} AND eligible_guid = {guid}"
+        )).len(),
+        1,
+        "the Rogue must retain corpse loot rights after Pick Pocket"
+    );
     let packets = request(&mut stage.connection, 0x15d, wolf.to_le_bytes().to_vec());
     let body = window(&stage.until_window(packets, wolf), wolf);
     assert_eq!((body[8], window_money(&body)), (LOOT_CORPSE, 37));
