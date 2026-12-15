@@ -456,8 +456,12 @@ pub fn debug_native_project(
                         .ok_or("projected GameObject is missing")?;
                     let view = native::object::view(ctx, &object)?;
                     client_guid = view.guid;
-                    let active = (view.type_id == lyracore_shared::constants::go_type::CHEST)
-                        .then(|| native::object::quest_chest(ctx, viewer, view.template_entry));
+                    let active = matches!(
+                        view.type_id,
+                        lyracore_shared::constants::go_type::CHEST
+                            | lyracore_shared::constants::go_type::QUESTGIVER
+                    )
+                    .then(|| native::object::quest_active(ctx, viewer, view.template_entry));
                     let (body, extra) = encoded(
                         ctx,
                         connection_id,
