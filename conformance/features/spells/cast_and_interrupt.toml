@@ -2452,12 +2452,7 @@ path = "module/tests/conformance/cast_rules.rs"
 function = "family_and_aura_target_refusals_leave_no_launch_or_aura"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Frozen 1263a9aef refused Great Rage 6613 from potion 5633 with inventory reason 10 because cast_first_item_spell required mana for all Energize effects. Verify the power-specific check from 86c654d2c with the World potion on a warrior in combat."
-path = "module/src/items/ops.rs"
-symbol = "cast_first_item_spell"
-evidence = "https://github.com/vmangos/core/blob/d9173eca/src/game/Spells/Spell.cpp#L7157-L7175"
-
+# 7185c065c passed 114/114 including the World Great Rage potion fixture.
 [[tests]]
 path = "module/tests/spell_flight.rs"
 function = "a_travelling_spells_slow_lands_with_its_damage_not_at_launch"
@@ -2487,3 +2482,9 @@ rung = "durable_module"
 path = "module/tests/conformance/cast_rules.rs"
 function = "stoneclaw_names_the_summon_point_and_pulses_on_the_first_update"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "A triggered cast with no visible launch loses the single miss report when every selected unit avoids it."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "launch_cast"
+evidence = "vmangos d9173eca Spell.cpp:4529-4535,4692-4719 and Server/Packets/Spell.cpp SpellLogMiss::AppendBodyTo."
