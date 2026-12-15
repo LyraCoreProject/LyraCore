@@ -2962,3 +2962,8 @@ description = "All 112 player mount spells import aura 78's creature entry as a 
 path = "module/src/mount.rs"
 symbol = "recompute_mount"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[tests]]
+path = "module/tests/mount.rs"
+function = "reins_resolve_the_mount_creature_to_its_model_on_cast_and_rebuild"
+rung = "durable_module"
