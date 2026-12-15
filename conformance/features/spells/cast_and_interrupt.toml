@@ -2507,3 +2507,9 @@ rung = "unit"
 path = "module/tests/conformance/cast_rules.rs"
 function = "missing_equipment_reports_the_class_and_subclass_for_each_hand"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "A timed consumable such as Sprouted Frond 5205 spends its charge when the target reaches full health before Lesser Heal 2052 finishes."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_item"
+evidence = "vmangos d9173eca Spell.cpp:3660-3668,5698,7127-7180 rechecks effects on the unit at completion."
