@@ -400,6 +400,25 @@ pub(crate) struct LaunchSelection {
     pub minion: Option<(f32, f32, f32)>,
 }
 
+// Spell::SendAllTargetsMiss replaces an invisible GO only for a nonempty all-miss list.
+pub(crate) fn prepare_miss(caster: u64, spell: u32, units: &[(u64, u8)]) -> Option<PreparedGo> {
+    if units.is_empty()
+        || units
+            .iter()
+            .any(|&(_, reason)| reason == crate::spell::CAST_MISS_NONE)
+    {
+        return None;
+    }
+    Some(PreparedGo {
+        caster,
+        result: None,
+        go: Packet {
+            opcode: codec::SMSG_SPELLLOGMISS_OPCODE,
+            body: codec::build_spell_log_misses(caster, spell, units),
+        },
+    })
+}
+
 pub(crate) fn prepare_launch(
     ctx: &ReducerContext,
     launch: &SpellCastEvent,
@@ -1847,6 +1866,18 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn an_invisible_cast_reports_only_a_nonempty_list_of_pure_misses() {
+        assert!(prepare_miss(1, 42, &[]).is_none());
+        assert!(prepare_miss(1, 42, &[(2, 7), (3, 0)]).is_none());
+        assert!(prepare_miss(1, 42, &[(2, 0), (3, 7)]).is_none());
+        let report = prepare_miss(1, 42, &[(2, 7), (3, 8)]).unwrap();
+        assert_eq!(report.caster, 1);
+        assert!(report.result.is_none());
+        assert_eq!(report.go.opcode, 0x24b);
+        assert_eq!(&report.go.body[13..17], &2u32.to_le_bytes());
     }
 
     #[test]

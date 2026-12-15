@@ -1978,44 +1978,60 @@ fn launch_cast<'a>(
         origin.is_triggered_for_launch(),
     );
     let mut pending_go = None;
-    if !queues_next_swing(&spell.effects) && origin.sends_launch(hdr) {
-        let triggered = origin.is_triggered_for_launch();
-        let go = crate::native::spell::prepare_launch(
-            ctx,
-            &row,
-            request.dest,
-            &targets.go_units(),
-            triggered,
-            targets.reflect_result,
-            crate::native::spell::LaunchSelection {
-                item: request.cast_item,
-                explicit_self: request.explicit_self,
-                extras: request.extras.clone(),
-                // SetTargetMap generates these points after START, before GO.
-                source: if hdr.first_unit_target == 22 {
-                    crate::pass::unit(ctx, request.caster_guid)
-                        .map(|unit| crate::world::position(ctx, &unit).point())
-                } else {
-                    None
+    if !queues_next_swing(&spell.effects) {
+        let go = if origin.sends_launch(hdr) {
+            let triggered = origin.is_triggered_for_launch();
+            crate::native::spell::prepare_launch(
+                ctx,
+                &row,
+                request.dest,
+                &targets.go_units(),
+                triggered,
+                targets.reflect_result,
+                crate::native::spell::LaunchSelection {
+                    item: request.cast_item,
+                    explicit_self: request.explicit_self,
+                    extras: request.extras.clone(),
+                    // SetTargetMap generates these points after START, before GO.
+                    source: if hdr.first_unit_target == 22 {
+                        crate::pass::unit(ctx, request.caster_guid)
+                            .map(|unit| crate::world::position(ctx, &unit).point())
+                    } else {
+                        None
+                    },
+                    minion: if matches!(hdr.first_unit_target, 32 | 41..=44)
+                        && request.dest.is_none()
+                    {
+                        crate::pass::unit(ctx, request.caster_guid).map(|unit| {
+                            let [x, y, z, o] = crate::world::position(ctx, &unit).pose();
+                            minion_point(
+                                [x, y, z, o],
+                                spell
+                                    .effects
+                                    .iter()
+                                    .find(|e| e.effect_index == 0)
+                                    .map_or(0., |e| e.radius_yd),
+                                hdr.first_unit_target,
+                            )
+                        })
+                    } else {
+                        None
+                    },
                 },
-                minion: if matches!(hdr.first_unit_target, 32 | 41..=44) && request.dest.is_none() {
-                    crate::pass::unit(ctx, request.caster_guid).map(|unit| {
-                        let [x, y, z, o] = crate::world::position(ctx, &unit).pose();
-                        minion_point(
-                            [x, y, z, o],
-                            spell
-                                .effects
-                                .iter()
-                                .find(|e| e.effect_index == 0)
-                                .map_or(0., |e| e.radius_yd),
-                            hdr.first_unit_target,
-                        )
-                    })
-                } else {
-                    None
-                },
-            },
-        );
+            )
+        } else if targets
+            .units
+            .first()
+            .is_some_and(|&t| targets.miss_info(t) != crate::spell::CAST_MISS_NONE)
+        {
+            crate::native::spell::prepare_miss(
+                request.caster_guid,
+                hdr.spell_id,
+                &targets.go_units(),
+            )
+        } else {
+            None
+        };
         if let Some(craft) = craft {
             craft.launch = go;
         } else if !batching && go_after_effects(hdr, &spell.effects) {
