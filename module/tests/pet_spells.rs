@@ -678,6 +678,42 @@ fn a_dispel_takes_one_stack_from_each_effect_of_the_same_aura_holder() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_suppressed_dispel_refusal_reports_ok_without_committing_the_cast() {
+    let mut hunter = owner("spell-packets-suppressed");
+    seed_spell(
+        &hunter.shard,
+        CLEANSE,
+        "Quiet dispel",
+        &[
+            ("attributes_ex_2", &0x80),
+            ("cast_flags", &CAST_FLAG_ALWAYS_HIT),
+        ],
+    );
+    seed_effect(
+        &hunter.shard,
+        CLEANSE,
+        &[
+            ("kind", &E_DISPEL),
+            ("target", &T_SELF),
+            ("p_0", &DISPEL_MAGIC),
+        ],
+    );
+    hunter.shard.assert_call(
+        "debug_learn_spell",
+        &[&hunter.guid.to_string(), &CLEANSE.to_string()],
+    );
+    let mut request = CLEANSE.to_le_bytes().to_vec();
+    request.extend([0, 0]);
+    let refused = hunter
+        .send(CMSG_CAST_SPELL, request)
+        .expect_err("nothing to dispel");
+    let mut result = CLEANSE.to_le_bytes().to_vec();
+    result.push(0);
+    assert_eq!(refused, [(SMSG_CAST_RESULT, result)]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_dispel_a_character_casts_on_itself_without_a_target_checks_its_own_auras() {
     let mut hunter = owner("pet-spells-self-dispel");
     seed_spell(
@@ -1641,6 +1677,16 @@ fn a_summoned_pet_takes_its_owners_faction_so_its_attack_spares_a_friend_and_lan
         "vmangos Unit::SummonPet gives the pet its owner's faction"
     );
 
+    // This wolf was summoned by a Warlock. Give its attack a matching mana
+    // cost and fund it, leaving the Hunter pet Focus checks intact.
+    let mana = lyracore_shared::packing::power_type::MANA;
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_spell SET power_type = {mana} WHERE spell_id = {BITE}"
+    ));
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET power = 100, max_power = 100 WHERE guid = {}",
+        warlock.pet()
+    ));
     const FRIEND: u64 = 1;
     warlock
         .shard
@@ -1902,4 +1948,64 @@ fn conflagrate_requires_and_consumes_only_the_casters_immolate() {
     let remaining = shard.query_rows(&held);
     assert_eq!(remaining.len(), 1);
     assert_eq!(number::<u64>(&remaining[0], "caster_guid"), owner.pet());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pet_checks_combat_before_an_invalid_self_target() {
+    let mut hunter = owner("pet-command-combat-before-target");
+    hunter.tame();
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_spell SET attributes = 268435456 WHERE spell_id = {BITE}"
+    ));
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {} WHERE guid = {}",
+        unit_flags::IN_COMBAT,
+        hunter.pet()
+    ));
+    let mut tail = BITE.to_le_bytes().to_vec();
+    tail.extend_from_slice(&0u16.to_le_bytes());
+    let mut cleared = BITE.to_le_bytes().to_vec();
+    cleared.extend_from_slice(&hunter.pet().to_le_bytes());
+    assert_eq!(
+        hunter.send(CMSG_PET_CAST_SPELL, hunter.pet_request(&tail)),
+        Err(vec![
+            pet_cast_failed(BITE, 0x00),
+            (SMSG_CLEAR_COOLDOWN, cleared)
+        ])
+    );
+    assert_eq!(hunter.focus(), MAX_FOCUS);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pet_cannot_pay_a_spell_cost_from_an_absent_energy_pool() {
+    let mut hunter = owner("pet-absent-energy");
+    hunter.tame();
+    let boar = hunter.wild_boar();
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_spell SET power_type = 3 WHERE spell_id = {BITE}"
+    ));
+    assert_eq!(
+        hunter.press(button(BITE, ACT_DISABLED), boar),
+        Err(vec![pet_cast_failed(BITE, SPELL_FAILED_NO_POWER)])
+    );
+    assert_eq!(hunter.focus(), MAX_FOCUS);
+    assert!(!hunter.on_cooldown(BITE));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pet_inside_minimum_combat_range_is_too_close() {
+    let mut hunter = owner("pet-minimum-range");
+    hunter.tame();
+    let boar = hunter.wild_boar();
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_spell SET min_range_yd = 25 WHERE spell_id = {BITE}"
+    ));
+    assert_eq!(
+        hunter.press(button(BITE, ACT_DISABLED), boar),
+        Err(vec![pet_cast_failed(BITE, 0x76)])
+    );
+    assert_eq!(hunter.focus(), MAX_FOCUS);
 }

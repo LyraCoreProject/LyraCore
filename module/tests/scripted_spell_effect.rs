@@ -638,9 +638,11 @@ fn both_dragon_auras_trigger_both_marks_and_strip_bandage_and_stealth() {
     let mut shard = Standalone::start("dragon-marks");
     shard.publish_module();
     shard.assert_call("debug_spawn_player_entity", &["1"]);
+    // SpellEffects.cpp 1297: the dragon casts on a seated victim who triggers the marks.
+    let dragon = spawn_wolf(&shard).to_string();
     for id in [23185, 25044] {
         insert_spell(&shard, id, "Dragon aura", 0);
-        insert_effect(&shard, id, 0, E_SCRIPTED.into(), 0, T_SELF.into(), 0);
+        insert_effect(&shard, id, 0, E_SCRIPTED.into(), 0, T_TARGET_ANY.into(), 0);
     }
     for (id, amount) in [(25043, 3), (23186, 7)] {
         insert_spell(&shard, id, "Mark child", 0);
@@ -663,7 +665,7 @@ fn both_dragon_auras_trigger_both_marks_and_strip_bandage_and_stealth() {
     ));
     shard.assert_sql("UPDATE game_world_entity SET unit_bytes_1 = 257 WHERE guid = 1");
     let before = xp(&shard, PLAYER);
-    shard.assert_call("debug_force_cast_at", &["1", "23185", "1"]);
+    shard.assert_call("debug_force_cast_at", &[&dragon, "23185", "1"]);
     assert_eq!(xp(&shard, PLAYER), before + 10);
     assert_eq!(entity(&shard, PLAYER)["unit_bytes_1"], "256");
     assert_eq!(
@@ -672,7 +674,7 @@ fn both_dragon_auras_trigger_both_marks_and_strip_bandage_and_stealth() {
             .len(),
         2
     );
-    shard.assert_call("debug_force_cast_at", &["1", "25044", "1"]);
+    shard.assert_call("debug_force_cast_at", &[&dragon, "25044", "1"]);
     assert_eq!(xp(&shard, PLAYER), before + 20);
 }
 

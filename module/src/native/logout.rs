@@ -268,7 +268,8 @@ fn show_logging_out(
                 super::send(ctx, connection_id, message, false)?;
             }
         }
-        let entity = entity.update_unshown(ctx);
+        let mut entity = entity.update_unshown(ctx);
+        super::aura::fields::held(ctx, &entity).apply(&mut entity);
         let bytes_1 = codec::client_unit_bytes_1(entity.unit_bytes_1, entity.unit_bytes_0);
         pose = Some((entity.unit_flags, bytes_1));
     }
@@ -294,6 +295,8 @@ fn player_field_bytes(
     let session = super::world_session(ctx, guid);
     codec::PlayerFieldBytes {
         controlling_pet: crate::creatures::pet::pet_of(ctx, guid).is_some(),
+        aura_flags: super::aura::fields::private_flags(crate::spell::auras_on(ctx, guid)),
+        track_stealthed: crate::spell::auras_on(ctx, guid).any(|a| super::aura::tracks_hidden(&a)),
         logging_out: logging_out.unwrap_or_else(|| {
             session
                 .as_ref()

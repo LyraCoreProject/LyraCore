@@ -567,6 +567,8 @@ Reimport `creatures` to populate `game_creature_template.totem_spell_id` and sel
 Existing rows default to zero. A totem takes its spell when it spawns. A timed attack keeps
 its victim in `game_active_totem` until despawn. Passive spells use the Aura schedule.
 
+Reimport `creatures` to populate `game_creature_template.leash_range`. A positive range limits
+how far the creature can travel from combat start even in a dungeon. Zero disables this limit.
 Reimport `creatures` to populate `game_creature_template.xp_multiplier` (default 1) for kill
 experience and the creator-loot trait for wild summons.
 Reimport `creatures` to populate `game_creature_template.run_speed_rate` from `speed_run`.
@@ -2991,7 +2993,7 @@ resistance (source aura 22, vmangos `TOTAL_VALUE`), 1 adds to the base value (au
 and 5 is a percent of the Character's Intellect added to armor (aura 182,
 `SPELL_AURA_MOD_RESISTANCE_OF_STAT_PERCENT`). `module/src/modifiers/resistance.rs`
 resolves a school as vmangos `GetTotalResistanceValue` does: the base value (item template
-resistance and layer 1 Auras) times the base percents, plus flat Auras, item enchantment and
+resistance, creature template resistance and layer 1 Auras) times the base percents, plus flat Auras, item enchantment and
 random property resistance and, for armor, agility, all times the total percents. Of the layer 4
 Auras that name a school, only the strongest bonus and the strongest malus count, and they add
 to the flat total beside layer 0. A Character's armor adds layer 5 amount percent of its
@@ -3011,6 +3013,10 @@ percent Aura's change includes the flat Auras applied before it, and a flat Aura
 records its amount times that percent, so the order moves a change between the two, not their sum. An exclusive Aura changes the total only
 when it is the strongest of its sign so far. The Holy school total reads 0, as vmangos
 `UpdateResistances` sets it, though its buff field still records the Aura.
+
+The signed Fire, Nature, Frost, Shadow and Arcane values on `game_creature_defense` come
+from the template. Only a negative template resistance permits a creature to be vulnerable
+after Aura modifiers. A scripted resistance replaces the final value, including zero.
 
 ### Flag auras
 

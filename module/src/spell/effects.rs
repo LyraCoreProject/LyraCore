@@ -177,9 +177,16 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
     let ranged_max_fraction = ranged_dmg_max.fract();
     let (ranged_dmg_min, ranged_dmg_max) = (ranged_dmg_min as u32, ranged_dmg_max as u32);
     let (dodge_pct, parry_pct, block_pct) = crate::combat::sheet_avoidance(ctx, &e, eff_agi);
-    let track_resources = super::auras_on(ctx, unit_guid)
-        .filter(|a| a.eff_kind == super::A_FLAG && a.eff_p1 == 45 && (1..=32).contains(&a.eff_p0))
-        .fold(0u32, |mask, a| mask | (1u32 << (a.eff_p0 - 1)));
+    let mut tracking = [0u32; 2];
+    for aura in super::auras_on(ctx, unit_guid) {
+        if aura.eff_kind == super::A_FLAG
+            && matches!(aura.eff_p1, 44 | 45)
+            && (1..=32).contains(&aura.eff_p0)
+        {
+            tracking[(aura.eff_p1 - 44) as usize] |= 1u32 << (aura.eff_p0 - 1);
+        }
+    }
+    let [track_creatures, track_resources] = tracking;
     let crit_bp = crate::combat::effective_crit_bp(ctx, &e);
     let ranged_crit_bp = crate::combat::effective_ranged_crit_bp(ctx, &e);
     let swing_times = crate::combat::visible_swing_times(ctx, &e);
@@ -198,6 +205,7 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
         && dmg_max == e.sheet_dmg_max
         && min_fraction == e.sheet_dmg_min_fraction
         && max_fraction == e.sheet_dmg_max_fraction
+        && track_creatures == e.sheet_track_creatures
         && track_resources == e.sheet_track_resources
         && block_pct == e.sheet_block_pct
         && dodge_pct == e.sheet_dodge_pct
@@ -229,6 +237,7 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
     e.sheet_dmg_max = dmg_max;
     e.sheet_dmg_min_fraction = min_fraction;
     e.sheet_dmg_max_fraction = max_fraction;
+    e.sheet_track_creatures = track_creatures;
     e.sheet_track_resources = track_resources;
     e.sheet_block_pct = block_pct;
     e.sheet_dodge_pct = dodge_pct;

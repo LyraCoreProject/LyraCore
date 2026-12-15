@@ -154,6 +154,22 @@ pub struct Spell {
     pub cost_per_second_per_level: u32,
     #[default(0u32)]
     pub recovery_ms: u32,
+    #[default(0u32)]
+    pub required_targets: u32,
+    #[default(0u32)]
+    pub allowed_targets: u32,
+    #[default(0u32)]
+    pub spell_focus: u32,
+    #[default(0u32)]
+    pub target_creature_type: u32,
+    #[default(0u32)]
+    pub caster_aura_state: u32,
+    #[default(0u32)]
+    pub target_aura_state: u32,
+    #[default(0u32)]
+    pub max_target_level: u32,
+    #[default(0u32)]
+    pub first_unit_target: u32,
 }
 
 impl Spell {
@@ -1208,7 +1224,7 @@ impl AuraProjections {
 
     pub(crate) fn for_effect(spell: u32, kind: u8, parameter: i32, source: i32) -> Self {
         let mut changes = Self::of(spell, kind, parameter);
-        if kind == super::A_FLAG && source == 45 {
+        if kind == super::A_FLAG && matches!(source, 44 | 45) {
             changes.sheet = true;
         }
         if kind == lyracore_shared::spell::taxonomy::A_MOD_HEALTH_POWER {
@@ -1938,6 +1954,7 @@ impl PendingCast {
             dest: self
                 .has_dest
                 .then_some((self.dest_x, self.dest_y, self.dest_z)),
+            battleground_object: None,
             item_target: (self.item_target_guid != 0).then_some(self.item_target_guid),
             cast_item: (self.cast_item_guid != 0).then_some(self.cast_item_guid),
             cooldown_category: self.cooldown_category,

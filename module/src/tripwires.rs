@@ -1540,7 +1540,7 @@ mod character_fence_tripwire {
         ("module/src/group.rs", 1, "the Shard invite Gate refuses a target with no Character row here; no write"),
         ("module/src/instance.rs", 2, "the Group join reset reads the rows a Transfer fence hides, so a fenced joiner on this Shard is reset here and gets no marker"),
         ("module/src/auth.rs", 2, "the guid allocator seeds from every Character guid; `adopt_character_gm_levels` is the Realm-wide repair scan that moves legacy Character GM levels onto Accounts"),
-        ("module/src/items/ops.rs", 2, "race/class reads for the starter loadout and the mana-class gate — no write to the character"),
+        ("module/src/items/ops.rs", 1, "race/class read for the starter loadout — no write to the character"),
         ("module/src/spell/cast/targeting.rs", 1, "caster NAME for the resurrect prompt — no write"),
         ("module/src/client_state.rs", 1, "the one-time backfill after a publish chooses ammunition for every stored Character, one behind the Transfer Gate included: a Character that turns back keeps the choice and a moved one's row is swept with it; no write to the character"),
         ("module/src/spell/repair.rs", 1, "the absent-unit Aura repair probes every Character row, one behind the Transfer Gate included, so a fenced Character keeps its Auras — no write to the character"),

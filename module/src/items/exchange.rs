@@ -16,6 +16,7 @@ pub(crate) fn exchange_items(
     consumed: &[(u32, u32)],
     granted: &[(u32, u32)],
     push: ItemPush,
+    before_write: impl FnOnce(),
 ) -> Result<(), ActionRefusal> {
     let _ = crate::helpers::live_entity(ctx, character_guid)
         .map_err(|_| "player not in world".to_string())?;
@@ -32,7 +33,7 @@ pub(crate) fn exchange_items(
             .ok_or_else(|| format!("no such item {entry}"))?;
         plan.grant(ctx, &template, count.max(1), false, None)?;
     }
-    plan.commit_with_source(ctx, push)
+    plan.commit_planned(ctx, Some(push), false, before_write)
 }
 
 pub(super) fn consume_item_stacks(
@@ -178,6 +179,24 @@ impl ItemStoragePlan {
             .expect("count capped to matching untraded stacks");
     }
 
+    pub(crate) fn owned_count(&self, entry: u32) -> u32 {
+        self.items
+            .iter()
+            .filter(|item| item.entry == entry)
+            .map(|item| item.stack_count)
+            .fold(0, u32::saturating_add)
+    }
+
+    pub(crate) fn remove_starter(&mut self, guid: u64) -> Result<(), ActionRefusal> {
+        let item = self
+            .items
+            .iter_mut()
+            .find(|item| item.guid == guid && item.stack_count > 0)
+            .ok_or_else(|| ActionRefusal::from(format!("quest starter {guid} is gone")))?;
+        item.stack_count = 0;
+        Ok(())
+    }
+
     pub(crate) fn use_up_one(&mut self, item_guid: u64) -> Result<(), ActionRefusal> {
         let item = self
             .items
@@ -243,6 +262,29 @@ impl ItemStoragePlan {
         free_ordinary_slots(ctx, &self.items).len()
     }
 
+    // Player::_CanTakeMoreSimilarItems counts copies in the bank too.
+    fn check_limit(&self, template: &ItemTemplate, count: u32) -> Result<(), ActionRefusal> {
+        if template.max_count == 0 {
+            return Ok(());
+        }
+        let owned_count: u64 = self
+            .items
+            .iter()
+            .filter(|item| item.entry == template.entry)
+            .map(|item| u64::from(item.stack_count))
+            .sum();
+        if owned_count + u64::from(count) > u64::from(template.max_count) {
+            return Err(ActionRefusal::new(
+                ActionRefusalKind::DuplicateItem,
+                format!(
+                    "unique item limit {} for item {}",
+                    template.max_count, template.entry
+                ),
+            ));
+        }
+        Ok(())
+    }
+
     pub(crate) fn purchase(
         &mut self,
         ctx: &ReducerContext,
@@ -255,18 +297,11 @@ impl ItemStoragePlan {
         if bag == 255 && !((0..39).contains(&slot) || (81..113).contains(&slot) || slot == 255) {
             return Err(InventoryResult::ItemDoesntGoToSlot.into());
         }
-        let owned: u64 = self
-            .items
-            .iter()
-            .filter(|item| item.entry == template.entry)
-            .map(|item| u64::from(item.stack_count))
-            .sum();
         if bag == 255 && slot < 23 && count != 1 {
             return Err(InventoryResult::ItemCantBeEquipped.into());
         }
-        if template.max_count != 0 && owned + u64::from(count) > u64::from(template.max_count) {
-            return Err(InventoryResult::CantCarryMoreOfThis.into());
-        }
+        self.check_limit(template, count)
+            .map_err(|_| InventoryResult::CantCarryMoreOfThis)?;
         if bag == 255 && slot < 23 {
             self.purchase_equipment(ctx, template, slot)
         } else {
@@ -471,16 +506,29 @@ impl ItemStoragePlan {
         }
     }
 
-    // Returns whether storage retains the sold Item GUID instead of consuming it in existing stacks.
+    // Returns whether a restored attachment or buyback item keeps its GUID after stacking.
     pub(crate) fn restore(
         &mut self,
         ctx: &ReducerContext,
         template: &ItemTemplate,
         item: &ItemInstance,
     ) -> Result<bool, ActionRefusal> {
+        let owner = self.character_guid;
+        self.plan_restore(template, item, |items| {
+            // vmangos Item::CanBeMergedPartlyWith compares no random property.
+            placement_in(ctx, owner, items, template, None)
+        })
+    }
+
+    fn plan_restore(
+        &mut self,
+        template: &ItemTemplate,
+        item: &ItemInstance,
+        placement: impl FnOnce(&[ItemInstance]) -> Placement,
+    ) -> Result<bool, ActionRefusal> {
+        self.check_limit(template, item.stack_count)?;
         let max_stack = template.max_stack.max(1);
-        // vmangos Item::CanBeMergedPartlyWith compares no random property.
-        let placement = placement_in(ctx, self.character_guid, &self.items, template, None);
+        let placement = placement(&self.items);
         let partials = self.stacks_in(&placement.partial);
         let mut count = item.stack_count;
         let remaining = partials.iter().fold(count, |left, &index| {
@@ -547,22 +595,7 @@ impl ItemStoragePlan {
         if count == 0 {
             return Ok(());
         }
-        let owned_count: u64 = self
-            .items
-            .iter()
-            .filter(|item| item.entry == template.entry)
-            .map(|item| u64::from(item.stack_count))
-            .sum();
-        if template.max_count != 0 && owned_count + u64::from(count) > u64::from(template.max_count)
-        {
-            return Err(ActionRefusal::new(
-                ActionRefusalKind::DuplicateItem,
-                format!(
-                    "unique item limit {} for item {}",
-                    template.max_count, template.entry
-                ),
-            ));
-        }
+        self.check_limit(template, count)?;
         let max_stack = template.max_stack.max(1);
         let random_property_id = match preselected_property {
             Some(property) => property,
@@ -628,11 +661,11 @@ impl ItemStoragePlan {
         ctx: &ReducerContext,
         source: ItemPush,
     ) -> Result<(), ActionRefusal> {
-        self.commit_planned(ctx, Some(source), false)
+        self.commit_planned(ctx, Some(source), false, || {})
     }
 
     pub(crate) fn commit_restored(self, ctx: &ReducerContext) -> Result<(), ActionRefusal> {
-        self.commit_planned(ctx, None, true)
+        self.commit_planned(ctx, None, true, || {})
     }
 
     pub(crate) fn commit_purchase(
@@ -648,7 +681,7 @@ impl ItemStoragePlan {
             .find(|item| item.slot == last_slot)
             .expect("the purchase plan has a final destination");
         crate::native::inventory::item_purchase_started(ctx, purchased, count);
-        self.commit_planned(ctx, None, false)?;
+        self.commit_planned(ctx, None, false, || {})?;
         let item = super::item_in_slot(ctx, character_guid, last_slot)
             .expect("the purchase plan committed its final destination");
         crate::native::inventory::item_purchased(ctx, &item, count);
@@ -664,6 +697,7 @@ impl ItemStoragePlan {
         ctx: &ReducerContext,
         source: Option<ItemPush>,
         restored: bool,
+        before_write: impl FnOnce(),
     ) -> Result<(), ActionRefusal> {
         self.check_trade_offers(ctx)?;
         if ctx
@@ -700,6 +734,7 @@ impl ItemStoragePlan {
             .filter(|item| item.guid == 0)
             .count();
         let mut guids = allocate_item_guids(ctx, new_guids)?.into_iter();
+        before_write();
         // A single exchange commits one final inventory image. Do not clear a
         // consumed backpack or bag position on the wire if a new stack takes it.
         let filled: Vec<_> = self
@@ -785,6 +820,16 @@ mod tests {
 
     fn no_bags(items: &[ItemInstance], template: &ItemTemplate, property: u32) -> Placement {
         placement_for(items, template, Some(property), 1, |_| None)
+    }
+
+    #[test]
+    fn only_the_selected_starter_stack_releases_its_position() {
+        let mut bag = plan(vec![item(23, 1, 2), item(24, 1, 3)]);
+        let selected = bag.items[1].guid;
+        bag.remove_starter(selected).unwrap();
+        grant(&mut bag, &crate::ItemTemplate::blank(2, "source"), 1).unwrap();
+        assert_eq!(bag.owned_count(1), 2);
+        assert_eq!(bag.items.last().unwrap().slot, 24);
     }
 
     #[test]
@@ -904,6 +949,27 @@ mod tests {
             .collect();
         assert_eq!(stacks, vec![(23, 10), (24, 10), (25, 3)]);
         assert!(plan.items.iter().all(|item| item.soulbound));
+    }
+
+    #[test]
+    fn restoring_an_attachment_checks_bank_and_carried_copies_before_merging() {
+        let mut template = stackable(10);
+        template.max_count = 5;
+        let mut plan = plan(vec![item(39, 1, 2), item(23, 1, 2)]);
+        let refusal = plan
+            .plan_restore(&template, &item(0, 1, 2), |_| {
+                panic!("limit precedes placement")
+            })
+            .unwrap_err();
+        assert_eq!(refusal.kind, ActionRefusalKind::DuplicateItem);
+        assert_eq!(plan.items[0].stack_count, 2);
+        assert!(!plan
+            .plan_restore(&template, &item(0, 1, 1), |items| no_bags(
+                items, &template, 0
+            ))
+            .unwrap());
+        assert_eq!(plan.items[0].stack_count, 3);
+        assert_eq!(plan.items[1].stack_count, 2);
     }
 
     #[test]

@@ -81,6 +81,7 @@ struct Variant {
     player_flags: u32,
     health: (u32, u32),
     duel: Option<(u64, u32)>,
+    empathy: bool,
     owner_pet_sheet: bool,
 }
 
@@ -164,6 +165,13 @@ impl Shown {
                     .find(guid)
                     .ok_or("AOI Grant refers to missing GameObject")?;
                 let view = super::object::view(ctx, &object)?;
+                let mut create = codec::build_gameobject_create_with_progress(
+                    &view,
+                    (view.type_id == lyracore_shared::constants::go_type::ELEVATOR)
+                        .then(|| crate::transport::elevator_age(ctx, &object) as u32),
+                );
+                let (creator, level) = crate::gameobject::script::spell_fields(ctx, guid);
+                codec::set_create_spell_object(&mut create, creator, level);
                 Subject::Object {
                     chest_entry: (view.type_id == lyracore_shared::constants::go_type::CHEST)
                         .then_some(view.template_entry),
@@ -173,11 +181,7 @@ impl Shown {
                             | lyracore_shared::constants::go_type::MO_TRANSPORT
                     ),
                     follow_up: Some(codec::build_gameobject_rotation_values(&view)),
-                    create: codec::build_gameobject_create_with_progress(
-                        &view,
-                        (view.type_id == lyracore_shared::constants::go_type::ELEVATOR)
-                            .then(|| crate::transport::elevator_age(ctx, &object) as u32),
-                    ),
+                    create,
                 }
             }
             CORPSE => {
@@ -253,6 +257,8 @@ impl Shown {
                 } else {
                     None
                 },
+                empathy: crate::spell::auras_on(ctx, unit.entity.guid)
+                    .any(|a| a.caster_guid == viewer && super::health::is_empathy(&a)),
                 owner_pet_sheet: unit.entity.owner_guid == viewer
                     && crate::creatures::pet_power::is_character_pet(&unit.entity),
             },
@@ -281,6 +287,7 @@ impl Shown {
                 npc_flags: 0,
                 health: (0, 0),
                 duel: None,
+                empathy: false,
                 owner_pet_sheet: false,
             },
         };
@@ -372,8 +379,19 @@ impl Subject {
                 }
                 let mut message = codec::build_peer_create_object(&unit.view, &unit.items)
                     .map_err(|error| error.to_string())?;
+                codec::set_create_charm_identity(
+                    &mut message,
+                    unit.entity.charm_pet_number,
+                    unit.entity.charm_name_timestamp,
+                );
                 if let Some((flag, team)) = variant.duel {
                     codec::set_create_duel(&mut message, flag, team);
+                }
+                if variant.empathy {
+                    codec::set_create_empathy(
+                        &mut message,
+                        &super::health::special_info(ctx, &unit.entity),
+                    );
                 }
                 if variant.owner_pet_sheet {
                     if let Some(pet) = &unit.pet {
@@ -774,6 +792,27 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
     if old.dynamic_flags != new.dynamic_flags || old.dead != new.dead {
         loot_flags(ctx, new);
     }
+    // Base writes (e.g. mounting or entering combat) share words with aura flags.
+    if old.unit_flags != new.unit_flags
+        || old.unit_bytes_1 != new.unit_bytes_1
+        || old.aura_state != new.aura_state
+        || old.scale_x != new.scale_x
+        || (!new.is_player()
+            && (old.entry != new.entry
+                || old.level != new.level
+                || old.faction_template != new.faction_template
+                || old.npc_flags != new.npc_flags))
+    {
+        let fields = super::aura::fields::held(ctx, new);
+        let (mut previous, mut current) = (old.clone(), new.clone());
+        fields.apply(&mut previous);
+        fields.apply(&mut current);
+        return send_updates(ctx, &previous, &current);
+    }
+    send_updates(ctx, old, new);
+}
+
+fn send_updates(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity) {
     for update in updates(old, new) {
         send_update(ctx, old, new, update);
     }
@@ -1045,6 +1084,13 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
         .flatten()
         .map(values),
     );
+    if old.charm_pet_number != new.charm_pet_number {
+        out.push(values(codec::build_summoned_pet_identity(
+            new.guid,
+            new.charm_pet_number,
+            new.charm_name_timestamp,
+        )));
+    }
     if old.aura_state != new.aura_state {
         out.push(values(codec::build_aura_state_values(
             new.guid,

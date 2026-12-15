@@ -253,6 +253,7 @@ fn seed_form(
         alliance_display_id: fact.alliance_display_id,
         horde_display_id: fact.horde_display_id,
         display_scale: fact.display_scale,
+        creature_type: 0,
     });
     for passive in fact.passives {
         let id = lyracore_package_delta::packed_form_spell_id(fact.form_id, passive.spell_id);

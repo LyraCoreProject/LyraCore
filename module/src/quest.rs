@@ -788,6 +788,9 @@ pub struct QuestDelivery {
     pub quest_entry: u32,
     pub incomplete: bool,
     pub displayed: Vec<u32>,
+    // IncompleteQuest clears the log bit but keeps m_explored for completion and login.
+    #[default(false)]
+    pub exploration_hidden: bool,
 }
 crate::character_owned!(delete, fn sweep_delete_game_character_quest_delivery(ctx, character_guid) {
     ctx.db.game_character_quest_delivery().by_attempt().delete(character_guid);
@@ -811,6 +814,7 @@ impl QuestDelivery {
                 quest_entry: quest.quest_entry,
                 incomplete: false,
                 displayed: Vec::new(),
+                exploration_hidden: false,
             })
     }
 
@@ -823,7 +827,7 @@ impl QuestDelivery {
 
     fn save(self, ctx: &ReducerContext) {
         let rows = ctx.db.game_character_quest_delivery();
-        if !self.incomplete && self.displayed.is_empty() {
+        if !self.incomplete && !self.exploration_hidden && self.displayed.is_empty() {
             if self.id != 0 {
                 rows.id().delete(self.id);
             }
@@ -836,16 +840,41 @@ impl QuestDelivery {
 
     fn login(&mut self, previously_complete: bool, now_satisfied: bool) {
         self.displayed.clear();
+        self.exploration_hidden = false;
         self.incomplete = !previously_complete && now_satisfied;
     }
 
-    fn credit(&mut self, index: usize, previous: u32, next: u32) {
+    fn complete_on_request(&mut self, satisfied: bool) -> bool {
+        if !self.incomplete || !satisfied {
+            return false;
+        }
         self.incomplete = false;
+        true
+    }
+
+    fn credit(&mut self, index: usize, previous: u32, next: u32, explored: bool) {
+        self.incomplete = false;
+        if next < previous && explored {
+            self.exploration_hidden = true;
+        }
         if next > previous {
             if self.displayed.len() <= index {
                 self.displayed.resize(index + 1, 0);
             }
-            self.displayed[index] = next;
+            // SendQuestUpdateAddItem reuses the original count for every batch.
+            // SetQuestSlotCounter clears six bits, then ORs the full byte into the word.
+            // All full batches write the same byte, so one full batch and the tail suffice.
+            let gain = next - previous;
+            let last = previous + (gain - 1) % 63 + 1;
+            self.displayed[index] = last & 63;
+            let full = if gain > 63 { previous + 63 } else { 0 };
+            let spill = ((full | last) & 0xc0) >> 6;
+            if spill != 0 && index + 1 < MAX_OBJECTIVES {
+                if self.displayed.len() <= index + 1 {
+                    self.displayed.resize(index + 2, 0);
+                }
+                self.displayed[index + 1] |= spill;
+            }
         }
     }
 }
@@ -885,9 +914,10 @@ pub(crate) fn restore_at_login(ctx: &ReducerContext, guid: u64, logout: u64) {
             quest.deadline_micros = deadline;
             quests.id().update(quest);
         }
-        if recounted || !state.displayed.is_empty() {
+        if recounted || state.exploration_hidden || !state.displayed.is_empty() {
             if !recounted {
                 state.displayed.clear();
+                state.exploration_hidden = false;
             }
             state.save(ctx);
         }
@@ -973,7 +1003,8 @@ pub(crate) fn delivery_changed(
         let index = usize::from(objective.obj_index);
         let slot = set_quest_log_entry(ctx, quest.character_guid, quest.quest_entry, true);
         crate::native::quest::delivery_update(ctx, quest, slot, |mut current| {
-            state.credit(index, previous, next);
+            let explored = next < previous && QuestObjectives::read(ctx, &current).explored;
+            state.credit(index, previous, next, explored);
             state.save(ctx);
             current.counts[index] = next;
             ctx.db.game_character_quest().id().update(current)
@@ -981,51 +1012,112 @@ pub(crate) fn delivery_changed(
     }
 }
 
+// Player::AreaExploredOrEventHappens stores one explored flag per attempt.
+// World represents alternative entrances as separate trigger objectives.
+#[derive(Default)]
+struct QuestObjectives {
+    requires_event: bool,
+    explored: bool,
+    counted: Vec<lyracore_shared::quest::Objective>,
+}
+
+impl QuestObjectives {
+    fn read(ctx: &ReducerContext, quest: &CharacterQuest) -> Self {
+        let mut objectives = Self {
+            requires_event: quest.quest_entry == crate::creatures::windsor::MASQUERADE
+                || crate::areatrigger::requires_trigger_event(quest.quest_entry)
+                || ctx
+                    .db
+                    .game_quest_event_requirement()
+                    .by_quest()
+                    .filter(quest.quest_entry)
+                    .next()
+                    .is_some(),
+            explored: ctx
+                .db
+                .game_character_quest_event_credit()
+                .by_character()
+                .filter(quest.character_guid)
+                .any(|credit| credit.quest_entry == quest.quest_entry),
+            counted: Vec::new(),
+        };
+        for objective in ctx
+            .db
+            .game_quest_objective()
+            .by_quest()
+            .filter(quest.quest_entry)
+        {
+            objectives.include(objective, &quest.counts);
+        }
+        objectives
+    }
+
+    fn include(&mut self, objective: QuestObjective, counts: &[u32]) {
+        if objective.kind == objective_kind::EXPLORE_AREATRIGGER {
+            self.requires_event = true;
+            self.explored |= counts
+                .get(usize::from(objective.obj_index))
+                .copied()
+                .unwrap_or(0)
+                >= objective.required_count;
+        } else {
+            self.counted.push(lyracore_shared::quest::Objective {
+                kind: objective.kind,
+                index: objective.obj_index,
+                target_entry: objective.target_entry,
+                required_count: objective.required_count,
+            });
+        }
+    }
+
+    fn satisfied(&self, counts: &[u32], reputation: impl FnMut(u32) -> i32) -> bool {
+        lyracore_shared::quest::objectives_complete(
+            self.counted.iter().copied(),
+            counts,
+            reputation,
+            self.requires_event,
+            self.explored,
+        )
+    }
+
+    fn complete(&self, ctx: &ReducerContext, quest: &CharacterQuest) -> bool {
+        // A shared timer can reach zero before the next quest timer pass.
+        (quest.deadline_micros <= 0
+            || quest.deadline_micros > crate::time::now(ctx).to_micros_since_unix_epoch())
+            && holds_required_money(ctx, quest)
+            && self.satisfied(&quest.counts, |faction| {
+                crate::reputation::reputation(ctx, quest.character_guid, faction).unwrap_or(0)
+            })
+    }
+
+    // AreaExploredOrEventHappens sets the log bit even before turn-in is available.
+    fn log_state(
+        &self,
+        delivery: &QuestDelivery,
+        failed: bool,
+        complete: impl FnOnce() -> bool,
+    ) -> u8 {
+        let explored = self.explored && !delivery.exploration_hidden;
+        u8::from(explored || (!failed && !delivery.incomplete && complete()))
+            | (u8::from(failed) << 1)
+    }
+}
+
+pub(crate) fn quest_log_state(
+    ctx: &ReducerContext,
+    quest: &CharacterQuest,
+    delivery: &QuestDelivery,
+) -> u8 {
+    let objectives = QuestObjectives::read(ctx, quest);
+    objectives.log_state(delivery, quest.failed, || objectives.complete(ctx, quest))
+}
+
 pub(crate) fn quest_is_complete(ctx: &ReducerContext, cq: &CharacterQuest) -> bool {
     objectives_satisfied(ctx, cq) && !QuestDelivery::read(ctx, cq).incomplete
 }
 
 fn objectives_satisfied(ctx: &ReducerContext, cq: &CharacterQuest) -> bool {
-    // A shared timer can reach zero before the next quest timer pass.
-    if cq.deadline_micros > 0
-        && cq.deadline_micros <= crate::time::now(ctx).to_micros_since_unix_epoch()
-    {
-        return false;
-    }
-    if !holds_required_money(ctx, cq) {
-        return false;
-    }
-    let requires_event_credit = cq.quest_entry == crate::creatures::windsor::MASQUERADE
-        || crate::areatrigger::requires_trigger_event(cq.quest_entry)
-        || ctx
-            .db
-            .game_quest_event_requirement()
-            .by_quest()
-            .filter(&cq.quest_entry)
-            .next()
-            .is_some();
-    let has_event_credit = ctx
-        .db
-        .game_character_quest_event_credit()
-        .by_character()
-        .filter(&cq.character_guid)
-        .any(|credit| credit.quest_entry == cq.quest_entry);
-    lyracore_shared::quest::objectives_complete(
-        ctx.db
-            .game_quest_objective()
-            .by_quest()
-            .filter(&cq.quest_entry)
-            .map(|obj| lyracore_shared::quest::Objective {
-                kind: obj.kind,
-                index: obj.obj_index,
-                target_entry: obj.target_entry,
-                required_count: obj.required_count,
-            }),
-        &cq.counts,
-        |faction| crate::reputation::reputation(ctx, cq.character_guid, faction).unwrap_or(0),
-        requires_event_credit,
-        has_event_credit,
-    )
+    QuestObjectives::read(ctx, cq).complete(ctx, cq)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1095,22 +1187,22 @@ pub(crate) fn quest_is_taken(ctx: &ReducerContext, character_guid: u64, quest_en
 
 /// vmangos `Player::AreaExploredOrEventHappens`: a taken quest's event objective is met.
 pub(crate) fn event_happened(ctx: &ReducerContext, character_guid: u64, quest_entry: u32) {
-    if !quest_is_taken(ctx, character_guid, quest_entry)
-        || ctx
-            .db
-            .game_character_quest_event_credit()
-            .by_character()
-            .filter(&character_guid)
-            .any(|credit| credit.quest_entry == quest_entry)
-    {
+    let Some(quest) = character_quest_row(ctx, character_guid, quest_entry) else {
+        return;
+    };
+    credit_event(ctx, &quest);
+}
+
+fn credit_event(ctx: &ReducerContext, quest: &CharacterQuest) {
+    if !quest.is_active() || QuestObjectives::read(ctx, quest).explored {
         return;
     }
     CharacterQuestEventCredit::insert(
         ctx,
         CharacterQuestEventCredit {
             id: 0,
-            character_guid,
-            quest_entry,
+            character_guid: quest.character_guid,
+            quest_entry: quest.quest_entry,
         },
     );
 }
@@ -1158,6 +1250,10 @@ pub(crate) fn quest_giver_item(
         .filter(|item| item.owner_guid == owner && quest_item_position(item))
 }
 
+fn quest_object_available(kind: u8, blocked: bool) -> bool {
+    kind == lyracore_shared::constants::go_type::QUESTGIVER && !blocked
+}
+
 fn validate_giver(
     ctx: &ReducerContext,
     player: &crate::WorldEntity,
@@ -1179,25 +1275,15 @@ fn validate_giver(
     if player.dead {
         return Err(dead_actor());
     }
-    if let Some(go) = ctx
-        .db
-        .game_gameobject()
-        .guid()
-        .find(giver_guid)
-        .filter(|go| !go.despawned)
-    {
-        if go.map_id != player.map_id || go.instance_id != player.instance_id {
+    if crate::gameobject::is_gameobject_guid(giver_guid) {
+        let (go, template) = crate::gameobject::usable_go(ctx, player.guid, giver_guid)?;
+        if !quest_object_available(
+            template.type_id,
+            crate::npc_interaction::player_blocked(ctx, player.guid),
+        ) {
             return Err(ActionRefusal::new(
-                ActionRefusalKind::OtherPartition,
-                "quest giver on another map",
-            ));
-        }
-        let at = crate::world::position(ctx, player);
-        let (dx, dy, dz) = (go.x - at.x, go.y - at.y, go.z - at.z);
-        if dx * dx + dy * dy + dz * dz > crate::npc_interaction::INTERACTION_RANGE_SQ {
-            return Err(ActionRefusal::new(
-                ActionRefusalKind::OutOfRange,
-                "quest giver out of range",
+                ActionRefusalKind::CannotAct,
+                "cannot interact with quest object",
             ));
         }
         return Ok(GiverKind::GameObject(go.template_entry));
@@ -1785,7 +1871,9 @@ pub(crate) fn request_accept_quest(
     giver_guid: u64,
     quest_entry: u32,
 ) -> Result<(), ActionRefusal> {
-    accept_offered_quest(ctx, player_guid, giver_guid, quest_entry).map_err(Into::into)
+    accept_offered_quest(ctx, player_guid, giver_guid, quest_entry).map_err(ActionRefusal::from)?;
+    cast_start_spell(ctx, player_guid, quest_entry);
+    Ok(())
 }
 
 pub(crate) fn accept_offered_quest(
@@ -1846,6 +1934,14 @@ pub(crate) fn accept_offered_quest(
             let _ = crate::items::request_grant_item(ctx, player_guid, item, 1, None);
         }
     }
+    let starter = match giver {
+        GiverKind::Item { entry, text_id }
+            if entry != tmpl.src_item && !quest_collects(ctx, quest_entry, entry) =>
+        {
+            Some((giver_guid, text_id))
+        }
+        _ => None,
+    };
     apply_accept_effects(
         ctx,
         player_guid,
@@ -1853,6 +1949,7 @@ pub(crate) fn accept_offered_quest(
         &tmpl,
         existing,
         deadline_micros,
+        starter,
     )?;
     if quest_entry == 7622 && matches!(giver, GiverKind::Creature(14494)) {
         crate::creatures::havenfire::accept(ctx, giver_guid, player_guid);
@@ -1865,16 +1962,6 @@ pub(crate) fn accept_offered_quest(
     }
     if quest_entry == 7046 && matches!(giver, GiverKind::Creature(13716)) {
         crate::encounter::dungeons::maraudon::accept(ctx, giver_guid, player_guid);
-    }
-    // Player::AddQuest destroys the selected stack, unless the quest still needs it.
-    // Finish fallible source-item storage first so a refused accept keeps its starter.
-    if let GiverKind::Item { entry, text_id } = giver {
-        if entry != tmpl.src_item
-            && !quest_collects(ctx, quest_entry, entry)
-            && crate::ItemInstance::delete(ctx, giver_guid)
-        {
-            crate::mail_text::drop_letter_text(ctx, text_id);
-        }
     }
     share::settle_on_accept(ctx, player_guid);
     start_giver_script(
@@ -1923,7 +2010,6 @@ pub(crate) fn accept_offered_quest(
         crate::creatures::felwood::accept(ctx, giver_guid, player_guid, quest_entry);
     }
     share::offer_to_party(ctx, player_guid, &tmpl);
-    cast_start_spell(ctx, player_guid, quest_entry);
     Ok(())
 }
 
@@ -1951,7 +2037,7 @@ fn accept_deadline(ctx: &ReducerContext, tmpl: &QuestTemplate) -> i64 {
 }
 
 /// vmangos `HandleQuestgiverAcceptQuestOpcode` casts `SrcSpell` on the Character, triggered.
-fn cast_start_spell(ctx: &ReducerContext, character_guid: u64, quest_entry: u32) {
+pub(crate) fn cast_start_spell(ctx: &ReducerContext, character_guid: u64, quest_entry: u32) {
     let Some(spell_id) = ctx
         .db
         .game_quest_acceptance()
@@ -2038,8 +2124,44 @@ fn apply_accept_effects(
     tmpl: &QuestTemplate,
     existing: Option<CharacterQuest>,
     deadline_micros: i64,
+    starter: Option<(u64, u32)>,
 ) -> Result<(), ActionRefusal> {
-    if tmpl.src_item != 0 {
+    if let Some((guid, text_id)) = starter {
+        let mut plan = crate::items::ItemStoragePlan::read(ctx, character_guid);
+        let missing = if tmpl.src_item == 0 {
+            0
+        } else {
+            tmpl.src_item_count
+                .max(1)
+                .saturating_sub(plan.owned_count(tmpl.src_item))
+        };
+        // Player::CanAddQuest checks the original bags. Player::AddQuest then
+        // destroys the starter before choosing the actual delivery position.
+        let source = if missing > 0 {
+            let template = ctx
+                .db
+                .game_item_template()
+                .entry()
+                .find(tmpl.src_item)
+                .ok_or_else(|| {
+                    ActionRefusal::new(
+                        ActionRefusalKind::MissingResource,
+                        format!("no such item {}", tmpl.src_item),
+                    )
+                })?;
+            crate::items::ItemStoragePlan::read(ctx, character_guid)
+                .positions_for_new(ctx, &template, missing)?;
+            Some(template)
+        } else {
+            None
+        };
+        plan.remove_starter(guid)?;
+        if let Some(template) = source {
+            plan.grant(ctx, &template, missing, false, None)?;
+        }
+        plan.commit_with_source(ctx, crate::items::ItemPush::FROM_NPC)?;
+        crate::mail_text::drop_letter_text(ctx, text_id);
+    } else if tmpl.src_item != 0 {
         // vmangos reads a source item count of 0 as 1, and pushes it as received from the NPC.
         crate::items::request_missing_items(
             ctx,
@@ -2121,7 +2243,7 @@ pub(crate) fn grant_quest_unchecked(
         .guid()
         .find(character_guid)
         .ok_or_else(|| format!("character {character_guid} not in world"))?;
-    apply_accept_effects(ctx, character_guid, quest_entry, &tmpl, None, 0).map_err(Into::into)
+    apply_accept_effects(ctx, character_guid, quest_entry, &tmpl, None, 0, None).map_err(Into::into)
 }
 
 fn pick_choice_reward(
@@ -2325,9 +2447,9 @@ impl RewardAftermath {
     }
 }
 
-/// RequestReward uses completion status. An eligible untaken auto-complete quest
+/// RequestReward refreshes completion status. An eligible untaken auto-complete quest
 /// can show its offer before the player brings the delivery items and money.
-pub(crate) fn can_request_reward(
+pub(crate) fn prepare_reward_offer(
     ctx: &ReducerContext,
     player: &crate::WorldEntity,
     quest: u32,
@@ -2341,7 +2463,18 @@ pub(crate) fn can_request_reward(
             return true;
         }
         if attempt.is_active() {
-            return quest_is_complete(ctx, &attempt);
+            // HandleQuestgiverRequestRewardOpcode calls CanCompleteQuest again. Login
+            // may have recounted enough items without changing the saved status.
+            let mut delivery = QuestDelivery::read(ctx, &attempt);
+            let satisfied = objectives_satisfied(ctx, &attempt);
+            if delivery.complete_on_request(satisfied) {
+                let slot = set_quest_log_entry(ctx, player.guid, quest, true);
+                crate::native::quest::delivery_update(ctx, attempt, slot, |current| {
+                    delivery.save(ctx);
+                    current
+                });
+            }
+            return satisfied;
         }
         if attempt.failed {
             return false;
@@ -2527,6 +2660,19 @@ pub(crate) fn turn_in_offered_quest(
         &collect,
         &rewards,
         crate::items::ItemPush::QUEST_REWARD,
+        || {
+            // All storage checks passed. Clear the slot once before consuming
+            // objectives, leaving delivery credit for other quests intact.
+            cq.rewarded = true;
+            cq.failed = false;
+            cq.deadline_micros = 0;
+            if cq.id == 0 {
+                CharacterQuest::insert(ctx, cq);
+            } else {
+                cq.update(ctx);
+            }
+            CharacterQuestRetake::clear(ctx, player_guid, quest_entry);
+        },
     )?;
     grant_reputation_rewards(ctx, player_guid, &tmpl);
     // Consuming worn items updated the Character row, so read it again before paying.
@@ -2553,17 +2699,6 @@ pub(crate) fn turn_in_offered_quest(
             );
         });
     }
-    // Keep rewarded repeatable rows because later quests read them as prerequisite evidence.
-    // The log slot goes before the cost is paid, so paying it sends no slot update for this quest.
-    cq.rewarded = true;
-    cq.failed = false;
-    cq.deadline_micros = 0;
-    if cq.id == 0 {
-        CharacterQuest::insert(ctx, cq);
-    } else {
-        cq.update(ctx);
-    }
-    CharacterQuestRetake::clear(ctx, player_guid, quest_entry);
     // SendQuestReward checks the level after GiveXP, even when this reward reached the cap.
     let completion_xp = payout.xp.filter(|_| player.level < crate::xp::LEVEL_CAP);
     player.update(ctx);
@@ -2790,6 +2925,24 @@ pub(crate) fn script_talk(ctx: &ReducerContext, character_guid: u64, entry: u32,
     );
 }
 
+impl QuestObjective {
+    fn advance(&self, counts: &mut Vec<u32>) -> bool {
+        let index = usize::from(self.obj_index);
+        // Exploration is not a visible counter. Extra entrances can follow all four slots.
+        if self.kind == objective_kind::EXPLORE_AREATRIGGER && index >= counts.len() {
+            counts.resize(index + 1, 0);
+        }
+        let Some(have) = counts.get_mut(index) else {
+            return false;
+        };
+        if *have >= self.required_count {
+            return false;
+        }
+        *have += 1;
+        true
+    }
+}
+
 fn advance_objectives(
     ctx: &ReducerContext,
     character_guid: u64,
@@ -2821,19 +2974,6 @@ fn advance_objectives(
         {
             continue;
         }
-        // Player::TalkedToCreature skips event quests even when they also require this NPC.
-        if talk
-            && (ctx
-                .db
-                .game_quest_event_requirement()
-                .by_quest()
-                .filter(&cq.quest_entry)
-                .next()
-                .is_some()
-                || quest_is_complete(ctx, &cq))
-        {
-            continue;
-        }
         if in_raid
             && !allowed_in_raid(
                 quest_type_of(ctx, cq.quest_entry),
@@ -2842,7 +2982,7 @@ fn advance_objectives(
         {
             continue;
         }
-        let matches = ctx
+        let mut matches = ctx
             .db
             .game_quest_objective()
             .by_quest()
@@ -2851,23 +2991,28 @@ fn advance_objectives(
                 obj.kind == kind
                     && obj.target_entry == target_entry
                     && objective_matches_spell(ctx, cq.quest_entry, obj.obj_index, spell_id)
-            });
-        let mut changed = false;
-        let mut advance = |obj: QuestObjective| {
-            if let Some(have) = cq.counts.get_mut(usize::from(obj.obj_index)) {
-                if *have < obj.required_count {
-                    *have += 1;
-                    changed = true;
-                }
+            })
+            .peekable();
+        if matches.peek().is_none() {
+            continue;
+        }
+        // TalkedToCreature skips event quests even when they also require this NPC.
+        if talk || kind == objective_kind::EXPLORE_AREATRIGGER {
+            let objectives = QuestObjectives::read(ctx, &cq);
+            if (talk && objectives.requires_event) || (!talk && objectives.explored) {
+                continue;
             }
-        };
+        }
         // CastedCreatureOrGO stops at the first matching slot, even if it is full.
+        let mut changed = false;
         if is_cast {
             if let Some(first) = matches.min_by_key(|obj| obj.obj_index) {
-                advance(first);
+                changed = first.advance(&mut cq.counts);
             }
         } else {
-            matches.for_each(advance);
+            for objective in matches {
+                changed |= objective.advance(&mut cq.counts);
+            }
         }
         if changed {
             cq.update_with_target(ctx, target_guid);
@@ -3183,21 +3328,7 @@ pub(crate) fn apply_script_event(
                         .powi(2)
         });
         if in_range {
-            let credits = ctx.db.game_character_quest_event_credit();
-            if !credits
-                .by_character()
-                .filter(guid)
-                .any(|credit| credit.quest_entry == request.quest_entry)
-            {
-                CharacterQuestEventCredit::insert(
-                    ctx,
-                    CharacterQuestEventCredit {
-                        id: 0,
-                        character_guid: guid,
-                        quest_entry: request.quest_entry,
-                    },
-                );
-            }
+            credit_event(ctx, &quest);
         } else {
             fail_quest(ctx, quest);
         }
@@ -3656,6 +3787,138 @@ mod tests {
         QuestCreditRecipientPolicy, QuestDelivery, QuestPayout,
     };
 
+    fn objective(
+        quest_entry: u32,
+        obj_index: u8,
+        kind: u8,
+        target_entry: u32,
+        required_count: u32,
+    ) -> super::QuestObjective {
+        super::QuestObjective {
+            id: 0,
+            quest_entry,
+            obj_index,
+            kind,
+            target_entry,
+            required_count,
+        }
+    }
+
+    #[test]
+    fn either_fargodeep_entrance_satisfies_the_same_exploration_event() {
+        use super::objective_kind::EXPLORE_AREATRIGGER;
+        for (counts, explored) in [
+            ([0, 0], false),
+            ([1, 0], true),
+            ([0, 1], true),
+            ([1, 1], true),
+        ] {
+            let mut quest = super::QuestObjectives::default();
+            quest.include(objective(62, 0, EXPLORE_AREATRIGGER, 88, 1), &counts);
+            quest.include(objective(62, 1, EXPLORE_AREATRIGGER, 197, 1), &counts);
+            assert_eq!(quest.explored, explored);
+            assert_eq!(quest.satisfied(&counts, |_| 0), explored);
+        }
+    }
+
+    #[test]
+    fn a_fifth_exploration_objective_can_credit_the_quest_without_a_visible_counter() {
+        use super::objective_kind::EXPLORE_AREATRIGGER;
+        for (entry, trigger) in [(5156, 2208), (9260, 4096)] {
+            let entrance = objective(entry, 4, EXPLORE_AREATRIGGER, trigger, 1);
+            let mut counts = vec![2, 2, 0, 0];
+            assert!(entrance.advance(&mut counts));
+            assert!(!entrance.advance(&mut counts));
+            let mut quest = super::QuestObjectives::default();
+            quest.include(entrance, &counts);
+            assert!(quest.explored);
+            assert_eq!(&counts[..4], &[2, 2, 0, 0]);
+        }
+    }
+
+    #[test]
+    fn exploring_frostmane_hold_sets_the_log_bit_before_the_fifth_kill() {
+        use super::objective_kind::{EXPLORE_AREATRIGGER, KILL_CREATURE};
+        let mut quest = super::QuestObjectives::default();
+        let counts = [4, 1];
+        quest.include(objective(287, 0, KILL_CREATURE, 1123, 5), &counts);
+        quest.include(objective(287, 1, EXPLORE_AREATRIGGER, 97, 1), &counts);
+        assert!(!quest.satisfied(&counts, |_| 0));
+        let delivery = delivery_state(287);
+        assert_eq!(quest.log_state(&delivery, false, || false), 1);
+        assert_eq!(quest.log_state(&delivery, true, || false), 3);
+        assert!(quest.satisfied(&[5, 1], |_| 0));
+    }
+
+    fn delivery_state(quest_entry: u32) -> QuestDelivery {
+        QuestDelivery {
+            id: 1,
+            character_guid: 2,
+            quest_entry,
+            incomplete: false,
+            displayed: vec![],
+            exploration_hidden: false,
+        }
+    }
+
+    #[test]
+    fn a_fair_trade_displays_the_last_batch_of_a_large_shell_delivery() {
+        let mut state = delivery_state(7341);
+        state.credit(0, 0, 200, false);
+        assert_eq!(state.displayed, [11]);
+        state.credit(0, 0, 126, false);
+        assert_eq!(state.displayed, [63]);
+        state.credit(0, 2, 130, false);
+        assert_eq!(state.displayed, [4, 1]);
+    }
+
+    #[test]
+    fn darkmoon_ticket_counter_writes_keep_the_high_bits_of_each_batch() {
+        use lyracore_protocol::codec::update_mask::pack_quest_counts;
+        let mut state = delivery_state(7940);
+        state.credit(0, 63, 64, false);
+        assert_eq!(pack_quest_counts(&state.displayed, 0), 64);
+        state.credit(0, 64, 264, false);
+        assert_eq!(pack_quest_counts(&state.displayed, 0), 75);
+        state.credit(0, 264, 265, false);
+        assert_eq!(pack_quest_counts(&state.displayed, 0), 73);
+    }
+
+    #[test]
+    fn losing_the_dead_fields_delivery_clears_only_the_live_exploration_bit() {
+        let quest = super::QuestObjectives {
+            explored: true,
+            requires_event: true,
+            ..Default::default()
+        };
+        let mut state = delivery_state(437);
+        state.credit(0, 1, 0, quest.explored);
+        assert_eq!(quest.log_state(&state, false, || false), 0);
+        assert_eq!(quest.log_state(&state, false, || true), 1);
+        state.login(false, false);
+        assert_eq!(quest.log_state(&state, false, || false), 1);
+    }
+
+    #[test]
+    fn requesting_a_reward_rechecks_a_delivery_recounted_at_login() {
+        let mut state = delivery_state(11);
+        state.login(false, true);
+        assert!(!state.complete_on_request(false));
+        assert!(state.incomplete);
+        assert!(state.complete_on_request(true));
+        assert!(!state.complete_on_request(true));
+        assert!(!state.incomplete);
+        assert!(state.displayed.is_empty());
+    }
+
+    #[test]
+    fn accepting_from_an_object_rechecks_control_and_giver_type() {
+        use lyracore_shared::constants::go_type;
+        assert!(super::quest_object_available(go_type::QUESTGIVER, false));
+        assert!(!super::quest_object_available(go_type::QUESTGIVER, true));
+        assert!(!super::quest_object_available(go_type::CHEST, false));
+    }
+
     #[test]
     fn a_timed_quest_reloads_only_whole_seconds_left_at_logout() {
         use super::restored_deadline;
@@ -3676,23 +3939,17 @@ mod tests {
         use lyracore_protocol::codec::update_mask::{pack_quest_counts, quest_log_field};
         assert_eq!(quest_log_field(0, 1), 199);
         for live in [false, true] {
-            let mut state = QuestDelivery {
-                id: 1,
-                character_guid: 2,
-                quest_entry: 101,
-                incomplete: false,
-                displayed: vec![],
-            };
+            let mut state = delivery_state(101);
             let amounts = [10, 5, 10];
             if live {
                 for (index, count) in amounts.into_iter().enumerate() {
-                    state.credit(index, 0, count);
+                    state.credit(index, 0, count, false);
                 }
             }
             let mut word = pack_quest_counts(&state.displayed, 1);
             let mut writes = Vec::new();
             for (index, count) in amounts.into_iter().enumerate() {
-                state.credit(index, count, 0);
+                state.credit(index, count, 0, false);
                 let next = pack_quest_counts(&state.displayed, 0);
                 if word != next {
                     writes.push(next);
@@ -3705,20 +3962,14 @@ mod tests {
 
     #[test]
     fn bank_recounts_do_not_recomplete_a_reopened_quest_or_replay_item_counts() {
-        let mut state = QuestDelivery {
-            id: 1,
-            character_guid: 2,
-            quest_entry: 11,
-            incomplete: false,
-            displayed: vec![],
-        };
-        state.credit(0, 0, 8);
-        state.credit(0, 8, 2);
+        let mut state = delivery_state(11);
+        state.credit(0, 0, 8, false);
+        state.credit(0, 8, 2, false);
         assert_eq!(state.displayed, [8]);
         state.login(false, true);
         assert!(state.incomplete);
         assert!(state.displayed.is_empty());
-        state.credit(0, 8, 8);
+        state.credit(0, 8, 8, false);
         assert!(!state.incomplete);
         assert!(state.displayed.is_empty());
         state.login(true, true);

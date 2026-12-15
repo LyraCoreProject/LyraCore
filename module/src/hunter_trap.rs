@@ -47,6 +47,8 @@ pub struct HunterTrap {
     pub cooldown_until: u64,
     #[default(0)]
     pub uses: u32,
+    #[default(0u32)]
+    pub caster_level: u32,
 }
 
 #[table(accessor = game_hunter_trap_schedule, scheduled(spring_hunter_traps))]
@@ -113,6 +115,7 @@ pub(crate) fn place(
         go_guid: 0,
         expires_at: expiry(ctx, spell_id),
         creating_spell: spell_id,
+        caster_level: caster.level,
         slot: slot.unwrap_or(u8::MAX),
         cooldown_until: if delay == 0 {
             0

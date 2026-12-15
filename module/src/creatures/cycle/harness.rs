@@ -202,6 +202,7 @@ struct Scenario {
     patrols: RefCell<HashMap<u64, PatrolProgress>>,
     movement_scripts: RefCell<Vec<(u64, u32)>>,
     homes: RefCell<HashMap<u64, Home>>,
+    respawn_points: HashMap<u64, Point>,
     now_micros: Cell<u64>,
     rolls: RefCell<VecDeque<u32>>,
     ground: Cell<Option<f32>>,
@@ -210,6 +211,9 @@ struct Scenario {
     last_carrier: RefCell<HashMap<u64, (u64, MoveEffect)>>,
     players: RefCell<Vec<AggroTarget>>,
     dungeon: bool,
+    no_leash: HashSet<u64>,
+    hostile_to_players: HashSet<u64>,
+    reactions: HashMap<(u64, u64), crate::combat::Relation>,
     alerts: Vec<(u64, Point)>,
     eventai_player_health: RefCell<HashMap<u64, (u32, u32)>>,
     fights: RefCell<Vec<Engagement>>,
@@ -3577,6 +3581,12 @@ impl IdleSink for Scenario {
         }
         self.movement_intent(guid)?.home_facing
     }
+    fn respawn_point(&self, guid: u64) -> Option<Point> {
+        self.respawn_points
+            .get(&guid)
+            .copied()
+            .or_else(|| self.return_home_of(guid).map(|home| home.at))
+    }
     fn return_home_of(&self, guid: u64) -> Option<Home> {
         let mut home = self.homes.borrow().get(&guid).copied();
         if let Some(intent) = self.movement_intent(guid) {
@@ -3957,15 +3967,18 @@ impl EngageSink for Scenario {
             .filter_map(|guid| creatures.get(guid).map(|c| (*guid, c)))
             .filter_map(|(guid, c)| {
                 let victim = fights.iter().find(|f| f.attacker == guid).map(|f| f.victim);
-                let dungeon = self.dungeon && !c.guard;
-                if victim.is_some() && !dungeon || self.pet_owners.borrow().contains_key(&guid) {
+                let notices_additional =
+                    notices_additional(self.dungeon, c.guard, self.no_leash.contains(&guid));
+                if victim.is_some() && !notices_additional
+                    || self.pet_owners.borrow().contains_key(&guid)
+                {
                     return None;
                 }
                 Some(Sensor {
                     can_assist: self.can_assist.contains(&guid),
                     entry: c.entry,
                     victim,
-                    dungeon,
+                    notices_additional,
                     guid,
                     at: self.drawn_of(guid, c),
                     level: c.level,
@@ -3994,10 +4007,32 @@ impl EngageSink for Scenario {
             })
             .collect()
     }
-    fn friendly(&self, faction_template: u32, other: u32) -> bool {
-        faction_template == other
+    fn valid_guard_target(&self, sensor: &Sensor, target: &AggroTarget) -> bool {
+        self.sight_reaction(sensor, target.guid, target.faction_template)
+            != crate::combat::Relation::Friendly
     }
-    fn attack_victim(&self, attacker: u64) -> Option<(u32, u32)> {
+    fn hostile_to_players(&self, target: &AggroTarget) -> bool {
+        self.hostile_to_players.contains(&target.guid)
+    }
+    fn sight_reaction(&self, sensor: &Sensor, guid: u64, faction: u32) -> crate::combat::Relation {
+        use crate::combat::Relation;
+        if self.forced_friendly(sensor.guid, guid) {
+            Relation::Friendly
+        } else if let Some(reaction) = self.reactions.get(&(sensor.guid, guid)) {
+            *reaction
+        } else if self
+            .at_war
+            .borrow()
+            .contains(&(sensor.faction_template, faction))
+        {
+            Relation::Hostile
+        } else if sensor.faction_template == faction {
+            Relation::Friendly
+        } else {
+            Relation::Neutral
+        }
+    }
+    fn attack_victim(&self, attacker: u64) -> Option<(u64, u32, u32)> {
         let victim = self
             .fights
             .borrow()
@@ -4005,19 +4040,16 @@ impl EngageSink for Scenario {
             .find(|f| f.attacker == attacker)?
             .victim;
         if let Some(c) = self.creatures.borrow().get(&victim) {
-            return Some((c.faction_template, c.npc_flags));
+            return Some((victim, c.faction_template, c.npc_flags));
         }
         self.players
             .borrow()
             .iter()
             .find(|p| p.guid == victim)
-            .map(|p| (p.faction_template, 0))
+            .map(|p| (victim, p.faction_template, 0))
     }
     fn forced_friendly(&self, creature: u64, target: u64) -> bool {
         self.forced_friendly.contains(&(creature, target))
-    }
-    fn hostile(&self, faction_template: u32, other: u32) -> bool {
-        self.at_war.borrow().contains(&(faction_template, other))
     }
     fn line_of_sight(&self, looker: u64, _eye: Option<Point>, at: Point) -> bool {
         let seen = self
@@ -6050,6 +6082,26 @@ fn guards_notice_hostile_creatures_without_a_player_owner() {
 }
 
 #[test]
+fn a_guard_protects_players_from_a_valid_enemy_outside_its_own_hostile_mask() {
+    let mut w = wolf_and_player(p(75., 0., 10.)).tweak(WOLF, |c| c.guard = true);
+    let player = w.players.borrow()[0];
+    w.npc_targets.push(AggroTarget {
+        guid: 11713,
+        is_player: false,
+        at: p(8., 0., 10.),
+        ..player
+    });
+    w.reactions
+        .insert((WOLF, 11713), crate::combat::Relation::Neutral);
+    let active = HashSet::from([WOLF]);
+    aggro(&mut w, &catch_all(), &active);
+    assert!(w.pulls().is_empty());
+    w.hostile_to_players.insert(11713);
+    aggro(&mut w, &catch_all(), &active);
+    assert_eq!(w.pulls(), [(WOLF, 11713, Pull::Noticed)]);
+}
+
+#[test]
 fn relocation_limits_normal_aggro_even_with_the_full_level_bonus() {
     for (distance, pulls) in [(39.9, 1), (40.1, 0)] {
         let mut w = wolf_and_player(p(distance, 0., 10.))
@@ -6372,6 +6424,45 @@ fn dungeon_proximity_lists_additional_enemies_without_restarting_the_attack() {
     assert_eq!(w.threat_value(WOLF, RANGER), Some(25));
     assert_eq!(w.pulls(), [(WOLF, HUNTER, Pull::Noticed)]);
     assert_eq!(w.fights.borrow()[0].victim, HUNTER);
+}
+
+#[test]
+fn an_outdoor_creature_without_a_leash_adds_enemies_without_switching_victims() {
+    let mut w = wolf_and_player(p(8., 0., 10.))
+        .attacking(WOLF, HUNTER)
+        .player(RANGER, p(5., 0., 10.));
+    w.no_leash.insert(WOLF);
+    aggro(&mut w, &catch_all(), &HashSet::from([WOLF]));
+    assert_eq!(w.threat_value(WOLF, RANGER), Some(0));
+    assert_eq!(w.victims(), [(WOLF, HUNTER)]);
+    assert!(w.pulls().is_empty());
+}
+
+#[test]
+fn proximity_uses_each_characters_current_reputation_before_selecting_a_victim() {
+    use crate::combat::Relation;
+    let mut w = wolf_and_player(p(8., 0., 10.)).player(RANGER, p(5., 0., 10.));
+    let active = HashSet::from([WOLF]);
+    w.reactions.insert((WOLF, HUNTER), Relation::Friendly);
+    w.reactions.insert((WOLF, RANGER), Relation::Neutral);
+    aggro(&mut w, &catch_all(), &active);
+    assert!(w.pulls().is_empty());
+    w.reactions.insert((WOLF, HUNTER), Relation::Hostile);
+    aggro(&mut w, &catch_all(), &active);
+    assert_eq!(w.pulls(), [(WOLF, HUNTER, Pull::Noticed)]);
+}
+
+#[test]
+fn help_starts_only_when_the_callers_body_is_over_ten_yards_from_spawn() {
+    for (z, calls) in [(10.5, 0), (10.51, 1)] {
+        let mut w = wolf_fighting(p(4., 0., 10.))
+            .home(WOLF, p(0., 0., 10.), false)
+            .attacking(WOLF, HUNTER);
+        // The last patrol point is here. Respawn remains at the foot of the climb.
+        w.respawn_points.insert(WOLF, p(0., 0., 10. - z));
+        let tick = w.tick(true, catch_all());
+        assert_eq!(call_for_help(&mut w, &tick), calls);
+    }
 }
 
 #[test]

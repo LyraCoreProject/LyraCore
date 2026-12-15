@@ -22,16 +22,15 @@ pub(crate) use presentation::{native_character_scale, recompute_display};
 pub(crate) use sanctuary::interrupt_casts_on_life_change;
 pub(crate) mod bonuses;
 mod control;
+mod death_ray;
+mod death_triggers;
 pub(crate) mod delayed_script;
 mod dispel;
 mod effects;
 mod formulas;
+mod grobbulus;
 pub(crate) mod ground_area;
 mod immunity_purge;
-pub(crate) use immunity_purge::caster_is_blocked;
-mod death_ray;
-mod death_triggers;
-mod grobbulus;
 pub(crate) mod knock_back;
 mod leech;
 mod power;
@@ -94,8 +93,8 @@ pub(crate) use control::{
     spell_is_harmful, successful_feign,
 };
 pub(crate) use control::{
-    breaks_on_damage, breaks_on_shapeshift, cannot_react_or_lost_control, holds_stun_aura,
-    is_taunt_aura, reveal_flag_user,
+    blocks_creature_assistance, breaks_on_damage, breaks_on_shapeshift,
+    cannot_react_or_lost_control, holds_stun_aura, is_taunt_aura, reveal_flag_user,
 };
 pub(crate) use control::{hidden_by_auras, hidden_without_detection};
 pub use control::{BuffStatus, BuffUnavailableReason, ControlReadError, UnitControl};

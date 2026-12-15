@@ -139,11 +139,6 @@ pub(crate) fn cast_item_use_of(ctx: &ReducerContext, item_guid: u64) -> CastItem
     })
 }
 
-/// Whether `item_guid` has a charge left for each limited spell; a missing item passes.
-pub(crate) fn item_charges_remain(ctx: &ReducerContext, item_guid: u64) -> bool {
-    charge_state(ctx, item_guid).is_none_or(|(template, spent)| charges_remain(&template, spent))
-}
-
 /// Whether the item `item_guid` has spent a spell charge, which mail and auctions cannot carry.
 pub(crate) fn has_spent_charges(ctx: &ReducerContext, item_guid: u64) -> bool {
     ctx.db

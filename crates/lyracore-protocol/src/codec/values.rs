@@ -162,9 +162,11 @@ pub fn set_create_player_field_bytes(create: &mut ObjectCreate, bytes: PlayerFie
 
 pub(super) fn set_player_field_bytes(fields: &mut UpdateMaskValues, bytes: PlayerFieldBytes) {
     const CONTROLLING_PET: u8 = 0x01;
+    const TRACK_STEALTHED: u8 = 0x02;
     const LOGGING_OUT: u8 = 0x04;
     const RELEASE_TIMER: u8 = 0x08;
     let flags = (u8::from(bytes.controlling_pet) * CONTROLLING_PET)
+        | (u8::from(bytes.track_stealthed) * TRACK_STEALTHED)
         | (u8::from(bytes.logging_out) * LOGGING_OUT)
         | (u8::from(bytes.release_timer) * RELEASE_TIMER);
     fields.set_bytes(
@@ -185,6 +187,9 @@ pub fn build_player_field_bytes_values(guid: u64, bytes: PlayerFieldBytes) -> (u
 pub struct PlayerFieldBytes {
     /// vmangos `Unit::SetPet` sets PLAYER_FIELD_BYTE_CONTROLLING_PET while a pet is out.
     pub controlling_pet: bool,
+    pub track_stealthed: bool,
+    /// Visibility flags in byte 1 of PLAYER_FIELD_BYTES2, next to rank progress.
+    pub aura_flags: u8,
     pub release_timer: bool,
     pub logging_out: bool,
     pub combo_points: u8,
@@ -440,6 +445,7 @@ pub struct SheetStatsValues {
     pub ranged_attack_power: i32,
     pub ranged_dmg_min: f32,
     pub ranged_dmg_max: f32,
+    pub track_creatures: u32,
     pub track_resources: u32,
     pub block_pct: f32,
     pub dodge_pct: f32,
@@ -483,6 +489,7 @@ pub fn set_sheet_stats(fields: &mut UpdateMaskValues, s: &SheetStatsValues) {
         .set_f32(idx::PLAYER_CRIT_PERCENTAGE, s.crit_pct)
         .set_f32(idx::PLAYER_RANGED_CRIT_PERCENTAGE, s.ranged_crit_pct);
     for (field, value) in [
+        (idx::PLAYER_TRACK_CREATURES, s.track_creatures),
         (idx::PLAYER_TRACK_RESOURCES, s.track_resources),
         (idx::PLAYER_BLOCK_PERCENTAGE, s.block_pct.to_bits()),
         (idx::PLAYER_DODGE_PERCENTAGE, s.dodge_pct.to_bits()),

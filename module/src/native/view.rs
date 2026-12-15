@@ -101,10 +101,11 @@ pub(super) fn player_flags(ctx: &ReducerContext, unit: &WorldEntity) -> u32 {
             .and_then(|member| ctx.db.game_group().group_id().find(member.group_id))
             .is_some_and(|group| group.leader_guid == unit.guid)
     };
+    let flags = unit.player_flags | super::aura::fields::ghost(ctx, unit.guid);
     if leads {
-        unit.player_flags | GROUP_LEADER
+        flags | GROUP_LEADER
     } else {
-        unit.player_flags & !GROUP_LEADER
+        flags & !GROUP_LEADER
     }
 }
 
@@ -148,6 +149,13 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
     // A CREATE carries where the unit is drawn; the spline Relay then sends the rest of its leg.
     let at = crate::world::position(ctx, e);
     let (charm_guid, charmer_guid, owner_guid) = crate::spell::charm::create_fields(ctx, e);
+    let rows = ctx
+        .db
+        .game_aura()
+        .by_target()
+        .filter(e.guid)
+        .collect::<Vec<_>>();
+    let fields = super::aura::fields::Fields::read(ctx, e, &rows);
     codec::EntityView {
         guid: e.guid,
         map_id: e.map_id,
@@ -179,10 +187,8 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         },
         type_mask: e.type_mask,
         entry: e.entry,
-        scale_x: e.scale_x,
-        cast_speed: Some(crate::modifiers::cast_speed_multiplier(
-            crate::modifiers::cast_speed_percents(ctx, e.guid),
-        )),
+        scale_x: e.scale_x * fields.scale,
+        cast_speed: Some(fields.speed),
         health: e.health,
         max_health: e.max_health,
         power: e.power,
@@ -202,12 +208,12 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         unit_bytes_0: e.unit_bytes_0,
         display_id: e.display_id,
         native_display_id: e.native_display_id,
-        unit_flags: e.unit_flags,
-        aura_state: e.aura_state,
+        unit_flags: e.unit_flags | fields.flags,
+        aura_state: e.aura_state | fields.state,
         mount_display_id: e.mount_display_id,
         base_attack_time_ms: main_hand_swing_ms,
         offhand_attack_time_ms: e.is_player().then_some(off_hand_swing_ms),
-        dynamic_flags: e.dynamic_flags,
+        dynamic_flags: e.dynamic_flags | super::aura::fields::dynamic(rows.iter().cloned(), e.guid),
         player_bytes: e.player_bytes,
         player_bytes_2: e.player_bytes_2,
         player_bytes_3: e.player_bytes_3,
@@ -216,7 +222,7 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         rested_xp: character.as_ref().map_or(0, |c| c.rested_xp),
         next_level_xp: e.next_level_xp,
         money: e.money,
-        unit_bytes_1: e.unit_bytes_1,
+        unit_bytes_1: e.unit_bytes_1 | fields.bytes,
         unit_bytes_2: e.unit_bytes_2,
         strength: e.strength,
         agility: e.agility,
@@ -245,13 +251,7 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         guild_id: guild.as_ref().map_or(0, |g| g.guild_id),
         guild_rank: guild.as_ref().map_or(0, |g| g.rank_id),
         spline: None,
-        auras: super::aura::client_slots(
-            &ctx.db
-                .game_aura()
-                .by_target()
-                .filter(e.guid)
-                .collect::<Vec<_>>(),
-        ),
+        auras: super::aura::client_slots(&rows),
         virtual_items: if e.is_player() {
             Default::default()
         } else {
@@ -378,19 +378,15 @@ pub(super) fn quest_slot(
     projection: QuestProjection,
 ) -> codec::update_mask::QuestLogSlot {
     use crate::quest::game_quest_objective;
-    const QUEST_STATE_FAIL: u8 = 2;
+    let delivery = crate::quest::QuestDelivery::read(ctx, quest);
+    let state = crate::quest::quest_log_state(ctx, quest, &delivery);
     // Player::FailQuest replaces the absolute expiration time with 1.
-    let (state, timer) = if quest.failed {
-        (QUEST_STATE_FAIL, 1)
+    let timer = if quest.failed {
+        1
     } else {
-        let expires = (quest.deadline_micros / 1_000_000).clamp(0, i64::from(u32::MAX));
-        (
-            u8::from(crate::quest::quest_is_complete(ctx, quest)),
-            expires as u32,
-        )
+        (quest.deadline_micros / 1_000_000).clamp(0, i64::from(u32::MAX)) as u32
     };
     let mut counts = quest.counts.clone();
-    let mut deliveries = None;
     let source_item = crate::quest::source_item(ctx, quest.quest_entry);
     for objective in ctx
         .db
@@ -398,26 +394,38 @@ pub(super) fn quest_slot(
         .by_quest()
         .filter(quest.quest_entry)
     {
-        let Some(count) = counts.get_mut(usize::from(objective.obj_index)) else {
+        let index = usize::from(objective.obj_index);
+        let Some(&saved) = quest.counts.get(index) else {
             continue;
         };
-        if objective.kind == crate::quest::objective_kind::COLLECT_ITEM
-            && projection == QuestProjection::Live
-        {
-            let state =
-                deliveries.get_or_insert_with(|| crate::quest::QuestDelivery::read(ctx, quest));
-            *count = state
-                .displayed
-                .get(usize::from(objective.obj_index))
-                .copied()
-                .unwrap_or(0);
+        let item = objective.kind == crate::quest::objective_kind::COLLECT_ITEM;
+        let count = if item && projection == QuestProjection::Live {
+            delivery.displayed.get(index).copied().unwrap_or(0)
+        } else {
+            saved
+        };
+        let position = super::quest::objective_slot(quest.quest_entry, item, index);
+        if position != index {
+            counts[index] = 0;
+            if position >= crate::quest::MAX_OBJECTIVES {
+                continue;
+            }
+            if position >= counts.len() {
+                counts.resize(position + 1, 0);
+            }
         }
-        *count = projected_count(
+        counts[position] = projected_count(
             projection,
             objective.kind,
             objective.target_entry == source_item,
-            *count,
+            count,
         );
+    }
+    // SetQuestSlotCounter can write into the next field even without another objective.
+    if projection == QuestProjection::Live {
+        if let Some(extra) = delivery.displayed.get(counts.len()..) {
+            counts.extend_from_slice(extra);
+        }
     }
     codec::update_mask::QuestLogSlot {
         slot,
@@ -591,6 +599,7 @@ pub(super) fn sheet_stats(e: &WorldEntity) -> codec::SheetStatsValues {
         ranged_dmg_min: e.sheet_ranged_dmg_min as f32 + e.sheet_ranged_dmg_min_fraction,
         ranged_dmg_max: e.sheet_ranged_dmg_max as f32 + e.sheet_ranged_dmg_max_fraction,
         // PLAYER_CRIT_PERCENTAGE uses percent; sheet_crit_bp uses basis points.
+        track_creatures: e.sheet_track_creatures,
         track_resources: e.sheet_track_resources,
         block_pct: e.sheet_block_pct,
         dodge_pct: e.sheet_dodge_pct,

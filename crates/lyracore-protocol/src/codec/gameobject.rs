@@ -80,6 +80,15 @@ pub fn build_gameobject_activation_values(
     build_values_update_raw(guid, &fields)
 }
 
+pub fn set_create_spell_object(create: &mut ObjectCreate, creator: u64, level: u32) {
+    if level != 0 {
+        create
+            .fields_mut()
+            .set_u64(idx::GAMEOBJECT_CREATED_BY, creator)
+            .set_u32(idx::GAMEOBJECT_LEVEL, level);
+    }
+}
+
 pub fn build_gameobject_create_object(go: &GameObjectView) -> ObjectCreate {
     build_gameobject_create_with_progress(go, None)
 }
@@ -365,6 +374,18 @@ mod tests {
             assert_eq!(update.field(idx::GAMEOBJECT_ANIMPROGRESS), Some(100));
             assert_eq!(update.field(idx::GAMEOBJECT_STATE), None);
         }
+    }
+
+    #[test]
+    fn spell_object_create_shows_the_original_level_and_owner() {
+        let mut object = build_gameobject_create_object(&GameObjectView {
+            guid: 5,
+            ..Default::default()
+        });
+        set_create_spell_object(&mut object, 42, 37);
+        let create = sent(&object.packet());
+        assert_eq!(create.field(idx::GAMEOBJECT_CREATED_BY), Some(42));
+        assert_eq!(create.field(idx::GAMEOBJECT_LEVEL), Some(37));
     }
 
     #[test]

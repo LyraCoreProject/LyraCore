@@ -710,6 +710,7 @@ mod tests {
             alliance_display_id: 632,
             horde_display_id: 632,
             display_scale: 0.8,
+            creature_type: 0,
         }
     }
 

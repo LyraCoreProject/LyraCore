@@ -1,6 +1,5 @@
 //! vmangos `SpellAuraHolder::CalculateHeartBeat` and `SpellAuraHolder::Update` for a charm.
 
-use lyracore_shared::spell::taxonomy::{A_FLAG, SPELLMOD_OP_RESIST_MISS_CHANCE};
 use spacetimedb::ReducerContext;
 
 use super::{charm_auras, game_charm, Charm};
@@ -77,7 +76,12 @@ pub(super) fn at_landing(
     let target_level = crate::skill::level_for_opponent(ctx, unit, caster.level);
     let resistance = if spell.cast_flags & CAST_FLAG_BINARY != 0 {
         rolls::resistance_chance(
-            crate::modifiers::resistance_bonus(ctx, unit.guid, spell.school_mask),
+            crate::spell::resist::resistance_against(
+                ctx,
+                caster.guid,
+                Some(unit),
+                spell.school_mask,
+            ),
             caster.level,
             caster_level,
             target_level,
@@ -87,79 +91,18 @@ pub(super) fn at_landing(
     } else {
         0.0
     };
-    // Unit::GetSpellModOwner also gives pets and totems their player's spell modifiers.
-    let owner = if caster.is_player() {
-        Some(caster.guid)
-    } else if caster.has_character_owner()
-        && (crate::combat::is_totem(ctx, caster)
-            || crate::creatures::pet::is_pet(caster.guid, caster.owner_guid, || {
-                crate::creatures::guardian::is_guardian(ctx, caster.guid)
-            }))
-    {
-        Some(caster.owner_guid)
-    } else {
-        None
-    };
-    let modifiers = owner.map_or((0, 0), |guid| {
-        crate::spell::spell_mod(ctx, guid, SPELLMOD_OP_RESIST_MISS_CHANCE, &spell)
-    });
-    let area = crate::spell::cast::is_area_spell(ctx, spell.spell_id);
-    let victim_resist: i64 = crate::spell::auras_on(ctx, unit.guid)
-        .filter(|a| a.eff_kind == A_FLAG)
-        .map(|a| {
-            victim_resistance(
-                &spell,
-                area,
-                a.eff_p1,
-                a.eff_p0,
-                crate::modifiers::stacked_amount(a.amount, a.stacks),
-            )
-        })
-        .sum();
-    let caster_hit: i64 = crate::spell::auras_on(ctx, caster.guid)
-        .filter(|a| a.eff_kind == A_FLAG && a.eff_p1 == 55)
-        .map(|a| i64::from(crate::modifiers::stacked_amount(a.amount, a.stacks)))
-        .sum();
     (
-        creature_miss_bp(
+        crate::spell::resist::creature_magic_miss(
+            ctx,
+            caster,
+            unit,
+            &spell,
             caster_level,
             target_level,
-            modifiers,
-            victim_resist - caster_hit,
             resistance,
         ),
         CREATURE_SIDE_MS,
     )
-}
-
-// MagicSpellHitChance keeps signed modifiers until the final clamp.
-fn victim_resistance(spell: &Spell, area: bool, aura: i32, misc: i32, amount: i32) -> i64 {
-    match aura {
-        186 if misc & i32::from(spell.school_mask) != 0 => -i64::from(amount),
-        160 if area => i64::from(amount),
-        117 if spell.mechanic != 0 && misc == i32::from(spell.mechanic) => i64::from(amount),
-        178 if misc == i32::from(spell.dispel_type) => i64::from(amount),
-        _ => 0,
-    }
-}
-
-fn creature_miss_bp(
-    caster: u32,
-    target: u32,
-    (flat, pct): (i32, i32),
-    net_resist: i64,
-    resistance: f32,
-) -> u32 {
-    let difference = i64::from(target) - i64::from(caster);
-    // The level floor precedes spell modifiers. The 99% cap comes after binary resistance.
-    let base = if difference < 3 {
-        96 - difference
-    } else {
-        94 - (difference - 2) * 11
-    };
-    let hit = (base.max(22) as f32 + flat as f32) * (100.0 + pct as f32) / 100.0;
-    let hit = (hit - net_resist as f32) * (1.0 - resistance);
-    10_000 - ((hit * 100.0) as u32).clamp(100, 9900)
 }
 
 /// Characters run on world updates. Creatures roll every five seconds.
@@ -237,32 +180,6 @@ pub(super) fn creature_breaks(ctx: &ReducerContext, mut charm: Charm, elapsed_ms
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn heartbeat_matches_school_area_and_dispel_before_binary_resistance() {
-        let spell = Spell {
-            school_mask: 32,
-            dispel_type: 1,
-            ..Spell::blank(605, "Mind Control")
-        };
-        let resist = |area, aura, misc| victim_resistance(&spell, area, aura, misc, 5);
-        assert_eq!(resist(false, 186, 36), -5);
-        assert_eq!(resist(false, 186, 4), 0);
-        assert_eq!(resist(false, 160, 0), 0);
-        assert_eq!(resist(true, 160, 0), 5);
-        assert_eq!(resist(false, 178, 2), 0);
-        assert_eq!(resist(false, 178, 1), 5);
-        let net = resist(true, 160, 0) + resist(true, 178, 1) - 4;
-        assert_eq!(creature_miss_bp(60, 60, (0, 0), net, 0.5), 5500);
-    }
-
-    #[test]
-    fn creature_heartbeat_applies_hit_modifiers_before_resistance_and_caps_last() {
-        assert_eq!(creature_miss_bp(60, 63, (5, 0), 10, 0.5), 6100);
-        assert_eq!(creature_miss_bp(1, 60, (3, 20), -5, 0.0), 6500);
-        assert_eq!(creature_miss_bp(60, 1, (0, 0), 0, 0.5), 2250);
-        assert_eq!(creature_miss_bp(60, 60, (0, 0), 110, 0.0), 9900);
-    }
 
     #[test]
     fn player_heartbeat_preserves_the_draw_inside_a_basis_point() {

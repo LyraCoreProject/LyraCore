@@ -45,6 +45,8 @@ pub struct Form {
     /// The scale the Form's model shows at.
     #[default(1.0f32)]
     pub display_scale: f32,
+    #[default(0u8)]
+    pub creature_type: u8,
 }
 
 /// A passive spell a unit holds while in a Form.

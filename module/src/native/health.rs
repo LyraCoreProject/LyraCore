@@ -174,6 +174,43 @@ fn raw_viewers(ctx: &ReducerContext, owner: Option<u64>, unit: &WorldEntity) -> 
     viewers
 }
 
+pub(super) fn special_info(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+) -> codec::update_mask::UpdateMaskValues {
+    let main = if unit.is_player() {
+        crate::combat::main_hand_sheet(ctx, unit)
+    } else {
+        let (low, high) = crate::combat::swing_range_ctx(ctx, unit);
+        [low as f32, high as f32]
+    };
+    codec::empathy_fields(
+        main,
+        super::view::offhand_damage(ctx, unit),
+        &super::view::defence(ctx, unit),
+    )
+}
+
+pub(super) fn empathy_changed(ctx: &ReducerContext, unit: &WorldEntity, rows: &[crate::Aura]) {
+    let mut packet = None;
+    for viewer in rows.iter().filter(|a| is_empathy(a)).map(|a| a.caster_guid) {
+        if !super::is_world_porting(ctx, viewer)
+            && ctx
+                .db
+                .game_aoi_grant()
+                .by_viewer()
+                .filter((viewer, WORLD_ENTITY, unit.guid))
+                .next()
+                .is_some()
+        {
+            let (op, body) = packet.get_or_insert_with(|| {
+                codec::build_values_update_raw(unit.guid, &special_info(ctx, unit))
+            });
+            super::send_raw_to_character(ctx, viewer, *op, body.clone());
+        }
+    }
+}
+
 // vmangos SPELL_AURA_EMPATHY, kept in an A_FLAG effect's p1.
 const AURA_EMPATHY: i32 = 121;
 

@@ -351,6 +351,7 @@ fn sheet() -> SheetStatsValues {
         ranged_dmg_max: 7.0,
         crit_pct: 5.0,
         ranged_crit_pct: 4.5,
+        track_creatures: 0,
         track_resources: 0,
         block_pct: 0.0,
         dodge_pct: 0.0,

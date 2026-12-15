@@ -687,12 +687,6 @@ pub(crate) fn check_pet_gates(
 ) -> Result<(), CastGateRefusal> {
     let attributes_ex_2 = spell.attributes_ex_2;
     let has_effect = |kind| effects.iter().any(|effect| effect.kind == kind);
-    if attributes_ex_2 & SPELL_ATTR_EX2_NO_ACTIVE_PETS != 0
-        && caster.is_player()
-        && super::pet_of(ctx, caster.guid).is_some()
-    {
-        return Err(PetSummonRefusal::AnotherPetOut.into());
-    }
     if attributes_ex_2 & SPELL_ATTR_EX2_SPECIAL_TAMING != 0 {
         validate_taming_channel(ctx, caster, target_guid)?;
     }
@@ -1584,4 +1578,31 @@ mod tests {
         assert_eq!(classify_pet_kind(Some(0)), PetKind::Summoned);
         assert_eq!(classify_pet_kind(Some(42)), PetKind::Hunter { pet_id: 42 });
     }
+}
+
+fn active_pet_blocks(attributes: u32, pet: bool, charm: impl FnOnce() -> bool) -> bool {
+    attributes & SPELL_ATTR_EX2_NO_ACTIVE_PETS != 0 && (pet || charm())
+}
+pub(crate) fn check_active_pet(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    spell: &Spell,
+) -> Result<(), CastGateRefusal> {
+    if caster.is_player()
+        && spell.attributes_ex_2 & SPELL_ATTR_EX2_NO_ACTIVE_PETS != 0
+        && active_pet_blocks(
+            spell.attributes_ex_2,
+            super::pet_of(ctx, caster.guid).is_some(),
+            || crate::spell::charm::charm_of(ctx, caster.guid).is_some(),
+        )
+    {
+        return Err(PetSummonRefusal::AnotherPetOut.into());
+    }
+    Ok(())
+}
+#[test]
+fn a_charm_alone_blocks_no_active_pet_spells() {
+    assert!(active_pet_blocks(0x10000, false, || true));
+    assert!(!active_pet_blocks(0, false, || true));
+    assert!(active_pet_blocks(0x10000, true, || false));
 }

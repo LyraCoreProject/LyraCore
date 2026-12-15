@@ -215,7 +215,12 @@ fn critical_wound_animates_the_victim_unless_suppressed() {
 
 pub(crate) fn combat_event(ctx: &ReducerContext, event: &CombatEvent, swing: codec::WhiteSwing) {
     if event.ranged_spell_id != 0 {
-        let ammo = (event.ammo_display_id != 0).then_some((event.ammo_display_id, 24));
+        // A repeat shot may already have consumed the last projectile.
+        let ammo = (event.ammo_display_id != 0)
+            .then_some((event.ammo_display_id, 24))
+            .or_else(|| {
+                super::spell::cast_projectile(ctx, event.attacker_guid, event.ranged_spell_id)
+            });
         emit(
             ctx,
             event.attacker_guid,
@@ -314,7 +319,13 @@ pub(crate) fn engagement_changed(
             .filter(|attack| !lyracore_shared::guid::is_unit(attack.attacker_guid))
             .and_then(|attack| ctx.db.game_world_entity().guid().find(attack.attacker_guid))
         {
-            let target = player_target(attacker.target_guid, row);
+            let target = if crate::spell::holds_stun_aura(ctx, attacker.guid)
+                && attacker.unit_flags & lyracore_shared::constants::unit_flags::TAXI_FLIGHT == 0
+            {
+                0
+            } else {
+                player_target(attacker.target_guid, row)
+            };
             if player_target(attacker.target_guid, old) != target {
                 let (opcode, body) = codec::build_target_values(attacker.guid, target);
                 super::visibility::broadcast(ctx, attacker.guid, opcode, body, false);

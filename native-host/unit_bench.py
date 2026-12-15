@@ -359,7 +359,7 @@ def create_template(host, outfit=False):
                     'damage_school', 'immunity_flags', 'spawn_spell_id', 'traits',
                     'run_speed_rate', 'totem_spell_id', 'xp_multiplier', 'aggro_shortfall', 'visibility_mod',
                  'combat_ping', 'force_raid_combat', 'calls_guards', 'training_dummy',
-                 'creator_loot', 'no_owner_threat', 'inhabit_type', 'extra_flags'):
+                 'creator_loot', 'no_owner_threat', 'inhabit_type', 'extra_flags', 'leash_range'):
         del fields[dropped]
     host.sql(f'INSERT INTO game_faction_template (id,faction,faction_group,friend_group,enemy_group,enemy_0,enemy_1,enemy_2,enemy_3,'
              f'friend_0,friend_1,friend_2,friend_3) VALUES ({NEUTRAL_FACTION_TEMPLATE},0,0,0,0,0,0,0,0,0,0,0,0)')

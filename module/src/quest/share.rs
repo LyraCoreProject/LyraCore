@@ -218,6 +218,7 @@ pub(crate) fn confirm_party_accept(
         &tmpl,
         existing,
         deadline_micros,
+        None,
     )?;
     Ok(())
 }
