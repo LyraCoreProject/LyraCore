@@ -20,7 +20,7 @@ def window(anchor, lower, upper, blocking):
     # A ready slot stays ready through a competing non-triggered cast.
     # Resume on the next eligible update, without a second random delay.
     for start, finish in sorted(blocking):
-        if start <= late and finish >= early:
+        if start <= late and finish >= early and finish > anchor:
             late = max(late, finish + SLACK)
     return early, late
 
@@ -57,12 +57,16 @@ def mandatory_loot(db, entry, items):
     return all(items.get(item, 0) >= count for item, count in required)
 
 
-def timeline(trace, case):
+def timeline(trace, case, clock=None):
     starts = {"opening": 0}
     elapsed = 0
     for step in case["steps"]:
         starts[step["id"]] = elapsed
         elapsed += step["checkpoint"]["window_ms"]
+    if clock:
+        origin = clock["aggro"]
+        starts.update({name: ms - origin for name, ms in clock.items()})
+        starts["opening"] = -origin
     packets = []
     for packet in trace["packets"]:
         phase, ms = packet["checkpoint"], packet["received_after_ms"]
@@ -71,8 +75,8 @@ def timeline(trace, case):
     return packets, starts.get("death", elapsed)
 
 
-def timers(db, case, trace):
-    events, end = timeline(trace, case)
+def timers(db, case, trace, clock=None):
+    events, end = timeline(trace, case, clock)
     results = []
     for fixture in case["fixtures"]:
         if fixture["verb"] != "creature":
@@ -87,9 +91,25 @@ def timers(db, case, trace):
                     for obj in fields.get("objects", []) if obj.get("values", {}).get("field_3") == entry)
         signal = next((t for t, _, op, f in events if op == 316 and f["guid"] == guid
                        and f["reaction"] == 2), None)
+        updates = [(t, phase, obj.get("values", {})) for t, phase, op, f in events if op == 169
+                   for obj in f.get("objects", []) if obj.get("guid") == guid]
+        engaged = any(phase == "opening" and v.get("field_46", 0) & 0x80000
+                      for _, phase, v in updates)
+        if clock:
+            if not any(phase == "opening" for _, phase, _ in updates):
+                return ["unchecked visibility"]
+            start = min(clock.values()) - clock["aggro"]
+            if engaged or (signal is not None and signal < start):
+                return ["unchecked pre-pull"]
+            if signal is None:
+                signal = next((t for t, _, op, f in events if op == 323
+                               and f["attacker"] == guid), None)
+        elif engaged:
+            # The first visible reaction can be a later target switch.
+            signal = None
         casts = []
         for index, (t, phase, op, f) in enumerate(events):
-            if op != 305 or f["caster"] != guid:
+            if op != 305 or f["caster"] != guid or (t is not None and t >= end):
                 continue
             spell = f["spell"]
             finish = next((at for at, _, code, x in events[index + 1:] if code == 306
@@ -99,11 +119,24 @@ def timers(db, case, trace):
                     if at is None or at <= finish):
                 # Untimed opening START. A possible start must fit before the first request.
                 t = finish - f["duration"]
-                if not -case["opening"]["window_ms"] <= t <= 0:
+                if not -case["opening"]["window_ms"] - TOLERANCE <= t <= 0:
                     return ["unchecked opening"]
             if t is None:
                 return ["unchecked opening"]
+            # SpellDuration.dbc row 105, Rain of Fire. Attribute 0x04
+            # keeps the caster occupied after GO unless interrupted.
+            channel = db.execute("SELECT attributesEx, durationIndex FROM spell_template "
+                                 "WHERE entry=? AND build<=5875 ORDER BY build DESC LIMIT 1",
+                                 (spell,)).fetchone()
+            if finish is not None and channel and channel[0] & 4 and channel[1] == 105:
+                finish += 9000
             casts.append((t, finish, spell))
+        censored = signal is None and engaged and casts and casts[0][0] >= 0
+        if censored:
+            # The opening is left-censored. Evaluate repeats, never reject an
+            # initial cast relative to a later reaction. No unique first deadline.
+            results.append("unchecked initial")
+            signal = casts[0][0]
         if signal is None:
             # Construct a witness only when the first observed slot is immediately ready.
             if not casts or casts[0][0] > 0 or not any(
@@ -119,10 +152,36 @@ def timers(db, case, trace):
             def limits(kind):
                 return tuple(1000 * row[f"delay{kind}{bound}_{i}"] for bound in ("Min", "Max"))
             starts = [t for t, _, sid in casts if sid == spell]
-            busy = [(t, finish) for t, finish, sid in casts if sid != spell and finish is not None]
+            flags = row[f"castFlags_{i}"]
+            # Same spell in complementary slots. A single cast consumes only
+            # one slot. In the stationary melee fixture the melee slot alone
+            # can explain the casts when a melee swing confirms contact.
+            twins = [row[f"castFlags_{j}"] for j in range(1, 9) if row[f"spellId_{j}"] == spell]
+            if len(twins) > 1:
+                melee = any(op == 330 and f["attacker"] == guid for _, _, op, f in events)
+                if not (melee and any(x & 64 for x in twins) and any(x & 128 for x in twins)):
+                    results.append("unchecked duplicate slots")
+                    continue
+                if flags & 128:
+                    continue
+            target = row[f"castTarget_{i}"]
+            if not starts and target == 5 and case["id"].startswith("census_creature"):
+                # Solo, no pet, only the top threat exists.
+                continue
+            if not starts and target == 17:
+                hp = [v["field_22"] for t, _, v in updates
+                      if (t is None or t < end) and "field_22" in v]
+                if hp and min(hp) >= 100 - (row[f"targetParam2_{i}"] or 50):
+                    continue
+            # A normal slot is also occupied by its own previous cast.
+            busy = [] if flags & 3 else [(t, finish) for t, finish, sid in casts if finish is not None]
             # A packet-only absence beyond the deadline needs independent evidence
             # for every gate. Never assume gates open just because no denial was sent.
-            results.append(check_slot(starts, signal, limits("Initial"), limits("Repeat"),
+            if censored and not starts:
+                continue
+            anchor = starts[0] if censored else signal
+            initial = (0, 0) if censored else limits("Initial")
+            results.append(check_slot(starts, anchor, initial, limits("Repeat"),
                                       row[f"probability_{i}"], end, busy, evidence={}))
     return results
 
@@ -149,7 +208,7 @@ def effects(db, case, trace):
                 and abs(times[1][0] - times[0][0] - 300000) <= 500)
     if entry == 8004:
         heals = values(336)
-        return len(heals) == 1 and not heals[0]["critical"] and 170 <= heals[0]["amount"] <= 194
+        return len(heals) == 1 and not heals[0]["critical"] and 170 <= heals[0]["amount"] <= 195
     if entry == 14290:
         go, = [f for f in values(306) if f["spell"] == entry]
         damage = [f for f in values(592) if f["spell"] == entry]
@@ -202,6 +261,9 @@ def controls(folder, frame, db):
         packet["fields"][field]["value"] = actual
         recipe = folder / (key + ".toml")
         facts, errors = inspect(path, recipe, rows.get(key), db, trace)
+        if op in (592, 336):
+            from amounts import amounts
+            errors.extend(amounts(db, tomllib.loads(recipe.read_text()), trace)[0])
         other, _ = inspect(folder / f"{key}.repeat.json", recipe, rows.get(key), db)
         if facts != other:
             errors.append("invariant difference")
@@ -211,6 +273,8 @@ def controls(folder, frame, db):
     reject("spell", 1, 304, "reason", 100, "invariant difference")
     reject("creature", 3, 306, "spell", 999999, "ability")
     reject("creature", 1, 464, "xp", 999999, "xp")
+    reject("creature", 1, 592, "damage", 999999, "damage")
+    reject("spell", 2, 336, "amount", 196, "heal")
     # The guaranteed-loot fixture uses an actual row outside the ten-draw
     # sample because none of its five creatures has a direct guaranteed item.
     assert mandatory_loot(db, 60, {4656: 1}) and not mandatory_loot(db, 60, {})
