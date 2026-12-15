@@ -1228,3 +1228,98 @@ fn creature_blinks_forward_then_charges_the_selected_unit() {
         1
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn gyth_evades_with_his_rider_and_the_old_riders_death_cannot_finish_a_retry() {
+    use lyracore_shared::spell::taxonomy::P_ENTRY;
+    let mut shard = Standalone::start("stadium-retry");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.clear_schedule("game_creature_move_schedule");
+    shard.clear_schedule("game_melee_schedule");
+    for (entry, name) in [(10162u32, "Nefarius"), (10339, "Gyth"), (10429, "Rend")] {
+        shard.insert_row(
+            "game_creature_template",
+            &[
+                ("entry", &entry),
+                ("name", &name),
+                ("display_id", &1),
+                ("level", &60),
+                ("health", &100),
+                ("faction_template", &14),
+                ("creature_type", &1),
+                ("scale", &1),
+                ("base_attack_time_ms", &2000),
+                ("max_level", &60),
+                ("max_level_health", &100),
+                ("damage_min", &1),
+                ("damage_max", &1),
+            ],
+        );
+    }
+    shard.assert_call(
+        "debug_encounter_spawn_wave",
+        &[
+            "77", "1", "229", "10162", "1", "164.64", "-443.30", "121.97", "0.0",
+        ],
+    );
+    // Gyth's dismount casts Summon Rend Blackhand, a permanent wild summon.
+    world_effect(&shard, 16328, 41, 10429, P_ENTRY);
+    shard.assert_sql("UPDATE game_spell SET duration_ms = 0 WHERE spell_id = 16328");
+    let units = |entry: u32| {
+        shard.query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE instance_id = 77 AND entry = {entry}"
+        ))
+    };
+    let only = |entry| {
+        let rows = units(entry);
+        assert_eq!(rows.len(), 1, "entry {entry}: {rows:?}");
+        rows[0]["guid"].clone()
+    };
+    let dismount = || {
+        shard.assert_call("debug_stadium_finale", &["77"]);
+        let gyth = only(10339);
+        shard.assert_call("debug_force_cast", &[&gyth, "16328"]);
+        (gyth, only(10429))
+    };
+    // The stadium is field 3 of the Blackrock Spire instance script.
+    let stadium_id = 0x8100_0000u32 | (229 << 8) | 3;
+    let state = || {
+        shard.query_rows(&format!("SELECT state FROM game_encounter_state WHERE instance_id = 77 AND encounter_id = {stadium_id}"))[0]
+            ["state"]
+            .clone()
+    };
+    let bosses_left = || {
+        shard.query_rows("SELECT bosses_left FROM game_stadium WHERE instance_id = 77")[0]
+            ["bosses_left"]
+            .clone()
+    };
+
+    let (gyth, old_rend) = dismount();
+    shard.assert_call("debug_evade_creature", &[&gyth]);
+    assert!(units(10339).is_empty());
+    assert!(
+        units(10429).is_empty(),
+        "the dismounted rider survived the wipe"
+    );
+    assert!(shard
+        .query_rows("SELECT instance_id FROM game_stadium WHERE instance_id = 77")
+        .is_empty());
+    assert_eq!(state(), "3", "failed");
+
+    let (gyth, rend) = dismount();
+    assert_ne!(old_rend, rend);
+    shard.assert_call("debug_replay_creature_death", &["77", &old_rend, "10429"]);
+    assert_eq!(
+        bosses_left(),
+        "2",
+        "stale rider death counted against the retry"
+    );
+    shard.assert_call("debug_kill_creature", &["0", &gyth]);
+    assert_eq!(bosses_left(), "1");
+    assert_eq!(state(), "1", "still fighting Rend");
+    shard.assert_call("debug_kill_creature", &["0", &rend]);
+    assert_eq!(state(), "2", "completed by this attempt's bosses");
+}

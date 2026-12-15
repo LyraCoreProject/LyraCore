@@ -125,3 +125,50 @@ pub fn debug_sweep_encounter_state(ctx: &ReducerContext, instance_id: u64) -> Re
     crate::encounter::sweep_encounter_state(ctx, instance_id);
     Ok(())
 }
+
+#[reducer]
+pub fn debug_stadium_finale(ctx: &ReducerContext, instance: u64) -> Result<(), String> {
+    use crate::encounter::dungeons::blackrock_spire::stadium::{self, game_stadium, StadiumPhase};
+    crate::helpers::require_operator(ctx)?;
+    stadium::enter(ctx, instance);
+    let rows = ctx.db.game_stadium();
+    let mut arena = rows
+        .instance_id()
+        .find(instance)
+        .filter(|row| row.phase == StadiumPhase::Intro)
+        .ok_or("stadium did not start")?;
+    arena.phase = StadiumPhase::Gyth;
+    arena.due_ms = crate::time::now_ms(ctx);
+    rows.instance_id().update(arena);
+    stadium::update(ctx, &crate::creatures::TickScope::Only(instance));
+    Ok(())
+}
+
+#[reducer]
+pub fn debug_evade_creature(ctx: &ReducerContext, guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let _ = crate::creatures::eventai_on_evade(ctx, guid);
+    Ok(())
+}
+
+#[reducer]
+pub fn debug_replay_creature_death(
+    ctx: &ReducerContext,
+    instance_id: u64,
+    creature_guid: u64,
+    entry: u32,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::hooks::fire_on_creature_death(
+        ctx,
+        &crate::hooks::CreatureDeathPayload {
+            creature_guid,
+            entry,
+            instance_id,
+            killer_guid: 0,
+            current_target_guid: 0,
+            threat_snapshot: vec![],
+        },
+    );
+    Ok(())
+}

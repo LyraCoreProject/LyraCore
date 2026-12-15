@@ -10,7 +10,11 @@ scenarios = []
 deliberate_deviations = []
 prerequisites = []
 
-known_gaps = []
+[[known_gaps]]
+description = "Blackrock Spire stadium reset and retry need durable verification. Gyth's evade must remove his dismounted Rend, and a late death from that attempt must not count toward the retry."
+path = "module/src/encounter/dungeons/blackrock_spire/stadium.rs"
+symbol = "rider_summoned"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/instance_blackrock_spire.cpp"
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -464,3 +468,13 @@ rung = "unit"
 path = "module/src/encounter/dungeons/temple/stomach.rs"
 function = "cthun_wipe_excludes_protected_occupants_and_requires_no_outside_fighter"
 rung = "unit"
+
+[[tests]]
+path = "module/src/encounter/dungeons/blackrock_spire/stadium.rs"
+function = "only_the_current_gyths_rider_can_advance_or_reset_the_arena"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/scripted_spell_effect.rs"
+function = "gyth_evades_with_his_rider_and_the_old_riders_death_cannot_finish_a_retry"
+rung = "durable_module"
