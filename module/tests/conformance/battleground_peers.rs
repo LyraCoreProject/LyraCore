@@ -51,6 +51,7 @@ pub(super) fn verify(
     now: u64,
 ) -> Result<()> {
     let mut header = golden.trace().header.clone();
+    header.character_guid = 0;
     header.characters = characters.clone();
     header.recorded_at_unix_ms = now;
     header.origin = Origin::Candidate {
@@ -64,14 +65,16 @@ pub(super) fn verify(
     let mut slots = BTreeMap::new();
     for ((checkpoint, viewer, subject), index) in actual {
         let packet = &copy.packets[index];
-        println!(
-            "return peers {checkpoint} {viewer} sees {subject} at {:?} ms",
-            packet.received_after_ms
-        );
-        slots
+        let indices = slots
             .entry((checkpoint.clone(), viewer.clone()))
-            .or_insert_with(Vec::new)
-            .push(index);
+            .or_insert_with(Vec::<usize>::new);
+        if let Some(&first) = indices.first() {
+            ensure!(
+                packet.received_after_ms == copy.packets[first].received_after_ms,
+                "split peer delivery for {viewer} at {checkpoint}"
+            );
+        }
+        indices.push(index);
         ensure!(
             packets
                 .insert((checkpoint, viewer, subject), packet.clone())

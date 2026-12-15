@@ -524,8 +524,8 @@ path = "module/tests/conformance/wire_fields.rs"
 function = "warsong_scoreboard_and_empty_positions_match_both_entrants"
 rung = "codec"
 
-[[known_gaps]]
-description = "Both first players receive different aura duration packets (311) on arrival and return, with extra and missing object updates (169) on return."
-path = "module/tests/conformance/tier1.rs"
-symbol = "seed_battleground_world"
-evidence = "Tier 1 battleground_state at 1263a9aef, conformance/tier1-baseline.json against vMaNGOS d9173eca."
+[[deliberate_deviations]]
+id = "battleground_state_return_peer_order"
+result = "On return, peers appear in ascending layer and GUID order within one arrival."
+reason = "Camera::UpdateVisibilityForOwner visits the grid and VisibleNotifier::Visit iterates its GridRefManager. This traversal order has no effect on which peers appear together. Raw Tier 1 deliveries at 5a98e80dd against d9173eca showed only the paired GUID and process clock differed in each CREATE. At back_a1 and back_h1 each returning player received peers 2, 3, 4 together at 0 ms instead of 4, 3, 2 at 41 and 87 ms respectively. All twelve reciprocal CREATEs matched once each. The durable replay checks the peer set and payloads separately while the baseline retains the ordering differences."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/GridNotifiersImpl.h"
