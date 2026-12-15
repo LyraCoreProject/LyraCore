@@ -1,6 +1,6 @@
 # Ordinary quest transactions
 
-**Ordinary quest transactions 137/137 passed (100.0%) across 136 distinct quests.** This is the measured subset on LyraCore `d3e85242d817d4b4c0ab3b40a77a4f37d758b545`. It does not estimate all gameplay.
+**Ordinary quest transactions 209/209 passed (100.0%) across 208 distinct quests.** This is the measured subset on LyraCore `1263a9aefff4a01265a23b80bc06f78b8675cebc`. It does not estimate all gameplay.
 
 Of 133 completed transactions in the [44b43e962 baseline](baseline/44b43e962/clusters.md), 133 have a verdict on the identical trace in this run. Passes on those traces went from 41 to 133. 92 changed from fail to pass and 0 from pass to fail.
 
@@ -14,7 +14,7 @@ Of 133 completed transactions in the [44b43e962 baseline](baseline/44b43e962/clu
 | Generated ordinary delivery and choice cases | 122 |
 | Rejected delivery recordings at the current scenario hash | 33 |
 | Verified ordinary transactions | 209 |
-| Replayed transactions | 137 |
+| Replayed transactions | 209 |
 | Failed replay setup | 0 |
 | Distinct failing signatures | 0 |
 
