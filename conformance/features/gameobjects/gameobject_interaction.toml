@@ -18,6 +18,8 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/item_loot.rs", function = "a_chest_sends_only_activation_after_loot_and_the_execution_log", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "stationary_goobers_and_buttons_send_changed_fields_and_the_persistent_spawn_flag", rung = "durable_module" },
     { path = "module/src/native/spell.rs", function = "roar_generates_its_source_only_on_launch", rung = "unit" },
     { path = "module/tests/conformance/item_loot.rs", function = "fissures_launch_at_the_object_and_report_the_damage_to_their_viewers", rung = "durable_module" },
     { path = "module/tests/conformance/item_loot.rs", function = "repair_bot_schematic_targets_the_engineer_on_start_and_launch", rung = "durable_module" },

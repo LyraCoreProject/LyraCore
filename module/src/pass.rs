@@ -11,6 +11,7 @@ use crate::{game_aura, game_world_entity, Aura, WorldEntity};
 
 // Nested passes share the outermost maps; a trap replaces the instance, so no map outlives a call.
 pub(crate) struct Pass {
+    pub(crate) chests: Vec<crate::native::object::Activation>,
     depth: u32,
     opened_at: Timestamp,
     pub(crate) equipped: HashMap<u64, Rc<EquippedSummary>>,
@@ -50,6 +51,7 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
             Some(open) if open.opened_at == ctx.timestamp => open.depth += 1,
             _ => {
                 *pass = Some(Pass {
+                    chests: Vec::new(),
                     depth: 1,
                     opened_at: ctx.timestamp,
                     equipped: HashMap::new(),
@@ -59,8 +61,17 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
             }
         }
     });
-    let _exit = Exit;
-    body()
+    let exit = Exit;
+    let result = body();
+    let chests =
+        with_open(|pass| (pass.depth == 1).then(|| std::mem::take(&mut pass.chests))).flatten();
+    drop(exit);
+    if let Some(chests) = chests {
+        for chest in chests {
+            chest.send(ctx);
+        }
+    }
+    result
 }
 
 /// Runs `f` on the open pass; `None` outside a pass.
