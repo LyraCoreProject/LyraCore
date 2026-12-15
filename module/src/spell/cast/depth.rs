@@ -9,6 +9,7 @@ struct ResolvingSpell {
     spell_id: u32,
     raised_by_proc: bool,
     raising_spell: u32,
+    opening: Option<(u64, Option<u32>)>,
     reserved_modifiers: Vec<(u64, Timestamp)>,
 }
 
@@ -133,9 +134,31 @@ impl TriggerLink {
                 spell_id,
                 raised_by_proc,
                 raising_spell,
+                opening: None,
                 reserved_modifiers: Vec::new(),
             });
             Ok(Self)
+        })
+    }
+
+    // The scheduler has released the pending row. The spell is still preparing
+    // while EffectOpenLock synchronously uses the object and its linked trap.
+    pub(super) fn set_opening(opening: Option<(u64, Option<u32>)>) {
+        RESOLVING.with_borrow_mut(|state| {
+            state.stack.last_mut().expect("active cast").opening = opening;
+        });
+    }
+
+    pub(super) fn interrupt_opening(reducer: Timestamp, victim: u64) -> Option<(u32, Option<u32>)> {
+        RESOLVING.with_borrow_mut(|state| {
+            let cast = state
+                .in_reducer(reducer)
+                .stack
+                .iter_mut()
+                .rev()
+                .find(|cast| cast.opening.is_some_and(|(caster, _)| caster == victim))?;
+            let (_, requested) = cast.opening.take()?;
+            Some((cast.spell_id, requested))
         })
     }
 
