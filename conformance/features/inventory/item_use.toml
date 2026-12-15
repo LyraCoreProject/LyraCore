@@ -129,3 +129,9 @@ id = "picked_item_without_loot_stays"
 result = "Picking a locked item that holds no loot (Practice Lock 6712, Lucius's Lockbox 7869, a wrapped Locked Gift 5046) unlocks it and keeps it. The Reference Server opens an empty Loot Window on it and destroys it at the release, with the Item inside a Locked Gift."
 reason = "Spell::EffectOpenLock calls SendLoot for every item target, and DoLootRelease destroys an item whose loot is empty. A player who picks a Locked Gift must not lose the present."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[known_gaps]]
+description = "A shard transfer carries the item but loses its temporary enchantment, remaining duration and charges."
+path = "module/src/transfer/transport.rs"
+symbol = "export_rows"
+evidence = "vmangos d9173eca Player.cpp Player::UpdateEnchantTime and _SaveInventory (11619, 16700)"
