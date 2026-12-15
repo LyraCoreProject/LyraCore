@@ -627,6 +627,32 @@ fn guild_note_errors_use_the_normalized_target_and_ignore_empty_names() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn guild_windows_require_a_nearby_vendor_out_of_combat() {
+    use buy_in_slot::{request, stage};
+    use lyracore_shared::constants::{npc_flags, unit_flags};
+
+    let (shard, mut connection, guid, npc) = stage("guild-window-reach");
+    let flags = npc_flags::PETITIONER | npc_flags::TABARDDESIGNER;
+    let x = shard.query_rows(&format!(
+        "SELECT x FROM game_world_entity WHERE guid = {guid}"
+    ))[0]["x"]
+        .parse::<f32>()
+        .unwrap();
+    for (distance, state, visible) in [
+        (9.0, 0, false),
+        (1.0, unit_flags::IN_COMBAT, false),
+        (1.0, 0, true),
+    ] {
+        shard.assert_sql(&format!("UPDATE game_world_entity SET npc_flags = {flags}, unit_flags = {state}, x = {} WHERE guid = {npc}", x + distance));
+        for (opcode, reply) in [(0x1bb, 0x1bc), (0x1f2, 0x1f2)] {
+            let packets = request(&mut connection, opcode, npc.to_le_bytes().to_vec());
+            assert_eq!(packets.iter().any(|(op, _)| *op == reply), visible);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn only_buying_a_charter_needs_a_petitioner_who_also_designs_tabards() {
     use buy_in_slot::{feign_death, money, request, stage};
     use lyracore_shared::constants::npc_flags::{PETITIONER, TABARDDESIGNER};

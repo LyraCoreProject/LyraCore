@@ -248,16 +248,16 @@ fn alive(entity: &WorldEntity) -> bool {
 }
 
 // Player::CanInteractWithNPC uses IsWithinDistInMap with both bounding radii.
-fn gossip_in_range(distance_sq: f32, npc_radius: f32, player_radius: f32) -> bool {
+fn in_interaction_range(distance_sq: f32, npc_radius: f32, player_radius: f32) -> bool {
     let limit = 5.0 + (npc_radius + player_radius);
     distance_sq < limit * limit
 }
 
 #[test]
 fn gossip_refuses_the_exact_five_yard_boundary_between_models() {
-    assert!(gossip_in_range(5.99_f32.powi(2), 0.75, 0.25));
-    assert!(!gossip_in_range(36.0, 0.75, 0.25));
-    assert!(!gossip_in_range(30.0_f32.powi(2), 0.75, 0.25));
+    assert!(in_interaction_range(5.99_f32.powi(2), 0.75, 0.25));
+    assert!(!in_interaction_range(36.0, 0.75, 0.25));
+    assert!(!in_interaction_range(30.0_f32.powi(2), 0.75, 0.25));
 }
 
 fn refusal(
@@ -286,13 +286,27 @@ fn refusal(
         return Some(NpcGate::OtherMap);
     }
     let distance_sq = crate::world::distance_sq(ctx, actor, npc);
-    let in_range = match service {
-        NpcService::Gossip => gossip_in_range(
+    let guild_service = matches!(
+        service,
+        NpcService::GuildEmblem | NpcService::GuildCharter | NpcService::PetitionList
+    );
+    if guild_service
+        && (npc.in_combat()
+            || crate::spell::charm::is_charmed(ctx, npc.guid)
+            || crate::taxi::is_in_flight(ctx, actor.guid)
+            || crate::spell::cannot_react(ctx, actor.guid)
+            || crate::spell::charm::possessor_of(ctx, actor.guid).is_some())
+    {
+        return Some(NpcGate::NotSelectable);
+    }
+    let in_range = if guild_service || service == NpcService::Gossip {
+        in_interaction_range(
             distance_sq,
             crate::combat::reach::bounding_radius(ctx, npc),
             crate::combat::reach::bounding_radius(ctx, actor),
-        ),
-        _ => distance_sq <= INTERACTION_RANGE_SQ,
+        )
+    } else {
+        distance_sq <= INTERACTION_RANGE_SQ
     };
     if !in_range {
         return Some(NpcGate::OutOfRange);

@@ -159,23 +159,28 @@ fn send_camera(ctx: &ReducerContext, character_guid: u64, viewed_guid: u64) {
     super::send_raw_to_character(ctx, character_guid, opcode, body);
 }
 
-/// Whether the Module ignores `message`, as vmangos's handlers do for a client that moves another
-/// unit (`IsSelfMover`): item, GameObject and pet Aura requests, and a cancelled cast or channel
-/// while it moves a Character. A possessed Character's client cannot cancel an Aura. vmangos's
-/// handlers check nothing else, so a charmed Character's client keeps every other request.
+fn requires_self_mover(message: &ClientOpcodeMessage) -> bool {
+    use ClientOpcodeMessage as M;
+    matches!(
+        message,
+        M::CMSG_USE_ITEM(_)
+            | M::CMSG_OPEN_ITEM(_)
+            | M::CMSG_GAMEOBJ_USE(_)
+            | M::CMSG_MEETINGSTONE_JOIN(_)
+            | M::CMSG_PET_CANCEL_AURA(_)
+    )
+}
+
+/// A client moving another unit cannot use items, interact with GameObjects, join a
+/// Meeting Stone queue or cancel pet Auras. Moving another Character also blocks cast
+/// and channel cancellation. A possessed Character's own client cannot cancel an Aura.
 pub(super) fn ignores(
     ctx: &ReducerContext,
     character_guid: u64,
     message: &ClientOpcodeMessage,
 ) -> bool {
     use ClientOpcodeMessage as M;
-    let not_self_mover = matches!(
-        message,
-        M::CMSG_USE_ITEM(_)
-            | M::CMSG_OPEN_ITEM(_)
-            | M::CMSG_GAMEOBJ_USE(_)
-            | M::CMSG_PET_CANCEL_AURA(_)
-    );
+    let not_self_mover = requires_self_mover(message);
     let remote_player = matches!(
         message,
         M::CMSG_CANCEL_CAST(_) | M::CMSG_CANCEL_CHANNELLING(_)
@@ -292,6 +297,22 @@ pub(crate) fn lifted(ctx: &ReducerContext, charm: &Charm, unit: Option<&WorldEnt
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_meeting_stone_join_requires_control_of_your_own_body() {
+        let join = lyracore_protocol::world::decode(
+            codec::CMSG_MEETINGSTONE_JOIN_OPCODE,
+            &1u64.to_le_bytes(),
+        )
+        .unwrap();
+        assert!(requires_self_mover(&join));
+        assert!(!requires_self_mover(
+            &ClientOpcodeMessage::CMSG_MEETINGSTONE_INFO
+        ));
+        assert!(!requires_self_mover(
+            &ClientOpcodeMessage::CMSG_MEETINGSTONE_LEAVE
+        ));
+    }
 
     #[test]
     fn possession_camera_follows_the_mover_until_reset_or_map_change() {
