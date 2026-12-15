@@ -1,6 +1,6 @@
 # Ordinary quest transactions
 
-**Ordinary quest transactions 209/209 passed (100.0%) across 208 distinct quests.** This is the measured subset on LyraCore `39b448b91218761d712517c7cf186722a57cd6f7`. It does not estimate all gameplay.
+**Ordinary quest transactions 209/209 passed (100.0%) across 208 distinct quests.** This is the measured subset on LyraCore `bc966a53a535e0057108069ecff39aed8a6cd3d0`. It does not estimate all gameplay.
 
 Of 133 completed transactions in the [44b43e962 baseline](baseline/44b43e962/clusters.md), 133 have a verdict on the identical trace in this run. Passes on those traces went from 41 to 133. 92 changed from fail to pass and 0 from pass to fail.
 

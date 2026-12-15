@@ -10,7 +10,7 @@ build_census() (
   flock 6 || exit 2
   if [[ -s $CENSUS_WASM && -x $CENSUS_TEST ]]; then exit 0; fi
   # Keep the marker after interruption so another batch cannot restart a failed compile.
-  if ! mkdir "$cache/$revision.attempt"; then
+  if [[ ! -s $CENSUS_WASM ]] && ! mkdir "$cache/$revision.attempt"; then
     say "check the previous build attempt for $revision"
     exit 2
   fi
