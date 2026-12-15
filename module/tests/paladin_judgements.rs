@@ -249,7 +249,20 @@ fn a_critter_flees_without_attacking_then_evades_after_the_last_hit() {
         LIGHT_INTERMEDIATE,
     );
     cast(&shard, PLAYER, JUDGEMENT_OF_LIGHT, critter);
-    advance_seconds(&shard, 3);
+    advance_seconds(&shard, 1);
+    let flight = || {
+        shard.query_rows(&format!(
+            "SELECT start_micros, dur_ms FROM game_creature_spline WHERE guid = {critter}"
+        ))
+    };
+    let leg = &flight()[0];
+    let landing = number::<u64>(leg, "start_micros") / 1000 + number::<u64>(leg, "dur_ms");
+    let state = shard.query_rows(&format!(
+        "SELECT rout_resume_ms FROM game_critter_escape WHERE creature_guid = {critter}"
+    ));
+    let resume: u64 = number(&state[0], "rout_resume_ms");
+    assert!((800..=1500).contains(&(resume - landing)));
+    advance_seconds(&shard, 2);
     assert_eq!(health(&shard, critter), HEALTH);
     assert!(wolf_distance(&shard, critter) > MELEE_YD);
     assert!(shard
@@ -268,7 +281,30 @@ fn a_critter_flees_without_attacking_then_evades_after_the_last_hit() {
     let refreshed = escape();
     assert_eq!(first[0]["flee_until_ms"], refreshed[0]["flee_until_ms"]);
     assert_ne!(first[0]["evade_at_ms"], refreshed[0]["evade_at_ms"]);
-    advance_seconds(&shard, 28);
+    // Sample the next spline even when the preceding leg landed between ticks.
+    let mut ticks = 0;
+    let second = loop {
+        assert!(
+            ticks < 10 * WINDOWS_PER_SECOND,
+            "critter never resumed flight"
+        );
+        shard.assert_call("debug_advance_roll_batch", &["5"]);
+        ticks += 5;
+        if let Some(row) = flight().first() {
+            let start = number::<u64>(row, "start_micros") / 1000;
+            if start >= landing {
+                break start;
+            }
+        }
+    };
+    assert!(
+        second >= resume,
+        "second leg started at {second} before {resume}"
+    );
+    shard.assert_call(
+        "debug_advance_roll_batch",
+        &[&(28 * WINDOWS_PER_SECOND - ticks).to_string()],
+    );
     assert_eq!(escape().len(), 1);
     assert!(health(&shard, critter) < HEALTH);
     advance_seconds(&shard, 3);

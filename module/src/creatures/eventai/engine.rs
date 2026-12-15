@@ -2737,6 +2737,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
                 }
             }
             fight.rout_ends_ms = ends_ms;
+            fight.rout_resume_ms = 0;
             crate::MeleeAttack::update(self.ctx, fight);
         }
     }

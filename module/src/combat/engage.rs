@@ -370,6 +370,7 @@ fn start_creature_attack(ctx: &ReducerContext, creature_guid: u64, target_guid: 
             ranged_spell_id: 0,
             last_offhand_swing_ms: 0,
             rout_ends_ms: 0,
+            rout_resume_ms: 0,
             pursuit_ends_ms: 0,
             leash_x: 0.0,
             leash_y: 0.0,
@@ -873,6 +874,8 @@ pub struct MeleeAttack {
     /// A chase can fail even when the creature is exempt from unreachable evade.
     #[default(false)]
     pub chase_failed: bool,
+    #[default(0u64)]
+    pub rout_resume_ms: u64,
 }
 
 // SpellShapeshiftForm.dbc 1.12 SHAPESHIFT_FLAG_DONT_USE_WEAPON (0x10).
@@ -1414,6 +1417,7 @@ fn start_attack(
         ranged_spell_id: 0,
         last_offhand_swing_ms: 0,
         rout_ends_ms: 0,
+        rout_resume_ms: 0,
         pursuit_ends_ms: 0,
         leash_x: 0.0,
         leash_y: 0.0,
@@ -1552,6 +1556,7 @@ pub(crate) fn apply_start_ranged_attack(
         ranged_spell_id: spell_id,
         last_offhand_swing_ms: 0,
         rout_ends_ms: 0,
+        rout_resume_ms: 0,
         pursuit_ends_ms: 0,
         leash_x: 0.0,
         leash_y: 0.0,
@@ -1621,6 +1626,7 @@ mod swing_input_tests {
             ranged_spell_id: 0,
             last_offhand_swing_ms: 5_500,
             rout_ends_ms: 0,
+            rout_resume_ms: 0,
             pursuit_ends_ms: 0,
             leash_x: 0.0,
             leash_y: 0.0,
