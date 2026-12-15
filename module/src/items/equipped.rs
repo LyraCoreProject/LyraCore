@@ -193,6 +193,40 @@ fn summary(ctx: &ReducerContext, owner_guid: u64) -> Option<Rc<EquippedSummary>>
     Some(summary)
 }
 
+/// Keep penalties separate even when an enchant offsets a negative template stat.
+pub(crate) fn stat_penalties(ctx: &ReducerContext, guid: u64, stats: [EquipStat; 5]) -> [i32; 5] {
+    let equipment = summary(ctx, guid).unwrap_or_else(|| Rc::new(EquippedSummary::read(ctx, guid)));
+    let mut negative = [0i32; 5];
+    for equipped in &equipment.items {
+        if !lyracore_shared::item::grants_equipped_stats(
+            equipped.item.slot,
+            equipped.template.max_durability,
+            equipped.item.durability,
+        ) {
+            continue;
+        }
+        let effects = equipped.effects(ctx);
+        for (penalty, which) in negative.iter_mut().zip(stats) {
+            let amounts = effects
+                .enchant
+                .iter()
+                .chain(&effects.temporary)
+                .chain(
+                    effects
+                        .property
+                        .iter()
+                        .flat_map(|(_, enchants)| enchants.iter().flatten()),
+                )
+                .copied()
+                .filter(|(_, amount, _)| *amount < 0);
+            *penalty = penalty
+                .saturating_add(template_stat(&equipped.template, which).min(0))
+                .saturating_add(kind::enchant_stat(which.kind(), u32::MAX, amounts));
+        }
+    }
+    negative
+}
+
 /// Drops the summary of a unit whose Items changed.
 pub(crate) fn forget(owner_guid: u64) {
     crate::pass::with_open(|pass| pass.equipped.remove(&owner_guid));

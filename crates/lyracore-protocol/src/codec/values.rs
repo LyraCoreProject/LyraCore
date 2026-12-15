@@ -429,6 +429,8 @@ pub struct SheetStatsValues {
     pub stamina: u32,
     pub intellect: u32,
     pub spirit: u32,
+    pub penalties: [i32; 5],
+    pub offhand: [f32; 2],
     pub str_bonus: i32,
     pub agi_bonus: i32,
     pub sta_bonus: i32,
@@ -466,11 +468,18 @@ pub fn set_sheet_stats(fields: &mut UpdateMaskValues, s: &SheetStatsValues) {
         s.int_bonus,
         s.spi_bonus,
     ];
+    if s.offhand != [0.0; 2] {
+        write_offhand_damage(fields, s.offhand);
+    }
     for ((stat, bonus), offset) in stats.into_iter().zip(bonuses).zip(0u16..) {
+        let penalty = s.penalties[usize::from(offset)].min(bonus.min(0));
         fields
             .set_u32(idx::UNIT_STAT0 + offset, stat)
-            .set_f32_as_int(idx::PLAYER_FIELD_POSSTAT0 + offset, bonus.max(0) as f32)
-            .set_f32_as_int(idx::PLAYER_FIELD_NEGSTAT0 + offset, bonus.min(0) as f32);
+            .set_f32_as_int(
+                idx::PLAYER_FIELD_POSSTAT0 + offset,
+                bonus.saturating_sub(penalty) as f32,
+            )
+            .set_f32_as_int(idx::PLAYER_FIELD_NEGSTAT0 + offset, penalty as f32);
     }
     fields
         .set_u32(idx::UNIT_ATTACK_POWER, s.attack_power as u32)

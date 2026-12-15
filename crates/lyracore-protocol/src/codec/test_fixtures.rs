@@ -14,6 +14,8 @@ pub(super) fn ranged_sheet_stats(
         stamina: 20,
         intellect: 20,
         spirit: 20,
+        penalties: [0; 5],
+        offhand: [0.0; 2],
         str_bonus: 0,
         agi_bonus: 0,
         sta_bonus: 0,
