@@ -170,11 +170,7 @@ pub(super) fn equipped_shield_block(ctx: &ReducerContext, defender: &WorldEntity
     tmpl.block_value.max(0) as u32
 }
 
-pub(crate) fn effective_crit_bp(ctx: &ReducerContext, attacker: &WorldEntity) -> u32 {
-    (effective_crit_percent(ctx, attacker) * 100.0) as u32
-}
-
-pub(super) fn effective_crit_percent(ctx: &ReducerContext, attacker: &WorldEntity) -> f32 {
+pub(crate) fn effective_crit_percent(ctx: &ReducerContext, attacker: &WorldEntity) -> f32 {
     crit_for_weapon_skill(
         ctx,
         attacker,
@@ -183,11 +179,7 @@ pub(super) fn effective_crit_percent(ctx: &ReducerContext, attacker: &WorldEntit
     )
 }
 
-pub(crate) fn effective_ranged_crit_bp(ctx: &ReducerContext, attacker: &WorldEntity) -> u32 {
-    (effective_ranged_crit_percent(ctx, attacker) * 100.0) as u32
-}
-
-pub(super) fn effective_ranged_crit_percent(ctx: &ReducerContext, attacker: &WorldEntity) -> f32 {
+pub(crate) fn effective_ranged_crit_percent(ctx: &ReducerContext, attacker: &WorldEntity) -> f32 {
     crit_for_weapon_skill(
         ctx,
         attacker,

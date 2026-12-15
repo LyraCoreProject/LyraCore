@@ -69,7 +69,7 @@ pub(crate) use engage::{
 pub(crate) use folds::defender_block_value;
 pub(crate) use folds::{
     arm_react, attack_power_modifiers, attack_time, base_melee_attack_power, block_cast_spell,
-    deal_blocked_spell_damage, default_ammo, effective_crit_bp, effective_ranged_crit_bp,
+    deal_blocked_spell_damage, default_ammo, effective_crit_percent, effective_ranged_crit_percent,
     effective_swing_time, equipped_offhand_weapon_damage, equipped_ranged_weapon, find_ammo,
     main_hand_sheet, melee_attack_power, melee_attack_power_multiplier, melee_swing_interval,
     ranged_attack_power_multiplier, ranged_projectile, ranged_swing_interval, ranged_values,
