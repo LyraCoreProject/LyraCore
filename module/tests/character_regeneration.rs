@@ -211,3 +211,51 @@ fn publish_repair_moves_stored_rage_and_evocation_auras_to_source_units_once() {
         );
     }
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn arming_melee_out_of_reach_does_not_stop_rage_decay() {
+    use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
+    let shard = login("regen-armed-melee", 1, 100_000, 100);
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &["1", &TEST_WOLF_ENTRY.to_string(), "40"],
+    );
+    let wolf = shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+        ))
+        .pop()
+        .unwrap();
+    shard.assert_call("gw_attack", &[&support::actor("1"), &wolf["guid"]]);
+    shard.assert_call("debug_advance_roll_batch", &["10"]);
+    assert_eq!(
+        shard.query_rows("SELECT last_swing_ms FROM game_melee_attack WHERE attacker_guid = 1")[0]
+            ["last_swing_ms"],
+        "0"
+    );
+    assert_eq!(power(&shard), 80);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn interrupt_regen_holds_expired_combat_until_the_aura_ends() {
+    use lyracore_shared::constants::unit_flags::IN_COMBAT;
+    let shard = login("regen-combat-timeout", 1, 100_000, 100);
+    shard.assert_call("debug_fill_aura_slots", &["1", "1", "false", "1"]);
+    shard.assert_sql(&format!(
+        "UPDATE game_aura SET eff_kind = {A_FLAG}, eff_p1 = 94 WHERE spell_id = 9000000"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {IN_COMBAT}, combat_active = true, combat_until_ms = 0 WHERE guid = 1"
+    ));
+    let in_combat = || {
+        let row = shard.query_rows("SELECT unit_flags FROM game_world_entity WHERE guid = 1");
+        support::number::<u32>(&row[0], "unit_flags") & IN_COMBAT != 0
+    };
+    shard.assert_call("debug_advance_roll_batch", &["80"]);
+    assert!(in_combat());
+    shard.assert_sql("DELETE FROM game_aura WHERE spell_id = 9000000");
+    shard.assert_call("debug_advance_roll_batch", &["80"]);
+    assert!(!in_combat());
+}

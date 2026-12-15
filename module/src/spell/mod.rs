@@ -19,6 +19,7 @@ pub(crate) use outcome::{
     CastRefusal, CastRefusalKind, CastRefusalReason, CastStart,
 };
 pub(crate) use presentation::{native_character_scale, recompute_display};
+pub(crate) use sanctuary::interrupt_casts_on_life_change;
 pub(crate) mod bonuses;
 mod control;
 pub(crate) mod delayed_script;

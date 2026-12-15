@@ -999,6 +999,17 @@ fn offer_resurrection(
     spell: u32,
     effect: (u8, i32, i32, u8),
 ) -> String {
+    let healer = prepare_resurrection(shard, name, spell, effect);
+    shard.assert_call("debug_cast_at", &[&healer, &spell.to_string(), "1"]);
+    healer
+}
+
+fn prepare_resurrection(
+    shard: &Standalone,
+    name: &str,
+    spell: u32,
+    effect: (u8, i32, i32, u8),
+) -> String {
     shard.assert_call(
         "debug_create_package_character",
         &[r#""ghost-test""#, &format!(r#""{name}""#), "1", "5"],
@@ -1027,8 +1038,29 @@ fn offer_resurrection(
     shard.assert_sql(&format!(
         "UPDATE game_spell_effect SET target = {T_TARGET_ALLY} WHERE spell_id = {spell}"
     ));
-    shard.assert_call("debug_cast_at", &[&healer, &spell.to_string(), "1"]);
     healer
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn release_interrupts_an_unfinished_resurrection_but_keeps_a_completed_offer() {
+    let shard = fixture("ghost-interrupt", 1);
+    shard.assert_call("debug_set_health", &["1", "0"]);
+    let effect = (E_RESURRECT, 50, 0, P_NONE);
+    let caster = prepare_resurrection(&shard, "Caster", 5090002, effect);
+    shard.assert_sql("UPDATE game_spell SET cast_time_ms = 60000 WHERE spell_id = 5090002");
+    shard.assert_call("debug_begin_cast", &[&caster, "5090002", "1"]);
+    let pending =
+        || shard.query_rows("SELECT spell_id FROM game_pending_cast WHERE spell_id = 5090002");
+    assert_eq!(pending().len(), 1);
+    let healer = offer_resurrection(&shard, "Healer", 5090003, effect);
+    shard.assert_call("debug_repop", &["1"]);
+    assert!(pending().is_empty());
+    assert_eq!(
+        shard.query_rows("SELECT caster_guid FROM game_resurrect_request WHERE target_guid = 1")[0]
+            ["caster_guid"],
+        healer
+    );
 }
 
 #[test]
