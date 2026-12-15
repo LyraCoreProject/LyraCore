@@ -148,14 +148,29 @@ fn shadowguard_retaliates_with_the_damage_spell_of_each_rank() {
         "game_spell_proc_event",
         &[("spell_id", &18137), ("proc_ex", &0x403), ("icd_ms", &3500)],
     );
-    for (id, child, damage) in [
+    let mut previous = 0;
+    for (rank, (id, child, damage)) in [
         (18137, 28377, 20),
         (19308, 28378, 35),
         (19309, 28379, 51),
         (19310, 28380, 70),
         (19311, 28381, 90),
         (19312, 28382, 116),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        s.insert_row(
+            "game_spell_chain",
+            &[
+                ("spell_id", &id),
+                ("prev_spell", &previous),
+                ("first_spell", &18137),
+                ("rank", &(rank + 1)),
+                ("req_spell", &0),
+            ],
+        );
+        previous = id;
         carrier(&s, id, 6, 0x222a8, A_PROC_TRIGGER, damage, 28376);
         set_spell(&s, id, "proc_charges = 3");
         bolt(
@@ -173,11 +188,12 @@ fn shadowguard_retaliates_with_the_damage_spell_of_each_rank() {
         settle_victim_procs(&s);
         assert_eq!(before - health(&s, wolf), damage as u32, "Shadowguard {id}");
         assert_eq!(charges(&s, PLAYER, id), Some(2));
-        if id == 18137 {
+        if matches!(id, 18137 | 19312) {
             cast_by(&s, wolf, FIRE_BOLT, PLAYER);
             settle_victim_procs(&s);
             assert_eq!(charges(&s, PLAYER, id), Some(2));
-            s.assert_call("debug_advance_virtual_clock", &["2650000"]);
+            // The second cast and its proc pass advanced 850 ms. Finish the 3500 ms cooldown.
+            s.assert_call("debug_advance_roll_batch", &["53"]);
             cast_by(&s, wolf, FIRE_BOLT, PLAYER);
             settle_victim_procs(&s);
             assert_eq!(charges(&s, PLAYER, id), Some(1));
