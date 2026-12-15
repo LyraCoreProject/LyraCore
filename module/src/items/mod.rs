@@ -56,10 +56,10 @@ pub(crate) use inventory::bag_contents;
 pub(crate) use inventory::{
     apply_auto_bank_item, apply_autostore_item, apply_equip_item, apply_equip_profile_upgrade,
     apply_item_destroy, apply_item_move, apply_item_split, apply_item_swap, apply_unequip_item,
-    bank_access, can_receive, changes_equip_state_in_combat, check_can_use, check_can_use_ammo,
-    check_saved_slots, destroy_zone_limited_items, expire_conjured_items, first_free_storage_slot,
-    has_free_slot, is_bank_slot, is_carried_slot, is_equipped_bag_slot, is_unequipped_carried_slot,
-    remove_unknown_items, validate_bag_dest_slot, BankTransfer,
+    auto_equip, bank_access, can_receive, changes_equip_state_in_combat, check_can_use,
+    check_can_use_ammo, check_saved_slots, destroy_zone_limited_items, expire_conjured_items,
+    first_free_storage_slot, has_free_slot, is_bank_slot, is_carried_slot, is_equipped_bag_slot,
+    is_unequipped_carried_slot, remove_unknown_items, validate_bag_dest_slot, BankTransfer,
 };
 pub(crate) use lifetime::{sweep_delete_game_item_lifetime, sweep_transfer_game_item_lifetime};
 pub(crate) use lockpicking::{check_item_lock, lock_log, pick_trade_lock, unlock_item_target};

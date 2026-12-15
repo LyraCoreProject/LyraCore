@@ -1420,3 +1420,58 @@ fn self_bank_requires_command_access_then_clears_feign_and_allows_transfers() {
     .is_empty());
     assert_eq!(item_guid(&shard, 23), blade);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn auto_equip_from_a_special_bank_bag_returns_displaced_gear_only_to_the_bank() {
+    let (shard, mut wire) = stage("bank-auto-return");
+    open_bank(&mut wire, spawn_banker(&shard));
+    shard.assert_sql("UPDATE game_world_entity SET bank_bag_slots = 1 WHERE guid = 1");
+    for count in [16, 8] {
+        grant(&shard, FIXTURE_BLADE, u32::from(count));
+        for slot in 23..23 + count {
+            assert!(refusals(&mut wire, CMSG_AUTOBANK_ITEM, vec![INVENTORY, slot]).is_empty());
+        }
+    }
+    grant(&shard, RECRUITS_TUNIC, 1);
+    move_by_sql(&shard, RECRUITS_TUNIC, CHEST);
+    let tunic = item_guid(&shard, CHEST);
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET class = 4, subclass = 1, inventory_type = 5, \
+         bag_family = 1 WHERE entry = {FIXTURE_BLADE}"
+    ));
+    grant(&shard, FIXTURE_BLADE, 1);
+    let blade = item_guid(&shard, 120);
+    let bag = item_guid(&shard, QUIVER);
+    assert!(refusals(
+        &mut wire,
+        CMSG_SWAP_ITEM,
+        vec![INVENTORY, 63, INVENTORY, QUIVER]
+    )
+    .is_empty());
+
+    // GetItemByGuid finds the contents but skips the mounted bank bag itself.
+    let equip = |guid: u64, slot: u8| {
+        let mut body = guid.to_le_bytes().to_vec();
+        body.push(slot);
+        body
+    };
+    assert!(refusals(&mut wire, 0x10f, equip(bag, QUIVER)).is_empty());
+    assert_eq!(held(&shard, FIXTURE_REINS), [(63, 1)]);
+    for (opcode, body, reason, bag_slot) in [
+        (0x10f, equip(blade, CHEST), DOESNT_GO_INTO_BAG, 63),
+        (CMSG_AUTOEQUIP_ITEM, vec![63, 0], BANK_FULL, 0),
+    ] {
+        let mut expected = vec![reason];
+        expected.extend(tunic.to_le_bytes());
+        expected.extend(blade.to_le_bytes());
+        expected.push(bag_slot);
+        assert_eq!(inventory_replies(&mut wire, opcode, body), [expected]);
+        assert_eq!(item_guid(&shard, CHEST), tunic);
+    }
+
+    shard.assert_sql("DELETE FROM game_item_instance WHERE owner_guid = 1 AND slot = 39");
+    assert!(refusals(&mut wire, CMSG_AUTOEQUIP_ITEM, vec![63, 0]).is_empty());
+    assert_eq!(item_guid(&shard, CHEST), blade);
+    assert_eq!(item_guid(&shard, BANK_SLOT), tunic);
+}
