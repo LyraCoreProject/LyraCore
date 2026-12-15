@@ -730,10 +730,11 @@ pub(crate) fn insert_corpse_rows(
     conditions: &mut LootConditions,
 ) -> bool {
     let (ordinary, quests) = loot_candidates(winners);
-    let ordinary_count = ordinary.len() as u8;
-    let mut next_slot = vec![ordinary_count; looters.len()];
-    let mut inserted = false;
-    for (slot, winner) in ordinary.into_iter().chain(quests).enumerate() {
+    // A rejected drop consumes neither a corpse slot nor space in a viewer's quest list.
+    let mut slot = 0u8;
+    let mut ordinary_count = 0;
+    let mut next_slot = vec![0; looters.len()];
+    for winner in ordinary.into_iter().chain(quests) {
         let item_entry = winner.item_entry;
         let copies = reservations(ctx, winner, looters, unneeded, conditions, &mut next_slot);
         if copies.is_empty() {
@@ -756,7 +757,7 @@ pub(crate) fn insert_corpse_rows(
             let row = CorpseLoot {
                 id: 0,
                 corpse_guid,
-                slot: slot as u8,
+                slot,
                 item_entry,
                 count: winner.count,
                 quest_only: winner.quest_only,
@@ -777,10 +778,14 @@ pub(crate) fn insert_corpse_rows(
                     viewers: claims,
                 });
             }
-            inserted = true;
+        }
+        slot += 1;
+        if !winner.quest_only {
+            ordinary_count = slot;
+            next_slot.fill(slot);
         }
     }
-    inserted
+    slot != 0
 }
 
 fn claim_viewers(
