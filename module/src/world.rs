@@ -1278,7 +1278,10 @@ fn apply_movement(
     // The heartbeat write threshold can exceed a trap's entire trigger radius.
     let trap_nearby =
         relocated && mover.is_player() && !mover.dead && crate::gameobject::approach(ctx, &mover);
+    // Even a short heartbeat can move a combatant across melee reach.
+    // Chase and swing checks read the stored pose on the next tick.
     let mover = if spline_done
+        || (relocated && mover.in_combat())
         || trap_nearby
         || snapshot_needs_persist(
             opcode,
