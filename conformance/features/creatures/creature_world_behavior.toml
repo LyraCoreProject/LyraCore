@@ -3894,3 +3894,9 @@ description = "Fleeing restarts on the next movement tick. The Squirrel replay w
 path = "module/src/creatures/cycle/mod.rs"
 symbol = "rout"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Movement/FleeingMovementGenerator.cpp"
+
+[[known_gaps]]
+description = "Ground wanderers roll a 35 percent chance each sense tick instead of resting 4–10 seconds after the first leg and 50 ms between steps of a walking sequence."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "loiter"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Movement/RandomMovementGenerator.cpp"
