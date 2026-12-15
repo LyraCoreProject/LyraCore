@@ -1703,6 +1703,13 @@ mod tests {
     }
 
     #[test]
+    fn shipped_skinning_chances_do_not_halve_at_apprentice_cap() {
+        let steps = crate::config::initial_server_config().skinning_skill_chance_steps;
+        assert_eq!(skinning_chance_bp(75, 15, false, steps), 7_500);
+        assert_eq!(skinning_chance_bp(150, 20, false, steps), 2_500);
+    }
+
+    #[test]
     fn skinning_scales_with_level_elite_rank_and_skill_steps() {
         assert_eq!(skinning_chance_bp(75, 15, false, 75), 3_750);
         assert_eq!(skinning_chance_bp(75, 15, true, 75), 7_500);
