@@ -2,7 +2,7 @@ scenario	quest	verdict	signatures	raw_differences
 census_chain_1021_1274_1282/q1021	1021	pass	0	5
 census_chain_1021_1274_1282/q1274	1274	pass	0	5
 census_chain_1021_1274_1282/q1282	1282	pass	0	2
-census_chain_1085_1132_1133/q1085	1085	pass	0	5
+census_chain_1085_1132_1133/q1085	1085	pass	0	6
 census_chain_1085_1132_1133/q1132	1132	pass	0	5
 census_chain_1085_1132_1133/q1133	1133	pass	0	2
 census_chain_1361_1362_1418/q1361	1361	pass	0	5
@@ -28,7 +28,7 @@ census_chain_742_6541/q742	742	pass	0	5
 census_chain_742_6541/q6541	6541	pass	0	5
 census_chain_783_40_85/q783	783	pass	0	5
 census_chain_783_40_85/q40	40	pass	0	5
-census_chain_783_40_85/q85	85	pass	0	6
+census_chain_783_40_85/q85	85	pass	0	5
 census_chain_886_1061/q886	886	pass	0	5
 census_chain_886_1061/q1061	1061	pass	0	5
 census_chain_991_1056_1070/q991	991	pass	0	5
@@ -36,7 +36,7 @@ census_chain_991_1056_1070/q1056	1056	pass	0	5
 census_chain_991_1056_1070/q1070	1070	pass	0	5
 census_quest_1000_delivery	1000	pass	0	5
 census_quest_1004_delivery	1004	pass	0	5
-census_quest_1007_collection	1007	pass	0	4
+census_quest_1007_collection	1007	pass	0	5
 census_quest_1008_collection	1008	pass	0	4
 census_quest_1015_delivery	1015	pass	0	5
 census_quest_1018_delivery	1018	pass	0	5
@@ -62,7 +62,7 @@ census_quest_11_collection	11	pass	0	4
 census_quest_1204_collection	1204	pass	0	7
 census_quest_1205_collection	1205	pass	0	4
 census_quest_1218_collection	1218	pass	0	7
-census_quest_127_collection	127	pass	0	4
+census_quest_127_collection	127	pass	0	5
 census_quest_1302_delivery	1302	pass	0	2
 census_quest_1364_collection	1364	pass	0	4
 census_quest_1387_collection	1387	pass	0	4
@@ -74,12 +74,12 @@ census_quest_148_delivery	148	pass	0	5
 census_quest_150_collection	150	pass	0	4
 census_quest_151_collection	151	pass	0	4
 census_quest_153_collection	153	pass	0	4
-census_quest_163_delivery	163	pass	0	6
+census_quest_163_delivery	163	pass	0	5
 census_quest_165_delivery	165	pass	0	5
 census_quest_174_collection	174	pass	0	7
 census_quest_179_collection	179	pass	0	4
 census_quest_2038_collection	2038	pass	0	4
-census_quest_2041_delivery	2041	pass	0	6
+census_quest_2041_delivery	2041	pass	0	5
 census_quest_204_collection	204	pass	0	4
 census_quest_2098_collection	2098	pass	0	7
 census_quest_20_collection	20	pass	0	7
@@ -128,7 +128,7 @@ census_quest_4495_delivery	4495	pass	0	2
 census_quest_458_delivery	458	pass	0	5
 census_quest_466_collection	466	pass	0	4
 census_quest_467_delivery	467	pass	0	5
-census_quest_468_delivery	468	pass	0	6
+census_quest_468_delivery	468	pass	0	5
 census_quest_46_collection	46	pass	0	4
 census_quest_470_collection	470	pass	0	4
 census_quest_472_delivery	472	pass	0	2
