@@ -267,12 +267,16 @@ pub(crate) fn check_item_lock(
         CastGateRefusal::other(reason, format!("cannot open the lock of item {item_guid}"))
     };
     if crate::gameobject::is_gameobject_guid(item_guid) && targets_object_lock(effects) {
-        let (_, template) = crate::gameobject::usable_go(ctx, caster_guid, item_guid)
+        let (object, template) = crate::gameobject::usable_go(ctx, caster_guid, item_guid)
             .map_err(|_| refuse(CastRefusalReason::BadTargets))?;
-        if template.lock_id == 0
-            || crate::gameobject::immune_use(ctx, caster_guid, &template)
-            || crate::gameobject::door_or_button_active(ctx, item_guid)
-        {
+        crate::gameobject::check_opening_state(
+            ctx,
+            caster_guid,
+            &object,
+            &template,
+            rolls_attempt,
+        )?;
+        if template.lock_id == 0 {
             return Err(refuse(CastRefusalReason::BadTargets));
         }
         return object_opening(
