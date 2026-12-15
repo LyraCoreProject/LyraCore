@@ -3464,7 +3464,8 @@ fn apply_inventory_effect(
                         .map(|t| crate::combat::roll_money(ctx, t.money_min, t.money_max))
                         .unwrap_or_else(|| pickpocket_copper(target.level));
                     if let Some(mut rogue) = entities.guid().find(caster_guid) {
-                        rogue.money = rogue.money.saturating_add(copper);
+                        rogue.money =
+                            crate::loot::credited_money(rogue.money, copper, rogue.player_flags);
                         rogue.update(ctx);
                     }
 

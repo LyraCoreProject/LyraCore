@@ -1351,11 +1351,9 @@ pub(crate) fn claim_money(
     Ok(())
 }
 
-// Player::LootMoney applies the recipient's restriction after division. Group notifications
-// still carry the original quotient, even when the purse receives less.
-fn credited_money(purse: u32, share: u32, flags: u32) -> u32 {
+// Player::LootMoney restricts each share after division, leaving group notifications unchanged.
+pub(crate) fn credited_money(purse: u32, share: u32, flags: u32) -> u32 {
     use lyracore_shared::constants::player_flags;
-    const MAX_MONEY: u32 = i32::MAX as u32 - 1;
     let payment = if flags & player_flags::PARTIAL_PLAY_TIME != 0 {
         share / 2
     } else {
@@ -1364,7 +1362,7 @@ fn credited_money(purse: u32, share: u32, flags: u32) -> u32 {
     if flags & player_flags::NO_PLAY_TIME != 0 || payment == 0 {
         return purse;
     }
-    purse.saturating_add(payment).min(MAX_MONEY)
+    crate::items::credit_money(purse, payment)
 }
 
 fn pay_money(ctx: &ReducerContext, mut looter: WorldEntity, amount: u32, recipients: &[u64]) {
@@ -1773,6 +1771,7 @@ mod tests {
 
     #[test]
     fn loot_payments_clamp_at_the_normal_purse_limit() {
+        assert_eq!(credited_money(2_147_483_650, 10, 0), 2_147_483_650);
         assert_eq!(credited_money(2_147_483_645, 10, 0), 2_147_483_646);
         assert_eq!(credited_money(100, 13, 0), 113);
     }
