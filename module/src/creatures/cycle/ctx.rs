@@ -3661,7 +3661,7 @@ impl RoutSink for CtxWorld<'_> {
             let attacks = self.ctx.db.game_melee_attack();
             if let Some(mut attack) = attacks.attacker_guid().find(router.guid) {
                 attack.rout_resume_ms = millis;
-                attacks.attacker_guid().update(attack);
+                crate::MeleeAttack::update(self.ctx, attack);
                 self.combat_rows.forget();
             }
         } else {
