@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/quest_gossip_scripts.rs", function = "a_long_script_move_inherits_walk_and_reaches_the_destination", rung = "durable_module" },
     { path = "module/src/combat/inactive_grid.rs", function = "keeping_a_grid_active_does_not_load_it_across_the_extra_cell_margin", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/movement.rs", function = "monster_move_facing_carries_the_angle_and_a_degenerate_single_point_spline", rung = "unit" },
     { path = "module/tests/quest_gossip_scripts.rs", function = "a_scripted_departure_into_an_unloaded_grid_returns_the_actor_for_later_commands", rung = "durable_module" },
@@ -729,3 +730,9 @@ description = "In escort 938 the final waypoint movement packet reaches the clie
 path = "module/src/creatures/cycle/ctx.rs"
 symbol = "launch_script_waypoint"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Movement/WaypointMovementGenerator.cpp#L235-L241"
+
+[[known_gaps]]
+description = "Inherited script movement runs a walking creature and shortens clear moves to a navigation query budget even without navigation data."
+path = "module/src/creatures/leg.rs"
+symbol = "route_to"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Movement/spline/MoveSplineInit.cpp"

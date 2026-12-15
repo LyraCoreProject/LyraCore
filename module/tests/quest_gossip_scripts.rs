@@ -1257,3 +1257,37 @@ fn a_scripted_departure_into_an_unloaded_grid_returns_the_actor_for_later_comman
     assert_eq!(runs, 1);
     assert_eq!(shard.query_rows(&position), home);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_long_script_move_inherits_walk_and_reaches_the_destination() {
+    let (shard, npc) = stage("quest-long-path");
+    let mut wire = scripted_quest_session(&shard);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let home = shard.query_rows(&format!(
+        "SELECT x,y,z FROM game_world_entity WHERE guid = {npc}"
+    ));
+    let x = home[0]["x"].parse::<f32>().unwrap() + 4096.0;
+    let (y, z) = (&home[0]["y"], &home[0]["z"]);
+    quest_scripts(&shard, ACCEPT_SCRIPT, 0);
+    load_scripts(&shard,&[(ScriptTable::QuestStart,ACCEPT_SCRIPT,format!(
+        "0,0,0,source>source,failure-policy:continue~0,0,1,source>optional-selected,move-inform:0:inherit:{x}:{y}:{z}:none:4000:path"
+    ))]);
+    accept(&shard, npc);
+    wire.call("debug_advance_roll_batch", json!([1])).unwrap();
+    let mut packed = Vec::new();
+    lyracore_protocol::codec::write_packed_guid_u64(&mut packed, npc);
+    let packets = wire.drain_packets();
+    let body = &packets
+        .iter()
+        .find(|p| p.opcode == Some(221) && p.body.starts_with(&packed))
+        .expect("script spline")
+        .body;
+    let kind = packed.len() + 16;
+    let word = |at: usize| u32::from_le_bytes(body[at..at + 4].try_into().unwrap());
+    assert_eq!(body[kind], 0);
+    assert_eq!(word(kind + 1), 0);
+    assert_eq!(word(kind + 5), 4001);
+    assert_eq!(word(kind + 9), 1);
+    assert_eq!(f32::from_bits(word(kind + 13)), x);
+}
