@@ -584,6 +584,38 @@ fn seed_taxi_reconnect_world(
     scenario: &wire_client::scenario::Scenario,
 ) -> Result<()> {
     seed_taxi_world(shard, scenario)?;
+    super::skills::seed_weapon_racials(shard);
+    use lyracore_shared::spell::taxonomy::{E_BLOCK, T_SELF};
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &107),
+            ("name", &"Block"),
+            ("attributes", &80),
+            ("school_mask", &1),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            (
+                "id",
+                &lyracore_package_delta::packed_spell_effect_id(107, 0),
+            ),
+            ("spell_id", &107),
+            ("kind", &E_BLOCK),
+            ("target", &T_SELF),
+        ],
+    );
+    shard.insert_row(
+        "game_createinfo_spell",
+        &[
+            ("id", &5_090_907),
+            ("race", &1),
+            ("class", &1),
+            ("spell_id", &107),
+        ],
+    );
     for zone in ["12", "40"] {
         shard.assert_call("gw_force_zone_weather", &[zone, "0", "0.0"]);
     }

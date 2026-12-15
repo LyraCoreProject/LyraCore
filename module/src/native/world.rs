@@ -334,6 +334,13 @@ fn player_descriptor(
         &mut self_create,
         &super::progression::explored_words(ctx, guid),
     );
+    let auras: Vec<_> = crate::spell::auras_on(ctx, guid).collect();
+    let resistances = crate::modifiers::resistance_values(ctx, live, &auras);
+    codec::set_create_defence_details(
+        &mut self_create,
+        super::view::base_health(ctx, live),
+        &resistances,
+    );
     codec::set_create_sheet_stats(&mut self_create, &super::view::sheet_stats(live));
     codec::set_create_damage_bonuses(
         &mut self_create,

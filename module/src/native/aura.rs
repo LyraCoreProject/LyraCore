@@ -780,7 +780,9 @@ pub(super) fn replay(
     if entry != Some(crate::character::WorldEntry::WorldPort) {
         packets.extend(auras.iter().filter_map(|aura| duration(ctx, aura)));
     }
-    packets.extend(armor(ctx, guid, &auras));
+    if entry.is_none() {
+        packets.extend(armor(ctx, guid, &auras));
+    }
     if let Some(entity) = ctx.db.game_world_entity().guid().find(guid) {
         let ghost = entity.player_flags & lyracore_shared::constants::player_flags::GHOST != 0;
         if entity.dead && !ghost {

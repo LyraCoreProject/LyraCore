@@ -710,6 +710,17 @@ pub fn set_summon_creator(create: &mut ObjectCreate, creator: u64, spell: u32) {
     }
 }
 
+pub fn set_create_defence_details(
+    create: &mut ObjectCreate,
+    base_health: u32,
+    resistances: &super::values::ResistanceValues,
+) {
+    create
+        .fields_mut()
+        .set_u32(idx::UNIT_BASE_HEALTH, base_health);
+    super::values::set_resistance_buff_mods(create.fields_mut(), resistances);
+}
+
 pub fn set_create_sheet_stats(create: &mut ObjectCreate, stats: &SheetStatsValues) {
     set_sheet_stats(create.fields_mut(), stats);
 }

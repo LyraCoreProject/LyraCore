@@ -578,6 +578,15 @@ pub(super) fn offhand_damage(ctx: &ReducerContext, unit: &crate::WorldEntity) ->
     )
 }
 
+pub(super) fn base_health(ctx: &ReducerContext, unit: &WorldEntity) -> u32 {
+    use crate::game_class_level_stats;
+    ctx.db
+        .game_class_level_stats()
+        .class_level()
+        .find(crate::stats::class_level_key(unit.class(), unit.level))
+        .map_or(0, |base| base.base_health)
+}
+
 pub(super) fn sheet_stats(e: &WorldEntity) -> codec::SheetStatsValues {
     // Strength, agility, stamina and intellect are base values; spirit is already effective.
     codec::SheetStatsValues {

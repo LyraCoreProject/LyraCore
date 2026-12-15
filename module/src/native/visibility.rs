@@ -584,8 +584,11 @@ pub(super) fn create(
         if let Some(packet) = super::creature::spline(ctx, grant.entity_guid) {
             super::send_raw(ctx, connection, packet.opcode, packet.body, false);
         }
-        if let Some(entity) = ctx.db.game_world_entity().guid().find(grant.entity_guid) {
-            super::book::talent_points(ctx, entity.guid, entity.level);
+        // World entry already included the points in the owner's CREATE.
+        if entry.is_none() {
+            if let Some(entity) = ctx.db.game_world_entity().guid().find(grant.entity_guid) {
+                super::book::talent_points(ctx, entity.guid, entity.level);
+            }
         }
         return Ok(());
     }
