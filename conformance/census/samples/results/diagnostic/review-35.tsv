@@ -1,0 +1,36 @@
+draw	spell	reported opcodes	169 field IDs	169 count changes	169 phase changes	evidence
+11	18397	169	0,6,8,538	cast	-	Item 14339, pointer 538. Player/item low GUIDs first, repeat and Core 11/55, 12/64, 2/11.
+16	3947	169	0,6,8,536	cast	cast	Item 8069, pointer 536. Player/item low GUIDs first, repeat and Core 3/17, 4/27, 2/12.
+18	9970	169	0,6,8,10,11,536	-	cast	Item 7934, pointer 536. Player/item low GUIDs first, repeat and Core 9/54, 10/65, 2/13. Creator delay relative to create (ms) 5, 4, 0.
+20	15294	169	0,6,8,10,11,536	cast	cast	Item 11607, pointer 536. Player/item low GUIDs first, repeat and Core 3/19, 4/31, 2/14. Creator delay relative to create (ms) 4, 4, 0.
+21	24352	169	0,6,8,510	-	cast,equip	Item 19991, pointer 510. Player/item low GUIDs first, repeat and Core 6/42, 7/53, 2/13.
+26	2667	169	0,6,8,10,11,536	cast	cast	Item 2864, pointer 536. Player/item low GUIDs first, repeat and Core 3/19, 4/31, 2/14. Creator delay relative to create (ms) 4, 3, 0.
+27	18422	169	0,6,8,10,11,536	cast	cast	Item 14134, pointer 536. Player/item low GUIDs first, repeat and Core 6/44, 7/57, 2/15. Creator delay relative to create (ms) 5, 5, 0.
+28	18560	169	0,6,8,536	cast	cast	Item 14342, pointer 536. Player/item low GUIDs first, repeat and Core 9/66, 10/75, 2/11.
+33	10013	169	0,6,8,10,11,536	cast	cast	Item 7947, pointer 536. Player/item low GUIDs first, repeat and Core 6/37, 7/51, 2/16. Creator delay relative to create (ms) 5, 1, 0.
+34	15296	169	0,6,8,10,11,536	cast	cast	Item 11604, pointer 536. Player/item low GUIDs first, repeat and Core 9/62, 10/73, 2/13. Creator delay relative to create (ms) 3, 5, 0.
+36	18441	169	0,6,8,10,11,536	cast	cast	Item 14144, pointer 536. Player/item low GUIDs first, repeat and Core 14/95, 15/106, 2/13. Creator delay relative to create (ms) 3, 4, 0.
+37	19669	169	0,6,8,536	cast,refuse_spent_materials	cast,refuse_spent_materials	Item 15872, pointer 536. Player/item low GUIDs first, repeat and Core 17/117, 18/128, 2/13.
+38	8117	756		cast,expiry_1,expiry_10,expiry_2,expiry_3,expiry_4,expiry_5,expiry_6,expiry_7,expiry_8,expiry_9	cast,expiry_1,expiry_2,expiry_3,expiry_4,expiry_5,expiry_6,expiry_7,expiry_8,expiry_9	Only comparator discrepancy is incidental weather 756.
+39	2394	169	0,6,8,10,11,536	cast	cast	Item 2577, pointer 536. Player/item low GUIDs first, repeat and Core 3/18, 4/29, 2/13. Creator delay relative to create (ms) 3, 5, 0.
+42	10630	169	0,6,8,10,11,536	cast	cast	Item 8346, pointer 536. Player/item low GUIDs first, repeat and Core 12/74, 13/87, 2/15. Creator delay relative to create (ms) 4, 3, 0.
+43	13484	588		-	-	Pinned decoder could not parse 588. A second diagnostic capture has caster 2, spell 13484 and one effect 59 targeting the object in 306. This is later evidence.
+47	24245	169	0,6,8,538	cast	-	Item 19880, pointer 538. Player/item low GUIDs first, repeat and Core 8/56, 9/66, 2/12.
+50	3761	169	0,6,8,10,11,536	cast	cast	Item 4243, pointer 536. Player/item low GUIDs first, repeat and Core 16/105, 17/116, 2/13. Creator delay relative to create (ms) 6, 4, 0.
+52	3977	169	0,6,8,536	cast	cast	Item 4405, pointer 536. Player/item low GUIDs first, repeat and Core 6/31, 7/43, 2/14.
+53	18439	169	0,6,8,10,11,536	-	cast	Item 14104, pointer 536. Player/item low GUIDs first, repeat and Core 9/55, 10/67, 2/14. Creator delay relative to create (ms) 7, 3, 0.
+60	18452	169	0,6,8,10,11,536	-	cast	Item 14140, pointer 536. Player/item low GUIDs first, repeat and Core 11/58, 12/71, 2/15. Creator delay relative to create (ms) 3, 3, 0.
+65	2169	169	0,6,8,10,11,536	cast	cast	Item 2317, pointer 536. Player/item low GUIDs first, repeat and Core 8/40, 9/51, 2/13. Creator delay relative to create (ms) 3, 3, 0.
+67	15255	169	0,6,8,536	cast	cast	Item 11590, pointer 536. Player/item low GUIDs first, repeat and Core 14/80, 15/93, 2/15.
+69	26407	169	0,6,8,10,11,536	cast	cast	Item 21542, pointer 536. Player/item low GUIDs first, repeat and Core 3/19, 4/31, 2/14. Creator delay relative to create (ms) 4, 4, 0.
+71	11349	756		cast,expiry_1,expiry_10,expiry_11,expiry_12,expiry_13,expiry_14,expiry_15,expiry_16,expiry_17,expiry_18,expiry_19,expiry_2,expiry_20,expiry_3,expiry_4,expiry_5,expiry_6,expiry_7,expiry_8,expiry_9	cast,expiry_1,expiry_10,expiry_11,expiry_12,expiry_13,expiry_14,expiry_15,expiry_16,expiry_17,expiry_18,expiry_19,expiry_2,expiry_3,expiry_4,expiry_5,expiry_6,expiry_7,expiry_8,expiry_9	Only comparator discrepancy is incidental weather 756.
+73	26427	169	0,6,8,536	cast	cast	Item 21716, pointer 536. Player/item low GUIDs first, repeat and Core 12/71, 13/81, 2/12.
+74	9933	169	0,6,8,10,11,536	cast	cast	Item 7921, pointer 536. Player/item low GUIDs first, repeat and Core 15/92, 16/103, 2/13. Creator delay relative to create (ms) 4, 5, 0.
+76	6129	169	0,6,8,538	cast	cast	Item 1487, pointer 538. Player/item low GUIDs first, repeat and Core 3/16, 4/25, 2/11.
+78	1244	169,756	22,28	cast,expiry_1,expiry_10,expiry_2,expiry_3,expiry_4,expiry_5,expiry_6,expiry_7,expiry_8,expiry_9	cast,expiry_1,expiry_2,expiry_3,expiry_4,expiry_5,expiry_6,expiry_7,expiry_8,expiry_9	First starts at 1738/1797. Repeat and Core start at 1717/1797 and reach full after four ticks. Expiry falls at 48540, 46238 and 50000 ms of expiry_10. Treat as unresolved under frozen timing.
+84	26265	169	0,6,8,538	-	cast	Item 21536, pointer 538. Player/item low GUIDs first, repeat and Core 5/25, 6/35, 2/12.
+88	10005	169	0,6,8,10,11,536	cast	cast	Item 7944, pointer 536. Player/item low GUIDs first, repeat and Core 17/104, 18/119, 2/17. Creator delay relative to create (ms) 4, 5, 0.
+89	3502	169	0,6,8,10,11,536	cast	cast	Item 3836, pointer 536. Player/item low GUIDs first, repeat and Core 3/19, 4/31, 2/14. Creator delay relative to create (ms) 3, 3, 0.
+90	12083	169	0,6,8,10,11,536	cast	cast	Item 10032, pointer 536. Player/item low GUIDs first, repeat and Core 6/42, 7/53, 2/13. Creator delay relative to create (ms) 6, 3, 0.
+91	9972	169	0,6,8,10,11,536	cast	cast	Item 7935, pointer 536. Player/item low GUIDs first, repeat and Core 9/66, 10/79, 2/15. Creator delay relative to create (ms) 6, 4, 0.
+92	8334	169	0,6,8,10,11,536	cast	cast	Item 6712, pointer 536. Player/item low GUIDs first, repeat and Core 12/91, 13/103, 2/14. Creator delay relative to create (ms) 4, 7, 0.

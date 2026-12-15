@@ -4,13 +4,15 @@ This replay uses commit `bc966a53a535e0057108069ecff39aed8a6cd3d0`, its importer
 
 ## Spells
 
+**Report 22/98 as comparator clean.** The [audit of the other 35](review-35.md) separates frozen permissions from later judgments. The [packet excerpts](packets/README.md) cover all 41 other draws.
+
 The [98 staged draws](spells.tsv) exclude 14 and 24. Draw 32 remains ineligible for the party action. Counts below overlap.
 
 | Check | Draws |
 | --- | ---: |
 | No reported differences, including checkpoint opcode order and the selected opening checks | 16 |
 | No comparator differences when the independent opcode order check is omitted | 22 |
-| No outstanding discrepancy identified in diagnostic review | 57 |
+| Earlier triage count, including 35 manual judgments | 57 |
 | Remaining differences confined to the four causes already routed | 7 |
 
 The 16 exact matches are draws 7, 9, 13, 17, 19, 40, 41, 55, 56, 57, 58, 61, 68, 85, 97 and 98. Exact here means agreement under the trace comparator plus the order and selected opening checks. It does not require identical raw GUIDs. The broader 57 also allow consistent GUID remapping, per-object batching, incidental weather, a regeneration phase observed in the repeat, and the independently decoded 588 on draw 43. This is a triage count. No random rate was verified.
