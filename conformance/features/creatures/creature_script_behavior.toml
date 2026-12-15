@@ -5,6 +5,7 @@ scope = "A creature follows its source event, condition, command and script prog
 requests = []
 replies = []
 dependencies = []
+known_gaps = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = [
   "creature_script_behavior",
@@ -43,6 +44,9 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/combat/inactive_grid.rs", function = "keeping_a_grid_active_does_not_load_it_across_the_extra_cell_margin", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/movement.rs", function = "monster_move_facing_carries_the_angle_and_a_degenerate_single_point_spline", rung = "unit" },
+    { path = "module/tests/quest_gossip_scripts.rs", function = "a_scripted_departure_into_an_unloaded_grid_returns_the_actor_for_later_commands", rung = "durable_module" },
     { path = "importer/src/creature_population.rs", function = "andorovs_native_load_keeps_the_disabled_formation_together", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "both_aurius_triggers_keep_the_fake_death_sequence", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "andorov_failure_targets_each_squad_member_before_the_group_despawn", rung = "unit" },
@@ -720,27 +724,3 @@ symbol = "CreatureAI::UpdateAI"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Stationary turns omit the first millisecond of the facing spline."
-path = "crates/lyracore-protocol/src/codec/movement.rs"
-symbol = "build_monster_move_facing"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Movement/spline/MoveSpline.cpp#L125"
-
-[[known_gaps]]
-description = "Scripted point and waypoint splines omit the initial millisecond and round a whole route together."
-path = "module/src/creatures/leg.rs"
-symbol = "scripted_duration_ms"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Movement/spline/MoveSpline.cpp#L130"
-
-[[known_gaps]]
-description = "A scripted move across an unloaded grid loses Mist from view and suppresses the remaining nearby turn, emote and departure."
-path = "module/src/creatures/cycle/ctx.rs"
-symbol = "follow_leg"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp#L1476"
-
-[[known_gaps]]
-description = "The set-run command changes future movement intent without updating the visible gait or sending the run-mode packet."
-path = "module/src/creatures/eventai/movement.rs"
-symbol = "apply"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/ScriptCommands.cpp#L951"
