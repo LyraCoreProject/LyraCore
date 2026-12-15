@@ -255,6 +255,7 @@ pub mod unit_flags {
     /// vmangos `UNIT_FLAG_LOOTING`: a Character with a corpse's Loot Window open.
     pub const LOOTING: u32 = 0x0000_0400;
     pub const PVP: u32 = 0x0000_1000;
+    pub const SILENCED: u32 = 0x0000_2000;
     pub const PACIFIED: u32 = 0x0002_0000;
     pub const STUNNED: u32 = 0x0004_0000;
     pub const NOT_SELECTABLE: u32 = 0x0200_0000;

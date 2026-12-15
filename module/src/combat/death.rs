@@ -2,8 +2,8 @@ use lyracore_shared::constants::{creature_traits, unit_flags};
 use spacetimedb::{table, ReducerContext, Table};
 
 use crate::{
-    game_aura, game_creature_template, game_skinning_loot, game_spell, game_threat,
-    game_world_entity, WorldEntity,
+    game_creature_template, game_skinning_loot, game_spell, game_threat, game_world_entity,
+    WorldEntity,
 };
 
 pub(crate) const RESPAWN_MICROS: i64 = 15_000_000;

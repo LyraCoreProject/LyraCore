@@ -4601,6 +4601,7 @@ pub(crate) mod tests {
             AuraMod::ModCharm,
             AuraMod::ModPossess,
             AuraMod::ModPacify,
+            AuraMod::ModSilence,
             AuraMod::ModPacifySilence,
         ];
         let mut dbc = fixture_tables();
@@ -4629,8 +4630,9 @@ pub(crate) mod tests {
                 (A_CONTROL, M_POLY, 5),
                 (A_CONTROL, M_CHARM, 6),
                 (A_CONTROL, M_CHARM, 2),
-                (A_CONTROL, M_POLY, 25),
-                (A_CONTROL, M_POLY, 60),
+                (A_FLAG, 0, 25),
+                (A_FLAG, 0, 27),
+                (A_FLAG, 0, 60),
             ]
         );
     }
