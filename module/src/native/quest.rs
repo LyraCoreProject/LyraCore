@@ -1027,6 +1027,7 @@ pub(super) fn receive(
                 guid,
                 &before,
                 &super::view::quests(ctx, guid, super::view::QuestProjection::Live),
+                false,
             );
             Vec::new()
         }
@@ -1118,7 +1119,7 @@ pub(crate) fn delivery_update(
     };
     let before = project(&old);
     let after = project(&write(old));
-    send_log_changes(ctx, guid, &[before], &[after]);
+    send_log_changes(ctx, guid, &[before], &[after], false);
     super::object::refresh_quest_chests(ctx, guid);
 }
 
@@ -1210,8 +1211,23 @@ pub(crate) fn changed(
         })
         .into_iter()
         .collect();
-    send_log_changes(ctx, row.character_guid, &before, &after);
+    send_log_changes(
+        ctx,
+        row.character_guid,
+        &before,
+        &after,
+        crate::gameobject::is_gameobject_guid(target_guid),
+    );
     super::object::refresh_quest_chests(ctx, row.character_guid);
+}
+
+pub(crate) fn send_log_fields(
+    ctx: &ReducerContext,
+    guid: u64,
+    fields: &codec::update_mask::UpdateMaskValues,
+) {
+    let (opcode, body) = codec::build_values_update_raw(guid, fields);
+    super::send_raw_to_character(ctx, guid, opcode, body);
 }
 
 fn send_log_changes(
@@ -1219,6 +1235,7 @@ fn send_log_changes(
     guid: u64,
     before: &[codec::update_mask::QuestLogSlot],
     after: &[codec::update_mask::QuestLogSlot],
+    object_credit: bool,
 ) {
     use codec::update_mask::{full_quest_log_mask, idx, quest_log_field, UpdateMaskValues};
     let before = full_quest_log_mask(before);
@@ -1229,15 +1246,22 @@ fn send_log_changes(
             changes.set_u32(field, after.get(field).unwrap_or(0));
         }
     }
-    if !changes.is_empty()
-        && !queue_fields(guid, |fields| {
-            for (field, value) in changes.iter() {
-                fields.set_u32(field, value);
-            }
-        })
-    {
-        let (opcode, body) = codec::build_values_update_raw(guid, &changes);
-        super::send_raw_to_character(ctx, guid, opcode, body);
+    let merge = |fields: &mut UpdateMaskValues| {
+        for (field, value) in changes.iter() {
+            fields.set_u32(field, value);
+        }
+    };
+    if !changes.is_empty() && !queue_fields(guid, merge) {
+        // Credit messages are immediate. The log and activation fields wait
+        // until Spell::SendLogExecute, including casts opened by an item.
+        let held = object_credit
+            && crate::pass::with_open(|pass| {
+                merge(pass.object_credit.entry(guid).or_default());
+            })
+            .is_some();
+        if !held {
+            send_log_fields(ctx, guid, &changes);
+        }
     }
     let ids: Vec<_> = (0..idx::QUEST_LOG_SLOTS)
         .filter_map(|slot| changes.get(quest_log_field(slot, 0)).map(|id| (slot, id)))
