@@ -1558,6 +1558,7 @@ fn insert_fixture_skinning(ctx: &ReducerContext, character_guid: u64) {
     crate::PlayerSkill::insert(
         ctx,
         crate::PlayerSkill {
+            step: 0,
             id: 0,
             character_guid,
             owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,

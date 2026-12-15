@@ -229,6 +229,9 @@ pub struct PlayerSkill {
     pub skill_line: u32,
     pub current: u16,
     pub max_rank: u16,
+    /// High half of PLAYER_SKILL_INDEX. A cap alone does not grant a tier.
+    #[default(0)]
+    pub step: u16,
 }
 
 impl PlayerSkill {
@@ -236,6 +239,7 @@ impl PlayerSkill {
         let (temporary_bonus, permanent_bonus) =
             skill_bonuses(ctx, self.character_guid, self.skill_line);
         lyracore_protocol::codec::SkillView {
+            step: self.step,
             line: self.skill_line,
             current: self.current,
             maximum: self.max_rank,
@@ -540,6 +544,7 @@ pub(crate) fn learn_riding(ctx: &ReducerContext, guid: u64, rank: u16) {
         PlayerSkill::insert(
             ctx,
             PlayerSkill {
+                step: 0,
                 id: 0,
                 character_guid: guid,
                 owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
@@ -677,6 +682,7 @@ impl SkillOwner {
         PlayerSkill::insert(
             ctx,
             PlayerSkill {
+                step: 0,
                 id: 0,
                 character_guid: self.guid,
                 owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
@@ -690,7 +696,24 @@ impl SkillOwner {
     fn grant_known(self, ctx: &ReducerContext, start: SkillStart) {
         // A later ability on the same line can grant it even if the first does not.
         let mut linked = std::collections::BTreeMap::<u32, bool>::new();
+        // Imported characters may have only raw skill values. Restore the
+        // highest taught tier when loading their saved spellbook.
+        let mut missing: std::collections::BTreeMap<_, _> = ctx
+            .db
+            .game_player_skill()
+            .by_character()
+            .filter(self.guid)
+            .filter(|r| r.step == 0 && tiered_line(r.skill_line))
+            .map(|r| (r.skill_line, r))
+            .collect();
         for spell in ctx.db.game_player_spell().by_character().filter(self.guid) {
+            if !missing.is_empty() {
+                if let Some((line, step)) = taught_tier(ctx, spell.spell_id) {
+                    if let Some(row) = missing.get_mut(&line) {
+                        row.step = row.step.max(step);
+                    }
+                }
+            }
             for ability in ctx
                 .db
                 .game_skill_ability()
@@ -700,6 +723,9 @@ impl SkillOwner {
                 *linked.entry(ability.skill_line).or_default() |=
                     grants_race_or_class_skill(&ability, self);
             }
+        }
+        for row in missing.into_values().filter(|r| r.step != 0) {
+            row.update(ctx);
         }
         for (line, acquired) in linked {
             self.grant(ctx, line, acquired, start);
@@ -775,6 +801,7 @@ fn ensure_armor_skills(ctx: &ReducerContext, guid: u64, class: u8) {
             PlayerSkill::insert(
                 ctx,
                 PlayerSkill {
+                    step: 0,
                     id: 0,
                     character_guid: guid,
                     owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
@@ -940,6 +967,7 @@ pub(crate) fn reconcile_profile_skill(
         PlayerSkill::insert(
             ctx,
             PlayerSkill {
+                step: 0,
                 id: 0,
                 character_guid: guid,
                 owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
@@ -1052,16 +1080,32 @@ fn roll_skill_point(
 }
 
 pub(crate) fn learn_profession(ctx: &ReducerContext, guid: u64, skill_line: u32, cap: u16) {
+    learn_tier(ctx, guid, skill_line, cap, 0);
+}
+
+fn learn_tier(ctx: &ReducerContext, guid: u64, skill_line: u32, cap: u16, step: u16) {
     let skills = ctx.db.game_player_skill();
+    let minimum = if is_riding_skill_line(skill_line) {
+        cap
+    } else {
+        1
+    };
     if let Some(mut row) = skills
         .by_character()
         .filter(&guid)
         .find(|s| s.skill_line == skill_line)
     {
         let new_cap = raised_cap(row.max_rank, cap);
-        if new_cap != row.max_rank {
+        let new_step = row.step.max(step);
+        let current = row.current.max(minimum);
+        if (new_cap, new_step, current) != (row.max_rank, row.step, row.current) {
             row.max_rank = new_cap;
+            row.current = current;
+            row.step = new_step;
             row.update(ctx);
+        } else if step != 0 {
+            // A profession's own automatic grants may teach it again.
+            return;
         }
     } else {
         PlayerSkill::insert(
@@ -1071,8 +1115,9 @@ pub(crate) fn learn_profession(ctx: &ReducerContext, guid: u64, skill_line: u32,
                 character_guid: guid,
                 owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                 skill_line,
-                current: 1,
+                current: minimum,
                 max_rank: cap,
+                step,
             },
         );
     }
@@ -1085,35 +1130,32 @@ pub(crate) fn learn_profession(ctx: &ReducerContext, guid: u64, skill_line: u32,
     grant_autolearn_abilities(ctx, guid, skill_line, current);
 }
 
-/// vmangos `Player::UpdateSpellTrainedSkills`: a learned spell with Spell.dbc effect 118 sets its
-/// profession skill to at least 1 with a maximum of 75 per step, which teaches the skill's spells.
-/// Combat skills follow `grant_combat_skill_on_learn` and riding `learn_riding`.
-pub(crate) fn learn_spell_skill(ctx: &ReducerContext, guid: u64, spell_id: u32) {
-    let Some(effect) = ctx
+fn tiered_line(line: u32) -> bool {
+    is_profession_line(line)
+        || is_riding_skill_line(line)
+        || riding::OLD_RIDING_LINES.contains(&line)
+}
+
+// SpellMgr::LoadSpellLearnSkills reads CalculateSimpleValue from effect 118.
+// The importer already adds the DBC base-point offset.
+fn taught_tier(ctx: &ReducerContext, spell_id: u32) -> Option<(u32, u16)> {
+    use lyracore_shared::spell::taxonomy::E_SCRIPTED;
+    use lyracore_shared::trainer::SPELL_EFFECT_SKILL;
+    let effect = ctx
         .db
         .game_spell_effect()
         .by_spell()
         .filter(spell_id)
-        .find(|effect| effect.kind == E_SKILL)
-    else {
-        return;
-    };
-    let line = effect.p0.max(0) as u32;
-    if !is_profession_line(line) {
-        return;
+        .find(|e| e.kind == E_SKILL || (e.kind == E_SCRIPTED && e.p1 == SPELL_EFFECT_SKILL))?;
+    let line = u32::try_from(effect.p0).ok()?;
+    let step = u16::try_from(effect.base_points).ok()?;
+    (step != 0 && tiered_line(line)).then_some((line, step))
+}
+
+pub(crate) fn learn_spell_skill(ctx: &ReducerContext, guid: u64, spell_id: u32) {
+    if let Some((line, step)) = taught_tier(ctx, spell_id) {
+        learn_tier(ctx, guid, line, step.saturating_mul(APPRENTICE_CAP), step);
     }
-    let cap = u16::try_from(effect.base_points.max(1).saturating_mul(75)).unwrap_or(u16::MAX);
-    // A skill already held at that maximum stops a spell the skill teaches from learning it again.
-    if ctx
-        .db
-        .game_player_skill()
-        .by_character()
-        .filter(&guid)
-        .any(|row| row.skill_line == line && row.max_rank >= cap)
-    {
-        return;
-    }
-    learn_profession(ctx, guid, line, cap);
 }
 
 pub(crate) fn grant_autolearn_abilities(
@@ -1160,6 +1202,7 @@ pub(crate) fn grant_lockpicking_on_learn(ctx: &ReducerContext, guid: u64, spell_
     PlayerSkill::insert(
         ctx,
         PlayerSkill {
+            step: 0,
             id: 0,
             character_guid: guid,
             owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
@@ -1433,6 +1476,7 @@ pub fn debug_set_skill(
         PlayerSkill::insert(
             ctx,
             PlayerSkill {
+                step: 0,
                 id: 0,
                 character_guid,
                 owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,

@@ -285,6 +285,7 @@ fn inventory() -> Vec<ItemInstanceView> {
 fn skills() -> Vec<SkillView> {
     vec![
         SkillView {
+            step: 0,
             line: 26,
             current: 5,
             maximum: 10,
@@ -292,6 +293,7 @@ fn skills() -> Vec<SkillView> {
             permanent_bonus: -1,
         },
         SkillView {
+            step: 0,
             line: 164,
             current: 1,
             maximum: 75,
@@ -299,6 +301,7 @@ fn skills() -> Vec<SkillView> {
             permanent_bonus: 0,
         },
         SkillView {
+            step: 0,
             line: 9999,
             current: 1,
             maximum: 1,
@@ -410,6 +413,7 @@ fn captured_warrior_skills(learned: &[SkillView]) -> Vec<SkillSlot> {
     ]
     .into_iter()
     .map(|(line, current, maximum)| SkillSlot {
+        step: 0,
         line,
         current,
         maximum,
@@ -759,6 +763,7 @@ fn values(cases: &mut Vec<(String, Packet)>) {
             g,
             3,
             SkillSlot {
+                step: 0,
                 line: 356,
                 current: 100,
                 maximum: 150,
