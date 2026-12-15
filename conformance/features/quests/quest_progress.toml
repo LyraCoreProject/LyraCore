@@ -537,3 +537,9 @@ description = "After exploring and then losing a required delivery item, the que
 path = "module/src/native/view.rs"
 symbol = "quest_slot"
 evidence = "vmangos d9173eca Player.cpp:13953-13990,13026-13034,15776-15784. World quest 437 needs exploration and item 3622."
+
+[[known_gaps]]
+description = "Trigger 2208 for Verifying the Corruption (5156) and 4096 for Investigate the Scourge of Stormwind (9260) can be the fifth imported objective. The four initial counters cannot receive that exploration credit."
+path = "module/src/quest.rs"
+symbol = "advance_objectives"
+evidence = "vmangos d9173eca MiscHandler.cpp:652-659 and Player.cpp:13846-13865 store exploration separately from the four visible counters. World has two kill slots and three entrances for 5156, one item and four entrances for 9260."
