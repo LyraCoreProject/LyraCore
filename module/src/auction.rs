@@ -1222,7 +1222,14 @@ fn consume_listing_value(ctx: &ReducerContext, listing: &PreparedListing) {
         .expect("validated listing seller remains present in the reducer transaction");
     seller.money -= listing.deposit;
     seller.update(ctx);
-    crate::ItemInstance::delete(ctx, listing.request.item_guid);
+    let item = ctx
+        .db
+        .game_item_instance()
+        .guid()
+        .find(listing.request.item_guid)
+        .expect("validated listing item remains present in the reducer transaction");
+    crate::native::inventory::item_detached(ctx, &item);
+    crate::ItemInstance::delete(ctx, item.guid);
 }
 
 impl LocalListingSink for CtxSource<'_> {

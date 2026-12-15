@@ -84,6 +84,37 @@ fn sell_item_body(auctioneer: u64, item: u64) -> Vec<u8> {
     sell
 }
 
+fn assert_detached_before_destroy(packets: &[(u16, Vec<u8>)], item: u64, seller: u64) {
+    // MoveItemFromInventory sends a CREATE with the seller still owning the
+    // item but no containing bag or player, then destroys it for that seller.
+    use wire_client::decode::{decode, Field};
+    let destroyed = packets
+        .iter()
+        .position(|(opcode, body)| *opcode == 0xaa && body.as_slice() == item.to_le_bytes())
+        .expect("the seller loses the listed item");
+    assert!(packets[..destroyed].iter().any(|(opcode, body)| {
+        if *opcode != 0xa9 {
+            return false;
+        }
+        let packet = decode(*opcode, body).unwrap();
+        let Some(Field::List(objects)) = packet.fields.get("objects") else {
+            return false;
+        };
+        objects.iter().any(|object| {
+            let Field::Object(object) = object else {
+                return false;
+            };
+            let Some(Field::Object(values)) = object.get("values") else {
+                return false;
+            };
+            object.get("kind") == Some(&Field::Unsigned(2))
+                && object.get("guid") == Some(&Field::Guid(item))
+                && values.get("field_6") == Some(&Field::Unsigned(seller))
+                && !values.contains_key("field_8")
+        })
+    }));
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_item_offered_in_a_trade_cannot_be_listed_until_the_trade_ends() {
@@ -174,7 +205,8 @@ fn an_item_offered_in_a_trade_cannot_be_listed_until_the_trade_ends() {
     assert!(shard
         .query_rows("SELECT id FROM game_trade_session")
         .is_empty());
-    request(&mut connection, CMSG_AUCTION_SELL_ITEM, sell);
+    let packets = request(&mut connection, CMSG_AUCTION_SELL_ITEM, sell);
+    assert_detached_before_destroy(&packets, item, guid);
     let listed = shard.query_rows("SELECT item_guid FROM game_auction");
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0]["item_guid"], item.to_string());
