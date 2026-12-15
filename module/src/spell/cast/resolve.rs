@@ -281,6 +281,7 @@ fn resolve_in_pass(
         caster = live;
     }
 
+    let player_cast = caster.is_player();
     // Flush the cost before effects so self-heals read the charged caster row.
     if pays_cost {
         let cost = crate::spell::spell_cost(ctx, &caster, hdr);
@@ -294,7 +295,7 @@ fn resolve_in_pass(
     let untriggered = phase != CastPhase::Trigger;
     // Dismount after charging power so the stale caster cannot overwrite the Mount Projection.
     if untriggered
-        && caster.is_player()
+        && player_cast
         && super::rules::needs_dismount(hdr.attributes)
         && !effects.iter().any(|e| e.kind == A_MOUNTED)
     {
