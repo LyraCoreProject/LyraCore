@@ -136,3 +136,15 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE (https://samwhosung.github.io/benilla-re/op/0xb2.html)."
+
+[[known_gaps]]
+description = "An object casting Eruption omits its destination and a source-anchored cast omits its origin from SPELL_GO."
+path = "module/src/native/object.rs"
+symbol = "object_launch"
+evidence = "vmangos d9173eca Spell.cpp:274-295,310-337,2550-2556,4555. Fissure entries 176912 and 176919."
+
+[[known_gaps]]
+description = "GameObject casts discard per-unit damage results and send no SMSG_SPELLNONMELEEDAMAGELOG to object viewers."
+path = "module/src/spell/cast/object.rs"
+symbol = "cast_on_unit"
+evidence = "vmangos d9173eca Spell.cpp:1370-1429. Eruption 17731."
