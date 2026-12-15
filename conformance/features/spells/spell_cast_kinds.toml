@@ -2763,3 +2763,9 @@ rung = "durable_module"
 path = "module/tests/party_area_auras.rs"
 function = "soul_link_transfers_a_percentage_to_the_caster"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Effect 67. Lay on Hands fills the recipient to maximum health instead of healing for the caster’s maximum health modified by healing percentages. It also bypasses the direct heal log. World IDs 633, 2800, 10310."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_restore_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
