@@ -50,3 +50,71 @@ class OpeningTests(unittest.TestCase):
         candidate = sample()
         candidate['packets'].append({'checkpoint': 'opening', 'opcode': 221, 'fields': {'guid': 13}})
         self.assertTrue(compare(sample(), candidate, True)['navigation_review'])
+
+
+class MovementTests(unittest.TestCase):
+    guid = (0xf130 << 48) | (8 << 24) | 13
+
+    def setUp(self):
+        self.rule = dict(role='ambient', scripted=False, source='test spawn and role audit',
+                         entry=8, guid=13, movement_type=1, wander_distance=6,
+                         origin=self.point(0), walk_speed=2.5)
+        self.rules = [{self.guid: self.rule}, {self.guid: self.rule}]
+
+    @staticmethod
+    def point(x):
+        return dict(x=x, y=0, z=0)
+
+    def move(self, start=0, end=5, **changes):
+        body = dict(guid=self.guid, position=self.point(start), destination=self.point(end),
+                    flags=0, kind=0, duration=1+400*abs(end-start), offsets=[])
+        return dict(body, **changes)
+
+    def trace(self, *moves):
+        t = sample()
+        for i, body in enumerate(moves):
+            t['packets'].append(dict(checkpoint='opening', opcode=221,
+                                     received_after_ms=25*i, fields=body))
+        return t
+
+    def judge(self, a, b):
+        return compare(self.trace(*a), self.trace(*b), True, movement=self.rules)
+
+    def test_count_and_timing_are_free_only_for_verified_wanderers(self):
+        left = [self.move()]
+        right = [self.move(0, -3), self.move(-3, 2)]
+        self.assertTrue(self.judge(left, right)['passed'])
+        self.assertTrue(self.judge([], right)['passed'])
+        for key in ('source', 'scripted', 'role', 'origin', 'walk_speed'):
+            value = self.rule.pop(key)
+            result = self.judge(left, right)
+            self.assertFalse(result['passed'])
+            self.assertTrue(result['navigation_review'])
+            self.rule[key] = value
+        self.rule['guid'] = 77
+        self.assertTrue(self.judge(left, right)['navigation_review'])
+
+    def test_illegal_wander(self):
+        for move in (self.move(flags=256), self.move(duration=1001), self.move(0, 7)):
+            self.assertTrue(self.judge([], [move])['movement']['differences'])
+        self.rule['movement_type'] = 0
+        self.assertTrue(self.judge([], [self.move()])['movement']['differences'])
+
+    def test_linear_spline_uses_signed_destination_offsets(self):
+        # Midpoint (3, 4, 0) gives two five-yard legs instead of a six-yard chord.
+        packed = 12 | ((-16 & 2047) << 11)
+        self.assertTrue(self.judge([], [self.move(0, 6, duration=4001, offsets=[packed])])['passed'])
+        self.assertFalse(self.judge([], [self.move(0, 6, offsets=[packed])])['passed'])
+
+    def test_involved_move_remains_exact(self):
+        for role in ('target', 'script', 'escort', 'chase', 'involved', 'pet'):
+            self.rule['role'] = role
+            self.assertTrue(self.judge([self.move()], [self.move()])['passed'])
+            self.assertTrue(self.judge([self.move()], [self.move(0, 4)])['movement']['differences'])
+
+    def test_fixed_patrol_can_start_on_another_leg(self):
+        a, b = self.move(), self.move(5, 0)
+        self.rule.update(movement_type=2, route=[dict(x, speed=2.5) for x in (a, b)])
+        self.assertTrue(self.judge([a, b], [b, a])['passed'])
+        for moves in ([b, b], [b], [b, self.move(0, 4)], [b, dict(a, duration=201)]):
+            self.assertTrue(self.judge([a, b], moves)['movement']['differences'])
