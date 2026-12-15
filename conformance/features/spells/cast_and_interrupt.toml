@@ -15,7 +15,16 @@ deliberate_deviations = [
   { id = "a_ground_area_keeps_its_last_tick", result = "A unit inside a Ground Area that is not channelled from cast to end takes every tick of the duration, the last one at the area's end: Consecration 8 of 8 and the burn of Flamestrike 4 of 4. vmangos gives a Character, or a creature in the grid cell of the DynamicObject, one tick less: 7 of 8 and 3 of 4.", reason = "vmangos DynamicObject::Update takes the time of each update from m_aliveDuration (DynamicObject.cpp 190) and deletes an object that is not channelled when none is left (194). The Aura of a unit starts at the first update of the object, and a Character or a creature of the cell updates before the DynamicObject (GridDefines.h 64), so the object is gone one update before the last tick is due and PersistentAreaAura::Update removes the Aura without that tick (SpellAuras.cpp 900-916). The vmangos comment at DynamicObject.cpp 185-187 names this lost tick and keeps the object only for a channelled spell. A burn that deals one tick less than its duration holds makes no sense, so the Module keeps every tick for both.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/DynamicObject.cpp#L185-L195" },
 ]
 prerequisites = []
-known_gaps = []
+known_gaps = [
+  { description = "Cast pushback leaks SPELL_DELAYED to observers.", path = "module/src/native/spell.rs", symbol = "cast_event_messages", evidence = "vmangos d9173eca Spell.cpp:7468-7502" },
+  { description = "Sand Trap 25648 uses ordinary START flags.", path = "crates/lyracore-protocol/src/codec/combat.rs", symbol = "build_spell_start", evidence = "vmangos d9173eca Spell.cpp:4499-4506" },
+  { description = "GO does not bound each target list to its byte count.", path = "crates/lyracore-protocol/src/codec/combat.rs", symbol = "build_spell_go_units", evidence = "vmangos d9173eca Server/Packets/Spell.cpp:412-425" },
+  { description = "Ranged START and GO lose AMMO without a display or use different projectile sources.", path = "module/src/native/spell.rs", symbol = "projectile", evidence = "vmangos d9173eca Spell.cpp:4499-4501,4538-4619" },
+  { description = "Cast results ignore passive and suppressed failure reporting and omit the event cooldown argument.", path = "module/src/native/cast.rs", symbol = "failure_body", evidence = "vmangos d9173eca Spell.cpp:4454-4489" },
+  { description = "Short cast routes omit observers and lose item targets on START and GO.", path = "module/src/native/cast.rs", symbol = "receive", evidence = "vmangos d9173eca Spell.cpp:4511-4561 and SpellCastTargetsInfo.cpp:180-230" },
+  { description = "Resolved item targets are discarded from spell packets.", path = "module/src/spell/cast/resolve.rs", symbol = "cast_packet_target", evidence = "vmangos d9173eca SpellCastTargetsInfo.cpp:214-225" },
+  { description = "A ground destination is lost from the instant START sent to observers.", path = "module/src/native/spell.rs", symbol = "launch_messages", evidence = "vmangos d9173eca Spell.cpp:4521-4526 and SpellCastTargetsInfo.cpp:228-229" },
+]
 
 # vmangos d9173eca SpellCaster.cpp:797-923,1742-1752,1805-1811,
 # SpellEntry.cpp:619-635 and Unit.cpp:2597-2641,5240-5250.
