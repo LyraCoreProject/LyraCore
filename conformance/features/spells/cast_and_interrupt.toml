@@ -2517,3 +2517,21 @@ rung = "durable_module"
 path = "module/tests/conformance/item_equip.rs"
 function = "a_casting_reagent_names_the_item_on_start_and_the_player_on_go"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "An explicit object in SPELL_GO suppresses independent unit hits from gathering."
+path = "module/src/native/spell.rs"
+symbol = "spell_go"
+evidence = "Object draws 71 and 96, vmangos d9173eca Spell.cpp:4625-4648."
+
+[[known_gaps]]
+description = "Roar and Eruption launch without their scripted fissure hits. Roar reports the processing caster instead."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "go_units"
+evidence = "Object draws 60 and 84, vmangos d9173eca Spell::WriteSpellGoTargets and target 52."
+
+[[known_gaps]]
+description = "Triggered unit casts skip location validation and Silithyst applies outside Silithus."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "cast_triggered_with_item_entry"
+evidence = "Object draw 31, vmangos d9173eca Spell.cpp:5675 and SpellEffects.cpp:1404-1409."
