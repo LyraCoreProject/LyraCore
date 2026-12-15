@@ -3805,3 +3805,9 @@ description = "Creature::CanInitiateAttack refuses spawning, unselectable and fe
 path = "module/src/creatures/cycle/ctx.rs"
 symbol = "sensing_creatures"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
+
+[[known_gaps]]
+description = "AssistDelayEvent::Execute links a successful delayed helper to the caller’s pursuit timer. The Module shares timers only for immediate group members, so a helper can evade while the caller is still taking hits."
+path = "module/src/creatures/assistance.rs"
+symbol = "answer_assistance_call"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
