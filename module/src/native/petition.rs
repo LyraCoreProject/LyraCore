@@ -32,13 +32,33 @@ use crate::{
     },
 };
 
+// Vendor interaction ends Feign Death even if a later check refuses the purchase.
+// Failures after taking money still need a reducer rollback.
+pub(super) fn fee_result<T>(
+    ctx: &ReducerContext,
+    id: ConnectionId,
+    result: Result<T, fee::FeeError>,
+    reply: &dyn Fn(GuildRefusal) -> Option<ServerOpcodeMessage>,
+) -> Result<Option<T>, Rollback> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(fee::FeeError::Refused(reason)) => {
+            if let Some(packet) = reply(reason) {
+                super::send(ctx, id, packet, false)?;
+            }
+            Ok(None)
+        }
+        Err(error) => Err(refused(error.into_text(), reply)),
+    }
+}
+
 fn save_emblem(
     ctx: &ReducerContext,
     id: ConnectionId,
     guid: u64,
     request: &MSG_SAVE_GUILD_EMBLEM_Client,
 ) -> Result<(), Rollback> {
-    fee::purchase(
+    let result = fee::purchase(
         ctx,
         guid,
         GuildFeeRequest::Emblem(GuildEmblemPurchase {
@@ -51,8 +71,10 @@ fn save_emblem(
                 background_color: request.background_color,
             },
         }),
-    )
-    .map_err(|cause| refused(cause, &|refusal| Some(emblem_refusal(refusal))))?;
+    );
+    if fee_result(ctx, id, result, &|refusal| Some(emblem_refusal(refusal)))?.is_none() {
+        return Ok(());
+    }
     for message in emblem_saved(ctx, guid)? {
         super::send(ctx, id, message, false)?;
     }
@@ -82,6 +104,21 @@ pub(super) fn emblem_refusal(refusal: GuildRefusal) -> ServerOpcodeMessage {
         GuildRefusal::NotEnoughMoney => GuildEmblemResult::NotEnoughMoney,
         _ => GuildEmblemResult::NoMessage,
     })
+}
+
+pub(super) fn show_list(
+    ctx: &ReducerContext,
+    id: ConnectionId,
+    guid: u64,
+    npc: u64,
+) -> Result<(), String> {
+    crate::spell::remove_feign_death(ctx, guid);
+    super::send(
+        ctx,
+        id,
+        ServerOpcodeMessage::SMSG_PETITION_SHOWLIST(Box::new(codec::build_petition_showlist(npc))),
+        false,
+    )
 }
 
 pub(super) fn receive(
@@ -122,15 +159,15 @@ pub(super) fn receive(
         C::CMSG_PETITION_SHOWLIST(request) => {
             super::available_character(ctx, guid)?;
             let npc = request.guid.guid();
-            if fee::npc_serves(ctx, guid, npc, fee_kind::CHARTER) {
-                super::send(
-                    ctx,
-                    id,
-                    ServerOpcodeMessage::SMSG_PETITION_SHOWLIST(Box::new(
-                        codec::build_petition_showlist(npc),
-                    )),
-                    false,
-                )?;
+            if crate::npc_interaction::gate(
+                ctx,
+                guid,
+                npc,
+                crate::npc_interaction::NpcService::PetitionList,
+            )
+            .is_ok()
+            {
+                show_list(ctx, id, guid, npc)?;
             }
         }
         C::MSG_SAVE_GUILD_EMBLEM(request) => {
@@ -145,15 +182,17 @@ pub(super) fn receive(
             };
             let npc = request.npc.guid();
             let name = request.name;
-            fee::purchase(
+            let result = fee::purchase(
                 ctx,
                 guid,
                 GuildFeeRequest::Charter(GuildCharterPurchase {
                     npc_guid: npc,
                     name: name.clone(),
                 }),
-            )
-            .map_err(|cause| refused(cause, &|refusal| purchase_refusal(refusal, npc, &name)))?;
+            );
+            let _ = fee_result(ctx, id, result, &|refusal| {
+                purchase_refusal(refusal, npc, &name)
+            })?;
         }
         C::CMSG_PETITION_QUERY(request) => {
             let Some(_) = local(ctx, guid)? else {
