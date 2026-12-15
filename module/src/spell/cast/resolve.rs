@@ -1886,6 +1886,7 @@ fn go_after_effects(hdr: &Spell, effects: &[SpellEffect]) -> bool {
 
 /// A cast whose targets are settled, with a pending GO for an instant kill or spawn.
 struct Launched<'a> {
+    dest: Option<(f32, f32, f32)>,
     targets: CastTargets<'a>,
     row: SpellCastEvent,
     pending_go: Option<crate::native::spell::PreparedGo>,
@@ -2026,7 +2027,23 @@ fn launch_cast<'a>(
     let mut targets = CastTargets::new(ctx, spell, request, origin);
     let magnet = magnet_target(ctx, spell, request);
     let target_guid = magnet.unwrap_or(request.target_guid);
-    targets.settle(target_guid, request.dest, magnet.is_some());
+    // Spell.cpp:310-327,2980-3023. A directional B replaces caster source A.
+    // Compute the collision point once so GO and EffectTransmitted agree.
+    let directional_object = spell.effects.iter().find(|e| {
+        e.kind == lyracore_shared::spell::taxonomy::E_SUMMON_OBJECT
+            && matches!(super::targeting::area_mode(ctx, e), 32 | 41..=44 | 47..=50)
+    });
+    let dest = request.dest.or_else(|| {
+        super::scripted_effect::destination(
+            ctx,
+            directional_object?,
+            request.caster_guid,
+            target_guid,
+            None,
+        )
+        .flatten()
+    });
+    targets.settle(target_guid, dest, magnet.is_some());
     let row = SpellCastEvent {
         target_guid: magnet.unwrap_or_else(|| cast_packet_target(ctx, request)),
         is_completion: origin.is_completion(),
@@ -2054,8 +2071,8 @@ fn launch_cast<'a>(
             crate::native::spell::prepare_launch(
                 ctx,
                 &row,
-                request.dest,
-                &targets.launch_targets(row.target_guid, request.dest),
+                dest,
+                &targets.launch_targets(row.target_guid, dest),
                 triggered,
                 targets.reflect_result,
                 crate::native::spell::LaunchSelection {
@@ -2067,22 +2084,22 @@ fn launch_cast<'a>(
                     explicit_self: request.explicit_self,
                     extras: request.extras.clone(),
                     // SetTargetMap generates these points after START, before GO.
-                    source: if hdr.first_unit_target == 22 || {
-                        use crate::game_creature_ai_spell_metadata;
-                        ctx.db
-                            .game_creature_ai_spell_metadata()
-                            .spell_id()
-                            .find(hdr.spell_id)
-                            .is_some_and(|m| m.later_source)
-                    } {
+                    source: if (hdr.first_unit_target == 22
+                        && !directional_object.is_some_and(|e| e.effect_index == 0))
+                        || {
+                            use crate::game_creature_ai_spell_metadata;
+                            ctx.db
+                                .game_creature_ai_spell_metadata()
+                                .spell_id()
+                                .find(hdr.spell_id)
+                                .is_some_and(|m| m.later_source)
+                        } {
                         crate::pass::unit(ctx, request.caster_guid)
                             .map(|unit| crate::world::position(ctx, &unit).point())
                     } else {
                         None
                     },
-                    minion: if matches!(hdr.first_unit_target, 32 | 41..=44)
-                        && request.dest.is_none()
-                    {
+                    minion: if matches!(hdr.first_unit_target, 32 | 41..=44) && dest.is_none() {
                         crate::pass::unit(ctx, request.caster_guid).map(|unit| {
                             let [x, y, z, o] = crate::world::position(ctx, &unit).pose();
                             // MovePositionToFirstCollision starts its path at the caster
@@ -2148,6 +2165,7 @@ fn launch_cast<'a>(
         super::targeting::charge_to_target(ctx, request.caster_guid, target_guid, hdr);
     }
     Launched {
+        dest,
         targets,
         row,
         pending_go,
@@ -2205,6 +2223,7 @@ fn run_spell_effects(
 ) -> bool {
     let delivery = crate::native::combat::damage_log(ctx);
     let Launched {
+        dest,
         mut targets,
         row: launch,
         pending_go,
@@ -2212,11 +2231,12 @@ fn run_spell_effects(
     } = launched;
     let request = &CastRequest {
         target_guid: launch.target_guid,
+        dest,
         ..request.clone()
     };
     let (caster_guid, target_guid) = (request.caster_guid, request.target_guid);
     let effect_caster = request.original_caster.unwrap_or(caster_guid);
-    let (level, dest) = (request.level, request.dest);
+    let level = request.level;
     let (hdr, effects) = (&spell.header, spell.effects.as_slice());
     super::execute::on_cast(ctx, spell, request);
     super::scripted_effect::on_cast(ctx, request);
