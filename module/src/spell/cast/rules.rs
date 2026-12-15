@@ -1,6 +1,6 @@
 //! Shared player cast checks from vmangos d9173eca Spell::prepare and CheckCast.
-use crate::spell::{CastGateRefusal, CastRefusalReason as R, Spell, SPELL_ATTR_PASSIVE};
-use crate::WorldEntity;
+use crate::spell::{CastGateRefusal, CastRefusalReason as R, SPELL_ATTR_PASSIVE};
+use crate::{Spell, WorldEntity};
 use lyracore_shared::battleground::status;
 use spacetimedb::ReducerContext;
 
