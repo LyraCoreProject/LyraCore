@@ -2888,3 +2888,9 @@ description = "Recasting Power Word Fortitude can reduce the existing stamina bo
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_aura_effect"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Entities/Unit.cpp"
+
+[[known_gaps]]
+description = "A large flat gear contribution can round up or down when converted to float even with no percentage modifier. Equipping an imported spirit bonus of 2147483647 adds 2147483648."
+path = "module/src/modifiers/stats.rs"
+symbol = "stat_value"
+evidence = "module/tests/random_properties.rs"
