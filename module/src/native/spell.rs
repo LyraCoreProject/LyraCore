@@ -51,6 +51,17 @@ pub struct CastPoint {
     pub z: f32,
 }
 
+pub(super) fn set_source(
+    targets: &mut lyracore_protocol::messages::vanilla::SpellCastTargets,
+    (x, y, z): (f32, f32, f32),
+) {
+    CastExtras {
+        source: Some(CastPoint { x, y, z }),
+        ..Default::default()
+    }
+    .apply(targets);
+}
+
 impl CastExtras {
     pub(crate) fn read(
         targets: &lyracore_protocol::messages::vanilla::SpellCastTargets,
@@ -294,6 +305,19 @@ pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery:
     {
         refresh_cast_target(ctx, event.caster_guid);
     }
+    // Proc logs use the casting object's audience and its client-visible GUID.
+    if event.kind == SpellCastEventKind::ProcLog as u8
+        && crate::gameobject::is_gameobject_guid(event.caster_guid)
+    {
+        let source = super::object::client_id(ctx, event.caster_guid);
+        for packet in damage_log(event, source)
+            .into_iter()
+            .chain(heal_log(event, source))
+        {
+            super::object::broadcast(ctx, event.caster_guid, (packet.opcode, packet.body));
+        }
+        return;
+    }
     let (launched, context) = match delivery {
         GoDelivery::Start {
             extras,
@@ -372,6 +396,7 @@ pub(crate) struct LaunchSelection {
     pub extras: Option<CastExtras>,
     pub item: Option<u64>,
     pub explicit_self: bool,
+    pub source: Option<(f32, f32, f32)>,
     pub minion: Option<(f32, f32, f32)>,
 }
 
@@ -688,11 +713,11 @@ fn impact_packet(event: &SpellImpactEvent, split_periodic: Option<bool>) -> Pack
     )))
 }
 
-fn damage_log(row: &SpellCastEvent) -> Option<Packet> {
+fn damage_log(row: &SpellCastEvent, source: u64) -> Option<Packet> {
     (row.damage > 0 || row.absorbed > 0 || row.resisted > 0 || row.blocked_amount > 0).then(|| {
         let log = codec::build_spell_non_melee_damage_log(
             row.target_guid,
-            row.caster_guid,
+            source,
             row.spell_id,
             row.damage,
             row.school,
@@ -735,13 +760,13 @@ fn leech_heal_log(row: &SpellCastEvent) -> Packet {
     )))
 }
 
-fn heal_log(row: &SpellCastEvent) -> Option<Packet> {
+fn heal_log(row: &SpellCastEvent, source: u64) -> Option<Packet> {
     use wow_world_messages::vanilla::SMSG_SPELLHEALLOG;
     (row.healed > 0).then(|| {
         message(ServerOpcodeMessage::SMSG_SPELLHEALLOG(Box::new(
             SMSG_SPELLHEALLOG {
                 victim: Guid::new(row.target_guid),
-                caster: Guid::new(row.caster_guid),
+                caster: Guid::new(source),
                 id: row.spell_id,
                 damage: row.healed,
                 critical: row.is_crit,
@@ -849,8 +874,10 @@ fn cast_event_messages(
         return out;
     }
     if kind == SpellCastEventKind::ProcLog {
-        out.extend(damage_log(row).map(|packet| (EventAudience::Everyone, packet)));
-        out.extend(heal_log(row).map(|packet| (EventAudience::Everyone, packet)));
+        out.extend(
+            damage_log(row, row.caster_guid).map(|packet| (EventAudience::Everyone, packet)),
+        );
+        out.extend(heal_log(row, row.caster_guid).map(|packet| (EventAudience::Everyone, packet)));
         return out;
     }
     if matches!(
@@ -883,8 +910,8 @@ fn cast_event_messages(
     }
     // vmangos sends a queued strike's swing after its GO and before its damage log.
     out.extend(strike_swing(row, context).map(|packet| (EventAudience::Everyone, packet)));
-    out.extend(damage_log(row).map(|packet| (EventAudience::Everyone, packet)));
-    out.extend(heal_log(row).map(|packet| (EventAudience::Everyone, packet)));
+    out.extend(damage_log(row, row.caster_guid).map(|packet| (EventAudience::Everyone, packet)));
+    out.extend(heal_log(row, row.caster_guid).map(|packet| (EventAudience::Everyone, packet)));
 
     if row.energized > 0 {
         out.push((
@@ -1125,6 +1152,9 @@ fn selected_launch(
     }
     if let Some(extra) = selection.extras {
         extra.apply(&mut go.targets);
+    }
+    if let Some(point) = selection.source {
+        set_source(&mut go.targets, point);
     }
     if let Some(point) = selection.minion {
         go.targets = codec::with_destination(go.targets, point);
@@ -1669,6 +1699,28 @@ mod tests {
                 packets[i].1.body
             );
         }
+    }
+
+    #[test]
+    fn roar_generates_its_source_only_on_launch() {
+        let mut row = event();
+        row.spell_id = 18431;
+        let packets = selected_launch(
+            &row,
+            None,
+            GoTargets::Unit,
+            false,
+            LaunchSelection {
+                source: Some((1., 2., 3.)),
+                ..Default::default()
+            },
+        );
+        let mut suffix = 32u16.to_le_bytes().to_vec();
+        for v in [1f32, 2., 3.] {
+            suffix.extend(v.to_le_bytes());
+        }
+        assert!(packets[0].1.body.ends_with(&[0, 0]));
+        assert!(packets.last().unwrap().1.body.ends_with(&suffix));
     }
 
     #[test]
