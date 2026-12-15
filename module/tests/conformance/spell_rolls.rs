@@ -84,6 +84,7 @@ fn prepare(
     );
     shard.assert_call_database(shard_name, "claim_operator", &[]);
     shard.assert_call_database(shard_name, "install_guid_range", &["0"]);
+    super::tier1::seed_home_continents(shard, shard_name);
     shard.assert_call_database(
         shard_name,
         "debug_start_virtual_clock",

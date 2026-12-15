@@ -1154,9 +1154,12 @@ fn selling_equipped_gear_relays_client_armor_and_every_resistance() {
         .call("debug_equip_item", json!([guid, 23]))
         .unwrap();
     let equipped = values(&delivered(&mut connection), guid);
-    // vmangos Player::UpdateResistances keeps the Holy field at 0 whatever the gear names.
-    for (index, expected) in [base + 100, 0, 12, 13, 14, 15, 16].into_iter().enumerate() {
-        assert_eq!(equipped.get(&(155 + index as u16)), Some(&expected));
+    // Player::UpdateResistances keeps Holy at zero even with +11 on the blade.
+    // Object::_SetUpdateBits omits that unchanged field from the equip delta.
+    assert_eq!(equipped[&155], base + 100);
+    assert!(!equipped.contains_key(&156));
+    for (field, expected) in (157..=161).zip(12..=16) {
+        assert_eq!(equipped[&field], expected);
     }
     let sold = values(&sell(&mut connection, vendor, item, 0), guid);
     for (index, expected) in [base, 0, 0, 0, 0, 0, 0].into_iter().enumerate() {

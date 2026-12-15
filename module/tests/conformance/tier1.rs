@@ -184,6 +184,7 @@ fn run_scenario(
 }
 
 fn probe_door(shard: &Standalone, transport: &mut OperatorTransport) -> Result<()> {
+    const ENTRY: u64 = 990001;
     let character = transport.character_guid();
     let position = shard
         .query_rows(&format!(
@@ -195,7 +196,7 @@ fn probe_door(shard: &Standalone, transport: &mut OperatorTransport) -> Result<(
     shard.assert_call(
         "debug_spawn_gameobject",
         &[
-            "990001",
+            &ENTRY.to_string(),
             "0",
             "1",
             "0",
@@ -209,15 +210,18 @@ fn probe_door(shard: &Standalone, transport: &mut OperatorTransport) -> Result<(
             "0",
         ],
     );
-    let door: u64 = shard
-        .query_rows("SELECT guid FROM game_gameobject WHERE template_entry = 990001")[0]["guid"]
+    let door: u64 = shard.query_rows(&format!(
+        "SELECT guid FROM game_gameobject WHERE template_entry = {ENTRY}"
+    ))[0]["guid"]
         .parse()?;
     transport.capture()?;
+    // The reducer takes the spawn key. The client sees the entry above its 24-bit counter.
+    let client_door = door | (ENTRY << 24);
     // UseDoorOrButton leaves an active door open. Reset it separately to exercise
     // both directions of the client projection and the repeated-use no-op.
     for state in [0, 0, 1] {
         if state == 1 {
-            shard.assert_call("debug_force_gameobject_respawn", &["990001"]);
+            shard.assert_call("debug_force_gameobject_respawn", &[&ENTRY.to_string()]);
         } else {
             shard.assert_call(
                 "debug_use_gameobject",
@@ -228,7 +232,7 @@ fn probe_door(shard: &Standalone, transport: &mut OperatorTransport) -> Result<(
         let projection = transport
             .batches()
             .last()
-            .and_then(|batch| batch.projections.get(&door))
+            .and_then(|batch| batch.projections.get(&client_door))
             .context("door probe projection")?;
         ensure!(
             projection.fields.get(&14).copied().unwrap_or(0) == state,
@@ -381,6 +385,7 @@ fn seed_visibility_world(
     shard: &Standalone,
     scenario: &wire_client::scenario::Scenario,
 ) -> Result<()> {
+    seed_home_continents(shard, shard.shard_name());
     let cell = super::taxi_route::STORMWIND_CELL;
     let mut races = BTreeSet::new();
     for character in &scenario.characters {
@@ -1004,9 +1009,10 @@ fn seed_corpse_world(shard: &Standalone, scenario: &wire_client::scenario::Scena
 
 // These traces log in races outside the minimal start-position fixture.
 // Give home-bind validation the same continent metadata as the reference.
-fn seed_home_continents(shard: &Standalone) {
+pub(super) fn seed_home_continents(shard: &Standalone, database: &str) {
     for (id, name) in [(0, "Eastern Kingdoms"), (1, "Kalimdor")] {
-        shard.insert_row(
+        shard.insert_row_database(
+            database,
             "game_map",
             &[("id", &id), ("map_type", &0), ("name", &name)],
         );
@@ -1014,7 +1020,7 @@ fn seed_home_continents(shard: &Standalone) {
 }
 
 fn seed_barrens_quest_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
-    seed_home_continents(shard);
+    seed_home_continents(shard, shard.shard_name());
     seed_statements(shard, super::barrens_quest_world::STATEMENTS)?;
     seed_warrior_racial(
         shard,
@@ -1222,7 +1228,7 @@ fn seed_spell_cast_world(
     shard: &Standalone,
     scenario: &wire_client::scenario::Scenario,
 ) -> Result<()> {
-    seed_home_continents(shard);
+    seed_home_continents(shard, shard.shard_name());
     seed_transaction_world(shard, scenario)?;
     shard.assert_sql("UPDATE game_realm SET realm_type = 1 WHERE id = 1");
     shard.insert_row(
