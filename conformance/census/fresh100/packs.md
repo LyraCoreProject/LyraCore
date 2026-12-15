@@ -11,3 +11,5 @@ The earlier main-branch projection is retired. Before replay, regenerate from th
 The rehearsal does not establish that the module builds or that a Realm can load the exported rows. A reported duplicate membership for spell 9884 in group 1062 must be checked again on the scoring revision. The packer preserves the original row stream and reports duplicate group memberships separately. It does not deduplicate the import.
 
 The private recording workspace provides `./repack <commit>`. It archives that revision, instruments dry-run serialization, rebuilds the importer and exports and audits all tables on the build host, then regenerates all dependency graphs and binds the 100 packs. Each invocation writes to a new revision-specific directory. It never starts Core. A successful pack check is separate from the opening-state checks required before sending gameplay input.
+
+The [returning-login check](login.md) applies before the first request of every fresh quest.
