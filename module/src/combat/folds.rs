@@ -677,13 +677,10 @@ pub(crate) fn weapon_strike_spell_damage(
         (weapon, strike.bonus, strike.percent)
     };
     let mods = crate::spell::spell_mod(ctx, attacker.guid, crate::spell::SPELLMOD_OP_DAMAGE, spell);
-    let mit_pct = if spell.school_mask == SCHOOL_MASK_PHYSICAL
+    let armor = if spell.school_mask == SCHOOL_MASK_PHYSICAL
         && spell.custom_flags & lyracore_shared::spell_custom::IGNORE_ARMOR == 0
     {
-        armor_mitigation_pct(
-            crate::spell::armor_against(ctx, attacker.guid, target),
-            attacker.level,
-        )
+        crate::spell::armor_against(ctx, attacker.guid, target)
     } else {
         0
     };
@@ -702,7 +699,7 @@ pub(crate) fn weapon_strike_spell_damage(
     } else {
         base
     };
-    armor_mitigated(damage, mit_pct)
+    armor_mitigated(damage, armor, attacker.level)
 }
 
 fn predatory_strikes_pct(ctx: &ReducerContext, unit: &WorldEntity, profile: CombatProfile) -> u32 {
@@ -1449,11 +1446,11 @@ pub(crate) fn roll_ranged_swing(
             blocked,
         };
     }
-    let mit_pct = armor_mitigation_pct(
+    let mitigated = armor_mitigated(
+        pre_mit,
         crate::spell::armor_against(ctx, attacker.guid, target),
         attacker.level,
     );
-    let mitigated = armor_mitigated(pre_mit, mit_pct);
     let blocked = if blocks {
         block_value().min(mitigated)
     } else {
