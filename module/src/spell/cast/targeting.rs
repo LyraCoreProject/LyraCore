@@ -3842,14 +3842,9 @@ fn apply_inventory_effect(
                     )
                 })
                 .and_then(|_| {
-                    crate::items::grant_item_as(
-                        ctx,
-                        target_guid,
-                        product,
-                        points.max(1) as u32,
-                        None,
-                        crate::items::ItemPush::SPELL_CREATED,
-                    )
+                    let mut plan = crate::items::ItemStoragePlan::read(ctx, target_guid);
+                    plan.create_item(ctx, product, points)?;
+                    plan.commit_with_source(ctx, crate::items::ItemPush::SPELL_CREATED)
                 });
             super::resolve::crafted_item_hit(e.spell_id, result)
         }
