@@ -343,11 +343,21 @@ fn spend_use(ctx: &ReducerContext, guid: u64, limit: u32) -> bool {
 pub struct GameObjectUnlocked {
     #[primary_key]
     pub go_guid: u64,
-    #[default(Vec::new())]
+}
+
+fn clear_lock(ctx: &ReducerContext, go_guid: u64) {
+    ctx.db.game_gameobject_unlocked().go_guid().delete(go_guid);
+    ctx.db.game_gameobject_skillups().go_guid().delete(go_guid);
+}
+
+#[table(accessor=game_gameobject_skillups)]
+pub struct GameObjectSkillups {
+    #[primary_key]
+    pub go_guid: u64,
     pub skilled_players: Vec<u64>,
 }
 
-impl GameObjectUnlocked {
+impl GameObjectSkillups {
     // Spell::EffectOpenLock adds the player to the spawn's skill-up list only on success.
     fn try_skill(&mut self, player: u64, gain: impl FnOnce() -> bool) -> bool {
         if self.skilled_players.contains(&player) || !gain() {
@@ -807,7 +817,7 @@ pub(crate) fn spawn_standalone(
     }
     let guid = lyracore_package_delta::packed_gameobject_spawn_guid(template_entry);
     GameObject::delete(ctx, guid);
-    ctx.db.game_gameobject_unlocked().go_guid().delete(guid);
+    clear_lock(ctx, guid);
     GameObject {
         guid,
         template_entry,
@@ -1071,7 +1081,7 @@ fn despawn_point(ctx: &ReducerContext, scope: PoolScope, point_id: u64) {
     };
     crate::loot::reap_corpse_loot_family(ctx, guid);
     close_loot_windows(ctx, guid);
-    ctx.db.game_gameobject_unlocked().go_guid().delete(guid);
+    clear_lock(ctx, guid);
     GameObject::delete(ctx, guid);
     if let Some(copy_id) = pool_copy_id_of(guid) {
         ctx.db.game_gameobject_pool_copy().copy_id().delete(copy_id);
@@ -1923,10 +1933,7 @@ fn reset_activation(ctx: &ReducerContext, mut object: GameObject, template: &Gam
         return;
     }
     if object.instance_id == 0 {
-        ctx.db
-            .game_gameobject_unlocked()
-            .go_guid()
-            .delete(object.guid);
+        clear_lock(ctx, object.guid);
     }
     if template.data1 & go_activation::DESPAWN != 0 {
         let delay = placement_delay(
@@ -2115,10 +2122,7 @@ pub(crate) fn respawn(ctx: &ReducerContext, mut object: GameObject) {
     chest::clear(ctx, object.guid);
     ctx.db.game_gameobject_uses().guid().delete(object.guid);
     crate::loot::reap_corpse_loot_family(ctx, object.guid);
-    ctx.db
-        .game_gameobject_unlocked()
-        .go_guid()
-        .delete(object.guid);
+    clear_lock(ctx, object.guid);
     let template = ctx
         .db
         .game_gameobject_template()
@@ -2420,7 +2424,7 @@ pub(crate) fn summon_from_relay(
         return Err(format!("relay gameobject {spawn_guid} is a door"));
     }
     crate::loot::reap_corpse_loot_family(ctx, guid);
-    ctx.db.game_gameobject_unlocked().go_guid().delete(guid);
+    clear_lock(ctx, guid);
     if matches!(type_id, Some(go_type::CHEST | go_type::GATHER)) {
         ctx.db.game_gameobject_uses().guid().delete(guid);
         object.state = 0;
@@ -3024,21 +3028,28 @@ pub(crate) fn unlock_gameobject(
         climb
     };
     let locks = ctx.db.game_gameobject_unlocked();
-    let existing = locks.go_guid().find(go_guid);
-    let first = existing.is_none();
-    let mut lock = existing.unwrap_or_else(|| GameObjectUnlocked {
-        go_guid,
-        skilled_players: Vec::new(),
-    });
-    let gained = climb.is_some_and(|(line, required)| {
-        lock.try_skill(caster_guid, || {
-            crate::skill::gain_lock_skill(ctx, caster_guid, line, required)
-        })
-    });
+    let first = locks.go_guid().find(go_guid).is_none();
     if first {
-        locks.insert(lock);
-    } else if gained {
-        locks.go_guid().update(lock);
+        locks.insert(GameObjectUnlocked { go_guid });
+    }
+    if let Some((line, required)) = climb {
+        let gains = ctx.db.game_gameobject_skillups();
+        let mut lock = gains
+            .go_guid()
+            .find(go_guid)
+            .unwrap_or_else(|| GameObjectSkillups {
+                go_guid,
+                skilled_players: Vec::new(),
+            });
+        if lock.try_skill(caster_guid, || {
+            crate::skill::gain_lock_skill(ctx, caster_guid, line, required)
+        }) {
+            if lock.skilled_players.len() == 1 {
+                gains.insert(lock);
+            } else {
+                gains.go_guid().update(lock);
+            }
+        }
     }
     Ok(first.then_some(go))
 }
@@ -3986,7 +3997,7 @@ pub(crate) fn despawn_from_relay(ctx: &ReducerContext, go_guid: u64) -> Result<(
     }
     crate::loot::reap_corpse_loot_family(ctx, go_guid);
     close_loot_windows(ctx, go_guid);
-    ctx.db.game_gameobject_unlocked().go_guid().delete(go_guid);
+    clear_lock(ctx, go_guid);
     GameObject::delete(ctx, go_guid);
     Ok(())
 }
@@ -4142,7 +4153,7 @@ fn clear_placements(ctx: &ReducerContext) {
     let unlocked = ctx.db.game_gameobject_unlocked();
     let picked: Vec<u64> = unlocked.iter().map(|row| row.go_guid).collect();
     for go_guid in picked {
-        unlocked.go_guid().delete(go_guid);
+        clear_lock(ctx, go_guid);
     }
     let selections = ctx.db.game_gameobject_pool_selection();
     for id in selections.iter().map(|row| row.id).collect::<Vec<_>>() {
@@ -4166,7 +4177,7 @@ mod tests {
 
     #[test]
     fn a_spawn_allows_one_successful_skill_gain_per_player() {
-        let mut lock = GameObjectUnlocked {
+        let mut lock = GameObjectSkillups {
             go_guid: 1,
             skilled_players: vec![],
         };
