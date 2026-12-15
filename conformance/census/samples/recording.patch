@@ -1,0 +1,66 @@
+--- a/src/decode.rs
++++ b/src/decode.rs
+@@ -2082,6 +2082,10 @@
+             fields.insert("spell".into(), body.uint32()?);
+             fields.insert("caster".into(), body.guid()?);
+         }
++        0x01e2 => {
++            fields.insert("caster".into(), body.guid()?);
++            fields.insert("delay".into(), Field::TimeMs(body.u32()?.into()));
++        }
+         0x0137 => {
+             fields.insert("slot".into(), Field::Unsigned(body.u8()?.into()));
+             fields.insert("duration".into(), Field::TimeMs(body.u32()?.into()));
+--- /dev/null
++++ b/tools/census_replies.py
+@@ -0,0 +1,50 @@
++"""Correct reply declarations in a scratch copy of a frozen schema 3 case."""
++
++import sys
++import tomllib
++from pathlib import Path
++
++
++def declare(text):
++    parts = text.split("[[steps]]")
++    for index, step in enumerate(parts[1:], 1):
++        capture = tomllib.loads(step)["steps"]["checkpoint"]
++        replies = capture["replies"]
++        optional = [259, 311, 482]
++        if replies == [305, 304, 306, 313, 314, 358, 378, 815]:
++            required = [305, 304, 306]
++            optional.extend(replies[3:])
++        elif replies == [305, 304, 306, 815, 501, 464]:
++            # The instant kill and its rewards precede SMSG_SPELL_GO.
++            required = [305, 304, 815, 501, 306]
++            if any(rule["opcode"] == 464 for rule in capture["expect"]):
++                required.insert(-1, 464)
++            else:
++                optional.append(464)
++        elif replies == [352, 353]:
++            required = [352]
++            optional.append(353)
++        elif replies == [463, 305, 304, 306]:
++            required = [463]
++            optional.extend(replies[1:])
++        else:
++            required = replies
++        step = step.replace(f"replies = {replies}", f"replies = {required}", 1)
++        present = set(required) | {row["opcode"] for row in capture["broadcasts"]}
++        streams = "".join(
++            f'  {{ opcode = {op}, stream = "op_{op}" }},\n'
++            for op in optional if op not in present
++        )
++        parts[index] = step.replace("broadcasts = [\n", "broadcasts = [\n" + streams, 1)
++    result = "[[steps]]".join(parts)
++    before, after = tomllib.loads(text), tomllib.loads(result)
++    for old, new in zip(before["steps"], after["steps"], strict=True):
++        for key in ("replies", "broadcasts"):
++            old["checkpoint"].pop(key)
++            new["checkpoint"].pop(key)
++    assert before == after
++    return result
++
++
++if __name__ == "__main__":
++    print(declare(Path(sys.argv[1]).read_text()), end="")
