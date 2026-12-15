@@ -1808,6 +1808,12 @@ draw	spell	difference	step	stream	packet	opcode	field	check	reference	core	detai
 61	21944	2	cast	cast	2	306	cast_item	guid_bijection	4611686018427387983	2	GUID mapping must preserve type and be one-to-one; zero maps only to zero
 62	18563	1	cast	cast	0	305	cast_item	guid_bijection	4611686018427387999	2	GUID mapping must preserve type and be one-to-one; zero maps only to zero
 62	18563	2	cast	cast	2	306	cast_item	guid_bijection	4611686018427387999	2	GUID mapping must preserve type and be one-to-one; zero maps only to zero
+63	23248	1	cast	unexpected	33	226	packet	unexpected_packet	—	226	opcode is undeclared in this checkpoint
+63	23248	2	cast	cast	0	305	cast_item	guid_bijection	4611686018427387917	2	GUID mapping must preserve type and be one-to-one; zero maps only to zero
+63	23248	3	cast	cast	2	306	cast_item	guid_bijection	4611686018427387917	2	GUID mapping must preserve type and be one-to-one; zero maps only to zero
+63	23248	4	cast	op_366	0	366	packet	missing_packet	366	—	packets must align by opcode and mapped subject GUID in stream order
+63	23248	5	cast	op_766	0	766	packet	missing_packet	766	—	packets must align by opcode and mapped subject GUID in stream order
+63	23248	6	cast	values	0	169	objects.0.values.field_133	exact_field	14579	14550	field type and value must match
 64	9472	1	refuse_seated	unexpected	32	305	packet	unexpected_packet	—	305	opcode is undeclared in this checkpoint
 64	9472	2	stand	unexpected	35	304	packet	unexpected_packet	—	304	opcode is undeclared in this checkpoint
 64	9472	3	stand	unexpected	36	306	packet	unexpected_packet	—	306	opcode is undeclared in this checkpoint
@@ -2150,6 +2156,30 @@ draw	spell	difference	step	stream	packet	opcode	field	check	reference	core	detai
 76	6129	6	cast	values	0	169	objects.0.values.field_6	exact_field	3	2	field type and value must match
 76	6129	7	cast	values	0	169	objects.0.values.field_8	exact_field	3	2	field type and value must match
 76	6129	8	cast	values	0	169	objects.0.values.field_538	exact_field	16	11	field type and value must match
+77	20269	1	cast	malformed	52	588	packet	packet_decode	—	588	declared packet could not be decoded
+77	20269	2	cast	cast	0	305	cast_item	guid_bijection	4611686018427387937	2	GUID mapping must preserve type and be one-to-one; zero maps only to zero
+77	20269	3	cast	cast	0	305	targets.flags	exact_field	2048	0	field type and value must match
+77	20269	4	cast	cast	0	305	targets.object	field_shape	17370386747925267380	—	field is missing or extra
+77	20269	5	cast	cast	2	306	cast_item	guid_bijection	4611686018427387937	2	GUID mapping must preserve type and be one-to-one; zero maps only to zero
+77	20269	6	cast	cast	2	306	hits.0	list_shape	6	—	list item is missing or extra
+77	20269	7	cast	cast	2	306	hits.1	list_shape	17370386747925267380	—	list item is missing or extra
+77	20269	8	cast	cast	2	306	hits.0	list_shape	—	2	list item is missing or extra
+77	20269	9	cast	cast	2	306	targets.flags	exact_field	2048	0	field type and value must match
+77	20269	10	cast	cast	2	306	targets.object	field_shape	17370386747925267380	—	field is missing or extra
+77	20269	11	cast	values	0	169	objects.0.values.field_10	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+77	20269	12	cast	values	0	169	objects.0.values.field_11	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+77	20269	13	cast	values	0	169	objects.0.values.field_12	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+77	20269	14	cast	values	0	169	objects.0.values.field_13	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+77	20269	15	cast	values	0	169	objects.0.values.field_15	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+77	20269	16	cast	values	0	169	objects.0.values.field_16	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+77	20269	17	cast	values	0	169	objects.0.values.field_17	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+77	20269	18	cast	values	0	169	objects.0.values.field_18	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+77	20269	19	cast	values	0	169	objects.0.values.field_19	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+77	20269	20	cast	values	0	169	objects.0.values.field_21	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+77	20269	21	cast	values	1	169	objects.0.values.field_24	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+77	20269	22	cast	values	0	169	objects.0.values.field_3	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+77	20269	23	cast	values	0	169	objects.0.values.field_4	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+77	20269	24	cast	values	0	169	objects.0.values.field_8	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
 78	1244	1	refuse_seated	unexpected	32	305	packet	unexpected_packet	—	305	opcode is undeclared in this checkpoint
 78	1244	2	refuse_seated	unexpected	34	306	packet	unexpected_packet	—	306	opcode is undeclared in this checkpoint
 78	1244	3	expiry_10	unexpected	77	756	packet	unexpected_packet	—	756	opcode is undeclared in this checkpoint
@@ -2187,3 +2217,534 @@ draw	spell	difference	step	stream	packet	opcode	field	check	reference	core	detai
 78	1244	35	cast	values	3	169	objects.0.values.field_28	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
 78	1244	36	cast	values	0	169	objects.0.values.field_47	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
 78	1244	37	cast	values	0	169	objects.0.values.field_95	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+79	10201	1	sit	values	0	169	objects.0.values.field_138	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+79	10201	2	refuse_seated	refuse_seated	0	304	reason	field_shape	62	—	field is missing or extra
+79	10201	3	refuse_seated	refuse_seated	0	304	result	exact_field	2	0	field type and value must match
+79	10201	4	refuse_seated	op_305	0	305	packet	extra_packet	—	305	packets must align by opcode and mapped subject GUID in stream order
+79	10201	5	refuse_seated	op_306	0	306	packet	extra_packet	—	306	packets must align by opcode and mapped subject GUID in stream order
+79	10201	6	refuse_seated	op_592	0	592	packet	extra_packet	—	592	packets must align by opcode and mapped subject GUID in stream order
+79	10201	7	refuse_seated	values	0	169	objects.0.values.field_138	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+79	10201	8	refuse_seated	values	0	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+79	10201	9	refuse_seated	values	1	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+79	10201	10	refuse_seated	values	0	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+79	10201	11	refuse_seated	values	0	169	objects.0.values.field_23	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+79	10201	12	refuse_seated	values	0	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+79	10201	13	stand	op_330	0	330	damage	exact_field	217	193	field type and value must match
+79	10201	14	stand	op_330	0	330	subdamage	exact_field	217	193	field type and value must match
+79	10201	15	stand	op_330	0	330	subdamage_float	exact_field	217.0	193.0	field type and value must match
+79	10201	16	stand	values	0	169	objects.0.values.field_22	exact_field	1423	1284	field type and value must match
+79	10201	17	stand	values	0	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+79	10201	18	stand	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+79	10201	19	stand	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+79	10201	20	stand	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+79	10201	21	cast	cast	0	304	reason	field_shape	—	60	field is missing or extra
+79	10201	22	cast	cast	0	304	result	exact_field	0	2	field type and value must match
+79	10201	23	cast	damage	0	592	packet	missing_packet	592	—	packets must align by opcode and mapped subject GUID in stream order
+79	10201	24	cast	op_305	0	305	packet	missing_packet	305	—	packets must align by opcode and mapped subject GUID in stream order
+79	10201	25	cast	op_305	1	305	targets.flags	exact_field	2	0	field type and value must match
+79	10201	26	cast	op_305	1	305	targets.unit	field_shape	17379390992440140495	—	field is missing or extra
+79	10201	27	cast	op_306	0	306	packet	missing_packet	306	—	packets must align by opcode and mapped subject GUID in stream order
+79	10201	28	cast	op_306	1	306	targets.flags	exact_field	2	0	field type and value must match
+79	10201	29	cast	op_306	1	306	targets.unit	field_shape	17379390992440140495	—	field is missing or extra
+79	10201	30	cast	swings	0	330	damage	exact_field	175	148	field type and value must match
+79	10201	31	cast	swings	0	330	subdamage	exact_field	175	148	field type and value must match
+79	10201	32	cast	swings	0	330	subdamage_float	exact_field	175.0	148.0	field type and value must match
+79	10201	33	cast	values	0	169	objects.0.values.field_101	exact_field	57	56	field type and value must match
+79	10201	34	cast	values	0	169	objects.0.values.field_129	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+79	10201	35	cast	values	0	169	objects.0.values.field_130	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+79	10201	36	cast	values	0	169	objects.0.values.field_143	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+79	10201	37	cast	values	0	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+79	10201	38	cast	values	0	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+79	10201	39	cast	values	0	169	objects.0.values.field_22	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+79	10201	40	cast	values	1	169	objects.0.values.field_22	exact_field	1248	1136	field type and value must match
+79	10201	41	cast	values	0	169	objects.0.values.field_23	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+79	10201	42	cast	values	0	169	objects.0.values.field_28	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+79	10201	43	cast	values	0	169	objects.0.values.field_4	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+79	10201	44	cast	values	0	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+79	10201	45	cast	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+79	10201	46	cast	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+79	10201	47	cast	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+81	8131	1	refuse_self	op_221	0	221	packet	missing_packet	221	—	packets must align by opcode and mapped subject GUID in stream order
+81	8131	2	refuse_self	op_306	0	306	packet	extra_packet	—	306	packets must align by opcode and mapped subject GUID in stream order
+81	8131	3	refuse_self	op_588	0	588	packet	extra_packet	—	588	packets must align by opcode and mapped subject GUID in stream order
+81	8131	4	refuse_self	op_782	0	782	packet	missing_packet	782	—	packets must align by opcode and mapped subject GUID in stream order
+81	8131	5	refuse_self	values	0	169	packet	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+81	8131	6	refuse_self	values	0	169	objects.0.values.field_24	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+81	8131	7	refuse_self	values	1	169	objects.0.values.field_24	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+81	8131	8	cast	damage	0	592	damage	exact_field	166	158	field type and value must match
+81	8131	9	cast	death	0	782	packet	missing_packet	782	—	packets must align by opcode and mapped subject GUID in stream order
+81	8131	10	cast	death	1	221	packet	missing_packet	221	—	packets must align by opcode and mapped subject GUID in stream order
+81	8131	11	cast	death	2	221	destination.x	exact_field	-8295.70703125	-8298.7216796875	field type and value must match
+81	8131	12	cast	death	2	221	destination.y	exact_field	-15398.650390625	-15400.0	field type and value must match
+81	8131	13	cast	death	2	221	duration	time_tolerance	3017	3340	time exceeds the configured millisecond tolerance
+81	8131	14	cast	death	2	221	position.x	exact_field	-8271.5830078125	-8272.0	field type and value must match
+81	8131	15	cast	death	2	221	position.y	exact_field	-15398.04296875	-15400.0	field type and value must match
+81	8131	16	cast	death	2	221	spline_id	exact_field	10414	408708351	field type and value must match
+81	8131	17	cast	death	3	221	destination.x	exact_field	-8295.6279296875	-8298.7216796875	field type and value must match
+81	8131	18	cast	death	3	221	destination.y	exact_field	-15401.0634765625	-15400.0	field type and value must match
+81	8131	19	cast	death	3	221	duration	time_tolerance	3019	3340	time exceeds the configured millisecond tolerance
+81	8131	20	cast	death	3	221	position.x	exact_field	-8271.6357421875	-8272.0	field type and value must match
+81	8131	21	cast	death	3	221	position.y	exact_field	-15398.2900390625	-15400.0	field type and value must match
+81	8131	22	cast	death	3	221	spline_id	exact_field	10415	408708851	field type and value must match
+81	8131	23	cast	death	4	221	packet	missing_packet	221	—	packets must align by opcode and mapped subject GUID in stream order
+81	8131	24	cast	death	5	221	packet	missing_packet	221	—	packets must align by opcode and mapped subject GUID in stream order
+81	8131	25	cast	op_305	1	305	targets.flags	exact_field	2	0	field type and value must match
+81	8131	26	cast	op_305	1	305	targets.unit	field_shape	17379391136506094211	—	field is missing or extra
+81	8131	27	cast	op_306	1	306	targets.flags	exact_field	2	0	field type and value must match
+81	8131	28	cast	op_306	1	306	targets.unit	field_shape	17379391136506094211	—	field is missing or extra
+81	8131	29	cast	op_323	0	323	packet	extra_packet	—	323	packets must align by opcode and mapped subject GUID in stream order
+81	8131	30	cast	op_323	1	323	packet	missing_packet	323	—	packets must align by opcode and mapped subject GUID in stream order
+81	8131	31	cast	op_781	0	781	packet	missing_packet	781	—	packets must align by opcode and mapped subject GUID in stream order
+81	8131	32	cast	op_781	2	781	packet	missing_packet	781	—	packets must align by opcode and mapped subject GUID in stream order
+81	8131	33	cast	reaction	0	316	packet	extra_packet	—	316	packets must align by opcode and mapped subject GUID in stream order
+81	8131	34	cast	reaction	1	316	packet	missing_packet	316	—	packets must align by opcode and mapped subject GUID in stream order
+81	8131	35	cast	values	0	169	objects.0.values.field_101	exact_field	61	60	field type and value must match
+81	8131	36	cast	values	1	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+81	8131	37	cast	values	0	169	objects.0.values.field_16	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+81	8131	38	cast	values	0	169	objects.0.values.field_16	exact_field	11	2	field type and value must match
+81	8131	39	cast	values	1	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+81	8131	40	cast	values	2	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+81	8131	41	cast	values	0	169	objects.0.values.field_17	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+81	8131	42	cast	values	1	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+81	8131	43	cast	values	2	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+81	8131	44	cast	values	0	169	objects.0.values.field_23	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+81	8131	45	cast	values	1	169	objects.0.values.field_23	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+81	8131	46	cast	values	2	169	objects.0.values.field_23	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+81	8131	47	cast	values	0	169	objects.0.values.field_24	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+81	8131	48	cast	values	0	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+81	8131	49	cast	values	0	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+81	8131	50	cast	values	2	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+81	8131	51	cast	values	2	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+82	26677	1	cast	malformed	37	635	packet	packet_decode	—	635	declared packet could not be decoded
+82	26677	2	cast	unexpected	41	226	packet	unexpected_packet	—	226	opcode is undeclared in this checkpoint
+82	26677	3	cast	unexpected	42	228	packet	unexpected_packet	—	228	opcode is undeclared in this checkpoint
+82	26677	4	cast	unexpected	43	230	packet	unexpected_packet	—	230	opcode is undeclared in this checkpoint
+82	26677	5	cast	cast	0	305	cast_item	guid_bijection	4611686018427387963	2	GUID mapping must preserve type and be one-to-one; zero maps only to zero
+82	26677	6	cast	cast	1	304	packet	missing_packet	304	—	packets must align by opcode and mapped subject GUID in stream order
+82	26677	7	cast	cast	2	306	cast_item	guid_bijection	4611686018427387963	2	GUID mapping must preserve type and be one-to-one; zero maps only to zero
+82	26677	8	cast	op_766	0	766	packet	missing_packet	766	—	packets must align by opcode and mapped subject GUID in stream order
+82	26677	9	cast	op_767	0	767	packet	missing_packet	767	—	packets must align by opcode and mapped subject GUID in stream order
+82	26677	10	cast	op_768	0	768	packet	missing_packet	768	—	packets must align by opcode and mapped subject GUID in stream order
+83	7651	1	cast	damage	3	592	packet	missing_packet	592	—	packets must align by opcode and mapped subject GUID in stream order
+83	7651	2	cast	death	0	221	destination	field_shape	—	"{""x"":-8898.7216796875,""y"":-14200.0,""z"":500.0}"	field is missing or extra
+83	7651	3	cast	death	0	221	duration	field_shape	—	2215	field is missing or extra
+83	7651	4	cast	death	0	221	flags	field_shape	—	256	field is missing or extra
+83	7651	5	cast	death	0	221	kind	exact_field	1	0	field type and value must match
+83	7651	6	cast	death	0	221	offsets	field_shape	—	[]	field is missing or extra
+83	7651	7	cast	death	0	221	position.x	exact_field	-8881.728515625	-8881.0	field type and value must match
+83	7651	8	cast	death	0	221	position.y	exact_field	-14197.431640625	-14200.0	field type and value must match
+83	7651	9	cast	death	0	221	spline_id	exact_field	7259	408705601	field type and value must match
+83	7651	10	cast	death	1	221	destination.x	exact_field	-8895.08984375	-8897.001953125	field type and value must match
+83	7651	11	cast	death	1	221	destination.y	exact_field	-14199.3095703125	-14200.0	field type and value must match
+83	7651	12	cast	death	1	221	duration	time_tolerance	1687	0	time exceeds the configured millisecond tolerance
+83	7651	13	cast	death	1	221	facing_angle	field_shape	—	3.1415927410125732	field is missing or extra
+83	7651	14	cast	death	1	221	flags	exact_field	256	0	field type and value must match
+83	7651	15	cast	death	1	221	kind	exact_field	0	4	field type and value must match
+83	7651	16	cast	death	1	221	position.x	exact_field	-8881.728515625	-8897.001953125	field type and value must match
+83	7651	17	cast	death	1	221	position.y	exact_field	-14197.431640625	-14200.0	field type and value must match
+83	7651	18	cast	death	1	221	spline_id	exact_field	7260	408707601	field type and value must match
+83	7651	19	cast	healing	3	336	packet	missing_packet	336	—	packets must align by opcode and mapped subject GUID in stream order
+83	7651	20	cast	op_305	1	305	packet	extra_packet	—	305	packets must align by opcode and mapped subject GUID in stream order
+83	7651	21	cast	op_305	1	305	targets.flags	exact_field	2	0	field type and value must match
+83	7651	22	cast	op_305	1	305	targets.unit	field_shape	17379390992440140549	—	field is missing or extra
+83	7651	23	cast	op_306	1	306	targets.flags	exact_field	2	0	field type and value must match
+83	7651	24	cast	op_306	1	306	targets.unit	field_shape	17379390992440140549	—	field is missing or extra
+83	7651	25	cast	op_314	0	314	duration	time_tolerance	2095	1800	time exceeds the configured millisecond tolerance
+83	7651	26	cast	op_678	0	678	packet	extra_packet	—	678	packets must align by opcode and mapped subject GUID in stream order
+83	7651	27	cast	swings	0	330	damage	exact_field	204	201	field type and value must match
+83	7651	28	cast	swings	0	330	subdamage	exact_field	204	201	field type and value must match
+83	7651	29	cast	swings	0	330	subdamage_float	exact_field	204.0	201.0	field type and value must match
+83	7651	30	cast	swings	1	330	damage	exact_field	0	214	field type and value must match
+83	7651	31	cast	swings	1	330	hit_info	exact_field	258	386	field type and value must match
+83	7651	32	cast	swings	1	330	subdamage	exact_field	0	214	field type and value must match
+83	7651	33	cast	swings	1	330	subdamage_float	exact_field	0.0	214.0	field type and value must match
+83	7651	34	cast	swings	1	330	victim_state	exact_field	2	1	field type and value must match
+83	7651	35	cast	swings	2	330	damage	exact_field	200	150	field type and value must match
+83	7651	36	cast	swings	2	330	hit_info	exact_field	386	33026	field type and value must match
+83	7651	37	cast	swings	2	330	subdamage	exact_field	200	150	field type and value must match
+83	7651	38	cast	swings	2	330	subdamage_float	exact_field	200.0	150.0	field type and value must match
+83	7651	39	cast	values	0	169	objects.0.values.field_125	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+83	7651	40	cast	values	0	169	objects.0.values.field_129	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+83	7651	41	cast	values	0	169	objects.0.values.field_130	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+83	7651	42	cast	values	0	169	objects.0.values.field_16	exact_field	8	2	field type and value must match
+83	7651	43	cast	values	0	169	objects.0.values.field_20	exact_field	352625413	352321537	field type and value must match
+83	7651	44	cast	values	2	169	objects.0.values.field_22	exact_field	1721	1683	field type and value must match
+83	7651	45	cast	values	3	169	objects.0.values.field_22	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+83	7651	46	cast	values	4	169	objects.0.values.field_22	exact_field	1762	1724	field type and value must match
+83	7651	47	cast	values	5	169	objects.0.values.field_22	exact_field	95	96	field type and value must match
+83	7651	48	cast	values	6	169	objects.0.values.field_22	exact_field	1803	1510	field type and value must match
+83	7651	49	cast	values	7	169	objects.0.values.field_22	exact_field	1603	1360	field type and value must match
+83	7651	50	cast	values	3	169	objects.0.values.field_28	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+83	7651	51	cast	values	0	169	objects.0.values.field_4	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+83	7651	52	cast	values	0	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+83	7651	53	cast	values	1	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+83	7651	54	cast	values	2	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+83	7651	55	cast	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+83	7651	56	cast	values	1	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+83	7651	57	cast	values	2	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+83	7651	58	cast	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+83	7651	59	cast	values	1	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+83	7651	60	cast	values	2	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+83	7651	61	cast	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+83	7651	62	cast	values	1	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+83	7651	63	cast	values	2	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+84	26265	1	cast	cast	0	305	cast_item	guid_bijection	4611686018427387927	2	GUID mapping must preserve type and be one-to-one; zero maps only to zero
+84	26265	2	cast	cast	2	306	cast_item	guid_bijection	4611686018427387927	2	GUID mapping must preserve type and be one-to-one; zero maps only to zero
+84	26265	3	cast	values	0	169	objects.0.values.field_0	exact_field	25	12	field type and value must match
+84	26265	4	cast	values	0	169	objects.0.values.field_6	exact_field	5	2	field type and value must match
+84	26265	5	cast	values	0	169	objects.0.values.field_8	exact_field	5	2	field type and value must match
+84	26265	6	cast	values	0	169	objects.0.values.field_538	exact_field	25	12	field type and value must match
+85	1123	1	cast	cast	0	305	cast_item	guid_bijection	4611686018427387948	2	GUID mapping must preserve type and be one-to-one; zero maps only to zero
+85	1123	2	cast	cast	2	306	cast_item	guid_bijection	4611686018427387948	2	GUID mapping must preserve type and be one-to-one; zero maps only to zero
+86	13554	1	cast	death	0	221	destination.x	exact_field	-9795.0517578125	-9798.7216796875	field type and value must match
+86	13554	2	cast	death	0	221	destination.y	exact_field	-16000.314453125	-16000.0	field type and value must match
+86	13554	3	cast	death	0	221	duration	time_tolerance	2970	3340	time exceeds the configured millisecond tolerance
+86	13554	4	cast	death	0	221	position.x	exact_field	-9771.345703125	-9772.0	field type and value must match
+86	13554	5	cast	death	0	221	position.y	exact_field	-16001.822265625	-16000.0	field type and value must match
+86	13554	6	cast	death	0	221	spline_id	exact_field	11999	408705976	field type and value must match
+86	13554	7	cast	death	1	221	packet	extra_packet	—	221	packets must align by opcode and mapped subject GUID in stream order
+86	13554	8	cast	op_259	0	259	packet	extra_packet	—	259	packets must align by opcode and mapped subject GUID in stream order
+86	13554	9	cast	op_259	1	259	packet	extra_packet	—	259	packets must align by opcode and mapped subject GUID in stream order
+86	13554	10	cast	op_259	2	259	packet	extra_packet	—	259	packets must align by opcode and mapped subject GUID in stream order
+86	13554	11	cast	op_305	0	305	duration	time_tolerance	0	500	time exceeds the configured millisecond tolerance
+86	13554	12	cast	op_305	1	305	targets.flags	exact_field	2	0	field type and value must match
+86	13554	13	cast	op_305	1	305	targets.unit	field_shape	17379390992440140549	—	field is missing or extra
+86	13554	14	cast	op_305	2	305	targets.flags	exact_field	2	0	field type and value must match
+86	13554	15	cast	op_305	2	305	targets.unit	field_shape	17379390992440140549	—	field is missing or extra
+86	13554	16	cast	op_305	3	305	targets.flags	exact_field	2	0	field type and value must match
+86	13554	17	cast	op_305	3	305	targets.unit	field_shape	17379390992440140549	—	field is missing or extra
+86	13554	18	cast	op_305	4	305	targets.flags	exact_field	2	0	field type and value must match
+86	13554	19	cast	op_305	4	305	targets.unit	field_shape	17379390992440140549	—	field is missing or extra
+86	13554	20	cast	op_305	5	305	packet	missing_packet	305	—	packets must align by opcode and mapped subject GUID in stream order
+86	13554	21	cast	op_306	1	306	targets.flags	exact_field	2	0	field type and value must match
+86	13554	22	cast	op_306	1	306	targets.unit	field_shape	17379390992440140549	—	field is missing or extra
+86	13554	23	cast	op_306	2	306	targets.flags	exact_field	2	0	field type and value must match
+86	13554	24	cast	op_306	2	306	targets.unit	field_shape	17379390992440140549	—	field is missing or extra
+86	13554	25	cast	op_306	3	306	targets.flags	exact_field	2	0	field type and value must match
+86	13554	26	cast	op_306	3	306	targets.unit	field_shape	17379390992440140549	—	field is missing or extra
+86	13554	27	cast	op_306	4	306	targets.flags	exact_field	2	0	field type and value must match
+86	13554	28	cast	op_306	4	306	targets.unit	field_shape	17379390992440140549	—	field is missing or extra
+86	13554	29	cast	op_306	5	306	packet	missing_packet	306	—	packets must align by opcode and mapped subject GUID in stream order
+86	13554	30	cast	swings	0	330	damage	exact_field	156	186	field type and value must match
+86	13554	31	cast	swings	0	330	subdamage	exact_field	156	186	field type and value must match
+86	13554	32	cast	swings	0	330	subdamage_float	exact_field	156.0	186.0	field type and value must match
+86	13554	33	cast	swings	1	330	damage	exact_field	102	156	field type and value must match
+86	13554	34	cast	swings	1	330	subdamage	exact_field	102	156	field type and value must match
+86	13554	35	cast	swings	1	330	subdamage_float	exact_field	102.0	156.0	field type and value must match
+86	13554	36	cast	swings	2	330	damage	exact_field	118	147	field type and value must match
+86	13554	37	cast	swings	2	330	subdamage	exact_field	118	147	field type and value must match
+86	13554	38	cast	swings	2	330	subdamage_float	exact_field	118.0	147.0	field type and value must match
+86	13554	39	cast	swings	3	330	damage	exact_field	76	117	field type and value must match
+86	13554	40	cast	swings	3	330	subdamage	exact_field	76	117	field type and value must match
+86	13554	41	cast	swings	3	330	subdamage_float	exact_field	76.0	117.0	field type and value must match
+86	13554	42	cast	swings	4	330	damage	exact_field	78	138	field type and value must match
+86	13554	43	cast	swings	4	330	hit_info	exact_field	33026	386	field type and value must match
+86	13554	44	cast	swings	4	330	subdamage	exact_field	78	138	field type and value must match
+86	13554	45	cast	swings	4	330	subdamage_float	exact_field	78.0	138.0	field type and value must match
+86	13554	46	cast	swings	5	330	damage	exact_field	39	109	field type and value must match
+86	13554	47	cast	swings	5	330	subdamage	exact_field	39	109	field type and value must match
+86	13554	48	cast	swings	5	330	subdamage_float	exact_field	39.0	109.0	field type and value must match
+86	13554	49	cast	swings	6	330	damage	exact_field	31	110	field type and value must match
+86	13554	50	cast	swings	6	330	hit_info	exact_field	33026	386	field type and value must match
+86	13554	51	cast	swings	6	330	subdamage	exact_field	31	110	field type and value must match
+86	13554	52	cast	swings	6	330	subdamage_float	exact_field	31.0	110.0	field type and value must match
+86	13554	53	cast	swings	7	330	damage	exact_field	1	50	field type and value must match
+86	13554	54	cast	swings	7	330	hit_info	exact_field	33026	386	field type and value must match
+86	13554	55	cast	swings	7	330	subdamage	exact_field	1	50	field type and value must match
+86	13554	56	cast	swings	7	330	subdamage_float	exact_field	1.0	50.0	field type and value must match
+86	13554	57	cast	values	0	169	packet	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+86	13554	58	cast	values	3	169	objects.0.values.field_113	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+86	13554	59	cast	values	0	169	objects.0.values.field_129	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+86	13554	60	cast	values	1	169	objects.0.values.field_129	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+86	13554	61	cast	values	2	169	objects.0.values.field_129	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+86	13554	62	cast	values	3	169	objects.0.values.field_129	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+86	13554	63	cast	values	4	169	objects.0.values.field_129	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+86	13554	64	cast	values	0	169	objects.0.values.field_130	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+86	13554	65	cast	values	1	169	objects.0.values.field_130	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+86	13554	66	cast	values	2	169	objects.0.values.field_130	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+86	13554	67	cast	values	3	169	objects.0.values.field_130	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+86	13554	68	cast	values	4	169	objects.0.values.field_130	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+86	13554	69	cast	values	0	169	objects.0.values.field_14	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+86	13554	70	cast	values	0	169	objects.0.values.field_16	exact_field	11	2	field type and value must match
+86	13554	71	cast	values	0	169	objects.0.values.field_22	exact_field	2021	1991	field type and value must match
+86	13554	72	cast	values	1	169	objects.0.values.field_22	exact_field	1919	1835	field type and value must match
+86	13554	73	cast	values	2	169	objects.0.values.field_22	exact_field	1801	1688	field type and value must match
+86	13554	74	cast	values	3	169	objects.0.values.field_22	exact_field	1725	1571	field type and value must match
+86	13554	75	cast	values	4	169	objects.0.values.field_22	exact_field	1647	1433	field type and value must match
+86	13554	76	cast	values	5	169	objects.0.values.field_22	exact_field	1608	1324	field type and value must match
+86	13554	77	cast	values	6	169	objects.0.values.field_22	exact_field	1577	1214	field type and value must match
+86	13554	78	cast	values	7	169	objects.0.values.field_22	exact_field	1576	1164	field type and value must match
+86	13554	79	cast	values	0	169	objects.0.values.field_4	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+86	13554	80	cast	values	1	169	objects.0.values.field_4	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+86	13554	81	cast	values	2	169	objects.0.values.field_4	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+86	13554	82	cast	values	3	169	objects.0.values.field_4	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+86	13554	83	cast	values	4	169	objects.0.values.field_4	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+86	13554	84	cast	values	0	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+86	13554	85	cast	values	1	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+86	13554	86	cast	values	2	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+86	13554	87	cast	values	1	169	objects.0.values.field_47	exact_field	5302	24948	field type and value must match
+86	13554	88	cast	values	0	169	objects.0.values.field_48	exact_field	24948	5302	field type and value must match
+86	13554	89	cast	values	0	169	objects.0.values.field_724	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+86	13554	90	cast	values	1	169	objects.0.values.field_724	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+86	13554	91	cast	values	2	169	objects.0.values.field_724	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+86	13554	92	cast	values	3	169	objects.0.values.field_724	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+86	13554	93	cast	values	4	169	objects.0.values.field_724	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+86	13554	94	cast	values	5	169	objects.0.values.field_724	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+86	13554	95	cast	values	6	169	objects.0.values.field_724	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+86	13554	96	cast	values	7	169	objects.0.values.field_724	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+86	13554	97	cast	values	0	169	objects.0.values.field_726	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+86	13554	98	cast	values	1	169	objects.0.values.field_726	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+86	13554	99	cast	values	2	169	objects.0.values.field_726	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+86	13554	100	cast	values	3	169	objects.0.values.field_726	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+86	13554	101	cast	values	4	169	objects.0.values.field_726	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+86	13554	102	cast	values	5	169	objects.0.values.field_726	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+86	13554	103	cast	values	6	169	objects.0.values.field_726	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+86	13554	104	cast	values	7	169	objects.0.values.field_726	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+88	10005	1	cast	cast	0	305	duration	time_tolerance	30000	60000	time exceeds the configured millisecond tolerance
+88	10005	2	cast	values	0	169	objects.0.values.field_0	exact_field	104	17	field type and value must match
+88	10005	3	cast	values	0	169	objects.0.values.field_10	field_shape	—	2	field is missing or extra
+88	10005	4	cast	values	0	169	objects.0.values.field_11	field_shape	—	0	field is missing or extra
+88	10005	5	cast	values	0	169	objects.0.values.field_6	exact_field	17	2	field type and value must match
+88	10005	6	cast	values	0	169	objects.0.values.field_8	exact_field	17	2	field type and value must match
+88	10005	7	cast	values	0	169	objects.0.values.field_10	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+88	10005	8	cast	values	0	169	objects.0.values.field_11	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+88	10005	9	cast	values	0	169	objects.0.values.field_536	exact_field	104	17	field type and value must match
+89	3502	1	cast	cast	0	305	duration	time_tolerance	10000	25000	time exceeds the configured millisecond tolerance
+89	3502	2	cast	values	0	169	objects.0.values.field_0	exact_field	19	14	field type and value must match
+89	3502	3	cast	values	0	169	objects.0.values.field_10	field_shape	—	2	field is missing or extra
+89	3502	4	cast	values	0	169	objects.0.values.field_11	field_shape	—	0	field is missing or extra
+89	3502	5	cast	values	0	169	objects.0.values.field_6	exact_field	3	2	field type and value must match
+89	3502	6	cast	values	0	169	objects.0.values.field_8	exact_field	3	2	field type and value must match
+89	3502	7	cast	values	0	169	objects.0.values.field_10	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+89	3502	8	cast	values	0	169	objects.0.values.field_11	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+89	3502	9	cast	values	0	169	objects.0.values.field_536	exact_field	19	14	field type and value must match
+90	12083	1	cast	cast	0	305	duration	time_tolerance	30000	60000	time exceeds the configured millisecond tolerance
+90	12083	2	cast	values	0	169	objects.0.values.field_0	exact_field	42	13	field type and value must match
+90	12083	3	cast	values	0	169	objects.0.values.field_10	field_shape	—	2	field is missing or extra
+90	12083	4	cast	values	0	169	objects.0.values.field_11	field_shape	—	0	field is missing or extra
+90	12083	5	cast	values	0	169	objects.0.values.field_6	exact_field	6	2	field type and value must match
+90	12083	6	cast	values	0	169	objects.0.values.field_8	exact_field	6	2	field type and value must match
+90	12083	7	cast	values	0	169	objects.0.values.field_10	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+90	12083	8	cast	values	0	169	objects.0.values.field_11	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+90	12083	9	cast	values	0	169	objects.0.values.field_536	exact_field	42	13	field type and value must match
+91	9972	1	cast	cast	0	305	duration	time_tolerance	30000	60000	time exceeds the configured millisecond tolerance
+91	9972	2	cast	values	0	169	objects.0.values.field_0	exact_field	66	15	field type and value must match
+91	9972	3	cast	values	0	169	objects.0.values.field_10	field_shape	—	2	field is missing or extra
+91	9972	4	cast	values	0	169	objects.0.values.field_11	field_shape	—	0	field is missing or extra
+91	9972	5	cast	values	0	169	objects.0.values.field_6	exact_field	9	2	field type and value must match
+91	9972	6	cast	values	0	169	objects.0.values.field_8	exact_field	9	2	field type and value must match
+91	9972	7	cast	values	0	169	objects.0.values.field_10	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+91	9972	8	cast	values	0	169	objects.0.values.field_11	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+91	9972	9	cast	values	0	169	objects.0.values.field_536	exact_field	66	15	field type and value must match
+92	8334	1	cast	cast	0	305	duration	time_tolerance	4000	8000	time exceeds the configured millisecond tolerance
+92	8334	2	cast	values	0	169	objects.0.values.field_0	exact_field	91	14	field type and value must match
+92	8334	3	cast	values	0	169	objects.0.values.field_10	field_shape	—	2	field is missing or extra
+92	8334	4	cast	values	0	169	objects.0.values.field_11	field_shape	—	0	field is missing or extra
+92	8334	5	cast	values	0	169	objects.0.values.field_6	exact_field	12	2	field type and value must match
+92	8334	6	cast	values	0	169	objects.0.values.field_8	exact_field	12	2	field type and value must match
+92	8334	7	cast	values	0	169	objects.0.values.field_10	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+92	8334	8	cast	values	0	169	objects.0.values.field_11	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+92	8334	9	cast	values	0	169	objects.0.values.field_536	exact_field	91	14	field type and value must match
+93	14752	1	refuse_seated	unexpected	32	305	packet	unexpected_packet	—	305	opcode is undeclared in this checkpoint
+93	14752	2	refuse_seated	unexpected	34	306	packet	unexpected_packet	—	306	opcode is undeclared in this checkpoint
+93	14752	3	refuse_seated	refuse_seated	0	304	reason	field_shape	62	—	field is missing or extra
+93	14752	4	refuse_seated	refuse_seated	0	304	result	exact_field	2	0	field type and value must match
+93	14752	5	refuse_seated	op_311	0	311	packet	extra_packet	—	311	packets must align by opcode and mapped subject GUID in stream order
+93	14752	6	refuse_seated	values	0	169	objects.0.values.field_101	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+93	14752	7	refuse_seated	values	0	169	objects.0.values.field_1181	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+93	14752	8	refuse_seated	values	0	169	objects.0.values.field_154	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+93	14752	9	refuse_seated	values	0	169	objects.0.values.field_23	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+93	14752	10	refuse_seated	values	0	169	objects.0.values.field_47	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+93	14752	11	refuse_seated	values	0	169	objects.0.values.field_95	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+93	14752	12	cast	cast	0	305	targets.flags	exact_field	2	0	field type and value must match
+93	14752	13	cast	cast	0	305	targets.unit	field_shape	3	—	field is missing or extra
+93	14752	14	cast	cast	2	306	targets.flags	exact_field	2	0	field type and value must match
+93	14752	15	cast	cast	2	306	targets.unit	field_shape	3	—	field is missing or extra
+93	14752	16	cast	values	0	169	objects.0.values.field_101	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+93	14752	17	cast	values	0	169	objects.0.values.field_1181	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+93	14752	18	cast	values	0	169	objects.0.values.field_154	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+93	14752	19	cast	values	0	169	objects.0.values.field_23	exact_field	2611	2326	field type and value must match
+93	14752	20	cast	values	1	169	objects.0.values.field_23	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+93	14752	21	cast	values	2	169	objects.0.values.field_23	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+93	14752	22	cast	values	3	169	objects.0.values.field_23	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+93	14752	23	cast	values	4	169	objects.0.values.field_23	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+93	14752	24	cast	values	5	169	objects.0.values.field_23	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+93	14752	25	cast	values	6	169	objects.0.values.field_23	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+93	14752	26	cast	values	1	169	objects.0.values.field_23	exact_field	2660	2669	field type and value must match
+93	14752	27	cast	values	2	169	objects.0.values.field_23	exact_field	2709	2718	field type and value must match
+93	14752	28	cast	values	3	169	objects.0.values.field_23	exact_field	2758	2767	field type and value must match
+93	14752	29	cast	values	4	169	objects.0.values.field_23	exact_field	2807	2816	field type and value must match
+93	14752	30	cast	values	5	169	objects.0.values.field_23	exact_field	2856	2865	field type and value must match
+93	14752	31	cast	values	0	169	objects.0.values.field_47	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+93	14752	32	cast	values	0	169	objects.0.values.field_95	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+94	20431	1	summon_felhunter	summon_felhunter	2	306	targets.destination	field_shape	"{""x"":-12200.0,""y"":-16000.0,""z"":502.031005859375}"	—	field is missing or extra
+94	20431	2	summon_felhunter	summon_felhunter	2	306	targets.flags	exact_field	64	0	field type and value must match
+94	20431	3	summon_felhunter	op_377	0	377	spells.0	exact_field	16795946	2164280369	field type and value must match
+94	20431	4	summon_felhunter	op_377	0	377	spells.1	exact_field	16795955	16795946	field type and value must match
+94	20431	5	summon_felhunter	op_377	0	377	spells.2	exact_field	16796223	16795954	field type and value must match
+94	20431	6	summon_felhunter	op_377	0	377	spells.3	exact_field	16795954	16795955	field type and value must match
+94	20431	7	summon_felhunter	op_377	0	377	spells.4	exact_field	2164280369	16796223	field type and value must match
+94	20431	8	summon_felhunter	op_766	0	766	packet	missing_packet	766	—	packets must align by opcode and mapped subject GUID in stream order
+94	20431	9	summon_felhunter	values	0	169	objects.0.movement.position.y	exact_field	-15997.353515625	-16000.0	field type and value must match
+94	20431	10	summon_felhunter	values	0	169	objects.0.movement.timestamp	exact_field	476350	0	field type and value must match
+94	20431	11	summon_felhunter	values	0	169	objects.0.values.field_0	exact_field	536870931	2	field type and value must match
+94	20431	12	summon_felhunter	values	0	169	objects.0.values.field_1	exact_field	4047503360	4047536128	field type and value must match
+94	20431	13	summon_felhunter	values	0	169	objects.0.values.field_12	exact_field	15	2	field type and value must match
+94	20431	14	summon_felhunter	values	0	169	objects.0.values.field_139	field_shape	32	—	field is missing or extra
+94	20431	15	summon_felhunter	values	0	169	objects.0.values.field_14	exact_field	15	2	field type and value must match
+94	20431	16	summon_felhunter	values	0	169	objects.0.values.field_140	field_shape	1797334268	—	field is missing or extra
+94	20431	17	summon_felhunter	values	0	169	objects.0.values.field_142	field_shape	1000	—	field is missing or extra
+94	20431	18	summon_felhunter	values	0	169	objects.0.values.field_146	field_shape	691	—	field is missing or extra
+94	20431	19	summon_felhunter	values	0	169	objects.0.values.field_157	field_shape	120	—	field is missing or extra
+94	20431	20	summon_felhunter	values	0	169	objects.0.values.field_158	field_shape	120	—	field is missing or extra
+94	20431	21	summon_felhunter	values	0	169	objects.0.values.field_159	field_shape	120	—	field is missing or extra
+94	20431	22	summon_felhunter	values	0	169	objects.0.values.field_160	field_shape	120	—	field is missing or extra
+94	20431	23	summon_felhunter	values	0	169	objects.0.values.field_161	field_shape	120	—	field is missing or extra
+94	20431	24	summon_felhunter	values	0	169	objects.0.values.field_162	field_shape	1874	—	field is missing or extra
+94	20431	25	summon_felhunter	values	0	169	objects.0.values.field_163	field_shape	2320	—	field is missing or extra
+94	20431	26	summon_felhunter	values	0	169	objects.0.values.field_164	exact_field	14337	1	field type and value must match
+94	20431	27	summon_felhunter	values	0	169	objects.0.values.field_30	field_shape	1000	—	field is missing or extra
+94	20431	28	summon_felhunter	values	0	169	objects.0.values.field_32	field_shape	100	—	field is missing or extra
+94	20431	29	summon_felhunter	values	0	169	objects.0.values.field_134	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	30	summon_felhunter	values	1	169	objects.0.values.field_134	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	31	summon_felhunter	values	0	169	objects.0.values.field_135	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	32	summon_felhunter	values	1	169	objects.0.values.field_135	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	33	summon_felhunter	values	0	169	objects.0.values.field_149	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	34	summon_felhunter	values	1	169	objects.0.values.field_149	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	35	summon_felhunter	values	0	169	objects.0.values.field_150	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	36	summon_felhunter	values	1	169	objects.0.values.field_150	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	37	summon_felhunter	values	0	169	objects.0.values.field_151	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	38	summon_felhunter	values	1	169	objects.0.values.field_151	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	39	summon_felhunter	values	0	169	objects.0.values.field_152	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	40	summon_felhunter	values	1	169	objects.0.values.field_152	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	41	summon_felhunter	values	0	169	objects.0.values.field_153	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	42	summon_felhunter	values	1	169	objects.0.values.field_153	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	43	summon_felhunter	values	0	169	objects.0.values.field_154	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	44	summon_felhunter	values	1	169	objects.0.values.field_154	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	45	summon_felhunter	values	0	169	objects.0.values.field_155	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	46	summon_felhunter	values	1	169	objects.0.values.field_155	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	47	summon_felhunter	values	0	169	objects.0.values.field_165	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	48	summon_felhunter	values	1	169	objects.0.values.field_165	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	49	summon_felhunter	values	0	169	objects.0.values.field_166	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	50	summon_felhunter	values	1	169	objects.0.values.field_166	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	51	summon_felhunter	values	0	169	objects.0.values.field_167	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	52	summon_felhunter	values	1	169	objects.0.values.field_167	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	53	summon_felhunter	values	0	169	objects.0.values.field_8	exact_field	536870931	2	field type and value must match
+94	20431	54	summon_felhunter	values	0	169	objects.0.values.field_9	exact_field	4047503360	4047536128	field type and value must match
+94	20431	55	cast	cast	0	305	cast_item	guid_bijection	4611686018427388016	2	GUID mapping must preserve type and be one-to-one; zero maps only to zero
+94	20431	56	cast	cast	2	306	cast_item	guid_bijection	4611686018427388016	2	GUID mapping must preserve type and be one-to-one; zero maps only to zero
+94	20431	57	cast	op_377	0	377	spells.0	exact_field	2164280520	2164280369	field type and value must match
+94	20431	58	cast	op_377	0	377	spells.1	exact_field	16795946	2164280520	field type and value must match
+94	20431	59	cast	op_377	0	377	spells.2	exact_field	16795955	16795946	field type and value must match
+94	20431	60	cast	op_377	0	377	spells.3	exact_field	16796223	16795954	field type and value must match
+94	20431	61	cast	op_377	0	377	spells.4	exact_field	16795954	16795955	field type and value must match
+94	20431	62	cast	op_377	0	377	spells.5	exact_field	2164280369	16796223	field type and value must match
+94	20431	63	cast	op_377	1	377	spells.0	exact_field	2164280520	2164280369	field type and value must match
+94	20431	64	cast	op_377	1	377	spells.1	exact_field	16795946	2164280520	field type and value must match
+94	20431	65	cast	op_377	1	377	spells.2	exact_field	16795955	16795946	field type and value must match
+94	20431	66	cast	op_377	1	377	spells.3	exact_field	16796223	16795954	field type and value must match
+94	20431	67	cast	op_377	1	377	spells.4	exact_field	16795954	16795955	field type and value must match
+94	20431	68	cast	op_377	1	377	spells.5	exact_field	2164280369	16796223	field type and value must match
+94	20431	69	cast	values	0	169	objects.0.values.field_134	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	70	cast	values	0	169	objects.0.values.field_135	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	71	cast	values	0	169	objects.0.values.field_149	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	72	cast	values	0	169	objects.0.values.field_150	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	73	cast	values	0	169	objects.0.values.field_151	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	74	cast	values	0	169	objects.0.values.field_152	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	75	cast	values	0	169	objects.0.values.field_153	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	76	cast	values	0	169	objects.0.values.field_154	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	77	cast	values	0	169	objects.0.values.field_155	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	78	cast	values	0	169	objects.0.values.field_165	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	79	cast	values	0	169	objects.0.values.field_166	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+94	20431	80	cast	values	0	169	objects.0.values.field_167	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+95	18805	1	cast	unexpected	41	274	packet	unexpected_packet	—	274	opcode is undeclared in this checkpoint
+95	18805	2	equip	values	0	169	objects.0.values.field_0	exact_field	131	10	field type and value must match
+95	18805	3	equip	values	0	169	objects.0.values.field_6	exact_field	18	2	field type and value must match
+95	18805	4	equip	values	1	169	objects.0.values.field_0	exact_field	131	10	field type and value must match
+95	18805	5	equip	values	1	169	objects.0.values.field_6	exact_field	18	2	field type and value must match
+95	18805	6	equip	values	1	169	objects.0.values.field_8	exact_field	18	2	field type and value must match
+95	18805	7	equip	values	0	169	objects.0.values.field_510	exact_field	131	10	field type and value must match
+95	18805	8	equip	values	0	169	objects.0.values.field_8	exact_field	18	2	field type and value must match
+95	18805	9	cast	cast	0	305	packet	missing_packet	305	—	packets must align by opcode and mapped subject GUID in stream order
+95	18805	10	cast	cast	1	304	packet	missing_packet	304	—	packets must align by opcode and mapped subject GUID in stream order
+95	18805	11	cast	cast	2	306	packet	missing_packet	306	—	packets must align by opcode and mapped subject GUID in stream order
+95	18805	12	cast	execute	0	588	packet	missing_packet	588	—	packets must align by opcode and mapped subject GUID in stream order
+95	18805	13	cast	healing	0	336	packet	missing_packet	336	—	packets must align by opcode and mapped subject GUID in stream order
+95	18805	14	cast	values	0	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+97	18497	1	cast	cast	0	305	cast_item	guid_bijection	4611686018427387935	2	GUID mapping must preserve type and be one-to-one; zero maps only to zero
+97	18497	2	cast	cast	2	306	cast_item	guid_bijection	4611686018427387935	2	GUID mapping must preserve type and be one-to-one; zero maps only to zero
+98	7931	1	cast	cast	0	305	cast_item	guid_bijection	4611686018427387951	2	GUID mapping must preserve type and be one-to-one; zero maps only to zero
+98	7931	2	cast	cast	2	306	cast_item	guid_bijection	4611686018427387951	2	GUID mapping must preserve type and be one-to-one; zero maps only to zero
+99	20709	1	cast	malformed	37	588	packet	packet_decode	—	588	declared packet could not be decoded
+99	20709	2	cast	cast	0	305	cast_item	guid_bijection	4611686018427387919	2	GUID mapping must preserve type and be one-to-one; zero maps only to zero
+99	20709	3	cast	cast	0	305	targets.flags	exact_field	16	0	field type and value must match
+99	20709	4	cast	cast	0	305	targets.item	field_shape	4611686018427387920	—	field is missing or extra
+99	20709	5	cast	cast	2	306	cast_item	guid_bijection	4611686018427387919	2	GUID mapping must preserve type and be one-to-one; zero maps only to zero
+99	20709	6	cast	cast	2	306	hits.0	list_shape	—	2	list item is missing or extra
+99	20709	7	cast	cast	2	306	targets.flags	exact_field	16	0	field type and value must match
+99	20709	8	cast	cast	2	306	targets.item	field_shape	4611686018427387920	—	field is missing or extra
+99	20709	9	cast	op_352	0	352	items.0	list_shape	"{""count"":1,""display"":28475,""entry"":15936,""random_property"":860,""slot"":0,""slot_type"":0,""unknown"":0}"	—	list item is missing or extra
+100	10600	1	refuse_seated	unexpected	31	305	packet	unexpected_packet	—	305	opcode is undeclared in this checkpoint
+100	10600	2	refuse_seated	unexpected	33	306	packet	unexpected_packet	—	306	opcode is undeclared in this checkpoint
+100	10600	3	refuse_seated	unexpected	39	306	packet	unexpected_packet	—	306	opcode is undeclared in this checkpoint
+100	10600	4	refuse_seated	refuse_seated	0	304	reason	field_shape	62	—	field is missing or extra
+100	10600	5	refuse_seated	refuse_seated	0	304	result	exact_field	2	0	field type and value must match
+100	10600	6	refuse_seated	op_377	0	377	packet	extra_packet	—	377	packets must align by opcode and mapped subject GUID in stream order
+100	10600	7	refuse_seated	op_532	0	532	packet	extra_packet	—	532	packets must align by opcode and mapped subject GUID in stream order
+100	10600	8	refuse_seated	op_588	0	588	packet	extra_packet	—	588	packets must align by opcode and mapped subject GUID in stream order
+100	10600	9	refuse_seated	values	0	169	packet	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	10	refuse_seated	values	0	169	objects.0.values.field_101	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	11	refuse_seated	values	1	169	objects.0.values.field_101	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	12	refuse_seated	values	0	169	objects.0.values.field_1190	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	13	refuse_seated	values	0	169	objects.0.values.field_158	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	14	refuse_seated	values	0	169	objects.0.values.field_23	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	15	refuse_seated	values	0	169	objects.0.values.field_47	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	16	refuse_seated	values	1	169	objects.0.values.field_47	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	17	refuse_seated	values	0	169	objects.0.values.field_6	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	18	refuse_seated	values	0	169	objects.0.values.field_7	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	19	refuse_seated	values	0	169	objects.0.values.field_95	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	20	refuse_seated	values	1	169	objects.0.values.field_95	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	21	cast	op_170	0	170	packet	extra_packet	—	170	packets must align by opcode and mapped subject GUID in stream order
+100	10600	22	cast	op_306	0	306	targets.destination	field_shape	"{""x"":16000.0,""y"":-15100.0,""z"":502.3609924316406}"	—	field is missing or extra
+100	10600	23	cast	op_306	0	306	targets.flags	exact_field	64	0	field type and value must match
+100	10600	24	cast	op_306	1	306	targets.flags	exact_field	2	0	field type and value must match
+100	10600	25	cast	op_306	1	306	targets.unit	field_shape	17379391087315297991	—	field is missing or extra
+100	10600	26	cast	op_377	0	377	packet	extra_packet	—	377	packets must align by opcode and mapped subject GUID in stream order
+100	10600	27	cast	op_533	0	533	packet	extra_packet	—	533	packets must align by opcode and mapped subject GUID in stream order
+100	10600	28	cast	values	0	169	objects.0.movement.flags	exact_field	256	0	field type and value must match
+100	10600	29	cast	values	0	169	objects.0.movement.timestamp	exact_field	54085	0	field type and value must match
+100	10600	30	cast	values	0	169	objects.0.values.field_0	exact_field	738502343	742391830	field type and value must match
+100	10600	31	cast	values	0	169	objects.0.values.field_12	exact_field	6	2	field type and value must match
+100	10600	32	cast	values	0	169	objects.0.values.field_14	exact_field	6	2	field type and value must match
+100	10600	33	cast	values	0	169	objects.0.values.field_150	field_shape	129	—	field is missing or extra
+100	10600	34	cast	values	0	169	objects.0.values.field_151	field_shape	94	—	field is missing or extra
+100	10600	35	cast	values	0	169	objects.0.values.field_152	field_shape	241	—	field is missing or extra
+100	10600	36	cast	values	0	169	objects.0.values.field_153	field_shape	48	—	field is missing or extra
+100	10600	37	cast	values	0	169	objects.0.values.field_154	field_shape	76	—	field is missing or extra
+100	10600	38	cast	values	0	169	objects.0.values.field_163	field_shape	1485	—	field is missing or extra
+100	10600	39	cast	values	0	169	objects.0.values.field_164	exact_field	4097	1	field type and value must match
+100	10600	40	cast	values	0	169	objects.0.values.field_101	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	41	cast	values	1	169	objects.0.values.field_101	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	42	cast	values	3	169	objects.0.values.field_101	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	43	cast	values	0	169	objects.0.values.field_1190	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	44	cast	values	0	169	objects.0.values.field_158	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	45	cast	values	0	169	objects.0.values.field_23	exact_field	2425	2305	field type and value must match
+100	10600	46	cast	values	1	169	objects.0.values.field_23	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	47	cast	values	2	169	objects.0.values.field_23	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	48	cast	values	3	169	objects.0.values.field_23	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	49	cast	values	1	169	objects.0.values.field_23	exact_field	2462	2453	field type and value must match
+100	10600	50	cast	values	2	169	objects.0.values.field_23	exact_field	2499	2490	field type and value must match
+100	10600	51	cast	values	3	169	objects.0.values.field_23	exact_field	2536	2527	field type and value must match
+100	10600	52	cast	values	0	169	objects.0.values.field_47	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	53	cast	values	1	169	objects.0.values.field_47	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	54	cast	values	3	169	objects.0.values.field_47	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	55	cast	values	0	169	objects.0.values.field_6	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	56	cast	values	0	169	objects.0.values.field_7	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	57	cast	values	0	169	objects.0.values.field_95	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	58	cast	values	1	169	objects.0.values.field_95	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	59	cast	values	3	169	objects.0.values.field_95	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+100	10600	60	property	projection		169	6	client_view_consistency			client has 742391809, fresh projection has 0
+100	10600	61	property	projection		169	6	client_view_consistency			client has 742391830, fresh projection has 0
+100	10600	62	property	projection		169	7	client_view_consistency			client has 4046454813, fresh projection has 0
+100	10600	63	property	projection		169	146	client_view_consistency			client has 10600, fresh projection has 0
+100	10600	64	property	projection		169	146	client_view_consistency			client has 10600, fresh projection has 0
