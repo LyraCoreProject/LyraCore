@@ -60,12 +60,12 @@ fn write_vitals(ctx: &ReducerContext, unit_guid: u64, changes: super::AuraProjec
     if !e.is_player() {
         let (health, max_health, power, max_power) = (e.health, e.max_health, e.power, e.max_power);
         if crate::creatures::refold_pet_pools(ctx, &mut e) {
-            if changes.pet_health_percent && !e.dead && health > 0 && max_health != e.max_health {
+            if changes.health_percent && !e.dead && health > 0 && max_health != e.max_health {
                 e.health = scaled_pool(health, max_health, e.max_health).max(1);
             }
-            if changes.pet_power_percent && !e.dead && max_power != e.max_power {
+            if changes.power_percent && !e.dead && max_power != e.max_power {
                 e.power = scaled_pool(power, max_power, e.max_power);
-            } else if changes.pet_power_flat {
+            } else if changes.power_flat {
                 let delta = i64::from(e.max_power) - i64::from(max_power);
                 e.power = (i64::from(power) + delta).clamp(0, i64::from(e.max_power)) as u32;
             }
@@ -78,17 +78,19 @@ fn write_vitals(ctx: &ReducerContext, unit_guid: u64, changes: super::AuraProjec
         crate::modifiers::VITALS_STATS.map(|stat| crate::modifiers::effective_stat(ctx, &e, stat));
     let gear = |which| crate::items::equipped_stat_bonus(ctx, unit_guid, which);
 
+    let (hp, mp) = crate::stats::player_pools(ctx, &e);
     let new_max_health = crate::stats::effective_max_health(
         ctx,
         &e,
         crate::stats::max_health_for(ctx, race, class, e.level),
         stamina,
+        &hp,
     );
 
     let is_mana = lyracore_shared::packing::power_type::for_class(class)
         == lyracore_shared::packing::power_type::MANA;
     let own = e.own_pool();
-    let new_max_power = if is_mana {
+    let base_power = if is_mana {
         add_flat_pool_bonus(
             rederive_pool(
                 crate::stats::max_power_for(ctx, race, class, e.level),
@@ -99,19 +101,36 @@ fn write_vitals(ctx: &ReducerContext, unit_guid: u64, changes: super::AuraProjec
             gear(crate::items::EquipStat::Mana),
         )
     } else {
-        own.max
+        crate::world::power_pool::physical_pool_max(own.power_type)
     };
+    let new_max_power = mp.maximum(base_power, 0.0);
 
     if new_max_health == e.max_health && new_max_power == own.max && new_spirit == e.spirit {
         return;
     }
 
-    if changes.endurance {
+    if changes.bear_health_delta != 0 && !e.dead {
+        let fraction = e.health as f32 / e.max_health.max(1) as f32;
+        e.health = (e
+            .max_health
+            .saturating_add_signed(changes.bear_health_delta) as f32
+            * fraction)
+            .ceil() as u32;
+    } else if changes.health_percent {
         e.health = endurance_health(e.health, e.max_health, new_max_health);
     }
     e.max_health = new_max_health;
     e.health = e.health.min(new_max_health);
-    e.set_own_pool(own.current.min(new_max_power), new_max_power);
+    let power = if changes.power_percent && !e.dead && own.max != new_max_power {
+        scaled_pool(own.current, own.max, new_max_power)
+    } else if changes.power_flat && own.max != new_max_power {
+        own.current
+            .min(new_max_power)
+            .saturating_add_signed(changes.power_delta)
+    } else {
+        own.current
+    };
+    e.set_own_pool(power.min(new_max_power), new_max_power);
     e.spirit = new_spirit;
     e.update(ctx);
 }

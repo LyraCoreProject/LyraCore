@@ -2533,6 +2533,7 @@ fn place_aura_with_dr(
     source_behavior::finish_aura_apply(ctx, hdr, caster_guid, target_guid);
 
     crate::spell::AuraProjections::for_effect(hdr.spell_id, e.kind, e.p0, eff_p1)
+        .with_delta(hdr.spell_id, eff_p1, if refreshing { 0 } else { points })
         .refresh(ctx, target_guid);
 
     if !refreshing && crate::spell::temporary_health(hdr.spell_id, e.kind) {
