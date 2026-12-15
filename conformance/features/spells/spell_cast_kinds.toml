@@ -5,6 +5,7 @@ scope = "Cheat Death checks the health crossing on each damaging tick. Direct ma
 requests = []
 replies = []
 dependencies = []
+known_gaps = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = [
   "block_both_strikes",
