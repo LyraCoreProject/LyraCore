@@ -128,6 +128,17 @@ pub(super) fn loads(
             }
         }
         if rule == 3 || members.iter().any(|(spell, _)| selected.contains(spell)) {
+            // Group 1062 lists 9884 at both positions 5 and 6. Stacking groups
+            // ignore rank, but the Module keys a membership by (group, spell).
+            members.sort_unstable();
+            if rule == 0 {
+                members.dedup_by_key(|(spell, _)| *spell);
+            } else {
+                anyhow::ensure!(
+                    !members.windows(2).any(|pair| pair[0].0 == pair[1].0),
+                    "spell group {group} has conflicting ranks for one spell"
+                );
+            }
             groups_written.add(group, rule, &members);
         }
     }
@@ -315,6 +326,32 @@ mod tests {
             crate::load::loaded_text(&loads, "game_spell_group_rule"),
             ["group_id=1007,rule=1,rank_is_comparable=false"]
         );
+    }
+
+    #[test]
+    fn repeated_positions_in_a_stacking_group_emit_one_membership() {
+        let source = |rule: u8| {
+            crate::world_source::fixture_sql(&format!(
+            "CREATE TABLE spell_elixir(entry INTEGER PRIMARY KEY, mask INTEGER, build_min INTEGER, build_max INTEGER);
+             CREATE TABLE spell_group(group_id INTEGER, group_spell_id INTEGER, spell_id INTEGER, build_min INTEGER, build_max INTEGER, PRIMARY KEY (group_id, group_spell_id, spell_id));
+             INSERT INTO spell_group VALUES (1062,5,9884,0,5875), (1062,6,9884,0,5875);
+             CREATE TABLE spell_group_stack_rules(group_id INTEGER, build INTEGER, stack_rule INTEGER, PRIMARY KEY (group_id, build));
+             INSERT INTO spell_group_stack_rules VALUES (1062,0,{rule});",
+        ))
+        };
+        let rows = SpellRows {
+            effects: vec![GameSpellEffect {
+                kind: A_MOD_STAT,
+                ..blank_effect(9884, 0)
+            }],
+            ..Default::default()
+        };
+        let plan = loads(&source(0), &[], &rows).unwrap();
+        assert_eq!(
+            crate::load::loaded_text(&plan, "game_spell_group"),
+            ["id=4561255278236,group_id=1062,spell_id=9884,power_rank=6"]
+        );
+        assert!(loads(&source(3), &[], &rows).is_err());
     }
 
     #[test]
