@@ -2483,8 +2483,17 @@ path = "module/tests/conformance/cast_rules.rs"
 function = "stoneclaw_names_the_summon_point_and_pulses_on_the_first_update"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "A triggered cast with no visible launch loses the single miss report when every selected unit avoids it."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "launch_cast"
-evidence = "vmangos d9173eca Spell.cpp:4529-4535,4692-4719 and Server/Packets/Spell.cpp SpellLogMiss::AppendBodyTo."
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/combat.rs"
+function = "spell_log_miss_writes_one_full_count_and_keeps_each_targets_reason"
+rung = "codec"
+
+[[tests]]
+path = "module/src/native/spell.rs"
+function = "an_invisible_cast_reports_only_a_nonempty_list_of_pure_misses"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/school_immunity.rs"
+function = "a_hidden_trigger_against_an_immune_wolf_reports_the_miss_to_its_caster"
+rung = "durable_module"

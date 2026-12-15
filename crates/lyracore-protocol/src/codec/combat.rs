@@ -519,13 +519,20 @@ pub fn build_spell_log_miss(
     target_guid: u64,
     miss_info: u8,
 ) -> Vec<u8> {
-    let mut body = Vec::with_capacity(26);
+    build_spell_log_misses(caster_guid, spell_id, &[(target_guid, miss_info)])
+}
+
+/// SpellLogMiss::AppendBodyTo uses full GUIDs and a u32 count, unlike SPELL_GO.
+pub fn build_spell_log_misses(caster_guid: u64, spell_id: u32, misses: &[(u64, u8)]) -> Vec<u8> {
+    let mut body = Vec::with_capacity(17 + 9 * misses.len());
     body.extend_from_slice(&spell_id.to_le_bytes());
     body.extend_from_slice(&caster_guid.to_le_bytes());
     body.push(0);
-    body.extend_from_slice(&1u32.to_le_bytes());
-    body.extend_from_slice(&target_guid.to_le_bytes());
-    body.push(miss_info);
+    body.extend_from_slice(&(misses.len() as u32).to_le_bytes());
+    for &(target, reason) in misses {
+        body.extend_from_slice(&target.to_le_bytes());
+        body.push(reason);
+    }
     body
 }
 
@@ -1052,6 +1059,18 @@ mod tests {
             .write_into_vec(&mut go)
             .unwrap();
         assert_eq!(&go[8..10], &[0, 1]);
+    }
+
+    #[test]
+    fn spell_log_miss_writes_one_full_count_and_keeps_each_targets_reason() {
+        let body = build_spell_log_misses(11, 42, &[(19, 7), (3, 11)]);
+        assert_eq!(
+            body,
+            [
+                42, 0, 0, 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 19, 0, 0, 0, 0, 0, 0, 0, 7, 3,
+                0, 0, 0, 0, 0, 0, 0, 11
+            ]
+        );
     }
 
     #[test]

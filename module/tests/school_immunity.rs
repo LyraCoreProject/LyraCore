@@ -1322,3 +1322,46 @@ fn health(standalone: &Standalone, guid: u64) -> u32 {
         .parse()
         .unwrap()
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_hidden_trigger_against_an_immune_wolf_reports_the_miss_to_its_caster() {
+    use lyracore_shared::spell::taxonomy::{CAST_FLAG_ALWAYS_HIT, E_TRIGGER};
+    let mut shard = Standalone::start("school-immunity-invisible-trigger");
+    let wolf = stage(&mut shard);
+    hostile_factions(&shard, &[wolf]);
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([42])).unwrap();
+    wire.call("debug_native_enter_world", json!([PLAYER]))
+        .unwrap();
+    insert_frostbolt(&shard);
+    set_template_school_immunity(&shard, FROST);
+    insert_spell(
+        &shard,
+        DEBUFF_FIXTURE,
+        &[
+            ("school_mask", &SHADOW),
+            ("range_yd", &30),
+            ("is_negative", &true),
+            ("cast_flags", &CAST_FLAG_ALWAYS_HIT),
+        ],
+        &[
+            ("kind", &E_TRIGGER),
+            ("target", &T_TARGET_ENEMY),
+            ("trigger_spell", &FROSTBOLT_FIXTURE),
+        ],
+    );
+    wire.drain_packets();
+    let parent = cast_go(&shard, DEBUFF_FIXTURE, wolf);
+    assert_eq!(parent["miss_info"], MISS_NONE);
+    let expected =
+        lyracore_protocol::codec::build_spell_log_miss(PLAYER, FROSTBOLT_FIXTURE, wolf, 7);
+    let found = |p: &NativePacket| p.opcode == Some(0x24b) && p.body == expected;
+    let deadline = Instant::now() + PACKET_WAIT;
+    let mut packets = wire.wait_for_packets(Duration::from_secs(1)).unwrap();
+    while !packets.iter().any(found) && Instant::now() < deadline {
+        packets.extend(wire.wait_for_packets(Duration::from_secs(1)).unwrap());
+    }
+    assert_eq!(packets.iter().filter(|p| found(p)).count(), 1);
+    assert_eq!(health(&shard, wolf), WOLF_HEALTH);
+}
