@@ -955,3 +955,35 @@ fn hostile_caster(shard: &Standalone) -> u64 {
     set_faction(shard, enemy, hostile);
     enemy
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn switching_paladin_auras_removes_its_copies_and_keeps_the_other_paladins_aura() {
+    let shard = stage("paladin-aura-party");
+    let other = character(&shard, "Other", 5.0);
+    group(&shard, &[CHARACTER, other]);
+    for spell in [PARTY_AURA, LOW_RANK, TIMED_AURA] {
+        shard.assert_sql(&format!(
+            "UPDATE game_spell SET family_name = 10 WHERE spell_id = {spell}"
+        ));
+    }
+    cast(&shard, CHARACTER, PARTY_AURA);
+    cast(&shard, other, LOW_RANK);
+    pass(&shard);
+    let retained = (LOW_RANK, other, LOW_RANK_POINTS);
+    for member in [CHARACTER, other] {
+        assert_eq!(
+            auras(&shard, member),
+            vec![(PARTY_AURA, CHARACTER, PARTY_AURA_POINTS), retained]
+        );
+    }
+    cast(&shard, CHARACTER, TIMED_AURA);
+    assert_eq!(auras(&shard, other), vec![retained]);
+    pass(&shard);
+    for member in [CHARACTER, other] {
+        assert_eq!(
+            auras(&shard, member),
+            vec![retained, (TIMED_AURA, CHARACTER, PARTY_AURA_POINTS)]
+        );
+    }
+}
