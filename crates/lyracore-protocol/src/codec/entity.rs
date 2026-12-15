@@ -79,8 +79,8 @@ pub struct EntityView {
     pub sheet_ranged_ap_modifiers: u32,
     pub sheet_ap_multiplier: f32,
     pub sheet_ranged_ap_multiplier: f32,
-    pub sheet_dmg_min: u32,
-    pub sheet_dmg_max: u32,
+    pub sheet_dmg_min: f32,
+    pub sheet_dmg_max: f32,
     pub sheet_ranged_ap: i32,
     pub sheet_ranged_dmg_min: f32,
     pub sheet_ranged_dmg_max: f32,
@@ -591,8 +591,8 @@ fn set_character_fields(
             .set_u32(idx::UNIT_STAT0 + 4, entity.spirit)
             .set_u32(idx::UNIT_ATTACK_POWER, entity.sheet_ap_base as u32)
             .set_u32(idx::UNIT_ATTACK_POWER_MODS, entity.sheet_ap_modifiers)
-            .set_f32(idx::UNIT_MINDAMAGE, entity.sheet_dmg_min as f32)
-            .set_f32(idx::UNIT_MAXDAMAGE, entity.sheet_dmg_max as f32)
+            .set_f32(idx::UNIT_MINDAMAGE, entity.sheet_dmg_min)
+            .set_f32(idx::UNIT_MAXDAMAGE, entity.sheet_dmg_max)
             .set_u32(idx::UNIT_RANGED_ATTACK_POWER, entity.sheet_ranged_ap as u32)
             .set_u32(
                 idx::UNIT_RANGED_ATTACK_POWER_MODS,

@@ -38,6 +38,8 @@ fn deliver(ctx: &ReducerContext, caster: u64, audience: EventAudience, packet: P
 pub(crate) enum GoDelivery {
     /// The event itself.
     Pending,
+    /// Timed item casts announce the item before the launch can spend it.
+    ItemStart(u64),
     /// The launch path delivered it separately.
     Sent,
     Strike {
@@ -189,6 +191,10 @@ pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery:
         refresh_cast_target(ctx, event.caster_guid);
     }
     let (launched, context) = match delivery {
+        GoDelivery::ItemStart(item) => {
+            let packet = spell_start(event, projectile(ctx, event), Some(item));
+            return deliver(ctx, event.caster_guid, EventAudience::Everyone, packet);
+        }
         GoDelivery::Pending => (false, Default::default()),
         GoDelivery::Sent => (true, Default::default()),
         GoDelivery::Strike { context, launched } => (launched, context),
@@ -218,7 +224,15 @@ pub(crate) fn cast_launch(
     triggered: bool,
     reflect_result: u8,
 ) {
-    if let Some(go) = prepare_launch(ctx, launch, ground_point, units, triggered, reflect_result) {
+    if let Some(go) = prepare_launch(
+        ctx,
+        launch,
+        ground_point,
+        units,
+        triggered,
+        reflect_result,
+        None,
+    ) {
         go.send(ctx);
     }
 }
@@ -239,6 +253,7 @@ pub(crate) fn prepare_launch(
     units: &[(u64, u8)],
     triggered: bool,
     reflect_result: u8,
+    cast_item: Option<u64>,
 ) -> Option<PreparedGo> {
     if ctx.db.game_native_player().count() == 0 {
         return None;
@@ -266,7 +281,7 @@ pub(crate) fn prepare_launch(
         }
     };
     let ammo = projectile(ctx, launch);
-    let mut packets = launch_messages(launch, ammo, go_targets, triggered);
+    let mut packets = launch_messages(launch, ammo, go_targets, triggered, cast_item);
     // START and CAST_RESULT always precede effects. GO is the last launch packet.
     let (_, go) = packets.pop()?;
     for (audience, packet) in packets {
@@ -704,21 +719,11 @@ fn cast_event_messages(
         return out;
     }
     if kind == SpellCastEventKind::Start {
-        let start = codec::build_spell_start(
-            row.caster_guid,
-            row.spell_id,
-            row.cast_time_ms,
-            row.target_guid,
-            ammo,
-        );
-        out.push((
-            EventAudience::Everyone,
-            message(ServerOpcodeMessage::SMSG_SPELL_START(Box::new(start))),
-        ));
+        out.push((EventAudience::Everyone, spell_start(row, ammo, None)));
         return out;
     }
     if let Some(go_targets) = launch {
-        out.extend(launch_messages(row, ammo, go_targets, false));
+        out.extend(launch_messages(row, ammo, go_targets, false, None));
     }
     // vmangos sends a queued strike's swing after its GO and before its damage log.
     out.extend(strike_swing(row, context).map(|packet| (EventAudience::Everyone, packet)));
@@ -814,11 +819,27 @@ pub(crate) fn energize_at_impact(
     );
 }
 
+// Spell::SendSpellStart and SendSpellGo put the casting item before the unit GUID.
+fn spell_start(row: &SpellCastEvent, ammo: Option<(u32, u32)>, cast_item: Option<u64>) -> Packet {
+    let mut start = codec::build_spell_start(
+        row.caster_guid,
+        row.spell_id,
+        row.cast_time_ms,
+        row.target_guid,
+        ammo,
+    );
+    if let Some(item) = cast_item {
+        start.cast_item = Guid::new(item);
+    }
+    message(ServerOpcodeMessage::SMSG_SPELL_START(Box::new(start)))
+}
+
 fn launch_messages(
     row: &SpellCastEvent,
     ammo: Option<(u32, u32)>,
     go_targets: GoTargets,
     triggered: bool,
+    cast_item: Option<u64>,
 ) -> Vec<(EventAudience, Packet)> {
     let mut out = Vec::new();
     // A client-initiated cast's own handler already sent its caster START and CAST_RESULT.
@@ -828,15 +849,10 @@ fn launch_messages(
         EventAudience::Everyone
     };
     if !row.is_completion && !triggered {
-        let start =
-            codec::build_spell_start(row.caster_guid, row.spell_id, 0, row.target_guid, ammo);
-        out.push((
-            start_audience,
-            message(ServerOpcodeMessage::SMSG_SPELL_START(Box::new(start))),
-        ));
+        out.push((start_audience, spell_start(row, ammo, cast_item)));
     }
-    // Timed completions need caster-only CAST_RESULT before GO; instant casts already sent it.
-    if row.is_completion && !row.client_initiated {
+    // CMSG_CAST_SPELL sends its own instant result. CMSG_USE_ITEM relies on the launch.
+    if !row.client_initiated && !triggered && (row.is_completion || cast_item.is_some()) {
         out.push((
             EventAudience::Source,
             Packet {
@@ -852,6 +868,9 @@ fn launch_messages(
     };
     // DuelHandler casts Beg on the loser with an explicit unit target.
     let mut go = spell_go(row, ammo, go_targets);
+    if let Some(item) = cast_item {
+        go.cast_item = Guid::new(item);
+    }
     if triggered && row.spell_id == crate::duel::BEG_SPELL && row.target_guid == row.caster_guid {
         go.targets = codec::explicit_unit_targets(row.caster_guid);
     }
@@ -1261,6 +1280,26 @@ mod tests {
     }
 
     #[test]
+    fn instant_item_cast_names_the_item_and_acknowledges_the_player_before_go() {
+        let item = 0x4000_0000_0000_0021;
+        let packets = launch_messages(&event(), None, GoTargets::Unit, false, Some(item));
+        let [(EventAudience::Everyone, start), (EventAudience::Source, result), (EventAudience::Everyone, go)] =
+            packets.as_slice()
+        else {
+            panic!("expected START, private result and GO");
+        };
+        assert_eq!(
+            [start.opcode, result.opcode, go.opcode],
+            [0x131, 0x130, 0x132]
+        );
+        assert_eq!(result.body, codec::build_cast_result_ok(event().spell_id));
+        for spell in [start, go] {
+            // Packed item 0x4000000000000021, then packed Character 1.
+            assert_eq!(&spell.body[..5], &[0x81, 0x21, 0x40, 1, 1]);
+        }
+    }
+
+    #[test]
     fn felsteed_nightmare_reaches_rider_and_observers_with_unit_and_destination() {
         let mut row = event();
         row.caster_guid = 22;
@@ -1272,6 +1311,7 @@ mod tests {
             None,
             GoTargets::UnitArea((14900.0, 14500.0, 500.0)),
             true,
+            None,
         );
         let [(EventAudience::Everyone, packet)] = packets.as_slice() else {
             panic!("expected one broadcast")
@@ -1294,7 +1334,7 @@ mod tests {
             reflect_result: crate::spell::CAST_MISS_NONE,
             ground_point: None,
         };
-        let packets = launch_messages(&row, None, targets, true);
+        let packets = launch_messages(&row, None, targets, true, None);
         assert_eq!(packets.len(), 1);
         assert_eq!(packets[0].1.opcode, 0x0132);
         assert!(matches!(packets[0].0, EventAudience::Everyone));
@@ -1303,7 +1343,7 @@ mod tests {
 
     #[test]
     fn a_visible_triggered_cast_sends_go_without_start() {
-        let packets = launch_messages(&event(), None, GoTargets::Unit, true);
+        let packets = launch_messages(&event(), None, GoTargets::Unit, true, None);
         assert_eq!(packets.len(), 1);
         assert_eq!(packets[0].1.opcode, 0x0132, "SMSG_SPELL_GO");
         assert!(matches!(packets[0].0, EventAudience::Everyone));
@@ -1362,7 +1402,7 @@ mod tests {
             reflect_result: crate::spell::CAST_MISS_IMMUNE,
             ground_point: Some(point),
         };
-        let packets = launch_messages(&row, None, targets, true);
+        let packets = launch_messages(&row, None, targets, true, None);
         let go = &packets[0].1.body;
         assert_eq!(go[10], 1);
         assert_eq!(&go[11..19], &8u64.to_le_bytes());
@@ -1392,7 +1432,7 @@ mod tests {
                 reflect_result: result,
                 ground_point: None,
             };
-            let packets = launch_messages(&row, None, targets, true);
+            let packets = launch_messages(&row, None, targets, true, None);
             let go = &packets.last().unwrap().1.body;
             assert_eq!(go[19], 3);
             assert_eq!(&go[28..30], &[11, result]);

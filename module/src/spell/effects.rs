@@ -147,7 +147,10 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
 
     let ap_base = crate::combat::base_melee_attack_power(ctx, &e, eff_str, eff_agi) as u32;
     let ap_mods = crate::modifiers::combat_field_bonus(ctx, unit_guid, COMBAT_ATTACK_POWER);
-    let (dmg_min, dmg_max) = crate::combat::swing_range_ctx(ctx, &e);
+    let [dmg_min, dmg_max] = crate::combat::main_hand_sheet(ctx, &e);
+    let min_fraction = dmg_min.fract();
+    let max_fraction = dmg_max.fract();
+    let (dmg_min, dmg_max) = (dmg_min as u32, dmg_max as u32);
     let ap_modifiers = crate::combat::attack_power_modifiers(ctx, unit_guid, COMBAT_ATTACK_POWER);
     // Priest, mage and warlock ignore ranged AP modifiers.
     let ranged_ap_modifiers = if crate::combat::is_wand_user(e.class()) {
@@ -194,6 +197,8 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
         && ranged_ap_modifiers == e.sheet_ranged_ap_modifiers
         && dmg_min == e.sheet_dmg_min
         && dmg_max == e.sheet_dmg_max
+        && min_fraction == e.sheet_dmg_min_fraction
+        && max_fraction == e.sheet_dmg_max_fraction
         && track_resources == e.sheet_track_resources
         && block_pct == e.sheet_block_pct
         && dodge_pct == e.sheet_dodge_pct
@@ -223,6 +228,8 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
     e.sheet_ranged_ap_modifiers = ranged_ap_modifiers;
     e.sheet_dmg_min = dmg_min;
     e.sheet_dmg_max = dmg_max;
+    e.sheet_dmg_min_fraction = min_fraction;
+    e.sheet_dmg_max_fraction = max_fraction;
     e.sheet_track_resources = track_resources;
     e.sheet_block_pct = block_pct;
     e.sheet_dodge_pct = dodge_pct;

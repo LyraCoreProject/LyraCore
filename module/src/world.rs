@@ -343,6 +343,11 @@ pub struct WorldEntity {
     pub sheet_dodge_pct: f32,
     #[default(0.0f32)]
     pub sheet_parry_pct: f32,
+    // Keep the published whole damage columns readable by older consumers.
+    #[default(0.0f32)]
+    pub sheet_dmg_min_fraction: f32,
+    #[default(0.0f32)]
+    pub sheet_dmg_max_fraction: f32,
 }
 
 impl WorldEntity {
@@ -470,6 +475,8 @@ impl WorldEntity {
             reserve_max_power: 0,
             sheet_dmg_min: 0,
             sheet_dmg_max: 0,
+            sheet_dmg_min_fraction: 0.0,
+            sheet_dmg_max_fraction: 0.0,
             sheet_crit_bp: 0,
             bank_bag_slots: 0,
             mount_display_id: 0,
