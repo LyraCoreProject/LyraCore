@@ -1298,6 +1298,10 @@ fn picking_a_chest_opens_its_loot_window_without_a_second_use() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn picking_a_lockbox_above_the_rogues_skill_is_refused() {
     let mut stage = stage("item-loot-pick-lock-low");
+    // Keep a power tick out of the exact refusal packet window.
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
     let (lockbox, slot) = stage.lockbox(64);
 
     assert!(stage.pick(lockbox).contains(&cast_refused(LOW_CASTLEVEL)));
