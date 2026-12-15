@@ -254,3 +254,9 @@ description = "Ordinary world ports can leave a live pet on its previous map."
 path = "module/src/world.rs"
 symbol = "relocate"
 evidence = "vmangos d9173eca Player.cpp:2045-2048,20910-20938 temporarily unsummons pets on every map change."
+
+[[known_gaps]]
+description = "Logout loses the current permanent summoned pet."
+path = "module/src/character.rs"
+symbol = "finish_logout"
+evidence = "vmangos d9173eca WorldSession.cpp:782 saves the current pet and CharacterHandler.cpp:655 loads it. Pet.cpp:191-202 excludes temporary summons."
