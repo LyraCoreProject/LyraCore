@@ -753,6 +753,16 @@ fn swap(ctx: &ReducerContext, guid: u64, from: (u8, u8), to: (u8, u8)) -> Result
         }
         return Ok(());
     };
+    swap_item(ctx, guid, &item, destination)
+}
+
+fn swap_item(
+    ctx: &ReducerContext,
+    guid: u64,
+    item: &ItemInstance,
+    destination: ItemSlot,
+) -> Result<(), Rollback> {
+    let source = item.address();
     let other = item_in_slot(ctx, guid, destination).map_or(0, |item| item.guid);
     let mut reversed = false;
     super::actor(ctx, guid)
@@ -813,11 +823,13 @@ pub(super) fn receive(
                 .game_item_instance()
                 .guid()
                 .find(c.guid.guid())
-                .filter(|item| item.owner_guid == guid && item.slot != slot)
+                .filter(|item| {
+                    item.owner_guid == guid && !item.address().bank_socket() && item.slot != slot
+                })
             else {
                 return Ok(());
             };
-            [Some(item.address()), Some(slot.into())]
+            return Ok(swap_item(ctx, guid, &item, slot.into())?);
         }
         ClientOpcodeMessage::CMSG_AUTOEQUIP_ITEM(c) => {
             [codec::inventory_address(c.source_bag, c.source_slot), None]
@@ -916,6 +928,7 @@ pub(super) fn receive(
             Box::new(failure),
         ))
     };
+    let mut displaced = None;
     let result = (|| {
         super::actor(ctx, guid).map_err(|_| ItemRefusal::NotRightNow)?;
         let source = slots[0].ok_or(match &message {
@@ -941,7 +954,7 @@ pub(super) fn receive(
                 slots[1].ok_or(ItemRefusal::WrongSlot)?,
             ),
             ClientOpcodeMessage::CMSG_AUTOEQUIP_ITEM(_) => {
-                crate::items::apply_equip_item(ctx, guid, source)?;
+                crate::items::auto_equip(ctx, guid, source, &mut displaced)?;
                 if ctx
                     .db
                     .game_item_instance()
@@ -966,12 +979,6 @@ pub(super) fn receive(
                 }
                 Ok(())
             }
-            ClientOpcodeMessage::CMSG_AUTOEQUIP_ITEM_SLOT(_) => crate::items::apply_item_move(
-                ctx,
-                guid,
-                source,
-                slots[1].ok_or(ItemRefusal::WrongSlot)?,
-            ),
             ClientOpcodeMessage::CMSG_USE_ITEM(c) => {
                 if let Some(item) = item_in_slot(ctx, guid, source)
                     .filter(|item| crate::items::is_carried_slot(item.slot))
@@ -1055,8 +1062,15 @@ pub(super) fn receive(
             _ => Err(ItemRefusal::Internal),
         }
     })();
-    let handled =
-        result.map_err(|reason| Rollback::replies(vec![refusal_packet(reason)], reason.as_tag()));
+    let handled = result.map_err(|reason| {
+        let failure = match displaced {
+            Some(other) => packet(ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(
+                Box::new(codec::build_inventory_refusal(reason, other, item_guids[0])),
+            )),
+            None => refusal_packet(reason),
+        };
+        Rollback::replies(vec![failure], reason.as_tag())
+    });
     Ok(handled?)
 }
 

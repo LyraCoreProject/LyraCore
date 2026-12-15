@@ -7,7 +7,9 @@ use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_protocol::codec;
 use lyracore_shared::constants::npc_flags::BANKER;
 use lyracore_shared::constants::unit_flags::IN_COMBAT;
-use lyracore_shared::spell::taxonomy::{A_CONTROL, A_DISARM, M_STUN, P_MECHANIC, P_NONE, T_SELF};
+use lyracore_shared::spell::taxonomy::{
+    A_CONTROL, A_DISARM, A_FLAG, M_STUN, P_FLAG, P_MECHANIC, P_NONE, T_SELF,
+};
 use serde_json::json;
 use support::{number, ReducerConnection, Standalone};
 
@@ -717,7 +719,7 @@ fn armour_waits_out_combat_and_a_stun_but_a_weapon_does_not_wait_for_combat() {
         "UPDATE game_world_entity SET unit_flags = 0, combat_active = false, combat_until_ms = 0 \
          WHERE guid = 1",
     );
-    control(&shard, A_CONTROL, M_STUN, P_MECHANIC);
+    control(&shard, A_CONTROL, M_STUN, P_MECHANIC, 0);
     assert_eq!(
         refusals(&mut wire, CMSG_AUTOEQUIP_ITEM, vec![INVENTORY, 23]),
         [YOU_ARE_STUNNED]
@@ -762,7 +764,7 @@ fn a_swap_refused_on_the_return_move_names_the_displaced_item_first() {
     assert_eq!(reply[9..17], tunic.to_le_bytes(), "{reply:?}");
 }
 
-fn control(shard: &Standalone, kind: u8, mechanic: i32, parameter_kind: u8) {
+fn control(shard: &Standalone, kind: u8, mechanic: i32, parameter_kind: u8, source: i32) {
     shard.insert_row(
         "game_spell",
         &[
@@ -781,6 +783,7 @@ fn control(shard: &Standalone, kind: u8, mechanic: i32, parameter_kind: u8) {
             ("target", &T_SELF),
             ("p_0", &mechanic),
             ("p_0_kind", &parameter_kind),
+            ("p_1", &source),
         ],
     );
     shard.assert_call("debug_force_cast", &["1", &FIXTURE_CONTROL.to_string()]);
@@ -860,7 +863,7 @@ fn combat_blocks_removing_armour_and_bags_and_disarm_protects_both_sides_of_a_sw
         [0u8; 0]
     );
     grant(&shard, FIXTURE_BLADE, 1);
-    control(&shard, A_DISARM, 0, P_NONE);
+    control(&shard, A_DISARM, 0, P_NONE, 0);
     for body in [swap(MAIN_HAND, 23), swap(23, MAIN_HAND)] {
         assert_eq!(
             refusals(&mut wire, CMSG_SWAP_ITEM, body),
@@ -1373,4 +1376,102 @@ fn auto_bank_prefers_a_matching_bank_bag_and_rejects_the_wrong_family() {
     );
     assert!(refusals(&mut wire, CMSG_AUTOBANK_ITEM, vec![INVENTORY, 23]).is_empty());
     assert_eq!(held(&shard, FIXTURE_BLADE), [(BANK_SLOT, 1)]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn self_bank_requires_command_access_then_clears_feign_and_allows_transfers() {
+    let (shard, mut wire) = stage("bank-command-session");
+    grant(&shard, FIXTURE_BLADE, 1);
+    let blade = item_guid(&shard, 23);
+    shard.assert_call("set_gm_level", &["\"Tester\"", "1"]);
+    control(&shard, A_FLAG, 0, P_FLAG, 66); // SPELL_AURA_FEIGN_DEATH
+    let feigning = || {
+        !shard
+            .query_rows(&format!(
+        "SELECT spell_id FROM game_aura WHERE target_guid = 1 AND spell_id = {FIXTURE_CONTROL}"
+    ))
+            .is_empty()
+    };
+    assert!(feigning());
+    wire.drain_packets();
+    open_bank(&mut wire, 1);
+    assert!(!wire.drain_packets().iter().any(|p| p.opcode == Some(0x1b8)));
+    assert!(feigning());
+    assert_eq!(
+        refusals(&mut wire, CMSG_AUTOBANK_ITEM, vec![INVENTORY, 23]),
+        [TOO_FAR_FROM_BANK]
+    );
+
+    shard.assert_call("set_gm_level", &["\"Tester\"", "2"]);
+    open_bank(&mut wire, 1);
+    assert!(wire
+        .drain_packets()
+        .iter()
+        .any(|p| p.opcode == Some(0x1b8) && p.body == 1u64.to_le_bytes()));
+    assert!(!feigning());
+    assert!(refusals(&mut wire, CMSG_AUTOBANK_ITEM, vec![INVENTORY, 23]).is_empty());
+    assert_eq!(item_guid(&shard, BANK_SLOT), blade);
+    assert!(refusals(
+        &mut wire,
+        CMSG_AUTOSTORE_BANK_ITEM,
+        vec![INVENTORY, BANK_SLOT]
+    )
+    .is_empty());
+    assert_eq!(item_guid(&shard, 23), blade);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn auto_equip_from_a_special_bank_bag_returns_displaced_gear_only_to_the_bank() {
+    let (shard, mut wire) = stage("bank-auto-return");
+    open_bank(&mut wire, spawn_banker(&shard));
+    shard.assert_sql("UPDATE game_world_entity SET bank_bag_slots = 1 WHERE guid = 1");
+    for count in [16, 8] {
+        grant(&shard, FIXTURE_BLADE, u32::from(count));
+        for slot in 23..23 + count {
+            assert!(refusals(&mut wire, CMSG_AUTOBANK_ITEM, vec![INVENTORY, slot]).is_empty());
+        }
+    }
+    grant(&shard, RECRUITS_TUNIC, 1);
+    move_by_sql(&shard, RECRUITS_TUNIC, CHEST);
+    let tunic = item_guid(&shard, CHEST);
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET class = 4, subclass = 1, inventory_type = 5, \
+         bag_family = 1 WHERE entry = {FIXTURE_BLADE}"
+    ));
+    grant(&shard, FIXTURE_BLADE, 1);
+    let blade = item_guid(&shard, 120);
+    let bag = item_guid(&shard, QUIVER);
+    assert!(refusals(
+        &mut wire,
+        CMSG_SWAP_ITEM,
+        vec![INVENTORY, 63, INVENTORY, QUIVER]
+    )
+    .is_empty());
+
+    // GetItemByGuid finds the contents but skips the mounted bank bag itself.
+    let equip = |guid: u64, slot: u8| {
+        let mut body = guid.to_le_bytes().to_vec();
+        body.push(slot);
+        body
+    };
+    assert!(refusals(&mut wire, 0x10f, equip(bag, QUIVER)).is_empty());
+    assert_eq!(held(&shard, FIXTURE_REINS), [(63, 1)]);
+    for (opcode, body, reason, bag_slot) in [
+        (0x10f, equip(blade, CHEST), DOESNT_GO_INTO_BAG, 63),
+        (CMSG_AUTOEQUIP_ITEM, vec![63, 0], BANK_FULL, 0),
+    ] {
+        let mut expected = vec![reason];
+        expected.extend(tunic.to_le_bytes());
+        expected.extend(blade.to_le_bytes());
+        expected.push(bag_slot);
+        assert_eq!(inventory_replies(&mut wire, opcode, body), [expected]);
+        assert_eq!(item_guid(&shard, CHEST), tunic);
+    }
+
+    shard.assert_sql("DELETE FROM game_item_instance WHERE owner_guid = 1 AND slot = 39");
+    assert!(refusals(&mut wire, CMSG_AUTOEQUIP_ITEM, vec![63, 0]).is_empty());
+    assert_eq!(item_guid(&shard, CHEST), blade);
+    assert_eq!(item_guid(&shard, BANK_SLOT), tunic);
 }

@@ -265,8 +265,9 @@ pub(crate) fn focus_position(ctx: &ReducerContext, unit: &WorldEntity) -> Option
 pub(crate) fn view_focus(ctx: &ReducerContext, guid: u64, viewing: bool) {
     if let Some(mut area) = focus(ctx, guid).filter(|area| area.viewing != viewing) {
         area.viewing = viewing;
+        // HandleFarSightOpcode uses ResetView(false) / SetView(..., false).
+        // The client switches its view without changing PLAYER_FARSIGHT.
         ctx.db.game_ground_area().id().update(area);
-        refresh_camera(ctx, guid);
     }
 }
 

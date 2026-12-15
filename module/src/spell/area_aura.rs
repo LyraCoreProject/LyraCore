@@ -97,6 +97,27 @@ pub(crate) fn deleted(ctx: &ReducerContext, aura: &Aura) {
     }
 }
 
+// Spending the final Grounding charge on a party copy also ends its source.
+// Deleting the source withdraws every other copy before the next cast settles.
+pub(super) fn spend_magnet(ctx: &ReducerContext, mut aura: Aura) {
+    match aura.proc_charges {
+        0 => {}
+        1 => {
+            let source = ctx
+                .db
+                .game_area_aura_copy()
+                .aura_id()
+                .find(aura.id)
+                .and_then(|copy| ctx.db.game_aura().id().find(copy.source_aura_id));
+            super::shed_auras(ctx, vec![source.unwrap_or(aura)]);
+        }
+        _ => {
+            aura.proc_charges -= 1;
+            aura.update(ctx);
+        }
+    }
+}
+
 /// Whether an Aura is a copy that its source spread; a Character Transfer leaves copies behind.
 pub(crate) fn is_copy(ctx: &ReducerContext, aura_id: u64) -> bool {
     ctx.db

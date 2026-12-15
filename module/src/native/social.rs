@@ -186,7 +186,8 @@ fn target_online(
 }
 
 fn named(ctx: &ReducerContext, name: &str) -> Option<(u64, u8)> {
-    let local = crate::helpers::character_by_name(ctx, name)
+    let name = super::character::player_name(name)?;
+    let local = crate::helpers::character_by_name(ctx, &name)
         .map(|character| (character.guid, character.race));
     if crate::peer::realm_shard(ctx).is_none() {
         return local;
@@ -199,7 +200,7 @@ fn named(ctx: &ReducerContext, name: &str) -> Option<(u64, u8)> {
         .db
         .game_character_profile()
         .iter()
-        .filter(|profile| !profile.deleted && profile.name.eq_ignore_ascii_case(name))
+        .filter(|profile| !profile.deleted && profile.name.eq_ignore_ascii_case(&name))
     {
         matches.insert(profile.guid, profile.race);
     }
@@ -308,6 +309,8 @@ fn friend_list(
             class: online.as_ref().map_or(0, |online| online.class),
         });
     }
+    // PlayerSocialMap iterates by player GUID, independent of insertion order.
+    friends.sort_unstable_by_key(|friend| friend.guid);
     super::send(
         ctx,
         connection,
@@ -319,7 +322,7 @@ fn friend_list(
 }
 
 fn ignore_list(ctx: &ReducerContext, connection: ConnectionId, owner: u64) -> Result<(), String> {
-    let ignored: Vec<u64> = ctx
+    let mut ignored: Vec<u64> = ctx
         .db
         .game_character_contact()
         .by_owner()
@@ -327,6 +330,7 @@ fn ignore_list(ctx: &ReducerContext, connection: ConnectionId, owner: u64) -> Re
         .filter(|contact| contact.is_ignore)
         .map(|contact| contact.target_guid)
         .collect();
+    ignored.sort_unstable();
     super::send(
         ctx,
         connection,

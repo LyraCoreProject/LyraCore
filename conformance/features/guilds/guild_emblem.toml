@@ -35,3 +35,13 @@ rung = "durable_module"
 path = "module/tests/conformance/tier1.rs"
 function = "guild_emblem_matches_its_golden_trace"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/native_conformance.rs"
+function = "feign_death_blocks_guild_purchases_before_debit"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/native_conformance.rs"
+function = "guild_windows_require_a_nearby_vendor_out_of_combat"
+rung = "durable_module"
