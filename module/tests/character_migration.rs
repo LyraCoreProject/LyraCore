@@ -737,6 +737,7 @@ fn hunter(catalogue: &Catalogue) -> Value {
         "xp": 250,
         "loyalty_level": 4,
         "loyalty_progress": 300,
+        "training_points": 12,
         "happiness": 2_000_000,
         "spells": [],
         "buttons": [],
@@ -811,8 +812,9 @@ fn a_migrated_pet_keeps_its_react_state_its_last_untraining_and_the_spells_and_b
     buttons[4] = button(0, ACT_DISABLED);
     assert_eq!(bar["buttons"], column(&buttons));
     let state = &shard.query_rows(&format!(
-        "SELECT react, untrain_cost FROM game_pet_state WHERE owner_guid = {guid}"
+        "SELECT react, untrain_cost, training_points FROM game_pet_state WHERE owner_guid = {guid}"
     ))[0];
+    assert!(state["training_points"].contains("12"));
     assert_eq!(
         [state["react"].as_str(), state["untrain_cost"].as_str()],
         ["0", "5000"],
