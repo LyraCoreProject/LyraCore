@@ -4244,9 +4244,12 @@ fn apply_character_effect(
             EffectHit::none()
         }
         E_DISMISS_PET => {
-            let pet = crate::creatures::pet_of(ctx, caster_guid).filter(|pet| !pet.dead);
+            let Some(pet) = crate::creatures::pet_of(ctx, caster_guid).filter(|pet| !pet.dead)
+            else {
+                return EffectHit::none();
+            };
             crate::creatures::dismiss_live_pet(ctx, caster_guid);
-            pet.map_or_else(EffectHit::none, |pet| EffectHit::target(102, pet.guid))
+            EffectHit::target(102, pet.guid)
         }
         E_TAME_CREATURE => {
             crate::creatures::tame_effect(ctx, caster_guid, target_guid, e.spell_id);
