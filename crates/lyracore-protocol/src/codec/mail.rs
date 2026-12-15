@@ -168,6 +168,11 @@ pub fn build_mail_take_item_result(
         action: SMSG_SEND_MAIL_RESULT_MailAction::ItemTaken {
             result: match taken {
                 Ok((item, item_count)) => SMSG_SEND_MAIL_RESULT_MailResult::Ok { item, item_count },
+                Err(MailTakeItemError::CantCarryMore) => {
+                    SMSG_SEND_MAIL_RESULT_MailResult::ErrEquipError {
+                        equip_error: u32::from(InventoryResult::CantCarryMoreOfThis.as_int()),
+                    }
+                }
                 Err(MailTakeItemError::BagsFull) => {
                     SMSG_SEND_MAIL_RESULT_MailResult::ErrEquipError {
                         equip_error: u32::from(InventoryResult::InventoryFull.as_int()),
@@ -191,6 +196,7 @@ pub fn build_mail_take_item_result(
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum MailTakeItemError {
+    CantCarryMore,
     BagsFull,
     NotEnoughMoney,
     Other,
@@ -574,6 +580,19 @@ mod tests {
             ),
             other => panic!("expected the ItemTaken action, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn taking_a_duplicate_unique_attachment_reports_the_inventory_limit() {
+        let reply = build_mail_take_item_result(7, Err(MailTakeItemError::CantCarryMore));
+        assert_eq!(
+            reply.action,
+            SMSG_SEND_MAIL_RESULT_MailAction::ItemTaken {
+                result: SMSG_SEND_MAIL_RESULT_MailResult::ErrEquipError {
+                    equip_error: u32::from(InventoryResult::CantCarryMoreOfThis.as_int()),
+                },
+            }
+        );
     }
 
     #[test]

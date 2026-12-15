@@ -10,6 +10,7 @@ use crate::items::{ItemSnapshot, StoreRefusal};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum MailRefusal {
+    CantCarryMore,
     InventoryFull,
     NotEnoughMoney,
     CodNotAffordable,
@@ -35,6 +36,7 @@ impl From<crate::Refusal> for MailRefusal {
 impl From<StoreRefusal> for MailRefusal {
     fn from(refusal: StoreRefusal) -> Self {
         match refusal {
+            StoreRefusal::CantCarryMore => Self::CantCarryMore,
             StoreRefusal::InventoryFull => Self::InventoryFull,
             StoreRefusal::Refused(refusal) => Self::Refused(refusal),
         }
@@ -45,6 +47,9 @@ impl std::fmt::Display for MailRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         use lyracore_shared::mail as text;
         match self {
+            Self::CantCarryMore => {
+                f.write_str(lyracore_shared::item::ItemRefusal::CantCarryMore.as_tag())
+            }
             Self::InventoryFull => text::INVENTORY_FULL.fmt(f),
             Self::NotEnoughMoney => text::NOT_ENOUGH_MONEY.fmt(f),
             Self::CodNotAffordable => text::COD_NOT_AFFORDABLE.fmt(f),
