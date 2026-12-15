@@ -84,7 +84,6 @@ enum Subject {
         create: codec::ObjectCreate,
         always_known: bool,
         quest_object_entry: Option<u32>,
-        follow_up: Option<(u16, Vec<u8>)>,
     },
 }
 
@@ -184,7 +183,6 @@ impl Shown {
                         lyracore_shared::constants::go_type::ELEVATOR
                             | lyracore_shared::constants::go_type::MO_TRANSPORT
                     ),
-                    follow_up: Some(codec::build_gameobject_rotation_values(&view)),
                     create,
                 }
             }
@@ -218,7 +216,6 @@ impl Shown {
                 create: super::transport::create(ctx, guid)?,
                 always_known: true,
                 quest_object_entry: None,
-                follow_up: None,
             },
             _ => return Err("unknown AOI layer".into()),
         };
@@ -355,11 +352,7 @@ impl Shown {
                     super::quest::show_party_log(ctx, unit.entity.guid, viewer);
                 }
             }
-            Subject::Object { follow_up, .. } => {
-                if let Some((opcode, body)) = follow_up {
-                    super::send_raw(ctx, connection, *opcode, body.clone(), false);
-                }
-            }
+            Subject::Object { .. } => {}
         }
         Ok(())
     }
@@ -371,7 +364,6 @@ impl Subject {
             create,
             always_known: false,
             quest_object_entry: None,
-            follow_up: None,
         }
     }
 
