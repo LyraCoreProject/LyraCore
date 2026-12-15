@@ -725,7 +725,7 @@ pub(crate) fn apply_item_use_on(
     player_guid: u64,
     slot: impl Into<ItemSlot>,
     spell_index: Option<u8>,
-    mask: Option<u32>,
+    mask: Option<(u32, Option<crate::native::spell::CastExtras>)>,
     target: ItemUseTarget,
 ) -> Result<ItemUseOutcome, ItemRefusal> {
     let entities = ctx.db.game_world_entity();
@@ -821,7 +821,7 @@ fn cast_item_spells(
     inst: &ItemInstance,
     tmpl: &ItemTemplate,
     target: ItemUseTarget,
-    mask: Option<u32>,
+    mask: Option<(u32, Option<crate::native::spell::CastExtras>)>,
 ) -> Result<ItemUseOutcome, (ItemRefusal, bool)> {
     let mut spells = on_use_spells(tmpl);
     // CastItemUseSpell skips unknown spell entries without counting them as casts.
@@ -831,7 +831,7 @@ fn cast_item_spells(
     // Each slot is its own Spell in vmangos: a refused first cast does not stop the later slots.
     // The flag says the refusal must still commit what the use already did.
     let mut committed = crate::spell::break_auras_on_item_use(ctx, player.guid, &first.header);
-    let first_cast = cast_first_item_spell(ctx, player, inst, tmpl, target, &first, mask);
+    let first_cast = cast_first_item_spell(ctx, player, inst, tmpl, target, &first, mask.clone());
     if matches!(target, ItemUseTarget::Trade(_)) {
         // The trade stores one spell. Do not trigger secondary effects before payment.
         return first_cast.map_err(|reason| (reason, committed));
@@ -841,7 +841,8 @@ fn cast_item_spells(
             continue;
         };
         committed |= crate::spell::break_auras_on_item_use(ctx, player.guid, &spell.header);
-        let request = target.request(player, inst, &spell);
+        let mut request = target.request(player, inst, &spell);
+        request.extras = mask.as_ref().and_then(|(_, extras)| extras.clone());
         if tmpl.class == ITEM_CLASS_CONSUMABLE {
             let unit = ctx.db.game_world_entity().guid().find(request.target_guid);
             if unit
@@ -869,7 +870,7 @@ fn cast_first_item_spell(
     tmpl: &ItemTemplate,
     target: ItemUseTarget,
     first: &crate::spell::LoadedSpell,
-    mask: Option<u32>,
+    mask: Option<(u32, Option<crate::native::spell::CastExtras>)>,
 ) -> Result<ItemUseOutcome, ItemRefusal> {
     let player_guid = player.guid;
     let spell_id = first.header.spell_id;
@@ -894,7 +895,10 @@ fn cast_first_item_spell(
             reason: crate::spell::CastRefusalReason::Unreported.failure_code(),
         });
     }
-    if mask.is_some_and(|m| !crate::spell::cast::rules::valid_mask(&first.header, m)) {
+    if mask
+        .as_ref()
+        .is_some_and(|(m, _)| !crate::spell::cast::rules::valid_mask(&first.header, *m))
+    {
         return Ok(ItemUseOutcome::BadTargets(spell_id));
     }
     if matches!(target, ItemUseTarget::Item(guid) if guid == inst.guid) {
@@ -913,6 +917,7 @@ fn cast_first_item_spell(
         return Ok(ItemUseOutcome::Cast);
     }
     let mut request = target.request(player, inst, first);
+    request.extras = mask.and_then(|(_, extras)| extras);
     if tmpl.class == ITEM_CLASS_CONSUMABLE {
         // CheckItems checks every limited slot before considering a full target.
         if !super::charges_remain(tmpl, super::spent_charges(ctx, inst.guid)) {
@@ -968,6 +973,7 @@ fn cast_first_item_spell(
             | R::EquippedItemClassOffhand
             | R::MainhandEmpty
             | R::EnchantError
+            | R::TargetFriendly
             | R::Confused
             | R::Fleeing
             | R::Silenced

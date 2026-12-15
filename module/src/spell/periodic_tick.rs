@@ -171,6 +171,7 @@ pub(crate) fn tick_periodic_effects(ctx: &ReducerContext, wake: PeriodicTickSche
 fn tick_in_scope(ctx: &ReducerContext, wake_due_micros: i64) {
     let now = crate::time::now(ctx);
     let now_micros = now.to_micros_since_unix_epoch();
+    crate::native::aura::finish_resets(ctx, now_micros);
     check_channel_ranges(ctx, now);
     let auras = ctx.db.game_aura();
     let mut due: Vec<Aura> = auras

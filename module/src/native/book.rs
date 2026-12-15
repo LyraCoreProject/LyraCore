@@ -344,6 +344,7 @@ mod cooldown_tests {
             ready_at: Timestamp::from_micros_since_unix_epoch(end),
             category: 89,
             category_ready_micros: 0,
+            held_spell_ready_micros: 0,
         };
         assert!(initial_cooldown(timer(1000), 1000).is_none());
         let item = initial_cooldown(timer(31000), 1000).unwrap();

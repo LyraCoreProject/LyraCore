@@ -557,3 +557,21 @@ mod tests {
         assert_eq!(A_CONTROL & KIND_AURA_BIT, KIND_AURA_BIT);
     }
 }
+
+/// Checks that depend on the original DBC fields before effect normalization.
+pub mod admission {
+    pub const PET_TARGETS_KNOWN: u32 = 1;
+    pub const PET_NEEDS_UNIT: u32 = 1 << 1;
+    pub const PET_EXPLICIT: u32 = 1 << 2;
+    pub const PET_SKIP_ATTACK: u32 = 1 << 3;
+    pub const SELF_RANGE: u32 = 1 << 4;
+    pub const COMBAT_RANGE: u32 = 1 << 5;
+    pub const SELECT_ENEMY: u32 = 1 << 6;
+    pub const FIRE_SHIELD: u32 = 1 << 7;
+    pub const ARCANE_MISSILES: u32 = 1 << 8;
+    pub const CORRUPTED_MIND: u32 = 1 << 9;
+    pub const NEEDS_UNIT: u32 = 1 << 10;
+    pub const RANGED_BONUS: u32 = 1 << 11;
+    pub const MANA_LEECH: u32 = 1 << 12;
+    pub const STALK_ENEMY: u32 = 1 << 13;
+}

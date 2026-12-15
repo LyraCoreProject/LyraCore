@@ -59,7 +59,7 @@ pub(crate) fn target_cast_flags(spell: &Spell, spells: &[Spell]) -> u32 {
     flags
 }
 
-fn is_explicitly_selected_unit_target(target: i32) -> bool {
+pub(crate) fn is_explicitly_selected_unit_target(target: i32) -> bool {
     matches!(
         target,
         TARGET_UNIT_ENEMY

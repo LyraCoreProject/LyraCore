@@ -170,6 +170,8 @@ pub struct Spell {
     pub max_target_level: u32,
     #[default(0u32)]
     pub first_unit_target: u32,
+    #[default(0u32)]
+    pub admission_flags: u32,
 }
 
 impl Spell {
@@ -1737,6 +1739,9 @@ pub struct SpellCd {
     pub category_ready_micros: i64,
     #[default(0u32)]
     pub item_id: u32,
+    // SpellCaster.h retains the individual deadline beneath a permanent category hold.
+    #[default(0i64)]
+    pub held_spell_ready_micros: i64,
 }
 
 impl SpellCd {
@@ -1913,6 +1918,8 @@ pub struct PendingCast {
     pub began_at_micros: i64,
     #[default(false)]
     pub explicit_self: bool,
+    #[default(None::<crate::native::spell::CastExtras>)]
+    pub extras: Option<crate::native::spell::CastExtras>,
 }
 
 impl PendingCast {
@@ -1944,6 +1951,7 @@ impl PendingCast {
             cast_time_ms,
             began_at_micros: began_at.to_micros_since_unix_epoch(),
             explicit_self: request.explicit_self,
+            extras: request.extras.clone(),
         }
     }
 
@@ -1959,6 +1967,7 @@ impl PendingCast {
             level: self.level,
             target_guid: self.target_guid,
             explicit_self: self.explicit_self,
+            extras: self.extras.clone(),
             client_initiated: false,
             dest: self
                 .has_dest
@@ -2179,11 +2188,16 @@ mod pending_cast_tests {
         let request = CastRequest {
             dest: Some((0.0, 0.0, 0.0)),
             item_target: Some(7),
+            extras: Some(crate::native::spell::CastExtras {
+                corpse: 5,
+                text: Some("saved".into()),
+                ..Default::default()
+            }),
             cast_item: Some(9),
             cooldown_category: Some(11),
             ..CastRequest::new(1, 2, 3, 4)
         };
-        assert_eq!(round_trip(request), request);
+        assert_eq!(round_trip(request.clone()), request);
         assert_eq!(
             round_trip(CastRequest::new(1, 2, 3, 1)),
             CastRequest::new(1, 2, 3, 1)

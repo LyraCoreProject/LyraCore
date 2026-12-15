@@ -182,3 +182,165 @@ fn target_masks_and_focus_report_the_first_missing_requirement() {
     expected.extend(focus.to_le_bytes());
     assert_eq!(request(&mut connection, 0x12e, body), [(0x130, expected)]);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn family_and_aura_target_refusals_leave_no_launch_or_aura() {
+    use lyracore_shared::spell::taxonomy::admission::*;
+    let (shard, mut connection, guid, _) = stage("admission-family");
+    for (id, flags, reason) in [
+        (5414030u32, FIRE_SHIELD, 10u8),
+        (5414031, ARCANE_MISSILES, 10),
+        (5414032, NEEDS_UNIT | RANGED_BONUS, 0x6b),
+        (5414033, MANA_LEECH | NEEDS_UNIT, 10),
+    ] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &id),
+                ("name", &"Admission fixture"),
+                ("admission_flags", &flags),
+                ("duration_ms", &60000u32),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(id, 0)),
+                ("spell_id", &id),
+                ("kind", &A_FLAG),
+                ("target", &T_SELF),
+                ("p_0_kind", &P_FLAG),
+                ("p_1", &17),
+            ],
+        );
+        shard.assert_call("debug_learn_spell", &[&guid.to_string(), &id.to_string()]);
+        let mut body = id.to_le_bytes().to_vec();
+        body.extend(2u16.to_le_bytes());
+        lyracore_protocol::codec::write_packed_guid_u64(&mut body, guid);
+        assert_eq!(
+            request(&mut connection, 0x12e, body),
+            [(
+                304,
+                lyracore_protocol::codec::build_cast_result_failed(id, reason)
+            )]
+        );
+        assert!(shard
+            .query_rows(&format!(
+                "SELECT id FROM game_aura WHERE target_guid = {guid} AND spell_id = {id}"
+            ))
+            .is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_expired_channel_resets_after_one_second_unless_recast() {
+    use super::buy_in_slot::delivered;
+    use lyracore_shared::spell::taxonomy::{A_MOD_HEALTH_REGEN_PCT, CAST_FLAG_CHANNELED};
+    let (shard, mut connection, guid, _) = stage("channel-reset");
+    let spell = 5414040u32;
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &spell),
+            ("name", &"Channel reset"),
+            ("duration_ms", &2000u32),
+            ("cast_flags", &CAST_FLAG_CHANNELED),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(spell, 0)),
+            ("spell_id", &spell),
+            ("kind", &A_MOD_HEALTH_REGEN_PCT),
+            ("target", &T_SELF),
+            ("period_ms", &1000),
+        ],
+    );
+    let cast = || shard.assert_call("debug_force_cast", &[&guid.to_string(), &spell.to_string()]);
+    let advance =
+        |ms: u32| shard.assert_call("debug_advance_virtual_clock", &[&(ms * 1000).to_string()]);
+    let zero = (0x13a, vec![0; 4]);
+    cast();
+    advance(2900);
+    assert!(!delivered(&mut connection).contains(&zero));
+    assert_eq!(
+        shard
+            .query_rows(&format!(
+                "SELECT spell_id FROM game_native_channel_reset WHERE character_guid = {guid}"
+            ))
+            .len(),
+        1
+    );
+    cast();
+    advance(100);
+    assert!(!delivered(&mut connection).contains(&zero));
+    advance(2800);
+    assert!(!delivered(&mut connection).contains(&zero));
+    advance(100);
+    let packets = super::buy_in_slot::delivered_until(&mut connection, &zero);
+    assert_eq!(packets.iter().filter(|p| **p == zero).count(), 1);
+}
+
+// Overlapping category while an event spell is on hold. The client knows
+// category 71 under a different spell and needs both events in that order.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn releasing_a_held_spell_announces_the_original_category_owner_first() {
+    use super::buy_in_slot::{delivered, delivered_while};
+    let (shard, mut connection, guid, _) = stage("category-owner");
+    let spell = 5414050u32;
+    let owner = 5414051u32;
+    for (id, attributes, category) in [(owner, 0u32, 72u32), (spell, 0x02000000, 71)] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &id),
+                ("name", &"Held spell"),
+                ("visual_id", &1u32),
+                ("duration_ms", &60000u32),
+                ("attributes", &attributes),
+                ("category", &category),
+                ("category_cooldown_ms", &6000u32),
+                ("cooldown_ms", &2000u32),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(id, 0)),
+                ("spell_id", &id),
+                ("kind", &A_FLAG),
+                ("target", &T_SELF),
+                ("p_0_kind", &P_FLAG),
+                ("p_1", &17),
+            ],
+        );
+        shard.assert_call("debug_learn_spell", &[&guid.to_string(), &id.to_string()]);
+        let mut body = id.to_le_bytes().to_vec();
+        body.extend([0, 0]);
+        let packets = request(&mut connection, 0x12e, body);
+        assert!(packets.iter().any(|p| p.0 == 306), "{packets:?}");
+    }
+    // Stage an overlapping category without bypassing the caster’s individual timers.
+    shard.assert_sql(&format!("UPDATE game_spell_cd SET category = 0, category_ready_micros = 0 WHERE caster_guid = {guid} AND spell_id = {spell}"));
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_cd SET category = 71 WHERE caster_guid = {guid} AND spell_id = {owner}"
+    ));
+    shard.assert_call(
+        "debug_shed_spell_auras",
+        &[&guid.to_string(), &spell.to_string()],
+    );
+    let packets = delivered(&mut connection);
+    let packets = delivered_while(&mut connection, packets, |p| {
+        p.iter().filter(|p| p.0 == 0x135).count() < 2
+    });
+    let events: Vec<_> = packets
+        .iter()
+        .filter(|p| p.0 == 0x135)
+        .map(|p| u32::from_le_bytes(p.1[..4].try_into().unwrap()))
+        .collect();
+    assert_eq!(events, [owner, spell]);
+}

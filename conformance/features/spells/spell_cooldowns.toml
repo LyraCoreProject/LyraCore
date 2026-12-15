@@ -9,10 +9,10 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["frost_nova_shared_cooldown"]
 deliberate_deviations = []
 prerequisites = []
-known_gaps = [
-  { description = "Category recovery does not preserve the original category owner for its additional COOLDOWN_EVENT.", path = "module/src/spell/cast/cooldown.rs", symbol = "activate", evidence = "vmangos d9173eca Player.cpp:22217-22239 and SpellCaster.h:158-180" },
-]
+known_gaps = []
 tests = [
+    { path = "module/tests/conformance/cast_rules.rs", function = "releasing_a_held_spell_announces_the_original_category_owner_first", rung = "durable_module" },
+    { path = "module/src/spell/cast/cooldown.rs", function = "competing_event_holds_activate_the_original_category_owner", rung = "unit" },
     { path = "module/tests/cast_global_cooldown.rs", function = "logout_discards_global_and_held_recovery_but_a_loaded_aura_starts_its_timer_on_removal", rung = "durable_module" },
     { path = "module/tests/interrupt_cast.rs", function = "logout_clears_school_lockouts_before_the_next_login", rung = "durable_module" },
     { path = "module/src/spell/cast/cooldown.rs", function = "logout_saves_whole_seconds_for_each_deadline_but_discards_event_holds", rung = "unit" },
