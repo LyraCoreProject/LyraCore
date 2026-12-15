@@ -189,6 +189,7 @@ effect_kinds! {
     E_INSTAKILL => InstaKill = 0x47,
     E_SUMMON_POSSESSED => SummonPossessed = 0x48,
     E_ADD_FARSIGHT => AddFarsight = 0x49,
+    E_ENCHANT_HELD_ITEM => EnchantHeldItem = 0x4A,
 }
 
 pub const KIND_AURA_BIT: u8 = 0x80;

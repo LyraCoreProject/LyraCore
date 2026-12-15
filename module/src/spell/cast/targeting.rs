@@ -16,7 +16,7 @@ use lyracore_shared::spell_custom as custom;
 use spacetimedb::{log, ReducerContext, Table, TimeDuration, Timestamp};
 
 use crate::game_item_instance;
-use crate::{game_character, game_creature_template, game_world_entity, WorldEntity};
+use crate::{game_character, game_world_entity, WorldEntity};
 
 use crate::spell::tables::{
     game_spell_cone, game_spell_target_position, SPELL_ATTR_DO_NOT_DISPLAY,
@@ -182,10 +182,10 @@ pub(crate) fn recipe_reagents(ctx: &ReducerContext, spell_id: u32) -> Vec<(u32, 
 fn recipe_skill(ctx: &ReducerContext, spell_id: u32) -> Option<(u32, u32, u32)> {
     ctx.db
         .game_skill_ability()
-        .iter()
-        .filter(|a| a.spell_id == spell_id && crate::skill::is_profession_line(a.skill_line))
+        .by_spell()
+        .filter(spell_id)
+        .find(|a| crate::skill::is_profession_line(a.skill_line))
         .map(|a| (a.skill_line, a.green.max(0) as u32, a.gray.max(0) as u32))
-        .next()
 }
 
 pub(crate) fn gain_recipe_skill(ctx: &ReducerContext, caster_guid: u64, spell_id: u32) {
@@ -1466,6 +1466,43 @@ fn chain_jumps<K: PartialOrd>(
     chain
 }
 
+// EffectEnchantHeldItem selects each recipient's main hand, even for a totem pulse.
+fn enchant_held_item(
+    ctx: &ReducerContext,
+    e: &SpellEffect,
+    caster: u64,
+    recipient: u64,
+    duration_ms: u32,
+) {
+    if !ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(recipient)
+        .is_some_and(|unit| unit.is_player())
+    {
+        return;
+    }
+    let Some(item) = crate::items::item_in_slot(ctx, recipient, crate::items::equip_slot::MAINHAND)
+    else {
+        return;
+    };
+    let enchant_id = e.p0.max(0) as u32;
+    let existing = crate::items::temporary_enchant_id(ctx, item.guid);
+    if (existing != 0 && existing != enchant_id) || !crate::items::is_known_enchant(ctx, enchant_id)
+    {
+        return;
+    }
+    let duration = match (e.base_points, duration_ms) {
+        (0, 0) => 10_000,
+        (0, ms) => ms,
+        (seconds, _) => (seconds as u32).saturating_mul(1000),
+    };
+    crate::items::temporary_enchantment::enchant_from(
+        ctx, caster, &item, e.spell_id, enchant_id, duration,
+    );
+}
+
 fn enchant_item_temporarily(
     ctx: &ReducerContext,
     e: &SpellEffect,
@@ -1770,7 +1807,20 @@ pub(crate) fn aura_points(
             } else {
                 points
             };
-            source_behavior::bonus_magnitude(points, power, e.bonus_coefficient, hdr.custom_flags)
+            let scaled = source_behavior::bonus_magnitude(
+                points,
+                power,
+                e.bonus_coefficient,
+                hdr.custom_flags,
+            );
+            if e.kind == A_PERIODIC_HEAL
+                && hdr.custom_flags & custom::FIXED_DAMAGE == 0
+                && hdr.attributes_ex_3 & SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS == 0
+            {
+                (scaled as f32 * bonuses::flag_multiplier(ctx, caster_guid, 136)) as i32
+            } else {
+                scaled
+            }
         }
     } else {
         points
@@ -2245,6 +2295,9 @@ fn place_aura_with_dr(
     }
     if e.kind == lyracore_shared::spell::taxonomy::A_FLAG {
         crate::spell::scripted_aura::applied(ctx, hdr.spell_id, caster_guid, target_guid);
+        if e.p1 == 192 && e.p0 > 0 && !crate::spell::has_aura(ctx, target_guid, e.p0 as u32) {
+            crate::spell::apply_spell_auras(ctx, e.p0 as u32, target_guid, level, 1);
+        }
     }
     if e.effect_index == 0 {
         crate::spell::scripted_aura::linked_on_land(ctx, hdr, e, caster_guid, target_guid, points);
@@ -2594,6 +2647,10 @@ pub(crate) fn apply_effect(
             crate::spell::sanctuary::apply(ctx, hdr, target_guid);
             EffectHit::target(79, target_guid)
         }
+        EffectKind::EnchantHeldItem => {
+            enchant_held_item(ctx, e, immediate_caster, target_guid, hdr.duration_ms);
+            EffectHit::none()
+        }
         EffectKind::EnchantItemTemporary => {
             enchant_item_temporarily(ctx, e, caster_guid, item_target, points);
             EffectHit::none()
@@ -2795,6 +2852,7 @@ fn direct_spell_crit_chance(
                 0.0
             } else {
                 magic_crit_chance(ctx, hdr, caster_guid)
+                    + bonuses::target_crit_bonus(ctx, hdr, caster_guid, target_guid)
             }
         })
         .map_or(0.0, |chance| {
@@ -3452,28 +3510,7 @@ fn apply_inventory_effect(
             super::resolve::crafted_item_hit(e.spell_id, result)
         }
         E_PICKPOCKET => {
-            let entities = ctx.db.game_world_entity();
-            if let Some(mut target) = entities.guid().find(target_guid) {
-                if !target.is_player() && !target.dead && !target.pickpocketed {
-                    let copper = ctx
-                        .db
-                        .game_creature_template()
-                        .entry()
-                        .find(target.entry)
-                        .filter(|t| t.money_max > 0)
-                        .map(|t| crate::combat::roll_money(ctx, t.money_min, t.money_max))
-                        .unwrap_or_else(|| pickpocket_copper(target.level));
-                    if let Some(mut rogue) = entities.guid().find(caster_guid) {
-                        rogue.money = rogue.money.saturating_add(copper);
-                        rogue.update(ctx);
-                    }
-
-                    let target_entry = target.entry;
-                    target.pickpocketed = true;
-                    target.update(ctx);
-                    crate::loot::roll_pickpocket_loot(ctx, target_entry, target_guid, caster_guid);
-                }
-            }
+            crate::loot::pick_pocket(ctx, caster_guid, target_guid);
             EffectHit::none()
         }
         _ => EffectHit::none(),
@@ -3969,6 +4006,11 @@ fn apply_heal(
     };
     let scaled = points as f32
         + power as f32 * bonuses::spell_coefficient(ctx, hdr, e, caster_guid, caster_guid, true);
+    let scaled = if fixed {
+        scaled
+    } else {
+        scaled * bonuses::flag_multiplier(ctx, caster_guid, 136)
+    };
     let scaled = bonuses::healing_taken(ctx, hdr, e, target_guid, scaled, 1);
     let crit = cast_crit.unwrap_or_else(|| {
         let chance = nonweapon_crit_chance(hdr, || magic_crit_chance(ctx, hdr, caster_guid))
@@ -4340,10 +4382,6 @@ pub(crate) fn resurrection_percent(target: &WorldEntity, points: i32) -> (u32, u
     )
 }
 
-fn pickpocket_copper(level: u32) -> u32 {
-    level.saturating_mul(13).max(1)
-}
-
 #[cfg(test)]
 mod effect_handler_tests {
     #[test]
@@ -4541,12 +4579,6 @@ mod effect_handler_tests {
         target.max_health = u32::MAX;
         assert_eq!(super::resurrection_percent(&target, 70).0, 3_006_477_106);
         assert_eq!(super::resurrection_percent(&target, 0), (1, 0));
-    }
-
-    #[test]
-    fn pickpocket_copper_scales_with_level_and_is_never_zero() {
-        assert_eq!(super::pickpocket_copper(10), 130);
-        assert_eq!(super::pickpocket_copper(0), 1);
     }
 
     #[test]

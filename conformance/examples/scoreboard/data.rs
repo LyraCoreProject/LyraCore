@@ -106,8 +106,7 @@ pub fn coverage(ledger: &FeatureLedger) -> Result<Coverage> {
 
 #[test]
 fn coverage_keeps_ledger_gaps_and_source_occurrences_separate() -> Result<()> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let ledger = FeatureLedger::load(&root.join("features"))?;
+    let ledger = super::sample_ledger(true);
     let coverage = coverage(&ledger)?;
     let gaps: Vec<(&str, &str)> = ledger
         .behaviors()

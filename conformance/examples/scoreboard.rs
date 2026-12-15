@@ -970,6 +970,11 @@ fn protocol_coverage_exposes_unclaimed_requests_and_rejects_overlap() -> Result<
 
 #[cfg(test)]
 fn synthetic_ledger() -> FeatureLedger {
+    sample_ledger(false)
+}
+
+#[cfg(test)]
+fn sample_ledger(include_import_and_refresh: bool) -> FeatureLedger {
     let source = |id: &str, dependencies: &str, scenarios: &str, requests: &str| {
         format!(
             r#"
@@ -995,7 +1000,7 @@ status = "unverified"
         )
     };
     let gap = "\n[[known_gaps]]\ndescription = \"Gap\"\npath = \"module/src/taxi.rs\"\nsymbol = \"test\"\nevidence = \"test\"\n";
-    let sources = [
+    let mut sources = vec![
         (
             "sample/root.toml",
             source("root", "[]", "[]", "[\"0x0050\"]"),
@@ -1029,6 +1034,25 @@ status = "unverified"
         ),
         ("sample/zoo.toml", source("zoo", "[]", "[]", "[\"0x0050\"]")),
     ];
+    if include_import_and_refresh {
+        // Two occurrences of one importer gap count twice in source coverage
+        // and once when ranking distinct work.
+        let import = r#"
+[[known_gaps]]
+description = "Missing creature data"
+path = "importer/src/world_import_creatures.rs"
+symbol = "test"
+evidence = "conformance/vmangos-port-census/creatures.md"
+"#;
+        sources.push((
+            "sample/import.toml",
+            source("import", "[]", "[]", "[\"0x0050\"]") + import + import,
+        ));
+        sources.push((
+            "sample/refresh.toml",
+            source("refresh", "[]", "[\"refresh\"]", "[\"0x0050\"]"),
+        ));
+    }
     FeatureLedger::from_sources(
         sources
             .iter()
@@ -1058,17 +1082,18 @@ fn open_work_ranks_synthetic_ledger_deterministically() -> Result<()> {
 
 #[test]
 fn unverified_request_scope_follows_established_work_before_evidence_refresh() -> Result<()> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let ledger = FeatureLedger::load(&root.join("features"))?;
-    let work = open_work(&ledger, None, None, "head", "head", "pin")?;
+    let ledger = sample_ledger(true);
+    let baseline =
+        json!({"scenarios": [{"scenario": "refresh", "behavior": "refresh", "rule": []}]});
+    let work = open_work_from(&baseline, &ledger, None, None, "head", "head", "pin")?;
     let position = |id| work.iter().position(|item| item.behavior == id).unwrap();
-    assert!(position("direct_trade") < position("debug_motion_controls"));
-    assert!(position("cast_and_interrupt") < position("debug_motion_controls"));
-    assert!(position("debug_motion_controls") < position("connection_identity"));
-    assert_eq!(
-        work[position("debug_motion_controls")].kind,
-        "scope_verification"
-    );
+    assert_eq!(work[position("root")].kind, "scenario_author");
+    assert_eq!(work[position("branch")].kind, "implementer");
+    assert_eq!(work[position("tie")].kind, "scope_verification");
+    assert_eq!(work[position("refresh")].kind, "evidence_refresh");
+    assert!(position("root") < position("tie"));
+    assert!(position("branch") < position("tie"));
+    assert!(position("tie") < position("refresh"));
     Ok(())
 }
 
@@ -1566,8 +1591,7 @@ fn external_report_with_canonical_predecessor_link_passes() -> Result<()> {
 
 #[test]
 fn importer_gaps_have_their_own_work_instead_of_scenario_rank() -> Result<()> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let ledger = FeatureLedger::load(&root.join("features"))?;
+    let ledger = sample_ledger(true);
     let work = open_work(&ledger, None, None, "head", "head", "pin")?;
     let mut imports = 0;
     for behavior in ledger.behaviors() {

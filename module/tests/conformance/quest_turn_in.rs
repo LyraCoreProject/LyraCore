@@ -2105,7 +2105,7 @@ fn a_dead_character_turns_in_only_at_a_giver_that_serves_the_dead() {
 // vmangos `CanInteractWithNPC` and `HandleQuestgiverHelloOpcode`.
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn the_living_neither_see_nor_talk_to_a_ghost_giver_and_hello_ends_feign_death() {
+fn quest_greeting_refuses_feigning_players_and_ghost_givers() {
     let (shard, mut connection, guid, giver) = stage("quest-hello-ghost-feign");
     only_ends(&shard, QUEST);
     grant_quest(&shard, guid, QUEST);
@@ -2146,8 +2146,11 @@ fn the_living_neither_see_nor_talk_to_a_ghost_giver_and_hello_ends_feign_death()
     );
     assert!(feigning(&shard));
 
-    assert!(!hello(&mut connection, giver).is_empty());
+    assert!(hello(&mut connection, giver).is_empty());
+    assert!(feigning(&shard));
+    request(&mut connection, 0x136, FEIGN_SPELL.to_le_bytes().to_vec());
     assert!(!feigning(&shard));
+    assert!(!hello(&mut connection, giver).is_empty());
 
     let seen = |shard: &Standalone| {
         !shard

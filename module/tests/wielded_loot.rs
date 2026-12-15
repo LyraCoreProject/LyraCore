@@ -167,6 +167,9 @@ fn a_creature_that_does_not_wield_its_loot_shows_none_of_it_and_rolls_at_death()
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_pickpocketed_wielder_keeps_its_weapons_and_rolls_its_body_loot_at_death() {
     let shard = realm("wielded-loot-pickpocket");
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET pickpocket_loot_id = 1 WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
     shard.insert_row(
         "game_spell",
         &[

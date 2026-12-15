@@ -284,11 +284,17 @@ pub(crate) fn interaction(
             npc_guid,
         )?)
     } else {
+        use crate::npc_interaction::NpcService;
+        let service = match action {
+            gossip_option::PETITIONER => NpcService::PetitionList,
+            gossip_option::TABARDDESIGNER => NpcService::GuildEmblem,
+            _ => NpcService::Gossip,
+        };
         Ok(crate::npc_interaction::gate(
             ctx,
             character_guid,
             npc_guid,
-            crate::npc_interaction::NpcService::Gossip,
+            service,
         )?)
     }
 }

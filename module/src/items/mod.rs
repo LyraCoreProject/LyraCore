@@ -44,7 +44,7 @@ pub(crate) use economy::apply_repair_item;
 pub(crate) use economy::vendor_price_modifier;
 pub(crate) use economy::{
     apply_buy_bank_slot, apply_buy_item, apply_buy_item_to, apply_buyback_item, apply_item_sell,
-    apply_item_sell_count, apply_player_repair, repair_all_free, vendor_offers,
+    apply_item_sell_count, apply_player_repair, check_banker, repair_all_free, vendor_offers,
     vendor_purchase_price, BankSlotRefusal, BuyRefusal, BuybackRefusal, SellRefusal,
     MAX_BANK_BAG_SLOTS,
 };
@@ -56,10 +56,10 @@ pub(crate) use inventory::bag_contents;
 pub(crate) use inventory::{
     apply_auto_bank_item, apply_autostore_item, apply_equip_item, apply_equip_profile_upgrade,
     apply_item_destroy, apply_item_move, apply_item_split, apply_item_swap, apply_unequip_item,
-    bank_access, can_receive, changes_equip_state_in_combat, check_can_use, check_can_use_ammo,
-    check_saved_slots, destroy_zone_limited_items, expire_conjured_items, first_free_storage_slot,
-    has_free_slot, is_bank_slot, is_carried_slot, is_equipped_bag_slot, is_unequipped_carried_slot,
-    remove_unknown_items, validate_bag_dest_slot, BankTransfer,
+    auto_equip, bank_access, can_receive, changes_equip_state_in_combat, check_can_use,
+    check_can_use_ammo, check_saved_slots, destroy_zone_limited_items, expire_conjured_items,
+    first_free_storage_slot, has_free_slot, is_bank_slot, is_carried_slot, is_equipped_bag_slot,
+    is_unequipped_carried_slot, remove_unknown_items, validate_bag_dest_slot, BankTransfer,
 };
 pub(crate) use lifetime::{sweep_delete_game_item_lifetime, sweep_transfer_game_item_lifetime};
 pub(crate) use lockpicking::{check_item_lock, lock_log, pick_trade_lock, unlock_item_target};
@@ -88,7 +88,9 @@ pub(crate) use wrapping::{check_wrapper, unwrap_gift, wrap_item};
 
 #[cfg(feature = "debug_reducers")]
 pub(crate) use rules::binds_on_equip;
-pub(crate) use rules::{binds_on_grant, is_conjured, is_quest_bonded, merge_amount, EquipStat};
+pub(crate) use rules::{
+    binds_on_grant, credit_money, is_conjured, is_quest_bonded, merge_amount, EquipStat, MAX_MONEY,
+};
 
 pub use rules::weapon_subclass;
 
