@@ -81,9 +81,3 @@ description = "Effect 113 offers resurrection to dead players but cannot revive 
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_character_effect"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
-
-[[known_gaps]]
-description = "Owner death leaves the summon until AI or spirit release and misses the creating spell reagent refund. Player::SetDeathState removes the current pet immediately with PET_SAVE_REAGENTS, including a pet still in corpse state."
-path = "module/src/combat/death.rs"
-symbol = "kill_character"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"

@@ -1,4 +1,5 @@
 schema_version = 1
+known_gaps = []
 id = "auto_attack"
 system = "combat"
 scope = "A Character can choose a target and start, stop or sheath auto attacks. An attack request ignores empty and non-unit GUIDs, stops on self or a spawning or unselectable target, and silently refuses an evading victim or a mounted attacker. The rider stays mounted. Disarm leaves swing timers alone in Cat, Bear, Dire Bear, Travel and Aquatic Form. Normal melee waits through casts and channels. Disarm leaves the off hand swinging. If both hands are ready, the main hand swings first. Either swing leaves the other hand at least 200 ms to wait. Parrying a white swing shortens the earlier melee timer, main hand on a tie, by up to 40% of that hand's unhasted delay without cutting into the last 20%. A dodge or parry of either white swing gives the attacker rage based on 75% of pre-armor damage. Physical white swings apply armor before critical, glancing and crushing damage. Each hand rolls its own weapon skill. From behind, creatures can dodge and players cannot. Neither can parry or block. Dual wielding adds 19 percentage points to the base miss chance of both white hands unless a melee spell is queued or a physical spell is active. Offhand damage is halved before rounding. Glancing damage depends on defense, weapon skill and the attacker's class. Character dodge uses the class offset and the agility rate for its class and level. Parry requires the learned effect and a usable weapon in either hand. Block requires the learned effect and a usable shield. A creature eligible to crush normally needs a skill advantage of at least 15 over capped defense. ALWAYS_CRUSH takes every remaining eligible swing after crit. Shield Block and Holy Shield add percentage points to a shield bearer's block chance in melee and ranged sheath states. A dodge opens Overpower, and a dodge, parry or block opens Revenge."
@@ -130,9 +131,3 @@ symbol = "WorldSession::HandleAttackSwingOpcode"
 # cannot attack and attacker state (0x143, 0x144, 0x148, 0x149, 0x14A).
 # https://samwhosung.github.io/benilla-re/a/6255b0.html
 status = "unverified"
-
-[[known_gaps]]
-description = "Disarm changes weapon use and swing times but does not set the visible UNIT_FLAG_DISARMED until the last holder ends."
-path = "module/src/spell/control.rs"
-symbol = "flag_effect_changed"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
