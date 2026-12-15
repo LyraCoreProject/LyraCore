@@ -79,6 +79,8 @@ fn assert_projection(shard: &Standalone, display: u32, speed_bp: u32) {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_untrained_mount_refusal_keeps_the_item_vitals_and_auras_unchanged() {
     let shard = fixture("mount-untrained");
+    // Keep passive power regeneration out of the before and after snapshots.
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     shard.clear_schedule("game_creature_move_schedule");
     let items = reins(&shard);
     assert_eq!(items.len(), 1);

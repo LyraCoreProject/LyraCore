@@ -197,6 +197,12 @@ fn stage_strike(
 // Casts until one strike lands; returns the casts made and the health the hit took.
 fn strike_until_hit(standalone: &Standalone, spell_id: u32, wolf: u64) -> (u32, u32) {
     for attempt in 1..=ATTEMPTS {
+        // Each Throw starts ranged recovery, including misses. Isolate each skill roll.
+        if spell_id == THROW {
+            standalone.assert_sql(&format!(
+                "DELETE FROM game_spell_cd WHERE caster_guid = {PLAYER} AND spell_id = {THROW}"
+            ));
+        }
         let events = standalone
             .subscribe(&["SELECT * FROM game_spell_cast_event_live WHERE caster_guid = 1"]);
         standalone.assert_call(
