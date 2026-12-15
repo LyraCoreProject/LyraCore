@@ -287,6 +287,7 @@ pub fn equip_aura_supported(aura: u32, misc: u32, equipment: [u32; 3]) -> bool {
         Some(ModPowerRegen) => misc == 0,
         Some(
             ModHitChance
+            | ModThreat
             | ModDodgePercent
             | ModBlockPercent
             | ModSpellHitChance

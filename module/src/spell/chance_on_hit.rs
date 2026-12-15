@@ -5,10 +5,7 @@ use spacetimedb::{log, table, ReducerContext};
 
 use crate::form::CombatProfile;
 use crate::game_world_entity;
-use crate::{
-    game_item_enchantment, game_item_random_property, game_item_template, ItemInstance,
-    ItemTemplate,
-};
+use crate::{game_item_template, ItemInstance, ItemTemplate};
 
 use super::proc::{proc_chance_bp, ProcProfile, ProcSide, BASIS_POINTS};
 use crate::{game_spell, game_spell_effect};
@@ -50,11 +47,7 @@ pub(crate) fn roll_chance_on_hit(
         return;
     };
     let spells = chance_on_hit_spells(&weapon);
-    let enchants = combat_spell_enchants(
-        ctx,
-        &item,
-        crate::items::temporary_enchant_id(ctx, item.guid),
-    );
+    let enchants = combat_spell_enchants(ctx, &item);
     if (spells.is_empty() && enchants.is_empty())
         || !holds_weapon(
             crate::form::combat_profile(ctx, attacker_guid),
@@ -217,34 +210,8 @@ struct CombatSpellEnchant {
 }
 
 // The permanent, temporary and Random Property enchantments, as vmangos walks every slot.
-fn combat_spell_enchants(
-    ctx: &ReducerContext,
-    item: &ItemInstance,
-    temporary: u32,
-) -> Vec<CombatSpellEnchant> {
-    let property = ctx
-        .db
-        .game_item_random_property()
-        .property_id()
-        .find(item.random_property_id);
-    let enchant_ids = [(item.enchant_id, false), (temporary, true)]
-        .into_iter()
-        .chain(property.into_iter().flat_map(|property| {
-            [
-                (property.enchant_id_1, false),
-                (property.enchant_id_2, false),
-                (property.enchant_id_3, false),
-            ]
-        }))
-        .filter(|&(id, _)| id != 0);
-    enchant_ids
-        .flat_map(|(id, temporary)| {
-            ctx.db
-                .game_item_enchantment()
-                .by_enchant()
-                .filter(id)
-                .map(move |effect| (effect, temporary))
-        })
+fn combat_spell_enchants(ctx: &ReducerContext, item: &ItemInstance) -> Vec<CombatSpellEnchant> {
+    crate::items::enchantments(ctx, item)
         .filter(|(effect, _)| effect.kind == COMBAT_SPELL && effect.spell_id != 0)
         .map(|(effect, temporary)| CombatSpellEnchant {
             enchant_id: effect.enchant_id,
