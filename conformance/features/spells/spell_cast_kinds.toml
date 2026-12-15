@@ -2856,8 +2856,13 @@ function = "disarm_uses_the_dedicated_kind_and_clears_only_after_the_last_row"
 rung = "unit"
 
 [[tests]]
-path = "module/src/native/aura/fields.rs"
+path = "module/src/spell/control.rs"
 function = "pacify_silence_and_combined_controls_share_bits"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "held_prevention_auras_preserve_the_unit_flag_transition"
 rung = "unit"
 
 [[tests]]
