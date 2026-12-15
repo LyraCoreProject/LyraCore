@@ -15,6 +15,7 @@ prerequisites = []
 tests = [
     { path = "module/src/corpse.rs", function = "a_battleground_body_survives_a_live_port_but_not_a_fresh_login", rung = "unit" },
     { path = "module/src/corpse.rs", function = "corpse_and_bones_survive_the_last_whole_second_of_their_lifetime", rung = "unit" },
+    { path = "module/src/spell/cast/targeting.rs", function = "duplicate_resurrection_offers_log_no_effect_for_either_spell_kind", rung = "unit" },
     { path = "module/tests/ghost.rs", function = "release_interrupts_an_unfinished_resurrection_but_keeps_a_completed_offer", rung = "durable_module" },
     { path = "module/src/areatrigger.rs", function = "ghost_portals_follow_only_the_chain_to_the_corpse_map", rung = "unit" },
     { path = "module/src/corpse.rs", function = "a_dungeon_corpse_keeps_its_map_run_and_release_time_across_transfer", rung = "unit" },

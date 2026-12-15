@@ -940,6 +940,8 @@ fn relocate(
         e.instance_id = instance_id;
         if changes_partition {
             crate::instance::record_visit(ctx, &e);
+        } else {
+            crate::trade::check_trade_distance(ctx, &e);
         }
         if let Some(area) = &destination_area {
             e.zone_id = crate::terrain::zone_of(area);
@@ -1243,6 +1245,7 @@ fn apply_movement(
 
     // Aura changes project onto the stored entity, so apply them after the snapshot write.
     if mover.is_player() && relocated {
+        crate::trade::check_trade_distance(ctx, &mover);
         crate::mount::check_area_auras(ctx, mover_guid, map_id, [x, y, z], false);
     }
 

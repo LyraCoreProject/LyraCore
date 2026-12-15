@@ -17,7 +17,7 @@ use super::Rollback;
 use crate::spell::{CastGateRefusal, CastRefusalReason};
 use crate::Refusal;
 use crate::Spell;
-use crate::{game_item_instance, game_item_template};
+use crate::{game_item_instance, game_item_template, game_world_entity};
 
 enum Route {
     Ordinary,
@@ -317,18 +317,37 @@ pub(super) fn receive(
             refusal,
         )
     })?;
-    let spell = request.spell;
-    let loaded = crate::spell::LoadedSpell::load(ctx, spell).ok();
-    let header = loaded.as_ref().map(|spell| &spell.header);
-    let effects = loaded
-        .as_ref()
-        .map_or(&[][..], |spell| spell.effects.as_slice());
     let target = request
         .targets
         .target_flags
         .get_unit()
         .map_or(0, |target| target.unit_target.guid());
-    refuse_before_start(ctx, guid, spell, header, &request.targets)?;
+    let mut loaded = crate::spell::LoadedSpell::load(ctx, request.spell).ok();
+    refuse_before_start(
+        ctx,
+        guid,
+        request.spell,
+        loaded.as_ref().map(|s| &s.header),
+        &request.targets,
+    )?;
+    // HandleCastSpellOpcode checks the requested spellbook rank. The selected
+    // rank supplies the cast's effects and cost, even if hidden in the book.
+    if let Some(rank) = loaded
+        .as_ref()
+        .filter(|s| target != 0 && target != guid && crate::spell::area_aura::selects_buff_rank(s))
+        .and_then(|buff| {
+            let unit = ctx.db.game_world_entity().guid().find(target)?;
+            crate::spell::area_aura::rank_for_level(ctx, &buff.header, unit.level)
+        })
+        .filter(|rank| rank.spell_id != request.spell)
+    {
+        loaded = crate::spell::LoadedSpell::load(ctx, rank.spell_id).ok();
+    }
+    let header = loaded.as_ref().map(|spell| &spell.header);
+    let spell = header.map_or(request.spell, |row| row.spell_id);
+    let effects = loaded
+        .as_ref()
+        .map_or(&[][..], |spell| spell.effects.as_slice());
     if let Some(ItemTarget::TradeItem { trade_item }) = request.targets.target_flags.get_item() {
         // CheckCast remembers the spell until both traders accept, without START or GO.
         return crate::trade::offer_spell(ctx, &caster, spell, trade_item.guid(), None)
@@ -360,7 +379,7 @@ pub(super) fn receive(
             matches!(route, Route::Ordinary) && !names_item && target != 0 && target != guid
         })
         .and_then(|loaded| loaded.position_refusal(ctx, &caster, target))
-        .filter(|_| known(ctx, guid, spell).is_ok())
+        .filter(|_| known(ctx, guid, request.spell).is_ok())
     {
         super::spell::position_interruption(ctx, guid, spell, reason);
         return Ok(());
@@ -380,7 +399,7 @@ pub(super) fn receive(
             packet(ServerOpcodeMessage::SMSG_SPELL_START(Box::new(start)))?,
             Packet {
                 opcode: codec::SMSG_CAST_RESULT_OPCODE,
-                body: codec::build_cast_result_ok(spell),
+                body: codec::build_cast_result_ok(request.spell),
             },
         ];
         // A resolved cast sends its GO after the hit roll; item-target spells and fishing have no cast event.
@@ -394,7 +413,7 @@ pub(super) fn receive(
         }
     }
     let result = (|| -> Result<(), CastGateRefusal> {
-        known(ctx, guid, spell)?;
+        known(ctx, guid, request.spell)?;
         if !matches!(route, Route::Ordinary) || feeds_pet {
             crate::spell::cast::resolve::check_spell_tools(ctx, guid, spell)?;
         }
@@ -504,6 +523,27 @@ pub(super) fn receive(
                         }
                     })?;
                     crate::creatures::apply_item_target_spell(ctx, guid, spell, slot)
+                } else if spell != request.spell {
+                    if dest
+                        .is_some_and(|(x, y, z)| !(x.is_finite() && y.is_finite() && z.is_finite()))
+                    {
+                        return Err("non-finite cast destination".to_string().into());
+                    }
+                    crate::spell::begin_cast(
+                        ctx,
+                        &crate::spell::CastRequest {
+                            client_initiated: true,
+                            dest,
+                            ..crate::spell::CastRequest::new(
+                                guid,
+                                spell,
+                                caster.level as u8,
+                                target,
+                            )
+                        },
+                        crate::spell::CreatureSpellCasterAdmission::Living,
+                    )
+                    .map(|_| ())
                 } else if let Some((x, y, z)) = dest {
                     crate::spell::apply_cast_spell_at(ctx, &caster, spell, target, x, y, z)
                 } else if effects.iter().any(|row| row.kind == E_DUEL) {
@@ -534,10 +574,10 @@ pub(super) fn receive(
         if refusal.reason == CastRefusalReason::RequiresArea {
             replies.push(Packet {
                 opcode: codec::SMSG_CAST_RESULT_OPCODE,
-                body: failure_body(ctx, spell, cast_result(refusal.reason)),
+                body: failure_body(ctx, request.spell, cast_result(refusal.reason)),
             });
         } else {
-            append_cast_failure(&mut replies, guid, spell, refusal.reason)?;
+            append_cast_failure(&mut replies, guid, request.spell, refusal.reason)?;
         }
         return Err(Rollback::replies(replies, refusal));
     }

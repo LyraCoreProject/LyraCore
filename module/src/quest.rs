@@ -1281,8 +1281,8 @@ fn validate_party_giver(
     giver: &crate::WorldEntity,
 ) -> Result<GiverKind, ActionRefusal> {
     let same_group = match (
-        crate::group::group_of(ctx, player.guid),
-        crate::group::group_of(ctx, giver_guid),
+        crate::group::active_group_of(ctx, player.guid),
+        crate::group::active_group_of(ctx, giver_guid),
     ) {
         (Some(a), Some(b)) => a.group_id == b.group_id,
         _ => false,
@@ -3075,10 +3075,11 @@ fn reward_group(
     reach: impl FnOnce() -> crate::loot::LootRewardReach,
     award: impl Fn(u64),
 ) -> QuestCreditOutcome {
-    match crate::group::group_with_members(ctx, player_guid) {
+    match crate::group::active_membership(ctx, player_guid) {
         Err(_) => return QuestCreditOutcome::Refused,
         Ok(None) => award(player_guid),
-        Ok(Some((_, members))) => {
+        Ok(Some((_, group))) => {
+            let members = crate::group::members_of(ctx, group.group_id);
             let reach = reach();
             let entities = ctx.db.game_world_entity();
             for member in members {
@@ -3114,8 +3115,8 @@ pub(crate) fn group_event_happened(
 }
 
 pub(crate) fn script_group(ctx: &ReducerContext, player: u64) -> Option<Vec<u64>> {
-    Some(match crate::group::group_with_members(ctx, player).ok()? {
-        Some((_, members)) => members
+    Some(match crate::group::active_membership(ctx, player).ok()? {
+        Some((_, group)) => crate::group::members_of(ctx, group.group_id)
             .into_iter()
             .map(|member| member.character_guid)
             .collect(),
