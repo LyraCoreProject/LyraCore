@@ -30,6 +30,7 @@ const ONLY_PROC_ON_CASTER: u32 = 0x0800_0000;
 // Bit values match procFlags and procEx in vmangos SpellDefines.h.
 
 pub(super) const PROC_FLAG_HEARTBEAT: u32 = 1;
+const PROC_FLAG_KILL: u32 = 2;
 
 // Vanilla off-hand hits set this shared melee bit as well as the off-hand bit.
 pub(crate) const PROC_FLAG_SUCCESSFUL_MELEE_HIT: u32 = 0x0000_0004;
@@ -459,7 +460,7 @@ fn event_matches(profile: &ProcProfile, side: ProcSide, hit: &ProcHit) -> bool {
     if profile.flags & bits == 0 || (profile.proc_ex ^ hit.result) & PROC_EX_CAST_END != 0 {
         return false;
     }
-    if bits & PROC_FLAG_HEARTBEAT != 0 {
+    if bits & (PROC_FLAG_HEARTBEAT | PROC_FLAG_KILL) != 0 {
         return true;
     }
     if profile.family_flags != 0
@@ -888,6 +889,36 @@ fn landed_proc_amount(spell: &LoadedSpell, landed: u8) -> Option<u32> {
         }
     }
     Some(u32::from(active))
+}
+
+// Unit::Kill credits procs to the fatal blow, independently of the loot tag.
+// Player::IsHonorOrXPTarget excludes grey opponents, pets, totems and no-reward creatures.
+pub(crate) fn killing_blow(
+    ctx: &ReducerContext,
+    killer: u64,
+    victim: &WorldEntity,
+    eligible: bool,
+) {
+    if killer == 0 || killer == victim.guid {
+        return;
+    }
+    let Some(unit) = crate::pass::unit(ctx, killer) else {
+        return;
+    };
+    let earns_kill =
+        !unit.is_player() || (eligible && !crate::xp::is_grey_kill(unit.level, victim.level));
+    fire_procs_for_bits(
+        ctx,
+        (killer, victim.guid),
+        &Hit::weapon(HitSource::MainHand, false),
+        None,
+        (
+            if earns_kill { PROC_FLAG_KILL } else { 0 },
+            PROC_FLAG_HEARTBEAT,
+        ),
+        (0, 0),
+        Victim::Alive,
+    );
 }
 
 pub(super) fn heartbeat(ctx: &ReducerContext, guid: u64) {
@@ -1662,6 +1693,20 @@ fn aura_proc(
                 AuraProc::Failed
             }
         }
+        A_FLAG if matches!(row.spell_id, 24658 | 24661) => {
+            super::dispel::consume_stack(ctx, row.target_guid, row.spell_id + 1);
+            AuraProc::Fired
+        }
+        A_MOD_DAMAGE_DONE_FLAT if row.spell_id == 24659 => {
+            let Some(cast) = hit.spell else {
+                return AuraProc::Failed;
+            };
+            if row.eff_p0 & i32::from(cast.school_mask) == 0 || !uses_unstable_power(ctx, cast) {
+                return AuraProc::Failed;
+            }
+            super::dispel::consume_stack(ctx, row.target_guid, row.spell_id);
+            AuraProc::Fired
+        }
         A_FLAG if SWEEPING_STRIKES.contains(&row.spell_id) || row.spell_id == 13877 => {
             sweeping_strikes(ctx, row, counterparty_guid, raising_spell, hit.amount)
         }
@@ -1669,6 +1714,28 @@ fn aura_proc(
         A_RETALIATE => retaliation_proc(ctx, row, counterparty_guid),
         _ => effect_proc(row, spell, charges, hit),
     }
+}
+
+// Unit::HandleModDamageAuraProc. The four totem visual/icon pairs expand to
+// these build-5875 spells. Other summons and utility casts retain the stack.
+fn uses_unstable_power(ctx: &ReducerContext, cast: TriggeringSpell) -> bool {
+    use lyracore_shared::spell::taxonomy::{E_INSTAKILL, PERIODIC_PERCENT_OF_MAX};
+    (cast.family_name == 10 && cast.family_flags & 0xc000_0000 != 0)
+        || matches!(cast.spell_id, 1535 | 3599 | 5394 | 6363..=6365 | 6375 | 6377 | 8190
+            | 8498 | 8499 | 10437 | 10438 | 10462 | 10463 | 10585..=10587 | 11314 | 11315
+            | 15038 | 15787 | 15867 | 22047 | 23419 | 23422 | 27623)
+        || ctx
+            .db
+            .game_spell_effect()
+            .by_spell()
+            .filter(&cast.spell_id)
+            .any(|effect| match effect.kind {
+                E_INSTAKILL | E_DAMAGE | E_WEAPON_STRIKE | E_FINISHER_DAMAGE | E_POWER_BURN
+                | E_HEAL | E_HEAL_MAX_HEALTH => true,
+                A_PERIODIC_DAMAGE | A_PERIODIC_HEAL => effect.p1 != PERIODIC_PERCENT_OF_MAX,
+                E_SCRIPTED => effect.p1 == 7, // Environmental damage
+                _ => false,
+            })
 }
 
 const SPELL_FAMILY_PRIEST: u8 = 6;
@@ -2223,7 +2290,8 @@ fn takes_part(holder: &[Aura]) -> bool {
                 || class_script(row).is_some()
                 || periodic_class_script(row).is_some()
                 || dummy_trigger(row)
-                || (row.eff_kind == A_FLAG && row.spell_id == 15286)
+                || (row.eff_kind == A_FLAG && matches!(row.spell_id, 15286 | 24658 | 24661))
+                || (row.eff_kind == A_MOD_DAMAGE_DONE_FLAT && row.spell_id == 24659)
                 || set_bonus::handles(row)
                 || super::shaman::heal_proc(row)
                 || (row.eff_kind == A_FLAG
@@ -2561,7 +2629,15 @@ fn fire_proc(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64, hit: &Pro
                 );
                 return true;
             }
-            cast_proc(ctx, row, trigger_spell, counterparty_guid, raising_spell)
+            // A beneficial kill reward belongs to the dealer even before the victim dies.
+            let target = if hit.dealer_bits & PROC_FLAG_KILL != 0
+                && triggering_spell(ctx, trigger_spell).is_some_and(|s| !s.negative())
+            {
+                owner
+            } else {
+                counterparty_guid
+            };
+            cast_proc(ctx, row, trigger_spell, target, raising_spell)
         }
         A_PROC_DAMAGE => fire_proc_damage(ctx, row, counterparty_guid),
         _ => false,
@@ -2691,6 +2767,7 @@ fn placeholder(effects: &[SpellEffect], visual_id: impl FnOnce() -> u32) -> bool
     !effects.is_empty()
         && effects.iter().all(|e| {
             e.kind == E_SCRIPTED
+                && e.p1 == 0
                 && e.script_id == 0
                 && !super::priest::touch_dummy(e)
                 && e.trigger_spell == 0
@@ -3520,6 +3597,11 @@ mod tests {
             ..SpellEffect::blank(18350, effect_index)
         };
         assert!(placeholder(&[effect(0, 0)], || 0));
+        let script_effect = SpellEffect {
+            p1: 77,
+            ..effect(0, 0)
+        };
+        assert!(!placeholder(&[script_effect], || 0));
         let touch = SpellEffect {
             spell_id: 28598,
             ..effect(0, 0)
