@@ -327,9 +327,3 @@ rung = "durable_module"
 path = "module/tests/charm.rs"
 function = "the_last_fear_leg_blocks_steering_until_the_possessed_creature_lands"
 rung = "durable_module"
-
-[[known_gaps]]
-description = "A normal charm sends its bar without first telling the charmer the target's control state."
-path = "module/src/native/charm.rs"
-symbol = "landed"
-evidence = "vmangos d9173eca SpellAuras.cpp:3311-3317 and Unit.cpp:10898-10906. Draw 35 lacks opcode 345."

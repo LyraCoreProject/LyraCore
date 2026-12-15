@@ -1475,3 +1475,20 @@ fn improved_counterspell_uses_the_first_rank_mask_even_against_an_idle_target() 
     cast();
     assert_eq!(prevention_bits(&shard, wolf), SILENCED);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn channel_pushback_does_not_skip_a_pulse_due_on_the_same_update() {
+    let (shard, wolf) = stage("channel-pushback-tie");
+    cast_until(&shard, CHARACTER, CHANNEL_AURA, wolf, || {
+        !channel_auras(&shard).is_empty()
+    });
+    let end = channel_end(&shard, CHANNEL_AURA);
+    let now = end - i64::from(CHANNEL_DURATION_MS) * 1000;
+    // Reproduce the instant after the swing wakes but before the channel wake runs.
+    shard.assert_sql(&format!("UPDATE game_aura SET next_tick_micros = {now} WHERE caster_guid = {CHARACTER} AND spell_id = {CHANNEL_AURA}"));
+    bite_until(&shard, wolf, || channel_end(&shard, CHANNEL_AURA) != end);
+    assert_eq!(channel_end(&shard, CHANNEL_AURA), end - 1_000_000);
+    let rows=shard.query_rows(&format!("SELECT next_tick_micros FROM game_aura WHERE caster_guid = {CHARACTER} AND spell_id = {CHANNEL_AURA}"));
+    assert_eq!(number::<i64>(&rows[0], "next_tick_micros"), now);
+}
