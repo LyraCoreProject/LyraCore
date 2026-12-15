@@ -40,3 +40,9 @@ rung = "durable_module"
 path = "module/tests/native_conformance.rs"
 function = "a_refused_charter_or_emblem_purchase_still_ends_feign_death_at_a_valid_vendor"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Tabard preview and save accept a designer outside normal NPC reach, in combat or charmed, and accept players in flight or unable to react."
+path = "module/src/npc_interaction.rs"
+symbol = "refusal"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"

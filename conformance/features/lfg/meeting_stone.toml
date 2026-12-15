@@ -34,3 +34,9 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_MEETINGSTONE_CHEAT (https://samwhosung.github.io/benilla-re/op/0x294.html)."
+
+[[known_gaps]]
+description = "A player controlling another unit can queue at a stone near their own body. The client JOIN must be ignored before queue admission while controlling another mover."
+path = "module/src/native/charm.rs"
+symbol = "ignores"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/LFG/LFGHandler.cpp"
