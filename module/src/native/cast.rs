@@ -22,8 +22,6 @@ use crate::{game_item_instance, game_spell, game_spell_cd, game_world_entity};
 enum Route {
     Ordinary,
     Ranged,
-    Enchant(u32),
-    Disenchant,
     Fish,
     OpenLock,
     Insignia,
@@ -305,15 +303,6 @@ fn object_target(ctx: &ReducerContext, targets: &SpellCastTargets) -> Result<u64
 fn route_for(header: Option<&Spell>, effects: &[crate::SpellEffect], names_item: bool) -> Route {
     if header.is_some_and(|row| row.cast_flags & CAST_FLAG_RANGED_AUTO_REPEAT != 0) {
         Route::Ranged
-    } else if let Some(effect) = effects
-        .iter()
-        .find(|row| matches!(row.kind, E_ENCHANT_ITEM | E_DISENCHANT))
-    {
-        if effect.kind == E_ENCHANT_ITEM {
-            Route::Enchant(effect.p0 as u32)
-        } else {
-            Route::Disenchant
-        }
     } else if effects
         .iter()
         .any(|row| row.kind == lyracore_shared::spell::taxonomy::E_SCRIPTED && row.p1 == 116)
@@ -464,9 +453,13 @@ pub(super) fn receive(
         .get_dest_location()
         .map(|dest| (dest.destination.x, dest.destination.y, dest.destination.z));
     // These carry their item through the cast; any other item-target spell takes the short path.
-    let casts_on_item = effects
+    let recipe = effects
         .iter()
-        .any(|row| row.kind == E_ENCHANT_ITEM_TEMPORARY || (names_item && row.kind == E_OPEN_LOCK));
+        .any(|row| matches!(row.kind, E_ENCHANT_ITEM | E_DISENCHANT));
+    let casts_on_item = recipe
+        || effects.iter().any(|row| {
+            row.kind == E_ENCHANT_ITEM_TEMPORARY || (names_item && row.kind == E_OPEN_LOCK)
+        });
     let targets_item = !casts_on_item && names_item;
     let feeds_pet = effects
         .iter()
@@ -486,6 +479,7 @@ pub(super) fn receive(
     }
     if matches!(route, Route::Fish)
         || matches!(route, Route::Ordinary)
+            && !recipe
             && header.is_none_or(|row| row.ranked_cast_time(ctx, &caster) == 0)
             && !effects.iter().any(|row| row.kind == E_NEXT_SWING)
     {
@@ -522,25 +516,6 @@ pub(super) fn receive(
         }
         match route {
             Route::Ranged => crate::actor::ranged_attack(ctx, guid, target, spell),
-            Route::Enchant(enchantment) => {
-                let slot = item_slot(ctx, guid, request)?;
-                crate::professions::enchant_item(ctx, guid, slot, enchantment)?;
-                crate::spell::cast::gain_recipe_skill(ctx, guid, spell);
-                Ok(())
-            }
-            Route::Disenchant => {
-                // CheckItems rejects missing, foreign, already rolled and prohibited items alike.
-                item_slot(ctx, guid, request)
-                    .and_then(|slot| crate::professions::disenchant(ctx, guid, slot))
-                    .map_err(|err| {
-                        CastGateRefusal::other(
-                            CastRefusalReason::CannotDisenchant,
-                            String::from(err),
-                        )
-                    })?;
-                crate::spell::cast::gain_recipe_skill(ctx, guid, spell);
-                Ok(())
-            }
             Route::Fish => {
                 let row = header.ok_or_else(|| {
                     CastGateRefusal::other(
@@ -617,7 +592,11 @@ pub(super) fn receive(
                         item_target(ctx, guid, request)
                             .map_err(|refusal| {
                                 CastGateRefusal::other(
-                                    CastRefusalReason::ItemGone,
+                                    if effects.iter().any(|e| e.kind == E_DISENCHANT) {
+                                        CastRefusalReason::CannotDisenchant
+                                    } else {
+                                        CastRefusalReason::ItemGone
+                                    },
                                     String::from(refusal),
                                 )
                             })?
@@ -626,7 +605,8 @@ pub(super) fn receive(
                     crate::spell::begin_cast(
                         ctx,
                         &crate::spell::CastRequest {
-                            client_initiated: true,
+                            // The resolver broadcasts the single item-target START.
+                            client_initiated: !recipe,
                             extras,
                             item_target: Some(target),
                             ..crate::spell::CastRequest::new(guid, spell, caster.level as u8, guid)

@@ -1,6 +1,6 @@
 use lyracore_shared::spell::taxonomy::{
     CAST_FLAG_CHANNEL_TARGETS, CAST_FLAG_DISCOUNT_POWER_ON_MISS, CAST_FLAG_RANGED_AUTO_REPEAT,
-    E_DISMISS_PET, E_DISPEL, T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
+    E_DISENCHANT, E_DISMISS_PET, E_DISPEL, E_ENCHANT_ITEM, T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
 };
 use lyracore_shared::spell_custom as custom;
 use spacetimedb::{log, ReducerContext, Table, TimeDuration, Timestamp};
@@ -850,7 +850,6 @@ pub(crate) fn trade_spell(
     commit: bool,
 ) -> Result<TradeEnchant, CastGateRefusal> {
     use crate::game_item_enchantment;
-    use lyracore_shared::spell::taxonomy::E_ENCHANT_ITEM;
     let invalid = || CastGateRefusal::other(CastRefusalReason::BadTargets, "invalid trade spell");
     if caster.dead
         || !caster.is_player()
@@ -1450,6 +1449,10 @@ impl<'a> CastTargets<'a> {
     fn settle(&mut self, target_guid: u64, dest: Option<(f32, f32, f32)>, redirected: bool) {
         let spell = self.spell;
         for e in &spell.effects {
+            if matches!(e.kind, E_ENCHANT_ITEM | E_DISENCHANT) {
+                // SetTargetMap adds the item, not its owner, to these effects.
+                continue;
+            }
             let mut units = if redirected && e.target == T_CHAIN_ENEMY {
                 vec![target_guid]
             } else {
@@ -2150,6 +2153,27 @@ fn run_spell_effects(
                 continue;
             }
             if selected_effect.is_some_and(|index| e.effect_index != index) {
+                continue;
+            }
+            if matches!(e.kind, E_ENCHANT_ITEM | E_DISENCHANT) {
+                if let Some(item) = request
+                    .item_target
+                    .and_then(|guid| ctx.db.game_item_instance().guid().find(guid))
+                    .filter(|item| item.owner_guid == caster_guid)
+                {
+                    if e.kind == E_ENCHANT_ITEM {
+                        crate::professions::set_permanent_enchant(
+                            ctx,
+                            caster_guid,
+                            item,
+                            e.p0 as u32,
+                        );
+                    } else if let Err(error) = crate::loot::disenchant(ctx, caster_guid, item) {
+                        log::warn!("Disenchant failed after item validation: {error}");
+                        continue;
+                    }
+                    super::targeting::gain_recipe_skill(ctx, caster_guid, hdr.spell_id);
+                }
                 continue;
             }
             // Object events have no unit target. Route the resolved object once,
@@ -6074,11 +6098,29 @@ fn check_item_target(
     if ordinary_object(effects) {
         object_in_range(ctx, request, strict)?;
     }
+    if effects.iter().any(|effect| effect.kind == E_DISENCHANT) {
+        let invalid = || {
+            CastGateRefusal::other(
+                CastRefusalReason::CannotDisenchant,
+                "item cannot be disenchanted",
+            )
+        };
+        let item = request
+            .item_target
+            .and_then(|guid| ctx.db.game_item_instance().guid().find(guid))
+            .filter(|item| {
+                crate::items::is_carried_slot(item.slot)
+                    && !crate::trade::item_is_offered(ctx, request.caster_guid, item.guid)
+            })
+            .ok_or_else(invalid)?;
+        crate::loot::disenchant_id(ctx, request.caster_guid, &item).map_err(|_| invalid())?;
+    }
     let heavy_kit = request.spell_id == 2833;
-    let permanent = effects
-        .iter()
-        .any(|e| e.kind == lyracore_shared::spell::taxonomy::E_ENCHANT_ITEM);
-    if !heavy_kit && !permanent && !effects.iter().any(|e| e.kind == E_ENCHANT_ITEM_TEMPORARY) {
+    let permanent = effects.iter().find(|e| e.kind == E_ENCHANT_ITEM);
+    if !heavy_kit
+        && permanent.is_none()
+        && !effects.iter().any(|e| e.kind == E_ENCHANT_ITEM_TEMPORARY)
+    {
         return Ok(());
     }
     let missing = || {
@@ -6096,7 +6138,23 @@ fn check_item_target(
                     || crate::trade::is_enchant_target(ctx, request.caster_guid, item))
         })
         .ok_or_else(missing)?;
-    if permanent || heavy_kit {
+    if let Some(effect) = permanent {
+        if item.owner_guid == request.caster_guid {
+            if crate::trade::item_is_offered(ctx, item.owner_guid, item.guid) {
+                return Err(CastGateRefusal::other(
+                    CastRefusalReason::NotTradeable,
+                    "item offered in trade",
+                ));
+            }
+            if !crate::items::is_known_enchant(ctx, effect.p0 as u32) {
+                return Err(CastGateRefusal::other(
+                    CastRefusalReason::EnchantError,
+                    "missing permanent enchantment",
+                ));
+            }
+        }
+    }
+    if permanent.is_some() || heavy_kit {
         let template = ctx
             .db
             .game_item_template()
