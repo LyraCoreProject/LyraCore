@@ -641,8 +641,9 @@ SMSG_PET_SPELLS carries. A Hunter pet's row is found by `hunter_pet_id`, so it f
 through dismissal, stabling and a Transfer and is deleted with the pet. A summoned pet's row has
 `hunter_pet_id` 0 and is found by its owner and `creature_entry`, as vmangos keeps one
 `character_pet` row per demon. The Shard keeps the last world GUID in `game_pet_world_guid` for corpse
-commands and cooldowns. Its first assignment can use the original owner key. Each later build
-takes a fresh serial. Before changing keys the Module saves active `game_spell_cd` deadlines on
+commands and cooldowns. A Hunter pet's GUID packs HIGHGUID_PET, the low 24 bits of its saved
+pet number and a fresh 24-bit world counter. A summoned pet can use the original owner key on
+its first build and takes a fresh serial on each later build. Before changing keys the Module saves active `game_spell_cd` deadlines on
 the bar marked `last_out` and clears the old rows. The incoming pet restores its own deadlines.
 The world GUID stays local to the Shard and is deleted with the Character. `game_pet_create_spell` and
 `game_pet_level_stats` (`module/src/creatures/catalogue.rs`) are imported by the `pets` family: the

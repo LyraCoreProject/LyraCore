@@ -422,9 +422,7 @@ pub fn live_pet_guid(shard: &Standalone, owner: u64) -> Option<u64> {
         .iter()
         .map(|row| number::<u64>(row, "guid"))
         .find(|&unit| {
-            guid::high(unit) == guid::PET
-                && unit & guid::CHARACTER_PET_TAG != 0
-                && unit & (1 << 46) == 0
+            guid::high(unit) == guid::PET && unit != (guid::character_pet(owner) | (1 << 46))
         })
 }
 

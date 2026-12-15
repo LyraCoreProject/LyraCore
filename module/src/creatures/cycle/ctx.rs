@@ -239,7 +239,7 @@ pub(crate) fn direct_attack(ctx: &ReducerContext, guid: u64, victim: u64) {
 /// PetAI::KilledUnit so selection can consider attackers that have not swung yet.
 pub(crate) fn pet_lost_victim(ctx: &ReducerContext, guid: u64, victim: u64) {
     use lyracore_shared::guid;
-    if guid::high(guid) != guid::PET || guid & guid::CHARACTER_PET_TAG == 0 {
+    if guid::high(guid) != guid::PET {
         return;
     }
     let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
@@ -1306,7 +1306,15 @@ impl IdleSink for CtxWorld<'_> {
     }
     fn speed_of(&self, guid: u64, gait: Gait) -> f32 {
         use lyracore_shared::guid;
-        if gait == Gait::Run && guid::high(guid) == guid::PET && guid & guid::CHARACTER_PET_TAG != 0
+        if gait == Gait::Run
+            && guid::high(guid) == guid::PET
+            && self
+                .ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(guid)
+                .is_some_and(|unit| crate::creatures::pet_power::is_character_pet(&unit))
         {
             return pet::attack_run_speed(self.ctx, guid);
         }

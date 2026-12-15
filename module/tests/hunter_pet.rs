@@ -3,7 +3,6 @@ mod support;
 use std::io::Cursor;
 use std::time::Duration;
 
-use lyracore_shared::guid;
 use serde_json::json;
 use support::{actor, number, poll_until, ReducerConnection, Row, Standalone, POLL_TIMEOUT};
 use wow_world_messages::vanilla::{
@@ -16,7 +15,6 @@ const TAME: &str = "50300";
 /// `UNIT_FLAG_PET_RENAME`: the 1.12 client offers "Rename Pet" while the live pet carries it.
 const PET_RENAME_FLAG: u32 = 0x10;
 const PET_NAME_INVALID: &str = "PET_NAME_INVALID";
-const HUNTER_PET: u64 = guid::character_pet(1);
 
 fn wild_boar(shard: &Standalone, owner: &str) -> String {
     let before = shard.query_rows(&format!(
@@ -270,8 +268,9 @@ fn a_kill_that_reaches_the_owner_level_awards_loyalty_at_the_new_level() {
     shard.assert_sql("UPDATE game_hunter_pet SET pet_xp = 1899 WHERE owner_guid = 1");
     // A wounded pet with no imported row must take unscaled warrior health.
     shard.assert_sql("DELETE FROM game_pet_level_stats WHERE level = 11");
+    let hunter_pet = support::live_pet_guid(&shard, 1).unwrap();
     shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET health = 1 WHERE guid = {HUNTER_PET}"
+        "UPDATE game_world_entity SET health = 1 WHERE guid = {hunter_pet}"
     ));
     let prey = wild_boar(&shard, HUNTER);
     shard.assert_sql(&format!(
@@ -362,7 +361,8 @@ fn tame_and_dismiss_keep_one_durable_identity_and_a_second_tame_is_refused() {
     let shard = hunter("hunter-pet-lifetime");
     let wild = wild_boar(&shard, HUNTER);
     shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
-    let pet = HUNTER_PET.to_string();
+    let hunter_pet = support::live_pet_guid(&shard, 1).unwrap();
+    let pet = hunter_pet.to_string();
     assert!(shard
         .query_rows(&format!(
             "SELECT guid FROM game_world_entity WHERE guid = {wild}"
@@ -401,7 +401,7 @@ fn tame_and_dismiss_keep_one_durable_identity_and_a_second_tame_is_refused() {
     );
     let protocol =
         shard.query_rows("SELECT live_pet_guid FROM game_hunter_pet_protocol WHERE owner_guid = 1");
-    assert_eq!(number::<u64>(&protocol[0], "live_pet_guid"), HUNTER_PET);
+    assert_eq!(number::<u64>(&protocol[0], "live_pet_guid"), hunter_pet);
 
     shard.assert_call("debug_dismiss_pet", &[HUNTER]);
     for table in ["game_world_entity", "game_live_pet_kind"] {
@@ -456,9 +456,10 @@ fn call_pet_builds_the_dismissed_pet_from_its_durable_identity() {
     let wild = wild_boar(&shard, HUNTER);
     shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
     let tamed_display = live_pet(&shard).expect("tamed pet")["display_id"].clone();
-    assert!(rename(&shard, HUNTER, HUNTER_PET, "Fang").status.success());
+    let hunter_pet = support::live_pet_guid(&shard, 1).unwrap();
+    assert!(rename(&shard, HUNTER, hunter_pet, "Fang").status.success());
     shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET health = 7 WHERE guid = {HUNTER_PET}"
+        "UPDATE game_world_entity SET health = 7 WHERE guid = {hunter_pet}"
     ));
     shard.assert_call("debug_dismiss_pet", &[HUNTER]);
     let saved_health = saved_vitals(&shard).0;
@@ -483,7 +484,7 @@ fn call_pet_builds_the_dismissed_pet_from_its_durable_identity() {
         "the built pet holds its vitals"
     );
     let called = number::<u64>(&live, "guid");
-    assert_ne!(called, HUNTER_PET);
+    assert_ne!(called, hunter_pet);
     assert_eq!(live["display_id"], tamed_display);
     assert_eq!(
         shard.query_rows(&format!(
@@ -524,15 +525,16 @@ fn dismiss_pet_dismisses_the_live_pet_and_call_pet_brings_it_back() {
     shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
     let identities =
         shard.query_rows("SELECT pet_id, creature_entry FROM game_hunter_pet WHERE owner_guid = 1");
+    let hunter_pet = support::live_pet_guid(&shard, 1).unwrap();
     shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET health = 7 WHERE guid = {HUNTER_PET}"
+        "UPDATE game_world_entity SET health = 7 WHERE guid = {hunter_pet}"
     ));
 
     make_tame_dismiss_pet(&shard);
     cast_at_self(&shard);
     assert!(live_pet(&shard).is_none(), "Dismiss Pet removes the pet");
     for (table, key, value) in [
-        ("game_live_pet_kind", "pet_guid", HUNTER_PET),
+        ("game_live_pet_kind", "pet_guid", hunter_pet),
         ("game_pet_command", "owner_guid", 1),
     ] {
         assert!(
@@ -637,7 +639,8 @@ fn a_spell_aimed_at_the_caster_pet_heals_the_pet_and_is_refused_without_a_live_p
     let shard = hunter("hunter-pet-aimed-spell");
     let wild = wild_boar(&shard, HUNTER);
     shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
-    for guid in [HUNTER_PET.to_string(), HUNTER.to_string()] {
+    let hunter_pet = support::live_pet_guid(&shard, 1).unwrap();
+    for guid in [hunter_pet.to_string(), HUNTER.to_string()] {
         shard.assert_sql(&format!(
             "UPDATE game_world_entity SET health = 1 WHERE guid = {guid}"
         ));
@@ -768,12 +771,13 @@ fn battleground_death_keeps_happiness_but_still_marks_the_pet_dead() {
     let wild = wild_boar(&shard, HUNTER);
     shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
     // Only the pet is in Warsong Gulch. The owner's map must not decide the penalty.
+    let hunter_pet = support::live_pet_guid(&shard, 1).unwrap();
     shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET map_id = 489 WHERE guid = {HUNTER_PET}"
+        "UPDATE game_world_entity SET map_id = 489 WHERE guid = {hunter_pet}"
     ));
     let before = pet_happiness(&shard);
     assert!(before > 0);
-    shard.assert_call("debug_kill_creature", &[HUNTER, &HUNTER_PET.to_string()]);
+    shard.assert_call("debug_kill_creature", &[HUNTER, &hunter_pet.to_string()]);
     assert_eq!(presence(&shard), DEAD);
     assert!(live_pet(&shard).is_none());
     assert_eq!(pet_happiness(&shard), before);
@@ -787,7 +791,8 @@ fn a_dead_pet_answers_neither_call_pet_nor_world_entry() {
     let wild = wild_boar(&shard, HUNTER);
     shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
     shard.assert_sql("UPDATE game_hunter_pet SET happiness = 700000 WHERE owner_guid = 1");
-    shard.assert_call("debug_kill_creature", &[HUNTER, &HUNTER_PET.to_string()]);
+    let hunter_pet = support::live_pet_guid(&shard, 1).unwrap();
+    shard.assert_call("debug_kill_creature", &[HUNTER, &hunter_pet.to_string()]);
     assert_eq!(pet_happiness(&shard), 367_000);
     assert!(live_pet(&shard).is_none());
     assert_eq!(presence(&shard), DEAD);
@@ -823,7 +828,8 @@ fn revive_pet_returns_only_a_dead_pet_and_it_stays_out_across_login() {
     assert_cast_refused(&shard, "already has a pet");
     assert_eq!(presence(&shard), OUT);
 
-    shard.assert_call("debug_kill_creature", &[HUNTER, &HUNTER_PET.to_string()]);
+    let hunter_pet = support::live_pet_guid(&shard, 1).unwrap();
+    shard.assert_call("debug_kill_creature", &[HUNTER, &hunter_pet.to_string()]);
     assert_eq!(presence(&shard), DEAD);
     cast_at_self(&shard);
     let live = live_pet(&shard).expect("Revive Pet builds the dead pet");
@@ -856,8 +862,9 @@ fn a_tame_replaces_a_dead_pet_only_while_revive_pet_is_not_imported() {
     let shard = hunter("hunter-pet-dead-retame");
     let wild = wild_boar(&shard, HUNTER);
     shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
-    assert!(rename(&shard, HUNTER, HUNTER_PET, "Fang").status.success());
-    shard.assert_call("debug_kill_creature", &[HUNTER, &HUNTER_PET.to_string()]);
+    let hunter_pet = support::live_pet_guid(&shard, 1).unwrap();
+    assert!(rename(&shard, HUNTER, hunter_pet, "Fang").status.success());
+    shard.assert_call("debug_kill_creature", &[HUNTER, &hunter_pet.to_string()]);
     assert_eq!(presence(&shard), DEAD);
 
     shard.insert_row(
@@ -908,9 +915,9 @@ fn abandon_removes_the_hunter_pet_for_good_and_a_new_tame_succeeds() {
         hunter,
         owner,
     } = native_hunter("hunter-pet-abandon");
-    let pet = guid::character_pet(hunter);
     let wild = wild_boar(&shard, &owner);
     shard.assert_call("debug_force_cast_at", &[&owner, TAME, &wild]);
+    let pet = support::live_pet_guid(&shard, hunter).unwrap();
     shard.assert_call("debug_pet_command", &[&owner, STAY, "0"]);
     assert!(!shard
         .query_rows(&format!(
@@ -973,9 +980,9 @@ fn abandoning_a_dead_hunter_pet_deletes_its_saved_identity_before_decay() {
         hunter,
         owner,
     } = native_hunter("hunter-pet-abandon-dead");
-    let pet = guid::character_pet(hunter);
     let wild = wild_boar(&shard, &owner);
     shard.assert_call("debug_force_cast_at", &[&owner, TAME, &wild]);
+    let pet = support::live_pet_guid(&shard, hunter).unwrap();
     shard.assert_call("debug_kill_creature", &[&owner, &pet.to_string()]);
     let saved = format!("SELECT presence FROM game_hunter_pet WHERE owner_guid = {hunter}");
     assert_eq!(shard.query_rows(&saved)[0]["presence"], DEAD);
@@ -995,7 +1002,8 @@ fn spells_report_a_dead_summon_only_until_its_fifteen_second_decay() {
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     seed_pet_spells(&shard);
     cast_until_resolved(&shard, SUMMON_WOLF);
-    shard.assert_call("debug_kill_creature", &[HUNTER, &HUNTER_PET.to_string()]);
+    let hunter_pet = support::live_pet_guid(&shard, 1).unwrap();
+    shard.assert_call("debug_kill_creature", &[HUNTER, &hunter_pet.to_string()]);
     aim_tame_at_pet(&shard, lyracore_shared::spell::taxonomy::E_HEAL, 100);
     advance_seconds(&shard, 14);
     assert_cast_refused(&shard, "the caster's pet is dead");
@@ -1339,7 +1347,7 @@ fn tame_failure(reason: u8) -> Packet {
 
 impl NativeHunter {
     fn pet_guid(&self) -> u64 {
-        guid::character_pet(self.hunter)
+        support::live_pet_guid(&self.shard, self.hunter).unwrap()
     }
 
     fn presence(&self) -> String {
@@ -1566,7 +1574,7 @@ fn a_hunter_renames_its_own_pet_once_and_the_name_outlives_logout() {
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     let wild = wild_boar(&shard, HUNTER);
     shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
-    let pet = HUNTER_PET;
+    let pet = support::live_pet_guid(&shard, 1).unwrap();
     // vmangos `Pet::CreateBaseAtCreature` names a new pet after its family.
     let family_name = shard
         .query_rows("SELECT name FROM game_creature_family WHERE family_id = 5")
@@ -1637,7 +1645,7 @@ fn a_summoned_pet_cannot_be_renamed_as_a_hunter_pet() {
         "UPDATE game_spell_effect SET kind = {E_SUMMON_PET}, target = {T_SELF}, p0 = {BOAR} WHERE spell_id = {TAME}"
     ));
     shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, HUNTER]);
-    let pet = HUNTER_PET;
+    let pet = support::live_pet_guid(&shard, 1).unwrap();
     assert_eq!(
         shard.query_rows(&format!(
             "SELECT hunter_pet_id FROM game_live_pet_kind WHERE pet_guid = {pet}"
@@ -1665,7 +1673,7 @@ fn existing_live_pet_recovers_rename_eligibility_without_losing_other_flags() {
     let shard = hunter("hunter-pet-name-upgrade");
     let wild = wild_boar(&shard, HUNTER);
     shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
-    let pet = HUNTER_PET;
+    let pet = support::live_pet_guid(&shard, 1).unwrap();
     let original_name = protocol_name(&shard);
     shard.assert_sql("UPDATE game_hunter_pet SET name_timestamp = 0 WHERE owner_guid = 1");
     shard.assert_sql(&format!(
