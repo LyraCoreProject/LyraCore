@@ -1320,62 +1320,23 @@ fn a_filled_old_payload_covers_every_transport_arm() {
         applied.set(applied.get() + 1);
     }
     let applied = std::cell::Cell::new(0);
-    let arms: &[TransportArm<'_, std::cell::Cell<usize>>] = &[
-        ("game_item_instance", count),
-        ("game_auction_bid_hold", count),
-        ("game_auction_hold", count),
-        ("game_battleground_port_pet", count),
-        ("game_buyback_item", count),
-        ("game_buyback_state", count),
-        ("game_character_account_data", count),
-        ("game_character_away", count),
-        ("game_character_client_state", count),
-        ("game_character_honor", count),
-        ("game_character_login_redirect", count),
-        ("game_character_quest_delivery", count),
-        ("game_character_quest_log", count),
-        ("game_character_quest_retake", count),
-        ("game_character_regeneration", count),
-        ("game_character_stable", count),
-        ("game_character_whisper_restriction", count),
-        ("game_character_xp_rate", count),
-        ("game_drunk_sobering", count),
-        ("game_fatigue_state", count),
-        ("game_gm_ticket", count),
-        ("game_gm_ticket_listener", count),
-        ("game_gm_ticket_review", count),
-        ("game_group_join_reset", count),
-        ("game_group_target_icon", count),
-        ("game_group_transfer_roster", count),
-        ("game_guild_fee_hold", count),
-        ("game_honor_damage", count),
-        ("game_hunter_pet_aura", count),
-        ("game_instance_entry", count),
-        ("game_instance_removal", count),
-        ("game_item_dynflags", count),
-        ("game_item_lifetime", count),
-        ("game_item_spell_charges", count),
-        ("game_loot_money", count),
-        ("game_pet_bar", count),
-        ("game_pet_state", count),
-        ("game_pvp_countdown_pause", count),
-        ("game_quest_share", count),
-        ("game_raid_lockout", count),
-        ("game_saved_passenger", count),
-        ("game_spell_cd", count),
-    ];
+    let mut arms: Vec<TransportArm<'_, std::cell::Cell<usize>>> =
+        vec![("game_item_instance", count)];
+    for table in OLD_BLOBS_MAY_LACK {
+        arms.push((table, count));
+    }
     let carried = [TableRows {
         table: "game_item_instance".to_owned(),
         rows: Vec::new(),
     }];
-    assert!(import_rows_via(&applied, 73, &carried, arms).is_err());
+    assert!(import_rows_via(&applied, 73, &carried, &arms).is_err());
     assert_eq!(applied.get(), 0);
     import_rows_via(
         &applied,
         73,
         &payload_for_this_build(&manifest_without(&OLD_BLOBS_MAY_LACK), &carried)
             .expect("no dropped table carries rows"),
-        arms,
+        &arms,
     )
     .expect("the filled payload imports");
     assert_eq!(applied.get(), arms.len());
