@@ -95,6 +95,8 @@ pub fn build_spell_start(
 ) -> SMSG_SPELL_START {
     // CAST_FLAG_UNKNOWN2 is the base START flag; ranged casts also carry AMMO.
     let flags = match ammo {
+        // Spell::SendSpellStart replaces all flags for Kurinnaxx's Sand Trap.
+        _ if spell_id == 25648 => SMSG_SPELL_START_CastFlags::new_hidden_combatlog(),
         Some((ammo_display_id, ammo_inventory_type)) => SMSG_SPELL_START_CastFlags::new(
             0x0002 | 0x0020,
             Some(SMSG_SPELL_START_CastFlags_Ammo {
@@ -249,7 +251,14 @@ pub fn build_login_effect_go(guid: u64) -> SMSG_SPELL_GO {
 
 fn explicit_targets(guid: u64) -> SpellCastTargets {
     use wow_world_messages::vanilla::SpellCastTargets_SpellCastTargetFlags_Gameobject as Object;
-    if lyracore_shared::guid::is_gameobject(guid) {
+    use wow_world_messages::vanilla::SpellCastTargets_SpellCastTargetFlags_Item as Item;
+    if lyracore_shared::guid::is_item(guid) {
+        SpellCastTargets {
+            target_flags: SpellCastTargets_SpellCastTargetFlags::new_item(Item::Item {
+                item: Guid::new(guid),
+            }),
+        }
+    } else if lyracore_shared::guid::is_gameobject(guid) {
         SpellCastTargets {
             target_flags: SpellCastTargets_SpellCastTargetFlags::new_gameobject(
                 Object::Gameobject {
@@ -284,18 +293,17 @@ pub fn build_spell_go_area(caster_guid: u64, spell_id: u32) -> SMSG_SPELL_GO {
     }
 }
 
-fn ground_point_targets(dest: (f32, f32, f32)) -> SpellCastTargets {
-    SpellCastTargets {
-        target_flags: SpellCastTargets_SpellCastTargetFlags::new_dest_location(
-            SpellCastTargets_SpellCastTargetFlags_DestLocation {
-                destination: Vector3d {
-                    x: dest.0,
-                    y: dest.1,
-                    z: dest.2,
-                },
+pub fn with_destination(mut targets: SpellCastTargets, dest: (f32, f32, f32)) -> SpellCastTargets {
+    targets.target_flags = targets.target_flags.set_dest_location(
+        SpellCastTargets_SpellCastTargetFlags_DestLocation {
+            destination: Vector3d {
+                x: dest.0,
+                y: dest.1,
+                z: dest.2,
             },
-        ),
-    }
+        },
+    );
+    targets
 }
 
 pub fn build_spell_start_dest(
@@ -304,7 +312,7 @@ pub fn build_spell_start_dest(
     dest: (f32, f32, f32),
 ) -> SMSG_SPELL_START {
     SMSG_SPELL_START {
-        targets: ground_point_targets(dest),
+        targets: with_destination(SpellCastTargets::default(), dest),
         ..build_spell_start(caster_guid, spell_id, 0, 0, None)
     }
 }
@@ -315,7 +323,7 @@ pub fn build_spell_go_dest(
     dest: (f32, f32, f32),
 ) -> SMSG_SPELL_GO {
     SMSG_SPELL_GO {
-        targets: ground_point_targets(dest),
+        targets: with_destination(SpellCastTargets::default(), dest),
         ..build_spell_go_area(caster_guid, spell_id)
     }
 }
@@ -327,6 +335,9 @@ pub fn build_spell_go_outcome(
     ammo: Option<(u32, u32)>,
     miss: Option<SpellMissInfo>,
 ) -> SMSG_SPELL_GO {
+    if lyracore_shared::guid::is_item(hit_target) {
+        return build_spell_go_units(caster_guid, spell_id, hit_target, ammo, &[]);
+    }
     let hit = if hit_target == 0 {
         caster_guid
     } else {
@@ -364,6 +375,7 @@ pub fn build_spell_go_units(
     let hits = units
         .iter()
         .filter(|(_, miss)| miss.is_none())
+        .take(usize::from(u8::MAX))
         .map(|&(unit, _)| Guid::new(unit))
         .collect();
     let misses = units
@@ -374,6 +386,7 @@ pub fn build_spell_go_units(
                 miss_info,
             })
         })
+        .take(usize::from(u8::MAX))
         .collect();
     SMSG_SPELL_GO {
         cast_item: Guid::new(caster_guid),
@@ -1024,6 +1037,48 @@ mod tests {
             expected.extend(target);
             assert_eq!(&go[10..], expected);
         }
+    }
+
+    #[test]
+    fn sand_trap_hides_only_the_start_from_the_combat_log() {
+        use wow_world_messages::Message;
+        let mut start = Vec::new();
+        build_spell_start(1, 25648, 0, 0, Some((5996, 24)))
+            .write_into_vec(&mut start)
+            .unwrap();
+        assert_eq!(&start[8..], &[1, 0, 0, 0, 0, 0, 0, 0]);
+        let mut go = Vec::new();
+        build_spell_go(1, 25648, 0, None)
+            .write_into_vec(&mut go)
+            .unwrap();
+        assert_eq!(&go[8..10], &[0, 1]);
+    }
+
+    #[test]
+    fn spell_go_caps_hits_and_misses_independently_in_selection_order() {
+        let units: Vec<_> = (1..=256)
+            .flat_map(|id| [(id, None), (id + 300, Some(SpellMissInfo::Miss))])
+            .collect();
+        let go = build_spell_go_units(1, 42, 0, None, &units);
+        assert_eq!((go.hits.len(), go.misses.len()), (255, 255));
+        assert_eq!(go.hits[254].guid(), 255);
+        assert_eq!(go.misses[254].target.guid(), 555);
+    }
+
+    #[test]
+    fn a_target_item_is_packed_after_the_lists_and_never_a_unit_hit() {
+        use wow_world_messages::Message;
+        let item = 0x4000_0000_0000_0007;
+        let mut start = Vec::new();
+        build_spell_start(2, 42, 1000, item, None)
+            .write_into_vec(&mut start)
+            .unwrap();
+        assert_eq!(&start[14..], &[16, 0, 0x81, 7, 0x40]);
+        let mut go = Vec::new();
+        build_spell_go(2, 42, item, None)
+            .write_into_vec(&mut go)
+            .unwrap();
+        assert_eq!(&go[10..], &[0, 0, 16, 0, 0x81, 7, 0x40]);
     }
 
     #[test]
