@@ -9195,9 +9195,19 @@ mod breadth_tests {
         let effects: Vec<i32> = (1..256)
             .filter(|&effect| {
                 is_aura_effect(effect)
-                    || [0, 9].into_iter().any(|target_b| {
-                        (0..256).any(|misc| supported_effect("", &slot(effect, 0, target_b, misc)))
-                    })
+                    || [(0, 0), (0, 9), (6, 0), (53, 0)]
+                        .into_iter()
+                        .any(|(target_a, target_b)| {
+                            (0..256).any(|misc| {
+                                supported_effect(
+                                    "",
+                                    &EffectSlot {
+                                        target_a,
+                                        ..slot(effect, 0, target_b, misc)
+                                    },
+                                )
+                            })
+                        })
             })
             .collect();
         let auras: Vec<u32> = (1..256)
