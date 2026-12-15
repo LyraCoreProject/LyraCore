@@ -142,7 +142,7 @@ impl TriggerLink {
     }
 
     // The scheduler has released the pending row. The spell is still preparing
-    // while EffectOpenLock synchronously uses the object and its linked trap.
+    // while Open Lock or Activate Object synchronously fires a trap.
     pub(super) fn set_opening(opening: Option<(u64, Option<u32>)>) {
         RESOLVING.with_borrow_mut(|state| {
             state.stack.last_mut().expect("active cast").opening = opening;
