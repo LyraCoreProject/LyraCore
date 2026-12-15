@@ -1934,6 +1934,27 @@ pub fn ranged_impact(ctx: &ReducerContext, shot: RangedImpactSchedule) {
     }
     .with_block(shot.blocked);
     let dealt = damage.amount();
+    let reports_damage = damage.amount() > 0 || shot.resisted > 0 || shot.blocked > 0;
+    if reports_damage && shot.ranged_spell_id != 0 {
+        crate::SpellCastEvent::insert(
+            ctx,
+            SpellCastEvent {
+                target_guid: shot.target_guid,
+                damage: damage.amount(),
+                is_crit: shot.is_crit,
+                school: shot.school,
+                resisted: shot.resisted,
+                blocked_amount: shot.blocked,
+                is_proc_log: true,
+                ..SpellCastEvent::signal_at(
+                    ctx,
+                    &attacker,
+                    shot.ranged_spell_id,
+                    SpellCastEventKind::ProcLog,
+                )
+            },
+        );
+    }
     let outcome = damage.land(ctx, shot.attacker_guid, shot.target_guid, hit);
     if strike
         && attacker.is_player()
@@ -1959,27 +1980,6 @@ pub fn ranged_impact(ctx: &ReducerContext, shot: RangedImpactSchedule) {
         AttackOutcome::Normal,
         (dealt, damage.absorbed()),
     );
-    let reports_damage = damage.amount() > 0 || shot.resisted > 0 || shot.blocked > 0;
-    if reports_damage && shot.ranged_spell_id != 0 {
-        crate::SpellCastEvent::insert(
-            ctx,
-            SpellCastEvent {
-                target_guid: shot.target_guid,
-                damage: damage.amount(),
-                is_crit: shot.is_crit,
-                school: shot.school,
-                resisted: shot.resisted,
-                blocked_amount: shot.blocked,
-                is_proc_log: true,
-                ..SpellCastEvent::signal_at(
-                    ctx,
-                    &attacker,
-                    shot.ranged_spell_id,
-                    SpellCastEventKind::ProcLog,
-                )
-            },
-        );
-    }
     if outcome.duel_completed {
         return;
     }

@@ -573,3 +573,57 @@ mod tests {
         assert!(replies.is_empty());
     }
 }
+
+// Spell effects aggregate their damage across effect slots before writing the
+// combat log. Apply death immediately (later effects must see the corpse), but
+// hold its notifications until the enclosing hit has written that log.
+#[derive(Default)]
+struct Delivery {
+    holding: bool,
+    packets: Vec<super::NativePacket>,
+}
+thread_local! {
+    static DELIVERY: std::cell::RefCell<Vec<Delivery>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+pub(crate) struct DamageLog<'a>(&'a ReducerContext);
+
+pub(crate) fn damage_log(ctx: &ReducerContext) -> DamageLog<'_> {
+    DELIVERY.with_borrow_mut(|stack| stack.push(Delivery::default()));
+    DamageLog(ctx)
+}
+
+pub(crate) fn during_death(f: impl FnOnce()) {
+    let previous = DELIVERY.with_borrow_mut(|stack| {
+        stack
+            .last_mut()
+            .map(|frame| std::mem::replace(&mut frame.holding, true))
+    });
+    f();
+    if let Some(previous) = previous {
+        DELIVERY.with_borrow_mut(|stack| stack.last_mut().unwrap().holding = previous);
+    }
+}
+
+pub(super) fn deliver(ctx: &ReducerContext, packet: super::NativePacket) {
+    use super::game_native_packet;
+    let immediate = DELIVERY.with_borrow_mut(|stack| {
+        if let Some(frame) = stack.iter_mut().rev().find(|frame| frame.holding) {
+            frame.packets.push(packet);
+            None
+        } else {
+            Some(packet)
+        }
+    });
+    if let Some(packet) = immediate {
+        ctx.db.game_native_packet().insert(packet);
+    }
+}
+
+impl Drop for DamageLog<'_> {
+    fn drop(&mut self) {
+        let frame = DELIVERY.with_borrow_mut(|stack| stack.pop().unwrap());
+        for packet in frame.packets {
+            deliver(self.0, packet);
+        }
+    }
+}

@@ -452,6 +452,7 @@ impl PendingSpellImpact {
 
 /// Lands a travelling spell on its unit, as vmangos `CheckAtDelay` and `DoAllEffectOnTarget` do.
 pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellImpact) {
+    let _delivery = crate::native::combat::damage_log(ctx);
     // A child cast by an impact inherits the same follow-up guard as a synchronous child.
     let _guard = impact
         .suppress_follow_up
