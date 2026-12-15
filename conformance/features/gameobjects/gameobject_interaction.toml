@@ -18,6 +18,10 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/spell.rs", function = "roar_generates_its_source_only_on_launch", rung = "unit" },
+    { path = "module/tests/conformance/item_loot.rs", function = "fissures_launch_at_the_object_and_report_the_damage_to_their_viewers", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "repair_bot_schematic_targets_the_engineer_on_start_and_launch", rung = "durable_module" },
+    { path = "module/tests/conformance/quest_availability.rs", function = "accepting_the_badge_quest_clears_its_activation_for_the_quest_taker", rung = "durable_module" },
     # Spell.cpp:3432-3442,4492-4521,5968-6060. A world lock rolls only on completion.
     { path = "importer/src/spell.rs", function = "opening_timers_and_lock_variants_survive_import", rung = "unit" },
     { path = "module/tests/conformance/item_equip.rs", function = "dead_tooths_key_names_the_strongbox_on_start_and_hits_it_after_five_seconds", rung = "durable_module" },

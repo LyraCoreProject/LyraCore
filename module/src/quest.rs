@@ -1138,6 +1138,30 @@ fn creature_relations(ctx: &ReducerContext, creature_entry: u32) -> Vec<QuestRel
         .collect()
 }
 
+// GameObject::ActivateToQuest considers both available starts and outstanding turn-ins.
+pub(crate) fn object_offers_quest(ctx: &ReducerContext, viewer: u64, entry: u32) -> bool {
+    let Some(actor) = ctx.db.game_world_entity().guid().find(viewer) else {
+        return false;
+    };
+    gameobject_relations(ctx, entry)
+        .into_iter()
+        .any(|r| match r.role {
+            quest_role::START => {
+                crate::game_events::quest_offered(ctx, r.quest_entry)
+                    && ctx
+                        .db
+                        .game_quest_template()
+                        .entry()
+                        .find(r.quest_entry)
+                        .is_some_and(|q| start_offer(ctx, &actor, &q).startable)
+            }
+            quest_role::END => {
+                character_quest_row(ctx, viewer, r.quest_entry).is_some_and(|q| q.is_active())
+            }
+            _ => false,
+        })
+}
+
 fn gameobject_relations(ctx: &ReducerContext, go_entry: u32) -> Vec<QuestRelation> {
     ctx.db
         .game_gameobject_quest()
