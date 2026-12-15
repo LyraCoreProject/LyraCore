@@ -181,6 +181,7 @@ fn the_leader_passes_the_lead_and_every_member_hears_it_before_the_list() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_leaving_raid_leader_passes_the_lead_to_the_first_assistant_in_join_order() {
     let realm = start("raid-leadership-succession");
+    realm.assert_call("debug_world_sessions", &["2", "3"]);
     for guid in 2..=4 {
         join(&realm, 1, guid);
     }
@@ -333,11 +334,12 @@ fn an_assistant_invites_and_removes_members_but_never_the_leader() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_solo_inviters_pending_invites_follow_the_group_its_first_accept_forms() {
+fn a_solo_invitation_reserves_both_players_until_the_party_forms() {
     let realm = start("raid-leadership-solo-inviter");
     group_op(&realm, INVITE, 1, 2, 0);
-    group_op(&realm, INVITE, 1, 3, 0);
+    assert_refused(&realm, INVITE, 1, 3, 0, "group:action_suppressed");
     group_op(&realm, ACCEPT, 2, 0, 0);
+    group_op(&realm, INVITE, 1, 3, 0);
     group_op(&realm, ACCEPT, 3, 0, 0);
     assert_eq!(members(&realm), [1, 2, 3]);
     assert_eq!(realm.query_rows("SELECT group_id FROM game_group").len(), 1);
@@ -346,13 +348,13 @@ fn a_solo_inviters_pending_invites_follow_the_group_its_first_accept_forms() {
     assert_refused(&realm, INVITE, 6, 4, 0, "group:already_in_group");
 
     group_op(&realm, INVITE, 6, 7, 0);
-    group_op(&realm, INVITE, 7, 8, 0);
+    assert_refused(&realm, INVITE, 7, 8, 0, "group:action_suppressed");
     group_op(&realm, ACCEPT, 7, 0, 0);
-    assert_refused(&realm, ACCEPT, 8, 0, 0, "group:inviter_unavailable");
+    assert_refused(&realm, ACCEPT, 8, 0, 0, "group:no_pending_invite");
     assert_eq!(
         members(&realm),
         [1, 2, 3, 6, 7],
-        "a solo inviter's invite does not lead into the Group it joined since"
+        "a suppressed invite cannot add another member"
     );
 }
 
@@ -360,6 +362,7 @@ fn a_solo_inviters_pending_invites_follow_the_group_its_first_accept_forms() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn the_assistant_who_inherits_the_lead_can_start_a_ready_check() {
     let realm = start("raid-leadership-succession-ready-check");
+    realm.assert_call("debug_world_sessions", &["2", "3"]);
     for guid in 2..=4 {
         join(&realm, 1, guid);
     }
