@@ -260,11 +260,17 @@ fn an_expired_channel_resets_after_one_second_unless_recast() {
         ],
     );
     let cast = || shard.assert_call("debug_force_cast", &[&guid.to_string(), &spell.to_string()]);
-    let advance =
-        |ms: u32| shard.assert_call("debug_advance_virtual_clock", &[&(ms * 1000).to_string()]);
+    let advance = |connection: &mut lyracore_test_support::ReducerConnection, ms: u32| {
+        assert_eq!(ms % 50, 0);
+        for _ in 0..ms / 50 {
+            connection
+                .call("debug_advance_virtual_clock", serde_json::json!([50_000]))
+                .unwrap();
+        }
+    };
     let zero = (0x13a, vec![0; 4]);
     cast();
-    advance(2900);
+    advance(&mut connection, 2900);
     assert!(!delivered(&mut connection).contains(&zero));
     assert_eq!(
         shard
@@ -275,11 +281,11 @@ fn an_expired_channel_resets_after_one_second_unless_recast() {
         1
     );
     cast();
-    advance(100);
+    advance(&mut connection, 100);
     assert!(!delivered(&mut connection).contains(&zero));
-    advance(2800);
+    advance(&mut connection, 2800);
     assert!(!delivered(&mut connection).contains(&zero));
-    advance(100);
+    advance(&mut connection, 100);
     let packets = super::buy_in_slot::delivered_until(&mut connection, &zero);
     assert_eq!(packets.iter().filter(|p| **p == zero).count(), 1);
 }

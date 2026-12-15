@@ -118,6 +118,7 @@ tests = [
     { path = "crates/lyracore-protocol/src/codec/gameobject.rs", function = "gate_changes_preserve_template_flags_and_send_only_the_activation_fields", rung = "unit" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "chairs_keep_slots_and_size_and_default_invalid_heights_to_low", rung = "unit" },
     { path = "module/src/gameobject.rs", function = "chair_slots_follow_facing_and_ties_choose_the_later_slot", rung = "unit" },
+    # GitHub run 49524061464 verified chair packet ordering on 4125715ce.
     { path = "module/tests/conformance/item_loot.rs", function = "a_chair_sends_height_before_the_near_teleport_then_exploration", rung = "durable_module" },
     { path = "module/tests/stand_state.rs", function = "a_chair_seats_the_player_within_three_yards_of_the_nearest_slot", rung = "durable_module" },
 ]
