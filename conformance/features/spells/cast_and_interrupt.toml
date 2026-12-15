@@ -15,7 +15,6 @@ deliberate_deviations = [
   { id = "a_ground_area_keeps_its_last_tick", result = "A unit inside a Ground Area that is not channelled from cast to end takes every tick of the duration, the last one at the area's end: Consecration 8 of 8 and the burn of Flamestrike 4 of 4. vmangos gives a Character, or a creature in the grid cell of the DynamicObject, one tick less: 7 of 8 and 3 of 4.", reason = "vmangos DynamicObject::Update takes the time of each update from m_aliveDuration (DynamicObject.cpp 190) and deletes an object that is not channelled when none is left (194). The Aura of a unit starts at the first update of the object, and a Character or a creature of the cell updates before the DynamicObject (GridDefines.h 64), so the object is gone one update before the last tick is due and PersistentAreaAura::Update removes the Aura without that tick (SpellAuras.cpp 900-916). The vmangos comment at DynamicObject.cpp 185-187 names this lost tick and keeps the object only for a channelled spell. A burn that deals one tick less than its duration holds makes no sense, so the Module keeps every tick for both.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/DynamicObject.cpp#L185-L195" },
 ]
 prerequisites = []
-known_gaps = []
 
 # vmangos d9173eca SpellCaster.cpp:797-923,1742-1752,1805-1811,
 # SpellEntry.cpp:619-635 and Unit.cpp:2597-2641,5240-5250.
@@ -2006,3 +2005,51 @@ rung = "unit"
 path = "module/tests/conformance/item_equip.rs"
 function = "sitting_refuses_the_paid_cast_and_first_item_slot_but_allows_the_trigger"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "A player can replace a pending timed cast with another cast instead of hearing SPELL_IN_PROGRESS."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "begin_loaded_cast"
+evidence = "vmangos d9173eca Spell.cpp:3378-3384"
+
+[[known_gaps]]
+description = "The disabled World spell 21563 can pass preparation."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "begin_loaded_cast"
+evidence = "vmangos d9173eca Spell.cpp:3386-3391 and spell_disabled"
+
+[[known_gaps]]
+description = "A weaker direct positive aura can spend resources before its more powerful spell group member blocks application."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:5442-5443 and SpellMgr.cpp:641-681"
+
+[[known_gaps]]
+description = "Spells marked CANNOT_CAST_ON_TAPPED can affect a creature claimed by another player or group."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:5498-5506"
+
+[[known_gaps]]
+description = "Non-mount casts ignore imported area and aura requirements."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:5674-5677 and SpellMgr.cpp:2698-2714"
+
+[[known_gaps]]
+description = "Battleground spells skip membership, map and preparation phase restrictions."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:5674-5677 and SpellMgr.cpp:2650-2696"
+
+[[known_gaps]]
+description = "Mount-compatible spells dismount the player and incompatible spells on a taxi lack the NOT_ON_TAXI refusal."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "resolve_loaded_cast"
+evidence = "vmangos d9173eca Spell.cpp:5679-5692"
+
+[[known_gaps]]
+description = "Water restrictions are only checked on strict attempts even when swimming changes before completion."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca Spell.cpp:5357-5375"
