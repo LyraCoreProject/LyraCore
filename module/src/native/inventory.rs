@@ -343,10 +343,9 @@ fn equipment_fields(
     use crate::game_world_entity;
     let entity = ctx.db.game_world_entity().guid().find(owner)?;
     let auras: Vec<_> = crate::spell::auras_on(ctx, owner).collect();
-    let mut fields =
-        codec::resistance_fields(&crate::modifiers::resistance_values(ctx, &entity, &auras));
-    codec::write_offhand_damage(&mut fields, super::view::offhand_damage(ctx, &entity));
-    Some(fields)
+    Some(codec::resistance_fields(
+        &crate::modifiers::resistance_values(ctx, &entity, &auras),
+    ))
 }
 
 pub(crate) fn before_move(
