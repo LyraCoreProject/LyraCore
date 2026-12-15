@@ -462,6 +462,32 @@ fn pick_rank_spell(rank: u8, r1: u32, r2: u32, r3: u32, r4: u32, r5: u32) -> u32
     lyracore_shared::talent::rank_spell(rank, [r1, r2, r3, r4, r5])
 }
 
+// Player::AddSpell casts learning wrappers and qualifying passives. Other active
+// talents enter the book without applying their effects to the learner.
+fn applies_on_learning(ctx: &ReducerContext, guid: u64, spell: &Spell) -> bool {
+    use lyracore_shared::spell::taxonomy::E_LEARN_SPELL;
+    const CAST_WHEN_LEARNED: u32 = 0x8000_0000;
+
+    if spell.attributes & crate::spell::SPELL_ATTR_PASSIVE != 0
+        || ctx
+            .db
+            .game_spell_effect()
+            .by_spell()
+            .filter(spell.spell_id)
+            .any(|effect| effect.kind == E_LEARN_SPELL)
+    {
+        return true;
+    }
+    if spell.attributes_ex & CAST_WHEN_LEARNED == 0 {
+        return false;
+    }
+    let form = crate::helpers::acting_entity_by_guid(ctx, guid)
+        .and_then(|unit| crate::form::shapeshift_state(ctx, &unit));
+    let requirement =
+        crate::spell::FormRequirement::of(ctx, spell.spell_id, form.map(|f| f.form_id));
+    spell.form_refusal(requirement, form).is_none()
+}
+
 fn apply_talent_rank(ctx: &ReducerContext, talent: &Talent, guid: u64, rank: u8, level: u8) {
     let rank_spell = talent_rank_spell(talent, rank);
     if rank_spell != 0 {
@@ -473,7 +499,7 @@ fn apply_talent_rank(ctx: &ReducerContext, talent: &Talent, guid: u64, rank: u8,
                 if binds_to_forms {
                     crate::spell::spellbook::learn_talent_rank(ctx, guid, rank_spell);
                     crate::form::project_form(ctx, guid);
-                } else {
+                } else if applies_on_learning(ctx, guid, &spell) {
                     crate::spell::apply_spell_auras(ctx, rank_spell, guid, level, stack);
                 }
                 let previous_ranks: Vec<u32> = (1..rank)
@@ -615,7 +641,6 @@ pub(crate) fn do_reset_talents(
         trainer_guid,
         crate::npc_interaction::NpcService::Trainer,
     )?;
-    crate::spell::remove_feign_death(ctx, character_guid);
 
     let learned = ctx.db.game_character_talent();
     let rows: Vec<_> = learned.by_character().filter(&character_guid).collect();
@@ -661,8 +686,29 @@ pub(crate) fn do_reset_talents(
         learned.id().delete(row.id);
     }
 
-    // Cancelling a passive Aura through the client request is forbidden.
-    crate::spell::strip_spell_auras(ctx, character_guid, &passives);
+    // Player::ResetTalents removes triggered Auras for every rank in the class's
+    // tabs, even if the proc outlived its rank. The trigger itself may be known.
+    let mut auras = passives.clone();
+    let mut ranks: HashSet<_> = passives.iter().copied().collect();
+    for tab in ctx.db.game_talent_tab().iter() {
+        use lyracore_shared::race_class::{mask_admits, ZeroMask};
+        if mask_admits(tab.class_mask, entity.class(), ZeroMask::AdmitsNone) {
+            for talent in talents.by_tab().filter(tab.tab_id) {
+                ranks.extend(rank_spells(&talent).into_iter().filter(|&id| id != 0));
+            }
+        }
+    }
+    for rank in ranks {
+        auras.extend(
+            ctx.db
+                .game_spell_effect()
+                .by_spell()
+                .filter(rank)
+                .map(|effect| effect.trigger_spell)
+                .filter(|&id| id != 0),
+        );
+    }
+    crate::spell::strip_spell_auras(ctx, character_guid, &auras);
     crate::spell::recompute_sheet(ctx, character_guid);
 
     granted.extend(passives);

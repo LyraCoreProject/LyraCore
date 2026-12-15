@@ -500,7 +500,11 @@ pub(super) fn receive(
                     });
                 return Ok(applied?);
             }
-            if kind(&chat.chat_type).is_some_and(super::realm_party::is_realm_chat)
+            // The World hosting the battle owns its temporary raid and assistant slots.
+            let battle_warning = matches!(chat.chat_type, Chat::RaidWarning)
+                && crate::battleground::raid_of(ctx, guid).is_some();
+            if !battle_warning
+                && kind(&chat.chat_type).is_some_and(super::realm_party::is_realm_chat)
                 && super::realm_party::submit(ctx, id, guid, &message)?
             {
                 return Ok(());

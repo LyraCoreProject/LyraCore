@@ -999,10 +999,18 @@ struct MultiCharacter {
 pub struct MultiOperatorTransport<'a> {
     shard: &'a Standalone,
     characters: BTreeMap<String, MultiCharacter>,
+    /// Only the separate ACK timing test models a client round trip.
+    pub(super) teleport_ack_delay: Duration,
     virtual_micros: u64,
 }
 
 impl<'a> MultiOperatorTransport<'a> {
+    fn advance(&mut self, character: &str, delta: u64) -> Result<()> {
+        self.transport(character)?.capture_after(delta)?;
+        self.virtual_micros += delta;
+        self.capture_except(Some(character))
+    }
+
     pub fn prepare(
         shard: &'a Standalone,
         scenario: &Scenario,
@@ -1016,6 +1024,7 @@ impl<'a> MultiOperatorTransport<'a> {
         let mut transport = Self {
             shard,
             characters: BTreeMap::new(),
+            teleport_ack_delay: Duration::ZERO,
             virtual_micros: 0,
         };
         for character in &scenario.characters {
@@ -1200,6 +1209,14 @@ impl MultiTransport for MultiOperatorTransport<'_> {
     }
 
     fn send(&mut self, character: &str, opcode: u32, body: &[u8]) -> Result<()> {
+        if opcode == lyracore_protocol::codec::MSG_MOVE_TELEPORT_ACK_OPCODE {
+            let deadline = self.now() + self.teleport_ack_delay;
+            while let Some(delta) =
+                clock_step(deadline.saturating_sub(self.now()), self.virtual_micros)
+            {
+                self.advance(character, delta)?;
+            }
+        }
         self.transport(character)?.send(opcode, body)?;
         self.capture_except(Some(character))
     }
@@ -1214,9 +1231,7 @@ impl MultiTransport for MultiOperatorTransport<'_> {
             let Some(delta) = clock_step(remaining, self.virtual_micros) else {
                 return Ok(None);
             };
-            self.transport(character)?.capture_after(delta)?;
-            self.virtual_micros += delta;
-            self.capture_except(Some(character))?;
+            self.advance(character, delta)?;
         }
     }
 }

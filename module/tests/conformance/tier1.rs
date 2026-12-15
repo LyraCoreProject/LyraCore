@@ -578,6 +578,58 @@ fn seed_warrior_racial(shard: &Standalone, race: u8, spell: u32, name: &str, kin
     );
 }
 
+/// The normal replay acknowledges the landing immediately. Exercise the same
+/// flight with one client round trip and keep the pinned clock rule unchanged.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_second_viewer_teleport_tracks_the_landing_ack() -> Result<()> {
+    use wire_client::decode::Field as WireField;
+    let golden = catalogue::get("taxi_single_hop__late_observer")?;
+    let mut shard = Standalone::start("taxi-viewer-ack");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    seed_taxi_world(&shard, golden.scenario())?;
+    shard.assert_call(
+        "debug_start_virtual_clock",
+        &[&VIRTUAL_START_MICROS.to_string()],
+    );
+    let mut transport = MultiOperatorTransport::prepare(&shard, golden.scenario(), |_, _| {})?;
+    transport.teleport_ack_delay = Duration::from_millis(200);
+    let observations = runner::run_multi_on(golden.scenario(), &mut transport)?;
+    let stamps = observations
+        .iter()
+        .filter(|o| {
+            o.character.as_deref() == Some("viewer")
+                && o.checkpoint == "flight"
+                && o.packet.opcode == 197
+        })
+        .map(|o| match o.packet.fields.get("timestamp") {
+            Some(WireField::Unsigned(stamp)) => Ok(u32::try_from(*stamp)?),
+            _ => anyhow::bail!("viewer teleport lacks its timestamp"),
+        })
+        .collect::<Result<Vec<_>>>()?;
+    ensure!(
+        stamps.len() == 2 && stamps[1].wrapping_sub(stamps[0]) == 200,
+        "viewer timestamps with 200 ms ACK delay: {stamps:?}"
+    );
+    let comparison = compare::compare_multi_observations(
+        &golden,
+        &observations,
+        &transport.character_guids(),
+        VIRTUAL_START_MICROS / 1_000,
+        &[],
+    )?;
+    ensure!(
+        !comparison
+            .differences
+            .iter()
+            .any(|d| d.rule == "viewer_teleport_clock"),
+        "viewer clock differs despite the 200 ms ACK delay"
+    );
+    Ok(())
+}
+
 /// The reconnecting passenger resumes beside a hostile Riverpaw Outrunner.
 fn seed_taxi_reconnect_world(
     shard: &Standalone,

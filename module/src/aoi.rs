@@ -167,7 +167,7 @@ impl Sight {
         let viewer = ctx.db.game_world_entity().guid().find(camera.guid)?;
         let mut eye = position(ctx, &viewer);
         let mut radius = bounding_radius(ctx, &viewer);
-        if camera.remote && camera.focus == focus_guid(viewer.guid) {
+        if camera.remote && dynamic_focus(camera.focus) {
             let focus = ctx.db.game_dynamic_object().guid().find(camera.focus)?;
             (eye.x, eye.y, eye.z) = (focus.x, focus.y, focus.z);
             radius = OBJECT_RADIUS;
@@ -521,11 +521,17 @@ fn focus_guid(caster: u64) -> u64 {
     compose(DYNAMIC_OBJECT, caster | SIGHT_FOCUS_TAG)
 }
 
+// Both long sight and Spell::EffectAddFarsight create DynamicObjects. Only long
+// sight uses the caster-derived tag and moves with the body.
+fn dynamic_focus(guid: u64) -> bool {
+    lyracore_shared::guid::high(guid) == lyracore_shared::guid::DYNAMIC_OBJECT
+}
+
 fn viewpoint(ctx: &ReducerContext, body: &WorldEntity, focus: u64) -> Option<i64> {
     if focus == 0 {
         return Some(body.cell);
     }
-    if focus == focus_guid(body.guid) {
+    if dynamic_focus(focus) {
         return ctx
             .db
             .game_dynamic_object()

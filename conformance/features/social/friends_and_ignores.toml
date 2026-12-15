@@ -11,6 +11,7 @@ deliberate_deviations = []
 known_gaps = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/who_search.rs", function = "mixed_case_contacts_survive_login_in_guid_order", rung = "durable_module" },
     { path = "module/src/native/social.rs", function = "remote_friends_and_who_use_realm_rank_even_without_a_local_account", rung = "unit" },
     { path = "module/src/native/social.rs", function = "staff_rank_and_public_listing_limit_are_independent", rung = "unit" },
     { path = "module/tests/typed_taxi_contracts.rs", function = "gateway_taxi_gates_keep_refusals_typed_and_invariants_fatal", rung = "durable_module" },

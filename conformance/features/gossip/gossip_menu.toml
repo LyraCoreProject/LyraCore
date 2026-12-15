@@ -16,6 +16,7 @@ deliberate_deviations = []
 prerequisites = []
 known_gaps = []
 tests = [
+    { path = "module/src/npc_interaction.rs", function = "service_refuses_fighting_and_charmed_npcs_but_allows_owned_pets", rung = "unit" },
     { path = "module/tests/gossip_options.rs", function = "a_greeting_runs_once_and_a_zero_menu_direction_stays_selectable", rung = "durable_module" },
     { path = "module/src/combat/engage.rs", function = "a_failed_chase_needs_neither_a_spell_list_nor_an_evade_timer", rung = "unit" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "has_flag_uses_the_selected_sources_descriptor_size_and_any_matching_bit", rung = "unit" },

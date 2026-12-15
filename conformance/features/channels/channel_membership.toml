@@ -11,6 +11,9 @@ deliberate_deviations = []
 known_gaps = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/chat_emotes.rs", function = "default_staff_channels_refuse_players_and_do_not_announce_joins", rung = "durable_module" },
+    { path = "module/tests/conformance/chat_emotes.rs", function = "channel_access_survives_empty_builtin_and_sole_owner_ban", rung = "durable_module" },
+    { path = "module/tests/conformance/chat_emotes.rs", function = "channel_management_normalizes_every_named_target_before_lookup", rung = "durable_module" },
     { path = "module/src/native/social.rs", function = "staff_rank_and_public_listing_limit_are_independent", rung = "unit" },
     { path = "module/tests/chat_channel_moderation.rs", function = "staff_can_join_and_leave_both_factions_except_on_restricted_channels", rung = "durable_module" },
     { path = "module/tests/chat_channel_moderation.rs", function = "invite_notifies_the_target_and_follows_faction_and_ban_rules", rung = "durable_module" },

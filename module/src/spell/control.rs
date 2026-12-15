@@ -862,8 +862,8 @@ fn possessed(ctx: &ReducerContext, guid: u64) -> bool {
         .any(|a| a.eff_kind == A_CONTROL && a.eff_p1 & SOURCE_AURA_MASK == MOD_POSSESS)
 }
 
-/// Player::CanUseBattleGroundObject checks UNIT_STATE_CAN_NOT_REACT_OR_LOST_CONTROL.
-pub(crate) fn battleground_object_blocked(ctx: &ReducerContext, guid: u64) -> bool {
+/// Player::CanInteractWithNPC and CanUseBattleGroundObject check UNIT_STATE_CAN_NOT_REACT_OR_LOST_CONTROL.
+pub(crate) fn cannot_react_or_lost_control(ctx: &ReducerContext, guid: u64) -> bool {
     holds_stun_aura(ctx, guid)
         || is_fleeing_or_confused(ctx, guid)
         || feigns_death(ctx, guid)
@@ -978,14 +978,10 @@ pub(crate) fn break_auras_on_aura_landed(
     break_matching_auras(ctx, auras_on(ctx, target_guid), spell.spell_id, breaks);
 }
 
-/// vmangos `RemoveSpellsCausingAura(SPELL_AURA_FEIGN_DEATH)`: an NPC window ends every Feign
-/// Death, whatever its interrupt flags say.
+/// An authorized self-bank request can bypass the creature interaction check.
 pub(crate) fn remove_feign_death(ctx: &ReducerContext, unit_guid: u64) {
     let feigned = auras_of_spells_holding(ctx, unit_guid, |aura| {
-        matches!(
-            source_aura(aura.eff_kind, aura.eff_p1),
-            Some(AURA_FEIGN_DEATH)
-        )
+        source_aura(aura.eff_kind, aura.eff_p1) == Some(AURA_FEIGN_DEATH)
     });
     shed_auras(ctx, feigned);
 }
@@ -1002,14 +998,6 @@ pub(crate) fn break_auras_on_take_off(ctx: &ReducerContext, unit_guid: u64) {
     break_matching_auras(ctx, auras_on(ctx, unit_guid), 0, |spell| {
         spell.aura_interrupt & BREAK_ON_MOUNT != 0
     });
-}
-
-/// vmangos `HandleQuestgiverHelloOpcode` ends every Feign Death, whatever its interrupt flags.
-pub(crate) fn end_feign_death(ctx: &ReducerContext, unit_guid: u64) {
-    let feigned = auras_of_spells_holding(ctx, unit_guid, |aura| {
-        source_aura(aura.eff_kind, aura.eff_p1) == Some(AURA_FEIGN_DEATH)
-    });
-    shed_auras(ctx, feigned);
 }
 
 /// Every Aura on the unit of each spell that holds an Aura `holds` picks, as vmangos

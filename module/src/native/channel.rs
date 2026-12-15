@@ -8,7 +8,7 @@ use lyracore_shared::{
 };
 use spacetimedb::{ConnectionId, ReducerContext};
 
-use super::{Rollback, Unhandled};
+use super::{character::player_name, Rollback, Unhandled};
 use crate::{
     channel::{ChannelOp, ChannelRequest, ChatChannelNoticeEvent},
     realm_chat::SpeakerFacts,
@@ -81,12 +81,12 @@ pub(super) fn receive(
             String::new(),
             Some(c.player_name),
         ),
-        ClientOpcodeMessage::CMSG_CHANNEL_INVITE(c) => {
-            let Some(name) = invite_name(&c.player_name) else {
-                return Ok(());
-            };
-            (ChannelOp::Invite, c.channel_name, String::new(), Some(name))
-        }
+        ClientOpcodeMessage::CMSG_CHANNEL_INVITE(c) => (
+            ChannelOp::Invite,
+            c.channel_name,
+            String::new(),
+            Some(c.player_name),
+        ),
         ClientOpcodeMessage::CMSG_CHANNEL_ANNOUNCEMENTS(c) => (
             ChannelOp::Announcements,
             c.channel_name,
@@ -114,6 +114,10 @@ pub(super) fn receive(
         return Ok(());
     }
     let targeted = target_name.is_some();
+    let target_name = target_name.as_deref().and_then(player_name);
+    if targeted && target_name.is_none() {
+        return Ok(());
+    }
     let target = target_name
         .as_deref()
         .and_then(|name| crate::helpers::character_by_name(ctx, name))
@@ -144,14 +148,6 @@ pub(super) fn receive(
         )
     })?;
     Ok(())
-}
-
-fn invite_name(raw: &str) -> Option<String> {
-    const MAX_INTERNAL_PLAYER_NAME: usize = 15;
-    if raw.chars().count() > MAX_INTERNAL_PLAYER_NAME {
-        return None;
-    }
-    crate::channel::display_name(raw)
 }
 
 fn refusal_reply(
@@ -264,7 +260,7 @@ mod tests {
 
     #[test]
     fn offline_invite_reports_the_normalized_player_name() {
-        let name = invite_name("mIsSiNg").unwrap();
+        let name = player_name("mIsSiNg").unwrap();
         let Rollback::Refusal { replies, .. } =
             refusal_reply(ChannelRefusal::PlayerNotFound, "Raiders".into(), 0, name)
         else {
@@ -275,12 +271,12 @@ mod tests {
 
     #[test]
     fn invite_names_follow_the_internal_length_and_case_rules() {
-        assert_eq!(invite_name(""), None);
-        assert_eq!(invite_name(&"É".repeat(16)), None);
+        assert_eq!(player_name(""), None);
+        assert_eq!(player_name(&"É".repeat(16)), None);
         assert_eq!(
-            invite_name(&"É".repeat(15)),
+            player_name(&"É".repeat(15)),
             Some(format!("É{}", "é".repeat(14)))
         );
-        assert_eq!(invite_name("ßЁĀΩ").as_deref(), Some("ẞёāΩ"));
+        assert_eq!(player_name("ßЁĀΩ").as_deref(), Some("ẞёāΩ"));
     }
 }
