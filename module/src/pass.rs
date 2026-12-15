@@ -84,7 +84,7 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
                 .find(guid)
                 .filter(|p| !p.dead)
             {
-                crate::native::pet::start_following(ctx, &pet);
+                crate::creatures::pet::finish_follow(ctx, pet);
             }
         }
         for chest in chests {

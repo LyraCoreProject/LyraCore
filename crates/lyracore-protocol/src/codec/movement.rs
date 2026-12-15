@@ -530,13 +530,14 @@ pub fn build_monster_move_facing(
     pos: Vector3d,
     angle_rad: f32,
     spline_id: u32,
+    run: bool,
 ) -> SMSG_MONSTER_MOVE {
     SMSG_MONSTER_MOVE {
         guid: Guid::new(mover_guid),
         spline_point: pos,
         spline_id,
         move_type: SMSG_MONSTER_MOVE_MonsterMoveType::FacingAngle { angle: angle_rad },
-        spline_flags: SplineFlag::new(0),
+        spline_flags: SplineFlag::new(if run { 0x100 } else { 0 }),
         // MoveSpline::CommonInitializer starts at one even for a stationary turn.
         duration: 1,
         splines: vec![pos],
@@ -991,7 +992,7 @@ mod tests {
             y: -3.0,
             z: 12.0,
         };
-        let msg = build_monster_move_facing(9, pos, 1.75, 42);
+        let msg = build_monster_move_facing(9, pos, 1.75, 42, false);
         assert_eq!(msg.guid.guid(), 9);
         assert_eq!(msg.spline_point, pos);
         assert_eq!(msg.spline_id, 42);
