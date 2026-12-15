@@ -52,10 +52,19 @@ pub(crate) fn honor_changed(
     let bytes = super::logout::held_player_field_bytes(ctx, guid);
     let honor = codec::HonorView {
         action_bars: bytes.action_bars,
+        stealthed: crate::spell::is_stealthed(ctx, guid),
         ..honor()
     };
     let (opcode, body) = codec::build_honor_values(guid, &honor, bytes);
     super::send_raw(ctx, owner.connection_id, opcode, body, false);
+}
+
+pub(crate) fn stealth_changed(ctx: &ReducerContext, guid: u64) {
+    if let Some(owner) = super::world_session(ctx, guid) {
+        let honor = crate::honor::view(ctx, guid);
+        let (opcode, body) = codec::build_stealth_values(guid, &honor);
+        super::send_raw(ctx, owner.connection_id, opcode, body, false);
+    }
 }
 
 /// SMSG_PVP_CREDIT: the combat log line of one kill's honor.

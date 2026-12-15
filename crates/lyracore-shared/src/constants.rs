@@ -110,6 +110,7 @@ pub mod go_activation {
 // Build 5875 stores visibility flags in byte 3 of UNIT_FIELD_BYTES_1.
 pub mod unit_vis_flags {
     pub const GHOST: u32 = 0x0100_0000;
+    pub const CREEP: u32 = 0x0200_0000;
 }
 
 // UNIT_FIELD_BYTES_2 byte 0 is sheath state; item_template.sheath is the stow location.

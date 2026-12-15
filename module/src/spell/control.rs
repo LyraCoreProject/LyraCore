@@ -975,7 +975,22 @@ fn prevention_changed(ctx: &ReducerContext, guid: u64, mask: u32, applied: bool)
 }
 
 pub(super) fn flag_effect_changed(ctx: &ReducerContext, aura: &Aura, applied: bool) {
-    if aura.eff_kind == A_DISARM {
+    if aura.eff_kind == A_STEALTH {
+        use lyracore_shared::constants::unit_vis_flags::CREEP;
+        if let Some(mut unit) = ctx.db.game_world_entity().guid().find(aura.target_guid) {
+            let stealth = applied || super::is_stealthed(ctx, unit.guid);
+            if (unit.unit_bytes_1 & CREEP != 0) != stealth {
+                unit.unit_bytes_1 ^= CREEP;
+                unit = unit.update(ctx);
+                if unit.is_player() {
+                    crate::native::pvp::stealth_changed(ctx, unit.guid);
+                }
+            }
+            if applied {
+                super::sanctuary::stealth_entered(ctx, &unit);
+            }
+        }
+    } else if aura.eff_kind == A_DISARM {
         prevention_changed(
             ctx,
             aura.target_guid,

@@ -21,14 +21,26 @@ pub struct HonorView {
     pub highest_rank: u8,
     /// How far the rank points reach into the current rank, 0 to 255.
     pub rank_progress: u8,
+    /// PLAYER_FIELD_BYTES2 shares the rank bar with the Stealth indicator.
+    pub stealthed: bool,
     /// The action bar toggles the client chose, which share PLAYER_FIELD_BYTES with the rank.
     pub action_bars: u8,
 }
 
 impl HonorView {
+    fn player_bytes2(&self) -> u32 {
+        u32::from(self.rank_progress) | if self.stealthed { 0x2000 } else { 0 }
+    }
+
     fn session_kills(&self) -> u32 {
         u32::from(self.today_dishonorable_kills) << 16 | u32::from(self.today_honorable_kills)
     }
+}
+
+pub fn build_stealth_values(guid: u64, honor: &HonorView) -> (u16, Vec<u8>) {
+    let mut fields = UpdateMaskValues::new();
+    fields.set_u32(idx::PLAYER_FIELD_BYTES2, honor.player_bytes2());
+    build_values_update_raw(guid, &fields)
 }
 
 fn set_honor(fields: &mut UpdateMaskValues, honor: &HonorView, bytes: PlayerFieldBytes) {
@@ -72,7 +84,7 @@ fn set_honor(fields: &mut UpdateMaskValues, honor: &HonorView, bytes: PlayerFiel
             honor.last_week_honor,
         )
         .set_u32(idx::PLAYER_FIELD_LAST_WEEK_RANK, honor.last_week_standing)
-        .set_bytes(idx::PLAYER_FIELD_BYTES2, honor.rank_progress, 0, 0, 0);
+        .set_u32(idx::PLAYER_FIELD_BYTES2, honor.player_bytes2());
 }
 
 /// The owner-only honor fields share a word with the current flags and combo points.
@@ -144,6 +156,7 @@ mod tests {
             lifetime_dishonorable_kills: 2,
             highest_rank: 8,
             rank_progress: 127,
+            stealthed: false,
             action_bars: 3,
         }
     }
