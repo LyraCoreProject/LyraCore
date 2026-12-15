@@ -3219,3 +3219,9 @@ description = "Blade Flurry grants haste but its World override dummy effect nev
 path = "module/src/spell/proc.rs"
 symbol = "dummy_proc"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp#L951"
+
+[[known_gaps]]
+description = "Import multiplies spell_proc_event cooldowns by 1000 even though the source already uses milliseconds. Shadowguard waits 3500 seconds between retaliations instead of 3500 milliseconds."
+path = "importer/src/world_import_spellmeta.rs"
+symbol = "procs"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/SpellCaster.h#L59"
