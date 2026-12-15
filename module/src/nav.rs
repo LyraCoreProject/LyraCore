@@ -5,7 +5,7 @@ use lyracore_shared::movement_path::chase_step;
 use lyracore_shared::nav::OBS_DIM;
 use lyracore_shared::nav::{self, OBS_BYTES, WALK_BYTES, WALK_DIM};
 use lyracore_shared::terrain::{cell_index, cell_key};
-pub(crate) use random::{deck_path, ground_point, walk_hit};
+pub(crate) use random::{deck_path, ground_point, point_path_available, walk_hit};
 use spacetimedb::{reducer, table, ReducerContext, Table};
 use std::cell::RefCell;
 use std::collections::HashMap;
