@@ -234,7 +234,21 @@ pub(super) fn position(
         let r = size + if offset == 0.0 { distance } else { 2.0 };
         let (sin, cos) = (angle + offset).sin_cos();
         let (x, y) = (at.x + r * cos, at.y + r * sin);
-        let z = crate::terrain::snap_z(ctx, unit.map_id, unit.instance_id, x, y, at.z);
+        // CreatureCreatePos::SelectFinalPoint uses GetClosePoint without a
+        // searcher. UpdateGroundPositionZ raises a valid surface by 0.05 yd
+        // but leaves the owner height alone if no surface was found.
+        let z = crate::terrain::ground_z(ctx, unit.map_id, x, y)
+            .into_iter()
+            .chain(crate::vmap::floor_z(
+                ctx,
+                unit.map_id,
+                unit.instance_id,
+                x,
+                y,
+                at.z,
+            ))
+            .reduce(f32::max)
+            .map_or(at.z, |ground| ground + 0.05);
         CreaturePathPoint { x, y, z }
     };
     let step = (distance / outer).acos();
