@@ -66,6 +66,7 @@ macro_rules! creature_fields {
                     aggro_shortfall: if self.aggro_range == kept.aggro_range { kept.aggro_shortfall } else { 0. },
                     xp_multiplier: kept.xp_multiplier,
                     leash_range: kept.leash_range,
+                    movement_type: kept.movement_type,
                     $($field: self.$field,)*
                 }
             }

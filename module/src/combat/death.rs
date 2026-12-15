@@ -378,7 +378,7 @@ fn kill_creature_with_attribution(
     crate::threat::clear_taunt_lock(ctx, target_guid);
     crate::spell::break_channel(ctx, target_guid);
     crate::spell::remove_auras_on_death(ctx, target_guid);
-    crate::creatures::rest::clear_death_motion(ctx, target_guid);
+    crate::creatures::rest::clear_death_motion(ctx, target_guid, template.as_ref());
     if let Some(killer_guid) = killer {
         if !is_engaged(ctx, killer_guid) {
             if let Some(mut k) = entities.guid().find(killer_guid) {

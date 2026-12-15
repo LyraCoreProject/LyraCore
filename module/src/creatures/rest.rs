@@ -197,19 +197,22 @@ pub(crate) fn settle_at_spawn(ctx: &ReducerContext, creature: &WorldEntity) {
 
 /// Death clears the whole motion stack. Random, waypoint and cyclic generators
 /// restore the default gait on finalization, even under a chase. Idle does not.
-pub(crate) fn clear_death_motion(ctx: &ReducerContext, guid: u64) {
-    if ctx
+pub(crate) fn clear_death_motion(
+    ctx: &ReducerContext,
+    guid: u64,
+    template: Option<&CreatureTemplate>,
+) {
+    let movement = ctx
         .db
         .game_creature_spawn()
         .guid()
         .find(guid)
-        .is_some_and(|spawn| {
-            matches!(
-                spawn.movement_type,
-                super::MOVEMENT_RANDOM | super::MOVEMENT_WAYPOINT | 3
-            )
-        })
-    {
+        .map(|spawn| spawn.movement_type)
+        .or_else(|| template.map(|row| row.movement_type));
+    if matches!(
+        movement,
+        Some(super::MOVEMENT_RANDOM | super::MOVEMENT_WAYPOINT | 3)
+    ) {
         super::cycle::set_chase_mode(ctx, guid, false);
     }
 }
