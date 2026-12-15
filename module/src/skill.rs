@@ -23,7 +23,6 @@ pub const SKILL_PER_LEVEL: u32 = 5;
 const ACQUIRED_WITH_RACE_OR_CLASS_SKILL: i32 = 2;
 
 pub mod skill_line {
-    pub const BEAST_MASTERY: u32 = 50;
     pub const BOW: u32 = 45;
     pub const GUN: u32 = 46;
     pub const CROSSBOW: u32 = 226;
@@ -550,16 +549,30 @@ pub(crate) fn learn_riding(ctx: &ReducerContext, guid: u64, rank: u16) {
     }
 }
 
-fn skill_always_maximized(ctx: &ReducerContext, entity: &WorldEntity, line: u32) -> bool {
+const ALWAYS_MAX_VALUE: i32 = 0x10;
+const MONO_VALUE: i32 = 0x400;
+
+// Player::UpdateSpellTrainedSkills uses the first matching SkillRaceClassInfo row.
+// The exact flag pair denotes a class specialization with a level-based rank.
+fn skill_flags(ctx: &ReducerContext, entity: &WorldEntity, line: u32) -> Option<i32> {
     ctx.db
         .game_skill_availability()
         .by_skill_line()
         .filter(line)
-        .any(|row| {
+        .filter(|row| {
             mask_admits(row.race_mask, entity.race(), ZeroMask::AdmitsAll)
                 && mask_admits(row.class_mask, entity.class(), ZeroMask::AdmitsAll)
-                && row.flags & 0x10 != 0
         })
+        .min_by_key(|row| row.id)
+        .map(|row| row.flags)
+}
+
+fn class_tab(ctx: &ReducerContext, entity: &WorldEntity, line: u32) -> bool {
+    skill_flags(ctx, entity, line) == Some(ALWAYS_MAX_VALUE | MONO_VALUE)
+}
+
+fn skill_always_maximized(ctx: &ReducerContext, entity: &WorldEntity, line: u32) -> bool {
+    skill_flags(ctx, entity, line).is_some_and(|flags| flags & ALWAYS_MAX_VALUE != 0)
 }
 
 /// The value a combat skill row starts at when it is first stored.
@@ -595,61 +608,29 @@ fn grants_combat_skill(ability: &SkillAbility, entity: &WorldEntity) -> bool {
         && mask_admits(ability.class_mask, entity.class(), ZeroMask::AdmitsAll)
 }
 
-fn learned_tabs(class: u8) -> &'static [u32] {
-    match class {
-        1 => &[256, 257],
-        3 => &[skill_line::BEAST_MASTERY],
-        _ => &[],
-    }
-}
-
-// Player::UpdateSpellTrainedSkills also accepts the class specialization flags when
-// learn_on_get_skill is zero. The mono display flag alone does not set the server rank.
-fn grant_class_tab(ctx: &ReducerContext, entity: &WorldEntity, ability: &SkillAbility) {
-    let line = ability.skill_line;
-    if !learned_tabs(entity.class()).contains(&line) {
-        return;
-    }
-    let skills = ctx.db.game_player_skill();
-    if skills
-        .by_character()
-        .filter(entity.guid)
-        .any(|s| s.skill_line == line)
+fn grant_class_tab(ctx: &ReducerContext, entity: &WorldEntity, line: u32) {
+    if !class_tab(ctx, entity, line)
+        || ctx
+            .db
+            .game_player_skill()
+            .by_character()
+            .filter(entity.guid)
+            .any(|s| s.skill_line == line)
     {
         return;
     }
-    let allowed = ctx
-        .db
-        .game_skill_availability()
-        .by_skill_line()
-        .filter(line)
-        .filter(|row| {
-            mask_admits(row.race_mask, entity.race(), ZeroMask::AdmitsAll)
-                && mask_admits(row.class_mask, entity.class(), ZeroMask::AdmitsAll)
-        })
-        .min_by_key(|row| row.id)
-        .is_some_and(|row| {
-            row.flags == (0x10 | 0x400)
-                || (line == skill_line::BEAST_MASTERY
-                    && ability.acquire_method == ACQUIRED_WITH_RACE_OR_CLASS_SKILL
-                    && row.flags & 0x10 != 0)
-        });
-    if allowed {
-        // GetSkillRangeType gives class tabs a level range. All admitted
-        // tabs have SKILL_FLAG_ALWAYS_MAX_VALUE, including Warrior Fury.
-        let rank = skill_cap_for_level(entity.level) as u16;
-        PlayerSkill::insert(
-            ctx,
-            PlayerSkill {
-                id: 0,
-                character_guid: entity.guid,
-                owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
-                skill_line: line,
-                current: rank,
-                max_rank: rank,
-            },
-        );
-    }
+    let rank = skill_cap_for_level(entity.level) as u16;
+    PlayerSkill::insert(
+        ctx,
+        PlayerSkill {
+            id: 0,
+            character_guid: entity.guid,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
+            skill_line: line,
+            current: rank,
+            max_rank: rank,
+        },
+    );
 }
 
 pub(crate) fn armor_skill(subclass: u8) -> Option<u32> {
@@ -714,20 +695,15 @@ pub(crate) fn grant_combat_skill_on_learn(
     if matches!(spell_id, MAIL_PASSIVE_SPELL_ID | PLATE_PASSIVE_SPELL_ID) {
         ensure_armor_skills(ctx, guid, entity.class());
     }
-    if !learned_tabs(entity.class()).is_empty() {
-        for ability in ctx.db.game_skill_ability().by_spell().filter(spell_id) {
-            grant_class_tab(ctx, &entity, &ability);
-        }
-    }
     let cap = skill_cap_for_level(entity.level) as u16;
     let skills = ctx.db.game_player_skill();
-    for line in lyracore_shared::trainer::COMBAT_SKILL_LINES {
-        let granted = ctx
-            .db
-            .game_skill_ability()
-            .by_skill_line()
-            .filter(line)
-            .any(|ability| ability.spell_id == spell_id && grants_combat_skill(&ability, &entity));
+    for ability in ctx.db.game_skill_ability().by_spell().filter(spell_id) {
+        let line = ability.skill_line;
+        if !is_combat_skill_line(line) {
+            grant_class_tab(ctx, &entity, line);
+            continue;
+        }
+        let granted = grants_combat_skill(&ability, &entity);
         if granted
             && !skills
                 .by_character()
@@ -756,7 +732,7 @@ pub(crate) fn raise_combat_caps(ctx: &ReducerContext, guid: u64, new_level: u32)
     let cap = skill_cap_for_level(new_level) as u16;
     let skills = ctx.db.game_player_skill();
     for mut row in skills.by_character().filter(&guid).collect::<Vec<_>>() {
-        let class_tab = learned_tabs(entity.class()).contains(&row.skill_line);
+        let class_tab = class_tab(ctx, &entity, row.skill_line);
         let tracks_level =
             is_combat_skill_line(row.skill_line) || row.skill_line == skill_line::LOCKPICKING;
         // Repair tabs saved with a mono rank by older Modules on login.
@@ -1342,15 +1318,12 @@ pub(crate) fn ensure_player_skills(
         }
     }
 
-    for &line in learned_tabs(class) {
-        for ability in ctx
-            .db
-            .game_skill_ability()
-            .by_skill_line()
-            .filter(line)
-            .filter(|ability| known.contains(&ability.spell_id))
-        {
-            grant_class_tab(ctx, &entity, &ability);
+    let mut checked = std::collections::BTreeSet::new();
+    for id in known {
+        for ability in ctx.db.game_skill_ability().by_spell().filter(id) {
+            if checked.insert(ability.skill_line) {
+                grant_class_tab(ctx, &entity, ability.skill_line);
+            }
         }
     }
     raise_combat_caps(ctx, guid, level);

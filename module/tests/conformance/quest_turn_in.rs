@@ -1058,7 +1058,7 @@ fn set_money(connection: &mut ReducerConnection, guid: u64, copper: u32) -> Vec<
     delivered(connection)
 }
 
-fn character_updates(replies: &[(u16, Vec<u8>)], guid: u64) -> Vec<BTreeMap<u16, u32>> {
+pub(super) fn character_updates(replies: &[(u16, Vec<u8>)], guid: u64) -> Vec<BTreeMap<u16, u32>> {
     replies
         .iter()
         .filter(|(opcode, _)| *opcode == SMSG_UPDATE_OBJECT)

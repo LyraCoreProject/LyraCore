@@ -433,3 +433,71 @@ fn login_requires_the_first_rank_and_only_upgrades_a_known_specialization() {
     assert!(!knows(&shard, guid, 9788));
     assert!(!knows(&shard, guid, 10140));
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn elder_reward_names_the_player_as_both_hit_and_selected_unit() {
+    use lyracore_shared::spell::taxonomy::E_SCRIPTED;
+    let mut stage = stage("elder-reward-bow", 0, 25716);
+    spell(&stage.shard, 25716, &[(E_SCRIPTED, T_SELF, 0)]);
+    let mut expected = Vec::new();
+    for _ in 0..2 {
+        lyracore_protocol::codec::write_packed_guid_u64(&mut expected, stage.character);
+    }
+    expected.extend(25716u32.to_le_bytes());
+    expected.extend(0x100u16.to_le_bytes());
+    expected.push(1);
+    expected.extend(stage.character.to_le_bytes());
+    expected.push(0);
+    expected.extend(2u16.to_le_bytes());
+    lyracore_protocol::codec::write_packed_guid_u64(&mut expected, stage.character);
+    let packets = turn_in(&mut stage);
+    assert!(packets.contains(&(SMSG_SPELL_GO, expected)), "{packets:?}");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn hex_of_weakness_reward_opens_shadow_at_the_priests_level_cap() {
+    let mut stage = stage("quest-shadow-skill", 0, 19325);
+    let guid = stage.character;
+    // The shared fixture starts as a Warrior. Keep only skills shared with
+    // the level ten Troll Priest in the quest recording.
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_bytes_0 = 1288, level = 10 WHERE guid = {guid}"
+    ));
+    stage.shard.assert_sql(&format!(
+        "DELETE FROM game_player_skill WHERE character_guid = {guid}"
+    ));
+    stage.shard.insert_row(
+        "game_skill_ability",
+        &[
+            ("id", &10181),
+            ("skill_line", &78),
+            ("spell_id", &9035),
+            ("race_mask", &128),
+            ("class_mask", &16),
+            ("acquire_method", &0),
+        ],
+    );
+    stage.shard.insert_row(
+        "game_skill_availability",
+        &[
+            ("id", &60),
+            ("skill_line", &78),
+            ("race_mask", &511),
+            ("class_mask", &16),
+            ("flags", &0x410),
+        ],
+    );
+    buff(&stage.shard, 9035, T_SELF);
+    spell(&stage.shard, 19325, &[(E_LEARN_SPELL, T_TARGET_ALLY, 9035)]);
+    let updates = super::quest_turn_in::character_updates(&turn_in(&mut stage), guid);
+    assert!(knows(&stage.shard, guid, 9035));
+    assert!(
+        updates
+            .iter()
+            .any(|fields| fields.get(&748) == Some(&78)
+                && fields.get(&749) == Some(&(50 | 50 << 16))),
+        "{updates:?}"
+    );
+}
