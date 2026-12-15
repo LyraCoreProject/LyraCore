@@ -53,6 +53,7 @@ pub fn check_combat(ctx: &ReducerContext, schedule: CombatCheckSchedule) {
         && !is_engaged(ctx, character.guid)
         && !super::regeneration::holds_combat(ctx, &character)
     {
+        release_spell_victim(ctx, character.guid, None);
         character.unit_flags &= !lyracore_shared::constants::unit_flags::IN_COMBAT;
         character.combat_until_ms = 0;
         character.update(ctx);
@@ -531,6 +532,61 @@ pub(crate) fn vanish(ctx: &ReducerContext, guid: u64, guards: &[u64]) {
     disengage_with_combat_check(ctx, guid, false, false, guards);
 }
 
+// Unit::DealDamage gives a player a victim on a direct spell hit without arming swings.
+#[table(accessor = game_spell_victim, index(accessor = by_target, btree(columns = [target_guid])))]
+pub struct SpellVictim {
+    #[primary_key]
+    pub attacker_guid: u64,
+    pub target_guid: u64,
+}
+
+crate::outside_table_catalog!(game_spell_victim);
+
+pub(super) fn remember_spell_victim(ctx: &ReducerContext, attacker_guid: u64, target_guid: u64) {
+    let victims = ctx.db.game_spell_victim();
+    if ctx
+        .db
+        .game_melee_attack()
+        .attacker_guid()
+        .find(attacker_guid)
+        .is_none()
+        && victims.attacker_guid().find(attacker_guid).is_none()
+    {
+        victims.insert(SpellVictim {
+            attacker_guid,
+            target_guid,
+        });
+    }
+}
+
+fn release_spell_victim(ctx: &ReducerContext, guid: u64, next: Option<u64>) -> bool {
+    let victims = ctx.db.game_spell_victim();
+    let Some(old) = victims.attacker_guid().find(guid) else {
+        return false;
+    };
+    victims.attacker_guid().delete(guid);
+    if next != Some(old.target_guid) {
+        crate::native::combat::attack_stopped(ctx, guid, old.target_guid);
+    }
+    true
+}
+
+fn attackers_of(ctx: &ReducerContext, guid: u64) -> Vec<u64> {
+    ctx.db
+        .game_melee_attack()
+        .by_target()
+        .filter(guid)
+        .map(|a| a.attacker_guid)
+        .chain(
+            ctx.db
+                .game_spell_victim()
+                .by_target()
+                .filter(guid)
+                .map(|a| a.attacker_guid),
+        )
+        .collect()
+}
+
 fn disengage_with_combat_check(
     ctx: &ReducerContext,
     guid: u64,
@@ -538,20 +594,9 @@ fn disengage_with_combat_check(
     keeps_own_tag: bool,
     guards: &[u64],
 ) {
-    let melee = ctx.db.game_melee_attack();
-    let attackers_of_guid: Vec<u64> = melee
-        .by_target()
-        .filter(&guid)
-        .map(|a| a.attacker_guid)
-        .filter(|attacker| !guards.contains(attacker))
-        .collect();
-    for a in melee
-        .attacker_guid()
-        .find(guid)
-        .map(|a| a.attacker_guid)
-        .into_iter()
-        .chain(attackers_of_guid.iter().copied())
-    {
+    let mut attackers_of_guid = attackers_of(ctx, guid);
+    attackers_of_guid.retain(|a| !guards.contains(a));
+    for a in std::iter::once(guid).chain(attackers_of_guid.iter().copied()) {
         crate::MeleeAttack::delete(ctx, a);
     }
     use crate::game_threat;
@@ -629,14 +674,17 @@ fn disengage_with_combat_check(
 
 pub(crate) fn stop_duel_combat(ctx: &ReducerContext, first_guid: u64, second_guid: u64) {
     let melee = ctx.db.game_melee_attack();
-    for attacker_guid in [first_guid, second_guid] {
+    for (attacker_guid, victim) in [(first_guid, second_guid), (second_guid, first_guid)] {
         if melee
             .attacker_guid()
             .find(attacker_guid)
-            .is_some_and(|attack| {
-                (attacker_guid == first_guid && attack.target_guid == second_guid)
-                    || (attacker_guid == second_guid && attack.target_guid == first_guid)
-            })
+            .is_some_and(|a| a.target_guid == victim)
+            || ctx
+                .db
+                .game_spell_victim()
+                .attacker_guid()
+                .find(attacker_guid)
+                .is_some_and(|a| a.target_guid == victim)
         {
             crate::MeleeAttack::delete(ctx, attacker_guid);
         }
@@ -690,13 +738,7 @@ pub(crate) fn script_combat_stop(ctx: &ReducerContext, unit: &WorldEntity) {
 /// vmangos `Unit::CombatStop(true)`.
 pub(crate) fn stop_combat(ctx: &ReducerContext, guid: u64) {
     crate::spell::break_channel(ctx, guid);
-    let attackers: Vec<u64> = ctx
-        .db
-        .game_melee_attack()
-        .by_target()
-        .filter(&guid)
-        .map(|attack| attack.attacker_guid)
-        .collect();
+    let attackers = attackers_of(ctx, guid);
     for attacker_guid in std::iter::once(guid).chain(attackers) {
         crate::MeleeAttack::delete(ctx, attacker_guid);
         clear_target(ctx, attacker_guid);
@@ -966,6 +1008,9 @@ impl MeleeAttack {
 
     pub(crate) fn insert(ctx: &ReducerContext, mut row: Self) -> Self {
         row.swing_check_ms = 0;
+        if !lyracore_shared::guid::is_unit(row.attacker_guid) {
+            release_spell_victim(ctx, row.attacker_guid, Some(row.target_guid));
+        }
         let row = ctx.db.game_melee_attack().insert(row);
         crate::creatures::pet_spell::victim_taken(ctx, row.attacker_guid);
         crate::native::combat::engagement_changed(ctx, None, Some(&row));
@@ -1046,7 +1091,8 @@ impl MeleeAttack {
 
     // Stops the attack; vmangos AttackStop also interrupts the queued strike.
     pub(crate) fn delete(ctx: &ReducerContext, guid: u64) -> bool {
-        let deleted = Self::end_auto_repeat(ctx, guid);
+        let deleted = Self::end_auto_repeat(ctx, guid)
+            || (!lyracore_shared::guid::is_unit(guid) && release_spell_victim(ctx, guid, None));
         if deleted {
             crate::combat::queued_strike::interrupt_of(ctx, guid);
         }

@@ -323,6 +323,158 @@ fn the_attack_request_answers_as_vmangos_handle_attack_swing_does() {
     );
 }
 
+fn stop_body(attacker: u64, victim: u64, dead: bool) -> Vec<u8> {
+    use lyracore_protocol::messages::vanilla::{opcodes::ServerOpcodeMessage, SMSG_ATTACKSTOP};
+    lyracore_protocol::world::encode(&ServerOpcodeMessage::SMSG_ATTACKSTOP(Box::new(
+        SMSG_ATTACKSTOP {
+            player: Guid::new(attacker),
+            enemy: Guid::new(victim),
+            unknown1: u32::from(dead),
+        },
+    )))
+    .unwrap()
+    .body
+}
+
+fn stops(fight: &Fight) -> Vec<Vec<u8>> {
+    fight.send(CMSG_ATTACKSWING, 0_u64.to_le_bytes().to_vec());
+    fight
+        .connection
+        .borrow_mut()
+        .drain_packets()
+        .into_iter()
+        .filter(|p| p.opcode == Some(0x144))
+        .map(|p| p.body)
+        .collect()
+}
+
+fn cast_direct_hit(fight: &Fight, wolf: u64, spell: u32, damage: i32) {
+    use lyracore_shared::spell::taxonomy::{
+        CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CANNOT_CRIT, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE,
+        T_TARGET_ENEMY,
+    };
+    let flags = CAST_FLAG_ALWAYS_HIT | CAST_FLAG_CANNOT_CRIT | CAST_FLAG_IGNORE_RESISTANCES;
+    fight.shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &spell),
+            ("name", &"Direct hit"),
+            ("school_mask", &4),
+            ("is_negative", &true),
+            ("cast_flags", &flags),
+            ("gcd_ms", &0),
+        ],
+    );
+    fight.shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(spell, 0)),
+            ("spell_id", &spell),
+            ("kind", &E_DAMAGE),
+            ("target", &T_TARGET_ENEMY),
+            ("base_points", &damage),
+        ],
+    );
+    fight.shard.assert_call(
+        "debug_force_cast_at",
+        &[
+            &fight.warrior.to_string(),
+            &spell.to_string(),
+            &wolf.to_string(),
+        ],
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn lethal_spell_stops_both_directions_once_without_rearming_the_corpse() {
+    let fight = Fight::start("spell-stops");
+    let wolf = fight.near[0];
+    fight.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET godmode = false, health = 100 WHERE guid = {wolf}"
+    ));
+    cast_direct_hit(&fight, wolf, 5091950, 5);
+    assert_eq!(fight.attack_target(wolf), Some(fight.warrior));
+    assert_eq!(fight.attack_target(fight.warrior), None);
+    assert!(stops(&fight).is_empty());
+    cast_direct_hit(&fight, wolf, 5091951, 100000);
+    fight.advance(200);
+    assert_eq!(fight.attack_target(wolf), None);
+    assert_eq!(
+        stops(&fight),
+        [
+            stop_body(wolf, fight.warrior, true),
+            stop_body(fight.warrior, wolf, false)
+        ]
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn promoting_a_spell_victim_is_silent_and_switching_or_stopping_ends_each_attack_once() {
+    let fight = Fight::start("spell-switch");
+    let [first, second] = fight.near;
+    fight.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET godmode = false, health = 100 WHERE guid = {first}"
+    ));
+    cast_direct_hit(&fight, first, 5091950, 5);
+    fight.attack(first);
+    assert_eq!(fight.attack_target(fight.warrior), Some(first));
+    assert!(stops(&fight).is_empty());
+    fight.attack(second);
+    fight.send(CMSG_ATTACKSTOP, Vec::new());
+    fight.send(CMSG_ATTACKSTOP, Vec::new());
+    assert_eq!(
+        stops(&fight),
+        [
+            stop_body(fight.warrior, first, false),
+            stop_body(fight.warrior, second, false)
+        ]
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn stun_and_fear_pause_swings_without_ending_the_attack() {
+    use lyracore_shared::spell::taxonomy::{A_CONTROL, M_FEAR, M_STUN, P_MECHANIC};
+    for (name, mechanic, source) in [("stun", M_STUN, 12), ("fear", M_FEAR, 7)] {
+        let fight = Fight::start(&format!("swing-pause-{name}"));
+        let wolf = fight.near[0];
+        fight.attack(wolf);
+        let spell = 5091952;
+        fight.stage_self_aura(spell, name, (A_CONTROL, 0, mechanic, P_MECHANIC));
+        fight.shard.assert_sql(&format!(
+            "UPDATE game_spell_effect SET p_1 = {source} WHERE spell_id = {spell}"
+        ));
+        fight.cast_on_self(spell);
+        fight.advance(200);
+        assert_eq!(fight.attack_target(fight.warrior), Some(wolf));
+        assert!(stops(&fight).is_empty(), "{name}");
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn logout_ends_the_spell_victim_and_the_retaliation_once() {
+    let fight = Fight::start("spell-logout");
+    let wolf = fight.near[0];
+    fight.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET godmode = false, health = 100 WHERE guid = {wolf}"
+    ));
+    cast_direct_hit(&fight, wolf, 5091950, 5);
+    assert_eq!(fight.attack_target(wolf), Some(fight.warrior));
+    fight
+        .shard
+        .assert_call("debug_logout_character", &[&fight.warrior.to_string()]);
+    assert_eq!(
+        stops(&fight),
+        [
+            stop_body(fight.warrior, wolf, false),
+            stop_body(wolf, fight.warrior, false)
+        ]
+    );
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn stopping_and_starting_the_attack_keeps_the_swing_clock() {
