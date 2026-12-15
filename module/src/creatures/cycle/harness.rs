@@ -214,6 +214,7 @@ struct Scenario {
     eventai_player_health: RefCell<HashMap<u64, (u32, u32)>>,
     fights: RefCell<Vec<Engagement>>,
     rout_clock: RefCell<HashMap<u64, u32>>,
+    rout_resume: HashMap<u64, u64>,
     hold_ranges: RefCell<HashMap<u64, f32>>,
     standing_still: RefCell<HashSet<u64>>,
     stationary_casts: HashSet<u64>,
@@ -2412,6 +2413,7 @@ impl EventAiWorld for Scenario {
         if self.has_leg(creature_guid) && !self.cc(creature_guid).2 {
             self.teleport(creature_guid, self.drawn(creature_guid));
         }
+        self.rout_resume.remove(&creature_guid);
         self.rout_clock.borrow_mut().insert(creature_guid, ends_ms);
     }
 
@@ -3717,6 +3719,9 @@ impl IdleSink for Scenario {
             None => chase_step(from.x, from.y, to.0, to.1, max_step, stop_dist),
         }
     }
+    fn flee_pause_ms(&self) -> u64 {
+        800
+    }
     fn roll(&self) -> u32 {
         self.rolls
             .borrow_mut()
@@ -4599,6 +4604,9 @@ impl PursuitSink for Scenario {
 }
 
 impl RoutSink for Scenario {
+    fn resume_rout_at(&mut self, router: &Router, millis: u64) {
+        self.rout_resume.insert(router.guid, millis);
+    }
     fn routers(&self, scope: &TickScope) -> Vec<Router> {
         let creatures = self.creatures.borrow();
         let legs = self.legs.borrow();
@@ -4614,7 +4622,11 @@ impl RoutSink for Scenario {
                     victim_at: self.unit(f.victim).map(|(at, _)| at),
                     rout_ends_ms: self.rout_ends_ms(f.attacker),
                     routing: self.is_routing(f.attacker),
-                    committed: legs.iter().any(|l| l.guid == f.attacker),
+                    committed: self
+                        .rout_resume
+                        .get(&f.attacker)
+                        .is_some_and(|ms| self.now_micros.get() / 1000 < *ms)
+                        || legs.iter().any(|l| l.guid == f.attacker),
                 })
             })
             .collect()
@@ -8528,14 +8540,14 @@ fn a_router_rides_its_committed_leg_and_re_rolls_only_once_it_ends() {
         "a router must stay ENGAGED while it runs, or it can be neither chased down nor killed"
     );
 
-    w.advance_clock(u64::from(dur_ms - 500) * 1000);
+    w.advance_clock(u64::from(dur_ms - 500) * 1000 + 799_000);
     let tick = w.tick(false, catch_all());
     run_cycle(&mut w, tick);
-    assert_eq!(
-        w.effects().len(),
-        2,
-        "a rout whose leg ended mid-window keeps running"
-    );
+    assert_eq!(w.effects().len(), 1, "wait after arrival");
+    w.advance_clock(1_000);
+    let tick = w.tick(false, catch_all());
+    run_cycle(&mut w, tick);
+    assert_eq!(w.effects().len(), 2, "resume at the pause deadline");
 }
 
 #[test]
@@ -8615,7 +8627,10 @@ fn fear_replaces_a_voluntary_leg_once_then_can_turn_back_after_landing() {
     run_once(&mut w);
     assert_eq!(w.effects().len(), 1, "the initial run is still in flight");
 
-    w.advance_clock(2_000_000);
+    w.advance_clock(u64::from(first.dur_ms - 2000) * 1000 + 799_000);
+    run_once(&mut w);
+    assert_eq!(w.effects().len(), 1, "fear pauses after arrival");
+    w.advance_clock(1_000);
     run_once(&mut w);
     let legs = w.effects();
     assert_eq!(legs.len(), 2);

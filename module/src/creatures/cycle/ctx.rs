@@ -3656,7 +3656,25 @@ impl PursuitSink for CtxWorld<'_> {
 }
 
 impl RoutSink for CtxWorld<'_> {
+    fn resume_rout_at(&mut self, router: &Router, millis: u64) {
+        if router.victim.is_some() {
+            let attacks = self.ctx.db.game_melee_attack();
+            if let Some(mut attack) = attacks.attacker_guid().find(router.guid) {
+                attack.rout_resume_ms = millis;
+                attacks.attacker_guid().update(attack);
+                self.combat_rows.forget();
+            }
+        } else {
+            let escapes = self.ctx.db.game_critter_escape();
+            if let Some(mut escape) = escapes.creature_guid().find(router.guid) {
+                escape.rout_resume_ms = millis;
+                escapes.creature_guid().update(escape);
+            }
+        }
+    }
+
     fn routers(&self, scope: &TickScope) -> Vec<Router> {
+        let now = crate::time::now_ms(self.ctx);
         let entities = self.ctx.db.game_world_entity();
         let splines = self.ctx.db.game_creature_spline();
         self.combat_rows
@@ -3674,7 +3692,7 @@ impl RoutSink for CtxWorld<'_> {
                         .map(|t| self.point_of(&t)),
                     rout_ends_ms: row.rout_ends_ms,
                     routing: tick::creature_is_routing(self.ctx, &c),
-                    committed: splines.guid().find(c.guid).is_some(),
+                    committed: now < row.rout_resume_ms || splines.guid().find(c.guid).is_some(),
                 })
             })
             .chain(
@@ -3682,7 +3700,7 @@ impl RoutSink for CtxWorld<'_> {
                     .db
                     .game_critter_escape()
                     .by_flight()
-                    .filter((crate::time::now_ms(self.ctx) + 1)..)
+                    .filter((now + 1)..)
                     .filter_map(|row| {
                         let c = tick::movable_creature(self.ctx, row.creature_guid, scope)?;
                         let source = entities.guid().find(row.source)?;
@@ -3696,7 +3714,8 @@ impl RoutSink for CtxWorld<'_> {
                             victim_at: Some(self.point_of(&source)),
                             rout_ends_ms: row.flee_until_ms as u32,
                             routing: !crate::spell::prevents_fleeing(self.ctx, c.guid),
-                            committed: splines.guid().find(c.guid).is_some(),
+                            committed: now < row.rout_resume_ms
+                                || splines.guid().find(c.guid).is_some(),
                         })
                     }),
             )

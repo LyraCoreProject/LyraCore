@@ -24,6 +24,8 @@ pub struct CritterEscape {
     // An idle critter keeps its remaining combat time until combat resumes.
     pub evade_at_ms: u64,
     pub remaining_ms: u64,
+    #[default(0u64)]
+    pub rout_resume_ms: u64,
 }
 
 crate::outside_table_catalog!(game_critter_escape);
@@ -44,6 +46,7 @@ impl CritterEscape {
             return false;
         };
         self.source = source;
+        self.rout_resume_ms = 0;
         self.flee_until_ms = self.evade_at_ms;
         true
     }

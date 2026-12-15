@@ -436,6 +436,11 @@ pub(crate) trait IdleSink {
         Some(self.navigate(guid, to, max_step, stop_dist))
     }
     fn roll(&self) -> u32;
+    // FleeingMovementGenerator::_setTargetLocation measures the pause from
+    // the spline's arrival, not from the tick that observes it.
+    fn flee_pause_ms(&self) -> u64 {
+        800 + u64::from(self.roll() % 701)
+    }
     fn aim_at_waypoint(&mut self, guid: u64, waypoint_id: u64);
     fn patrol_progress(&self, guid: u64) -> PatrolProgress;
     fn patrol_step(&mut self, guid: u64, step: PatrolStep);
@@ -733,6 +738,7 @@ pub(crate) struct Router {
 
 pub(crate) trait RoutSink {
     fn routers(&self, scope: &TickScope) -> Vec<Router>;
+    fn resume_rout_at(&mut self, router: &Router, millis: u64);
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -2853,6 +2859,10 @@ fn rout<W: RoutSink + MotionSink + IdleSink + EngageSink>(w: &mut W, tick: &Tick
             hold_until_landed: false,
         };
         w.commit_leg(c.guid, leg);
+        if dur_ms < remaining {
+            let resume = tick.now_micros / 1000 + u64::from(dur_ms) + w.flee_pause_ms();
+            w.resume_rout_at(&c, resume);
+        }
     }
     visited
 }
@@ -2939,6 +2949,10 @@ fn fear<W: FearSink + IdleSink>(w: &mut W, tick: &TickContext) -> usize {
         }
         let dur_ms = (length / w.speed_of(c.guid, gait) * 1000.0) as u32;
         w.commit_path(c.guid, &points, dur_ms, gait, false);
+        if gait == Gait::Run {
+            let resume = tick.now_micros + (u64::from(dur_ms) + w.flee_pause_ms()) * 1000;
+            w.retry_escape_at(c.aura_id, resume);
+        }
     }
     visited
 }

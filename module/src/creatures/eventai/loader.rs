@@ -2394,6 +2394,7 @@ pub fn debug_stage_eventai_revision_fixture(
         fight.last_swing_ms = 0;
         fight.last_offhand_swing_ms = 0;
         fight.rout_ends_ms = 0;
+        fight.rout_resume_ms = 0;
         fight.pursuit_ends_ms = 0;
         crate::MeleeAttack::update(ctx, fight);
     } else {
@@ -2406,6 +2407,7 @@ pub fn debug_stage_eventai_revision_fixture(
                 ranged_spell_id: 0,
                 last_offhand_swing_ms: 0,
                 rout_ends_ms: 0,
+                rout_resume_ms: 0,
                 pursuit_ends_ms: 0,
                 leash_x: 0.0,
                 leash_y: 0.0,
