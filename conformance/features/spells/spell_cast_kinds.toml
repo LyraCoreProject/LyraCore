@@ -2901,3 +2901,15 @@ rung = "durable_module"
 path = "module/tests/threat_victim_margin.rs"
 function = "direct_threat_does_not_restore_a_dead_caster_to_the_threat_list_at_impact"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Stealth hides a unit but omits the creep and owner stealth flags and leaves hostile casts preparing against it. Cancelling Rogue Stealth also leaves Vanish active."
+path = "module/src/spell/control.rs"
+symbol = "flag_effect_changed"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[known_gaps]]
+description = "Anger Management starts restoring rage at three seconds. ModPowerRegen waits five seconds before its first tick and then ticks every three seconds."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "first_tick_micros"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
