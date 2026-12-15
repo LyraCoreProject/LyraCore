@@ -1,5 +1,6 @@
 use spacetimedb::{ReducerContext, Table};
 
+use super::tables::game_paused_aura;
 use super::*;
 use crate::{game_aura, game_spell, game_spell_effect, Aura};
 use crate::{
@@ -183,18 +184,18 @@ pub(crate) fn repair_cast_auras(ctx: &ReducerContext) {
             _ => 0,
         };
         if aura.period_ms != period_ms {
-            aura.next_tick_micros = if period_ms == 0 {
-                0
-            } else {
-                crate::time::now(ctx).to_micros_since_unix_epoch() + i64::from(period_ms) * 1000
-            };
+            let paused = ctx.db.game_paused_aura();
+            let mut saved = paused.aura_id().find(aura.id);
+            repair_tick(&mut aura, saved.as_mut(), period_ms, crate::time::now(ctx));
+            if let Some(row) = saved {
+                paused.aura_id().update(row);
+            }
         }
         aura.eff_kind = effect.kind;
         aura.eff_p0 = effect.p0;
         aura.eff_p0_kind = effect.p0_kind;
         aura.eff_p1 = p1;
         aura.modifier_mask_high = effect.modifier_mask_high;
-        aura.period_ms = period_ms;
         aura.enters_combat = effect.enters_combat;
         let target = aura.target_guid;
         aura.update(ctx);
@@ -204,6 +205,23 @@ pub(crate) fn repair_cast_auras(ctx: &ReducerContext) {
     restore_missing_seals(ctx);
     restore_missing_passives(ctx);
     repair_school_modifier_groups(ctx);
+}
+
+pub(super) fn repair_tick(
+    aura: &mut Aura,
+    saved: Option<&mut super::tables::PausedAura>,
+    period_ms: u32,
+    now: spacetimedb::Timestamp,
+) {
+    aura.period_ms = period_ms;
+    let tick =
+        super::cast::first_tick_micros(aura.spell_id, now.to_micros_since_unix_epoch(), period_ms);
+    if let Some(saved) = saved {
+        saved.next_tick_micros = tick;
+        aura.next_tick_micros = 0;
+    } else {
+        aura.next_tick_micros = tick;
+    }
 }
 
 fn repair_school_modifier_groups(ctx: &ReducerContext) {

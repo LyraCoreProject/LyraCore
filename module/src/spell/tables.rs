@@ -808,11 +808,10 @@ pub struct PausedAura {
 }
 
 impl PausedAura {
-    pub(super) fn pause(aura: &mut Aura, now: Timestamp, attributes_ex_4: u32) -> Option<Self> {
-        const AURA_EXPIRES_OFFLINE: u32 = 0x0000_0004;
-        if attributes_ex_4 & AURA_EXPIRES_OFFLINE != 0
-            || aura.expires_at <= now
-            || aura.expires_at.to_micros_since_unix_epoch() == i64::MAX
+    pub(super) fn pause(aura: &mut Aura, now: Timestamp) -> Option<Self> {
+        if aura.expires_at <= now
+            || (aura.expires_at.to_micros_since_unix_epoch() == i64::MAX
+                && aura.next_tick_micros == 0)
         {
             return None;
         }
@@ -827,38 +826,48 @@ impl PausedAura {
         Some(saved)
     }
 
-    pub(super) fn resume(&self, aura: &mut Aura, now: Timestamp) {
-        let elapsed = now
-            .to_micros_since_unix_epoch()
-            .saturating_sub(self.paused_at.to_micros_since_unix_epoch())
-            .max(0);
-        let shift = |at: Timestamp| {
-            Timestamp::from_micros_since_unix_epoch(
-                at.to_micros_since_unix_epoch().saturating_add(elapsed),
-            )
-        };
-        aura.applied_at = shift(aura.applied_at);
-        aura.expires_at = shift(self.expires_at);
-        if self.next_tick_micros > 0 {
-            aura.next_tick_micros = self.next_tick_micros.saturating_add(elapsed);
+    // Player::LoadAura subtracts the difference of two time_t values. Aura::SetLoadedState
+    // restores the period and tick count, leaving the constructor's first tick in place.
+    pub(super) fn resume(&self, aura: &mut Aura, now: Timestamp, attributes_ex_4: u32) -> bool {
+        const AURA_EXPIRES_OFFLINE: u32 = 0x0000_0004;
+        let login = now.to_micros_since_unix_epoch();
+        let logout = self.paused_at.to_micros_since_unix_epoch();
+        let mut shift = login.saturating_sub(logout).max(0);
+        let expiry = self.expires_at.to_micros_since_unix_epoch();
+        if expiry != i64::MAX && attributes_ex_4 & AURA_EXPIRES_OFFLINE != 0 {
+            let seconds = (login.div_euclid(1_000_000) - logout.div_euclid(1_000_000)).max(0);
+            shift = shift.saturating_sub(seconds.saturating_mul(1_000_000));
         }
+        let shifted = |at: i64| Timestamp::from_micros_since_unix_epoch(at.saturating_add(shift));
+        aura.expires_at = shifted(expiry);
+        aura.applied_at = shifted(aura.applied_at.to_micros_since_unix_epoch());
+        if self.next_tick_micros > 0 {
+            aura.next_tick_micros =
+                super::cast::first_tick_micros(aura.spell_id, login, aura.period_ms);
+        }
+        aura.expires_at > now
+    }
+
+    fn load(&self, ctx: &ReducerContext, aura: &mut Aura) -> bool {
+        ctx.db
+            .game_spell()
+            .spell_id()
+            .find(aura.spell_id)
+            .is_some_and(|spell| self.resume(aura, crate::time::now(ctx), spell.attributes_ex_4))
     }
 }
 
 pub(crate) fn pause_saved_auras(ctx: &ReducerContext, guid: u64) {
     let now = crate::time::now(ctx);
     for mut aura in auras_on(ctx, guid).collect::<Vec<_>>() {
-        if aura.expires_at.to_micros_since_unix_epoch() == i64::MAX
-            || super::area_aura::is_copy(ctx, aura.id)
-            || super::ground_area::gave(ctx, aura.id)
-        {
+        if super::area_aura::is_copy(ctx, aura.id) || super::ground_area::gave(ctx, aura.id) {
             continue;
         }
         let Some(spell) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
             continue;
         };
         if !spell.channelled() {
-            if let Some(saved) = PausedAura::pause(&mut aura, now, spell.attributes_ex_4) {
+            if let Some(saved) = PausedAura::pause(&mut aura, now) {
                 ctx.db.game_paused_aura().insert(saved);
                 aura.update(ctx);
             }
@@ -872,8 +881,11 @@ pub(crate) fn resume_saved_auras(ctx: &ReducerContext, guid: u64) {
         super::delayed_script::watch_heartbeat(ctx, &aura, false);
         if let Some(saved) = paused.aura_id().find(aura.id) {
             paused.aura_id().delete(aura.id);
-            saved.resume(&mut aura, crate::time::now(ctx));
-            aura.update(ctx);
+            if saved.load(ctx, &mut aura) {
+                aura.update(ctx);
+            } else {
+                Aura::delete_row(ctx, aura.id);
+            }
         }
     }
 }
@@ -1407,11 +1419,13 @@ crate::character_owned!(transfer, fn sweep_transfer_game_aura(ctx, character_gui
                     && !super::area_aura::is_copy(ctx, aura.id)
                     && !super::ground_area::gave(ctx, aura.id)
             })
-            .map(|mut aura| {
+            .filter_map(|mut aura| {
                 if let Some(saved) = ctx.db.game_paused_aura().aura_id().find(aura.id) {
-                    saved.resume(&mut aura, crate::time::now(ctx));
+                    if !saved.load(ctx, &mut aura) {
+                        return None;
+                    }
                 }
-                aura
+                Some(aura)
             })
             .collect(),
         |ctx, mut aura: Aura| { aura.id = 0; aura.insert(ctx); },

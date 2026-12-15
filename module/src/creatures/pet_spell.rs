@@ -857,7 +857,17 @@ fn forget_cooldowns(ctx: &ReducerContext, pet_guid: u64) {
 
 impl SavedPetCooldown {
     fn active(&self, now: spacetimedb::Timestamp) -> bool {
-        self.ready_at > now || self.category_ready_micros > now.to_micros_since_unix_epoch()
+        let deadline = self.deadline();
+        deadline != i64::MAX && deadline.saturating_sub(now.to_micros_since_unix_epoch()) >= 1000
+    }
+
+    // Pet::_SaveSpellCooldowns falls back to the category only when the spell
+    // has no deadline. Pet::_LoadSpellCooldowns restores it on this spell alone.
+    fn deadline(&self) -> i64 {
+        match self.ready_at.to_micros_since_unix_epoch() {
+            0 => self.category_ready_micros,
+            own => own,
+        }
     }
 
     fn restore(self, pet_guid: u64) -> crate::SpellCd {
@@ -865,9 +875,9 @@ impl SavedPetCooldown {
             id: 0,
             caster_guid: pet_guid,
             spell_id: self.spell_id,
-            ready_at: self.ready_at,
-            category: self.category,
-            category_ready_micros: self.category_ready_micros,
+            ready_at: spacetimedb::Timestamp::from_micros_since_unix_epoch(self.deadline()),
+            category: 0,
+            category_ready_micros: 0,
             item_id: 0,
         }
     }
@@ -1922,16 +1932,33 @@ mod tests {
         let bytes = spacetimedb::sats::bsatn::to_vec(&bar).unwrap();
         let arrived: PetBar = spacetimedb::sats::bsatn::from_slice(&bytes).unwrap();
         let cd = arrived.cooldowns.unwrap().pop().unwrap();
-        assert!(cd.active(Timestamp::from_micros_since_unix_epoch(3_000_000)));
-        assert!(!cd.active(Timestamp::from_micros_since_unix_epoch(4_000_000)));
+        assert!(cd.active(Timestamp::from_micros_since_unix_epoch(1_000_000)));
+        assert!(!cd.active(Timestamp::from_micros_since_unix_epoch(2_000_000)));
         let row = cd.restore(77);
         assert_eq!((row.id, row.caster_guid, row.spell_id), (0, 77, BITE_1));
-        let view = cooldown_view(&row, 3_000_000).unwrap();
+        let view = cooldown_view(&row, 1_000_000).unwrap();
         assert_eq!(
             (view.spell_ms, view.category, view.category_ms),
-            (0, 17, 1000)
+            (1000, 0, 0)
         );
-        assert!(cooldown_view(&row, 4_000_000).is_none());
+        assert!(cooldown_view(&row, 2_000_000).is_none());
+    }
+
+    #[test]
+    fn pet_recovery_uses_a_category_only_as_a_fallback_and_skips_permanent_holds() {
+        let at = spacetimedb::Timestamp::from_micros_since_unix_epoch;
+        let mut cd = SavedPetCooldown {
+            spell_id: BITE_1,
+            ready_at: at(i64::MAX),
+            category: 17,
+            category_ready_micros: 4_000_000,
+        };
+        assert!(!cd.active(at(1_000_000)));
+        cd.ready_at = at(0);
+        assert!(cd.active(at(3_000_000)));
+        let row = cd.restore(77);
+        assert_eq!(row.ready_at, at(4_000_000));
+        assert_eq!((row.category, row.category_ready_micros), (0, 0));
     }
 
     #[test]

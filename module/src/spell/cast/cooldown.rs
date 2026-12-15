@@ -174,6 +174,8 @@ impl Recovery {
             spell_id,
             ready_at: if self.on_event {
                 Timestamp::from_micros_since_unix_epoch(i64::MAX)
+            } else if self.own == 0 {
+                Timestamp::from_micros_since_unix_epoch(0)
             } else {
                 deadline(now, self.own)
             },
@@ -285,7 +287,19 @@ pub(in crate::spell) fn aura_removed(ctx: &ReducerContext, aura: &Aura) {
     {
         return;
     }
-    activate(ctx, aura.caster_guid, &spell);
+    let caster = aura.caster_guid;
+    if !activate(ctx, caster, &spell)
+        && ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(caster)
+            .is_some_and(|unit| unit.is_player())
+        && crate::items::equip::spell_ready(ctx, caster, spell.spell_id, 0)
+    {
+        // A loaded holder has no permanent cooldown row. Its removal still starts recovery.
+        start_event_recovery(ctx, caster, &spell, None);
+    }
 }
 
 pub(crate) fn activate(ctx: &ReducerContext, caster: u64, spell: &Spell) -> bool {
@@ -300,6 +314,12 @@ pub(crate) fn activate(ctx: &ReducerContext, caster: u64, spell: &Spell) -> bool
     };
     // A removal during offline cleanup must never strand a permanent timer.
     ctx.db.game_spell_cd().id().delete(held.id);
+    start_event_recovery(ctx, caster, spell, Some(held));
+    crate::native::spell::cooldown_event(ctx, caster, spell.spell_id);
+    true
+}
+
+fn start_event_recovery(ctx: &ReducerContext, caster: u64, spell: &Spell, held: Option<SpellCd>) {
     let mut timer = Recovery::for_spell(spell);
     timer.on_event = false;
     if let Some(unit) = ctx.db.game_world_entity().guid().find(caster) {
@@ -309,13 +329,42 @@ pub(crate) fn activate(ctx: &ReducerContext, caster: u64, spell: &Spell) -> bool
             |ms| crate::spell::spell_modified_value(ctx, caster, SPELLMOD_COOLDOWN, spell, ms),
         );
     }
-    if held.item_id != 0 {
+    if let Some(held) = held.filter(|row| row.item_id != 0) {
         timer.apply_item(ctx, held.item_id, spell.spell_id);
         timer.category = held.category;
     }
     timer.start(ctx, caster, spell.spell_id);
-    crate::native::spell::cooldown_event(ctx, caster, spell.spell_id);
-    true
+}
+
+// Player::_SaveSpellCooldowns writes time_t deadlines and skips permanent entries.
+fn saved_deadlines(cd: &mut SpellCd, now: Timestamp) -> bool {
+    if cd.held() {
+        return false;
+    }
+    let whole_second = |micros: i64| micros / 1_000_000 * 1_000_000;
+    cd.ready_at = Timestamp::from_micros_since_unix_epoch(whole_second(
+        cd.ready_at.to_micros_since_unix_epoch(),
+    ));
+    cd.category_ready_micros = whole_second(cd.category_ready_micros);
+    cd.ready_at > now || cd.category_ready_micros > now.to_micros_since_unix_epoch()
+}
+
+pub(crate) fn save_on_logout(ctx: &ReducerContext, caster: u64) {
+    use crate::game_school_lockout;
+    ctx.db
+        .game_global_cooldown()
+        .by_caster_category()
+        .delete(caster);
+    ctx.db.game_school_lockout().by_caster().delete(caster);
+    let cds = ctx.db.game_spell_cd();
+    let now = crate::time::now(ctx);
+    for mut cd in cds.by_caster().filter(caster).collect::<Vec<_>>() {
+        if saved_deadlines(&mut cd, now) {
+            cds.id().update(cd);
+        } else {
+            cds.id().delete(cd.id);
+        }
+    }
 }
 
 fn scripted_timer(
@@ -535,6 +584,27 @@ pub(crate) fn record_spell_cooldown(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn logout_saves_whole_seconds_for_each_deadline_but_discards_event_holds() {
+        let at = Timestamp::from_micros_since_unix_epoch;
+        let now = at(5_750_000);
+        let mut timer = Recovery {
+            own: 200,
+            category: 17,
+            shared: 3200,
+            item_id: 55,
+            ..Default::default()
+        };
+        let mut row = timer.row(now, 1, 42);
+        assert!(saved_deadlines(&mut row, now));
+        assert_eq!(row.ready_at, at(5_000_000));
+        assert_eq!(row.category_ready_micros, 8_000_000);
+        assert_eq!((row.item_id, row.category), (55, 17));
+        assert!(!saved_deadlines(&mut row, at(8_000_000)));
+        timer.on_event = true;
+        assert!(!saved_deadlines(&mut timer.row(now, 1, 42), now));
+    }
 
     #[test]
     fn forced_player_cooldowns_replace_held_or_fully_expired_entries_only() {

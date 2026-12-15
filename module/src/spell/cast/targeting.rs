@@ -1879,13 +1879,13 @@ fn immediate_periodic(spell_id: u32) -> bool {
     )
 }
 
-fn first_tick_micros(spell_id: u32, now: i64, period_ms: u32) -> i64 {
+pub(crate) fn first_tick_micros(spell_id: u32, now: i64, period_ms: u32) -> i64 {
     if period_ms == 0 {
         0
     } else if immediate_periodic(spell_id) {
         now.max(1) // zero is reserved for auras without a timer
     } else {
-        now + i64::from(period_ms) * 1000
+        now.saturating_add(i64::from(period_ms) * 1000)
     }
 }
 

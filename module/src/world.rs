@@ -830,7 +830,7 @@ fn raid_gate(
 /// Ends the unit's channel, cast, Ground Areas, travelling spells and single-target Auras as it
 /// leaves its partition or the world, as vmangos `Unit::CleanupsBeforeDelete` and
 /// `Unit::RemoveFromWorld` do.
-pub(crate) fn end_spells_before_leaving(ctx: &ReducerContext, unit_guid: u64) {
+pub(crate) fn end_spells_before_leaving(ctx: &ReducerContext, unit_guid: u64, world_port: bool) {
     crate::spell::break_channel(ctx, unit_guid);
     let areas: Vec<crate::GroundArea> = ctx
         .db
@@ -850,7 +850,7 @@ pub(crate) fn end_spells_before_leaving(ctx: &ReducerContext, unit_guid: u64) {
         ctx,
         crate::spell::source_behavior::single_target_auras_across(ctx, unit_guid),
     );
-    crate::spell::break_auras_on_leaving(ctx, unit_guid);
+    crate::spell::break_auras_on_leaving(ctx, unit_guid, world_port);
     crate::spell::charm::left_world(ctx, unit_guid);
 }
 
@@ -879,7 +879,7 @@ fn relocate(
     crate::native::loot::close_window(ctx, player_guid);
     let cross_map = departing.map_id != map_id || destination.is_some();
     if cross_map || departing.instance_id != instance_id {
-        end_spells_before_leaving(ctx, player_guid);
+        end_spells_before_leaving(ctx, player_guid, true);
         crate::battleground::teleporting(ctx, player_guid, map_id, instance_id);
     } else if keep_combat {
         crate::spell::break_channel(ctx, player_guid);
@@ -910,9 +910,8 @@ fn relocate(
 
     let destination_area = crate::terrain::area_at(ctx, map_id, x, y);
 
-    let port_pet = changes_partition
-        && (lyracore_shared::battleground::kind_of_map(e.map_id).is_some()
-            || lyracore_shared::battleground::kind_of_map(map_id).is_some());
+    // Player::TeleportTo temporarily unsummons the current pet on every far port.
+    let port_pet = cross_map || changes_partition;
     if port_pet {
         crate::battleground::port_pet(ctx, player_guid);
     }

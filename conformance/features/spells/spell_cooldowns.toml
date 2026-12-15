@@ -1,7 +1,7 @@
 schema_version = 1
 id = "spell_cooldowns"
 system = "spells"
-scope = "Player casts start separate spell and shared category timers. Event cooldowns hold item and spell recovery until Aura removal, trap removal or ritual success. Login reports source items and held timers. Player global recovery accounts for spell modifiers, casting speed and one map update. Ranged recovery includes attack time when the spell resets combat timers. Wand category 351 starts global recovery. Preparation clears Rogue cooldowns, Cold Snap clears Frost Mage cooldowns and Readiness clears other Hunter cooldowns. Refocus clears Arcane Shot, Multi-Shot, Volley and Aimed Shot cooldowns. Each clears only spells with positive recovery and sends the caster SMSG_CLEAR_COOLDOWN for each removed timer."
+scope = "Player casts start separate spell and shared category timers. Event cooldowns hold item and spell recovery until Aura removal, trap removal or ritual success. Login restores timed spell and category recovery with their source items. A true logout drops global recovery, school lockouts and event holds. Player global recovery accounts for spell modifiers, casting speed and one map update. Ranged recovery includes attack time when the spell resets combat timers. Wand category 351 starts global recovery. Preparation clears Rogue cooldowns, Cold Snap clears Frost Mage cooldowns and Readiness clears other Hunter cooldowns. Refocus clears Arcane Shot, Multi-Shot, Volley and Aimed Shot cooldowns. Each clears only spells with positive recovery and sends the caster SMSG_CLEAR_COOLDOWN for each removed timer."
 requests = []
 replies = ["0x012A", "0x0134", "0x0135", "0x01DE"]
 dependencies = []
@@ -9,7 +9,11 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["frost_nova_shared_cooldown"]
 deliberate_deviations = []
 prerequisites = []
+known_gaps = []
 tests = [
+    { path = "module/tests/cast_global_cooldown.rs", function = "logout_discards_global_and_held_recovery_but_a_loaded_aura_starts_its_timer_on_removal", rung = "durable_module" },
+    { path = "module/tests/interrupt_cast.rs", function = "logout_clears_school_lockouts_before_the_next_login", rung = "durable_module" },
+    { path = "module/src/spell/cast/cooldown.rs", function = "logout_saves_whole_seconds_for_each_deadline_but_discards_event_holds", rung = "unit" },
     { path = "module/src/spell/cast/cooldown.rs", function = "sheep_uses_the_owners_summoning_spell_and_jubling_the_targets_item", rung = "unit" },
     { path = "module/src/spell/cast/cooldown.rs", function = "an_item_event_holds_both_timers_without_a_self_aura", rung = "unit" },
     { path = "module/src/spell/cast/cooldown.rs", function = "player_global_recovery_scales_before_the_map_interval", rung = "unit" },
@@ -31,21 +35,3 @@ symbol = "Player::AddCooldown"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Player logout retains global recovery and fractional seconds in saved spell and category cooldowns."
-path = "module/src/character.rs"
-symbol = "finish_logout"
-evidence = "vmangos d9173eca Player.cpp:3994-4021 writes spell and category deadlines via Clock::to_time_t and omits global recovery."
-
-[[known_gaps]]
-description = "An interrupted school stays locked through an immediate logout and login."
-path = "module/src/character.rs"
-symbol = "finish_logout"
-evidence = "vmangos d9173eca SpellCaster.cpp:2527-2534 keeps school lockouts in m_lockoutMap. Player.cpp:3994 saves only m_cooldownMap."
-
-[[known_gaps]]
-description = "Login retains permanent cooldown holds that are absent from the saved cooldown map."
-path = "module/src/spell/cast/cooldown.rs"
-symbol = "aura_removed"
-evidence = "vmangos d9173eca Player.cpp:4007 skips permanent holds. SpellAuras.cpp:6905-6909 starts recovery on removal even without an old hold."
