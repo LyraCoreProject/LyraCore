@@ -116,7 +116,14 @@ def inspect(path, recipe, row, db, trace=None):
             errors.append("invalid target")
         return facts, errors
     allowed = {int(x) for x in row["potential_spells"].split(",") if x != "-"}
-    pending = list(allowed)
+    # Creature passives can trigger a child without a spell-list or AI slot.
+    # Temporary spawns have no spawn-specific addon. Creature.cpp 2886–2904
+    # loads their template auras, including passives hidden from CREATE.
+    # Expand only children. Eligibility, timing and targets need a proc check.
+    template = db.execute("SELECT * FROM creature_template WHERE entry=? AND patch<=10 "
+                          "ORDER BY patch DESC LIMIT 1", (entry,)).fetchone()
+    passives = {int(x) for x in (template["auras"] or "").split()}
+    pending = list(allowed | passives)
     while pending:
         parent = pending.pop()
         triggers = db.execute("SELECT effectTriggerSpell1,effectTriggerSpell2,effectTriggerSpell3 "
@@ -146,10 +153,10 @@ def inspect(path, recipe, row, db, trace=None):
     if events("death", 501) != [{"killer": player, "victim": victim}]:
         errors.append("kill credit")
     for f in events("death", 815):
-        if f["victim"] != victim or f["spell"] != 18761:
+        if "victim" not in f or "spell" not in f:
+            errors.append("unchecked instakill decoder")
+        elif f["victim"] != victim or f["spell"] != 18761:
             errors.append("finisher")
-    template = db.execute("SELECT * FROM creature_template WHERE entry=? AND patch<=10 ORDER BY patch DESC LIMIT 1",
-                          (entry,)).fetchone()
     for f in events("death", 464):
         award = xp(case["fixtures"][0]["level"], level, template["rank"], template["xp_multiplier"])
         if f["xp"] != award:
