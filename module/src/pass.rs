@@ -12,6 +12,7 @@ use crate::{game_aura, game_world_entity, Aura, WorldEntity};
 // Nested passes share the outermost maps; a trap replaces the instance, so no map outlives a call.
 pub(crate) struct Pass {
     pub(crate) combat_entries: std::collections::BTreeSet<u64>,
+    pub(crate) disappearing: Option<u64>,
     pub(crate) following_pets: Vec<u64>,
     pub(crate) object_casts: Option<Vec<crate::gameobject::casting::GameObjectCast>>,
     pub(crate) object_hit_depth: usize,
@@ -59,6 +60,7 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
             _ => {
                 *pass = Some(Pass {
                     combat_entries: Default::default(),
+                    disappearing: None,
                     following_pets: Vec::new(),
                     object_casts: Some(Vec::new()),
                     object_hit_depth: 0,

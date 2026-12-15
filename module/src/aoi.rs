@@ -865,6 +865,9 @@ pub(crate) fn refresh_entity(ctx: &ReducerContext, guid: u64) {
 }
 
 pub(crate) fn refresh_entity_with_freshness(ctx: &ReducerContext, guid: u64, newly_added: bool) {
+    if crate::pass::with_open(|pass| pass.disappearing == Some(guid)) == Some(true) {
+        return;
+    }
     if ctx.db.game_aoi_viewer().count() == 0 {
         return;
     }
