@@ -134,3 +134,9 @@ id = "picked_item_without_loot_stays"
 result = "Picking a locked item that holds no loot (Practice Lock 6712, Lucius's Lockbox 7869, a wrapped Locked Gift 5046) unlocks it and keeps it. The Reference Server opens an empty Loot Window on it and destroys it at the release, with the Item inside a Locked Gift."
 reason = "Spell::EffectOpenLock calls SendLoot for every item target, and DoLootRelease destroys an item whose loot is empty. A player who picks a Locked Gift must not lose the present."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[known_gaps]]
+description = "Immediate Create Item consumes a separate final-charge cast item while planning the product. The product wrongly reuses its slot and the caster sees destruction before the item push."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "resolve_loaded_cast"
+evidence = "vmangos d9173eca Spell.cpp 3361, 3754-3757, 3876-3878, 7305-7320 and SpellEffects.cpp 1933-1950. Crystal Phial 5185 casts 4976 to create 5184."
