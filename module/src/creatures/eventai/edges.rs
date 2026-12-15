@@ -1342,7 +1342,16 @@ pub(super) fn move_targeted_home(
     let formation = formation_home(ctx, creature).or_else(|| {
         let states = ctx.db.game_creature_ai_state();
         let mut state = states.creature_guid().find(creature_guid)?;
-        if !state.interrupted_route {
+        // An escort also returns to combat start when attacked during a waypoint wait.
+        use crate::creatures::ignatz::game_ignatz_escort;
+        if !state.interrupted_route
+            && ctx
+                .db
+                .game_ignatz_escort()
+                .actor()
+                .find(creature_guid)
+                .is_none()
+        {
             return None;
         }
         state.interrupted_route = false;
