@@ -395,6 +395,7 @@ impl PreparedGo {
 pub(crate) struct LaunchSelection {
     pub extras: Option<CastExtras>,
     pub item: Option<u64>,
+    pub clear_item_on_go: bool,
     pub explicit_self: bool,
     pub source: Option<(f32, f32, f32)>,
     pub minion: Option<(f32, f32, f32)>,
@@ -1178,7 +1179,8 @@ fn selected_launch(
     if let Some(point) = selection.minion {
         go.targets = codec::with_destination(go.targets, point);
     }
-    if let Some(item) = cast_item {
+    // Spell.cpp:4511,4545,5117 reads the item independently for START and GO.
+    if let Some(item) = cast_item.filter(|_| !selection.clear_item_on_go) {
         go.cast_item = Guid::new(item);
     }
     out.push((EventAudience::Everyone, go_packet(go, reflect_result)));
