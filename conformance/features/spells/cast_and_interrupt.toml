@@ -2423,25 +2423,37 @@ function = "family_and_aura_target_refusals_leave_no_launch_or_aura"
 rung = "durable_module"
 
 [[known_gaps]]
-description = "A hostile player-controlled projectile such as Wrath starts caster combat only on impact, leaving the flight window out of combat."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "run_spell_effects"
-evidence = "https://github.com/vmangos/core/blob/d9173eca/src/game/Spells/Spell.cpp#L3768-L3784"
-
-[[known_gaps]]
-description = "Stoneclaw passive ranks delay the first pulse for a full period instead of becoming due on the first aura update."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "immediate_periodic"
-evidence = "https://github.com/vmangos/core/blob/d9173eca/src/game/Spells/SpellAuras.cpp#L8086-L8092"
-
-[[known_gaps]]
-description = "Totem summons omit their caster-relative destination in SPELL_GO for directional targets 41 through 44."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "launch_cast"
-evidence = "https://github.com/vmangos/core/blob/d9173eca/src/game/Spells/Spell.cpp#L2981-L3023"
-
-[[known_gaps]]
 description = "On the frozen spell sample item 5633 returned an inventory error instead of casting Great Rage 6613. Verify with the item spell seeded and an active non-full rage pool."
 path = "module/src/items/ops.rs"
 symbol = "cast_item_spells"
 evidence = "https://github.com/vmangos/core/blob/d9173eca/src/game/Handlers/SpellHandler.cpp#L84-L139"
+
+[[tests]]
+path = "module/tests/spell_flight.rs"
+function = "a_travelling_spells_slow_lands_with_its_damage_not_at_launch"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "totem_launch_destinations_follow_the_four_caster_quadrants"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/targeting.rs"
+function = "stoneclaw_is_due_on_the_first_update_in_every_rank"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/item_equip.rs"
+function = "a_filled_etched_phial_douses_the_ancient_brazier"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/item_equip.rs"
+function = "a_warrior_can_drink_great_rage_in_combat"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/cast_rules.rs"
+function = "stoneclaw_names_the_summon_point_and_pulses_on_the_first_update"
+rung = "durable_module"

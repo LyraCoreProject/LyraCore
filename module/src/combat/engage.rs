@@ -157,6 +157,32 @@ pub(crate) fn enter_combat(ctx: &ReducerContext, guid: u64) {
 }
 
 pub(crate) fn enter_combat_with(ctx: &ReducerContext, guid: u64, opponent: u64) {
+    enter_for(ctx, guid, opponent, COMBAT_DROP_MS);
+}
+
+// Unit::SetInCombatWithVictim gives a missile its flight plus 500 ms.
+// Do not wake the victim or call the caster's pets until the impact.
+pub(crate) fn launch_hostile_missile(
+    ctx: &ReducerContext,
+    caster: u64,
+    victim: u64,
+    flight_ms: u64,
+) {
+    let controlled = |guid| {
+        crate::pass::unit(ctx, guid).is_some_and(|u| u.is_player() || u.has_character_owner())
+    };
+    if !controlled(caster) {
+        return;
+    }
+    let minimum = if controlled(victim) {
+        COMBAT_DROP_MS
+    } else {
+        0
+    };
+    enter_for(ctx, caster, victim, minimum.max(flight_ms + 500));
+}
+
+fn enter_for(ctx: &ReducerContext, guid: u64, opponent: u64, duration_ms: u64) {
     let entities = ctx.db.game_world_entity();
     let Some(mut e) = entities.guid().find(guid) else {
         return;
@@ -166,10 +192,13 @@ pub(crate) fn enter_combat_with(ctx: &ReducerContext, guid: u64, opponent: u64) 
     }
     let now_ms = crate::time::now_ms(ctx);
     let already = e.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0;
-    if already && e.combat_until_ms > now_ms + COMBAT_DROP_MS / 2 {
+    if already
+        && (e.combat_until_ms >= now_ms + duration_ms
+            || (duration_ms == COMBAT_DROP_MS && e.combat_until_ms > now_ms + COMBAT_DROP_MS / 2))
+    {
         return;
     }
-    e.combat_until_ms = now_ms + COMBAT_DROP_MS;
+    e.combat_until_ms = now_ms + duration_ms;
     e.unit_flags |= lyracore_shared::constants::unit_flags::IN_COMBAT;
     let is_player = e.is_player();
     if !already && !is_player {
