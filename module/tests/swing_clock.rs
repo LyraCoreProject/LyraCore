@@ -349,16 +349,32 @@ fn stops(fight: &Fight) -> Vec<Vec<u8>> {
 }
 
 fn cast_direct_hit(fight: &Fight, wolf: u64, spell: u32, damage: i32) {
+    cast_hit(
+        fight,
+        wolf,
+        spell,
+        lyracore_shared::spell::taxonomy::E_DAMAGE,
+        damage,
+    );
+}
+
+fn cast_hit(fight: &Fight, wolf: u64, spell: u32, kind: u8, damage: i32) {
     use lyracore_shared::spell::taxonomy::{
-        CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CANNOT_CRIT, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE,
-        T_TARGET_ENEMY,
+        A_PERIODIC_DAMAGE, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CANNOT_CRIT,
+        CAST_FLAG_IGNORE_RESISTANCES, T_TARGET_ENEMY,
+    };
+    let period = if kind == A_PERIODIC_DAMAGE {
+        1000u32
+    } else {
+        0
     };
     let flags = CAST_FLAG_ALWAYS_HIT | CAST_FLAG_CANNOT_CRIT | CAST_FLAG_IGNORE_RESISTANCES;
     fight.shard.insert_row(
         "game_spell",
         &[
             ("spell_id", &spell),
-            ("name", &"Direct hit"),
+            ("name", &format!("Hit {spell}")),
+            ("duration_ms", &(period * 2)),
             ("school_mask", &4),
             ("is_negative", &true),
             ("cast_flags", &flags),
@@ -370,7 +386,8 @@ fn cast_direct_hit(fight: &Fight, wolf: u64, spell: u32, damage: i32) {
         &[
             ("id", &packed_spell_effect_id(spell, 0)),
             ("spell_id", &spell),
-            ("kind", &E_DAMAGE),
+            ("kind", &kind),
+            ("period_ms", &period),
             ("target", &T_TARGET_ENEMY),
             ("base_points", &damage),
         ],
@@ -407,6 +424,103 @@ fn lethal_spell_stops_both_directions_once_without_rearming_the_corpse() {
             stop_body(fight.warrior, wolf, false)
         ]
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn instakill_and_periodic_death_stop_the_existing_victim_once_each_way() {
+    use lyracore_shared::spell::taxonomy::{A_PERIODIC_DAMAGE, E_INSTAKILL};
+    for (name, spell, kind, delay) in [
+        ("instant-stops", 18761, E_INSTAKILL, 0),
+        ("tick-stops", 5091953, A_PERIODIC_DAMAGE, 1000),
+    ] {
+        let fight = Fight::start(name);
+        let wolf = fight.near[0];
+        fight.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET godmode = false, health = 100 WHERE guid = {wolf}"
+        ));
+        // Unit::DealDamage establishes the non-swinging victim on the first
+        // direct hit. Neither a lethal hit nor a tick creates a new one.
+        cast_direct_hit(&fight, wolf, 5091950, 5);
+        assert!(stops(&fight).is_empty());
+        cast_hit(&fight, wolf, spell, kind, 100000);
+        if delay != 0 {
+            fight.advance(delay - 100);
+            assert!(stops(&fight).is_empty());
+        }
+        fight.advance(300);
+        assert_eq!(
+            stops(&fight),
+            [
+                stop_body(wolf, fight.warrior, true),
+                stop_body(fight.warrior, wolf, false),
+            ],
+            "{name}"
+        );
+        assert_eq!(fight.attack_target(wolf), None);
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_lethal_swing_stops_the_creature_then_every_attacker_once() {
+    let fight = Fight::start("swing-multiple-stops");
+    let wolf = fight.near[0];
+    let caster = 5091954u64;
+    let at = &fight.shard.query_rows(&format!(
+        "SELECT map_id,x,y,z FROM game_world_entity WHERE guid = {}",
+        fight.warrior
+    ))[0];
+    fight.shard.assert_call(
+        "debug_stage_meeting_stone_character",
+        &[
+            &caster.to_string(),
+            &caster.to_string(),
+            "1",
+            "8",
+            "20",
+            &at["map_id"],
+            &at["x"],
+            &at["y"],
+            &at["z"],
+        ],
+    );
+    fight.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET godmode = false, health = 100 WHERE guid = {wolf}"
+    ));
+    cast_direct_hit(&fight, wolf, 5091950, 10);
+    fight.attack(wolf);
+    fight.shard.assert_call(
+        "debug_force_cast_at",
+        &[&caster.to_string(), "5091950", &wolf.to_string()],
+    );
+    assert_eq!(fight.attack_target(wolf), Some(fight.warrior));
+    assert!(stops(&fight).is_empty());
+    fight
+        .shard
+        .assert_call("debug_set_health", &[&wolf.to_string(), "1"]);
+    fight.shard.assert_call(
+        "debug_script_swing_draws",
+        &[&fight.warrior.to_string(), "[9999,0,0]"],
+    );
+    fight.advance(400);
+    let mut packets = stops(&fight);
+    assert_eq!(packets.first(), Some(&stop_body(wolf, fight.warrior, true)));
+    let mut attackers = [
+        stop_body(fight.warrior, wolf, false),
+        stop_body(caster, wolf, false),
+    ];
+    packets[1..].sort();
+    attackers.sort();
+    assert_eq!(packets[1..], attackers);
+    assert_eq!(fight.attack_target(wolf), None);
+    assert_eq!(fight.attack_target(fight.warrior), None);
+    assert!(fight
+        .shard
+        .query_rows(&format!(
+            "SELECT attacker_guid FROM game_spell_victim WHERE target_guid = {wolf}"
+        ))
+        .is_empty());
 }
 
 #[test]
