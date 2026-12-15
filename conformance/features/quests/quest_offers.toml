@@ -7,7 +7,6 @@ replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["quest_area_condition", "quest_offers"]
-known_gaps = []
 prerequisites = []
 tests = [
     { path = "module/src/gameobject.rs", function = "a_quest_object_uses_its_model_and_questgiver_reach_at_acceptance", rung = "unit" },
@@ -65,3 +64,9 @@ id = "failed_quest_mark"
 result = "A quest giver shows its start mark for a failed quest the Character can take again. The Reference Server shows no start mark for a quest at QUEST_STATUS_FAILED."
 reason = "The mark follows the LyraCore failed-quest retry, which the maintainer kept, so the giver marks every quest it lets the Character take."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/QuestHandler.cpp"
+
+[[known_gaps]]
+description = "The quest source spell takes effect before the acceptance dialog closes, including on the Druid Moonglade quests."
+path = "module/src/native/quest.rs"
+symbol = "receive"
+evidence = "vmangos d9173eca QuestHandler.cpp:200-203 calls CloseGossip before casting SrcSpell."
