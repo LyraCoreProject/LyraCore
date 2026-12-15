@@ -567,8 +567,12 @@ fn skill_flags(ctx: &ReducerContext, entity: &WorldEntity, line: u32) -> Option<
         .map(|row| row.flags)
 }
 
-fn class_tab(ctx: &ReducerContext, entity: &WorldEntity, line: u32) -> bool {
-    skill_flags(ctx, entity, line) == Some(ALWAYS_MAX_VALUE | MONO_VALUE)
+// ObjectMgr::GetSkillRangeType excludes tiered skills. In build 5875 the only
+// always-maximized rows with a skill tier are Riding and its old racial lines.
+fn maximized_level_skill(ctx: &ReducerContext, entity: &WorldEntity, line: u32) -> bool {
+    !is_riding_skill_line(line)
+        && !riding::OLD_RIDING_LINES.contains(&line)
+        && skill_always_maximized(ctx, entity, line)
 }
 
 fn skill_always_maximized(ctx: &ReducerContext, entity: &WorldEntity, line: u32) -> bool {
@@ -602,14 +606,20 @@ impl SkillStart {
     }
 }
 
-fn grants_combat_skill(ability: &SkillAbility, entity: &WorldEntity) -> bool {
+fn grants_race_or_class_skill(ability: &SkillAbility, entity: &WorldEntity) -> bool {
     ability.acquire_method == ACQUIRED_WITH_RACE_OR_CLASS_SKILL
         && mask_admits(ability.race_mask, entity.race(), ZeroMask::AdmitsAll)
         && mask_admits(ability.class_mask, entity.class(), ZeroMask::AdmitsAll)
 }
 
-fn grant_class_tab(ctx: &ReducerContext, entity: &WorldEntity, line: u32) {
-    if !class_tab(ctx, entity, line)
+fn grant_level_skill(ctx: &ReducerContext, entity: &WorldEntity, ability: &SkillAbility) {
+    let line = ability.skill_line;
+    // Class tabs open on any linked spell. General and racial lines need a
+    // race/class acquisition row, even when their flags also include 0x410.
+    let granted = skill_flags(ctx, entity, line) == Some(ALWAYS_MAX_VALUE | MONO_VALUE)
+        || (grants_race_or_class_skill(ability, entity)
+            && maximized_level_skill(ctx, entity, line));
+    if !granted
         || ctx
             .db
             .game_player_skill()
@@ -700,10 +710,10 @@ pub(crate) fn grant_combat_skill_on_learn(
     for ability in ctx.db.game_skill_ability().by_spell().filter(spell_id) {
         let line = ability.skill_line;
         if !is_combat_skill_line(line) {
-            grant_class_tab(ctx, &entity, line);
+            grant_level_skill(ctx, &entity, &ability);
             continue;
         }
-        let granted = grants_combat_skill(&ability, &entity);
+        let granted = grants_race_or_class_skill(&ability, &entity);
         if granted
             && !skills
                 .by_character()
@@ -732,14 +742,13 @@ pub(crate) fn raise_combat_caps(ctx: &ReducerContext, guid: u64, new_level: u32)
     let cap = skill_cap_for_level(new_level) as u16;
     let skills = ctx.db.game_player_skill();
     for mut row in skills.by_character().filter(&guid).collect::<Vec<_>>() {
-        let class_tab = class_tab(ctx, &entity, row.skill_line);
+        let always_max = maximized_level_skill(ctx, &entity, row.skill_line);
         let tracks_level =
             is_combat_skill_line(row.skill_line) || row.skill_line == skill_line::LOCKPICKING;
         // Repair tabs saved with a mono rank by older Modules on login.
-        if !class_tab && (!tracks_level || row.max_rank == 1) {
+        if !always_max && (!tracks_level || row.max_rank == 1) {
             continue;
         }
-        let always_max = class_tab || skill_always_maximized(ctx, &entity, row.skill_line);
         if row.max_rank != cap || (always_max && row.current != cap) {
             row.max_rank = cap;
             if always_max {
@@ -1292,7 +1301,7 @@ pub(crate) fn ensure_player_skills(
             .by_skill_line()
             .filter(line)
             .any(|ability| {
-                known.contains(&ability.spell_id) && grants_combat_skill(&ability, &entity)
+                known.contains(&ability.spell_id) && grants_race_or_class_skill(&ability, &entity)
             })
         {
             lines.insert(line);
@@ -1319,11 +1328,10 @@ pub(crate) fn ensure_player_skills(
         }
     }
 
-    let mut checked = std::collections::BTreeSet::new();
     for id in known {
         for ability in ctx.db.game_skill_ability().by_spell().filter(id) {
-            if checked.insert(ability.skill_line) {
-                grant_class_tab(ctx, &entity, ability.skill_line);
+            if !is_combat_skill_line(ability.skill_line) {
+                grant_level_skill(ctx, &entity, &ability);
             }
         }
     }
