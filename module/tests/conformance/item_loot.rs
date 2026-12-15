@@ -1218,11 +1218,35 @@ fn only_a_successful_open_lock_cast_advances_the_gameobject_spell_objective() {
 fn picking_a_lockbox_opens_it_for_good_and_raises_lockpicking() {
     let mut stage = stage("item-loot-pick-lock");
     let (lockbox, slot) = stage.lockbox(90);
+    stage.shard.insert_row(
+        "game_item_loot",
+        &[
+            ("id", &900_501),
+            ("lootable_entry", &LOCKBOX),
+            ("item_entry", &FIXTURE_JERKY),
+            ("chance_bp", &10_000),
+            ("count", &1),
+            ("min_count", &1),
+        ],
+    );
 
     let started = stage.pick(lockbox);
     let packets = stage.until_window(started, lockbox);
 
+    let mut suffix = vec![0, 0, 16, 0]; // no hits, no misses, TARGET_FLAG_ITEM
+    lyracore_protocol::codec::write_packed_guid_u64(&mut suffix, lockbox);
+    let go = &packets
+        .iter()
+        .find(|p| p.0 == 306)
+        .expect("Pick Lock launch")
+        .1;
+    let mut offset = 0;
+    for _ in 0..2 {
+        offset += 1 + go[offset].count_ones() as usize;
+    }
+    assert_eq!(&go[offset + 6..], suffix.as_slice());
     let picked = window(&packets, lockbox);
+    assert_eq!(picked[13], 1, "the guaranteed drop is visible");
     assert_eq!(picked[8], 2, "a picked item opens as pickpocketing");
     assert_eq!(window_money(&picked), LOCKBOX_COPPER);
     assert_eq!(stage.lockpicking(), "91");

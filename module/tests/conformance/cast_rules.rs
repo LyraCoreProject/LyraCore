@@ -549,3 +549,54 @@ fn ordinary_mount_auras_acknowledge_both_transitions_once() {
         );
     }
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn food_installs_the_triggered_buff_before_its_own_seated_aura() {
+    use lyracore_shared::spell::taxonomy::{A_MOD_HEALTH_REGEN_PCT, E_TRIGGER};
+    let (shard, mut connection, guid, _) = stage("food-holder-order");
+    let food = 5414060u32;
+    let buff = 5414061u32;
+    for (spell, duration) in [(food, 27000u32), (buff, 600000)] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell),
+                ("name", &format!("Food {spell}")),
+                ("duration_ms", &duration),
+                ("aura_interrupt", &if spell == food { 0x2000u16 } else { 0 }),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(spell, 0)),
+                ("spell_id", &spell),
+                ("kind", &A_MOD_HEALTH_REGEN_PCT),
+                ("target", &T_SELF),
+                ("base_points", &5),
+            ],
+        );
+    }
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(food, 1)),
+            ("spell_id", &food),
+            ("effect_index", &1),
+            ("kind", &E_TRIGGER),
+            ("target", &T_SELF),
+            ("trigger_spell", &buff),
+        ],
+    );
+    shard.assert_call("debug_force_cast", &[&guid.to_string(), &food.to_string()]);
+    let packets = super::buy_in_slot::delivered(&mut connection);
+    let times = packets
+        .iter()
+        .filter(|p| p.0 == 311)
+        .map(|(_, body)| (body[0], u32::from_le_bytes(body[1..5].try_into().unwrap())))
+        .collect::<Vec<_>>();
+    assert_eq!(times.len(), 2, "{packets:?}");
+    assert_eq!((times[0].1, times[1].1), (600000, 27000));
+    assert!(times[0].0 < times[1].0);
+}
