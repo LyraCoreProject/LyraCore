@@ -10,6 +10,8 @@ scenarios = ["skill_enchant_bracer"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/skill.rs", function = "shipped_skinning_chances_do_not_halve_at_apprentice_cap", rung = "unit" },
+    { path = "module/tests/conformance/item_loot.rs", function = "native_disenchant_opens_loot_without_training_a_grey_recipe", rung = "durable_module" },
     { path = "module/src/spell/proc.rs", function = "landed_weapon_abilities_practice_their_attack_type_only_with_a_weapon_requirement", rung = "unit" },
     { path = "module/src/spell/proc.rs", function = "full_blocks_practice_once_and_absorbs_use_the_damage_path", rung = "unit" },
     { path = "module/tests/goober_lock.rs", function = "a_grey_gameobject_lock_opens_without_raising_lockpicking", rung = "durable_module" },
@@ -33,15 +35,3 @@ symbol = "Player::UpdateCombatSkills"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Fresh realms halve skinning skill chances every 75 points. The shipped SkillChance.SkinningSteps is zero, which disables the reduction."
-path = "module/src/config.rs"
-symbol = "initial_server_config"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/mangosd/mangosd.conf.dist.in"
-
-[[known_gaps]]
-description = "Native permanent enchant and disenchant casts grant a guaranteed Enchanting point regardless of recipe difficulty. Disenchant also teaches an absent skill instead of rolling only a learned recipe line."
-path = "module/src/native/cast.rs"
-symbol = "receive"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
