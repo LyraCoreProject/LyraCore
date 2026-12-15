@@ -18,4 +18,6 @@ rank	quest	title	recipe	verdict	without_501	detail
 100	2980	The Ogres of Feralas	kill credit	Core mismatch	Core mismatch	death_0 after 18761, opcode 501 killer=9 victim=17379391049868550798 expected once, absent in Core (Unit.cpp:1020–1024,1082). death_0 opcode 324 dead for the killed attacker expected 1, got 0 (Unit.cpp:2347, Combat.cpp:80).
 14	498	The Rescue	object interaction	Core mismatch	-	First key spell 3366 opcode 305 cast_item expected item 3467 GUID 4611686018427387918, got character 2 instead of 4611686018427387913. targets.flags expected 2048, got 0 and no object (Spell.cpp:4510–4521).
 26	4288	The Western Pylon	object interaction	pass	-	Pylon 164956 opened text 2810. Option 0 returned 2813 and event credit 408. Receipt awards 3950 XP.
-27	957	Bashal'Aran	object interaction	Core mismatch	-	Use of 16393 expected opcode 409 entry=957 target=2147500041 count=1 required=1, got no 409. No 401 at turn-in (GameObject.cpp:1589, Player.cpp:14479–14490).
+27	957	Bashal'Aran	object interaction	Core mismatch	-	Use of 16393 expected opcode 409 entry=957 target=2147500041 count=1 required=1, got no 409. No 401 at turn-in (GameObject.cpp:1590, Player.cpp:14479–14490).
+4	8930	In Search of Anthion	turn-in target	Core mismatch	-	Reveal spell 27616 opcode 305 cast_item expected item 22115 GUID 4611686018427387926, got caster GUID 2 instead of item 4611686018427387913 (Spell.cpp:4510–4516).
+74	95	Sven's Revenge	turn-in target	pass	-	Gameobject 59 accepted turn-in. Receipt 401 awards 1000 XP and opcode 392 offers quest 230.

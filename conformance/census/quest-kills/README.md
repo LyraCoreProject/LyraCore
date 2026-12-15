@@ -55,4 +55,8 @@ The [setup ledger](setup.tsv) retains unsuccessful or incomplete Core fixtures s
 
 * For 498 the harness resolves each key from the player's actual inventory and sends the corresponding packed object GUID. Both keys yielded credit. The reference [uses the item GUID and preserves the request target in 305](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L4510). Core reported the player and an empty target mask.
 * For 4288 the interaction requires both opening the Western Pylon and selecting its option. The corrected seed binds condition 987, menu 2179, script 2179 and destination menu 2182.
-* For 957 both openings include item 5338 and object 16393. Both reference uses [award credit](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp#L1589). The incomplete seed and the seed with the quest gate both lacked the credit on Core.
+* For 957 both openings include item 5338 and object 16393. Both reference uses [award credit](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp#L1590). The incomplete seed and the seed with the quest gate both lacked the credit on Core.
+
+## Turn-in targets
+
+Quest 95 starts at NPC 311 and ends at object 59. Its offer of 230 required the object's separate start relation. Quest 8930 starts staged with the source item. With aura 27614 on NPC 16016, both servers first showed the ghost at the reveal checkpoint and both paid the reward. The same item identity difference as in 498 occurs at spell start.
