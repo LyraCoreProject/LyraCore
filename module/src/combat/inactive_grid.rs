@@ -141,6 +141,36 @@ pub(crate) fn grid_active_at(
 }
 
 fn active_objects_near_grid(ctx: &ReducerContext, grid: Grid) -> bool {
+    objects_cover_grid(ctx, grid, false)
+}
+
+// Map::Add loads the cells visible to each player. The wider ActiveObjectsNearGrid
+// margin keeps an existing grid alive but does not load a neighboring grid.
+pub(crate) fn grid_loaded_at(
+    ctx: &ReducerContext,
+    map: u32,
+    instance: u64,
+    x: f32,
+    y: f32,
+) -> bool {
+    objects_cover_grid(
+        ctx,
+        (
+            map,
+            instance,
+            coordinate(x, GRID_SIZE, 32),
+            coordinate(y, GRID_SIZE, 32),
+        ),
+        true,
+    )
+}
+
+fn loads_axis(at: f32, visibility: f32, grid: i32) -> bool {
+    (coordinate(at - visibility, GRID_SIZE, 32)..=coordinate(at + visibility, GRID_SIZE, 32))
+        .contains(&grid)
+}
+
+fn objects_cover_grid(ctx: &ReducerContext, grid: Grid, loading: bool) -> bool {
     let (map_id, instance_id, grid_x, grid_y) = grid;
     let visibility = grid_activation_distance(map_id);
     let margin = (visibility / CELL_SIZE).ceil() as i32 + 1;
@@ -161,6 +191,10 @@ fn active_objects_near_grid(ctx: &ReducerContext, grid: Grid) -> bool {
                 return false;
             }
             let at = crate::world::position(ctx, &e);
+            if loading {
+                return loads_axis(at.x, visibility, grid_x)
+                    && loads_axis(at.y, visibility, grid_y);
+            }
             let x = coordinate(at.x, CELL_SIZE, 512);
             let y = coordinate(at.y, CELL_SIZE, 512);
             (grid_x * CELLS_PER_GRID - margin..=grid_x * CELLS_PER_GRID + CELLS_PER_GRID + margin)
@@ -169,4 +203,11 @@ fn active_objects_near_grid(ctx: &ReducerContext, grid: Grid) -> bool {
                     ..=grid_y * CELLS_PER_GRID + CELLS_PER_GRID + margin)
                     .contains(&y)
         })
+}
+
+#[test]
+fn keeping_a_grid_active_does_not_load_it_across_the_extra_cell_margin() {
+    let adjacent = coordinate(10500.0, GRID_SIZE, 32);
+    assert!(!loads_axis(10800.0, 100.0, adjacent));
+    assert!(loads_axis(10750.0, 100.0, adjacent));
 }
