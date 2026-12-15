@@ -135,3 +135,9 @@ description = "A shard transfer carries the item but loses its temporary enchant
 path = "module/src/transfer/transport.rs"
 symbol = "export_rows"
 evidence = "vmangos d9173eca Player.cpp Player::UpdateEnchantTime and _SaveInventory (11619, 16700)"
+
+[[known_gaps]]
+description = "An enchantment that expires while its owner is loading another map parks for a year and a world port never checks it again."
+path = "module/src/items/temporary_enchantment.rs"
+symbol = "expire_temporary_enchantment"
+evidence = "vmangos d9173eca Player.cpp 1304,11619 and Object.h UpdateRealTime 479"
