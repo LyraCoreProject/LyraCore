@@ -18,6 +18,10 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/spell.rs", function = "roar_generates_its_source_only_on_launch", rung = "unit" },
+    { path = "module/tests/conformance/item_loot.rs", function = "fissures_launch_at_the_object_and_report_the_damage_to_their_viewers", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "repair_bot_schematic_targets_the_engineer_on_start_and_launch", rung = "durable_module" },
+    { path = "module/tests/conformance/quest_availability.rs", function = "accepting_the_badge_quest_clears_its_activation_for_the_quest_taker", rung = "durable_module" },
     # Spell.cpp:3432-3442,4492-4521,5968-6060. A world lock rolls only on completion.
     { path = "importer/src/spell.rs", function = "opening_timers_and_lock_variants_survive_import", rung = "unit" },
     { path = "module/tests/conformance/item_equip.rs", function = "dead_tooths_key_names_the_strongbox_on_start_and_hits_it_after_five_seconds", rung = "durable_module" },
@@ -136,27 +140,3 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE (https://samwhosung.github.io/benilla-re/op/0xb2.html)."
-
-[[known_gaps]]
-description = "An object casting Eruption omits its destination and a source-anchored cast omits its origin from SPELL_GO."
-path = "module/src/native/object.rs"
-symbol = "object_launch"
-evidence = "vmangos d9173eca Spell.cpp:274-295,310-337,2550-2556,4555. Fissure entries 176912 and 176919."
-
-[[known_gaps]]
-description = "GameObject casts discard per-unit damage results and send no SMSG_SPELLNONMELEEDAMAGELOG to object viewers."
-path = "module/src/spell/cast/object.rs"
-symbol = "cast_on_unit"
-evidence = "vmangos d9173eca Spell.cpp:1370-1429. Eruption 17731."
-
-[[known_gaps]]
-description = "The repair bot schematic launches 22864 without the explicit player target."
-path = "module/src/gameobject/named_use.rs"
-symbol = "repair_bot"
-evidence = "vmangos d9173eca go_scripts.cpp GOHello_go_field_repair_bot_74A calls CastSpell(pPlayer, 22864, false)."
-
-[[known_gaps]]
-description = "Questgiver objects omit the per-viewer activation update when accepting their quest."
-path = "module/src/native/object.rs"
-symbol = "refresh_quest_chests"
-evidence = "vmangos d9173eca GameObject.cpp:1191-1214 and Object.cpp:673-687,919-934. Badge 21042, quest 1252."

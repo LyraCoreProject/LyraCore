@@ -38,7 +38,8 @@ pub(super) fn repair_bot(ctx: &ReducerContext, user: &WorldEntity) -> Result<(),
         permanent,
         spell::knows_spell(ctx, user.guid, 22704),
     ) {
-        let cast = spell::CastRequest::new(user.guid, 22864, user.level as u8, user.guid);
+        let mut cast = spell::CastRequest::new(user.guid, 22864, user.level as u8, user.guid);
+        cast.explicit_self = true;
         spell::begin_cast(ctx, &cast, spell::CreatureSpellCasterAdmission::Living)?;
     }
     Ok(())

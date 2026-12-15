@@ -3351,3 +3351,133 @@ fn a_chair_sends_height_before_the_near_teleport_then_exploration() {
     assert_eq!(sequence[0].1, [5]);
     assert_eq!(&sequence[2].1[..4], &area.to_le_bytes());
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn fissures_launch_at_the_object_and_report_the_damage_to_their_viewers() {
+    use lyracore_protocol::codec;
+    use lyracore_shared::spell::taxonomy::{
+        CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CANNOT_CRIT, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE,
+        T_AREA_ENEMY,
+    };
+    use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
+    let mut stage = stage("item-loot-fissures");
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
+    let player = stage.character;
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET max_health = 10000, health = 10000 WHERE guid = {player}"
+    ));
+    let spell = 17731u32;
+    stage.shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &spell),
+            ("name", &"Eruption"),
+            ("first_unit_target", &18),
+            ("school_mask", &4),
+            ("visual_id", &5043),
+            ("is_negative", &true),
+            ("spell_level", &60),
+            (
+                "cast_flags",
+                &(CAST_FLAG_CANNOT_CRIT | CAST_FLAG_ALWAYS_HIT | CAST_FLAG_IGNORE_RESISTANCES),
+            ),
+        ],
+    );
+    stage.shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(spell, 0)),
+            ("spell_id", &spell),
+            ("kind", &E_DAMAGE),
+            ("target", &T_AREA_ENEMY),
+            ("radius_yd", &5.0f32),
+            ("base_points", &1313),
+            ("die_sides", &1),
+        ],
+    );
+    let mut health = 10000;
+    for entry in [176912u32, 176919] {
+        let trap = stage.spawn_chest(entry, &[("lock_id", &0)]);
+        stage.shard.assert_sql(&format!(
+            "UPDATE game_gameobject_template SET type_id = 6 WHERE entry = {entry}"
+        ));
+        stage.shard.insert_row(
+            "game_gameobject_trap",
+            &[
+                ("entry", &entry),
+                ("spell_id", &spell),
+                ("cooldown_secs", &10),
+            ],
+        );
+        let at = stage.position();
+        let mut suffix = 66u16.to_le_bytes().to_vec();
+        codec::write_packed_guid_u64(&mut suffix, player);
+        for axis in ["x", "y", "z"] {
+            suffix.extend(at[axis].parse::<f32>().unwrap().to_le_bytes());
+        }
+        let packets = stage.use_object(trap);
+        let go = packets
+            .iter()
+            .position(|(op, b)| *op == 306 && b.ends_with(&suffix))
+            .unwrap_or_else(|| panic!("{packets:?}"));
+        let log =
+            lyracore_protocol::world::encode(&ServerOpcodeMessage::SMSG_SPELLNONMELEEDAMAGELOG(
+                Box::new(codec::build_spell_non_melee_damage_log(
+                    player,
+                    wire_guid(trap),
+                    spell,
+                    1313,
+                    2,
+                    false,
+                    0,
+                    0,
+                    0,
+                )),
+            ))
+            .unwrap();
+        assert!(packets[go + 1..].contains(&(592, log.body)), "{packets:?}");
+        health -= 1313;
+        assert_eq!(
+            stage.shard.query_rows(&format!(
+                "SELECT health FROM game_world_entity WHERE guid = {player}"
+            ))[0]["health"],
+            health.to_string()
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn repair_bot_schematic_targets_the_engineer_on_start_and_launch() {
+    let mut stage = stage("item-loot-repair-bot");
+    let player = stage.character.to_string();
+    stage.shard.assert_call("debug_set_level", &[&player, "60"]);
+    stage
+        .shard
+        .assert_call("debug_set_skill", &[&player, "202", "300"]);
+    stage.define_flag_aura(22864);
+    let go = stage.spawn_chest(179552, &[("lock_id", &0)]);
+    stage.shard.insert_row(
+        "game_gameobject_script_start",
+        &[
+            ("entry", &179552),
+            ("script_name", &"go_field_repair_bot_74A"),
+        ],
+    );
+    let packets = stage.use_object(go);
+    let mut target = 2u16.to_le_bytes().to_vec();
+    lyracore_protocol::codec::write_packed_guid_u64(&mut target, stage.character);
+    let cast: Vec<_> = packets
+        .iter()
+        .filter(|(op, _)| matches!(op, 304..=306))
+        .collect();
+    assert_eq!(
+        cast.iter().map(|p| p.0).collect::<Vec<_>>(),
+        [305, 304, 306],
+        "{packets:?}"
+    );
+    assert!(cast[0].1.ends_with(&target) && cast[2].1.ends_with(&target));
+}

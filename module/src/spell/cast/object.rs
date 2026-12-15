@@ -246,6 +246,7 @@ pub(crate) fn cast_on_unit(
         origin.sends_launch(hdr),
     );
     let mut entries = Vec::new();
+    let mut logs = super::resolve::UnitLogs::default();
     let mut landed = std::collections::BTreeSet::new();
     let mut capped = super::targeting::CappedPicks::default();
     let selections: Vec<_> = rank
@@ -309,9 +310,11 @@ pub(crate) fn cast_on_unit(
                 effect,
                 &hit,
             );
+            logs.add(guid, &hit);
             landed.insert(guid);
         }
     }
+    logs.log_each(ctx, caster, hdr);
     for guid in landed {
         super::resolve::on_unit_hit(ctx, caster, guid, rank);
     }

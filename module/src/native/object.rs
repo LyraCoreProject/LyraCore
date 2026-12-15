@@ -30,9 +30,15 @@ pub(crate) fn client_id(ctx: &ReducerContext, guid: u64) -> u64 {
 
 // LootTemplate::HasQuestDropForPlayer checks ordinary and grouped items too.
 // World import resolves reference rows into the chest's loot table.
-pub(super) fn quest_chest(ctx: &ReducerContext, viewer: u64, entry: u32) -> bool {
+pub(super) fn quest_active(ctx: &ReducerContext, viewer: u64, entry: u32) -> bool {
     use crate::game_gameobject_loot;
     use crate::gameobject::game_gameobject_query;
+    let Some(template) = ctx.db.game_gameobject_template().entry().find(entry) else {
+        return false;
+    };
+    if template.type_id == go_type::QUESTGIVER {
+        return crate::quest::object_offers_quest(ctx, viewer, entry);
+    }
     let quest = ctx
         .db
         .game_gameobject_query()
@@ -44,9 +50,6 @@ pub(super) fn quest_chest(ctx: &ReducerContext, viewer: u64, entry: u32) -> bool
     if quest != 0 && crate::quest::quest_is_incomplete(ctx, viewer, quest) {
         return true;
     }
-    let Some(template) = ctx.db.game_gameobject_template().entry().find(entry) else {
-        return false;
-    };
     template.data1 != 0
         && ctx
             .db
@@ -72,12 +75,15 @@ pub(crate) fn refresh_quest_chests(ctx: &ReducerContext, viewer: u64) {
         let Some(go) = ctx.db.game_gameobject().guid().find(grant.entity_guid) else {
             continue;
         };
-        let active = quest_chest(ctx, viewer, go.template_entry);
+        let active = quest_active(ctx, viewer, go.template_entry);
         if previous != active {
             grant.chest_active = Some(active);
             grants.id().update(grant);
-            let (opcode, body) =
-                codec::build_gameobject_activation_values(go.guid, go.animation_progress, active);
+            let (opcode, body) = codec::build_gameobject_activation_values(
+                crate::gameobject::script::client_id(ctx, &go),
+                go.animation_progress,
+                active,
+            );
             super::send_raw_to_character(ctx, viewer, opcode, body);
         }
     }
@@ -255,7 +261,7 @@ pub(crate) fn changed(ctx: &ReducerContext, old: &GameObject, object: &GameObjec
     }
 }
 
-fn broadcast(ctx: &ReducerContext, guid: u64, (opcode, body): (u16, Vec<u8>)) {
+pub(super) fn broadcast(ctx: &ReducerContext, guid: u64, (opcode, body): (u16, Vec<u8>)) {
     super::visibility::broadcast_aoi(
         ctx,
         super::NativeAoi {
@@ -324,7 +330,24 @@ pub(crate) fn execute_log(
 }
 
 pub(crate) fn spell_go(ctx: &ReducerContext, guid: u64, spell: u32, target: u64) {
-    let go = object_launch(client_id(ctx, guid), spell, client_id(ctx, target));
+    use crate::{game_gameobject, game_spell};
+    let mut go = object_launch(client_id(ctx, guid), spell, client_id(ctx, target));
+    if let Some(kind @ (18 | 22)) = ctx
+        .db
+        .game_spell()
+        .spell_id()
+        .find(spell)
+        .map(|s| s.first_unit_target)
+    {
+        if let Some(object) = ctx.db.game_gameobject().guid().find(guid) {
+            let point = (object.x, object.y, object.z);
+            if kind == 18 {
+                go.targets = codec::with_destination(go.targets, point);
+            } else {
+                super::spell::set_source(&mut go.targets, point);
+            }
+        }
+    }
     broadcast_message(ctx, guid, ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(go)));
 }
 
