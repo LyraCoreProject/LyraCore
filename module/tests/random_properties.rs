@@ -355,24 +355,46 @@ fn large_imported_spirit_contributions_do_not_overflow_equipping() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn creation_is_atomic_even_when_the_spell_handles_a_full_inventory() {
+fn secondary_creation_keeps_the_property_and_stores_at_most_one_stack() {
     let shard = fixture("property-create");
     create_spell(&shard);
     shard.assert_call("debug_grant_item", &["1", ITEM, "15"]);
-    let before = shard.query_rows(
+    let inventory = || {
+        shard.query_rows(
         "SELECT guid,stack_count,random_property_id FROM game_item_instance WHERE owner_guid = 1",
-    );
+    )
+    };
+    let before = inventory();
     assert_eq!(before.len(), 15);
-    shard.assert_call("debug_cast_at", &["1", "5090100", "1"]);
-    assert_eq!(shard.query_rows("SELECT guid,stack_count,random_property_id FROM game_item_instance WHERE owner_guid = 1"), before);
-    shard.assert_sql("DELETE FROM game_item_instance WHERE owner_guid = 1");
-    shard.assert_call("debug_cast_at", &["1", "5090100", "1"]);
-    let created =
-        shard.query_rows("SELECT random_property_id FROM game_item_instance WHERE owner_guid = 1");
-    assert_eq!(created.len(), 2);
-    assert!(created
+    // Spell::CheckItems checks only effect zero. For this second effect,
+    // DoCreateItem caps the roll of two at one stack and stores what fits.
+    let craft = || shard.assert_call("debug_cast_at", &["1", "5090100", "1"]);
+    craft();
+    let full = inventory();
+    assert_eq!(full.len(), 16);
+    assert!(before.iter().all(|item| full.contains(item)));
+    assert!(full
         .iter()
-        .all(|item| item["random_property_id"] == PROPERTY));
+        .all(|item| item["stack_count"] == "1" && item["random_property_id"] == PROPERTY));
+    craft();
+    assert_eq!(inventory(), full);
+
+    shard.assert_sql("DELETE FROM game_item_instance WHERE owner_guid = 1");
+    craft();
+    let single = inventory();
+    assert_eq!(single.len(), 1);
+    assert_eq!(single[0]["stack_count"], "1");
+    assert_eq!(single[0]["random_property_id"], PROPERTY);
+
+    shard.assert_sql("DELETE FROM game_item_instance WHERE owner_guid = 1");
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_stack = 2 WHERE entry = {ITEM}"
+    ));
+    craft();
+    let created = inventory();
+    assert_eq!(created.len(), 1);
+    assert_eq!(created[0]["stack_count"], "2");
+    assert_eq!(created[0]["random_property_id"], PROPERTY);
     shard.assert_sql("DELETE FROM game_item_property_weight WHERE id = 5090100");
     let refused = shard.call("debug_grant_item", &["1", ITEM, "1"]);
     let text = format!(
@@ -385,10 +407,7 @@ fn creation_is_atomic_even_when_the_spell_handles_a_full_inventory() {
             && text.contains(&format!("invalid property pool {POOL} for item {ITEM}")),
         "{text}"
     );
-    assert_eq!(
-        shard.query_rows("SELECT random_property_id FROM game_item_instance WHERE owner_guid = 1"),
-        created
-    );
+    assert_eq!(inventory(), created);
 }
 
 #[test]
