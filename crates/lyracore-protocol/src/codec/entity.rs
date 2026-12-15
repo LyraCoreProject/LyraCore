@@ -420,6 +420,8 @@ fn set_character_fields(
     inventory: &[ItemInstanceView],
     learned_skills: &[SkillView],
 ) {
+    use lyracore_shared::packing::power_type;
+
     let power = (entity.unit_bytes_0 >> 24) as u8;
     let (player_bytes_2, unit_bytes_1, unit_bytes_2) = create_packed_bytes(entity);
     fields
@@ -431,10 +433,13 @@ fn set_character_fields(
         .set_u32(idx::PLAYER_FLAGS, entity.player_flags)
         .set_u32(idx::PLAYER_GUILDID, entity.guild_id)
         .set_u32(idx::PLAYER_GUILDRANK, entity.guild_rank);
+    // Player::InitStatsForLevel seeds both physical maxima for every class.
+    // The reserve and active pools below carry any modified values.
+    fields.set_u32(idx::UNIT_MAXPOWER1 + u16::from(power_type::RAGE), 1000);
     set_power_pool(
         fields,
         &PowerPoolView {
-            power_type: lyracore_shared::packing::power_type::ENERGY,
+            power_type: power_type::ENERGY,
             current: entity.hidden_energy,
             max: 100,
         },

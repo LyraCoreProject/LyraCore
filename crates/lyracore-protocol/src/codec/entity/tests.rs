@@ -1590,6 +1590,43 @@ fn a_create_carries_the_auras_in_their_client_slots() {
 }
 
 #[test]
+fn character_creates_include_all_class_power_maximums() {
+    use lyracore_shared::packing::{power_type, unit_bytes_0};
+
+    for (race, class) in [
+        (2, 1),
+        (1, 2),
+        (3, 3),
+        (1, 4),
+        (1, 5),
+        (2, 7),
+        (1, 8),
+        (1, 9),
+        (4, 11),
+    ] {
+        let power = power_type::for_class(class);
+        let character = EntityView {
+            unit_bytes_0: unit_bytes_0(race, class, 0, power),
+            max_power: match power {
+                power_type::RAGE => 1000,
+                power_type::ENERGY => 100,
+                _ => 650,
+            },
+            ..warrior_entity()
+        };
+        for create in [self_sent(&character, &[], &[]), peer_sent(&character, &[])] {
+            let mana = (power == power_type::MANA).then_some(650);
+            assert_eq!(
+                [29, 30, 31, 32, 33].map(|index| create.field(index)),
+                [mana, Some(1000), None, Some(100), None],
+                "class {class}"
+            );
+            assert_eq!(create.field(24), None, "no current rage for class {class}");
+        }
+    }
+}
+
+#[test]
 fn character_create_projects_partial_energy_to_owner_and_peers() {
     let warrior = EntityView {
         hidden_energy: 60,
