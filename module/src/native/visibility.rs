@@ -821,11 +821,13 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
         }
         if super::has_world_session(ctx, new.guid) {
             let mut private = Vec::new();
-            if old.xp != new.xp || old.next_level_xp != new.next_level_xp {
+            let threshold = super::view::next_level_xp(new);
+            let changed = super::view::next_level_xp(old) != threshold;
+            if old.xp != new.xp || changed {
                 private.push(codec::build_player_xp_values(
                     new.guid,
                     (old.xp != new.xp).then_some(new.xp),
-                    (old.next_level_xp != new.next_level_xp).then_some(new.next_level_xp),
+                    changed.then_some(threshold),
                 ));
             }
             if old.money != new.money {
@@ -836,7 +838,7 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
                 });
             }
             for (opcode, body) in private {
-                super::send_raw_to_character(ctx, new.guid, opcode, body);
+                super::quest::player_values(ctx, new.guid, opcode, body);
             }
             if old.money != new.money {
                 super::quest::money_changed(ctx, new.guid, old.money, new.money);

@@ -1,4 +1,4 @@
-use super::item::{build_set_proficiency_msgs, ItemInstanceView};
+use super::item::{login_proficiencies, ItemInstanceView};
 use super::update_mask::{self, idx, ObjectKind, UpdateMaskValues};
 use super::update_object::{
     CreateFreshness, CreateMovement, ObjectCreate, SplineBlock, MOVEFLAG_SPLINE_ENABLED,
@@ -707,6 +707,7 @@ pub fn login_sequence_messages(
 
     let mut msgs = Vec::new();
     if entry == WorldEntry::FreshLogin {
+        msgs.extend(login_proficiencies(learned));
         msgs.push(ServerOpcodeMessage::SMSG_LOGIN_VERIFY_WORLD(Box::new(
             SMSG_LOGIN_VERIFY_WORLD {
                 map,
@@ -740,12 +741,6 @@ pub fn login_sequence_messages(
             cooldowns: vec![],
         })),
     ]);
-    if entry == WorldEntry::FreshLogin {
-        msgs.extend(build_set_proficiency_msgs(
-            ((entity.unit_bytes_0 >> 8) & 0xFF) as u8,
-            learned,
-        ));
-    }
     msgs.extend([
         ServerOpcodeMessage::SMSG_ACTION_BUTTONS(Box::new(SMSG_ACTION_BUTTONS {
             data: action_buttons,

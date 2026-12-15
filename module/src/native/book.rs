@@ -174,7 +174,7 @@ fn proficiency_gained(ctx: &ReducerContext, guid: u64, spell: u32) {
 }
 
 // A world port keeps the same client descriptors even when the destination
-// remints PlayerSkill ids. A new login packs them again in skill key order.
+// remints PlayerSkill ids. A new login packs them again in saved order.
 #[table(accessor = game_skill_slots)]
 pub struct SkillSlots {
     #[primary_key]
@@ -211,6 +211,42 @@ impl SkillSlots {
     }
 }
 
+// The reference saves SkillStatusMap in traversal order and loads without ORDER BY.
+// Reproduce the observed libstdc++ bucket order for creation and the saved roster.
+// A new bucket leads the list. A collision leads the existing bucket's run.
+fn saved_skill_order(lines: &[u32]) -> Vec<u32> {
+    fn insert(order: &mut Vec<u32>, line: u32, buckets: u32) {
+        let at = order
+            .iter()
+            .position(|other| other % buckets == line % buckets)
+            .unwrap_or(0);
+        order.insert(at, line);
+    }
+    let mut buckets = 13;
+    let mut order = Vec::with_capacity(lines.len());
+    for &line in lines {
+        if order.len() == buckets as usize {
+            buckets = match buckets {
+                13 => 29,
+                29 => 59,
+                59 => 127,
+                _ => 257,
+            };
+            let mut grown = Vec::with_capacity(lines.len());
+            for old in order {
+                insert(&mut grown, old, buckets);
+            }
+            order = grown;
+        }
+        insert(&mut order, line, buckets);
+    }
+    let mut saved = Vec::with_capacity(lines.len());
+    for line in order {
+        insert(&mut saved, line, buckets);
+    }
+    saved
+}
+
 pub(crate) fn load_skill_slots(ctx: &ReducerContext, guid: u64, login: bool) {
     let table = ctx.db.game_skill_slots();
     if !login && table.character_guid().find(guid).is_some() {
@@ -219,19 +255,35 @@ pub(crate) fn load_skill_slots(ctx: &ReducerContext, guid: u64, login: bool) {
     let Some(entity) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
-    // Player::_LoadSkills consumes character_skills in query order. The
-    // reference table's primary key is (guid, skill), with no ORDER BY.
-    let mut lines: Vec<_> = ctx
+    let starting = crate::skill::starting_lines(ctx, &entity);
+    let mut rows: Vec<_> = ctx
         .db
         .game_player_skill()
         .by_character()
         .filter(guid)
         .filter(|row| row.current != 0 && crate::skill::can_load(ctx, &entity, row.skill_line))
-        .map(|row| row.skill_line)
         .collect();
-    lines.sort_unstable();
-    lines.dedup();
-    lines.truncate(usize::from(idx::SKILL_SLOTS));
+    rows.sort_unstable_by_key(|row| {
+        (
+            starting
+                .iter()
+                .position(|line| *line == row.skill_line)
+                .unwrap_or(usize::MAX),
+            row.id,
+        )
+    });
+    let mut lines = Vec::new();
+    for row in rows {
+        if !lines.contains(&row.skill_line) && lines.len() < usize::from(idx::SKILL_SLOTS) {
+            lines.push(row.skill_line);
+        }
+    }
+    if starting.is_empty() {
+        // Minimal packages may only carry explicit skill keys.
+        lines.sort_unstable();
+    } else {
+        lines = saved_skill_order(&lines);
+    }
     table.character_guid().delete(guid);
     table.insert(SkillSlots {
         character_guid: guid,

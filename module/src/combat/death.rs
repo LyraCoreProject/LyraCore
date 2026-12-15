@@ -361,6 +361,8 @@ fn kill_creature_with_attribution(
     // The deferred update below must already contain the final flags.
     target.unit_flags &= !unit_flags::IN_COMBAT;
     target.combat_until_ms = 0;
+    target.target_guid = 0;
+    target.npc_flags = 0;
     target.dead = true;
     crate::creatures::arm_corpse(ctx, &target);
     // Unit::Kill stops attacks before exposing lootable corpse flags.
