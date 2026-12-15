@@ -541,6 +541,7 @@ fn move_item_directed(
         return Err(ItemRefusal::BagInBag);
     }
     if let Some(dst) = &destination {
+        *refused_on_return = kind == MoveKind::AutoEquip;
         check_unequip(ctx, dst, swapping_bags)?;
     }
     // Set when the move merges two stacks, for which vmangos checks no bag family.
@@ -591,9 +592,22 @@ fn move_item_directed(
                         .entry()
                         .find(src.entry)
                         .ok_or(ItemRefusal::ItemNotFound)?;
-                    return_slot = free_slot_for(ctx, player_guid, &template)
-                        .ok_or(ItemRefusal::InventoryFull)?
-                        .into();
+                    return_slot = if is_bank_slot(from_slot.slot) {
+                        bank_placement(
+                            ctx,
+                            &owned_items(ctx, player_guid),
+                            None,
+                            &template,
+                            u8::MAX,
+                        )
+                        .into_iter()
+                        .next()
+                        .ok_or(ItemRefusal::BankFull)?
+                    } else {
+                        free_slot_for(ctx, player_guid, &template)
+                            .ok_or(ItemRefusal::InventoryFull)?
+                            .into()
+                    };
                 }
                 result => result?,
             }
@@ -1078,7 +1092,16 @@ pub(crate) fn apply_equip_item(
     player_guid: u64,
     from_slot: impl Into<ItemSlot>,
 ) -> Result<(), ItemRefusal> {
-    let from_slot = from_slot.into();
+    auto_equip(ctx, player_guid, from_slot.into(), &mut None)
+}
+
+/// On a refused return move the client needs the displaced item's GUID first.
+pub(crate) fn auto_equip(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    from_slot: ItemSlot,
+    displaced: &mut Option<u64>,
+) -> Result<(), ItemRefusal> {
     let src = item_in_slot(ctx, player_guid, from_slot).ok_or_else(|| {
         refuse(
             ItemRefusal::ItemNotFound,
@@ -1107,13 +1130,19 @@ pub(crate) fn apply_equip_item(
             format!("item {} is not equippable", src.entry),
         )
     })?;
-    move_item(
+    let mut reversed = false;
+    let result = move_item_directed(
         ctx,
         player_guid,
         from_slot,
         to_slot.into(),
         MoveKind::AutoEquip,
-    )
+        &mut reversed,
+    );
+    if reversed {
+        *displaced = item_in_slot(ctx, player_guid, to_slot).map(|item| item.guid);
+    }
+    result
 }
 
 pub(super) fn displaced_off_hand(
