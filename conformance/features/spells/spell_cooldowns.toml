@@ -9,7 +9,6 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["frost_nova_shared_cooldown"]
 deliberate_deviations = []
 prerequisites = []
-known_gaps = []
 tests = [
     { path = "module/src/spell/cast/cooldown.rs", function = "sheep_uses_the_owners_summoning_spell_and_jubling_the_targets_item", rung = "unit" },
     { path = "module/src/spell/cast/cooldown.rs", function = "an_item_event_holds_both_timers_without_a_self_aura", rung = "unit" },
@@ -32,3 +31,9 @@ symbol = "Player::AddCooldown"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "Player logout retains global recovery and fractional seconds in saved spell and category cooldowns."
+path = "module/src/character.rs"
+symbol = "finish_logout"
+evidence = "vmangos d9173eca Player.cpp:3994-4021 writes spell and category deadlines via Clock::to_time_t and omits global recovery."
