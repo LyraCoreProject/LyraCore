@@ -482,7 +482,7 @@ fn hex_of_weakness_reward_opens_shadow_at_the_priests_level_cap() {
     stage.shard.insert_row(
         "game_skill_availability",
         &[
-            ("id", &60),
+            ("id", &32),
             ("skill_line", &78),
             ("race_mask", &511),
             ("class_mask", &16),
