@@ -481,15 +481,15 @@ pub(super) fn receive(
         || matches!(route, Route::Ordinary)
             && !recipe
             && header.is_none_or(|row| row.ranked_cast_time(ctx, &caster) == 0)
-            && !effects.iter().any(|row| row.kind == E_NEXT_SWING)
     {
         let short = targets_item || matches!(route, Route::Fish);
         let ammo = super::spell::cast_projectile(ctx, guid, spell);
         let mut start = codec::build_spell_start(guid, spell, 0, target, ammo);
         start.targets = request.targets.clone();
         let start = packet(ServerOpcodeMessage::SMSG_SPELL_START(Box::new(start)))?;
-        // A resolved cast sends peers their START at launch. Short routes have no launch event.
-        if short {
+        // A queued strike sends GO at the swing, with no launch event to send peers START.
+        // Only short routes also acknowledge immediately.
+        if short || effects.iter().any(|row| row.kind == E_NEXT_SWING) {
             super::visibility::broadcast(ctx, guid, start.opcode, start.body, false);
         } else {
             super::send_raw(ctx, connection, start.opcode, start.body, false);

@@ -261,6 +261,10 @@ fn every_form_projects_its_rules_and_leaving_it_restores_the_unit() {
 fn a_warrior_without_a_stance_enters_the_world_in_battle_stance() {
     let shard = fixture("forms-default-stance");
     let _wire = log_in(&shard, 42);
+    let timers = shard.query_rows("SELECT category, category_ready_micros FROM game_spell_cd WHERE caster_guid = 1 AND spell_id = 2457");
+    assert_eq!(timers.len(), 1);
+    assert_eq!(timers[0]["category"], "47");
+    assert!(timers[0]["category_ready_micros"].parse::<i64>().unwrap() > 0);
     assert_eq!(shapeshift_spells(&shard), vec![BATTLE_STANCE]);
     assert!(aura_spells(&shard).contains(&BATTLE_PASSIVE));
     assert_eq!(client_form(&shard), 17);
@@ -2809,4 +2813,49 @@ fn health_lost_in_a_fall(
             .unwrap();
     }
     1_000 - number::<u32>(&warrior(shard), "health")
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn feral_passives_scale_attack_power_from_spell_level_up_to_their_own_cap() {
+    let (shard, mut wire) = feral_druid("feral-passive-level");
+    shard.assert_sql("UPDATE game_world_entity SET level = 60 WHERE guid = 1");
+    for (form, passive, spell_level, max_level, per_level, expected) in [
+        (CAT_FORM, CAT_PASSIVE, 20, 0, 2, 120),
+        (BEAR_FORM, BEAR_PASSIVES[0], 10, 40, 3, 120),
+        (DIRE_BEAR_FORM, DIRE_BEAR_PASSIVE, 40, 70, 3, 180),
+    ] {
+        shard.assert_sql(&format!("UPDATE game_spell SET spell_level = {spell_level}, base_level = {spell_level}, max_level = {max_level} WHERE spell_id = {passive}"));
+        shard.assert_sql(&format!("UPDATE game_spell_effect SET per_level = {per_level}.0 WHERE spell_id = {passive} AND effect_index = 0"));
+        wire.drain_packets();
+        ready(&shard);
+        wire.call("debug_force_cast", json!([1, form])).unwrap();
+        let rows = shard.query_rows(&format!("SELECT amount FROM game_aura WHERE target_guid = 1 AND spell_id = {passive} AND eff_p0 = {COMBAT_ATTACK_POWER}"));
+        assert_eq!(rows[0]["amount"], expected.to_string(), "form {form}");
+        let mut mods = vec![];
+        for packet in wire.drain_packets() {
+            if packet.opcode != Some(0xa9) {
+                continue;
+            }
+            let decoded = wire_client::decode::decode(0xa9, &packet.body).unwrap();
+            use wire_client::decode::Field;
+            if let Some(Field::List(objects)) = decoded.fields.get("objects") {
+                for object in objects {
+                    let Field::Object(object) = object else {
+                        continue;
+                    };
+                    if object.get("guid") != Some(&Field::Guid(1)) {
+                        continue;
+                    }
+                    if let Some(Field::Object(values)) = object.get("values") {
+                        if let Some(Field::Unsigned(value)) = values.get("field_166") {
+                            mods.push(*value);
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(mods.last(), Some(&expected), "form {form}");
+        leave(&shard, form);
+    }
 }

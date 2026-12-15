@@ -785,3 +785,57 @@ fn battle_shout_opens_only_the_fury_tab() {
     assert_eq!(stored_skill(&shard, guid, 256), Some((25, 25)));
     assert_eq!(stored_skill(&shard, guid, 257), None);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn starting_class_general_and_racial_skills_follow_level_while_swords_need_practice() {
+    let (shard, guid, _) = fixture("always-max-skills");
+    racial_spells(&shard);
+    starting_spell(&shard, 2382, 2382);
+    starting_spell(&shard, 999_978, 78);
+    for (id, line, spell, flags, race, class) in [
+        (1401, 26, 78, 1040, 511, 1),
+        (1441, 183, 2382, 1170, 511, 1535),
+        (11730, 754, 20597, 1170, 1, 1503),
+    ] {
+        shard.insert_row(
+            "game_skill_ability",
+            &[
+                ("id", &id),
+                ("spell_id", &spell),
+                ("skill_line", &line),
+                ("acquire_method", &2),
+            ],
+        );
+        shard.insert_row(
+            "game_skill_availability",
+            &[
+                ("id", &id),
+                ("skill_line", &line),
+                ("race_mask", &race),
+                ("class_mask", &class),
+                ("flags", &flags),
+            ],
+        );
+    }
+    let mut connection = enter(&shard, guid);
+    let values = fields(&mut connection, guid);
+    for line in [26, 183, 754] {
+        assert_eq!(skill(&values, line), (5, 5, 0, 0));
+    }
+    shard.assert_call("debug_set_level", &[&guid.to_string(), "60"]);
+    shard.assert_call("debug_reseed_skills", &[&guid.to_string()]);
+    for line in [26, 183, 754] {
+        assert_eq!(stored_skill(&shard, guid, line), Some((300, 300)));
+    }
+    shard.assert_sql(&format!("UPDATE game_player_skill SET current = 1, max_rank = 1 WHERE character_guid = {guid} AND skill_line = 26"));
+    shard.assert_sql(&format!(
+        "DELETE FROM game_player_skill WHERE character_guid = {guid} AND skill_line = 754"
+    ));
+    let mut reconnect = enter(&shard, guid);
+    let values = fields(&mut reconnect, guid);
+    for line in [26, 183, 754] {
+        assert_eq!(skill(&values, line), (300, 300, 0, 0));
+    }
+    assert_eq!(skill(&values, 43), (1, 300, 0, 5));
+}
