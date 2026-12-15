@@ -1165,7 +1165,7 @@ fn answer_whole_refusals(
         targets.spell,
     );
     let hdr = &spell.header;
-    // The landed list combines effects, so a multi-effect control spell raises one event per unit.
+    // The landed list combines effects, so a multi-effect spell raises one event per unit.
     let raise = |target, result| {
         if can_trigger {
             proc::run_no_damage_cast_pass(
@@ -1194,7 +1194,7 @@ fn answer_whole_refusals(
         if in_flight.contains(&t) {
             continue;
         }
-        raise(t, proc::PROC_EX_IMMUNE);
+        raise(t, proc::CastHit::Refused(proc::PROC_EX_IMMUNE));
         answer(t);
     }
     for &t in &targets.rolled {
@@ -1206,13 +1206,8 @@ fn answer_whole_refusals(
         }
     }
     for &(target, mask) in landed {
-        let raises_hit = if target == caster_guid {
-            crate::spell::sanctuary::is_vanish(hdr)
-        } else {
-            proc::non_damaging_control_hit(spell, mask)
-        };
-        if raises_hit && !in_flight.contains(&target) {
-            raise(target, proc::PROC_EX_NORMAL_HIT);
+        if !in_flight.contains(&target) {
+            raise(target, proc::CastHit::Landed(mask));
         }
     }
 }
@@ -2844,7 +2839,7 @@ pub(super) fn answer_missed_impact(
                 spell,
                 harmful,
                 impact.secondary_target,
-                result,
+                proc::CastHit::Refused(result),
             );
         }
     } else if let Some(HitTable::Weapon { ranged }) = HitTable::of(&spell.header, &spell.effects) {

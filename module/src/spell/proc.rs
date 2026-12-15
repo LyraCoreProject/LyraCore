@@ -803,28 +803,39 @@ pub(super) fn cast_can_trigger(
     allowed || trigger_exception(spell)
 }
 
+fn is_dispel(spell: &LoadedSpell) -> bool {
+    spell
+        .effects
+        .iter()
+        .any(|e| e.kind == lyracore_shared::spell::taxonomy::E_DISPEL)
+}
+
 fn no_damage_bits(hit: &Hit, spell: &LoadedSpell, harmful: bool) -> (u32, u32) {
     use lyracore_shared::spell::taxonomy::PERIODIC_PERCENT_OF_MAX;
     let hdr = &spell.header;
-    let (dealer, victim) =
-        if harmful || matches!(hdr.damage_class, DAMAGE_CLASS_MELEE | DAMAGE_CLASS_RANGED) {
-            spell_hit_bits(hit, hdr)
+    let (dealer, victim) = if harmful && is_dispel(spell) {
+        (
+            PROC_FLAG_SUCCESSFUL_NEGATIVE_SPELL_HIT,
+            PROC_FLAG_TAKEN_NEGATIVE_SPELL_HIT,
+        )
+    } else if harmful || matches!(hdr.damage_class, DAMAGE_CLASS_MELEE | DAMAGE_CLASS_RANGED) {
+        spell_hit_bits(hit, hdr)
+    } else {
+        // SpellInternal::IsHealSpell includes Holy Light and Flash of Light by family.
+        let heal = (hdr.family_name == 10 && hdr.family_flags & 0xc000_0000 != 0)
+            || spell.effects.iter().any(|e| {
+                matches!(e.kind, E_HEAL | E_HEAL_MAX_HEALTH)
+                    || (e.kind == A_PERIODIC_HEAL && e.p1 != PERIODIC_PERCENT_OF_MAX)
+            });
+        if heal {
+            (PROC_FLAG_DEAL_HELPFUL_SPELL, PROC_FLAG_TAKE_HELPFUL_SPELL)
         } else {
-            // SpellInternal::IsHealSpell includes Holy Light and Flash of Light by family.
-            let heal = (hdr.family_name == 10 && hdr.family_flags & 0xc000_0000 != 0)
-                || spell.effects.iter().any(|e| {
-                    matches!(e.kind, E_HEAL | E_HEAL_MAX_HEALTH)
-                        || (e.kind == A_PERIODIC_HEAL && e.p1 != PERIODIC_PERCENT_OF_MAX)
-                });
-            if heal {
-                (PROC_FLAG_DEAL_HELPFUL_SPELL, PROC_FLAG_TAKE_HELPFUL_SPELL)
-            } else {
-                (
-                    PROC_FLAG_DEAL_HELPFUL_ABILITY,
-                    PROC_FLAG_TAKE_HELPFUL_ABILITY,
-                )
-            }
-        };
+            (
+                PROC_FLAG_DEAL_HELPFUL_ABILITY,
+                PROC_FLAG_TAKE_HELPFUL_ABILITY,
+            )
+        }
+    };
     const SUPPRESS_CASTER_PROCS: u32 = 0x10000;
     const SUPPRESS_TARGET_PROCS: u32 = 0x20000;
     (
@@ -841,20 +852,34 @@ fn no_damage_bits(hit: &Hit, spell: &LoadedSpell, harmful: bool) -> (u32, u32) {
     )
 }
 
-pub(super) fn non_damaging_control_hit(spell: &LoadedSpell, landed: u8) -> bool {
-    landed != 0
-        && (spell.header.mechanic == MECHANIC_FEAR
-            || spell
-                .effects
-                .iter()
-                .any(|e| e.kind == super::E_INTERRUPT && landed & (1 << e.effect_index) != 0))
-        && !spell.effects.iter().any(|e| {
-            landed & (1 << e.effect_index) != 0
-                && matches!(
-                    e.kind,
-                    E_DAMAGE | E_WEAPON_STRIKE | E_FINISHER_DAMAGE | E_POWER_BURN
-                )
-        })
+pub(super) enum CastHit {
+    Refused(u32),
+    Landed(u8),
+}
+
+// Spell::DoAllEffectOnTarget passes one point to CanProcFrom for certain active
+// casts. It never deals that point or sets TAKE_ANY_DAMAGE. Direct hits and heals
+// already have a pass of their own. Hunter traps have a separate activation pass.
+fn landed_proc_amount(spell: &LoadedSpell, landed: u8) -> Option<u32> {
+    use lyracore_shared::spell::taxonomy::{E_DISPEL, P_MANA_SHIELD_MASK};
+    if landed == 0 || is_hunter_trap_effect(&spell.header) {
+        return None;
+    }
+    let mut active = spell.header.family_name == 3 && spell.header.family_flags == 0x40800;
+    for e in &spell.effects {
+        if landed & (1 << e.effect_index) == 0 {
+            continue;
+        }
+        match e.kind {
+            E_DAMAGE | E_WEAPON_STRIKE | E_FINISHER_DAMAGE | E_POWER_BURN | E_HEAL
+            | E_HEAL_MAX_HEALTH => return None,
+            E_SCRIPTED if e.p1 == 75 => return None, // Heal Mechanical
+            A_PERIODIC_DAMAGE | A_PERIODIC_HEAL | E_DISPEL => active = true,
+            A_ABSORB if e.p0_kind != P_MANA_SHIELD_MASK => active = true,
+            _ => {}
+        }
+    }
+    Some(u32::from(active))
 }
 
 pub(super) fn heartbeat(ctx: &ReducerContext, guid: u64) {
@@ -922,7 +947,7 @@ pub(super) fn cast_end(
     crit
 }
 
-/// A refusal or landed control spell has no damage pass to raise the event. Even a normal
+/// A refusal or a spell landing without direct damage needs its own proc pass. A normal
 /// result here must leave TAKE_ANY_DAMAGE clear.
 pub(super) fn run_no_damage_cast_pass(
     ctx: &ReducerContext,
@@ -930,12 +955,33 @@ pub(super) fn run_no_damage_cast_pass(
     spell: &LoadedSpell,
     harmful: bool,
     secondary: bool,
-    result: u32,
+    event: CastHit,
 ) {
+    let (result, amount) = match event {
+        CastHit::Refused(result) => (result, 0),
+        CastHit::Landed(mask) => {
+            let Some(amount) = landed_proc_amount(spell, mask) else {
+                return;
+            };
+            (PROC_EX_NORMAL_HIT, amount)
+        }
+    };
     let mut hit = Hit::spell(HitSource::Spell, spell.header.spell_id, false);
     if secondary {
         hit = hit.as_secondary_target();
     }
+    let harmful = if is_dispel(spell) {
+        crate::pass::unit(ctx, units.0)
+            .zip(crate::pass::unit(ctx, units.1))
+            .is_some_and(|(caster, target)| {
+                matches!(
+                    crate::combat::relation(ctx, &caster, &target),
+                    crate::combat::Relation::Hostile
+                )
+            })
+    } else {
+        harmful
+    };
     let bits = no_damage_bits(&hit, spell, harmful);
     if bits != (0, 0) {
         fire_procs_for_bits(
@@ -944,7 +990,7 @@ pub(super) fn run_no_damage_cast_pass(
             &hit,
             Some(TriggeringSpell::of(&spell.header)),
             bits,
-            (result, 0),
+            (result, amount),
             Victim::Alive,
         );
     }
@@ -3124,6 +3170,35 @@ mod tests {
     }
 
     #[test]
+    fn active_casts_do_not_double_direct_damage_or_count_mana_shields() {
+        use lyracore_shared::spell::taxonomy::{E_DISPEL, P_MANA_SHIELD_MASK};
+        let mut spell = LoadedSpell {
+            header: Spell::blank(17, "Shield"),
+            effects: vec![SpellEffect::blank(17, 0), SpellEffect::blank(17, 1)],
+        };
+        for kind in [A_PERIODIC_DAMAGE, A_PERIODIC_HEAL, A_ABSORB, E_DISPEL] {
+            spell.effects[0].kind = kind;
+            assert_eq!(landed_proc_amount(&spell, 1), Some(1));
+            for direct in [E_HEAL, E_DAMAGE, E_POWER_BURN, E_WEAPON_STRIKE] {
+                spell.effects[1].kind = direct;
+                assert_eq!(landed_proc_amount(&spell, 3), None);
+            }
+        }
+        let hit = Hit::spell(HitSource::Spell, 17, false);
+        assert_eq!(no_damage_bits(&hit, &spell, true), (0x10000, 0x20000));
+        assert_eq!(no_damage_bits(&hit, &spell, false), (0x400, 0x800));
+        spell.effects[0].kind = A_ABSORB;
+        spell.effects[0].p0_kind = P_MANA_SHIELD_MASK;
+        assert_eq!(landed_proc_amount(&spell, 1), Some(0));
+        spell.effects[0].kind = E_TRIGGER;
+        spell.header.family_name = 3;
+        spell.header.family_flags = 0x40800;
+        assert_eq!(landed_proc_amount(&spell, 1), Some(1));
+        spell.header.family_flags = 0x7fffffff;
+        assert_eq!(landed_proc_amount(&spell, 1), Some(0));
+    }
+
+    #[test]
     fn flash_bomb_requires_a_landed_effect_to_raise_a_fear_hit() {
         for id in [5134, 29419] {
             let spell = LoadedSpell {
@@ -3144,8 +3219,8 @@ mod tests {
                 &spell.header,
                 true
             ));
-            assert!(!non_damaging_control_hit(&spell, 0));
-            assert!(non_damaging_control_hit(&spell, 1));
+            assert_eq!(landed_proc_amount(&spell, 0), None);
+            assert_eq!(landed_proc_amount(&spell, 1), Some(0));
             let hit = Hit::spell(HitSource::Spell, id, false);
             assert_eq!(
                 no_damage_bits(&hit, &spell, true).1,
@@ -3173,8 +3248,8 @@ mod tests {
                 },
             ],
         };
-        assert!(non_damaging_control_hit(&spell, 1));
-        assert!(!non_damaging_control_hit(&spell, 3));
+        assert_eq!(landed_proc_amount(&spell, 1), Some(0));
+        assert_eq!(landed_proc_amount(&spell, 3), None);
         let hit = Hit::spell(HitSource::Spell, 5782, false);
         let (dealer_bits, victim_bits) = no_damage_bits(&hit, &spell, true);
         assert_eq!(victim_bits, PROC_FLAG_TAKEN_NEGATIVE_SPELL_HIT);
