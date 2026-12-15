@@ -2611,6 +2611,10 @@ pub(crate) fn apply_effect(
     if e.effect_index == 0 && crate::spell::warlock::conflagrate(e.spell_id) {
         crate::spell::warlock::consume_immolate(ctx, caster_guid, target_guid);
     }
+    let guardian_cast = crate::creatures::guardian::GuardianCast {
+        triggered,
+        item: cast_item,
+    };
     let mut scripted = EffectHit::default();
     if super::scripted_effect::apply(
         ctx,
@@ -2627,6 +2631,7 @@ pub(crate) fn apply_effect(
         ctx,
         e,
         (immediate_caster, caster_guid, cast_target_guid),
+        guardian_cast,
         points,
         dest,
         &mut scripted.execute,
@@ -2703,7 +2708,7 @@ pub(crate) fn apply_effect(
                 e,
                 points,
                 dest,
-                triggered,
+                guardian_cast,
             ) {
                 Ok(guids) => EffectHit {
                     execute: guids

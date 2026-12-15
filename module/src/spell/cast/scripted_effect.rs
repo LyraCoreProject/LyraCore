@@ -716,6 +716,7 @@ pub(super) fn template_summon(
     ctx: &ReducerContext,
     e: &SpellEffect,
     (caster, original, target): (u64, u64, u64),
+    cast: crate::creatures::guardian::GuardianCast,
     points: i32,
     dest: Option<(f32, f32, f32)>,
     execute: &mut Vec<ExecuteLog>,
@@ -729,6 +730,18 @@ pub(super) fn template_summon(
     let Some(dest) = summon::destination(ctx, e, caster, target, dest) else {
         return true;
     };
+    if let summon::Summon::Guardian(entry) = child {
+        use crate::game_spell;
+        let (Some(owner), Some(spell)) = (
+            ctx.db.game_world_entity().guid().find(caster),
+            ctx.db.game_spell().spell_id().find(e.spell_id),
+        ) else {
+            return true;
+        };
+        if !crate::creatures::guardian::admit_player_cast(ctx, &owner, &spell, entry, cast) {
+            return true;
+        }
+    }
     let count = if matches!(
         child,
         summon::Summon::Guardian(_) | summon::Summon::Wild(..)
@@ -738,7 +751,7 @@ pub(super) fn template_summon(
         1
     };
     for _ in 0..count {
-        summon::place(ctx, caster, original, e, child, dest, execute);
+        summon::place(ctx, (caster, original), cast.item, e, child, dest, execute);
     }
     true
 }
@@ -799,8 +812,8 @@ pub(super) fn apply(
     if e.spell_id == 12766 && e.effect_index == 1 && e.p0 > 0 {
         summon::place(
             ctx,
-            caster,
-            original,
+            (caster, original),
+            item,
             e,
             summon::Summon::Wild(e.p0 as u32, None),
             dest,
@@ -981,7 +994,7 @@ pub(super) fn apply(
             return true;
         }
         Summon(child) => {
-            summon::place(ctx, caster, original, e, child, dest, execute);
+            summon::place(ctx, (caster, original), item, e, child, dest, execute);
             return true;
         }
         MergeOozes => {

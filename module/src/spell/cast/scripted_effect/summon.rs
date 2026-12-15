@@ -321,8 +321,8 @@ fn scripted_summons_log_the_created_guid_only_for_summon_effects() {
 
 pub(super) fn place(
     ctx: &ReducerContext,
-    caster: u64,
-    original: u64,
+    (caster, original): (u64, u64),
+    cast_item: Option<u64>,
     effect: &SpellEffect,
     summon: Summon,
     dest: Option<(f32, f32, f32)>,
@@ -449,20 +449,22 @@ pub(super) fn place(
             })
         }
         Summon::Guardian(entry) => {
-            let count = ctx
-                .db
-                .game_world_entity()
-                .by_owner_guid()
-                .filter(caster)
-                .filter(|u| {
-                    u.entry == entry
-                        && !u.dead
-                        && crate::creatures::guardian::is_guardian(ctx, u.guid)
-                })
-                .take(16)
-                .count();
-            if count > 15 {
-                return;
+            if !unit.is_player() {
+                let count = ctx
+                    .db
+                    .game_world_entity()
+                    .by_owner_guid()
+                    .filter(caster)
+                    .filter(|u| {
+                        u.entry == entry
+                            && !u.dead
+                            && crate::creatures::guardian::is_guardian(ctx, u.guid)
+                    })
+                    .take(16)
+                    .count();
+                if count > 15 {
+                    return;
+                }
             }
             let mut at = location(ctx, &unit, duration, SummonDespawn::TimedOrCorpse);
             if let Some((x, y, z)) = dest {
@@ -497,6 +499,7 @@ pub(super) fn place(
                         spawn,
                         seed,
                         effect.spell_id,
+                        cast_item,
                     ) {
                         Ok(guid) => record(guid),
                         Err(err) => log::warn!("Celebras guardian: {err}"),
@@ -514,6 +517,7 @@ pub(super) fn place(
                 at,
                 ctx.random(),
                 effect.spell_id,
+                cast_item,
             )
             .map(|guid| {
                 record(guid);
@@ -783,8 +787,8 @@ pub(super) fn harvest_egg(
     if hatch(nearby, |max| super::caster_roll(ctx, caster, max)) {
         place(
             ctx,
-            caster,
-            caster,
+            (caster, caster),
+            None,
             effect,
             Summon::Wild(3503, None),
             None,
