@@ -69,10 +69,11 @@ pub(crate) enum CallKind {
     GroupReputation = 71,
     QuestShare = 72,
     TicketQueue = 73,
+    KillLog = 74,
 }
 
 impl CallKind {
-    const ALL: [Self; 27] = [
+    const ALL: [Self; 28] = [
         Self::PackageCreation,
         Self::PackageGuild,
         Self::PackageRelocation,
@@ -100,6 +101,7 @@ impl CallKind {
         Self::GroupReputation,
         Self::QuestShare,
         Self::TicketQueue,
+        Self::KillLog,
     ];
 
     fn of(kind: u16) -> Option<Self> {
@@ -291,6 +293,7 @@ fn apply(ctx: &ReducerContext, kind: u16, payload: &[u8]) -> Result<(), String> 
         CallKind::GroupReputation => {
             super::pvp::remote_kill::apply_reputation(ctx, decode(payload)?)
         }
+        CallKind::KillLog => super::pvp::remote_kill::apply_log(ctx, decode(payload)?),
         CallKind::SoloKill => super::pvp::remote_kill::apply(ctx, decode(payload)?),
     }
     .map_err(refused)
@@ -436,7 +439,7 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
                 _ => Answer::Settled,
             }
         }
-        Some(CallKind::SoloKill | CallKind::GroupReputation) => {
+        Some(CallKind::SoloKill | CallKind::GroupReputation | CallKind::KillLog) => {
             return super::pvp::remote_kill::answered(outcome)
         }
         Some(CallKind::TicketNotice) => {
@@ -533,6 +536,8 @@ fn subject(call: &PeerCall) -> String {
         Some(CallKind::OfflineMaster) => {
             decode::<realm_party::OfflineMaster>(&call.payload).map(|message| message.subject())
         }
+        Some(CallKind::KillLog) => decode::<super::pvp::remote_kill::KillLog>(&call.payload)
+            .map(|message| message.subject()),
         Some(CallKind::GroupReputation) => {
             decode::<super::pvp::remote_kill::GroupReputation>(&call.payload)
                 .map(|message| message.subject())
@@ -794,6 +799,11 @@ mod tests {
                 CallKind::OfflineMaster,
                 layout::<realm_party::OfflineMaster>(),
                 "(group_id:U64,previous:U64)",
+            ),
+            (
+                CallKind::KillLog,
+                layout::<crate::native::pvp::remote_kill::KillLog>(),
+                "(guid:U64,connection:U128,tap:U64,victim:U64)",
             ),
             (
                 CallKind::GroupReputation,

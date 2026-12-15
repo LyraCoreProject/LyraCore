@@ -275,17 +275,44 @@ pub(crate) fn combat_event(ctx: &ReducerContext, event: &CombatEvent, swing: cod
             false,
         );
     }
-    if event.killing_blow && !lyracore_shared::guid::is_unit(event.attacker_guid) {
-        emit(
-            ctx,
-            event.attacker_guid,
-            ServerOpcodeMessage::SMSG_PARTYKILLLOG(Box::new(SMSG_PARTYKILLLOG {
-                player_with_killing_blow: Guid::new(event.attacker_guid),
-                victim: Guid::new(event.target_guid),
-            })),
-            true,
-        );
+}
+
+// Unit::Kill sends this to the tap holder even when solo. Group broadcast
+// excludes that player and follows the tap's subgroup without an XP range gate.
+pub(crate) fn party_kill(ctx: &ReducerContext, tap: u64, victim: u64, group: Option<u64>) {
+    if tap == victim || tap == 0 {
+        return;
     }
+    let send = |guid| {
+        if !kill_log(ctx, guid, tap, victim) {
+            super::pvp::remote_kill::send_log(ctx, guid, tap, victim);
+        }
+    };
+    if let Some(id) = group {
+        let members = crate::group::members_of(ctx, id);
+        let subgroup = members
+            .iter()
+            .find(|m| m.character_guid == tap)
+            .map(|m| crate::group::raid_slot_of(m).subgroup());
+        for member in &members {
+            if member.character_guid != tap
+                && subgroup.is_none_or(|slot| crate::group::raid_slot_of(member).subgroup() == slot)
+            {
+                send(member.character_guid);
+            }
+        }
+    }
+    send(tap);
+}
+
+pub(in crate::native) fn kill_log(ctx: &ReducerContext, guid: u64, tap: u64, victim: u64) -> bool {
+    let packet = super::bounded(ServerOpcodeMessage::SMSG_PARTYKILLLOG(Box::new(
+        SMSG_PARTYKILLLOG {
+            player_with_killing_blow: Guid::new(tap),
+            victim: Guid::new(victim),
+        },
+    )));
+    super::send_raw_to_character(ctx, guid, packet.opcode, packet.body)
 }
 
 // Keep the selected unit independent of the victim displayed during melee.
