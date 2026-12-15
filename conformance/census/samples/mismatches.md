@@ -40,3 +40,12 @@ The first GUID in [spell start](https://github.com/vmangos/core/blob/d9173eca3ea
 | Draw | Spell | Reference and Core |
 | --- | --- | --- |
 | 10 | 19882 Track Giants | SMSG_UPDATE_OBJECT (169) field_1104 expected 1 then 16, absent both times. Aura 19882 should replace 1494 in field_47, Core adds field_48. SpellAuras.cpp:2918–2920. |
+
+## Craft duration and reagent consumption
+
+Both references agree on duration, destroyed reagent entries, output and refusal. At skill 300 [GetSpellRank](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L20524-L20533) returns the profession rank. [GetCastTime](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEntry.cpp#L483-L485) applies the rank term and lower bound. Core [imports the base](https://github.com/LyraCoreProject/LyraCore/blob/1263a9aefff4a01265a23b80bc06f78b8675cebc/importer/src/spell.rs#L969-L974). The reference also [takes reagents before success](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L3717-L3720) and [destroys their stacks](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L5125).
+
+| Draw | Spell | Reference and Core |
+| --- | --- | --- |
+| 16 | 3947 Crafted Solid Shot | SMSG_SPELL_START (305) duration expected 3000 ms at skill 300, got 5125 ms. SpellEntry.cpp:483–485. Reagent destroys (170) precede result (304), Core sends them after go (306). Spell.cpp:3717–3720. |
+| 18 | 9970 Heavy Mithril Helm | SMSG_SPELL_START (305) duration expected 30000 ms at skill 300, got 60000 ms. SpellEntry.cpp:483–485. Reagent destroys (170) precede result (304), Core sends them after go (306). Spell.cpp:3717–3720. |
