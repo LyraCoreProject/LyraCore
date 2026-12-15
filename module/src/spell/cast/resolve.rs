@@ -2405,7 +2405,7 @@ fn run_spell_effects(
                         level,
                         points,
                         dest,
-                        triggered,
+                        (triggered, can_trigger),
                         &mut dr,
                         crit,
                         request.item_target,
@@ -2543,7 +2543,7 @@ fn run_spell_effects(
         ctx,
         SpellCastEvent {
             damage: selected.damage,
-            healed: selected.healed,
+            healed: selected.healed.unwrap_or_default(),
             school: crate::spell::school_index(hdr.school_mask),
             is_crit: selected.crit,
             resisted: selected.resisted,
@@ -2553,7 +2553,7 @@ fn run_spell_effects(
             power_type: selected.power_type,
             ..launch
         },
-        crate::native::spell::GoDelivery::Sent,
+        selected.delivery(),
     );
     unit_logs.log_each(ctx, effect_caster, hdr);
     finish_items(craft);
@@ -2565,13 +2565,24 @@ fn run_spell_effects(
 #[derive(Clone, Copy, Default)]
 struct UnitLog {
     damage: u32,
-    healed: u32,
+    healed: Option<u32>,
     resisted: u32,
     absorbed: u32,
     blocked: u32,
     energized: u32,
     power_type: u8,
     crit: bool,
+}
+
+impl UnitLog {
+    fn delivery(&self) -> crate::native::spell::GoDelivery {
+        use crate::native::spell::GoDelivery;
+        if self.healed.is_some() {
+            GoDelivery::Heal
+        } else {
+            GoDelivery::Sent
+        }
+    }
 }
 
 /// Each unit a cast's effects reached, in first-landing order.
@@ -2589,7 +2600,9 @@ impl UnitLogs {
         };
         let log = &mut self.0[at].1;
         log.damage = log.damage.saturating_add(hit.dealt);
-        log.healed = log.healed.saturating_add(hit.healed);
+        if let Some(heal) = hit.healed {
+            log.healed = Some(log.healed.unwrap_or_default().saturating_add(heal));
+        }
         log.resisted = log.resisted.saturating_add(hit.resisted);
         log.absorbed = log.absorbed.saturating_add(hit.absorbed);
         log.blocked = log.blocked.saturating_add(hit.blocked);
@@ -2616,15 +2629,15 @@ impl UnitLogs {
         for (unit, log) in self.0 {
             let logs_damage =
                 log.damage > 0 || log.absorbed > 0 || log.resisted > 0 || log.blocked > 0;
-            if !logs_damage && log.healed == 0 {
+            if !logs_damage && log.healed.is_none() {
                 continue;
             }
-            crate::SpellCastEvent::insert(
+            crate::SpellCastEvent::insert_at(
                 ctx,
                 SpellCastEvent {
                     target_guid: unit,
                     damage: log.damage,
-                    healed: log.healed,
+                    healed: log.healed.unwrap_or_default(),
                     school: crate::spell::school_index(hdr.school_mask),
                     is_crit: log.crit,
                     resisted: log.resisted,
@@ -2638,6 +2651,7 @@ impl UnitLogs {
                         SpellCastEventKind::ProcLog,
                     )
                 },
+                log.delivery(),
             );
         }
     }

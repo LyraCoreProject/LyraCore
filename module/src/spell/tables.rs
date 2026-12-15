@@ -1566,6 +1566,7 @@ pub struct SpellCastEvent {
     pub cooldown_ms: u32,
     #[default(0u32)]
     pub delay_ms: u32,
+    // Combat log amount before clipping to the target’s missing health.
     #[default(0u32)]
     pub healed: u32,
     #[default(false)]
