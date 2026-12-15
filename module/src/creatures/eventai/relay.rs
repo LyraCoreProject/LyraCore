@@ -526,6 +526,7 @@ pub enum RelayInstruction {
     CreatureGroup(GroupCommand),
     HealthFloorPercent(u32),
     UldamanAltar(UldamanAltar),
+    RecordThekalDeathTime,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -2525,6 +2526,9 @@ fn parse_world_instruction(fields: &[&str]) -> Option<Result<RelayInstruction, S
         ["respawn-gameobject", guid, secs] => {
             timer(guid, secs).map(RelayInstruction::RespawnGameObject)
         }
+        ["notify-encounter", "zul-gurub-death-time", "record-time"] => {
+            Ok(RelayInstruction::RecordThekalDeathTime)
+        }
         ["notify-encounter", "shadowfang-keep-courtyard", "complete"] => {
             Ok(RelayInstruction::ShadowfangCourtyard)
         }
@@ -3893,6 +3897,12 @@ fn apply_leaf_for_pair(
             (run.map_id, run.instance_id),
             timer.gameobject_guid,
             timer.secs,
+        ),
+        RelayInstruction::RecordThekalDeathTime => crate::encounter::notify_from_eventai(
+            ctx,
+            guid,
+            crate::encounter::EncounterBinding::ZulGurubDeathTime,
+            crate::encounter::EncounterSignal::RecordTime,
         ),
         RelayInstruction::ShadowfangCourtyard => crate::encounter::notify_from_eventai(
             ctx,
@@ -5705,6 +5715,15 @@ mod tests {
             Ok(RelayInstruction::CompleteGordokTribute)
         );
         assert!(parse_instruction("notify-encounter:dire-maul-gordok-tribute:begin").is_err());
+    }
+
+    #[test]
+    fn thekal_relay_records_only_the_death_time() {
+        assert_eq!(
+            parse_instruction("notify-encounter:zul-gurub-death-time:record-time"),
+            Ok(RelayInstruction::RecordThekalDeathTime)
+        );
+        assert!(parse_instruction("notify-encounter:zul-gurub-death-time:complete").is_err());
     }
 
     #[test]
