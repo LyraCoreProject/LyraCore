@@ -152,6 +152,10 @@ fn flat_resurrection_revives_hunter_pets_and_summons_on_their_original_guid() {
     for (name, saved) in [("res-hunter", true), ("res-summon", false)] {
         let shard = hunter(name);
         shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+        // The fixture reuses Tame Beast for Dismiss Pet without advancing the clock.
+        shard.assert_sql(&format!(
+            "UPDATE game_spell SET gcd_ms = 0 WHERE spell_id = {TAME}"
+        ));
         if saved {
             let wild = wild_boar(&shard, HUNTER);
             shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
