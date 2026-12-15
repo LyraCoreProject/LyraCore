@@ -1,0 +1,199 @@
+sample	draw	previous seed	drop templates with a property pool	missing weight pools	missing observed spells with importer effects	missing scripted children
+creature	1	bc966a53a	210	99	836	-
+creature	2	bc966a53a	0	0	836	-
+creature	3	bc966a53a	280	145	836	-
+creature	4	frozen backup	312	146	836	-
+creature	5	bc966a53a	366	170	836	-
+creature	6	bc966a53a	149	88	836	-
+creature	7	frozen backup	186	98	836	-
+creature	8	bc966a53a	58	34	836	-
+creature	9	bc966a53a	295	137	836	-
+creature	10	frozen backup	0	0	836	23230,23234
+creature	11	frozen backup	271	125	836	-
+creature	12	bc966a53a	58	34	836	-
+creature	13	frozen backup	0	0	836	23230,23234
+creature	14	bc966a53a	109	59	836	-
+creature	15	bc966a53a	314	141	836	-
+creature	16	frozen backup	171	95	836	-
+creature	17	frozen backup	233	100	836	-
+creature	18	frozen backup	0	0	836	23230,23234
+creature	19	frozen backup	360	180	836	-
+creature	20	bc966a53a	294	142	836	-
+creature	21	bc966a53a	238	100	836	-
+creature	22	frozen backup	211	126	836	-
+creature	23	frozen backup	30	21	836	-
+creature	24	frozen backup	314	141	836	-
+creature	25	frozen backup	0	0	836	23230,23234
+creature	26	bc966a53a	309	160	836	-
+creature	27	frozen backup	0	0	836	23230,23234
+creature	28	bc966a53a	14	13	836	-
+creature	29	frozen backup	0	0	836	-
+creature	30	frozen backup	58	34	836	-
+creature	31	bc966a53a	238	100	836	-
+creature	32	bc966a53a	117	75	836	-
+creature	33	frozen backup	186	102	836	-
+creature	34	frozen backup	14	13	836	-
+creature	35	frozen backup	153	88	836	-
+creature	36	frozen backup	317	168	836	-
+creature	37	frozen backup	209	114	836	-
+creature	38	frozen backup	280	145	836	-
+creature	39	frozen backup	259	117	836	-
+creature	40	frozen backup	186	102	836	-
+creature	41	frozen backup	366	170	836	-
+creature	42	frozen backup	58	34	836	-
+creature	43	frozen backup	471	200	836	-
+creature	44	frozen backup	128	82	836	-
+creature	45	frozen backup	109	59	836	-
+creature	46	frozen backup	238	100	836	-
+creature	47	frozen backup	280	145	836	-
+creature	48	frozen backup	186	102	836	-
+creature	49	frozen backup	189	79	836	-
+creature	50	frozen backup	58	34	836	-
+creature	51	frozen backup	196	105	836	-
+creature	52	frozen backup	302	142	836	-
+creature	53	frozen backup	149	88	836	-
+creature	54	frozen backup	0	0	836	23230,23234
+creature	55	frozen backup	366	170	836	-
+creature	56	frozen backup	366	170	836	-
+creature	57	frozen backup	189	79	836	-
+creature	58	frozen backup	114	77	836	-
+creature	59	frozen backup	0	0	836	-
+creature	60	frozen backup	210	99	836	-
+creature	61	frozen backup	0	0	836	23230,23234
+creature	62	frozen backup	30	21	836	-
+creature	63	frozen backup	171	95	836	-
+creature	64	frozen backup	242	132	836	-
+creature	65	frozen backup	263	142	836	-
+creature	66	frozen backup	369	186	836	-
+creature	67	frozen backup	58	34	836	-
+creature	68	frozen backup	0	0	836	23230,23234
+creature	69	frozen backup	238	100	836	-
+creature	70	frozen backup	149	88	836	-
+creature	71	frozen backup	153	88	836	-
+creature	72	frozen backup	0	0	836	23230,23234
+creature	73	frozen backup	233	100	836	-
+creature	74	frozen backup	295	169	836	-
+creature	75	frozen backup	0	0	836	23230,23234
+creature	76	frozen backup	198	108	836	-
+creature	77	frozen backup	0	0	836	-
+creature	78	frozen backup	132	68	836	-
+creature	79	frozen backup	0	0	836	23230,23234
+creature	80	frozen backup	193	115	836	-
+creature	81	frozen backup	58	34	836	-
+creature	82	frozen backup	288	145	836	-
+creature	83	frozen backup	280	145	836	-
+creature	84	frozen backup	58	34	836	-
+creature	85	frozen backup	259	117	836	-
+creature	86	frozen backup	58	34	836	-
+creature	87	frozen backup	247	132	836	-
+creature	88	frozen backup	311	141	836	-
+creature	89	frozen backup	369	186	836	-
+creature	90	frozen backup	128	82	836	-
+creature	91	frozen backup	387	182	836	-
+creature	92	frozen backup	369	186	836,1604	-
+creature	93	frozen backup	14	13	836	-
+creature	94	frozen backup	312	146	836	-
+creature	95	frozen backup	322	172	836	-
+creature	96	frozen backup	209	114	836	-
+creature	97	frozen backup	263	142	836	-
+creature	98	frozen backup	186	98	836	-
+creature	99	frozen backup	314	141	836	-
+creature	100	frozen backup	0	0	836	-
+spell	1	bc966a53a	0	0	836	-
+spell	2	bc966a53a	0	0	836	23230,23234
+spell	3	bc966a53a	211	126	836	-
+spell	4	bc966a53a	0	0	836	-
+spell	5	bc966a53a	0	0	836	-
+spell	6	bc966a53a	211	126	836	-
+spell	7	bc966a53a	0	0	836	-
+spell	8	bc966a53a	0	0	836	-
+spell	9	bc966a53a	0	0	836	-
+spell	10	bc966a53a	0	0	836	-
+spell	11	bc966a53a	0	0	836	-
+spell	12	bc966a53a	0	0	836	-
+spell	13	bc966a53a	0	0	836	-
+spell	15	bc966a53a	211	126	836	-
+spell	16	bc966a53a	0	0	836	-
+spell	17	bc966a53a	0	0	836	-
+spell	18	bc966a53a	0	0	836	-
+spell	19	bc966a53a	0	0	836	-
+spell	20	bc966a53a	0	0	836	-
+spell	21	bc966a53a	0	0	836	-
+spell	22	bc966a53a	0	0	836	-
+spell	23	bc966a53a	0	0	836	-
+spell	25	bc966a53a	0	0	836	-
+spell	26	bc966a53a	0	0	836	-
+spell	27	bc966a53a	0	0	836	-
+spell	28	bc966a53a	0	0	836	-
+spell	29	bc966a53a	0	0	836	-
+spell	30	bc966a53a	211	126	836,26364	23230,23234
+spell	31	bc966a53a	211	126	836,26364	23230,23234
+spell	32	bc966a53a	0	0	836	-
+spell	33	bc966a53a	0	0	836	-
+spell	34	bc966a53a	0	0	836	-
+spell	35	bc966a53a	14	13	836	-
+spell	36	bc966a53a	0	0	836	-
+spell	37	bc966a53a	0	0	836	-
+spell	38	bc966a53a	0	0	836	-
+spell	39	bc966a53a	0	0	836	-
+spell	40	bc966a53a	0	0	836	-
+spell	41	bc966a53a	0	0	836	-
+spell	42	bc966a53a	0	0	836	-
+spell	43	bc966a53a	0	0	836	-
+spell	44	bc966a53a	0	0	836	-
+spell	45	bc966a53a	211	126	836,20282	20282
+spell	46	bc966a53a	0	0	836	-
+spell	47	bc966a53a	0	0	836	-
+spell	48	bc966a53a	211	126	836	-
+spell	49	bc966a53a	0	0	836	-
+spell	50	bc966a53a	0	0	836	-
+spell	51	bc966a53a	211	126	836	-
+spell	52	bc966a53a	0	0	836	-
+spell	53	bc966a53a	0	0	836	-
+spell	54	bc966a53a	0	0	836	-
+spell	55	bc966a53a	0	0	836	-
+spell	56	bc966a53a	0	0	836	-
+spell	57	bc966a53a	0	0	836	-
+spell	58	bc966a53a	0	0	836	-
+spell	59	bc966a53a	211	126	836	25503
+spell	60	bc966a53a	0	0	836	-
+spell	61	bc966a53a	0	0	836	-
+spell	62	bc966a53a	0	0	836	-
+spell	63	bc966a53a	0	0	836	-
+spell	64	bc966a53a	0	0	836	-
+spell	65	bc966a53a	0	0	836	-
+spell	66	bc966a53a	211	126	836	-
+spell	67	bc966a53a	0	0	836	-
+spell	68	bc966a53a	0	0	836	-
+spell	69	bc966a53a	0	0	836	-
+spell	70	bc966a53a	211	126	836	-
+spell	71	bc966a53a	0	0	836	-
+spell	72	bc966a53a	0	0	836	-
+spell	73	bc966a53a	0	0	836	-
+spell	74	bc966a53a	0	0	836	-
+spell	75	bc966a53a	0	0	836	-
+spell	76	bc966a53a	0	0	836	-
+spell	77	bc966a53a	0	0	836	-
+spell	78	bc966a53a	0	0	836	-
+spell	79	bc966a53a	211	126	836	-
+spell	80	bc966a53a	366	170	836	-
+spell	81	bc966a53a	476	250	836	-
+spell	82	bc966a53a	0	0	836	-
+spell	83	bc966a53a	211	126	836	-
+spell	84	bc966a53a	0	0	836	-
+spell	85	bc966a53a	0	0	836	-
+spell	86	bc966a53a	211	126	836	-
+spell	87	bc966a53a	0	0	836	-
+spell	88	bc966a53a	0	0	836	-
+spell	89	bc966a53a	0	0	836	-
+spell	90	bc966a53a	0	0	836	-
+spell	91	bc966a53a	0	0	836	-
+spell	92	bc966a53a	0	0	836	-
+spell	93	bc966a53a	0	0	836	-
+spell	94	bc966a53a	0	0	836	-
+spell	95	bc966a53a	0	0	836	-
+spell	96	bc966a53a	0	0	836	-
+spell	97	bc966a53a	0	0	836	-
+spell	98	bc966a53a	0	0	836	-
+spell	99	bc966a53a	136	117	836	-
+spell	100	bc966a53a	0	0	836	23230,23234
