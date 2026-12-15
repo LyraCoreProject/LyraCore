@@ -3102,17 +3102,15 @@ path = "module/src/spell/cast/targeting.rs"
 symbol = "charge_to_target"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
 
-[[known_gaps]]
-description = "The shared effect formula clamps caster level between rank and cap. Mind Rot (606, rank level 99 and cap 43) panics during this clamp. A rank above the caster's base level can also require a negative level adjustment."
-path = "module/src/spell/formulas.rs"
-symbol = "effect_amount"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellCaster.cpp"
+[[tests]]
+path = "module/src/spell/tests.rs"
+function = "effect_amount_scales"
+rung = "unit"
 
-[[known_gaps]]
-description = "Weapon effects without a base die gain an invented point of damage. Multi-Shot 2643, Shoot 5019 and Stormstrike 17364 all have zero base points and zero dice."
+[[tests]]
 path = "importer/src/spell.rs"
-symbol = "resolve_effect_kind"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellCaster.cpp"
+function = "every_weapon_effect_of_an_instant_spell_folds_into_one_strike"
+rung = "unit"
 
 [[tests]]
 path = "module/tests/charge.rs"
