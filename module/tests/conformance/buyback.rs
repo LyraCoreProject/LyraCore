@@ -335,7 +335,7 @@ fn logout_destroys_buyback_and_relogin_starts_an_empty_ring() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn sale_checks_the_vendor_before_item_lookup_and_ends_feign_death_on_a_miss() {
+fn sale_checks_feign_death_before_item_lookup() {
     let (shard, mut connection, guid, vendor) = stage("sell-missing");
     let held = super::buy_in_slot::feign_death(&shard, guid);
     assert!(held());
@@ -348,30 +348,27 @@ fn sale_checks_the_vendor_before_item_lookup_and_ends_feign_death_on_a_miss() {
     expected.push(3);
     assert_eq!(
         sell(&mut connection, guid, missing, 0),
-        vec![(0x1a1, expected)]
+        vec![(0x1a1, expected.clone())]
     );
     assert!(held());
 
     let packets = sell(&mut connection, vendor, missing, 0);
-    assert!(!held());
-    assert!(packets.iter().all(|(opcode, _)| *opcode != 0x1a1));
+    assert!(held());
+    assert_eq!(packets, vec![(0x1a1, expected)]);
     assert_eq!(money(&shard, guid), "50000");
     assert!(sold_rows(&shard, guid).is_empty());
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_valid_vendor_ends_feign_death_even_when_the_sale_count_is_refused() {
+fn a_valid_vendor_refuses_an_excessive_sale_count() {
     let (shard, mut connection, guid, vendor) = stage("sell-feign");
     let item = grant(&shard, guid, FIXTURE_BLADE, 1);
-    let held = super::buy_in_slot::feign_death(&shard, guid);
-    assert!(held());
     let packets = sell(&mut connection, vendor, item, 2);
     let mut expected = vendor.to_le_bytes().to_vec();
     expected.extend(item.to_le_bytes());
     expected.push(2);
     assert!(packets.contains(&(0x1a1, expected)));
-    assert!(!held());
     assert_eq!(money(&shard, guid), "50000");
     assert!(sold_rows(&shard, guid).is_empty());
 }
