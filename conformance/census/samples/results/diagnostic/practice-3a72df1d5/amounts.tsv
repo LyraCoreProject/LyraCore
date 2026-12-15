@@ -1,0 +1,18 @@
+practice draw	damage observations outside implemented bounds in packet order
+3	damage 10452 52 outside 105..107 / damage 10452 107 outside 158..160 / damage 10452 158 outside 211..213 / damage 10452 212 outside 264..266 / damage 10452 265 outside 317..319
+9	damage 9081 66 outside 121..164
+22	damage 12471 113 outside 313..418 / damage 12471 113 outside 313..418 / damage 12471 115 outside 313..418
+23	damage 9532 75 outside 22..31 / damage 9532 77 outside 22..31
+35	damage 20802 92 outside 55..74 / damage 20802 80 outside 55..74 / damage 20802 88 outside 55..74
+38	damage 15089 93 outside 278..298
+39	damage 20822 69 outside 115..153 / damage 20822 89 outside 115..153 / damage 11831 30 outside 47..55 / damage 20822 78 outside 115..153
+45	damage 9672 61 outside 40..55
+48	damage 11839 72 outside 75..101 / damage 11839 69 outside 75..101
+60	damage 20823 116 outside 275..368
+64	damage 17228 148 outside 289..390 / damage 17228 171 outside 289..390
+66	damage 13381 45 outside 114..132
+73	damage 20825 97 outside 246..330 / damage 17228 160 outside 351..472 / damage 20825 107 outside 246..330
+78	damage 20791 80 outside 86..115
+87	damage 9532 72 outside 80..109
+88	damage 9532 69 outside 94..128 / damage 9532 70 outside 94..128
+98	damage 9053 70 outside 97..132 / damage 11969 107 outside 152..171
