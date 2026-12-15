@@ -3888,3 +3888,9 @@ rung = "durable_module"
 path = "module/tests/charm.rs"
 function = "rc_tank_control_possesses_the_summoned_tonk"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Fleeing restarts on the next movement tick. The Squirrel replay waits 334 ms after arrival instead of the reference 800–1500 ms pause."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "rout"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Movement/FleeingMovementGenerator.cpp"
