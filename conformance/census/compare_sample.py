@@ -4,6 +4,8 @@ import collections
 import json
 from pathlib import Path
 
+import sample_movement
+
 PLAYER = (*range(22, 37), *range(46, 136), 138, *range(150, 165), *range(198, 258))
 CREATURE = (*range(22, 37), 46, 131, 147)
 OBJECT = (9, 10, 11, 12, 13, 14, 19, 21, 24)
@@ -111,7 +113,7 @@ def opening(trace, fixtures=None):
     return data, paths
 
 
-def compare(reference, candidate, action_pass, fixtures=None):
+def compare(reference, candidate, action_pass, fixtures=None, movement=None):
     """Only explicit fixture scope excludes ambient scenery. Navigation needs separate review."""
     if type(action_pass) is not bool:
         raise TypeError("supply an explicit action verdict")
@@ -119,8 +121,11 @@ def compare(reference, candidate, action_pass, fixtures=None):
     right, b = opening(candidate, fixtures)
     changes = [(key, left.get(key), right.get(key)) for key in sorted(left.keys() | right.keys())
                if left.get(key) != right.get(key)]
-    return dict(action_pass=action_pass, passed=action_pass and not changes and a == b,
-                opening=changes, navigation_review=a != b)
+    moves = sample_movement.review(a, b, movement)
+    pending = bool(moves['unresolved'])
+    return dict(action_pass=action_pass, passed=action_pass and not changes and not pending
+                and not moves['differences'], opening=changes, navigation_review=pending,
+                movement=moves)
 
 
 if __name__ == '__main__':
@@ -128,8 +133,10 @@ if __name__ == '__main__':
     parser.add_argument('reference', type=Path)
     parser.add_argument('candidate', type=Path)
     parser.add_argument('--action', choices=['pass', 'different', 'unresolved'], required=True)
+    parser.add_argument('--movement', type=Path)
     args = parser.parse_args()
     report = compare(json.loads(args.reference.read_bytes()), json.loads(args.candidate.read_bytes()),
-                     args.action == 'pass')
+                     args.action == 'pass',
+                     movement=json.loads(args.movement.read_text()) if args.movement else None)
     print(json.dumps(report))
     raise SystemExit(0 if report['passed'] else 1)
