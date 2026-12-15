@@ -365,7 +365,7 @@ impl ScriptedMove {
             return Ok(());
         }
         let from = (mover.x, mover.y, mover.z);
-        let distance = flat.hypot(z - mover.z);
+        let distance = movement_path::distance(from, self.to);
         let route = (self.pathfinding && flat > f32::EPSILON)
             .then(|| route_to(ctx, &mover, self.to, options))
             .flatten();
@@ -374,9 +374,8 @@ impl ScriptedMove {
             self.travel_ms,
             speed,
             distance,
-            route
-                .as_ref()
-                .map(|points| movement_path::length(from, points)),
+            from,
+            route.as_deref().unwrap_or(std::slice::from_ref(&self.to)),
         );
         let mut course = match route {
             Some(points) => path_course(ctx, mover.map_id, &points, duration_ms, self.run),
@@ -492,24 +491,26 @@ pub(super) fn distance_from(ctx: &ReducerContext, guid: u64, target: u64, yards:
     true
 }
 
-/// `travel_ms` covers the straight distance `distance`; a longer route takes its share more.
-fn scripted_duration_ms(
+/// ScriptCommand_MoveTo sets velocity from the straight distance. MoveSpline's
+/// CommonInitializer starts at 1 ms and truncates each segment as it adds it.
+pub(super) fn scripted_duration_ms(
     travel_ms: u32,
     speed: f32,
     distance: f32,
-    route_length: Option<f32>,
+    mut from: (f32, f32, f32),
+    points: &[(f32, f32, f32)],
 ) -> u32 {
-    // Even a coincident MovePoint must land through the spline writer to report its ID.
-    if distance <= f32::EPSILON {
-        return 1;
-    }
-    let length = route_length.unwrap_or(distance);
-    let ms = if travel_ms == 0 {
-        length / speed * 1000.0
+    let velocity = if travel_ms == 0 || distance <= f32::EPSILON {
+        speed
     } else {
-        travel_ms as f32 * (length / distance)
+        distance / (travel_ms as f32 * 0.001)
     };
-    (ms as u32).max(1)
+    let ms_per_yard = 1000.0 / velocity;
+    points.iter().fold(1u32, |elapsed, &to| {
+        let length = lyracore_shared::movement_path::distance(from, to);
+        from = to;
+        elapsed.saturating_add((length * ms_per_yard) as u32)
+    })
 }
 
 /// PathInfo::BuildPointPath retains a shortfall unless MOVE_FORCE_DESTINATION
@@ -867,14 +868,20 @@ mod tests {
 
     #[test]
     fn a_scripted_moves_travel_time_covers_the_straight_distance_and_a_route_takes_longer() {
-        assert_eq!(scripted_duration_ms(4_000, 7.0, 0.0, None), 1);
-        assert_eq!(scripted_duration_ms(0, 7.0, 0.0, None), 1);
-        // 10 yd in 4 s; a 15 yd route at that speed takes 6 s.
-        assert_eq!(scripted_duration_ms(4_000, 7.0, 10.0, None), 4_000);
-        assert_eq!(scripted_duration_ms(4_000, 7.0, 10.0, Some(15.0)), 6_000);
-        // Without a travel time the mover's own speed sets it.
-        assert_eq!(scripted_duration_ms(0, 2.5, 10.0, None), 4_000);
-        assert_eq!(scripted_duration_ms(0, 2.5, 10.0, Some(15.0)), 6_000);
+        let from = (0.0, 0.0, 0.0);
+        let to = (10.0, 0.0, 0.0);
+        let route = [(12.5, 0.0, 0.0), to];
+        assert_eq!(scripted_duration_ms(4_000, 7.0, 0.0, from, &[from]), 1);
+        assert_eq!(scripted_duration_ms(0, 7.0, 0.0, from, &[from]), 1);
+        assert_eq!(scripted_duration_ms(4_000, 7.0, 10.0, from, &[to]), 4_001);
+        assert_eq!(scripted_duration_ms(4_000, 7.0, 10.0, from, &route), 6_001);
+        assert_eq!(scripted_duration_ms(0, 2.5, 10.0, from, &[to]), 4_001);
+        assert_eq!(scripted_duration_ms(0, 2.5, 10.0, from, &route), 6_001);
+        // Two 1.5 ms segments each contribute only one whole millisecond.
+        assert_eq!(
+            scripted_duration_ms(0, 1000.0, 3.0, from, &[(1.5, 0.0, 0.0), (3.0, 0.0, 0.0)]),
+            3
+        );
     }
 
     #[test]

@@ -1273,7 +1273,7 @@ impl MotionSink for Scenario {
                 .is_some_and(|intent| intent.immobilized)
     }
     // As production `tick::leg_write_due`: a leg writes its creature as it lands or enters a cell.
-    fn follow_leg(&mut self, leg: &LegInFlight, at: Point, landed: bool, moved_ms: u32) {
+    fn follow_leg(&mut self, leg: &LegInFlight, at: Point, landed: bool, moved_ms: u32) -> bool {
         let enters_cell = self
             .creatures
             .borrow()
@@ -1288,6 +1288,7 @@ impl MotionSink for Scenario {
                     .and_then(|_| leg.drawn_heading(at, self.now_micros.get())),
             );
         }
+        true
     }
     fn halt(&mut self, leg: &LegInFlight, at: Point) {
         let Some(c) = self.place(leg.guid, at, None, None) else {

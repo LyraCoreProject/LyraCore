@@ -537,7 +537,8 @@ pub fn build_monster_move_facing(
         spline_id,
         move_type: SMSG_MONSTER_MOVE_MonsterMoveType::FacingAngle { angle: angle_rad },
         spline_flags: SplineFlag::new(0),
-        duration: 0,
+        // MoveSpline::CommonInitializer starts at one even for a stationary turn.
+        duration: 1,
         splines: vec![pos],
     }
 }
@@ -998,7 +999,7 @@ mod tests {
             msg.move_type,
             SMSG_MONSTER_MOVE_MonsterMoveType::FacingAngle { angle: 1.75 }
         );
-        assert_eq!(msg.duration, 0, "facing-only — nothing to interpolate");
+        assert_eq!(msg.duration, 1);
         assert_eq!(
             msg.splines,
             vec![pos],
