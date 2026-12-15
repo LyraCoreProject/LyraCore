@@ -502,3 +502,8 @@ rung = "unit"
 path = "module/src/creatures/u2_d.rs"
 function = "only_a_player_drawing_water_draws_three_toxicologists"
 rung = "unit"
+
+[[tests]]
+path = "module/src/quest.rs"
+function = "a_timed_quest_reloads_only_whole_seconds_left_at_logout"
+rung = "unit"

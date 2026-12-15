@@ -254,34 +254,7 @@ fn indoor_checks_strip_outdoor_auras_and_restore_only_eligible_passives() {
     const BONUS: u32 = 5090921;
     const ACTIVE: u32 = 5090922;
     const LEARNED_INSIDE: u32 = 5090923;
-    let mut shard = Standalone::start("outdoor-auras");
-    shard.publish_module();
-    shard.assert_call("claim_operator", &[]);
-    shard.assert_call("install_guid_range", &["0"]);
-    shard.assert_call("debug_seed_scenario_fixtures", &[]);
-    shard.assert_call("debug_spawn_player_entity", &["1"]);
-    shard.assert_sql("UPDATE game_account SET gm_level = 0 WHERE username = 'TEST'");
-    shard.assert_sql("DELETE FROM game_item_instance WHERE owner_guid = 1");
-    let floor = Chunk {
-        cell_x: WALL_CELL,
-        cell_y: WALL_CELL,
-        blob: encode(&[VmapTri {
-            verts: [[1.0, 1.0, 0.0], [20.0, 1.0, 0.0], [1.0, 20.0, 0.0]],
-            class: TriClass::Wmo {
-                group_id: 1,
-                mogp_flags: 0,
-            },
-        }]),
-    };
-    import_generation(&shard, FIRST, &[floor]);
-    refused(&shard, "set_vmap_enabled", &["true"], "approve the initial");
-    refused(
-        &shard,
-        "approve_initial_vmap_import",
-        &[&format!("[{SECOND}]")],
-        "complete active",
-    );
-    shard.assert_call("approve_initial_vmap_import", &[&format!("[{FIRST}]")]);
+    let shard = outdoor_fixture("outdoor-auras");
     let visit = |x| shard.assert_call("debug_teleport", &["1", "0", x, "5", "1", "0"]);
     visit("25");
     for spell in [KNOWN, BONUS, ACTIVE, LEARNED_INSIDE] {
@@ -369,4 +342,61 @@ fn indoor_checks_strip_outdoor_auras_and_restore_only_eligible_passives() {
     shard.assert_call("debug_unequip_item", &["1", "4"]);
     visit("25");
     assert_eq!(held(), [KNOWN, LEARNED_INSIDE]);
+}
+
+fn outdoor_fixture(name: &str) -> Standalone {
+    let mut shard = Standalone::start(name);
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.assert_sql("UPDATE game_account SET gm_level = 0 WHERE username = 'TEST'");
+    shard.assert_sql("DELETE FROM game_item_instance WHERE owner_guid = 1");
+    let floor = Chunk {
+        cell_x: WALL_CELL,
+        cell_y: WALL_CELL,
+        blob: encode(&[VmapTri {
+            verts: [[1.0, 1.0, 0.0], [20.0, 1.0, 0.0], [1.0, 20.0, 0.0]],
+            class: TriClass::Wmo {
+                group_id: 1,
+                mogp_flags: 0,
+            },
+        }]),
+    };
+    import_generation(&shard, FIRST, &[floor]);
+    refused(&shard, "set_vmap_enabled", &["true"], "approve the initial");
+    refused(
+        &shard,
+        "approve_initial_vmap_import",
+        &[&format!("[{SECOND}]")],
+        "complete active",
+    );
+    shard.assert_call("approve_initial_vmap_import", &[&format!("[{FIRST}]")]);
+    shard
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn moving_indoors_in_the_same_clock_bucket_dismounts_the_rider() {
+    use lyracore_package_delta::fixture_ids::FIXTURE_MOUNT_SPELL;
+    let shard = outdoor_fixture("quick-indoor-move");
+    let heartbeat = lyracore_shared::opcodes::movement::MSG_MOVE_HEARTBEAT.to_string();
+    let step = |x, time| {
+        shard.assert_call(
+            "gw_movement_update",
+            &[&support::actor(1), &heartbeat, "[]", x, "5", "1", "0", time],
+        )
+    };
+    step("25", "1000");
+    shard.assert_call("debug_force_cast", &["1", &FIXTURE_MOUNT_SPELL.to_string()]);
+    let display = || {
+        support::number::<u32>(
+            &shard.query_rows("SELECT mount_display_id FROM game_world_entity WHERE guid = 1")[0],
+            "mount_display_id",
+        )
+    };
+    assert_ne!(display(), 0);
+    step("5", "1050");
+    assert_eq!(display(), 0);
 }

@@ -887,10 +887,10 @@ fn fishing_chance_bp(current: u32) -> u32 {
 }
 
 /// The skill point vmangos `Player::UpdateGatherSkill` may give for a lock that needs `required`.
-pub(crate) fn gain_lock_skill(ctx: &ReducerContext, guid: u64, line: u32, required: u32) {
+pub(crate) fn gain_lock_skill(ctx: &ReducerContext, guid: u64, line: u32, required: u32) -> bool {
     roll_skill_point(ctx, guid, line, |current| {
         gathering_chance_bp(current, required)
-    });
+    })
 }
 
 pub(crate) fn gain_skinning_skill(ctx: &ReducerContext, guid: u64, level: u32, elite: bool) {
@@ -937,7 +937,7 @@ fn roll_skill_point(
     guid: u64,
     line: u32,
     chance_bp: impl FnOnce(u32) -> u32,
-) {
+) -> bool {
     let Some(new_current) = roll_and_raise_skill(ctx, guid, line, |current| {
         if current >= 100 && crate::auth::trial_restricted(ctx, guid) {
             let category = ctx
@@ -952,11 +952,12 @@ fn roll_skill_point(
         }
         chance_bp(current)
     }) else {
-        return;
+        return false;
     };
     if ctx.db.game_world_entity().guid().find(guid).is_some() {
         grant_autolearn_abilities(ctx, guid, line, new_current);
     }
+    true
 }
 
 pub(crate) fn learn_profession(ctx: &ReducerContext, guid: u64, skill_line: u32, cap: u16) {
@@ -1673,6 +1674,13 @@ mod tests {
             "profession cap 75 must exceed the level-1 combat cap (5)"
         );
         assert_eq!(next_skill(5, cap), Some(6));
+    }
+
+    #[test]
+    fn shipped_skinning_chances_do_not_halve_at_apprentice_cap() {
+        let steps = crate::config::initial_server_config().skinning_skill_chance_steps;
+        assert_eq!(skinning_chance_bp(75, 15, false, steps), 7_500);
+        assert_eq!(skinning_chance_bp(150, 20, false, steps), 2_500);
     }
 
     #[test]

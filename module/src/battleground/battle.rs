@@ -678,6 +678,7 @@ fn join_raid(ctx: &ReducerContext, mut battleground: Battleground, mut player: B
         .game_battleground_player()
         .character_guid()
         .update(player);
+    crate::native::member_stats::battle_raid_changed(ctx, character_guid);
     if battleground.prepared_micros == 0 {
         battleground.prepared_micros = now;
         battleground = ctx
@@ -796,9 +797,13 @@ fn save_for_port(pet: &WorldEntity, creating_spell: u32, duration_ms: u32) -> Op
 }
 
 pub(crate) fn port_pet(ctx: &ReducerContext, guid: u64) {
-    let Some(pet) = crate::creatures::pet_of(ctx, guid).filter(|pet| !pet.dead) else {
-        return;
-    };
+    if let Some(pet) = crate::creatures::pet_of(ctx, guid).filter(|pet| !pet.dead) {
+        save_current_summon(ctx, &pet);
+    }
+    crate::creatures::despawn_pets_on_departure(ctx, guid);
+}
+
+fn save_current_summon(ctx: &ReducerContext, pet: &WorldEntity) {
     let kind = ctx.db.game_live_pet_kind().pet_guid().find(pet.guid);
     if kind.as_ref().is_none_or(|kind| kind.hunter_pet_id == 0) {
         let spell = kind.map_or(0, |kind| kind.creating_spell);
@@ -808,13 +813,13 @@ pub(crate) fn port_pet(ctx: &ReducerContext, guid: u64) {
             .spell_id()
             .find(spell)
             .map_or(0, |row| row.duration_ms);
-        if let Some(saved) = save_for_port(&pet, spell, duration) {
+        if let Some(saved) = save_for_port(pet, spell, duration) {
             let table = ctx.db.game_battleground_port_pet();
-            table.character_guid().delete(guid);
+            table.character_guid().delete(pet.owner_guid);
             table.insert(saved);
+            crate::creatures::hunter_pet_aura::save(ctx, 0, pet, false);
         }
     }
-    crate::creatures::despawn_pets_on_departure(ctx, guid);
 }
 
 /// The pending summon belongs to the Character and survives Instance teardown or transfer.
@@ -838,6 +843,9 @@ pub(crate) fn restore_port_pet(ctx: &ReducerContext, guid: u64) {
         return;
     }
     crate::creatures::summon_pet(ctx, guid, saved.entry, saved.creating_spell);
+    if let Some(pet) = crate::creatures::pet_of(ctx, guid) {
+        crate::creatures::hunter_pet_aura::restore(ctx, guid, 0, pet.guid);
+    }
     if let Some(mut pet) = crate::creatures::pet_of(ctx, guid) {
         pet.health = saved.health.min(pet.max_health);
         pet.set_each_pool(|pool| saved.power.min(pool.max));
@@ -855,6 +863,9 @@ fn depart(ctx: &ReducerContext, character_guid: u64, departure: Departure, retur
         .character_guid()
         .delete(character_guid);
     super::raid::left(ctx, &player);
+    if player.entered {
+        crate::native::member_stats::battle_raid_changed(ctx, character_guid);
+    }
     let battleground = ctx
         .db
         .game_battleground()

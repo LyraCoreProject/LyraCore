@@ -20,6 +20,12 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/src/combat/attack_table.rs", function = "weapon_spell_school_crit_survives_the_defense_floor", rung = "unit" },
+    { path = "module/src/combat/attack_table.rs", function = "melee_crit_applies_defense_in_percent_before_truncating", rung = "unit" },
+    { path = "module/src/combat/attack_table.rs", function = "melee_miss_truncates_after_level_scaling_and_hit_suppression", rung = "unit" },
+    { path = "module/src/combat/tables.rs", function = "armor_keeps_fractional_reduction_until_damage_is_truncated", rung = "unit" },
+    { path = "module/tests/chance_on_hit.rs", function = "a_weapon_skips_only_the_proc_sharing_the_strikes_global_cooldown", rung = "durable_module" },
+    { path = "module/src/spell/chance_on_hit.rs", function = "enchantment_chance_modifiers_apply_after_rate_selection_before_the_cap", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/combat.rs", function = "offhand_swings_identify_the_hand_even_when_avoided", rung = "unit" },
     { path = "module/src/combat/attack_table.rs", function = "skill_bonuses_change_hit_and_sheet_crit_but_leave_glancing_capped", rung = "unit" },
     { path = "module/src/combat/attack_table.rs", function = "bow_and_crossbow_roll_their_own_ranks_and_bonuses", rung = "unit" },

@@ -4,8 +4,9 @@ use super::TransferOut;
 use crate::bridge::{
     game_party_command_issuer, game_party_command_receipt, PartyCommandIssuer, PartyCommandReceipt,
 };
+use crate::items::temporary_enchantment::{self, TemporaryEnchantment};
 use crate::items::{item_guid_exists, BuybackItem, BuybackState};
-use crate::ItemInstance;
+use crate::{game_item_instance, ItemInstance};
 
 #[path = "legacy_item_rows.rs"]
 mod legacy_item_rows;
@@ -208,11 +209,51 @@ pub(crate) fn export_rows_via<C>(
     Ok(out)
 }
 
+// Optional item state follows the item GUID. Older blobs have no such entry.
+const ENCHANTMENTS: &str = "game_temporary_enchantment";
+
+fn append_enchantments(
+    payload: &mut Vec<TableRows>,
+    mut rows: Vec<TemporaryEnchantment>,
+) -> Result<(), String> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    // The source scheduler may have parked this row while the player was offline.
+    for row in &mut rows {
+        row.scheduled_id = 0;
+        row.scheduled_at = spacetimedb::ScheduleAt::Time(row.expires_at);
+    }
+    payload.push(TableRows {
+        table: ENCHANTMENTS.into(),
+        rows: encode_rows(rows)?,
+    });
+    Ok(())
+}
+
+fn take_enchantments(payload: &mut Vec<TableRows>) -> Result<Vec<TemporaryEnchantment>, String> {
+    let Some(index) = payload.iter().position(|entry| entry.table == ENCHANTMENTS) else {
+        return Ok(Vec::new());
+    };
+    let mut outcome = Ok(());
+    let rows = decode_rows(&payload.remove(index).rows, &mut outcome);
+    outcome?;
+    Ok(rows)
+}
+
 pub(crate) fn export_rows(
     ctx: &ReducerContext,
     character_guid: u64,
 ) -> Result<Vec<TableRows>, String> {
     let mut payload = export_rows_via(ctx, character_guid, crate::CHARACTER_OWNED_TRANSFERS)?;
+    let enchantments: Vec<_> = ctx
+        .db
+        .game_item_instance()
+        .by_owner_guid()
+        .filter(character_guid)
+        .filter_map(|item| crate::items::temporary_enchantment(ctx, item.guid))
+        .collect();
+    append_enchantments(&mut payload, enchantments)?;
     super::item_loot::export(ctx, character_guid, &mut payload)?;
     super::mail_text::export(ctx, &mut payload)?;
     super::mail_dynflags::export(ctx, &mut payload)?;
@@ -360,6 +401,7 @@ pub(crate) fn import_rows(
             }
         }
     }
+    let enchantments = take_enchantments(&mut payload)?;
     let loot = super::item_loot::take(&mut payload);
     import_rows_via(
         ctx,
@@ -367,6 +409,9 @@ pub(crate) fn import_rows(
         &payload,
         crate::CHARACTER_OWNED_TRANSFERS,
     )?;
+    for row in enchantments {
+        temporary_enchantment::restore_transferred(ctx, character_guid, row)?;
+    }
     if let Some(loot) = loot {
         super::item_loot::import(ctx, character_guid, &guids, loot)?;
     }
@@ -568,6 +613,7 @@ pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_character_xp_rate",
     "game_drunk_sobering",
     "game_fatigue_state",
+    "game_global_cooldown",
     "game_gm_ticket",
     "game_gm_ticket_listener",
     "game_gm_ticket_review",
@@ -589,6 +635,7 @@ pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_quest_share",
     "game_raid_lockout",
     "game_saved_passenger",
+    "game_school_lockout",
     "game_spell_cd",
 ];
 
@@ -684,4 +731,36 @@ pub(crate) fn manifest() -> Vec<ManifestEntry> {
             hot: HOT_TABLES.contains(t),
         })
         .collect()
+}
+
+#[test]
+fn a_transferred_temporary_enchantment_keeps_its_charges_and_absolute_deadline() {
+    use spacetimedb::{ScheduleAt, Timestamp};
+    let expires_at = Timestamp::from_micros_since_unix_epoch(9_500_000);
+    let row = TemporaryEnchantment {
+        scheduled_id: 91,
+        scheduled_at: ScheduleAt::Time(Timestamp::from_micros_since_unix_epoch(99_000_000)),
+        item_guid: 37,
+        enchant_id: 8,
+        expires_at,
+        charges: 4,
+        duration_ms: 60_000,
+    };
+    let mut payload = Vec::new();
+    append_enchantments(&mut payload, vec![row]).unwrap();
+    legacy_item_rows::mark_current(&mut payload);
+    let mut payload = legacy_item_rows::prepare(&payload).unwrap();
+    let rows = take_enchantments(&mut payload).unwrap();
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!(row.scheduled_id, 0);
+    assert!(matches!(row.scheduled_at, ScheduleAt::Time(at) if at == expires_at));
+    assert_eq!((row.item_guid, row.enchant_id, row.charges), (37, 8, 4));
+    assert_eq!(row.duration_ms, 60_000);
+    assert_eq!(
+        row.remaining_ms(Timestamp::from_micros_since_unix_epoch(5_000_000)),
+        4_500
+    );
+    assert!(payload.is_empty());
+    assert!(take_enchantments(&mut payload).unwrap().is_empty());
 }

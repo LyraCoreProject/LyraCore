@@ -239,7 +239,7 @@ pub(super) fn advance(ctx: &ReducerContext) -> usize {
                 let _ = despawn_from_relay(ctx, guid);
             } else {
                 hide(ctx, object);
-                ctx.db.game_gameobject_unlocked().go_guid().delete(guid);
+                super::clear_lock(ctx, guid);
                 ctx.db
                     .game_gameobject_trap_cooldown()
                     .go_guid()

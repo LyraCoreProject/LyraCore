@@ -1786,20 +1786,64 @@ mod expiry_tests {
     }
 
     #[test]
-    fn logout_preserves_duration_and_tick_unless_the_aura_expires_offline() {
+    fn login_preserves_duration_and_restarts_the_periodic_timer() {
         use super::super::tables::PausedAura;
-        let logout = Timestamp::from_micros_since_unix_epoch(9_000_000);
-        let login = Timestamp::from_micros_since_unix_epoch(49_000_000);
+        let at = Timestamp::from_micros_since_unix_epoch;
         let mut aura = periodic(A_PERIODIC_HEAL, 12_000_000);
-        assert!(PausedAura::pause(&mut aura, logout, 4).is_none());
-        assert_eq!(aura.expires_at.to_micros_since_unix_epoch(), 20_000_000);
-        let saved = PausedAura::pause(&mut aura, logout, 0).unwrap();
+        aura.period_ms = 5000;
+        let saved = PausedAura::pause(&mut aura, at(9_000_000)).unwrap();
         assert!(!owes_last_tick(&aura));
-        assert!(!is_due_for_expiry(aura.eff_kind, aura.expires_at, login));
-        saved.resume(&mut aura, login);
+        assert!(!is_due_for_expiry(
+            aura.eff_kind,
+            aura.expires_at,
+            at(49_000_000)
+        ));
+        assert!(saved.resume(&mut aura, at(49_000_000), 0));
+        assert_eq!(aura.next_tick_micros, 54_000_000);
+        assert_eq!(aura.expires_at, at(60_000_000));
+        assert_eq!(aura.applied_at, at(40_000_000));
+    }
+
+    #[test]
+    fn real_time_auras_age_by_whole_clock_seconds_and_skip_expired_ticks() {
+        use super::super::tables::PausedAura;
+        let at = Timestamp::from_micros_since_unix_epoch;
+        let mut aura = periodic(A_PERIODIC_DAMAGE, 12_000_000);
+        aura.period_ms = 3000;
+        let saved = PausedAura::pause(&mut aura, at(9_900_000)).unwrap();
+        assert_eq!(aura.next_tick_micros, 0);
+        let mut expired = aura.clone();
+        assert!(saved.resume(&mut aura, at(10_100_000), 4));
+        assert_eq!(aura.expires_at, at(19_200_000));
+        assert_eq!(aura.next_tick_micros, 13_100_000);
+        assert!(!saved.resume(&mut expired, at(20_000_000), 4));
+    }
+
+    #[test]
+    fn publish_repair_defers_a_new_periodic_timer_until_login() {
+        use super::super::tables::PausedAura;
+        let at = Timestamp::from_micros_since_unix_epoch;
+        let mut aura = periodic(A_PERIODIC_HEAL, 0);
+        aura.period_ms = 0;
+        let mut saved = PausedAura::pause(&mut aura, at(9_000_000)).unwrap();
+        super::super::repair::repair_tick(&mut aura, Some(&mut saved), 3000, at(20_000_000));
+        assert_eq!(aura.next_tick_micros, 0);
+        assert!(saved.resume(&mut aura, at(49_000_000), 0));
         assert_eq!(aura.next_tick_micros, 52_000_000);
-        assert_eq!(aura.expires_at.to_micros_since_unix_epoch(), 60_000_000);
-        assert_eq!(aura.applied_at.to_micros_since_unix_epoch(), 40_000_000);
+    }
+
+    #[test]
+    fn a_permanent_periodic_aura_stops_waking_while_logged_out() {
+        use super::super::tables::PausedAura;
+        let at = Timestamp::from_micros_since_unix_epoch;
+        let mut aura = periodic(A_PERIODIC_HEAL, 12_000_000);
+        aura.expires_at = at(i64::MAX);
+        let saved = PausedAura::pause(&mut aura, at(9_000_000)).unwrap();
+        assert_eq!(aura.next_tick_micros, 0);
+        assert!(PausedAura::pause(&mut aura, at(10_000_000)).is_none());
+        assert!(saved.resume(&mut aura, at(49_000_000), 4));
+        assert_eq!(aura.expires_at, at(i64::MAX));
+        assert_eq!(aura.next_tick_micros, 69_000_000);
     }
 
     #[test]

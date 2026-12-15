@@ -9,7 +9,6 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["map_and_trigger_rules", "portal_rank_condition"]
 prerequisites = []
 
-known_gaps = []
 
 [vmangos]
 commit = "464179081673cfd240f7ffe7f0daf96bca0b5a70"
@@ -420,4 +419,14 @@ rung = "unit"
 [[tests]]
 path = "module/src/native/instance_allocation.rs"
 function = "a_handover_follows_the_current_leader_and_ignores_replayed_placements"
+rung = "unit"
+
+[[tests]]
+path = "module/src/instance.rs"
+function = "the_go_back_trigger_must_land_on_the_selected_continent"
+rung = "unit"
+
+[[tests]]
+path = "module/src/instance.rs"
+function = "a_reset_naxxramas_save_has_a_fixed_exit_without_a_portal"
 rung = "unit"

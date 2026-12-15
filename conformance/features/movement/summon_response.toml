@@ -11,6 +11,9 @@ deliberate_deviations = []
 prerequisites = []
 known_gaps = []
 tests = [
+    { path = "module/tests/raid_lockout.rs", function = "a_character_that_logs_in_inside_a_saved_run_takes_its_lockout", rung = "durable_module" },
+    { path = "module/src/world/near_point.rs", function = "a_summon_uses_both_radii_along_the_facing_and_avoids_occupied_landings", rung = "unit" },
+    { path = "module/src/summoning_ritual.rs", function = "only_evil_twin_silently_suppresses_the_summon_effect", rung = "unit" },
     { path = "module/src/summoning_ritual.rs", function = "unanswered_summons_lapse_and_missing_offers_cannot_start_travel", rung = "unit" },
     { path = "module/tests/summoning_ritual.rs", function = "two_participants_complete_the_ritual_and_the_accepted_target_lands_at_the_portal", rung = "durable_module" },
     { path = "module/tests/summoning_ritual.rs", function = "the_warlock_cancelling_during_the_ritual_cast_removes_the_portal_and_offers_nothing", rung = "durable_module" },

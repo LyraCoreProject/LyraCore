@@ -57,6 +57,33 @@ pub(crate) fn temporary_enchantment(
         .find(item_guid)
 }
 
+pub(crate) fn restore_transferred(
+    ctx: &ReducerContext,
+    owner: u64,
+    row: TemporaryEnchantment,
+) -> Result<(), String> {
+    if ctx
+        .db
+        .game_item_instance()
+        .guid()
+        .find(row.item_guid)
+        .is_none_or(|item| item.owner_guid != owner)
+        || temporary_enchantment(ctx, row.item_guid).is_some()
+    {
+        return Err("Transfer carries a temporary enchantment without a unique owned item".into());
+    }
+    // Rebuild the destination schedule. A parked source wakeup is local to its scheduler.
+    ctx.db
+        .game_temporary_enchantment()
+        .insert(TemporaryEnchantment {
+            scheduled_id: 0,
+            scheduled_at: crate::time::schedule_time(ctx, row.expires_at),
+            ..row
+        });
+    super::equipped::forget(owner);
+    Ok(())
+}
+
 pub(crate) fn temporary_enchant_id(ctx: &ReducerContext, item_guid: u64) -> u32 {
     temporary_enchantment(ctx, item_guid).map_or(0, |row| row.enchant_id)
 }
@@ -245,25 +272,36 @@ fn owner_is_offline(ctx: &ReducerContext, item_guid: u64) -> bool {
         })
 }
 
-/// A login restarts the clock of each temporary enchantment on the Character's items with the
-/// time it had left at logout. An enchantment is only parked while its owner is offline, never
-/// dropped, so the time that passed offline is not spent.
-pub(crate) fn resume_after_offline(ctx: &ReducerContext, owner: u64, last_logout_micros: u64) {
-    if last_logout_micros == 0 {
-        return;
-    }
+// A fresh login restarts the clock with the time left at logout. For a world port
+// UpdateRealTime includes the loading screen, even if the wakeup parked in the meantime.
+fn remaining_on_entry(expires_at: Timestamp, now: Timestamp, offline_since: u64) -> i64 {
+    let at = if offline_since == 0 {
+        now.to_micros_since_unix_epoch()
+    } else {
+        i64::try_from(offline_since).unwrap_or(i64::MAX)
+    };
+    expires_at
+        .to_micros_since_unix_epoch()
+        .saturating_sub(at)
+        .max(0)
+}
+
+pub(crate) fn restore_on_entry(ctx: &ReducerContext, owner: u64, offline_since: u64) {
     let now = crate::time::now(ctx);
-    let logout = i64::try_from(last_logout_micros).unwrap_or(i64::MAX);
     let enchantments = ctx.db.game_temporary_enchantment();
     for item in ctx.db.game_item_instance().by_owner_guid().filter(owner) {
         let Some(mut row) = temporary_enchantment(ctx, item.guid) else {
             continue;
         };
-        let remaining = row
-            .expires_at
-            .to_micros_since_unix_epoch()
-            .saturating_sub(logout)
-            .max(0);
+        let remaining = remaining_on_entry(row.expires_at, now, offline_since);
+        if remaining == 0 {
+            forget_item(ctx, item.guid);
+            super::properties::temporary_defense_changed(ctx, &item, row.enchant_id, 0);
+            continue;
+        }
+        if offline_since == 0 {
+            continue;
+        }
         row.duration_ms = milliseconds(remaining);
         row.expires_at = now
             .checked_add(TimeDuration::from_micros(remaining))
@@ -312,4 +350,18 @@ fn changed(ctx: &ReducerContext, item: &ItemInstance) {
         crate::spell::recompute_vitals(ctx, item.owner_guid);
         crate::spell::recompute_sheet(ctx, item.owner_guid);
     }
+}
+
+#[test]
+fn a_parked_enchantment_expires_on_world_port_at_its_original_deadline() {
+    let at = Timestamp::from_micros_since_unix_epoch;
+    let expiry = at(2_000_000);
+    assert_eq!(remaining_on_entry(expiry, at(1_999_999), 0), 1);
+    assert_eq!(remaining_on_entry(expiry, at(2_000_000), 0), 0);
+    assert_eq!(remaining_on_entry(expiry, at(3_000_000), 0), 0);
+    assert_eq!(
+        remaining_on_entry(expiry, at(3_000_000), 1_500_000),
+        500_000
+    );
+    assert_eq!(remaining_on_entry(expiry, at(3_000_000), 2_000_000), 0);
 }

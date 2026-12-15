@@ -9,6 +9,7 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["quest_sharing"]
 prerequisites = ["Quest templates and their QuestFlags are imported, or a Package claims `game_quest_flags` for a quest it adds."]
 tests = [
+    { path = "module/tests/battlegrounds.rs", function = "a_quest_push_reaches_the_active_battleground_raid_without_a_saved_party", rung = "durable_module" },
     { path = "module/tests/quest_transfer.rs", function = "quest_progress_survives_cross_shard_transfer_and_world_port", rung = "durable_module" },
     { path = "module/src/native/quest/remote.rs", function = "a_party_accept_checks_the_starters_session_then_returns_to_the_original_receiver", rung = "unit" },
     { path = "module/tests/native_conformance.rs", function = "character_health_reaches_strangers_as_a_percent_and_the_party_in_full", rung = "durable_module" },

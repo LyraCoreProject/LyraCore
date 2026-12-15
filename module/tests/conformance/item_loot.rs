@@ -153,6 +153,9 @@ impl Stage {
             ("type_id", &3),
             ("name", &"Fixture chest"),
         ];
+        if !template.iter().any(|(key, _)| *key == "lock_id") {
+            fields.push(("lock_id", &OPENING));
+        }
         fields.extend_from_slice(template);
         self.shard.insert_row("game_gameobject_template", &fields);
         let at = self.shard.query_rows(&format!(
@@ -225,7 +228,11 @@ impl Stage {
             .len()
     }
 
-    fn use_chest(&mut self, chest: u64) -> Vec<(u16, Vec<u8>)> {
+    fn open_chest(&mut self, chest: u64) -> Vec<(u16, Vec<u8>)> {
+        open_chest(&self.shard, &mut self.connection, self.character, chest)
+    }
+
+    fn use_object(&mut self, chest: u64) -> Vec<(u16, Vec<u8>)> {
         request(
             &mut self.connection,
             CMSG_GAMEOBJ_USE,
@@ -582,19 +589,15 @@ impl Stage {
         &mut self,
         target_flags: SpellCastTargets_SpellCastTargetFlags,
     ) -> Vec<(u16, Vec<u8>)> {
-        let mut frame = Vec::new();
-        CMSG_CAST_SPELL {
-            spell: PICK_LOCK,
-            targets: SpellCastTargets { target_flags },
-        }
-        .write_unencrypted_client(&mut Cursor::new(&mut frame))
-        .unwrap();
-        // A client frame is a two-byte size and a four-byte opcode before the body.
-        request(
-            &mut self.connection,
-            CMSG_CAST_SPELL_OPCODE,
-            frame[6..].to_vec(),
-        )
+        self.cast_target(PICK_LOCK, target_flags)
+    }
+
+    fn cast_target(
+        &mut self,
+        spell: u32,
+        target_flags: SpellCastTargets_SpellCastTargetFlags,
+    ) -> Vec<(u16, Vec<u8>)> {
+        send_cast(&mut self.connection, spell, target_flags)
     }
 
     /// `packets` and those that follow, until a Loot Window on `source` is among them.
@@ -692,6 +695,81 @@ fn cast_refused(reason: u8) -> (u16, Vec<u8>) {
 }
 
 // debug_spawn_gameobject uses the template entry as its spawn counter.
+fn send_cast(
+    connection: &mut ReducerConnection,
+    spell: u32,
+    target_flags: SpellCastTargets_SpellCastTargetFlags,
+) -> Vec<(u16, Vec<u8>)> {
+    let mut frame = Vec::new();
+    CMSG_CAST_SPELL {
+        spell,
+        targets: SpellCastTargets { target_flags },
+    }
+    .write_unencrypted_client(&mut Cursor::new(&mut frame))
+    .unwrap();
+    // A client frame is a two-byte size and a four-byte opcode before the body.
+    request(connection, CMSG_CAST_SPELL_OPCODE, frame[6..].to_vec())
+}
+
+pub(super) const OPENING: u32 = 5_093_094;
+
+pub(super) fn open_chest(
+    shard: &Standalone,
+    connection: &mut ReducerConnection,
+    character: u64,
+    chest: u64,
+) -> Vec<(u16, Vec<u8>)> {
+    if shard
+        .query_rows(&format!(
+            "SELECT spell_id FROM game_spell WHERE spell_id = {OPENING}"
+        ))
+        .is_empty()
+    {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &OPENING),
+                ("name", &"Opening"),
+                ("school_mask", &1u8),
+                ("spell_level", &1),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(OPENING, 0)),
+                ("spell_id", &OPENING),
+                ("kind", &E_OPEN_LOCK),
+                ("target", &lyracore_shared::spell::taxonomy::T_GAMEOBJECT),
+                ("p_0", &5),
+                ("p_0_kind", &P_RAW),
+            ],
+        );
+        shard.insert_row(
+            "game_lock",
+            &[
+                ("id", &OPENING),
+                ("lock_id", &OPENING),
+                ("kind", &3),
+                ("property", &5),
+            ],
+        );
+        shard.assert_call(
+            "debug_learn_spell",
+            &[&character.to_string(), &OPENING.to_string()],
+        );
+    }
+    send_cast(
+        connection,
+        OPENING,
+        SpellCastTargets_SpellCastTargetFlags::new_gameobject(
+            SpellCastTargets_SpellCastTargetFlags_Gameobject::Gameobject {
+                gameobject: Guid::new(wire_guid(chest)),
+            },
+        ),
+    )
+}
+
 // The client sees both the entry and the counter, while database queries use the latter.
 fn wire_guid(source: u64) -> u64 {
     if lyracore_shared::guid::is_gameobject(source)
@@ -1175,12 +1253,12 @@ fn only_an_admitted_use_breaks_looting_auras() {
         stage.character
     );
     let object = stage.spawn_chest(COIN_CHEST, &[("flags", &16)]);
-    stage.use_chest(object);
+    stage.use_object(object);
     assert_eq!(stage.shard.query_rows(&aura).len(), 1);
     stage.shard.assert_sql(&format!(
         "UPDATE game_gameobject_template SET flags = 0, type_id = 10 WHERE entry = {COIN_CHEST}"
     ));
-    stage.use_chest(object);
+    stage.use_object(object);
     assert!(stage.shard.query_rows(&aura).is_empty());
 }
 
@@ -1210,13 +1288,13 @@ fn a_goober_casts_only_after_its_quest_gate_passes() {
         stage.character
     );
     let page = (0x1df, wire_guid(object).to_le_bytes().to_vec());
-    assert!(stage.use_chest(object).contains(&page));
+    assert!(stage.use_object(object).contains(&page));
     assert_eq!(stage.chest_row(object).0, "0");
     assert!(stage.shard.query_rows(&aura).is_empty());
     stage.shard.assert_sql(&format!(
         "UPDATE game_gameobject_script_start SET quest_id = 0 WHERE entry = {COIN_CHEST}"
     ));
-    stage.use_chest(object);
+    stage.use_object(object);
     assert_eq!(stage.chest_row(object).0, "1");
     assert_eq!(stage.shard.query_rows(&aura).len(), 1);
 }
@@ -1248,15 +1326,15 @@ fn a_spellcaster_spends_charges_only_for_allowed_uses() {
         "SELECT id FROM game_aura WHERE target_guid = {} AND spell_id = {PREVENT_FLEEING_SELF}",
         stage.character
     );
-    stage.use_chest(object);
+    stage.use_object(object);
     assert!(stage.shard.query_rows(&aura).is_empty());
     stage.shard.assert_sql(&format!(
         "UPDATE game_gameobject_script_start SET party_only = false WHERE entry = {COIN_CHEST}"
     ));
-    stage.use_chest(object);
+    stage.use_object(object);
     assert_eq!(stage.shard.query_rows(&aura).len(), 1);
     assert_eq!(stage.chest_row(object).1, 0);
-    stage.use_chest(object);
+    stage.use_object(object);
     assert_ne!(stage.chest_row(object).1, 0);
 }
 
@@ -1275,7 +1353,7 @@ fn a_sandworm_base_animates_once_and_is_removed_after_its_second_use() {
         "game_gameobject_script_start",
         &[("entry", &180795), ("script_name", &"go_sandworm_base")],
     );
-    let packets = stage.use_chest(base);
+    let packets = stage.use_object(base);
     assert!(
         packets
             .iter()
@@ -1284,7 +1362,7 @@ fn a_sandworm_base_animates_once_and_is_removed_after_its_second_use() {
     );
     stage.force_due(base);
     assert_eq!(stage.chest_row(base).0, "0");
-    stage.use_chest(base);
+    stage.use_object(base);
     assert!(stage
         .shard
         .query_rows(&format!(
@@ -1364,9 +1442,9 @@ fn a_linked_trap_deactivates_only_after_its_last_charge() {
         "game_gameobject_script_start",
         &[("entry", &RESPAWNING_CHEST), ("linked_trap", &COIN_CHEST)],
     );
-    stage.use_chest(source);
+    stage.use_object(source);
     assert!(!stage.despawned(trap));
-    stage.use_chest(source);
+    stage.use_object(source);
     // The last use queues deactivation for the next object update.
     stage.shard.assert_call("debug_advance_roll_batch", &["20"]);
     assert!(stage.despawned(trap));
@@ -1389,7 +1467,7 @@ fn herods_lever_toggles_the_armory_door_without_toggling_itself() {
         &[("entry", &COIN_CHEST), ("script_name", &"go_herod_lever")],
     );
     for expected in ["1", "0"] {
-        stage.use_chest(lever);
+        stage.use_object(lever);
         assert_eq!(stage.chest_row(door).0, expected);
         assert_eq!(stage.chest_row(lever).0, "0");
     }
@@ -1430,9 +1508,9 @@ fn lards_basket_rearms_only_after_its_timer_expires() {
         ],
     );
     let kidnappers = "SELECT guid FROM game_world_entity WHERE entry = 14748";
-    stage.use_chest(basket);
+    stage.use_object(basket);
     assert_eq!(stage.shard.query_rows(kidnappers).len(), 3);
-    stage.use_chest(basket);
+    stage.use_object(basket);
     assert_eq!(stage.shard.query_rows(kidnappers).len(), 3);
     assert_eq!(
         stage.chest_row(basket),
@@ -1444,7 +1522,7 @@ fn lards_basket_rearms_only_after_its_timer_expires() {
     stage.force_due(basket);
     assert_eq!(stage.chest_row(basket), ("0".to_string(), 0));
     let remaining = stage.shard.query_rows(kidnappers).len();
-    stage.use_chest(basket);
+    stage.use_object(basket);
     assert_eq!(stage.shard.query_rows(kidnappers).len(), remaining + 3);
 }
 
@@ -1466,7 +1544,7 @@ fn a_silithyst_carrier_leaves_the_next_mound_untouched() {
         "SELECT id FROM game_aura WHERE target_guid = {} AND spell_id = 29519",
         stage.character
     );
-    stage.use_chest(mound);
+    stage.use_object(mound);
     assert!(stage.shard.query_rows(&object).is_empty());
     let applied = stage.shard.query_rows(&aura);
     assert_eq!(applied.len(), 1);
@@ -1474,7 +1552,7 @@ fn a_silithyst_carrier_leaves_the_next_mound_untouched() {
         "debug_spawn_gameobject_at_feet",
         &[&stage.character.to_string(), "181597", "0"],
     );
-    stage.use_chest(mound);
+    stage.use_object(mound);
     assert_eq!(stage.shard.query_rows(&object).len(), 1);
     assert_eq!(stage.shard.query_rows(&aura), applied);
 }
@@ -1675,6 +1753,45 @@ fn only_the_home_collector_consumes_silithyst_and_awards_victory_once() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn direct_chest_use_leaves_the_loot_for_an_opening_spell() {
+    let mut stage = stage("item-loot-chest-use");
+    let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
+    assert!(!stage
+        .use_object(chest)
+        .iter()
+        .any(|(op, _)| *op == SMSG_LOOT_RESPONSE));
+    assert_eq!(stage.loot_rows(chest), 0);
+    assert_eq!(window(&stage.open_chest(chest), chest)[8], 2);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn direct_trap_use_casts_on_the_player_and_consumes_its_charge() {
+    let mut stage = stage("item-loot-direct-trap");
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
+    stage.define_flag_aura(PREVENT_FLEEING_SELF);
+    let trap = stage.spawn_chest(COIN_CHEST, &[("data_0", &1), ("respawn_secs", &300)]);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET type_id = 6 WHERE entry = {COIN_CHEST}"
+    ));
+    stage.shard.insert_row(
+        "game_gameobject_trap",
+        &[
+            ("entry", &COIN_CHEST),
+            ("spell_id", &PREVENT_FLEEING_SELF),
+            ("cooldown_secs", &30),
+        ],
+    );
+    stage.use_object(trap);
+    stage.shard.assert_call("debug_advance_roll_batch", &["20"]);
+    assert!(stage.despawned(trap));
+    assert_eq!(stage.shard.query_rows(&format!("SELECT id FROM game_aura WHERE target_guid = {} AND spell_id = {PREVENT_FLEEING_SELF}",stage.character)).len(),1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn opening_a_chest_springs_its_local_trap_and_still_shows_loot() {
     let mut stage = stage("item-loot-linked-trap");
     stage
@@ -1698,7 +1815,7 @@ fn opening_a_chest_springs_its_local_trap_and_still_shows_loot() {
             ("cooldown_secs", &30),
         ],
     );
-    let packets = stage.use_chest(chest);
+    let packets = stage.open_chest(chest);
     assert!(packets
         .iter()
         .any(|(opcode, _)| *opcode == SMSG_LOOT_RESPONSE));
@@ -1738,7 +1855,7 @@ fn a_warpwood_pod_casts_its_trap_instead_of_rolling_chest_loot() {
         "game_gameobject_trap",
         &[("entry", &123), ("spell_id", &PREVENT_FLEEING_SELF)],
     );
-    let packets = stage.use_chest(pod);
+    let packets = stage.use_object(pod);
     assert!(!packets
         .iter()
         .any(|(opcode, _)| *opcode == SMSG_LOOT_RESPONSE));
@@ -1766,7 +1883,7 @@ fn the_tablet_of_theka_always_shows_its_text_and_credits_an_active_quest_once() 
     menu.extend([0; 8]);
     let reply = (0x17d, menu);
     let credits = format!("SELECT id FROM game_character_quest_event_credit WHERE character_guid = {} AND quest_entry = 2936", stage.character);
-    assert!(stage.use_chest(tablet).contains(&reply));
+    assert!(stage.use_object(tablet).contains(&reply));
     assert!(stage.shard.query_rows(&credits).is_empty());
     stage.shard.insert_row(
         "game_quest_template",
@@ -1780,7 +1897,7 @@ fn the_tablet_of_theka_always_shows_its_text_and_credits_an_active_quest_once() 
         .shard
         .assert_call("debug_grant_quest", &[&stage.character.to_string(), "2936"]);
     for _ in 0..2 {
-        assert!(stage.use_chest(tablet).contains(&reply));
+        assert!(stage.use_object(tablet).contains(&reply));
         assert_eq!(stage.shard.query_rows(&credits).len(), 1);
     }
 }
@@ -1801,9 +1918,9 @@ fn a_high_level_chest_releases_without_rolling_loot() {
         &[("entry", &RESPAWNING_CHEST), ("chest_level", &(level + 11))],
     );
     let other = stage.spawn_chest_with_jerky(COIN_CHEST);
-    window(&stage.use_chest(other), other);
+    window(&stage.open_chest(other), other);
     let before = stage.chest_row(chest);
-    let packets = stage.use_chest(chest);
+    let packets = stage.open_chest(chest);
     assert!(packets.contains(&release_response(other)));
     assert!(packets.contains(&release_response(chest)));
     assert!(!packets
@@ -1816,7 +1933,7 @@ fn a_high_level_chest_releases_without_rolling_loot() {
         "UPDATE game_gameobject_script_start SET chest_level = {} WHERE entry = {RESPAWNING_CHEST}",
         level + 10
     ));
-    window(&stage.use_chest(chest), chest);
+    window(&stage.open_chest(chest), chest);
     assert_eq!(stage.jerky_rows(chest), 1);
 }
 
@@ -1830,7 +1947,7 @@ fn a_chest_with_a_fixed_money_range_shows_that_money() {
     );
     let money_before = stage.money();
 
-    let window = window(&stage.use_chest(chest), chest);
+    let window = window(&stage.open_chest(chest), chest);
     assert_eq!(window_money(&window), CHEST_COPPER);
     assert_eq!(window[13], 0, "the chest holds no items");
 
@@ -1871,7 +1988,7 @@ fn a_chests_money_goes_to_the_group_members_in_range_in_two_dimensions() {
         &[("money_min", &CHEST_COPPER), ("money_max", &CHEST_COPPER)],
     );
     let money_before = stage.money();
-    window(&stage.use_chest(chest), chest);
+    window(&stage.open_chest(chest), chest);
 
     request(&mut stage.connection, CMSG_LOOT_MONEY, Vec::new());
     let share = CHEST_COPPER / 2;
@@ -1895,7 +2012,7 @@ fn a_fully_looted_chest_disappears_at_its_release_and_respawns_its_delay_later()
         .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
     let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
     assert!(stage.shown(chest));
-    window(&stage.use_chest(chest), chest);
+    window(&stage.open_chest(chest), chest);
     let (_, opened_at) = stage.chest_row(chest);
 
     request(&mut stage.connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
@@ -1914,9 +2031,7 @@ fn a_fully_looted_chest_disappears_at_its_release_and_respawns_its_delay_later()
             && body == &wire_guid(chest).to_le_bytes()));
     assert_eq!(stage.loot_rows(chest), 0);
 
-    stage
-        .shard
-        .insert_row("game_gameobject_unlocked", &[("go_guid", &chest)]);
+    // Opening the chest installed its lock state before the despawn.
     stage.force_due(chest);
 
     assert_eq!(stage.chest_row(chest), ("0".to_string(), 0));
@@ -1928,7 +2043,7 @@ fn a_fully_looted_chest_disappears_at_its_release_and_respawns_its_delay_later()
             "SELECT go_guid FROM game_gameobject_unlocked WHERE go_guid = {chest}"
         ))
         .is_empty());
-    let reopened = window(&stage.use_chest(chest), chest);
+    let reopened = window(&stage.open_chest(chest), chest);
     assert_eq!(reopened[13], 1, "the chest rolls one fresh item");
 }
 
@@ -1940,7 +2055,7 @@ fn a_chest_left_with_loot_closes_at_its_release_and_despawns_five_minutes_later(
         .shard
         .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
     let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
-    window(&stage.use_chest(chest), chest);
+    window(&stage.open_chest(chest), chest);
     let (_, opened_at) = stage.chest_row(chest);
 
     stage
@@ -1970,7 +2085,7 @@ fn a_chest_does_not_despawn_under_an_open_loot_window() {
         .shard
         .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
     let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
-    window(&stage.use_chest(chest), chest);
+    window(&stage.open_chest(chest), chest);
 
     stage.force_due(chest);
 
@@ -1991,13 +2106,13 @@ fn a_reopened_chest_expires_even_with_its_second_window_open() {
         .shard
         .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
     let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
-    window(&stage.use_chest(chest), chest);
+    window(&stage.open_chest(chest), chest);
     stage.release(chest);
     let due = stage.chest_row(chest).1;
     stage
         .shard
         .assert_call("debug_advance_roll_batch", &["100"]);
-    window(&stage.use_chest(chest), chest);
+    window(&stage.open_chest(chest), chest);
     assert_eq!(stage.chest_row(chest).1, due);
     stage.force_due(chest);
     assert!(stage.despawned(chest));
@@ -2014,7 +2129,7 @@ fn a_restocking_chest_stays_visible_and_refuses_use_until_ready() {
         .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
     let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
     stage.chest_settings(45, 0, 0);
-    window(&stage.use_chest(chest), chest);
+    window(&stage.open_chest(chest), chest);
     request(&mut stage.connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
     stage.release(chest);
     assert!(stage.shown(chest));
@@ -2026,14 +2141,14 @@ fn a_restocking_chest_stays_visible_and_refuses_use_until_ready() {
         )
     );
     assert!(!stage
-        .use_chest(chest)
+        .open_chest(chest)
         .iter()
         .any(|(opcode, _)| *opcode == SMSG_LOOT_RESPONSE));
     assert_eq!(stage.loot_rows(chest), 0);
     stage.force_due(chest);
     assert!(stage.shown(chest));
     assert_eq!(stage.chest_row(chest), ("0".to_string(), 0));
-    assert_eq!(window(&stage.use_chest(chest), chest)[13], 1);
+    assert_eq!(window(&stage.open_chest(chest), chest)[13], 1);
 }
 
 #[test]
@@ -2046,7 +2161,7 @@ fn a_vein_guarantees_its_minimum_and_never_exceeds_its_maximum() {
     let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
     stage.chest_settings(0, 2, 3);
     for turn in 1..=3 {
-        assert_eq!(window(&stage.use_chest(chest), chest)[13], 1);
+        assert_eq!(window(&stage.open_chest(chest), chest)[13], 1);
         request(&mut stage.connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
         stage.release(chest);
         if stage.despawned(chest) {
@@ -2057,7 +2172,7 @@ fn a_vein_guarantees_its_minimum_and_never_exceeds_its_maximum() {
     }
     assert!(stage.despawned(chest));
     stage.force_due(chest);
-    window(&stage.use_chest(chest), chest);
+    window(&stage.open_chest(chest), chest);
     request(&mut stage.connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
     stage.release(chest);
     assert!(!stage.despawned(chest));
@@ -2079,13 +2194,13 @@ fn a_partly_looted_chest_reopens_with_its_remaining_loot() {
             ("money_max", &CHEST_COPPER),
         ],
     );
-    let opened = window(&stage.use_chest(chest), chest);
+    let opened = window(&stage.open_chest(chest), chest);
     assert_eq!(window_money(&opened), CHEST_COPPER);
     request(&mut stage.connection, CMSG_LOOT_MONEY, Vec::new());
     let rows = stage.loot_row_ids(chest);
     stage.release(chest);
 
-    let reopened = window(&stage.use_chest(chest), chest);
+    let reopened = window(&stage.open_chest(chest), chest);
 
     assert_eq!(window_money(&reopened), 0, "the taken money stays taken");
     assert_eq!(reopened[13], 1, "the item left in the chest");
@@ -2101,7 +2216,7 @@ fn another_character_reopens_a_partly_looted_chest_without_a_fresh_roll() {
         .shard
         .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
     let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
-    window(&stage.use_chest(chest), chest);
+    window(&stage.open_chest(chest), chest);
     let rows = stage.loot_row_ids(chest);
     stage.release(chest);
     let other = stage.second_character();
@@ -2127,7 +2242,7 @@ fn a_chest_spawn_respawns_on_its_own_range_not_its_templates() {
     stage.shard.assert_sql(&format!(
         "UPDATE game_gameobject SET respawn_min_secs = 120, respawn_max_secs = 120 WHERE guid = {chest}"
     ));
-    window(&stage.use_chest(chest), chest);
+    window(&stage.open_chest(chest), chest);
     let (_, opened_at) = stage.chest_row(chest);
 
     request(&mut stage.connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
@@ -2147,7 +2262,7 @@ fn a_teleport_releases_an_emptied_chest_left_open() {
         .shard
         .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
     let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
-    window(&stage.use_chest(chest), chest);
+    window(&stage.open_chest(chest), chest);
     let (_, opened_at) = stage.chest_row(chest);
     request(&mut stage.connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
     let at = stage.position();
@@ -2180,7 +2295,7 @@ fn a_disconnect_releases_an_emptied_chest_left_open() {
         .shard
         .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
     let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
-    window(&stage.use_chest(chest), chest);
+    window(&stage.open_chest(chest), chest);
     request(&mut stage.connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
     let Stage {
         shard, connection, ..
@@ -2202,7 +2317,7 @@ fn a_character_that_dies_with_an_emptied_chest_open_releases_it() {
         .shard
         .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
     let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
-    window(&stage.use_chest(chest), chest);
+    window(&stage.open_chest(chest), chest);
     request(&mut stage.connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
 
     let packets = stage.die_with_window_on(chest);
@@ -2250,7 +2365,7 @@ fn a_stun_on_a_character_with_an_emptied_chest_open_releases_it() {
         .shard
         .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
     let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
-    window(&stage.use_chest(chest), chest);
+    window(&stage.open_chest(chest), chest);
     request(&mut stage.connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
 
     let packets = stage.control_with_window_on(STUN, chest);
@@ -2331,7 +2446,7 @@ fn a_gouge_on_a_character_with_an_emptied_chest_open_releases_it() {
         .shard
         .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
     let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
-    window(&stage.use_chest(chest), chest);
+    window(&stage.open_chest(chest), chest);
     request(&mut stage.connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
 
     let packets = stage.control_with_window_on(GOUGE, chest);
@@ -2352,7 +2467,7 @@ fn a_later_chest_opener_keeps_the_original_offset_and_a_personal_quest_claim() {
     let other = stage.second_character();
     stage.grant_jerky_quest(stage.character);
     stage.grant_jerky_quest(other);
-    let opened = window(&stage.use_chest(chest), chest);
+    let opened = window(&stage.open_chest(chest), chest);
     assert_eq!(opened[13], 2);
     stage.take_money_and_blade(chest);
     stage.use_as(other, QUEST_CHEST);
@@ -2377,7 +2492,7 @@ fn a_chest_emptied_for_its_releaser_stays_while_an_earlier_opener_needs_its_ques
     let needer = stage.second_character();
     stage.grant_jerky_quest(needer);
     stage.use_as(needer, QUEST_CHEST);
-    window(&stage.use_chest(chest), chest);
+    window(&stage.open_chest(chest), chest);
 
     stage.take_money_and_blade(chest);
     stage.release(chest);
@@ -2400,7 +2515,7 @@ fn a_character_with_nothing_to_take_does_not_despawn_a_chest_shown_open_with_a_q
         .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
     let chest = stage.spawn_quest_chest();
     stage.grant_jerky_quest(stage.character);
-    let opened = window(&stage.use_chest(chest), chest);
+    let opened = window(&stage.open_chest(chest), chest);
     assert_eq!(opened[13], 2, "the blade and the quest jerky");
     stage.take_money_and_blade(chest);
     let bystander = stage.second_character();
@@ -2422,7 +2537,7 @@ fn a_looted_chest_without_a_respawn_time_disappears_for_good() {
     let mut stage = stage("item-loot-chest-no-respawn");
     let chest = stage.spawn_chest(RESPAWNING_CHEST, &[("data_0", &FIXTURE_JERKY)]);
 
-    window(&stage.use_chest(chest), chest);
+    window(&stage.open_chest(chest), chest);
     request(&mut stage.connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
     stage.release(chest);
 
@@ -2470,7 +2585,7 @@ fn a_closed_chest_with_stale_loot_rows_rolls_one_fresh_set() {
         ],
     );
 
-    let opened = window(&stage.use_chest(chest), chest);
+    let opened = window(&stage.open_chest(chest), chest);
 
     assert_eq!(opened[13], 1, "the stale row does not join the fresh roll");
     assert_eq!(stage.loot_rows(chest), 1);
@@ -2542,7 +2657,7 @@ fn using_the_unforged_seal_deletes_it_and_cancels_its_timer() {
         let timer =
             format!("SELECT due_micros FROM game_gameobject_ai_timer WHERE go_guid = {guid}");
         assert_eq!(stage.shard.query_rows(&timer).len(), 1);
-        stage.use_chest(guid);
+        stage.use_object(guid);
         let remaining = usize::from(entry == 175322);
         assert_eq!(stage.shard.query_rows(&timer).len(), remaining);
         assert_eq!(
@@ -2591,10 +2706,10 @@ fn firecracker_use_advances_despawn_and_respawn_restores_the_button() {
             - start
     };
     assert!((30_000_000..=60_000_000).contains(&deadline(&stage.shard)));
-    stage.use_chest(guid);
+    stage.use_object(guid);
     let due = deadline(&stage.shard);
     assert!(due <= 2_000_000);
-    stage.use_chest(guid);
+    stage.use_object(guid);
     assert!(deadline(&stage.shard) <= due);
     stage
         .shard
@@ -2894,4 +3009,79 @@ fn forced_reactions_retain_the_other_faction_when_a_disguise_ends() {
         .assert_call("debug_shed_spell_auras", &[&guid, "5094150"]);
     let remaining = packet(&[1, 529, 4]);
     assert!(delivered_until(&mut stage.connection, &remaining).contains(&remaining));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn native_disenchant_opens_loot_without_training_a_grey_recipe() {
+    use lyracore_shared::spell::taxonomy::E_DISENCHANT;
+    const SPELL: u32 = 5_093_093;
+    let mut stage = stage("grey-disenchant");
+    stage.shard.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &TRINKET),
+            ("class", &4),
+            ("quality", &3),
+            ("name", &"Fixture trinket"),
+            ("max_stack", &1),
+        ],
+    );
+    stage.shard.insert_row(
+        "game_item_disenchant",
+        &[("entry", &TRINKET), ("disenchant_id", &900_507)],
+    );
+    let character = stage.character.to_string();
+    stage
+        .shard
+        .assert_call("debug_set_level", &[&character, "20"]);
+    stage
+        .shard
+        .assert_call("debug_set_skill", &[&character, "333", "50"]);
+    stage.shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &SPELL),
+            ("name", &"Disenchant fixture"),
+            ("school_mask", &1u8),
+            ("spell_level", &1),
+        ],
+    );
+    stage.shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(SPELL, 0)),
+            ("spell_id", &SPELL),
+            ("kind", &E_DISENCHANT),
+            ("target", &T_SCRIPTED),
+        ],
+    );
+    stage.shard.insert_row(
+        "game_skill_ability",
+        &[
+            ("id", &SPELL),
+            ("spell_id", &SPELL),
+            ("skill_line", &333),
+            ("green", &25),
+            ("gray", &50),
+        ],
+    );
+    stage
+        .shard
+        .assert_call("debug_learn_spell", &[&character, &SPELL.to_string()]);
+    let (item, _) = stage.grant(TRINKET);
+    stage.connection.drain_packets();
+    let packets = stage.cast_target(
+        SPELL,
+        SpellCastTargets_SpellCastTargetFlags::new_item(
+            SpellCastTargets_SpellCastTargetFlags_Item::Item {
+                item: Guid::new(item),
+            },
+        ),
+    );
+    assert_eq!(window(&stage.until_window(packets, item), item)[8], 4);
+    let rows = stage.shard.query_rows(&format!(
+        "SELECT * FROM game_player_skill WHERE character_guid = {character} AND skill_line = 333"
+    ));
+    assert_eq!(rows[0]["current"], "50");
 }

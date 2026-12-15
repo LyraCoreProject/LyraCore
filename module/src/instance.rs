@@ -40,13 +40,28 @@ pub(crate) fn entrance_fallback(map_id: u32) -> Option<(u32, f32, f32, f32, f32)
     dungeon(map_id).map(|d| d.entrance)
 }
 
+// ObjectMgr::GetGoBackTrigger only considers the map's configured continent.
+// Older fixtures that omit the ghost map retain their open-world fallback.
+fn exit_destination(ghost_map: Option<u32>, target: u32) -> bool {
+    ghost_map.map_or_else(
+        || !lyracore_shared::instance::has_instance_population(target),
+        |map| map == target,
+    )
+}
+
 fn imported_exit(ctx: &ReducerContext, map_id: u32) -> Option<(u32, f32, f32, f32, f32)> {
     use crate::{game_area_trigger, game_areatrigger_teleport};
+    let ghost_map = ctx
+        .db
+        .game_map()
+        .id()
+        .find(map_id)
+        .and_then(|map| u32::try_from(map.ghost_entrance_map).ok());
     let triggers = ctx.db.game_area_trigger();
     let portals = ctx.db.game_areatrigger_teleport();
     portals
         .iter()
-        .filter(|portal| !lyracore_shared::instance::has_instance_population(portal.target_map))
+        .filter(|portal| exit_destination(ghost_map, portal.target_map))
         .filter(|portal| {
             triggers
                 .id()
@@ -62,9 +77,12 @@ pub(crate) fn refused_login_exit(
     ctx: &ReducerContext,
     map_id: u32,
 ) -> Option<(u32, f32, f32, f32, f32)> {
-    imported_exit(ctx, map_id).or_else(|| {
-        (map_id == 533).then_some((0, 3362.15, -3379.35, 144.782, std::f32::consts::TAU))
-    })
+    imported_exit(ctx, map_id).or_else(|| missing_login_exit(map_id))
+}
+
+#[allow(clippy::approx_constant)] // Literal orientation in Player::LoadFromDB.
+fn missing_login_exit(map: u32) -> Option<(u32, f32, f32, f32, f32)> {
+    (map == 533).then_some((0, 3362.15, -3379.35, 144.782, 6.28319))
 }
 
 pub(crate) fn imported_entrance_fallback(
@@ -547,6 +565,26 @@ fn check_entry(
         .find(character_guid)
         .is_some_and(|entrant| !entrant.dead);
     check_entry_as(ctx, character_guid, map_id, instance_id, alive)
+}
+
+// Player::LoadFromDB checks the saved instance against the personal bind
+// before consulting the group. A roster change can leave the old lease alive.
+fn login_matches_run(run: u64, personal: Option<u64>, group: impl FnOnce() -> Option<u64>) -> bool {
+    personal.or_else(group) == Some(run)
+}
+
+pub(crate) fn login_bound(ctx: &ReducerContext, guid: u64, map: u32, run: u64) -> bool {
+    if !run_is_live(ctx, run, map) {
+        return false;
+    }
+    let personal = match crate::raid_lockout::destination(ctx, guid, map) {
+        Some((_, host)) if host != ctx.database_identity() => return false,
+        Some((id, _)) => Some(id),
+        None => solo_run_of(ctx, guid, map).map(|saved| saved.instance_id),
+    };
+    login_matches_run(run, personal, || {
+        crate::group::group_of(ctx, guid).and_then(|m| party_run(ctx, m.group_id, map))
+    })
 }
 
 /// vmangos `WorldSession::HandlePlayerLogin` adds a Character to the run it was saved in through
@@ -2308,6 +2346,39 @@ mod tests {
             instance_id,
             party_id,
         })
+    }
+
+    #[test]
+    fn login_checks_the_saved_run_after_the_party_changes() {
+        for (personal, party, allowed) in [
+            (None, None, false),
+            (None, Some(1), true),
+            (None, Some(2), false),
+            (Some(2), Some(1), false),
+            (Some(1), Some(2), true),
+            (Some(1), None, true),
+        ] {
+            assert_eq!(login_matches_run(1, personal, || party), allowed);
+        }
+    }
+
+    #[test]
+    fn the_go_back_trigger_must_land_on_the_selected_continent() {
+        assert!(exit_destination(Some(0), 0));
+        assert!(!exit_destination(Some(0), 1));
+        assert!(!exit_destination(Some(1), 0));
+        assert!(exit_destination(Some(1), 1));
+        assert!(!exit_destination(None, 36));
+    }
+
+    #[test]
+    #[allow(clippy::approx_constant)]
+    fn a_reset_naxxramas_save_has_a_fixed_exit_without_a_portal() {
+        assert_eq!(
+            missing_login_exit(533),
+            Some((0, 3362.15, -3379.35, 144.782, 6.28319))
+        );
+        assert_eq!(missing_login_exit(531), None);
     }
 
     #[test]
