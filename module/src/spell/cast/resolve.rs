@@ -3325,6 +3325,7 @@ impl GateRun {
 /// One cast Gate; [`cast_gate_order`] decides which Gates a run checks and in what order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CastGate {
+    Standing,
     SpellReady,
     CasterAlive,
     CasterLevel,
@@ -3369,7 +3370,8 @@ enum CastGate {
 }
 
 /// vmangos `Spell::CheckCast` order, cut down to the Gates LyraCore has.
-const CHECK_CAST_ORDER: [CastGate; 41] = [
+const CHECK_CAST_ORDER: [CastGate; 42] = [
+    CastGate::Standing,
     CastGate::SpellReady,
     CastGate::CasterAlive,
     CastGate::CasterLevel,
@@ -3418,7 +3420,8 @@ impl CastGate {
     fn skipped_by_trigger_child(self) -> bool {
         matches!(
             self,
-            Self::SpellReady
+            Self::Standing
+                | Self::SpellReady
                 | Self::CasterAlive
                 | Self::GlobalCooldown
                 | Self::NonCombat
@@ -3663,6 +3666,7 @@ impl GateCheck<'_> {
         let (spell_id, target_guid) = (request.spell_id, request.target_guid);
         let aims_at_ground_point = checks_ground_point(effects, request.dest);
         match gate {
+            CastGate::Standing => check_standing(caster, hdr),
             CastGate::SpellReady => check_spell_ready(ctx, caster, hdr, request, self.run),
             CastGate::CasterAlive => self.check_caster_alive(),
             CastGate::CasterLevel => {
@@ -4546,6 +4550,19 @@ fn paced_by_spell_list(ctx: &ReducerContext, request: &CastRequest, run: GateRun
     request.list_pass_ms.is_some()
         || (run == GateRun::Resolve(CastPhase::Completion)
             && crate::creatures::spell_list::is_casting(ctx, request.caster_guid, request.spell_id))
+}
+
+// vmangos d9173eca Spell::CheckCast, before cooldowns on both strict and final checks.
+pub(crate) fn check_standing(caster: &WorldEntity, hdr: &Spell) -> Result<(), CastGateRefusal> {
+    const ALLOW_WHILE_SITTING: u32 = 0x0800_0000;
+    if caster.is_standing_up() || hdr.attributes & ALLOW_WHILE_SITTING != 0 {
+        Ok(())
+    } else {
+        Err(CastGateRefusal::other(
+            CastRefusalReason::NotStanding,
+            "the caster must be standing",
+        ))
+    }
 }
 
 // vmangos `SpellCaster::IsSpellReady`: the spell's own cooldown, then its school lockout.
@@ -5944,6 +5961,33 @@ mod gate_order_tests {
     }
 
     #[test]
+    fn sitting_blocks_direct_and_channel_casts_but_not_triggers_or_sitting_spells() {
+        let mut unit = crate::helpers::tests::entity(1, 0, 0, 0, 0);
+        let mut spell = Spell::blank(8004, "Lesser Healing Wave");
+        for flags in [0, lyracore_shared::spell::taxonomy::CAST_FLAG_CHANNELED] {
+            spell.cast_flags = flags;
+            for state in 0..=8 {
+                unit.unit_bytes_1 = 0x100 | state;
+                spell.attributes = 0;
+                if matches!(state, 0 | 7) {
+                    assert!(check_standing(&unit, &spell).is_ok());
+                } else {
+                    assert_eq!(
+                        check_standing(&unit, &spell).unwrap_err().reason,
+                        CastRefusalReason::NotStanding
+                    );
+                }
+                spell.attributes = 0x0800_0000;
+                assert!(check_standing(&unit, &spell).is_ok());
+            }
+        }
+        for run in [START, COMPLETION, GateRun::Resolve(CastPhase::Start)] {
+            assert_before(run, G::Standing, &[G::SpellReady]);
+        }
+        assert!(!order(GateRun::Resolve(CastPhase::Trigger)).contains(&G::Standing));
+    }
+
+    #[test]
     fn standing_cancelled_auras_refuse_moving_players_in_every_cast_phase() {
         use lyracore_shared::movement_flags::{FORWARD, JUMPING, PITCH_DOWN, TURN_LEFT};
         let mut caster = crate::helpers::tests::entity(1, 0, 0, 0, 0);
@@ -6032,8 +6076,9 @@ mod gate_order_tests {
     #[test]
     fn a_start_checks_cooldown_then_death_then_the_global_cooldown_first() {
         assert_eq!(
-            order(START)[..4],
+            order(START)[..5],
             [
+                G::Standing,
                 G::SpellReady,
                 G::CasterAlive,
                 G::CasterLevel,
@@ -6191,6 +6236,7 @@ mod gate_order_tests {
     fn a_trigger_child_cast_skips_the_gates_vmangos_runs_only_for_an_untriggered_spell() {
         let trigger = order(GateRun::Resolve(CastPhase::Trigger));
         for gate in [
+            G::Standing,
             G::SpellReady,
             G::CasterAlive,
             G::GlobalCooldown,

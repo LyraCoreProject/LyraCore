@@ -81,6 +81,7 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
         R::CasterAuraState => code::CASTER_AURASTATE,
         R::TargetAuraState => code::TARGET_AURASTATE,
         R::NotReady => code::NOT_READY,
+        R::NotStanding => code::NOT_STANDING,
         R::NotTradeable => code::NOT_TRADEABLE,
         R::OutOfRange => code::OUT_OF_RANGE,
         R::TooClose => code::TOO_CLOSE,
@@ -324,6 +325,15 @@ pub(super) fn receive(
         .get_unit()
         .map_or(0, |target| target.unit_target.guid());
     let mut loaded = crate::spell::LoadedSpell::load(ctx, request.spell).ok();
+    // The short routes (including fishing, ranged repeat and opening)
+    // bypass begin_loaded_cast. Refuse before even the instant START.
+    if let Some(spell) = loaded.as_ref().filter(|_| !caster.is_standing_up()) {
+        if known(ctx, guid, request.spell).is_ok() {
+            crate::spell::cast::resolve::check_standing(&caster, &spell.header).map_err(
+                |error| Rollback::replies(vec![failure(request.spell, error.reason)], error),
+            )?;
+        }
+    }
     refuse_before_start(
         ctx,
         guid,
@@ -661,6 +671,7 @@ mod tests {
             (R::CasterAuraState, 0x12),
             (R::TargetAuraState, 0x67),
             (R::NotReady, 0x3C),
+            (R::NotStanding, 0x3E),
             (R::NotTradeable, 0x3F),
             (R::OutOfRange, 0x59),
             (R::TooClose, 0x76),

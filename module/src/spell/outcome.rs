@@ -134,6 +134,7 @@ cast_refusal_reasons! {
     TargetNoWeapons = 66,
     NotTradeable = 67,
     RequiresArea = 68,
+    NotStanding = 69,
     TargetNoPockets = 69,
 }
 
