@@ -366,6 +366,12 @@ pub struct WorldEntity {
     pub charm_name_timestamp: u32,
     #[default(None::<ScaledStats>)]
     pub sheet_scaled_stats: Option<ScaledStats>,
+    // Build 5875 stores percentages as floats. Keep the published integer
+    // basis points available to consumers of the original sheet.
+    #[default(0.0f32)]
+    pub sheet_crit_pct: f32,
+    #[default(0.0f32)]
+    pub sheet_ranged_crit_pct: f32,
 }
 
 impl WorldEntity {
@@ -458,6 +464,8 @@ impl WorldEntity {
             charm_pet_number: 0,
             charm_name_timestamp: 0,
             sheet_scaled_stats: None,
+            sheet_crit_pct: 0.0,
+            sheet_ranged_crit_pct: 0.0,
             sheet_track_resources: 0,
             sheet_block_pct: 0.0,
             sheet_dodge_pct: 0.0,
