@@ -15,6 +15,11 @@ TOLERANCE = 100
 SLACK = CADENCE + UPDATE + TOLERANCE
 
 
+def creature_case(case):
+    # Both census prefixes end in the population, draw number and entry.
+    return case["id"].rsplit("_", 2)[0].endswith("_creature")
+
+
 def window(anchor, lower, upper, blocking):
     early = anchor + max(0, lower - SLACK)
     late = anchor + upper + SLACK
@@ -86,7 +91,7 @@ def close_for_throw(case, clock, events, guid, end):
         return None
     final = moves[-1]
     point = final["send"]["movement"]
-    since = clock[final["id"]] - clock["aggro"]
+    since = clock[final["id"]] - clock.get("aggro", min(clock.values()))
     segments = [(ms, f) for ms, _, op, f in events if op == 221 and f.get("guid") == guid and ms < end]
     if not segments or segments[0][0] > since:
         return None
@@ -213,7 +218,7 @@ def timers(db, case, trace, clock=None):
                 if flags & 128:
                     continue
             target = row[f"castTarget_{i}"]
-            if not starts and target == 5 and case["id"].startswith("census_creature"):
+            if not starts and target == 5 and creature_case(case):
                 # Solo, no pet, only the top threat exists.
                 continue
             if not starts and target == 17:
@@ -280,7 +285,7 @@ def effects(db, case, trace):
     entry = int(case["id"].split("_")[-1])
     def values(op):
         return [f for _, phase, code, f in events if code == op and phase != "opening"]
-    if case["id"].startswith("census_creature"):
+    if creature_case(case):
         for loot in values(352):
             counts = {item["entry"]: item["count"] for item in loot.get("items", [])}
             loot_id, = db.execute("SELECT loot_id FROM creature_template WHERE entry=? AND patch<=10 "
