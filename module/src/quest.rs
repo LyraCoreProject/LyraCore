@@ -2891,6 +2891,32 @@ fn cast_reward_spell(
     let Some(caster) = ctx.db.game_world_entity().guid().find(caster_guid) else {
         return;
     };
+    // Spell::prepare schedules timed triggers without taking a normal cast slot.
+    use crate::game_spell;
+    if let Some(header) = ctx
+        .db
+        .game_spell()
+        .spell_id()
+        .find(spell_id)
+        .filter(|h| !h.channelled())
+    {
+        let delay = crate::spell::spell_modified_value(
+            ctx,
+            caster_guid,
+            crate::spell::SPELLMOD_OP_CASTING_TIME,
+            &header,
+            header.ranked_cast_time(ctx, &caster),
+        );
+        if delay != 0 {
+            use crate::spell::delayed_script::{RewardCast, SpellAction};
+            SpellAction::QuestReward(RewardCast { spell_id, delay }).queue(
+                ctx,
+                caster_guid,
+                character_guid,
+            );
+            return;
+        }
+    }
     if let Err(reason) = crate::spell::cast_triggered(
         ctx,
         caster_guid,

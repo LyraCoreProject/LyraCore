@@ -47,6 +47,8 @@ pub struct CastExtras {
     pub corpse: u64,
     pub pvp_corpse: bool,
     pub text: Option<String>,
+    /// Book rank before SelectAuraRankForLevel, used only by SMSG_CAST_RESULT.
+    pub requested_spell: Option<u32>,
 }
 #[derive(Clone, Debug, PartialEq, spacetimedb::SpacetimeType)]
 pub struct CastPoint {
@@ -94,6 +96,7 @@ impl CastExtras {
             corpse,
             pvp_corpse,
             text: flags.get_string().map(|s| s.target_string.clone()),
+            requested_spell: None,
         };
         (value != Self::default()).then_some(value)
     }
@@ -147,6 +150,8 @@ pub(crate) enum GoDelivery {
         item: Option<u64>,
         destination: Option<(f32, f32, f32)>,
     },
+    /// An interrupted buff reports the book rank privately but broadcasts the cast rank.
+    Interrupted { requested_spell: Option<u32> },
     /// The launch path delivered it separately.
     Sent,
     /// A landed heal or periodic heal tick, even when the roll rounded to zero.
@@ -329,7 +334,14 @@ pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery:
         }
         return;
     }
+    let mut requested_spell = None;
     let (launched, context) = match delivery {
+        GoDelivery::Interrupted {
+            requested_spell: original,
+        } => {
+            requested_spell = original;
+            (false, Default::default())
+        }
         GoDelivery::Start {
             extras,
             item,
@@ -357,7 +369,14 @@ pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery:
         projectile(ctx, event),
         launch,
         context,
-        |spell, code| super::cast::failure_body(ctx, event.caster_guid, spell, code),
+        |spell, code| {
+            super::cast::failure_body(
+                ctx,
+                event.caster_guid,
+                requested_spell.unwrap_or(spell),
+                code,
+            )
+        },
     ) {
         deliver(ctx, event.caster_guid, audience, packet);
     }
@@ -407,6 +426,7 @@ impl PreparedGo {
 pub(crate) struct LaunchSelection {
     pub extras: Option<CastExtras>,
     pub item: Option<u64>,
+    pub clear_item_on_go: bool,
     pub explicit_self: bool,
     pub source: Option<(f32, f32, f32)>,
     pub minion: Option<(f32, f32, f32)>,
@@ -839,10 +859,11 @@ pub(super) fn position_interruption(
     ctx: &ReducerContext,
     caster: u64,
     spell: u32,
+    requested: u32,
     reason: CastRefusalReason,
 ) {
-    for (audience, packet) in interruption_messages(caster, spell, Some(reason), |spell, code| {
-        super::cast::failure_body(ctx, caster, spell, code)
+    for (audience, packet) in interruption_messages(caster, spell, Some(reason), |_, code| {
+        super::cast::failure_body(ctx, caster, requested, code)
     }) {
         deliver(ctx, caster, audience, packet);
     }
@@ -1158,7 +1179,13 @@ fn selected_launch(
             EventAudience::Source,
             Packet {
                 opcode: codec::SMSG_CAST_RESULT_OPCODE,
-                body: codec::build_cast_result_ok(row.spell_id),
+                body: codec::build_cast_result_ok(
+                    selection
+                        .extras
+                        .as_ref()
+                        .and_then(|e| e.requested_spell)
+                        .unwrap_or(row.spell_id),
+                ),
             },
         ));
     }
@@ -1200,7 +1227,8 @@ fn selected_launch(
     if let Some(point) = selection.minion {
         go.targets = codec::with_destination(go.targets, point);
     }
-    if let Some(item) = cast_item {
+    // Spell.cpp:4511,4545,5117 reads the item independently for START and GO.
+    if let Some(item) = cast_item.filter(|_| !selection.clear_item_on_go) {
         go.cast_item = Guid::new(item);
     }
     out.push((EventAudience::Everyone, go_packet(go, reflect_result)));
@@ -1239,9 +1267,6 @@ fn spell_go(
     go_targets: GoTargets,
 ) -> wow_world_messages::vanilla::SMSG_SPELL_GO {
     let (caster, spell) = (row.caster_guid, row.spell_id);
-    if lyracore_shared::guid::is_gameobject(row.target_guid) {
-        return codec::build_spell_go(caster, spell, row.target_guid, ammo);
-    }
     match go_targets {
         GoTargets::Area => codec::build_spell_go_units(caster, spell, 0, ammo, &[]),
         GoTargets::UnitArea(point) => {
@@ -1269,6 +1294,13 @@ fn spell_go(
         } => {
             let mut go =
                 codec::build_spell_go_units(caster, spell, row.target_guid, ammo, &results);
+            // WriteSpellGoTargets appends the selected GameObject after unit hits.
+            if lyracore_shared::guid::is_gameobject(row.target_guid)
+                && go.hits.len() < u8::MAX as usize
+                && !go.hits.contains(&Guid::new(row.target_guid))
+            {
+                go.hits.push(Guid::new(row.target_guid));
+            }
             if let Some(point) = ground_point {
                 go.targets = codec::with_destination(go.targets, point);
             }
@@ -1737,28 +1769,40 @@ mod tests {
     }
 
     #[test]
-    fn drawing_kit_hits_the_rune_even_when_the_unit_effect_targets_self() {
+    fn object_openers_keep_only_independent_unit_hits_before_the_object() {
         let mut row = event();
-        for spell in [12304, 13484, 17432] {
+        // World effect 59 targets the object alone. Profession spells also
+        // have effect 118, which selects the player independently.
+        for spell in [12304, 13484, 17432, 2366, 10248] {
             row.spell_id = spell;
             row.target_guid = 0xf110_0000_0000_0001;
+            let gathers = matches!(spell, 2366 | 10248);
             let packets = launch_messages(
                 &row,
                 None,
                 GoTargets::Units {
-                    results: vec![(row.caster_guid, None)],
+                    results: if gathers {
+                        vec![(row.caster_guid, None)]
+                    } else {
+                        vec![]
+                    },
                     reflect_result: 0,
                     ground_point: None,
                 },
                 false,
-                Some(0x4000_0000_0000_0021),
+                (!gathers).then_some(0x4000_0000_0000_0021),
             );
             let (_, go) = packets.last().unwrap();
-            let mut hit = vec![1];
+            let target = [0, 8, 0xc1, 1, 0x10, 0xf1];
+            let mut hit = vec![if gathers { 2 } else { 1 }];
+            if gathers {
+                hit.extend(row.caster_guid.to_le_bytes());
+            }
             hit.extend(row.target_guid.to_le_bytes());
-            hit.extend([0, 0, 8, 0xc1, 1, 0x10, 0xf1]);
+            hit.push(0);
+            hit.extend(target);
             assert!(go.body.ends_with(&hit));
-            assert!(packets[0].1.body.ends_with(&hit[10..]));
+            assert!(packets[0].1.body.ends_with(&target));
         }
     }
 
@@ -1779,6 +1823,7 @@ mod tests {
                 z: 6.,
             }),
             text: Some("test".into()),
+            requested_spell: None,
         };
         let mut targets = wow_world_messages::vanilla::SpellCastTargets::default();
         extra.apply(&mut targets);
@@ -1851,6 +1896,28 @@ mod tests {
             assert!(packets.first().unwrap().1.body.ends_with(suffix));
             assert!(packets.last().unwrap().1.body.ends_with(suffix));
         }
+    }
+
+    #[test]
+    fn automatic_rank_selection_changes_only_the_private_result_id() {
+        let row = event();
+        let selected = launch_messages(&row, None, GoTargets::Unit, false, None);
+        let requested = selected_launch(
+            &row,
+            None,
+            GoTargets::Unit,
+            false,
+            LaunchSelection {
+                extras: Some(CastExtras {
+                    requested_spell: Some(9999),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        );
+        assert_eq!(requested[0].1.body, selected[0].1.body);
+        assert_eq!(requested[1].1.body, codec::build_cast_result_ok(9999));
+        assert_eq!(requested[2].1.body, selected[2].1.body);
     }
 
     #[test]

@@ -38,6 +38,15 @@ fn a_travelling_spells_slow_lands_with_its_damage_not_at_launch() {
             & lyracore_shared::constants::unit_flags::IN_COMBAT
             != 0
     };
+    let retaliation = || {
+        standalone.query_rows(&format!(
+            "SELECT target_guid FROM game_melee_attack WHERE attacker_guid = {wolf}"
+        ))
+    };
+    assert!(
+        retaliation().is_empty(),
+        "the wolf cannot pursue a missile still in flight"
+    );
     assert!(in_combat(PLAYER), "the caster enters combat at launch");
     assert!(!in_combat(wolf), "the missile has not reached its victim");
     assert_eq!(
@@ -59,6 +68,7 @@ fn a_travelling_spells_slow_lands_with_its_damage_not_at_launch() {
     standalone.assert_call("debug_advance_roll_batch", &[FLIGHT_TICKS]);
     assert!(slow_stacks(&standalone, wolf).is_some());
     assert!(health(&standalone, wolf) < WOLF_HEALTH);
+    assert_eq!(retaliation()[0]["target_guid"], PLAYER.to_string());
 }
 
 #[test]

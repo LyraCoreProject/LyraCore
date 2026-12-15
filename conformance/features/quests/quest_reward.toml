@@ -276,3 +276,8 @@ rung = "durable_module"
 path = "module/src/quest.rs"
 function = "requesting_a_reward_rechecks_a_delivery_recounted_at_login"
 rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/quest_reward_spell.rs"
+function = "a_timed_triggered_reward_waits_for_its_cast_timer"
+rung = "durable_module"

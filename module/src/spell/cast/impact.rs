@@ -572,6 +572,20 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
             impact.raise_proc(ctx, spell, harmful, proc::CastHit::Landed(landed));
         }
         let hdr = &spell.header;
+        if hdr.speed_yps > 0.0
+            && !impact.triggered
+            && impact.cast_target_guid == target.guid
+            && !target.is_flying()
+            && caster.as_ref().is_some_and(|unit| unit.is_player())
+        {
+            super::resolve::retaliate_on_arrival(
+                ctx,
+                spell,
+                impact.caster_guid,
+                target.guid,
+                impact.launch_miss,
+            );
+        }
         super::resolve::on_unit_hit(ctx, impact.caster_guid, impact.target_guid, spell);
         logs.log_each(ctx, impact.caster_guid, hdr);
         super::resolve::follow_up_hits(

@@ -94,6 +94,9 @@ pub(crate) fn recompute_mount(ctx: &ReducerContext, guid: u64) {
     let e = e.update(ctx);
     if mounted_changed {
         crate::creatures::pet::owner_mount_changed(ctx, &e);
+        if e.is_player() {
+            crate::native::taxi::mount_changed(ctx, guid, display != 0);
+        }
     }
 }
 

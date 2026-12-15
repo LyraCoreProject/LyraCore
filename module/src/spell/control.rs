@@ -2003,11 +2003,15 @@ fn delay_channel(ctx: &ReducerContext, caster_guid: u64, spell: &crate::Spell) {
             let expires = shortened(aura.expires_at);
             aura.expires_at = Timestamp::from_micros_since_unix_epoch(expires);
             if aura.period_ms > 0 && aura.next_tick_micros != 0 {
-                aura.next_tick_micros = realigned_next_tick(
-                    now_micros,
-                    expires - now_micros,
-                    i64::from(aura.period_ms) * 1000,
-                );
+                let period = i64::from(aura.period_ms) * 1000;
+                // Map::Update runs player channels before creature AI. If a swing
+                // wins the scheduler tie, keep the pulse due now when it is still
+                // on the shortened channel's grid. A pulse already dealt has a
+                // future deadline and cannot be repeated.
+                if aura.next_tick_micros != now_micros || (expires - now_micros) % period != 0 {
+                    aura.next_tick_micros =
+                        realigned_next_tick(now_micros, expires - now_micros, period);
+                }
             }
             aura.update(ctx);
         }
@@ -2052,15 +2056,11 @@ fn interrupt_cast_with_outcome(
     outcome: CastFinish,
 ) -> bool {
     let pending = ctx.db.game_pending_cast();
-    let hits: Vec<(u64, u32, u64)> = pending
-        .by_caster()
-        .filter(&caster_guid)
-        .map(|p| (p.scheduled_id, p.spell_id, p.target_guid))
-        .collect();
+    let hits: Vec<_> = pending.by_caster().filter(&caster_guid).collect();
     let interrupted = !hits.is_empty();
     // Clear the cancelled cast's GCD before hooks can start another cast.
-    for (_, spell_id, _) in &hits {
-        let Some(spell) = ctx.db.game_spell().spell_id().find(*spell_id) else {
+    for cast in &hits {
+        let Some(spell) = ctx.db.game_spell().spell_id().find(cast.spell_id) else {
             continue;
         };
         if spell.gcd_ms > 0 && spell.cast_flags & CAST_FLAG_CHANNELED == 0 {
@@ -2070,16 +2070,19 @@ fn interrupt_cast_with_outcome(
                 .delete((caster_guid, spell.gcd_category));
         }
     }
-    for (id, spell_id, target_guid) in hits {
+    for cast in hits {
+        let (id, spell_id, target_guid) = (cast.scheduled_id, cast.spell_id, cast.target_guid);
+        let requested_spell = cast.extras.and_then(|e| e.requested_spell);
         pending.scheduled_id().delete(id);
         clear_dead_callback_cast_admission(ctx, caster_guid, spell_id);
-        crate::SpellCastEvent::insert(
+        crate::SpellCastEvent::insert_at(
             ctx,
             SpellCastEvent {
                 is_interrupted: true,
                 failure_reason: CAST_FAIL_INTERRUPTED,
                 ..SpellCastEvent::signal(ctx, caster_guid, spell_id, SpellCastEventKind::Interrupt)
             },
+            crate::native::spell::GoDelivery::Interrupted { requested_spell },
         );
         crate::hooks::fire_on_cast_finished(
             ctx,

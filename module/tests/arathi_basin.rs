@@ -237,6 +237,17 @@ fn arathi(name: &str) -> Standalone {
     mark_spell(&shard, WIN_MARKS, 3);
     mark_spell(&shard, LOSE_MARKS, 1);
     opening_spell(&shard);
+    for entry in BUFFS {
+        shard.insert_row(
+            "game_gameobject_template",
+            &[
+                ("entry", &entry),
+                ("name", &"Arathi buff"),
+                ("type_id", &6),
+                ("display_id", &1),
+            ],
+        );
+    }
     stables_guide(&shard);
     shard
 }
@@ -1216,17 +1227,6 @@ fn a_ghost_can_query_and_queue_at_the_stables_spirit_guide() {
     const CMSG_AREA_SPIRIT_HEALER_QUEUE: u32 = 0x2e3;
     const SMSG_AREA_SPIRIT_HEALER_TIME: u16 = 0x2e4;
     let (shard, instance) = started("arathi-guide-requests");
-    for entry in BUFFS {
-        shard.insert_row(
-            "game_gameobject_template",
-            &[
-                ("entry", &entry),
-                ("name", &"Arathi buff"),
-                ("type_id", &6),
-                ("display_id", &1),
-            ],
-        );
-    }
     set_node(&shard, instance, STABLES, 3);
     advance(&shard, 2);
     let (mut wire, guid) = world_session(&shard);

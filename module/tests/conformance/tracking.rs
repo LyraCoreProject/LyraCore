@@ -4,12 +4,16 @@ use lyracore_shared::spell::taxonomy::{A_FLAG, P_FLAG, T_SELF};
 use lyracore_test_support::{poll_until, ReducerConnection, POLL_TIMEOUT};
 
 fn field(packets: &[(u16, Vec<u8>)], guid: u64, key: u16) -> Option<u32> {
+    values(packets, guid, key).last().copied()
+}
+
+fn values(packets: &[(u16, Vec<u8>)], guid: u64, key: u16) -> Vec<u32> {
     packets
         .iter()
         .flat_map(|(op, body)| super::properties::updates(*op, body).unwrap())
         .filter(|update| update.guid == guid)
         .filter_map(|update| update.fields.get(&key).copied())
-        .last()
+        .collect()
 }
 
 fn cast(connection: &mut ReducerConnection, id: u32) -> Vec<(u16, Vec<u8>)> {
@@ -70,7 +74,7 @@ fn selected_tracking_reuses_the_slot_and_follows_relogin_cancellation_and_death(
     };
     assert_eq!(field(&cast(&mut connection, 1494), guid, 1104), Some(1));
     let slot = slots(1494)[0]["slot"].clone();
-    assert_eq!(field(&cast(&mut connection, 19882), guid, 1104), Some(16));
+    assert_eq!(values(&cast(&mut connection, 19882), guid, 1104), [16]);
     assert!(slots(1494).is_empty());
     assert_eq!(slots(19882)[0]["slot"], slot);
     drop(connection);
@@ -85,7 +89,7 @@ fn selected_tracking_reuses_the_slot_and_follows_relogin_cancellation_and_death(
         if id == 2383 {
             assert_eq!(field(&packets, guid, 1104), Some(0));
         }
-        assert_eq!(field(&packets, guid, 1105), Some(mask));
+        assert_eq!(values(&packets, guid, 1105), [mask]);
     }
     let hidden = cast(&mut connection, 19885);
     assert_eq!(field(&hidden, guid, 1105), Some(0));

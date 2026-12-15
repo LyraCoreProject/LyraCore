@@ -232,6 +232,15 @@ pub(crate) fn landed(ctx: &ReducerContext, charm: &Charm, unit: &WorldEntity) {
     if charm.moves_the_unit() {
         crate::aoi::refresh_camera(ctx, charmer_guid);
         far_sight(ctx, charmer_guid, unit.guid);
+    } else {
+        // HandleModCharm calls UpdateControl before CharmSpellInitialize.
+        // This announces the target's state without granting possession.
+        client_control(
+            ctx,
+            charmer_guid,
+            unit.guid,
+            !crate::spell::is_fleeing_or_confused(ctx, unit.guid),
+        );
     }
     if !charm.holds_own_pet() {
         super::pet::charm_bar(ctx, charm, unit);

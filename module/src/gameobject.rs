@@ -453,9 +453,20 @@ impl GameObject {
         self.cell = lyracore_shared::spatial::grid_cell_id(grid_x, grid_y);
     }
 
-    /// Inserts the object with its grid address stamped from its position and registers its
-    /// collider; `Err` on a guid already in use.
+    // GameObject::Create checks the template before registering the object with the map.
     pub(crate) fn try_insert(mut self, ctx: &ReducerContext) -> Result<Self, String> {
+        if ctx
+            .db
+            .game_gameobject_template()
+            .entry()
+            .find(self.template_entry)
+            .is_none()
+        {
+            return Err(format!(
+                "gameobject {} has no template for entry {}",
+                self.guid, self.template_entry
+            ));
+        }
         let reopen = named_use::viewing_room_open(ctx, &self)
             || crate::encounter::dungeons::reopen(ctx, &self);
         if reopen {
@@ -506,6 +517,13 @@ impl GameObject {
         Ok(object)
     }
 
+    /// A failed spawn must not abort the rest of an instance or battleground.
+    pub(crate) fn spawn(self, ctx: &ReducerContext) -> Option<Self> {
+        self.try_insert(ctx)
+            .inspect_err(|error| spacetimedb::log::warn!("Skipping gameobject spawn: {error}"))
+            .ok()
+    }
+
     pub(crate) fn insert(self, ctx: &ReducerContext) -> Self {
         let guid = self.guid;
         self.try_insert(ctx)
@@ -515,6 +533,27 @@ impl GameObject {
     pub(crate) fn update(mut self, ctx: &ReducerContext) -> Self {
         self.stamp_cell();
         let old = ctx.db.game_gameobject().guid().find(self.guid);
+        // Event starts and respawns can reveal a placement long after its original load.
+        let old = match old {
+            Some(previous)
+                if !self.despawned
+                    && (previous.despawned || previous.template_entry != self.template_entry)
+                    && ctx
+                        .db
+                        .game_gameobject_template()
+                        .entry()
+                        .find(self.template_entry)
+                        .is_none() =>
+            {
+                spacetimedb::log::warn!(
+                    "Skipping gameobject {} with missing template {}",
+                    self.guid,
+                    self.template_entry
+                );
+                return previous;
+            }
+            other => other,
+        };
         let object = ctx.db.game_gameobject().guid().update(self);
         if old.as_ref().is_none_or(|old| {
             (
@@ -1252,6 +1291,21 @@ fn fill_members(
         taken.insert(chosen.point_id);
         // Checked on the pick, not on every candidate, to read one link list per object.
         if crate::game_events::kept_out_of_pools(ctx, pool_point_guid(chosen.point_id)) {
+            continue;
+        }
+        // Reject before reserving an instance copy ID or counting the point as active.
+        if ctx
+            .db
+            .game_gameobject_template()
+            .entry()
+            .find(chosen.template_entry)
+            .is_none()
+        {
+            spacetimedb::log::warn!(
+                "Skipping pool point {} with missing template {}",
+                chosen.point_id,
+                chosen.template_entry
+            );
             continue;
         }
         activate_point(ctx, scope, chosen, timing);
@@ -2034,7 +2088,7 @@ pub(crate) fn show_for_events(ctx: &ReducerContext, guid: u64, shows: bool) -> b
     let hidden = object.despawned && object.respawn_at_micros == 0;
     match (shows, hidden) {
         (true, true) if starts_hidden(ctx, spawn_guid_of(ctx, &object)) => return false,
-        (true, true) => reveal_for_events(ctx, object),
+        (true, true) => return reveal_for_events(ctx, object),
         (false, false) => hide(ctx, object),
         _ => return false,
     }
@@ -2079,19 +2133,27 @@ fn show_pool_point_for_events(ctx: &ReducerContext, point_id: u64, shows: bool) 
     changed
 }
 
-fn reveal_for_events(ctx: &ReducerContext, mut object: GameObject) {
-    let used_up = ctx
+fn reveal_for_events(ctx: &ReducerContext, mut object: GameObject) -> bool {
+    let Some(template) = ctx
         .db
         .game_gameobject_template()
         .entry()
         .find(object.template_entry)
-        .is_some_and(|template| matches!(template.type_id, go_type::CHEST | go_type::GATHER));
-    if used_up {
+    else {
+        spacetimedb::log::warn!(
+            "Skipping event gameobject {} with missing template {}",
+            object.guid,
+            object.template_entry
+        );
+        return false;
+    };
+    if matches!(template.type_id, go_type::CHEST | go_type::GATHER) {
         respawn(ctx, object);
-        return;
+    } else {
+        object.despawned = false;
+        object.update(ctx);
     }
-    object.despawned = false;
-    object.update(ctx);
+    true
 }
 
 /// Hides the object with no respawn time: until its Game Events show it or a script summons it.
@@ -2419,13 +2481,19 @@ pub(crate) fn summon_from_relay(
         .game_gameobject_template()
         .entry()
         .find(object.template_entry)
-        .map(|template| template.type_id);
-    if type_id == Some(go_type::DOOR) {
+        .ok_or_else(|| {
+            format!(
+                "relay gameobject {spawn_guid} has no template for entry {}",
+                object.template_entry
+            )
+        })?
+        .type_id;
+    if type_id == go_type::DOOR {
         return Err(format!("relay gameobject {spawn_guid} is a door"));
     }
     crate::loot::reap_corpse_loot_family(ctx, guid);
     clear_lock(ctx, guid);
-    if matches!(type_id, Some(go_type::CHEST | go_type::GATHER)) {
+    if matches!(type_id, go_type::CHEST | go_type::GATHER) {
         ctx.db.game_gameobject_uses().guid().delete(guid);
         object.state = 0;
     }
@@ -3494,7 +3562,9 @@ fn use_resolved_gameobject(
             trigger_trap(ctx, &user, go, &tmpl, trap, spell);
         }
         go_type::CHEST => {
-            show_loot = use_chest(ctx, &user, go, &tmpl, settings.as_ref())?;
+            let opens_window = matches!(source, UseSource::Spell)
+                && crate::native::world_session(ctx, caster_guid).is_some();
+            show_loot = use_chest(ctx, &user, go, &tmpl, settings.as_ref(), opens_window)?;
         }
         go_type::GOOBER => {
             // PlayerCanUse checks keys for doors only. A direct client use of a
@@ -3961,6 +4031,7 @@ fn use_chest(
     mut chest: GameObject,
     template: &GameObjectTemplate,
     settings: Option<&GameObjectScriptStart>,
+    opens_window: bool,
 ) -> Result<bool, String> {
     let caster_guid = user.guid;
     let level = settings.map_or(0, |s| s.chest_level);
@@ -3989,7 +4060,10 @@ fn use_chest(
     }
     record_chest_opener(ctx, chest.guid, caster_guid);
     chest.state = 1;
-    if chest_holds_loot(ctx, chest.guid, caster_guid)
+    // Player::SendLoot opens even an empty roll. DoLootRelease decides
+    // whether to despawn it. Scripted uses may have no client to release it.
+    if opens_window
+        || chest_holds_loot(ctx, chest.guid, caster_guid)
         || chest::temporary_party_loot(ctx, &chest)
         || other_loot_window_open(ctx, chest.guid, caster_guid)
     {

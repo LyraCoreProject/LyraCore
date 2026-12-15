@@ -57,15 +57,6 @@ pub(crate) fn with_shared_creates<T>(fan_out: impl FnOnce() -> T) -> T {
     fan_out()
 }
 
-/// A failed CREATE ends its viewer's World Session, and that Logout can change any subject.
-fn forget_shared_creates() {
-    SHOWN.with(|shown| {
-        if let Some(shown) = shown.borrow_mut().as_mut() {
-            shown.clear();
-        }
-    });
-}
-
 /// One subject's CREATE and replays as every viewer but itself receives them.
 struct Shown {
     subject: Subject,
@@ -340,7 +331,7 @@ impl Shown {
                         connection,
                         viewer,
                         newly_added && variant.owner_pet_sheet,
-                    )?;
+                    );
                 }
                 if let Some(attack) = &unit.attack {
                     attack.send(ctx, connection, viewer);
@@ -474,24 +465,12 @@ fn copy(packet: &Packet) -> Packet {
     }
 }
 
-/// False when the CREATE failed and ended the viewer's World Session.
-pub(crate) fn grant_added(ctx: &ReducerContext, grant: &AoiGrant, newly_added: bool) -> bool {
-    let Some(player) = super::world_session(ctx, grant.viewer_guid) else {
-        return true;
-    };
-    if player.teleport == Some(super::teleport::NativeTeleport::WorldPort) {
-        return true;
+pub(crate) fn grant_added(ctx: &ReducerContext, grant: &AoiGrant, newly_added: bool) {
+    if let Some(player) = super::world_session(ctx, grant.viewer_guid) {
+        if player.teleport != Some(super::teleport::NativeTeleport::WorldPort) {
+            create(ctx, player.connection_id, grant, newly_added, None);
+        }
     }
-    let Err(error) = create(ctx, player.connection_id, grant, newly_added, None) else {
-        return true;
-    };
-    spacetimedb::log::error!(
-        "native CREATE failed for entity {}: {error}",
-        grant.entity_guid
-    );
-    forget_shared_creates();
-    super::disconnect(ctx, player.connection_id);
-    false
 }
 
 /// Player::DestroyForPlayer sends worn items and equipped bags in slot order after the player.
@@ -584,7 +563,7 @@ pub(crate) fn grant_removed(ctx: &ReducerContext, grant: &AoiGrant) {
                     "native DESTROY failed for entity {}: {error}",
                     grant.entity_guid
                 );
-                super::disconnect(ctx, player.connection_id);
+                recipient_packet(ctx, player.connection_id, grant, None, false);
             }
         }
     }
@@ -620,13 +599,15 @@ fn recipient_packet(
         .id
 }
 
+/// The viewer's own CREATE is built separately by world entry. For every
+/// other subject, publish a subscription only if its CREATE can be encoded.
 pub(super) fn create(
     ctx: &ReducerContext,
     connection: ConnectionId,
     grant: &AoiGrant,
     newly_added: bool,
     entry: Option<crate::character::WorldEntry>,
-) -> Result<(), String> {
+) -> bool {
     if grant.layer == WORLD_ENTITY && grant.viewer_guid == grant.entity_guid {
         recipient_packet(ctx, connection, grant, None, true);
         super::aura::replay(ctx, connection, grant.entity_guid, entry);
@@ -639,8 +620,50 @@ pub(super) fn create(
                 super::book::talent_points(ctx, entity.guid, entity.level);
             }
         }
-        return Ok(());
+        return true;
     }
+    if let Err(error) = create_peer(ctx, connection, grant, newly_added) {
+        if crate::aoi::discard_unsent(ctx, grant) {
+            let guid = grant.entity_guid;
+            let entry = match grant.layer {
+                WORLD_ENTITY => ctx
+                    .db
+                    .game_world_entity()
+                    .guid()
+                    .find(guid)
+                    .map(|e| e.entry),
+                GAME_OBJECT => ctx
+                    .db
+                    .game_gameobject()
+                    .guid()
+                    .find(guid)
+                    .map(|o| o.template_entry),
+                DYNAMIC_OBJECT => ctx
+                    .db
+                    .game_dynamic_object()
+                    .guid()
+                    .find(guid)
+                    .map(|o| o.spell_id),
+                TRANSPORT => crate::transport::find(ctx, guid).map(|t| t.entry),
+                _ => None,
+            };
+            spacetimedb::log::warn!(
+                "Skipping native CREATE for layer {} guid {guid} entry {}: {error}",
+                grant.layer,
+                entry.unwrap_or_default()
+            );
+        }
+        return false;
+    }
+    true
+}
+
+fn create_peer(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    grant: &AoiGrant,
+    newly_added: bool,
+) -> Result<(), String> {
     let subject = (grant.layer, grant.entity_guid);
     let held = SHOWN.with(|shown| shown.borrow_mut().as_mut()?.remove(&subject));
     let mut shown = match held {

@@ -181,7 +181,9 @@ fn notice_character(
     at: Position,
     previous: Option<u32>,
 ) {
-    if !character.detectable_at(crate::time::now_ms(ctx)) {
+    if !character.detectable_at(crate::time::now_ms(ctx))
+        || crate::native::cinematic_active(ctx, character.guid)
+    {
         return;
     }
     let guid = character.guid;
@@ -1663,7 +1665,12 @@ impl EngageSink for CtxWorld<'_> {
         let mut targets: Vec<_> = entities
             .by_entry()
             .filter(0u32)
-            .filter(|e| e.is_player() && scope.covers(e.instance_id) && e.detectable_at(now))
+            .filter(|e| {
+                e.is_player()
+                    && scope.covers(e.instance_id)
+                    && e.detectable_at(now)
+                    && !crate::native::cinematic_active(self.ctx, e.guid)
+            })
             .map(|entity| aggro_target(self.ctx, &entity, self.position_of(&entity)))
             .collect();
         for controlled in entities

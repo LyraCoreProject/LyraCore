@@ -461,33 +461,46 @@ pub(super) fn script_match(
 
 // TARGET_ENUM_GAMEOBJECTS_SCRIPT_AOE_AT_DEST_LOC visits all matching objects.
 // Only the single-object lookup evaluates a script target condition.
-fn activation_targets(
+pub(super) fn activation_targets(
     ctx: &ReducerContext,
     caster: &WorldEntity,
     spell: &Spell,
     e: &SpellEffect,
     dest: Option<(f32, f32, f32)>,
 ) -> Vec<crate::GameObject> {
-    use crate::game_gameobject;
-    use crate::spell::tables::game_spell_script_target;
     if area_mode(ctx, e) != 52 {
         return activation_target(ctx, caster, spell, e)
             .into_iter()
             .collect();
     }
-    let (x, y, z) = dest.unwrap_or_else(|| crate::world::position(ctx, caster).point());
+    activation_area(
+        ctx,
+        caster.map_id,
+        caster.instance_id,
+        e,
+        dest.unwrap_or_else(|| crate::world::position(ctx, caster).point()),
+    )
+}
+
+pub(super) fn activation_area(
+    ctx: &ReducerContext,
+    map: u32,
+    instance: u64,
+    e: &SpellEffect,
+    (x, y, z): (f32, f32, f32),
+) -> Vec<crate::GameObject> {
+    use crate::game_gameobject;
+    use crate::spell::tables::game_spell_script_target;
     let objects = ctx.db.game_gameobject();
     ctx.db
         .game_spell_script_target()
         .by_spell()
-        .filter(spell.spell_id)
+        .filter(e.spell_id)
         .filter(|row| row.target_type == 0 && row.inverse_effect_mask & (1 << e.effect_index) == 0)
         .flat_map(|row| {
-            objects.by_template_scope().filter((
-                row.target_entry,
-                caster.map_id,
-                caster.instance_id,
-            ))
+            objects
+                .by_template_scope()
+                .filter((row.target_entry, map, instance))
         })
         .filter(|go| {
             !go.despawned
@@ -2148,6 +2161,54 @@ fn place_aura_with_dr(
     dr: Option<stacking::DrHit>,
     fresh_set_holder: bool,
 ) -> bool {
+    let place =
+        |ctx: &ReducerContext| insert_aura_with_dr(ctx, e, hdr, placement, dr, fresh_set_holder);
+    if !tracking_effect(e.kind, e.p1) || !selected_tracker(hdr) {
+        return place(ctx);
+    }
+    let target_guid = placement.target_guid;
+    let auras = ctx.db.game_aura();
+    let previous: std::collections::HashSet<_> = auras
+        .by_target()
+        .filter(&target_guid)
+        .filter(|a| a.spell_id != hdr.spell_id && tracking_effect(a.eff_kind, a.eff_p1))
+        .filter(|a| {
+            ctx.db
+                .game_spell()
+                .spell_id()
+                .find(a.spell_id)
+                .is_some_and(|spell| selected_tracker(&spell))
+        })
+        .map(|a| a.spell_id)
+        .collect();
+    if previous.is_empty() {
+        return place(ctx);
+    }
+    // Drop the entire holder, including Track Hidden's detection bonus. Project
+    // the tracking mask once the replacement owns its slot, never between holders.
+    let displaced = auras
+        .by_target()
+        .filter(&target_guid)
+        .filter(|a| previous.contains(&a.spell_id))
+        .collect();
+    crate::spell::tables::shed(ctx, displaced, crate::spell::tables::Shed::ReplacingTracker);
+    let applied = place(ctx);
+    // Creature/resource trackers refresh the sheet on application. Hidden
+    // tracking and a refused replacement still need to clear the old mask.
+    if !applied || e.p1 == 151 {
+        crate::spell::recompute_sheet(ctx, target_guid);
+    }
+    applied
+}
+
+fn insert_aura_with_dr(
+    ctx: &ReducerContext,
+    e: &SpellEffect,
+    hdr: &Spell,
+    placement: &AuraPlacement,
+    dr: Option<stacking::DrHit>,
+    fresh_set_holder: bool,
+) -> bool {
     let &AuraPlacement {
         caster_guid,
         target_guid,
@@ -2186,23 +2247,6 @@ fn place_aura_with_dr(
         crate::mount::dismount(ctx, target_guid);
     }
     let auras = ctx.db.game_aura();
-    if tracking_effect(e.kind, e.p1) && selected_tracker(hdr) {
-        let previous = auras
-            .by_target()
-            .filter(&target_guid)
-            .filter(|a| a.spell_id != hdr.spell_id && tracking_effect(a.eff_kind, a.eff_p1))
-            .filter(|a| {
-                ctx.db
-                    .game_spell()
-                    .spell_id()
-                    .find(a.spell_id)
-                    .is_some_and(|spell| selected_tracker(&spell))
-            })
-            .map(|a| a.spell_id)
-            .collect();
-        // Drop the entire holder, including Track Hidden's detection bonus.
-        displace_auras(ctx, target_guid, &previous);
-    }
     if super::judgement::is_seal(hdr) {
         let other_seal_spell_ids: std::collections::HashSet<u32> = auras
             .by_target()
@@ -2320,6 +2364,7 @@ fn place_aura_with_dr(
     // Refreshing refills proc charges but preserves any running internal cooldown.
     let proc = crate::spell::proc::freeze_profile(ctx, hdr, caster_guid, e.effect_index);
     let refreshing = existing.is_some();
+    let mut defer_form_slot = false;
     let aura_id = if let Some(mut a) = existing {
         let stacks = next_stacks(a.stacks, hdr.max_stacks);
         // SetStackAmount recomputes a shared stack with the original holder's caster.
@@ -2474,12 +2519,18 @@ fn place_aura_with_dr(
             }
             return false;
         };
+        // Unit::AddSpellAuraHolder applies the form (including Furor) before
+        // _AddSpellAuraHolder chooses the visible slot. The form must already be
+        // queryable while its entry spell checks the active power type.
+        defer_form_slot = e.kind == lyracore_shared::spell::taxonomy::A_SHAPESHIFT
+            && visible
+            && !existing.iter().any(|&(_, id)| id == hdr.spell_id);
         Aura {
             id: 0,
             target_guid,
             caster_guid,
             spell_id: hdr.spell_id,
-            slot,
+            slot: if defer_form_slot { u8::MAX } else { slot },
             level,
             flags: aura_flags(hdr, e.effect_index),
             applied_at: now,
@@ -2552,6 +2603,25 @@ fn place_aura_with_dr(
             crate::form::refreshed(ctx, target_guid, hdr.spell_id, form_id);
         } else {
             crate::form::entered(ctx, target_guid, hdr.spell_id, form_id);
+            if defer_form_slot {
+                if let Some(mut form) = auras.id().find(aura_id) {
+                    let occupied: Vec<_> = auras
+                        .by_target()
+                        .filter(&target_guid)
+                        .map(|a| (a.slot, a.spell_id))
+                        .collect();
+                    if let Some(slot) = pick_aura_slot(
+                        &occupied,
+                        hdr.spell_id,
+                        hdr.negative(),
+                        tracer_spell::BUFF_SLOT_COUNT,
+                        tracer_spell::AURA_SLOTS,
+                    ) {
+                        form.slot = slot;
+                        form.update(ctx);
+                    }
+                }
+            }
         }
     }
 

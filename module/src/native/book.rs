@@ -3,7 +3,7 @@ use lyracore_protocol::{
     codec,
     messages::vanilla::{opcodes::ServerOpcodeMessage, SMSG_SUPERCEDED_SPELL},
 };
-use spacetimedb::ReducerContext;
+use spacetimedb::{table, ReducerContext, Table};
 
 use crate::{
     game_world_entity,
@@ -173,32 +173,88 @@ fn proficiency_gained(ctx: &ReducerContext, guid: u64, spell: u32) {
     }
 }
 
-// The character index does not order equal keys by row id. Use the same
-// insertion order for CREATE, skill changes, and bonus-only updates.
-fn skill_rows(
-    ctx: &ReducerContext,
-    guid: u64,
-) -> std::collections::BTreeMap<u64, codec::SkillView> {
-    ctx.db
+// A world port keeps the same client descriptors even when the destination
+// remints PlayerSkill ids. A new login packs them again in skill key order.
+#[table(accessor = game_skill_slots)]
+pub struct SkillSlots {
+    #[primary_key]
+    pub character_guid: u64,
+    pub lines: Vec<u32>,
+}
+
+crate::character_owned!(delete, fn sweep_delete_game_skill_slots(ctx, character_guid) {
+    ctx.db.game_skill_slots().character_guid().delete(character_guid);
+});
+crate::character_owned!(transfer, fn sweep_transfer_game_skill_slots(ctx, character_guid, io) {
+    table = game_skill_slots,
+    primary_key = character_guid,
+});
+
+impl SkillSlots {
+    fn position(&self, line: u32) -> Option<u8> {
+        self.lines
+            .iter()
+            .position(|&stored| stored == line)
+            .map(|slot| slot as u8)
+    }
+
+    fn learn(&mut self, line: u32) -> Option<u8> {
+        if let Some(slot) = self.position(0) {
+            self.lines[usize::from(slot)] = line;
+            return Some(slot);
+        }
+        if self.lines.len() >= usize::from(idx::SKILL_SLOTS) {
+            return None;
+        }
+        self.lines.push(line);
+        Some((self.lines.len() - 1) as u8)
+    }
+}
+
+pub(crate) fn load_skill_slots(ctx: &ReducerContext, guid: u64, login: bool) {
+    let table = ctx.db.game_skill_slots();
+    if !login && table.character_guid().find(guid).is_some() {
+        return;
+    }
+    let Some(entity) = ctx.db.game_world_entity().guid().find(guid) else {
+        return;
+    };
+    // Player::_LoadSkills consumes character_skills in query order. The
+    // reference table's primary key is (guid, skill), with no ORDER BY.
+    let mut lines: Vec<_> = ctx
+        .db
         .game_player_skill()
         .by_character()
         .filter(guid)
-        .map(|row| (row.id, row.view(ctx)))
-        .collect()
+        .filter(|row| row.current != 0 && crate::skill::can_load(ctx, &entity, row.skill_line))
+        .map(|row| row.skill_line)
+        .collect();
+    lines.sort_unstable();
+    lines.dedup();
+    lines.truncate(usize::from(idx::SKILL_SLOTS));
+    table.character_guid().delete(guid);
+    table.insert(SkillSlots {
+        character_guid: guid,
+        lines,
+    });
 }
 
 pub(super) fn skills(ctx: &ReducerContext, guid: u64) -> Vec<codec::SkillView> {
-    skill_rows(ctx, guid).into_values().collect()
-}
-
-fn changed_slots<'a>(
-    before: &'a [codec::SkillSlot],
-    after: &'a [codec::SkillSlot],
-) -> impl Iterator<Item = (u8, codec::SkillSlot)> + 'a {
-    (0..before.len().max(after.len()).min(128)).filter_map(move |slot| {
-        let skill = after.get(slot).copied().unwrap_or_default();
-        (before.get(slot).copied().unwrap_or_default() != skill).then_some((slot as u8, skill))
-    })
+    let rows: std::collections::BTreeMap<_, _> = ctx
+        .db
+        .game_player_skill()
+        .by_character()
+        .filter(guid)
+        .map(|row| (row.skill_line, row.view(ctx)))
+        .collect();
+    let Some(slots) = ctx.db.game_skill_slots().character_guid().find(guid) else {
+        return rows.into_values().collect();
+    };
+    slots
+        .lines
+        .iter()
+        .map(|line| rows.get(line).copied().unwrap_or_default())
+        .collect()
 }
 
 thread_local! {
@@ -240,32 +296,50 @@ pub(crate) fn skill_changed(
     let Some(row) = current.or(previous) else {
         return;
     };
-    if !super::has_world_session(ctx, row.character_guid)
-        || previous.map(|row| (row.skill_line, row.current, row.max_rank))
-            == current.map(|row| (row.skill_line, row.current, row.max_rank))
-    {
+    if previous.map(|r| (r.current, r.max_rank)) == current.map(|r| (r.current, r.max_rank)) {
         return;
     }
-    let Some(character) = ctx.db.game_world_entity().guid().find(row.character_guid) else {
+    let table = ctx.db.game_skill_slots();
+    let Some(mut slots) = table.character_guid().find(row.character_guid) else {
         return;
     };
-    let mut stored = skill_rows(ctx, row.character_guid);
-    let learned = stored.values().copied().collect::<Vec<_>>();
-    let after = codec::skill_slot_layout(character.class(), &learned);
-    let free_primary_professions = lyracore_shared::trainer::free_primary_profession_slots(
-        learned
-            .iter()
-            .filter(|entry| lyracore_shared::trainer::is_primary_profession_line(entry.line))
-            .count(),
-    );
-    stored.remove(&row.id);
-    if let Some(old) = previous {
-        stored.insert(old.id, old.view(ctx));
+    let slot = match slots.position(row.skill_line) {
+        Some(slot) => {
+            if current.is_none() {
+                slots.lines[usize::from(slot)] = 0;
+                table.character_guid().update(slots);
+            }
+            slot
+        }
+        None if current.is_some() => {
+            let Some(slot) = slots.learn(row.skill_line) else {
+                return;
+            };
+            table.character_guid().update(slots);
+            slot
+        }
+        None => return,
+    };
+    if !super::has_world_session(ctx, row.character_guid) {
+        return;
     }
-    let before =
-        codec::skill_slot_layout(character.class(), &stored.into_values().collect::<Vec<_>>());
+    let before = previous.map(|r| r.view(ctx).slot()).unwrap_or_default();
+    let after = current.map(|r| r.view(ctx).slot()).unwrap_or_default();
+    if before == after {
+        return;
+    }
     let profession_changed = previous.is_none() != current.is_none()
         && lyracore_shared::trainer::is_primary_profession_line(row.skill_line);
+    let free_primary_professions = || {
+        lyracore_shared::trainer::free_primary_profession_slots(
+            ctx.db
+                .game_player_skill()
+                .by_character()
+                .filter(row.character_guid)
+                .filter(|r| lyracore_shared::trainer::is_primary_profession_line(r.skill_line))
+                .count(),
+        )
+    };
     let training = TRAINING.with_borrow_mut(|pending| {
         let Some((_, fields)) = pending
             .as_mut()
@@ -273,57 +347,40 @@ pub(crate) fn skill_changed(
         else {
             return false;
         };
-        for (slot, skill) in changed_slots(&before, &after) {
-            let old = before.get(usize::from(slot)).copied().unwrap_or_default();
-            codec::add_skill_change(fields, slot, old, skill);
-        }
+        codec::add_skill_change(fields, slot, before, after);
         if profession_changed {
-            fields.set_u32(idx::PLAYER_CHARACTER_POINTS2, free_primary_professions);
+            fields.set_u32(idx::PLAYER_CHARACTER_POINTS2, free_primary_professions());
         }
         true
     });
     if training {
         return;
     }
-    for (slot, skill) in changed_slots(&before, &after) {
-        if before
-            .get(usize::from(slot))
-            .is_none_or(|old| old.line == 0)
-        {
-            // Player::SetSkill fills a vacant slot without dirtying its zero bonus word.
-            let mut fields = UpdateMaskValues::new();
-            codec::add_skill_change(&mut fields, slot, codec::SkillSlot::default(), skill);
-            let (opcode, body) = codec::build_values_update_raw(row.character_guid, &fields);
-            super::send_raw_to_character(ctx, row.character_guid, opcode, body);
-        } else if let Some((opcode, body)) =
-            codec::build_skill_values(row.character_guid, slot, skill)
-        {
-            super::send_raw_to_character(ctx, row.character_guid, opcode, body);
-        }
-    }
+    let mut fields = UpdateMaskValues::new();
+    codec::add_skill_change(&mut fields, slot, before, after);
+    let (opcode, body) = codec::build_values_update_raw(row.character_guid, &fields);
+    super::send_raw_to_character(ctx, row.character_guid, opcode, body);
     if profession_changed {
         let (opcode, body) = codec::build_free_primary_professions_values(
             row.character_guid,
-            free_primary_professions,
+            free_primary_professions(),
         );
         super::send_raw_to_character(ctx, row.character_guid, opcode, body);
     }
 }
 
 pub(crate) fn skill_bonus_changed(ctx: &ReducerContext, skill: &PlayerSkill) {
-    let Some(character) = ctx.db.game_world_entity().guid().find(skill.character_guid) else {
-        return;
-    };
-    let skills = skills(ctx, skill.character_guid);
-    let slots = codec::skill_slot_layout(character.class(), &skills);
-    let Some((slot, info)) = slots
-        .into_iter()
-        .enumerate()
-        .find(|(_, info)| u32::from(info.line) == skill.skill_line)
+    let Some(slot) = ctx
+        .db
+        .game_skill_slots()
+        .character_guid()
+        .find(skill.character_guid)
+        .and_then(|slots| slots.position(skill.skill_line))
     else {
         return;
     };
-    if let Some((opcode, body)) = codec::build_skill_values(skill.character_guid, slot as u8, info)
+    if let Some((opcode, body)) =
+        codec::build_skill_values(skill.character_guid, slot, skill.view(ctx).slot())
     {
         super::send_raw_to_character(ctx, skill.character_guid, opcode, body);
     }
@@ -378,32 +435,14 @@ fn buying_fury_with_exact_change_writes_the_new_skill_and_zero_coinage_together(
 }
 
 #[test]
-fn unlearning_mining_moves_later_skills_and_clears_the_last_descriptor() {
-    let mut rows = std::collections::BTreeMap::new();
-    for (id, line) in [(5, 356), (2, 129), (4, 185), (1, 186), (3, 171)] {
-        rows.insert(
-            id,
-            codec::SkillView {
-                line,
-                current: id as u16,
-                maximum: 75,
-                temporary_bonus: 0,
-                permanent_bonus: 0,
-            },
-        );
-    }
-    let layout = |rows: &std::collections::BTreeMap<u64, codec::SkillView>| {
-        codec::skill_slot_layout(1, &rows.values().copied().collect::<Vec<_>>())
+fn learning_reuses_the_first_vacancy_without_moving_other_skills() {
+    let mut slots = SkillSlots {
+        character_guid: 1,
+        lines: vec![129, 0, 185, 0, 356],
     };
-    let mut client = layout(&rows);
-    assert_eq!(client[7].line, 186);
-    rows.remove(&1);
-    let fresh = layout(&rows);
-    let changes: Vec<_> = changed_slots(&client, &fresh).collect();
-    assert_eq!(changes.last(), Some(&(11, codec::SkillSlot::default())));
-    for (slot, skill) in changes {
-        client[usize::from(slot)] = skill;
-    }
-    assert_eq!(&client[..fresh.len()], fresh);
-    assert_eq!(client[11], codec::SkillSlot::default());
+    assert_eq!(slots.learn(186), Some(1));
+    assert_eq!(slots.learn(171), Some(3));
+    assert_eq!(slots.lines, [129, 186, 185, 171, 356]);
+    slots.lines.resize(128, 1);
+    assert_eq!(slots.learn(164), None);
 }

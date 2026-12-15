@@ -1686,7 +1686,8 @@ fn populate_instance(
                 || crate::areatrigger::darkmoon_chest(map_id, src.template_entry)
                 || !crate::game_events::spawn_shows(ctx, src.guid),
         }
-        .insert(ctx);
+        .spawn(ctx);
+        let Some(copy) = copy else { continue };
         crate::gameobject::link_copy(ctx, &copy, src.guid);
         copied += 1;
     }

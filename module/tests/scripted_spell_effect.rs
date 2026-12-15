@@ -756,12 +756,20 @@ fn raid_drains_restore_twice_the_actual_loss_except_on_self() {
     assert_eq!(power(&shard, PLAYER), 50);
 }
 
+fn summon_template(shard: &Standalone, entry: u32) {
+    shard.insert_row(
+        "game_gameobject_template",
+        &[("entry", &entry), ("type_id", &5), ("size", &1.0)],
+    );
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn wild_ice_block_is_unowned_and_placed_at_the_caster() {
     let mut shard = Standalone::start("ice-block");
     shard.publish_module();
     shard.assert_call("debug_spawn_player_entity", &["1"]);
+    summon_template(&shard, 181247);
     insert_spell(&shard, 28535, "Summon Ice Block", 0);
     insert_effect(&shard, 28535, 0, E_SCRIPTED.into(), 0, T_SELF.into(), 0);
     shard.assert_call("debug_force_cast_at", &["1", "28535", "1"]);
@@ -793,6 +801,7 @@ fn crystal_prison_replaces_only_the_creature_and_keeps_its_pose_and_caster() {
         "UPDATE game_world_entity SET simulation_indexed = false WHERE guid = {wolf}"
     ));
     let before = entity(&shard, wolf);
+    summon_template(&shard, 179644);
     insert_spell(&shard, 23019, "Crystal Prison", 0);
     shard.assert_sql(&format!(
         "UPDATE game_spell SET range_yd = 30, cast_flags = {} WHERE spell_id = 23019",
@@ -1012,6 +1021,7 @@ fn a_wild_object_is_removed_only_by_an_activation_whose_effect_mask_allows_it() 
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("debug_spawn_player_entity", &["1"]);
+    summon_template(&shard, 181247);
     world_effect(&shard, 10772, 76, 181247, P_GAMEOBJECT_ENTRY);
     world_effect(&shard, 5094001, 86, 15, P_RAW);
     shard.insert_row(
@@ -1074,6 +1084,7 @@ fn creature_casts_keep_one_pet_and_place_wild_guardian_and_object_summons() {
     world_effect(&shard, 3428, 41, TEST_WOLF_ENTRY, P_ENTRY);
     cast(3428);
     assert_eq!(wild(), before + 1);
+    summon_template(&shard, 181247);
     world_effect(&shard, 6464, 76, 181247, P_GAMEOBJECT_ENTRY);
     cast(6464);
     assert_eq!(shard.query_rows("SELECT guid FROM game_gameobject WHERE template_entry = 181247 AND despawned = false").len(),1);

@@ -257,6 +257,15 @@ fn a_cast_ranged_strike_lands_when_its_own_speed_carries_it_to_the_target() {
         "debug_cast_at",
         &[&PLAYER.to_string(), &STRIKE.to_string(), &wolf.to_string()],
     );
+    let retaliation = || {
+        standalone.query_rows(&format!(
+            "SELECT target_guid FROM game_melee_attack WHERE attacker_guid = {wolf}"
+        ))
+    };
+    assert!(
+        retaliation().is_empty(),
+        "the thrown strike has not arrived"
+    );
     standalone.assert_call("debug_advance_roll_batch", &[BEFORE_THROW_LANDS_TICKS]);
     assert_eq!(
         health(&standalone, wolf),
@@ -265,6 +274,7 @@ fn a_cast_ranged_strike_lands_when_its_own_speed_carries_it_to_the_target() {
     );
     standalone.assert_call("debug_advance_roll_batch", &[PAST_THROW_LANDING_TICKS]);
     assert!(health(&standalone, wolf) < WOLF_HEALTH, "the strike lands");
+    assert_eq!(retaliation()[0]["target_guid"], PLAYER.to_string());
 }
 
 #[test]
