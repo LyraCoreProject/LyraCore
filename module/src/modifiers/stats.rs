@@ -122,6 +122,7 @@ fn stat_value(base: u32, gear: i32, auras: impl IntoIterator<Item = AuraAmount>,
 }
 
 // vmangos `ApplyStatPercentBuffMod`: the sheet's bonus field scales the flat bonus, not the base.
+#[cfg(test)]
 fn sheet_bonus(gear: i32, auras: impl IntoIterator<Item = AuraAmount>, stat: u8) -> i32 {
     let (flat, factor) = flat_and_percent(gear, auras, stat);
     if factor == 1.0 {
@@ -130,13 +131,39 @@ fn sheet_bonus(gear: i32, auras: impl IntoIterator<Item = AuraAmount>, stat: u8)
     (flat as f32 * factor) as i32
 }
 
-/// The gear and flat aura bonus the character sheet shows beside a stat.
-pub(crate) fn sheet_stat_bonus(ctx: &ReducerContext, unit: &WorldEntity, stat: u8) -> i32 {
-    sheet_bonus(
-        crate::items::equipped_stat_bonus(ctx, unit.guid, gear_stat(stat)),
-        aura_amounts(ctx, unit.guid),
-        stat,
-    )
+/// Player.h:1506-1510 keeps signed flat contributions in separate words.
+/// Resolve competing modifiers before splitting by sign.
+pub(crate) fn sheet_stat_bonuses(ctx: &ReducerContext, unit: &WorldEntity) -> ([i32; 5], [i32; 5]) {
+    let mut negative = crate::items::stat_penalties(ctx, unit.guid, SHEET_STATS.map(gear_stat));
+    let auras: Vec<_> = aura_amounts(ctx, unit.guid).collect();
+    let mut net = [0; 5];
+    for (i, stat) in SHEET_STATS.into_iter().enumerate() {
+        let gear = crate::items::equipped_stat_bonus(ctx, unit.guid, gear_stat(stat));
+        let mut positive = gear.saturating_sub(negative[i]);
+        let mut factor = 1.0;
+        for aura in super::applied_modifiers(
+            auras
+                .iter()
+                .copied()
+                .filter(|a| names_stat(a.parameter, stat)),
+            |a| *a,
+        ) {
+            match aura.kind {
+                A_MOD_STAT if aura.total() < 0 => {
+                    negative[i] = negative[i].saturating_add(aura.total())
+                }
+                A_MOD_STAT => positive = positive.saturating_add(aura.total()),
+                A_MOD_STAT_PCT => factor *= super::percent_factor(aura.total()),
+                _ => {}
+            }
+        }
+        if factor != 1.0 {
+            positive = (positive as f32 * factor) as i32;
+            negative[i] = (negative[i] as f32 * factor) as i32;
+        }
+        net[i] = positive.saturating_add(negative[i]);
+    }
+    (net, negative)
 }
 
 pub(super) fn moves_agility(kind: u8, parameter: i32) -> bool {
