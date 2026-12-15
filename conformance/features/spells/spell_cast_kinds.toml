@@ -3217,38 +3217,37 @@ path = "importer/src/world_import_spellmeta.rs"
 function = "source_metadata_selects_builds_derives_missing_ranks_and_uses_the_active_proc_mask"
 rung = "unit"
 
-[[known_gaps]]
-description = "Restless Strength grants all 20 stacks but its dummy holder never spends one on a successful weapon attack."
-path = "module/src/spell/proc.rs"
-symbol = "takes_part"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp#L692-L697"
+[[tests]]
+path = "module/tests/aura_charges/item_procs.rs"
+function = "the_two_zandalarian_trinkets_spend_only_the_stack_for_the_qualifying_event"
+rung = "durable_module"
 
-[[known_gaps]]
-description = "Unstable Power never spends its damage and healing stacks at the end of a qualifying cast."
-path = "module/src/spell/proc.rs"
-symbol = "cast_end"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp#L1870-L1918"
+[[tests]]
+path = "module/tests/aura_charges/item_procs.rs"
+function = "a_scripted_trinket_proc_with_no_visual_still_consumes_a_stack"
+rung = "durable_module"
 
-[[known_gaps]]
-description = "The fatal blow never raises the kill event on its dealer. Spinal Reaper cannot restore power on honor or experience targets."
-path = "module/src/combat/death.rs"
-symbol = "kill_creature_with_attribution"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp#L1102-L1104"
+[[tests]]
+path = "module/tests/aura_charges/item_procs.rs"
+function = "spinal_reaper_rewards_only_eligible_fatal_blows_and_respects_its_cooldown"
+rung = "durable_module"
 
-[[known_gaps]]
-description = "The zero-visual dummy filter also skips scripted effects. Brittle Armor and Mercurial Shield retain their stacks and six Rockbiter weapon procs lose their threat."
-path = "module/src/spell/proc.rs"
-symbol = "placeholder"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp#L4548-L4560"
+[[tests]]
+path = "module/tests/aura_charges/item_procs.rs"
+function = "a_temporary_rockbiter_enchant_grants_both_effects_and_expires_without_removing_other_bonuses"
+rung = "durable_module"
 
-[[known_gaps]]
-description = "Enchant equip spells lose effects outside the direct item stat columns. This drops 311 effects on 255 spells, including attack power, skill bonuses, haste, absorption and the Rockbiter proc. Mixed enchants must retain their flat stats exactly once."
-path = "module/src/items/equip.rs"
-symbol = "reconcile_item"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L11781-L11791"
+[[tests]]
+path = "module/tests/chance_on_hit.rs"
+function = "an_on_hit_spell_starts_the_item_category_once_without_blocking_another_proc"
+rung = "durable_module"
 
-[[known_gaps]]
-description = "Triggered item casts and newly equipped spells omit their spell and category cooldowns. Seven on-hit slots and one equip slot have timers in build 5875, including Dragon's Call and Glaive of the Defender."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "cast_triggered_with_item_entry"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L3987-L3998"
+[[tests]]
+path = "module/tests/random_properties.rs"
+function = "a_property_grants_both_attack_power_auras_only_while_worn_and_the_equip_category_starts_once"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/random_properties.rs"
+function = "secondary_creation_keeps_the_property_and_stores_at_most_one_stack"
+rung = "durable_module"
