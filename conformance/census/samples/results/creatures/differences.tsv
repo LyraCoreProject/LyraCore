@@ -1,0 +1,1438 @@
+draw	entry	difference	step	stream	packet	opcode	field	check	reference	core	detail
+1	8596	1	pressure	malformed	65	482	packet	packet_decode	—	482	declared packet could not be decoded
+1	8596	2	pressure	malformed	72	482	packet	packet_decode	—	482	declared packet could not be decoded
+1	8596	3	pressure	malformed	80	482	packet	packet_decode	—	482	declared packet could not be decoded
+1	8596	4	aggro	attack	0	323	packet	extra_packet	—	323	packets must align by opcode and mapped subject GUID in stream order
+1	8596	5	aggro	combat	0	781	packet	extra_packet	—	781	packets must align by opcode and mapped subject GUID in stream order
+1	8596	6	aggro	death	0	221	packet	extra_packet	—	221	packets must align by opcode and mapped subject GUID in stream order
+1	8596	7	aggro	reaction	0	316	packet	extra_packet	—	316	packets must align by opcode and mapped subject GUID in stream order
+1	8596	8	aggro	swings	0	330	damage	exact_field	87	82	field type and value must match
+1	8596	9	aggro	swings	0	330	subdamage	exact_field	87	82	field type and value must match
+1	8596	10	aggro	swings	0	330	subdamage_float	exact_field	87.0	82.0	field type and value must match
+1	8596	11	aggro	swings	1	330	damage	exact_field	94	99	field type and value must match
+1	8596	12	aggro	swings	1	330	subdamage	exact_field	94	99	field type and value must match
+1	8596	13	aggro	swings	1	330	subdamage_float	exact_field	94.0	99.0	field type and value must match
+1	8596	14	aggro	values	0	169	objects.0.values.field_16	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	15	aggro	values	0	169	objects.0.values.field_17	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	16	aggro	values	0	169	objects.0.values.field_22	exact_field	1571	1576	field type and value must match
+1	8596	17	aggro	values	0	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	18	aggro	values	1	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	19	aggro	values	0	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+1	8596	20	aggro	values	1	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+1	8596	21	aggro	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	22	aggro	values	1	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	23	aggro	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	24	aggro	values	1	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	25	aggro	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	26	aggro	values	1	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	27	pressure	damage	0	592	damage	exact_field	373	371	field type and value must match
+1	8596	28	pressure	swings	0	330	damage	exact_field	117	90	field type and value must match
+1	8596	29	pressure	swings	0	330	subdamage	exact_field	117	90	field type and value must match
+1	8596	30	pressure	swings	0	330	subdamage_float	exact_field	117.0	90.0	field type and value must match
+1	8596	31	pressure	swings	1	330	damage	exact_field	87	109	field type and value must match
+1	8596	32	pressure	swings	1	330	subdamage	exact_field	87	109	field type and value must match
+1	8596	33	pressure	swings	1	330	subdamage_float	exact_field	87.0	109.0	field type and value must match
+1	8596	34	pressure	swings	2	330	damage	exact_field	146	117	field type and value must match
+1	8596	35	pressure	swings	2	330	hit_info	exact_field	386	33026	field type and value must match
+1	8596	36	pressure	swings	2	330	subdamage	exact_field	146	117	field type and value must match
+1	8596	37	pressure	swings	2	330	subdamage_float	exact_field	146.0	117.0	field type and value must match
+1	8596	38	pressure	swings	3	330	damage	exact_field	94	91	field type and value must match
+1	8596	39	pressure	swings	3	330	subdamage	exact_field	94	91	field type and value must match
+1	8596	40	pressure	swings	3	330	subdamage_float	exact_field	94.0	91.0	field type and value must match
+1	8596	41	pressure	swings	4	330	damage	exact_field	87	150	field type and value must match
+1	8596	42	pressure	swings	4	330	hit_info	exact_field	33026	386	field type and value must match
+1	8596	43	pressure	swings	4	330	subdamage	exact_field	87	150	field type and value must match
+1	8596	44	pressure	swings	4	330	subdamage_float	exact_field	87.0	150.0	field type and value must match
+1	8596	45	pressure	values	1	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	46	pressure	values	0	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+1	8596	47	pressure	values	0	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+1	8596	48	pressure	values	0	169	objects.0.values.field_22	exact_field	1360	1387	field type and value must match
+1	8596	49	pressure	values	1	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	50	pressure	values	1	169	objects.0.values.field_22	exact_field	1273	1161	field type and value must match
+1	8596	51	pressure	values	2	169	objects.0.values.field_22	exact_field	1127	1070	field type and value must match
+1	8596	52	pressure	values	4	169	objects.0.values.field_22	exact_field	1033	920	field type and value must match
+1	8596	53	pressure	values	5	169	objects.0.values.field_22	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+1	8596	54	pressure	values	0	169	objects.0.values.field_23	exact_field	2402	2401	field type and value must match
+1	8596	55	pressure	values	1	169	objects.0.values.field_23	exact_field	2440	2438	field type and value must match
+1	8596	56	pressure	values	2	169	objects.0.values.field_23	exact_field	2125	2123	field type and value must match
+1	8596	57	pressure	values	1	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	58	pressure	values	5	169	objects.0.values.field_28	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+1	8596	59	pressure	values	0	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+1	8596	60	pressure	values	1	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+1	8596	61	pressure	values	2	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+1	8596	62	pressure	values	3	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+1	8596	63	pressure	values	4	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+1	8596	64	pressure	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	65	pressure	values	1	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	66	pressure	values	2	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	67	pressure	values	3	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	68	pressure	values	4	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	69	pressure	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	70	pressure	values	1	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	71	pressure	values	2	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	72	pressure	values	3	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	73	pressure	values	4	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	74	pressure	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	75	pressure	values	1	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	76	pressure	values	2	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	77	pressure	values	3	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	78	pressure	values	4	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	79	death	death	3	501	packet	missing_packet	501	—	packets must align by opcode and mapped subject GUID in stream order
+1	8596	80	death	attack	0	323	packet	extra_packet	—	323	packets must align by opcode and mapped subject GUID in stream order
+1	8596	81	death	death	0	782	packet	missing_packet	782	—	packets must align by opcode and mapped subject GUID in stream order
+1	8596	82	death	reaction	0	316	packet	extra_packet	—	316	packets must align by opcode and mapped subject GUID in stream order
+1	8596	83	death	stop	0	324	dead	exact_field	1	0	field type and value must match
+1	8596	84	death	stop	1	324	packet	missing_packet	324	—	packets must align by opcode and mapped subject GUID in stream order
+1	8596	85	death	stop	1	324	packet	extra_packet	—	324	packets must align by opcode and mapped subject GUID in stream order
+1	8596	86	death	values	0	169	objects.0.values.field_143	exact_field	13	8	field type and value must match
+1	8596	87	death	values	1	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	88	death	values	1	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+1	8596	89	death	values	1	169	objects.0.values.field_16	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	90	death	values	1	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+1	8596	91	death	values	1	169	objects.0.values.field_17	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	92	death	values	1	169	objects.0.values.field_22	exact_field	961	934	field type and value must match
+1	8596	93	death	values	0	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+1	8596	94	death	values	1	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+1	8596	95	loot	loot	0	352	items.0	list_shape	"{""count"":1,""display"":25466,""entry"":12203,""random_property"":0,""slot"":0,""slot_type"":0,""unknown"":0}"	—	list item is missing or extra
+1	8596	96	loot	values	0	169	objects.0.values.field_22	exact_field	976	949	field type and value must match
+1	8596	97	loot	values	0	169	objects.0.values.field_23	exact_field	2163	2160	field type and value must match
+1	8596	98	loot	values	0	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+1	8596	99	release	release	0	353	packet	missing_packet	353	—	packets must align by opcode and mapped subject GUID in stream order
+1	8596	100	release	values	0	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+2	1412	1	release	release			packet	checkpoint_replies	[353]	[]	reply opcodes must match the scenario in order and multiplicity
+2	1412	2	aggro	combat	0	781	packet	missing_packet	781	—	packets must align by opcode and mapped subject GUID in stream order
+2	1412	3	aggro	death	0	221	packet	missing_packet	221	—	packets must align by opcode and mapped subject GUID in stream order
+2	1412	4	aggro	death	1	221	destination.x	exact_field	15402.0654296875	15430.0	field type and value must match
+2	1412	5	aggro	death	1	221	destination.y	exact_field	2404.059326171875	2400.0	field type and value must match
+2	1412	6	aggro	death	1	221	duration	time_tolerance	694	4666	time exceeds the configured millisecond tolerance
+2	1412	7	aggro	death	1	221	position.x	exact_field	15402.748046875	15402.0	field type and value must match
+2	1412	8	aggro	death	1	221	position.y	exact_field	2399.954345703125	2400.0	field type and value must match
+2	1412	9	aggro	death	1	221	spline_id	exact_field	14126	408704476	field type and value must match
+2	1412	10	aggro	death	2	221	packet	missing_packet	221	—	packets must align by opcode and mapped subject GUID in stream order
+2	1412	11	observe	death	0	221	destination.x	exact_field	15397.5771484375	15458.0	field type and value must match
+2	1412	12	observe	death	0	221	destination.y	exact_field	2401.385986328125	2400.0	field type and value must match
+2	1412	13	observe	death	0	221	duration	time_tolerance	658	4666	time exceeds the configured millisecond tolerance
+2	1412	14	observe	death	0	221	position.x	exact_field	15400.927734375	15430.0	field type and value must match
+2	1412	15	observe	death	0	221	position.y	exact_field	2399.30712890625	2400.0	field type and value must match
+2	1412	16	observe	death	0	221	spline_id	exact_field	14615	408709476	field type and value must match
+2	1412	17	observe	death	1	221	packet	missing_packet	221	—	packets must align by opcode and mapped subject GUID in stream order
+2	1412	18	observe	death	2	221	packet	missing_packet	221	—	packets must align by opcode and mapped subject GUID in stream order
+2	1412	19	observe	death	3	221	packet	missing_packet	221	—	packets must align by opcode and mapped subject GUID in stream order
+2	1412	20	death	death	3	501	packet	missing_packet	501	—	packets must align by opcode and mapped subject GUID in stream order
+2	1412	21	death	death	0	782	packet	missing_packet	782	—	packets must align by opcode and mapped subject GUID in stream order
+2	1412	22	death	death	0	221	packet	extra_packet	—	221	packets must align by opcode and mapped subject GUID in stream order
+2	1412	23	death	values	1	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+2	1412	24	death	values	2	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+2	1412	25	death	values	3	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+2	1412	26	death	values	0	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+2	1412	27	death	values	1	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	1	pressure	malformed	60	482	packet	packet_decode	—	482	declared packet could not be decoded
+3	7037	2	pressure	malformed	67	482	packet	packet_decode	—	482	declared packet could not be decoded
+3	7037	3	aggro	attack	0	323	packet	extra_packet	—	323	packets must align by opcode and mapped subject GUID in stream order
+3	7037	4	aggro	combat	0	781	packet	extra_packet	—	781	packets must align by opcode and mapped subject GUID in stream order
+3	7037	5	aggro	death	0	221	packet	extra_packet	—	221	packets must align by opcode and mapped subject GUID in stream order
+3	7037	6	aggro	op_259	0	259	packet	extra_packet	—	259	packets must align by opcode and mapped subject GUID in stream order
+3	7037	7	aggro	op_306	1	306	packet	missing_packet	306	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	8	aggro	reaction	0	316	packet	extra_packet	—	316	packets must align by opcode and mapped subject GUID in stream order
+3	7037	9	aggro	swings	0	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+3	7037	10	aggro	values	0	169	objects.0.values.field_16	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	11	aggro	values	0	169	objects.0.values.field_17	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	12	aggro	values	0	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	13	aggro	values	0	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	14	aggro	values	0	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	15	aggro	values	1	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	16	aggro	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	17	aggro	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	18	aggro	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	19	pressure	damage	0	592	packet	missing_packet	592	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	20	pressure	damage	1	592	damage	exact_field	570	402	field type and value must match
+3	7037	21	pressure	damage	1	592	hit_info	exact_field	2	0	field type and value must match
+3	7037	22	pressure	damage	2	592	packet	missing_packet	592	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	23	pressure	damage	3	592	packet	missing_packet	592	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	24	pressure	damage	4	592	packet	missing_packet	592	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	25	pressure	damage	5	592	packet	missing_packet	592	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	26	pressure	duration	0	311	packet	missing_packet	311	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	27	pressure	duration	1	311	packet	missing_packet	311	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	28	pressure	duration	2	311	packet	missing_packet	311	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	29	pressure	duration	3	311	packet	missing_packet	311	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	30	pressure	op_259	0	259	packet	extra_packet	—	259	packets must align by opcode and mapped subject GUID in stream order
+3	7037	31	pressure	op_305	1	305	packet	missing_packet	305	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	32	pressure	op_305	2	305	packet	missing_packet	305	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	33	pressure	op_305	4	305	packet	missing_packet	305	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	34	pressure	op_305	5	305	packet	missing_packet	305	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	35	pressure	op_306	0	306	packet	missing_packet	306	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	36	pressure	op_306	2	306	packet	missing_packet	306	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	37	pressure	op_306	3	306	hits.0	list_shape	3	—	list item is missing or extra
+3	7037	38	pressure	op_306	4	306	packet	missing_packet	306	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	39	pressure	op_306	5	306	packet	missing_packet	306	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	40	pressure	op_482	1	482	packet	extra_packet	—	482	packets must align by opcode and mapped subject GUID in stream order
+3	7037	41	pressure	swings	0	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+3	7037	42	pressure	swings	1	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+3	7037	43	pressure	swings	2	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+3	7037	44	pressure	swings	3	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+3	7037	45	pressure	swings	4	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+3	7037	46	pressure	swings	5	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+3	7037	47	pressure	swings	6	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+3	7037	48	pressure	swings	7	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+3	7037	49	pressure	values	0	169	objects.0.values.field_109	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	50	pressure	values	0	169	objects.0.values.field_121	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	51	pressure	values	1	169	objects.0.values.field_121	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	52	pressure	values	1	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	53	pressure	values	0	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	54	pressure	values	0	169	objects.0.values.field_16	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	55	pressure	values	1	169	objects.0.values.field_16	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	56	pressure	values	0	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	57	pressure	values	0	169	objects.0.values.field_17	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	58	pressure	values	1	169	objects.0.values.field_17	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	59	pressure	values	0	169	objects.0.values.field_22	exact_field	1553	1391	field type and value must match
+3	7037	60	pressure	values	1	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	61	pressure	values	2	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	62	pressure	values	1	169	objects.0.values.field_22	exact_field	82	87	field type and value must match
+3	7037	63	pressure	values	4	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	64	pressure	values	5	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	65	pressure	values	2	169	objects.0.values.field_22	exact_field	1394	783	field type and value must match
+3	7037	66	pressure	values	3	169	objects.0.values.field_22	exact_field	1077	668	field type and value must match
+3	7037	67	pressure	values	4	169	objects.0.values.field_22	exact_field	864	560	field type and value must match
+3	7037	68	pressure	values	0	169	objects.0.values.field_23	exact_field	2402	2401	field type and value must match
+3	7037	69	pressure	values	1	169	objects.0.values.field_23	exact_field	2087	2086	field type and value must match
+3	7037	70	pressure	values	2	169	objects.0.values.field_23	exact_field	2125	2123	field type and value must match
+3	7037	71	pressure	values	3	169	objects.0.values.field_23	exact_field	2163	2160	field type and value must match
+3	7037	72	pressure	values	4	169	objects.0.values.field_23	exact_field	2201	2197	field type and value must match
+3	7037	73	pressure	values	5	169	objects.0.values.field_23	exact_field	2239	2234	field type and value must match
+3	7037	74	pressure	values	1	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	75	pressure	values	2	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	76	pressure	values	4	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	77	pressure	values	5	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	78	pressure	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	79	pressure	values	1	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	80	pressure	values	2	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	81	pressure	values	3	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	82	pressure	values	4	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	83	pressure	values	5	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	84	pressure	values	6	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	85	pressure	values	7	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	86	pressure	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	87	pressure	values	1	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	88	pressure	values	2	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	89	pressure	values	3	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	90	pressure	values	4	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	91	pressure	values	5	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	92	pressure	values	6	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	93	pressure	values	7	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	94	pressure	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	95	pressure	values	1	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	96	pressure	values	2	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	97	pressure	values	3	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	98	pressure	values	4	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	99	pressure	values	5	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	100	pressure	values	6	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	101	pressure	values	7	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	102	pressure	values	0	169	objects.0.values.field_79	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	103	pressure	values	0	169	objects.0.values.field_99	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	104	death	death	3	501	packet	missing_packet	501	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	105	death	attack	0	323	packet	extra_packet	—	323	packets must align by opcode and mapped subject GUID in stream order
+3	7037	106	death	death	0	782	packet	missing_packet	782	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	107	death	reaction	0	316	packet	extra_packet	—	316	packets must align by opcode and mapped subject GUID in stream order
+3	7037	108	death	stop	0	324	dead	exact_field	1	0	field type and value must match
+3	7037	109	death	stop	1	324	packet	missing_packet	324	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	110	death	stop	1	324	packet	extra_packet	—	324	packets must align by opcode and mapped subject GUID in stream order
+3	7037	111	death	values	0	169	objects.0.values.field_121	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	112	death	values	0	169	objects.0.values.field_143	exact_field	13	8	field type and value must match
+3	7037	113	death	values	1	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	114	death	values	1	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	115	death	values	1	169	objects.0.values.field_16	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	116	death	values	1	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	117	death	values	1	169	objects.0.values.field_17	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	118	death	values	1	169	objects.0.values.field_22	exact_field	599	574	field type and value must match
+3	7037	119	death	values	0	169	objects.0.values.field_23	exact_field	2277	2271	field type and value must match
+3	7037	120	death	values	0	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+3	7037	121	death	values	1	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+3	7037	122	loot	loot	0	352	gold	exact_field	138	167	field type and value must match
+3	7037	123	loot	values	0	169	objects.0.values.field_22	exact_field	614	589	field type and value must match
+3	7037	124	loot	values	0	169	objects.0.values.field_23	exact_field	2315	2308	field type and value must match
+5	5286	1	pressure	malformed	57	482	packet	packet_decode	—	482	declared packet could not be decoded
+5	5286	2	pressure	malformed	65	482	packet	packet_decode	—	482	declared packet could not be decoded
+5	5286	3	aggro	swings	0	330	damage	exact_field	63	66	field type and value must match
+5	5286	4	aggro	swings	0	330	subdamage	exact_field	63	66	field type and value must match
+5	5286	5	aggro	swings	0	330	subdamage_float	exact_field	63.0	66.0	field type and value must match
+5	5286	6	aggro	values	0	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+5	5286	7	aggro	values	0	169	objects.0.values.field_22	exact_field	961	858	field type and value must match
+5	5286	8	aggro	values	0	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+5	5286	9	aggro	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+5	5286	10	aggro	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+5	5286	11	aggro	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+5	5286	12	pressure	damage	0	592	damage	exact_field	230	213	field type and value must match
+5	5286	13	pressure	swings	0	330	damage	exact_field	96	66	field type and value must match
+5	5286	14	pressure	swings	0	330	hit_info	exact_field	386	33026	field type and value must match
+5	5286	15	pressure	swings	0	330	subdamage	exact_field	96	66	field type and value must match
+5	5286	16	pressure	swings	0	330	subdamage_float	exact_field	96.0	66.0	field type and value must match
+5	5286	17	pressure	swings	1	330	damage	exact_field	57	67	field type and value must match
+5	5286	18	pressure	swings	1	330	subdamage	exact_field	57	67	field type and value must match
+5	5286	19	pressure	swings	1	330	subdamage_float	exact_field	57.0	67.0	field type and value must match
+5	5286	20	pressure	swings	2	330	damage	exact_field	70	66	field type and value must match
+5	5286	21	pressure	swings	2	330	subdamage	exact_field	70	66	field type and value must match
+5	5286	22	pressure	swings	2	330	subdamage_float	exact_field	70.0	66.0	field type and value must match
+5	5286	23	pressure	swings	3	330	damage	exact_field	55	82	field type and value must match
+5	5286	24	pressure	swings	3	330	hit_info	exact_field	33026	386	field type and value must match
+5	5286	25	pressure	swings	3	330	subdamage	exact_field	55	82	field type and value must match
+5	5286	26	pressure	swings	3	330	subdamage_float	exact_field	55.0	82.0	field type and value must match
+5	5286	27	pressure	values	0	169	objects.0.values.field_143	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+5	5286	28	pressure	values	0	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+5	5286	29	pressure	values	0	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+5	5286	30	pressure	values	0	169	objects.0.values.field_22	exact_field	865	792	field type and value must match
+5	5286	31	pressure	values	1	169	objects.0.values.field_22	exact_field	808	725	field type and value must match
+5	5286	32	pressure	values	2	169	objects.0.values.field_22	exact_field	87	88	field type and value must match
+5	5286	33	pressure	values	3	169	objects.0.values.field_22	exact_field	738	659	field type and value must match
+5	5286	34	pressure	values	4	169	objects.0.values.field_22	exact_field	683	577	field type and value must match
+5	5286	35	pressure	values	0	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+5	5286	36	pressure	values	1	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+5	5286	37	pressure	values	2	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+5	5286	38	pressure	values	3	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+5	5286	39	pressure	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+5	5286	40	pressure	values	1	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+5	5286	41	pressure	values	2	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+5	5286	42	pressure	values	3	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+5	5286	43	pressure	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+5	5286	44	pressure	values	1	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+5	5286	45	pressure	values	2	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+5	5286	46	pressure	values	3	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+5	5286	47	pressure	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+5	5286	48	pressure	values	1	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+5	5286	49	pressure	values	2	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+5	5286	50	pressure	values	3	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+5	5286	51	death	death	3	501	packet	missing_packet	501	—	packets must align by opcode and mapped subject GUID in stream order
+5	5286	52	death	death	4	464	base_xp	exact_field	220	200	field type and value must match
+5	5286	53	death	death	4	464	xp	exact_field	220	200	field type and value must match
+5	5286	54	death	attack	0	323	packet	extra_packet	—	323	packets must align by opcode and mapped subject GUID in stream order
+5	5286	55	death	death	0	782	packet	missing_packet	782	—	packets must align by opcode and mapped subject GUID in stream order
+5	5286	56	death	reaction	0	316	packet	extra_packet	—	316	packets must align by opcode and mapped subject GUID in stream order
+5	5286	57	death	stop	0	324	dead	exact_field	1	0	field type and value must match
+5	5286	58	death	stop	1	324	packet	missing_packet	324	—	packets must align by opcode and mapped subject GUID in stream order
+5	5286	59	death	stop	1	324	packet	extra_packet	—	324	packets must align by opcode and mapped subject GUID in stream order
+5	5286	60	death	values	0	169	objects.0.values.field_143	exact_field	13	12	field type and value must match
+5	5286	61	death	values	1	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+5	5286	62	death	values	2	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+5	5286	63	death	values	1	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+5	5286	64	death	values	1	169	objects.0.values.field_16	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+5	5286	65	death	values	1	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+5	5286	66	death	values	1	169	objects.0.values.field_17	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+5	5286	67	death	values	1	169	objects.0.values.field_22	exact_field	695	589	field type and value must match
+5	5286	68	death	values	0	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+5	5286	69	death	values	1	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+5	5286	70	death	values	0	169	objects.0.values.field_716	exact_field	220	200	field type and value must match
+5	5286	71	loot	loot	0	352	items.1	list_shape	"{""count"":1,""display"":25466,""entry"":12203,""random_property"":0,""slot"":1,""slot_type"":0,""unknown"":0}"	—	list item is missing or extra
+5	5286	72	loot	values	0	169	objects.0.values.field_22	exact_field	707	601	field type and value must match
+6	1224	1	pressure	malformed	50	482	packet	packet_decode	—	482	declared packet could not be decoded
+6	1224	2	pressure	malformed	60	482	packet	packet_decode	—	482	declared packet could not be decoded
+6	1224	3	aggro	attack	0	323	packet	missing_packet	323	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	4	aggro	combat	0	781	packet	missing_packet	781	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	5	aggro	death	0	221	packet	missing_packet	221	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	6	aggro	reaction	0	316	packet	missing_packet	316	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	7	aggro	swings	0	330	damage	exact_field	28	36	field type and value must match
+6	1224	8	aggro	swings	0	330	subdamage	exact_field	28	36	field type and value must match
+6	1224	9	aggro	swings	0	330	subdamage_float	exact_field	28.0	36.0	field type and value must match
+6	1224	10	aggro	values	0	169	objects.0.values.field_1107	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	11	aggro	values	0	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+6	1224	12	aggro	values	0	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	13	aggro	values	0	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	14	aggro	values	0	169	objects.0.values.field_22	exact_field	355	304	field type and value must match
+6	1224	15	aggro	values	0	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	16	aggro	values	1	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	17	aggro	values	0	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	18	pressure	damage	0	592	damage	exact_field	90	88	field type and value must match
+6	1224	19	pressure	swings	0	330	damage	exact_field	28	37	field type and value must match
+6	1224	20	pressure	swings	0	330	subdamage	exact_field	28	37	field type and value must match
+6	1224	21	pressure	swings	0	330	subdamage_float	exact_field	28.0	37.0	field type and value must match
+6	1224	22	pressure	swings	1	330	damage	exact_field	33	25	field type and value must match
+6	1224	23	pressure	swings	1	330	subdamage	exact_field	33	25	field type and value must match
+6	1224	24	pressure	swings	1	330	subdamage_float	exact_field	33.0	25.0	field type and value must match
+6	1224	25	pressure	swings	2	330	damage	exact_field	31	34	field type and value must match
+6	1224	26	pressure	swings	2	330	subdamage	exact_field	31	34	field type and value must match
+6	1224	27	pressure	swings	2	330	subdamage_float	exact_field	31.0	34.0	field type and value must match
+6	1224	28	pressure	values	0	169	objects.0.values.field_1107	exact_field	1057300160	1056293536	field type and value must match
+6	1224	29	pressure	values	1	169	objects.0.values.field_1107	exact_field	1057971248	1054951344	field type and value must match
+6	1224	30	pressure	values	2	169	objects.0.values.field_1107	exact_field	1058642336	1057300160	field type and value must match
+6	1224	31	pressure	values	3	169	objects.0.values.field_1107	exact_field	1059313424	1054951344	field type and value must match
+6	1224	32	pressure	values	0	169	objects.0.values.field_143	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	33	pressure	values	0	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	34	pressure	values	0	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	35	pressure	values	0	169	objects.0.values.field_22	exact_field	327	267	field type and value must match
+6	1224	36	pressure	values	1	169	objects.0.values.field_22	exact_field	294	242	field type and value must match
+6	1224	37	pressure	values	2	169	objects.0.values.field_22	exact_field	79	80	field type and value must match
+6	1224	38	pressure	values	3	169	objects.0.values.field_22	exact_field	263	208	field type and value must match
+6	1224	39	pressure	values	4	169	objects.0.values.field_22	exact_field	230	175	field type and value must match
+6	1224	40	pressure	values	0	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	41	pressure	values	1	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	42	pressure	values	2	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	43	pressure	values	3	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	44	pressure	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+6	1224	45	pressure	values	1	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+6	1224	46	pressure	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+6	1224	47	pressure	values	1	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+6	1224	48	pressure	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+6	1224	49	pressure	values	1	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+6	1224	50	death	death	3	501	packet	missing_packet	501	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	51	death	attack	0	323	packet	extra_packet	—	323	packets must align by opcode and mapped subject GUID in stream order
+6	1224	52	death	death	0	782	packet	missing_packet	782	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	53	death	reaction	0	316	packet	extra_packet	—	316	packets must align by opcode and mapped subject GUID in stream order
+6	1224	54	death	stop	0	324	dead	exact_field	1	0	field type and value must match
+6	1224	55	death	stop	1	324	packet	missing_packet	324	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	56	death	stop	1	324	packet	extra_packet	—	324	packets must align by opcode and mapped subject GUID in stream order
+6	1224	57	death	values	0	169	objects.0.values.field_143	exact_field	13	12	field type and value must match
+6	1224	58	death	values	1	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+6	1224	59	death	values	2	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+6	1224	60	death	values	1	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	61	death	values	1	169	objects.0.values.field_16	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+6	1224	62	death	values	1	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	63	death	values	1	169	objects.0.values.field_17	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+6	1224	64	death	values	1	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+6	1224	65	death	values	1	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+6	1224	66	death	values	0	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	67	death	values	1	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+6	1224	68	loot	loot	0	352	items.0	list_shape	"{""count"":1,""display"":7177,""entry"":5523,""random_property"":0,""slot"":0,""slot_type"":0,""unknown"":0}"	—	list item is missing or extra
+6	1224	69	loot	values	0	169	objects.0.values.field_22	exact_field	237	189	field type and value must match
+6	1224	70	loot	values	0	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	71	release	release	0	353	packet	missing_packet	353	—	packets must align by opcode and mapped subject GUID in stream order
+6	1224	72	release	values	0	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+8	3114	1	pressure	malformed	59	482	packet	packet_decode	—	482	declared packet could not be decoded
+8	3114	2	pressure	malformed	64	482	packet	packet_decode	—	482	declared packet could not be decoded
+8	3114	3	aggro	op_305	1	305	targets.flags	exact_field	2	0	field type and value must match
+8	3114	4	aggro	op_305	1	305	targets.unit	field_shape	17379391014267298570	—	field is missing or extra
+8	3114	5	aggro	op_306	0	306	hits.0	list_shape	17379391014267298570	—	list item is missing or extra
+8	3114	6	aggro	op_306	0	306	misses.0	list_shape	—	"{""guid"":17379391014266994689,""reason"":2}"	list item is missing or extra
+8	3114	7	aggro	op_306	1	306	targets.flags	exact_field	2	0	field type and value must match
+8	3114	8	aggro	op_306	1	306	targets.unit	field_shape	17379391014267298570	—	field is missing or extra
+8	3114	9	aggro	swings	0	330	damage	exact_field	7	13	field type and value must match
+8	3114	10	aggro	swings	0	330	subdamage	exact_field	7	13	field type and value must match
+8	3114	11	aggro	swings	0	330	subdamage_float	exact_field	7.0	13.0	field type and value must match
+8	3114	12	aggro	values	0	169	objects.0.values.field_109	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+8	3114	13	aggro	values	0	169	objects.0.values.field_22	exact_field	211	184	field type and value must match
+8	3114	14	aggro	values	0	169	objects.0.values.field_79	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+8	3114	15	aggro	values	0	169	objects.0.values.field_99	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+8	3114	16	pressure	damage	0	592	damage	exact_field	55	52	field type and value must match
+8	3114	17	pressure	swings	0	330	damage	exact_field	9	12	field type and value must match
+8	3114	18	pressure	swings	0	330	hit_info	exact_field	33026	258	field type and value must match
+8	3114	19	pressure	swings	0	330	subdamage	exact_field	9	12	field type and value must match
+8	3114	20	pressure	swings	0	330	subdamage_float	exact_field	9.0	12.0	field type and value must match
+8	3114	21	pressure	swings	1	330	damage	exact_field	10	14	field type and value must match
+8	3114	22	pressure	swings	1	330	hit_info	exact_field	33026	258	field type and value must match
+8	3114	23	pressure	swings	1	330	subdamage	exact_field	10	14	field type and value must match
+8	3114	24	pressure	swings	1	330	subdamage_float	exact_field	10.0	14.0	field type and value must match
+8	3114	25	pressure	swings	2	330	damage	exact_field	7	16	field type and value must match
+8	3114	26	pressure	swings	2	330	hit_info	exact_field	258	33026	field type and value must match
+8	3114	27	pressure	swings	2	330	subdamage	exact_field	7	16	field type and value must match
+8	3114	28	pressure	swings	2	330	subdamage_float	exact_field	7.0	16.0	field type and value must match
+8	3114	29	pressure	swings	3	330	damage	exact_field	0	19	field type and value must match
+8	3114	30	pressure	swings	3	330	hit_info	exact_field	258	33026	field type and value must match
+8	3114	31	pressure	swings	3	330	subdamage	exact_field	0	19	field type and value must match
+8	3114	32	pressure	swings	3	330	subdamage_float	exact_field	0.0	19.0	field type and value must match
+8	3114	33	pressure	swings	3	330	victim_state	exact_field	2	1	field type and value must match
+8	3114	34	pressure	values	0	169	objects.0.values.field_1107	exact_field	1076593951	1076761723	field type and value must match
+8	3114	35	pressure	values	1	169	objects.0.values.field_1107	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+8	3114	36	pressure	values	2	169	objects.0.values.field_1107	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+8	3114	37	pressure	values	3	169	objects.0.values.field_1107	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+8	3114	38	pressure	values	0	169	objects.0.values.field_125	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+8	3114	39	pressure	values	1	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+8	3114	40	pressure	values	0	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+8	3114	41	pressure	values	0	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+8	3114	42	pressure	values	0	169	objects.0.values.field_22	exact_field	202	172	field type and value must match
+8	3114	43	pressure	values	1	169	objects.0.values.field_22	exact_field	192	158	field type and value must match
+8	3114	44	pressure	values	2	169	objects.0.values.field_22	exact_field	68	70	field type and value must match
+8	3114	45	pressure	values	3	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+8	3114	46	pressure	values	3	169	objects.0.values.field_22	exact_field	185	123	field type and value must match
+8	3114	47	pressure	values	3	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+8	3114	48	pressure	values	0	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+8	3114	49	pressure	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+8	3114	50	pressure	values	1	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+8	3114	51	pressure	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+8	3114	52	pressure	values	1	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+8	3114	53	pressure	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+8	3114	54	pressure	values	1	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+8	3114	55	death	death	3	501	packet	missing_packet	501	—	packets must align by opcode and mapped subject GUID in stream order
+8	3114	56	death	attack	0	323	packet	extra_packet	—	323	packets must align by opcode and mapped subject GUID in stream order
+8	3114	57	death	death	0	782	packet	missing_packet	782	—	packets must align by opcode and mapped subject GUID in stream order
+8	3114	58	death	reaction	0	316	packet	extra_packet	—	316	packets must align by opcode and mapped subject GUID in stream order
+8	3114	59	death	stop	0	324	dead	exact_field	1	0	field type and value must match
+8	3114	60	death	stop	1	324	packet	missing_packet	324	—	packets must align by opcode and mapped subject GUID in stream order
+8	3114	61	death	stop	1	324	packet	extra_packet	—	324	packets must align by opcode and mapped subject GUID in stream order
+8	3114	62	death	values	0	169	objects.0.values.field_109	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+8	3114	63	death	values	0	169	objects.0.values.field_143	exact_field	13	8	field type and value must match
+8	3114	64	death	values	1	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+8	3114	65	death	values	1	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+8	3114	66	death	values	1	169	objects.0.values.field_16	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+8	3114	67	death	values	1	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+8	3114	68	death	values	1	169	objects.0.values.field_17	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+8	3114	69	death	values	1	169	objects.0.values.field_22	exact_field	190	128	field type and value must match
+8	3114	70	death	values	0	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+8	3114	71	death	values	1	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+8	3114	72	death	values	0	169	objects.0.values.field_79	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+8	3114	73	death	values	0	169	objects.0.values.field_99	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+8	3114	74	loot	loot	0	352	gold	exact_field	14	3	field type and value must match
+8	3114	75	loot	values	0	169	objects.0.values.field_125	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+8	3114	76	loot	values	0	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+8	3114	77	loot	values	0	169	objects.0.values.field_23	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+8	3114	78	loot	values	0	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+8	3114	79	release	values	0	169	objects.0.values.field_22	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+8	3114	80	release	values	0	169	objects.0.values.field_23	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+8	3114	81	release	values	0	169	objects.0.values.field_28	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	1	pressure	malformed	65	482	packet	packet_decode	—	482	declared packet could not be decoded
+9	2605	2	pressure	malformed	72	482	packet	packet_decode	—	482	declared packet could not be decoded
+9	2605	3	pressure	malformed	81	482	packet	packet_decode	—	482	declared packet could not be decoded
+9	2605	4	pressure	malformed	88	482	packet	packet_decode	—	482	declared packet could not be decoded
+9	2605	5	pressure	malformed	97	482	packet	packet_decode	—	482	declared packet could not be decoded
+9	2605	6	pressure	malformed	101	482	packet	packet_decode	—	482	declared packet could not be decoded
+9	2605	7	aggro	op_305	1	305	packet	missing_packet	305	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	8	aggro	swings	0	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+9	2605	9	aggro	swings	1	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+9	2605	10	aggro	values	0	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	11	aggro	values	0	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	12	aggro	values	1	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	13	aggro	values	0	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	14	aggro	values	1	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	15	aggro	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	16	aggro	values	1	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	17	aggro	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	18	aggro	values	1	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	19	aggro	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	20	aggro	values	1	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	21	pressure	damage	0	592	damage	exact_field	224	222	field type and value must match
+9	2605	22	pressure	duration	0	311	packet	missing_packet	311	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	23	pressure	duration	1	311	packet	missing_packet	311	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	24	pressure	op_259	0	259	packet	extra_packet	—	259	packets must align by opcode and mapped subject GUID in stream order
+9	2605	25	pressure	op_259	1	259	packet	extra_packet	—	259	packets must align by opcode and mapped subject GUID in stream order
+9	2605	26	pressure	op_305	1	305	packet	missing_packet	305	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	27	pressure	op_305	2	305	packet	missing_packet	305	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	28	pressure	op_306	0	306	packet	missing_packet	306	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	29	pressure	op_306	1	306	packet	missing_packet	306	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	30	pressure	op_306	3	306	packet	missing_packet	306	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	31	pressure	op_482	0	482	packet	extra_packet	—	482	packets must align by opcode and mapped subject GUID in stream order
+9	2605	32	pressure	op_482	1	482	packet	extra_packet	—	482	packets must align by opcode and mapped subject GUID in stream order
+9	2605	33	pressure	op_482	2	482	packet	extra_packet	—	482	packets must align by opcode and mapped subject GUID in stream order
+9	2605	34	pressure	op_482	3	482	packet	extra_packet	—	482	packets must align by opcode and mapped subject GUID in stream order
+9	2605	35	pressure	op_482	4	482	packet	extra_packet	—	482	packets must align by opcode and mapped subject GUID in stream order
+9	2605	36	pressure	op_482	5	482	packet	extra_packet	—	482	packets must align by opcode and mapped subject GUID in stream order
+9	2605	37	pressure	op_794	0	794	packet	missing_packet	794	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	38	pressure	swings	0	330	damage	exact_field	67	43	field type and value must match
+9	2605	39	pressure	swings	0	330	subdamage	exact_field	67	43	field type and value must match
+9	2605	40	pressure	swings	0	330	subdamage_float	exact_field	67.0	43.0	field type and value must match
+9	2605	41	pressure	swings	1	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+9	2605	42	pressure	swings	2	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+9	2605	43	pressure	swings	3	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+9	2605	44	pressure	swings	4	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+9	2605	45	pressure	swings	1	330	damage	exact_field	4	27	field type and value must match
+9	2605	46	pressure	swings	1	330	subdamage	exact_field	4	27	field type and value must match
+9	2605	47	pressure	swings	1	330	subdamage_float	exact_field	4.0	27.0	field type and value must match
+9	2605	48	pressure	swings	7	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+9	2605	49	pressure	swings	8	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+9	2605	50	pressure	swings	3	330	damage	exact_field	7	30	field type and value must match
+9	2605	51	pressure	swings	3	330	subdamage	exact_field	7	30	field type and value must match
+9	2605	52	pressure	swings	3	330	subdamage_float	exact_field	7.0	30.0	field type and value must match
+9	2605	53	pressure	values	0	169	objects.0.values.field_109	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	54	pressure	values	1	169	objects.0.values.field_109	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	55	pressure	values	0	169	objects.0.values.field_1184	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	56	pressure	values	0	169	objects.0.values.field_1186	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	57	pressure	values	0	169	objects.0.values.field_125	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	58	pressure	values	0	169	objects.0.values.field_143	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	59	pressure	values	0	169	objects.0.values.field_152	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	60	pressure	values	0	169	objects.0.values.field_154	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	61	pressure	values	0	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	62	pressure	values	0	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	63	pressure	values	0	169	objects.0.values.field_22	exact_field	814	764	field type and value must match
+9	2605	64	pressure	values	1	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	65	pressure	values	2	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	66	pressure	values	3	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	67	pressure	values	4	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	68	pressure	values	5	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	69	pressure	values	2	169	objects.0.values.field_22	exact_field	747	492	field type and value must match
+9	2605	70	pressure	values	3	169	objects.0.values.field_22	exact_field	743	464	field type and value must match
+9	2605	71	pressure	values	4	169	objects.0.values.field_22	exact_field	677	401	field type and value must match
+9	2605	72	pressure	values	5	169	objects.0.values.field_22	exact_field	670	371	field type and value must match
+9	2605	73	pressure	values	0	169	objects.0.values.field_23	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	74	pressure	values	0	169	objects.0.values.field_23	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	75	pressure	values	1	169	objects.0.values.field_23	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	76	pressure	values	1	169	objects.0.values.field_23	exact_field	1536	1602	field type and value must match
+9	2605	77	pressure	values	2	169	objects.0.values.field_23	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	78	pressure	values	3	169	objects.0.values.field_23	exact_field	1564	1635	field type and value must match
+9	2605	79	pressure	values	0	169	objects.0.values.field_28	exact_field	814	1024	field type and value must match
+9	2605	80	pressure	values	1	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	81	pressure	values	2	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	82	pressure	values	3	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	83	pressure	values	4	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	84	pressure	values	5	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	85	pressure	values	2	169	objects.0.values.field_28	exact_field	814	1024	field type and value must match
+9	2605	86	pressure	values	3	169	objects.0.values.field_28	exact_field	814	1024	field type and value must match
+9	2605	87	pressure	values	4	169	objects.0.values.field_28	exact_field	814	1024	field type and value must match
+9	2605	88	pressure	values	5	169	objects.0.values.field_28	exact_field	814	1024	field type and value must match
+9	2605	89	pressure	values	0	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	90	pressure	values	1	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	91	pressure	values	2	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	92	pressure	values	3	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	93	pressure	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	94	pressure	values	1	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	95	pressure	values	2	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	96	pressure	values	3	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	97	pressure	values	4	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	98	pressure	values	5	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	99	pressure	values	6	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	100	pressure	values	7	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	101	pressure	values	8	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	102	pressure	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	103	pressure	values	1	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	104	pressure	values	2	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	105	pressure	values	3	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	106	pressure	values	4	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	107	pressure	values	5	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	108	pressure	values	6	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	109	pressure	values	7	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	110	pressure	values	8	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	111	pressure	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	112	pressure	values	1	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	113	pressure	values	2	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	114	pressure	values	3	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	115	pressure	values	4	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	116	pressure	values	5	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	117	pressure	values	6	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	118	pressure	values	7	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	119	pressure	values	8	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	120	pressure	values	0	169	objects.0.values.field_79	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	121	pressure	values	0	169	objects.0.values.field_80	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	122	pressure	values	0	169	objects.0.values.field_99	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	123	pressure	values	1	169	objects.0.values.field_99	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	124	death	death	3	501	packet	missing_packet	501	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	125	death	attack	0	323	packet	extra_packet	—	323	packets must align by opcode and mapped subject GUID in stream order
+9	2605	126	death	death	0	782	packet	missing_packet	782	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	127	death	reaction	0	316	packet	extra_packet	—	316	packets must align by opcode and mapped subject GUID in stream order
+9	2605	128	death	stop	0	324	dead	exact_field	1	0	field type and value must match
+9	2605	129	death	stop	1	324	packet	missing_packet	324	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	130	death	stop	1	324	packet	extra_packet	—	324	packets must align by opcode and mapped subject GUID in stream order
+9	2605	131	death	values	0	169	objects.0.values.field_143	exact_field	13	12	field type and value must match
+9	2605	132	death	values	1	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	133	death	values	2	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	134	death	values	1	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	135	death	values	1	169	objects.0.values.field_16	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	136	death	values	1	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	137	death	values	1	169	objects.0.values.field_17	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	138	death	values	1	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	139	death	values	0	169	objects.0.values.field_23	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	140	death	values	1	169	objects.0.values.field_23	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	141	death	values	1	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	142	death	values	0	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+9	2605	143	death	values	1	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	144	loot	loot	0	352	gold	exact_field	153	144	field type and value must match
+9	2605	145	loot	loot	0	352	items.0.display	exact_field	25911	12653	field type and value must match
+9	2605	146	loot	loot	0	352	items.0.entry	exact_field	15584	6415	field type and value must match
+9	2605	147	loot	loot	0	352	items.0.random_property	exact_field	251	0	field type and value must match
+9	2605	148	loot	op_772	0	772	packet	missing_packet	772	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	149	loot	values	0	169	objects.0.values.field_109	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	150	loot	values	0	169	objects.0.values.field_125	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	151	loot	values	0	169	objects.0.values.field_22	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	152	loot	values	0	169	objects.0.values.field_23	exact_field	1620	1668	field type and value must match
+9	2605	153	loot	values	0	169	objects.0.values.field_28	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	154	loot	values	0	169	objects.0.values.field_80	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	155	loot	values	0	169	objects.0.values.field_99	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+9	2605	156	release	values	0	169	objects.0.values.field_22	exact_field	689	395	field type and value must match
+9	2605	157	release	values	0	169	objects.0.values.field_23	exact_field	1648	1701	field type and value must match
+9	2605	158	release	values	0	169	objects.0.values.field_28	exact_field	814	1024	field type and value must match
+12	61	1	pressure	malformed	71	482	packet	packet_decode	—	482	declared packet could not be decoded
+12	61	2	pressure	malformed	75	482	packet	packet_decode	—	482	declared packet could not be decoded
+12	61	3	pressure	malformed	84	482	packet	packet_decode	—	482	declared packet could not be decoded
+12	61	4	pressure	malformed	88	482	packet	packet_decode	—	482	declared packet could not be decoded
+12	61	5	pressure	malformed	93	482	packet	packet_decode	—	482	declared packet could not be decoded
+12	61	6	pressure	malformed	102	482	packet	packet_decode	—	482	declared packet could not be decoded
+12	61	7	aggro	op_259	0	259	packet	missing_packet	259	—	packets must align by opcode and mapped subject GUID in stream order
+12	61	8	aggro	swings	0	330	damage	exact_field	14	15	field type and value must match
+12	61	9	aggro	swings	0	330	hit_info	exact_field	386	33026	field type and value must match
+12	61	10	aggro	swings	0	330	subdamage	exact_field	14	15	field type and value must match
+12	61	11	aggro	swings	0	330	subdamage_float	exact_field	14.0	15.0	field type and value must match
+12	61	12	aggro	swings	1	330	damage	exact_field	0	4	field type and value must match
+12	61	13	aggro	swings	1	330	hit_info	exact_field	20	33030	field type and value must match
+12	61	14	aggro	swings	1	330	subdamage	exact_field	0	4	field type and value must match
+12	61	15	aggro	swings	1	330	subdamage_float	exact_field	0.0	4.0	field type and value must match
+12	61	16	aggro	swings	1	330	victim_state	exact_field	0	1	field type and value must match
+12	61	17	aggro	values	0	169	objects.0.values.field_1107	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	18	aggro	values	1	169	objects.0.values.field_1107	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	19	aggro	values	0	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	20	aggro	values	0	169	objects.0.values.field_22	exact_field	234	204	field type and value must match
+12	61	21	aggro	values	1	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	22	aggro	values	1	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	23	aggro	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	24	aggro	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	25	aggro	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	26	pressure	damage	0	592	damage	exact_field	85	53	field type and value must match
+12	61	27	pressure	damage	0	592	hit_info	exact_field	2	0	field type and value must match
+12	61	28	pressure	op_482	1	482	packet	extra_packet	—	482	packets must align by opcode and mapped subject GUID in stream order
+12	61	29	pressure	op_482	2	482	packet	extra_packet	—	482	packets must align by opcode and mapped subject GUID in stream order
+12	61	30	pressure	op_482	3	482	packet	extra_packet	—	482	packets must align by opcode and mapped subject GUID in stream order
+12	61	31	pressure	swings	0	330	damage	exact_field	0	9	field type and value must match
+12	61	32	pressure	swings	0	330	hit_info	exact_field	16	33026	field type and value must match
+12	61	33	pressure	swings	0	330	subdamage	exact_field	0	9	field type and value must match
+12	61	34	pressure	swings	0	330	subdamage_float	exact_field	0.0	9.0	field type and value must match
+12	61	35	pressure	swings	0	330	victim_state	exact_field	0	1	field type and value must match
+12	61	36	pressure	swings	1	330	damage	exact_field	1	6	field type and value must match
+12	61	37	pressure	swings	1	330	subdamage	exact_field	1	6	field type and value must match
+12	61	38	pressure	swings	1	330	subdamage_float	exact_field	1.0	6.0	field type and value must match
+12	61	39	pressure	swings	2	330	damage	exact_field	0	13	field type and value must match
+12	61	40	pressure	swings	2	330	hit_info	exact_field	16	33026	field type and value must match
+12	61	41	pressure	swings	2	330	subdamage	exact_field	0	13	field type and value must match
+12	61	42	pressure	swings	2	330	subdamage_float	exact_field	0.0	13.0	field type and value must match
+12	61	43	pressure	swings	2	330	victim_state	exact_field	0	1	field type and value must match
+12	61	44	pressure	swings	3	330	damage	exact_field	1	4	field type and value must match
+12	61	45	pressure	swings	3	330	hit_info	exact_field	33030	262	field type and value must match
+12	61	46	pressure	swings	3	330	subdamage	exact_field	1	4	field type and value must match
+12	61	47	pressure	swings	3	330	subdamage_float	exact_field	1.0	4.0	field type and value must match
+12	61	48	pressure	swings	4	330	damage	exact_field	0	15	field type and value must match
+12	61	49	pressure	swings	4	330	hit_info	exact_field	16	33026	field type and value must match
+12	61	50	pressure	swings	4	330	subdamage	exact_field	0	15	field type and value must match
+12	61	51	pressure	swings	4	330	subdamage_float	exact_field	0.0	15.0	field type and value must match
+12	61	52	pressure	swings	4	330	victim_state	exact_field	0	1	field type and value must match
+12	61	53	pressure	swings	5	330	damage	exact_field	1	3	field type and value must match
+12	61	54	pressure	swings	5	330	subdamage	exact_field	1	3	field type and value must match
+12	61	55	pressure	swings	5	330	subdamage_float	exact_field	1.0	3.0	field type and value must match
+12	61	56	pressure	swings	6	330	damage	exact_field	15	9	field type and value must match
+12	61	57	pressure	swings	6	330	subdamage	exact_field	15	9	field type and value must match
+12	61	58	pressure	swings	6	330	subdamage_float	exact_field	15.0	9.0	field type and value must match
+12	61	59	pressure	swings	7	330	damage	exact_field	1	4	field type and value must match
+12	61	60	pressure	swings	7	330	subdamage	exact_field	1	4	field type and value must match
+12	61	61	pressure	swings	7	330	subdamage_float	exact_field	1.0	4.0	field type and value must match
+12	61	62	pressure	swings	8	330	damage	exact_field	12	15	field type and value must match
+12	61	63	pressure	swings	8	330	subdamage	exact_field	12	15	field type and value must match
+12	61	64	pressure	swings	8	330	subdamage_float	exact_field	12.0	15.0	field type and value must match
+12	61	65	pressure	swings	9	330	damage	exact_field	1	6	field type and value must match
+12	61	66	pressure	swings	9	330	subdamage	exact_field	1	6	field type and value must match
+12	61	67	pressure	swings	9	330	subdamage_float	exact_field	1.0	6.0	field type and value must match
+12	61	68	pressure	values	0	169	objects.0.values.field_1107	exact_field	1074916233	1075419550	field type and value must match
+12	61	69	pressure	values	1	169	objects.0.values.field_1107	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	70	pressure	values	2	169	objects.0.values.field_1107	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	71	pressure	values	3	169	objects.0.values.field_1107	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	72	pressure	values	4	169	objects.0.values.field_1107	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	73	pressure	values	5	169	objects.0.values.field_1107	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	74	pressure	values	6	169	objects.0.values.field_1107	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	75	pressure	values	7	169	objects.0.values.field_1107	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	76	pressure	values	1	169	objects.0.values.field_1107	exact_field	1075084006	1076090638	field type and value must match
+12	61	77	pressure	values	2	169	objects.0.values.field_1107	exact_field	1075251778	1074748461	field type and value must match
+12	61	78	pressure	values	0	169	objects.0.values.field_143	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+12	61	79	pressure	values	0	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+12	61	80	pressure	values	0	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+12	61	81	pressure	values	0	169	objects.0.values.field_22	exact_field	233	191	field type and value must match
+12	61	82	pressure	values	1	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	83	pressure	values	2	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	84	pressure	values	3	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	85	pressure	values	1	169	objects.0.values.field_22	exact_field	232	153	field type and value must match
+12	61	86	pressure	values	2	169	objects.0.values.field_22	exact_field	231	150	field type and value must match
+12	61	87	pressure	values	3	169	objects.0.values.field_22	exact_field	61	76	field type and value must match
+12	61	88	pressure	values	4	169	objects.0.values.field_22	exact_field	216	141	field type and value must match
+12	61	89	pressure	values	5	169	objects.0.values.field_22	exact_field	215	137	field type and value must match
+12	61	90	pressure	values	6	169	objects.0.values.field_22	exact_field	203	122	field type and value must match
+12	61	91	pressure	values	7	169	objects.0.values.field_22	exact_field	202	116	field type and value must match
+12	61	92	pressure	values	1	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	93	pressure	values	2	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	94	pressure	values	3	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	95	pressure	values	0	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+12	61	96	pressure	values	1	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+12	61	97	pressure	values	2	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+12	61	98	pressure	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	99	pressure	values	1	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	100	pressure	values	2	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	101	pressure	values	3	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	102	pressure	values	4	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	103	pressure	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	104	pressure	values	1	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	105	pressure	values	2	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	106	pressure	values	3	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	107	pressure	values	4	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	108	pressure	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	109	pressure	values	1	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	110	pressure	values	2	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	111	pressure	values	3	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	112	pressure	values	4	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	113	death	death	3	501	packet	missing_packet	501	—	packets must align by opcode and mapped subject GUID in stream order
+12	61	114	death	attack	0	323	packet	extra_packet	—	323	packets must align by opcode and mapped subject GUID in stream order
+12	61	115	death	chat	0	150	packet	extra_packet	—	150	packets must align by opcode and mapped subject GUID in stream order
+12	61	116	death	reaction	0	316	packet	extra_packet	—	316	packets must align by opcode and mapped subject GUID in stream order
+12	61	117	death	stop	0	324	dead	exact_field	1	0	field type and value must match
+12	61	118	death	stop	1	324	packet	missing_packet	324	—	packets must align by opcode and mapped subject GUID in stream order
+12	61	119	death	stop	1	324	packet	extra_packet	—	324	packets must align by opcode and mapped subject GUID in stream order
+12	61	120	death	values	0	169	objects.0.values.field_143	exact_field	13	12	field type and value must match
+12	61	121	death	values	1	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	122	death	values	2	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	123	death	values	1	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+12	61	124	death	values	1	169	objects.0.values.field_16	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	125	death	values	1	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+12	61	126	death	values	1	169	objects.0.values.field_17	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	127	death	values	1	169	objects.0.values.field_22	exact_field	208	122	field type and value must match
+12	61	128	death	values	0	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+12	61	129	death	values	1	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+12	61	130	loot	loot	0	352	gold	exact_field	11	36	field type and value must match
+12	61	131	loot	loot	0	352	items.0	list_shape	"{""count"":1,""display"":18669,""entry"":6203,""random_property"":0,""slot"":0,""slot_type"":0,""unknown"":0}"	—	list item is missing or extra
+12	61	132	loot	loot	0	352	items.0	list_shape	—	"{""count"":2,""display"":7383,""entry"":2589,""random_property"":0,""slot"":0,""slot_type"":0,""unknown"":0}"	list item is missing or extra
+12	61	133	loot	loot	0	352	items.1	list_shape	—	"{""count"":1,""display"":18669,""entry"":6203,""random_property"":0,""slot"":1,""slot_type"":0,""unknown"":0}"	list item is missing or extra
+12	61	134	loot	values	0	169	objects.0.values.field_22	exact_field	214	128	field type and value must match
+14	4007	1	pressure	malformed	55	482	packet	packet_decode	—	482	declared packet could not be decoded
+14	4007	2	pressure	malformed	65	482	packet	packet_decode	—	482	declared packet could not be decoded
+14	4007	3	aggro	damage	0	592	packet	missing_packet	592	—	packets must align by opcode and mapped subject GUID in stream order
+14	4007	4	aggro	op_306	1	306	packet	missing_packet	306	—	packets must align by opcode and mapped subject GUID in stream order
+14	4007	5	aggro	swings	0	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+14	4007	6	aggro	values	0	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	7	aggro	values	0	169	objects.0.values.field_22	exact_field	300	271	field type and value must match
+14	4007	8	pressure	attack	0	323	packet	missing_packet	323	—	packets must align by opcode and mapped subject GUID in stream order
+14	4007	9	pressure	combat	0	781	packet	missing_packet	781	—	packets must align by opcode and mapped subject GUID in stream order
+14	4007	10	pressure	damage	0	592	damage	exact_field	86	92	field type and value must match
+14	4007	11	pressure	damage	1	592	packet	missing_packet	592	—	packets must align by opcode and mapped subject GUID in stream order
+14	4007	12	pressure	damage	2	592	packet	missing_packet	592	—	packets must align by opcode and mapped subject GUID in stream order
+14	4007	13	pressure	death	0	782	packet	missing_packet	782	—	packets must align by opcode and mapped subject GUID in stream order
+14	4007	14	pressure	op_259	0	259	packet	extra_packet	—	259	packets must align by opcode and mapped subject GUID in stream order
+14	4007	15	pressure	op_305	1	305	packet	missing_packet	305	—	packets must align by opcode and mapped subject GUID in stream order
+14	4007	16	pressure	op_305	2	305	packet	missing_packet	305	—	packets must align by opcode and mapped subject GUID in stream order
+14	4007	17	pressure	op_306	1	306	packet	missing_packet	306	—	packets must align by opcode and mapped subject GUID in stream order
+14	4007	18	pressure	op_306	2	306	packet	missing_packet	306	—	packets must align by opcode and mapped subject GUID in stream order
+14	4007	19	pressure	op_482	0	482	packet	extra_packet	—	482	packets must align by opcode and mapped subject GUID in stream order
+14	4007	20	pressure	op_482	1	482	packet	extra_packet	—	482	packets must align by opcode and mapped subject GUID in stream order
+14	4007	21	pressure	swings	0	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+14	4007	22	pressure	swings	1	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+14	4007	23	pressure	swings	2	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+14	4007	24	pressure	swings	3	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+14	4007	25	pressure	values	0	169	objects.0.values.field_1107	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	26	pressure	values	1	169	objects.0.values.field_1107	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	27	pressure	values	2	169	objects.0.values.field_1107	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	28	pressure	values	3	169	objects.0.values.field_1107	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	29	pressure	values	0	169	objects.0.values.field_143	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+14	4007	30	pressure	values	0	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+14	4007	31	pressure	values	0	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+14	4007	32	pressure	values	0	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	33	pressure	values	1	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	34	pressure	values	0	169	objects.0.values.field_22	exact_field	70	68	field type and value must match
+14	4007	35	pressure	values	1	169	objects.0.values.field_22	exact_field	248	157	field type and value must match
+14	4007	36	pressure	values	2	169	objects.0.values.field_22	exact_field	207	126	field type and value must match
+14	4007	37	pressure	values	0	169	objects.0.values.field_23	exact_field	603	737	field type and value must match
+14	4007	38	pressure	values	1	169	objects.0.values.field_23	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	39	pressure	values	0	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	40	pressure	values	1	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	41	pressure	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	42	pressure	values	1	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	43	pressure	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	44	pressure	values	1	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	45	pressure	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	46	pressure	values	1	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	47	death	death	3	501	packet	missing_packet	501	—	packets must align by opcode and mapped subject GUID in stream order
+14	4007	48	death	attack	0	323	packet	extra_packet	—	323	packets must align by opcode and mapped subject GUID in stream order
+14	4007	49	death	death	0	782	packet	missing_packet	782	—	packets must align by opcode and mapped subject GUID in stream order
+14	4007	50	death	reaction	0	316	packet	extra_packet	—	316	packets must align by opcode and mapped subject GUID in stream order
+14	4007	51	death	stop	0	324	dead	exact_field	1	0	field type and value must match
+14	4007	52	death	stop	1	324	packet	missing_packet	324	—	packets must align by opcode and mapped subject GUID in stream order
+14	4007	53	death	stop	1	324	packet	extra_packet	—	324	packets must align by opcode and mapped subject GUID in stream order
+14	4007	54	death	values	0	169	objects.0.values.field_143	exact_field	13	12	field type and value must match
+14	4007	55	death	values	1	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	56	death	values	2	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	57	death	values	1	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+14	4007	58	death	values	1	169	objects.0.values.field_16	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	59	death	values	1	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+14	4007	60	death	values	1	169	objects.0.values.field_17	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	61	death	values	1	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	62	death	values	0	169	objects.0.values.field_23	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+14	4007	63	death	values	1	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	64	death	values	0	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	65	death	values	1	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+14	4007	66	loot	loot	0	352	items.0.display	exact_field	6690	7345	field type and value must match
+14	4007	67	loot	loot	0	352	items.0.entry	exact_field	3174	1081	field type and value must match
+14	4007	68	loot	values	0	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	69	loot	values	0	169	objects.0.values.field_23	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	70	loot	values	0	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+14	4007	71	release	values	0	169	objects.0.values.field_22	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+14	4007	72	release	values	0	169	objects.0.values.field_23	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+14	4007	73	release	values	0	169	objects.0.values.field_28	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+15	694	1	pressure	malformed	57	482	packet	packet_decode	—	482	declared packet could not be decoded
+15	694	2	pressure	malformed	65	482	packet	packet_decode	—	482	declared packet could not be decoded
+15	694	3	aggro	op_259	0	259	packet	extra_packet	—	259	packets must align by opcode and mapped subject GUID in stream order
+15	694	4	aggro	swings	0	330	damage	exact_field	63	78	field type and value must match
+15	694	5	aggro	swings	0	330	hit_info	exact_field	33026	386	field type and value must match
+15	694	6	aggro	swings	0	330	subdamage	exact_field	63	78	field type and value must match
+15	694	7	aggro	swings	0	330	subdamage_float	exact_field	63.0	78.0	field type and value must match
+15	694	8	aggro	values	0	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+15	694	9	aggro	values	0	169	objects.0.values.field_22	exact_field	705	598	field type and value must match
+15	694	10	aggro	values	0	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+15	694	11	aggro	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+15	694	12	aggro	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+15	694	13	aggro	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+15	694	14	pressure	damage	0	592	damage	exact_field	220	205	field type and value must match
+15	694	15	pressure	op_259	0	259	packet	extra_packet	—	259	packets must align by opcode and mapped subject GUID in stream order
+15	694	16	pressure	swings	0	330	damage	exact_field	64	84	field type and value must match
+15	694	17	pressure	swings	0	330	hit_info	exact_field	33026	386	field type and value must match
+15	694	18	pressure	swings	0	330	subdamage	exact_field	64	84	field type and value must match
+15	694	19	pressure	swings	0	330	subdamage_float	exact_field	64.0	84.0	field type and value must match
+15	694	20	pressure	swings	1	330	damage	exact_field	67	61	field type and value must match
+15	694	21	pressure	swings	1	330	subdamage	exact_field	67	61	field type and value must match
+15	694	22	pressure	swings	1	330	subdamage_float	exact_field	67.0	61.0	field type and value must match
+15	694	23	pressure	swings	2	330	damage	exact_field	64	60	field type and value must match
+15	694	24	pressure	swings	2	330	subdamage	exact_field	64	60	field type and value must match
+15	694	25	pressure	swings	2	330	subdamage_float	exact_field	64.0	60.0	field type and value must match
+15	694	26	pressure	swings	3	330	damage	exact_field	48	64	field type and value must match
+15	694	27	pressure	swings	3	330	subdamage	exact_field	48	64	field type and value must match
+15	694	28	pressure	swings	3	330	subdamage_float	exact_field	48.0	64.0	field type and value must match
+15	694	29	pressure	values	0	169	objects.0.values.field_143	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+15	694	30	pressure	values	0	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+15	694	31	pressure	values	0	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+15	694	32	pressure	values	0	169	objects.0.values.field_22	exact_field	641	514	field type and value must match
+15	694	33	pressure	values	1	169	objects.0.values.field_22	exact_field	574	453	field type and value must match
+15	694	34	pressure	values	2	169	objects.0.values.field_22	exact_field	82	83	field type and value must match
+15	694	35	pressure	values	3	169	objects.0.values.field_22	exact_field	510	393	field type and value must match
+15	694	36	pressure	values	4	169	objects.0.values.field_22	exact_field	462	329	field type and value must match
+15	694	37	pressure	values	0	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+15	694	38	pressure	values	1	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+15	694	39	pressure	values	2	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+15	694	40	pressure	values	3	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+15	694	41	pressure	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+15	694	42	pressure	values	1	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+15	694	43	pressure	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+15	694	44	pressure	values	1	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+15	694	45	pressure	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+15	694	46	pressure	values	1	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+15	694	47	death	death	3	501	packet	missing_packet	501	—	packets must align by opcode and mapped subject GUID in stream order
+15	694	48	death	death	4	464	base_xp	exact_field	188	169	field type and value must match
+15	694	49	death	death	4	464	xp	exact_field	188	169	field type and value must match
+15	694	50	death	attack	0	323	packet	extra_packet	—	323	packets must align by opcode and mapped subject GUID in stream order
+15	694	51	death	death	0	782	packet	missing_packet	782	—	packets must align by opcode and mapped subject GUID in stream order
+15	694	52	death	reaction	0	316	packet	extra_packet	—	316	packets must align by opcode and mapped subject GUID in stream order
+15	694	53	death	stop	0	324	dead	exact_field	1	0	field type and value must match
+15	694	54	death	stop	1	324	packet	missing_packet	324	—	packets must align by opcode and mapped subject GUID in stream order
+15	694	55	death	stop	1	324	packet	extra_packet	—	324	packets must align by opcode and mapped subject GUID in stream order
+15	694	56	death	values	0	169	objects.0.values.field_143	exact_field	13	12	field type and value must match
+15	694	57	death	values	1	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+15	694	58	death	values	2	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+15	694	59	death	values	1	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+15	694	60	death	values	1	169	objects.0.values.field_16	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+15	694	61	death	values	1	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+15	694	62	death	values	1	169	objects.0.values.field_17	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+15	694	63	death	values	1	169	objects.0.values.field_22	exact_field	472	339	field type and value must match
+15	694	64	death	values	0	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+15	694	65	death	values	1	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+15	694	66	death	values	0	169	objects.0.values.field_716	exact_field	188	169	field type and value must match
+15	694	67	loot	loot	0	352	gold	exact_field	166	201	field type and value must match
+15	694	68	loot	loot	0	352	items.0	list_shape	—	"{""count"":1,""display"":7717,""entry"":4306,""random_property"":0,""slot"":0,""slot_type"":0,""unknown"":0}"	list item is missing or extra
+15	694	69	loot	values	0	169	objects.0.values.field_22	exact_field	482	349	field type and value must match
+20	7132	1	pressure	malformed	59	482	packet	packet_decode	—	482	declared packet could not be decoded
+20	7132	2	pressure	malformed	67	482	packet	packet_decode	—	482	declared packet could not be decoded
+20	7132	3	aggro	op_306	0	306	hits.0	list_shape	—	17379391081677848577	list item is missing or extra
+20	7132	4	aggro	op_306	0	306	misses.0	list_shape	"{""guid"":17379391081678152400,""reason"":2}"	—	list item is missing or extra
+20	7132	5	aggro	swings	0	330	damage	exact_field	98	70	field type and value must match
+20	7132	6	aggro	swings	0	330	subdamage	exact_field	98	70	field type and value must match
+20	7132	7	aggro	swings	0	330	subdamage_float	exact_field	98.0	70.0	field type and value must match
+20	7132	8	aggro	values	0	169	objects.0.values.field_109	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	9	aggro	values	0	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	10	aggro	values	0	169	objects.0.values.field_22	exact_field	1560	1410	field type and value must match
+20	7132	11	aggro	values	0	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	12	aggro	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	13	aggro	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	14	aggro	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	15	aggro	values	0	169	objects.0.values.field_79	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	16	aggro	values	0	169	objects.0.values.field_99	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	17	pressure	damage	0	592	damage	exact_field	411	380	field type and value must match
+20	7132	18	pressure	duration	0	311	packet	missing_packet	311	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	19	pressure	duration	1	311	packet	missing_packet	311	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	20	pressure	op_259	2	259	packet	missing_packet	259	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	21	pressure	op_305	1	305	packet	missing_packet	305	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	22	pressure	op_305	2	305	packet	missing_packet	305	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	23	pressure	op_306	1	306	packet	missing_packet	306	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	24	pressure	op_306	2	306	packet	missing_packet	306	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	25	pressure	periodic	0	590	packet	missing_packet	590	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	26	pressure	swings	0	330	damage	exact_field	230	114	field type and value must match
+20	7132	27	pressure	swings	0	330	subdamage	exact_field	230	114	field type and value must match
+20	7132	28	pressure	swings	0	330	subdamage_float	exact_field	230.0	114.0	field type and value must match
+20	7132	29	pressure	swings	1	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+20	7132	30	pressure	swings	1	330	damage	exact_field	95	61	field type and value must match
+20	7132	31	pressure	swings	1	330	subdamage	exact_field	95	61	field type and value must match
+20	7132	32	pressure	swings	1	330	subdamage_float	exact_field	95.0	61.0	field type and value must match
+20	7132	33	pressure	swings	2	330	damage	exact_field	117	80	field type and value must match
+20	7132	34	pressure	swings	2	330	subdamage	exact_field	117	80	field type and value must match
+20	7132	35	pressure	swings	2	330	subdamage_float	exact_field	117.0	80.0	field type and value must match
+20	7132	36	pressure	swings	3	330	damage	exact_field	222	158	field type and value must match
+20	7132	37	pressure	swings	3	330	subdamage	exact_field	222	158	field type and value must match
+20	7132	38	pressure	swings	3	330	subdamage_float	exact_field	222.0	158.0	field type and value must match
+20	7132	39	pressure	swings	4	330	damage	exact_field	204	86	field type and value must match
+20	7132	40	pressure	swings	4	330	hit_info	exact_field	386	258	field type and value must match
+20	7132	41	pressure	swings	4	330	subdamage	exact_field	204	86	field type and value must match
+20	7132	42	pressure	swings	4	330	subdamage_float	exact_field	204.0	86.0	field type and value must match
+20	7132	43	pressure	values	0	169	objects.0.values.field_143	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	44	pressure	values	0	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	45	pressure	values	0	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	46	pressure	values	0	169	objects.0.values.field_22	exact_field	1330	1296	field type and value must match
+20	7132	47	pressure	values	1	169	objects.0.values.field_22	exact_field	1313	1225	field type and value must match
+20	7132	48	pressure	values	2	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	49	pressure	values	2	169	objects.0.values.field_22	exact_field	1218	1164	field type and value must match
+20	7132	50	pressure	values	3	169	objects.0.values.field_22	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	51	pressure	values	4	169	objects.0.values.field_22	exact_field	1101	1084	field type and value must match
+20	7132	52	pressure	values	5	169	objects.0.values.field_22	exact_field	879	926	field type and value must match
+20	7132	53	pressure	values	6	169	objects.0.values.field_22	exact_field	675	840	field type and value must match
+20	7132	54	pressure	values	2	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	55	pressure	values	3	169	objects.0.values.field_28	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	56	pressure	values	0	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	57	pressure	values	1	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	58	pressure	values	2	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	59	pressure	values	3	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	60	pressure	values	4	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	61	pressure	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	62	pressure	values	1	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	63	pressure	values	2	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	64	pressure	values	3	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	65	pressure	values	4	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	66	pressure	values	5	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	67	pressure	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	68	pressure	values	1	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	69	pressure	values	2	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	70	pressure	values	3	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	71	pressure	values	4	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	72	pressure	values	5	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	73	pressure	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	74	pressure	values	1	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	75	pressure	values	2	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	76	pressure	values	3	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	77	pressure	values	4	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	78	pressure	values	5	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	79	pressure	values	0	169	objects.0.values.field_79	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	80	pressure	values	1	169	objects.0.values.field_79	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	81	death	death	3	501	packet	missing_packet	501	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	82	death	death	4	464	base_xp	exact_field	284	264	field type and value must match
+20	7132	83	death	death	4	464	xp	exact_field	284	264	field type and value must match
+20	7132	84	death	attack	0	323	packet	extra_packet	—	323	packets must align by opcode and mapped subject GUID in stream order
+20	7132	85	death	death	0	782	packet	missing_packet	782	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	86	death	periodic	0	590	packet	missing_packet	590	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	87	death	reaction	0	316	packet	extra_packet	—	316	packets must align by opcode and mapped subject GUID in stream order
+20	7132	88	death	stop	0	324	dead	exact_field	1	0	field type and value must match
+20	7132	89	death	stop	1	324	packet	missing_packet	324	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	90	death	stop	1	324	packet	extra_packet	—	324	packets must align by opcode and mapped subject GUID in stream order
+20	7132	91	death	values	0	169	objects.0.values.field_109	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	92	death	values	1	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	93	death	values	2	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	94	death	values	1	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	95	death	values	1	169	objects.0.values.field_16	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	96	death	values	1	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	97	death	values	1	169	objects.0.values.field_17	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	98	death	values	1	169	objects.0.values.field_22	exact_field	690	855	field type and value must match
+20	7132	99	death	values	2	169	objects.0.values.field_22	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	100	death	values	2	169	objects.0.values.field_28	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	101	death	values	0	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	102	death	values	1	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+20	7132	103	death	values	0	169	objects.0.values.field_716	exact_field	284	264	field type and value must match
+20	7132	104	death	values	0	169	objects.0.values.field_79	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	105	death	values	0	169	objects.0.values.field_99	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+20	7132	106	loot	loot	0	352	items.0	list_shape	—	"{""count"":2,""display"":6374,""entry"":4791,""random_property"":0,""slot"":0,""slot_type"":0,""unknown"":0}"	list item is missing or extra
+20	7132	107	loot	loot	0	352	items.1	list_shape	—	"{""count"":1,""display"":4136,""entry"":7070,""random_property"":0,""slot"":1,""slot_type"":0,""unknown"":0}"	list item is missing or extra
+20	7132	108	loot	values	0	169	objects.0.values.field_22	exact_field	688	870	field type and value must match
+20	7132	109	release	values	0	169	objects.0.values.field_143	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+21	5425	1	pressure	malformed	56	482	packet	packet_decode	—	482	declared packet could not be decoded
+21	5425	2	pressure	malformed	64	482	packet	packet_decode	—	482	declared packet could not be decoded
+21	5425	3	aggro	swings	0	330	damage	exact_field	60	70	field type and value must match
+21	5425	4	aggro	swings	0	330	subdamage	exact_field	60	70	field type and value must match
+21	5425	5	aggro	swings	0	330	subdamage_float	exact_field	60.0	70.0	field type and value must match
+21	5425	6	aggro	values	0	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+21	5425	7	aggro	values	0	169	objects.0.values.field_22	exact_field	1016	921	field type and value must match
+21	5425	8	aggro	values	0	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+21	5425	9	aggro	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+21	5425	10	aggro	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+21	5425	11	aggro	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+21	5425	12	pressure	damage	0	592	damage	exact_field	303	292	field type and value must match
+21	5425	13	pressure	op_259	0	259	packet	extra_packet	—	259	packets must align by opcode and mapped subject GUID in stream order
+21	5425	14	pressure	swings	0	330	damage	exact_field	76	60	field type and value must match
+21	5425	15	pressure	swings	0	330	subdamage	exact_field	76	60	field type and value must match
+21	5425	16	pressure	swings	0	330	subdamage_float	exact_field	76.0	60.0	field type and value must match
+21	5425	17	pressure	swings	2	330	damage	exact_field	73	75	field type and value must match
+21	5425	18	pressure	swings	2	330	subdamage	exact_field	73	75	field type and value must match
+21	5425	19	pressure	swings	2	330	subdamage_float	exact_field	73.0	75.0	field type and value must match
+21	5425	20	pressure	swings	3	330	damage	exact_field	63	84	field type and value must match
+21	5425	21	pressure	swings	3	330	hit_info	exact_field	33026	386	field type and value must match
+21	5425	22	pressure	swings	3	330	subdamage	exact_field	63	84	field type and value must match
+21	5425	23	pressure	swings	3	330	subdamage_float	exact_field	63.0	84.0	field type and value must match
+21	5425	24	pressure	values	0	169	objects.0.values.field_143	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+21	5425	25	pressure	values	0	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+21	5425	26	pressure	values	0	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+21	5425	27	pressure	values	0	169	objects.0.values.field_22	exact_field	940	861	field type and value must match
+21	5425	28	pressure	values	1	169	objects.0.values.field_22	exact_field	883	804	field type and value must match
+21	5425	29	pressure	values	3	169	objects.0.values.field_22	exact_field	810	729	field type and value must match
+21	5425	30	pressure	values	4	169	objects.0.values.field_22	exact_field	747	645	field type and value must match
+21	5425	31	pressure	values	0	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+21	5425	32	pressure	values	1	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+21	5425	33	pressure	values	2	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+21	5425	34	pressure	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+21	5425	35	pressure	values	1	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+21	5425	36	pressure	values	2	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+21	5425	37	pressure	values	3	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+21	5425	38	pressure	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+21	5425	39	pressure	values	1	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+21	5425	40	pressure	values	2	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+21	5425	41	pressure	values	3	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+21	5425	42	pressure	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+21	5425	43	pressure	values	1	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+21	5425	44	pressure	values	2	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+21	5425	45	pressure	values	3	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+21	5425	46	death	death	3	501	packet	missing_packet	501	—	packets must align by opcode and mapped subject GUID in stream order
+21	5425	47	death	attack	0	323	packet	extra_packet	—	323	packets must align by opcode and mapped subject GUID in stream order
+21	5425	48	death	death	0	782	packet	missing_packet	782	—	packets must align by opcode and mapped subject GUID in stream order
+21	5425	49	death	reaction	0	316	packet	extra_packet	—	316	packets must align by opcode and mapped subject GUID in stream order
+21	5425	50	death	stop	0	324	dead	exact_field	1	0	field type and value must match
+21	5425	51	death	stop	1	324	packet	missing_packet	324	—	packets must align by opcode and mapped subject GUID in stream order
+21	5425	52	death	stop	1	324	packet	extra_packet	—	324	packets must align by opcode and mapped subject GUID in stream order
+21	5425	53	death	values	0	169	objects.0.values.field_143	exact_field	13	12	field type and value must match
+21	5425	54	death	values	1	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+21	5425	55	death	values	2	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+21	5425	56	death	values	1	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+21	5425	57	death	values	1	169	objects.0.values.field_16	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+21	5425	58	death	values	1	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+21	5425	59	death	values	1	169	objects.0.values.field_17	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+21	5425	60	death	values	1	169	objects.0.values.field_22	exact_field	759	657	field type and value must match
+21	5425	61	death	values	0	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+21	5425	62	death	values	1	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+21	5425	63	loot	loot	0	352	items.0	list_shape	"{""count"":1,""display"":25466,""entry"":12203,""random_property"":0,""slot"":0,""slot_type"":0,""unknown"":0}"	—	list item is missing or extra
+21	5425	64	loot	values	0	169	objects.0.values.field_22	exact_field	771	669	field type and value must match
+21	5425	65	loot	values	0	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+21	5425	66	release	release	0	353	packet	missing_packet	353	—	packets must align by opcode and mapped subject GUID in stream order
+21	5425	67	release	values	0	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+26	205	1	pressure	malformed	54	482	packet	packet_decode	—	482	declared packet could not be decoded
+26	205	2	pressure	malformed	62	482	packet	packet_decode	—	482	declared packet could not be decoded
+26	205	3	aggro	damage	0	592	packet	missing_packet	592	—	packets must align by opcode and mapped subject GUID in stream order
+26	205	4	aggro	op_305	1	305	packet	missing_packet	305	—	packets must align by opcode and mapped subject GUID in stream order
+26	205	5	aggro	op_306	1	306	packet	missing_packet	306	—	packets must align by opcode and mapped subject GUID in stream order
+26	205	6	aggro	swings	0	330	damage	exact_field	0	58	field type and value must match
+26	205	7	aggro	swings	0	330	hit_info	exact_field	110850	33026	field type and value must match
+26	205	8	aggro	swings	0	330	spell	exact_field	6595	0	field type and value must match
+26	205	9	aggro	swings	0	330	subdamage	exact_field	0	58	field type and value must match
+26	205	10	aggro	swings	0	330	subdamage_float	exact_field	0.0	58.0	field type and value must match
+26	205	11	aggro	swings	0	330	unknown	exact_field	1000	0	field type and value must match
+26	205	12	aggro	values	0	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+26	205	13	aggro	values	0	169	objects.0.values.field_22	exact_field	485	487	field type and value must match
+26	205	14	pressure	damage	0	592	damage	exact_field	164	162	field type and value must match
+26	205	15	pressure	swings	0	330	damage	exact_field	45	49	field type and value must match
+26	205	16	pressure	swings	0	330	subdamage	exact_field	45	49	field type and value must match
+26	205	17	pressure	swings	0	330	subdamage_float	exact_field	45.0	49.0	field type and value must match
+26	205	18	pressure	swings	1	330	damage	exact_field	46	49	field type and value must match
+26	205	19	pressure	swings	1	330	subdamage	exact_field	46	49	field type and value must match
+26	205	20	pressure	swings	1	330	subdamage_float	exact_field	46.0	49.0	field type and value must match
+26	205	21	pressure	swings	2	330	damage	exact_field	45	57	field type and value must match
+26	205	22	pressure	swings	2	330	subdamage	exact_field	45	57	field type and value must match
+26	205	23	pressure	swings	2	330	subdamage_float	exact_field	45.0	57.0	field type and value must match
+26	205	24	pressure	swings	3	330	damage	exact_field	49	52	field type and value must match
+26	205	25	pressure	swings	3	330	subdamage	exact_field	49	52	field type and value must match
+26	205	26	pressure	swings	3	330	subdamage_float	exact_field	49.0	52.0	field type and value must match
+26	205	27	pressure	values	0	169	objects.0.values.field_143	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+26	205	28	pressure	values	0	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+26	205	29	pressure	values	0	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+26	205	30	pressure	values	0	169	objects.0.values.field_22	exact_field	440	438	field type and value must match
+26	205	31	pressure	values	1	169	objects.0.values.field_22	exact_field	394	389	field type and value must match
+26	205	32	pressure	values	3	169	objects.0.values.field_22	exact_field	349	332	field type and value must match
+26	205	33	pressure	values	4	169	objects.0.values.field_22	exact_field	300	280	field type and value must match
+26	205	34	pressure	values	0	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+26	205	35	pressure	values	1	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+26	205	36	pressure	values	2	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+26	205	37	pressure	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+26	205	38	pressure	values	1	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+26	205	39	pressure	values	2	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+26	205	40	pressure	values	3	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+26	205	41	pressure	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+26	205	42	pressure	values	1	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+26	205	43	pressure	values	2	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+26	205	44	pressure	values	3	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+26	205	45	pressure	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+26	205	46	pressure	values	1	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+26	205	47	pressure	values	2	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+26	205	48	pressure	values	3	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+26	205	49	death	death	3	501	packet	missing_packet	501	—	packets must align by opcode and mapped subject GUID in stream order
+26	205	50	death	attack	0	323	packet	extra_packet	—	323	packets must align by opcode and mapped subject GUID in stream order
+26	205	51	death	death	0	782	packet	missing_packet	782	—	packets must align by opcode and mapped subject GUID in stream order
+26	205	52	death	reaction	0	316	packet	extra_packet	—	316	packets must align by opcode and mapped subject GUID in stream order
+26	205	53	death	stop	0	324	dead	exact_field	1	0	field type and value must match
+26	205	54	death	stop	1	324	packet	missing_packet	324	—	packets must align by opcode and mapped subject GUID in stream order
+26	205	55	death	stop	1	324	packet	extra_packet	—	324	packets must align by opcode and mapped subject GUID in stream order
+26	205	56	death	values	0	169	objects.0.values.field_143	exact_field	13	12	field type and value must match
+26	205	57	death	values	1	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+26	205	58	death	values	2	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+26	205	59	death	values	1	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+26	205	60	death	values	1	169	objects.0.values.field_16	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+26	205	61	death	values	1	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+26	205	62	death	values	1	169	objects.0.values.field_17	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+26	205	63	death	values	1	169	objects.0.values.field_22	exact_field	309	289	field type and value must match
+26	205	64	death	values	0	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+26	205	65	death	values	1	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+26	205	66	loot	loot	0	352	gold	exact_field	106	32	field type and value must match
+26	205	67	loot	values	0	169	objects.0.values.field_22	exact_field	318	298	field type and value must match
+28	2025	1	pressure	malformed	55	482	packet	packet_decode	—	482	declared packet could not be decoded
+28	2025	2	pressure	malformed	65	482	packet	packet_decode	—	482	declared packet could not be decoded
+28	2025	3	aggro	duration	0	311	packet	missing_packet	311	—	packets must align by opcode and mapped subject GUID in stream order
+28	2025	4	aggro	op_306	1	306	packet	missing_packet	306	—	packets must align by opcode and mapped subject GUID in stream order
+28	2025	5	aggro	swings	0	330	damage	exact_field	0	9	field type and value must match
+28	2025	6	aggro	swings	0	330	hit_info	exact_field	102656	33026	field type and value must match
+28	2025	7	aggro	swings	0	330	spell	exact_field	6016	0	field type and value must match
+28	2025	8	aggro	swings	0	330	subdamage	exact_field	0	9	field type and value must match
+28	2025	9	aggro	swings	0	330	subdamage_float	exact_field	0.0	9.0	field type and value must match
+28	2025	10	aggro	swings	0	330	unknown	exact_field	1000	0	field type and value must match
+28	2025	11	aggro	values	1	169	objects.0.values.field_109	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+28	2025	12	aggro	values	0	169	objects.0.values.field_1107	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	13	aggro	values	1	169	objects.0.values.field_1107	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	14	aggro	values	0	169	objects.0.values.field_1194	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+28	2025	15	aggro	values	0	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	16	aggro	values	0	169	objects.0.values.field_155	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+28	2025	17	aggro	values	0	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	18	aggro	values	0	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	19	aggro	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	20	aggro	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	21	aggro	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	22	aggro	values	1	169	objects.0.values.field_79	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+28	2025	23	aggro	values	1	169	objects.0.values.field_99	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+28	2025	24	pressure	damage	0	592	damage	exact_field	25	28	field type and value must match
+28	2025	25	pressure	swings	2	330	damage	exact_field	9	0	field type and value must match
+28	2025	26	pressure	swings	2	330	hit_info	exact_field	33026	16	field type and value must match
+28	2025	27	pressure	swings	2	330	subdamage	exact_field	9	0	field type and value must match
+28	2025	28	pressure	swings	2	330	subdamage_float	exact_field	9.0	0.0	field type and value must match
+28	2025	29	pressure	swings	2	330	victim_state	exact_field	1	0	field type and value must match
+28	2025	30	pressure	swings	3	330	damage	exact_field	6	9	field type and value must match
+28	2025	31	pressure	swings	3	330	hit_info	exact_field	258	33026	field type and value must match
+28	2025	32	pressure	swings	3	330	subdamage	exact_field	6	9	field type and value must match
+28	2025	33	pressure	swings	3	330	subdamage_float	exact_field	6.0	9.0	field type and value must match
+28	2025	34	pressure	values	0	169	objects.0.values.field_1107	exact_field	1078268320	1078436092	field type and value must match
+28	2025	35	pressure	values	1	169	objects.0.values.field_1107	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	36	pressure	values	2	169	objects.0.values.field_1107	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	37	pressure	values	3	169	objects.0.values.field_1107	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	38	pressure	values	1	169	objects.0.values.field_1107	exact_field	1078436092	1078603865	field type and value must match
+28	2025	39	pressure	values	0	169	objects.0.values.field_143	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+28	2025	40	pressure	values	0	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+28	2025	41	pressure	values	0	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+28	2025	42	pressure	values	0	169	objects.0.values.field_22	exact_field	179	157	field type and value must match
+28	2025	43	pressure	values	1	169	objects.0.values.field_22	exact_field	170	148	field type and value must match
+28	2025	44	pressure	values	2	169	objects.0.values.field_22	exact_field	81	79	field type and value must match
+28	2025	45	pressure	values	3	169	objects.0.values.field_22	exact_field	161	139	field type and value must match
+28	2025	46	pressure	values	4	169	objects.0.values.field_22	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+28	2025	47	pressure	values	4	169	objects.0.values.field_28	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+28	2025	48	pressure	values	0	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+28	2025	49	pressure	values	1	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+28	2025	50	pressure	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	51	pressure	values	1	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	52	pressure	values	2	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	53	pressure	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	54	pressure	values	1	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	55	pressure	values	2	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	56	pressure	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	57	pressure	values	1	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	58	pressure	values	2	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	59	death	death	3	501	packet	missing_packet	501	—	packets must align by opcode and mapped subject GUID in stream order
+28	2025	60	death	attack	0	323	packet	extra_packet	—	323	packets must align by opcode and mapped subject GUID in stream order
+28	2025	61	death	death	0	782	packet	missing_packet	782	—	packets must align by opcode and mapped subject GUID in stream order
+28	2025	62	death	reaction	0	316	packet	extra_packet	—	316	packets must align by opcode and mapped subject GUID in stream order
+28	2025	63	death	stop	0	324	dead	exact_field	1	0	field type and value must match
+28	2025	64	death	stop	1	324	packet	missing_packet	324	—	packets must align by opcode and mapped subject GUID in stream order
+28	2025	65	death	stop	1	324	packet	extra_packet	—	324	packets must align by opcode and mapped subject GUID in stream order
+28	2025	66	death	values	0	169	objects.0.values.field_143	exact_field	13	12	field type and value must match
+28	2025	67	death	values	1	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	68	death	values	2	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	69	death	values	1	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+28	2025	70	death	values	1	169	objects.0.values.field_16	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	71	death	values	1	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+28	2025	72	death	values	1	169	objects.0.values.field_17	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	73	death	values	1	169	objects.0.values.field_22	exact_field	160	144	field type and value must match
+28	2025	74	death	values	0	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+28	2025	75	death	values	1	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+28	2025	76	loot	loot	0	352	items.0.display	exact_field	1093	2616	field type and value must match
+28	2025	77	loot	loot	0	352	items.0.entry	exact_field	3013	1181	field type and value must match
+28	2025	78	loot	loot	0	352	items.1.display	exact_field	7396	2586	field type and value must match
+28	2025	79	loot	loot	0	352	items.1.entry	exact_field	2447	805	field type and value must match
+28	2025	80	loot	values	0	169	objects.0.values.field_22	exact_field	165	149	field type and value must match
+31	5356	1	pressure	malformed	57	482	packet	packet_decode	—	482	declared packet could not be decoded
+31	5356	2	pressure	malformed	65	482	packet	packet_decode	—	482	declared packet could not be decoded
+31	5356	3	aggro	swings	0	330	damage	exact_field	81	60	field type and value must match
+31	5356	4	aggro	swings	0	330	subdamage	exact_field	81	60	field type and value must match
+31	5356	5	aggro	swings	0	330	subdamage_float	exact_field	81.0	60.0	field type and value must match
+31	5356	6	aggro	values	0	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	7	aggro	values	0	169	objects.0.values.field_22	exact_field	1038	968	field type and value must match
+31	5356	8	aggro	values	0	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+31	5356	9	aggro	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	10	aggro	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	11	aggro	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	12	pressure	combat	0	781	packet	missing_packet	781	—	packets must align by opcode and mapped subject GUID in stream order
+31	5356	13	pressure	damage	0	592	damage	exact_field	149	284	field type and value must match
+31	5356	14	pressure	damage	0	592	resisted	exact_field	149	0	field type and value must match
+31	5356	15	pressure	death	0	782	packet	missing_packet	782	—	packets must align by opcode and mapped subject GUID in stream order
+31	5356	16	pressure	death	0	221	packet	extra_packet	—	221	packets must align by opcode and mapped subject GUID in stream order
+31	5356	17	pressure	death	1	221	destination.x	exact_field	6700.07275390625	6699.35595703125	field type and value must match
+31	5356	18	pressure	death	1	221	destination.y	exact_field	-15698.6865234375	-15696.9970703125	field type and value must match
+31	5356	19	pressure	death	1	221	facing_angle	exact_field	4.657055377960205	-1.3595253229141235	field type and value must match
+31	5356	20	pressure	death	1	221	flags	exact_field	256	0	field type and value must match
+31	5356	21	pressure	death	1	221	position.x	exact_field	6700.07275390625	6699.35595703125	field type and value must match
+31	5356	22	pressure	death	1	221	position.y	exact_field	-15698.6865234375	-15696.9970703125	field type and value must match
+31	5356	23	pressure	death	1	221	spline_id	exact_field	10104	408711101	field type and value must match
+31	5356	24	pressure	op_305	1	305	targets.flags	exact_field	2	0	field type and value must match
+31	5356	25	pressure	op_305	1	305	targets.unit	field_shape	17379391051881816795	—	field is missing or extra
+31	5356	26	pressure	op_306	0	306	packet	extra_packet	—	306	packets must align by opcode and mapped subject GUID in stream order
+31	5356	27	pressure	op_306	1	306	packet	missing_packet	306	—	packets must align by opcode and mapped subject GUID in stream order
+31	5356	28	pressure	swings	0	330	damage	exact_field	76	69	field type and value must match
+31	5356	29	pressure	swings	0	330	subdamage	exact_field	76	69	field type and value must match
+31	5356	30	pressure	swings	0	330	subdamage_float	exact_field	76.0	69.0	field type and value must match
+31	5356	31	pressure	swings	1	330	damage	exact_field	69	70	field type and value must match
+31	5356	32	pressure	swings	1	330	subdamage	exact_field	69	70	field type and value must match
+31	5356	33	pressure	swings	1	330	subdamage_float	exact_field	69.0	70.0	field type and value must match
+31	5356	34	pressure	swings	2	330	packet	extra_packet	—	330	packets must align by opcode and mapped subject GUID in stream order
+31	5356	35	pressure	swings	2	330	damage	exact_field	87	84	field type and value must match
+31	5356	36	pressure	swings	2	330	hit_info	exact_field	33026	32770	field type and value must match
+31	5356	37	pressure	swings	2	330	subdamage	exact_field	87	84	field type and value must match
+31	5356	38	pressure	swings	2	330	subdamage_float	exact_field	87.0	84.0	field type and value must match
+31	5356	39	pressure	swings	3	330	damage	exact_field	70	72	field type and value must match
+31	5356	40	pressure	swings	3	330	hit_info	exact_field	33026	32770	field type and value must match
+31	5356	41	pressure	swings	3	330	subdamage	exact_field	70	72	field type and value must match
+31	5356	42	pressure	swings	3	330	subdamage_float	exact_field	70.0	72.0	field type and value must match
+31	5356	43	pressure	swings	4	330	damage	exact_field	81	69	field type and value must match
+31	5356	44	pressure	swings	4	330	hit_info	exact_field	33026	32770	field type and value must match
+31	5356	45	pressure	swings	4	330	subdamage	exact_field	81	69	field type and value must match
+31	5356	46	pressure	swings	4	330	subdamage_float	exact_field	81.0	69.0	field type and value must match
+31	5356	47	pressure	swings	5	330	damage	exact_field	72	58	field type and value must match
+31	5356	48	pressure	swings	5	330	hit_info	exact_field	33026	32770	field type and value must match
+31	5356	49	pressure	swings	5	330	subdamage	exact_field	72	58	field type and value must match
+31	5356	50	pressure	swings	5	330	subdamage_float	exact_field	72.0	58.0	field type and value must match
+31	5356	51	pressure	values	0	169	objects.0.movement.destination	field_shape	"{""x"":6700.1357421875,""y"":-15698.841796875,""z"":500.0}"	—	field is missing or extra
+31	5356	52	pressure	values	0	169	objects.0.movement.duration	field_shape	322	—	field is missing or extra
+31	5356	53	pressure	values	0	169	objects.0.movement.elapsed	field_shape	0	—	field is missing or extra
+31	5356	54	pressure	values	0	169	objects.0.movement.flags	exact_field	4194305	0	field type and value must match
+31	5356	55	pressure	values	0	169	objects.0.movement.orientation	exact_field	2.244107723236084	2.2932586669921875	field type and value must match
+31	5356	56	pressure	values	0	169	objects.0.movement.points	field_shape	"[{""x"":6698.208984375,""y"":-15694.068359375,""z"":500.0},{""x"":6699.17236328125,""y"":-15696.455078125,""z"":500.0},{""x"":6700.1357421875,""y"":-15698.841796875,""z"":500.0},{""x"":6700.1357421875,""y"":-15698.841796875,""z"":500.010009765625}]"	—	field is missing or extra
+31	5356	57	pressure	values	0	169	objects.0.movement.position.x	exact_field	6699.17236328125	6699.7529296875	field type and value must match
+31	5356	58	pressure	values	0	169	objects.0.movement.position.y	exact_field	-15696.455078125	-15697.447265625	field type and value must match
+31	5356	59	pressure	values	0	169	objects.0.movement.spline_flags	field_shape	256	—	field is missing or extra
+31	5356	60	pressure	values	0	169	objects.0.movement.spline_id	field_shape	10044	—	field is missing or extra
+31	5356	61	pressure	values	0	169	objects.0.movement.timestamp	exact_field	82087	408710601	field type and value must match
+31	5356	62	pressure	values	0	169	objects.0.values.field_0	exact_field	3959726811	3959422977	field type and value must match
+31	5356	63	pressure	values	0	169	objects.0.values.field_16	field_shape	—	2	field is missing or extra
+31	5356	64	pressure	values	0	169	objects.0.values.field_164	exact_field	4097	1	field type and value must match
+31	5356	65	pressure	values	0	169	objects.0.values.field_17	field_shape	—	0	field is missing or extra
+31	5356	66	pressure	values	0	169	objects.0.values.field_22	exact_field	92	100	field type and value must match
+31	5356	67	pressure	values	0	169	objects.0.values.field_30	field_shape	—	1000	field is missing or extra
+31	5356	68	pressure	values	0	169	objects.0.values.field_46	exact_field	8912960	524352	field type and value must match
+31	5356	69	pressure	values	0	169	objects.0.values.field_95	exact_field	13	5	field type and value must match
+31	5356	70	pressure	values	0	169	objects.0.values.field_143	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+31	5356	71	pressure	values	0	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+31	5356	72	pressure	values	1	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+31	5356	73	pressure	values	0	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+31	5356	74	pressure	values	1	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+31	5356	75	pressure	values	0	169	objects.0.values.field_22	exact_field	962	899	field type and value must match
+31	5356	76	pressure	values	1	169	objects.0.values.field_22	exact_field	893	829	field type and value must match
+31	5356	77	pressure	values	2	169	objects.0.values.field_22	exact_field	92	85	field type and value must match
+31	5356	78	pressure	values	3	169	objects.0.values.field_22	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	79	pressure	values	3	169	objects.0.values.field_22	exact_field	806	682	field type and value must match
+31	5356	80	pressure	values	4	169	objects.0.values.field_22	exact_field	736	610	field type and value must match
+31	5356	81	pressure	values	5	169	objects.0.values.field_22	exact_field	655	541	field type and value must match
+31	5356	82	pressure	values	6	169	objects.0.values.field_22	exact_field	583	483	field type and value must match
+31	5356	83	pressure	values	3	169	objects.0.values.field_28	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	84	pressure	values	0	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+31	5356	85	pressure	values	0	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+31	5356	86	pressure	values	1	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+31	5356	87	pressure	values	2	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+31	5356	88	pressure	values	3	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+31	5356	89	pressure	values	4	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+31	5356	90	pressure	values	5	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+31	5356	91	pressure	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	92	pressure	values	1	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	93	pressure	values	2	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	94	pressure	values	3	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	95	pressure	values	4	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	96	pressure	values	5	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	97	pressure	values	6	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	98	pressure	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	99	pressure	values	1	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	100	pressure	values	2	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	101	pressure	values	3	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	102	pressure	values	4	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	103	pressure	values	5	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	104	pressure	values	6	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	105	pressure	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	106	pressure	values	1	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	107	pressure	values	2	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	108	pressure	values	3	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	109	pressure	values	4	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	110	pressure	values	5	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	111	pressure	values	6	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	112	death	death	3	501	packet	missing_packet	501	—	packets must align by opcode and mapped subject GUID in stream order
+31	5356	113	death	attack	0	323	packet	extra_packet	—	323	packets must align by opcode and mapped subject GUID in stream order
+31	5356	114	death	death	0	782	packet	missing_packet	782	—	packets must align by opcode and mapped subject GUID in stream order
+31	5356	115	death	reaction	0	316	packet	extra_packet	—	316	packets must align by opcode and mapped subject GUID in stream order
+31	5356	116	death	stop	0	324	dead	exact_field	1	0	field type and value must match
+31	5356	117	death	stop	1	324	packet	missing_packet	324	—	packets must align by opcode and mapped subject GUID in stream order
+31	5356	118	death	stop	1	324	packet	extra_packet	—	324	packets must align by opcode and mapped subject GUID in stream order
+31	5356	119	death	values	0	169	objects.0.values.field_143	exact_field	13	12	field type and value must match
+31	5356	120	death	values	1	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	121	death	values	2	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	122	death	values	1	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+31	5356	123	death	values	1	169	objects.0.values.field_16	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	124	death	values	1	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+31	5356	125	death	values	1	169	objects.0.values.field_17	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	126	death	values	1	169	objects.0.values.field_22	exact_field	595	495	field type and value must match
+31	5356	127	death	values	0	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+31	5356	128	death	values	1	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+31	5356	129	loot	loot	0	352	items.0	list_shape	"{""count"":1,""display"":25933,""entry"":9930,""random_property"":608,""slot"":0,""slot_type"":0,""unknown"":0}"	—	list item is missing or extra
+31	5356	130	loot	loot	0	352	items.0	list_shape	—	"{""count"":1,""display"":2599,""entry"":12208,""random_property"":0,""slot"":0,""slot_type"":0,""unknown"":0}"	list item is missing or extra
+31	5356	131	loot	loot	0	352	items.1	list_shape	—	"{""count"":1,""display"":25466,""entry"":12203,""random_property"":0,""slot"":1,""slot_type"":0,""unknown"":0}"	list item is missing or extra
+31	5356	132	loot	loot	0	352	items.2	list_shape	—	"{""count"":1,""display"":26686,""entry"":14838,""random_property"":0,""slot"":2,""slot_type"":0,""unknown"":0}"	list item is missing or extra
+31	5356	133	loot	values	0	169	objects.0.values.field_22	exact_field	608	508	field type and value must match
+32	5863	1	pressure	malformed	59	482	packet	packet_decode	—	482	declared packet could not be decoded
+32	5863	2	pressure	malformed	65	482	packet	packet_decode	—	482	declared packet could not be decoded
+32	5863	3	aggro	swings	0	330	damage	exact_field	30	25	field type and value must match
+32	5863	4	aggro	swings	0	330	subdamage	exact_field	30	25	field type and value must match
+32	5863	5	aggro	swings	0	330	subdamage_float	exact_field	30.0	25.0	field type and value must match
+32	5863	6	aggro	values	0	169	objects.0.values.field_1107	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+32	5863	7	aggro	values	1	169	objects.0.values.field_1107	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+32	5863	8	aggro	values	0	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+32	5863	9	aggro	values	0	169	objects.0.values.field_22	exact_field	353	304	field type and value must match
+32	5863	10	aggro	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+32	5863	11	aggro	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+32	5863	12	aggro	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+32	5863	13	pressure	damage	0	592	damage	exact_field	97	93	field type and value must match
+32	5863	14	pressure	op_259	1	259	packet	missing_packet	259	—	packets must align by opcode and mapped subject GUID in stream order
+32	5863	15	pressure	swings	0	330	damage	exact_field	33	28	field type and value must match
+32	5863	16	pressure	swings	0	330	subdamage	exact_field	33	28	field type and value must match
+32	5863	17	pressure	swings	0	330	subdamage_float	exact_field	33.0	28.0	field type and value must match
+32	5863	18	pressure	swings	1	330	damage	exact_field	25	42	field type and value must match
+32	5863	19	pressure	swings	1	330	hit_info	exact_field	33026	386	field type and value must match
+32	5863	20	pressure	swings	1	330	subdamage	exact_field	25	42	field type and value must match
+32	5863	21	pressure	swings	1	330	subdamage_float	exact_field	25.0	42.0	field type and value must match
+32	5863	22	pressure	swings	2	330	damage	exact_field	46	33	field type and value must match
+32	5863	23	pressure	swings	2	330	hit_info	exact_field	386	33026	field type and value must match
+32	5863	24	pressure	swings	2	330	subdamage	exact_field	46	33	field type and value must match
+32	5863	25	pressure	swings	2	330	subdamage_float	exact_field	46.0	33.0	field type and value must match
+32	5863	26	pressure	swings	3	330	damage	exact_field	30	25	field type and value must match
+32	5863	27	pressure	swings	3	330	hit_info	exact_field	386	33026	field type and value must match
+32	5863	28	pressure	swings	3	330	subdamage	exact_field	30	25	field type and value must match
+32	5863	29	pressure	swings	3	330	subdamage_float	exact_field	30.0	25.0	field type and value must match
+32	5863	30	pressure	values	0	169	objects.0.values.field_1107	exact_field	1056293536	1057971248	field type and value must match
+32	5863	31	pressure	values	1	169	objects.0.values.field_1107	exact_field	1057300160	1054951344	field type and value must match
+32	5863	32	pressure	values	2	169	objects.0.values.field_1107	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+32	5863	33	pressure	values	0	169	objects.0.values.field_143	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+32	5863	34	pressure	values	0	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+32	5863	35	pressure	values	0	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+32	5863	36	pressure	values	0	169	objects.0.values.field_22	exact_field	320	276	field type and value must match
+32	5863	37	pressure	values	1	169	objects.0.values.field_22	exact_field	295	234	field type and value must match
+32	5863	38	pressure	values	2	169	objects.0.values.field_22	exact_field	75	76	field type and value must match
+32	5863	39	pressure	values	3	169	objects.0.values.field_22	exact_field	249	201	field type and value must match
+32	5863	40	pressure	values	4	169	objects.0.values.field_22	exact_field	219	176	field type and value must match
+32	5863	41	pressure	values	0	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+32	5863	42	pressure	values	1	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+32	5863	43	pressure	values	2	169	objects.0.values.field_719	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+32	5863	44	pressure	values	0	169	objects.0.values.field_739	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+32	5863	45	pressure	values	0	169	objects.0.values.field_740	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+32	5863	46	pressure	values	0	169	objects.0.values.field_741	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+32	5863	47	death	death	3	501	packet	missing_packet	501	—	packets must align by opcode and mapped subject GUID in stream order
+32	5863	48	death	attack	0	323	packet	extra_packet	—	323	packets must align by opcode and mapped subject GUID in stream order
+32	5863	49	death	death	0	782	packet	missing_packet	782	—	packets must align by opcode and mapped subject GUID in stream order
+32	5863	50	death	reaction	0	316	packet	extra_packet	—	316	packets must align by opcode and mapped subject GUID in stream order
+32	5863	51	death	stop	0	324	dead	exact_field	1	0	field type and value must match
+32	5863	52	death	stop	1	324	packet	missing_packet	324	—	packets must align by opcode and mapped subject GUID in stream order
+32	5863	53	death	stop	1	324	packet	extra_packet	—	324	packets must align by opcode and mapped subject GUID in stream order
+32	5863	54	death	values	0	169	objects.0.values.field_143	exact_field	13	12	field type and value must match
+32	5863	55	death	values	1	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+32	5863	56	death	values	2	169	objects.0.values.field_143	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+32	5863	57	death	values	1	169	objects.0.values.field_16	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+32	5863	58	death	values	1	169	objects.0.values.field_16	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+32	5863	59	death	values	1	169	objects.0.values.field_17	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+32	5863	60	death	values	1	169	objects.0.values.field_17	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+32	5863	61	death	values	1	169	objects.0.values.field_22	exact_field	226	183	field type and value must match
+32	5863	62	death	values	0	169	objects.0.values.field_23	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+32	5863	63	death	values	0	169	objects.0.values.field_46	extra_packet	—	169	packets must align by opcode and mapped subject GUID in stream order
+32	5863	64	death	values	1	169	objects.0.values.field_46	missing_packet	169	—	packets must align by opcode and mapped subject GUID in stream order
+32	5863	65	loot	loot	0	352	gold	exact_field	28	50	field type and value must match
+32	5863	66	loot	loot	0	352	items.0.display	exact_field	28050	6420	field type and value must match
+32	5863	67	loot	loot	0	352	items.0.entry	exact_field	14166	4537	field type and value must match
+32	5863	68	loot	loot	0	352	items.0.random_property	exact_field	842	0	field type and value must match
+32	5863	69	loot	loot	0	352	items.1.display	exact_field	25777	20712	field type and value must match
+32	5863	70	loot	loot	0	352	items.1.entry	exact_field	10407	2780	field type and value must match
+32	5863	71	loot	values	0	169	objects.0.values.field_22	exact_field	233	190	field type and value must match
