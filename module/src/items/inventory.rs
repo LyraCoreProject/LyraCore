@@ -858,6 +858,12 @@ fn saved_slot_valid(
         && check_slot_family(ctx, player.guid, item.entry, address).is_ok()
 }
 
+fn wearable_bag(template: &crate::ItemTemplate) -> bool {
+    matches!(template.class, 1 | QUIVER_CLASS)
+        && template.inventory_type == invtype::BAG
+        && template.container_slots > 0
+}
+
 fn fits_equipment_slot(
     template: &crate::ItemTemplate,
     slot: u8,
@@ -865,9 +871,7 @@ fn fits_equipment_slot(
     can_dual_wield: bool,
 ) -> bool {
     if slot >= BAG_SLOT_START {
-        matches!(template.class, 1 | 11)
-            && template.inventory_type == invtype::BAG
-            && template.container_slots > 0
+        wearable_bag(template)
     } else if template.inventory_type == invtype::RELIC {
         slot == equip_slot::RANGED && super::rules::can_equip_relic(class, template.subclass)
     } else if slot == equip_slot::OFFHAND && template.inventory_type == invtype::WEAPON_OFFHAND {
@@ -2001,6 +2005,46 @@ fn off_hand_after_move(
             ItemRefusal::CannotEquip,
             "a two-handed weapon and an off-hand item cannot swap hands",
         )),
+    }
+}
+
+pub(super) fn starter_bag_slot(
+    ctx: &ReducerContext,
+    owner: u64,
+    template: &crate::ItemTemplate,
+) -> Option<u8> {
+    let slot = first_free_bag_equip_slot(ctx, owner)?;
+    if !wearable_bag(template) {
+        return None;
+    }
+    if template.class == QUIVER_CLASS {
+        let worn = (BAG_SLOT_START..slot)
+            .filter_map(|s| item_in_slot(ctx, owner, s))
+            .filter_map(|bag| ctx.db.game_item_template().entry().find(bag.entry));
+        check_one_quiver(worn).ok()?;
+    }
+    Some(slot)
+}
+
+// Player::AddStartingItems revisits the backpack in slot order once every bag is worn.
+// Treat each stack's own slot as free so ordinary items stay put or fill earlier holes.
+pub(super) fn repack_starter_items(ctx: &ReducerContext, owner: u64) {
+    let mut owned = owned_items(ctx, owner);
+    for slot in starter_item::BACKPACK_SLOT_0..BACKPACK_SLOT_END {
+        let Some(index) = owned.iter().position(|item| item.slot == slot) else {
+            continue;
+        };
+        let Some(template) = ctx.db.game_item_template().entry().find(owned[index].entry) else {
+            continue;
+        };
+        let mut item = owned.swap_remove(index);
+        if let Some(&dest) = free_slots_in(ctx, owner, &owned, &template).first() {
+            if dest != slot {
+                item.slot = dest;
+                item = item.update(ctx);
+            }
+        }
+        owned.push(item);
     }
 }
 
