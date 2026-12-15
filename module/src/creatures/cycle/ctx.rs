@@ -3887,7 +3887,12 @@ impl PetSink for CtxWorld<'_> {
                 crate::creatures::eventai::mobility::totem_slot(self.ctx, p.guid).is_none()
                     || crate::spell::charm::is_charmed(self.ctx, p.guid)
             })
-            .filter(|p| !p.dead || !crate::creatures::guardian::is_guardian(self.ctx, p.guid))
+            // Pet corpse decay belongs to pet care. A dead pet neither follows nor attacks.
+            .filter(|p| {
+                !p.dead
+                    || !(crate::creatures::pet_power::is_character_pet(p)
+                        || crate::creatures::guardian::is_guardian(self.ctx, p.guid))
+            })
             // An owner between maps has no entity, so its pet waits rather than being dismissed.
             .filter(|p| {
                 !(crate::creatures::pet_power::is_character_pet(p)

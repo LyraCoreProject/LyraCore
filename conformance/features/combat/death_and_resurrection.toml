@@ -13,6 +13,7 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/hunter_pet.rs", function = "flat_resurrection_revives_hunter_pets_and_summons_on_their_original_guid", rung = "durable_module" },
     { path = "module/tests/loot_tag.rs", function = "instant_kill_logs_the_tap_once_for_solo_party_and_only_the_taps_raid_subgroup", rung = "durable_module" },
     { path = "module/src/corpse.rs", function = "a_battleground_body_survives_a_live_port_but_not_a_fresh_login", rung = "unit" },
     { path = "module/src/corpse.rs", function = "corpse_and_bones_survive_the_last_whole_second_of_their_lifetime", rung = "unit" },

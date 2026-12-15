@@ -103,6 +103,77 @@ fn make_tame_dismiss_pet_with_drain(shard: &Standalone) {
     );
 }
 
+fn pet_body(shard: &Standalone, guid: u64) -> Option<Row> {
+    shard.query_rows(&format!("SELECT health, dead, unit_flags, dynamic_flags FROM game_world_entity WHERE guid = {guid}")).pop()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn flat_resurrection_revives_hunter_pets_and_summons_on_their_original_guid() {
+    use lyracore_shared::constants::unit_flags;
+    use lyracore_shared::spell::taxonomy::{E_RESURRECT, P_FLAT_MANA, T_TARGET_ALLY};
+    const RES: u32 = 5_143_103;
+    for (name, saved) in [("res-hunter", true), ("res-summon", false)] {
+        let shard = hunter(name);
+        shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+        if saved {
+            let wild = wild_boar(&shard, HUNTER);
+            shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
+        } else {
+            seed_pet_spells(&shard);
+            cast_until_resolved(&shard, SUMMON_WOLF);
+        }
+        let pet = support::live_pet_guid(&shard, 1).unwrap();
+        shard.assert_call("debug_kill_creature", &[HUNTER, &pet.to_string()]);
+        let body = pet_body(&shard, pet).expect("a targetable corpse");
+        assert_eq!(body["dead"], "true");
+        assert_eq!(body["health"], "0");
+        assert_eq!(body["dynamic_flags"], "0");
+        assert_eq!(
+            number::<u32>(&body, "unit_flags") & (unit_flags::STUNNED | unit_flags::SKINNABLE),
+            unit_flags::STUNNED
+        );
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &RES),
+                ("name", &"Resurrection"),
+                ("range_yd", &30),
+                ("gcd_ms", &0),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                (
+                    "id",
+                    &lyracore_package_delta::packed_spell_effect_id(RES, 0),
+                ),
+                ("spell_id", &RES),
+                ("effect_index", &0),
+                ("kind", &E_RESURRECT),
+                ("target", &T_TARGET_ALLY),
+                ("p_0_kind", &P_FLAT_MANA),
+                ("base_points", &17),
+            ],
+        );
+        shard.assert_call(
+            "debug_force_cast_at",
+            &[HUNTER, &RES.to_string(), &pet.to_string()],
+        );
+        assert_eq!(support::live_pet_guid(&shard, 1), Some(pet));
+        let revived = pet_body(&shard, pet).unwrap();
+        assert_eq!(revived["health"], "17");
+        assert_eq!(
+            number::<u32>(&revived, "unit_flags") & unit_flags::STUNNED,
+            0
+        );
+        if saved {
+            assert_eq!(presence(&shard), OUT);
+        }
+    }
+}
+
 fn pet_happiness(shard: &Standalone) -> u32 {
     number(
         &shard
@@ -798,6 +869,7 @@ fn a_dead_pet_answers_neither_call_pet_nor_world_entry() {
     assert_eq!(presence(&shard), DEAD);
     bind_session(&shard);
     relog(&shard);
+    assert!(pet_body(&shard, hunter_pet).is_none());
     assert!(live_pet(&shard).is_none());
 
     make_tame_call_pet(&shard);
@@ -832,6 +904,7 @@ fn revive_pet_returns_only_a_dead_pet_and_it_stays_out_across_login() {
     shard.assert_call("debug_kill_creature", &[HUNTER, &hunter_pet.to_string()]);
     assert_eq!(presence(&shard), DEAD);
     cast_at_self(&shard);
+    assert!(pet_body(&shard, hunter_pet).is_none());
     let live = live_pet(&shard).expect("Revive Pet builds the dead pet");
     assert_eq!(live["owner_guid"], HUNTER);
     assert_eq!(live["entry"], BOAR);
@@ -1006,6 +1079,7 @@ fn spells_report_a_dead_summon_only_until_its_fifteen_second_decay() {
     shard.assert_call("debug_kill_creature", &[HUNTER, &hunter_pet.to_string()]);
     aim_tame_at_pet(&shard, lyracore_shared::spell::taxonomy::E_HEAL, 100);
     advance_seconds(&shard, 14);
+    assert!(pet_body(&shard, hunter_pet).is_some());
     assert_cast_refused(&shard, "the caster's pet is dead");
     advance_seconds(&shard, 1);
     assert_cast_refused(&shard, "the caster has no live pet");
