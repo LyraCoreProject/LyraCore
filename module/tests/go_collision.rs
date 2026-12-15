@@ -41,6 +41,8 @@ fn closed_doors_block_only_their_own_instance() {
             &serde_json::to_string(&package.to_string()).unwrap(),
         ],
     );
+    // Keep character regeneration from changing hidden energy across the rollback check.
+    fixture.clear_schedule("game_melee_schedule");
     let preserved = [
         "SELECT * FROM game_gameobject",
         "SELECT * FROM game_gameobject_template",
