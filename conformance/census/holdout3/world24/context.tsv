@@ -1,0 +1,21 @@
+28	['creature/11802']	['creature/11799']	{'SpecialFlags': 2, 'ReqSpellCast1': 19719}
+29	['creature/11802']	['creature/11799']	{'SpecialFlags': 2, 'ReqSpellCast1': 19719}
+731	['creature/2917']	['creature/2913']	{'SpecialFlags': 2, 'StartScript': 731}
+1687	['creature/14305']	['creature/14305']	{'SpecialFlags': 2}
+2561	['creature/7317']	['creature/7317']	{'SpecialFlags': 2, 'ReqSpellCast1': 10617}
+2932	['creature/2497']	['creature/2497']	{'SpecialFlags': 2, 'ReqSpellCast1': 11547}
+4023	['creature/9459']	['creature/9459']	{'StartScript': 4023}
+4161	['creature/6286']	['creature/6286']	{'CompleteScript': 4161}
+5096	['creature/10837']	['creature/10837']	{'SpecialFlags': 2, 'ReqSpellCast1': 16989}
+5237	['creature/10838']	['creature/10838']	{'RewMailDelaySecs': 86400}
+5238	['creature/10837']	['creature/10837']	{'RewMailDelaySecs': 86400}
+5525	['creature/14338']	['creature/14338']	{'CompleteScript': 5525}
+6001	['creature/4217']	['creature/4217']	{'SpecialFlags': 2, 'RewMailDelaySecs': 21600}
+6002	['creature/3033']	['creature/3033']	{'SpecialFlags': 2, 'RewMailDelaySecs': 21600}
+6125	['creature/11802']	['creature/4217']	{'RewMailDelaySecs': 21600}
+6130	['creature/11802']	['creature/3033']	{'RewMailDelaySecs': 21600}
+7429	['creature/14338']	['creature/14338']	{'SpecialFlags': 1, 'CompleteScript': 7429}
+8149	['creature/15011']	['creature/15011']	{'SpecialFlags': 2, 'RewMailDelaySecs': 86400}
+8150	['creature/15012']	['creature/15012']	{'SpecialFlags': 2, 'RewMailDelaySecs': 86400}
+8240	['creature/15070']	['creature/15070']	{'SpecialFlags': 2, 'RewMailDelaySecs': 86400}
+8447	['creature/11832']	['creature/11832']	{'SpecialFlags': 2, 'StartScript': 8447}

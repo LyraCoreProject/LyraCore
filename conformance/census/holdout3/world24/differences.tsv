@@ -1,0 +1,1165 @@
+comparison	status	source_key	expected	actual
+quest_template	missing	73	1	null
+quest_template	missing	108	1	null
+quest_template	missing	137	1	null
+quest_template	missing	236	1	null
+quest_template	missing	241	1	null
+quest_template	missing	242	1	null
+quest_template	missing	259	1	null
+quest_template	missing	260	1	null
+quest_template	missing	316	1	null
+quest_template	missing	352	1	null
+quest_template	missing	390	1	null
+quest_template	missing	406	1	null
+quest_template	missing	462	1	null
+quest_template	missing	490	1	null
+quest_template	missing	497	1	null
+quest_template	missing	534	1	null
+quest_template	missing	548	1	null
+quest_template	missing	614	1	null
+quest_template	missing	615	1	null
+quest_template	missing	618	1	null
+quest_template	missing	620	1	null
+quest_template	missing	636	1	null
+quest_template	missing	774	1	null
+quest_template	missing	785	1	null
+quest_template	missing	787	1	null
+quest_template	missing	796	1	null
+quest_template	missing	797	1	null
+quest_template	missing	798	1	null
+quest_template	missing	799	1	null
+quest_template	missing	800	1	null
+quest_template	missing	801	1	null
+quest_template	missing	802	1	null
+quest_template	missing	803	1	null
+quest_template	missing	810	1	null
+quest_template	missing	811	1	null
+quest_template	missing	814	1	null
+quest_template	missing	839	1	null
+quest_template	missing	856	1	null
+quest_template	missing	904	1	null
+quest_template	missing	908	1	null
+quest_template	missing	912	1	null
+quest_template	missing	934	1	null
+quest_template	missing	946	1	null
+quest_template	missing	987	1	null
+quest_template	missing	999	1	null
+quest_template	missing	1005	1	null
+quest_template	missing	1006	1	null
+quest_template	missing	1099	1	null
+quest_template	missing	1155	1	null
+quest_template	missing	1156	1	null
+quest_template	missing	1157	1	null
+quest_template	missing	1158	1	null
+quest_template	missing	1161	1	null
+quest_template	missing	1162	1	null
+quest_template	missing	1163	1	null
+quest_template	missing	1174	1	null
+quest_template	missing	1263	1	null
+quest_template	missing	1277	1	null
+quest_template	missing	1278	1	null
+quest_template	missing	1279	1	null
+quest_template	missing	1280	1	null
+quest_template	missing	1281	1	null
+quest_template	missing	1283	1	null
+quest_template	missing	1289	1	null
+quest_template	missing	1293	1	null
+quest_template	missing	1294	1	null
+quest_template	missing	1295	1	null
+quest_template	missing	1296	1	null
+quest_template	missing	1297	1	null
+quest_template	missing	1299	1	null
+quest_template	missing	1300	1	null
+quest_template	missing	1318	1	null
+quest_template	missing	1390	1	null
+quest_template	missing	1441	1	null
+quest_template	missing	1460	1	null
+quest_template	missing	1461	1	null
+quest_template	missing	1500	1	null
+quest_template	missing	1659	1	null
+quest_template	missing	1660	1	null
+quest_template	missing	2358	1	null
+quest_template	missing	2868	1	null
+quest_template	missing	2971	1	null
+quest_template	missing	3064	1	null
+quest_template	missing	3111	1	null
+quest_template	missing	3241	1	null
+quest_template	missing	3381	1	null
+quest_template	missing	3383	1	null
+quest_template	missing	3384	1	null
+quest_template	missing	3401	1	null
+quest_template	missing	3403	1	null
+quest_template	missing	3404	1	null
+quest_template	missing	3405	1	null
+quest_template	missing	3422	1	null
+quest_template	missing	3423	1	null
+quest_template	missing	3424	1	null
+quest_template	missing	3425	1	null
+quest_template	missing	3482	1	null
+quest_template	missing	3515	1	null
+quest_template	missing	3516	1	null
+quest_template	missing	3529	1	null
+quest_template	missing	3581	1	null
+quest_template	missing	3622	1	null
+quest_template	missing	3885	1	null
+quest_template	missing	3911	1	null
+quest_template	missing	4299	1	null
+quest_template	missing	4323	1	null
+quest_template	missing	4905	1	null
+quest_template	missing	5053	1	null
+quest_template	missing	5101	1	null
+quest_template	missing	5205	1	null
+quest_template	missing	5207	1	null
+quest_template	missing	5208	1	null
+quest_template	missing	5209	1	null
+quest_template	missing	5383	1	null
+quest_template	missing	5506	1	null
+quest_template	missing	5512	1	null
+quest_template	missing	5516	1	null
+quest_template	missing	5520	1	null
+quest_template	missing	5523	1	null
+quest_template	missing	5530	1	null
+quest_template	missing	5532	1	null
+quest_template	missing	5659	1	null
+quest_template	missing	6000	1	null
+quest_template	missing	6165	1	null
+quest_template	missing	6201	1	null
+quest_template	missing	6841	1	null
+quest_template	missing	6842	1	null
+quest_template	missing	7069	1	null
+quest_template	missing	7181	1	null
+quest_template	missing	7202	1	null
+quest_template	missing	7221	1	null
+quest_template	missing	7222	1	null
+quest_template	missing	7487	1	null
+quest_template	missing	7521	1	null
+quest_template	missing	7668	1	null
+quest_template	missing	7681	1	null
+quest_template	missing	7682	1	null
+quest_template	missing	7704	1	null
+quest_template	missing	7790	1	null
+quest_template	missing	7797	1	null
+quest_template	missing	7886	1	null
+quest_template	missing	7887	1	null
+quest_template	missing	7888	1	null
+quest_template	missing	7904	1	null
+quest_template	missing	7908	1	null
+quest_template	missing	7921	1	null
+quest_template	missing	7922	1	null
+quest_template	missing	7923	1	null
+quest_template	missing	7924	1	null
+quest_template	missing	7925	1	null
+quest_template	missing	7961	1	null
+quest_template	missing	7962	1	null
+quest_template	missing	8001	1	null
+quest_template	missing	8081	1	null
+quest_template	missing	8124	1	null
+quest_template	missing	8157	1	null
+quest_template	missing	8158	1	null
+quest_template	missing	8159	1	null
+quest_template	missing	8163	1	null
+quest_template	missing	8164	1	null
+quest_template	missing	8165	1	null
+quest_template	missing	8237	1	null
+quest_template	missing	8266	1	null
+quest_template	missing	8267	1	null
+quest_template	missing	8268	1	null
+quest_template	missing	8269	1	null
+quest_template	missing	8274	1	null
+quest_template	missing	8289	1	null
+quest_template	missing	8290	1	null
+quest_template	missing	8295	1	null
+quest_template	missing	8296	1	null
+quest_template	missing	8444	1	null
+quest_template	missing	8445	1	null
+quest_template	missing	8458	1	null
+quest_template	missing	8459	1	null
+quest_template	missing	8530	1	null
+quest_template	missing	8617	1	null
+quest_template	missing	8793	1	null
+quest_template	missing	8794	1	null
+quest_template	missing	8856	1	null
+quest_template	missing	8869	1	null
+quest_template	missing	8971	1	null
+quest_template	missing	8972	1	null
+quest_template	missing	8973	1	null
+quest_template	missing	8974	1	null
+quest_template	missing	8975	1	null
+quest_template	missing	8976	1	null
+quest_template	missing	9030	1	null
+quest_template	missing	9065	1	null
+quest_template	missing	9249	1	null
+quest_template	missing	9296	1	null
+quest_template	missing	9297	1	null
+quest_template	missing	9298	1	null
+quest_template	missing	9378	1	null
+quest_template	missing	9411	1	null
+quest_template	missing	9412	1	null
+quest_template	missing	9413	1	null
+quest_template	missing	9414	1	null
+quest_template	missing	9458	1	null
+quest_template	missing	9459	1	null
+quest_template	missing	9477	1	null
+quest_template	missing	9478	1	null
+quest_template	missing	9479	1	null
+quest_template	missing	9480	1	null
+quest_template	missing	9481	1	null
+quest_template	missing	9482	1	null
+quest_template	missing	9556	1	null
+quest_no_spillover.reward_mask	missing	785	3	null
+quest_no_spillover.reward_mask	missing	787	3	null
+quest_no_spillover.reward_mask	missing	934	1	null
+quest_no_spillover.reward_mask	missing	8290	1	null
+quest_no_spillover.reward_mask	missing	8295	15	null
+quest_no_spillover.reward_mask	missing	8856	1	null
+quest_script.start_script	missing	731	731	null
+quest_script.start_script	missing	4023	4023	null
+quest_script.start_script	missing	8447	8447	null
+quest_script.complete_script	missing	4161	4161	null
+quest_script.complete_script	missing	5525	5525	null
+quest_script.complete_script	missing	7429	7429	null
+quest_flags.flags	missing	73	8	null
+quest_flags.flags	missing	108	8	null
+quest_flags.flags	missing	137	8	null
+quest_flags.flags	missing	242	8	null
+quest_flags.flags	missing	259	8	null
+quest_flags.flags	missing	260	8	null
+quest_flags.flags	missing	316	8	null
+quest_flags.flags	missing	352	8	null
+quest_flags.flags	missing	390	8	null
+quest_flags.flags	missing	406	8	null
+quest_flags.flags	missing	462	8	null
+quest_flags.flags	missing	490	8	null
+quest_flags.flags	missing	497	8	null
+quest_flags.flags	missing	534	8	null
+quest_flags.flags	missing	548	8	null
+quest_flags.flags	missing	614	8	null
+quest_flags.flags	missing	615	8	null
+quest_flags.flags	missing	618	8	null
+quest_flags.flags	missing	636	8	null
+quest_flags.flags	missing	774	8	null
+quest_flags.flags	missing	785	8	null
+quest_flags.flags	missing	787	8	null
+quest_flags.flags	missing	796	8	null
+quest_flags.flags	missing	797	8	null
+quest_flags.flags	missing	798	8	null
+quest_flags.flags	missing	799	8	null
+quest_flags.flags	missing	800	8	null
+quest_flags.flags	missing	801	8	null
+quest_flags.flags	missing	802	8	null
+quest_flags.flags	missing	803	8	null
+quest_flags.flags	missing	810	8	null
+quest_flags.flags	missing	811	8	null
+quest_flags.flags	missing	814	8	null
+quest_flags.flags	missing	839	8	null
+quest_flags.flags	missing	856	8	null
+quest_flags.flags	missing	904	8	null
+quest_flags.flags	missing	908	8	null
+quest_flags.flags	missing	912	8	null
+quest_flags.flags	missing	946	8	null
+quest_flags.flags	missing	987	8	null
+quest_flags.flags	missing	999	8	null
+quest_flags.flags	missing	1005	8	null
+quest_flags.flags	missing	1006	8	null
+quest_flags.flags	missing	1099	8	null
+quest_flags.flags	missing	1156	8	null
+quest_flags.flags	missing	1157	8	null
+quest_flags.flags	missing	1158	8	null
+quest_flags.flags	missing	1161	8	null
+quest_flags.flags	missing	1162	8	null
+quest_flags.flags	missing	1163	8	null
+quest_flags.flags	missing	1174	8	null
+quest_flags.flags	missing	1263	8	null
+quest_flags.flags	missing	1277	8	null
+quest_flags.flags	missing	1278	8	null
+quest_flags.flags	missing	1279	8	null
+quest_flags.flags	missing	1280	8	null
+quest_flags.flags	missing	1281	8	null
+quest_flags.flags	missing	1283	8	null
+quest_flags.flags	missing	1289	8	null
+quest_flags.flags	missing	1293	8	null
+quest_flags.flags	missing	1294	8	null
+quest_flags.flags	missing	1295	8	null
+quest_flags.flags	missing	1296	8	null
+quest_flags.flags	missing	1297	8	null
+quest_flags.flags	missing	1299	8	null
+quest_flags.flags	missing	1300	8	null
+quest_flags.flags	missing	1390	8	null
+quest_flags.flags	missing	1441	8	null
+quest_flags.flags	missing	1460	8	null
+quest_flags.flags	missing	1461	8	null
+quest_flags.flags	missing	1500	8	null
+quest_flags.flags	missing	1659	8	null
+quest_flags.flags	missing	1660	8	null
+quest_flags.flags	missing	2971	2	null
+quest_flags.flags	missing	3064	8	null
+quest_flags.flags	missing	3241	8	null
+quest_flags.flags	missing	3381	8	null
+quest_flags.flags	missing	3383	8	null
+quest_flags.flags	missing	3384	8	null
+quest_flags.flags	missing	3401	8	null
+quest_flags.flags	missing	3403	8	null
+quest_flags.flags	missing	3404	8	null
+quest_flags.flags	missing	3405	8	null
+quest_flags.flags	missing	3422	8	null
+quest_flags.flags	missing	3423	8	null
+quest_flags.flags	missing	3424	8	null
+quest_flags.flags	missing	3425	8	null
+quest_flags.flags	missing	3515	8	null
+quest_flags.flags	missing	3516	8	null
+quest_flags.flags	missing	3529	8	null
+quest_flags.flags	missing	3622	8	null
+quest_flags.flags	missing	3885	2	null
+quest_flags.flags	missing	3911	8	null
+quest_flags.flags	missing	4299	2	null
+quest_flags.flags	missing	4323	8	null
+quest_flags.flags	missing	4905	8	null
+quest_flags.flags	missing	5053	8	null
+quest_flags.flags	missing	5101	8	null
+quest_flags.flags	missing	5205	8	null
+quest_flags.flags	missing	5207	8	null
+quest_flags.flags	missing	5208	8	null
+quest_flags.flags	missing	5209	8	null
+quest_flags.flags	missing	5506	264	null
+quest_flags.flags	missing	5512	8	null
+quest_flags.flags	missing	5516	8	null
+quest_flags.flags	missing	5520	8	null
+quest_flags.flags	missing	5523	8	null
+quest_flags.flags	missing	5530	8	null
+quest_flags.flags	missing	5532	8	null
+quest_flags.flags	missing	5659	8	null
+quest_flags.flags	missing	6165	8	null
+quest_flags.flags	missing	6841	8	null
+quest_flags.flags	missing	6842	8	null
+quest_flags.flags	missing	7069	8	null
+quest_flags.flags	missing	7181	64	null
+quest_flags.flags	missing	7202	64	null
+quest_flags.flags	missing	7221	72	null
+quest_flags.flags	missing	7222	72	null
+quest_flags.flags	missing	7487	72	null
+quest_flags.flags	missing	7521	64	null
+quest_flags.flags	missing	7681	2	null
+quest_flags.flags	missing	7682	2	null
+quest_flags.flags	missing	7790	8	null
+quest_flags.flags	missing	7797	8	null
+quest_flags.flags	missing	7886	328	null
+quest_flags.flags	missing	7887	328	null
+quest_flags.flags	missing	7888	328	null
+quest_flags.flags	missing	7904	8	null
+quest_flags.flags	missing	7921	328	null
+quest_flags.flags	missing	7922	328	null
+quest_flags.flags	missing	7923	328	null
+quest_flags.flags	missing	7924	328	null
+quest_flags.flags	missing	7925	328	null
+quest_flags.flags	missing	7961	10	null
+quest_flags.flags	missing	7962	8	null
+quest_flags.flags	missing	8081	328	null
+quest_flags.flags	missing	8124	328	null
+quest_flags.flags	missing	8157	328	null
+quest_flags.flags	missing	8158	328	null
+quest_flags.flags	missing	8159	328	null
+quest_flags.flags	missing	8163	328	null
+quest_flags.flags	missing	8164	328	null
+quest_flags.flags	missing	8165	328	null
+quest_flags.flags	missing	8237	8	null
+quest_flags.flags	missing	8274	8	null
+quest_flags.flags	missing	8289	328	null
+quest_flags.flags	missing	8290	64	null
+quest_flags.flags	missing	8295	64	null
+quest_flags.flags	missing	8296	328	null
+quest_flags.flags	missing	8444	8	null
+quest_flags.flags	missing	8445	8	null
+quest_flags.flags	missing	8458	8	null
+quest_flags.flags	missing	8530	8	null
+quest_flags.flags	missing	8617	8	null
+quest_flags.flags	missing	8793	8	null
+quest_flags.flags	missing	8794	8	null
+quest_flags.flags	missing	8856	256	null
+quest_flags.flags	missing	8869	8	null
+quest_flags.flags	missing	8971	8	null
+quest_flags.flags	missing	8972	8	null
+quest_flags.flags	missing	8973	8	null
+quest_flags.flags	missing	8974	8	null
+quest_flags.flags	missing	8975	8	null
+quest_flags.flags	missing	8976	8	null
+quest_flags.flags	missing	9249	8	null
+quest_flags.flags	missing	9296	8	null
+quest_flags.flags	missing	9297	8	null
+quest_flags.flags	missing	9298	8	null
+quest_flags.flags	missing	9378	1024	null
+quest_flags.flags	missing	9411	8	null
+quest_flags.flags	missing	9412	8	null
+quest_flags.flags	missing	9413	8	null
+quest_flags.flags	missing	9414	8	null
+quest_flags.flags	missing	9458	8	null
+quest_flags.flags	missing	9459	8	null
+quest_flags.flags	missing	9477	8	null
+quest_flags.flags	missing	9478	8	null
+quest_flags.flags	missing	9479	8	null
+quest_flags.flags	missing	9480	8	null
+quest_flags.flags	missing	9481	8	null
+quest_flags.flags	missing	9482	8	null
+quest_flags.flags	missing	9556	8	null
+quest_reward_mail.delay_secs	missing	5237	86400	null
+quest_reward_mail.delay_secs	missing	5238	86400	null
+quest_reward_mail.delay_secs	missing	6001	21600	null
+quest_reward_mail.delay_secs	missing	6002	21600	null
+quest_reward_mail.delay_secs	missing	6125	21600	null
+quest_reward_mail.delay_secs	missing	6130	21600	null
+quest_reward_mail.delay_secs	missing	8149	86400	null
+quest_reward_mail.delay_secs	missing	8150	86400	null
+quest_reward_mail.delay_secs	missing	8240	86400	null
+creature_questrelation	missing	787	[787, 3144]	null
+creature_questrelation	missing	934	[934, 3515]	null
+creature_questrelation	missing	990	[990, 3694]	null
+creature_questrelation	missing	2358	[2358, 7009]	null
+creature_questrelation	missing	2743	[2743, 7729]	null
+creature_questrelation	missing	3381	[3381, 8395]	null
+creature_questrelation	missing	4742	[4742, 10296]	null
+creature_questrelation	missing	4743	[4743, 10296]	null
+creature_questrelation	missing	5047	[5047, 10776]	null
+creature_questrelation	missing	5943	[5943, 11626]	null
+creature_questrelation	missing	6403	[6403, 12580]	null
+creature_questrelation	missing	7668	[7668, 13417]	null
+creature_questrelation	missing	6846	[6846, 13446]	null
+creature_questrelation	missing	6901	[6901, 13449]	null
+creature_questrelation	missing	7181	[7181, 13840]	null
+creature_questrelation	missing	7202	[7202, 13841]	null
+creature_questrelation	missing	558	[558, 14305]	null
+creature_questrelation	missing	1479	[1479, 14305]	null
+creature_questrelation	missing	1558	[1558, 14305]	null
+creature_questrelation	missing	1687	[1687, 14305]	null
+creature_questrelation	missing	4822	[4822, 14305]	null
+creature_questrelation	missing	910	[910, 14444]	null
+creature_questrelation	missing	911	[911, 14444]	null
+creature_questrelation	missing	915	[915, 14444]	null
+creature_questrelation	missing	925	[925, 14444]	null
+creature_questrelation	missing	1800	[1800, 14444]	null
+creature_questrelation	missing	5502	[5502, 14444]	null
+creature_questrelation	missing	7633	[7633, 14524]	null
+creature_questrelation	missing	7636	[7636, 14524]	null
+creature_questrelation	missing	7635	[7635, 14525]	null
+creature_questrelation	missing	7634	[7634, 14526]	null
+creature_questrelation	missing	7886	[7886, 14733]	null
+creature_questrelation	missing	7887	[7887, 14733]	null
+creature_questrelation	missing	7888	[7888, 14733]	null
+creature_questrelation	missing	7921	[7921, 14733]	null
+creature_questrelation	missing	8266	[8266, 14733]	null
+creature_questrelation	missing	8269	[8269, 14733]	null
+creature_questrelation	missing	8289	[8289, 14733]	null
+creature_questrelation	missing	8296	[8296, 14733]	null
+creature_questrelation	missing	7922	[7922, 14781]	null
+creature_questrelation	missing	7923	[7923, 14781]	null
+creature_questrelation	missing	7924	[7924, 14781]	null
+creature_questrelation	missing	7925	[7925, 14781]	null
+creature_questrelation	missing	8268	[8268, 14781]	null
+creature_questrelation	missing	8267	[8267, 14781]	null
+creature_questrelation	missing	8081	[8081, 14984]	null
+creature_questrelation	missing	8157	[8157, 14984]	null
+creature_questrelation	missing	8158	[8158, 14984]	null
+creature_questrelation	missing	8159	[8159, 14984]	null
+creature_questrelation	missing	8124	[8124, 15022]	null
+creature_questrelation	missing	8163	[8163, 15022]	null
+creature_questrelation	missing	8164	[8164, 15022]	null
+creature_questrelation	missing	8165	[8165, 15022]	null
+creature_questrelation	missing	8733	[8733, 15362]	null
+creature_questrelation	missing	8946	[8946, 16031]	null
+creature_questrelation	missing	9292	[9292, 16431]	null
+creature_questrelation	missing	9310	[9310, 16531]	null
+creature_questrelation	missing	171	[171, 14305]	null
+creature_questrelation	missing	8021	[8021, 153]	null
+creature_questrelation	missing	8022	[8022, 353]	null
+creature_questrelation	missing	8023	[8023, 1227]	null
+creature_questrelation	missing	8024	[8024, 2797]	null
+creature_questrelation	missing	8025	[8025, 2801]	null
+creature_questrelation	missing	8026	[8026, 5903]	null
+creature_questrelation	missing	9273	[9273, 153]	null
+creature_questrelation	missing	9273	[9273, 353]	null
+creature_questrelation	missing	9273	[9273, 1227]	null
+creature_questrelation	missing	9273	[9273, 2797]	null
+creature_questrelation	missing	9273	[9273, 2801]	null
+creature_questrelation	missing	9273	[9273, 5903]	null
+creature_questrelation	missing	9353	[9353, 153]	null
+creature_questrelation	missing	9353	[9353, 353]	null
+creature_questrelation	missing	9353	[9353, 1227]	null
+creature_questrelation	missing	9353	[9353, 2797]	null
+creature_questrelation	missing	9353	[9353, 2801]	null
+creature_questrelation	missing	9353	[9353, 5903]	null
+creature_involvedrelation	missing	787	[787, 3143]	null
+creature_involvedrelation	missing	934	[934, 3515]	null
+creature_involvedrelation	missing	2358	[2358, 7009]	null
+creature_involvedrelation	missing	2721	[2721, 7729]	null
+creature_involvedrelation	missing	3381	[3381, 8395]	null
+creature_involvedrelation	missing	4742	[4742, 10296]	null
+creature_involvedrelation	missing	4743	[4743, 10296]	null
+creature_involvedrelation	missing	6402	[6402, 12580]	null
+creature_involvedrelation	missing	7668	[7668, 13417]	null
+creature_involvedrelation	missing	6846	[6846, 13446]	null
+creature_involvedrelation	missing	6901	[6901, 13449]	null
+creature_involvedrelation	missing	7181	[7181, 13840]	null
+creature_involvedrelation	missing	7202	[7202, 13841]	null
+creature_involvedrelation	missing	558	[558, 14305]	null
+creature_involvedrelation	missing	1468	[1468, 14305]	null
+creature_involvedrelation	missing	1479	[1479, 14305]	null
+creature_involvedrelation	missing	1558	[1558, 14305]	null
+creature_involvedrelation	missing	1687	[1687, 14305]	null
+creature_involvedrelation	missing	4822	[4822, 14305]	null
+creature_involvedrelation	missing	172	[172, 14444]	null
+creature_involvedrelation	missing	910	[910, 14444]	null
+creature_involvedrelation	missing	911	[911, 14444]	null
+creature_involvedrelation	missing	915	[915, 14444]	null
+creature_involvedrelation	missing	925	[925, 14444]	null
+creature_involvedrelation	missing	1800	[1800, 14444]	null
+creature_involvedrelation	missing	7631	[7631, 14504]	null
+creature_involvedrelation	missing	7632	[7632, 14524]	null
+creature_involvedrelation	missing	7633	[7633, 14524]	null
+creature_involvedrelation	missing	7636	[7636, 14524]	null
+creature_involvedrelation	missing	7635	[7635, 14525]	null
+creature_involvedrelation	missing	7634	[7634, 14526]	null
+creature_involvedrelation	missing	7647	[7647, 14568]	null
+creature_involvedrelation	missing	7886	[7886, 14733]	null
+creature_involvedrelation	missing	7887	[7887, 14733]	null
+creature_involvedrelation	missing	7888	[7888, 14733]	null
+creature_involvedrelation	missing	7921	[7921, 14733]	null
+creature_involvedrelation	missing	8266	[8266, 14733]	null
+creature_involvedrelation	missing	8269	[8269, 14733]	null
+creature_involvedrelation	missing	8289	[8289, 14733]	null
+creature_involvedrelation	missing	8296	[8296, 14733]	null
+creature_involvedrelation	missing	7922	[7922, 14781]	null
+creature_involvedrelation	missing	7923	[7923, 14781]	null
+creature_involvedrelation	missing	7924	[7924, 14781]	null
+creature_involvedrelation	missing	7925	[7925, 14781]	null
+creature_involvedrelation	missing	8268	[8268, 14781]	null
+creature_involvedrelation	missing	8267	[8267, 14781]	null
+creature_involvedrelation	missing	8081	[8081, 14984]	null
+creature_involvedrelation	missing	8157	[8157, 14984]	null
+creature_involvedrelation	missing	8158	[8158, 14984]	null
+creature_involvedrelation	missing	8159	[8159, 14984]	null
+creature_involvedrelation	missing	8124	[8124, 15022]	null
+creature_involvedrelation	missing	8163	[8163, 15022]	null
+creature_involvedrelation	missing	8164	[8164, 15022]	null
+creature_involvedrelation	missing	8165	[8165, 15022]	null
+creature_involvedrelation	missing	8945	[8945, 16031]	null
+creature_involvedrelation	missing	8021	[8021, 153]	null
+creature_involvedrelation	missing	8022	[8022, 353]	null
+creature_involvedrelation	missing	8023	[8023, 1227]	null
+creature_involvedrelation	missing	8024	[8024, 2797]	null
+creature_involvedrelation	missing	8025	[8025, 2801]	null
+creature_involvedrelation	missing	8026	[8026, 5903]	null
+creature_involvedrelation	missing	9273	[9273, 153]	null
+creature_involvedrelation	missing	9273	[9273, 353]	null
+creature_involvedrelation	missing	9273	[9273, 1227]	null
+creature_involvedrelation	missing	9273	[9273, 2797]	null
+creature_involvedrelation	missing	9273	[9273, 2801]	null
+creature_involvedrelation	missing	9273	[9273, 5903]	null
+creature_involvedrelation	missing	9353	[9353, 153]	null
+creature_involvedrelation	missing	9353	[9353, 353]	null
+creature_involvedrelation	missing	9353	[9353, 1227]	null
+creature_involvedrelation	missing	9353	[9353, 2797]	null
+creature_involvedrelation	missing	9353	[9353, 2801]	null
+creature_involvedrelation	missing	9353	[9353, 5903]	null
+gameobject_questrelation	missing	949	[949, 10076]	null
+gameobject_questrelation	missing	2204	[2204, 112877]	null
+gameobject_involvedrelation	missing	944	[944, 10076]	null
+gameobject_involvedrelation	missing	2201	[2201, 112877]	null
+quest_reward_item	missing	2358	[2358, 7676, 10]	null
+quest_reward_item	missing	5530	[5530, 13811, 1]	null
+quest_reward_item	missing	5532	[5532, 13812, 1]	null
+quest_reward_item	missing	6201	[6201, 16025, 1]	null
+quest_reward_item	missing	614	[614, 11469, 1]	null
+quest_reward_item	missing	618	[618, 4130, 1]	null
+quest_reward_item	missing	3911	[3911, 12038, 1]	null
+quest_reward_item	missing	108	[108, 1217, 1]	null
+quest_reward_item	missing	912	[912, 5131, 1]	null
+quest_reward_item	missing	1099	[1099, 5858, 1]	null
+quest_reward_item	missing	1174	[1174, 5857, 1]	null
+quest_reward_item	missing	5101	[5101, 864, 1]	null
+quest_reward_item	missing	7668	[7668, 18807, 1]	null
+quest_reward_item	missing	7202	[7202, 18150, 1]	null
+quest_reward_item	missing	7181	[7181, 18149, 1]	null
+quest_reward_item	missing	7704	[7704, 18951, 1]	null
+quest_reward_item	missing	7962	[7962, 13913, 1]	null
+quest_reward_item	missing	8869	[8869, 12824, 1]	null
+quest_reward_item	missing	8856	[8856, 20800, 1]	null
+quest_reward_item	missing	8856	[8856, 20805, 1]	null
+quest_reward_item	missing	8971	[8971, 22131, 1]	null
+quest_reward_item	missing	8972	[8972, 22136, 1]	null
+quest_reward_item	missing	8973	[8973, 22133, 1]	null
+quest_reward_item	missing	8974	[8974, 22134, 1]	null
+quest_reward_item	missing	8975	[8975, 22135, 1]	null
+quest_reward_item	missing	8976	[8976, 22132, 1]	null
+quest_reward_item	missing	9065	[9065, 159, 1]	null
+quest_reward_item	missing	9065	[9065, 118, 5]	null
+quest_reward_item	missing	9249	[9249, 22729, 1]	null
+quest_reward_item	missing	7961	[7961, 3300, 5]	null
+quest_reward_item	missing	7961	[7961, 8497, 1]	null
+quest_reward_item	missing	9411	[9411, 23689, 1]	null
+quest_reward_item	missing	9412	[9412, 23690, 1]	null
+quest_reward_item	missing	9413	[9413, 23690, 1]	null
+quest_reward_item	missing	9414	[9414, 23689, 1]	null
+quest_reward_item	missing	9458	[9458, 23696, 1]	null
+quest_reward_item	missing	9459	[9459, 23696, 1]	null
+quest_reward_item	missing	9477	[9477, 23698, 1]	null
+quest_reward_item	missing	9478	[9478, 23699, 1]	null
+quest_reward_item	missing	9479	[9479, 23700, 1]	null
+quest_reward_item	missing	9480	[9480, 23701, 1]	null
+quest_reward_item	missing	9481	[9481, 23699, 1]	null
+quest_reward_item	missing	9482	[9482, 23698, 1]	null
+quest_reward_choice	missing	1318	[1318, 18366, 1]	null
+quest_reward_choice	missing	1318	[1318, 18367, 1]	null
+quest_reward_choice	missing	1318	[1318, 18368, 1]	null
+quest_reward_choice	missing	1318	[1318, 18369, 1]	null
+quest_reward_choice	missing	7202	[7202, 19107, 1]	null
+quest_reward_choice	missing	7202	[7202, 19106, 1]	null
+quest_reward_choice	missing	7202	[7202, 19108, 1]	null
+quest_reward_choice	missing	7181	[7181, 19107, 1]	null
+quest_reward_choice	missing	7181	[7181, 19106, 1]	null
+quest_reward_choice	missing	7181	[7181, 19108, 1]	null
+objective.actor	missing	3383	[3383, 0, 8394, 1]	null
+objective.actor	missing	3383	[3383, 0, 8387, 1]	null
+objective.actor	missing	3383	[3383, 0, 8389, 1]	null
+objective.actor	missing	3383	[3383, 0, 8388, 1]	null
+objective.actor	missing	242	[242, 0, 1034, 8]	null
+objective.actor	missing	242	[242, 0, 1057, 3]	null
+objective.actor	missing	242	[242, 0, 1037, 1]	null
+objective.actor	missing	462	[462, 0, 2090, 1]	null
+objective.actor	missing	5101	[5101, 0, 1933, 6]	null
+objective.actor	missing	7202	[7202, 0, 12159, 1]	null
+objective.actor	missing	7181	[7181, 0, 12159, 1]	null
+objective.actor	missing	7790	[7790, 0, 14732, 1]	null
+objective.actor	missing	8274	[8274, 0, 126, 5]	null
+objective.actor	missing	7961	[7961, 0, 16479, 60]	null
+objective.actor	missing	7961	[7961, 0, 14886, 60]	null
+objective.ReqItem	missing	908	[908, 16762, 1]	null
+objective.ReqItem	missing	2358	[2358, 7906, 1]	null
+objective.ReqItem	missing	5530	[5530, 12844, 15]	null
+objective.ReqItem	missing	5532	[5532, 12844, 8]	null
+objective.ReqItem	missing	6201	[6201, 159, 1]	null
+objective.ReqItem	missing	6201	[6201, 2070, 1]	null
+objective.ReqItem	missing	3381	[3381, 10450, 2]	null
+objective.ReqItem	missing	260	[260, 2668, 5]	null
+objective.ReqItem	missing	260	[260, 2669, 5]	null
+objective.ReqItem	missing	614	[614, 3932, 1]	null
+objective.ReqItem	missing	620	[620, 3985, 1]	null
+objective.ReqItem	missing	618	[618, 3935, 1]	null
+objective.ReqItem	missing	3482	[3482, 10590, 1]	null
+objective.ReqItem	missing	3111	[3111, 9572, 1]	null
+objective.ReqItem	missing	3911	[3911, 11129, 10]	null
+objective.ReqItem	missing	2868	[2868, 9243, 1]	null
+objective.ReqItem	missing	3384	[3384, 10478, 1]	null
+objective.ReqItem	missing	137	[137, 1356, 1]	null
+objective.ReqItem	missing	316	[316, 2688, 1]	null
+objective.ReqItem	missing	490	[490, 5220, 20]	null
+objective.ReqItem	missing	1099	[1099, 5769, 1]	null
+objective.ReqItem	missing	1174	[1174, 5768, 1]	null
+objective.ReqItem	missing	4323	[4323, 11507, 7]	null
+objective.ReqItem	missing	1318	[1318, 18336, 1]	null
+objective.ReqItem	missing	7487	[7487, 18412, 1]	null
+objective.ReqItem	missing	7668	[7668, 18880, 1]	null
+objective.ReqItem	missing	7925	[7925, 19322, 1]	null
+objective.ReqItem	missing	7924	[7924, 19322, 1]	null
+objective.ReqItem	missing	7923	[7923, 19322, 1]	null
+objective.ReqItem	missing	7922	[7922, 19322, 1]	null
+objective.ReqItem	missing	7888	[7888, 19213, 1]	null
+objective.ReqItem	missing	7921	[7921, 19213, 1]	null
+objective.ReqItem	missing	7887	[7887, 19213, 1]	null
+objective.ReqItem	missing	7886	[7886, 19213, 1]	null
+objective.ReqItem	missing	7704	[7704, 18950, 1]	null
+objective.ReqItem	missing	7521	[7521, 17771, 10]	null
+objective.ReqItem	missing	7521	[7521, 18566, 1]	null
+objective.ReqItem	missing	7521	[7521, 18563, 1]	null
+objective.ReqItem	missing	7521	[7521, 18564, 1]	null
+objective.ReqItem	missing	7904	[7904, 19182, 1]	null
+objective.ReqItem	missing	7962	[7962, 19482, 3]	null
+objective.ReqItem	missing	8081	[8081, 19725, 1]	null
+objective.ReqItem	missing	8001	[8001, 19213, 1]	null
+objective.ReqItem	missing	8124	[8124, 19725, 1]	null
+objective.ReqItem	missing	8157	[8157, 19725, 1]	null
+objective.ReqItem	missing	8158	[8158, 19725, 1]	null
+objective.ReqItem	missing	8159	[8159, 19725, 1]	null
+objective.ReqItem	missing	8163	[8163, 19725, 1]	null
+objective.ReqItem	missing	8164	[8164, 19725, 1]	null
+objective.ReqItem	missing	8165	[8165, 19725, 1]	null
+objective.ReqItem	missing	8268	[8268, 20256, 1]	null
+objective.ReqItem	missing	8267	[8267, 20256, 1]	null
+objective.ReqItem	missing	8266	[8266, 20256, 1]	null
+objective.ReqItem	missing	8269	[8269, 20256, 1]	null
+objective.ReqItem	missing	8289	[8289, 19213, 1]	null
+objective.ReqItem	missing	8296	[8296, 19322, 1]	null
+objective.ReqItem	missing	8290	[8290, 20558, 1]	null
+objective.ReqItem	missing	8295	[8295, 20558, 1]	null
+objective.ReqItem	missing	8458	[8458, 6441, 1]	null
+objective.ReqItem	missing	8869	[8869, 13351, 1]	null
+objective.ReqItem	missing	8530	[8530, 20737, 50]	null
+objective.ReqItem	missing	8617	[8617, 20737, 50]	null
+objective.ReqItem	missing	8856	[8856, 7079, 4]	null
+objective.ReqItem	missing	8856	[8856, 19440, 4]	null
+objective.ReqItem	missing	8856	[8856, 20452, 4]	null
+objective.ReqItem	missing	8856	[8856, 20807, 1]	null
+objective.ReqItem	missing	8971	[8971, 22117, 1]	null
+objective.ReqItem	missing	8971	[8971, 22143, 1]	null
+objective.ReqItem	missing	8971	[8971, 22176, 1]	null
+objective.ReqItem	missing	8972	[8972, 22123, 1]	null
+objective.ReqItem	missing	8972	[8972, 22142, 1]	null
+objective.ReqItem	missing	8972	[8972, 22175, 1]	null
+objective.ReqItem	missing	8973	[8973, 22120, 1]	null
+objective.ReqItem	missing	8973	[8973, 22140, 1]	null
+objective.ReqItem	missing	8973	[8973, 21960, 1]	null
+objective.ReqItem	missing	8974	[8974, 22121, 1]	null
+objective.ReqItem	missing	8974	[8974, 22145, 1]	null
+objective.ReqItem	missing	8974	[8974, 22174, 1]	null
+objective.ReqItem	missing	8975	[8975, 22122, 1]	null
+objective.ReqItem	missing	8975	[8975, 22144, 1]	null
+objective.ReqItem	missing	8975	[8975, 22177, 1]	null
+objective.ReqItem	missing	8976	[8976, 22119, 1]	null
+objective.ReqItem	missing	8976	[8976, 22141, 1]	null
+objective.ReqItem	missing	8976	[8976, 22173, 1]	null
+objective.ReqItem	missing	9249	[9249, 19182, 40]	null
+objective.ReqItem	missing	9296	[9296, 22949, 1]	null
+objective.ReqItem	missing	9297	[9297, 22949, 1]	null
+objective.ReqItem	missing	9298	[9298, 22949, 1]	null
+objective.ReqItem	missing	9556	[9556, 13180, 1]	null
+objective.ReqItem	missing	9411	[9411, 23567, 1]	null
+objective.ReqItem	missing	9412	[9412, 23567, 1]	null
+objective.ReqItem	missing	9413	[9413, 23567, 1]	null
+objective.ReqItem	missing	9414	[9414, 23567, 1]	null
+objective.ReqItem	missing	9458	[9458, 23567, 1]	null
+objective.ReqItem	missing	9459	[9459, 23567, 1]	null
+objective.ReqItem	missing	9477	[9477, 23567, 1]	null
+objective.ReqItem	missing	9478	[9478, 23567, 1]	null
+objective.ReqItem	missing	9479	[9479, 23567, 1]	null
+objective.ReqItem	missing	9480	[9480, 23567, 1]	null
+objective.ReqItem	missing	9481	[9481, 23567, 1]	null
+objective.ReqItem	missing	9482	[9482, 23567, 1]	null
+objective.rep	missing	5530	[5530, 529, 2100]	null
+objective.rep	missing	5532	[5532, 529, 900]	null
+objective.rep	missing	9378	[9378, 529, 42000]	null
+objective.cast	missing	28	[28, 19719]	null
+objective.cast	missing	29	[29, 19719]	null
+objective.cast	missing	2561	[2561, 10617]	null
+objective.cast	missing	2932	[2932, 11547]	null
+objective.cast	missing	5096	[5096, 16989]	null
+event_requirement	missing	25	[25]	null
+event_requirement	missing	62	[62]	null
+event_requirement	missing	76	[76]	null
+event_requirement	missing	155	[155]	null
+event_requirement	missing	201	[201]	null
+event_requirement	missing	287	[287]	null
+event_requirement	missing	437	[437]	null
+event_requirement	missing	455	[455]	null
+event_requirement	missing	503	[503]	null
+event_requirement	missing	578	[578]	null
+event_requirement	missing	870	[870]	null
+event_requirement	missing	944	[944]	null
+event_requirement	missing	954	[954]	null
+event_requirement	missing	984	[984]	null
+event_requirement	missing	1149	[1149]	null
+event_requirement	missing	1448	[1448]	null
+event_requirement	missing	1699	[1699]	null
+event_requirement	missing	1719	[1719]	null
+event_requirement	missing	2240	[2240]	null
+event_requirement	missing	2989	[2989]	null
+event_requirement	missing	3505	[3505]	null
+event_requirement	missing	4811	[4811]	null
+event_requirement	missing	4842	[4842]	null
+event_requirement	missing	5156	[5156]	null
+event_requirement	missing	6025	[6025]	null
+event_requirement	missing	6185	[6185]	null
+event_requirement	missing	6421	[6421]	null
+event_requirement	missing	1658	[1658]	null
+event_requirement	missing	8286	[8286]	null
+event_requirement	missing	9265	[9265]	null
+event_requirement	missing	9264	[9264]	null
+event_requirement	missing	9263	[9263]	null
+event_requirement	missing	9262	[9262]	null
+event_requirement	missing	9261	[9261]	null
+event_requirement	missing	9260	[9260]	null
+event_requirement	missing	9378	[9378]	null
+quest_start_scripts.ids	missing	42650	1	null
+quest_start_scripts.command.10	missing	42650	[42650, 5, 0]	null
+gossip_scripts.ids	missing	15342	1	null
+gossip_scripts.ids	missing	15343	1	null
+gossip_scripts.ids	missing	15344	1	null
+gossip_scripts.ids	missing	15366	1	null
+gossip_scripts.command.15	missing	15344	[15344, 0, 0]	null
+gossip_scripts.command.15	missing	15366	[15366, 0, 0]	null
+gossip_scripts.command.15	missing	15343	[15343, 0, 0]	null
+gossip_scripts.command.15	missing	15342	[15342, 0, 0]	null
+gossip_scripts.command.41	missing	15344	[15344, 0, 1]	null
+gossip_scripts.command.41	missing	15366	[15366, 0, 1]	null
+gossip_scripts.command.41	missing	15343	[15343, 0, 1]	null
+gossip_scripts.command.41	missing	15342	[15342, 0, 1]	null
+generic_scripts.ids	missing	42650	1	null
+generic_scripts.ids	missing	42652	1	null
+generic_scripts.ids	missing	42653	1	null
+generic_scripts.command.0	missing	42650	[42650, 5, 0]	null
+generic_scripts.command.7	missing	42653	[42653, 0, 0]	null
+generic_scripts.command.18	missing	42652	[42652, 0, 0]	null
+generic_scripts.command.20	missing	42650	[42650, 10, 0]	null
+generic_scripts.command.61	missing	42650	[42650, 0, 0]	null
+generic_scripts.command.70	missing	42652	[42652, 0, 0]	null
+gameobject.trap	missing	129	0	null
+gameobject.trap	missing	24799	0	null
+gameobject.trap	missing	92014	0	null
+gameobject.trap	missing	146075	0	null
+gameobject.trap	missing	146078	0	null
+gameobject.trap	missing	149425	0	null
+gameobject.trap	missing	175336	0	null
+gameobject.trap	missing	175408	0	null
+gameobject.trap	missing	175489	0	null
+gameobject.trap	missing	175525	0	null
+gameobject.trap	missing	175526	0	null
+gameobject.trap	missing	175527	0	null
+gameobject.trap	missing	176557	0	null
+gameobject.trap	missing	176764	0	null
+gameobject.trap	missing	176765	0	null
+gameobject.trap	missing	176843	0	null
+gameobject.trap	missing	176844	0	null
+gameobject.trap	missing	176845	0	null
+gameobject.trap	missing	176846	0	null
+gameobject.trap	missing	176847	0	null
+gameobject.trap	missing	176848	0	null
+gameobject.trap	missing	176849	0	null
+gameobject.trap	missing	176850	0	null
+gameobject.trap	missing	176851	0	null
+gameobject.trap	missing	176852	0	null
+gameobject.trap	missing	176853	0	null
+gameobject.trap	missing	176854	0	null
+gameobject.trap	missing	176855	0	null
+gameobject.trap	missing	177304	0	null
+gameobject.trap	missing	177527	0	null
+gameobject.trap	missing	177586	0	null
+gameobject.trap	missing	177606	0	null
+gameobject.trap	missing	177749	0	null
+gameobject.trap	missing	177984	0	null
+gameobject.trap	missing	177985	0	null
+gameobject.trap	missing	177986	0	null
+gameobject.trap	missing	177987	0	null
+gameobject.trap	missing	177988	0	null
+gameobject.trap	missing	177989	0	null
+gameobject.trap	missing	177990	0	null
+gameobject.trap	missing	177991	0	null
+gameobject.trap	missing	177992	0	null
+gameobject.trap	missing	177993	0	null
+gameobject.trap	missing	177994	0	null
+gameobject.trap	missing	177995	0	null
+gameobject.trap	missing	177996	0	null
+gameobject.trap	missing	177997	0	null
+gameobject.trap	missing	177998	0	null
+gameobject.trap	missing	177999	0	null
+gameobject.trap	missing	178000	0	null
+gameobject.trap	missing	178001	0	null
+gameobject.trap	missing	178002	0	null
+gameobject.trap	missing	178003	0	null
+gameobject.trap	missing	178004	0	null
+gameobject.trap	missing	178005	0	null
+gameobject.trap	missing	178006	0	null
+gameobject.trap	missing	178007	0	null
+gameobject.trap	missing	178008	0	null
+gameobject.trap	missing	178009	0	null
+gameobject.trap	missing	178010	0	null
+gameobject.trap	missing	178011	0	null
+gameobject.trap	missing	178012	0	null
+gameobject.trap	missing	178013	0	null
+gameobject.trap	missing	178014	0	null
+gameobject.trap	missing	178015	0	null
+gameobject.trap	missing	178016	0	null
+gameobject.trap	missing	178017	0	null
+gameobject.trap	missing	178018	0	null
+gameobject.trap	missing	178019	0	null
+gameobject.trap	missing	178020	0	null
+gameobject.trap	missing	178021	0	null
+gameobject.trap	missing	178022	0	null
+gameobject.trap	missing	178023	0	null
+gameobject.trap	missing	178024	0	null
+gameobject.trap	missing	178025	0	null
+gameobject.trap	missing	178026	0	null
+gameobject.trap	missing	178027	0	null
+gameobject.trap	missing	178028	0	null
+gameobject.trap	missing	178029	0	null
+gameobject.trap	missing	178030	0	null
+gameobject.trap	missing	178031	0	null
+gameobject.trap	missing	178032	0	null
+gameobject.trap	missing	178033	0	null
+gameobject.trap	missing	178034	0	null
+gameobject.trap	missing	178035	0	null
+gameobject.trap	missing	178036	0	null
+gameobject.trap	missing	178037	0	null
+gameobject.trap	missing	178038	0	null
+gameobject.trap	missing	178039	0	null
+gameobject.trap	missing	178040	0	null
+gameobject.trap	missing	178041	0	null
+gameobject.trap	missing	178042	0	null
+gameobject.trap	missing	178043	0	null
+gameobject.trap	missing	178044	0	null
+gameobject.trap	missing	178045	0	null
+gameobject.trap	missing	178046	0	null
+gameobject.trap	missing	178047	0	null
+gameobject.trap	missing	178048	0	null
+gameobject.trap	missing	178089	0	null
+gameobject.trap	missing	178187	0	null
+gameobject.trap	missing	178188	0	null
+gameobject.trap	missing	178189	0	null
+gameobject.trap	missing	178190	0	null
+gameobject.trap	missing	178191	0	null
+gameobject.trap	missing	178192	0	null
+gameobject.trap	missing	178193	0	null
+gameobject.trap	missing	178228	0	null
+gameobject.trap	missing	178559	0	null
+gameobject.trap	missing	178570	0	null
+gameobject.trap	missing	178984	0	null
+gameobject.trap	missing	179883	0	null
+gameobject.trap	missing	179884	0	null
+gameobject.trap	missing	180100	0	null
+gameobject.trap	missing	180101	0	null
+gameobject.trap	missing	180102	0	null
+gameobject.trap	missing	180149	0	null
+gameobject.trap	missing	180150	0	null
+gameobject.trap	missing	180151	0	null
+gameobject.trap	missing	180152	0	null
+gameobject.trap	missing	180153	0	null
+gameobject.trap	missing	180247	0	null
+gameobject.trap	missing	180421	0	null
+gameobject.trap	missing	180422	0	null
+gameobject.trap	missing	180423	0	null
+gameobject.trap	missing	180457	0	null
+gameobject.trap	missing	180458	0	null
+gameobject.trap	missing	180459	0	null
+gameobject.trap	missing	180460	0	null
+gameobject.trap	missing	180462	0	null
+gameobject.trap	missing	180463	0	null
+gameobject.trap	missing	180464	0	null
+gameobject.trap	missing	180465	0	null
+gameobject.trap	missing	180467	0	null
+gameobject.trap	missing	180468	0	null
+gameobject.trap	missing	180469	0	null
+gameobject.trap	missing	180470	0	null
+gameobject.trap	missing	180519	0	null
+gameobject.trap	missing	180520	0	null
+gameobject.trap	missing	180521	0	null
+gameobject.trap	missing	180522	0	null
+gameobject.trap	missing	180530	0	null
+gameobject.trap	missing	180531	0	null
+gameobject.trap	missing	180532	0	null
+gameobject.trap	missing	180533	0	null
+gameobject.trap	missing	180535	0	null
+gameobject.trap	missing	180536	0	null
+gameobject.trap	missing	180537	0	null
+gameobject.trap	missing	180538	0	null
+gameobject.trap	missing	180540	0	null
+gameobject.trap	missing	180541	0	null
+gameobject.trap	missing	180542	0	null
+gameobject.trap	missing	180543	0	null
+gameobject.trap	missing	180545	0	null
+gameobject.trap	missing	180546	0	null
+gameobject.trap	missing	180547	0	null
+gameobject.trap	missing	180548	0	null
+gameobject.trap	missing	180550	0	null
+gameobject.trap	missing	180551	0	null
+gameobject.trap	missing	180552	0	null
+gameobject.trap	missing	180553	0	null
+gameobject.trap	missing	180555	0	null
+gameobject.trap	missing	180556	0	null
+gameobject.trap	missing	180557	0	null
+gameobject.trap	missing	180558	0	null
+gameobject.trap	missing	180560	0	null
+gameobject.trap	missing	180561	0	null
+gameobject.trap	missing	180562	0	null
+gameobject.trap	missing	180563	0	null
+gameobject.trap	missing	180565	0	null
+gameobject.trap	missing	180566	0	null
+gameobject.trap	missing	180567	0	null
+gameobject.trap	missing	180568	0	null
+gameobject.trap	missing	180583	0	null
+gameobject.trap	missing	181088	0	null
+gameobject.trap	missing	181089	0	null
+gameobject.trap	missing	181090	0	null
+gameobject.trap	missing	181091	0	null
+gameobject.trap	missing	181092	0	null
+gameobject.trap	missing	181093	0	null
+gameobject.trap	missing	181174	0	null
+gameobject.trap	missing	181356	0	null
+gameobject.trap	missing	181618	0	null
+gameobject.trap	missing	181619	0	null
+gameobject.trap	missing	181882	0	null
+game_event.schedule	extra	22	null	[1, 2592000, 0, true]
+game_event.schedule	extra	52	null	[1, 2592000, 0, true]
+game_event.schedule	extra	53	null	[1, 2592000, 0, true]
+game_event.schedule	extra	54	null	[1, 2592000, 0, true]
+game_event.schedule	extra	55	null	[1, 2592000, 0, true]
+game_event.schedule	extra	56	null	[1, 2592000, 0, true]
+game_event.schedule	extra	57	null	[1, 2592000, 0, true]
+game_event.schedule	extra	58	null	[1, 2592000, 0, true]
+game_event.schedule	extra	59	null	[1, 2592000, 0, true]
+game_event.schedule	extra	60	null	[1, 2592000, 0, true]
+game_event.schedule	extra	61	null	[1, 2592000, 0, true]
+game_event.schedule	extra	62	null	[1, 2592000, 0, true]
+game_event.schedule	extra	63	null	[1, 2592000, 0, true]
+game_event.schedule	extra	64	null	[1, 2592000, 0, true]
+game_event.schedule	extra	65	null	[1, 2592000, 0, true]
+game_event.schedule	extra	83	null	[1, 2592000, 0, true]
+event_requirement.nonarea	missing	9378	[9378]	null
+gossip.menu_script	missing	2289	[2289, 15366]	null
+gossip.menu_script	missing	2243	[2243, 15366]	null
+gossip.menu_script	missing	2244	[2244, 15366]	null
+gossip.menu_script	missing	2285	[2285, 15366]	null
+gossip.menu_script	missing	2247	[2247, 15344]	null
+gossip.menu_script	missing	2292	[2292, 15342]	null
+gossip.menu_script	missing	2287	[2287, 15366]	null
+gossip.menu_script	missing	2307	[2307, 15366]	null
+gossip.menu_script	missing	2295	[2295, 15342]	null
+gossip.menu_script	missing	2296	[2296, 15343]	null
+gossip.menu_script	missing	2241	[2241, 15366]	null
+gossip.menu_script	missing	2299	[2299, 15343]	null
+gossip.menu_script	missing	2290	[2290, 15342]	null
+gossip.menu_script	missing	2302	[2302, 15343]	null
+gossip.menu_script	missing	2309	[2309, 15342]	null
+gossip.menu_script	missing	2282	[2282, 15342]	null
+gossip.menu_script	missing	2286	[2286, 15366]	null
+gossip.menu_script	missing	2293	[2293, 15342]	null
+gossip.menu_script	missing	2294	[2294, 15342]	null
+gossip.menu_script	missing	2288	[2288, 15366]	null
+gossip.menu_script	missing	2281	[2281, 15344]	null
+gossip.menu_script	missing	2297	[2297, 15343]	null
+gossip.menu_script	missing	2308	[2308, 15366]	null
+gossip.menu_script	missing	2303	[2303, 15344]	null
+gossip.menu_script	missing	2284	[2284, 15344]	null
+gossip.menu_script	missing	2291	[2291, 15342]	null
+gossip.menu_script	missing	2310	[2310, 15342]	null
+gossip.menu_script	missing	2245	[2245, 15342]	null
+gossip.menu_script	missing	2246	[2246, 15343]	null
+gossip.menu_script	missing	2298	[2298, 15343]	null
+gameobject_questrelation.both_templates	missing	949	[949, 10076]	null
+gameobject_questrelation.both_templates	missing	2204	[2204, 112877]	null
+gameobject_involvedrelation.both_templates	missing	944	[944, 10076]	null
+gameobject_involvedrelation.both_templates	missing	2201	[2201, 112877]	null
+creature_questrelation.both_templates	missing	990	[990, 3694]	null
+creature_questrelation.both_templates	missing	2743	[2743, 7729]	null
+creature_questrelation.both_templates	missing	4742	[4742, 10296]	null
+creature_questrelation.both_templates	missing	4743	[4743, 10296]	null
+creature_questrelation.both_templates	missing	5047	[5047, 10776]	null
+creature_questrelation.both_templates	missing	5943	[5943, 11626]	null
+creature_questrelation.both_templates	missing	6403	[6403, 12580]	null
+creature_questrelation.both_templates	missing	6846	[6846, 13446]	null
+creature_questrelation.both_templates	missing	6901	[6901, 13449]	null
+creature_questrelation.both_templates	missing	558	[558, 14305]	null
+creature_questrelation.both_templates	missing	1479	[1479, 14305]	null
+creature_questrelation.both_templates	missing	1558	[1558, 14305]	null
+creature_questrelation.both_templates	missing	1687	[1687, 14305]	null
+creature_questrelation.both_templates	missing	4822	[4822, 14305]	null
+creature_questrelation.both_templates	missing	910	[910, 14444]	null
+creature_questrelation.both_templates	missing	911	[911, 14444]	null
+creature_questrelation.both_templates	missing	915	[915, 14444]	null
+creature_questrelation.both_templates	missing	925	[925, 14444]	null
+creature_questrelation.both_templates	missing	1800	[1800, 14444]	null
+creature_questrelation.both_templates	missing	5502	[5502, 14444]	null
+creature_questrelation.both_templates	missing	7633	[7633, 14524]	null
+creature_questrelation.both_templates	missing	7636	[7636, 14524]	null
+creature_questrelation.both_templates	missing	7635	[7635, 14525]	null
+creature_questrelation.both_templates	missing	7634	[7634, 14526]	null
+creature_questrelation.both_templates	missing	8733	[8733, 15362]	null
+creature_questrelation.both_templates	missing	8946	[8946, 16031]	null
+creature_questrelation.both_templates	missing	9292	[9292, 16431]	null
+creature_questrelation.both_templates	missing	9310	[9310, 16531]	null
+creature_questrelation.both_templates	missing	171	[171, 14305]	null
+creature_questrelation.both_templates	missing	8021	[8021, 153]	null
+creature_questrelation.both_templates	missing	8022	[8022, 353]	null
+creature_questrelation.both_templates	missing	8023	[8023, 1227]	null
+creature_questrelation.both_templates	missing	8024	[8024, 2797]	null
+creature_questrelation.both_templates	missing	8025	[8025, 2801]	null
+creature_questrelation.both_templates	missing	8026	[8026, 5903]	null
+creature_questrelation.both_templates	missing	9273	[9273, 153]	null
+creature_questrelation.both_templates	missing	9273	[9273, 353]	null
+creature_questrelation.both_templates	missing	9273	[9273, 1227]	null
+creature_questrelation.both_templates	missing	9273	[9273, 2797]	null
+creature_questrelation.both_templates	missing	9273	[9273, 2801]	null
+creature_questrelation.both_templates	missing	9273	[9273, 5903]	null
+creature_questrelation.both_templates	missing	9353	[9353, 153]	null
+creature_questrelation.both_templates	missing	9353	[9353, 353]	null
+creature_questrelation.both_templates	missing	9353	[9353, 1227]	null
+creature_questrelation.both_templates	missing	9353	[9353, 2797]	null
+creature_questrelation.both_templates	missing	9353	[9353, 2801]	null
+creature_questrelation.both_templates	missing	9353	[9353, 5903]	null
+creature_involvedrelation.both_templates	missing	2721	[2721, 7729]	null
+creature_involvedrelation.both_templates	missing	4742	[4742, 10296]	null
+creature_involvedrelation.both_templates	missing	4743	[4743, 10296]	null
+creature_involvedrelation.both_templates	missing	6402	[6402, 12580]	null
+creature_involvedrelation.both_templates	missing	6846	[6846, 13446]	null
+creature_involvedrelation.both_templates	missing	6901	[6901, 13449]	null
+creature_involvedrelation.both_templates	missing	558	[558, 14305]	null
+creature_involvedrelation.both_templates	missing	1468	[1468, 14305]	null
+creature_involvedrelation.both_templates	missing	1479	[1479, 14305]	null
+creature_involvedrelation.both_templates	missing	1558	[1558, 14305]	null
+creature_involvedrelation.both_templates	missing	1687	[1687, 14305]	null
+creature_involvedrelation.both_templates	missing	4822	[4822, 14305]	null
+creature_involvedrelation.both_templates	missing	172	[172, 14444]	null
+creature_involvedrelation.both_templates	missing	910	[910, 14444]	null
+creature_involvedrelation.both_templates	missing	911	[911, 14444]	null
+creature_involvedrelation.both_templates	missing	915	[915, 14444]	null
+creature_involvedrelation.both_templates	missing	925	[925, 14444]	null
+creature_involvedrelation.both_templates	missing	1800	[1800, 14444]	null
+creature_involvedrelation.both_templates	missing	7631	[7631, 14504]	null
+creature_involvedrelation.both_templates	missing	7632	[7632, 14524]	null
+creature_involvedrelation.both_templates	missing	7633	[7633, 14524]	null
+creature_involvedrelation.both_templates	missing	7636	[7636, 14524]	null
+creature_involvedrelation.both_templates	missing	7635	[7635, 14525]	null
+creature_involvedrelation.both_templates	missing	7634	[7634, 14526]	null
+creature_involvedrelation.both_templates	missing	7647	[7647, 14568]	null
+creature_involvedrelation.both_templates	missing	8945	[8945, 16031]	null
+creature_involvedrelation.both_templates	missing	8021	[8021, 153]	null
+creature_involvedrelation.both_templates	missing	8022	[8022, 353]	null
+creature_involvedrelation.both_templates	missing	8023	[8023, 1227]	null
+creature_involvedrelation.both_templates	missing	8024	[8024, 2797]	null
+creature_involvedrelation.both_templates	missing	8025	[8025, 2801]	null
+creature_involvedrelation.both_templates	missing	8026	[8026, 5903]	null
+creature_involvedrelation.both_templates	missing	9273	[9273, 153]	null
+creature_involvedrelation.both_templates	missing	9273	[9273, 353]	null
+creature_involvedrelation.both_templates	missing	9273	[9273, 1227]	null
+creature_involvedrelation.both_templates	missing	9273	[9273, 2797]	null
+creature_involvedrelation.both_templates	missing	9273	[9273, 2801]	null
+creature_involvedrelation.both_templates	missing	9273	[9273, 5903]	null
+creature_involvedrelation.both_templates	missing	9353	[9353, 153]	null
+creature_involvedrelation.both_templates	missing	9353	[9353, 353]	null
+creature_involvedrelation.both_templates	missing	9353	[9353, 1227]	null
+creature_involvedrelation.both_templates	missing	9353	[9353, 2797]	null
+creature_involvedrelation.both_templates	missing	9353	[9353, 2801]	null
+creature_involvedrelation.both_templates	missing	9353	[9353, 5903]	null
+spell.source	missing	29731	1	null
+spell.first_target	different	4130	6	38
+spell.first_target	different	4131	6	38
+spell.first_target	different	4132	6	38
+spell.first_target	different	7078	20	8
+spell.first_target	different	7914	6	38
+spell.first_target	different	9055	17	1
+spell.first_target	different	10418	0	1
+spell.first_target	different	11513	1	38
+spell.first_target	different	14814	0	8
+spell.first_target	different	23053	22	17
+spell.first_target	different	23460	17	25
+spell.first_target	different	25139	17	25
+spell.first_target	different	27202	22	38
+spell.first_target	different	28133	0	21
+spell.effect	extra	[12699, 1]	null	1
+spell.effect	missing	[13488, 1]	1	null
+spell.effect	extra	[16329, 1]	null	1
+spell.effect	missing	[19250, 2]	1	null
+spell.effect	extra	[22799, 2]	null	1
+spell.effect	extra	[22817, 1]	null	1
+spell.effect	extra	[27184, 2]	null	1
+spell.effect	extra	[27190, 2]	null	1
+spell.effect	extra	[27191, 2]	null	1
+spell.effect	extra	[27201, 2]	null	1
+spell.effect	extra	[27433, 1]	null	1
+spell.trigger.nonzero	different	[1515, 1]	13535	13481
+spell.trigger.nonzero	extra	[19548, 1]	null	19597
+spell.trigger.nonzero	extra	[19674, 1]	null	19677
+spell.trigger.nonzero	extra	[19687, 1]	null	19676
+spell.trigger.nonzero	extra	[19688, 1]	null	19678
+spell.trigger.nonzero	extra	[19689, 1]	null	19679
+spell.trigger.nonzero	extra	[19692, 1]	null	19680
+spell.trigger.nonzero	extra	[19693, 1]	null	19684
+spell.trigger.nonzero	extra	[19694, 1]	null	19681
+spell.trigger.nonzero	extra	[19696, 1]	null	19682
+spell.trigger.nonzero	extra	[19697, 1]	null	19683
+spell.trigger.nonzero	extra	[19699, 1]	null	19685
+spell.trigger.nonzero	extra	[19700, 1]	null	19686

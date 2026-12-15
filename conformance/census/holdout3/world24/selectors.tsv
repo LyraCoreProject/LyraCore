@@ -1,0 +1,2472 @@
+spell	slot	effect	A	B	chain	trigger	kind	target	dest_codes	core_trigger	status
+5	0	1	25	0	0	0	71	2		0	ordinary
+7	0	1	1	0	0	0	71	0		0	ordinary
+71	0	6	1	0	0	0	213	0		0	ordinary
+355	0	114	6	0	0	0	6	1		0	ordinary
+355	1	6	6	0	0	0	190	1		0	ordinary
+430	0	6	1	0	0	0	193	0		0	ordinary
+431	0	6	1	0	0	0	193	0		0	ordinary
+432	0	6	1	0	0	0	193	0		0	ordinary
+433	0	6	1	0	0	0	195	0		0	ordinary
+434	0	6	1	0	0	0	195	0		0	ordinary
+435	0	6	1	0	0	0	195	0		0	ordinary
+437	0	30	1	0	0	0	3	0		0	ordinary
+439	0	10	1	0	0	0	2	0		0	ordinary
+440	0	10	1	0	0	0	2	0		0	ordinary
+441	0	10	1	0	0	0	2	0		0	ordinary
+673	0	6	1	0	0	0	161	0		0	ordinary
+688	0	56	32	0	0	0	21	0	32	0	special
+691	0	56	32	0	0	0	21	0	32	0	special
+697	0	56	32	0	0	0	21	0	32	0	special
+700	0	6	6	0	0	0	176	1		0	ordinary
+712	0	56	32	0	0	0	21	0	32	0	special
+746	0	6	21	0	0	0	145	2		0	ordinary
+883	0	56	32	0	0	0	21	0	32	0	special
+943	0	2	6	0	0	0	1	1		0	ordinary
+982	0	109	47	0	0	0	46	0	47	0	special
+1066	0	6	1	0	0	0	213	0		0	ordinary
+1066	1	6	1	0	0	0	177	0		0	ordinary
+1122	0	112	0	0	0	0	15	0		0	special
+1126	0	6	21	0	0	0	161	2		0	ordinary
+1127	0	6	1	0	0	0	195	0		0	ordinary
+1129	0	6	1	0	0	0	195	0		0	ordinary
+1131	0	6	1	0	0	0	195	0		0	ordinary
+1133	0	6	1	0	0	0	193	0		0	ordinary
+1373	0	36	0	0	0	691	45	2		691	special
+1413	0	36	0	0	0	1122	45	2		1122	special
+1446	0	36	0	0	0	1066	45	2		1066	special
+1460	0	6	21	0	0	0	160	2		0	ordinary
+1515	0	63	6	0	0	0	51	1		0	ordinary
+1515	1	6	6	0	0	13535	147	1		13481	ordinary
+1515	2	6	1	0	0	0	161	0		0	ordinary
+1538	0	59	23	0	0	0	29	20		0	ordinary
+1539	0	6	5	0	0	0	146	8		0	ordinary
+1579	0	36	0	0	0	1515	45	2		1515	special
+1579	1	36	0	0	0	883	45	2		883	special
+1579	2	36	0	0	0	2641	45	2		2641	special
+1710	0	36	0	0	0	5784	45	2		5784	special
+1710	1	36	0	0	0	33388	45	2		33388	special
+1710	2	44	0	0	0	0	15	7		0	ordinary
+1940	0	2	16	0	0	0	1	4		0	ordinary
+2023	0	30	1	0	0	0	3	0		0	ordinary
+2052	0	10	21	0	0	0	2	2		0	ordinary
+2054	0	10	21	0	0	0	2	2		0	ordinary
+2058	0	36	0	0	0	2054	45	2		2054	special
+2075	0	36	0	0	0	3599	45	2		3599	special
+2120	0	2	16	0	0	0	1	4		0	ordinary
+2120	1	27	28	0	0	0	144	15		0	special
+2367	0	6	1	0	0	0	160	0		0	ordinary
+2370	0	30	1	0	0	0	3	0		0	ordinary
+2370	1	10	1	0	0	0	2	0		0	ordinary
+2374	0	6	1	0	0	0	160	0		0	ordinary
+2378	0	6	1	0	0	0	165	0		0	ordinary
+2379	0	6	1	0	0	0	164	0		0	ordinary
+2458	0	6	1	0	0	0	213	0		0	ordinary
+2542	0	24	1	0	0	0	7	0		0	ordinary
+2543	0	24	1	0	0	0	7	0		0	ordinary
+2547	0	24	1	0	0	0	7	0		0	ordinary
+2549	0	24	1	0	0	0	7	0		0	ordinary
+2553	0	36	1	0	0	2542	45	0		2542	ordinary
+2554	0	36	1	0	0	2543	45	0		2543	ordinary
+2556	0	36	1	0	0	2547	45	0		2547	ordinary
+2558	0	36	1	0	0	2549	45	0		2549	ordinary
+2596	0	1	1	0	0	0	71	0		0	ordinary
+2639	0	6	1	0	0	0	195	0		0	ordinary
+2639	1	6	1	0	0	0	193	0		0	ordinary
+2641	0	8	5	0	0	0	49	8		0	ordinary
+2641	1	102	5	0	0	0	47	0		0	special
+2651	0	6	1	0	0	0	229	0		0	ordinary
+2651	1	6	1	0	0	0	163	0		0	ordinary
+2652	0	6	1	0	0	28598	171	0		28598	ordinary
+2791	0	6	21	0	0	0	160	2		0	ordinary
+2795	0	24	1	0	0	0	7	0		0	ordinary
+2796	0	36	1	0	0	2795	45	0		2795	ordinary
+2829	0	54	0	0	0	0	41	0		0	special
+2832	0	53	0	0	0	0	23	0		0	special
+2833	0	53	0	0	0	0	23	0		0	special
+2842	0	47	0	0	0	0	15	7		0	ordinary
+2944	0	6	6	0	0	0	144	1		0	ordinary
+2946	0	36	0	0	0	2944	45	2		2944	special
+2995	0	36	0	0	0	2842	45	2		2842	special
+3113	0	54	0	0	0	0	41	0		0	special
+3219	0	6	1	0	0	0	194	0		0	ordinary
+3222	0	6	1	0	0	0	194	0		0	ordinary
+3246	0	6	25	0	0	0	182	2		0	ordinary
+3267	0	6	21	0	0	0	145	2		0	ordinary
+3287	0	6	1	0	0	0	182	0		0	ordinary
+3321	0	24	1	0	0	0	7	0		0	ordinary
+3329	0	6	1	0	0	0	182	0		0	ordinary
+3337	0	24	1	0	0	0	7	0		0	ordinary
+3348	0	36	0	0	0	3337	45	2		3337	special
+3349	0	36	1	0	0	3321	45	0		3321	ordinary
+3355	0	6	6	0	0	0	176	1		0	ordinary
+3366	0	59	23	0	0	0	29	20		0	ordinary
+3370	0	24	1	0	0	0	7	0		0	ordinary
+3371	0	24	1	0	0	0	7	0		0	ordinary
+3372	0	24	1	0	0	0	7	0		0	ordinary
+3373	0	24	1	0	0	0	7	0		0	ordinary
+3376	0	24	1	0	0	0	7	0		0	ordinary
+3377	0	24	1	0	0	0	7	0		0	ordinary
+3378	0	36	1	0	0	3377	45	0		3377	ordinary
+3379	0	36	1	0	0	3376	45	0		3376	ordinary
+3380	0	36	1	0	0	3373	45	0		3373	ordinary
+3381	0	36	1	0	0	3372	45	0		3372	ordinary
+3382	0	36	1	0	0	3371	45	0		3371	ordinary
+3383	0	36	1	0	0	4094	45	0		4094	ordinary
+3397	0	24	1	0	0	0	7	0		0	ordinary
+3398	0	24	1	0	0	0	7	0		0	ordinary
+3399	0	24	1	0	0	0	7	0		0	ordinary
+3400	0	24	1	0	0	0	7	0		0	ordinary
+3401	0	36	1	0	0	3397	45	0		3397	ordinary
+3402	0	36	1	0	0	3398	45	0		3398	ordinary
+3403	0	36	1	0	0	3399	45	0		3399	ordinary
+3404	0	36	1	0	0	3400	45	0		3400	ordinary
+3451	0	24	1	0	0	0	7	0		0	ordinary
+3591	0	10	1	0	0	0	2	0		0	ordinary
+3591	1	38	1	0	0	0	4	0		0	ordinary
+3591	2	30	1	0	0	0	3	0		0	ordinary
+3592	0	38	1	0	0	0	4	0		0	ordinary
+3592	1	38	1	0	0	0	4	0		0	ordinary
+3593	0	6	1	0	0	0	165	0		0	ordinary
+3595	0	54	0	0	0	0	41	0		0	special
+3599	0	87	44	0	0	0	64	0	44	0	special
+3600	0	6	22	15	0	0	164	4	22	0	ordinary
+3607	0	2	6	0	0	0	1	1		0	ordinary
+3617	0	1	1	0	0	0	71	0		0	ordinary
+3644	0	3	1	0	0	0	15	0		0	ordinary
+3659	0	3	1	0	0	0	15	0		0	ordinary
+3660	0	3	1	0	0	0	15	0		0	ordinary
+3670	0	59	23	0	0	0	29	20		0	ordinary
+3678	0	59	23	0	0	0	29	20		0	ordinary
+3680	0	6	1	0	0	0	190	0		0	ordinary
+3822	0	2	22	15	0	0	1	4	22	0	ordinary
+3952	0	24	1	0	0	0	7	0		0	ordinary
+3959	0	24	1	0	0	0	7	0		0	ordinary
+3976	0	53	0	0	0	0	23	0		0	special
+4011	0	36	0	0	0	3952	45	2		3952	special
+4042	0	10	1	0	0	0	2	0		0	ordinary
+4043	0	2	22	15	0	0	1	4	22	0	ordinary
+4043	1	3	18	0	0	0	15	7	18	0	ordinary
+4062	0	2	16	0	0	0	1	4		0	ordinary
+4069	0	2	16	0	0	0	1	4		0	ordinary
+4069	1	6	16	0	0	0	176	4		0	ordinary
+4070	0	6	1	0	0	10342	171	0		10342	ordinary
+4072	0	42	0	0	0	0	39	0		0	special
+4074	0	42	18	0	0	0	39	0	18	0	special
+4093	0	3	1	0	0	0	15	0		0	ordinary
+4094	0	24	1	0	0	0	7	0		0	ordinary
+4130	0	3	6	0	0	0	71	7		0	special
+4131	0	3	6	0	0	0	71	7		0	special
+4132	0	3	6	0	0	0	71	7		0	special
+4141	0	61	0	0	0	0	50	7		0	ordinary
+4141	1	3	1	0	0	0	15	0		0	ordinary
+4152	0	6	1	0	0	0	190	0		0	ordinary
+4153	0	6	1	0	0	0	190	0		0	ordinary
+4170	0	1	17	16	0	0	71	4	17	0	ordinary
+4239	0	59	23	0	0	0	29	20		0	ordinary
+4318	0	6	1	0	0	0	160	0		0	ordinary
+4508	0	24	1	0	0	0	7	0		0	ordinary
+4509	0	36	1	0	0	4508	45	0		4508	ordinary
+4933	0	6	1	0	0	0	182	0		0	ordinary
+4934	0	6	1	0	0	0	182	0		0	ordinary
+4935	0	6	1	0	0	0	182	0		0	ordinary
+4936	0	6	1	0	0	0	182	0		0	ordinary
+4941	0	6	1	0	0	0	161	0		0	ordinary
+4942	0	24	1	0	0	0	7	0		0	ordinary
+4943	0	36	1	0	0	4942	45	0		4942	ordinary
+4947	0	10	1	0	0	0	2	0		0	ordinary
+4954	0	24	1	0	0	0	7	0		0	ordinary
+4975	0	61	0	0	0	0	50	7		0	ordinary
+4975	1	16	1	0	0	0	53	0		0	ordinary
+4976	0	24	1	0	0	0	7	0		0	ordinary
+4977	0	61	0	0	0	0	50	7		0	ordinary
+4977	1	16	1	0	0	0	53	0		0	ordinary
+4978	0	61	0	0	0	0	50	7		0	ordinary
+4978	1	16	1	0	0	0	53	0		0	ordinary
+4981	0	41	18	0	0	0	36	0	18	0	special
+4982	0	59	23	0	0	0	29	20		0	ordinary
+4983	0	3	1	0	0	0	15	0		0	ordinary
+4984	0	3	21	0	0	0	15	2		0	ordinary
+4984	1	1	1	0	0	0	71	0		0	ordinary
+4985	0	3	1	0	0	0	15	0		0	ordinary
+5001	0	3	1	0	0	0	15	0		0	ordinary
+5002	0	3	1	0	0	0	15	0		0	ordinary
+5004	0	6	1	0	0	0	195	0		0	ordinary
+5004	1	6	1	0	0	19705	148	0		19705	ordinary
+5005	0	6	1	0	0	0	195	0		0	ordinary
+5005	1	6	1	0	0	19706	148	0		19706	ordinary
+5006	0	6	1	0	0	0	195	0		0	ordinary
+5006	1	6	1	0	0	19708	148	0		19708	ordinary
+5007	0	6	1	0	0	0	195	0		0	ordinary
+5007	1	6	1	0	0	19709	148	0		19709	ordinary
+5017	0	3	1	0	0	0	15	0		0	ordinary
+5020	0	6	1	0	0	0	160	0		0	ordinary
+5020	1	6	1	0	0	0	160	0		0	ordinary
+5021	0	6	1	0	0	0	165	0		0	ordinary
+5021	1	6	1	0	0	0	160	0		0	ordinary
+5024	0	6	1	0	0	0	164	0		0	ordinary
+5024	1	6	1	0	0	0	144	0		0	ordinary
+5024	2	6	1	0	0	0	146	0		0	ordinary
+5026	0	3	1	0	0	0	15	0		0	ordinary
+5099	0	59	23	0	0	0	29	20		0	ordinary
+5099	1	16	1	0	0	0	53	0		0	ordinary
+5099	2	61	0	0	0	0	50	7		0	ordinary
+5134	0	6	16	0	0	0	176	4		0	ordinary
+5140	0	59	23	0	0	0	29	20		0	ordinary
+5142	0	6	1	0	0	0	182	0		0	ordinary
+5149	0	47	0	0	0	0	15	7		0	ordinary
+5166	0	59	23	0	0	0	29	20		0	ordinary
+5166	1	41	18	0	0	0	15	0	18	0	special
+5166	2	41	18	0	0	0	15	0	18	0	special
+5206	0	59	23	0	0	0	29	20		0	ordinary
+5232	0	6	21	0	0	0	161	2		0	ordinary
+5232	1	6	21	0	0	0	160	2		0	ordinary
+5244	0	24	1	0	0	0	7	0		0	ordinary
+5245	0	36	1	0	0	5244	45	0		5244	ordinary
+5249	0	77	38	0	0	0	15	7		0	ordinary
+5257	0	6	1	0	0	0	160	0		0	ordinary
+5257	1	100	1	0	0	0	44	0		0	ordinary
+5265	0	6	1	0	0	0	182	0		0	ordinary
+5270	0	36	1	0	0	5265	45	0		5265	ordinary
+5300	0	36	0	0	0	5149	45	2		5149	special
+5300	1	36	0	0	0	6991	45	2		6991	special
+5300	2	36	0	0	0	982	45	2		982	special
+5316	0	59	23	0	0	0	29	20		0	ordinary
+5320	0	6	21	0	0	0	160	2		0	ordinary
+5321	0	6	21	0	0	0	160	2		0	ordinary
+5322	0	6	21	0	0	0	160	2		0	ordinary
+5323	0	6	21	0	0	0	160	2		0	ordinary
+5324	0	6	21	0	0	0	160	2		0	ordinary
+5325	0	6	21	0	0	0	160	2		0	ordinary
+5394	0	89	42	0	0	0	64	0	42	0	special
+5396	0	36	0	0	0	5394	45	2		5394	special
+5487	0	6	1	0	0	0	213	0		0	ordinary
+5487	1	6	1	0	0	0	177	0		0	ordinary
+5502	0	6	1	0	0	0	190	0		0	ordinary
+5503	0	36	0	0	0	5502	45	2		5502	special
+5504	0	24	1	0	0	0	7	0		0	ordinary
+5666	0	42	32	0	0	0	15	0	32	0	special
+5784	0	6	1	0	0	0	179	0		0	ordinary
+5784	1	6	1	0	0	0	164	0		0	ordinary
+5784	2	77	1	0	0	0	15	0		0	ordinary
+5809	0	50	0	0	0	0	42	0		0	special
+5917	0	6	6	0	0	0	163	1		0	ordinary
+5951	0	6	6	0	0	0	176	1		0	ordinary
+5968	0	41	32	0	0	0	15	0	32	0	special
+6114	0	6	1	0	0	0	160	0		0	ordinary
+6114	1	6	1	0	0	0	160	0		0	ordinary
+6195	0	41	18	0	0	0	15	0	18	0	special
+6234	0	59	23	0	0	0	29	20		0	ordinary
+6245	0	3	21	0	0	0	15	2		0	ordinary
+6249	0	59	23	0	0	0	29	20		0	ordinary
+6252	0	2	6	0	0	0	1	1		0	ordinary
+6296	0	53	0	0	0	0	23	0		0	special
+6298	0	6	1	0	0	0	182	0		0	ordinary
+6298	1	6	1	0	0	0	190	0		0	ordinary
+6310	0	24	1	0	0	0	7	0		0	ordinary
+6346	0	6	21	0	0	0	177	2		0	ordinary
+6347	0	62	6	0	0	0	25	1		0	ordinary
+6354	0	3	0	0	0	0	15	7		0	ordinary
+6355	0	6	1	0	0	0	190	0		0	ordinary
+6405	0	6	1	0	0	0	182	0		0	ordinary
+6405	1	6	1	0	0	0	190	0		0	ordinary
+6412	0	24	1	0	0	0	7	0		0	ordinary
+6416	0	24	1	0	0	0	7	0		0	ordinary
+6417	0	24	1	0	0	0	7	0		0	ordinary
+6422	0	6	1	0	0	0	190	0		0	ordinary
+6423	0	36	1	0	0	6412	45	0		6412	ordinary
+6427	0	36	1	0	0	6416	45	0		6416	ordinary
+6428	0	36	1	0	0	6417	45	0		6417	ordinary
+6465	0	2	6	0	0	0	1	1		0	ordinary
+6477	0	33	23	0	0	0	29	20		0	ordinary
+6527	0	59	23	0	0	0	29	20		0	ordinary
+6534	0	36	1	0	0	3370	45	0		3370	ordinary
+6584	0	6	1	0	0	0	190	0		0	ordinary
+6588	0	41	18	0	0	0	15	0	18	0	special
+6609	0	24	1	0	0	0	7	0		0	ordinary
+6610	0	24	1	0	0	0	7	0		0	ordinary
+6620	0	50	0	0	0	0	42	0		0	special
+6620	1	16	1	0	0	0	53	0		0	ordinary
+6626	0	61	0	0	0	0	50	7		0	ordinary
+6627	0	61	0	0	0	0	50	7		0	ordinary
+6629	0	41	18	0	0	0	15	0	18	0	special
+6629	1	41	18	0	0	0	15	0	18	0	special
+6630	0	61	0	0	0	0	50	7		0	ordinary
+6636	0	2	22	7	0	0	1	4	22	0	ordinary
+6655	0	3	21	0	0	0	15	2		0	ordinary
+6656	0	61	0	0	0	0	50	7		0	ordinary
+6657	0	3	1	0	0	0	15	0		0	ordinary
+6658	0	59	23	0	0	0	29	20		0	ordinary
+6668	0	3	1	0	0	0	15	0		0	ordinary
+6700	0	3	0	0	0	0	15	7		0	ordinary
+6714	0	5	1	17	0	0	56	0	17	0	ordinary
+6714	1	6	1	0	0	0	176	0		0	ordinary
+6716	0	6	25	0	0	0	176	1		0	ordinary
+6716	1	6	25	0	0	6714	148	1		6714	ordinary
+6717	0	61	0	0	0	0	50	7		0	ordinary
+6724	0	6	1	0	0	0	177	0		0	ordinary
+6724	1	6	1	0	0	0	177	0		0	ordinary
+6727	0	6	1	0	0	0	144	0		0	ordinary
+6741	0	6	1	0	0	0	190	0		0	ordinary
+6756	0	6	21	0	0	0	161	2		0	ordinary
+6756	1	6	21	0	0	0	160	2		0	ordinary
+6766	0	5	25	17	0	0	56	2	17	0	ordinary
+6767	0	6	25	0	0	0	190	2		0	ordinary
+6795	0	114	6	0	0	0	6	1		0	ordinary
+6795	1	6	6	0	0	0	190	1		0	ordinary
+6802	0	59	23	0	0	0	29	20		0	ordinary
+6803	0	24	1	0	0	0	7	0		0	ordinary
+6805	0	59	23	0	0	0	29	20		0	ordinary
+6807	0	58	6	0	0	0	19	1		0	ordinary
+6903	0	6	1	0	0	0	190	0		0	ordinary
+6918	0	42	32	0	0	0	39	0	32	0	special
+6924	0	3	1	0	0	0	15	0		0	ordinary
+6991	0	101	0	0	0	1539	33	7		1539	ordinary
+7078	0	3	20	0	0	0	15	11		0	special
+7079	0	3	25	0	0	0	15	2		0	ordinary
+7081	0	6	25	0	0	0	190	2		0	ordinary
+7082	0	2	22	7	0	0	1	4	22	0	ordinary
+7082	1	6	22	7	0	0	176	4	22	0	ordinary
+7082	2	1	38	0	0	0	71	7		0	ordinary
+7105	0	3	25	0	0	0	15	2		0	ordinary
+7105	1	61	0	0	0	0	50	7		0	ordinary
+7108	0	38	1	0	0	0	4	0		0	ordinary
+7143	0	3	20	0	0	0	15	9		0	ordinary
+7162	0	67	25	0	0	0	22	2		0	ordinary
+7178	0	6	1	0	0	0	190	0		0	ordinary
+7211	0	6	6	0	0	0	190	1		0	ordinary
+7211	1	16	1	0	0	0	53	0		0	ordinary
+7285	0	59	23	0	0	0	29	20		0	ordinary
+7285	1	61	0	0	0	0	50	7		0	ordinary
+7293	0	6	1	0	0	0	182	0		0	ordinary
+7328	0	113	0	0	0	0	14	2		0	special
+7329	0	36	0	0	0	7328	45	2		7328	special
+7353	0	6	22	30	0	0	160	11	22	0	ordinary
+7358	0	6	22	30	0	0	160	11	22	0	ordinary
+7386	0	6	6	0	0	0	161	1		0	ordinary
+7396	0	6	1	0	0	0	164	0		0	ordinary
+7437	0	3	1	0	0	0	15	0		0	ordinary
+7515	0	6	1	0	0	0	189	0		0	ordinary
+7516	0	6	1	0	0	0	189	0		0	ordinary
+7517	0	6	1	0	0	0	189	0		0	ordinary
+7518	0	6	1	0	0	0	189	0		0	ordinary
+7552	0	6	1	0	0	0	189	0		0	ordinary
+7560	0	6	1	0	0	0	189	0		0	ordinary
+7597	0	6	1	0	0	0	163	0		0	ordinary
+7598	0	6	1	0	0	0	163	0		0	ordinary
+7617	0	6	1	0	0	16783	171	0		16783	ordinary
+7619	0	6	1	0	0	16784	171	0		16784	ordinary
+7620	0	50	39	0	0	0	28	0	39	0	special
+7620	1	118	0	0	0	0	65	2		0	special
+7669	0	3	1	0	0	0	15	0		0	ordinary
+7669	1	64	1	0	0	8320	5	0		8320	ordinary
+7670	0	6	22	7	0	0	176	4	22	0	ordinary
+7670	1	3	18	0	0	0	15	7	18	0	ordinary
+7679	0	6	1	0	0	0	184	0		0	ordinary
+7680	0	6	1	0	0	0	184	0		0	ordinary
+7681	0	6	1	0	0	0	184	0		0	ordinary
+7685	0	6	1	0	0	0	208	0		0	ordinary
+7688	0	6	1	0	0	0	208	0		0	ordinary
+7702	0	6	1	0	0	0	208	0		0	ordinary
+7703	0	6	1	0	0	0	208	0		0	ordinary
+7706	0	6	1	0	0	0	208	0		0	ordinary
+7709	0	6	1	0	0	0	208	0		0	ordinary
+7710	0	6	1	0	0	0	208	0		0	ordinary
+7714	0	2	6	0	0	0	1	1		0	ordinary
+7721	0	6	1	0	0	7714	171	0		7714	ordinary
+7728	0	61	0	0	0	0	36	0		0	special
+7728	1	86	40	0	0	0	15	0		0	special
+7733	0	36	0	0	0	7620	45	2		7620	special
+7733	1	44	0	0	0	0	15	7		0	ordinary
+7737	0	6	1	0	0	0	195	0		0	ordinary
+7762	0	46	0	0	0	0	15	0		0	special
+7763	0	36	0	0	0	688	45	2		688	special
+7764	0	6	25	0	0	0	160	2		0	ordinary
+7791	0	3	1	0	0	0	15	0		0	ordinary
+7794	0	3	1	0	0	0	15	0		0	ordinary
+7823	0	6	1	0	0	0	189	0		0	ordinary
+7897	0	7	22	15	0	0	15	4	22	0	ordinary
+7902	0	7	22	15	0	0	15	4	22	0	ordinary
+7914	0	6	6	0	0	0	190	7		0	special
+7914	1	6	6	0	0	0	144	1		0	ordinary
+7926	0	6	21	0	0	0	145	2		0	ordinary
+7927	0	6	21	0	0	0	145	2		0	ordinary
+7955	0	24	1	0	0	0	7	0		0	ordinary
+7958	0	36	1	0	0	7955	45	0		7955	ordinary
+7960	0	24	1	0	0	0	7	0		0	ordinary
+8001	0	59	23	0	0	0	29	20		0	ordinary
+8070	0	6	21	0	0	0	145	2		0	ordinary
+8071	0	88	41	0	0	0	64	0	41	0	special
+8073	0	36	0	0	0	8071	45	2		8071	special
+8082	0	6	1	0	0	0	189	0		0	ordinary
+8096	0	6	21	0	0	0	160	2		0	ordinary
+8099	0	6	21	0	0	0	160	2		0	ordinary
+8121	0	36	0	0	0	71	45	2		71	special
+8121	1	36	0	0	0	7386	45	2		7386	special
+8121	2	36	0	0	0	355	45	2		355	special
+8202	0	6	1	0	0	0	190	0		0	ordinary
+8202	2	86	40	0	0	0	15	0		0	special
+8243	0	24	1	0	0	0	7	0		0	ordinary
+8244	0	36	1	0	0	8243	45	0		8243	ordinary
+8277	0	6	6	0	0	0	208	1		0	ordinary
+8283	0	3	38	0	0	0	15	7		0	ordinary
+8312	0	6	6	0	0	0	176	1		0	ordinary
+8320	0	38	38	0	0	0	4	7		0	ordinary
+8322	0	24	1	0	0	0	7	0		0	ordinary
+8325	0	36	1	0	0	8322	45	0		8322	ordinary
+8329	0	1	1	0	0	0	71	0		0	ordinary
+8367	0	24	1	0	0	0	7	0		0	ordinary
+8370	0	36	1	0	0	8367	45	0		8367	ordinary
+8385	0	6	25	0	0	0	164	2		0	ordinary
+8385	1	6	25	0	0	0	164	2		0	ordinary
+8517	0	59	23	0	0	0	29	20		0	ordinary
+8532	0	54	0	0	0	0	41	0		0	special
+8553	0	6	1	0	0	0	160	0		0	ordinary
+8553	1	6	1	0	0	0	160	0		0	ordinary
+8553	2	100	0	0	0	0	44	7		0	ordinary
+8554	0	6	25	0	0	8553	148	2		8553	ordinary
+8593	0	3	38	0	0	0	15	7		0	ordinary
+8606	0	61	0	0	0	0	50	7		0	ordinary
+8606	1	3	17	0	0	0	15	7	17	0	ordinary
+8616	0	36	0	0	0	2458	45	2		2458	special
+8616	1	36	0	0	0	20252	45	2		20252	special
+8674	0	61	0	0	0	0	36	0		0	special
+8674	1	86	40	0	0	0	15	0		0	special
+8675	0	27	18	0	0	0	190	16	18	0	special
+8677	0	61	0	0	0	0	50	7		0	ordinary
+8712	0	61	0	0	0	0	50	7		0	ordinary
+8712	1	86	40	0	0	0	15	0		0	special
+8712	2	86	40	0	0	0	15	0		0	special
+8733	0	6	25	0	0	0	160	2		0	ordinary
+8733	1	6	25	0	0	0	160	2		0	ordinary
+8733	2	6	25	0	0	0	208	2		0	ordinary
+8735	0	5	25	17	0	0	56	2	17	0	ordinary
+8856	0	77	1	0	0	0	15	0		0	ordinary
+8898	0	6	1	0	0	0	190	0		0	ordinary
+8898	2	86	40	0	0	0	15	0		0	special
+8899	0	6	1	0	0	0	190	0		0	ordinary
+8899	2	86	40	0	0	0	15	0		0	special
+8912	0	3	17	0	0	0	15	7	17	0	ordinary
+8913	0	38	22	7	0	0	4	11	22	0	ordinary
+8913	1	3	18	0	0	0	15	7	18	0	ordinary
+8913	2	63	22	7	0	0	51	7	22	0	special
+8917	0	33	26	0	0	0	29	7		0	ordinary
+8919	0	24	1	0	0	0	7	0		0	ordinary
+8946	0	38	21	0	0	0	4	2		0	ordinary
+8947	0	36	0	0	0	8946	45	2		8946	special
+9012	0	3	38	0	0	0	15	7		0	ordinary
+9035	0	6	6	0	0	0	208	1		0	ordinary
+9035	1	6	6	0	0	0	190	1		0	ordinary
+9052	0	24	1	0	0	0	7	0		0	ordinary
+9055	0	50	17	0	0	0	15	0	17	0	special
+9056	0	76	18	0	0	0	15	0	18	0	special
+9082	0	50	46	0	0	0	42	0	46	0	special
+9095	0	6	22	7	0	0	190	11	22	0	ordinary
+9140	0	6	1	0	0	0	163	0		0	ordinary
+9140	1	6	1	0	0	0	163	0		0	ordinary
+9141	0	6	1	0	0	0	163	0		0	ordinary
+9141	1	6	1	0	0	0	163	0		0	ordinary
+9142	0	6	1	0	0	0	163	0		0	ordinary
+9142	1	6	1	0	0	0	163	0		0	ordinary
+9156	0	3	0	0	0	0	15	7		0	ordinary
+9157	0	3	0	0	0	0	15	7		0	ordinary
+9174	0	30	1	0	0	0	3	0		0	ordinary
+9176	0	6	6	0	0	0	161	1		0	ordinary
+9200	0	3	1	0	0	0	15	0		0	ordinary
+9221	0	61	0	0	0	0	50	7		0	ordinary
+9221	1	86	40	0	0	0	15	0		0	special
+9222	0	61	0	0	0	0	50	7		0	ordinary
+9222	1	86	40	0	0	0	15	0		0	special
+9223	0	61	0	0	0	0	50	7		0	ordinary
+9223	1	86	40	0	0	0	15	0		0	special
+9224	0	61	0	0	0	0	50	7		0	ordinary
+9224	1	86	40	0	0	0	15	0		0	special
+9252	0	30	1	0	0	0	3	0		0	ordinary
+9253	0	30	1	0	0	0	3	0		0	ordinary
+9257	0	67	38	0	0	0	22	7		0	ordinary
+9257	1	30	38	0	0	0	3	7		0	ordinary
+9294	0	6	1	0	0	0	208	0		0	ordinary
+9295	0	6	1	0	0	0	208	0		0	ordinary
+9296	0	6	1	0	0	0	208	0		0	ordinary
+9304	0	6	1	0	0	0	208	0		0	ordinary
+9314	0	6	1	0	0	0	184	0		0	ordinary
+9315	0	6	1	0	0	0	184	0		0	ordinary
+9316	0	6	1	0	0	0	184	0		0	ordinary
+9317	0	6	1	0	0	0	184	0		0	ordinary
+9318	0	6	1	0	0	0	184	0		0	ordinary
+9326	0	6	1	0	0	0	208	0		0	ordinary
+9329	0	6	1	0	0	0	163	0		0	ordinary
+9329	1	6	1	0	0	0	163	0		0	ordinary
+9330	0	6	1	0	0	0	163	0		0	ordinary
+9330	1	6	1	0	0	0	163	0		0	ordinary
+9331	0	6	1	0	0	0	163	0		0	ordinary
+9331	1	6	1	0	0	0	163	0		0	ordinary
+9332	0	6	1	0	0	0	163	0		0	ordinary
+9332	1	6	1	0	0	0	163	0		0	ordinary
+9333	0	6	1	0	0	0	163	0		0	ordinary
+9333	1	6	1	0	0	0	163	0		0	ordinary
+9334	0	6	1	0	0	0	163	0		0	ordinary
+9334	1	6	1	0	0	0	163	0		0	ordinary
+9335	0	6	1	0	0	0	163	0		0	ordinary
+9335	1	6	1	0	0	0	163	0		0	ordinary
+9336	0	6	1	0	0	0	163	0		0	ordinary
+9336	1	6	1	0	0	0	163	0		0	ordinary
+9342	0	6	1	0	0	0	208	0		0	ordinary
+9342	1	6	1	0	0	0	184	0		0	ordinary
+9343	0	6	1	0	0	0	208	0		0	ordinary
+9343	1	6	1	0	0	0	184	0		0	ordinary
+9344	0	6	1	0	0	0	208	0		0	ordinary
+9344	1	6	1	0	0	0	184	0		0	ordinary
+9345	0	6	1	0	0	0	208	0		0	ordinary
+9345	1	6	1	0	0	0	184	0		0	ordinary
+9346	0	6	1	0	0	0	208	0		0	ordinary
+9346	1	6	1	0	0	0	184	0		0	ordinary
+9372	0	3	38	0	0	0	15	7		0	ordinary
+9395	0	6	1	0	0	0	208	0		0	ordinary
+9395	1	6	1	0	0	0	184	0		0	ordinary
+9396	0	6	1	0	0	0	208	0		0	ordinary
+9396	1	6	1	0	0	0	184	0		0	ordinary
+9397	0	6	1	0	0	0	208	0		0	ordinary
+9397	1	6	1	0	0	0	184	0		0	ordinary
+9398	0	6	1	0	0	0	208	0		0	ordinary
+9398	1	6	1	0	0	0	184	0		0	ordinary
+9400	0	6	1	0	0	0	208	0		0	ordinary
+9401	0	6	1	0	0	0	208	0		0	ordinary
+9406	0	6	1	0	0	0	184	0		0	ordinary
+9408	0	6	1	0	0	0	184	0		0	ordinary
+9412	0	6	1	0	0	0	208	0		0	ordinary
+9414	0	6	1	0	0	0	208	0		0	ordinary
+9415	0	6	1	0	0	0	208	0		0	ordinary
+9415	1	6	1	0	0	0	184	0		0	ordinary
+9416	0	6	1	0	0	0	208	0		0	ordinary
+9416	1	6	1	0	0	0	184	0		0	ordinary
+9417	0	6	1	0	0	0	208	0		0	ordinary
+9417	1	6	1	0	0	0	184	0		0	ordinary
+9437	0	50	32	0	0	0	42	0	32	0	special
+9439	0	3	38	0	0	0	15	7		0	ordinary
+9457	0	3	38	0	0	0	15	7		0	ordinary
+9489	0	50	0	0	0	0	42	0		0	special
+9512	0	30	1	0	0	0	3	0		0	ordinary
+9513	0	24	1	0	0	0	7	0		0	ordinary
+9514	0	36	1	0	0	9513	45	0		9513	ordinary
+9583	0	24	1	0	0	0	7	0		0	ordinary
+9584	0	24	1	0	0	0	7	0		0	ordinary
+9586	0	24	1	0	0	0	7	0		0	ordinary
+9586	1	61	0	0	0	0	50	7		0	ordinary
+9744	0	3	1	0	0	0	15	0		0	ordinary
+9774	0	6	1	0	0	0	177	0		0	ordinary
+9787	0	47	0	0	0	0	15	7		0	ordinary
+9788	0	47	0	0	0	0	15	7		0	ordinary
+9789	0	36	0	0	0	9787	45	2		9787	special
+9790	0	36	0	0	0	9788	45	2		9788	special
+9795	0	3	1	0	0	0	15	0		0	ordinary
+9811	0	24	1	0	0	0	7	0		0	ordinary
+9812	0	36	1	0	0	9811	45	0		9811	ordinary
+9813	0	24	1	0	0	0	7	0		0	ordinary
+9814	0	24	1	0	0	0	7	0		0	ordinary
+9815	0	36	1	0	0	9814	45	0		9814	ordinary
+9817	0	36	1	0	0	9813	45	0		9813	ordinary
+9818	0	24	1	0	0	0	7	0		0	ordinary
+9819	0	36	1	0	0	9818	45	0		9818	ordinary
+9820	0	24	1	0	0	0	7	0		0	ordinary
+9884	0	6	21	0	0	0	161	2		0	ordinary
+9884	1	6	21	0	0	0	160	2		0	ordinary
+9884	2	6	21	0	0	0	161	2		0	ordinary
+9945	0	24	1	0	0	0	7	0		0	ordinary
+9946	0	36	1	0	0	9945	45	0		9945	ordinary
+9949	0	24	25	0	0	0	7	2		0	ordinary
+9950	0	24	1	0	0	0	7	0		0	ordinary
+9951	0	36	1	0	0	9950	45	0		9950	ordinary
+9952	0	24	1	0	0	0	7	0		0	ordinary
+9953	0	36	1	0	0	9952	45	0		9952	ordinary
+9957	0	24	1	0	0	0	7	0		0	ordinary
+9972	0	24	1	0	0	0	7	0		0	ordinary
+9977	0	24	25	0	0	0	7	2		0	ordinary
+9979	0	24	1	0	0	0	7	0		0	ordinary
+9980	0	24	1	0	0	0	7	0		0	ordinary
+9991	0	6	25	0	0	0	160	1		0	ordinary
+9991	1	6	25	0	0	0	190	0		0	special
+10017	0	2	22	15	0	0	1	4	22	0	ordinary
+10017	1	6	22	15	0	0	176	4	22	0	ordinary
+10018	0	2	22	15	0	0	1	4	22	0	ordinary
+10018	1	6	22	15	0	0	182	4	22	0	ordinary
+10020	0	36	1	0	0	9820	45	0		9820	ordinary
+10113	0	3	38	0	0	0	15	7		0	ordinary
+10136	0	6	6	0	0	0	160	1		0	ordinary
+10136	1	2	6	0	0	0	1	1		0	ordinary
+10137	0	3	38	0	0	0	15	7		0	ordinary
+10140	0	24	1	0	0	0	7	0		0	ordinary
+10143	0	36	0	0	0	10140	45	2		10140	special
+10247	0	41	18	0	0	0	15	0	18	0	special
+10247	1	41	18	0	0	0	15	0	18	0	special
+10253	0	2	22	15	0	0	1	4	22	0	ordinary
+10253	1	6	22	15	0	0	182	4	22	0	ordinary
+10256	0	6	1	0	0	0	195	0		0	ordinary
+10256	1	6	1	0	0	19710	148	0		19710	ordinary
+10342	0	6	1	0	0	0	161	0		0	ordinary
+10344	0	53	0	0	0	0	23	0		0	special
+10387	0	3	1	0	0	0	15	0		0	ordinary
+10389	0	46	1	0	0	0	15	0		0	ordinary
+10389	1	3	18	0	0	0	15	7	18	0	ordinary
+10418	0	46	0	0	0	0	15	0		0	special
+10451	0	2	22	15	0	0	1	4	22	0	ordinary
+10451	1	6	22	15	0	0	176	4	22	0	ordinary
+10451	2	3	38	0	0	0	15	7		0	ordinary
+10454	0	6	1	0	0	0	190	0		0	ordinary
+10454	1	6	1	0	0	0	164	0		0	ordinary
+10459	0	61	0	0	0	0	50	7		0	ordinary
+10459	1	16	1	0	0	0	53	0		0	ordinary
+10529	0	24	1	0	0	0	7	0		0	ordinary
+10530	0	36	1	0	0	10529	45	0		10529	ordinary
+10544	0	24	1	0	0	0	7	0		0	ordinary
+10545	0	36	1	0	0	10544	45	0		10544	ordinary
+10546	0	24	1	0	0	0	7	0		0	ordinary
+10547	0	36	1	0	0	10546	45	0		10546	ordinary
+10566	0	24	1	0	0	0	7	0		0	ordinary
+10567	0	36	1	0	0	10566	45	0		10566	ordinary
+10572	0	24	1	0	0	0	7	0		0	ordinary
+10573	0	36	1	0	0	10572	45	0		10572	ordinary
+10574	0	24	1	0	0	0	7	0		0	ordinary
+10575	0	36	1	0	0	10574	45	0		10574	ordinary
+10617	0	3	25	0	0	0	15	3		0	special
+10617	1	16	1	0	0	0	53	0		0	ordinary
+10656	0	47	0	0	0	0	15	7		0	ordinary
+10657	0	36	0	0	0	10656	45	2		10656	special
+10658	0	47	0	0	0	0	15	7		0	ordinary
+10659	0	36	0	0	0	10658	45	2		10658	special
+10660	0	47	0	0	0	0	15	7		0	ordinary
+10661	0	36	0	0	0	10660	45	2		10660	special
+10667	0	6	1	0	0	0	160	0		0	ordinary
+10668	0	6	1	0	0	0	160	0		0	ordinary
+10669	0	6	1	0	0	0	160	0		0	ordinary
+10670	0	6	0	0	0	0	160	2		0	special
+10671	0	6	0	0	0	0	160	2		0	special
+10672	0	6	0	0	0	0	160	2		0	special
+10690	0	6	0	0	0	0	160	2		0	special
+10691	0	6	0	0	0	0	160	2		0	special
+10692	0	6	1	0	0	0	160	0		0	ordinary
+10693	0	6	1	0	0	0	160	0		0	ordinary
+10711	0	97	32	0	0	0	68	0	32	0	special
+10723	0	38	1	0	0	0	4	0		0	ordinary
+10731	0	86	40	0	0	0	15	0		0	special
+10731	1	86	40	0	0	0	15	0		0	special
+10767	0	6	25	0	0	0	160	2		0	ordinary
+10797	0	6	6	0	0	0	144	1		0	ordinary
+10805	0	3	38	0	0	0	15	7		0	ordinary
+10805	1	6	38	0	0	0	176	7		0	ordinary
+10807	0	38	1	0	0	0	4	0		0	ordinary
+10807	1	1	1	0	0	0	71	0		0	ordinary
+10834	0	3	38	0	0	0	15	7		0	ordinary
+10834	1	6	38	0	0	0	176	7		0	ordinary
+10835	0	3	38	0	0	0	15	7		0	ordinary
+10835	1	6	38	0	0	0	176	7		0	ordinary
+10836	0	3	38	0	0	0	15	7		0	ordinary
+10836	1	6	38	0	0	0	176	7		0	ordinary
+10838	0	6	21	0	0	0	145	2		0	ordinary
+10839	0	6	21	0	0	0	145	2		0	ordinary
+10841	0	24	1	0	0	0	7	0		0	ordinary
+10843	0	36	0	0	0	10841	45	2		10841	special
+10846	0	47	0	0	0	0	15	7		0	ordinary
+10846	1	118	0	0	0	0	65	2		0	special
+10847	0	36	0	0	0	10846	45	2		10846	special
+10847	1	44	0	0	0	0	15	7		0	ordinary
+10848	0	6	1	0	0	0	190	0		0	ordinary
+10865	0	41	32	0	0	0	15	0	32	0	special
+10867	0	41	32	0	0	0	15	0	32	0	special
+10937	0	6	21	0	0	0	160	2		0	ordinary
+10938	0	6	21	0	0	0	160	2		0	ordinary
+11007	0	100	1	0	0	0	44	0		0	ordinary
+11008	0	100	1	0	0	0	44	0		0	ordinary
+11009	0	100	1	0	0	0	44	0		0	ordinary
+11132	0	36	0	0	0	9957	45	2		9957	special
+11195	0	86	40	0	0	0	15	0		0	special
+11203	0	36	0	0	0	9980	45	2		9980	special
+11204	0	36	0	0	0	9979	45	2		9979	special
+11205	0	36	0	0	0	9972	45	2		9972	special
+11209	0	24	1	0	0	0	7	0		0	ordinary
+11350	0	6	1	0	0	11351	148	0		11351	ordinary
+11351	0	2	22	15	0	0	1	4	22	0	ordinary
+11352	0	3	22	0	0	0	15	7	22	0	ordinary
+11359	0	6	1	0	0	23396	148	0		23396	ordinary
+11362	0	5	21	17	0	0	56	2	17	0	ordinary
+11402	0	3	38	0	0	0	15	7		0	ordinary
+11406	0	6	1	0	0	0	190	0		0	ordinary
+11409	0	5	21	17	0	0	56	2	17	0	ordinary
+11440	0	86	40	0	0	0	15	0		0	special
+11452	0	24	1	0	0	0	7	0		0	ordinary
+11462	0	41	18	0	0	0	15	0	18	0	special
+11462	1	76	0	0	0	0	15	0		0	special
+11463	0	41	18	0	0	0	15	0	18	0	special
+11474	0	6	1	0	0	0	208	0		0	ordinary
+11485	0	41	18	0	0	0	15	0	18	0	special
+11487	0	41	18	0	0	0	15	0	18	0	special
+11512	0	24	0	0	0	0	7	2		0	special
+11513	0	24	1	38	0	0	15	7		0	special
+11519	0	36	0	0	0	712	45	2		712	special
+11520	0	36	0	0	0	697	45	2		697	special
+11522	0	36	0	0	0	11452	45	2		11452	special
+11525	0	24	0	0	0	0	7	2		0	special
+11528	0	24	0	0	0	0	7	2		0	special
+11535	0	59	23	0	0	0	29	20		0	ordinary
+11537	0	24	1	0	0	0	7	0		0	ordinary
+11541	0	3	1	0	0	0	15	0		0	ordinary
+11543	0	3	1	0	0	0	15	0		0	ordinary
+11545	0	24	0	0	0	0	7	2		0	special
+11547	0	50	47	0	0	0	42	0	47	0	special
+11547	1	16	1	0	0	0	53	0		0	ordinary
+11548	0	61	0	0	0	0	50	7		0	ordinary
+11548	1	3	1	0	0	0	15	0		0	ordinary
+11595	0	36	0	0	0	3959	45	2		3959	special
+11610	0	3	6	0	0	0	15	1		0	ordinary
+11610	1	24	1	0	0	0	7	0		0	ordinary
+11629	0	100	1	0	0	0	44	0		0	ordinary
+11637	0	24	38	1	0	0	7	0		0	special
+11638	0	35	22	30	0	0	164	11	22	0	ordinary
+11638	1	35	22	30	0	0	144	11	22	0	ordinary
+11643	0	24	1	0	0	0	7	0		0	ordinary
+11644	0	36	1	0	0	11643	45	0		11643	ordinary
+11757	0	86	40	0	0	0	15	0		0	special
+11758	0	24	1	0	0	0	7	0		0	ordinary
+11758	1	41	18	0	0	0	15	0	18	0	special
+11759	0	24	1	0	0	0	7	0		0	ordinary
+11760	0	24	1	0	0	0	7	0		0	ordinary
+11761	0	24	1	0	0	0	7	0		0	ordinary
+11789	0	6	1	0	0	0	190	0		0	ordinary
+11792	0	59	23	0	0	0	29	20		0	ordinary
+11792	1	86	40	0	0	0	15	0		0	special
+11792	2	61	0	0	0	0	50	7		0	ordinary
+11840	0	61	0	0	0	0	50	7		0	ordinary
+11879	0	6	6	0	0	0	174	1		0	ordinary
+11885	0	3	6	0	0	0	15	1		0	ordinary
+11885	1	24	1	0	0	0	7	0		0	ordinary
+11886	0	3	6	0	0	0	15	1		0	ordinary
+11886	1	24	1	0	0	0	7	0		0	ordinary
+11887	0	3	6	0	0	0	15	1		0	ordinary
+11887	1	24	1	0	0	0	7	0		0	ordinary
+11888	0	3	6	0	0	0	15	1		0	ordinary
+11888	1	24	1	0	0	0	7	0		0	ordinary
+11889	0	3	6	0	0	0	15	1		0	ordinary
+11889	1	24	1	0	0	0	7	0		0	ordinary
+11903	0	30	1	0	0	0	3	0		0	ordinary
+11992	0	6	1	0	0	0	190	0		0	ordinary
+12086	0	24	1	0	0	0	7	0		0	ordinary
+12158	0	1	17	8	0	0	71	11	17	0	ordinary
+12159	0	1	17	8	0	0	71	11	17	0	ordinary
+12168	0	41	32	0	0	0	15	0	32	0	special
+12189	0	61	0	0	0	0	50	7		0	ordinary
+12189	1	3	1	0	0	0	15	0		0	ordinary
+12198	0	3	1	0	0	0	15	0		0	ordinary
+12199	0	61	0	0	0	0	50	7		0	ordinary
+12199	1	76	32	0	0	0	15	0	32	0	special
+12241	0	5	1	17	0	0	56	0	17	0	ordinary
+12241	1	6	1	0	0	0	176	0		0	ordinary
+12242	0	6	25	0	0	0	176	1		0	ordinary
+12242	1	6	25	0	0	12241	148	1		12241	ordinary
+12243	0	97	32	0	0	0	68	0	32	0	special
+12244	0	3	1	0	0	0	15	0		0	ordinary
+12257	0	6	1	0	0	12278	148	0		12278	ordinary
+12257	1	64	1	0	0	11009	5	0		11009	ordinary
+12278	0	2	24	0	0	0	1	18		0	ordinary
+12283	0	3	1	0	0	0	15	0		0	ordinary
+12283	1	61	0	0	0	0	50	7		0	ordinary
+12304	0	59	23	0	0	0	29	20		0	ordinary
+12345	0	36	1	0	0	12086	45	0		12086	ordinary
+12346	0	61	0	0	0	0	50	7		0	ordinary
+12354	0	2	22	15	0	0	1	4	22	0	ordinary
+12419	0	2	16	0	0	0	1	4		0	ordinary
+12509	0	6	25	0	0	0	176	1		0	ordinary
+12509	1	6	25	0	0	12510	148	1		12510	ordinary
+12510	0	5	25	17	0	0	56	2	17	0	ordinary
+12511	0	3	1	0	0	0	15	0		0	ordinary
+12520	0	5	1	17	0	0	56	0	17	0	ordinary
+12520	1	6	1	0	0	0	176	0		0	ordinary
+12521	0	6	25	0	0	0	176	1		0	ordinary
+12521	1	6	25	0	0	12520	148	1		12520	ordinary
+12534	0	59	23	0	0	0	29	20		0	ordinary
+12543	0	2	16	0	0	0	1	4		0	ordinary
+12543	1	6	16	0	0	0	176	4		0	ordinary
+12639	0	3	1	0	0	0	15	0		0	ordinary
+12655	0	6	1	0	0	0	190	0		0	ordinary
+12684	0	50	0	0	0	0	42	0		0	special
+12699	0	41	6	46	0	0	15	1	46	0	ordinary
+12709	0	64	38	0	0	11637	5	7		11637	ordinary
+12709	1	64	1	0	0	11638	5	0		11638	ordinary
+12733	0	6	1	0	0	0	177	0		0	ordinary
+12733	1	6	1	0	0	0	161	0		0	ordinary
+12733	2	6	1	0	0	0	161	0		0	ordinary
+12735	0	24	1	0	0	0	7	0		0	ordinary
+12766	0	6	22	15	0	0	144	4	22	0	ordinary
+12766	1	41	18	0	0	0	15	0	18	0	special
+12796	0	7	22	15	0	0	15	4	22	0	ordinary
+12885	0	5	21	17	0	0	56	2	17	0	ordinary
+12938	0	3	38	0	0	0	15	7		0	ordinary
+12948	0	3	1	0	0	0	15	0		0	ordinary
+12956	0	6	1	0	0	0	189	0		0	ordinary
+12956	1	6	1	0	0	0	161	0		0	ordinary
+12956	2	6	1	0	0	0	194	0		0	ordinary
+12980	0	46	1	0	0	0	15	0		0	ordinary
+12998	0	24	0	0	0	0	7	2		0	special
+13028	0	24	1	0	0	0	7	0		0	ordinary
+13029	0	36	0	0	0	13028	45	2		13028	special
+13030	0	36	0	0	0	3451	45	2		3451	special
+13044	0	5	21	17	0	0	56	2	17	0	ordinary
+13143	0	59	23	0	0	0	29	20		0	ordinary
+13236	0	6	1	0	0	0	190	0		0	ordinary
+13241	0	2	22	15	0	0	1	4	22	0	ordinary
+13241	1	2	1	0	0	0	1	0		0	ordinary
+13325	0	24	25	0	0	0	7	2		0	ordinary
+13383	0	6	1	0	0	0	189	0		0	ordinary
+13384	0	6	1	0	0	0	189	0		0	ordinary
+13385	0	6	1	0	0	0	189	0		0	ordinary
+13387	0	6	1	0	0	0	189	0		0	ordinary
+13388	0	6	1	0	0	0	189	0		0	ordinary
+13390	0	6	1	0	0	0	189	0		0	ordinary
+13399	0	24	1	0	0	0	7	0		0	ordinary
+13424	0	6	6	0	0	0	161	1		0	ordinary
+13424	1	6	6	0	0	0	190	1		0	ordinary
+13424	2	6	6	0	0	0	190	1		0	ordinary
+13440	0	2	6	0	0	0	1	1		0	ordinary
+13461	0	5	38	17	0	0	56	7	17	0	ordinary
+13484	0	59	23	0	0	0	29	20		0	ordinary
+13487	0	76	0	0	0	0	15	0		0	special
+13488	0	6	7	0	0	0	176	4		0	ordinary
+13488	1	6	7	0	0	0	-	-		-	missing
+13489	0	1	1	0	0	0	71	0		0	ordinary
+13489	1	3	38	0	0	0	15	7		0	ordinary
+13535	0	3	1	0	0	0	15	0		0	ordinary
+13540	0	6	1	0	0	0	190	0		0	ordinary
+13563	0	76	18	0	0	0	15	0	18	0	special
+13587	0	6	1	0	0	0	164	0		0	ordinary
+13595	0	6	1	0	0	0	208	0		0	ordinary
+13630	0	24	1	0	0	0	7	0		0	ordinary
+13665	0	6	1	0	0	0	163	0		0	ordinary
+13669	0	6	1	0	0	0	163	0		0	ordinary
+13670	0	6	1	0	0	0	163	0		0	ordinary
+13674	0	6	1	0	0	0	163	0		0	ordinary
+13675	0	6	1	0	0	0	163	0		0	ordinary
+13714	0	24	1	0	0	0	7	0		0	ordinary
+13727	0	3	40	0	0	0	15	7		0	ordinary
+13739	0	24	1	0	0	0	7	0		0	ordinary
+13797	0	6	6	0	0	0	144	1		0	ordinary
+13808	0	2	16	0	0	0	1	4		0	ordinary
+13808	1	6	16	0	0	0	176	4		0	ordinary
+13810	0	27	28	0	0	0	164	15		0	special
+13810	1	27	28	0	0	18350	148	15		18350	special
+13812	0	2	22	15	0	0	1	4	22	0	ordinary
+13812	1	27	28	0	0	0	144	15		0	special
+13819	0	6	1	0	0	0	179	0		0	ordinary
+13819	1	6	1	0	0	0	164	0		0	ordinary
+13819	2	77	1	0	0	0	15	0		0	ordinary
+13820	0	36	0	0	0	13819	45	2		13819	special
+13820	1	36	0	0	0	33388	45	2		33388	special
+13820	2	44	0	0	0	0	15	7		0	ordinary
+13881	0	6	1	0	0	0	208	0		0	ordinary
+13881	1	6	1	0	0	0	184	0		0	ordinary
+13896	0	6	1	0	0	6347	171	0		6347	ordinary
+13908	0	10	1	0	0	0	2	0		0	ordinary
+13978	0	61	0	0	0	0	50	7		0	ordinary
+13982	0	24	38	1	0	0	7	0		0	special
+14027	0	6	1	0	0	0	163	0		0	ordinary
+14027	1	6	1	0	0	0	163	0		0	ordinary
+14047	0	6	1	0	0	0	208	0		0	ordinary
+14047	1	6	1	0	0	0	184	0		0	ordinary
+14049	0	6	1	0	0	0	163	0		0	ordinary
+14049	1	6	1	0	0	0	163	0		0	ordinary
+14050	0	1	1	0	0	0	71	0		0	ordinary
+14053	0	10	21	0	0	0	2	2		0	ordinary
+14054	0	6	1	0	0	0	208	0		0	ordinary
+14054	1	6	1	0	0	0	184	0		0	ordinary
+14055	0	6	1	0	0	0	208	0		0	ordinary
+14055	1	6	1	0	0	0	184	0		0	ordinary
+14089	0	6	1	0	0	0	163	0		0	ordinary
+14089	1	6	1	0	0	0	163	0		0	ordinary
+14119	0	2	6	0	0	0	1	1		0	ordinary
+14127	0	6	1	0	0	0	208	0		0	ordinary
+14127	1	6	1	0	0	0	184	0		0	ordinary
+14134	0	38	21	0	0	0	4	2		0	ordinary
+14134	1	38	21	0	0	0	4	2		0	ordinary
+14199	0	24	1	0	0	0	7	0		0	ordinary
+14208	0	3	17	0	0	0	15	7	17	0	ordinary
+14208	1	61	0	0	0	0	50	7		0	ordinary
+14209	0	24	1	0	0	0	7	0		0	ordinary
+14210	0	24	1	0	0	0	7	0		0	ordinary
+14227	0	24	1	0	0	0	7	0		0	ordinary
+14247	0	3	6	38	0	0	15	1		0	ordinary
+14248	0	6	1	0	0	0	208	0		0	ordinary
+14248	1	6	1	0	0	0	184	0		0	ordinary
+14249	0	6	1	0	0	0	189	0		0	ordinary
+14250	0	3	38	0	0	0	15	7		0	ordinary
+14254	0	6	1	0	0	0	208	0		0	ordinary
+14254	1	6	1	0	0	0	184	0		0	ordinary
+14298	0	6	6	0	0	0	144	1		0	ordinary
+14299	0	6	6	0	0	0	144	1		0	ordinary
+14300	0	6	6	0	0	0	144	1		0	ordinary
+14301	0	6	6	0	0	0	144	1		0	ordinary
+14308	0	6	6	0	0	0	176	1		0	ordinary
+14309	0	6	6	0	0	0	176	1		0	ordinary
+14314	0	2	22	15	0	0	1	4	22	0	ordinary
+14314	1	27	28	0	0	0	144	15		0	special
+14315	0	2	22	15	0	0	1	4	22	0	ordinary
+14315	1	27	28	0	0	0	144	15		0	special
+14530	0	6	1	0	0	0	164	0		0	ordinary
+14565	0	6	1	0	0	0	190	0		0	ordinary
+14565	1	6	1	0	0	0	190	0		0	ordinary
+14793	0	6	1	0	0	0	208	0		0	ordinary
+14794	0	6	1	0	0	0	208	0		0	ordinary
+14798	0	6	1	0	0	0	208	0		0	ordinary
+14798	1	6	1	0	0	0	184	0		0	ordinary
+14799	0	6	1	0	0	0	208	0		0	ordinary
+14799	1	6	1	0	0	0	184	0		0	ordinary
+14803	0	6	1	0	0	0	161	0		0	ordinary
+14804	0	16	6	0	0	0	53	1		0	ordinary
+14806	0	1	38	0	0	0	71	7		0	ordinary
+14813	0	3	38	0	0	0	15	7		0	ordinary
+14814	0	76	0	0	0	0	15	0		0	special
+14822	0	6	1	0	0	0	164	0		0	ordinary
+14823	0	6	1	0	0	0	176	0		0	ordinary
+14823	1	6	1	0	0	14822	148	0		14822	ordinary
+14824	0	6	1	0	0	0	164	0		0	ordinary
+14825	0	6	1	0	0	0	164	0		0	ordinary
+14891	0	24	1	0	0	0	7	0		0	ordinary
+14894	0	36	0	0	0	14891	45	2		14891	special
+14929	0	24	1	0	0	0	7	0		0	ordinary
+15033	0	61	0	0	0	0	50	7		0	ordinary
+15050	0	3	1	0	0	0	15	0		0	ordinary
+15057	0	75	21	0	0	0	15	2		0	ordinary
+15065	0	24	0	0	0	0	7	2		0	special
+15066	0	50	0	0	0	0	42	0		0	special
+15066	1	16	1	0	0	0	53	0		0	ordinary
+15067	0	97	32	0	0	0	68	0	32	0	special
+15120	0	24	0	0	0	0	7	2		0	special
+15211	0	24	0	0	0	0	7	2		0	special
+15229	0	6	21	0	0	0	145	2		0	ordinary
+15231	0	6	21	0	0	0	160	2		0	ordinary
+15233	0	6	21	0	0	0	161	2		0	ordinary
+15235	0	6	6	0	0	0	161	1		0	ordinary
+15239	0	2	16	0	0	0	1	4		0	ordinary
+15247	0	24	25	0	0	0	7	2		0	ordinary
+15252	0	35	22	8	0	0	176	4	22	0	ordinary
+15252	1	61	0	0	0	0	50	7		0	ordinary
+15279	0	6	21	0	0	0	192	2		0	ordinary
+15340	0	53	0	0	0	0	23	0		0	special
+15342	0	24	0	0	0	0	7	2		0	special
+15343	0	24	0	0	0	0	7	2		0	special
+15344	0	24	0	0	0	0	7	2		0	special
+15366	0	6	21	0	0	0	163	2		0	ordinary
+15366	1	6	21	0	0	0	160	2		0	ordinary
+15366	2	6	21	0	0	0	163	2		0	ordinary
+15389	0	53	0	0	0	0	23	0		0	special
+15391	0	53	0	0	0	0	23	0		0	special
+15394	0	53	0	0	0	0	23	0		0	special
+15397	0	53	0	0	0	0	23	0		0	special
+15400	0	53	0	0	0	0	23	0		0	special
+15402	0	53	0	0	0	0	23	0		0	special
+15404	0	53	0	0	0	0	23	0		0	special
+15406	0	53	0	0	0	0	23	0		0	special
+15464	0	6	1	0	0	0	163	0		0	ordinary
+15465	0	6	1	0	0	0	163	0		0	ordinary
+15491	0	24	1	0	0	0	7	0		0	ordinary
+15539	0	24	25	0	0	0	7	2		0	ordinary
+15591	0	3	38	0	0	0	15	7		0	ordinary
+15627	0	61	0	0	0	0	50	7		0	ordinary
+15647	0	42	32	0	0	0	39	0	32	0	special
+15649	0	24	1	0	0	0	7	0		0	ordinary
+15693	0	6	1	0	0	0	161	0		0	ordinary
+15696	0	6	1	0	0	0	184	0		0	ordinary
+15700	0	10	1	0	0	0	2	0		0	ordinary
+15701	0	30	1	0	0	0	3	0		0	ordinary
+15701	1	10	1	0	0	0	2	0		0	ordinary
+15712	0	2	6	0	0	0	1	1		0	ordinary
+15712	1	64	6	0	0	15752	5	1		15752	ordinary
+15712	2	64	6	0	0	15753	5	1		15753	ordinary
+15714	0	6	1	0	0	0	208	0		0	ordinary
+15714	1	6	1	0	0	0	184	0		0	ordinary
+15715	0	6	1	0	0	0	208	0		0	ordinary
+15715	1	6	1	0	0	0	184	0		0	ordinary
+15745	0	41	18	0	0	0	15	0	18	0	special
+15748	0	59	23	0	0	0	29	20		0	ordinary
+15752	0	6	6	0	0	0	174	1		0	ordinary
+15753	0	6	6	0	0	0	176	1		0	ordinary
+15768	0	6	1	0	0	0	189	0		0	ordinary
+15776	0	6	1	0	0	0	189	0		0	ordinary
+15779	0	6	1	0	0	0	179	0		0	ordinary
+15779	1	6	1	0	0	0	164	0		0	ordinary
+15806	0	6	1	0	0	0	163	0		0	ordinary
+15806	1	6	1	0	0	0	163	0		0	ordinary
+15807	0	6	1	0	0	0	163	0		0	ordinary
+15807	1	6	1	0	0	0	163	0		0	ordinary
+15809	0	6	1	0	0	0	163	0		0	ordinary
+15809	1	6	1	0	0	0	163	0		0	ordinary
+15810	0	6	1	0	0	0	163	0		0	ordinary
+15810	1	6	1	0	0	0	163	0		0	ordinary
+15817	0	6	1	0	0	0	163	0		0	ordinary
+15817	1	6	1	0	0	0	163	0		0	ordinary
+15818	0	6	1	0	0	0	163	0		0	ordinary
+15818	1	6	1	0	0	0	163	0		0	ordinary
+15826	0	6	1	0	0	0	163	0		0	ordinary
+15826	1	6	1	0	0	0	163	0		0	ordinary
+15956	0	6	1	0	0	0	189	0		0	ordinary
+15958	0	86	40	0	0	0	15	0		0	special
+15958	1	24	1	0	0	0	7	0		0	ordinary
+15998	0	3	38	0	0	0	15	7		0	ordinary
+15998	1	24	1	38	0	0	7	0		0	ordinary
+15999	0	97	32	0	0	0	68	0	32	0	special
+16007	0	6	46	0	0	0	190	7	46	0	ordinary
+16028	0	59	23	0	0	0	29	20		0	ordinary
+16028	1	16	1	0	0	0	53	0		0	ordinary
+16031	0	3	6	0	0	0	15	1		0	ordinary
+16031	1	41	47	0	0	0	15	0	47	0	special
+16037	0	6	7	0	0	0	190	11		0	ordinary
+16051	0	6	1	0	0	0	190	0		0	ordinary
+16055	0	6	1	0	0	0	179	0		0	ordinary
+16055	1	6	1	0	0	0	164	0		0	ordinary
+16056	0	6	1	0	0	0	179	0		0	ordinary
+16056	1	6	1	0	0	0	164	0		0	ordinary
+16073	0	24	1	0	0	0	7	0		0	ordinary
+16077	0	24	1	0	0	0	7	0		0	ordinary
+16080	0	6	1	0	0	0	179	0		0	ordinary
+16080	1	6	1	0	0	0	164	0		0	ordinary
+16081	0	6	1	0	0	0	179	0		0	ordinary
+16081	1	6	1	0	0	0	164	0		0	ordinary
+16082	0	6	1	0	0	0	179	0		0	ordinary
+16082	1	6	1	0	0	0	164	0		0	ordinary
+16083	0	6	1	0	0	0	179	0		0	ordinary
+16083	1	6	1	0	0	0	164	0		0	ordinary
+16084	0	6	1	0	0	0	179	0		0	ordinary
+16084	1	6	1	0	0	0	164	0		0	ordinary
+16319	0	10	22	30	0	0	2	11	22	0	ordinary
+16321	0	6	1	0	0	0	163	0		0	ordinary
+16322	0	6	21	0	0	0	164	2		0	ordinary
+16323	0	6	21	0	0	0	160	2		0	ordinary
+16325	0	6	21	0	0	0	161	2		0	ordinary
+16326	0	6	21	0	0	0	161	2		0	ordinary
+16327	0	6	21	0	0	0	160	2		0	ordinary
+16329	0	6	21	0	0	0	163	2		0	ordinary
+16349	0	61	0	0	0	0	50	7		0	ordinary
+16351	0	24	0	0	0	0	7	2		0	special
+16354	0	3	1	0	0	0	15	0		0	ordinary
+16369	0	41	18	0	0	0	15	0	18	0	special
+16370	0	41	18	0	0	0	15	0	18	0	special
+16371	0	41	18	0	0	0	15	0	18	0	special
+16372	0	6	1	0	0	0	190	0		0	ordinary
+16375	0	9	6	0	0	0	1	1		0	ordinary
+16378	0	3	38	0	0	0	15	7		0	ordinary
+16403	0	6	6	0	0	0	144	1		0	ordinary
+16404	0	6	38	0	0	0	190	0		0	special
+16406	0	6	6	0	0	0	144	1		0	ordinary
+16409	0	2	6	0	0	0	1	1		0	ordinary
+16432	0	6	22	15	0	0	144	4	22	0	ordinary
+16432	1	6	22	15	0	0	177	4	22	0	ordinary
+16432	2	6	22	15	0	0	177	4	22	0	ordinary
+16450	0	97	32	0	0	0	68	0	32	0	special
+16452	0	2	38	0	0	0	1	7		0	ordinary
+16452	1	6	38	0	0	0	176	7		0	ordinary
+16453	0	41	18	0	0	0	15	0	18	0	special
+16467	0	6	1	0	0	0	182	0		0	ordinary
+16472	0	38	21	0	0	0	4	2		0	ordinary
+16474	0	76	18	0	0	0	15	0	18	0	special
+16507	0	3	22	7	0	0	15	11	22	0	ordinary
+16510	0	3	1	0	0	0	15	0		0	ordinary
+16548	0	24	21	0	0	0	7	2		0	ordinary
+16572	0	3	17	0	0	0	15	7	17	0	ordinary
+16589	0	3	1	0	0	0	15	0		0	ordinary
+16609	0	6	22	30	0	0	165	11	22	0	ordinary
+16609	1	6	22	30	0	0	164	11	22	0	ordinary
+16609	2	6	22	30	0	0	193	11	22	0	ordinary
+16610	0	6	25	0	0	0	192	2		0	ordinary
+16610	1	6	25	0	0	0	161	2		0	ordinary
+16612	0	6	25	0	0	0	160	2		0	ordinary
+16613	0	41	32	0	0	0	15	0	32	0	special
+16613	1	86	40	0	0	0	15	0		0	special
+16613	2	64	1	0	0	16630	5	0		16630	ordinary
+16618	0	6	25	0	0	0	164	2		0	ordinary
+16622	0	54	0	0	0	0	41	0		0	special
+16627	0	6	6	0	0	0	190	1		0	ordinary
+16627	1	6	6	0	0	0	144	1		0	ordinary
+16628	0	6	6	0	0	0	190	1		0	ordinary
+16628	1	6	6	0	0	0	144	1		0	ordinary
+16629	0	6	38	0	0	0	211	7		0	ordinary
+16629	1	2	38	0	0	0	1	7		0	ordinary
+16630	0	41	32	0	0	0	15	0	32	0	special
+16630	1	64	1	0	0	16631	5	0		16631	ordinary
+16631	0	41	32	0	0	0	15	0	32	0	special
+16633	0	3	1	0	0	0	15	0		0	ordinary
+16646	0	24	1	0	0	0	7	0		0	ordinary
+16647	0	24	1	0	0	0	7	0		0	ordinary
+16649	0	24	1	0	0	0	7	0		0	ordinary
+16655	0	24	1	0	0	0	7	0		0	ordinary
+16657	0	24	1	0	0	0	7	0		0	ordinary
+16658	0	24	1	0	0	0	7	0		0	ordinary
+16663	0	24	1	0	0	0	7	0		0	ordinary
+16667	0	24	1	0	0	0	7	0		0	ordinary
+16675	0	36	1	0	0	16646	45	0		16646	ordinary
+16676	0	36	1	0	0	16647	45	0		16647	ordinary
+16678	0	36	1	0	0	16649	45	0		16649	ordinary
+16684	0	36	1	0	0	16667	45	0		16667	ordinary
+16687	0	36	1	0	0	16655	45	0		16655	ordinary
+16688	0	36	1	0	0	16657	45	0		16657	ordinary
+16690	0	36	1	0	0	16658	45	0		16658	ordinary
+16694	0	36	1	0	0	16663	45	0		16663	ordinary
+16730	0	24	1	0	0	0	7	0		0	ordinary
+16740	1	98	22	15	0	0	52	4	22	0	ordinary
+16742	0	24	1	0	0	0	7	0		0	ordinary
+16743	0	3	38	0	0	0	15	7		0	ordinary
+16744	0	24	1	0	0	0	7	0		0	ordinary
+16745	0	24	1	0	0	0	7	0		0	ordinary
+16752	0	36	1	0	0	16730	45	0		16730	ordinary
+16759	0	36	1	0	0	16742	45	0		16742	ordinary
+16760	0	36	1	0	0	16744	45	0		16744	ordinary
+16761	0	36	1	0	0	16745	45	0		16745	ordinary
+16767	0	3	17	0	0	0	15	7	17	0	ordinary
+16768	0	3	17	0	0	0	15	7	17	0	ordinary
+16772	0	3	17	0	0	0	15	7	17	0	ordinary
+16775	0	3	17	0	0	0	15	7	17	0	ordinary
+16776	0	3	17	0	0	0	15	7	17	0	ordinary
+16777	0	3	17	0	0	0	15	7	17	0	ordinary
+16778	0	3	17	0	0	0	15	7	17	0	ordinary
+16779	0	3	17	0	0	0	15	7	17	0	ordinary
+16780	0	3	17	0	0	0	15	7	17	0	ordinary
+16781	0	24	1	0	0	0	7	0		0	ordinary
+16783	0	2	6	0	0	0	1	1		0	ordinary
+16784	0	2	6	0	0	0	1	1		0	ordinary
+16786	0	2	17	8	0	0	1	4	17	0	ordinary
+16796	0	61	0	0	0	0	50	7		0	ordinary
+16970	0	24	1	0	0	0	7	0		0	ordinary
+16973	0	24	1	0	0	0	7	0		0	ordinary
+16978	0	24	1	0	0	0	7	0		0	ordinary
+16989	0	50	18	0	0	0	42	0	18	0	special
+16989	1	61	32	0	0	0	50	0	32	0	special
+16989	2	16	1	0	0	0	53	0		0	ordinary
+16996	0	59	23	0	0	0	29	20		0	ordinary
+16996	1	16	1	0	0	0	53	0		0	ordinary
+17009	0	3	25	0	0	0	15	2		0	ordinary
+17013	0	6	25	0	0	0	160	2		0	ordinary
+17015	0	59	23	0	0	0	29	20		0	ordinary
+17016	0	50	47	0	0	0	42	0	47	0	special
+17016	1	86	40	0	0	0	15	0		0	special
+17021	0	36	1	0	0	16970	45	0		16970	ordinary
+17023	0	36	1	0	0	16973	45	0		16973	ordinary
+17024	0	36	1	0	0	16978	45	0		16978	ordinary
+17039	0	47	0	0	0	0	15	7		0	ordinary
+17040	0	47	0	0	0	0	15	7		0	ordinary
+17041	0	47	0	0	0	0	15	7		0	ordinary
+17042	0	36	0	0	0	17039	45	2		17039	special
+17043	0	36	0	0	0	17041	45	2		17041	special
+17044	0	36	0	0	0	17040	45	2		17040	special
+17045	0	16	1	0	0	0	53	0		0	ordinary
+17045	1	76	47	0	0	0	15	0	47	0	special
+17045	2	76	47	0	0	0	15	0	47	0	special
+17047	0	103	1	0	0	0	55	0		0	ordinary
+17048	0	24	38	1	0	0	7	0		0	special
+17117	0	3	0	0	0	0	15	7		0	ordinary
+17132	0	41	32	0	0	0	15	0	32	0	special
+17133	0	24	1	0	0	0	7	0		0	ordinary
+17134	0	6	25	25	0	0	164	1		0	ordinary
+17134	1	6	25	25	0	0	164	1		0	ordinary
+17134	2	41	32	0	0	0	15	0	32	0	special
+17155	0	59	23	0	0	0	29	20		0	ordinary
+17159	0	5	21	17	0	0	56	2	17	0	ordinary
+17160	0	5	21	17	0	0	56	2	17	0	ordinary
+17161	0	24	1	0	0	0	7	0		0	ordinary
+17166	0	3	38	0	0	0	15	7		0	ordinary
+17166	1	42	47	0	0	0	39	0	47	0	special
+17167	0	5	1	17	0	0	56	0	17	0	ordinary
+17168	0	98	21	0	0	0	52	2		0	ordinary
+17168	1	6	21	0	0	17167	148	2		17167	ordinary
+17168	2	6	21	0	0	0	190	2		0	ordinary
+17176	0	59	23	0	0	0	29	20		0	ordinary
+17179	0	6	38	0	0	17190	147	7		17190	ordinary
+17179	1	6	38	0	0	0	163	7		0	ordinary
+17190	0	3	38	0	0	0	15	7		0	ordinary
+17200	0	41	32	0	0	0	15	0	32	0	special
+17271	0	3	1	0	0	0	15	0		0	ordinary
+17278	0	2	17	8	0	0	1	4	17	0	ordinary
+17283	0	2	24	0	0	0	1	18		0	ordinary
+17285	0	3	0	0	0	0	15	7		0	ordinary
+17291	0	2	16	0	0	0	1	4		0	ordinary
+17321	0	46	0	0	0	0	15	0		0	special
+17327	0	6	1	0	0	0	190	0		0	ordinary
+17350	0	6	1	0	0	17351	171	0		17351	ordinary
+17351	0	6	1	0	0	0	163	0		0	ordinary
+17352	0	6	1	0	0	0	190	0		0	ordinary
+17367	0	6	1	0	0	0	208	0		0	ordinary
+17367	1	6	1	0	0	0	184	0		0	ordinary
+17368	0	6	25	0	0	17372	147	2		17372	ordinary
+17371	0	6	1	0	0	0	184	0		0	ordinary
+17372	0	3	38	0	0	0	15	7		0	ordinary
+17442	0	3	1	0	0	0	15	0		0	ordinary
+17448	0	10	1	0	0	0	2	0		0	ordinary
+17450	0	6	1	0	0	0	179	0		0	ordinary
+17450	1	6	1	0	0	0	164	0		0	ordinary
+17459	0	6	1	0	0	0	179	0		0	ordinary
+17459	1	6	1	0	0	0	164	0		0	ordinary
+17460	0	6	1	0	0	0	179	0		0	ordinary
+17460	1	6	1	0	0	0	164	0		0	ordinary
+17461	0	6	1	0	0	0	179	0		0	ordinary
+17461	1	6	1	0	0	0	164	0		0	ordinary
+17474	0	59	23	0	0	0	29	20		0	ordinary
+17511	0	6	6	0	0	0	144	1		0	ordinary
+17529	0	24	25	0	0	0	7	2		0	ordinary
+17531	0	30	1	0	0	0	3	0		0	ordinary
+17534	0	10	1	0	0	0	2	0		0	ordinary
+17535	0	6	1	0	0	0	160	0		0	ordinary
+17535	1	6	1	0	0	0	160	0		0	ordinary
+17536	0	3	38	0	0	0	15	7		0	ordinary
+17538	0	6	1	0	0	0	160	0		0	ordinary
+17538	1	6	1	0	0	0	163	0		0	ordinary
+17549	0	6	1	0	0	0	162	0		0	ordinary
+17567	0	97	32	0	0	0	68	0	32	0	special
+17608	0	5	25	17	0	0	56	2	17	0	ordinary
+17608	1	77	25	0	0	0	15	2		0	ordinary
+17623	0	6	1	0	0	0	190	0		0	ordinary
+17624	0	6	1	0	0	0	176	0		0	ordinary
+17624	1	6	1	0	0	0	177	0		0	ordinary
+17624	2	79	1	0	0	0	70	0		0	ordinary
+17628	0	6	1	0	0	0	208	0		0	ordinary
+17647	0	76	18	0	0	0	15	0	18	0	special
+17670	0	6	1	0	0	0	190	0		0	ordinary
+17672	0	24	0	0	0	0	7	2		0	special
+17673	0	3	18	0	0	0	15	7	18	0	ordinary
+17678	0	3	22	8	0	0	15	11	22	0	ordinary
+17679	0	41	32	0	0	0	15	0	32	0	special
+17681	0	103	0	0	0	0	55	2		0	special
+17694	0	42	47	0	0	0	15	0	47	0	special
+17707	0	97	32	0	0	0	68	0	32	0	special
+17708	0	97	32	0	0	0	68	0	32	0	special
+17709	0	97	32	0	0	0	68	0	32	0	special
+17731	0	2	18	16	0	0	1	4	18	0	ordinary
+17731	1	86	18	52	0	0	15	0	18	0	special
+17746	0	6	1	0	0	0	190	0		0	ordinary
+17747	0	6	1	0	0	0	208	0		0	ordinary
+17775	0	35	22	15	0	0	190	4	22	0	ordinary
+17777	0	24	25	0	0	0	7	2		0	ordinary
+17899	0	6	1	0	0	0	208	0		0	ordinary
+17960	0	41	32	0	0	0	15	0	32	0	special
+17961	0	6	0	0	0	0	190	2		0	special
+17961	1	6	0	0	0	0	182	2		0	special
+18029	0	6	1	0	0	0	184	0		0	ordinary
+18030	0	6	1	0	0	0	184	0		0	ordinary
+18031	0	6	1	0	0	0	184	0		0	ordinary
+18032	0	6	1	0	0	0	184	0		0	ordinary
+18033	0	6	1	0	0	0	184	0		0	ordinary
+18034	0	6	1	0	0	0	184	0		0	ordinary
+18035	0	6	1	0	0	0	184	0		0	ordinary
+18036	0	6	1	0	0	0	184	0		0	ordinary
+18037	0	6	1	0	0	0	184	0		0	ordinary
+18038	0	6	1	0	0	0	184	0		0	ordinary
+18040	0	6	1	0	0	0	184	0		0	ordinary
+18041	0	6	1	0	0	0	184	0		0	ordinary
+18042	0	6	1	0	0	0	184	0		0	ordinary
+18045	0	6	1	0	0	0	184	0		0	ordinary
+18049	0	6	1	0	0	0	208	0		0	ordinary
+18049	1	6	1	0	0	0	184	0		0	ordinary
+18050	0	6	1	0	0	0	208	0		0	ordinary
+18050	1	6	1	0	0	0	184	0		0	ordinary
+18052	0	6	1	0	0	0	208	0		0	ordinary
+18052	1	6	1	0	0	0	184	0		0	ordinary
+18053	0	6	1	0	0	0	208	0		0	ordinary
+18053	1	6	1	0	0	0	184	0		0	ordinary
+18054	0	6	1	0	0	0	208	0		0	ordinary
+18054	1	6	1	0	0	0	184	0		0	ordinary
+18055	0	6	1	0	0	0	208	0		0	ordinary
+18055	1	6	1	0	0	0	184	0		0	ordinary
+18056	0	6	1	0	0	0	208	0		0	ordinary
+18056	1	6	1	0	0	0	184	0		0	ordinary
+18057	0	6	1	0	0	0	208	0		0	ordinary
+18057	1	6	1	0	0	0	184	0		0	ordinary
+18071	0	64	1	0	0	25695	5	0		25695	ordinary
+18071	1	64	1	0	0	25696	5	0		25696	ordinary
+18076	0	6	1	0	0	0	190	0		0	ordinary
+18076	1	6	1	0	0	0	190	0		0	ordinary
+18079	0	6	1	0	0	0	190	0		0	ordinary
+18079	1	6	1	0	0	0	190	0		0	ordinary
+18081	0	2	6	0	0	0	1	1		0	ordinary
+18082	0	2	6	0	0	0	1	1		0	ordinary
+18082	1	6	6	0	0	0	144	1		0	ordinary
+18087	0	6	1	0	0	0	190	0		0	ordinary
+18087	1	6	1	0	0	0	190	0		0	ordinary
+18089	0	2	6	0	0	0	1	1		0	ordinary
+18091	0	2	6	0	0	0	1	1		0	ordinary
+18110	0	3	22	7	0	0	15	11	22	0	ordinary
+18110	1	61	0	0	0	0	50	7		0	ordinary
+18137	0	6	1	0	0	28376	171	0		28376	ordinary
+18153	0	3	6	0	0	0	15	1		0	ordinary
+18248	0	50	39	0	0	0	28	0	39	0	special
+18248	1	118	0	0	0	0	65	2		0	special
+18249	0	36	0	0	0	18248	45	2		18248	special
+18249	1	44	0	0	0	0	15	7		0	ordinary
+18260	0	47	0	0	0	0	15	7		0	ordinary
+18260	1	118	0	0	0	0	65	2		0	special
+18261	0	36	0	0	0	18260	45	2		18260	special
+18261	1	44	0	0	0	0	15	7		0	ordinary
+18276	0	2	6	0	0	0	1	1		0	ordinary
+18307	0	42	32	0	0	0	15	0	32	0	special
+18308	0	42	32	0	0	0	15	0	32	0	special
+18347	0	6	25	0	0	17694	148	1		17694	ordinary
+18350	0	3	25	0	0	0	15	2		0	ordinary
+18367	0	24	25	0	0	0	7	2		0	ordinary
+18373	0	6	1	0	0	0	176	0		0	ordinary
+18378	0	6	1	0	0	0	193	0		0	ordinary
+18379	0	6	1	0	0	0	193	0		0	ordinary
+18382	0	6	1	0	0	0	210	0		0	ordinary
+18384	0	6	1	0	0	0	210	0		0	ordinary
+18397	0	24	1	0	0	0	7	0		0	ordinary
+18540	0	50	47	0	0	0	42	0	47	0	special
+18559	0	59	23	0	0	0	29	20		0	ordinary
+18608	0	6	21	0	0	0	145	2		0	ordinary
+18610	0	6	21	0	0	0	145	2		0	ordinary
+18629	0	24	1	0	0	0	7	0		0	ordinary
+18630	0	24	1	0	0	0	7	0		0	ordinary
+18631	0	36	0	0	0	18629	45	2		18629	special
+18632	0	36	0	0	0	18630	45	2		18630	special
+18634	0	42	17	0	0	0	15	0	17	0	special
+18655	0	86	40	0	0	0	15	0		0	special
+18711	0	24	1	0	0	0	7	0		0	ordinary
+18762	0	59	23	0	0	0	29	20		0	ordinary
+18804	0	86	18	52	0	0	15	0	18	0	special
+18810	0	6	1	0	0	0	164	0		0	ordinary
+18810	1	6	1	0	0	0	208	0		0	ordinary
+18810	2	64	0	0	0	18811	5	7		18811	ordinary
+18811	0	6	22	7	0	0	190	11	22	0	ordinary
+18887	0	24	1	0	0	0	7	0		0	ordinary
+18907	0	42	17	0	0	0	15	0	17	0	special
+18948	0	6	22	15	0	0	170	4	22	0	ordinary
+18949	0	6	22	15	0	0	144	4	22	0	ordinary
+18953	0	6	1	0	0	0	176	0		0	ordinary
+18953	1	6	1	0	0	18954	147	0		18954	ordinary
+18954	0	3	1	0	0	0	15	0		0	ordinary
+18955	0	3	22	7	0	0	15	11	22	0	ordinary
+18956	0	6	1	0	0	0	145	0		0	ordinary
+18957	0	6	1	0	0	0	145	0		0	ordinary
+18960	0	5	1	17	0	0	56	0	17	0	ordinary
+18974	0	61	1	0	0	0	50	0		0	ordinary
+18987	0	76	47	0	0	0	15	0	47	0	special
+18991	0	6	1	0	0	0	179	0		0	ordinary
+18991	1	6	1	0	0	0	164	0		0	ordinary
+18992	0	6	1	0	0	0	179	0		0	ordinary
+18992	1	6	1	0	0	0	164	0		0	ordinary
+18993	0	3	22	7	0	0	15	11	22	0	ordinary
+19027	0	36	0	0	0	18960	45	2		18960	special
+19029	0	24	1	0	0	0	7	0		0	ordinary
+19031	0	76	18	0	0	0	15	0	18	0	special
+19032	0	3	38	0	0	0	15	7		0	ordinary
+19033	0	3	38	0	0	0	15	7		0	ordinary
+19057	0	53	0	0	0	0	23	0		0	special
+19093	0	24	1	0	0	0	7	0		0	ordinary
+19138	0	61	1	0	0	0	50	0		0	ordinary
+19179	0	36	0	0	0	5487	45	2		5487	special
+19179	1	36	0	0	0	6795	45	2		6795	special
+19179	2	36	0	0	0	6807	45	2		6807	special
+19199	0	10	1	0	0	0	2	0		0	ordinary
+19199	1	30	1	0	0	0	3	0		0	ordinary
+19213	0	36	0	0	0	19093	45	2		19093	special
+19237	0	2	22	15	0	0	1	4	22	0	ordinary
+19250	0	3	38	0	0	0	15	0		0	special
+19250	1	76	18	0	0	0	15	0	18	0	special
+19250	2	3	38	0	0	0	-	-		-	missing
+19307	0	6	1	0	0	0	146	0		0	ordinary
+19307	1	6	1	0	0	0	144	0		0	ordinary
+19318	0	36	0	0	0	2652	45	2		2652	special
+19325	0	36	0	0	0	9035	45	2		9035	special
+19331	0	36	0	0	0	18137	45	2		18137	special
+19337	0	36	0	0	0	6346	45	2		6346	special
+19338	0	36	0	0	0	13908	45	2		13908	special
+19345	0	36	0	0	0	13896	45	2		13896	special
+19350	0	36	0	0	0	10797	45	2		10797	special
+19357	0	36	0	0	0	2651	45	2		2651	special
+19363	0	42	32	0	0	0	15	0	32	0	special
+19368	0	41	18	0	0	0	15	0	18	0	special
+19380	0	6	1	0	0	0	190	0		0	ordinary
+19380	1	6	1	0	0	0	190	0		0	ordinary
+19395	0	3	25	0	0	0	15	2		0	ordinary
+19428	0	6	22	15	0	0	144	4	22	0	ordinary
+19435	0	24	1	0	0	0	7	0		0	ordinary
+19437	0	36	0	0	0	19435	45	2		19435	special
+19470	0	59	23	0	0	0	29	20		0	ordinary
+19473	0	3	18	0	0	0	15	7	18	0	ordinary
+19512	0	3	25	0	0	0	15	3		0	special
+19548	0	63	6	0	0	0	51	1		0	ordinary
+19548	1	6	6	0	0	0	147	1		19597	ordinary
+19564	0	24	1	0	0	0	7	0		0	ordinary
+19564	1	61	0	0	0	0	50	7		0	ordinary
+19565	0	24	1	0	0	0	7	0		0	ordinary
+19565	1	61	0	0	0	0	50	7		0	ordinary
+19588	0	76	47	0	0	0	42	0	47	0	special
+19597	0	6	6	0	0	0	176	1		0	ordinary
+19597	1	16	1	0	0	0	53	0		0	ordinary
+19597	2	6	6	0	0	19614	148	1		19614	ordinary
+19614	0	3	1	0	0	0	15	0		0	ordinary
+19628	0	2	22	15	0	0	1	4	22	0	ordinary
+19634	0	6	1	0	0	0	146	0		0	ordinary
+19638	0	6	1	0	0	0	161	0		0	ordinary
+19674	0	63	6	0	0	0	51	1		0	ordinary
+19674	1	6	6	0	0	0	147	1		19677	ordinary
+19676	0	6	6	0	0	0	176	1		0	ordinary
+19676	1	16	1	0	0	0	53	0		0	ordinary
+19676	2	6	6	0	0	19614	148	1		19614	ordinary
+19677	0	6	6	0	0	0	176	1		0	ordinary
+19677	1	16	1	0	0	0	53	0		0	ordinary
+19677	2	6	6	0	0	19614	148	1		19614	ordinary
+19678	0	6	6	0	0	0	176	1		0	ordinary
+19678	1	16	1	0	0	0	53	0		0	ordinary
+19678	2	6	6	0	0	19614	148	1		19614	ordinary
+19679	0	6	6	0	0	0	176	1		0	ordinary
+19679	1	16	1	0	0	0	53	0		0	ordinary
+19679	2	6	6	0	0	19614	148	1		19614	ordinary
+19680	0	6	6	0	0	0	176	1		0	ordinary
+19680	1	16	1	0	0	0	53	0		0	ordinary
+19680	2	6	6	0	0	19614	148	1		19614	ordinary
+19681	0	6	6	0	0	0	176	1		0	ordinary
+19681	1	16	1	0	0	0	53	0		0	ordinary
+19681	2	6	6	0	0	19614	148	1		19614	ordinary
+19682	0	6	6	0	0	0	176	1		0	ordinary
+19682	1	16	1	0	0	0	53	0		0	ordinary
+19682	2	6	6	0	0	19614	148	1		19614	ordinary
+19683	0	6	6	0	0	0	176	1		0	ordinary
+19683	1	16	1	0	0	0	53	0		0	ordinary
+19683	2	6	6	0	0	19614	148	1		19614	ordinary
+19684	0	6	6	0	0	0	176	1		0	ordinary
+19684	1	16	1	0	0	0	53	0		0	ordinary
+19684	2	6	6	0	0	19614	148	1		19614	ordinary
+19685	0	6	6	0	0	0	176	1		0	ordinary
+19685	1	16	1	0	0	0	53	0		0	ordinary
+19685	2	6	6	0	0	19614	148	1		19614	ordinary
+19686	0	6	6	0	0	0	176	1		0	ordinary
+19686	1	16	1	0	0	0	53	0		0	ordinary
+19686	2	6	6	0	0	19614	148	1		19614	ordinary
+19687	0	63	6	0	0	0	51	1		0	ordinary
+19687	1	6	6	0	0	0	147	1		19676	ordinary
+19688	0	63	6	0	0	0	51	1		0	ordinary
+19688	1	6	6	0	0	0	147	1		19678	ordinary
+19689	0	63	6	0	0	0	51	1		0	ordinary
+19689	1	6	6	0	0	0	147	1		19679	ordinary
+19690	0	6	1	0	0	0	190	0		0	ordinary
+19690	1	6	1	0	0	0	182	0		0	ordinary
+19691	0	6	1	0	0	0	190	0		0	ordinary
+19691	1	6	1	0	0	0	190	0		0	ordinary
+19692	0	63	6	0	0	0	51	1		0	ordinary
+19692	1	6	6	0	0	0	147	1		19680	ordinary
+19693	0	63	6	0	0	0	51	1		0	ordinary
+19693	1	6	6	0	0	0	147	1		19684	ordinary
+19694	0	63	6	0	0	0	51	1		0	ordinary
+19694	1	6	6	0	0	0	147	1		19681	ordinary
+19696	0	63	6	0	0	0	51	1		0	ordinary
+19696	1	6	6	0	0	0	147	1		19682	ordinary
+19697	0	63	6	0	0	0	51	1		0	ordinary
+19697	1	6	6	0	0	0	147	1		19683	ordinary
+19699	0	63	6	0	0	0	51	1		0	ordinary
+19699	1	6	6	0	0	0	147	1		19685	ordinary
+19700	0	63	6	0	0	0	51	1		0	ordinary
+19700	1	6	6	0	0	0	147	1		19686	ordinary
+19705	0	6	1	0	0	0	160	0		0	ordinary
+19705	1	6	1	0	0	0	160	0		0	ordinary
+19706	0	6	1	0	0	0	160	0		0	ordinary
+19706	1	6	1	0	0	0	160	0		0	ordinary
+19708	0	6	1	0	0	0	160	0		0	ordinary
+19708	1	6	1	0	0	0	160	0		0	ordinary
+19709	0	6	1	0	0	0	160	0		0	ordinary
+19709	1	6	1	0	0	0	160	0		0	ordinary
+19710	0	6	1	0	0	0	160	0		0	ordinary
+19710	1	6	1	0	0	0	160	0		0	ordinary
+19719	0	61	0	0	0	0	50	7		0	ordinary
+19719	1	16	1	0	0	0	53	0		0	ordinary
+19719	2	16	1	0	0	0	53	0		0	ordinary
+19720	0	24	1	0	0	0	7	0		0	ordinary
+19723	0	42	17	0	0	0	15	0	17	0	special
+19727	0	6	6	0	0	0	164	1		0	ordinary
+19769	0	2	16	0	0	0	1	4		0	ordinary
+19769	1	6	16	0	0	0	176	4		0	ordinary
+19797	0	24	0	0	0	0	7	2		0	special
+19869	0	3	25	0	0	0	15	2		0	ordinary
+19874	0	2	6	0	0	0	1	1		0	ordinary
+19937	0	6	1	0	0	0	190	0		0	ordinary
+19937	1	6	1	0	0	0	182	0		0	ordinary
+19938	0	3	25	0	0	0	15	2		0	ordinary
+19951	0	6	1	0	0	0	190	0		0	ordinary
+20038	0	1	18	8	0	0	71	11	18	0	ordinary
+20038	1	86	18	52	0	0	15	0	18	0	special
+20040	0	24	1	0	0	0	7	0		0	ordinary
+20041	0	3	0	0	0	0	15	7		0	ordinary
+20219	0	47	0	0	0	0	15	7		0	ordinary
+20220	0	36	0	0	0	20219	45	2		20219	special
+20221	0	36	0	0	0	20222	45	2		20222	special
+20222	0	47	0	0	0	0	15	7		0	ordinary
+20252	0	96	6	0	0	0	9	1		0	ordinary
+20252	1	64	6	0	0	20253	5	1		20253	ordinary
+20253	0	6	6	0	0	0	176	1		0	ordinary
+20253	1	2	6	0	0	0	1	1		0	ordinary
+20269	0	59	23	0	0	0	29	20		0	ordinary
+20269	1	16	1	0	0	0	53	0		0	ordinary
+20274	0	59	23	0	0	0	29	20		0	ordinary
+20364	0	59	23	0	0	0	29	20		0	ordinary
+20436	0	6	1	0	0	0	190	0		0	ordinary
+20492	0	3	6	0	0	0	15	1		0	ordinary
+20513	0	59	23	0	0	0	29	20		0	ordinary
+20513	1	16	1	0	0	0	53	0		0	ordinary
+20528	0	3	0	0	0	0	15	7		0	ordinary
+20533	0	7	22	15	0	0	15	4	22	0	ordinary
+20586	0	6	6	0	0	0	144	1		0	ordinary
+20587	0	6	1	0	0	0	160	0		0	ordinary
+20587	1	6	1	0	0	0	160	0		0	ordinary
+20587	2	6	1	0	0	0	160	0		0	ordinary
+20676	0	7	22	15	0	0	15	4	22	0	ordinary
+20693	0	24	0	0	0	0	7	2		0	special
+20700	0	36	0	0	0	18540	45	2		18540	special
+20732	0	6	1	0	0	0	163	0		0	ordinary
+20732	1	6	1	0	0	0	163	0		0	ordinary
+20737	0	76	47	0	0	0	15	0	47	0	special
+20737	1	61	0	0	0	0	50	7		0	ordinary
+20746	0	76	18	0	0	0	15	0	18	0	special
+20804	0	3	21	0	0	0	15	2		0	ordinary
+20814	0	24	1	0	0	0	7	0		0	ordinary
+20863	0	3	22	7	0	0	15	11	22	0	ordinary
+20869	0	2	6	0	0	0	1	1		0	ordinary
+20875	0	6	1	0	0	0	160	0		0	ordinary
+20875	1	64	1	0	0	11009	5	0		11009	ordinary
+20885	0	6	1	0	0	0	194	0		0	ordinary
+20959	0	6	1	0	0	0	193	0		0	ordinary
+20969	0	6	1	0	0	0	145	0		0	ordinary
+21050	0	3	25	0	0	0	15	2		0	ordinary
+21052	0	3	22	7	0	0	15	11	22	0	ordinary
+21078	0	41	32	0	0	0	15	0	32	0	special
+21100	0	24	0	0	0	0	7	2		0	special
+21127	0	50	47	0	0	0	42	0	47	0	special
+21127	1	86	40	0	0	0	15	0		0	special
+21155	0	2	22	15	0	0	1	4	22	0	ordinary
+21155	1	98	22	15	0	0	52	4	22	0	ordinary
+21157	0	6	1	0	0	0	190	0		0	ordinary
+21157	1	3	18	0	0	0	15	7	18	0	ordinary
+21158	0	2	22	15	0	0	1	4	22	0	ordinary
+21161	0	24	1	0	0	0	7	0		0	ordinary
+21163	0	6	25	0	0	0	161	2		0	ordinary
+21332	0	3	25	0	0	0	15	2		0	ordinary
+21346	0	6	1	0	0	0	194	0		0	ordinary
+21347	0	6	1	0	0	0	194	0		0	ordinary
+21348	0	6	1	0	0	0	194	0		0	ordinary
+21357	0	24	0	0	0	0	7	2		0	special
+21360	0	6	1	0	0	0	193	0		0	ordinary
+21361	0	6	1	0	0	0	193	0		0	ordinary
+21362	0	6	1	0	0	0	193	0		0	ordinary
+21363	0	6	1	0	0	0	193	0		0	ordinary
+21364	0	6	1	0	0	0	193	0		0	ordinary
+21365	0	6	1	0	0	0	193	0		0	ordinary
+21409	0	6	1	0	0	0	189	0		0	ordinary
+21410	0	6	1	0	0	0	189	0		0	ordinary
+21438	0	6	1	0	0	0	163	0		0	ordinary
+21439	0	6	1	0	0	0	163	0		0	ordinary
+21445	0	6	1	0	0	0	163	0		0	ordinary
+21476	0	6	1	0	0	0	163	0		0	ordinary
+21509	0	6	1	0	0	0	208	0		0	ordinary
+21544	0	41	32	0	0	0	15	0	32	0	special
+21544	1	64	1	0	0	21556	5	0		21556	ordinary
+21546	0	6	25	0	0	0	177	2		0	ordinary
+21547	0	6	18	16	0	0	144	4	18	0	ordinary
+21556	0	6	38	0	0	0	176	7		0	ordinary
+21556	1	6	1	0	0	0	190	0		0	ordinary
+21565	0	41	32	0	0	0	15	0	32	0	special
+21565	1	64	1	0	0	21566	5	0		21566	ordinary
+21566	0	6	38	0	0	0	176	7		0	ordinary
+21566	1	6	1	0	0	0	190	0		0	ordinary
+21596	0	6	1	0	0	0	194	0		0	ordinary
+21598	0	6	1	0	0	0	194	0		0	ordinary
+21600	0	6	1	0	0	0	194	0		0	ordinary
+21601	0	6	1	0	0	0	194	0		0	ordinary
+21618	0	6	1	0	0	0	193	0		0	ordinary
+21619	0	6	1	0	0	0	193	0		0	ordinary
+21620	0	6	1	0	0	0	193	0		0	ordinary
+21623	0	6	1	0	0	0	193	0		0	ordinary
+21625	0	6	1	0	0	0	193	0		0	ordinary
+21626	0	6	1	0	0	0	193	0		0	ordinary
+21627	0	6	1	0	0	0	193	0		0	ordinary
+21628	0	6	1	0	0	0	193	0		0	ordinary
+21629	0	6	1	0	0	0	193	0		0	ordinary
+21635	0	6	1	0	0	0	193	0		0	ordinary
+21643	0	6	1	0	0	0	193	0		0	ordinary
+21650	0	7	22	15	0	0	15	4	22	0	ordinary
+21736	0	6	25	0	0	0	190	2		0	ordinary
+21794	0	6	25	38	0	21795	147	2		21795	ordinary
+21794	1	6	1	0	0	0	161	0		0	ordinary
+21794	2	63	25	38	0	0	51	7		0	special
+21795	0	3	38	0	0	0	15	7		0	ordinary
+21866	0	6	25	38	0	21867	147	2		21867	ordinary
+21866	1	6	1	0	0	0	161	0		0	ordinary
+21866	2	63	25	38	0	0	51	7		0	special
+21867	0	3	38	0	0	0	15	7		0	ordinary
+21883	0	76	22	0	0	0	15	0	22	0	special
+21883	1	41	48	0	0	0	15	0	48	0	special
+21884	0	24	1	0	0	0	7	0		0	ordinary
+21885	0	86	40	0	0	0	15	0		0	special
+21917	0	3	22	7	0	0	15	11	22	0	ordinary
+21919	0	19	1	0	0	0	40	0		0	ordinary
+21939	0	24	0	0	0	0	7	2		0	special
+21956	0	6	1	0	0	0	162	0		0	ordinary
+21958	0	6	1	0	0	0	190	0		0	ordinary
+21958	1	6	1	0	0	0	190	0		0	ordinary
+21960	0	3	25	0	0	0	15	2		0	ordinary
+21969	0	6	1	0	0	21970	171	0		21970	ordinary
+21970	0	6	1	0	0	0	160	0		0	ordinary
+21992	0	6	6	0	5	0	161	6		0	ordinary
+21992	1	2	6	0	0	0	1	1		0	ordinary
+21992	2	64	6	0	0	27648	5	1		27648	ordinary
+22108	0	24	0	0	0	0	7	2		0	special
+22109	0	24	0	0	0	0	7	2		0	special
+22110	0	24	0	0	0	0	7	2		0	special
+22111	0	24	0	0	0	0	7	2		0	special
+22112	0	24	0	0	0	0	7	2		0	special
+22113	0	24	0	0	0	0	7	2		0	special
+22114	0	24	0	0	0	0	7	2		0	special
+22115	0	24	0	0	0	0	7	2		0	special
+22116	0	24	0	0	0	0	7	2		0	special
+22117	0	24	0	0	0	0	7	2		0	special
+22118	0	24	0	0	0	0	7	2		0	special
+22119	0	24	0	0	0	0	7	2		0	special
+22207	0	24	0	0	0	0	7	2		0	special
+22208	0	24	0	0	0	0	7	2		0	special
+22209	0	24	0	0	0	0	7	2		0	special
+22210	0	24	0	0	0	0	7	2		0	special
+22211	0	24	0	0	0	0	7	2		0	special
+22227	0	24	0	0	0	0	7	2		0	special
+22247	0	6	18	16	0	0	164	4	18	0	ordinary
+22247	1	6	18	16	0	0	164	4	18	0	ordinary
+22247	2	6	18	16	0	0	164	4	18	0	ordinary
+22393	0	3	38	46	0	0	15	7	46	0	ordinary
+22498	0	2	22	15	0	0	1	4	22	0	ordinary
+22562	0	24	1	0	0	0	7	0		0	ordinary
+22563	0	5	1	17	0	0	15	0	17	0	ordinary
+22564	0	5	1	17	0	0	15	0	17	0	ordinary
+22599	0	53	0	0	0	0	23	0		0	special
+22694	0	2	22	15	0	0	1	4	22	0	ordinary
+22704	0	24	1	0	0	0	7	0		0	ordinary
+22729	0	30	1	0	0	0	3	0		0	ordinary
+22729	1	10	1	0	0	0	2	0		0	ordinary
+22735	0	6	1	0	0	0	190	0		0	ordinary
+22735	1	6	1	0	0	0	190	0		0	ordinary
+22735	2	6	1	0	0	0	164	0		0	ordinary
+22736	0	6	1	0	0	0	182	0		0	ordinary
+22736	1	61	1	0	0	0	50	0		0	ordinary
+22736	2	6	1	0	0	0	190	0		0	ordinary
+22781	0	6	1	0	0	0	192	0		0	ordinary
+22781	1	6	1	0	0	22786	148	0		22786	ordinary
+22786	0	63	18	16	0	0	51	4	18	0	ordinary
+22788	0	6	1	0	0	0	190	0		0	ordinary
+22789	0	6	1	0	0	0	160	0		0	ordinary
+22789	1	64	1	0	0	11009	5	0		11009	ordinary
+22790	0	6	1	0	0	0	160	0		0	ordinary
+22790	1	6	1	0	0	0	160	0		0	ordinary
+22790	2	64	0	0	0	11009	5	7		11009	ordinary
+22799	0	6	25	0	0	0	190	2		0	ordinary
+22799	1	64	0	0	0	31770	5	7		31770	ordinary
+22800	0	6	6	0	0	0	176	1		0	ordinary
+22800	1	6	6	0	0	0	144	1		0	ordinary
+22803	0	41	32	0	0	0	15	0	32	0	special
+22817	0	6	21	0	0	0	163	2		0	ordinary
+22818	0	6	21	0	0	0	170	2		0	ordinary
+22820	0	6	21	0	0	0	163	2		0	ordinary
+22821	0	41	32	0	0	0	15	0	32	0	special
+22840	0	53	0	0	0	0	23	0		0	special
+22844	0	53	0	0	0	0	23	0		0	special
+22846	0	53	0	0	0	0	23	0		0	special
+22849	0	6	1	0	0	0	190	0		0	ordinary
+22850	0	6	1	0	0	0	189	0		0	ordinary
+22850	1	6	1	0	0	0	161	0		0	ordinary
+22863	0	6	1	0	0	0	164	0		0	ordinary
+22864	0	36	0	0	0	22704	45	2		22704	special
+22877	0	3	0	0	0	0	15	7		0	ordinary
+22888	0	6	22	30	0	0	163	11	22	0	ordinary
+22888	1	6	22	30	0	0	163	11	22	0	ordinary
+22888	2	6	22	30	0	0	163	11	22	0	ordinary
+22905	0	76	32	0	0	0	15	0	32	0	special
+22906	0	24	38	1	0	0	7	0		0	special
+22912	0	6	1	0	0	0	190	0		0	ordinary
+22925	0	24	0	0	0	0	7	2		0	special
+22941	0	24	0	0	0	0	7	2		0	special
+22943	0	24	0	0	0	0	7	2		0	special
+22949	0	24	1	0	0	0	7	0		0	ordinary
+22958	0	24	0	0	0	0	7	2		0	special
+22998	0	6	22	30	0	0	165	11	22	0	ordinary
+23006	0	6	22	30	0	0	165	11	22	0	ordinary
+23007	0	36	1	0	0	21161	45	0		21161	ordinary
+23012	0	97	32	0	0	0	68	0	32	0	special
+23013	0	97	32	0	0	0	68	0	32	0	special
+23015	0	63	38	0	0	0	51	7		0	ordinary
+23015	1	6	38	6	0	23019	147	7		23019	ordinary
+23015	2	6	38	0	0	0	177	7		0	ordinary
+23019	0	3	38	0	0	0	15	7		0	ordinary
+23053	0	3	22	32	0	0	15	7	22,32	0	ordinary
+23054	0	61	0	0	0	0	50	7		0	ordinary
+23056	0	41	0	0	0	0	15	0		0	special
+23059	0	24	0	0	0	0	7	2		0	special
+23117	0	10	22	30	0	0	2	11	22	0	ordinary
+23117	1	30	22	30	0	0	3	11	22	0	ordinary
+23118	0	41	32	0	0	0	15	0	32	0	special
+23120	0	6	22	30	0	0	209	11	22	0	ordinary
+23123	0	24	25	0	0	0	7	2		0	ordinary
+23133	0	3	1	0	0	0	15	0		0	ordinary
+23137	0	3	22	7	0	0	15	11	22	0	ordinary
+23151	0	24	1	0	0	0	7	0		0	ordinary
+23160	0	36	0	0	0	23161	45	2		23161	special
+23160	1	36	0	0	0	33391	45	2		33391	special
+23160	2	44	0	0	0	0	15	7		0	ordinary
+23161	0	6	1	0	0	0	179	0		0	ordinary
+23161	1	6	1	0	0	0	164	0		0	ordinary
+23161	2	77	1	0	0	0	15	0		0	ordinary
+23180	0	61	0	0	0	0	50	7		0	ordinary
+23192	0	24	1	0	0	0	7	0		0	ordinary
+23203	0	6	1	0	0	0	190	0		0	ordinary
+23204	0	50	0	0	0	0	42	0		0	special
+23204	1	50	0	0	0	0	42	0		0	special
+23204	2	61	0	0	0	0	50	7		0	ordinary
+23208	0	41	32	0	0	0	15	0	32	0	special
+23208	1	86	40	0	0	0	15	0		0	special
+23208	2	64	1	0	0	23209	5	0		23209	ordinary
+23209	0	41	32	0	0	0	15	0	32	0	special
+23209	1	64	1	0	0	23253	5	0		23253	ordinary
+23214	0	6	1	0	0	0	179	0		0	ordinary
+23214	1	6	1	0	0	0	164	0		0	ordinary
+23214	2	77	1	0	0	0	15	0		0	ordinary
+23215	0	36	0	0	0	23214	45	2		23214	special
+23215	1	36	0	0	0	33391	45	2		33391	special
+23215	2	44	0	0	0	0	15	7		0	ordinary
+23219	0	6	1	0	0	0	179	0		0	ordinary
+23219	1	6	1	0	0	0	164	0		0	ordinary
+23221	0	6	1	0	0	0	179	0		0	ordinary
+23221	1	6	1	0	0	0	164	0		0	ordinary
+23222	0	6	1	0	0	0	179	0		0	ordinary
+23222	1	6	1	0	0	0	164	0		0	ordinary
+23223	0	6	1	0	0	0	179	0		0	ordinary
+23223	1	6	1	0	0	0	164	0		0	ordinary
+23225	0	6	1	0	0	0	179	0		0	ordinary
+23225	1	6	1	0	0	0	164	0		0	ordinary
+23226	0	6	22	15	0	0	144	4	22	0	ordinary
+23227	0	6	1	0	0	0	179	0		0	ordinary
+23227	1	6	1	0	0	0	164	0		0	ordinary
+23228	0	6	1	0	0	0	179	0		0	ordinary
+23228	1	6	1	0	0	0	164	0		0	ordinary
+23229	0	6	1	0	0	0	179	0		0	ordinary
+23229	1	6	1	0	0	0	164	0		0	ordinary
+23238	0	6	1	0	0	0	179	0		0	ordinary
+23238	1	6	1	0	0	0	164	0		0	ordinary
+23239	0	6	1	0	0	0	179	0		0	ordinary
+23239	1	6	1	0	0	0	164	0		0	ordinary
+23240	0	6	1	0	0	0	179	0		0	ordinary
+23240	1	6	1	0	0	0	164	0		0	ordinary
+23241	0	6	1	0	0	0	179	0		0	ordinary
+23241	1	6	1	0	0	0	164	0		0	ordinary
+23242	0	6	1	0	0	0	179	0		0	ordinary
+23242	1	6	1	0	0	0	164	0		0	ordinary
+23243	0	6	1	0	0	0	179	0		0	ordinary
+23243	1	6	1	0	0	0	164	0		0	ordinary
+23247	0	6	1	0	0	0	179	0		0	ordinary
+23247	1	6	1	0	0	0	164	0		0	ordinary
+23248	0	6	1	0	0	0	179	0		0	ordinary
+23248	1	6	1	0	0	0	164	0		0	ordinary
+23249	0	6	1	0	0	0	179	0		0	ordinary
+23249	1	6	1	0	0	0	164	0		0	ordinary
+23250	0	6	1	0	0	0	179	0		0	ordinary
+23250	1	6	1	0	0	0	164	0		0	ordinary
+23251	0	6	1	0	0	0	179	0		0	ordinary
+23251	1	6	1	0	0	0	164	0		0	ordinary
+23252	0	6	1	0	0	0	179	0		0	ordinary
+23252	1	6	1	0	0	0	164	0		0	ordinary
+23253	0	41	32	0	0	0	15	0	32	0	special
+23254	0	24	1	0	0	0	7	0		0	ordinary
+23317	0	61	0	0	0	0	50	7		0	ordinary
+23329	0	67	1	0	0	0	22	0		0	ordinary
+23338	0	6	1	0	0	0	179	0		0	ordinary
+23338	1	6	1	0	0	0	164	0		0	ordinary
+23354	0	101	0	0	0	23355	33	7		23355	ordinary
+23354	1	16	1	0	0	0	53	0		0	ordinary
+23355	0	6	5	0	0	0	146	8		0	ordinary
+23356	0	3	0	0	0	0	15	7		0	ordinary
+23357	0	3	0	0	0	0	15	7		0	ordinary
+23359	0	3	25	38	0	0	15	2		0	ordinary
+23361	0	41	18	0	0	0	15	0	18	0	special
+23361	1	86	40	0	0	0	15	0		0	special
+23383	0	3	25	0	0	0	15	2		0	ordinary
+23384	0	3	25	0	0	0	15	2		0	ordinary
+23396	0	38	1	0	0	0	4	0		0	ordinary
+23409	0	6	1	0	0	0	190	0		0	ordinary
+23451	0	6	25	0	0	0	164	1		0	ordinary
+23452	0	6	25	0	0	0	190	2		0	ordinary
+23460	0	5	17	0	0	0	56	2	17	0	special
+23466	0	45	31	0	0	0	57	5		0	ordinary
+23485	0	7	22	15	0	0	15	4	22	0	ordinary
+23486	0	24	1	0	0	0	7	0		0	ordinary
+23489	0	24	1	0	0	0	7	0		0	ordinary
+23490	0	36	0	0	0	23486	45	2		23486	special
+23491	0	36	0	0	0	23489	45	2		23489	special
+23493	0	6	25	0	0	0	148	1		0	ordinary
+23505	0	6	25	0	0	0	211	1		0	ordinary
+23505	1	6	25	0	0	0	166	1		0	ordinary
+23505	2	6	25	0	0	0	190	1		0	ordinary
+23506	0	6	1	0	0	0	162	0		0	ordinary
+23514	0	50	32	0	0	0	42	0	32	0	special
+23514	1	16	1	0	0	0	53	0		0	ordinary
+23514	2	61	0	0	0	0	50	7		0	ordinary
+23595	0	108	1	0	0	0	35	0		0	ordinary
+23621	0	36	0	0	0	10566	45	2		10566	special
+23622	0	36	0	0	0	10574	45	2		10574	special
+23623	0	36	0	0	0	10546	45	2		10546	special
+23625	0	36	0	0	0	10572	45	2		10572	special
+23626	0	36	0	0	0	10529	45	2		10529	special
+23627	0	36	0	0	0	10544	45	2		10544	special
+23658	0	16	21	0	0	0	53	2		0	ordinary
+23658	1	16	21	0	0	0	53	2		0	ordinary
+23659	0	16	1	0	0	0	53	0		0	ordinary
+23660	0	16	1	0	0	0	53	0		0	ordinary
+23682	0	10	1	0	0	0	2	0		0	ordinary
+23684	0	6	1	0	0	0	197	0		0	ordinary
+23686	0	6	1	0	0	23687	171	0		23687	ordinary
+23687	0	2	6	0	0	0	1	1		0	ordinary
+23688	0	6	1	0	0	23684	171	0		23684	ordinary
+23689	0	6	1	0	0	23682	171	0		23682	ordinary
+23701	0	6	1	0	0	0	190	0		0	ordinary
+23727	0	6	1	0	0	0	190	0		0	ordinary
+23729	0	6	1	0	0	0	190	0		0	ordinary
+23730	0	6	1	0	0	0	208	0		0	ordinary
+23730	1	6	1	0	0	0	184	0		0	ordinary
+23735	0	6	25	0	0	0	170	2		0	ordinary
+23735	1	64	25	0	0	23770	5	2		23770	ordinary
+23736	0	6	25	0	0	0	170	2		0	ordinary
+23736	1	64	25	0	0	23770	5	2		23770	ordinary
+23737	0	6	25	0	0	0	170	2		0	ordinary
+23737	1	64	25	0	0	23770	5	2		23770	ordinary
+23738	0	6	25	0	0	0	170	2		0	ordinary
+23738	1	64	25	0	0	23770	5	2		23770	ordinary
+23765	0	24	25	0	0	0	7	2		0	ordinary
+23766	0	6	25	0	0	0	170	2		0	ordinary
+23766	1	64	25	0	0	23770	5	2		23770	ordinary
+23767	0	6	25	0	0	0	161	2		0	ordinary
+23767	1	64	25	0	0	23770	5	2		23770	ordinary
+23768	0	6	25	0	0	0	211	2		0	ordinary
+23768	1	64	25	0	0	23770	5	2		23770	ordinary
+23769	0	6	25	0	0	0	161	2		0	ordinary
+23769	1	64	25	0	0	23770	5	2		23770	ordinary
+23770	0	6	25	0	0	0	190	2		0	ordinary
+23786	0	38	21	0	0	0	4	2		0	ordinary
+23851	0	24	1	0	0	0	7	0		0	ordinary
+23853	0	77	25	0	0	0	15	2		0	ordinary
+23930	0	6	1	0	0	0	190	0		0	ordinary
+23930	1	6	1	0	0	0	190	0		0	ordinary
+23947	0	6	25	0	0	0	160	2		0	ordinary
+23948	0	6	25	0	0	0	160	2		0	ordinary
+23949	0	3	1	0	0	0	15	0		0	ordinary
+23950	0	3	1	0	0	0	15	0		0	ordinary
+23972	0	2	22	15	0	0	1	4	22	0	ordinary
+23978	0	6	25	0	0	0	164	2		0	ordinary
+23998	0	24	0	0	0	0	7	2		0	special
+23999	0	24	0	0	0	0	7	2		0	special
+24000	0	24	0	0	0	0	7	2		0	special
+24001	0	24	0	0	0	0	7	2		0	special
+24007	0	24	0	0	0	0	7	2		0	special
+24008	0	24	0	0	0	0	7	2		0	special
+24009	0	24	0	0	0	0	7	2		0	special
+24010	0	24	0	0	0	0	7	2		0	special
+24012	0	24	0	0	0	0	7	2		0	special
+24013	0	24	0	0	0	0	7	2		0	special
+24014	0	24	0	0	0	0	7	2		0	special
+24015	0	24	0	0	0	0	7	2		0	special
+24038	0	24	0	0	0	0	7	2		0	special
+24039	0	24	0	0	0	0	7	2		0	special
+24040	0	24	0	0	0	0	7	2		0	special
+24041	0	24	0	0	0	0	7	2		0	special
+24044	0	24	0	0	0	0	7	2		0	special
+24045	0	24	0	0	0	0	7	2		0	special
+24046	0	24	0	0	0	0	7	2		0	special
+24047	0	24	0	0	0	0	7	2		0	special
+24055	0	24	0	0	0	0	7	2		0	special
+24056	0	24	0	0	0	0	7	2		0	special
+24059	0	24	0	0	0	0	7	2		0	special
+24060	0	24	0	0	0	0	7	2		0	special
+24061	0	16	21	0	0	0	53	2		0	ordinary
+24061	1	16	1	0	0	0	53	0		0	ordinary
+24064	0	16	21	0	0	0	53	2		0	ordinary
+24064	1	16	1	0	0	0	53	0		0	ordinary
+24067	0	24	0	0	0	0	7	2		0	special
+24068	0	24	0	0	0	0	7	2		0	special
+24069	0	24	0	0	0	0	7	2		0	special
+24070	0	24	0	0	0	0	7	2		0	special
+24072	0	24	0	0	0	0	7	2		0	special
+24073	0	24	0	0	0	0	7	2		0	special
+24074	0	24	0	0	0	0	7	2		0	special
+24075	0	24	0	0	0	0	7	2		0	special
+24076	0	24	0	0	0	0	7	2		0	special
+24077	0	24	0	0	0	0	7	2		0	special
+24078	0	24	0	0	0	0	7	2		0	special
+24079	0	24	0	0	0	0	7	2		0	special
+24085	0	3	1	0	0	0	15	0		0	ordinary
+24101	0	76	18	0	0	0	15	0	18	0	special
+24101	1	16	1	0	0	0	53	0		0	ordinary
+24102	0	76	18	0	0	0	15	0	18	0	special
+24102	1	16	1	0	0	0	53	0		0	ordinary
+24103	0	76	18	0	0	0	15	0	18	0	special
+24103	1	16	1	0	0	0	53	0		0	ordinary
+24104	0	76	18	0	0	0	15	0	18	0	special
+24104	1	16	1	0	0	0	53	0		0	ordinary
+24105	0	76	18	0	0	0	15	0	18	0	special
+24105	1	16	1	0	0	0	53	0		0	ordinary
+24106	0	76	18	0	0	0	15	0	18	0	special
+24106	1	16	1	0	0	0	53	0		0	ordinary
+24107	0	76	18	0	0	0	15	0	18	0	special
+24107	1	16	1	0	0	0	53	0		0	ordinary
+24108	0	76	18	0	0	0	15	0	18	0	special
+24108	1	16	1	0	0	0	53	0		0	ordinary
+24149	0	53	0	0	0	0	23	0		0	special
+24160	0	53	0	0	0	0	23	0		0	special
+24161	0	53	0	0	0	0	23	0		0	special
+24162	0	53	0	0	0	0	23	0		0	special
+24163	0	53	0	0	0	0	23	0		0	special
+24164	0	53	0	0	0	0	23	0		0	special
+24165	0	53	0	0	0	0	23	0		0	special
+24167	0	53	0	0	0	0	23	0		0	special
+24168	0	53	0	0	0	0	23	0		0	special
+24169	0	6	1	0	0	0	182	0		0	ordinary
+24169	1	67	1	0	0	0	22	0		0	ordinary
+24169	2	6	1	0	0	0	164	0		0	ordinary
+24170	0	6	6	0	0	0	176	1		0	ordinary
+24170	1	6	6	0	0	0	144	1		0	ordinary
+24171	0	3	18	0	0	0	15	7	18	0	ordinary
+24184	0	41	32	0	0	0	15	0	32	0	special
+24188	0	6	1	0	0	0	172	0		0	ordinary
+24191	0	6	1	0	0	0	172	0		0	ordinary
+24194	0	77	1	0	0	0	15	0		0	ordinary
+24195	0	77	1	0	0	0	15	0		0	ordinary
+24196	0	6	1	0	0	0	208	0		0	ordinary
+24196	1	6	1	0	0	0	184	0		0	ordinary
+24198	0	6	1	0	0	0	190	0		0	ordinary
+24202	0	50	22	18	0	0	42	0	18,22	0	special
+24202	1	50	22	18	0	0	42	0	18,22	0	special
+24202	2	50	22	18	0	0	42	0	18,22	0	special
+24203	0	6	1	0	0	0	190	0		0	ordinary
+24204	0	3	1	0	0	0	15	0		0	ordinary
+24207	0	3	18	8	0	0	15	11	18	0	ordinary
+24214	0	3	17	0	0	0	15	7	17	0	ordinary
+24215	0	41	22	18	0	0	15	0	18,22	0	special
+24217	0	6	38	0	0	0	190	0		0	special
+24221	0	6	1	0	0	0	190	0		0	ordinary
+24226	0	103	1	0	0	0	55	0		0	ordinary
+24240	0	46	1	0	0	0	15	0		0	ordinary
+24245	0	24	1	0	0	0	7	0		0	ordinary
+24266	0	24	1	0	0	0	7	0		0	ordinary
+24267	0	36	0	0	0	24266	45	2		24266	special
+24279	0	24	1	0	0	0	7	0		0	ordinary
+24280	0	24	1	0	0	0	7	0		0	ordinary
+24281	0	24	1	0	0	0	7	0		0	ordinary
+24282	0	24	1	0	0	0	7	0		0	ordinary
+24284	0	24	1	0	0	0	7	0		0	ordinary
+24285	0	24	1	0	0	0	7	0		0	ordinary
+24288	0	24	1	0	0	0	7	0		0	ordinary
+24289	0	24	1	0	0	0	7	0		0	ordinary
+24290	0	24	1	0	0	0	7	0		0	ordinary
+24301	0	6	1	0	0	0	189	0		0	ordinary
+24302	0	53	0	0	0	0	23	0		0	special
+24347	0	6	1	0	0	0	182	0		0	ordinary
+24347	1	6	1	0	0	0	190	0		0	ordinary
+24347	2	6	1	0	0	0	164	0		0	ordinary
+24350	0	6	1	0	0	0	190	0		0	ordinary
+24352	0	6	1	0	0	0	163	0		0	ordinary
+24352	1	6	1	0	0	0	163	0		0	ordinary
+24352	2	6	1	0	0	0	163	0		0	ordinary
+24353	0	6	5	0	0	0	163	8		0	ordinary
+24354	0	6	1	0	0	0	184	0		0	ordinary
+24377	0	24	1	0	0	0	7	0		0	ordinary
+24377	1	103	1	0	0	0	55	0		0	ordinary
+24377	2	16	1	0	0	0	53	0		0	ordinary
+24378	0	6	25	0	0	0	211	1		0	ordinary
+24378	1	6	25	0	0	0	166	1		0	ordinary
+24378	2	6	25	0	0	0	190	1		0	ordinary
+24379	0	6	25	0	0	0	148	2		0	ordinary
+24382	0	6	1	0	0	0	160	0		0	ordinary
+24382	1	6	1	0	0	0	160	0		0	ordinary
+24383	0	6	1	0	0	0	164	0		0	ordinary
+24384	0	64	1	0	0	26401	5	0		26401	ordinary
+24384	1	64	1	0	0	26402	5	0		26402	ordinary
+24389	0	30	1	0	0	0	3	0		0	ordinary
+24389	1	6	1	0	0	0	208	0		0	ordinary
+24392	0	6	1	0	0	24405	190	0		24405	ordinary
+24392	1	3	0	0	0	0	15	7		0	ordinary
+24405	0	30	1	0	0	0	3	0		0	ordinary
+24417	0	6	1	0	0	0	190	0		0	ordinary
+24417	1	64	1	0	0	30003	5	0		30003	ordinary
+24420	0	53	0	0	0	0	23	0		0	special
+24421	0	53	0	0	0	0	23	0		0	special
+24422	0	53	0	0	0	0	23	0		0	special
+24425	0	6	22	30	0	0	164	11	22	0	ordinary
+24425	2	6	22	30	0	0	170	11	22	0	ordinary
+24426	0	6	1	0	0	0	172	0		0	ordinary
+24427	0	6	1	0	0	0	160	0		0	ordinary
+24427	1	6	1	0	0	0	145	0		0	ordinary
+24428	0	6	1	0	0	0	172	0		0	ordinary
+24429	0	6	1	0	0	0	172	0		0	ordinary
+24430	0	6	1	0	0	0	172	0		0	ordinary
+24432	0	6	1	0	0	0	172	0		0	ordinary
+24433	0	6	1	0	0	0	172	0		0	ordinary
+24434	0	6	1	0	0	0	172	0		0	ordinary
+24436	0	6	1	0	0	0	172	0		0	ordinary
+24574	0	6	1	0	0	24590	171	0		24590	ordinary
+24574	1	64	1	0	0	29284	5	0		29284	ordinary
+24590	0	77	1	0	0	0	15	0		0	ordinary
+24658	0	6	1	0	0	0	190	0		0	ordinary
+24658	1	64	0	0	0	29275	5	7		29275	ordinary
+24661	0	6	1	0	0	0	190	0		0	ordinary
+24697	0	6	1	0	0	0	163	0		0	ordinary
+24705	0	6	21	0	0	0	196	2		0	ordinary
+24705	1	6	21	0	0	0	170	2		0	ordinary
+24705	2	6	21	0	0	0	183	2		0	ordinary
+24706	0	50	0	0	0	0	42	0		0	special
+24706	1	50	0	0	0	0	42	0		0	special
+24706	2	61	0	0	0	0	50	7		0	ordinary
+24726	0	24	21	0	0	0	7	2		0	ordinary
+24730	0	5	25	17	0	0	56	2	17	0	ordinary
+24734	0	86	40	0	0	0	15	0		0	special
+24734	1	6	1	0	0	0	190	0		0	ordinary
+24744	0	86	40	0	0	0	15	0		0	special
+24744	1	6	1	0	0	0	190	0		0	ordinary
+24745	0	6	25	0	0	24734	148	2		24734	ordinary
+24747	0	6	25	0	0	24744	148	2		24744	ordinary
+24748	0	35	1	0	0	0	190	0		0	ordinary
+24751	0	77	25	0	0	0	15	2		0	ordinary
+24754	0	6	25	0	0	0	176	1		0	ordinary
+24756	0	86	40	0	0	0	15	0		0	special
+24756	1	6	1	0	0	0	190	0		0	ordinary
+24757	0	6	25	0	0	24756	148	2		24756	ordinary
+24758	0	86	40	0	0	0	15	0		0	special
+24758	1	6	1	0	0	0	190	0		0	ordinary
+24759	0	6	25	0	0	24758	148	2		24758	ordinary
+24760	0	86	40	0	0	0	15	0		0	special
+24760	1	6	1	0	0	0	190	0		0	ordinary
+24761	0	6	25	0	0	24760	148	2		24760	ordinary
+24762	0	6	25	0	0	24763	148	2		24763	ordinary
+24763	0	86	40	0	0	0	15	0		0	special
+24763	1	6	1	0	0	0	190	0		0	ordinary
+24765	0	86	40	0	0	0	15	0		0	special
+24765	1	6	1	0	0	0	190	0		0	ordinary
+24766	0	6	25	0	0	24765	148	2		24765	ordinary
+24768	0	86	40	0	0	0	15	0		0	special
+24768	1	6	1	0	0	0	190	0		0	ordinary
+24769	0	6	25	0	0	24768	148	2		24768	ordinary
+24770	0	86	40	0	0	0	15	0		0	special
+24770	1	6	1	0	0	0	190	0		0	ordinary
+24771	0	6	25	0	0	24770	148	2		24770	ordinary
+24772	0	86	40	0	0	0	15	0		0	special
+24772	1	6	1	0	0	0	190	0		0	ordinary
+24773	0	6	25	0	0	24772	148	2		24772	ordinary
+24782	0	35	1	0	0	0	190	0		0	ordinary
+24784	0	86	40	0	0	0	15	0		0	special
+24784	1	6	1	0	0	0	190	0		0	ordinary
+24785	0	6	25	0	0	24784	148	2		24784	ordinary
+24786	0	86	40	0	0	0	15	0		0	special
+24786	1	6	1	0	0	0	190	0		0	ordinary
+24787	0	6	25	0	0	24786	148	2		24786	ordinary
+24788	0	86	40	0	0	0	15	0		0	special
+24788	1	6	1	0	0	0	190	0		0	ordinary
+24789	0	86	40	0	0	0	15	0		0	special
+24789	1	6	1	0	0	0	190	0		0	ordinary
+24790	0	86	40	0	0	0	15	0		0	special
+24790	1	6	1	0	0	0	190	0		0	ordinary
+24791	0	6	25	0	0	24788	148	2		24788	ordinary
+24792	0	6	25	0	0	24789	148	2		24789	ordinary
+24793	0	6	25	0	0	24790	148	2		24790	ordinary
+24799	0	6	1	0	0	0	160	0		0	ordinary
+24800	0	6	1	0	0	0	195	0		0	ordinary
+24800	1	6	1	0	0	24799	148	0		24799	ordinary
+24801	0	24	1	0	0	0	7	0		0	ordinary
+24802	0	36	0	0	0	24801	45	2		24801	special
+24803	0	2	25	0	0	0	1	1		0	ordinary
+24803	1	6	25	0	0	0	190	1		0	ordinary
+24805	0	24	25	0	0	0	7	2		0	ordinary
+24806	0	24	0	0	0	0	7	2		0	special
+24807	0	24	25	0	0	0	7	2		0	ordinary
+24815	0	61	0	0	0	0	50	7		0	ordinary
+24831	0	5	25	17	0	0	56	2	17	0	ordinary
+24833	0	6	1	0	0	0	190	0		0	ordinary
+24833	1	6	1	0	0	0	190	0		0	ordinary
+24854	0	89	42	0	0	0	64	0	42	0	special
+24865	0	6	1	0	0	0	163	0		0	ordinary
+24865	1	6	1	0	0	0	163	0		0	ordinary
+24871	0	6	18	16	0	0	144	4	18	0	ordinary
+24871	1	86	40	0	0	0	15	0		0	special
+24875	0	16	25	0	0	0	53	2		0	ordinary
+24918	0	6	22	15	0	0	148	4	22	0	ordinary
+24923	0	45	0	0	0	0	57	2		0	special
+24930	0	3	1	0	0	0	15	0		0	ordinary
+24935	0	77	25	0	0	0	15	1		0	ordinary
+24935	1	6	25	0	0	0	176	1		0	ordinary
+24960	0	45	0	0	0	0	57	2		0	special
+24961	0	45	0	0	0	0	57	2		0	special
+24962	0	45	0	0	0	0	57	2		0	special
+24963	0	45	0	0	0	0	57	2		0	special
+24964	0	45	0	0	0	0	57	2		0	special
+24965	0	45	0	0	0	0	57	2		0	special
+24966	0	45	0	0	0	0	57	2		0	special
+24973	0	86	40	0	0	0	15	0		0	special
+24973	1	86	40	0	0	0	15	0		0	special
+24973	2	16	1	0	0	0	53	0		0	ordinary
+25000	0	88	41	0	0	0	64	0	41	0	special
+25006	0	77	25	0	0	0	15	1		0	ordinary
+25006	1	6	25	0	0	0	176	1		0	ordinary
+25098	0	6	1	0	0	0	182	0		0	ordinary
+25098	1	3	18	0	0	0	15	7	18	0	ordinary
+25100	0	3	18	0	0	0	15	7	18	0	ordinary
+25101	0	6	22	30	0	0	163	11	22	0	ordinary
+25112	0	56	32	0	0	0	21	0	32	0	special
+25139	0	5	17	0	0	0	56	2	17	0	special
+25201	0	16	22	7	0	0	53	11	22	0	ordinary
+25600	0	24	0	0	0	0	7	2		0	special
+25656	0	2	18	16	0	0	1	4	18	0	ordinary
+25656	1	6	18	16	0	0	163	4	18	0	ordinary
+25656	2	6	18	16	0	0	190	4	18	0	ordinary
+25658	0	36	1	0	0	25659	45	0		25659	ordinary
+25659	0	24	1	0	0	0	7	0		0	ordinary
+25660	0	6	1	0	0	0	195	0		0	ordinary
+25660	1	6	1	0	0	25661	148	0		25661	ordinary
+25661	0	6	1	0	0	0	160	0		0	ordinary
+25678	0	6	0	0	0	0	164	2		0	special
+25695	0	6	1	0	0	0	195	0		0	ordinary
+25696	1	6	1	0	0	0	193	0		0	ordinary
+25716	0	3	1	0	0	0	15	0		0	ordinary
+25719	0	24	1	0	0	0	7	0		0	ordinary
+25763	0	24	0	0	0	0	7	2		0	special
+25764	0	24	0	0	0	0	7	2		0	special
+25765	0	24	0	0	0	0	7	2		0	special
+25770	0	1	1	0	0	0	71	0		0	ordinary
+25783	0	61	0	0	0	0	50	7		0	ordinary
+25793	0	50	47	0	0	0	42	0	47	0	special
+25793	1	61	0	0	0	0	50	7		0	ordinary
+25843	0	24	25	0	0	0	7	2		0	ordinary
+25845	0	24	25	0	0	0	7	2		0	ordinary
+25847	0	24	25	0	0	0	7	2		0	ordinary
+25860	0	3	1	0	0	0	15	0		0	ordinary
+25891	0	6	1	0	0	0	163	0		0	ordinary
+25891	2	6	1	0	0	0	163	0		0	ordinary
+25892	0	63	22	15	0	0	51	4	22	0	ordinary
+25901	0	6	1	0	0	0	208	0		0	ordinary
+25906	0	6	1	0	0	25907	171	0		25907	ordinary
+25907	0	6	1	0	0	0	208	0		0	ordinary
+25921	0	24	0	0	0	0	7	2		0	special
+25922	0	24	0	0	0	0	7	2		0	special
+25923	0	24	0	0	0	0	7	2		0	special
+25924	0	24	0	0	0	0	7	2		0	special
+25925	0	24	0	0	0	0	7	2		0	special
+25927	0	24	0	0	0	0	7	2		0	special
+25928	0	24	0	0	0	0	7	2		0	special
+25929	0	24	0	0	0	0	7	2		0	special
+25930	0	24	0	0	0	0	7	2		0	special
+25931	0	24	0	0	0	0	7	2		0	special
+25932	0	24	0	0	0	0	7	2		0	special
+25933	0	24	0	0	0	0	7	2		0	special
+25934	0	24	0	0	0	0	7	2		0	special
+25935	0	24	0	0	0	0	7	2		0	special
+25936	0	24	0	0	0	0	7	2		0	special
+25952	0	3	1	0	0	0	15	0		0	ordinary
+25975	0	6	1	0	0	0	190	0		0	ordinary
+25992	0	103	0	0	0	0	55	2		0	special
+26001	0	103	0	0	0	0	55	2		0	special
+26001	1	103	0	0	0	0	55	2		0	special
+26011	0	24	1	0	0	0	7	0		0	ordinary
+26012	0	36	0	0	0	26011	45	2		26011	special
+26035	0	6	21	0	0	0	170	2		0	ordinary
+26047	0	46	1	0	0	0	15	0		0	ordinary
+26066	0	42	32	0	0	0	15	0	32	0	special
+26086	0	24	1	0	0	0	7	0		0	ordinary
+26095	0	36	0	0	0	26086	45	2		26086	special
+26125	0	103	25	0	0	0	55	2		0	ordinary
+26142	0	6	1	0	0	0	208	0		0	ordinary
+26142	1	6	1	0	0	0	184	0		0	ordinary
+26153	0	6	1	0	0	0	163	0		0	ordinary
+26154	0	6	1	0	0	0	184	0		0	ordinary
+26155	0	6	1	0	0	0	208	0		0	ordinary
+26155	1	6	1	0	0	0	184	0		0	ordinary
+26208	0	6	1	0	0	0	190	0		0	ordinary
+26228	0	6	1	0	0	0	184	0		0	ordinary
+26263	0	6	1	0	0	0	145	0		0	ordinary
+26263	1	6	1	0	0	0	146	0		0	ordinary
+26265	0	24	1	0	0	0	7	0		0	ordinary
+26275	0	77	25	0	0	0	15	2		0	ordinary
+26283	0	6	1	0	0	0	190	0		0	ordinary
+26291	0	41	46	0	0	0	36	0	46	0	special
+26291	1	86	40	0	0	0	15	0		0	special
+26304	0	86	40	0	0	0	15	0		0	special
+26304	1	41	46	0	0	0	36	0	46	0	special
+26347	0	76	46	0	0	0	42	0	46	0	special
+26373	0	86	40	0	0	0	15	0		0	special
+26373	1	3	22	7	0	0	15	11	22	0	ordinary
+26374	0	3	25	0	0	0	15	2		0	ordinary
+26375	0	24	25	0	0	0	7	2		0	ordinary
+26393	0	6	18	8	0	0	170	11	18	0	ordinary
+26393	1	77	25	0	0	0	15	2		0	ordinary
+26394	0	16	1	0	0	0	53	0		0	ordinary
+26401	0	6	1	0	0	0	195	0		0	ordinary
+26402	1	6	1	0	0	0	193	0		0	ordinary
+26403	0	24	1	0	0	0	7	0		0	ordinary
+26406	0	77	21	0	0	0	15	2		0	ordinary
+26407	0	24	1	0	0	0	7	0		0	ordinary
+26408	0	77	21	0	0	0	15	2		0	ordinary
+26409	0	77	21	0	0	0	15	2		0	ordinary
+26410	0	77	21	0	0	0	15	2		0	ordinary
+26411	0	36	1	0	0	26403	45	0		26403	ordinary
+26412	0	77	21	0	0	0	15	2		0	ordinary
+26413	0	36	1	0	0	26407	45	0		26407	ordinary
+26414	0	77	21	0	0	0	15	2		0	ordinary
+26442	0	24	1	0	0	0	7	0		0	ordinary
+26443	0	24	1	0	0	0	7	0		0	ordinary
+26444	0	36	1	0	0	26442	45	0		26442	ordinary
+26445	0	36	1	0	0	26443	45	0		26443	ordinary
+26448	0	5	25	17	0	0	56	2	17	0	ordinary
+26460	0	6	1	0	0	0	208	0		0	ordinary
+26460	1	6	1	0	0	0	184	0		0	ordinary
+26461	0	6	1	0	0	0	184	0		0	ordinary
+26638	0	3	1	0	0	0	15	0		0	ordinary
+26656	0	77	1	0	0	0	15	0		0	ordinary
+26663	0	77	25	0	0	0	15	2		0	ordinary
+26681	0	6	1	0	0	0	190	0		0	ordinary
+26682	0	6	1	0	0	0	190	0		0	ordinary
+26923	0	77	25	0	0	0	15	2		0	ordinary
+27037	0	6	1	0	0	0	190	0		0	ordinary
+27038	0	6	1	0	0	27039	148	0		27039	ordinary
+27039	0	6	5	0	0	0	165	8		0	ordinary
+27042	0	6	5	0	0	0	163	8		0	ordinary
+27043	0	6	1	0	0	27042	148	0		27042	ordinary
+27146	0	24	1	0	0	0	7	0		0	ordinary
+27184	0	76	22	32	0	0	15	0	22,32	0	special
+27184	1	3	38	0	0	0	15	7		0	ordinary
+27190	0	76	22	32	0	0	15	0	22,32	0	special
+27190	1	3	38	0	0	0	15	7		0	ordinary
+27191	0	76	22	32	0	0	15	0	22,32	0	special
+27191	1	3	38	0	0	0	15	7		0	ordinary
+27201	0	76	22	32	0	0	15	0	22,32	0	special
+27201	1	3	38	0	0	0	15	7		0	ordinary
+27202	0	76	22	32	0	0	15	0	22,32	0	special
+27202	1	3	38	0	0	0	190	5		0	special
+27203	0	76	22	32	0	0	15	0	22,32	0	special
+27203	1	3	38	0	0	0	15	7		0	ordinary
+27205	0	6	5	0	0	0	211	8		0	ordinary
+27206	0	6	1	0	0	27205	148	0		27205	ordinary
+27208	0	6	5	0	0	0	161	8		0	ordinary
+27225	0	6	1	0	0	27208	148	0		27208	ordinary
+27290	0	103	25	0	0	0	55	2		0	ordinary
+27360	0	41	6	53	0	0	15	1	53	0	ordinary
+27420	0	6	22	30	0	0	190	11	22	0	ordinary
+27433	0	50	22	32	0	0	42	0	22,32	0	special
+27517	0	76	22	32	0	0	15	0	22,32	0	special
+27517	1	3	38	0	0	0	15	7		0	ordinary
+27541	0	77	25	0	0	0	15	2		0	ordinary
+27547	0	77	25	0	0	0	15	2		0	ordinary
+27548	0	77	25	0	0	0	15	2		0	ordinary
+27549	0	77	25	0	0	0	15	2		0	ordinary
+27550	0	77	25	0	0	0	15	2		0	ordinary
+27571	0	6	25	0	0	0	190	2		0	ordinary
+27616	0	6	1	0	0	0	190	0		0	ordinary
+27648	0	6	6	0	0	0	164	1		0	ordinary
+27652	0	6	1	0	0	0	161	0		0	ordinary
+27653	0	6	1	0	0	0	163	0		0	ordinary
+27662	0	3	25	0	0	0	15	3		0	special
+27663	0	86	40	0	0	0	15	0		0	special
+27667	0	24	1	0	0	0	7	0		0	ordinary
+27668	0	24	1	0	0	0	7	0		0	ordinary
+27686	0	77	25	37	0	0	15	2		0	ordinary
+27700	0	24	1	0	0	0	7	0		0	ordinary
+27701	0	24	1	0	0	0	7	0		0	ordinary
+27702	0	24	1	0	0	0	7	0		0	ordinary
+27703	0	24	1	0	0	0	7	0		0	ordinary
+27704	0	24	1	0	0	0	7	0		0	ordinary
+27706	0	24	1	0	0	0	7	0		0	ordinary
+27708	0	24	1	0	0	0	7	0		0	ordinary
+27709	0	24	1	0	0	0	7	0		0	ordinary
+27710	0	24	1	0	0	0	7	0		0	ordinary
+27711	0	24	1	0	0	0	7	0		0	ordinary
+27712	0	24	1	0	0	0	7	0		0	ordinary
+27713	0	24	1	0	0	0	7	0		0	ordinary
+27714	0	24	1	0	0	0	7	0		0	ordinary
+27715	0	24	1	0	0	0	7	0		0	ordinary
+27716	0	24	1	0	0	0	7	0		0	ordinary
+27717	0	24	1	0	0	0	7	0		0	ordinary
+27718	0	24	1	0	0	0	7	0		0	ordinary
+27719	0	24	1	0	0	0	7	0		0	ordinary
+27738	0	24	1	0	0	0	7	0		0	ordinary
+27739	0	24	1	0	0	0	7	0		0	ordinary
+27824	0	3	1	0	0	0	15	0		0	ordinary
+27824	1	61	0	0	0	0	50	7		0	ordinary
+27866	0	41	18	0	0	0	15	0	18	0	special
+27866	1	41	18	0	0	0	15	0	18	0	special
+27869	0	30	1	0	0	0	3	0		0	ordinary
+27869	1	2	1	0	0	0	1	0		0	ordinary
+27883	0	41	18	0	0	0	15	0	18	0	special
+28006	0	3	0	0	0	0	15	7		0	ordinary
+28024	0	41	18	0	0	0	15	0	18	0	special
+28112	0	6	1	0	0	0	190	0		0	ordinary
+28114	0	6	1	0	0	28115	148	0		28115	ordinary
+28115	0	63	22	15	0	0	51	4	22	0	ordinary
+28133	0	38	0	0	0	0	4	2		0	special
+28141	0	6	1	0	0	0	208	0		0	ordinary
+28141	1	6	1	0	0	0	184	0		0	ordinary
+28142	0	35	1	0	0	0	163	0		0	ordinary
+28143	0	35	1	0	0	0	208	0		0	ordinary
+28143	1	35	1	0	0	0	184	0		0	ordinary
+28144	0	35	1	0	0	0	184	0		0	ordinary
+28145	0	35	1	0	0	0	193	0		0	ordinary
+28148	0	50	47	0	0	0	42	0	47	0	special
+28152	0	6	1	0	0	0	184	0		0	ordinary
+28154	0	6	1	0	0	0	163	0		0	ordinary
+28155	0	6	1	0	0	0	184	0		0	ordinary
+28155	1	6	0	0	0	0	208	0		0	special
+28161	0	53	0	0	0	0	23	0		0	special
+28163	0	53	0	0	0	0	23	0		0	special
+28165	0	53	0	0	0	0	23	0		0	special
+28186	0	41	18	0	0	0	15	0	18	0	special
+28187	0	41	18	0	0	0	15	0	18	0	special
+28200	0	6	1	0	0	28204	171	0		28204	ordinary
+28204	0	6	1	0	0	0	208	0		0	ordinary
+28204	1	6	1	0	0	0	184	0		0	ordinary
+28227	0	41	18	0	0	0	15	0	18	0	special
+28264	0	6	1	0	0	0	208	0		0	ordinary
+28264	1	6	1	0	0	0	184	0		0	ordinary
+28272	0	6	6	0	0	0	176	1		0	ordinary
+28272	1	6	6	0	0	0	182	1		0	ordinary
+28272	2	108	6	0	0	0	35	1		0	ordinary
+28285	0	36	0	0	0	28272	45	2		28272	special
+28288	0	3	1	0	0	0	15	0		0	ordinary
+28319	0	24	25	0	0	0	7	2		0	ordinary
+28320	0	24	25	0	0	0	7	2		0	ordinary
+28321	0	24	25	0	0	0	7	2		0	ordinary
+28325	0	6	1	0	0	0	190	0		0	ordinary
+28327	0	24	1	0	0	0	7	0		0	ordinary
+28328	0	36	1	0	0	28327	45	0		28327	ordinary
+28344	0	41	18	0	0	0	15	0	18	0	special
+28354	0	61	0	0	0	0	50	7		0	ordinary
+28376	0	3	6	0	0	0	15	1		0	ordinary
+28393	0	103	0	0	0	0	55	2		0	special
+28393	1	103	0	0	0	0	55	2		0	special
+28396	0	103	0	0	0	0	55	2		0	special
+28396	1	103	0	0	0	0	55	2		0	special
+28397	0	103	0	0	0	0	55	2		0	special
+28397	1	103	0	0	0	0	55	2		0	special
+28406	0	6	1	0	0	0	177	0		0	ordinary
+28406	1	64	1	0	0	29124	5	0		29124	ordinary
+28406	2	41	22	18	0	0	15	0	18,22	0	special
+28439	0	24	0	0	0	0	7	2		0	special
+28487	0	97	32	0	0	0	68	0	32	0	special
+28505	0	97	32	0	0	0	68	0	32	0	special
+28598	0	3	6	0	0	0	15	1		0	ordinary
+28738	0	97	32	0	0	0	68	0	32	0	special
+28739	0	97	32	0	0	0	68	0	32	0	special
+28740	0	97	32	0	0	0	68	0	32	0	special
+28745	0	24	1	0	0	0	7	0		0	ordinary
+28767	0	6	1	0	0	0	208	0		0	ordinary
+28767	1	6	1	0	0	0	184	0		0	ordinary
+28784	0	41	18	0	0	0	15	0	18	0	special
+28784	1	76	18	0	0	0	15	0	18	0	special
+28784	2	41	18	0	0	0	15	0	18	0	special
+28806	0	64	0	0	0	29437	5	7		29437	ordinary
+28806	1	3	38	0	0	0	15	7		0	ordinary
+28806	2	64	1	0	0	29338	5	0		29338	ordinary
+28861	0	3	38	0	0	0	15	7		0	ordinary
+28869	0	6	1	0	0	0	190	0		0	ordinary
+28870	0	6	1	0	0	0	190	0		0	ordinary
+28870	1	6	1	0	0	0	190	0		0	ordinary
+28871	0	97	32	0	0	0	68	0	32	0	special
+28885	0	24	0	0	0	0	7	2		0	special
+28886	0	24	0	0	0	0	7	2		0	special
+28891	0	54	0	0	0	0	41	0		0	special
+28898	0	54	0	0	0	0	41	0		0	special
+28908	0	24	0	0	0	0	7	2		0	special
+28909	0	24	0	0	0	0	7	2		0	special
+28919	0	24	0	0	0	0	7	2		0	special
+28920	0	24	0	0	0	0	7	2		0	special
+28921	0	24	0	0	0	0	7	2		0	special
+28923	0	24	0	0	0	0	7	2		0	special
+28926	0	24	0	0	0	0	7	2		0	special
+28929	0	24	0	0	0	0	7	2		0	special
+28930	0	24	0	0	0	0	7	2		0	special
+28935	0	24	0	0	0	0	7	2		0	special
+28937	0	24	0	0	0	0	7	2		0	special
+28939	0	24	0	0	0	0	7	2		0	special
+28940	0	24	0	0	0	0	7	2		0	special
+28941	0	24	0	0	0	0	7	2		0	special
+28942	0	24	0	0	0	0	7	2		0	special
+28943	0	24	0	0	0	0	7	2		0	special
+28945	0	24	0	0	0	0	7	2		0	special
+28946	0	24	0	0	0	0	7	2		0	special
+28949	0	24	0	0	0	0	7	2		0	special
+28951	0	24	0	0	0	0	7	2		0	special
+28952	0	24	0	0	0	0	7	2		0	special
+28954	0	24	0	0	0	0	7	2		0	special
+28956	0	24	0	0	0	0	7	2		0	special
+28958	0	24	0	0	0	0	7	2		0	special
+28959	0	24	0	0	0	0	7	2		0	special
+29009	0	24	0	0	0	0	7	2		0	special
+29010	0	24	0	0	0	0	7	2		0	special
+29011	0	24	0	0	0	0	7	2		0	special
+29012	0	24	0	0	0	0	7	2		0	special
+29013	0	24	0	0	0	0	7	2		0	special
+29014	0	24	0	0	0	0	7	2		0	special
+29015	0	24	0	0	0	0	7	2		0	special
+29016	0	24	0	0	0	0	7	2		0	special
+29017	0	24	0	0	0	0	7	2		0	special
+29018	0	24	0	0	0	0	7	2		0	special
+29019	0	24	0	0	0	0	7	2		0	special
+29020	0	24	0	0	0	0	7	2		0	special
+29021	0	24	0	0	0	0	7	2		0	special
+29022	0	24	0	0	0	0	7	2		0	special
+29023	0	24	0	0	0	0	7	2		0	special
+29024	0	24	0	0	0	0	7	2		0	special
+29025	0	24	0	0	0	0	7	2		0	special
+29026	0	24	0	0	0	0	7	2		0	special
+29027	0	24	0	0	0	0	7	2		0	special
+29028	0	24	0	0	0	0	7	2		0	special
+29030	0	24	0	0	0	0	7	2		0	special
+29031	0	24	0	0	0	0	7	2		0	special
+29032	0	24	0	0	0	0	7	2		0	special
+29033	0	24	0	0	0	0	7	2		0	special
+29034	0	24	0	0	0	0	7	2		0	special
+29036	0	24	0	0	0	0	7	2		0	special
+29037	0	24	0	0	0	0	7	2		0	special
+29112	0	6	1	0	0	0	190	0		0	ordinary
+29112	1	6	1	0	0	0	190	0		0	ordinary
+29113	0	6	1	0	0	0	190	0		0	ordinary
+29114	0	76	18	0	0	0	15	0	18	0	special
+29115	0	7	22	15	0	0	15	4	22	0	ordinary
+29124	0	6	1	0	0	0	176	0		0	ordinary
+29124	1	6	1	0	0	0	182	0		0	ordinary
+29182	0	77	25	0	0	0	15	2		0	ordinary
+29188	0	77	25	0	0	0	15	2		0	ordinary
+29235	0	6	22	30	0	0	160	11	22	0	ordinary
+29236	0	30	1	0	0	0	3	0		0	ordinary
+29275	0	3	1	0	0	0	15	0		0	ordinary
+29284	0	3	1	0	0	0	15	0		0	ordinary
+29294	0	16	1	0	0	0	53	0		0	ordinary
+29295	1	5	17	0	0	0	56	2	17	0	special
+29296	0	6	0	0	0	29294	148	2		29294	special
+29305	0	42	32	0	0	0	15	0	32	0	special
+29332	0	6	1	0	0	0	163	0		0	ordinary
+29333	0	6	1	0	0	0	208	0		0	ordinary
+29334	0	6	1	0	0	0	184	0		0	ordinary
+29335	0	6	1	0	0	0	189	0		0	ordinary
+29338	0	6	1	0	0	0	163	0		0	ordinary
+29338	1	6	1	0	0	0	163	0		0	ordinary
+29371	0	2	18	16	0	0	1	4	18	0	ordinary
+29387	0	3	0	0	0	0	15	7		0	ordinary
+29388	0	6	1	0	0	29387	148	0		29387	ordinary
+29414	0	6	1	0	0	0	164	0		0	ordinary
+29417	0	6	1	0	0	0	164	0		0	ordinary
+29418	0	6	1	0	0	0	164	0		0	ordinary
+29432	0	6	1	0	0	0	162	0		0	ordinary
+29437	0	86	40	0	0	0	15	0		0	special
+29637	0	6	1	0	0	29655	171	0		29655	ordinary
+29655	0	2	6	0	0	0	1	1		0	ordinary
+29708	0	41	18	0	0	0	15	0	18	0	special
+29785	0	3	25	0	0	0	15	2		0	ordinary
+29931	0	123	25	0	0	0	15	2		0	ordinary
+29934	0	123	25	0	0	0	15	2		0	ordinary
+29994	0	123	25	0	0	0	15	2		0	ordinary
+30003	0	6	1	0	0	0	190	0		0	ordinary
+30021	0	24	1	0	0	0	7	0		0	ordinary
+30046	0	36	1	0	0	30021	45	0		30021	ordinary
+30047	0	24	1	0	0	0	7	0		0	ordinary
+30048	0	36	1	0	0	30047	45	0		30047	ordinary
+30297	0	6	1	0	0	0	163	0		0	ordinary
+31770	0	3	22	7	0	0	15	11	22	0	ordinary
+33388	0	3	0	0	0	0	15	7		0	ordinary
+33388	1	118	0	0	0	0	65	2		0	special
+33391	0	3	0	0	0	0	15	7		0	ordinary
+33391	1	118	0	0	0	0	65	2		0	special

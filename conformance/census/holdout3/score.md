@@ -11,3 +11,5 @@ Rates are unchecked on eight passes. Ranks 3, 22, 41, 50, 53, 80 and 95 use frac
 Rank 8 also missed the first health tick and differed in crit fields. The two references show health 1708 then 1756 after maximum health increases to 1811. Core shows 1661 then 1708. Crit fields 1109 and 1110 were 1059325104 and 1053632544 against 1059313418 and 1053609165. Level-up skill capacities match when compared by skill. For rank 64 see Player.cpp:14041 for 409 credit. Rank 96 also had extra nearby casts, whose independence remains unproven. It fails on the item cast destination.
 
 Scoring preceded disclosure. Subsequent comparisons are practice.
+
+After disclosure the owners identified two pack caveats. Rank 23 did not include nested condition 121 referenced by 1015. Retained corpses could therefore block the next wave. Rank 99 lacked broadcast 1236 and independently exhibited the scripted escort movement defect. The accepted 68/100 remains frozen. Neither case alone establishes that Core caused every observed difference. Practice compares both packs and full World copies.
