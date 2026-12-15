@@ -75,3 +75,9 @@ description = "The corpse sweep removes bodies and bones during the last valid s
 path = "module/src/corpse.rs"
 symbol = "sweep_corpse_expiry"
 evidence = "vmangos d9173eca Corpse.cpp Corpse::IsExpired 287-292 and mangosd.conf.dist.in 2855"
+
+[[known_gaps]]
+description = "A ghost recovered from a saved battleground after a restart can remain dead at the exit because its battleground corpse survives login."
+path = "module/src/corpse.rs"
+symbol = "revive_ghost_without_corpse"
+evidence = "vmangos d9173eca Player.cpp 4775-4778,14775-14786,15427-15440"
