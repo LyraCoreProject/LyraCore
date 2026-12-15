@@ -4,7 +4,7 @@ Use a stratified draw of **100 fresh entries**. Keep the 14 recipes separate, in
 
 Give each of the other 13 recipes seven draws. Allocate the remaining eight draws one each to the eight largest remaining pools, breaking ties by recipe name. No recipe supplies more than eight cases. If a pool shrinks below seven after eligibility review, take the entire pool and distribute unused places to the smallest allocations with remaining capacity, in recipe order.
 
-Hold all sample 2 reference recordings until the spell and creature team publishes the shared login sequence and the teams agree on it. Use that same sequence for GameObjects and record its revision with the sample. Check that the client sends `CMSG_SET_ACTIVE_MOVER` after login. Without it, vMaNGOS can send different movement and speed packets because it treats the player as outside the client’s control.
+Use the [sample 2 opening rules](sample2/RULES.md) shared with the spell and creature samples. Wait for the next combined build before drawing or replaying.
 
 Before drawing, freeze the new Core revision, World source, eligibility rules and frame. Use a new random seed. Review trigger, client and instance requirements by recipe. Publish the seed and rank each eligible entry within its recipe by SHA-256 of the seed, recipe and decimal entry separated by tabs. Freeze the selected entries, action, required dependencies, completion checks and allowed roll branches before recording. Keep blocked draws. Never replace them with easier entries.
 
