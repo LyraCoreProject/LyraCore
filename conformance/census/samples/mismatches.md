@@ -28,6 +28,9 @@ Both references rejected each seated request before the positive action. The com
 | 68 | 9785 Blacksmithing | Seated SMSG_CAST_RESULT (304) result 2 reason 62 expected, got result 0 without a reason. Spell.cpp:5307–5309. |
 | 76 | 6129 Conjure Food | Seated Conjure Food expected 304 result 2 reason 62, got a start (305) then an interruption (304 reason 35) at the standing cast. Spell.cpp:5307–5309. |
 | 78 | 1244 Power Word: Fortitude | Seated SMSG_CAST_RESULT (304) result 2 reason 62 expected, got result 0 without a reason. Spell.cpp:5307–5309. |
+| 79 | 10201 Arcane Explosion | Seated SMSG_CAST_RESULT (304) result 2 reason 62 expected, got result 0 without a reason. Spell.cpp:5307–5309. |
+| 93 | 14752 Divine Spirit | Seated SMSG_CAST_RESULT (304) result 2 reason 62 expected, got result 0 without a reason. Spell.cpp:5307–5309. |
+| 100 | 10600 Nature Resistance Totem | Seated SMSG_CAST_RESULT (304) result 2 reason 62 expected, got result 0 without a reason. Spell.cpp:5307–5309. |
 
 ## Item casts identify the character as the item
 
@@ -58,8 +61,17 @@ The first GUID in [spell start](https://github.com/vmangos/core/blob/d9173eca3ea
 | 58 | 20069 Formula: Enchant Shield - Greater Stamina | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387935 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
 | 61 | 21944 Pattern: Gloves of the Greatfather | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387983 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
 | 62 | 18563 Ritual: Mooncloth | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387999 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
+| 63 | 23248 Great Gray Kodo | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387917 (Core item 4611686018427387912), got caster 2. Spell.cpp:4511,4545. |
 | 71 | 11349 Armor | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387919 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
 | 75 | 21149 Egg Nog | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387931 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
+| 77 | 20269 Enchanted Gaea Seed | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387937 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
+| 82 | 26677 Cure Poison | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387963 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
+| 84 | 26265 Create Elune Stone | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387927 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
+| 85 | 1123 Ritual of Doom | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387948 (Core item 4611686018427387915), got caster 2. Spell.cpp:4511,4545. |
+| 94 | 20431 Tainted Blood | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427388016 (Core item 4611686018427387915), got caster 2. Spell.cpp:4511,4545. |
+| 97 | 18497 Pattern: Runecloth Boots | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387935 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
+| 98 | 7931 Heavy Silk Bandage | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387951 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
+| 99 | 20709 Arcanite Skeleton Key | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected key 4611686018427387919 (Core item 4611686018427387914), got caster 2. Item target mask 16 becomes 0. Both references open the target box (352). Spell.cpp:4511,4545,4555. |
 
 ## Creature tracking
 
@@ -97,6 +109,12 @@ Both references agree on duration, destroyed reagent entries, output and refusal
 | 69 | 26407 Festive Red Pant Suit | SMSG_SPELL_START (305) duration expected 15000 ms at skill 300, got 45000 ms. SpellEntry.cpp:483–485. Reagent destroys (170) precede result (304), Core sends them after go (306). Spell.cpp:3717–3720. |
 | 73 | 26427 Large Green Rocket Cluster | SMSG_SPELL_START (305) duration expected 3000 ms at skill 300, got 5125 ms. SpellEntry.cpp:483–485. Reagent destroys (170) precede result (304), Core sends them after go (306). Spell.cpp:3717–3720. |
 | 74 | 9933 Heavy Mithril Pants | SMSG_SPELL_START (305) duration expected 30000 ms at skill 300, got 60000 ms. SpellEntry.cpp:483–485. Reagent destroys (170) precede result (304), Core sends them after go (306). Spell.cpp:3717–3720. |
+| 86 | 13554 Serpent Sting | Serpent Sting 13554 expected 305 duration 0 and immediate 306, got 500 ms for both. SpellCastTimes row 18 is −1000000 before the ranged addition and final clamp. SpellEntry.cpp:483–484,511–514. |
+| 88 | 10005 Dazzling Mithril Rapier | SMSG_SPELL_START (305) duration expected 30000 ms at skill 300, got 60000 ms. SpellEntry.cpp:483–485. Reagent destroys (170) precede result (304), Core sends them after go (306). Spell.cpp:3717–3720. |
+| 89 | 3502 Green Iron Helm | SMSG_SPELL_START (305) duration expected 10000 ms at skill 300, got 25000 ms. SpellEntry.cpp:483–485. Reagent destroys (170) precede result (304), Core sends them after go (306). Spell.cpp:3717–3720. |
+| 90 | 12083 Stormcloth Headband | SMSG_SPELL_START (305) duration expected 30000 ms at skill 300, got 60000 ms. SpellEntry.cpp:483–485. Reagent destroys (170) precede result (304), Core sends them after go (306). Spell.cpp:3717–3720. |
+| 91 | 9972 Ornate Mithril Breastplate | SMSG_SPELL_START (305) duration expected 30000 ms at skill 300, got 60000 ms. SpellEntry.cpp:483–485. Reagent destroys (170) precede result (304), Core sends them after go (306). Spell.cpp:3717–3720. |
+| 92 | 8334 Practice Lock | SMSG_SPELL_START (305) duration expected 4000 ms at skill 300, got 8000 ms. SpellEntry.cpp:483–485. Reagent destroys (170) precede result (304), Core sends them after go (306). Spell.cpp:3717–3720. |
 
 ## Hunter starter inventory
 
@@ -120,6 +138,9 @@ Both references agree on duration, destroyed reagent entries, output and refusal
 | 66 | 18809 Pyroblast | Pyroblast 18809 expected 169 player field_46 combat bit within 100 ms of 306 (3 ms twice), got it after 300 ms. Spell.cpp:3782 and Unit.cpp:5929. |
 | 70 | 2944 Devouring Plague | Victim 1813 casts 17052 during Devouring Plague. Expected 305 and 306 targets.flags 2 with its own GUID, got 0 and no unit. Spell.cpp:4520,4555. |
 | 72 | 10300 Retribution Aura | Retribution Aura expected 169 field_47 to replace 465 with 10300 and field_155 to return to 132. Core retains 465, adds 10300 to field_48 and omits armor removal. Unit.cpp:3218,3355. |
+| 81 | 8131 Mana Burn | Victim Bone Armor 16431 during Mana Burn expected 305 and 306 targets.flags 2 with its own GUID, got 0 without unit. Spell.cpp:4520,4555. |
+| 83 | 7651 Drain Life | Drain Life expected 169 player field_46 combat bit within 100 ms of 306 (5 and 4 ms), got it after 450 ms. Spell.cpp:1678 and Unit.cpp:5929. |
+| 95 | 18805 Recombobulate | Recombobulate 18805 expected 305, 304 success, 306 and 336 after equip cooldown. Core sends only 274 at cast. Skill 202 is 300 on both sides. SpellHandler.cpp:139. |
 
 ## Agility and armor
 

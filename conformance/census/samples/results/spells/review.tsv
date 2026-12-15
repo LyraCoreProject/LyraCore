@@ -58,17 +58,38 @@ draw	spell	name	differences	properties	interpretation
 60	18452	Mooncloth Circlet	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
 61	21944	Pattern: Gloves of the Greatfather	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
 62	18563	Ritual: Mooncloth	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
+63	23248	Great Gray Kodo	6	0	Shared cast_item. Mount display 14579 becomes 14550, speed messages 366 and 766 are missing and 226 appears. Riding is 150/150 on both sides.
 64	9472	Flash Heal	11	0	Missing seated refusal. A cast starts seated and completes during the stand step. The standing heal is not independent.
 65	2169	Dark Leather Tunic	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
 66	18809	Pyroblast	97	0	Player combat flag is 300 ms late. The victim enters combat before impact. Impact rolls, periodic resistance, movement and hostile spell timings differ.
 67	15255	Mechanical Repair Kit	5	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
 68	9785	Blacksmithing	4	0	Seated cast accepted. Subsequent state is already different, so an independent standing cast is untested.
 69	26407	Festive Red Pant Suit	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
-70	2944	Devouring Plague	165	0	Both primary casts succeed. Victim spell 17052 loses the explicit self target in start and go. Movement, threat and swing sequences also differ. Rolls are not paired.
+70	2944	Devouring Plague	165	0	Both sides report immune (7), as expected for disease against an elemental (Creature.cpp:436–439). No aura ticks observed. Victim spell 17052 loses the explicit self target in start and go. Movement, threat and swing sequences also differ. Rolls are not paired.
 71	11349	Armor	5	0	Shared cast_item and missing 304 success. Weather 756 is incidental.
 72	10300	Retribution Aura	6	0	Prior aura 465 remains alongside 10300. Missing armor removal, field_1187 and packed aura fields follow the slot difference.
 73	26427	Large Green Rocket Cluster	5	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
 74	9933	Heavy Mithril Pants	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
 75	21149	Egg Nog	9	0	Shared cast_item and missing 304 success. Three 499 messages cannot be decoded on Core. Their payloads are unknown.
 76	6129	Conjure Food	8	0	Seated cast starts and is interrupted by the successful standing cast. The standing request is not an independent control.
+77	20269	Enchanted Gaea Seed	24	0	Shared cast_item. Object mask 2048 becomes 0, the object GUID disappears from start and go and the hit list loses the object. Core 588 cannot be decoded.
 78	1244	Power Word: Fortitude	37	0	Seated cast accepted. Subsequent state is already different, so an independent standing cast is untested. Explicit self target missing from 305 and 306 (mask 2 becomes 0 and unit GUID vanishes). Extra payment affects mana and aura observations.
+79	10201	Arcane Explosion	47	0	Seated refusal missing. The early explosion starts cooldown, so the standing request is refused. Later damage, hostile casts and swings are not paired.
+81	8131	Mana Burn	51	0	The primary burn lands. The self target of 16431 is absent. Timing, extra 12420 on the refusal, combat movement, burn amount and unit updates also differ.
+82	26677	Cure Poison	10	0	Shared cast_item and missing success 304. Reference sends 766, 767 and 768 around the dispel. Core sends 226, 228 and 230. The 635 message moves relative to updates.
+83	7651	Drain Life	63	0	Player combat flag is 450 ms late. The enemy spell target and movement differ. Channel timing and leech rolls follow divergent combat.
+84	26265	Create Elune Stone	6	0	Shared cast_item. Reagent 170 follows go instead of preceding success. Output and backpack GUID words differ.
+85	1123	Ritual of Doom	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
+86	13554	Serpent Sting	104	0	Cast time is 500 ms too long. Both sides report immune (7), as expected for poison against an elemental (Creature.cpp:436–439). No aura ticks observed. Combat flag, movement, hostile casts and rolls differ.
+88	10005	Dazzling Mithril Rapier	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+89	3502	Green Iron Helm	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+90	12083	Stormcloth Headband	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+91	9972	Ornate Mithril Breastplate	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+92	8334	Practice Lock	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+93	14752	Divine Spirit	32	0	Seated cast accepted. Subsequent state is already different, so an independent standing cast is untested. Explicit self target missing from 305 and 306 (mask 2 becomes 0 and unit GUID vanishes). Extra payment affects mana and aura observations.
+94	20431	Tainted Blood	80	0	Shared cast_item on Tainted Blood. As on draw 49 the Felhunter setup separately differs in destination, pet position, spell list, 766 and creation fields.
+95	18805	Recombobulate	14	0	Trinket equip succeeds and the invalid-effect refusal binds it. Positive use produces only 274. The heal, execution log and charge change cannot be assessed.
+97	18497	Pattern: Runecloth Boots	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
+98	7931	Heavy Silk Bandage	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
+99	20709	Arcanite Skeleton Key	9	0	Shared cast_item. Item mask 16 and the box GUID disappear from 305 and 306 and the caster is added to the hit list. Both references return box loot but the items vary. Core opens an empty box. Exclude loot content from attribution because the fixture does not load item loot tables. The 588 payload is undecoded.
+100	10600	Nature Resistance Totem	59	5	Seated totem succeeds instead of refusal. Subsequent replacement, summon, movement, pulse and aura traffic follow an extra cast.
