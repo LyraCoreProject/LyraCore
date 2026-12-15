@@ -939,15 +939,10 @@ fn soul_link_transfers_a_percentage_to_the_caster() {
     let pet = creature(&shard, pet_guid(CHARACTER), CHARACTER, 3.0);
     let enemy = creature(&shard, guid::compose(guid::UNIT, 13_743), 0, 6.0);
     shard.assert_sql("UPDATE game_world_entity SET health = 1000, max_health = 1000, godmode = false WHERE guid = 1");
-    shard.assert_sql(&format!(
-        "UPDATE game_spell SET range_yd = 30, cast_flags = 0 WHERE spell_id = {PARTY_AURA}"
-    ));
-    shard.assert_sql(&format!("UPDATE game_spell_effect SET kind = {A_FLAG}, target = {T_TARGET_ALLY}, p_0 = 127, p_1 = 81, base_points = 30 WHERE spell_id = {PARTY_AURA}"));
-    shard.assert_call(
-        "debug_cast_at",
-        &[&pet.to_string(), &PARTY_AURA.to_string(), "1"],
-    );
-    assert_eq!(auras(&shard, CHARACTER), vec![(PARTY_AURA, pet, 30)]);
+    shard.assert_sql(&format!("UPDATE game_spell_effect SET kind = {A_FLAG}, p_0 = 127, p_1 = 81, base_points = 30 WHERE spell_id = {PET_AURA}"));
+    cast(&shard, pet, PET_AURA);
+    pass(&shard);
+    assert_eq!(auras(&shard, CHARACTER), vec![(PET_AURA, pet, 30)]);
     shard.assert_call("debug_apply_damage", &["1", "100", &enemy.to_string()]);
     assert_eq!(health_of(&shard, CHARACTER), 930);
     assert_eq!(health_of(&shard, pet), 70);
