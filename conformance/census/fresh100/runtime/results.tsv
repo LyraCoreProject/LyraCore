@@ -9,3 +9,18 @@ draw	quest	result	cause	opcode	field	expected	actual	reference_source	note
 8	499	blocked	script-deadline	305	turn_in.spell	25770	absent	Maps/Map.cpp:2540	End script delay 1 second on an integer clock. The 500 ms window cannot prove a missed deadline
 9	950	mismatch	extra-object-sound	632	offer.packet_count	0	1	Objects/Object.cpp:2891	Before the reward request finishes. Both references lack the sound. Later speech varies
 10	9032	pass	exact	-	-	-	-	-	Hidden giver revealed and transaction completed
+11	2974	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+12	9336	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
+13	1092	pass	fractional-reputation	292	standing	82 or 83	83	Objects/Player.cpp:6351	75 times 1.1 gives 82.5, repeat also 83. Each linked standing is 41. Rate unchecked
+14	1137	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
+15	8513	mismatch	energy-timing	169	field_26 tick time	offer +166 ms (repeat +170 ms)	complete +500 ms	Objects/Player.cpp:2283,2317	80 energy arrives 166 ms early, beyond 100 ms
+16	638	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+17	4117	mismatch	session-ended	401	turn_in.entry	4117	no receipt	Objects/Player.cpp:13178,14336	The session left the world on the reward choice. Stored rewarded is true but the receipt and clear never reached the client
+18	8929	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+19	2781	mismatch	damage-order	592	death_0.order	before 501	after 501	Spells/Spell.cpp:1429,1456	Both references log damage before death. Core reports death first
+20	8323	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+21	5903	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
+22	1519	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+23	3803	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
+24	7787	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
+25	5064	pass	fixture-prose	397	offer.text	reference prose	different prose	-	Offer values, chest item, payment and reward match. Unrelated wander paths and item IDs mapped
