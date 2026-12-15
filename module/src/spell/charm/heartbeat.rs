@@ -73,11 +73,14 @@ pub(super) fn at_landing(
     if !has_creature_side(&spell, duration) || spell.cast_flags & CAST_FLAG_ALWAYS_HIT != 0 {
         return (0, 0);
     }
+    let caster_level = crate::skill::level_for_opponent(ctx, caster, unit.level);
+    let target_level = crate::skill::level_for_opponent(ctx, unit, caster.level);
     let resistance = if spell.cast_flags & CAST_FLAG_BINARY != 0 {
         rolls::resistance_chance(
             crate::modifiers::resistance_bonus(ctx, unit.guid, spell.school_mask),
             caster.level,
-            unit.level,
+            caster_level,
+            target_level,
             false,
             false,
         )
@@ -119,8 +122,8 @@ pub(super) fn at_landing(
         .sum();
     (
         creature_miss_bp(
-            caster.level,
-            unit.level,
+            caster_level,
+            target_level,
             modifiers,
             victim_resist - caster_hit,
             resistance,

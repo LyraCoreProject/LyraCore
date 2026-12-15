@@ -103,20 +103,8 @@ pub(crate) fn spell_misses(
         return false;
     }
     let level = u32::from(caster_level);
-    let target_level = target.as_ref().map_or(level, |unit| {
-        crate::skill::level_for_opponent(ctx, unit, level)
-    });
-    let caster_level = target
-        .as_ref()
-        .and_then(|unit| {
-            ctx.db
-                .game_world_entity()
-                .guid()
-                .find(caster_guid)
-                .filter(|caster| !caster.is_player())
-                .map(|caster| crate::skill::level_for_opponent(ctx, &caster, unit.level))
-        })
-        .unwrap_or(level);
+    let (caster_level, target_level) =
+        crate::spell::resist::opponent_levels(ctx, caster_guid, level, target.as_ref());
     let target_is_character = target.as_ref().is_some_and(|target| target.is_player());
     let binary_resistance = if spell.cast_flags & CAST_FLAG_BINARY != 0 {
         crate::spell::rolls::resistance_chance(
@@ -126,6 +114,7 @@ pub(crate) fn spell_misses(
                 target_guid,
                 spell.school_mask,
             ),
+            level,
             caster_level,
             target_level,
             target_is_character,
@@ -146,7 +135,7 @@ pub(crate) fn spell_misses(
             )
         };
         crate::spell::rolls::magic_miss_with_mechanic(
-            u32::from(caster_level),
+            caster_level,
             target_level,
             target_is_character,
             binary_resistance,
