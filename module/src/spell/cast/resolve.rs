@@ -47,13 +47,16 @@ use crate::{
 use crate::script_binding::game_script;
 
 /// One cast as its caller asked for it. A timed cast stores it as a [`PendingCast`].
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct CastRequest {
+    pub extras: Option<crate::native::spell::CastExtras>,
     pub caster_guid: u64,
     pub spell_id: u32,
     pub level: u8,
     pub target_guid: u64,
     pub client_initiated: bool,
+    /// Distinguish TARGET_FLAG_UNIT naming oneself from an empty mask.
+    pub explicit_self: bool,
     pub dest: Option<(f32, f32, f32)>,
     pub item_target: Option<u64>,
     /// The battleground stores this separately and performs its own range and lock checks.
@@ -75,6 +78,8 @@ impl CastRequest {
             level,
             target_guid,
             client_initiated: false,
+            explicit_self: false,
+            extras: None,
             dest: None,
             item_target: None,
             battleground_object: None,
@@ -1925,6 +1930,19 @@ fn grounding_accepts_magic_and_the_visual_exception_but_excludes_poison_and_abil
     assert!(can_ground(&hdr));
 }
 
+// Spell.cpp:2993-3023. A zero radius index places the point at the caster.
+fn minion_point([x, y, z, o]: [f32; 4], radius: f32) -> (f32, f32, f32) {
+    let (sin, cos) = (o + std::f32::consts::FRAC_PI_4).sin_cos();
+    (x + radius * cos, y + radius * sin, z)
+}
+
+#[test]
+fn minion_target_32_uses_the_caster_for_radius_zero() {
+    assert_eq!(minion_point([5., -2., 1., 0.], 0.), (5., -2., 1.));
+    let (x, y, _) = minion_point([0.; 4], 2.);
+    assert!(x > 1.4 && y > 1.4);
+}
+
 /// Settles the cast's targets and sends its GO. Call it after the last Refusal.
 fn launch_cast<'a>(
     ctx: &'a ReducerContext,
@@ -1968,7 +1986,23 @@ fn launch_cast<'a>(
             &targets.go_units(),
             triggered,
             targets.reflect_result,
-            request.cast_item,
+            crate::native::spell::LaunchSelection {
+                item: request.cast_item,
+                explicit_self: request.explicit_self,
+                extras: request.extras.clone(),
+                // SetTargetMap generates this point after START, before GO.
+                minion: if hdr.first_unit_target == 32 && request.dest.is_none() {
+                    crate::pass::unit(ctx, request.caster_guid).map(|unit| {
+                        let [x, y, z, o] = crate::world::position(ctx, &unit).pose();
+                        minion_point(
+                            [x, y, z, o],
+                            spell.effects.first().map_or(0., |e| e.radius_yd),
+                        )
+                    })
+                } else {
+                    None
+                },
+            },
         );
         if let Some(craft) = craft {
             craft.launch = go;
@@ -2022,7 +2056,7 @@ fn run_spell_effects(
     } = launched;
     let request = &CastRequest {
         target_guid: launch.target_guid,
-        ..*request
+        ..request.clone()
     };
     let (caster_guid, target_guid) = (request.caster_guid, request.target_guid);
     let effect_caster = request.original_caster.unwrap_or(caster_guid);
@@ -3927,7 +3961,33 @@ impl GateCheck<'_> {
             }
             CastGate::Movement => {
                 check_movement(caster, hdr)?;
+                use lyracore_shared::spell::taxonomy::admission::*;
+                if caster.is_player()
+                    && hdr.admission_flags & CORRUPTED_MIND != 0
+                    && !request.is_item_cast()
+                    && !self.run.is_trigger_child()
+                    && crate::spell::auras_on(ctx, caster.guid).any(|a| {
+                        a.eff_kind == crate::spell::A_FLAG && a.eff_p1 == 112 && a.eff_p0 == 4327
+                    })
+                {
+                    return Err(CastGateRefusal::other(
+                        CastRefusalReason::Fizzle,
+                        "Corrupted Mind prevents this cast",
+                    ));
+                }
                 crate::creatures::hunter_pet::check_active_pet(ctx, caster, hdr)
+            }
+            CastGate::TargetPartition
+                if (target_guid == caster.guid || names_no_target(request))
+                    && hdr.admission_flags
+                        & (lyracore_shared::spell::taxonomy::admission::FIRE_SHIELD
+                            | lyracore_shared::spell::taxonomy::admission::ARCANE_MISSILES)
+                        != 0 =>
+            {
+                Err(CastGateRefusal::other(
+                    CastRefusalReason::BadTargets,
+                    "this spell cannot target its caster",
+                ))
             }
             CastGate::TargetPartition
                 if matches!(
@@ -4149,6 +4209,19 @@ impl GateCheck<'_> {
             }
             // vmangos checks a tame and a charm in one switch of `Spell::CheckCast`.
             CastGate::Tame => {
+                let unit = self.target.or_else(|| {
+                    (target_guid == caster.guid
+                        && request.item_target.is_none()
+                        && (request.dest.is_none() || request.explicit_self))
+                        .then_some(caster)
+                });
+                super::rules::aura_target(
+                    ctx,
+                    caster,
+                    hdr.admission_flags,
+                    unit,
+                    request.is_item_cast(),
+                )?;
                 if hdr.target_aura_state == 2 {
                     let victim = self
                         .target
@@ -4248,6 +4321,36 @@ impl GateCheck<'_> {
         let Some(target) = pet.as_ref().or(self.target) else {
             return Ok(());
         };
+        use lyracore_shared::spell::taxonomy::admission::*;
+        if hdr.admission_flags & SELF_RANGE != 0 {
+            return Ok(());
+        }
+        if hdr.admission_flags & COMBAT_RANGE != 0 {
+            if target.guid == caster.guid || queues_next_swing(&self.spell.effects) {
+                return Ok(());
+            }
+            if !self.faces(target) {
+                return Err(CastGateRefusal::other(
+                    CastRefusalReason::NotInFront,
+                    "target must be in front of caster",
+                ));
+            }
+            let moving = (caster.is_player() || target.is_player())
+                && exceeds_leeway_speed(ctx, caster)
+                && exceeds_leeway_speed(ctx, target);
+            let modifier = crate::spell::source_behavior::modified_range(ctx, caster, hdr, 5.) - 5.;
+            let reach = combat_reach(ctx, caster) + combat_reach(ctx, target);
+            let distance = crate::world::position(ctx, caster)
+                .dist_2d_sq(&crate::world::position(ctx, target));
+            if !combat_spell_reaches(distance, reach, modifier, moving) {
+                return Err(CastGateRefusal::new(
+                    CastRefusalKind::OutOfRange,
+                    CastRefusalReason::OutOfRange,
+                    "outside combat reach",
+                ));
+            }
+            return Ok(());
+        }
         let minimum = unit_minimum(hdr.min_range_yd, caster.guid, target.guid);
         if hdr.range_yd == 0 && !minimum {
             return Ok(());
@@ -4279,6 +4382,12 @@ impl GateCheck<'_> {
 
     fn check_ground_range(&self, aims_at_ground_point: bool) -> Result<(), CastGateRefusal> {
         let (ctx, caster, hdr) = (self.ctx, self.caster, &self.spell.header);
+        use lyracore_shared::spell::taxonomy::admission::*;
+        if hdr.admission_flags & SELF_RANGE != 0
+            || (hdr.admission_flags & COMBAT_RANGE != 0 && self.target.is_some())
+        {
+            return Ok(());
+        }
         if !aims_at_ground_point && self.request.dest.is_none() {
             return Ok(());
         }
@@ -4411,6 +4520,10 @@ impl GateCheck<'_> {
         match self.target {
             Some(target)
                 if (caster.is_player()
+                    && self.spell.header.admission_flags
+                        & (lyracore_shared::spell::taxonomy::admission::SELF_RANGE
+                            | lyracore_shared::spell::taxonomy::admission::COMBAT_RANGE)
+                        == 0
                     && self.spell.header.custom_flags & custom::FACE_TARGET != 0
                     || super::friend_or_foe::needs_facing(
                         self.ctx,
@@ -6106,6 +6219,8 @@ pub(crate) fn begin_loaded_cast(
             ..SpellCastEvent::signal(ctx, caster_guid, spell_id, SpellCastEventKind::Start)
         },
         crate::native::spell::GoDelivery::Start {
+            explicit_self: request.explicit_self,
+            extras: request.extras.clone(),
             item: request.cast_item,
             destination: request.dest,
         },
@@ -7830,4 +7945,19 @@ mod launch_packet_tests {
         let dummy = Spell::blank(18350, "Dummy Trigger");
         assert!(CastOrigin::Direct(CastPhase::Start).sends_launch(&dummy));
     }
+}
+
+// vmangos Unit.cpp:10374 and Object.cpp:1874. Combat spells compare XY strictly.
+fn combat_spell_reaches(horizontal_sq: f32, reach: f32, modifier: f32, moving: bool) -> bool {
+    let limit = (reach + 1. + modifier + 4. / 3.).max(5.) + if moving { 2.66 } else { 0. };
+    horizontal_sq < limit * limit
+}
+
+#[test]
+fn combat_spell_range_has_a_strict_horizontal_edge_and_no_retry_allowance() {
+    assert!(!combat_spell_reaches(25., 2., 0., false));
+    assert!(combat_spell_reaches(24.99, 2., 0., false));
+    assert!(!combat_spell_reaches(36., 3., 0., false));
+    assert!(combat_spell_reaches(36., 3., 1., false));
+    assert!(combat_spell_reaches(49., 3., 0., true));
 }

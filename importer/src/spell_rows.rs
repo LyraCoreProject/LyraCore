@@ -73,6 +73,7 @@ pub(crate) struct GameSpell {
     pub(crate) first_unit_target: u32,
     pub(crate) cast_time_per_level_ms: i32,
     pub(crate) min_cast_time_ms: u32,
+    pub(crate) admission_flags: u32,
 }
 
 impl GameSpell {
@@ -172,6 +173,7 @@ impl GameSpell {
                 FieldValue::I32(self.cast_time_per_level_ms),
             ),
             ("min_cast_time_ms", FieldValue::U32(self.min_cast_time_ms)),
+            ("admission_flags", FieldValue::U32(self.admission_flags)),
         ]
     }
 }

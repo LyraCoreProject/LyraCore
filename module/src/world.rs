@@ -624,7 +624,15 @@ pub(crate) fn teleport(
         && crate::native::directory::transfer_destination(ctx, player_guid, map_id, instance_id)
             .is_none();
     battleground_gate(ctx, player_guid, map_id, instance_id)?;
-    relocate(ctx, player_guid, map_id, instance_id, pose, None, false)?;
+    relocate(
+        ctx,
+        player_guid,
+        map_id,
+        instance_id,
+        pose,
+        None,
+        Relocation::Teleport,
+    )?;
     crate::pvp::landed(ctx, player_guid);
     // vmangos `DungeonMap::Add` binds an arrival after `CanEnter`, so a refused entry binds nothing.
     if local_save {
@@ -651,7 +659,7 @@ pub(crate) fn transfer_to_battleground(
             "only the remote battleground map owner may admit a Character",
         ));
     }
-    relocate(ctx, guid, map, instance, pose, None, false)?;
+    relocate(ctx, guid, map, instance, pose, None, Relocation::Teleport)?;
     crate::pvp::landed(ctx, guid);
     Ok(())
 }
@@ -665,7 +673,15 @@ pub(crate) fn leap(
     pose: [f32; 4],
 ) -> Result<(), crate::actor::ActionRefusal> {
     battleground_gate(ctx, player_guid, map_id, instance_id)?;
-    relocate(ctx, player_guid, map_id, instance_id, pose, None, true)
+    relocate(
+        ctx,
+        player_guid,
+        map_id,
+        instance_id,
+        pose,
+        None,
+        Relocation::Leap,
+    )
 }
 
 /// An Operator's teleport: it may stand on a battleground map without a place in a battleground.
@@ -676,7 +692,15 @@ pub(crate) fn teleport_as_operator(
     map_id: u32,
     pose: [f32; 4],
 ) -> Result<(), crate::actor::ActionRefusal> {
-    relocate(ctx, player_guid, map_id, 0, pose, None, false)?;
+    relocate(
+        ctx,
+        player_guid,
+        map_id,
+        0,
+        pose,
+        None,
+        Relocation::Teleport,
+    )?;
     crate::pvp::landed(ctx, player_guid);
     Ok(())
 }
@@ -689,7 +713,7 @@ pub(crate) fn teleport_aboard(
     aboard: crate::transport::Aboard,
 ) -> Result<(), crate::actor::ActionRefusal> {
     let guid = aboard.passenger.character_guid;
-    relocate(ctx, guid, map_id, 0, pose, Some(aboard), true)?;
+    relocate(ctx, guid, map_id, 0, pose, Some(aboard), Relocation::Leap)?;
     crate::pvp::landed(ctx, guid);
     Ok(())
 }
@@ -843,6 +867,12 @@ pub(crate) fn end_spells_before_leaving(ctx: &ReducerContext, unit_guid: u64, wo
     crate::spell::charm::left_world(ctx, unit_guid);
 }
 
+enum Relocation {
+    Teleport,
+    Leap,
+    Chair(u32),
+}
+
 fn relocate(
     ctx: &ReducerContext,
     player_guid: u64,
@@ -850,8 +880,9 @@ fn relocate(
     instance_id: u64,
     [x, y, z, o]: [f32; 4],
     aboard: Option<crate::transport::Aboard>,
-    keep_combat: bool,
+    mode: Relocation,
 ) -> Result<(), crate::actor::ActionRefusal> {
+    let keep_combat = !matches!(mode, Relocation::Teleport);
     let destination = travel_gate(ctx, player_guid, map_id, instance_id)?;
     crate::corpse::revive_ghost_bound_for_corpse_map(ctx, player_guid, map_id);
     raid_gate(ctx, player_guid, map_id)?;
@@ -924,6 +955,13 @@ fn relocate(
         e.place(x, y, z, MoveClock::Unchanged).unexplored();
         e.orientation = o;
         e.movement_flags = 0;
+        // GameObject::Use queues NearTeleportTo before SetStandState. The state
+        // reaches the client before the queued move and its exploration award.
+        if let Relocation::Chair(height) = mode {
+            const SIT_LOW_CHAIR: u32 = 4;
+            let height = if height <= 2 { height } else { 0 };
+            e.unit_bytes_1 = (e.unit_bytes_1 & !STAND_STATE_MASK) | (SIT_LOW_CHAIR + height);
+        }
         e.instance_id = instance_id;
         if changes_partition {
             crate::instance::record_visit(ctx, &e);
@@ -933,7 +971,7 @@ fn relocate(
         if let Some(area) = &destination_area {
             e.zone_id = crate::terrain::zone_of(area);
             // vmangos runs the exploration check on near teleport, even within one grid cell.
-            if !cross_map && !e.dead && !e.is_flying() {
+            if !cross_map && !matches!(mode, Relocation::Chair(_)) && !e.dead && !e.is_flying() {
                 crate::exploration::check_area_exploration(ctx, &mut e, area);
             }
         }
@@ -988,6 +1026,14 @@ fn relocate(
         cross_map,
     });
     crate::native::teleport::changed(ctx, &event, teleport_counter, aboard.as_ref());
+    if let (Relocation::Chair(_), Some(area)) = (mode, destination_area) {
+        if let Some(mut seated) = entities.guid().find(player_guid) {
+            if !seated.dead && !seated.is_flying() {
+                crate::exploration::check_area_exploration(ctx, &mut seated, &area);
+                seated.update(ctx);
+            }
+        }
+    }
     if let Some(aboard) = aboard.filter(|_| cross_map && !sessionless) {
         crate::transport::reboard(ctx, aboard.passenger);
     }
@@ -1366,10 +1412,24 @@ pub(crate) fn apply_set_stand_state(
     Ok(())
 }
 
-pub(crate) fn sit_in_chair(ctx: &ReducerContext, actor: WorldEntity, height: u32) {
-    const SIT_LOW_CHAIR: u32 = 4;
-    let height = if height <= 2 { height } else { 0 };
-    set_stand_state(ctx, actor, SIT_LOW_CHAIR + height);
+pub(crate) fn sit_in_chair(
+    ctx: &ReducerContext,
+    guid: u64,
+    map: u32,
+    instance: u64,
+    seat: [f32; 4],
+    height: u32,
+) -> Result<(), crate::actor::ActionRefusal> {
+    battleground_gate(ctx, guid, map, instance)?;
+    relocate(
+        ctx,
+        guid,
+        map,
+        instance,
+        seat,
+        None,
+        Relocation::Chair(height),
+    )
 }
 
 pub(crate) fn sit_for_aura(ctx: &ReducerContext, guid: u64) {

@@ -666,3 +666,50 @@ fn explicit_death_only_spells_reject_a_living_target_before_level_checks() {
     assert!(death_only(&spell, false, false).is_ok());
     assert!(death_only(&spell, true, true).is_ok());
 }
+
+// Spell.cpp:6394-6447. Read raw aura requirements even when the runtime effect
+// was combined with another effect or had its target rewritten.
+pub(super) fn aura_target(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    flags: u32,
+    unit: Option<&WorldEntity>,
+    item: bool,
+) -> Result<(), CastGateRefusal> {
+    use lyracore_shared::spell::taxonomy::admission::*;
+    let Some(unit) = unit else {
+        return if flags & NEEDS_UNIT != 0 {
+            Err(CastGateRefusal::other(
+                R::BadImplicitTargets,
+                "aura requires a unit",
+            ))
+        } else {
+            Ok(())
+        };
+    };
+    if flags & RANGED_BONUS != 0
+        && super::friend_or_foe::is_friend(crate::combat::relation(ctx, caster, unit))
+    {
+        return Err(CastGateRefusal::other(
+            R::TargetFriendly,
+            "ranged attack bonus requires a non-friendly target",
+        ));
+    }
+    if flags & STALK_ENEMY != 0 && !crate::combat::valid_attack_target(ctx, caster, unit) {
+        return Err(CastGateRefusal::other(
+            R::BadTargets,
+            "cannot mark this unit",
+        ));
+    }
+    if flags & MANA_LEECH != 0
+        && caster.is_player()
+        && !item
+        && unit.power_type() != lyracore_shared::packing::power_type::MANA
+    {
+        return Err(CastGateRefusal::other(
+            R::BadTargets,
+            "mana leech requires a mana user",
+        ));
+    }
+    Ok(())
+}

@@ -180,6 +180,11 @@ impl Recovery {
                 deadline(now, self.own)
             },
             category: self.category,
+            held_spell_ready_micros: if self.on_event && self.own != 0 {
+                deadline(now, self.own).to_micros_since_unix_epoch()
+            } else {
+                0
+            },
             category_ready_micros: if self.category != 0 && self.shared != 0 {
                 if self.on_event {
                     i64::MAX
@@ -201,6 +206,21 @@ impl Recovery {
             .filter(caster_guid)
             .find(|row| row.spell_id == spell_id);
         let mut row = self.row(now, caster_guid, spell_id);
+        if self.category != 0 && self.shared != 0 {
+            let owner = cds
+                .by_caster()
+                .filter(caster_guid)
+                .filter(|r| {
+                    r.spell_id != spell_id
+                        && r.category == self.category
+                        && r.category_ready_micros > now.to_micros_since_unix_epoch()
+                })
+                .min_by_key(|r| r.id);
+            if let Some(mut owner) = owner {
+                retain_category(&mut owner, &mut row, deadline(now, self.shared));
+                cds.id().update(owner);
+            }
+        }
         if let Some(old) = existing {
             row.id = old.id;
             cds.id().update(row);
@@ -208,6 +228,38 @@ impl Recovery {
             cds.insert(row);
         }
     }
+}
+
+// SpellCaster.h:158-180. A second permanent hold cannot displace the
+// original. An activation starts the category under its original spell.
+fn retain_category(owner: &mut SpellCd, new: &mut SpellCd, until: Timestamp) {
+    if !new.held() || !owner.held() {
+        owner.category_ready_micros = until.to_micros_since_unix_epoch();
+        if owner.held() {
+            owner.ready_at = Timestamp::from_micros_since_unix_epoch(owner.held_spell_ready_micros);
+            owner.held_spell_ready_micros = 0;
+        }
+    }
+    new.category = 0;
+    new.category_ready_micros = 0;
+}
+
+fn send_event(ctx: &ReducerContext, caster: u64, spell: &Spell, category: u32) {
+    if category != 0 && spell.attributes & COOLDOWN_ON_EVENT != 0 {
+        let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+        if let Some(owner) = ctx
+            .db
+            .game_spell_cd()
+            .by_caster()
+            .filter(caster)
+            .filter(|r| r.category == category && r.category_ready_micros > now)
+            .min_by_key(|r| r.id)
+            .filter(|r| r.spell_id != spell.spell_id)
+        {
+            crate::native::spell::cooldown_event(ctx, caster, owner.spell_id);
+        }
+    }
+    crate::native::spell::cooldown_event(ctx, caster, spell.spell_id);
 }
 
 pub(super) fn recovery(
@@ -314,12 +366,17 @@ pub(crate) fn activate(ctx: &ReducerContext, caster: u64, spell: &Spell) -> bool
     };
     // A removal during offline cleanup must never strand a permanent timer.
     ctx.db.game_spell_cd().id().delete(held.id);
-    start_event_recovery(ctx, caster, spell, Some(held));
-    crate::native::spell::cooldown_event(ctx, caster, spell.spell_id);
+    let category = start_event_recovery(ctx, caster, spell, Some(held));
+    send_event(ctx, caster, spell, category);
     true
 }
 
-fn start_event_recovery(ctx: &ReducerContext, caster: u64, spell: &Spell, held: Option<SpellCd>) {
+fn start_event_recovery(
+    ctx: &ReducerContext,
+    caster: u64,
+    spell: &Spell,
+    held: Option<SpellCd>,
+) -> u32 {
     let mut timer = Recovery::for_spell(spell);
     timer.on_event = false;
     if let Some(unit) = ctx.db.game_world_entity().guid().find(caster) {
@@ -331,9 +388,18 @@ fn start_event_recovery(ctx: &ReducerContext, caster: u64, spell: &Spell, held: 
     }
     if let Some(held) = held.filter(|row| row.item_id != 0) {
         timer.apply_item(ctx, held.item_id, spell.spell_id);
-        timer.category = held.category;
+        if held.category != 0 {
+            timer.category = held.category;
+        } else if let Some(tmpl) = ctx.db.game_item_template().entry().find(held.item_id) {
+            let item_category = crate::items::equip::use_category(&tmpl, spell.spell_id);
+            if item_category != 0 {
+                timer.category = item_category;
+            }
+        }
     }
+    let category = timer.category;
     timer.start(ctx, caster, spell.spell_id);
+    category
 }
 
 // Player::_SaveSpellCooldowns writes time_t deadlines and skips permanent entries.
@@ -479,7 +545,7 @@ pub(crate) fn script_cooldown(
         if player {
             recovery.start(ctx, caster, id);
             if old.is_some() {
-                crate::native::spell::cooldown_event(ctx, caster, id);
+                send_event(ctx, caster, &spell, spell.category);
             }
         } else {
             recovery.record(ctx, caster, id);
@@ -612,6 +678,7 @@ mod tests {
             ready_at: now,
             category: 1,
             category_ready_micros: 5_000_001,
+            held_spell_ready_micros: 0,
             item_id: 0,
         };
         assert!(!can_replace(&cd, now));
@@ -705,4 +772,31 @@ mod tests {
         spell.attributes_ex_2 = 0;
         assert_eq!(durations(&spell), (3200, 6000));
     }
+}
+
+#[test]
+fn competing_event_holds_activate_the_original_category_owner() {
+    let at = Timestamp::from_micros_since_unix_epoch;
+    let mut timer = Recovery {
+        own: 200,
+        category: 17,
+        shared: 3200,
+        on_event: true,
+        ..Default::default()
+    };
+    let mut first = timer.row(at(1_000_000), 1, 42);
+    let mut second = timer.row(at(1_100_000), 1, 43);
+    retain_category(&mut first, &mut second, at(4_300_000));
+    assert!(first.held() && second.held());
+    assert_eq!((first.category, second.category), (17, 0));
+    timer.on_event = false;
+    let mut active = timer.row(at(2_000_000), 1, 43);
+    retain_category(&mut first, &mut active, at(5_200_000));
+    assert_eq!(first.ready_at, at(1_200_000));
+    assert_eq!(
+        (first.category, first.category_ready_micros),
+        (17, 5_200_000)
+    );
+    assert_eq!((active.category, active.category_ready_micros), (0, 0));
+    assert_eq!(active.ready_at, at(2_200_000));
 }

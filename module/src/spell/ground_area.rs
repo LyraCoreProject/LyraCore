@@ -327,7 +327,8 @@ pub(crate) fn end(ctx: &ReducerContext, area: &GroundArea) {
     if spell.is_some_and(|spell| spell.channelled())
         && !holds_channelled_area(ctx, area.caster_guid, area.spell_id)
     {
-        crate::native::aura::channel_ended(ctx, area.caster_guid);
+        // Ground channels have no UNIT_CHANNEL_SPELL projection.
+        crate::native::aura::finish_channel(ctx, area.caster_guid, 0, None, area.expires_at);
     }
 }
 

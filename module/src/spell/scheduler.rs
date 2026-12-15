@@ -102,6 +102,7 @@ pub(crate) fn do_cast_spell(
         ctx,
         &CastRequest {
             client_initiated: true,
+            explicit_self: target_guid == caster.guid,
             ..CastRequest::new(caster.guid, spell_id, caster.level as u8, target)
         },
         CreatureSpellCasterAdmission::Living,
@@ -133,6 +134,7 @@ pub(crate) fn apply_cast_spell_at(
         ctx,
         &CastRequest {
             client_initiated: true,
+            explicit_self: target_guid == caster.guid,
             dest: Some((x, y, z)),
             ..CastRequest::new(caster.guid, spell_id, caster.level as u8, target)
         },

@@ -3,10 +3,10 @@ Spell.cpp	CheckPetCast	6490	SPELL_FAILED_CASTER_DEAD	pet_spell::cast_by_command 
 Spell.cpp	CheckPetCast	6494	SPELL_FAILED_SPELL_IN_PROGRESS	pet_spell::cast_by_command pet life, casting, owner life	pet_spell::cast_by_command pet life, casting, owner life
 Spell.cpp	CheckPetCast	6497	SPELL_FAILED_AFFECTING_COMBAT	gap NonCombat after owner and target	pet_combat_blocks
 Spell.cpp	CheckPetCast	6504	SPELL_FAILED_CASTER_DEAD	pet_spell::cast_by_command pet life, casting, owner life	pet_spell::cast_by_command pet life, casting, owner life
-Spell.cpp	CheckPetCast	6521	SPELL_FAILED_BAD_IMPLICIT_TARGETS	needs_unit partial for collapsed implicit target 53	needs_unit partial for collapsed implicit target 53
-Spell.cpp	CheckPetCast	6535	SPELL_FAILED_BAD_TARGETS	gap cast_by_command checks self harm only before prepare	cast_by_command dead target and pet_target_allowed, partial for normalized targets
+Spell.cpp	CheckPetCast	6521	SPELL_FAILED_BAD_IMPLICIT_TARGETS	needs_unit partial for collapsed implicit target 53	pet_spell::cast_by_command and admission_flags
+Spell.cpp	CheckPetCast	6535	SPELL_FAILED_BAD_TARGETS	gap cast_by_command checks self harm only before prepare	pet_spell::cast_by_command and admission_flags
 Spell.cpp	CheckPetCast	6541	SPELL_FAILED_BAD_TARGETS	gap cast_by_command checks self harm only before prepare	pet_target_allowed
-Spell.cpp	CheckPetCast	6554	SPELL_FAILED_BAD_TARGETS	gap cast_by_command checks self harm only before prepare	pet_target_allowed and combat::valid_attack_target, partial for collapsed source target
+Spell.cpp	CheckPetCast	6554	SPELL_FAILED_BAD_TARGETS	gap cast_by_command checks self harm only before prepare	pet_spell::cast_by_command and admission_flags
 Spell.cpp	CheckPetCast	6559	SPELL_FAILED_NOT_READY	ready at opcode and check_spell_ready at cast	ready with school_locked_at
 Spell.cpp	CheckPetCast	6562	CheckCast(true)	begin_cast	begin_cast
 Spell.cpp	CheckCasterAuras	6568	SPELL_CAST_OK	unit casts only, object path separate	unit casts only, object path separate
@@ -24,10 +24,10 @@ Spell.cpp	CheckCasterAuras	6668	SPELL_FAILED_PACIFIED	gap no pacify or silence h
 Spell.cpp	CheckCasterAuras	6670	SPELL_FAILED_SILENCED	gap no pacify or silence holder recheck	holder_control
 Spell.cpp	CheckCasterAuras	6680	prevented_reason	CastGate::CasterControl	caster_control_reason
 Spell.cpp	CheckCasterAuras	6682	SPELL_CAST_OK	CastGate::CasterControl fallthrough	CastGate::CasterControl fallthrough
-Spell.cpp	CheckRange	6876	SPELL_CAST_OK	gap check_range uses generic reach and check_facing after range, no combat or self index	gap check_range uses generic reach and check_facing after range, no combat or self index
-Spell.cpp	CheckRange	6883	SPELL_CAST_OK	gap check_range uses generic reach and check_facing after range, no combat or self index	gap check_range uses generic reach and check_facing after range, no combat or self index
-Spell.cpp	CheckRange	6887	SPELL_FAILED_UNIT_NOT_INFRONT	gap check_range uses generic reach and check_facing after range, no combat or self index	gap check_range uses generic reach and check_facing after range, no combat or self index
-Spell.cpp	CheckRange	6901	SPELL_CAST_OK / SPELL_FAILED_OUT_OF_RANGE	gap check_range uses generic reach and check_facing after range, no combat or self index	gap check_range uses generic reach and check_facing after range, no combat or self index
+Spell.cpp	CheckRange	6876	SPELL_CAST_OK	gap check_range uses generic reach and check_facing after range, no combat or self index	GateCheck::check_range and combat_spell_reaches
+Spell.cpp	CheckRange	6883	SPELL_CAST_OK	gap check_range uses generic reach and check_facing after range, no combat or self index	GateCheck::check_range and combat_spell_reaches
+Spell.cpp	CheckRange	6887	SPELL_FAILED_UNIT_NOT_INFRONT	gap check_range uses generic reach and check_facing after range, no combat or self index	GateCheck::check_range and combat_spell_reaches
+Spell.cpp	CheckRange	6901	SPELL_CAST_OK / SPELL_FAILED_OUT_OF_RANGE	gap check_range uses generic reach and check_facing after range, no combat or self index	GateCheck::check_range and combat_spell_reaches
 Spell.cpp	CheckRange	6926	SPELL_FAILED_OUT_OF_RANGE	gap resolved_object omits leeway and imposes minimum	object_in_range
 Spell.cpp	CheckRange	6934	SPELL_FAILED_OUT_OF_RANGE	check_range substitutes caster pet and adds reach and leeway	check_range substitutes caster pet and adds reach and leeway
 Spell.cpp	CheckRange	6936	SPELL_FAILED_TOO_CLOSE	gap check_min_range only for players	unit_minimum and check_min_range
@@ -64,11 +64,11 @@ Spell.cpp	CheckItems	7216	SPELL_FAILED_DONT_REPORT	gap check_dagger only, Unrepo
 Spell.cpp	CheckItems	7220	SPELL_FAILED_EQUIPPED_ITEM_CLASS_MAINHAND	gap check_dagger only, Unreported	equipment_failure
 Spell.cpp	CheckItems	7225	SPELL_FAILED_EQUIPPED_ITEM_CLASS_OFFHAND	gap check_dagger only, Unreported	equipment_failure
 Spell.cpp	CheckItems	7228	SPELL_FAILED_EQUIPPED_ITEM_CLASS	gap check_dagger only, Unreported	equipment_failure
-Spell.cpp	CheckItems	7243	SPELL_FAILED_REQUIRES_SPELL_FOCUS	gap check_spell_focus only selected summons and events	gap check_spell_focus only selected summons and events
+Spell.cpp	CheckItems	7243	SPELL_FAILED_REQUIRES_SPELL_FOCUS	gap check_spell_focus only selected summons and events	check_spell_focus
 Spell.cpp	CheckItems	7264	SPELL_FAILED_ITEM_NOT_READY	gap item_charges_remain accepts missing template	check_cast_charges
 Spell.cpp	CheckItems	7278	SPELL_FAILED_ITEM_NOT_READY	CastReagents::check MissingReagent	CastReagents::check MissingReagent
 Spell.cpp	CheckItems	7298	SPELL_FAILED_ITEM_GONE	check_tools	check_tools
-Spell.cpp	CheckItems	7312	SPELL_FAILED_BAD_TARGETS	gap product_storage assumes caster	product_recipient, partial for target B
+Spell.cpp	CheckItems	7312	SPELL_FAILED_BAD_TARGETS	gap product_storage assumes caster	product_recipient and target B importer
 Spell.cpp	CheckItems	7321	SPELL_FAILED_DONT_REPORT	check_product_storage attaches equip refusal	check_product_storage attaches equip refusal
 Spell.cpp	CheckItems	7332	SPELL_FAILED_ITEM_GONE	check_item_target Heavy Armor Kit and check_trade_enchant, limited permanent coverage	check_item_target permanent
 Spell.cpp	CheckItems	7335	SPELL_FAILED_LOWLEVEL	check_item_target Heavy Armor Kit and check_trade_enchant, limited permanent coverage	check_item_target permanent and check_trade_enchant
@@ -79,10 +79,10 @@ Spell.cpp	CheckItems	7356	SPELL_FAILED_ITEM_GONE	check_item_target temporary	che
 Spell.cpp	CheckItems	7362	SPELL_FAILED_NOT_TRADEABLE	check_trade_enchant own-only and soulbinding	check_trade_enchant own-only and soulbinding
 Spell.cpp	CheckItems	7367	SPELL_FAILED_ERROR	gap trade_spell uses BadTargets for missing enchant	trade_spell EnchantError
 Spell.cpp	CheckItems	7369	SPELL_FAILED_NOT_TRADEABLE	check_trade_enchant own-only and soulbinding	check_trade_enchant own-only and soulbinding
-Spell.cpp	CheckItems	7379	SPELL_FAILED_CANT_BE_DISENCHANTED	gap loot/item::disenchant and can_disenchant separate route without this reason	gap loot/item::disenchant and can_disenchant separate route without this reason
-Spell.cpp	CheckItems	7383	SPELL_FAILED_CANT_BE_DISENCHANTED	gap loot/item::disenchant and can_disenchant separate route without this reason	gap loot/item::disenchant and can_disenchant separate route without this reason
-Spell.cpp	CheckItems	7387	SPELL_FAILED_CANT_BE_DISENCHANTED	gap loot/item::disenchant and can_disenchant separate route without this reason	gap loot/item::disenchant and can_disenchant separate route without this reason
-Spell.cpp	CheckItems	7391	SPELL_FAILED_CANT_BE_DISENCHANTED	gap loot/item::disenchant and can_disenchant separate route without this reason	gap loot/item::disenchant and can_disenchant separate route without this reason
+Spell.cpp	CheckItems	7379	SPELL_FAILED_CANT_BE_DISENCHANTED	gap loot/item::disenchant and can_disenchant separate route without this reason	native::cast::receive and professions::disenchant
+Spell.cpp	CheckItems	7383	SPELL_FAILED_CANT_BE_DISENCHANTED	gap loot/item::disenchant and can_disenchant separate route without this reason	native::cast::receive and professions::disenchant
+Spell.cpp	CheckItems	7387	SPELL_FAILED_CANT_BE_DISENCHANTED	gap loot/item::disenchant and can_disenchant separate route without this reason	native::cast::receive and professions::disenchant
+Spell.cpp	CheckItems	7391	SPELL_FAILED_CANT_BE_DISENCHANTED	gap loot/item::disenchant and can_disenchant separate route without this reason	native::cast::receive and professions::disenchant
 Spell.cpp	CheckItems	7398	SPELL_FAILED_TARGET_NOT_PLAYER	unreachable after 7106	unreachable after 7106
 Spell.cpp	CheckItems	7403	SPELL_FAILED_EQUIPPED_ITEM	gap check_ranged_weapon rejects wand and reports Unreported	ranged_requirement
 Spell.cpp	CheckItems	7411	SPELL_FAILED_NO_AMMO	gap thrown stack	check_ranged_weapon untraded stack
