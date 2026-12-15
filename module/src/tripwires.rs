@@ -291,6 +291,7 @@ pub(crate) mod character_owned_tripwire {
                 "game_dr_state",
                 "game_extra_attack",
                 "game_melee_attack",
+                "game_spell_victim",
                 "game_taunt_lock",
                 "game_threat",
             ],
@@ -2576,6 +2577,17 @@ mod creature_teardown_architecture_test {
             &[
                 ("module/src/combat/engage.rs", "disengage"),
                 ("module/src/combat/engage.rs", "disengage_with_combat_check"),
+                ("module/src/combat/engage.rs", "delete"),
+                ("module/src/combat/engage.rs", "end_auto_repeat"),
+            ],
+        ),
+        (
+            "game_spell_victim",
+            &[
+                ("module/src/combat/engage.rs", "disengage"),
+                ("module/src/combat/engage.rs", "disengage_with_combat_check"),
+                ("module/src/combat/engage.rs", "delete"),
+                ("module/src/combat/engage.rs", "release_spell_victim"),
             ],
         ),
         (
