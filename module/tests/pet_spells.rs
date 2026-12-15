@@ -2090,3 +2090,31 @@ fn a_silenced_pet_reports_the_prevention_reason_without_paying_or_starting_coold
         .press(button(BITE, ACT_DISABLED), boar)
         .expect("pet can cast after silence ends");
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pet_attack_order_uses_the_owners_war_preference() {
+    let mut hunter = owner("pet-reputation-order");
+    hunter.tame();
+    let boar = hunter.wild_boar();
+    hunter
+        .shard
+        .insert_row("game_faction_template", &[("id", &474), ("faction", &369)]);
+    hunter.shard.insert_row(
+        "game_faction",
+        &[
+            ("faction_id", &369),
+            ("reputation_index", &54),
+            ("reputation_flags_1", &1),
+        ],
+    );
+    hunter.set_faction(boar, 474);
+    let attack = button(COMMAND_ATTACK, ACT_COMMAND);
+    hunter.press(attack, boar).unwrap();
+    assert!(!hunter.attacking());
+    hunter
+        .send(0x125, [54u32.to_le_bytes().as_slice(), &[1]].concat())
+        .unwrap();
+    hunter.press(attack, boar).unwrap();
+    assert!(hunter.attacking());
+}
