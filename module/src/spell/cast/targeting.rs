@@ -4899,9 +4899,9 @@ mod effect_handler_tests {
     #[test]
     fn stoneclaw_is_due_on_the_first_update_in_every_rank() {
         for id in [5728, 6397, 6398, 6399, 10425, 10426] {
-            assert_eq!(super::first_tick_micros(id, 5000, 2000), 5000);
+            assert_eq!(super::first_tick_micros(id, 0, 0, 5000, 2000), 5000);
         }
-        assert_eq!(super::first_tick_micros(6393, 5000, 2000), 2_005_000);
+        assert_eq!(super::first_tick_micros(6393, 0, 0, 5000, 2000), 2_005_000);
     }
 
     #[test]
