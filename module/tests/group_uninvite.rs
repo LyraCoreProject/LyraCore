@@ -82,7 +82,7 @@ fn a_member_kicked_from_a_surviving_group_hears_uninvite_before_destroyed() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn disband_notifies_both_members_before_clearing_their_rosters() {
+fn kicking_the_last_member_clears_both_rosters_without_a_destroy_notification() {
     let realm = start("group-uninvite-disbands");
     const LEADER: u64 = 509_6110;
     const KICKED: u64 = 509_6111;
@@ -96,8 +96,28 @@ fn disband_notifies_both_members_before_clearing_their_rosters() {
         &[&session(LEADER), &KICKED.to_string()],
     );
 
-    assert_eq!(heard(&realm, KICKED), [DISBANDED, DESTROYED]);
-    assert_eq!(heard(&realm, LEADER), [DISBANDED, DESTROYED]);
+    assert_eq!(heard(&realm, KICKED), [DESTROYED]);
+    assert_eq!(heard(&realm, LEADER), [DESTROYED]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn leaving_a_two_member_raid_clears_both_rosters_without_a_destroy_notification() {
+    let realm = start("group-leave-raid-disbands");
+    const LEADER: u64 = 509_6112;
+    const LEAVER: u64 = 509_6113;
+    for guid in [LEADER, LEAVER] {
+        stage(&realm, guid);
+    }
+    realm.assert_call(
+        "debug_stage_meeting_stone_group",
+        &[&LEADER.to_string(), &json!([LEAVER]).to_string(), "true"],
+    );
+
+    realm.assert_call("gw_group_leave", &[&session(LEAVER)]);
+
+    assert_eq!(heard(&realm, LEAVER), [DESTROYED]);
+    assert_eq!(heard(&realm, LEADER), [DESTROYED]);
 }
 
 #[test]

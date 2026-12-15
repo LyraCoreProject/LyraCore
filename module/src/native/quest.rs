@@ -1158,17 +1158,25 @@ pub(super) fn log_id_values(owner: u64, ids: &[(u16, u32)]) -> (u16, Vec<u8>) {
     codec::build_values_update_raw(owner, &changes)
 }
 
-/// vmangos `Group::AddMember`: the joiner and each member see each other's quest ids.
+// Group::AddMember builds both masks from the existing member's nonzero
+// group-only fields, then reads the values from the player being shown.
+fn joiner_log_ids(member: &[(u16, u32)], joiner: &[u32]) -> Vec<(u16, u32)> {
+    member
+        .iter()
+        .map(|&(slot, _)| (slot, joiner[usize::from(slot)]))
+        .collect()
+}
+
 pub(crate) fn party_joined(ctx: &ReducerContext, joiner: u64) {
+    let mut entries = None;
     for mate in group_mates(ctx, joiner) {
-        for (owner, viewer) in [(mate, joiner), (joiner, mate)] {
-            let mut ids = log_ids(ctx, owner);
-            // The Reference Server sends the first slot of an empty log too.
-            if ids.is_empty() {
-                ids.push((0, 0));
-            }
-            send_log_ids(ctx, owner, viewer, &ids);
+        let ids = log_ids(ctx, mate);
+        if ids.is_empty() {
+            continue;
         }
+        send_log_ids(ctx, mate, joiner, &ids);
+        let log = entries.get_or_insert_with(|| crate::quest::quest_log_entries(ctx, joiner));
+        send_log_ids(ctx, joiner, mate, &joiner_log_ids(&ids, log));
     }
 }
 
@@ -1351,6 +1359,17 @@ fn item_batches(
 #[cfg(test)]
 mod tests {
     use super::{item_batches, objective_kind, reputation_crossed, QuestObjective};
+
+    #[test]
+    fn a_party_join_uses_the_existing_members_occupied_quest_slots_in_both_directions() {
+        use super::joiner_log_ids;
+        assert!(joiner_log_ids(&[], &[870]).is_empty());
+        assert_eq!(joiner_log_ids(&[(0, 870)], &[0]), [(0, 0)]);
+        assert_eq!(
+            joiner_log_ids(&[(1, 870), (3, 871)], &[9, 10, 11, 0]),
+            [(1, 10), (3, 0)]
+        );
+    }
 
     #[test]
     fn only_crossing_the_quest_factions_threshold_refreshes_the_log() {
