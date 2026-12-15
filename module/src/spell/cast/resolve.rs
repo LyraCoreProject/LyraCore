@@ -126,6 +126,14 @@ pub(crate) struct LoadedSpell {
 }
 
 impl LoadedSpell {
+    fn dummy_adds_destination(&self) -> bool {
+        use lyracore_shared::spell::taxonomy::admission::DUMMY_CASTER_DEST;
+        self.header.admission_flags & DUMMY_CASTER_DEST != 0
+            // Older imports omit the implicit pair on the final Judgement dummy.
+            || (super::judgement::is_judgement_of_righteousness(&self.header)
+                && self.effects.iter().any(|e| e.kind == E_SCRIPTED && e.effect_index == 2))
+    }
+
     pub(crate) fn load(ctx: &ReducerContext, spell_id: u32) -> Result<Self, String> {
         let header = ctx
             .db
@@ -2176,6 +2184,9 @@ fn launch_cast<'a>(
                             );
                             (dx, dy, height)
                         })
+                    } else if dest.is_none() && spell.dummy_adds_destination() {
+                        crate::pass::unit(ctx, request.caster_guid)
+                            .map(|unit| crate::world::position(ctx, &unit).point())
                     } else {
                         None
                     },
