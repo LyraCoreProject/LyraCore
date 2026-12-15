@@ -173,7 +173,11 @@ pub(super) fn equipped_shield_block(ctx: &ReducerContext, defender: &WorldEntity
 }
 
 pub(crate) fn effective_crit_bp(ctx: &ReducerContext, attacker: &WorldEntity) -> u32 {
-    crit_bp_for_weapon_skill(
+    (effective_crit_percent(ctx, attacker) * 100.0) as u32
+}
+
+pub(super) fn effective_crit_percent(ctx: &ReducerContext, attacker: &WorldEntity) -> f32 {
+    crit_for_weapon_skill(
         ctx,
         attacker,
         crate::skill::effective_weapon_skill(ctx, attacker),
@@ -182,7 +186,11 @@ pub(crate) fn effective_crit_bp(ctx: &ReducerContext, attacker: &WorldEntity) ->
 }
 
 pub(crate) fn effective_ranged_crit_bp(ctx: &ReducerContext, attacker: &WorldEntity) -> u32 {
-    crit_bp_for_weapon_skill(
+    (effective_ranged_crit_percent(ctx, attacker) * 100.0) as u32
+}
+
+pub(super) fn effective_ranged_crit_percent(ctx: &ReducerContext, attacker: &WorldEntity) -> f32 {
+    crit_for_weapon_skill(
         ctx,
         attacker,
         crate::skill::effective_ranged_weapon_skill(ctx, attacker),
@@ -190,19 +198,19 @@ pub(crate) fn effective_ranged_crit_bp(ctx: &ReducerContext, attacker: &WorldEnt
     )
 }
 
-fn crit_bp_for_weapon_skill(
+fn crit_for_weapon_skill(
     ctx: &ReducerContext,
     attacker: &WorldEntity,
     weapon_skill: u32,
     ranged: bool,
-) -> u32 {
+) -> f32 {
     let bonus = crate::spell::bonuses::weapon_crit_bonus(ctx, attacker.guid, ranged)
         + crate::items::equipped_stat_bonus(ctx, attacker.guid, crate::items::EquipStat::Crit);
     if !attacker.is_player() {
-        return (500 + bonus).clamp(0, 10_000) as u32;
+        return (500 + bonus).clamp(0, 10_000) as f32 / 100.0;
     }
     let rate = crate::stats::crit_per_agility_for(ctx, attacker.class(), attacker.level);
-    super::tables::sheet_crit_bp(
+    super::tables::sheet_crit_percent(
         crate::modifiers::effective_stat(ctx, attacker, crate::spell::STAT_AGI),
         attacker.class(),
         attacker.level,
@@ -677,13 +685,10 @@ pub(crate) fn weapon_strike_spell_damage(
         (weapon, strike.bonus, strike.percent)
     };
     let mods = crate::spell::spell_mod(ctx, attacker.guid, crate::spell::SPELLMOD_OP_DAMAGE, spell);
-    let mit_pct = if spell.school_mask == SCHOOL_MASK_PHYSICAL
+    let armor = if spell.school_mask == SCHOOL_MASK_PHYSICAL
         && spell.custom_flags & lyracore_shared::spell_custom::IGNORE_ARMOR == 0
     {
-        armor_mitigation_pct(
-            crate::spell::armor_against(ctx, attacker.guid, target),
-            attacker.level,
-        )
+        crate::spell::armor_against(ctx, attacker.guid, target)
     } else {
         0
     };
@@ -702,7 +707,7 @@ pub(crate) fn weapon_strike_spell_damage(
     } else {
         base
     };
-    armor_mitigated(damage, mit_pct)
+    armor_mitigated(damage, armor, attacker.level)
 }
 
 fn predatory_strikes_pct(ctx: &ReducerContext, unit: &WorldEntity, profile: CombatProfile) -> u32 {
@@ -1450,11 +1455,11 @@ pub(crate) fn roll_ranged_swing(
             blocked,
         };
     }
-    let mit_pct = armor_mitigation_pct(
+    let mitigated = armor_mitigated(
+        pre_mit,
         crate::spell::armor_against(ctx, attacker.guid, target),
         attacker.level,
     );
-    let mitigated = armor_mitigated(pre_mit, mit_pct);
     let blocked = if blocks {
         block_value().min(mitigated)
     } else {

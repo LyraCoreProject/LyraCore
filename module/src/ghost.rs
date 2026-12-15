@@ -210,6 +210,9 @@ fn apply_ghost_form(ctx: &ReducerContext, character: &WorldEntity) {
 }
 
 pub(crate) fn finish_resurrection(ctx: &ReducerContext, guid: u64) {
+    if let Some(character) = ctx.db.game_world_entity().guid().find(guid) {
+        crate::spell::interrupt_casts_on_life_change(ctx, &character);
+    }
     cancel_release(ctx, guid);
     sweep_delete_game_character_death(ctx, guid);
     let auras = ctx
@@ -302,6 +305,7 @@ pub(crate) fn do_repop(ctx: &ReducerContext, guid: u64) -> Result<(), crate::Ref
     crate::native::death::corpse_created(ctx, &corpse);
     crate::creatures::despawn_pets(ctx, guid);
 
+    crate::spell::interrupt_casts_on_life_change(ctx, &player);
     return_to_graveyard(ctx, &player)?;
 
     // Release gives up self-resurrection, but another caster's offer survives.

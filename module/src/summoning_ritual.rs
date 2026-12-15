@@ -14,8 +14,6 @@ use crate::{game_spell, game_spell_effect, game_world_entity, SpellCastEvent, Wo
 
 // vmangos MAX_PLAYER_SUMMON_DELAY.
 pub(crate) const SUMMON_OFFER_MICROS: i64 = 120_000_000;
-// vmangos GetClosePoint: object radius plus target radius, both DEFAULT_WORLD_OBJECT_SIZE here.
-const LANDING_DISTANCE_YD: f32 = 0.388_888_9 * 2.0;
 // Module GameObject states are the inverse of the client's READY and ACTIVE states.
 const PORTAL_READY: u8 = 0;
 const PORTAL_ACTIVE: u8 = 1;
@@ -638,9 +636,7 @@ fn finish(ctx: &ReducerContext, ritual: SummoningRitual, data: &GameObjectRitual
             ..SpellCastEvent::signal_at(ctx, &owner, data.spell_id, SpellCastEventKind::Go)
         },
     );
-    let beside = landing_beside(portal.x, portal.y, portal.orientation);
-    let landing = on_floor(ctx, beside, portal.map_id, portal.instance_id, portal.z);
-    offer(ctx, &owner, ritual.summon_target_guid, landing);
+    offer(ctx, &owner, ritual.summon_target_guid, Some(&portal));
     if let Some(spell) = ctx.db.game_spell().spell_id().find(ritual.spell_id) {
         if !crate::spell::cast::cooldown::activate(ctx, owner.guid, &spell) {
             crate::spell::start_spell_cooldown(ctx, owner.guid, spell.spell_id, spell.cooldown_ms);
@@ -655,27 +651,6 @@ fn finish(ctx: &ReducerContext, ritual: SummoningRitual, data: &GameObjectRitual
     } else {
         end(ctx, ritual);
     }
-}
-
-fn landing_beside(x: f32, y: f32, orientation: f32) -> (f32, f32) {
-    (
-        x + LANDING_DISTANCE_YD * orientation.cos(),
-        y + LANDING_DISTANCE_YD * orientation.sin(),
-    )
-}
-
-fn on_floor(
-    ctx: &ReducerContext,
-    (x, y): (f32, f32),
-    map_id: u32,
-    instance_id: u64,
-    z: f32,
-) -> (f32, f32, f32) {
-    (
-        x,
-        y,
-        crate::terrain::snap_z(ctx, map_id, instance_id, x, y, z),
-    )
 }
 
 /// vmangos `Spell::CheckCast` for SPELL_EFFECT_SUMMON_PLAYER.
@@ -716,18 +691,48 @@ pub(crate) fn summon_to_caster(ctx: &ReducerContext, caster_guid: u64, target_gu
         log::info!("summon of {target_guid} by {caster_guid} refused: {reason:?}");
         return;
     }
-    let at = crate::world::position(ctx, &caster);
-    let beside = landing_beside(at.x, at.y, at.orientation);
-    let landing = on_floor(ctx, beside, caster.map_id, caster.instance_id, at.z);
-    offer(ctx, &caster, target_guid, landing);
+    offer(ctx, &caster, target_guid, None);
+}
+
+// EffectSummonPlayer hides Evil Twin from the summoner. The cast still completes.
+fn suppresses_summon(mut aura_spells: impl Iterator<Item = u32>) -> bool {
+    aura_spells.any(|spell| spell == 23445)
 }
 
 fn offer(
     ctx: &ReducerContext,
     summoner: &WorldEntity,
     target_guid: u64,
-    (x, y, z): (f32, f32, f32),
+    portal: Option<&GameObject>,
 ) {
+    if suppresses_summon(crate::spell::auras_on(ctx, target_guid).map(|aura| aura.spell_id)) {
+        return;
+    }
+    let Some(mut target) = ctx.db.game_world_entity().guid().find(target_guid) else {
+        return;
+    };
+    let (center, at, radius) = match portal {
+        Some(portal) => (
+            portal.guid,
+            crate::world::Position {
+                x: portal.x,
+                y: portal.y,
+                z: portal.z,
+                orientation: portal.orientation,
+            },
+            0.388_888_9, // DEFAULT_WORLD_OBJECT_SIZE
+        ),
+        None => (
+            summoner.guid,
+            crate::world::position(ctx, summoner),
+            crate::combat::reach::bounding_radius(ctx, summoner),
+        ),
+    };
+    // GetClosePoint searches the destination map with the arriving unit's radius.
+    // Only the local snapshot changes. Travel waits for the target's reply.
+    target.map_id = summoner.map_id;
+    target.instance_id = summoner.instance_id;
+    let (x, y, z) = crate::world::near_point(ctx, center, at, radius, &target, 0.0);
     let offers = ctx.db.game_summon_offer();
     offers.target_guid().delete(target_guid);
     let offer = offers.insert(SummonOffer {
@@ -806,7 +811,13 @@ pub(crate) fn character_left(ctx: &ReducerContext, character_guid: u64) {
 
 #[cfg(test)]
 mod tests {
-    use super::{active_offer, landing_beside, Timestamp};
+    use super::{active_offer, Timestamp};
+
+    #[test]
+    fn only_evil_twin_silently_suppresses_the_summon_effect() {
+        assert!(!super::suppresses_summon([23444, 23446].into_iter()));
+        assert!(super::suppresses_summon([23444, 23445, 23446].into_iter()));
+    }
 
     #[test]
     fn unanswered_summons_lapse_and_missing_offers_cannot_start_travel() {
@@ -833,13 +844,5 @@ mod tests {
         let at = [1.0, 2.0, 3.0];
         assert_eq!(super::before_wall(at, [2.0, 2.0, 3.0]), at);
         assert_eq!(super::before_wall(at, [1.0, 6.0, 3.0]), [1.0, 4.5, 3.0]);
-    }
-
-    #[test]
-    fn a_summoned_character_lands_beside_the_object_along_its_facing() {
-        let (x, y) = landing_beside(10.0, 20.0, 0.0);
-        assert!((x - 10.777_778).abs() < 1e-4 && (y - 20.0).abs() < 1e-4);
-        let (x, y) = landing_beside(10.0, 20.0, std::f32::consts::FRAC_PI_2);
-        assert!((x - 10.0).abs() < 1e-4 && (y - 20.777_778).abs() < 1e-4);
     }
 }

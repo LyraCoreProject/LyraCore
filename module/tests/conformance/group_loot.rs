@@ -1018,6 +1018,7 @@ fn a_master_can_give_an_open_chests_item_only_to_an_eligible_looter() {
             ("entry", &CHEST),
             ("type_id", &3),
             ("name", &"Master chest"),
+            ("lock_id", &super::item_loot::OPENING),
             ("data_0", &FIXTURE_JERKY),
         ],
     );
@@ -1047,7 +1048,7 @@ fn a_master_can_give_an_open_chests_item_only_to_an_eligible_looter() {
     ))[0]["guid"]
         .parse()
         .unwrap();
-    request(&mut stage.connection, 0x0b1, chest.to_le_bytes().into());
+    super::item_loot::open_chest(&stage.shard, &mut stage.connection, stage.character, chest);
     let refused = master_give(&mut stage.connection, chest, second);
     assert_loot_error(&refused, chest, 14);
     master_give(&mut stage.connection, chest, stage.character);

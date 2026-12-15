@@ -104,6 +104,20 @@ pub(crate) fn activate_character_regeneration(
         .update(row);
 }
 
+fn interrupts_regeneration(aura: &crate::Aura) -> bool {
+    // A_FLAG carries SPELL_AURA_INTERRUPT_REGEN in p1.
+    aura.eff_kind == A_FLAG && aura.eff_p1 == 94
+}
+
+pub(crate) fn holds_combat(ctx: &ReducerContext, character: &WorldEntity) -> bool {
+    let now = crate::time::now(ctx);
+    character.is_player()
+        && crate::spell::auras_on(ctx, character.guid).any(|aura| {
+            interrupts_regeneration(&aura)
+                && !crate::spell::is_due_for_expiry(aura.eff_kind, aura.expires_at, now)
+        })
+}
+
 #[derive(Default)]
 struct Bonuses {
     mana_per_five: f32,
@@ -165,8 +179,7 @@ impl Bonuses {
                 A_MOD_POWER_REGEN_PCT if aura.eff_p0 == i32::from(ENERGY) => {
                     bonuses.energy_per_tick *= (100.0 + amount) / 100.0;
                 }
-                // A_FLAG carries the source aura id in p1 (SPELL_AURA_INTERRUPT_REGEN).
-                A_FLAG if aura.eff_p1 == 94 => bonuses.interrupt_regen = true,
+                _ if interrupts_regeneration(&aura) => bonuses.interrupt_regen = true,
                 A_TRANSFORM => {
                     transform = transform.max(Some((aura.applied_at, aura.id, aura.spell_id)));
                 }
@@ -251,8 +264,8 @@ pub(super) fn regenerate_characters(ctx: &ReducerContext) {
         };
         row.next_tick_ms = next_tick_after(row.next_tick_ms.min(now), now);
         let bonuses = Bonuses::read(ctx, &e);
-        let in_combat = e.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0
-            || super::is_engaged(ctx, e.guid);
+        // An armed attack can be waiting for its first swing outside combat.
+        let in_combat = e.in_combat();
         let class = (e.unit_bytes_0 >> 8) as u8;
         let before = (e.health, e.power, e.reserve_power, e.hidden_energy);
         bonuses.regenerate_power(&mut e, in_combat);

@@ -363,13 +363,13 @@ pub struct PartyPresence {
 }
 
 pub(super) fn presence(ctx: &ReducerContext, guid: u64, online: bool) {
-    if !online && realm_shard(ctx).is_none() {
-        group::end_invitations(ctx, guid);
-    }
-    if realm_shard(ctx).is_some() {
-        if let Some(character) = facts(ctx, guid, online) {
-            super::fact_report::report_native(ctx, character, true);
+    if realm_shard(ctx).is_none() {
+        if !online {
+            group::leader_presence(ctx, guid, false);
+            group::end_invitations(ctx, guid);
         }
+    } else if let Some(character) = facts(ctx, guid, online) {
+        super::fact_report::report_native(ctx, character, true);
     }
 }
 
@@ -480,6 +480,7 @@ pub(super) fn record_presence(
         .into_iter()
         .collect();
     if presence_changed {
+        group::leader_presence(ctx, guid, online(ctx, guid));
         // Capture the old group above so a repaired disband reaches its mirrors.
         group::restore_membership(ctx, guid);
         if let Some(member) = group::group_of(ctx, guid) {
@@ -860,7 +861,7 @@ pub(super) fn apply_offline_master(
 }
 
 pub(crate) fn remember_reward_corpse(ctx: &ReducerContext, guid: u64) {
-    use crate::corpse::{corpse_guid_for, game_corpse, CORPSE_EXPIRY_MICROS};
+    use crate::corpse::{corpse_expires_at, corpse_guid_for, game_corpse};
     let memberships = ctx.db.game_party_membership();
     let Some(mut member) = memberships.guid().find(guid) else {
         return;
@@ -876,10 +877,7 @@ pub(crate) fn remember_reward_corpse(ctx: &ReducerContext, guid: u64) {
             instance: corpse.instance_id,
             x: corpse.x,
             y: corpse.y,
-            expires: corpse
-                .created_at
-                .to_micros_since_unix_epoch()
-                .saturating_add(CORPSE_EXPIRY_MICROS),
+            expires: corpse_expires_at(corpse.created_at),
         });
     memberships.guid().update(member);
 }

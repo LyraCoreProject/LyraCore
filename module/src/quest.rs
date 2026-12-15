@@ -850,22 +850,47 @@ impl QuestDelivery {
     }
 }
 
-pub(crate) fn recount_deliveries_at_login(ctx: &ReducerContext, guid: u64) {
+// Player::_SaveQuestStatus stores game seconds plus whole remaining seconds.
+// _LoadQuestStatus restarts that many seconds from login. Keep overdue deadlines
+// visible until the first timer pass can notify the returning player.
+fn restored_deadline(deadline: i64, logout: u64, now: i64) -> i64 {
+    const SECOND: i64 = 1_000_000;
+    if deadline <= 0 || logout == 0 {
+        return deadline;
+    }
+    let logout = i64::try_from(logout).unwrap_or(i64::MAX);
+    let remaining = deadline.saturating_sub(logout).max(0) / SECOND;
+    let saved = (logout / SECOND + remaining) * SECOND;
+    if saved <= now {
+        saved.max(1)
+    } else {
+        saved.saturating_add(now.rem_euclid(SECOND))
+    }
+}
+
+pub(crate) fn restore_at_login(ctx: &ReducerContext, guid: u64, logout: u64) {
+    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
     let quests = ctx.db.game_character_quest();
     for mut quest in quests.by_character_active().filter((guid, false, false)) {
+        let deadline = restored_deadline(quest.deadline_micros, logout, now);
         let mut state = QuestDelivery::read(ctx, &quest);
         let mut counts = quest.counts.clone();
-        if recount_deliveries(ctx, guid, quest.quest_entry, &mut counts) {
+        let recounted = recount_deliveries(ctx, guid, quest.quest_entry, &mut counts);
+        if recounted {
             let was_complete = !state.incomplete && objectives_satisfied(ctx, &quest);
             quest.counts = counts;
             state.login(was_complete, objectives_satisfied(ctx, &quest));
-            quests.id().update(quest);
-        } else if !state.displayed.is_empty() {
-            state.displayed.clear();
-        } else {
-            continue;
         }
-        state.save(ctx);
+        if recounted || deadline != quest.deadline_micros {
+            quest.deadline_micros = deadline;
+            quests.id().update(quest);
+        }
+        if recounted || !state.displayed.is_empty() {
+            if !recounted {
+                state.displayed.clear();
+            }
+            state.save(ctx);
+        }
     }
 }
 
@@ -1256,8 +1281,8 @@ fn validate_party_giver(
     giver: &crate::WorldEntity,
 ) -> Result<GiverKind, ActionRefusal> {
     let same_group = match (
-        crate::group::group_of(ctx, player.guid),
-        crate::group::group_of(ctx, giver_guid),
+        crate::group::active_group_of(ctx, player.guid),
+        crate::group::active_group_of(ctx, giver_guid),
     ) {
         (Some(a), Some(b)) => a.group_id == b.group_id,
         _ => false,
@@ -3041,10 +3066,11 @@ fn reward_group(
     reach: impl FnOnce() -> crate::loot::LootRewardReach,
     award: impl Fn(u64),
 ) -> QuestCreditOutcome {
-    match crate::group::group_with_members(ctx, player_guid) {
+    match crate::group::active_membership(ctx, player_guid) {
         Err(_) => return QuestCreditOutcome::Refused,
         Ok(None) => award(player_guid),
-        Ok(Some((_, members))) => {
+        Ok(Some((_, group))) => {
+            let members = crate::group::members_of(ctx, group.group_id);
             let reach = reach();
             let entities = ctx.db.game_world_entity();
             for member in members {
@@ -3080,8 +3106,8 @@ pub(crate) fn group_event_happened(
 }
 
 pub(crate) fn script_group(ctx: &ReducerContext, player: u64) -> Option<Vec<u64>> {
-    Some(match crate::group::group_with_members(ctx, player).ok()? {
-        Some((_, members)) => members
+    Some(match crate::group::active_membership(ctx, player).ok()? {
+        Some((_, group)) => crate::group::members_of(ctx, group.group_id)
             .into_iter()
             .map(|member| member.character_guid)
             .collect(),
@@ -3629,6 +3655,21 @@ mod tests {
         eventai_credit_recipient_set, pick_choice_reward, quest_payout, EventAiQuestCreditContext,
         QuestCreditRecipientPolicy, QuestDelivery, QuestPayout,
     };
+
+    #[test]
+    fn a_timed_quest_reloads_only_whole_seconds_left_at_logout() {
+        use super::restored_deadline;
+        let logout = 10_800_000;
+        let now = 11_300_000;
+        assert_eq!(restored_deadline(0, logout, now), 0);
+        assert_eq!(restored_deadline(11_700_000, 0, now), 11_700_000);
+        assert_eq!(restored_deadline(11_700_000, logout, now), 10_000_000);
+        assert_eq!(restored_deadline(12_800_000, logout, now), 12_300_000);
+        assert_eq!(
+            restored_deadline(12_800_000, logout, 13_000_000),
+            12_000_000
+        );
+    }
 
     #[test]
     fn quest_101_consuming_three_stacks_clears_completion_without_rewriting_item_fields() {

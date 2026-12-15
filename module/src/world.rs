@@ -600,7 +600,7 @@ pub(crate) fn apply_zone_transition(
 }
 
 /// vmangos `HandleZoneUpdateOpcode`: settles the Character in the zone at its position. Movement
-/// alone only does so as the Character enters a grid cell.
+/// alone only does so as the Character crosses a terrain or visibility cell boundary.
 pub(crate) fn refresh_zone(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
     let mut entity = crate::helpers::live_entity(ctx, character_guid)?;
     // A taxi flight tracks its own zones, and keeps a tavern's rest until it lands.
@@ -819,6 +819,7 @@ fn raid_gate(
     map_id: u32,
 ) -> Result<(), crate::actor::ActionRefusal> {
     if crate::instance::raid_entry_refused(ctx, player_guid, map_id) {
+        crate::native::instance::raid_group_required(ctx, player_guid);
         return Err(crate::actor::ActionRefusal::new(
             crate::actor::ActionRefusalKind::Prerequisite,
             "a Raid is required to enter this map",
@@ -830,7 +831,7 @@ fn raid_gate(
 /// Ends the unit's channel, cast, Ground Areas, travelling spells and single-target Auras as it
 /// leaves its partition or the world, as vmangos `Unit::CleanupsBeforeDelete` and
 /// `Unit::RemoveFromWorld` do.
-pub(crate) fn end_spells_before_leaving(ctx: &ReducerContext, unit_guid: u64) {
+pub(crate) fn end_spells_before_leaving(ctx: &ReducerContext, unit_guid: u64, world_port: bool) {
     crate::spell::break_channel(ctx, unit_guid);
     let areas: Vec<crate::GroundArea> = ctx
         .db
@@ -850,7 +851,7 @@ pub(crate) fn end_spells_before_leaving(ctx: &ReducerContext, unit_guid: u64) {
         ctx,
         crate::spell::source_behavior::single_target_auras_across(ctx, unit_guid),
     );
-    crate::spell::break_auras_on_leaving(ctx, unit_guid);
+    crate::spell::break_auras_on_leaving(ctx, unit_guid, world_port);
     crate::spell::charm::left_world(ctx, unit_guid);
 }
 
@@ -879,7 +880,7 @@ fn relocate(
     crate::native::loot::close_window(ctx, player_guid);
     let cross_map = departing.map_id != map_id || destination.is_some();
     if cross_map || departing.instance_id != instance_id {
-        end_spells_before_leaving(ctx, player_guid);
+        end_spells_before_leaving(ctx, player_guid, true);
         crate::battleground::teleporting(ctx, player_guid, map_id, instance_id);
     } else if keep_combat {
         crate::spell::break_channel(ctx, player_guid);
@@ -910,9 +911,8 @@ fn relocate(
 
     let destination_area = crate::terrain::area_at(ctx, map_id, x, y);
 
-    let port_pet = changes_partition
-        && (lyracore_shared::battleground::kind_of_map(e.map_id).is_some()
-            || lyracore_shared::battleground::kind_of_map(map_id).is_some());
+    // Player::TeleportTo temporarily unsummons the current pet on every far port.
+    let port_pet = cross_map || changes_partition;
     if port_pet {
         crate::battleground::port_pet(ctx, player_guid);
     }
@@ -939,6 +939,8 @@ fn relocate(
         e.instance_id = instance_id;
         if changes_partition {
             crate::instance::record_visit(ctx, &e);
+        } else {
+            crate::trade::check_trade_distance(ctx, &e);
         }
         if let Some(area) = &destination_area {
             e.zone_id = crate::terrain::zone_of(area);
@@ -1128,7 +1130,6 @@ fn apply_movement(
     }
 
     let (old_x, old_y, old_z) = (mover.x, mover.y, mover.z);
-    let (old_gx, old_gy) = (mover.grid_x, mover.grid_y);
     let old_move_ms = mover.last_move_ms;
     let (old_flags, old_resting, old_health) = (mover.movement_flags, mover.resting, mover.health);
     let old_pvp_state = (mover.unit_flags, mover.player_flags);
@@ -1150,7 +1151,6 @@ fn apply_movement(
     );
     let [x, y, z, o] = carried.unwrap_or(reported);
     let crossing = mover.place(x, y, z, clock);
-    let (grid_x, grid_y) = (mover.grid_x, mover.grid_y);
     mover.orientation = o;
     mover.movement_flags = movement_flags::corrected(movement.flags());
     crate::native::movement_orders::remember(
@@ -1175,15 +1175,11 @@ fn apply_movement(
             crate::rest::check_rest_state(ctx, &mut mover, area.as_ref());
         }
     }
-    if (x, y, z) != (old_x, old_y, old_z)
+    let relocated = (x, y, z) != (old_x, old_y, old_z);
+    let check_environment = relocated
         || old_flags != mover.movement_flags
         || move_time_ms / 1000 != old_move_ms / 1000
-        || old_move_ms == 0
-    {
-        crate::breath::update_environment(ctx, &mover);
-    }
-    let area_check_due =
-        mover.is_player() && crate::mount::place_check_is_due(old_move_ms, move_time_ms);
+        || old_move_ms == 0;
     let drift_sq = (x - old_x).powi(2) + (y - old_y).powi(2) + (z - old_z).powi(2);
     let delta = MovementDelta {
         opcode,
@@ -1210,7 +1206,7 @@ fn apply_movement(
     let mover = if spline_done
         || snapshot_needs_persist(
             opcode,
-            grid_x != old_gx || grid_y != old_gy,
+            crossing.changed(),
             mover.movement_flags != old_flags,
             in_void
                 || rose
@@ -1224,6 +1220,11 @@ fn apply_movement(
     } else {
         mover
     };
+    // Water interrupts can dismount or change form. Publish the movement snapshot first
+    // so it cannot overwrite the new display and speed projected by aura removal.
+    if check_environment {
+        crate::breath::update_environment(ctx, &mover);
+    }
     // Releasing corpse loot clears UNIT_FLAG_LOOTING on the stored entity.
     if mover.is_player() && mover.movement_flags & movement_flags::MASK_MOVING != 0 {
         crate::native::loot::close_on_move(ctx, mover_guid);
@@ -1242,7 +1243,8 @@ fn apply_movement(
     }
 
     // Aura changes project onto the stored entity, so apply them after the snapshot write.
-    if area_check_due {
+    if mover.is_player() && relocated {
+        crate::trade::check_trade_distance(ctx, &mover);
         crate::mount::check_area_auras(ctx, mover_guid, map_id, [x, y, z], false);
     }
 
@@ -1730,16 +1732,29 @@ mod tests {
 
     #[test]
     fn fall_damage_curve() {
-        assert_eq!(fall_damage(14.56, 1_000, 0, 1.0), 0);
-        assert_eq!(fall_damage(14.57, 1_000, 0, 1.0), 19);
-        assert_eq!(fall_damage(21.7, 100, 0, 1.0), 14);
-        assert_eq!(fall_damage(21.7, 1_000, 0, 1.0), 148);
-        assert_eq!(fall_damage(21.7, 100, 17, 1.0), 0);
-        assert_eq!(fall_damage(38.6, 100, 0, 1.0), 45);
-        assert_eq!(fall_damage(38.6, 100, 17, 1.0), 14);
-        // Apply physical damage modifiers before truncation and the maximum-health cap.
-        assert_eq!(fall_damage(100.0, 100, 0, 0.5), 77);
-        assert_eq!(fall_damage(100.0, 100, 0, 1.0), 100);
+        // Player.cpp:20815-20865. Gate the original height before safe fall,
+        // then apply physical modifiers before truncation and the health cap.
+        for (yards, hp, safe, physical, expected) in [
+            (14.56, 1000, 0, 1.0, 0),
+            (14.57, 1000, 0, 1.0, 19),
+            (21.7, 100, 0, 1.0, 14),
+            (21.7, 1000, 0, 1.0, 148),
+            (21.7, 100, 17, 1.0, 0),
+            (30.47, 10000, 17, 1.0, 0),
+            (30.49, 10000, 17, 1.0, 2),
+            (38.6, 100, 0, 1.0, 45),
+            (38.6, 100, 17, 1.0, 14),
+            (69.03, 1000, 0, 1.0, 999),
+            (69.04, 1000, 0, 1.0, 1000),
+            (100.0, 100, 0, 0.5, 77),
+            (100.0, 100, 0, 1.0, 100),
+        ] {
+            assert_eq!(
+                fall_damage(yards, hp, safe, physical),
+                expected,
+                "fall of {yards} yards"
+            );
+        }
     }
 
     #[test]

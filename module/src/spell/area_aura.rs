@@ -617,27 +617,95 @@ fn strength(ctx: &ReducerContext, spell: &Spell) -> (u8, u8) {
     )
 }
 
+// SpellMgr::SelectAuraRankForLevel considers friendly targeted Auras and party Auras.
+// An ordinary heal or a self-only Aura keeps the rank the caster chose.
+pub(crate) fn selects_buff_rank(spell: &crate::spell::LoadedSpell) -> bool {
+    use lyracore_shared::spell::taxonomy::{
+        KIND_AURA_BIT, T_AREA_ALLY, T_CHAIN_ALLY, T_PARTY_AREA, T_RAID_AREA, T_TARGET_ALLY,
+        T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
+    };
+    !spell.header.negative()
+        && spell.header.attributes & SPELL_ATTR_PASSIVE == 0
+        && (reach_of(&spell.header) == Some(Reach::Party)
+            || spell.effects.iter().any(|effect| {
+                effect.kind & KIND_AURA_BIT != 0
+                    && matches!(
+                        effect.target,
+                        T_TARGET_ALLY
+                            | T_AREA_ALLY
+                            | T_CHAIN_ALLY
+                            | T_PARTY_AREA
+                            | T_RAID_AREA
+                            | T_TARGET_SUBGROUP
+                            | T_TARGET_GROUP_CLASS
+                    )
+            }))
+}
+
 /// vmangos `SelectAuraRankForLevel`: the highest rank at most ten levels above `level`, or none.
-fn rank_for_level(ctx: &ReducerContext, spell: &Spell, level: u32) -> Option<Spell> {
-    let fits = |rank: &Spell| level + 10 >= u32::from(rank.spell_level);
-    let chains = ctx.db.game_spell_chain();
-    if fits(spell)
+pub(crate) fn rank_for_level(ctx: &ReducerContext, spell: &Spell, level: u32) -> Option<Spell> {
+    if level + 10 >= u32::from(spell.spell_level)
         || spell.attributes & SPELL_ATTR_PASSIVE != 0
         || spell.negative()
-        || chains.spell_id().find(spell.spell_id).is_none()
     {
         return Some(spell.clone());
     }
-    let mut rank_id = spell.spell_id;
-    while rank_id != 0 {
-        let rank = ctx.db.game_spell().spell_id().find(rank_id)?;
-        if fits(&rank) {
-            return Some(rank);
+    let chains = ctx.db.game_spell_chain();
+    let rank = crate::spell::stacking::rank_of(ctx, spell.spell_id);
+    fitting_rank(spell, level, rank, |id| {
+        let prev = chains.spell_id().find(id)?.prev_spell;
+        ctx.db.game_spell().spell_id().find(prev)
+    })
+}
+
+fn fitting_rank(
+    spell: &Spell,
+    level: u32,
+    rank: u8,
+    previous: impl Fn(u32) -> Option<Spell>,
+) -> Option<Spell> {
+    if rank == 0 || level + 10 >= u32::from(spell.spell_level) {
+        return Some(spell.clone());
+    }
+    let mut id = spell.spell_id;
+    for _ in 1..rank {
+        let lower = previous(id)?;
+        if level + 10 >= u32::from(lower.spell_level) {
+            return Some(lower);
         }
-        rank_id = chains
-            .spell_id()
-            .find(rank_id)
-            .map_or(0, |chain| chain.prev_spell);
+        id = lower.spell_id;
     }
     None
+}
+
+#[test]
+fn friendly_buffs_choose_the_highest_fitting_predecessor_or_refuse_below_rank_one() {
+    use crate::spell::{LoadedSpell, A_MOD_STAT, E_HEAL, T_SELF, T_TARGET_ALLY};
+    let rank = |id: u32| Spell {
+        spell_level: (id * 10 + 5) as u8,
+        ..Spell::blank(id, "Buff")
+    };
+    let chosen = |level, count| {
+        fitting_rank(&rank(3), level, count, |id| Some(rank(id - 1))).map(|spell| spell.spell_id)
+    };
+    assert_eq!(chosen(25, 3), Some(3));
+    assert_eq!(chosen(24, 3), Some(2));
+    assert_eq!(chosen(5, 3), Some(1));
+    assert_eq!(chosen(4, 3), None);
+    assert_eq!(chosen(4, 0), Some(3));
+    let mut spell = LoadedSpell {
+        header: rank(3),
+        effects: vec![crate::SpellEffect::blank(3, 0)],
+    };
+    spell.effects[0].target = T_TARGET_ALLY;
+    spell.effects[0].kind = E_HEAL;
+    assert!(!selects_buff_rank(&spell));
+    spell.effects[0].kind = A_MOD_STAT;
+    assert!(selects_buff_rank(&spell));
+    spell.effects[0].target = T_SELF;
+    assert!(!selects_buff_rank(&spell));
+    spell.header.cast_flags |= CAST_FLAG_AREA_AURA;
+    assert!(selects_buff_rank(&spell));
+    spell.header.attributes |= SPELL_ATTR_PASSIVE;
+    assert!(!selects_buff_rank(&spell));
 }

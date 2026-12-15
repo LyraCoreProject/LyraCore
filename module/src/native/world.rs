@@ -425,6 +425,8 @@ pub(super) fn enter_character(
     } else {
         entry
     };
+    // Resolve the latest Realm membership before checking the saved dungeon bind.
+    super::realm_party::restore(ctx, guid);
     // A reaped Instance sends the Character to a map this Shard may not own.
     let reaped =
         super::instance_shard::return_from_reaped(ctx, &connection, guid, entry, teleport_counter)?;
@@ -444,7 +446,6 @@ pub(super) fn enter_character(
     if let Some(previous) = ctx.db.game_native_player().account_id().find(account_id) {
         super::disconnect(ctx, previous.connection_id);
     }
-    super::realm_party::restore(ctx, guid);
     let opening = crate::character::apply_player_login(ctx, &account, guid, entry)?;
     if redirect {
         crate::pvp::landed(ctx, guid);

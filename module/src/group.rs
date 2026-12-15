@@ -1868,7 +1868,7 @@ fn remove_slot(ctx: &ReducerContext, m: GroupMember, departure: Departure) {
         &remaining,
         character_guid,
         group.as_ref().map_or(0, |g| g.leader_guid),
-        |guid| member_online(ctx, guid),
+        |guid| available_to_lead(ctx, group_id, guid),
     ) {
         None => {
             disband(ctx, group_id, &remaining, Some(character_guid));
@@ -1918,6 +1918,24 @@ pub(crate) fn member_online(ctx: &ReducerContext, guid: u64) -> bool {
     } else {
         is_online(ctx, guid, Online::SessionOrBody)
     }
+}
+
+// Group::_chooseLeader requires Player::GetGroup() == this. A battleground
+// temporarily replaces the player's regular group without removing their slot.
+fn candidate_matches(group_id: u64, active: Option<u64>, reported_battle: bool) -> bool {
+    !reported_battle && active == Some(group_id)
+}
+
+fn available_to_lead(ctx: &ReducerContext, group_id: u64, guid: u64) -> bool {
+    if !member_online(ctx, guid) {
+        return false;
+    }
+    candidate_matches(
+        group_id,
+        active_group_of(ctx, guid).map(|m| m.group_id),
+        crate::peer::world_shard(ctx).is_some()
+            && crate::native::member_stats::in_battle_raid(ctx, guid),
+    )
 }
 
 fn online_successor(
@@ -2580,6 +2598,58 @@ fn replacement_due(since: i64, now: i64) -> bool {
     now.saturating_sub(since) >= 300_000_000
 }
 
+fn absence_since(previous: Option<i64>, online: bool, now: i64) -> Option<i64> {
+    if online {
+        None
+    } else {
+        Some(previous.unwrap_or(now))
+    }
+}
+
+// Group::UpdatePlayerOnlineStatus records the transition even if the leader
+// logs back in and out before the next maintenance pass.
+pub(crate) fn leader_presence(ctx: &ReducerContext, guid: u64, online: bool) {
+    let Some(member) = group_of(ctx, guid) else {
+        return;
+    };
+    let id = member.group_id;
+    if !ctx
+        .db
+        .game_group()
+        .group_id()
+        .find(id)
+        .is_some_and(|g| g.leader_guid == guid)
+    {
+        return;
+    }
+    let absences = ctx.db.game_group_leader_absence();
+    let previous = absences
+        .group_id()
+        .find(id)
+        .filter(|r| r.leader == guid)
+        .map(|r| r.since);
+    let since = absence_since(
+        previous,
+        online,
+        crate::time::now(ctx).to_micros_since_unix_epoch(),
+    );
+    if since != previous {
+        absences.group_id().delete(id);
+        if let Some(since) = since {
+            absences.insert(LeaderAbsence {
+                group_id: id,
+                leader: guid,
+                since,
+            });
+        }
+    }
+}
+
+fn tracks_leader(kind: GroupKind, has_persistent_slots: impl FnOnce() -> bool) -> bool {
+    // Group::UpdateOfflineLeader skips BG raids. Their members live in battle seats.
+    kind != GroupKind::Raid || has_persistent_slots()
+}
+
 fn replace_absent_leaders(ctx: &ReducerContext) {
     // A World mirror only applies the Realm's decision.
     if crate::peer::realm_shard(ctx).is_some() {
@@ -2590,6 +2660,16 @@ fn replace_absent_leaders(ctx: &ReducerContext) {
     let realm = crate::peer::world_shard(ctx).is_some();
     for group in ctx.db.game_group().iter() {
         let id = group.group_id;
+        if !tracks_leader(group_kind_of(&group), || {
+            ctx.db
+                .game_group_member()
+                .by_group()
+                .filter(id)
+                .next()
+                .is_some()
+        }) {
+            continue;
+        }
         let leader = group.leader_guid;
         let old = absences.group_id().find(id);
         if member_online(ctx, leader) {
@@ -2614,7 +2694,7 @@ fn replace_absent_leaders(ctx: &ReducerContext) {
         }
         let members = members_of(ctx, id);
         let Some(target) = online_successor(group_kind_of(&group), &members, leader, |guid| {
-            member_online(ctx, guid)
+            available_to_lead(ctx, id, guid)
         }) else {
             continue;
         };
@@ -2729,6 +2809,40 @@ mod tests {
             leader_after_removal(party, &[row(9, 20), row(5, 90)], 10, 10),
             Some(90)
         );
+    }
+
+    #[test]
+    fn reconnecting_between_sweeps_restarts_the_full_leader_grace_period() {
+        let first = absence_since(None, false, 0);
+        assert_eq!(absence_since(first, false, 5), first);
+        let back = absence_since(first, true, 299_000_000);
+        assert_eq!(back, None);
+        let next = absence_since(back, false, 299_500_000).unwrap();
+        assert!(!replacement_due(next, 300_000_000));
+        assert!(replacement_due(next, 599_500_000));
+    }
+
+    #[test]
+    fn only_persistent_raids_replace_an_absent_leader_on_the_timer() {
+        assert!(tracks_leader(GroupKind::Party, || panic!()));
+        assert!(tracks_leader(GroupKind::Raid, || true));
+        assert!(!tracks_leader(GroupKind::Raid, || false));
+    }
+
+    #[test]
+    fn an_assistant_in_another_active_raid_does_not_block_succession() {
+        let rows = [
+            member_row(1, 10, false),
+            member_row(2, 20, true),
+            member_row(3, 30, false),
+        ];
+        for (active, battle, expected) in [(7, false, 20), (8, false, 30), (7, true, 30)] {
+            assert_eq!(
+                online_successor(GroupKind::Raid, &rows, 10, |guid| guid != 20
+                    || candidate_matches(7, Some(active), battle)),
+                Some(expected)
+            );
+        }
     }
 
     #[test]

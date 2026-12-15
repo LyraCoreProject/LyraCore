@@ -9,6 +9,8 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["instance_reset"]
 prerequisites = []
 tests = [
+    { path = "module/tests/raid_lockout.rs", function = "a_character_that_logs_in_inside_a_saved_run_takes_its_lockout", rung = "durable_module" },
+    { path = "module/src/instance.rs", function = "login_checks_the_saved_run_after_the_party_changes", rung = "unit" },
     { path = "module/src/instance.rs", function = "a_reset_waits_for_the_departing_characters_pet_before_reaping", rung = "unit" },
     { path = "module/src/instance.rs", function = "solo_reset_skips_the_current_map_but_keeps_other_bindings", rung = "unit" },
     { path = "module/src/native/teleport.rs", function = "stockade_crossings_cancel_combat_once_before_transfer_pending", rung = "unit" },
@@ -30,4 +32,3 @@ id = "moved_member_counts_online"
 result = "A Group member whose World Session a cross-Shard Transfer has moved counts as online once the Character directory names the destination, before it is in the world there, so a reset is not refused with INSTANCERESET_FAIL_OFFLINE. A member loading into the dungeon still makes the reset fail with INSTANCERESET_FAIL_GENERAL. A member who disconnects inside the dungeon after that Transfer counts as online until its offline report or World Session close from the Instance Shard reaches the Realm Shard, so a reset sent in that time succeeds. The Reference Server counts a member offline whenever it is not in the world. Package Characters have no World Session and keep the Reference result."
 reason = "The Realm Shard hears that the member is in the world only after its client is. Counting the moved World Session online keeps a reset sent right after the member's arrival from being refused; occupancy still protects the dungeon while a member loads into it."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
-
