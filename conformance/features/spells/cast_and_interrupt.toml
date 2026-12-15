@@ -2419,3 +2419,15 @@ rung = "durable_module"
 path = "module/tests/conformance/cast_rules.rs"
 function = "family_and_aura_target_refusals_leave_no_launch_or_aura"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Run 49524061464 accepted a ranged attack power attacker bonus on the caster. Verify the friendly refusal and the following mana leech refusal in family_and_aura_target_refusals_leave_no_launch_or_aura."
+path = "module/src/spell/cast/rules.rs"
+symbol = "aura_target"
+evidence = "vmangos d9173eca Spell.cpp:6394-6416, Unit.cpp:4434-4437 and Object.cpp:3608-3612"
+
+[[known_gaps]]
+description = "Run 49524061464 stopped before proving the one-second natural channel reset and its cancellation on recast. Verify an_expired_channel_resets_after_one_second_unless_recast with bounded scheduler steps."
+path = "module/src/native/aura.rs"
+symbol = "finish_channel"
+evidence = "vmangos d9173eca Spell.cpp:4804-4824,8341-8357 and Unit.cpp:10747-10754"
