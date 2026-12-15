@@ -59,9 +59,61 @@ fn player_roots(db: &Connection, data: &Path) -> BTreeSet<u32> {
     ids
 }
 
-fn reviewed() -> BTreeSet<String> {
+fn world_roots(db: &Connection, _: &Path) -> BTreeSet<u32> {
+    use lyracore_shared::eventai::ScriptTable;
+    use rusqlite::types::ValueRef;
+
+    // Include dormant lists and scripts. This checks potential casts independently
+    // of whether a particular map, spawn or event is currently active.
+    let mut ids = BTreeSet::new();
+    let queries = [
+        "SELECT spellId_1,spellId_2,spellId_3,spellId_4,spellId_5,spellId_6,spellId_7,spellId_8 FROM creature_spells",
+        "SELECT spawn_spell_id,totem_spell_id,auras FROM creature_template AS c WHERE patch=(SELECT max(patch) FROM creature_template WHERE entry=c.entry AND patch<=10)",
+        "SELECT auras FROM creature_addon AS a WHERE patch=(SELECT max(patch) FROM creature_addon WHERE guid=a.guid AND patch<=10)",
+        "SELECT CASE type WHEN 6 THEN data3 WHEN 10 THEN data10 WHEN 18 THEN data1 WHEN 22 THEN data0 END,
+                CASE type WHEN 18 THEN data2 END FROM gameobject_template AS g WHERE patch=(SELECT max(patch) FROM gameobject_template WHERE entry=g.entry AND patch<=10)",
+    ];
+    for sql in queries {
+        let mut query = db.prepare(sql).unwrap();
+        let columns = query.column_count();
+        let mut rows = query.query([]).unwrap();
+        while let Some(row) = rows.next().unwrap() {
+            for col in 0..columns {
+                match row.get_ref(col).unwrap() {
+                    ValueRef::Null => (),
+                    ValueRef::Integer(n) => ids.extend(u32::try_from(n)),
+                    ValueRef::Text(auras) => {
+                        for id in std::str::from_utf8(auras).unwrap().split_whitespace() {
+                            ids.insert(id.parse::<u32>().unwrap());
+                        }
+                    }
+                    value => panic!("unexpected spell reference {value:?}"),
+                }
+            }
+        }
+    }
+    for table in std::iter::once("creature_ai_scripts")
+        .chain(ScriptTable::ALL.map(ScriptTable::source_table))
+    {
+        let mut query = db
+            .prepare(&format!(
+                "SELECT datalong FROM {table} WHERE command=15 AND datalong>0"
+            ))
+            .unwrap();
+        ids.extend(
+            query
+                .query_map([], |row| row.get::<_, u32>(0))
+                .unwrap()
+                .map(Result::unwrap),
+        );
+    }
+    ids.remove(&0);
+    ids
+}
+
+fn reviewed(routes: &str) -> BTreeSet<String> {
     let mut approved = BTreeSet::new();
-    for line in include_str!("player_spell_routes.txt").lines() {
+    for line in routes.lines() {
         let mut fields = line.splitn(3, '\t');
         let kind = fields.next().unwrap();
         let reason = fields.next().unwrap();
@@ -76,12 +128,22 @@ fn reviewed() -> BTreeSet<String> {
 #[test]
 #[ignore = "requires LYRACORE_VMANGOS_SQLITE and LYRACORE_TEST_DBC"]
 fn player_spell_slots_have_a_handler_or_a_reviewed_route() {
+    check_routes(player_roots, include_str!("player_spell_routes.txt"));
+}
+
+#[test]
+#[ignore = "requires LYRACORE_VMANGOS_SQLITE and LYRACORE_TEST_DBC"]
+fn world_spell_slots_have_a_handler_or_a_reviewed_route() {
+    check_routes(world_roots, include_str!("world_spell_routes.txt"));
+}
+
+fn check_routes(roots: fn(&Connection, &Path) -> BTreeSet<u32>, routes: &str) {
     let path = std::env::var("LYRACORE_VMANGOS_SQLITE").unwrap();
     let data = std::env::var("LYRACORE_TEST_DBC").unwrap();
     let data = Path::new(&data);
     let source = WorldSource::open(Path::new(&path)).unwrap();
     let db = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-    let mut player = player_roots(&db, data);
+    let mut reachable = roots(&db, data);
     let (spells, _) = crate::vmangos_spell::read(&source).unwrap();
     let tables = open_spell_tables(data, spells).unwrap();
     let (rows, _, _) = derive_spell_rows(&tables, &[], &[]).unwrap();
@@ -103,18 +165,18 @@ fn player_spell_slots_have_a_handler_or_a_reviewed_route() {
     for &(parent, child) in &rows.follow_ups {
         children.entry(parent).or_default().push(child);
     }
-    let mut todo: Vec<_> = player.iter().copied().collect();
+    let mut todo: Vec<_> = reachable.iter().copied().collect();
     while let Some(id) = todo.pop() {
         for &child in children.get(&id).into_iter().flatten() {
-            if child != 0 && player.insert(child) {
+            if child != 0 && reachable.insert(child) {
                 todo.push(child);
             }
         }
     }
 
-    let mut approved = reviewed();
+    let mut approved = reviewed(routes);
     let mut missing = Vec::new();
-    for spell in tables.spells.iter().filter(|s| player.contains(&s.id)) {
+    for spell in tables.spells.iter().filter(|s| reachable.contains(&s.id)) {
         for (slot, &effect) in spell.effect.iter().enumerate() {
             if effect == 0 {
                 continue;
@@ -139,6 +201,6 @@ fn player_spell_slots_have_a_handler_or_a_reviewed_route() {
     }
     assert!(
         missing.is_empty() && approved.is_empty(),
-        "Unreviewed player spell slots {missing:?}, stale exceptions {approved:?}"
+        "Unreviewed reachable spell slots {missing:?}, stale exceptions {approved:?}"
     );
 }
