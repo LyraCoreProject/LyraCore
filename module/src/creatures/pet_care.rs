@@ -438,22 +438,35 @@ fn change_happiness(ctx: &ReducerContext, pet_guid: u64, delta: i32) -> Option<u
     Some(changed)
 }
 
-pub(crate) fn on_pet_death(ctx: &ReducerContext, pet_guid: u64) {
+pub(crate) fn on_pet_death(ctx: &ReducerContext, pet_guid: u64) -> bool {
+    use lyracore_shared::constants::unit_flags;
     let Some(kind) = ctx.db.game_live_pet_kind().pet_guid().find(pet_guid) else {
-        return;
+        return false;
     };
-    let live = ctx.db.game_world_entity().guid().find(pet_guid);
-    if let Some(live) = &live {
-        super::pet::remember_corpse(ctx, live, kind.hunter_pet_id);
-    }
+    let Some(mut live) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(pet_guid)
+        .filter(super::pet_power::is_character_pet)
+    else {
+        return false;
+    };
+    super::leg::stop(ctx, &mut live);
+    live.dead = true;
+    live.health = 0;
+    live.dynamic_flags = 0;
+    live.unit_flags = (live.unit_flags & !unit_flags::SKINNABLE) | unit_flags::STUNNED;
+    let live = live.update(ctx);
+    crate::spell::do_cancel_cast(ctx, pet_guid, 0);
+    super::pet_spell::stop_autocast(ctx, pet_guid);
+    super::pet::remember_corpse(ctx, &live, kind.hunter_pet_id);
     if kind.hunter_pet_id == 0 {
-        return;
+        return true;
     }
     if let Some(mut pet) = ctx.db.game_hunter_pet().pet_id().find(kind.hunter_pet_id) {
-        if let Some(live) = &live {
-            super::hunter_pet_aura::save(ctx, pet.pet_id, live, true);
-        }
-        let in_battleground = live.is_some_and(|live| BATTLEGROUND_MAPS.contains(&live.map_id));
+        super::hunter_pet_aura::save(ctx, pet.pet_id, &live, true);
+        let in_battleground = BATTLEGROUND_MAPS.contains(&live.map_id);
         if !in_battleground {
             pet.happiness = pet.happiness.saturating_sub(HAPPINESS_BAND);
         }
@@ -461,6 +474,7 @@ pub(crate) fn on_pet_death(ctx: &ReducerContext, pet_guid: u64) {
         ctx.db.game_hunter_pet().pet_id().update(pet.clone());
         super::publish_hunter_pet_protocol(ctx, &pet, pet_guid);
     }
+    true
 }
 
 #[cfg(test)]

@@ -417,7 +417,7 @@ pub fn live_pet_guid(shard: &Standalone, owner: u64) -> Option<u64> {
     use lyracore_shared::guid;
     shard
         .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE owner_guid = {owner}"
+            "SELECT guid FROM game_world_entity WHERE owner_guid = {owner} AND dead = false"
         ))
         .iter()
         .map(|row| number::<u64>(row, "guid"))

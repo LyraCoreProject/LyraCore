@@ -4173,6 +4173,15 @@ fn apply_character_effect(
     match e.kind {
         E_RESURRECT => {
             if let Some(t) = ctx.db.game_world_entity().guid().find(target_guid) {
+                if t.dead && !t.is_player() && e.p0_kind == P_FLAT_MANA {
+                    crate::creatures::hunter_pet::resurrect_pet(
+                        ctx,
+                        t,
+                        caster_guid,
+                        points.max(1) as u32,
+                    );
+                    return EffectHit::none();
+                }
                 if t.dead && t.is_player() {
                     let caster_name = ctx
                         .db

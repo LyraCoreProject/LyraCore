@@ -2,7 +2,6 @@ use lyracore_shared::constants::unit_flags::PLAYER_CONTROLLED;
 use lyracore_shared::spell::taxonomy::{E_REVIVE_PET, E_SUMMON_PET, E_TAME_CREATURE};
 use spacetimedb::{reducer, table, ReducerContext, Table, TimeDuration, Timestamp};
 
-use super::pet::game_pet_command;
 use crate::spell::{CastGateRefusal, CastRefusalReason};
 use crate::{
     game_aura, game_creature_family, game_creature_spawn, game_creature_template, game_spell,
@@ -468,7 +467,7 @@ fn forget_hunter_pet(ctx: &ReducerContext, owner_guid: u64) {
         super::hunter_pet_aura::forget(ctx, pet.pet_id);
         super::pet_spell::forget_hunter_pet(ctx, owner_guid, pet.pet_id);
     }
-    ctx.db.game_pet_command().owner_guid().delete(owner_guid);
+    super::pet::forget_orders(ctx, owner_guid);
 }
 
 /// The tame Gate; vmangos `Spell::CheckTamingSpell` reports its reason before the cast result.
@@ -614,7 +613,7 @@ fn check_call(live_pet_out: bool, durable: Option<PetPresence>) -> Result<(), Pe
     }
 }
 
-// LyraCore removes a pet at death, so a live pet is never a corpse that Revive Pet could replace.
+// A retained corpse is not a living pet competing for this slot.
 fn check_revive(live_pet_out: bool, durable: Option<PetPresence>) -> Result<(), PetSummonRefusal> {
     if live_pet_out {
         return Err(PetSummonRefusal::AnotherPetOut);
@@ -701,6 +700,8 @@ pub(crate) fn check_pet_gates(
     }
     if has_effect(E_REVIVE_PET) {
         validate_revive_pet(ctx, caster)?;
+        // Spell::CheckCast dismisses the corpse even if Revive Pet is interrupted.
+        super::pet::retire_corpse(ctx, caster.guid);
     }
     if effects.iter().any(is_call_pet) {
         validate_call_pet(ctx, caster)?;
@@ -762,6 +763,72 @@ fn validate_revive_pet(ctx: &ReducerContext, caster: &WorldEntity) -> Result<(),
         live_pet_out,
         durable.map(|pet| PetPresence::of(pet.presence)),
     )
+}
+
+/// EffectResurrectNew revives the corpse in place with its original GUID.
+/// EffectSummonDeadPet instead loads the saved Hunter pet beside the owner.
+pub(crate) fn resurrect_pet(
+    ctx: &ReducerContext,
+    mut pet: WorldEntity,
+    caster_guid: u64,
+    health: u32,
+) {
+    use lyracore_shared::constants::unit_flags;
+    if !pet.dead
+        || !super::pet_power::is_character_pet(&pet)
+        || super::pet::last_pet_guid(ctx, pet.owner_guid) != pet.guid
+    {
+        return;
+    }
+    let entities = ctx.db.game_world_entity();
+    let Some(owner) = entities.guid().find(pet.owner_guid) else {
+        return;
+    };
+    let Some(corpse) = super::pet::corpse(ctx, &owner) else {
+        return;
+    };
+    let Some(caster) = entities
+        .guid()
+        .find(caster_guid)
+        .filter(|caster| crate::helpers::in_same_partition(caster, pet.map_id, pet.instance_id))
+    else {
+        return;
+    };
+    if corpse.hunter_pet_id != 0 {
+        let Some(mut saved) = hunter_pet_for_owner(ctx, owner.guid).filter(|saved| {
+            saved.pet_id == corpse.hunter_pet_id
+                && PetPresence::of(saved.presence) == PetPresence::Dead
+        }) else {
+            return;
+        };
+        saved.care_updated_at = crate::time::now(ctx);
+        saved.loyalty_updated_at = saved.care_updated_at;
+        saved.presence = PetPresence::Out.code();
+        saved.saved_health = 0;
+        let saved = ctx.db.game_hunter_pet().pet_id().update(saved);
+        publish_hunter_pet_protocol(ctx, &saved, pet.guid);
+        // Death-persistent buffs still belong to this unit. Discard the saved
+        // copy that would otherwise be restored by the next Call Pet.
+        super::hunter_pet_aura::forget(ctx, saved.pet_id);
+    }
+    let at = crate::world::position(ctx, &caster);
+    pet.place(
+        at.x,
+        at.y,
+        at.z,
+        crate::world::MoveClock::At(crate::time::now_ms_u32(ctx)),
+    )
+    .unexplored();
+    pet.turn(at.orientation);
+    pet.dynamic_flags = 0;
+    pet.unit_flags &= !(unit_flags::STUNNED | unit_flags::SKINNABLE);
+    pet.dead = false;
+    pet.health = health.max(1).min(pet.max_health);
+    let pet = pet.update(ctx);
+    super::pet::clear_corpse_marker(ctx, owner.guid);
+    crate::spell::warlock::clear_sacrifice(ctx, owner.guid);
+    super::pet_spell::pet_built(ctx, &pet);
+    crate::native::pet::start_following(ctx, &pet);
 }
 
 /// Revive Pet: builds the dead pet beside its owner with `health_percent` of its maximum health.

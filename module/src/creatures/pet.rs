@@ -132,6 +132,7 @@ fn enter_world(ctx: &ReducerContext, owner: &WorldEntity, hunter_pet_id: u64) ->
     if !owner.is_player() {
         return pet_guid_for(owner.guid);
     }
+    retire_corpse(ctx, owner.guid);
     let keys = ctx.db.game_pet_world_guid();
     let previous = keys.owner_guid().find(owner.guid);
     let old = previous
@@ -272,7 +273,7 @@ pub(super) fn expire_corpses(ctx: &ReducerContext) {
                 crate::world::position(ctx, &owner),
             )
         }) {
-            commands.owner_guid().delete(row.owner_guid);
+            forget_orders(ctx, row.owner_guid);
         }
     }
 }
@@ -290,7 +291,7 @@ pub(super) fn corpse(ctx: &ReducerContext, owner: &WorldEntity) -> Option<PetCor
 }
 
 crate::character_owned!(delete, fn sweep_delete_game_pet_command(ctx, character_guid) {
-    ctx.db.game_pet_command().owner_guid().delete(character_guid);
+    forget_orders(ctx, character_guid);
 });
 crate::character_owned!(not_transported, fn sweep_transfer_game_pet_command());
 
@@ -354,6 +355,7 @@ fn set_pet_command(ctx: &ReducerContext, row: PetCommand) {
 
 /// Gives the Character's pet or charm its command and reaction with no attack order.
 pub(crate) fn give_orders(ctx: &ReducerContext, owner_guid: u64, command: u8, react: u8) {
+    retire_corpse(ctx, owner_guid);
     set_pet_command(
         ctx,
         PetCommand {
@@ -370,7 +372,38 @@ pub(crate) fn give_orders(ctx: &ReducerContext, owner_guid: u64, command: u8, re
 }
 
 pub(crate) fn forget_orders(ctx: &ReducerContext, owner_guid: u64) {
+    retire_corpse(ctx, owner_guid);
     ctx.db.game_pet_command().owner_guid().delete(owner_guid);
+}
+
+pub(super) fn clear_corpse_marker(ctx: &ReducerContext, owner: u64) {
+    let mut orders = current_orders(ctx, owner);
+    orders.corpse = None;
+    set_pet_command(ctx, orders);
+}
+
+/// Retire only the corpse belonging to these orders, before allocating another pet GUID.
+pub(super) fn retire_corpse(ctx: &ReducerContext, owner: u64) {
+    if !ctx
+        .db
+        .game_pet_command()
+        .owner_guid()
+        .find(owner)
+        .is_some_and(|row| row.corpse.is_some())
+    {
+        return;
+    }
+    ctx.db.game_pet_command().owner_guid().delete(owner);
+    let guid = last_pet_guid(ctx, owner);
+    if ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .is_some_and(|pet| pet.owner_guid == owner && pet.dead)
+    {
+        super::despawn_creature_entity(ctx, guid);
+    }
 }
 
 pub(super) fn is_valid_pet_target(
@@ -901,6 +934,7 @@ pub(crate) fn summoned_pet(ctx: &ReducerContext, owner_guid: u64) -> Option<Worl
         .game_world_entity()
         .guid()
         .find(last_pet_guid(ctx, owner_guid))
+        .filter(|pet| !pet.dead || current_orders(ctx, owner_guid).corpse.is_none())
         .filter(|pet| {
             pet.owner_guid == owner_guid
                 || crate::spell::charm::held(ctx, pet.guid)
@@ -983,6 +1017,8 @@ pub(crate) fn despawn_pets(ctx: &ReducerContext, owner_guid: u64) {
 pub(crate) fn dismiss_live_pet(ctx: &ReducerContext, owner_guid: u64) {
     if summoned_pet(ctx, owner_guid).is_some() {
         despawn_pets(ctx, owner_guid);
+    } else {
+        retire_corpse(ctx, owner_guid);
     }
 }
 
@@ -1042,7 +1078,7 @@ pub(crate) fn despawn_pets_on_departure(ctx: &ReducerContext, owner_guid: u64) {
         super::hunter_pet::save_hunter_pet(ctx, &pet);
         super::despawn_creature_entity(ctx, pet.guid);
     }
-    ctx.db.game_pet_command().owner_guid().delete(owner_guid);
+    forget_orders(ctx, owner_guid);
 }
 
 /// A publish repair: each Character's pet still live under the unit guid it had before pets took
