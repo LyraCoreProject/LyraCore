@@ -198,6 +198,14 @@ fn check_routes(roots: fn(&Connection, &Path) -> BTreeSet<u32>, routes: &str) {
                         spell.id
                     );
                 }
+                // Pet training consumes the triggered spell, including the
+                // six boar Charge ranks whose movement spell uses effect 96.
+                if effect == 36
+                    && lyracore_shared::trainer::teaches_pet(row.kind, row.target)
+                    && row.trigger_spell != 0
+                {
+                    continue;
+                }
                 if row.kind == E_SCRIPTED && row.p1 == effect {
                     let handled = match effect {
                         5 | 43 => row.target == T_TARGET_ENEMY,

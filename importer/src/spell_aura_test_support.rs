@@ -19,6 +19,10 @@ impl Character {
         shard.assert_call("claim_operator", &[]);
         shard.assert_call("install_guid_range", &["0"]);
         crate::load::load_into(&shard, &plan.loads);
+        shard.insert_row(
+            "game_map",
+            &[("id", &0), ("map_type", &0), ("name", &"Eastern Kingdoms")],
+        );
         shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
         shard.assert_call("debug_advance_roll_batch", &["40"]);
         let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();

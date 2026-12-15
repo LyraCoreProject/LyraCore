@@ -150,7 +150,7 @@ fn imported_demon_skin_regenerates_flat_health_and_carries_its_fraction() {
         "repair converts the stale percentage consumer to flat HP5"
     );
     character.shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET unit_flags=0,combat_until_ms=0 WHERE guid={}",
+        "UPDATE game_world_entity SET unit_flags=0,combat_active=false,combat_until_ms=0 WHERE guid={}",
         character.guid
     ));
     character.equip(12956);

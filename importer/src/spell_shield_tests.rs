@@ -236,7 +236,15 @@ fn passive_shield_target(character: &Character) -> u64 {
         ))
         .is_empty()
     {
-        character.shard.assert_sql(&format!("INSERT INTO game_creature_ai_state (creature_guid,phase,lifecycle_id,engagement_id,ranged_distance,ranged_angle,ranged_posture_active,definition_revision,active_object,react_state,melee_enabled) VALUES ({target},0,0,1,0,0,false,0,false,0,false)"));
+        character.shard.insert_row(
+            "game_creature_ai_state",
+            &[
+                ("creature_guid", &target),
+                ("engagement_id", &1),
+                ("react_state", &0),
+                ("melee_enabled", &false),
+            ],
+        );
     } else {
         character.shard.assert_sql(&format!(
             "UPDATE game_creature_ai_state SET react_state=0,melee_enabled=false WHERE creature_guid={target}"

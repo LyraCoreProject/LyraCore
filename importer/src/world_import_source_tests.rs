@@ -177,7 +177,9 @@ fn creature_ai_alone_owns_event_requirements() {
 fn full_world_source_loads_every_definition_and_spawn_locally() {
     let (source, args) = source_args("full-world");
     let plan = build_vmangos_plan(&source, &args).unwrap();
-    assert_eq!(plan.spawns.as_ref().unwrap().rows.len(), 65_969);
+    // Disabled placements loaded by scripts and the Ruins squad remain map data.
+    const SPAWNS: usize = 65_969 + 32;
+    assert_eq!(plan.spawns.as_ref().unwrap().rows.len(), SPAWNS);
     assert_eq!(
         plan.loads
             .iter()
@@ -204,12 +206,12 @@ fn full_world_source_loads_every_definition_and_spawn_locally() {
     assert_eq!(
         node.query_rows("SELECT entry FROM game_creature_template")
             .len(),
-        10_376
+        10_381
     );
     let sources = node.query_rows(
         "SELECT guid, map_id FROM game_creature_spawn WHERE source_guid = 0 AND instance_id = 0",
     );
-    assert_eq!(sources.len(), 65_969);
+    assert_eq!(sources.len(), SPAWNS);
     let maps: std::collections::BTreeSet<_> = sources
         .iter()
         .map(|row| row["map_id"].parse::<u32>().unwrap())
@@ -244,7 +246,7 @@ fn full_world_source_loads_every_definition_and_spawn_locally() {
             "SELECT guid FROM game_creature_spawn WHERE source_guid = 0 AND instance_id = 0"
         )
         .len(),
-        65_969
+        SPAWNS
     );
 }
 

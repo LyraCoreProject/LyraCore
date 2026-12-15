@@ -70,7 +70,7 @@ fn actual_spell_power_world_plan_casts_keep_school_sign_and_repair() {
     assert_eq!(rows[0]["equip_supported"], "true");
     let area = shard.query_rows("SELECT kind,equip_supported FROM game_spell_effect WHERE spell_id = 28143 AND effect_index = 0");
     assert_eq!(area[0]["kind"], "208");
-    assert_eq!(area[0]["equip_supported"], "false");
+    assert_eq!(area[0]["equip_supported"], "true");
     shard.assert_call("debug_begin_cast", &["1", "11390", "1"]);
     let auras = shard.query_rows(
         "SELECT eff_kind,amount,eff_p0 FROM game_aura WHERE target_guid = 1 AND spell_id = 11390",
@@ -216,6 +216,10 @@ fn actual_spell_power_world_plan_scales_cast_and_equipped_damage_once() {
     shard.assert_call("debug_grant_item", &["1", "6898", "1"]);
     let item = shard
         .query_rows("SELECT slot FROM game_item_instance WHERE owner_guid = 1 AND entry = 6898");
+    // The damage probes freeze the melee schedule, so combat cannot expire on its own.
+    shard.assert_sql(
+        "UPDATE game_world_entity SET unit_flags = 0, combat_active = false, combat_until_ms = 0 WHERE guid = 1",
+    );
     shard.assert_call("debug_equip_item", &["1", &item[0]["slot"]]);
     let equipped = shard.query_rows(
         "SELECT amount,eff_p0 FROM game_aura WHERE target_guid = 1 AND spell_id = 7685",
@@ -228,7 +232,10 @@ fn actual_spell_power_world_plan_scales_cast_and_equipped_damage_once() {
     shard.assert_sql("DELETE FROM game_aura WHERE spell_id = 23271");
     cast(&shard, 1, 17539, 1);
     assert_eq!(fireball(&shard, 0), ordinary + 5);
-    cast(&shard, 1, 11390, 1);
+    let refused = shard.call("debug_begin_cast", &["1", "11390", "1"]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr)
+        .contains("a more powerful spell is already active"));
     assert_eq!(fireball(&shard, 0), ordinary + 5);
     let greater = shard.query_rows(
         "SELECT id,applied_at,expires_at FROM game_aura WHERE target_guid = 1 AND spell_id = 17539",
@@ -278,7 +285,13 @@ fn actual_spell_power_world_plan_dampen_and_amplify_scale_incoming_damage() {
     let sanctuary = shard
         .query_rows("SELECT id,amount,applied_at,expires_at FROM game_aura WHERE spell_id = 25899");
     assert!(!sanctuary.is_empty());
-    cast(&shard, wolf, 20911, wolf);
+    let refused = shard.call(
+        "debug_begin_cast",
+        &[&wolf.to_string(), "20911", &wolf.to_string()],
+    );
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr)
+        .contains("a more powerful spell is already active"));
     assert!(shard
         .query_rows("SELECT id FROM game_aura WHERE spell_id = 20911")
         .is_empty());
@@ -312,6 +325,10 @@ fn actual_spell_power_world_plan_school_crit_raises_a_fire_spells_crit_chance_by
     shard.assert_call("debug_grant_item", &["1", "19145", "1"]);
     let item = shard
         .query_rows("SELECT slot FROM game_item_instance WHERE owner_guid = 1 AND entry = 19145");
+    // The damage probes freeze the melee schedule, so combat cannot expire on its own.
+    shard.assert_sql(
+        "UPDATE game_world_entity SET unit_flags = 0, combat_active = false, combat_until_ms = 0 WHERE guid = 1",
+    );
     shard.assert_call("debug_equip_item", &["1", &item[0]["slot"]]);
     let aura = shard.query_rows(
         "SELECT amount,eff_p0,eff_kind FROM game_aura WHERE target_guid = 1 AND spell_id = 18382",
@@ -400,9 +417,12 @@ fn actual_spell_power_world_plan_curse_enrage_and_weapon_requirements_change_wea
     let axe = sheet_min(&shard);
     equip_weapon(&shard, 25);
     let sword = sheet_min(&shard);
-    cast(&shard, 1, 4334, 1);
+    let refused = shard.call("debug_begin_cast", &["1", "4334", "1"]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("required equipment is missing"));
     assert_eq!(sheet_min(&shard), sword);
     equip_weapon(&shard, 37);
+    cast(&shard, 1, 4334, 1);
     assert_eq!(sheet_min(&shard), axe + 1);
     equip_weapon(&shard, 25);
     assert_eq!(sheet_min(&shard), sword);
@@ -485,6 +505,9 @@ fn actual_spell_power_world_plan_sends_signed_school_damage_fields_on_cast_and_r
     let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
     wire.call("native_world_open", json!([42])).unwrap();
     wire.call("debug_native_enter_world", json!([1])).unwrap();
+    // A player watching the opening cinematic cannot be targeted by the wolf.
+    wire.call("native_world_receive", json!([0xfc, []]))
+        .unwrap();
     wire.drain_packets();
     wire.call("debug_begin_cast", json!([1, 11390, 1])).unwrap();
     let fields = damage_values(&mut wire);
@@ -496,6 +519,10 @@ fn actual_spell_power_world_plan_sends_signed_school_damage_fields_on_cast_and_r
         assert_eq!(fields[&(1208 + school)], 0);
         assert_eq!(fields[&(1215 + school)], 1.0f32.to_bits());
     }
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = 14 WHERE guid = {wolf}"
+    ));
+    hold_spell_draws(&shard, ORDINARY_HIT_DRAW);
     wire.call("debug_begin_cast", json!([wolf, 702, 1]))
         .unwrap();
     assert_eq!(damage_values(&mut wire)[&1208], (-3i32) as u32);
@@ -579,6 +606,8 @@ fn actual_spell_power_world_plan_scales_righteousness_with_its_weapon_coefficien
     );
     shard.assert_call("debug_repair_after_publish", &[]);
     shard.clear_schedule("game_creature_move_schedule");
+    // Repair rebuilt the seeded warrior's resources. Supply mana for the seal.
+    shard.assert_sql("UPDATE game_world_entity SET power = 1000, max_power = 1000 WHERE guid = 1");
     cast(&shard, 1, 21084, 1);
     let auras = shard.query_rows("SELECT eff_kind,amount FROM game_aura WHERE spell_id = 21084");
     assert_eq!(auras.iter().filter(|a| a["eff_kind"] == "167").count(), 1);
@@ -645,7 +674,14 @@ fn actual_spell_power_world_plan_scales_flamestrike_ground_ticks() {
         let areas = shard.query_rows("SELECT amount FROM game_ground_area WHERE spell_id = 2120");
         assert_eq!(areas.len(), 1);
         let expected = if bonus { 14 } else { 12 };
-        assert_eq!(areas[0]["amount"].parse::<u32>().unwrap(), expected);
+        // The area stores the unmodified base. Each recipient snapshots the
+        // caster's bonus when it acquires the periodic Aura.
+        assert_eq!(areas[0]["amount"], "12");
+        let ticks = shard.query_rows(&format!(
+            "SELECT amount FROM game_aura WHERE spell_id = 2120 AND target_guid = {wolf}"
+        ));
+        assert_eq!(ticks.len(), 1);
+        assert_eq!(ticks[0]["amount"].parse::<u32>().unwrap(), expected);
         let health = || {
             shard.query_rows(&format!(
                 "SELECT health FROM game_world_entity WHERE guid = {wolf}"
@@ -664,6 +700,7 @@ fn actual_spell_power_world_plan_scales_flamestrike_ground_ticks() {
 fn actual_spell_power_world_plan_scales_eviscerate_as_nonweapon_damage() {
     let shard = imported_spell_fixture(&[2098, 702, 8599], false, power_type::ENERGY);
     let wolf = (0xf130u64 << 48) | (51000u64 << 24) | 1;
+    shard.assert_call("debug_equip_weapon", &["1", "25"]);
     // debug_set_level leaves the seeded warrior's weapon skill at level 1, which misses a level 60
     // target more often than not. 43 is its starting one-handed sword's skill line, 162 unarmed.
     for line in ["43", "162"] {
@@ -708,6 +745,10 @@ fn actual_spell_power_world_plan_wand_keeps_arcane_school_without_spell_power() 
     use serde_json::json;
     let shard = imported_spell_fixture(&[5019, 11390, 702], true, power_type::MANA);
     let wolf = (0xf130u64 << 48) | (51000u64 << 24) | 1;
+    shard.insert_row(
+        "game_map",
+        &[("id", &0), ("map_type", &0), ("name", &"Eastern Kingdoms")],
+    );
     shard.assert_sql("UPDATE game_character SET class = 8 WHERE guid = 1");
     shard.assert_call("debug_learn_spell", &["1", "5009"]);
     shard.assert_call("debug_learn_spell", &["1", "5019"]);
@@ -723,6 +764,9 @@ fn actual_spell_power_world_plan_wand_keeps_arcane_school_without_spell_power() 
     let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
     wire.call("native_world_open", json!([42])).unwrap();
     wire.call("debug_native_enter_world", json!([1])).unwrap();
+    // A player watching the opening cinematic cannot be targeted by the wolf.
+    wire.call("native_world_receive", json!([0xfc, []]))
+        .unwrap();
     let (gx, gy) = lyracore_shared::spatial::grid_cell(-8934.95, -132.493);
     shard.assert_sql(&format!("UPDATE game_world_entity SET x = -8934.95, grid_x = {gx}, grid_y = {gy}, level = 1 WHERE guid = {wolf}"));
     shard.assert_sql("UPDATE game_world_entity SET orientation = 0, power = 100000, max_power = 100000 WHERE guid = 1");
@@ -790,6 +834,10 @@ fn actual_spell_power_world_plan_wand_keeps_arcane_school_without_spell_power() 
         "UPDATE game_world_entity SET level = 60 WHERE guid = {wolf}"
     ));
     shard.assert_sql(&format!("INSERT INTO game_conformance_spell_random (character_guid,target_guid,state) VALUES ({wolf},1,0)"));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = 14 WHERE guid = {wolf}"
+    ));
+    hold_spell_draws(&shard, ORDINARY_HIT_DRAW);
     wire.call("debug_begin_cast", json!([wolf, 702, 1]))
         .unwrap();
     wire.call("debug_advance_roll_batch", json!([61])).unwrap();
