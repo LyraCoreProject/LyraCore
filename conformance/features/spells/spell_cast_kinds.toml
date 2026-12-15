@@ -2900,3 +2900,133 @@ description = "Aura 179 (1 spell). Both stack checks passed but the combined Fro
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_effect"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "fear_suppression_leaves_confusion_and_totems_show_neither"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "stun_ignores_taxi_and_preserves_logout_stun_on_removal"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "disarm_uses_the_dedicated_kind_and_clears_only_after_the_last_row"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "pacify_silence_and_combined_controls_share_bits"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "only_purging_school_immunity_adds_immune_beside_unattackable"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "stealth_creep_is_public_while_glow_and_amore_share_the_private_byte"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "detect_magic_sets_auras_visible_without_touching_visibility_bytes"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "untrackable_and_creep_clear_independently"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "ghost_removal_keeps_form_and_stand_state"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "stalked_is_caster_only_and_empathy_shows_special_info"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "resisted_feign_also_shows_dead_until_removal"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "cast_speed_delta_restores_one_after_haste"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "scale_multiplies_the_current_model_and_clears_to_its_base"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "frost_stuns_and_roots_share_frozen_beside_judgement"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/charm/mod.rs"
+function = "demon_charm_supplies_a_class_and_a_distinct_name_cache_key"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/entity/tests.rs"
+function = "feigning_player_create_shows_dynamic_flags_to_owner_and_peer"
+rung = "codec"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/entity/tests.rs"
+function = "empathy_adds_only_the_two_damage_ranges_and_seven_resistances"
+rung = "codec"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/honor.rs"
+function = "honor_updates_preserve_stealth_glow_and_detect_amore"
+rung = "codec"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/gameobject.rs"
+function = "spell_object_create_shows_the_original_level_and_owner"
+rung = "codec"
+
+[[tests]]
+path = "module/tests/conformance/spell_fields.rs"
+function = "frost_stun_sets_and_clears_unit_flags_and_frozen_state"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/spell_fields.rs"
+function = "invisibility_glow_survives_owner_create_and_clears_on_removal"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/spell_fields.rs"
+function = "empathy_sets_and_clears_the_dynamic_special_info_bit"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/spell_fields.rs"
+function = "scale_and_cast_speed_restore_the_model_and_cast_multiplier"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/spell_fields.rs"
+function = "detect_magic_and_untrackable_change_separate_public_words"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/spell_fields.rs"
+function = "summoned_trap_create_carries_caster_level_and_owner"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/charm.rs"
+function = "warlock_demon_charm_replays_pet_identity_and_clears_the_number"
+rung = "durable_module"

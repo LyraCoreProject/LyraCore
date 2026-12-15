@@ -384,6 +384,11 @@ pub(crate) fn unit_descriptor(
         .ok();
     }
     let mut create = codec::build_peer_create_object(&entity, &[]).ok()?;
+    codec::set_create_charm_identity(
+        &mut create,
+        unit.charm_pet_number,
+        unit.charm_name_timestamp,
+    );
     if crate::creatures::pet_power::is_character_pet(unit) {
         codec::apply_pet_sheet(&mut create, &super::pet::sheet_view(ctx, unit));
     }
@@ -499,6 +504,7 @@ pub(super) fn enter_character(
             super::view::QuestProjection::Live
         },
         codec::PlayerFieldBytes {
+            aura_flags: super::aura::fields::private_flags(crate::spell::auras_on(ctx, guid)),
             track_stealthed: crate::spell::auras_on(ctx, guid)
                 .any(|a| super::aura::tracks_hidden(&a)),
             release_timer,

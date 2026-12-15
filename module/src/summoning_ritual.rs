@@ -41,6 +41,8 @@ pub struct SummoningRitual {
     pub summon_target_guid: u64,
     pub phase: RitualPhase,
     pub expires_at: Timestamp,
+    #[default(0u32)]
+    pub caster_level: u32,
 }
 
 #[table(
@@ -241,6 +243,7 @@ pub(crate) fn place(
         spell_id,
         // vmangos EffectTransmitted takes the caster's selection as the summon target.
         summon_target_guid: caster.target_guid,
+        caster_level: caster.level,
         phase: RitualPhase::Gathering,
         expires_at: duration.map_or_else(|| crate::time::timer_never(ctx), |us| after(ctx, us)),
     });
@@ -361,6 +364,7 @@ fn assist_altar(ctx: &ReducerContext, guid: u64, portal: &GameObject) -> Result<
             owner_guid: 0,
             spell_id: data.spell_id,
             summon_target_guid: 0,
+            caster_level: 0,
             phase: RitualPhase::Gathering,
             expires_at: crate::time::timer_never(ctx),
         })

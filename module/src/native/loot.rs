@@ -805,6 +805,11 @@ pub(super) fn refresh_taps(ctx: &ReducerContext, viewer: u64) {
 }
 
 pub(super) fn dynamic_flags(ctx: &ReducerContext, entity: &crate::WorldEntity, viewer: u64) -> u32 {
+    loot_bits(ctx, entity, viewer)
+        | super::aura::fields::dynamic(crate::spell::auras_on(ctx, entity.guid), viewer)
+}
+
+fn loot_bits(ctx: &ReducerContext, entity: &crate::WorldEntity, viewer: u64) -> u32 {
     use lyracore_shared::constants::unit_dynamic_flags::{LOOTABLE, TAPPED_BY_PLAYER};
     if entity.dead {
         if crate::loot::corpse_access(ctx, viewer, entity.guid).is_err() {
