@@ -15,7 +15,7 @@ draw	quest	result	cause	opcode	field	expected	actual	reference_source	note
 14	1137	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
 15	8513	mismatch	energy-timing	169	field_26 tick time	offer +166 ms (repeat +170 ms)	complete +500 ms	Objects/Player.cpp:2283,2317	80 energy arrives 166 ms early, beyond 100 ms
 16	638	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
-17	4117	mismatch	replacement-destroy	170	turn_in.original_object	destroy original giver	absent	Objects/Object.cpp:497-503	Corrected pack. Both captures remove the old object. Core creates the replacement and pays the reward but leaves the old object visible
+17	4117	mismatch	replacement-faction	169	turn_in.164883.field_20	35	0 (absent)	Objects/GameObject.cpp:233, Objects/UpdateFields_1_12_1.h:315	Corrected placement restores 170. The replacement lacks GAMEOBJECT_FACTION in CREATE and subsequent updates despite faction 35 in the bound query row.
 18	8929	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
 19	2781	mismatch	damage-order	592	death_0.order	before 501	after 501	Spells/Spell.cpp:1429,1456	Both references log damage before death. Core reports death first
 20	8323	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree

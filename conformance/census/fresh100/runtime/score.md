@@ -18,7 +18,7 @@ The first row shows what an uncorrected tally would say. Three of those failures
 
 | Draw | First observation | Missing input | First valid result |
 | ---: | --- | --- | --- |
-| 17 | World session ended at reward | The hardcoded replacement lacked the emitted template, query and script-start rows | Mismatch. Reward received, but no 170 for the old giver |
+| 17 | World session ended at reward | Missing replacement template, query and script-start rows. After restoring those rows, placement delays of 0/0 still suppressed 170 | Mismatch. With 3595/3595, 170 arrives but replacement faction is 0 instead of 35 |
 | 51 | Cast refusal 94 with argument 1324 | The required spell focus placement was absent. The corrected seed also includes the terrain cells | Pass. Cast, object placement, credit and reward agree |
 | 86 | No charm, completion or payment | The importer added the expiry path 19699 → 19685 → 19614. The pack lacked the last two spells and their effects | Mismatch. Pet bar, completion and payment arrived, but no 345 enabling control |
 | 91 | Identified before any gameplay | Missing focus placements and terrain cells | Mismatch on the only attempt. Object position differs from the cast destination |
@@ -34,7 +34,7 @@ Draw 86 also stopped twice before gameplay. An opening swing changed health in o
 | Missing temporary item destruction on a stack merge | 4 |
 | Learned reward skill in the wrong slot | 4 |
 
-Eight other findings occurred once each. They concern object sound, replacement destruction, giver movement, reoffered reward, gossip credit, early reward spell, charm control and summon position. No draw depended on finisher 18761.
+Eight other findings occurred once each. They concern object sound, replacement faction, giver movement, reoffered reward, gossip credit, early reward spell, charm control and summon position. No draw depended on finisher 18761.
 
 See the [database audit](README.md#dependency-and-database-audit) for the scope and limitations of the post-comparison readbacks.
 
@@ -45,3 +45,16 @@ No. In the eight warrior draws with immediate lethal hits, the first hit in each
 ## Draw 9 evidence note
 
 The [packet comparison](packets/009.md) shows opcode 632 in one reference opening and in the Core offer window. The giver’s out-of-combat EventAI 361601 plays sound 6528 after 100–5000 ms and then every 40–90 seconds on both servers. The extra packet is probably legal ambient sound. Its attribution remains inferred because the saved Core observation lacks the body, including sound ID and source GUID. The mismatch stays in the score and no Core change follows. The [other packet comparisons](packets/) use three-digit draw numbers and the original first valid attempts.
+
+## Placement and lifetime audit
+
+Draw 17 used an isolated copy of entry 164888. The original debug spawn and the first repair set both placement delays to zero. The pinned importer emits 3595 seconds for both `game_gameobject.respawn_min_secs` and `respawn_max_secs` at World spawn 48844. The template’s `respawn_secs` is zero in both packs and the full export. The reference command omitted a delay, retaining the 25-second constructor default (`Objects/GameObject.cpp`, `Commands/ObjectCommands.cpp:411–462`). Both positive delays outlast the 500 ms reward window. The second repair keeps the isolated coordinates and applies the imported placement delays. The opening and the comparison check both placement fields and the template in the database.
+
+I checked the 29 other mismatches against the fixture types, first divergent packets and timed World commands. None requires a placement timer correction for its verdict.
+
+* Ten lethal hits diverge in synchronous damage and death order. The sound precedes any removal. Four energy ticks and four learned skill slots concern player state.
+* Four stack merges concern a temporary **item** GUID. No missing destroy in those comparisons targets the loot container. The reward reoffer follows successful collection and credit. Its 120-second event timeout is outside the window.
+* The giver’s movement flags and duration already differ on 221 at the start of motion. The scripted despawn runs at 11 seconds, beyond the 500 ms observation. The summon differs at creation, before expiry.
+* The gossip credit, reward cast and charm control findings concern effects on actors still present at the first difference.
+
+Both [reference captures and the corrected replay](packets/017.md) remove the item, award 560 XP, clear the quest, create the replacement and destroy the old giver. The remaining difference is opcode 169, field 20 on entry 164883. Both captures set faction 35. The Core CREATE omits it and no later update sets it. The importer and expanded pack both contain faction 35 in `game_gameobject_query`. The frozen rule requires matching gameplay fields on every affected object, including across batches. The score stays 67/30/3 with a different cause for draw 17.
