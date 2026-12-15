@@ -14,7 +14,6 @@ scenarios = [
 ]
 deliberate_deviations = []
 prerequisites = []
-known_gaps = []
 tests = [
     { path = "module/tests/gossip_options.rs", function = "a_greeting_runs_once_and_a_zero_menu_direction_stays_selectable", rung = "durable_module" },
     { path = "module/src/combat/engage.rs", function = "a_failed_chase_needs_neither_a_spell_list_nor_an_evade_timer", rung = "unit" },
@@ -110,3 +109,9 @@ symbol = "WorldSession::HandleGossipSelectOptionOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "Charmed or fighting service creatures can still accept interactions. The taxi path also overlooks charm and living visibility."
+path = "module/src/npc_interaction.rs"
+symbol = "refusal"
+evidence = "vmangos d9173eca Player.cpp:2495-2514"
