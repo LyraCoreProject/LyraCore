@@ -549,9 +549,8 @@ fn an_arriving_character_is_noticed_by_a_creature_whose_leg_draws_it_in_range() 
         "UPDATE game_world_entity SET faction_template = 14 WHERE guid = {wolf}"
     ));
 
-    // The wolf's cell spans x (east, east + 50] and y (south, south + 50]. Its leg draws it 45 yd
-    // from the Character, inside that cell, while its stored point, the far corner of the same
-    // cell, is 105 yd away.
+    // The leg draws the wolf inside the relocation notifier's 40 yd limit.
+    // Its stored point in the same cell is outside the 100 yd visibility radius.
     let character = shard
         .query_rows("SELECT map_id, x, y, z FROM game_world_entity WHERE guid = 1")
         .remove(0);
@@ -559,9 +558,9 @@ fn an_arriving_character_is_noticed_by_a_creature_whose_leg_draws_it_in_range() 
     let (gx, gy) = grid_cell(x, y);
     let east = MAP_COORD_MAX - gx as f32 * GRID_CELL_SIZE;
     let south = MAP_COORD_MAX - (gy + 1) as f32 * GRID_CELL_SIZE;
-    let arrival = (east - 44.0, south + 1.0);
+    let arrival = (east - 38.0, south + 1.0);
     let drawn = (east + 1.0, south + 1.0);
-    let stored = (east + 49.0, south + 49.0);
+    let stored = (east + 49.75, south + 49.75);
     assert_eq!(grid_cell(drawn.0, drawn.1), grid_cell(stored.0, stored.1));
     assert!((stored.0 - arrival.0).hypot(stored.1 - arrival.1) > 100.0);
     shard.assert_call(
@@ -611,6 +610,6 @@ fn an_arriving_character_is_noticed_by_a_creature_whose_leg_draws_it_in_range() 
     assert_eq!(
         attack.first().map(|row| row["target_guid"].as_str()),
         Some("1"),
-        "the wolf its leg draws 45 yd away notices the arriving Character"
+        "the wolf its leg draws 39 yd away notices the arriving Character"
     );
 }
