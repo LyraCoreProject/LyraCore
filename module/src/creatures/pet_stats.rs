@@ -119,7 +119,7 @@ pub(super) fn take_level(
 }
 
 /// Returns the create pools before the pet's stat bonuses.
-fn init_level(
+pub(super) fn init_level(
     ctx: &ReducerContext,
     pet: &mut WorldEntity,
     kind: PetKind,
@@ -147,7 +147,7 @@ fn init_level(
         return None;
     } else {
         take_template_level(ctx, pet, level);
-        (pet.max_health, pet.max_power)
+        template_pools(pet)
     };
     if !hunter {
         pet.init_creature_power(mana);
@@ -164,6 +164,15 @@ fn init_level(
         }
     }
     Some((health, mana))
+}
+
+pub(super) fn template_pools(pet: &WorldEntity) -> (u32, u32) {
+    let mana = if pet.power_type() == MANA {
+        pet.max_power
+    } else {
+        0
+    };
+    (pet.max_health, mana)
 }
 
 /// vmangos `Pet::InitStatsForLevel` without a pet level stats row, from the template's range.

@@ -3074,12 +3074,6 @@ path = "module/tests/distract.rs"
 function = "distract_faces_a_player_without_installing_creature_movement"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Aura 10 (40 spells) loses the school mask and adds percentages. Righteous Fury raises physical threat and Salvation stacks additively with stances instead of multiplying."
-path = "module/src/threat.rs"
-symbol = "school_threat"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
-
 [[tests]]
 path = "module/tests/threat_spell_table.rs"
 function = "fade_temporarily_reduces_only_existing_references_and_preserves_new_threat"
@@ -3089,12 +3083,6 @@ rung = "durable_module"
 path = "module/tests/threat_spell_table.rs"
 function = "righteous_fury_multiplies_salvation_only_for_holy_threat"
 rung = "durable_module"
-
-[[known_gaps]]
-description = "Effect 96 (14 spells) moves on hit instead of launch, clamps a straight line three yards from every victim at 25 yd/s, omits both hand delays and never starts melee on arrival for a still-selected hostile target."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "charge_to_target"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
 
 [[tests]]
 path = "module/src/spell/tests.rs"
@@ -3116,12 +3104,6 @@ path = "module/tests/charge.rs"
 function = "a_hostile_charge_starts_melee_on_landing_only_if_the_victim_is_still_selected"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Create Item checks the smallest possible yield before casting and can discard the whole rolled batch at delivery. Variable recipes such as Coarse Dynamite and Iron Grenade should check a separate roll, then deliver up to one stack within the recipient's remaining space and unique limit."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "product_storage"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
-
 [[tests]]
 path = "module/src/items/exchange.rs"
 function = "spell_creation_keeps_only_the_roll_that_fits_one_stack_and_the_unique_limit"
@@ -3131,12 +3113,6 @@ rung = "unit"
 path = "module/tests/item_cast.rs"
 function = "a_variable_craft_checks_the_rolled_quantity_before_spending_the_item"
 rung = "durable_module"
-
-[[known_gaps]]
-description = "The old Open Lock path silently rolled back trap removal and the PvP flag by trying to use the deleted trap as a chest. The disarm should mark the aggressor without starting combat."
-path = "module/src/hunter_trap.rs"
-symbol = "disarm"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
 
 [[tests]]
 path = "module/tests/conformance/item_loot.rs"
@@ -3213,12 +3189,6 @@ path = "module/tests/conformance/spell_fields.rs"
 function = "disarming_a_flagged_hunters_trap_flags_the_rogue_without_combat"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Engineering trinkets summon their dragonlings and Goblin Bomb at template level. Only Battle Chicken scales with Engineering, even when cast without an item. Both guardian paths should use the casting trinket's skill requirement."
-path = "module/src/creatures/eventai/mobility.rs"
-symbol = "place_summon_entity"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
-
 # Trigger Damage rerolls the effect after every successful hit. Verified by thorium_shield_spike_rolls_again_on_each_block.
 
 [[tests]]
@@ -3241,18 +3211,6 @@ path = "module/src/spell/proc.rs"
 function = "aspects_need_damage_above_one_and_aftermath_excludes_the_caster"
 rung = "unit"
 
-[[known_gaps]]
-description = "Screech stacks its attack power penalty with Demoralizing Shout. Independent melee and ranged attack power holders add even when only the strongest modifier of each sign should apply. The weaker holder should resume when the stronger one expires."
-path = "module/src/modifiers/mod.rs"
-symbol = "combat_field_bonus"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
-
-[[known_gaps]]
-description = "Flat damage modifiers of the same school mask, item type and sign add on weapon swings and the character sheet. For example, Hex of Weakness and Curse of Weakness should apply only the stronger reduction while both holders last."
-path = "module/src/spell/bonuses.rs"
-symbol = "weapon_damage_mods"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
-
 [[tests]]
 path = "importer/src/spell.rs"
 function = "combat_competition_preserves_battle_shout_and_threat_masks"
@@ -3273,12 +3231,6 @@ path = "module/tests/white_melee.rs"
 function = "physical_damage_buffs_compete_on_the_weapon_sheet_and_resume_on_removal"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Accepting a trade with a permanent enchant guarantees an Enchanting point below the skill cap, even on grey recipes. The trade should use the same skill line and difficulty as enchanting the caster's own item."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "trade_spell"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
-
 [[tests]]
 path = "module/tests/trade_bag_items.rs"
 function = "permanent_trade_enchants_train_once_by_recipe_difficulty"
@@ -3289,28 +3241,10 @@ path = "module/src/gameobject/fishing.rs"
 function = "fishing_rechecks_the_surface_and_compares_the_supporting_floor_to_zero"
 rung = "unit"
 
-[[known_gaps]]
-description = "Dispel Magic and Devour Magic import TARGET_UNIT as ally only. Resolve the unit's reaction at cast time so offensive dispels use hostile checks and can be reflected."
-path = "importer/src/spell.rs"
-symbol = "derive_spell_rows"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEntry.cpp"
-
-[[known_gaps]]
-description = "A reflected hostile dispel cleanses the caster's debuffs instead of stripping the caster's positive magic."
-path = "module/src/spell/dispel.rs"
-symbol = "dispel_target"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
-
 [[tests]]
 path = "module/tests/spell_damage_done.rs"
 function = "dispel_magic_strips_enemy_buffs_and_keeps_that_polarity_on_reflection"
 rung = "durable_module"
-
-[[known_gaps]]
-description = "Chain Lightning, Chain Heal and chained Healing Wave keep the full spell power coefficient after the first target. Scale the coefficient by the modified jump multiplier once per preceding target."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "run_spell_effects"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEntry.cpp"
 
 [[tests]]
 path = "module/tests/enemy_chain_spells.rs"
@@ -3427,42 +3361,6 @@ path = "module/src/native/spell.rs"
 function = "zero_rolls_keep_their_direct_and_periodic_heal_packets"
 rung = "unit"
 
-[[known_gaps]]
-description = "Generated minion and totem destinations retain foot height when the collision path has no floor, unlike WorldObject::MovePositionToFirstCollision."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "launch_cast"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp"
-
-[[known_gaps]]
-description = "New demons and mini-pets spawn at the caster instead of the close point, omit the follow run rate and skip the mini-pet turn."
-path = "module/src/creatures/pet.rs"
-symbol = "summon_pet"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
-
-[[known_gaps]]
-description = "A summoned pet lists its create spells before the family book without reproducing the shared spell map iteration order."
-path = "module/src/native/pet.rs"
-symbol = "pet_spells"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Pet.cpp"
-
-[[known_gaps]]
-description = "A player totem replays a charm bar and can cast before the spawn animation. Its creation fields and placement differ from Totem::Summon."
-path = "module/src/creatures/eventai/mobility.rs"
-symbol = "place_summon_entity"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Totem.cpp"
-
-[[known_gaps]]
-description = "A later source-location effect is missing from SPELL_GO and crowd control delays even a mixed trigger spell that the World classified as immediate, including Intimidating Shout."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "launch_cast"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
-
-[[known_gaps]]
-description = "Food and drink visual kits are deduplicated across the active effects of a meal such as Egg Nog. Unit::TriggerAuraHeartbeat visits every effect."
-path = "module/src/spell/delayed_script.rs"
-symbol = "heartbeat"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
-
 [[tests]]
 path = "importer/src/spell.rs"
 function = "intimidating_shout_keeps_its_source_and_fires_the_trigger_immediately"
@@ -3477,12 +3375,6 @@ rung = "unit"
 path = "module/tests/conformance/cast_rules.rs"
 function = "egg_nog_plays_one_food_visual_per_holder_effect_each_heartbeat"
 rung = "durable_module"
-
-[[known_gaps]]
-description = "Killing a totem revokes its viewers before the despawn animation can reach them."
-path = "module/src/combat/death.rs"
-symbol = "kill_creature_with_attribution"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Totem.cpp"
 
 [[tests]]
 path = "module/src/native/visibility.rs"

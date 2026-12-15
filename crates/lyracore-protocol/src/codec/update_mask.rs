@@ -92,6 +92,7 @@ pub mod idx {
     pub const UNIT_STAT0: u16 = 150;
     /// Seven schools; school 0 is armor.
     pub const UNIT_RESISTANCES: u16 = 155;
+    pub const UNIT_BASE_MANA: u16 = 162;
     pub const UNIT_BASE_HEALTH: u16 = 163;
     /// Byte 0 is sheath state.
     pub const UNIT_BYTES_2: u16 = 164;
