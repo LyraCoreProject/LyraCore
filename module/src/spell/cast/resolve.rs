@@ -7491,6 +7491,7 @@ pub(crate) fn apply_item_auras(
     guid: u64,
     level: u8,
     item: u64,
+    effect_mask: u8,
 ) {
     let mut header = header.clone();
     if header.equip_passive() && (header.duration_index == 0 || header.visual_id == 0) {
@@ -7504,7 +7505,11 @@ pub(crate) fn apply_item_auras(
             .game_spell_effect()
             .by_spell()
             .filter(header.spell_id)
-            .filter(|effect| effect.equip_supported && passive_applies_effect_kind(effect.kind))
+            .filter(|effect| {
+                effect_mask & (1 << effect.effect_index) != 0
+                    && effect.equip_supported
+                    && passive_applies_effect_kind(effect.kind)
+            })
         {
             if ctx
                 .db

@@ -89,6 +89,8 @@ pub(super) fn changed(
         old.owner_guid == new.owner_guid
             && old.slot == new.slot
             && old.entry == new.entry
+            && old.enchant_id == new.enchant_id
+            && old.random_property_id == new.random_property_id
             && (old.durability == 0) == (new.durability == 0)
     }) {
         return;
@@ -109,7 +111,7 @@ pub(super) fn changed(
                     .collect();
                 crate::spell::shed_auras(ctx, removed);
             }
-            reconcile_item(ctx, previous.owner_guid, Some(previous.guid), false);
+            enchantment_changed(ctx, previous);
         }
         for item in [previous, current].into_iter().flatten() {
             if equipped(item) && usable_weapon(ctx, item) {
@@ -118,7 +120,7 @@ pub(super) fn changed(
         }
         if let Some(current) = current.filter(|item| equipped(item)) {
             if previous.is_none_or(|old| !equipped(old) || old.owner_guid != current.owner_guid) {
-                reconcile_item(ctx, current.owner_guid, Some(current.guid), false);
+                reconcile_item(ctx, current.owner_guid, Some(current.guid), false, true);
             }
             if previous
                 .is_none_or(|old| old.owner_guid != current.owner_guid || old.slot != current.slot)
@@ -146,7 +148,7 @@ pub(super) fn changed(
 }
 
 pub(crate) fn reconcile(ctx: &ReducerContext, guid: u64) {
-    reconcile_item(ctx, guid, None, false);
+    reconcile_item(ctx, guid, None, false, false);
     super::set_bonus::reconcile(ctx, guid);
 }
 
@@ -163,7 +165,7 @@ pub(crate) fn repair(ctx: &ReducerContext, guid: u64) {
 }
 
 pub(crate) fn restore(ctx: &ReducerContext, guid: u64) {
-    reconcile_item(ctx, guid, None, true);
+    reconcile_item(ctx, guid, None, true, false);
     super::set_bonus::reconcile(ctx, guid);
 }
 
@@ -183,7 +185,17 @@ fn well_cleansing_and_sharp_dresser_trigger_only_on_the_equipped_item() {
     assert!(!casts_on_equip(24392, Some(1), 1));
 }
 
-fn reconcile_item(ctx: &ReducerContext, guid: u64, changed_item: Option<u64>, restoring: bool) {
+pub(super) fn enchantment_changed(ctx: &ReducerContext, item: &ItemInstance) {
+    reconcile_item(ctx, item.owner_guid, Some(item.guid), false, false);
+}
+
+fn reconcile_item(
+    ctx: &ReducerContext,
+    guid: u64,
+    changed_item: Option<u64>,
+    restoring: bool,
+    newly_equipped: bool,
+) {
     crate::native::aura::relay_scope(ctx, || {
         let Some(entity) = ctx.db.game_world_entity().guid().find(guid) else {
             return;
@@ -208,24 +220,34 @@ fn reconcile_item(ctx: &ReducerContext, guid: u64, changed_item: Option<u64>, re
             if super::item_is_broken(&template, &item) {
                 continue;
             }
+            let mut masks = std::collections::BTreeMap::new();
             for (spell, trigger) in spells(&template) {
                 if spell != 0 && trigger == 1 {
-                    if let Some(header) = ctx.db.game_spell().spell_id().find(spell) {
-                        if (!entity.dead || header.equip_passive())
-                            && header
-                                .form_refusal(
-                                    crate::spell::FormRequirement::of(
-                                        ctx,
-                                        spell,
-                                        form.map(|form| form.form_id),
-                                    ),
-                                    form,
-                                )
-                                .is_none()
-                        {
-                            desired.insert((item.guid, spell), header);
-                        }
-                    }
+                    masks.insert(spell, 0b111u8);
+                }
+            }
+            for (enchant, _) in super::enchantments(ctx, &item) {
+                if let Some(index) = enchant.equip_effect() {
+                    *masks.entry(enchant.spell_id).or_default() |= 1 << index;
+                }
+            }
+            for (spell, mask) in masks {
+                let Some(header) = ctx.db.game_spell().spell_id().find(spell) else {
+                    continue;
+                };
+                if (!entity.dead || header.equip_passive())
+                    && header
+                        .form_refusal(
+                            crate::spell::FormRequirement::of(
+                                ctx,
+                                spell,
+                                form.map(|form| form.form_id),
+                            ),
+                            form,
+                        )
+                        .is_none()
+                {
+                    desired.insert((item.guid, spell), (header, mask));
                 }
             }
         }
@@ -240,9 +262,9 @@ fn reconcile_item(ctx: &ReducerContext, guid: u64, changed_item: Option<u64>, re
             })
             .collect();
         crate::spell::shed_auras(ctx, removed);
-        for ((item, _), header) in desired {
+        for ((item, _), (header, mask)) in desired {
             if !entity.dead || (restoring && header.equip_passive()) {
-                if casts_on_equip(header.spell_id, changed_item, item) {
+                if newly_equipped && casts_on_equip(header.spell_id, changed_item, item) {
                     let mut request = crate::spell::CastRequest::new(
                         guid,
                         header.spell_id,
@@ -252,7 +274,14 @@ fn reconcile_item(ctx: &ReducerContext, guid: u64, changed_item: Option<u64>, re
                     request.cast_item = Some(item);
                     let _ = crate::spell::cast::resolve::cast_trigger_request(ctx, &request);
                 } else {
-                    crate::spell::apply_item_auras(ctx, &header, guid, entity.level as u8, item);
+                    crate::spell::apply_item_auras(
+                        ctx,
+                        &header,
+                        guid,
+                        entity.level as u8,
+                        item,
+                        mask,
+                    );
                 }
             }
         }

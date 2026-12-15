@@ -346,7 +346,8 @@ pub(crate) fn expire_temporary_enchantment(ctx: &ReducerContext, row: TemporaryE
 
 fn changed(ctx: &ReducerContext, item: &ItemInstance) {
     crate::native::inventory::temporary_enchantment_changed(ctx, item);
-    if item.slot <= super::equip_slot::END {
+    if super::equip::equipped(item) {
+        super::equip::enchantment_changed(ctx, item);
         crate::spell::recompute_vitals(ctx, item.owner_guid);
         crate::spell::recompute_sheet(ctx, item.owner_guid);
     }
