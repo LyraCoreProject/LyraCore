@@ -79,9 +79,9 @@ pub(super) fn load(dump: &(impl TableRows + ?Sized), client: Option<&str>) -> Re
                     let text = record.optional_text("content_default")?.unwrap_or_default();
                     let mut base = Row::new()
                         .with("id", key(SYSTEM_DEFAULT, entry))
-                        .with("loc1", text);
+                        .with("loc_1", text);
                     for index in 2..=8 {
-                        base = base.with(format!("loc{index}"), "");
+                        base = base.with(format!("loc_{index}"), "");
                     }
                     rows.push(base);
                 }
@@ -90,10 +90,10 @@ pub(super) fn load(dump: &(impl TableRows + ?Sized), client: Option<&str>) -> Re
                 for (i, column) in columns.iter().enumerate() {
                     let text = record.optional_text(column)?.unwrap_or_default();
                     present |= !text.is_empty();
-                    row = row.with(format!("loc{}", i + 1), text);
+                    row = row.with(format!("loc_{}", i + 1), text);
                 }
                 for slot in slots + 1..=8 {
-                    row = row.with(format!("loc{slot}"), "");
+                    row = row.with(format!("loc_{slot}"), "");
                 }
                 if present {
                     rows.push(row);
@@ -127,7 +127,7 @@ pub(super) fn load(dump: &(impl TableRows + ?Sized), client: Option<&str>) -> Re
                 } else {
                     text
                 };
-                row = row.with(format!("loc{}", index + 1), value.as_str());
+                row = row.with(format!("loc_{}", index + 1), value.as_str());
             }
             rows.push(row);
         }
@@ -166,8 +166,8 @@ fn creature_names_and_titles_keep_independent_locale_slots() {
     let source = crate::world_source::WorldSource::fixture(connection);
     let rows = load(&source, None).unwrap().text();
     assert_eq!(rows.len(), 2);
-    assert!(rows[0].contains("loc2='Vermine kobold',loc3=''"));
-    assert!(rows[1].contains("loc2='',loc3='Händler'"));
+    assert!(rows[0].contains("loc_2='Vermine kobold',loc_3=''"));
+    assert!(rows[1].contains("loc_2='',loc_3='Händler'"));
 }
 
 #[test]
@@ -189,7 +189,7 @@ fn translated_options_keep_the_source_slot_including_menu_zero() {
     ] {
         assert!(rows.iter().any(
             |row| row.starts_with(&format!("id={},", key(GOSSIP, entry)))
-                && row.contains(&format!("loc3='{label}'"))
+                && row.contains(&format!("loc_3='{label}'"))
         ));
     }
 }
@@ -221,7 +221,7 @@ fn quest_two_and_greetings_keep_independent_translations() {
         let id = key(field, if field == SYSTEM { 332 } else { 2 });
         assert!(rows
             .iter()
-            .any(|r| r.contains(&format!("id={id},")) && r.contains(&format!("loc3='{value}'"))));
+            .any(|r| r.contains(&format!("id={id},")) && r.contains(&format!("loc_3='{value}'"))));
     }
 }
 
@@ -245,7 +245,7 @@ fn spell_names_keep_six_locale_slots_and_skip_empty_translations() {
     assert_eq!(
         rows[2],
         format!(
-            "id={},loc1='냉기',loc2='',loc3='',loc4='',loc5='',loc6='Escarcha',loc7='',loc8=''",
+            "id={},loc_1='냉기',loc_2='',loc_3='',loc_4='',loc_5='',loc_6='Escarcha',loc_7='',loc_8=''",
             key(SPELL_NAME, 42)
         )
     );
