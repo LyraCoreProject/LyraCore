@@ -975,7 +975,7 @@ fn prevention_changed(ctx: &ReducerContext, guid: u64, mask: u32, applied: bool)
 }
 
 pub(super) fn flag_effect_changed(ctx: &ReducerContext, aura: &Aura, applied: bool) {
-    if aura.eff_kind == A_STEALTH {
+    if aura.grants_stealth() {
         use lyracore_shared::constants::unit_vis_flags::CREEP;
         if let Some(mut unit) = ctx.db.game_world_entity().guid().find(aura.target_guid) {
             let stealth = applied || super::is_stealthed(ctx, unit.guid);
@@ -1145,16 +1145,10 @@ pub(super) fn purge_for_vanish(ctx: &ReducerContext, target: u64) {
     shed_auras(ctx, purged);
 }
 
-/// vmangos `Unit::DealDamage` ends, at an attacker's damage that is not periodic, a miss or a 0
-/// included, every spell that holds a `SPELL_AURA_MOD_STEALTH` Aura on it: Stealth, Prowl,
-/// Shadowmeld and Vanish alike.
-pub(crate) fn end_stealth_of_attacker(ctx: &ReducerContext, attacker_guid: u64) {
-    shed_auras(
-        ctx,
-        auras_of_spells_holding(ctx, attacker_guid, |aura| {
-            source_aura(aura.eff_kind, aura.eff_p1) == Some(AURA_MOD_STEALTH)
-        }),
-    );
+impl Aura {
+    pub(super) fn grants_stealth(&self) -> bool {
+        source_aura(self.eff_kind, self.eff_p1) == Some(AURA_MOD_STEALTH)
+    }
 }
 
 // vmangos SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED, kept in `attributes_ex`.
@@ -1602,7 +1596,7 @@ const AURA_MOD_TAUNT: i32 = 11;
 const AURA_MOD_STEALTH: i32 = 16;
 const AURA_MOD_INVISIBILITY: i32 = 18;
 const MOD_INVISIBILITY_DETECTION: i32 = 19;
-const MOD_STALKED: i32 = 68;
+pub(super) const MOD_STALKED: i32 = 68;
 const AURA_FEIGN_DEATH: i32 = 66;
 const AURA_MOD_UNATTACKABLE: i32 = 93;
 const AURA_PERIODIC_ENERGIZE: i32 = 24;

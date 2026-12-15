@@ -271,7 +271,7 @@ fn resolve_offhand_swing(
         ..
     } = roll;
 
-    crate::spell::end_stealth_of_attacker(ctx, attacker_guid);
+    crate::spell::break_stealth(ctx, attacker_guid);
 
     let school = attacker.melee_school_mask();
     let landed = if school == SCHOOL_MASK_PHYSICAL {
@@ -1175,7 +1175,7 @@ fn fire_melee_swing(
         super::queued_strike::clear(ctx, attacker_guid);
     }
 
-    crate::spell::end_stealth_of_attacker(ctx, attacker_guid);
+    crate::spell::break_stealth(ctx, attacker_guid);
 
     let damage = resolve_damage(
         ctx,
@@ -1689,7 +1689,7 @@ fn fire_ranged_shot(
     let roll = roll_ranged_swing(ctx, attacker, target, ranged_spell_id, (rdmin, rdmax));
     let hit_info = roll.outcome;
 
-    crate::spell::end_stealth_of_attacker(ctx, attacker_guid);
+    crate::spell::break_stealth(ctx, attacker_guid);
 
     let damage = FrozenDamage::launch(
         ctx,
@@ -1905,7 +1905,7 @@ pub fn ranged_impact(ctx: &ReducerContext, shot: RangedImpactSchedule) {
     });
     // vmangos breaks a Weapon Strike's stealth on hit, not at launch.
     if strike {
-        crate::spell::end_stealth_of_attacker(ctx, shot.attacker_guid);
+        crate::spell::break_stealth(ctx, shot.attacker_guid);
     }
     if strike && shot.blocked > 0 {
         arm_react(

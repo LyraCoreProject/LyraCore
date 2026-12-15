@@ -1436,7 +1436,7 @@ pub(crate) fn auras_on(ctx: &ReducerContext, unit_guid: u64) -> impl Iterator<It
 }
 
 pub(crate) fn is_stealthed(ctx: &ReducerContext, unit_guid: u64) -> bool {
-    auras_on(ctx, unit_guid).any(|a| a.eff_kind == lyracore_shared::spell::taxonomy::A_STEALTH)
+    auras_on(ctx, unit_guid).any(|a| a.grants_stealth())
 }
 
 /// Ends every Aura of each spell that stealths the unit, as vmangos removes the whole holder, so
@@ -1445,16 +1445,14 @@ pub(crate) fn break_stealth(ctx: &ReducerContext, unit_guid: u64) {
     shed_auras(ctx, stealth_spell_auras(ctx, unit_guid, 0));
 }
 
-/// The unit's Auras of each spell, other than `except_spell`, that holds an `A_STEALTH` Aura on it.
+/// The unit's Auras of each spell, other than `except_spell`, that grants stealth.
 pub(crate) fn stealth_spell_auras(
     ctx: &ReducerContext,
     unit_guid: u64,
     except_spell: u32,
 ) -> Vec<Aura> {
     let spells: std::collections::BTreeSet<u32> = auras_on(ctx, unit_guid)
-        .filter(|a| {
-            a.eff_kind == lyracore_shared::spell::taxonomy::A_STEALTH && a.spell_id != except_spell
-        })
+        .filter(|a| a.grants_stealth() && a.spell_id != except_spell)
         .map(|a| a.spell_id)
         .collect();
     if spells.is_empty() {
