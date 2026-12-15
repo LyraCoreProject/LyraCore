@@ -10,9 +10,30 @@ use crate::creatures::{
 use lyracore_shared::constants::{npc_flags, unit_flags::NOT_SELECTABLE};
 use spacetimedb::{rand::Rng, reducer, table, ScheduleAt, SpacetimeType, TimeDuration};
 
+pub(super) const LARVA_SPEWER: u32 = key(MARAUDON, 0);
+pub(crate) const SPEWER: u32 = 178559;
+
+pub(crate) fn restore_spewer(ctx: &ReducerContext, object: &mut GameObject) {
+    if object.template_entry == SPEWER
+        && object.map_id == MARAUDON
+        && object.instance_id != 0
+        && get_encounter_state(ctx, object.instance_id, LARVA_SPEWER) == ENCOUNTER_DONE
+    {
+        object.state = 2;
+    }
+}
+
+pub(crate) fn destroy_spewer(ctx: &ReducerContext, mut object: GameObject) {
+    if object.map_id == MARAUDON && object.instance_id != 0 && script_enabled(ctx, MARAUDON) {
+        upsert_state_row(ctx, object.instance_id, LARVA_SPEWER, ENCOUNTER_DONE, 0);
+    }
+    object.state = 2;
+    object.update(ctx);
+}
+
 fn larva_respawn(despawned: bool, state: u8) -> Option<u32> {
-    // GO_STATE_READY. A destroyed spewer uses GO_STATE_ACTIVE_ALTERNATIVE.
-    (!despawned && state == 1).then_some(4)
+    // Module state 0 projects as GO_STATE_READY.
+    (!despawned && state == 0).then_some(4)
 }
 
 // instance_maraudon.cpp:123-133,169-179,192-202. IN_PROGRESS is a
@@ -22,7 +43,7 @@ pub(in crate::encounter) fn spew_larva(ctx: &ReducerContext, instance: u64) -> R
         .db
         .game_gameobject()
         .by_template_scope()
-        .filter((178559u32, MARAUDON, instance))
+        .filter((SPEWER, MARAUDON, instance))
         .find_map(|go| larva_respawn(go.despawned, go.state).map(|delay| (go.guid, delay)));
     if let Some(larva) = ctx
         .db
@@ -658,8 +679,8 @@ fn noxxion_sends_five_timed_spawns_facing_back_toward_his_position() {
 
 #[test]
 fn only_a_ready_larva_spewer_triggers_the_four_second_return() {
-    assert_eq!(larva_respawn(false, 1), Some(4));
+    assert_eq!(larva_respawn(false, 0), Some(4));
     assert_eq!(larva_respawn(false, 2), None);
-    assert_eq!(larva_respawn(false, 0), None);
-    assert_eq!(larva_respawn(true, 1), None);
+    assert_eq!(larva_respawn(false, 1), None);
+    assert_eq!(larva_respawn(true, 0), None);
 }

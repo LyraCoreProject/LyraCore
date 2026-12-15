@@ -312,7 +312,12 @@ fn disarming_a_flagged_hunters_trap_flags_the_rogue_without_combat() {
     let entry = 512713;
     shard.insert_row(
         "game_gameobject_template",
-        &[("entry", &entry), ("type_id", &6), ("name", &"Trap")],
+        &[
+            ("entry", &entry),
+            ("type_id", &6),
+            ("lock_id", &12),
+            ("name", &"Trap"),
+        ],
     );
     shard.insert_row(
         "game_gameobject_trap",
@@ -326,7 +331,7 @@ fn disarming_a_flagged_hunters_trap_flags_the_rogue_without_combat() {
         ))
     };
     let trap = traps()[0]["go_guid"].parse().unwrap();
-    super::item_loot::teach_opening(&shard, guid, 1842, 1842, 4, 0);
+    super::item_loot::teach_opening(&shard, guid, 1842, 12, 4, 0);
     let packets = super::item_loot::cast_opening(&mut connection, trap, 1842);
     let success = (0x130, lyracore_protocol::codec::build_cast_result_ok(1842));
     let packets = delivered_while(&mut connection, packets, |batch| !batch.contains(&success));

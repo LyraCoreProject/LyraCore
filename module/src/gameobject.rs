@@ -476,6 +476,7 @@ impl GameObject {
         }
         crate::instance::blackwing_lair::restore_object(ctx, &mut self);
         crate::instance::molten_core::restore(ctx, &mut self);
+        crate::encounter::dungeons::maraudon::restore_spewer(ctx, &mut self);
         crate::encounter::blackrock_depths::restore_door(ctx, &mut self);
         self.stamp_cell();
         let object = ctx.db.game_gameobject().try_insert(self)?;
@@ -3242,6 +3243,10 @@ pub(crate) fn use_picked_chest(
     let (object, template) = reachable_go(ctx, guid, target)?;
     if object.template_entry == 179784 && object.map_id == 469 && object.instance_id != 0 {
         lifecycle::suppress(ctx, object);
+        return Ok(());
+    }
+    if object.template_entry == crate::encounter::dungeons::maraudon::SPEWER {
+        crate::encounter::dungeons::maraudon::destroy_spewer(ctx, object);
         return Ok(());
     }
     // Spell::SendLoot invokes Use before the GOOpen callback, including on

@@ -281,14 +281,14 @@ pub(crate) fn check_item_lock(
     };
     if crate::gameobject::is_gameobject_guid(item_guid) && targets_object_lock(effects) {
         let (object, template) = crate::gameobject::opening_target(ctx, caster_guid, item_guid)?;
-        if suppression_device(effect, &object) {
-            return Ok(());
+        if disarms(effect)
+            && (template.type_id != lyracore_shared::constants::go_type::TRAP
+                || !crate::hunter_trap::shows_to(ctx, &object, caster_guid))
+        {
+            return Err(refuse(CastRefusalReason::BadTargets));
         }
-        if disarms(effect) {
-            return (template.type_id == lyracore_shared::constants::go_type::TRAP
-                && crate::hunter_trap::shows_to(ctx, &object, caster_guid))
-            .then_some(())
-            .ok_or_else(|| refuse(CastRefusalReason::BadTargets));
+        if template.lock_id == 0 {
+            return Err(refuse(CastRefusalReason::AlreadyOpen));
         }
         crate::gameobject::check_opening_state(
             ctx,
@@ -297,9 +297,6 @@ pub(crate) fn check_item_lock(
             &template,
             rolls_attempt,
         )?;
-        if template.lock_id == 0 {
-            return Err(refuse(CastRefusalReason::AlreadyOpen));
-        }
         return object_opening(
             ctx,
             caster_guid,
