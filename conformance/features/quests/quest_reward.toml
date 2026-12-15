@@ -15,6 +15,7 @@ scenarios = [
   "quest_tammra_sapling",
   "quest_zamek",
 ]
+known_gaps = []
 prerequisites = ["Quest templates, objectives, giver relations and reward item templates are imported."]
 
 [vmangos]
@@ -252,8 +253,7 @@ path = "module/tests/conformance/quest_reward_spell.rs"
 function = "login_requires_the_first_rank_and_only_upgrades_a_known_specialization"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Consuming a live delivery objective during turn-in sends an intermediate quest log count before the slot clears."
-path = "module/src/quest.rs"
-symbol = "turn_in_offered_quest"
-evidence = "Quest 4681 at 110012273 records an extra field 199 update compared with vmangos d9173eca Player::RewardQuest."
+[[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "a_multi_item_turn_in_does_not_publish_intermediate_delivery_counts"
+rung = "durable_module"

@@ -107,13 +107,7 @@ pub fn build_spell_start(
     let targets = if target == 0 || target == caster_guid {
         SpellCastTargets::default()
     } else {
-        SpellCastTargets {
-            target_flags: SpellCastTargets_SpellCastTargetFlags::new_unit(
-                SpellCastTargets_SpellCastTargetFlags_Unit {
-                    unit_target: Guid::new(target),
-                },
-            ),
-        }
+        explicit_targets(target)
     };
     SMSG_SPELL_START {
         cast_item: Guid::new(caster_guid),
@@ -243,6 +237,21 @@ pub fn build_login_effect_go(guid: u64) -> SMSG_SPELL_GO {
     }
 }
 
+fn explicit_targets(guid: u64) -> SpellCastTargets {
+    use wow_world_messages::vanilla::SpellCastTargets_SpellCastTargetFlags_Gameobject as Object;
+    if lyracore_shared::guid::is_gameobject(guid) {
+        SpellCastTargets {
+            target_flags: SpellCastTargets_SpellCastTargetFlags::new_gameobject(
+                Object::Gameobject {
+                    gameobject: Guid::new(guid),
+                },
+            ),
+        }
+    } else {
+        explicit_unit_targets(guid)
+    }
+}
+
 pub fn explicit_unit_targets(guid: u64) -> SpellCastTargets {
     SpellCastTargets {
         target_flags: SpellCastTargets_SpellCastTargetFlags::new_unit(
@@ -340,7 +349,7 @@ pub fn build_spell_go_units(
     let targets = if is_self_cast {
         SpellCastTargets::default()
     } else {
-        explicit_unit_targets(selected)
+        explicit_targets(selected)
     };
     let hits = units
         .iter()
@@ -980,6 +989,31 @@ mod tests {
                 .flat_map(u32::to_le_bytes),
         );
         assert_eq!(body, expected);
+    }
+
+    #[test]
+    fn openings_name_the_packed_object_and_hit_it_instead_of_the_caster() {
+        use wow_world_messages::Message;
+        // Quest 4681, then type-only, Drawing Kit, mining, herbs and Pick Lock.
+        let guid = 0xf110_02b0_3d3d_03b5_u64;
+        for spell in [3366, 22810, 12304, 2575, 2366, 1804] {
+            let mut target = vec![0, 8, 0xff];
+            target.extend(guid.to_le_bytes());
+            let mut start = Vec::new();
+            build_spell_start(2, spell, 1000, guid, None)
+                .write_into_vec(&mut start)
+                .unwrap();
+            assert_eq!(&start[14..], target);
+            let mut go = Vec::new();
+            build_spell_go(2, spell, guid, None)
+                .write_into_vec(&mut go)
+                .unwrap();
+            let mut expected = vec![1];
+            expected.extend(guid.to_le_bytes());
+            expected.push(0);
+            expected.extend(target);
+            assert_eq!(&go[10..], expected);
+        }
     }
 
     #[test]

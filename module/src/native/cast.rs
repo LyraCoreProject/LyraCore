@@ -601,11 +601,12 @@ pub(super) fn receive(
             )?;
         }
         _ => {
+            let target = picked.map_or(0, |object| super::object::client_id(ctx, object));
             super::send(
                 ctx,
                 connection,
                 ServerOpcodeMessage::SMSG_SPELL_START(Box::new(codec::build_spell_start(
-                    guid, spell, 0, 0, None,
+                    guid, spell, 0, target, None,
                 ))),
                 false,
             )?;
@@ -620,7 +621,7 @@ pub(super) fn receive(
                 ctx,
                 connection,
                 ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(codec::build_spell_go(
-                    guid, spell, 0, None,
+                    guid, spell, target, None,
                 ))),
                 false,
             )?;

@@ -1158,6 +1158,10 @@ pub(crate) fn quest_giver_item(
         .filter(|item| item.owner_guid == owner && quest_item_position(item))
 }
 
+fn quest_object_available(kind: u8, blocked: bool) -> bool {
+    kind == lyracore_shared::constants::go_type::QUESTGIVER && !blocked
+}
+
 fn validate_giver(
     ctx: &ReducerContext,
     player: &crate::WorldEntity,
@@ -1179,25 +1183,15 @@ fn validate_giver(
     if player.dead {
         return Err(dead_actor());
     }
-    if let Some(go) = ctx
-        .db
-        .game_gameobject()
-        .guid()
-        .find(giver_guid)
-        .filter(|go| !go.despawned)
-    {
-        if go.map_id != player.map_id || go.instance_id != player.instance_id {
+    if crate::gameobject::is_gameobject_guid(giver_guid) {
+        let (go, template) = crate::gameobject::usable_go(ctx, player.guid, giver_guid)?;
+        if !quest_object_available(
+            template.type_id,
+            crate::npc_interaction::player_blocked(ctx, player.guid),
+        ) {
             return Err(ActionRefusal::new(
-                ActionRefusalKind::OtherPartition,
-                "quest giver on another map",
-            ));
-        }
-        let at = crate::world::position(ctx, player);
-        let (dx, dy, dz) = (go.x - at.x, go.y - at.y, go.z - at.z);
-        if dx * dx + dy * dy + dz * dz > crate::npc_interaction::INTERACTION_RANGE_SQ {
-            return Err(ActionRefusal::new(
-                ActionRefusalKind::OutOfRange,
-                "quest giver out of range",
+                ActionRefusalKind::CannotAct,
+                "cannot interact with quest object",
             ));
         }
         return Ok(GiverKind::GameObject(go.template_entry));
@@ -2527,6 +2521,19 @@ pub(crate) fn turn_in_offered_quest(
         &collect,
         &rewards,
         crate::items::ItemPush::QUEST_REWARD,
+        || {
+            // All storage checks passed. Clear the slot once before consuming
+            // objectives, leaving delivery credit for other quests intact.
+            cq.rewarded = true;
+            cq.failed = false;
+            cq.deadline_micros = 0;
+            if cq.id == 0 {
+                CharacterQuest::insert(ctx, cq);
+            } else {
+                cq.update(ctx);
+            }
+            CharacterQuestRetake::clear(ctx, player_guid, quest_entry);
+        },
     )?;
     grant_reputation_rewards(ctx, player_guid, &tmpl);
     // Consuming worn items updated the Character row, so read it again before paying.
@@ -2562,17 +2569,6 @@ pub(crate) fn turn_in_offered_quest(
             );
         });
     }
-    // Keep rewarded repeatable rows because later quests read them as prerequisite evidence.
-    // The log slot goes before the cost is paid, so paying it sends no slot update for this quest.
-    cq.rewarded = true;
-    cq.failed = false;
-    cq.deadline_micros = 0;
-    if cq.id == 0 {
-        CharacterQuest::insert(ctx, cq);
-    } else {
-        cq.update(ctx);
-    }
-    CharacterQuestRetake::clear(ctx, player_guid, quest_entry);
     // SendQuestReward checks the level after GiveXP, even when this reward reached the cap.
     let completion_xp = payout.xp.filter(|_| player.level < crate::xp::LEVEL_CAP);
     player.update(ctx);
@@ -3664,6 +3660,14 @@ mod tests {
         eventai_credit_recipient_set, pick_choice_reward, quest_payout, EventAiQuestCreditContext,
         QuestCreditRecipientPolicy, QuestDelivery, QuestPayout,
     };
+
+    #[test]
+    fn accepting_from_an_object_rechecks_control_and_giver_type() {
+        use lyracore_shared::constants::go_type;
+        assert!(super::quest_object_available(go_type::QUESTGIVER, false));
+        assert!(!super::quest_object_available(go_type::QUESTGIVER, true));
+        assert!(!super::quest_object_available(go_type::CHEST, false));
+    }
 
     #[test]
     fn a_timed_quest_reloads_only_whole_seconds_left_at_logout() {
