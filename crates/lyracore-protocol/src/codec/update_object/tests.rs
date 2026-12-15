@@ -334,6 +334,8 @@ fn sheet() -> SheetStatsValues {
         stamina: 0,
         intellect: 20,
         spirit: 21,
+        penalties: [0; 5],
+        offhand: [0.0; 2],
         str_bonus: 3,
         agi_bonus: -2,
         sta_bonus: 0,
