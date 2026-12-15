@@ -9,6 +9,7 @@ required_rungs = ["durable_module", "tier1", "conformance_audit", "real_client"]
 scenarios = ["hunter_pet_lifecycle"]
 prerequisites = ["A tameable creature, its template and the Hunter's spells are present.", "Tame Beast's periodic trigger casts 13481 only after a `spell` reimport; an older import holds trigger 13535, a dummy that does nothing, so the channel ends with no pet.", "The tame check reads the creature family through a `dbc` import that takes its skill lines from the 1.12 columns.", "Revive Pet (982) is imported by an importer that maps SPELL_EFFECT_SUMMON_DEAD_PET to E_REVIVE_PET, and Dismiss Pet (2641) by one that maps SPELL_EFFECT_DISMISS_PET to E_DISMISS_PET and its SPELL_EFFECT_POWER_DRAIN of happiness to E_DRAIN_HAPPINESS; older imports hold them as E_SCRIPTED until the spell family is reimported.", "Spells aimed at the caster's pet are imported by an importer that maps implicit target 5 to T_CASTER_PET; older imports hold their effects as T_SCRIPTED until the spell family is reimported."]
 
+known_gaps = []
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -251,6 +252,11 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/hunter_pet.rs"
+function = "direct_transfer_saves_the_pet_and_ends_movement_sensitive_owner_auras_before_export"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/hunter_pet.rs"
 function = "a_permanent_summon_returns_with_its_own_buff_after_logout"
 rung = "durable_module"
 
@@ -268,9 +274,3 @@ rung = "unit"
 path = "module/src/creatures/pet_spell.rs"
 function = "pet_recovery_uses_a_category_only_as_a_fallback_and_skips_permanent_holds"
 rung = "unit"
-
-[[known_gaps]]
-description = "A direct Transfer freezes only the owner and leaves its live pet and aura state behind."
-path = "module/src/transfer/mod.rs"
-symbol = "freeze_live_entity"
-evidence = "vmangos d9173eca Player.cpp:2045-2048,20910-20938 saves the pet before leaving a map. Pet.cpp:480-488 saves current auras."

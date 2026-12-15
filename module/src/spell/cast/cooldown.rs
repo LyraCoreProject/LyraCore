@@ -350,12 +350,8 @@ fn saved_deadlines(cd: &mut SpellCd, now: Timestamp) -> bool {
 }
 
 pub(crate) fn save_on_logout(ctx: &ReducerContext, caster: u64) {
-    use crate::game_school_lockout;
-    ctx.db
-        .game_global_cooldown()
-        .by_caster_category()
-        .delete(caster);
-    ctx.db.game_school_lockout().by_caster().delete(caster);
+    crate::spell::sweep_delete_game_global_cooldown(ctx, caster);
+    crate::spell::sweep_delete_game_school_lockout(ctx, caster);
     let cds = ctx.db.game_spell_cd();
     let now = crate::time::now(ctx);
     for mut cd in cds.by_caster().filter(caster).collect::<Vec<_>>() {

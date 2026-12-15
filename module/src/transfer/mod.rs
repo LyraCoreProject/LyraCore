@@ -685,6 +685,12 @@ impl BeginSink for CtxShard<'_> {
         crate::pvp::pause_countdown(self.ctx, guid);
         // Persist vitals, position and ghost state before deleting the live entity.
         let entities = self.ctx.db.game_world_entity();
+        if entities.guid().find(guid).is_some() {
+            // Direct and Package Transfers can arrive here without a prior TeleportTo.
+            crate::world::end_spells_before_leaving(self.ctx, guid, true);
+            crate::battleground::port_pet(self.ctx, guid);
+        }
+        // Leaving can remove a form or a modifier and change the saved pools.
         if let Some(e) = entities.guid().find(guid) {
             crate::character::persist_entity(self.ctx, &e, false);
             crate::WorldEntity::delete(self.ctx, guid);

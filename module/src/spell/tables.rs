@@ -1696,6 +1696,15 @@ pub struct GlobalCooldown {
     pub ready_at: Timestamp,
 }
 
+crate::character_owned!(delete, fn sweep_delete_game_global_cooldown(ctx, character_guid) {
+    ctx.db.game_global_cooldown().by_caster_category().delete(character_guid);
+});
+crate::character_owned!(transfer, fn sweep_transfer_game_global_cooldown(ctx, character_guid, io) {
+    table = game_global_cooldown,
+    by = by_caster_category,
+    remint = id,
+});
+
 #[table(accessor = game_spell_cd, public, index(accessor = by_caster, btree(columns = [caster_guid])))]
 pub struct SpellCd {
     #[primary_key]
@@ -1739,6 +1748,15 @@ pub struct SchoolLockout {
     pub school: u8,
     pub until: Timestamp,
 }
+
+crate::character_owned!(delete, fn sweep_delete_game_school_lockout(ctx, character_guid) {
+    ctx.db.game_school_lockout().by_caster().delete(character_guid);
+});
+crate::character_owned!(transfer, fn sweep_transfer_game_school_lockout(ctx, character_guid, io) {
+    table = game_school_lockout,
+    by = by_caster,
+    remint = id,
+});
 
 #[table(accessor = game_aura_schedule, scheduled(tick_auras))]
 pub struct AuraSchedule {

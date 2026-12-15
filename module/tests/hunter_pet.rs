@@ -1305,6 +1305,42 @@ fn a_map_change_rebuilds_the_pet_and_its_auras_beside_the_owner() {
     assert!(pet_buff_expiry(&shard).is_some());
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn direct_transfer_saves_the_pet_and_ends_movement_sensitive_owner_auras_before_export() {
+    let shard = hunter("pet-transfer-freeze");
+    seed_pet_spells(&shard);
+    bind_session(&shard);
+    cast_until_resolved(&shard, SUMMON_WOLF);
+    cast_until_resolved(&shard, PET_BUFF);
+    shard.assert_sql("UPDATE game_spell SET aura_interrupt = 2, gcd_ms = 0 WHERE spell_id = 168");
+    cast_until_resolved(&shard, 168);
+    let armor =
+        || shard.query_rows("SELECT id FROM game_aura WHERE target_guid = 1 AND spell_id = 168");
+    assert!(!armor().is_empty());
+    assert!(pet_buff_expiry(&shard).is_some());
+    shard.assert_call(
+        "begin_transfer",
+        &[
+            "731",
+            &actor(HUNTER),
+            "0",
+            "0",
+            "1200",
+            "1200",
+            "50",
+            "0",
+            "false",
+        ],
+    );
+    assert!(live_pet(&shard).is_none());
+    assert!(armor().is_empty());
+    shard.assert_call("import_character", &["731"]);
+    shard.assert_call("finish_transfer", &["731", &actor(0)]);
+    shard.assert_call("gw_player_world_port", &[HUNTER, &actor(HUNTER)]);
+    assert!(pet_buff_expiry(&shard).is_some());
+}
+
 struct NativeHunter {
     shard: Standalone,
     connection: ReducerConnection,

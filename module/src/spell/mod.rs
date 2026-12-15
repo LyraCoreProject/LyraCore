@@ -194,8 +194,10 @@ pub(crate) use knock_back::{
     sweep_delete_game_knock_back_flight, sweep_transfer_game_knock_back_flight,
 };
 pub(crate) use tables::{
-    sweep_delete_game_aura, sweep_delete_game_resurrect_request, sweep_delete_game_spell_cd,
-    sweep_transfer_game_aura, sweep_transfer_game_resurrect_request, sweep_transfer_game_spell_cd,
+    sweep_delete_game_aura, sweep_delete_game_global_cooldown, sweep_delete_game_resurrect_request,
+    sweep_delete_game_school_lockout, sweep_delete_game_spell_cd, sweep_transfer_game_aura,
+    sweep_transfer_game_global_cooldown, sweep_transfer_game_resurrect_request,
+    sweep_transfer_game_school_lockout, sweep_transfer_game_spell_cd,
 };
 
 pub(crate) use spellbook::{sweep_delete_game_player_spell, sweep_transfer_game_player_spell};
