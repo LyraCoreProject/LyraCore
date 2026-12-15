@@ -3057,6 +3057,7 @@ mod creature_teardown_architecture_test {
         ("game_creature_corpse_timer", &[]),
         ("game_creature_event_mount", &[]),
         ("game_murloc_wave", &[]),
+        ("game_uldaman_timer", &[]),
         (
             "game_temple_fight",
             &[("module/src/encounter/dungeons/temple.rs", "forget")],
