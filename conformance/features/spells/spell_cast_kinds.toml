@@ -55,6 +55,7 @@ scenarios = [
   "spell_whirlwind",
   "stun_effect_immunity",
 ]
+known_gaps = []
 prerequisites = []
 
 [[deliberate_deviations]]
@@ -2799,12 +2800,6 @@ path = "module/tests/party_area_auras.rs"
 function = "soul_link_transfers_a_percentage_to_the_caster"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Effect 67. Lay on Hands fills the recipient to maximum health instead of healing for the caster’s maximum health modified by healing percentages. It also bypasses the direct heal log. World IDs 633, 2800, 10310."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_restore_effect"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
-
 [[tests]]
 path = "module/src/native/aura/fields.rs"
 function = "fear_suppression_leaves_confusion_and_totems_show_neither"
@@ -3044,12 +3039,6 @@ rung = "durable_module"
 path = "module/tests/character_regeneration.rs"
 function = "anger_management_waits_five_seconds_then_ticks_every_three"
 rung = "durable_module"
-
-[[known_gaps]]
-description = "Stealth admission and removal check only Rogue Stealth. Nine other holders of aura 16, including Prowl, Shadowmeld and Vanish, also grant stealth and must keep the visible flags until the last holder ends."
-path = "module/src/spell/tables.rs"
-symbol = "is_stealthed"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
 
 [[tests]]
 path = "module/tests/spell_hit_stealth.rs"
