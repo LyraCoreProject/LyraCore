@@ -1694,6 +1694,10 @@ fn ranged_launch_without_equipment_keeps_ammo_fields_for_every_viewer() {
             &RELAY_THREE_EFFECTS.to_le_bytes()
         );
         assert_eq!(&body[offset + 4..offset + 6], &flags.to_le_bytes());
+        if opcode == 0x131 {
+            // Row 18 imports as instant. A ranged launch must not add another 500 ms.
+            assert_eq!(&body[offset + 6..offset + 10], &0u32.to_le_bytes());
+        }
         assert_eq!(&body[body.len() - 8..], &[0; 8]);
     }
 }
