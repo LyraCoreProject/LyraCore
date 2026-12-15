@@ -288,3 +288,14 @@ rung = "durable_module"
 path = "module/src/quest.rs"
 function = "requesting_a_reward_rechecks_a_delivery_recounted_at_login"
 rung = "unit"
+
+[[known_gaps]]
+description = "Pending replay of fresh draw 79. The triggered reward spell 12521 previously launched immediately despite its one-second cast time."
+path = "module/src/quest.rs"
+symbol = "cast_reward_spell"
+evidence = "vmangos d9173eca Player.cpp:13196-13219 and Spell.cpp:3495-3505"
+
+[[tests]]
+path = "module/tests/conformance/quest_reward_spell.rs"
+function = "a_timed_triggered_reward_waits_for_its_cast_timer"
+rung = "durable_module"
