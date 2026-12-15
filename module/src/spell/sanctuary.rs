@@ -17,6 +17,26 @@ const ROGUE_VANISH: u64 = 0x800;
 /// not friendly to `unit` stops a cast in progress or a channel aimed at it. `kill_delayed` also
 /// drops the missiles of the spells it aimed at the unit before they land.
 pub(crate) fn interrupt_casts_on(ctx: &ReducerContext, unit: &WorldEntity, kill_delayed: bool) {
+    interrupt_nearby_casts(ctx, unit, kill_delayed, |other| {
+        crate::combat::relation(ctx, unit, other) != crate::combat::Relation::Friendly
+    });
+}
+
+/// Death, spirit release and revival interrupt friendly casts too, but leave missiles in flight.
+pub(crate) fn interrupt_casts_on_life_change(ctx: &ReducerContext, unit: &WorldEntity) {
+    let radius = crate::combat::reach::bounding_radius(ctx, unit);
+    interrupt_nearby_casts(ctx, unit, false, |other| {
+        let range = CAST_ON_ME_RANGE + radius + crate::combat::reach::bounding_radius(ctx, other);
+        !other.dead && crate::world::distance_sq(ctx, unit, other) < range * range
+    });
+}
+
+fn interrupt_nearby_casts(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    kill_delayed: bool,
+    eligible: impl Fn(&WorldEntity) -> bool,
+) {
     let at = crate::world::position(ctx, unit);
     let nearby = crate::helpers::entities_near(
         ctx,
@@ -27,9 +47,7 @@ pub(crate) fn interrupt_casts_on(ctx: &ReducerContext, unit: &WorldEntity, kill_
         CAST_ON_ME_RANGE,
     );
     for other in nearby {
-        if other.guid == unit.guid
-            || crate::combat::relation(ctx, unit, &other) == crate::combat::Relation::Friendly
-        {
+        if other.guid == unit.guid || !eligible(&other) {
             continue;
         }
         let casting = ctx

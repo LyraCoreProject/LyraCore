@@ -49,7 +49,10 @@ pub fn check_combat(ctx: &ReducerContext, schedule: CombatCheckSchedule) {
         return;
     };
     let now_ms = crate::time::now_ms(ctx);
-    if now_ms >= character.combat_until_ms && !is_engaged(ctx, character.guid) {
+    if now_ms >= character.combat_until_ms
+        && !is_engaged(ctx, character.guid)
+        && !super::regeneration::holds_combat(ctx, &character)
+    {
         character.unit_flags &= !lyracore_shared::constants::unit_flags::IN_COMBAT;
         character.combat_until_ms = 0;
         character.update(ctx);
