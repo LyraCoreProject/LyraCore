@@ -215,7 +215,12 @@ fn critical_wound_animates_the_victim_unless_suppressed() {
 
 pub(crate) fn combat_event(ctx: &ReducerContext, event: &CombatEvent, swing: codec::WhiteSwing) {
     if event.ranged_spell_id != 0 {
-        let ammo = (event.ammo_display_id != 0).then_some((event.ammo_display_id, 24));
+        // A repeat shot may already have consumed the last projectile.
+        let ammo = (event.ammo_display_id != 0)
+            .then_some((event.ammo_display_id, 24))
+            .or_else(|| {
+                super::spell::cast_projectile(ctx, event.attacker_guid, event.ranged_spell_id)
+            });
         emit(
             ctx,
             event.attacker_guid,
