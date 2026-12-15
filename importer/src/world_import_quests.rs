@@ -329,6 +329,11 @@ struct Catalogue {
     goober_entries: HashSet<u64>,
 }
 
+fn full_world(args: &WorldImportArgs) -> bool {
+    args.world_profile
+        .is_some_and(|profile| profile.name() == "full-world")
+}
+
 fn catalogue_scope(args: &WorldImportArgs) -> Result<WorldImportScope> {
     let mut scope = match args.world_profile {
         Some(profile) => WorldImportScope::quest_catalogue(profile)?,
@@ -379,10 +384,7 @@ fn include_summoned_givers(
     // ObjectMgr::LoadQuestRelationsHelper binds templates, not placements.
     // Full World includes runtime transformations and native script summons
     // that cannot be inferred from the placement and command tables.
-    if args
-        .world_profile
-        .is_some_and(|profile| profile.name() == "full-world")
-    {
+    if full_world(args) {
         let templates = |table| -> Result<HashSet<u64>> {
             dump.columns(table, &["entry"])?
                 .iter()
@@ -445,6 +447,7 @@ fn catalogue(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Catalogue>
         &catalogue_go.used_go,
         &catalogue_go.goober_entries,
         &item_templates,
+        full_world(args),
         Some((&local_creatures, &local_go)),
     )?;
     Ok(Catalogue {
@@ -459,6 +462,14 @@ pub(super) fn event_requirement_rows(
     dump: &impl TableRows,
     args: &WorldImportArgs,
 ) -> Result<Vec<Row>> {
+    if full_world(args) {
+        let entries = dump
+            .columns("quest_template", &["entry"])?
+            .iter()
+            .map(|row| row.number("entry"))
+            .collect::<Result<HashSet<u64>>>()?;
+        return Ok(event_requirements(&event_quests(dump, &entries)?));
+    }
     let scope = catalogue_scope(args)?;
     let mut creatures = catalogue_creatures(dump, args, &scope)?;
     let mut gameobjects = collect_gameobject_spawns(dump, &scope)?.used_go;
