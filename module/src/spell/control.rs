@@ -912,11 +912,13 @@ fn prevention_flags(source: i32) -> u32 {
 }
 
 pub(crate) fn aura_prevention_flags(ctx: &ReducerContext, guid: u64) -> u32 {
-    auras_on(ctx, guid)
-        .filter(|a| a.eff_kind == A_FLAG)
-        .fold(0, |bits, a| {
-            bits | prevention_flags(a.eff_p1 & SOURCE_AURA_MASK)
-        })
+    auras_on(ctx, guid).fold(0, |bits, a| {
+        bits | match a.eff_kind {
+            A_FLAG => prevention_flags(a.eff_p1 & SOURCE_AURA_MASK),
+            A_DISARM => lyracore_shared::constants::unit_flags::DISARMED,
+            _ => 0,
+        }
+    })
 }
 
 // HandleAuraModPacify changes only the flag. HandleAuraModSilence interrupts
@@ -973,7 +975,14 @@ fn prevention_changed(ctx: &ReducerContext, guid: u64, mask: u32, applied: bool)
 }
 
 pub(super) fn flag_effect_changed(ctx: &ReducerContext, aura: &Aura, applied: bool) {
-    if aura.eff_kind == A_FLAG {
+    if aura.eff_kind == A_DISARM {
+        prevention_changed(
+            ctx,
+            aura.target_guid,
+            lyracore_shared::constants::unit_flags::DISARMED,
+            applied,
+        );
+    } else if aura.eff_kind == A_FLAG {
         match aura.eff_p1 & SOURCE_AURA_MASK {
             // Channelled flags are held on the caster and retain the selected unit separately.
             1 => {
