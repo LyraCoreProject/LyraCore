@@ -991,6 +991,11 @@ pub(crate) fn trade_spell(
             duration_ms: (seconds.max(0) as u32).saturating_mul(1000),
         })
     } else {
+        // EffectEnchantItemPerm trains by recipe even when the item belongs
+        // to a trade partner. Validation and offer edits must never train.
+        if commit {
+            super::targeting::gain_recipe_skill(ctx, caster.guid, spell_id);
+        }
         Ok(TradeEnchant::Permanent(enchant))
     }
 }
