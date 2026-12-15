@@ -216,6 +216,20 @@ fn notice_character(
     for attack in ctx.db.game_melee_attack().by_target().filter(&guid) {
         world.enter_combat(attack.attacker_guid);
         world.enter_combat(guid);
+        if previous.is_some() {
+            continue;
+        }
+        // AttackStart initializes the chase before the arriving viewer gets
+        // CREATE. Existing observers see the toggle. Navigation waits for the tick.
+        if let Some(c) = world.pursuit(
+            &TickScope::Only(character.instance_id),
+            attack.attacker_guid,
+            guid,
+        ) {
+            if c.walking && super::chase_allowed(&world, &c) && !super::must_stand(&world, &c) {
+                world.start_running(c.guid);
+            }
+        }
     }
 }
 

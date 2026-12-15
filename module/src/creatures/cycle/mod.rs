@@ -2160,26 +2160,30 @@ enum ChaseResult {
     Deferred,
 }
 
+fn chase_allowed<W: PursuitSink + MotionSink>(w: &W, c: &Pursuit) -> bool {
+    !c.routing
+        && !w.movement_suppressed(c.guid)
+        && w.combat_movement_enabled(c.guid)
+        && !c.sessile
+        && !c
+            .leg
+            .as_ref()
+            .is_some_and(|leg| leg.distancing() || leg.inform_point.is_some())
+}
+
+fn must_stand<W: PursuitSink>(w: &W, c: &Pursuit) -> bool {
+    c.stay || w.holds_position(c.guid) || w.movement_ends_cast(c.guid)
+}
+
 fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     w: &mut W,
     now_ms: u32,
     c: &Pursuit,
 ) -> ChaseResult {
-    if c.routing || w.movement_suppressed(c.guid) || !w.combat_movement_enabled(c.guid) {
+    if !chase_allowed(w, c) {
         return ChaseResult::Clear;
     }
-    // vmangos clears a sessile creature's combat movement, and only chasing turns a creature.
-    if c.sessile {
-        return ChaseResult::Clear;
-    }
-    if c.leg
-        .as_ref()
-        .is_some_and(|leg| leg.distancing() || leg.inform_point.is_some())
-    {
-        return ChaseResult::Clear;
-    }
-    // Movement-sensitive casts can come from outside the Spell List.
-    if c.stay || w.holds_position(c.guid) || w.movement_ends_cast(c.guid) {
+    if must_stand(w, c) {
         stand_and_face(w, c);
         return ChaseResult::Clear;
     }
