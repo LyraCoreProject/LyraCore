@@ -32,6 +32,7 @@ pub fn debug_regrant_unit(
     refused_viewer: u64,
     reads: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::aoi::remove_subject(ctx, WORLD_ENTITY, guid);
     PROBE.with(|probe| probe.set((refused_viewer, 0)));
     crate::aoi::refresh_entity_with_freshness(ctx, guid, newly_added);

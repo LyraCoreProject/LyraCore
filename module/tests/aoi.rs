@@ -226,3 +226,14 @@ fn a_walking_creature_enters_and_leaves_a_viewers_aoi_in_the_firing_after_it_cro
          {one_firing_yd} yd, but it went {past_keep} yd past it"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB CLI and Wasm toolchain"]
+fn anonymous_call_cannot_replace_a_viewers_grant() {
+    let (shard, wolf) = fixture("aoi-regrant-authority");
+    let before = number::<u64>(&grants(&shard, &wolf, 0)[0], "id");
+    let result = shard.call_anonymous("debug_regrant_unit", &[&wolf, "false", "0", "0"]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("operator only"));
+    assert_eq!(number::<u64>(&grants(&shard, &wolf, 0)[0], "id"), before);
+}
