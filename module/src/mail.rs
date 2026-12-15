@@ -282,27 +282,16 @@ fn validate_attachment(
     }
     Ok(snapshot)
 }
-// vmangos Player::CanUnequipItem; the Module has no logout countdown to check.
+
+// Item::CanBeTraded uses the same unequip checks as an inventory move.
 pub(crate) fn can_unequip_now(
     ctx: &ReducerContext,
     character_guid: u64,
     item: &crate::ItemInstance,
 ) -> bool {
-    if item.slot == crate::items::equip_slot::MAINHAND
-        && crate::spell::is_disarmed(ctx, character_guid)
-    {
-        return false;
-    }
-    let in_combat = crate::helpers::acting_entity_by_guid(ctx, character_guid)
-        .is_some_and(|character| character.combat_active);
-    !in_combat
-        || ctx
-            .db
-            .game_item_template()
-            .entry()
-            .find(item.entry)
-            .is_some_and(|template| crate::items::changes_equip_state_in_combat(&template))
+    item.owner_guid == character_guid && crate::items::check_unequip(ctx, item, false).is_ok()
 }
+
 pub(crate) fn grant_snapshot(
     ctx: &ReducerContext,
     payee_guid: u64,

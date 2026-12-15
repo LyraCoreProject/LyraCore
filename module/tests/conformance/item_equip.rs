@@ -634,8 +634,31 @@ fn partner(shard: &Standalone) -> u64 {
 fn trade_and_mail_keep_effects_with_equipment_and_not_with_carried_items() {
     let (shard, mut connection, guid, _) = fixture("equip-trade-mail");
     let other = partner(&shard);
-    grant(&shard, guid, ITEM, 1, 23);
+    let ring = grant(&shard, guid, ITEM, 1, 23);
     equip(&mut connection, 23);
+    request(&mut connection, 0x4b, Vec::new());
+    assert_eq!(
+        shard.query_rows("SELECT id FROM game_native_logout").len(),
+        1
+    );
+    let refused = shard.call(
+        "realm_mail_send",
+        &[
+            &actor(guid),
+            &other.to_string(),
+            "\"During logout\"",
+            "\"\"",
+            "0",
+            "0",
+            &ring.to_string(),
+            "true",
+        ],
+    );
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr)
+        .contains(lyracore_shared::mail::ITEM_CANNOT_BE_UNEQUIPPED));
+    assert_effect(&shard, guid, 1);
+    request(&mut connection, 0x4e, Vec::new());
     shard.assert_call("gw_initiate_trade", &[&actor(guid), &other.to_string()]);
     shard.assert_call("gw_begin_trade", &[&actor(other)]);
     shard.assert_call("gw_set_trade_item", &[&actor(guid), "0", "10"]);

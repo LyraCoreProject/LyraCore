@@ -111,12 +111,16 @@ fn mounted(slot: ItemSlot) -> bool {
     is_equipped_bag_slot(slot.slot) || slot.bank_socket()
 }
 
-/// Player::CanUnequipItem guards both sides of a swap and even a partial destroy.
-fn check_unequip(
+/// CanStoreItem and CanBankItem also refuse loose items holding temporary loot.
+/// CanUnequipItem checks worn items even for a partial destroy.
+pub(crate) fn check_unequip(
     ctx: &ReducerContext,
     item: &ItemInstance,
     swapping_bags: bool,
 ) -> Result<(), ItemRefusal> {
+    if crate::loot::has_temporary_loot(ctx, item.guid) {
+        return Err(ItemRefusal::AlreadyLooted);
+    }
     if item.slot > BAG_SLOT_END_INCL && !item.address().bank_socket() {
         return Ok(());
     }
@@ -166,7 +170,9 @@ pub(crate) fn apply_item_destroy(
         .entry()
         .find(item.entry)
         .ok_or(ItemRefusal::ItemNotFound)?;
-    check_unequip(ctx, &item, false)?;
+    if item.slot <= BAG_SLOT_END_INCL || item.address().bank_socket() {
+        check_unequip(ctx, &item, false)?;
+    }
     if template.item_flags & 0x20 != 0 {
         return Err(ItemRefusal::Indestructible);
     }
@@ -1370,9 +1376,6 @@ fn store_item(
         bank_access(ctx, player_guid)?;
     }
     check_unequip(ctx, &src, false)?;
-    if crate::loot::has_generated_loot(ctx, src.guid) {
-        return Err(ItemRefusal::AlreadyLooted);
-    }
     let template = ctx
         .db
         .game_item_template()

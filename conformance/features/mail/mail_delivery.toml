@@ -12,6 +12,7 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/item_equip.rs", function = "trade_and_mail_keep_effects_with_equipment_and_not_with_carried_items", rung = "durable_module" },
     { path = "module/src/items/exchange.rs", function = "restoring_an_attachment_checks_bank_and_carried_copies_before_merging", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/mail.rs", function = "taking_a_duplicate_unique_attachment_reports_the_inventory_limit", rung = "codec" },
     { path = "module/src/items/guids.rs", function = "copied_letters_use_the_classic_item_high_word_without_aliasing_legacy_items", rung = "unit" },
@@ -65,9 +66,3 @@ symbol = "WorldSession::HandleSendMail"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "At cc3b509b4 an equipped attachment can leave its owner during the logout countdown. Item::CanBeTraded calls Player::CanUnequipItem, which refuses equipped items while logging out. The mail and trade helper still assumes there is no countdown."
-path = "module/src/mail.rs"
-symbol = "can_unequip_now"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L9791-L9834"

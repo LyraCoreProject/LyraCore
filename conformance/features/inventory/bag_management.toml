@@ -715,8 +715,12 @@ path = "module/src/items/inventory.rs"
 function = "fishing_poles_and_spears_check_their_skill_even_without_a_template_requirement"
 rung = "unit"
 
-[[known_gaps]]
-description = "At cc3b509b4 a direct swap can move an item holding disenchant materials while autostore refuses even a persistent opened container. CanStoreItem, CanBankItem, CanEquipItem and CanUnequipItem refuse temporary loot. Ordinary loot still prevents splitting and merging into the opened stack."
-path = "module/src/items/inventory.rs"
-symbol = "move_item_directed"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L9052-L9056"
+[[tests]]
+path = "module/tests/conformance/item_loot.rs"
+function = "dragons_eye_opens_one_disenchant_window_and_auto_stores_the_shard_on_release"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/item_loot.rs"
+function = "opening_a_clam_gives_its_item_and_money_and_destroys_the_emptied_clam"
+rung = "durable_module"
