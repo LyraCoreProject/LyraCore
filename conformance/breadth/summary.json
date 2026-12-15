@@ -1,6 +1,6 @@
 {
   "threshold_percent": 95,
-  "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+  "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
   "dimensions": [
     {
       "name": "Spell effects",
@@ -8,7 +8,7 @@
       "covered": 34,
       "weight": 1590,
       "covered_weight": 1553,
-      "unhandled": 5,
+      "unhandled": 0,
       "blocked": 0
     },
     {
@@ -17,7 +17,7 @@
       "covered": 66,
       "weight": 971,
       "covered_weight": 941,
-      "unhandled": 2,
+      "unhandled": 0,
       "blocked": 0
     },
     {
@@ -26,7 +26,7 @@
       "covered": 20,
       "weight": 1381,
       "covered_weight": 1351,
-      "unhandled": 1,
+      "unhandled": 0,
       "blocked": 0
     },
     {
