@@ -15,6 +15,7 @@ scenarios = [
   "quest_tammra_sapling",
   "quest_zamek",
 ]
+known_gaps = []
 prerequisites = ["Quest templates, objectives, giver relations and reward item templates are imported."]
 
 [vmangos]
@@ -252,8 +253,7 @@ path = "module/tests/conformance/quest_reward_spell.rs"
 function = "login_requires_the_first_rank_and_only_upgrades_a_known_specialization"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Requesting a reward after login recounted enough banked items leaves a reopened delivery incomplete even when all objectives are now satisfied."
+[[tests]]
 path = "module/src/quest.rs"
-symbol = "can_request_reward"
-evidence = "vmangos d9173eca QuestHandler.cpp:286-311 calls CanCompleteQuest before offering the reward. Player.cpp:13819-13835,15005 recount banked copies and Player.cpp:12706-12720 still requires carried copies at hand-in."
+function = "requesting_a_reward_rechecks_a_delivery_recounted_at_login"
+rung = "unit"

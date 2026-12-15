@@ -101,10 +101,7 @@ pub(super) fn quest_detail_view(
         choice_rewards: quest_choice_rewards(ctx, quest_id),
         required_items: required_items(ctx, &raw_objs),
         emotes: quest_emotes(ctx, quest_id),
-        objectives: raw_objs
-            .into_iter()
-            .map(|(_, a, b, c, d)| (a, b, c, d))
-            .collect(),
+        objectives: query_objectives(quest_id, &raw_objs),
     };
     let lang = locale::viewer(ctx, guid);
     for (field, text) in [
@@ -141,6 +138,44 @@ fn quest_emotes(ctx: &ReducerContext, quest_id: u32) -> codec::QuestEmotes {
         complete: row.complete_emote,
         offer_reward,
     }
+}
+
+// World patch 10 has six quests with leading empty slots. The importer keeps
+// dense indices, so restore the holes only at the two client projections.
+pub(super) fn objective_slot(quest: u32, item: bool, index: usize) -> usize {
+    index
+        + match (quest, item) {
+            (2994, false) => 1, // Sharpbeak's cage is paired with ObjectiveText2.
+            (872, true) => 2,
+            (4971 | 9257 | 9270 | 9271, true) => 1,
+            _ => 0,
+        }
+}
+
+// QuestQueryResponse pairs the creature and item arrays by source slot.
+// The log counters, by contrast, follow the creatures with the deliveries.
+fn query_objectives(
+    quest: u32,
+    objectives: &[(u8, u32, u32, u32, u32)],
+) -> Vec<(u32, u32, u32, u32)> {
+    let mut slots = vec![(0, 0, 0, 0); MAX_OBJECTIVES];
+    let mut creatures = 0;
+    let mut items = 0;
+    for &(_, target, count, item, amount) in objectives {
+        if target != 0 {
+            if let Some(slot) = slots.get_mut(objective_slot(quest, false, creatures)) {
+                (slot.0, slot.1) = (target, count);
+            }
+            creatures += 1;
+        }
+        if item != 0 {
+            if let Some(slot) = slots.get_mut(objective_slot(quest, true, items)) {
+                (slot.2, slot.3) = (item, amount);
+            }
+            items += 1;
+        }
+    }
+    slots
 }
 
 fn required_items(
@@ -590,7 +625,7 @@ fn request_reward_screen(
     ) else {
         return Ok(Vec::new());
     };
-    if !can_request_reward(ctx, &player, quest) {
+    if !prepare_reward_offer(ctx, &player, quest) {
         return Ok(Vec::new());
     }
     let Some(detail) = quest_detail_view(ctx, quest, guid) else {
@@ -1358,6 +1393,37 @@ fn item_batches(
 #[cfg(test)]
 mod tests {
     use super::{item_batches, objective_kind, reputation_crossed, QuestObjective};
+
+    #[test]
+    fn the_four_dukes_query_pairs_the_delivery_with_the_first_of_four_kills() {
+        let slots = super::query_objectives(
+            8538,
+            &[
+                (0, 15206, 1, 0, 0),
+                (1, 15207, 1, 0, 0),
+                (2, 15220, 1, 0, 0),
+                (3, 15208, 1, 0, 0),
+                (4, 0, 0, 20948, 1),
+            ],
+        );
+        assert_eq!(slots[0], (15206, 1, 20948, 1));
+        assert_eq!(slots[3], (15208, 1, 0, 0));
+    }
+
+    #[test]
+    fn sharpbeaks_cage_and_the_disruption_ends_keep_their_source_slots() {
+        let cage = 144070 | 0x8000_0000;
+        let sharpbeak = super::query_objectives(2994, &[(0, cage, 1, 0, 0)]);
+        assert_eq!(sharpbeak[0], (0, 0, 0, 0));
+        assert_eq!(sharpbeak[1], (cage, 1, 0, 0));
+        assert_eq!(super::objective_slot(2994, false, 0), 1);
+        let disruption = super::query_objectives(
+            872,
+            &[(0, 3269, 8, 0, 0), (1, 3266, 8, 0, 0), (2, 0, 0, 5063, 1)],
+        );
+        assert_eq!(disruption[2], (0, 0, 5063, 1));
+        assert_eq!(super::objective_slot(872, true, 2), 4);
+    }
 
     #[test]
     fn a_party_join_uses_the_existing_members_occupied_quest_slots_in_both_directions() {

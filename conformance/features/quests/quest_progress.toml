@@ -508,50 +508,42 @@ path = "module/src/quest.rs"
 function = "a_timed_quest_reloads_only_whole_seconds_left_at_logout"
 rung = "unit"
 
-[[known_gaps]]
-description = "The Fargodeep Mine (62) requires both triggers 88 and 197. Ten World quests have alternative exploration triggers, and visiting another can send a second completion event."
+[[tests]]
 path = "module/src/quest.rs"
-symbol = "objectives_satisfied"
-evidence = "vmangos d9173eca MiscHandler.cpp:652-659 and Player.cpp:13846-13865 give each quest one explored flag shared by its triggers and scripts."
+function = "either_fargodeep_entrance_satisfies_the_same_exploration_event"
+rung = "unit"
 
-[[known_gaps]]
-description = "Exploring Frostmane Hold (287) before the fifth kill leaves the quest log state clear, including on login. Exploration sets the log bit even while turn-in still requires the kills."
-path = "module/src/native/view.rs"
-symbol = "quest_slot"
-evidence = "vmangos d9173eca Player.cpp:13846-13865,15776-15784 and Player.h:1110 set the exploration bit independently of completion."
-
-[[known_gaps]]
-description = "Gaining a stack of 200 Thorium Shells for A Fair Trade (7341) displays a saturated counter of 63 instead of the final batch of 11."
+[[tests]]
 path = "module/src/quest.rs"
-symbol = "QuestDelivery::credit"
-evidence = "vmangos d9173eca Player.cpp:14443-14466 writes the pre-gain count plus each batch of at most 63, with the last write retained."
+function = "exploring_frostmane_hold_sets_the_log_bit_before_the_fifth_kill"
+rung = "unit"
 
-[[known_gaps]]
-description = "With 63 Darkmoon Faire tickets already credited, gaining another writes a byte of 64. LyraCore loses the high bits that the reference retains in the next counter."
+[[tests]]
 path = "module/src/quest.rs"
-symbol = "QuestDelivery::credit"
-evidence = "vmangos d9173eca Player.cpp:14443-14466 and Player.h:1103-1109 clear six bits and OR in the full counter byte for each batch. World quest 7940 needs 1200 tickets."
+function = "a_fair_trade_displays_the_last_batch_of_a_large_shell_delivery"
+rung = "unit"
 
-[[known_gaps]]
-description = "After exploring and then losing a required delivery item, the quest log must clear its complete bit until completion or login restores it, while retaining exploration credit."
-path = "module/src/native/view.rs"
-symbol = "quest_slot"
-evidence = "vmangos d9173eca Player.cpp:13953-13990,13026-13034,15776-15784. World quest 437 needs exploration and item 3622."
-
-[[known_gaps]]
-description = "Trigger 2208 for Verifying the Corruption (5156) and 4096 for Investigate the Scourge of Stormwind (9260) can be the fifth imported objective. The four initial counters cannot receive that exploration credit."
+[[tests]]
 path = "module/src/quest.rs"
-symbol = "advance_objectives"
-evidence = "vmangos d9173eca MiscHandler.cpp:652-659 and Player.cpp:13846-13865 store exploration separately from the four visible counters. World has two kill slots and three entrances for 5156, one item and four entrances for 9260."
+function = "darkmoon_ticket_counter_writes_keep_the_high_bits_of_each_batch"
+rung = "unit"
 
-[[known_gaps]]
-description = "Quest query replies append deliveries after creature objectives instead of pairing both sets by source slot. The Four Dukes (8538) consequently omits its required item 20948."
+[[tests]]
+path = "module/src/quest.rs"
+function = "losing_the_dead_fields_delivery_clears_only_the_live_exploration_bit"
+rung = "unit"
+
+[[tests]]
+path = "module/src/quest.rs"
+function = "a_fifth_exploration_objective_can_credit_the_quest_without_a_visible_counter"
+rung = "unit"
+
+[[tests]]
 path = "module/src/native/quest.rs"
-symbol = "quest_detail_view"
-evidence = "vmangos d9173eca Server/Packets/Quest.cpp:701-718 serializes four parallel creature or GameObject and item slots with their corresponding labels."
+function = "the_four_dukes_query_pairs_the_delivery_with_the_first_of_four_kills"
+rung = "unit"
 
-[[known_gaps]]
-description = "Compacting empty objective slots shifts the cage for Saving Sharpbeak (2994) away from the second label and gives The Disruption Ends (872) a visible item counter outside the reference four-counter range."
-path = "module/src/native/view.rs"
-symbol = "quest_slot"
-evidence = "vmangos d9173eca Player.cpp:14457-14463,14487-14490,15786-15788 preserve the raw creature index and offset the raw item index by the creature count. Server/Packets/Quest.cpp:701-718 also retains empty slots."
+[[tests]]
+path = "module/src/native/quest.rs"
+function = "sharpbeaks_cage_and_the_disruption_ends_keep_their_source_slots"
+rung = "unit"
