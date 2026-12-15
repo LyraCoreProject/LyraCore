@@ -2026,14 +2026,18 @@ fn launch_cast<'a>(
     let target_guid = magnet.unwrap_or(request.target_guid);
     // Spell.cpp:310-327,2980-3023. A directional B replaces caster source A.
     // Compute the collision point once so GO and EffectTransmitted agree.
-    let directional_object = spell.effects.iter().find(|e| {
-        e.kind == lyracore_shared::spell::taxonomy::E_SUMMON_OBJECT
-            && matches!(super::targeting::area_mode(ctx, e), 32 | 41..=44 | 47..=50)
-    });
+    let directional = spell
+        .effects
+        .iter()
+        .filter(|e| {
+            matches!(super::targeting::area_mode(ctx, e), 32 | 41..=44 | 47..=50)
+                && e.kind != E_DUEL
+        })
+        .min_by_key(|e| e.effect_index);
     let dest = request.dest.or_else(|| {
         super::scripted_effect::destination(
             ctx,
-            directional_object?,
+            directional?,
             request.caster_guid,
             target_guid,
             None,
@@ -2068,7 +2072,7 @@ fn launch_cast<'a>(
             crate::native::spell::prepare_launch(
                 ctx,
                 &row,
-                dest,
+                request.dest,
                 &targets.launch_targets(row.target_guid, dest),
                 triggered,
                 targets.reflect_result,
@@ -2082,7 +2086,7 @@ fn launch_cast<'a>(
                     extras: request.extras.clone(),
                     // SetTargetMap generates these points after START, before GO.
                     source: if (hdr.first_unit_target == 22
-                        && !directional_object.is_some_and(|e| e.effect_index == 0))
+                        && !directional.is_some_and(|e| e.effect_index == 0))
                         || {
                             use crate::game_creature_ai_spell_metadata;
                             ctx.db
@@ -2096,7 +2100,15 @@ fn launch_cast<'a>(
                     } else {
                         None
                     },
-                    minion: if matches!(hdr.first_unit_target, 32 | 41..=44) && dest.is_none() {
+                    minion: if request.dest.is_none() && dest.is_some() {
+                        dest
+                    } else if matches!(hdr.first_unit_target, 32 | 41..=44)
+                        && dest.is_none()
+                        && !spell
+                            .effects
+                            .iter()
+                            .any(|e| e.effect_index == 0 && e.kind == E_DUEL)
+                    {
                         crate::pass::unit(ctx, request.caster_guid).map(|unit| {
                             let [x, y, z, o] = crate::world::position(ctx, &unit).pose();
                             // MovePositionToFirstCollision starts its path at the caster
@@ -3633,6 +3645,38 @@ fn cast_triggered_with_item_entry(
             crate::native::summon::cast_refused(ctx, caster_guid, request.spell_id, refusal.reason);
         }
         return Err(refusal);
+    }
+    // Spell.cpp:609-613,2850-2855,3681-3692. Missing mandatory
+    // script targets finish the whole triggered spell before a sibling
+    // effect can activate an object. DONT_REPORT still has a wire result.
+    if spell.header.first_unit_target == 38
+        && spell.effects.iter().any(|effect| {
+            effect.effect_index == 0
+                && effect.target == lyracore_shared::spell::taxonomy::T_SCRIPTED
+                && select_targets(
+                    ctx,
+                    caster_guid,
+                    request.target_guid,
+                    effect,
+                    request.dest,
+                    &spell.header,
+                    Selection::default(),
+                )
+                .is_empty()
+        })
+    {
+        if caster.is_player() && !matches!(origin, CastOrigin::Unseen) {
+            crate::native::summon::cast_refused(
+                ctx,
+                caster_guid,
+                request.spell_id,
+                CastRefusalReason::Unreported,
+            );
+        }
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::Unreported,
+            "no scripted target for triggered spell",
+        ));
     }
     take_triggered_reagents(ctx, &caster, request, origin)?;
     if let Some(entry) =
