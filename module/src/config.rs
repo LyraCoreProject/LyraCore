@@ -58,7 +58,7 @@ pub struct ServerConfig {
     pub start_player_money: u32,
     #[default(0.2f32)]
     pub low_level_kill_reputation_rate: f32,
-    #[default(75u32)]
+    #[default(0u32)]
     pub skinning_skill_chance_steps: u32,
     #[default(false)]
     pub restrict_unverified_accounts: bool,
@@ -108,7 +108,7 @@ pub(crate) fn initial_server_config() -> ServerConfig {
         start_gm_level: 1,
         start_player_money: 0,
         low_level_kill_reputation_rate: 0.2,
-        skinning_skill_chance_steps: 75,
+        skinning_skill_chance_steps: 0,
         restrict_unverified_accounts: false,
         limit_play_time: false,
         gm_level_in_who_list: 3,

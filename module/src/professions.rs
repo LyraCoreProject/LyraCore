@@ -197,11 +197,25 @@ fn require_gear(ctx: &ReducerContext, entry: u32) -> Result<(), String> {
     Ok(())
 }
 
+// The gateway and debug reducers supply no recipe spell. Native casts train
+// through the actual SkillLineAbility after the item operation succeeds.
 pub(crate) fn apply_disenchant(
     ctx: &ReducerContext,
     guid: u64,
     slot: u8,
 ) -> Result<(), crate::Refusal> {
+    disenchant(ctx, guid, slot)?;
+    crate::skill::learn_profession(
+        ctx,
+        guid,
+        crate::skill::skill_line::ENCHANTING,
+        crate::skill::APPRENTICE_CAP,
+    );
+    crate::skill::gain_profession_skill(ctx, guid, crate::skill::skill_line::ENCHANTING, 1, 0);
+    Ok(())
+}
+
+pub(crate) fn disenchant(ctx: &ReducerContext, guid: u64, slot: u8) -> Result<(), crate::Refusal> {
     let player =
         crate::helpers::live_entity(ctx, guid).map_err(|_| "enchanter not in world".to_string())?;
     if player.dead {
@@ -213,17 +227,21 @@ pub(crate) fn apply_disenchant(
         return Err(crate::items::refused(lyracore_shared::item::ItemRefusal::NotRightNow).into());
     }
     crate::loot::disenchant(ctx, guid, inst)?;
-    crate::skill::learn_profession(
-        ctx,
-        guid,
-        crate::skill::skill_line::ENCHANTING,
-        crate::skill::APPRENTICE_CAP,
-    );
-    crate::skill::gain_profession_skill(ctx, guid, crate::skill::skill_line::ENCHANTING, 1, 0);
     Ok(())
 }
 
 pub(crate) fn apply_enchant_item(
+    ctx: &ReducerContext,
+    guid: u64,
+    target_slot: u8,
+    enchant_id: u32,
+) -> Result<(), crate::Refusal> {
+    enchant_item(ctx, guid, target_slot, enchant_id)?;
+    crate::skill::gain_profession_skill(ctx, guid, crate::skill::skill_line::ENCHANTING, 1, 0);
+    Ok(())
+}
+
+pub(crate) fn enchant_item(
     ctx: &ReducerContext,
     guid: u64,
     target_slot: u8,
@@ -248,7 +266,6 @@ pub(crate) fn apply_enchant_item(
 
     inst.enchant_id = enchant_id;
     inst.update(ctx);
-    crate::skill::gain_profession_skill(ctx, guid, crate::skill::skill_line::ENCHANTING, 1, 0);
     if target_slot <= crate::items::equip_slot::END {
         crate::spell::recompute_vitals(ctx, guid);
         crate::spell::recompute_sheet(ctx, guid);

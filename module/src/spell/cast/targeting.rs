@@ -182,8 +182,9 @@ pub(crate) fn recipe_reagents(ctx: &ReducerContext, spell_id: u32) -> Vec<(u32, 
 fn recipe_skill(ctx: &ReducerContext, spell_id: u32) -> Option<(u32, u32, u32)> {
     ctx.db
         .game_skill_ability()
-        .iter()
-        .filter(|a| a.spell_id == spell_id && crate::skill::is_profession_line(a.skill_line))
+        .by_spell()
+        .filter(spell_id)
+        .filter(|a| crate::skill::is_profession_line(a.skill_line))
         .map(|a| (a.skill_line, a.green.max(0) as u32, a.gray.max(0) as u32))
         .next()
 }
