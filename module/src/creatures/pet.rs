@@ -1214,9 +1214,16 @@ pub(crate) fn summon_if_empty(
 
 // FollowMovementGenerator inherits owner speed on its first update, after
 // the summoning spell has sent its execution log.
-pub(super) fn begin_follow(ctx: &ReducerContext, pet: &WorldEntity) {
+pub(super) fn begin_follow(ctx: &ReducerContext, pet: WorldEntity) {
     if crate::pass::with_open(|pass| pass.following_pets.push(pet.guid)).is_none() {
-        crate::native::pet::start_following(ctx, pet);
+        finish_follow(ctx, pet);
+    }
+}
+
+pub(crate) fn finish_follow(ctx: &ReducerContext, pet: WorldEntity) {
+    crate::native::pet::start_following(ctx, &pet);
+    if super::mini_pet::is_mini_pet(pet.guid, pet.owner_guid) {
+        super::mini_pet::initial_follow(ctx, pet);
     }
 }
 
@@ -1265,7 +1272,7 @@ fn create_pet(
             if let Some(pet) = entities.guid().find(pet_guid) {
                 super::pet_spell::pet_built(ctx, &pet);
                 if caster.is_player() {
-                    begin_follow(ctx, &pet);
+                    begin_follow(ctx, pet);
                 }
             }
             super::pet_stats::settle_vitals(ctx, pet_guid, std::convert::identity, true);
