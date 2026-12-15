@@ -42,3 +42,11 @@ A single cast at each living target replaced the unsuccessful area casts. The ad
 | 2980 | 5236 × 10, 5240 × 10, 5234 × 5 |
 
 The same 501 and 324 differences apply. None of the nine completed death recipes fails solely because of 501. The [preflight evidence](preflight.tsv) hashes filtered world rows as sorted compact JSON objects with sorted keys, ASCII escaping and a newline after each row.
+
+## Reward checks and setup history
+
+The [setup ledger](setup.tsv) retains unsuccessful or incomplete Core fixtures separately. In particular, the loader now submits the complete script catalogue after its dependencies.
+
+* The inventory difference in 8235 follows the supplied starter row for 100 throwing knives. The reference [equips the whole stack](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L617). Core equipped one and stored 99 in a separate stack. Both consumed ten fragments. The additional stack shifts the actual backpack slot cleared during payment.
+* For 5236 both versions cast Power Word: Fortitude twice. The reference kept the 54-stamina effect and sent [one duration update](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp#L7570). Core replaced it with the 43-stamina effect. The initial aura slot and absolute health differed at login, so neither decides this result.
+* Two passes have unchecked roll rates. Quests 286 and 8822 award 75 standing with faction 72 to a human with Diplomacy. The [rounding rule](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L6351) admits 82 and 83 for 82.5. The results give all draws. The warrior in 8822 also received a background energy tick in the references. The energy field started below maximum there and at maximum on Core. The signet payment and reputation reward do not use energy.
