@@ -248,7 +248,7 @@ fn resolve_in_pass(
             source.as_ref(),
         )
     });
-    let craft = take_reagents(ctx, &caster, spell_id, effects, &reagents, used_up_item)?;
+    let mut craft = take_reagents(ctx, &caster, spell_id, effects, &reagents, used_up_item)?;
     if phase == CastPhase::Start {
         start_global_cooldown(ctx, &caster, hdr, request.clock(ctx));
     }
@@ -256,7 +256,13 @@ fn resolve_in_pass(
         .as_ref()
         .is_some_and(|craft| craft.used_up_item.is_some());
     // The GO precedes the cost, dismount and effect packets, so the client releases its cast slot.
-    let mut launched = launch_cast(ctx, spell, request, CastOrigin::Direct(phase));
+    let mut launched = launch_cast(
+        ctx,
+        spell,
+        request,
+        CastOrigin::Direct(phase),
+        craft.as_mut().filter(|_| !reagents.items.is_empty()),
+    );
     if let Some(timer) = &recovery {
         launched.row.cooldown_ms = timer.client_ms();
     }
@@ -581,6 +587,7 @@ fn remember_landed_effect(landed: &mut Vec<(u64, u8)>, guid: u64, effect_index: 
 
 /// A craft's storage plan, and the cast item it uses up through the plan or, if dropped, directly.
 struct Craft {
+    launch: Option<crate::native::spell::PreparedGo>,
     plan: crate::items::ItemStoragePlan,
     used_up_item: Option<u64>,
 }
@@ -962,7 +969,11 @@ fn take_reagents(
         .map_err(|refusal| reagents.missing(spell_id, refusal))?;
     plan.check_trade_offers(ctx).map_err(String::from)?;
     if crafts {
-        return Ok(Some(Craft { plan, used_up_item }));
+        return Ok(Some(Craft {
+            plan,
+            used_up_item,
+            launch: None,
+        }));
     }
     plan.commit(ctx).map_err(String::from)?;
     Ok(None)
@@ -1845,6 +1856,7 @@ fn launch_cast<'a>(
     spell: &'a LoadedSpell,
     request: &CastRequest,
     origin: CastOrigin,
+    craft: Option<&mut Craft>,
 ) -> Launched<'a> {
     let hdr = &spell.header;
     let mut targets = CastTargets::new(ctx, spell, request, origin);
@@ -1883,7 +1895,9 @@ fn launch_cast<'a>(
             targets.reflect_result,
             request.cast_item,
         );
-        if !batching && go_after_effects(hdr, &spell.effects) {
+        if let Some(craft) = craft {
+            craft.launch = go;
+        } else if !batching && go_after_effects(hdr, &spell.effects) {
             pending_go = go;
         } else if let Some(go) = go {
             go.send(ctx);
@@ -2564,16 +2578,26 @@ fn finish_item_creation(
     mut item_refused: bool,
     execute_entries: &[(u8, lyracore_protocol::codec::ExecuteLog)],
 ) {
-    if let Some(Craft { plan, used_up_item }) = craft {
+    if let Some(Craft {
+        plan,
+        used_up_item,
+        mut launch,
+    }) = craft
+    {
+        let mut send = || {
+            if let Some(go) = launch.take() {
+                go.send(ctx);
+            }
+        };
         if !item_refused {
-            if let Err(reason) = plan.commit_with_source(ctx, crate::items::ItemPush::SPELL_CREATED)
-            {
+            if let Err(reason) = plan.commit_craft(ctx, used_up_item, &mut send) {
                 log::info!("craft {spell_id} refused: {reason:?}");
                 item_refused = true;
             }
         }
         // A refused product drops the plan, but the cast went off and still uses up its item.
         if item_refused {
+            send();
             if let Some(item_guid) = used_up_item {
                 crate::items::use_up_one(ctx, item_guid);
             }
@@ -3206,7 +3230,7 @@ fn cast_triggered_with_item_entry(
         crate::mount::check_mount_cast(ctx, &caster, &spell.header, true)?;
     }
     take_triggered_reagents(ctx, &caster, request, origin)?;
-    let launched = launch_cast(ctx, spell, request, origin);
+    let launched = launch_cast(ctx, spell, request, origin, None);
     run_spell_effects(ctx, spell, request, origin, None, launched, cast_item_entry);
     Ok(())
 }

@@ -628,11 +628,11 @@ impl ItemStoragePlan {
         ctx: &ReducerContext,
         source: ItemPush,
     ) -> Result<(), ActionRefusal> {
-        self.commit_planned(ctx, Some(source), false)
+        self.commit_planned(ctx, Some(source), false, None)
     }
 
     pub(crate) fn commit_restored(self, ctx: &ReducerContext) -> Result<(), ActionRefusal> {
-        self.commit_planned(ctx, None, true)
+        self.commit_planned(ctx, None, true, None)
     }
 
     pub(crate) fn commit_purchase(
@@ -648,7 +648,7 @@ impl ItemStoragePlan {
             .find(|item| item.slot == last_slot)
             .expect("the purchase plan has a final destination");
         crate::native::inventory::item_purchase_started(ctx, purchased, count);
-        self.commit_planned(ctx, None, false)?;
+        self.commit_planned(ctx, None, false, None)?;
         let item = super::item_in_slot(ctx, character_guid, last_slot)
             .expect("the purchase plan committed its final destination");
         crate::native::inventory::item_purchased(ctx, &item, count);
@@ -659,11 +659,26 @@ impl ItemStoragePlan {
         Ok(())
     }
 
+    pub(crate) fn commit_craft(
+        self,
+        ctx: &ReducerContext,
+        cast_item: Option<u64>,
+        launch: &mut dyn FnMut(),
+    ) -> Result<(), ActionRefusal> {
+        self.commit_planned(
+            ctx,
+            Some(ItemPush::SPELL_CREATED),
+            false,
+            Some((cast_item, launch)),
+        )
+    }
+
     fn commit_planned(
         self,
         ctx: &ReducerContext,
         source: Option<ItemPush>,
         restored: bool,
+        craft: Option<(Option<u64>, &mut dyn FnMut())>,
     ) -> Result<(), ActionRefusal> {
         self.check_trade_offers(ctx)?;
         if ctx
@@ -709,8 +724,18 @@ impl ItemStoragePlan {
             .filter(|item| item.stack_count != 0)
             .map(ItemInstance::address)
             .collect();
-        for (index, mut item) in self.items.into_iter().enumerate() {
-            match self.original_stacks.get(index) {
+        // Validate the complete exchange and reserve the product GUIDs first.
+        // Reagent decreases precede CAST_RESULT and GO. The separate cast item
+        // and all product increases follow them, even in a reused bag slot.
+        let is_reagent = |index: usize, item: &ItemInstance, cast_item: Option<u64>| {
+            Some(item.guid) != cast_item
+                && self
+                    .original_stacks
+                    .get(index)
+                    .is_some_and(|&(_, count, _)| item.stack_count < count)
+        };
+        let mut commit =
+            |index: usize, mut item: ItemInstance| match self.original_stacks.get(index) {
                 Some(&(slot, count, soulbound))
                     if (slot, count, soulbound)
                         != (item.slot, item.stack_count, item.soulbound) =>
@@ -735,6 +760,24 @@ impl ItemStoragePlan {
                         crate::ItemInstance::insert_as(ctx, item, source);
                     }
                 }
+            };
+        let items = self.items.into_iter().enumerate();
+        if let Some((cast_item, launch)) = craft {
+            let mut later = Vec::new();
+            for (index, item) in items {
+                if is_reagent(index, &item, cast_item) {
+                    commit(index, item);
+                } else {
+                    later.push((index, item));
+                }
+            }
+            launch();
+            for (index, item) in later {
+                commit(index, item);
+            }
+        } else {
+            for (index, item) in items {
+                commit(index, item);
             }
         }
         Ok(())

@@ -382,13 +382,16 @@ pub(super) fn receive(
             || codec::build_spell_start(guid, spell, 0, target, None),
             |dest| codec::build_spell_start_dest(guid, spell, dest),
         );
-        let mut prelude = vec![
-            packet(ServerOpcodeMessage::SMSG_SPELL_START(Box::new(start)))?,
-            Packet {
+        let mut prelude = vec![packet(ServerOpcodeMessage::SMSG_SPELL_START(Box::new(
+            start,
+        )))?];
+        // Only short routes lack a resolving cast to acknowledge after reagent payment.
+        if targets_item || feeds_pet || matches!(route, Route::Fish) {
+            prelude.push(Packet {
                 opcode: codec::SMSG_CAST_RESULT_OPCODE,
                 body: codec::build_cast_result_ok(spell),
-            },
-        ];
+            });
+        }
         // A resolved cast sends its GO after the hit roll; item-target spells and fishing have no cast event.
         if targets_item || matches!(route, Route::Fish) {
             let go = codec::build_spell_go(guid, spell, target, None);

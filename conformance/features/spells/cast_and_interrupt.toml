@@ -1946,3 +1946,13 @@ description = "Consumed reagent destruction can follow the successful cast resul
 path = "module/src/spell/cast/resolve.rs"
 symbol = "take_reagents"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
+
+[[tests]]
+path = "module/tests/spell_reagents.rs"
+function = "profession_skill_sets_the_start_timer_and_reagents_leave_before_success"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_reagents.rs"
+function = "instant_spellbook_and_item_casts_destroy_reagents_before_success"
+rung = "durable_module"

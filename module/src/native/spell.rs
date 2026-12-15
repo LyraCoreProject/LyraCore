@@ -238,11 +238,18 @@ pub(crate) fn cast_launch(
 }
 
 /// Keep the original target list and projectile even if an effect removes the victim or ammo.
-pub(crate) struct PreparedGo(u64, Packet);
+pub(crate) struct PreparedGo {
+    caster: u64,
+    result: Option<Packet>,
+    go: Packet,
+}
 
 impl PreparedGo {
     pub(crate) fn send(self, ctx: &ReducerContext) {
-        deliver(ctx, self.0, EventAudience::Everyone, self.1);
+        if let Some(result) = self.result {
+            deliver(ctx, self.caster, EventAudience::Source, result);
+        }
+        deliver(ctx, self.caster, EventAudience::Everyone, self.go);
     }
 }
 
@@ -282,12 +289,21 @@ pub(crate) fn prepare_launch(
     };
     let ammo = projectile(ctx, launch);
     let mut packets = launch_messages(launch, ammo, go_targets, triggered, cast_item);
-    // START and CAST_RESULT always precede effects. GO is the last launch packet.
+    // START is independent of payment. Keep success with GO until the inventory plan commits.
     let (_, go) = packets.pop()?;
+    let mut result = None;
     for (audience, packet) in packets {
-        deliver(ctx, launch.caster_guid, audience, packet);
+        if packet.opcode == codec::SMSG_CAST_RESULT_OPCODE {
+            result = Some(packet);
+        } else {
+            deliver(ctx, launch.caster_guid, audience, packet);
+        }
     }
-    Some(PreparedGo(launch.caster_guid, go))
+    Some(PreparedGo {
+        caster: launch.caster_guid,
+        result,
+        go,
+    })
 }
 
 /// Spell::SendChannelStart uses the same ordered unit list as GO, including misses.
@@ -842,7 +858,7 @@ fn launch_messages(
     cast_item: Option<u64>,
 ) -> Vec<(EventAudience, Packet)> {
     let mut out = Vec::new();
-    // A client-initiated cast's own handler already sent its caster START and CAST_RESULT.
+    // A client-initiated cast's own handler already sent its caster START.
     let start_audience = if row.client_initiated {
         EventAudience::Peers
     } else {
@@ -851,8 +867,7 @@ fn launch_messages(
     if !row.is_completion && !triggered {
         out.push((start_audience, spell_start(row, ammo, cast_item)));
     }
-    // CMSG_CAST_SPELL sends its own instant result. CMSG_USE_ITEM relies on the launch.
-    if !row.client_initiated && !triggered && (row.is_completion || cast_item.is_some()) {
+    if !triggered && (row.client_initiated || row.is_completion || cast_item.is_some()) {
         out.push((
             EventAudience::Source,
             Packet {
@@ -1415,10 +1430,11 @@ mod tests {
             let packets =
                 cast_event_messages(&row, None, Some(GoTargets::Unit), Default::default());
             let opcodes: Vec<_> = packets.iter().map(|(_, packet)| packet.opcode).collect();
-            assert_eq!(opcodes, [0x0131, 0x0132], "START to peers, then the GO");
+            assert_eq!(opcodes, [0x0131, 0x0130, 0x0132]);
             assert!(matches!(packets[0].0, EventAudience::Peers));
-            assert!(matches!(packets[1].0, EventAudience::Everyone));
-            let go = &packets[1].1.body;
+            assert!(matches!(packets[1].0, EventAudience::Source));
+            assert!(matches!(packets[2].0, EventAudience::Everyone));
+            let go = &packets[2].1.body;
             // Two 2-byte packed guids, spell u32, flags u16, hit count, miss count, then misses.
             assert_eq!(&go[10..12], &[0, 1], "no hit and one miss: {go:?}");
             assert_eq!(&go[12..20], &9u64.to_le_bytes(), "{go:?}");
