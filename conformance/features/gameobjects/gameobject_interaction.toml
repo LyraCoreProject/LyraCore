@@ -18,6 +18,9 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    # Spell.cpp:3432-3442,4492-4521,5968-6060. A world lock rolls only on completion.
+    { path = "importer/src/spell.rs", function = "opening_timers_and_lock_variants_survive_import", rung = "unit" },
+    { path = "module/tests/conformance/item_equip.rs", function = "dead_tooths_key_names_the_strongbox_on_start_and_hits_it_after_five_seconds", rung = "durable_module" },
     # GitHub runs 49517014767 and 49518118477 passed the postbox and lock 43 checks.
     { path = "module/tests/conformance/item_equip.rs", function = "market_row_key_opens_the_button_and_names_the_postbox_on_both_packets", rung = "durable_module" },
     { path = "module/src/battleground/opening.rs", function = "opening_keeps_the_banner_separate_from_an_insignia_corpse", rung = "unit" },

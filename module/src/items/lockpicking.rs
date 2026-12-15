@@ -207,6 +207,19 @@ pub(super) fn targets_object_lock(effects: &[SpellEffect]) -> bool {
         .is_some_and(|effect| matches!(effect.target, T_GAMEOBJECT | T_SCRIPTED))
 }
 
+// Disarm Trap and Blackwing Lair suppression devices share Open Lock's
+// timer and target checks, but disarm instead of granting loot.
+fn disarms(effect: &SpellEffect) -> bool {
+    effect.target == lyracore_shared::spell::taxonomy::T_GAMEOBJECT && effect.p0 == 4
+}
+
+fn suppression_device(effect: &SpellEffect, object: &crate::GameObject) -> bool {
+    effect.spell_id == 1842
+        && object.map_id == 469
+        && object.instance_id != 0
+        && object.template_entry == 179784
+}
+
 /// `rolls_attempt` is set once per cast, when it resolves.
 pub(crate) fn check_item_lock(
     ctx: &ReducerContext,
@@ -267,8 +280,16 @@ pub(crate) fn check_item_lock(
         CastGateRefusal::other(reason, format!("cannot open the lock of item {item_guid}"))
     };
     if crate::gameobject::is_gameobject_guid(item_guid) && targets_object_lock(effects) {
-        let (object, template) = crate::gameobject::usable_go(ctx, caster_guid, item_guid)
-            .map_err(|_| refuse(CastRefusalReason::BadTargets))?;
+        let (object, template) = crate::gameobject::opening_target(ctx, caster_guid, item_guid)?;
+        if suppression_device(effect, &object) {
+            return Ok(());
+        }
+        if disarms(effect) {
+            return (template.type_id == lyracore_shared::constants::go_type::TRAP
+                && crate::hunter_trap::shows_to(ctx, &object, caster_guid))
+            .then_some(())
+            .ok_or_else(|| refuse(CastRefusalReason::BadTargets));
+        }
         crate::gameobject::check_opening_state(
             ctx,
             caster_guid,
@@ -277,7 +298,7 @@ pub(crate) fn check_item_lock(
             rolls_attempt,
         )?;
         if template.lock_id == 0 {
-            return Err(refuse(CastRefusalReason::BadTargets));
+            return Err(refuse(CastRefusalReason::AlreadyOpen));
         }
         return object_opening(
             ctx,
@@ -326,6 +347,16 @@ pub(crate) fn unlock_item_target(
     } else if crate::gameobject::is_gameobject_guid(item_guid)
         && (targets_object_lock(effects) || matches!(effect.spell_id, 3366 | 13478))
     {
+        if disarms(effect) {
+            let (object, _) =
+                crate::gameobject::opening_target(ctx, caster_guid, item_guid).ok()?;
+            if suppression_device(effect, &object) {
+                crate::gameobject::use_picked_chest(ctx, caster_guid, item_guid).ok()?;
+            } else {
+                crate::hunter_trap::disarm(ctx, object);
+            }
+            return Some(lock_log(effect, guid));
+        }
         let opened = crate::gameobject::unlock_gameobject(
             ctx,
             caster_guid,

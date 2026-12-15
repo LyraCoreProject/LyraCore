@@ -302,54 +302,6 @@ fn object_target(ctx: &ReducerContext, targets: &SpellCastTargets) -> Result<u64
     Ok(super::object::server_id(ctx, guid))
 }
 
-/// A battleground's timed opening has no immediate GameObject to use.
-fn open_lock(
-    ctx: &ReducerContext,
-    caster: &crate::WorldEntity,
-    effect: &crate::SpellEffect,
-    targets: &SpellCastTargets,
-) -> Result<Option<u64>, CastGateRefusal> {
-    let object = object_target(ctx, targets)?;
-    let spell = effect.spell_id;
-    if spell == 1842
-        && caster.map_id == 469
-        && caster.instance_id != 0
-        && crate::spell::knows_spell(ctx, caster.guid, spell)
-        && crate::gameobject::usable_go(ctx, caster.guid, object)
-            .is_ok_and(|(go, _)| go.template_entry == 179784)
-    {
-        return Ok(Some(object));
-    }
-    if effect.target == lyracore_shared::spell::taxonomy::T_GAMEOBJECT && effect.p0 == 4 {
-        let (trap, template) = crate::gameobject::usable_go(ctx, caster.guid, object)
-            .map_err(|error| CastGateRefusal::other(CastRefusalReason::OutOfRange, error.detail))?;
-        if template.type_id != lyracore_shared::constants::go_type::TRAP
-            || !crate::hunter_trap::shows_to(ctx, &trap, caster.guid)
-        {
-            return Err(CastGateRefusal::other(
-                CastRefusalReason::BadTargets,
-                "Disarm Trap requires a visible trap",
-            ));
-        }
-        crate::hunter_trap::disarm(ctx, trap);
-        return Ok(Some(object));
-    }
-    match crate::battleground::start_opening(ctx, caster.guid, spell, caster.level as u8, object) {
-        Some(started) => started.map(|()| None),
-        None => {
-            if let Some(opened) = crate::gameobject::unlock_gameobject(
-                ctx,
-                caster.guid,
-                object,
-                Some((effect, None)),
-            )? {
-                crate::quest::on_gameobject_cast(ctx, caster.guid, &opened, spell);
-            }
-            Ok(Some(object))
-        }
-    }
-}
-
 fn route_for(header: Option<&Spell>, effects: &[crate::SpellEffect], names_item: bool) -> Route {
     if header.is_some_and(|row| row.cast_flags & CAST_FLAG_RANGED_AUTO_REPEAT != 0) {
         Route::Ranged
@@ -417,7 +369,7 @@ pub(super) fn receive(
         .map_or(0, |target| target.unit_target.guid());
     let extras = super::spell::CastExtras::read(&request.targets);
     let mut loaded = crate::spell::LoadedSpell::load(ctx, request.spell).ok();
-    // The short routes (including fishing, ranged repeat and opening)
+    // The short routes (including fishing and ranged repeat)
     // bypass begin_loaded_cast. Refuse before even the instant START.
     if let Some(spell) = loaded.as_ref() {
         if known(ctx, guid, request.spell).is_ok() {
@@ -532,7 +484,6 @@ pub(super) fn receive(
         super::spell::position_interruption(ctx, guid, spell, reason);
         return Ok(());
     }
-    let mut picked = None;
     if matches!(route, Route::Fish)
         || matches!(route, Route::Ordinary)
             && header.is_none_or(|row| row.ranked_cast_time(ctx, &caster) == 0)
@@ -566,7 +517,7 @@ pub(super) fn receive(
     }
     let result = (|| -> Result<(), CastGateRefusal> {
         known(ctx, guid, request.spell)?;
-        if !matches!(route, Route::Ordinary) || feeds_pet {
+        if !matches!(route, Route::Ordinary | Route::OpenLock) || feeds_pet {
             crate::spell::cast::resolve::check_spell_tools(ctx, guid, spell)?;
         }
         match route {
@@ -635,16 +586,28 @@ pub(super) fn receive(
                 };
                 crate::battleground::start_insignia(ctx, &caster, spell, victim, extras)
             }
-            Route::OpenLock => open_lock(
-                ctx,
-                &caster,
-                effects
-                    .iter()
-                    .find(|e| e.kind == E_OPEN_LOCK)
-                    .expect("OpenLock route requires an opening effect"),
-                &request.targets,
-            )
-            .map(|object| picked = object),
+            Route::OpenLock => {
+                let object = object_target(ctx, &request.targets)?;
+                let level = caster.level as u8;
+                if let Some(started) =
+                    crate::battleground::start_opening(ctx, guid, spell, level, object)
+                {
+                    return started;
+                }
+                // Spell::prepare uses the same timer for Open Lock as for other spells.
+                // The cast owns START, the completion check, and the result before GO.
+                crate::spell::cast::resolve::begin_loaded_cast(
+                    ctx,
+                    &crate::spell::CastRequest {
+                        item_target: Some(object),
+                        extras,
+                        ..crate::spell::CastRequest::new(guid, spell, level, guid)
+                    },
+                    loaded.as_ref().expect("Open Lock requires a loaded effect"),
+                    crate::spell::CreatureSpellCasterAdmission::Living,
+                )
+                .map(drop)
+            }
             Route::Ordinary => {
                 let casts_on_object = crate::spell::cast::resolve::targets_object(effects);
                 if casts_on_item || casts_on_object {
@@ -747,16 +710,11 @@ pub(super) fn receive(
         return Err(Rollback::replies(replies, refusal));
     }
     match route {
-        Route::Ordinary | Route::Fish | Route::Insignia => {}
-        // The timed cast's own events send its START, and its GO when it completes.
-        Route::OpenLock if picked.is_none() => {}
+        Route::Ordinary | Route::Fish | Route::Insignia | Route::OpenLock => {}
         _ => {
-            let target = picked.map_or(target, |object| super::object::client_id(ctx, object));
             let ammo = super::spell::cast_projectile(ctx, guid, spell);
             let mut start = codec::build_spell_start(guid, spell, 0, target, ammo);
-            if picked.is_none() {
-                start.targets = request.targets.clone();
-            }
+            start.targets = request.targets.clone();
             let targets = start.targets.clone();
             let start = packet(ServerOpcodeMessage::SMSG_SPELL_START(Box::new(start)))?;
             super::visibility::broadcast(ctx, guid, start.opcode, start.body, false);
@@ -771,18 +729,6 @@ pub(super) fn receive(
                 let go = short_go(guid, spell, target, &targets, ammo)?;
                 super::visibility::broadcast(ctx, guid, go.opcode, go.body, false);
             }
-        }
-    }
-    if let Some(object) = picked {
-        let client_guid = super::object::client_id(ctx, object);
-        crate::gameobject::use_picked_chest(ctx, guid, object)?;
-        if let Some(effect) = effects.iter().find(|e| e.kind == E_OPEN_LOCK) {
-            super::spell::execute_log(
-                ctx,
-                guid,
-                spell,
-                &[crate::items::lock_log(effect, client_guid)],
-            );
         }
     }
     Ok(())
