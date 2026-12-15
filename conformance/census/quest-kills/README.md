@@ -1,6 +1,6 @@
 # Solo quest follow-up by recipe
 
-These are 27 fixed draws from [solo100](../baseline/solo100/README.md). The [results](results.tsv) keep the original rank and report only this assignment. Missing rows are pending. Blocked rows remain in the sample. No replacement draws or gameplay changes were made.
+These are 27 fixed draws from [solo100](../baseline/solo100/README.md). The [results](results.tsv) keep the original rank and report only this assignment. Seven pass, 17 show Core mismatches and three remain blocked. Blocked rows remain in the sample. No replacement draws or gameplay changes were made.
 
 | Shared recipe | Quest IDs |
 | --- | --- |
@@ -66,3 +66,13 @@ Quest 95 starts at NPC 311 and ends at object 59. Its offer of 230 required the 
 Mist starts with sentinel 3519 within the ten-yard event condition. The player accepts the timed quest. Script 93801 schedules command 7 at one second. [Event credit](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L14326) reached Core 882 ms later than the slower reference, outside the 100 ms tolerance. The discrepancy precedes the scripted departure. The absolute quest deadline depends on the server clock and does not decide the result.
 
 Homeward Bound requires [the ambush at waypoint 15 and credit at 27](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/scripts/kalimdor/thousand_needles/thousand_needles.cpp#L168). The first and last waypoints differ by 265 yards in x alone. The escort [resets when the player falls behind](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/AI/ScriptedEscortAI.cpp#L266). The stationary setup cannot follow a route that pauses for combat. The real turn-in NPC is another 281 yards south of the last waypoint. Schema 3 also limits creature placement to 100 yards from the opening character. Neither staging completion nor placing the NPC at the start would exercise this route.
+
+## Scripted encounters
+
+The [item identity check](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L4510) also settles 6085 and 6002. In both runs of each quest the reference used the GUID of the actual rod or dust. Core used the caster's GUID. For 6085 the final fixture includes the tameable flag and the item target restriction to 1196.
+
+For 6002 the ritual at the Moonkin Stone summoned Lunaclaw, whose live GUID determined the target of 18761. Both reference captures continued through the spirit's gossip, event credit and payment. Core observations end after the kill because no spirit was available to address. The earlier item and death packets suffice to decide both verdicts. Across all ten quests using 18761, none changes verdict when excluding 501. No comparison depends on the probability of a loot roll.
+
+For 1324 the quest fixture can stage incomplete or complete status. It cannot mark prerequisite 1266 rewarded. The [quest command](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Commands/CharacterCommands.cpp#L5076) passes a null giver, skipping the [acceptance path](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L12876) that must start map event 1324 and direct sentries 303721 and 303722 to attack. Isolated spawns receive different GUIDs. Event 496602 checks Hendel's health at 30 percent. Success script 132401 summons 4967 and schedules credit after 21 seconds. Giving credit or spawning the turn-in NPC would skip the encounter. The preflight table binds those dependencies to the world snapshot.
+
+These groups were selected for earlier setup problems. Their counts feed the frozen 100-quest ledger. They do not form an independent random sample.
