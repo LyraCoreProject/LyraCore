@@ -3252,3 +3252,15 @@ rung = "durable_module"
 path = "module/tests/white_melee.rs"
 function = "physical_damage_buffs_compete_on_the_weapon_sheet_and_resume_on_removal"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Accepting a trade with a permanent enchant guarantees an Enchanting point below the skill cap, even on grey recipes. The trade should use the same skill line and difficulty as enchanting the caster's own item."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "trade_spell"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+
+[[known_gaps]]
+description = "Fishing skips the transmitted object's wall setback, ignores liquid inside models and accepts a floor less than one yard from elevation zero. Check the adjusted landing point against its water surface, supporting floor and line of sight."
+path = "module/src/gameobject/fishing.rs"
+symbol = "cast"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
