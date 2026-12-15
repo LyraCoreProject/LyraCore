@@ -1,7 +1,7 @@
 use crate::creatures::catalogue::game_display_combat_reach;
 use crate::{game_aura, game_creature_template, game_spell, game_world_entity, WorldEntity};
 use lyracore_shared::faction::{team_for_race, TEAM_HORDE};
-use lyracore_shared::spell::taxonomy::{A_TRANSFORM, P_ENTRY};
+use lyracore_shared::spell::taxonomy::{A_MOUNTED, A_TRANSFORM, P_ENTRY};
 use spacetimedb::ReducerContext;
 
 /// Shows the unit's transform Aura model, else its Form's model for its team, else its own model,
@@ -102,6 +102,11 @@ pub(super) fn scripted_display(
     target: u64,
     effect: &crate::SpellEffect,
 ) -> Option<i32> {
+    // Store the roll, not the resolved display, so projection also picks the matching scale.
+    if matches!(effect.kind, A_MOUNTED | A_TRANSFORM) && effect.p0_kind == P_ENTRY && effect.p0 > 0
+    {
+        return Some(ctx.random::<u32>() as i32);
+    }
     if effect.kind != A_TRANSFORM || effect.spell_id != 16739 || effect.p0 != 0 {
         return None;
     }
@@ -136,15 +141,24 @@ fn transform_model(ctx: &ReducerContext, guid: u64) -> Option<Transform> {
                     }
                 } else {
                     let entry = u32::try_from(a.eff_p0).ok()?;
-                    let template = ctx.db.game_creature_template().entry().find(entry)?;
-                    Transform {
-                        display: template.display_id,
-                        scale: if template.scale > 0. {
-                            template.scale
-                        } else {
-                            1.
-                        },
-                        equipment: Some(template.entry),
+                    if entry == 0 {
+                        return None;
+                    }
+                    if let Some(template) = ctx.db.game_creature_template().entry().find(entry) {
+                        let (display, scale, _) =
+                            crate::creatures::catalogue::display(ctx, &template, a.eff_p1 as u32);
+                        Transform {
+                            display,
+                            scale: if scale > 0. { scale } else { 1. },
+                            equipment: Some(entry),
+                        }
+                    } else {
+                        // UNIT_DISPLAY_ID_BOX is the client fallback for a missing creature.
+                        Transform {
+                            display: 4,
+                            scale: 1.,
+                            equipment: None,
+                        }
                     }
                 };
                 let negative = spells

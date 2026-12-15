@@ -698,11 +698,20 @@ fn the_last_disarm_to_end_restarts_each_hand_that_holds_a_weapon() {
     fight.attack(fight.near[0]);
     fight.advance(STEP_MS);
     fight.cast_on_self(DISARM);
+    let disarmed = || {
+        let units = fight.shard.query_rows(&format!(
+            "SELECT unit_flags FROM game_world_entity WHERE guid = {}",
+            fight.warrior
+        ));
+        units[0]["unit_flags"].parse::<u32>().unwrap() & 0x0020_0000 != 0
+    };
+    assert!(disarmed());
     fight.advance(STEP_MS);
     fight.shard.assert_call(
         "debug_shed_spell_auras",
         &[&fight.warrior.to_string(), &DISARM.to_string()],
     );
+    assert!(!disarmed());
     fight.advance(3_800);
     let swings = melee_swing_times(&fight, &events);
     assert_eq!(swings.len(), 5, "{swings:?}");

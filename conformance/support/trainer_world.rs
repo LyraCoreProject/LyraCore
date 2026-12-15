@@ -536,6 +536,9 @@ pub const STATEMENTS: &[&str] = &[
     "INSERT INTO game_spell_chain (spell_id,prev_spell,first_spell,rank,req_spell) VALUES (23925,23924,23922,4,0)",
     "DELETE FROM game_skill_ability WHERE id = 610",
     "INSERT INTO game_skill_ability (id,spell_id,skill_line,race_mask,class_mask,min_skill,acquire_method,gray,green,training_points) VALUES (610,674,118,0,13,1,2,0,0,0)",
+    // Heroic Strike and Battle Stance grant Arms before the level 4 Warrior buys Rend.
+    "DELETE FROM game_skill_ability WHERE id = 1401",
+    "INSERT INTO game_skill_ability (id,spell_id,skill_line,race_mask,class_mask,min_skill,acquire_method,gray,green,training_points) VALUES (1401,78,26,0,1,1,2,0,0,0)",
     "DELETE FROM game_skill_ability WHERE id = 1402",
     "INSERT INTO game_skill_ability (id,spell_id,skill_line,race_mask,class_mask,min_skill,acquire_method,gray,green,training_points) VALUES (1402,284,26,0,1,1,0,0,0,0)",
     "DELETE FROM game_skill_ability WHERE id = 1403",
@@ -582,6 +585,8 @@ pub const STATEMENTS: &[&str] = &[
     "INSERT INTO game_skill_ability (id,spell_id,skill_line,race_mask,class_mask,min_skill,acquire_method,gray,green,training_points) VALUES (4886,8820,256,0,1,1,0,0,0,0)",
     "DELETE FROM game_skill_ability WHERE id = 4888",
     "INSERT INTO game_skill_ability (id,spell_id,skill_line,race_mask,class_mask,min_skill,acquire_method,gray,green,training_points) VALUES (4888,1680,256,0,1,1,0,0,0,0)",
+    "DELETE FROM game_skill_ability WHERE id = 6057",
+    "INSERT INTO game_skill_ability (id,spell_id,skill_line,race_mask,class_mask,min_skill,acquire_method,gray,green,training_points) VALUES (6057,2457,26,0,1,1,2,0,0,0)",
     "DELETE FROM game_skill_ability WHERE id = 6058",
     "INSERT INTO game_skill_ability (id,spell_id,skill_line,race_mask,class_mask,min_skill,acquire_method,gray,green,training_points) VALUES (6058,100,26,0,1,1,0,0,0,0)",
     "DELETE FROM game_skill_ability WHERE id = 6059",

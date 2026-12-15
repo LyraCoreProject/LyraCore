@@ -1313,7 +1313,9 @@ fn silence_interrupts_a_priest_and_expires_without_a_school_lockout() {
         "debug_begin_cast",
         &["1", &BITE.to_string(), &wolf.to_string()],
     );
-    shard.assert_call("debug_advance_virtual_clock", &["5050000"]);
+    for _ in 0..101 {
+        shard.assert_call("debug_advance_virtual_clock", &["50000"]);
+    }
     assert_eq!(prevention_bits(&shard, CHARACTER), 0);
     begin_cast(&shard, SLOW_CAST, wolf);
 }

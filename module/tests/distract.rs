@@ -588,3 +588,17 @@ fn a_distraction_holds_idle_movement_until_its_expiry_and_ends_on_an_engagement(
         "a new Engagement must end the Distraction"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn distract_faces_a_player_without_installing_creature_movement() {
+    let (shard, line) = shard("distract-player");
+    // Isolate the effect from area PvP admission by directly selecting the player.
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET target = {T_SELF} WHERE spell_id = {DISTRACT}"
+    ));
+    let cast = cast_at(&shard, line.at(6.0, 6.0));
+    assert!(cast.status.success(), "{cast:?}");
+    assert_faces(&shard, PLAYER, line.o + FRAC_PI_4, "after Distract");
+    assert!(distraction(&shard, PLAYER).is_none());
+}

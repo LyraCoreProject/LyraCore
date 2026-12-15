@@ -22,6 +22,21 @@ pub(crate) fn interrupt_casts_on(ctx: &ReducerContext, unit: &WorldEntity, kill_
     });
 }
 
+/// HandleModStealth interrupts incoming casts but preserves missiles in flight.
+/// A Hunter's Mark exempts only the caster who can still track the unit.
+pub(super) fn stealth_entered(ctx: &ReducerContext, unit: &WorldEntity) {
+    let marks: Vec<_> = super::auras_on(ctx, unit.guid)
+        .filter(|a| {
+            super::control::source_aura(a.eff_kind, a.eff_p1) == Some(super::control::MOD_STALKED)
+        })
+        .map(|a| a.caster_guid)
+        .collect();
+    interrupt_nearby_casts(ctx, unit, false, |other| {
+        !marks.contains(&other.guid)
+            && crate::combat::relation(ctx, unit, other) != crate::combat::Relation::Friendly
+    });
+}
+
 /// Death, spirit release and revival interrupt friendly casts too, but leave missiles in flight.
 pub(crate) fn interrupt_casts_on_life_change(ctx: &ReducerContext, unit: &WorldEntity) {
     let radius = crate::combat::reach::bounding_radius(ctx, unit);

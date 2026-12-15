@@ -899,8 +899,13 @@ impl PausedAura {
         aura.expires_at = shifted(expiry);
         aura.applied_at = shifted(aura.applied_at.to_micros_since_unix_epoch());
         if self.next_tick_micros > 0 {
-            aura.next_tick_micros =
-                super::cast::first_tick_micros(aura.spell_id, login, aura.period_ms);
+            aura.next_tick_micros = super::cast::first_tick_micros(
+                aura.spell_id,
+                aura.eff_kind,
+                aura.eff_p1,
+                login,
+                aura.period_ms,
+            );
         }
         aura.expires_at > now
     }
@@ -1233,10 +1238,11 @@ impl Aura {
 #[derive(Clone, Copy, Default)]
 pub(crate) struct AuraProjections {
     vitals: bool,
-    pub(super) endurance: bool,
-    pub(super) pet_health_percent: bool,
-    pub(super) pet_power_percent: bool,
-    pub(super) pet_power_flat: bool,
+    pub(super) bear_health_delta: i32,
+    pub(super) power_delta: i32,
+    pub(super) health_percent: bool,
+    pub(super) power_percent: bool,
+    pub(super) power_flat: bool,
     sheet: bool,
     mount: bool,
     display: bool,
@@ -1249,10 +1255,11 @@ impl AuraProjections {
         Self {
             vitals: crate::modifiers::moves_vitals(kind, parameter)
                 || kind == lyracore_shared::spell::taxonomy::A_MOD_HEALTH_POWER,
-            endurance: crate::stats::is_endurance(spell_id, kind),
-            pet_health_percent: false,
-            pet_power_percent: false,
-            pet_power_flat: false,
+            bear_health_delta: 0,
+            power_delta: 0,
+            health_percent: crate::stats::is_endurance(spell_id, kind),
+            power_percent: false,
+            power_flat: false,
             sheet: crate::modifiers::moves_sheet(spell_id, kind, parameter),
             mount: crate::mount::mount_aura_moves_mount(kind, parameter),
             display: kind == lyracore_shared::spell::taxonomy::A_TRANSFORM,
@@ -1267,20 +1274,36 @@ impl AuraProjections {
             changes.sheet = true;
         }
         if kind == lyracore_shared::spell::taxonomy::A_MOD_HEALTH_POWER {
-            changes.pet_health_percent = source == 133;
-            changes.pet_power_percent = source == 132;
-            changes.pet_power_flat = source == 35;
+            changes.health_percent |= source == 133;
+            changes.power_percent = source == 132;
+            changes.power_flat = source == 35;
         }
         changes
+    }
+
+    // The flat health contribution of bear forms rounds up at the old
+    // health fraction. Flat power moves current power by the raw aura amount,
+    // even when a multiplier changes the maximum by a different amount.
+    pub(super) fn with_delta(mut self, spell: u32, source: i32, delta: i32) -> Self {
+        if self.vitals && source == 34 && matches!(spell, 1178 | 9635) {
+            self.bear_health_delta = delta;
+        }
+        if self.power_flat {
+            self.power_delta = delta;
+        }
+        self
     }
 
     pub(super) fn union(self, other: Self) -> Self {
         Self {
             vitals: self.vitals || other.vitals,
-            endurance: self.endurance || other.endurance,
-            pet_health_percent: self.pet_health_percent || other.pet_health_percent,
-            pet_power_percent: self.pet_power_percent || other.pet_power_percent,
-            pet_power_flat: self.pet_power_flat || other.pet_power_flat,
+            bear_health_delta: self
+                .bear_health_delta
+                .saturating_add(other.bear_health_delta),
+            power_delta: self.power_delta.saturating_add(other.power_delta),
+            health_percent: self.health_percent || other.health_percent,
+            power_percent: self.power_percent || other.power_percent,
+            power_flat: self.power_flat || other.power_flat,
             sheet: self.sheet || other.sheet,
             mount: self.mount || other.mount,
             display: self.display || other.display,
@@ -1290,7 +1313,7 @@ impl AuraProjections {
     }
 
     pub(crate) fn refresh(self, ctx: &ReducerContext, unit_guid: u64) {
-        if self.vitals || self.endurance {
+        if self.vitals || self.health_percent {
             super::effects::pool_changed(ctx, unit_guid, self);
         }
         if self.sheet {
@@ -1398,12 +1421,14 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, cause: Shed) {
             }
         }
         let projections = touched.entry(aura.target_guid).or_default();
-        *projections = projections.union(AuraProjections::for_effect(
-            aura.spell_id,
-            aura.eff_kind,
-            aura.eff_p0,
-            aura.eff_p1,
-        ));
+        *projections = projections.union(
+            AuraProjections::for_effect(aura.spell_id, aura.eff_kind, aura.eff_p0, aura.eff_p1)
+                .with_delta(
+                    aura.spell_id,
+                    aura.eff_p1,
+                    crate::modifiers::stacked_amount(aura.amount, aura.stacks).saturating_neg(),
+                ),
+        );
         if aura.eff_kind == lyracore_shared::spell::taxonomy::A_SHAPESHIFT {
             exited.push(aura);
         }
@@ -1429,7 +1454,7 @@ pub(crate) fn auras_on(ctx: &ReducerContext, unit_guid: u64) -> impl Iterator<It
 }
 
 pub(crate) fn is_stealthed(ctx: &ReducerContext, unit_guid: u64) -> bool {
-    auras_on(ctx, unit_guid).any(|a| a.eff_kind == lyracore_shared::spell::taxonomy::A_STEALTH)
+    auras_on(ctx, unit_guid).any(|a| a.grants_stealth())
 }
 
 /// Ends every Aura of each spell that stealths the unit, as vmangos removes the whole holder, so
@@ -1438,16 +1463,14 @@ pub(crate) fn break_stealth(ctx: &ReducerContext, unit_guid: u64) {
     shed_auras(ctx, stealth_spell_auras(ctx, unit_guid, 0));
 }
 
-/// The unit's Auras of each spell, other than `except_spell`, that holds an `A_STEALTH` Aura on it.
+/// The unit's Auras of each spell, other than `except_spell`, that grants stealth.
 pub(crate) fn stealth_spell_auras(
     ctx: &ReducerContext,
     unit_guid: u64,
     except_spell: u32,
 ) -> Vec<Aura> {
     let spells: std::collections::BTreeSet<u32> = auras_on(ctx, unit_guid)
-        .filter(|a| {
-            a.eff_kind == lyracore_shared::spell::taxonomy::A_STEALTH && a.spell_id != except_spell
-        })
+        .filter(|a| a.grants_stealth() && a.spell_id != except_spell)
         .map(|a| a.spell_id)
         .collect();
     if spells.is_empty() {

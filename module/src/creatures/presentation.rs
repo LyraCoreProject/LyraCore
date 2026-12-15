@@ -1318,7 +1318,9 @@ pub(crate) fn base_prevention_flags(ctx: &ReducerContext, unit: &crate::WorldEnt
         .map_or(base, |state| {
             apply_flag_override(base, PACIFIED, state.pacified)
         })
-        & (PACIFIED | lyracore_shared::constants::unit_flags::SILENCED)
+        & (PACIFIED
+            | lyracore_shared::constants::unit_flags::SILENCED
+            | lyracore_shared::constants::unit_flags::DISARMED)
 }
 
 fn project_unit_flags(current: u32, base: u32, state: &CreaturePresentation) -> u32 {

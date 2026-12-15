@@ -150,7 +150,6 @@ pub const NAMED_SPELLS: &[NamedSpell] = &[
         ..NAMED
     },
     script("Life Tap", E_CONVERT_RESOURCE),
-    script("Charge", E_CHARGE),
     script("Blink", E_BLINK),
     script("Seal of Righteousness", A_SEAL),
     script("Retaliation", A_RETALIATE),

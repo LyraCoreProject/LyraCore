@@ -105,6 +105,16 @@ pub(crate) fn clear_relay_world_states_for_instance(ctx: &ReducerContext, instan
     }
 }
 
+/// Totals when percentage auras scale the base as well as the displayed flat bonuses.
+/// Spirit is already stored as its effective value.
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq)]
+pub struct ScaledStats {
+    pub strength: u32,
+    pub agility: u32,
+    pub stamina: u32,
+    pub intellect: u32,
+}
+
 #[derive(Clone, PartialEq)]
 #[table(
     accessor = game_world_entity,
@@ -354,6 +364,8 @@ pub struct WorldEntity {
     pub charm_pet_number: u32,
     #[default(0u32)]
     pub charm_name_timestamp: u32,
+    #[default(None::<ScaledStats>)]
+    pub sheet_scaled_stats: Option<ScaledStats>,
 }
 
 impl WorldEntity {
@@ -445,6 +457,7 @@ impl WorldEntity {
             sheet_track_creatures: 0,
             charm_pet_number: 0,
             charm_name_timestamp: 0,
+            sheet_scaled_stats: None,
             sheet_track_resources: 0,
             sheet_block_pct: 0.0,
             sheet_dodge_pct: 0.0,

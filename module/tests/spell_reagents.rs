@@ -551,6 +551,9 @@ fn instant_spellbook_and_item_casts_destroy_reagents_before_success() {
     let slot = grant(&shard, PLAYER, SELF_REAGENT_ITEM, REAGENT_COUNT + 1)
         .parse::<u8>()
         .unwrap();
+    // The spellbook heal filled the Mage's health. CheckItems refuses a healing
+    // consumable at full health before it can take any reagents.
+    shard.assert_call("debug_set_health", &[PLAYER, "1"]);
     let material = reagent_guid(&shard, SELF_REAGENT_ITEM);
     wire.drain_packets();
     wire.call(

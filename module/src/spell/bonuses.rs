@@ -864,10 +864,27 @@ pub(crate) fn healing_taken(
     healing: f32,
     stacks: u8,
 ) -> f32 {
+    // SpellHealingBonusTaken applies one of the two dummy effects before coefficients.
+    let blessing_slot = match hdr.family_name {
+        10 if hdr.family_flags & 0x8000_0000 != 0 => Some(0), // Holy Light
+        10 if hdr.family_flags & 0x2000 != 0 => Some(1),      // Flash of Light child
+        _ => None,
+    };
     let mut flat = 0i32;
     let percent = healing_percent(auras_on(ctx, target).filter_map(|aura| {
-        if aura.eff_kind == A_MOD_HEALING_TAKEN && aura.eff_p0 & i32::from(hdr.school_mask) != 0 {
-            flat += amount(&aura);
+        let school_bonus =
+            aura.eff_kind == A_MOD_HEALING_TAKEN && aura.eff_p0 & i32::from(hdr.school_mask) != 0;
+        let blessing = blessing_slot == Some(aura.effect_id & 3)
+            && aura.eff_kind == super::A_FLAG
+            && aura.eff_p1 == 4
+            && ctx
+                .db
+                .game_spell()
+                .spell_id()
+                .find(aura.spell_id)
+                .is_some_and(|s| s.family_flags & 0x1000_0000 != 0 && s.visual_id == 300);
+        if school_bonus || blessing {
+            flat = flat.saturating_add(amount(&aura));
         }
         (aura.eff_kind == super::A_FLAG && aura.eff_p1 == 118).then(|| amount(&aura))
     }));
