@@ -30,7 +30,7 @@ pub(super) fn settings(ctx: &ReducerContext) -> NativeWorldSettings {
         .find(0)
         .unwrap_or_else(|| NativeWorldSettings {
             id: 0,
-            motd: "Welcome to LyraCore.".into(),
+            motd: super::chat::configured_motd(ctx),
             skip_cinematics: false,
             instant_logout: 1,
             force_logout_delay: true,
@@ -307,6 +307,8 @@ fn send_login_sequence(
             for line in motd_lines(&settings(ctx).motd) {
                 super::send(ctx, connection_id, motd_packet(line), false)?;
             }
+            super::guild::presence(ctx, guid, Some(connection_id));
+            super::death::login_delay(ctx, connection_id, guid);
         }
     }
     if let Some(sequence) = cinematic {
@@ -561,7 +563,15 @@ pub(super) fn enter_character(
         false,
     );
     if entry == crate::character::WorldEntry::Login {
-        super::environment::enter_zone(ctx, connection.connection_id, &live);
+        // Player::UpdateZone uses the zone at the landing point, never a
+        // saved zone from before a teleport into unmapped terrain.
+        use crate::game_area;
+        let at = crate::world::position(ctx, &live);
+        if crate::terrain::zone_id_at(ctx, live.map_id, at.x, at.y).is_some_and(|zone| {
+            zone != 0 && zone == live.zone_id && ctx.db.game_area().id().find(zone).is_some()
+        }) {
+            super::environment::enter_zone(ctx, connection.connection_id, &live);
+        }
     }
     replay_item_details(ctx, connection.connection_id, &items)?;
     let connection_id = connection.connection_id;
@@ -730,9 +740,6 @@ fn replay_features(
         super::battleground::enter(ctx, guid, entry);
     }
     super::party::enter(ctx, guid, entry);
-    if entry == crate::character::WorldEntry::Login {
-        super::guild::presence(ctx, guid, true);
-    }
     Ok(())
 }
 
@@ -836,7 +843,7 @@ pub(super) fn detach(ctx: &ReducerContext, player: &NativePlayer, departure: Cha
     super::motion_permit::session_ended(ctx, connection_id);
     crate::online::world_session_ended(ctx, guid);
     super::social::presence(ctx, guid, false);
-    super::guild::presence(ctx, guid, false);
+    super::guild::presence(ctx, guid, None);
 }
 
 pub(super) fn remove_body(
