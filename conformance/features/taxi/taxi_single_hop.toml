@@ -186,12 +186,11 @@ path = "conformance/support/taxi_route.rs"
 function = "the_passenger_brings_two_discoveries_and_discovers_stormwind_before_flying"
 rung = "unit"
 
-# Measurement difference, viewer_teleport_clock. The pinned runner acknowledges
-# the landing immediately (runner.rs:867–881), so both observer teleports have
-# timestamp 408777976 in virtual time. The reference pair is 1638639, 1638839.
-# In d6ef9f173, delaying the ACK by 200 ms advanced the second timestamp by
-# exactly 200 ms and passed the unchanged clock rule. Keep the ordinary replay
-# and its baseline signature so an ACK scheduling change remains visible.
+# Flight observer, opcode 197 (viewer_teleport_clock). With an immediate
+# landing ACK both timestamps were 408777976 ms. The reference recorded
+# 1638639 and 1638839 ms. Delaying the ACK by 200 ms in d6ef9f173 advanced
+# only the second timestamp by 200 ms. The late-observer fixture now advances
+# virtual time by that round trip. Replay 9159bdbbb passed the unchanged rule.
 [[tests]]
 path = "module/tests/conformance/tier1.rs"
 function = "the_second_viewer_teleport_tracks_the_landing_ack"
