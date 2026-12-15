@@ -1,3 +1,5 @@
+mod line_breaks;
+
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
@@ -66,10 +68,11 @@ impl TableBuilder {
         }
     }
 
-    pub(crate) fn push(&mut self, cells: Vec<Cell>) -> Result<()> {
+    pub(crate) fn push(&mut self, mut cells: Vec<Cell>) -> Result<()> {
         if cells.len() != self.columns.indices.len() {
             bail!("{}: row does not match its column list", self.columns.table);
         }
+        line_breaks::restore(&self.columns, &mut cells);
         let cells = cells
             .into_iter()
             .map(|cell| {
