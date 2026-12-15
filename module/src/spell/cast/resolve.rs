@@ -367,19 +367,15 @@ fn resolve_in_pass(
 
     let target_guid = launched.row.target_guid;
     let target_miss = launched.row.miss_info;
-    // DoSpellHitOnUnit gives the victim a chance to react before
-    // EffectInstaKill removes it. Delayed casts still react at impact.
-    let immediate_kill = player_cast
-        && !launched.batching
-        && hdr.speed_yps <= 0.0
-        && target_miss == crate::spell::CAST_MISS_NONE
-        && effects
-            .iter()
-            .any(|effect| effect.kind == lyracore_shared::spell::taxonomy::E_INSTAKILL);
-    if immediate_kill {
+    // Spell::DoSpellHitOnUnit calls AttackedBy before applying even a lethal hit.
+    // Batched hits and missiles run this step on arrival instead.
+    let immediate_hit = player_cast
+        && !delayed_effects(hdr.speed_yps, launched.batching)
+        && target_miss == crate::spell::CAST_MISS_NONE;
+    if immediate_hit {
         retaliate_on_arrival(ctx, spell, caster_guid, target_guid, target_miss);
     }
-    let missile_pending = run_spell_effects(
+    let impact_pending = run_spell_effects(
         ctx,
         spell,
         request,
@@ -406,7 +402,7 @@ fn resolve_in_pass(
     // Weapon strikes have their own ranged impact schedule. Misses use SpellFlights.
     let strike_pending =
         ranged_strike && hdr.speed_yps > 0.0 && target_miss == crate::spell::CAST_MISS_NONE;
-    if player_cast && !immediate_kill && !missile_pending && !strike_pending {
+    if player_cast && !immediate_hit && !impact_pending && !strike_pending {
         retaliate_on_arrival(ctx, spell, caster_guid, target_guid, target_miss);
     }
 
@@ -2185,7 +2181,7 @@ pub(super) fn retaliate_on_arrival(
     }
 }
 
-/// Returns whether a projectile is still travelling to the explicit target.
+/// Returns whether an impact is pending for the explicit target.
 fn run_spell_effects(
     ctx: &ReducerContext,
     spell: &LoadedSpell,
@@ -2578,7 +2574,7 @@ fn run_spell_effects(
         &mut targets.weapon_targets,
         |unit| targets.units.first().is_some_and(|&first| first != unit),
     );
-    let missile_pending = hdr.speed_yps > 0.0 && in_flight.contains(&target_guid);
+    let impact_pending = in_flight.contains(&target_guid);
     // SpellCaster::SetCurrentCastedSpell: a non-triggered cast takes the generic slot, which a
     // travelling spell keeps until another generic cast replaces it.
     if !origin.is_triggered_for_launch()
@@ -2630,7 +2626,7 @@ fn run_spell_effects(
     };
     if queued {
         finish_items(craft);
-        return missile_pending;
+        return impact_pending;
     }
     if landed.iter().any(|(target, _)| !in_flight.contains(target)) {
         crate::threat::add_table_threat(ctx, caster_guid, hdr.spell_id, &landed);
@@ -2651,7 +2647,7 @@ fn run_spell_effects(
     }
     if matches!(origin, CastOrigin::Unseen) {
         cast_follow_up(ctx, request, &landed);
-        return missile_pending;
+        return impact_pending;
     }
     if let Some(go) = pending_go {
         // The instakill log is already on the wire. Finish the death
@@ -2680,7 +2676,7 @@ fn run_spell_effects(
     finish_items(craft);
     finish_weapon_hits(ctx, caster_guid, targets.weapon_targets, shield_targets);
     cast_follow_up(ctx, request, &landed);
-    missile_pending
+    impact_pending
 }
 
 /// What a cast's effects did to one unit.

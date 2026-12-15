@@ -188,12 +188,16 @@ fn skin(
             crate::loot::UnneededQuestDrop::Drop,
             &mut conditions,
         );
+        crate::native::loot::show_private_window(ctx, looter_guid, corpse_guid);
     } else {
         for drop in conditions.kept(winners) {
             crate::items::grant_item(ctx, looter_guid, drop.item_entry, drop.count)?;
         }
     }
 
+    corpse.skinned = true;
+    corpse.unit_flags &= !lyracore_shared::constants::unit_flags::SKINNABLE;
+    let corpse = corpse.update(ctx);
     let elite = ctx
         .db
         .game_creature_template()
@@ -202,9 +206,6 @@ fn skin(
         .is_some_and(|template| !matches!(template.rank, 0 | 4));
     crate::skill::gain_skinning_skill(ctx, looter_guid, corpse.level, elite);
 
-    corpse.skinned = true;
-    corpse.unit_flags &= !lyracore_shared::constants::unit_flags::SKINNABLE;
-    let corpse = corpse.update(ctx);
     crate::encounter::dungeons::blackrock_spire::skinned(ctx, &corpse, &skinner);
     if window {
         crate::loot::refresh_lootable(ctx, corpse_guid);
