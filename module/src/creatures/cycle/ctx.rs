@@ -1097,7 +1097,7 @@ impl IdleSink for CtxWorld<'_> {
             .game_creature_spline()
             .guid()
             .find(guid)
-            .is_some_and(|s| s.inform_point.is_some() || s.back_off_from != 0)
+            .is_some_and(|s| s.scripted_point || s.inform_point.is_some() || s.back_off_from != 0)
     }
     fn finish_script_path(&mut self, guid: u64) {
         self.combat_rows.forget();

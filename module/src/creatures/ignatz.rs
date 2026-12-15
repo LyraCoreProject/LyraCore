@@ -520,12 +520,16 @@ fn advance(
     let mut leg = ctx.db.game_creature_spline().guid().find(unit.guid);
     if !crate::world::leg_in_flight(unit, leg.as_ref(), now) {
         let at = crate::world::position_on_leg(unit, leg.as_ref(), now);
-        // MovementInform completes a launched point, including repeated points
-        // and paths that navigation ended short of the requested coordinates.
+        // A landed path can end short. EscortAI retries if the requested
+        // waypoint is still over ten yards away. Volcor chains his own points
+        // directly from MovementInform, independent of the base AI check.
         if row.destination.take().is_some_and(|end| {
             lyracore_shared::movement_path::distance((at.x, at.y, at.z), (end.x, end.y, end.z))
                 <= 0.5
-        }) {
+        }) && (volcor::running(unit.entry, row.quest)
+            || lyracore_shared::movement_path::distance((at.x, at.y, at.z), to)
+                <= 10.0 + crate::combat::reach::bounding_radius(ctx, unit))
+        {
             reached(ctx, unit, row);
             return wait_before(path, row.next);
         }
@@ -550,7 +554,7 @@ fn advance(
         let started = if flying(unit.entry, row.next) {
             movement.start_with_options(ctx, unit.guid, None, 0x48)
         } else {
-            movement.start(ctx, unit.guid)
+            movement.start_with_options(ctx, unit.guid, None, 0)
         };
         if let Err(error) = started {
             spacetimedb::log::warn!("Escort {} waypoint {}: {error}", unit.entry, row.next);
@@ -566,6 +570,9 @@ fn advance(
                 y: spline.dy,
                 z: spline.dz,
             });
+        if row.destination.is_none() {
+            return 1000;
+        }
     }
     leg.map_or(1000, |leg| {
         (leg.start_micros + u64::from(leg.dur_ms) * 1000)
