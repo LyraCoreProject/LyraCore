@@ -4461,6 +4461,26 @@ fn apply_heal(
     else {
         return EffectHit::none();
     };
+    if let Some(child) = bonuses::scripted_heal_child(hdr) {
+        // EffectScriptEffect sends the triggered GO before heal procs or health changes.
+        let launch = crate::SpellCastEvent {
+            target_guid,
+            ..crate::SpellCastEvent::signal(
+                ctx,
+                caster_guid,
+                child,
+                crate::spell::SpellCastEventKind::Go,
+            )
+        };
+        crate::native::spell::cast_launch(
+            ctx,
+            &launch,
+            None,
+            &[(target_guid, 0)],
+            true,
+            crate::spell::CAST_MISS_NONE,
+        );
+    }
     let maximum = e.kind == E_HEAL_MAX_HEALTH;
     let fixed = !maximum
         && (hdr.custom_flags & custom::FIXED_DAMAGE != 0
