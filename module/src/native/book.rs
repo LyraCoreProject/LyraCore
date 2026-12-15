@@ -348,7 +348,9 @@ pub(crate) fn skill_changed(
     let Some(row) = current.or(previous) else {
         return;
     };
-    if previous.map(|r| (r.current, r.max_rank)) == current.map(|r| (r.current, r.max_rank)) {
+    if previous.map(|r| (r.step, r.current, r.max_rank))
+        == current.map(|r| (r.step, r.current, r.max_rank))
+    {
         return;
     }
     let table = ctx.db.game_skill_slots();
