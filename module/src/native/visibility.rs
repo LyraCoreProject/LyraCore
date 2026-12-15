@@ -821,6 +821,9 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
         }
         if super::has_world_session(ctx, new.guid) {
             let mut private = Vec::new();
+            if old.level != new.level {
+                private.extend(base_pool_changes(ctx, old, new));
+            }
             let threshold = super::view::next_level_xp(new);
             let changed = super::view::next_level_xp(old) != threshold;
             if old.xp != new.xp || changed {
@@ -884,6 +887,26 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
     send_updates(ctx, old, new);
 }
 
+// GiveLevel sets the class pools before stamina, intellect and aura bonuses.
+// Unlike UNIT_LEVEL, both base fields are private to the owner.
+fn base_pool_changes(
+    ctx: &ReducerContext,
+    old: &WorldEntity,
+    new: &WorldEntity,
+) -> Option<(u16, Vec<u8>)> {
+    use codec::update_mask::{idx, UpdateMaskValues};
+    let (old_health, old_mana) = super::view::base_pools(ctx, old);
+    let (health, mana) = super::view::base_pools(ctx, new);
+    let mut fields = UpdateMaskValues::new();
+    if old_mana != mana {
+        fields.set_u32(idx::UNIT_BASE_MANA, mana);
+    }
+    if old_health != health {
+        fields.set_u32(idx::UNIT_BASE_HEALTH, health);
+    }
+    (!fields.is_empty()).then(|| codec::build_values_update_raw(new.guid, &fields))
+}
+
 fn send_updates(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity) {
     for update in updates(old, new) {
         send_update(ctx, old, new, update);
@@ -941,6 +964,9 @@ fn send_update(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity, updat
             );
         }
         Update::Health => {
+            if new.is_player() && crate::combat::regeneration::defer_health(ctx, old, new) {
+                return;
+            }
             // Object hit logs, interruptions and animations precede the map's VALUES flush.
             let queued = crate::pass::with_open(|pass| {
                 if pass.object_hit_depth == 0 || new.dead {

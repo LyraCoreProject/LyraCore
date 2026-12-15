@@ -19,6 +19,8 @@ pub struct CharacterRegeneration {
     pub character_guid: u64,
     pub health_fraction: f32,
     pub next_tick_ms: u64,
+    #[default(false)]
+    pub pending_health: bool,
 }
 
 crate::character_owned!(delete, fn sweep_delete_game_character_regeneration(ctx, character_guid) {
@@ -53,6 +55,7 @@ fn state(ctx: &ReducerContext, e: &WorldEntity) -> CharacterRegeneration {
             health_fraction: 0.0,
             // Full pools still run Player::RegenerateAll on the first update.
             next_tick_ms: FIRST_UPDATE,
+            pending_health: false,
         })
     })
 }
@@ -110,6 +113,26 @@ pub(crate) fn activate_character_regeneration(
         .game_character_regeneration()
         .character_guid()
         .update(row);
+}
+
+// Map::Update runs UpdatePlayers before SendObjectUpdates. A changed
+// maximum and the regeneration already due share one visible health pair.
+// Any intervening damage or heal publishes the pair and cancels the wait.
+pub(crate) fn defer_health(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity) -> bool {
+    let rows = ctx.db.game_character_regeneration();
+    let Some(mut row) = rows.character_guid().find(new.guid) else {
+        return false;
+    };
+    let defer = old.max_health != new.max_health
+        && old.health == new.health
+        && new.health < new.max_health
+        && new.regeneration_pending
+        && row.next_tick_ms <= now_ms(ctx);
+    if row.pending_health != defer {
+        row.pending_health = defer;
+        rows.character_guid().update(row);
+    }
+    defer
 }
 
 fn interrupts_regeneration(aura: &crate::Aura) -> bool {
@@ -258,6 +281,7 @@ pub(super) fn regenerate_characters(ctx: &ReducerContext) {
         )
         .collect();
     for mut row in due {
+        let pending_health = std::mem::take(&mut row.pending_health);
         let recovering = ctx
             .db
             .game_world_entity()
@@ -321,6 +345,11 @@ pub(super) fn regenerate_characters(ctx: &ReducerContext) {
             .character_guid()
             .update(row);
         let guid = e.guid;
+        // A suppressed or fractional tick still owes the new maximum.
+        // When health did change, e.update sends the final pair itself.
+        if pending_health && before.0 == e.health {
+            crate::native::health::send(ctx, &e);
+        }
         if before
             != (
                 e.health,
