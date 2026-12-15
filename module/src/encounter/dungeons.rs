@@ -314,6 +314,7 @@ fn hidden_by(map: u32, entry: u32, done: impl FnOnce(u32) -> bool) -> bool {
         (ULDAMAN, 7076 | 7077 | 7309 | 10120) => done(ARCHAEDAS),
         (TEMPLE, 8580) => !done(sunken_temple::CIRCLE),
         (TEMPLE, 5720 | 5721) => !done(sunken_temple::JAMMALAN),
+        (MARAUDON, 13533) => done(maraudon::LARVA_SPEWER),
         (MARAUDON, 13716) => !done(CELEBRAS),
         (AQ, 15262 | 15264) => done(SKERAM),
         _ => false,

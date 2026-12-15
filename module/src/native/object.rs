@@ -334,7 +334,7 @@ pub(crate) fn changed(ctx: &ReducerContext, old: &GameObject, object: &GameObjec
             go_type::DOOR | go_type::BUTTON => {
                 return broadcast(ctx, object.guid, codec::build_door_state_values(&view))
             }
-            go_type::CHEST | go_type::GOOBER => {
+            go_type::CHEST | go_type::GOOBER | go_type::TRAP => {
                 let Ok(previous) = self::view(ctx, old) else {
                     return;
                 };
