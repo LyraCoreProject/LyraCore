@@ -140,33 +140,36 @@ pub(crate) fn is_endurance(spell_id: u32, kind: u8) -> bool {
     spell_id == 20550 && matches!(kind, A_INERT | A_MOD_HEALTH_POWER)
 }
 
+pub(crate) fn player_pools(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+) -> (crate::modifiers::pools::Pool, crate::modifiers::pools::Pool) {
+    use lyracore_shared::spell::taxonomy::A_MOD_HEALTH_POWER;
+    let auras = crate::spell::auras_on(ctx, unit.guid).map(|aura| {
+        let mut amount = crate::modifiers::AuraAmount::from(&aura);
+        // The legacy starting spell and scripted health fixtures predate source aura IDs.
+        if is_endurance(aura.spell_id, aura.eff_kind) {
+            amount.kind = A_MOD_HEALTH_POWER;
+            amount.p1 = 133;
+        } else if crate::spell::temporary_health(aura.spell_id, aura.eff_kind) {
+            amount.p1 = 34;
+        }
+        amount
+    });
+    crate::modifiers::pools::pool_modifiers(unit.own_pool().power_type, auras)
+}
+
 pub(crate) fn effective_max_health(
     ctx: &ReducerContext,
     unit: &WorldEntity,
     base: u32,
     stamina: u32,
+    hp: &crate::modifiers::pools::Pool,
 ) -> u32 {
     let health = crate::spell::rederive_pool(base, unit.stamina, stamina, hp_from_stamina);
     let gear = crate::items::equipped_stat_bonus(ctx, unit.guid, crate::items::EquipStat::Health);
-    let mut flat = gear;
-    let mut endurance = 0;
-    for aura in crate::spell::auras_on(ctx, unit.guid) {
-        if is_endurance(aura.spell_id, aura.eff_kind) {
-            endurance = aura.amount;
-        } else if crate::spell::temporary_health(aura.spell_id, aura.eff_kind) {
-            flat = flat.saturating_add(aura.amount);
-        }
-    }
-    total_health(health, flat, endurance)
-}
-
-// Player::UpdateMaxHealth applies TOTAL_PCT after stamina and flat bonuses.
-fn total_health(health: u32, gear: i32, percent: i32) -> u32 {
-    let flat = crate::spell::add_flat_pool_bonus(health, gear);
-    if percent == 0 {
-        return flat;
-    }
-    ((flat as f32 * ((100.0 + percent as f32) / 100.0)) as u32).max(1)
+    hp.maximum(crate::spell::add_flat_pool_bonus(health, gear), 0.0)
+        .max(1)
 }
 
 pub(crate) fn max_power_for(ctx: &ReducerContext, race: u8, class: u8, level: u32) -> u32 {
@@ -243,7 +246,13 @@ pub(crate) fn apply_level_stats(
     (e.strength, e.agility, e.stamina, e.intellect, e.spirit) = base.attributes;
     let effective_stamina =
         crate::modifiers::effective_stat(ctx, e, lyracore_shared::spell::taxonomy::STAT_STA);
-    e.max_health = effective_max_health(ctx, e, base.health, effective_stamina);
+    e.max_health = effective_max_health(
+        ctx,
+        e,
+        base.health,
+        effective_stamina,
+        &player_pools(ctx, e).0,
+    );
     e.set_own_pool(e.own_pool().current, base.power);
     base
 }
@@ -309,10 +318,17 @@ mod tests {
     #[test]
     fn endurance_scales_stamina_and_gear_before_truncating() {
         let health = 199 + hp_from_stamina(45);
-        assert_eq!(total_health(health, 0, 0), 469);
-        assert_eq!(total_health(health, 0, 5), 492);
+        let aura = crate::modifiers::AuraAmount {
+            kind: lyracore_shared::spell::taxonomy::A_MOD_HEALTH_POWER,
+            parameter: 0,
+            p1: 133,
+            amount: 5,
+            stacks: 1,
+        };
+        let (hp, _) = crate::modifiers::pools::pool_modifiers(0, std::iter::once(aura));
+        assert_eq!(hp.maximum(health, 0.0), 492);
         // The reference float multiplier puts 480 * 1.05 just below 504.
-        assert_eq!(total_health(health, 11, 5), 503);
+        assert_eq!(hp.maximum(health + 11, 0.0), 503);
     }
 
     #[test]

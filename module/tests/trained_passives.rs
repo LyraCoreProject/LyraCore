@@ -339,3 +339,62 @@ fn a_paid_reset_removes_the_triggered_aura_but_keeps_its_independent_spell() {
     assert!(!knows(&shard, ACTIVE));
     assert!(knows(&shard, KEPT));
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn player_pool_auras_scale_the_flat_bonus_and_preserve_the_injured_fraction() {
+    use lyracore_shared::spell::taxonomy::A_MOD_HEALTH_POWER;
+    let shard = stage("player-pool-auras");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    shard.insert_row(
+        "game_class_level_stats",
+        &[
+            ("class_level", &(packed_class_level_id(8, 20) as u32)),
+            ("class", &8),
+            ("level", &20),
+            ("base_health", &980),
+            ("base_mana", &980),
+        ],
+    );
+    shard.insert_row(
+        "game_level_stats",
+        &[
+            (
+                "race_class_level",
+                &(packed_race_class_level_id(1, 8, 20) as u32),
+            ),
+            ("race", &1),
+            ("class", &8),
+            ("level", &20),
+            ("stamina", &20),
+            ("intellect", &20),
+        ],
+    );
+    shard.assert_sql("UPDATE game_world_entity SET unit_bytes_0 = 2049, level = 20, stamina = 20, intellect = 20, health = 500, max_health = 1000, power = 400, max_power = 1000 WHERE guid = 1");
+    let cast = |spell: u32, source: i32, amount: i32| {
+        seed_spell(&shard, spell, 0, amount);
+        shard.assert_sql(&format!("UPDATE game_spell_effect SET kind = {A_MOD_HEALTH_POWER}, p1 = {source} WHERE spell_id = {spell}"));
+        shard.assert_call("debug_force_cast", &["1", &spell.to_string()]);
+    };
+    let pools = || {
+        let row = &shard.query_rows(
+            "SELECT health, max_health, power, max_power FROM game_world_entity WHERE guid = 1",
+        )[0];
+        ["health", "max_health", "power", "max_power"].map(|key| number::<u32>(row, key))
+    };
+    cast(17626, 34, 250);
+    assert_eq!(pools(), [500, 1250, 400, 1000]);
+    cast(19255, 133, 20);
+    assert_eq!(pools(), [600, 1500, 400, 1000]);
+    shed(&shard, 19255);
+    shed(&shard, 17626);
+    cast(17627, 35, 200);
+    assert_eq!(pools(), [500, 1000, 600, 1200]);
+    cast(12500, 132, 25);
+    assert_eq!(pools(), [500, 1000, 750, 1500]);
+    shed(&shard, 12500);
+    shed(&shard, 17627);
+    assert_eq!(pools(), [500, 1000, 400, 1000]);
+    cast(1178, 34, 101);
+    assert_eq!(pools(), [551, 1101, 400, 1000]);
+}
