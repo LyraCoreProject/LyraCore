@@ -810,8 +810,13 @@ fn a_spawned_chest_is_new_and_a_spawned_elevator_is_known_to_every_viewer() {
     let mut scene = Scene::start("fan-out-gameobject");
     let chest = spawn_gameobject(&mut scene, 5_090_422, GO_TYPE_CHEST);
     for name in NAMES {
-        chest.assert_sequence(name, &[CREATED, Delivery::Packet(SMSG_UPDATE_OBJECT)]);
-        assert_eq!(chest.create(name).kind, CREATE_OBJECT2);
+        chest.assert_sequence(name, &[CREATED]);
+        let create = chest.create(name);
+        assert_eq!(create.kind, CREATE_OBJECT2);
+        assert_eq!(
+            create.field(idx::GAMEOBJECT_ROTATION + 3),
+            u64::from(1.0f32.to_bits())
+        );
     }
     assert_creates_differ_only_in(&chest, &NAMES, &BTreeMap::new());
 
@@ -827,9 +832,13 @@ fn a_spawned_chest_is_new_and_a_spawned_elevator_is_known_to_every_viewer() {
     );
     let elevator = spawn_gameobject(&mut scene, 5_090_423, GO_TYPE_ELEVATOR);
     for name in NAMES {
-        elevator.assert_sequence(name, &[CREATED, Delivery::Packet(SMSG_UPDATE_OBJECT)]);
+        elevator.assert_sequence(name, &[CREATED]);
         let create = elevator.create(name);
         assert_eq!(create.kind, CREATE_OBJECT);
+        assert_eq!(
+            create.field(idx::GAMEOBJECT_ROTATION + 3),
+            u64::from(1.0f32.to_bits())
+        );
         assert_eq!(create.field(idx::GAMEOBJECT_FACTION), 35);
         assert_eq!(create.field(idx::GAMEOBJECT_LEVEL), 2500);
         assert_eq!(create.field(idx::GAMEOBJECT_FLAGS), 40);
