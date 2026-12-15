@@ -1250,6 +1250,13 @@ fn answer_whole_refusals(
             && targets.roll(t).refuses_spell()
             && !targets.immunity.refused_whole(t)
         {
+            // Weapon rolls already ran in CastTargets::answer. Magic misses use
+            // the same resist result as a projectile reaching its target.
+            if matches!(targets.table, Some(HitTable::Spell))
+                && targets.miss_info(t) == crate::spell::CAST_MISS_RESIST
+            {
+                raise(t, proc::CastHit::Refused(proc::PROC_EX_RESIST));
+            }
             answer(t);
         }
     }
