@@ -535,7 +535,11 @@ fn ordinary_mount_auras_acknowledge_both_transitions_once() {
         ],
     );
     shard.assert_call("debug_force_cast", &[&guid.to_string(), &spell.to_string()]);
-    let mounted = super::buy_in_slot::delivered(&mut connection);
+    // The operator cast commits on a separate connection. Wait for its private
+    // delivery before the cancellation request drains the receiver.
+    let mounted = super::buy_in_slot::delivered_while(&mut connection, Vec::new(), |packets| {
+        !packets.iter().any(|p| p.0 == 366)
+    });
     let removed = request(&mut connection, 0x136, spell.to_le_bytes().to_vec());
     for (packets, expected) in [(mounted, 366), (removed, 367)] {
         assert_eq!(
@@ -590,7 +594,9 @@ fn food_installs_the_triggered_buff_before_its_own_seated_aura() {
         ],
     );
     shard.assert_call("debug_force_cast", &[&guid.to_string(), &food.to_string()]);
-    let packets = super::buy_in_slot::delivered(&mut connection);
+    let packets = super::buy_in_slot::delivered_while(&mut connection, Vec::new(), |packets| {
+        packets.iter().filter(|p| p.0 == 311).count() < 2
+    });
     let times = packets
         .iter()
         .filter(|p| p.0 == 311)
