@@ -13,8 +13,23 @@ use super::folds::{
 use super::tables::{crushing_chance_bp, dodge_chance_bp, BLOCK_BP, PARRY_BP};
 
 const BASE_MISS_BP: u32 = 500;
-const DUAL_WIELD_MISS_BP: u32 = 2400;
 const MAX_MISS_BP: f32 = 6000.0;
+const DUAL_WIELD_MISS_BP: u32 = BASE_MISS_BP + 1900;
+
+// vmangos d9173eca SpellCaster.cpp:336-364, GetMeleeMissChance. Both white
+// hands use the penalty, including a creature's virtual offhand weapon.
+fn base_miss_bp(
+    attack: AttackType,
+    spell: Option<DeliveredSpell>,
+    has_offhand: bool,
+    physical_spell_active: impl FnOnce() -> bool,
+) -> u32 {
+    if attack != AttackType::Ranged && spell.is_none() && has_offhand && !physical_spell_active() {
+        DUAL_WIELD_MISS_BP
+    } else {
+        BASE_MISS_BP
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AttackOutcome {
@@ -512,7 +527,16 @@ pub(crate) fn attack_table_for(
         .then(|| ctx.db.game_creature_defense().entry().find(target.entry))
         .flatten();
     let (dodge, parry, block) = defense_chances(ctx, target);
-    let dual_wield_penalty = offhand.is_some() && attacker.next_swing_spell == 0;
+    let has_offhand = if attacker.is_player() {
+        offhand.is_some() && !crate::form::combat_profile(ctx, attacker.guid).is_natural()
+    } else {
+        attack_type != AttackType::Ranged
+            && spell.is_none()
+            && crate::creatures::presentation::has_weapon(ctx, attacker.guid, true)
+    };
+    let miss = base_miss_bp(attack_type, spell, has_offhand, || {
+        attacker.next_swing_spell != 0 || crate::spell::casting_physical_spell(ctx, attacker.guid)
+    });
     let defense_maximum = crate::skill::skill_cap_for_level(crate::skill::level_for_opponent(
         ctx,
         target,
@@ -542,11 +566,7 @@ pub(crate) fn attack_table_for(
             target_is_character,
         },
         base: BaseChances {
-            miss: if dual_wield_penalty {
-                DUAL_WIELD_MISS_BP
-            } else {
-                BASE_MISS_BP
-            },
+            miss,
             mechanic_resist: header
                 .as_ref()
                 .filter(|hdr| hdr.mechanic != 0)
@@ -1051,6 +1071,61 @@ mod tests {
             bands(attack_table(&facts(310, 300, 300, 60, 0))),
             [400, 400, 500, 1000, 400, 540, 0, 0]
         );
+    }
+
+    // SpellCaster.cpp:463, 534-565. Sweep urand(0,9999) with equal skills,
+    // standing targets and 5% base defenses. Only a creature can dodge from behind.
+    #[test]
+    fn both_white_hands_sweep_every_front_and_rear_defense_band() {
+        for hand in [AttackType::Melee, AttackType::OffHand] {
+            for (player, front, rear) in [
+                (
+                    true,
+                    [2400, 500, 500, 0, 500, 500, 0, 5600],
+                    [2400, 0, 0, 0, 0, 500, 0, 7100],
+                ),
+                (
+                    false,
+                    [2400, 500, 500, 1000, 500, 500, 0, 4600],
+                    [2400, 500, 0, 1000, 0, 500, 0, 5600],
+                ),
+            ] {
+                let mut attack = level_60();
+                attack.attack_type = hand;
+                attack.base.miss = base_miss_bp(hand, None, true, || false);
+                attack.skills.target_is_character = player;
+                attack.attacker_can_glance = !player;
+                assert_eq!(sweep(&attack), front);
+                attack.target_faces_attacker = false;
+                assert_eq!(sweep(&attack), rear);
+            }
+        }
+    }
+
+    // GetMeleeMissChance, SpellCaster.cpp:336-425. At -15 skill the 3%
+    // surcharge applies before hit, and the first point of hit is ignored.
+    #[test]
+    fn dual_wield_adds_nineteen_points_only_to_unreserved_white_swings() {
+        for hand in [AttackType::Melee, AttackType::OffHand] {
+            let mut attack = level_63();
+            attack.attack_type = hand;
+            attack.hit_bonus = 300;
+            attack.base.miss = base_miss_bp(hand, None, true, || false);
+            assert_eq!(sweep(&attack)[0], 2500);
+            attack.base.miss = base_miss_bp(hand, None, true, || true);
+            assert_eq!(sweep(&attack)[0], 600);
+            assert_eq!(base_miss_bp(hand, Some(QUEUED), true, || false), 500);
+        }
+        assert_eq!(base_miss_bp(AttackType::Ranged, None, true, || false), 500);
+        assert_eq!(base_miss_bp(AttackType::Melee, None, false, || false), 500);
+        let mut creature = level_60();
+        creature.attacker_is_creature = true;
+        creature.attacker_can_glance = false;
+        creature.skills.target_is_character = true;
+        creature.base.miss = base_miss_bp(AttackType::Melee, None, true, || false);
+        assert_eq!(sweep(&creature)[0], 2400);
+        creature.target_faces_attacker = false;
+        assert_eq!(sweep(&creature), [2400, 0, 0, 0, 0, 500, 0, 7100]);
     }
 
     #[test]

@@ -258,9 +258,22 @@ pub(crate) fn weapon_swing_range_ap(
     (dmg_min + bonus, dmg_max + bonus)
 }
 
-pub(crate) fn apply_offhand_penalty(min: u32, max: u32) -> (u32, u32) {
-    let halve = |damage: u32| if damage == 0 { 0 } else { (damage / 2).max(1) };
-    (halve(min), halve(max))
+// vmangos d9173eca Unit.cpp:127 and StatSystem.cpp:372-454. TOTAL_PCT
+// halves the result after the weapon, AP contribution and damage modifiers.
+pub(super) fn offhand_range(
+    weapon: (u32, u32, u32),
+    power: f32,
+    apply: impl Fn(f32) -> f32,
+) -> [f32; 2] {
+    weapon_sheet_range(power, Some(weapon), 0).map(|base| apply(base) * 0.5)
+}
+
+#[test]
+fn offhand_sheet_retains_fractional_attack_power_before_halving() {
+    assert_eq!(
+        offhand_range((3, 6, 1900), 29.0, |base| base).map(f32::to_bits),
+        [1079898463, 1084160176]
+    );
 }
 
 /// vmangos Unit::ApplyAttackTimePercentMod folds each Aura's percent into the f32 attack time in
@@ -1357,21 +1370,15 @@ mod tests {
         assert_eq!(armor_mitigated(1000, 75), 250);
     }
 
-    mod offhand_tests {
-        use super::apply_offhand_penalty;
-
-        #[test]
-        fn apply_offhand_penalty_halves_the_range() {
-            assert_eq!(apply_offhand_penalty(10, 20), (5, 10));
-            assert_eq!(apply_offhand_penalty(2, 4), (1, 2));
-        }
-
-        #[test]
-        fn apply_offhand_penalty_preserves_zero_and_floors_positive_damage_at_one() {
-            assert_eq!(apply_offhand_penalty(1, 1), (1, 1));
-            assert_eq!(apply_offhand_penalty(0, 1), (0, 1));
-            assert_eq!(apply_offhand_penalty(0, 0), (0, 0));
-        }
+    #[test]
+    fn offhand_damage_halves_weapon_power_and_bonuses_together() {
+        // 21 AP over 1.5 s contributes 2.25 before the flat and percent modifiers.
+        assert_eq!(
+            offhand_range((3, 9, 1500), 21.0, |base| (base + 1.0) * 1.5),
+            [4.6875, 9.1875]
+        );
+        assert_eq!(offhand_range((1, 3, 1500), 0.0, |base| base), [0.5, 1.5]);
+        assert_eq!(offhand_range((10, 20, 1500), 0.0, |base| base), [5.0, 10.0]);
     }
 }
 

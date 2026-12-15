@@ -279,6 +279,19 @@ pub(crate) fn is_channel_aura(ctx: &ReducerContext, aura: &Aura) -> bool {
     lyracore_shared::spell::is_channel_aura(aura.eff_kind, flags)
 }
 
+// A current physical cast or channel suppresses the white dual-wield penalty.
+pub(crate) fn casting_physical_spell(ctx: &ReducerContext, guid: u64) -> bool {
+    ctx.db
+        .game_pending_cast()
+        .by_caster()
+        .filter(guid)
+        .map(|cast| cast.spell_id)
+        .chain(channel_auras(ctx, guid).map(|aura| aura.spell_id))
+        .chain(channelled_areas(ctx, guid).map(|area| area.spell_id))
+        .chain(crate::quest::channel::active(ctx, guid))
+        .any(|id| spell_school_mask(ctx, id) & SCHOOL_MASK_PHYSICAL != 0)
+}
+
 pub(crate) fn is_non_melee_spell_casting(ctx: &ReducerContext, unit_guid: u64) -> bool {
     ctx.db
         .game_pending_cast()

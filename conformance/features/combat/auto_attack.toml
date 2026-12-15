@@ -1,7 +1,7 @@
 schema_version = 1
 id = "auto_attack"
 system = "combat"
-scope = "A Character can choose a target and start, stop or sheath auto attacks. An attack request ignores empty and non-unit GUIDs, stops on self or a spawning or unselectable target, and silently refuses an evading victim or a mounted attacker. The rider stays mounted. Disarm leaves swing timers alone in Cat, Bear, Dire Bear, Travel and Aquatic Form. Normal melee waits through casts and channels. Disarm leaves the off hand swinging. If both hands are ready, the main hand swings first. Either swing leaves the other hand at least 200 ms to wait. Parrying a white swing shortens the earlier melee timer, main hand on a tie, by up to 40% of that hand's unhasted delay without cutting into the last 20%. A dodge or parry of either white swing gives the attacker rage based on 75% of pre-armor damage. Physical white swings apply armor before critical, glancing and crushing damage. Each hand rolls its own weapon skill. Glancing damage depends on defense, weapon skill and the attacker's class. Character dodge uses the class offset and the agility rate for its class and level. Parry requires the learned effect and a usable weapon in either hand. Block requires the learned effect and a usable shield. A creature eligible to crush normally needs a skill advantage of at least 15 over capped defense. ALWAYS_CRUSH takes every remaining eligible swing after crit. Shield Block and Holy Shield add percentage points to a shield bearer's block chance in melee and ranged sheath states. A dodge opens Overpower, and a dodge, parry or block opens Revenge."
+scope = "A Character can choose a target and start, stop or sheath auto attacks. An attack request ignores empty and non-unit GUIDs, stops on self or a spawning or unselectable target, and silently refuses an evading victim or a mounted attacker. The rider stays mounted. Disarm leaves swing timers alone in Cat, Bear, Dire Bear, Travel and Aquatic Form. Normal melee waits through casts and channels. Disarm leaves the off hand swinging. If both hands are ready, the main hand swings first. Either swing leaves the other hand at least 200 ms to wait. Parrying a white swing shortens the earlier melee timer, main hand on a tie, by up to 40% of that hand's unhasted delay without cutting into the last 20%. A dodge or parry of either white swing gives the attacker rage based on 75% of pre-armor damage. Physical white swings apply armor before critical, glancing and crushing damage. Each hand rolls its own weapon skill. From behind, creatures can dodge and players cannot. Neither can parry or block. Dual wielding adds 19 percentage points to the base miss chance of both white hands unless a melee spell is queued or a physical spell is active. Offhand damage is halved before rounding. Glancing damage depends on defense, weapon skill and the attacker's class. Character dodge uses the class offset and the agility rate for its class and level. Parry requires the learned effect and a usable weapon in either hand. Block requires the learned effect and a usable shield. A creature eligible to crush normally needs a skill advantage of at least 15 over capped defense. ALWAYS_CRUSH takes every remaining eligible swing after crit. Shield Block and Holy Shield add percentage points to a shield bearer's block chance in melee and ranged sheath states. A dodge opens Overpower, and a dodge, parry or block opens Revenge."
 requests = ["0x0141", "0x0142", "0x01E0", "0x013D", "0x013E", "0x0152"]
 replies = ["0x0143", "0x0144", "0x0148", "0x0149", "0x014A"]
 dependencies = []
@@ -26,6 +26,16 @@ tests = [
     { path = "module/src/combat/attack_table.rs", function = "only_character_controlled_attackers_glance_against_uncontrolled_creatures", rung = "unit" },
     { path = "module/src/combat/attack_table.rs", function = "target_hit_and_crit_auras_select_the_weapon_and_stack_after_hit_suppression", rung = "unit" },
     { path = "importer/src/spell.rs", function = "target_weapon_chances_keep_their_aura_type", rung = "unit" },
+    # https://github.com/vmangos/core/blob/d9173eca/src/game/Objects/SpellCaster.cpp#L336-L565
+    # https://github.com/vmangos/core/blob/d9173eca/src/game/Objects/Unit.cpp#L127
+    # https://github.com/vmangos/core/blob/d9173eca/src/game/Objects/StatSystem.cpp#L354-L454
+    # https://github.com/vmangos/core/blob/d9173eca/src/game/Objects/Unit.cpp#L2288-L2330
+    { path = "module/src/combat/attack_table.rs", function = "behind_a_creature_only_dodge_remains_and_behind_a_character_none_does", rung = "unit" },
+    { path = "module/src/combat/attack_table.rs", function = "both_white_hands_sweep_every_front_and_rear_defense_band", rung = "unit" },
+    { path = "module/src/combat/attack_table.rs", function = "dual_wield_adds_nineteen_points_only_to_unreserved_white_swings", rung = "unit" },
+    { path = "module/src/combat/tables.rs", function = "offhand_damage_halves_weapon_power_and_bonuses_together", rung = "unit" },
+    { path = "module/src/combat/tables.rs", function = "offhand_sheet_retains_fractional_attack_power_before_halving", rung = "unit" },
+    { path = "module/src/combat/folds.rs", function = "offhand_rolls_keep_fractional_damage_until_the_hit", rung = "unit" },
     { path = "module/src/combat/attack_table.rs", function = "rear_offhand_rolls_keep_dual_wield_miss_and_skip_parry_and_block", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/combat.rs", function = "swing_flags_follow_reached_defenses_and_player_damage_above_one_fifth", rung = "unit" },
     { path = "module/src/combat/attack_table.rs", function = "weapon_skill_bonus_crosses_the_ten_point_miss_threshold_for_ranged_attacks", rung = "unit" },
@@ -110,7 +120,7 @@ checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_SHEATHE_OBSOLETE (https://samwhosung.github.io/benilla-re/op/0x152.html)."
 
 [[known_gaps]]
-description = "Tier 1 measures frontal unarmed rates. The TCP diagnostic counts swings by observed arc and explicit offhand flag. Rear and offhand rates still need controlled measurements. Full TCP audits retain white_melee_sample and stock-client melee remains unverified."
+description = "Full TCP audits still report white_melee_sample because the diagnostic does not supply the pinned per-level samples. Stock-client melee remains unverified. Exhaustive unit rolls cover rear and offhand rates, and rear_offhand_swing checks the packets."
 path = "conformance/examples/audit/melee.rs"
 symbol = "collect"
 evidence = "docs/adr/0007-statistical-roll-conformance.md"
