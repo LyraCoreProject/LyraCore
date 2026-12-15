@@ -103,12 +103,13 @@ pub(super) fn integer_candidate(draw: u32, maximum: u32) -> Option<u32> {
 
 pub(super) fn resistance_chance(
     resistance: i32,
+    raw_level: u32,
     caster_level: u32,
     target_level: u32,
     target_is_character: bool,
     innate: bool,
 ) -> f32 {
-    if caster_level == 0 {
+    if raw_level == 0 {
         return 0.0;
     }
     if resistance < 0 {
@@ -116,11 +117,11 @@ pub(super) fn resistance_chance(
     }
     let innate = if innate && !target_is_character {
         let difference = i64::from(target_level) - i64::from(caster_level);
-        ((8.0 * difference as f32) * caster_level as f32 / 63.0) as i32
+        ((8.0 * difference as f32) * raw_level as f32 / 63.0) as i32
     } else {
         0
     };
-    (resistance.saturating_add(innate) as f32 * (0.15 / caster_level as f32)).clamp(0.0, 0.75)
+    (resistance.saturating_add(innate) as f32 * (0.15 / raw_level as f32)).clamp(0.0, 0.75)
 }
 
 // vmangos Unit::RollMagicResistanceMultiplierOutcomeAgainst, pinned by ADR 0007.
@@ -264,7 +265,7 @@ mod tests {
 
     #[test]
     fn resistance_interpolates_before_comparing_integer_rolls() {
-        let chance = resistance_chance(0, 60, 63, false, true);
+        let chance = resistance_chance(0, 60, 60, 63, false, true);
         assert_eq!(intervals(chance, false), [81, 13, 5, 1]);
         assert_eq!(resistance_quarters(chance, false, 0), 3);
         assert_eq!(resistance_quarters(chance, false, 1), 2);
@@ -273,15 +274,15 @@ mod tests {
         assert_eq!(resistance_quarters(chance, false, 18), 1);
         assert_eq!(resistance_quarters(chance, false, 19), 0);
         assert_eq!(
-            intervals(resistance_chance(20, 60, 60, false, true), false),
+            intervals(resistance_chance(20, 60, 60, 60, false, true), false),
             [83, 12, 4, 1]
         );
         assert_eq!(
-            intervals(resistance_chance(0, 60, 60, false, true), false),
+            intervals(resistance_chance(0, 60, 60, 60, false, true), false),
             [100, 0, 0, 0]
         );
         assert_eq!(
-            intervals(resistance_chance(300, 60, 60, false, true), false),
+            intervals(resistance_chance(300, 60, 60, 60, false, true), false),
             [1, 3, 16, 80]
         );
         assert_eq!(integer_candidate(99, 99), Some(99));
@@ -290,11 +291,11 @@ mod tests {
 
     #[test]
     fn creature_level_resistance_is_separate_from_gear_and_binary_resistance() {
-        assert_eq!(resistance_chance(0, 60, 63, true, true), 0.0);
-        assert_eq!(resistance_chance(0, 60, 63, false, false), 0.0);
-        assert_eq!(resistance_chance(0, 63, 60, false, true), 0.0);
-        assert_eq!(resistance_chance(3000, 60, 60, true, true), 0.75);
-        assert_eq!(resistance_chance(-300, 60, 60, true, true), -0.75);
+        assert_eq!(resistance_chance(0, 60, 60, 63, true, true), 0.0);
+        assert_eq!(resistance_chance(0, 60, 60, 63, false, false), 0.0);
+        assert_eq!(resistance_chance(0, 63, 63, 60, false, true), 0.0);
+        assert_eq!(resistance_chance(3000, 60, 60, 60, true, true), 0.75);
+        assert_eq!(resistance_chance(-300, 60, 60, 60, true, true), -0.75);
     }
 
     #[test]
@@ -307,13 +308,34 @@ mod tests {
             (21, 60, -50.0 / 105.0),
             (60, 1, -50.0 / 300.0),
         ] {
-            assert_eq!(resistance_chance(-50, caster, target, true, true), expected);
+            assert_eq!(
+                resistance_chance(-50, caster, caster, target, true, true),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn resistance_scales_by_raw_level_but_compares_opponent_levels() {
+        // SpellCaster.cpp:909-917. World bosses count as opponent level + 3.
+        for (resist, raw, caster, target, innate, expected) in [
+            (0, 30, 30, 33, true, 0.055),
+            (0, 60, 60, 63, true, 0.055),
+            (0, 60, 60, 63, false, 0.0),
+            (100, 60, 33, 30, false, 0.25),
+            (100, 60, 33, 30, true, 0.195),
+            (-33, 60, 33, 30, false, -0.2),
+            (0, 1, 1, 4, true, 0.0),
+            (300, 60, 60, 63, true, 0.75),
+        ] {
+            let chance = resistance_chance(resist, raw, caster, target, false, innate);
+            assert!((chance - expected).abs() < 1e-6);
         }
     }
 
     #[test]
     fn periodic_resistance_uses_the_source_reduced_distribution() {
-        let chance = resistance_chance(0, 60, 63, false, true);
+        let chance = resistance_chance(0, 60, 60, 63, false, true);
         assert_eq!(intervals(chance, true), [98, 1, 1, 0]);
         assert_eq!(resistance_quarters(-0.05, false, 0), -3);
     }
