@@ -58,9 +58,9 @@ use lyracore_shared::spell::taxonomy::{
     COMBAT_HIT, COMBAT_PARRY, COMBAT_RANGED_ATTACK_POWER, COMBAT_RANGED_ATTACK_POWER_PCT,
     COMBAT_SPELL_CRIT, COMBAT_THREAT, E_ADD_COMBO, E_ADD_EXTRA_ATTACKS, E_ADD_HONOR, E_BLINK,
     E_CAST_FRIEND_OR_FOE, E_CHARGE, E_CONVERT_RESOURCE, E_CREATE_ITEM, E_DAMAGE, E_DISMISS_PET,
-    E_DISPEL, E_DISTRACT, E_DRAIN_HAPPINESS, E_DRAIN_MANA, E_DUEL, E_ENCHANT_ITEM,
-    E_ENCHANT_ITEM_TEMPORARY, E_ENERGIZE, E_FEED_PET, E_FINISHER_DAMAGE, E_FISH, E_HEAL,
-    E_HEAL_MAX_HEALTH, E_INEBRIATE, E_INTERRUPT, E_JUDGEMENT, E_KNOCK_BACK, E_LEARN_SPELL,
+    E_DISPEL, E_DISTRACT, E_DRAIN_HAPPINESS, E_DRAIN_MANA, E_DUEL, E_ENCHANT_HELD_ITEM,
+    E_ENCHANT_ITEM, E_ENCHANT_ITEM_TEMPORARY, E_ENERGIZE, E_FEED_PET, E_FINISHER_DAMAGE, E_FISH,
+    E_HEAL, E_HEAL_MAX_HEALTH, E_INEBRIATE, E_INTERRUPT, E_JUDGEMENT, E_KNOCK_BACK, E_LEARN_SPELL,
     E_NEXT_SWING, E_OPEN_LOCK, E_PERSISTENT_AREA, E_PICKPOCKET, E_PLACE_TRAP, E_POWER_BURN,
     E_QUEST_COMPLETE, E_RECALL_HOME, E_REPUTATION, E_RESURRECT, E_REVIVE_PET, E_SCRIPTED,
     E_SELF_RESURRECT, E_SEND_EVENT, E_SET_STANCE, E_SKILL, E_SUMMON_CRITTER, E_SUMMON_GUARDIANS,
@@ -587,7 +587,9 @@ fn resolve_instant_params(kind: u8, misc: u32, item_type: i32) -> (i32, u8) {
         | E_SUMMON_POSSESSED | E_SUMMON_HOSTILE => (misc as i32, P_ENTRY),
         E_DUEL | E_SUMMON_OBJECT | E_PLACE_TRAP => (misc as i32, P_GAMEOBJECT_ENTRY),
         E_SELF_RESURRECT => (misc as i32, P_FLAT_MANA),
-        E_ENCHANT_ITEM | E_ENCHANT_ITEM_TEMPORARY => (misc as i32, P_ENCHANT_ID),
+        E_ENCHANT_HELD_ITEM | E_ENCHANT_ITEM | E_ENCHANT_ITEM_TEMPORARY => {
+            (misc as i32, P_ENCHANT_ID)
+        }
         lyracore_shared::spell::taxonomy::E_DISMOUNT
         | E_SEND_EVENT
         | E_KNOCK_BACK
@@ -2350,6 +2352,7 @@ fn kind_name(kind: u8) -> &'static str {
         E_INSTAKILL => "E_INSTAKILL",
         E_SUMMON_POSSESSED => "E_SUMMON_POSSESSED",
         E_ADD_FARSIGHT => "E_ADD_FARSIGHT",
+        E_ENCHANT_HELD_ITEM => "E_ENCHANT_HELD_ITEM",
         E_ENCHANT_ITEM => "E_ENCHANT_ITEM",
         E_ENCHANT_ITEM_TEMPORARY => "E_ENCHANT_ITEM_TEMPORARY",
         E_INEBRIATE => "E_INEBRIATE",
@@ -3256,6 +3259,19 @@ pub(crate) mod tests {
             (effect.kind, effect.p0, effect.p0_kind, effect.target),
             (E_ENCHANT_ITEM, 1887, P_ENCHANT_ID, T_SELF)
         );
+    }
+
+    #[test]
+    fn held_enchants_keep_the_party_or_self_recipient_and_enchantment() {
+        for (id, implicit, enchant, target) in
+            [(8514, 20, 1783, T_PARTY_AREA), (1054, 1, 1803, T_SELF)]
+        {
+            let e = temporary_enchantment_effect(&format!("UPDATE spell_template SET entry={id}, effect1=92, effectApplyAuraName1=0, effectMiscValue1={enchant}, effectImplicitTargetA1={implicit}, effectImplicitTargetB1=0, effectBasePoints1=-1, effect2=0"));
+            assert_eq!(
+                (e.kind, e.p0, e.p0_kind, e.base_points, e.target),
+                (E_ENCHANT_HELD_ITEM, enchant, P_ENCHANT_ID, 0, target)
+            );
+        }
     }
 
     fn temporary_enchantment_effect(update: &str) -> GameSpellEffect {
