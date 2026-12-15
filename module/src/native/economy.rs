@@ -15,16 +15,6 @@ use crate::items::{
 use crate::npc_interaction::{NpcGate, NpcService};
 use crate::Refusal;
 
-fn interaction(
-    ctx: &ReducerContext,
-    guid: u64,
-    npc: u64,
-    service: NpcService,
-) -> Result<(crate::WorldEntity, crate::WorldEntity), Refusal> {
-    super::actor(ctx, guid)?;
-    crate::npc_interaction::gate(ctx, guid, npc, service).map_err(Refusal::from)
-}
-
 pub(super) fn vendor(
     ctx: &ReducerContext,
     connection: ConnectionId,
@@ -86,7 +76,13 @@ pub(super) fn bank(
     guid: u64,
     npc: u64,
 ) -> Result<(), Refusal> {
-    interaction(ctx, guid, npc, NpcService::Banker)?;
+    let character = super::actor(ctx, guid)?;
+    if crate::items::check_banker(ctx, &character, npc).is_err() {
+        return Ok(());
+    }
+    if crate::spell::feigns_death(ctx, guid) {
+        crate::spell::remove_feign_death(ctx, guid);
+    }
     let mut player = super::world_session(ctx, guid).ok_or("missing bank session")?;
     player.current_banker_guid = npc;
     ctx.db.game_native_player().connection_id().update(player);
@@ -177,14 +173,13 @@ fn owned_slot(
     ctx: &ReducerContext,
     guid: u64,
     item: u64,
-) -> Result<lyracore_shared::item::ItemSlot, String> {
+) -> Option<lyracore_shared::item::ItemSlot> {
     ctx.db
         .game_item_instance()
         .guid()
         .find(item)
         .filter(|row| row.owner_guid == guid && !row.address().bank_socket())
         .map(|row| row.address())
-        .ok_or_else(|| "Character does not own that item".into())
 }
 
 pub(crate) fn purchase_started(
@@ -404,20 +399,20 @@ pub(super) fn receive(
                 })
         }
         ClientOpcodeMessage::CMSG_REPAIR_ITEM(c) => {
-            let result = super::actor(ctx, guid)
-                .map_err(String::from)
-                .and_then(|_| {
-                    if c.item.guid() == 0 {
-                        Ok(u8::MAX.into())
-                    } else {
-                        owned_slot(ctx, guid, c.item.guid())
-                    }
-                })
-                .and_then(|slot| {
-                    crate::spell::interrupt_on_npc_interaction(ctx, guid);
-                    crate::items::apply_player_repair(ctx, guid, c.npc.guid(), slot)
-                });
-            result.map_err(Rollback::silent)
+            super::actor(ctx, guid)?;
+            let npc = c.npc.guid();
+            if crate::npc_interaction::gate(ctx, guid, npc, NpcService::Repair).is_err() {
+                return Ok(());
+            }
+            crate::spell::interrupt_on_npc_interaction(ctx, guid);
+            let slot = if c.item.guid() == 0 {
+                u8::MAX.into()
+            } else if let Some(slot) = owned_slot(ctx, guid, c.item.guid()) {
+                slot
+            } else {
+                return Ok(());
+            };
+            crate::items::apply_player_repair(ctx, guid, npc, slot).map_err(Rollback::silent)
         }
         ClientOpcodeMessage::CMSG_BUY_BANK_SLOT(c) => {
             let reply = |result| {

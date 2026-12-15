@@ -67,6 +67,20 @@ impl From<BankSlotRefusal> for String {
 
 const SEC_TICKETMASTER: u8 = 2;
 
+/// WorldSession::CheckBanker accepts the caller's own GUID with .bank access.
+pub(crate) fn check_banker(
+    ctx: &ReducerContext,
+    player: &crate::WorldEntity,
+    banker_guid: u64,
+) -> Result<(), NpcRefusal> {
+    if banker_guid == player.guid
+        && crate::auth::gm_level(ctx, player.account_id) >= SEC_TICKETMASTER
+    {
+        return Ok(());
+    }
+    crate::npc_interaction::serving_npc(ctx, player, banker_guid, NpcService::Banker).map(drop)
+}
+
 pub(crate) fn apply_buy_bank_slot(
     ctx: &ReducerContext,
     player_guid: u64,
@@ -78,13 +92,7 @@ pub(crate) fn apply_buy_bank_slot(
             gate: NpcGate::CharacterAbsent,
             service: NpcService::Banker,
         }))?;
-    // WorldSession::CheckBanker accepts the caller's own GUID with .bank access.
-    if banker_guid != player_guid
-        || crate::auth::gm_level(ctx, player.account_id) < SEC_TICKETMASTER
-    {
-        crate::npc_interaction::serving_npc(ctx, &player, banker_guid, NpcService::Banker)
-            .map_err(BankSlotRefusal::Banker)?;
-    }
+    check_banker(ctx, &player, banker_guid).map_err(BankSlotRefusal::Banker)?;
     let price = BANK_SLOT_PRICES
         .get(usize::from(player.bank_bag_slots))
         .copied()
