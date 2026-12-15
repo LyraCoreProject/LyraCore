@@ -1272,6 +1272,37 @@ const SMSG_LIST_INVENTORY: u16 = 0x19f;
 const SMSG_BUY_ITEM: u16 = 0x1a4;
 const SMSG_BUY_FAILED: u16 = 0x1a5;
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn browsing_a_missing_vendor_reports_the_sell_error_without_item_or_vendor() {
+    let (_shard, mut connection, guid, _) = stage("vendor-missing-list");
+    assert_vendor_refusal(&mut connection, guid);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn browsing_a_wandering_vendor_pauses_movement_unless_the_template_opts_out() {
+    let (shard, mut connection, _, vendor) = stage("vendor-pause");
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_spawn SET movement_type = 1 WHERE guid = {vendor}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET leg_ends_ms = 0 WHERE guid = {vendor}"
+    ));
+    let deadline = || {
+        shard.query_rows(&format!(
+            "SELECT leg_ends_ms FROM game_world_entity WHERE guid = {vendor}"
+        ))[0]["leg_ends_ms"]
+            .parse::<u32>()
+            .unwrap()
+    };
+    for (flags, expected) in [(32, 0), (0, (1_800_000_000_000u64 as u32) + 180_000)] {
+        shard.assert_sql(&format!("UPDATE game_creature_template SET extra_flags = {flags} WHERE entry = {SCENARIO_VENDOR_ENTRY}"));
+        listed(&mut connection, vendor);
+        assert_eq!(deadline(), expected);
+    }
+}
+
 /// The item entries of the vendor's list, read from its 28-byte item records.
 fn listed(connection: &mut ReducerConnection, vendor: u64) -> Vec<u32> {
     let packets = request(
@@ -1473,8 +1504,9 @@ fn an_event_vendor_item_is_listed_and_sold_only_while_its_event_runs() {
 }
 
 // vmangos SendListInventory removes every Feign Death Aura, whatever its interrupt flags say.
+const PLAY_DEAD: u32 = 5_113_102;
+
 pub(super) fn feign_death(shard: &Standalone, guid: u64) -> impl Fn() -> bool + '_ {
-    const PLAY_DEAD: u32 = 5_113_102;
     // vmangos SPELL_AURA_FEIGN_DEATH.
     const SOURCE_FEIGN_DEATH: i32 = 66;
     shard.insert_row(
@@ -1513,17 +1545,29 @@ pub(super) fn feign_death(shard: &Standalone, guid: u64) -> impl Fn() -> bool + 
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_vendor_list_ends_a_feign_death_that_names_no_interrupt_flag() {
+fn a_vendor_refuses_the_list_and_preserves_feign_death() {
     let (shard, mut connection, guid, vendor) = stage("vendor-list-feign");
     let held = feign_death(&shard, guid);
     assert!(held());
-    listed(&mut connection, vendor);
-    assert!(!held());
+    assert_vendor_refusal(&mut connection, vendor);
+    assert!(held());
+}
+
+fn assert_vendor_refusal(connection: &mut ReducerConnection, vendor: u64) {
+    let packets = request(
+        connection,
+        CMSG_LIST_INVENTORY,
+        vendor.to_le_bytes().to_vec(),
+    );
+    let mut expected = vec![0; 16];
+    expected.push(3);
+    assert!(packets.contains(&(0x1a1, expected)));
+    assert!(!packets.iter().any(|(op, _)| *op == SMSG_LIST_INVENTORY));
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn buyback_ends_feign_death_only_after_vendor_validation_even_for_an_empty_slot() {
+fn buyback_checks_feign_death_before_the_empty_slot() {
     let (shard, mut connection, guid, vendor) = stage("buyback-feign");
     let held = feign_death(&shard, guid);
     let mut buyback = |npc: u64| {
@@ -1535,7 +1579,15 @@ fn buyback_ends_feign_death_only_after_vendor_validation_even_for_an_empty_slot(
     buyback(0);
     assert!(held());
     let packets = buyback(vendor);
+    assert!(held());
+    let mut expected = vec![0; 16];
+    expected.push(3);
+    assert!(packets.contains(&(0x1a1, expected)));
+    request(&mut connection, 0x136, PLAY_DEAD.to_le_bytes().to_vec());
     assert!(!held());
+    let mut body = vendor.to_le_bytes().to_vec();
+    body.extend(69u32.to_le_bytes());
+    let packets = request(&mut connection, 0x290, body);
     let mut empty = vendor.to_le_bytes().to_vec();
     empty.extend([0; 5]);
     assert!(packets.contains(&(SMSG_BUY_FAILED, empty)));

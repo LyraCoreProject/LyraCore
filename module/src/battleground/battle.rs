@@ -1370,7 +1370,7 @@ pub(super) fn can_use_objects(ctx: &ReducerContext, player: &BattlegroundPlayer)
             })
         && !crate::gm::in_mode(ctx, guid)
         && !crate::spell::totally_immune(ctx, guid)
-        && !crate::spell::battleground_object_blocked(ctx, guid)
+        && !crate::spell::cannot_react_or_lost_control(ctx, guid)
 }
 
 /// The spirit guide `guide_guid`, when the Character's battleground holds it beside the Character.

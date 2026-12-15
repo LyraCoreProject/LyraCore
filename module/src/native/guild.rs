@@ -355,6 +355,9 @@ pub(super) fn request(
         G::Motd { text } => (GuildOp::SetMotd { text }, Reply::Motd),
         G::InfoText { text } => (GuildOp::SetInfo { text }, Reply::Info),
         G::PublicNote { name, note } => {
+            let Some(name) = player_name(&name) else {
+                return Ok(None);
+            };
             target_name = name;
             (
                 GuildOp::SetPublicNote(GuildNoteEdit {
@@ -365,6 +368,9 @@ pub(super) fn request(
             )
         }
         G::OfficerNote { name, note } => {
+            let Some(name) = player_name(&name) else {
+                return Ok(None);
+            };
             target_name = name;
             (
                 GuildOp::SetOfficerNote(GuildNoteEdit {

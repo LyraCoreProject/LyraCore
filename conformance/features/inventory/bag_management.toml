@@ -699,3 +699,8 @@ rung = "unit"
 path = "module/src/spell/spell_modifier.rs"
 function = "critical_damage_modifies_only_the_bonus_after_halving_magic_damage"
 rung = "unit"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "auto_equip_from_a_special_bank_bag_returns_displaced_gear_only_to_the_bank"
+rung = "durable_module"
