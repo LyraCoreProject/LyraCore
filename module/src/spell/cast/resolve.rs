@@ -394,14 +394,10 @@ fn resolve_in_pass(
         crate::items::take_cast_item(ctx, item_guid, item_use);
     }
 
-    // Spend after the effects so the last thrown weapon still strikes with its own damage.
-    let ranged_strike = is_ranged_weapon_strike(hdr, effects);
-    if player_cast && ranged_strike {
-        crate::combat::spend_ranged_ammo(ctx, caster_guid);
-    }
     // Weapon strikes have their own ranged impact schedule. Misses use SpellFlights.
-    let strike_pending =
-        ranged_strike && hdr.speed_yps > 0.0 && target_miss == crate::spell::CAST_MISS_NONE;
+    let strike_pending = is_ranged_weapon_strike(hdr, effects)
+        && hdr.speed_yps > 0.0
+        && target_miss == crate::spell::CAST_MISS_NONE;
     if player_cast && !immediate_hit && !impact_pending && !strike_pending {
         retaliate_on_arrival(ctx, spell, caster_guid, target_guid, target_miss);
     }
@@ -1883,6 +1879,7 @@ fn go_after_effects(hdr: &Spell, effects: &[SpellEffect]) -> bool {
 
 /// A cast whose targets are settled, with a pending GO for an instant kill or spawn.
 struct Launched<'a> {
+    last_thrown: Option<u64>,
     dest: Option<(f32, f32, f32)>,
     targets: CastTargets<'a>,
     row: SpellCastEvent,
@@ -2086,7 +2083,13 @@ fn launch_cast<'a>(
         origin.is_triggered_for_launch(),
     );
     let mut pending_go = None;
+    let mut last_thrown = None;
     if !queues_next_swing(&spell.effects) {
+        if takes_ammo(hdr)
+            && crate::pass::unit(ctx, request.caster_guid).is_some_and(|unit| unit.is_player())
+        {
+            last_thrown = crate::combat::spend_ranged_ammo(ctx, request.caster_guid);
+        }
         let go = if origin.sends_launch(hdr) {
             let triggered = origin.is_triggered_for_launch();
             crate::native::spell::prepare_launch(
@@ -2194,6 +2197,7 @@ fn launch_cast<'a>(
         super::targeting::charge_to_target(ctx, request.caster_guid, target_guid, hdr);
     }
     Launched {
+        last_thrown,
         dest,
         targets,
         row,
@@ -2252,6 +2256,7 @@ fn run_spell_effects(
 ) -> bool {
     let delivery = crate::native::combat::damage_log(ctx);
     let Launched {
+        last_thrown,
         dest,
         mut targets,
         row: launch,
@@ -2687,6 +2692,9 @@ fn run_spell_effects(
         if logs_execution(origin, hdr, effects) {
             execute_entries.extend(unlocked);
         }
+    }
+    if let Some(guid) = last_thrown {
+        crate::items::use_up_one(ctx, guid);
     }
     let finish_items = |craft: Option<Craft>| {
         finish_item_creation(
@@ -6134,6 +6142,19 @@ fn check_target_aura_state(
         return refusal("school");
     }
     Ok(())
+}
+
+// SpellEntry::GetWeaponAttackType and Spell::TakeAmmo. Ranged spells
+// can apply an aura or deal spell damage without a weapon strike effect.
+fn takes_ammo(hdr: &Spell) -> bool {
+    use crate::spell::proc::{DAMAGE_CLASS_MELEE, DAMAGE_CLASS_RANGED};
+    const AUTO_REPEAT: u32 = 0x20;
+    !matches!(hdr.spell_id, 2094 | 13099 | 13119 | 23577)
+        && match hdr.damage_class {
+            DAMAGE_CLASS_MELEE => false,
+            DAMAGE_CLASS_RANGED => true,
+            _ => hdr.attributes_ex_2 & AUTO_REPEAT != 0,
+        }
 }
 
 fn is_ranged_weapon_strike(hdr: &Spell, effects: &[SpellEffect]) -> bool {
