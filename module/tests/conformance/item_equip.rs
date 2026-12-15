@@ -2112,7 +2112,7 @@ fn check_key_opening(name: &str, spell: u32, entry: u32, lock: u32, key: u32, ki
             ("type_id", &kind),
             ("name", &"Locked object"),
             ("flags", &if empty { 4u32 } else { 0 }),
-            ("data1", &if empty { 3315 } else { 0 }),
+            ("data_1", &if empty { 3315 } else { 0 }),
             ("money_min", &money),
             ("money_max", &money),
             ("lock_id", &lock),
