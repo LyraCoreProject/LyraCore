@@ -1,4 +1,4 @@
-# Third quest sample, COMBINED18
+# Third quest sample, COMBINED18 (action-only)
 
 68 of 100 passed, 32 mismatched and none are unresolved. The Wilson 95% interval is 58.3% to 76.3%. Both identification bounds and the completed comparison rate are 68%. 32 passed with zero post-opening comparator and independent differences against both captures. No case used 18761. This measures a uniform draw of quests in the eligible frame. It does not estimate live player traffic.
 
@@ -13,3 +13,7 @@ Rank 8 also missed the first health tick and differed in crit fields. The two re
 Scoring preceded disclosure. Subsequent comparisons are practice.
 
 After disclosure the owners identified two pack caveats. Rank 23 did not include nested condition 121 referenced by 1015. Retained corpses could therefore block the next wave. Rank 99 lacked broadcast 1236 and independently exhibited the scripted escort movement defect. The accepted 68/100 remains frozen. Neither case alone establishes that Core caused every observed difference. Practice compares both packs and full World copies.
+
+## Retrospective login comparison
+
+The frozen opening rule counts login separately unless it affects the quest. None of the 68 action passes match either full login sequence. [Login evidence](login18.tsv) binds each capture to the wire digest in final.tsv. Even after excluding all object updates, every pass differs in 295 counts and has extra 706 and 756. All 136 raw reference windows from post-setup player login to first action agree with the saved non-update sequences. Setup and later persistence sessions are outside this window. The action score stands.

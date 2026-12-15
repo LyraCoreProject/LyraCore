@@ -1,0 +1,8 @@
+scope	cases	reference	C31	note
+150 MOTD	32	e5f7b78e3441f574ea3cff4fba355cfa2d5efadf022b90146b710cba8c515422	Welcome to LyraCore.	No native_set_world_settings in staged runner. Configuration.
+706 then 756	25	absent after CREATE	present after CREATE	Reference prefix 295 x9 (23), x6 (1), x5 (1), 566 521 103 107 150 542 341 253 298 297 290 66 297. Both raw reference relogs verified. Other seven have 706 756 on both sides.
+creature field 30	27	0	1000	Created and settled. C33 fix announced.
+player field 46	3	4104	8	29 3382 5096. Check zone and PVP state.
+skill high 16	3	4	0	202 twice, 333 once. Both packed values 19661100. C32 fix announced.
+item field 15	2	172798 then 172797 / 297 or 296 then 297 or 295	172800 then 172799 / 300 then 299	18598 and 15877. Setup elapsed time.
+creature roll	3	levels 41–43,21–22,56–58	levels 40–42,20–21,55–57	2975 549 8464. Also mana fields 23/29 and display 131. Sorted group comparisons, review source rolls separately.
