@@ -2885,3 +2885,9 @@ rung = "durable_module"
 path = "module/tests/native_conformance.rs"
 function = "agility_changes_and_expiry_send_the_stat_and_its_armor_together"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Auras 34, 35, 132 and 133 reach pets but the player pool calculation ignores most of them. This loses Flask of the Titans, Distilled Wisdom, Vigor, Arcane Mind, Mental Strength, Survivalist and the flat Bear Form health bonus."
+path = "module/src/spell/effects.rs"
+symbol = "write_vitals"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
