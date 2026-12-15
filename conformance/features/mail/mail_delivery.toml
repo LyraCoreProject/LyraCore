@@ -63,3 +63,9 @@ symbol = "WorldSession::HandleSendMail"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "At 1df2c36ff collecting a mailed item through store_snapshot can exceed MaxCount, including when another copy is in the bank. HandleMailTakeItem calls CanStoreItem before removing the attachment and returns the inventory error when it fails. An unbound Defias Mage Ring 1077 has MaxCount one."
+path = "module/src/items/exchange.rs"
+symbol = "ItemStoragePlan::restore"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L597-L674"
