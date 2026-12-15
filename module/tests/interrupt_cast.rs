@@ -973,7 +973,7 @@ fn stage(name: &str) -> (Standalone, u64) {
             ("p_0_kind", &P_MECHANIC),
         ],
     );
-    insert_spell(&shard, BITE, &[], damage_effect);
+    insert_spell(&shard, BITE, &[("prevention_type", &2u8)], damage_effect);
     insert_spell(
         &shard,
         KICK,
@@ -1327,9 +1327,6 @@ fn pacify_and_silence_restrict_distinct_creature_spells_until_the_last_holder_en
     let (shard, wolf) = stage("creature-pacify");
     prevention_aura(&shard, PACIFY, 25);
     prevention_aura(&shard, BOTH, 60);
-    shard.assert_sql(&format!(
-        "UPDATE game_spell SET prevention_type = 2 WHERE spell_id = {BITE}"
-    ));
     cast_until(&shard, CHARACTER, PACIFY, wolf, || {
         prevention_bits(&shard, wolf) == PACIFIED
     });
