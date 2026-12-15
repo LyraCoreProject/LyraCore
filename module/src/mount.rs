@@ -75,7 +75,7 @@ pub(crate) fn recompute_mount(ctx: &ReducerContext, guid: u64) {
                 .entry()
                 .find(a.eff_p0 as u32)
                 .map_or(0, |template| {
-                    crate::creatures::catalogue::display(ctx, &template, a.id as u32).0 as i32
+                    crate::creatures::catalogue::display(ctx, &template, a.eff_p1 as u32).0 as i32
                 })
         } else {
             a.eff_p0

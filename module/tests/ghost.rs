@@ -1419,3 +1419,41 @@ fn falling_below_the_void_threshold_halves_current_health_and_returns_to_the_gra
     assert_eq!(player["dead"], "false");
     assert_eq!(support::position(&player), (150.0, 200.0, 30.0));
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn transforms_use_weighted_models_and_the_missing_template_placeholder() {
+    let shard = fixture("transform-weight", 1);
+    shard.assert_sql("UPDATE game_creature_template SET scale = 1.0 WHERE entry = 12861");
+    // A zero-weight first display is still the template's default.
+    for (id, display, weight) in [(89001, 1825, 0), (89002, 857, 1)] {
+        shard.insert_row(
+            "game_creature_display",
+            &[
+                ("id", &id),
+                ("entry", &12861),
+                ("display_id", &display),
+                ("weight", &weight),
+                ("scale", &1.0),
+            ],
+        );
+    }
+    insert_spell(
+        &shard,
+        5090001,
+        "Weighted transform",
+        &[(A_TRANSFORM, 0, 12861, P_ENTRY)],
+    );
+    shard.assert_call("debug_force_cast", &["1", "5090001"]);
+    assert_eq!(entity(&shard)["display_id"], "857");
+    shard.assert_call("debug_repair_after_publish", &[]);
+    assert_eq!(entity(&shard)["display_id"], "857");
+    insert_spell(
+        &shard,
+        8324,
+        "Perm. Illusion HE Hunter",
+        &[(A_TRANSFORM, 0, 6029, P_ENTRY)],
+    );
+    shard.assert_call("debug_force_cast", &["1", "8324"]);
+    assert_eq!(entity(&shard)["display_id"], "4");
+}
