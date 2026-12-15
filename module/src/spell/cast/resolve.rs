@@ -1165,7 +1165,7 @@ fn answer_whole_refusals(
         targets.spell,
     );
     let hdr = &spell.header;
-    // The landed list combines effects, so a multi-effect fear raises one event per unit.
+    // The landed list combines effects, so a multi-effect control spell raises one event per unit.
     let raise = |target, result| {
         if can_trigger {
             proc::run_no_damage_cast_pass(
@@ -1209,7 +1209,7 @@ fn answer_whole_refusals(
         let raises_hit = if target == caster_guid {
             crate::spell::sanctuary::is_vanish(hdr)
         } else {
-            proc::non_damaging_fear(spell, mask)
+            proc::non_damaging_control_hit(spell, mask)
         };
         if raises_hit && !in_flight.contains(&target) {
             raise(target, proc::PROC_EX_NORMAL_HIT);

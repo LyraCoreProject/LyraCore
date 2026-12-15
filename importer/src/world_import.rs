@@ -3670,7 +3670,7 @@ fn build_vmangos_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<D
 fn vmangos_family_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<DumpPlan> {
     match args.family.as_deref() {
         Some("dbc") => dbc::replacement_plan(dump, args.dbc.as_deref().context("dbc requires --dbc")?),
-        Some("spellmeta") => vmangos_spellmeta::plan(dump),
+        Some("spellmeta") => vmangos_spellmeta::plan_with_client(dump, args.dbc.as_deref()),
         Some("spell") => spell::world_plan(dump, args.dbc.as_deref().context("spell requires --dbc")?),
         Some("creatures" | "casts") => vmangos_creatures::plan(dump, args),
         Some("creature-ai") => vmangos_eventai_plan(dump, args),
