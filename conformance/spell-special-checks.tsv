@@ -49,13 +49,13 @@ Spell.cpp	CheckItems	7112	SPELL_FAILED_ITEM_GONE	check_cast_item trade and carri
 Spell.cpp	CheckItems	7116	SPELL_FAILED_ITEM_NOT_READY	check_cast_item trade and carried copy	check_cast_item trade and carried copy
 Spell.cpp	CheckItems	7120	SPELL_FAILED_ITEM_NOT_READY	gap item_charges_remain accepts missing template	check_cast_charges
 Spell.cpp	CheckItems	7125	SPELL_FAILED_NO_CHARGES_REMAIN	gap check_cast_item checks charges after consumable	check_cast_charges and cast_first_item_spell
-Spell.cpp	CheckItems	7136	SPELL_CAST_OK	items/ops::consumable_refusal scans first spell only	items/ops::consumable_refusal scans first spell only
-Spell.cpp	CheckItems	7147	SPELL_FAILED_ALREADY_AT_FULL_HEALTH	items/ops::consumable_refusal scans first spell only	items/ops::consumable_refusal scans first spell only
-Spell.cpp	CheckItems	7152	SPELL_CAST_OK	items/ops::consumable_refusal scans first spell only	items/ops::consumable_refusal scans first spell only
-Spell.cpp	CheckItems	7162	SPELL_FAILED_ALREADY_AT_FULL_POWER	items/ops::consumable_refusal scans first spell only	items/ops::consumable_refusal scans first spell only
-Spell.cpp	CheckItems	7169	SPELL_FAILED_ALREADY_AT_FULL_POWER	items/ops::consumable_refusal scans first spell only	items/ops::consumable_refusal scans first spell only
-Spell.cpp	CheckItems	7174	SPELL_CAST_OK	items/ops::consumable_refusal scans first spell only	items/ops::consumable_refusal scans first spell only
-Spell.cpp	CheckItems	7180	failReason	items/ops::consumable_refusal scans first spell only	cast_item_spells checks secondary consumables
+Spell.cpp	CheckItems	7136	SPELL_CAST_OK	items/ops::consumable_refusal at item use, secondary casts and completion	items/ops::consumable_refusal at item use, secondary casts and completion
+Spell.cpp	CheckItems	7147	SPELL_FAILED_ALREADY_AT_FULL_HEALTH	items/ops::consumable_refusal at item use, secondary casts and completion	items/ops::consumable_refusal at item use, secondary casts and completion
+Spell.cpp	CheckItems	7152	SPELL_CAST_OK	items/ops::consumable_refusal at item use, secondary casts and completion	items/ops::consumable_refusal at item use, secondary casts and completion
+Spell.cpp	CheckItems	7162	SPELL_FAILED_ALREADY_AT_FULL_POWER	items/ops::consumable_refusal at item use, secondary casts and completion	items/ops::consumable_refusal at item use, secondary casts and completion
+Spell.cpp	CheckItems	7169	SPELL_FAILED_ALREADY_AT_FULL_POWER	items/ops::consumable_refusal at item use, secondary casts and completion	items/ops::consumable_refusal at item use, secondary casts and completion
+Spell.cpp	CheckItems	7174	SPELL_CAST_OK	items/ops::consumable_refusal at item use, secondary casts and completion	items/ops::consumable_refusal at item use, secondary casts and completion
+Spell.cpp	CheckItems	7180	failReason	items/ops::consumable_refusal at item use, secondary casts and completion	cast_item_spells checks secondary consumables
 Spell.cpp	CheckItems	7190	SPELL_FAILED_DONT_REPORT / SPELL_FAILED_BAD_TARGETS	unreachable after 7106	unreachable after 7106
 Spell.cpp	CheckItems	7194	SPELL_FAILED_DONT_REPORT / SPELL_FAILED_ITEM_GONE	gap check_item_target limited enchants and trigger suppression	check_item_requirements
 Spell.cpp	CheckItems	7198	SPELL_FAILED_DONT_REPORT / SPELL_FAILED_EQUIPPED_ITEM_CLASS	gap trade_spell checks masks as BadTargets, no general target fit	fits_spell
