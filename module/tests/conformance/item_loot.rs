@@ -3355,3 +3355,43 @@ fn prohibited_disenchant_reports_the_spell_failure_and_keeps_the_item() {
         1
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_chair_sends_height_before_the_near_teleport_then_exploration() {
+    let mut stage = stage("chair-order");
+    request(&mut stage.connection, 0xfc, vec![]); // Finish the opening cinematic before discovery.
+    let object = stage.spawn_chest(COIN_CHEST, &[("lock_id", &0)]);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET type_id = 7, data0 = 3, data1 = 1, size = 2 WHERE entry = {COIN_CHEST}"
+    ));
+    let at = &stage.shard.query_rows(&format!(
+        "SELECT map_id, x, y FROM game_gameobject WHERE guid = {object}"
+    ))[0];
+    let cell =
+        |field: &str| lyracore_shared::terrain::cell_index(at[field].parse().unwrap()).unwrap();
+    let area = 5090902u32;
+    stage.shard.insert_row(
+        "game_area",
+        &[("id", &area), ("area_bit", &912), ("name", &"Bench")],
+    );
+    let terrain = super::taxi_route::terrain_cell(area, (cell("x"), cell("y")));
+    stage.shard.assert_call(
+        "debug_put_terrain_cells",
+        &[&at["map_id"], &format!("[{terrain}]")],
+    );
+    let packets = stage.use_object(object);
+    let packets = delivered_while(&mut stage.connection, packets, |p| {
+        !p.iter().any(|p| p.0 == 504)
+    });
+    let sequence: Vec<_> = packets
+        .iter()
+        .filter(|p| matches!(p.0, 669 | 199 | 504))
+        .collect();
+    assert_eq!(
+        sequence.iter().map(|p| p.0).collect::<Vec<_>>(),
+        [669, 199, 504]
+    );
+    assert_eq!(sequence[0].1, [5]);
+    assert_eq!(&sequence[2].1[..4], &area.to_le_bytes());
+}

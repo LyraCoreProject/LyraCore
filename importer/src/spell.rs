@@ -162,6 +162,75 @@ fn excludes_ascendance(s: &Spell) -> bool {
             })
 }
 
+// vmangos d9173eca Spell.cpp CheckCast, CheckPetCast, CheckRange.
+fn admission_flags(s: &Spell) -> u32 {
+    use lyracore_shared::spell::taxonomy::admission::*;
+    let a = s.implicit_target_a;
+    let mut bits = PET_TARGETS_KNOWN
+        | match s.range {
+            1 => SELF_RANGE,
+            2 => COMBAT_RANGE,
+            _ => 0,
+        };
+    if a.iter().any(|t| matches!(t, 6 | 21 | 57 | 25 | 35 | 53)) {
+        bits |= PET_NEEDS_UNIT;
+    }
+    if crate::spell_polarity::is_explicitly_selected_unit_target(a[0]) {
+        bits |= PET_EXPLICIT;
+    }
+    if a.iter().any(|t| matches!(t, 25 | 24 | 22)) {
+        bits |= PET_SKIP_ATTACK;
+    }
+    if a[1] == 6 {
+        bits |= SELECT_ENEMY;
+    }
+    if s.family_name == 5 && s.icon_id == 16 {
+        bits |= FIRE_SHIELD;
+    }
+    if s.family_name == 3 && s.family_flags == 0x40800 {
+        bits |= ARCANE_MISSILES;
+    }
+    if matches!(s.family_name, 6 | 7 | 10 | 11)
+        && (s.family_name == 6 && s.family_flags & 0x400001 != 0
+            || s.family_name == 10 && s.family_flags & 0xc0000000 != 0
+            || (0..3).any(|i| {
+                matches!(s.effect[i], 10 | 67 | 38)
+                    || is_aura_effect(s.effect[i]) && s.effect_aura[i] == 8
+            }))
+    {
+        bits |= CORRUPTED_MIND;
+    }
+    // SpellEntry.h IsAreaEffectTarget, including area targets on side B.
+    let area = |t: i32| {
+        matches!(
+            t,
+            7 | 8 | 15 | 16 | 20 | 24 | 28 | 30 | 31 | 33 | 34 | 37 | 52 | 56 | 61
+        )
+    };
+    for (i, target) in a.into_iter().enumerate() {
+        if !is_aura_effect(s.effect[i]) {
+            continue;
+        }
+        match s.effect_aura[i] {
+            127 => bits |= NEEDS_UNIT | RANGED_BONUS,
+            64 => {
+                bits |= MANA_LEECH;
+                if !area(target) && !area(s.implicit_target_b[i]) {
+                    bits |= NEEDS_UNIT;
+                }
+            }
+            68 => {
+                bits |= NEEDS_UNIT;
+                if target == 25 && !(s.family_name == 6 && s.family_flags & (1 << 26) != 0) {
+                    bits |= STALK_ENEMY;
+                }
+            }
+            _ => {}
+        }
+    }
+    bits
+}
+
 fn roll_cast_flags(spell: &Spell) -> u32 {
     use lyracore_shared::spell::taxonomy::{
         CAST_FLAG_ALWAYS_HIT, CAST_FLAG_BINARY, CAST_FLAG_CANNOT_CRIT,
@@ -1195,6 +1264,7 @@ fn push_spell_header_row(
         first_unit_target: s.implicit_target_a[0] as u32,
         cast_time_per_level_ms,
         min_cast_time_ms,
+        admission_flags: admission_flags(s),
         min_range_yd,
     });
     if spell_overrides::binding_summon(
@@ -1839,7 +1909,7 @@ fn resolve_effect_kind(
         } else if aura == AuraMod::OverrideClassScripts
             && matches!(
                 s.effect_misc_value[i],
-                849 | 910..=913 | 2388..=2390 | 3736 | 4086 | 4087 | 4235 | 4415 | 4418 | 4533 | 4537 | 4554 | 4555
+                849 | 910..=913 | 2388..=2390 | 3736 | 4086 | 4087 | 4235 | 4327 | 4415 | 4418 | 4533 | 4537 | 4554 | 4555
             )
         {
             A_FLAG
@@ -9192,4 +9262,91 @@ fn both_implicit_targets_contribute_only_on_populated_effects() {
     assert_eq!(allowed_targets(&s), 0x5850);
     s.effect[1] = 1;
     assert_eq!(allowed_targets(&s), 0x58d2);
+}
+
+#[test]
+fn pet_checks_keep_minion_location_and_caster_source_distinct() {
+    use lyracore_shared::spell::taxonomy::admission::*;
+    for (a, expected) in [
+        ([53, 0, 0], PET_NEEDS_UNIT | PET_EXPLICIT),
+        ([6, 22, 0], PET_NEEDS_UNIT | PET_EXPLICIT | PET_SKIP_ATTACK),
+        ([1, 21, 0], PET_NEEDS_UNIT),
+        ([32, 0, 0], 0),
+        ([45, 0, 0], PET_EXPLICIT),
+    ] {
+        let s = Spell {
+            implicit_target_a: a,
+            ..Default::default()
+        };
+        assert_eq!(
+            admission_flags(&s) & (PET_EXPLICIT | PET_NEEDS_UNIT | PET_SKIP_ATTACK),
+            expected
+        );
+    }
+}
+
+#[test]
+fn corrupted_mind_only_restricts_healing_families_and_priest_exceptions() {
+    use lyracore_shared::spell::taxonomy::admission::*;
+    for (family_name, family_flags, effect, expected) in [
+        (6, 1, 0, true),
+        (6, 0x400000, 2, true),
+        (7, 0, 10, true),
+        (10, 0xc0000000, 0, true),
+        (11, 0, 38, true),
+        (3, 0, 38, false),
+        (7, 1, 2, false),
+    ] {
+        let s = Spell {
+            family_name,
+            family_flags,
+            effect: [effect, 0, 0],
+            ..Default::default()
+        };
+        assert_eq!(admission_flags(&s) & CORRUPTED_MIND != 0, expected);
+    }
+}
+
+#[test]
+fn self_selection_distinguishes_the_second_enemy_slot_and_exact_family_masks() {
+    use lyracore_shared::spell::taxonomy::admission::*;
+    let mut s = Spell {
+        family_name: 3,
+        family_flags: 0x40800,
+        implicit_target_a: [0, 6, 0],
+        ..Default::default()
+    };
+    assert_eq!(
+        admission_flags(&s) & (SELECT_ENEMY | ARCANE_MISSILES),
+        SELECT_ENEMY | ARCANE_MISSILES
+    );
+    s.family_flags |= 1;
+    assert_eq!(admission_flags(&s) & ARCANE_MISSILES, 0);
+    s.family_name = 5;
+    s.icon_id = 16;
+    assert_ne!(admission_flags(&s) & FIRE_SHIELD, 0);
+}
+
+#[test]
+fn aura_targets_keep_area_leech_and_mind_vision_exceptions() {
+    use lyracore_shared::spell::taxonomy::admission::*;
+    let mut s = Spell {
+        effect: [6, 0, 0],
+        effect_aura: [64, 0, 0],
+        implicit_target_a: [25, 0, 0],
+        ..Default::default()
+    };
+    assert_eq!(
+        admission_flags(&s) & (MANA_LEECH | NEEDS_UNIT),
+        MANA_LEECH | NEEDS_UNIT
+    );
+    s.implicit_target_b[0] = 16;
+    assert_eq!(admission_flags(&s) & (MANA_LEECH | NEEDS_UNIT), MANA_LEECH);
+    s.effect_aura[0] = 68;
+    assert_ne!(admission_flags(&s) & STALK_ENEMY, 0);
+    s.family_name = 6;
+    s.family_flags = 1 << 26;
+    assert_eq!(admission_flags(&s) & (STALK_ENEMY | NEEDS_UNIT), NEEDS_UNIT);
+    s.effect_aura[0] = 127;
+    assert_ne!(admission_flags(&s) & RANGED_BONUS, 0);
 }

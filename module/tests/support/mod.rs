@@ -838,3 +838,16 @@ pub fn orgrimmar(shard: &Standalone, database: &str, map_id: u32, [x, y, z]: [f3
         &[flat_terrain_cell(cell(x), cell(y), z, ORGRIMMAR)],
     );
 }
+
+/// Give a creature an active mana pool without changing its other identity bytes.
+pub fn give_active_mana(shard: &Standalone, guid: u64, mana: u32) {
+    let bytes = shard.query_rows(&format!(
+        "SELECT unit_bytes_0 FROM game_world_entity WHERE guid = {guid}"
+    ))[0]["unit_bytes_0"]
+        .parse::<u32>()
+        .unwrap();
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_bytes_0 = {}, power = {mana}, max_power = {mana} WHERE guid = {guid}",
+        bytes & 0x00ff_ffff
+    ));
+}

@@ -8,7 +8,7 @@ use lyracore_protocol::{
     world::Packet,
 };
 use lyracore_shared::spell::taxonomy::*;
-use spacetimedb::{ConnectionId, ReducerContext, Table};
+use spacetimedb::{table, ConnectionId, ReducerContext, Table};
 
 use super::{bounded as packet, game_native_player};
 use crate::{game_aura, game_world_entity, Aura};
@@ -163,6 +163,88 @@ fn duration(ctx: &ReducerContext, aura: &Aura) -> Option<Packet> {
     })
 }
 
+// Spell.cpp:4804-4824 and ChannelResetEvent::Abort. Retain the visible
+// channel during the last second of animation, independently of the Aura.
+#[table(accessor = game_native_channel_reset,index(accessor=by_due,btree(columns=[due_micros])))]
+pub struct NativeChannelReset {
+    #[primary_key]
+    pub character_guid: u64,
+    pub spell_id: u32,
+    pub object: u64,
+    pub due_micros: i64,
+}
+crate::outside_table_catalog!(game_native_channel_reset);
+crate::character_owned!(delete, fn sweep_delete_game_native_channel_reset(ctx, character_guid) {
+    cancel_reset(ctx,character_guid);
+});
+crate::character_owned!(not_transported, fn sweep_transfer_game_native_channel_reset());
+
+pub(super) fn cancel_reset(ctx: &ReducerContext, guid: u64) {
+    ctx.db
+        .game_native_channel_reset()
+        .character_guid()
+        .delete(guid);
+}
+
+fn reset_deadline(now: i64, expiry: i64) -> Option<i64> {
+    (expiry > 0 && expiry <= now).then(|| now.saturating_add(1_000_000))
+}
+
+pub(crate) fn finish_channel(
+    ctx: &ReducerContext,
+    guid: u64,
+    spell_id: u32,
+    object: Option<u64>,
+    expiry: spacetimedb::Timestamp,
+) {
+    if !super::has_world_session(ctx, guid) {
+        return;
+    }
+    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+    if let Some(due_micros) = reset_deadline(now, expiry.to_micros_since_unix_epoch()) {
+        cancel_reset(ctx, guid);
+        ctx.db
+            .game_native_channel_reset()
+            .insert(NativeChannelReset {
+                character_guid: guid,
+                spell_id,
+                object: object.unwrap_or(0),
+                due_micros,
+            });
+        crate::spell::periodic_tick::arm(ctx, due_micros);
+    } else {
+        channel_ended(ctx, guid);
+        if spell_id != 0 {
+            channel_values(ctx, guid, object.map(|_| 0), 0);
+        }
+    }
+}
+
+pub(crate) fn finish_resets(ctx: &ReducerContext, now: i64) {
+    let pending = ctx.db.game_native_channel_reset();
+    for row in pending.by_due().filter(..=now).collect::<Vec<_>>() {
+        let guid = row.character_guid;
+        cancel_reset(ctx, guid);
+        if super::has_world_session(ctx, guid) && first_channel_aura(ctx, guid).is_none() {
+            channel_ended(ctx, guid);
+            if row.spell_id != 0 {
+                channel_values(ctx, guid, (row.object != 0).then_some(0), 0);
+            }
+        }
+    }
+    if let Some(next) = pending.by_due().filter((now + 1)..).next() {
+        crate::spell::periodic_tick::arm(ctx, next.due_micros);
+    }
+}
+
+#[test]
+fn natural_channel_end_delays_only_the_visual_reset() {
+    assert_eq!(reset_deadline(25, 26), None);
+    assert_eq!(reset_deadline(25, 0), None);
+    assert_eq!(reset_deadline(25, 25), Some(1_000_025));
+    assert_eq!(reset_deadline(50, 25), Some(1_000_050));
+}
+
 fn first_channel_aura(ctx: &ReducerContext, caster_guid: u64) -> Option<Aura> {
     crate::spell::channel_auras(ctx, caster_guid).min_by_key(|row| row.id)
 }
@@ -179,6 +261,17 @@ pub(super) fn channel_view(ctx: &ReducerContext, caster_guid: u64) -> Option<cod
         return Some(codec::ChannelView {
             object: Some(cast.bobber),
             spell_id: cast.spell_id,
+        });
+    }
+    if let Some(row) = ctx
+        .db
+        .game_native_channel_reset()
+        .character_guid()
+        .find(caster_guid)
+    {
+        return (row.spell_id != 0).then_some(codec::ChannelView {
+            spell_id: row.spell_id,
+            object: (row.object != 0).then_some(row.object),
         });
     }
     let aura = first_channel_aura(ctx, caster_guid)?;
@@ -205,8 +298,13 @@ fn channel(ctx: &ReducerContext, aura: &Aura, removed: bool) {
     let change = channel_bar_change(removed, active.map(|row| row.id), aura.id, holds_area);
     let object = channel_object(aura);
     if change == Some(ChannelBar::End) {
-        channel_ended(ctx, aura.caster_guid);
-        channel_values(ctx, aura.caster_guid, object.map(|_| 0), 0);
+        finish_channel(
+            ctx,
+            aura.caster_guid,
+            aura.spell_id,
+            object,
+            aura.expires_at,
+        );
     } else if change == Some(ChannelBar::Start) {
         let duration = aura
             .expires_at
@@ -256,6 +354,17 @@ fn channel_bar_change(
 }
 
 pub(crate) fn channel_started(ctx: &ReducerContext, guid: u64, spell_id: u32, duration_ms: u32) {
+    if let Some(old) = ctx
+        .db
+        .game_native_channel_reset()
+        .character_guid()
+        .find(guid)
+    {
+        cancel_reset(ctx, guid);
+        if old.spell_id != 0 {
+            channel_values(ctx, guid, (old.object != 0).then_some(0), 0);
+        }
+    }
     if !super::has_world_session(ctx, guid) {
         return;
     }
@@ -271,6 +380,7 @@ pub(crate) fn channel_started(ctx: &ReducerContext, guid: u64, spell_id: u32, du
 }
 
 pub(crate) fn channel_ended(ctx: &ReducerContext, guid: u64) {
+    cancel_reset(ctx, guid);
     channel_updated(ctx, guid, 0);
 }
 

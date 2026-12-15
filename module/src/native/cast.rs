@@ -165,6 +165,7 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
         R::EquippedItemClassOffhand => 0x1B,
         R::MainhandEmpty => 0x2D,
         R::EnchantError => 0x1C,
+        R::TargetFriendly => 0x6B,
         R::Pacified => code::PACIFIED,
         R::LevelTooLow => code::LEVEL_REQUIREMENT,
         R::TargetLevelTooLow => code::LOW_LEVEL,
@@ -409,11 +410,12 @@ pub(super) fn receive(
             refusal,
         )
     })?;
-    let target = request
+    let mut target = request
         .targets
         .target_flags
         .get_unit()
         .map_or(0, |target| target.unit_target.guid());
+    let extras = super::spell::CastExtras::read(&request.targets);
     let mut loaded = crate::spell::LoadedSpell::load(ctx, request.spell).ok();
     // The short routes (including fishing, ranged repeat and opening)
     // bypass begin_loaded_cast. Refuse before even the instant START.
@@ -431,6 +433,27 @@ pub(super) fn receive(
         loaded.as_ref().map(|s| &s.header),
         &request.targets,
     )?;
+    // Only the empty TARGET_FLAG_SELF mask can borrow the player's selection.
+    if request.targets.target_flags.is_empty()
+        && loaded.as_ref().is_some_and(|s| {
+            s.header.admission_flags & lyracore_shared::spell::taxonomy::admission::SELECT_ENEMY
+                != 0
+        })
+        && known(ctx, guid, request.spell).is_ok()
+    {
+        target = caster.target_guid;
+        if target == 0 || ctx.db.game_world_entity().guid().find(target).is_none() {
+            return Err(Rollback::replies(
+                vec![failure(
+                    ctx,
+                    guid,
+                    request.spell,
+                    CastRefusalReason::BadTargets,
+                )],
+                "no selected enemy",
+            ));
+        }
+    }
     // HandleCastSpellOpcode checks the requested spellbook rank. The selected
     // rank supplies the cast's effects and cost, even if hidden in the book.
     if let Some(rank) = loaded
@@ -610,7 +633,7 @@ pub(super) fn receive(
                     Some(CorpseTarget::PvpCorpse { pvp_corpse }) => pvp_corpse.guid(),
                     None => target,
                 };
-                crate::battleground::start_insignia(ctx, &caster, spell, victim)
+                crate::battleground::start_insignia(ctx, &caster, spell, victim, extras)
             }
             Route::OpenLock => open_lock(
                 ctx,
@@ -641,6 +664,7 @@ pub(super) fn receive(
                         ctx,
                         &crate::spell::CastRequest {
                             client_initiated: true,
+                            extras,
                             item_target: Some(target),
                             ..crate::spell::CastRequest::new(guid, spell, caster.level as u8, guid)
                         },
@@ -659,7 +683,7 @@ pub(super) fn receive(
                         }
                     })?;
                     crate::creatures::apply_item_target_spell(ctx, guid, spell, slot)
-                } else if spell != request.spell {
+                } else if spell != request.spell || extras.is_some() {
                     if dest
                         .is_some_and(|(x, y, z)| !(x.is_finite() && y.is_finite() && z.is_finite()))
                     {
@@ -669,12 +693,18 @@ pub(super) fn receive(
                         ctx,
                         &crate::spell::CastRequest {
                             client_initiated: true,
+                            extras,
+                            explicit_self: target == guid,
                             dest,
                             ..crate::spell::CastRequest::new(
                                 guid,
                                 spell,
                                 caster.level as u8,
-                                target,
+                                if target == 0 && spell == request.spell {
+                                    guid
+                                } else {
+                                    target
+                                },
                             )
                         },
                         crate::spell::CreatureSpellCasterAdmission::Living,
@@ -817,6 +847,7 @@ mod tests {
             (R::EquippedItemClassOffhand, 0x1B),
             (R::MainhandEmpty, 0x2D),
             (R::EnchantError, 0x1C),
+            (R::TargetFriendly, 0x6B),
             (R::Pacified, 0x5A),
             (R::LevelTooLow, 0x29),
             (R::TargetLevelTooLow, 0x2b),

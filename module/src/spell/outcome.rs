@@ -161,6 +161,7 @@ cast_refusal_reasons! {
     EquippedItemClassOffhand = 116,
     MainhandEmpty = 117,
     EnchantError = 118,
+    TargetFriendly = 119,
 }
 
 impl CastRefusalReason {

@@ -34,12 +34,101 @@ fn deliver(ctx: &ReducerContext, caster: u64, audience: EventAudience, packet: P
 }
 
 /// Who sends a GO row's START, CAST_RESULT and SMSG_SPELL_GO.
-#[derive(Clone, Copy)]
+/// Additional SpellCastTargetsInfo fields. The resolved unit, item and
+/// object still come from authoritative cast state, including redirection.
+#[derive(Clone, Debug, Default, PartialEq, spacetimedb::SpacetimeType)]
+pub struct CastExtras {
+    pub source: Option<CastPoint>,
+    pub destination: Option<CastPoint>,
+    pub corpse: u64,
+    pub pvp_corpse: bool,
+    pub text: Option<String>,
+}
+#[derive(Clone, Debug, PartialEq, spacetimedb::SpacetimeType)]
+pub struct CastPoint {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+}
+
+impl CastExtras {
+    pub(crate) fn read(
+        targets: &lyracore_protocol::messages::vanilla::SpellCastTargets,
+    ) -> Option<Self> {
+        use lyracore_protocol::messages::vanilla::{
+            SpellCastTargets_SpellCastTargetFlags_Corpse as Body, Vector3d,
+        };
+        let flags = &targets.target_flags;
+        let point = |p: &Vector3d| {
+            (p.x.is_finite() && p.y.is_finite() && p.z.is_finite()).then_some(CastPoint {
+                x: p.x,
+                y: p.y,
+                z: p.z,
+            })
+        };
+        let (corpse, pvp_corpse) = match flags.get_corpse() {
+            Some(Body::Corpse { corpse }) => (corpse.guid(), false),
+            Some(Body::PvpCorpse { pvp_corpse }) => (pvp_corpse.guid(), true),
+            None => (0, false),
+        };
+        let value = Self {
+            source: flags.get_source_location().and_then(|p| point(&p.source)),
+            destination: flags
+                .get_dest_location()
+                .and_then(|p| point(&p.destination)),
+            corpse,
+            pvp_corpse,
+            text: flags.get_string().map(|s| s.target_string.clone()),
+        };
+        (value != Self::default()).then_some(value)
+    }
+
+    fn apply(&self, targets: &mut lyracore_protocol::messages::vanilla::SpellCastTargets) {
+        use lyracore_protocol::messages::vanilla::{
+            SpellCastTargets_SpellCastTargetFlags_Corpse as Body,
+            SpellCastTargets_SpellCastTargetFlags_SourceLocation as Source,
+            SpellCastTargets_SpellCastTargetFlags_String as Text, Vector3d,
+        };
+        let mut flags = std::mem::take(&mut targets.target_flags);
+        if self.corpse != 0 && flags.get_gameobject().is_none() && flags.get_unit().is_none() {
+            let guid = Guid::new(self.corpse);
+            flags = flags.set_corpse(if self.pvp_corpse {
+                Body::PvpCorpse { pvp_corpse: guid }
+            } else {
+                Body::Corpse { corpse: guid }
+            });
+        }
+        if let Some(p) = &self.source {
+            flags = flags.set_source_location(Source {
+                source: Vector3d {
+                    x: p.x,
+                    y: p.y,
+                    z: p.z,
+                },
+            });
+        }
+        if let Some(text) = &self.text {
+            flags = flags.set_string(Text {
+                target_string: text.clone(),
+            });
+        }
+        targets.target_flags = flags;
+        if targets.target_flags.get_dest_location().is_none() {
+            if let Some(p) = &self.destination {
+                *targets = codec::with_destination(std::mem::take(targets), (p.x, p.y, p.z));
+            }
+        }
+    }
+}
+
+#[derive(Clone)]
 pub(crate) enum GoDelivery {
     /// The event itself.
     Pending,
     /// Timed casts need the item and destination before the launch.
     Start {
+        extras: Option<CastExtras>,
+        explicit_self: bool,
         item: Option<u64>,
         destination: Option<(f32, f32, f32)>,
     },
@@ -206,8 +295,20 @@ pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery:
         refresh_cast_target(ctx, event.caster_guid);
     }
     let (launched, context) = match delivery {
-        GoDelivery::Start { item, destination } => {
-            let packet = spell_start(event, projectile(ctx, event), item, destination);
+        GoDelivery::Start {
+            extras,
+            item,
+            destination,
+            explicit_self,
+        } => {
+            let packet = spell_start(
+                event,
+                projectile(ctx, event),
+                item,
+                destination,
+                explicit_self,
+                extras.as_ref(),
+            );
             return deliver(ctx, event.caster_guid, EventAudience::Everyone, packet);
         }
         GoDelivery::Pending => (false, Default::default()),
@@ -244,7 +345,7 @@ pub(crate) fn cast_launch(
         units,
         triggered,
         reflect_result,
-        None,
+        LaunchSelection::default(),
     ) {
         go.send(ctx);
     }
@@ -266,6 +367,14 @@ impl PreparedGo {
     }
 }
 
+#[derive(Default, Clone)]
+pub(crate) struct LaunchSelection {
+    pub extras: Option<CastExtras>,
+    pub item: Option<u64>,
+    pub explicit_self: bool,
+    pub minion: Option<(f32, f32, f32)>,
+}
+
 pub(crate) fn prepare_launch(
     ctx: &ReducerContext,
     launch: &SpellCastEvent,
@@ -273,7 +382,7 @@ pub(crate) fn prepare_launch(
     units: &[(u64, u8)],
     triggered: bool,
     reflect_result: u8,
-    cast_item: Option<u64>,
+    selection: LaunchSelection,
 ) -> Option<PreparedGo> {
     if ctx.db.game_native_player().count() == 0 {
         return None;
@@ -301,7 +410,7 @@ pub(crate) fn prepare_launch(
         }
     };
     let ammo = projectile(ctx, launch);
-    let mut packets = launch_messages(launch, ammo, go_targets, triggered, cast_item);
+    let mut packets = selected_launch(launch, ammo, go_targets, triggered, selection);
     // START is independent of payment. Keep success with GO until the inventory plan commits.
     let (_, go) = packets.pop()?;
     let mut result = None;
@@ -763,7 +872,10 @@ fn cast_event_messages(
         return out;
     }
     if kind == SpellCastEventKind::Start {
-        out.push((EventAudience::Everyone, spell_start(row, ammo, None, None)));
+        out.push((
+            EventAudience::Everyone,
+            spell_start(row, ammo, None, None, false, None),
+        ));
         return out;
     }
     if let Some(go_targets) = launch {
@@ -861,11 +973,39 @@ pub(crate) fn energize_at_impact(
 }
 
 // Spell::SendSpellStart and SendSpellGo put the casting item before the unit GUID.
+// The generated vanilla encoder writes a corpse last. SpellCastTargetsInfo.cpp
+// writes it before the optional item, coordinates and string, after the mask.
+fn corpse_order(
+    targets: &wow_world_messages::vanilla::SpellCastTargets,
+    ammo: bool,
+) -> Option<(usize, usize)> {
+    use wow_world_messages::vanilla::SpellCastTargets_SpellCastTargetFlags_Corpse as Body;
+    let f = &targets.target_flags;
+    let id = match f.get_corpse()? {
+        Body::Corpse { corpse } => corpse.guid(),
+        Body::PvpCorpse { pvp_corpse } => pvp_corpse.guid(),
+    };
+    let length = 1 + id.to_le_bytes().iter().filter(|&&b| b != 0).count();
+    Some((length, if ammo { 8 } else { 0 }))
+}
+fn order_target(mut packet: Packet, order: Option<(usize, usize)>, after_guids: usize) -> Packet {
+    if let Some((length, ammo)) = order {
+        let b = &mut packet.body;
+        let second = 1 + b[0].count_ones() as usize;
+        let first = second + 1 + b[second].count_ones() as usize + after_guids + 2;
+        let end = b.len() - ammo;
+        b[first..end].rotate_right(length);
+    }
+    packet
+}
+
 fn spell_start(
     row: &SpellCastEvent,
     ammo: Option<(u32, u32)>,
     cast_item: Option<u64>,
     destination: Option<(f32, f32, f32)>,
+    explicit_self: bool,
+    extras: Option<&CastExtras>,
 ) -> Packet {
     let mut start = codec::build_spell_start(
         row.caster_guid,
@@ -874,13 +1014,24 @@ fn spell_start(
         row.target_guid,
         ammo,
     );
+    if explicit_self && row.target_guid == row.caster_guid {
+        start.targets = codec::explicit_unit_targets(row.caster_guid);
+    }
     if let Some(point) = destination {
         start.targets = codec::with_destination(start.targets, point);
+    }
+    if let Some(extra) = extras {
+        extra.apply(&mut start.targets);
     }
     if let Some(item) = cast_item {
         start.cast_item = Guid::new(item);
     }
-    message(ServerOpcodeMessage::SMSG_SPELL_START(Box::new(start)))
+    let order = corpse_order(&start.targets, ammo.is_some());
+    order_target(
+        message(ServerOpcodeMessage::SMSG_SPELL_START(Box::new(start))),
+        order,
+        10,
+    )
 }
 
 fn launch_messages(
@@ -890,6 +1041,26 @@ fn launch_messages(
     triggered: bool,
     cast_item: Option<u64>,
 ) -> Vec<(EventAudience, Packet)> {
+    selected_launch(
+        row,
+        ammo,
+        go_targets,
+        triggered,
+        LaunchSelection {
+            item: cast_item,
+            ..Default::default()
+        },
+    )
+}
+
+fn selected_launch(
+    row: &SpellCastEvent,
+    ammo: Option<(u32, u32)>,
+    go_targets: GoTargets,
+    triggered: bool,
+    selection: LaunchSelection,
+) -> Vec<(EventAudience, Packet)> {
+    let cast_item = selection.item;
     let mut out = Vec::new();
     // A client-initiated cast's own handler already sent its caster START.
     let start_audience = if row.client_initiated {
@@ -904,7 +1075,14 @@ fn launch_messages(
         };
         out.push((
             start_audience,
-            spell_start(row, ammo, cast_item, destination),
+            spell_start(
+                row,
+                ammo,
+                cast_item,
+                destination,
+                selection.explicit_self,
+                selection.extras.as_ref(),
+            ),
         ));
     }
     if !triggered {
@@ -934,12 +1112,25 @@ fn launch_messages(
                     ..
                 }
         );
+    let dest = match &go_targets {
+        GoTargets::Units { ground_point, .. } => *ground_point,
+        _ => None,
+    };
     let mut go = spell_go(row, ammo, go_targets);
+    if selected_self || (selection.explicit_self && row.target_guid == row.caster_guid) {
+        go.targets = codec::explicit_unit_targets(row.caster_guid);
+        if let Some(point) = dest {
+            go.targets = codec::with_destination(go.targets, point);
+        }
+    }
+    if let Some(extra) = selection.extras {
+        extra.apply(&mut go.targets);
+    }
+    if let Some(point) = selection.minion {
+        go.targets = codec::with_destination(go.targets, point);
+    }
     if let Some(item) = cast_item {
         go.cast_item = Guid::new(item);
-    }
-    if selected_self {
-        go.targets = codec::explicit_unit_targets(row.caster_guid);
     }
     out.push((EventAudience::Everyone, go_packet(go, reflect_result)));
     out
@@ -956,6 +1147,8 @@ fn go_packet(go: wow_world_messages::vanilla::SMSG_SPELL_GO, reflect_result: u8)
         .map(|(index, _)| index)
         .collect();
     let hits = go.hits.len();
+    let order = corpse_order(&go.targets, go.flags.get_ammo().is_some());
+    let fields = 8 + 8 * hits + 9 * go.misses.len() + reflected.len();
     let mut packet = message(ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(go)));
     if !reflected.is_empty() {
         let body = &mut packet.body;
@@ -966,7 +1159,7 @@ fn go_packet(go: wow_world_messages::vanilla::SMSG_SPELL_GO, reflect_result: u8)
             body.insert(misses + (index + 1) * 9, reflect_result);
         }
     }
-    packet
+    order_target(packet, order, fields)
 }
 
 fn spell_go(
@@ -1410,24 +1603,96 @@ mod tests {
     #[test]
     fn drawing_kit_hits_the_rune_even_when_the_unit_effect_targets_self() {
         let mut row = event();
-        row.spell_id = 12304;
-        row.target_guid = 0xf110_0000_0000_0001;
-        let packets = launch_messages(
+        for spell in [12304, 13484, 17432] {
+            row.spell_id = spell;
+            row.target_guid = 0xf110_0000_0000_0001;
+            let packets = launch_messages(
+                &row,
+                None,
+                GoTargets::Units {
+                    results: vec![(row.caster_guid, None)],
+                    reflect_result: 0,
+                    ground_point: None,
+                },
+                false,
+                Some(0x4000_0000_0000_0021),
+            );
+            let (_, go) = packets.last().unwrap();
+            let mut hit = vec![1];
+            hit.extend(row.target_guid.to_le_bytes());
+            hit.extend([0, 0, 8, 0xc1, 1, 0x10, 0xf1]);
+            assert!(go.body.ends_with(&hit));
+            assert!(packets[0].1.body.ends_with(&hit[10..]));
+        }
+    }
+
+    #[test]
+    fn corpse_source_destination_and_text_survive_both_launch_packets() {
+        let row = event();
+        let extra = CastExtras {
+            corpse: 9,
+            pvp_corpse: true,
+            source: Some(CastPoint {
+                x: 1.,
+                y: 2.,
+                z: 3.,
+            }),
+            destination: Some(CastPoint {
+                x: 4.,
+                y: 5.,
+                z: 6.,
+            }),
+            text: Some("test".into()),
+        };
+        let mut targets = wow_world_messages::vanilla::SpellCastTargets::default();
+        extra.apply(&mut targets);
+        assert_eq!(CastExtras::read(&targets), Some(extra.clone()));
+        let packets = selected_launch(
             &row,
             None,
-            GoTargets::Units {
-                results: vec![(row.caster_guid, None)],
-                reflect_result: 0,
-                ground_point: None,
-            },
+            GoTargets::Unit,
             false,
-            Some(0x4000_0000_0000_0021),
+            LaunchSelection {
+                extras: Some(extra),
+                ..Default::default()
+            },
         );
-        let (_, go) = packets.last().unwrap();
-        let mut hit = vec![1];
-        hit.extend(row.target_guid.to_le_bytes());
-        hit.extend([0, 0, 8, 0xc1, 1, 0x10, 0xf1]);
-        assert!(go.body.ends_with(&hit));
+        let mut suffix = vec![0x60, 0x22, 1, 9];
+        for n in 1..=6 {
+            suffix.extend((n as f32).to_le_bytes());
+        }
+        suffix.extend(b"test\0");
+        for i in [0, 2] {
+            assert!(
+                packets[i].1.body.ends_with(&suffix),
+                "{:?}",
+                packets[i].1.body
+            );
+        }
+    }
+
+    #[test]
+    fn explicit_self_keeps_the_unit_bit_on_both_packets() {
+        let row = event();
+        for explicit_self in [true, false] {
+            let packets = selected_launch(
+                &row,
+                None,
+                GoTargets::Unit,
+                false,
+                LaunchSelection {
+                    explicit_self,
+                    ..Default::default()
+                },
+            );
+            let suffix: &[u8] = if explicit_self {
+                &[2, 0, 1, 1]
+            } else {
+                &[0, 0]
+            };
+            assert!(packets.first().unwrap().1.body.ends_with(suffix));
+            assert!(packets.last().unwrap().1.body.ends_with(suffix));
+        }
     }
 
     #[test]

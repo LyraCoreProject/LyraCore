@@ -48,6 +48,7 @@ fn begin(
         level,
         object.instance_id,
         object.guid,
+        None,
     )?;
     super::spells::opening_visual(ctx, caster_guid, level, spell_id, object);
     if resolved {
@@ -75,9 +76,11 @@ fn cast(
     level: u8,
     instance_id: u64,
     go_guid: u64,
+    extras: Option<crate::native::spell::CastExtras>,
 ) -> Result<bool, CastGateRefusal> {
     let request = CastRequest {
         battleground_object: opening_object(go_guid),
+        extras,
         client_initiated: true,
         ..CastRequest::new(caster_guid, spell_id, level, caster_guid)
     };
@@ -102,6 +105,7 @@ pub(crate) fn start_insignia(
     caster: &WorldEntity,
     spell_id: u32,
     target: u64,
+    extras: Option<crate::native::spell::CastExtras>,
 ) -> Result<(), CastGateRefusal> {
     let victim_guid = match guid::high(target) {
         0 => target,
@@ -124,6 +128,7 @@ pub(crate) fn start_insignia(
         caster.level as u8,
         caster.instance_id,
         crate::corpse::corpse_guid_for(victim_guid),
+        extras,
     )? {
         remove_insignia(ctx, caster.guid, spell_id, &victim)?;
     }

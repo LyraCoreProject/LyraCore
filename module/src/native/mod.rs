@@ -4,6 +4,9 @@ pub(crate) mod addon;
 pub(crate) mod admission;
 pub(crate) mod auction;
 pub(crate) mod aura;
+pub(crate) use aura::{
+    sweep_delete_game_native_channel_reset, sweep_transfer_game_native_channel_reset,
+};
 pub(crate) mod battleground;
 pub(crate) mod book;
 mod cast;
