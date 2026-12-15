@@ -18,6 +18,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/battleground/opening.rs", function = "opening_keeps_the_banner_separate_from_an_insignia_corpse", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/combat.rs", function = "openings_name_the_packed_object_and_hit_it_instead_of_the_caster", rung = "codec" },
     { path = "module/src/native/spell.rs", function = "drawing_kit_hits_the_rune_even_when_the_unit_effect_targets_self", rung = "unit" },
     { path = "module/src/items/lockpicking.rs", function = "the_drawing_kit_opens_rune_chests_by_item_entry", rung = "unit" },
@@ -128,9 +129,3 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE (https://samwhosung.github.io/benilla-re/op/0xb2.html)."
-
-[[known_gaps]]
-description = "Timed battleground opening casts discard the selected banner when sending START and GO."
-path = "module/src/battleground/opening.rs"
-symbol = "cast"
-evidence = "vmangos d9173eca Spell::WriteSpellGoTargets includes the selected GameObject before EffectOpenLock handles the banner."
