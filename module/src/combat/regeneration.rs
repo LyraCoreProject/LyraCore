@@ -51,11 +51,8 @@ fn state(ctx: &ReducerContext, e: &WorldEntity) -> CharacterRegeneration {
         rows.insert(CharacterRegeneration {
             character_guid: e.guid,
             health_fraction: 0.0,
-            next_tick_ms: if e.regeneration_pending {
-                FIRST_UPDATE
-            } else {
-                now_ms(ctx).saturating_add(TICK_MS)
-            },
+            // A reward or aura can open a deficit before the first update.
+            next_tick_ms: FIRST_UPDATE,
         })
     })
 }
@@ -92,6 +89,9 @@ pub(crate) fn activate_character_regeneration(
     let now = now_ms(ctx);
     let mut row = state(ctx, e);
     let deadline_ms = unparked(row.next_tick_ms);
+    if row.next_tick_ms == FIRST_UPDATE {
+        return;
+    }
     if old.dead && !e.dead {
         row.next_tick_ms = now;
     } else if deadline_ms <= now {
@@ -261,7 +261,13 @@ pub(super) fn regenerate_characters(ctx: &ReducerContext) {
             .find(row.character_guid)
             .filter(|e| e.is_player() && e.regeneration_pending);
         let Some(mut e) = recovering else {
-            row.next_tick_ms = parked(row.next_tick_ms);
+            // Even a full player starts the two-second grid on the first
+            // update. Parking zero would align it to the server clock.
+            row.next_tick_ms = parked(if row.next_tick_ms == FIRST_UPDATE {
+                now
+            } else {
+                row.next_tick_ms
+            });
             rows.character_guid().update(row);
             continue;
         };
