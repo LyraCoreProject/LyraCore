@@ -549,6 +549,7 @@ pub(crate) fn charge_spell_cost(
     {
         let now_ms = crate::time::now_ms(ctx);
         caster.mana_regen_paused_until_ms = now_ms + 5000;
+        caster.mana_regen_channel = if hdr.channelled() { hdr.spell_id } else { 0 };
     }
 }
 

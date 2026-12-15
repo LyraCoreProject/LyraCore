@@ -51,11 +51,8 @@ fn state(ctx: &ReducerContext, e: &WorldEntity) -> CharacterRegeneration {
         rows.insert(CharacterRegeneration {
             character_guid: e.guid,
             health_fraction: 0.0,
-            next_tick_ms: if e.regeneration_pending {
-                FIRST_UPDATE
-            } else {
-                now_ms(ctx).saturating_add(TICK_MS)
-            },
+            // Full pools still run Player::RegenerateAll on the first update.
+            next_tick_ms: FIRST_UPDATE,
         })
     })
 }
@@ -63,7 +60,14 @@ fn state(ctx: &ReducerContext, e: &WorldEntity) -> CharacterRegeneration {
 pub(crate) fn enter_character_regeneration(ctx: &ReducerContext, e: &WorldEntity) {
     let mut row = state(ctx, e);
     if row.next_tick_ms >= PARKED_MS {
-        row.next_tick_ms = unparked(row.next_tick_ms);
+        // A parked row stores only a phase, never a recoverable backlog.
+        let phase = unparked(row.next_tick_ms);
+        let now = now_ms(ctx);
+        row.next_tick_ms = if phase <= now {
+            next_tick_after(phase, now)
+        } else {
+            phase
+        };
         ctx.db
             .game_character_regeneration()
             .character_guid()
@@ -93,13 +97,14 @@ pub(crate) fn activate_character_regeneration(
     let mut row = state(ctx, e);
     let deadline_ms = unparked(row.next_tick_ms);
     if old.dead && !e.dead {
-        row.next_tick_ms = now;
+        row.next_tick_ms = FIRST_UPDATE;
+    } else if row.next_tick_ms < PARKED_MS {
+        // An outstanding update belongs to the next pass, even when already due.
+        return;
     } else if deadline_ms <= now {
         row.next_tick_ms = next_tick_after(deadline_ms, now);
-    } else if deadline_ms != row.next_tick_ms {
-        row.next_tick_ms = deadline_ms;
     } else {
-        return;
+        row.next_tick_ms = deadline_ms;
     }
     ctx.db
         .game_character_regeneration()
@@ -168,7 +173,7 @@ impl Bonuses {
                 A_MOD_HEALTH_REGEN => bonuses.health_per_five += amount,
                 A_MOD_REGEN => {
                     bonuses.food_per_tick +=
-                        amount * 2000.0 / if aura.eff_p1 > 0 { aura.eff_p1 } else { 5000 } as f32
+                        amount * (2000.0 / if aura.eff_p1 > 0 { aura.eff_p1 } else { 5000 } as f32)
                 }
                 A_MOD_HEALTH_REGEN_PCT => bonuses.spirit_health_rate *= (100.0 + amount) / 100.0,
                 A_MOD_POWER_REGEN_PCT if aura.eff_p0 == i32::from(MANA) => {
@@ -215,12 +220,11 @@ impl Bonuses {
     fn mana_per_tick(&self, class: u8, spirit: u32, casting: bool) -> u32 {
         let spirit = mana_per_second(class, spirit) * self.spirit_mana_rate;
         let rate = self.mana_per_five / 5.0
-            + spirit
-                * if casting {
-                    self.casting_mana_pct / 100.0
-                } else {
-                    1.0
-                };
+            + if casting {
+                spirit * self.casting_mana_pct / 100.0
+            } else {
+                spirit
+            };
         (rate * 2.0).max(0.0) as u32
     }
 }
@@ -236,7 +240,7 @@ fn mage_polymorph(spell: &crate::Spell, first: &crate::SpellEffect) -> bool {
         && first.p1 == MOD_CONFUSE
 }
 
-// The first grid point after `now`; missed ticks are dropped, not paid out in a burst.
+// Parked pools were full at earlier grid points and have no arrears.
 fn next_tick_after(deadline_ms: u64, now: u64) -> u64 {
     deadline_ms.saturating_add(((now - deadline_ms) / TICK_MS + 1) * TICK_MS)
 }
@@ -261,23 +265,42 @@ pub(super) fn regenerate_characters(ctx: &ReducerContext) {
             .find(row.character_guid)
             .filter(|e| e.is_player() && e.regeneration_pending);
         let Some(mut e) = recovering else {
-            row.next_tick_ms = parked(row.next_tick_ms);
+            row.next_tick_ms = parked(if row.next_tick_ms == FIRST_UPDATE {
+                now
+            } else {
+                row.next_tick_ms
+            });
             rows.character_guid().update(row);
             continue;
         };
         row.next_tick_ms = if row.next_tick_ms == FIRST_UPDATE {
             now.saturating_add(TICK_MS)
         } else {
-            next_tick_after(row.next_tick_ms.min(now), now)
+            // Player.cpp:1242,2286 keeps overdue time and pays at most one tick per update.
+            row.next_tick_ms.min(now).saturating_add(TICK_MS)
         };
         let bonuses = Bonuses::read(ctx, &e);
         // An armed attack can be waiting for its first swing outside combat.
         let in_combat = e.in_combat();
         let class = (e.unit_bytes_0 >> 8) as u8;
-        let before = (e.health, e.power, e.reserve_power, e.hidden_energy);
+        let before = (
+            e.health,
+            e.power,
+            e.reserve_power,
+            e.hidden_energy,
+            e.mana_regen_channel,
+        );
         bonuses.regenerate_power(&mut e, in_combat);
         if mana_below_max(&e) {
-            let gain = bonuses.mana_per_tick(class, e.spirit, now < e.mana_regen_paused_until_ms);
+            // Unit.cpp:235-254 keeps the five-second rule through the same paid channel.
+            let casting = now < e.mana_regen_paused_until_ms
+                || (e.mana_regen_channel != 0
+                    && crate::spell::channel_spell_ids(ctx, e.guid)
+                        .contains(&e.mana_regen_channel));
+            if !casting {
+                e.mana_regen_channel = 0;
+            }
+            let gain = bonuses.mana_per_tick(class, e.spirit, casting);
             e.gain_power(MANA, gain);
         }
         if e.health < e.max_health
@@ -298,7 +321,15 @@ pub(super) fn regenerate_characters(ctx: &ReducerContext) {
             .character_guid()
             .update(row);
         let guid = e.guid;
-        if before != (e.health, e.power, e.reserve_power, e.hidden_energy) {
+        if before
+            != (
+                e.health,
+                e.power,
+                e.reserve_power,
+                e.hidden_energy,
+                e.mana_regen_channel,
+            )
+        {
             e.update(ctx);
         }
         // Its folds are done; held rows of every regenerated Character would pile up in the firing.
