@@ -1,6 +1,7 @@
 use spacetimedb::{table, ReducerContext};
 
 use crate::game_aura;
+use crate::game_creature_template;
 use crate::game_player_spell;
 use crate::game_spell;
 use crate::game_world_entity;
@@ -65,13 +66,22 @@ pub(crate) fn recompute_mount(ctx: &ReducerContext, guid: u64) {
     let Some(mut e) = entities.guid().find(guid) else {
         return;
     };
-    let display = projected_mount_display(
-        ctx.db
-            .game_aura()
-            .by_target()
-            .filter(&guid)
-            .map(|a| (a.eff_kind, a.eff_p0)),
-    );
+    let display = projected_mount_display(ctx.db.game_aura().by_target().filter(&guid).map(|a| {
+        // HandleAuraMounted reads a creature entry. Authored mounts may supply
+        // a display directly. Keep the same model across projection rebuilds.
+        let display = if a.eff_kind == A_MOUNTED && a.eff_p0_kind == crate::spell::P_ENTRY {
+            ctx.db
+                .game_creature_template()
+                .entry()
+                .find(a.eff_p0 as u32)
+                .map_or(0, |template| {
+                    crate::creatures::catalogue::display(ctx, &template, a.id as u32).0 as i32
+                })
+        } else {
+            a.eff_p0
+        };
+        (a.eff_kind, display)
+    }));
     let speed_bp = (crate::modifiers::run_speed(1.0, crate::modifiers::aura_amounts(ctx, guid))
         * 10_000.0)
         .round() as u32;

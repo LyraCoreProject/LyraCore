@@ -490,3 +490,20 @@ fn booty_bay_dismounts_an_arriving_rider_and_refuses_the_mount() {
         "a triggered mount also obeys the area restriction"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn reins_resolve_the_mount_creature_to_its_model_on_cast_and_rebuild() {
+    use lyracore_shared::spell::taxonomy::{A_MOUNTED, P_ENTRY};
+    let shard = fixture("mount-model");
+    train_riding(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET display_id = 2404 WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    shard.assert_sql(&format!("UPDATE game_spell_effect SET p_0 = {TEST_WOLF_ENTRY}, p_0_kind = {P_ENTRY} WHERE spell_id = {FIXTURE_MOUNT_SPELL} AND kind = {A_MOUNTED}"));
+    use_reins(&shard);
+    assert_projection(&shard, 2404, 16_000);
+    shard.assert_sql("DELETE FROM game_world_entity WHERE guid = 1");
+    shard.assert_call("debug_spawn_player_entity", &[RIDER]);
+    assert_projection(&shard, 2404, 16_000);
+}
