@@ -2497,3 +2497,9 @@ rung = "unit"
 path = "module/tests/school_immunity.rs"
 function = "a_hidden_trigger_against_an_immune_wolf_reports_the_miss_to_its_caster"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Equipment-class refusals omit the class and subclass mask that identify the missing equipment to the client for generic, main hand and off hand casts."
+path = "module/src/native/cast.rs"
+symbol = "reported_failure"
+evidence = "vmangos d9173eca Spell.cpp:4470-4480,7216-7228 and Server/Packets/Spell.cpp:53-65."
