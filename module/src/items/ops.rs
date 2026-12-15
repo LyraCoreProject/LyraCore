@@ -18,7 +18,8 @@ use super::tables::{
 };
 
 fn starter_stack(remaining: u32, limit: u32, equip: bool) -> u32 {
-    if equip {
+    // Player::StoreNewItemInBestSlots equips the remaining copies together if they fit.
+    if equip && remaining > limit.max(1) {
         1
     } else {
         remaining.min(limit.max(1))
@@ -35,6 +36,7 @@ fn starter_copies_equip_one_at_a_time_then_fill_backpack_stacks() {
     }
     assert_eq!(remaining, 0);
     assert_eq!(starter_stack(2, 0, false), 1);
+    assert_eq!(starter_stack(100, 100, true), 100);
 }
 
 // EffectSummonChangeItem replaces the casting instance. A fresh GUID keeps TakeCastItem
