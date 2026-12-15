@@ -142,3 +142,21 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE (https://samwhosung.github.io/benilla-re/op/0xb2.html)."
+
+[[known_gaps]]
+description = "Ordinary, pooled and summoned GameObjects omit template faction on CREATE, including replacement plant 164883 in quest draw 17. Moving transports omit it too."
+path = "crates/lyracore-protocol/src/codec/gameobject.rs"
+symbol = "build_gameobject_create_with_progress"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp"
+
+[[known_gaps]]
+description = "Elevator CREATE omits the pause in GAMEOBJECT_LEVEL, initial startOpen state and transport and no-despawn flags."
+path = "module/src/native/object.rs"
+symbol = "view"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp"
+
+[[known_gaps]]
+description = "Duel flag CREATE forces unit scale instead of the template size."
+path = "module/src/native/duel.rs"
+symbol = "flag_create"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp"
