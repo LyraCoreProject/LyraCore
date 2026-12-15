@@ -811,11 +811,9 @@ pub fn learned_proficiency(player_class: u8, learned: &[u32]) -> Proficiency {
 
 /// Loading passive grants starts with two empty masks (Player.cpp:208-209).
 pub(super) fn login_proficiencies(learned: &[u32]) -> Vec<ServerOpcodeMessage> {
-    let mut spells = learned.to_vec();
-    spells.sort_unstable();
     let (mut weapons, mut armor) = (0u32, 0u32);
     let mut messages = Vec::new();
-    for spell in spells {
+    for &spell in learned {
         let Some((kind, grant)) = lyracore_shared::item::proficiency_grant(spell) else {
             continue;
         };

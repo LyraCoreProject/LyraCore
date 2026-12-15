@@ -13,7 +13,9 @@
 
 ## First entry and return
 
-[The matrix](login-matrix.tsv) covers 40 starting race and class pairs in World playercreateinfo. It lists the start map and zone, cinematic sequence and expected 295 count. Each class_masks entry contains an item class and its cumulative mask in Core grant order. The 28 effect 60 tuples match build 5875 spell_template. Raw 295 captures are required to verify grant order.
+[The matrix](login-matrix.tsv) covers 40 starting race and class pairs in World playercreateinfo. It lists the start map and zone, cinematic sequence and expected 295 count. Each class_masks entry contains an item class and its cumulative mask in first-login grant order. The 28 effect 60 tuples match build 5875 spell_template. Player.cpp 5728–5765 and 20611–20613 grant linked abilities as each skill is learned, then use the loaded skill map on return.
+
+Player.cpp 16252–16268 saves base health and the active pool. Lines 15062–15071 restore those values after racial bonuses change the maxima. Hidden energy starts empty and fills on ordinary regeneration ticks. Lines 3717–3721 and 3746–3753 recast the default stance on spellbook load. Lines 7465–7511 and 7212–7214 apply weapon delay before triggered equipment spells. The login CREATE shows the weapon delay before the quiver haste update.
 
 Record before CMSG_PLAYER_LOGIN (61). On a new character expect 250 with the race sequence before self CREATE. After self CREATE send 618 with the eight-byte player GUID, then empty 252 to complete the cinematic. Allow at least one whole second of played time to accrue and log out fully. Log in again with the same GUID and send 618 after self CREATE. The return should omit 250. CharacterHandler.cpp 577–584 checks total played time, Player.cpp 1265–1274 accrues seconds and MiscHandler.cpp 914 handles 252.
 

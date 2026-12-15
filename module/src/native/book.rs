@@ -214,7 +214,7 @@ impl SkillSlots {
 // The reference saves SkillStatusMap in traversal order and loads without ORDER BY.
 // Reproduce the observed libstdc++ bucket order for creation and the saved roster.
 // A new bucket leads the list. A collision leads the existing bucket's run.
-fn saved_skill_order(lines: &[u32]) -> Vec<u32> {
+fn skill_traversal(lines: &[u32], mut buckets: u32) -> (Vec<u32>, u32) {
     fn insert(order: &mut Vec<u32>, line: u32, buckets: u32) {
         let at = order
             .iter()
@@ -222,7 +222,6 @@ fn saved_skill_order(lines: &[u32]) -> Vec<u32> {
             .unwrap_or(0);
         order.insert(at, line);
     }
-    let mut buckets = 13;
     let mut order = Vec::with_capacity(lines.len());
     for &line in lines {
         if order.len() == buckets as usize {
@@ -240,14 +239,59 @@ fn saved_skill_order(lines: &[u32]) -> Vec<u32> {
         }
         insert(&mut order, line, buckets);
     }
-    let mut saved = Vec::with_capacity(lines.len());
-    for line in order {
-        insert(&mut saved, line, buckets);
-    }
-    saved
+    (order, buckets)
 }
 
-pub(crate) fn load_skill_slots(ctx: &ReducerContext, guid: u64, login: bool) {
+fn saved_skill_order(lines: &[u32]) -> Vec<u32> {
+    let (order, buckets) = skill_traversal(lines, 13);
+    skill_traversal(&order, buckets).0
+}
+
+// LearnDefaultSpells grants abilities as each new line is learned. On return,
+// Player::_LoadSkills grants them by traversing loadedSkillValues instead.
+pub(super) fn order_proficiencies(
+    ctx: &ReducerContext,
+    guid: u64,
+    first: bool,
+    learned: &mut [u32],
+) {
+    use crate::skilldata::game_skill_ability;
+    let Some(slots) = ctx.db.game_skill_slots().character_guid().find(guid) else {
+        return;
+    };
+    let lines = if first {
+        slots.lines
+    } else {
+        skill_traversal(&slots.lines, 13).0
+    };
+    let mut grants: Vec<_> = learned
+        .iter()
+        .copied()
+        .filter(|&id| lyracore_shared::item::proficiency_grant(id).is_some())
+        .collect();
+    grants.sort_by_cached_key(|&spell| {
+        let index = ctx
+            .db
+            .game_skill_ability()
+            .by_spell()
+            .filter(spell)
+            .filter(|ability| ability.acquire_method == 2)
+            .filter_map(|ability| lines.iter().position(|&line| line == ability.skill_line))
+            .min()
+            .unwrap_or(usize::MAX);
+        (index, spell)
+    });
+    // Keep the other spellbook entries in their original positions.
+    for (slot, spell) in learned
+        .iter_mut()
+        .filter(|id| lyracore_shared::item::proficiency_grant(**id).is_some())
+        .zip(grants)
+    {
+        *slot = spell;
+    }
+}
+
+pub(crate) fn load_skill_slots(ctx: &ReducerContext, guid: u64, login: bool, first: bool) {
     let table = ctx.db.game_skill_slots();
     if !login && table.character_guid().find(guid).is_some() {
         return;
@@ -281,7 +325,7 @@ pub(crate) fn load_skill_slots(ctx: &ReducerContext, guid: u64, login: bool) {
     if starting.is_empty() {
         // Minimal packages may only carry explicit skill keys.
         lines.sort_unstable();
-    } else {
+    } else if !first {
         lines = saved_skill_order(&lines);
     }
     table.character_guid().delete(guid);

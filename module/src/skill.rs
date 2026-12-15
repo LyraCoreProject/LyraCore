@@ -1432,6 +1432,27 @@ pub(crate) fn ensure_player_skills(
         }
     }
     owner.grant_known(ctx, start);
+    // Player::UpdateSkillTrainedSpells also teaches abilities absent from
+    // playercreateinfo_spell, such as the extra spell on the Troll racial line.
+    for line in starting_lines(ctx, &entity) {
+        let Some(skill) = ctx
+            .db
+            .game_player_skill()
+            .by_character()
+            .filter(guid)
+            .find(|skill| skill.skill_line == line && skill.current != 0)
+        else {
+            continue;
+        };
+        for ability in ctx.db.game_skill_ability().by_skill_line().filter(line) {
+            if grants_race_or_class_skill(&ability, owner)
+                && ability.min_skill <= i32::from(skill.current)
+                && !crate::spell::knows_spell(ctx, guid, ability.spell_id)
+            {
+                crate::spell::learn_spell(ctx, guid, ability.spell_id);
+            }
+        }
+    }
     for mut row in ctx
         .db
         .game_player_skill()

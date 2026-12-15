@@ -222,8 +222,14 @@ pub(crate) fn melee_swing_interval(ctx: &ReducerContext, unit_guid: u64, attack_
 }
 
 pub(crate) fn ranged_swing_interval(ctx: &ReducerContext, unit_guid: u64, attack_ms: u32) -> u32 {
-    let percents = crate::modifiers::ranged_swing_speed_percents(ctx, unit_guid);
+    let percents = crate::modifiers::ranged_swing_speed_percents(ctx, unit_guid, false);
     swing_time_with_auras(attack_ms, &percents)
+}
+
+/// The login CREATE precedes the triggered equip spells, including quiver haste.
+pub(crate) fn login_ranged_time(ctx: &ReducerContext, unit: &WorldEntity) -> u32 {
+    let percents = crate::modifiers::ranged_swing_speed_percents(ctx, unit.guid, true);
+    swing_time_with_auras(ranged_attack_time(ctx, unit), &percents)
 }
 
 /// UNIT_FIELD_RANGEDATTACKTIME, which only the owner reads.

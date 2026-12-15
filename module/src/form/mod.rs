@@ -607,6 +607,32 @@ pub(crate) fn enter_world(ctx: &ReducerContext, guid: u64) {
     }
 }
 
+/// AddSpell casts a CAST_WHEN_LEARNED stance again when loading the book.
+/// The stored form is already projected, so only its recovery needs replaying.
+pub(crate) fn restore_default_recovery(ctx: &ReducerContext, guid: u64) {
+    let Some(form) = active_form(ctx, guid) else {
+        return;
+    };
+    let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
+        return;
+    };
+    if form.default_for_class == 0
+        || form.default_for_class != unit.class()
+        || !crate::spell::knows_spell(ctx, guid, form.spell_id)
+    {
+        return;
+    }
+    if let Some(spell) = ctx
+        .db
+        .game_spell()
+        .spell_id()
+        .find(form.spell_id)
+        .filter(|spell| spell.attributes_ex & 0x8000_0000 != 0)
+    {
+        crate::spell::cast::cooldown::start_default_form_recovery(ctx, &unit, &spell);
+    }
+}
+
 /// Publish repair: keeps one shapeshift Aura, and gives a unit with none the Form its client form
 /// byte shows, else its class default. A dead or ghost unit enters no Form its death would end.
 pub(crate) fn repair(ctx: &ReducerContext, guid: u64) {
