@@ -739,6 +739,7 @@ fn kill_character(
     disengage(ctx, victim_guid);
     crate::combo::forget(ctx, victim_guid);
     crate::spell::break_channel(ctx, victim_guid);
+    crate::creatures::pet::dismiss_with_reagent_refund(ctx, victim_guid);
     crate::spell::charm::uncharm(ctx, victim_guid);
     crate::creatures::mini_pet::remove(ctx, victim_guid);
     if !finishing_spirit {
