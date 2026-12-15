@@ -624,6 +624,9 @@ fn seed_taxi_reconnect_world(
         "UPDATE game_area SET area_bit = {} WHERE id = 1519",
         super::taxi_route::STORMWIND_BIT
     ));
+    for statement in super::social_world::FACTIONS {
+        shard.assert_sql(statement);
+    }
     // FactionTemplate.dbc row 20: a monster that attacks players.
     shard.assert_sql("DELETE FROM game_faction_template WHERE id = 20");
     shard.insert_row(
