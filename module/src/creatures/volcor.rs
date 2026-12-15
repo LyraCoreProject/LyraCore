@@ -84,8 +84,6 @@ pub(super) fn start(ctx: &ReducerContext, actor: u64, player: u64, quest: u32) {
     }
     if quest == FORCE {
         let _ = apply_relay_unit_flags(ctx, actor, IMMUNE_TO_NPC, RelayFlagOperation::Remove);
-    } else if let Some(unit) = ctx.db.game_world_entity().guid().find(actor) {
-        let _ = rest::play_emote(ctx, unit, 2, 0); // EMOTE_ONESHOT_BOW
     }
 }
 
@@ -217,6 +215,10 @@ pub(super) fn pause(
             return Pause::Finished;
         }
         if row.next == 0 {
+            // StealthDialogueStep 0 runs on the first AI update after acceptance.
+            if before == 0 && elapsed != 0 {
+                let _ = rest::play_emote(ctx, unit.clone(), 2, 0); // EMOTE_ONESHOT_BOW
+            }
             if before < 1000 && elapsed >= 1000 {
                 ignatz::say_to(ctx, row.actor, 1236, row.player);
             }
@@ -236,7 +238,14 @@ pub(super) fn pause(
             }
             if elapsed < 9000 {
                 row.elapsed_ms = elapsed;
-                return Pause::Wait(9000 - elapsed);
+                let next = if elapsed < 1000 {
+                    1000
+                } else if elapsed < 5000 {
+                    5000
+                } else {
+                    9000
+                };
+                return Pause::Wait(next - elapsed);
             }
         }
     }
