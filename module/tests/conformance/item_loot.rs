@@ -3038,6 +3038,113 @@ fn disenchant_fixture(name: &str) -> (Stage, u64, u32) {
     (stage, item, SPELL)
 }
 
+fn item_target_flags(item: u64) -> SpellCastTargets_SpellCastTargetFlags {
+    SpellCastTargets_SpellCastTargetFlags::new_item(
+        SpellCastTargets_SpellCastTargetFlags_Item::Item {
+            item: Guid::new(item),
+        },
+    )
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn disenchant_waits_until_cast_completion_to_roll_the_item() {
+    let (mut stage, item, spell) = disenchant_fixture("timed-disenchant");
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_time_ms = 3000 WHERE spell_id = {spell}"
+    ));
+    let packets = stage.cast_target(spell, item_target_flags(item));
+    assert!(packets.iter().any(|p| p.0 == 0x131), "{packets:?}");
+    assert!(!packets
+        .iter()
+        .any(|p| matches!(p.0, 0x132 | SMSG_LOOT_RESPONSE)));
+    stage.shard.assert_call("debug_advance_roll_batch", &["59"]);
+    assert!(stage
+        .shard
+        .query_rows(&format!(
+            "SELECT source_guid FROM game_loot_money WHERE source_guid = {item}"
+        ))
+        .is_empty());
+    stage.shard.assert_call("debug_advance_roll_batch", &["3"]);
+    assert_eq!(window(&stage.until_window(Vec::new(), item), item)[8], 4);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_owned_permanent_enchant_requires_its_recipe_and_pays_at_completion() {
+    use lyracore_shared::spell::taxonomy::{E_ENCHANT_ITEM, P_ENCHANT_ID};
+    const ENCHANT: u32 = 5_093_099;
+    const REAGENT: u32 = 900_509;
+    let (mut stage, item, spell) = disenchant_fixture("owned-enchant-reagents");
+    let character = stage.character.to_string();
+    let shard = &stage.shard;
+    shard.assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
+    shard.assert_sql(&format!("UPDATE game_spell SET cast_time_ms = 3000, equipped_item_class = 4 WHERE spell_id = {spell}"));
+    shard.assert_sql(&format!("UPDATE game_spell_effect SET kind = {E_ENCHANT_ITEM}, target = {T_SELF}, p_0 = {ENCHANT}, p_0_kind = {P_ENCHANT_ID} WHERE spell_id = {spell}"));
+    shard.insert_row(
+        "game_item_enchantment",
+        &[
+            ("id", &(u64::from(ENCHANT) << 8)),
+            ("enchant_id", &ENCHANT),
+            ("kind", &lyracore_shared::item_property::STAMINA),
+            ("amount", &3),
+        ],
+    );
+    shard.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &REAGENT),
+            ("name", &"Recipe crystal"),
+            ("max_stack", &10),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_reagent",
+        &[
+            ("id", &(u64::from(spell) << 3)),
+            ("spell_id", &spell),
+            ("item_entry", &REAGENT),
+            ("count", &2),
+        ],
+    );
+    let (crystal, _) = stage.grant(REAGENT);
+    let enchant = || {
+        shard.query_rows(&format!(
+            "SELECT enchant_id FROM game_item_instance WHERE guid = {item}"
+        ))[0]["enchant_id"]
+            .clone()
+    };
+    let crystals = || {
+        shard.query_rows(&format!(
+            "SELECT stack_count FROM game_item_instance WHERE guid = {crystal}"
+        ))
+    };
+    let refused = send_cast(&mut stage.connection, spell, item_target_flags(item));
+    assert!(
+        refused.iter().any(|p| p.0 == SMSG_CAST_RESULT),
+        "{refused:?}"
+    );
+    assert!(!refused.iter().any(|p| matches!(p.0, 0x131 | 0x132)));
+    assert_eq!(enchant(), "0");
+    shard.assert_call("debug_grant_item", &[&character, &REAGENT.to_string(), "1"]);
+    let start = send_cast(&mut stage.connection, spell, item_target_flags(item));
+    assert!(start.iter().any(|p| p.0 == 0x131), "{start:?}");
+    shard.assert_call("debug_advance_roll_batch", &["59"]);
+    assert_eq!(enchant(), "0");
+    assert_eq!(crystals()[0]["stack_count"], "2");
+    shard.assert_call("debug_advance_roll_batch", &["3"]);
+    assert!(crystals().is_empty());
+    assert_eq!(enchant(), ENCHANT.to_string());
+    let packets = delivered_while(&mut stage.connection, Vec::new(), |packets| {
+        !packets.iter().any(|p| p.0 == 471)
+    });
+    assert!(packets.iter().any(|p| p.0 == 0x132), "{packets:?}");
+    assert!(packets.iter().any(|p| p.0 == 471), "{packets:?}");
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn disenchant_broadcasts_the_item_target_and_keeps_the_result_private() {

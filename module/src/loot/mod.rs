@@ -35,7 +35,7 @@ pub(crate) use wielded::{forget_wielded_loot, roll_wielded_loot};
 
 mod item;
 pub(crate) use item::{
-    disenchant, forget_item_loot, has_generated_loot, has_temporary_loot, open_item,
+    disenchant, disenchant_id, forget_item_loot, has_generated_loot, has_temporary_loot, open_item,
     open_picked_item, release_item, OpenItemRefusal, OpenedItem,
 };
 
