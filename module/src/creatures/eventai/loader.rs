@@ -2625,6 +2625,17 @@ mod tests {
     }
 
     #[test]
+    fn movement_options_stay_on_the_move_in_a_multi_instruction_rule() {
+        let rule = parse_rule(
+            "17,aggro,100,1,once,all,ordinary,point-move:1:move-inform:7:run:1:2:3:none:500:path.fly.force.gentle.line+flee",
+        ).unwrap();
+        let [CreatureInstruction::MoveTo(step), _] = rule.instructions.as_slice() else {
+            panic!("expected one move followed by flee");
+        };
+        assert_eq!(step.route_options, 0x1c8);
+    }
+
+    #[test]
     fn direct_movement_preserves_the_point_and_validates_swapped_actors() {
         let CreatureInstruction::MoveTo(step) =
             parse_instruction("point-move:1:move-inform:7:run:1:2:3:none:500:path").unwrap()

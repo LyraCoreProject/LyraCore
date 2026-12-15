@@ -396,7 +396,7 @@ impl RelayMove {
             "random" => MoveCoordinates::Random(finite(orientation)?.to_bits()),
             _ => MoveCoordinates::Fixed,
         };
-        let mut modifiers = route.split('+');
+        let mut modifiers = route.split('.');
         let pathfinding = match modifiers.next() {
             Some("path") => true,
             Some("straight") => false,
@@ -487,7 +487,7 @@ mod tests {
     }
     #[test]
     fn path_modifiers_survive_relay_decoding() {
-        let step = decode("run:1:2:3:none:0:path+fly+force+gentle+line");
+        let step = decode("run:1:2:3:none:0:path.fly.force.gentle.line");
         assert!(step.pathfinding);
         assert_eq!(step.route_options, 0x1c8);
     }
