@@ -1,0 +1,4065 @@
+entry	recipe	type	patch	spawn	map	name
+31	questgiver	2	0	42495	0	Old Lion Statue
+32	chest	3	0	42485	0	Sunken Chest
+33	questgiver	2	0	31935	0	Locked Chest
+34	questgiver	2	0	32325	0	Old Jug
+35	questgiver	2	0	32338	0	Captain's Footlocker
+36	questgiver	2	0	31937	0	Broken Barrel
+41	chest	3	0	14067	0	Ambassador's Locker
+47	questgiver	2	0	42507	0	Wanted: Lieutenant Fangore
+52	chest	3	0	6771	0	Fall of Gurubashi
+54	chest	3	0	10153	0	The Emperor's Tomb
+55	questgiver	2	0	26919	0	A half-eaten body
+56	questgiver	2	0	27029	0	Rolf's corpse
+57	chest	3	0	65	0	Moon Over the Vale
+58	chest	3	0	11149	0	Gri'lek the Wanderer
+59	questgiver	2	0	14061	0	Mound of loose dirt
+60	questgiver	2	0	42496	0	Wanted: Gath'Ilzogg
+61	questgiver	2	0	14160	0	A Weathered Grave
+68	questgiver	2	0	26843	0	Wanted Poster
+76	questgiver	2	0	33436	0	An Empty Jar
+119	chest	3	0	14137	0	Abercrombie's Crate
+256	questgiver	2	0	11537	0	WANTED
+257	questgiver	2	0	11525	0	Suspicious Barrel
+259	questgiver	2	0	13743	0	Half-buried Barrel
+261	questgiver	2	0	13757	0	Damaged Crate
+263	chest	3	0	9984	0	Kurzen Supplies
+264	chest	3	0	10043	0	Kurzen Supplies
+269	questgiver	2	7	1037	0	Guarded Thunder Ale Barrel
+270	questgiver	2	7	35875	0	Unguarded Thunder Ale Barrel
+271	chest	3	0	10362	0	Miners' League Crates
+272	chest	3	0	10027	0	MacGrann's Meat Locker
+276	chest	3	0	7026	0	Shimmerweed Basket
+287	questgiver	2	0	11026	0	Bookie Herod's Records
+288	questgiver	2	0	11090	0	Bookie Herod's Strongbox
+290	chest	3	0	42673	0	Furlbrow's Wardrobe
+321	chest	3	0	14060	0	Tear of Tilloa
+324	ore	3	0	2453	1	Small Thorium Vein
+331	chest	3	0	39287	0	Loose Soil
+333	chest	3	0	39315	0	Ancient Relic
+334	chest	3	0	39343	0	Ancient Relic
+375	chest	3	0	9699	0	Tirisfal Pumpkin
+711	questgiver	2	0	44765	0	Wanted!
+759	chest	3	0	10121	0	The Holy Spring
+1165	chest	3	0	44789	0	Gunther's Books
+1166	chest	3	0	42662	0	Alexston's Chest
+1557	questgiver	2	0	44782	0	Lillith's Dinner Table
+1560	chest	3	0	26242	0	Storage Chest
+1561	questgiver	2	0	42945	0	Sealed Crate
+1562	chest	3	0	27082	0	Marshal Haggard's Chest
+1571	chest	3	0	35420	0	Dusty Spellbooks
+1585	questgiver	2	0	12767	0	Explosive Charge
+1586	questgiver	2	0	44804	0	Crate of Candles
+1593	questgiver	2	0	33382	0	Corpse Laden Boat
+1594	chest	3	0	35422	0	Berard's Bookshelf
+1599	questgiver	2	0	33342	0	Shallow Grave
+1609	questgiver	2	0	13742	0	Dragonmaw Catapult
+1610	ore	3	0	2813	0	Incendicite Mineral Vein
+1617	herb	3	0	1	0	Silverleaf
+1618	herb	3	0	210	0	Peacebloom
+1619	herb	3	0	129	43	Earthroot
+1620	herb	3	0	2014	1	Mageroyal
+1621	herb	3	0	136	47	Briarthorn
+1622	herb	3	0	137	48	Bruiseweed
+1623	herb	3	0	3586	0	Wild Steelbloom
+1624	herb	3	0	154	43	Kingsblood
+1627	questgiver	2	0	33449	0	Dalaran Crate
+1628	herb	3	0	160	189	Grave Moss
+1667	ore	3	0	2812	0	Incendicite Mineral Vein
+1673	chest	3	0	25571	1	Fel Cone
+1720	questgiver	2	0	17012	0	Stanley's Dish
+1721	goober	10	0	20785	0	Locked ball and chain
+1722	goober	10	0	20784	0	Locked ball and chain
+1723	chest	3	0	25668	0	Mudsnout Blossom
+1727	chest	3	0	1046	0	Keg of Shindigger Stout
+1728	questgiver	2	0	20800	0	Dusty Rug
+1731	ore	3	0	632	0	Copper Vein
+1732	ore	3	0	206	43	Tin Vein
+1733	ore	3	0	207	43	Silver Vein
+1734	ore	3	0	170	349	Gold Vein
+1735	ore	3	0	1115	0	Iron Deposit
+1736	chest	3	0	20778	0	Shipment of Iron
+1738	questgiver	2	0	13788	0	Syndicate Documents
+1739	questgiver	2	0	13789	0	Syndicate Documents
+1740	questgiver	2	0	30063	0	Syndicate Documents
+1759	chest	3	0	29995	0	Hillsbrad Town Registry
+1760	chest	3	0	30100	0	Weathered Bookcase
+1761	goober	10	0	29994	0	Hillsbrad Proclamation
+1763	questgiver	2	0	16999	0	WANTED
+1765	chest	3	0	30112	0	Worn Wooden Chest
+1767	questgiver	2	0	17015	0	Helcular's Grave
+1768	goober	10	0	20779	0	Flame of Azel
+1769	goober	10	0	20780	0	Flame of Veraz
+1770	goober	10	0	31334	0	Flame of Uzel
+2008	questgiver	2	0	17154	0	Dangerous!
+2039	chest	3	0	32179	0	Hidden Strongbox
+2040	ore	3	0	96	0	Mithril Deposit
+2041	herb	3	0	6642	0	Liferoot
+2042	herb	3	0	21	1	Fadeleaf
+2043	herb	3	0	7065	0	Khadgar's Whisker
+2044	herb	3	0	8211	0	Wintersbite
+2045	herb	3	0	177	48	Stranglekelp
+2046	herb	3	0	6294	189	Goldthorn
+2047	ore	3	0	172	349	Truesilver Deposit
+2054	ore	3	0	2202	0	Tin Vein
+2055	ore	3	0	2905	0	Copper Vein
+2059	questgiver	2	0	10948	0	A Dwarven Corpse
+2061	trap	6	0	5	0	Campfire
+2066	trap	6	0	24	0	Bonfire Damage
+2068	chest	3	0	46286	0	Pupellyverbos Port
+2076	questgiver	2	0	6783	0	Bubbling Cauldron
+2083	questgiver	2	0	10096	0	Bloodsail Correspondence
+2084	chest	3	0	13767	0	Musquash Root
+2086	chest	3	0	10286	0	Bloodsail Charts
+2087	chest	3	0	10289	0	Bloodsail Orders
+2289	questgiver	2	0	74	0	Ruined Lifeboat
+2413	chair	7	0	11765	30	Wooden Chair
+2489	chair	7	0	42528	0	Chair
+2553	questgiver	2	0	29565	0	A Soggy Scroll
+2554	chest	3	0	11133	0	Cortello's Riddle
+2555	questgiver	2	0	9099	1	Musty Scroll
+2556	questgiver	2	0	46053	0	Cortello's Treasure
+2560	chest	3	0	992	0	Half-Buried Bottle
+2576	goober	10	0	64	0	Altar of the Tides
+2652	questgiver	2	0	14563	0	Ebenezer Rustlocke's Corpse
+2653	ore	3	0	25332	0	Lesser Bloodstone Deposit
+2656	chest	3	0	14656	0	Waterlogged Letter
+2657	questgiver	2	0	12007	0	Legends of the Earth
+2688	questgiver	2	0	16572	0	Keystone
+2689	chest	3	0	15398	0	Stone of West Binding
+2690	chest	3	0	16598	0	Stone of Outer Binding
+2691	chest	3	0	15216	0	Stone of East Binding
+2701	questgiver	2	0	16635	0	Iridescent Shards
+2702	questgiver	2	0	16557	0	Stone of Inner Binding
+2703	questgiver	2	0	16638	0	Trollbane's Tomb
+2704	goober	10	0	16933	0	Cache of Explosives
+2707	chest	3	0	16641	0	Maiden's Folly Charts
+2708	chest	3	0	14571	0	Spirit of Silverpine Charts
+2709	chest	3	0	16642	0	Maiden's Folly Log
+2710	chest	3	0	16640	0	Spirit of Silverpine Log
+2712	chest	3	0	9262	0	Calcified Elven Gem
+2713	questgiver	2	0	15767	0	Wanted Board
+2714	chest	3	0	10366	0	Alterac Granite
+2715	goober	10	0	15224	0	Runed Pedestal
+2716	chest	3	0	16617	0	Trelane's Chest
+2717	chest	3	0	16611	0	Trelane's Footlocker
+2718	chest	3	0	16610	0	Trelane's Lockbox
+2724	chest	3	0	998	0	Sack of Oats
+2734	questgiver	2	0	14260	0	Waterlogged Chest
+2739	chest	3	0	49807	1	Chest of the Black Feather
+2740	chest	3	0	49808	1	Chest of the Raven Claw
+2741	chest	3	0	49809	1	Chest of the Sky
+2742	chest	3	0	49810	1	Chest of Nesting
+2743	chest	3	0	10369	0	Carved Stone Urn
+2744	chest	3	0	11029	0	Giant Clam
+2842	chest	3	0	10643	0	Pillar of Diamond
+2843	chest	3	7	654	0	Battered Chest
+2848	chest	3	0	10644	0	Pillar of Opal
+2849	chest	3	7	655	0	Battered Chest
+2850	chest	3	7	662	0	Solid Chest
+2852	chest	3	7	681	0	Solid Chest
+2855	chest	3	7	686	0	Solid Chest
+2857	chest	3	7	687	0	Solid Chest
+2858	chest	3	0	10830	0	Pillar of Amethyst
+2866	herb	3	0	7020	0	Firebloom
+2867	chest	3	0	11500	0	Excavation Supply Crate
+2868	questgiver	2	0	10750	0	Crumpled Map
+2875	questgiver	2	0	10827	0	Battered Dwarven Skeleton
+2883	chest	3	0	10259	0	Ripe Pumpkin
+2891	chest	3	0	9986	0	Balia'mah Trophy Skulls
+2892	chest	3	0	10135	0	Ziata'jai Trophy Skulls
+2893	chest	3	0	10030	0	Zul'Mamwe Trophy Skulls
+2907	chest	3	0	18632	1	Water Pitcher
+2908	questgiver	2	0	18674	1	Sealed Supply Crate
+2910	chest	3	0	10392	1	Well Stone
+2912	chest	3	0	1003	1	Ambercorn
+2933	questgiver	2	0	10642	0	Seal of the Earth
+3076	chest	3	0	18014	1	Dirt-stained Map
+3189	goober	10	0	12388	1	Attack Plan: Valley of Trials
+3190	goober	10	0	12389	1	Attack Plan: Sen'jin Village
+3192	goober	10	0	12390	1	Attack Plan: Orgrimmar
+3236	chest	3	0	12404	1	Gnomish Toolbox
+3237	chest	3	0	12398	1	Imprisoned Darkspear
+3238	chest	3	0	14688	1	Chen's Empty Keg
+3239	chest	3	0	1746	1	Benedict's Chest
+3240	chest	3	0	10408	1	Taillasher Eggs
+3290	chest	3	0	10414	1	Stolen Supply Sack
+3524	goober	10	0	15687	1	The Demon Seed
+3525	goober	10	0	15700	1	The Altar of Fire
+3640	chest	3	0	127	1	Laden Mushroom
+3642	chest	3	0	13253	1	Kolkars' Booty
+3643	questgiver	2	0	42663	0	Old Footlocker
+3644	goober	10	0	13259	1	Bael Modan Flying Machine
+3646	chest	3	0	13260	1	General Twinbraid's Strongbox
+3658	chest	3	0	281	1	Water Barrel
+3659	chest	3	0	279	0	Barrel of Melon Juice
+3660	chest	3	0	232258	1	Armor Crate
+3661	chest	3	0	232272	1	Weapon Crate
+3662	chest	3	0	299	0	Food Crate
+3685	chest	3	0	13408	1	Silithid Mound
+3689	chest	3	0	186	1	Weapon Crate
+3690	chest	3	0	3194	1	Food Crate
+3691	chest	3	0	1131	1	Food Crate
+3693	chest	3	0	3193	1	Food Crate
+3694	chest	3	0	3176	0	Food Crate
+3695	chest	3	0	197	1	Food Crate
+3702	chest	3	0	199	1	Armor Crate
+3703	chest	3	0	3009	189	Armor Crate
+3704	chest	3	0	3015	189	Weapon Crate
+3705	chest	3	0	304	0	Barrel of Milk
+3706	chest	3	0	3183	0	Barrel of Sweet Nectar
+3707	chest	3	0	156	70	Food Crate
+3714	chest	3	7	100087	1	Alliance Strongbox
+3715	chest	3	7	784	1	Alliance Chest
+3719	chest	3	0	282	1	Food Crate
+3724	herb	3	0	807	1	Peacebloom
+3725	herb	3	0	46655	1	Silverleaf
+3726	herb	3	0	1798	1	Earthroot
+3727	herb	3	0	40460	1	Mageroyal
+3729	herb	3	0	808	1	Briarthorn
+3730	herb	3	0	812	1	Bruiseweed
+3737	goober	10	0	14509	1	Bubbling Fissure
+3740	questgiver	2	0	14532	1	Bubbling Fissure
+3743	chest	3	0	332890	1	Fissure Plant
+3763	ore	3	0	822	1	Copper Vein
+3764	ore	3	0	1516	1	Tin Vein
+3767	chest	3	0	15090	1	Drizzlik's Emporium
+3768	chest	3	0	15099	1	Fragile - Do Not Drop
+3972	questgiver	2	0	13529	1	WANTED
+4072	goober	10	0	15722	1	Main Control Valve
+4096	chest	3	7	29650	0	Alliance Chest
+4141	questgiver	2	0	13167	1	Control Console
+4149	chest	3	7	831	0	Solid Chest
+4166	goober	10	0	13292	1	Alchemical Implements
+4406	chest	3	0	49589	1	Webwood Eggs
+4608	chest	3	0	25593	1	Timberling Sprout
+5619	questgiver	2	0	15735	1	Flawed Power Stone
+5620	questgiver	2	0	15736	1	Flawed Power Stones
+5621	questgiver	2	0	15737	1	Flawed Power Stones
+6751	questgiver	2	0	49689	1	Strange Fruited Plant
+6752	questgiver	2	0	49691	1	Strange Fronded Plant
+6906	goober	10	0	15749	1	Red Raptor Nest
+6907	goober	10	0	15750	1	Blue Raptor Nest
+6908	goober	10	0	15751	1	Yellow Raptor Nest
+7923	questgiver	2	0	49833	1	Denalan's Planter
+9630	chest	3	0	15152	0	Flagongut's Fossil
+10192	chair	7	0	26529	0	Wooden Chair
+10193	chair	7	0	26530	0	Wooden Chair
+10194	chair	7	0	26506	0	Wooden Chair
+10195	chair	7	0	26531	0	Wooden Chair
+10196	chair	7	0	26537	0	Wooden Chair
+10197	chair	7	0	26641	0	Wooden Chair
+10198	chair	7	0	26644	0	Wooden Chair
+10199	chair	7	0	26619	0	Wooden Chair
+10200	chair	7	0	26614	0	Wooden Chair
+10201	chair	7	0	26497	0	Wooden Chair
+10202	chair	7	0	26615	0	Wooden Chair
+10203	chair	7	0	26616	0	Wooden Chair
+10204	chair	7	0	26617	0	Wooden Chair
+10205	chair	7	0	26618	0	Wooden Chair
+10206	chair	7	0	26474	0	Wooden Chair
+10207	chair	7	0	42807	0	Wooden Chair
+10208	chair	7	0	42808	0	Wooden Chair
+10209	chair	7	0	26498	0	Wooden Chair
+10210	chair	7	0	26532	0	Wooden Chair
+10211	chair	7	0	26533	0	Wooden Chair
+10212	chair	7	0	26534	0	Wooden Chair
+10213	chair	7	0	26535	0	Wooden Chair
+10214	chair	7	0	26542	0	Wooden Chair
+10215	chair	7	0	26543	0	Wooden Chair
+10216	chair	7	0	26507	0	Wooden Chair
+10217	chair	7	0	26541	0	Wooden Chair
+10218	chair	7	0	26505	0	Wooden Chair
+10219	chair	7	0	26546	0	Wooden Chair
+10220	chair	7	0	42923	0	Wooden Chair
+10221	chair	7	0	4901	0	Wooden Chair
+10222	chair	7	0	42809	0	Wooden Chair
+10223	chair	7	0	26494	0	Wooden Chair
+10224	chair	7	0	42852	0	Wooden Chair
+11713	chest	3	0	48682	1	Death Cap
+11714	chest	3	0	48672	1	Scaber Stalk
+12144	trap	6	0	48530	1	Twilight Tome
+12654	chest	3	0	25747	1	Mathystra Relic
+12666	questgiver	2	0	48529	1	Twilight Tome
+13359	chest	3	0	331	1	Cat Figurine
+13360	chest	3	0	25746	1	Mathystra Relic
+13872	chest	3	0	25749	1	Mathystra Relic
+13873	chest	3	0	332	1	Cat Figurine
+13891	herb	3	0	235	1	Serpentbloom
+13949	chest	3	0	32614	48	Pitted Iron Chest
+13965	door	0	0	30533	36	Factory Door
+16393	goober	10	0	48544	1	Ancient Flame
+16397	door	0	0	30534	36	Iron Clad Door
+16398	goober	10	0	26205	36	Defias Cannon
+16399	door	0	0	26182	36	Foundry Door
+16400	door	0	0	26185	36	Mast Room Door
+17153	door	0	0	26183	36	Heavy Door
+17154	door	0	0	26184	36	Heavy Door
+17155	chest	3	0	26203	36	Defias Gunpowder
+17156	button	1	0	12148	0	Door Lever
+17157	button	1	0	6944	0	Door Lever
+17182	questgiver	2	0	48557	1	Buzzbox 827
+17183	questgiver	2	0	48656	1	Buzzbox 411
+17184	questgiver	2	0	48698	1	Buzzbox 323
+17185	questgiver	2	0	48538	1	Buzzbox 525
+17188	goober	10	0	48600	1	The Lay of Ameth'Aran
+17189	goober	10	0	48543	1	The Fall of Ameth'Aran
+17249	chair	7	0	26557	0	Wooden Chair
+17250	chair	7	0	30535	0	Wooden Chair
+17251	chair	7	0	30691	0	Wooden Chair
+17252	chair	7	0	26500	0	Wooden Chair
+17253	chair	7	0	42813	0	Wooden Chair
+17254	chair	7	0	42814	0	Wooden Chair
+17255	chair	7	0	26496	0	Wooden Chair
+17256	chair	7	0	42815	0	Wooden Chair
+17257	chair	7	0	42816	0	Wooden Chair
+17258	chair	7	0	26499	0	Wooden Chair
+17259	chair	7	0	42811	0	Wooden Chair
+17260	chair	7	0	42812	0	Wooden Chair
+17261	chair	7	0	26308	0	Wooden Chair
+17262	chair	7	0	26307	0	Wooden Chair
+17263	chair	7	0	26671	0	Wooden Chair
+17264	chair	7	0	26669	0	Wooden Chair
+17265	chair	7	0	26682	0	Wooden Chair
+17266	chair	7	0	26555	0	Wooden Chair
+17267	chair	7	0	26681	0	Wooden Chair
+17268	chair	7	0	26305	0	Wooden Chair
+17269	chair	7	0	26306	0	Wooden Chair
+17270	chair	7	0	30795	0	Wooden Chair
+17271	chair	7	0	17423	0	Wooden Chair
+17272	chair	7	0	17425	0	Wooden Chair
+17273	chair	7	0	17427	0	Wooden Chair
+17274	chair	7	0	26515	0	Wooden Chair
+17275	chair	7	0	26556	0	Wooden Chair
+17276	chair	7	0	26514	0	Wooden Chair
+17277	chair	7	0	30932	0	Wooden Chair
+17278	chair	7	0	35451	0	Wooden Chair
+17279	chair	7	0	30057	0	Wooden Chair
+17280	chair	7	0	30186	0	Wooden Chair
+17281	chair	7	0	26504	0	Wooden Chair
+17282	chest	3	0	1005	1	Plant Bundle
+17783	chest	3	0	47988	1	Ancient Statuette
+18036	chest	3	0	47982	1	Bottle of Disease
+18895	door	0	0	20835	33	Courtyard Door
+18899	button	1	0	32480	33	Lever
+18900	button	1	0	32442	33	Lever
+18901	button	1	0	34006	33	Lever
+18934	door	0	0	32445	33	Cell Door
+18935	door	0	0	32446	33	Cell Door
+18936	door	0	0	33219	33	Cell Door
+18971	door	0	0	33241	33	Arugal's Lair
+18972	door	0	0	33785	33	Sorcerer's Gate
+18973	goober	10	0	32447	33	Arugal's Focus
+19015	chest	3	0	47874	1	Elune's Tear
+19016	chest	3	0	47882	1	Stardust Covered Bush
+19017	chest	3	0	850	0	Giant Clam
+19018	chest	3	0	852	0	Giant Clam
+19019	chest	3	0	128	36	Box of Assorted Parts
+19020	chest	3	0	13303	1	Box of Assorted Parts
+19022	chest	3	0	47905	1	Worn Chest
+19024	questgiver	2	0	47907	1	Hidden Shrine
+19027	goober	10	0	47911	1	Tome of Mel'Thandris
+19030	goober	10	0	15745	0	Mound of Dirt
+19283	chest	3	0	32236	189	Compendium of the Fallen
+19284	chest	3	0	15008	189	Mythology of the Titans
+19534	goober	10	0	133	0	Anton's Letter of Commendation
+19535	trap	6	0	335	1	Serpentbloom
+19541	chest	3	0	180	1	Deepmoss Eggs
+19542	chest	3	0	182	1	Deepmoss Eggs
+19543	trap	6	0	184	1	Deepmoss Eggs trap
+19547	door	0	0	47440	1	Venture Co. Explosives Wagon
+19590	trap	6	0	47591	1	Venture Co. Wagon Trap
+19595	chest	3	0	47598	1	Gatekeeper's Hold
+19596	chest	3	0	47599	1	Sleepers' Cache
+19597	chest	3	0	47600	1	Druids' Cache
+19598	chest	3	0	47602	1	Barrow Cache
+19599	questgiver	2	0	47604	1	Talon Den Hoard
+19602	chest	3	0	47606	1	Venture Co. Engineering Plans
+19603	chest	3	0	47607	1	Venture Co. Documents
+19861	chest	3	0	16961	1	Henrig Lonebrow's Journal
+19868	chest	3	0	362150	1	Rocket Car Rubble
+19869	chest	3	0	362254	1	Rocket Car Rubble
+19870	chest	3	0	362358	1	Rocket Car Rubble
+19871	chest	3	0	362462	1	Rocket Car Rubble
+19872	chest	3	0	362566	1	Rocket Car Rubble
+19873	chest	3	0	362670	1	Rocket Car Rubble
+19877	chest	3	0	49805	1	Velinde's Locker
+19878	goober	10	0	20837	1	Parts Crate
+19879	goober	10	0	48036	1	Red Soulgem
+19901	goober	10	0	48106	1	Circle of Imprisonment
+19903	ore	3	0	21110	70	Indurium Mineral Vein
+19904	chest	3	0	40742	1	Mok'Morokk's Snuff
+19905	chest	3	0	40743	1	Mok'Morokk's Grog
+19906	chest	3	0	40748	1	Mok'Morokk's Strongbox
+20351	goober	10	0	47993	1	Blue Soulgem
+20352	goober	10	0	47994	1	Circle of Imprisonment
+20359	goober	10	0	13656	1	Egg of Onyxia
+20447	goober	10	0	17206	1	Harpy Foodstuffs
+20691	chest	3	0	11013	0	Cozzle's Footlocker
+20725	chest	3	0	48176	1	The Legacy of the Aspects
+20726	chest	3	0	11901	189	Beginnings of the Undead Threat
+20727	chest	3	0	6667	1	Gizmorium Shipping Crate
+20737	goober	10	0	20	1	Keenly Disguised Barrel
+20805	questgiver	2	0	13621	1	Rizzle's Unguarded Plans
+20807	chest	3	0	13295	1	Ancient Brazier
+20899	door	0	0	47617	1	Venture Co. Explosives Wagon
+20920	chest	3	0	10419	47	Blueleaf Tuber
+20923	questgiver	2	0	27002	0	Stone of Remembrance
+20925	chest	3	0	6083	1	Captain's Footlocker
+20985	questgiver	2	0	6433	1	Loose Dirt
+20992	questgiver	2	0	6821	1	Black Shield
+21015	questgiver	2	0	56001	1	Hoofprints
+21016	questgiver	2	0	56002	1	Hoofprints
+21042	questgiver	2	0	6376	1	Theramore Guard Badge
+21052	chest	3	0	18541	0	Defias Strongbox
+21099	door	0	0	35698	47	ward
+21117	door	0	0	32682	48	Portal of Aku'Mai
+21118	button	1	0	32930	48	Fire of Aku'mai
+21119	button	1	0	32932	48	Fire of Aku'mai
+21120	button	1	0	32933	48	Fire of Aku'mai
+21121	button	1	0	32931	48	Fire of Aku'mai
+21277	chest	3	0	13051	1	Crate with Holes
+21530	chest	3	0	13041	1	Snufflenose Owner's Manual
+22234	goober	10	0	6992	1	Signal Torch
+22245	chest	3	0	32575	1	Sack of Meat
+22246	chest	3	0	10443	1	Tear of Theradras
+22248	chair	7	0	30716	0	Merchant Chair
+22250	chair	7	0	31317	0	Wooden Seat
+22251	chair	7	0	31324	0	Wooden Seat
+22253	chair	7	0	30722	0	Head Chair
+22254	chair	7	0	30757	0	Merchant Chair
+22255	chair	7	0	31300	0	Merchant Chair
+22257	chair	7	0	31328	0	War Room Chair
+22258	chair	7	0	31329	0	War Room Chair
+22259	chair	7	0	31321	0	War Room Chair
+22260	chair	7	0	31323	0	War Room Chair
+22261	chair	7	0	30146	0	War Room Chair
+22262	chair	7	0	31316	0	War Room Chair
+22530	chair	7	0	14759	0	Wooden Chair
+22531	chair	7	0	14761	0	Wooden Chair
+22533	chair	7	0	14760	0	Wooden Chair
+22534	chair	7	0	14758	0	Wooden Chair
+22535	chair	7	0	18506	0	Wooden Chair
+22536	chair	7	0	18500	0	Wooden Chair
+22537	chair	7	0	18501	0	Wooden Chair
+22538	chair	7	0	18508	0	Wooden Chair
+22540	chair	7	0	42521	0	Wooden Chair
+22541	chair	7	0	42522	0	Wooden Chair
+22543	chair	7	0	42523	0	Wooden Chair
+22544	chair	7	0	42524	0	Wooden Chair
+22545	chair	7	0	18814	0	Wooden Chair
+22546	chair	7	0	18818	0	Wooden Chair
+22547	chair	7	0	18819	0	Wooden Chair
+22549	chair	7	0	18826	0	Wooden Chair
+22550	chest	3	0	30740	0	Draenethyst Crystals
+22569	chair	7	0	34107	0	Wooden Chair
+22576	chair	7	0	34128	0	Wooden Chair
+22577	chair	7	0	34131	0	Wooden Chair
+22578	chair	7	0	14176	0	Wooden Chair
+22579	chair	7	0	14177	0	Wooden Chair
+22580	chair	7	0	14178	0	Wooden Chair
+22581	chair	7	0	14179	0	Wooden Chair
+22582	chair	7	0	14180	0	Wooden Chair
+22587	chair	7	0	14517	0	Wooden Chair
+22588	chair	7	0	14529	0	Wooden Chair
+22589	chair	7	0	14919	0	Wooden Chair
+22590	chair	7	0	14801	0	High Back Chair
+22591	chair	7	0	14807	0	High Back Chair
+22592	chair	7	0	14802	0	High Back Chair
+22593	chair	7	0	14803	0	High Back Chair
+22594	chair	7	0	14914	0	High Back Chair
+22595	chair	7	0	14961	0	Wooden Chair
+22598	chair	7	0	14810	0	Wooden Chair
+22599	chair	7	0	14965	0	Wooden Chair
+22600	chair	7	0	14804	0	Wooden Chair
+22622	chair	7	0	26980	0	Wooden Chair
+22623	chair	7	0	26981	0	Wooden Chair
+22638	chair	7	0	26982	0	Wooden Chair
+22639	chair	7	0	45385	0	Wooden Chair
+22647	chair	7	0	45383	0	Wooden Chair
+22648	chair	7	0	45384	0	Wooden Chair
+22649	chair	7	0	30135	0	Wooden Chair
+22650	chair	7	0	30137	0	Wooden Chair
+22651	chair	7	0	30138	0	Wooden Chair
+22652	chair	7	0	30136	0	Wooden Chair
+22654	chair	7	0	30133	0	Wooden Chair
+22658	chair	7	0	30134	0	Wooden Chair
+22659	chair	7	0	42536	0	High Back Chair
+22660	chair	7	0	42531	0	High Back Chair
+22661	chair	7	0	42532	0	High Back Chair
+22662	chair	7	0	42539	0	High Back Chair
+22664	chair	7	0	30132	0	Wooden Chair
+22665	chair	7	0	42529	0	Wooden Chair
+22666	chair	7	0	42538	0	Wooden Chair
+22667	chair	7	0	42530	0	Wooden Chair
+22668	chair	7	0	42537	0	Wooden Chair
+22684	chair	7	0	18644	0	Wooden Chair
+22685	chair	7	0	18645	0	Wooden Chair
+22706	goober	10	0	14073	0	Faustin's Alchemy Set
+22719	chair	7	0	34247	0	Wooden Chair
+22727	chair	7	0	34231	0	Wooden Chair
+22732	chair	7	0	14573	0	Wooden Chair
+22733	chair	7	0	14537	0	Wooden Chair
+22734	chair	7	0	34243	0	Wooden Chair
+22735	chair	7	0	14538	0	Wooden Chair
+22736	chair	7	0	34234	0	High Back Chair
+22737	chair	7	0	14634	0	High Back Chair
+22738	chair	7	0	14584	0	High Back Chair
+22739	chair	7	0	14585	0	Wooden Chair
+22740	chair	7	0	14589	0	Wooden Chair
+22741	chair	7	0	34232	0	Wooden Chair
+22742	chair	7	0	14591	0	Wooden Chair
+22743	chair	7	0	14583	0	Wooden Chair
+22744	chair	7	0	34237	0	Wooden Chair
+22745	chair	7	0	14576	0	Wooden Chair
+22746	chair	7	0	14586	0	Wooden Chair
+22747	chair	7	0	14635	0	Wooden Chair
+22748	chair	7	0	14636	0	Wooden Chair
+22749	chair	7	0	14577	0	Wooden Chair
+22750	chair	7	0	14539	0	Wooden Chair
+22751	chair	7	0	34250	0	Wooden Chair
+22752	chair	7	0	14590	0	Wooden Chair
+22753	chair	7	0	14578	0	High Back Chair
+22754	chair	7	0	34224	0	High Back Chair
+22755	chair	7	0	34244	0	High Back Chair
+22783	chair	7	0	7778	1	Wooden Chair
+22803	chair	7	0	7679	1	Wooden Chair
+22804	chair	7	0	7786	1	Wooden Chair
+22806	chair	7	0	7681	1	Wooden Chair
+22811	chair	7	0	7686	1	Wooden Chair
+22812	chair	7	0	7796	1	Wooden Chair
+22813	chair	7	0	7779	1	Wooden Chair
+22854	chair	7	0	42545	0	Wooden Chair
+22855	chair	7	0	42546	0	Wooden Chair
+22856	chair	7	0	42547	0	Wooden Chair
+22858	chair	7	0	42562	0	Wooden Chair
+22860	chair	7	0	42548	0	High Back Chair
+22864	chair	7	0	42553	0	Wooden Chair
+22865	chair	7	0	42556	0	Wooden Chair
+22879	chair	7	0	42544	0	High Back Chair
+22880	chair	7	0	42561	0	High Back Chair
+22904	chair	7	0	18851	0	Wooden Chair
+22908	chair	7	0	18835	0	Wooden Chair
+22909	chair	7	0	18836	0	High Back Chair
+22910	chair	7	0	18856	0	High Back Chair
+22915	chair	7	0	18844	0	Wooden Chair
+22916	chair	7	0	18845	0	Wooden Chair
+22917	chair	7	0	18862	0	Wooden Chair
+22918	chair	7	0	18860	0	Wooden Chair
+22919	chair	7	0	18861	0	Wooden Chair
+22920	chair	7	0	18846	0	Wooden Chair
+22921	chair	7	0	18847	0	Wooden Chair
+22922	chair	7	0	18863	0	Wooden Chair
+22923	chair	7	0	18848	0	Wooden Chair
+22924	chair	7	0	18852	0	Wooden Chair
+22925	chair	7	0	18853	0	Wooden Chair
+22926	chair	7	0	18849	0	Wooden Chair
+22927	chair	7	0	18850	0	High Back Chair
+23013	chair	7	0	8778	1	Wooden Chair
+23014	chair	7	0	8772	1	Wooden Chair
+23015	chair	7	0	8776	1	Wooden Chair
+23016	chair	7	0	7637	1	Wooden Chair
+23017	chair	7	0	7651	1	Wooden Chair
+23018	chair	7	0	7639	1	Wooden Chair
+24388	chair	7	0	26310	0	Stone Bench
+24389	chair	7	0	26622	0	Stone Bench
+24390	chair	7	0	13892	0	Highback Chair
+24391	chair	7	0	13893	0	Highback Chair
+24392	chair	7	0	13928	0	Stone Bench
+24393	chair	7	0	26623	0	Stone Bench
+24394	chair	7	0	13927	0	Stone Bench
+24395	chair	7	0	26624	0	Stone Bench
+24396	chair	7	0	26625	0	Stone Bench
+24398	chair	7	0	26626	0	Stone Bench
+24399	chair	7	0	26629	0	Stone Bench
+24400	chair	7	0	13930	0	Stone Bench
+24401	chair	7	0	26627	0	Stone Bench
+24402	chair	7	0	13852	0	Stone Bench
+24403	chair	7	0	13853	0	Stone Bench
+24404	chair	7	0	11129	0	Wooden Chair
+24405	chair	7	0	13854	0	Stone Bench
+24406	chair	7	0	13855	0	Stone Bench
+24407	chair	7	0	13856	0	Stone Bench
+24408	chair	7	0	13857	0	Stone Bench
+24409	chair	7	0	13866	0	Stone Bench
+24410	chair	7	0	13867	0	Stone Bench
+24411	chair	7	0	13858	0	Stone Bench
+24412	chair	7	0	13859	0	Stone Bench
+24413	chair	7	0	13933	0	Stone Bench
+24414	chair	7	0	13860	0	Stone Bench
+24415	chair	7	0	13861	0	Stone Bench
+24416	chair	7	0	13862	0	Stone Bench
+24417	chair	7	0	13863	0	Stone Bench
+24418	chair	7	0	11108	0	Wooden Chair
+24419	chair	7	0	11080	0	Wooden Chair
+24420	chair	7	0	11081	0	Wooden Chair
+24421	chair	7	0	11082	0	Wooden Chair
+24422	chair	7	0	42800	0	Wooden Chair
+24423	chair	7	0	11130	0	Wooden Chair
+24424	chair	7	0	11110	0	Wooden Chair
+24425	chair	7	0	42801	0	Wooden Chair
+24426	chair	7	0	42802	0	Wooden Chair
+24427	chair	7	0	42803	0	Wooden Chair
+24428	chair	7	0	11131	0	Wooden Chair
+24429	chair	7	0	42793	0	Wooden Chair
+24430	chair	7	0	42794	0	Wooden Chair
+24431	chair	7	0	42795	0	Wooden Chair
+24432	chair	7	0	42796	0	Wooden Chair
+24433	chair	7	0	42797	0	Wooden Chair
+24434	chair	7	0	42798	0	Wooden Chair
+24435	chair	7	0	497	0	Wooden Chair
+24436	chair	7	0	11116	0	Wooden Chair
+24437	chair	7	0	13391	0	Wooden Chair
+24438	chair	7	0	505	0	Wooden Chair
+24439	chair	7	0	42799	0	Wooden Chair
+24440	chair	7	0	511	0	Wooden Chair
+24441	chair	7	0	30706	0	Wooden Chair
+24442	chair	7	0	521	0	Wooden Chair
+24443	chair	7	0	30708	0	Wooden Chair
+24444	chair	7	0	30709	0	Wooden Chair
+24445	chair	7	0	42810	0	Wooden Chair
+24446	chair	7	0	11117	0	Wooden Chair
+24447	chair	7	0	30711	0	Wooden Chair
+24448	chair	7	0	533	0	Wooden Chair
+24449	chair	7	0	536	0	Wooden Chair
+24450	chair	7	0	537	0	Wooden Chair
+24451	chair	7	0	13929	0	Stone Bench
+24452	chair	7	0	13851	0	Stone Bench
+24453	chair	7	0	13922	0	Stone Bench
+24454	chair	7	0	542	0	Wooden Chair
+24455	chair	7	0	11118	0	Wooden Chair
+24456	chair	7	0	546	0	Wooden Chair
+24457	chair	7	0	549	0	Wooden Chair
+24458	chair	7	0	42820	0	Wooden Chair
+24459	chair	7	0	42817	0	Wooden Chair
+24460	chair	7	0	13831	0	Stone Bench
+24461	chair	7	0	13924	0	Stone Bench
+24462	chair	7	0	13832	0	Stone Bench
+24463	chair	7	0	13833	0	Stone Bench
+24464	chair	7	0	13834	0	Stone Bench
+24465	chair	7	0	13864	0	Stone Bench
+24466	chair	7	0	42865	0	Stone Bench
+24467	chair	7	0	42863	0	Stone Bench
+24468	chair	7	0	42848	0	Wooden Chair
+24469	chair	7	0	26406	0	Wooden Chair
+24470	chair	7	0	26408	0	Wooden Chair
+24471	chair	7	0	42849	0	Wooden Chair
+24472	chair	7	0	11100	0	Wooden Chair
+24473	chair	7	0	42850	0	Wooden Chair
+24474	chair	7	0	42821	0	Wooden Chair
+24475	chair	7	0	42822	0	Wooden Chair
+24476	chair	7	0	42823	0	Wooden Chair
+24477	chair	7	0	42824	0	Wooden Chair
+24478	chair	7	0	42825	0	Wooden Chair
+24479	chair	7	0	26485	0	Wooden Chair
+24480	chair	7	0	26582	0	Wooden Chair
+24481	chair	7	0	13393	0	Wooden Chair
+24482	chair	7	0	42826	0	Wooden Chair
+24483	chair	7	0	11101	0	Wooden Chair
+24484	chair	7	0	42827	0	Wooden Chair
+24485	chair	7	0	42828	0	Wooden Chair
+24486	chair	7	0	26300	0	Wooden Chair
+24487	chair	7	0	26301	0	Wooden Chair
+24488	chair	7	0	26302	0	Wooden Chair
+24489	chair	7	0	26303	0	Wooden Chair
+24490	chair	7	0	26315	0	Wooden Chair
+24491	chair	7	0	11119	0	Wooden Chair
+24492	chair	7	0	26311	0	Wooden Chair
+24493	chair	7	0	26399	0	Wooden Chair
+24494	chair	7	0	13817	0	Stone Bench
+24495	chair	7	0	13818	0	Stone Bench
+24496	chair	7	0	26298	0	Stone Bench
+24497	chair	7	0	13932	0	Stone Bench
+24498	chair	7	0	26293	0	Stone Bench
+24499	chair	7	0	13923	0	Stone Bench
+24500	chair	7	0	26391	0	Wooden Chair
+24501	chair	7	0	26394	0	Wooden Chair
+24502	chair	7	0	26392	0	Wooden Chair
+24503	chair	7	0	26393	0	Wooden Chair
+24504	chair	7	0	26397	0	Wooden Chair
+24505	chair	7	0	26398	0	Wooden Chair
+24506	chair	7	0	13424	0	Wooden Chair
+24507	chair	7	0	26475	0	Wooden Chair
+24508	chair	7	0	26476	0	Wooden Chair
+24509	chair	7	0	42804	0	Wooden Chair
+24510	chair	7	0	26395	0	Wooden Chair
+24511	chair	7	0	26396	0	Wooden Chair
+24512	chair	7	0	26525	0	Wooden Chair
+24513	chair	7	0	26526	0	Wooden Chair
+24514	chair	7	0	26527	0	Wooden Chair
+24515	chair	7	0	26536	0	Wooden Chair
+24516	chair	7	0	26473	0	Wooden Chair
+24517	chair	7	0	26472	0	Wooden Chair
+24518	chair	7	0	26544	0	Wooden Chair
+24519	chair	7	0	26538	0	Highback Chair
+24520	chair	7	0	26528	0	Highback Chair
+24521	chair	7	0	13909	0	Highback Chair
+24522	chair	7	0	13868	0	Highback Chair
+24523	chair	7	0	13869	0	Highback Chair
+24524	chair	7	0	13870	0	Highback Chair
+24525	chair	7	0	13921	0	Highback Chair
+24526	chair	7	0	13876	0	Highback Chair
+24527	chair	7	0	13871	0	Highback Chair
+24528	chair	7	0	26316	0	Stone Bench
+24529	chair	7	0	26294	0	Stone Bench
+24530	chair	7	0	26295	0	Stone Bench
+24531	chair	7	0	26296	0	Stone Bench
+24532	chair	7	0	26678	0	Stone Bench
+24533	chair	7	0	26680	0	Stone Bench
+24534	chair	7	0	26668	0	Stone Bench
+24535	chair	7	0	13926	0	Stone Bench
+24536	chair	7	0	26670	0	Stone Bench
+24537	chair	7	0	26672	0	Stone Bench
+24538	chair	7	0	26490	0	Wooden Bench
+24539	chair	7	0	26491	0	Wooden Bench
+24540	chair	7	0	13936	0	Wooden Bench
+24541	chair	7	0	26501	0	Wooden Bench
+24542	chair	7	0	26492	0	Wooden Bench
+24543	chair	7	0	26511	0	Wooden Bench
+24544	chair	7	0	26488	0	Wooden Bench
+24545	chair	7	0	26489	0	Wooden Bench
+24546	chair	7	0	26487	0	Wooden Bench
+24547	chair	7	0	26484	0	Wooden Bench
+24548	chair	7	0	26479	0	Wooden Bench
+24549	chair	7	0	13943	0	Wooden Bench
+24550	chair	7	0	26502	0	Wooden Bench
+24551	chair	7	0	26480	0	Wooden Bench
+24552	chair	7	0	26495	0	Wooden Bench
+24553	chair	7	0	13945	0	Wooden Bench
+24554	chair	7	0	13946	0	Wooden Bench
+24555	chair	7	0	26509	0	Wooden Bench
+24556	chair	7	0	26510	0	Wooden Bench
+24557	chair	7	0	13910	0	Highback Chair
+24558	chair	7	0	13872	0	Highback Chair
+24559	chair	7	0	13873	0	Highback Chair
+24560	chair	7	0	13874	0	Highback Chair
+24561	chair	7	0	13875	0	Highback Chair
+24562	chair	7	0	26481	0	Highback Chair
+24563	chair	7	0	26482	0	Highback Chair
+24564	chair	7	0	26483	0	Highback Chair
+24565	chair	7	0	13918	0	Highback Chair
+24566	chair	7	0	26503	0	Highback Chair
+24567	chair	7	0	13898	0	Highback Chair
+24568	chair	7	0	13953	0	Highback Chair
+24569	chair	7	0	13908	0	Highback Chair
+24570	chair	7	0	13899	0	Highback Chair
+24571	chair	7	0	13900	0	Highback Chair
+24572	chair	7	0	13901	0	Highback Chair
+24573	chair	7	0	13902	0	Highback Chair
+24574	chair	7	0	13911	0	Highback Chair
+24575	chair	7	0	13919	0	Highback Chair
+24576	chair	7	0	13903	0	Highback Chair
+24577	chair	7	0	13877	0	Highback Chair
+24578	chair	7	0	13913	0	Highback Chair
+24579	chair	7	0	13878	0	Highback Chair
+24580	chair	7	0	13912	0	Highback Chair
+24581	chair	7	0	13879	0	Highback Chair
+24582	chair	7	0	13880	0	Highback Chair
+24583	chair	7	0	13881	0	Highback Chair
+24584	chair	7	0	13882	0	Highback Chair
+24585	chair	7	0	13883	0	Highback Chair
+24586	chair	7	0	13884	0	Highback Chair
+24587	chair	7	0	13917	0	Highback Chair
+24588	chair	7	0	13907	0	Highback Chair
+24589	chair	7	0	13920	0	Highback Chair
+24590	chair	7	0	13885	0	Highback Chair
+24591	chair	7	0	13886	0	Highback Chair
+24592	chair	7	0	13887	0	Highback Chair
+24593	chair	7	0	13888	0	Highback Chair
+24594	chair	7	0	13889	0	Highback Chair
+24595	chair	7	0	13890	0	Highback Chair
+24596	chair	7	0	13891	0	Highback Chair
+24597	chair	7	0	11107	0	Wooden Chair
+24598	chair	7	0	42818	0	Wooden Chair
+24599	chair	7	0	42819	0	Wooden Chair
+24600	chair	7	0	26508	0	Wooden Chair
+24601	chair	7	0	26471	0	Wooden Chair
+24602	chair	7	0	42829	0	Wooden Chair
+24603	chair	7	0	11102	0	Wooden Chair
+24604	chair	7	0	11103	0	Wooden Chair
+24605	chair	7	0	42830	0	Wooden Chair
+24606	chair	7	0	26477	0	Wooden Chair
+24607	chair	7	0	26470	0	Wooden Chair
+24608	chair	7	0	42831	0	Wooden Chair
+24609	chair	7	0	13904	0	Highback Chair
+24610	chair	7	0	13905	0	Highback Chair
+24611	chair	7	0	42864	0	Stone Bench
+24612	chair	7	0	13843	0	Stone Bench
+24613	chair	7	0	13954	0	Stone Bench
+24614	chair	7	0	13844	0	Stone Bench
+24615	chair	7	0	13845	0	Stone Bench
+24616	chair	7	0	26631	0	Stone Bench
+24617	chair	7	0	13847	0	Stone Bench
+24618	chair	7	0	13848	0	Stone Bench
+24619	chair	7	0	13849	0	Stone Bench
+24620	chair	7	0	13850	0	Stone Bench
+24621	chair	7	0	13931	0	Stone Bench
+24622	chair	7	0	13925	0	Stone Bench
+24623	chair	7	0	42842	0	Wooden Chair
+24624	chair	7	0	42843	0	Wooden Chair
+24625	chair	7	0	42844	0	Wooden Chair
+24626	chair	7	0	42845	0	Wooden Chair
+24627	chair	7	0	26486	0	Wooden Chair
+24628	chair	7	0	42846	0	Wooden Chair
+24629	chair	7	0	42847	0	Wooden Chair
+24630	chair	7	0	42832	0	Wooden Chair
+24631	chair	7	0	26276	0	Wooden Chair
+24632	chair	7	0	26270	0	Wooden Chair
+24633	chair	7	0	26304	0	Wooden Chair
+24634	chair	7	0	26314	0	Wooden Chair
+24635	chair	7	0	13957	0	Wooden Chair
+24636	chair	7	0	13958	0	Wooden Chair
+24637	chair	7	0	11115	0	Wooden Chair
+24638	chair	7	0	13959	0	Wooden Chair
+24639	chair	7	0	13960	0	Wooden Chair
+24640	chair	7	0	13955	0	Wooden Chair
+24641	chair	7	0	13956	0	Wooden Chair
+24642	chair	7	0	13961	0	Wooden Chair
+24643	chair	7	0	13962	0	Wooden Chair
+24644	chair	7	0	11074	0	Wooden Chair
+24645	chair	7	0	11127	0	Wooden Chair
+24646	chair	7	0	11075	0	Wooden Chair
+24647	chair	7	0	11083	0	Wooden Chair
+24648	chair	7	0	11084	0	Wooden Chair
+24649	chair	7	0	11085	0	Wooden Chair
+24650	chair	7	0	11076	0	Wooden Chair
+24651	chair	7	0	11086	0	Wooden Chair
+24652	chair	7	0	11087	0	Wooden Chair
+24653	chair	7	0	26653	0	Wooden Chair
+24654	chair	7	0	26654	0	Wooden Chair
+24655	chair	7	0	11112	0	Wooden Chair
+24656	chair	7	0	11128	0	Wooden Chair
+24657	chair	7	0	13906	0	Highback Chair
+24658	chair	7	0	13916	0	Highback Chair
+24659	chair	7	0	11077	0	Wooden Chair
+24660	chair	7	0	11078	0	Wooden Chair
+24661	chair	7	0	11079	0	Wooden Chair
+24662	chair	7	0	11109	0	Wooden Chair
+24663	chair	7	0	42833	0	Wooden Chair
+24664	chair	7	0	11104	0	Wooden Chair
+24665	chair	7	0	42834	0	Wooden Chair
+24666	chair	7	0	42851	0	Wooden Chair
+24667	chair	7	0	42835	0	Wooden Chair
+24668	chair	7	0	42836	0	Wooden Chair
+24669	chair	7	0	42837	0	Wooden Chair
+24670	chair	7	0	42838	0	Wooden Chair
+24671	chair	7	0	42839	0	Wooden Chair
+24672	chair	7	0	11105	0	Wooden Chair
+24673	chair	7	0	42840	0	Wooden Chair
+24674	chair	7	0	42841	0	Wooden Chair
+24675	chair	7	0	11039	0	Wooden Chair
+24676	chair	7	0	11040	0	Wooden Chair
+24677	chair	7	0	11041	0	Wooden Chair
+24678	chair	7	0	11042	0	Wooden Chair
+24679	chair	7	0	11043	0	Wooden Chair
+24680	chair	7	0	11106	0	Wooden Chair
+24681	chair	7	0	11044	0	Wooden Chair
+24682	chair	7	0	11045	0	Wooden Chair
+24683	chair	7	0	11046	0	Wooden Chair
+24684	chair	7	0	11047	0	Wooden Chair
+24685	chair	7	0	11048	0	Wooden Chair
+24686	chair	7	0	26655	0	Wooden Chair
+24687	chair	7	0	26656	0	Wooden Chair
+24688	chair	7	0	11111	0	Wooden Chair
+24689	chair	7	0	11049	0	Wooden Chair
+24690	chair	7	0	11050	0	Wooden Chair
+24691	chair	7	0	11051	0	Wooden Chair
+24692	chair	7	0	11113	0	Wooden Chair
+24693	chair	7	0	11052	0	Wooden Chair
+24694	chair	7	0	11132	0	Wooden Chair
+24695	chair	7	0	11053	0	Wooden Chair
+24696	chair	7	0	11054	0	Wooden Chair
+24697	chair	7	0	11055	0	Wooden Chair
+24698	chair	7	0	11056	0	Wooden Chair
+24699	chair	7	0	11057	0	Wooden Chair
+24700	chair	7	0	11058	0	Wooden Chair
+24701	chair	7	0	11059	0	Wooden Chair
+24702	chair	7	0	11060	0	Wooden Chair
+24703	chair	7	0	11061	0	Wooden Chair
+24704	chair	7	0	11062	0	Wooden Chair
+24705	chair	7	0	11063	0	Wooden Chair
+24706	chair	7	0	11114	0	Wooden Chair
+24776	questgiver	2	0	33401	0	Yuriv's Tombstone
+24798	chest	3	0	25755	0	Sundried Driftwood
+26449	goober	10	0	1023	0	Recombobulator
+28024	chest	3	0	29362	0	Caravan Chest
+28048	chair	7	0	10685	0	Wooden Chair
+28049	chair	7	0	10686	0	Wooden Chair
+28050	chair	7	0	10710	0	Wooden Chair
+28051	chair	7	0	10711	0	Wooden Chair
+28052	chair	7	0	10716	0	Wooden Chair
+28053	chair	7	0	10712	0	Wooden Chair
+28054	chair	7	0	10717	0	Wooden Chair
+28055	chair	7	0	10719	0	Wooden Chair
+28056	chair	7	0	10730	0	Wooden Chair
+28069	chair	7	0	11849	0	Wooden Chair
+28070	chair	7	0	11857	0	Wooden Chair
+28071	chair	7	0	11850	0	Wooden Chair
+28072	chair	7	0	11851	0	Wooden Chair
+28073	chair	7	0	11854	0	Wooden Chair
+28074	chair	7	0	11858	0	Wooden Chair
+28075	chair	7	0	11855	0	Wooden Chair
+28603	chair	7	0	1029	0	Wooden Chair
+28604	chest	3	0	1050	0	Scattered Crate
+28605	chair	7	0	10692	0	Wooden Chair
+28606	chair	7	0	10689	0	Wooden Chair
+28607	chair	7	0	10690	0	Wooden Chair
+28608	chair	7	0	10735	0	Wooden Chair
+28609	chair	7	0	10736	0	Wooden Chair
+28610	chair	7	0	10866	0	Wooden Chair
+28611	chair	7	0	10865	0	Dwarven High Back Chair
+28612	chair	7	0	10867	0	Dwarven High Back Chair
+28613	chair	7	0	10741	0	Wooden Chair
+29152	chair	7	0	11861	0	Wooden Chair
+29154	chair	7	0	11862	0	Wooden Chair
+29155	chair	7	0	11863	0	Wooden Chair
+29740	chair	7	0	10915	0	Wooden Chair
+29741	chair	7	0	965	0	Wooden Chair
+29742	chair	7	0	966	0	Wooden Chair
+29743	chair	7	0	968	0	Wooden Chair
+29744	chair	7	0	971	0	Wooden Chair
+29745	chair	7	0	972	0	Wooden Chair
+29746	chair	7	0	973	0	Wooden Chair
+29747	chair	7	0	974	0	Wooden Chair
+29748	chair	7	0	10916	0	Wooden Chair
+29749	chair	7	0	10941	0	Wooden Chair
+29750	chair	7	0	10910	0	Wooden Chair
+29751	chair	7	0	10939	0	Wooden Chair
+29752	chair	7	0	10944	0	Wooden Chair
+29753	chair	7	0	10912	0	Wooden Chair
+29754	chair	7	0	10913	0	Wooden Chair
+29755	chair	7	0	10940	0	Wooden Chair
+29756	chair	7	0	10945	0	Wooden Chair
+29757	chair	7	0	10914	0	Wooden Chair
+29758	chair	7	0	10943	0	Wooden Chair
+29759	chair	7	0	11836	0	Wooden Chair
+29760	chair	7	0	11837	0	Wooden Chair
+29761	chair	7	0	11835	0	Wooden Chair
+29762	chair	7	0	11847	0	Wooden Chair
+29763	chair	7	0	11845	0	Wooden Chair
+29764	chair	7	0	11843	0	Wooden Chair
+29765	chair	7	0	11846	0	Wooden Chair
+29766	chair	7	0	12017	0	Wooden Chair
+29767	chair	7	0	12018	0	Wooden Chair
+29768	chair	7	0	12023	0	Wooden Chair
+29769	chair	7	0	12019	0	Wooden Chair
+29770	chair	7	0	12020	0	Wooden Chair
+29771	chair	7	0	12014	0	Wooden Chair
+29772	chair	7	0	12015	0	Wooden Chair
+29773	chair	7	0	12016	0	Wooden Chair
+29774	chair	7	0	12012	0	Wooden Chair
+29775	chair	7	0	12021	0	Wooden Chair
+29776	chair	7	0	12028	0	Wooden Chair
+29777	chair	7	0	12013	0	Wooden Chair
+29780	chair	7	0	1120	0	Wooden Chair
+29781	chair	7	0	1121	0	Wooden Chair
+29782	chair	7	0	1122	0	Wooden Chair
+29783	chair	7	0	1125	0	Wooden Chair
+30854	chest	3	7	211	0	Atal'ai Artifact
+30855	chest	3	7	215	0	Atal'ai Artifact
+30856	chest	3	7	219	0	Atal'ai Artifact
+31442	trap	6	0	17460	1	Basic Campfire
+31504	chair	7	0	46166	0	Wooden Chair
+31507	chair	7	0	46172	0	Wooden Chair
+31508	chair	7	0	46164	0	Wooden Chair
+31509	chair	7	0	46171	0	Wooden Chair
+31510	trap	6	0	16996	0	Bright Campfire
+32349	mailbox	19	0	1564	0	Mailbox
+32569	questgiver	2	0	29360	0	Galen's Strongbox
+32833	chair	7	0	1220	0	Wooden Chair
+32834	chair	7	0	1443	0	Wooden Chair
+32835	chair	7	0	1448	0	Wooden Chair
+32842	chair	7	0	1449	0	Wooden Chair
+32843	chair	7	0	1445	0	Wooden Chair
+32844	chair	7	0	1446	0	Wooden Chair
+32845	chair	7	0	1447	0	Wooden Chair
+32846	chair	7	0	1422	0	Wooden Chair
+32853	chair	7	0	1423	0	Wooden Chair
+32854	chair	7	0	1421	0	Wooden Chair
+32855	chair	7	0	1444	0	Wooden Chair
+32856	chair	7	0	1206	0	Wooden Chair
+32857	chair	7	0	1212	0	Wooden Chair
+32858	chair	7	0	1226	0	Wooden Chair
+32859	chair	7	0	1252	0	Wooden Chair
+32860	chair	7	0	1207	0	Wooden Chair
+32861	chair	7	0	1361	0	Wooden Chair
+32862	chair	7	0	1263	0	Wooden Chair
+32863	chair	7	0	1237	0	Wooden Chair
+34167	chair	7	0	1205	0	Wooden Chair
+34168	chair	7	0	1251	0	Wooden Chair
+35251	questgiver	2	0	32531	1	Karnitol's Chest
+35252	chest	3	0	39371	0	Ancient Relic
+36738	chest	3	0	40667	33	The Book of Ur
+36977	chair	7	0	18637	0	Wooden Chair
+36979	chair	7	0	7827	1	Wooden Chair
+36980	chair	7	0	7911	1	Wooden Chair
+36981	chair	7	0	7806	1	Wooden Chair
+36982	chair	7	0	7851	1	Wooden Chair
+36983	chair	7	0	7808	1	High Back Chair
+36984	chair	7	0	7856	1	High Back Chair
+36985	chair	7	0	7809	1	High Back Chair
+36986	chair	7	0	7810	1	High Back Chair
+36987	chair	7	0	7812	1	High Back Chair
+36988	chair	7	0	7815	1	High Back Chair
+36989	chair	7	0	7811	1	High Back Chair
+36996	chair	7	0	7826	1	Wooden Chair
+36997	chair	7	0	7932	1	Wooden Chair
+36998	chair	7	0	7817	1	Wooden Chair
+37025	chair	7	0	12698	0	Wooden Chair
+37026	chair	7	0	12713	0	Wooden Chair
+37027	chair	7	0	12768	0	Wooden Chair
+37028	chair	7	0	12683	0	Wooden Chair
+37029	chair	7	0	12685	0	Wooden Chair
+37030	chair	7	0	12765	0	Wooden Chair
+37031	chair	7	0	12688	0	Wooden Chair
+37032	chair	7	0	12700	0	High Back Chair
+37033	chair	7	0	12769	0	High Back Chair
+37034	chair	7	0	12676	0	High Back Chair
+37035	chair	7	0	12706	0	High Back Chair
+37036	chair	7	0	12681	0	High Back Chair
+37037	chair	7	0	12771	0	High Back Chair
+37038	chair	7	0	12682	0	High Back Chair
+37051	chair	7	0	31330	0	War Room Chair
+37098	chest	3	0	45008	0	Perrine's Chest
+37099	chest	3	0	9350	0	Atal'ai Tablet
+37118	door	0	0	29361	0	Galen's Cage
+37478	chair	7	0	121	0	Wooden Chair
+38147	chair	7	0	18837	0	Wooden Chair
+48403	chair	7	0	14421	70	Short Wooden Seat
+48405	chair	7	0	14373	70	Short Wooden Seat
+48406	chair	7	0	33237	70	Short Wooden Seat
+48407	chair	7	0	14382	70	Short Wooden Seat
+48408	chair	7	0	14383	70	Short Wooden Seat
+48409	chair	7	0	14389	70	Short Wooden Seat
+48410	chair	7	0	33217	70	Short Wooden Seat
+48412	chair	7	0	14420	70	Short Wooden Seat
+48413	chair	7	0	14433	70	Short Wooden Seat
+48415	chair	7	0	33233	70	Short Wooden Seat
+48416	chair	7	0	33257	70	Short Wooden Seat
+48417	chair	7	0	14387	70	Short Wooden Seat
+48418	chair	7	0	14388	70	Short Wooden Seat
+48420	chair	7	0	14413	70	Short Wooden Seat
+48421	chair	7	0	14414	70	Short Wooden Seat
+48422	chair	7	0	14406	70	Short Wooden Seat
+48423	chair	7	0	33231	70	Short Wooden Seat
+48424	chair	7	0	14407	70	Short Wooden Seat
+48425	chair	7	0	33232	70	Short Wooden Seat
+48426	chair	7	0	14415	70	Short Wooden Seat
+48427	chair	7	0	33264	70	Short Wooden Seat
+48428	chair	7	0	14416	70	Short Wooden Seat
+48430	chair	7	0	14390	70	Short Wooden Seat
+48433	chair	7	0	14370	70	Short Wooden Seat
+48434	chair	7	0	14371	70	Short Wooden Seat
+48435	chair	7	0	33228	70	Short Wooden Seat
+48436	chair	7	0	14372	70	Short Wooden Seat
+48438	chair	7	0	33274	70	Short Wooden Seat
+48439	chair	7	0	33267	70	Short Wooden Seat
+48440	chair	7	0	14408	70	Short Wooden Seat
+48442	chair	7	0	14409	70	Short Wooden Seat
+48445	chair	7	0	14375	70	Short Wooden Seat
+48446	chair	7	0	14436	70	Short Wooden Seat
+48447	chair	7	0	14437	70	Short Wooden Seat
+48448	chair	7	0	14438	70	Short Wooden Seat
+48450	chair	7	0	14439	70	Short Wooden Seat
+48452	chair	7	0	14395	70	Short Wooden Seat
+48453	chair	7	0	14396	70	Short Wooden Seat
+48454	chair	7	0	14397	70	Short Wooden Seat
+48457	chair	7	0	33262	70	Short Wooden Seat
+48458	chair	7	0	33239	70	Short Wooden Seat
+48459	chair	7	0	14359	70	Short Wooden Seat
+48461	chair	7	0	14419	70	Short Wooden Seat
+48462	chair	7	0	14400	70	Short Wooden Seat
+48464	chair	7	0	14440	70	Short Wooden Seat
+48465	chair	7	0	14398	70	Short Wooden Seat
+48467	chair	7	0	33226	70	Short Wooden Seat
+48468	chair	7	0	33250	70	Short Wooden Seat
+48469	chair	7	0	14399	70	Short Wooden Seat
+48470	chair	7	0	14360	70	Short Wooden Seat
+48473	chair	7	0	14401	70	Short Wooden Seat
+48474	chair	7	0	14402	70	Short Wooden Seat
+48475	chair	7	0	14403	70	Short Wooden Seat
+48477	chair	7	0	14361	70	Short Wooden Seat
+48478	chair	7	0	33263	70	Short Wooden Seat
+48479	chair	7	0	14427	70	Short Wooden Seat
+48481	chair	7	0	14425	70	Short Wooden Seat
+48482	chair	7	0	14410	70	Short Wooden Seat
+48483	chair	7	0	14354	70	Short Wooden Seat
+48484	chair	7	0	14357	70	Short Wooden Seat
+48485	chair	7	0	33261	70	Short Wooden Seat
+48486	chair	7	0	14426	70	Short Wooden Seat
+48488	chair	7	0	14430	70	Short Wooden Seat
+48489	chair	7	0	33277	70	Short Wooden Seat
+48491	chair	7	0	14363	70	Short Wooden Seat
+48498	chair	7	0	33265	70	Short Wooden Seat
+48499	chair	7	0	530	70	Short Wooden Seat
+48500	chair	7	0	14358	70	Short Wooden Seat
+48501	chair	7	0	33218	70	Short Wooden Seat
+48502	chair	7	0	33256	70	Short Wooden Seat
+48503	chair	7	0	33227	70	Short Wooden Seat
+48504	chair	7	0	33236	70	Short Wooden Seat
+48505	chair	7	0	14384	70	Short Wooden Seat
+48506	chair	7	0	33258	70	Short Wooden Seat
+48507	chair	7	0	14362	70	Short Wooden Seat
+48509	chair	7	0	15506	70	Short Wooden Seat
+48510	chair	7	0	33222	70	Short Wooden Seat
+48511	chair	7	0	14442	70	Short Wooden Seat
+48513	chair	7	0	33214	70	Short Wooden Seat
+48514	chair	7	0	33215	70	Short Wooden Seat
+48515	chair	7	0	33216	70	Short Wooden Seat
+48520	chair	7	0	11260	0	Short Wooden Seat
+48521	chair	7	0	11287	0	Short Wooden Seat
+48522	chair	7	0	11259	0	Short Wooden Seat
+48523	chair	7	0	11261	0	Short Wooden Seat
+48524	chair	7	0	11264	0	Short Wooden Seat
+48525	chair	7	0	11254	0	Short Wooden Seat
+48527	chair	7	0	11279	0	Short Wooden Seat
+48528	chair	7	0	10936	0	Short Wooden Seat
+48529	chair	7	0	10917	0	Short Wooden Seat
+48530	chair	7	0	11245	0	Short Wooden Seat
+48533	chair	7	0	11246	0	Short Wooden Seat
+48534	chair	7	0	11243	0	Short Wooden Seat
+48536	chair	7	0	11249	0	Short Wooden Seat
+48538	chair	7	0	11267	0	Short Wooden Seat
+48539	chair	7	0	11250	0	Short Wooden Seat
+48540	chair	7	0	11251	0	Short Wooden Seat
+48541	chair	7	0	11244	0	Short Wooden Seat
+48542	chair	7	0	11274	0	Short Wooden Seat
+48545	chair	7	0	11273	0	Short Wooden Seat
+48546	chair	7	0	10921	0	Short Wooden Seat
+48548	chair	7	0	10923	0	Short Wooden Seat
+48549	chair	7	0	10925	0	Short Wooden Seat
+48550	chair	7	0	11275	0	Short Wooden Seat
+48551	chair	7	0	10926	0	Short Wooden Seat
+48553	chair	7	0	10927	0	Short Wooden Seat
+48560	chair	7	0	11278	0	Short Wooden Seat
+48561	chair	7	0	10932	0	Short Wooden Seat
+48562	chair	7	0	11280	0	Short Wooden Seat
+48563	chair	7	0	11195	0	Short Wooden Seat
+48564	chair	7	0	10922	0	Short Wooden Seat
+48565	chair	7	0	11242	0	Short Wooden Seat
+48566	chair	7	0	10918	0	Short Wooden Seat
+48567	chair	7	0	11272	0	Short Wooden Seat
+48568	chair	7	0	10882	0	Short Wooden Seat
+48569	chair	7	0	11277	0	Short Wooden Seat
+48571	chair	7	0	11276	0	Short Wooden Seat
+48572	chair	7	0	10885	0	Short Wooden Seat
+48573	chair	7	0	10920	0	Short Wooden Seat
+48574	chair	7	0	10935	0	Short Wooden Seat
+48575	chair	7	0	10924	0	Short Wooden Seat
+50935	chest	3	0	17476	1	Sack of Corn
+50936	chest	3	0	29680	0	Sack of Barley
+50937	chest	3	0	46231	0	Sack of Rye
+50961	questgiver	2	0	30151	1	Malem Chest
+50982	chest	3	0	6929	0	The Charred Oak
+51708	questgiver	2	0	18542	0	Eliza's Grave Dirt
+58369	chest	3	0	12671	1	Stolen Iron Chest
+58595	chest	3	0	12194	1	Burning Blade Stash
+60395	chair	7	0	10784	0	Wooden Chair
+60438	chair	7	0	10822	0	Wooden Chair
+60439	chair	7	0	10782	0	Wooden Chair
+60440	chair	7	0	10783	0	Wooden Chair
+61040	chair	7	0	11301	0	Wooden Chair
+61041	chair	7	0	11377	0	Wooden Chair
+61042	chair	7	0	11302	0	Wooden Chair
+61043	chair	7	0	11303	0	Wooden Chair
+61044	chair	7	0	11296	0	Wooden Chair
+61045	chair	7	0	11372	0	Wooden Chair
+61046	chair	7	0	11297	0	Wooden Chair
+61047	chair	7	0	11298	0	Wooden Chair
+61048	chair	7	0	11367	0	Wooden Chair
+61049	chair	7	0	11299	0	Wooden Chair
+61050	chair	7	0	11362	0	Wooden Chair
+61051	chair	7	0	11370	0	Wooden Chair
+61052	chair	7	0	11359	0	Wooden Chair
+61053	chair	7	0	11368	0	Wooden Chair
+61054	chair	7	0	11381	0	Wooden Chair
+61055	chair	7	0	11293	0	Wooden Chair
+61056	chair	7	0	11385	0	Wooden Chair
+61057	chair	7	0	11294	0	Wooden Chair
+61058	chair	7	0	11295	0	Wooden Chair
+61059	chair	7	0	11290	0	Wooden Chair
+61060	chair	7	0	11360	0	Wooden Chair
+61061	chair	7	0	11291	0	Wooden Chair
+61062	chair	7	0	11307	0	Wooden Chair
+61063	chair	7	0	11380	0	Wooden Chair
+61064	chair	7	0	11300	0	Wooden Chair
+61065	chair	7	0	11376	0	Wooden Chair
+61066	chair	7	0	11356	0	Wooden Chair
+61067	chair	7	0	11374	0	Wooden Chair
+61068	chair	7	0	11341	0	Wooden Chair
+61069	chair	7	0	11361	0	Wooden Chair
+61070	chair	7	0	11321	0	Wooden Chair
+61071	chair	7	0	11292	0	Wooden Chair
+61072	chair	7	0	11355	0	Wooden Chair
+61073	chair	7	0	11308	0	Wooden Chair
+61074	chair	7	0	11309	0	Wooden Chair
+61075	chair	7	0	11340	0	Wooden Chair
+61076	chair	7	0	11313	0	Wooden Chair
+61077	chair	7	0	11310	0	Wooden Chair
+61078	chair	7	0	11369	0	Wooden Chair
+61079	chair	7	0	11311	0	Wooden Chair
+61080	chair	7	0	11378	0	Wooden Chair
+61081	chair	7	0	11365	0	Wooden Chair
+61082	chair	7	0	11366	0	Wooden Chair
+61083	chair	7	0	11375	0	Wooden Chair
+61084	chair	7	0	11382	0	Wooden Chair
+61085	chair	7	0	11312	0	Wooden Chair
+61086	chair	7	0	11342	0	Wooden Chair
+61087	chair	7	0	11357	0	Wooden Chair
+61088	chair	7	0	11304	0	Wooden Chair
+61089	chair	7	0	11305	0	Wooden Chair
+61090	chair	7	0	11306	0	Wooden Chair
+61091	chair	7	0	11383	0	Wooden Chair
+61092	chair	7	0	11353	0	Wooden Chair
+61093	chair	7	0	11379	0	Wooden Chair
+61094	chair	7	0	11371	0	Wooden Chair
+61095	chair	7	0	11350	0	Mechanic Stool
+61096	chair	7	0	11358	0	Mechanic Stool
+61097	chair	7	0	11346	0	Mechanic Stool
+61098	chair	7	0	11347	0	Mechanic Stool
+61099	chair	7	0	11373	0	Mechanic Stool
+61100	chair	7	0	11348	0	Mechanic Stool
+61101	chair	7	0	11384	0	Mechanic Stool
+61102	chair	7	0	11349	0	Mechanic Stool
+61919	chair	7	0	1086	1	Wooden Chair
+61920	chair	7	0	1087	1	Wooden Chair
+61921	chair	7	0	1088	1	Wooden Chair
+61922	chair	7	0	1089	1	Wooden Chair
+61923	chair	7	0	1092	1	Wooden Chair
+61924	chair	7	0	1096	1	Wooden Chair
+61925	chair	7	0	1100	1	Wooden Chair
+61934	questgiver	2	0	12353	1	Brazier of the Dormant Flame
+61935	goober	10	0	15730	1	Regulator Valve
+61936	goober	10	0	15731	1	Fuel Control Valve
+64856	chair	7	0	1195	0	Wooden Chair
+64857	chair	7	0	1202	0	Wooden Chair
+64858	chair	7	0	1208	0	Wooden Chair
+64859	chair	7	0	1402	0	Wooden Chair
+64860	chair	7	0	1408	0	Wooden Chair
+64861	chair	7	0	1435	0	Wooden Chair
+64862	chair	7	0	1452	0	Wooden Chair
+64863	chair	7	0	1437	0	Wooden Chair
+65407	questgiver	2	0	32013	1	Graznab's Machine
+68865	chest	3	0	12674	1	Snufflenose Command Sticks
+73940	ore	3	0	25488	1	Ooze Covered Silver Vein
+73941	ore	3	0	25497	1	Ooze Covered Gold Vein
+74447	chest	3	7	354	47	Large Iron Bound Chest
+74448	chest	3	7	358	47	Large Solid Chest
+75293	chest	3	7	286	43	Large Battered Chest
+75295	chest	3	7	2176	48	Large Iron Bound Chest
+75296	chest	3	7	316	189	Large Iron Bound Chest
+75297	chest	3	7	2347	189	Large Iron Bound Chest
+75298	chest	3	7	2181	48	Large Solid Chest
+75299	chest	3	7	320	189	Large Solid Chest
+75300	chest	3	7	2349	189	Large Solid Chest
+83763	chest	3	0	26767	0	Stolen Books
+85562	chest	3	0	10868	0	Ironband's Strongbox
+85563	chest	3	0	27085	0	Dead-tooth's Strongbox
+86492	chest	3	0	25772	1	Crate of Elunite
+89634	chest	3	0	14555	0	Iron Coral
+89635	chest	3	0	1078	1	Sunscorched Shell
+89931	questgiver	2	0	30099	0	Bath'rah's Cauldron
+90566	door	0	0	32373	0	Workshop Door
+90567	button	1	0	32378	0	Lever
+90858	door	0	0	12003	90	Workshop Door
+91138	chest	3	0	40668	33	Jordan's Hammer
+91672	chair	7	0	49525	1	Wooden Chair
+92013	chest	3	0	17898	0	Tome of the Cabal
+92420	chest	3	0	11829	0	Bailor's Ore
+92423	chest	3	0	12699	1	Damaged Chest
+92703	chair	7	0	42491	0	Bench
+93192	chest	3	0	47699	1	Heartswood
+94039	trap	6	0	14107	48	Shrine of Gelihast
+97700	door	0	0	11876	189	Secret Door
+97701	button	1	0	11894	189	Torch
+97801	chair	7	0	32265	189	Fine Chair
+97802	chair	7	0	32267	189	Fine Chair
+97803	chair	7	0	32264	189	Fine Chair
+100028	goober	10	0	20637	1	Shaman Shrine
+101748	goober	10	0	1712	1	Shaman Shrine
+101749	goober	10	0	1657	1	Shaman Shrine
+101750	goober	10	0	33369	0	Shaman Shrine
+101751	goober	10	0	16873	1	Shaman Shrine
+101766	chair	7	0	50367	1	Wooden Chair
+101767	chair	7	0	50374	1	Wooden Chair
+101768	chair	7	0	50368	1	Wooden Chair
+101769	chair	7	0	50372	1	Wooden Chair
+101770	chair	7	0	50379	1	Wooden Chair
+101771	chair	7	0	50376	1	Wooden Chair
+101772	chair	7	0	50377	1	Wooden Chair
+101773	chair	7	0	50369	1	Wooden Chair
+101774	chair	7	0	50370	1	Wooden Chair
+101775	chair	7	0	50380	1	Wooden Chair
+101776	chair	7	0	50371	1	Wooden Chair
+101777	chair	7	0	50378	1	Wooden Chair
+101778	chair	7	0	50373	1	Wooden Chair
+101779	chair	7	0	50375	1	Wooden Chair
+101811	button	1	0	32444	33	Lever
+101812	button	1	0	32443	33	Lever
+101831	button	1	0	26188	36	Door Lever
+101832	button	1	0	26197	36	Door Lever
+101833	button	1	0	26206	36	Door Lever
+101834	button	1	0	26192	36	Door Lever
+101835	chair	7	0	17991	0	Wooden Chair
+101836	chair	7	0	17966	0	Wooden Chair
+101837	chair	7	0	17980	0	Wooden Chair
+101838	chair	7	0	17993	0	Wooden Chair
+101839	chair	7	0	17994	0	Wooden Chair
+101840	chair	7	0	17988	0	Wooden Chair
+101841	chair	7	0	17986	0	Wooden Chair
+101842	chair	7	0	17973	0	Wooden Chair
+101843	chair	7	0	1116	0	Wooden Chair
+101844	chair	7	0	17974	0	Wooden Chair
+101845	chair	7	0	17976	0	Wooden Chair
+101846	chair	7	0	17977	0	Wooden Chair
+101847	chair	7	0	17982	0	Wooden Chair
+101848	chair	7	0	17979	0	Wooden Chair
+101849	chair	7	0	17984	0	Wooden Chair
+101850	door	0	0	15012	0	Cathedral Door
+101851	door	0	0	15013	0	Armory Door
+101852	button	1	0	44811	0	Lever
+101853	button	1	0	44809	0	Lever
+101854	door	0	0	32250	189	Herod's Door
+101855	button	1	0	32260	189	Lever
+102413	goober	10	0	22030	0	Verigan's Fist
+102984	chest	3	0	9417	0	Bink's Toolbox
+102985	chest	3	0	45023	0	Balnir Snapdragons
+102986	goober	10	0	12370	1	Ju-Ju Heap
+102988	chair	7	0	11406	0	Short Wooden Seat
+102989	chair	7	0	11404	0	Short Wooden Seat
+102991	chair	7	0	11394	0	Short Wooden Seat
+102992	chair	7	0	11397	0	Short Wooden Seat
+102994	chair	7	0	11400	0	Short Wooden Seat
+102995	chair	7	0	11407	0	Short Wooden Seat
+102996	chair	7	0	11405	0	Short Wooden Seat
+102997	chair	7	0	11409	0	Short Wooden Seat
+102998	chair	7	0	11401	0	Short Wooden Seat
+102999	chair	7	0	11402	0	Short Wooden Seat
+103000	chair	7	0	11403	0	Short Wooden Seat
+103001	chair	7	0	11390	0	Short Wooden Seat
+103002	chair	7	0	11408	0	Short Wooden Seat
+103004	chair	7	0	11393	0	Short Wooden Seat
+103005	chair	7	0	33266	70	Short Wooden Seat
+103006	chair	7	0	33259	70	Short Wooden Seat
+103007	chair	7	0	33220	70	Short Wooden Seat
+103009	chair	7	0	33260	70	Short Wooden Seat
+103010	chair	7	0	33238	70	Short Wooden Seat
+103012	chair	7	0	14374	70	Short Wooden Seat
+103015	button	1	0	32610	48	Shrine of Gelihast
+103016	button	1	7	32935	48	Altar of the Deeps
+103600	chest	3	0	45014	0	Andron's Bookshelf
+103628	chest	3	0	20795	0	Ur's Treatise on Shadow Magic
+103662	chest	3	0	3996126	0	Bolt Charged Bramble
+103664	chest	3	0	32237	189	Rituals of Power
+103711	ore	3	0	1857	0	Tin Vein
+103713	ore	3	0	94920	1	Copper Vein
+103797	chair	7	0	1130	0	Wooden Chair
+103798	chair	7	0	30794	0	Wooden Chair
+103799	chair	7	0	1133	0	Wooden Chair
+103800	chair	7	0	17420	0	Wooden Chair
+103801	chair	7	0	17421	0	Wooden Chair
+103802	chair	7	0	26493	0	Wooden Chair
+103811	chair	7	0	42890	0	Wooden Chair
+103812	chair	7	0	42891	0	Wooden Chair
+103815	chest	3	0	35412	0	Ambermill Strongbox
+103820	chest	3	0	283	90	Red Rocket
+103821	chest	3	0	32247	189	Doan's Strongbox
+104564	chest	3	0	12863	0	Bingles's Toolbucket
+104569	chest	3	0	12872	0	Bingles's Toolbucket
+104574	chest	3	0	12864	0	Bingles's Toolbucket
+104575	chest	3	0	12871	0	Bingles's Blastencapper
+104589	button	1	0	11881	189	Lever
+104591	door	0	0	11875	189	Chapel Door
+104593	goober	10	0	44766	0	Mausoleum Trigger
+104600	door	0	0	11877	189	High Inquisitor's Door
+105169	chest	3	0	45168	0	Agamand Weapon Rack
+105170	chest	3	0	45167	0	Agamand Weapon Rack
+105171	chest	3	0	45166	0	Agamand Weapon Rack
+105172	chest	3	0	45165	0	Agamand Weapon Rack
+105174	chest	3	0	42897	0	Chest of Containment Coffers
+105175	chest	3	0	42915	0	Cantation of Manifestation
+105176	chest	3	0	15719	1	Venture Co. Strongbox
+105569	ore	3	0	1858	0	Silver Vein
+105570	chest	3	7	112739	0	Alliance Strongbox
+105578	chest	3	7	16947	0	Horde Chest
+105579	chest	3	7	16787	0	Alliance Chest
+105581	chest	3	7	16992	0	Alliance Chest
+106318	chest	3	7	906	0	Battered Chest
+106319	chest	3	7	919	0	Battered Chest
+106638	chair	7	0	13592	1	Wooden Chair
+106641	chair	7	0	14197	1	Wooden Chair
+107037	chair	7	0	13050	1	Wooden Chair
+107039	chair	7	0	13058	1	Wooden Chair
+107040	chair	7	0	13063	1	Wooden Chair
+107041	chair	7	0	13065	1	Wooden Chair
+107042	chair	7	0	13076	1	Wooden Chair
+111095	chest	3	7	15748	1	Alliance Chest
+111212	chair	7	0	1061	0	Wooden Chair
+111215	chair	7	0	1071	0	Wooden Chair
+111216	chair	7	0	1038	0	Wooden Chair
+111217	chair	7	0	1031	0	Wooden Chair
+111220	chair	7	0	1127	0	Wooden Chair
+111221	chair	7	0	1136	0	Wooden Chair
+111222	chair	7	0	1072	0	Wooden Chair
+111223	chair	7	0	1045	0	Wooden Chair
+111224	chair	7	0	1056	0	Wooden Chair
+111225	chair	7	0	1033	0	Wooden Chair
+111226	chair	7	0	1057	0	Wooden Chair
+111227	chair	7	0	1044	0	Wooden Chair
+111260	chair	7	0	12068	0	Wooden Chair
+111261	chair	7	0	12088	0	Wooden Chair
+111262	chair	7	0	12042	0	Wooden Chair
+111265	chair	7	0	12072	0	Wooden Chair
+111266	chair	7	0	12069	0	Wooden Chair
+111268	chair	7	0	12033	0	Wooden Chair
+111269	chair	7	0	12032	0	Wooden Chair
+111271	chair	7	0	12073	0	Wooden Chair
+111942	chair	7	0	18486	0	Wooden Chair
+111943	chair	7	0	18485	0	Wooden Chair
+111945	chair	7	0	18487	0	Wooden Chair
+111946	chair	7	0	18488	0	Wooden Chair
+111948	chair	7	0	18489	0	Wooden Chair
+111949	chair	7	0	18490	0	Wooden Chair
+111950	chair	7	0	18484	0	Wooden Chair
+111969	chair	7	0	18478	0	Wooden Chair
+111973	chair	7	0	18492	0	Wooden Chair
+111974	chair	7	0	18479	0	Wooden Chair
+111979	chair	7	0	18491	0	Wooden Chair
+112012	chair	7	0	35352	0	Wooden Chair
+112042	chair	7	0	14790	0	Wooden Chair
+112043	chair	7	0	14795	0	Wooden Chair
+112044	chair	7	0	14767	0	Wooden Chair
+112045	chair	7	0	14787	0	Wooden Chair
+112048	chair	7	0	14768	0	Wooden Chair
+112049	chair	7	0	14785	0	Wooden Chair
+112050	chair	7	0	14792	0	Wooden Chair
+112051	chair	7	0	34952	0	Wooden Chair
+112052	chair	7	0	34965	0	Wooden Chair
+112053	chair	7	0	34958	0	Wooden Chair
+112054	chair	7	0	34960	0	Wooden Chair
+112055	chair	7	0	34948	0	Wooden Chair
+112058	chair	7	0	34949	0	Wooden Chair
+112059	chair	7	0	34950	0	Wooden Chair
+112060	chair	7	0	34969	0	Wooden Chair
+112061	chair	7	0	14784	0	Wooden Chair
+112062	chair	7	0	34951	0	Wooden Chair
+112065	chair	7	0	34953	0	Wooden Chair
+112066	chair	7	0	34970	0	Wooden Chair
+112070	chair	7	0	34946	0	Wooden Chair
+112071	chair	7	0	34955	0	Wooden Chair
+112072	chair	7	0	34972	0	Wooden Chair
+112073	chair	7	0	14789	0	Wooden Chair
+112074	chair	7	0	14783	0	Wooden Chair
+112079	chair	7	0	14791	0	Wooden Chair
+112192	chair	7	0	15388	30	Chair
+112194	chair	7	0	45408	0	Chair
+112195	chair	7	0	45398	0	Chair
+112196	chair	7	0	45403	0	Chair
+112197	chair	7	0	45409	0	Chair
+112198	chair	7	0	45410	0	Chair
+112199	chair	7	0	45417	0	Chair
+112200	chair	7	0	42568	0	Chair
+112201	chair	7	0	42569	0	Chair
+112202	chair	7	0	45411	0	Chair
+112204	chair	7	0	42581	0	Chair
+112205	chair	7	0	42582	0	Chair
+112215	chair	7	0	42578	0	Chair
+112216	chair	7	0	45402	0	Chair
+112217	chair	7	0	45400	0	Chair
+112223	chair	7	0	45420	0	Chair
+112231	chair	7	0	42583	0	Chair
+112232	chair	7	0	42566	0	Chair
+112234	chair	7	0	42575	0	Chair
+112235	chair	7	0	42576	0	Chair
+112236	chair	7	0	42574	0	Chair
+112237	chair	7	0	42570	0	Chair
+112238	chair	7	0	42571	0	Chair
+112239	chair	7	0	42573	0	Chair
+112241	chair	7	0	42572	0	Chair
+112301	chair	7	0	18693	0	Wooden Chair
+112302	chair	7	0	18699	0	Wooden Chair
+112303	chair	7	0	18694	0	Wooden Chair
+112305	chair	7	0	18700	0	Wooden Chair
+112308	chair	7	0	18659	0	Wooden Chair
+112309	chair	7	0	18660	0	Wooden Chair
+112310	chair	7	0	18661	0	Wooden Chair
+112311	chair	7	0	18662	0	Wooden Chair
+112312	chair	7	0	18812	0	Wooden Chair
+112316	chair	7	0	18691	0	Wooden Chair
+112317	chair	7	0	18811	0	Wooden Chair
+112318	chair	7	0	18698	0	Wooden Chair
+112319	chair	7	0	18813	0	Wooden Chair
+112321	chair	7	0	18701	0	Wooden Chair
+112322	chair	7	0	18712	0	Wooden Chair
+112888	questgiver	2	0	33368	0	Dusty Shelf
+112899	chair	7	0	17422	0	Wooden Chair
+112900	chair	7	0	1158	0	Wooden Chair
+112901	chair	7	0	26562	0	Wooden Chair
+112902	chair	7	0	26563	0	Wooden Chair
+112903	chair	7	0	26564	0	Wooden Chair
+112904	chair	7	0	26565	0	Wooden Chair
+112905	chair	7	0	26572	0	Wooden Chair
+112906	chair	7	0	26573	0	Wooden Chair
+112907	chair	7	0	26589	0	Wooden Chair
+112948	questgiver	2	0	13723	0	Intrepid's Locked Strongbox
+113529	trap	6	0	577	0	Arathi Cannon Fire
+113531	goober	10	0	16636	0	Cannon
+113757	chest	3	0	40694	70	Shadowforge Cache
+113768	chest	3	0	12655	0	Brightly Colored Egg
+113769	chest	3	0	12650	0	Brightly Colored Egg
+113770	chest	3	0	585	1	Brightly Colored Egg
+113771	chest	3	0	12651	0	Brightly Colored Egg
+113772	chest	3	0	17770	0	Brightly Colored Egg
+113791	questgiver	2	0	33417	0	Brazier of Everfount
+121264	chest	3	1	42620	0	Lucius's Lockbox
+123214	chest	3	0	42677	0	Duskwood Chest
+123309	ore	3	0	1574	1	Ooze Covered Truesilver Deposit
+123310	ore	3	0	25479	1	Ooze Covered Mithril Deposit
+123329	chest	3	0	40673	70	Baelog's Chest
+123330	chest	3	8	1249	1	Buccaneer's Strongbox
+123331	chest	3	0	978	1	Buccaneer's Strongbox
+123332	chest	3	0	1209	1	Buccaneer's Strongbox
+123333	chest	3	0	1219	1	Buccaneer's Strongbox
+123334	trap	6	0	1311	1	The Punisher (DND)
+123355	trap	6	0	1312	1	Rat Bomb Trap
+123462	goober	10	0	13293	1	The Jewel of the Southsea
+123848	ore	3	0	14215	1	Ooze Covered Thorium Vein
+124072	trap	6	0	42678	0	Duskwood Chest
+124367	door	0	0	14411	70	Temple Door
+124368	door	0	0	14412	70	Temple Door
+124369	door	0	0	14422	70	The Ancient Vault
+124370	door	0	0	33223	70	Echomok Door
+124371	door	0	0	14393	70	Keystone
+124372	door	0	0	14394	70	Seal of Khaz'Mul
+124388	chest	3	0	11418	0	Garrett Family Chest
+124389	chest	3	0	11413	0	Krom Stoutarm's Chest
+125477	chest	3	0	40695	70	Conspicuous Urn
+126049	chest	3	0	21388	0	Magenta Cap Clusters
+126050	chair	7	0	11956	1	Bench
+126051	chair	7	0	11957	1	Bench
+126052	chair	7	0	11961	1	Bench
+126053	chair	7	0	11963	1	Bench
+126158	chest	3	0	49828	1	Tallonkai's Dresser
+126260	chest	3	0	10919	0	Ancient Chest
+128196	trap	6	0	21420	0	Magenta Cap Clusters Trap
+128293	chest	3	0	21404	0	Magenta Cap Clusters
+128308	chest	3	0	27101	209	Shallow Grave
+128403	chest	3	0	27097	209	Shallow Grave
+128972	trap	6	0	27143	209	Shallow Grave TRAP
+129127	chest	3	0	13434	1	Gallywix's Lockbox
+130126	trap	6	0	13316	1	Gallywix's Lockbox
+131474	questgiver	2	0	33221	70	The Discs of Norgannon
+131978	chest	3	7	885	70	Large Mithril Bound Chest
+131979	chest	3	7	887	70	Large Darkwood Chest
+133466	chair	7	0	17318	1	Bench
+133467	chair	7	0	17319	1	Bench
+133468	chair	7	0	17320	1	Bench
+133469	chair	7	0	17321	1	Bench
+136929	chair	7	0	15236	229	Chair
+136930	chair	7	0	15247	229	Chair
+136931	chair	7	0	15569	229	Bench
+136932	chair	7	0	15239	229	Chair
+136933	chair	7	0	15237	229	Chair
+136934	chair	7	0	15240	229	Chair
+136935	chair	7	0	15242	229	Chair
+136936	chair	7	0	15565	229	Bench
+136937	chair	7	0	15566	229	Bench
+136938	chair	7	0	15567	229	Bench
+136939	chair	7	0	15238	229	Chair
+136940	chair	7	0	15235	229	Chair
+136941	chair	7	0	15243	229	Chair
+136942	chair	7	0	15244	229	Chair
+136943	chair	7	0	15245	229	Chair
+136944	chair	7	0	15246	229	Chair
+136945	chair	7	0	15568	229	Bench
+136946	chair	7	0	15570	229	Bench
+138492	questgiver	2	0	15475	0	Shards of Myzrael
+138496	goober	10	0	17228	1	HornCover
+138497	goober	10	0	18013	1	Mouthpiece Mount
+138614	chair	7	0	1428	1	Wooden Chair
+139852	goober	10	0	821	0	Memorial to Sully Balloo
+140372	chair	7	0	15257	230	Bench
+140373	chair	7	0	15251	230	Bench
+140374	chair	7	0	15252	230	Bench
+140375	chair	7	0	43083	230	Bench
+140376	chair	7	0	15233	230	Bench
+140378	chair	7	0	15241	230	Bench
+140379	chair	7	0	43096	230	Bench
+140380	chair	7	0	35817	230	Bench
+140381	chair	7	0	15280	230	Bench
+140382	chair	7	0	15262	230	Bench
+140383	chair	7	0	15263	230	Bench
+140384	chair	7	0	15287	230	Bench
+140385	chair	7	0	15288	230	Bench
+140386	chair	7	0	15289	230	Bench
+140387	chair	7	0	15529	230	Bench
+140388	chair	7	0	15668	230	Bench
+140389	chair	7	0	15290	230	Bench
+140390	chair	7	0	15286	230	Bench
+140391	chair	7	0	15291	230	Bench
+140392	chair	7	0	15292	230	Bench
+140393	chair	7	0	15293	230	Bench
+140394	chair	7	0	43089	230	Bench
+140395	chair	7	0	15654	230	Bench
+140396	chair	7	0	15253	230	Bench
+140397	chair	7	0	15254	230	Bench
+140398	chair	7	0	15548	230	Bench
+140399	chair	7	0	15574	230	Bench
+140400	chair	7	0	15255	230	Bench
+140401	chair	7	0	15248	230	Bench
+140402	chair	7	0	15249	230	Bench
+140403	chair	7	0	15250	230	Bench
+140439	chair	7	0	15232	230	Chair
+140911	chest	3	0	42935	0	Spool of Light Chartreuse Silk Thread
+140971	chest	3	0	8989	1	Gahz'ridian
+141070	door	0	0	27093	209	Troll Cage
+141071	door	0	0	27092	209	Troll Cage
+141072	door	0	0	27091	209	Troll Cage
+141073	door	0	0	27089	209	Troll Cage
+141074	door	0	0	27090	209	Troll Cage
+141596	chest	3	7	27123	209	Witch Doctor's Chest
+141812	goober	10	0	42437	0	Stone of Binding
+141832	goober	10	0	27140	209	Gong of Zul'Farrak
+141853	herb	3	0	46327	0	Violet Tragan
+141857	goober	10	0	42470	0	Stone of Binding
+141858	goober	10	0	42466	0	Stone of Binding
+141859	goober	10	0	42438	0	Stone of Binding
+141860	goober	10	0	13082	1	Cannon
+141861	goober	10	0	13130	1	Cannon
+141862	goober	10	0	13149	1	Cannon
+141863	goober	10	0	13153	1	Cannon
+141869	door	0	0	14441	70	Temple Door
+141931	chest	3	0	25801	1	Hippogryph Egg
+142036	door	0	0	46065	0	Rin'ji's Cage
+142071	questgiver	2	0	17475	1	Egg-O-Matic
+142075	mailbox	19	0	2978	0	Mailbox
+142076	chest	3	0	26772	0	Clara's Fresh Apples
+142088	chest	3	0	40688	70	Tablet of Will
+142089	mailbox	19	0	11874	0	Mailbox
+142093	mailbox	19	0	11238	0	Mailbox
+142094	mailbox	19	0	9659	0	Mailbox
+142095	mailbox	19	0	7555	1	Mailbox
+142102	mailbox	19	0	1074	0	Mailbox
+142103	mailbox	19	0	9279	0	Mailbox
+142109	mailbox	19	0	32657	1	Mailbox
+142110	mailbox	19	0	32822	1	Mailbox
+142111	mailbox	19	0	22934	1	Mailbox
+142117	mailbox	19	0	20030	1	Mailbox
+142119	mailbox	19	0	26380	1	Mailbox
+142122	questgiver	2	9	17282	1	Wanted Poster
+142127	questgiver	2	0	46007	0	Rin'ji's Secret
+142140	herb	3	0	11477	0	Purple Lotus
+142141	herb	3	0	5787	0	Arthas' Tears
+142142	herb	3	0	598	1	Sungrass
+142143	herb	3	6	700	349	Blindweed
+142144	herb	3	0	551	0	Ghost Mushroom
+142145	herb	3	0	252	0	Gromsblood
+142151	questgiver	2	0	14259	0	Sealed Barrel
+142172	trap	6	0	11011	0	Transpolyporter BB
+142176	trap	6	0	32371	0	Transpolyporter
+142179	questgiver	2	0	50016	1	Solarsal Gazebo
+142181	chest	3	0	17322	1	Stolen Cargo
+142184	chest	3	0	17327	1	Captain's Chest
+142185	chest	3	0	50020	1	Flame of Byltan
+142186	chest	3	0	50023	1	Flame of Lahassa
+142187	chest	3	0	50028	1	Flame of Imbel
+142188	chest	3	0	50039	1	Flame of Samha
+142189	goober	10	0	230924	1	Inconspicuous Landmark
+142191	chest	3	0	46245	0	Horde Supply Crate
+142194	questgiver	2	0	399472	1	Pirate's Treasure!
+142195	questgiver	2	0	50047	1	Woodpaw Battle Map
+142207	door	0	0	6910	90	The Final Chamber
+142208	button	1	0	6388	90	Gnome Face 04
+142209	button	1	0	11994	90	Gnome Face 03
+142210	button	1	0	9265	90	Gnome Face 02
+142211	button	1	0	9593	90	Gnome Face 01
+142212	button	1	0	28327	90	Gnome Face 06
+142213	button	1	0	6755	90	Gnome Face 05
+142214	button	1	0	6582	90	Button
+142215	button	1	0	6726	90	Button
+142216	button	1	0	6748	90	Button
+142217	button	1	0	11977	90	Button
+142218	button	1	0	14140	90	Button
+142219	button	1	0	15766	90	Button
+142343	questgiver	2	0	17230	1	Uldum Pedestal
+142344	chest	3	0	1166	90	Artificial Extrapolator
+142345	questgiver	2	0	32374	0	Matrix Punchograph 3005-A
+142475	questgiver	2	0	28487	90	Matrix Punchograph 3005-B
+142476	questgiver	2	0	29196	90	Matrix Punchograph 3005-C
+142477	chest	3	0	32387	90	Thermaplugg's Safe
+142487	questgiver	2	0	32384	90	The Sparklematic 5200
+142488	button	1	0	33253	70	Doodad_G_HologramTrogg01
+142696	questgiver	2	0	32379	90	Matrix Punchograph 3005-D
+142702	questgiver	2	0	46043	0	Venom Bottle
+142703	questgiver	2	0	46040	0	Venom Bottle
+142704	questgiver	2	0	46039	0	Venom Bottle
+142705	questgiver	2	0	46041	0	Venom Bottle
+142706	questgiver	2	0	46046	0	Venom Bottle
+142707	questgiver	2	0	46081	0	Venom Bottle
+142708	questgiver	2	0	9675	0	Venom Bottle
+142709	questgiver	2	0	731	0	Venom Bottle
+142710	questgiver	2	0	9676	0	Venom Bottle
+142711	questgiver	2	0	9677	0	Venom Bottle
+142712	questgiver	2	0	45992	0	Venom Bottle
+142713	questgiver	2	0	45993	0	Venom Bottle
+142714	questgiver	2	0	46049	0	Venom Bottle
+142715	questgiver	2	0	27094	209	Tablet of Theka
+142851	chair	7	0	464	0	Wooden Chair
+142911	chair	7	0	548	0	Wooden Chair
+142912	chair	7	0	524	0	Wooden Chair
+142914	chair	7	0	570	0	Wooden Chair
+142915	chair	7	0	573	0	Wooden Chair
+142916	chair	7	0	556	0	Wooden Chair
+142958	questgiver	2	0	49695	1	Feralas: A History
+142961	chair	7	0	32488	0	Chair
+142964	chair	7	0	32487	0	Chair
+143230	door	0	0	11010	0	Transpolyporter DRBB
+143297	chair	7	0	5010	0	Wooden Chair
+143298	chair	7	0	5007	0	Wooden Chair
+143299	chair	7	0	5011	0	Wooden Chair
+143979	door	0	0	10673	0	Cage Door
+143980	chest	3	0	25803	1	Gordunni Scroll
+143981	mailbox	19	0	1620	1	Mailbox
+143982	mailbox	19	0	13449	1	Mailbox
+143983	mailbox	19	0	30545	1	Mailbox
+143984	mailbox	19	0	20420	1	Mailbox
+143985	mailbox	19	0	20426	1	Mailbox
+143986	mailbox	19	0	26771	1	Mailbox
+143987	mailbox	19	0	15036	0	Mailbox
+143988	mailbox	19	0	15586	0	Mailbox
+143989	mailbox	19	0	14750	0	Mailbox
+143990	mailbox	19	0	17210	0	Mailbox
+144011	mailbox	19	0	10175	0	Mailbox
+144050	trap	6	0	733	1	Gordunni Trap
+144053	chest	3	0	17444	1	Scrimshank's Surveying Gear
+144054	chest	3	0	50153	1	Shay's Chest
+144063	questgiver	2	0	50158	1	Equinex Monolith
+144065	goober	10	0	3997157	90	Explosive Charge
+144066	goober	10	0	46042	0	First Witherbark Cage
+144067	goober	10	0	46047	0	Second Witherbark Cage
+144068	goober	10	0	46064	0	Third Witherbark Cage
+144070	goober	10	0	46076	0	Sharpbeak's Cage
+144071	goober	10	0	46390	0	Highvale Records
+144072	goober	10	0	46389	0	Highvale Notes
+144073	goober	10	0	46388	0	Highvale Report
+144112	mailbox	19	0	17473	1	Mailbox
+144125	mailbox	19	0	15753	1	Mailbox
+144126	mailbox	19	0	10764	0	Mailbox
+144127	mailbox	19	0	10807	0	Mailbox
+144128	mailbox	19	0	26463	0	Mailbox
+144129	mailbox	19	0	42913	0	Mailbox
+144130	mailbox	19	0	42900	0	Mailbox
+144131	mailbox	19	0	26387	0	Mailbox
+144179	mailbox	19	0	16565	90	Mailbox
+144181	questgiver	2	0	11389	0	Sword of the Barbarian King
+144570	mailbox	19	0	230922	1	Mailbox
+146084	door	0	0	27086	209	End Door
+146085	door	0	0	6447	90	Cave In
+146086	door	0	0	17633	90	Cave In
+147078	chair	7	0	1471	1	Wooden Chair
+147079	chair	7	0	1475	1	Wooden Chair
+147080	chair	7	0	1477	1	Wooden Chair
+147435	chair	7	0	45683	0	Bench
+147436	chair	7	0	45672	0	Bench
+147437	chair	7	0	45682	0	Bench
+147438	chair	7	0	45673	0	Bench
+147439	chair	7	0	45674	0	Bench
+147440	chair	7	0	45681	0	Bench
+147441	chair	7	0	45675	0	Bench
+147442	chair	7	0	45676	0	Bench
+147443	chair	7	0	45687	0	Bench
+147444	chair	7	0	45684	0	Bench
+147445	chair	7	0	45680	0	Bench
+147446	chair	7	0	45677	0	Bench
+147447	chair	7	0	45678	0	Bench
+147448	chair	7	0	45679	0	Bench
+147449	chair	7	0	45685	0	Bench
+147450	chair	7	0	45686	0	Bench
+147516	trap	6	0	10104	0	Dark Iron
+147517	trap	6	0	10120	0	Dark Iron
+147557	chest	3	0	13405	1	Stolen Silver
+147823	chair	7	0	42806	0	Wooden Chair
+147824	chair	7	0	26478	0	Wooden Chair
+147825	chair	7	0	17419	0	Wooden Chair
+147826	chair	7	0	1485	0	Wooden Chair
+147827	chair	7	0	42805	0	Wooden Chair
+147828	chair	7	0	1490	0	Wooden Chair
+147829	chair	7	0	1491	0	Wooden Chair
+147830	chair	7	0	30755	0	Wooden Chair
+148418	goober	10	0	47561	109	Eternal Flame
+148419	goober	10	0	47562	109	Eternal Flame
+148420	goober	10	0	47563	109	Eternal Flame
+148421	goober	10	0	47564	109	Eternal Flame
+148498	questgiver	2	0	7034	0	Altar of Suntara
+148499	chest	3	0	1380	0	Felix's Box
+148504	questgiver	2	0	17268	1	A Conspicuous Gravestone
+148506	chest	3	0	7024	0	Twilight Artifact
+148512	questgiver	2	0	14724	109	Essence Font
+148513	chest	3	0	25823	1	Tablet of Jin'yael
+148514	chest	3	0	1168	1	Tablet of Markri
+148515	chest	3	0	25854	1	Tablet of Sael'hai
+148516	chest	3	0	25804	1	Tablet of Beth'Amara
+148540	chair	7	0	8741	1	Wooden Chair
+148544	chair	7	0	8524	1	Wooden Chair
+148547	chair	7	0	8750	1	Wooden Chair
+148549	chair	7	0	8620	1	Wooden Chair
+148550	chair	7	0	8617	1	Wooden Chair
+148551	chair	7	0	8751	1	Wooden Chair
+148554	chair	7	0	8618	1	Wooden Chair
+148556	chair	7	0	8763	1	Wooden Chair
+148557	chair	7	0	8613	1	Wooden Chair
+148567	chair	7	0	8616	1	Wooden Chair
+148658	chair	7	0	42599	0	Chair
+148659	chair	7	0	42590	0	Chair
+148660	chair	7	0	42608	0	Chair
+148661	chair	7	0	42614	0	Chair
+148662	chair	7	0	42587	0	Chair
+148663	chair	7	0	42616	0	Chair
+148664	chair	7	0	42588	0	Chair
+148665	chair	7	0	42589	0	Chair
+148666	chair	7	0	45368	0	Chair
+148668	chair	7	0	42605	0	Chair
+148669	chair	7	0	42612	0	Chair
+148670	chair	7	0	42606	0	Chair
+148671	chair	7	0	42604	0	Chair
+148672	chair	7	0	45357	0	Chair
+148673	chair	7	0	45358	0	Chair
+148674	chair	7	0	42598	0	Chair
+148675	chair	7	0	42613	0	Chair
+148676	chair	7	0	45359	0	Chair
+148677	chair	7	0	42597	0	Chair
+148679	chair	7	0	45372	0	Chair
+148680	chair	7	0	42596	0	Chair
+148681	chair	7	0	45360	0	Chair
+148682	chair	7	0	42591	0	Chair
+148683	chair	7	0	42593	0	Chair
+148684	chair	7	0	42594	0	Chair
+148685	chair	7	0	45361	0	Chair
+148686	chair	7	0	42595	0	Chair
+148687	chair	7	0	45370	0	Chair
+148688	chair	7	0	45362	0	Chair
+148689	chair	7	0	45375	0	Chair
+148691	chair	7	0	42609	0	Chair
+148692	chair	7	0	42610	0	Chair
+148693	chair	7	0	42611	0	Chair
+148694	chair	7	0	42602	0	Chair
+148695	chair	7	0	42600	0	Chair
+148696	chair	7	0	42601	0	Chair
+148697	chair	7	0	42607	0	Chair
+148707	chair	7	0	42603	0	Chair
+148714	chair	7	0	42592	0	Chair
+148725	chair	7	0	42615	0	Chair
+148728	chair	7	0	12884	0	Wooden Chair
+148729	chair	7	0	12841	0	Wooden Chair
+148730	chair	7	0	12843	0	Wooden Chair
+148731	chair	7	0	12865	0	Wooden Chair
+148732	chair	7	0	12874	0	Wooden Chair
+148733	chair	7	0	12912	0	Wooden Chair
+148734	chair	7	0	12889	0	Wooden Chair
+148736	chair	7	0	12669	1	Wooden Chair
+148737	chair	7	0	12844	0	Wooden Chair
+148738	chair	7	0	12861	0	Wooden Chair
+148739	chair	7	0	12691	1	Wooden Chair
+148740	chair	7	0	12851	0	Wooden Chair
+148741	chair	7	0	12908	0	Wooden Chair
+148742	chair	7	0	12868	0	Wooden Chair
+148743	chair	7	0	12881	0	Wooden Chair
+148744	chair	7	0	12886	0	Wooden Chair
+148745	chair	7	0	12897	0	Wooden Chair
+148748	chair	7	0	12831	0	Wooden Chair
+148749	chair	7	0	12858	0	Wooden Chair
+148751	chair	7	0	12945	1	Wooden Chair
+148752	chair	7	0	12869	0	Wooden Chair
+148754	chair	7	0	12870	0	Wooden Chair
+148755	chair	7	0	12896	0	Wooden Chair
+148758	chair	7	0	12878	0	Wooden Chair
+148761	chair	7	0	13039	1	Wooden Chair
+148762	chair	7	0	12866	0	Wooden Chair
+148764	chair	7	0	12879	0	Wooden Chair
+148765	chair	7	0	12907	0	Wooden Chair
+148766	chair	7	0	12895	0	Wooden Chair
+148767	chair	7	0	12875	0	Wooden Chair
+148768	chair	7	0	12867	0	Wooden Chair
+148769	chair	7	0	12876	0	Wooden Chair
+148771	chair	7	0	13081	1	Wooden Chair
+148772	chair	7	0	13122	1	Wooden Chair
+148773	chair	7	0	12830	0	Wooden Chair
+148774	chair	7	0	12911	0	Wooden Chair
+148781	chair	7	0	13169	1	Wooden Chair
+148782	chair	7	0	13172	1	Wooden Chair
+148790	chair	7	0	13183	1	Wooden Chair
+148795	chair	7	0	13257	1	Wooden Chair
+148796	chair	7	0	13258	1	Wooden Chair
+148801	chair	7	0	13262	1	Wooden Chair
+148807	chair	7	0	13294	1	Wooden Chair
+148811	chair	7	0	13299	1	Wooden Chair
+148812	chair	7	0	13302	1	Wooden Chair
+148813	chair	7	0	13307	1	Wooden Chair
+148814	chair	7	0	13312	1	Wooden Chair
+148815	chair	7	0	13325	1	Wooden Chair
+148816	chair	7	0	13350	1	Wooden Chair
+148817	chair	7	0	13351	1	Wooden Chair
+148818	chair	7	0	13353	1	Wooden Chair
+148830	goober	10	0	27898	109	Atal'ai Statue
+148831	goober	10	0	27899	109	Atal'ai Statue
+148832	goober	10	0	28111	109	Atal'ai Statue
+148833	goober	10	0	28112	109	Atal'ai Statue
+148834	goober	10	0	28113	109	Atal'ai Statue
+148835	goober	10	0	28114	109	Atal'ai Statue
+148836	questgiver	2	0	11922	109	Altar of Hakkar
+148837	trap	6	0	315020	109	Atal'ai Statue
+148838	questgiver	2	0	399337	109	Idol of Hakkar
+148866	chair	7	0	1524	1	Wooden Chair
+148884	chair	7	0	10801	0	Wooden Chair
+148885	chair	7	0	10803	0	Wooden Chair
+148886	chair	7	0	10811	0	Wooden Chair
+148887	chair	7	0	10804	0	Wooden Chair
+148888	chair	7	0	10805	0	Wooden Chair
+148889	chair	7	0	10820	0	Wooden Chair
+148891	chair	7	0	10768	0	Wooden Chair
+148892	chair	7	0	10770	0	Wooden Chair
+148893	chair	7	0	10771	0	Wooden Chair
+148894	chair	7	0	10797	0	Wooden Chair
+148895	chair	7	0	10772	0	Wooden Chair
+148898	chair	7	0	10990	0	Wooden Chair
+148899	chair	7	0	10779	0	Wooden Chair
+148900	chair	7	0	10780	0	Wooden Chair
+148901	chair	7	0	10799	0	Wooden Chair
+148902	chair	7	0	10761	0	Wooden Chair
+148903	chair	7	0	10798	0	Wooden Chair
+148904	chair	7	0	10762	0	Wooden Chair
+148905	chair	7	0	10802	0	Wooden Chair
+148906	chair	7	0	10800	0	Wooden Chair
+148909	chair	7	0	10815	0	Wooden Chair
+148910	chair	7	0	10817	0	Wooden Chair
+148911	chair	7	0	10819	0	Wooden Chair
+148912	chair	7	0	10793	0	Wooden Chair
+148913	chair	7	0	10794	0	Wooden Chair
+148914	chair	7	0	10795	0	Wooden Chair
+148915	chair	7	0	10796	0	Wooden Chair
+148917	goober	10	7	32045	129	Gong
+148976	trap	6	0	509	0	Fire
+148998	goober	10	0	399162	109	Evil God Summoning Circle
+149025	goober	10	0	7050	0	Sentry Brazier
+149030	goober	10	0	6948	0	Sentry Brazier
+149031	goober	10	0	7048	0	Sentry Brazier
+149032	goober	10	0	6955	0	Sentry Brazier
+149036	chest	3	0	13166	1	Marvon's Chest
+149047	questgiver	2	0	16762	0	Torch of Retribution
+149048	chair	7	0	42563	0	Wooden Bench
+149049	chair	7	0	34225	0	Wooden Bench
+149420	questgiver	2	0	48385	1	Ani
+149424	chair	7	0	42533	0	Wooden Chair
+149431	door	0	0	399323	109	forcefield
+149432	door	0	0	399321	109	DOOR1
+149433	door	0	0	399322	109	DOOR2
+149480	chest	3	0	48450	1	Rune of Jin'yael
+149481	chest	3	0	48452	1	Rune of Beth'Amara
+149482	chest	3	0	48453	1	Rune of Markri
+149483	chest	3	0	48455	1	Rune of Sael'hai
+149502	questgiver	2	0	6959	0	Hoard of the Black Dragonflight
+150075	questgiver	2	0	17301	1	Wanted Poster
+150079	ore	3	0	3655	0	Mithril Deposit
+150080	ore	3	0	3652	0	Gold Vein
+150081	ore	3	0	3116	0	Truesilver Deposit
+150082	ore	3	0	3118	0	Small Thorium Vein
+150137	door	0	0	6943	0	Door
+150138	door	0	0	30084	0	Door
+150140	goober	10	0	48374	1	Arcane Focusing Crystal
+151286	questgiver	2	0	48460	1	Kaldorei Tome of Summoning
+151953	chair	7	0	26741	0	Wooden Bench
+151954	chair	7	0	26738	0	Wooden Bench
+151955	chair	7	0	26724	0	Wooden Bench
+151956	chair	7	0	26725	0	Wooden Bench
+151957	chair	7	0	26732	0	Wooden Bench
+151958	chair	7	0	26723	0	Wooden Bench
+151959	chair	7	0	26733	0	Wooden Bench
+151960	chair	7	0	26739	0	Wooden Bench
+151961	chair	7	0	26734	0	Wooden Bench
+151962	chair	7	0	26735	0	Wooden Bench
+151963	chair	7	0	26731	0	Wooden Bench
+151964	chair	7	0	26726	0	Wooden Bench
+151965	chair	7	0	26740	0	Wooden Bench
+151966	chair	7	0	26737	0	Wooden Bench
+151967	chair	7	0	26742	0	Wooden Bench
+151968	chair	7	0	26727	0	Wooden Bench
+151969	chair	7	0	26728	0	Wooden Bench
+151970	chair	7	0	26729	0	Wooden Bench
+151971	chair	7	0	26736	0	Wooden Bench
+151972	chair	7	0	26730	0	Wooden Bench
+152094	chest	3	0	1232	1	Hyacinth Mushroom
+152095	chest	3	9	49571	1	Moonpetal Lily
+152608	chest	3	0	13061	1	Kolkar's Booty
+152618	chest	3	0	13162	1	Kolkar's Booty
+152620	chest	3	0	50929	1	Azsharite Formation
+152621	chest	3	0	50938	1	Azsharite Formation
+152622	chest	3	0	50823	1	Azsharite Formation
+152631	chest	3	0	50876	1	Azsharite Formation
+153123	chest	3	0	10623	1	Kim'jael's Equipment
+153204	trap	6	0	751	0	Rune of the Defiler
+153205	goober	10	0	16739	0	Altar of the Defiler
+153239	chest	3	9	46194	0	Wildkin Feather
+153360	trap	6	0	767	0	Rune of Return
+153451	chest	3	7	1032	1	Solid Chest
+153453	chest	3	7	6827	0	Solid Chest
+153454	chest	3	7	1039	0	Solid Chest
+153463	chest	3	7	45486	0	Large Solid Chest
+153464	chest	3	7	2381	429	Large Solid Chest
+153468	chest	3	7	45493	0	Large Mithril Bound Chest
+153469	chest	3	7	2384	429	Large Mithril Bound Chest
+153470	chest	3	0	11754	1	Food Crate
+153471	chest	3	0	1124	0	Food Crate
+153472	chest	3	0	347	0	Food Crate
+153473	chest	3	0	540	0	Food Crate
+153556	goober	10	0	4511	0	Thaurissan Relic
+153578	mailbox	19	0	15724	1	Mailbox
+153716	mailbox	19	0	12954	0	Mailbox
+154357	chest	3	0	10269	0	Glinting Mud
+156561	questgiver	2	0	502	0	Wanted Poster
+157637	mailbox	19	0	2114	0	Mailbox
+157816	door	0	0	32021	129	Holding Pen
+157817	door	0	0	32022	129	Holding Pen
+157818	door	0	0	32023	129	Holding Pen
+157819	door	0	0	32024	129	Holding Pen
+157820	door	0	0	32020	129	Holding Pen
+157923	door	0	0	15576	230	Giant Doors
+157936	chest	3	0	1233	1	Un'Goro Dirt Pile
+158545	chair	7	0	15282	230	Bench
+158546	chair	7	0	15360	230	Bench
+158547	chair	7	0	15386	230	Chair
+158548	chair	7	0	15387	230	Bench
+158549	chair	7	0	15284	230	Bench
+158550	chair	7	0	15341	230	Bench
+158551	chair	7	0	35809	230	Bench
+158552	chair	7	0	15342	230	Bench
+158553	chair	7	0	15514	230	Bench
+158554	chair	7	0	15515	230	Bench
+158555	chair	7	0	15321	230	Bench
+158556	chair	7	0	17128	230	Bench
+158557	chair	7	0	15516	230	Bench
+158558	chair	7	0	15347	230	Bench
+158559	chair	7	0	15294	230	Bench
+158560	chair	7	0	15313	230	Bench
+158561	chair	7	0	15314	230	Bench
+158562	chair	7	0	43082	230	Bench
+158563	chair	7	0	15315	230	Bench
+158564	chair	7	0	15316	230	Bench
+158565	chair	7	0	15319	230	Bench
+158566	chair	7	0	15643	230	Bench
+158567	chair	7	0	15305	230	Bench
+158568	chair	7	0	15328	230	Bench
+158569	chair	7	0	15653	230	Bench
+158570	chair	7	0	15621	230	Bench
+158571	chair	7	0	35808	230	Chair
+158572	chair	7	0	15322	230	Bench
+158576	chair	7	0	15323	230	Chair
+158579	chair	7	0	15264	230	Chair
+158580	chair	7	0	35805	230	Chair
+158581	chair	7	0	15265	230	Chair
+158582	chair	7	0	15266	230	Chair
+158583	chair	7	0	15258	230	Bench
+158584	chair	7	0	15666	230	Bench
+158585	chair	7	0	15259	230	Bench
+158599	chair	7	0	43091	230	Bench
+158608	chair	7	0	15372	230	Bench
+158674	chair	7	0	15261	230	Bench
+158678	chair	7	0	15271	230	Chair
+158679	chair	7	0	35825	230	Chair
+158680	chair	7	0	20541	230	Chair
+160409	chair	7	0	17343	1	Chair
+160410	chair	7	0	17344	1	Chair
+160413	chair	7	0	14542	1	Chair
+160414	chair	7	0	14594	1	Chair
+160415	chair	7	0	14596	1	Chair
+160416	chair	7	0	14598	1	Chair
+160418	chair	7	0	17350	1	Chair
+160419	chair	7	0	17351	1	Chair
+160436	chair	7	0	26588	0	Wooden Chair
+160437	chair	7	0	26575	0	Wooden Chair
+160438	chair	7	0	26566	0	Wooden Chair
+160439	chair	7	0	26560	0	Wooden Chair
+160440	chair	7	0	26561	0	Wooden Chair
+160441	chair	7	0	26585	0	Wooden Chair
+160442	chair	7	0	26647	0	Wooden Chair
+160443	chair	7	0	26677	0	Wooden Chair
+160444	chair	7	0	26404	0	Wooden Chair
+160445	questgiver	2	0	4523	0	Sha'ni Proudtusk's Remains
+160468	chair	7	0	42584	0	Bench
+160469	chair	7	0	42585	0	Bench
+160836	chest	3	0	43120	230	Relic Coffer
+160840	goober	10	0	4521	0	Soft Dirt Mound
+160845	chest	3	0	43134	230	Dark Coffer
+160866	chair	7	0	14045	0	Pew
+160867	chair	7	0	14044	0	Pew
+160868	chair	7	0	14046	0	Pew
+160869	chair	7	0	14042	0	Pew
+160870	chair	7	0	14043	0	Pew
+160871	chair	7	0	14047	0	Pew
+161460	door	0	7	15351	230	The Shadowforge Lock
+161461	door	0	0	15639	230	Giant Door Mechanism
+161462	door	0	0	15640	230	Giant Door Fake Collision
+161476	chair	7	0	42893	0	Wooden Chair
+161477	chair	7	0	42894	0	Wooden Chair
+161478	chair	7	0	42895	0	Wooden Chair
+161479	chair	7	0	42896	0	Wooden Chair
+161480	chair	7	0	42892	0	Wooden Chair
+161495	chest	3	0	43137	230	Secret Safe
+161504	questgiver	2	0	17927	1	A Small Pack
+161505	questgiver	2	0	17928	1	A Wrecked Raft
+161516	door	0	0	15352	230	BigDoorDummyCollision02
+161521	chest	3	0	17971	1	Research Equipment
+161522	door	0	0	15332	230	ArenaGate02
+161523	door	0	0	15309	230	ArenaGate04
+161524	door	0	0	15295	230	ArenaGate03
+161525	door	0	0	18280	230	ArenaGate01
+161526	chest	3	0	17972	1	Crate of Foodstuffs
+161527	chest	3	0	11510	1	Dinosaur Bone
+161536	door	0	0	6942	0	Quarry Gate
+161557	chest	3	0	10255	0	Milly's Harvest
+161752	chest	3	0	11714	1	Tool Bucket
+163313	mailbox	19	0	10880	0	Mailbox
+163645	mailbox	19	0	10011	0	Mailbox
+164618	mailbox	19	0	1379	0	Mailbox
+164658	chest	3	0	1248	1	Blue Power Crystal
+164659	chest	3	0	1253	1	Green Power Crystal
+164660	chest	3	0	1255	1	Red Power Crystal
+164661	chest	3	0	1256	1	Yellow Power Crystal
+164662	chest	3	0	11707	0	Equipment Boxes
+164688	door	0	0	39923	230	Ironfel
+164689	questgiver	2	0	15307	230	Monument of Franclorn Forgewright
+164725	door	0	0	82597	229	Dragonspine Door
+164726	door	0	0	258806	229	Doodad_PortcullisActive01
+164778	chest	3	0	1257	1	Blue Power Crystal
+164779	chest	3	0	1258	1	Green Power Crystal
+164780	chest	3	0	1259	1	Red Power Crystal
+164781	chest	3	0	1260	1	Yellow Power Crystal
+164798	chest	3	0	50155	1	Evoroot
+164819	button	1	0	43130	230	Dark Keeper Portrait
+164840	mailbox	19	0	15760	0	Mailbox
+164867	questgiver	2	0	10746	0	WANTED
+164868	questgiver	2	0	10747	0	KILL ON SIGHT
+164869	questgiver	2	0	252540	230	Spectral Chalice
+164885	questgiver	2	0	48848	1	Corrupted Night Dragon
+164886	questgiver	2	0	48943	1	Corrupted Songflower
+164887	questgiver	2	0	48928	1	Corrupted Windblossom
+164888	questgiver	2	0	48844	1	Corrupted Whipper Root
+164909	questgiver	2	0	49955	1	Wrecked Row Boat
+164910	chest	3	0	17509	1	Ornate Chest
+164911	goober	10	0	43097	230	Thunderbrew Lager Keg
+164953	questgiver	2	0	50014	1	Large Leather Backpacks
+164954	questgiver	2	0	50015	1	Zukk'ash Pod
+164955	questgiver	2	0	17598	1	Northern Crystal Pylon
+164956	questgiver	2	0	17599	1	Western Crystal Pylon
+164957	questgiver	2	0	17600	1	Eastern Crystal Pylon
+164958	chest	3	0	11737	1	Bloodpetal Sprout
+165554	chest	3	0	362149	230	Heart of the Mountain
+165618	chair	7	0	44814	0	monastery chair
+165619	chair	7	0	44812	0	monastery chair
+165620	chair	7	0	44813	0	monastery chair
+165621	chair	7	0	44815	0	monastery chair
+165622	chair	7	0	11882	189	Chair
+165623	chair	7	0	11883	189	Chair
+165624	chair	7	0	11884	189	Chair
+165625	chair	7	0	11893	189	Chair
+165626	chair	7	0	11886	189	Chair
+165627	chair	7	0	11887	189	Chair
+165628	chair	7	0	11888	189	Chair
+165629	chair	7	0	11890	189	Chair
+165630	chair	7	0	11889	189	Chair
+165631	chair	7	0	11885	189	Chair
+165632	chair	7	0	11891	189	Chair
+165633	chair	7	0	11892	189	Chair
+165658	ore	3	0	130	230	Dark Iron Deposit
+165738	chest	3	0	43111	230	Dark Iron Ale Mug
+165739	chest	3	0	43109	230	Grim Guzzler Boar
+166863	chest	3	0	17926	1	Fresh Threshadon Carcass
+166872	goober	10	0	43119	230	Supply Crate
+169217	questgiver	2	0	17500	1	Un'Goro Flat Rock
+169243	chest	3	0	399065	230	Chest of The Seven
+169264	chair	7	0	8643	1	Wooden Chair
+169265	chair	7	0	8472	1	Wooden Chair
+169266	chair	7	0	8395	1	Wooden Chair
+169267	chair	7	0	8394	1	Wooden Chair
+169268	chair	7	0	8392	1	Wooden Chair
+169269	chair	7	0	8393	1	Wooden Chair
+169270	chair	7	0	8473	1	Wooden Chair
+169271	chair	7	0	8626	1	Wooden Chair
+169272	chair	7	0	8627	1	Wooden Chair
+169273	chair	7	0	8636	1	Wooden Chair
+169274	chair	7	0	8637	1	Wooden Chair
+169275	chair	7	0	8644	1	Wooden Chair
+169276	chair	7	0	8690	1	Wooden Chair
+169277	chair	7	0	8694	1	Wooden Chair
+169278	chair	7	0	8706	1	Wooden Chair
+169279	chair	7	0	8707	1	Wooden Chair
+169280	chair	7	0	8764	1	Wooden Chair
+169281	chair	7	0	8708	1	Wooden Chair
+169282	chair	7	0	8714	1	Wooden Chair
+169283	chair	7	0	8623	1	Wooden Chair
+169284	chair	7	0	8645	1	Wooden Chair
+169285	chair	7	0	8721	1	Wooden Chair
+169287	chair	7	0	8709	1	Wooden Chair
+169288	chair	7	0	8713	1	Wooden Chair
+169289	chair	7	0	8661	1	Wooden Chair
+169290	chair	7	0	8663	1	Wooden Chair
+169291	chair	7	0	8664	1	Wooden Chair
+169292	chair	7	0	8646	1	Wooden Chair
+169293	chair	7	0	8660	1	Wooden Chair
+169294	questgiver	2	0	2	0	Tablet of the Seven
+169996	chair	7	0	34132	0	Wooden Chair
+169997	chair	7	0	34096	0	Wooden Chair
+169998	chair	7	0	34220	0	Wooden Chair
+169999	chair	7	0	34221	0	Wooden Chair
+170000	chair	7	0	34105	0	Wooden Chair
+170001	chair	7	0	14181	0	Wooden Chair
+170002	chair	7	0	34266	0	Wooden Chair
+170035	chair	7	0	35292	0	Wooden Chair
+170036	chair	7	0	35293	0	Wooden Chair
+170037	chair	7	0	35347	0	Wooden Chair
+170038	chair	7	0	35348	0	Wooden Chair
+170039	chair	7	0	35349	0	Wooden Chair
+170040	chair	7	0	35353	0	Wooden Chair
+170041	chair	7	0	35355	0	Wooden Chair
+170042	chair	7	0	35294	0	Wooden Chair
+170043	chair	7	0	35300	0	Wooden Chair
+170044	chair	7	0	35350	0	Wooden Chair
+170045	chair	7	0	35290	0	Wooden Chair
+170046	chair	7	0	35354	0	Wooden Chair
+170055	chair	7	0	14769	0	Wooden Chair
+170056	chair	7	0	14770	0	Wooden Chair
+170057	chair	7	0	14781	0	Wooden Chair
+170058	chair	7	0	14782	0	Wooden Chair
+170059	chair	7	0	14794	0	Wooden Chair
+170060	chair	7	0	14793	0	Wooden Chair
+170061	chair	7	0	14766	0	Wooden Chair
+170062	chair	7	0	14765	0	Wooden Chair
+170063	chair	7	0	14763	0	Wooden Chair
+170064	chair	7	0	14786	0	Wooden Chair
+170065	chair	7	0	14788	0	Wooden Chair
+170066	chair	7	0	14764	0	Wooden Chair
+170073	chair	7	0	14309	0	Wooden Chair
+170347	chair	7	0	26239	0	Chair
+170348	chair	7	0	26238	0	Chair
+170349	chair	7	0	26236	0	Chair
+170350	chair	7	0	26237	0	Chair
+170351	chair	7	0	26235	0	Chair
+170353	button	1	0	33240	70	Doodad_G_HologramDwarf01
+170439	chair	7	0	15310	230	Bench
+170440	chair	7	0	15320	230	Chair
+170441	chair	7	0	15361	230	Chair
+170442	chair	7	0	17119	230	Chair
+170443	chair	7	0	17120	230	Chair
+170444	chair	7	0	15362	230	Chair
+170445	chair	7	0	35804	230	Chair
+170446	chair	7	0	15520	230	Chair
+170447	chair	7	0	15526	230	Chair
+170448	chair	7	0	15312	230	Chair
+170449	chair	7	0	15659	230	Chair
+170450	chair	7	0	15660	230	Chair
+170451	chair	7	0	15527	230	Chair
+170452	chair	7	0	17899	230	Chair
+170453	chair	7	0	35822	230	Chair
+170454	chair	7	0	15279	230	Chair
+170455	chair	7	0	15281	230	Chair
+170456	chair	7	0	15269	230	Bench
+170457	chair	7	0	35815	230	Bench
+170458	chair	7	0	15270	230	Bench
+170459	chair	7	0	15348	230	Bench
+170460	chair	7	0	35827	230	Bench
+170461	chair	7	0	15366	230	Bench
+170462	chair	7	0	15274	230	Bench
+170463	chair	7	0	15275	230	Bench
+170464	chair	7	0	15276	230	Bench
+170465	chair	7	0	15357	230	Bench
+170466	chair	7	0	15669	230	Bench
+170467	chair	7	0	15670	230	Bench
+170468	chair	7	0	15549	230	Bench
+170469	chair	7	0	15377	230	Chair
+170470	chair	7	0	15277	230	Chair
+170471	chair	7	0	15383	230	Chair
+170472	chair	7	0	35818	230	Bench
+170473	chair	7	0	15373	230	Chair
+170474	chair	7	0	35813	230	Bench
+170475	chair	7	0	15384	230	Bench
+170476	chair	7	0	15385	230	Bench
+170477	chair	7	0	15368	230	Bench
+170478	chair	7	0	15283	230	Bench
+170479	chair	7	0	15369	230	Bench
+170480	chair	7	0	35811	230	Bench
+170481	chair	7	0	15358	230	Bench
+170482	chair	7	0	15519	230	Bench
+170483	chair	7	0	15376	230	Bench
+170484	chair	7	0	15354	230	Bench
+170485	chair	7	0	15355	230	Chair
+170486	chair	7	0	15285	230	Chair
+170487	chair	7	0	15272	230	Bench
+170488	chair	7	0	17132	230	Chair
+170489	chair	7	0	15296	230	Chair
+170490	chair	7	0	15555	230	Bench
+170491	chair	7	0	15338	230	Chair
+170492	chair	7	0	15613	230	Bench
+170493	chair	7	0	17108	230	Bench
+170494	chair	7	0	15297	230	Bench
+170495	chair	7	0	15356	230	Bench
+170496	chair	7	0	17109	230	Bench
+170497	chair	7	0	17110	230	Bench
+170498	chair	7	0	15571	230	Bench
+170499	chair	7	0	26225	230	Bench
+170500	chair	7	0	35866	230	Bench
+170501	chair	7	0	15518	230	Bench
+170502	chair	7	0	15267	230	Bench
+170503	chair	7	0	15260	230	Bench
+170504	chair	7	0	35816	230	Bench
+170505	chair	7	0	15627	230	Bench
+170506	chair	7	0	15521	230	Bench
+170507	chair	7	0	15522	230	Bench
+170508	chair	7	0	17901	230	Bench
+170509	chair	7	0	15523	230	Bench
+170510	chair	7	0	15524	230	Bench
+170511	chair	7	0	15378	230	Bench
+170512	chair	7	0	15379	230	Bench
+170513	chair	7	0	15624	230	Bench
+170514	chair	7	0	15303	230	Bench
+170515	chair	7	0	15299	230	Bench
+170516	chair	7	0	15300	230	Bench
+170517	chair	7	0	17902	230	Bench
+170518	chair	7	0	15337	230	Bench
+170519	chair	7	0	15349	230	Bench
+170520	chair	7	0	15350	230	Bench
+170521	chair	7	0	17123	230	Bench
+170522	chair	7	0	15344	230	Bench
+170523	chair	7	0	15339	230	Bench
+170524	chair	7	0	15340	230	Bench]
+170525	chair	7	0	15345	230	Bench
+170526	chair	7	0	17131	230	Bench
+170527	chair	7	0	43092	230	Bench
+170528	chair	7	0	15615	230	Bench
+170529	chair	7	0	15346	230	Bench
+170530	chair	7	0	35794	230	Bench
+170531	chair	7	0	15650	230	Bench
+170532	chair	7	0	15602	230	Bench
+170533	chair	7	0	15603	230	Bench
+170534	chair	7	0	15616	230	Bench
+170535	chair	7	0	17903	230	Bench
+170536	chair	7	0	15604	230	Bench
+170537	chair	7	0	15663	230	Bench
+170538	chair	7	0	15589	230	Bench
+170539	chair	7	0	15590	230	Bench
+170540	chair	7	0	15572	230	Bench
+170541	chair	7	0	15573	230	Bench
+170542	chair	7	0	15595	230	Bench
+170543	chair	7	0	15591	230	Bench
+170544	chair	7	0	18875	230	Bench
+170545	chair	7	0	15587	230	Bench
+170546	chair	7	0	15588	230	Bench
+170547	chair	7	0	35795	230	Bench
+170548	chair	7	0	15317	230	Bench
+170549	chair	7	0	15318	230	Bench
+170550	chair	7	0	15301	230	Bench
+170551	chair	7	0	15302	230	Chair
+170552	chair	7	0	15620	230	Chair
+170553	chair	7	0	17122	230	Chair
+170554	chair	7	0	35812	230	Chair
+170555	door	0	0	15662	230	Doodad_BurningGiantWheel01
+170556	door	0	0	15335	230	Doodad_BlackRockDoors01
+170557	door	0	0	18197	230	Doodad_BlackRockDoorSingle01
+170558	door	0	0	17906	230	The Lyceum
+170559	door	0	0	15617	230	Shadowforge Gate
+170560	door	0	0	35821	230	Shadowforge Gate
+170561	door	0	0	15380	230	Supply Room Door
+170562	door	0	0	15605	230	Cell Door
+170563	door	0	0	35810	230	Cell Door
+170564	door	0	0	15606	230	Cell Door
+170565	door	0	0	18216	230	Cell Door
+170566	door	0	0	15645	230	Cell Door
+170567	door	0	0	15628	230	Cell Door
+170568	door	0	0	15304	230	Cell Door
+170569	door	0	0	15607	230	Cell Door
+170570	door	0	0	15664	230	East Garrison Door
+170571	door	0	0	15298	230	Bar Door
+170572	door	0	0	35807	230	Doodad_BlackRockIronDoor02
+170573	door	0	0	15540	230	Golem Room North
+170574	door	0	0	15651	230	Golem Room South
+170575	door	0	0	35820	230	Thone Room Doors
+170576	door	0	0	15551	230	Doodad_BlackRockDoors02
+170577	door	0	0	15334	230	Doodad_BlackRockDoors03
+170578	button	1	0	15552	230	Doodad_DarkIronDwarfRune_A01
+170579	button	1	0	15629	230	Doodad_DarkIronDwarfRune_B01
+170580	button	1	0	17124	230	Doodad_DarkIronDwarfRune_C01
+170581	button	1	0	15547	230	Doodad_DarkIronDwarfRune_D01
+170582	button	1	0	15577	230	Doodad_DarkIronDwarfRune_E01
+170583	button	1	0	15642	230	Doodad_DarkIronDwarfRune_F01
+170584	button	1	0	15550	230	Doodad_DarkIronDwarfRune_G01
+170592	chair	7	0	35862	230	Imperial Throne
+170607	button	1	0	39925	230	Dark Iron Keg Shotgun
+171556	mailbox	19	0	516	0	Mailbox
+171569	chair	7	0	1585	0	Wooden Chair
+171570	chair	7	0	1500	0	Wooden Chair
+171571	chair	7	0	1521	0	Wooden Chair
+171572	chair	7	0	1525	0	Wooden Chair
+171573	chair	7	0	1548	0	Wooden Chair
+171574	chair	7	0	1588	0	Wooden Chair
+171575	chair	7	0	1593	0	Wooden Chair
+171576	chair	7	0	1527	0	Wooden Chair
+171577	chair	7	0	1531	0	Wooden Chair
+171578	chair	7	0	1582	0	Wooden Chair
+171579	chair	7	0	1540	0	Wooden Chair
+171580	chair	7	0	741	0	Wooden Chair
+171581	chair	7	0	742	0	Wooden Chair
+171582	chair	7	0	736	0	Wooden Chair
+171583	chair	7	0	737	0	Wooden Chair
+171584	chair	7	0	735	0	Wooden Chair
+171585	chair	7	0	773	0	Wooden Chair
+171586	chair	7	0	777	0	Wooden Chair
+171587	chair	7	0	740	0	Dwarven High Back Chair
+171588	chair	7	0	803	0	Dwarven High Back Chair
+171589	chair	7	0	5034	0	Wooden Chair
+171590	chair	7	0	5006	0	Wooden Chair
+171591	chair	7	0	5001	0	Wooden Chair
+171592	chair	7	0	5002	0	Wooden Chair
+171593	chair	7	0	4654	0	Wooden Chair
+171594	chair	7	0	4651	0	Wooden Chair
+171595	chair	7	0	4655	0	Wooden Chair
+171596	chair	7	0	2039	0	Wooden Chair
+171597	chair	7	0	2056	0	Wooden Chair
+171598	chair	7	0	2057	0	Wooden Chair
+171599	chair	7	0	2049	0	Wooden Chair
+171600	chair	7	0	4079	0	Dwarven High Back Chair
+171601	chair	7	0	2524	0	Dwarven High Back Chair
+171602	chair	7	0	4683	0	Wooden Chair
+171603	chair	7	0	4743	0	Wooden Chair
+171604	chair	7	0	118	0	Wooden Chair
+171605	chair	7	0	120	0	Wooden Chair
+171606	chair	7	0	474	0	Wooden Chair
+171607	chair	7	0	119	0	Wooden Chair
+171608	chair	7	0	746	0	Wooden Chair
+171609	chair	7	0	755	0	Wooden Chair
+171610	chair	7	0	814	0	Wooden Chair
+171611	chair	7	0	760	0	Wooden Chair
+171612	chair	7	0	761	0	Wooden Chair
+171613	chair	7	0	779	0	Wooden Chair
+171614	chair	7	0	768	0	Wooden Chair
+171615	chair	7	0	815	0	Dwarven High Back Chair
+171616	chair	7	0	816	0	Dwarven High Back Chair
+171617	chair	7	0	780	0	Dwarven High Back Chair
+171618	chair	7	0	804	0	Dwarven High Back Chair
+171629	chair	7	0	4951	0	Wooden Chair
+171630	chair	7	0	4957	0	Wooden Chair
+171631	chair	7	0	4960	0	Wooden Chair
+171632	chair	7	0	4935	0	Wooden Chair
+171646	chair	7	0	4656	0	Wooden Chair
+171647	chair	7	0	4657	0	Wooden Chair
+171648	chair	7	0	1801	0	Dwarven High Back Chair
+171649	chair	7	0	1821	0	Dwarven High Back Chair
+171650	chair	7	0	675	0	Wooden Chair
+171651	chair	7	0	682	0	Wooden Chair
+171652	chair	7	0	693	0	Dwarven High Back Chair
+171653	chair	7	0	683	0	Dwarven High Back Chair
+171654	chair	7	0	674	0	Wooden Chair
+171655	chair	7	0	720	0	Wooden Chair
+171656	chair	7	0	694	0	Wooden Chair
+171657	chair	7	0	701	0	Wooden Chair
+171658	chair	7	0	673	0	Wooden Chair
+171659	chair	7	0	719	0	Wooden Chair
+171660	chair	7	0	1973	0	Wooden Chair
+171661	chair	7	0	1910	0	Wooden Chair
+171664	chair	7	0	544	0	Wooden Chair
+171665	chair	7	0	526	0	Wooden Chair
+171666	chair	7	0	527	0	Wooden Chair
+171667	chair	7	0	574	0	Wooden Chair
+171668	chair	7	0	535	0	Wooden Chair
+171669	chair	7	0	565	0	Wooden Chair
+171670	chair	7	0	567	0	Wooden Chair
+171671	chair	7	0	558	0	Wooden Chair
+171672	chair	7	0	575	0	Wooden Chair
+171673	chair	7	0	545	0	Wooden Chair
+171678	chair	7	0	116	0	Wooden Chair
+171679	chair	7	0	117	0	Wooden Chair
+171680	chair	7	0	3762	0	Dwarven High Back Chair
+171681	chair	7	0	3441	0	Dwarven High Back Chair
+171682	chair	7	0	3982	0	Wooden Chair
+171683	chair	7	0	1916	0	Wooden Chair
+171684	chair	7	0	1938	0	Wooden Chair
+171685	chair	7	0	1939	0	Wooden Chair
+171686	chair	7	0	4986	0	Wooden Chair
+171687	chair	7	0	4984	0	Wooden Chair
+171688	chair	7	0	4985	0	Wooden Chair
+171689	chair	7	0	4964	0	Wooden Chair
+171690	chair	7	0	4982	0	Wooden Chair
+171691	chair	7	0	4990	0	Wooden Chair
+171699	mailbox	19	0	866	0	Mailbox
+171722	chair	7	0	6950	0	Wooden Chair
+171723	chair	7	0	6962	0	Wooden Chair
+171724	chair	7	0	4997	0	Wooden Chair
+171725	chair	7	0	4998	0	Wooden Chair
+171726	chair	7	0	4994	0	Wooden Chair
+171727	chair	7	0	4999	0	Dwarven High Back Chair
+171728	chair	7	0	5000	0	Dwarven High Back Chair
+171729	chair	7	0	4917	0	Wooden Chair
+171730	chair	7	0	352	0	Wooden Chair
+171731	chair	7	0	423	0	Wooden Chair
+171732	chair	7	0	431	0	Wooden Chair
+171733	chair	7	0	457	0	Wooden Chair
+171734	chair	7	0	461	0	Wooden Chair
+171735	chair	7	0	125	0	Wooden Chair
+171736	chair	7	0	463	0	Wooden Chair
+171737	chair	7	0	351	0	Wooden Chair
+171738	chair	7	0	433	0	Wooden Chair
+171739	chair	7	0	122	0	Wooden Chair
+171740	chair	7	0	123	0	Wooden Chair
+171741	chair	7	0	124	0	Wooden Chair
+171744	chair	7	0	4924	0	Wooden Chair
+171745	chair	7	0	4928	0	Wooden Chair
+171746	chair	7	0	590	0	Wooden Chair
+171747	chair	7	0	592	0	Wooden Chair
+171752	mailbox	19	0	52	0	Mailbox
+171771	chair	7	0	4678	0	Wooden Chair
+171772	chair	7	0	4666	0	Wooden Chair
+171773	chair	7	0	4672	0	Wooden Chair
+171774	chair	7	0	4673	0	Wooden Chair
+171775	chair	7	0	4676	0	Wooden Chair
+171776	chair	7	0	4660	0	Wooden Chair
+171938	chest	3	0	11983	1	Cactus Apple
+171939	questgiver	2	0	48852	1	Corrupted Songflower
+171941	trap	6	0	43116	230	Keg Trap
+171942	questgiver	2	0	48924	1	Corrupted Songflower
+173047	mailbox	19	0	10968	1	Mailbox
+173221	mailbox	19	0	10107	1	Mailbox
+173232	chest	3	0	25441	230	Blacksmithing Plans
+173234	chest	3	0	314	230	Blacksmithing Plans
+173265	questgiver	2	0	6936	0	Wooden Outhouse
+173266	chest	3	0	47578	0	Goodsteel Ledger
+173284	questgiver	2	0	48935	1	Corrupted Whipper Root
+173324	questgiver	2	0	48849	1	Corrupted Night Dragon
+173327	questgiver	2	0	48856	1	Corrupted Windblossom
+174407	chair	7	0	15308	230	Chair
+174408	chair	7	0	15359	230	Chair
+174409	chair	7	0	15528	230	Chair
+174410	chair	7	0	15353	230	Chair
+174411	chair	7	0	15268	230	Chair
+174412	chair	7	0	43084	230	Chair
+174413	chair	7	0	15382	230	Chair
+174414	chair	7	0	15593	230	Chair
+174415	chair	7	0	35803	230	Chair
+174416	chair	7	0	15667	230	Chair
+174417	chair	7	0	15622	230	Chair
+174418	chair	7	0	15623	230	Chair
+174419	chair	7	0	15374	230	Chair
+174420	chair	7	0	15381	230	Chair
+174421	chair	7	0	15367	230	Chair
+174422	chair	7	0	15333	230	Chair
+174423	chair	7	0	15336	230	Chair
+174424	chair	7	0	15525	230	Chair
+174425	chair	7	0	17900	230	Chair
+174426	chair	7	0	15530	230	Chair
+174427	chair	7	0	15531	230	Chair
+174428	chair	7	0	17130	230	Chair
+174429	chair	7	0	15343	230	Chair
+174430	chair	7	0	15537	230	Chair
+174431	chair	7	0	17115	230	Chair
+174432	chair	7	0	15273	230	Chair
+174433	chair	7	0	35824	230	Chair
+174434	chair	7	0	15256	230	Chair
+174435	chair	7	0	15641	230	Chair
+174436	chair	7	0	15585	230	Chair
+174437	chair	7	0	15278	230	Chair
+174438	chair	7	0	15375	230	Chair
+174439	chair	7	0	15671	230	Chair
+174440	chair	7	0	15637	230	Chair
+174441	chair	7	0	15630	230	Chair
+174442	chair	7	0	43086	230	Chair
+174443	chair	7	0	15631	230	Chair
+174444	chair	7	0	15635	230	Chair
+174445	chair	7	0	15636	230	Chair
+174446	chair	7	0	15665	230	Chair
+174447	chair	7	0	15644	230	Chair
+174448	chair	7	0	39926	230	Chair
+174449	chair	7	0	15614	230	Chair
+174450	chair	7	0	16733	230	Chair
+174451	chair	7	0	15578	230	Chair
+174452	chair	7	0	15579	230	Chair
+174453	chair	7	0	17102	230	Chair
+174454	chair	7	0	17116	230	Chair
+174455	chair	7	0	43087	230	Chair
+174456	chair	7	0	17117	230	Chair
+174457	chair	7	0	15655	230	Chair
+174458	chair	7	0	17121	230	Chair
+174459	chair	7	0	15656	230	Chair
+174460	chair	7	0	15657	230	Chair
+174461	chair	7	0	15658	230	Chair
+174462	chair	7	0	17905	230	Chair
+174463	chair	7	0	15625	230	Chair
+174464	chair	7	0	43090	230	Chair
+174465	chair	7	0	15638	230	Chair
+174466	chair	7	0	15649	230	Chair
+174467	chair	7	0	35814	230	Chair
+174468	chair	7	0	15324	230	Chair
+174469	chair	7	0	15626	230	Chair
+174470	chair	7	0	15610	230	Chair
+174471	chair	7	0	15611	230	Chair
+174472	chair	7	0	15609	230	Chair
+174473	chair	7	0	15647	230	Chair
+174474	chair	7	0	35823	230	Chair
+174475	chair	7	0	15648	230	Chair
+174476	chair	7	0	20861	230	Chair
+174477	chair	7	0	15553	230	Chair
+174478	chair	7	0	15517	230	Chair
+174479	chair	7	0	15575	230	Chair
+174480	chair	7	0	15592	230	Chair
+174481	chair	7	0	15596	230	Chair
+174482	chair	7	0	15597	230	Chair
+174483	chair	7	0	15598	230	Chair
+174484	chair	7	0	15594	230	Chair
+174485	chair	7	0	15599	230	Chair
+174486	chair	7	0	15600	230	Chair
+174487	chair	7	0	15601	230	Chair
+174488	chair	7	0	17103	230	Chair
+174489	chair	7	0	17118	230	Chair
+174490	chair	7	0	15554	230	Chair
+174491	chair	7	0	15556	230	Chair
+174492	chair	7	0	15557	230	Chair
+174493	chair	7	0	17962	230	Chair
+174494	chair	7	0	15325	230	Chair
+174495	chair	7	0	15612	230	Chair
+174496	chair	7	0	15532	230	Chair
+174497	chair	7	0	15370	230	Chair
+174498	chair	7	0	15558	230	Chair
+174499	chair	7	0	15559	230	Chair
+174500	chair	7	0	15661	230	Chair
+174501	chair	7	0	15545	230	Chair
+174502	chair	7	0	35863	230	Chair
+174503	chair	7	0	8677	230	Chair
+174504	chair	7	0	15563	230	Chair
+174505	chair	7	0	15564	230	Chair
+174506	chair	7	0	43088	230	Chair
+174507	chair	7	0	43095	230	Chair
+174508	chair	7	0	15326	230	Chair
+174509	chair	7	0	15562	230	Chair
+174510	chair	7	0	15581	230	Chair
+174511	chair	7	0	15582	230	Chair
+174512	chair	7	0	15533	230	Chair
+174513	chair	7	0	15534	230	Chair
+174514	chair	7	0	15618	230	Chair
+174515	chair	7	0	15535	230	Chair
+174516	chair	7	0	17129	230	Chair
+174517	chair	7	0	35865	230	Chair
+174518	chair	7	0	17125	230	Chair
+174519	chair	7	0	17126	230	Chair
+174520	chair	7	0	17127	230	Chair
+174521	chair	7	0	18217	230	Chair
+174522	chair	7	0	15541	230	Chair
+174523	chair	7	0	15542	230	Chair
+174524	chair	7	0	35819	230	Chair
+174525	chair	7	0	15619	230	Chair
+174526	chair	7	0	15543	230	Chair
+174527	chair	7	0	17111	230	Chair
+174528	chair	7	0	17112	230	Chair
+174529	chair	7	0	17113	230	Chair
+174530	chair	7	0	17635	230	Chair
+174531	chair	7	0	18196	230	Chair
+174532	chair	7	0	17114	230	Chair
+174533	chair	7	0	35828	230	Chair
+174534	chair	7	0	35806	230	Chair
+174535	chair	7	0	17104	230	Chair
+174536	chair	7	0	35802	230	Chair
+174537	chair	7	0	17105	230	Chair
+174538	chair	7	0	17106	230	Chair
+174539	chair	7	0	15538	230	Chair
+174540	chair	7	0	15580	230	Chair
+174541	chair	7	0	43085	230	Chair
+174542	chair	7	0	15546	230	Chair
+174543	chair	7	0	17107	230	Chair
+174544	chair	7	0	15583	230	Chair
+174545	chair	7	0	15584	230	Chair
+174546	chair	7	0	15539	230	Chair
+174547	chair	7	0	15327	230	Chair
+174548	chair	7	0	15311	230	Chair
+174549	chair	7	0	16717	230	Chair
+174550	chair	7	0	35826	230	Chair
+174551	chair	7	0	15371	230	Chair
+174552	chair	7	0	43093	230	Chair
+174553	door	0	0	43094	230	Secret Door
+174554	door	0	0	17904	230	Relic Coffer Door
+174555	door	0	0	15329	230	Relic Coffer Door
+174556	door	0	0	15330	230	Relic Coffer Door
+174557	door	0	0	15331	230	Relic Coffer Door
+174558	door	0	0	35864	230	Relic Coffer Door
+174559	door	0	0	39924	230	Relic Coffer Door
+174560	door	0	0	15363	230	Relic Coffer Door
+174561	door	0	0	15364	230	Relic Coffer Door
+174562	door	0	0	15365	230	Relic Coffer Door
+174563	door	0	0	35801	230	Relic Coffer Door
+174564	door	0	0	15536	230	Relic Coffer Door
+174565	door	0	0	15646	230	Dark Coffer
+174566	door	0	0	15306	230	Relic Coffer Door
+174594	questgiver	2	0	48929	1	Corrupted Songflower
+174595	questgiver	2	0	48955	1	Corrupted Songflower
+174596	questgiver	2	0	48851	1	Corrupted Songflower
+174597	questgiver	2	0	48958	1	Corrupted Songflower
+174598	questgiver	2	0	48952	1	Corrupted Songflower
+174599	questgiver	2	0	48858	1	Corrupted Windblossom
+174600	questgiver	2	0	48854	1	Corrupted Windblossom
+174601	questgiver	2	0	48857	1	Corrupted Windblossom
+174602	questgiver	2	0	48914	1	Corrupted Windblossom
+174603	questgiver	2	0	48855	1	Corrupted Windblossom
+174604	questgiver	2	0	48951	1	Corrupted Windblossom
+174605	questgiver	2	0	48845	1	Corrupted Whipper Root
+174606	questgiver	2	0	48915	1	Corrupted Whipper Root
+174607	questgiver	2	0	48846	1	Corrupted Whipper Root
+174608	questgiver	2	0	48847	1	Corrupted Night Dragon
+174626	door	0	0	45427	0	Scholomance Door
+174682	questgiver	2	0	17597	1	Beware of Pterrordax
+174684	questgiver	2	0	48850	1	Corrupted Night Dragon
+174686	questgiver	2	0	48843	1	Corrupted Whipper Root
+174698	chair	7	0	15230	230	Chair
+174699	chair	7	0	17133	230	Chair
+174708	questgiver	2	0	48853	1	Corrupted Windblossom
+174709	questgiver	2	0	48936	1	Corrupted Windblossom
+174712	questgiver	2	0	48942	1	Corrupted Songflower
+174713	questgiver	2	0	48957	1	Corrupted Songflower
+174728	chest	3	0	6849	1	Damaged Crate
+174744	button	1	0	15229	230	Shadowforge Brazier
+174745	button	1	0	15544	230	Shadowforge Brazier
+174848	questgiver	2	0	5423	0	Testing Equipment
+174875	chair	7	0	45381	0	Chair
+174876	chair	7	0	45386	0	Chair
+174877	chair	7	0	45390	0	Chair
+174878	chair	7	0	45382	0	Chair
+174879	chair	7	0	45389	0	Chair
+174880	chair	7	0	30131	0	Chair
+174881	chair	7	0	30145	0	Chair
+174882	chair	7	0	45354	0	Chair
+174883	chair	7	0	45347	0	Chair
+174884	chair	7	0	45369	0	Chair
+174885	chair	7	0	45348	0	Chair
+174886	chair	7	0	45349	0	Chair
+174887	chair	7	0	45355	0	Chair
+174888	chair	7	0	45350	0	Chair
+174889	chair	7	0	45351	0	Chair
+174890	chair	7	0	45374	0	Chair
+174891	chair	7	0	45366	0	Chair
+174892	chair	7	0	45365	0	Chair
+174893	chair	7	0	45352	0	Chair
+174894	chair	7	0	45353	0	Chair
+174895	chair	7	0	45338	0	Chair
+174896	chair	7	0	45339	0	Chair
+174897	chair	7	0	45340	0	Chair
+174898	chair	7	0	45364	0	Chair
+174899	chair	7	0	45377	0	Chair
+174900	chair	7	0	45356	0	Chair
+174901	chair	7	0	45341	0	Chair
+174902	chair	7	0	45367	0	Chair
+174903	chair	7	0	45342	0	Chair
+174904	chair	7	0	45363	0	Chair
+174905	chair	7	0	45376	0	Chair
+174906	chair	7	0	45343	0	Chair
+174907	chair	7	0	45373	0	Chair
+174908	chair	7	0	45344	0	Chair
+174909	chair	7	0	45345	0	Chair
+174910	chair	7	0	45371	0	Chair
+174911	chair	7	0	45346	0	Chair
+174932	chair	7	0	45416	0	Chair
+174933	chair	7	0	45392	0	Chair
+174934	chair	7	0	45419	0	Chair
+174935	chair	7	0	45407	0	Chair
+174936	chair	7	0	45415	0	Chair
+174937	chair	7	0	45393	0	Chair
+174938	chair	7	0	45399	0	Chair
+174939	chair	7	0	45391	0	Chair
+174940	chair	7	0	45413	0	Chair
+174941	chair	7	0	45395	0	Chair
+174942	chair	7	0	45394	0	Chair
+174943	chair	7	0	45418	0	Chair
+174944	chair	7	0	45396	0	Chair
+174945	chair	7	0	45397	0	Chair
+174954	chair	7	0	18495	0	Wooden Chair
+174955	chair	7	0	18481	0	Wooden Chair
+174956	chair	7	0	18482	0	Wooden Chair
+174957	chair	7	0	18483	0	Wooden Chair
+174958	chair	7	0	18477	0	Wooden Chair
+174959	chair	7	0	18476	0	Wooden Chair
+174960	chair	7	0	18493	0	Wooden Chair
+174961	chair	7	0	18480	0	Wooden Chair
+174962	chair	7	0	18494	0	Wooden Chair
+174963	chair	7	0	18497	0	Wooden Chair
+174964	chair	7	0	18466	0	Wooden Chair
+174965	chair	7	0	18496	0	Wooden Chair
+174966	chair	7	0	18467	0	Wooden Chair
+174967	chair	7	0	18475	0	Wooden Chair
+174994	chair	7	1	18654	0	Wooden Chair
+174995	chair	7	1	18648	0	Wooden Chair
+174996	chair	7	1	18650	0	Wooden Chair
+174997	chair	7	1	18651	0	Wooden Chair
+174998	chair	7	1	18649	0	Wooden Chair
+175084	questgiver	2	0	32385	90	The Sparklematic 5200
+175085	questgiver	2	0	32386	90	The Sparklematic 5200
+175124	trap	6	0	44227	229	Rookery Egg
+175149	chair	7	0	14172	0	Doodad_GeneralMedChair02
+175150	chair	7	0	14174	0	Doodad_GeneralMedChair03
+175151	chair	7	0	14173	0	Doodad_GeneralMedChair04
+175153	door	0	0	261637	229	Emberseer Out
+175165	chest	3	0	48652	1	Silver Dawning's Lockbox
+175166	chest	3	0	48653	1	Mist Veil's Lockbox
+175167	door	0	0	43192	289	Viewing Room Door
+175185	door	0	0	258803	229	Doodad_Drake_Rider_portcullis
+175186	door	0	0	258805	229	Doodad_Portcullis_TOBOSSROOMS
+175187	button	1	0	397204	229	Doodad_DarkIronDwarfRune_A01
+175194	button	1	0	200001	229	Room 7 Rune
+175195	button	1	0	200007	229	Room 3 Rune
+175196	button	1	0	200002	229	Room 6 Rune
+175197	button	1	0	200006	229	Room 1 Rune
+175198	button	1	0	200003	229	Room 5 Rune
+175199	button	1	0	200005	229	Room 2 Rune
+175200	button	1	0	200004	229	Room 4 Rune
+175207	herb	3	0	48555	1	Beached Sea Creature
+175226	questgiver	2	0	48540	1	Beached Sea Creature
+175227	questgiver	2	0	48519	1	Beached Sea Creature
+175230	questgiver	2	0	48526	1	Beached Sea Creature
+175233	questgiver	2	0	48657	1	Beached Sea Creature
+175244	door	0	0	260283	229	Emberseer In
+175245	chest	3	0	399066	229	Father Flame
+175265	questgiver	2	0	5424	0	Testing Equipment
+175266	button	1	0	397215	229	Doodad_DarkIronDwarfRune_A01
+175267	button	1	0	397218	229	Doodad_DarkIronDwarfRune_B01
+175268	button	1	0	397210	229	Doodad_DarkIronDwarfRune_c01
+175269	button	1	0	397219	229	Doodad_DarkIronDwarfRune_d01
+175270	button	1	0	397208	229	Doodad_DarkIronDwarfRune_e01
+175271	button	1	0	397220	229	Doodad_DarkIronDwarfRune_f01
+175272	button	1	0	397203	229	Doodad_DarkIronDwarfRune_g01
+175320	questgiver	2	0	48627	1	WANTED: Murkdeep!
+175324	chest	3	0	11997	1	Frostmaul Shards
+175329	chest	3	0	48616	1	Blackwood Nut Stores
+175330	chest	3	0	48671	1	Blackwood Fruit Stores
+175331	chest	3	0	48605	1	Blackwood Grain Stores
+175334	chest	3	0	10251	229	Bijou's Belongings
+175350	door	0	0	47281	329	Doodad_SmallPortcullis04
+175351	door	0	0	47282	329	Doodad_SmallPortcullis03
+175352	door	0	0	47707	329	King's Square Gate
+175353	door	0	0	47985	329	King's Square Gate
+175354	door	0	0	48786	329	Doodad_SmallPortcullis09
+175355	door	0	0	49006	329	Doodad_SmallPortcullis08
+175356	door	0	7	49413	329	Gauntlet Gate
+175357	door	0	7	49592	329	Gauntlet Gate
+175358	door	0	0	49594	329	Slaughter Square Gate
+175359	door	0	0	49649	329	Doodad_SmallPortcullis11
+175368	door	0	0	6851	329	Service Entrance Gate
+175369	door	0	0	45626	0	Elders' Square Service Entrance
+175370	door	0	0	45627	0	Doodad_SmallPortcullis05
+175372	door	0	0	6852	329	Doodad_LargePortcullis04
+175373	door	0	0	6908	329	Doodad_LargePortcullis05
+175374	door	0	0	6911	329	Doodad_LargePortcullis06
+175375	door	0	0	9985	329	Doodad_LargePortcullis01
+175376	door	0	0	10881	329	Doodad_LargePortcullis02
+175377	door	0	0	11165	329	Doodad_LargePortcullis03
+175379	door	0	0	11414	329	Doodad_ZigguratDoor02
+175380	door	0	0	11415	329	Doodad_ZigguratDoor01
+175381	door	0	0	11416	329	Doodad_ZigguratDoor03
+175382	chest	3	0	3996164	229	Doomrigger's Coffer
+175384	chest	3	0	1624	1	Highperch Wyvern Egg
+175385	chest	3	0	82575	229	Darkstone Tablet
+175404	ore	3	0	1560	1	Rich Thorium Vein
+175405	door	0	0	11808	329	Doodad_ZigguratDoor04
+175407	chest	3	0	49014	1	Moontouched Feather
+175487	chest	3	0	45731	0	Third Mosh'aru Tablet
+175488	chest	3	0	45730	0	Fourth Mosh'aru Tablet
+175524	questgiver	2	0	48571	1	Mysterious Red Crystal
+175528	button	1	0	397168	229	Doodad_DarkIronBrazier01
+175529	button	1	0	397169	229	Doodad_DarkIronBrazier02
+175530	button	1	0	397171	229	Doodad_DarkIronBrazier03
+175531	button	1	0	397170	229	Doodad_DarkIronBrazier04
+175532	button	1	0	397172	229	Doodad_DarkIronBrazier05
+175533	button	1	0	397174	229	Doodad_DarkIronBrazier06
+175535	trap	6	0	46983	329	Supply Crate
+175564	button	1	0	43208	289	Brazier of the Herald
+175565	chest	3	0	12164	1	Alien Egg
+175566	herb	3	0	1082	0	Gloom Weed
+175567	button	1	0	11427	1	Alien Egg
+175570	door	0	0	18892	289	Gate
+175586	questgiver	2	0	49159	1	Jaron's Wagon
+175587	questgiver	2	0	49160	1	Damaged Crate
+175606	chest	3	0	74001	229	Spire Spider Egg
+175607	questgiver	2	0	2067	229	Dark Iron Dwarf Corpse
+175608	questgiver	2	0	2068	229	Dark Iron Dwarf Corpse
+175609	questgiver	2	0	2069	229	Dark Iron Dwarf Corpse
+175610	door	0	0	43178	289	Door
+175611	door	0	0	43198	289	Iron Gate
+175612	door	0	0	43199	289	Iron Gate
+175613	door	0	0	43179	289	Iron Gate
+175614	door	0	0	43190	289	Iron Gate
+175615	door	0	0	43197	289	Iron Gate
+175616	door	0	0	43185	289	Iron Gate
+175617	door	0	0	43186	289	Iron Gate
+175618	door	0	0	43189	289	Iron Gate
+175619	door	0	0	43200	289	Door
+175620	door	0	0	43202	289	Iron Gate
+175628	chest	3	0	48982	1	Jaron's Supplies
+175629	chest	3	0	48985	1	Jaron's Supplies
+175668	mailbox	19	0	18513	369	Doodad_PostBoxGnome01
+175704	questgiver	2	0	10106	0	Singed Letter
+175705	door	0	0	260284	229	Doors
+175708	chest	3	0	12298	1	Crossroads' Supply Crates
+175785	chest	3	5	35876	229	Inconspicuous Documents
+175787	button	1	0	12345	1	Unadorned Stake
+175788	button	1	0	12344	1	Unadorned Stake
+175789	goober	10	0	2095	1	Rend Head Event Timer
+175791	trap	6	0	251495	1	Font of Power
+175796	door	0	0	35848	329	Doodad_ZigguratDoor05
+175802	chest	3	0	45448	0	Small Lockbox
+175857	chair	7	0	47279	329	Chair
+175858	chair	7	0	47280	329	Chair
+175886	chest	3	2	2099	229	Roughshod Pike
+175888	chest	3	6	48993	1	Highborne Relic Fragment
+175889	chest	3	0	46371	0	Ancient Egg
+175891	chest	3	6	48995	1	Highborne Relic Fragment
+175892	chest	3	6	48998	1	Highborne Relic Fragment
+175893	chest	3	6	48999	1	Highborne Relic Fragment
+175894	questgiver	2	0	45482	0	Janice's Parcel
+175924	questgiver	2	0	45506	0	Locked Cabinet
+175925	questgiver	2	0	45327	0	Outhouse
+175926	questgiver	2	0	45458	0	Mrs. Dalson's Diary
+175927	questgiver	2	0	49074	1	Malyfous's Catalogue
+175928	herb	3	0	16749	1	Incendia Agave
+175944	goober	10	0	16778	1	Sacred Fire of Life
+175946	door	0	0	260292	229	Doodad_BOSSGATE01
+175947	door	0	0	260293	229	Doodad_BOSSGATE02
+175948	goober	10	0	10758	0	Booty Bay Alarm Bell
+175949	chest	3	0	30277	229	Fifth Mosh'aru Tablet
+175950	chest	3	0	350470	229	Sixth Mosh'aru Tablet
+175965	chest	3	0	43205	289	Frostwhisper's Embalming Fluid
+175966	chest	3	0	10268	329	Enchanted Scarlet Thread
+175967	door	0	0	20916	329	The Bastion Door
+175968	door	0	0	20917	329	Hoard Door
+175969	door	0	0	24059	329	Doodad_DwarvenTunnelPortcullis04
+175970	chest	3	0	35792	229	Unforged Runic Breastplate
+176004	chair	7	0	18755	369	Subway Bench
+176005	chair	7	0	18716	369	Subway Bench
+176006	chair	7	0	18756	369	Subway Bench
+176007	chair	7	0	18757	369	Subway Bench
+176008	chair	7	0	18758	369	Subway Bench
+176009	chair	7	0	18801	369	Subway Bench
+176010	chair	7	0	18759	369	Subway Bench
+176011	chair	7	0	18763	369	Subway Bench
+176012	chair	7	0	18764	369	Subway Bench
+176013	chair	7	0	18789	369	Subway Bench
+176014	chair	7	0	18765	369	Subway Bench
+176015	chair	7	0	18766	369	Subway Bench
+176016	chair	7	0	18767	369	Subway Bench
+176017	chair	7	0	18794	369	Subway Bench
+176018	chair	7	0	18768	369	Subway Bench
+176019	chair	7	0	18769	369	Subway Bench
+176020	chair	7	0	18770	369	Subway Bench
+176021	chair	7	0	18774	369	Subway Bench
+176022	chair	7	0	18798	369	Subway Bench
+176023	chair	7	0	18773	369	Subway Bench
+176024	chair	7	0	18775	369	Subway Bench
+176025	chair	7	0	18795	369	Subway Bench
+176026	chair	7	0	18776	369	Subway Bench
+176027	chair	7	0	18777	369	Subway Bench
+176028	chair	7	0	18778	369	Subway Bench
+176029	chair	7	0	18760	369	Subway Bench
+176030	chair	7	0	18761	369	Subway Bench
+176031	chair	7	0	18762	369	Subway Bench
+176032	chair	7	0	18790	369	Subway Bench
+176033	chair	7	0	18780	369	Subway Bench
+176034	chair	7	0	18771	369	Subway Bench
+176035	chair	7	0	18717	369	Subway Bench
+176036	chair	7	0	18792	369	Subway Bench
+176037	chair	7	0	18721	369	Subway Bench
+176038	chair	7	0	18722	369	Subway Bench
+176039	chair	7	0	18723	369	Subway Bench
+176040	chair	7	0	18799	369	Subway Bench
+176041	chair	7	0	18724	369	Subway Bench
+176042	chair	7	0	18725	369	Subway Bench
+176043	chair	7	0	18726	369	Subway Bench
+176044	chair	7	0	18727	369	Subway Bench
+176045	chair	7	0	18793	369	Subway Bench
+176046	chair	7	0	18800	369	Subway Bench
+176047	chair	7	0	18728	369	Subway Bench
+176048	chair	7	0	18729	369	Subway Bench
+176049	chair	7	0	18730	369	Subway Bench
+176050	chair	7	0	18731	369	Subway Bench
+176051	chair	7	0	18732	369	Subway Bench
+176052	chair	7	0	18733	369	Subway Bench
+176053	chair	7	0	18788	369	Subway Bench
+176054	chair	7	0	18750	369	Subway Bench
+176055	chair	7	0	18751	369	Subway Bench
+176056	chair	7	0	18752	369	Subway Bench
+176057	chair	7	0	18753	369	Subway Bench
+176058	chair	7	0	18754	369	Subway Bench
+176059	chair	7	0	18734	369	Subway Bench
+176060	chair	7	0	18735	369	Subway Bench
+176061	chair	7	0	18736	369	Subway Bench
+176062	chair	7	0	18737	369	Subway Bench
+176063	chair	7	0	18738	369	Subway Bench
+176064	chair	7	0	18739	369	Subway Bench
+176065	chair	7	0	18720	369	Subway Bench
+176066	chair	7	0	18740	369	Subway Bench
+176067	chair	7	0	18741	369	Subway Bench
+176068	chair	7	0	18742	369	Subway Bench
+176069	chair	7	0	18743	369	Subway Bench
+176070	chair	7	0	18744	369	Subway Bench
+176071	chair	7	0	18772	369	Subway Bench
+176072	chair	7	0	18745	369	Subway Bench
+176073	chair	7	0	18746	369	Subway Bench
+176074	chair	7	0	18747	369	Subway Bench
+176075	chair	7	0	18748	369	Subway Bench
+176076	chair	7	0	18749	369	Subway Bench
+176077	chair	7	0	18796	369	Subway Bench
+176078	chair	7	0	18797	369	Subway Bench
+176079	chair	7	0	18719	369	Subway Bench
+176089	chest	3	0	257526	229	Unfired Plate Gauntlets
+176090	questgiver	2	0	35868	229	Human Remains
+176091	questgiver	2	0	48871	1	Deadwood Cauldron
+176092	chest	3	0	45004	0	Box of Incendiaries
+176098	chair	7	0	18779	369	Subway Bench
+176099	chair	7	0	18714	369	Subway Bench
+176100	chair	7	0	18791	369	Subway Bench
+176101	chair	7	0	18715	369	Subway Bench
+176102	chair	7	0	18718	369	Subway Bench
+176103	chair	7	0	18781	369	Subway Bench
+176104	chair	7	0	18782	369	Subway Bench
+176105	chair	7	0	18783	369	Subway Bench
+176106	chair	7	0	18787	369	Subway Bench
+176107	chair	7	0	18784	369	Subway Bench
+176108	chair	7	0	18785	369	Subway Bench
+176109	chair	7	0	18786	369	Subway Bench
+176112	chest	3	0	47278	329	Malor's Strongbox
+176115	questgiver	2	0	17223	1	Wanted Poster - Arnak Grimtotem
+176116	chest	3	0	26048	0	Pamela's Doll's Head
+176117	trap	6	0	21551	0	Pamela's Doll's Trap
+176142	chest	3	0	26050	0	Pamela's Doll's Left Side
+176143	chest	3	0	26051	0	Pamela's Doll's Right Side
+176145	chest	3	0	45332	0	Joseph Redpath's Monument
+176146	door	0	0	66334	1	Doodad_Ahn_Qiraj_DoorPlug01
+176147	button	1	0	66335	1	Doodad_Ahn_Qiraj_DoorRoots01
+176148	button	1	0	66336	1	Doodad_Ahn_Qiraj_DoorRunes01
+176150	chest	3	0	6022	0	Musty Tome
+176151	chest	3	0	6032	0	Musty Tome
+176152	trap	6	0	6042	0	Musty Tome Trap
+176158	goober	10	0	48841	1	Brazier of Pain
+176159	goober	10	0	48838	1	Brazier of Malice
+176160	goober	10	0	48842	1	Brazier of Suffering
+176161	goober	10	0	48839	1	Brazier of Hatred
+176163	button	1	0	49000	1	Rune of Mazthoril
+176164	trap	6	0	49001	1	Rune of Mazthoril LT
+176165	trap	6	0	49002	1	Rune of Mazthoril UT
+176166	button	1	0	49003	1	Rune of Mazthoril
+176188	chest	3	0	48861	1	Ritual Candle
+176189	herb	3	0	48788	1	Skeletal Sea Turtle
+176190	questgiver	2	0	48551	1	Beached Sea Turtle
+176191	questgiver	2	0	48521	1	Beached Sea Turtle
+176192	questgiver	2	0	45495	0	Catalogue of the Wayward
+176194	door	0	0	12044	329	Hall of the High Command
+176195	door	0	0	16775	1	Panther Cage
+176196	questgiver	2	0	48772	1	Beached Sea Turtle
+176197	questgiver	2	0	48665	1	Beached Sea Turtle
+176198	questgiver	2	0	48522	1	Beached Sea Turtle
+176206	chest	3	0	45508	0	Davil's Libram
+176207	chest	3	0	45510	0	Redpath's Shield
+176208	chest	3	0	45875	0	Horgus' Skull
+176209	chest	3	0	45954	0	Shattered Sword of Marduk
+176210	button	1	0	45315	0	Command Tent
+176213	chest	3	0	1663	0	Blood of Heroes
+176214	trap	6	0	1667	0	Blood of Heroes
+176215	chest	3	0	20756	329	Cannonball Stack
+176216	goober	10	0	20761	329	Scarlet Cannon
+176217	goober	10	0	20768	329	Scarlet Cannon
+176224	chest	3	0	39127	329	Supply Crate
+176225	goober	10	0	48860	1	Arko'niran's Chest
+176232	chair	7	0	26574	0	Wooden Chair
+176233	chair	7	0	26576	0	Wooden Chair
+176234	chair	7	0	26577	0	Wooden Chair
+176235	chair	7	0	26578	0	Wooden Chair
+176236	chair	7	0	26587	0	Wooden Chair
+176237	chair	7	0	26579	0	Wooden Chair
+176238	chair	7	0	26580	0	Wooden Chair
+176239	chair	7	0	26581	0	Wooden Chair
+176240	chair	7	0	26584	0	Wooden Chair
+176241	chair	7	0	26586	0	Wooden Chair
+176242	chair	7	0	26569	0	Wooden Chair
+176243	chair	7	0	26570	0	Wooden Chair
+176245	goober	10	0	27868	329	Scarlet Archive
+176248	chest	3	0	27872	329	Premium Siabi Tobacco
+176249	chest	3	0	10284	329	Scourge Data
+176296	spellcaster	22	0	-	-	Portal to Stormwind
+176304	chest	3	0	39207	329	Supply Crate
+176306	goober	10	0	48840	1	Cage
+176311	chair	7	0	18532	0	Pew
+176312	chair	7	0	18538	0	Pew
+176313	chair	7	0	18554	0	Pew
+176314	chair	7	0	18534	0	Pew
+176315	chair	7	0	18535	0	Pew
+176316	chair	7	0	18558	0	Pew
+176317	questgiver	2	0	45791	0	The Argent Hold
+176319	mailbox	19	0	23207	1	Mailbox
+176324	mailbox	19	0	17101	1	Mailbox
+176325	chest	3	0	42888	329	Blacksmithing Plans
+176327	chest	3	0	42959	329	Blacksmithing Plans
+176344	chest	3	0	17199	1	Document Chest
+176346	button	1	0	45220	329	Market Row Postbox
+176349	button	1	0	47273	329	Crusaders' Square Postbox
+176350	button	1	0	47274	329	Festival Lane Postbox
+176351	button	1	0	47275	329	Elders' Square Postbox
+176352	button	1	0	47276	329	King's Square Postbox
+176353	button	1	0	47277	329	Fras Siabi's Postbox
+176356	chest	3	0	48449	1	Sacred Highborne Writings
+176360	chest	3	0	2455	329	Postbox Parcel
+176361	questgiver	2	0	45324	0	Scourge Cauldron
+176371	chair	7	0	1283	449	Wooden Chair
+176372	chair	7	0	1284	449	Wooden Chair
+176373	chair	7	0	1285	449	Wooden Chair
+176374	chair	7	0	1286	449	Wooden Chair
+176375	chair	7	0	1287	449	Wooden Chair
+176376	chair	7	0	1288	449	Wooden Chair
+176377	chair	7	0	1289	449	Wooden Chair
+176378	chair	7	0	1290	449	Wooden Chair
+176379	chair	7	0	1291	449	Wooden Chair
+176380	chair	7	0	1292	449	Wooden Chair
+176381	chair	7	0	1293	449	Wooden Chair
+176382	chair	7	0	1294	449	Wooden Chair
+176383	chair	7	0	1295	449	Wooden Chair
+176384	chair	7	0	3998637	449	Wooden Chair
+176385	chair	7	0	3998638	449	Wooden Chair
+176386	chair	7	0	3998639	449	Wooden Chair
+176387	chair	7	0	3998640	449	Wooden Chair
+176388	chair	7	0	3998641	449	Wooden Chair
+176392	questgiver	2	0	45319	0	Scourge Cauldron
+176393	questgiver	2	0	45312	0	Scourge Cauldron
+176404	mailbox	19	0	34036	1	Mailbox
+176424	door	0	0	11417	329	Doodad_GuildInstanceBLOCKER
+176484	chest	3	0	43221	289	The Deed to Brill
+176485	chest	3	0	43222	289	The Deed to Caer Darrow
+176486	chest	3	0	43223	289	The Deed to Southshore
+176487	chest	3	0	43224	289	The Deed to Tarren Mill
+176497	spellcaster	22	0	-	-	Portal to Ironforge
+176498	spellcaster	22	0	-	-	Portal to Darnassus
+176499	spellcaster	22	0	-	-	Portal to Orgrimmar
+176500	spellcaster	22	0	-	-	Portal to Thunder Bluff
+176501	spellcaster	22	0	-	-	Portal to Undercity
+176511	trap	6	0	39402	249	Onyxia Egg
+176513	trap	6	0	39521	249	Lava Fissure
+176514	trap	6	0	39522	249	Lava Fissure
+176515	trap	6	0	39523	249	Lava Fissure
+176544	goober	10	0	43206	289	Remains of Eva Sarkhoff
+176545	goober	10	0	43207	289	Remains of Lucien Sarkhoff
+176557	trap	6	0	1175	0	Mortar
+176562	door	0	2	31660	1	Officer's Door
+176566	door	0	0	1297	450	Officer's Door
+176575	door	0	0	112987	449	Officer's Door
+176576	door	0	2	26262	0	Officer's Door
+176577	door	0	0	14040	0	Gate
+176578	door	0	0	14033	0	Door
+176579	door	0	0	14034	0	Door
+176580	door	0	0	14039	0	Door
+176581	goober	10	0	32541	1	Hand of Iruxos Crystal
+176582	chest	3	0	343	1	Shellfish Trap
+176583	herb	3	0	591	1	Golden Sansam
+176584	herb	3	0	2650	429	Dreamfoil
+176586	herb	3	0	593	0	Mountain Silversage
+176587	herb	3	0	1372	0	Plaguebloom
+176588	herb	3	0	1375	1	Icecap
+176589	herb	3	0	68915	0	Black Lotus
+176591	trap	6	0	45876	0	Horgus' Skull Trap
+176592	trap	6	0	345	1	Shellfish Trap
+176594	door	0	0	44816	0	Doors
+176630	chest	3	0	12310	0	Keepsake of Remembrance
+176631	questgiver	2	0	47644	329	Menethil's Gift
+176632	door	0	0	14036	0	Door
+176633	door	0	0	14035	0	Door
+176634	chest	3	0	48510	1	Kerlonian's Chest
+176635	chest	3	0	333	1	Shellfish Trap
+176636	herb	3	0	52647	1	Sungrass
+176637	herb	3	0	42147	1	Gromsblood
+176638	herb	3	0	30462	1	Golden Sansam
+176639	herb	3	0	15422	1	Dreamfoil
+176640	herb	3	0	66814	1	Mountain Silversage
+176641	herb	3	0	623	1	Plaguebloom
+176642	herb	3	0	5821	1	Arthas' Tears
+176643	ore	3	0	1197	1	Small Thorium Vein
+176645	ore	3	0	1929	1	Mithril Deposit
+176665	chair	7	0	11896	189	Chair
+176666	chair	7	0	11897	189	Chair
+176667	chair	7	0	11895	189	Chair
+176668	chair	7	0	11898	189	Chair
+176669	chair	7	0	32245	189	Chair
+176670	chair	7	0	32246	189	Chair
+176671	chair	7	0	32248	189	Chair
+176672	chair	7	0	32242	189	Chair
+176673	chair	7	0	32228	189	Chair
+176674	chair	7	0	32227	189	Chair
+176675	chair	7	0	11910	189	Chair
+176676	chair	7	0	13436	189	Chair
+176677	chair	7	0	32223	189	Chair
+176678	chair	7	0	32222	189	Chair
+176679	chair	7	0	32233	189	Chair
+176680	chair	7	0	11907	189	Chair
+176681	chair	7	0	11905	189	Chair
+176682	chair	7	0	15007	189	Chair
+176683	chair	7	0	11909	189	Chair
+176684	chair	7	0	15006	189	Chair
+176685	chair	7	0	32221	189	Chair
+176686	chair	7	0	11906	189	Chair
+176687	chair	7	0	32225	189	Chair
+176688	chair	7	0	32240	189	Chair
+176689	chair	7	0	32226	189	Chair
+176690	chair	7	0	32224	189	Chair
+176691	chair	7	0	32238	189	Chair
+176692	chair	7	0	32239	189	Chair
+176693	chair	7	0	32241	189	Chair
+176694	door	0	0	14038	0	Gate
+176744	trap	6	0	14518	1	Bubbly Fissure
+176748	chair	7	0	49086	1	Bench
+176749	chair	7	0	49087	1	Bench
+176750	trap	6	0	17541	1	Kodo Bones Trap
+176751	chest	3	0	17511	1	Kodo Bones
+176752	chest	3	0	17526	1	Kodo Bones
+176753	herb	3	0	45031	0	Doom Weed
+176767	button	1	0	45428	0	Torch
+176785	chest	3	0	10663	0	Ammo Crate
+176793	chest	3	0	12326	0	Bundle of Wood
+176809	trap	6	0	39524	249	Lava Fissure
+176810	trap	6	0	39525	249	Lava Fissure
+176811	trap	6	0	39526	249	Lava Fissure
+176812	trap	6	0	39527	249	Lava Fissure
+176813	trap	6	0	39528	249	Lava Fissure
+176814	trap	6	0	39529	249	Lava Fissure
+176815	trap	6	0	39530	249	Lava Fissure
+176816	trap	6	0	39531	249	Lava Fissure
+176817	trap	6	0	39532	249	Lava Fissure
+176818	trap	6	0	39533	249	Lava Fissure
+176819	trap	6	0	39534	249	Lava Fissure
+176820	trap	6	0	39535	249	Lava Fissure
+176821	trap	6	0	39536	249	Lava Fissure
+176822	trap	6	0	39537	249	Lava Fissure
+176823	trap	6	0	39538	249	Lava Fissure
+176824	trap	6	0	39539	249	Lava Fissure
+176825	trap	6	0	39540	249	Lava Fissure
+176826	trap	6	0	39541	249	Lava Fissure
+176827	trap	6	0	39542	249	Lava Fissure
+176828	trap	6	0	39543	249	Lava Fissure
+176829	trap	6	0	39544	249	Lava Fissure
+176830	trap	6	0	39545	249	Lava Fissure
+176831	trap	6	0	39546	249	Lava Fissure
+176832	trap	6	0	39547	249	Lava Fissure
+176833	trap	6	0	39548	249	Lava Fissure
+176834	trap	6	0	39549	249	Lava Fissure
+176835	trap	6	0	39550	249	Lava Fissure
+176836	trap	6	0	39551	249	Lava Fissure
+176837	trap	6	0	39552	249	Lava Fissure
+176838	trap	6	0	39553	249	Lava Fissure
+176839	trap	6	0	39554	249	Lava Fissure
+176840	trap	6	0	39555	249	Lava Fissure
+176841	trap	6	0	39556	249	Lava Fissure
+176842	trap	6	0	39557	249	Lava Fissure
+176843	trap	6	0	39558	249	Doodad_OnyziasLairFallingRocks01
+176844	trap	6	0	39559	249	Doodad_OnyziasLairFallingRocks12
+176845	trap	6	0	39560	249	Doodad_OnyziasLairFallingRocks09
+176846	trap	6	0	39561	249	Doodad_OnyziasLairFallingRocks11
+176847	trap	6	0	39562	249	Doodad_OnyziasLairFallingRocks04
+176848	trap	6	0	39563	249	Doodad_OnyziasLairFallingRocks02
+176849	trap	6	0	39564	249	Doodad_OnyziasLairFallingRocks08
+176850	trap	6	0	39565	249	Doodad_OnyziasLairFallingRocks13
+176851	trap	6	0	39566	249	Doodad_OnyziasLairFallingRocks10
+176852	trap	6	0	39567	249	Doodad_OnyziasLairFallingRocks07
+176853	trap	6	0	39568	249	Doodad_OnyziasLairFallingRocks06
+176854	trap	6	0	39569	249	Doodad_OnyziasLairFallingRocks03
+176855	trap	6	0	39570	249	Doodad_OnyziasLairFallingRocks05
+176865	trap	6	0	45955	0	Sword of Marduk Trap
+176901	door	0	0	14030	0	Doodad_PortcullisActive02
+176907	door	0	1	363231	429	Conservatory Door
+176908	trap	6	0	39571	249	Lava Fissure
+176909	trap	6	0	39572	249	Lava Fissure
+176910	trap	6	0	39573	249	Lava Fissure
+176911	trap	6	0	39574	249	Lava Fissure
+176912	trap	6	0	39575	249	Lava Fissure
+176913	trap	6	0	39576	249	Lava Fissure
+176914	trap	6	0	39577	249	Lava Fissure
+176915	trap	6	0	39578	249	Lava Fissure
+176916	trap	6	0	39579	249	Lava Fissure
+176917	trap	6	0	39580	249	Lava Fissure
+176918	trap	6	0	39581	249	Lava Fissure
+176919	trap	6	0	39582	249	Lava Fissure
+176920	trap	6	0	39583	249	Lava Fissure
+176921	trap	6	0	39584	249	Lava Fissure
+176922	trap	6	0	39585	249	Lava Fissure
+176944	chest	3	0	43219	289	Old Treasure Chest
+176951	button	1	0	232212	409	Rune of Koro
+176952	button	1	0	232213	409	Rune of Zeth
+176953	button	1	0	232216	409	Rune of Mazj
+176954	button	1	0	232215	409	Rune of Theri
+176955	button	1	0	232217	409	Rune of Blaz
+176956	button	1	0	232214	409	Rune of Kress
+176957	button	1	0	232218	409	Rune of Mohn
+176964	door	0	4	234783	469	Portcullis
+176965	door	0	4	234784	469	Portcullis
+176966	door	0	4	234785	469	Portcullis
+177000	door	0	0	35665	409	Hot Coal
+177044	mailbox	19	0	17985	0	Mailbox
+177045	trap	6	0	45509	0	Haunted Trap
+177047	door	0	0	14009	0	Doodad_PortcullisActive05
+177048	door	0	0	14029	0	Doodad_PortcullisActive06
+177049	door	0	0	14013	0	Doodad_PortcullisActive07
+177164	door	0	0	7636	1	Portcullis
+177165	door	0	0	7635	1	Portcullis
+177187	trap	6	0	48626	1	Tharnarun's Cure
+177188	door	0	0	49943	1	Door
+177189	door	0	0	49945	1	Door
+177192	door	0	0	49948	1	Door
+177198	door	0	0	49956	1	Door
+177203	door	0	0	14032	0	Gate
+177211	door	0	1	2673	429	Door
+177212	door	0	0	2675	429	Door
+177213	door	0	0	2676	429	Door
+177215	door	0	0	2677	429	Door
+177217	door	0	1	240540	429	Gordok Inner Door
+177219	door	0	1	240359	429	Gordok Courtyard Door
+177220	door	0	1	397147	429	Crumble Wall
+177221	door	0	0	397125	429	Door
+177224	goober	10	0	46214	0	Troll Drum Sound Object
+177226	questgiver	2	8	17316	1	Book "Soothsaying for Dummies"
+177227	chair	7	0	17317	1	Couch
+177240	goober	10	0	45881	0	Loose Dirt Mound
+177243	goober	10	0	30899	1	Demon Portal
+177245	door	0	0	14014	0	Doodad_WroughtIronDoor01
+177246	door	0	0	14005	0	Doodad_WroughtIronDoor02
+177247	door	0	0	14011	0	Doodad_WroughtIronDoor03
+177248	door	0	0	14010	0	Doodad_WroughtIronDoor04
+177249	door	0	0	14012	0	Doodad_WroughtIronDoor05
+177250	door	0	0	15130	0	Doodad_WroughtIronDoor06
+177251	door	0	0	14015	0	Doodad_WroughtIronDoor07
+177252	door	0	0	14017	0	Doodad_WroughtIronDoor08
+177253	door	0	0	15206	0	Doodad_WroughtIronDoor09
+177254	door	0	0	15148	0	Doodad_opendoor_01
+177255	door	0	0	15205	0	Doodad_opendoor_03
+177256	door	0	0	15053	0	Doodad_opendoor_02
+177257	button	1	1	261762	429	Doodad_DireMaulCrystalGenerator02
+177258	button	1	1	262113	429	Doodad_DireMaulCrystalGenerator03
+177259	button	1	1	261760	429	Doodad_DireMaulCrystalGenerator01
+177264	chest	3	0	45581	0	Symbol of Lost Honor
+177287	chest	3	0	28477	329	Unfinished Painting
+177289	questgiver	2	0	45318	0	Scourge Cauldron
+177307	door	0	0	49094	1	Doodad_HyjalGate01
+177364	chair	7	0	12337	1	Chair
+177365	goober	10	0	32567	1	Demon Portal
+177366	goober	10	0	32568	1	Demon Portal
+177367	goober	10	0	32664	1	Demon Portal
+177368	goober	10	0	32665	1	Demon Portal
+177369	goober	10	0	32570	1	Demon Portal
+177370	door	0	0	43195	289	Door
+177371	door	0	0	35798	289	Gate
+177372	door	0	0	43187	289	Gate
+177373	door	0	0	43188	289	Gate
+177374	door	0	0	43201	289	Gate
+177375	door	0	0	43184	289	Gate
+177376	door	0	0	43196	289	Gate
+177377	door	0	0	43203	289	Gate
+177385	button	1	0	43177	289	Torch
+177388	ore	3	0	1573	1	Ooze Covered Rich Thorium Vein
+177397	goober	10	0	32571	1	Demon Portal
+177398	goober	10	0	32572	1	Demon Portal
+177399	goober	10	0	32661	1	Demon Portal
+177400	goober	10	0	32663	1	Demon Portal
+177404	button	1	0	49182	1	Altar of Elune
+177417	button	1	0	48977	1	Fire of Elune
+177444	door	0	0	30161	1	Stone Door
+177464	chest	3	0	45732	0	Large Termite Mound
+177484	trap	6	0	315021	109	Atal'ai Statue
+177485	trap	6	0	315022	109	Atal'ai Statue
+177490	questgiver	2	0	45507	0	Northridge Lumber Mill Crate
+177491	questgiver	2	0	257528	0	Termite Barrel
+177493	trap	6	0	48907	1	Fire of Elune (Trap)
+177494	chair	7	0	7764	1	Wooden Chair
+177495	chair	7	0	7722	1	Wooden Chair
+177496	chair	7	0	7724	1	Wooden Chair
+177497	chair	7	0	7725	1	Wooden Chair
+177498	chair	7	0	7763	1	Wooden Chair
+177499	chair	7	0	7766	1	Wooden Chair
+177500	chair	7	0	7798	1	Wooden Chair
+177501	chair	7	0	7728	1	Wooden Chair
+177502	chair	7	0	7740	1	Wooden Chair
+177503	chair	7	0	7758	1	Wooden Chair
+177504	chair	7	0	7733	1	Wooden Chair
+177505	chair	7	0	14503	0	Wooden Bench
+177506	chair	7	0	14504	0	Wooden Chair
+177507	chair	7	0	14505	0	Wooden Chair
+177508	chair	7	0	14546	0	Wooden Chair
+177509	chair	7	0	14550	0	Wooden Chair
+177510	chair	7	0	14547	0	Wooden Chair
+177511	chair	7	0	14506	0	Wooden Chair
+177512	chair	7	0	14507	0	Wooden Chair
+177513	chair	7	0	14551	0	Wooden Chair
+177514	chair	7	0	14512	0	Wooden Chair
+177515	trap	6	0	14521	1	Water Breathing Trap
+177524	trap	6	0	1864	1	Bubbly Fissure
+177529	trap	6	0	49218	1	Altar of Elune (Trap)
+177544	questgiver	2	0	45750	0	Joseph's Chest
+177606	trap	6	0	399067	229	Father Flame Aura
+177667	questgiver	2	0	45738	0	Torn Scroll
+177673	button	1	0	12609	1	Serpent Statue
+177675	questgiver	2	0	45709	0	Mound of Dirt
+177677	trap	6	0	2796	0	Shallow Grave
+177705	trap	6	0	202202	1	Naga Beam
+177706	door	0	0	30188	1	Melizza's Cage
+177725	questgiver	2	0	45479	0	Dredan's Alchemy Tools
+177726	chest	3	0	1866	0	Tool Bucket
+177727	questgiver	2	0	45480	0	Dredan's Forge
+177747	chest	3	0	45861	0	Quel'Thalas Registry
+177750	chest	3	0	48566	1	Lunar Fungal Bloom
+177784	chest	3	0	2555	1	Giant Softshell Clam
+177785	chest	3	0	49208	1	Bauble Container
+177786	questgiver	2	0	32008	1	Rackmore's Chest
+177787	questgiver	2	0	32009	1	Rackmore's Log
+177789	chest	3	0	45879	0	Augustus' Receipt Book
+177790	chest	3	0	21141	0	Strange Lockbox
+177792	chest	3	0	48785	1	Strange Lockbox
+177793	trap	6	0	13523	1	Strange Lockbox Agility Trap
+177794	chest	3	0	13525	1	Strange Lockbox
+177804	chest	3	0	45719	0	Mangled Human Remains
+177805	chest	3	0	45720	0	Mangled Human Remains
+177806	chest	3	0	45721	0	Mangled Human Remains
+177807	goober	10	4	234786	469	Black Dragon Egg
+177808	goober	10	4	234816	469	Orb of Domination
+177824	trap	6	0	234817	469	Altar
+177844	chest	3	0	21142	0	Strange Lockbox
+177884	goober	10	0	44907	0	Doodad_UndercityWorm01
+177904	questgiver	2	0	47693	1	Wanted Poster: Besseleth
+177926	chest	3	0	12368	1	Gaea Seed
+177927	goober	10	0	33531	1	Tammra Gaea Sapling
+177928	door	0	0	9091	1	Onyxia's Gate
+177929	goober	10	0	20675	1	Gaea Dirt Mound
+177964	chest	3	0	32686	48	Fathom Stone
+177984	trap	6	0	39586	249	Doodad_OnyziasLairLavaTrap51
+177985	trap	6	0	39587	249	Doodad_OnyziasLairLavaTrapMirror20
+177986	trap	6	0	39588	249	Doodad_OnyziasLairLavaTrapMirror21
+177987	trap	6	0	39589	249	Doodad_OnyziasLairLavaTrap52
+177988	trap	6	0	39590	249	Doodad_OnyziasLairLavaTrap53
+177989	trap	6	0	39591	249	Doodad_OnyziasLairLavaTrap54
+177990	trap	6	0	39592	249	Doodad_OnyziasLairLavaTrap55
+177991	trap	6	0	39593	249	Doodad_OnyziasLairLavaTrap56
+177992	trap	6	0	39594	249	Doodad_OnyziasLairLavaTrap57
+177993	trap	6	0	39595	249	Doodad_OnyziasLairLavaTrap58
+177994	trap	6	0	39596	249	Doodad_OnyziasLairLavaTrap59
+177995	trap	6	0	39597	249	Doodad_OnyziasLairLavaTrap60
+177996	trap	6	0	39598	249	Doodad_OnyziasLairLavaTrap61
+177997	trap	6	0	39599	249	Doodad_OnyziasLairLavaTrap62
+177998	trap	6	0	39600	249	Doodad_OnyziasLairLavaTrap63
+177999	trap	6	0	39601	249	Doodad_OnyziasLairLavaTrap64
+178000	trap	6	0	39602	249	Doodad_OnyziasLairLavaTrap65
+178001	trap	6	0	39603	249	Doodad_OnyziasLairLavaTrap66
+178002	trap	6	0	39604	249	Doodad_OnyziasLairLavaTrap67
+178003	trap	6	0	39605	249	Doodad_OnyziasLairLavaTrap68
+178004	trap	6	0	39606	249	Doodad_OnyziasLairLavaTrapMirror22
+178005	trap	6	0	39607	249	Doodad_OnyziasLairLavaTrap69
+178006	trap	6	0	39608	249	Doodad_OnyziasLairLavaTrap70
+178007	trap	6	0	39609	249	Doodad_OnyziasLairLavaTrap71
+178008	trap	6	0	39610	249	Doodad_OnyziasLairLavaTrap72
+178009	trap	6	0	39611	249	Doodad_OnyziasLairLavaTrapMirror23
+178010	trap	6	0	39612	249	Doodad_OnyziasLairLavaTrapMirror24
+178011	trap	6	0	39613	249	Doodad_OnyziasLairLavaTrapMirror25
+178012	trap	6	0	39614	249	Doodad_OnyziasLairLavaTrapMirror26
+178013	trap	6	0	39615	249	Doodad_OnyziasLairLavaTrapMirror27
+178014	trap	6	0	39616	249	Doodad_OnyziasLairLavaTrapMirror28
+178015	trap	6	0	39617	249	Doodad_OnyziasLairLavaTrapMirror29
+178016	trap	6	0	39618	249	Doodad_OnyziasLairLavaTrapMirror30
+178017	trap	6	0	39619	249	Doodad_OnyziasLairLavaTrapMirror31
+178018	trap	6	0	39620	249	Doodad_OnyziasLairLavaTrapMirror32
+178019	trap	6	0	39621	249	Doodad_OnyziasLairLavaTrapMirror33
+178020	trap	6	0	39622	249	Doodad_OnyziasLairLavaTrapMirror34
+178021	trap	6	0	39623	249	Doodad_OnyziasLairFallingRocks14
+178022	trap	6	0	39624	249	Doodad_OnyziasLairFallingRocks15
+178023	trap	6	0	39625	249	Doodad_OnyziasLairFallingRocks16
+178024	trap	6	0	39626	249	Doodad_OnyziasLairFallingRocks17
+178025	trap	6	0	39627	249	Doodad_OnyziasLairFallingRocks18
+178026	trap	6	0	39628	249	Doodad_OnyziasLairFallingRocks19
+178027	trap	6	0	39629	249	Doodad_OnyziasLairFallingRocks20
+178028	trap	6	0	39630	249	Doodad_OnyziasLairFallingRocks21
+178029	trap	6	0	39631	249	Doodad_OnyziasLairFallingRocks22
+178030	trap	6	0	39632	249	Doodad_OnyziasLairFallingRocks23
+178031	trap	6	0	39633	249	Doodad_OnyziasLairFallingRocks24
+178032	trap	6	0	39634	249	Doodad_OnyziasLairFallingRocks25
+178033	trap	6	0	39635	249	Doodad_OnyziasLairFallingRocks26
+178034	trap	6	0	39636	249	Doodad_OnyziasLairLavaTrap73
+178035	trap	6	0	39637	249	Doodad_OnyziasLairLavaTrap74
+178036	trap	6	0	39638	249	Doodad_OnyziasLairLavaTrap75
+178037	trap	6	0	39639	249	Doodad_OnyziasLairLavaTrap76
+178038	trap	6	0	39640	249	Doodad_OnyziasLairLavaTrap77
+178039	trap	6	0	39641	249	Doodad_OnyziasLairLavaTrap78
+178040	trap	6	0	39642	249	Doodad_OnyziasLairLavaTrap79
+178041	trap	6	0	39643	249	Doodad_OnyziasLairLavaTrap80
+178042	trap	6	0	39644	249	Doodad_OnyziasLairLavaTrap81
+178043	trap	6	0	39645	249	Doodad_OnyziasLairLavaTrap82
+178044	trap	6	0	39646	249	Doodad_OnyziasLairLavaTrap83
+178045	trap	6	0	39647	249	Doodad_OnyziasLairLavaTrapMirror35
+178046	trap	6	0	39648	249	Doodad_OnyziasLairLavaTrapMirror36
+178047	trap	6	0	39649	249	Doodad_OnyziasLairLavaTrapMirror37
+178048	trap	6	0	39650	249	Doodad_OnyziasLairLavaTrapMirror38
+178084	chest	3	0	1386	0	Felix's Chest
+178085	chest	3	0	1394	0	Felix's Bucket of Bolts
+178087	chest	3	0	12605	1	Thazz'ril's Pick
+178089	trap	6	0	12606	1	Thazz'ril's Pick's Aura
+178090	goober	10	0	45015	0	Marla's Grave
+178104	chest	3	0	50946	1	Resonite Crystal
+178105	chest	3	0	50986	1	Resonite Crystal
+178106	chest	3	0	51026	1	Resonite Crystal
+178124	trap	6	0	51066	1	Resonite Crystal (Trap
+178125	questgiver	2	0	4516	0	Lotharian Lotus
+178144	chest	3	0	1868	1	Troll Chest
+178145	goober	10	0	47691	1	Resonite Cask
+178147	door	0	0	48166	1	Ruul Snowhoof Cage
+178164	trap	6	0	361786	409	Hot Coal
+178184	chest	3	0	1871	1	Sapphire of Aku'Mai
+178185	chest	3	0	353	1	Sapphire of Aku'Mai
+178186	chest	3	0	12607	1	Sapphire of Aku'Mai
+178187	trap	6	0	43157	409	Molten Core Circle SULFURON
+178188	trap	6	0	43158	409	Molten Core Circle BARON
+178189	trap	6	0	43159	409	Molten Core Circle SHAZZRAH
+178190	trap	6	0	43160	409	Molten Core Circle GOLEMAGG
+178191	trap	6	0	43165	409	Molten Core Circle GARR
+178192	trap	6	0	43161	409	Molten Core Circle MAGMADAR
+178193	trap	6	0	43163	409	Molten Core Circle GEHENNAS
+178194	trap	6	0	3998297	409	Lava Crack
+178195	chest	3	0	1897	1	Warsong Oil
+178204	chest	3	0	11014	0	Warsong Axe Shipment
+178229	goober	10	0	88	0	Aurora's Book
+178244	chest	3	0	1553	0	Practice Lockbox
+178245	chest	3	7	1614	0	Practice Lockbox
+178246	chest	3	0	1877	0	Practice Lockbox
+178247	button	1	0	47873	1	Naga Brazier
+178248	trap	6	0	47935	1	Naga Brazier (trap)
+178324	trap	6	7	29645	0	DANGER! Do Not Open! Move Along!
+178325	chest	3	0	29644	0	Open To Pass Your Rite.
+178364	button	1	3	90368	30	Horde Banner
+178365	button	1	3	90354	30	Alliance Banner
+178386	button	1	0	32566	1	Doodad_CentaurTeleporter01
+178404	spellcaster	22	0	-	-	Portal to Inner Maraudon
+178444	questgiver	2	0	12352	1	Shrine of Sha'gri
+178464	chest	3	0	45016	0	Dark Cleric Salem's Chest
+178504	chest	3	0	26993	0	Stolen Chest
+178526	questgiver	2	0	27022	0	James' Journal
+178553	chest	3	0	49376	1	Hive'Ashi Pod
+178559	trap	6	0	32892	349	Larva Spewer
+178560	button	1	0	32917	349	Doodad_MaraudonStaffCreator01
+178561	trap	6	0	32891	349	Spore Tree
+178562	trap	6	0	32902	349	Spore Tree
+178563	trap	6	0	32905	349	Spore Tree
+178564	trap	6	0	32901	349	Spore Tree
+178565	trap	6	0	32904	349	Spore Tree
+178566	trap	6	0	32903	349	Spore Tree
+178567	trap	6	0	32899	349	Spore Tree
+178568	trap	6	0	32895	349	Spore Tree
+178569	trap	6	0	32896	349	Spore Tree
+178570	trap	6	0	32906	349	Corruption Spewer
+178571	button	1	0	20556	1	Bonfire
+178609	chest	3	0	2241	0	Holiday Snow
+178664	chest	3	0	407814	30	Steamsaw
+178665	chest	3	0	407815	30	Steamsaw
+178671	chair	7	0	41552	0	Greatfather Winter's Chair
+178784	chest	3	3	90213	30	Coldtooth Supplies
+178785	chest	3	3	90204	30	Irondeep Supplies
+178786	chest	3	3	3997013	30	Coldtooth Supplies
+178787	chest	3	3	3997025	30	Coldtooth Supplies
+178788	chest	3	3	3997046	30	Irondeep Supplies
+178789	chest	3	3	3997055	30	Irondeep Supplies
+178824	stone	23	0	13536	1	Meeting Stone
+178825	stone	23	0	13540	1	Meeting Stone
+178826	stone	23	0	50056	1	Meeting Stone
+178827	stone	23	0	32511	1	Meeting
+178828	stone	23	0	48006	1	Meeting Stone
+178829	stone	23	0	17337	1	Meeting Stone
+178831	stone	23	0	45612	0	Meeting Stone
+178832	stone	23	0	45314	0	Meeting Stone
+178833	stone	23	0	10645	0	Meeting Stone
+178834	stone	23	0	32320	0	Meeting Stone
+178844	stone	23	0	44791	0	Meeting Stone
+178845	stone	23	0	33383	0	Meeting Stone
+178864	mailbox	19	0	19713	1	Mailbox
+178884	stone	23	0	15686	1	Meeting Stone
+178905	trap	6	0	32886	349	Vylestem Vine
+178925	button	1	3	90306	30	Alliance Banner
+178927	button	1	3	90322	30	[PH] Alliance A1 Tower Banner BIG
+178934	chair	7	0	50366	1	The Chair
+178940	button	1	3	90314	30	Contested Banner
+178943	button	1	3	90310	30	Horde Banner
+178955	button	1	3	90330	30	[PH] Horde H1 Tower Banner BIG
+178984	trap	6	0	2354	1	Bauble Aura
+179024	chest	3	3	90202	30	Stormpike Banner
+179025	chest	3	3	90203	30	Frostwolf Banner
+179065	trap	6	3	90227	30	Roaring Flame
+179104	chair	7	0	234818	469	Chair
+179105	chair	7	0	234819	469	Chair
+179106	chair	7	0	234820	469	Bench
+179107	chair	7	0	234821	469	Bench
+179108	chair	7	0	234822	469	Bench
+179109	chair	7	0	234823	469	Chair
+179110	chair	7	0	234824	469	Chair
+179111	chair	7	0	234825	469	Chair
+179112	chair	7	0	234826	469	Chair
+179113	chair	7	0	234827	469	Chair
+179114	chair	7	0	234828	469	Bench
+179115	door	0	4	234829	469	Portcullis
+179116	door	0	4	234830	469	Portcullis
+179117	door	0	4	234831	469	Portcullis
+179118	chair	7	4	234832	469	Throne
+179125	goober	10	0	49101	1	Izzy's Holdings
+179148	door	0	4	234837	469	Lever
+179264	button	1	0	20772	369	Giant Clam
+179286	button	1	3	90382	30	Contested Banner
+179287	button	1	3	90396	30	Contested Banner
+179324	trap	6	3	3997212	30	Frostwolf Landmine
+179325	trap	6	3	3997326	30	Stormpike Landmine
+179345	button	1	0	2548	369	Deeprun Chest
+179364	door	0	4	234838	469	Portcullis
+179365	door	0	4	234839	469	Portcullis
+179384	chair	7	3	90171	30	Chair
+179385	chair	7	3	90173	30	Chair
+179386	chair	7	3	90175	30	Chair
+179387	chair	7	3	90177	30	Chair
+179388	chair	7	3	90179	30	Chair
+179389	chair	7	3	90181	30	Chair
+179390	chair	7	3	90183	30	Chair
+179426	chest	3	0	11028	0	Gri'lek the Wanderer
+179435	button	1	3	90318	30	Contested Banner
+179436	button	1	3	90346	30	[PH] Horde A1 Tower Pre-Banner BIG
+179437	questgiver	2	3	90200	30	Wanted: ORCS!
+179438	questgiver	2	3	90201	30	Wanted: DWARVES!
+179446	button	1	3	90338	30	[PH] Alliance H1 Tower Pre-Banner BIG
+179469	door	0	0	49889	1	Arena Door
+179485	questgiver	2	1	396405	429	Broken Trap
+179486	chest	3	1	14572	0	Battered Footlocker
+179487	chest	3	1	1429	0	Waterlogged Footlocker
+179488	chest	3	1	1431	1	Battered Footlocker
+179489	chest	3	1	47812	1	Waterlogged Footlocker
+179490	chest	3	1	1440	0	Battered Footlocker
+179491	chest	3	1	1450	1	Waterlogged Footlocker
+179492	chest	3	1	11496	0	Dented Footlocker
+179493	chest	3	1	1462	0	Mossy Footlocker
+179494	chest	3	1	7040	0	Dented Footlocker
+179496	chest	3	1	7053	0	Dented Footlocker
+179497	chest	3	1	1467	1	Mossy Footlocker
+179498	chest	3	1	1512	0	Scarlet Footlocker
+179499	chest	3	1	44740	429	Ogre Tannin Basket
+179501	chest	3	1	396410	429	Knot Thimblejack's Cache
+179502	button	1	1	397167	429	Doodad_CorruptedCrystalVine01
+179503	door	0	1	264399	429	Doodad_DireMaulBossForceField01
+179504	button	1	1	262115	429	Doodad_DireMaulCrystalGenerator04
+179505	button	1	1	262117	429	Doodad_DireMaulCrystalGenerator05
+179506	door	0	1	397151	429	Doodad_DiremaulMagicVortex01
+179507	button	1	0	49958	1	Torch
+179508	button	1	0	49960	1	Torch
+179509	button	1	0	49961	1	Torch
+179510	button	1	0	49962	1	Torch
+179513	button	1	0	49967	1	Torch
+179516	chest	3	1	35832	429	Fengus's Chest
+179517	questgiver	2	1	11921	429	Treasure of the Shen'dralar
+179526	chest	3	1	325544	429	Warpwood Pod
+179528	chest	3	1	325481	429	Warpwood Pod
+179532	chest	3	1	325554	429	Warpwood Pod
+179533	chest	3	1	325564	429	Warpwood Pod
+179544	questgiver	2	1	44739	429	Skeletal Remains of Kariel Winthalus
+179545	chest	3	1	396408	429	The Prince's Chest
+179548	chest	3	7	100101	429	A Dusty Tome
+179549	door	0	1	397136	429	Door
+179550	door	0	0	2902	429	Door
+179551	questgiver	2	1	48361	1	Hydraxis' Coffer
+179552	questgiver	2	1	563	230	Schematic: Field Repair Bot 74A
+179553	chest	3	1	234739	230	Core Fragment
+179554	stone	23	0	29562	0	Meeting Stone
+179555	stone	23	0	9649	0	Meeting Stone
+179556	button	1	1	40134	1	The Severed Head of Onyxia
+179557	trap	6	0	251489	1	Rallying Call
+179558	button	1	1	40135	0	The Severed Head of Onyxia
+179559	chest	3	1	44726	429	Felvine Shard
+179560	trap	6	0	251482	0	Rallying Call
+179564	chest	3	1	396409	429	Gordok Tribute
+179565	chest	3	1	49372	1	Dusty Reliquary
+179584	stone	23	0	427	0	Meeting Stone
+179585	stone	23	0	428	0	Meeting Stone
+179595	stone	23	0	26635	0	Meeting Stone
+179596	stone	23	0	6855	1	Meeting Stone
+179644	chest	3	2	55532	1	Imprisoned Doomguard
+179668	button	1	2	99784	429	Warlock Mount Ritual Circle
+179669	goober	10	2	99776	429	Warlock Mount Quest Symbol 1
+179670	goober	10	2	99775	429	Warlock Mount Quest Symbol 2
+179671	goober	10	2	99774	429	Warlock Mount Quest Symbol 3
+179672	button	1	2	99786	429	Wheel of the Black March
+179673	button	1	2	99785	429	Doomsday Candle
+179674	button	1	2	99787	429	Bell of Dethmoora
+179688	trap	6	2	262118	429	Ritual Candle Aura
+179697	chest	3	2	12029	0	Arena Treasure Chest
+179703	chest	3	2	362148	409	Cache of the Firelord
+179724	door	0	0	43191	289	Doodad_PallyDoor01
+179748	chair	7	0	45643	0	Chair
+179757	chair	7	0	45644	0	High Back Chair
+179758	chair	7	0	45645	0	Chair
+179759	chair	7	0	45648	0	Chair
+179760	chair	7	0	45632	0	Chair
+179761	chair	7	0	45637	0	Chair
+179762	chair	7	0	45633	0	Chair
+179763	chair	7	0	45634	0	Chair
+179764	chair	7	0	45640	0	Chair
+179765	chair	7	0	45636	0	Chair
+179766	chair	7	0	45650	0	Chair
+179767	chair	7	0	45401	0	Bench
+179768	chair	7	0	45414	0	Bench
+179769	chair	7	0	45412	0	Bench
+179770	chair	7	0	45404	0	Bench
+179771	chair	7	0	45405	0	Bench
+179778	chair	7	0	42567	0	Chair
+179779	chair	7	0	42579	0	Bench
+179780	chair	7	0	42580	0	Bench
+179781	chair	7	0	42577	0	Bench
+179782	goober	10	0	410	0	Alchemy Set
+179784	trap	6	4	234840	469	Suppression Device
+179826	chest	3	2	6970	0	Secret Plans: Fiery Flux
+179827	questgiver	2	0	6971	0	Wanted/Missing/Lost & Found
+179828	chest	3	3	6974	0	Dark Iron Pillow
+179830	flag	24	4	90000	489	Silverwing Flag
+179831	flag	24	4	90001	489	Warsong Flag
+179871	trap	6	3	90002	489	Speed Buff
+179879	questgiver	2	0	4510	0	Orb of Command
+179880	questgiver	2	0	35869	229	Drakkisath's Brand
+179881	button	1	4	40150	1	The Severed Head of Nefarian
+179882	button	1	4	40151	0	The Severed Head of Nefarian
+179888	questgiver	2	0	17087	1	Rizzle's Guarded Plans
+179895	mailbox	19	3	10714	0	Mailbox
+179896	mailbox	19	3	23569	1	Mailbox
+179904	trap	6	3	90004	489	Food Buff
+179905	trap	6	3	90006	489	Berserk Buff
+179908	chest	3	3	12981	0	Slagtree's Lost Tools
+179910	goober	10	3	46196	0	Lard's Picnic Basket
+179913	questgiver	2	0	46197	0	Call to Arms!
+179914	chest	3	3	46198	0	Pile of Bones
+179915	chest	3	3	46199	0	Pile of Skulls
+179916	door	0	3	90012	489	Doodad_RazorfenDoor01
+179917	door	0	3	90013	489	Doodad_RazorfenDoor02
+179918	door	0	3	90008	489	Doodad_PortcullisActive01
+179919	door	0	3	90009	489	Doodad_PortcullisActive02
+179920	door	0	3	90010	489	Doodad_PortcullisActive03
+179921	door	0	3	90011	489	Doodad_PortcullisActive04
+179922	chest	3	3	12999	0	Vessel of Tainted Blood
+179985	goober	10	5	28694	309	Spider Egg
+180024	questgiver	2	0	18927	36	Mysterious Deadmines Chest
+180025	questgiver	2	4	27057	0	Mysterious Eastvale Haystack
+180040	door	0	0	5536	1	G_Cage 02
+180041	door	0	0	5546	1	G_Cage 03
+180046	chair	7	0	4197	1	Chair
+180055	questgiver	2	0	18926	43	Mysterious Wailing Caverns Chest
+180056	questgiver	2	4	18622	1	Mysterious Tree Stump
+180057	trap	6	0	13380	1	Bubbly Fissure
+180058	button	1	5	90014	529	Alliance Banner
+180059	button	1	5	90015	529	Contested Banner
+180060	button	1	5	90016	529	Horde Banner
+180061	button	1	5	90017	529	Contested Banner
+180087	goober	10	6	90021	529	Stable Banner
+180088	goober	10	6	90029	529	Blacksmith Banner
+180089	goober	10	6	90037	529	Farm Banner
+180090	goober	10	6	90045	529	Lumber Mill Banner
+180091	goober	10	6	90053	529	Mine Banner
+180100	trap	6	10	90018	529	Alliance Banner Aura
+180101	trap	6	10	90019	529	Horde Banner Aura
+180102	trap	6	3	90020	529	Neutral Banner Aura
+180104	door	0	0	11027	0	Zandalar Cage
+180105	goober	10	0	12165	0	Circle of Binding
+180164	herb	3	5	2955	309	Sungrass
+180165	herb	3	5	2959	309	Purple Lotus
+180166	herb	3	5	2967	309	Mountain Silversage
+180167	herb	3	5	2977	309	Golden Sansam
+180168	herb	3	5	2986	309	Dreamfoil
+180184	fishing	25	7	231	0	School of Fish
+180215	ore	3	5	25458	309	Hakkari Thorium Vein
+180216	chest	3	5	18001	1	Whipweed
+180217	trap	6	5	18008	1	Whipweed Entangle Trap
+180228	chest	3	7	3053	309	Jinxed Hoodoo Pile
+180229	chest	3	7	3066	309	Jinxed Hoodoo Pile
+180244	trap	6	5	3073	309	Jinxed Hoodoo Pile
+180247	trap	6	5	3095	309	Jinxed Hoodoo Pile
+180248	fishing	25	5	11012	0	School of Tastyfish
+180252	goober	10	5	28670	309	Troll Hero Lightning
+180255	door	0	5	90054	529	ALLIANCE DOOR
+180256	door	0	5	90055	529	HORDE DOOR
+180323	door	0	5	10698	0	Gates of Zul'Gurub
+180325	chair	7	5	29243	0	Chair
+180327	button	1	5	21608	309	Brazier of Madness
+180358	questgiver	2	5	28660	309	Gri'lek, with the Iron Blood
+180364	questgiver	2	5	28661	309	Hazza'rah, the Dreamweaver
+180365	questgiver	2	5	28659	309	Renataki, of the Thousand Blades
+180366	questgiver	2	5	28669	309	Battered Tackle Box
+180368	questgiver	2	5	28658	309	Tablet of Madness
+180369	fishing	25	5	228	309	Muddy Churning Waters
+180370	chest	3	5	9862	0	Harvest Fruit
+180371	chest	3	5	9869	0	Harvest Fish
+180372	chest	3	5	9876	0	Harvest Boar
+180373	chest	3	5	29866	0	Harvest Nectar
+180374	chest	3	5	33442	1	Harvest Nectar
+180385	goober	10	5	396314	309	Troll Hero Portal Sound
+180391	trap	6	5	99916	0	Heart of Hakkar Spell Emitter
+180392	chest	3	5	28722	309	Full Jug
+180393	questgiver	2	5	28664	309	Wushoolay, the Storm Witch
+180401	goober	10	5	99915	0	Heart of Hakkar Portal Sound
+180404	button	1	5	99908	0	Servant of the Hand Summoning Circle
+180418	goober	10	4	90426	30	Snowfall Banner
+180421	trap	6	10	90323	30	Alliance Banner Aura, Large
+180422	trap	6	10	90331	30	Horde Banner Aura, Large
+180423	trap	6	3	90339	30	Neutral Banner Aura, Large
+180424	door	0	3	90225	30	Alterac Valley Gate
+180433	button	1	6	34365	0	The Wickerman
+180435	chest	3	6	49414	1	Noggle's Satchel
+180436	chest	3	6	255	1	Twilight Tablet Fragment
+180448	questgiver	2	6	49428	1	Wanted Poster: Deathclasp
+180451	mailbox	19	6	49429	1	Mailbox
+180452	goober	10	6	7705	1	Blastenheimer 5000 Ultra Cannon
+180453	questgiver	2	6	49430	1	Hive'Regal Glyphed Crystal
+180454	questgiver	2	6	49431	1	Hive'Ashi Glyphed Crystal
+180455	questgiver	2	6	49432	1	Hive'Zora Glyphed Crystal
+180456	questgiver	2	6	49433	1	Lesser Wind Stone
+180461	questgiver	2	6	49450	1	Wind Stone
+180466	questgiver	2	6	49452	1	Greater Wind Stone
+180497	door	0	5	28665	309	Forcefield
+180501	chest	3	6	249	1	Twilight Tablet Fragment
+180502	trap	6	6	49298	1	Wind Stone
+180503	questgiver	2	6	49310	1	Sandy Cookbook
+180515	goober	10	6	8658	0	Blastenheimer 5000 Ultra Cannon
+180518	questgiver	2	6	49311	1	Lesser Wind Stone
+180523	chest	3	6	34307	0	Apple Bob
+180524	button	1	8	5691	1	Tonk Control Console
+180525	trap	6	8	5754	1	Tonk Control Console Trap
+180526	goober	10	7	28667	309	Gong of Bethekk
+180529	questgiver	2	6	49314	1	Lesser Wind Stone
+180534	questgiver	2	6	49316	1	Wind Stone
+180539	questgiver	2	6	49317	1	Greater Wind Stone
+180544	questgiver	2	6	49321	1	Lesser Wind Stone
+180549	questgiver	2	6	49332	1	Lesser Wind Stone
+180554	questgiver	2	6	49333	1	Wind Stone
+180559	questgiver	2	6	49334	1	Greater Wind Stone
+180564	questgiver	2	6	49335	1	Lesser Wind Stone
+180570	questgiver	2	10	18854	0	Keg
+180582	fishing	25	7	9609	0	Oily Blackmouth School
+180583	trap	6	6	258	1	Twilight Tablet Fragment
+180633	questgiver	2	7	49389	1	Crystalline Tear
+180634	door	0	7	21783	531	Door
+180635	door	0	7	21784	531	Door
+180636	door	0	7	21785	531	Door
+180642	questgiver	2	7	35419	0	Inconspicuous Crate
+180652	questgiver	2	7	50475	1	Freshly Dug Dirt
+180654	chest	3	6	112895	30	Hardpacked Snowdrift
+180655	fishing	25	7	9626	0	Floating Debris
+180656	fishing	25	7	9624	0	Sagefish School
+180657	fishing	25	7	35190	0	Firefin Snapper School
+180658	fishing	25	7	14841	1	School of Deviate Fish
+180661	fishing	25	7	3665	1	Oil Spill
+180662	fishing	25	7	372	1	Floating Wreckage
+180663	fishing	25	7	162	1	Sagefish School
+180664	fishing	25	7	35164	0	Oily Blackmouth School
+180665	questgiver	2	7	397018	0	Draconic for Dummies
+180666	questgiver	2	7	45065	0	Draconic for Dummies
+180667	questgiver	2	7	234880	469	Draconic for Dummies
+180682	fishing	25	7	139	1	Oily Blackmouth School
+180683	fishing	25	7	144	1	Firefin Snapper School
+180684	fishing	25	7	24464	0	Greater Sagefish School
+180685	fishing	25	7	149	1	Floating Wreckage
+180690	chest	3	7	21786	531	Large Scarab Coffer
+180691	chest	3	7	47469	509	Scarab Coffer
+180699	goober	10	6	137176	0	Festive Keg
+180712	fishing	25	9	19335	1	Stonescale Eel Swarm
+180715	questgiver	2	6	41664	0	Holly Preserver
+180717	questgiver	2	7	49451	1	The Scarab Gong
+180743	questgiver	2	6	151767	0	Carefully Wrapped Present
+180746	questgiver	2	6	151769	0	Gently Shaken Gift
+180747	questgiver	2	6	151761	0	Gaily Wrapped Present
+180748	questgiver	2	6	151763	1	Ticking Present
+180749	button	1	6	363838	0	Cheer Speaker
+180750	fishing	25	7	19351	1	Oily Blackmouth School
+180751	fishing	25	7	19367	1	Floating Wreckage
+180752	fishing	25	7	19383	1	Firefin Snapper School
+180753	fishing	25	7	19399	1	Patch of Elemental Water
+180754	chest	3	6	55704	1	Toasting Goblet
+180763	goober	10	7	22203	0	Firecrackers
+180764	goober	10	7	22346	0	Firecrackers
+180793	questgiver	2	6	151765	0	Festive Gift
+180797	trap	6	6	41657	0	PX-238 Winter Wondervolt TRAP
+180811	door	0	7	220211	1	Resonating Crystal Formation Glow
+180870	goober	10	7	10295	0	Firecrackers
+180871	goober	10	7	10302	0	Firecrackers
+180872	goober	10	7	10309	0	Firecrackers
+180873	goober	10	7	10316	0	Firecrackers
+180891	trap	6	7	65537	1	Port to Moonglade TRAP
+180892	trap	6	7	65533	1	Port to StormwindTRAP
+180893	trap	6	7	65534	1	Port to Ironforge TRAP
+180894	trap	6	7	65531	1	Port to Darnassus TRAP
+180895	trap	6	7	65536	1	Port to OrgrimmarTRAP
+180896	trap	6	7	65535	1	Port to Undercity TRAP
+180897	trap	6	7	65532	1	Port to Thunder Bluff TRAP
+180898	door	0	0	49390	1	AQRUNE
+180899	door	0	0	49391	1	AQROOT
+180900	fishing	25	7	56410	0	Oily Blackmouth School
+180901	fishing	25	7	56275	0	Floating Wreckage
+180902	fishing	25	7	56365	0	Firefin Snapper School
+180904	door	0	0	49392	1	Ancient Door
+180905	chest	3	6	363477	1	Festive Mug
+181029	trap	6	8	7685	1	Burning Coals
+181053	chest	3	8	9115	1	Basket of Bloodkelp
+181071	door	0	8	82643	329	Ysida's Cage
+181073	questgiver	2	7	73232	0	Fragrant Cauldron
+181074	chest	3	8	399068	230	Arena Spoils
+181076	chair	7	0	45769	0	Inigo's Chair
+181078	chair	7	0	45768	0	Marjhan's Chair
+181079	chair	7	0	45770	0	Eligor's Chair
+181080	chair	7	0	45771	0	Angela's Chair
+181085	chest	3	8	20851	329	Stratholme Supply Crate
+181088	trap	6	7	73233	1	Event Trap, Thrall
+181089	trap	6	7	73234	0	Event Trap, Bolvar
+181090	trap	6	7	73235	0	Event Trap, Magni
+181091	trap	6	7	73236	1	Event Trap, Tyrande
+181092	trap	6	7	73237	1	Event Trap, Cairne
+181093	trap	6	7	73238	0	Event Trap, Sylvanas
+181098	chest	3	8	4528	0	Volcanic Ash
+181102	spellcaster	22	0	-	-	Lightwell
+181105	spellcaster	22	0	-	-	Lightwell
+181106	spellcaster	22	0	-	-	Lightwell
+181108	ore	3	0	1198	1	Truesilver Deposit
+181109	ore	3	0	2841	1	Gold Vein
+181119	door	0	9	533002	533	Deathknight Door
+181120	door	0	9	533003	533	Gluth - Exit Door
+181121	door	0	9	533004	533	Thaddius Door
+181123	door	0	9	533005	533	Patchwork - Exit Door
+181124	door	0	9	533006	533	Vaccuum - Enter Gate
+181125	door	0	9	533007	533	Vaccuum - Exit Gate
+181126	door	0	9	533008	533	Anub'Rekhan Door
+181136	trap	6	9	65608	0	Circle
+181146	spellcaster	22	9	-	-	Portal to Karazhan
+181154	button	1	9	65614	0	Necropolis
+181167	door	0	9	533202	533	Grand Widow Faerlina Door
+181168	goober	10	9	533009	533	Icebellow Furnace
+181169	goober	10	9	533010	533	Icebellow Furnace
+181170	door	0	9	533011	533	Vaccuum - Combat Gate
+181173	button	1	0	65616	0	Undead Fire
+181174	trap	6	0	65645	0	Undead Fire Aura
+181195	door	0	9	533012	533	Anub'Rekhan Gate
+181197	door	0	9	533013	533	Maexxna - Inner Web Door
+181198	door	0	9	533014	533	Doodad_Nox_door_slime01
+181199	door	0	9	533015	533	Doodad_Nox_door_slime02
+181200	door	0	9	533016	533	Noth - Entry Door
+181201	door	0	9	533017	533	Noth - Exit Door
+181202	door	0	9	533018	533	Heigan the Unclean - Entry Door
+181203	door	0	9	13336	533	Heigan the Unclean - Exit Door
+181209	door	0	9	533020	533	Maexxna - Outer Web Door
+181210	door	0	9	533021	533	Deathknight Wing Eye Portal Ramp
+181211	door	0	9	533022	533	Plague Wing Eye Portal Ramp
+181212	door	0	9	533023	533	Spider Wing Eye Portal Ramp
+181213	door	0	9	533024	533	Abom Wing Eye Portal Ramp
+181215	button	1	9	67759	1	Necropolis (scale 2.5)
+181223	button	1	9	67495	1	Necropolis (scale 3.5)
+181225	door	0	9	533025	533	Frostwyrm Waterfall Door
+181228	door	0	9	533026	533	KelThuzad Door
+181229	door	0	9	533027	533	Portal
+181230	door	0	9	533028	533	Deathknight Wing Eye Portal Boss
+181231	door	0	9	533029	533	Plague Wing Eye Portal Boss
+181232	door	0	9	533030	533	Abom Wing Eye Portal Boss
+181233	door	0	9	533031	533	Spider Wing Eye Portal Boss
+181235	door	0	9	533033	533	Grand Widow Faerlina - Web
+181236	mailbox	19	0	45603	0	Mailbox
+181240	door	0	9	533034	533	Loatheb Fight Door 01 (not used)
+181241	door	0	9	533035	533	Loatheb - Entrance Door
+181242	door	0	9	533036	533	Loatheb Fight Door 02 (not used)
+181243	door	0	9	533037	533	Loatheb Fight Door 03 (not used)
+181287	chest	3	9	22491	533	Frozen Rune
+181332	goober	10	9	36142	0	Flame of Stormwind
+181333	goober	10	9	36143	0	Flame of Ironforge
+181334	goober	10	9	36144	1	Flame of Darnassus
+181335	goober	10	9	36145	0	Flame of the Undercity
+181336	goober	10	9	36146	1	Flame of Orgrimmar
+181337	goober	10	9	36147	1	Flame of Thunder Bluff
+181338	goober	10	9	36148	0	Flame of the Plaguelands
+181339	goober	10	9	36149	1	Flame of Silithus
+181340	goober	10	9	36150	1	Flame of Winterspring
+181341	goober	10	9	36151	0	Flame of Searing Gorge
+181342	goober	10	9	36152	1	Flame of Azshara
+181343	goober	10	9	36153	1	Flame of Un'Goro
+181344	goober	10	9	36154	0	Flame of the Blasted Lands
+181345	goober	10	9	36155	0	Flame of the Hinterlands
+181346	goober	10	9	37099	429	Flame of Dire Maul
+181347	goober	10	9	37100	229	Flame of Blackrock Spire
+181348	goober	10	9	37101	329	Flame of Stratholme
+181349	goober	10	9	37102	289	Flame of the Scholomance
+181356	trap	6	9	533038	533	Sapphiron Birth
+181366	chest	3	9	533039	533	Four Horsemen Chest
+181373	button	1	9	67497	1	Necropolis (scale 1.5)
+181374	button	1	9	68134	0	Necropolis (scale 2.0)
+181376	trap	6	0	36454	0	Midsummer Bonfire Campfire Damage Trap
+181402	door	0	9	533040	533	Doodad_kelthuzad_window_portal01
+181403	door	0	9	533041	533	Doodad_kelthuzad_window_portal02
+181404	door	0	9	533042	533	Doodad_kelthuzad_window_portal03
+181405	door	0	9	533043	533	Doodad_kelthuzad_window_portal04
+181431	trap	6	0	36920	0	Fire Festival Fury Trap
+181444	button	1	0	13558	533	Kel'Thuzad Trigger
+181477	button	1	9	533045	533	Doodad_nox_tesla05
+181478	button	1	9	533046	533	Doodad_nox_tesla06
+181496	door	0	9	533047	533	Heigan - Exit Door
+181510	trap	6	9	533048	533	Plague Fissure
+181511	trap	6	9	533049	533	Plague Fissure
+181512	trap	6	9	533050	533	Plague Fissure
+181513	trap	6	9	533053	533	Plague Fissure
+181514	trap	6	9	533054	533	Plague Fissure
+181515	trap	6	9	533057	533	Plague Fissure
+181516	trap	6	9	533059	533	Plague Fissure
+181517	trap	6	9	533062	533	Plague Fissure
+181518	trap	6	9	533063	533	Plague Fissure
+181519	trap	6	9	533064	533	Plague Fissure
+181520	trap	6	9	533065	533	Plague Fissure
+181521	trap	6	9	533067	533	Plague Fissure
+181522	trap	6	9	533069	533	Plague Fissure
+181523	trap	6	9	533070	533	Plague Fissure
+181524	trap	6	9	533072	533	Plague Fissure
+181525	trap	6	9	533074	533	Plague Fissure
+181526	trap	6	9	533075	533	Plague Fissure
+181527	trap	6	9	533076	533	Plague Fissure
+181528	trap	6	9	533078	533	Plague Fissure
+181529	trap	6	9	533081	533	Plague Fissure
+181530	trap	6	9	533084	533	Plague Fissure
+181531	trap	6	9	533086	533	Plague Fissure
+181532	trap	6	9	533088	533	Plague Fissure
+181533	trap	6	9	533092	533	Plague Fissure
+181534	trap	6	9	533096	533	Plague Fissure
+181535	trap	6	9	533099	533	Plague Fissure
+181536	trap	6	9	533101	533	Plague Fissure
+181537	trap	6	9	533103	533	Plague Fissure
+181538	trap	6	9	533104	533	Plague Fissure
+181539	trap	6	9	533105	533	Plague Fissure
+181540	trap	6	9	533106	533	Plague Fissure
+181541	trap	6	9	533107	533	Plague Fissure
+181542	trap	6	9	533109	533	Plague Fissure
+181543	trap	6	9	533110	533	Plague Fissure
+181544	trap	6	9	533112	533	Plague Fissure
+181545	trap	6	9	533114	533	Plague Fissure
+181546	trap	6	9	533115	533	Plague Fissure
+181547	trap	6	9	533116	533	Plague Fissure
+181548	trap	6	9	533117	533	Plague Fissure
+181549	trap	6	9	533118	533	Plague Fissure
+181550	trap	6	9	533120	533	Plague Fissure
+181551	trap	6	9	533121	533	Plague Fissure
+181552	trap	6	9	533122	533	Plague Fissure
+181560	goober	10	9	37065	1	Flame of the Barrens
+181561	goober	10	9	37066	1	Flame of Ashenvale
+181562	goober	10	9	37067	1	Flame of Stonetalon
+181563	goober	10	9	37068	1	Flame of Darkshore
+181564	goober	10	9	37069	0	Flame of Silverpine
+181565	goober	10	9	37070	0	Flame of Westfall
+181566	goober	10	9	37071	0	Flame of Hillsbrad
+181567	goober	10	9	37072	0	Flame of the Wetlands
+181575	goober	10	9	533124	533	Naxxramas Portal
+181576	goober	10	9	533125	533	Naxxramas Portal
+181577	goober	10	9	533126	533	Naxxramas Portal
+181578	goober	10	9	533127	533	Naxxramas Portal
+181598	goober	10	10	49336	1	Silithyst Geyser
+181603	trap	6	10	49352	1	Sillithus Flag Stand, Alliance
+181605	goober	10	9	37073	0	Ribbon Pole
+181617	trap	6	10	49373	1	Sillithus Flag Stand, Horde
+181618	trap	6	10	49374	1	ToWoW - Flag Cap Counter, Alliance
+181619	trap	6	10	49375	1	ToWoW - Flag Cap Counter, Horde
+181639	mailbox	19	0	47593	1	Mailbox
+181640	chair	7	9	533128	533	Doodad_kelthuzad_throne02
+181676	trap	6	9	533129	533	Plague Fissure
+181677	trap	6	9	533147	533	Plague Fissure
+181678	trap	6	9	533162	533	Plague Fissure
+181695	trap	6	9	13562	533	Plague Fissure
+182106	goober	10	10	45693	0	Tower Banner
