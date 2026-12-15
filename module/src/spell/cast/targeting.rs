@@ -2005,6 +2005,18 @@ fn channel_target_guid(
         .unwrap_or(cast_target_guid)
 }
 
+// SpellMgr::IsRankSpellDueToSpell also recognizes NPC copies absent from
+// spell_chain. Both first effects here apply MOD_STAT. The packed single-target
+// key retains SpellIconID in its low word even for spells without that limit.
+fn same_stat_rank_family(a: &Spell, b: &Spell) -> bool {
+    a.family_name != 0
+        && a.family_name == b.family_name
+        && a.family_flags == b.family_flags
+        && a.visual_id == b.visual_id
+        && a.single_target_key as u32 > 1
+        && a.single_target_key as u32 == b.single_target_key as u32
+}
+
 /// Whether an Aura of `hdr` removes `aura` as another rank (docs/schema.md#area-auras).
 pub(crate) fn displaces_other_rank(
     ctx: &ReducerContext,
@@ -2198,17 +2210,51 @@ fn place_aura_with_dr(
             .collect();
         displace_auras(ctx, target_guid, &other_seal_spell_ids);
     }
-    // Ghost and Wisp Spirit share a DBC name but must coexist.
+    // Compare the first common effect's base points, before talent modifiers
+    // and before removing any weaker holders. A refused aura still hits.
+    let mut other_ranks = Vec::new();
     if !hdr.name.is_empty()
         && !crate::ghost::is_ghost_spell(hdr.spell_id)
         && !(source_item != 0 && hdr.equip_passive())
     {
-        let other_ranks = auras
+        for held in auras
             .by_target()
             .filter(&target_guid)
-            .filter(|aura| displaces_other_rank(ctx, hdr, caster_guid, aura))
-            .collect();
-        shed_auras(ctx, other_ranks);
+            .filter(|a| a.spell_id != hdr.spell_id)
+        {
+            if e.kind == A_MOD_STAT
+                && e.effect_index == 0
+                && held.eff_kind == A_MOD_STAT
+                && !hdr.equip_passive()
+                && ctx
+                    .db
+                    .game_spell()
+                    .spell_id()
+                    .find(held.spell_id)
+                    .is_some_and(|other| {
+                        same_stat_rank_family(hdr, &other)
+                            || crate::spell::first_rank(ctx, hdr.spell_id)
+                                == crate::spell::first_rank(ctx, held.spell_id)
+                    })
+            {
+                if let Some(old) = ctx
+                    .db
+                    .game_spell_effect()
+                    .id()
+                    .find(held.effect_id)
+                    .filter(|old| old.effect_index == 0)
+                {
+                    if old.base_points.unsigned_abs() > e.base_points.unsigned_abs() {
+                        return false;
+                    }
+                    other_ranks.push(held);
+                    continue;
+                }
+            }
+            if displaces_other_rank(ctx, hdr, caster_guid, &held) {
+                other_ranks.push(held);
+            }
+        }
     }
     let coexist = source_behavior::aura_casters_coexist(hdr, e.kind);
     let cross_caster_stack = source_behavior::stacks_across_casters(hdr);
@@ -2352,6 +2398,9 @@ fn place_aura_with_dr(
         {
             return false;
         }
+        // A group may have removed the same ranks. Do not shed their effects twice.
+        other_ranks.retain(|a| auras.id().find(a.id).is_some());
+        shed_auras(ctx, other_ranks);
         let existing: Vec<(u8, u32)> = auras
             .by_target()
             .filter(&target_guid)
