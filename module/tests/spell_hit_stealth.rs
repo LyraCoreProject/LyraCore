@@ -429,7 +429,13 @@ fn prowl_qualifies_for_a_stealth_opener_and_ends_when_it_hits() {
     insert_spell(
         &shard,
         PROWL,
-        &[("is_negative", &false), ("duration_ms", &AURA_MS)],
+        &[
+            ("is_negative", &false),
+            ("duration_ms", &AURA_MS),
+            // Prowl's World mask 0x3c07 includes ACTION_CANCELS, bit 8 after import.
+            ("aura_interrupt", &0xc781u16),
+            ("dispel_type", &5u8),
+        ],
         &[("kind", &A_FLAG), ("target", &T_SELF), ("p_1", &16)],
     );
     shard.assert_sql(&format!(
