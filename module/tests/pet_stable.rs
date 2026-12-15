@@ -55,6 +55,10 @@ fn send(wire: &mut ReducerConnection, opcode: u32, body: Vec<u8>) -> Vec<(u16, V
             serde_json::from_str(reason.strip_prefix("native_reply:").expect(&reason)).unwrap();
         wire.call("native_world_reply", json!([replies])).unwrap();
     }
+    drain_packets(wire)
+}
+
+fn drain_packets(wire: &mut ReducerConnection) -> Vec<(u16, Vec<u8>)> {
     let mut packets = wire.drain_packets();
     packets.sort_by_key(|packet| packet.id);
     packets
@@ -74,6 +78,16 @@ fn controlling_pet(owner: u64, packets: &[(u16, Vec<u8>)]) -> Option<bool> {
         .filter(|(field, _)| *field == PLAYER_FIELD_BYTES)
         .map(|(_, value)| value & 0x01 != 0)
         .last()
+}
+
+fn has_pet_sheet(packets: &[(u16, Vec<u8>)], pet: u64) -> bool {
+    packets
+        .iter()
+        .filter(|(op, _)| *op == SMSG_UPDATE_OBJECT)
+        .flat_map(|(_, body)| parse_values_updates(body))
+        .filter(|update| update.guid == pet)
+        .flat_map(|update| update.fields)
+        .any(|(field, _)| field == lyracore_protocol::codec::update_mask::idx::UNIT_STAT0)
 }
 
 fn spawn_beside(shard: &Standalone, owner: u64, entry: u32, distance: &str) -> u64 {
@@ -297,7 +311,44 @@ fn a_hunter_buys_a_slot_stables_its_pet_and_swaps_it_for_a_second_tame() {
     );
     assert_eq!(stable.money(), 100);
 
+    // An armor aura normally refreshes the owner's pet tab when it ends.
+    use lyracore_shared::spell::taxonomy::{A_MOD_RESISTANCE, P_SCHOOL_MASK, RESIST_ARMOR};
+    const ARMOR: u32 = 5_143_603;
+    stable.shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &ARMOR),
+            ("name", &"Pet armor"),
+            ("school_mask", &1),
+            ("duration_ms", &600_000),
+            ("spell_level", &1),
+        ],
+    );
+    stable.shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(ARMOR, 0)),
+            ("spell_id", &ARMOR),
+            ("kind", &A_MOD_RESISTANCE),
+            ("base_points", &10),
+            ("target", &T_SELF),
+            ("p_0", &RESIST_ARMOR),
+            ("p_0_kind", &P_SCHOOL_MASK),
+        ],
+    );
+    stable
+        .wire
+        .call("debug_force_cast", json!([original, ARMOR]))
+        .unwrap();
+    assert!(
+        has_pet_sheet(&drain_packets(&mut stable.wire), original),
+        "gaining armor updates the live pet's sheet"
+    );
     let stabled = stable.request(CMSG_STABLE_PET, None);
+    assert!(
+        !has_pet_sheet(&stabled, original),
+        "the departing pet loses its armor off screen"
+    );
     assert!(stabled.contains(&(SMSG_STABLE_RESULT, vec![SUCCESS_STABLE])));
     assert_eq!(
         controlling_pet(stable.hunter, &stabled),
@@ -521,15 +572,10 @@ fn a_stabled_pet_stays_stabled_through_logout_and_a_dead_one_unstables_without_a
         }
     }
     assert_eq!(created, [Some(Field::Unsigned(strength))]);
-    let sheets = replies
-        .iter()
-        .filter(|(op, _)| *op == SMSG_UPDATE_OBJECT)
-        .flat_map(|(_, body)| parse_values_updates(body))
-        .filter(|update| update.guid == pet)
-        .flat_map(|update| update.fields)
-        .filter(|(field, _)| *field == lyracore_protocol::codec::update_mask::idx::UNIT_STAT0)
-        .count();
-    assert_eq!(sheets, 0, "the CREATE already sent the sheet");
+    assert!(
+        !has_pet_sheet(&replies, pet),
+        "the CREATE already sent the sheet"
+    );
     assert!(stable.live_pet_level().is_some(), "a living pet is built");
     assert_eq!(stable.pets(), [(second, 0, 1), (first, 1, DEAD)]);
 

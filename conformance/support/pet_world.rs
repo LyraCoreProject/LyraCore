@@ -8,6 +8,9 @@ pub const STATEMENTS: &[&str] = &[
     "INSERT INTO game_creature_level_stats (id,entry,level,health,damage_min,damage_max,armor,mana,intellect,spirit) VALUES (76545,299,1,42,2,2,0,0,20,20)",
     "INSERT INTO game_creature_defense (entry,no_parry,no_block,no_defense,immune_to_area) VALUES (299,false,false,false,false)",
     "INSERT INTO game_creature_display (id,entry,display_id,scale,weight,gender,bounding_radius) VALUES (2393,299,447,0.7,1,2,1.05)",
+    // ChrRaces selects the Dwarf owner's model before the pet's close point is computed.
+    "DELETE FROM game_race_info WHERE race = 3",
+    "INSERT INTO game_race_info (race,male_display,female_display,faction_template) VALUES (3,53,54,3)",
     "DELETE FROM game_display_combat_reach WHERE display_id = 53",
     "INSERT INTO game_display_combat_reach (display_id,combat_reach,display_scale,bounding_radius) VALUES (53,1.5,1.0,0.347)",
     "DELETE FROM game_display_combat_reach WHERE display_id = 447",
