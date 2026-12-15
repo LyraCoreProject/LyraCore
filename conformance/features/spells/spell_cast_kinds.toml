@@ -5,7 +5,6 @@ scope = "Held enchantments refresh the recipient’s main hand without replacing
 requests = []
 replies = []
 dependencies = []
-known_gaps = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = [
   "block_both_strikes",
@@ -2659,3 +2658,15 @@ rung = "unit"
 path = "module/tests/temporary_enchantment.rs"
 function = "held_enchants_refresh_the_main_hand_without_displacing_another_coating"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Grounding Totem Effect (8178) imports as an inert Aura. A hostile spell still hits the protected party member and never spends the totem’s charge."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "select_targets"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellCaster.cpp"
+
+[[known_gaps]]
+description = "Winter’s Chill and Elemental Shields import as inert Auras. Incoming spells ignore their school-specific critical chance modifiers."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "direct_spell_crit_chance"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp"
