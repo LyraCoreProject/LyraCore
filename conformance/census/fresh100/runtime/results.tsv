@@ -74,3 +74,28 @@ draw	quest	result	cause	opcode	field	expected	actual	reference_source	note
 73	372	mismatch	damage-order	592	death_0.order	before 501	after 501	Spells/Spell.cpp:1429,1456	Both references log damage before death. Core reports death first
 74	6384	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
 75	8852	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
+76	7935	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
+77	8849	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
+78	1536	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+79	3421	mismatch	reward-spell-early	306	turn_in.spell	no 12521 in 500 ms	12521 and aura	Objects/Player.cpp:13196-13219, Spells/Spell.cpp:3432,3495-3505	The triggered spell has a 1000 ms cast. Both references lack the cast and aura during the reward window
+80	627	mismatch	stack-merge-destroy	170	take_1_entry_4278.guid	one temporary item destruction	absent	Objects/Object.cpp:501	Final stack merges in both. Both references destroy the temporary item
+81	5631	mismatch	reward-skill-slot	169	turn_in.skill 613	748 and 749	721 and 722	Objects/Player.cpp:5606,5615	Correct rank 50 in the wrong slot
+82	6031	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
+83	8900	mismatch	energy-timing	169	field_26 tick time	offer +118 ms (repeat +230 ms)	complete +500 ms	Objects/Player.cpp:2283,2317	Energy arrives 118 ms early, beyond 100 ms
+84	2783	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+85	8858	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
+86	6101	mismatch	charm-control	345	tame_item_15922.enabled	1 for the charmed creature	absent	Spells/SpellAuras.cpp:3311, Objects/Unit.cpp:10898-10906, Objects/Player.cpp:20122-20131	After corrected trigger loading both references enable control before the pet bar. Core sends 377, credit and payment but no 345 during 24500 ms
+87	3785	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
+88	907	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+89	1688	mismatch	damage-order	592	death_0.order	before 501	after 501	Spells/Spell.cpp:1429,1456	Both references log damage before death. Core reports death first
+90	3001	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+91	1086	mismatch	summon-destination	169	object position vs opcode 306	same XYZ as declared destination	(1437.9221, -1.7648, 23.4277) instead of (1435.8900, -2.2864, 23.4277)	Spells/SpellEffects.cpp:3607-3625	Both references place the object at their own rolled destination. Core uses different coordinates for the cast and the object
+92	6762	pass	fractional-reputation	292	standing	27 or 28	27	Objects/Player.cpp:6351	25 times 1.1 gives 27.5. Standing 36 only. Repeat also gives 27. Rate unchecked
+93	1370	mismatch	stack-merge-destroy	170	take_1_entry_6069.guid	one temporary item destruction	absent	Objects/Object.cpp:501	Final stack merges in both. Both references destroy the temporary item
+94	5846	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+95	8343	pass	fractional-reputation	292	standing	27 or 28	28	Objects/Player.cpp:6351	25 times 1.1 gives 27.5. Standing 36 only. Threshold already met on both. Rate unchecked
+96	7637	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+97	424	mismatch	damage-order	592	death_0.order	before 501	after 501	Spells/Spell.cpp:1429,1456	Both references log damage before death. Core reports death first
+98	622	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
+99	3481	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
+100	443	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
