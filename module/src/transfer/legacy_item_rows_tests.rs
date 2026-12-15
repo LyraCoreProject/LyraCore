@@ -751,7 +751,7 @@ fn neither_row_format_accepts_an_unconsumed_suffix() {
 fn unrelated_and_empty_legacy_tables_keep_their_payloads() {
     let payload = vec![
         TableRows {
-            table: "game_player_spell".to_owned(),
+            table: "game_player_action".to_owned(),
             rows: vec![9, 1, 7],
         },
         TableRows {
@@ -817,4 +817,70 @@ fn raid_lockouts_preserve_the_host_and_legacy_rows_use_the_default_owner() {
         (current[0].character_guid, current[0].reset_at_micros),
         (71, 123456)
     );
+}
+
+#[test]
+fn escrowed_player_spell_gains_the_default_inactive() {
+    let row = LegacyPlayerSpell {
+        id: 1,
+        character_guid: 2,
+        owner_identity: Identity::ZERO,
+        spell_id: 4,
+    };
+    let rows: Vec<PlayerSpell> = arrive(entry("game_player_spell", vec![row]));
+    let row = &rows[0];
+    assert_eq!(row.id, 1);
+    assert_eq!(row.character_guid, 2);
+    assert_eq!(row.owner_identity, Identity::ZERO);
+    assert_eq!(row.spell_id, 4);
+    assert!(!row.inactive);
+}
+
+#[test]
+fn escrowed_spell_cd_gains_the_default_item_id() {
+    let row = LegacySpellCd {
+        id: 1,
+        caster_guid: 2,
+        spell_id: 3,
+        ready_at: Timestamp::from_micros_since_unix_epoch(123),
+        category: 5,
+        category_ready_micros: 6,
+    };
+    let rows: Vec<SpellCd> = arrive(entry("game_spell_cd", vec![row]));
+    let row = &rows[0];
+    assert_eq!(row.id, 1);
+    assert_eq!(row.caster_guid, 2);
+    assert_eq!(row.spell_id, 3);
+    assert_eq!(row.ready_at, Timestamp::from_micros_since_unix_epoch(123));
+    assert_eq!(row.category, 5);
+    assert_eq!(row.category_ready_micros, 6);
+    assert_eq!(row.item_id, 0);
+}
+
+#[test]
+fn escrowed_loot_money_gains_the_default_disenchant() {
+    let row = LegacyLootMoney {
+        source_guid: 1,
+        owner_guid: 2,
+        money: 3,
+    };
+    let rows: Vec<LootMoney> = arrive(entry("game_loot_money", vec![row]));
+    let row = &rows[0];
+    assert_eq!(row.source_guid, 1);
+    assert_eq!(row.owner_guid, 2);
+    assert_eq!(row.money, 3);
+    assert!(!row.disenchant);
+}
+
+#[test]
+fn escrowed_pvp_countdown_pause_gains_the_default_in_enforced_zone() {
+    let row = LegacyPvpCountdownPause {
+        character_guid: 1,
+        remaining_ms: 2,
+    };
+    let rows: Vec<PvpCountdownPause> = arrive(entry("game_pvp_countdown_pause", vec![row]));
+    let row = &rows[0];
+    assert_eq!(row.character_guid, 1);
+    assert_eq!(row.remaining_ms, 2);
+    assert!(!row.in_enforced_zone);
 }
