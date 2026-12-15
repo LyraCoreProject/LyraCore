@@ -56,6 +56,8 @@ pub(crate) struct CastRequest {
     pub client_initiated: bool,
     pub dest: Option<(f32, f32, f32)>,
     pub item_target: Option<u64>,
+    /// The battleground stores this separately and performs its own range and lock checks.
+    pub battleground_object: Option<u64>,
     /// The item that started the cast; its spell charges decide what the cast takes from it.
     pub cast_item: Option<u64>,
     pub cooldown_category: Option<u32>,
@@ -75,6 +77,7 @@ impl CastRequest {
             client_initiated: false,
             dest: None,
             item_target: None,
+            battleground_object: None,
             cast_item: None,
             cooldown_category: None,
             list_pass_ms: None,
@@ -1767,7 +1770,8 @@ struct Launched<'a> {
 // separate from the object the client selected in START and GO.
 fn cast_packet_target(ctx: &ReducerContext, request: &CastRequest) -> u64 {
     request
-        .item_target
+        .battleground_object
+        .or(request.item_target)
         .filter(|&id| crate::gameobject::is_gameobject_guid(id))
         .map_or(request.target_guid, |id| {
             crate::native::object::client_id(ctx, id)
