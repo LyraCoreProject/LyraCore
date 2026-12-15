@@ -576,4 +576,5 @@ pub mod admission {
     pub const RANGED_BONUS: u32 = 1 << 11;
     pub const MANA_LEECH: u32 = 1 << 12;
     pub const STALK_ENEMY: u32 = 1 << 13;
+    pub const DUMMY_CASTER_DEST: u32 = 1 << 14;
 }
