@@ -172,7 +172,14 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
         Transform => A_TRANSFORM,
         ModDetectRange => A_MOD_DETECT_RANGE,
 
-        Dummy
+        ModOffhandDamagePct
+        | ModShieldBlockvaluePct
+        | ModSpellDamageOfStatPercent
+        | ModSpellHealingOfStatPercent
+        | ModHealingDonePercent
+        | ModAttackerSpellCritChance
+        | ReflectSpells
+        | Dummy
         | BindSight
         | ModTaunt
         | ModStealth

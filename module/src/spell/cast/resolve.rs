@@ -2579,8 +2579,9 @@ fn reflects(
     }
     let chance: i32 = crate::spell::auras_on(ctx, target)
         .filter(|a| {
-            a.eff_kind == lyracore_shared::spell::taxonomy::A_REFLECT_SCHOOL
-                && a.eff_p0 & i32::from(hdr.school_mask) != 0
+            ((a.eff_kind == lyracore_shared::spell::taxonomy::A_REFLECT_SCHOOL
+                && a.eff_p0 & i32::from(hdr.school_mask) != 0)
+                || (a.eff_kind == crate::spell::A_FLAG && a.eff_p1 == 28))
                 && a.expires_at > crate::time::now(ctx)
         })
         .map(|a| crate::modifiers::AuraAmount::from(&a).total())
