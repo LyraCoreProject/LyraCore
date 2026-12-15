@@ -771,6 +771,7 @@ fn build_quests(
     catalogue_gameobjects: &std::collections::HashSet<u64>,
     goobers: &std::collections::HashSet<u64>,
     item_templates: &std::collections::HashSet<u64>,
+    all_quests: bool,
     local_givers: Option<(
         &std::collections::HashSet<u64>,
         &std::collections::HashSet<u64>,
@@ -820,7 +821,14 @@ fn build_quests(
         .iter()
         .map(|item| item.number::<u64>(it::START_QUEST))
         .collect::<Result<HashSet<_>>>()?;
-    let valid_quests = links.selected(&candidate_quests, &item_starts);
+    let valid_quests = if all_quests {
+        quest_template_rows
+            .iter()
+            .map(|row| row.number("entry"))
+            .collect::<Result<HashSet<u64>>>()?
+    } else {
+        links.selected(&candidate_quests, &item_starts)
+    };
     for row in quest_template_rows.iter() {
         let entry: u64 = row.number(qt::ENTRY)?;
         if !valid_quests.contains(&entry) {
