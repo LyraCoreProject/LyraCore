@@ -376,6 +376,20 @@ fn resolve_in_pass(
     if immediate_hit {
         retaliate_on_arrival(ctx, spell, caster_guid, target_guid, target_miss);
     }
+    // A trap can damage the preparing caster inside Activate Object (86)
+    // as well as Open Lock (33). The pending scheduler row is already gone.
+    let interruptible = untriggered
+        && hdr.cast_damage_response() == crate::spell::tables::DamageResponse::Cancelled
+        && spell.effects.iter().any(|effect| {
+            effect.kind == lyracore_shared::spell::taxonomy::E_OPEN_LOCK
+                || (effect.kind == E_SCRIPTED && effect.p1 == 86)
+        });
+    if interruptible {
+        TriggerLink::set_opening(Some((
+            caster_guid,
+            request.extras.as_ref().and_then(|e| e.requested_spell),
+        )));
+    }
     let impact_pending = run_spell_effects(
         ctx,
         spell,
@@ -385,6 +399,9 @@ fn resolve_in_pass(
         launched,
         source.map(|item| item.entry),
     );
+    if interruptible {
+        TriggerLink::set_opening(None);
+    }
     if let Some(charges) = modifier_charges {
         link.reserve_modifiers(Vec::new());
         charges.spend(ctx);
@@ -2669,17 +2686,6 @@ fn run_spell_effects(
     if (matches!(origin, CastOrigin::Direct(_)) || cast_item_entry.is_some())
         && request.item_target.is_some()
     {
-        let interruptible = !origin.is_triggered_for_launch()
-            && hdr.cast_damage_response() == crate::spell::tables::DamageResponse::Cancelled
-            && effects
-                .iter()
-                .any(|e| e.kind == lyracore_shared::spell::taxonomy::E_OPEN_LOCK);
-        if interruptible {
-            TriggerLink::set_opening(Some((
-                caster_guid,
-                request.extras.as_ref().and_then(|e| e.requested_spell),
-            )));
-        }
         let unlocked = crate::items::unlock_item_target(
             ctx,
             caster_guid,
@@ -2687,9 +2693,6 @@ fn run_spell_effects(
             request.item_target,
             cast_item_entry,
         );
-        if interruptible {
-            TriggerLink::set_opening(None);
-        }
         if logs_execution(origin, hdr, effects) {
             execute_entries.extend(unlocked);
         }

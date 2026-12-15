@@ -345,9 +345,11 @@ pub(crate) fn changed(ctx: &ReducerContext, old: &GameObject, object: &GameObjec
                 };
                 // Spell execution sends the loot window and execution log before
                 // the map flushes changed object fields.
-                if delta.view.type_id == go_type::CHEST && object.state == 1 {
+                if matches!(delta.view.type_id, go_type::CHEST | go_type::GOOBER)
+                    && object.state == 1
+                {
                     let mut pending = Some(delta);
-                    crate::pass::with_open(|pass| pass.chests.extend(pending.take()));
+                    crate::pass::with_open(|pass| pass.activations.extend(pending.take()));
                     if let Some(delta) = pending {
                         delta.send(ctx);
                     }

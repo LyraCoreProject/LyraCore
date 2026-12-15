@@ -101,7 +101,11 @@ pub(super) fn player_flags(ctx: &ReducerContext, unit: &WorldEntity) -> u32 {
             .and_then(|member| ctx.db.game_group().group_id().find(member.group_id))
             .is_some_and(|group| group.leader_guid == unit.guid)
     };
-    let flags = unit.player_flags | super::aura::fields::ghost(ctx, unit.guid);
+    let mut flags = unit.player_flags | super::aura::fields::ghost(ctx, unit.guid);
+    let contested = lyracore_shared::constants::player_flags::CONTESTED_PVP;
+    if flags & contested != 0 && crate::pvp::transient_contested(ctx, unit.guid) {
+        flags &= !contested;
+    }
     if leads {
         flags | GROUP_LEADER
     } else {
