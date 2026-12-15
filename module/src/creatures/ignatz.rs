@@ -146,6 +146,14 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
     if quest == jail_break::QUEST && !jail_break::start(ctx, &unit) {
         return;
     }
+    // npc_escortAI::Start gives the escort control of movement. Otherwise
+    // idle ticks between points send it back to the spawn after 15 yards.
+    let _ = eventai::movement::apply_relay_idle(
+        ctx,
+        actor,
+        eventai::RelayMovement::Stationary,
+        eventai::RelayForcedMovement::Inherit,
+    );
     if let Some(faction) = faction {
         let _ = apply_relay_faction(ctx, actor, faction, false);
     }
