@@ -3246,3 +3246,9 @@ description = "Enchant equip spells lose effects outside the direct item stat co
 path = "module/src/items/equip.rs"
 symbol = "reconcile_item"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L11781-L11791"
+
+[[known_gaps]]
+description = "Triggered item casts and newly equipped spells omit their spell and category cooldowns. Seven on-hit slots and one equip slot have timers in build 5875, including Dragon's Call and Glaive of the Defender."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "cast_triggered_with_item_entry"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L3987-L3998"
