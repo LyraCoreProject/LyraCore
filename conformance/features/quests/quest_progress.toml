@@ -507,3 +507,43 @@ rung = "unit"
 path = "module/src/quest.rs"
 function = "a_timed_quest_reloads_only_whole_seconds_left_at_logout"
 rung = "unit"
+
+[[tests]]
+path = "module/src/quest.rs"
+function = "either_fargodeep_entrance_satisfies_the_same_exploration_event"
+rung = "unit"
+
+[[tests]]
+path = "module/src/quest.rs"
+function = "exploring_frostmane_hold_sets_the_log_bit_before_the_fifth_kill"
+rung = "unit"
+
+[[tests]]
+path = "module/src/quest.rs"
+function = "a_fair_trade_displays_the_last_batch_of_a_large_shell_delivery"
+rung = "unit"
+
+[[tests]]
+path = "module/src/quest.rs"
+function = "darkmoon_ticket_counter_writes_keep_the_high_bits_of_each_batch"
+rung = "unit"
+
+[[tests]]
+path = "module/src/quest.rs"
+function = "losing_the_dead_fields_delivery_clears_only_the_live_exploration_bit"
+rung = "unit"
+
+[[tests]]
+path = "module/src/quest.rs"
+function = "a_fifth_exploration_objective_can_credit_the_quest_without_a_visible_counter"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/quest.rs"
+function = "the_four_dukes_query_pairs_the_delivery_with_the_first_of_four_kills"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/quest.rs"
+function = "sharpbeaks_cage_and_the_disruption_ends_keep_their_source_slots"
+rung = "unit"
