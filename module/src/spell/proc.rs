@@ -891,7 +891,7 @@ fn landed_proc_amount(spell: &LoadedSpell, landed: u8) -> Option<u32> {
     Some(u32::from(active))
 }
 
-// Unit::Kill credits procs to the fatal blow, independently of the loot tag.
+// Unit::DealDamage credits procs to the fatal blow, independently of the loot tag.
 // Player::IsHonorOrXPTarget excludes grey opponents, pets, totems and no-reward creatures.
 pub(crate) fn killing_blow(
     ctx: &ReducerContext,
@@ -1732,7 +1732,8 @@ fn uses_unstable_power(ctx: &ReducerContext, cast: TriggeringSpell) -> bool {
             .any(|effect| match effect.kind {
                 E_INSTAKILL | E_DAMAGE | E_WEAPON_STRIKE | E_FINISHER_DAMAGE | E_POWER_BURN
                 | E_HEAL | E_HEAL_MAX_HEALTH => true,
-                A_PERIODIC_DAMAGE | A_PERIODIC_HEAL => effect.p1 != PERIODIC_PERCENT_OF_MAX,
+                A_PERIODIC_DAMAGE => effect.p1 >= 0, // Percent-of-health damage carries -1
+                A_PERIODIC_HEAL => effect.p1 != PERIODIC_PERCENT_OF_MAX,
                 E_SCRIPTED => effect.p1 == 7, // Environmental damage
                 _ => false,
             })

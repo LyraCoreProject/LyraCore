@@ -83,6 +83,34 @@ fn the_two_zandalarian_trinkets_spend_only_the_stack_for_the_qualifying_event() 
     check(11, 19);
     cast(&s, 635, PLAYER);
     check(10, 19);
+    // A non-damaging magic cast and a percentage burn spend nothing. A normal DoT
+    // spends one stack at cast end, independent of its subsequent ticks.
+    buff(&s, 5090711, 0, 1, &[(A_FLAG, 0, 0, P_NONE)]);
+    cast(&s, 5090711, PLAYER);
+    check(10, 19);
+    for (id, mode, remaining) in [(5090712, -1, 10), (5090713, 0, 9)] {
+        aura_spell(
+            &s,
+            Charged {
+                spell_id: id,
+                school_mask: FIRE,
+                target: T_TARGET_ENEMY,
+                proc_flags: 0,
+                charges: 0,
+            },
+            &[(A_PERIODIC_DAMAGE, 1, 0, P_NONE)],
+        );
+        set_spell(
+            &s,
+            id,
+            &format!("damage_class = 1, cast_flags = {CAST_FLAG_ALWAYS_HIT}"),
+        );
+        s.assert_sql(&format!(
+            "UPDATE game_spell_effect SET p_1 = {mode}, period_ms = 2000 WHERE spell_id = {id}"
+        ));
+        cast(&s, id, wolf);
+        check(remaining, 19);
+    }
 }
 
 #[test]
