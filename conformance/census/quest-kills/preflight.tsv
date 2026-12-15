@@ -1,3 +1,7 @@
 quest	table	filter	rows	sha256
+4770	creature	id in (10427,10428) and 10 between patch_min and patch_max	2	f5c2fd970abf4c9b6a83c5ad7fa86ec7ec671894123916f0ae38f39e70dc1115
+4770	script_waypoint	entry=10427	28	c5154c4dd53c071a42ac72c5b05b1314dbbf80bb24980ea76550a8c029a900ba
+4770	creature_questrelation	quest=4770	1	da922f337958b5c32c09aad2f7824c0f805b4e7255b42ae550bf1cc1d2bc7d96
+4770	creature_involvedrelation	quest=4770	1	c0ea05b2183c212f3c7846afd49c01076da3c81f43761af94bea567d801c1752
 8333	creature_loot_template	item=20513 and 10 between patch_min and patch_max	4	72f236992408910533956db89c2ba240955b9005c1d3daebe5bb0c71ddf2454c
 8333	creature_template	entry in (15209,15211,15212,15307) and patch<=10	7	2b9f0b0b0e661f0ad5028967f0f5882c7912fcd32b2b9516f20d884552414601

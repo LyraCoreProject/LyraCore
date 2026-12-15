@@ -66,3 +66,6 @@ quest	attempt	outcome	recipe	batch_log
 8930	2	reference pair	0cee6ebdb4fd6d3b4e7a5ce53a93886879378d4c3083cda1bc8a1cc1542686da	de14535864fef4681f11cdd6bf1f963d8caf0c16ff1976ed13a1c54d1e9e8ed7
 95	0	Harness rejects a gameobject target for quest turn-in	c9d02dee0b5b8f6748ccc42307f2cf262cc0f4191d8ebaa8eaac367574ab797c	-
 95	1	reference pair	39d947bcf77a94244128a0cf79540ccce467b5f4ec307be0bfa88896cc03c1b7	ac049dc8eda25364368971ed6a0c4e08ec8288f38310d06250df3ed7d296f547
+4770	0	Escort route outside the isolated fixture	-	-
+938	0	Escort route outside the isolated fixture	-	-
+938	1	reference pair	b9f875cea402ba0ba1eb4a1f1cba9060b8e313998795364278dcdd9650bc22a1	d2f64ba3c52b33bbf7292f9da0a779526e4fcbd6573c7a718f007d3ada33c63e
