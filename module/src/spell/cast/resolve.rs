@@ -753,7 +753,7 @@ fn spell_tools(ctx: &ReducerContext, spell_id: u32) -> [u32; 2] {
         .map_or([0, 0], |row| [row.first_item, row.second_item])
 }
 
-/// Native routes such as gameobject opening do not run the ordinary spell gates.
+/// Short native routes such as fishing do not run the ordinary spell gates.
 pub(crate) fn check_spell_tools(
     ctx: &ReducerContext,
     caster: u64,

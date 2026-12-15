@@ -7460,6 +7460,51 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn opening_timers_and_lock_variants_survive_import() {
+        let mut dbc = fixture_tables();
+        dbc.cast_times = authored_table(4, &[&[6, 5000, 0, 5000], &[28, 3200, 0, 3200]]);
+        for (id, index, effect, target, lock, ms) in [
+            (22810, 6, 33, 23, 13, 5000),
+            (8517, 6, 59, 23, 0, 5000),
+            (1804, 6, 33, 26, 1, 5000),
+            (2366, 6, 33, 23, 2, 5000),
+            (2575, 28, 33, 23, 3, 3200),
+        ] {
+            dbc.spells = vec![Spell {
+                id,
+                name: "Opening".into(),
+                casting_time_index: index,
+                interrupt_flags: 31,
+                effect: [effect, 0, 0],
+                implicit_target_a: [target, 0, 0],
+                effect_misc_value: [lock, 0, 0],
+                ..Default::default()
+            }];
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            let e = &rows.effects[0];
+            assert_eq!(
+                (
+                    rows.headers[0].cast_time_ms,
+                    rows.headers[0].interrupt_flags
+                ),
+                (ms, 31)
+            );
+            assert_eq!(
+                (e.kind, e.p0, e.p1),
+                (E_OPEN_LOCK, lock as i32, if effect == 59 { 59 } else { 0 })
+            );
+            assert_eq!(
+                e.target,
+                if target == 26 {
+                    T_SCRIPTED
+                } else {
+                    T_GAMEOBJECT
+                }
+            );
+        }
+    }
+
+    #[test]
     fn all_skinning_ranks_keep_their_cast_time_interrupts_and_corpse_target() {
         let mut dbc = fixture_tables();
         dbc.cast_times = authored_table(
