@@ -1156,15 +1156,17 @@ fn the_instance_removal_dies_with_the_source_copy_and_is_not_carried() {
     );
 }
 
-const OLD_BLOBS_MAY_LACK: [&str; 43] = [
+const OLD_BLOBS_MAY_LACK: [&str; 60] = [
     "game_auction_bid_hold",
     "game_auction_hold",
+    "game_battleground_entry_point",
     "game_battleground_port_pet",
     "game_buyback_item",
     "game_buyback_state",
     "game_character_account_data",
     "game_character_away",
     "game_character_client_state",
+    "game_character_death",
     "game_character_honor",
     "game_character_login_redirect",
     "game_character_quest_delivery",
@@ -1174,16 +1176,26 @@ const OLD_BLOBS_MAY_LACK: [&str; 43] = [
     "game_character_stable",
     "game_character_whisper_restriction",
     "game_character_xp_rate",
+    "game_city_protector",
+    "game_contested_pvp_timer",
+    "game_corpse",
+    "game_delayed_spell_action",
+    "game_dire_maul_visit",
+    "game_disconnected_character",
+    "game_dreadsteed_ritual",
     "game_drunk_sobering",
+    "game_elevator_passenger",
     "game_fatigue_state",
     "game_global_cooldown",
     "game_gm_ticket",
+    "game_gm_ticket_cursor",
     "game_gm_ticket_listener",
     "game_gm_ticket_review",
     "game_group_join_reset",
     "game_group_target_icon",
     "game_group_transfer_roster",
     "game_guild_fee_hold",
+    "game_havenfire",
     "game_honor_damage",
     "game_hunter_pet_aura",
     "game_instance_entry",
@@ -1192,14 +1204,19 @@ const OLD_BLOBS_MAY_LACK: [&str; 43] = [
     "game_item_lifetime",
     "game_item_spell_charges",
     "game_loot_money",
+    "game_magma_state",
     "game_pet_bar",
     "game_pet_state",
     "game_pvp_countdown_pause",
     "game_quest_share",
     "game_raid_lockout",
+    "game_reputation_session",
+    "game_resurrect_request",
     "game_saved_passenger",
     "game_school_lockout",
     "game_spell_cd",
+    "game_spirit_release_timer",
+    "game_world_object_mask",
 ];
 
 fn manifest_without(lacking: &[&str]) -> Vec<ManifestEntry> {
@@ -1336,64 +1353,23 @@ fn a_filled_old_payload_covers_every_transport_arm() {
         applied.set(applied.get() + 1);
     }
     let applied = std::cell::Cell::new(0);
-    let arms: &[TransportArm<'_, std::cell::Cell<usize>>] = &[
-        ("game_item_instance", count),
-        ("game_auction_bid_hold", count),
-        ("game_auction_hold", count),
-        ("game_battleground_port_pet", count),
-        ("game_buyback_item", count),
-        ("game_buyback_state", count),
-        ("game_character_account_data", count),
-        ("game_character_away", count),
-        ("game_character_client_state", count),
-        ("game_character_honor", count),
-        ("game_character_login_redirect", count),
-        ("game_character_quest_delivery", count),
-        ("game_character_quest_log", count),
-        ("game_character_quest_retake", count),
-        ("game_character_regeneration", count),
-        ("game_character_stable", count),
-        ("game_character_whisper_restriction", count),
-        ("game_character_xp_rate", count),
-        ("game_drunk_sobering", count),
-        ("game_fatigue_state", count),
-        ("game_global_cooldown", count),
-        ("game_gm_ticket", count),
-        ("game_gm_ticket_listener", count),
-        ("game_gm_ticket_review", count),
-        ("game_group_join_reset", count),
-        ("game_group_target_icon", count),
-        ("game_group_transfer_roster", count),
-        ("game_guild_fee_hold", count),
-        ("game_honor_damage", count),
-        ("game_hunter_pet_aura", count),
-        ("game_instance_entry", count),
-        ("game_instance_removal", count),
-        ("game_item_dynflags", count),
-        ("game_item_lifetime", count),
-        ("game_item_spell_charges", count),
-        ("game_loot_money", count),
-        ("game_pet_bar", count),
-        ("game_pet_state", count),
-        ("game_pvp_countdown_pause", count),
-        ("game_quest_share", count),
-        ("game_raid_lockout", count),
-        ("game_saved_passenger", count),
-        ("game_school_lockout", count),
-        ("game_spell_cd", count),
-    ];
+    let mut arms: Vec<TransportArm<'_, std::cell::Cell<usize>>> =
+        vec![("game_item_instance", count)];
+    for table in OLD_BLOBS_MAY_LACK {
+        arms.push((table, count));
+    }
     let carried = [TableRows {
         table: "game_item_instance".to_owned(),
         rows: Vec::new(),
     }];
-    assert!(import_rows_via(&applied, 73, &carried, arms).is_err());
+    assert!(import_rows_via(&applied, 73, &carried, &arms).is_err());
     assert_eq!(applied.get(), 0);
     import_rows_via(
         &applied,
         73,
         &payload_for_this_build(&manifest_without(&OLD_BLOBS_MAY_LACK), &carried)
             .expect("no dropped table carries rows"),
-        arms,
+        &arms,
     )
     .expect("the filled payload imports");
     assert_eq!(applied.get(), arms.len());
