@@ -355,14 +355,12 @@ fn procs(source: &impl TableRows, catalogue: &spell::SpellCatalogue) -> Result<V
         let extra: u32 = row.number("procEx")?;
         let ppm: f32 = row.number("ppmRate")?;
         let chance: f32 = row.number("CustomChance")?;
+        // SpellMgr passes this value unchanged to AddCooldown, whose duration is in ms.
         let cooldown: u32 = row.number("Cooldown")?;
         anyhow::ensure!(
             ppm.is_finite() && ppm >= 0.0 && chance.is_finite(),
             "spell_proc_event {id}: invalid chance or PPM"
         );
-        let cooldown = cooldown
-            .checked_mul(1000)
-            .context("spell_proc_event cooldown exceeds milliseconds")?;
         let chance = chance.round().clamp(0.0, 100.0) as u8;
         rows.push(
             Row::new()
@@ -534,7 +532,7 @@ pub(crate) mod tests {
             CREATE TABLE spell_learn_spell (entry INTEGER,SpellID INTEGER,Active INTEGER,build_min INTEGER,build_max INTEGER);
             INSERT INTO spell_learn_spell VALUES (10,20,0,0,5875);
             CREATE TABLE spell_proc_event (entry INTEGER,SchoolMask INTEGER,SpellFamilyName INTEGER,SpellFamilyMask0 INTEGER,SpellFamilyMask1 INTEGER,SpellFamilyMask2 INTEGER,procFlags INTEGER,procEx INTEGER,ppmRate REAL,CustomChance REAL,Cooldown INTEGER,build_min INTEGER,build_max INTEGER);
-            INSERT INTO spell_proc_event VALUES (10,4,3,5,99,88,64,2,1.5,12.5,2,0,5875);
+            INSERT INTO spell_proc_event VALUES (10,4,3,5,99,88,64,2,1.5,12.5,3500,0,5875);
             CREATE TABLE spell_proc_item_enchant (entry INTEGER PRIMARY KEY,ppmRate REAL);
             INSERT INTO spell_proc_item_enchant VALUES (20,1.6);
             CREATE TABLE spell_enchant_charges (entry INTEGER PRIMARY KEY,charges INTEGER);
@@ -601,7 +599,7 @@ pub(crate) mod tests {
         }
         assert_eq!(
             rows("game_spell_proc_event"),
-            ["spell_id=10,proc_flags=64,proc_ex=2,school_mask=4,family_name=3,family_flags=5,ppm_rate=1.5,custom_chance=13,icd_ms=2000,effect_masks=true,mask_0=5,mask_1=99,mask_2=88"]
+            ["spell_id=10,proc_flags=64,proc_ex=2,school_mask=4,family_name=3,family_flags=5,ppm_rate=1.5,custom_chance=13,icd_ms=3500,effect_masks=true,mask_0=5,mask_1=99,mask_2=88"]
         );
         assert_eq!(
             rows("game_spell_learn"),
