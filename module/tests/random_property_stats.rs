@@ -469,12 +469,10 @@ fn weapon_damage_uses_the_selected_main_off_and_ranged_item() {
     shard.assert_sql("UPDATE game_world_entity SET simulation_indexed = false, strength = 0, agility = 0, health = 100000, max_health = 100000 WHERE guid = 1");
     shard.assert_call("debug_engage", &["1", &wolf]);
     assert!(poll_until(POLL_TIMEOUT, || {
-        shard
-            .query_rows(
-                "SELECT last_offhand_swing_ms FROM game_melee_attack WHERE attacker_guid = 1",
-            )
-            .first()
-            .is_some_and(|row| row["last_offhand_swing_ms"] != "0")
+        // The swing clock can be armed before the first off-hand roll.
+        !shard
+            .query_rows("SELECT key FROM game_debug_readout WHERE key = 'offhand_roll'")
+            .is_empty()
     }));
     let offhand_roll = readout(&shard, "offhand_roll");
     assert_eq!(offhand_roll["base_min"], "14");

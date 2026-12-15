@@ -270,7 +270,8 @@ fn a_mailed_plain_letter_keeps_its_text_until_it_is_destroyed() {
     let partner = spawn_partner(&shard);
     let mail_id = seed_mail(&shard, 1, 2, "left it at the inn");
     let letter = copy_into_bags(&shard, mail_id);
-    let text_query = format!("SELECT text, letters FROM game_item_text WHERE id = {mail_id}");
+    let text_query =
+        format!("SELECT creator_guid, text, letters FROM game_item_text WHERE id = {mail_id}");
     assert_eq!(shard.query_rows(&text_query)[0]["letters"], "1");
 
     let to_partner = mail_letter(&shard, 1, partner, &letter);

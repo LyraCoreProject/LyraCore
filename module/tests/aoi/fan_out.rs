@@ -507,10 +507,11 @@ fn self_aura(shard: &Standalone, spell_id: u32, kind: u8, points: i32, parameter
 }
 
 fn spawn_gameobject(scene: &mut Scene, entry: u32, type_id: u8) -> Fan {
-    let packets = scene.step(
+    let mut packets = scene.step(
         "debug_spawn_gameobject",
         json!([entry, type_id, 10, 0, 0, 2.0, 2.0, 0.0, 0, 0, 0, 0]),
     );
+    packets.extend(scene.step("debug_advance_roll_batch", json!([1])));
     let guid = gameobject(&scene.shard, entry);
     scene.fan(&packets, guid)
 }
@@ -919,6 +920,7 @@ fn a_character_is_known_to_its_peers_and_replays_its_own_auras_to_itself() {
             .shard
             .assert_call("debug_force_cast", &[&hunter_id, &spell.to_string()]);
     }
+    scene.shard.assert_call("debug_advance_roll_batch", &["8"]);
     scene
         .shard
         .assert_call("debug_set_health", &[&hunter_id, "500"]);

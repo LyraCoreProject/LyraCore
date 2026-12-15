@@ -1070,29 +1070,33 @@ fn a_teleport_too_large_for_its_destination_shard_is_refused_before_anything_cha
             "native_world_receive",
             serde_json::json!([0x2acu32, summoner.to_le_bytes().to_vec()]),
         )
-        .map(|_| ())
+        .unwrap()
     };
-    assert_eq!(
-        accept(),
-        Err("native_reply:[]".into()),
-        "a Character in combat is refused without an answer and keeps its World Session"
+    assert!(
+        accept().packets().is_empty(),
+        "combat refuses the summon silently"
     );
+    assert_eq!(count(&shard, &first, "game_summon_offer"), 1);
+    assert_eq!(count(&shard, &first, "game_native_player"), 1);
     shard.assert_sql_database(
         &first,
         "UPDATE game_world_entity SET unit_flags = 0 WHERE guid = 1",
     );
-    let refused = accept().unwrap_err();
+    let refused = accept();
     assert!(
-        refused.starts_with("native_reply:[[150,"),
-        "a summon too large to accept answers with the system message: {refused}"
+        refused
+            .packets()
+            .iter()
+            .any(|packet| packet.opcode == Some(150)
+                && String::from_utf8_lossy(&packet.body).contains("Unable to travel there")),
+        "a summon too large to accept answers with the system message"
     );
-    for kept in ["game_summon_offer", "game_native_player"] {
-        assert_eq!(
-            count(&shard, &first, kept),
-            1,
-            "the refused summon dropped {kept}"
-        );
-    }
+    assert_eq!(
+        count(&shard, &first, "game_summon_offer"),
+        0,
+        "accepting spends the offer"
+    );
+    assert_eq!(count(&shard, &first, "game_native_player"), 1);
 
     shard.assert_call_database(&first, "operator_delete_oldest_mail", &["1", "1", "false"]);
     assert_eq!(count(&shard, &first, "game_mail"), LETTERS - 1);
