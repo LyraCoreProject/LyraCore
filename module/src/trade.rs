@@ -1216,22 +1216,12 @@ fn run_trade_commit(
                 (leaving(&acceptor_items), leaving(&partner_items));
             // Removed before its offered items, so their removal cannot refresh the Trade Session.
             remove_session(ctx, &session);
-            for (mut item, spell, caster, effect) in enchanted {
+            for (item, spell, caster, effect) in enchanted {
                 use crate::spell::cast::resolve::TradeEnchant;
                 match effect {
                     TradeEnchant::Picked => continue,
                     TradeEnchant::Permanent(enchant) => {
-                        if item.enchant_id != enchant {
-                            crate::native::inventory::enchantment_log(
-                                ctx,
-                                caster,
-                                &item,
-                                item.enchant_id,
-                                enchant,
-                            );
-                        }
-                        item.enchant_id = enchant;
-                        item.update(ctx);
+                        crate::professions::set_permanent_enchant(ctx, caster, item, enchant);
                     }
                     TradeEnchant::Temporary {
                         enchant,

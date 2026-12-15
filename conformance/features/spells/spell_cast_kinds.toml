@@ -3161,3 +3161,13 @@ description = "Disarm Trap removes the trap without flagging the rogue for PvP a
 path = "module/src/hunter_trap.rs"
 symbol = "disarm"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[tests]]
+path = "module/tests/conformance/item_loot.rs"
+function = "disenchant_waits_until_cast_completion_to_roll_the_item"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/item_loot.rs"
+function = "an_owned_permanent_enchant_requires_its_recipe_and_pays_at_completion"
+rung = "durable_module"

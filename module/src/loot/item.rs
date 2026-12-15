@@ -138,11 +138,11 @@ fn can_disenchant(template: &ItemTemplate) -> bool {
         && template.item_flags & ITEM_FLAG_NO_DISENCHANT == 0
 }
 
-pub(crate) fn disenchant(
+pub(crate) fn disenchant_id(
     ctx: &ReducerContext,
     guid: u64,
-    mut item: ItemInstance,
-) -> Result<(), String> {
+    item: &ItemInstance,
+) -> Result<u32, String> {
     if item.owner_guid != guid
         || has_generated_loot(ctx, item.guid)
         || !ctx
@@ -161,11 +161,20 @@ pub(crate) fn disenchant(
         .find(item.entry)
         .filter(|link| link.disenchant_id != 0)
         .ok_or("item has no disenchant ID")?;
+    Ok(link.disenchant_id)
+}
+
+pub(crate) fn disenchant(
+    ctx: &ReducerContext,
+    guid: u64,
+    mut item: ItemInstance,
+) -> Result<(), String> {
+    let disenchant_id = disenchant_id(ctx, guid, &item)?;
     let rows = ctx
         .db
         .game_disenchant_loot()
         .by_disenchant()
-        .filter(link.disenchant_id)
+        .filter(disenchant_id)
         .map(LootRow::from);
     // Player::SendLoot opens even an empty disenchant table. Release consumes the source.
     let source = item.guid;
