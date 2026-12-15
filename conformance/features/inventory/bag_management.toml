@@ -709,3 +709,9 @@ rung = "durable_module"
 path = "module/src/items/inventory.rs"
 function = "saved_durability_respects_a_lower_maximum_without_repairing_wear"
 rung = "unit"
+
+[[known_gaps]]
+description = "Starting equipment splits a stack that fits in one equipped slot, leaving 99 of 100 Rogue knives in the backpack."
+path = "module/src/items/ops.rs"
+symbol = "starter_stack"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L617"
