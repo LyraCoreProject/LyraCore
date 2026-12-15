@@ -9,6 +9,8 @@ use wow_world_messages::vanilla::{
 pub struct GameObjectView {
     pub guid: u64,
     pub creator_guid: u64,
+    pub faction: u32,
+    pub level: u32,
     pub template_entry: u32,
     pub x: f32,
     pub y: f32,
@@ -80,15 +82,6 @@ pub fn build_gameobject_activation_values(
     build_values_update_raw(guid, &fields)
 }
 
-pub fn set_create_spell_object(create: &mut ObjectCreate, creator: u64, level: u32) {
-    if level != 0 {
-        create
-            .fields_mut()
-            .set_u64(idx::GAMEOBJECT_CREATED_BY, creator)
-            .set_u32(idx::GAMEOBJECT_LEVEL, level);
-    }
-}
-
 pub fn build_gameobject_create_object(go: &GameObjectView) -> ObjectCreate {
     build_gameobject_create_with_progress(go, None)
 }
@@ -102,6 +95,8 @@ pub fn build_gameobject_create_with_progress(
         .set_u32(idx::OBJECT_ENTRY, go.template_entry)
         .set_u64(idx::GAMEOBJECT_CREATED_BY, go.creator_guid)
         .set_f32(idx::OBJECT_SCALE_X, object_scale_x(go.size))
+        .set_u32(idx::GAMEOBJECT_FACTION, go.faction)
+        .set_u32(idx::GAMEOBJECT_LEVEL, go.level)
         .set_u32(idx::GAMEOBJECT_FLAGS, go.flags)
         .set_u32(idx::GAMEOBJECT_DISPLAYID, go.display_id)
         .set_u32(idx::GAMEOBJECT_STATE, u32::from(go.state))
@@ -111,9 +106,6 @@ pub fn build_gameobject_create_with_progress(
             idx::GAMEOBJECT_ANIMPROGRESS,
             go.animation_progress.unwrap_or(100),
         );
-    if let Some((faction, _)) = lyracore_shared::battleground::alterac_beacon(go.template_entry) {
-        fields.set_u32(idx::GAMEOBJECT_FACTION, faction);
-    }
     set_gameobject_pose(&mut fields, go.x, go.y, go.z, go.orientation);
     ObjectCreate::new(
         go.guid,
@@ -134,6 +126,7 @@ pub fn build_gameobject_create_with_progress(
 
 #[derive(Clone, Debug, Default)]
 pub struct TransportView {
+    pub faction: u32,
     pub guid: u64,
     pub entry: u32,
     pub display_id: u32,
@@ -156,6 +149,7 @@ pub fn build_transport_create_object(transport: &TransportView) -> ObjectCreate 
         .set_u32(idx::OBJECT_ENTRY, transport.entry)
         .set_f32(idx::OBJECT_SCALE_X, object_scale_x(transport.size))
         .set_u32(idx::GAMEOBJECT_DISPLAYID, transport.display_id)
+        .set_u32(idx::GAMEOBJECT_FACTION, transport.faction)
         .set_u32(idx::GAMEOBJECT_FLAGS, transport.flags)
         .set_u32(idx::GAMEOBJECT_STATE, GO_STATE_READY)
         .set_u32(idx::GAMEOBJECT_TYPE_ID, GAMEOBJECT_TYPE_MO_TRANSPORT)
@@ -191,6 +185,23 @@ pub fn build_door_state_values(go: &GameObjectView) -> (u16, Vec<u8>) {
         .set_u32(idx::GAMEOBJECT_FLAGS, go.flags)
         .set_u32(idx::GAMEOBJECT_STATE, u32::from(go.state))
         .set_u32(idx::GAMEOBJECT_DYN_FLAGS, 0);
+    gameobject_update(go, fields)
+}
+
+/// Object::BuildValuesUpdate includes dynamic flags and animation even when unchanged.
+pub fn build_gameobject_state_delta(
+    previous: &GameObjectView,
+    go: &GameObjectView,
+    active: bool,
+) -> (u16, Vec<u8>) {
+    let mut fields = UpdateMaskValues::new();
+    if previous.flags != go.flags {
+        fields.set_u32(idx::GAMEOBJECT_FLAGS, go.flags);
+    }
+    if previous.state != go.state {
+        fields.set_u32(idx::GAMEOBJECT_STATE, u32::from(go.state));
+    }
+    fields.set_u32(idx::GAMEOBJECT_DYN_FLAGS, u32::from(active));
     gameobject_update(go, fields)
 }
 
@@ -378,11 +389,12 @@ mod tests {
 
     #[test]
     fn spell_object_create_shows_the_original_level_and_owner() {
-        let mut object = build_gameobject_create_object(&GameObjectView {
+        let object = build_gameobject_create_object(&GameObjectView {
             guid: 5,
+            creator_guid: 42,
+            level: 37,
             ..Default::default()
         });
-        set_create_spell_object(&mut object, 42, 37);
         let create = sent(&object.packet());
         assert_eq!(create.field(idx::GAMEOBJECT_CREATED_BY), Some(42));
         assert_eq!(create.field(idx::GAMEOBJECT_LEVEL), Some(37));
@@ -469,6 +481,8 @@ mod tests {
         let go = GameObjectView {
             guid: lyracore_shared::guid::compose(lyracore_shared::guid::GAMEOBJECT, 1),
             creator_guid: 0xf130_0000_0000_0017,
+            faction: 35,
+            level: 0,
             template_entry: 50100,
             x: -8949.0,
             y: -139.0,
@@ -491,6 +505,8 @@ mod tests {
         assert_eq!(create.guid, go.guid);
         assert_eq!(create.object_type, Some(5), "TYPEID_GAMEOBJECT");
         assert_eq!(create.field(idx::OBJECT_ENTRY), Some(50100));
+        assert_eq!(create.field(idx::GAMEOBJECT_FACTION), Some(35));
+        assert_eq!(create.field(idx::GAMEOBJECT_LEVEL), None);
         assert_eq!(create.field(idx::GAMEOBJECT_CREATED_BY), Some(0x17));
         assert_eq!(
             create.field(idx::GAMEOBJECT_CREATED_BY + 1),
@@ -534,6 +550,7 @@ mod tests {
     #[test]
     fn transport_create_flags_the_packet_and_ends_its_movement_block_with_path_progress() {
         let transport = TransportView {
+            faction: 35,
             guid: lyracore_shared::guid::compose(lyracore_shared::guid::MO_TRANSPORT, 176_244),
             entry: 176_244,
             display_id: 3015,
@@ -550,6 +567,7 @@ mod tests {
         assert_eq!(create.update_type, 3, "a Transport must use CREATE_OBJECT2");
         assert_eq!(create.object_type, Some(5));
         assert_eq!(create.field(idx::GAMEOBJECT_TYPE_ID), Some(15));
+        assert_eq!(create.field(idx::GAMEOBJECT_FACTION), Some(35));
         assert_eq!(create.field(idx::GAMEOBJECT_FLAGS), Some(40));
         assert_eq!(create.field(idx::GAMEOBJECT_DISPLAYID), Some(3015));
         // Block count, has_transport and CREATE_OBJECT2, then a 6-byte packed GUID and the type.
@@ -610,6 +628,8 @@ mod tests {
             guid: 5,
             creator_guid: 0,
             template_entry: 446,
+            faction: 0,
+            level: 0,
             x: -9450.0,
             y: -90.0,
             z: 55.0,
@@ -638,6 +658,8 @@ mod tests {
             guid: 5,
             creator_guid: 0,
             template_entry: 446,
+            faction: 0,
+            level: 0,
             x: -9450.0,
             y: -90.0,
             z: 55.0,

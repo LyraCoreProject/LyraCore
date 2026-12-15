@@ -1282,6 +1282,15 @@ fn accepting_the_badge_quest_clears_its_activation_for_the_quest_taker() {
     let entry = 21042u32;
     let quest = 1252u32;
     offer(&stage, quest, 1, 1);
+    require(
+        &stage,
+        quest,
+        &format!("src_item = {FIXTURE_JERKY}, src_item_count = 1"),
+    );
+    stage.shard.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE owner_guid = {} AND entry = {FIXTURE_JERKY}",
+        stage.guid
+    ));
     stage.shard.insert_row(
         "game_gameobject_quest",
         &[
@@ -1305,5 +1314,29 @@ fn accepting_the_badge_quest_clears_its_activation_for_the_quest_taker() {
     assert!(has_quest(&stage, quest), "{replies:?}");
     let refresh =
         lyracore_protocol::codec::build_gameobject_activation_values(stage.giver, 100, false);
-    assert!(replies.contains(&refresh), "{replies:?}");
+    let activation = replies.iter().position(|p| p == &refresh).unwrap();
+    let create = replies
+        .iter()
+        .position(|p| p.0 == 169 && matches!(p.1.get(5), Some(2 | 3)))
+        .unwrap();
+    let push = replies.iter().position(|p| p.0 == 358).unwrap();
+    let close = replies
+        .iter()
+        .position(|p| p.0 == SMSG_GOSSIP_COMPLETE)
+        .unwrap();
+    let log = replies
+        .iter()
+        .position(|p| {
+            p.0 == 169
+                && lyracore_protocol::codec::values_mask::parse_values_updates(&p.1)
+                    .iter()
+                    .any(|u| {
+                        u.guid == stage.guid && u.fields.iter().any(|(_, value)| *value == quest)
+                    })
+        })
+        .unwrap();
+    assert!(
+        activation < create && create < push && push < close && close < log,
+        "{replies:?}"
+    );
 }

@@ -507,9 +507,9 @@ fn inventory_failure(reason: u8) -> (u16, Vec<u8>) {
     (SMSG_INVENTORY_CHANGE_FAILURE, body)
 }
 
-/// Keeps the loot and inventory replies. The other Character's movement and visibility
+/// Keeps the loot and inventory replies. The other Character's movement, power and visibility
 /// broadcasts reach a second connection at any moment, so a whole-reply compare drops them.
-fn loot_replies(packets: Vec<(u16, Vec<u8>)>) -> Vec<(u16, Vec<u8>)> {
+pub(super) fn loot_replies(packets: Vec<(u16, Vec<u8>)>) -> Vec<(u16, Vec<u8>)> {
     packets
         .into_iter()
         .filter(|(opcode, _)| {

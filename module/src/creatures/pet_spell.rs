@@ -227,7 +227,7 @@ const fn button(action: u32, state: u8) -> u32 {
     (action & 0x00FF_FFFF) | (state as u32) << 24
 }
 
-const fn action_of(button: u32) -> u32 {
+pub(super) const fn action_of(button: u32) -> u32 {
     button & 0x00FF_FFFF
 }
 

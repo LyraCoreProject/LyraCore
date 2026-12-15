@@ -148,18 +148,31 @@ pub(super) fn watch_heartbeat(ctx: &ReducerContext, aura: &Aura, applied: bool) 
 fn heartbeat(ctx: &ReducerContext, guid: u64) {
     let now = crate::time::now(ctx);
     let mut procs = false;
-    let mut kits = std::collections::BTreeSet::new();
+    // Unit::TriggerAuraHeartbeat calls Aura::Heartbeat for each effect.
+    // Each call checks the holder's whole spell for both food and drink.
+    let mut holders = std::collections::BTreeMap::new();
     for aura in super::auras_on(ctx, guid).filter(|a| a.expires_at > now) {
         procs |= aura.proc_flags & super::proc::PROC_FLAG_HEARTBEAT != 0;
+        let (count, kits) = holders
+            .entry((aura.spell_id, aura.caster_guid))
+            .or_insert((0, [false; 2]));
+        *count += 1;
         if let Some(kit) = meal(ctx, &aura) {
-            kits.insert(kit);
+            kits[usize::from(kit == 438)] = true;
         }
     }
-    if procs || !kits.is_empty() {
+    if procs || holders.values().any(|(_, kits)| kits.contains(&true)) {
         SpellAction::AuraHeartbeat.queue(ctx, guid, guid);
     }
-    for kit in kits {
-        crate::native::aura::play_visual(ctx, guid, kit);
+    for (count, [food, drink]) in holders.into_values() {
+        for _ in 0..count {
+            if food {
+                crate::native::aura::play_visual(ctx, guid, 406);
+            }
+            if drink {
+                crate::native::aura::play_visual(ctx, guid, 438);
+            }
+        }
     }
     if procs {
         super::proc::heartbeat(ctx, guid);

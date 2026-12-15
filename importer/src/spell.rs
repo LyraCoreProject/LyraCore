@@ -113,7 +113,7 @@ const ITEM_CLASS_WEAPON: u32 = 2;
 const SPELL_RANGE_IDX_COMBAT: u32 = 2;
 
 // SpellInternal::IsSpellWithDelayableEffects, before the importer collapses effects
-// into shared kinds. The runtime also admits crowd control by its DR group.
+// into shared kinds. A zero here also rules out the legacy crowd-control fallback.
 fn effect_delay(s: &Spell, channelled: bool) -> u8 {
     let special = (s.family_name == 10 && s.icon_id == 242)
         || s.id == 18788
@@ -1088,7 +1088,8 @@ fn push_spell_header_row(
     }
     let exclude_caster = excludes_eventai_caster(s.attributes_ex1);
     let effect_delay = effect_delay(s, channeled);
-    if exclude_caster || s.effect_aura != [0; 3] || effect_delay != 0 {
+    let later_source = (1..3).any(|i| s.effect[i] != 0 && s.implicit_target_a[i] == 22);
+    if exclude_caster || s.effect_aura != [0; 3] || effect_delay != 0 || later_source {
         let [aura_1, aura_2, aura_3] = s.effect_aura;
         eventai_metadata_rows.push(AiMetadataRow {
             spell_id,
@@ -1097,6 +1098,7 @@ fn push_spell_header_row(
             aura_2,
             aura_3,
             effect_delay,
+            later_source,
         });
     }
     let mut cast_flags = overrides.map_or(0, |spell| spell.cast_flags);
@@ -2722,6 +2724,7 @@ pub(crate) mod tests {
                 aura_2: 0,
                 aura_3: 0,
                 effect_delay: 0,
+                later_source: false,
             }],
             follow_ups: vec![(133, 116)],
             area_modes: vec![(133, 0, 15)],
@@ -8863,6 +8866,20 @@ pub(crate) mod tests {
             s.id = id;
             assert_eq!(effect_delay(&s, false), 1);
         }
+    }
+
+    #[test]
+    fn intimidating_shout_keeps_its_source_and_fires_the_trigger_immediately() {
+        let mut dbc = fixture_tables();
+        let spell = &mut dbc.spells[0];
+        spell.effect = [64, 6, 6];
+        spell.effect_aura = [0, 7, 7];
+        spell.implicit_target_a = [6, 22, 22];
+        spell.implicit_target_b = [0, 15, 15];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let metadata = &rows.eventai_metadata[0];
+        assert!(metadata.later_source);
+        assert_eq!(metadata.effect_delay, 0);
     }
 
     #[test]

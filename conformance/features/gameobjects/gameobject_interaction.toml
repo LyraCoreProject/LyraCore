@@ -18,6 +18,11 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+  { path = "module/tests/conformance/quest_turn_in.rs", function = "a_cleansed_plant_create_uses_the_replacement_templates_faction_and_scale", rung = "durable_module" },
+  { path = "module/tests/aoi/fan_out.rs", function = "a_spawned_chest_is_new_and_a_spawned_elevator_is_known_to_every_viewer", rung = "durable_module" },
+  { path = "crates/lyracore-protocol/src/codec/gameobject.rs", function = "transport_create_flags_the_packet_and_ends_its_movement_block_with_path_progress", rung = "codec" },
+    { path = "module/tests/conformance/item_loot.rs", function = "a_chest_sends_only_activation_after_loot_and_the_execution_log", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "stationary_goobers_and_buttons_send_changed_fields_and_the_persistent_spawn_flag", rung = "durable_module" },
     { path = "module/src/native/spell.rs", function = "roar_generates_its_source_only_on_launch", rung = "unit" },
     { path = "module/tests/conformance/item_loot.rs", function = "fissures_launch_at_the_object_and_report_the_damage_to_their_viewers", rung = "durable_module" },
     { path = "module/tests/conformance/item_loot.rs", function = "repair_bot_schematic_targets_the_engineer_on_start_and_launch", rung = "durable_module" },
@@ -140,3 +145,21 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE (https://samwhosung.github.io/benilla-re/op/0xb2.html)."
+
+[[known_gaps]]
+description = "Ordinary, pooled and summoned GameObjects omit template faction on CREATE, including replacement plant 164883 in quest draw 17. Moving transports omit it too."
+path = "crates/lyracore-protocol/src/codec/gameobject.rs"
+symbol = "build_gameobject_create_with_progress"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp"
+
+[[known_gaps]]
+description = "Elevator CREATE omits the pause in GAMEOBJECT_LEVEL, initial startOpen state and transport and no-despawn flags."
+path = "module/src/native/object.rs"
+symbol = "view"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp"
+
+[[known_gaps]]
+description = "Duel flag CREATE forces unit scale instead of the template size."
+path = "module/src/native/duel.rs"
+symbol = "flag_create"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp"

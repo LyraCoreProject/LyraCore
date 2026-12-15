@@ -525,7 +525,7 @@ pub(crate) fn item_changed(
     } else if affects_resistances {
         armor_and_resistances(ctx, row.owner_guid, &mut packets);
     }
-    super::send_packets_to_character(ctx, row.owner_guid, packets);
+    super::quest::send_items(ctx, row.owner_guid, packets);
 }
 
 /// The item-use refusals vmangos answers with SMSG_CAST_RESULT: the spell and its failure code.

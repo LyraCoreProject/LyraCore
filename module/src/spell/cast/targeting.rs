@@ -2770,8 +2770,13 @@ pub(crate) fn apply_effect(
             }
             EffectHit::none()
         }
-        EffectKind::SummonCritter => crate::creatures::mini_pet::summon(ctx, caster_guid, e)
-            .map_or_else(EffectHit::none, |guid| EffectHit::target(97, guid)),
+        EffectKind::SummonCritter => crate::creatures::mini_pet::summon(
+            ctx,
+            caster_guid,
+            e,
+            hdr.first_unit_target == 32 || dest.is_some(),
+        )
+        .map_or_else(EffectHit::none, |guid| EffectHit::target(97, guid)),
         EffectKind::SummonTotem => {
             match crate::creatures::eventai::mobility::summon_totem(
                 ctx,

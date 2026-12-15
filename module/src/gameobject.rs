@@ -3254,15 +3254,42 @@ fn closest_chair_slot(
 // GameObjectInfo::CannotBeUsedUnderImmunity. Gathering nodes are stored
 // separately but retain the client chest type.
 fn blocks_immune(kind: u8, word: impl FnOnce(usize) -> i32) -> bool {
-    let index = match kind {
-        go_type::CHEST => return true,
+    kind == go_type::CHEST || no_damage_immune_index(kind).is_some_and(|index| word(index) != 0)
+}
+
+fn no_damage_immune_index(kind: u8) -> Option<usize> {
+    Some(match kind {
         go_type::DOOR | go_type::FLAG_DROP => 3,
         go_type::BUTTON => 4,
         go_type::QUESTGIVER | go_type::FLAG_STAND => 5,
         go_type::GOOBER => 11,
-        _ => return false,
+        _ => return None,
+    })
+}
+
+// GameObject::LoadFromDB applies this only to default spawns. The same
+// noDamageImmune word also controls GetDespawnPossibility.
+pub(crate) fn spawn_flags(
+    ctx: &ReducerContext,
+    object: &GameObject,
+    template: &GameObjectTemplate,
+    query: Option<&GameObjectQuery>,
+) -> u32 {
+    const GO_FLAG_NO_DESPAWN: u32 = 32;
+    // The World importer packs both noDamageImmune and consumable into
+    // DESPAWN for the same three types that use reset_activation.
+    let persistent = match template.type_id {
+        go_type::DOOR | go_type::BUTTON | go_type::GOOBER => {
+            template.data1 & go_activation::DESPAWN == 0
+        }
+        other => no_damage_immune_index(other)
+            .is_some_and(|index| query.is_some_and(|q| q.data.get(index) == Some(&0))),
     };
-    word(index) != 0
+    if persistent && !summoned_only(ctx, object) {
+        template.flags | GO_FLAG_NO_DESPAWN
+    } else {
+        template.flags
+    }
 }
 
 pub(crate) fn immune_use(ctx: &ReducerContext, guid: u64, template: &GameObjectTemplate) -> bool {

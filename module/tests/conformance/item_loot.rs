@@ -3891,3 +3891,119 @@ fn a_geyser_reports_the_child_spells_required_area_before_applying_silithyst() {
         ))
         .is_empty());
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_missing_grid_explores_zero_and_reports_the_linked_zone() {
+    let mut stage = stage("explore-empty-grid");
+    request(&mut stage.connection, 0xfc, vec![]);
+    let shard = &stage.shard;
+    shard.insert_row(
+        "game_area",
+        &[
+            ("id", &2918),
+            ("map_id", &449),
+            ("area_bit", &989),
+            ("name", &"Champions Hall"),
+        ],
+    );
+    shard.insert_row(
+        "game_map",
+        &[
+            ("id", &449),
+            ("linked_zone", &2918),
+            ("name", &"Champions Hall"),
+        ],
+    );
+    let explore = || {
+        shard.assert_call(
+            "debug_explore_at",
+            &[&stage.character.to_string(), "449", "16000", "14300"],
+        )
+    };
+    explore();
+    let rows = || {
+        shard.query_rows(&format!("SELECT area_bit FROM game_character_explored WHERE character_guid = {} AND area_id = 2918", stage.character))
+    };
+    assert_eq!(rows()[0]["area_bit"], "0");
+    let packets = delivered_while(&mut stage.connection, Vec::new(), |p| {
+        !p.iter().any(|p| p.0 == 504)
+    });
+    assert!(
+        packets.contains(&lyracore_protocol::codec::build_explored_zones_values(
+            stage.character,
+            0,
+            1
+        )),
+        "{packets:?}"
+    );
+    assert!(
+        packets.contains(&lyracore_protocol::codec::build_exploration_experience_raw(
+            2918, 0
+        )),
+        "{packets:?}"
+    );
+    let cell = |v| lyracore_shared::terrain::cell_index(v).unwrap();
+    let terrain = super::taxi_route::terrain_cell(2918, (cell(16000.0), cell(14300.0)));
+    shard.assert_call("debug_put_terrain_cells", &["449", &format!("[{terrain}]")]);
+    explore();
+    assert!(rows().iter().any(|row| row["area_bit"] == "989"));
+}
+
+fn object_deltas(packets: &[(u16, Vec<u8>)], guid: u64) -> Vec<(usize, Vec<(u16, u32)>)> {
+    packets
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.0 == 169)
+        .flat_map(|(i, p)| {
+            lyracore_protocol::codec::values_mask::parse_values_updates(&p.1)
+                .into_iter()
+                .map(move |update| (i, update))
+        })
+        .filter(|(_, update)| update.guid == wire_guid(guid))
+        .map(|(i, update)| (i, update.fields))
+        .collect()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_chest_sends_only_activation_after_loot_and_the_execution_log() {
+    let mut stage = stage("loot-object-order");
+    let chest = stage.spawn_chest(
+        COIN_CHEST,
+        &[("money_min", &CHEST_COPPER), ("money_max", &CHEST_COPPER)],
+    );
+    let packets = stage.open_chest(chest);
+    let updates = object_deltas(&packets, chest);
+    assert_eq!(updates.len(), 1, "{packets:?}");
+    assert_eq!(updates[0].1, [(14, 0), (19, 0), (24, 100)]);
+    let loot = packets.iter().position(|p| p.0 == 352).unwrap();
+    let log = packets.iter().position(|p| p.0 == 588).unwrap();
+    assert!(loot < log && log < updates[0].0, "{packets:?}");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn stationary_goobers_and_buttons_send_changed_fields_and_the_persistent_spawn_flag() {
+    let mut stage = stage("goober-spawn-flags");
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
+    use lyracore_shared::constants::go_activation::{CONSUMABLE, DESPAWN};
+    for (entry, kind, base, activation, flags) in [
+        (175788u32, 1, 0, 0, 33),
+        (17188, 10, 4, 0, 37),
+        (6907, 10, 4, 0, 37),
+        (181598, 10, 0, CONSUMABLE | DESPAWN, 1),
+        (5090905, 10, 4, DESPAWN, 5),
+    ] {
+        let object = stage.spawn_chest(entry, &[("lock_id", &0)]);
+        stage.shard.assert_sql(&format!(
+            "UPDATE game_gameobject_template SET type_id = {kind}, flags = {base}, data1 = {activation} WHERE entry = {entry}"
+        ));
+        let packets = stage.use_object(object);
+        let updates = object_deltas(&packets, object);
+        assert_eq!(updates.len(), 1, "{packets:?}");
+        assert_eq!(updates[0].1, [(9, flags), (14, 0), (19, 0), (24, 100)]);
+    }
+}

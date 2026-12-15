@@ -74,6 +74,7 @@ struct Variant {
     duel: Option<(u64, u32)>,
     empathy: bool,
     owner_pet_sheet: bool,
+    totem_level: u32,
 }
 
 enum Subject {
@@ -87,7 +88,7 @@ enum Subject {
 }
 
 struct Unit {
-    creator: Option<(u64, u32)>,
+    creator: Option<crate::creatures::eventai::mobility::CreatureAiSummonOrigin>,
     entity: WorldEntity,
     view: codec::EntityView,
     items: Vec<codec::ItemInstanceView>,
@@ -132,7 +133,6 @@ impl Shown {
                         .creature_guid()
                         .find(guid)
                         .filter(|o| o.creator_guid != 0 || o.created_by_spell != 0)
-                        .map(|o| (o.creator_guid, o.created_by_spell))
                 };
                 Subject::Unit(Box::new(Unit {
                     creator,
@@ -156,17 +156,16 @@ impl Shown {
                     .find(guid)
                     .ok_or("AOI Grant refers to missing GameObject")?;
                 let view = super::object::view(ctx, &object)?;
-                let mut create = codec::build_gameobject_create_with_progress(
+                let create = codec::build_gameobject_create_with_progress(
                     &view,
                     (view.type_id == lyracore_shared::constants::go_type::ELEVATOR)
                         .then(|| crate::transport::elevator_age(ctx, &object) as u32),
                 );
-                let (creator, level) = crate::gameobject::script::spell_fields(ctx, guid);
-                codec::set_create_spell_object(&mut create, creator, level);
                 Subject::Object {
                     quest_object_entry: matches!(
                         view.type_id,
                         lyracore_shared::constants::go_type::CHEST
+                            | lyracore_shared::constants::go_type::GOOBER
                             | lyracore_shared::constants::go_type::QUESTGIVER
                     )
                     .then_some(view.template_entry),
@@ -254,6 +253,11 @@ impl Shown {
                 },
                 empathy: crate::spell::auras_on(ctx, unit.entity.guid)
                     .any(|a| a.caster_guid == viewer && super::health::is_empathy(&a)),
+                totem_level: unit
+                    .creator
+                    .as_ref()
+                    .filter(|o| o.creator_guid == viewer)
+                    .map_or(0, |o| o.totem_level),
                 owner_pet_sheet: unit.entity.owner_guid == viewer
                     && crate::creatures::pet_power::is_character_pet(&unit.entity),
             },
@@ -284,6 +288,7 @@ impl Shown {
                 duel: None,
                 empathy: false,
                 owner_pet_sheet: false,
+                totem_level: 0,
             },
         };
         let packet = match self.creates.iter().find(|(seen, _)| *seen == variant) {
@@ -402,8 +407,29 @@ impl Subject {
                 if let Some(attack) = &unit.attack {
                     message.set_melee_victim(attack.target_guid);
                 }
-                if let Some((creator, spell)) = unit.creator {
-                    codec::set_summon_creator(&mut message, creator, spell);
+                if let Some(origin) = &unit.creator {
+                    codec::set_summon_creator(
+                        &mut message,
+                        origin.creator_guid,
+                        origin.created_by_spell,
+                    );
+                }
+                if variant.totem_level != 0 {
+                    use crate::creatures::catalogue::game_creature_level_stats;
+                    let key = (u64::from(unit.entity.entry) << 8) | u64::from(variant.totem_level);
+                    if let Some(row) = ctx.db.game_creature_level_stats().id().find(key) {
+                        codec::set_create_totem_stats(
+                            &mut message,
+                            [
+                                row.strength,
+                                row.agility,
+                                row.stamina,
+                                row.intellect,
+                                row.spirit,
+                            ],
+                            row.base_health,
+                        );
+                    }
                 }
                 if let Some(movement) = &unit.passenger_movement {
                     message
@@ -1301,6 +1327,31 @@ mod tests {
             power_fields(&old, &new),
             [(24, 0), (30, 1000), (36, new.unit_bytes_0)],
             "mana stays as the client has it; rage starts at zero"
+        );
+    }
+
+    #[test]
+    fn stoneclaw_preserves_the_template_stats_after_taking_its_owners_level() {
+        use lyracore_protocol::codec;
+        let view = codec::EntityView {
+            guid: lyracore_shared::guid::creature(3911, 1),
+            entry: 3911,
+            type_mask: 9,
+            // Warrior class, so the unit create passes its class check.
+            unit_bytes_0: 0x0000_0100,
+            scale_x: 1.,
+            level: 60,
+            health: 1,
+            max_health: 1,
+            run_speed: 7.,
+            ..Default::default()
+        };
+        let mut create = codec::build_peer_create_object(&view, &[]).unwrap();
+        codec::set_create_totem_stats(&mut create, [60, 50, 110, 31, 42], 348);
+        let stats: std::collections::BTreeMap<_, _> = create.sent_fields().into_iter().collect();
+        assert_eq!(
+            [150, 151, 152, 153, 154, 163].map(|field| stats[&field]),
+            [60, 50, 110, 31, 42, 348]
         );
     }
 

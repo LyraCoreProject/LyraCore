@@ -19,6 +19,7 @@ fn created(opcode: u16, body: &[u8]) -> (u64, benilla_protocol::messages::Moveme
 #[test]
 fn benilla_reads_the_transport_path_progress_anchor() {
     let message = codec::build_transport_create_object(&codec::TransportView {
+        faction: 0,
         guid: MOONSPRAY,
         entry: 176_244,
         display_id: 3015,
