@@ -152,7 +152,7 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
         ModStun => A_CONTROL,
         ModRoot => A_CONTROL,
         ModFear => A_CONTROL,
-        ModConfuse | ModPacify | ModPacifySilence => A_CONTROL,
+        ModConfuse => A_CONTROL,
         ModCharm | ModPossess | ModPossessPet | AoeCharm => A_CONTROL,
 
         SchoolImmunity | DamageImmunity | EffectImmunity | StateImmunity | MechanicImmunity
@@ -230,6 +230,8 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
         | ModAttackerSpellHitChance
         | ModAoeAvoidance
         | FeignDeath
+        | ModPacify
+        | ModPacifySilence
         | ModSilence
         | SpiritOfRedemption
         | AllowChampionSpells

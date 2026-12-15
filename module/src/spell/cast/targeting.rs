@@ -1872,6 +1872,21 @@ fn aura_expiry(ctx: &ReducerContext, duration_ms: u32) -> Timestamp {
     }
 }
 
+fn garrote_damage(family: u8, mask: u64, points: i32, attack_power: impl FnOnce() -> f32) -> f32 {
+    if family == lyracore_shared::spell::taxonomy::SPELL_FAMILY_ROGUE && mask & 0x100 != 0 {
+        points as f32 + attack_power() * 0.03
+    } else {
+        points as f32
+    }
+}
+
+#[test]
+fn garrote_adds_three_percent_attack_power_without_changing_rupture() {
+    assert_eq!(garrote_damage(8, 0x100, 20, || 350.), 30.5);
+    assert_eq!(garrote_damage(8, 0x100000, 20, || 350.), 20.);
+    assert_eq!(garrote_damage(3, 0x100, 20, || 350.), 20.);
+}
+
 /// An Aura's amount after its source-specific scaling, before any duration or placement rule.
 pub(crate) fn aura_points(
     ctx: &ReducerContext,
@@ -1923,48 +1938,35 @@ pub(crate) fn aura_points(
     // vmangos `Aura::HandleAuraModTotalHealthPercentRegen` adds no healing bonus to a percent heal.
     let percent_heal = e.kind == A_PERIODIC_HEAL
         && e.p1 == lyracore_shared::spell::taxonomy::PERIODIC_PERCENT_OF_MAX;
-    if matches!(e.kind, A_PERIODIC_DAMAGE | A_PERIODIC_HEAL | A_ABSORB) && !percent_heal {
-        let power = if e.kind == A_PERIODIC_HEAL {
-            healing_power(ctx, caster_guid, hdr.school_mask)
-        } else {
-            spell_power(ctx, caster_guid, hdr.school_mask)
-        };
-        if e.kind == A_PERIODIC_DAMAGE {
-            bonuses::spell_damage_done_float(
-                ctx,
-                hdr,
-                e,
-                caster_guid,
-                target_guid,
-                points as f32,
-                true,
-            ) as i32
-        } else {
-            let points = if e.kind == A_PERIODIC_HEAL
-                && hdr.custom_flags & custom::FIXED_DAMAGE == 0
-                && hdr.attributes_ex_3 & SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS == 0
-            {
-                points.saturating_add(bonuses::scripted_healing(ctx, hdr, caster_guid))
-            } else {
-                points
-            };
-            let scaled = source_behavior::bonus_magnitude(
-                points,
-                power,
-                e.bonus_coefficient,
-                hdr.custom_flags,
-            );
-            if e.kind == A_PERIODIC_HEAL
-                && hdr.custom_flags & custom::FIXED_DAMAGE == 0
-                && hdr.attributes_ex_3 & SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS == 0
-            {
-                (scaled as f32 * bonuses::flag_multiplier(ctx, caster_guid, 136)) as i32
-            } else {
-                scaled
-            }
+    match e.kind {
+        A_PERIODIC_DAMAGE => {
+            // Aura::CalculateDotDamage adds Garrote's attack power even at zero combo points.
+            let damage = garrote_damage(hdr.family_name, hdr.family_flags, points, || {
+                ctx.db
+                    .game_world_entity()
+                    .guid()
+                    .find(caster_guid)
+                    .map_or(0., |caster| crate::combat::melee_attack_power(ctx, &caster))
+            });
+            bonuses::spell_damage_done_float(ctx, hdr, e, caster_guid, target_guid, damage, true)
+                as i32
         }
-    } else {
-        points
+        A_PERIODIC_HEAL if !percent_heal => {
+            bonuses::healing_done(ctx, hdr, e, caster_guid, points) as i32
+        }
+        A_ABSORB if e.bonus_coefficient > 0.0 && hdr.custom_flags & custom::FIXED_DAMAGE == 0 => {
+            let power = if hdr.family_name == 6 && hdr.family_flags & 1 != 0 {
+                healing_power(ctx, caster_guid, hdr.school_mask)
+            } else {
+                spell_power(ctx, caster_guid, hdr.school_mask)
+            };
+            bonuses::round_damage(
+                ctx,
+                target_guid,
+                points as f32 + power as f32 * e.bonus_coefficient,
+            )
+        }
+        _ => points,
     }
 }
 
@@ -2001,6 +2003,18 @@ fn channel_target_guid(
         .then(|| caster_pet_guid(ctx, caster_guid))
         .flatten()
         .unwrap_or(cast_target_guid)
+}
+
+// SpellMgr::IsRankSpellDueToSpell also recognizes NPC copies absent from
+// spell_chain. Both first effects here apply MOD_STAT. The packed single-target
+// key retains SpellIconID in its low word even for spells without that limit.
+fn same_stat_rank_family(a: &Spell, b: &Spell) -> bool {
+    a.family_name != 0
+        && a.family_name == b.family_name
+        && a.family_flags == b.family_flags
+        && a.visual_id == b.visual_id
+        && a.single_target_key as u32 > 1
+        && a.single_target_key as u32 == b.single_target_key as u32
 }
 
 /// Whether an Aura of `hdr` removes `aura` as another rank (docs/schema.md#area-auras).
@@ -2196,17 +2210,51 @@ fn place_aura_with_dr(
             .collect();
         displace_auras(ctx, target_guid, &other_seal_spell_ids);
     }
-    // Ghost and Wisp Spirit share a DBC name but must coexist.
+    // Compare the first common effect's base points, before talent modifiers
+    // and before removing any weaker holders. A refused aura still hits.
+    let mut other_ranks = Vec::new();
     if !hdr.name.is_empty()
         && !crate::ghost::is_ghost_spell(hdr.spell_id)
         && !(source_item != 0 && hdr.equip_passive())
     {
-        let other_ranks = auras
+        for held in auras
             .by_target()
             .filter(&target_guid)
-            .filter(|aura| displaces_other_rank(ctx, hdr, caster_guid, aura))
-            .collect();
-        shed_auras(ctx, other_ranks);
+            .filter(|a| a.spell_id != hdr.spell_id)
+        {
+            if e.kind == A_MOD_STAT
+                && e.effect_index == 0
+                && held.eff_kind == A_MOD_STAT
+                && !hdr.equip_passive()
+                && ctx
+                    .db
+                    .game_spell()
+                    .spell_id()
+                    .find(held.spell_id)
+                    .is_some_and(|other| {
+                        same_stat_rank_family(hdr, &other)
+                            || crate::spell::first_rank(ctx, hdr.spell_id)
+                                == crate::spell::first_rank(ctx, held.spell_id)
+                    })
+            {
+                if let Some(old) = ctx
+                    .db
+                    .game_spell_effect()
+                    .id()
+                    .find(held.effect_id)
+                    .filter(|old| old.effect_index == 0)
+                {
+                    if old.base_points.unsigned_abs() > e.base_points.unsigned_abs() {
+                        return false;
+                    }
+                    other_ranks.push(held);
+                    continue;
+                }
+            }
+            if displaces_other_rank(ctx, hdr, caster_guid, &held) {
+                other_ranks.push(held);
+            }
+        }
     }
     let coexist = source_behavior::aura_casters_coexist(hdr, e.kind);
     let cross_caster_stack = source_behavior::stacks_across_casters(hdr);
@@ -2350,6 +2398,9 @@ fn place_aura_with_dr(
         {
             return false;
         }
+        // A group may have removed the same ranks. Do not shed their effects twice.
+        other_ranks.retain(|a| auras.id().find(a.id).is_some());
+        shed_auras(ctx, other_ranks);
         let existing: Vec<(u8, u32)> = auras
             .by_target()
             .filter(&target_guid)
@@ -3416,7 +3467,7 @@ fn apply_restore_effect(
     cast_crit: Option<bool>,
 ) -> EffectHit {
     match e.kind {
-        E_HEAL => apply_heal(
+        E_HEAL | E_HEAL_MAX_HEALTH => apply_heal(
             ctx,
             hdr,
             e,
@@ -3425,24 +3476,6 @@ fn apply_restore_effect(
             triggered,
             cast_crit,
         ),
-        E_HEAL_MAX_HEALTH => {
-            if let Some(mut t) = ctx.db.game_world_entity().guid().find(target_guid) {
-                let before = t.health;
-                twins::mirror(ctx, &t, twins::Change::Heal(t.max_health), None);
-                t.health = t.max_health;
-                let effective = t.health.saturating_sub(before);
-                t.update(ctx);
-                crate::threat::add_spell_heal_threat(
-                    ctx,
-                    caster_guid,
-                    target_guid,
-                    effective,
-                    hdr.spell_id,
-                    crate::threat::HealDelivery::Direct,
-                );
-            }
-            EffectHit::none()
-        }
         E_ENERGIZE => energize(ctx, e, caster_guid, target_guid, points, |_, _| {}),
         E_CONVERT_RESOURCE if crate::spell::warlock::is_life_tap(e.spell_id) => {
             if e.effect_index == 0 {
@@ -3600,12 +3633,15 @@ fn apply_threat_effect(
             EffectHit::none()
         }
         E_THREAT => {
-            if ctx
-                .db
-                .game_world_entity()
+            let entities = ctx.db.game_world_entity();
+            if entities
                 .guid()
-                .find(target_guid)
-                .is_some_and(|target| !target.is_player() && !target.dead)
+                .find(caster_guid)
+                .is_some_and(|caster| !caster.dead)
+                && entities
+                    .guid()
+                    .find(target_guid)
+                    .is_some_and(|target| crate::threat::can_have_threat_list(ctx, &target))
             {
                 crate::threat::add_effect_threat(
                     ctx,
@@ -4295,27 +4331,33 @@ fn apply_heal(
     triggered: bool,
     cast_crit: Option<bool>,
 ) -> EffectHit {
-    let Some(points) = super::druid::heal_points(ctx, target_guid, e, points) else {
+    let Some(target) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(target_guid)
+        .filter(|t| !t.dead)
+    else {
         return EffectHit::none();
     };
-    let fixed = hdr.custom_flags & custom::FIXED_DAMAGE != 0
-        || hdr.attributes_ex_3 & SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS != 0;
-    let power = if fixed {
-        0
+    let maximum = e.kind == E_HEAL_MAX_HEALTH;
+    let fixed = !maximum
+        && (hdr.custom_flags & custom::FIXED_DAMAGE != 0
+            || hdr.attributes_ex_3 & SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS != 0);
+    let scaled = if maximum {
+        // EffectHealMaxHealth takes only percentage modifiers, even on a magic spell.
+        let health = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(caster_guid)
+            .map_or(target.max_health, |caster| caster.max_health);
+        health as f32 * bonuses::flag_multiplier(ctx, caster_guid, 136)
     } else {
-        healing_power(ctx, caster_guid, hdr.school_mask)
-    };
-    let points = if fixed {
-        points
-    } else {
-        points.saturating_add(bonuses::scripted_healing(ctx, hdr, caster_guid))
-    };
-    let scaled = points as f32
-        + power as f32 * bonuses::spell_coefficient(ctx, hdr, e, caster_guid, caster_guid, true);
-    let scaled = if fixed {
-        scaled
-    } else {
-        scaled * bonuses::flag_multiplier(ctx, caster_guid, 136)
+        let Some(points) = super::druid::heal_points(ctx, target_guid, e, points) else {
+            return EffectHit::none();
+        };
+        bonuses::healing_done(ctx, hdr, e, caster_guid, points)
     };
     let scaled = bonuses::healing_taken(ctx, hdr, e, target_guid, scaled, 1);
     let crit = cast_crit.unwrap_or_else(|| {

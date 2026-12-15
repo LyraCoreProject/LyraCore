@@ -462,15 +462,15 @@ pub(crate) fn apply_group_conflict(
     incoming_magnitude: i32,
 ) -> bool {
     let groups = ctx.db.game_spell_group();
-    let memberships: std::collections::BTreeSet<_> = groups
-        .by_spell()
-        .filter(&spell_id)
-        .map(|group| group.group_id)
-        .collect();
+    let mut memberships: Vec<_> = groups.by_spell().filter(&spell_id).collect();
+    // Source groups carry an explicit order. Resolve them before the seed
+    // groups, whose inferred magnitude is only a fallback for unlisted pairs.
+    memberships.sort_by_key(|row| (row.power_rank == 0, row.group_id));
     let auras = ctx.db.game_aura();
     let mut evictions = std::collections::BTreeSet::new();
     // Resolve every group before removing any aura.
-    for group_id in memberships {
+    for membership in memberships {
+        let group_id = membership.group_id;
         let (rule, rank_is_comparable) = ctx
             .db
             .game_spell_group_rule()
@@ -487,12 +487,13 @@ pub(crate) fn apply_group_conflict(
             .filter(&group_id)
             .map(|group| (group.spell_id, group.power_rank))
             .collect();
-        let source_rank = member_ranks.get(&spell_id).copied().unwrap_or(0);
+        let source_rank = membership.power_rank;
         let members = auras
             .by_target()
             .filter(&target_guid)
             // Earlier effects of the same cast must not conflict with its later effects.
             .filter(|aura| aura.spell_id != spell_id && member_ranks.contains_key(&aura.spell_id))
+            .filter(|aura| source_rank > 0 || !evictions.contains(&aura.id))
             .map(|aura| AuraSummary {
                 aura_id: aura.id,
                 caster_guid: aura.caster_guid,

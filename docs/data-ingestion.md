@@ -29,6 +29,15 @@ emit a plan. The importer never executes source SQL or scripts.
 combined import, including spells, the reference catalogues and every world family. Full profiles
 share global catalogues; spatial rows follow the selected World Import Scope.
 
+A standalone `spellmeta` replacement also requires the client's Data directory. It reads
+`Talent.dbc` so higher talent ranks inherit their first rank's proc mask. Use the same snapshot
+and client as the full import. Omit `--apply` for a dry run.
+
+```bash
+lyracore-importer --server "$SERVER" --db "$DB" --dump "$DUMP" --dbc "$CLIENT_DATA" \
+  --family spellmeta --source-sha "$SOURCE_SHA" --apply
+```
+
 The rules of each family are in `importer/src/world_import_*.rs`, `world_source.rs` and
 `vmangos_profile.rs`. A dry run prints the Compatibility Manifest: every source value the Module
 cannot express, with a finding code. The [migration censuses](../conformance/vmangos-port-census/README.md)

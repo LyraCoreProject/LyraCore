@@ -509,7 +509,7 @@ pub(super) fn receive(
     let mut picked = None;
     if matches!(route, Route::Fish)
         || matches!(route, Route::Ordinary)
-            && header.is_none_or(|row| row.cast_time_ms == 0)
+            && header.is_none_or(|row| row.ranked_cast_time(ctx, &caster) == 0)
             && !effects.iter().any(|row| row.kind == E_NEXT_SWING)
     {
         let short = targets_item || matches!(route, Route::Fish);
@@ -523,13 +523,16 @@ pub(super) fn receive(
         } else {
             super::send_raw(ctx, connection, start.opcode, start.body, false);
         }
-        super::send_raw(
-            ctx,
-            connection,
-            codec::SMSG_CAST_RESULT_OPCODE,
-            codec::build_cast_result_ok(request.spell),
-            false,
-        );
+        // Resolved casts acknowledge with GO after reagent payment.
+        if short || feeds_pet {
+            super::send_raw(
+                ctx,
+                connection,
+                codec::SMSG_CAST_RESULT_OPCODE,
+                codec::build_cast_result_ok(request.spell),
+                false,
+            );
+        }
         if short {
             let go = short_go(guid, spell, target, &request.targets, ammo)?;
             super::visibility::broadcast(ctx, guid, go.opcode, go.body, false);

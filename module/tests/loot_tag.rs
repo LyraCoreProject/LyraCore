@@ -359,6 +359,11 @@ fn realm(name: &str) -> (Standalone, String) {
     );
     let account =
         shard.query_rows("SELECT id FROM game_account WHERE username = 'LOOTTAG'")[0]["id"].clone();
+    prepare_kill_target(&shard);
+    (shard, account)
+}
+
+fn prepare_kill_target(shard: &Standalone) {
     // No creature acts on the stopped clock; the seeded wolf goes so that a test's own is unique.
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     for table in ["game_creature_spawn", "game_world_entity"] {
@@ -366,7 +371,6 @@ fn realm(name: &str) -> (Standalone, String) {
             "DELETE FROM {table} WHERE entry = {TEST_WOLF_ENTRY}"
         ));
     }
-    (shard, account)
 }
 
 fn character(shard: &Standalone, account: &str, name: &str) -> u64 {
@@ -658,4 +662,97 @@ fn need_before_greed_uses_stored_armor_skill_even_for_two_of_the_same_class() {
     kill_wolf(&shard, tagger);
     assert_eq!(jerky_held(&shard, trained), before + 1);
     assert!(shard.query_rows("SELECT id FROM game_loot_roll").is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn instant_kill_logs_the_tap_once_for_solo_party_and_only_the_taps_raid_subgroup() {
+    use lyracore_shared::spell::taxonomy::{CAST_FLAG_ALWAYS_HIT, E_INSTAKILL, T_TARGET_ENEMY};
+    use serde_json::json;
+    use support::{enter_viewer, enter_viewer_beside, NativeAudience};
+    for mode in ["solo", "party", "raid"] {
+        let mut shard = Standalone::start(&format!("kill-log-{mode}"));
+        shard.publish_module();
+        shard.assert_call("claim_operator", &[]);
+        shard.assert_call("install_guid_range", &["0"]);
+        prepare_kill_target(&shard);
+        let (tap, mut wire) = enter_viewer(&shard, "Tapper");
+        let (mate, peer) = enter_viewer_beside(&shard, "Helper", tap);
+        let (other, outsider) = enter_viewer_beside(&shard, "Finisher", tap);
+        if mode == "party" {
+            support::stage_group(&shard, tap, &[mate]);
+        } else if mode == "raid" {
+            shard.assert_call(
+                "debug_stage_meeting_stone_group",
+                &[&tap.to_string(), &json!([mate, other]).to_string(), "true"],
+            );
+            shard.assert_sql(&format!(
+                "UPDATE game_group_member SET raid_slot = 1 WHERE character_guid = {other}"
+            ));
+        }
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &18761),
+                ("name", &"Instant kill"),
+                ("range_yd", &40),
+                ("is_negative", &true),
+                ("cast_flags", &CAST_FLAG_ALWAYS_HIT),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                (
+                    "id",
+                    &lyracore_package_delta::packed_spell_effect_id(18761, 0),
+                ),
+                ("spell_id", &18761),
+                ("kind", &E_INSTAKILL),
+                ("target", &T_TARGET_ENEMY),
+            ],
+        );
+        let victim = tagged_wolf(&shard, tap);
+        wire.drain_packets();
+        let finisher = if mode == "solo" { tap } else { other };
+        shard.assert_call(
+            "debug_force_cast_at",
+            &[&finisher.to_string(), "18761", &victim.to_string()],
+        );
+        wire.call("native_world_receive", json!([0x1dcu32, vec![0u8; 8]]))
+            .unwrap();
+        let packets = wire.drain_packets();
+        assert!(
+            packets.iter().any(|p| p.opcode == Some(815)),
+            "{mode}: no instakill"
+        );
+        let expected = [tap.to_le_bytes(), victim.to_le_bytes()].concat();
+        let mut recipients = Vec::new();
+        for packet in packets.iter().filter(|p| p.opcode == Some(501)) {
+            assert_eq!(packet.body, expected);
+            let NativeAudience::Connection(to) = packet.audience else {
+                panic!("kill broadcast to unrelated players")
+            };
+            recipients.push(to);
+        }
+        let mut wanted = vec![wire.connection_id()];
+        if mode != "solo" {
+            wanted.push(peer.connection_id());
+        }
+        recipients.sort_unstable();
+        wanted.sort_unstable();
+        assert_eq!(
+            recipients,
+            wanted,
+            "{mode}, outside connection {}",
+            outsider.connection_id()
+        );
+        shard.assert_call("debug_set_health", &[&other.to_string(), "0"]);
+        wire.call("native_world_receive", json!([0x1dcu32, vec![0u8; 8]]))
+            .unwrap();
+        assert!(
+            !wire.drain_packets().iter().any(|p| p.opcode == Some(501)),
+            "uncredited death"
+        );
+    }
 }

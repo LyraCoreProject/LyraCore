@@ -1702,6 +1702,72 @@ fn ranged_launch_without_equipment_keeps_ammo_fields_for_every_viewer() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn fortitude_refuses_the_weaker_npc_rank_after_spell_go_without_a_second_duration() {
+    use lyracore_shared::spell::taxonomy::{
+        A_MOD_STAT, CAST_FLAG_ALWAYS_HIT, P_STAT_ID, STAT_STA, T_TARGET_ANY,
+    };
+    let (shard, subject, mut own) = relay_fixture("fortitude-ranks");
+    let npc = spawn_wolf(&shard, subject, "2");
+    for (id, points) in [(23948u32, 54), (23947, 43)] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &id),
+                ("name", &"Power Word: Fortitude"),
+                ("family_name", &6),
+                ("family_flags", &8),
+                ("visual_id", &278),
+                (
+                    "single_target_key",
+                    &lyracore_shared::spell_custom::single_target_key(6, 685, 0),
+                ),
+                ("duration_ms", &1800000),
+                ("range_yd", &30),
+                ("cast_flags", &CAST_FLAG_ALWAYS_HIT),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &(u64::from(id) * 4)),
+                ("spell_id", &id),
+                ("kind", &A_MOD_STAT),
+                ("target", &T_TARGET_ANY),
+                ("base_points", &points),
+                ("p_0", &STAT_STA),
+                ("p_0_kind", &P_STAT_ID),
+            ],
+        );
+    }
+    for (caster, id, durations) in [
+        (npc, 23948, 1),
+        (npc, 23947, 0),
+        (subject, 23947, 0),
+        (npc, 23948, 1),
+    ] {
+        let packets = relay_call(
+            &mut own,
+            "debug_force_cast_at",
+            json!([caster, id, subject]),
+        );
+        assert_eq!(count_opcode(&packets, SMSG_SPELL_GO), 1, "cast {id}");
+        assert_eq!(
+            count_opcode(&packets, SMSG_UPDATE_AURA_DURATION),
+            durations,
+            "cast {id}"
+        );
+        let held = shard.query_rows(&format!("SELECT spell_id, amount FROM game_aura WHERE target_guid = {subject} AND (spell_id = 23947 OR spell_id = 23948)"));
+        assert_eq!(held.len(), 1);
+        assert_eq!(held[0]["spell_id"], "23948");
+        assert_eq!(held[0]["amount"], "54");
+        if id == 23947 {
+            assert!(aura_values(&packets).is_empty());
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn damage_to_a_preparing_player_addresses_delay_to_the_world_connection() {
     let (shard, subject, mut own) = relay_fixture("spell-packets-delay");
     // Unit::IsTargetableBy excludes a player in the opening cinematic.

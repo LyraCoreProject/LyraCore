@@ -973,7 +973,7 @@ fn stage(name: &str) -> (Standalone, u64) {
             ("p_0_kind", &P_MECHANIC),
         ],
     );
-    insert_spell(&shard, BITE, &[], damage_effect);
+    insert_spell(&shard, BITE, &[("prevention_type", &2u8)], damage_effect);
     insert_spell(
         &shard,
         KICK,
@@ -1251,4 +1251,225 @@ fn locked_schools(shard: &Standalone) -> Vec<u8> {
         .iter()
         .map(|row| number(row, "school"))
         .collect()
+}
+
+fn prevention_aura(shard: &Standalone, id: u32, source: i32) {
+    use lyracore_shared::spell::taxonomy::{A_FLAG, CAST_FLAG_ALWAYS_HIT};
+    insert_spell(
+        shard,
+        id,
+        &[
+            ("duration_ms", &5000u32),
+            (
+                "cast_flags",
+                &(CAST_FLAG_ALWAYS_HIT | CAST_FLAG_IGNORE_RESISTANCES),
+            ),
+        ],
+        &[
+            ("kind", &A_FLAG),
+            ("target", &T_TARGET_ENEMY),
+            ("p_1", &source),
+        ],
+    );
+}
+
+fn prevention_bits(shard: &Standalone, guid: u64) -> u32 {
+    use lyracore_shared::constants::unit_flags::{PACIFIED, SILENCED};
+    let rows = shard.query_rows(&format!(
+        "SELECT unit_flags FROM game_world_entity WHERE guid = {guid}"
+    ));
+    number::<u32>(&rows[0], "unit_flags") & (SILENCED | PACIFIED)
+}
+
+fn refused_by_control(shard: &Standalone, caster: u64, spell: u32, target: u64, reason: &str) {
+    let result = shard.call(
+        "debug_begin_cast",
+        &[&caster.to_string(), &spell.to_string(), &target.to_string()],
+    );
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        !result.status.success() && error.contains(reason),
+        "expected {reason}, got {error}"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn silence_interrupts_a_priest_and_expires_without_a_school_lockout() {
+    use lyracore_shared::constants::unit_flags::SILENCED;
+    const SILENCE: u32 = 5_124_201;
+    let (shard, wolf) = stage("priest-silence");
+    shard.assert_sql("UPDATE game_character SET class = 5 WHERE guid = 1");
+    prevention_aura(&shard, SILENCE, 27);
+    begin_cast(&shard, UNPUSHED_CAST, wolf);
+    cast_until(&shard, wolf, SILENCE, CHARACTER, || {
+        prevention_bits(&shard, CHARACTER) == SILENCED
+    });
+    assert_eq!(prevention_bits(&shard, CHARACTER), SILENCED);
+    assert!(pending_casts(&shard).is_empty());
+    assert!(locked_schools(&shard).is_empty());
+    refused_by_control(&shard, CHARACTER, SLOW_CAST, wolf, "Silenced");
+    shard.assert_call(
+        "debug_begin_cast",
+        &["1", &BITE.to_string(), &wolf.to_string()],
+    );
+    shard.assert_call("debug_advance_virtual_clock", &["5050000"]);
+    assert_eq!(prevention_bits(&shard, CHARACTER), 0);
+    begin_cast(&shard, SLOW_CAST, wolf);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn pacify_and_silence_restrict_distinct_creature_spells_until_the_last_holder_ends() {
+    use lyracore_shared::constants::unit_flags::{PACIFIED, SILENCED};
+    const PACIFY: u32 = 5_124_202;
+    const BOTH: u32 = 5_124_203;
+    let (shard, wolf) = stage("creature-pacify");
+    prevention_aura(&shard, PACIFY, 25);
+    prevention_aura(&shard, BOTH, 60);
+    cast_until(&shard, CHARACTER, PACIFY, wolf, || {
+        prevention_bits(&shard, wolf) == PACIFIED
+    });
+    assert_eq!(prevention_bits(&shard, wolf), PACIFIED);
+    refused_by_control(&shard, wolf, BITE, CHARACTER, "Pacified");
+    shard.assert_call(
+        "debug_begin_cast",
+        &[&wolf.to_string(), &SLOW_CAST.to_string(), "1"],
+    );
+    let casting = || {
+        !shard
+            .query_rows(&format!(
+                "SELECT spell_id FROM game_pending_cast WHERE caster_guid = {wolf}"
+            ))
+            .is_empty()
+    };
+    assert!(casting());
+    cast_until(&shard, CHARACTER, BOTH, wolf, || {
+        prevention_bits(&shard, wolf) == (PACIFIED | SILENCED)
+    });
+    assert_eq!(prevention_bits(&shard, wolf), PACIFIED | SILENCED);
+    assert!(!casting());
+    refused_by_control(&shard, wolf, SLOW_CAST, CHARACTER, "Silenced");
+    shard.assert_call(
+        "debug_shed_spell_auras",
+        &[&wolf.to_string(), &BOTH.to_string()],
+    );
+    assert_eq!(prevention_bits(&shard, wolf), PACIFIED);
+    shard.assert_call(
+        "debug_shed_spell_auras",
+        &[&wolf.to_string(), &PACIFY.to_string()],
+    );
+    assert_eq!(prevention_bits(&shard, wolf), 0);
+    shard.assert_call(
+        "debug_begin_cast",
+        &[&wolf.to_string(), &BITE.to_string(), "1"],
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn silence_ends_only_channels_with_silence_prevention() {
+    use lyracore_shared::constants::unit_flags::SILENCED;
+    const SILENCE: u32 = 5_124_204;
+    let (shard, wolf) = stage("silence-channel");
+    prevention_aura(&shard, SILENCE, 27);
+    for channel in [CHANNEL_AURA, UNSILENCEABLE_CHANNEL] {
+        cast_until(&shard, CHARACTER, channel, wolf, || {
+            !auras_of(&shard, channel).is_empty()
+        });
+        assert!(!auras_of(&shard, channel).is_empty());
+        cast_until(&shard, wolf, SILENCE, CHARACTER, || {
+            prevention_bits(&shard, CHARACTER) == SILENCED
+        });
+        assert_eq!(prevention_bits(&shard, CHARACTER), SILENCED);
+        assert_eq!(
+            auras_of(&shard, channel).is_empty(),
+            channel == CHANNEL_AURA
+        );
+        assert!(locked_schools(&shard).is_empty());
+        shard.assert_call("debug_shed_spell_auras", &["1", &SILENCE.to_string()]);
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn improved_counterspell_uses_the_first_rank_mask_even_against_an_idle_target() {
+    use lyracore_shared::constants::unit_flags::SILENCED;
+    use lyracore_shared::spell::taxonomy::{A_PROC_TRIGGER, CAST_FLAG_ALWAYS_HIT};
+    let (shard, wolf) = stage("improved-counterspell");
+    const FIRST: u32 = 5_124_210;
+    const TALENT: u32 = 5_124_211;
+    const SILENCE: u32 = 5_124_212;
+    const INTERRUPT: u32 = 5_124_213;
+    prevention_aura(&shard, SILENCE, 27);
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &TALENT),
+            ("name", &"Improved Counterspell"),
+            ("duration_ms", &600_000),
+            ("gcd_ms", &0),
+            ("family_name", &3),
+            ("proc_flags", &87376),
+            ("proc_chance", &100),
+            ("equipped_item_class", &-1),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(TALENT, 0)),
+            ("spell_id", &TALENT),
+            ("kind", &A_PROC_TRIGGER),
+            ("target", &T_SELF),
+            ("trigger_spell", &SILENCE),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_chain",
+        &[
+            ("spell_id", &TALENT),
+            ("prev_spell", &FIRST),
+            ("first_spell", &FIRST),
+            ("rank", &2),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_proc_event",
+        &[
+            ("spell_id", &FIRST),
+            ("family_name", &3),
+            ("family_flags", &16384),
+        ],
+    );
+    shard.assert_call("debug_force_cast", &["1", &TALENT.to_string()]);
+    // A proc holder is ineligible at its application timestamp.
+    shard.assert_call("debug_advance_virtual_clock", &["50000"]);
+    insert_spell(
+        &shard,
+        INTERRUPT,
+        &[
+            ("family_name", &3),
+            ("family_flags", &1),
+            ("damage_class", &1),
+            (
+                "cast_flags",
+                &(CAST_FLAG_ALWAYS_HIT | CAST_FLAG_IGNORE_RESISTANCES),
+            ),
+        ],
+        &[("kind", &E_INTERRUPT), ("target", &T_TARGET_ENEMY)],
+    );
+    let cast = || {
+        shard.assert_call(
+            "debug_begin_cast",
+            &["1", &INTERRUPT.to_string(), &wolf.to_string()],
+        )
+    };
+    cast();
+    assert_eq!(prevention_bits(&shard, wolf), 0);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET family_flags = 278528 WHERE spell_id = {INTERRUPT}"
+    ));
+    cast();
+    assert_eq!(prevention_bits(&shard, wolf), SILENCED);
 }

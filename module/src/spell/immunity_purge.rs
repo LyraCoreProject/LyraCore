@@ -201,12 +201,11 @@ impl Covered {
     }
 }
 
-const SILENCED: u32 = 0x2000;
 const CONFUSED: u32 = 0x0040_0000;
 const FLEEING: u32 = 0x0080_0000;
 const PREVENTION_TYPE_PACIFY: u8 = 2;
 const IGNORE_RESTRICTIONS: u32 = 0x0080_0000;
-use lyracore_shared::constants::unit_flags::{PACIFIED, STUNNED};
+use lyracore_shared::constants::unit_flags::{PACIFIED, SILENCED, STUNNED};
 
 fn prevention(flags: u32, spell: &Spell, immunity: u32, timed_completion: bool) -> Option<Reason> {
     const INTERRUPT_STUN: u32 = 4;

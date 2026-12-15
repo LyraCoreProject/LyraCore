@@ -16,6 +16,50 @@ pub(crate) fn report(ctx: &ReducerContext, guid: u64) -> Option<PartyCharacter> 
     ctx.db.game_party_character().guid().find(guid)
 }
 
+// A party notification follows the same login across transfers, independently
+// of the distance and participation checks for XP and reputation.
+#[derive(SpacetimeType)]
+pub(in crate::native) struct KillLog {
+    guid: u64,
+    connection: u128,
+    tap: u64,
+    victim: u64,
+}
+
+impl peer_call::Call for KillLog {
+    const KIND: peer_call::CallKind = peer_call::CallKind::KillLog;
+
+    fn subject(&self) -> String {
+        format!("kill log for {} on {}", self.guid, self.victim)
+    }
+}
+
+pub(in crate::native) fn send_log(ctx: &ReducerContext, guid: u64, tap: u64, victim: u64) {
+    let Some(realm) = crate::peer::realm_shard(ctx) else {
+        return;
+    };
+    let Some(player) = report(ctx, guid).filter(|p| p.online && p.connection != 0) else {
+        return;
+    };
+    peer_call::send(
+        ctx,
+        realm,
+        &KillLog {
+            guid,
+            connection: player.connection,
+            tap,
+            victim,
+        },
+    );
+}
+
+pub(in crate::native) fn apply_log(ctx: &ReducerContext, call: KillLog) -> Result<(), String> {
+    if at_holder(ctx, call.guid, call.connection, &call)? {
+        crate::native::combat::kill_log(ctx, call.guid, call.tap, call.victim);
+    }
+    Ok(())
+}
+
 /// No body, Account or mutable table row travels. The destination reads the
 /// same imported creature and reputation templates as the victim's Shard.
 #[derive(SpacetimeType)]

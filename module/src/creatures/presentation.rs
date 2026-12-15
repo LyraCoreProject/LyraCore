@@ -1077,7 +1077,8 @@ pub(crate) fn take_template(
     entity.max_health = max_health;
     entity.faction_template = template.faction_template;
     entity.npc_flags = template.npc_flags;
-    entity.unit_flags = template.unit_flags | in_combat;
+    entity.unit_flags =
+        template.unit_flags | in_combat | crate::spell::aura_prevention_flags(ctx, entity.guid);
     entity.base_attack_time_ms = template.base_attack_time_ms;
     // A guardian keeps the physical swing it spawned with.
     if entity.owner_guid == 0 {
@@ -1250,6 +1251,7 @@ fn clear_if(
         return;
     };
     restore_base(ctx, &mut entity, &base, &state);
+    entity.unit_flags |= crate::spell::aura_prevention_flags(ctx, entity.guid);
     entity.update(ctx);
 }
 
@@ -1271,7 +1273,8 @@ fn project(
         NpcFlagsProjection::QuestGiver => 2,
         NpcFlagsProjection::GossipAndQuest => 0x0000_0003,
     });
-    entity.unit_flags = project_unit_flags(entity.unit_flags, base.unit_flags, state);
+    entity.unit_flags = project_unit_flags(entity.unit_flags, base.unit_flags, state)
+        | crate::spell::aura_prevention_flags(ctx, entity.guid);
 }
 
 /// A unit's faction without an override: its summoner's or owner's, else its template's.
@@ -1298,6 +1301,24 @@ fn restore_base(
     entity.npc_flags = base.npc_flags;
     entity.unit_flags = (entity.unit_flags & !PRESENTATION_UNIT_FLAGS)
         | (base.unit_flags & PRESENTATION_UNIT_FLAGS);
+}
+
+// Removing a spell must not clear the template or script's own pacification.
+pub(crate) fn base_prevention_flags(ctx: &ReducerContext, unit: &crate::WorldEntity) -> u32 {
+    let base = ctx
+        .db
+        .game_creature_template()
+        .entry()
+        .find(unit.entry)
+        .map_or(0, |t| t.unit_flags);
+    ctx.db
+        .game_creature_presentation()
+        .creature_guid()
+        .find(unit.guid)
+        .map_or(base, |state| {
+            apply_flag_override(base, PACIFIED, state.pacified)
+        })
+        & (PACIFIED | lyracore_shared::constants::unit_flags::SILENCED)
 }
 
 fn project_unit_flags(current: u32, base: u32, state: &CreaturePresentation) -> u32 {

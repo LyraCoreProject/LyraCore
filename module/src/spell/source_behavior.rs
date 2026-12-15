@@ -8,16 +8,6 @@ use super::{
 use crate::game_world_entity;
 use crate::{game_aura, game_spell, game_spell_effect, Aura, Spell};
 
-pub(crate) fn bonus_magnitude(points: i32, power: i32, coefficient: f32, flags: u32) -> i32 {
-    if flags & custom::FIXED_DAMAGE != 0 {
-        points
-    } else if coefficient >= 0.0 {
-        points.saturating_add((power as f32 * coefficient) as i32)
-    } else {
-        points
-    }
-}
-
 /// Snapshot the roll, since EffectPowerBurn can increase the amount after launch.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct MitigationRoll {
@@ -348,23 +338,6 @@ mod tests {
         assert_eq!(range_with_modifiers(30.0, 5, 15), 40.25);
         assert_eq!(range_with_modifiers(21.25, 0, 20), 25.5);
         assert_eq!(range_with_modifiers(30.0, -5, -10), 22.5);
-    }
-
-    #[test]
-    fn explicit_coefficients_scale_the_bonus_and_zero_or_negative_add_none() {
-        assert_eq!(bonus_magnitude(10, 100, 0.5, 0), 60);
-        assert_eq!(bonus_magnitude(10, 100, 0.0, 0), 10);
-        assert_eq!(bonus_magnitude(10, 100, -1.0, 0), 10);
-    }
-
-    #[test]
-    fn fixed_damage_and_healing_ignore_explicit_and_fallback_bonuses() {
-        for coefficient in [-1.0, 0.75] {
-            assert_eq!(
-                bonus_magnitude(25, 1000, coefficient, custom::FIXED_DAMAGE),
-                25
-            );
-        }
     }
 
     #[test]

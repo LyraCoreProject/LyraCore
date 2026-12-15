@@ -146,6 +146,16 @@ pub(crate) fn power_regen_rate(ctx: &ReducerContext, unit_guid: u64, power_type:
     )
 }
 
+fn percent_factor(percent: i32) -> f32 {
+    // vmangos ApplyPercentModFloatVar keeps a -100 percent modifier from zeroing the unit modifier.
+    let percent = if percent == -100 {
+        -99.99
+    } else {
+        percent as f32
+    };
+    (100.0 + percent) / 100.0
+}
+
 // Each aura multiplies the rate, as cmangos `GetTotalAuraMultiplierByMiscValue` does.
 fn compound_regen_rate(amounts: impl Iterator<Item = i32>) -> f64 {
     amounts.fold(1.0, |rate, amount| {

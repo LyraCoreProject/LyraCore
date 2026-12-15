@@ -13,6 +13,7 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/loot_tag.rs", function = "instant_kill_logs_the_tap_once_for_solo_party_and_only_the_taps_raid_subgroup", rung = "durable_module" },
     { path = "module/src/corpse.rs", function = "a_battleground_body_survives_a_live_port_but_not_a_fresh_login", rung = "unit" },
     { path = "module/src/corpse.rs", function = "corpse_and_bones_survive_the_last_whole_second_of_their_lifetime", rung = "unit" },
     { path = "module/src/spell/cast/targeting.rs", function = "duplicate_resurrection_offers_log_no_effect_for_either_spell_kind", rung = "unit" },
@@ -72,3 +73,9 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_GHOST (https://samwhosung.github.io/benilla-re/op/0x1e5.html), MSG_DELAY_GHOST_TELEPORT (https://samwhosung.github.io/benilla-re/op/0x32e.html)."
+
+[[known_gaps]]
+description = "Effect 113 offers resurrection to dead players but cannot revive a dead pet at the caster with flat health. Death removes the pet's targetable world entity before its corpse decays."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_character_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"

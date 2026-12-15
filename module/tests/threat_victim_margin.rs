@@ -291,6 +291,22 @@ fn a_taunt_lock_holds_the_victim_against_any_threat_and_ends_with_the_lock() {
 }
 
 impl Fight {
+    fn hostile_pet(&self) -> String {
+        // Hostile targeting uses the pet owner's FFA PvP flag.
+        for guid in [VICTIM, CHALLENGER] {
+            self.shard.assert_sql(&format!(
+                "UPDATE game_world_entity SET player_flags = {} WHERE guid = {guid}",
+                lyracore_shared::constants::player_flags::FFA_PVP
+            ));
+        }
+        let pet = spawn_defensive_wolf(&self.shard);
+        self.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET owner_guid = {VICTIM}, faction_template = {CHARACTER_FACTION} \
+             WHERE guid = {pet}"
+        ));
+        pet
+    }
+
     fn insert_taunt_aura(&self, spell_id: u32, target: u8) {
         self.shard.insert_row(
             "game_spell",
@@ -461,21 +477,32 @@ fn an_area_taunt_aura_turns_every_enemy_around_its_caster() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn direct_threat_changes_a_wild_wolfs_threat_but_not_a_player_pets() {
+    use lyracore_shared::spell::taxonomy::E_THREAT;
+    let fight = Fight::start("direct-threat-pet", 3.0);
+    fight.make_wolves_hostile(&[&fight.wolf]);
+    let pet = fight.hostile_pet();
+    fight.insert_taunt_aura(MOCKING_BLOW, T_TARGET_ENEMY);
+    fight.shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET kind = {E_THREAT}, p_1 = 0, base_points = 500 WHERE spell_id = {MOCKING_BLOW}"
+    ));
+    for target in [&fight.wolf, &pet] {
+        fight.shard.assert_call(
+            "debug_force_cast_at",
+            &[CHALLENGER, &MOCKING_BLOW.to_string(), target],
+        );
+        let rows = fight.row(&format!("SELECT threat FROM game_threat WHERE creature_guid = {target} AND source_guid = {CHALLENGER}"));
+        let threat = rows.first().map_or(0, |r| number::<i64>(r, "threat"));
+        assert_eq!(threat, if target == &pet { 0 } else { 500 });
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_taunt_aura_leaves_a_characters_pet_on_its_own_target() {
     let fight = Fight::start("taunt-aura-pet", 3.0);
     fight.make_wolves_hostile(&[&fight.wolf]);
-    // Hostile targeting uses the pet owner's FFA PvP flag.
-    for guid in [VICTIM, CHALLENGER] {
-        fight.shard.assert_sql(&format!(
-            "UPDATE game_world_entity SET player_flags = {} WHERE guid = {guid}",
-            lyracore_shared::constants::player_flags::FFA_PVP
-        ));
-    }
-    let pet = spawn_defensive_wolf(&fight.shard);
-    fight.shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET owner_guid = {VICTIM}, faction_template = {CHARACTER_FACTION} \
-         WHERE guid = {pet}"
-    ));
+    let pet = fight.hostile_pet();
     // A harmful Aura adds its caster at zero threat, enough to attract an idle wolf.
     fight
         .shard

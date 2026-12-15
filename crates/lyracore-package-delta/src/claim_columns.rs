@@ -118,6 +118,8 @@ const GAME_SPELL: &[Column] = &[
     Column { name: "target_aura_state", ty: FieldType::U32, has_default: true },
     Column { name: "max_target_level", ty: FieldType::U32, has_default: true },
     Column { name: "first_unit_target", ty: FieldType::U32, has_default: true },
+    Column { name: "cast_time_per_level_ms", ty: FieldType::I32, has_default: true },
+    Column { name: "min_cast_time_ms", ty: FieldType::U32, has_default: true },
 ];
 
 const GAME_SPELL_EFFECT: &[Column] = &[
