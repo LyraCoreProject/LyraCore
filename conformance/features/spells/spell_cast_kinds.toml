@@ -2845,13 +2845,7 @@ function = "spellmeta_cannot_replace_talent_ranks_without_client_data"
 rung = "unit"
 
 [[known_gaps]]
-description = "Landed spells without direct damage or healing usually skip their hit proc event. Periodic applications and refreshes, school absorbs, Arcane Missiles and dispels should count as active before the first tick. Hostile dispels should raise harmful spell events."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "answer_whole_refusals"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
-
-[[known_gaps]]
-description = "Effect 63 can change threat and report success on player-owned pets and other units without a threat list, or after its caster dies."
+description = "Effect 63 has a living-caster guard but the death of a caster before impact still needs a regression test. The pet threat-list check passed in run 49514495106."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_threat_effect"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
@@ -2889,7 +2883,7 @@ function = "unscaled_spirit_keeps_integer_precision_past_the_float_mantissa"
 rung = "unit"
 
 [[known_gaps]]
-description = "A stat change can leave derived values stale on the client. Agility 8117 changes field 151 but omits the armor update to field 155 on application and removal."
+description = "A stat change can leave derived values stale on the client. Agility 8117 changes field 151 but omits the armor update to field 155 on application and removal. Percentage modifiers also scale the effective stat but leave the base portion unscaled on the character sheet."
 path = "module/src/modifiers/stats.rs"
 symbol = "moves_sheet"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Entities/StatSystem.cpp"
