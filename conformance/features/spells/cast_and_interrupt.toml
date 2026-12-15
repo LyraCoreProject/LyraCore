@@ -2557,3 +2557,15 @@ rung = "durable_module"
 path = "module/tests/conformance/cast_rules.rs"
 function = "food_installs_the_triggered_buff_before_its_own_seated_aura"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "A new form claims a visible slot before its entry aura, reversing Furor and Bear Form."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "insert_aura_with_dr"
+evidence = "vmangos d9173eca Unit.cpp:3270-3308, SpellAuras.cpp:2558 and draw 59."
+
+[[known_gaps]]
+description = "Enrage installs its rage aura before the triggered armor penalty."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "run_spell_effects"
+evidence = "vmangos d9173eca DruidEnrageScript::OnEffectExecute, Spell.cpp:1744-1808 and draw 59."
