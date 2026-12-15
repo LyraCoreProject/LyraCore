@@ -263,3 +263,31 @@ fn a_late_answer_after_the_world_session_came_back_leaves_the_owed_end_and_the_a
         "an answer to a send from before the World Session came back ended its owed end"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn queue_releases_the_next_account_when_an_away_slot_opens() {
+    let split = split("away-slot-admission");
+    let account = provision(&split.shard, split.shard.shard_name());
+    let other = (account.parse::<u64>().unwrap() + 1).to_string();
+    let connection = AWAY_CONNECTION.to_string();
+    split
+        .shard
+        .assert_call("native_set_admission_limits", &["1", "1", "0"]);
+    split.shard.assert_call(
+        "debug_native_away",
+        &[&other, &connection, &split.world_identity, "1"],
+    );
+    let _wire = authenticate(&split.shard, &account);
+    let admitted = || {
+        split.shard.query_rows(&format!(
+            "SELECT admitted FROM game_native_admission WHERE account_id = {account}"
+        ))[0]["admitted"]
+            .clone()
+    };
+    assert_eq!(admitted(), "false");
+    split
+        .shard
+        .assert_call("debug_native_drop_away", &[&other, &connection]);
+    assert!(poll_until(Duration::from_secs(10), || admitted() == "true"));
+}

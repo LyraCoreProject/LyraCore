@@ -463,8 +463,7 @@ pub struct NativePlayer {
     pub next_save_micros: i64,
     #[default(None::<u8>)]
     pub invisibility_rank: Option<u8>,
-    // Recalculate pre-upgrade sessions on the first pass. Idle sessions use MAX.
-    #[default(0u64)]
+    // Idle sessions have no deadline and use u64::MAX.
     pub ack_due_micros: u64,
 }
 
