@@ -3348,7 +3348,7 @@ fn apply_restore_effect(
     cast_crit: Option<bool>,
 ) -> EffectHit {
     match e.kind {
-        E_HEAL => apply_heal(
+        E_HEAL | E_HEAL_MAX_HEALTH => apply_heal(
             ctx,
             hdr,
             e,
@@ -3357,24 +3357,6 @@ fn apply_restore_effect(
             triggered,
             cast_crit,
         ),
-        E_HEAL_MAX_HEALTH => {
-            if let Some(mut t) = ctx.db.game_world_entity().guid().find(target_guid) {
-                let before = t.health;
-                twins::mirror(ctx, &t, twins::Change::Heal(t.max_health), None);
-                t.health = t.max_health;
-                let effective = t.health.saturating_sub(before);
-                t.update(ctx);
-                crate::threat::add_spell_heal_threat(
-                    ctx,
-                    caster_guid,
-                    target_guid,
-                    effective,
-                    hdr.spell_id,
-                    crate::threat::HealDelivery::Direct,
-                );
-            }
-            EffectHit::none()
-        }
         E_ENERGIZE => energize(ctx, e, caster_guid, target_guid, points, |_, _| {}),
         E_CONVERT_RESOURCE if crate::spell::warlock::is_life_tap(e.spell_id) => {
             if e.effect_index == 0 {
@@ -4222,23 +4204,45 @@ fn apply_heal(
     triggered: bool,
     cast_crit: Option<bool>,
 ) -> EffectHit {
-    let Some(points) = super::druid::heal_points(ctx, target_guid, e, points) else {
+    let Some(target) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(target_guid)
+        .filter(|t| !t.dead)
+    else {
         return EffectHit::none();
     };
-    let fixed = hdr.custom_flags & custom::FIXED_DAMAGE != 0
-        || hdr.attributes_ex_3 & SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS != 0;
-    let power = if fixed {
-        0
+    let maximum = e.kind == E_HEAL_MAX_HEALTH;
+    let fixed = !maximum
+        && (hdr.custom_flags & custom::FIXED_DAMAGE != 0
+            || hdr.attributes_ex_3 & SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS != 0);
+    let scaled = if maximum {
+        // EffectHealMaxHealth takes only percentage modifiers, even on a magic spell.
+        let health = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(caster_guid)
+            .map_or(target.max_health, |caster| caster.max_health);
+        health as f32
     } else {
-        healing_power(ctx, caster_guid, hdr.school_mask)
+        let Some(points) = super::druid::heal_points(ctx, target_guid, e, points) else {
+            return EffectHit::none();
+        };
+        let power = if fixed {
+            0
+        } else {
+            healing_power(ctx, caster_guid, hdr.school_mask)
+        };
+        let points = if fixed {
+            points
+        } else {
+            points.saturating_add(bonuses::scripted_healing(ctx, hdr, caster_guid))
+        };
+        points as f32
+            + power as f32 * bonuses::spell_coefficient(ctx, hdr, e, caster_guid, caster_guid, true)
     };
-    let points = if fixed {
-        points
-    } else {
-        points.saturating_add(bonuses::scripted_healing(ctx, hdr, caster_guid))
-    };
-    let scaled = points as f32
-        + power as f32 * bonuses::spell_coefficient(ctx, hdr, e, caster_guid, caster_guid, true);
     let scaled = if fixed {
         scaled
     } else {
