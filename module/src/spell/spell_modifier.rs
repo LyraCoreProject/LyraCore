@@ -366,7 +366,7 @@ fn cost_rank(ctx: &ReducerContext, caster: &WorldEntity, hdr: &Spell) -> u32 {
         })
 }
 
-fn percentage_pool(ctx: &ReducerContext, caster: &WorldEntity, power: u8) -> u32 {
+pub(super) fn percentage_pool(ctx: &ReducerContext, caster: &WorldEntity, power: u8) -> u32 {
     use lyracore_shared::packing::power_type::{HEALTH, MANA};
 
     if !matches!(power, HEALTH | MANA) {

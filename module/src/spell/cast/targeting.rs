@@ -4395,7 +4395,7 @@ fn apply_heal(
     } else {
         bonuses::round_damage(ctx, target_guid, scaled)
     };
-    if !triggered {
+    if !triggered || crate::spell::proc::trigger_exception(hdr) {
         crate::spell::proc::direct_heal(ctx, caster_guid, target_guid, hdr, crit, scaled);
     }
     let healed = heal_unit(ctx, target_guid, scaled);
