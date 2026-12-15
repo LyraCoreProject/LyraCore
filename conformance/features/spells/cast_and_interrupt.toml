@@ -15,7 +15,6 @@ deliberate_deviations = [
   { id = "a_ground_area_keeps_its_last_tick", result = "A unit inside a Ground Area that is not channelled from cast to end takes every tick of the duration, the last one at the area's end: Consecration 8 of 8 and the burn of Flamestrike 4 of 4. vmangos gives a Character, or a creature in the grid cell of the DynamicObject, one tick less: 7 of 8 and 3 of 4.", reason = "vmangos DynamicObject::Update takes the time of each update from m_aliveDuration (DynamicObject.cpp 190) and deletes an object that is not channelled when none is left (194). The Aura of a unit starts at the first update of the object, and a Character or a creature of the cell updates before the DynamicObject (GridDefines.h 64), so the object is gone one update before the last tick is due and PersistentAreaAura::Update removes the Aura without that tick (SpellAuras.cpp 900-916). The vmangos comment at DynamicObject.cpp 185-187 names this lost tick and keeps the object only for a channelled spell. A burn that deals one tick less than its duration holds makes no sense, so the Module keeps every tick for both.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/DynamicObject.cpp#L185-L195" },
 ]
 prerequisites = []
-known_gaps = []
 
 [[tests]]
 path = "module/src/spell/cast/targeting.rs"
@@ -1939,3 +1938,9 @@ rung = "unit"
 path = "module/src/vmap.rs"
 function = "initial_vmap_approval_requires_the_reviewed_active_set_and_a_finished_import"
 rung = "unit"
+
+[[known_gaps]]
+description = "Casting a ranked friendly Aura on a low-level ally uses the requested rank unchanged. The client request should select the highest predecessor within ten levels and report LOWLEVEL if no rank fits unless the spell permits low-level buffs."
+path = "module/src/native/cast.rs"
+symbol = "receive"
+evidence = "vmangos d9173eca SpellHandler.cpp:278-314, SpellMgr.cpp:1392-1435, Spell.cpp:5490-5497,4445"
