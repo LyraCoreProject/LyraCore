@@ -644,6 +644,7 @@ fn needs_quest_item(
 
 // Purge pickpocket residue before death loot reuses the same guid and slot numbers.
 pub(crate) fn purge_corpse_residue(ctx: &ReducerContext, guid: u64) {
+    ctx.db.game_loot_money().source_guid().delete(guid);
     clear_drops(ctx, guid);
     let eligible = ctx.db.game_corpse_loot_eligible();
     let stale_eligible: Vec<u64> = eligible.by_corpse().filter(&guid).map(|e| e.id).collect();
@@ -982,12 +983,12 @@ pub struct GameItemLoot {
     pub equal_chance: bool,
 }
 
-/// The copper a chest or an opened item still holds. An item's row marks its loot as rolled.
+/// A Loot Source's remaining copper. An item's row marks its loot as rolled.
 #[table(accessor = game_loot_money, index(accessor = by_owner, btree(columns = [owner_guid])))]
 pub struct LootMoney {
     #[primary_key]
     pub source_guid: u64,
-    // The Character holding an opened item; zero for a chest.
+    // Only held items travel with the Character. World sources use zero.
     pub owner_guid: u64,
     pub money: u32,
     #[default(false)]
@@ -1062,34 +1063,87 @@ pub struct GameFishingLoot {
     pub quest_only: bool,
 }
 
-pub(crate) fn roll_pickpocket_loot(
+fn pocket_copper(creature: u32, rogue: u32, mut draw: impl FnMut() -> u32) -> u32 {
+    let a = draw() % (creature / 2 + 1);
+    let b = draw() % (rogue / 2 + 1);
+    (a + b).saturating_mul(10)
+}
+
+fn within_loot_distance(
     ctx: &ReducerContext,
-    creature_entry: u32,
-    target_guid: u64,
-    pickpocket_guid: u64,
-) {
-    forget_wielded_loot(ctx, target_guid);
-    let rows = ctx
-        .db
-        .game_pickpocket_loot()
-        .by_creature()
-        .filter(&creature_entry)
-        .map(LootRow::from);
-    let mut conditions =
-        LootConditions::new(ctx, conditions::source_of(target_guid), &[pickpocket_guid]);
-    let winners = roll_loot_rows(ctx, target_guid, rows, &mut conditions);
-    if winners.is_empty() {
+    looter: &WorldEntity,
+    target: &WorldEntity,
+    distance_sq: f32,
+) -> bool {
+    use crate::combat::reach::{combat_reach, standing_reach_yd};
+    let max = standing_reach_yd(combat_reach(ctx, looter), combat_reach(ctx, target));
+    distance_sq < max * max
+}
+
+pub(crate) fn pick_pocket(ctx: &ReducerContext, guid: u64, source: u64) {
+    let entities = ctx.db.game_world_entity();
+    let (Some(rogue), Some(mut target)) =
+        (entities.guid().find(guid), entities.guid().find(source))
+    else {
+        return;
+    };
+    if !rogue.is_player()
+        || rogue.dead
+        || target.is_player()
+        || target.dead
+        || (rogue.map_id, rogue.instance_id) != (target.map_id, target.instance_id)
+        || crate::faction::is_friendly(ctx, rogue.faction_template, target.faction_template)
+    {
         return;
     }
-    insert_corpse_rows(
-        ctx,
-        target_guid,
-        winners,
-        &[pickpocket_guid],
-        UnneededQuestDrop::Drop,
-        &mut conditions,
-    );
-    refresh_lootable(ctx, target_guid);
+    let a = crate::world::position(ctx, &rogue);
+    let b = crate::world::position(ctx, &target);
+    let distance_sq = (a.x - b.x).powi(2) + (a.y - b.y).powi(2) + (a.z - b.z).powi(2);
+    if !within_loot_distance(ctx, &rogue, &target, distance_sq) {
+        crate::native::loot::pocket_out_of_range(ctx, guid, source);
+        return;
+    }
+    let first = !target.pickpocketed;
+    let reopen = !first
+        && corpse_eligible_recipients(ctx, source).contains(&guid)
+        && !corpse_is_looted(ctx, source, purse(ctx, source));
+    if !reopen {
+        if first {
+            forget_wielded_loot(ctx, source);
+        } else {
+            crate::native::loot::close_source(ctx, source);
+            clear_drops(ctx, source);
+        }
+        let rows = ctx
+            .db
+            .game_pickpocket_loot()
+            .by_creature()
+            .filter(target.entry)
+            .map(LootRow::from);
+        let mut conditions = LootConditions::new(ctx, conditions::source_of(source), &[guid]);
+        let mut winners = roll_loot_rows(ctx, source, rows, &mut conditions);
+        // Player::SendLoot refills an empty or another Rogue's pocket with quest items only.
+        let money = if first {
+            target.pickpocketed = true;
+            let level = target.level;
+            target.update(ctx);
+            pocket_copper(level, rogue.level, || source_draw(ctx, source))
+        } else {
+            winners.retain(|row| row.quest_only);
+            0
+        };
+        stock_purse(ctx, source, 0, (money, money));
+        tag::record_corpse_eligibility(ctx, source, &[guid]);
+        insert_corpse_rows(
+            ctx,
+            source,
+            winners,
+            &[guid],
+            UnneededQuestDrop::Drop,
+            &mut conditions,
+        );
+    }
+    crate::native::loot::show_private_window(ctx, guid, source);
 }
 
 pub(crate) fn corpse_is_looted(ctx: &ReducerContext, corpse_guid: u64, money: u32) -> bool {
@@ -1114,6 +1168,7 @@ pub(crate) fn refuse(refusal: LootRefusal, detail: &str) -> LootRefusal {
 
 pub(crate) enum LootSource {
     Corpse(Box<WorldEntity>),
+    Pocket(Box<WorldEntity>),
     Bones,
     GameObject,
     Item,
@@ -1159,18 +1214,23 @@ fn reach_through(
         return Ok((looter, LootSource::Item));
     }
     let (partition, at, source) = if let Some(corpse) = entities.guid().find(source_guid) {
-        if corpse.is_player() || !corpse.dead {
+        let at = crate::world::position(ctx, &corpse);
+        let partition = (corpse.map_id, corpse.instance_id);
+        let source = if !corpse.is_player() && corpse.dead {
+            LootSource::Corpse(Box::new(corpse))
+        } else if !corpse.is_player()
+            && corpse.pickpocketed
+            && looter.class() == 4
+            && corpse_eligible_recipients(ctx, source_guid).contains(&looter_guid)
+        {
+            LootSource::Pocket(Box::new(corpse))
+        } else {
             return Err(refuse(
                 LootRefusal::NoLootSource,
-                "Loot Source is not a creature corpse",
+                "no accessible creature loot",
             ));
-        }
-        let at = crate::world::position(ctx, &corpse);
-        (
-            (corpse.map_id, corpse.instance_id),
-            [at.x, at.y, at.z],
-            LootSource::Corpse(Box::new(corpse)),
-        )
+        };
+        (partition, [at.x, at.y, at.z], source)
     } else if let Some(bones) = ctx
         .db
         .game_corpse()
@@ -1213,10 +1273,8 @@ fn reach_through(
     let distance_sq = dx * dx + dy * dy + dz * dz;
     // vmangos reaches a corpse inside `Player::GetMaxLootDistance`, in 3D.
     let in_reach = match &source {
-        LootSource::Corpse(corpse) => {
-            use crate::combat::reach::{combat_reach, standing_reach_yd};
-            let max = standing_reach_yd(combat_reach(ctx, &looter), combat_reach(ctx, corpse));
-            distance_sq < max * max
+        LootSource::Corpse(corpse) | LootSource::Pocket(corpse) => {
+            within_loot_distance(ctx, &looter, corpse, distance_sq)
         }
         LootSource::GameObject => {
             distance_sq <= crate::npc_interaction::INTERACTION_RANGE_SQ
@@ -1270,7 +1328,10 @@ fn corpse_reached(
 ) -> Result<(WorldEntity, WorldEntity), LootRefusal> {
     match reached {
         (looter, LootSource::Corpse(corpse)) => Ok((looter, *corpse)),
-        (_, LootSource::GameObject | LootSource::Item | LootSource::Bones) => Err(refuse(
+        (
+            _,
+            LootSource::GameObject | LootSource::Item | LootSource::Bones | LootSource::Pocket(_),
+        ) => Err(refuse(
             LootRefusal::NoLootSource,
             "Loot Source is not a creature corpse",
         )),
@@ -1342,7 +1403,7 @@ pub(crate) fn claim_money(
             take_purse(ctx, source_guid)?,
             nearby_group_members(ctx, &looter),
         ),
-        LootSource::Item => (take_purse(ctx, source_guid)?, Vec::new()),
+        LootSource::Item | LootSource::Pocket(_) => (take_purse(ctx, source_guid)?, Vec::new()),
     };
     // HandleLootMoneyOpcode clears every open window before sending any share.
     crate::native::loot::clear_money(ctx, source_guid);
@@ -1767,6 +1828,13 @@ mod tests {
         reach.instance_wide = corpse_reaches_instance(36, 0);
         assert!(!reach.includes_at((36, 7), 1.0, &far));
         assert!(!corpse_reaches_instance(0, CORPSE_RAID));
+    }
+
+    #[test]
+    fn pockets_draw_up_to_half_each_level_in_silver_tenths() {
+        assert_eq!(pocket_copper(1, 1, || 10), 0);
+        let mut draws = [5, 30].into_iter();
+        assert_eq!(pocket_copper(11, 60, || draws.next().unwrap()), 350);
     }
 
     #[test]
