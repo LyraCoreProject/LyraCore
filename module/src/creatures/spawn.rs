@@ -149,6 +149,9 @@ pub struct CreatureTemplate {
     /// Independent combat-start leash in yards. Zero leaves only the normal threat area.
     #[default(0.0f32)]
     pub leash_range: f32,
+    /// Creature::InitEntry uses this when no database spawn overrides it.
+    #[default(0u8)]
+    pub movement_type: u8,
 }
 
 impl CreatureTemplate {
@@ -507,6 +510,13 @@ impl CreatureSpawn {
             orientation,
             respawn_at: crate::time::timer_never(ctx),
             despawn_at: crate::time::timer_never(ctx),
+            wander_distance: 5.0,
+            movement_type: ctx
+                .db
+                .game_creature_template()
+                .entry()
+                .find(entry)
+                .map_or(MOVEMENT_IDLE, |template| template.movement_type),
             instance_id,
             ..crate::world_rows::defaulted(guid)
         }
