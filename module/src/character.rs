@@ -780,13 +780,18 @@ pub(crate) fn restore_reaped_instance(
     entry: WorldEntry,
 ) -> Result<Option<crate::instance::EntryRefusal>, String> {
     repair_home(ctx, character)?;
-    let reaped = character.pending_instance_id != 0
-        && ctx
-            .db
+    let saved = character.pending_instance_id;
+    let reaped = if saved == 0 {
+        false
+    } else if entry == WorldEntry::Login && crate::instance::is_dungeon_map(character.map_id) {
+        !crate::instance::login_bound(ctx, character.guid, character.map_id, saved)
+    } else {
+        ctx.db
             .game_instance()
             .instance_id()
-            .find(character.pending_instance_id)
-            .is_none_or(|instance| instance.map_id != character.map_id);
+            .find(saved)
+            .is_none_or(|instance| instance.map_id != character.map_id)
+    };
     let refused = if !reaped && entry == WorldEntry::Login {
         crate::instance::login_refusal(ctx, character)
     } else {
@@ -795,7 +800,7 @@ pub(crate) fn restore_reaped_instance(
     if reaped || refused.is_some() {
         let reaped_id = character.pending_instance_id;
         match crate::instance::stranding_fallback(
-            if refused.is_some() {
+            if refused.is_some() || (entry == WorldEntry::Login && character.map_id == 533) {
                 crate::instance::refused_login_exit(ctx, character.map_id)
             } else {
                 crate::instance::imported_entrance_fallback(ctx, character.map_id)
@@ -808,6 +813,7 @@ pub(crate) fn restore_reaped_instance(
                 character.y = y;
                 character.z = z;
                 character.orientation = o;
+                character.zone_id = crate::terrain::zone_id_at(ctx, m, x, y).unwrap_or_default();
             }
             crate::instance::StrandingFallback::InPlaceOpenWorld => {}
             crate::instance::StrandingFallback::HearthstoneHome => {
@@ -820,6 +826,7 @@ pub(crate) fn restore_reaped_instance(
                 character.y = character.home_y;
                 character.z = character.home_z;
                 character.orientation = 0.0;
+                character.zone_id = character.home_zone;
             }
         }
         character.pending_instance_id = 0;

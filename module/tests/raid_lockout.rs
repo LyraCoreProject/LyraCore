@@ -17,6 +17,7 @@ const TO_DEADMINES: u32 = 5_340_002;
 const INVITE: &str = "0";
 const ACCEPT: &str = "1";
 const LEAVE: &str = "3";
+const UNINVITE: &str = "4";
 const RAID_CONVERT: &str = "6";
 const SET_LEADER: &str = "7";
 
@@ -429,9 +430,14 @@ fn a_character_that_logs_in_inside_a_saved_run_takes_its_lockout() {
     let shard = realm("raid-lockout-login");
     let raider = create_character(&shard, "1", "Raider");
     join(&shard, 1, raider);
+    let removed = create_character(&shard, &account(&shard, "Former"), "Former");
+    join(&shard, 1, removed);
     group_op(&shard, RAID_CONVERT, 1, 0, 0);
     enter(&shard, 1, TO_MOLTEN_CORE);
     enter(&shard, raider, TO_MOLTEN_CORE);
+    enter(&shard, removed, TO_MOLTEN_CORE);
+    shard.assert_call("debug_logout_character", &[&removed.to_string()]);
+    group_op(&shard, UNINVITE, 1, removed, 0);
     let (_, run) = standing(&shard, 1);
     shard.assert_call("debug_logout_character", &[&raider.to_string()]);
 
@@ -442,6 +448,10 @@ fn a_character_that_logs_in_inside_a_saved_run_takes_its_lockout() {
         "an offline Character is not inside"
     );
 
+    // The same saved coordinates do not give a removed member access to the raid.
+    let _former = session(&shard, removed);
+    assert_eq!(standing(&shard, removed), (0, 0));
+    assert_eq!(locked(&shard), [(1, run)]);
     let _wire = session(&shard, raider);
     assert_eq!(standing(&shard, raider), (MOLTEN_CORE, run));
     assert_eq!(
