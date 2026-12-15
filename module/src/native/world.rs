@@ -1014,6 +1014,7 @@ pub(super) fn receive(
         let viewing = request.operation.as_int() == 1;
         if !super::charm::view_possession(ctx, guid, viewing) {
             crate::spell::ground_area::view_focus(ctx, guid, viewing);
+            crate::aoi::use_camera(ctx, guid, viewing);
         }
         return Ok(());
     }
@@ -1157,10 +1158,6 @@ pub(super) fn receive(
         ClientOpcodeMessage::CMSG_CANCEL_AURA(request) => {
             super::actor(ctx, guid)?;
             return Ok(crate::spell::do_cancel_aura(ctx, guid, request.id)?);
-        }
-        ClientOpcodeMessage::CMSG_FAR_SIGHT(request) => {
-            crate::aoi::use_camera(ctx, guid, request.operation.as_int() == 1);
-            return Ok(());
         }
         ClientOpcodeMessage::CMSG_SET_ACTIVE_MOVER(request) => {
             super::motion_permit::client_took_mover(ctx, &player, request.guid.guid());
