@@ -841,7 +841,16 @@ pub(super) fn receive(
                     )
                 });
             match accepted {
-                Ok(()) => vec![packet(ServerOpcodeMessage::SMSG_GOSSIP_COMPLETE)?],
+                Ok(()) => {
+                    super::send(
+                        ctx,
+                        connection,
+                        ServerOpcodeMessage::SMSG_GOSSIP_COMPLETE,
+                        false,
+                    )?;
+                    cast_start_spell(ctx, guid, q.quest_id);
+                    Vec::new()
+                }
                 Err(refusal) => {
                     let packets = accept_refusal(q.quest_id, &refusal);
                     if !share::end_after_refused_accept(ctx, guid) {
