@@ -244,6 +244,29 @@ impl ItemStoragePlan {
         free_ordinary_slots(ctx, &self.items).len()
     }
 
+    // Player::_CanTakeMoreSimilarItems counts copies in the bank too.
+    fn check_limit(&self, template: &ItemTemplate, count: u32) -> Result<(), ActionRefusal> {
+        if template.max_count == 0 {
+            return Ok(());
+        }
+        let owned_count: u64 = self
+            .items
+            .iter()
+            .filter(|item| item.entry == template.entry)
+            .map(|item| u64::from(item.stack_count))
+            .sum();
+        if owned_count + u64::from(count) > u64::from(template.max_count) {
+            return Err(ActionRefusal::new(
+                ActionRefusalKind::DuplicateItem,
+                format!(
+                    "unique item limit {} for item {}",
+                    template.max_count, template.entry
+                ),
+            ));
+        }
+        Ok(())
+    }
+
     pub(crate) fn purchase(
         &mut self,
         ctx: &ReducerContext,
@@ -256,18 +279,11 @@ impl ItemStoragePlan {
         if bag == 255 && !((0..39).contains(&slot) || (81..113).contains(&slot) || slot == 255) {
             return Err(InventoryResult::ItemDoesntGoToSlot.into());
         }
-        let owned: u64 = self
-            .items
-            .iter()
-            .filter(|item| item.entry == template.entry)
-            .map(|item| u64::from(item.stack_count))
-            .sum();
         if bag == 255 && slot < 23 && count != 1 {
             return Err(InventoryResult::ItemCantBeEquipped.into());
         }
-        if template.max_count != 0 && owned + u64::from(count) > u64::from(template.max_count) {
-            return Err(InventoryResult::CantCarryMoreOfThis.into());
-        }
+        self.check_limit(template, count)
+            .map_err(|_| InventoryResult::CantCarryMoreOfThis)?;
         if bag == 255 && slot < 23 {
             self.purchase_equipment(ctx, template, slot)
         } else {
@@ -472,16 +488,29 @@ impl ItemStoragePlan {
         }
     }
 
-    // Returns whether storage retains the sold Item GUID instead of consuming it in existing stacks.
+    // Returns whether a restored attachment or buyback item keeps its GUID after stacking.
     pub(crate) fn restore(
         &mut self,
         ctx: &ReducerContext,
         template: &ItemTemplate,
         item: &ItemInstance,
     ) -> Result<bool, ActionRefusal> {
+        let owner = self.character_guid;
+        self.plan_restore(template, item, |items| {
+            // vmangos Item::CanBeMergedPartlyWith compares no random property.
+            placement_in(ctx, owner, items, template, None)
+        })
+    }
+
+    fn plan_restore(
+        &mut self,
+        template: &ItemTemplate,
+        item: &ItemInstance,
+        placement: impl FnOnce(&[ItemInstance]) -> Placement,
+    ) -> Result<bool, ActionRefusal> {
+        self.check_limit(template, item.stack_count)?;
         let max_stack = template.max_stack.max(1);
-        // vmangos Item::CanBeMergedPartlyWith compares no random property.
-        let placement = placement_in(ctx, self.character_guid, &self.items, template, None);
+        let placement = placement(&self.items);
         let partials = self.stacks_in(&placement.partial);
         let mut count = item.stack_count;
         let remaining = partials.iter().fold(count, |left, &index| {
@@ -548,22 +577,7 @@ impl ItemStoragePlan {
         if count == 0 {
             return Ok(());
         }
-        let owned_count: u64 = self
-            .items
-            .iter()
-            .filter(|item| item.entry == template.entry)
-            .map(|item| u64::from(item.stack_count))
-            .sum();
-        if template.max_count != 0 && owned_count + u64::from(count) > u64::from(template.max_count)
-        {
-            return Err(ActionRefusal::new(
-                ActionRefusalKind::DuplicateItem,
-                format!(
-                    "unique item limit {} for item {}",
-                    template.max_count, template.entry
-                ),
-            ));
-        }
+        self.check_limit(template, count)?;
         let max_stack = template.max_stack.max(1);
         let random_property_id = match preselected_property {
             Some(property) => property,
@@ -907,6 +921,27 @@ mod tests {
             .collect();
         assert_eq!(stacks, vec![(23, 10), (24, 10), (25, 3)]);
         assert!(plan.items.iter().all(|item| item.soulbound));
+    }
+
+    #[test]
+    fn restoring_an_attachment_checks_bank_and_carried_copies_before_merging() {
+        let mut template = stackable(10);
+        template.max_count = 5;
+        let mut plan = plan(vec![item(39, 1, 2), item(23, 1, 2)]);
+        let refusal = plan
+            .plan_restore(&template, &item(0, 1, 2), |_| {
+                panic!("limit precedes placement")
+            })
+            .unwrap_err();
+        assert_eq!(refusal.kind, ActionRefusalKind::DuplicateItem);
+        assert_eq!(plan.items[0].stack_count, 2);
+        assert!(!plan
+            .plan_restore(&template, &item(0, 1, 1), |items| no_bags(
+                items, &template, 0
+            ))
+            .unwrap());
+        assert_eq!(plan.items[0].stack_count, 3);
+        assert_eq!(plan.items[1].stack_count, 2);
     }
 
     #[test]

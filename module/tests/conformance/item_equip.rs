@@ -634,8 +634,31 @@ fn partner(shard: &Standalone) -> u64 {
 fn trade_and_mail_keep_effects_with_equipment_and_not_with_carried_items() {
     let (shard, mut connection, guid, _) = fixture("equip-trade-mail");
     let other = partner(&shard);
-    grant(&shard, guid, ITEM, 1, 23);
+    let ring = grant(&shard, guid, ITEM, 1, 23);
     equip(&mut connection, 23);
+    request(&mut connection, 0x4b, Vec::new());
+    assert_eq!(
+        shard.query_rows("SELECT id FROM game_native_logout").len(),
+        1
+    );
+    let refused = shard.call(
+        "realm_mail_send",
+        &[
+            &actor(guid),
+            &other.to_string(),
+            "\"During logout\"",
+            "\"\"",
+            "0",
+            "0",
+            &ring.to_string(),
+            "true",
+        ],
+    );
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr)
+        .contains(lyracore_shared::mail::ITEM_CANNOT_BE_UNEQUIPPED));
+    assert_effect(&shard, guid, 1);
+    request(&mut connection, 0x4e, Vec::new());
     shard.assert_call("gw_initiate_trade", &[&actor(guid), &other.to_string()]);
     shard.assert_call("gw_begin_trade", &[&actor(other)]);
     shard.assert_call("gw_set_trade_item", &[&actor(guid), "0", "10"]);
@@ -1716,6 +1739,26 @@ fn an_item_use_with_no_charges_left_answers_no_charges_remain_and_the_client_see
     ));
     let jerky = grant(&shard, guid, FIXTURE_JERKY, 1, 23);
 
+    // A full pool refuses the cast without consuming the only charge.
+    use lyracore_shared::spell::taxonomy::{E_ENERGIZE, E_HEAL, P_POWER_TYPE};
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET health = 100, max_health = 100, power = 1000, max_power = 1000 WHERE guid = {guid}"
+    ));
+    for (kind, failure) in [(E_HEAL, 0x01), (E_ENERGIZE, 0x02)] {
+        shard.assert_sql(&format!(
+            "UPDATE game_spell_effect SET kind = {kind}, p0 = 1, p0_kind = {P_POWER_TYPE} WHERE spell_id = {USE}"
+        ));
+        assert_eq!(
+            request(&mut connection, 0xab, use_item_frame(23, 0)),
+            vec![(
+                0x130,
+                lyracore_protocol::codec::build_cast_result_failed(USE, failure)
+            )]
+        );
+    }
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET kind = 162, p0 = 2, p0_kind = 1 WHERE spell_id = {USE}"
+    ));
     let packets = request(&mut connection, 0xab, use_item_frame(23, 0));
     let charge_words_after_use = packets
         .iter()
