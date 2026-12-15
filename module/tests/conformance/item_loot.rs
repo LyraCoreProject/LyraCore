@@ -1044,7 +1044,12 @@ fn opening_a_lockbox_that_needs_lockpicking_answers_item_locked() {
     );
     let (lockbox, slot) = stage.grant(LOCKBOX);
 
-    assert_eq!(stage.open(slot), [inventory_failure(ITEM_LOCKED, lockbox)]);
+    // Ambient movement can arrive alongside the open-item reply.
+    let mut replies = stage.open(slot);
+    replies.retain(|(opcode, _)| {
+        matches!(*opcode, SMSG_INVENTORY_CHANGE_FAILURE | SMSG_LOOT_RESPONSE)
+    });
+    assert_eq!(replies, [inventory_failure(ITEM_LOCKED, lockbox)]);
     assert_eq!(stage.open_loot(), "0");
     assert!(stage
         .shard
