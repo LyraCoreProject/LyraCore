@@ -209,6 +209,12 @@ fn admission_flags(s: &Spell) -> u32 {
         )
     };
     for (i, target) in a.into_iter().enumerate() {
+        // Spell.cpp:233-238,274-280,3034-3077. A dummy in any slot
+        // can add a caster destination to an otherwise unit-only cast.
+        if s.effect[i] == 3 && matches!(target, 0 | 18) && matches!(s.implicit_target_b[i], 0 | 18)
+        {
+            bits |= DUMMY_CASTER_DEST;
+        }
         if !is_aura_effect(s.effect[i]) {
             continue;
         }
