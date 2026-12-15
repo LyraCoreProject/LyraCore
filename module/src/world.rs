@@ -371,6 +371,8 @@ pub struct WorldEntity {
     pub sheet_crit_pct: f32,
     #[default(0.0f32)]
     pub sheet_ranged_crit_pct: f32,
+    #[default(0u32)]
+    pub mana_regen_channel: u32,
 }
 
 impl WorldEntity {
@@ -465,6 +467,7 @@ impl WorldEntity {
             sheet_scaled_stats: None,
             sheet_crit_pct: 0.0,
             sheet_ranged_crit_pct: 0.0,
+            mana_regen_channel: 0,
             sheet_track_resources: 0,
             sheet_block_pct: 0.0,
             sheet_dodge_pct: 0.0,
