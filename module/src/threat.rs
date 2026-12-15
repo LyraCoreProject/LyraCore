@@ -233,9 +233,8 @@ fn add_parts(ctx: &ReducerContext, creature_guid: u64, source_guid: u64, amount:
         log::warn!("add_threat: negative amount {amount} for creature {creature_guid} source {source_guid} (upstream bug?)");
         return;
     }
-    if amount > 0 {
-        crate::loot::tag::record_first_threat(ctx, creature_guid, source_guid);
-    }
+    // Unit::DealDamage sets the loot recipient. Healing, taunts and other
+    // non-damaging sources can create threat without claiming the creature.
     credit_allowed_threat(ctx, creature_guid, source_guid, amount);
 }
 
