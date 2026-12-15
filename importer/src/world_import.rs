@@ -556,52 +556,27 @@ fn build_createinfo_action(dump: &(impl crate::dump::TableRows + ?Sized)) -> Res
     Ok(global("game_createinfo_action", rows))
 }
 
-fn build_createinfo_item(
-    dump: &(impl crate::dump::TableRows + ?Sized),
-    dbc_dir: Option<&str>,
-) -> Result<TableLoad> {
-    let outfit_seen: std::collections::HashSet<(u64, i32)> = match dbc_dir {
-        Some(dir) => {
-            let mut chain = dbc::open_chain(std::path::Path::new(dir))?;
-            dbc::outfit_item_set(&mut chain)?
-        }
-        None => std::collections::HashSet::new(),
-    };
-    createinfo_items(dump, &outfit_seen)
-}
-
-fn createinfo_items(
-    dump: &(impl crate::dump::TableRows + ?Sized),
-    outfit_seen: &std::collections::HashSet<(u64, i32)>,
-) -> Result<TableLoad> {
-    let mut race_class_pairs: Vec<(u32, u32)> = Vec::new();
-    let mut seen_extra: std::collections::HashSet<(u64, i32)> = std::collections::HashSet::new();
-    let mut deduped = 0usize;
+fn build_createinfo_item(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result<TableLoad> {
+    // ObjectMgr::LoadPlayerInfo appends SQL rows in query order. Keep this
+    // order separate from CharStartOutfit, including single-item overlaps.
+    let mut race_class_pairs = Vec::new();
     let mut id = lyracore_package_delta::ids::CREATEINFO_START_ITEM_ID_FLOOR;
     let mut rows: Vec<Row> = Vec::new();
     for r in parse_table(dump, "playercreateinfo_item")?.iter() {
         let race = r.number::<u32>(pci::RACE)?;
         let class = r.number::<u32>(pci::CLASS)?;
         let item = r.number::<i32>(pci::ITEM)?;
-        let amount = r.number::<u32>(pci::AMOUNT)?.max(1);
-        if item <= 0 {
+        let amount = r.number::<u32>(pci::AMOUNT)?;
+        if item <= 0 || amount == 0 {
             continue;
         }
         let race_class = packed_race_class_id(race as u8, class as u8);
-        // CharStartOutfit has no counts, so a stack the outfit also lists still needs its row.
-        if amount == 1 && outfit_seen.contains(&(race_class, item)) {
-            deduped += 1;
-            continue;
-        }
-        if !seen_extra.insert((race_class, item)) {
-            continue;
-        }
         race_class_pairs.push((race, class));
         rows.push(dbc::start_item(id, race_class, item, amount));
         id += 1;
     }
     eprintln!(
-        "createinfo item extras: {} rows across {} (race,class) combos ({deduped} deduped against the CharStartOutfit outfit)",
+        "createinfo items: {} rows across {} (race,class) combos",
         rows.len(),
         distinct_race_class_combos(&race_class_pairs)
     );
@@ -2805,7 +2780,7 @@ pub(crate) fn globals_loads(
         build_graveyard_zone(dump)?,
         build_createinfo_spell(dump)?,
         build_createinfo_action(dump)?,
-        build_createinfo_item(dump, client)?,
+        build_createinfo_item(dump)?,
         build_areatrigger_teleport(dump)?,
         build_areatrigger_locales(dump)?,
         build_tavern_area_trigger(dump)?,

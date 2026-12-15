@@ -447,26 +447,6 @@ fn char_base_info(cbi: &DbcCharBaseInfo) -> (TableLoad, usize) {
     (catalogue("game_char_base_info", rows), n)
 }
 
-pub(crate) fn outfit_item_set(
-    chain: &mut PatchChain,
-) -> Result<std::collections::HashSet<(u64, i32)>> {
-    let outfits: DbcCharStartOutfit = read_table(chain)?;
-    let mut seen: std::collections::HashSet<(u64, i32)> = std::collections::HashSet::new();
-    for o in outfits.rows().iter() {
-        let (race, class) = (o.race.id, o.class.id);
-        if race == 0 || class == 0 {
-            continue;
-        }
-        let race_class = packed_race_class_id(race as u8, class as u8);
-        for &item in o.item_id.iter() {
-            if item > 0 {
-                seen.insert((race_class, item));
-            }
-        }
-    }
-    Ok(seen)
-}
-
 fn start_items(outfits: &DbcCharStartOutfit) -> (TableLoad, usize) {
     let mut seen: std::collections::HashSet<(u64, i32)> = std::collections::HashSet::new();
     let mut rows: Vec<Row> = Vec::new();
