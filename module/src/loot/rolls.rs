@@ -106,6 +106,18 @@ pub(crate) fn advance_rr_cursor(online: &[bool], cursor: u32) -> Option<(usize, 
     None
 }
 
+// Unit::Kill calls UpdateLooterGuid twice. Keep both turns in roster coordinates,
+// even when some members are absent from this corpse's sorted eligibility list.
+fn corpse_turn(roster: &[u64], eligible: &[u64], cursor: u32) -> Option<(u64, u32)> {
+    let nearby: Vec<_> = roster
+        .iter()
+        .map(|guid| eligible.binary_search(guid).is_ok())
+        .collect();
+    let (current, after) = advance_rr_cursor(&nearby, cursor)?;
+    let (next, _) = advance_rr_cursor(&nearby, after)?;
+    Some((roster[current], next as u32))
+}
+
 pub(crate) fn contending_tier(votes: &[u8]) -> Vec<usize> {
     let need: Vec<usize> = votes
         .iter()
@@ -200,7 +212,7 @@ pub(crate) fn apply_group_loot_rules(
     let Some(group_id) = entitlement.group_id else {
         return;
     };
-    // Stable GUID order keeps the round-robin cursor meaningful across kills.
+    // Preserve GUID order for roll ties.
     let members: Vec<u64> = super::tag::corpse_eligible_recipients(ctx, corpse_guid)
         .into_iter()
         .filter(|guid| entitlement.takes_turns(*guid))
@@ -215,19 +227,18 @@ pub(crate) fn apply_group_loot_rules(
         crate::native::realm_party::report_offline_master(ctx, group_id, previous);
     }
 
-    let online: Vec<bool> = members
-        .iter()
-        .map(|g| ctx.db.game_world_entity().guid().find(g).is_some())
-        .collect();
     let mut rr_cursor_dirty = false;
-    // vmangos `Group::UpdateLooterGuid` keeps the round-robin turn under master loot.
     let designee = if matches!(group.loot_method, loot_method::MASTER | loot_method::FFA) {
         None
     } else {
-        advance_rr_cursor(&online, group.rr_cursor).map(|(idx, next_cursor)| {
-            group.rr_cursor = next_cursor;
-            rr_cursor_dirty = true;
-            members[idx]
+        let roster: Vec<_> = crate::group::roster_members(ctx, group_id)
+            .into_iter()
+            .map(|member| member.character_guid)
+            .collect();
+        corpse_turn(&roster, &members, group.rr_cursor).map(|(guid, next)| {
+            rr_cursor_dirty = group.rr_cursor != next;
+            group.rr_cursor = next;
+            guid
         })
     };
     let looter = if group.loot_method == loot_method::MASTER {
@@ -1137,6 +1148,17 @@ mod tests {
         assert_eq!(group_loot_decision_for_row(MASTER, 6, 2), Master);
 
         assert_eq!(group_loot_decision_for_row(255, 6, 2), Ffa);
+    }
+
+    #[test]
+    fn corpse_turns_follow_join_order_and_keep_the_next_nearby_member() {
+        let roster = [90, 10, 50];
+        let (first, next) = corpse_turn(&roster, &[50, 90], 0).unwrap();
+        assert_eq!((first, next), (90, 2));
+        // The second member returning cannot take the third member's saved turn.
+        assert_eq!(corpse_turn(&roster, &[10, 50, 90], next), Some((50, 0)));
+        assert_eq!(corpse_turn(&roster, &[10], next), Some((10, 1)));
+        assert_eq!(corpse_turn(&roster, &[], next), None);
     }
 
     #[test]

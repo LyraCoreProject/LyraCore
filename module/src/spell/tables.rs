@@ -2069,15 +2069,16 @@ crate::character_owned!(transfer, fn sweep_transfer_game_resurrect_request(ctx, 
 });
 
 impl ResurrectRequest {
-    pub(crate) fn insert(self, ctx: &ReducerContext) {
+    pub(crate) fn insert(self, ctx: &ReducerContext) -> bool {
         let requests = ctx.db.game_resurrect_request();
         if requests.target_guid().find(self.target_guid).is_some()
             || crate::ghost::death(ctx, self.target_guid).is_some_and(|row| row.accepted.is_some())
         {
-            return;
+            return false;
         }
         let row = requests.insert(self);
         crate::native::death::resurrect_offered(ctx, &row);
+        true
     }
 
     pub(crate) fn delete(ctx: &ReducerContext, guid: u64) {
