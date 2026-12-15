@@ -128,3 +128,9 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE (https://samwhosung.github.io/benilla-re/op/0xb2.html)."
+
+[[known_gaps]]
+description = "Timed battleground opening casts discard the selected banner when sending START and GO."
+path = "module/src/battleground/opening.rs"
+symbol = "cast"
+evidence = "vmangos d9173eca Spell::WriteSpellGoTargets includes the selected GameObject before EffectOpenLock handles the banner."
