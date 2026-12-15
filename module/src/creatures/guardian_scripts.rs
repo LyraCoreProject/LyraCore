@@ -22,6 +22,14 @@ pub(super) fn summoned(
     entry: u32,
     guid: u64,
 ) {
+    // TargetDummyScript::OnSummon runs after the AI casts its spawn taunt.
+    if entry != 16111 && super::target_dummy::summon_entry(spell) == Some(entry) {
+        if let Some(mut dummy) = ctx.db.game_world_entity().guid().find(guid) {
+            dummy.faction_template = caster.faction_template;
+            dummy.unit_flags = lyracore_shared::constants::unit_flags::PLAYER_CONTROLLED;
+            dummy.update(ctx);
+        }
+    }
     if caster.entry == super::solenor::ENTRY && entry == 14761 && caster.target_guid != 0 {
         crate::combat::arm_creature_engagement(ctx, guid, caster.target_guid, false);
     }
