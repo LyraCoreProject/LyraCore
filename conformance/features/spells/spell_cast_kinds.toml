@@ -2866,7 +2866,7 @@ function = "direct_threat_changes_a_wild_wolfs_threat_but_not_a_player_pets"
 rung = "durable_module"
 
 [[known_gaps]]
-description = "A weaker Power Word Fortitude (23947) replaces the stronger 23948 on quest 5236. Both casts should be visible, but only the stronger rank should apply and send its duration."
+description = "A weaker Power Word Fortitude (23947) replaces the stronger 23948 on quest 5236. Both casts should be visible, but only the stronger rank should apply and send its duration. The quest spell also lacks the fallback exclusion against Prayer of Fortitude outside SQL group 1055."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_aura_effect"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Entities/Unit.cpp"
