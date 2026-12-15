@@ -1,4 +1,6 @@
-# World AI and script coverage
+# World AI and script coverage on main, before the parity work
+
+Commit `c60c20315` measured main before the parity work. These counts do not describe the parity branch or the scoring build.
 
 [Omissions by source type](omissions.tsv) covers the entire patch 10 World snapshot at `464179081673cfd240f7ffe7f0daf96bca0b5a70`. This rehearsal uses the full-world creature-ai family from importer `d418f8705ecddfba19adcd1085571b874d1c3e59`. The offline harness saved the dry-run row plan and definition batches. No Realm was started.
 
