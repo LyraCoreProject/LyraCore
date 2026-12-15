@@ -1965,3 +1965,156 @@ fn a_shapeshifted_user_binds_but_cannot_use_a_bag_item_and_can_use_an_equipped_r
     );
     assert!(bound(ring));
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_immediate_product_needs_its_own_slot_before_the_last_charge_disappears() {
+    use lyracore_shared::spell::taxonomy::{E_CREATE_ITEM, T_SELF};
+    let (shard, mut connection, guid, _) = fixture("create-before-last-charge");
+    shard.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE owner_guid = {guid}"
+    ));
+    shard.assert_sql(&format!("UPDATE game_item_template SET spellid_1 = {USE}, spelltrigger_1 = 0, spellcharges_1 = -1, spellcategory_1 = 0 WHERE entry = {FIXTURE_JERKY}"));
+    shard.assert_sql(&format!("UPDATE game_spell_effect SET kind = {E_CREATE_ITEM}, target = {T_SELF}, base_points = 1, p0 = {ITEM} WHERE spell_id = {USE}"));
+    let source = grant(&shard, guid, FIXTURE_JERKY, 1, 23);
+    shard.assert_call(
+        "debug_grant_item",
+        &[&guid.to_string(), &ITEM.to_string(), "15"],
+    );
+    let refused = request(&mut connection, 0xab, use_item_frame(23, 0));
+    assert!(refused.iter().any(|p| p.0 == 0x112), "{refused:?}");
+    assert_eq!(
+        shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_item_instance WHERE guid = {source}"
+            ))
+            .len(),
+        1
+    );
+    shard.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE owner_guid = {guid} AND slot = 38"
+    ));
+    let packets = request(&mut connection, 0xab, use_item_frame(23, 0));
+    let order: Vec<_> = packets
+        .iter()
+        .map(|p| p.0)
+        .filter(|op| matches!(*op, 0x166 | 0xaa))
+        .collect();
+    assert_eq!(order, [0x166, 0xaa], "{packets:?}");
+    let slots = shard.query_rows(&format!(
+        "SELECT slot FROM game_item_instance WHERE owner_guid = {guid} AND entry = {ITEM}"
+    ));
+    assert_eq!(slots.len(), 15);
+    assert!(slots.iter().any(|row| row["slot"] == "38"));
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_item_instance WHERE guid = {source}"
+        ))
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn market_row_key_opens_the_button_and_names_the_postbox_on_both_packets() {
+    use lyracore_protocol::codec::{build_cast_result_ok, write_packed_guid_u64};
+    use lyracore_shared::spell::taxonomy::{E_OPEN_LOCK, T_GAMEOBJECT};
+    use wow_world_messages::{
+        vanilla::SpellCastTargets_SpellCastTargetFlags_Gameobject as Target, Guid,
+    };
+    let (shard, mut connection, guid, _) = fixture("market-row-key");
+    let (spell, entry, lock, key) = (17432u32, 176346u32, 1079u32, 13302u32);
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &spell),
+            ("name", &"Market Row Postbox"),
+            ("cast_time_ms", &100),
+            ("required_targets", &0x4000u32),
+            ("allowed_targets", &0x5810u32),
+            ("range_yd", &5),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            (
+                "id",
+                &lyracore_package_delta::packed_spell_effect_id(spell, 0),
+            ),
+            ("spell_id", &spell),
+            ("kind", &E_OPEN_LOCK),
+            ("target", &T_GAMEOBJECT),
+            ("p_1", &59),
+        ],
+    );
+    shard.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &key),
+            ("name", &"Market Row Postbox Key"),
+            ("max_stack", &1),
+            ("spellid_1", &spell),
+            ("spellcharges_1", &-1),
+        ],
+    );
+    shard.insert_row(
+        "game_lock",
+        &[
+            ("id", &lock),
+            ("lock_id", &lock),
+            ("kind", &1),
+            ("property", &key),
+        ],
+    );
+    shard.insert_row(
+        "game_gameobject_template",
+        &[
+            ("entry", &entry),
+            ("type_id", &1),
+            ("name", &"Market Row Postbox"),
+            ("lock_id", &lock),
+        ],
+    );
+    shard.assert_call(
+        "debug_spawn_gameobject_at_feet",
+        &[&guid.to_string(), &entry.to_string(), "1.0"],
+    );
+    let object = lyracore_package_delta::packed_gameobject_spawn_guid(entry);
+    let wire = object | (u64::from(entry) << 24);
+    let item = grant(&shard, guid, key, 1, 23);
+    let flags = SpellCastTargets_SpellCastTargetFlags::new_gameobject(Target::Gameobject {
+        gameobject: Guid::new(wire),
+    });
+    let start = request(&mut connection, 0xab, targeted_use_frame(23, 0, flags));
+    assert!(start.iter().any(|p| p.0 == 0x131), "{start:?}");
+    advance(&shard, 100);
+    let packets = super::buy_in_slot::delivered_while(&mut connection, start, |p| {
+        !p.iter().any(|p| p.0 == 0x132)
+    });
+    assert!(
+        packets.contains(&(0x130, build_cast_result_ok(spell))),
+        "{packets:?}"
+    );
+    assert_item_launch(&packets, item, guid, spell);
+    let mut suffix = 0x800u16.to_le_bytes().to_vec();
+    write_packed_guid_u64(&mut suffix, wire);
+    for op in [0x131, 0x132] {
+        assert!(
+            packets.iter().any(|p| p.0 == op && p.1.ends_with(&suffix)),
+            "{packets:?}"
+        );
+    }
+    assert_eq!(
+        shard
+            .query_rows(&format!(
+                "SELECT go_guid FROM game_gameobject_unlocked WHERE go_guid = {object}"
+            ))
+            .len(),
+        1
+    );
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_item_instance WHERE guid = {item}"
+        ))
+        .is_empty());
+}
