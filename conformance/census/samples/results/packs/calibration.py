@@ -49,8 +49,9 @@ def loot_bounds(db, entry, table="creature_loot_template", group=0, visited=()):
             yield row["item"], minimum, row["maxcount"]
 
 
-def inspect(path, recipe, row, db):
-    trace = json.loads(path.read_bytes())
+def inspect(path, recipe, row, db, trace=None):
+    if trace is None:
+        trace = json.loads(path.read_bytes())
     player = trace["header"]["character_guid"]
     case = tomllib.loads(recipe.read_text())
     errors = []
