@@ -52,3 +52,28 @@ class Replay(unittest.TestCase):
                 cwd=home, env=dict(os.environ, HOME=root), check=True, capture_output=True, text=True)
             self.assertIn(f"{wasm} {transport}", result.stdout)
             self.assertFalse((home / "argus-locks").exists())
+
+    def test_missing_artifacts_queue_once_even_if_the_build_fails(self):
+        for command in ("build", "test"):
+            with self.subTest(command=command), TemporaryDirectory() as root:
+                home = Path(root)
+                adapter = home / "module/tests/conformance/tier1.rs"
+                adapter.parent.mkdir(parents=True)
+                adapter.write_text("test adapter")
+                cache = home / ".cache/lyracore-scratch/census/artifacts"
+                cache.mkdir(parents=True)
+                if command == "test":
+                    (cache / "revision.wasm").write_bytes(b"module")
+                queue = home / "argus-locks/with-build-slot"
+                queue.parent.mkdir()
+                queue.write_text('#!/bin/bash\necho "$1 $2" >> calls\nexit 75\n')
+                queue.chmod(0o700)
+                script = Path(__file__).with_name("build.sh").resolve()
+                for _ in range(2):
+                    result = subprocess.run(
+                        ["bash", "-c", 'git() { echo revision; }; say() { echo "$@"; }; '
+                         'cargo() { exit 99; }; out=.; source "$1"', "test", script],
+                        cwd=home, env=dict(os.environ, HOME=root), capture_output=True)
+                    self.assertEqual(result.returncode, 2)
+                self.assertEqual((home / "calls").read_text(), f"cargo {command}\n")
+                self.assertEqual(list(queue.parent.iterdir()), [queue])
