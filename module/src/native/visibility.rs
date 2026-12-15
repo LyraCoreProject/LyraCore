@@ -820,28 +820,37 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
             super::book::talent_points(ctx, new.guid, new.level);
         }
         if super::has_world_session(ctx, new.guid) {
-            let mut private = Vec::new();
-            if old.level != new.level {
-                private.extend(base_pool_changes(ctx, old, new));
-            }
+            use codec::update_mask::{idx, UpdateMaskValues};
             let threshold = super::view::next_level_xp(new);
             let changed = super::view::next_level_xp(old) != threshold;
-            if old.xp != new.xp || changed {
-                private.push(codec::build_player_xp_values(
-                    new.guid,
-                    (old.xp != new.xp).then_some(new.xp),
-                    changed.then_some(threshold),
-                ));
-            }
-            if old.money != new.money {
-                private.push(if old.bank_bag_slots != new.bank_bag_slots {
-                    codec::build_bank_purchase_values(new.guid, new.money, new.player_bytes_2)
-                } else {
-                    codec::build_coinage_values(new.guid, new.money)
-                });
-            }
-            for (opcode, body) in private {
-                super::quest::player_values(ctx, new.guid, opcode, body);
+            if old.level != new.level || old.xp != new.xp || changed || old.money != new.money {
+                let write = |fields: &mut UpdateMaskValues| {
+                    if old.level != new.level {
+                        base_pool_changes(ctx, old, new, fields);
+                    }
+                    if old.xp != new.xp {
+                        fields.set_u32(idx::PLAYER_XP, new.xp);
+                    }
+                    if changed {
+                        fields.set_u32(idx::PLAYER_NEXT_LEVEL_XP, threshold);
+                    }
+                    if old.money != new.money && old.bank_bag_slots == new.bank_bag_slots {
+                        fields.set_u32(idx::PLAYER_FIELD_COINAGE, new.money);
+                    }
+                };
+                if !super::quest::queue_fields(new.guid, write) {
+                    let mut fields = UpdateMaskValues::new();
+                    write(&mut fields);
+                    if !fields.is_empty() {
+                        let (opcode, body) = codec::build_values_update_raw(new.guid, &fields);
+                        super::send_raw_to_character(ctx, new.guid, opcode, body);
+                    }
+                }
+                if old.money != new.money && old.bank_bag_slots != new.bank_bag_slots {
+                    let (opcode, body) =
+                        codec::build_bank_purchase_values(new.guid, new.money, new.player_bytes_2);
+                    super::send_raw_to_character(ctx, new.guid, opcode, body);
+                }
             }
             if old.money != new.money {
                 super::quest::money_changed(ctx, new.guid, old.money, new.money);
@@ -893,18 +902,17 @@ fn base_pool_changes(
     ctx: &ReducerContext,
     old: &WorldEntity,
     new: &WorldEntity,
-) -> Option<(u16, Vec<u8>)> {
-    use codec::update_mask::{idx, UpdateMaskValues};
+    fields: &mut codec::update_mask::UpdateMaskValues,
+) {
+    use codec::update_mask::idx;
     let (old_health, old_mana) = super::view::base_pools(ctx, old);
     let (health, mana) = super::view::base_pools(ctx, new);
-    let mut fields = UpdateMaskValues::new();
     if old_mana != mana {
         fields.set_u32(idx::UNIT_BASE_MANA, mana);
     }
     if old_health != health {
         fields.set_u32(idx::UNIT_BASE_HEALTH, health);
     }
-    (!fields.is_empty()).then(|| codec::build_values_update_raw(new.guid, &fields))
 }
 
 fn send_updates(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity) {

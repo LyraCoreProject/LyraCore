@@ -802,7 +802,17 @@ struct QuestPackets {
     player: u64,
     reward: bool,
     items: Vec<Packet>,
-    values: Vec<Packet>,
+    fields: codec::update_mask::UpdateMaskValues,
+}
+
+impl QuestPackets {
+    fn values(&self) -> Option<Packet> {
+        if self.fields.is_empty() {
+            return None;
+        }
+        let (opcode, body) = codec::build_values_update_raw(self.player, &self.fields);
+        Some(Packet { opcode, body })
+    }
 }
 
 thread_local! {
@@ -843,12 +853,18 @@ pub(super) fn send_items(ctx: &ReducerContext, guid: u64, mut packets: Vec<Packe
     }
 }
 
-pub(super) fn player_values(ctx: &ReducerContext, guid: u64, opcode: u16, body: Vec<u8>) {
-    let mut packet = Some(Packet { opcode, body });
-    during_quest(guid, |batch| batch.values.extend(packet.take()));
-    if let Some(packet) = packet {
-        super::send_raw_to_character(ctx, guid, packet.opcode, packet.body);
-    }
+// The player has one dirty field mask, including inventory GUIDs. Keep
+// CREATE, push receipts and the quest result ahead of that owner update.
+pub(super) fn queue_fields(
+    guid: u64,
+    write: impl FnOnce(&mut codec::update_mask::UpdateMaskValues),
+) -> bool {
+    let mut queued = false;
+    during_quest(guid, |batch| {
+        write(&mut batch.fields);
+        queued = true;
+    });
+    queued
 }
 
 pub(super) fn receive(
@@ -936,6 +952,7 @@ pub(super) fn receive(
             };
             match accepted {
                 Ok(()) => {
+                    let values = batch.values();
                     for item in batch.items {
                         super::send_raw(ctx, connection, item.opcode, item.body, false);
                     }
@@ -945,7 +962,7 @@ pub(super) fn receive(
                         ServerOpcodeMessage::SMSG_GOSSIP_COMPLETE,
                         false,
                     )?;
-                    for log in batch.values {
+                    if let Some(log) = values {
                         super::send_raw(ctx, connection, log.opcode, log.body, false);
                     }
                     cast_start_spell(ctx, guid, q.quest_id);
@@ -990,7 +1007,7 @@ pub(super) fn receive(
                 )
             });
             let mut replies = result?;
-            replies.extend(batch.values);
+            replies.extend(batch.values());
             replies
         }
         ClientOpcodeMessage::CMSG_QUESTLOG_SWAP_QUEST(q) => {
@@ -1212,9 +1229,15 @@ fn send_log_changes(
             changes.set_u32(field, after.get(field).unwrap_or(0));
         }
     }
-    if !changes.is_empty() {
+    if !changes.is_empty()
+        && !queue_fields(guid, |fields| {
+            for (field, value) in changes.iter() {
+                fields.set_u32(field, value);
+            }
+        })
+    {
         let (opcode, body) = codec::build_values_update_raw(guid, &changes);
-        player_values(ctx, guid, opcode, body);
+        super::send_raw_to_character(ctx, guid, opcode, body);
     }
     let ids: Vec<_> = (0..idx::QUEST_LOG_SLOTS)
         .filter_map(|slot| changes.get(quest_log_field(slot, 0)).map(|id| (slot, id)))

@@ -702,7 +702,7 @@ pub fn build_inv_slot_values(player_guid: u64, slot: u8, item_guid: u64) -> Opti
     }))
 }
 
-pub(super) fn inventory_field(slot: u8) -> Option<u16> {
+pub fn inventory_field(slot: u8) -> Option<u16> {
     if super::bag_content_parts(slot).is_some() {
         return None;
     }

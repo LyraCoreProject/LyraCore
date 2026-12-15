@@ -60,7 +60,13 @@ fn slot(
     let guid = item.owner_guid;
     let slot = item.slot;
     if item.bank_position == 0 {
-        packets.extend(codec::build_inv_slot_values(guid, slot, view.guid).map(update));
+        if let Some(field) = codec::inventory_field(slot) {
+            if !super::quest::queue_fields(guid, |fields| {
+                fields.set_u64(field, view.guid);
+            }) {
+                packets.extend(codec::build_inv_slot_values(guid, slot, view.guid).map(update));
+            }
+        }
         let visible = match previous {
             Some(old) => codec::build_visible_item_change_values(guid, slot, old, view),
             None => codec::build_visible_item_values(guid, slot, view),
