@@ -101,7 +101,7 @@ fn go_template_row(
         ..
     } = *meta;
     let (stored_data0, stored_data1, respawn_secs, lock_id) = match stored_type {
-        GO_TRAP => (meta.trap_charges, meta.activation, 0, 0),
+        GO_TRAP => (meta.trap_charges, meta.activation, 0, data0),
         GO_FISHINGHOLE => (data0, data1, chest_respawn_secs, 0),
         GO_QUESTGIVER => (0, 0, 0, data0),
         GO_CHEST => (0, data1, chest_respawn_secs, data0),
