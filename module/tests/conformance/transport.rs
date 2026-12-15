@@ -200,14 +200,95 @@ impl OperatorTransport {
             creates,
         });
         if !self.ended {
-            self.pending.extend(
-                packets
-                    .into_iter()
-                    .map(|packet| (packet.opcode, packet.body)),
-            );
+            for packet in packets {
+                self.pending
+                    .push_back((packet.opcode, decoder_body(packet.opcode, packet.body)?));
+            }
         }
         Ok(())
     }
+}
+
+/// The pinned reference decoder expects vmangos's wider cooldown fields.
+/// Read the client layout (benilla-re 0x4bd990) and widen only those integers
+/// on the decoder copy. Property batches retain the exact delivered bytes.
+fn decoder_body(opcode: u16, mut body: Vec<u8>) -> Result<Vec<u8>> {
+    if opcode != lyracore_protocol::codec::SMSG_PET_SPELLS_OPCODE || body == [0; 8] {
+        return Ok(body);
+    }
+    // GUID, duration, four mode bytes, ten buttons, then packed known spells.
+    const SPELL_COUNT: usize = 8 + 4 + 4 + 10 * 4;
+    let spells = *body.get(SPELL_COUNT).context("missing pet spell count")?;
+    let offset = SPELL_COUNT + 1 + usize::from(spells) * 4;
+    let count = *body.get(offset).context("missing pet cooldown count")?;
+    ensure!(
+        body.len() == offset + 1 + usize::from(count) * 12,
+        "invalid client pet cooldown list"
+    );
+    let rows = body.split_off(offset + 1);
+    body.push(0);
+    for row in rows.chunks_exact(12) {
+        body.extend_from_slice(&row[..2]);
+        body.extend_from_slice(&[0, 0]);
+        body.extend_from_slice(&row[2..]);
+    }
+    Ok(body)
+}
+
+#[test]
+fn final_login_decodes_the_client_pet_bar_with_and_without_cooldowns() -> Result<()> {
+    use lyracore_protocol::codec::{build_pet_spells, PetCooldown, PetSpellsView};
+    use wire_client::decode::Field;
+    let mut view = PetSpellsView {
+        pet_guid: 0xf140_0000_0000_0007,
+        duration_ms: 0,
+        react: 1,
+        command: 1,
+        buttons: [0; 10],
+        spells: vec![0x0100_22ab, 0x0100_4347],
+        cooldowns: vec![],
+    };
+    for count in 0..=2 {
+        let (opcode, raw) = build_pet_spells(&view);
+        let decoded = decoder_body(opcode, raw.clone())?;
+        let opening = Observation::opening(opcode, &decoded);
+        assert_eq!(opening.pet_bar(), Some(view.pet_guid));
+        let fields = &opening.packet.fields;
+        assert_eq!(
+            fields["spells"],
+            Field::List(
+                view.spells
+                    .iter()
+                    .map(|&id| Field::Unsigned(id.into()))
+                    .collect()
+            )
+        );
+        let Field::List(rows) = &fields["cooldowns"] else {
+            panic!("expected cooldown rows")
+        };
+        assert_eq!(rows.len(), count);
+        for (row, expected) in rows.iter().zip(&view.cooldowns) {
+            let Field::Object(row) = row else {
+                panic!("expected cooldown")
+            };
+            assert_eq!(row["spell"], Field::Unsigned(expected.spell.into()));
+            assert_eq!(row["category"], Field::Unsigned(expected.category.into()));
+            assert_eq!(row["cooldown"], Field::TimeMs(expected.spell_ms.into()));
+            assert_eq!(
+                row["category_cooldown"],
+                Field::TimeMs(expected.category_ms.into())
+            );
+        }
+        assert!(decoder_body(opcode, raw[..raw.len() - 1].to_vec()).is_err());
+        view.cooldowns.push(PetCooldown {
+            spell: 17223 + count as u32,
+            category: 12,
+            spell_ms: 1234,
+            category_ms: 8765,
+        });
+    }
+    assert_eq!(decoder_body(0x179, vec![0; 8])?, vec![0; 8]);
+    Ok(())
 }
 
 fn decode_hex(encoded: &str) -> Result<Vec<u8>> {

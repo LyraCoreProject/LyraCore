@@ -618,7 +618,7 @@ fn enter_world(
     })?;
     crate::character::apply_player_login(ctx, &account, character_guid, entry)?;
     if entry == crate::character::WorldEntry::Login {
-        crate::taxi::resume_flight(ctx, character_guid)?;
+        crate::character::resume_login(ctx, character_guid)?;
     }
     Ok(())
 }
