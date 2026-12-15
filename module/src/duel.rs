@@ -416,6 +416,13 @@ pub(crate) fn request_duel(
     }
     duel.flag_guid = flag_guid;
     let duel = ctx.db.game_duel().id().update(duel);
+    // Flags bypass AOI grants. Only the two participants receive the initial CREATE.
+    #[cfg(feature = "conformance_test_fixture")]
+    crate::native::debug::record_birth_for(
+        ctx,
+        duel.flag_guid,
+        vec![duel.initiator_guid, duel.challenged_guid],
+    );
     push_both(ctx, &duel, event_kind::REQUESTED);
 }
 

@@ -538,15 +538,28 @@ fn send_raw(
     body: Vec<u8>,
     close_after: bool,
 ) {
-    ctx.db.game_native_packet().insert(NativePacket {
-        id: 0,
-        audience: NativeAudience::Connection(connection_id),
-        opcode: Some(opcode),
-        body,
-        close_after,
-        not_before_micros: 0,
-        authentication_complete: false,
-    });
+    send_raw_with_id(ctx, connection_id, opcode, body, close_after);
+}
+
+fn send_raw_with_id(
+    ctx: &ReducerContext,
+    connection_id: ConnectionId,
+    opcode: u16,
+    body: Vec<u8>,
+    close_after: bool,
+) -> u64 {
+    ctx.db
+        .game_native_packet()
+        .insert(NativePacket {
+            id: 0,
+            audience: NativeAudience::Connection(connection_id),
+            opcode: Some(opcode),
+            body,
+            close_after,
+            not_before_micros: 0,
+            authentication_complete: false,
+        })
+        .id
 }
 
 /// Encodes a server message whose size the Module bounds; a broken bound panics.
