@@ -704,6 +704,16 @@ fn loot_candidates(winners: Vec<LootDrop>) -> (Vec<LootDrop>, Vec<LootDrop>) {
     (ordinary, quests)
 }
 
+// LootView numbers ordinary drops before filtering per-viewer claims.
+// Even an invisible party drop occupies its index in Loot::items.
+fn numbered_loot(winners: Vec<LootDrop>) -> (u8, impl Iterator<Item = (u8, LootDrop)>) {
+    let (ordinary, quests) = loot_candidates(winners);
+    (
+        ordinary.len() as u8,
+        (0u8..).zip(ordinary.into_iter().chain(quests)),
+    )
+}
+
 /// One slot per drop. Party members have independent claims on the same slot, so even a
 /// full raid can claim every party drop without exhausting the one-byte slot number.
 pub(crate) fn insert_corpse_rows(
@@ -714,12 +724,10 @@ pub(crate) fn insert_corpse_rows(
     unneeded: UnneededQuestDrop,
     conditions: &mut LootConditions,
 ) -> bool {
-    let (ordinary, quests) = loot_candidates(winners);
-    // A rejected drop consumes neither a corpse slot nor space in a viewer's quest list.
-    let mut slot = 0u8;
-    let mut ordinary_count = 0;
-    let mut next_slot = vec![0; looters.len()];
-    for winner in ordinary.into_iter().chain(quests) {
+    let (ordinary_count, drops) = numbered_loot(winners);
+    let mut next_slot = vec![ordinary_count; looters.len()];
+    let mut inserted = false;
+    for (slot, winner) in drops {
         let item_entry = winner.item_entry;
         let copies = reservations(ctx, winner, looters, unneeded, conditions, &mut next_slot);
         if copies.is_empty() {
@@ -764,13 +772,9 @@ pub(crate) fn insert_corpse_rows(
                 });
             }
         }
-        slot += 1;
-        if !winner.quest_only {
-            ordinary_count = slot;
-            next_slot.fill(slot);
-        }
+        inserted = true;
     }
-    slot != 0
+    inserted
 }
 
 fn claim_viewers(
@@ -1851,6 +1855,23 @@ mod tests {
         assert_eq!(ordinary[15].item_entry, 31);
         assert_eq!(quests.len(), 32);
         assert_eq!(quests[31].item_entry, 62);
+    }
+
+    #[test]
+    fn hidden_party_drop_still_counts_toward_ordinary_and_quest_slots() {
+        let drops = [1, 2, 3].map(|item_entry| LootDrop {
+            item_entry,
+            count: 1,
+            quest_only: item_entry == 2,
+            condition_id: u32::from(item_entry == 1),
+        });
+        let (quest_start, rows) = numbered_loot(drops.into());
+        let visible: Vec<_> = rows
+            .filter(|(_, drop)| drop.condition_id == 0)
+            .map(|(slot, drop)| (slot, drop.item_entry))
+            .collect();
+        assert_eq!(quest_start, 2);
+        assert_eq!(visible, [(1, 3), (2, 2)]);
     }
 
     #[test]
