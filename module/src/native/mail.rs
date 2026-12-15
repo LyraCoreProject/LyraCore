@@ -135,6 +135,7 @@ pub(super) fn receive(
                 })
                 .map_err(|refusal| {
                     let error = match refusal {
+                        MailRefusal::CantCarryMore => codec::MailTakeItemError::CantCarryMore,
                         MailRefusal::InventoryFull => codec::MailTakeItemError::BagsFull,
                         MailRefusal::CodNotAffordable | MailRefusal::NotEnoughMoney => {
                             codec::MailTakeItemError::NotEnoughMoney
@@ -202,7 +203,8 @@ pub(super) fn receive(
                 |refusal| {
                     let error = match refusal {
                         MailRefusal::InventoryFull => codec::MailMadePermanentError::BagsFull,
-                        MailRefusal::NotEnoughMoney
+                        MailRefusal::CantCarryMore
+                        | MailRefusal::NotEnoughMoney
                         | MailRefusal::CodNotAffordable
                         | MailRefusal::RecipientMailboxFull
                         | MailRefusal::ItemIsSoulbound
@@ -441,6 +443,7 @@ fn send_refusal_result(refusal: MailRefusal) -> MailResult {
         // for one that fails CanBeTraded.
         MailRefusal::ItemIsSoulbound
         | MailRefusal::NotYourItem
+        | MailRefusal::CantCarryMore
         | MailRefusal::InventoryFull
         | MailRefusal::CodNotAffordable
         | MailRefusal::Refused(_) => MailResult::ErrInternalError,

@@ -858,6 +858,7 @@ fn dragons_eye_opens_one_disenchant_window_and_auto_stores_the_shard_on_release(
     );
     let (eye, slot) = stage.grant(EYE);
     let character = stage.character.to_string();
+    let source = slot;
     let slot = slot.to_string();
     let args = &[character.as_str(), slot.as_str()];
     assert!(!stage.shard.call("debug_disenchant", args).status.success());
@@ -891,6 +892,12 @@ fn dragons_eye_opens_one_disenchant_window_and_auto_stores_the_shard_on_release(
     assert_eq!(stage.held(SHARD), 0);
     assert_eq!(stage.held(EYE), 1);
     assert!(!stage.shard.call("debug_disenchant", args).status.success());
+    let swap = request(
+        &mut stage.connection,
+        0x10c,
+        vec![BACKPACK, 24, BACKPACK, source],
+    );
+    assert!(swap.contains(&inventory_failure(49, eye)), "{swap:?}"); // EQUIP_ERR_ALREADY_LOOTED
     assert_eq!(stage.loot_rows(eye), 1);
     stage.release(eye);
     assert_eq!(stage.held(SHARD), 1);
@@ -947,9 +954,15 @@ fn opening_a_clam_gives_its_item_and_money_and_destroys_the_emptied_clam() {
         ],
     );
     let (clam, slot) = stage.grant(CLAM);
+    assert_eq!(slot, 23);
+    request(
+        &mut stage.connection,
+        0x10c,
+        vec![BACKPACK, 24, BACKPACK, slot],
+    );
     let money_before = stage.money();
 
-    let window = window(&stage.open(slot), clam);
+    let window = window(&stage.open(24), clam);
     assert_eq!(window[8], LOOT_CORPSE);
     assert_eq!(window_money(&window), CLAM_COPPER);
     assert_eq!(window[13], 1, "one item in the window");
@@ -957,6 +970,14 @@ fn opening_a_clam_gives_its_item_and_money_and_destroys_the_emptied_clam() {
     assert_eq!(
         u32::from_le_bytes(window[15..19].try_into().unwrap()),
         FIXTURE_JERKY
+    );
+    // Auto-store can move persistent loot back to the first backpack slot.
+    request(&mut stage.connection, 0x10b, vec![BACKPACK, 24, BACKPACK]);
+    assert_eq!(
+        stage.shard.query_rows(&format!(
+            "SELECT slot FROM game_item_instance WHERE guid = {clam}"
+        ))[0]["slot"],
+        "23"
     );
     assert_eq!(stage.open_loot(), clam.to_string());
 

@@ -185,6 +185,25 @@ pub(crate) fn disenchant(
     Ok(())
 }
 
+/// Item::HasTemporaryLoot excludes persistent container loot and empty disenchant rolls.
+pub(crate) fn has_temporary_loot(ctx: &ReducerContext, item_guid: u64) -> bool {
+    ctx.db
+        .game_loot_money()
+        .source_guid()
+        .find(item_guid)
+        .is_some_and(|purse| {
+            purse.disenchant
+                && (purse.money != 0
+                    || ctx
+                        .db
+                        .game_corpse_loot()
+                        .by_corpse()
+                        .filter(item_guid)
+                        .next()
+                        .is_some())
+        })
+}
+
 /// vmangos `Item::HasGeneratedLoot`: the item was opened and still holds its rolled loot. Such an
 /// item cannot be mailed, traded, auctioned, split or merged into.
 pub(crate) fn has_generated_loot(ctx: &ReducerContext, item_guid: u64) -> bool {

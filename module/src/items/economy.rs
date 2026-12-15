@@ -382,28 +382,18 @@ pub(crate) fn apply_buyback_item(
         .entry()
         .find(row.item.entry)
         .ok_or_else(|| BuybackRefusal::Refused("buyback item has no template".into()))?;
-    let owned: u64 = ctx
-        .db
-        .game_item_instance()
-        .by_owner_guid()
-        .filter(player_guid)
-        .filter(|item| item.entry == row.item.entry)
-        .map(|item| u64::from(item.stack_count))
-        .sum();
-    if template.max_count != 0
-        && owned + u64::from(row.item.stack_count) > u64::from(template.max_count)
-    {
-        return Err(BuybackRefusal::Limit {
-            item_guid: row.item_guid,
-        });
-    }
     let mut plan = super::ItemStoragePlan::read(ctx, player_guid);
     let retained = plan
         .restore(ctx, &template, &row.item.clone().into())
-        .map_err(|cause| BuybackRefusal::Storage {
-            item_guid: row.item_guid,
-            must_roll_back: false,
-            cause,
+        .map_err(|cause| match cause.kind {
+            crate::actor::ActionRefusalKind::DuplicateItem => BuybackRefusal::Limit {
+                item_guid: row.item_guid,
+            },
+            _ => BuybackRefusal::Storage {
+                item_guid: row.item_guid,
+                must_roll_back: false,
+                cause,
+            },
         })?;
     plan.commit_restored(ctx)
         .map_err(|cause| BuybackRefusal::Storage {
