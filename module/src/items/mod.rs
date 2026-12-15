@@ -74,7 +74,7 @@ pub(crate) use ops::{
     ItemSnapshot, ItemUseOutcome, ItemUseTarget, StoreRefusal,
 };
 pub(crate) use properties::{
-    enchant_stat, enchant_stat_for_school, is_known_enchant, property_stat,
+    enchant_stat, enchant_stat_for_school, enchantments, is_known_enchant, property_stat,
     property_stat_for_school, seed_compatibility_enchantments, select_loot_property,
     select_property,
 };

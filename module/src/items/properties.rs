@@ -1,5 +1,5 @@
 use super::EquipStat;
-use crate::{game_item_template, ItemTemplate};
+use crate::{game_item_template, game_spell_effect, ItemTemplate};
 use lyracore_shared::item_property as kind;
 use spacetimedb::{table, ReducerContext, Table};
 
@@ -212,6 +212,48 @@ pub(super) fn temporary_defense_changed(
     }
 }
 
+// Player::ApplyEnchantment and CastItemCombatSpell see the same five enchantment slots.
+// Only the temporary slot spends charges when a combat spell fires.
+pub(crate) fn enchantments<'a>(
+    ctx: &'a ReducerContext,
+    item: &crate::ItemInstance,
+) -> impl Iterator<Item = (ItemEnchantment, bool)> + 'a {
+    let property = (item.random_property_id != 0)
+        .then(|| {
+            ctx.db
+                .game_item_random_property()
+                .property_id()
+                .find(item.random_property_id)
+        })
+        .flatten();
+    let temporary = super::temporary_enchant_id(ctx, item.guid);
+    [(item.enchant_id, false), (temporary, true)]
+        .into_iter()
+        .chain(property.into_iter().flat_map(|p| {
+            [
+                (p.enchant_id_1, false),
+                (p.enchant_id_2, false),
+                (p.enchant_id_3, false),
+            ]
+        }))
+        .filter(|&(id, _)| id != 0)
+        .flat_map(move |(id, temporary)| {
+            ctx.db
+                .game_item_enchantment()
+                .by_enchant()
+                .filter(id)
+                .map(move |effect| (effect, temporary))
+        })
+}
+
+impl ItemEnchantment {
+    // item_property::spell_effects packs the enchant slot, spell effect and stat expansion.
+    // A type-3 effect without a flat stat retains its spell. Only that effect needs an aura.
+    pub(super) fn equip_effect(&self) -> Option<u8> {
+        (self.kind == kind::UNKNOWN && self.spell_id != 0).then_some((self.effect_index % 64) / 8)
+    }
+}
+
 pub(crate) fn is_known_enchant(ctx: &ReducerContext, enchant_id: u32) -> bool {
     enchant_id != 0
         && ctx
@@ -219,7 +261,19 @@ pub(crate) fn is_known_enchant(ctx: &ReducerContext, enchant_id: u32) -> bool {
             .game_item_enchantment()
             .by_enchant()
             .filter(enchant_id)
-            .any(|row| row.kind != kind::UNKNOWN)
+            .any(|row| {
+                row.kind != kind::UNKNOWN
+                    || row.equip_effect().is_some_and(|index| {
+                        ctx.db
+                            .game_spell_effect()
+                            .id()
+                            .find(lyracore_package_delta::packed_spell_effect_id(
+                                row.spell_id,
+                                index,
+                            ))
+                            .is_some_and(|effect| effect.equip_supported)
+                    })
+            })
 }
 
 impl EquipStat {
