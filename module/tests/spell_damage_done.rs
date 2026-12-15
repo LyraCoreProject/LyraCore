@@ -750,6 +750,58 @@ fn frost_crit_requires_the_chill_stacks_or_a_frozen_shatter_target() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn dispel_magic_strips_enemy_buffs_and_keeps_that_polarity_on_reflection() {
+    use lyracore_shared::spell::taxonomy::{E_DISPEL, T_TARGET_ANY};
+    let (shard, wolf) = stage();
+    const DISPEL: u32 = 5090455;
+    shard.assert_sql("UPDATE game_world_entity SET godmode = false WHERE guid = 1");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET dispel_type = 1 WHERE spell_id = {DAMAGE_DONE_BUFF}"
+    ));
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &DISPEL),
+            ("name", &"Dispel Magic"),
+            ("school_mask", &2),
+            ("damage_class", &1),
+            ("cast_flags", &CAST_FLAG_ALWAYS_HIT),
+            ("range_yd", &30),
+            ("gcd_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(DISPEL, 0)),
+            ("spell_id", &DISPEL),
+            ("kind", &E_DISPEL),
+            ("target", &T_TARGET_ANY),
+            ("base_points", &1),
+            ("p_0", &1),
+        ],
+    );
+    let dispel = || {
+        shard.assert_call(
+            "debug_cast_at",
+            &["1", &DISPEL.to_string(), &wolf.to_string()],
+        )
+    };
+    apply_flag(&shard, PLAYER, DAMAGE_DONE_BUFF);
+    apply_flag(&shard, wolf, DAMAGE_DONE_BUFF);
+    dispel();
+    assert_eq!(aura_count(&shard, wolf, DAMAGE_DONE_BUFF), 0);
+    assert_eq!(aura_count(&shard, PLAYER, DAMAGE_DONE_BUFF), 1);
+
+    apply_flag(&shard, wolf, DAMAGE_DONE_BUFF);
+    apply_flag(&shard, wolf, flag(&shard, 28, 0, 100));
+    dispel();
+    assert_eq!(aura_count(&shard, wolf, DAMAGE_DONE_BUFF), 1);
+    assert_eq!(aura_count(&shard, PLAYER, DAMAGE_DONE_BUFF), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn universal_reflection_returns_the_hit_and_barkskin_removes_its_linked_aura() {
     let (shard, wolf) = stage();
     shard.assert_sql("UPDATE game_world_entity SET godmode = false, health = 1000, max_health = 1000 WHERE guid = 1");

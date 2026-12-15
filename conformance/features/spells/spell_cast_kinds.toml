@@ -3280,3 +3280,8 @@ description = "A reflected hostile dispel cleanses the caster's debuffs instead 
 path = "module/src/spell/dispel.rs"
 symbol = "dispel_target"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "dispel_magic_strips_enemy_buffs_and_keeps_that_polarity_on_reflection"
+rung = "durable_module"

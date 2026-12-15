@@ -252,12 +252,14 @@ fn resolve_in_pass(
         spell_id,
         ..
     } = *request;
-    let (hdr, effects) = (&spell.header, spell.effects.as_slice());
     let link = TriggerLink::enter(ctx.timestamp, spell_id, false, 0)?;
 
     let mut caster = crate::helpers::live_entity(ctx, caster_guid)
         .map_err(|_| format!("caster {caster_guid} not in world"))?;
 
+    let directed = crate::spell::dispel::directed(ctx, &caster, request.target_guid, spell);
+    let spell = directed.as_ref().unwrap_or(spell);
+    let (hdr, effects) = (&spell.header, spell.effects.as_slice());
     if phase != CastPhase::Completion {
         prepare_tonk_console(ctx, &caster, spell_id);
     }
@@ -3372,6 +3374,8 @@ fn cast_triggered_with_item_entry(
         .guid()
         .find(caster_guid)
         .ok_or_else(|| format!("caster {caster_guid} not in world"))?;
+    let directed = crate::spell::dispel::directed(ctx, &caster, request.target_guid, spell);
+    let spell = directed.as_ref().unwrap_or(spell);
     prepare_tonk_console(ctx, &caster, request.spell_id);
     check_unit_target(
         ctx,
@@ -6227,6 +6231,8 @@ pub(crate) fn begin_loaded_cast(
     let hdr = &spell.header;
 
     let caster = crate::helpers::live_entity(ctx, caster_guid)?;
+    let directed = crate::spell::dispel::directed(ctx, &caster, request.target_guid, spell);
+    let spell = directed.as_ref().unwrap_or(spell);
     prepare_tonk_console(ctx, &caster, spell_id);
     check_cast_gates(ctx, &caster, spell, request, GateRun::Start(admission)).map_err(
         |mut refusal| {

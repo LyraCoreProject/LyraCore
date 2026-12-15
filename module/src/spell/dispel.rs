@@ -65,6 +65,46 @@ impl DispelTarget {
     }
 }
 
+/// SpellEntry::IsPositiveEffect resolves TARGET_UNIT dispels against the actual
+/// unit. Use that direction for faction checks, hit rolls, reflection and PvP.
+pub(super) fn directed(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    target_guid: u64,
+    spell: &super::LoadedSpell,
+) -> Option<super::LoadedSpell> {
+    use lyracore_shared::spell::taxonomy::{E_DISPEL, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY};
+    let flexible = |e: &crate::SpellEffect| e.kind == E_DISPEL && e.target == T_TARGET_ANY;
+    if !spell.effects.iter().any(flexible) {
+        return None;
+    }
+    let direction = if target_guid == 0 || target_guid == caster.guid {
+        T_TARGET_ALLY
+    } else {
+        let target = ctx.db.game_world_entity().guid().find(target_guid)?;
+        if let Some(charm) = super::charm::held(ctx, target_guid) {
+            // The current hostile faction must not prevent removal of a friend's charm.
+            if crate::faction::is_friendly(ctx, charm.own_faction, caster.faction_template) {
+                return None;
+            }
+            T_TARGET_ENEMY
+        } else if crate::combat::relation(ctx, caster, &target) == crate::combat::Relation::Friendly
+        {
+            T_TARGET_ALLY
+        } else {
+            T_TARGET_ENEMY
+        }
+    };
+    let mut effects = spell.effects.clone();
+    for effect in effects.iter_mut().filter(|e| flexible(e)) {
+        effect.target = direction;
+    }
+    Some(super::LoadedSpell {
+        header: spell.header.clone(),
+        effects,
+    })
+}
+
 fn poison_too_strong(dispel: u32, aura: &Spell) -> bool {
     let limit = match dispel {
         7932 => 25,
@@ -174,6 +214,7 @@ pub(crate) fn dispel_target(
     dispel: &Spell,
     category: i32,
     points: i32,
+    reflected: bool,
 ) -> (u32, Vec<u32>) {
     let entities = ctx.db.game_world_entity();
     let (Some(caster), Some(target)) = (
@@ -186,7 +227,9 @@ pub(crate) fn dispel_target(
     if !attempts_dispel(dispel, roll) {
         return (0, Vec::new());
     }
-    let policy = DispelTarget::new(ctx, &caster, &target);
+    let mut policy = DispelTarget::new(ctx, &caster, &target);
+    // A reflected Purge still strips buffs when it lands on its own caster.
+    policy.friendly &= !reflected;
     let ignore_faction = spellstone(dispel);
     let mut groups = BTreeMap::<_, Vec<Aura>>::new();
     for aura in auras_on(ctx, target_guid) {
