@@ -1,6 +1,6 @@
 use super::{bounded as message, game_native_player};
 use crate::spell::{CastRefusalReason, SpellCastEventKind, StrikeSwingReport};
-use crate::{game_world_entity, SpellCastEvent, SpellImpactEvent};
+use crate::{game_spell, game_world_entity, SpellCastEvent, SpellImpactEvent};
 use lyracore_protocol::{codec, messages as wow_world_messages, world::Packet};
 use spacetimedb::{ReducerContext, Table};
 use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
@@ -316,6 +316,31 @@ pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery:
     {
         refresh_cast_target(ctx, event.caster_guid);
     }
+    // Spell.cpp:1340-1359 keeps the parent for procs but DealHeal names
+    // the child. Only project the child here, without applying a second heal.
+    let child_id =
+        if matches!(delivery, GoDelivery::Heal) && event.kind == SpellCastEventKind::Go as u8 {
+            ctx.db
+                .game_spell()
+                .spell_id()
+                .find(event.spell_id)
+                .as_ref()
+                .and_then(crate::spell::bonuses::scripted_heal_child)
+        } else {
+            None
+        };
+    let child;
+    let event = if let Some(id) = child_id {
+        child = SpellCastEvent {
+            target_guid: event.target_guid,
+            healed: event.healed,
+            is_crit: event.is_crit,
+            ..SpellCastEvent::signal(ctx, event.caster_guid, id, SpellCastEventKind::Go)
+        };
+        &child
+    } else {
+        event
+    };
     let healer = if matches!(delivery, GoDelivery::Heal) {
         heal_source(ctx, event)
     } else {
@@ -714,7 +739,6 @@ fn projectile(ctx: &ReducerContext, event: &SpellCastEvent) -> Option<(u32, u32)
 }
 
 pub(super) fn cast_projectile(ctx: &ReducerContext, caster: u64, spell: u32) -> Option<(u32, u32)> {
-    use crate::game_spell;
     let attributes = ctx.db.game_spell().spell_id().find(spell)?.attributes;
     ranged_visual(attributes, || {
         crate::creatures::presentation::projectile(ctx, caster)

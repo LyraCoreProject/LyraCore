@@ -806,9 +806,14 @@ fn healing_script(family: u8, flags: u64, script: i32, points: i32) -> i32 {
     }
 }
 
+// The importer folds Flash of Light's coefficient and modifier mask into
+// the rank. EffectScriptEffect still casts the child for the visible heal.
+pub(crate) fn scripted_heal_child(hdr: &Spell) -> Option<u32> {
+    (hdr.family_name == 10 && hdr.family_flags & 0x4000_0000 != 0).then_some(19993)
+}
+
 fn scripted_healing(ctx: &ReducerContext, hdr: &Spell, caster: u64) -> i32 {
-    // The importer collapses the Flash of Light child into the parent heal.
-    if hdr.family_name == 10 && hdr.family_flags & 0x4000_0000 != 0 {
+    if scripted_heal_child(hdr).is_some() {
         let mut light = false;
         let mut divinity = false;
         for aura in auras_on(ctx, caster) {
