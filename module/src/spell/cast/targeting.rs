@@ -441,7 +441,7 @@ fn script_includes_caster(mode: u8, is_caster: bool) -> bool {
     mode == 8 || !is_caster
 }
 
-fn script_match(
+pub(super) fn script_match(
     rows: &[crate::spell::tables::SpellScriptTarget],
     index: u8,
     unit: &WorldEntity,
@@ -2460,8 +2460,7 @@ pub(crate) fn apply_effect(
     ) || super::scripted_effect::template_summon(
         ctx,
         e,
-        immediate_caster,
-        caster_guid,
+        (immediate_caster, caster_guid, cast_target_guid),
         points,
         dest,
         &mut scripted.execute,

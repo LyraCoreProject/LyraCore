@@ -1558,7 +1558,13 @@ fn push_spell_effect_rows(
         let enters_combat = header.overrides.is_some_and(|spell| spell.enters_combat);
 
         let mode = unit_selection_from_pair(s.implicit_target_a[i], s.implicit_target_b[i]);
-        if matches!(mode, 7 | 8 | 15 | 20 | 24 | 30) {
+        if kind == E_SCRIPTED
+            && matches!(effect_id, 28 | 41 | 42 | 76)
+            && matches!(mode, 17 | 32 | 41..=44 | 46..=50 | 53)
+        {
+            // A location selects the caster for dispatch but still directs placement.
+            area_modes.push((spell_id, effect_index, mode as u8));
+        } else if matches!(mode, 7 | 8 | 15 | 20 | 24 | 30) {
             area_modes.push((spell_id, effect_index, mode as u8));
         }
         effect_rows.push(GameSpellEffect {
@@ -1900,7 +1906,7 @@ fn resolve_effect_kind(
         if effect_id == 34 {
             (k, (s.effect_item_type[i] as i32, P_ITEM_ENTRY))
         } else if k == E_SCRIPTED
-            && matches!(effect_id, 41 | 42 | 76 | 112)
+            && matches!(effect_id, 28 | 41 | 42 | 76 | 112)
             && s.effect_misc_value[i] > 0
         {
             (
@@ -2137,8 +2143,8 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
         // The player places the explosives. The mark is resolved as a spell focus at cast time.
         E_SCRIPTED if s.id == 19250 && i == 0 && target_a == 38 => T_SELF,
         E_SCRIPTED
-            if matches!(s.effect[i], 41 | 42 | 76 | 112)
-                && matches!(target_a, 0 | 1 | 8 | 18 | 22 | 32 | 38 | 47) =>
+            if matches!(s.effect[i], 28 | 41 | 42 | 76 | 112)
+                && matches!(target_a, 0 | 1 | 8 | 16..=18 | 22 | 32 | 36 | 38 | 41..=44 | 46..=50 | 53) =>
         {
             T_SELF
         }
@@ -3329,6 +3335,9 @@ pub(crate) mod tests {
     fn item_summons_keep_the_entry_and_select_the_caster_for_placement() {
         for (effect, entry, implicit, tag) in [
             (86, 4, 40, P_RAW),
+            (28, 698, 32, P_ENTRY),
+            (42, 8324, 46, P_ENTRY),
+            (41, 15163, 49, P_ENTRY),
             (41, 14337, 0, P_ENTRY),
             (42, 2678, 18, P_ENTRY),
             (76, 181084, 18, P_GAMEOBJECT_ENTRY),
