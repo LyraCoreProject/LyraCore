@@ -3925,3 +3925,13 @@ rung = "unit"
 path = "module/tests/binding_quests.rs"
 function = "binding_items_require_the_circle_and_complete_both_quest_variants_without_replacing_a_pet"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/native_conformance.rs"
+function = "a_first_login_cinematic_prevents_aggro_until_it_ends"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_chase_replan.rs"
+function = "a_chasing_creature_starts_each_new_leg_where_the_client_draws_it"
+rung = "durable_module"

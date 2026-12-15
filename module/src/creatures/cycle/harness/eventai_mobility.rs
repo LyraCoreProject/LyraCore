@@ -261,6 +261,8 @@ fn summon_lifetime_waits_out_combat_then_uses_full_cleanup() {
         [2, 0, 0],
     );
     let mut scenario = world()
+        // The summoner and its summon choose attack points on the same victim.
+        .rolls([u32::MAX / 2; 2])
         .eventai_template(SUMMON_ENTRY)
         .eventai_summon(8, point(5.0, 0.0), 0.0, 1_000)
         .eventai_row(summon)
