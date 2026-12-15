@@ -31,6 +31,7 @@ fn packet(row: &CreatureSpline, replay_at: Option<u64>) -> Option<Packet> {
                 start,
                 row.facing_angle,
                 row.spline_id,
+                row.run,
             )),
         ))
         .ok();
