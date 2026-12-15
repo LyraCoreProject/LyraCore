@@ -636,14 +636,15 @@ impl Reach {
         } else {
             0
         };
-        let points = aura_points(
+        // PersistentAreaAura calculates the effect for each entrant (SpellAuras.cpp:283,465).
+        let amount = super::spell_modifier::effect_points(
             ctx,
-            effect,
-            spell,
             caster.guid,
-            unit.guid,
+            spell,
+            effect,
             area.amount.saturating_add(roll),
         );
+        let points = aura_points(ctx, effect, spell, caster.guid, unit.guid, amount);
         let placed = place_aura(
             ctx,
             effect,
