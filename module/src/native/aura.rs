@@ -13,6 +13,15 @@ use spacetimedb::{table, ConnectionId, ReducerContext, Table};
 use super::{bounded as packet, game_native_player};
 use crate::{game_aura, game_world_entity, Aura};
 
+pub(crate) fn creature_run_speed(ctx: &ReducerContext, guid: u64, speed: f32) {
+    let change = packet(codec::build_spline_speed(
+        guid,
+        codec::ObservedSpeed::Run,
+        speed,
+    ));
+    super::visibility::broadcast(ctx, guid, change.opcode, change.body, false);
+}
+
 pub(crate) fn play_visual(ctx: &ReducerContext, guid: u64, kit: u32) {
     use lyracore_protocol::messages::vanilla::{Guid, SMSG_PLAY_SPELL_VISUAL};
     let visual = packet(ServerOpcodeMessage::SMSG_PLAY_SPELL_VISUAL(Box::new(
