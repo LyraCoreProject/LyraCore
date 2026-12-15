@@ -1,4 +1,5 @@
 # Creature pilot adjudication
+**Withdrawn preliminary analysis.** See the [cinematic setup correction](setup-messages.md) and [current creature ledger](creatures/README.md).
 
 All three pilots failed both [comparisons](../RULES.md#creature-reporting-amendment-after-pilots-1-and-2). Times below are milliseconds from the relevant checkpoint. These are diagnostic findings from the first three draws, without a sample rate.
 
