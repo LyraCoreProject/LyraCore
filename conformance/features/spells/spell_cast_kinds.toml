@@ -3373,3 +3373,8 @@ description = "Healing potions can trigger direct heal procs, while eligible tri
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_heal"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
+
+[[tests]]
+path = "module/tests/item_cast.rs"
+function = "an_item_heal_logs_overheal_but_only_a_spell_heal_triggers_the_brooch"
+rung = "durable_module"

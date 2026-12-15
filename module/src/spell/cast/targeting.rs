@@ -2596,7 +2596,7 @@ pub(crate) fn apply_effect(
     level: u8,
     points: i32,
     dest: Option<(f32, f32, f32)>,
-    triggered: bool,
+    (triggered, can_trigger): (bool, bool),
     dr: &mut stacking::DrHits,
     weapon_crit: Option<bool>,
     item_target: Option<u64>,
@@ -2803,7 +2803,7 @@ pub(crate) fn apply_effect(
             hdr,
             (caster_guid, target_guid),
             points,
-            triggered,
+            can_trigger,
             weapon_crit,
         ),
         EffectKind::Taunt | EffectKind::Threat | EffectKind::Interrupt | EffectKind::NextSwing => {
@@ -2870,7 +2870,7 @@ pub(crate) fn apply_effect(
             e,
             (caster_guid, target_guid),
             points,
-            triggered,
+            false,
             Some(false),
         ),
         EffectKind::Scripted if e.p1 == 95 => {
@@ -3501,7 +3501,7 @@ fn apply_restore_effect(
     hdr: &Spell,
     (caster_guid, target_guid): (u64, u64),
     points: i32,
-    triggered: bool,
+    can_trigger: bool,
     cast_crit: Option<bool>,
 ) -> EffectHit {
     match e.kind {
@@ -3511,7 +3511,7 @@ fn apply_restore_effect(
             e,
             (caster_guid, target_guid),
             points,
-            triggered,
+            can_trigger,
             cast_crit,
         ),
         E_ENERGIZE => energize(ctx, e, caster_guid, target_guid, points, |_, _| {}),
@@ -4376,7 +4376,7 @@ fn apply_heal(
     e: &SpellEffect,
     (caster_guid, target_guid): (u64, u64),
     points: i32,
-    triggered: bool,
+    can_trigger: bool,
     cast_crit: Option<bool>,
 ) -> EffectHit {
     let Some(target) = ctx
@@ -4429,20 +4429,23 @@ fn apply_heal(
     } else {
         bonuses::round_damage(ctx, target_guid, scaled)
     };
-    if !triggered {
+    if can_trigger {
         crate::spell::proc::direct_heal(ctx, caster_guid, target_guid, hdr, crit, scaled);
     }
     // Spell::DoAllEffectOnTarget procs and logs the roll. DealHeal returns
     // only the health gained for threat, including zero on a full target.
     let gain = heal_unit(ctx, target_guid, scaled);
-    crate::threat::add_spell_heal_threat(
-        ctx,
-        caster_guid,
-        target_guid,
-        gain,
-        hdr.spell_id,
-        crate::threat::HealDelivery::Direct,
-    );
+    // EffectHealMechanical calls DealHeal outside the normal spell hit pass.
+    if e.kind != E_SCRIPTED {
+        crate::threat::add_spell_heal_threat(
+            ctx,
+            caster_guid,
+            target_guid,
+            gain,
+            hdr.spell_id,
+            crate::threat::HealDelivery::Direct,
+        );
+    }
     EffectHit {
         healed: scaled.max(0) as u32,
         crit,
