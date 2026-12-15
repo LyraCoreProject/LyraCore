@@ -49,7 +49,7 @@ impl SwingClock {
             .unwrap_or_else(|| Self::none(attacker_guid))
     }
 
-    fn none(character_guid: u64) -> Self {
+    pub(super) fn none(character_guid: u64) -> Self {
         Self {
             character_guid,
             main_hand_ms: 0,
@@ -101,16 +101,28 @@ impl SwingClock {
         current_ms: impl FnOnce() -> u32,
         realm_ms: u64,
     ) -> u32 {
+        self.remaining_ms(hand, stamp, current_ms, realm_ms).max(0) as u32
+    }
+
+    /// Preserve overdue time when a single world tick crosses both hand deadlines.
+    pub(super) fn remaining_ms(
+        &self,
+        hand: Hand,
+        stamp: HandStamp,
+        current_ms: impl FnOnce() -> u32,
+        realm_ms: u64,
+    ) -> i64 {
         let (carried_ms, carried_interval_ms) = self.carried(hand, realm_ms);
         if carried_ms > realm_stamp(realm_ms, stamp.last_ms) {
             let since_ms = u32::try_from(realm_ms - carried_ms).unwrap_or(u32::MAX);
-            return began_or_current(carried_interval_ms, current_ms).saturating_sub(since_ms);
+            return i64::from(began_or_current(carried_interval_ms, current_ms))
+                - i64::from(since_ms);
         }
         if stamp.last_ms == 0 {
-            return 0;
+            return i64::MIN;
         }
-        let interval_ms = began_or_current(stamp.interval_ms, current_ms);
-        super::swing::swing_wait_ms(realm_ms as u32, stamp.last_ms, interval_ms)
+        i64::from(began_or_current(stamp.interval_ms, current_ms))
+            - i64::from((realm_ms as u32).wrapping_sub(stamp.last_ms))
     }
 }
 
@@ -355,6 +367,20 @@ mod tests {
             last_ms,
             interval_ms: 0,
         }
+    }
+
+    #[test]
+    fn a_late_tick_keeps_the_offhand_deadline_before_the_second_main_swing() {
+        let mut clock = SwingClock::none(1);
+        clock.carry(Hand::Off, REALM_MS - 2000, 1900);
+        let main = clock.remaining_ms(
+            Hand::Main,
+            swung((REALM_MS - 1950) as u32),
+            || 1900,
+            REALM_MS,
+        );
+        let off = clock.remaining_ms(Hand::Off, swung(0), || 1900, REALM_MS);
+        assert_eq!((off, main), (-100, -50));
     }
 
     #[test]

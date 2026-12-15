@@ -60,15 +60,15 @@ pub(crate) fn event(ctx: &ReducerContext, row: &DuelEvent, duel: &crate::duel::D
     }
 }
 
-// UpdateDuelFlag gives team 1 to the first update, the challenged player in duel_response.
+// The challenged player has team 1. Send the two units in the arbiter update's order.
 fn active_teams(initiator: u64, challenged: u64) -> [(u64, u32); 2] {
-    [(challenged, 1), (initiator, 2)]
+    [(initiator, 2), (challenged, 1)]
 }
 
 #[test]
 fn countdown_assigns_the_recorded_duel_teams_independent_of_guid_order() {
-    assert_eq!(active_teams(3, 7), [(7, 1), (3, 2)]);
-    assert_eq!(active_teams(7, 3), [(3, 1), (7, 2)]);
+    assert_eq!(active_teams(3, 7), [(3, 2), (7, 1)]);
+    assert_eq!(active_teams(7, 3), [(7, 2), (3, 1)]);
 }
 
 pub(super) fn flag_create(
