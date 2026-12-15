@@ -48,7 +48,7 @@
 +
 +    fn observed_object(&self, id: &str) -> bool {
 +        matches!(self, Self::GameobjUse { .. } | Self::CastSpell { .. } | Self::UseItem { .. })
-+            && matches!(id, "seen_binding" | "seen_demon" | "seen_portal" | "seen_bobber" | "seen_flag" | "seen_cannon" | "seen_lever")
++            && matches!(id, "seen_head" | "seen_candle" | "seen_binding" | "seen_demon" | "seen_portal" | "seen_bobber" | "seen_flag" | "seen_cannon" | "seen_lever")
      }
 
      fn validate_gameobject_target(&self, fixtures: &[FixtureVerb]) -> Result<()> {
@@ -140,7 +140,7 @@
              if let Some(flag) = duel_flag(&observations, actor) {
                  fixtures.insert(DUEL_FLAG.into(), flag);
              }
-@@ -725,6 +733,59 @@
+@@ -725,6 +733,61 @@
      Ok(())
  }
 
@@ -156,6 +156,8 @@
 +        "seen_cannon" => (113531, Some(16636)),
 +        "seen_binding" => (141857, Some(42470)),
 +        "seen_demon" => (177366, Some(32568)),
++        "seen_head" => (179558, Some(40135)),
++        "seen_candle" => (179673, Some(99785)),
 +        "seen_lever" => (101812, Some(32443)),
 +        "seen_flag" => (179830, Some(90000)),
 +        _ => anyhow::bail!("unknown object binding {key}"),
@@ -200,7 +202,7 @@
  fn collect_multi(
      scenario: &Scenario,
      step: &crate::scenario::Step,
-@@ -736,6 +797,15 @@
+@@ -736,6 +799,15 @@
  ) -> Result<()> {
      let mut frames = 0;
      loop {
@@ -216,7 +218,7 @@
          if transport.now() >= deadline {
              break;
          }
-@@ -891,6 +961,25 @@
+@@ -891,6 +963,25 @@
      use super::*;
 
      #[test]
