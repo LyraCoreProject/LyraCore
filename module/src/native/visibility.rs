@@ -891,9 +891,53 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
         let (mut previous, mut current) = (old.clone(), new.clone());
         fields.apply(&mut previous);
         fields.apply(&mut current);
+        if !new.is_player() && previous.unit_flags != current.unit_flags {
+            crate::pass::with_open(|pass| {
+                previous.unit_flags = combat_baseline(
+                    &mut pass.combat_entries,
+                    new.guid,
+                    previous.unit_flags,
+                    current.unit_flags,
+                );
+            });
+        }
         return send_updates(ctx, &previous, &current);
     }
     send_updates(ctx, old, new);
+}
+
+// Object::_SetUpdateBits compares against the last visible word. A creature
+// can enter combat and die in one hit without ever showing IN_COMBAT.
+fn combat_baseline(
+    pending: &mut std::collections::BTreeSet<u64>,
+    guid: u64,
+    old: u32,
+    new: u32,
+) -> u32 {
+    use lyracore_shared::constants::unit_flags::IN_COMBAT;
+    if new == old | IN_COMBAT && old != new {
+        pending.insert(guid);
+        new
+    } else if pending.remove(&guid) {
+        old & !IN_COMBAT
+    } else {
+        old
+    }
+}
+
+pub(crate) fn send_combat_entry(ctx: &ReducerContext, guid: u64) {
+    let Some(unit) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .filter(|u| u.in_combat())
+    else {
+        return;
+    };
+    let flags = unit.unit_flags | super::aura::fields::held(ctx, &unit).flags;
+    let (opcode, body) = codec::build_unit_flags_values(guid, flags);
+    broadcast(ctx, guid, opcode, body, false);
 }
 
 // GiveLevel sets the class pools before stamina, intellect and aura bonuses.
