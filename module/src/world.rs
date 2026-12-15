@@ -1213,7 +1213,9 @@ fn apply_movement(
     let mover_guid = mover.guid;
     let map_id = mover.map_id;
     let fall_dmg = update_fall(ctx, &mover, old_flags, opcode.into(), movement);
-    crossing.explore(ctx, &mut mover);
+    let relocated = (x, y, z) != (old_x, old_y, old_z);
+    let progression = (mover.level, mover.xp);
+    crossing.explore(ctx, &mut mover, relocated);
     if mover.is_player() && (move_time_ms / 1000 != old_move_ms / 1000) {
         let area = crate::terrain::area_at(ctx, mover.map_id, mover.x, mover.y);
         if mover.dead {
@@ -1222,7 +1224,6 @@ fn apply_movement(
             crate::rest::check_rest_state(ctx, &mut mover, area.as_ref());
         }
     }
-    let relocated = (x, y, z) != (old_x, old_y, old_z);
     let check_environment = relocated
         || old_flags != mover.movement_flags
         || move_time_ms / 1000 != old_move_ms / 1000
@@ -1253,7 +1254,7 @@ fn apply_movement(
     let mover = if spline_done
         || snapshot_needs_persist(
             opcode,
-            crossing.changed(),
+            crossing.changed() || progression != (mover.level, mover.xp),
             mover.movement_flags != old_flags,
             in_void
                 || rose
