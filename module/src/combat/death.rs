@@ -240,7 +240,11 @@ fn kill_creature_with_attribution(
         if !guardian {
             crate::spell::break_channel(ctx, target_guid);
             crate::spell::remove_auras_on_death(ctx, target_guid);
-            if !pet_corpse {
+            // Totem::UnSummon plays the animation while viewers still hold
+            // the unit. The common teardown below deletes it after that packet.
+            if !pet_corpse
+                && crate::creatures::eventai::mobility::totem_slot(ctx, target_guid).is_none()
+            {
                 crate::WorldEntity::delete(ctx, target_guid);
             }
         }

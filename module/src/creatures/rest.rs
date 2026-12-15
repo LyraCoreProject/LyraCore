@@ -149,6 +149,13 @@ pub(crate) fn settle_at_spawn(ctx: &ReducerContext, creature: &WorldEntity) {
             CastOrigin::Unseen,
         );
     }
+    // Totem::Summon adds the unit to the map, plays its spawn animation,
+    // then casts the passive, including on an immediate replacement.
+    if creature.owner_guid != 0
+        && super::eventai::mobility::totem_slot(ctx, creature.guid).is_some()
+    {
+        crate::native::object::spawn_anim(ctx, creature.guid);
+    }
     if template.totem_spell_id != 0 {
         super::totem::activate(ctx, creature, &template);
     }

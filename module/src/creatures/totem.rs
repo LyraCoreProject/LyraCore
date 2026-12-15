@@ -192,10 +192,10 @@ pub(super) fn position(
     let mut occupy = |x: f32, y: f32, radius: f32| {
         let (dx, dy) = (x - at.x, y - at.y);
         let d = dx.hypot(dy);
-        if (distance..=outer).contains(&d) {
-            let offset = dy.atan2(dx) - angle;
+        if (distance..outer).contains(&d) {
+            let offset = occupied_angle(dx, dy, angle);
             let half = (distance / (d + radius + size)).acos();
-            used.push((offset.sin().atan2(offset.cos()), half));
+            used.push((offset, half));
         }
     };
     for other in
@@ -260,6 +260,13 @@ fn totem_height(owner: f32, ground: f32) -> f32 {
     }
 }
 
+// NearUsedPosDo calls Geometry::GetAngle(center, other), which subtracts
+// the second point from the first. NormalizeOrientation returns a positive
+// angle, so CheckOriginal compares only the first positive-sector obstacle.
+fn occupied_angle(dx: f32, dy: f32, angle: f32) -> f32 {
+    ((-dy).atan2(-dx) - angle).rem_euclid(std::f32::consts::TAU)
+}
+
 // ObjectPosSelector checks the requested direction, prefers the empty side of
 // a one-sided obstruction, then checks angular gaps and line of sight.
 fn free_angle(used: &mut [(f32, f32)], step: f32, visible: impl Fn(f32) -> bool) -> f32 {
@@ -267,26 +274,22 @@ fn free_angle(used: &mut [(f32, f32)], step: f32, visible: impl Fn(f32) -> bool)
     let clear = |offset: f32, used: &[(f32, f32)]| {
         used.iter().all(|&(center, half)| {
             let delta = (center - offset).abs();
-            delta.min(TAU - delta) + f32::EPSILON >= half
+            delta.min((TAU - delta).abs()) + f32::EPSILON >= half
         })
     };
-    let original_free = clear(0.0, used);
+    used.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let original_free = used.first().is_none_or(|&(center, half)| center >= half);
     if original_free && visible(0.0) {
         return 0.0;
     }
-    used.sort_by(|a, b| a.0.abs().total_cmp(&b.0.abs()));
     if let Some(&(center, half)) = used.first() {
-        let sign = if center < 0.0 { 1.0 } else { -1.0 };
-        let offset = center + sign * half;
-        if used.iter().all(|&(a, _)| (a < 0.0) == (center < 0.0))
-            && clear(offset, used)
-            && visible(offset)
-        {
+        let offset = center - half;
+        if clear(offset, used) && visible(offset) {
             return offset;
         }
     }
     for &(center, half) in used.iter() {
-        let offset = center + half.copysign(center);
+        let offset = center + half;
         if offset.abs() <= PI && clear(offset, used) && visible(offset) {
             return offset;
         }
@@ -408,6 +411,9 @@ mod tests {
 
     #[test]
     fn totems_avoid_occupied_or_occluded_points_and_correct_only_heights_over_five_yards() {
+        // A creature three yards east does not displace Stoneclaw to the south.
+        let east = super::occupied_angle(3.0, 0.0, -std::f32::consts::FRAC_PI_4);
+        assert_eq!(free_angle(&mut [(east, 1.019)], 0.5, |_| true), 0.0);
         assert_eq!(free_angle(&mut [], 0.5, |_| true), 0.0);
         assert_eq!(free_angle(&mut [(0.0, 0.5)], 0.5, |_| true), -0.5);
         assert_eq!(free_angle(&mut [], 0.5, |a| a < 0.0), -0.5);
