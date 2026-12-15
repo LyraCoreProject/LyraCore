@@ -13,6 +13,7 @@ use lyracore_test_support::{ReducerConnection, Standalone};
 use super::buy_in_slot::request;
 use super::{enter, fixture};
 
+const TIMED_BUFF: u32 = 12521;
 const QUEST: u32 = 5_091_300;
 const ALLY_BUFF: u32 = 5_091_301;
 const SELF_BUFF: u32 = 5_091_302;
@@ -103,6 +104,10 @@ fn spell(shard: &Standalone, spell_id: u32, effects: &[(u8, u8, u32)]) {
             ("school_mask", &1),
             ("range_yd", &30),
             ("duration_ms", &60_000),
+            (
+                "cast_time_ms",
+                &if spell_id == TIMED_BUFF { 1000 } else { 0 },
+            ),
             ("spell_level", &1),
             ("visual_id", &1),
         ],
@@ -499,5 +504,34 @@ fn hex_of_weakness_reward_opens_shadow_at_the_priests_level_cap() {
             .any(|fields| fields.get(&748) == Some(&78)
                 && fields.get(&749) == Some(&(50 | 50 << 16))),
         "{updates:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_timed_triggered_reward_waits_for_its_cast_timer() {
+    let mut stage = stage("quest-reward-timer", 0, TIMED_BUFF);
+    buff(&stage.shard, TIMED_BUFF, T_SELF);
+    let mut packets = turn_in(&mut stage);
+    for _ in 0..19 {
+        stage
+            .connection
+            .call("debug_advance_virtual_clock", serde_json::json!([50_000]))
+            .unwrap();
+    }
+    packets.extend(super::buy_in_slot::delivered(&mut stage.connection));
+    assert!(packets.iter().all(|p| p.0 != SMSG_SPELL_GO));
+    assert!(aura_casters(&stage.shard, stage.character, TIMED_BUFF).is_empty());
+    stage
+        .connection
+        .call("debug_advance_virtual_clock", serde_json::json!([50_000]))
+        .unwrap();
+    let packets = super::buy_in_slot::delivered_while(&mut stage.connection, vec![], |p| {
+        p.iter().all(|p| p.0 != SMSG_SPELL_GO)
+    });
+    assert_eq!(packets.iter().filter(|p| p.0 == SMSG_SPELL_GO).count(), 1);
+    assert_eq!(
+        aura_casters(&stage.shard, stage.character, TIMED_BUFF),
+        [stage.character.to_string()]
     );
 }
