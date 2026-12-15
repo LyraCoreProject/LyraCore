@@ -2896,3 +2896,8 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 path = "module/tests/trained_passives.rs"
 function = "player_pool_auras_scale_the_flat_bonus_and_preserve_the_injured_fraction"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/threat_victim_margin.rs"
+function = "direct_threat_does_not_restore_a_dead_caster_to_the_threat_list_at_impact"
+rung = "durable_module"

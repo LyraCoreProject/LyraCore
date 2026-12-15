@@ -921,3 +921,37 @@ fn a_creature_turns_from_a_victim_immune_to_its_melee_to_a_free_source() {
         "the immunity ends and the margin returns"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn direct_threat_does_not_restore_a_dead_caster_to_the_threat_list_at_impact() {
+    use lyracore_shared::spell::taxonomy::E_THREAT;
+    let fight = Fight::start("threat-dead-caster", 10.0);
+    fight.make_wolves_hostile(&[&fight.wolf]);
+    fight.insert_taunt_aura(MOCKING_BLOW, T_TARGET_ENEMY);
+    fight.shard.assert_sql(&format!("UPDATE game_spell_effect SET kind = {E_THREAT}, p_1 = 0, base_points = 500 WHERE spell_id = {MOCKING_BLOW}"));
+    fight.shard.assert_sql(&format!(
+        "UPDATE game_spell SET speed_yps = 20.0 WHERE spell_id = {MOCKING_BLOW}"
+    ));
+    fight.shard.assert_call(
+        "debug_force_cast_at",
+        &[CHALLENGER, &MOCKING_BLOW.to_string(), &fight.wolf],
+    );
+    let pending = || {
+        fight.row(&format!(
+            "SELECT scheduled_id FROM game_pending_spell_impact WHERE spell_id = {MOCKING_BLOW}"
+        ))
+    };
+    assert_eq!(pending().len(), 1);
+    fight
+        .shard
+        .assert_call("debug_set_health", &[CHALLENGER, "0"]);
+    assert_eq!(
+        pending().len(),
+        1,
+        "death leaves launched missiles in flight"
+    );
+    fight.advance("25");
+    assert!(pending().is_empty());
+    assert!(fight.row(&format!("SELECT threat FROM game_threat WHERE creature_guid = {} AND source_guid = {CHALLENGER} AND threat > 0",fight.wolf)).is_empty());
+}
