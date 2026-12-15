@@ -200,9 +200,10 @@ pub(in crate::spell::cast) fn destination(
                 _ => return Some(None),
             };
             let mut at = location(ctx, &unit, 0, SummonDespawn::WithCorpse);
-            if e.radius_yd > 0.0 {
-                offset(ctx, &unit, &mut at, turns, e.radius_yd);
-            }
+            // MovePositionToFirstCollision aims one collision height above
+            // the destination. A known floor projects the endpoint back down.
+            let height = crate::combat::reach::collision_height(ctx, &unit);
+            offset(ctx, &unit, &mut at, turns, e.radius_yd, Some(height));
             (at.x, at.y, at.z)
         }
     };
@@ -213,6 +214,7 @@ fn directional_endpoint(
     start: Point,
     angle: f32,
     radius: f32,
+    rise: f32,
     deck: Option<crate::transport::timetable::Pose>,
     route: impl FnOnce(Point) -> Option<Point>,
 ) -> Point {
@@ -226,7 +228,11 @@ fn directional_endpoint(
         return (x, y, z);
     }
     let (sin, cos) = angle.sin_cos();
-    route((x + radius * cos, y + radius * sin, z)).unwrap_or(start)
+    let goal = (x + radius * cos, y + radius * sin, z + rise);
+    if radius == 0.0 {
+        return goal;
+    }
+    route(goal).unwrap_or(start)
 }
 
 fn offset(
@@ -235,26 +241,37 @@ fn offset(
     at: &mut SummonLocation,
     turns: i8,
     radius: f32,
+    collision_height: Option<f32>,
 ) {
     let angle = at.orientation + f32::from(turns) * FRAC_PI_4;
     let start = (at.x, at.y, at.z);
     let deck = crate::transport::passenger_frame(ctx, unit);
-    let (x, y, z) = directional_endpoint(start, angle, radius, deck, |destination| {
-        crate::nav::route_path(ctx, unit.map_id, unit.instance_id, start, destination, 0.0)
-            .points
-            .last()
-            .copied()
-    });
+    let (x, y, z) = directional_endpoint(
+        start,
+        angle,
+        radius,
+        collision_height.unwrap_or_default(),
+        deck,
+        |destination| {
+            crate::nav::route_path(ctx, unit.map_id, unit.instance_id, start, destination, 0.0)
+                .points
+                .last()
+                .copied()
+        },
+    );
     let ground = |x, y, z| {
         if deck.is_some() {
             z
-        } else {
+        } else if collision_height.is_none() {
             crate::terrain::snap_z(ctx, unit.map_id, unit.instance_id, x, y, z)
+        } else {
+            crate::terrain::walking_z(ctx, unit.map_id, unit.instance_id, x, y, start.2, z)
         }
     };
     let z = ground(x, y, z);
-    let from = [at.x, at.y, at.z + 1.0];
-    let to = [x, y, z + 1.0];
+    let probe = collision_height.unwrap_or(1.0);
+    let from = [at.x, at.y, at.z + probe];
+    let to = [x, y, z + probe];
     if let Some(hit) = crate::vmap::collision_ray(ctx, unit.map_id, unit.instance_id, from, to) {
         let distance = (hit[0] - at.x).hypot(hit[1] - at.y);
         if distance <= 1.0 {
@@ -272,13 +289,13 @@ fn offset(
 #[test]
 fn directional_summons_take_partial_paths_and_preserve_deck_offsets() {
     let start = (100.0, 202.0, 32.0);
-    let partial = directional_endpoint(start, 0.0, 10.0, None, |dest| {
-        assert_eq!(dest, (110.0, 202.0, 32.0));
+    let partial = directional_endpoint(start, 0.0, 10.0, 2.0, None, |dest| {
+        assert_eq!(dest, (110.0, 202.0, 34.0));
         Some((104.0, 203.0, 33.0))
     });
     assert_eq!(partial, (104.0, 203.0, 33.0));
     assert_eq!(
-        directional_endpoint(start, 0.0, 10.0, None, |_| None),
+        directional_endpoint(start, 0.0, 10.0, 2.0, None, |_| None),
         start
     );
     let deck = crate::transport::timetable::Pose {
@@ -286,7 +303,14 @@ fn directional_summons_take_partial_paths_and_preserve_deck_offsets() {
         position: [100.0, 200.0, 30.0],
         orientation: std::f32::consts::FRAC_PI_2,
     };
-    let end = directional_endpoint(start, deck.orientation, 5.0, Some(deck), |_| unreachable!());
+    let end = directional_endpoint(
+        start,
+        deck.orientation,
+        5.0,
+        2.0,
+        Some(deck),
+        |_| unreachable!(),
+    );
     assert_eq!(end, (100.0, 207.0, 32.0));
 }
 
@@ -397,7 +421,7 @@ pub(super) fn place(
                 (at.x, at.y, at.z) = (x, y, z);
             }
             if let Some(turns) = turns {
-                offset(ctx, &unit, &mut at, turns, effect.radius_yd);
+                offset(ctx, &unit, &mut at, turns, effect.radius_yd, None);
             }
             // Summon Blizzard launches at the selected unit with encounter credit
             // retained by the parent caster.
@@ -489,6 +513,7 @@ pub(super) fn place(
                             &mut spawn,
                             0,
                             ctx.rng().gen_range(0.0..=effect.radius_yd),
+                            None,
                         );
                         spawn.orientation = facing;
                     }
@@ -749,7 +774,7 @@ pub(super) fn mana_fiends(ctx: &ReducerContext, caster: u64) {
     };
     for (id, turns) in FIENDS {
         let mut at = location(ctx, &unit, 0, SummonDespawn::WithCorpse);
-        offset(ctx, &unit, &mut at, turns, 10.0);
+        offset(ctx, &unit, &mut at, turns, 10.0, None);
         let mut request = super::CastRequest::new(caster, id, unit.level as u8, caster);
         request.dest = Some((at.x, at.y, at.z));
         if let Err(err) = super::cast_trigger_request(ctx, &request) {
