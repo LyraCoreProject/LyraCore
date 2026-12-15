@@ -2774,3 +2774,15 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 path = "module/tests/spell_damage_done.rs"
 function = "lay_on_hands_uses_caster_health_and_only_percentage_healing_bonuses"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Owned totems calculate spell damage and healing with their own bonuses. Healing Stream and Searing Totem should use the owner’s bonuses while retaining the totem as caster."
+path = "module/src/spell/bonuses.rs"
+symbol = "spell_damage_done_float"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellCaster.cpp"
+
+[[known_gaps]]
+description = "Direct and periodic healing omit the spell family modifiers applied after the caster’s percentage bonuses. Force of Will affects the heal of Holy Nova 23458."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_heal"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellCaster.cpp"
