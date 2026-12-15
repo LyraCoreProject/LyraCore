@@ -1,5 +1,7 @@
 # First replay of 100 GameObjects
 
+See [current results](results.tsv) and the [event and summon binding review](bindings.md). The ledger is provisional until all 100 rows have a final disposition.
+
 Core stays at `982657f51b653dde65bbcadd2e6c515fc645ffd7`. The [case order](cases.tsv) and [case definitions](contexts.jsonl) bind each action to a patch 10 template before recording. Each line includes the lowest eligible spawn GUID when present, plus applicable lock, loot or offer rows. Spawn coordinates identify source evidence. Isolated tests move templates into reach. A spawn-specific action still requires its actual script and context.
 
 ## Draw
