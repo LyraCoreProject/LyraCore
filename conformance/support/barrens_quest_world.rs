@@ -15,7 +15,7 @@ pub const STATEMENTS: &[&str] = &[
     "INSERT INTO game_quest_cast_objective (id,quest_entry,obj_index,spell_id) VALUES (877,877,0,5206)",
     "INSERT INTO game_creature_quest (id,creature_entry,quest_entry,role) VALUES (870,3448,870,0),(871,3448,870,1),(877,3448,877,0),(878,3448,877,1)",
     "DELETE FROM game_faction WHERE faction_id = 81",
-    "INSERT INTO game_faction (faction_id,reputation_index,base_standing) VALUES (81,16,0)",
+    super::faction_world::THUNDER_BLUFF,
     "DELETE FROM game_creature_level_stats WHERE entry = 3448",
     "DELETE FROM game_creature_defense WHERE entry = 3448",
     "DELETE FROM game_creature_display WHERE entry = 3448",

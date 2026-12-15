@@ -950,10 +950,7 @@ fn seed_quest_transaction_world(
     seed_transaction_world(shard, scenario)?;
     seed_quest_world(shard, scenario)?;
     shard.assert_sql("DELETE FROM game_faction WHERE faction_id = 72");
-    shard.insert_row(
-        "game_faction",
-        &[("faction_id", &72), ("reputation_index", &19)],
-    );
+    shard.assert_sql(super::faction_world::STORMWIND);
     Ok(())
 }
 

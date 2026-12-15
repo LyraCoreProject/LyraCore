@@ -42,6 +42,7 @@ const SMSG_LOG_XPGAIN: u16 = 0x1D0;
 const SMSG_LEVELUP_INFO: u16 = 0x1D4;
 const SMSG_QUESTGIVER_QUEST_COMPLETE: u16 = 0x191;
 const SMSG_QUESTGIVER_QUEST_FAILED: u16 = 0x192;
+const SMSG_SET_FACTION_VISIBLE: u16 = 0x123;
 const SMSG_SET_FACTION_STANDING: u16 = 0x124;
 const CMSG_GOSSIP_HELLO: u32 = 0x17B;
 const SMSG_INVENTORY_CHANGE_FAILURE: u16 = 0x112;
@@ -607,10 +608,7 @@ fn reputation_is_announced_before_the_xp_gain() {
     shard.assert_sql(&format!(
         "DELETE FROM game_faction WHERE faction_id = {FACTION}"
     ));
-    shard.insert_row(
-        "game_faction",
-        &[("faction_id", &FACTION), ("reputation_index", &19)],
-    );
+    shard.assert_sql(super::faction_world::STORMWIND);
     shard.assert_sql(&format!(
         "UPDATE game_quest_template SET rew_rep_faction_1 = {FACTION}, rew_rep_value_1 = 25 WHERE entry = {QUEST}"
     ));
@@ -625,6 +623,8 @@ fn reputation_is_announced_before_the_xp_gain() {
     );
 
     let mut announced = opcodes(&replies);
+    // Stormwind is already visible to a Human. Only the standing changes on turn-in.
+    assert!(!announced.contains(&SMSG_SET_FACTION_VISIBLE));
     announced.retain(|opcode| [SMSG_SET_FACTION_STANDING, SMSG_LOG_XPGAIN].contains(opcode));
     assert_eq!(announced, [SMSG_SET_FACTION_STANDING, SMSG_LOG_XPGAIN]);
 }
