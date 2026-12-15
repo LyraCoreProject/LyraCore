@@ -502,7 +502,7 @@ fn pet_spells(ctx: &ReducerContext, pet: &crate::WorldEntity) -> Packet {
         .flatten();
     // A charmed creature is no vmangos `Pet`, so it learns no family passives.
     let bar = if charm.is_none() {
-        bar.with_passives(crate::creatures::pet_training::family_passives(ctx, pet))
+        crate::creatures::pet_training::visible_bar(ctx, pet, bar)
     } else {
         bar
     };
@@ -741,7 +741,9 @@ pub(super) fn replay_of(ctx: &ReducerContext, entity: &crate::WorldEntity) -> Op
     if entity.owner_guid == 0 {
         return None;
     }
+    // Totems are PLAYER_CONTROLLED too, but never have a CharmInfo bar.
     if crate::spell::charm::is_character_charm(entity) {
+        crate::spell::charm::held(ctx, entity.guid)?;
         return Some(PetReplay {
             guid: entity.guid,
             owner: entity.owner_guid,

@@ -105,7 +105,8 @@ pub(super) fn flag_create(
         rotation_3: 0.0,
         animation_progress: None,
         art_kit: 0,
-        size: 1.0,
+        size: template.size,
+        ..Default::default()
     };
     Some(codec::build_duel_flag(
         &flag,

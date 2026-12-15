@@ -584,6 +584,7 @@ fn world_object_creates(cases: &mut Vec<(String, Packet)>) {
     both_freshnesses(
         "transport",
         build_transport_create_object(&TransportView {
+            faction: 0,
             guid: 0x1FC0_0000_0002_B074,
             entry: 176_244,
             display_id: 3031,

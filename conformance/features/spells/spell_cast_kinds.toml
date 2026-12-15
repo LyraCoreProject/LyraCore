@@ -3402,12 +3402,6 @@ path = "module/tests/random_properties.rs"
 function = "secondary_creation_keeps_the_property_and_stores_at_most_one_stack"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Direct heals report only health gained in SMSG_SPELLHEALLOG and disappear on full-health targets. SpellCaster::DealHeal reports the full roll to players, credits a healing totem's owner and returns only the gain for threat."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_heal"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/SpellCaster.cpp"
-
 [[tests]]
 path = "module/tests/conformance/spell_fields.rs"
 function = "direct_heal_logs_the_whole_roll_on_partial_and_full_overheal"
@@ -3423,24 +3417,79 @@ path = "module/src/native/spell.rs"
 function = "a_totem_heal_names_its_owner_without_changing_the_cast"
 rung = "unit"
 
-[[known_gaps]]
-description = "Healing potions can trigger direct heal procs, while eligible triggered spells skip them. Carry Spell::prepareDataForTriggerSystem's decision to the heal on immediate and delayed hits. Mechanical repair uses DealHeal directly without ordinary healing procs or assist threat."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_heal"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
-
 [[tests]]
 path = "module/tests/item_cast.rs"
 function = "an_item_heal_logs_overheal_but_only_a_spell_heal_triggers_the_brooch"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "An injured target's periodic heal that rounds to zero loses its SMSG_PERIODICAURALOG. A positive direct heal that rounds to zero also loses its heal log. Distinguish a heal from an unrelated effect even when both report zero."
-path = "module/src/native/spell.rs"
-symbol = "periodic_log_outbound"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
-
 [[tests]]
 path = "module/src/native/spell.rs"
 function = "zero_rolls_keep_their_direct_and_periodic_heal_packets"
 rung = "unit"
+
+[[known_gaps]]
+description = "Generated minion and totem destinations retain foot height when the collision path has no floor, unlike WorldObject::MovePositionToFirstCollision."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "launch_cast"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp"
+
+[[known_gaps]]
+description = "New demons and mini-pets spawn at the caster instead of the close point, omit the follow run rate and skip the mini-pet turn."
+path = "module/src/creatures/pet.rs"
+symbol = "summon_pet"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[known_gaps]]
+description = "A summoned pet lists its create spells before the family book without reproducing the shared spell map iteration order."
+path = "module/src/native/pet.rs"
+symbol = "pet_spells"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Pet.cpp"
+
+[[known_gaps]]
+description = "A player totem replays a charm bar and can cast before the spawn animation. Its creation fields and placement differ from Totem::Summon."
+path = "module/src/creatures/eventai/mobility.rs"
+symbol = "place_summon_entity"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Totem.cpp"
+
+[[known_gaps]]
+description = "A later source-location effect is missing from SPELL_GO and crowd control delays even a mixed trigger spell that the World classified as immediate, including Intimidating Shout."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "launch_cast"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
+
+[[known_gaps]]
+description = "Food and drink visual kits are deduplicated across the active effects of a meal such as Egg Nog. Unit::TriggerAuraHeartbeat visits every effect."
+path = "module/src/spell/delayed_script.rs"
+symbol = "heartbeat"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "intimidating_shout_keeps_its_source_and_fires_the_trigger_immediately"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/pet_training.rs"
+function = "felhunter_family_spells_share_the_bucket_of_devour_magic"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/cast_rules.rs"
+function = "egg_nog_plays_one_food_visual_per_holder_effect_each_heartbeat"
+rung = "durable_module"
+
+[[known_gaps]]
+description = "Killing a totem revokes its viewers before the despawn animation can reach them."
+path = "module/src/combat/death.rs"
+symbol = "kill_creature_with_attribution"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Totem.cpp"
+
+[[tests]]
+path = "module/src/native/visibility.rs"
+function = "stoneclaw_preserves_the_template_stats_after_taking_its_owners_level"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/cast_rules.rs"
+function = "intimidating_shout_names_the_source_and_fears_the_primary_before_the_next_batch"
+rung = "durable_module"

@@ -609,6 +609,14 @@ pub fn set_summon_creator(create: &mut ObjectCreate, creator: u64, spell: u32) {
     }
 }
 
+pub fn set_create_totem_stats(create: &mut ObjectCreate, stats: [u32; 5], base_health: u32) {
+    let fields = create.fields_mut();
+    for (index, value) in (idx::UNIT_STAT0..).zip(stats) {
+        fields.set_u32(index, value);
+    }
+    fields.set_u32(idx::UNIT_BASE_HEALTH, base_health);
+}
+
 pub fn set_create_defence_details(
     create: &mut ObjectCreate,
     base_health: u32,

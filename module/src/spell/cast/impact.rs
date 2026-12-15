@@ -33,17 +33,19 @@ pub(super) fn batches(
     use crate::game_creature_ai_spell_metadata;
     use lyracore_shared::spell::taxonomy::E_INTERRUPT;
     let hdr = &spell.header;
-    let mode = ctx
+    let metadata = ctx
         .db
         .game_creature_ai_spell_metadata()
         .spell_id()
-        .find(hdr.spell_id)
-        .map_or(0, |row| row.effect_delay);
-    let crowd_control = !hdr.channelled()
+        .find(hdr.spell_id);
+    // An imported zero is authoritative. Only spells without the source
+    // classification need the legacy crowd-control fallback.
+    let crowd_control = metadata.is_none()
+        && !hdr.channelled()
         && !spell.effects.iter().any(|e| e.kind == E_INTERRUPT)
         && crate::spell::stacking::dr_category(hdr, &spell.effects, false).is_some();
     batch_cast(
-        mode,
+        metadata.map_or(0, |row| row.effect_delay),
         crowd_control,
         triggered,
         lyracore_shared::guid::high(caster) == 0,

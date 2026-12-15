@@ -30,6 +30,7 @@ struct ClassLevelStats {
     strength: f32,
     attack_power: f32,
     ranged_attack_power: f32,
+    stamina: f32,
 }
 
 impl ClassLevelStats {
@@ -45,6 +46,7 @@ impl ClassLevelStats {
             }
         };
         Ok(Self {
+            stamina: positive_stat("stamina")?,
             strength: positive_stat("strength")?,
             attack_power: positive_stat("attack_power")?,
             ranged_attack_power: positive_stat("ranged_attack_power")?,
@@ -90,6 +92,7 @@ struct LevelStats {
     strength: u32,
     attack_power: u32,
     ranged_attack_power: u32,
+    stamina: u32,
 }
 
 fn derived_stats(template: &Row, base: &Row) -> Result<LevelStats> {
@@ -137,6 +140,7 @@ fn scaled_stats(template: &Row, base: &ClassLevelStats) -> Result<LevelStats> {
         base.strength,
         base.attack_power,
         base.ranged_attack_power,
+        base.stamina,
     ];
     anyhow::ensure!(
         result.iter().all(|n| n.is_finite() && *n < u32::MAX as f32),
@@ -156,6 +160,7 @@ fn scaled_stats(template: &Row, base: &ClassLevelStats) -> Result<LevelStats> {
         strength: result[10] as u32,
         attack_power: result[11] as u32,
         ranged_attack_power: result[12] as u32,
+        stamina: result[13] as u32,
     })
 }
 
@@ -404,6 +409,7 @@ fn level_stats(
                     agility: extrapolate(|s| s.agility, true, false),
                     base_health: extrapolate(|s| s.base_health, true, false),
                     base_mana: extrapolate(|s| s.base_mana, true, false),
+                    stamina: extrapolate(|s| s.stamina, true, false),
                     strength: extrapolate(|s| s.strength, true, false),
                     attack_power: extrapolate(|s| s.attack_power, true, false),
                     ranged_attack_power: extrapolate(|s| s.ranged_attack_power, true, false),
@@ -1282,6 +1288,7 @@ fn templates(
                 strength,
                 attack_power,
                 ranged_attack_power,
+                stamina,
             } = level_stats;
             levels.push(
                 crate::load::Row::new()
@@ -1300,7 +1307,8 @@ fn templates(
                     .with("base_mana", *base_mana)
                     .with("strength", *strength)
                     .with("attack_power", *attack_power)
-                    .with("ranged_attack_power", *ranged_attack_power),
+                    .with("ranged_attack_power", *ranged_attack_power)
+                    .with("stamina", *stamina),
             );
         }
         let first = stats.first().copied().unwrap_or_default();
@@ -4367,6 +4375,7 @@ pub(crate) mod tests {
                 ("strength", "10"),
                 ("attack_power", "11"),
                 ("ranged_attack_power", "12"),
+                ("stamina", "110"),
                 ("health", "101"),
                 ("melee_damage", "12.5"),
                 ("armor", "101"),
@@ -4403,6 +4412,7 @@ pub(crate) mod tests {
                 strength: 10,
                 attack_power: 11,
                 ranged_attack_power: 12,
+                stamina: 110,
             }
         );
         let zero = numbers(

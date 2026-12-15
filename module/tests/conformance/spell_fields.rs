@@ -249,6 +249,13 @@ fn summoned_trap_create_carries_caster_level_and_owner() {
         "game_gameobject_trap",
         &[("entry", &entry), ("spell_id", &SPELL)],
     );
+    let query = (entry as u32, String::new(), vec![0i32; 24], 35u32);
+    shard.assert_load_rows(
+        "gameobjects",
+        "game_gameobject_query",
+        "insert",
+        &spacetimedb::sats::bsatn::to_vec(&vec![query]).unwrap(),
+    );
     seed(&shard, &[(E_PLACE_TRAP, P_GAMEOBJECT_ENTRY, entry, 0)]);
     let level = shard.query_rows(&format!(
         "SELECT level FROM game_world_entity WHERE guid = {guid}"
@@ -265,7 +272,11 @@ fn summoned_trap_create_carries_caster_level_and_owner() {
         &mut connection,
         trap,
         true,
-        &[(22, u32::MAX, level), (6, u32::MAX, guid as u32)],
+        &[
+            (20, u32::MAX, 35),
+            (22, u32::MAX, level),
+            (6, u32::MAX, guid as u32),
+        ],
     );
 }
 

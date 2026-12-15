@@ -401,7 +401,10 @@ fn stoneclaw_names_the_summon_point_and_pulses_on_the_first_update() {
     ))[0];
     let mut target = 64u16.to_le_bytes().to_vec();
     for axis in ["x", "y", "z"] {
-        target.extend(at[axis].parse::<f32>().unwrap().to_le_bytes());
+        let value = at[axis].parse::<f32>().unwrap();
+        // No map geometry or display metadata in this fixture. The collision path
+        // ends one default collision height above the caster.
+        target.extend((if axis == "z" { value + 2.0 } else { value }).to_le_bytes());
     }
     let mut body = 6390u32.to_le_bytes().to_vec();
     body.extend(0u16.to_le_bytes());
@@ -412,11 +415,32 @@ fn stoneclaw_names_the_summon_point_and_pulses_on_the_first_update() {
             .any(|(op, b)| *op == 306 && b.ends_with(&target)),
         "{packets:?}"
     );
+    assert!(
+        !packets.iter().any(|p| p.0 == 377),
+        "totems have no charm bar: {packets:?}"
+    );
+    let spawn = packets.iter().position(|p| p.0 == 532).unwrap();
+    let execute = packets.iter().position(|p| p.0 == 588).unwrap();
+    assert!(spawn < execute, "{packets:?}");
     shard.assert_call("debug_advance_roll_batch", &["2"]);
     let totems=shard.query_rows(&format!("SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY} AND owner_guid = {guid}"));
     assert_eq!(totems.len(), 1);
     let totem = &totems[0]["guid"];
     assert_eq!(shard.query_rows(&format!("SELECT id FROM game_aura WHERE spell_id = 6393 AND caster_guid = {totem} AND target_guid = {totem}")).len(),1);
+    shard.assert_call("debug_kill_creature", &[&guid.to_string(), totem]);
+    let death = super::buy_in_slot::delivered_while(&mut connection, Vec::new(), |p| {
+        !p.iter().any(|p| p.0 == 533)
+    });
+    let animations: Vec<_> = death
+        .iter()
+        .filter(|p| p.0 == 533)
+        .map(|p| p.1.as_slice())
+        .collect();
+    assert_eq!(
+        animations,
+        [totem.parse::<u64>().unwrap().to_le_bytes().as_slice()],
+        "{death:?}"
+    );
 }
 
 #[test]
@@ -455,6 +479,159 @@ fn missing_equipment_reports_the_class_and_subclass_for_each_hand() {
         expected.extend(subclass.to_le_bytes());
         assert_eq!(request(&mut connection, 0x12e, cast), [(0x130, expected)]);
     }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn egg_nog_plays_one_food_visual_per_holder_effect_each_heartbeat() {
+    use lyracore_shared::spell::taxonomy::{A_MOD_REGEN, A_PERIODIC_TRIGGER};
+    let (shard, mut connection, guid, _) = stage("egg-nog-heartbeat");
+    let spell = 21149u32;
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &spell),
+            ("name", &"Egg Nog"),
+            ("duration_ms", &24000),
+            ("max_duration_ms", &24000),
+            ("aura_interrupt", &8192),
+            ("school_mask", &1),
+        ],
+    );
+    for (index, kind, period, child) in [
+        (0u8, A_MOD_REGEN, 5000, 0),
+        (1, A_PERIODIC_TRIGGER, 10000, 19705),
+    ] {
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(spell, index)),
+                ("spell_id", &spell),
+                ("effect_index", &index),
+                ("kind", &kind),
+                ("target", &T_SELF),
+                ("base_points", &17),
+                ("period_ms", &period),
+                ("trigger_spell", &child),
+            ],
+        );
+    }
+    shard.assert_call("debug_learn_spell", &[&guid.to_string(), "21149"]);
+    let mut body = spell.to_le_bytes().to_vec();
+    body.extend(0u16.to_le_bytes());
+    let packets = request(&mut connection, 0x12e, body);
+    assert!(packets.iter().any(|p| p.0 == 306), "{packets:?}");
+    let mut visual = guid.to_le_bytes().to_vec();
+    visual.extend(406u32.to_le_bytes());
+    for _ in 0..2 {
+        shard.assert_call("debug_advance_roll_batch", &["104"]);
+        let packets = super::buy_in_slot::delivered_while(&mut connection, Vec::new(), |p| {
+            p.iter().filter(|p| p.0 == 499).count() < 2
+        });
+        let kits: Vec<_> = packets
+            .iter()
+            .filter(|p| p.0 == 499)
+            .map(|p| &p.1)
+            .collect();
+        assert_eq!(kits, [&visual, &visual], "{packets:?}");
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn intimidating_shout_names_the_source_and_fears_the_primary_before_the_next_batch() {
+    use super::strike_collector::cast_request;
+    use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
+    use lyracore_shared::spell::taxonomy::{
+        A_CONTROL, CAST_FLAG_ALWAYS_HIT, E_TRIGGER, M_FEAR, P_MECHANIC, T_AREA_ENEMY_AT_CASTER,
+        T_TARGET_ENEMY,
+    };
+    let (shard, mut connection, guid, _) = stage("intimidating-shout");
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &[&guid.to_string(), &TEST_WOLF_ENTRY.to_string(), "2.0"],
+    );
+    let wolf = shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+        ))
+        .iter()
+        .map(|r| r["guid"].parse::<u64>().unwrap())
+        .max()
+        .unwrap();
+    for spell in [5246u32, 20511] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell),
+                ("name", &"Intimidating Shout"),
+                ("first_unit_target", &6u32),
+                ("school_mask", &1),
+                ("is_negative", &true),
+                ("visual_id", &1),
+                ("duration_ms", &8000),
+                ("max_duration_ms", &8000),
+                ("cast_flags", &CAST_FLAG_ALWAYS_HIT),
+            ],
+        );
+    }
+    shard.insert_row(
+        "game_creature_ai_spell_metadata",
+        &[
+            ("spell_id", &5246),
+            ("exclude_caster", &false),
+            ("aura_2", &7),
+            ("later_source", &true),
+            ("effect_delay", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(5246, 0)),
+            ("spell_id", &5246),
+            ("kind", &E_TRIGGER),
+            ("target", &T_TARGET_ENEMY),
+            ("trigger_spell", &20511),
+        ],
+    );
+    for (spell, index, target) in [
+        (5246u32, 1u8, T_AREA_ENEMY_AT_CASTER),
+        (20511, 0, T_TARGET_ENEMY),
+    ] {
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(spell, index)),
+                ("spell_id", &spell),
+                ("effect_index", &index),
+                ("kind", &A_CONTROL),
+                ("target", &target),
+                ("radius_yd", &8.0f32),
+                ("p_0_kind", &P_MECHANIC),
+                ("p_0", &M_FEAR),
+                ("p_1", &7),
+            ],
+        );
+    }
+    shard.assert_call("debug_learn_spell", &[&guid.to_string(), "5246"]);
+    let at = &shard.query_rows(&format!(
+        "SELECT x,y,z FROM game_world_entity WHERE guid = {guid}"
+    ))[0];
+    let mut suffix = 34u16.to_le_bytes().to_vec();
+    lyracore_protocol::codec::write_packed_guid_u64(&mut suffix, wolf);
+    for axis in ["x", "y", "z"] {
+        suffix.extend(at[axis].parse::<f32>().unwrap().to_le_bytes());
+    }
+    let packets = request(&mut connection, 0x12e, cast_request(5246, wolf));
+    assert!(
+        packets
+            .iter()
+            .any(|(op, body)| *op == 306 && body.ends_with(&suffix)),
+        "{packets:?}"
+    );
+    // No clock advance. Only the trigger hits the primary target.
+    assert_eq!(shard.query_rows(&format!("SELECT id FROM game_aura WHERE spell_id = 20511 AND caster_guid = {guid} AND target_guid = {wolf}")).len(),1,"{packets:?}");
 }
 
 #[test]

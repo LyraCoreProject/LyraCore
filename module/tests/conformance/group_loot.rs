@@ -706,13 +706,11 @@ fn a_departed_member_can_skin_only_after_the_timer_expires() {
     );
     uninvite(&mut stage.connection, second);
 
-    let mut refused = request(
+    let refused = super::loot_refusals::loot_replies(request(
         &mut second_connection,
         CMSG_LOOT,
         stage.corpse.to_le_bytes().into(),
-    );
-    // A nearby creature can move while the second connection waits for the refusal.
-    refused.retain(|(opcode, _)| *opcode != SMSG_MONSTER_MOVE);
+    ));
     assert_loot_error(&refused, stage.corpse, LOOT_ERROR_DIDNT_KILL);
 
     stage.shard.assert_sql(&format!(

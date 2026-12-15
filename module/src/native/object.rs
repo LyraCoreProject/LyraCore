@@ -39,6 +39,19 @@ pub(super) fn quest_active(ctx: &ReducerContext, viewer: u64, entry: u32) -> boo
     if template.type_id == go_type::QUESTGIVER {
         return crate::quest::object_offers_quest(ctx, viewer, entry);
     }
+    if template.type_id == go_type::GOOBER {
+        return match ctx
+            .db
+            .game_gameobject_query()
+            .entry()
+            .find(entry)
+            .and_then(|q| q.data.get(1).copied())
+        {
+            Some(-1) => true,
+            Some(id) if id > 0 => crate::quest::quest_is_incomplete(ctx, viewer, id as u32),
+            _ => false,
+        };
+    }
     let quest = ctx
         .db
         .game_gameobject_query()
@@ -110,6 +123,14 @@ pub(crate) fn text_menu(ctx: &ReducerContext, player: u64, object: u64, text: u3
     );
 }
 
+pub(super) fn template_query(
+    ctx: &ReducerContext,
+    entry: u32,
+) -> Option<crate::gameobject::GameObjectQuery> {
+    use crate::gameobject::game_gameobject_query;
+    ctx.db.game_gameobject_query().entry().find(entry)
+}
+
 pub(crate) fn view(
     ctx: &ReducerContext,
     object: &GameObject,
@@ -120,13 +141,18 @@ pub(crate) fn view(
         .entry()
         .find(object.template_entry)
         .ok_or("GameObject has no template")?;
+    let query = template_query(ctx, object.template_entry);
     let flags = interaction_flags(
         crate::encounter::dungeons::razorfen::gopher::visible_flags(
             object.template_entry,
             crate::encounter::dungeons::sunken_temple::hakkar::flags(
                 ctx,
                 object,
-                crate::gameobject::script::flags(ctx, object.guid, template.flags),
+                crate::gameobject::script::flags(
+                    ctx,
+                    object.guid,
+                    crate::gameobject::spawn_flags(ctx, object, &template, query.as_ref()),
+                ),
             ),
         ),
         crate::gameobject::razorfen_downs::locked(ctx, object)
@@ -146,9 +172,33 @@ pub(crate) fn view(
             _ => object.respawn_at_micros != 0,
         },
     );
+    // The gameplay template repacks data words. The query keeps the original
+    // faction and transport.pause/startOpen, even for runtime replacements.
+    let faction = lyracore_shared::battleground::alterac_beacon(object.template_entry)
+        .map_or_else(|| query.as_ref().map_or(0, |q| q.faction), |b| b.0);
+    let (creator_guid, caster_level) = crate::gameobject::script::spell_fields(ctx, object.guid);
+    let (state, flags, level) = if template.type_id == go_type::ELEVATOR {
+        let data = query.as_ref().map_or(&[][..], |q| q.data.as_slice());
+        let pause = data.first().map_or(template.data0, |&word| word as u32);
+        let start_open = data.get(1).map_or(template.data1 != 0, |&word| word != 0);
+        // GameObject::Create ORs GO_FLAG_TRANSPORT and GO_FLAG_NODESPAWN.
+        (
+            u8::from(!start_open),
+            flags | 0x08 | 0x20,
+            if caster_level != 0 {
+                caster_level
+            } else {
+                pause
+            },
+        )
+    } else {
+        (state, flags, caster_level)
+    };
     Ok(codec::GameObjectView {
         guid: crate::gameobject::script::client_id(ctx, object),
-        creator_guid: crate::gameobject::script::creator(ctx, object.guid),
+        creator_guid,
+        faction,
+        level,
         template_entry: object.template_entry,
         flags,
         x: object.x,
@@ -239,24 +289,72 @@ pub(crate) fn changed(ctx: &ReducerContext, old: &GameObject, object: &GameObjec
     if (!timer_changed && same_projection) || ctx.db.game_native_player().count() == 0 {
         return;
     }
-    let Ok(view) = view(ctx, object) else {
+    let Ok(view) = self::view(ctx, object) else {
         return;
     };
     if same_projection && view.type_id != go_type::GOOBER {
         return;
     }
-    use lyracore_shared::constants::go_type::{BUTTON, DOOR};
-    let state_only = matches!(view.type_id, DOOR | BUTTON)
-        && old.template_entry == object.template_entry
-        && projected(old).3 == projected(object).3;
-    let values = if state_only {
-        codec::build_door_state_values(&view)
-    } else {
-        codec::build_gameobject_values(&view)
-    };
-    let rotation = (!state_only).then(|| codec::build_gameobject_rotation_values(&view));
-    for packet in std::iter::once(values).chain(rotation) {
-        broadcast(ctx, object.guid, packet);
+    if old.template_entry == object.template_entry && projected(old).3 == projected(object).3 {
+        match view.type_id {
+            go_type::DOOR | go_type::BUTTON => {
+                return broadcast(ctx, object.guid, codec::build_door_state_values(&view))
+            }
+            go_type::CHEST | go_type::GOOBER => {
+                let Ok(previous) = self::view(ctx, old) else {
+                    return;
+                };
+                let delta = Activation {
+                    guid: object.guid,
+                    previous,
+                    view,
+                };
+                // Spell execution sends the loot window and execution log before
+                // the map flushes changed object fields.
+                if delta.view.type_id == go_type::CHEST && object.state == 1 {
+                    let mut pending = Some(delta);
+                    crate::pass::with_open(|pass| pass.chests.extend(pending.take()));
+                    if let Some(delta) = pending {
+                        delta.send(ctx);
+                    }
+                } else {
+                    delta.send(ctx);
+                }
+                return;
+            }
+            _ => {}
+        }
+    }
+    broadcast(ctx, object.guid, codec::build_gameobject_values(&view));
+    broadcast(
+        ctx,
+        object.guid,
+        codec::build_gameobject_rotation_values(&view),
+    );
+}
+
+pub(crate) struct Activation {
+    guid: u64,
+    previous: codec::GameObjectView,
+    view: codec::GameObjectView,
+}
+
+impl Activation {
+    pub(crate) fn send(self, ctx: &ReducerContext) {
+        use crate::aoi::{game_aoi_grant, GAME_OBJECT};
+        for grant in ctx
+            .db
+            .game_aoi_grant()
+            .by_subject()
+            .filter((GAME_OBJECT, self.guid))
+        {
+            let (opcode, body) = codec::build_gameobject_state_delta(
+                &self.previous,
+                &self.view,
+                grant.chest_active.unwrap_or(false),
+            );
+            super::send_raw_to_character(ctx, grant.viewer_guid, opcode, body);
+        }
     }
 }
 
