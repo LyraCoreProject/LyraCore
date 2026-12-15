@@ -565,6 +565,10 @@ pub(super) fn enter(ctx: &ReducerContext, guid: u64, entry: crate::character::Wo
         carried.character_guid().delete(guid);
     }
     if entry == crate::character::WorldEntry::Login {
+        // Movement and stats also publish presence. Only login ends a local absence.
+        if crate::peer::realm_shard(ctx).is_none() {
+            crate::group::leader_presence(ctx, guid, true);
+        }
         roster(ctx, guid, true);
     } else if let Some(old) = previous {
         let current = transfer_roster(ctx, guid);

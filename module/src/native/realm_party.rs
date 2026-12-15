@@ -364,14 +364,12 @@ pub struct PartyPresence {
 
 pub(super) fn presence(ctx: &ReducerContext, guid: u64, online: bool) {
     if realm_shard(ctx).is_none() {
-        group::leader_presence(ctx, guid, online);
         if !online {
+            group::leader_presence(ctx, guid, false);
             group::end_invitations(ctx, guid);
         }
-    } else {
-        if let Some(character) = facts(ctx, guid, online) {
-            super::fact_report::report_native(ctx, character, true);
-        }
+    } else if let Some(character) = facts(ctx, guid, online) {
+        super::fact_report::report_native(ctx, character, true);
     }
 }
 
