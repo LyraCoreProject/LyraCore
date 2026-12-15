@@ -63,13 +63,33 @@ pub(super) fn magic_miss_with_mechanic(
     binary_resistance: f32,
     mechanic_percent: i64,
 ) -> u32 {
+    magic_miss_with_modifiers(
+        caster_level,
+        target_level,
+        target_is_character,
+        binary_resistance,
+        mechanic_percent,
+        (0, 0),
+    )
+}
+
+pub(super) fn magic_miss_with_modifiers(
+    caster_level: u32,
+    target_level: u32,
+    target_is_character: bool,
+    binary_resistance: f32,
+    net_resist: i64,
+    (flat, pct): (i32, i32),
+) -> u32 {
     let difference = i64::from(target_level) - i64::from(caster_level);
     let hit = if difference < 3 {
         96 - difference
     } else {
         94 - (difference - 2) * if target_is_character { 7 } else { 11 }
     };
-    let hit = (hit.max(22) - mechanic_percent) as f32 * (1.0 - binary_resistance);
+    // The level floor precedes family modifiers. The cap follows binary resistance.
+    let hit = (hit.max(22) as f32 + flat as f32) * (100.0 + pct as f32) / 100.0;
+    let hit = (hit - net_resist as f32) * (1.0 - binary_resistance);
     10_000 - ((hit * 100.0) as u32).clamp(100, 9900)
 }
 

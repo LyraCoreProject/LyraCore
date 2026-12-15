@@ -3817,3 +3817,43 @@ rung = "unit"
 path = "module/tests/creature_assistance.rs"
 function = "a_spell_pull_brings_a_same_template_neighbour_within_ten_yards_after_one_and_a_half_seconds"
 rung = "durable_module"
+
+[[tests]]
+path = "module/src/modifiers/resistance.rs"
+function = "creature_resistance_uses_the_first_school_and_only_innate_vulnerabilities"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/control.rs"
+function = "mechanical_and_elemental_creatures_are_immune_to_poison_and_disease"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/control.rs"
+function = "a_mechanical_creature_refuses_heals_periodic_heals_and_leeches_only"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/control.rs"
+function = "a_template_immunity_flag_names_its_taunt_stat_and_cast_speed_effects"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/control.rs"
+function = "a_template_immunity_flag_names_a_curse_disease_or_poison_and_no_other_dispel_type"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/rolls.rs"
+function = "creature_level_resistance_is_separate_from_gear_and_binary_resistance"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "a_threat_target_must_be_attackable_in_spell_range_and_match_its_power_and_kind"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "a_friend_missing_an_aura_or_under_control_is_a_fighting_unit_that_is_not_hostile"
+rung = "unit"

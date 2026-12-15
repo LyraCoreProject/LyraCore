@@ -124,6 +124,7 @@ fn skin(
     crate::skill::gain_skinning_skill(ctx, looter_guid, corpse.level, elite);
 
     corpse.skinned = true;
+    corpse.unit_flags &= !lyracore_shared::constants::unit_flags::SKINNABLE;
     let corpse = corpse.update(ctx);
     crate::encounter::dungeons::blackrock_spire::skinned(ctx, &corpse, &skinner);
     if window {

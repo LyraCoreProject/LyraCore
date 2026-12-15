@@ -1327,7 +1327,12 @@ fn templates(
                 .with("no_block", no_block)
                 .with("no_defense", no_defense)
                 .with("immune_to_area", immune_to_area)
-                .with("no_spell_defense", no_spell_defense),
+                .with("no_spell_defense", no_spell_defense)
+                .with("fire_res", row.number::<i32>("fire_res")?)
+                .with("nature_res", row.number::<i32>("nature_res")?)
+                .with("frost_res", row.number::<i32>("frost_res")?)
+                .with("shadow_res", row.number::<i32>("shadow_res")?)
+                .with("arcane_res", row.number::<i32>("arcane_res")?),
         );
         let (display, scale, display_rows) =
             template_displays(row, entry, &models, &scales, findings)?;
@@ -2660,7 +2665,7 @@ pub(crate) mod tests {
 
     pub(super) fn template_source() -> WorldSource {
         let connection = rusqlite::Connection::open_in_memory().unwrap();
-        let fields = "entry patch unit_class level_min level_max health_multiplier damage_multiplier armor_multiplier mana_multiplier damage_variance static_flags1 static_flags2 display_total_probability display_id1 display_probability1 display_scale1 display_id2 display_probability2 display_scale2 display_id3 display_probability3 display_scale3 display_id4 display_probability4 display_scale4 faction npc_flags type pet_family rank base_attack_time gold_min gold_max pickpocket_loot_id skinning_loot_id trainer_type trainer_class spawn_spell_id totem_spell_id immunity_flags mechanic_immune_mask school_immune_mask flags_extra call_for_help_range equipment_id civilian racial_leader pet_spell_list_id mount_display_id damage_school";
+        let fields = "entry patch unit_class level_min level_max health_multiplier damage_multiplier armor_multiplier mana_multiplier damage_variance static_flags1 static_flags2 display_total_probability display_id1 display_probability1 display_scale1 display_id2 display_probability2 display_scale2 display_id3 display_probability3 display_scale3 display_id4 display_probability4 display_scale4 faction npc_flags type pet_family rank base_attack_time gold_min gold_max pickpocket_loot_id skinning_loot_id trainer_type trainer_class spawn_spell_id totem_spell_id immunity_flags mechanic_immune_mask school_immune_mask flags_extra call_for_help_range equipment_id civilian racial_leader pet_spell_list_id mount_display_id damage_school fire_res nature_res frost_res shadow_res arcane_res";
         let columns = fields
             .split_whitespace()
             .map(|name| format!("{name} INTEGER DEFAULT 0"))
@@ -3997,12 +4002,13 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn creature_defense_flags_survive_import() {
+    fn creature_defense_flags_and_signed_school_resistances_survive_import() {
         let source = template_source();
         let connection = source.fixture_connection();
         connection
             .execute(
-                "UPDATE creature_template SET flags_extra = 20, static_flags1 = 49152",
+                "UPDATE creature_template SET flags_extra = 20, static_flags1 = 49152, \
+                 fire_res = -51, nature_res = 51, frost_res = 40, shadow_res = 17, arcane_res = 1000",
                 [],
             )
             .unwrap();
@@ -4018,7 +4024,7 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(
             crate::load::loaded_text(&loads, "game_creature_defense"),
-            ["entry=5090042,no_parry=true,no_block=true,no_defense=true,immune_to_area=false,no_spell_defense=true"]
+            ["entry=5090042,no_parry=true,no_block=true,no_defense=true,immune_to_area=false,no_spell_defense=true,fire_res=-51,nature_res=51,frost_res=40,shadow_res=17,arcane_res=1000"]
         );
     }
 
@@ -4042,7 +4048,7 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(
             crate::load::loaded_text(&loads, "game_creature_defense"),
-            ["entry=5090042,no_parry=false,no_block=false,no_defense=false,immune_to_area=true,no_spell_defense=false"]
+            ["entry=5090042,no_parry=false,no_block=false,no_defense=false,immune_to_area=true,no_spell_defense=false,fire_res=0,nature_res=0,frost_res=0,shadow_res=0,arcane_res=0"]
         );
         assert!(!findings.contains_key("creatures.template-behavior"));
     }

@@ -28,11 +28,12 @@ pub(super) fn body_money(ctx: &ReducerContext, entry: u32) -> u32 {
         .entry()
         .find(entry)
         .map_or(0, |template| {
-            super::scale_money_for_rank(
-                crate::combat::roll_money(ctx, template.money_min, template.money_max),
-                template.rank,
-            )
+            roll_body_money(&template, || ctx.random::<u32>())
         })
+}
+
+fn roll_body_money(template: &crate::CreatureTemplate, draw: impl FnOnce() -> u32) -> u32 {
+    super::money_in_range(template.money_min, template.money_max, draw)
 }
 
 /// vmangos `Creature::GenerateLootForBody` with no looter: rolls `creature`'s body loot and keeps
@@ -128,6 +129,23 @@ pub(crate) fn forget_wielded_loot(ctx: &ReducerContext, creature_guid: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn corpse_money_uses_template_bounds_at_every_rank_and_wide_ranges_roll_in_steps() {
+        let mut template = crate::CreatureTemplate::blank(1531, "Lost Soul");
+        template.money_min = 1;
+        template.money_max = 12;
+        for rank in 0..=4 {
+            template.rank = rank;
+            assert_eq!(roll_body_money(&template, || 0), 1);
+            assert_eq!(roll_body_money(&template, || 11), 12);
+        }
+        // World 7846, Teremus the Devourer.
+        template.money_min = 8283;
+        template.money_max = 41416;
+        assert_eq!(roll_body_money(&template, || 0), 8192);
+        assert_eq!(roll_body_money(&template, || 129), 41216);
+    }
 
     #[test]
     fn a_wielder_rerolls_only_a_body_without_items_or_money() {

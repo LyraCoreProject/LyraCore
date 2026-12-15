@@ -22,6 +22,17 @@ pub struct CreatureDefense {
     pub immune_to_area: bool,
     #[default(false)]
     pub no_spell_defense: bool,
+    // Signed create resistances. Holy is always zero in Creature::UpdateResistances.
+    #[default(0i32)]
+    pub fire_res: i32,
+    #[default(0i32)]
+    pub nature_res: i32,
+    #[default(0i32)]
+    pub frost_res: i32,
+    #[default(0i32)]
+    pub shadow_res: i32,
+    #[default(0i32)]
+    pub arcane_res: i32,
 }
 
 #[table(accessor = game_creature_level_stats, public, index(accessor = by_entry, btree(columns = [entry])))]

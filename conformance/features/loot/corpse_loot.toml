@@ -10,6 +10,8 @@ scenarios = ["corpse_loot", "loot_dig_rat"]
 deliberate_deviations = []
 prerequisites = ["Creature loot rows and item templates are imported."]
 tests = [
+    { path = "module/src/loot/tag.rs", function = "public_skinning_releases_a_tap_but_never_creates_one", rung = "unit" },
+    { path = "module/src/loot/wielded.rs", function = "corpse_money_uses_template_bounds_at_every_rank_and_wide_ranges_roll_in_steps", rung = "unit" },
     { path = "module/src/creatures/tick/lifecycle.rs", function = "skinning_opens_five_seconds_after_death_and_restarts_on_last_loot", rung = "unit" },
     { path = "module/tests/conformance/group_loot.rs", function = "a_departed_member_can_skin_only_after_the_timer_expires", rung = "durable_module" },
     # vmangos d9173eca LootHandler.cpp:300-334 HandleLootMoneyOpcode.

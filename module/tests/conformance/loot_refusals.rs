@@ -386,7 +386,14 @@ pub(super) fn teach_skinning(shard: &Standalone, character: u64) {
 }
 
 fn quest_drop_stage(name: &str, needs_jerky: bool) -> Stage {
+    quest_drop_stage_with_skin(name, needs_jerky, None)
+}
+
+fn quest_drop_stage_with_skin(name: &str, needs_jerky: bool, skin_chance: Option<u32>) -> Stage {
     let (shard, character, corpse) = spawn_wolf(name);
+    if let Some(chance) = skin_chance {
+        give_wolf_skinning_loot(&shard, chance);
+    }
     insert_jerky_quest(&shard);
     if needs_jerky {
         grant_jerky_quest(&shard, &[character]);
@@ -1059,12 +1066,21 @@ fn a_needer_whose_objective_completes_cannot_take_their_party_loot_copy() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_corpse_whose_only_drop_is_an_unneeded_quest_item_is_not_lootable_and_can_be_skinned() {
-    let stage = quest_drop_stage("loot-quest-item-unneeded", false);
+    let stage = quest_drop_stage_with_skin("loot-quest-item-unneeded", false, Some(10_000));
     assert_eq!(stage.loot_rows(), 0);
     assert!(!stage.corpse_flag_lootable());
 
     teach_skinning(&stage.shard, stage.character);
-    give_wolf_skinning_loot(&stage.shard, 10_000);
+    let skinnable = || {
+        let flags = stage.shard.query_rows(&format!(
+            "SELECT unit_flags FROM game_world_entity WHERE guid = {}",
+            stage.corpse
+        ))[0]["unit_flags"]
+            .parse::<u32>()
+            .unwrap();
+        flags & lyracore_shared::constants::unit_flags::SKINNABLE != 0
+    };
+    assert!(skinnable());
     // Dragonkin also use the template's skinning table.
     stage.shard.assert_sql(&format!(
         "UPDATE game_creature_template SET creature_type = 2 WHERE entry = {TEST_WOLF_ENTRY}"
@@ -1074,6 +1090,7 @@ fn a_corpse_whose_only_drop_is_an_unneeded_quest_item_is_not_lootable_and_can_be
         .assert_call("debug_skin_nearest", &[&stage.character.to_string()]);
 
     assert!(is_skinned(&stage));
+    assert!(!skinnable());
     assert_eq!(stage.carried(LIGHT_LEATHER), 1);
 }
 
@@ -1089,9 +1106,9 @@ fn is_skinned(stage: &Stage) -> bool {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn skinning_grants_a_quest_drop_only_to_a_needer() {
     for needs in [false, true] {
-        let stage = quest_drop_stage(&format!("loot-skin-quest-{needs}"), false);
+        let stage =
+            quest_drop_stage_with_skin(&format!("loot-skin-quest-{needs}"), false, Some(10_000));
         teach_skinning(&stage.shard, stage.character);
-        give_wolf_skinning_loot(&stage.shard, 10_000);
         stage.shard.assert_sql(&format!(
             "UPDATE game_skinning_loot SET quest_only = true WHERE id = {SKIN_LOOT_ID}"
         ));
@@ -1112,9 +1129,8 @@ fn skinning_grants_a_quest_drop_only_to_a_needer() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_beast_needs_a_populated_skinning_table_and_an_empty_roll_grants_nothing() {
-    let mut stage = quest_drop_stage("loot-skin-table", false);
+    let mut stage = quest_drop_stage_with_skin("loot-skin-table", false, Some(0));
     teach_skinning(&stage.shard, stage.character);
-    give_wolf_skinning_loot(&stage.shard, 0);
     for id in [0, SKIN_LOOT_ID + 1, SKIN_LOOT_ID] {
         stage.shard.assert_sql(&format!(
             "UPDATE game_creature_template SET skin_loot_id = {id} WHERE entry = {TEST_WOLF_ENTRY}"
