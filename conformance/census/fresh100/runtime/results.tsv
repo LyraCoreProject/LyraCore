@@ -15,7 +15,7 @@ draw	quest	result	cause	opcode	field	expected	actual	reference_source	note
 14	1137	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
 15	8513	mismatch	energy-timing	169	field_26 tick time	offer +166 ms (repeat +170 ms)	complete +500 ms	Objects/Player.cpp:2283,2317	80 energy arrives 166 ms early, beyond 100 ms
 16	638	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
-17	4117	mismatch	session-ended	401	turn_in.entry	4117	no receipt	Objects/Player.cpp:13178,14336	The session left the world on the reward choice. Stored rewarded is true but the receipt and clear never reached the client
+17	4117	mismatch	replacement-destroy	170	turn_in.original_object	destroy original giver	absent	Objects/Object.cpp:497-503	Corrected pack. Both captures remove the old object. Core creates the replacement and pays the reward but leaves the old object visible
 18	8929	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
 19	2781	mismatch	damage-order	592	death_0.order	before 501	after 501	Spells/Spell.cpp:1429,1456	Both references log damage before death. Core reports death first
 20	8323	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
@@ -24,3 +24,28 @@ draw	quest	result	cause	opcode	field	expected	actual	reference_source	note
 23	3803	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
 24	7787	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
 25	5064	pass	fixture-prose	397	offer.text	reference prose	different prose	-	Offer values, chest item, payment and reward match. Unrelated wander paths and item IDs mapped
+26	1799	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+27	1026	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
+28	8780	blocked	combat-branch	306	ambient casts	3 in first capture	5 in Core	Spells/Spell.cpp:1429	Interacting attackers vary between captures. Cannot establish a coherent legal target and damage history for all actors. Reward agrees
+29	8653	pass	tick-tolerance	169	field_26	80 at turn_in +55 or +73 ms	80 at complete +500 ms	Objects/Player.cpp:2283,2317	Adjacent windows. Inactive energy tick within 100 ms with no causal effect. Mapped item identity
+30	1795	mismatch	damage-order	592	death_0.order	before 501	after 501	Spells/Spell.cpp:1429,1456	Both references log damage before death. Core reports death first
+31	6066	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+32	5021	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+33	6070	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+34	738	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
+35	1484	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+36	5662	mismatch	reward-skill-slot	169	turn_in.skill 78	748 and 749	751 and 752	Objects/Player.cpp:5606,5615	Reward teaches the right rank in the wrong slot
+37	4145	mismatch	damage-order	592	death_0.order	before 501	after 501	Spells/Spell.cpp:1429,1456	Both references log damage before death. Core reports death first
+38	78	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+39	2752	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
+40	5646	mismatch	reward-skill-slot	169	turn_in.skill 78	748 and 749	751 and 752	Objects/Player.cpp:5606,5615	Reward teaches the right rank in the wrong slot
+41	336	mismatch	giver-movement	221	turn_in.flags	0	256	Movement/spline/MoveSplineInit.cpp:139	Both references move the giver over 3483 ms. Core uses 44 ms then destroys the giver in the 500 ms window
+42	1898	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+43	9132	mismatch	stack-merge-destroy	170	turn_in.guid	temporary item destruction after payment item	absent	Objects/Object.cpp:501	Both references destroy a temporary item on stacking the second reward. Core destroys only the payment item
+44	7676	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
+45	4483	mismatch	reward-reoffered	401	turn_in.entry	4483	397 instead	Objects/Player.cpp:13178,14336	The intended entry was collected and credited in its realized slot. Core keeps the quest, items and 300000 copper
+46	145	pass	fractional-reputation	292	standing	82 or 83	82	Objects/Player.cpp:6351	75 times 1.1 gives 82.5. Only standing 19 changes. Rate unchecked
+47	4904	mismatch	damage-order	592	road_21108.order	before 501	after 501	Spells/Spell.cpp:1429,1456	Both references log damage before death. Core reports death first
+48	287	mismatch	damage-order	592	death_0.order	before 501	after 501	Spells/Spell.cpp:1429,1456	Both references log damage before death. Core reports death first
+49	1718	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+50	4296	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
