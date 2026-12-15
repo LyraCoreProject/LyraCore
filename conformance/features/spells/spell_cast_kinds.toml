@@ -2894,3 +2894,8 @@ description = "A large flat gear contribution can round up or down when converte
 path = "module/src/modifiers/stats.rs"
 symbol = "stat_value"
 evidence = "module/tests/random_properties.rs"
+
+[[tests]]
+path = "module/src/modifiers/stats.rs"
+function = "unscaled_spirit_keeps_integer_precision_past_the_float_mantissa"
+rung = "unit"

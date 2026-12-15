@@ -114,12 +114,19 @@ fn flat_and_percent(
 // vmangos `Unit::GetTotalStatValue`: percent stat auras scale the base, gear and flat aura sum.
 fn stat_value(base: u32, gear: i32, auras: impl IntoIterator<Item = AuraAmount>, stat: u8) -> u32 {
     let (flat, factor) = flat_and_percent(gear, auras, stat);
-    ((i128::from(base) + flat) as f32 * factor.max(0.0)) as u32
+    let total = i128::from(base) + flat;
+    if factor == 1.0 {
+        return total.clamp(0, i128::from(u32::MAX)) as u32;
+    }
+    (total as f32 * factor.max(0.0)) as u32
 }
 
 // vmangos `ApplyStatPercentBuffMod`: the sheet's bonus field scales the flat bonus, not the base.
 fn sheet_bonus(gear: i32, auras: impl IntoIterator<Item = AuraAmount>, stat: u8) -> i32 {
     let (flat, factor) = flat_and_percent(gear, auras, stat);
+    if factor == 1.0 {
+        return flat.clamp(i128::from(i32::MIN), i128::from(i32::MAX)) as i32;
+    }
     (flat as f32 * factor) as i32
 }
 
@@ -174,6 +181,14 @@ mod tests {
             stacks: 1,
             p1: 0,
         }
+    }
+
+    #[test]
+    fn unscaled_spirit_keeps_integer_precision_past_the_float_mantissa() {
+        assert_eq!(stat_value(0, i32::MAX, [], STAT_SPI), i32::MAX as u32);
+        assert_eq!(stat_value(2, i32::MAX, [], STAT_SPI), 2_147_483_649);
+        assert_eq!(stat_value(u32::MAX, 1, [], STAT_SPI), u32::MAX);
+        assert_eq!(sheet_bonus(16_777_217, [], STAT_SPI), 16_777_217);
     }
 
     #[test]
