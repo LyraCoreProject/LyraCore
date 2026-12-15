@@ -615,6 +615,23 @@ pub fn build_skill_values(guid: u64, slot: u8, skill: SkillSlot) -> Option<(u16,
     }))
 }
 
+/// A training cast updates only the changed words of a skill alongside the fee.
+pub fn add_skill_change(
+    fields: &mut UpdateMaskValues,
+    slot: u8,
+    before: SkillSlot,
+    after: SkillSlot,
+) {
+    let Some(field) = skill_field(slot) else {
+        return;
+    };
+    for (offset, (old, new)) in (0..).zip(before.words().into_iter().zip(after.words())) {
+        if old != new {
+            fields.set_u32(field + offset, new);
+        }
+    }
+}
+
 pub(super) fn skill_field(slot: u8) -> Option<u16> {
     let slot = u16::from(slot);
     (slot < idx::SKILL_SLOTS).then_some(idx::PLAYER_SKILL_INFO_1_1 + slot * 3)

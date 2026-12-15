@@ -919,18 +919,21 @@ pub(crate) fn buy(
     if !cast_offer(ctx, &trainer, &buyer, spell_id, effects) {
         return Ok(Training::CastFailed);
     }
+    let old_money = buyer.money;
     buyer.money = buyer.money.saturating_sub(cost);
-    buyer.update(ctx);
-    match grant {
-        BuyGrant::Profession(line, cap) => {
-            crate::skill::learn_profession(ctx, caster_guid, line, cap as u16);
+    let buyer = buyer.update_unshown(ctx);
+    crate::native::book::trainer_purchase(ctx, &buyer, old_money, || {
+        match grant {
+            BuyGrant::Profession(line, cap) => {
+                crate::skill::learn_profession(ctx, caster_guid, line, cap as u16);
+            }
+            BuyGrant::Riding(tier) => crate::skill::learn_riding(ctx, caster_guid, tier as u16),
+            BuyGrant::Spell => {}
         }
-        BuyGrant::Riding(tier) => crate::skill::learn_riding(ctx, caster_guid, tier as u16),
-        BuyGrant::Spell => {}
-    }
-    for spell in learn_targets {
-        crate::spell::learn_from_effect(ctx, caster_guid, spell);
-    }
+        for spell in learn_targets {
+            crate::spell::learn_from_effect(ctx, caster_guid, spell);
+        }
+    });
     Ok(Training::Learned)
 }
 

@@ -635,11 +635,9 @@ fn grant_class_tab(ctx: &ReducerContext, entity: &WorldEntity, ability: &SkillAb
                     && row.flags & 0x10 != 0)
         });
     if allowed {
-        let rank = if line == skill_line::BEAST_MASTERY {
-            skill_cap_for_level(entity.level) as u16
-        } else {
-            1
-        };
+        // GetSkillRangeType gives class tabs a level range. All admitted
+        // tabs have SKILL_FLAG_ALWAYS_MAX_VALUE, including Warrior Fury.
+        let rank = skill_cap_for_level(entity.level) as u16;
         PlayerSkill::insert(
             ctx,
             PlayerSkill {
@@ -758,15 +756,14 @@ pub(crate) fn raise_combat_caps(ctx: &ReducerContext, guid: u64, new_level: u32)
     let cap = skill_cap_for_level(new_level) as u16;
     let skills = ctx.db.game_player_skill();
     for mut row in skills.by_character().filter(&guid).collect::<Vec<_>>() {
-        let tracks_level = is_combat_skill_line(row.skill_line)
-            || matches!(
-                row.skill_line,
-                skill_line::LOCKPICKING | skill_line::BEAST_MASTERY
-            );
-        if !tracks_level || row.max_rank == 1 {
+        let class_tab = learned_tabs(entity.class()).contains(&row.skill_line);
+        let tracks_level =
+            is_combat_skill_line(row.skill_line) || row.skill_line == skill_line::LOCKPICKING;
+        // Repair tabs saved with a mono rank by older Modules on login.
+        if !class_tab && (!tracks_level || row.max_rank == 1) {
             continue;
         }
-        let always_max = skill_always_maximized(ctx, &entity, row.skill_line);
+        let always_max = class_tab || skill_always_maximized(ctx, &entity, row.skill_line);
         if row.max_rank != cap || (always_max && row.current != cap) {
             row.max_rank = cap;
             if always_max {

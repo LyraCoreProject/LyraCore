@@ -1,6 +1,6 @@
 // The express route of `taxi_chains`: client build 5875 TaxiNodes 12, 5 and 71 and TaxiPath rows
-// 258 and 469, vmangos `taxi_path_transitions` (258, 469), and the cells under the route split
-// where the Golden Trace changes zone.
+// 258 and 469, vmangos `taxi_path_transitions` (258, 469), and map 0 cells crossed by the Catmull-Rom
+// spline, grouped by zone from the extracted grid maps and AreaTable.dbc.
 pub const STATEMENTS: &[&str] = &[
     // The Reference Server is a PvP Realm: the landing in contested Burning Steppes flags the
     // Character and casts Honorless Target.
@@ -29,7 +29,7 @@ pub const AREA_CELLS: &[(u32, &[(u16, u16)])] = &[
             (824, 546),
             (824, 545),
             (823, 545),
-            (823, 546),
+            (822, 545),
             (822, 546),
             (821, 546),
             (820, 546),
@@ -42,7 +42,7 @@ pub const AREA_CELLS: &[(u32, &[(u16, u16)])] = &[
             (816, 549),
             (815, 549),
             (815, 550),
-            (815, 551),
+            (814, 550),
             (814, 551),
             (814, 552),
             (813, 552),
@@ -50,7 +50,7 @@ pub const AREA_CELLS: &[(u32, &[(u16, u16)])] = &[
             (813, 554),
             (813, 555),
             (813, 556),
-            (812, 556),
+            (813, 557),
             (812, 557),
             (812, 558),
             (812, 559),
@@ -67,6 +67,7 @@ pub const AREA_CELLS: &[(u32, &[(u16, u16)])] = &[
         44,
         &[
             (809, 564),
+            (809, 565),
             (808, 565),
             (808, 566),
             (807, 566),
@@ -120,7 +121,7 @@ pub const AREA_CELLS: &[(u32, &[(u16, u16)])] = &[
             (782, 589),
             (782, 590),
             (781, 590),
-            (781, 589),
+            (780, 590),
             (780, 589),
             (779, 589),
             (778, 589),
@@ -136,7 +137,7 @@ pub const AREA_CELLS: &[(u32, &[(u16, u16)])] = &[
         46,
         &[
             (771, 589),
-            (770, 589),
+            (771, 588), // The 86 s zone check falls here, off the straight segment.
             (770, 588),
             (769, 588),
             (768, 588),
@@ -146,21 +147,22 @@ pub const AREA_CELLS: &[(u32, &[(u16, u16)])] = &[
             (764, 588),
             (763, 588),
             (762, 588),
-            (762, 589),
-            (761, 589),
+            (761, 588),
+            (760, 588),
             (760, 589),
             (759, 589),
             (758, 589),
             (758, 590),
             (757, 590),
-            (757, 591),
+            (756, 590),
             (756, 591),
-            (756, 592),
-            (756, 593),
+            (755, 591),
+            (755, 592),
             (755, 593),
+            (756, 593),
             (756, 594),
             (757, 594),
-            (758, 594),
+            (757, 595),
             (758, 595),
             (759, 595),
             (759, 596),

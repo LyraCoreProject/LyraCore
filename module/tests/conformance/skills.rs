@@ -771,9 +771,13 @@ fn battle_shout_opens_only_the_fury_tab() {
     }
     let mut connection = enter(&shard, guid);
     let _ = fields(&mut connection, guid);
+    shard.assert_call("debug_set_level", &[&guid.to_string(), "4"]);
     assert_eq!(stored_skill(&shard, guid, 256), None);
     shard.assert_call("debug_learn_spell", &[&guid.to_string(), "6673"]);
-    assert_eq!(skill(&fields(&mut connection, guid), 256), (1, 1, 0, 0));
-    assert_eq!(stored_skill(&shard, guid, 256), Some((1, 1)));
+    assert_eq!(skill(&fields(&mut connection, guid), 256), (20, 20, 0, 0));
+    assert_eq!(stored_skill(&shard, guid, 256), Some((20, 20)));
+    shard.assert_call("debug_set_level", &[&guid.to_string(), "5"]);
+    shard.assert_call("debug_reseed_skills", &[&guid.to_string()]);
+    assert_eq!(stored_skill(&shard, guid, 256), Some((25, 25)));
     assert_eq!(stored_skill(&shard, guid, 257), None);
 }

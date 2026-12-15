@@ -1614,31 +1614,7 @@
       "behavior": "taxi_chains",
       "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
       "scenario_sha256": "3a3ec26a461350836fff212d53d6d8e25d1be715f4a16bfa633ba250d0669de5",
-      "rule": [
-        {
-          "rule": "exact_field",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "reply",
-            "id": "flight"
-          },
-          "opcode": 221,
-          "field_path": [
-            "position",
-            "x"
-          ]
-        },
-        {
-          "rule": "missing_packet",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "spells"
-          },
-          "opcode": 311,
-          "field_path": []
-        }
-      ],
+      "rule": [],
       "data": [
         {
           "rule": "zone_world_state_catalogue",
@@ -2355,38 +2331,7 @@
       "behavior": "trainer_purchases",
       "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
       "scenario_sha256": "77273cf0ff804509e6e5ae8faf42bd87a9c2cc86e22c85b2cdacfb561dc639a7",
-      "rule": [
-        {
-          "rule": "field_shape",
-          "checkpoint": "buy_exact",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_757"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "checkpoint": "buy_exact",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_758"
-          ]
-        }
-      ],
+      "rule": [],
       "data": [
         {
           "rule": "container_order_433_order",

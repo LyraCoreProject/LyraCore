@@ -1,3 +1,4 @@
+use lyracore_protocol::codec::update_mask::{idx, UpdateMaskValues};
 use lyracore_protocol::{
     codec,
     messages::vanilla::{opcodes::ServerOpcodeMessage, SMSG_SUPERCEDED_SPELL},
@@ -200,6 +201,37 @@ fn changed_slots<'a>(
     })
 }
 
+thread_local! {
+    static TRAINING: std::cell::RefCell<Option<(u64, UpdateMaskValues)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// HandleTrainerBuySpellOpcode charges the buyer in the same update as the learning cast.
+/// Keep other characters' skill changes independent, including during dependent learns.
+pub(crate) fn trainer_purchase(
+    ctx: &ReducerContext,
+    buyer: &crate::WorldEntity,
+    old_money: u32,
+    teach: impl FnOnce(),
+) {
+    if !super::has_world_session(ctx, buyer.guid) {
+        return teach();
+    }
+    let mut fields = UpdateMaskValues::new();
+    if buyer.money != old_money {
+        fields.set_u32(idx::PLAYER_FIELD_COINAGE, buyer.money);
+    }
+    let previous = TRAINING.replace(Some((buyer.guid, fields)));
+    teach();
+    let (_, fields) = TRAINING.replace(previous).expect("training scope");
+    if !fields.is_empty() {
+        let (opcode, body) = codec::build_values_update_raw(buyer.guid, &fields);
+        super::send_raw_to_character(ctx, buyer.guid, opcode, body);
+    }
+    if buyer.money != old_money {
+        super::quest::money_changed(ctx, buyer.guid, old_money, buyer.money);
+    }
+}
+
 pub(crate) fn skill_changed(
     ctx: &ReducerContext,
     previous: Option<&PlayerSkill>,
@@ -232,14 +264,33 @@ pub(crate) fn skill_changed(
     }
     let before =
         codec::skill_slot_layout(character.class(), &stored.into_values().collect::<Vec<_>>());
+    let profession_changed = previous.is_none() != current.is_none()
+        && lyracore_shared::trainer::is_primary_profession_line(row.skill_line);
+    let training = TRAINING.with_borrow_mut(|pending| {
+        let Some((_, fields)) = pending
+            .as_mut()
+            .filter(|(guid, _)| *guid == row.character_guid)
+        else {
+            return false;
+        };
+        for (slot, skill) in changed_slots(&before, &after) {
+            let old = before.get(usize::from(slot)).copied().unwrap_or_default();
+            codec::add_skill_change(fields, slot, old, skill);
+        }
+        if profession_changed {
+            fields.set_u32(idx::PLAYER_CHARACTER_POINTS2, free_primary_professions);
+        }
+        true
+    });
+    if training {
+        return;
+    }
     for (slot, skill) in changed_slots(&before, &after) {
         if let Some((opcode, body)) = codec::build_skill_values(row.character_guid, slot, skill) {
             super::send_raw_to_character(ctx, row.character_guid, opcode, body);
         }
     }
-    if previous.is_none() != current.is_none()
-        && lyracore_shared::trainer::is_primary_profession_line(row.skill_line)
-    {
+    if profession_changed {
         let (opcode, body) = codec::build_free_primary_professions_values(
             row.character_guid,
             free_primary_professions,
@@ -291,6 +342,27 @@ mod cooldown_tests {
         assert_eq!(held.cooldown.as_millis(), 1);
         assert_eq!(held.category_cooldown.as_millis(), 1 << 31);
     }
+}
+
+#[test]
+fn buying_fury_with_exact_change_writes_the_new_skill_and_zero_coinage_together() {
+    let mut fields = UpdateMaskValues::new();
+    fields.set_u32(idx::PLAYER_FIELD_COINAGE, 0);
+    codec::add_skill_change(
+        &mut fields,
+        13,
+        codec::SkillSlot::default(),
+        codec::SkillSlot {
+            line: 256,
+            current: 20,
+            maximum: 20,
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        fields.iter().collect::<Vec<_>>(),
+        [(757, 256), (758, 0x0014_0014), (1176, 0)]
+    );
 }
 
 #[test]
