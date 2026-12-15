@@ -1466,6 +1466,43 @@ fn chain_jumps<K: PartialOrd>(
     chain
 }
 
+// EffectEnchantHeldItem selects each recipient's main hand, even for a totem pulse.
+fn enchant_held_item(
+    ctx: &ReducerContext,
+    e: &SpellEffect,
+    caster: u64,
+    recipient: u64,
+    duration_ms: u32,
+) {
+    if !ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(recipient)
+        .is_some_and(|unit| unit.is_player())
+    {
+        return;
+    }
+    let Some(item) = crate::items::item_in_slot(ctx, recipient, crate::items::equip_slot::MAINHAND)
+    else {
+        return;
+    };
+    let enchant_id = e.p0.max(0) as u32;
+    let existing = crate::items::temporary_enchant_id(ctx, item.guid);
+    if (existing != 0 && existing != enchant_id) || !crate::items::is_known_enchant(ctx, enchant_id)
+    {
+        return;
+    }
+    let duration = match (e.base_points, duration_ms) {
+        (0, 0) => 10_000,
+        (0, ms) => ms,
+        (seconds, _) => (seconds as u32).saturating_mul(1000),
+    };
+    crate::items::temporary_enchantment::enchant_from(
+        ctx, caster, &item, e.spell_id, enchant_id, duration,
+    );
+}
+
 fn enchant_item_temporarily(
     ctx: &ReducerContext,
     e: &SpellEffect,
@@ -2593,6 +2630,10 @@ pub(crate) fn apply_effect(
         EffectKind::Sanctuary => {
             crate::spell::sanctuary::apply(ctx, hdr, target_guid);
             EffectHit::target(79, target_guid)
+        }
+        EffectKind::EnchantHeldItem => {
+            enchant_held_item(ctx, e, immediate_caster, target_guid, hdr.duration_ms);
+            EffectHit::none()
         }
         EffectKind::EnchantItemTemporary => {
             enchant_item_temporarily(ctx, e, caster_guid, item_target, points);
