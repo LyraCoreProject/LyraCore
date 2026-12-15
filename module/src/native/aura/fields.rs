@@ -13,7 +13,6 @@ use spacetimedb::ReducerContext;
 
 const CONFUSED: u32 = 0x0040_0000;
 const FLEEING: u32 = 0x0080_0000;
-const SILENCED: u32 = 0x2000;
 const CREEP: u32 = 0x0200_0000;
 
 fn source(a: &Aura) -> i32 {
@@ -102,6 +101,8 @@ impl Fields {
             if spell.seal {
                 state |= 16;
             }
+            // Pacify and silence already live on the unit. Projecting them here
+            // would also change the previous snapshot and hide the flag change.
             match source(a) {
                 5 => flags |= CONFUSED,
                 7 => flags |= FLEEING,
@@ -114,10 +115,7 @@ impl Fields {
                     }
                 }
                 16 => bytes |= CREEP,
-                25 => flags |= unit_flags::PACIFIED,
-                27 => flags |= SILENCED,
                 39 if spell.purges => flags |= 0x8000_0000,
-                60 => flags |= unit_flags::PACIFIED | SILENCED,
                 61 => {
                     scale *=
                         1.0 + crate::modifiers::stacked_amount(a.amount, a.stacks) as f32 / 100.0
@@ -206,11 +204,23 @@ pub(super) fn relay(
     // Most ticks only refresh a holder. Avoid reading all the unit's spell
     // headers unless a changed effect can contribute to a visible field.
     let empathy = now.iter().any(super::super::health::is_empathy);
-    if !empathy && !changed.iter().any(|a| {
-        matches!(source(a), 5 | 7 | 12 | 16 | 18 | 25..=27 | 39 | 60 | 61 | 66..=68 | 92 | 93 | 95 | 100 | 120 | 121 | 170)
-            || (a.eff_kind == A_MOD_SPEED && a.eff_p0 == i32::from(SPEED_CAST))
-            || ctx.db.game_spell().spell_id().find(a.spell_id).is_some_and(|s| crate::spell::cast::is_seal(&s))
-    }) { return; }
+    if !empathy
+        && !changed.iter().any(|a| {
+            matches!(
+                source(a),
+                5 | 7 | 12 | 16 | 18 | 26 | 39 | 61 | 66
+                    ..=68 | 92 | 93 | 95 | 100 | 120 | 121 | 170
+            ) || (a.eff_kind == A_MOD_SPEED && a.eff_p0 == i32::from(SPEED_CAST))
+                || ctx
+                    .db
+                    .game_spell()
+                    .spell_id()
+                    .find(a.spell_id)
+                    .is_some_and(|s| crate::spell::cast::is_seal(&s))
+        })
+    {
+        return;
+    }
     let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
@@ -309,11 +319,17 @@ mod tests {
     }
 
     #[test]
-    fn pacify_silence_and_combined_controls_share_bits() {
-        let rows = [aura(A_CONTROL, 25), aura(A_FLAG, 27)];
-        assert_eq!(fields(&rows).flags, 0x22000);
-        assert_eq!(fields(&[aura(A_CONTROL, 60)]).flags, fields(&rows).flags);
-        assert_eq!(fields(&rows[1..]).flags, 0x2000);
+    fn held_prevention_auras_preserve_the_unit_flag_transition() {
+        for (source, bits) in [(25, 0x20000), (27, 0x2000), (60, 0x22000)] {
+            let held = fields(&[aura(A_FLAG, source)]);
+            let mut previous = crate::helpers::tests::entity(1, 0, 0, 0, 0);
+            previous.unit_flags = 0;
+            let mut current = previous.clone();
+            current.unit_flags = bits;
+            held.apply(&mut previous);
+            held.apply(&mut current);
+            assert_eq!((previous.unit_flags, current.unit_flags), (0, bits));
+        }
     }
 
     #[test]

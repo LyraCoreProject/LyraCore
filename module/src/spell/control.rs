@@ -2498,6 +2498,17 @@ mod tests {
     };
 
     #[test]
+    fn pacify_silence_and_combined_controls_share_bits() {
+        use super::prevention_flags;
+        assert_eq!(prevention_flags(25), 0x20000);
+        assert_eq!(prevention_flags(27), 0x2000);
+        assert_eq!(
+            prevention_flags(60),
+            prevention_flags(25) | prevention_flags(27)
+        );
+    }
+
+    #[test]
     fn only_a_world_port_adds_movement_to_leave_world_interrupts() {
         assert!(super::breaks_on_departure(2, true));
         assert!(!super::breaks_on_departure(2, false));
