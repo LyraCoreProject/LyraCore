@@ -1186,8 +1186,13 @@ fn verify_payment_at_the_death(
     kill_and_expect_rewards(ctx, left_after, A, &[A, B, E, F], &[], &[A, B, E, F])?;
     crate::group::remove_member(ctx, B, Left);
     expect_loot_tag_refusal(corpse_access_gate(ctx, B, left_after))?;
-    crate::loot::reach_corpse_to_skin(ctx, B, left_after)
-        .map(drop)
+    // Skinning is still private immediately after the kill.
+    expect_loot_tag_refusal(
+        crate::loot::reach_corpse_to_skin(ctx, B, left_after)
+            .map(drop)
+            .map_err(|refusal| refusal.as_tag().to_string()),
+    )?;
+    crate::loot::reach_corpse_to_skin(ctx, E, left_after)
         .map_err(|refusal| refusal.as_tag().to_string())?;
     corpse_access_gate(ctx, E, left_after)?;
     crate::group::remove_member(ctx, A, Left);
