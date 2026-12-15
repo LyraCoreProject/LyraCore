@@ -1229,6 +1229,8 @@ fn a_scripted_departure_into_an_unloaded_grid_returns_the_actor_for_later_comman
         )],
     );
     accept(&shard, npc);
+    let mut packed_npc = Vec::new();
+    lyracore_protocol::codec::write_packed_guid_u64(&mut packed_npc, npc);
     let mut durations = Vec::new();
     let mut runs = 0;
     for ticks in [1, 20, 20, 20] {
@@ -1236,9 +1238,9 @@ fn a_scripted_departure_into_an_unloaded_grid_returns_the_actor_for_later_comman
             .unwrap();
         for packet in wire.drain_packets() {
             match packet.opcode {
-                Some(221) => {
+                Some(221) if packet.body.starts_with(&packed_npc) => {
                     let body = &packet.body;
-                    let kind = 1 + body[0].count_ones() as usize + 12 + 4;
+                    let kind = packed_npc.len() + 12 + 4;
                     assert_eq!(body[kind], 4);
                     let start = kind + 1 + 4 + 4;
                     durations.push(u32::from_le_bytes(
@@ -1246,7 +1248,7 @@ fn a_scripted_departure_into_an_unloaded_grid_returns_the_actor_for_later_comman
                     ));
                 }
                 Some(170) => assert_ne!(packet.body, npc.to_le_bytes()),
-                Some(781) => runs += 1,
+                Some(781) if packet.body == packed_npc => runs += 1,
                 _ => {}
             }
         }

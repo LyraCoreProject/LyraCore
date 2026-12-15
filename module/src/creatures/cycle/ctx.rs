@@ -619,12 +619,7 @@ impl<'a> CtxWorld<'a> {
 
     // Map::CreatureCellRelocation and CreatureRespawnRelocation. Core models loaded
     // grids by the visibility margin around players and active objects.
-    fn return_from_unloaded_grid(
-        &mut self,
-        mover: &mut WorldEntity,
-        at: Point,
-        moved_ms: u32,
-    ) -> bool {
+    fn unloaded_grid_home(&self, mover: &WorldEntity, at: Point) -> Option<crate::CreatureSpawn> {
         use crate::combat::{grid_active_at, same_grid};
         use crate::game_creature_spawn;
 
@@ -641,23 +636,12 @@ impl<'a> CtxWorld<'a> {
                 .is_some_and(|s| s.active_object)
             || grid_active_at(self.ctx, mover.map_id, mover.instance_id, at.x, at.y)
         {
-            return false;
+            return None;
         }
-        let Some(home) = self.ctx.db.game_creature_spawn().guid().find(mover.guid) else {
-            return false;
-        };
-        if !same_grid((mover.x, mover.y), (home.x, home.y))
-            && !grid_active_at(self.ctx, mover.map_id, mover.instance_id, home.x, home.y)
-        {
-            return false;
-        }
-        self.drop_leg(mover.guid);
-        eventai::movement::replace_motion(self.ctx, mover.guid);
-        let clock = MoveClock::realm(self.ctx, mover, moved_ms);
-        mover.place(home.x, home.y, home.z, clock).unexplored();
-        mover.turn(home.orientation);
-        mover.leg_ends_ms = 0;
-        true
+        let home = self.ctx.db.game_creature_spawn().guid().find(mover.guid)?;
+        (same_grid((mover.x, mover.y), (home.x, home.y))
+            || grid_active_at(self.ctx, mover.map_id, mover.instance_id, home.x, home.y))
+        .then_some(home)
     }
 
     // Position, grid address and packed cell must change in one entity write.
@@ -837,7 +821,13 @@ impl MotionSink for CtxWorld<'_> {
         if tick::leg_write_due(&mover, (at.x, at.y), landed)
             || crate::aoi::leg_crosses_sight(self.ctx, &mover)
         {
-            if self.return_from_unloaded_grid(&mut mover, at, moved_ms) {
+            if let Some(home) = self.unloaded_grid_home(&mover, at) {
+                self.drop_leg(mover.guid);
+                eventai::movement::replace_motion(self.ctx, mover.guid);
+                let clock = MoveClock::realm(self.ctx, &mover, moved_ms);
+                mover.place(home.x, home.y, home.z, clock).unexplored();
+                mover.turn(home.orientation);
+                mover.leg_ends_ms = 0;
                 mover.update(self.ctx);
                 return false;
             }
