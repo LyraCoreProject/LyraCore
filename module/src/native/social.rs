@@ -432,24 +432,30 @@ fn remove(
     Ok(())
 }
 
-pub(super) fn enter(
+pub(super) fn login_lists(
     ctx: &ReducerContext,
     connection: ConnectionId,
     account_id: u64,
     guid: u64,
-    entry: crate::character::WorldEntry,
 ) -> Result<(), String> {
     prune_deleted(ctx, guid);
-    super::directory::changed(ctx, account_id, guid, true);
-    if entry == crate::character::WorldEntry::Login {
-        // vmangos sends both lists at login; the client keeps them across a map change.
-        if let Some(character) = crate::helpers::character_by_guid(ctx, guid) {
-            friend_list(ctx, connection, guid, character.race, account_id)?;
-            ignore_list(ctx, connection, guid)?;
-        }
-        presence(ctx, guid, true);
+    if let Some(character) = crate::helpers::character_by_guid(ctx, guid) {
+        friend_list(ctx, connection, guid, character.race, account_id)?;
+        ignore_list(ctx, connection, guid)?;
     }
     Ok(())
+}
+
+pub(super) fn enter(
+    ctx: &ReducerContext,
+    account_id: u64,
+    guid: u64,
+    entry: crate::character::WorldEntry,
+) {
+    super::directory::changed(ctx, account_id, guid, true);
+    if entry == crate::character::WorldEntry::Login {
+        presence(ctx, guid, true);
+    }
 }
 
 pub(super) fn presence(ctx: &ReducerContext, guid: u64, present: bool) {

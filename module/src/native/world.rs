@@ -299,7 +299,15 @@ fn send_login_sequence(
         if let ServerOpcodeMessage::SMSG_ACCOUNT_DATA_TIMES(times) = &mut message {
             times.data = crate::account_data::digests(ctx, guid);
         }
+        let account_times = matches!(message, ServerOpcodeMessage::SMSG_ACCOUNT_DATA_TIMES(_));
         super::send(ctx, connection_id, message, false)?;
+        if account_times {
+            // CharacterHandler.cpp:524-551, before the pre-map spellbook and action bars.
+            super::social::login_lists(ctx, connection_id, account_id, guid)?;
+            for line in motd_lines(&settings(ctx).motd) {
+                super::send(ctx, connection_id, motd_packet(line), false)?;
+            }
+        }
     }
     if let Some(sequence) = cinematic {
         let (opcode, body) = codec::build_trigger_cinematic(sequence);
@@ -482,16 +490,6 @@ pub(super) fn enter_character(
         redirect,
         cinematic,
     )?;
-    for item in &items {
-        let packet = codec::build_item_create_object(item).packet();
-        super::send_raw(
-            ctx,
-            connection.connection_id,
-            packet.opcode,
-            packet.body,
-            false,
-        );
-    }
     // A ghost may have crossed maps on release. Use the corpse's map on login.
     let release_timer = live.dead
         && crate::corpse::resurrectable_corpse_map(ctx, guid).map_or_else(
@@ -540,7 +538,21 @@ pub(super) fn enter_character(
                 .map_err(|error| error.to_string())?;
         }
     }
-    let packet = self_create.packet();
+    // Player::BuildCreateUpdateBlockForPlayer builds the inventory and owner together.
+    // Put a bag's contents next to its slot, independent of item allocation order.
+    let mut ordered: Vec<_> = items.iter().collect();
+    ordered.sort_by_cached_key(|item| {
+        let bag = item
+            .contained_guid
+            .and_then(|id| items.iter().find(|i| i.guid == id));
+        let parent = bag.unwrap_or(item);
+        (parent.bank_position, parent.slot, bag.map(|_| item.slot))
+    });
+    let mut update = codec::UpdateObject::new();
+    for item in ordered {
+        update = update.create(&codec::build_item_create_object(item));
+    }
+    let packet = update.create(&self_create).packet();
     super::send_raw(
         ctx,
         connection.connection_id,
@@ -709,12 +721,9 @@ fn replay_features(
     super::instance::replay(ctx, guid, entry);
     super::petition::replay(ctx, guid, connection_id);
     super::chat::replay_system_messages(ctx, guid);
-    super::social::enter(ctx, connection_id, account_id, guid, entry)?;
+    super::social::enter(ctx, account_id, guid, entry);
     if entry == crate::character::WorldEntry::Login {
         super::notices::on_login(ctx, guid);
-        for line in motd_lines(&settings(ctx).motd) {
-            super::send(ctx, connection_id, motd_packet(line), false)?;
-        }
     }
     // A Character that arrives in its battleground sees its Battleground Raid, not its Group.
     if entry == crate::character::WorldEntry::Login {
