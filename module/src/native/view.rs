@@ -602,14 +602,13 @@ pub(super) fn sheet_stats(e: &WorldEntity) -> codec::SheetStatsValues {
         ranged_attack_power: e.sheet_ranged_ap as i32,
         ranged_dmg_min: e.sheet_ranged_dmg_min as f32 + e.sheet_ranged_dmg_min_fraction,
         ranged_dmg_max: e.sheet_ranged_dmg_max as f32 + e.sheet_ranged_dmg_max_fraction,
-        // PLAYER_CRIT_PERCENTAGE uses percent; sheet_crit_bp uses basis points.
         track_creatures: e.sheet_track_creatures,
         track_resources: e.sheet_track_resources,
         block_pct: e.sheet_block_pct,
         dodge_pct: e.sheet_dodge_pct,
         parry_pct: e.sheet_parry_pct,
-        crit_pct: e.sheet_crit_bp as f32 / 100.0,
-        ranged_crit_pct: e.sheet_ranged_crit_bp as f32 / 100.0,
+        crit_pct: e.sheet_crit_pct,
+        ranged_crit_pct: e.sheet_ranged_crit_pct,
         ranged_attack_time_ms: e.ranged_swing_time_ms,
     }
 }
