@@ -347,9 +347,16 @@ pub(crate) fn cast_on_unit(
     crate::native::aura::relay_scope(ctx, || {
         for (effect, hits) in rank.effects.iter().zip(selections) {
             for guid in hits {
-                if ctx.db.game_world_entity().guid().find(guid).is_none() {
+                let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
                     continue;
-                }
+                };
+                // Spell.cpp:1744 uses the recipient as an ownerless object's
+                // aura holder caster. Retain the object for scripts and logs.
+                let holder_level = if effect.kind & spell::KIND_AURA_BIT != 0 {
+                    unit.level as u8
+                } else {
+                    level
+                };
                 let points = spell::effect_amount(
                     effect.base_points,
                     effect.die_sides,
@@ -364,7 +371,7 @@ pub(crate) fn cast_on_unit(
                     (caster, caster),
                     guid,
                     target.guid,
-                    level,
+                    holder_level,
                     points,
                     Some((object.x, object.y, object.z)),
                     (triggered, false),
