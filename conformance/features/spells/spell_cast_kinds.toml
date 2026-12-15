@@ -2844,12 +2844,6 @@ path = "importer/src/world_import_spellmeta.rs"
 function = "spellmeta_cannot_replace_talent_ranks_without_client_data"
 rung = "unit"
 
-[[known_gaps]]
-description = "Effect 63 has a living-caster guard but the death of a caster before impact still needs a regression test. The pet threat-list check passed in run 49514495106."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_threat_effect"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
-
 [[tests]]
 path = "module/src/spell/proc.rs"
 function = "active_casts_do_not_double_direct_damage_or_count_mana_shields"
@@ -2870,12 +2864,6 @@ path = "module/src/modifiers/stats.rs"
 function = "unscaled_spirit_keeps_integer_precision_past_the_float_mantissa"
 rung = "unit"
 
-[[known_gaps]]
-description = "A stat change can leave derived values stale on the client. Agility 8117 changes field 151 but omits the armor update to field 155 on application and removal. Percentage modifiers also scale the effective stat but leave the base portion unscaled on the character sheet."
-path = "module/src/modifiers/stats.rs"
-symbol = "moves_sheet"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Entities/StatSystem.cpp"
-
 [[tests]]
 path = "module/tests/native_conformance.rs"
 function = "fortitude_refuses_the_weaker_npc_rank_after_spell_go_without_a_second_duration"
@@ -2885,12 +2873,6 @@ rung = "durable_module"
 path = "module/tests/native_conformance.rs"
 function = "agility_changes_and_expiry_send_the_stat_and_its_armor_together"
 rung = "durable_module"
-
-[[known_gaps]]
-description = "Auras 34, 35, 132 and 133 reach pets but the player pool calculation ignores most of them. This loses Flask of the Titans, Distilled Wisdom, Vigor, Arcane Mind, Mental Strength, Survivalist and the flat Bear Form health bonus."
-path = "module/src/spell/effects.rs"
-symbol = "write_vitals"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
 
 [[tests]]
 path = "module/tests/trained_passives.rs"
